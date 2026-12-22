@@ -707,7 +707,7 @@ func (h *Handler) ListSquadMembers(w http.ResponseWriter, r *http.Request) {
 	}
 	resp := make([]SquadMemberResponse, len(members))
 	for i, m := range members {
-		resp[i] = squadMemberToResponse(m)
+		resp[i] = squadMemberToResponse(db.SquadMember(m))
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

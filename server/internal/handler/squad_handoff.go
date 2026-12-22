@@ -179,25 +179,21 @@ func (h *Handler) applyDirectSquadHandoff(ctx context.Context, issue db.Issue, a
 			}
 		}
 	}
-	if redirect == "" {
-		for _, trigger := range kept {
-			if trigger.Source == commentTriggerSourceMentionAgent && trigger.Agent.ID == author.squad.LeaderID {
-				plan.add(squadHandoffRecord{kind: squadHandoffKindLeader, toType: "agent", toID: author.squad.LeaderID, agentID: author.squad.LeaderID})
-				break
-			}
-		}
-		return kept, targets
-	}
+	// Both a mention of the leader and a mention of the squad can resolve
+	// to the same personal executor. Record the actual recipient once.
 	for _, trigger := range kept {
-		if trigger.Agent.ID == author.squad.LeaderID {
-			plan.add(squadHandoffRecord{kind: squadHandoffKindLeader, toType: "agent", toID: author.squad.LeaderID, reason: redirect, agentID: author.squad.LeaderID})
+		if trigger.Agent.ID == author.squad.LeaderID || (trigger.Squad != nil && trigger.Squad.ID == author.squad.ID) {
+			plan.add(squadHandoffRecord{kind: squadHandoffKindLeader, toType: "agent", toID: trigger.Agent.ID, reason: redirect, agentID: trigger.Agent.ID})
 			return kept, targets
 		}
+	}
+	if redirect == "" {
+		return kept, targets
 	}
 	if leader, ok := h.routeAssignedSquadLeaderFallback(ctx, issue, "agent", uuidToString(author.agentID), opts); ok {
 		leader.NonLeaderAgentReply = true
 		kept = append(kept, leader)
-		plan.add(squadHandoffRecord{kind: squadHandoffKindLeader, toType: "agent", toID: author.squad.LeaderID, reason: redirect, agentID: author.squad.LeaderID})
+		plan.add(squadHandoffRecord{kind: squadHandoffKindLeader, toType: "agent", toID: leader.Agent.ID, reason: redirect, agentID: leader.Agent.ID})
 	}
 	return kept, targets
 }

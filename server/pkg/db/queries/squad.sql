@@ -107,7 +107,16 @@ WHERE sm.squad_id = s.id
   AND sm.member_id = sqlc.arg(user_id);
 
 -- name: ListSquadMembers :many
-SELECT * FROM squad_member WHERE squad_id = $1 ORDER BY created_at ASC;
+-- Older rosters can name a shared definition in an ordinary worker slot.
+-- Resolve it like a personal slot without rewriting the stored membership.
+SELECT sm.id, sm.squad_id, sm.member_type, sm.member_id, sm.role, sm.created_at,
+       (sm.use_personal_runtime OR a.id IS NOT NULL)::boolean AS use_personal_runtime
+FROM squad_member sm
+JOIN squad s ON s.id = sm.squad_id
+LEFT JOIN agent a ON sm.member_type = 'agent' AND a.id = sm.member_id
+    AND a.workspace_id = s.workspace_id AND a.id <> s.leader_id
+    AND a.share_definition AND a.definition_source_id IS NULL
+WHERE sm.squad_id = $1 ORDER BY sm.created_at ASC;
 
 -- name: UpdateSquadMemberRole :one
 UPDATE squad_member SET role = $4
@@ -161,13 +170,14 @@ SELECT
     i.title            AS issue_title,
     i.status           AS issue_status
 FROM squad_member sm
+JOIN squad s ON s.id = sm.squad_id
 LEFT JOIN agent a
-       ON sm.member_type = 'agent' AND a.id = sm.member_id
+       ON sm.member_type = 'agent' AND a.id = sm.member_id AND a.workspace_id = s.workspace_id
+-- The author's own activity is not the activity of a shared role.
 LEFT JOIN agent_runtime ar
-       ON ar.id = a.runtime_id AND NOT sm.use_personal_runtime
+       ON ar.id = a.runtime_id AND NOT sm.use_personal_runtime AND NOT a.share_definition
 LEFT JOIN agent_task_queue atq
-       ON sm.member_type = 'agent'
-      AND atq.agent_id = sm.member_id AND NOT sm.use_personal_runtime
+       ON atq.agent_id = a.id AND NOT sm.use_personal_runtime AND NOT a.share_definition
       AND atq.status IN ('dispatched', 'running', 'waiting_local_directory')
 LEFT JOIN issue i
        ON i.id = atq.issue_id
@@ -193,12 +203,17 @@ WHERE s.id = sqlc.arg(squad_id) AND a.id = sqlc.arg(member_id)
 RETURNING squad_member.*;
 
 -- name: HasSquadDefinition :one
+-- Explicit slots stay personal even if the source is revoked. The caller
+-- checks the live grant, copy and runtime separately on dispatch and claim.
 SELECT EXISTS (
     SELECT 1 FROM squad_member sm
     JOIN squad s ON s.id = sm.squad_id
     WHERE sm.squad_id = sqlc.arg(squad_id) AND s.workspace_id = sqlc.arg(workspace_id)
       AND sm.member_id = sqlc.arg(member_id) AND sm.member_type = 'agent'
-      AND sm.use_personal_runtime
+      AND (sm.use_personal_runtime OR EXISTS (
+          SELECT 1 FROM agent a WHERE a.id = sm.member_id AND a.workspace_id = s.workspace_id
+            AND a.id <> s.leader_id AND a.share_definition AND a.definition_source_id IS NULL
+      ))
 )::boolean;
 
 -- name: ListSquadPersonalExecutors :many
@@ -215,6 +230,9 @@ SELECT EXISTS (
     SELECT 1 FROM squad_member sm
     JOIN squad s ON s.id = sm.squad_id
     JOIN agent a ON a.workspace_id = s.workspace_id AND a.id = sqlc.arg(agent_id)
+    LEFT JOIN agent src ON src.id = a.definition_source_id AND src.workspace_id = s.workspace_id
+        AND src.id <> s.leader_id AND src.share_definition AND src.definition_source_id IS NULL
     WHERE sm.squad_id = sqlc.arg(squad_id) AND sm.member_type = 'agent'
-      AND (sm.member_id = a.id OR (sm.use_personal_runtime AND sm.member_id = a.definition_source_id))
+      AND (sm.member_id = a.id OR (sm.member_id = a.definition_source_id
+          AND (sm.use_personal_runtime OR src.id IS NOT NULL)))
 )::boolean;

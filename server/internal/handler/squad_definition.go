@@ -30,6 +30,7 @@ func (h *Handler) canUseSquadDefinition(ctx context.Context, source db.Agent, us
 // Never infer the requester from the issue creator, squad owner or leader.
 func (h *Handler) squadDefinitionRoute(ctx context.Context, issue db.Issue, agent db.Agent, kind, actor string, opts commentTriggerComputeOptions) (pgtype.UUID, pgtype.UUID, error) {
 	var squadID, user pgtype.UUID
+	var author db.AgentTaskQueue
 	if issue.AssigneeType.String == "squad" {
 		squadID = issue.AssigneeID
 	}
@@ -37,11 +38,12 @@ func (h *Handler) squadDefinitionRoute(ctx context.Context, issue db.Issue, agen
 		user, _ = util.ParseUUID(actor)
 	}
 	if kind == "agent" && opts.AuthoringTaskID.Valid {
-		task, err := h.Queries.GetAgentTask(ctx, opts.AuthoringTaskID)
+		task, err := h.Queries.GetAgentTaskInWorkspace(ctx, db.GetAgentTaskInWorkspaceParams{ID: opts.AuthoringTaskID, WorkspaceID: issue.WorkspaceID})
 		if err != nil {
 			return squadID, user, err
 		}
 		if task.IssueID == issue.ID && uuidToString(task.AgentID) == actor {
+			author = task
 			if task.SquadID.Valid {
 				squadID = task.SquadID
 			}
@@ -61,11 +63,32 @@ func (h *Handler) squadDefinitionRoute(ctx context.Context, issue db.Issue, agen
 	if err != nil {
 		return squadID, user, err
 	}
-	if squad.ArchivedAt.Valid || squad.LeaderID == agent.ID {
+	if squad.ArchivedAt.Valid || squad.LeaderID == agent.ID ||
+		(service.SquadDefinitionSource(author).Valid && !h.currentSquadDefinition(ctx, author, issue.WorkspaceID)) {
 		// A roster entry that cannot be used must never become a direct invocation.
 		return squadID, pgtype.UUID{}, nil
 	}
 	return squadID, user, nil
+}
+
+// Only a verified worker on this issue can return a result to a personal
+// leader. The roster names the source, never the requester's private copy.
+func (h *Handler) squadCommentLeader(ctx context.Context, issue db.Issue, squad db.Squad, source db.Agent, kind, actor string, opts commentTriggerComputeOptions) (db.Agent, bool) {
+	if kind != "agent" || !source.ShareDefinition || uuidToString(source.OwnerID) == opts.OriginatorUserID {
+		return source, true
+	}
+	if !opts.AuthoringTaskID.Valid || squad.ArchivedAt.Valid || squad.LeaderID != source.ID ||
+		issue.AssigneeType.String != "squad" || issue.AssigneeID != squad.ID {
+		return db.Agent{}, false
+	}
+	worker, err := h.Queries.GetAgentTaskInWorkspace(ctx, db.GetAgentTaskInWorkspaceParams{ID: opts.AuthoringTaskID, WorkspaceID: issue.WorkspaceID})
+	if err != nil || worker.IssueID != issue.ID || worker.SquadID != squad.ID || worker.IsLeaderTask ||
+		uuidToString(worker.AgentID) != actor || !service.SquadDefinitionSource(worker).Valid ||
+		!h.currentSquadDefinition(ctx, worker, issue.WorkspaceID) {
+		return db.Agent{}, false
+	}
+	leader, err := h.sharedLeaderExecutor(ctx, source, worker.OriginatorUserID, opts.OriginatorUserID)
+	return leader, err == nil && leader.ID != worker.AgentID
 }
 
 var errSquadBindingConflict = errors.New("conflicting personal bindings")

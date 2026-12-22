@@ -235,7 +235,10 @@ SELECT EXISTS (
     JOIN squad s ON s.id = sm.squad_id
     WHERE sm.squad_id = $1 AND s.workspace_id = $2
       AND sm.member_id = $3 AND sm.member_type = 'agent'
-      AND sm.use_personal_runtime
+      AND (sm.use_personal_runtime OR EXISTS (
+          SELECT 1 FROM agent a WHERE a.id = sm.member_id AND a.workspace_id = s.workspace_id
+            AND a.id <> s.leader_id AND a.share_definition AND a.definition_source_id IS NULL
+      ))
 )::boolean
 `
 
@@ -245,6 +248,8 @@ type HasSquadDefinitionParams struct {
 	MemberID    pgtype.UUID `json:"member_id"`
 }
 
+// Explicit slots stay personal even if the source is revoked. The caller
+// checks the live grant, copy and runtime separately on dispatch and claim.
 func (q *Queries) HasSquadDefinition(ctx context.Context, arg HasSquadDefinitionParams) (bool, error) {
 	row := q.db.QueryRow(ctx, hasSquadDefinition, arg.SquadID, arg.WorkspaceID, arg.MemberID)
 	var column_1 bool
@@ -277,8 +282,11 @@ SELECT EXISTS (
     SELECT 1 FROM squad_member sm
     JOIN squad s ON s.id = sm.squad_id
     JOIN agent a ON a.workspace_id = s.workspace_id AND a.id = $1
+    LEFT JOIN agent src ON src.id = a.definition_source_id AND src.workspace_id = s.workspace_id
+        AND src.id <> s.leader_id AND src.share_definition AND src.definition_source_id IS NULL
     WHERE sm.squad_id = $2 AND sm.member_type = 'agent'
-      AND (sm.member_id = a.id OR (sm.use_personal_runtime AND sm.member_id = a.definition_source_id))
+      AND (sm.member_id = a.id OR (sm.member_id = a.definition_source_id
+          AND (sm.use_personal_runtime OR src.id IS NOT NULL)))
 )::boolean
 `
 
@@ -443,13 +451,13 @@ SELECT
     i.title            AS issue_title,
     i.status           AS issue_status
 FROM squad_member sm
+JOIN squad s ON s.id = sm.squad_id
 LEFT JOIN agent a
-       ON sm.member_type = 'agent' AND a.id = sm.member_id
+       ON sm.member_type = 'agent' AND a.id = sm.member_id AND a.workspace_id = s.workspace_id
 LEFT JOIN agent_runtime ar
-       ON ar.id = a.runtime_id AND NOT sm.use_personal_runtime
+       ON ar.id = a.runtime_id AND NOT sm.use_personal_runtime AND NOT a.share_definition
 LEFT JOIN agent_task_queue atq
-       ON sm.member_type = 'agent'
-      AND atq.agent_id = sm.member_id AND NOT sm.use_personal_runtime
+       ON atq.agent_id = a.id AND NOT sm.use_personal_runtime AND NOT a.share_definition
       AND atq.status IN ('dispatched', 'running', 'waiting_local_directory')
 LEFT JOIN issue i
        ON i.id = atq.issue_id
@@ -480,6 +488,7 @@ type ListSquadMemberStatusRowsRow struct {
 // waiting_local_directory stays in the row set so its issue remains visible,
 // but the handler only treats dispatched/running rows as working because the
 // squad status vocabulary has no queued bucket.
+// The author's own activity is not the activity of a shared role.
 func (q *Queries) ListSquadMemberStatusRows(ctx context.Context, squadID pgtype.UUID) ([]ListSquadMemberStatusRowsRow, error) {
 	rows, err := q.db.Query(ctx, listSquadMemberStatusRows, squadID)
 	if err != nil {
@@ -515,18 +524,37 @@ func (q *Queries) ListSquadMemberStatusRows(ctx context.Context, squadID pgtype.
 }
 
 const listSquadMembers = `-- name: ListSquadMembers :many
-SELECT id, squad_id, member_type, member_id, role, created_at, use_personal_runtime FROM squad_member WHERE squad_id = $1 ORDER BY created_at ASC
+SELECT sm.id, sm.squad_id, sm.member_type, sm.member_id, sm.role, sm.created_at,
+       (sm.use_personal_runtime OR a.id IS NOT NULL)::boolean AS use_personal_runtime
+FROM squad_member sm
+JOIN squad s ON s.id = sm.squad_id
+LEFT JOIN agent a ON sm.member_type = 'agent' AND a.id = sm.member_id
+    AND a.workspace_id = s.workspace_id AND a.id <> s.leader_id
+    AND a.share_definition AND a.definition_source_id IS NULL
+WHERE sm.squad_id = $1 ORDER BY sm.created_at ASC
 `
 
-func (q *Queries) ListSquadMembers(ctx context.Context, squadID pgtype.UUID) ([]SquadMember, error) {
+type ListSquadMembersRow struct {
+	ID                 pgtype.UUID        `json:"id"`
+	SquadID            pgtype.UUID        `json:"squad_id"`
+	MemberType         string             `json:"member_type"`
+	MemberID           pgtype.UUID        `json:"member_id"`
+	Role               string             `json:"role"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UsePersonalRuntime bool               `json:"use_personal_runtime"`
+}
+
+// Older rosters can name a shared definition in an ordinary worker slot.
+// Resolve it like a personal slot without rewriting the stored membership.
+func (q *Queries) ListSquadMembers(ctx context.Context, squadID pgtype.UUID) ([]ListSquadMembersRow, error) {
 	rows, err := q.db.Query(ctx, listSquadMembers, squadID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []SquadMember{}
+	items := []ListSquadMembersRow{}
 	for rows.Next() {
-		var i SquadMember
+		var i ListSquadMembersRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.SquadID,

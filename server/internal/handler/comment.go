@@ -2826,7 +2826,8 @@ func (h *Handler) mergeCommentIntoPendingTask(ctx context.Context, issue db.Issu
 		return commentMergeFailureResult(err)
 	}
 	var definitionID pgtype.UUID
-	if trigger.DefinitionSquadID.Valid {
+	personalLeader := trigger.Squad != nil && trigger.Agent.DefinitionSourceID.Valid && trigger.Agent.DefinitionSourceID == trigger.Squad.LeaderID
+	if trigger.DefinitionSquadID.Valid || personalLeader {
 		if !attr.UserID.Valid || attr.UserID != trigger.Agent.OwnerID {
 			return commentMergeAttributionBlocked
 		}
@@ -3511,13 +3512,14 @@ func (h *Handler) routeAssignedSquadLeaderFallback(ctx context.Context, issue db
 		ID:          squad.LeaderID,
 		WorkspaceID: issue.WorkspaceID,
 	})
-	if err != nil || !agent.RuntimeID.Valid || agent.ArchivedAt.Valid {
+	if err != nil || agent.ArchivedAt.Valid {
 		return commentAgentTrigger{}, false
 	}
-	if !h.canInvokeAgent(ctx, agent, authorType, authorID, opts.OriginatorUserID, uuidToString(issue.WorkspaceID)) {
+	agent, ok := h.squadCommentLeader(ctx, issue, squad, agent, authorType, authorID, opts)
+	if !ok || !agent.RuntimeID.Valid || !h.canInvokeAgent(ctx, agent, authorType, authorID, opts.OriginatorUserID, uuidToString(issue.WorkspaceID)) {
 		return commentAgentTrigger{}, false
 	}
-	hasPending, err := h.hasPendingTaskForIssueAndAgent(ctx, issue.ID, squad.LeaderID, opts)
+	hasPending, err := h.hasPendingTaskForIssueAndAgent(ctx, issue.ID, agent.ID, opts)
 	if err != nil {
 		return commentAgentTrigger{}, false
 	}
@@ -3696,7 +3698,8 @@ func (h *Handler) resolveMentionedAgentCommentTriggers(ctx context.Context, issu
 			}
 			// Private-leader gate first (enumeration-safe: a caller who cannot
 			// invoke the leader never learns its archived/runtime state).
-			if !h.canInvokeAgent(ctx, agent, authorType, authorID, opts.OriginatorUserID, wsID) {
+			agent, ok := h.squadCommentLeader(ctx, issue, squad, agent, authorType, authorID, opts)
+			if !ok || !h.canInvokeAgent(ctx, agent, authorType, authorID, opts.OriginatorUserID, wsID) {
 				blockTarget("squad", m.ID, ReasonInvocationNotAllowed)
 				continue
 			}
@@ -3709,13 +3712,13 @@ func (h *Handler) resolveMentionedAgentCommentTriggers(ctx context.Context, issu
 				blockUnusableTarget("squad", m.ID, agent, verdict)
 				continue
 			}
-			hasPending, err := h.hasPendingTaskForIssueAndAgent(ctx, issue.ID, leaderID, opts)
+			hasPending, err := h.hasPendingTaskForIssueAndAgent(ctx, issue.ID, agent.ID, opts)
 			if err != nil {
 				blockTarget("squad", m.ID, ReasonInternalError)
 				continue
 			}
 			add(commentAgentTrigger{Agent: agent, Source: commentTriggerSourceMentionSquadLeader, Squad: &squad, AlreadyPending: hasPending})
-			addTarget(commentMentionTarget{TargetType: "squad", TargetID: m.ID, ExecAgentID: uuidToString(leaderID)})
+			addTarget(commentMentionTarget{TargetType: "squad", TargetID: m.ID, ExecAgentID: uuidToString(agent.ID)})
 			continue
 		}
 		if m.Type != "agent" {
@@ -3770,6 +3773,15 @@ func (h *Handler) resolveMentionedAgentCommentTriggers(ctx context.Context, issu
 			}
 			agent, agentUUID = worker, worker.ID
 		}
+		squad := h.assignedSquadLedBy(ctx, issue, agentUUID)
+		if squad != nil {
+			leader, ok := h.squadCommentLeader(ctx, issue, *squad, agent, authorType, authorID, opts)
+			if !ok {
+				blockTarget("agent", m.ID, ReasonInvocationNotAllowed)
+				continue
+			}
+			agent, agentUUID = leader, leader.ID
+		}
 		// Check the actual executor as well as the definition grant.
 		if !h.canInvokeAgent(ctx, agent, authorType, authorID, opts.OriginatorUserID, wsID) {
 			blockTarget("agent", m.ID, ReasonInvocationNotAllowed)
@@ -3810,7 +3822,6 @@ func (h *Handler) resolveMentionedAgentCommentTriggers(ctx context.Context, issu
 			blockTarget("agent", m.ID, ReasonInternalError)
 			continue
 		}
-		squad := h.assignedSquadLedBy(ctx, issue, agentUUID)
 		if squad != nil && authorType == "agent" && authorID == uuidToString(agentUUID) {
 			suppress := h.shouldSuppressSquadLeaderSelfTrigger(ctx, issue.ID, agentUUID, squad.ID)
 			if opts.AuthoringTaskID.Valid {

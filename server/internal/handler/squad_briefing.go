@@ -393,7 +393,7 @@ func buildSquadRoster(ctx context.Context, q *db.Queries, squad db.Squad) string
 	return sb.String()
 }
 
-func loadSquadMemberSkillNames(ctx context.Context, q *db.Queries, members []db.SquadMember, leaderID string) (map[string][]string, bool) {
+func loadSquadMemberSkillNames(ctx context.Context, q *db.Queries, members []db.ListSquadMembersRow, leaderID string) (map[string][]string, bool) {
 	agentIDs := make([]pgtype.UUID, 0)
 	seen := make(map[string]struct{}, len(members))
 	for _, m := range members {
@@ -427,7 +427,7 @@ func loadSquadMemberSkillNames(ctx context.Context, q *db.Queries, members []db.
 
 // renderMemberRow renders a single roster row, returning "" if the member
 // can't be resolved or should be skipped (e.g. archived agent).
-func renderMemberRow(ctx context.Context, q *db.Queries, m db.SquadMember, skillNamesByAgentID map[string][]string, skillsLoaded bool) string {
+func renderMemberRow(ctx context.Context, q *db.Queries, m db.ListSquadMembersRow, skillNamesByAgentID map[string][]string, skillsLoaded bool) string {
 	id := util.UUIDToString(m.MemberID)
 	role := strings.TrimSpace(m.Role)
 	switch m.MemberType {
@@ -596,7 +596,7 @@ func buildSquadMemberBriefing(ctx context.Context, q *db.Queries, squad db.Squad
 // buildSquadMemberRoster is buildSquadRoster from a member's seat: the leader
 // row, then every other non-archived member. The member itself is left out so
 // it cannot pick itself as the next owner.
-func buildSquadMemberRoster(ctx context.Context, q *db.Queries, squad db.Squad, leaderName string, members []db.SquadMember, selfID string) string {
+func buildSquadMemberRoster(ctx context.Context, q *db.Queries, squad db.Squad, leaderName string, members []db.ListSquadMembersRow, selfID string) string {
 	var sb strings.Builder
 	sb.WriteString("## Your Squad\n\nLeader:\n- ")
 	sb.WriteString(leaderName)
