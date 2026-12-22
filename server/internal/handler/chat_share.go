@@ -6,14 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"regexp"
-	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
-	"github.com/multica-ai/multica/server/pkg/redact"
 )
 
 type sharedChatText struct {
@@ -28,9 +25,6 @@ type chatSharePreview struct {
 
 // Render excerpts as inert text on every surface. Never forward signed URLs,
 // attachment metadata, task IDs, tool output, quick actions or channel commands.
-var chatShareURL = regexp.MustCompile(`(?i)(?:https?://|file:/{1,3}|data:[a-z]+/|/api/attachments/|/api/files/|multica://)[^\s<>"']+`)
-var chatShareSensitive = regexp.MustCompile(`(?im)(?:密码|口令|密钥|令牌|验证码|password|passwd|token|api[_ -]?key|secret|authorization|cookie)["']?\s*[:=：]\s*[^\r\n]+`)
-
 func (h *Handler) sharePreview(ctx context.Context, wsID, sessionID pgtype.UUID, ids []pgtype.UUID) (chatSharePreview, error) {
 	var preview chatSharePreview
 	rows, err := h.Queries.ListChatShareMessages(ctx, db.ListChatShareMessagesParams{WorkspaceID: wsID, ChatSessionID: sessionID, MessageIds: ids})
@@ -48,7 +42,7 @@ func (h *Handler) sharePreview(ctx context.Context, wsID, sessionID pgtype.UUID,
 		if size > 128*1024 {
 			return chatSharePreview{}, nil
 		}
-		text := strings.TrimSpace(chatShareSensitive.ReplaceAllString(chatShareURL.ReplaceAllString(redact.Text(m.Content), "[URL]"), "[REDACTED]"))
+		text := redactShareText(m.Content)
 		if text == "" {
 			return chatSharePreview{}, nil
 		}
