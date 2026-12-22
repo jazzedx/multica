@@ -1,0 +1,5 @@
+{
+  "move": {
+    "failed_other": "{{count}} 项未能移动"
+  }
+}

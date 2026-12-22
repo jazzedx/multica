@@ -24,6 +24,7 @@ import {
 import { useWorkspaceId } from "@multica/core/hooks";
 import type { DocFolder, DocVisibility } from "@multica/core/types";
 import { useT } from "../../i18n";
+import { useDocsForkT } from "../i18n";
 import { useCanReclaimDoc } from "./use-can-delete-doc";
 import { DOC_BATCH_CONCURRENCY, settleWithLimit } from "./settle-with-limit";
 
@@ -69,12 +70,17 @@ export function MoveDialog({
   target,
   targets,
   onOpenChange,
+  onMoved,
 }: {
   target?: MoveTarget | null;
+  /** A bulk selection, possibly of one item. */
   targets?: MoveTarget[];
   onOpenChange: (open: boolean) => void;
+  /** Bulk only: the targets that moved, once the whole batch has settled. */
+  onMoved?: (moved: MoveTarget[]) => void;
 }) {
   const { t } = useT("docs");
+  const { t: forkT } = useDocsForkT();
   const wsId = useWorkspaceId();
   const { data: tree } = useQuery(docTreeOptions(wsId));
   // Moves patch the tree optimistically per item; this dialog invalidates the
@@ -158,11 +164,6 @@ export function MoveDialog({
 
   const submit = () => {
     if (allTargets.length === 0 || choice === undefined || unchanged) return close();
-    const moveFailedMessage = t(($) => $.errors.move);
-    const onFailure = (error: unknown) =>
-      toast.error(
-        error instanceof Error && error.message ? error.message : moveFailedMessage,
-      );
     const request = (moveTarget: MoveTarget, index: number): Promise<unknown> => {
       const visibility =
         choice.visibility !== currents[index]?.visibility ? choice.visibility : undefined;
@@ -179,7 +180,12 @@ export function MoveDialog({
           });
     };
     close();
-    if (allTargets.length === 1) {
+    if (!targets) {
+      const moveFailedMessage = t(($) => $.errors.move);
+      const onFailure = (error: unknown) =>
+        toast.error(
+          error instanceof Error && error.message ? error.message : moveFailedMessage,
+        );
       void request(allTargets[0]!, 0)
         .catch(onFailure)
         .finally(() => void qc.invalidateQueries({ queryKey: docKeys.all(wsId) }));
@@ -189,10 +195,10 @@ export function MoveDialog({
     // queries once when the whole batch has settled.
     void settleWithLimit(allTargets, DOC_BATCH_CONCURRENCY, request).then((settled) => {
       void qc.invalidateQueries({ queryKey: docKeys.all(wsId) });
-      const failed = settled.filter((result) => result.status === "rejected");
-      if (failed.length > 0) {
-        onFailure((failed[0] as PromiseRejectedResult).reason);
-      }
+      const moved = allTargets.filter((_, index) => settled[index]?.status === "fulfilled");
+      const failed = allTargets.length - moved.length;
+      if (failed > 0) toast.error(forkT(($) => $.move.failed, { count: failed }));
+      onMoved?.(moved);
     });
   };
 
@@ -249,7 +255,7 @@ export function MoveDialog({
           <DialogTitle className="min-w-0 truncate">
             {allTargets.length > 1
               ? t(($) => $.bulk.move_title, { count: allTargets.length })
-              : t(($) => $.move.title, { title: target?.title || t(($) => $.untitled) })}
+              : t(($) => $.move.title, { title: allTargets[0]?.title || t(($) => $.untitled) })}
           </DialogTitle>
         </DialogHeader>
         <div

@@ -887,6 +887,29 @@ export function DocTree() {
     setSelecting(false);
     setSelectedKeys(new Set());
   }, []);
+  const selectedKeysRef = useRef(selectedKeys);
+  selectedKeysRef.current = selectedKeys;
+  // The move dialog keeps the callback of the render it was submitted from, so
+  // `selectedRaw` is the selection as submitted: a ticked item inside a moved
+  // folder went with it. What is ticked by the time the moves settle stays.
+  const deselectMoved = (moved: MoveTarget[]) => {
+    const movedIds = new Set(moved.map(({ kind, id }) => `${kind}:${id}`));
+    const { folderIds, docIds } = docDeletionImpact(
+      selectedRaw.filter((item) => movedIds.has(`${item.kind}:${item.item.id}`)),
+      folders,
+      docs,
+    );
+    const gone = new Set(
+      selectedRaw
+        .filter(({ kind, item }) => (kind === "folder" ? folderIds : docIds).has(item.id))
+        .map(docTreeItemId),
+    );
+    const current = [...selectedKeysRef.current];
+    const rest = current.filter((key) => !gone.has(key));
+    if (rest.length === current.length) return;
+    if (rest.length === 0) exitSelection();
+    else setSelectedKeys(new Set(rest));
+  };
 
   // --- Drag & drop (@dnd-kit) ---
   const [dragged, setDragged] = useState<Item | null>(null);
@@ -1686,11 +1709,9 @@ export function DocTree() {
             : undefined
         }
         onOpenChange={(open) => {
-          if (!open) {
-            setBulkMoving(null);
-            exitSelection();
-          }
+          if (!open) setBulkMoving(null);
         }}
+        onMoved={deselectMoved}
       />
     </>
   );

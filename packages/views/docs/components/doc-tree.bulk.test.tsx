@@ -1,8 +1,8 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider } from "@multica/core/i18n/react";
-import { docKeys } from "@multica/core/docs";
+import { docKeys, useDocSidebarStore } from "@multica/core/docs";
 import { workspaceKeys } from "@multica/core/workspace/queries";
 import { ApiError } from "@multica/core/api";
 import { DocTree } from "./doc-tree";
@@ -231,4 +231,91 @@ it("reports a refused delete in the UI's words, not the server's", async () => {
   expect(toastMock.error).toHaveBeenCalledWith(
     "You don't have permission to delete 1 of the items; they were kept.",
   );
+});
+
+const specs = { id: "specs", title: "Specs", parentId: null, visibility: "workspace", ownerId: null, createdByType: "member", createdById: "me", createdAt: "", updatedAt: "" };
+const isTicked = (title: string) =>
+  screen.getByRole("checkbox", { name: `Select ${title}` }).getAttribute("aria-checked") === "true";
+function openBulkMove(titles: string[], folders: object[] = [specs]) {
+  const current = { ...tree, folders };
+  apiMock.listDocTree.mockResolvedValue(current);
+  qc.setQueryData(docKeys.tree("ws"), current);
+  mount();
+  enterSelection();
+  for (const title of titles) fireEvent.click(screen.getByRole("checkbox", { name: `Select ${title}` }));
+  fireEvent.click(screen.getByRole("button", { name: "Move to..." }));
+}
+function confirmMoveTo(folder: string) {
+  fireEvent.click(screen.getByRole("option", { name: folder }));
+  fireEvent.click(screen.getByRole("button", { name: "Move" }));
+}
+
+it("keeps the selection when the bulk move is cancelled", async () => {
+  openBulkMove(["One", "Two"]);
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.getByText("2 selected")).toBeTruthy();
+  expect(isTicked("One")).toBe(true);
+  expect(isTicked("Two")).toBe(true);
+  expect(apiMock.moveDoc).not.toHaveBeenCalled();
+});
+
+it("keeps only what failed to move selected, and says so in the UI's words", async () => {
+  apiMock.moveDoc.mockImplementation((id: string) =>
+    id === "two" ? Promise.reject(new ApiError("folder not found", 400, "Bad Request")) : Promise.resolve({}),
+  );
+  openBulkMove(["One", "Two"]);
+  confirmMoveTo("Specs");
+  await waitFor(() => expect(screen.getByText("1 selected")).toBeTruthy());
+  expect(isTicked("Two")).toBe(true);
+  expect(toastMock.error).toHaveBeenCalledTimes(1);
+  expect(toastMock.error).toHaveBeenCalledWith("1 item could not be moved");
+});
+
+it("leaves selection mode once everything moved", async () => {
+  openBulkMove(["One", "Two"]);
+  confirmMoveTo("Specs");
+  await waitFor(() => expect(screen.queryByRole("toolbar", { name: "Bulk actions" })).toBeNull());
+  expect(toastMock.error).not.toHaveBeenCalled();
+});
+
+it("keeps what the user ticked while the move was still running", async () => {
+  let finish = () => {};
+  apiMock.moveDoc.mockImplementation(() => new Promise((resolve) => { finish = () => resolve({}); }));
+  openBulkMove(["One"]);
+  confirmMoveTo("Specs");
+  await waitFor(() => expect(apiMock.moveDoc).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Three" }));
+  await act(async () => finish());
+  await waitFor(() => expect(screen.getByText("1 selected")).toBeTruthy());
+  expect(isTicked("Three")).toBe(true);
+});
+
+it("names the item when a single selected one is moved", async () => {
+  apiMock.moveDoc.mockRejectedValue(new ApiError("folder not found", 400, "Bad Request"));
+  openBulkMove(["One"]);
+  expect(screen.getByRole("heading", { name: 'Move "One"' })).toBeTruthy();
+  confirmMoveTo("Specs");
+  await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith("1 item could not be moved"));
+  expect(screen.getByText("1 selected")).toBeTruthy();
+});
+
+it("deselects a ticked doc that went along inside a moved folder", async () => {
+  const runbooks = { ...specs, id: "runbooks", title: "Runbooks" };
+  const inside = { ...tree.docs[0], id: "inside", title: "Inside", folderId: "runbooks" };
+  const current = { folders: [specs, runbooks], docs: [...tree.docs, inside] };
+  apiMock.moveDocFolder.mockResolvedValue({});
+  apiMock.listDocTree.mockResolvedValue(current);
+  useDocSidebarStore.setState({ expandedFolderIds: ["runbooks"] });
+  qc.setQueryData(docKeys.tree("ws"), current);
+  mount();
+  enterSelection();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Runbooks" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Inside" }));
+  fireEvent.click(screen.getByRole("button", { name: "Move to..." }));
+  confirmMoveTo("Specs");
+  await waitFor(() => expect(screen.queryByRole("toolbar", { name: "Bulk actions" })).toBeNull());
+  expect(apiMock.moveDoc).not.toHaveBeenCalled();
+  useDocSidebarStore.setState({ expandedFolderIds: [] });
 });
