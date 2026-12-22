@@ -8,7 +8,9 @@ const HEADING_PATTERN = /^(#{1,6})\s+(.+?)\s*#*\s*$/;
 const MAX_REQUIREMENT_ISSUES = 16;
 const DEFAULT_TIMEOUT_MS = 5000;
 const MAX_TASK_RUN_ERROR_CHARS = 240;
+const MAX_TASK_RUN_OUTPUT_CHARS = 600;
 const MAX_COMMENT_EXCERPT_CHARS = 180;
+const HTML_COMMENT_PATTERN = /<!--[\s\S]*?-->/g;
 
 const ACCEPTANCE_BLOCK = { pattern: /验收标准|验收口径/, title: "验收标准" } as const;
 const STATION_BLOCK = { pattern: /工位要求/, title: "工位要求" } as const;
@@ -186,6 +188,8 @@ export interface FetchInboxRequirementsOptions {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
   includeTaskRuns?: boolean;
+  /** Resolves agent/member ids in task-run and comment facts to display names. */
+  nameDirectory?: Readonly<Record<string, string>>;
 }
 
 export interface InboxTaskRunFact {
@@ -193,11 +197,16 @@ export interface InboxTaskRunFact {
   attempt: number | null;
   max_attempts: number | null;
   error: string | null;
+  failure_reason?: string | null;
   at: string | null;
+  duration_seconds?: number | null;
+  output?: string | null;
+  agent_name?: string | null;
 }
 
 export interface InboxCommentFact {
   author_type: string;
+  author_name?: string | null;
   excerpt: string;
   at: string;
 }
@@ -230,7 +239,48 @@ function nullableNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-function parseLatestTaskRun(raw: unknown): InboxTaskRunFact | null {
+function resolveDirectoryName(
+  id: unknown,
+  names?: Readonly<Record<string, string>>,
+): string | null {
+  if (typeof id !== "string" || !id.trim() || !names) return null;
+  const name = names[id.trim()];
+  return typeof name === "string" && name.trim() ? name.trim() : null;
+}
+
+function cleanCommentText(content: string): string {
+  return content
+    .replace(HTML_COMMENT_PATTERN, " ")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/^\/note\b\s*/gim, " ");
+}
+
+function taskRunOutput(result: unknown): string | null {
+  if (typeof result === "string") {
+    return truncateText(result, MAX_TASK_RUN_OUTPUT_CHARS) || null;
+  }
+  if (!isRecord(result)) return null;
+  for (const key of ["output", "comment", "summary", "message"]) {
+    const value = result[key];
+    if (typeof value === "string" && value.trim()) {
+      const text = truncateText(value, MAX_TASK_RUN_OUTPUT_CHARS);
+      if (text) return text;
+    }
+  }
+  return null;
+}
+
+function taskRunDurationSeconds(run: Record<string, unknown>): number | null {
+  const started = Date.parse(typeof run.started_at === "string" ? run.started_at : "");
+  const completed = Date.parse(typeof run.completed_at === "string" ? run.completed_at : "");
+  if (!Number.isFinite(started) || !Number.isFinite(completed)) return null;
+  return Math.max(0, Math.round((completed - started) / 1000));
+}
+
+function parseLatestTaskRun(
+  raw: unknown,
+  names?: Readonly<Record<string, string>>,
+): InboxTaskRunFact | null {
   const list = Array.isArray(raw)
     ? raw
     : isRecord(raw) && Array.isArray(raw.task_runs)
@@ -249,19 +299,36 @@ function parseLatestTaskRun(raw: unknown): InboxTaskRunFact | null {
         (typeof run.error === "string" && run.error) ||
         (typeof run.failure_reason === "string" && run.failure_reason) ||
         "";
+      const failureReason =
+        typeof run.failure_reason === "string" && run.failure_reason.trim()
+          ? run.failure_reason.trim()
+          : "";
+      const agent =
+        isRecord(run.agent) && typeof run.agent.name === "string" && run.agent.name.trim()
+          ? run.agent.name.trim()
+          : resolveDirectoryName(run.agent_id, names);
+      const output = taskRunOutput(run.result);
+      const duration = taskRunDurationSeconds(run);
       return {
         status: typeof run.status === "string" ? run.status : "",
         attempt: nullableNumber(run.attempt),
         max_attempts: nullableNumber(run.max_attempts),
         error: errorText ? truncateText(errorText, MAX_TASK_RUN_ERROR_CHARS) : null,
         at,
+        ...(failureReason ? { failure_reason: failureReason } : {}),
+        ...(duration !== null ? { duration_seconds: duration } : {}),
+        ...(output ? { output } : {}),
+        ...(agent ? { agent_name: agent } : {}),
       };
     })
     .sort((left, right) => (left.at ?? "").localeCompare(right.at ?? ""));
   return runs.length > 0 ? runs[runs.length - 1]! : null;
 }
 
-function parseLatestComment(raw: unknown): InboxCommentFact | null {
+function parseLatestComment(
+  raw: unknown,
+  names?: Readonly<Record<string, string>>,
+): InboxCommentFact | null {
   const list = Array.isArray(raw)
     ? raw
     : isRecord(raw) && Array.isArray(raw.comments)
@@ -271,6 +338,7 @@ function parseLatestComment(raw: unknown): InboxCommentFact | null {
     .filter(isRecord)
     .map((comment) => ({
       authorType: typeof comment.author_type === "string" ? comment.author_type : "",
+      authorName: resolveDirectoryName(comment.author_id, names),
       content: typeof comment.content === "string" ? comment.content : "",
       at:
         (typeof comment.created_at === "string" && comment.created_at) ||
@@ -278,14 +346,18 @@ function parseLatestComment(raw: unknown): InboxCommentFact | null {
         "",
     }))
     .sort((left, right) => left.at.localeCompare(right.at));
-  const latest = comments[comments.length - 1];
-  if (!latest) return null;
-  const excerpt = truncateText(
-    latest.content.replace(/^#{1,6}\s+/gm, ""),
-    MAX_COMMENT_EXCERPT_CHARS,
-  );
-  if (!excerpt) return null;
-  return { author_type: latest.authorType, excerpt, at: latest.at };
+  for (let index = comments.length - 1; index >= 0; index -= 1) {
+    const comment = comments[index]!;
+    const excerpt = truncateText(cleanCommentText(comment.content), MAX_COMMENT_EXCERPT_CHARS);
+    if (!excerpt) continue;
+    return {
+      author_type: comment.authorType,
+      ...(comment.authorName ? { author_name: comment.authorName } : {}),
+      excerpt,
+      at: comment.at,
+    };
+  }
+  return null;
 }
 
 export interface InboxIssueFact {
@@ -345,10 +417,10 @@ export async function fetchInboxIssueFacts(
       const fact: InboxIssueFact = { status };
       if (parsed) fact.requirements = parsed;
       if (includeTaskRuns && taskRunsRaw !== null) {
-        fact.latest_task_run = parseLatestTaskRun(taskRunsRaw);
+        fact.latest_task_run = parseLatestTaskRun(taskRunsRaw, options.nameDirectory);
       }
       if (commentsRaw !== null) {
-        fact.latest_comment = parseLatestComment(commentsRaw);
+        fact.latest_comment = parseLatestComment(commentsRaw, options.nameDirectory);
       }
       return [issueId, fact] as const;
     }),
@@ -400,9 +472,9 @@ export function attachInboxRequirements(
 }
 
 /**
- * Attaches the latest task-run outcome and comment to stuck items so the
- * handling card explains why no evidence arrived. Missing facts leave the item
- * untouched.
+ * Attaches the live Issue requirements, latest task-run outcome and comment to
+ * stuck items so the handling card explains what the task asked for and what
+ * the last agent run actually did. Missing facts leave the item untouched.
  */
 export function attachStuckIssueFacts(
   envelope: SnapshotEnvelope,
@@ -415,12 +487,14 @@ export function attachStuckIssueFacts(
   const nextStuck = stuck.map((item) => {
     const fact = facts.get(item.issue_id);
     if (!fact) return item;
+    const withRequirements = fact.requirements !== undefined;
     const withTaskRun = fact.latest_task_run !== undefined;
     const withComment = fact.latest_comment !== undefined;
-    if (!withTaskRun && !withComment) return item;
+    if (!withRequirements && !withTaskRun && !withComment) return item;
     changed = true;
     return {
       ...item,
+      ...(withRequirements ? { requirements: fact.requirements } : {}),
       ...(withTaskRun ? { latest_task_run: fact.latest_task_run } : {}),
       ...(withComment ? { latest_comment: fact.latest_comment } : {}),
     };

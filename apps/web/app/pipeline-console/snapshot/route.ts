@@ -78,6 +78,7 @@ async function withLiveIssueFacts(
   request: Request,
   envelope: SnapshotEnvelope,
   reload: (overrides: Readonly<Record<string, string>>) => Promise<SnapshotEnvelope>,
+  nameDirectory: Readonly<Record<string, string>>,
 ): Promise<SnapshotEnvelope> {
   if (!envelope.available) return envelope;
   const signoffs = envelope.snapshot.inbox.waiting_signoffs;
@@ -91,6 +92,7 @@ async function withLiveIssueFacts(
       issueIdentifier: item.issue_identifier,
     })),
     includeTaskRuns: stuck.length > 0,
+    nameDirectory,
   });
   if (facts.size === 0) return envelope;
   // A decision writes the new Issue status to Multica before the control loop
@@ -146,8 +148,12 @@ export async function GET(request: Request): Promise<Response> {
     const envelope = await loadConsoleEnvelope(loadOptions);
     const enriched =
       mode === "live"
-        ? await withLiveIssueFacts(request, envelope, (issueStatusOverrides) =>
-            loadConsoleEnvelope({ ...loadOptions, issueStatusOverrides }),
+        ? await withLiveIssueFacts(
+            request,
+            envelope,
+            (issueStatusOverrides) =>
+              loadConsoleEnvelope({ ...loadOptions, issueStatusOverrides }),
+            assigneeNames,
           )
         : envelope;
     return json(enriched);

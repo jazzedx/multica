@@ -429,10 +429,15 @@ export interface InboxStuckTaskRun {
   max_attempts: number | null;
   error: string | null;
   at: string | null;
+  failure_reason?: string | null;
+  duration_seconds?: number | null;
+  output?: string | null;
+  agent_name?: string | null;
 }
 
 export interface InboxStuckComment {
   author_type: string;
+  author_name?: string | null;
   excerpt: string;
   at: string;
 }
@@ -471,6 +476,7 @@ export interface InboxStuck {
   origin_reason?: string | null;
   latest_task_run?: InboxStuckTaskRun | null;
   latest_comment?: InboxStuckComment | null;
+  requirements?: InboxRequirements;
 }
 
 export interface InboxSnapshot {
@@ -946,6 +952,14 @@ function parseInboxStuckTaskRun(raw: unknown): InboxStuckTaskRun | null {
     max_attempts: parseNullableNumber(raw.max_attempts),
     error: asNullableString(raw.error),
     at: asNullableString(raw.at),
+    ...(raw.failure_reason !== undefined
+      ? { failure_reason: asNullableString(raw.failure_reason) }
+      : {}),
+    ...(raw.duration_seconds !== undefined
+      ? { duration_seconds: parseNullableNumber(raw.duration_seconds) }
+      : {}),
+    ...(raw.output !== undefined ? { output: asNullableString(raw.output) } : {}),
+    ...(raw.agent_name !== undefined ? { agent_name: asNullableString(raw.agent_name) } : {}),
   };
 }
 
@@ -955,6 +969,7 @@ function parseInboxStuckComment(raw: unknown): InboxStuckComment | null {
   if (!excerpt) return null;
   return {
     author_type: asString(raw.author_type),
+    ...(raw.author_name !== undefined ? { author_name: asNullableString(raw.author_name) } : {}),
     excerpt,
     at: asString(raw.at),
   };
@@ -964,6 +979,7 @@ function parseInboxStuck(raw: unknown): InboxStuck {
   const record = isRecord(raw) ? raw : {};
   const kind = asString(record.kind, "dispatched_no_evidence");
   const runStatus = asString(record.run_status);
+  const requirements = parseInboxRequirements(record.requirements);
   return {
     id: asString(record.id),
     run_id: asString(record.run_id),
@@ -1026,6 +1042,7 @@ function parseInboxStuck(raw: unknown): InboxStuck {
     ...(record.latest_comment !== undefined
       ? { latest_comment: parseInboxStuckComment(record.latest_comment) }
       : {}),
+    ...(requirements ? { requirements } : {}),
   };
 }
 

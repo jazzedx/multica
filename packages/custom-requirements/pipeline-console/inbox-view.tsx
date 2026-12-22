@@ -107,6 +107,15 @@ function stationName(snapshot: ConsoleSnapshot, statusKey: string | null): strin
   return snapshot.workflow.stations.find((station) => station.status_key === statusKey)?.name ?? statusKey;
 }
 
+function displayStatusName(snapshot: ConsoleSnapshot, statusKey: string | null): string {
+  if (!statusKey) return CONSOLE_COPY.uncertainty;
+  return (
+    snapshot.workflow.stations.find((station) => station.status_key === statusKey)?.name ??
+    CONSOLE_COPY.statusLabels[statusKey] ??
+    statusKey
+  );
+}
+
 function waitSeconds(since: string): number | null {
   const started = Date.parse(since);
   if (!Number.isFinite(started)) return null;
@@ -309,12 +318,14 @@ function RequirementsBlock({
   acceptance,
   declaredRefs,
   requirements,
+  showCoverage = true,
 }: {
-  item: InboxSignoff | InboxEscalation;
+  item: { issue_identifier: string };
   href: string | null;
   acceptance: string[];
   declaredRefs: string[];
   requirements?: InboxRequirements;
+  showCoverage?: boolean;
 }) {
   const description = requirements?.description?.trim() ?? "";
   const clauses = requirements?.clauses ?? [];
@@ -397,16 +408,18 @@ function RequirementsBlock({
                     <span className="rounded-md border border-[#c7d2fe] bg-[#eef2ff] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#3730a3]">
                       {ref}
                     </span>
-                    <span
-                      className={cn(
-                        "rounded-md px-1.5 py-0.5 text-[10px] font-semibold",
-                        declared ? "bg-[#ecfdf3] text-[#067647]" : "bg-[#fffaeb] text-[#b54708]",
-                      )}
-                    >
-                      {declared
-                        ? CONSOLE_COPY.inboxTaskRequirementDeclared
-                        : CONSOLE_COPY.inboxTaskRequirementUndeclared}
-                    </span>
+                    {showCoverage ? (
+                      <span
+                        className={cn(
+                          "rounded-md px-1.5 py-0.5 text-[10px] font-semibold",
+                          declared ? "bg-[#ecfdf3] text-[#067647]" : "bg-[#fffaeb] text-[#b54708]",
+                        )}
+                      >
+                        {declared
+                          ? CONSOLE_COPY.inboxTaskRequirementDeclared
+                          : CONSOLE_COPY.inboxTaskRequirementUndeclared}
+                      </span>
+                    ) : null}
                   </div>
                   <div className="mt-1.5 text-[11.5px] leading-5 text-[#334155]">
                     <Markdown mode="minimal">{clause.content}</Markdown>
@@ -1862,16 +1875,52 @@ function StuckDetail({
         .join(" · ")
     : "";
   const latestComment = item.latest_comment ?? null;
-  const commentAuthor = latestComment
-    ? latestComment.author_type === "agent"
-      ? CONSOLE_COPY.inboxStuckCommentAgent
-      : latestComment.author_type === "member"
-        ? CONSOLE_COPY.inboxStuckCommentMember
-        : latestComment.author_type || CONSOLE_COPY.uncertainty
-    : "";
   const runStatusLabel = item.run_status ? RUN_STATUS_LABEL[item.run_status] ?? item.run_status : "";
   const originLabel = item.origin_node_identifier
     ? `${item.origin_node_identifier}${item.origin_node_status_label ? `（${item.origin_node_status_label}）` : ""}`
+    : "";
+  const node = snapshot.nodes.find((candidate) => candidate.id === item.node_id) ?? null;
+  const station =
+    snapshot.workflow.stations.find((candidate) => candidate.status_key === item.station_key) ?? null;
+  const statusLabel = displayStatusName(snapshot, item.issue_status || item.status_key);
+  const agentLabel =
+    taskRun?.agent_name?.trim() || formatAssignee(node?.assignee ?? "").label || CONSOLE_COPY.uncertainty;
+  const taskRunError = taskRun?.error?.trim() || taskRun?.failure_reason?.trim() || "";
+  const latestRunOutput = taskRun?.output?.trim() ?? "";
+  const taskRunStatusKey = (taskRun?.status ?? "").toLowerCase();
+  const taskRunCompleted = ["completed", "succeeded", "done"].includes(taskRunStatusKey);
+  const taskRunActive = ["running", "in_progress", "queued", "pending"].includes(taskRunStatusKey);
+  const taskRunDuration =
+    taskRun?.duration_seconds !== null && taskRun?.duration_seconds !== undefined
+      ? CONSOLE_COPY.inboxStuckTaskRunDuration(formatDuration(taskRun.duration_seconds))
+      : "";
+  const acceptance = node?.acs ?? [];
+  const requiredEvidence =
+    node?.work_package?.evidence_required && node.work_package.evidence_required.length > 0
+      ? node.work_package.evidence_required
+      : station?.evidence_required ?? [];
+  const outputRequirements = node?.work_package?.output_requirements ?? [];
+  const evidenceLabels = requiredEvidence.map((type) => {
+    const requirement = outputRequirements.find((candidate) => candidate.type === type);
+    if (requirement?.label) return requirement.label;
+    return EVIDENCE_TYPE_LABEL[type as keyof typeof EVIDENCE_TYPE_LABEL] ?? type;
+  });
+  const nextStationKey = station?.next_status_key ?? null;
+  const nodeEvidence = useMemo(
+    () =>
+      snapshot.evidence
+        .filter((record) => record.node_id === item.node_id && record.type !== "gate")
+        .slice()
+        .sort((left, right) => left.seq - right.seq || left.created_at.localeCompare(right.created_at)),
+    [item.node_id, snapshot.evidence],
+  );
+  const commentAuthor = latestComment
+    ? latestComment.author_name ||
+      (latestComment.author_type === "agent"
+        ? CONSOLE_COPY.inboxStuckCommentAgent
+        : latestComment.author_type === "member"
+          ? CONSOLE_COPY.inboxStuckCommentMember
+          : latestComment.author_type || CONSOLE_COPY.uncertainty)
     : "";
 
   const submit = async () => {
@@ -1947,12 +1996,56 @@ function StuckDetail({
         <p className="mt-1 text-[11.5px] leading-5 text-[#64748b]">{item.reason}</p>
       </div>
       <div className="divide-y divide-[#eef2f7] border-t border-[#eef2f7]">
+        <Section title={CONSOLE_COPY.inboxStuckTaskTitle} right={<span>{CONSOLE_COPY.inboxTaskSource}</span>}>
+          <div className="rounded-lg border border-[#eef2f7] bg-[#fbfcfe] px-3 py-2.5">
+            <div className="flex flex-wrap gap-x-5 gap-y-1.5 text-[11px]">
+              <KV label={CONSOLE_COPY.inboxTaskIssueStatus} value={statusLabel} />
+              <KV label={CONSOLE_COPY.inboxTaskAssignee} value={agentLabel} />
+              <KV label={CONSOLE_COPY.inboxTaskCurrentNode} value={item.station_name} />
+            </div>
+            <RequirementsBlock
+              item={item}
+              href={href}
+              acceptance={acceptance}
+              declaredRefs={[]}
+              requirements={item.requirements}
+              showCoverage={false}
+            />
+            {evidenceLabels.length > 0 || nextStationKey ? (
+              <div className="mt-2 border-t border-dashed border-[#e6ebf2] pt-2 text-[11px]">
+                {evidenceLabels.length > 0 ? (
+                  <div className="font-semibold text-[#475569]">
+                    {CONSOLE_COPY.inboxStuckRequiredEvidence(evidenceLabels.join("、"))}
+                  </div>
+                ) : null}
+                {outputRequirements
+                  .filter((requirement) => requirement.fields.length > 0)
+                  .map((requirement) => (
+                    <div
+                      key={requirement.type}
+                      className="mt-1 break-words text-[10.5px] leading-4 text-[#64748b]"
+                    >
+                      {CONSOLE_COPY.inboxStuckRequiredFields(
+                        requirement.label,
+                        requirement.fields.join("、"),
+                      )}
+                    </div>
+                  ))}
+                {nextStationKey ? (
+                  <div className="mt-1 text-[10.5px] text-[#94a3b8]">
+                    {CONSOLE_COPY.inboxStuckNextStation(stationName(snapshot, nextStationKey))}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        </Section>
         <Section title={CONSOLE_COPY.inboxStuckReasonTitle}>
           <div className="grid gap-1.5 rounded-lg border border-[#fecdca] bg-[#fff5f4] px-3 py-2.5 text-[11px] text-[#7a271a] sm:grid-cols-2">
             <KV label={CONSOLE_COPY.inboxStuckMetaKind} value={kindLabel} />
             <KV label={CONSOLE_COPY.inboxStuckMetaStation} value={`${item.station_name}（${item.station_key}）`} />
             <KV label={CONSOLE_COPY.inboxStuckMetaEvidence} value={CONSOLE_COPY.inboxStuckEvidenceValue(item.evidence_count)} />
-            <KV label={CONSOLE_COPY.inboxTaskIssueStatus} value={item.issue_status || CONSOLE_COPY.uncertainty} />
+            <KV label={CONSOLE_COPY.inboxTaskIssueStatus} value={statusLabel} />
             {item.chain_error ? (
               <div className="break-words sm:col-span-2 text-[10.5px]">{item.chain_error}</div>
             ) : null}
@@ -1980,44 +2073,111 @@ function StuckDetail({
               </div>
             ) : null}
           </div>
-          {item.latest_task_run !== undefined || item.latest_comment !== undefined ? (
-            <div className="mt-1.5 grid gap-1.5 rounded-lg border border-[#e2e8f0] bg-white px-3 py-2.5 text-[11px] text-[#334155]">
-              {item.latest_task_run !== undefined ? (
-                <div className="min-w-0 break-words">
-                  <span className="text-[#94a3b8]">{`${CONSOLE_COPY.inboxStuckMetaTaskRun}：`}</span>
-                  {taskRun ? (
-                    <>
-                      <span className="font-semibold text-[#0f172a]">{taskRunMeta}</span>
-                      {taskRun.error ? (
-                        <div className="mt-0.5 break-words text-[#b42318]">{taskRun.error}</div>
-                      ) : null}
-                    </>
-                  ) : (
-                    <span>{CONSOLE_COPY.inboxStuckNoTaskRun}</span>
-                  )}
-                </div>
-              ) : null}
-              {item.latest_comment !== undefined ? (
-                <div className="min-w-0 break-words">
-                  <span className="text-[#94a3b8]">{`${CONSOLE_COPY.inboxStuckMetaComment}：`}</span>
-                  {latestComment ? (
-                    <>
-                      <span className="font-semibold text-[#0f172a]">
-                        {`${commentAuthor} · ${formatClock(latestComment.at)}`}
-                      </span>
-                      <div className="mt-0.5 text-[#475569]">{latestComment.excerpt}</div>
-                    </>
-                  ) : (
-                    <span>{CONSOLE_COPY.inboxStuckNoComment}</span>
-                  )}
-                </div>
-              ) : null}
-            </div>
+          {item.run_status === "in_progress" ? (
+            <p className="mt-1.5 text-[10.5px] leading-4 text-[#64748b]">
+              {CONSOLE_COPY.inboxStuckRunHint}
+            </p>
           ) : null}
           {item.run_status === "delivered" ? (
             <p className="mt-1.5 text-[11px] leading-4 text-[#b54708]">
               {CONSOLE_COPY.inboxStuckDeliveredHint}
             </p>
+          ) : null}
+          {item.latest_task_run !== undefined || item.latest_comment !== undefined ? (
+            <div className="mt-1.5 grid gap-2 rounded-lg border border-[#e2e8f0] bg-white px-3 py-2.5 text-[11px] text-[#334155]">
+              {item.latest_task_run !== undefined ? (
+                <div className="min-w-0 break-words">
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                    <span className="text-[#94a3b8]">{`${CONSOLE_COPY.inboxStuckMetaTaskRun}：`}</span>
+                    {taskRun ? (
+                      <>
+                        <span className="font-semibold text-[#0f172a]">{taskRunMeta}</span>
+                        {taskRun.agent_name ? (
+                          <span className="text-[10.5px] text-[#64748b]">
+                            {`${CONSOLE_COPY.inboxStuckTaskRunAgent}：${taskRun.agent_name}`}
+                          </span>
+                        ) : null}
+                        {taskRunDuration ? (
+                          <span className="text-[10.5px] text-[#64748b]">{taskRunDuration}</span>
+                        ) : null}
+                      </>
+                    ) : (
+                      <span>{CONSOLE_COPY.inboxStuckNoTaskRun}</span>
+                    )}
+                  </div>
+                  {taskRunError ? (
+                    <div className="mt-1 break-words rounded-md border border-[#fecdca] bg-[#fff5f4] px-2 py-1 text-[10.5px] leading-4 text-[#b42318]">
+                      <span className="font-semibold">{`${CONSOLE_COPY.inboxStuckTaskRunFailure}：`}</span>
+                      {taskRunError}
+                    </div>
+                  ) : null}
+                  {taskRunCompleted && item.evidence_count === 0 ? (
+                    <div className="mt-1 text-[10.5px] leading-4 text-[#b54708]">
+                      {CONSOLE_COPY.inboxStuckTaskRunNoEvidenceNote}
+                    </div>
+                  ) : null}
+                  {taskRunActive ? (
+                    <div className="mt-1 text-[10.5px] leading-4 text-[#b54708]">
+                      {CONSOLE_COPY.inboxStuckTaskRunRunningNote}
+                    </div>
+                  ) : null}
+                  {latestRunOutput ? (
+                    <div className="mt-1.5">
+                      <div className="text-[10.5px] font-bold text-[#475569]">
+                        {CONSOLE_COPY.inboxStuckTaskRunOutput}
+                      </div>
+                      <div className="mt-1 max-h-[200px] overflow-auto rounded-md border border-[#eef2f7] bg-[#fbfcfe] px-2.5 py-2 text-[11px] leading-5 text-[#334155]">
+                        <Markdown mode="minimal">{latestRunOutput}</Markdown>
+                      </div>
+                    </div>
+                  ) : taskRun && taskRunCompleted ? (
+                    <div className="mt-1 text-[10.5px] text-[#94a3b8]">
+                      {CONSOLE_COPY.inboxStuckTaskRunNoOutput}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+              {item.latest_comment !== undefined ? (
+                <div className="min-w-0 break-words">
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                    <span className="text-[#94a3b8]">{`${CONSOLE_COPY.inboxStuckMetaComment}：`}</span>
+                    {latestComment ? (
+                      <span className="font-semibold text-[#0f172a]">
+                        {`${commentAuthor} · ${formatClock(latestComment.at)}`}
+                      </span>
+                    ) : (
+                      <span>{CONSOLE_COPY.inboxStuckNoComment}</span>
+                    )}
+                  </div>
+                  {latestComment ? <div className="mt-0.5 text-[#475569]">{latestComment.excerpt}</div> : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          {nodeEvidence.length > 0 ? (
+            <div className="mt-1.5 rounded-lg border border-[#e2e8f0] bg-white px-3 py-2.5 text-[11px] text-[#334155]">
+              <div className="text-[10.5px] font-bold text-[#475569]">
+                {`${CONSOLE_COPY.inboxStuckMetaEvidenceList}（${nodeEvidence.length}）`}
+              </div>
+              <div className="mt-1 space-y-1">
+                {nodeEvidence.map((record) => (
+                  <div
+                    key={record.id}
+                    className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-md border border-[#eef2f7] bg-[#fbfcfe] px-2 py-1.5"
+                  >
+                    <span className="shrink-0 rounded-md bg-[#f4f0ff] px-1.5 py-0.5 text-[10px] font-bold text-[#5b21b6]">
+                      {record.type_label || EVIDENCE_TYPE_LABEL[record.type]}
+                    </span>
+                    <span className="min-w-0 flex-1 break-words text-[10.5px] leading-4 text-[#334155]">
+                      {record.summary}
+                    </span>
+                    <span className="shrink-0 text-[10px] text-[#94a3b8]">
+                      {formatClock(record.created_at)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
           ) : null}
         </Section>
         <Section title={CONSOLE_COPY.inboxStuckActionTitle}>

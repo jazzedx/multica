@@ -204,6 +204,71 @@ describe("fetchInboxRequirements", () => {
     });
   });
 
+  it("extracts the last agent output, run duration and visible comment text for stuck decisions", async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/issues/issue-1")) return response({ id: "issue-1", status: "flow_design" });
+      if (url.endsWith("/api/issues/issue-1/comments")) {
+        return response([
+          {
+            author_type: "agent",
+            author_id: "agent-1",
+            content: "## 设计结论\n\n方案已整理在会话里，尚未写入证据目录。",
+            created_at: "2026-12-21T14:42:10Z",
+          },
+          {
+            author_type: "member",
+            author_id: "member-1",
+            content: "/note <!-- analysis:session requirement=MULT-228 -->",
+            created_at: "2026-12-22T03:35:00Z",
+          },
+        ]);
+      }
+      if (url.endsWith("/api/issues/issue-1/task-runs")) {
+        return response([
+          {
+            status: "completed",
+            attempt: 1,
+            max_attempts: 2,
+            agent_id: "agent-1",
+            started_at: "2026-12-21T14:38:51Z",
+            completed_at: "2026-12-21T14:42:42Z",
+            result: {
+              output: "已完成方案梳理，输出文档在会话附件中，未提交 implementation 证据。",
+              session_id: "session-1",
+            },
+          },
+        ]);
+      }
+      return response({}, 404);
+    });
+
+    const facts = await fetchInboxIssueFacts({
+      apiBase: "http://api.test",
+      issues: [{ issueId: "issue-1", issueIdentifier: "MULT-228" }],
+      includeTaskRuns: true,
+      nameDirectory: { "agent-1": "方案设计 Agent", "member-1": "xhb" },
+      fetchImpl: fetchImpl as typeof fetch,
+    });
+
+    expect(facts.get("issue-1")?.latest_task_run).toEqual({
+      status: "completed",
+      attempt: 1,
+      max_attempts: 2,
+      error: null,
+      at: "2026-12-21T14:42:42Z",
+      duration_seconds: 231,
+      output: "已完成方案梳理，输出文档在会话附件中，未提交 implementation 证据。",
+      agent_name: "方案设计 Agent",
+    });
+    expect(facts.get("issue-1")?.latest_comment).toEqual({
+      author_type: "agent",
+      author_name: "方案设计 Agent",
+      excerpt: "设计结论 方案已整理在会话里，尚未写入证据目录。",
+      at: "2026-12-21T14:42:10Z",
+    });
+  });
+
   it("omits task-run and comment fields when their API calls fail", async () => {
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -315,11 +380,16 @@ describe("attachStuckIssueFacts", () => {
       excerpt: "过期返工节点",
       at: "2026-12-21T09:58:32.000Z",
     };
+    const requirements = {
+      description: "任务说明",
+      clauses: [{ title: "验收标准", content: "- 要求一" }],
+    };
     const facts = new Map([
       [
         "issue-1",
         {
           status: "todo",
+          requirements,
           latest_task_run: taskRun,
           latest_comment: comment,
         },
@@ -328,8 +398,10 @@ describe("attachStuckIssueFacts", () => {
 
     const attached = attachStuckIssueFacts(envelope, facts);
     if (!attached.available) throw new Error("expected available envelope");
+    expect(attached.snapshot.inbox.stuck?.[0]?.requirements).toEqual(requirements);
     expect(attached.snapshot.inbox.stuck?.[0]?.latest_task_run).toEqual(taskRun);
     expect(attached.snapshot.inbox.stuck?.[0]?.latest_comment).toEqual(comment);
+    expect(envelope.available && envelope.snapshot.inbox.stuck?.[0]?.requirements).toBeUndefined();
     expect(envelope.available && envelope.snapshot.inbox.stuck?.[0]?.latest_task_run).toBeUndefined();
 
     const emptyFacts = attachStuckIssueFacts(envelope, new Map());

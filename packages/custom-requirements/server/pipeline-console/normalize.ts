@@ -1210,6 +1210,14 @@ function resolveLineageIssue(
   return { issue: state.issues?.[issueId], issueId };
 }
 
+function formatStuckWait(waitedSeconds: number): string {
+  const minutes = Math.max(1, Math.floor(waitedSeconds / 60));
+  if (minutes < 60) return `${minutes} 分钟`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest > 0 ? `${hours} 小时 ${rest} 分钟` : `${hours} 小时`;
+}
+
 function buildStuckItems(input: {
   workflow: WorkflowInfo;
   state: PipelineState;
@@ -1266,10 +1274,10 @@ function buildStuckItems(input: {
       reason = `${kindLabel[kind]}：${shapeError.error}`;
     } else if (nodeEvidence.length === 0) {
       kind = "dispatched_no_evidence";
-      reason = `节点已派发到「${station.name}」超过 ${Math.floor(waitedSeconds / 60)} 分钟仍未收到证据，控制循环不会自动重派。`;
+      reason = `节点已派发到「${station.name}」已等待 ${formatStuckWait(waitedSeconds)}仍未收到证据，控制循环不会自动重派。`;
     } else {
       kind = "evidence_pending";
-      reason = `节点已有 ${nodeEvidence.length} 份证据，但超过 ${Math.floor(waitedSeconds / 60)} 分钟仍未被控制循环判门或推进。`;
+      reason = `节点已有 ${nodeEvidence.length} 份证据，但已等待 ${formatStuckWait(waitedSeconds)}仍未被控制循环判门或推进。`;
     }
     const issue = state.issues?.[issueId] ?? ownerIssue;
     const originNode =

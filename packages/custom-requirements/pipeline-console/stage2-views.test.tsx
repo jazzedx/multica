@@ -108,11 +108,18 @@ function stuckItem(): InboxStuck {
       max_attempts: 2,
       error: "HTTP 429 使用量已超出频率限制",
       at: "2026-12-20T10:14:32.000Z",
+      agent_name: "方案设计 Agent",
+      duration_seconds: 231,
     },
     latest_comment: {
       author_type: "agent",
+      author_name: "方案设计 Agent",
       excerpt: "本节点为过期返工节点，未追加证据",
       at: "2026-12-20T10:14:32.000Z",
+    },
+    requirements: {
+      description: "把方案设计整理为可交付文档。",
+      clauses: [{ title: "验收标准", content: "- 输出方案文档与接口说明" }],
     },
   };
 }
@@ -200,6 +207,13 @@ describe("Stage 2 inbox view", () => {
     expect(screen.getByText(/commands\[0\]: stdout_hash mismatch/)).toBeTruthy();
     expect(screen.getByText(/HTTP 429 使用量已超出频率限制/)).toBeTruthy();
     expect(screen.getByText("本节点为过期返工节点，未追加证据")).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckTaskTitle)).toBeTruthy();
+    expect(screen.getByText(/把方案设计整理为可交付文档/)).toBeTruthy();
+    expect(screen.getByText(/输出方案文档与接口说明/)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckRequiredEvidence("实现证据"))).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckNextStation("方案设计确认"))).toBeTruthy();
+    expect(screen.getByText(/执行 Agent：方案设计 Agent/)).toBeTruthy();
+    expect(screen.getByText(/耗时 3m/)).toBeTruthy();
     expect(screen.getByText(CONSOLE_COPY.inboxStuckDeliveredHint)).toBeTruthy();
     expect(
       screen.getByText(`${CONSOLE_COPY.inboxStuckRecommendTitle}：${CONSOLE_COPY.inboxStuckTakeoverLabel}`),
@@ -236,6 +250,55 @@ describe("Stage 2 inbox view", () => {
       comment: "重新派发给设计 Agent",
       reason: stuckItem().reason,
     });
+  });
+
+  it("shows the last agent output and missing-evidence explanation for a stuck node", async () => {
+    const base = demoSnapshot();
+    const item: InboxStuck = {
+      ...stuckItem(),
+      id: "stuck:node-output",
+      node_id: "node-output",
+      run_status: "in_progress",
+      run_status_reason: "控制循环推进中",
+      latest_task_run: {
+        status: "completed",
+        attempt: 1,
+        max_attempts: 2,
+        error: null,
+        at: "2026-12-21T14:42:42.000Z",
+        duration_seconds: 231,
+        output: "已完成方案梳理，输出文档在会话附件中，未写入状态分支。",
+        agent_name: "方案设计 Agent",
+      },
+      latest_comment: {
+        author_type: "member",
+        author_name: "xhb",
+        excerpt: "已创建分析会话",
+        at: "2026-12-22T03:35:00.000Z",
+      },
+      requirements: {
+        description: "整理方案设计文档并提交实现证据。",
+        clauses: [{ title: "验收标准", content: "- 方案文档包含接口与回滚步骤" }],
+      },
+    };
+    envelope = {
+      available: true,
+      snapshot: {
+        ...base,
+        metrics: { ...base.metrics, waiting_confirmation: 0 },
+        inbox: { ...base.inbox, waiting_signoffs: [], escalations: [], stuck: [item] },
+      },
+    };
+    await openView(/^待我确认/);
+    expect(await screen.findByText(/MULT-230 卡在设计工位/)).toBeTruthy();
+    expect(screen.getByText(/整理方案设计文档并提交实现证据/)).toBeTruthy();
+    expect(screen.getByText(/方案文档包含接口与回滚步骤/)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckRunHint)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckTaskRunOutput)).toBeTruthy();
+    expect(screen.getByText(/已完成方案梳理，输出文档在会话附件中，未写入状态分支/)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckTaskRunNoEvidenceNote)).toBeTruthy();
+    expect(screen.getByText(/xhb · /)).toBeTruthy();
+    expect(screen.getByText("已创建分析会话")).toBeTruthy();
   });
 
   it("shows derived escalation card, confirms and submits a decision", async () => {
