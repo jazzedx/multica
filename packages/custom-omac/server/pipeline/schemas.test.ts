@@ -46,6 +46,48 @@ describe("evidence schemas", () => {
     expect(schemas.evidence_record).toMatchObject({ oneOf: expect.any(Array) });
   });
 
+  it("accepts merge-result records emitted by flow_merge agents", () => {
+    const implementation = implementationEvidenceSchema.parse({
+      type: "implementation",
+      node_id: "node-1",
+      author: "FlowMerger",
+      commit: "479e123",
+      changed_files: ["packages/custom-requirements/pipeline-console/model.ts"],
+      strategy: "squash",
+      source_branch: "xuhaibo/fea_225",
+      source_commit: "0d3607b5e3a738e6ac52bb402ac360f7557b2ec3",
+      target_branch: "main",
+      target_before: "184fce86d1c039225a0795c8f1ac01366af7bd22",
+      merge_conflict_resolution: "resolved additively",
+      verification: { tests: "pass" },
+    });
+    expect(implementation.type).toBe("implementation");
+
+    const merge = mergeEvidenceSchema.parse({
+      type: "merge",
+      node_id: "node-1",
+      strategy: "squash",
+      source_branch: "xuhaibo/fea_225",
+      source_head: "0d3607b5e3a738e6ac52bb402ac360f7557b2ec3",
+      target_branch: "main",
+      base_commit: "184fce86d1c039225a0795c8f1ac01366af7bd22",
+      commit: "58c547b4d3995be9bd075e6210a23ebff11cdc33",
+      changed_files: ["docs/MULT-225-design.md"],
+      commands: [],
+      conflicts: {
+        merge_command: "git merge --squash",
+        exit_code: 0,
+        stdout_hash: "a".repeat(64),
+        files: [],
+        resolved: true,
+        note: "no conflicts",
+      },
+      verification: { typecheck: "pass" },
+    });
+    expect(merge.type).toBe("merge");
+    expect(merge.merged_by).toBeUndefined();
+  });
+
   it("rejects malformed merge evidence", () => {
     expect(
       mergeEvidenceSchema.safeParse({

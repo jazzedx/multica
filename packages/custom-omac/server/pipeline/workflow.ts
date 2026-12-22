@@ -78,7 +78,7 @@ export interface StationSpec {
 }
 
 const EVIDENCE_FORMAT_NOTE =
-  "证据写入 pipeline/state 分支 evidence/<run>/<node>/<seq>.json，只追加并带 prev_hash/hash 哈希链；在 issue 评论中贴出证据路径与哈希。";
+  "证据必须提交并推送到 pipeline/state 分支 evidence/<run>/<node>/<seq>.json，只追加并带 prev_hash/hash 哈希链；仅写在 Issue 评论、附件或本地工作树不算完成，控制循环只读取 pipeline/state 分支证据；写入后在 Issue 评论中贴出证据路径与哈希。";
 
 export const LINEAR_STATIONS: readonly StationSpec[] = [
   {
@@ -198,13 +198,13 @@ export const LINEAR_STATIONS: readonly StationSpec[] = [
     confirm_before_advance: true,
     evidence_required: ["gate", "implementation"],
     evidence_format:
-      "gate（checks[]、verdict pass、evidence_hashes[]、timestamp）+ 合并结果证据（commit、变更文件、合并命令）；" +
+      "gate（checks[]、verdict pass、evidence_hashes[]、timestamp）+ 合并结果证据（type: \"merge\"，含 strategy、commit、source_branch、target_branch、changed_files[]、commands[{cmd, exit_code, stdout_hash, tail}]，或带合并字段的 implementation）；" +
       EVIDENCE_FORMAT_NOTE,
     manual_gate: false,
     instructions: [
       "完成代码合并并记录合并结果与影响。",
-      "必须产出 gate 证据（checks[]、verdict、evidence_hashes[]、timestamp）与合并结果 evidence（commit、changed_files[]、合并命令 exit_code 与 stdout_hash），按 squash 策略合并。",
-      "完成后 next → done；需退回时 back → flow_review（人工审核）。",
+      "必须产出 gate 证据（checks[]、verdict、evidence_hashes[]、timestamp）与合并结果证据（type: \"merge\"：strategy、commit、source_branch、target_branch、changed_files[]、commands[{cmd, exit_code, stdout_hash, tail}]；或带 strategy/source_branch/source_commit/target_branch 的 implementation），并提交推送到 pipeline/state 分支证据链，按 squash 策略合并。",
+      "合并证据未写入 pipeline/state 分支时不得推进到 done；完成后 next → done；需退回时 back → flow_review（人工审核）。",
     ].join("\n"),
   },
   {
@@ -277,7 +277,7 @@ export function workflowMapping(): YamlValue {
     },
     statuses,
     evidence: {
-      types: ["implementation", "review", "gate"],
+      types: ["implementation", "review", "gate", "merge"],
       chain: "prev_hash + hash (sha256 of canonical JSON)",
       path: "evidence/<run>/<node>/<seq>.json",
     },

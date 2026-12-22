@@ -10,6 +10,7 @@ import {
   ensureRunsLayout,
   gateNode,
   isExcludedDevRun,
+  lineageRoot,
   loadRunIndex,
   loadStateByRun,
   readNodeEvidence,
@@ -301,7 +302,11 @@ async function gateReadyNodes(
   );
   for (const node of nodes) {
     const issue = state.issues[node.issue_id];
-    const status = issue?.status ?? "";
+    // A fix issue is rework for its lineage root's current station; gate its
+    // evidence against that station even while the fix issue itself is still todo.
+    const owner = node.kind === "fix" ? lineageRoot(state, node) : node;
+    const ownerIssue = state.issues[owner.issue_id] ?? issue;
+    const status = ownerIssue?.status ?? "";
     const station = stationForStatus(status);
     if (!station) continue;
     const required = stationRequiredEvidence(status, deps.config);
@@ -363,7 +368,9 @@ async function ensureStationAgent(
     `- Station: ${issue.status} (${station.station})`,
     `- Agent: ${agentId}`,
     `- 必需证据: ${required.length > 0 ? required.join(", ") : "无"}`,
-    `- 证据写入 \`${deps.config.evidence_dir}/${state.run}/${issue.id}/<seq>.json\`（pipeline/state 分支，只追加并带 prev_hash/hash 哈希链）`,
+    `- 证据必须提交并推送到 \`pipeline/state\` 分支：\`${deps.config.evidence_dir}/${state.run}/${issue.id}/<seq>.json\`（只追加，带 prev_hash/hash 哈希链；prev_hash 取上一条证据 hash，首条为 64 个 0）`,
+    "- 仅写在 Issue 评论、附件或本地工作树不算完成；控制循环只读取 pipeline/state 分支证据，未写入证据不会推进状态。",
+    "- 写入后在 Issue 评论中贴出证据路径与 hash。",
     "### 工位要求",
     station.instructions,
   ].join("\n");
@@ -439,7 +446,7 @@ async function ensureIndependentReview(
     "- 请以独立评审 Agent 身份评审上述实现，并仅向 `pipeline/state` 分支追加一条 `review` 证据：",
     `  - 路径：\`${deps.config.evidence_dir}/${state.run}/${nodeId}/${evidence.nextSeq}.json\``,
     `  - 字段：\`type: "review"\`、\`node_id: "${nodeId}"\`、\`reviewer: "<评审人名称>"\`、\`author: "${implementation.author}"\`、\`verdict: "approve" | "reject"\`、\`findings: [...]\`、\`prev_hash: "${prevHash}"\`，以及 \`hash\`（不含该字段的 canonical JSON sha256）；参考 \`packages/custom-omac/server/pipeline/fixtures/review.json\` 与 \`evidence-chain.ts\`。`,
-    "- 不要修改 issue 状态与 Assignee，不要改写或删除既有证据；完成后在 Issue 评论中给出评审结论、证据路径与 hash。",
+    "- 不要修改 issue 状态与 Assignee，不要改写或删除既有证据；证据必须实际提交并推送到 `pipeline/state` 分支，仅写在 Issue 评论或本地不算完成；完成后在 Issue 评论中给出评审结论、证据路径与 hash。",
   ].join("\n");
   await deps.multica.issueAssign(issue.id, reviewerId, { noStart: false });
   await deps.multica.issueCommentAdd(issue.id, comment, { idempotencyKey: key });

@@ -24,6 +24,15 @@ export const implementationEvidenceSchema = z
     changed_files: z.array(z.string().trim().min(1).max(500)).min(1).max(500),
     commands: z.array(commandEvidenceSchema).max(100).default([]),
     contract_refs: z.array(z.string().trim().min(1).max(500)).max(100).default([]),
+    // Merge-result evidence declared as `implementation` by flow_merge agents
+    // (the workflow lists implementation+gate for that station).
+    strategy: z.enum(["squash", "merge", "rebase"]).optional(),
+    source_branch: z.string().trim().min(1).max(500).optional(),
+    source_commit: z.string().trim().regex(/^[0-9a-f]{7,40}$/, "expected a git commit sha").optional(),
+    target_branch: z.string().trim().min(1).max(500).optional(),
+    target_before: z.string().trim().regex(/^[0-9a-f]{7,40}$/, "expected a git commit sha").optional(),
+    merge_conflict_resolution: z.string().max(8000).optional(),
+    verification: z.record(z.string(), z.unknown()).optional(),
   })
   .strict();
 
@@ -69,17 +78,38 @@ export const gateEvidenceSchema = z
   })
   .strict();
 
+const mergeConflictsSchema = z
+  .object({
+    merge_command: z.string().optional(),
+    exit_code: z.number().int().optional(),
+    stdout_hash: z.string().optional(),
+    files: z.array(z.string()).optional(),
+    resolved: z.boolean().optional(),
+    note: z.string().optional(),
+  })
+  .strict();
+
 export const mergeEvidenceSchema = z
   .object({
     type: z.literal("merge"),
     node_id: z.string().trim().min(1).max(200),
-    merged_by: z.string().trim().min(1).max(200),
+    merged_by: z.string().trim().min(1).max(200).optional(),
+    author: z.string().trim().min(1).max(200).optional(),
     strategy: z.enum(["squash", "merge", "rebase"]),
     commit: z.string().trim().regex(/^[0-9a-f]{7,40}$/, "expected a git commit sha"),
     source_branch: z.string().trim().min(1).max(500),
     target_branch: z.string().trim().min(1).max(500),
-    pr_url: z.string().trim().min(1).max(2000),
+    pr_url: z.string().trim().min(1).max(2000).optional(),
     changed_files: z.array(z.string().trim().min(1).max(500)).max(500).default([]),
+    // Fields emitted by agents for squash-merge result evidence.
+    source_head: z.string().trim().min(1).max(120).optional(),
+    source_commit: z.string().trim().min(1).max(120).optional(),
+    base_commit: z.string().trim().min(1).max(120).optional(),
+    target_before: z.string().trim().min(1).max(120).optional(),
+    commands: z.array(commandEvidenceSchema).max(100).optional(),
+    contract_refs: z.array(z.string().trim().min(1).max(500)).max(100).optional(),
+    conflicts: mergeConflictsSchema.optional(),
+    verification: z.record(z.string(), z.unknown()).optional(),
   })
   .strict();
 

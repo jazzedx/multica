@@ -971,27 +971,32 @@ async function handleGateVerdict(
   const { multica, config } = deps;
   const issue = state.issues[node.issue_id];
   if (gate.verdict === "pass") {
-    const currentStatus = issue?.status ?? "";
+    // A fix node is a rework attempt for its lineage root: passing it advances
+    // the root issue to the next station and closes the fix issue.
+    const logicalNode = node.kind === "fix" ? lineageRoot(state, node) : node;
+    const logicalIssue = state.issues[logicalNode.issue_id] ?? issue;
+    const transitionIssueId = logicalIssue?.id ?? node.issue_id;
+    const currentStatus = logicalIssue?.status ?? "";
     const nextStatus = nextStatusFor(currentStatus);
     let nextIssues = state.issues;
-    if (issue && nextStatus && nextStatus !== currentStatus) {
+    if (logicalIssue && nextStatus && nextStatus !== currentStatus) {
       try {
-        await multica.issueStatus(node.issue_id, nextStatus, { noStart });
+        await multica.issueStatus(transitionIssueId, nextStatus, { noStart });
         actions.push({
           type: "status_changed",
           node_id: node.node_id,
-          issue_id: node.issue_id,
+          issue_id: transitionIssueId,
           detail: `${currentStatus} -> ${nextStatus}`,
         });
         nextIssues = {
-          ...state.issues,
-          [node.issue_id]: { ...issue, status: nextStatus },
+          ...nextIssues,
+          [transitionIssueId]: { ...logicalIssue, status: nextStatus },
         };
       } catch (error) {
         actions.push({
           type: "status_skipped",
           node_id: node.node_id,
-          issue_id: node.issue_id,
+          issue_id: transitionIssueId,
           detail: `${currentStatus} -> ${nextStatus}: ${error instanceof Error ? error.message : String(error)}`,
         });
       }
@@ -1006,20 +1011,20 @@ async function handleGateVerdict(
     if (!skipHandoffComment) {
       const comment = formatGateComment("门禁通过 / Gate passed", node, gate, evidencePath);
       const commentKey = `pipeline:${state.run}:${node.node_id}:gate:${gate.hash}`;
-      await multica.issueCommentAdd(node.issue_id, comment, { idempotencyKey: commentKey });
+      await multica.issueCommentAdd(transitionIssueId, comment, { idempotencyKey: commentKey });
       actions.push({
         type: "comment",
         node_id: node.node_id,
-        issue_id: node.issue_id,
+        issue_id: transitionIssueId,
         detail: commentKey,
       });
     }
     // The driver posts the gate comment as member XHB, so the wakeup must be
     // created AFTER that comment. Otherwise the wakeup is triggered by this
     // very system comment and misread as a human sign-off (MULT-221).
-    if (issue && nextStatus && nextStatus !== currentStatus) {
+    if (logicalIssue && nextStatus && nextStatus !== currentStatus) {
       const targetStation = stationForStatus(nextStatus);
-      const wakeupKey = `${node.node_id}:${nextStatus}`;
+      const wakeupKey = `${logicalNode.node_id}:${nextStatus}`;
       if (
         targetStation?.manual_gate &&
         targetStation.handler.type === "member" &&
@@ -1028,7 +1033,7 @@ async function handleGateVerdict(
         const memberId = targetStation.handler.id;
         const wakeupAgentId = nextStationAgentForStatus(nextStatus);
         try {
-          await multica.issueWakeupCreate(node.issue_id, {
+          await multica.issueWakeupCreate(transitionIssueId, {
             event: ["comment.created"],
             filterActorType: "member",
             ...(memberId ? { filterActorId: memberId } : {}),
@@ -1038,32 +1043,34 @@ async function handleGateVerdict(
           actions.push({
             type: "wakeup",
             node_id: node.node_id,
-            issue_id: node.issue_id,
+            issue_id: transitionIssueId,
             detail: `waiting for member sign-off on ${nextStatus}`,
           });
           state = pipelineStateSchema.parse({
             ...state,
             wakeups: {
               ...state.wakeups,
-              [wakeupKey]: { at: now, issue_id: node.issue_id, status_key: nextStatus },
+              [wakeupKey]: { at: now, issue_id: transitionIssueId, status_key: nextStatus },
             },
           });
         } catch (error) {
           actions.push({
             type: "status_skipped",
             node_id: node.node_id,
-            issue_id: node.issue_id,
+            issue_id: transitionIssueId,
             detail: `wakeup ${nextStatus}: ${error instanceof Error ? error.message : String(error)}`,
           });
         }
       }
     }
     const passedStatus: PipelineNode["status"] =
-      stationChain && nextStatus && nextStatus !== "done" && stationForStatus(nextStatus)
-        ? node.status === "passed"
-          ? "dispatched"
-          : node.status
-        : "passed";
+      node.kind === "fix"
+        ? "passed"
+        : stationChain && nextStatus && nextStatus !== "done" && stationForStatus(nextStatus)
+          ? node.status === "passed"
+            ? "dispatched"
+            : node.status
+          : "passed";
     const updatedNode: PipelineNode = {
       ...node,
       status: passedStatus,
@@ -1085,7 +1092,34 @@ async function handleGateVerdict(
           root.status === "dispatched" ||
           root.status === "failed")
       ) {
-        nextNodes[root.node_id] = { ...root, status: "passed", updated_at: now };
+        nextNodes[root.node_id] = {
+          ...root,
+          status: stationChain ? "dispatched" : "passed",
+          updated_at: now,
+        };
+      }
+      const fixIssue = state.issues[node.issue_id];
+      if (fixIssue && fixIssue.status !== "done" && fixIssue.status !== "cancelled") {
+        try {
+          await multica.issueStatus(node.issue_id, "done", { noStart: true });
+          nextIssues = {
+            ...nextIssues,
+            [node.issue_id]: { ...fixIssue, status: "done" },
+          };
+          actions.push({
+            type: "status_changed",
+            node_id: node.node_id,
+            issue_id: node.issue_id,
+            detail: `${fixIssue.status} -> done`,
+          });
+        } catch (error) {
+          actions.push({
+            type: "status_skipped",
+            node_id: node.node_id,
+            issue_id: node.issue_id,
+            detail: `${fixIssue.status} -> done: ${error instanceof Error ? error.message : String(error)}`,
+          });
+        }
       }
     }
     state = pipelineStateSchema.parse({
@@ -1177,6 +1211,10 @@ async function handleGateVerdict(
   }
 
   const rootIssueId = state.root_issue ?? issue?.parent_issue_id ?? undefined;
+  const ownerIssue = state.issues[lineage.node_id] ?? issue;
+  const fixStatus = ownerIssue?.status && ownerIssue.status !== "cancelled" && ownerIssue.status !== "done"
+    ? ownerIssue.status
+    : "todo";
   const fixTitle = `修复 ${node.identifier ?? node.node_id} 门禁失败 #${retries}`;
   const fixDescription = [
     `## 返工节点 / Fix node`,
@@ -1192,7 +1230,7 @@ async function handleGateVerdict(
     description: fixDescription,
     ...(rootIssueId ? { parent: rootIssueId } : {}),
     blockedBy: node.deps,
-    status: "todo",
+    status: fixStatus,
   });
   const fixNode = pipelineNodeSchema.parse({
     node_id: fixIssue.id,
@@ -1315,7 +1353,7 @@ async function handleGateVerdict(
   return { state, exitCode: 0, changed: true };
 }
 
-function lineageRoot(state: PipelineState, node: PipelineNode): PipelineNode {
+export function lineageRoot(state: PipelineState, node: PipelineNode): PipelineNode {
   let current = node;
   const seen = new Set<string>();
   while (current.fix_of && !seen.has(current.node_id)) {

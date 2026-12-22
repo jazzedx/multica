@@ -7,7 +7,10 @@ import { driverRunId, runDriverTick, type DriverLogRecord, type DriverOptions } 
 import {
   appendNodeEvidence,
   createPipelineDeps,
+  loadStateByRun,
+  saveState,
   startRun,
+  syncState,
   type PipelineDeps,
 } from "./engine.ts";
 import { acquireFileLock } from "./lock.ts";
@@ -201,6 +204,8 @@ describe("flowpilot driver", () => {
     expect(dispatchComments).toHaveLength(1);
     expect(dispatchComments[0]?.content).toContain("flow_design");
     expect(dispatchComments[0]?.content).toContain("implementation");
+    expect(dispatchComments[0]?.content).toContain("提交并推送到 `pipeline/state` 分支");
+    expect(dispatchComments[0]?.content).toContain("控制循环只读取 pipeline/state 分支证据");
     const state = JSON.parse((await harness.store.readText("runs/run-mult-220/state.json")) ?? "null") as {
       issues: Record<string, { status: string; assignee_id?: string }>;
     };
@@ -801,5 +806,75 @@ describe("flowpilot driver", () => {
     expect(pushed.exitCode).toBe(0);
     expect(pushCalls).toBe(1);
     expect(pushed.logs.some((log) => log.action === "state_sync" && log.result === "pushed")).toBe(true);
+  });
+
+  it("gates a fix node against its lineage root station and advances the root issue", async () => {
+    const harness = makeDriverHarness();
+    harness.multica.addIssue(
+      makeIssue("root-232", {
+        identifier: "MULT-232",
+        status: "station_7",
+        project_id: LINEAR_PROJECT_ID,
+      }),
+    );
+    await startRun(harness.deps, {
+      runId: "run-mult-232",
+      rootIssue: "root-232",
+      title: "多工位返工",
+    });
+    await syncState(harness.deps, "root-232", "run-mult-232");
+    harness.multica.addIssue(
+      makeIssue("fix-234", {
+        identifier: "MULT-234",
+        status: "todo",
+        project_id: LINEAR_PROJECT_ID,
+        parent_issue_id: "root-232",
+      }),
+      "root-232",
+    );
+    await syncState(harness.deps, "root-232", "run-mult-232");
+
+    const seeded = await loadStateByRun(harness.store, harness.config, "run-mult-232");
+    expect(seeded).not.toBeNull();
+    if (!seeded) return;
+    const rootNode = seeded.nodes["root-232"];
+    expect(rootNode).toBeDefined();
+    const fixNodeId = Object.keys(seeded.nodes).find((id) => id !== "root-232");
+    expect(fixNodeId).toBeDefined();
+    if (!rootNode || !fixNodeId) return;
+    seeded.nodes["root-232"] = {
+      ...rootNode,
+      status: "failed",
+      retries: 1,
+      dispatched_at: "2026-12-21T05:00:00.000Z",
+    };
+    seeded.nodes[fixNodeId] = {
+      ...seeded.nodes[fixNodeId]!,
+      kind: "fix",
+      fix_of: "root-232",
+      status: "dispatched",
+      dispatched_at: "2026-12-21T05:30:00.000Z",
+    };
+    await saveState(harness.store, harness.config, seeded, "seed fix node");
+
+    await appendImplementation(harness.deps, "run-mult-232", fixNodeId, {
+      author: "FlowDeveloper",
+      commit: "479e123",
+    });
+    await appendReview(harness.deps, "run-mult-232", fixNodeId, {
+      reviewer: "ReviewerQA",
+      author: "FlowDeveloper",
+      verdict: "approve",
+    });
+
+    const result = await runDriverTick(harness.options);
+    expect(result.exitCode).toBe(0);
+    const after = await loadStateByRun(harness.store, harness.config, "run-mult-232");
+    expect(after?.nodes[fixNodeId]?.status).toBe("passed");
+    expect(after?.nodes["root-232"]?.status).toBe("dispatched");
+    expect(after?.issues["root-232"]?.status).toBe("stage_4");
+    expect(after?.issues["fix-234"]?.status).toBe("done");
+    expect(harness.multica.issues.get("root-232")?.status).toBe("stage_4");
+    expect(harness.multica.issues.get("fix-234")?.status).toBe("done");
   });
 });
