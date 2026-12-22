@@ -507,7 +507,7 @@ function HandlerPicker({
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
   const matches = (name: string) => !q || name.toLowerCase().includes(q);
-  const agentRows = agents.filter((a) => !a.archived_at && matches(a.name));
+  const agentRows = agents.filter((a) => !a.archived_at && !a.definition_source_id && matches(a.name));
   const squadRows = squads.filter((s) => !s.archived_at && matches(s.name));
   const memberRows = humanMembers(members).filter((m) => matches(m.name));
   const relativeHandlers = [

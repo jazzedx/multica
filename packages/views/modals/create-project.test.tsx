@@ -18,8 +18,13 @@ vi.mock("@multica/core/auth", () => ({
   ),
 }));
 
+const agentRows = vi.hoisted(() => [
+  { id: "source", name: "Reviewer", archived_at: null, share_definition: true },
+  { id: "copy", name: "Reviewer · Ada", archived_at: null, definition_source_id: "source" },
+]);
+
 vi.mock("@tanstack/react-query", () => ({
-  useQuery: () => ({ data: [] }),
+  useQuery: ({ queryKey }: { queryKey?: unknown[] }) => ({ data: queryKey?.[0] === "agents" ? agentRows : [] }),
   // The modal now reads the runtime list to gate worktree mode, and
   // runtimeListOptions builds its descriptor with queryOptions.
   queryOptions: (options: unknown) => options,
@@ -244,6 +249,12 @@ vi.mock("sonner", () => ({
 import { CreateProjectModal } from "./create-project";
 
 describe("CreateProjectModal", () => {
+  it("offers a shared agent as lead but not its personal copies", () => {
+    renderWithI18n(<CreateProjectModal onClose={vi.fn()} />);
+    expect(screen.getByText("Reviewer")).toBeInTheDocument();
+    expect(screen.queryByText("Reviewer · Ada")).toBeNull();
+  });
+
   it("exposes full repository URLs in the repository picker", () => {
     render(<CreateProjectModal onClose={vi.fn()} />);
 

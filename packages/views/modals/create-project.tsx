@@ -366,7 +366,7 @@ export function CreateProjectModal({
   const leadQuery = leadFilter.toLowerCase();
   const filteredMembers = humanMembers(members).filter((m) => m.name.toLowerCase().includes(leadQuery) || matchesPinyin(m.name, leadQuery));
   const filteredAgents = agents.filter(
-    (a) => !a.archived_at && (a.name.toLowerCase().includes(leadQuery) || matchesPinyin(a.name, leadQuery)),
+    (a) => !a.archived_at && !a.definition_source_id && (a.name.toLowerCase().includes(leadQuery) || matchesPinyin(a.name, leadQuery)),
   );
 
   const leadLabel =

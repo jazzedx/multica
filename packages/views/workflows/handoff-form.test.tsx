@@ -34,7 +34,10 @@ const WORKFLOW = {
 
 function renderFields(step: IssueWorkflowStep, onPatch = vi.fn()) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  qc.setQueryData(agentListOptions("ws-1").queryKey, [{ id: "agent-1", name: "Builder", archived_at: null }] as never);
+  qc.setQueryData(agentListOptions("ws-1").queryKey, [
+    { id: "agent-1", name: "Builder", archived_at: null },
+    { id: "copy-1", name: "Builder · Ada", archived_at: null, definition_source_id: "agent-1" },
+  ] as never);
   qc.setQueryData(memberListOptions("ws-1").queryKey, [{ user_id: "user-1", name: "Ada" }] as never);
   qc.setQueryData(squadListOptions("ws-1").queryKey, [
     { id: "squad-1", name: "Review team", archived_at: null },
@@ -64,6 +67,14 @@ describe("HandoffFields", () => {
 
     // A step newly handed to an agent routes by its instructions.
     expect(onPatch).toHaveBeenCalledWith({ handler: { type: "agent", id: "agent-1" }, route_by_instructions: true });
+  });
+
+  it("leaves personal copies out of the list but still names a saved one", async () => {
+    renderFields({ status_key: "in_review", handler: { type: "agent", id: "copy-1" }, instructions: "" });
+    expect(screen.getByRole("button", { name: PICKER }).textContent).toContain("Builder · Ada");
+    fireEvent.click(screen.getByRole("button", { name: PICKER }));
+    expect(await screen.findByText("Builder")).toBeTruthy();
+    expect(screen.getAllByText("Builder · Ada")).toHaveLength(1);
   });
 
   it("finds the initiator by name without binding a specific member", async () => {

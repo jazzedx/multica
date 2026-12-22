@@ -89,6 +89,8 @@ When you move an issue to a squad led by a shared agent, the squad stays assigne
 
 You can select a shared agent for a step. The workflow saves the shared role. At handoff, Multica checks the requester’s access and runs their personal copy on their computer. An offline computer blocks this handoff too. If the handoff is blocked, keep one active copy and reconnect its computer before trying again.
 
+The handler list shows the shared agent, not members’ personal copies.
+
 <WorkflowDemo />
 
 When you create an issue in a project without picking an assignee, and its status has a handoff, the issue goes straight to that step's handler. An agent starts automatically if the status allows it and there are no unfinished [blockers](/issues#relations). The create dialog shows who it will be handed to. To create it without starting anything yet, pick a status with no handoff (or a parked status configured in **Settings → Workflows → Status library**), or pass `--no-start` in the CLI.
