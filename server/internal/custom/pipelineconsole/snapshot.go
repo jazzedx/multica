@@ -26,52 +26,52 @@ type Options struct {
 
 // Snapshot is the JSON contract consumed by the console page.
 type Snapshot struct {
-	Version    int                      `json:"version"`
-	Source     Source                   `json:"source"`
-	Workflow   WorkflowInfo             `json:"workflow"`
-	Runs       []RunSummary             `json:"runs"`
-	Nodes      []Node                   `json:"nodes"`
-	Edges      []Edge                   `json:"edges"`
-	Evidence   []any                    `json:"evidence"`
-	Gates      []any                    `json:"gate_reports"`
-	Timeline   []TimelineItem           `json:"timeline"`
-	Decisions  []any                    `json:"decisions"`
-	MyTasks    []MyTaskItem             `json:"my_tasks"`
-	Inbox      InboxSnapshot            `json:"inbox"`
-	Metrics    Metrics                  `json:"metrics"`
-	Health     Health                   `json:"health"`
+	Version   int            `json:"version"`
+	Source    Source         `json:"source"`
+	Workflow  WorkflowInfo   `json:"workflow"`
+	Runs      []RunSummary   `json:"runs"`
+	Nodes     []Node         `json:"nodes"`
+	Edges     []Edge         `json:"edges"`
+	Evidence  []any          `json:"evidence"`
+	Gates     []any          `json:"gate_reports"`
+	Timeline  []TimelineItem `json:"timeline"`
+	Decisions []any          `json:"decisions"`
+	MyTasks   []MyTaskItem   `json:"my_tasks"`
+	Inbox     InboxSnapshot  `json:"inbox"`
+	Metrics   Metrics        `json:"metrics"`
+	Health    Health         `json:"health"`
 }
 
 type Source struct {
-	Mode                string  `json:"mode"`
-	Repo                string  `json:"repo"`
-	StateBranch         string  `json:"state_branch"`
-	Revision            string  `json:"revision"`
-	RevisionShort       string  `json:"revision_short"`
-	SyncedAt            *string `json:"synced_at"`
-	StateBranchUpdated  *string `json:"state_branch_updated_at"`
-	GeneratedAt         string  `json:"generated_at"`
-	WorkflowFile        string  `json:"workflow_file"`
+	Mode               string  `json:"mode"`
+	Repo               string  `json:"repo"`
+	StateBranch        string  `json:"state_branch"`
+	Revision           string  `json:"revision"`
+	RevisionShort      string  `json:"revision_short"`
+	SyncedAt           *string `json:"synced_at"`
+	StateBranchUpdated *string `json:"state_branch_updated_at"`
+	GeneratedAt        string  `json:"generated_at"`
+	WorkflowFile       string  `json:"workflow_file"`
 }
 
 type WorkflowInfo struct {
-	ID             string    `json:"id"`
-	Name           string    `json:"name"`
-	Project        string    `json:"project"`
-	MergeStrategy  string    `json:"merge_strategy"`
-	Stations       []Station `json:"stations"`
+	ID            string    `json:"id"`
+	Name          string    `json:"name"`
+	Project       string    `json:"project"`
+	MergeStrategy string    `json:"merge_strategy"`
+	Stations      []Station `json:"stations"`
 }
 
 type Station struct {
-	StatusKey      string   `json:"status_key"`
-	Name           string   `json:"name"`
-	HandlerType    string   `json:"handler_type"`
-	HandlerID      *string  `json:"handler_id,omitempty"`
-	ManualGate     bool     `json:"manual_gate"`
-	NextStatusKey  *string  `json:"next_status_key,omitempty"`
-	BackStatusKey  *string  `json:"back_status_key,omitempty"`
-	EvidenceReq    []string `json:"evidence_required"`
-	Instructions   *string  `json:"instructions,omitempty"`
+	StatusKey     string   `json:"status_key"`
+	Name          string   `json:"name"`
+	HandlerType   string   `json:"handler_type"`
+	HandlerID     *string  `json:"handler_id,omitempty"`
+	ManualGate    bool     `json:"manual_gate"`
+	NextStatusKey *string  `json:"next_status_key,omitempty"`
+	BackStatusKey *string  `json:"back_status_key,omitempty"`
+	EvidenceReq   []string `json:"evidence_required"`
+	Instructions  *string  `json:"instructions,omitempty"`
 }
 
 type IssueRef struct {
@@ -152,54 +152,54 @@ type WorkPackageNextAction struct {
 }
 
 type WorkPackage struct {
-	Goal                string                   `json:"goal"`
-	GoalSource          string                   `json:"goal_source"`
-	Acceptance          []string                 `json:"acceptance"`
-	EvidenceRequired    []string                 `json:"evidence_required"`
-	OutputRequirements  []any                    `json:"output_requirements"`
-	EvidenceFormat      *string                  `json:"evidence_format"`
-	Upstream            []WorkPackageUpstream    `json:"upstream"`
-	Repo                string                   `json:"repo"`
-	Branch              string                   `json:"branch"`
-	PathAllowlist       []string                 `json:"path_allowlist"`
-	PathAllowlistStatus string                   `json:"path_allowlist_status"`
-	PathAllowlistNote   string                   `json:"path_allowlist_note"`
-	NextActions         []WorkPackageNextAction  `json:"next_actions"`
-	ManualGate          bool                     `json:"manual_gate"`
-	SignoffActor        *string                  `json:"signoff_actor"`
-	SignoffStatus       string                   `json:"signoff_status"`
-	SignoffNote         string                   `json:"signoff_note"`
-	DataGaps            []string                 `json:"data_gaps"`
+	Goal                string                  `json:"goal"`
+	GoalSource          string                  `json:"goal_source"`
+	Acceptance          []string                `json:"acceptance"`
+	EvidenceRequired    []string                `json:"evidence_required"`
+	OutputRequirements  []any                   `json:"output_requirements"`
+	EvidenceFormat      *string                 `json:"evidence_format"`
+	Upstream            []WorkPackageUpstream   `json:"upstream"`
+	Repo                string                  `json:"repo"`
+	Branch              string                  `json:"branch"`
+	PathAllowlist       []string                `json:"path_allowlist"`
+	PathAllowlistStatus string                  `json:"path_allowlist_status"`
+	PathAllowlistNote   string                  `json:"path_allowlist_note"`
+	NextActions         []WorkPackageNextAction `json:"next_actions"`
+	ManualGate          bool                    `json:"manual_gate"`
+	SignoffActor        *string                 `json:"signoff_actor"`
+	SignoffStatus       string                  `json:"signoff_status"`
+	SignoffNote         string                  `json:"signoff_note"`
+	DataGaps            []string                `json:"data_gaps"`
 }
 
 type Node struct {
-	ID           string         `json:"id"`
-	Key          string         `json:"key"`
-	Identifier   string         `json:"identifier"`
-	Title        string         `json:"title"`
-	Kind         string         `json:"kind"`
-	FixOf        *string        `json:"fix_of"`
-	Status       string         `json:"status"`
-	StatusLabel  string         `json:"status_label"`
-	StationKey   string         `json:"station_key"`
-	StationName  string         `json:"station_name"`
-	IssueStatus  string         `json:"issue_status"`
-	Assignee     *string        `json:"assignee"`
-	Deps         []string       `json:"deps"`
-	FixNodeIDs   []string       `json:"fix_node_ids"`
-	Retries      int            `json:"retries"`
-	MaxRetries   int            `json:"max_retries"`
+	ID           string           `json:"id"`
+	Key          string           `json:"key"`
+	Identifier   string           `json:"identifier"`
+	Title        string           `json:"title"`
+	Kind         string           `json:"kind"`
+	FixOf        *string          `json:"fix_of"`
+	Status       string           `json:"status"`
+	StatusLabel  string           `json:"status_label"`
+	StationKey   string           `json:"station_key"`
+	StationName  string           `json:"station_name"`
+	IssueStatus  string           `json:"issue_status"`
+	Assignee     *string          `json:"assignee"`
+	Deps         []string         `json:"deps"`
+	FixNodeIDs   []string         `json:"fix_node_ids"`
+	Retries      int              `json:"retries"`
+	MaxRetries   int              `json:"max_retries"`
 	Attempts     []AttemptSummary `json:"attempts"`
-	EvidenceIDs  []string       `json:"evidence_ids"`
-	Gate         any            `json:"gate"`
-	Checks       []any          `json:"checks"`
-	Findings     []any          `json:"findings"`
-	MergeCommit  *string        `json:"merge_commit"`
-	MergePRURL   *string        `json:"merge_pr_url"`
-	DispatchedAt *string        `json:"dispatched_at"`
-	UpdatedAt    string         `json:"updated_at"`
-	ACs          []string       `json:"acs"`
-	WorkPackage  *WorkPackage   `json:"work_package"`
+	EvidenceIDs  []string         `json:"evidence_ids"`
+	Gate         any              `json:"gate"`
+	Checks       []any            `json:"checks"`
+	Findings     []any            `json:"findings"`
+	MergeCommit  *string          `json:"merge_commit"`
+	MergePRURL   *string          `json:"merge_pr_url"`
+	DispatchedAt *string          `json:"dispatched_at"`
+	UpdatedAt    string           `json:"updated_at"`
+	ACs          []string         `json:"acs"`
+	WorkPackage  *WorkPackage     `json:"work_package"`
 }
 
 type Edge struct {
@@ -229,7 +229,7 @@ type InboxCondition struct {
 }
 
 type InboxRequirements struct {
-	Description string                `json:"description"`
+	Description string                   `json:"description"`
 	Clauses     []InboxRequirementClause `json:"clauses"`
 }
 
@@ -239,64 +239,64 @@ type InboxRequirementClause struct {
 }
 
 type InboxSignoff struct {
-	ID             string            `json:"id"`
-	RunID          string            `json:"run_id"`
-	NodeID         string            `json:"node_id"`
-	NodeIdentifier string            `json:"node_identifier"`
-	NodeTitle      string            `json:"node_title"`
-	IssueID        string            `json:"issue_id"`
-	IssueIdentifier string           `json:"issue_identifier"`
-	GateName       string            `json:"gate_name"`
-	StationKey     string            `json:"station_key"`
-	StatusKey      string            `json:"status_key"`
-	StatusName     string            `json:"status_name"`
-	NextStatusKey  *string           `json:"next_status_key"`
-	BackStatusKey  *string           `json:"back_status_key"`
-	WaitingSince   string            `json:"waiting_since"`
-	Conditions     []InboxCondition  `json:"conditions"`
-	ChangedFiles   []any             `json:"changed_files"`
-	EvidencePath   *string           `json:"evidence_path"`
-	GateHash       *string           `json:"gate_hash"`
-	Requirements   *InboxRequirements `json:"requirements,omitempty"`
+	ID              string             `json:"id"`
+	RunID           string             `json:"run_id"`
+	NodeID          string             `json:"node_id"`
+	NodeIdentifier  string             `json:"node_identifier"`
+	NodeTitle       string             `json:"node_title"`
+	IssueID         string             `json:"issue_id"`
+	IssueIdentifier string             `json:"issue_identifier"`
+	GateName        string             `json:"gate_name"`
+	StationKey      string             `json:"station_key"`
+	StatusKey       string             `json:"status_key"`
+	StatusName      string             `json:"status_name"`
+	NextStatusKey   *string            `json:"next_status_key"`
+	BackStatusKey   *string            `json:"back_status_key"`
+	WaitingSince    string             `json:"waiting_since"`
+	Conditions      []InboxCondition   `json:"conditions"`
+	ChangedFiles    []any              `json:"changed_files"`
+	EvidencePath    *string            `json:"evidence_path"`
+	GateHash        *string            `json:"gate_hash"`
+	Requirements    *InboxRequirements `json:"requirements,omitempty"`
 }
 
 type InboxEscalation struct {
-	ID             string           `json:"id"`
-	RunID          string           `json:"run_id"`
-	NodeID         string           `json:"node_id"`
-	NodeIdentifier string           `json:"node_identifier"`
-	NodeTitle      string           `json:"node_title"`
-	IssueID        string           `json:"issue_id"`
-	IssueIdentifier string          `json:"issue_identifier"`
-	GateName       string           `json:"gate_name"`
-	StationKey     string           `json:"station_key"`
-	Reason         string           `json:"reason"`
-	WaitingSince   string           `json:"waiting_since"`
-	MaxRetries     int              `json:"max_retries"`
-	Attempts       []AttemptSummary `json:"attempts"`
-	EvidencePath   *string          `json:"evidence_path"`
-	GateHash       *string          `json:"gate_hash"`
+	ID              string           `json:"id"`
+	RunID           string           `json:"run_id"`
+	NodeID          string           `json:"node_id"`
+	NodeIdentifier  string           `json:"node_identifier"`
+	NodeTitle       string           `json:"node_title"`
+	IssueID         string           `json:"issue_id"`
+	IssueIdentifier string           `json:"issue_identifier"`
+	GateName        string           `json:"gate_name"`
+	StationKey      string           `json:"station_key"`
+	Reason          string           `json:"reason"`
+	WaitingSince    string           `json:"waiting_since"`
+	MaxRetries      int              `json:"max_retries"`
+	Attempts        []AttemptSummary `json:"attempts"`
+	EvidencePath    *string          `json:"evidence_path"`
+	GateHash        *string          `json:"gate_hash"`
 }
 
 type InboxStuckTaskRun struct {
-	TaskID         *string  `json:"task_id,omitempty"`
-	Status         string   `json:"status"`
-	Attempt        *int     `json:"attempt"`
-	MaxAttempts    *int     `json:"max_attempts"`
-	Error          *string  `json:"error"`
-	At             *string  `json:"at"`
-	FailureReason  *string  `json:"failure_reason,omitempty"`
+	TaskID          *string  `json:"task_id,omitempty"`
+	Status          string   `json:"status"`
+	Attempt         *int     `json:"attempt"`
+	MaxAttempts     *int     `json:"max_attempts"`
+	Error           *string  `json:"error"`
+	At              *string  `json:"at"`
+	FailureReason   *string  `json:"failure_reason,omitempty"`
 	DurationSeconds *float64 `json:"duration_seconds,omitempty"`
-	Output         *string  `json:"output,omitempty"`
-	AgentName      *string  `json:"agent_name,omitempty"`
+	Output          *string  `json:"output,omitempty"`
+	AgentName       *string  `json:"agent_name,omitempty"`
 }
 
 type InboxStuckActiveTask struct {
-	TaskID       string  `json:"task_id"`
-	Status       string  `json:"status"`
-	Attempt      *int    `json:"attempt"`
-	MaxAttempts  *int    `json:"max_attempts"`
-	At           *string `json:"at"`
+	TaskID        string   `json:"task_id"`
+	Status        string   `json:"status"`
+	Attempt       *int     `json:"attempt"`
+	MaxAttempts   *int     `json:"max_attempts"`
+	At            *string  `json:"at"`
 	WaitedSeconds *float64 `json:"waited_seconds"`
 }
 
@@ -309,13 +309,13 @@ type InboxStuckFollowupActions struct {
 }
 
 type InboxStuckFollowup struct {
-	Active         bool                       `json:"active"`
-	BlockedAt      *string                    `json:"blocked_at"`
-	Actor          *string                    `json:"actor"`
-	StationKey     string                     `json:"station_key"`
+	Active          bool                      `json:"active"`
+	BlockedAt       *string                   `json:"blocked_at"`
+	Actor           *string                   `json:"actor"`
+	StationKey      string                    `json:"station_key"`
 	ResumeStatusKey *string                   `json:"resume_status_key"`
-	ActiveTask     *InboxStuckActiveTask      `json:"active_task"`
-	Actions        InboxStuckFollowupActions  `json:"actions"`
+	ActiveTask      *InboxStuckActiveTask     `json:"active_task"`
+	Actions         InboxStuckFollowupActions `json:"actions"`
 }
 
 type InboxStuckComment struct {
@@ -326,37 +326,37 @@ type InboxStuckComment struct {
 }
 
 type InboxStuck struct {
-	ID               string            `json:"id"`
-	RunID            string            `json:"run_id"`
-	Kind             string            `json:"kind"`
-	NodeID           string            `json:"node_id"`
-	NodeIdentifier   string            `json:"node_identifier"`
-	NodeTitle        string            `json:"node_title"`
-	IssueID          string            `json:"issue_id"`
-	IssueIdentifier  string            `json:"issue_identifier"`
-	GateName         string            `json:"gate_name"`
-	StationKey       string            `json:"station_key"`
-	StationName      string            `json:"station_name"`
-	StatusKey        string            `json:"status_key"`
-	IssueStatus      string            `json:"issue_status"`
-	Reason           string            `json:"reason"`
-	WaitingSince     string            `json:"waiting_since"`
-	WaitedSeconds    int               `json:"waited_seconds"`
-	EvidenceCount    int               `json:"evidence_count"`
-	ChainError       *string           `json:"chain_error"`
-	CanRedispatch    bool              `json:"can_redispatch"`
-	CanTakeover      bool              `json:"can_takeover"`
-	CanTerminate     bool              `json:"can_terminate"`
-	NodeKind         string            `json:"node_kind"`
-	NodeStationKey   string            `json:"node_station_key"`
-	NodeStationName  string            `json:"node_station_name"`
-	DispatchedAt     *string           `json:"dispatched_at"`
-	RunStatus        string            `json:"run_status"`
-	RunStatusReason  string            `json:"run_status_reason"`
-	LatestTaskRun    *InboxStuckTaskRun `json:"latest_task_run"`
-	LatestComment    *InboxStuckComment `json:"latest_comment"`
-	Requirements     *InboxRequirements `json:"requirements,omitempty"`
-	Followup         *InboxStuckFollowup `json:"followup,omitempty"`
+	ID              string              `json:"id"`
+	RunID           string              `json:"run_id"`
+	Kind            string              `json:"kind"`
+	NodeID          string              `json:"node_id"`
+	NodeIdentifier  string              `json:"node_identifier"`
+	NodeTitle       string              `json:"node_title"`
+	IssueID         string              `json:"issue_id"`
+	IssueIdentifier string              `json:"issue_identifier"`
+	GateName        string              `json:"gate_name"`
+	StationKey      string              `json:"station_key"`
+	StationName     string              `json:"station_name"`
+	StatusKey       string              `json:"status_key"`
+	IssueStatus     string              `json:"issue_status"`
+	Reason          string              `json:"reason"`
+	WaitingSince    string              `json:"waiting_since"`
+	WaitedSeconds   int                 `json:"waited_seconds"`
+	EvidenceCount   int                 `json:"evidence_count"`
+	ChainError      *string             `json:"chain_error"`
+	CanRedispatch   bool                `json:"can_redispatch"`
+	CanTakeover     bool                `json:"can_takeover"`
+	CanTerminate    bool                `json:"can_terminate"`
+	NodeKind        string              `json:"node_kind"`
+	NodeStationKey  string              `json:"node_station_key"`
+	NodeStationName string              `json:"node_station_name"`
+	DispatchedAt    *string             `json:"dispatched_at"`
+	RunStatus       string              `json:"run_status"`
+	RunStatusReason string              `json:"run_status_reason"`
+	LatestTaskRun   *InboxStuckTaskRun  `json:"latest_task_run"`
+	LatestComment   *InboxStuckComment  `json:"latest_comment"`
+	Requirements    *InboxRequirements  `json:"requirements,omitempty"`
+	Followup        *InboxStuckFollowup `json:"followup,omitempty"`
 }
 
 type InboxSnapshot struct {
@@ -366,36 +366,36 @@ type InboxSnapshot struct {
 }
 
 type MyTaskItem struct {
-	ID               string  `json:"id"`
-	RunID            string  `json:"run_id"`
-	NodeID           string  `json:"node_id"`
-	IssueID          string  `json:"issue_id"`
-	IssueIdentifier  string  `json:"issue_identifier"`
-	IssueTitle       string  `json:"issue_title"`
-	IssueStatus      string  `json:"issue_status"`
-	StationKey       string  `json:"station_key"`
-	StationName      string  `json:"station_name"`
-	Status           string  `json:"status"`
-	StatusLabel      string  `json:"status_label"`
-	Assignee         string  `json:"assignee"`
-	AssigneeType     string  `json:"assignee_type"`
-	WaitingSince     *string `json:"waiting_since"`
+	ID               string   `json:"id"`
+	RunID            string   `json:"run_id"`
+	NodeID           string   `json:"node_id"`
+	IssueID          string   `json:"issue_id"`
+	IssueIdentifier  string   `json:"issue_identifier"`
+	IssueTitle       string   `json:"issue_title"`
+	IssueStatus      string   `json:"issue_status"`
+	StationKey       string   `json:"station_key"`
+	StationName      string   `json:"station_name"`
+	Status           string   `json:"status"`
+	StatusLabel      string   `json:"status_label"`
+	Assignee         string   `json:"assignee"`
+	AssigneeType     string   `json:"assignee_type"`
+	WaitingSince     *string  `json:"waiting_since"`
 	WaitingSeconds   *float64 `json:"waiting_seconds"`
-	Reason           string  `json:"reason"`
-	NextAction       string  `json:"next_action"`
-	NextActionDetail string  `json:"next_action_detail"`
-	ActionKind       string  `json:"action_kind"`
-	ManualGate       bool    `json:"manual_gate"`
+	Reason           string   `json:"reason"`
+	NextAction       string   `json:"next_action"`
+	NextActionDetail string   `json:"next_action_detail"`
+	ActionKind       string   `json:"action_kind"`
+	ManualGate       bool     `json:"manual_gate"`
 }
 
 type Metrics struct {
-	ActiveRuns          int      `json:"active_runs"`
-	WaitingConfirmation int      `json:"waiting_confirmation"`
-	AvgWaitSeconds      *float64 `json:"avg_wait_seconds"`
-	DeliveredThisWeek   int      `json:"delivered_this_week"`
-	AutoPassRate        *float64 `json:"auto_pass_rate"`
-	AvgDeliverySeconds  *float64 `json:"avg_delivery_seconds"`
-	ReworkRate          *float64 `json:"rework_rate"`
+	ActiveRuns          int        `json:"active_runs"`
+	WaitingConfirmation int        `json:"waiting_confirmation"`
+	AvgWaitSeconds      *float64   `json:"avg_wait_seconds"`
+	DeliveredThisWeek   int        `json:"delivered_this_week"`
+	AutoPassRate        *float64   `json:"auto_pass_rate"`
+	AvgDeliverySeconds  *float64   `json:"avg_delivery_seconds"`
+	ReworkRate          *float64   `json:"rework_rate"`
 	PassRate7d          PassRate7d `json:"pass_rate_7d"`
 }
 
@@ -407,16 +407,16 @@ type PassRate7d struct {
 }
 
 type Health struct {
-	StatusBranchPresent bool    `json:"status_branch_present"`
-	WorkflowLoaded      bool    `json:"workflow_loaded"`
-	LastSyncAt          *string `json:"last_sync_at"`
-	ControlLoop         string  `json:"control_loop"`
-	ControlLoopLabel    string  `json:"control_loop_label"`
-	HashChainOK         bool    `json:"hash_chain_ok"`
-	HashChainVerified   int     `json:"hash_chain_verified"`
-	HashChainTotal      int     `json:"hash_chain_total"`
-	UnresolvedEscalations int   `json:"unresolved_escalations"`
-	DriftCount          int     `json:"drift_count"`
+	StatusBranchPresent   bool    `json:"status_branch_present"`
+	WorkflowLoaded        bool    `json:"workflow_loaded"`
+	LastSyncAt            *string `json:"last_sync_at"`
+	ControlLoop           string  `json:"control_loop"`
+	ControlLoopLabel      string  `json:"control_loop_label"`
+	HashChainOK           bool    `json:"hash_chain_ok"`
+	HashChainVerified     int     `json:"hash_chain_verified"`
+	HashChainTotal        int     `json:"hash_chain_total"`
+	UnresolvedEscalations int     `json:"unresolved_escalations"`
+	DriftCount            int     `json:"drift_count"`
 }
 
 // --- raw rows loaded from Multica tables ---
@@ -430,8 +430,8 @@ type rawStatus struct {
 }
 
 type rawStep struct {
-	StatusKey            string `json:"status_key"`
-	Handler              struct {
+	StatusKey string `json:"status_key"`
+	Handler   struct {
 		Type string `json:"type"`
 		ID   string `json:"id"`
 	} `json:"handler"`
@@ -459,22 +459,22 @@ type rawProject struct {
 }
 
 type rawIssue struct {
-	ID             string
-	Number         int32
-	Title          string
-	Description    string
-	Status         string
-	Priority       string
-	AssigneeType   string
-	AssigneeID     string
-	CreatorType    string
-	CreatorID      string
-	ParentIssueID  string
-	ProjectID      string
-	Acceptance     []byte
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-	FirstExecuted  *time.Time
+	ID            string
+	Number        int32
+	Title         string
+	Description   string
+	Status        string
+	Priority      string
+	AssigneeType  string
+	AssigneeID    string
+	CreatorType   string
+	CreatorID     string
+	ParentIssueID string
+	ProjectID     string
+	Acceptance    []byte
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	FirstExecuted *time.Time
 }
 
 type rawTask struct {
@@ -786,9 +786,9 @@ func appendUnique(list []string, item string) []string {
 // --- projection ---
 
 type workflowView struct {
-	def      rawWorkflow
-	stations []Station
-	stepByKey map[string]rawStep
+	def        rawWorkflow
+	stations   []Station
+	stepByKey  map[string]rawStep
 	indexByKey map[string]int
 }
 
@@ -962,7 +962,7 @@ func Build(_ string, data rawData, opts Options) *Snapshot {
 		return ""
 	}
 	issueRef := func(it rawIssue) IssueRef {
-		return IssueRef{ID: it.ID, Identifier: identifier(*it), Title: it.Title, Status: it.Status, Assignee: nameOf(it.AssigneeType, it.AssigneeID), UpdatedAt: formatTimePtr(&it.UpdatedAt)}
+		return IssueRef{ID: it.ID, Identifier: identifier(it), Title: it.Title, Status: it.Status, Assignee: nameOf(it.AssigneeType, it.AssigneeID), UpdatedAt: formatTimePtr(&it.UpdatedAt)}
 	}
 	latestTask := func(issueID string) *rawTask {
 		tasks := tasksByIssue[issueID]
@@ -1122,6 +1122,7 @@ func Build(_ string, data rawData, opts Options) *Snapshot {
 			}
 		}
 
+		escalationStart := len(escalations)
 		for _, nodeID := range rec.nodeIDs {
 			it := issueByID[nodeID]
 			if it == nil {
@@ -1147,10 +1148,7 @@ func Build(_ string, data rawData, opts Options) *Snapshot {
 				}
 				attempts = append(attempts, AttemptSummary{Attempt: attemptNo, Verdict: verdict, Reason: reason, EvidencePath: "", EvidenceID: "", At: formatTime(at)})
 				if attemptNo > 1 {
-					retries += attemptNo - 1
-				}
-				if t.Attempt > 0 && t.MaxAttempts > 0 && t.Attempt >= t.MaxAttempts && t.Status == "failed" {
-					retryLimitExceeded = true
+					retryCount += attemptNo - 1
 				}
 				if t.BranchName != "" {
 					branch = t.BranchName
@@ -1182,6 +1180,12 @@ func Build(_ string, data rawData, opts Options) *Snapshot {
 				}
 				nodeIDCopy := nodeID
 				timeline = append(timeline, TimelineItem{ID: "task-" + t.ID, At: formatTime(at), Tone: tone, Title: title, Detail: detail, RunID: runID, NodeID: &nodeIDCopy})
+			}
+			if len(tasks) > 0 {
+				last := tasks[len(tasks)-1]
+				if last.Status == "failed" && last.Attempt > 0 && last.MaxAttempts > 0 && last.Attempt >= last.MaxAttempts {
+					retryLimitExceeded = true
+				}
 			}
 			if len(attempts) == 0 {
 				attempts = []AttemptSummary{}
@@ -1244,7 +1248,7 @@ func Build(_ string, data rawData, opts Options) *Snapshot {
 			} else {
 				latestForNode = nil
 			}
-			dispatchedAt := formatTimePtr(it.UpdatedAt)
+			dispatchedAt := formatTimePtr(&it.UpdatedAt)
 			if latestForNode != nil {
 				if latestForNode.DispatchedAt != nil {
 					dispatchedAt = formatTimePtr(latestForNode.DispatchedAt)
@@ -1358,7 +1362,7 @@ func Build(_ string, data rawData, opts Options) *Snapshot {
 						CanRedispatch: true, CanTakeover: true, CanTerminate: true, NodeKind: "task", NodeStationKey: it.Status, NodeStationName: stationName,
 						DispatchedAt: dispatchedAt, RunStatus: "in_progress", RunStatusReason: reason, LatestTaskRun: latestRun, LatestComment: latestComment,
 						Requirements: &InboxRequirements{Description: it.Description, Clauses: []InboxRequirementClause{}},
-						Followup: &InboxStuckFollowup{Active: false, StationKey: it.Status, Actions: InboxStuckFollowupActions{CancelTask: false, Resume: false, Redispatch: true, Terminate: true, TriggerLoop: false}},
+						Followup:     &InboxStuckFollowup{Active: false, StationKey: it.Status, Actions: InboxStuckFollowupActions{CancelTask: false, Resume: false, Redispatch: true, Terminate: true, TriggerLoop: false}},
 					})
 				}
 			}
@@ -1388,33 +1392,40 @@ func Build(_ string, data rawData, opts Options) *Snapshot {
 			}
 		}
 
-		// Run state
+		// Run state. A finished root requirement is delivered even when leftover
+		// unstarted descendants remain in 待办: nothing is executing, and the
+		// project board already shows the root under 已完成.
+		runEscalations := len(escalations) - escalationStart
 		status := "in_progress"
 		totalNodes := len(rec.nodeIDs)
 		if totalNodes > 0 && doneNodes == totalNodes {
 			status = "delivered"
 		} else if rootCategory == "cancelled" || rootCategory == "closed" {
 			status = "cancelled"
-		} else if len(escalations) > 0 && !rootHasWaiting {
-			status = "escalated"
 		} else if rootHasWaiting {
 			status = "waiting_confirmation"
-		} else if failedNodes > 0 {
+		} else if runEscalations > 0 || failedNodes > 0 {
 			status = "escalated"
+		} else if rootCategory == "done" && activeNodes == 0 {
+			status = "delivered"
 		}
-		if statusReason == "" {
-			switch status {
-			case "waiting_confirmation":
-				statusReason = "等待人工确认"
-			case "delivered":
-				statusReason = "全部节点已完成"
-			case "cancelled":
-				statusReason = "已取消"
-			case "escalated":
+		switch status {
+		case "escalated":
+			if statusReason == "" {
 				statusReason = "存在失败或被阻塞的节点"
-			default:
-				statusReason = "进行中"
 			}
+		case "waiting_confirmation":
+			statusReason = "等待人工确认"
+		case "delivered":
+			if doneNodes == totalNodes {
+				statusReason = "全部节点已完成"
+			} else {
+				statusReason = "根需求已完成"
+			}
+		case "cancelled":
+			statusReason = "已取消"
+		default:
+			statusReason = "进行中"
 		}
 
 		// Station progress for the root's workflow.
@@ -1468,7 +1479,7 @@ func Build(_ string, data rawData, opts Options) *Snapshot {
 			NodeIDs: append([]string{}, rec.nodeIDs...), EvidenceIDs: []string{},
 			ReworkCount: reworkCount, RetryCount: retryCount, RetryLimitExceeded: retryLimitExceeded,
 			Acceptance: parseAcceptance(root.Acceptance),
-			Metrics: RunMetrics{TotalNodes: totalNodes, DoneNodes: doneNodes, ActiveNodes: activeNodes, FailedNodes: failedNodes, Attempts: attemptCount},
+			Metrics:    RunMetrics{TotalNodes: totalNodes, DoneNodes: doneNodes, ActiveNodes: activeNodes, FailedNodes: failedNodes, Attempts: attemptCount},
 		}
 		if run.Acceptance == nil {
 			run.Acceptance = []string{}
@@ -1582,9 +1593,9 @@ func Build(_ string, data rawData, opts Options) *Snapshot {
 			GeneratedAt: formatTime(now), WorkflowFile: "issue_workflow",
 		},
 		Workflow: workflowInfo,
-		Runs: runs, Nodes: nodes, Edges: edges,
+		Runs:     runs, Nodes: nodes, Edges: edges,
 		Evidence: []any{}, Gates: []any{}, Timeline: timeline, Decisions: []any{}, MyTasks: myTasks,
-		Inbox: InboxSnapshot{WaitingSignoffs: waitingSignoffs, Escalations: escalations, Stuck: stuck},
+		Inbox:   InboxSnapshot{WaitingSignoffs: waitingSignoffs, Escalations: escalations, Stuck: stuck},
 		Metrics: metrics,
 		Health: Health{
 			StatusBranchPresent: true, WorkflowLoaded: true, LastSyncAt: lastSyncPtr,
