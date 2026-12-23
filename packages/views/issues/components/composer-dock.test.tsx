@@ -1,6 +1,9 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { I18nProvider } from "@multica/core/i18n/react";
 import { describe, expect, it, vi } from "vitest";
-import { ComposerDock, JumpToLatestButton } from "./composer-dock";
+import enIssues from "../../locales/en/issues.json";
+import { ComposerDock, IssueTimelineIsland, JumpToLatestButton } from "./composer-dock";
 
 describe("JumpToLatestButton", () => {
   it("shows the dark Jump to latest pill off the bottom and calls onClick", () => {
@@ -72,7 +75,7 @@ describe("JumpToLatestButton", () => {
 });
 
 describe("ComposerDock", () => {
-  it("pins the single scroll button to the bottom-right", () => {
+  it("centers the floating island above the composer", () => {
     const { container } = render(
       <ComposerDock
         className="bottom-full"
@@ -81,7 +84,89 @@ describe("ComposerDock", () => {
     );
 
     const dock = container.querySelector<HTMLElement>("[data-composer-dock]")!;
-    expect(dock).toHaveClass("justify-end", "bottom-full");
+    expect(dock).toHaveClass("justify-center", "bottom-full");
     expect(dock).toContainElement(screen.getByRole("button", { name: "Jump to latest" }));
+  });
+
+  it("keeps the dark pill label light on hover", () => {
+    render(<JumpToLatestButton onClick={() => {}} label="Jump to latest" atBottomLabel="Back to top" />);
+    const button = screen.getByRole("button", { name: "Jump to latest" });
+    expect(button.className).toContain("hover:text-background");
+  });
+});
+
+const RESOURCES = { en: { issues: enIssues } } as never;
+const renderIsland = (ui: ReactElement) =>
+  render(
+    <I18nProvider locale="en" resources={RESOURCES}>
+      {ui}
+    </I18nProvider>,
+  );
+
+describe("IssueTimelineIsland", () => {
+  it("shows only the waiting capsule when the agent is working", () => {
+    const { container } = renderIsland(
+      <IssueTimelineIsland
+        waiting="processing"
+        jumpVisible={false}
+        onClick={() => {}}
+        label="Jump to latest"
+        atBottomLabel="Back to top"
+      />,
+    );
+    const island = container.querySelector("[data-issue-island]")!;
+    expect(island).toHaveAttribute("data-issue-island", "waiting");
+    expect(screen.getByRole("status")).toHaveTextContent("Agent is working, please wait");
+    expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
+  });
+
+  it("shows only the jump capsule off the bottom", () => {
+    const { container } = renderIsland(
+      <IssueTimelineIsland
+        waiting={null}
+        jumpVisible
+        onClick={() => {}}
+        label="Jump to latest"
+        atBottomLabel="Back to top"
+      />,
+    );
+    expect(container.querySelector("[data-issue-island]")).toBeNull();
+    expect(screen.getByRole("button", { name: "Jump to latest" })).toHaveAttribute("data-jump-direction", "latest");
+  });
+
+  it("merges the waiting hint and jump label into one centered capsule", () => {
+    const onClick = vi.fn();
+    const { container } = renderIsland(
+      <IssueTimelineIsland
+        waiting="processing"
+        jumpVisible
+        onClick={onClick}
+        label="Jump to latest"
+        atBottomLabel="Back to top"
+      />,
+    );
+    const merged = container.querySelector('[data-issue-island="merged"]')!;
+    expect(merged).toContainElement(screen.getByRole("status"));
+    expect(merged).toContainElement(screen.getByRole("button", { name: "Jump to latest" }));
+    expect(merged.querySelector("[data-waiting-dots]")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Jump to latest" }));
+    expect(onClick).toHaveBeenCalledOnce();
+  });
+
+  it("turns the merged capsule light with Back to top at the bottom", () => {
+    const { container } = renderIsland(
+      <IssueTimelineIsland
+        waiting="processing"
+        jumpVisible
+        atBottom
+        onClick={() => {}}
+        label="Jump to latest"
+        atBottomLabel="Back to top"
+      />,
+    );
+    const merged = container.querySelector('[data-issue-island="merged"]')!;
+    expect(merged.className).toContain("bg-card");
+    expect(merged.className).not.toContain("bg-foreground");
+    expect(screen.getByRole("button", { name: "Back to top" })).toHaveAttribute("data-jump-direction", "top");
   });
 });

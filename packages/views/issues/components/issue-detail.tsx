@@ -76,7 +76,7 @@ import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, Command
 import { AvatarGroup, AvatarGroupCount } from "@multica/ui/components/ui/avatar";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { ActionShortcutKeycaps } from "../../common/shortcut-keycaps";
-import { ComposerDock, JumpToLatestButton } from "./composer-dock";
+import { ComposerDock, IssueTimelineIsland } from "./composer-dock";
 import { InboxIssueActions, IssueBarActions } from "./inbox-issue-actions";
 import { useInboxSelectionStore, type InboxTransitionDirection } from "@multica/core/inbox/selection-store";
 import { useReducedMotion } from "@multica/core/appearance";
@@ -4320,9 +4320,17 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   const jumpToBaseLabel = newComments.ids.length > 0
     ? t(($) => $.timeline.new_comments, { count: newComments.ids.length })
     : t(($) => $.timeline.jump_to_latest);
-  const jumpToLatestButton = jumpToLatest.visible ? (
-    <JumpToLatestButton
-      key="jump-to-latest"
+  // The compact waiting hint ("Agent is working, please wait") rides the same
+  // centered island as the jump button so the two never read as separate
+  // floating pills. The failure card keeps its retry action inline instead.
+  const islandWaiting =
+    waitingState && waitingState.kind !== "failed" ? waitingState.kind : null;
+  const islandVisible = islandWaiting !== null || jumpToLatest.visible;
+  const jumpToLatestButton = islandVisible ? (
+    <IssueTimelineIsland
+      key="issue-island"
+      waiting={islandWaiting}
+      jumpVisible={jumpToLatest.visible}
       onClick={jumpToLatest.atBottom ? jumpToLatest.jumpToTop : onJumpToLatest}
       label={jumpToBaseLabel}
       atBottomLabel={t(($) => $.timeline.back_to_top)}
@@ -5438,7 +5446,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
             {stickyComposer && (
               <ComposerDock className="bottom-full mb-3" jump={jumpToLatestButton} />
             )}
-            {waitingState && (
+            {waitingState?.kind === "failed" && (
               <IssueWaitingFloat
                 state={waitingState}
                 className="pointer-events-none relative z-20 mb-2 px-4"
