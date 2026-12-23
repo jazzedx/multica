@@ -19,10 +19,16 @@ export const DOCS_COPY = {
     viewHome: "新对话",
     viewPending: "待我拍板",
     viewAllArtifacts: "全部产物",
+    workbenchTitle: "文档工作台",
     contextToggle: "上下文与来源",
     homeTitle: "想推进哪份文档？直接说。",
-    homeHint: "说出你要写什么，我帮你一步步整理成文档。",
+    homeHint: "在下方「进行中」选一条标准需求，或直接告诉 AI 你要写什么。",
+    homeTitleNoRequirement: "还没有可推进的标准需求",
+    homeHintNoRequirement:
+      "文档工作台把标准需求写成 PRD、交互稿、接口契约与交付材料。先去调研工作台新建一条候选需求，创建后回到这里继续。",
+    homePrimaryNewCandidate: "去调研工作台新建候选需求",
     homeComposerPlaceholder: "直接说你要做什么，或引用素材…",
+    homeComposerPlaceholderNoRequirement: "先到调研工作台新建候选需求，或直接问 AI 怎么写文档…",
     pendingComposerPlaceholder: "也可以直接问 AI，例如：解释这条风险会影响什么…",
     indexComposerPlaceholder: "搜索或定位产物，回到对话流继续…",
     composerLabel: "向 AI 描述要推进的文档",
@@ -189,8 +195,8 @@ export const DOCS_COPY = {
   },
   autoAdvance: {
     barLabel: "自动推进刹车",
-    heading: "自动推进到下一门禁前停下",
-    toggleAria: "自动推进到下一门禁前停下",
+    heading: "自动推进到需要你拍板时停下",
+    toggleAria: "自动推进到需要你拍板时停下",
     statusOn: "已开启",
     statusOff: "已关闭",
     defaultHint: "默认开启；分析阶段的确认必须由你点击拍板，AI 不会越过确认自动签认。",
@@ -1705,9 +1711,9 @@ export const DOCS_COPY = {
     boundaryAction: "去调研工作台",
     howTitle: "这里怎么运作",
     howSteps: [
-      "选一个需求，或直接说你要写什么",
-      "和 AI 对话，逐份生成并审阅产物",
-      "在「等我确认」里签认，推进到下一步",
+      "选一条标准需求，或直接告诉 AI 你要写哪份文档",
+      "和 AI 对话，逐份生成并审阅 PRD、交互稿、契约与交付材料",
+      "在「待我拍板」里签认需要你确认的门禁，推进到下一步",
     ],
     tourEntry: "看 1 分钟新手引导",
     tourReplay: "重看新手引导",
@@ -1720,39 +1726,42 @@ export const DOCS_COPY = {
     tourSteps: [
       {
         target: "nav",
-        title: "左侧分类",
-        body: "用「首页 / 正在推进 / 等我确认 / 全部文档」切换视角，再按 PRD / 交互稿 / 接口与架构 / 交付材料查看产物，每一项都有说明。",
+        title: "主页只有一个主按钮",
+        body: "有标准需求时，主按钮直接带你到输入框描述要写的文档；项目还没有需求时，主按钮先去调研工作台新建候选需求。",
       },
       {
         target: "starter",
-        title: "起手式卡片",
-        body: "接着上次、开始新需求、写别的文档——卡片只显示你已有的真实数据；没有需求时「开始新需求」会直接带你去新建。",
+        title: "从这里开始",
+        body: "主按钮之外的其他起步方式都在这里：选一条标准需求进入规格流程，或写不依赖需求的文档；不会出现点不了的卡片。",
       },
       {
         target: "artifact",
-        title: "产物卡",
-        body: "每份产物卡展示真实状态、版本与规则；主按钮只保留最清晰的下一步，规则编号显示为「规则 8」这样的可读名称。",
+        title: "左侧分类",
+        body: "用「全部产物 / 待我拍板 / PRD / UED / 接口契约 / 阶段文档 / 业务知识」切换和查阅；「新对话」随时回到主页。",
       },
       {
         target: "pending",
-        title: "待我拍板 / 等我确认",
+        title: "待我拍板",
         body: "门禁签认、待确认知识和未决 OQ 都集中在这里；每张卡说明是什么、为什么需要你、AI 建议与点了会怎样，AI 不能代签。",
       },
       {
         target: "composer",
         title: "底部输入框",
-        body: "直接说你要做什么；上方示例点一下只会填进输入框，不会替你发送，也不会冒充历史记录。",
+        body: "直接说你要做什么；上方「示例」点一下只会填进输入框，不会替你发送，也不会冒充历史记录。",
       },
       {
         target: "focusReview",
-        title: "专注审阅入口",
-        body: "在产物卡头部点「专注审阅」，可以把某份产物单独展开审阅；它是低频入口，用完随时退出。",
+        title: "专注审阅",
+        body: "需要集中看某份产物时点「专注审阅」，审阅完随时退出回到主页。",
       },
     ],
     starter: {
       continue: { title: "接着上次做", hint: "从最近一次对话继续" },
-      newRequirement: { title: "开始新需求", hint: "从已有需求进入规格流程；没有需求时直接新建" },
-      otherDoc: { title: "写别的文档", hint: "非需求文档用文档工坊起草" },
+      newRequirement: {
+        title: "选一条标准需求",
+        hint: "在下方「进行中」选一条，开始范围、PRD、交互稿与契约分析",
+      },
+      otherDoc: { title: "写非需求文档", hint: "周报、汇报、会议纪要等，用文档工坊直接起草" },
     },
     stepTitles: ["确认需求范围", "写 PRD", "画交互稿", "接口与架构", "汇总交付"],
     stepHints: [
@@ -1773,7 +1782,7 @@ export const DOCS_COPY = {
       },
       oq: {
         title: "OQ",
-        body: "Open Question，未决问题。需要在「等我确认」里拍板后才能继续，AI 不会替你决定。",
+        body: "Open Question，未决问题。需要在「待我拍板」里拍板后才能继续，AI 不会替你决定。",
       },
       fourA: {
         title: "4A",
@@ -1781,11 +1790,11 @@ export const DOCS_COPY = {
       },
       contract: {
         title: "契约",
-        body: "接口契约与数据模型约定，属于契约确认交付物，可在「全部文档」里查阅。",
+        body: "接口契约与数据模型约定，属于契约确认交付物，可在「全部产物」里查阅。",
       },
       focusReview: {
         title: "专注审阅",
-        body: "把某份产物单独展开审阅的旧能力，收在「更多」里，需要时可打开。",
+        body: "把某份产物单独展开审阅的入口，需要时可打开，用完随时退出。",
       },
       pending: {
         title: "待我拍板",
@@ -1799,8 +1808,8 @@ export const DOCS_COPY = {
     empty: {
       "no-requirement": {
         title: "还没有需求",
-        body: "先新建或选择一个需求，才能开始写 PRD。",
-        action: "新建候选需求",
+        body: "先去调研工作台新建一条候选需求，创建后回到这里开始写文档。",
+        action: "去调研工作台新建",
       },
       "no-artifacts": {
         title: "还没有产物",

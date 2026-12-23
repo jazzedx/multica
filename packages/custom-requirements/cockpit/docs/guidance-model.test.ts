@@ -25,10 +25,10 @@ describe("derivePrimaryAction", () => {
     ).toEqual({ id: "continue", label: DOCS_COPY.shell.continueOpen });
   });
 
-  it("无需求时唯一主按钮为新建候选需求", () => {
+  it("无需求时唯一主按钮为去调研工作台新建候选需求", () => {
     expect(
       derivePrimaryAction({ hasLastSession: false, hasRequirement: false }),
-    ).toEqual({ id: "newRequirement", label: DOCS_COPY.shell.newCandidateAction });
+    ).toEqual({ id: "newRequirement", label: DOCS_COPY.shell.homePrimaryNewCandidate });
   });
 
   it("有需求但无续接会话时唯一主按钮为直接描述", () => {
@@ -163,16 +163,21 @@ describe("deriveNextAction", () => {
 });
 
 describe("starterCards", () => {
-  it("无历史会话时只有「接着上次做」禁用，「开始新需求」始终可用", () => {
+  it("无历史会话时不出现点不了的继续卡片，有需求时给出选择需求和写非需求文档两条路径", () => {
+    const cards = starterCards({ hasLastSession: false, hasRequirement: true });
+    expect(cards.map((card) => card.id)).toEqual(["newRequirement", "otherDoc"]);
+    expect(cards.every((card) => card.enabled)).toBe(true);
+  });
+
+  it("无需求时只剩写非需求文档入口，新建候选由主页唯一主按钮承担", () => {
     const cards = starterCards({ hasLastSession: false, hasRequirement: false });
-    expect(cards.map((card) => card.id)).toEqual(["continue", "newRequirement", "otherDoc"]);
-    expect(cards.find((card) => card.id === "continue")?.enabled).toBe(false);
-    expect(cards.find((card) => card.id === "newRequirement")?.enabled).toBe(true);
-    expect(cards.find((card) => card.id === "otherDoc")?.enabled).toBe(true);
+    expect(cards.map((card) => card.id)).toEqual(["otherDoc"]);
+    expect(cards.every((card) => card.enabled)).toBe(true);
   });
 
   it("有真实会话与需求时三张都可用", () => {
     const cards = starterCards({ hasLastSession: true, hasRequirement: true });
+    expect(cards.map((card) => card.id)).toEqual(["continue", "newRequirement", "otherDoc"]);
     expect(cards.filter((card) => card.enabled)).toHaveLength(3);
   });
 });

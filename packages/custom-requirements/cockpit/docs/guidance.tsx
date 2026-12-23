@@ -50,7 +50,7 @@ export function CockpitHomeGuidance({
         data-guidance-starters
         className={cn(
           "grid gap-2",
-          cards.length >= 3 ? "sm:grid-cols-3" : "sm:grid-cols-2",
+          cards.length >= 3 ? "sm:grid-cols-3" : cards.length === 2 ? "sm:grid-cols-2" : "",
         )}
       >
         {cards.map((card) => (

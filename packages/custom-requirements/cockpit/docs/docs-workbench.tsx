@@ -28,7 +28,6 @@ import {
   CockpitHomeTeaching,
   ContextualComposer,
   GuideOverlay,
-  SmartEmptyState,
   StepProgress,
   TourReplayButton,
   useTourAutoStart,
@@ -508,6 +507,7 @@ export function DocsWorkbench({
     readonly AnalysisGateId[]
   >([]);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  const inProgressRef = useRef<HTMLElement | null>(null);
   const requestAbortRef = useRef<AbortController | null>(null);
   const prevSelectedRef = useRef<string | null>(selected?.id ?? null);
 
@@ -966,16 +966,7 @@ export function DocsWorkbench({
   }, [lastSession, selected, projectRequirements, requirements, catalog, workshopItems]);
 
   // MULT-226：进度、下一步与空态全部来自真实状态，不造计数、不造完成态。
-  // 任务进度以当前选中/自动推进的需求为准；首页空态才看全局目录。
-  const homeEmptyState = useMemo(
-    () =>
-      classifyEmptyState({
-        hasRequirement: allRequirements.length > 0,
-        hasArtifacts: (categoryCountsById?.all ?? 0) > 0,
-        hasPending: pendingCounts.total > 0,
-      }),
-    [allRequirements.length, categoryCountsById, pendingCounts.total],
-  );
+  // 任务进度以当前选中/自动推进的需求为准。
   const guidanceHasArtifacts = useMemo(() => {
     if (!autoAdvanceRequirement) return false;
     const id = autoAdvanceRequirement.id;
@@ -1927,7 +1918,7 @@ export function DocsWorkbench({
 
   const viewTitle =
     view === "home"
-      ? DOCS_COPY.shell.viewHome
+      ? DOCS_COPY.shell.workbenchTitle
       : view === "pending"
         ? DOCS_COPY.shell.viewPending
         : view === "index"
@@ -1936,7 +1927,9 @@ export function DocsWorkbench({
 
   const composerPlaceholder =
     view === "home"
-      ? DOCS_COPY.shell.homeComposerPlaceholder
+      ? allRequirements.length === 0
+        ? DOCS_COPY.shell.homeComposerPlaceholderNoRequirement
+        : DOCS_COPY.shell.homeComposerPlaceholder
       : view === "pending"
         ? DOCS_COPY.shell.pendingComposerPlaceholder
         : DOCS_COPY.shell.indexComposerPlaceholder;
@@ -2191,46 +2184,42 @@ export function DocsWorkbench({
           <Sparkles className="size-5" aria-hidden="true" />
         </span>
         <h2 className="break-words font-heading text-title font-semibold">
-          {DOCS_COPY.shell.homeTitle}
+          {allRequirements.length === 0
+            ? DOCS_COPY.shell.homeTitleNoRequirement
+            : DOCS_COPY.shell.homeTitle}
         </h2>
-        <p className="max-w-xl text-body text-muted-foreground">{DOCS_COPY.shell.homeHint}</p>
+        <p className="max-w-xl text-body text-muted-foreground">
+          {allRequirements.length === 0
+            ? DOCS_COPY.shell.homeHintNoRequirement
+            : DOCS_COPY.shell.homeHint}
+        </p>
         <Button type="button" size="sm" data-home-primary onClick={runPrimaryAction}>
           {primaryAction.label}
         </Button>
       </div>
 
       <CockpitHomeGuidance
-        cards={
-          continueData
-            ? guidanceStarterCards.filter((card) => card.id !== "continue")
-            : guidanceStarterCards
-        }
+        cards={guidanceStarterCards}
         onStarter={(id) => {
           if (id === "continue") resumeLastSession();
           else if (id === "newRequirement") {
+            const firstRequirement =
+              inProgressRef.current?.querySelector<HTMLButtonElement>(
+                "[data-progress-requirement]",
+              ) ?? null;
+            if (firstRequirement) {
+              if (typeof inProgressRef.current?.scrollIntoView === "function") {
+                inProgressRef.current.scrollIntoView({ block: "nearest" });
+              }
+              firstRequirement.focus();
+              return;
+            }
             const first = analysisRows[0] ?? allRequirements[0];
             if (first) selectRequirementForStudio(first.id);
             else openNewCandidate();
           } else openWorkshopWork();
         }}
       />
-
-      {!catalogLoading ? (
-        <SmartEmptyState
-          kind={homeEmptyState}
-          onAction={() => {
-            if (homeEmptyState === "no-requirement") openNewCandidate();
-            else if (homeEmptyState === "no-artifacts") {
-              if (autoAdvanceRequirement) {
-                setComposerText(contextualExamples(autoAdvanceRequirement.title ?? null)[0] ?? "");
-              }
-              composerRef.current?.focus();
-            } else {
-              openPendingFromAutoAdvance();
-            }
-          }}
-        />
-      ) : null}
 
       <details data-home-more className="rounded-xl border bg-card px-3 py-2 text-caption text-muted-foreground">
         <summary className={cn("cursor-pointer font-medium text-foreground", focusRing())}>
@@ -2348,7 +2337,12 @@ export function DocsWorkbench({
       ) : null}
 
       {analysisRows.length > 0 || workshopItems.length > 0 ? (
-        <section aria-label={DOCS_COPY.shell.inProgressTitle} className="grid gap-3">
+        <section
+          ref={inProgressRef}
+          aria-label={DOCS_COPY.shell.inProgressTitle}
+          data-home-in-progress
+          className="grid gap-3"
+        >
           <h3 className="text-label font-semibold">{DOCS_COPY.shell.inProgressTitle}</h3>
           {analysisRows.length > 0 ? (
             <div className="grid gap-1.5">
@@ -3066,7 +3060,7 @@ export function DocsWorkbench({
 
           {!focusReview ? (
             <>
-          {renderAutoAdvanceBar()}
+          {allRequirements.length > 0 || turns.length > 0 ? renderAutoAdvanceBar() : null}
 
           {actionToast ? (
             <div className="mx-auto w-full max-w-3xl px-4 pt-2 sm:px-6">

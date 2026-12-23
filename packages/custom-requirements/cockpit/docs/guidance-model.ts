@@ -156,7 +156,7 @@ export function deriveNextAction(input: {
       label: `去签认${ANALYSIS_GATE_TITLES[input.currentGate]}`,
       enabled: true,
       prerequisite:
-        input.empty === "no-artifacts" ? "对应产物尚未生成，签认前请先在「等我确认」核对门禁说明" : null,
+        input.empty === "no-artifacts" ? "对应产物尚未生成，签认前请先在「待我拍板」核对门禁说明" : null,
     };
   }
 
@@ -173,33 +173,42 @@ export function deriveNextAction(input: {
 }
 
 /**
- * 起手式卡片：只有真实存在的会话才可用；「开始新需求」始终可用——
- * 没有需求时直接走新建候选需求，而不是禁用卡片。
+ * 起手式卡片：只展示当前真实可用的路径；不可用的路径直接不出现，而不是留一张点不了的卡片。
+ * 没有标准需求时，主页唯一主按钮已经负责「去调研工作台新建候选需求」，这里不再重复。
  */
 export function starterCards(input: {
   hasLastSession: boolean;
   hasRequirement?: boolean;
 }): ReadonlyArray<{ id: "continue" | "newRequirement" | "otherDoc"; title: string; hint: string; enabled: boolean }> {
-  return [
-    {
+  const cards: Array<{
+    id: "continue" | "newRequirement" | "otherDoc";
+    title: string;
+    hint: string;
+    enabled: boolean;
+  }> = [];
+  if (input.hasLastSession) {
+    cards.push({
       id: "continue",
       title: copy.starter.continue.title,
       hint: copy.starter.continue.hint,
-      enabled: input.hasLastSession,
-    },
-    {
+      enabled: true,
+    });
+  }
+  if (input.hasRequirement) {
+    cards.push({
       id: "newRequirement",
       title: copy.starter.newRequirement.title,
       hint: copy.starter.newRequirement.hint,
       enabled: true,
-    },
-    {
-      id: "otherDoc",
-      title: copy.starter.otherDoc.title,
-      hint: copy.starter.otherDoc.hint,
-      enabled: true,
-    },
-  ];
+    });
+  }
+  cards.push({
+    id: "otherDoc",
+    title: copy.starter.otherDoc.title,
+    hint: copy.starter.otherDoc.hint,
+    enabled: true,
+  });
+  return cards;
 }
 
 /**
@@ -217,7 +226,7 @@ export function derivePrimaryAction(input: {
     return { id: "continue", label: shell.continueOpen };
   }
   if (!input.hasRequirement) {
-    return { id: "newRequirement", label: shell.newCandidateAction };
+    return { id: "newRequirement", label: shell.homePrimaryNewCandidate };
   }
   return { id: "describe", label: shell.primaryDescribe };
 }

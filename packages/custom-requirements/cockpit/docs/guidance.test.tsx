@@ -154,7 +154,7 @@ describe("GuideOverlay", () => {
     const onClose = vi.fn();
     render(<GuideOverlay open onClose={onClose} storage={storage} />);
     expect(screen.getByText("1 / 6")).toBeTruthy();
-    const titles = ["左侧分类", "起手式卡片", "产物卡", "待我拍板 / 等我确认", "底部输入框", "专注审阅入口"];
+    const titles = ["主页只有一个主按钮", "从这里开始", "左侧分类", "待我拍板", "底部输入框", "专注审阅"];
     for (let index = 0; index < titles.length; index += 1) {
       expect(screen.getByText(`${index + 1} / 6`)).toBeTruthy();
       expect(screen.getByText(titles[index]!)).toBeTruthy();

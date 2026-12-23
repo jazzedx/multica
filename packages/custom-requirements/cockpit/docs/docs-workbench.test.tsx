@@ -8659,7 +8659,7 @@ describe("MULT-191 自动推进刹车：门禁边界、暂停中断与恢复", (
     const composer = container.querySelector("[data-ai-composer]") as HTMLElement;
     expect(bar.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(bar.querySelector("[data-auto-advance-title]")?.textContent).toBe(
-      "自动推进到下一门禁前停下",
+      "自动推进到需要你拍板时停下",
     );
     const toggle = bar.querySelector("[data-auto-advance-toggle]") as HTMLElement;
     expect(toggle.getAttribute("role")).toBe("switch");
@@ -9094,38 +9094,41 @@ describe("MULT-226 docs workbench guidance integration", () => {
     window.localStorage.clear();
   });
 
-  it("空数据首访可直接开始新需求，并挂载 no-requirement 空态与可点击下一步", async () => {
+  it("空数据首访只有一个新建候选主入口，起手卡只保留写非需求文档", async () => {
     const { container } = renderWorkbench(
       { requirements: [], projectRequirements: [] },
       { openContext: false },
     );
     await waitFor(() => expect(container.querySelector("[data-guidance-home]")).toBeTruthy());
-    const starter = container.querySelector('[data-starter="newRequirement"]') as HTMLButtonElement;
-    expect(starter).toBeTruthy();
-    expect(starter.disabled).toBe(false);
-    fireEvent.click(starter);
+    expect(screen.getByRole("heading", { name: "还没有可推进的标准需求" })).toBeTruthy();
+    expect(container.querySelector('[data-starter="newRequirement"]')).toBeNull();
+    expect(container.querySelector('[data-starter="continue"]')).toBeNull();
+    expect(container.querySelector('[data-guidance-empty="no-requirement"]')).toBeNull();
+    expect(container.querySelector("[data-auto-advance-bar]")).toBeNull();
+    const other = container.querySelector('[data-starter="otherDoc"]') as HTMLButtonElement;
+    expect(other).toBeTruthy();
+    expect(other.disabled).toBe(false);
+
+    const primary = container.querySelector("[data-home-primary]") as HTMLButtonElement;
+    expect(primary.textContent).toContain("去调研工作台新建候选需求");
+    fireEvent.click(primary);
     expect(mocks.onOpenResearchWorkbench).toHaveBeenCalledWith({ zone: "output" });
 
-    const empty = await waitFor(() => {
-      const node = container.querySelector('[data-guidance-empty="no-requirement"]') as HTMLElement | null;
-      if (!node) throw new Error("no-requirement empty state missing");
-      return node;
-    });
-    expect(empty.textContent).toContain("还没有需求");
-    fireEvent.click(empty.querySelector("[data-guidance-empty-action]") as HTMLElement);
-    expect(mocks.onOpenResearchWorkbench).toHaveBeenCalledTimes(2);
+    fireEvent.click(other);
+    expect(container.querySelector('[data-work-workspace="workshop"]')).toBeTruthy();
   });
 
-  it("有历史首屏显示真实起手卡；引导首次自动弹出一次，Escape 后可重看", async () => {
+  it("有需求但无历史会话时只显示可用起手卡；引导首次自动弹出一次，Escape 后可重看", async () => {
     const first = renderWorkbench({ requirements: ROWS }, { openContext: false });
     await waitFor(() =>
       expect(first.container.querySelector("[data-guidance-home]")).toBeTruthy(),
     );
-    expect(
-      (first.container.querySelector('[data-starter="continue"]') as HTMLButtonElement).disabled,
-    ).toBe(true);
+    expect(first.container.querySelector('[data-starter="continue"]')).toBeNull();
     expect(
       (first.container.querySelector('[data-starter="newRequirement"]') as HTMLButtonElement).disabled,
+    ).toBe(false);
+    expect(
+      (first.container.querySelector('[data-starter="otherDoc"]') as HTMLButtonElement).disabled,
     ).toBe(false);
 
     const tour = first.container.querySelector("[data-guidance-tour]") as HTMLElement;
@@ -9372,6 +9375,18 @@ describe("MULT-233 docs workbench home layout", () => {
     expect(more.querySelector("[data-guidance-tour-entry]")).toBeTruthy();
   });
 
+  it("选一条标准需求起手卡只把焦点带到进行中列表，不静默选中第一条", async () => {
+    const { container } = renderWorkbench({}, { openContext: false });
+    await waitFor(() =>
+      expect(container.querySelector("[data-home-in-progress] [data-progress-requirement]")).toBeTruthy(),
+    );
+    fireEvent.click(container.querySelector('[data-starter="newRequirement"]') as HTMLElement);
+    expect(container.querySelector("[data-work-workspace]")).toBeNull();
+    expect(document.activeElement).toBe(
+      container.querySelector("[data-home-in-progress] [data-progress-requirement]"),
+    );
+  });
+
   it("空数据主按钮来自真实数据，点击后新建候选需求", async () => {
     const { container } = renderWorkbench(
       { requirements: [], projectRequirements: [] },
@@ -9422,7 +9437,7 @@ describe("MULT-233 docs workbench home layout", () => {
 
     const bar = container.querySelector("[data-auto-advance-bar]") as HTMLElement;
     expect(bar.querySelector("[data-auto-advance-title]")?.textContent).toBe(
-      "自动推进到下一门禁前停下",
+      "自动推进到需要你拍板时停下",
     );
     expect(bar.querySelector("[data-auto-advance-state]")).toBeNull();
 
