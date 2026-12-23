@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   properties: [] as IssueProperty[],
   labels: [] as Label[],
   childrenByParent: new Map<string, Issue[]>(),
+  createPayloads: [] as Record<string, unknown>[],
   navUrl: "/acme/cockpit/requirements",
   listeners: new Set<() => void>(),
 }));
@@ -122,6 +123,12 @@ vi.mock("@multica/core/issues", () => ({
     queryKey: ["test-children", ...parentIds],
     queryFn: async () => mocks.childrenByParent,
   }),
+  useCreateIssue: () => ({
+    mutateAsync: async (payload: Record<string, unknown>) => {
+      mocks.createPayloads.push(payload);
+      return { id: "issue-new", identifier: "REQ-200", title: String(payload.title ?? "") };
+    },
+  }),
 }));
 
 vi.mock("@multica/core/api", () => ({
@@ -141,6 +148,7 @@ import { MANAGEMENT_COPY as COPY } from "./copy";
 import { RequirementManagementPage } from "./requirement-management-page";
 
 const REQ_LABEL = { id: "l-req", name: "需求", color: "#000" } as Label;
+const SOURCE_LABEL = { id: "l-src-customer", name: "来源:客户", color: "#000" } as Label;
 
 function issue(overrides: Partial<Issue>): Issue {
   return {
@@ -212,7 +220,7 @@ function status(key: string, name: string, category: IssueStatusEntry["category"
 }
 
 function setupFixtures() {
-  mocks.labels = [REQ_LABEL];
+  mocks.labels = [REQ_LABEL, SOURCE_LABEL];
   mocks.properties = [
     {
       id: "prop-level",
@@ -355,6 +363,7 @@ beforeEach(() => {
   mocks.navUrl = "/acme/cockpit/requirements";
   mocks.listError = false;
   mocks.listeners.clear();
+  mocks.createPayloads = [];
   setupFixtures();
 });
 
@@ -474,5 +483,92 @@ describe("RequirementManagementPage", () => {
     mocks.listError = false;
     fireEvent.click(retry);
     expect(await screen.findByText("订单导出与批量对账")).toBeTruthy();
+  });
+
+  it("manually enters an Epic from the ledger with labels, L0 properties and source trace", async () => {
+    renderPage();
+    await screen.findByText("订单导出与批量对账");
+    fireEvent.click(screen.getByRole("button", { name: COPY.manualOpen }));
+    const dialog = await screen.findByRole("dialog", { name: COPY.manualTitle });
+    fireEvent.change(within(dialog).getByLabelText(COPY.manualTitleLabel), {
+      target: { value: "手动录入的 Epic" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(COPY.manualDescriptionLabel), {
+      target: { value: "补充目标范围" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(COPY.manualProjectLabel), {
+      target: { value: "p1" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: COPY.manualCreate }));
+
+    await waitFor(() => expect(mocks.createPayloads).toHaveLength(1));
+    const payload = mocks.createPayloads[0] as {
+      title: string;
+      description: string;
+      status: string;
+      priority: string;
+      project_id: string;
+      label_ids: string[];
+      properties: Record<string, string>;
+    };
+    expect(payload.title).toBe("手动录入的 Epic");
+    expect(payload.description).toContain("补充目标范围");
+    expect(payload.description).toContain("## 来源追溯");
+    expect(payload.description).toContain("- 来源：客户");
+    expect(payload.status).toBe("todo");
+    expect(payload.priority).toBe("medium");
+    expect(payload.project_id).toBe("p1");
+    expect(payload.label_ids).toEqual(["l-req", "l-src-customer"]);
+    expect(payload.properties).toEqual({
+      "prop-level": "opt-l0",
+      "prop-req-type": "opt-standard",
+      "prop-start": "opt-research",
+    });
+    expect(await screen.findByText(COPY.manualCreated("REQ-200"))).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: COPY.manualTitle })).toBeNull(),
+    );
+  });
+
+  it("validates a manual Epic title before creating", async () => {
+    renderPage();
+    await screen.findByText("订单导出与批量对账");
+    fireEvent.click(screen.getByRole("button", { name: COPY.manualOpen }));
+    const dialog = await screen.findByRole("dialog", { name: COPY.manualTitle });
+    fireEvent.click(within(dialog).getByRole("button", { name: COPY.manualCreate }));
+    expect(await within(dialog).findByText(COPY.manualTitleRequired)).toBeTruthy();
+    expect(mocks.createPayloads).toHaveLength(0);
+  });
+
+  it("requires a project for a manual Epic so the workbenches can display it", async () => {
+    renderPage();
+    await screen.findByText("订单导出与批量对账");
+    fireEvent.click(screen.getByRole("button", { name: COPY.manualOpen }));
+    const dialog = await screen.findByRole("dialog", { name: COPY.manualTitle });
+    fireEvent.change(within(dialog).getByLabelText(COPY.manualTitleLabel), {
+      target: { value: "无项目 Epic" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: COPY.manualCreate }));
+    expect(await within(dialog).findByText(COPY.manualProjectRequired)).toBeTruthy();
+    expect(mocks.createPayloads).toHaveLength(0);
+  });
+
+  it("opens the workbenches on the selected Epic's project", async () => {
+    mocks.issues = mocks.issues.map((row) =>
+      row.id === "issue-098" ? { ...row, project_id: "p2" } : row,
+    );
+    renderPage();
+    await screen.findByText("会员积分互通");
+    const row = document.querySelector('[data-requirement="REQ-098"]') as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: COPY.viewDocs }));
+    await waitFor(() => expect(mocks.navUrl).toContain("/acme/cockpit/docs"));
+    expect(mocks.navUrl).toContain("project=p2");
+    expect(mocks.navUrl).toContain("req=REQ-098");
+
+    const detail = await screen.findByLabelText(COPY.detail.title);
+    fireEvent.click(within(detail).getByRole("button", { name: COPY.detail.openResearch }));
+    await waitFor(() => expect(mocks.navUrl).toContain("/acme/cockpit/research"));
+    expect(mocks.navUrl).toContain("project=p2");
+    expect(mocks.navUrl).toContain("req=REQ-098");
   });
 });

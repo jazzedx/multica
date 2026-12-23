@@ -1,5 +1,9 @@
 export { MANAGEMENT_COPY } from "./copy";
 export {
+  ManualRequirementDialog,
+  type ManualRequirementDialogProps,
+} from "./manual-requirement-dialog";
+export {
   HierarchyTable,
   type HierarchyTableProps,
 } from "./hierarchy-table";

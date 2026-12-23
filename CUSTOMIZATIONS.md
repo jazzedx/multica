@@ -1414,6 +1414,7 @@ move when the issue's project is bound to a non-default workflow.
 - `packages/custom-requirements/delivery-control/`：投影补充 `level`/`createdAt`/`updatedAt`/`sourceName`/`prdRefs` 与 `total`/`notSeeded`；`model.ts` 增加「需求层级」属性解析/写入。
 - `packages/custom-requirements/cockpit/research/`：新建 Epic 候选需求写入「需求层级」L0，文案改为 Epic。
 - `packages/custom-requirements/cockpit/dev/`：新增「研发 Issue」分区（`dev-issue-panel.tsx`），Feature/Story 队列、创建表单（目标项目/工作流与初始阶段预览/优先级）、关联 Issue 与阶段轨道；`cockpit-page.tsx` 传入 `projectRequirements` 并支持 `?zone=issues` 深链与头部「需求管理」入口。
+- `packages/custom-requirements/management/`：新增「手工录入」Epic 弹窗（`manual-requirement-dialog.tsx`），在需求管理页直接创建带「需求」标签、需求层级 L0、项目归属与「## 来源追溯」的 Epic，无需跳转调研工作台。
 
 Seams in upstream files:
 

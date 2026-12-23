@@ -10,6 +10,7 @@ import { useOptionalNavigation } from "@multica/views/navigation";
 import { workbenchUrl } from "../cockpit/workbench-model";
 import { MANAGEMENT_COPY as COPY } from "./copy";
 import { HierarchyTable } from "./hierarchy-table";
+import { ManualRequirementDialog } from "./manual-requirement-dialog";
 import {
   DEFAULT_MANAGEMENT_QUERY,
   MANAGEMENT_PHASE_FILTERS,
@@ -204,6 +205,8 @@ export function RequirementManagementPage() {
   const basePath = paths.workspace(slug).cockpitRequirements();
   const [localQuery, setLocalQuery] = useState<ManagementQuery>(DEFAULT_MANAGEMENT_QUERY);
   const [collapsedIds, setCollapsedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [manualOpen, setManualOpen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const searchString = navigation ? navigation.searchParams.toString() : "";
   const query = useMemo<ManagementQuery>(() => {
@@ -243,11 +246,12 @@ export function RequirementManagementPage() {
     workbench: "research" | "docs" | "dev",
     req: string | null = null,
     zone: string | null = null,
+    project: string | null = query.project || null,
   ) => {
     if (!navigation) return;
     navigation.push(
       workbenchUrl(slug, workbench, {
-        project: query.project || null,
+        project,
         req,
         zone,
       }),
@@ -260,12 +264,23 @@ export function RequirementManagementPage() {
         candidate.requirement.id === node.requirement.id ||
         candidate.requirement.id === node.parentId,
     );
-    openWorkbench("docs", (epic ?? node).requirement.id);
+    const target = epic ?? node;
+    openWorkbench(
+      "docs",
+      target.requirement.id,
+      null,
+      target.requirement.projectId ?? (query.project || null),
+    );
   };
 
   const openDevFor = (node: ManagedRequirementNode) => {
     const isFeature = node.parentId !== null;
-    openWorkbench("dev", node.requirement.id, isFeature ? "issues" : null);
+    openWorkbench(
+      "dev",
+      node.requirement.id,
+      isFeature ? "issues" : null,
+      node.requirement.projectId ?? (query.project || null),
+    );
   };
 
   const toggleCollapse = (epicId: string) => {
@@ -284,6 +299,9 @@ export function RequirementManagementPage() {
         <p className="mt-1 max-w-3xl text-caption text-muted-foreground">{COPY.pageHint}</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" size="sm" variant="outline" onClick={() => setManualOpen(true)}>
+          {COPY.manualOpen}
+        </Button>
         <Button type="button" size="sm" onClick={() => openWorkbench("research", null, "output")}>
           {COPY.createEpic}
         </Button>
@@ -291,7 +309,14 @@ export function RequirementManagementPage() {
           type="button"
           size="sm"
           variant="outline"
-          onClick={() => openWorkbench("docs", state.selectedEpic?.requirement.id ?? null)}
+          onClick={() =>
+            openWorkbench(
+              "docs",
+              state.selectedEpic?.requirement.id ?? null,
+              null,
+              state.selectedEpic?.requirement.projectId ?? (query.project || null),
+            )
+          }
         >
           {COPY.openDocsWorkbench}
         </Button>
@@ -300,9 +325,14 @@ export function RequirementManagementPage() {
   );
 
   const createEpicAction = (
-    <Button type="button" size="sm" onClick={() => openWorkbench("research", null, "output")}>
-      {COPY.createEpic}
-    </Button>
+    <div className="flex flex-wrap items-center justify-center gap-2">
+      <Button type="button" size="sm" variant="outline" onClick={() => setManualOpen(true)}>
+        {COPY.manualOpen}
+      </Button>
+      <Button type="button" size="sm" onClick={() => openWorkbench("research", null, "output")}>
+        {COPY.createEpic}
+      </Button>
+    </div>
   );
 
   let body: React.ReactNode;
@@ -461,6 +491,7 @@ export function RequirementManagementPage() {
                   "research",
                   epic ? epic.requirement.id : null,
                   epic ? "output" : null,
+                  epic?.requirement.projectId ?? (query.project || null),
                 );
               }}
               onOpenDocs={openDocsFor}
@@ -482,12 +513,32 @@ export function RequirementManagementPage() {
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto bg-background p-4 text-foreground sm:p-6">
       {header}
+      {notice ? (
+        <p
+          role="status"
+          className="min-w-0 break-words rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground"
+        >
+          {notice}
+        </p>
+      ) : null}
       {state.devIssuesError ? (
         <p role="status" className="text-caption text-muted-foreground">
           {COPY.devIssuesLoadFailed}
         </p>
       ) : null}
       {body}
+      <ManualRequirementDialog
+        open={manualOpen}
+        onOpenChange={setManualOpen}
+        wsId={state.wsId}
+        projects={state.projects}
+        workflows={state.workflows}
+        defaultProjectId={query.project || (state.projects.length === 1 ? state.projects[0]!.id : "")}
+        onCreated={(identifier) => {
+          setNotice(COPY.manualCreated(identifier));
+          state.refresh();
+        }}
+      />
     </div>
   );
 }
