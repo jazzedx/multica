@@ -105,6 +105,7 @@ export function VCSConnectionDetail({
 
   // ── 团队账号 ───────────────────────────────────────────────────────────
   const [teamOpen, setTeamOpen] = useState(false);
+  const [teamUnbindOpen, setTeamUnbindOpen] = useState(false);
   const [teamToken, setTeamToken] = useState("");
   const [teamBusy, setTeamBusy] = useState(false);
   const [teamError, setTeamError] = useState("");
@@ -167,6 +168,24 @@ export function VCSConnectionDetail({
       setTeamToken("");
     } catch (e) {
       setTeamError(errorMessage(e, t(($) => $.vcs.team_account_save_failed)));
+    } finally {
+      setTeamBusy(false);
+    }
+  }
+
+  async function unbindTeamAccount() {
+    if (teamBusy) return;
+    setTeamBusy(true);
+    try {
+      await api.clearVCSBoardToken(wsId, connection.id);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["vcs", wsId] }),
+        qc.invalidateQueries({ queryKey: ["vcs-repositories", wsId, connection.id] }),
+      ]);
+      toast.success(t(($) => $.vcs.team_account_cleared));
+      setTeamUnbindOpen(false);
+    } catch (e) {
+      toast.error(errorMessage(e, t(($) => $.vcs.team_account_save_failed)));
     } finally {
       setTeamBusy(false);
     }
@@ -403,7 +422,7 @@ export function VCSConnectionDetail({
                 {teamConfigured ? (
                   <Button
                     size="sm"
-                    variant="ghost"
+                    variant="outline"
                     disabled={testing === "team"}
                     aria-busy={testing === "team" || undefined}
                     onClick={() => void testTeamAccount()}
@@ -422,6 +441,17 @@ export function VCSConnectionDetail({
                 >
                   {teamConfigured ? t(($) => $.vcs.team_account_replace) : t(($) => $.vcs.team_account_configure)}
                 </Button>
+                {teamConfigured ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="text-destructive hover:text-destructive"
+                    disabled={teamBusy}
+                    onClick={() => setTeamUnbindOpen(true)}
+                  >
+                    {t(($) => $.vcs.team_account_unbind)}
+                  </Button>
+                ) : null}
                 {teamTest ? (
                   <span
                     role={teamTest.ok ? "status" : "alert"}
@@ -460,7 +490,7 @@ export function VCSConnectionDetail({
                 <>
                   <Button
                     size="sm"
-                    variant="ghost"
+                    variant="outline"
                     disabled={testing === "personal"}
                     aria-busy={testing === "personal" || undefined}
                     onClick={() => void testPersonalAccount()}
@@ -480,8 +510,8 @@ export function VCSConnectionDetail({
                   </Button>
                   <Button
                     size="sm"
-                    variant="ghost"
-                    className="text-destructive"
+                    variant="outline"
+                    className="text-destructive hover:text-destructive"
                     onClick={() => setUnbindOpen(true)}
                   >
                     {t(($) => $.vcs.your_account_unbind)}
@@ -688,6 +718,26 @@ export function VCSConnectionDetail({
           </form>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog
+        open={teamUnbindOpen && canManage}
+        onOpenChange={(open) => {
+          if (!open && !teamBusy) setTeamUnbindOpen(false);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t(($) => $.vcs.team_account_unbind_title)}</AlertDialogTitle>
+            <AlertDialogDescription>{t(($) => $.vcs.team_account_unbind_description)}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={teamBusy}>{t(($) => $.vcs.disconnect_confirm_cancel)}</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" disabled={teamBusy} onClick={() => void unbindTeamAccount()}>
+              {t(($) => $.vcs.team_account_unbind_confirm)}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog
         open={unbindOpen}

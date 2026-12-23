@@ -149,6 +149,26 @@ describe("VCSConnectionDetail", () => {
     expect(await screen.findByText("Connected as team-bot")).toBeInTheDocument();
   });
 
+  it("exposes the team account unbind and uses bordered buttons for account actions", async () => {
+    identitiesQuery.current = { data: [{ connection_id: "vcs-1", provider: "gitlab", instance_url: CONNECTION.instance_url, bound: true, login: "alice" }], isError: false };
+    mockClearBoardToken.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    renderDetail({ board_token_set: true, board_account_login: "team-bot" });
+
+    const buttons = screen.getAllByRole("button", { name: /^(Test connection|Replace token|Unbind)$/ });
+    expect(buttons).toHaveLength(6);
+    for (const button of buttons) {
+      expect(button).toHaveAttribute("data-variant", "outline");
+    }
+
+    const [teamUnbind] = screen.getAllByRole("button", { name: "Unbind" });
+    expect(teamUnbind).toBeDefined();
+    await user.click(teamUnbind!);
+    const confirm = await screen.findByRole("alertdialog");
+    await user.click(within(confirm).getByRole("button", { name: "Unbind" }));
+    await waitFor(() => expect(mockClearBoardToken).toHaveBeenCalledWith("ws-1", "vcs-1"));
+  });
+
   it("binds, tests and unbinds the member's own account token", async () => {
     identitiesQuery.current = { data: [{ connection_id: "vcs-1", provider: "gitlab", instance_url: CONNECTION.instance_url, bound: false }], isError: false };
     mockBindIdentity.mockResolvedValue("alice");
