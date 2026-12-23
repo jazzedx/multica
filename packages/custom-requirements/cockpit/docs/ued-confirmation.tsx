@@ -124,6 +124,7 @@ export function G4ConfirmationCard({
     <section
       aria-label={DOCS_COPY.uedTitle}
       data-ued-requirement={requirementId}
+      data-gate-card="gate_4"
       className="grid gap-3 rounded-xl border bg-card p-3"
     >
       <div>

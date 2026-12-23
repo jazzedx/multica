@@ -183,6 +183,7 @@ export function G5ConfirmationCard({
     <section
       aria-label={DOCS_COPY.g5Title}
       data-g5-requirement={requirementId}
+      data-gate-card="gate_5"
       className="grid gap-3 rounded-xl border bg-card p-3"
     >
       <div>

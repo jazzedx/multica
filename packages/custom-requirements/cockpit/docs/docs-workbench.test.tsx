@@ -4528,6 +4528,35 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
     await waitFor(() => expect(container.querySelector("[data-evidence-panel]")).toBeTruthy());
   });
 
+  it("renders the Epic workspace chrome with gate strip, next action, switch Epic and Feature/Story output", async () => {
+    const { container } = renderWorkbench({ selected: ROWS[1]! });
+    openStudio();
+
+    await waitFor(() => expect(container.querySelector("[data-epic-gates]")).toBeTruthy());
+    expect(container.querySelectorAll("[data-epic-gate-step]")).toHaveLength(4);
+    expect(
+      container.querySelector('[data-epic-gate-step="gate_3"]')?.getAttribute("data-epic-gate-state"),
+    ).toBe("now");
+
+    const next = container.querySelector("[data-epic-next-strip]") as HTMLElement;
+    expect(next.textContent).toContain("G3 PRD 确认");
+    await waitFor(() =>
+      expect(container.querySelector('[data-gate-card="gate_3"]')).toBeTruthy(),
+    );
+    const card = container.querySelector('[data-gate-card="gate_3"]') as HTMLElement;
+    const scrollIntoView = vi.fn();
+    card.scrollIntoView = scrollIntoView;
+    fireEvent.click(container.querySelector("[data-epic-next-action]") as HTMLElement);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "start" });
+
+    const output = container.querySelector("[data-epic-output]") as HTMLElement;
+    expect(output).toBeTruthy();
+    expect(output.querySelector("[data-epic-output-count]")?.textContent).toBe("已产出 0 条");
+
+    fireEvent.click(container.querySelector("[data-epic-switch]") as HTMLElement);
+    expect(await screen.findByRole("dialog", { name: "全部 Epic" })).toBeTruthy();
+  });
+
   it("keeps the session and confirmation card first, and keeps secondary artifact/review panels reachable", async () => {
     const { container } = renderWorkbench({ selected: ROWS[0]! });
     openStudio();

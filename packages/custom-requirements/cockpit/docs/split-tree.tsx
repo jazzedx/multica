@@ -25,7 +25,7 @@ function focusRing() {
   return "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 }
 
-function NodeMeta({ node }: { node: RequirementSplitNode }) {
+export function NodeMeta({ node }: { node: RequirementSplitNode }) {
   const id = node.requirement.id;
   const { presentation } = node;
   return (
@@ -81,7 +81,7 @@ function LevelBadge({ level }: { level: RequirementSplitNode["level"] }) {
   );
 }
 
-function SplitNodeActions({
+export function SplitNodeActions({
   node,
   onSelect,
   onOpenDoc,

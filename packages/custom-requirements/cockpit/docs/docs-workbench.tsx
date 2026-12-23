@@ -70,6 +70,7 @@ import {
 import { RequirementAnalysis } from "./requirement-analysis";
 import { SpecStudio } from "./spec-studio";
 import { EpicPickerDialog, EpicSelector } from "./epic-selector";
+import { EpicGateStrip, EpicNextStrip, EpicOutputPanel } from "./epic-workspace";
 import { SplitTreeSection, type SplitChildrenLoadState } from "./split-tree";
 import {
   buildSplitTrees,
@@ -709,6 +710,11 @@ export function DocsWorkbench({
     () => (selectedRow ? parentRequirementIdOf(selectedRow, allRequirements) : null),
     [allRequirements, selectedRow],
   );
+  const focusSelectedRowId = focusSelectedRow?.id ?? null;
+  const studioEpicNode = useMemo(() => {
+    if (!focusSelectedRowId) return null;
+    return splitTrees.find((tree) => tree.requirement.id === focusSelectedRowId) ?? null;
+  }, [splitTrees, focusSelectedRowId]);
 
   useEffect(() => {
     setContextView("evidence");
@@ -2690,6 +2696,15 @@ export function DocsWorkbench({
             onOpenKnowledge={openKnowledgeWork}
             onOpenEvidenceTab={openEvidenceTab}
             agentPrompt={agentPrompt}
+            epicNode={studioEpicNode}
+            epicChildrenLoadState={
+              focusSelectedRowId ? splitChildrenLoadState[focusSelectedRowId] : undefined
+            }
+            onOpenEpicPicker={() => setEpicPickerOpen(true)}
+            onSelectRequirement={selectRequirementForStudio}
+            onOpenSplitDoc={openSplitDoc}
+            onRequestSplitArtifact={requestSplitArtifact}
+            onOpenSplitTrace={openSplitTrace}
             analysisSelectionHint={
               focusSelectedRow ? null : (
                 <div data-studio-choose-requirement className="grid justify-items-center gap-2">
@@ -3500,6 +3515,13 @@ interface StudioWorkspaceProps {
   onOpenEvidenceTab: () => void;
   agentPrompt?: { text: string; nonce: number } | null;
   analysisSelectionHint?: ReactNode;
+  epicNode: RequirementSplitNode | null;
+  epicChildrenLoadState?: SplitChildrenLoadState;
+  onOpenEpicPicker: () => void;
+  onSelectRequirement: (requirementId: string) => void;
+  onOpenSplitDoc: (docId: string, category: "PRD" | "UED") => void;
+  onRequestSplitArtifact: (node: RequirementSplitNode, kind: "prd" | "ued") => void;
+  onOpenSplitTrace: (requirementId: string) => void;
 }
 
 function StudioWorkspace({
@@ -3522,7 +3544,16 @@ function StudioWorkspace({
   onOpenEvidenceTab,
   agentPrompt,
   analysisSelectionHint,
+  epicNode,
+  epicChildrenLoadState,
+  onOpenEpicPicker,
+  onSelectRequirement,
+  onOpenSplitDoc,
+  onRequestSplitArtifact,
+  onOpenSplitTrace,
 }: StudioWorkspaceProps) {
+  const epicSelected = Boolean(selectedRow && epicNode);
+  const nextGate = selectedRow ? nextGateForStatus(selectedRow.statusKey) : null;
   const emptyState = (
     <div
       data-studio-empty
@@ -3545,6 +3576,44 @@ function StudioWorkspace({
     </div>
   );
 
+  const body = !selectedRow ? (
+    emptyState
+  ) : (
+    <CatalogContent {...catalogState}>
+      {(readyCatalog) =>
+        studioMode === "manual" ? (
+          <SpecStudio
+            wsId={wsId}
+            project={project}
+            catalog={readyCatalog}
+            selectedRequirementId={selectedRow.id}
+            parentRequirementId={parentRequirementId}
+            onRefreshCatalog={catalogState.onRetry}
+            onChanged={onChanged}
+          />
+        ) : (
+          <RequirementAnalysis
+            key={selectedRow.id}
+            wsId={wsId}
+            project={project}
+            requirement={selectedRow}
+            parentRequirementId={parentRequirementId}
+            artifactRequest={artifactRequest}
+            catalog={readyCatalog}
+            prd={prd}
+            onChanged={onChanged}
+            onRefreshCatalog={catalogState.onRetry}
+            onOpenResearchWorkbench={onOpenResearchWorkbench}
+            onOpenStageDoc={onOpenStageDoc}
+            onOpenKnowledge={onOpenKnowledge}
+            onOpenEvidenceTab={onOpenEvidenceTab}
+            agentPrompt={agentPrompt}
+          />
+        )
+      }
+    </CatalogContent>
+  );
+
   return (
     <section
       aria-label={DOCS_COPY.workTypes.studio}
@@ -3558,12 +3627,30 @@ function StudioWorkspace({
             {selectedRow ? selectedRow.title : DOCS_COPY.workTypes.studio}
           </h2>
           {selectedRow ? (
-            <p className="mt-0.5 break-words text-caption text-muted-foreground">
-              {DOCS_COPY.studioWorkMeta(selectedRow.id, selectedRow.status)}
-            </p>
+            <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
+              {epicSelected ? (
+                <Badge variant="outline" className="shrink-0">
+                  {DOCS_COPY.epicSelector.badge}
+                </Badge>
+              ) : null}
+              <p className="break-words">
+                {DOCS_COPY.studioWorkMeta(selectedRow.id, selectedRow.status)}
+              </p>
+            </div>
           ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {epicSelected ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              data-epic-switch
+              onClick={onOpenEpicPicker}
+            >
+              {DOCS_COPY.epicWorkspace.switchEpic}
+            </Button>
+          ) : null}
           <div
             role="group"
             aria-label={DOCS_COPY.studioModesLabel}
@@ -3599,42 +3686,28 @@ function StudioWorkspace({
         </div>
       </header>
 
-      {!selectedRow ? (
-        emptyState
+      {epicSelected ? (
+        <>
+          <EpicGateStrip nextGate={nextGate} />
+          <EpicNextStrip nextGate={nextGate} />
+        </>
+      ) : null}
+
+      {epicSelected && epicNode ? (
+        <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="min-w-0">{body}</div>
+          <EpicOutputPanel
+            epic={epicNode}
+            nextGate={nextGate}
+            childrenLoadState={epicChildrenLoadState}
+            onSelect={onSelectRequirement}
+            onOpenDoc={onOpenSplitDoc}
+            onRequestArtifact={onRequestSplitArtifact}
+            onOpenTrace={onOpenSplitTrace}
+          />
+        </div>
       ) : (
-        <CatalogContent {...catalogState}>
-          {(readyCatalog) =>
-            studioMode === "manual" ? (
-              <SpecStudio
-                wsId={wsId}
-                project={project}
-                catalog={readyCatalog}
-                selectedRequirementId={selectedRow.id}
-                parentRequirementId={parentRequirementId}
-                onRefreshCatalog={catalogState.onRetry}
-                onChanged={onChanged}
-              />
-            ) : (
-              <RequirementAnalysis
-                key={selectedRow.id}
-                wsId={wsId}
-                project={project}
-                requirement={selectedRow}
-                parentRequirementId={parentRequirementId}
-                artifactRequest={artifactRequest}
-                catalog={readyCatalog}
-                prd={prd}
-                onChanged={onChanged}
-                onRefreshCatalog={catalogState.onRetry}
-                onOpenResearchWorkbench={onOpenResearchWorkbench}
-                onOpenStageDoc={onOpenStageDoc}
-                onOpenKnowledge={onOpenKnowledge}
-                onOpenEvidenceTab={onOpenEvidenceTab}
-                agentPrompt={agentPrompt}
-              />
-            )
-          }
-        </CatalogContent>
+        body
       )}
     </section>
   );

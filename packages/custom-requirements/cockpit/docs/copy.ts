@@ -1748,6 +1748,33 @@ export const DOCS_COPY = {
     pickerClose: "关闭",
   },
 
+  // Epic 工作区：门禁步骤条、下一步动作与 Feature / Story 产出区。
+  epicWorkspace: {
+    switchEpic: "切换 Epic",
+    gatesLabel: "Epic 门禁进度",
+    gateCodes: {
+      gate_2: "G2",
+      gate_3: "G3",
+      gate_4: "G4",
+      gate_5: "G5",
+    } as Readonly<Record<"gate_2" | "gate_3" | "gate_4" | "gate_5", string>>,
+    gateStates: {
+      done: "已通过",
+      now: "待确认",
+      todo: "未到",
+    } as Readonly<Record<"done" | "now" | "todo", string>>,
+    nextStripLabel: "下一步动作",
+    nextHint: (gate: string) => `当前门禁：${gate}，对应产物就绪后等待人工签认。`,
+    nextAllPassed: "PRD / UED / 契约均已通过，可在右侧查看 Feature / Story 并推送研发工作台。",
+    locateGate: (gate: string) => `去确认：${gate}`,
+    outputTitle: "Feature / Story 产出",
+    outputCount: (count: number) => `已产出 ${count} 条`,
+    outputEmpty: "尚未产出 Feature / Story。在范围确认里确认拆分清单并创建后，会在这里出现。",
+    outputLocateG2: "去范围确认",
+    outputChildrenLoading: "子 Issue 加载中…",
+    outputChildrenError: "子 Issue 加载失败，请重试",
+  },
+
   // MULT-226 使用引导：所有面向用户的引导文案集中在此，组件不写死中文。
   guidance: {
     valueTitle: "文档工作台：一步步把需求写成文档",

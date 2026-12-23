@@ -1193,6 +1193,7 @@ export function G2ConfirmationCard({
     <section
       ref={cardRef}
       aria-label={DOCS_COPY.analysisG2Title}
+      data-gate-card="gate_2"
       className="grid gap-3 rounded-xl border bg-card p-3"
     >
       <div>

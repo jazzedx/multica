@@ -122,6 +122,7 @@ export function G3ConfirmationCard({
     <section
       aria-label={DOCS_COPY.prdTitle}
       data-prd-requirement={requirementId}
+      data-gate-card="gate_3"
       className="grid gap-3 rounded-xl border bg-card p-3"
     >
       <div>
