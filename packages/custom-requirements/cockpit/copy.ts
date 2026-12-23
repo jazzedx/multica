@@ -4,7 +4,6 @@
  */
 export const COCKPIT_COPY = {
   title: "FDE 工作台",
-  pipelineConsole: "流水线控制台",
   workbenchSwitcherLabel: "工作台切换",
   workbenchLabels: {
     research: "调研工作台",

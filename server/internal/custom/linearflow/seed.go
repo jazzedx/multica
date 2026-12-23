@@ -20,14 +20,14 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
-// Names of everything seeding creates. They stay distinct from unifiedpipeline
-// (CUST-11) so a workspace can hold both pipelines without sharing a workflow,
-// project or agent name.
+// Names of everything seeding creates. They stay distinct from the workspace
+// Default workflow so the pipeline never shares a workflow, project or agent
+// name with it.
 const (
 	// WorkflowName is the pipeline's name as a person reads it in the UI.
 	WorkflowName = "线性研发流水线"
 	// WorkflowDescription is the one line the workflow list shows.
-	WorkflowDescription = "待办→方案设计→方案确认→开发中→AI 代码自审→业务验证→人工验收→待合并/批量发版 的线性研发流水线：智能体执行、关键节点人工门禁、连续失败熔断至阻塞/需介入"
+	WorkflowDescription = "待办→方案设计→方案确认→开发中→AI 代码自审→业务验证→人工验收→待合并/批量发版 的线性研发流水线：智能体执行、关键节点人工确认、异常转阻塞/需介入"
 	// ProjectTitle is the project the workflow is bound to. New issues filed
 	// under it run the pipeline.
 	ProjectTitle = "线性研发流水线"
@@ -37,9 +37,8 @@ const (
 
 // Status keys of the stages. The first and last columns reuse built-in
 // status keys so an issue enters at 待办 (todo) and finishes at done/cancelled.
-// TestStatusKey reuses unifiedpipeline's 业务验证 status key: workspace status
-// names are unique, so a second workflow either shares that status or fails to
-// seed the name in a workspace that already runs the unified pipeline.
+// TestStatusKey keeps the legacy `stage_4` key so a workspace that already
+// carries that status shares it instead of failing the unique name seed.
 const (
 	InitialStatusKey      = "todo"
 	DesignStatusKey       = "flow_design"
@@ -72,8 +71,8 @@ const (
 	categoryClosed    = "closed"
 )
 
-// Agent names. Prefixed with Flow so a workspace carrying unifiedpipeline and
-// this pipeline does not reuse a station agent under the same name.
+// Agent names. Prefixed with Flow so they stay distinct from any agent a
+// workspace already seeds under a generic name.
 const (
 	designAgent     = "FlowDesigner"
 	devAgent        = "FlowDeveloper"
@@ -194,7 +193,7 @@ var stageColumns = []stageColumn{
 		Name:       "阻塞/需介入",
 		Category:   categoryStarted,
 		Color:      reviewColor,
-		Work:       "异常熔断出口：AI 在 开发 ↔ 自审/验证 连续失败超过 3 次时自动流转至此，由人工介入，防止 Token 无限空转。",
+		Work:       "异常处理出口：连续失败或需要人工介入时由人工把 issue 移到本列，排查后继续开发或退回方案设计。",
 		MemberExit: true,
 		Next:       DevStatusKey,
 		Back:       DesignStatusKey,

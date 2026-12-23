@@ -47,7 +47,7 @@ const NAMES = {
 const workflow = {
   id: "wf-unified",
   workspace_id: "ws-1",
-  name: "统一研发流水线",
+  name: "线性研发流水线",
   description: "",
   is_default: false,
   owner_id: "user-1",
@@ -356,7 +356,7 @@ describe("MikaWorkbench 顶部收敛", () => {
   });
 
   it("页头只保留需求标题、编号与协同图按钮，流程来源收进协同图抽屉", () => {
-    const source = "流程来源：统一研发流水线 · wf-unified";
+    const source = "流程来源：线性研发流水线 · wf-unified";
     setup({ source });
     const title = screen.getByRole("heading", { level: 1, name: "协同工作台改造" });
     const header = title.closest("header");

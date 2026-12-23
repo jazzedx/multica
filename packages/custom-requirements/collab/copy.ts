@@ -440,9 +440,9 @@ export const COLLAB_COPY = {
   },
   workflow: {
     source: "流程来源",
-    missing: "当前工作区还没有统一研发流水线",
+    missing: "当前工作区还没有线性研发流水线",
     missingHint:
-      "工作台按 Multica 中的真实 Workflow 渲染：需求项所在项目绑定的流程，或工作区的「统一研发流水线」。两者都没有时本页不绘制任何流程，请联系工作区管理员播种后再打开。",
+      "工作台按 Multica 中的真实 Workflow 渲染：需求项所在项目绑定的流程，或工作区的「线性研发流水线」。两者都没有时本页不绘制任何流程，请联系工作区管理员播种后再打开。",
     noSteps: "工作流没有可显示的工位列",
   },
   /** The top stage strip: fixed 7-stage product navigation over the real workflow. */

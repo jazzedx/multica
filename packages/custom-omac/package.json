@@ -12,10 +12,7 @@
   "exports": {
     ".": "./index.ts",
     "./model": "./model.ts",
-    "./evidence": "./evidence.ts",
-    "./server/pipeline/config": "./server/pipeline/config.ts",
-    "./server/pipeline/yaml-lite": "./server/pipeline/yaml-lite.ts",
-    "./server/pipeline/state-branch": "./server/pipeline/state-branch.ts"
+    "./evidence": "./evidence.ts"
   },
   "dependencies": {
     "@multica/ui": "workspace:*",

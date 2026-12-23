@@ -417,13 +417,6 @@ func (h *Handler) CreateWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Seed the one full-chain R&D pipeline (workflow, agents, statuses and the
-	// project that binds them) so a new workspace has its single pipeline. See
-	// CUSTOMIZATIONS.md, CUST-11.
-	if !h.seedUnifiedPipeline(w, r, qtx, ws.ID, userID) {
-		return
-	}
-
 	// Seed the independent six-stage linear pipeline (workflow, agents,
 	// statuses and the project that binds them). See CUSTOMIZATIONS.md.
 	if !h.seedLinearPipeline(w, r, qtx, ws.ID, userID) {

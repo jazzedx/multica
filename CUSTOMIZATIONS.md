@@ -188,8 +188,8 @@ Seams in upstream files:
 Rules of thumb, unchanged: customization logic stays in the custom packages;
 these seams stay additive. The requirement vocabulary (`需求`, `来源:*`,
 `需求池`, the property names) is defined once in `requirementmgmt` and mirrored
-in `packages/custom-requirements/model.ts`. The unified workflow's name is
-defined once in `unifiedpipeline` as `WorkflowName` and mirrored in
+in `packages/custom-requirements/model.ts`. The pipeline workflow's name is
+defined once in `linearflow` as `WorkflowName` and mirrored in
 `packages/custom-requirements/model.ts` as `UNIFIED_WORKFLOW_NAME` — change both
 sides together.
 
@@ -417,8 +417,8 @@ as the material has text. Tests live in
 The nine-station pipeline is retired and its package, declaration, tests,
 `server/cmd/backfill_station_flow` command, team pack in `agent-pipeline/` and
 PRD in `docs/flow.md` are deleted. New workspaces seed only the unified
-pipeline (CUST-11); no legacy name, status key or backfill compatibility is
-kept, and the workbench backend falls back to `统一研发流水线`.
+pipeline (CUST-17); no legacy name, status key or backfill compatibility is
+kept, and the workbench backend falls back to `线性研发流水线`.
 
 
 ## server/internal/custom/devpipeline retired (CUST-8, five-stage AI R&D pipeline)
@@ -453,80 +453,6 @@ commit and nothing else — `merge_commit_sha` appears nowhere outside one GitLa
 webhook test fixture. Fork UI that wants "the final merge SHA" has to say what
 it is actually showing rather than label the head SHA that way.
 
-
-## server/internal/custom/unifiedpipeline (CUST-11, unified full-chain pipeline)
-
-The one full-chain R&D pipeline a new workspace opens onto: a single
-`IssueWorkflow` that runs from requirement clarification through retrospective
-knowledge capture. A new workspace gets only this pipeline; the legacy
-stationflow / devpipeline seed packages (CUST-7, CUST-8) are deleted.
-
-Seeding creates, per workspace:
-
-- Eight status columns: `stage_1`…`stage_5` (`started`, blue), `stage_6`
-  (`started`, grey, the person-handled 人工审核 column with review gate key
-  `stage_6_review`), `stage_7` (`started`, green, 合并/上线), and `stage_8`
-  (`done`, purple, 复盘/知识沉淀).
-- Six agents across the seven agent-handled stages: Clarifier, Architect,
-  Developer, Tester, Archivist and Releaser.
-- One workflow, `统一研发流水线`, whose seven agent columns surround the one
-  member-handled `stage_6` column. `gateIndexesOf` in
-  `packages/custom-requirements/collab/workflow.ts` reads a member-handled
-  column as a gate only when an agent handles the column after it, and
-  `pipeline.Validate` rejects a person column that ends the chain.
-- One project, `统一研发流水线`, bound to that workflow. `project.workflow_id` is
-  how an issue finds its flow.
-
-Seeding is data, not copied logic: a `pipeline.Declaration` is built here and
-handed to `server/internal/custom/pipeline/`, which validates it and writes it
-with the same key-or-name idempotency, status-catalog lock and archived-row
-reuse as CUST-7 and CUST-8. `unifiedpipeline` imports `pipeline`, never the
-reverse, so the dependency graph stays acyclic.
-
-The backfill (`backfill.go`, command `server/cmd/backfill_unified_pipeline`)
-upgrades the unified pipeline in a workspace that predates it, one transaction
-per workspace. Issues already in the unified project are re-keyed from the
-previous 22-column keys (`station_*` / `gate_*` / `released` / `archive_*`) onto
-the eight-stage keys. Only `status` is written, so the issue tree survives.
-Re-running is a no-op, and seeding leaves a workspace's own renamed columns,
-agents and projects untouched.
-
-The workflow name is defined once here as `WorkflowName`;
-`packages/custom-requirements/model.ts` mirrors it as `UNIFIED_WORKFLOW_NAME` —
-change both sides together.
-
-Terminal-column archiving lives here too. `archive-model.go` mirrors the pure
-summarizer in `packages/custom-requirements/pipeline/archive-model.ts`: the four
-gate/stage name tables and the rendered doc must stay identical on both sides.
-`archive.go` loads the four-layer issue tree, gate and artifact markers from the
-root issue's comments, and the PRD body, then files one doc through the same
-doc-row/version/revision sequence as the doc API, inside one transaction. It
-fires only when a root issue enters `archived` under this workflow; re-entry and
-a same-titled doc already in the target folder are no-ops. The logical folder
-`{parentTitle, title}` comes from `workspace.settings.unified_archive_folder`
-(same shape as the TS `ArchiveFolderDestination`), defaulting to
-`需求池 / 知识沉淀`, and is resolved to a real folder id by title. No new table,
-migration or foreign key is involved.
-
-MULT-96 project archives: when the archived issue has a `project_id`, the thin
-handler adapter loads the project title and passes it with the id into
-`ArchiveInput`. `archive.go` then files the archive under that project's
-knowledge base (`项目知识库 / <项目名> (<projectId>) / 04 复盘归档`) instead of
-the workspace folder, walking/creating the three-level folder chain by title.
-`ProjectArchiveDestination` mirrors the `knowledgebase` naming convention
-locally so `unifiedpipeline` and `knowledgebase` stay decoupled. Legacy issues
-without a project keep the `workspace.settings` folder. The frontend
-`cockpit/research/model.ts` now parses the server catalog's `archive_docs` so
-the dev/retro zones can link to both archive docs without a second store.
-
-Seams in upstream files:
-
-| File | Change | Risk |
-| --- | --- | --- |
-| `server/internal/handler/workspace.go` | one guarded call to `h.seedUnifiedPipeline(...)` after `seedRequirementDefaults`, inside `CreateWorkspace`'s transaction | **Medium.** Inside an upstream function body: a merge that rewrites `CreateWorkspace` can drop it. Re-apply by hand, after the requirement seed (both take the same status-catalog lock). |
-| `server/internal/handler/unified_pipeline_seed.go` | thin adapter only: the `unifiedpipeline.Ensure` call plus its log line and error response | Low. Own file, no upstream counterpart. |
-| `server/internal/handler/issue.go` | one call to `h.archiveUnifiedPipelineTerminal(...)` after the actor is resolved in `UpdateIssue`, once the issue write has succeeded | **High.** Inside an upstream function body with no extension point; a merge that rewrites `UpdateIssue` can drop it. The adapter resolves the project workflow name, then delegates all behavior to the custom package. Re-apply after the actor resolution and before the event publish. |
-| `server/internal/handler/unified_pipeline_archive.go` | thin adapter only: project-workflow lookup, project title/id passthrough for MULT-96, transaction-starter bridge and logging | Low. Own file, no upstream counterpart. |
 
 ## packages/custom-requirements/delivery-control (CUST-12, delivery control)
 
@@ -971,8 +897,8 @@ route or migration: the cockpit composes two existing read models.
   unified workflow columns onto the five stages, with status-name and
   projection-group fallbacks. The existing delivery console keeps its own
   four-phase rail untouched in this step.
-- `FIVE_STAGE_BY_STATUS` covers the previous unified columns; change it with
-  `server/internal/custom/unifiedpipeline`.
+- `FIVE_STAGE_BY_STATUS` covers the legacy unified columns (the unifiedpipeline
+  seed and archive server code were retired).
 - `packages/custom-requirements` now depends on `@multica/custom-omac` (a
   custom→custom workspace dependency; `custom-omac` does not import
   `custom-requirements`, so the graph stays acyclic).
@@ -1006,8 +932,8 @@ the shared `useOmacBridgeState` hook, `OmacWorkspace`, and the
 ### P2: orchestration, change circuit breaker, multimodal probe, dual archive, evidence cards
 
 All P2 behavior stays inside `packages/custom-omac`, `packages/custom-requirements`
-and the existing `server/internal/custom/unifiedpipeline` package; no new
-upstream file or database table/migration was added.
+and the custom requirement helpers; no new upstream file or database
+table/migration was added.
 
 - **Wave swimlanes and drag/drop orchestration.** `blueprint-graph-layout.ts`
   derives one-based dependency waves (`BlueprintGraphWave`) from the same DAG
@@ -1039,9 +965,8 @@ upstream file or database table/migration was added.
   `archiveConfirmations` (business: explicit marker or G8/G9; engineering:
   explicit marker or `archive_confirm`) and `buildDualArchiveDocs` producing
   separate business and engineering documents, with `ready` true only when both
-  confirmations are signed. `server/internal/custom/unifiedpipeline/archive-model.go`
-  mirrors the model; `archive.go` writes both docs in one transaction when dual
-  confirmed and keeps the legacy single-doc path otherwise.
+  confirmations are signed. The server-side archive writer was retired with
+  `unifiedpipeline`; the frontend model remains for legacy issues.
 - **Video / sandbox evidence cards.** `evidence.ts` extracts and classifies
   http(s) URLs from acceptance evidence; `task-detail.tsx` renders video/sandbox/
   external links as cards with accessible labels.
@@ -1297,7 +1222,8 @@ XHB 明确调研成稿 / 会议纪要与会议总结归调研工作台，文档�
 
 ## server/internal/custom/linearflow + packages/custom-requirements/linear-flow (CUST-17, linear six-stage pipeline)
 
-Independent linear R&D pipeline seeded next to the unified pipeline:
+The linear R&D pipeline defined by Default workflow model (columns, handlers,
+instructions, confirm_before_advance, skippable, next/back):
 `待办 → 方案设计 → 方案确认 → 开发中 → AI 代码自审 → 业务验证 → 人工验收 → 待合并/批量发版`,
 plus `阻塞/需介入` and built-in `done` / `cancelled`.
 Each stage hands off to one fixed handler: agent stages run `FlowDesigner` /
@@ -1310,15 +1236,14 @@ issue at the current status after the run, and a person confirms the next stage.
 The stages marked `skippable` (方案设计 / 业务验证 / 人工验收 in the seed) can be jumped over
 when confirming the preceding stage; both flags are editable per column in the
 workflow editor. Status keys are `todo`, `flow_design`, `flow_design_review`, `flow_dev`, `flow_self_review`, `stage_4`
-(shared with the unified pipeline's 业务验证 status because workspace status names are
-unique), `flow_review`, `flow_merge`, `flow_blocked`, `done`, `cancelled`. The declaration sets
+(legacy shared key), `flow_review`, `flow_merge`, `flow_blocked`, `done`, `cancelled`. The declaration sets
 `ReuseNamedStatuses`, so a workspace that already has an active status with the
 same name (for example `开发中` under `station_7`) keeps that status and the
 declaration's initial/next/back routing is remapped onto the resolved keys
 (`flow_dev` becomes `station_7` on such workspaces).
 
-New workspaces seed it inside the creation transaction after the unified pipeline;
-existing workspaces get it through `go run ./cmd/backfill_linear_pipeline`
+New workspaces seed it inside the creation transaction (after the requirement
+defaults); existing workspaces get it through `go run ./cmd/backfill_linear_pipeline`
 (idempotent: existing workflows, projects, agents, statuses are kept). On the
 issue page, `LinearFlowBar` shows the current stage and offers the confirm/skip
 move when the issue's project is bound to `线性研发流水线`.
@@ -1333,22 +1258,22 @@ move when the issue's project is bound to `线性研发流水线`.
 | `server/internal/issueworkflow/issueworkflow.go` | Additive optional `Step`/`storedStep` fields (`confirm_before_advance`, `skippable`), decode/encode round-trip, `NormalizeHandoff` clears confirmation off agent/squad columns, `Validate`/`ValidateHandoff` reject confirmation on non-agent columns and skippable terminal statuses; legacy step-command briefs tell a confirm stage to hold the issue | **Medium.** Touches upstream workflow engine structs and validation; edits are additive and JSON round-trip is covered by `TestEncodeStepsRoundTripsStageFlags`. Re-apply on merges touching `issueworkflow`. |
 | `server/internal/issueworkflow/statusmap.go` | Status map entries note confirmation/skip; current confirm stage adds a "do not move the issue" instruction | Low. Additive brief lines only for steps carrying the new flags. |
 | `server/internal/handler/issue_workflow.go` | New optional `confirm_before_advance` / `skippable` payload/input fields mapped in `stepToPayload`, `payloadToStep`, `resolveStepInputs` | Low. Additive fields; omitted fields stay false. |
-| `server/internal/handler/linear_pipeline_seed.go` | New thin handler adapter calling `linearflow.Ensure` | Low. Own file, mirrors `unified_pipeline_seed.go`. |
-| `server/internal/handler/workspace.go` | One `if !h.seedLinearPipeline(...)` call after `seedUnifiedPipeline` in `CreateWorkspace` | Low. Registry-style call; re-apply on merges touching workspace creation seeding. |
+| `server/internal/handler/linear_pipeline_seed.go` | New thin handler adapter calling `linearflow.Ensure` | Low. Own file. |
+| `server/internal/handler/workspace.go` | One `if !h.seedLinearPipeline(...)` call after `seedRequirementDefaults` in `CreateWorkspace` | Low. Registry-style call; re-apply on merges touching workspace creation seeding. |
 | `packages/core/types/issue-workflow.ts` | Optional `confirm_before_advance` / `skippable` on `IssueWorkflowStep` and `SetWorkflowHandoffRequest` | Low. Additive optional fields. |
 | `packages/core/api/schemas.ts` | Optional boolean fields in `IssueWorkflowStepSchema` | Low. Additive; older servers omit them. |
 | `packages/views/workflows/handoff-form.tsx` | Editor checkboxes for confirmation/skip, `savedHandoff`/`sameStep`/save payload/brief preview pass the flags through | Low. Additive editing controls; existing handoffs without flags behave as before. |
 | `packages/views/workflows/workflow-editor-page.tsx` | Draft `Handoff` type, `draftFrom`, `hasHandoff` and full-save payload carry the flags | Low. Additive field passthrough. |
 | `packages/views/locales/*/issues.json` (all 9 locales) | `workflows.handoff.{confirm_before_advance,confirm_before_advance_hint,skippable,skippable_hint}` copy | Low. Additive i18n keys. |
 | `packages/custom-requirements/model.ts` | `LINEAR_WORKFLOW_NAME` constant | Low. Own custom package. |
-| `packages/custom-requirements/collab/workflow.ts` | Treat `flow_*` stage keys like unified `stage_*` keys so the member `审核` stage is a stage card with its own review gate | Low. Extends the existing unified-pipeline rule; legacy nine-station gates and workspace fallback order unchanged. |
+| `packages/custom-requirements/collab/workflow.ts` | Treat `flow_*` stage keys like legacy `stage_*` keys so person-handled pipeline stages render as stage cards; the linear workflow is the workspace fallback flow | Low. Own custom package; Default is never used as a fallback. |
 | `packages/custom-requirements/linear-flow/{model,model.test,linear-flow-panel,copy,index}.ts(x)` | New custom files: stage plan model, confirm/skip bar with Chinese copy constants, tests | Low. Own custom package. |
 | `packages/custom-requirements/package.json` | Export `./linear-flow` | Low. Registry line. |
 | `apps/web/app/[workspaceSlug]/(dashboard)/issues/[id]/page.tsx` | Mount `<LinearFlowBar issueId={id} />` next to `RequirementCoveragePanel` | Low. Thin mount point; the bar renders nothing outside the linear workflow. |
 
 ## 工作流无 `todo` 时的起始状态兜底（自定义流水线）
 
-自定义流水线（如 `统一研发流水线`）的状态由 `pipeline` 包直接写入，
+自定义流水线（如 `线性研发流水线`）的状态由 `pipeline` 包直接写入，
 不经过 `issueworkflow.Validate`，因此工作流可以不含 `todo`。原实现假定所有工作流都保留
 `todo`：创建 Issue 弹窗会把不允许的状态重置为 `todo`，后端未传状态时也默认 `todo`，
 项目迁移的 `MoveTarget` 同样兜底 `todo`，导致提交被拒并返回
@@ -1363,56 +1288,6 @@ move when the issue's project is bound to `线性研发流水线`.
 | `packages/core/issue-workflows/queries.ts`、`packages/core/issue-workflows/index.ts` | 新增导出 `workflowStartStatus(workflow)`（首列，未知/空回落 `todo`） | Low. Pure helper, additive export. |
 | `packages/views/modals/create-issue.tsx` | 状态兜底、工作流切换重置与状态字段默认隐藏判断改用 `workflowStartStatus(createWorkflow)` | Low. Only changes the fallback when a workflow rejects the current status; ordinary workflows starting at `todo` keep behavior. |
 | `packages/core/issue-workflows/queries.test.ts`、`packages/views/modals/create-issue.test.tsx` | 覆盖无 `todo` 工作流的起始状态与创建提交 | Low. Tests only. |
-
-## 统一研发流水线 v1.1 八列升级（CUST-11 续）
-
-`server/internal/custom/unifiedpipeline` 与 `packages/custom-requirements` 同步升级到提案 v1.1：
-
-- 流水线种子改为八列：`backlog → design_spec → ready → in_progress → code_review → biz_audit → ready_to_release → released`；
-  列处理者为 TechLead / Engineer / CodeReviewer / Integrator，`biz_audit` 由人工处理；额外种下 QA、UED 两个专项 Agent
-  （`pipeline.Declaration.Agents` 新增字段，`pipeline/seed.go` 一并落库）。
-- `mapping.go` 将旧 22 列（`station_*` / `gate_*` / `released` / `archive_*`）与 `stage_*` 键映射到 v1.1 键；
-  `Upgrade` 原地改写已有统一流水线工作流，回填命令 `go run ./cmd/backfill_unified_pipeline` 负责迁移已有工作区。
-- 归档标记与前端归档模型同步：`archive-model.go` 与 `pipeline/archive-model.ts` 的 gate 表改为
-  `{biz_audit, 业务审核}`、`{released, 统一上线}`。
-- 前端模型同步到 v1.1 键：`collab/workflow.ts`、`cockpit/workbench-model.ts`、`cockpit/five-stage.ts`、
-  `lifecycle.ts`、`cockpit/dev/model.ts` 及对应测试；旧键分支保留用于历史 Issue 展示。
-
-| File | Change | Risk |
-| --- | --- | --- |
-| `server/internal/custom/pipeline/{declaration,seed}.go` | `Declaration.Agents` 增加工作区级专项 Agent 落库 | Low. Own custom package; additive declaration field. |
-| `server/internal/custom/unifiedpipeline/{seed,mapping,archive-model}.go` | v1.1 八列种子、旧键映射、归档门禁表 | Low. Own custom package; `Upgrade` 幂等改写已有工作流。 |
-| `packages/custom-requirements/{collab/workflow,cockpit/workbench-model,cockpit/five-stage,lifecycle,pipeline/archive-model,cockpit/dev/model}.ts` | v1.1 状态键识别、阶段映射、生命周期与归档模型，附单测更新 | Low. Own custom package; 旧键回退逻辑保留。 |
-
-## server/internal/custom/flowpilot + packages/custom-requirements/flowpilot (CUST-18, v1.1 流水线护栏)
-
-v1.1 人机协同流水线的护栏能力集中在 `server/internal/custom/flowpilot`：
-
-- Milestone 批次判定（`EvaluateBatch` / `loadMilestoneBatch`）：按 `milestone:<name>` 标签汇总同批次 Issue，
-  返回 `waiting` / `ready` / `released` 与未就绪列表。
-- Code Review → In Progress 退回计数与熔断（`TransitionsFromActivities` / `CountReturns` / `EvaluateTransition`）：
-  从 `activity_log` 的 `status_changed` 统计退回次数，第 3 次退回挂 `need-human-help`；
-  `server/cmd/server/flowpilot_listeners.go` 在 `issue:updated` 状态变更后触发 `HandleStatusChange`，
-  已挂标签或非 v1.1 工作流不再处理，挂载后广播 `issue:labels_changed`。
-- 业务验收包解析（`ParseAcceptancePack`）：从最新评论模板解析关联需求、测试分支、预览地址、变更摘要、验证证据与操作指引。
-- 唤醒规则维护（`DesiredWakeups` / `PlanWakeups`）：期望 QA 规则（`status = code_review`）、UED 规则
-  （`needs-ui` 标签）、Integrator 规则（`biz-approved` 标签）；`POST sync` 通过 `service.IssueWakeupService`
-  只补建缺失的 continuous 规则，并在熔断触发时补挂 `need-human-help` 标签。
-- HTTP 薄适配：`GET /api/flowpilot/issues/{id}`（快照）、`POST /api/flowpilot/issues/{id}/sync`（补齐护栏），
-  鉴权仅要求登录成员并由 handler 自行校验工作区成员与项目可见性。
-- 前端 `packages/custom-requirements/flowpilot`：`FlowpilotPanel` 展示标签标记、熔断状态、验收包、Milestone 批次与
-  唤醒规则状态，并提供「补齐护栏」按钮；仅在 v1.1 工作流下渲染，挂载在 Issue 详情页。
-
-| File | Change | Risk |
-| --- | --- | --- |
-| `server/internal/custom/flowpilot/{model,store,endpoint}.go` | 新增定制包：护栏纯模型、查询加载、同步决策与 HTTP endpoint | Low. Own custom package; imports only `pkg/db`、`internal/util`。 |
-| `server/internal/handler/flowpilot.go` | 新建薄适配器：成员/项目校验、调用 custom endpoint、桥接 `IssueWakeupService` 与标签变更广播 | Low. Own file, mirrors `requirement_flow.go`. |
-| `server/cmd/server/flowpilot_listeners.go` | 新建事件监听：状态变更后调用 `h.ApplyFlowpilotStatusChange` | Low. Own file; registered after activity listeners so the current transition is recorded first. |
-| `server/cmd/server/router.go` | 认证组新增两行路由（`RequireHumanActor`，成员校验在 handler 内） | Low. Registry shape. |
-| `server/cmd/server/main.go` | `registerFlowpilotListeners(bus, h)` 一行注册调用 | **Medium.** Inside startup wiring after router creation; re-apply on merges touching listener registration. |
-| `packages/custom-requirements/flowpilot/*` | 新增前端护栏面板、模型、文案与测试 | Low. Own custom package. |
-| `packages/custom-requirements/package.json` | 导出 `./flowpilot` | Low. Registry line. |
-| `apps/web/app/[workspaceSlug]/(dashboard)/issues/[id]/page.tsx` | 挂载 `<FlowpilotPanel issueId={id} />` | Low. Thin mount point; panel renders nothing outside v1.1. |
 
 ## 需求管理 P2：L0→L1 拆分、门禁状态同步与 GWT 可追溯（MULT-149）
 
@@ -1465,45 +1340,4 @@ v1.1 人机协同流水线的护栏能力集中在 `server/internal/custom/flowp
 | `server/cmd/server/router.go` | 认证组新增一行路由 `POST /api/requirements/split-children`（`RequireHumanActor`，handler 自校验成员） | Low. Registry shape. |
 | `server/internal/custom/workbench/{analysis.go,analysis_split.go,assistant.go}`、`server/internal/custom/requirementmgmt/{p2_level_split.go,p2_split_create.go}` | 拆分建议提示词、服务端校验、拆分确认文案与创建契约 | Low. Own custom packages; additive. |
 | `packages/custom-requirements/cockpit/docs/{split-model,analysis-model,analysis-session,requirement-analysis,api,copy}.ts*` | 前端拆分清单模型、G2 确认卡交互、批量创建调用与文案 | Low. Own custom package. |
-
-## 流水线控制台远程部署接缝（FlowPilot console，MULT-210）
-
-远程前端容器通过挂载 `./.pipeline-state`（部署目录内、仅含 `pipeline/state` 分支的裸仓库）到 `/pipeline-state` 读取当前工作区真实流水线数据并承接人工决策/工作流/配置写回；环境变量由 compose 默认值注入，不修改远端 `.env`。
-
-| File | Change | Risk |
-| --- | --- | --- |
-| `Dockerfile.web`, `Dockerfile.web.heap`, `Dockerfile.web.prebuilt` | runner 阶段 `apk add` 增加 `git`，供控制台 `git show` / `commit-tree` / `update-ref` 调用 | Low. Runtime package only; builder stage untouched. |
-| `docker-compose.selfhost.yml` | frontend 服务增加 `PIPELINE_CONSOLE_REPO_PATH` / `PIPELINE_CONSOLE_STATE_BRANCH` 默认环境变量与 `./.pipeline-state:/pipeline-state` 挂载 | Low. Additive frontend env/volume; other services untouched; existing `.env` preserved. |
-| `.dockerignore` | 排除 `/.pipeline-state/`，避免状态分支仓库进入前端构建上下文 | Low. Build context exclusion only. |
-
-## 流水线控制台聊天入口（FlowPilot console chat）
-
-控制台左侧导航新增「聊天」（`#view=chat`），在控制台内复刻 Multica「聊天」菜单的主从布局与能力，并复用上游共享聊天控制器与消息/输入组件，会话与工作区聊天页面共享同一份数据与实时事件。
-
-| File | Change | Risk |
-| --- | --- | --- |
-| `packages/custom-requirements/pipeline-console/{chat-view.tsx,chat-view.test.tsx,console-page.tsx,sidebar.tsx,model.ts,copy.ts,index.ts}` | 新增控制台聊天视图、侧栏入口与 `chat` 视图路由，挂载到控制台页面并排除演示模式徽标 | Low. Own custom package; 逻辑均通过组合上游组件实现。 |
-| `packages/views/package.json` | 导出 `./chat/components/*` 的控制器、会话列表、消息列表、输入框、队列、唤醒条与状态横幅，供定制包复用 | Low. Registry lines only; 无上游逻辑改动。 |
-| `packages/custom-requirements/assets.d.ts` | 补充 `*.png` / `*.svg` / `*.css` 环境声明，使定制包 tsconfig 引入的上游聊天组件所引用的图片资源可通过类型检查 | Low. Own custom package type declaration. |
-
-## 流水线控制台卡住处理决策依据（FlowPilot console stuck context）
-
-卡住（`inbox.stuck`）卡片补充决策所需事实：所属运行状态、派发时间、返工来源节点与失败原因，以及实时查询到的最近 Agent 执行结果和最近评论；归一化同时修正返工节点按自身 Issue 状态确定所在工位。
-
-| File | Change | Risk |
-| --- | --- | --- |
-| `apps/web/app/pipeline-console/snapshot/route.ts` | 薄适配：实时查询卡住 Issue 的状态/任务执行/评论并附加到快照，逻辑全部在 custom 包 | Low. Route remains thin adapter; 只增加对 custom 包导出函数的调用。 |
-| `packages/custom-requirements/{pipeline-console,server/pipeline-console}/*` | 卡住项模型、归一化上下文、实时任务执行与评论补齐、卡片展示与测试 | Low. Own custom package. |
-
-## 流水线控制台接管后后续操作（FlowPilot console follow-up actions）
-
-卡住节点转人工接管后，在「待我确认」页内直接取消活动任务、恢复自动推进、重新派发或终止运行；服务端写回 `followup` 决策与评论，恢复 Issue 状态，并按前置状态做冲突校验。
-
-| File | Change | Risk |
-| --- | --- | --- |
-| `apps/web/app/pipeline-console/followup/route.ts` | 新建薄适配路由：鉴权后调用 custom 包 `executeFollowup`，转发 Cookie / CSRF / Workspace 头到任务取消、评论与 Issue 状态接口 | Low. Own route adapter; 逻辑与错误码映射均在 custom 包。 |
-| `apps/web/app/pipeline-console/route-utils.ts`、`apps/web/app/pipeline-console/decision/route.ts` | 抽出共用的鉴权、API 基址、请求头转发与 `IssueWritePort`；decision 路由改为复用该薄工具，行为不变 | Low. Thin route helpers; 无业务逻辑。 |
-| `packages/custom-requirements/pipeline-console/{model.ts,followup-model.ts,inbox-model.ts,copy.ts,inbox-view.tsx,index.ts,*.test.*}` | 新增接管态 `followup` 快照类型、派生与可用性纯函数、后续操作面板、确认框、等待轮询、冲突提示与演示只读 | Low. Own custom package. |
-| `packages/custom-requirements/server/pipeline-console/{normalize.ts,requirements.ts,decision.ts,followup.ts,index.ts,*.test.*}` | 接管节点纳入卡住项并派生 `followup`；任务 `task_id` 透传与活动任务重算；状态恢复/派发清理辅助；`executeFollowup` 写回与校验 | Low. Own custom package. |
-| `docs/pipeline-console-followup-actions-design.md`、`packages/custom-requirements/pipeline-console/prototype-inbox-followup-actions.html` | 设计稿与可交互原型 | Low. Docs/prototype only. |
 

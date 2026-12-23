@@ -264,7 +264,7 @@ func workbenchStore(t *testing.T) *fakeStore {
 		workflows: []db.IssueWorkflow{{
 			ID:          workflow,
 			WorkspaceID: workspace,
-			Name:        unifiedWorkflowName,
+			Name:        linearWorkflowName,
 			Steps:       []byte(steps),
 		}},
 		statuses: []db.IssueStatus{

@@ -42,12 +42,12 @@ export const DEFAULT_START_PHASE: Readonly<Record<RequirementType, RequirementSt
 export const SOURCE_TRACE_HEADING = "## 来源追溯";
 
 /**
- * The unified full-chain workflow `server/internal/custom/unifiedpipeline`
- * seeds (`unifiedpipeline.WorkflowName`). The four-block stage model finds it
- * by this name; the workbench and the sidebar entry read the same pipeline.
- * Change both sides together.
+ * The pipeline workflow `server/internal/custom/linearflow` seeds
+ * (`linearflow.WorkflowName`). The workbench finds the requirement flow by
+ * this name when a project binds no workflow of its own. Change both sides
+ * together.
  */
-export const UNIFIED_WORKFLOW_NAME = "统一研发流水线";
+export const UNIFIED_WORKFLOW_NAME = "线性研发流水线";
 
 /**
  * The six-stage linear workflow `server/internal/custom/linearflow` seeds

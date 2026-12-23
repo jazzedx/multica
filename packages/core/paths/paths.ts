@@ -117,8 +117,6 @@ function workspaceScoped(slug: string) {
     cockpitResearch: () => `${ws}/cockpit/research`,
     cockpitDocs: () => `${ws}/cockpit/docs`,
     cockpitDev: () => `${ws}/cockpit/dev`,
-    // FlowPilot console route (fork): read-only pipeline/state control console.
-    cockpitPipeline: () => `${ws}/cockpit/pipeline`,
     cockpitWorkbench: (workbench: "research" | "docs" | "dev") =>
       `${ws}/cockpit/${encode(workbench)}`,
     runtimes: () => `${ws}/runtimes`,

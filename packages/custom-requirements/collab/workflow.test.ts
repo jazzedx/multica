@@ -90,7 +90,7 @@ function directory(over: Partial<WorkbenchDirectory> = {}): WorkbenchDirectory {
 }
 
 describe("findCollabWorkflow", () => {
-  it("优先项目绑定的工作流，其次工作区自己的统一研发流水线", () => {
+  it("优先项目绑定的工作流，其次工作区自己的线性研发流水线", () => {
     const own = workflow();
     const bound = workflow({ id: "wf-2", project_ids: ["project-1"] });
     expect(findCollabWorkflow([own, bound], "project-1")).toBe(bound);
@@ -110,7 +110,7 @@ describe("findCollabWorkflow", () => {
     expect(findCollabWorkflow([first, second], "project-1")).toBeNull();
   });
 
-  it("没有统一研发流水线时返回 null，不回退到 Default", () => {
+  it("没有线性研发流水线时返回 null，不回退到 Default", () => {
     const other = workflow({ id: "wf-default", name: "Default", is_default: true });
     expect(findCollabWorkflow([other], null)).toBeNull();
     expect(findCollabWorkflow([], "project-1")).toBeNull();
@@ -267,7 +267,7 @@ describe("collabSetupFromWorkflow", () => {
     ]);
   });
 
-  it("统一研发流水线读成九个工位、九道门禁", () => {
+  it("线性研发流水线读成九个工位、九道门禁", () => {
     const names: Record<string, string> = {};
     const steps: IssueWorkflowStep[] = [];
     for (let number = 1; number <= 9; number += 1) {
@@ -388,7 +388,7 @@ describe("unified eight-stage workflow", () => {
 
   function eightStageWorkflow(): IssueWorkflow {
     return workflow({
-      name: "统一研发流水线",
+      name: "线性研发流水线",
       steps: [
         step("stage_1", { type: "agent", id: "agent-1" }, "需求澄清与拆分"),
         step("stage_2", { type: "agent", id: "agent-2" }, "开发方案设计"),
@@ -402,7 +402,7 @@ describe("unified eight-stage workflow", () => {
     });
   }
 
-  it("以统一研发流水线名称作为工作区兜底流程", () => {
+  it("以线性研发流水线名称作为工作区兜底流程", () => {
     const unified = eightStageWorkflow();
     expect(findCollabWorkflow([unified], null)).toBe(unified);
   });
@@ -531,10 +531,10 @@ describe("linear six-stage workflow", () => {
     });
   }
 
-  it("通过项目绑定识别线性研发流水线，不抢占工作区兜底流程", () => {
+  it("项目绑定的线性研发流水线优先，其次用工作区的线性研发流水线兜底", () => {
     const linear = linearWorkflow();
     expect(findCollabWorkflow([linear], "project-linear")).toBe(linear);
-    expect(findCollabWorkflow([linear], null)).toBeNull();
+    expect(findCollabWorkflow([linear], null)).toBe(linear);
   });
 
   it("读成五个中间阶段卡，审核既是阶段卡又是门禁", () => {

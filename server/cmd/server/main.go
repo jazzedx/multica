@@ -748,7 +748,6 @@ func main() {
 	// stops writing it as well as sending the snapshot.
 	h.TaskService.RecordMemberActivity = telemetryConfig.Enabled
 	h.InboxTrimmer = inboxTrimmer
-	registerFlowpilotListeners(bus, h)
 	// A nil *pgxpool.Pool must reach the selector as an untyped nil, which is
 	// how it knows no replica is configured.
 	var replica dbreader.ReplicaPool

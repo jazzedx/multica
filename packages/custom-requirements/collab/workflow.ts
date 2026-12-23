@@ -19,9 +19,9 @@ import { withScopeGate } from "./scope";
 /**
  * The requirement flow as Multica data.
  *
- * The flow is the full-chain workflow the server seeds
- * (`server/internal/custom/unifiedpipeline`): a persisted set of columns, each
- * with its own handler, alternating an agent station and a person gate. This
+ * The flow is the pipeline workflow the server seeds (`linearflow`): a
+ * persisted set of columns, each with its own handler, alternating an agent
+ * station and a person stage. This
  * module only translates that workflow into the page's chain and reports what
  * the workspace is missing; it never invents a step, a handler or a leader,
  * and it never writes a workflow of its own.
