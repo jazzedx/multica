@@ -2558,7 +2558,6 @@
       "source_personal": "Whoever starts the run",
       "not_using": "Not using {{app}}",
       "enable": "Let {{agent}} use {{app}}",
-      "team_admin_only": "Only workspace admins can change team account access.",
       "save_failed": "Couldn't update the agent.",
       "activity_title": "Recent activity",
       "activity_empty": "No agent has used {{app}} yet.",

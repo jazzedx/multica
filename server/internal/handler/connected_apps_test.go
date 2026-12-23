@@ -488,6 +488,32 @@ func TestConnectedApps_RulesAndLevels(t *testing.T) {
 	}
 }
 
+// A member who manages an agent may give it the workspace's existing team
+// account for an app, without being able to connect or manage team accounts.
+func TestConnectedApps_MemberAssignsExistingTeamAccount(t *testing.T) {
+	f := newAppsFixture(t)
+	f.teamAccount(t, "gmail")
+	dbfx.Exec(t, `UPDATE agent SET owner_id=$1 WHERE id=$2`, f.member, f.agentID)
+
+	if w := f.putAgentApps(t, f.member, []map[string]string{{"toolkit_slug": "gmail", "account_scope": "team", "level": "read"}}); w.Code != http.StatusOK {
+		t.Fatalf("member gives own agent the existing team account: %d %s", w.Code, w.Body.String())
+	}
+	if w := f.putAgentApps(t, f.member, []map[string]string{{"toolkit_slug": "notion", "account_scope": "team", "level": "read"}}); w.Code != http.StatusForbidden {
+		t.Fatalf("member gives own agent a team account the workspace lacks: %d, want 403", w.Code)
+	}
+	if w := f.putAgentApps(t, f.member, []map[string]string{{"toolkit_slug": "gmail", "account_scope": "personal", "level": "read"}}); w.Code != http.StatusOK {
+		t.Fatalf("member switches the team account back to the triggerer's account: %d %s", w.Code, w.Body.String())
+	}
+	if w := f.putAgentApps(t, f.member, []map[string]string{}); w.Code != http.StatusOK {
+		t.Fatalf("member removes the app: %d %s", w.Code, w.Body.String())
+	}
+	// A revoked team account no longer counts as one the workspace has.
+	dbfx.Exec(t, `UPDATE workspace_composio_connection SET status='revoked' WHERE workspace_id=$1 AND toolkit_slug='gmail'`, testWorkspaceID)
+	if w := f.putAgentApps(t, f.member, []map[string]string{{"toolkit_slug": "gmail", "account_scope": "team", "level": "read"}}); w.Code != http.StatusForbidden {
+		t.Fatalf("member gives own agent a revoked team account: %d, want 403", w.Code)
+	}
+}
+
 func TestConnectedApps_AdminOnlyTeamSurfaces(t *testing.T) {
 	f := newAppsFixture(t)
 	activity := httptest.NewRecorder()

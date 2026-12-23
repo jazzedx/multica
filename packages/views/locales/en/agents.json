@@ -806,7 +806,6 @@
       "load_failed": "Couldn't load this agent's apps.",
       "empty": "No connected apps available.",
       "level": "Account scope",
-      "team_admin_only": "Only workspace admins can give an agent a team account.",
       "team_shared_warning": "Anyone who can run this agent can use this team account through it.",
       "manage_link": "Manage accounts in Apps → Accounts",
       "save_failed_toast": "Couldn't save — please try again",

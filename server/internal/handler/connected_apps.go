@@ -1257,8 +1257,8 @@ func (h *Handler) ListAgentApps(w http.ResponseWriter, r *http.Request) {
 }
 
 // UpdateAgentApps (PUT /api/agents/{id}/apps) replaces an agent's apps. The
-// agent's manager may attach personal-account apps; team-account apps act as
-// the whole workspace, so adding or changing one needs an admin.
+// agent's manager may attach personal-account apps and team-account apps the
+// workspace already has; connecting a team account stays with admins.
 func (h *Handler) UpdateAgentApps(w http.ResponseWriter, r *http.Request) {
 	if !h.appsReady(w, r) {
 		return
@@ -1329,24 +1329,23 @@ func (h *Handler) UpdateAgentApps(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusForbidden, "this workspace does not allow this app")
 			return
 		}
-		touchesTeam := app.AccountScope == connectedapps.ScopeTeam || (had && prev.AccountScope == connectedapps.ScopeTeam)
-		if changed && touchesTeam && !isAdmin {
-			writeError(w, http.StatusForbidden, "only workspace admins can give agents a team account")
-			return
+		givesTeam := app.AccountScope == connectedapps.ScopeTeam && (!had || prev.AccountScope != connectedapps.ScopeTeam)
+		if changed && givesTeam && !isAdmin {
+			hasTeam, err := h.teamAppHasAccount(ctx, workspaceID, slug)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to check team account")
+				return
+			}
+			if !hasTeam {
+				writeError(w, http.StatusForbidden, "only workspace admins can give agents a team account")
+				return
+			}
 		}
 		if op := agentTeamAppAdds(prev, had, app.AccountScope, app.Level); op != "" && teamAddition == "" {
 			teamAddition = op
 		}
 		keep = append(keep, slug)
 		wants = append(wants, want{slug, app.AccountScope, app.Level})
-	}
-	if !isAdmin {
-		for slug, row := range current {
-			if row.AccountScope == connectedapps.ScopeTeam && !seen[slug] {
-				writeError(w, http.StatusForbidden, "only workspace admins can remove a team account from an agent")
-				return
-			}
-		}
 	}
 	var admission featureAdmission
 	if teamAddition != "" {

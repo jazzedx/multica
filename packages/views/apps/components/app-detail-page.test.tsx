@@ -185,7 +185,7 @@ describe("AppDetailPage", () => {
     expect(agentSwitch("Mine")).toBeChecked();
   });
 
-  it("gives a member's agent the triggerer's account when enabled", async () => {
+  it("gives a member's agent the team account when the app has one", async () => {
     overview.agent_apps = overview.agent_apps.filter((a) => a.agent_id !== "mine" || a.toolkit_slug !== "notion");
     const user = userEvent.setup();
     renderPage();
@@ -194,15 +194,15 @@ describe("AppDetailPage", () => {
     await waitFor(() => expect(api.updateAgentApps).toHaveBeenCalledWith("mine", {
       apps: [
         { toolkit_slug: "gmail", account_scope: "personal", level: "read" },
-        { toolkit_slug: "notion", account_scope: "personal", level: "write" },
+        { toolkit_slug: "notion", account_scope: "team", level: "write" },
       ],
     }));
   });
 
-  it("keeps members off team-account agents and agents they can't edit", async () => {
+  it("lets members manage team-account apps on their own agents, but not agents they can't edit", async () => {
     renderPage();
     await waitFor(() => expect(agentSwitch("Mine")).not.toHaveAttribute("aria-disabled", "true"));
-    expect(agentSwitch("Shared")).toHaveAttribute("aria-disabled", "true");
+    expect(agentSwitch("Shared")).not.toHaveAttribute("aria-disabled", "true");
     expect(agentSwitch("Other")).toHaveAttribute("aria-disabled", "true");
   });
 

@@ -782,7 +782,6 @@
       "load_failed": "无法加载此智能体的应用。",
       "empty": "暂无已连接的应用。",
       "level": "账号范围",
-      "team_admin_only": "只有工作区管理员可以为智能体配置团队账号。",
       "team_shared_warning": "能运行这个智能体的人，都能通过它使用该团队账号。",
       "manage_link": "在 应用 → 账号 中管理账号",
       "save_failed_toast": "保存失败，请重试",

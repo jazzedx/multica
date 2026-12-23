@@ -2558,7 +2558,6 @@
       "source_personal": "Quem iniciar a execução",
       "not_using": "Não está usando {{app}}",
       "enable": "Permitir que {{agent}} use {{app}}",
-      "team_admin_only": "Somente administradores do espaço de trabalho podem alterar o acesso à conta da equipe.",
       "save_failed": "Não foi possível atualizar o agente.",
       "activity_title": "Atividade recente",
       "activity_empty": "Nenhum agente usou {{app}} ainda.",

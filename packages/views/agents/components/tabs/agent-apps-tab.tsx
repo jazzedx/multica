@@ -39,8 +39,7 @@ import { useAppStatusLabel } from "../use-agent-apps";
 
 const SCOPES: readonly AppAccountScope[] = ["team", "personal"];
 
-/** Apps this agent can use and whose account each acts as.
- * Team account changes require a workspace admin. */
+/** Apps this agent can use and whose account each acts as. */
 export function AgentAppsTab({ agent }: { agent: Agent }) {
   const { t } = useT("agents");
   const { t: ts } = useT("settings");
@@ -155,12 +154,11 @@ export function AgentAppsTab({ agent }: { agent: Agent }) {
             const hasTeam = !isCLI && connected.has(`team:${slug}`);
             const hasPersonal = connected.has(`personal:${slug}`);
             const availableScopes = SCOPES.filter((scope) => (scope !== "team" || !isCLI) && connected.has(`${scope}:${slug}`));
-            const canUseTeam = !isCLI && canManageTeam && (canAddTeam || app?.account_scope === "team");
+            const canUseTeam = !isCLI && (canAddTeam || app?.account_scope === "team");
             const defaultScope = scopeForNewApp(overview.data, slug, entry?.recommended_scope, canAddTeam && !isCLI);
             const scope = app?.account_scope ?? defaultScope;
             const accountStatus = appAccountStatus(overview.data, scope, slug);
             const isConnected = accountStatus === "connected";
-            const lockedTeam = scope === "team" && !canManageTeam;
             const canEnable = catalog.isSuccess && !!entry && entry.allowed !== false;
             const canRaiseLevel = scope !== "team" || canAddTeam;
             const canConnect = !!app && !isConnected && (scope === "personal" || (canManageTeam && (canAddTeam || accountStatus === "needs_reconnecting")));
@@ -213,9 +211,9 @@ export function AgentAppsTab({ agent }: { agent: Agent }) {
                       className="inline-flex h-7 shrink-0 items-center rounded-lg bg-muted p-1"
                       aria-label={t(($) => $.tab_body.connected_apps.account_for, { app: name })}
                       value={scope}
-                      disabled={update.isPending || lockedTeam || entry?.allowed === false}
+                      disabled={update.isPending || entry?.allowed === false}
                       onValueChange={(value) => {
-                        if ((value === "team" || value === "personal") && value !== scope && canManageTeam && (value !== "team" || canUseTeam) && entry?.allowed !== false && !update.isPending) patch(slug, { account_scope: value });
+                        if ((value === "team" || value === "personal") && value !== scope && (value !== "team" || canUseTeam) && entry?.allowed !== false && !update.isPending) patch(slug, { account_scope: value });
                       }}
                     >
                       {SCOPES.map((value) => (
@@ -224,9 +222,8 @@ export function AgentAppsTab({ agent }: { agent: Agent }) {
                           value={value}
                           className="inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-1.5 rounded-[calc(var(--radius)-3px)] border border-transparent px-1.5 py-0.5 text-caption font-medium whitespace-nowrap text-muted-foreground transition-[color,background-color,border-color,box-shadow] hover:text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-1 focus-visible:outline-ring data-disabled:pointer-events-none data-disabled:opacity-50 data-checked:bg-background data-checked:text-foreground data-checked:shadow-surface dark:data-checked:bg-input/60"
                           disabled={value === "team" && !canUseTeam}
-                          title={!canManageTeam && value === "team" ? t(($) => $.tab_body.connected_apps.team_admin_only) : undefined}
                         >
-                          {value === "team" && !canManageTeam && <Lock className="size-3" />}
+                          {value === "team" && !canUseTeam && <Lock className="size-3" />}
                           {scopeLabel(value)}
                         </Radio.Root>
                       ))}
@@ -234,12 +231,11 @@ export function AgentAppsTab({ agent }: { agent: Agent }) {
                   )}
                   <Switch
                     checked={!!app}
-                    disabled={update.isPending || (app ? lockedTeam : !canEnable)}
+                    disabled={update.isPending || (!app && !canEnable)}
                     aria-label={t(($) => $.tab_body.connected_apps.enable, { app: name })}
-                    title={lockedTeam ? t(($) => $.tab_body.connected_apps.team_admin_only) : undefined}
                     onCheckedChange={(checked) => {
                       if (checked && canEnable) save([...apps, { agent_id: agent.id, toolkit_slug: slug, account_scope: defaultScope, level: "write" }]);
-                      else if (!checked && app && !lockedTeam) save(apps.filter((item) => item.toolkit_slug !== slug));
+                      else if (!checked && app) save(apps.filter((item) => item.toolkit_slug !== slug));
                     }}
                   />
                 </div>
@@ -247,8 +243,8 @@ export function AgentAppsTab({ agent }: { agent: Agent }) {
                   <div className="w-full">
                     <SavedAppRestriction
                       kind="agent"
-                      restoreUnavailable={!lockedTeam && !canRaiseLevel ? <PaidFeatureNotice state="read_only" feature="team_app_accounts" workspaceId={wsId} /> : undefined}
-                      onRestore={lockedTeam || !canRaiseLevel ? undefined : () => update.mutateAsync({
+                      restoreUnavailable={!canRaiseLevel ? <PaidFeatureNotice state="read_only" feature="team_app_accounts" workspaceId={wsId} /> : undefined}
+                      onRestore={!canRaiseLevel ? undefined : () => update.mutateAsync({
                         apps: apps.map((a) => ({
                           toolkit_slug: a.toolkit_slug,
                           account_scope: a.account_scope,

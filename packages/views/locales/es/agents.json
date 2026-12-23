@@ -781,7 +781,6 @@
       "load_failed": "No se pudieron cargar las aplicaciones de este agente.",
       "empty": "No hay apps conectadas disponibles.",
       "level": "Alcance de la cuenta",
-      "team_admin_only": "Solo los administradores del espacio de trabajo pueden dar a un agente acceso a una cuenta del equipo.",
       "team_shared_warning": "Cualquiera que pueda ejecutar este agente podrá usar esta cuenta de equipo a través de él.",
       "manage_link": "Gestionar cuentas en Apps → Cuentas",
       "save_failed_toast": "No se pudo guardar. Inténtalo de nuevo",
