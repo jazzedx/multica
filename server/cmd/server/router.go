@@ -502,6 +502,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		WorkspaceCreationAllowedEmails: splitAndTrim(os.Getenv("WORKSPACE_CREATION_ALLOWED_EMAILS")),
 		VCSIntegrationEnabled:          os.Getenv("MULTICA_VCS_INTEGRATION_ENABLED") == "true",
 		ExperienceFeedbackHubSlug:      strings.TrimSpace(os.Getenv("EXPERIENCE_FEEDBACK_HUB_WORKSPACE_SLUG")),
+		CompanyAdminWorkspaceSlug:      strings.TrimSpace(os.Getenv("COMPANY_ADMIN_WORKSPACE_SLUG")),
 		PublicURL:                      strings.TrimRight(strings.TrimSpace(os.Getenv("MULTICA_PUBLIC_URL")), "/"),
 		AppURL:                         appURLFromEnv(),
 		TrustedProxies:                 parseTrustedProxies(os.Getenv("MULTICA_TRUSTED_PROXIES")),
@@ -525,6 +526,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	h.ActivityHistoryCache = handler.NewActivityHistoryCache(0)
 	if pool != nil {
 		h.ResolveExperienceFeedbackHub(context.Background())
+		h.ResolveCompanyAdminWorkspace(context.Background())
 		h.RelaySessions = relay.NewSessions(pool)
 		h.RelayUpgradeStatus = relayUpgradeStatus
 		h.RelayUpgradeArchive = relayUpgradeArchive
@@ -3186,6 +3188,16 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				// weekly report: who drove what, not which agent ran it.
 				r.Get("/workload", h.GetDashboardWorkload)
 				r.With(handler.RequireHumanActor).Get("/member-activity", h.GetDashboardMemberActivity)
+			})
+
+			// Company usage (VTX-310): the member activity of every workspace,
+			// for the owners and admins of the admin workspace only. The
+			// handlers check the workspace and the role; the routes refuse
+			// machine credentials.
+			r.Route("/api/company", func(r chi.Router) {
+				r.Use(handler.RequireHumanActor)
+				r.Get("/access", h.GetCompanyAccess)
+				r.Get("/member-activity", h.GetCompanyMemberActivity)
 			})
 
 			// Runtimes

@@ -1,0 +1,66 @@
+{
+  "title": "Company usage",
+  "rail_entry": "Company usage",
+  "scope": "Covers all {{count}} workspaces (every project, counts only).",
+  "period_label": "Period",
+  "period": "{{days}} days",
+  "refresh": "Refresh",
+  "unavailable": "Unavailable",
+  "partial_note": "Totals leave out the measures that could not be read; they show as unavailable, never as zero.",
+  "note": "Page views are not recorded; these numbers count actions members took.",
+  "error_title": "Company usage could not be loaded",
+  "retry": "Try again",
+  "forbidden_title": "Company admins only",
+  "forbidden_description": "The company view is available in the admin workspace to its owners and admins only.",
+  "empty_title": "No workspaces to show",
+  "empty_description": "This instance has no workspace with usage to count yet.",
+  "measures": {
+    "active_members": {
+      "name": "Active members",
+      "definition": "People with at least one counted action in the period, each once across workspaces."
+    },
+    "chats_started": {
+      "name": "Chats started",
+      "definition": "Chats a member created that hold at least one message written by a person."
+    },
+    "messages_sent": {
+      "name": "Messages sent",
+      "definition": "Chat messages members wrote. Agents, wakeups and group channel messages do not count."
+    },
+    "issues_created": {
+      "name": "Issues created",
+      "definition": "Issues created by members. Issues created by agents do not count."
+    },
+    "comments": {
+      "name": "Comments",
+      "definition": "Issue comments by members. Deleted comments do not count."
+    }
+  },
+  "of_members": "{{count}} members in all",
+  "trend": {
+    "title": "Daily trend",
+    "definition": "Days follow {{timezone}}. Active members are counted once per day across workspaces.",
+    "active_members": "Active members",
+    "chats_started": "Chats started"
+  },
+  "table": {
+    "title": "By workspace",
+    "workspace": "Workspace",
+    "members": "Members",
+    "active_members": "Active",
+    "chats_started": "Chats",
+    "messages_sent": "Messages",
+    "issues_created": "Issues",
+    "comments": "Comments",
+    "last_active": "Last active",
+    "none": "None in this period",
+    "open_hint": "Workspaces you belong to open on click",
+    "admin_tag": "Admin workspace",
+    "roles": {
+      "owner": "Owner",
+      "admin": "Admin",
+      "member": "Member",
+      "guest": "Guest"
+    }
+  }
+}
