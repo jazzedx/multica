@@ -64,7 +64,15 @@ export function WorkbenchView({ onHeaderSync }: { onHeaderSync: Sync }) {
   const filters = { scope, owner, projectId };
   function setFilters(next: Partial<WorkbenchViewFilter>) {
     setPage(1);
-    navigation.replace(paths.boards() + workbenchSearch({ ...filters, ...next }));
+    const search = workbenchSearch({ ...filters, ...next });
+    // Publish the new filters in the same input event: replaceSearch updates
+    // the location snapshot synchronously, so the pressed filter and the
+    // list never wait on a route navigation.
+    if (navigation.replaceSearch) {
+      navigation.replaceSearch(new URLSearchParams(search.slice(1)));
+      return;
+    }
+    navigation.replace(paths.boards() + search);
   }
   // Clearing the filters keeps the tab the viewer is on; only the empty
   // state's "view all open tasks" moves them to the whole workspace.
@@ -170,7 +178,7 @@ export function WorkbenchView({ onHeaderSync }: { onHeaderSync: Sync }) {
               aria-label={label + " " + (n ?? "—")}
               aria-pressed={scope === key}
               className={cn(
-                "flex min-w-0 flex-col items-start gap-1 rounded-xl border px-3 py-2.5 text-left text-caption font-medium transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+                "flex min-w-0 flex-col items-start gap-1 rounded-xl border px-3 py-2.5 text-left text-caption font-medium transition-colors duration-150 ease-ui-out hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
                 scope === key
                   ? "border-brand/60 bg-brand/5 text-foreground"
                   : "bg-card text-muted-foreground",
@@ -203,7 +211,7 @@ export function WorkbenchView({ onHeaderSync }: { onHeaderSync: Sync }) {
           aria-pressed={scope === "risk"}
           onClick={() => setFilters({ scope: scope === "risk" ? "all" : "risk" })}
           className={cn(
-            "flex w-full flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border px-3 py-2 text-left text-caption tabular-nums hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring",
+            "flex w-full flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border px-3 py-2 text-left text-caption tabular-nums transition-colors duration-150 ease-ui-out hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
             scope === "risk" ? "border-warning/60 bg-warning/5" : "bg-card",
           )}
         >
@@ -253,10 +261,12 @@ export function WorkbenchView({ onHeaderSync }: { onHeaderSync: Sync }) {
           >
             <SelectValue className="truncate" />
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent width="content">
             {projectItems.map(({ value, label }) => (
               <SelectItem key={value} value={value}>
-                {label}
+                <span className="min-w-0 truncate" title={label}>
+                  {label}
+                </span>
               </SelectItem>
             ))}
           </SelectContent>
@@ -295,7 +305,7 @@ export function WorkbenchView({ onHeaderSync }: { onHeaderSync: Sync }) {
             <AppLink
               key={issue.id}
               href={paths.issueDetail(issueRouteRef(issue))}
-              className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-md border bg-surface px-2 py-0.5 text-label text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-md border bg-surface px-2 py-0.5 text-label text-foreground transition-colors duration-150 ease-ui-out hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
             >
               <span className="shrink-0 font-mono text-caption font-medium tabular-nums text-muted-foreground">
                 {issue.identifier}
@@ -339,7 +349,7 @@ export function WorkbenchView({ onHeaderSync }: { onHeaderSync: Sync }) {
         aria-label={t(($) => $.workbench.scopes[scope])}
         className="overflow-hidden rounded-xl border bg-card"
       >
-        {(!data && query.isPending) || activeSearch ? (
+        {!data && query.isPending ? (
           <BoardSkeletonFrame className="p-4">
             {[0, 1, 2, 3].map((i) => (
               <Skeleton key={i} className="h-12 rounded-lg" />

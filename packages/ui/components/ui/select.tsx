@@ -80,12 +80,16 @@ function SelectContent({
   alignOffset = 0,
   /** When true the list anchors on the selected row and can cover the trigger (rare). */
   alignItemWithTrigger = false,
+  /** `anchor` matches the trigger's width; `content` sizes the list to its labels. */
+  width = "anchor",
   ...props
 }: SelectPrimitive.Popup.Props &
   Pick<
     SelectPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset" | "alignItemWithTrigger"
-  >) {
+  > & {
+    width?: "anchor" | "content"
+  }) {
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Positioner
@@ -100,7 +104,10 @@ function SelectContent({
           data-slot="select-content"
           data-align-trigger={alignItemWithTrigger}
           className={cn(
-            "relative isolate z-50 max-h-(--available-height) w-(--anchor-width) min-w-36 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-menu bg-surface-raised text-popover-foreground shadow-menu ring-1 ring-floating-border transition-[opacity,scale,translate] duration-150 ease-ui-out data-ending-style:duration-100 data-ending-style:ease-ui-in motion-reduce:transition-none data-[align-trigger=true]:transition-none data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95 data-[side=bottom]:data-starting-style:-translate-y-1 data-[side=bottom]:data-ending-style:-translate-y-1 data-[side=top]:data-starting-style:translate-y-1 data-[side=top]:data-ending-style:translate-y-1 data-[side=left]:data-starting-style:translate-x-1 data-[side=left]:data-ending-style:translate-x-1 data-[side=right]:data-starting-style:-translate-x-1 data-[side=right]:data-ending-style:-translate-x-1 data-[side=inline-start]:data-starting-style:translate-x-1 data-[side=inline-start]:data-ending-style:translate-x-1 data-[side=inline-end]:data-starting-style:-translate-x-1 data-[side=inline-end]:data-ending-style:-translate-x-1",
+            "relative isolate z-50 max-h-(--available-height) origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-menu bg-surface-raised text-popover-foreground shadow-menu ring-1 ring-floating-border transition-[opacity,scale,translate] duration-150 ease-ui-out data-ending-style:duration-100 data-ending-style:ease-ui-in motion-reduce:transition-none data-[align-trigger=true]:transition-none data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95 data-[side=bottom]:data-starting-style:-translate-y-1 data-[side=bottom]:data-ending-style:-translate-y-1 data-[side=top]:data-starting-style:translate-y-1 data-[side=top]:data-ending-style:translate-y-1 data-[side=left]:data-starting-style:translate-x-1 data-[side=left]:data-ending-style:translate-x-1 data-[side=right]:data-starting-style:-translate-x-1 data-[side=right]:data-ending-style:-translate-x-1 data-[side=inline-start]:data-starting-style:translate-x-1 data-[side=inline-start]:data-ending-style:translate-x-1 data-[side=inline-end]:data-starting-style:-translate-x-1 data-[side=inline-end]:data-ending-style:-translate-x-1",
+            width === "content"
+              ? "w-auto min-w-(--anchor-width) max-w-[min(24rem,var(--available-width))]"
+              : "w-(--anchor-width) min-w-36",
             className
           )}
           {...props}
@@ -136,7 +143,7 @@ function SelectItem({
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
-        "relative flex w-full cursor-default items-center gap-2 rounded-menu-item py-1.5 pr-8 pl-2 text-body transition-colors outline-hidden select-none focus:bg-menu-item-hover focus:text-menu-item-hover-foreground active:bg-surface-selected data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
+        "relative flex w-full cursor-default items-center gap-2 rounded-menu-item py-1.5 pr-8 pl-2 text-body transition-colors outline-hidden select-none focus:bg-menu-item-hover focus:text-menu-item-hover-foreground data-selected:bg-surface-selected data-selected:focus:bg-surface-selected active:bg-surface-selected data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
         className
       )}
       {...props}

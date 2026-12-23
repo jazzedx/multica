@@ -3,8 +3,11 @@
 import { useId, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { useReducedMotion } from "@multica/core/appearance";
-import { UI_INDICATOR_SPRING } from "@multica/ui/lib/motion";
+import { UI_EASE_OUT } from "@multica/ui/lib/motion";
 import { cn } from "@multica/ui/lib/utils";
+
+/** The indicator glides to its new option with a short ease-out, never a spring. */
+const INDICATOR_TRANSITION = { duration: 0.16, ease: UI_EASE_OUT } as const;
 
 /** Shared button metrics for board toolbars (task / pipeline / ops). */
 export const SEGMENTED_TOGGLE_BOARD_BUTTON_CLASS =
@@ -39,7 +42,7 @@ export function SegmentedToggle<T extends string>({
   const indicatorId = useId();
   const labelId = useId();
   const prefersReducedMotion = useReducedMotion();
-  const transition = prefersReducedMotion ? { duration: 0 } : UI_INDICATOR_SPRING;
+  const transition = prefersReducedMotion ? { duration: 0 } : INDICATOR_TRANSITION;
   const isBoard = size === "board";
   const buttonSize =
     buttonClassName ??

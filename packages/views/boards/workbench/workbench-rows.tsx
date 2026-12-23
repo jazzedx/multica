@@ -7,6 +7,7 @@ import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
 import type { Project } from "@multica/core/types";
 import type { WorkbenchIssue } from "@multica/core/workbench";
 import { ArrowUpRight, CornerDownRight } from "@multica/ui/icons";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@multica/ui/components/ui/tooltip";
 import { cn } from "@multica/ui/lib/utils";
 import { AppLink } from "../../navigation";
 import { useStatusLabel } from "../../issues/utils/status-label";
@@ -48,7 +49,7 @@ function nextStep(item: WorkbenchIssue, t: Translate) {
 }
 
 const grid =
-  "grid grid-cols-2 items-center gap-x-3 gap-y-2 px-3 @xl:px-4 @3xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_1rem]";
+  "grid grid-cols-2 items-center gap-x-3 gap-y-2 px-3 @xl:px-4 @3xl:grid-cols-[minmax(0,2.5fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_1rem]";
 
 export function WorkbenchRows({
   items,
@@ -107,45 +108,57 @@ export function WorkbenchRows({
               key={item.id}
               className={cn(
                 grid,
-                "group py-3 transition-colors hover:bg-surface-hover motion-reduce:transition-none",
+                "group py-3 transition-colors duration-150 ease-ui-out hover:bg-surface-hover motion-reduce:transition-none",
               )}
             >
               <div className="col-span-full min-w-0 space-y-1 @3xl:col-span-1">
-                <button
-                  type="button"
-                  title={item.title}
-                  className="block w-full truncate rounded-sm text-left text-label font-medium hover:text-brand focus-visible:ring-2 focus-visible:ring-ring"
-                  onClick={() => openItem(item)}
-                >
-                  {item.title}
-                </button>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        className="block w-full truncate rounded-sm text-left text-label font-medium hover:text-brand focus-visible:ring-2 focus-visible:ring-ring"
+                        onClick={() => openItem(item)}
+                      />
+                    }
+                  >
+                    {item.title}
+                  </TooltipTrigger>
+                  <TooltipContent>{item.title}</TooltipContent>
+                </Tooltip>
                 <div className="flex min-w-0 items-center gap-2 text-caption text-muted-foreground">
                   <BoardIssueLink issue={item} />
                   {project && item.project_id ? (
                     <AppLink
-                      className="truncate hover:text-foreground"
+                      className="min-w-0 truncate hover:text-foreground"
                       href={paths.projectDetail(item.project_id)}
                     >
                       {project}
+                    </AppLink>
+                  ) : null}
+                  {item.parent_identifier ? (
+                    <AppLink
+                      className="flex min-w-0 items-center gap-1 truncate text-caption text-muted-foreground hover:text-foreground"
+                      href={paths.issueDetail(
+                        issueRouteRef({ id: item.parent_identifier, identifier: item.parent_identifier }),
+                      )}
+                    >
+                      <CornerDownRight className="size-3 shrink-0" aria-hidden />
+                      <span
+                        className="truncate"
+                        title={t(($) => $.workbench.parent, {
+                          id: item.parent_identifier,
+                          title: item.parent_title,
+                        })}
+                      >
+                        {t(($) => $.workbench.parent, { id: item.parent_identifier, title: item.parent_title })}
+                      </span>
                     </AppLink>
                   ) : null}
                   {item.mentioned && (
                     <span className="shrink-0 text-brand">{t(($) => $.workbench.mention)}</span>
                   )}
                 </div>
-                {item.parent_identifier ? (
-                  <AppLink
-                    className="flex items-center gap-1 truncate text-caption text-muted-foreground hover:text-foreground"
-                    href={paths.issueDetail(
-                      issueRouteRef({ id: item.parent_identifier, identifier: item.parent_identifier }),
-                    )}
-                  >
-                    <CornerDownRight className="size-3 shrink-0" aria-hidden />
-                    <span className="truncate">
-                      {t(($) => $.workbench.parent, { id: item.parent_identifier, title: item.parent_title })}
-                    </span>
-                  </AppLink>
-                ) : null}
               </div>
               <div className="min-w-0 space-y-1 text-caption">
                 <span className="block truncate font-medium">
