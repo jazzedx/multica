@@ -278,6 +278,48 @@ describe("MermaidDiagram rendering config", () => {
       expect.objectContaining({ securityLevel: "strict" }),
     );
   });
+
+  it("repairs unquoted parentheses in flowchart labels before rendering", async () => {
+    const broken = [
+      "flowchart TD",
+      "  P --> Q[生成文档 + 生成报告(JSON/HTML)]",
+    ].join("\n");
+    render(<MermaidDiagram chart={broken} />);
+
+    await waitFor(() => {
+      expect(mermaidRenderMock).toHaveBeenCalledWith(
+        expect.any(String),
+        [
+          "flowchart TD",
+          '  P --> Q["生成文档 + 生成报告(JSON/HTML)"]',
+        ].join("\n"),
+      );
+    });
+  });
+
+  it("moves a leading xychart title behind the diagram keyword before rendering", async () => {
+    const broken = [
+      'title="本周截至各主要项目提交量与完成量"',
+      "xychart-beta",
+      '  x-axis ["a", "b"]',
+      '  y-axis "任务数" 0 --> 22',
+      '  bar "提交" [20, 16]',
+    ].join("\n");
+    render(<MermaidDiagram chart={broken} />);
+
+    await waitFor(() => {
+      expect(mermaidRenderMock).toHaveBeenCalledWith(
+        expect.any(String),
+        [
+          "xychart-beta",
+          '  title "本周截至各主要项目提交量与完成量"',
+          '  x-axis ["a", "b"]',
+          '  y-axis "任务数" 0 --> 22',
+          '  bar "提交" [20, 16]',
+        ].join("\n"),
+      );
+    });
+  });
 });
 
 describe("MermaidDiagram inline presentation", () => {
