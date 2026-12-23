@@ -412,6 +412,20 @@ describe("dev issues", () => {
       key: "flow_design",
       label: "方案设计",
     });
+    expect(
+      devWorkflowStart(
+        {
+          ...workflow,
+          steps: [
+            { status_key: "backlog", handler: { type: "none" }, instructions: "" },
+            { status_key: "todo", handler: { type: "agent", id: "agent-design" }, instructions: "" },
+            { status_key: "flow_design", handler: { type: "agent", id: "agent-design" }, instructions: "" },
+            { status_key: "done", handler: { type: "none" }, instructions: "" },
+          ],
+        },
+        STATUS_NAMES,
+      ),
+    ).toEqual({ key: "todo", label: "待办" });
     expect(devWorkflowStart(null, STATUS_NAMES)).toEqual({ key: "todo", label: "待办" });
     expect(devStageTrack(workflow, "flow_dev", STATUS_NAMES)).toEqual([
       { key: "flow_design", label: "方案设计", state: "done" },

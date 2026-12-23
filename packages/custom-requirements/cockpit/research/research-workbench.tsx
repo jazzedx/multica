@@ -7101,7 +7101,10 @@ function OutputZone({
         (workflows.data ?? []).find((entry) => entry.id === projectDetail.data?.workflow_id) ??
         (workflows.data ?? []).find((entry) => entry.is_default) ??
         null;
-      const status = candidateInitialStatus(workflow ? workflowMiddleKeys(workflow) : []);
+      const status = candidateInitialStatus(
+        workflow ? workflowMiddleKeys(workflow) : [],
+        workflow ? workflow.steps.some((step) => step.status_key === "backlog") : false,
+      );
       const body = withSourceTrace(description, { source, materials: traceMaterials, knowledge: traceKnowledge, feedback, note });
       const propertyIds = resolveRequirementProperties(properties.data ?? [], source);
       const created = await createIssue.mutateAsync({

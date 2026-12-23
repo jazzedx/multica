@@ -698,7 +698,13 @@ export function devWorkflowStart(
   workflow: Pick<IssueWorkflow, "steps"> | null | undefined,
   statusNames: Readonly<Record<string, string>>,
 ): { key: string; label: string } {
-  const key = workflowStartStatus(workflow ?? null);
+  // A new dev issue is queued work, not a pool candidate: start on 待办 when
+  // the workflow lists it so its handler starts the stage on creation. The
+  // first column fallback stays for workflows that have no todo.
+  const steps = workflow?.steps ?? [];
+  const key = steps.some((step) => step.status_key === "todo")
+    ? "todo"
+    : workflowStartStatus(workflow ?? null);
   return { key, label: statusNames[key] ?? key };
 }
 

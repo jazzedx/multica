@@ -1,11 +1,14 @@
 // Package linearflow seeds an independent linear R&D pipeline:
-// 待办 → 方案设计 → 方案确认 → 开发中 → AI 代码自审 → 业务验证 → 人工验收 →
+// 需求池 → 待办 → 方案设计 → 方案确认 → 开发中 → AI 代码自审 → 业务验证 → 人工验收 →
 // 待合并/批量发版, plus 阻塞/需介入 and terminal done/cancelled.
 //
-// Every stage hands off to one fixed handler. All agent stages, including
-// 待合并/批量发版, advance themselves after their run. The stages marked
-// Skippable can be jumped over from the preceding stage. Seeding is
-// data: the declaration is built here and handed to
+// 需求池 (backlog) parks unplanned work and never starts a run. 待办 (todo)
+// starts the assigned FlowDesigner on entry and runs the design stage, then
+// advances straight to 方案确认; 方案设计 (flow_design) stays as the fallback
+// column a gate or developer bounces an issue back to for a fresh design run.
+// All agent stages, including 待合并/批量发版, advance themselves after their
+// run. The stages marked Skippable can be jumped over from the preceding
+// stage. Seeding is data: the declaration is built here and handed to
 // server/internal/custom/pipeline, which validates it and writes it without
 // overwriting what a workspace already has.
 package linearflow
@@ -40,6 +43,7 @@ const (
 // TestStatusKey keeps the legacy `stage_4` key so a workspace that already
 // carries that status shares it instead of failing the unique name seed.
 const (
+	BacklogStatusKey      = "backlog"
 	InitialStatusKey      = "todo"
 	DesignStatusKey       = "flow_design"
 	DesignReviewStatusKey = "flow_design_review"
@@ -212,12 +216,22 @@ var legacyStageInstructions = map[string]string{
 // validation and review stages may be skipped from the preceding stage.
 var stageColumns = []stageColumn{
 	{
-		Key:      InitialStatusKey,
-		Name:     "待办",
+		Key:      BacklogStatusKey,
+		Name:     "需求池",
 		Category: categoryUnstarted,
 		Color:    todoColor,
-		Work:     "需求池，等待排期或拆解；由负责人确认后进入方案设计。",
-		Next:     DesignStatusKey,
+		Work:     "需求池：尚未排期的需求在此停放，不自动执行；确认排期后移入待办。",
+		Next:     InitialStatusKey,
+	},
+	{
+		Key:          InitialStatusKey,
+		Name:         "待办",
+		Category:     categoryUnstarted,
+		Color:        todoColor,
+		Work:         "待办任务已排期，进入本列后由方案设计智能体自动执行并进入方案确认。",
+		Instructions: designInstructions,
+		Agent:        designAgent,
+		Next:         DesignReviewStatusKey,
 	},
 	{
 		Key:          DesignStatusKey,
@@ -339,11 +353,29 @@ var stageColumns = []stageColumn{
 func declaration() pipeline.Declaration {
 	columns := make([]pipeline.Column, 0, len(stageColumns))
 	members := make([]pipeline.Agent, 0, len(stageColumns))
+	seenMembers := make(map[string]bool, len(stageColumns))
+	designStage := stageColumn{}
+	for _, stage := range stageColumns {
+		if stage.Key == DesignStatusKey {
+			designStage = stage
+			break
+		}
+	}
 	for _, stage := range stageColumns {
 		executor := pipeline.Executor{Kind: pipeline.ExecutorNone}
 		if stage.Agent != "" {
-			agent := stageAgent(stage)
-			members = append(members, agent)
+			// The entry column reuses FlowDesigner so a new issue starts the
+			// design stage on entry, but the agent's prompt stays the design
+			// stage's: the entry column is only where that work begins.
+			agentStage := stage
+			if stage.Agent == designAgent && designStage.Agent == designAgent {
+				agentStage = designStage
+			}
+			agent := stageAgent(agentStage)
+			if !seenMembers[strings.ToLower(agent.Name)] {
+				seenMembers[strings.ToLower(agent.Name)] = true
+				members = append(members, agent)
+			}
 			executor = pipeline.Executor{
 				Kind:  pipeline.ExecutorAgent,
 				Agent: agent,

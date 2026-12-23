@@ -109,7 +109,10 @@ export function ManualRequirementDialog({
       workflows.find((item) => item.id === project?.workflow_id) ??
       workflows.find((item) => item.is_default) ??
       null;
-    const status = candidateInitialStatus(workflow ? workflowMiddleKeys(workflow) : []);
+    const status = candidateInitialStatus(
+      workflow ? workflowMiddleKeys(workflow) : [],
+      workflow ? workflow.steps.some((step) => step.status_key === "backlog") : false,
+    );
     const body = withSourceTrace(description, { source });
     const propertyIds = resolveRequirementProperties(properties.data ?? [], source);
     setSubmitting(true);

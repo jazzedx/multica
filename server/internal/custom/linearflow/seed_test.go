@@ -251,7 +251,7 @@ func TestDeclarationIsValidAndLinear(t *testing.T) {
 		t.Fatalf("squad declares %d members, want 5", len(decl.Squads[0].Members))
 	}
 	wantKeys := []string{
-		InitialStatusKey, DesignStatusKey, DesignReviewStatusKey, DevStatusKey,
+		BacklogStatusKey, InitialStatusKey, DesignStatusKey, DesignReviewStatusKey, DevStatusKey,
 		SelfReviewStatusKey, TestStatusKey, ReviewStatusKey, MergeStatusKey,
 		BlockedStatusKey, DoneStatusKey, CancelledStatusKey,
 	}
@@ -267,8 +267,11 @@ func TestDeclarationIsValidAndLinear(t *testing.T) {
 	for _, column := range decl.Columns {
 		byKey[column.Key] = column
 	}
-	if got := byKey[InitialStatusKey].Executor.Kind; got != pipeline.ExecutorNone {
-		t.Errorf("待办 executor = %q, want none", got)
+	if got := byKey[BacklogStatusKey].Executor.Kind; got != pipeline.ExecutorNone {
+		t.Errorf("需求池 executor = %q, want none", got)
+	}
+	if got := byKey[InitialStatusKey].Executor.Kind; got != pipeline.ExecutorAgent || byKey[InitialStatusKey].Executor.Agent.Name != designAgent {
+		t.Errorf("待办 executor = %+v, want agent %q", byKey[InitialStatusKey].Executor, designAgent)
 	}
 	for _, key := range []string{DesignReviewStatusKey, ReviewStatusKey, BlockedStatusKey} {
 		if got := byKey[key].Executor.Kind; got != pipeline.ExecutorMember {
@@ -278,7 +281,7 @@ func TestDeclarationIsValidAndLinear(t *testing.T) {
 	if !byKey[BlockedStatusKey].MemberExit {
 		t.Errorf("%s should be a member exit", BlockedStatusKey)
 	}
-	for _, key := range []string{DesignStatusKey, DevStatusKey, SelfReviewStatusKey, TestStatusKey, MergeStatusKey} {
+	for _, key := range []string{InitialStatusKey, DesignStatusKey, DevStatusKey, SelfReviewStatusKey, TestStatusKey, MergeStatusKey} {
 		column := byKey[key]
 		if column.Executor.Kind != pipeline.ExecutorAgent {
 			t.Errorf("%s executor = %q, want agent", key, column.Executor.Kind)
@@ -299,6 +302,15 @@ func TestDeclarationIsValidAndLinear(t *testing.T) {
 	}
 	if byKey[DesignStatusKey].NextStatusKey != DesignReviewStatusKey || byKey[DesignStatusKey].BackStatusKey != InitialStatusKey {
 		t.Errorf("方案设计 routes = next %q back %q", byKey[DesignStatusKey].NextStatusKey, byKey[DesignStatusKey].BackStatusKey)
+	}
+	if byKey[BacklogStatusKey].NextStatusKey != InitialStatusKey {
+		t.Errorf("需求池 next = %q, want %q", byKey[BacklogStatusKey].NextStatusKey, InitialStatusKey)
+	}
+	if byKey[InitialStatusKey].NextStatusKey != DesignReviewStatusKey || byKey[InitialStatusKey].BackStatusKey != "" {
+		t.Errorf("待办 routes = next %q back %q, want next %q and no back", byKey[InitialStatusKey].NextStatusKey, byKey[InitialStatusKey].BackStatusKey, DesignReviewStatusKey)
+	}
+	if got := byKey[InitialStatusKey].Instructions; got != designInstructions {
+		t.Errorf("待办 instructions = %q, want the design brief", got)
 	}
 	if got := byKey[DesignStatusKey].Instructions; got != designInstructions+"\n\n"+circuitBreakerRule || !strings.Contains(got, "范围边界") || !strings.Contains(got, "<details>") {
 		t.Errorf("方案设计 instructions = %q, want the structured design brief plus the circuit breaker", got)
@@ -439,8 +451,11 @@ func TestEnsureSeedsLinearPipelineAndIsIdempotent(t *testing.T) {
 	if got := byKey[BlockedStatusKey].Handler; got.Type != issueworkflow.HandlerMember || got.ID != pipeline.UUIDText(ownerID) {
 		t.Errorf("阻塞/需介入 handler = %+v, want member %s", got, pipeline.UUIDText(ownerID))
 	}
-	if got := byKey[InitialStatusKey].Handler; got.Type != issueworkflow.HandlerNone {
-		t.Errorf("待办 handler = %+v, want none", got)
+	if got := byKey[BacklogStatusKey].Handler; got.Type != issueworkflow.HandlerNone {
+		t.Errorf("需求池 handler = %+v, want none", got)
+	}
+	if got := byKey[InitialStatusKey].Handler; got.Type != issueworkflow.HandlerAgent || got.ID != pipeline.UUIDText(store.agentIDByName(t, designAgent)) {
+		t.Errorf("待办 handler = %+v, want agent %s", got, designAgent)
 	}
 	// No agent prompt holds the issue for a person; every agent advances on
 	// its own and carries the circuit breaker rule.
@@ -481,7 +496,7 @@ func TestEnsureSeedsLinearPipelineAndIsIdempotent(t *testing.T) {
 		t.Fatalf("second Ensure: %v", err)
 	}
 	if len(store.workflows) != 1 || len(store.projects) != 0 || len(store.agents) != 5 || len(store.squads) != 1 ||
-		len(store.squadMembers) != 5 || len(store.statuses) != 11 {
+		len(store.squadMembers) != 5 || len(store.statuses) != len(stageColumns) {
 		t.Fatalf("second Ensure wrote rows: statuses=%d agents=%d squads=%d squad members=%d workflows=%d projects=%d",
 			len(store.statuses), len(store.agents), len(store.squads), len(store.squadMembers),
 			len(store.workflows), len(store.projects))
@@ -614,7 +629,11 @@ func TestUpgradeRefreshesLegacyInstructionsAndStatusDescriptions(t *testing.T) {
 	for i := range store.statuses {
 		if store.statuses[i].Key == DesignStatusKey {
 			store.statuses[i].Description = "旧方案设计描述"
-			wantDescription = declaration().Columns[1].Description
+			for _, column := range declaration().Columns {
+				if column.Key == DesignStatusKey {
+					wantDescription = column.Description
+				}
+			}
 		}
 	}
 

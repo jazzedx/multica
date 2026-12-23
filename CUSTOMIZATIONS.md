@@ -1268,13 +1268,21 @@ XHB 明确调研成稿 / 会议纪要与会议总结归调研工作台，文档�
 
 The linear R&D pipeline defined by Default workflow model (columns, handlers,
 instructions, confirm_before_advance, skippable, next/back):
-`待办 → 方案设计 → 方案确认 → 开发中 → AI 代码自审 → 业务验证 → 人工验收 → 待合并/批量发版`,
+`需求池 → 待办 → 方案设计 → 方案确认 → 开发中 → AI 代码自审 → 业务验证 → 人工验收 → 待合并/批量发版`,
 plus `阻塞/需介入` and built-in `done` / `cancelled`.
-Each stage hands off to one fixed handler: agent stages run `FlowDesigner` /
-`FlowDeveloper` / `FlowReviewer` / `FlowTester` / `FlowMerger`; `方案确认`
-(`flow_design_review`), `人工验收` (`flow_review`) and `阻塞/需介入`
+`需求池` (`backlog`) is the parking column (`none` handler): issues parked there
+start no run. `待办` (`todo`) is queued work and starts `FlowDesigner` on entry:
+its instructions are the design brief, it advances straight to `方案确认`
+(`flow_design_review`), and `方案设计` (`flow_design`) stays as the fallback
+column that `方案确认` and later stages bounce an issue back to for a fresh
+design run. Each other stage hands off to one fixed handler: agent stages run
+`FlowDesigner` / `FlowDeveloper` / `FlowReviewer` / `FlowTester` / `FlowMerger`;
+`方案确认` (`flow_design_review`), `人工验收` (`flow_review`) and `阻塞/需介入`
 (`flow_blocked`) are handled by the workspace owner (`member`), and entry/terminal
 columns use the `none` handler.
+The web workbench starts a new dev issue on `待办` when the workflow lists it
+(`devWorkflowStart`), while candidate requirements created from the research or
+manual-entry dialogs start in `需求池` (`backlog`) when the workflow lists it.
 No stage carries `confirm_before_advance` in the seed: every agent stage
 (`方案设计`, `开发中`, `AI 代码自审`, `业务验证`, `待合并/批量发版`) advances
 to the next stage on its own, while the flag stays editable per column.
@@ -1287,7 +1295,9 @@ the issue straight back to the developer.
 (`designInstructions`: range boundary, design/API contract, impact and rollback,
 atomic dev checklist; no code edits or commits; a `<details>` design-summary
 JSON at the end of the comment; stop and ask the owner when the requirement is
-missing or contradictory) and routes `back_status_key` to `待办` (`todo`).
+missing or contradictory) and routes `back_status_key` to `待办` (`todo`); the
+`待办` column carries the same design brief so a newly queued issue runs it on
+entry and advances directly to `方案确认`.
 `开发中` (`flow_dev`) has `devInstructions`: implement the confirmed spec on an
 isolated branch named `feat/<任务ID>`, never push directly to main/release,
 code with unit tests and lint, push the branch without opening a PR, and post
@@ -1332,7 +1342,7 @@ in a comment, for the owner to resolve. `阻塞/需介入` states the same rule 
 its work summary.
 The stages marked `skippable` (方案设计 / AI 代码自审 / 业务验证 / 人工验收 in the seed) can be jumped over
 from the preceding stage; both flags are editable per column in the
-workflow editor. Status keys are `todo`, `flow_design`, `flow_design_review`, `flow_dev`, `flow_self_review`, `stage_4`
+workflow editor. Status keys are `backlog`, `todo`, `flow_design`, `flow_design_review`, `flow_dev`, `flow_self_review`, `stage_4`
 (legacy shared key), `flow_review`, `flow_merge`, `flow_blocked`, `done`, `cancelled`. The declaration sets
 `ReuseNamedStatuses`, so a workspace that already has an active status with the
 same name (for example `开发中` under `station_7`) keeps that status and the

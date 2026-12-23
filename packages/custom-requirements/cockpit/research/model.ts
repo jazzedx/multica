@@ -978,10 +978,16 @@ export const PRIORITY_OPTIONS: readonly { value: IssuePriority; label: string }[
  * Initial column for a new candidate requirement. Lifecycle only classifies
  * `station_1` / `todo` / `backlog` as candidate, so workflows without
  * `station_1` start in `todo` instead of a custom middle column that would
- * make the candidate vanish from the research slice.
+ * make the candidate vanish from the research slice. When the workflow lists
+ * the parking column, the candidate waits in the pool (backlog) instead of
+ * starting an agent on 待办.
  */
-export function candidateInitialStatus(middleKeys: readonly string[]): string {
+export function candidateInitialStatus(
+  middleKeys: readonly string[],
+  hasBacklog = false,
+): string {
   if (middleKeys.includes("station_1")) return "station_1";
+  if (hasBacklog) return "backlog";
   if (middleKeys.length > 0) return "todo";
   return "backlog";
 }

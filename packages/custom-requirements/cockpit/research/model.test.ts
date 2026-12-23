@@ -441,6 +441,8 @@ describe("knowledge projections", () => {
     expect(assistantTraceComment(" 退款多久？ ", "7 天")).toContain("问：退款多久？\n答：7 天");
     expect(candidateInitialStatus(["station_1", "station_2"])).toBe("station_1");
     expect(candidateInitialStatus(["started_2", "started_3", "prd"])).toBe("todo");
+    expect(candidateInitialStatus(["started_2", "started_3", "prd"], true)).toBe("backlog");
+    expect(candidateInitialStatus(["station_1", "station_2"], true)).toBe("station_1");
     expect(candidateInitialStatus([])).toBe("backlog");
   });
 
