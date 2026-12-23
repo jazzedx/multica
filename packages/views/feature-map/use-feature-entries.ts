@@ -29,7 +29,7 @@ import {
 } from "./registry";
 
 /** An entry with its copy and href resolved for the current viewer and language. */
-export interface ResolvedFeatureEntry extends FeatureEntry {
+export interface ResolvedFeatureEntry extends Omit<FeatureEntry, "unavailableReason"> {
   /** The destination's existing label in the current language. */
   name: string;
   /** One line: what the screen answers or what you do there. */
@@ -44,6 +44,8 @@ export interface ResolvedFeatureEntry extends FeatureEntry {
   spaceLabel: string;
   /** Members see it read-only or not at all; show an "Admin" tag. */
   adminTag: boolean;
+  /** Resolved reason the entry cannot be opened, when the registry sets one. */
+  unavailableReason?: string;
 }
 
 export interface ResolvedFeatureSection extends FeatureSection {
@@ -176,6 +178,7 @@ export function useFeatureEntries(options: { viewer?: FeatureViewer } = {}): Res
       sectionLabel: sectionNames.get(item.section) ?? "",
       spaceLabel: spaceNames.get(item.space) ?? "",
       adminTag: isAdminFeature(item),
+      unavailableReason: item.unavailableReason ? resolveLabel(item.unavailableReason) : undefined,
     }));
   }, [viewer, p, resolveLabel, keywordsOf, t]);
 }

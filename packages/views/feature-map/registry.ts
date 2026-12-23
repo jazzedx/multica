@@ -313,6 +313,11 @@ export interface FeatureEntry {
   /** Feature flag that must be on (missing flags read as off). */
   flag?: string;
   requires?: FeatureCapability;
+  /**
+   * Why the entry cannot be opened for this viewer, even though it is listed.
+   * Shown with a lock in the feature map; the row does not navigate.
+   */
+  unavailableReason?: FeatureLabelRef;
 }
 
 type EntryOptions = Pick<FeatureEntry, "adminManaged" | "guest" | "flag" | "requires"> & {
@@ -658,7 +663,7 @@ export function overviewBoardFromParam(value: string | null): OverviewBoardKey |
  * (`/repositories/<id>` lights Code activity) when the target is nested.
  */
 export function isFeatureActive(
-  item: FeatureEntry,
+  item: Pick<FeatureEntry, "target">,
   paths: WorkspacePaths,
   pathname: string,
   searchParams: URLSearchParams,

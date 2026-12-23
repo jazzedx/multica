@@ -17,6 +17,7 @@ vi.mock("@multica/ui/components/ui/dialog", () => ({
   DialogContent: ({ children }: { children: ReactNode }) => <div data-testid="feature-map-dialog">{children}</div>,
   DialogTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
   DialogDescription: ({ children }: { children: ReactNode }) => <p>{children}</p>,
+  DialogClose: ({ children }: { children?: ReactNode }) => <button type="button">{children}</button>,
 }));
 vi.mock("@multica/core/permissions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@multica/core/permissions")>()),
