@@ -300,6 +300,7 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   "usage",
   "boards",
   "feedback",
+  "company-usage",
   "runtimes",
   "skills",
   "apps",

@@ -96,13 +96,24 @@ Below them are the daily trend of active members and a table with one row per me
 
 Keep in mind:
 
-- Only the current workspace is counted. There is no company-wide total across workspaces, because Multica has no instance administrator role that may see all of them.
+- Only the current workspace is counted. For all workspaces of the company together, see [Company usage](#company-usage).
 - Only current members are counted. People who have left and the workspace service account are not.
 - Issues, comments and chats in private projects you do not belong to are left out, so two admins can see different numbers.
 - Deleted chats and issues disappear from the figures.
 - After someone approves or rejects an app action in a chat, Multica posts a note there in their name; it counts as a message sent.
 - Agent runs and changes to issue fields are not counted here. The [project delivery board](/boards) shows how many runs each person drove.
 - A figure that could not be read shows **Unavailable**, never 0; active members cannot be worked out either in that case.
+
+## Company usage
+
+The app rail has a **Company usage** entry below the spaces (under Automation). It opens one page with the usage of every workspace in the instance. The entry shows only in the **admin workspace** — by default the workspace with slug `vertex-ai`, which a deployment can change with `COMPANY_ADMIN_WORKSPACE_SLUG` — and only its **owners and admins** see the entry and may call the API; other workspaces and members do not.
+
+Company usage uses the same definitions as the [member activity tab](#member-activity-tab) (chats started, messages sent, issues created, comments and active members), but covers **every workspace and every project in the instance**. The page states its scope: all N workspaces. Where it differs from member activity:
+
+- **Active members** and **members** are distinct people across workspaces: someone active in two workspaces counts once in the total, and once in each workspace's own row.
+- Only counts are returned — no issue titles, projects or member names. Private projects are counted too.
+- In the detail table, workspaces you belong to open their own analytics page on click; the others show numbers only.
+- As in member activity, these are actions members took; page views are not recorded. A measure that could not be read shows **Unavailable**, never 0, and totals leave it out.
 
 ## How cost is calculated
 

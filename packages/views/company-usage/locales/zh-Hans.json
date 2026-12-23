@@ -1,0 +1,66 @@
+{
+  "title": "公司使用",
+  "rail_entry": "公司使用",
+  "scope": "统计范围：全部 {{count}} 个工作区（含全部项目，仅计数）。",
+  "period_label": "统计周期",
+  "period": "{{days}} 天",
+  "refresh": "刷新",
+  "unavailable": "无法获取",
+  "partial_note": "合计不含读取失败的项；该项显示「无法获取」，不显示为 0。",
+  "note": "页面访问量没有记录，这里统计的是成员留下的操作。",
+  "error_title": "公司使用数据加载失败",
+  "retry": "重试",
+  "forbidden_title": "仅公司管理员可查看",
+  "forbidden_description": "公司使用只在管理员工作区里、对该工作区的所有者和管理员开放。",
+  "empty_title": "暂无可统计的工作区",
+  "empty_description": "实例内还没有可统计使用情况的工作区。",
+  "measures": {
+    "active_members": {
+      "name": "活跃成员",
+      "definition": "周期内至少有过一次操作的人，跨工作区按人去重，每人只计一次。"
+    },
+    "chats_started": {
+      "name": "发起聊天",
+      "definition": "成员创建、且至少有一条由人发送的消息的聊天。"
+    },
+    "messages_sent": {
+      "name": "发送消息",
+      "definition": "成员在聊天里发送的消息，不含智能体、唤醒和群聊渠道消息。"
+    },
+    "issues_created": {
+      "name": "新建任务",
+      "definition": "由成员创建的任务，不含智能体创建的任务。"
+    },
+    "comments": {
+      "name": "评论",
+      "definition": "由成员发表的任务评论，不含已删除的评论。"
+    }
+  },
+  "of_members": "共 {{count}} 名成员",
+  "trend": {
+    "title": "每日趋势",
+    "definition": "日期按 {{timezone}} 切分；活跃成员跨工作区按人按日去重。",
+    "active_members": "活跃成员",
+    "chats_started": "发起聊天"
+  },
+  "table": {
+    "title": "按工作区明细",
+    "workspace": "工作区",
+    "members": "成员",
+    "active_members": "活跃成员",
+    "chats_started": "发起聊天",
+    "messages_sent": "发送消息",
+    "issues_created": "新建任务",
+    "comments": "评论",
+    "last_active": "最近活跃",
+    "none": "本周期内没有",
+    "open_hint": "你所在的工作区可点击进入",
+    "admin_tag": "管理员工作区",
+    "roles": {
+      "owner": "所有者",
+      "admin": "管理员",
+      "member": "成员",
+      "guest": "访客"
+    }
+  }
+}

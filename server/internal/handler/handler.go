@@ -111,6 +111,12 @@ type Config struct {
 	// slug does not resolve, feedback behaves workspace-scoped as before.
 	// Populated from EXPERIENCE_FEEDBACK_HUB_WORKSPACE_SLUG.
 	ExperienceFeedbackHubSlug string
+	// CompanyAdminWorkspaceSlug is the workspace slug whose owners and admins
+	// are the company admins (VTX-310): they see the company usage entry and
+	// the counts of every workspace in the instance. Empty falls back to
+	// "vertex-ai"; when the slug does not resolve, the entry stays hidden.
+	// Populated from COMPANY_ADMIN_WORKSPACE_SLUG.
+	CompanyAdminWorkspaceSlug string
 	// PublicURL is the absolute base URL the API is reachable at from the
 	// public internet, with no trailing slash (e.g. "https://multica.ai").
 	// Used to build webhook_url responses and the fixed Remote MCP OAuth
@@ -533,6 +539,9 @@ type Handler struct {
 	// feedbackHub caches the resolved experience-feedback hub workspace.
 	// Nil looks the hub up on every request.
 	feedbackHub *feedbackHubCache
+	// companyAdmin caches the resolved company admin workspace. Nil looks it
+	// up on every request.
+	companyAdmin *companyAdminWorkspaceCache
 }
 
 func New(queries *db.Queries, txStarter txStarter, hub *realtime.Hub, bus *events.Bus, emailService *service.EmailService, store storage.Storage, cfSigner *auth.CloudFrontSigner, analyticsClient analytics.Client, cfg Config, daemonHubs ...*daemonws.Hub) *Handler {
@@ -606,6 +615,7 @@ func New(queries *db.Queries, txStarter txStarter, hub *realtime.Hub, bus *event
 	h := &Handler{
 		relayMonitor:                 &relayMonitor{},
 		feedbackHub:                  &feedbackHubCache{},
+		companyAdmin:                 &companyAdminWorkspaceCache{},
 		Queries:                      queries,
 		ReadSelector:                 dbreader.NewPrimaryOnly(queries),
 		DB:                           executor,

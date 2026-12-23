@@ -121,6 +121,7 @@
     "./collaboration": "./collaboration/index.ts",
     "./workbench": "./workbench/index.ts",
     "./dashboard": "./dashboard/index.ts",
+    "./company-usage": "./company-usage/index.ts",
     "./dashboard/queries": "./dashboard/queries.ts",
     "./agents": "./agents/index.ts",
     "./agents/queries": "./agents/queries.ts",

@@ -1,0 +1,153 @@
+import { queryOptions } from "@tanstack/react-query";
+import { z } from "zod";
+import { api } from "../api";
+import { parseWithFallback } from "../api/schema";
+
+/** The periods the company usage page offers; the server refuses more than 90 days. */
+export const COMPANY_USAGE_PERIODS = [7, 30, 90] as const;
+export type CompanyUsagePeriod = (typeof COMPANY_USAGE_PERIODS)[number];
+
+export const COMPANY_USAGE_MEASURES = [
+  "chats_started",
+  "messages_sent",
+  "issues_created",
+  "comments",
+] as const;
+export type CompanyUsageMeasure = (typeof COMPANY_USAGE_MEASURES)[number];
+
+// Null is "could not be read". A count that is missing or malformed reads the
+// same way: a number nobody sent must not show up as zero.
+const count = z.number().nullable().catch(null);
+const counts = {
+  chats_started: count,
+  messages_sent: count,
+  issues_created: count,
+  comments: count,
+};
+
+export const CompanyAccessSchema = z
+  .object({ available: z.boolean().catch(false) })
+  .loose();
+
+export type CompanyAccess = z.infer<typeof CompanyAccessSchema>;
+
+export const CompanyMemberActivitySchema = z
+  .object({
+    days: z.number().catch(30),
+    timezone: z.string().catch("UTC"),
+    from: z.string().catch(""),
+    to: z.string().catch(""),
+    generated_at: z.string().catch(""),
+    admin_workspace: z
+      .object({
+        id: z.string().catch(""),
+        name: z.string().catch(""),
+        slug: z.string().catch(""),
+      })
+      .loose()
+      .catch({ id: "", name: "", slug: "" }),
+    totals: z
+      .object({
+        workspaces: z.number().catch(0),
+        members: z.number().catch(0),
+        active_members: count,
+        ...counts,
+        group_channel_messages: count,
+      })
+      .loose()
+      .catch({
+        workspaces: 0,
+        members: 0,
+        active_members: null,
+        chats_started: null,
+        messages_sent: null,
+        issues_created: null,
+        comments: null,
+        group_channel_messages: null,
+      }),
+    daily: z
+      .array(
+        z
+          .object({ date: z.string(), active_members: count, ...counts })
+          .loose(),
+      )
+      .catch([]),
+    workspaces: z
+      .array(
+        z
+          .object({
+            id: z.string(),
+            name: z.string().catch(""),
+            slug: z.string().catch(""),
+            members: z.number().catch(0),
+            active_members: count,
+            ...counts,
+            last_active_on: z.string().nullable().catch(null),
+            viewer_role: z.string().nullable().catch(null),
+          })
+          .loose(),
+      )
+      .catch([]),
+  })
+  .loose();
+
+export type CompanyMemberActivity = z.infer<typeof CompanyMemberActivitySchema>;
+export type CompanyUsageWorkspace = CompanyMemberActivity["workspaces"][number];
+
+export async function getCompanyAccess(): Promise<CompanyAccess> {
+  const data = parseWithFallback<CompanyAccess>(
+    await api.request("/api/company/access"),
+    CompanyAccessSchema,
+    { available: false },
+    { endpoint: "GET /api/company/access" },
+  );
+  return data;
+}
+
+export async function getCompanyMemberActivity(
+  days: CompanyUsagePeriod,
+  tz: string,
+): Promise<CompanyMemberActivity> {
+  const search = new URLSearchParams({ days: String(days), tz });
+  const data = parseWithFallback<CompanyMemberActivity | null>(
+    await api.request(`/api/company/member-activity?${search}`),
+    CompanyMemberActivitySchema,
+    null,
+    { endpoint: "GET /api/company/member-activity" },
+  );
+  // An empty report would read as "nobody did anything".
+  if (!data) throw new Error("Invalid company member activity response");
+  return data;
+}
+
+/**
+ * Whether the current workspace shows the company usage entry to this viewer.
+ * Not retried: an error simply keeps the entry hidden, like a "no".
+ */
+export function companyAccessOptions(wsId: string) {
+  return queryOptions({
+    queryKey: ["company-usage", "access", wsId] as const,
+    queryFn: getCompanyAccess,
+    enabled: !!wsId,
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
+/**
+ * Not under `dashboardKeys`: the company rollups count rows across every
+ * workspace in the instance and refresh on their own cadence.
+ */
+export function companyMemberActivityOptions(
+  wsId: string,
+  days: CompanyUsagePeriod,
+  tz: string,
+) {
+  return queryOptions({
+    queryKey: ["company-usage", "member-activity", wsId, days, tz] as const,
+    queryFn: () => getCompanyMemberActivity(days, tz),
+    enabled: !!wsId,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+}

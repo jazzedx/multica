@@ -66,6 +66,7 @@ import { RailWorkspaces } from "./rail-workspaces";
 import { routeIconForPath } from "./route-icon-components";
 import { useDragClickGuard } from "./use-drag-click-guard";
 import { ExperienceFeedbackRailEntry } from "../experience-feedback/experience-feedback-rail";
+import { CompanyUsageRailEntry } from "../company-usage/company-usage-rail";
 
 type RailBadge =
   | { kind: "count"; value: number; tone: "brand" | "neutral" }
@@ -530,6 +531,10 @@ export function AppRail({
             </SortableContext>
           </DndContext>
         )}
+        {/* Company usage sits right below the spaces (under "Automation"),
+            outside the sortable list, and only shows where the server says
+            the viewer may see it. */}
+        {!guest && <CompanyUsageRailEntry />}
       </div>
       <div
         data-slot="app-rail-footer"
