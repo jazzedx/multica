@@ -27,7 +27,7 @@ export const pipelineConfigSchema = z
     root_issue: z.string().trim().min(1).optional(),
     run_id: z.string().trim().min(1).optional(),
     max_parallel: z.number().int().min(1).max(64).default(1),
-    max_retries: z.number().int().min(0).max(20).default(2),
+    max_retries: z.number().int().min(0).max(20).default(3),
     merge_strategy: z.enum(["squash", "merge", "rebase"]).default("squash"),
     escalation_exit_code: z.number().int().min(1).max(125).default(DEFAULT_ESCALATION_EXIT_CODE),
     evidence_schema_dir: z.string().trim().min(1).default(DEFAULT_EVIDENCE_SCHEMA_DIR),

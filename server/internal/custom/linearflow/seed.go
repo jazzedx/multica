@@ -1,5 +1,6 @@
-// Package linearflow seeds an independent six-stage linear R&D pipeline:
-// 待办 → 方案设计 → 开发 → 业务测试 → 审核 → 代码合并.
+// Package linearflow seeds an independent linear R&D pipeline:
+// 待办 → 方案设计 → 方案确认 → 开发中 → AI 代码自审 → 业务验证 → 人工验收 →
+// 待合并/批量发版, plus 阻塞/需介入 and terminal done/cancelled.
 //
 // Every stage hands off to one fixed handler. The agent stages carry
 // ConfirmBeforeAdvance so their run ends without moving the issue: a person
@@ -26,28 +27,31 @@ const (
 	// WorkflowName is the pipeline's name as a person reads it in the UI.
 	WorkflowName = "线性研发流水线"
 	// WorkflowDescription is the one line the workflow list shows.
-	WorkflowDescription = "待办→方案设计→开发→业务测试→审核→代码合并的六阶段线性研发流水线：智能体执行、每步人工确认、可跳过指定环节"
+	WorkflowDescription = "待办→方案设计→方案确认→开发中→AI 代码自审→业务验证→人工验收→待合并/批量发版 的线性研发流水线：智能体执行、关键节点人工门禁、连续失败熔断至阻塞/需介入"
 	// ProjectTitle is the project the workflow is bound to. New issues filed
 	// under it run the pipeline.
 	ProjectTitle = "线性研发流水线"
 	// ProjectDescription explains what the project is for.
-	ProjectDescription = "线性研发流水线的落地项目：根需求 issue 按六阶段线性推进。"
+	ProjectDescription = "线性研发流水线的落地项目：根需求 issue 按线性工位推进。"
 )
 
-// Status keys of the six stages. The first and last columns reuse built-in
+// Status keys of the stages. The first and last columns reuse built-in
 // status keys so an issue enters at 待办 (todo) and finishes at done/cancelled.
-// TestStatusKey reuses unifiedpipeline's 业务测试 status key: workspace status
+// TestStatusKey reuses unifiedpipeline's 业务验证 status key: workspace status
 // names are unique, so a second workflow either shares that status or fails to
 // seed the name in a workspace that already runs the unified pipeline.
 const (
-	InitialStatusKey   = "todo"
-	DesignStatusKey    = "flow_design"
-	DevStatusKey       = "flow_dev"
-	TestStatusKey      = "stage_4"
-	ReviewStatusKey    = "flow_review"
-	MergeStatusKey     = "flow_merge"
-	DoneStatusKey      = "done"
-	CancelledStatusKey = "cancelled"
+	InitialStatusKey      = "todo"
+	DesignStatusKey       = "flow_design"
+	DesignReviewStatusKey = "flow_design_review"
+	DevStatusKey          = "flow_dev"
+	SelfReviewStatusKey   = "flow_self_review"
+	TestStatusKey         = "stage_4"
+	ReviewStatusKey       = "flow_review"
+	MergeStatusKey        = "flow_merge"
+	BlockedStatusKey      = "flow_blocked"
+	DoneStatusKey         = "done"
+	CancelledStatusKey    = "cancelled"
 )
 
 const (
@@ -71,10 +75,11 @@ const (
 // Agent names. Prefixed with Flow so a workspace carrying unifiedpipeline and
 // this pipeline does not reuse a station agent under the same name.
 const (
-	designAgent = "FlowDesigner"
-	devAgent    = "FlowDeveloper"
-	testAgent   = "FlowTester"
-	mergeAgent  = "FlowMerger"
+	designAgent     = "FlowDesigner"
+	devAgent        = "FlowDeveloper"
+	reviewAgent     = "FlowReviewer"
+	testAgent       = "FlowTester"
+	mergeAgent      = "FlowMerger"
 )
 
 type stageColumn struct {
@@ -91,8 +96,8 @@ type stageColumn struct {
 	Back      string
 }
 
-// stageColumns are the six stages plus the two terminal built-in columns, in
-// board order. The agent stages hold after their run and the design, test and
+// stageColumns are the stages plus the two terminal built-in columns, in board
+// order. The agent stages hold after their run and the design, validation and
 // review stages may be skipped when confirming the previous stage.
 var stageColumns = []stageColumn{
 	{
@@ -100,7 +105,7 @@ var stageColumns = []stageColumn{
 		Name:     "待办",
 		Category: categoryUnstarted,
 		Color:    todoColor,
-		Work:     "新需求进入待办，由负责人确认后进入方案设计。",
+		Work:     "需求池，等待排期或拆解；由负责人确认后进入方案设计。",
 		Next:     DesignStatusKey,
 	},
 	{
@@ -108,33 +113,54 @@ var stageColumns = []stageColumn{
 		Name:      "方案设计",
 		Category:  categoryStarted,
 		Color:     designColor,
-		Work:      "输出方案设计：范围边界、技术方案、影响面与实施步骤。",
+		Work:      "拆解任务、生成技术方案与接口契约（Spec）。",
 		Agent:     designAgent,
-		AgentLine: "输出方案设计文档、影响范围与实施步骤",
+		AgentLine: "拆解任务并输出技术方案与接口契约",
 		Confirm:   true,
 		Skippable: true,
-		Next:      DevStatusKey,
+		Next:      DesignReviewStatusKey,
+	},
+	{
+		Key:      DesignReviewStatusKey,
+		Name:     "方案确认",
+		Category: categoryStarted,
+		Color:    reviewColor,
+		Work:     "第一道人工门禁：确认技术边界与需求理解无误（跳过繁琐细节，只看核心方案）。",
+		Next:     DevStatusKey,
+		Back:     DesignStatusKey,
 	},
 	{
 		Key:       DevStatusKey,
-		Name:      "开发",
+		Name:      "开发中",
 		Category:  categoryStarted,
 		Color:     devColor,
-		Work:      "按已确认的方案实现代码与单元测试，记录变更文件与自测结果。",
+		Work:      "仅在独立 Feature 分支上编码、运行本地单测，暂不提 PR（避免无效 PR 刷屏）。",
 		Agent:     devAgent,
-		AgentLine: "按方案实现代码与单元测试并记录自测结果",
+		AgentLine: "在独立 Feature 分支实现代码与本地单测并记录自测结果",
 		Confirm:   true,
-		Next:      TestStatusKey,
+		Next:      SelfReviewStatusKey,
 		Back:      DesignStatusKey,
 	},
 	{
+		Key:       SelfReviewStatusKey,
+		Name:      "AI 代码自审",
+		Category:  categoryStarted,
+		Color:     reviewColor,
+		Work:      "自动化技术门禁：检查代码规范、Diff 覆盖率、安全漏洞；不通过直接打回开发中。",
+		Agent:     reviewAgent,
+		AgentLine: "检查代码规范、Diff 覆盖率与安全漏洞并产出评审结论",
+		Confirm:   true,
+		Next:      TestStatusKey,
+		Back:      DevStatusKey,
+	},
+	{
 		Key:       TestStatusKey,
-		Name:      "业务测试",
+		Name:      "业务验证",
 		Category:  categoryStarted,
 		Color:     testColor,
-		Work:      "按验收标准执行业务场景测试与回归，记录用例、结果与缺陷。",
+		Work:      "启动预览环境或执行 E2E 测试，生成带截图/录屏的《验收证据包》。",
 		Agent:     testAgent,
-		AgentLine: "执行业务场景测试与回归并记录验证结果",
+		AgentLine: "执行预览或 E2E 测试并产出带截图/录屏的验收证据包",
 		Confirm:   true,
 		Skippable: true,
 		Next:      ReviewStatusKey,
@@ -142,39 +168,48 @@ var stageColumns = []stageColumn{
 	},
 	{
 		Key:       ReviewStatusKey,
-		Name:      "审核",
+		Name:      "人工验收",
 		Category:  categoryStarted,
 		Color:     reviewColor,
-		Work:      "人工审核交付物与测试结论，通过后进入代码合并。",
+		Work:      "第二道人工门禁：基于《验收证据包》做业务效果拍板，不再逐行看底层代码。",
 		Skippable: true,
 		Next:      MergeStatusKey,
 		Back:      TestStatusKey,
 	},
 	{
 		Key:       MergeStatusKey,
-		Name:      "代码合并",
+		Name:      "待合并/批量发版",
 		Category:  categoryStarted,
 		Color:     mergeColor,
-		Work:      "完成代码合并并记录合并结果与影响。",
+		Work:      "验收通过后自动创建 PR 并合入 release 集成分支，凑齐批次后统一合并至 main 并清理分支。",
 		Agent:     mergeAgent,
-		AgentLine: "完成代码合并并记录合并结果",
+		AgentLine: "创建 PR 合入 release 集成分支并准备批量发版",
 		Confirm:   true,
 		Next:      DoneStatusKey,
 		Back:      ReviewStatusKey,
 	},
 	{
+		Key:      BlockedStatusKey,
+		Name:     "阻塞/需介入",
+		Category: categoryStarted,
+		Color:    reviewColor,
+		Work:     "异常熔断出口：AI 在 开发 ↔ 自审/验证 连续失败超过 3 次时自动流转至此，由人工介入，防止 Token 无限空转。",
+		Next:     DevStatusKey,
+		Back:     DesignStatusKey,
+	},
+	{
 		Key:      DoneStatusKey,
-		Name:     "Done",
+		Name:     "已完成",
 		Category: categoryDone,
 		Color:    doneColor,
-		Work:     "流程完成。",
+		Work:     "终态归档。",
 	},
 	{
 		Key:      CancelledStatusKey,
-		Name:     "Cancelled",
+		Name:     "已取消",
 		Category: categoryClosed,
 		Color:    closedColor,
-		Work:     "流程取消。",
+		Work:     "终态归档。",
 	},
 }
 
@@ -193,7 +228,7 @@ func declaration() pipeline.Declaration {
 					Instructions: agentInstructions(stage),
 				},
 			}
-		} else if stage.Key == ReviewStatusKey {
+		} else if stage.Key == ReviewStatusKey || stage.Key == DesignReviewStatusKey || stage.Key == BlockedStatusKey {
 			executor = pipeline.Executor{Kind: pipeline.ExecutorMember}
 		}
 		columns = append(columns, pipeline.Column{

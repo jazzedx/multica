@@ -1,6 +1,8 @@
 # FlowPilot 自动驱动（driver）与运维
 
-自动驱动补齐了控制回路缺失的调度器：轮询「线性研发流水线」项目（`547ea1d9-d4e3-4041-aa40-bd6db8275770`）下的新 Issue，自动 `start` run、执行 `sync → gate → advance`，把 `pipeline/state` 同步到控制台读取的状态仓库，并在人工门禁 `flow_design_review`（方案设计确认）与 `flow_review`（人工审核）处停下等待 XHB 签认。人工门禁集合由工位定义（`manual_gate && handler.type === "member"`）推导，新增人工门禁无需改 driver。
+自动驱动补齐了控制回路缺失的调度器：轮询「线性研发流水线」项目（`547ea1d9-d4e3-4041-aa40-bd6db8275770`）下的新 Issue，自动 `start` run、执行 `sync → gate → advance`，把 `pipeline/state` 同步到控制台读取的状态仓库，并在人工门禁 `flow_design_review`（方案确认）与 `flow_review`（人工验收）处停下等待 XHB 签认。人工门禁集合由工位定义（`manual_gate && handler.type === "member"`）推导，新增人工门禁无需改 driver。
+
+工位链：`todo`（待办）→ `flow_design`（方案设计 / FlowDesigner）→ `flow_design_review`（方案确认 / XHB 人工门禁）→ `station_7`（开发中 / FlowDeveloper，仅独立 Feature 分支编码、暂不提 PR）→ `flow_self_review`（AI 代码自审 / FlowReviewer，自动技术门禁：规范、Diff 覆盖率、安全漏洞；`review.verdict = reject` 直接打回 `station_7`）→ `stage_4`（业务验证 / FlowTester，产出带截图/录屏的《验收证据包》）→ `flow_review`（人工验收 / XHB 人工门禁，基于证据包拍板）→ `flow_merge`（待合并/批量发版 / FlowMerger，自动创建 PR 并合入 release 集成分支、凑批后统一合 main 并清理分支）→ `done` / `cancelled`。异常熔断：`retries > max_retries`（默认 `max_retries: 3`，即连续失败超过 3 次）时引擎把 Issue 状态置为 `flow_blocked`（阻塞/需介入，指派 member XHB）并停止自动推进。失败返工：门禁失败时 `rework_status_key`（`flow_self_review` / `stage_4` → `station_7`）直接把 Issue 打回开发中并清除该工位派发记录，下一轮重新派发 FlowDeveloper。
 
 所有代码位于 `packages/custom-omac/server/pipeline/`（`driver.ts`、`state-sync.ts`、`lock.ts`），不修改上游文件、不新增依赖、不修改 `.pipeline/config.yaml`。
 
@@ -23,7 +25,7 @@
    - 根 Issue 为 `blocked`/`done`/`cancelled`：跳过；
    - **状态链进入**：`todo` 工位无 handler，驱动调用 `issue status <id> flow_design` 进入首个工位，由平台工作流按 step handler 自动指派 `FlowDesigner` 并带工位说明启动；若当前 agent 工位尚未指派给对应 handler，驱动按当前 `status` 对应工位补派并写工位说明评论（`station:<issue>:<status>` 幂等键）；严禁用 `config.agents.default` 跨工位派发；
    - **独立评审**：工位要求 `review` 时，驱动按当前证据链判断最新 `implementation` 是否已被最近 gate 覆盖；新实现出现且其后没有独立 review（`reviewer != implementation.author` 且 `reviewer != review.author`）时，幂等派发独立评审 Agent（默认 `ReviewerQA`，`FLOWPILOT_REVIEWER_AGENT_ID` / `--reviewer-agent` 可覆盖），评论给出下一条证据序号、`prev_hash`、字段格式与只读约束；等 review 证据落盘后才进入 gate；
-   - **gate**：按当前 `status` 对应工位的 `evidence_required` 决定必需证据（`flow_design` 只要求 `implementation`，`station_7`/`stage_4` 要求 `implementation` + 独立 `review`，非 `review` 工位关闭 `independent_review` 规则）；必需证据齐全且最近一条 `gate` 的 `evidence_hashes` 与当前证据 hash 不一致时才执行 `gateNode`（证据未齐不 gate，避免半成品证据触发返工）；证据只追加、哈希链由引擎校验；
+   - **gate**：按当前 `status` 对应工位的 `evidence_required` 决定必需证据（`flow_design`/`station_7`/`stage_4` 只要求 `implementation`，`flow_self_review` 要求独立 `review`，`flow_merge` 要求 `gate`+`implementation`，`flow_design_review`/`flow_review` 要求 `review`+`gate`）；必需证据齐全且最近一条 `gate` 的 `evidence_hashes` 与当前证据 hash 不一致时才执行 `gateNode`（证据未齐不 gate，避免半成品证据触发返工）；证据只追加、哈希链由引擎校验；
    - **advance**：调用 `advanceState`（内部再次 sync，无变化不写，`stationChain: true` 保证中间工位 gate 通过时节点不提前标记 `passed`、run 不会提前 `delivered`）；通过门禁后由引擎改状态（平台工作流自动交接给下一工位 handler）/ 写评论 / 创建带 `agentId` 的 wakeup；**gate 通过评论必须先于人工门禁 wakeup 创建**（driver 以 member XHB 身份发布系统评论，若先建 wakeup 会被该评论误触发，见 MULT-221）；退出码 `20` 记录 `advance/escalated` 后该 run 在索引中变为 `escalated`，后续 tick 跳过，不重复评论；
    - advance 后若根 Issue 进入人工门禁（`flow_design_review` / `flow_review`），再次幂等校验 wakeup；
    - 已由 Multica 工作流指派给阶段 Agent 的节点按引擎既有逻辑只记录 dispatch，不重复改派/评论；评论与派发均带 `pipeline:<run>:<node>:...` idempotency key。
@@ -122,9 +124,10 @@ git --git-dir=/data/ps_harness/ps-harness-platform/.pipeline-state log --oneline
 - 不修改 Mika 的 Instructions、4 个 Flow Agent 配置、`.pipeline-state/.pipeline/config.yaml` 与 `.env`。
 - 只处理项目「线性研发流水线」`547ea1d9-d4e3-4041-aa40-bd6db8275770` 的根 Issue；其它项目（含「流水线定制」）的 Issue 与既有 run（`run-m214-154`、`run-m1-196`）不读入推进循环、不重写其 state 与证据。
 - 阶段推进由平台工作流按状态 handler 交接；驱动只按当前工位 `evidence_required` 判定门禁，并在缺少独立 review 时触发独立评审 Agent（`ReviewerQA`），不伪造证据、不绕过门禁、不代签。
-- 人工门禁 `flow_design_review` 与 `flow_review` 只等待 XHB（member `30dc0192-201a-4ca2-8435-622c1fd8ae24`）签认，不代签、不自动越过；证据只追加，不伪造、不绕过门禁。
+- 人工门禁 `flow_design_review`（方案确认）与 `flow_review`（人工验收）只等待 XHB（member `30dc0192-201a-4ca2-8435-622c1fd8ae24`）签认，不代签、不自动越过；证据只追加，不伪造、不绕过门禁。
 - 签认核验三重条件：① 评论作者为 member XHB；② 评论匹配签认模板且含明确结论（`- 结论：确认` / `- 结论：退回`）；③ 评论不是流水线系统评论。流水线自动生成的评论（`## 门禁通过 / Gate passed`、`## 流水线派发 / Pipeline dispatch`、`## 独立评审派发 / Independent review dispatch`，或带 `pipeline:` idempotency key）**不构成签认**，即使作者显示为 member。核验函数：`workflow.ts` 的 `parseManualSignoff()`。
-- `flow_design_review` 签认「确认」→ `station_7`（派发 FlowDeveloper）；「退回」→ `flow_design`，旧证据不再过门禁，需新证据/新哈希才重新判门。`flow_review` 签认「确认」→ `flow_merge`；「退回」→ `stage_4`。
+- `flow_design_review` 签认「确认」→ `station_7`（派发 FlowDeveloper 开发中）；「退回」→ `flow_design`，旧证据不再过门禁，需新证据/新哈希才重新判门。`flow_review` 签认「确认」→ `flow_merge`（待合并/批量发版）；「退回」→ `stage_4`（业务验证）。
+- `flow_self_review` 签认/评审 `verdict=approve` → `stage_4`；`verdict=reject` 或 `stage_4` 门禁失败通过 `rework_status_key=station_7` 直接打回 `station_7`（开发中）并重新派发 FlowDeveloper；连续失败 `retries > max_retries`（默认 3）→ 熔断到 `flow_blocked`（阻塞/需介入，指派 member XHB）。
 
 ## 验证
 

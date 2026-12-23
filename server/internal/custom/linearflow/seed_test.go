@@ -146,8 +146,9 @@ func TestDeclarationIsValidAndLinear(t *testing.T) {
 		t.Fatalf("declaration names = %q / %q", decl.WorkflowName, decl.ProjectTitle)
 	}
 	wantKeys := []string{
-		InitialStatusKey, DesignStatusKey, DevStatusKey, TestStatusKey,
-		ReviewStatusKey, MergeStatusKey, DoneStatusKey, CancelledStatusKey,
+		InitialStatusKey, DesignStatusKey, DesignReviewStatusKey, DevStatusKey,
+		SelfReviewStatusKey, TestStatusKey, ReviewStatusKey, MergeStatusKey,
+		BlockedStatusKey, DoneStatusKey, CancelledStatusKey,
 	}
 	if len(decl.Columns) != len(wantKeys) {
 		t.Fatalf("got %d columns, want %d", len(decl.Columns), len(wantKeys))
@@ -164,10 +165,12 @@ func TestDeclarationIsValidAndLinear(t *testing.T) {
 	if got := byKey[InitialStatusKey].Executor.Kind; got != pipeline.ExecutorNone {
 		t.Errorf("待办 executor = %q, want none", got)
 	}
-	if got := byKey[ReviewStatusKey].Executor.Kind; got != pipeline.ExecutorMember {
-		t.Errorf("审核 executor = %q, want member", got)
+	for _, key := range []string{DesignReviewStatusKey, ReviewStatusKey, BlockedStatusKey} {
+		if got := byKey[key].Executor.Kind; got != pipeline.ExecutorMember {
+			t.Errorf("%s executor = %q, want member", key, got)
+		}
 	}
-	for _, key := range []string{DesignStatusKey, DevStatusKey, TestStatusKey, MergeStatusKey} {
+	for _, key := range []string{DesignStatusKey, DevStatusKey, SelfReviewStatusKey, TestStatusKey, MergeStatusKey} {
 		column := byKey[key]
 		if column.Executor.Kind != pipeline.ExecutorAgent {
 			t.Errorf("%s executor = %q, want agent", key, column.Executor.Kind)
@@ -181,16 +184,31 @@ func TestDeclarationIsValidAndLinear(t *testing.T) {
 			t.Errorf("%s should be skippable", key)
 		}
 	}
-	for _, key := range []string{InitialStatusKey, DevStatusKey, MergeStatusKey, DoneStatusKey, CancelledStatusKey} {
+	for _, key := range []string{InitialStatusKey, DevStatusKey, SelfReviewStatusKey, MergeStatusKey, BlockedStatusKey, DoneStatusKey, CancelledStatusKey} {
 		if byKey[key].Skippable {
 			t.Errorf("%s should not be skippable", key)
 		}
 	}
-	if byKey[DesignStatusKey].NextStatusKey != DevStatusKey || byKey[DesignStatusKey].BackStatusKey != "" {
+	if byKey[DesignStatusKey].NextStatusKey != DesignReviewStatusKey || byKey[DesignStatusKey].BackStatusKey != "" {
 		t.Errorf("方案设计 routes = next %q back %q", byKey[DesignStatusKey].NextStatusKey, byKey[DesignStatusKey].BackStatusKey)
 	}
+	if byKey[DesignReviewStatusKey].NextStatusKey != DevStatusKey || byKey[DesignReviewStatusKey].BackStatusKey != DesignStatusKey {
+		t.Errorf("方案确认 routes = next %q back %q", byKey[DesignReviewStatusKey].NextStatusKey, byKey[DesignReviewStatusKey].BackStatusKey)
+	}
+	if byKey[DevStatusKey].NextStatusKey != SelfReviewStatusKey || byKey[DevStatusKey].BackStatusKey != DesignStatusKey {
+		t.Errorf("开发中 routes = next %q back %q", byKey[DevStatusKey].NextStatusKey, byKey[DevStatusKey].BackStatusKey)
+	}
+	if byKey[SelfReviewStatusKey].NextStatusKey != TestStatusKey || byKey[SelfReviewStatusKey].BackStatusKey != DevStatusKey {
+		t.Errorf("AI 代码自审 routes = next %q back %q", byKey[SelfReviewStatusKey].NextStatusKey, byKey[SelfReviewStatusKey].BackStatusKey)
+	}
+	if byKey[TestStatusKey].NextStatusKey != ReviewStatusKey || byKey[TestStatusKey].BackStatusKey != DevStatusKey {
+		t.Errorf("业务验证 routes = next %q back %q", byKey[TestStatusKey].NextStatusKey, byKey[TestStatusKey].BackStatusKey)
+	}
 	if byKey[MergeStatusKey].NextStatusKey != DoneStatusKey || byKey[MergeStatusKey].BackStatusKey != ReviewStatusKey {
-		t.Errorf("代码合并 routes = next %q back %q", byKey[MergeStatusKey].NextStatusKey, byKey[MergeStatusKey].BackStatusKey)
+		t.Errorf("待合并/批量发版 routes = next %q back %q", byKey[MergeStatusKey].NextStatusKey, byKey[MergeStatusKey].BackStatusKey)
+	}
+	if byKey[BlockedStatusKey].NextStatusKey != DevStatusKey || byKey[BlockedStatusKey].BackStatusKey != DesignStatusKey {
+		t.Errorf("阻塞/需介入 routes = next %q back %q", byKey[BlockedStatusKey].NextStatusKey, byKey[BlockedStatusKey].BackStatusKey)
 	}
 }
 
@@ -215,8 +233,8 @@ func TestEnsureSeedsLinearPipelineAndIsIdempotent(t *testing.T) {
 	if len(store.projects) != 1 || store.projects[0].WorkflowID != workflow.ID || store.projects[0].Title != ProjectTitle {
 		t.Fatalf("project = %+v", store.projects)
 	}
-	if len(store.agents) != 4 {
-		t.Fatalf("got %d agents, want 4", len(store.agents))
+	if len(store.agents) != 5 {
+		t.Fatalf("got %d agents, want 5", len(store.agents))
 	}
 	steps, err := issueworkflow.DecodeSteps(workflow.Steps)
 	if err != nil {
@@ -233,11 +251,17 @@ func TestEnsureSeedsLinearPipelineAndIsIdempotent(t *testing.T) {
 	if design.Handler.Type != issueworkflow.HandlerAgent || design.Handler.ID == "" {
 		t.Errorf("方案设计 handler = %+v", design.Handler)
 	}
-	if !design.ConfirmBeforeAdvance || !design.Skippable || design.NextStatusKey != DevStatusKey {
+	if !design.ConfirmBeforeAdvance || !design.Skippable || design.NextStatusKey != DesignReviewStatusKey {
 		t.Errorf("方案设计 step = %+v", design)
 	}
+	if got := byKey[DesignReviewStatusKey].Handler; got.Type != issueworkflow.HandlerMember || got.ID != pipeline.UUIDText(ownerID) {
+		t.Errorf("方案确认 handler = %+v, want member %s", got, pipeline.UUIDText(ownerID))
+	}
 	if got := byKey[ReviewStatusKey].Handler; got.Type != issueworkflow.HandlerMember || got.ID != pipeline.UUIDText(ownerID) {
-		t.Errorf("审核 handler = %+v, want member %s", got, pipeline.UUIDText(ownerID))
+		t.Errorf("人工验收 handler = %+v, want member %s", got, pipeline.UUIDText(ownerID))
+	}
+	if got := byKey[BlockedStatusKey].Handler; got.Type != issueworkflow.HandlerMember || got.ID != pipeline.UUIDText(ownerID) {
+		t.Errorf("阻塞/需介入 handler = %+v, want member %s", got, pipeline.UUIDText(ownerID))
 	}
 	if got := byKey[InitialStatusKey].Handler; got.Type != issueworkflow.HandlerNone {
 		t.Errorf("待办 handler = %+v, want none", got)
@@ -257,7 +281,7 @@ func TestEnsureSeedsLinearPipelineAndIsIdempotent(t *testing.T) {
 	if err := Ensure(context.Background(), store, workspaceID, ownerID); err != nil {
 		t.Fatalf("second Ensure: %v", err)
 	}
-	if len(store.workflows) != 1 || len(store.projects) != 1 || len(store.agents) != 4 || len(store.statuses) != 8 {
+	if len(store.workflows) != 1 || len(store.projects) != 1 || len(store.agents) != 5 || len(store.statuses) != 11 {
 		t.Fatalf("second Ensure wrote rows: statuses=%d agents=%d workflows=%d projects=%d",
 			len(store.statuses), len(store.agents), len(store.workflows), len(store.projects))
 	}

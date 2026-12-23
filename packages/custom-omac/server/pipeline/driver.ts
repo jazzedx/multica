@@ -49,7 +49,7 @@ function isManualGateWaitStatus(status: string): boolean {
   const station = stationForStatus(status);
   return Boolean(station?.manual_gate && station.handler.type === "member" && station.handler.id);
 }
-const SKIPPED_ISSUE_STATUSES = new Set(["blocked", "done", "cancelled"]);
+const SKIPPED_ISSUE_STATUSES = new Set(["blocked", "flow_blocked", "done", "cancelled"]);
 const TERMINAL_RUN_STATUSES = new Set(["delivered", "cancelled", "escalated"]);
 
 export interface DriverLogInput {

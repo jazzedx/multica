@@ -69,6 +69,8 @@ export interface StationSpec {
   handler: { type: HandlerType; id?: string };
   next_status_key?: string;
   back_status_key?: string;
+  /** Station a failed gate returns the issue to (rework) instead of opening a fix child. */
+  rework_status_key?: string;
   confirm_before_advance?: boolean;
   skippable?: boolean;
   evidence_required: string[];
@@ -90,7 +92,7 @@ export const LINEAR_STATIONS: readonly StationSpec[] = [
     evidence_format: "无需证据；负责人确认后进入方案设计。",
     manual_gate: false,
     instructions:
-      "新需求进入待办，由负责人确认后进入 flow_design（方案设计）。进入下一状态时按工位要求产出证据。",
+      "新需求进入待办（需求池），由负责人确认后进入 flow_design（方案设计）。进入下一状态时按工位要求产出证据。",
   },
   {
     status_key: "flow_design",
@@ -105,14 +107,14 @@ export const LINEAR_STATIONS: readonly StationSpec[] = [
       EVIDENCE_FORMAT_NOTE,
     manual_gate: false,
     instructions: [
-      "输出方案设计：范围边界、技术方案、影响面与实施步骤。",
+      "输出方案设计：拆解任务、范围边界、技术方案、影响面、实施步骤与接口契约（Spec）。",
       "必须产出 implementation 证据（node_id、author、commit、changed_files[]、commands[{cmd, exit_code, stdout_hash, tail}]、contract_refs[]；stdout_hash = sha256(tail)），并写入 pipeline/state 分支证据链。",
-      "完成后 next → flow_design_review（方案设计确认，人工门禁）；需退回时 back → todo。",
+      "完成后 next → flow_design_review（方案确认，人工门禁）；需退回时 back → todo。",
     ].join("\n"),
   },
   {
     status_key: "flow_design_review",
-    station: "方案设计确认",
+    station: "方案确认",
     handler: { type: "member", id: "30dc0192-201a-4ca2-8435-622c1fd8ae24" },
     next_status_key: "station_7",
     back_status_key: "flow_design",
@@ -122,94 +124,130 @@ export const LINEAR_STATIONS: readonly StationSpec[] = [
       "人工签认评论模板（结论：确认/退回、签认人、门禁条件逐项勾选、证据引用）+ gate 报告（checks[]、verdict、evidence_hashes[]、timestamp）。",
     manual_gate: true,
     instructions: [
-      "方案设计确认：人工门禁，等待 XHB（member 30dc0192-201a-4ca2-8435-622c1fd8ae24）签认，不得自动派发 FlowDeveloper。",
+      "方案确认：第一道人工门禁，等待 XHB（member 30dc0192-201a-4ca2-8435-622c1fd8ae24）签认，确认技术边界与需求理解无误（跳过繁琐细节，只看核心方案），不得自动派发 FlowDeveloper。",
       "人工门禁统一用 `multica issue wakeup` 等待签认（event=comment.created 且 filter-actor-type=member）。",
       "签认评论必须使用模板：`## 人工门禁签认` + `- 结论：确认` / `- 结论：退回` + 签认人 + 门禁条件逐项勾选 + 证据引用。",
       "核验签认必须同时满足：① 评论作者为 member XHB；② 评论匹配签认模板且含明确结论（`- 结论：确认` 或 `- 结论：退回`）；③ 评论不是流水线系统评论。",
       "流水线自动生成的评论（`## 门禁通过 / Gate passed`、`## 流水线派发 / Pipeline dispatch`、`## 独立评审派发 / Independent review dispatch`，或带 `pipeline:` idempotency key）不构成签认，即使作者显示为 member。",
       `模板：\n${REVIEW_COMMENT_TEMPLATE}`,
-      "确认后 next → station_7（开发）；退回时 back → flow_design（方案设计），退回后旧证据不再过门禁，需新证据/新哈希才重新判门。",
+      "确认后 next → station_7（开发中）；退回时 back → flow_design（方案设计），退回后旧证据不再过门禁，需新证据/新哈希才重新判门。",
     ].join("\n"),
   },
   {
     status_key: "station_7",
-    station: "开发",
+    station: "开发中",
     handler: { type: "agent", id: "abe90ca8-bc70-4190-9d54-b7c21f5c9c21" },
-    next_status_key: "stage_4",
+    next_status_key: "flow_self_review",
     back_status_key: "flow_design",
     confirm_before_advance: true,
-    evidence_required: ["implementation", "review"],
+    evidence_required: ["implementation"],
     evidence_format:
-      "implementation（提交、变更文件、自测命令与 stdout_hash）+ review（reviewer != author、verdict approve|reject、findings[]）；" +
+      "implementation（node_id、author、commit、changed_files[]、commands[{cmd, exit_code, stdout_hash, tail}]、contract_refs[]；stdout_hash = sha256(tail)）；" +
       EVIDENCE_FORMAT_NOTE,
     manual_gate: false,
     instructions: [
-      "按已确认的方案实现代码与单元测试，记录变更文件与自测结果。",
-      "必须产出 implementation 证据（node_id、author、commit、changed_files[]、commands[{cmd, exit_code, stdout_hash, tail}]、contract_refs[]；stdout_hash = sha256(tail)）与独立 review 证据（reviewer != author、verdict approve|reject、findings[]）。",
-      "完成后 next → stage_4（业务测试）；需退回时 back → flow_design（方案设计）。",
+      "开发中：仅在独立 Feature 分支上编码、运行本地单测，暂不创建 PR（避免无效 PR 刷屏）。",
+      "必须产出 implementation 证据（node_id、author、commit、changed_files[]、commands[{cmd, exit_code, stdout_hash, tail}]、contract_refs[]；stdout_hash = sha256(tail)），并写入 pipeline/state 分支证据链。",
+      "完成后 next → flow_self_review（AI 代码自审）；需退回时 back → flow_design（方案设计）。",
+    ].join("\n"),
+  },
+  {
+    status_key: "flow_self_review",
+    station: "AI 代码自审",
+    handler: { type: "agent", id: "b02e3027-cd1a-412b-804e-dafd82fd8825" },
+    next_status_key: "stage_4",
+    back_status_key: "station_7",
+    rework_status_key: "station_7",
+    confirm_before_advance: true,
+    skippable: false,
+    evidence_required: ["review"],
+    evidence_format:
+      "review（type: \"review\"、node_id、reviewer、author、verdict approve|reject、findings[]；reviewer != implementation.author 且 verdict = approve 才通过）；" +
+      EVIDENCE_FORMAT_NOTE,
+    manual_gate: false,
+    instructions: [
+      "AI 代码自审：自动化技术门禁，检查代码规范、Diff 覆盖率与安全漏洞，并产出独立评审结论。",
+      "必须产出 review 证据（type: \"review\"、node_id、reviewer、author、verdict: \"approve\" | \"reject\"、findings[{severity, message, file?, line?}]；reviewer 必须为 FlowReviewer/ReviewerQA 且不同于 implementation.author），并写入 pipeline/state 分支证据链。",
+      "verdict = approve：next → stage_4（业务验证）；verdict = reject：直接打回 station_7（开发中）修复并记录 findings。",
     ].join("\n"),
   },
   {
     status_key: "stage_4",
-    station: "业务测试",
+    station: "业务验证",
     handler: { type: "agent", id: "284b9e93-92da-4216-8018-7d953ec1fe55" },
     next_status_key: "flow_review",
     back_status_key: "station_7",
+    rework_status_key: "station_7",
     confirm_before_advance: true,
     skippable: true,
-    evidence_required: ["implementation", "review"],
+    evidence_required: ["implementation"],
     evidence_format:
-      "implementation（测试命令、exit_code、stdout_hash、tail）+ review（verdict、findings[]）；" +
+      "implementation（测试/预览命令、exit_code、stdout_hash、tail、changed_files[]）+ 验收证据包（截图/录屏、预览环境或 E2E 测试结果）；" +
       EVIDENCE_FORMAT_NOTE,
     manual_gate: false,
     instructions: [
-      "按验收标准执行业务场景测试与回归，记录用例、结果与缺陷。",
-      "必须产出 implementation 证据（测试命令 commands[{cmd, exit_code, stdout_hash, tail}]、changed_files[]）与 review 证据（verdict、findings[]）。",
-      "完成后 next → flow_review（人工审核）；需退回时 back → station_7（开发）。",
+      "业务验证：启动预览环境或执行 E2E 测试，生成带截图/录屏的《验收证据包》。",
+      "必须产出 implementation 证据（测试/预览命令 commands[{cmd, exit_code, stdout_hash, tail}]、changed_files[]、contract_refs[]；stdout_hash = sha256(tail)），并写入 pipeline/state 分支证据链。",
+      "完成后 next → flow_review（人工验收）；验证失败时打回 station_7（开发中）。",
     ].join("\n"),
   },
   {
     status_key: "flow_review",
-    station: "人工审核",
+    station: "人工验收",
     handler: { type: "member", id: "30dc0192-201a-4ca2-8435-622c1fd8ae24" },
     next_status_key: "flow_merge",
     back_status_key: "stage_4",
     skippable: true,
     evidence_required: ["review", "gate"],
     evidence_format:
-      "人工评审评论模板（结论：确认/退回、签认人、门禁条件逐项勾选、证据引用）+ gate 报告（checks[]、verdict、evidence_hashes[]、timestamp）。",
+      "人工验收评论模板（结论：确认/退回、签认人、门禁条件逐项勾选、证据引用）+ gate 报告（checks[]、verdict、evidence_hashes[]、timestamp）。",
     manual_gate: true,
     instructions: [
-      "人工审核交付物与测试结论，通过后进入代码合并。",
+      "人工验收：第二道人工门禁，等待 XHB（member 30dc0192-201a-4ca2-8435-622c1fd8ae24）基于《验收证据包》做业务效果拍板，不再逐行看底层代码。",
       "人工门禁统一用 `multica issue wakeup` 等待签认（event=comment.created 且 filter-actor-type=member）。",
       "评审评论必须使用模板：结论（确认/退回）、签认人、门禁条件逐项勾选（schema 校验、独立评审、命令 exit_code 全 0 且 stdout_hash 可复核、CI 为绿、changed_files 白名单、必需证据齐全）、证据引用（证据路径与 hash）。",
       "核验签认必须同时满足：① 评论作者为 member XHB；② 评论匹配签认模板且含明确结论（`- 结论：确认` 或 `- 结论：退回`）；③ 评论不是流水线系统评论。",
       "流水线自动生成的评论（`## 门禁通过 / Gate passed`、`## 流水线派发 / Pipeline dispatch`、`## 独立评审派发 / Independent review dispatch`，或带 `pipeline:` idempotency key）不构成签认，即使作者显示为 member。",
       `模板：\n${REVIEW_COMMENT_TEMPLATE}`,
-      "确认后 next → flow_merge（代码合并）；退回时 back → stage_4（业务测试）。",
+      "确认后 next → flow_merge（待合并/批量发版）；退回时 back → stage_4（业务验证）。",
     ].join("\n"),
   },
   {
     status_key: "flow_merge",
-    station: "代码合并",
+    station: "待合并/批量发版",
     handler: { type: "agent", id: "6b120b93-056f-461a-8c0d-ee0b1d1a694f" },
     next_status_key: "done",
     back_status_key: "flow_review",
     confirm_before_advance: true,
     evidence_required: ["gate", "implementation"],
     evidence_format:
-      "gate（checks[]、verdict pass、evidence_hashes[]、timestamp）+ 合并结果证据（type: \"merge\"，含 strategy、commit、source_branch、target_branch、changed_files[]、commands[{cmd, exit_code, stdout_hash, tail}]，或带合并字段的 implementation）；" +
+      "gate（checks[]、verdict pass、evidence_hashes[]、timestamp）+ 合并/PR 结果证据（type: \"merge\"，含 strategy、commit、source_branch、target_branch、pr_url、changed_files[]、commands[{cmd, exit_code, stdout_hash, tail}]，或带合并字段的 implementation）；" +
       EVIDENCE_FORMAT_NOTE,
     manual_gate: false,
     instructions: [
-      "完成代码合并并记录合并结果与影响。",
-      "必须产出 gate 证据（checks[]、verdict、evidence_hashes[]、timestamp）与合并结果证据（type: \"merge\"：strategy、commit、source_branch、target_branch、changed_files[]、commands[{cmd, exit_code, stdout_hash, tail}]；或带 strategy/source_branch/source_commit/target_branch 的 implementation），并提交推送到 pipeline/state 分支证据链，按 squash 策略合并。",
-      "合并证据未写入 pipeline/state 分支时不得推进到 done；完成后 next → done；需退回时 back → flow_review（人工审核）。",
+      "待合并/批量发版：人工验收通过后自动创建 PR 并合入 release 集成分支；凑齐批次后统一合并至 main 并清理已合入分支。",
+      "必须产出 gate 证据（checks[]、verdict、evidence_hashes[]、timestamp）与 PR/合并结果证据（type: \"merge\"：strategy、commit、source_branch、target_branch、pr_url、changed_files[]、commands[{cmd, exit_code, stdout_hash, tail}]；或带 strategy/source_branch/source_commit/target_branch 的 implementation），并提交推送到 pipeline/state 分支证据链，按 squash 策略执行。",
+      "合并证据未写入 pipeline/state 分支时不得推进到 done；完成后 next → done；需退回时 back → flow_review（人工验收）。",
+    ].join("\n"),
+  },
+  {
+    status_key: "flow_blocked",
+    station: "阻塞/需介入",
+    handler: { type: "member", id: "30dc0192-201a-4ca2-8435-622c1fd8ae24" },
+    next_status_key: "station_7",
+    back_status_key: "flow_design",
+    evidence_required: [],
+    evidence_format: "无需证据；异常熔断出口：开发 ↔ AI 代码自审/业务验证 连续失败超过 3 次自动流入，由 XHB 人工介入。",
+    manual_gate: false,
+    instructions: [
+      "阻塞/需介入：异常熔断出口，等待 XHB（member 30dc0192-201a-4ca2-8435-622c1fd8ae24）人工介入，控制循环不再自动推进本 Issue。",
+      "触发条件：AI 在 开发 ↔ AI 代码自审/业务验证 循环连续失败超过 3 次（retries > max_retries，默认 max_retries=3）自动流转至此，防止 Token 无限空转。",
+      "人工处理：确认继续开发 next → station_7（开发中）；需重新设计 back → flow_design（方案设计）。",
     ].join("\n"),
   },
   {
     status_key: "done",
-    station: "完成",
+    station: "已完成",
     handler: { type: "none" },
     evidence_required: [],
     evidence_format: "流程完成，证据链保留在 pipeline/state 分支。",
@@ -218,12 +256,12 @@ export const LINEAR_STATIONS: readonly StationSpec[] = [
   },
   {
     status_key: "cancelled",
-    station: "取消",
+    station: "已取消",
     handler: { type: "none" },
     evidence_required: [],
     evidence_format: "流程取消。",
     manual_gate: false,
-    instructions: "流程取消。",
+    instructions: "流程取消，终态归档。",
   },
 ];
 
@@ -247,6 +285,11 @@ export function backStatusFor(status: string): string | undefined {
   return stationForStatus(status)?.back_status_key;
 }
 
+/** Station a failed gate returns the issue to (rework) instead of opening a fix child. */
+export function reworkStatusFor(status: string): string | undefined {
+  return stationForStatus(status)?.rework_status_key;
+}
+
 export function stationInstructions(status: string): string | undefined {
   return stationForStatus(status)?.instructions;
 }
@@ -261,6 +304,7 @@ export function workflowMapping(): YamlValue {
       ...(station.handler.id ? { handler_id: station.handler.id } : {}),
       ...(station.next_status_key ? { next_status_key: station.next_status_key } : {}),
       ...(station.back_status_key ? { back_status_key: station.back_status_key } : {}),
+      ...(station.rework_status_key ? { rework_status_key: station.rework_status_key } : {}),
       confirm_before_advance: Boolean(station.confirm_before_advance),
       skippable: Boolean(station.skippable),
       manual_gate: station.manual_gate,
@@ -285,7 +329,7 @@ export function workflowMapping(): YamlValue {
     signoff_verification:
       "人工签认须同时满足：作者为 member XHB、评论匹配签认模板且含明确结论（`- 结论：确认` / `- 结论：退回`）、评论不是流水线系统评论（系统标题或 `pipeline:` idempotency key）。",
     manual_gate_wait:
-      "flow_design_review 与 flow_review 均为人工门禁：multica issue wakeup create <issue> --event comment.created --filter-actor-type member --filter-actor-id <member-id>",
+      "flow_design_review 与 flow_review 均为人工门禁：multica issue wakeup create <issue> --event comment.created --filter-actor-type member --filter-actor-id <member-id>；flow_blocked 为阻塞/需介入熔断出口，由 XHB 人工处理。",
   };
 }
 

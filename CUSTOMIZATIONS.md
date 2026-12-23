@@ -1297,20 +1297,23 @@ XHB 明确调研成稿 / 会议纪要与会议总结归调研工作台，文档�
 
 ## server/internal/custom/linearflow + packages/custom-requirements/linear-flow (CUST-17, linear six-stage pipeline)
 
-Independent six-stage linear R&D pipeline seeded next to the unified pipeline:
-`待办 → 方案设计 → 开发 → 业务测试 → 审核 → 代码合并`, plus built-in `done` / `cancelled`.
+Independent linear R&D pipeline seeded next to the unified pipeline:
+`待办 → 方案设计 → 方案确认 → 开发中 → AI 代码自审 → 业务验证 → 人工验收 → 待合并/批量发版`,
+plus `阻塞/需介入` and built-in `done` / `cancelled`.
 Each stage hands off to one fixed handler: agent stages run `FlowDesigner` /
-`FlowDeveloper` / `FlowTester` / `FlowMerger`, review (`flow_review`) is handled by
-the workspace owner (`member`), and entry/terminal columns use the `none` handler.
+`FlowDeveloper` / `FlowReviewer` / `FlowTester` / `FlowMerger`; `方案确认`
+(`flow_design_review`), `人工验收` (`flow_review`) and `阻塞/需介入`
+(`flow_blocked`) are handled by the workspace owner (`member`), and entry/terminal
+columns use the `none` handler.
 Agent stages carry `confirm_before_advance`: their brief and instructions hold the
 issue at the current status after the run, and a person confirms the next stage.
-The stages marked `skippable` (方案设计 / 业务测试 / 审核 in the seed) can be jumped over
+The stages marked `skippable` (方案设计 / 业务验证 / 人工验收 in the seed) can be jumped over
 when confirming the preceding stage; both flags are editable per column in the
-workflow editor. Status keys are `todo`, `flow_design`, `flow_dev`, `stage_4`
-(shared with the unified pipeline's 业务测试 because workspace status names are
-unique), `flow_review`, `flow_merge`, `done`, `cancelled`. The declaration sets
+workflow editor. Status keys are `todo`, `flow_design`, `flow_design_review`, `flow_dev`, `flow_self_review`, `stage_4`
+(shared with the unified pipeline's 业务验证 status because workspace status names are
+unique), `flow_review`, `flow_merge`, `flow_blocked`, `done`, `cancelled`. The declaration sets
 `ReuseNamedStatuses`, so a workspace that already has an active status with the
-same name (for example `开发` under `station_7`) keeps that status and the
+same name (for example `开发中` under `station_7`) keeps that status and the
 declaration's initial/next/back routing is remapped onto the resolved keys
 (`flow_dev` becomes `station_7` on such workspaces).
 

@@ -499,7 +499,7 @@ describe("pipeline engine: init and doctor", () => {
       expect(first.stateBranchChanged).toBe(true);
       const yaml = await readFile(path.join(dir, ".pipeline", "config.yaml"), "utf8");
       expect(yaml).toContain("project: 流水线定制");
-      expect(yaml).toContain("max_retries: 2");
+      expect(yaml).toContain("max_retries: 3");
       expect(await store.readText(config.workflow_file)).toContain("flow_review:");
       expect(await store.readText("runs/run-test/state.json")).toContain('"version": 1');
       expect(await store.readText("runs/index.json")).toContain('"active_run": "run-test"');

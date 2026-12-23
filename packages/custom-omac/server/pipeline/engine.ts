@@ -25,7 +25,7 @@ import {
 } from "./schemas.ts";
 import { spawnRunner } from "./runner.ts";
 import { GitStateBranch, type StateStore, type WriteResult } from "./state-branch.ts";
-import { nextStationAgentForStatus, nextStatusFor, stationForStatus, workflowMappingYaml } from "./workflow.ts";
+import { nextStationAgentForStatus, nextStatusFor, reworkStatusFor, stationForStatus, workflowMappingYaml } from "./workflow.ts";
 
 export class PipelineError extends Error {
   constructor(message: string) {
@@ -919,6 +919,7 @@ export interface AdvanceAction {
     | "wakeup"
     | "dispatch"
     | "escalation"
+    | "blocked"
     | "rework"
     | "fix_created"
     | "dependency_rewired"
@@ -1138,6 +1139,8 @@ async function handleGateVerdict(
     .filter((item) => !item.passed)
     .map((item) => `${item.id}: ${item.detail}`)
     .join("; ");
+  const ownerIssue = state.issues[lineage.node_id] ?? issue;
+  const failedStatus = ownerIssue?.status ?? "";
   if (escalated) {
     const attempts = [
       ...lineage.attempts,
@@ -1155,16 +1158,22 @@ async function handleGateVerdict(
       (item, index) =>
         `${index + 1}. attempt ${item.attempt}: gate ${item.gate_hash.slice(0, 12)} ${item.verdict} - ${item.reason || "见门禁报告"}（证据: ${item.evidence_path ?? "未记录"}${item.fix_node_id ? `；fix 节点: ${item.fix_node_id}` : ""}）`,
     );
+    const blockedStation = stationForStatus("flow_blocked");
     const comment = [
       formatGateComment("门禁未通过：重试超限，升级人工决策", node, gate, evidencePath),
       "",
       `- Retries: ${retries}/${config.max_retries}`,
       `- Reason: ${reason}`,
+      blockedStation
+        ? `- 阻塞工位: flow_blocked（${blockedStation.station}，XHB 人工介入）`
+        : "",
       "- 建议选项：修复后重新提交证据 / 调整范围 / 人工豁免并记录理由",
       "",
       "### 尝试记录",
       ...historyLines,
-    ].join("\n");
+    ]
+      .filter((line, index, lines) => line !== "" || lines[index - 1] !== "")
+      .join("\n");
     const key = `pipeline:${state.run}:${node.node_id}:escalation:${gate.hash}`;
     await multica.issueCommentAdd(node.issue_id, comment, { idempotencyKey: key });
     actions.push({
@@ -1173,6 +1182,61 @@ async function handleGateVerdict(
       issue_id: node.issue_id,
       detail: `retries ${retries} > max_retries ${config.max_retries}: ${reason}`,
     });
+    let nextIssues = state.issues;
+    if (
+      blockedStation?.handler.type === "member" &&
+      blockedStation.handler.id &&
+      ownerIssue &&
+      ownerIssue.status !== "done" &&
+      ownerIssue.status !== "cancelled" &&
+      ownerIssue.status !== "flow_blocked"
+    ) {
+      try {
+        await multica.issueStatus(ownerIssue.id, "flow_blocked", { noStart: true });
+        nextIssues = {
+          ...nextIssues,
+          [ownerIssue.id]: { ...ownerIssue, status: "flow_blocked" },
+        };
+        actions.push({
+          type: "blocked",
+          node_id: node.node_id,
+          issue_id: ownerIssue.id,
+          detail: `${failedStatus} -> flow_blocked`,
+        });
+      } catch (error) {
+        actions.push({
+          type: "status_skipped",
+          node_id: node.node_id,
+          issue_id: ownerIssue.id,
+          detail: `flow_blocked: ${error instanceof Error ? error.message : String(error)}`,
+        });
+      }
+      try {
+        await multica.issueAssign(ownerIssue.id, blockedStation.handler.id, { noStart: true });
+        const latest = nextIssues[ownerIssue.id] ?? ownerIssue;
+        nextIssues = {
+          ...nextIssues,
+          [ownerIssue.id]: {
+            ...latest,
+            assignee_id: blockedStation.handler.id,
+            assignee_type: "member",
+          },
+        };
+        actions.push({
+          type: "blocked",
+          node_id: node.node_id,
+          issue_id: ownerIssue.id,
+          detail: `assigned to member ${blockedStation.handler.id}`,
+        });
+      } catch (error) {
+        actions.push({
+          type: "status_skipped",
+          node_id: node.node_id,
+          issue_id: ownerIssue.id,
+          detail: `assign flow_blocked: ${error instanceof Error ? error.message : String(error)}`,
+        });
+      }
+    }
     const updatedLineage: PipelineNode = {
       ...lineage,
       status: "escalated",
@@ -1197,6 +1261,7 @@ async function handleGateVerdict(
     state = pipelineStateSchema.parse({
       ...state,
       updated_at: now,
+      issues: nextIssues,
       nodes: {
         ...state.nodes,
         [lineage.node_id]: updatedLineage,
@@ -1210,8 +1275,107 @@ async function handleGateVerdict(
     return { state, exitCode: config.escalation_exit_code, changed: true };
   }
 
+  const reworkStatus = reworkStatusFor(failedStatus);
+  if (reworkStatus) {
+    const reworkStation = stationForStatus(reworkStatus);
+    const attempt = {
+      attempt: retries,
+      gate_hash: gate.hash,
+      verdict: "fail" as const,
+      reason,
+      evidence_path: evidencePath,
+      fix_node_id: null,
+      at: now,
+    };
+    const lineageIssueId = ownerIssue?.id ?? node.issue_id;
+    const comment = [
+      formatGateComment(
+        `门禁未通过：打回「${reworkStation?.station ?? reworkStatus}」`,
+        node,
+        gate,
+        evidencePath,
+      ),
+      "",
+      `- Retries: ${retries}/${config.max_retries}`,
+      `- Reason: ${reason}`,
+      `- 打回工位: ${reworkStatus}${reworkStation ? `（${reworkStation.station}）` : ""}`,
+    ].join("\n");
+    const key = `pipeline:${state.run}:${node.node_id}:rework:${gate.hash}`;
+    await multica.issueCommentAdd(lineageIssueId, comment, { idempotencyKey: key });
+    let nextIssues = state.issues;
+    if (
+      ownerIssue &&
+      ownerIssue.status !== reworkStatus &&
+      ownerIssue.status !== "done" &&
+      ownerIssue.status !== "cancelled"
+    ) {
+      try {
+        await multica.issueStatus(lineageIssueId, reworkStatus, { noStart });
+        nextIssues = {
+          ...nextIssues,
+          [lineageIssueId]: { ...ownerIssue, status: reworkStatus },
+        };
+        actions.push({
+          type: "status_changed",
+          node_id: node.node_id,
+          issue_id: lineageIssueId,
+          detail: `${failedStatus} -> ${reworkStatus} (rework)`,
+        });
+      } catch (error) {
+        actions.push({
+          type: "status_skipped",
+          node_id: node.node_id,
+          issue_id: lineageIssueId,
+          detail: `${failedStatus} -> ${reworkStatus}: ${error instanceof Error ? error.message : String(error)}`,
+        });
+      }
+    }
+    // Clearing the target station dispatch record lets the loop hand the
+    // reworked issue back to that station's agent (new run, new evidence).
+    const nextDispatch = { ...state.dispatch };
+    delete nextDispatch[`station:${lineageIssueId}:${reworkStatus}`];
+    const updatedLineage: PipelineNode = {
+      ...lineage,
+      status: "failed",
+      retries,
+      attempts: [...lineage.attempts, attempt],
+      last_gate_hash: gate.hash,
+      last_gate_verdict: "fail",
+      handled_gate_hash: gate.hash,
+      updated_at: now,
+    };
+    const updatedCurrent: PipelineNode =
+      node.node_id === lineage.node_id
+        ? updatedLineage
+        : {
+            ...node,
+            status: "failed",
+            last_gate_hash: gate.hash,
+            last_gate_verdict: "fail",
+            handled_gate_hash: gate.hash,
+            updated_at: now,
+          };
+    actions.push({
+      type: "rework",
+      node_id: node.node_id,
+      issue_id: node.issue_id,
+      detail: `retry ${retries}/${config.max_retries}: back to ${reworkStatus}: ${reason}`,
+    });
+    state = pipelineStateSchema.parse({
+      ...state,
+      updated_at: now,
+      issues: nextIssues,
+      nodes: {
+        ...state.nodes,
+        [lineage.node_id]: updatedLineage,
+        [node.node_id]: updatedCurrent,
+      },
+      dispatch: nextDispatch,
+    });
+    return { state, exitCode: 0, changed: true };
+  }
+
   const rootIssueId = state.root_issue ?? issue?.parent_issue_id ?? undefined;
-  const ownerIssue = state.issues[lineage.node_id] ?? issue;
   const fixStatus = ownerIssue?.status && ownerIssue.status !== "cancelled" && ownerIssue.status !== "done"
     ? ownerIssue.status
     : "todo";

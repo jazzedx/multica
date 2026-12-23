@@ -40,7 +40,7 @@ const MAX_RETRIES = 2;
 const DEFAULT_IMPLEMENTATION_STATION = "station_7";
 const KNOWN_AGENTS: Record<string, string> = {
   "5e885f01-8d0b-40f5-8ac7-5e3e2df19c3d": "DeveloperBot",
-  "b02e3027-cd1a-412b-804e-dafd82fd8825": "ReviewerQA",
+  "b02e3027-cd1a-412b-804e-dafd82fd8825": "FlowReviewer",
   "f44f43c6-5a65-44da-b6b8-9cdcd0cdac68": "LeadArchitect",
 };
 

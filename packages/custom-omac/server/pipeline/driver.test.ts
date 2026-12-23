@@ -298,23 +298,26 @@ describe("flowpilot driver", () => {
       author: "FlowDeveloper",
       commit: "74f0448",
     });
-    const reviewDispatch = await runDriverTick(harness.options);
-    expect(reviewDispatch.exitCode).toBe(0);
-    expect(reviewDispatch.logs.some((log) => log.action === "review_dispatch")).toBe(true);
+    // station_7 (开发中) requires implementation only; the gate advances into
+    // the separate AI 代码自审 station instead of dispatching a reviewer inline.
+    const devGate = await runDriverTick(harness.options);
+    expect(devGate.exitCode).toBe(0);
+    expect(devGate.logs.some((log) => log.action === "gate" && log.result === "pass")).toBe(true);
+    expect(harness.multica.statusCalls.filter((call) => call.id === nodeId).at(-1)).toMatchObject({
+      status: "flow_self_review",
+    });
+
+    // flow_self_review dispatches the station's AI reviewer agent once.
+    const selfReviewDispatch = await runDriverTick(harness.options);
+    expect(selfReviewDispatch.exitCode).toBe(0);
     expect(harness.multica.assignCalls.filter((call) => call.id === nodeId).at(-1)).toMatchObject({
       agentId: REVIEWER_QA_ID,
     });
-    expect(harness.multica.statusCalls.filter((call) => call.id === nodeId).at(-1)).toMatchObject({
-      status: "station_7",
-    });
-
-    // While the reviewer is working the tick is a no-op (no duplicate dispatch/comment/commit).
     const commitsWhileReviewing = harness.store.commits;
     const assignsWhileReviewing = harness.multica.assignCalls.length;
     const commentsWhileReviewing = harness.multica.comments.length;
     const pending = await runDriverTick(harness.options);
     expect(pending.exitCode).toBe(0);
-    expect(pending.runs[0]?.skipped).toBe("review_pending");
     expect(harness.store.commits).toBe(commitsWhileReviewing);
     expect(harness.multica.assignCalls).toHaveLength(assignsWhileReviewing);
     expect(harness.multica.comments).toHaveLength(commentsWhileReviewing);
@@ -324,14 +327,14 @@ describe("flowpilot driver", () => {
       author: "FlowDeveloper",
       verdict: "approve",
     });
-    const devGate = await runDriverTick(harness.options);
-    expect(devGate.exitCode).toBe(0);
-    expect(devGate.logs.some((log) => log.action === "gate" && log.result === "pass")).toBe(true);
+    const selfReviewGate = await runDriverTick(harness.options);
+    expect(selfReviewGate.exitCode).toBe(0);
+    expect(selfReviewGate.logs.some((log) => log.action === "gate" && log.result === "pass")).toBe(true);
     expect(harness.multica.statusCalls.filter((call) => call.id === nodeId).at(-1)).toMatchObject({
       status: "stage_4",
     });
 
-    // stage_4: FlowTester implementation, independent review, then gate reaches flow_review.
+    // stage_4 (业务验证): FlowTester implementation gates into flow_review.
     await runDriverTick(harness.options);
     expect(harness.multica.assignCalls.filter((call) => call.id === nodeId).at(-1)).toMatchObject({
       agentId: FLOW_TESTER_ID,
@@ -339,15 +342,6 @@ describe("flowpilot driver", () => {
     await appendImplementation(harness.deps, runId, nodeId, {
       author: "FlowTester",
       commit: "74f0449",
-    });
-    await runDriverTick(harness.options);
-    expect(harness.multica.assignCalls.filter((call) => call.id === nodeId).at(-1)).toMatchObject({
-      agentId: REVIEWER_QA_ID,
-    });
-    await appendReview(harness.deps, runId, nodeId, {
-      reviewer: "ReviewerQA",
-      author: "FlowTester",
-      verdict: "approve",
     });
     const testGate = await runDriverTick(harness.options);
     expect(testGate.exitCode).toBe(0);
@@ -458,40 +452,47 @@ describe("flowpilot driver", () => {
     expect(harness.multica.assignCalls.filter((call) => call.id === "issue-1")).toHaveLength(2);
   });
 
-  it("requests an independent reviewer when only a self review exists", async () => {
+  it("returns the issue to 开发中 when AI 代码自审 rejects and re-dispatches FlowDeveloper", async () => {
     const harness = makeDriverHarness();
     harness.multica.addIssue(
       makeIssue("issue-2", {
         identifier: "MULT-222",
-        title: "自评审",
-        status: "station_7",
+        title: "AI 自审打回",
+        status: "flow_self_review",
         project_id: LINEAR_PROJECT_ID,
-        assignee_id: FLOW_DEVELOPER_ID,
+        assignee_id: REVIEWER_QA_ID,
         assignee_type: "agent",
       }),
     );
     await startRun(harness.deps, {
       runId: "run-mult-222",
       rootIssue: "issue-2",
-      title: "自评审",
+      title: "AI 自审打回",
     });
+    await syncState(harness.deps, "issue-2", "run-mult-222");
     await appendImplementation(harness.deps, "run-mult-222", "issue-2", {
       author: "FlowDeveloper",
       commit: "74f0447",
     });
     await appendReview(harness.deps, "run-mult-222", "issue-2", {
-      reviewer: "FlowDeveloper",
+      reviewer: "ReviewerQA",
       author: "FlowDeveloper",
-      verdict: "approve",
+      verdict: "reject",
     });
 
-    const tick = await runDriverTick(harness.options);
-    expect(tick.exitCode).toBe(0);
-    expect(tick.logs.some((log) => log.action === "review_dispatch")).toBe(true);
-    expect(harness.multica.assignCalls.filter((call) => call.id === "issue-2")).toEqual([
-      { id: "issue-2", agentId: REVIEWER_QA_ID, options: { noStart: false } },
-    ]);
-    expect(harness.multica.statusCalls).toHaveLength(0);
+    const rejected = await runDriverTick(harness.options);
+    expect(rejected.exitCode).toBe(0);
+    expect(rejected.logs.some((log) => log.action === "gate" && log.result === "fail")).toBe(true);
+    expect(harness.multica.issues.get("issue-2")?.status).toBe("station_7");
+    const after = await loadStateByRun(harness.store, harness.config, "run-mult-222");
+    expect(after?.issues["issue-2"]?.status).toBe("station_7");
+    expect(after?.nodes["issue-2"]?.retries).toBe(1);
+
+    const rework = await runDriverTick(harness.options);
+    expect(rework.exitCode).toBe(0);
+    expect(harness.multica.assignCalls.filter((call) => call.id === "issue-2").at(-1)).toMatchObject({
+      agentId: FLOW_DEVELOPER_ID,
+    });
   });
 
   it("stops at flow_review and idempotently ensures a member wakeup with an explicit agent target", async () => {
@@ -651,6 +652,11 @@ describe("flowpilot driver", () => {
       runs: Array<{ id: string; status: string }>;
     };
     expect(index.runs.find((entry) => entry.id === "run-mult-223")?.status).toBe("escalated");
+    expect(harness.multica.issues.get("issue-3")?.status).toBe("flow_blocked");
+    expect(harness.multica.assignCalls.filter((call) => call.id === "issue-3").at(-1)).toMatchObject({
+      agentId: REVIEW_MEMBER_ID,
+      options: { noStart: true },
+    });
     expect(harness.multica.createCalls).toHaveLength(0);
     const commentsAfterEscalation = harness.multica.comments.length;
     const commitsAfterEscalation = harness.store.commits;
@@ -872,9 +878,9 @@ describe("flowpilot driver", () => {
     const after = await loadStateByRun(harness.store, harness.config, "run-mult-232");
     expect(after?.nodes[fixNodeId]?.status).toBe("passed");
     expect(after?.nodes["root-232"]?.status).toBe("dispatched");
-    expect(after?.issues["root-232"]?.status).toBe("stage_4");
+    expect(after?.issues["root-232"]?.status).toBe("flow_self_review");
     expect(after?.issues["fix-234"]?.status).toBe("done");
-    expect(harness.multica.issues.get("root-232")?.status).toBe("stage_4");
+    expect(harness.multica.issues.get("root-232")?.status).toBe("flow_self_review");
     expect(harness.multica.issues.get("fix-234")?.status).toBe("done");
   });
 });

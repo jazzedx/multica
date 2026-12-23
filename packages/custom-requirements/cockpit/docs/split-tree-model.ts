@@ -62,9 +62,11 @@ const LINEAR_STATUS_KEYS = new Set([
   "flow_design",
   "flow_design_review",
   "station_7",
+  "flow_self_review",
   "stage_4",
   "flow_review",
   "flow_merge",
+  "flow_blocked",
 ]);
 
 const TERMINAL_STATUS_KEYS = new Set(["done", "released", "archived", "cancelled"]);

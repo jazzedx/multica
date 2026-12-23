@@ -37,7 +37,7 @@ describe("pipeline config and YAML codec", () => {
   it("fills defaults for omitted keys and enforces bounds", () => {
     const parsed = parseConfigYaml("project: demo\nworkflow: linear\n");
     expect(parsed.max_parallel).toBe(1);
-    expect(parsed.max_retries).toBe(2);
+    expect(parsed.max_retries).toBe(3);
     expect(parsed.merge_strategy).toBe("squash");
     expect(parsed.escalation_exit_code).toBe(20);
     expect(parsed.gate.rules.schema).toBe(true);
@@ -77,9 +77,11 @@ describe("pipeline config and YAML codec", () => {
       "flow_design",
       "flow_design_review",
       "station_7",
+      "flow_self_review",
       "stage_4",
       "flow_review",
       "flow_merge",
+      "flow_blocked",
       "done",
       "cancelled",
     ]);
@@ -91,7 +93,7 @@ describe("pipeline config and YAML codec", () => {
       manual_gate: true,
     });
     expect(statuses.flow_design_review).toMatchObject({
-      station: "方案设计确认",
+      station: "方案确认",
       handler_type: "member",
       handler_id: "30dc0192-201a-4ca2-8435-622c1fd8ae24",
       next_status_key: "station_7",
@@ -99,6 +101,25 @@ describe("pipeline config and YAML codec", () => {
       skippable: false,
       manual_gate: true,
       evidence_required: ["review", "gate"],
+    });
+    expect(statuses.flow_self_review).toMatchObject({
+      station: "AI 代码自审",
+      handler_type: "agent",
+      next_status_key: "stage_4",
+      back_status_key: "station_7",
+      rework_status_key: "station_7",
+      evidence_required: ["review"],
+    });
+    expect(statuses.flow_blocked).toMatchObject({
+      station: "阻塞/需介入",
+      handler_type: "member",
+      next_status_key: "station_7",
+      manual_gate: false,
+    });
+    expect(statuses.stage_4).toMatchObject({
+      station: "业务验证",
+      next_status_key: "flow_review",
+      evidence_required: ["implementation"],
     });
     expect(statuses.flow_merge).toMatchObject({
       handler_type: "agent",
