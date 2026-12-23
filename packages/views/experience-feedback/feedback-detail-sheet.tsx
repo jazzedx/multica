@@ -182,7 +182,7 @@ export function FeedbackDetailSheet({
   });
 
   const commentMutation = useMutation({
-    mutationFn: () => api.createExperienceFeedbackComment(workspaceId, refId!, comment.trim()),
+    mutationFn: (content: string) => api.createExperienceFeedbackComment(workspaceId, refId!, content),
     onSuccess: async () => {
       setComment("");
       await commentsQuery.refetch();
@@ -598,7 +598,7 @@ export function FeedbackDetailSheet({
                   value={comment}
                   onChange={setComment}
                   pending={commentMutation.isPending}
-                  onSubmit={() => commentMutation.mutate()}
+                  onSubmit={(content) => commentMutation.mutate(content)}
                 />
               ) : null}
             </div>

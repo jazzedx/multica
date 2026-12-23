@@ -104,6 +104,7 @@
     "archive": "Archive",
     "unarchive": "Unarchive",
     "open_doc": "Open doc",
+    "open_feedback": "Open feedback",
     "autopilot_quota_upgrade_action": "Upgrade",
     "autopilot_quota_addon_action": "Buy more runs",
     "autopilot_quota_portal_action": "Manage billing",

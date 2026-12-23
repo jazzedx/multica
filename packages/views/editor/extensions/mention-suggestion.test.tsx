@@ -545,6 +545,21 @@ describe("createMentionSuggestion", () => {
     expect(squads(createMentionSuggestion(qc, { hideSquads: true }))).toEqual([]);
   });
 
+  it("offers people only where other mention kinds have no meaning", () => {
+    const qc = fakeQc({
+      members: [{ user_id: "u1", name: "Alice", role: "member" }],
+      agents: [{ id: "a1", name: "Alice Bot", archived_at: null }],
+      squads: [{ id: "s1", name: "Alice squad", leader_id: "a1", archived_at: null }],
+      projects: [{ id: "p1", title: "Alice project", status: "planned", archived_at: null }],
+    });
+    const items = createMentionSuggestion(qc, { membersOnly: true }).items!(itemArgs("ali")) as MentionItem[];
+
+    expect(items.map((i) => i.type)).toEqual(["member"]);
+    expect(items.map((i) => i.id)).toEqual(["u1"]);
+    expect((createMentionSuggestion(qc, { membersOnly: true }).items!(itemArgs("all")) as MentionItem[]))
+      .not.toContainEqual(expect.objectContaining({ type: "all" }));
+  });
+
   it("matches cached live projects synchronously and leaves archived ones to the server", () => {
     const qc = fakeQc({
       projects: [

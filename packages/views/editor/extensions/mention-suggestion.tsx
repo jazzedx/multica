@@ -137,6 +137,8 @@ interface MentionListProps {
   command: (item: MentionItem) => void;
   /** Chat context picker: fewer server issues, all server matches under "Search". */
   contextSearch?: boolean;
+  /** People-only picker: skips the issue/project server search. */
+  membersOnly?: boolean;
 }
 
 export interface MentionListRef {
@@ -701,7 +703,7 @@ function groupContextItems(items: MentionItem[], query: string): MentionGroup[] 
 // MentionList — the popup rendered inside the editor
 
 export const MentionList = forwardRef<MentionListRef, MentionListProps>(
-  function MentionList({ items, query, command, contextSearch = false }, ref) {
+  function MentionList({ items, query, command, contextSearch = false, membersOnly = false }, ref) {
     const { t } = useT("editor");
     const wsId = getCurrentWsId() ?? "";
     const { colorOf: statusColorOf, iconOf: statusIconOf } = useIssueStatuses(wsId);
@@ -730,7 +732,7 @@ export const MentionList = forwardRef<MentionListRef, MentionListProps>(
     useEffect(() => {
       const q = normalizedQuery;
 
-      if (!q) {
+      if (!q || membersOnly) {
         setRemoteState({ query: "", items: [] });
         setIsSearching(false);
         return;
@@ -811,7 +813,7 @@ export const MentionList = forwardRef<MentionListRef, MentionListProps>(
         clearTimeout(timer);
         controller.abort();
       };
-    }, [contextSearch, normalizedQuery]);
+    }, [contextSearch, membersOnly, normalizedQuery]);
 
     const hasContextGroups = useMemo(
       () =>
@@ -1563,6 +1565,8 @@ interface MentionSuggestionOptions {
   hideGuests?: boolean;
   /** Leave squads out, where a squad cannot be asked (doc discussions). */
   hideSquads?: boolean;
+  /** Offer people only: agents, squads, issues, projects, docs and @all are left out. */
+  membersOnly?: boolean;
 }
 
 export function createMentionSuggestion(
@@ -1596,7 +1600,7 @@ export function createMentionSuggestion(
     const q = query.toLowerCase();
 
     const allItem: MentionItem[] =
-      !guest && ("all members".includes(q) || "all".includes(q))
+      !guest && !options.membersOnly && ("all members".includes(q) || "all".includes(q))
         ? [{ id: "all", label: "All members", type: "all" as const }]
         : [];
 
@@ -1613,6 +1617,7 @@ export function createMentionSuggestion(
       .filter(
         (a) =>
           !guest &&
+          !options.membersOnly &&
           !a.archived_at &&
           (a.name.toLowerCase().includes(q) || matchesPinyinForObject(a, a.name, q)) &&
           canAssignAgentToIssue(a, { userId, role: myRole }).allowed,
@@ -1639,6 +1644,7 @@ export function createMentionSuggestion(
       .filter(
         (s) =>
           !guest &&
+          !options.membersOnly &&
           !options.hideSquads &&
           !s.archived_at &&
           (s.name.toLowerCase().includes(q) || matchesPinyinForObject(s, s.name, q)),
@@ -1662,7 +1668,7 @@ export function createMentionSuggestion(
     const rankedMemberItems = sortUserItemsByRecency(memberItems, recency);
 
     const trimmedQ = q.trim();
-    const issueItems: MentionItem[] = cachedIssues
+    const issueItems: MentionItem[] = options.membersOnly ? [] : cachedIssues
       .filter(
         (i) =>
           !trimmedQ ||
@@ -1691,7 +1697,7 @@ export function createMentionSuggestion(
 
     const cachedProjects =
       qc.getQueryData<ListProjectsResponse>(projectKeys.list(wsId))?.projects ?? [];
-    const projectItems: MentionItem[] = cachedProjects
+    const projectItems: MentionItem[] = options.membersOnly ? [] : cachedProjects
       .filter(
         (p) =>
           !p.archived_at &&
@@ -1712,6 +1718,7 @@ export function createMentionSuggestion(
   }
 
   function withCachedDocs(items: MentionItem[], query: string): MentionItem[] {
+    if (options.membersOnly) return items;
     const wsId = getCurrentWsId();
     if (!wsId || isCurrentUserGuest(wsId)) return items;
     const docTree = qc.getQueryData<DocTree>(docKeys.tree(wsId));
@@ -1760,6 +1767,7 @@ export function createMentionSuggestion(
         query: props.query,
         command: props.command,
         contextSearch: options.mode === "context",
+        membersOnly: options.membersOnly ?? false,
       }),
       onKeyDown: (ref, props) => ref?.onKeyDown(props) ?? false,
     }),
