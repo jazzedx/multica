@@ -117,6 +117,8 @@ function workspaceScoped(slug: string) {
     cockpitResearch: () => `${ws}/cockpit/research`,
     cockpitDocs: () => `${ws}/cockpit/docs`,
     cockpitDev: () => `${ws}/cockpit/dev`,
+    // Pipeline console route (fork): read-only pipeline/state control console.
+    cockpitPipeline: () => `${ws}/cockpit/pipeline`,
     cockpitWorkbench: (workbench: "research" | "docs" | "dev") =>
       `${ws}/cockpit/${encode(workbench)}`,
     // Requirement management ledger (fork, Epic → Feature/Story → dev Issue).

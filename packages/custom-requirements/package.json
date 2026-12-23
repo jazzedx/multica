@@ -21,7 +21,9 @@
     "./stage-artifacts": "./stage-artifacts.ts",
     "./cockpit": "./cockpit/index.ts",
     "./cockpit/workbench-model": "./cockpit/workbench-model.ts",
-    "./management": "./management/index.ts"
+    "./management": "./management/index.ts",
+    "./server/pipeline-console": "./server/pipeline-console/index.ts",
+    "./pipeline-console": "./pipeline-console/index.ts"
   },
   "dependencies": {
     "@multica/core": "workspace:*",

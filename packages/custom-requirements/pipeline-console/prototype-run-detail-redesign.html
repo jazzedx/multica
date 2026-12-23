@@ -1,0 +1,1218 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>设计稿 · 运行详情人工签认改版（MULT-229）</title>
+<!--
+  设计稿原型：运行详情页「待人工签认」布局与入口改造，三种结构变体，底部切换条或 ← / → 切换。
+  示例数据，不写回真实状态分支。
+  变体 A：双栏 + 左列内嵌签认（推荐）
+  变体 B：单栏纵向 + 详情分区
+  变体 C：画布 CTA + 右侧签认抽屉
+-->
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: #f4f7fb; color: #0f172a;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 13px; line-height: 1.5; padding-bottom: 76px;
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  input, textarea { font: inherit; color: inherit; }
+  a { color: inherit; }
+  .app { max-width: 1440px; margin: 0 auto; padding: 20px 24px 0; }
+  .muted { color: #64748b; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+  /* 设计说明条（原型标注，不属于产品界面） */
+  .design-brief {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px;
+    margin-bottom: 14px; padding: 9px 12px; border-radius: 10px;
+    border: 1px dashed #c7d2fe; background: #f5f7ff; color: #3730a3; font-size: 11.5px; line-height: 1.6;
+  }
+  .design-brief b { font-size: 12px; font-weight: 800; color: #312e81; }
+  .design-brief .tradeoff { color: #64748b; }
+
+  /* 页面头 */
+  .back-link { display: inline-flex; align-items: center; gap: 5px; margin-bottom: 10px; font-size: 11.5px; font-weight: 700; color: #4f46e5; }
+  .back-link:hover { color: #4338ca; }
+  .page-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+  h1 { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.3; }
+  .meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+  .page-sub { margin: 8px 0 0; color: #64748b; font-size: 12px; }
+  .head-actions { display: flex; flex-wrap: wrap; gap: 8px; flex: none; }
+
+  /* 按钮与徽标 */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid #e2e8f0; background: #fff; color: #334155; font-size: 12px; font-weight: 700; white-space: nowrap; }
+  .btn:hover:not(:disabled) { background: #f8fafc; }
+  .btn-primary { border-color: #4f46e5; background: #4f46e5; color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: #4338ca; }
+  .btn-primary:disabled { border-color: #c7d2fe; background: #e0e7ff; color: #fff; }
+  .btn-default:disabled { color: #94a3b8; background: #f8fafc; }
+  .btn-ghost { border-color: transparent; background: transparent; color: #4f46e5; }
+  .btn-ghost:hover:not(:disabled) { background: #eef2ff; }
+  .btn-sm { min-height: 28px; padding: 0 9px; font-size: 11px; border-radius: 7px; }
+  .linkbtn { font-size: 11px; font-weight: 700; color: #4f46e5; white-space: nowrap; }
+  .linkbtn:hover { text-decoration: underline; }
+
+  .pill { display: inline-flex; align-items: center; gap: 5px; border-radius: 99px; padding: 2px 8px; font-size: 11px; font-weight: 700; line-height: 1.5; white-space: nowrap; border: 1px solid transparent; }
+  .pill::before { content: ""; width: 6px; height: 6px; border-radius: 99px; background: currentColor; }
+  .pill-amber { background: #fffaeb; color: #b54708; border-color: #fedf89; }
+  .pill-green { background: #ecfdf3; color: #067647; border-color: #abefc6; }
+  .pill-red { background: #fef3f2; color: #b42318; border-color: #fecdca; }
+  .pill-indigo { background: #eef2ff; color: #4f46e5; border-color: #c7d2fe; }
+  .pill-slate { background: #f8fafc; color: #64748b; border-color: #e2e8f0; }
+  .tag { display: inline-flex; align-items: center; border-radius: 6px; padding: 1px 7px; font-size: 10.5px; font-weight: 700; line-height: 1.6; white-space: nowrap; border: 1px solid transparent; }
+  .tag-amber { background: #fffaeb; color: #b54708; border-color: #fedf89; }
+  .tag-green { background: #ecfdf3; color: #067647; border-color: #abefc6; }
+  .tag-red { background: #fef3f2; color: #b42318; border-color: #fecdca; }
+  .tag-slate { background: #f1f5f9; color: #64748b; border-color: #e2e8f0; }
+  .tag-indigo { background: #eef2ff; color: #4f46e5; border-color: #c7d2fe; }
+  .run-tag { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10.5px; background: #eef2f6; color: #64748b; border-radius: 5px; padding: 1px 6px; }
+  .wait { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: #64748b; white-space: nowrap; }
+  .wait::before { content: "◷"; font-size: 11px; color: #94a3b8; }
+
+  /* 面板 */
+  .panel { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
+  .panel-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 12px 14px; border-bottom: 1px solid #eef2f7; }
+  .panel-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 800; color: #0f172a; }
+  .panel-sub { margin-top: 3px; font-size: 11px; line-height: 1.55; color: #64748b; }
+  .stage-chip { border-radius: 6px; background: #eef2ff; padding: 1px 6px; font-size: 10.5px; font-weight: 700; color: #4f46e5; }
+  .panel-body { padding: 14px; }
+
+  /* 顶部提示条 */
+  .banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; padding: 8px 12px; border-radius: 10px; border: 1px solid #f7c77a; background: #fffaeb; color: #b54708; font-size: 12px; }
+  .banner-msg { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+  .banner-msg::before { content: "▲"; font-size: 10px; }
+  .banner-hint { font-size: 11px; font-weight: 600; color: #92400e; }
+  .banner-hint::after { content: " ↓"; }
+  .notice { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 12px; padding: 8px 12px; border-radius: 9px; border: 1px solid #abefc6; background: #ecfdf3; color: #067647; font-size: 12px; }
+  .notice.info { border-color: #c7d7fe; background: #f5f8ff; color: #3538cd; }
+  .notice.amber { border-color: #fedf89; background: #fffaeb; color: #b54708; }
+  .notice-ic { flex: none; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 99px; background: rgba(6, 118, 71, .12); font-size: 10px; font-weight: 800; }
+  .notice.info .notice-ic { background: rgba(53, 56, 205, .12); }
+  .notice.amber .notice-ic { background: rgba(181, 71, 8, .12); }
+
+  /* 步骤条 */
+  .stepper { display: flex; align-items: stretch; gap: 5px; padding: 8px; overflow-x: auto; margin-bottom: 12px; }
+  .step { flex: 1; min-width: 120px; display: flex; align-items: center; gap: 5px; padding: 7px 6px; border: 1px solid #e2e8f0; border-radius: 9px; background: #fff; text-align: left; }
+  .step.done { border-color: #8fd9b2; background: #f6fdf9; }
+  .step.current { border-color: #818cf8; background: #f7f8ff; }
+  .step.wait { border-color: #f7c77a; background: #fffcf5; }
+  .step.fail { border-color: #f7c77a; background: #fffcf5; }
+  .step:hover { filter: brightness(.985); }
+  .step-num { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 99px; font-size: 10.5px; font-weight: 800; background: #f1f5f9; color: #64748b; }
+  .step.done .step-num { background: #16a34a; color: #fff; }
+  .step.current .step-num { background: #4f46e5; color: #fff; }
+  .step.wait .step-num, .step.fail .step-num { background: #d97706; color: #fff; }
+  .step-main { min-width: 0; flex: 1; }
+  .step-name { display: flex; align-items: center; gap: 2px; font-size: 11px; font-weight: 700; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .step-gate { margin-top: 1px; font-size: 10px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .manual-mark { flex: none; border-radius: 4px; background: rgba(255, 255, 255, .7); padding: 0 2px; font-size: 8px; font-weight: 700; color: #b54708; }
+  .step-chevron { flex: none; color: #94a3b8; font-size: 12px; }
+
+  /* 页签 */
+  .tabs-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+  .tabs { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 10px; background: #e9eef6; }
+  .tab { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 7px; font-size: 12px; font-weight: 700; color: #64748b; }
+  .tab.on { background: #fff; color: #0f172a; box-shadow: 0 1px 2px rgba(15, 23, 42, .10); }
+  .tab-count { font-size: 10px; color: #94a3b8; }
+  .tab.on .tab-count { color: #4f46e5; }
+  .run-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .run-chip { border-radius: 6px; background: #eef2f6; padding: 2px 7px; font-size: 10.5px; font-weight: 600; color: #64748b; }
+
+  /* 变体 A：双栏 + 左列内嵌签认 */
+  .layout-a { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 14px; align-items: start; }
+  .col-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .inspector { position: sticky; top: 14px; max-height: calc(100vh - 28px); overflow-y: auto; }
+  .inspector-head { align-items: center; }
+  .inspector-body { padding: 14px; }
+  .node-id-row { display: flex; align-items: center; gap: 6px; font-size: 10.5px; }
+  .detail-title { margin: 6px 0 0; font-size: 13.5px; font-weight: 800; line-height: 1.45; color: #0f172a; }
+  .meta-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 12px; margin: 12px 0 0; }
+  .meta-cell { margin: 0; }
+  .meta-cell dt, .meta-cell dd { margin: 0; }
+  .meta-cell .k { display: block; font-size: 10px; font-weight: 700; letter-spacing: .03em; color: #94a3b8; }
+  .meta-cell .v { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 600; color: #334155; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .meta-cell .v.mono { font-size: 10.5px; font-weight: 500; }
+
+  /* 人工门禁提示卡（检查器顶部） */
+  .gate-callout { margin-top: 12px; padding: 10px 11px; border-radius: 10px; border: 1px solid #f7c77a; background: #fffcf5; }
+  .gate-callout.signed { border-color: #abefc6; background: #f6fdf9; }
+  .gate-callout-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+  .gate-callout-title { margin-top: 7px; font-size: 11.5px; font-weight: 700; line-height: 1.5; color: #92400e; }
+  .gate-callout.signed .gate-callout-title { color: #067647; }
+  .gate-callout-sub { margin-top: 3px; font-size: 10.5px; line-height: 1.55; color: #b54708; }
+  .gate-callout.signed .gate-callout-sub { color: #067647; }
+  .gate-callout-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+  .gate-callout-note { font-size: 10.5px; color: #94a3b8; }
+
+  .sect { margin-top: 14px; }
+  .sect-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; }
+  .sect-title { font-size: 11.5px; font-weight: 800; color: #0f172a; }
+  .sect-meta { font-size: 10.5px; color: #64748b; }
+  .sect-hint { margin: 5px 0 0; font-size: 10.5px; line-height: 1.55; color: #94a3b8; }
+  .ref-list { margin: 7px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+  .ref-item { display: flex; align-items: flex-start; gap: 6px; padding: 4px 7px; border-radius: 6px; background: #f8fafc; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10.5px; line-height: 1.45; color: #334155; overflow-wrap: anywhere; }
+  .ref-item::before { content: ""; flex: none; width: 4px; height: 4px; margin-top: 5px; border-radius: 99px; background: #4f46e5; }
+  .check-list { margin: 7px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 7px; }
+  .check-item { display: flex; align-items: flex-start; gap: 7px; font-size: 11px; }
+  .check-ic { flex: none; width: 14px; height: 14px; display: grid; place-items: center; border-radius: 99px; font-size: 9px; font-weight: 800; }
+  .check-ic.ok { background: #ecfdf3; color: #067647; }
+  .check-ic.pending { background: #f1f5f9; color: #64748b; }
+  .check-item .t { font-weight: 600; color: #334155; }
+  .check-item .d { margin-top: 1px; font-size: 10.5px; line-height: 1.45; color: #64748b; }
+  .gate-report { margin-top: 7px; padding: 9px 10px; border-radius: 9px; border: 1px solid #fecdca; background: #fef3f2; }
+  .gate-report.ok { border-color: #abefc6; background: #ecfdf3; }
+  .gate-report-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; font-size: 11.5px; font-weight: 700; }
+  .gate-report-reason { margin-top: 4px; font-size: 11px; line-height: 1.5; color: #475569; }
+  .empty-note { margin-top: 6px; font-size: 11px; color: #94a3b8; }
+  .inspector-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 14px; padding-top: 10px; border-top: 1px solid #eef2f7; font-size: 10.5px; color: #94a3b8; }
+
+  /* DAG 画布 */
+  .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 10.5px; color: #64748b; }
+  .legend span { display: inline-flex; align-items: center; gap: 4px; }
+  .legend i { width: 7px; height: 7px; border-radius: 99px; display: inline-block; }
+  .dag-canvas { position: relative; min-height: 190px; padding: 16px; background-image: radial-gradient(#e2e8f0 1px, transparent 1px); background-size: 18px 18px; }
+  .node-card { display: flex; flex-direction: column; gap: 6px; width: 280px; max-width: 100%; padding: 10px 12px; border-radius: 11px; border: 1.5px solid #818cf8; background: #f7f8ff; text-align: left; box-shadow: 0 0 0 3px rgba(79, 70, 229, .10); }
+  .node-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .node-key { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10px; color: #64748b; }
+  .node-status { border-radius: 99px; padding: 1px 7px; background: #fffaeb; border: 1px solid #fedf89; font-size: 10px; font-weight: 700; color: #b54708; }
+  .node-title { font-size: 11.5px; font-weight: 700; line-height: 1.45; color: #0f172a; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .node-station { font-size: 10px; color: #64748b; }
+  .dag-foot { display: flex; align-items: center; gap: 6px; padding: 7px 14px; border-top: 1px solid #eef2f7; font-size: 10.5px; color: #94a3b8; }
+  .dag-foot::before { content: "⌘"; font-size: 11px; }
+
+  /* 变体 C：画布撑满视口 + CTA + 抽屉 */
+  .layout-c { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 14px; align-items: start; }
+  .dag-canvas.canvas-tall { display: flex; flex-direction: column; align-items: stretch; min-height: calc(100vh - 340px); }
+  .canvas-cta { margin: auto; width: min(420px, 100%); padding: 18px 20px; border-radius: 14px; border: 1px dashed #f7c77a; background: #fffcf5; text-align: center; box-shadow: 0 8px 24px rgba(15, 23, 42, .05); }
+  .canvas-cta.signed { border-color: #abefc6; background: #f6fdf9; }
+  .cta-pill { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; }
+  .cta-title { margin-top: 10px; font-size: 14px; font-weight: 800; color: #0f172a; }
+  .cta-sub { margin-top: 4px; font-size: 11.5px; line-height: 1.6; color: #64748b; }
+  .canvas-cta .btn { margin-top: 12px; }
+  .cta-note { margin-top: 7px; font-size: 10.5px; color: #94a3b8; }
+  .drawer-backdrop { position: fixed; inset: 0; z-index: 55; background: rgba(15, 23, 42, .28); }
+  .drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 60; width: min(580px, 100vw); background: #f4f7fb; box-shadow: -16px 0 40px rgba(15, 23, 42, .18); display: flex; flex-direction: column; }
+  .drawer-head { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 14px 16px; border-bottom: 1px solid #e2e8f0; background: #fff; }
+  .drawer-title { font-size: 14px; font-weight: 800; color: #0f172a; }
+  .drawer-sub { margin-top: 2px; font-size: 11px; color: #64748b; }
+  .drawer-close { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: #f1f5f9; color: #475569; font-size: 18px; line-height: 1; }
+  .drawer-close:hover { background: #e2e8f0; }
+  .drawer-body { flex: 1; overflow-y: auto; padding: 12px; }
+  .drawer-body .signoff-panel { box-shadow: none; }
+
+  /* 签认面板 */
+  .signoff-panel { overflow: hidden; }
+  .signoff-panel .panel-head { align-items: center; }
+  .signoff-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .signoff-heading { font-size: 14px; font-weight: 800; line-height: 1.45; color: #0f172a; }
+  .signoff-flow { margin: 5px 0 0; font-size: 11.5px; line-height: 1.6; color: #64748b; }
+  .signoff-context { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; padding: 9px 10px; border-radius: 9px; border: 1px solid #eef2f7; background: #fbfcfe; }
+  .ctx-item { display: inline-flex; align-items: baseline; gap: 5px; font-size: 11px; }
+  .ctx-item .k { color: #94a3b8; }
+  .ctx-item .v { font-weight: 600; color: #334155; }
+  .ctx-item .v.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10.5px; font-weight: 500; }
+  .ctx-item .v.link { color: #4f46e5; }
+  .evidence-mini-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-top: 10px; }
+  .evidence-mini { padding: 9px 10px; border-radius: 9px; border: 1px solid #e2e8f0; background: #fff; }
+  .em-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 10.5px; }
+  .em-body { margin-top: 5px; font-size: 11px; line-height: 1.5; color: #475569; }
+  .em-actions { margin-top: 5px; }
+  .gate-conditions { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+  .cond-row { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 9px; border: 1px solid #eef2f7; background: #fff; cursor: pointer; }
+  .cond-row:hover { border-color: #c7d2fe; background: #fbfcff; }
+  .cond-ic { flex: none; display: grid; place-items: center; width: 16px; height: 16px; margin-top: 1px; border-radius: 99px; background: #ecfdf3; color: #067647; font-size: 9px; font-weight: 800; }
+  .cond-main { min-width: 0; flex: 1; }
+  .cond-label { display: block; font-size: 11.5px; font-weight: 700; color: #334155; }
+  .cond-detail { display: block; margin-top: 1px; font-size: 10.5px; line-height: 1.5; color: #64748b; overflow-wrap: anywhere; }
+  .cond-check { flex: none; display: inline-flex; align-items: center; gap: 5px; padding-top: 1px; font-size: 11px; font-weight: 700; color: #475569; cursor: pointer; }
+  .cond-check input, .check-label input { width: 14px; height: 14px; accent-color: #4f46e5; }
+  .skip-row { display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-radius: 9px; background: #f8fafc; font-size: 10.5px; line-height: 1.5; color: #64748b; }
+  .signoff-form { margin-top: 14px; padding-top: 12px; border-top: 1px solid #eef2f7; }
+  .signoff-steps { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; margin-top: 8px; }
+  .sg-step { flex: 1; min-width: 180px; display: flex; align-items: flex-start; gap: 7px; padding: 8px 9px; border-radius: 9px; border: 1px solid #e2e8f0; background: #f8fafc; }
+  .sg-step.on { border-color: #818cf8; background: #f7f8ff; }
+  .sg-step.done { border-color: #abefc6; background: #f6fdf9; }
+  .sg-num { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 99px; background: #e2e8f0; color: #64748b; font-size: 10px; font-weight: 800; }
+  .sg-step.on .sg-num { background: #4f46e5; color: #fff; }
+  .sg-step.done .sg-num { background: #16a34a; color: #fff; }
+  .sg-step b { display: block; font-size: 11px; color: #334155; }
+  .sg-step span.d { display: block; margin-top: 1px; font-size: 10px; line-height: 1.45; color: #64748b; }
+  .sg-arrow { align-self: center; color: #94a3b8; font-size: 12px; }
+  .signoff-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid #eef2f7; font-size: 10.5px; color: #94a3b8; }
+  .signoff-form textarea { width: 100%; min-height: 62px; resize: vertical; padding: 8px 10px; border-radius: 9px; border: 1px solid #e2e8f0; background: #fff; font-size: 12px; color: #0f172a; outline: none; }
+  .signoff-form textarea:focus, .field input:focus { border-color: #818cf8; box-shadow: 0 0 0 3px rgba(79, 70, 229, .12); }
+  .signoff-form textarea::placeholder { color: #94a3b8; }
+  .form-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; margin-top: 10px; }
+  .field { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: #64748b; }
+  .field input { width: 120px; height: 28px; padding: 0 8px; border-radius: 7px; border: 1px solid #e2e8f0; background: #fff; font-size: 11.5px; font-weight: 600; color: #0f172a; outline: none; }
+  .check-label { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: #64748b; cursor: pointer; }
+  .form-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+  .hint { font-size: 10.5px; color: #b54708; }
+  .hint.ok { color: #067647; }
+  .btn-group { display: inline-flex; flex-wrap: wrap; gap: 7px; margin-left: auto; }
+  .confirm-box { margin-top: 10px; padding: 10px 11px; border-radius: 10px; border: 1px solid #c7d2fe; background: #f5f7ff; }
+  .confirm-title { font-size: 11.5px; font-weight: 800; color: #312e81; }
+  .confirm-text { margin-top: 3px; font-size: 11.5px; line-height: 1.6; color: #3730a3; }
+  .confirm-actions { display: flex; justify-content: flex-end; gap: 7px; margin-top: 8px; }
+  .success-box { padding: 18px 16px; text-align: center; }
+  .success-ic { display: grid; place-items: center; width: 34px; height: 34px; margin: 0 auto; border-radius: 99px; background: #ecfdf3; color: #067647; font-size: 16px; font-weight: 800; }
+  .success-box.reject .success-ic { background: #fffaeb; color: #b54708; }
+  .success-title { margin-top: 8px; font-size: 14px; font-weight: 800; color: #0f172a; }
+  .success-sub { margin-top: 4px; font-size: 11.5px; line-height: 1.6; color: #64748b; }
+  .success-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }
+
+  /* 签认后的下一步摘要（变体 A 左列） */
+  .next-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; padding: 12px 14px; }
+  .next-step { padding: 9px 10px; border-radius: 9px; border: 1px solid #eef2f7; background: #fbfcfe; }
+  .next-step .n { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 99px; background: #eef2ff; color: #4f46e5; font-size: 9.5px; font-weight: 800; }
+  .next-step .t { display: block; margin-top: 5px; font-size: 11.5px; font-weight: 700; color: #334155; }
+  .next-step .d { display: block; margin-top: 2px; font-size: 10.5px; line-height: 1.5; color: #64748b; }
+  .record-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px 12px; padding: 12px 14px; }
+  .record-grid .k { display: block; font-size: 10px; font-weight: 700; letter-spacing: .03em; color: #94a3b8; }
+  .record-grid .v { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 600; color: #334155; }
+  .record-meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 9px; border-top: 1px solid #eef2f7; font-size: 10.5px; color: #64748b; }
+
+  /* 变体 B：单栏纵向 */
+  .layout-b { display: flex; flex-direction: column; gap: 14px; }
+  .dag-full .dag-canvas { min-height: 210px; }
+  .signoff-wide { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: 18px; align-items: start; }
+  .signoff-wide .signoff-col-left, .signoff-wide .signoff-col-right { min-width: 0; }
+  .signoff-wide .signoff-col-right .signoff-form { margin-top: 12px; }
+  .signoff-wide .signoff-col-left .evidence-mini-grid { grid-template-columns: 1fr; }
+  .detail-b-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+  .detail-b-grid .ref-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .detail-b-grid .gate-report { margin-top: 0; }
+
+  /* 页签占位内容 */
+  .simple-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  .simple-table th { padding: 7px 10px; border-bottom: 1px solid #eef2f7; background: #fbfcfe; text-align: left; font-size: 10.5px; color: #64748b; }
+  .simple-table td { padding: 9px 10px; border-bottom: 1px solid #eef2f7; color: #334155; }
+  .simple-table tr:last-child td { border-bottom: 0; }
+  .evidence-list { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; }
+  .evidence-row { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 10px 12px; border: 1px solid #eef2f7; border-radius: 10px; background: #fff; }
+  .evidence-row .t { font-size: 12px; font-weight: 700; color: #0f172a; }
+  .evidence-row .d { margin-top: 2px; font-size: 11px; color: #64748b; }
+  .timeline-list { margin: 0; padding: 14px 16px 14px 28px; list-style: none; border-left: 2px solid #e2e8f0; margin-left: 18px; display: flex; flex-direction: column; gap: 12px; }
+  .timeline-list li { position: relative; font-size: 12px; color: #334155; }
+  .timeline-list li::before { content: ""; position: absolute; left: -25px; top: 4px; width: 9px; height: 9px; border-radius: 99px; background: #4f46e5; border: 2px solid #fff; }
+  .timeline-list .m { margin-top: 2px; font-size: 10.5px; color: #94a3b8; }
+
+  /* 设计稿外壳 */
+  .proto-bar { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 99px; background: #0f172a; color: #f8fafc; box-shadow: 0 12px 30px rgba(15, 23, 42, .35); z-index: 70; font-size: 12px; }
+  .proto-bar button { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 99px; background: rgba(255, 255, 255, .10); color: #fff; font-size: 15px; font-weight: 700; }
+  .proto-bar button:hover { background: rgba(255, 255, 255, .2); }
+  .proto-label { display: flex; align-items: baseline; gap: 7px; padding: 0 4px; white-space: nowrap; }
+  .proto-label b { font-size: 12px; background: #4f46e5; border-radius: 5px; padding: 1px 6px; }
+  .proto-label span { color: #cbd5e1; font-size: 11.5px; }
+  .draft-banner { position: fixed; left: 16px; bottom: 18px; z-index: 40; padding: 4px 9px; border-radius: 7px; background: #fff7ed; border: 1px solid #fed7aa; color: #b54708; font-size: 10.5px; font-weight: 700; box-shadow: 0 2px 8px rgba(15, 23, 42, .06); }
+
+  @media (max-width: 1180px) {
+    .layout-a, .layout-c, .detail-b-grid, .signoff-wide { grid-template-columns: 1fr; }
+    .inspector { position: static; max-height: none; }
+    .dag-canvas.canvas-tall { min-height: 360px; }
+    .evidence-mini-grid { grid-template-columns: 1fr; }
+    .detail-b-grid .ref-list { grid-template-columns: 1fr; }
+    .next-steps { grid-template-columns: 1fr; }
+    .record-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .draft-banner { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="app" class="app"></div>
+<div class="draft-banner">设计稿 · 示例数据 · 不写回真实分支</div>
+<div class="proto-bar" id="protoBar">
+  <button type="button" id="prevVariant" aria-label="上一个变体">←</button>
+  <div class="proto-label"><b id="protoKey">A</b><span id="protoName">双栏 + 左列内嵌签认</span></div>
+  <button type="button" id="nextVariant" aria-label="下一个变体">→</button>
+</div>
+<script>
+(function () {
+  "use strict";
+
+  var BRANCH = "pipeline/state";
+
+  var VARIANTS = [
+    { key: "A", name: "双栏 + 左列内嵌签认" },
+    { key: "B", name: "单栏纵向 + 详情分区" },
+    { key: "C", name: "画布 CTA + 右侧签认抽屉" }
+  ];
+
+  var REFS = [
+    "MULT-229#验收标准",
+    "MULT-229#工位要求",
+    "MULT-229:协同工作台调研追问助手聊天框支持选择智能体",
+    "packages/custom-requirements/collab/assistant.ts",
+    "packages/custom-requirements/collab/workbench-effects.ts",
+    "packages/custom-requirements/collab/requirement-workbench.tsx",
+    "packages/custom-requirements/collab/side-panel.tsx",
+    "packages/custom-requirements/cockpit/assistant-picker.tsx",
+    "packages/custom-requirements/cockpit/assistant-picker-model.ts",
+    "server/internal/custom/workbench/async.go",
+    "MULT-164/170:工作台调研助手智能体选择"
+  ];
+
+  var CONDITIONS = [
+    { key: "evidence_schema", label: "证据 Schema", detail: "2 条证据均通过 schema 校验", state: "pass" },
+    { key: "evidence_chain", label: "证据哈希链", detail: "2 / 2 条证据哈希链校验一致", state: "pass" },
+    { key: "required_evidence", label: "必需证据", detail: "已提交 implementation 证据（11 个变更文件）", state: "pass" },
+    { key: "path_allowlist", label: "路径白名单", detail: "11 个变更文件均在允许路径内", state: "pass" },
+    { key: "self_test", label: "自测命令", detail: "3 条自测命令全部通过（exit 0），输出哈希已复核", state: "pass" },
+    { key: "independent_review", label: "独立评审", detail: "规则已关闭，不要求提交", state: "skip" },
+    { key: "ci_status", label: "CI 状态", detail: "CI 无结论，规则跳过", state: "skip" }
+  ];
+
+  var STAGES = [
+    { name: "待办", gate: "G1", detail: "已通过", state: "done" },
+    { name: "方案设计", gate: "G2", detail: "已通过", state: "done" },
+    { name: "方案设计确认", gate: "G3", detail: "待签认", state: "wait", manual: true, key: "signoff" },
+    { name: "开发", gate: "G4", detail: "待开始", state: "pending" },
+    { name: "业务测试", gate: "G5", detail: "待开始", state: "pending" },
+    { name: "人工审核", gate: "G6", detail: "待开始", state: "pending", manual: true, key: "review" },
+    { name: "代码合并", gate: "G7", detail: "待开始", state: "pending" },
+    { name: "完成", gate: "G8", detail: "待开始", state: "pending" }
+  ];
+
+  var PASS_CONDITIONS = CONDITIONS.filter(function (c) { return c.state === "pass"; });
+  var SKIP_CONDITIONS = CONDITIONS.filter(function (c) { return c.state === "skip"; });
+
+  var state = {
+    variant: "A",
+    tab: "dag",
+    confirm: {},
+    actor: "XHB",
+    comment: "",
+    autoAdvance: true,
+    pending: null,
+    outcome: null,
+    notice: null,
+    drawerOpen: false,
+    refsExpanded: false
+  };
+
+  // 设计稿默认把通过项勾上，便于直接看到「通过并签认」可提交状态；取消勾选会回到禁用态。
+  PASS_CONDITIONS.forEach(function (c) { state.confirm[c.key] = true; });
+
+  function esc(value) {
+    return String(value == null ? "" : value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function passCount() {
+    return PASS_CONDITIONS.filter(function (c) { return state.confirm[c.key] === true; }).length;
+  }
+
+  function remainingCount() {
+    return PASS_CONDITIONS.length - passCount();
+  }
+
+  function briefHTML() {
+    var map = {
+      A: {
+        title: "A · 双栏 + 左列内嵌签认（推荐）",
+        text: "当前只有 1 项可操作待办：顶部横幅只负责提示并「定位到待办」，不直接提交；左列签认面板内按两步引导：先逐项核对 5 项，再「通过并签认」并做最后确认。步骤条与节点详情只展示状态，不重复放按钮。",
+        tradeoff: "取舍：待签认时左列变长；签认完成后表单收起为结果摘要与后续流程。"
+      },
+      B: {
+        title: "B · 单栏纵向 + 详情分区",
+        text: "DAG 占满整行，签认表单与节点详情在下方分区展示，彻底消除左右列高度差；同样只保留顶部横幅「定位到待办」一个入口，签认面板内按两步引导。",
+        tradeoff: "取舍：查看节点详情需要向下滚动，失去画布与详情并排对照。"
+      },
+      C: {
+        title: "C · 画布 CTA + 右侧签认抽屉",
+        text: "保留左右分栏：画布撑满视口，画布中央只放一个「打开签认面板」入口；点击后在右侧抽屉按两步完成签认，顶部横幅只提示当前待办，不重复放按钮。",
+        tradeoff: "取舍：签认时抽屉遮挡部分画布；需要新增抽屉容器与焦点管理。"
+      }
+    };
+    var b = map[state.variant];
+    return (
+      '<div class="design-brief">' +
+        "<b>" + esc(b.title) + "</b>" +
+        "<span>" + esc(b.text) + "</span>" +
+        '<span class="tradeoff">' + esc(b.tradeoff) + "</span>" +
+      "</div>"
+    );
+  }
+
+  function noticeHTML() {
+    if (!state.notice) return "";
+    var tone = state.notice.tone === "info" ? " info" : state.notice.tone === "amber" ? " amber" : "";
+    var ic = state.notice.tone === "info" ? "i" : state.notice.tone === "amber" ? "!" : "✓";
+    return '<div class="notice' + tone + '" role="status"><span class="notice-ic">' + ic + "</span><span>" + esc(state.notice.text) + "</span></div>";
+  }
+
+  function headerHTML() {
+    return (
+      '<button type="button" class="back-link" data-action="back">← 返回运行总览</button>' +
+      '<div class="page-head">' +
+        "<div>" +
+          "<h1>协同工作台「调研追问助手」聊天框支持选择智能体（复用工作台助手智能体选择器）</h1>" +
+          '<div class="meta-row">' +
+            '<span class="pill pill-amber">待我确认</span>' +
+            '<span class="run-tag">MULT-229</span>' +
+            '<span class="run-tag">pipeline-state</span>' +
+            '<span class="run-tag">pipeline/flow-MULT-229</span>' +
+          "</div>" +
+          '<div class="page-sub">发起人 XHB · 开始 12-22 06:39 · 已运行 6m · 合并策略 squash · 验收/契约条目 11</div>' +
+        "</div>" +
+        '<div class="head-actions">' +
+          '<button type="button" class="btn" data-action="refresh">刷新对账</button>' +
+          '<button type="button" class="btn" data-action="trace">查看追溯链</button>' +
+        "</div>" +
+      "</div>"
+    );
+  }
+
+  function bannerHTML() {
+    if (state.outcome) return "";
+    var isDrawer = state.variant === "C";
+    var button = isDrawer
+      ? '<span class="banner-hint">在下方画布中央打开签认面板</span>'
+      : '<button type="button" class="btn btn-primary btn-sm" data-action="focus-signoff">定位到待办 ↓</button>';
+    return (
+      '<div class="banner">' +
+        '<span class="banner-msg">当前待办 1 项：G3 方案设计确认 等待人工签认（已核对 ' + passCount() + " / " + PASS_CONDITIONS.length + "）</span>" +
+        button +
+      "</div>"
+    );
+  }
+
+  function stageState(stage) {
+    if (!state.outcome) return stage.state;
+    if (stage.key === "signoff") {
+      return state.outcome === "approve" ? "done" : "fail";
+    }
+    if (state.outcome === "approve") {
+      if (stage.gate === "G4") return "current";
+      return stage.state;
+    }
+    if (state.outcome === "reject") {
+      if (stage.gate === "G2") return "current";
+      return stage.state;
+    }
+    return stage.state;
+  }
+
+  function stageDetail(stage, st) {
+    if (stage.key === "signoff" && state.outcome === "approve") return "已签认";
+    if (stage.key === "signoff" && state.outcome === "reject") return "已退回";
+    if (stage.gate === "G4" && state.outcome === "approve") return "进行中";
+    if (stage.gate === "G2" && state.outcome === "reject") return "需修订";
+    return stage.detail;
+  }
+
+  function stepperHTML() {
+    return (
+      '<div class="stepper" role="list" aria-label="运行阶段">' +
+        STAGES.map(function (stage, index) {
+          var st = stageState(stage);
+          var num = st === "done" ? "✓" : st === "fail" ? "×" : String(index + 1);
+          var title = stage.name + " · " + stage.gate + " " + stageDetail(stage, st) + (stage.key === "review" ? "（后续人工门禁，到达后才需要处理）" : "");
+          return (
+            '<div role="listitem" class="step ' + st + '" title="' + esc(title) + '">' +
+              '<span class="step-num">' + num + "</span>" +
+              '<span class="step-main">' +
+                '<span class="step-name">' + esc(stage.name) + (stage.manual ? '<span class="manual-mark">人工</span>' : "") + "</span>" +
+                '<span class="step-gate">' + esc(stage.gate + " " + stageDetail(stage, st)) + "</span>" +
+              "</span>" +
+            "</div>"
+          );
+        }).join("") +
+      "</div>"
+    );
+  }
+
+  function tabsHTML() {
+    var tabs = [
+      { key: "dag", label: "任务图", count: 1 },
+      { key: "nodes", label: "节点列表", count: 1 },
+      { key: "evidence", label: "证据与门禁", count: 2 },
+      { key: "timeline", label: "时间线", count: 4 }
+    ];
+    return (
+      '<div class="tabs-row">' +
+        '<div class="tabs" role="tablist" aria-label="运行视图">' +
+          tabs.map(function (t) {
+            return '<button type="button" role="tab" aria-selected="' + (state.tab === t.key) + '" class="tab ' + (state.tab === t.key ? "on" : "") + '" data-action="tab" data-key="' + t.key + '">' + esc(t.label) + '<span class="tab-count">' + t.count + "</span></button>";
+          }).join("") +
+        "</div>" +
+        '<div class="run-chips"><span class="run-chip">节点 0 / 1</span><span class="run-chip">返工 0</span></div>' +
+      "</div>"
+    );
+  }
+
+  function dagPanelHTML(extraClass) {
+    var tall = state.variant === "C" && state.tab === "dag";
+    return (
+      '<section class="panel dag-panel ' + (extraClass || "") + '">' +
+        '<div class="panel-head">' +
+          "<div>" +
+            '<div class="panel-title">任务图 DAG <span class="stage-chip">' + (state.outcome === "approve" ? "开发" : state.outcome === "reject" ? "方案设计" : "方案设计确认") + "</span></div>" +
+            '<div class="panel-sub">节点由控制循环幂等派发为 Multica 子 Issue；实线为依赖，橙色虚线为返工链。</div>' +
+          "</div>" +
+          '<div class="legend">' +
+            '<span><i style="background:#41c98a"></i>已完成</span>' +
+            '<span><i style="background:#6366f1"></i>进行中</span>' +
+            '<span><i style="background:#f59e0b"></i>返工/待修复</span>' +
+            '<span><i style="background:#d0d5dd"></i>待开始</span>' +
+          "</div>" +
+        "</div>" +
+        '<div class="dag-canvas' + (tall ? " canvas-tall" : "") + '">' +
+          '<button type="button" class="node-card" data-action="select-node" aria-pressed="true">' +
+            '<span class="node-top">' +
+              '<span class="node-key">MULT-229</span>' +
+              '<span class="node-status">' + (state.outcome === "approve" ? "已签认" : state.outcome === "reject" ? "已退回" : "待签认") + "</span>" +
+            "</span>" +
+            '<span class="node-title">协同工作台「调研追问助手」聊天框支持选择智能体（复用工作台助手智能体选择器）</span>' +
+            '<span class="node-station">方案设计确认</span>' +
+          "</button>" +
+          (tall ? canvasCtaHTML() : "") +
+        "</div>" +
+        '<div class="dag-foot">点击节点查看契约、证据与门禁报告 · 状态分支 revision 3d4a7a9</div>' +
+      "</section>"
+    );
+  }
+
+  function canvasCtaHTML() {
+    if (state.outcome === "approve") {
+      return (
+        '<div class="canvas-cta signed">' +
+          '<div class="cta-pill"><span class="pill pill-green">已通过签认</span><span class="tag tag-green">G3 方案设计确认</span></div>' +
+          '<div class="cta-title">流程已流转到 开发（G4）</div>' +
+          '<div class="cta-sub">签认记录已写入 ' + esc(BRANCH) + "，控制循环将恢复推进。</div>" +
+        "</div>"
+      );
+    }
+    if (state.outcome === "reject") {
+      return (
+        '<div class="canvas-cta">' +
+          '<div class="cta-pill"><span class="pill pill-amber">已退回修改</span><span class="tag tag-amber">G3 方案设计确认</span></div>' +
+          '<div class="cta-title">已退回 方案设计（G2）</div>' +
+          '<div class="cta-sub">等待方案修订后重新提交 G3 签认。</div>' +
+        "</div>"
+      );
+    }
+    return (
+      '<div class="canvas-cta">' +
+        '<div class="cta-pill"><span class="pill pill-amber">当前待办</span><span class="tag tag-amber">G3 方案设计确认</span></div>' +
+        '<div class="cta-title">当前运行停在人工门禁</div>' +
+        '<div class="cta-sub">已核对 ' + passCount() + " / " + PASS_CONDITIONS.length + " 项 · 通过后自动进入 开发（station_7）</div>" +
+        '<button type="button" class="btn btn-primary" data-action="open-drawer">打开签认面板</button>' +
+        '<div class="cta-note">在右侧抽屉按两步完成，无需离开当前运行</div>' +
+      "</div>"
+    );
+  }
+
+  function manualGateCalloutHTML() {
+    if (state.outcome === "approve") {
+      return (
+        '<div class="gate-callout signed">' +
+          '<div class="gate-callout-top"><span class="pill pill-green">已通过签认</span><span class="tag tag-green">G3 方案设计确认</span></div>' +
+          '<div class="gate-callout-title">签认记录已写入 ' + esc(BRANCH) + "</div>" +
+          '<div class="gate-callout-sub">MULT-229 已流转至 开发（station_7），控制循环将恢复推进。</div>' +
+        "</div>"
+      );
+    }
+    if (state.outcome === "reject") {
+      return (
+        '<div class="gate-callout">' +
+          '<div class="gate-callout-top"><span class="pill pill-amber">已退回修改</span><span class="tag tag-amber">G3 方案设计确认</span></div>' +
+          '<div class="gate-callout-title">MULT-229 已退回 方案设计（flow_design）</div>' +
+          '<div class="gate-callout-sub">等待方案修订后重新进入 G3 签认。</div>' +
+        "</div>"
+      );
+    }
+    var entryNote = state.variant === "A"
+      ? "签认入口在左侧「人工签认」面板"
+      : state.variant === "B"
+        ? "签认入口在下方「人工签认」面板"
+        : "签认入口在画布中央的「打开签认面板」按钮";
+    return (
+      '<div class="gate-callout">' +
+        '<div class="gate-callout-top"><span class="pill pill-amber">当前待办</span><span class="tag tag-amber">G3 方案设计确认</span></div>' +
+        '<div class="gate-callout-title">等待人工签认后自动进入 开发（station_7）</div>' +
+        '<div class="gate-callout-sub">已等待 6 分钟 · 已核对 ' + passCount() + " / " + PASS_CONDITIONS.length + " 项 · 退回目标 方案设计（flow_design）</div>" +
+        '<div class="gate-callout-actions"><span class="gate-callout-note">' + esc(entryNote) + "</span></div>" +
+      "</div>"
+    );
+  }
+
+  function metaGridHTML() {
+    var rows = [
+      ["所属工位", "方案设计确认"],
+      ["尝试", "0 / 2"],
+      ["负责人", "30dc0192-201a-4ca2-843…", true],
+      ["关联 Issue", "MULT-229"],
+      ["PR / 合并提交", "—"],
+      ["最近更新", "12-22 06:45"]
+    ];
+    return (
+      '<dl class="meta-grid">' +
+        rows.map(function (row) {
+          return '<div class="meta-cell"><dt class="k">' + esc(row[0]) + '</dt><dd class="v' + (row[2] ? " mono" : "") + '">' + esc(row[1]) + "</dd></div>";
+        }).join("") +
+      "</dl>"
+    );
+  }
+
+  function refsListHTML(limit) {
+    var list = limit ? REFS.slice(0, limit) : REFS;
+    return '<ul class="ref-list">' + list.map(function (ref) { return '<li class="ref-item">' + esc(ref) + "</li>"; }).join("") + "</ul>";
+  }
+
+  function evidenceChecksHTML() {
+    var rows = [
+      { ok: true, label: "证据完整性", detail: "2 条证据哈希链一致，必需证据齐全" },
+      { ok: true, label: "实现变更", detail: "11 个变更文件，3 条自测命令全部通过" },
+      { ok: null, label: "独立评审", detail: "规则已关闭，不要求提交" }
+    ];
+    return (
+      '<ul class="check-list">' +
+        rows.map(function (row) {
+          return (
+            '<li class="check-item">' +
+              '<span class="check-ic ' + (row.ok === true ? "ok" : "pending") + '">' + (row.ok === true ? "✓" : "·") + "</span>" +
+              '<span><span class="t">' + esc(row.label) + '</span><span class="d">' + esc(row.detail) + "</span></span>" +
+            "</li>"
+          );
+        }).join("") +
+      "</ul>"
+    );
+  }
+
+  function gateReportHTML() {
+    var ok = state.outcome === "approve";
+    return (
+      '<div class="gate-report' + (ok ? " ok" : "") + '">' +
+        '<div class="gate-report-top"><span class="pill ' + (ok ? "pill-green" : "pill-amber") + '">' + (ok ? "签认通过" : "等待签认") + '</span><span class="mono muted">通过 5 / 7</span></div>' +
+        '<div class="gate-report-reason">' + (ok ? "签认人 XHB 已通过 G3 方案设计确认，目标状态 station_7（开发）。" : "自动检查 5 项通过、2 项跳过；等待人工签认后流转到 station_7（开发）。") + "</div>" +
+      "</div>"
+    );
+  }
+
+  function inspectorHTML() {
+    var statusPill = state.outcome === "approve"
+      ? '<span class="pill pill-green">已签认</span>'
+      : state.outcome === "reject"
+        ? '<span class="pill pill-amber">已退回</span>'
+        : '<span class="pill pill-amber">待签认</span>';
+    return (
+      '<aside class="panel inspector" aria-label="节点详情">' +
+        '<div class="panel-head inspector-head"><div class="panel-title">节点详情</div>' + statusPill + "</div>" +
+        '<div class="inspector-body">' +
+          '<div class="node-id-row"><span class="run-tag">MULT-229</span><span class="muted">任务节点</span></div>' +
+          '<div class="detail-title">协同工作台「调研追问助手」聊天框支持选择智能体（复用工作台助手智能体选择器）</div>' +
+          metaGridHTML() +
+          manualGateCalloutHTML() +
+          '<section class="sect">' +
+            '<div class="sect-head"><span class="sect-title">验收条目</span>' +
+              '<button type="button" class="linkbtn" data-action="toggle-refs">' + (state.refsExpanded ? "收起" : "展开其余 " + (REFS.length - 4) + " 项") + "</button>" +
+            "</div>" +
+            refsListHTML(state.refsExpanded ? 0 : 4) +
+          "</section>" +
+          '<section class="sect"><div class="sect-title">证据校验</div>' + evidenceChecksHTML() + "</section>" +
+          '<section class="sect"><div class="sect-title">门禁报告</div>' + gateReportHTML() + "</section>" +
+          '<section class="sect"><div class="sect-title">发现项</div><div class="empty-note">暂无发现项</div></section>' +
+          '<div class="inspector-foot"><span>2 条证据</span><button type="button" class="btn btn-ghost btn-sm" data-action="tab" data-key="evidence">查看证据与门禁 →</button></div>' +
+        "</div>" +
+      "</aside>"
+    );
+  }
+
+  function conditionsHTML() {
+    return (
+      '<div class="gate-conditions">' +
+        PASS_CONDITIONS.map(function (c) {
+          var checked = state.confirm[c.key] === true;
+          return (
+            '<label class="cond-row">' +
+              '<span class="cond-ic">✓</span>' +
+              '<span class="cond-main"><span class="cond-label">' + esc(c.label) + '</span><span class="cond-detail">' + esc(c.detail) + "</span></span>" +
+              '<span class="cond-check"><input type="checkbox" data-change="check" data-key="' + esc(c.key) + '"' + (checked ? " checked" : "") + "> 已核对</span>" +
+            "</label>"
+          );
+        }).join("") +
+        (SKIP_CONDITIONS.length > 0
+          ? '<div class="skip-row">⊘ 已跳过 ' + SKIP_CONDITIONS.length + " 项规则：" + esc(SKIP_CONDITIONS.map(function (c) { return c.label; }).join("、")) + "（不阻塞签认）</div>"
+          : "") +
+      "</div>"
+    );
+  }
+
+  function signoffBodyHTML() {
+    var done = passCount();
+    var remaining = remainingCount();
+    var hasActor = state.actor.trim().length > 0;
+    var canApprove = hasActor && remaining === 0;
+    var canReject = hasActor;
+    var hint = !hasActor
+      ? "填写签认人后可提交"
+      : remaining > 0
+        ? "还需核对 " + remaining + " 项门禁条件"
+        : "已核对全部条件，可提交签认";
+    var hintClass = hasActor && remaining === 0 ? "hint ok" : "hint";
+    var confirmText = state.pending === "reject"
+      ? "确认退回修改「G3 方案设计确认」？将写入状态分支 " + BRANCH + "，并把 MULT-229 退回 方案设计（flow_design）。"
+      : "确认通过签认「G3 方案设计确认」？将写入状态分支 " + BRANCH + "，并把 MULT-229 流转至 开发（station_7）。";
+    return (
+      '<div class="signoff-context">' +
+        '<span class="ctx-item"><span class="k">Issue</span><span class="v link">MULT-229</span></span>' +
+        '<span class="ctx-item"><span class="k">工位</span><span class="v">方案设计确认</span></span>' +
+        '<span class="ctx-item"><span class="k">负责人</span><span class="v mono">FlowDesigner（Agent）</span></span>' +
+        '<span class="ctx-item"><span class="k">验收条款</span><span class="v">11 项</span></span>' +
+      "</div>" +
+      '<div class="evidence-mini-grid">' +
+        '<div class="evidence-mini">' +
+          '<div class="em-top"><span class="tag tag-green">实现证据</span><span class="muted">FlowDesigner · 11 个变更文件</span></div>' +
+          '<div class="em-body">提交 3d4a7a9 · 3 条命令全部通过 · 哈希链一致</div>' +
+          '<div class="em-actions"><button type="button" class="linkbtn" data-action="open-artifact">查看产物 / 变更文件 ↗</button></div>' +
+        "</div>" +
+        '<div class="evidence-mini">' +
+          '<div class="em-top"><span class="tag tag-slate">独立评审</span><span class="muted">规则已关闭</span></div>' +
+          '<div class="em-body">该门禁不要求独立评审证据，不阻塞签认。</div>' +
+        "</div>" +
+      "</div>" +
+      '<div class="sect">' +
+        '<div class="sect-head"><span class="sect-title">门禁校验与签认</span><span class="sect-meta">已核对 ' + done + " / " + PASS_CONDITIONS.length + " 项 · 已跳过 " + SKIP_CONDITIONS.length + " 项规则</span></div>" +
+        '<div class="signoff-steps">' +
+          '<div class="sg-step ' + (remaining === 0 ? "done" : "on") + '"><span class="sg-num">' + (remaining === 0 ? "✓" : "1") + '</span><div><b>逐项核对门禁条件</b><span class="d">点击整行勾选「已核对」· 已核对 ' + done + " / " + PASS_CONDITIONS.length + " 项</span></div></div>" +
+          '<span class="sg-arrow">→</span>' +
+          '<div class="sg-step ' + (remaining === 0 ? "on" : "") + '"><span class="sg-num">2</span><div><b>提交签认</b><span class="d">' + (remaining === 0 ? "已全部核对，点击「通过并签认」并做最后确认" : "全部核对后「通过并签认」才可点击") + "</span></div></div>" +
+        "</div>" +
+        '<p class="sect-hint">系统自检结果只读；绿色通过项需签认人逐项勾选「已核对」，全部核对后才能通过签认。</p>' +
+        conditionsHTML() +
+      "</div>" +
+      '<div class="signoff-form">' +
+        '<textarea data-input="comment" rows="2" placeholder="补充签认意见（可选）。通过后自动进入 开发（station_7）…" aria-label="签认意见">' + esc(state.comment) + "</textarea>" +
+        '<div class="form-row">' +
+          '<label class="field"><span>签认人</span><input type="text" data-input="actor" value="' + esc(state.actor) + '" placeholder="填写签认人" /></label>' +
+          '<label class="check-label"><input type="checkbox" data-change="auto"' + (state.autoAdvance ? " checked" : "") + "> 签认后自动流转至 开发（station_7）</label>" +
+        "</div>" +
+        (state.pending
+          ? '<div class="confirm-box"><div class="confirm-title">最后确认</div><div class="confirm-text">' + esc(confirmText) + '</div><div class="confirm-actions"><button type="button" class="btn btn-sm" data-action="cancel-confirm">返回修改</button><button type="button" class="btn btn-primary btn-sm" data-action="confirm-submit">' + (state.pending === "reject" ? "确认退回修改" : "确认通过签认") + "</button></div></div>"
+          : '<div class="form-actions">' +
+              '<span class="' + hintClass + '">' + esc(hint) + "</span>" +
+              '<div class="btn-group">' +
+                '<button type="button" class="btn btn-default" data-action="reject"' + (canReject ? "" : " disabled") + ">退回修改</button>" +
+                '<button type="button" class="btn btn-primary" data-action="approve"' + (canApprove ? "" : " disabled") + ">✓ 通过并签认</button>" +
+              "</div>" +
+            "</div>") +
+      "</div>"
+    );
+  }
+
+  function successHTML() {
+    var reject = state.outcome === "reject";
+    return (
+      '<section class="panel signoff-panel" id="signoffPanel">' +
+        '<div class="success-box' + (reject ? " reject" : "") + '">' +
+          '<div class="success-ic">' + (reject ? "↩" : "✓") + "</div>" +
+          '<div class="success-title">' + (reject ? "已退回修改 · G3 方案设计确认" : "已通过签认 · G3 方案设计确认") + "</div>" +
+          '<div class="success-sub">' + (reject
+            ? "MULT-229 已退回 方案设计（flow_design），等待修订后重新提交签认。"
+            : "MULT-229 已流转至 开发（station_7），签认记录已写入状态分支 " + esc(BRANCH) + "，控制循环将恢复推进。") + "</div>" +
+          '<div class="success-actions">' +
+            '<button type="button" class="btn btn-sm" data-action="reset-demo">重置演示</button>' +
+            '<button type="button" class="btn btn-ghost btn-sm" data-action="open-inbox">在待我确认中查看记录 ↗</button>' +
+          "</div>" +
+        "</div>" +
+      "</section>"
+    );
+  }
+
+  function signoffHTML(mode) {
+    if (state.outcome) return successHTML();
+    var header =
+      '<div class="panel-head">' +
+        '<div class="signoff-title-row">' +
+          '<span class="pill pill-amber">当前待办 · 人工签认</span>' +
+          '<span class="tag tag-amber">G3 方案设计确认</span>' +
+          '<span class="run-tag">MULT-229</span>' +
+          '<span class="wait">已等待 6 分钟</span>' +
+        "</div>" +
+      "</div>";
+    var headBlock =
+      '<div class="signoff-heading">协同工作台「调研追问助手」聊天框支持选择智能体（复用工作台助手智能体选择器）</div>' +
+      '<div class="signoff-flow">门禁 G3 方案设计确认 等待人工签认；当前状态 flow_design_review → station_7（开发）；退回 → flow_design（方案设计）。</div>';
+    var foot =
+      '<div class="signoff-foot"><span>需要查看完整上下文或历史签认？</span>' +
+        '<button type="button" class="linkbtn" data-action="open-inbox">在待我确认中打开 ↗</button>' +
+      "</div>";
+    if (mode === "wide") {
+      return (
+        '<section class="panel signoff-panel" id="signoffPanel">' + header +
+          '<div class="panel-body signoff-wide">' +
+            '<div class="signoff-col-left">' + headBlock + signoffBodyHTML() + foot + "</div>" +
+            '<div class="signoff-col-right">' +
+              '<div class="sect" style="margin-top:0"><div class="sect-title">签认流程</div><p class="sect-hint">通过后写入状态分支并自动流转至 开发（station_7）；退回则回到 方案设计（flow_design）。签认意见与逐项核对结果会一并写入决策记录与 Issue 评论。</p></div>' +
+              '<div class="sect"><div class="sect-title">验收条目（11 项）</div>' + refsListHTML(0) + "</div>" +
+            "</div>" +
+          "</div>" +
+        "</section>"
+      );
+    }
+    return (
+      '<section class="panel signoff-panel" id="signoffPanel">' + header +
+        '<div class="panel-body">' + headBlock + signoffBodyHTML() + foot + "</div>" +
+      "</section>"
+    );
+  }
+
+  function nodeDetailPanelB() {
+    return (
+      '<div class="detail-b-grid">' +
+        '<section class="panel">' +
+          '<div class="panel-head"><div class="panel-title">节点详情</div>' + (state.outcome === "approve" ? '<span class="pill pill-green">已签认</span>' : state.outcome === "reject" ? '<span class="pill pill-amber">已退回</span>' : '<span class="pill pill-amber">待签认</span>') + "</div>" +
+          '<div class="panel-body">' +
+            '<div class="node-id-row"><span class="run-tag">MULT-229</span><span class="muted">任务节点</span></div>' +
+            '<div class="detail-title">协同工作台「调研追问助手」聊天框支持选择智能体（复用工作台助手智能体选择器）</div>' +
+            metaGridHTML() +
+            manualGateCalloutHTML() +
+            '<section class="sect"><div class="sect-head"><span class="sect-title">验收条目</span><span class="sect-meta">共 11 项</span></div>' + refsListHTML(0) + "</section>" +
+          "</div>" +
+        "</section>" +
+        '<section class="panel">' +
+          '<div class="panel-head"><div class="panel-title">证据校验与门禁报告</div></div>' +
+          '<div class="panel-body">' +
+            '<section class="sect" style="margin-top:0"><div class="sect-title">证据校验</div>' + evidenceChecksHTML() + "</section>" +
+            '<section class="sect"><div class="sect-title">门禁报告</div>' + gateReportHTML() + "</section>" +
+            '<section class="sect"><div class="sect-title">发现项</div><div class="empty-note">暂无发现项</div></section>' +
+            '<div class="inspector-foot"><span>2 条证据</span><button type="button" class="btn btn-ghost btn-sm" data-action="tab" data-key="evidence">查看证据与门禁 →</button></div>' +
+          "</div>" +
+        "</section>" +
+      "</div>"
+    );
+  }
+
+  function otherTabHTML() {
+    if (state.tab === "nodes") {
+      return (
+        '<section class="panel" style="overflow:hidden">' +
+          '<div class="panel-head"><div class="panel-title">节点列表</div></div>' +
+          '<table class="simple-table"><thead><tr><th>节点</th><th>工位</th><th>负责人</th><th>尝试</th><th>状态</th><th>更新</th></tr></thead>' +
+            "<tbody><tr><td>MULT-229 协同工作台「调研追问助手」聊天框支持选择智能体</td><td>方案设计确认</td><td>FlowDesigner（Agent）</td><td>0 / 2</td><td>" + (state.outcome === "approve" ? "已签认" : state.outcome === "reject" ? "已退回" : "待签认") + "</td><td>12-22 06:45</td></tr></tbody>" +
+          "</table>" +
+        "</section>"
+      );
+    }
+    if (state.tab === "evidence") {
+      return (
+        '<section class="panel" style="overflow:hidden">' +
+          '<div class="panel-head"><div class="panel-title">证据与门禁</div><span class="pill pill-green">哈希链一致</span></div>' +
+          '<div class="evidence-list">' +
+            '<div class="evidence-row"><div><div class="t">实现证据 · implementation</div><div class="d">FlowDesigner · 11 个变更文件 · 3 条自测命令全部通过 · 提交 3d4a7a9</div></div><span class="tag tag-green">已校验</span></div>' +
+            '<div class="evidence-row"><div><div class="t">门禁报告 · G3 方案设计确认</div><div class="d">自动检查 5 项通过、2 项跳过；等待人工签认</div></div><span class="tag tag-amber">待签认</span></div>' +
+          "</div>" +
+        "</section>"
+      );
+    }
+    if (state.tab === "timeline") {
+      return (
+        '<section class="panel">' +
+          '<div class="panel-head"><div class="panel-title">时间线</div><span class="muted">4 条</span></div>' +
+          '<ol class="timeline-list">' +
+            '<li>运行开始 · 待办（G1）<div class="m">12-22 06:39 · 控制循环启动</div></li>' +
+            '<li>方案设计（G2）已通过<div class="m">12-22 06:42 · FlowDesigner</div></li>' +
+            '<li>方案设计确认（G3）等待人工签认<div class="m">12-22 06:45 · 独立评审规则已关闭</div></li>' +
+            "<li>状态分支 revision 3d4a7a9<div class=\"m\">12-22 06:45 · 证据已同步</div></li>" +
+          "</ol>" +
+        "</section>"
+      );
+    }
+    return "";
+  }
+
+  function nextStepsHTML() {
+    if (!state.outcome) return "";
+    var approve = state.outcome === "approve";
+    var steps = approve
+      ? [
+          { t: "控制循环 resume", d: "读取签认决策与证据哈希，确认 G3 已签认。" },
+          { t: "开发（G4）", d: "自动派发到 station_7，当前节点负责人继续开发。" },
+          { t: "业务测试（G5）", d: "开发完成后进入测试，再在 G6 人工审核等待签认。" }
+        ]
+      : [
+          { t: "退回方案设计（G2）", d: "将退回原因写入 Issue 评论与决策记录。" },
+          { t: "修订方案", d: "负责人根据签认意见调整方案并补充证据。" },
+          { t: "重新提交 G3", d: "修订完成后重新进入方案设计确认门禁。" }
+        ];
+    return (
+      '<section class="panel">' +
+        '<div class="panel-head"><div class="panel-title">' + (approve ? "签认后流程" : "退回后流程") + '</div><span class="tag tag-indigo">自动推进</span></div>' +
+        '<div class="next-steps">' +
+          steps.map(function (s, i) {
+            return '<div class="next-step"><span class="n">' + (i + 1) + '</span><span class="t">' + esc(s.t) + '</span><span class="d">' + esc(s.d) + "</span></div>";
+          }).join("") +
+        "</div>" +
+      "</section>" +
+      '<section class="panel">' +
+        '<div class="panel-head"><div class="panel-title">签认记录</div><span class="tag ' + (approve ? "tag-green" : "tag-amber") + '">' + (approve ? "已写入" : "已退回") + "</span></div>" +
+        '<div class="record-grid">' +
+          '<div><span class="k">签认人</span><span class="v">' + esc(state.actor || "—") + "</span></div>" +
+          '<div><span class="k">签认时间</span><span class="v">12-22 06:51</span></div>' +
+          '<div><span class="k">结论</span><span class="v">' + (approve ? "通过签认" : "退回修改") + "</span></div>" +
+          '<div><span class="k">' + (approve ? "目标状态" : "退回状态") + '</span><span class="v">' + (approve ? "station_7（开发）" : "flow_design（方案设计）") + "</span></div>" +
+          '<div class="record-meta"><span>决策文件 decisions/signoff-MULT-229-G3.json · Issue 评论已同步</span><button type="button" class="linkbtn" data-action="open-inbox">查看决策记录 ↗</button></div>' +
+        "</div>" +
+      "</section>"
+    );
+  }
+
+  function drawerHTML() {
+    if (state.variant !== "C" || !state.drawerOpen || state.outcome) return "";
+    return (
+      '<div class="drawer-backdrop" data-action="close-drawer"></div>' +
+      '<aside class="drawer" role="dialog" aria-modal="true" aria-label="人工签认">' +
+        '<div class="drawer-head">' +
+          '<div><div class="drawer-title">人工签认</div><div class="drawer-sub">G3 方案设计确认 · MULT-229 · 无需离开运行详情</div></div>' +
+          '<button type="button" class="drawer-close" data-action="close-drawer" aria-label="关闭签认面板">×</button>' +
+        "</div>" +
+        '<div class="drawer-body">' + signoffHTML("drawer") + "</div>" +
+      "</aside>"
+    );
+  }
+
+  function mainContentHTML() {
+    if (state.tab !== "dag") return otherTabHTML();
+    if (state.variant === "A") {
+      return (
+        '<div class="layout-a">' +
+          '<div class="col-main">' + dagPanelHTML() + signoffHTML("inline") + nextStepsHTML() + "</div>" +
+          inspectorHTML() +
+        "</div>"
+      );
+    }
+    if (state.variant === "B") {
+      return (
+        '<div class="layout-b">' +
+          dagPanelHTML("dag-full") +
+          signoffHTML("wide") +
+          nodeDetailPanelB() +
+        "</div>"
+      );
+    }
+    return (
+      '<div class="layout-c">' +
+        dagPanelHTML() +
+        inspectorHTML() +
+      "</div>"
+    );
+  }
+
+  function render() {
+    var app = document.getElementById("app");
+    app.innerHTML =
+      briefHTML() +
+      headerHTML() +
+      noticeHTML() +
+      bannerHTML() +
+      '<div class="panel stepper">' + stepperHTML() + "</div>" +
+      tabsHTML() +
+      mainContentHTML() +
+      drawerHTML();
+
+    var current = VARIANTS[0];
+    for (var i = 0; i < VARIANTS.length; i += 1) {
+      if (VARIANTS[i].key === state.variant) current = VARIANTS[i];
+    }
+    document.getElementById("protoKey").textContent = current.key;
+    document.getElementById("protoName").textContent = current.name;
+  }
+
+  function focusSignoff() {
+    if (state.variant === "C") {
+      if (!state.outcome) state.drawerOpen = true;
+      render();
+      return;
+    }
+    if (state.tab !== "dag") {
+      state.tab = "dag";
+      render();
+    }
+    var panel = document.getElementById("signoffPanel");
+    if (panel && panel.scrollIntoView) panel.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function resetDemo() {
+    state.confirm = {};
+    PASS_CONDITIONS.forEach(function (c) { state.confirm[c.key] = true; });
+    state.actor = "XHB";
+    state.comment = "";
+    state.autoAdvance = true;
+    state.pending = null;
+    state.outcome = null;
+    state.notice = null;
+    state.drawerOpen = false;
+    render();
+  }
+
+  function submitDecision(choice) {
+    state.outcome = choice;
+    state.pending = null;
+    state.drawerOpen = false;
+    state.notice = choice === "approve"
+      ? { tone: "success", text: "已通过签认 · G3 方案设计确认 · MULT-229 · 已写入状态分支 " + BRANCH + "，将自动流转至 开发（station_7）" }
+      : { tone: "amber", text: "已退回修改 · G3 方案设计确认 · MULT-229 · 已写入状态分支 " + BRANCH + "，退回 方案设计（flow_design）" };
+    render();
+  }
+
+  function onAction(action, el) {
+    switch (action) {
+      case "back":
+        state.notice = { tone: "info", text: "返回运行总览（设计稿示例，不跳转）" };
+        break;
+      case "refresh":
+        state.notice = { tone: "info", text: "刷新对账：重新读取 pipeline/state 快照（设计稿示例）" };
+        break;
+      case "trace":
+        state.notice = { tone: "info", text: "查看追溯链（设计稿示例，不跳转）" };
+        break;
+      case "focus-signoff":
+        focusSignoff();
+        return;
+      case "open-drawer":
+        if (!state.outcome) {
+          state.drawerOpen = true;
+          state.tab = "dag";
+        }
+        break;
+      case "close-drawer":
+        state.drawerOpen = false;
+        break;
+      case "tab":
+        state.tab = el.dataset.key;
+        state.notice = null;
+        break;
+      case "toggle-refs":
+        state.refsExpanded = !state.refsExpanded;
+        break;
+      case "select-node":
+        state.notice = { tone: "info", text: "已选中节点 MULT-229（当前运行只有 1 个节点）" };
+        break;
+      case "stage-hint":
+        state.notice = { tone: "info", text: "G6 人工审核：到达该门禁时仍需人工签认，未签认前不会自动继续。" };
+        break;
+      case "approve":
+        state.pending = "approve";
+        break;
+      case "reject":
+        state.pending = "reject";
+        break;
+      case "cancel-confirm":
+        state.pending = null;
+        break;
+      case "confirm-submit":
+        if (state.pending) submitDecision(state.pending);
+        return;
+      case "reset-demo":
+        resetDemo();
+        return;
+      case "open-inbox":
+        state.notice = { tone: "info", text: "打开待我确认并深链到当前签认项：signoff:MULT-229:G3（设计稿示例，不跳转）" };
+        break;
+      case "open-artifact":
+        state.notice = { tone: "info", text: "打开产物预览：docs/MULT-229-design.md（设计稿示例，不跳转）" };
+        break;
+      case "noop":
+        return;
+      default:
+        break;
+    }
+    render();
+  }
+
+  var app = document.getElementById("app");
+  app.addEventListener("click", function (event) {
+    var el = event.target.closest ? event.target.closest("[data-action]") : null;
+    if (!el) return;
+    event.preventDefault();
+    onAction(el.dataset.action, el);
+  });
+
+  app.addEventListener("input", function (event) {
+    var el = event.target.closest ? event.target.closest("[data-input]") : null;
+    if (!el) return;
+    if (el.dataset.input === "comment") state.comment = el.value;
+    else if (el.dataset.input === "actor") state.actor = el.value;
+  });
+
+  app.addEventListener("change", function (event) {
+    var el = event.target.closest ? event.target.closest("[data-change]") : null;
+    if (!el) return;
+    if (el.dataset.change === "check") {
+      if (el.checked) state.confirm[el.dataset.key] = true;
+      else delete state.confirm[el.dataset.key];
+      state.pending = null;
+      render();
+    } else if (el.dataset.change === "auto") {
+      state.autoAdvance = el.checked;
+      render();
+    }
+  });
+
+  // 签认人输入框失焦时刷新按钮/提示状态
+  app.addEventListener("focusout", function (event) {
+    var el = event.target;
+    if (el && el.dataset && el.dataset.input === "actor") render();
+  });
+
+  function cycleVariant(dir) {
+    var idx = 0;
+    for (var i = 0; i < VARIANTS.length; i += 1) if (VARIANTS[i].key === state.variant) idx = i;
+    var next = VARIANTS[(idx + dir + VARIANTS.length) % VARIANTS.length];
+    state.variant = next.key;
+    state.tab = "dag";
+    state.pending = null;
+    state.outcome = null;
+    state.notice = null;
+    state.drawerOpen = false;
+    try { history.replaceState(null, "", "#variant=" + next.key); } catch (err) { /* ignore */ }
+    render();
+  }
+
+  document.getElementById("prevVariant").addEventListener("click", function () { cycleVariant(-1); });
+  document.getElementById("nextVariant").addEventListener("click", function () { cycleVariant(1); });
+
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && state.drawerOpen) {
+      state.drawerOpen = false;
+      render();
+      return;
+    }
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    var target = event.target;
+    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
+    event.preventDefault();
+    cycleVariant(event.key === "ArrowLeft" ? -1 : 1);
+  });
+
+  window.addEventListener("hashchange", function () {
+    var m = /variant=([ABC])/.exec(location.hash);
+    if (m && m[1] !== state.variant) {
+      state.variant = m[1];
+      state.tab = "dag";
+      state.pending = null;
+      state.outcome = null;
+      state.notice = null;
+      state.drawerOpen = false;
+      render();
+    }
+  });
+
+  var initial = /variant=([ABC])/.exec(location.hash);
+  if (initial) state.variant = initial[1];
+  render();
+})();
+</script>
+</body>
+</html>

@@ -233,6 +233,13 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
             );
           })}
         </div>
+        <button
+          type="button"
+          onClick={() => navigation?.push(paths.workspace(slug).cockpitPipeline())}
+          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border bg-background px-2.5 text-label text-foreground transition-colors duration-150 hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none"
+        >
+          {COCKPIT_COPY.pipelineConsole}
+        </button>
         <label className="flex min-w-0 shrink-0 items-center gap-1.5 text-caption text-muted-foreground">
           <span className="shrink-0" aria-hidden="true">
             {COCKPIT_COPY.projectFieldLabel}

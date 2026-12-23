@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>设计稿 · 人工签认判断支持（MUL-225）</title>
+<!--
+  设计稿原型：人工签认详情页「是否可继续」判断支持改版。
+  以 MULT-225 G3 方案设计确认（run-mult-225）为例，示例数据，不写回真实状态分支。
+  只调整签认详情的信息块与文案，不改主从布局、签认写回接口与列表。
+  文案原则：先回答签认人的问题（这是什么、要我怎么判断、缺什么），内部标识降级为副标或悬浮提示。
+-->
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: #f4f7fb; color: #0f172a; padding-bottom: 72px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 13px; line-height: 1.5; -webkit-font-smoothing: antialiased;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .app { max-width: 1440px; margin: 0 auto; padding: 22px 24px 0; }
+
+  /* 页面头 */
+  .page-head { margin-bottom: 14px; }
+  .tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .pill { display: inline-flex; align-items: center; gap: 5px; border-radius: 99px; padding: 2px 8px; font-size: 11px; font-weight: 700; line-height: 1.5; white-space: nowrap; }
+  .pill::before { content: ""; width: 6px; height: 6px; border-radius: 99px; background: currentColor; }
+  .pill-amber { background: #fffaeb; color: #b54708; border: 1px solid #fedf89; }
+  .pill-green { background: #ecfdf3; color: #067647; border: 1px solid #abefc6; }
+  .pill-amber-plain { background: #fffaeb; color: #b54708; border: 1px solid #fedf89; }
+  .pill-amber-plain::before { display: none; }
+  .run-tag { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10.5px; background: #eef2f6; color: #64748b; border-radius: 5px; padding: 1px 6px; }
+  .wait { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: #64748b; white-space: nowrap; }
+  .wait::before { content: "◷"; font-size: 11px; color: #94a3b8; }
+  h1 { margin: 10px 0 0; font-size: 20px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.35; }
+  .flow-line { margin: 5px 0 0; font-size: 11.5px; line-height: 1.6; color: #64748b; }
+
+  /* 主布局：详情 + 侧栏 */
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 14px; align-items: start; }
+  .panel { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
+  .detail { padding: 14px 16px 16px; }
+  .rail { display: flex; flex-direction: column; gap: 12px; position: sticky; top: 16px; }
+
+  /* 区块头 */
+  .sect { margin-top: 16px; }
+  .sect:first-child { margin-top: 0; }
+  .sect-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .sect-head h4 { margin: 0; font-size: 11.5px; font-weight: 800; letter-spacing: .02em; color: #475569; }
+  .sect-src { font-size: 10.5px; color: #94a3b8; }
+  .hint { font-size: 10.5px; line-height: 1.5; color: #94a3b8; }
+
+  /* 设计稿标注角标 */
+  .mark {
+    display: inline-grid; place-items: center; width: 14px; height: 14px; margin-left: 4px;
+    border-radius: 99px; background: #4f46e5; color: #fff; font-size: 9px; font-weight: 800;
+    vertical-align: 1px; flex: none;
+  }
+
+  /* 任务上下文 */
+  .ctx-card { border: 1px solid #eef2f7; border-radius: 10px; background: #fbfcfe; padding: 10px 12px; }
+  .issue-link { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 700; color: #3730a3; text-decoration: none; }
+  .issue-link:hover { text-decoration: underline; }
+  .issue-link .ext { font-size: 11px; }
+  .kv-row { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+  .kv { display: inline-flex; align-items: baseline; gap: 6px; font-size: 11px; }
+  .kv .k { color: #94a3b8; }
+  .kv .v { color: #334155; font-weight: 600; }
+  .who-type { margin-left: 4px; border-radius: 4px; padding: 0 4px; font-size: 9.5px; font-weight: 700; background: #eef2ff; color: #4338ca; border: 1px solid #c7d2fe; }
+  .id-sub { margin-left: 3px; font-size: 10px; color: #94a3b8; }
+  .node-key { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10px; font-weight: 400; color: #94a3b8; }
+
+  /* 流转 */
+  .flow-row { margin-top: 9px; padding-top: 9px; border-top: 1px dashed #e6ebf2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; }
+  .flow-key { color: #94a3b8; margin-right: 2px; }
+  .flow-chip { display: inline-flex; align-items: center; gap: 4px; border-radius: 7px; padding: 3px 8px; font-size: 11px; font-weight: 600; }
+  .flow-chip small { font-size: 10px; font-weight: 500; opacity: .75; }
+  .flow-ok { background: #ecfdf3; color: #067647; border: 1px solid #abefc6; }
+  .flow-back { background: #fffaeb; color: #b54708; border: 1px solid #fedf89; }
+
+  /* 验收条款 */
+  .clauses { margin-top: 9px; padding-top: 9px; border-top: 1px dashed #e6ebf2; }
+  .clauses-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 10.5px; font-weight: 700; color: #475569; }
+  .clause { margin-top: 6px; border: 1px solid #eef2f7; border-radius: 8px; background: #fff; padding: 7px 9px; }
+  .clause-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .clause-ref { border-radius: 5px; border: 1px solid #c7d2fe; background: #eef2ff; padding: 1px 6px; font-size: 10.5px; font-weight: 700; color: #3730a3; }
+  .clause p { margin: 5px 0 0; font-size: 11px; line-height: 1.55; color: #475569; }
+  .cov { display: inline-flex; align-items: center; border-radius: 5px; padding: 1px 6px; font-size: 10px; font-weight: 700; white-space: nowrap; }
+  .cov-ok { background: #ecfdf3; color: #067647; border: 1px solid #abefc6; }
+  .cov-miss { background: #fffaeb; color: #b54708; border: 1px solid #fedf89; }
+  .cov-none { background: #f8fafc; color: #64748b; border: 1px dashed #cbd5e1; }
+
+  /* 判断摘要条 */
+  .summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; margin-bottom: 8px; }
+  .sum { border: 1px solid #e2e8f0; border-radius: 9px; padding: 7px 9px; background: #fff; min-width: 0; }
+  .sum .sk { display: flex; align-items: center; font-size: 10px; font-weight: 700; color: #94a3b8; }
+  .sum .sv { margin-top: 2px; font-size: 11.5px; font-weight: 800; color: #334155; overflow-wrap: anywhere; }
+  .sum-ok { border-color: #abefc6; background: #f6fdf9; }
+  .sum-ok .sv { color: #067647; }
+  .sum-warn { border-color: #fedf89; background: #fffcf5; }
+  .sum-warn .sv { color: #b54708; }
+  .sum-muted { background: #fbfcfe; }
+  .sum-muted .sv { color: #64748b; }
+
+  /* 卡片 */
+  .card { border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; overflow: hidden; margin-top: 8px; }
+  .card-head { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 9px 10px; background: #fbfcfe; }
+  .card-head:hover { background: #f6f8fc; }
+  .badge { flex: none; border-radius: 5px; padding: 1px 6px; font-size: 10px; font-weight: 800; white-space: nowrap; }
+  .badge-doc { background: #eef2ff; color: #4338ca; border: 1px solid #c7d2fe; }
+  .badge-ev { background: #f4f0ff; color: #5b21b6; border: 1px solid #ddd6fe; }
+  .badge-gate { background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe; }
+  .card-meta { flex: 1; min-width: 0; font-size: 11px; color: #475569; }
+  .card-meta code { font-size: 10.5px; color: #334155; font-weight: 600; }
+  .card-meta .art-sub { display: block; margin-top: 2px; font-size: 10.5px; color: #94a3b8; }
+  .card-meta .art-sub code { color: #64748b; font-weight: 500; }
+  .chev { flex: none; font-size: 10.5px; color: #64748b; }
+  .card-body { padding: 9px 10px 10px; border-top: 1px dashed #e6ebf2; }
+  .meta-row { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 10.5px; color: #64748b; }
+  .meta-row b { color: #334155; font-weight: 600; }
+  .meta-row code { color: #334155; font-size: 10px; }
+
+  /* 产物正文预览 */
+  .md-preview { margin-top: 8px; padding: 10px 12px; border: 1px solid #eef2f7; border-radius: 8px; background: #fff; font-size: 11.5px; line-height: 1.65; color: #334155; }
+  .md-preview h5 { margin: 0 0 4px; font-size: 12px; font-weight: 800; color: #0f172a; }
+  .md-preview .md-sub { margin: 0 0 6px; font-size: 10.5px; color: #94a3b8; }
+  .md-preview .md-h { margin: 8px 0 2px; font-size: 11px; font-weight: 800; color: #334155; }
+  .md-preview p { margin: 0 0 4px; }
+  .md-preview .anchor { border-radius: 4px; background: #eef2ff; color: #4338ca; padding: 0 4px; font-size: 10px; font-weight: 700; }
+
+  /* 子卡片（条款 / 文档 / 校验） */
+  .sub-card { margin-top: 8px; border: 1px solid #eef2f7; border-radius: 8px; background: #fbfcfe; padding: 7px 9px; }
+  .sub-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; font-size: 10.5px; font-weight: 700; color: #475569; }
+  .sub-title .split { font-weight: 500; color: #94a3b8; }
+  .ref-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 5px; font-size: 10.5px; }
+  .ref-line code { font-size: 10.5px; color: #334155; overflow-wrap: anywhere; }
+  .tag { display: inline-flex; align-items: center; border-radius: 4px; padding: 0 5px; font-size: 9.5px; font-weight: 800; white-space: nowrap; }
+  .tag-changed { background: #eef2ff; color: #4338ca; border: 1px solid #c7d2fe; }
+  .tag-ref { background: #f1f5f9; color: #64748b; border: 1px solid #e2e8f0; }
+
+  /* 校验区 */
+  .checks-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .linkbtn { font-size: 10.5px; font-weight: 600; color: #4f46e5; white-space: nowrap; }
+  .linkbtn:hover { text-decoration: underline; }
+  .warn-banner { margin-top: 6px; border-radius: 7px; padding: 5px 8px; font-size: 10.5px; line-height: 1.45; font-weight: 600; background: #fffaeb; color: #b54708; border: 1px solid #fedf89; }
+  .cmd { margin-top: 5px; border: 1px solid #eef2f7; border-radius: 8px; background: #fbfcfe; padding: 6px 8px; }
+  .cmd-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .cmd-line code { flex: 1; min-width: 180px; font-size: 10.5px; color: #0f172a; overflow-wrap: anywhere; }
+  .cmd-kind { border-radius: 4px; padding: 1px 5px; font-size: 9.5px; font-weight: 700; background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; white-space: nowrap; }
+  .exit { border-radius: 4px; padding: 1px 5px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10px; font-weight: 700; white-space: nowrap; }
+  .exit-ok { background: #ecfdf3; color: #067647; }
+  .cmd pre { margin: 5px 0 0; max-height: 92px; overflow: auto; font-size: 10px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; color: #64748b; }
+
+  /* 侧栏：签认 + 设计说明 */
+  .rail-card { padding: 12px 14px; }
+  .rail-card h3 { margin: 0; font-size: 12px; font-weight: 800; color: #334155; }
+  .gate-name { margin-top: 6px; font-size: 11px; color: #64748b; }
+  .decision-row { margin-top: 8px; display: flex; flex-direction: column; gap: 5px; }
+  .decision { display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 1px solid #eef2f7; border-radius: 8px; background: #fbfcfe; padding: 5px 8px; font-size: 11px; color: #475569; }
+  .decision code { font-size: 10px; font-weight: 700; color: #334155; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; width: 100%; border-radius: 8px; padding: 7px 10px; font-size: 12px; font-weight: 700; }
+  .btn-primary { margin-top: 9px; background: #4f46e5; color: #fff; }
+  .btn-danger { margin-top: 6px; background: #fff; color: #b42318; border: 1px solid #fecdca; }
+  .rail-note { margin: 9px 0 0; padding-top: 8px; border-top: 1px dashed #e2e8f0; font-size: 10.5px; line-height: 1.55; color: #94a3b8; }
+
+  .notes-list { margin: 8px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 9px; }
+  .notes-list li { display: flex; gap: 7px; font-size: 10.5px; line-height: 1.55; color: #64748b; }
+  .notes-list .n {
+    flex: none; width: 15px; height: 15px; margin-top: 1px; display: grid; place-items: center;
+    border-radius: 99px; background: #eef2ff; color: #4f46e5; font-size: 9px; font-weight: 800;
+  }
+  .notes-list b { color: #334155; font-weight: 700; }
+  .notes-list code { font-size: 9.5px; color: #475569; overflow-wrap: anywhere; }
+
+  /* 术语对照表 */
+  .glossary { margin-top: 8px; border-top: 1px dashed #e2e8f0; padding-top: 8px; }
+  .glossary h4 { margin: 0 0 5px; font-size: 10.5px; font-weight: 800; color: #475569; }
+  .glossary table { width: 100%; border-collapse: collapse; font-size: 10px; color: #64748b; }
+  .glossary td { padding: 3px 0; vertical-align: top; border-bottom: 1px solid #f1f5f9; }
+  .glossary td:first-child { width: 42%; color: #94a3b8; text-decoration: line-through; padding-right: 6px; }
+  .glossary td:last-child { color: #334155; font-weight: 600; }
+  .fallback { margin: 10px 0 0; padding-top: 8px; border-top: 1px dashed #e2e8f0; font-size: 10px; line-height: 1.55; color: #94a3b8; }
+
+  .draft-banner { position: fixed; right: 16px; bottom: 14px; z-index: 10; padding: 5px 10px; border-radius: 8px; background: rgba(15, 23, 42, .82); color: #fff; font-size: 10.5px; font-weight: 600; }
+
+  @media (max-width: 1080px) {
+    .grid { grid-template-columns: 1fr; }
+    .rail { position: static; }
+    .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 640px) {
+    .app { padding: 14px 12px 0; }
+    .summary { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <div class="page-head">
+    <div class="tags">
+      <span class="pill pill-amber">待你确认</span>
+      <span class="pill pill-amber-plain">G3 方案设计确认</span>
+      <span class="run-tag" title="流水线运行编号">run-mul-225</span>
+      <span class="wait" title="发起签认后已等待的时间">已等待 14 小时 30 分</span>
+    </div>
+    <h1>MUL-225 流水线控制台研发视角改造：工位工作包、我的任务与证据可读化（P0）</h1>
+    <p class="flow-line">现在停在「方案设计确认」环节，需要你决定：方案能不能进入开发。</p>
+  </div>
+
+  <div class="grid">
+    <main class="panel detail">
+
+      <!-- 任务上下文 -->
+      <section class="sect">
+        <div class="sect-head">
+          <h4>这是什么任务</h4>
+          <span class="sect-src">来源：流水线状态 + Multica Issue</span>
+        </div>
+        <div class="ctx-card">
+          <a class="issue-link" href="#" onclick="return false">
+            MULT-225 流水线控制台研发视角改造：工位工作包、我的任务与证据可读化（P0）
+            <span class="ext" aria-hidden="true">↗</span>
+          </a>
+          <div class="kv-row">
+            <span class="kv"><span class="k">任务状态</span><span class="v">方案设计确认</span></span>
+            <span class="kv">
+              <span class="k">负责执行</span>
+              <span class="v">FlowDesigner<span class="who-type">智能体</span></span>
+              <code class="id-sub" title="智能体编号：30dc0192-201a-4ca2-8435-622c1fd8ae24">30dc0192…</code>
+              <span class="mark" title="标注 1">1</span>
+            </span>
+            <span class="kv">
+              <span class="k">当前环节</span>
+              <span class="v">方案设计确认 <span class="node-key">flow_design_review</span></span>
+              <span class="mark" title="标注 7">7</span>
+            </span>
+          </div>
+
+          <div class="flow-row">
+            <span class="flow-key">你的决定会怎样</span>
+            <span class="flow-chip flow-ok">同意 → 进入「开发」阶段 <small>station_7</small></span>
+            <span class="flow-chip flow-back">退回 → 回到「方案设计」修改 <small>flow_design</small></span>
+          </div>
+
+          <div class="clauses">
+            <div class="clauses-title">
+              <span>方案需要满足的要求（2 条）</span>
+              <span class="hint">满足这两条，才能进入开发</span>
+              <span class="mark" title="标注 2">2</span>
+            </div>
+
+            <div class="clause">
+              <div class="clause-line">
+                <code class="clause-ref">MUL-225#验收标准</code>
+                <span class="cov cov-ok">方案里已写到 · 第 1、2 节</span>
+              </div>
+              <p>方案覆盖范围边界、技术方案、影响面与实施步骤；不修改运行代码。</p>
+            </div>
+
+            <div class="clause">
+              <div class="clause-line">
+                <code class="clause-ref">MUL-225#工位要求</code>
+                <span class="cov cov-ok">方案里已写到 · 第 1 节</span>
+              </div>
+              <p>纯文档交付：提交限定在 <code>docs/</code> 白名单内，更新方案后附文档校验命令。</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 判断依据 -->
+      <section class="sect">
+        <div class="sect-head">
+          <h4>可以拿什么来判断</h4>
+          <span class="sect-src">方案文档 1 份 · 证明材料 2 份 · MULT-225</span>
+        </div>
+
+        <!-- 判断摘要条 -->
+        <div class="summary">
+          <div class="sum sum-ok">
+            <div class="sk">方案文档</div>
+            <div class="sv">已提交 · 4d1344a1</div>
+          </div>
+          <div class="sum sum-ok">
+            <div class="sk">要求覆盖</div>
+            <div class="sv">2 条都能在方案里找到</div>
+          </div>
+          <div class="sum sum-warn">
+            <div class="sk">附加检查</div>
+            <div class="sv">2 项通过 · 只查了文档</div>
+          </div>
+          <div class="sum sum-muted">
+            <div class="sk">独立评审<span class="mark" title="标注 6">6</span></div>
+            <div class="sv">本环节不需要</div>
+          </div>
+        </div>
+
+        <!-- 方案正文 -->
+        <div class="card">
+          <button type="button" class="card-head" aria-expanded="true" onclick="toggle('artBody', this)">
+            <span class="badge badge-doc">方案文档</span>
+            <span class="card-meta">
+              <code>docs/MULT-225-pipeline-console-research-view-design.md</code>
+              <span class="art-sub">提交版本 <code>4d1344a1</code> · 本次新增的文件</span>
+            </span>
+            <span class="chev">收起 ▴</span>
+          </button>
+          <div class="card-body" id="artBody">
+            <div class="md-preview">
+              <h5>[MUL-225] 流水线控制台研发视角改造 — 方案设计</h5>
+              <p class="md-sub">任务：MULT-225 · 环节：方案设计 · 作者：FlowDesigner · 日期：2026-12-21</p>
+              <div class="md-h">一、范围边界 <span class="anchor">对应要求：验收标准</span> <span class="anchor">对应要求：工位要求</span></div>
+              <p>范围内：新增方案文档 <code>docs/MULT-225-pipeline-console-research-view-design.md</code>；不修改运行代码、配置与依赖。</p>
+              <div class="md-h">二、技术方案 <span class="anchor">对应要求：验收标准</span></div>
+              <p>所有新能力都在现有数据快照上计算，不新增状态存储，不改数据库。</p>
+              <div class="md-h">三、影响面</div>
+              <p>涉及流水线控制台的页面展示与数据整理逻辑，不涉及其他模块。</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- 方案产物（实现证据） -->
+        <div class="card">
+          <button type="button" class="card-head" aria-expanded="true" onclick="toggle('evBody', this)">
+            <span class="badge badge-ev">方案产物</span>
+            <span class="card-meta">执行者 FlowDesigner · 改动 1 个文件 · 附 2 条检查命令</span>
+            <span class="pill pill-green" title="记录经哈希链校验，未被改动">记录完整</span>
+            <span class="chev">收起 ▴</span>
+          </button>
+          <div class="card-body" id="evBody">
+            <div class="meta-row">
+              <span>提交人 <b>FlowDesigner</b></span>
+              <span>提交版本 <code>4d1344a1</code></span>
+            </div>
+
+            <!-- 对应验收条款 -->
+            <div class="sub-card">
+              <div class="sub-title">
+                <span>对应的要求</span>
+                <span class="split">2 条都能在方案里找到</span>
+              </div>
+              <div class="ref-line">
+                <code class="clause-ref">MUL-225#验收标准</code>
+                <span class="cov cov-ok">方案里已写到 · 第 1、2 节</span>
+              </div>
+              <div class="ref-line">
+                <code class="clause-ref">MUL-225#工位要求</code>
+                <span class="cov cov-ok">方案里已写到 · 第 1 节</span>
+              </div>
+              <div class="hint" style="margin-top:5px">系统只是帮你在方案里找到了对应段落，找到不等于写得到位，请打开方案确认内容。</div>
+            </div>
+
+            <!-- 关联文档 -->
+            <div class="sub-card">
+              <div class="sub-title">
+                <span>涉及的文件</span>
+                <span class="split">本次改动 1 · 只作参考 4</span>
+                <span class="mark" title="标注 4">4</span>
+              </div>
+              <div class="ref-line">
+                <span class="tag tag-changed">本次改动</span>
+                <code>docs/MULT-225-pipeline-console-research-view-design.md</code>
+              </div>
+              <div class="ref-line">
+                <span class="tag tag-ref">只作参考</span>
+                <code>packages/custom-omac/server/pipeline/evidence-chain.ts</code>
+              </div>
+              <div class="ref-line">
+                <span class="tag tag-ref">只作参考</span>
+                <code>packages/custom-omac/server/pipeline/schemas.ts</code>
+              </div>
+              <div class="ref-line">
+                <span class="tag tag-ref">只作参考</span>
+                <code>packages/custom-requirements/pipeline-console/model.ts</code>
+              </div>
+              <div class="ref-line">
+                <span class="tag tag-ref">只作参考</span>
+                <code>packages/custom-requirements/server/pipeline-console/normalize.ts</code>
+              </div>
+              <div class="hint" style="margin-top:5px">「只作参考」的文件在设计中被提到，但本次没有改动，不算在改动范围内。</div>
+            </div>
+
+            <!-- 文档校验 -->
+            <div class="sub-card">
+              <div class="sub-title checks-title">
+                <span>附带的命令检查（2）<span class="mark" title="标注 5">5</span></span>
+                <button type="button" class="linkbtn" onclick="return false">复制命令</button>
+              </div>
+              <div class="warn-banner">这 2 条命令只确认“文档格式没问题、文件确实提交了”，没有运行自动化测试，不能当作测试通过。请以方案内容和评审结论为准。</div>
+              <div class="cmd">
+                <div class="cmd-line">
+                  <code>git diff --cached --check</code>
+                  <span class="cmd-kind">检查格式</span>
+                  <span class="exit exit-ok">通过 · exit 0</span>
+                </div>
+              </div>
+              <div class="cmd">
+                <div class="cmd-line">
+                  <code>git show HEAD:docs/MULT-225-pipeline-console-research-view-design.md | tail -8</code>
+                  <span class="cmd-kind">确认文档已提交</span>
+                  <span class="exit exit-ok">通过 · exit 0</span>
+                </div>
+                <pre>- **白名单读取不可用**：`.pipeline/config.yaml` 在只读环境可能不可读，工作包须标注「未配置 / 不可用」而非空列表冒充。
+- **本工位无运行时验证**：纯文档交付，lint / typecheck / test 与业务场景验收由后续 station_7 / stage_4 完成，本设计不声称已执行。
+
+## 六、追溯</pre>
+              </div>
+              <div class="hint" style="margin-top:5px">2 条命令都通过了，但它们只检查格式和文件是否存在，没有运行自动化测试。</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 系统自动检查（门禁报告） -->
+        <div class="card">
+          <button type="button" class="card-head" aria-expanded="false" onclick="toggle('gateBody', this)">
+            <span class="badge badge-gate">自动检查</span>
+            <span class="card-meta">系统检查结果：5 项通过 · 2 项不适用 · 0 项未通过</span>
+            <span class="pill pill-green" title="记录经哈希链校验，未被改动">记录完整</span>
+            <span class="chev">展开 ▾</span>
+          </button>
+          <div class="card-body" id="gateBody" hidden>
+            <div class="meta-row">
+              <span>由系统自动生成</span>
+              <span class="hint">只检查材料和规则是否齐全，不评价方案内容好坏</span>
+            </div>
+            <div class="ref-line"><span class="cov cov-ok">通过</span><code>材料格式</code><span class="hint">提交的记录格式都正确</span></div>
+            <div class="ref-line"><span class="cov cov-ok">通过</span><code>记录完整性</code><span class="hint">记录没有被改动过</span></div>
+            <div class="ref-line"><span class="cov cov-ok">通过</span><code>该交的材料</code><span class="hint">必需材料已齐全</span></div>
+            <div class="ref-line"><span class="cov cov-ok">通过</span><code>提交的命令</code><span class="hint">2 条命令都成功执行，输出已核对</span></div>
+            <div class="ref-line"><span class="cov cov-ok">通过</span><code>改动文件范围</code><span class="hint">改动的 1 个文件都在允许范围内</span></div>
+            <div class="ref-line"><span class="cov cov-none">不适用</span><code>独立评审</code><span class="hint">本环节不要求提交独立评审</span></div>
+            <div class="ref-line"><span class="cov cov-none">不适用</span><code>持续集成（CI）</code><span class="hint">暂时拿不到 CI 结果，已跳过</span></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 侧栏 -->
+    <aside class="rail">
+      <div class="panel rail-card">
+        <h3>检查与签认</h3>
+        <div class="gate-name">G3 方案设计确认 · 当前环节 flow_design_review</div>
+        <div class="decision"><span>系统自动检查</span><code style="color:#067647">5 项通过 · 2 项不适用</code></div>
+        <div class="decision-row">
+          <div class="decision"><span>同意后进入</span><code>开发（station_7）</code></div>
+          <div class="decision"><span>退回后回到</span><code>方案设计（flow_design）</code></div>
+        </div>
+        <button type="button" class="btn btn-primary">同意，进入开发</button>
+        <button type="button" class="btn btn-danger">退回修改</button>
+        <p class="rail-note">你的选择会记录到流水线状态；只有具备权限的成员可以签认，智能体不能代替。</p>
+      </div>
+
+      <div class="panel rail-card">
+        <h3>设计说明（相对当前页面）</h3>
+        <ol class="notes-list">
+          <li>
+            <span class="n">1</span>
+            <span><b>负责执行人可读。</b>显示「FlowDesigner（智能体）」，原始编号缩成副标并保留悬浮全值；解析不到名称时回退显示原值并标注。</span>
+          </li>
+          <li>
+            <span class="n">2</span>
+            <span><b>要求展开成清单。</b>不再只给标签：显示要求内容和「方案里已写到 · 第几节」。内容取自 Issue 要求区；取不到时保留引用标签并提示去 Issue 查看，不编造内容。覆盖提示由系统在方案正文里找对应段落得出，只作提示、不参与门禁阻断。</span>
+          </li>
+          <li>
+            <span class="n">3</span>
+            <span><b>新增判断摘要条。</b>把方案、要求覆盖、附加检查、独立评审四个「能不能继续」的信号压成一行：方案是否交了、要求是否写到、检查做到了哪一步、还缺什么。</span>
+          </li>
+          <li>
+            <span class="n">4</span>
+            <span><b>文件分「本次改动 / 只作参考」。</b>本次改动来自实际变更文件清单，只作参考来自证据里关联的文件路径；后者明确说明不计入改动，消除「1 个变更文件和 4 个参考文件」的范围歧义。</span>
+          </li>
+          <li>
+            <span class="n">5</span>
+            <span><b>命令标明检查了什么。</b>每条命令加白话类型（检查格式 / 确认文档已提交 / 自动化测试），提示语直接说“不能当作测试通过”；退出码与现有语义不变。</span>
+          </li>
+          <li>
+            <span class="n">6</span>
+            <span><b>评审状态写成结论。</b>本环节不要求评审时直接说「本环节不需要」；要求评审但没有评审记录或问题未关闭时给缺失警示；有评审记录时沿用现有评审卡。状态取自系统自动检查结果，不新增判定源。</span>
+          </li>
+          <li>
+            <span class="n">7</span>
+            <span><b>流转写成后果。</b>「你的决定会怎样」直接说同意进入开发、退回回到方案设计，内部环节名作为小字副标保留，便于对照状态分支。</span>
+          </li>
+          <li>
+            <span class="n">8</span>
+            <span><b>整体去术语化。</b>签认人可见文案先回答问题（这是什么、凭什么判断、缺什么），内部字段名与英文诊断只保留在悬浮提示或审计明细里。</span>
+          </li>
+        </ol>
+
+        <div class="glossary">
+          <h4>术语 → 白话对照</h4>
+          <table>
+            <tr><td>门禁 / 工位 / 环节</td><td>当前环节 / 阶段</td></tr>
+            <tr><td>系统自检 / 门禁报告</td><td>系统自动检查</td></tr>
+            <tr><td>证据 / 实现证据</td><td>证明材料 / 方案产物</td></tr>
+            <tr><td>链校验一致</td><td>记录完整</td></tr>
+            <tr><td>契约引用 / 验收条款</td><td>方案需要满足的要求</td></tr>
+            <tr><td>规则未启用，已跳过</td><td>本环节不要求</td></tr>
+            <tr><td>文档校验 / 格式卫生</td><td>附带的命令检查 / 检查格式</td></tr>
+            <tr><td>锚点 / contract_refs</td><td>方案中对应段落 / 自动找到</td></tr>
+          </table>
+        </div>
+
+        <p class="fallback">范围：只改签认详情的信息块与文案，不改主从布局、列表、签认接口与状态写回；不新增 i18n，文案直接落在 <code>copy.ts</code>。</p>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div class="draft-banner">设计稿 · 示例数据 · 不写回真实分支</div>
+<script>
+  function toggle(id, button) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    var open = el.hasAttribute("hidden");
+    if (open) el.removeAttribute("hidden"); else el.setAttribute("hidden", "");
+    button.setAttribute("aria-expanded", open ? "true" : "false");
+    var chev = button.querySelector(".chev");
+    if (chev) chev.textContent = open ? "收起 ▴" : "展开 ▾";
+  }
+</script>
+</body>
+</html>
