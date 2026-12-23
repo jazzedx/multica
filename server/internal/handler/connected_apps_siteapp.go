@@ -28,8 +28,9 @@ func connectionFromSiteApp(row db.SiteAppConnection) AppConnectionResponse {
 		Metadata: &AppConnectionMetadata{
 			Brand:       row.AppSlug,
 			AccountName: row.Username,
-			SiteURL:     row.SiteUrl,
-			AuthMode:    "site_login",
+			SiteURL:        row.SiteUrl,
+			AuthMode:       "site_login",
+			ConnectionMode: connectionModeOrDefault(row.ConnectionMode),
 		},
 	}
 	if row.RelayID.Valid {
@@ -117,6 +118,7 @@ func (h *Handler) ConnectSiteApp(w http.ResponseWriter, r *http.Request) {
 		UsePersonalAccount bool    `json:"use_personal_account"`
 		UseRelay           bool    `json:"use_relay"`
 		RelayID            string  `json:"relay_id"`
+		ConnectionMode     string  `json:"connection_mode"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -147,20 +149,41 @@ func (h *Handler) ConnectSiteApp(w http.ResponseWriter, r *http.Request) {
 		}
 		req.Username, req.Password = connectedapps.SiteAppPersonalLogin(slug, username), password
 	}
+	connectionMode := strings.TrimSpace(req.ConnectionMode)
+	if connectionMode == "" {
+		if req.UseRelay {
+			connectionMode = connectionModeRelay
+		} else {
+			connectionMode = connectionModeDirect
+		}
+	}
+	if !validConnectionMode(connectionMode) {
+		writeError(w, http.StatusBadRequest, "invalid connection_mode")
+		return
+	}
 	var relayID pgtype.UUID
-	if req.UseRelay {
-		if strings.TrimSpace(req.RelayID) == "" {
-			writeErrorCode(w, http.StatusBadRequest, connectedapps.SiteAppCodeRelayRequired, "relay_id is required when relay forwarding is enabled")
-			return
+	if usesRelay(connectionMode) {
+		if strings.TrimSpace(req.RelayID) != "" {
+			id, ok := parseUUIDOrBadRequest(w, req.RelayID, "relay_id")
+			if !ok {
+				return
+			}
+			relayID = id
+		} else {
+			primary, err := h.relayPoolBinding(r.Context(), workspaceID)
+			if err != nil {
+				writeError(w, http.StatusServiceUnavailable, "relay configuration unavailable")
+				return
+			}
+			if !primary.Valid {
+				writeErrorCode(w, http.StatusBadRequest, connectedapps.SiteAppCodeRelayRequired, "relay is unavailable in this workspace")
+				return
+			}
+			relayID = primary
 		}
-		id, ok := parseUUIDOrBadRequest(w, req.RelayID, "relay_id")
-		if !ok {
-			return
-		}
-		relayID = id
 	}
 	login := connectedapps.SiteAppLogin{Username: req.Username, Password: req.Password, OnesMCPToken: onesToken}
-	row, err := h.ConnectedApps.ConnectSiteApp(r.Context(), slug, workspaceID, member.UserID, member.UserID, req.SiteURL, login, relayID)
+	row, err := h.ConnectedApps.ConnectSiteApp(r.Context(), slug, workspaceID, member.UserID, member.UserID, req.SiteURL, login, relayID, connectionMode)
 	if err != nil {
 		writeSiteAppConnectError(w, r, err)
 		return

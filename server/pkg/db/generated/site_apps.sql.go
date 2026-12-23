@@ -12,7 +12,7 @@ import (
 )
 
 const getActiveSiteAppConnection = `-- name: GetActiveSiteAppConnection :one
-SELECT id, app_slug, scope, owner_id, workspace_id, connected_by, site_url, username, password, mcp_token, api_key, access_token, relay_id, status, auth_version, connected_at, last_used_at, created_at, updated_at FROM site_app_connection
+SELECT id, app_slug, scope, owner_id, workspace_id, connected_by, site_url, username, password, mcp_token, api_key, access_token, relay_id, status, auth_version, connected_at, last_used_at, created_at, updated_at, connection_mode FROM site_app_connection
 WHERE app_slug = $1 AND scope = $2 AND owner_id = $3 AND workspace_id = $4 AND status = 'active'
 LIMIT 1
 `
@@ -52,12 +52,13 @@ func (q *Queries) GetActiveSiteAppConnection(ctx context.Context, arg GetActiveS
 		&i.LastUsedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ConnectionMode,
 	)
 	return i, err
 }
 
 const getSiteAppConnection = `-- name: GetSiteAppConnection :one
-SELECT id, app_slug, scope, owner_id, workspace_id, connected_by, site_url, username, password, mcp_token, api_key, access_token, relay_id, status, auth_version, connected_at, last_used_at, created_at, updated_at FROM site_app_connection
+SELECT id, app_slug, scope, owner_id, workspace_id, connected_by, site_url, username, password, mcp_token, api_key, access_token, relay_id, status, auth_version, connected_at, last_used_at, created_at, updated_at, connection_mode FROM site_app_connection
 WHERE id = $1
 `
 
@@ -84,12 +85,13 @@ func (q *Queries) GetSiteAppConnection(ctx context.Context, id pgtype.UUID) (Sit
 		&i.LastUsedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ConnectionMode,
 	)
 	return i, err
 }
 
 const getSiteAppConnectionForOwner = `-- name: GetSiteAppConnectionForOwner :one
-SELECT id, app_slug, scope, owner_id, workspace_id, connected_by, site_url, username, password, mcp_token, api_key, access_token, relay_id, status, auth_version, connected_at, last_used_at, created_at, updated_at FROM site_app_connection
+SELECT id, app_slug, scope, owner_id, workspace_id, connected_by, site_url, username, password, mcp_token, api_key, access_token, relay_id, status, auth_version, connected_at, last_used_at, created_at, updated_at, connection_mode FROM site_app_connection
 WHERE id = $1 AND scope = $2 AND owner_id = $3
 `
 
@@ -122,12 +124,13 @@ func (q *Queries) GetSiteAppConnectionForOwner(ctx context.Context, arg GetSiteA
 		&i.LastUsedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ConnectionMode,
 	)
 	return i, err
 }
 
 const getSiteAppConnectionForScope = `-- name: GetSiteAppConnectionForScope :one
-SELECT id, app_slug, scope, owner_id, workspace_id, connected_by, site_url, username, password, mcp_token, api_key, access_token, relay_id, status, auth_version, connected_at, last_used_at, created_at, updated_at FROM site_app_connection
+SELECT id, app_slug, scope, owner_id, workspace_id, connected_by, site_url, username, password, mcp_token, api_key, access_token, relay_id, status, auth_version, connected_at, last_used_at, created_at, updated_at, connection_mode FROM site_app_connection
 WHERE app_slug = $1 AND scope = $2 AND owner_id = $3 AND workspace_id = $4
 LIMIT 1
 `
@@ -167,12 +170,13 @@ func (q *Queries) GetSiteAppConnectionForScope(ctx context.Context, arg GetSiteA
 		&i.LastUsedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ConnectionMode,
 	)
 	return i, err
 }
 
 const listSiteAppConnectionsForOwner = `-- name: ListSiteAppConnectionsForOwner :many
-SELECT id, app_slug, scope, owner_id, workspace_id, connected_by, site_url, username, password, mcp_token, api_key, access_token, relay_id, status, auth_version, connected_at, last_used_at, created_at, updated_at FROM site_app_connection
+SELECT id, app_slug, scope, owner_id, workspace_id, connected_by, site_url, username, password, mcp_token, api_key, access_token, relay_id, status, auth_version, connected_at, last_used_at, created_at, updated_at, connection_mode FROM site_app_connection
 WHERE scope = $1 AND owner_id = $2 AND workspace_id = $3 AND status IN ('active', 'expired')
 ORDER BY connected_at DESC
 `
@@ -212,6 +216,7 @@ func (q *Queries) ListSiteAppConnectionsForOwner(ctx context.Context, arg ListSi
 			&i.LastUsedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ConnectionMode,
 		); err != nil {
 			return nil, err
 		}
@@ -294,11 +299,11 @@ const upsertSiteAppConnection = `-- name: UpsertSiteAppConnection :one
 
 INSERT INTO site_app_connection (
     app_slug, scope, owner_id, workspace_id, connected_by,
-    site_url, username, password, mcp_token, api_key, access_token, relay_id,
+    site_url, username, password, mcp_token, api_key, access_token, relay_id, connection_mode,
     status
 ) VALUES (
     $1, $2, $3, $4, $5,
-    $6, $7, $8, $9, $10, $11, $12,
+    $6, $7, $8, $9, $10, $11, $12, $13,
     'active'
 )
 ON CONFLICT (scope, owner_id, app_slug, workspace_id) DO UPDATE SET
@@ -310,26 +315,28 @@ ON CONFLICT (scope, owner_id, app_slug, workspace_id) DO UPDATE SET
     api_key      = EXCLUDED.api_key,
     access_token = EXCLUDED.access_token,
     relay_id     = EXCLUDED.relay_id,
+    connection_mode = EXCLUDED.connection_mode,
     status       = 'active',
     auth_version = site_app_connection.auth_version + 1,
     connected_at = now(),
     updated_at   = now()
-RETURNING id, app_slug, scope, owner_id, workspace_id, connected_by, site_url, username, password, mcp_token, api_key, access_token, relay_id, status, auth_version, connected_at, last_used_at, created_at, updated_at
+RETURNING id, app_slug, scope, owner_id, workspace_id, connected_by, site_url, username, password, mcp_token, api_key, access_token, relay_id, status, auth_version, connected_at, last_used_at, created_at, updated_at, connection_mode
 `
 
 type UpsertSiteAppConnectionParams struct {
-	AppSlug     string      `json:"app_slug"`
-	Scope       string      `json:"scope"`
-	OwnerID     pgtype.UUID `json:"owner_id"`
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	ConnectedBy pgtype.UUID `json:"connected_by"`
-	SiteUrl     string      `json:"site_url"`
-	Username    string      `json:"username"`
-	Password    []byte      `json:"password"`
-	McpToken    []byte      `json:"mcp_token"`
-	ApiKey      []byte      `json:"api_key"`
-	AccessToken []byte      `json:"access_token"`
-	RelayID     pgtype.UUID `json:"relay_id"`
+	AppSlug        string      `json:"app_slug"`
+	Scope          string      `json:"scope"`
+	OwnerID        pgtype.UUID `json:"owner_id"`
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	ConnectedBy    pgtype.UUID `json:"connected_by"`
+	SiteUrl        string      `json:"site_url"`
+	Username       string      `json:"username"`
+	Password       []byte      `json:"password"`
+	McpToken       []byte      `json:"mcp_token"`
+	ApiKey         []byte      `json:"api_key"`
+	AccessToken    []byte      `json:"access_token"`
+	RelayID        pgtype.UUID `json:"relay_id"`
+	ConnectionMode string      `json:"connection_mode"`
 }
 
 // =====================
@@ -352,6 +359,7 @@ func (q *Queries) UpsertSiteAppConnection(ctx context.Context, arg UpsertSiteApp
 		arg.ApiKey,
 		arg.AccessToken,
 		arg.RelayID,
+		arg.ConnectionMode,
 	)
 	var i SiteAppConnection
 	err := row.Scan(
@@ -374,6 +382,7 @@ func (q *Queries) UpsertSiteAppConnection(ctx context.Context, arg UpsertSiteApp
 		&i.LastUsedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ConnectionMode,
 	)
 	return i, err
 }

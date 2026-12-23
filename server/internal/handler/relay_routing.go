@@ -23,7 +23,10 @@ type relayRoute struct {
 	Fallbacks                          []pgtype.UUID
 	UpdatedAt                          time.Time
 	ReadOnly                           bool
-	Allowed                            func(string) bool
+	// UsePool routes through the workspace relay pool instead of the
+	// resource's own relay_id and fallback list.
+	UsePool bool
+	Allowed func(string) bool
 }
 
 func relayTable(kind string) string {
@@ -41,6 +44,20 @@ func relayTable(kind string) string {
 // Check the live binding on every attempt, including after a slow failed read.
 // Revocation invalidates a primary even when a backup is still online.
 func (h *Handler) onlineRelays(ctx context.Context, r relayRoute) ([]string, error) {
+	if r.UsePool {
+		ws := parseUUID(r.Workspace)
+		pool, poolErr := h.relayPoolConfig(ctx, ws)
+		if poolErr == nil && pool.Configured {
+			ids, err := h.Queries.ListWorkspaceRelayPoolStations(ctx, ws)
+			if err != nil {
+				return nil, err
+			}
+			if r.Allowed != nil {
+				ids = slices.DeleteFunc(ids, func(id string) bool { return !r.Allowed(id) })
+			}
+			return ids, nil
+		}
+	}
 	table := relayTable(r.Kind)
 	if table == "" || h.DB == nil {
 		return nil, relay.ErrOffline
@@ -337,10 +354,10 @@ func (h *Handler) recordRelayResult(ctx context.Context, r relayRoute, id string
 }
 
 func (h *Handler) dispatchRouted(ctx context.Context, r relayRoute, send func(context.Context, string) (*http.Response, error)) (*http.Response, error) {
-	if r.Allowed != nil && !r.Allowed(r.Primary) {
+	if !r.UsePool && r.Allowed != nil && !r.Allowed(r.Primary) {
 		return nil, relay.ErrOffline
 	}
-	if len(r.Fallbacks) == 0 {
+	if len(r.Fallbacks) == 0 && !r.UsePool {
 		return h.dispatchPinned(ctx, r, func() (*http.Response, error) { return send(ctx, r.Primary) })
 	}
 	var tried []string

@@ -79,6 +79,9 @@ export function VCSConnectionDetail({
 
   // ── 访问设置 ───────────────────────────────────────────────────────────
   const [relayId, setRelayId] = useState<string | null>(connection.relay_id ?? null);
+  const [connectionMode, setConnectionMode] = useState<"adaptive" | "relay" | "direct">(
+    connection.connection_mode ?? (connection.relay_id ? "relay" : "direct"),
+  );
   const [personal, setPersonal] = useState(connection.auth_mode !== "fixed");
   const [savingAccess, setSavingAccess] = useState(false);
 
@@ -91,7 +94,8 @@ export function VCSConnectionDetail({
     setSavingAccess(true);
     try {
       await api.updateVCSRouting(wsId, connection.id, {
-        relay_id: relayId,
+        connection_mode: connectionMode,
+        ...(connectionMode === "direct" ? {} : { relay_id: relayId }),
         auth_mode: personal ? "personal" : "fixed",
       });
       await qc.invalidateQueries({ queryKey: ["vcs", wsId] });
@@ -359,10 +363,11 @@ export function VCSConnectionDetail({
             <RelayAccessFields
               wsId={wsId}
               service="vcs"
-              draft={{ relayId, personal }}
+              draft={{ relayId, personal, connectionMode }}
               onChange={(draft) => {
                 setRelayId(draft.relayId);
                 setPersonal(draft.personal);
+                if (draft.connectionMode) setConnectionMode(draft.connectionMode);
               }}
               disabled={!canManage || savingAccess}
               labels={{

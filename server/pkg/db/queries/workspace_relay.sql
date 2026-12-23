@@ -71,3 +71,29 @@ DELETE FROM workspace_relay WHERE id = $1 AND workspace_id = $2 AND revoked_at I
 
 -- name: DeleteWorkspaceRelays :exec
 DELETE FROM workspace_relay WHERE workspace_id = $1;
+
+-- name: GetWorkspaceRelayPool :one
+SELECT workspace_id, primary_relay_id, backup_relay_ids, updated_at
+FROM workspace_relay_pool WHERE workspace_id = sqlc.arg(workspace_id)::uuid;
+
+-- name: UpsertWorkspaceRelayPool :one
+INSERT INTO workspace_relay_pool (workspace_id, primary_relay_id, backup_relay_ids, updated_at)
+VALUES (sqlc.arg(workspace_id)::uuid, sqlc.narg(primary_relay_id)::uuid, sqlc.arg(backup_relay_ids)::uuid[], now())
+ON CONFLICT (workspace_id) DO UPDATE SET
+    primary_relay_id = EXCLUDED.primary_relay_id,
+    backup_relay_ids = EXCLUDED.backup_relay_ids,
+    updated_at = now()
+RETURNING *;
+
+-- name: ListWorkspaceRelayPoolStations :many
+SELECT station.id::text AS id
+FROM workspace_relay_pool pool
+JOIN workspace_relay station ON station.workspace_id = pool.workspace_id
+    AND (station.id = pool.primary_relay_id OR station.id = ANY(pool.backup_relay_ids))
+WHERE pool.workspace_id = sqlc.arg(workspace_id)::uuid
+    AND NOT station.paused AND station.revoked_at IS NULL AND station.credential_hash IS NOT NULL
+    AND station.session_id IS NOT NULL AND station.last_seen_at > now() - interval '90 seconds'
+ORDER BY (station.id = pool.primary_relay_id) DESC, array_position(pool.backup_relay_ids, station.id);
+
+-- name: DeleteWorkspaceRelayPool :exec
+DELETE FROM workspace_relay_pool WHERE workspace_id = $1;

@@ -93,6 +93,7 @@ describe("VCSConnectionRows", () => {
         provider: "forgejo",
         instance_url: "https://git.acme.dev",
         auth_mode: "personal",
+        connection_mode: "adaptive",
       }),
     );
     const webhook = await screen.findByRole("dialog", { name: /Finish setup/ });
@@ -112,7 +113,7 @@ describe("VCSConnectionRows", () => {
     await user.type(within(form).getByLabelText("Instance URL"), "https://git.acme.dev");
     await user.click(within(form).getByRole("button", { name: "Connect" }));
     await waitFor(() =>
-      expect(mockConnect).toHaveBeenCalledWith("ws-1", { provider: "gitea", instance_url: "https://git.acme.dev", auth_mode: "personal" }),
+      expect(mockConnect).toHaveBeenCalledWith("ws-1", { provider: "gitea", instance_url: "https://git.acme.dev", auth_mode: "personal", connection_mode: "adaptive" }),
     );
   });
 

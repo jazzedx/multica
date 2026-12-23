@@ -12,9 +12,9 @@ import (
 )
 
 const createRelayVCSConnection = `-- name: CreateRelayVCSConnection :one
-INSERT INTO vcs_connection (workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, relay_id, auth_mode)
-VALUES ($1, $2, $3, '', $4, $5, $6, $7::uuid, $8)
-RETURNING id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at, relay_id, auth_mode, board_token_encrypted, board_account_login, relay_fallback_ids, preferred_relay_id
+INSERT INTO vcs_connection (workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, relay_id, auth_mode, connection_mode)
+VALUES ($1, $2, $3, '', $4, $5, $6, $7::uuid, $8, $9)
+RETURNING id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at, relay_id, auth_mode, board_token_encrypted, board_account_login, relay_fallback_ids, preferred_relay_id, connection_mode
 `
 
 type CreateRelayVCSConnectionParams struct {
@@ -26,6 +26,7 @@ type CreateRelayVCSConnectionParams struct {
 	ConnectedByID          pgtype.UUID `json:"connected_by_id"`
 	RelayID                pgtype.UUID `json:"relay_id"`
 	AuthMode               string      `json:"auth_mode"`
+	ConnectionMode         string      `json:"connection_mode"`
 }
 
 func (q *Queries) CreateRelayVCSConnection(ctx context.Context, arg CreateRelayVCSConnectionParams) (VcsConnection, error) {
@@ -38,6 +39,7 @@ func (q *Queries) CreateRelayVCSConnection(ctx context.Context, arg CreateRelayV
 		arg.ConnectedByID,
 		arg.RelayID,
 		arg.AuthMode,
+		arg.ConnectionMode,
 	)
 	var i VcsConnection
 	err := row.Scan(
@@ -57,6 +59,7 @@ func (q *Queries) CreateRelayVCSConnection(ctx context.Context, arg CreateRelayV
 		&i.BoardAccountLogin,
 		&i.RelayFallbackIds,
 		&i.PreferredRelayID,
+		&i.ConnectionMode,
 	)
 	return i, err
 }
@@ -142,7 +145,7 @@ func (q *Queries) FindVCSPullRequestByURL(ctx context.Context, arg FindVCSPullRe
 }
 
 const getVCSConnectionByID = `-- name: GetVCSConnectionByID :one
-SELECT id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at, relay_id, auth_mode, board_token_encrypted, board_account_login, relay_fallback_ids, preferred_relay_id FROM vcs_connection
+SELECT id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at, relay_id, auth_mode, board_token_encrypted, board_account_login, relay_fallback_ids, preferred_relay_id, connection_mode FROM vcs_connection
 WHERE id = $1
 `
 
@@ -166,6 +169,7 @@ func (q *Queries) GetVCSConnectionByID(ctx context.Context, id pgtype.UUID) (Vcs
 		&i.BoardAccountLogin,
 		&i.RelayFallbackIds,
 		&i.PreferredRelayID,
+		&i.ConnectionMode,
 	)
 	return i, err
 }
@@ -262,7 +266,7 @@ func (q *Queries) GetVCSPullRequestInWorkspace(ctx context.Context, arg GetVCSPu
 }
 
 const getWorkspaceVCSConnectionForUpdate = `-- name: GetWorkspaceVCSConnectionForUpdate :one
-SELECT id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at, relay_id, auth_mode, board_token_encrypted, board_account_login, relay_fallback_ids, preferred_relay_id FROM vcs_connection WHERE id = $1 AND workspace_id = $2 FOR UPDATE
+SELECT id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at, relay_id, auth_mode, board_token_encrypted, board_account_login, relay_fallback_ids, preferred_relay_id, connection_mode FROM vcs_connection WHERE id = $1 AND workspace_id = $2 FOR UPDATE
 `
 
 type GetWorkspaceVCSConnectionForUpdateParams struct {
@@ -290,6 +294,7 @@ func (q *Queries) GetWorkspaceVCSConnectionForUpdate(ctx context.Context, arg Ge
 		&i.BoardAccountLogin,
 		&i.RelayFallbackIds,
 		&i.PreferredRelayID,
+		&i.ConnectionMode,
 	)
 	return i, err
 }
@@ -434,7 +439,7 @@ func (q *Queries) ListIssueIDsForVCSPullRequest(ctx context.Context, pullRequest
 
 const listVCSConnectionsByWorkspace = `-- name: ListVCSConnectionsByWorkspace :many
 
-SELECT id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at, relay_id, auth_mode, board_token_encrypted, board_account_login, relay_fallback_ids, preferred_relay_id FROM vcs_connection
+SELECT id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at, relay_id, auth_mode, board_token_encrypted, board_account_login, relay_fallback_ids, preferred_relay_id, connection_mode FROM vcs_connection
 WHERE workspace_id = $1
 ORDER BY created_at ASC
 `
@@ -468,6 +473,7 @@ func (q *Queries) ListVCSConnectionsByWorkspace(ctx context.Context, workspaceID
 			&i.BoardAccountLogin,
 			&i.RelayFallbackIds,
 			&i.PreferredRelayID,
+			&i.ConnectionMode,
 		); err != nil {
 			return nil, err
 		}
@@ -600,7 +606,7 @@ UPDATE vcs_connection
 SET webhook_secret_encrypted = $3,
     updated_at = now()
 WHERE id = $1 AND workspace_id = $2
-RETURNING id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at, relay_id, auth_mode, board_token_encrypted, board_account_login, relay_fallback_ids, preferred_relay_id
+RETURNING id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at, relay_id, auth_mode, board_token_encrypted, board_account_login, relay_fallback_ids, preferred_relay_id, connection_mode
 `
 
 type RotateVCSConnectionWebhookSecretParams struct {
@@ -629,6 +635,7 @@ func (q *Queries) RotateVCSConnectionWebhookSecret(ctx context.Context, arg Rota
 		&i.BoardAccountLogin,
 		&i.RelayFallbackIds,
 		&i.PreferredRelayID,
+		&i.ConnectionMode,
 	)
 	return i, err
 }
@@ -639,7 +646,7 @@ SET relay_fallback_ids = '{}', preferred_relay_id = NULL, board_token_encrypted 
     board_account_login   = $2,
     updated_at            = now()
 WHERE id = $3 AND workspace_id = $4
-RETURNING id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at, relay_id, auth_mode, board_token_encrypted, board_account_login, relay_fallback_ids, preferred_relay_id
+RETURNING id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at, relay_id, auth_mode, board_token_encrypted, board_account_login, relay_fallback_ids, preferred_relay_id, connection_mode
 `
 
 type SetVCSBoardTokenParams struct {
@@ -677,14 +684,15 @@ func (q *Queries) SetVCSBoardToken(ctx context.Context, arg SetVCSBoardTokenPara
 		&i.BoardAccountLogin,
 		&i.RelayFallbackIds,
 		&i.PreferredRelayID,
+		&i.ConnectionMode,
 	)
 	return i, err
 }
 
 const setWorkspaceVCSRelay = `-- name: SetWorkspaceVCSRelay :exec
 UPDATE vcs_connection SET relay_fallback_ids = '{}', preferred_relay_id = NULL, relay_id = $1::uuid, auth_mode = $2, access_token_encrypted = $3,
-  account_login = COALESCE($4::text, account_login), updated_at = now()
-WHERE id = $5 AND workspace_id = $6
+  account_login = COALESCE($4::text, account_login), connection_mode = $5, updated_at = now()
+WHERE id = $6 AND workspace_id = $7
 `
 
 type SetWorkspaceVCSRelayParams struct {
@@ -692,6 +700,7 @@ type SetWorkspaceVCSRelayParams struct {
 	AuthMode             string      `json:"auth_mode"`
 	AccessTokenEncrypted string      `json:"access_token_encrypted"`
 	AccountLogin         pgtype.Text `json:"account_login"`
+	ConnectionMode       string      `json:"connection_mode"`
 	ID                   pgtype.UUID `json:"id"`
 	WorkspaceID          pgtype.UUID `json:"workspace_id"`
 }
@@ -702,6 +711,7 @@ func (q *Queries) SetWorkspaceVCSRelay(ctx context.Context, arg SetWorkspaceVCSR
 		arg.AuthMode,
 		arg.AccessTokenEncrypted,
 		arg.AccountLogin,
+		arg.ConnectionMode,
 		arg.ID,
 		arg.WorkspaceID,
 	)
@@ -742,7 +752,7 @@ ON CONFLICT (workspace_id, instance_url) DO UPDATE SET
     auth_mode                = 'personal',
     updated_at               = now()
 WHERE vcs_connection.relay_id IS NULL
-RETURNING id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at, relay_id, auth_mode, board_token_encrypted, board_account_login, relay_fallback_ids, preferred_relay_id
+RETURNING id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at, relay_id, auth_mode, board_token_encrypted, board_account_login, relay_fallback_ids, preferred_relay_id, connection_mode
 `
 
 type UpsertPersonalVCSConnectionParams struct {
@@ -781,6 +791,7 @@ func (q *Queries) UpsertPersonalVCSConnection(ctx context.Context, arg UpsertPer
 		&i.BoardAccountLogin,
 		&i.RelayFallbackIds,
 		&i.PreferredRelayID,
+		&i.ConnectionMode,
 	)
 	return i, err
 }
@@ -845,7 +856,7 @@ ON CONFLICT (workspace_id, instance_url) DO UPDATE SET
     auth_mode                = 'fixed',
     updated_at               = now()
 WHERE vcs_connection.relay_id IS NULL
-RETURNING id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at, relay_id, auth_mode, board_token_encrypted, board_account_login, relay_fallback_ids, preferred_relay_id
+RETURNING id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at, relay_id, auth_mode, board_token_encrypted, board_account_login, relay_fallback_ids, preferred_relay_id, connection_mode
 `
 
 type UpsertVCSConnectionParams struct {
@@ -888,6 +899,7 @@ func (q *Queries) UpsertVCSConnection(ctx context.Context, arg UpsertVCSConnecti
 		&i.BoardAccountLogin,
 		&i.RelayFallbackIds,
 		&i.PreferredRelayID,
+		&i.ConnectionMode,
 	)
 	return i, err
 }

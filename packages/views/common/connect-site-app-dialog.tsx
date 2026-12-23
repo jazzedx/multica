@@ -45,18 +45,19 @@ function siteErrorCode(error: unknown): SiteErrorCode {
   return code && Object.hasOwn(FORK_APPS_BUNDLES.en.site.errors, code) ? (code as SiteErrorCode) : "connect_failed";
 }
 
-/** The relay choice the form opens with. */
+/** The connection mode the form opens with. */
 export function initialRelayChoice(
   existing: SiteAppInfoResponse["existing"],
   usable: readonly WorkspaceRelayChoice[],
   relaysLoaded: boolean,
-): { useRelay: boolean; relayId: string; gone: boolean } {
+): { useRelay: boolean; relayId: string; gone: boolean; mode: "adaptive" | "relay" | "direct" } {
   const online = usable.find((relay) => relay.status === "online" && !relay.paused)?.id ?? "";
-  if (!existing) return { useRelay: online !== "", relayId: online, gone: false };
+  if (!existing) return { useRelay: online !== "", relayId: online, gone: false, mode: online ? "adaptive" : "direct" };
   const bound = existing.metadata?.relay_id;
-  if (!bound) return { useRelay: false, relayId: online, gone: false };
+  const mode = existing.metadata?.connection_mode ?? (bound ? "relay" : "direct");
+  if (!bound) return { useRelay: mode !== "direct", relayId: online, gone: false, mode };
   const gone = relaysLoaded && !usable.some((relay) => relay.id === bound);
-  return { useRelay: true, relayId: gone ? "" : bound, gone };
+  return { useRelay: mode !== "direct", relayId: gone ? "" : bound, gone, mode };
 }
 
 /**
@@ -175,19 +176,17 @@ function SiteAppForm({
   const [password, setPassword] = useState("");
   const [tokenMode, setTokenMode] = useState(slug === "ones" && existing?.metadata?.auth_mode === "ones_mcp_token");
   const [onesToken, setOnesToken] = useState("");
-  const [forward, setForward] = useState(initial.useRelay);
-  const useRelay = tokenMode || forward;
-  const [relayId, setRelayId] = useState(initial.relayId);
+  const [connectionMode, setConnectionMode] = useState<"adaptive" | "relay" | "direct">(initial.mode);
+  const [relayId] = useState(initial.relayId);
+  const useRelay = connectionMode !== "direct";
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const relayItems = usableRelays.map((relay) => {
-    const status = relay.paused ? "paused" : relay.status === "online" || relay.status === "offline" ? relay.status : "unknown";
-    return { value: relay.id, label: `${relay.name} · ${tf(($) => $.site.relay_status[status])}` };
-  });
-  if (relayId && !relayItems.some((item) => item.value === relayId)) {
-    // The relay list could not be read; keep the binding without naming it.
-    relayItems.push({ value: relayId, label: tf(($) => $.site.relay_saved) });
-  }
+  const hasRelay = usableRelays.some((relay) => relay.status === "online" && !relay.paused);
+  const modeItems = [
+    { value: "adaptive", label: t(($) => $.relays.mode_adaptive), disabled: !hasRelay },
+    { value: "relay", label: t(($) => $.relays.mode_relay), disabled: !hasRelay },
+    { value: "direct", label: t(($) => $.relays.mode_direct) },
+  ];
   const agentNames = (viewerOverview?.agent_apps ?? [])
     .filter((a) => a.toolkit_slug === slug && a.account_scope === "personal")
     .map((a) => getActorName("agent", a.agent_id));
@@ -202,8 +201,8 @@ function SiteAppForm({
       setErrorMsg(t(($) => $.connected_apps.site_connect.credentials_required));
       return;
     }
-    if (useRelay && !relayId) {
-      setErrorMsg(t(($) => $.connected_apps.site_connect.relay_required));
+    if (useRelay && !relayId && !hasRelay) {
+      setErrorMsg(t(($) => $.connected_apps.site_connect.relay_none));
       return;
     }
     onBusyChange(true);
@@ -217,8 +216,8 @@ function SiteAppForm({
               password: usePersonalAccount ? "" : password,
               use_personal_account: usePersonalAccount || undefined,
             }),
-        use_relay: useRelay,
-        relay_id: useRelay ? relayId : undefined,
+        connection_mode: tokenMode && connectionMode === "direct" ? "relay" : connectionMode,
+        ...(relayId ? { relay_id: relayId } : {}),
       });
       await qc.invalidateQueries({ queryKey: connectedAppsKeys.all(wsId) });
       toast.success(t(($) => $.connected_apps.site_connect.toast_connected, { app: name }));
@@ -350,46 +349,43 @@ function SiteAppForm({
       </div>
 
       <div className="space-y-2 rounded-lg border p-3">
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-body font-medium">{t(($) => $.connected_apps.site_connect.relay_toggle)}</p>
-            <p className="text-caption text-pretty text-muted-foreground">
-              {tokenMode ? tf(($) => $.site.ones_relay_hint) : tf(($) => $.site.relay_hint)}
-            </p>
-          </div>
-          <Switch
-            checked={useRelay}
+        <div className="grid gap-1 text-caption text-muted-foreground">
+          {t(($) => $.connected_apps.site_connect.relay_toggle)}
+          <Select
+            items={modeItems}
+            value={tokenMode && connectionMode === "direct" ? "relay" : connectionMode}
             disabled={tokenMode}
-            onCheckedChange={(checked) => setForward(checked)}
-            aria-label={t(($) => $.connected_apps.site_connect.relay_toggle)}
-          />
+            onValueChange={(value) => value && setConnectionMode(value as "adaptive" | "relay" | "direct")}
+          >
+            <SelectTrigger
+              className="w-full text-foreground"
+              aria-label={t(($) => $.connected_apps.site_connect.relay_toggle)}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {modeItems.map((item) => (
+                <SelectItem key={item.value} value={item.value} disabled={item.disabled}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-caption text-pretty">
+            {connectionMode === "adaptive"
+              ? t(($) => $.relays.mode_adaptive_hint)
+              : connectionMode === "relay"
+                ? (tokenMode ? tf(($) => $.site.ones_relay_hint) : tf(($) => $.site.relay_hint))
+                : t(($) => $.relays.mode_direct_hint)}
+          </p>
         </div>
-        {useRelay && (
-          <div className="grid gap-1 text-caption text-muted-foreground">
-            {t(($) => $.connected_apps.site_connect.relay_select_label)}
-            {relayItems.length > 0 ? (
-              <Select items={relayItems} value={relayId || null} onValueChange={(value) => setRelayId(value ?? "")}>
-                <SelectTrigger
-                  className="w-full text-foreground"
-                  aria-label={t(($) => $.connected_apps.site_connect.relay_select_label)}
-                >
-                  <SelectValue placeholder={tf(($) => $.site.relay_placeholder)} />
-                </SelectTrigger>
-                <SelectContent>
-                  {relayItems.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : (
-              <p className="text-caption text-destructive">
-                {t(($) => $.connected_apps.site_connect.relay_none)}
-              </p>
-            )}
-            {initial.gone && !relayId && relayItems.length > 0 && (
-              <p className="text-caption text-warning">{tf(($) => $.site.relay_gone)}</p>
-            )}
-          </div>
+        {useRelay && !hasRelay && (
+          <p className="text-caption text-destructive">
+            {t(($) => $.connected_apps.site_connect.relay_none)}
+          </p>
+        )}
+        {initial.gone && useRelay && (
+          <p className="text-caption text-warning">{tf(($) => $.site.relay_gone)}</p>
         )}
       </div>
 

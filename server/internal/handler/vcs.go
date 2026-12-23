@@ -28,8 +28,9 @@ import (
 // Secrets are never included; the webhook secret is returned exactly once at
 // create time via VCSConnectResponse.
 type VCSConnectionResponse struct {
-	RelayID      pgtype.UUID `json:"relay_id"`
-	AuthMode     string      `json:"auth_mode"`
+	RelayID        pgtype.UUID `json:"relay_id"`
+	ConnectionMode string      `json:"connection_mode"`
+	AuthMode       string      `json:"auth_mode"`
 	ID           string      `json:"id"`
 	WorkspaceID  string      `json:"workspace_id"`
 	Provider     string      `json:"provider"`
@@ -80,7 +81,7 @@ func (h *Handler) vcsConnectionToResponse(c db.VcsConnection) VCSConnectionRespo
 		ID:          id,
 		WorkspaceID: uuidToString(c.WorkspaceID),
 		Provider:    c.Provider,
-		RelayID:     c.RelayID, AuthMode: c.AuthMode,
+		RelayID:     c.RelayID, ConnectionMode: connectionModeOrDefault(c.ConnectionMode), AuthMode: c.AuthMode,
 		InstanceURL:  c.InstanceUrl,
 		AccountLogin: c.AccountLogin,
 		// The board token is write-only: the client learns whether it exists
@@ -185,8 +186,9 @@ func (h *Handler) ListVCSConnections(w http.ResponseWriter, r *http.Request) {
 }
 
 type connectVCSRequest struct {
-	RelayID     json.RawMessage `json:"relay_id"`
-	AuthMode    string          `json:"auth_mode"`
+	RelayID        json.RawMessage `json:"relay_id"`
+	ConnectionMode string          `json:"connection_mode"`
+	AuthMode       string          `json:"auth_mode"`
 	Provider    string          `json:"provider"`
 	InstanceURL string          `json:"instance_url"`
 	AccessToken string          `json:"access_token"`
@@ -220,8 +222,32 @@ func (h *Handler) ConnectVCS(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if relayID.Valid {
-		h.createRelayVCS(w, r, wsUUID, req, relayID)
+	mode := strings.TrimSpace(req.ConnectionMode)
+	if mode == "" {
+		if relayID.Valid {
+			mode = connectionModeRelay
+		} else {
+			mode = connectionModeDirect
+		}
+	}
+	if !validConnectionMode(mode) {
+		writeError(w, http.StatusBadRequest, "invalid connection_mode")
+		return
+	}
+	if usesRelay(mode) {
+		if !relayID.Valid {
+			primary, err := h.relayPoolBinding(r.Context(), wsUUID)
+			if err != nil {
+				writeError(w, http.StatusServiceUnavailable, "relay configuration unavailable")
+				return
+			}
+			if !primary.Valid {
+				writeError(w, http.StatusBadRequest, "relay is unavailable in this workspace")
+				return
+			}
+			relayID = primary
+		}
+		h.createRelayVCS(w, r, wsUUID, req, relayID, mode)
 		return
 	}
 	switch req.AuthMode {

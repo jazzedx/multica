@@ -10,7 +10,7 @@
     "empty_title": "No relays yet",
     "empty_admin": "Registered relays show up here with their status and the services that go through them. To add one, choose Register relay and name it, then run the commands it shows on that machine: install the CLI, run multica relay register and enter the one-time code, and start the relay in the background.",
     "empty_member": "Relays are managed by owners and admins. If an agent needs an internal system it can't reach from the internet, ask one of them.",
-    "routing": "サービス別のリレー選択",
+    "routing": "Relay pool settings",
     "configure": "設定",
     "pinned": "固定",
     "automatic": "自動選択",
@@ -121,7 +121,18 @@
     "personal_token": "依頼者のトークン",
     "personal_token_hint": "依頼者はそれぞれ「設定 → ID 管理」で自分のトークンを登録します。リレー経由の GitLab 接続では、未登録時に Poisson アカウントを使用します。",
     "token_required": "この接続で使うトークンを入力してください。",
-    "token_keep_hint": "空欄のままにすると現在のトークンを保持します。"
+    "token_keep_hint": "空欄のままにすると現在のトークンを保持します。",
+    "pool_title": "Relay pool",
+    "pool_primary": "Primary",
+    "pool_hint": "Every relay-mode or adaptive connection uses this pool in primary-then-backup order.",
+    "pool_empty": "No relay station is available in this workspace yet.",
+    "mode_label": "Connection mode",
+    "mode_adaptive": "Adaptive",
+    "mode_relay": "Relay",
+    "mode_direct": "Direct",
+    "mode_adaptive_hint": "Prefer a direct connection; fall back to the relay pool when direct access is unavailable.",
+    "mode_relay_hint": "Always forward through the relay pool.",
+    "mode_direct_hint": "Connect directly without a relay station."
   },
   "poisson": {
     "description": "Your company domain account. Personal tools in private chats act as you with it, and GitLab connections through a relay fall back to it when you have no token bound below.",

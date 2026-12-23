@@ -34,8 +34,9 @@ import { AppLink, useOptionalNavigation } from "../../navigation";
 import { settingsHref } from "./settings-navigation";
 import { useT } from "../../i18n";
 
-export type AccessDraft = { relayId: string | null; personal: boolean };
-export const directAccess: AccessDraft = { relayId: null, personal: false };
+export type AccessConnectionMode = "adaptive" | "relay" | "direct";
+export type AccessDraft = { relayId: string | null; personal: boolean; connectionMode?: AccessConnectionMode };
+export const directAccess: AccessDraft = { relayId: null, personal: false, connectionMode: "direct" };
 /** "vcs" is a code host, whose members act with their own bound token. */
 type AccessProps = { wsId: string; service: "vcs" | "mcp" };
 
@@ -155,6 +156,8 @@ export function RelayRouteField({
   requireRelay,
   onChange,
   label,
+  mode,
+  onModeChange,
 }: {
   wsId: string;
   relayId: string | null;
@@ -162,6 +165,8 @@ export function RelayRouteField({
   requireRelay?: boolean;
   onChange: (relayId: string | null) => void;
   label?: string;
+  mode?: AccessConnectionMode;
+  onModeChange?: (mode: AccessConnectionMode) => void;
 }) {
   const { t } = useT("settings");
   // Members may not manage relays, but they can still see which one the
@@ -189,6 +194,44 @@ export function RelayRouteField({
       label: relayId,
       disabled: true,
     });
+  }
+  if (mode !== undefined && onModeChange) {
+    const modeItems = [
+      { value: "adaptive", label: t(($) => $.relays.mode_adaptive), disabled: !!requireRelay },
+      { value: "relay", label: t(($) => $.relays.mode_relay), disabled: false },
+      { value: "direct", label: t(($) => $.relays.mode_direct), disabled: !!requireRelay },
+    ];
+    return (
+      <div className="space-y-1.5">
+        <Label htmlFor={id}>{label ?? t(($) => $.relays.route)}</Label>
+        <Select
+          items={modeItems}
+          value={mode}
+          disabled={disabled}
+          onValueChange={(value) =>
+            value && onModeChange(value as AccessConnectionMode)
+          }
+        >
+          <SelectTrigger id={id} className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {modeItems.map((o) => (
+              <SelectItem key={o.value} value={o.value} disabled={o.disabled}>
+                {o.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <p className="text-caption text-muted-foreground">
+          {mode === "adaptive"
+            ? t(($) => $.relays.mode_adaptive_hint)
+            : mode === "relay"
+              ? t(($) => $.relays.mode_relay_hint)
+              : t(($) => $.relays.mode_direct_hint)}
+        </p>
+      </div>
+    );
   }
   return (
     <div className="space-y-1.5">
@@ -261,19 +304,39 @@ export function RelayAccessFields({
     : t(($) => $.relays.service_identity);
   return (
     <fieldset disabled={disabled} className="space-y-3">
-      <RelayRouteField
-        wsId={wsId}
-        relayId={draft.relayId}
-        disabled={disabled}
-        requireRelay={requireRelay}
-        label={labels?.route}
-        onChange={(relayId) =>
-          onChange(
-            relayId || vcs ? { ...draft, relayId } : directAccess,
-          )
-        }
-      />
-      {vcs && draft.relayId && !draft.personal && (
+      {vcs ? (
+        <RelayRouteField
+          wsId={wsId}
+          relayId={draft.relayId}
+          disabled={disabled}
+          requireRelay={requireRelay}
+          label={labels?.route}
+          mode={draft.connectionMode ?? (draft.relayId ? "relay" : "direct")}
+          onModeChange={(connectionMode) =>
+            onChange({
+              ...draft,
+              connectionMode,
+              relayId: connectionMode === "direct" ? null : draft.relayId,
+              personal: connectionMode === "direct" ? false : draft.personal,
+            })
+          }
+          onChange={(relayId) => onChange({ ...draft, relayId })}
+        />
+      ) : (
+        <RelayRouteField
+          wsId={wsId}
+          relayId={draft.relayId}
+          disabled={disabled}
+          requireRelay={requireRelay}
+          label={labels?.route}
+          onChange={(relayId) =>
+            onChange(
+              relayId || vcs ? { ...draft, relayId } : directAccess,
+            )
+          }
+        />
+      )}
+      {vcs && draft.connectionMode !== "direct" && draft.relayId && !draft.personal && (
         <p className="text-caption text-muted-foreground">
           {t(($) => $.relays.gitlab_target_hint)}
         </p>
@@ -343,11 +406,12 @@ export function AccessSettingsDialog({
     setSaving(true);
     setError("");
     try {
-      if (requireRelay && !draft.relayId)
+      const usesMode = service === "vcs" && draft.connectionMode !== undefined;
+      if (!usesMode && requireRelay && !draft.relayId)
         throw new Error(t(($) => $.relays.choose));
       if (tokenRequired && !token.trim())
         throw new Error(t(($) => $.relays.token_required));
-      if (draft.relayId !== initial.relayId) await validateRelay(draft.relayId);
+      if (!usesMode && draft.relayId !== initial.relayId) await validateRelay(draft.relayId);
       await onSave(
         draft,
         tokenAllowed && token.trim() ? token.trim() : undefined,
@@ -427,6 +491,7 @@ export function AccessSettingsDialog({
                 saving ||
                 (draft.personal === initial.personal &&
                   draft.relayId === initial.relayId &&
+                  draft.connectionMode === initial.connectionMode &&
                   !(tokenAllowed && token.trim()))
               }
               aria-busy={saving}

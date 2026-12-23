@@ -111,6 +111,17 @@ export function useUpdateRelayRouting(wsId: string) {
 
 // Keep the one-time enrollment code in the caller's dialog only. A mutation
 // returning it would also retain the code in the mutation cache after close.
+export function useUpdateRelayPool(wsId: string) {
+  const client = useQueryClient();
+  return useCallback(async (primaryRelayId: string, backupRelayIds: string[]) => {
+    try {
+      await api.updateWorkspaceRelayPool(wsId, primaryRelayId, backupRelayIds);
+    } finally {
+      await client.invalidateQueries({ queryKey: workspaceKeys.relayPool(wsId) });
+    }
+  }, [client, wsId]);
+}
+
 export function useRegisterWorkspaceRelay(wsId: string) {
   const client = useQueryClient();
   return useCallback(async (name: string) => {

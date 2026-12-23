@@ -21,6 +21,8 @@ vi.mock("@multica/core/api", async (original) => ({
     listWorkspaceRelays: vi.fn(),
     getWorkspaceRelayRouting: vi.fn(),
     updateWorkspaceRelayRouting: vi.fn(),
+    getWorkspaceRelayPool: vi.fn(),
+    updateWorkspaceRelayPool: vi.fn(),
     setWorkspaceRelayPaused: vi.fn(),
     request: vi.fn(),
     registerWorkspaceRelay: vi.fn(),
@@ -39,13 +41,6 @@ const site = {
   last_seen_at: null,
 };
 const backup = { ...site, id: "r2", name: "Spare" };
-const route = {
-  resourceId: "service", name: "Search", kind: "mcp" as const, revision: "v1", relayId: site.id,
-  authType: undefined, lastSwitch: undefined, lastUsed: undefined, boundRelayId: undefined,
-  health: [{ relayId: site.id, status: "healthy" as const, inFlight: 3, latencyMs: 87, checkedAt: undefined }],
-  fallbackIds: [] as string[],
-};
-
 function TestNavigation({ origin }: { origin: string }) {
   const [href, setHref] = useState("/acme/settings?tab=relays");
   const url = new URL(href, origin);
@@ -68,6 +63,9 @@ beforeEach(() => {
     can_manage: true,
   });
   vi.mocked(api.getWorkspaceRelayRouting).mockResolvedValue({ resources: [] });
+  vi.mocked(api.getWorkspaceRelayPool).mockResolvedValue({
+    primary_relay_id: site.id, backup_relay_ids: [], configured: true, resources: [],
+  });
   vi.mocked(api.listVCSConnections).mockResolvedValue({ connections: [] });
   vi.mocked(api.listWorkspaceMcpServers).mockResolvedValue([]);
   vi.mocked(api.listMembers).mockResolvedValue([]);
@@ -366,163 +364,43 @@ describe("workspace relay settings", () => {
   });
 });
 
-describe("service relay selection", () => {
+describe("relay pool settings", () => {
   beforeEach(() => {
     vi.mocked(api.listWorkspaceRelays).mockResolvedValue({ relays: [
       site, backup,
       { ...site, id: "r3", name: "Unavailable", status: "offline" },
       { ...site, id: "r4", name: "Retired", status: "revoked" },
     ], can_manage: true });
-    vi.mocked(api.getWorkspaceRelayRouting).mockResolvedValue({ resources: [route] });
+    vi.mocked(api.getWorkspaceRelayPool).mockResolvedValue({
+      primary_relay_id: site.id,
+      backup_relay_ids: [],
+      configured: true,
+      resources: [{ kind: "vcs", resource_id: "svc", name: "GitLab · https://gl.example", connection_mode: "adaptive" }],
+    });
   });
 
-  it("shows the last successful relay without a switch and promotes only the reviewed backup", async () => {
-    const usage = { relayId: site.id, at: "2026-01-01T05:00:00Z" };
-    vi.mocked(api.listWorkspaceMcpServers).mockResolvedValue([{
-      id: route.resourceId, workspace_id: "ws1", name: route.name, relay_id: site.id,
-      personal_auth: true, transport: "http", created_at: usage.at, updated_at: usage.at,
-    }]);
-    vi.mocked(api.getWorkspaceRelayRouting).mockResolvedValue({ resources: [{
-      ...route, fallbackIds: [backup.id], lastUsed: usage,
-    }] });
-    const { user } = setup();
-    expect(await screen.findByText(/Last used · Workshop/)).toBeVisible();
-    await user.click(screen.getByRole("link", { name: /View details.*Spare/ }));
-    vi.mocked(api.getWorkspaceRelayRouting).mockResolvedValue({ resources: [{
-      ...route, revision: "v2", relayId: backup.id, fallbackIds: [site.id], lastUsed: usage, boundRelayId: site.id,
-    }] });
-    await user.click(await screen.findByRole("button", { name: /Make primary · Spare/ }));
-    expect(api.updateWorkspaceRelayRouting).toHaveBeenCalledWith("ws1", {
-      resourceId: route.resourceId, kind: "mcp", revision: "v1", relayId: site.id,
-      fallbackIds: [backup.id], promoteId: backup.id,
-    }, undefined);
-    expect(await screen.findByText(/Primary · Spare/)).toBeVisible();
-    expect(screen.getByRole("link", { name: "Access settings" })).toHaveAttribute("href", "/acme/settings?tab=mcp");
-    expect(screen.getByText(/Last used · Workshop/)).toBeVisible();
-    await user.click(screen.getByRole("button", { name: /Configure · MCP/ }));
-    expect(screen.getByRole("checkbox", { name: /Workshop/ })).toHaveAttribute("aria-disabled", "true");
-    expect(screen.getByText(/restore .* as primary/i)).toBeVisible();
+  it("shows the pool primary and connected services", async () => {
+    setup();
+    expect(await screen.findByText(/Workshop · Online/)).toBeVisible();
+    expect(screen.getByText("GitLab · https://gl.example")).toBeVisible();
+    expect(screen.getByText("Adaptive")).toBeVisible();
   });
 
-  it("excludes paused, offline and unapproved relays from promotion", async () => {
-    vi.mocked(api.listWorkspaceRelays).mockResolvedValue({ relays: [
-      site, { ...backup, paused: true }, { ...site, id: "r3", name: "Disconnected", status: "offline" },
-      { ...site, id: "r4", name: "Unapproved" }, { ...site, id: "r5", name: "Maintenance", paused: true },
-    ], can_manage: true });
-    vi.mocked(api.getWorkspaceRelayRouting).mockResolvedValue({ resources: [{ ...route, fallbackIds: [backup.id, "r3"] }] });
+  it("saves selected backups into the pool", async () => {
     const { user } = setup();
-    expect(await screen.findByText(/No successful requests/)).toBeVisible();
-    expect(screen.getByText(/Backup · Spare · Paused/)).toBeVisible();
-    expect(screen.queryByRole("button", { name: /Make primary/ })).toBeNull();
-    await user.click(screen.getByRole("button", { name: /Configure · MCP/ }));
+    await user.click(await screen.findByRole("button", { name: "Configure" }));
     const dialog = within(screen.getByRole("dialog"));
-    expect(dialog.queryByRole("checkbox", { name: /Maintenance/ })).toBeNull();
-    expect(dialog.getByRole("checkbox", { name: /Unapproved/ })).toBeVisible();
-  });
-
-  it("saves only explicitly selected online backups, shows health and switch history, and can return to fixed routing", async () => {
-    const { user } = setup();
-    await screen.findByText("Fixed");
-    expect(screen.getByText(/Workshop · Reachable · 87 ms/)).toHaveTextContent("Active requests · 3");
-    const configure = await screen.findByRole("button", { name: /Configure · MCP · Search/ });
-    await user.click(configure);
-    const dialog = within(screen.getByRole("dialog"));
-    expect(dialog.getByText(/may receive credentials/)).toBeVisible();
-    const submit = dialog.getByRole("button", { name: "Save" });
-    expect(submit).toBeDisabled();
-    expect(dialog.getAllByRole("checkbox")).toHaveLength(1);
     await user.click(dialog.getByRole("checkbox", { name: /Spare/ }));
-    expect(api.updateWorkspaceRelayRouting).not.toHaveBeenCalled();
-    vi.mocked(api.getWorkspaceRelayRouting).mockResolvedValue({ resources: [{
-      ...route, revision: "v2", fallbackIds: [backup.id],
-      lastSwitch: { from: site.id, to: backup.id, at: "2026-01-01T00:00:00Z" },
-    }] });
-    await user.click(submit);
-    expect(api.updateWorkspaceRelayRouting).toHaveBeenCalledWith("ws1", {
-      resourceId: route.resourceId, kind: "mcp", revision: "v1", relayId: site.id, fallbackIds: [backup.id],
-    }, undefined);
-    expect(await screen.findByText("Automatic")).toBeVisible();
-    expect(screen.getByText(/Last switch · Workshop → Spare/)).toBeVisible();
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await user.click(configure);
-    const removal = within(screen.getByRole("dialog"));
-    await user.click(removal.getByRole("checkbox", { name: /Spare/ }));
-    await user.click(removal.getByRole("button", { name: "Save" }));
-    expect(api.updateWorkspaceRelayRouting).toHaveBeenLastCalledWith("ws1", expect.objectContaining({
-      revision: "v2", fallbackIds: [],
-    }), undefined);
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.updateWorkspaceRelayPool).toHaveBeenCalledWith("ws1", site.id, [backup.id]));
   });
 
-  it("requires fresh approval when a different admin changes the binding", async () => {
-    const { user, qc } = setup();
-    await user.click(await screen.findByRole("button", { name: /Configure · MCP/ }));
-    await user.click(screen.getByRole("checkbox", { name: /Spare/ }));
-    vi.mocked(api.getWorkspaceRelayRouting).mockResolvedValue({ resources: [{ ...route, revision: "v2" }] });
-    await qc.invalidateQueries();
-    expect(await screen.findByRole("alert")).toHaveTextContent(/connection changed/i);
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-    expect(api.updateWorkspaceRelayRouting).not.toHaveBeenCalled();
-  });
-
-  it("limits new approvals to eight and explains a relay that is no longer eligible", async () => {
-    const stations = Array.from({ length: 9 }, (_, n) => ({ ...site, id: `relay-${n}`, name: `Site ${n}` }));
-    vi.mocked(api.listWorkspaceRelays).mockResolvedValue({ relays: [site, ...stations], can_manage: true });
-    vi.mocked(api.getWorkspaceRelayRouting).mockResolvedValue({ resources: [{
-      ...route, fallbackIds: stations.slice(0, 7).map((station) => station.id),
-    }] });
-    vi.mocked(api.updateWorkspaceRelayRouting).mockRejectedValueOnce(new ApiError("restricted", 400, "Bad request"));
+  it("promotes an eligible backup to primary and keeps the old primary as a backup", async () => {
+    vi.mocked(api.getWorkspaceRelayPool).mockResolvedValue({
+      primary_relay_id: site.id, backup_relay_ids: [backup.id], configured: true, resources: [],
+    });
     const { user } = setup();
-    await user.click(await screen.findByRole("button", { name: /Configure · MCP/ }));
-    await user.click(screen.getByRole("checkbox", { name: /Site 7/ }));
-    expect(screen.getByRole("checkbox", { name: /Site 8/ })).toHaveAttribute("aria-disabled", "true");
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/allowed to access this service/);
-    expect(screen.getByRole("checkbox", { name: /Site 7/ })).toBeChecked();
-  });
-
-  it("requires a masked server password before adding a trusted station", async () => {
-    vi.mocked(api.getWorkspaceRelayRouting).mockResolvedValue({ resources: [{
-      ...route, kind: "server", authType: "password",
-    }] });
-    const { user } = setup();
-    await user.click(await screen.findByRole("button", { name: /Configure · Servers/ }));
-    await user.click(screen.getByRole("checkbox", { name: /Spare/ }));
-    const input = screen.getByLabelText(/Password/);
-    expect(input).toHaveAttribute("type", "password");
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(api.updateWorkspaceRelayRouting).not.toHaveBeenCalled();
-    await user.type(input, "test password");
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(api.updateWorkspaceRelayRouting).toHaveBeenCalledWith("ws1", expect.objectContaining({
-      kind: "server", fallbackIds: [backup.id],
-    }), "test password");
-  });
-
-  it("checks a new server backup without caching the supplied key and clears it after a failed attempt", async () => {
-    vi.mocked(api.getWorkspaceRelayRouting).mockResolvedValue({ resources: [{
-      ...route, kind: "server", authType: "private_key", fallbackIds: ["r3"],
-    }] });
-    vi.mocked(api.updateWorkspaceRelayRouting).mockRejectedValueOnce(new ApiError("private detail", 422, "Failed"));
-    const { user, qc } = setup();
-    await user.click(await screen.findByRole("button", { name: /Configure · Servers/ }));
-    await user.click(screen.getByRole("checkbox", { name: /Unavailable/ }));
-    expect(screen.queryByRole("textbox")).toBeNull();
-    await user.click(screen.getByRole("checkbox", { name: /Spare/ }));
-    const input = screen.getByRole("textbox", { name: /Private key/ });
-    const value = "synthetic\nmultiline key\n";
-    fireEvent.change(input, { target: { value } });
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(api.updateWorkspaceRelayRouting).toHaveBeenCalledWith("ws1", expect.objectContaining({
-      kind: "server", fallbackIds: [backup.id],
-    }), value);
-    expect(await screen.findByRole("alert")).toHaveTextContent(/Could not verify access/);
-    expect(input).toHaveValue("");
-    expect(qc.getMutationCache().getAll()).toHaveLength(0);
-    expect(JSON.stringify(qc.getQueriesData({}))).not.toContain("synthetic");
-    await user.click(screen.getByRole("checkbox", { name: /Spare/ }));
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(api.updateWorkspaceRelayRouting).toHaveBeenLastCalledWith("ws1", expect.objectContaining({
-      kind: "server", fallbackIds: [],
-    }), undefined);
+    await user.click(await screen.findByRole("button", { name: /Make primary · Spare/ }));
+    await waitFor(() => expect(api.updateWorkspaceRelayPool).toHaveBeenCalledWith("ws1", backup.id, [site.id]));
   });
 });

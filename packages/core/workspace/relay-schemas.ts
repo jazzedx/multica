@@ -35,6 +35,21 @@ export const WorkspaceRelayChoiceSchema = z.object({
 export const WorkspaceRelayChoicesSchema = z.object({
   relays: z.array(WorkspaceRelayChoiceSchema),
 });
+export const ConnectionModeSchema = z.enum(["adaptive", "relay", "direct"]).catch("direct");
+export type ConnectionMode = z.infer<typeof ConnectionModeSchema>;
+export const RelayPoolSchema = z.object({
+  primary_relay_id: z.string().default("").catch(""),
+  backup_relay_ids: z.array(z.string()).catch([]).optional().transform((ids) => ids ?? []),
+  configured: z.boolean().catch(false),
+  resources: z.array(z.object({
+    kind: z.string(),
+    resource_id: z.string(),
+    name: z.string(),
+    connection_mode: ConnectionModeSchema,
+  })).optional().catch(undefined).transform((rows) => rows ?? []),
+});
+export const RelayPoolSavedSchema = z.object({ ok: z.literal(true) });
+export type RelayPool = z.infer<typeof RelayPoolSchema>;
 export const RelayRegistrationSchema = z.object({
   id: z.string().min(1),
   enrollment_token: z.string().min(1),
@@ -121,6 +136,7 @@ export const VcsConnectionSchema = z.object({
   webhook_path: z.string().default(""),
   created_at: z.string().default(""),
   relay_id: z.string().nullable().optional(),
+  connection_mode: ConnectionModeSchema.optional(),
   auth_mode: z.string().optional(),
   board_token_set: z.boolean().catch(false).optional(),
   board_account_login: z.string().optional(),

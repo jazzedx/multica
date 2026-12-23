@@ -29,8 +29,9 @@ type AppConnectionMetadata struct {
 	AuthMode       string   `json:"auth_mode,omitempty"`
 	CorpName       string   `json:"corp_name,omitempty"`
 	// SiteURL and RelayID describe a native site app connection (VTX-282).
-	SiteURL string `json:"site_url,omitempty"`
-	RelayID string `json:"relay_id,omitempty"`
+	SiteURL        string `json:"site_url,omitempty"`
+	RelayID        string `json:"relay_id,omitempty"`
+	ConnectionMode string `json:"connection_mode,omitempty"`
 }
 
 func connectionFromLark(row db.LarkAppConnection) AppConnectionResponse {

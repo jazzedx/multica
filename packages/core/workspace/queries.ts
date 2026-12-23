@@ -26,6 +26,7 @@ export const workspaceKeys = {
   skills: (wsId: string) => ["workspaces", wsId, "skills"] as const,
   relays: (wsId: string) => ["workspaces", wsId, "relays"] as const,
   relayRouting: (wsId: string) => [...workspaceKeys.relays(wsId), "routing"] as const,
+  relayPool: (wsId: string) => [...workspaceKeys.relays(wsId), "pool"] as const,
   mcpServers: (wsId: string) => ["workspaces", wsId, "mcp-servers"] as const,
   mcpTools: (wsId: string, serverId: string) =>
     ["workspaces", wsId, "mcp-servers", serverId, "tools"] as const,
@@ -44,6 +45,15 @@ export function workspaceRelayChoicesOptions(wsId: string) {
     queryKey: [...workspaceKeys.relays(wsId), "choices"] as const,
     queryFn: () => api.listWorkspaceRelayChoices(wsId),
     enabled: !!wsId,
+  });
+}
+
+export function workspaceRelayPoolOptions(wsId: string) {
+  return queryOptions({
+    queryKey: workspaceKeys.relayPool(wsId),
+    queryFn: () => api.getWorkspaceRelayPool(wsId),
+    enabled: !!wsId,
+    refetchInterval: 15_000,
   });
 }
 

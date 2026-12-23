@@ -120,6 +120,15 @@ func (q *Queries) DeleteRevokedWorkspaceRelayRecord(ctx context.Context, arg Del
 	return err
 }
 
+const deleteWorkspaceRelayPool = `-- name: DeleteWorkspaceRelayPool :exec
+DELETE FROM workspace_relay_pool WHERE workspace_id = $1
+`
+
+func (q *Queries) DeleteWorkspaceRelayPool(ctx context.Context, workspaceID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteWorkspaceRelayPool, workspaceID)
+	return err
+}
+
 const deleteWorkspaceRelays = `-- name: DeleteWorkspaceRelays :exec
 DELETE FROM workspace_relay WHERE workspace_id = $1
 `
@@ -175,6 +184,54 @@ func (q *Queries) GetActiveWorkspaceRelaySession(ctx context.Context, arg GetAct
 	var session_id pgtype.UUID
 	err := row.Scan(&session_id)
 	return session_id, err
+}
+
+const getWorkspaceRelayPool = `-- name: GetWorkspaceRelayPool :one
+SELECT workspace_id, primary_relay_id, backup_relay_ids, updated_at
+FROM workspace_relay_pool WHERE workspace_id = $1::uuid
+`
+
+func (q *Queries) GetWorkspaceRelayPool(ctx context.Context, workspaceID pgtype.UUID) (WorkspaceRelayPool, error) {
+	row := q.db.QueryRow(ctx, getWorkspaceRelayPool, workspaceID)
+	var i WorkspaceRelayPool
+	err := row.Scan(
+		&i.WorkspaceID,
+		&i.PrimaryRelayID,
+		&i.BackupRelayIds,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const listWorkspaceRelayPoolStations = `-- name: ListWorkspaceRelayPoolStations :many
+SELECT station.id::text AS id
+FROM workspace_relay_pool pool
+JOIN workspace_relay station ON station.workspace_id = pool.workspace_id
+    AND (station.id = pool.primary_relay_id OR station.id = ANY(pool.backup_relay_ids))
+WHERE pool.workspace_id = $1::uuid
+    AND NOT station.paused AND station.revoked_at IS NULL AND station.credential_hash IS NOT NULL
+    AND station.session_id IS NOT NULL AND station.last_seen_at > now() - interval '90 seconds'
+ORDER BY (station.id = pool.primary_relay_id) DESC, array_position(pool.backup_relay_ids, station.id)
+`
+
+func (q *Queries) ListWorkspaceRelayPoolStations(ctx context.Context, workspaceID pgtype.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, listWorkspaceRelayPoolStations, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listWorkspaceRelays = `-- name: ListWorkspaceRelays :many
@@ -332,4 +389,32 @@ func (q *Queries) TouchWorkspaceRelaySession(ctx context.Context, arg TouchWorks
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const upsertWorkspaceRelayPool = `-- name: UpsertWorkspaceRelayPool :one
+INSERT INTO workspace_relay_pool (workspace_id, primary_relay_id, backup_relay_ids, updated_at)
+VALUES ($1::uuid, $2::uuid, $3::uuid[], now())
+ON CONFLICT (workspace_id) DO UPDATE SET
+    primary_relay_id = EXCLUDED.primary_relay_id,
+    backup_relay_ids = EXCLUDED.backup_relay_ids,
+    updated_at = now()
+RETURNING workspace_id, primary_relay_id, backup_relay_ids, updated_at
+`
+
+type UpsertWorkspaceRelayPoolParams struct {
+	WorkspaceID    pgtype.UUID   `json:"workspace_id"`
+	PrimaryRelayID pgtype.UUID   `json:"primary_relay_id"`
+	BackupRelayIds []pgtype.UUID `json:"backup_relay_ids"`
+}
+
+func (q *Queries) UpsertWorkspaceRelayPool(ctx context.Context, arg UpsertWorkspaceRelayPoolParams) (WorkspaceRelayPool, error) {
+	row := q.db.QueryRow(ctx, upsertWorkspaceRelayPool, arg.WorkspaceID, arg.PrimaryRelayID, arg.BackupRelayIds)
+	var i WorkspaceRelayPool
+	err := row.Scan(
+		&i.WorkspaceID,
+		&i.PrimaryRelayID,
+		&i.BackupRelayIds,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
