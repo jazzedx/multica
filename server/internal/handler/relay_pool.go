@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -94,6 +95,17 @@ type relayPoolResourceView struct {
 	ConnectionMode string `json:"connection_mode"`
 }
 
+type relayPoolStationView struct {
+	ID         string     `json:"id"`
+	Name       string     `json:"name"`
+	Role       string     `json:"role"`
+	Status     string     `json:"status"`
+	Paused     bool       `json:"paused"`
+	LastSeenAt *time.Time `json:"last_seen_at,omitempty"`
+	LatencyMs  int64      `json:"latency_ms"`
+	CheckedAt  *time.Time `json:"checked_at,omitempty"`
+}
+
 // RelayPool (GET|PUT /workspaces/{id}/relay-pool) is the single place where a
 // workspace sets the relay pool's primary and backup stations. Every
 // relay-mode service connects to this pool instead of choosing a station.
@@ -128,11 +140,17 @@ func (h *Handler) RelayPool(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 503, "relay configuration unavailable")
 			return
 		}
+		stations, err := h.relayPoolStationViews(ctx, ws, primary, backups)
+		if err != nil {
+			writeError(w, 503, "relay configuration unavailable")
+			return
+		}
 		writeJSON(w, 200, map[string]any{
 			"primary_relay_id": uuidOrEmpty(primary),
 			"backup_relay_ids": uuidStrings(backups),
 			"configured":       pool.Configured,
 			"resources":        resources,
+			"stations":         stations,
 		})
 		return
 	}
@@ -193,6 +211,52 @@ func (h *Handler) RelayPool(w http.ResponseWriter, r *http.Request) {
 	}
 	slog.InfoContext(ctx, "workspace relay pool changed", "workspace_id", wsID, "primary_relay_id", req.Primary, "backup_relay_ids", req.Backups, "user_id", requestUserID(r))
 	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func (h *Handler) relayPoolStationViews(ctx context.Context, ws pgtype.UUID, primary pgtype.UUID, backups []pgtype.UUID) ([]relayPoolStationView, error) {
+	relays, err := h.Queries.ListWorkspaceRelays(ctx, db.ListWorkspaceRelaysParams{WorkspaceID: ws})
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]db.ListWorkspaceRelaysRow, len(relays))
+	for _, relay := range relays {
+		byID[relay.ID.String()] = relay
+	}
+	health := h.relayMonitor.stationSummary(ws.String())
+	ordered := []struct {
+		id   pgtype.UUID
+		role string
+	}{{primary, "primary"}}
+	for _, id := range backups {
+		ordered = append(ordered, struct {
+			id   pgtype.UUID
+			role string
+		}{id, "backup"})
+	}
+	out := make([]relayPoolStationView, 0, len(ordered))
+	for _, item := range ordered {
+		if !item.id.Valid {
+			continue
+		}
+		row, ok := byID[item.id.String()]
+		if !ok {
+			continue
+		}
+		view := relayPoolStationView{
+			ID: item.id.String(), Name: row.Name, Role: item.role,
+			Status: row.Status, Paused: row.Paused,
+		}
+		if row.LastSeenAt.Valid {
+			t := row.LastSeenAt.Time.UTC()
+			view.LastSeenAt = &t
+		}
+		if entry, ok := health[item.id.String()]; ok {
+			view.LatencyMs = entry.Latency
+			view.CheckedAt = entry.CheckedAt
+		}
+		out = append(out, view)
+	}
+	return out, nil
 }
 
 func (h *Handler) relayPoolResources(ctx context.Context, ws pgtype.UUID) ([]relayPoolResourceView, error) {

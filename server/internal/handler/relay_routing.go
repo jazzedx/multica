@@ -285,6 +285,32 @@ func (m *relayMonitor) snapshot(r relayRoute, ids []string, unavailable map[stri
 	return out, nil, nil
 }
 
+// stationSummary reports the freshest service-call observation for each
+// station in a workspace, for the relay pool settings page.
+func (m *relayMonitor) stationSummary(workspace string) map[string]relayHealth {
+	out := map[string]relayHealth{}
+	if m == nil {
+		return out
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for key, hist := range m.history {
+		if key.workspace != workspace {
+			continue
+		}
+		for id, entry := range hist.health {
+			if entry == nil || entry.CheckedAt == nil {
+				continue
+			}
+			current, ok := out[id]
+			if !ok || current.CheckedAt == nil || entry.CheckedAt.After(*current.CheckedAt) {
+				out[id] = *entry
+			}
+		}
+	}
+	return out
+}
+
 // A permission refusal, invalid operation or application error must never
 // cause a second attempt through another station.
 func relayTransportFailure(res *http.Response, err error) bool {

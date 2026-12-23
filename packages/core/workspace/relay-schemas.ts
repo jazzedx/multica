@@ -37,6 +37,25 @@ export const WorkspaceRelayChoicesSchema = z.object({
 });
 export const ConnectionModeSchema = z.enum(["adaptive", "relay", "direct"]).catch("direct");
 export type ConnectionMode = z.infer<typeof ConnectionModeSchema>;
+const RelayPoolStationSchema = z.object({
+  id: z.string(),
+  name: z.string().default("").catch(""),
+  role: z.enum(["primary", "backup"]).catch("backup"),
+  status: z.enum(["pending", "online", "offline", "revoked", "unknown"]).catch("unknown"),
+  paused: z.boolean().catch(false),
+  last_seen_at: z.iso.datetime({ offset: true }).optional().catch(undefined),
+  latency_ms: z.number().nonnegative().catch(0),
+  checked_at: z.iso.datetime({ offset: true }).optional().catch(undefined),
+}).transform((row) => ({
+  id: row.id,
+  name: row.name,
+  role: row.role,
+  status: row.status,
+  paused: row.paused,
+  lastSeenAt: row.last_seen_at,
+  latencyMs: row.latency_ms,
+  checkedAt: row.checked_at,
+}));
 export const RelayPoolSchema = z.object({
   primary_relay_id: z.string().default("").catch(""),
   backup_relay_ids: z.array(z.string()).catch([]).optional().transform((ids) => ids ?? []),
@@ -47,7 +66,11 @@ export const RelayPoolSchema = z.object({
     name: z.string(),
     connection_mode: ConnectionModeSchema,
   })).optional().catch(undefined).transform((rows) => rows ?? []),
+  stations: z.array(RelayPoolStationSchema.nullable().catch(null))
+    .optional().catch(undefined)
+    .transform((rows) => (rows ?? []).filter((row) => row !== null)),
 });
+export type RelayPoolStation = z.infer<typeof RelayPoolSchema>["stations"][number];
 export const RelayPoolSavedSchema = z.object({ ok: z.literal(true) });
 export type RelayPool = z.infer<typeof RelayPoolSchema>;
 export const RelayRegistrationSchema = z.object({

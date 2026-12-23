@@ -40,7 +40,7 @@ export function RelayRoutingSection({ wsId, relays }: RelayProps) {
   const primaryId = pool.data?.primary_relay_id || "";
   const backups = (pool.data?.backup_relay_ids ?? []).filter((id) => byId.has(id));
   const stationName = (id: string) => byId.get(id)?.name ?? id;
-  const resources = pool.data?.resources ?? [];
+  const stations = pool.data?.stations ?? [];
   const choices = [...new Set([
     ...backups,
     ...relays.filter((station) => available(station) && station.id !== primaryId).map((station) => station.id),
@@ -58,6 +58,21 @@ export function RelayRoutingSection({ wsId, relays }: RelayProps) {
     const station = byId.get(id);
     if (!station) return t(($) => $.relays.unknown);
     return `${t(($) => $.relays[station.paused ? "paused" : station.status])}`;
+  }
+
+  function stationStatus(station: (typeof stations)[number]) {
+    return t(($) => $.relays[station.paused ? "paused" : station.status]);
+  }
+
+  function stationHealth(station: (typeof stations)[number]) {
+    const latency = station.latencyMs > 0
+      ? `${Math.round(station.latencyMs)} ms`
+      : t(($) => $.relays.unchecked);
+    const reported = station.checkedAt ?? station.lastSeenAt;
+    const report = reported
+      ? new Date(reported).toLocaleString()
+      : t(($) => $.relays.pool_no_report);
+    return `${t(($) => $.relays.pool_latency)} ${latency} · ${t(($) => $.relays.pool_last_report)} ${report}`;
   }
 
   async function promote(id: string) {
@@ -118,26 +133,9 @@ export function RelayRoutingSection({ wsId, relays }: RelayProps) {
                 <Badge variant="secondary">{t(($) => $.relays.pool_primary)}</Badge>
               </span>}
               description={
-                <div className="break-words">
-                  <p className="font-medium text-foreground">{stationName(primaryId)} · {status(primaryId)}</p>
-                  {backups.map((id) => (
-                    <p key={id} className="flex flex-wrap items-center gap-x-2">
-                      <span className="min-w-0">
-                        {t(($) => $.relays.backup)} · {stationName(id)} · {status(id)}
-                      </span>
-                      {available(byId.get(id)) && (
-                        <Button
-                          size="xs" variant="outline" disabled={saving}
-                          aria-label={`${t(($) => $.relays.promote)} · ${stationName(id)}`}
-                          onClick={() => void promote(id)}
-                        >
-                          {t(($) => $.relays.promote)}
-                        </Button>
-                      )}
-                    </p>
-                  ))}
-                  <p className="text-caption text-muted-foreground">{t(($) => $.relays.pool_hint)}</p>
-                </div>
+                <span className="block break-words text-caption text-muted-foreground">
+                  {t(($) => $.relays.pool_hint)}
+                </span>
               }
             >
               <Dialog open={open} onOpenChange={(next) => { if (!saving) setOpen(next); }}>
@@ -189,14 +187,32 @@ export function RelayRoutingSection({ wsId, relays }: RelayProps) {
               </Dialog>
             </SettingsRow>
           )}
-          {resources.map((resource) => (
+          {stations.map((station) => (
             <SettingsRow
-              key={`${resource.kind}-${resource.resource_id}`}
-              label={<span className="break-all">{resource.name}</span>}
-              description={t(($) => $.relays.mode_label)}>
-              <Badge variant="secondary">
-                {t(($) => $.relays[`mode_${resource.connection_mode}` as "mode_adaptive" | "mode_relay" | "mode_direct"])}
-              </Badge>
+              key={station.id}
+              label={<span className="flex flex-wrap items-center gap-2">
+                <Badge variant="secondary">
+                  {t(($) => station.role === "primary" ? $.relays.pool_primary : $.relays.backup)}
+                </Badge>
+                <span className="break-all">{station.name}</span>
+              </span>}
+              description={
+                <span className="block break-words">
+                  <span className="font-medium text-foreground">{stationStatus(station)}</span>
+                  {" · "}
+                  {stationHealth(station)}
+                </span>
+              }
+            >
+              {station.role === "backup" && available(byId.get(station.id)) && (
+                <Button
+                  size="xs" variant="outline" disabled={saving}
+                  aria-label={`${t(($) => $.relays.promote)} · ${station.name}`}
+                  onClick={() => void promote(station.id)}
+                >
+                  {t(($) => $.relays.promote)}
+                </Button>
+              )}
             </SettingsRow>
           ))}
         </SettingsCard>
