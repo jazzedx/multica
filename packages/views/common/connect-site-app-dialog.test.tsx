@@ -198,6 +198,85 @@ describe("ConnectSiteAppDialog", () => {
     expect(screen.getByText(enApps.site.relay_hint)).toHaveTextContent(/password is sent to the relay station/);
   });
 
+  it("uses the saved personal account without asking for the password again", async () => {
+    setup({
+      saved: { ...info(), existing: null, personal_account: { configured: true, username: "domain-user" } },
+      relays: [],
+    });
+    renderDialog();
+    const toggle = await screen.findByRole("switch", { name: copy.use_personal_account });
+    expect(toggle).toBeChecked();
+    expect(screen.getByLabelText(copy.username_label)).toHaveValue("domain-user");
+    expect(screen.getByLabelText(copy.username_label)).toHaveAttribute("readonly");
+    expect(screen.getByLabelText(copy.password_label)).toBeDisabled();
+    expect(screen.getByLabelText(copy.password_label)).toHaveAttribute("placeholder", copy.saved_password_placeholder);
+    fireEvent.click(screen.getByRole("button", { name: copy.connect }));
+    await waitFor(() => expect(mockApi.connectSiteApp).toHaveBeenCalled());
+    expect(mockApi.connectSiteApp.mock.calls[0]?.[1]).toMatchObject({
+      username: "domain-user",
+      password: "",
+      use_personal_account: true,
+    });
+  });
+
+  it("lets the member switch to entering another account", async () => {
+    setup({
+      saved: { ...info(), existing: null, personal_account: { configured: true, username: "domain-user" } },
+      relays: [],
+    });
+    renderDialog();
+    const toggle = await screen.findByRole("switch", { name: copy.use_personal_account });
+    fireEvent.click(toggle);
+    expect(toggle).not.toBeChecked();
+    expect(screen.getByLabelText(copy.username_label)).not.toBeDisabled();
+    expect(screen.getByLabelText(copy.username_label)).toHaveValue("domain-user");
+    fireEvent.click(screen.getByRole("button", { name: copy.connect }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(copy.credentials_required);
+    expect(mockApi.connectSiteApp).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText(copy.username_label), { target: { value: "other" } });
+    fireEvent.change(screen.getByLabelText(copy.password_label), { target: { value: "pw" } });
+    fireEvent.click(screen.getByRole("button", { name: copy.connect }));
+    await waitFor(() => expect(mockApi.connectSiteApp).toHaveBeenCalled());
+    const body = mockApi.connectSiteApp.mock.calls[0]?.[1];
+    expect(body).toMatchObject({ username: "other", password: "pw" });
+    expect(body.use_personal_account).toBeUndefined();
+  });
+
+  it("keeps manual entry when the saved connection used another account", async () => {
+    setup({
+      saved: {
+        ...info(),
+        existing: { ...info().existing, metadata: { account_name: "someone-else", site_url: "https://ones.example.test" } },
+        personal_account: { configured: true, username: "domain-user" },
+      },
+      relays: [],
+    });
+    renderDialog();
+    const toggle = await screen.findByRole("switch", { name: copy.use_personal_account });
+    expect(toggle).not.toBeChecked();
+    expect(screen.getByLabelText(copy.username_label)).toHaveValue("someone-else");
+    fireEvent.change(screen.getByLabelText(copy.password_label), { target: { value: "pw" } });
+    fireEvent.click(screen.getByRole("button", { name: copy.reauthorize }));
+    await waitFor(() => expect(mockApi.connectSiteApp).toHaveBeenCalled());
+    const body = mockApi.connectSiteApp.mock.calls[0]?.[1];
+    expect(body).toMatchObject({ username: "someone-else", password: "pw" });
+    expect(body.use_personal_account).toBeUndefined();
+  });
+
+  it("explains a missing personal account without the server's text", async () => {
+    setup({
+      saved: { ...info(), existing: null, personal_account: { configured: true, username: "domain-user" } },
+      relays: [],
+    });
+    mockApi.connectSiteApp.mockRejectedValue(new ApiError("raw server text", 400, "", { code: "personal_account_missing" }));
+    renderDialog();
+    await screen.findByRole("switch", { name: copy.use_personal_account });
+    fireEvent.click(screen.getByRole("button", { name: copy.connect }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(enApps.site.errors.personal_account_missing);
+    expect(screen.queryByText(/raw server text/)).toBeNull();
+  });
+
   // The server cannot tell these causes apart yet, so the copy must not blame the password alone.
   it("names every usual cause when the sign-in fails without a known reason", () => {
     expect(enApps.site.errors.connect_failed).toMatch(/password.*verification code.*unreachable.*server log/);

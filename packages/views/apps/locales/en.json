@@ -26,7 +26,9 @@
       "relay_offline": "The relay station is offline. Start it, choose another one, or turn forwarding off.",
       "relay_failed": "The relay station did not complete the request. Try again, or choose another one.",
       "connect_failed": "The sign-in to {{app}} did not complete. Usual causes: a wrong account or password, the site asking for a verification code, or the site being unreachable from the server or relay station. An admin can find the reason in the server log.",
-      "membership_required": "You are no longer a full member of this workspace, so the {{app}} account was not saved. Ask an admin if you still need access."
+      "membership_required": "You are no longer a full member of this workspace, so the {{app}} account was not saved. Ask an admin if you still need access.",
+      "personal_account_missing": "No personal account is saved. Save one in Apps › Accounts, or enter the domain account manually.",
+      "personal_account_unavailable": "The personal account service is unavailable. Enter the domain account manually or ask an administrator."
     }
   },
   "catalog": {

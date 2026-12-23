@@ -82,8 +82,11 @@ func TestPersonalPoissonAccount(t *testing.T) {
 	if got := call(request(testUserID, testWorkspaceID, "PUT", firstBody, true), 204); got != "" {
 		t.Fatal("write returned a body")
 	}
-	if got := call(request(testUserID, otherWS, "GET", "", true), 200); got != `{"configured":true}` {
+	if got := call(request(testUserID, otherWS, "GET", "", true), 200); got != `{"configured":true,"username":"poisson-one"}` {
 		t.Fatal("status not shared across workspaces or exposed account details")
+	}
+	if strings.Contains(call(request(testUserID, otherWS, "GET", "", true), 200), "synthetic-first") {
+		t.Fatal("account status exposed the password")
 	}
 	if got := call(request(second, testWorkspaceID, "GET", "", true), 200); got != `{"configured":false}` {
 		t.Fatal("another workspace member acquired account status")

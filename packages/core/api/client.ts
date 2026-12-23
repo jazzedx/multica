@@ -1829,6 +1829,33 @@ export class ApiClient {
     return response;
   }
 
+  // The member's saved domain account, reused when connecting site apps that
+  // sign in with the same account and password. The password travels only in
+  // the write request and is never returned.
+  async personalAccountStatus(): Promise<{ configured: boolean; username: string }> {
+    const endpoint = "GET /api/me/poisson-account";
+    const raw: unknown = await (await this.personalSecretRequest("GET", "/api/me/poisson-account")).json();
+    // The schema logger includes its input. Project the status flag before validation.
+    const status = typeof raw === "object" && raw !== null
+      ? {
+          configured: "configured" in raw && typeof raw.configured === "boolean" ? raw.configured : undefined,
+          username: "username" in raw && typeof raw.username === "string" ? raw.username : undefined,
+        }
+      : raw;
+    const schema = z.object({ configured: z.boolean(), username: z.string().optional() });
+    const parsed = parseWithFallback<{ configured: boolean; username?: string } | null>(status, schema, null, { endpoint });
+    if (!parsed) throw new Error("Personal account status unavailable");
+    return { configured: parsed.configured, username: parsed.configured ? (parsed.username ?? "") : "" };
+  }
+
+  async savePersonalAccount(username: string, password: string): Promise<void> {
+    await this.personalSecretRequest("PUT", "/api/me/poisson-account", { username, password });
+  }
+
+  async removePersonalAccount(): Promise<void> {
+    await this.personalSecretRequest("DELETE", "/api/me/poisson-account");
+  }
+
   async listCodeHostIdentities(wsId: string): Promise<CodeHostIdentity[]> {
     const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/vcs/identities`;
     const raw: unknown = await (await this.personalSecretRequest("GET", endpoint)).json();

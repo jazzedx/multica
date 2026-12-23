@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/connectedapps"
 	"github.com/multica-ai/multica/server/internal/logger"
+	"github.com/multica-ai/multica/server/internal/poissonaccount"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
@@ -68,11 +69,18 @@ func (h *Handler) GetSiteAppInfo(w http.ResponseWriter, r *http.Request) {
 		conn := connectionFromSiteApp(row)
 		existing = &conn
 	}
+	personalAccount := map[string]any{"configured": false}
+	if h.PoissonAccounts != nil {
+		if username, _, err := h.PoissonAccounts.Get(r.Context(), uuidToString(member.UserID)); err == nil {
+			personalAccount = map[string]any{"configured": true, "username": username}
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"slug":         slug,
-		"name":         h.ConnectedApps.SiteAppName(slug),
-		"default_site": connectedapps.SiteAppDefaultSite(slug),
-		"existing":     existing,
+		"slug":             slug,
+		"name":             h.ConnectedApps.SiteAppName(slug),
+		"default_site":     connectedapps.SiteAppDefaultSite(slug),
+		"existing":         existing,
+		"personal_account": personalAccount,
 	})
 }
 
@@ -98,15 +106,29 @@ func (h *Handler) ConnectSiteApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		SiteURL  string `json:"site_url"`
-		Username string `json:"username"`
-		Password string `json:"password"`
-		UseRelay bool   `json:"use_relay"`
-		RelayID  string `json:"relay_id"`
+		SiteURL            string `json:"site_url"`
+		Username           string `json:"username"`
+		Password           string `json:"password"`
+		UsePersonalAccount bool   `json:"use_personal_account"`
+		UseRelay           bool   `json:"use_relay"`
+		RelayID            string `json:"relay_id"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
+	}
+	if req.UsePersonalAccount {
+		username, password, err := h.personalSiteAccountCredentials(r, member.UserID)
+		if err != nil {
+			var missing *personalAccountError
+			if errors.As(err, &missing) {
+				writeErrorCode(w, missing.status, missing.code, missing.message)
+				return
+			}
+			writeErrorCode(w, http.StatusServiceUnavailable, "personal_account_unavailable", "personal account is unavailable")
+			return
+		}
+		req.Username, req.Password = username, password
 	}
 	var relayID pgtype.UUID
 	if req.UseRelay {
@@ -183,4 +205,28 @@ func (h *Handler) listSiteAppTools(w http.ResponseWriter, r *http.Request, works
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"tools": out})
+}
+
+type personalAccountError struct {
+	status  int
+	code    string
+	message string
+}
+
+func (e *personalAccountError) Error() string { return e.message }
+
+// personalSiteAccountCredentials reads the member's saved domain account for a
+// site app connect. The password never leaves the server.
+func (h *Handler) personalSiteAccountCredentials(r *http.Request, userID pgtype.UUID) (string, string, error) {
+	if h.PoissonAccounts == nil {
+		return "", "", &personalAccountError{status: http.StatusServiceUnavailable, code: "personal_account_unavailable", message: "personal account is unavailable"}
+	}
+	username, password, err := h.PoissonAccounts.Get(r.Context(), uuidToString(userID))
+	if errors.Is(err, poissonaccount.ErrNotConfigured) {
+		return "", "", &personalAccountError{status: http.StatusBadRequest, code: "personal_account_missing", message: "save a personal account first"}
+	}
+	if err != nil {
+		return "", "", err
+	}
+	return username, password, nil
 }
