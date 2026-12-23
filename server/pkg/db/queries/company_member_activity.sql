@@ -98,3 +98,145 @@ WHERE m.user_id = @user_id::uuid;
 SELECT DISTINCT m.user_id
 FROM member m JOIN "user" u ON u.id = m.user_id
 WHERE u.kind = 'human';
+
+-- name: ListCompanyAgentCounts :many
+-- Live user-created agents per workspace. System agents are internal
+-- plumbing and archived agents are gone from the workspace list.
+SELECT a.workspace_id, count(*)::bigint AS total
+FROM agent a
+WHERE a.workspace_id = ANY(@workspace_ids::uuid[])
+  AND a.kind = 'user' AND a.archived_at IS NULL
+GROUP BY 1;
+
+-- name: ListCompanyAgentRuns :many
+-- Terminal runs per workspace and completion day (viewer timezone). A run
+-- counts on the day it finished, so the period totals add up to the daily
+-- buckets. Cancelled runs are kept apart and do not enter the success rate.
+SELECT a.workspace_id,
+       to_char(t.completed_at AT TIME ZONE @tz::text, 'YYYY-MM-DD')::text AS day,
+       t.status::text AS status,
+       count(*)::bigint AS total
+FROM agent_task_queue t
+JOIN agent a ON a.id = t.agent_id
+WHERE a.workspace_id = ANY(@workspace_ids::uuid[])
+  AND t.status IN ('completed', 'failed', 'cancelled')
+  AND t.completed_at >= @since::timestamptz AND t.completed_at < @until::timestamptz
+GROUP BY 1, 2, 3;
+
+-- name: ListCompanyIssueOutcomes :many
+-- Tasks created in the window, by workspace and creation day, with their state
+-- at the window end. Done/closed follow the workspace status catalog; a
+-- workspace without a catalog row falls back to the built-in status keys.
+SELECT i.workspace_id,
+       to_char(i.created_at AT TIME ZONE @tz::text, 'YYYY-MM-DD')::text AS day,
+       count(*)::bigint AS created,
+       count(*) FILTER (WHERE COALESCE(s.category,
+           CASE i.status WHEN 'done' THEN 'done' WHEN 'cancelled' THEN 'closed' END) = 'done')::bigint AS done,
+       count(*) FILTER (WHERE COALESCE(s.category,
+           CASE i.status WHEN 'done' THEN 'done' WHEN 'cancelled' THEN 'closed' END) = 'closed')::bigint AS closed
+FROM issue i
+LEFT JOIN issue_status s ON s.workspace_id = i.workspace_id AND s.key = i.status
+WHERE i.workspace_id = ANY(@workspace_ids::uuid[])
+  AND i.created_at >= @since::timestamptz AND i.created_at < @until::timestamptz
+GROUP BY 1, 2;
+
+-- name: ListCompanyIssueCompletions :many
+-- Tasks that entered a done-category status in the window, by completion day.
+-- A task counts once, on the day it first completed in the window; tasks
+-- created already done (quick-created or imported) count on their creation
+-- day when no done transition is recorded for them.
+WITH catalog AS (
+    SELECT workspace_id, key, category FROM issue_status
+    WHERE workspace_id = ANY(@workspace_ids::uuid[])
+), moves AS (
+    SELECT a.workspace_id, a.issue_id, a.created_at,
+           COALESCE(n.category, CASE a.details->>'to' WHEN 'done' THEN 'done' WHEN 'cancelled' THEN 'closed' END) AS new_category,
+           COALESCE(o.category, CASE a.details->>'from' WHEN 'done' THEN 'done' WHEN 'cancelled' THEN 'closed' END) AS old_category
+    FROM activity_log a
+    LEFT JOIN catalog n ON n.workspace_id = a.workspace_id AND n.key = a.details->>'to'
+    LEFT JOIN catalog o ON o.workspace_id = a.workspace_id AND o.key = a.details->>'from'
+    WHERE a.workspace_id = ANY(@workspace_ids::uuid[])
+      AND a.action = 'status_changed'
+      AND a.created_at >= @since::timestamptz AND a.created_at < @until::timestamptz
+), completed AS (
+    SELECT DISTINCT ON (workspace_id, issue_id) workspace_id, issue_id, created_at
+    FROM moves
+    WHERE new_category = 'done' AND COALESCE(old_category = 'done', false) = false
+    ORDER BY workspace_id, issue_id, created_at
+), born_done AS (
+    SELECT i.workspace_id, i.id AS issue_id, i.created_at
+    FROM issue i
+    LEFT JOIN catalog s ON s.workspace_id = i.workspace_id AND s.key = i.status
+    WHERE i.workspace_id = ANY(@workspace_ids::uuid[])
+      AND i.created_at >= @since::timestamptz AND i.created_at < @until::timestamptz
+      AND COALESCE(s.category, CASE i.status WHEN 'done' THEN 'done' WHEN 'cancelled' THEN 'closed' END) = 'done'
+      AND NOT EXISTS (
+          SELECT 1 FROM activity_log a
+          LEFT JOIN catalog n ON n.workspace_id = a.workspace_id AND n.key = a.details->>'to'
+          WHERE a.issue_id = i.id AND a.action = 'status_changed'
+            AND a.created_at >= @since::timestamptz AND a.created_at < @until::timestamptz
+            AND COALESCE(n.category, CASE a.details->>'to' WHEN 'done' THEN 'done' WHEN 'cancelled' THEN 'closed' END) = 'done'
+      )
+)
+SELECT workspace_id,
+       to_char(created_at AT TIME ZONE @tz::text, 'YYYY-MM-DD')::text AS day,
+       count(*)::bigint AS completed
+FROM (
+    SELECT workspace_id, created_at FROM completed
+    UNION ALL
+    SELECT workspace_id, created_at FROM born_done
+) done_events
+GROUP BY 1, 2;
+
+-- name: ListCompanyModelUsage :many
+-- Token and cost aggregates per provider/model across all workspaces, from the
+-- hourly rollup. Keeps the uncosted split so the client can price unpriced
+-- tokens with its rate table while provider-reported cost stays exact.
+SELECT LOWER(provider)::text AS provider,
+       model,
+       COALESCE(SUM(input_tokens), 0)::bigint AS input_tokens,
+       COALESCE(SUM(output_tokens), 0)::bigint AS output_tokens,
+       COALESCE(SUM(cache_read_tokens), 0)::bigint AS cache_read_tokens,
+       COALESCE(SUM(cache_write_tokens), 0)::bigint AS cache_write_tokens,
+       COALESCE(SUM(cost_usd_ticks), 0)::bigint AS cost_usd_ticks,
+       COALESCE(SUM(COALESCE(uncosted_input_tokens, input_tokens)), 0)::bigint AS uncosted_input_tokens,
+       COALESCE(SUM(COALESCE(uncosted_output_tokens, output_tokens)), 0)::bigint AS uncosted_output_tokens,
+       COALESCE(SUM(COALESCE(uncosted_cache_read_tokens, cache_read_tokens)), 0)::bigint AS uncosted_cache_read_tokens,
+       COALESCE(SUM(COALESCE(uncosted_cache_write_tokens, cache_write_tokens)), 0)::bigint AS uncosted_cache_write_tokens
+FROM task_usage_hourly
+WHERE workspace_id = ANY(@workspace_ids::uuid[])
+  AND bucket_hour >= @since::timestamptz AND bucket_hour < @until::timestamptz
+GROUP BY 1, 2
+ORDER BY SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens) DESC, 1, 2;
+
+-- name: ListCompanyWorkspaceRepositoryCounts :many
+-- Connected repositories per workspace, as configured in workspace.repos.
+SELECT w.id AS workspace_id,
+       COALESCE(CASE WHEN jsonb_typeof(w.repos) = 'array'
+                     THEN jsonb_array_length(w.repos) ELSE 0 END, 0)::bigint AS total
+FROM workspace w
+WHERE w.id = ANY(@workspace_ids::uuid[]);
+
+-- name: ListCompanyRepositoryCodeStats :many
+-- Committed lines per workspace from the cached repository history. Each
+-- commit is stored once per member's history copy, so the rows are deduped
+-- on (workspace, repository, sha); a commit counts on its committed_at day.
+WITH commits AS (
+    SELECT DISTINCT ON (h.workspace_id, h.repository_id, r->>'sha')
+           h.workspace_id,
+           COALESCE((r->>'additions')::bigint, 0) AS additions,
+           COALESCE((r->>'deletions')::bigint, 0) AS deletions,
+           NULLIF(r->>'committed_at', '')::timestamptz AS committed_at
+    FROM repository_activity_history h
+    CROSS JOIN LATERAL jsonb_array_elements(
+        CASE WHEN jsonb_typeof(h.history->'Rows') = 'array' THEN h.history->'Rows' ELSE '[]'::jsonb END
+    ) AS r
+    WHERE h.workspace_id = ANY(@workspace_ids::uuid[])
+    ORDER BY h.workspace_id, h.repository_id, r->>'sha', h.updated_at DESC
+)
+SELECT workspace_id,
+       count(*) FILTER (WHERE committed_at >= @since::timestamptz AND committed_at < @until::timestamptz)::bigint AS commits,
+       COALESCE(SUM(additions) FILTER (WHERE committed_at >= @since::timestamptz AND committed_at < @until::timestamptz), 0)::bigint AS additions,
+       COALESCE(SUM(deletions) FILTER (WHERE committed_at >= @since::timestamptz AND committed_at < @until::timestamptz), 0)::bigint AS deletions
+FROM commits
+GROUP BY 1;

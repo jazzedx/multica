@@ -11,6 +11,252 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const listCompanyAgentCounts = `-- name: ListCompanyAgentCounts :many
+SELECT a.workspace_id, count(*)::bigint AS total
+FROM agent a
+WHERE a.workspace_id = ANY($1::uuid[])
+  AND a.kind = 'user' AND a.archived_at IS NULL
+GROUP BY 1
+`
+
+type ListCompanyAgentCountsRow struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	Total       int64       `json:"total"`
+}
+
+// Live user-created agents per workspace. System agents are internal
+// plumbing and archived agents are gone from the workspace list.
+func (q *Queries) ListCompanyAgentCounts(ctx context.Context, workspaceIds []pgtype.UUID) ([]ListCompanyAgentCountsRow, error) {
+	rows, err := q.db.Query(ctx, listCompanyAgentCounts, workspaceIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCompanyAgentCountsRow{}
+	for rows.Next() {
+		var i ListCompanyAgentCountsRow
+		if err := rows.Scan(&i.WorkspaceID, &i.Total); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCompanyAgentRuns = `-- name: ListCompanyAgentRuns :many
+SELECT a.workspace_id,
+       to_char(t.completed_at AT TIME ZONE $1::text, 'YYYY-MM-DD')::text AS day,
+       t.status::text AS status,
+       count(*)::bigint AS total
+FROM agent_task_queue t
+JOIN agent a ON a.id = t.agent_id
+WHERE a.workspace_id = ANY($2::uuid[])
+  AND t.status IN ('completed', 'failed', 'cancelled')
+  AND t.completed_at >= $3::timestamptz AND t.completed_at < $4::timestamptz
+GROUP BY 1, 2, 3
+`
+
+type ListCompanyAgentRunsParams struct {
+	Tz           string             `json:"tz"`
+	WorkspaceIds []pgtype.UUID      `json:"workspace_ids"`
+	Since        pgtype.Timestamptz `json:"since"`
+	Until        pgtype.Timestamptz `json:"until"`
+}
+
+type ListCompanyAgentRunsRow struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	Day         string      `json:"day"`
+	Status      string      `json:"status"`
+	Total       int64       `json:"total"`
+}
+
+// Terminal runs per workspace and completion day (viewer timezone). A run
+// counts on the day it finished, so the period totals add up to the daily
+// buckets. Cancelled runs are kept apart and do not enter the success rate.
+func (q *Queries) ListCompanyAgentRuns(ctx context.Context, arg ListCompanyAgentRunsParams) ([]ListCompanyAgentRunsRow, error) {
+	rows, err := q.db.Query(ctx, listCompanyAgentRuns,
+		arg.Tz,
+		arg.WorkspaceIds,
+		arg.Since,
+		arg.Until,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCompanyAgentRunsRow{}
+	for rows.Next() {
+		var i ListCompanyAgentRunsRow
+		if err := rows.Scan(
+			&i.WorkspaceID,
+			&i.Day,
+			&i.Status,
+			&i.Total,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCompanyIssueCompletions = `-- name: ListCompanyIssueCompletions :many
+WITH catalog AS (
+    SELECT workspace_id, key, category FROM issue_status
+    WHERE workspace_id = ANY($2::uuid[])
+), moves AS (
+    SELECT a.workspace_id, a.issue_id, a.created_at,
+           COALESCE(n.category, CASE a.details->>'to' WHEN 'done' THEN 'done' WHEN 'cancelled' THEN 'closed' END) AS new_category,
+           COALESCE(o.category, CASE a.details->>'from' WHEN 'done' THEN 'done' WHEN 'cancelled' THEN 'closed' END) AS old_category
+    FROM activity_log a
+    LEFT JOIN catalog n ON n.workspace_id = a.workspace_id AND n.key = a.details->>'to'
+    LEFT JOIN catalog o ON o.workspace_id = a.workspace_id AND o.key = a.details->>'from'
+    WHERE a.workspace_id = ANY($2::uuid[])
+      AND a.action = 'status_changed'
+      AND a.created_at >= $3::timestamptz AND a.created_at < $4::timestamptz
+), completed AS (
+    SELECT DISTINCT ON (workspace_id, issue_id) workspace_id, issue_id, created_at
+    FROM moves
+    WHERE new_category = 'done' AND COALESCE(old_category = 'done', false) = false
+    ORDER BY workspace_id, issue_id, created_at
+), born_done AS (
+    SELECT i.workspace_id, i.id AS issue_id, i.created_at
+    FROM issue i
+    LEFT JOIN catalog s ON s.workspace_id = i.workspace_id AND s.key = i.status
+    WHERE i.workspace_id = ANY($2::uuid[])
+      AND i.created_at >= $3::timestamptz AND i.created_at < $4::timestamptz
+      AND COALESCE(s.category, CASE i.status WHEN 'done' THEN 'done' WHEN 'cancelled' THEN 'closed' END) = 'done'
+      AND NOT EXISTS (
+          SELECT 1 FROM activity_log a
+          LEFT JOIN catalog n ON n.workspace_id = a.workspace_id AND n.key = a.details->>'to'
+          WHERE a.issue_id = i.id AND a.action = 'status_changed'
+            AND a.created_at >= $3::timestamptz AND a.created_at < $4::timestamptz
+            AND COALESCE(n.category, CASE a.details->>'to' WHEN 'done' THEN 'done' WHEN 'cancelled' THEN 'closed' END) = 'done'
+      )
+)
+SELECT workspace_id,
+       to_char(created_at AT TIME ZONE $1::text, 'YYYY-MM-DD')::text AS day,
+       count(*)::bigint AS completed
+FROM (
+    SELECT workspace_id, created_at FROM completed
+    UNION ALL
+    SELECT workspace_id, created_at FROM born_done
+) done_events
+GROUP BY 1, 2
+`
+
+type ListCompanyIssueCompletionsParams struct {
+	Tz           string             `json:"tz"`
+	WorkspaceIds []pgtype.UUID      `json:"workspace_ids"`
+	Since        pgtype.Timestamptz `json:"since"`
+	Until        pgtype.Timestamptz `json:"until"`
+}
+
+type ListCompanyIssueCompletionsRow struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	Day         string      `json:"day"`
+	Completed   int64       `json:"completed"`
+}
+
+// Tasks that entered a done-category status in the window, by completion day.
+// A task counts once, on the day it first completed in the window; tasks
+// created already done (quick-created or imported) count on their creation
+// day when no done transition is recorded for them.
+func (q *Queries) ListCompanyIssueCompletions(ctx context.Context, arg ListCompanyIssueCompletionsParams) ([]ListCompanyIssueCompletionsRow, error) {
+	rows, err := q.db.Query(ctx, listCompanyIssueCompletions,
+		arg.Tz,
+		arg.WorkspaceIds,
+		arg.Since,
+		arg.Until,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCompanyIssueCompletionsRow{}
+	for rows.Next() {
+		var i ListCompanyIssueCompletionsRow
+		if err := rows.Scan(&i.WorkspaceID, &i.Day, &i.Completed); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCompanyIssueOutcomes = `-- name: ListCompanyIssueOutcomes :many
+SELECT i.workspace_id,
+       to_char(i.created_at AT TIME ZONE $1::text, 'YYYY-MM-DD')::text AS day,
+       count(*)::bigint AS created,
+       count(*) FILTER (WHERE COALESCE(s.category,
+           CASE i.status WHEN 'done' THEN 'done' WHEN 'cancelled' THEN 'closed' END) = 'done')::bigint AS done,
+       count(*) FILTER (WHERE COALESCE(s.category,
+           CASE i.status WHEN 'done' THEN 'done' WHEN 'cancelled' THEN 'closed' END) = 'closed')::bigint AS closed
+FROM issue i
+LEFT JOIN issue_status s ON s.workspace_id = i.workspace_id AND s.key = i.status
+WHERE i.workspace_id = ANY($2::uuid[])
+  AND i.created_at >= $3::timestamptz AND i.created_at < $4::timestamptz
+GROUP BY 1, 2
+`
+
+type ListCompanyIssueOutcomesParams struct {
+	Tz           string             `json:"tz"`
+	WorkspaceIds []pgtype.UUID      `json:"workspace_ids"`
+	Since        pgtype.Timestamptz `json:"since"`
+	Until        pgtype.Timestamptz `json:"until"`
+}
+
+type ListCompanyIssueOutcomesRow struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	Day         string      `json:"day"`
+	Created     int64       `json:"created"`
+	Done        int64       `json:"done"`
+	Closed      int64       `json:"closed"`
+}
+
+// Tasks created in the window, by workspace and creation day, with their state
+// at the window end. Done/closed follow the workspace status catalog; a
+// workspace without a catalog row falls back to the built-in status keys.
+func (q *Queries) ListCompanyIssueOutcomes(ctx context.Context, arg ListCompanyIssueOutcomesParams) ([]ListCompanyIssueOutcomesRow, error) {
+	rows, err := q.db.Query(ctx, listCompanyIssueOutcomes,
+		arg.Tz,
+		arg.WorkspaceIds,
+		arg.Since,
+		arg.Until,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCompanyIssueOutcomesRow{}
+	for rows.Next() {
+		var i ListCompanyIssueOutcomesRow
+		if err := rows.Scan(
+			&i.WorkspaceID,
+			&i.Day,
+			&i.Created,
+			&i.Done,
+			&i.Closed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCompanyMemberActivityChats = `-- name: ListCompanyMemberActivityChats :many
 SELECT cs.workspace_id,
        cs.creator_id AS user_id,
@@ -286,6 +532,177 @@ func (q *Queries) ListCompanyMemberUserIDs(ctx context.Context) ([]pgtype.UUID, 
 			return nil, err
 		}
 		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCompanyModelUsage = `-- name: ListCompanyModelUsage :many
+SELECT LOWER(provider)::text AS provider,
+       model,
+       COALESCE(SUM(input_tokens), 0)::bigint AS input_tokens,
+       COALESCE(SUM(output_tokens), 0)::bigint AS output_tokens,
+       COALESCE(SUM(cache_read_tokens), 0)::bigint AS cache_read_tokens,
+       COALESCE(SUM(cache_write_tokens), 0)::bigint AS cache_write_tokens,
+       COALESCE(SUM(cost_usd_ticks), 0)::bigint AS cost_usd_ticks,
+       COALESCE(SUM(COALESCE(uncosted_input_tokens, input_tokens)), 0)::bigint AS uncosted_input_tokens,
+       COALESCE(SUM(COALESCE(uncosted_output_tokens, output_tokens)), 0)::bigint AS uncosted_output_tokens,
+       COALESCE(SUM(COALESCE(uncosted_cache_read_tokens, cache_read_tokens)), 0)::bigint AS uncosted_cache_read_tokens,
+       COALESCE(SUM(COALESCE(uncosted_cache_write_tokens, cache_write_tokens)), 0)::bigint AS uncosted_cache_write_tokens
+FROM task_usage_hourly
+WHERE workspace_id = ANY($1::uuid[])
+  AND bucket_hour >= $2::timestamptz AND bucket_hour < $3::timestamptz
+GROUP BY 1, 2
+ORDER BY SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens) DESC, 1, 2
+`
+
+type ListCompanyModelUsageParams struct {
+	WorkspaceIds []pgtype.UUID      `json:"workspace_ids"`
+	Since        pgtype.Timestamptz `json:"since"`
+	Until        pgtype.Timestamptz `json:"until"`
+}
+
+type ListCompanyModelUsageRow struct {
+	Provider                 string `json:"provider"`
+	Model                    string `json:"model"`
+	InputTokens              int64  `json:"input_tokens"`
+	OutputTokens             int64  `json:"output_tokens"`
+	CacheReadTokens          int64  `json:"cache_read_tokens"`
+	CacheWriteTokens         int64  `json:"cache_write_tokens"`
+	CostUsdTicks             int64  `json:"cost_usd_ticks"`
+	UncostedInputTokens      int64  `json:"uncosted_input_tokens"`
+	UncostedOutputTokens     int64  `json:"uncosted_output_tokens"`
+	UncostedCacheReadTokens  int64  `json:"uncosted_cache_read_tokens"`
+	UncostedCacheWriteTokens int64  `json:"uncosted_cache_write_tokens"`
+}
+
+// Token and cost aggregates per provider/model across all workspaces, from the
+// hourly rollup. Keeps the uncosted split so the client can price unpriced
+// tokens with its rate table while provider-reported cost stays exact.
+func (q *Queries) ListCompanyModelUsage(ctx context.Context, arg ListCompanyModelUsageParams) ([]ListCompanyModelUsageRow, error) {
+	rows, err := q.db.Query(ctx, listCompanyModelUsage, arg.WorkspaceIds, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCompanyModelUsageRow{}
+	for rows.Next() {
+		var i ListCompanyModelUsageRow
+		if err := rows.Scan(
+			&i.Provider,
+			&i.Model,
+			&i.InputTokens,
+			&i.OutputTokens,
+			&i.CacheReadTokens,
+			&i.CacheWriteTokens,
+			&i.CostUsdTicks,
+			&i.UncostedInputTokens,
+			&i.UncostedOutputTokens,
+			&i.UncostedCacheReadTokens,
+			&i.UncostedCacheWriteTokens,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCompanyRepositoryCodeStats = `-- name: ListCompanyRepositoryCodeStats :many
+WITH commits AS (
+    SELECT DISTINCT ON (h.workspace_id, h.repository_id, r->>'sha')
+           h.workspace_id,
+           COALESCE((r->>'additions')::bigint, 0) AS additions,
+           COALESCE((r->>'deletions')::bigint, 0) AS deletions,
+           NULLIF(r->>'committed_at', '')::timestamptz AS committed_at
+    FROM repository_activity_history h
+    CROSS JOIN LATERAL jsonb_array_elements(
+        CASE WHEN jsonb_typeof(h.history->'Rows') = 'array' THEN h.history->'Rows' ELSE '[]'::jsonb END
+    ) AS r
+    WHERE h.workspace_id = ANY($3::uuid[])
+    ORDER BY h.workspace_id, h.repository_id, r->>'sha', h.updated_at DESC
+)
+SELECT workspace_id,
+       count(*) FILTER (WHERE committed_at >= $1::timestamptz AND committed_at < $2::timestamptz)::bigint AS commits,
+       COALESCE(SUM(additions) FILTER (WHERE committed_at >= $1::timestamptz AND committed_at < $2::timestamptz), 0)::bigint AS additions,
+       COALESCE(SUM(deletions) FILTER (WHERE committed_at >= $1::timestamptz AND committed_at < $2::timestamptz), 0)::bigint AS deletions
+FROM commits
+GROUP BY 1
+`
+
+type ListCompanyRepositoryCodeStatsParams struct {
+	Since        pgtype.Timestamptz `json:"since"`
+	Until        pgtype.Timestamptz `json:"until"`
+	WorkspaceIds []pgtype.UUID      `json:"workspace_ids"`
+}
+
+type ListCompanyRepositoryCodeStatsRow struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	Commits     int64       `json:"commits"`
+	Additions   int64       `json:"additions"`
+	Deletions   int64       `json:"deletions"`
+}
+
+// Committed lines per workspace from the cached repository history. Each
+// commit is stored once per member's history copy, so the rows are deduped
+// on (workspace, repository, sha); a commit counts on its committed_at day.
+func (q *Queries) ListCompanyRepositoryCodeStats(ctx context.Context, arg ListCompanyRepositoryCodeStatsParams) ([]ListCompanyRepositoryCodeStatsRow, error) {
+	rows, err := q.db.Query(ctx, listCompanyRepositoryCodeStats, arg.Since, arg.Until, arg.WorkspaceIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCompanyRepositoryCodeStatsRow{}
+	for rows.Next() {
+		var i ListCompanyRepositoryCodeStatsRow
+		if err := rows.Scan(
+			&i.WorkspaceID,
+			&i.Commits,
+			&i.Additions,
+			&i.Deletions,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCompanyWorkspaceRepositoryCounts = `-- name: ListCompanyWorkspaceRepositoryCounts :many
+SELECT w.id AS workspace_id,
+       COALESCE(CASE WHEN jsonb_typeof(w.repos) = 'array'
+                     THEN jsonb_array_length(w.repos) ELSE 0 END, 0)::bigint AS total
+FROM workspace w
+WHERE w.id = ANY($1::uuid[])
+`
+
+type ListCompanyWorkspaceRepositoryCountsRow struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	Total       int64       `json:"total"`
+}
+
+// Connected repositories per workspace, as configured in workspace.repos.
+func (q *Queries) ListCompanyWorkspaceRepositoryCounts(ctx context.Context, workspaceIds []pgtype.UUID) ([]ListCompanyWorkspaceRepositoryCountsRow, error) {
+	rows, err := q.db.Query(ctx, listCompanyWorkspaceRepositoryCounts, workspaceIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCompanyWorkspaceRepositoryCountsRow{}
+	for rows.Next() {
+		var i ListCompanyWorkspaceRepositoryCountsRow
+		if err := rows.Scan(&i.WorkspaceID, &i.Total); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

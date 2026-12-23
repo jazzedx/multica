@@ -108,12 +108,19 @@ Keep in mind:
 
 The app rail has an **Overview** entry below the spaces (under Automation). It opens one page with the usage of every workspace in the instance. The entry shows only in the **admin workspace** — by default the workspace with slug `vertex-ai`, which a deployment can change with `COMPANY_ADMIN_WORKSPACE_SLUG` — and only its **owners and admins** see the entry and may call the API; other workspaces and members do not.
 
-Overview uses the same definitions as the [member activity tab](#member-activity-tab) (chats started, messages sent, issues created, comments and active members), but covers **every workspace and every project in the instance**. The page states its scope: all N workspaces. Where it differs from member activity:
+Overview uses the same definitions as the [member activity tab](#member-activity-tab) (chats started, messages sent, issues created, comments and active members), but covers **every workspace and every project in the instance**. The top of the page holds only the period switch (7/30/90 days) and refresh. Where it differs from member activity:
 
 - **Active members** and **members** are distinct people across workspaces: someone active in two workspaces counts once in the total, and once in each workspace's own row.
 - Only counts are returned — no issue titles, projects or member names. Private projects are counted too.
 - In the detail table, workspaces you belong to open their own analytics page on click; the others show numbers only.
 - As in member activity, these are actions members took; page views are not recorded. A measure that could not be read shows **Unavailable**, never 0, and totals leave it out.
+
+Overview also has four statistical sections, each with headline figures, a visual trend and detail rows:
+
+- **Agents**: live custom agents, finished runs in the period, success rate (completed ÷ (completed + failed), cancelled excluded) and failed runs, with a daily run chart and per-workspace detail.
+- **Task completion**: tasks completed by completion time, tasks created, cancelled/closed tasks and the completion rate (created in the period and done now ÷ created in the period), with a daily created/completed chart and per-workspace detail.
+- **Models and cost**: tokens (input, output, cache read, cache write) and estimated cost per provider and model, with a token share chart and model detail; the cost estimate follows [How cost is calculated](#how-cost-is-calculated) below.
+- **Code volume**: connected repositories, commits, lines added and lines deleted, with a per-workspace chart and detail. Line counts come from cached repository commit history; repositories not committed to or not cached are not included.
 
 ## How cost is calculated
 

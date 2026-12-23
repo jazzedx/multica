@@ -340,3 +340,239 @@ func TestCompanyMemberActivity_EmptyInstance(t *testing.T) {
 	wantCount(t, "empty active members", resp.Totals.ActiveMembers, 0)
 	wantCount(t, "empty issues", resp.Totals.IssuesCreated, 0)
 }
+
+func TestCompanyMemberActivity_FoldsStats(t *testing.T) {
+	wsA := parseUUID("11111111-1111-4111-8111-111111111111")
+	wsB := parseUUID("22222222-2222-4222-8222-222222222222")
+	workspaces := []db.ListCompanyWorkspacesRow{
+		{ID: wsA, Name: "A", Slug: "a", Members: 2},
+		{ID: wsB, Name: "B", Slug: "b", Members: 2},
+	}
+	dates := []string{"2026-03-17", "2026-03-18"}
+	idA, idB := uuidToString(wsA), uuidToString(wsB)
+	unmatched := "33333333-3333-4333-8333-333333333333"
+	resp := buildCompanyMemberActivity(workspaces, 4, nil, dates, companyActivityMeasures{
+		stats: companyStatsMeasures{
+			agentCounts: companyStatsMeasure[[]companyAgentCount]{rows: []companyAgentCount{
+				{workspaceID: idA, total: 5}, {workspaceID: idB, total: 2}, {workspaceID: unmatched, total: 9},
+			}},
+			agentRuns: companyStatsMeasure[[]companyAgentRun]{rows: []companyAgentRun{
+				{workspaceID: idA, day: "2026-03-18", status: "completed", total: 8},
+				{workspaceID: idA, day: "2026-03-18", status: "failed", total: 2},
+				{workspaceID: idA, day: "2026-03-17", status: "cancelled", total: 1},
+				{workspaceID: idB, day: "2026-03-17", status: "completed", total: 1},
+				{workspaceID: idB, day: "2020-01-01", status: "completed", total: 7},
+			}},
+			issueOutcomes: companyStatsMeasure[[]companyIssueOutcome]{rows: []companyIssueOutcome{
+				{workspaceID: idA, day: "2026-03-18", created: 6, done: 4, closed: 1},
+				{workspaceID: idB, day: "2026-03-17", created: 2, done: 1, closed: 0},
+			}},
+			issueCompletions: companyStatsMeasure[[]companyIssueCompletion]{rows: []companyIssueCompletion{
+				{workspaceID: idA, day: "2026-03-17", completed: 2},
+				{workspaceID: idB, day: "2026-03-18", completed: 3},
+			}},
+			models: companyStatsMeasure[[]companyModelUsage]{rows: []companyModelUsage{{
+				provider: "claude", model: "m1", inputTokens: 10, outputTokens: 5,
+				cacheReadTokens: 2, cacheWriteTokens: 1, costUsdTicks: 7, uncostedInputTokens: 3,
+			}}},
+			repositories: companyStatsMeasure[[]companyRepositoryCount]{rows: []companyRepositoryCount{
+				{workspaceID: idA, total: 4}, {workspaceID: idB, total: 1},
+			}},
+			code: companyStatsMeasure[[]companyCodeStat]{rows: []companyCodeStat{
+				{workspaceID: idA, commits: 3, additions: 100, deletions: 40},
+				{workspaceID: idB, commits: 1, additions: 10, deletions: 5},
+			}},
+		},
+	})
+	wantCount(t, "agent total", resp.Agents.Total, 7)
+	wantCount(t, "agent runs", resp.Agents.Runs, 12)
+	wantCount(t, "agent succeeded", resp.Agents.Succeeded, 9)
+	wantCount(t, "agent failed", resp.Agents.Failed, 2)
+	wantCount(t, "agent cancelled", resp.Agents.Cancelled, 1)
+	wantCount(t, "agent daily runs", resp.Agents.Daily[1].Runs, 10)
+	wantCount(t, "agent daily succeeded", resp.Agents.Daily[0].Succeeded, 1)
+	wantCount(t, "wsA agents total", resp.Workspaces[0].Agents.Total, 5)
+	wantCount(t, "wsB agent runs", resp.Workspaces[1].Agents.Runs, 1)
+
+	wantCount(t, "tasks created", resp.Tasks.Created, 8)
+	wantCount(t, "tasks done", resp.Tasks.Done, 5)
+	wantCount(t, "tasks closed", resp.Tasks.Closed, 1)
+	wantCount(t, "tasks completed", resp.Tasks.Completed, 5)
+	wantCount(t, "tasks daily created", resp.Tasks.Daily[1].Created, 6)
+	wantCount(t, "tasks daily completed", resp.Tasks.Daily[0].Completed, 2)
+	wantCount(t, "wsB tasks completed", resp.Workspaces[1].Tasks.Completed, 3)
+
+	if len(resp.Models) != 1 {
+		t.Fatalf("models = %+v, want 1 row", resp.Models)
+	}
+	got := resp.Models[0]
+	if got.Provider != "claude" || got.Model != "m1" || got.InputTokens != 10 || got.OutputTokens != 5 ||
+		got.CacheReadTokens != 2 || got.CacheWriteTokens != 1 || got.CostUsdTicks != 7 || got.UncostedInputTokens != 3 {
+		t.Errorf("model row = %+v", got)
+	}
+
+	wantCount(t, "repositories", resp.Code.Repositories, 5)
+	wantCount(t, "commits", resp.Code.Commits, 4)
+	wantCount(t, "additions", resp.Code.Additions, 110)
+	wantCount(t, "deletions", resp.Code.Deletions, 45)
+	wantCount(t, "wsB repositories", resp.Workspaces[1].Code.Repositories, 1)
+	wantCount(t, "wsA additions", resp.Workspaces[0].Code.Additions, 100)
+}
+
+func TestCompanyMemberActivity_FailedStatsAreUnavailable(t *testing.T) {
+	ws := parseUUID("11111111-1111-4111-8111-111111111111")
+	workspaces := []db.ListCompanyWorkspacesRow{{ID: ws, Name: "Vertex-AI", Slug: "vertex-ai", Members: 3}}
+	dates := []string{"2026-03-17", "2026-03-18"}
+	down := errors.New("timed out")
+	errMeasure := func() companyStatsMeasure[[]companyAgentCount] {
+		return companyStatsMeasure[[]companyAgentCount]{err: down}
+	}
+	resp := buildCompanyMemberActivity(workspaces, 3, nil, dates, companyActivityMeasures{
+		stats: companyStatsMeasures{
+			agentCounts:      errMeasure(),
+			agentRuns:        companyStatsMeasure[[]companyAgentRun]{err: down},
+			issueOutcomes:    companyStatsMeasure[[]companyIssueOutcome]{err: down},
+			issueCompletions: companyStatsMeasure[[]companyIssueCompletion]{err: down},
+			models:           companyStatsMeasure[[]companyModelUsage]{err: down},
+			repositories:     companyStatsMeasure[[]companyRepositoryCount]{err: down},
+			code:             companyStatsMeasure[[]companyCodeStat]{err: down},
+		},
+	})
+	if resp.Agents.Total != nil || resp.Agents.Runs != nil || resp.Agents.Succeeded != nil ||
+		resp.Tasks.Created != nil || resp.Tasks.Done != nil || resp.Tasks.Completed != nil ||
+		resp.Models != nil || resp.Code.Repositories != nil || resp.Code.Commits != nil ||
+		resp.Code.Additions != nil || resp.Code.Deletions != nil {
+		t.Error("failed stats must be nil, not a number")
+	}
+	if resp.Agents.Daily[0].Runs != nil || resp.Tasks.Daily[0].Created != nil {
+		t.Error("failed stats daily buckets must be nil, not zero")
+	}
+	row := resp.Workspaces[0]
+	if row.Agents.Total != nil || row.Agents.Runs != nil || row.Tasks.Created != nil ||
+		row.Tasks.Completed != nil || row.Code.Repositories != nil || row.Code.Additions != nil {
+		t.Error("failed stats must be nil on workspace rows too")
+	}
+	// The member activity measures are independent and still read.
+	wantCount(t, "issues created", resp.Totals.IssuesCreated, 0)
+}
+
+func TestCompanyMemberActivity_AgentTaskModelCodeQueries(t *testing.T) {
+	f := newCompanyUsageFixture(t, "stats-queries")
+	recent := testutil.Cols{"created_at": f.now.Add(-time.Hour)}
+	recentAt := f.now.Add(-time.Hour)
+	oldAt := f.now.AddDate(0, 0, -10)
+	before := f.activity(t, f.owner, f.adminID, "days=7&tz=UTC")
+
+	// Agents: live user agents count; archived and system agents do not.
+	_ = f.adminFx.Agent(t, "live one", "")
+	runner := f.adminFx.Agent(t, "runner", "")
+	_ = f.adminFx.Agent(t, "archived", "", testutil.Cols{"archived_at": recentAt})
+	_ = f.adminFx.Agent(t, "system", "", testutil.Cols{"kind": "system"})
+	otherRunner := f.otherFx.Agent(t, "other runner", "")
+
+	// Runs: terminal runs completed in the window count; placed in their status.
+	f.adminFx.Task(t, runner, testutil.Cols{"status": "completed", "completed_at": recentAt, "created_at": recentAt})
+	f.adminFx.Task(t, runner, testutil.Cols{"status": "completed", "completed_at": recentAt, "created_at": recentAt})
+	f.adminFx.Task(t, runner, testutil.Cols{"status": "failed", "completed_at": recentAt, "created_at": recentAt})
+	f.adminFx.Task(t, runner, testutil.Cols{"status": "cancelled", "completed_at": recentAt, "created_at": recentAt})
+	f.adminFx.Task(t, runner, testutil.Cols{"status": "completed", "completed_at": oldAt, "created_at": oldAt})
+	f.otherFx.Task(t, otherRunner, testutil.Cols{"status": "completed", "completed_at": recentAt, "created_at": recentAt})
+
+	// Tasks: created in the window by state (born done, open, cancelled), plus
+	// one created earlier that completes in the window by transition.
+	f.adminFx.Issue(t, "born done", testutil.Cols{"created_at": recentAt, "status": "done", "creator_id": f.member})
+	f.adminFx.Issue(t, "open", testutil.Cols{"created_at": recentAt, "status": "todo", "creator_id": f.member})
+	f.adminFx.Issue(t, "cancelled", testutil.Cols{"created_at": recentAt, "status": "cancelled", "creator_id": f.member})
+	earlier := f.otherFx.Issue(t, "earlier", testutil.Cols{"created_at": oldAt, "status": "in_progress", "creator_id": f.outsider})
+	f.otherFx.Insert(t, "activity_log", testutil.Cols{
+		"workspace_id": f.otherID, "issue_id": earlier, "action": "status_changed",
+		"details": testutil.Raw(`'{"from":"in_progress","to":"done"}'::jsonb`), "created_at": recentAt,
+	})
+
+	// Models: hourly usage rows in both workspaces.
+	runtimeA := f.adminFx.Runtime(t, "company stats runtime")
+	agentA := f.adminFx.Agent(t, "usage agent", runtimeA, testutil.Cols{"kind": "system"})
+	runtimeB := f.otherFx.Runtime(t, "company stats runtime b")
+	agentB := f.otherFx.Agent(t, "usage agent b", runtimeB, testutil.Cols{"kind": "system"})
+	f.adminFx.Cleanup(t, `DELETE FROM task_usage_hourly WHERE workspace_id = $1`, f.adminID)
+	f.otherFx.Cleanup(t, `DELETE FROM task_usage_hourly WHERE workspace_id = $1`, f.otherID)
+	f.adminFx.InsertNoID(t, "task_usage_hourly", testutil.Cols{
+		"bucket_hour": recentAt, "workspace_id": f.adminID, "runtime_id": runtimeA, "agent_id": agentA,
+		"provider": "Claude", "model": "company-stats-model-a", "input_tokens": 1000, "output_tokens": 500,
+		"cache_read_tokens": 200, "cache_write_tokens": 50, "cost_usd_ticks": 12345,
+		"uncosted_input_tokens": 300, "uncosted_output_tokens": 100,
+		"uncosted_cache_read_tokens": 20, "uncosted_cache_write_tokens": 10, "task_count": 1, "event_count": 1,
+	}, "workspace_id = $1", f.adminID)
+	f.otherFx.InsertNoID(t, "task_usage_hourly", testutil.Cols{
+		"bucket_hour": recentAt, "workspace_id": f.otherID, "runtime_id": runtimeB, "agent_id": agentB,
+		"provider": "codex", "model": "company-stats-model-b", "input_tokens": 10, "output_tokens": 5,
+		"task_count": 1, "event_count": 1,
+	}, "workspace_id = $1", f.otherID)
+
+	// Code: two connected repos in the admin workspace and cached history
+	// holding one commit in the window (duplicated across two people's copies)
+	// and one older commit.
+	f.adminFx.Exec(t, `UPDATE workspace SET repos = $1::jsonb WHERE id = $2`,
+		`[{"url":"git@example.test:team/a.git"},{"url":"git@example.test:team/b.git"}]`, f.adminID)
+	history := fmt.Sprintf(
+		`{"Rows":[{"sha":"c1","additions":100,"deletions":20,"committed_at":%q},{"sha":"c2","additions":10,"deletions":2,"committed_at":%q}]}`,
+		recentAt.UTC().Format(time.RFC3339), oldAt.UTC().Format(time.RFC3339),
+	)
+	duplicate := fmt.Sprintf(`{"Rows":[{"sha":"c1","additions":100,"deletions":20,"committed_at":%q}]}`,
+		recentAt.UTC().Format(time.RFC3339))
+	f.adminFx.InsertNoID(t, "repository_activity_history", testutil.Cols{
+		"workspace_id": f.adminID, "repository_id": "company-stats-repo", "user_id": f.owner,
+		"history": testutil.Raw(`'` + history + `'::jsonb`),
+	}, "workspace_id = $1 AND repository_id = 'company-stats-repo'", f.adminID)
+	f.adminFx.InsertNoID(t, "repository_activity_history", testutil.Cols{
+		"workspace_id": f.adminID, "repository_id": "company-stats-repo", "user_id": f.admin,
+		"history": testutil.Raw(`'` + duplicate + `'::jsonb`),
+	}, "workspace_id = $1 AND repository_id = 'company-stats-repo'", f.adminID)
+
+	after := f.activity(t, f.owner, f.adminID, "days=7&tz=UTC")
+	wantCount(t, "agents total delta", deltaCount(after.Agents.Total, before.Agents.Total), 3)
+	wantCount(t, "agent runs delta", deltaCount(after.Agents.Runs, before.Agents.Runs), 5)
+	wantCount(t, "agent succeeded delta", deltaCount(after.Agents.Succeeded, before.Agents.Succeeded), 3)
+	wantCount(t, "agent failed delta", deltaCount(after.Agents.Failed, before.Agents.Failed), 1)
+	wantCount(t, "agent cancelled delta", deltaCount(after.Agents.Cancelled, before.Agents.Cancelled), 1)
+	wantCount(t, "admin agent runs delta", deltaCount(companyWorkspaceOf(t, after, f.adminID).Agents.Runs, companyWorkspaceOf(t, before, f.adminID).Agents.Runs), 4)
+	wantCount(t, "other agent runs delta", deltaCount(companyWorkspaceOf(t, after, f.otherID).Agents.Runs, companyWorkspaceOf(t, before, f.otherID).Agents.Runs), 1)
+
+	wantCount(t, "tasks created delta", deltaCount(after.Tasks.Created, before.Tasks.Created), 3)
+	wantCount(t, "tasks done delta", deltaCount(after.Tasks.Done, before.Tasks.Done), 1)
+	wantCount(t, "tasks closed delta", deltaCount(after.Tasks.Closed, before.Tasks.Closed), 1)
+	wantCount(t, "tasks completed delta", deltaCount(after.Tasks.Completed, before.Tasks.Completed), 2)
+	wantCount(t, "other workspace completed delta",
+		deltaCount(companyWorkspaceOf(t, after, f.otherID).Tasks.Completed, companyWorkspaceOf(t, before, f.otherID).Tasks.Completed), 1)
+
+	var modelA *CompanyModelUsage
+	for i := range after.Models {
+		if after.Models[i].Model == "company-stats-model-a" {
+			modelA = &after.Models[i]
+		}
+	}
+	if modelA == nil {
+		t.Fatalf("company-stats-model-a missing from models: %+v", after.Models)
+	}
+	if modelA.Provider != "claude" || modelA.InputTokens != 1000 || modelA.OutputTokens != 500 ||
+		modelA.CacheReadTokens != 200 || modelA.CacheWriteTokens != 50 || modelA.CostUsdTicks != 12345 ||
+		modelA.UncostedInputTokens != 300 || modelA.UncostedOutputTokens != 100 ||
+		modelA.UncostedCacheReadTokens != 20 || modelA.UncostedCacheWriteTokens != 10 {
+		t.Errorf("model a = %+v", *modelA)
+	}
+	foundB := false
+	for _, model := range after.Models {
+		if model.Model == "company-stats-model-b" && model.Provider == "codex" {
+			foundB = true
+		}
+	}
+	if !foundB {
+		t.Errorf("company-stats-model-b missing from models: %+v", after.Models)
+	}
+
+	wantCount(t, "repositories delta", deltaCount(after.Code.Repositories, before.Code.Repositories), 2)
+	wantCount(t, "commits delta", deltaCount(after.Code.Commits, before.Code.Commits), 1)
+	wantCount(t, "additions delta", deltaCount(after.Code.Additions, before.Code.Additions), 100)
+	wantCount(t, "deletions delta", deltaCount(after.Code.Deletions, before.Code.Deletions), 20)
+	_ = recent
+}

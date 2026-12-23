@@ -1,13 +1,11 @@
 {
   "title": "Overview",
   "rail_entry": "Overview",
-  "scope": "Covers all {{count}} workspaces (every project, counts only).",
   "period_label": "Period",
   "period": "{{days}} days",
   "refresh": "Refresh",
   "unavailable": "Unavailable",
   "partial_note": "Totals leave out the measures that could not be read; they show as unavailable, never as zero.",
-  "note": "Page views are not recorded; these numbers count actions members took.",
   "error_title": "Overview could not be loaded",
   "retry": "Try again",
   "forbidden_title": "Admins only",
@@ -61,6 +59,115 @@
       "admin": "Admin",
       "member": "Member",
       "guest": "Guest"
+    }
+  },
+  "no_rate": "—",
+  "agents": {
+    "title": "Agents",
+    "description": "Finished agent runs in the period, counted by finish time. Success rate is completed out of completed and failed runs; cancelled runs are excluded.",
+    "total": "Agents",
+    "total_hint": "Live custom agents; built-in system agents are excluded.",
+    "runs": "Runs",
+    "runs_hint": "Runs finished in the period, including completed, failed and cancelled.",
+    "success_rate": "Success rate",
+    "success_rate_hint": "Completed ÷ (completed + failed).",
+    "failed": "Failed runs",
+    "failed_hint": "Agent runs that ended in failure in the period.",
+    "chart": {
+      "title": "Daily runs",
+      "succeeded": "Completed",
+      "failed": "Failed",
+      "cancelled": "Cancelled"
+    },
+    "table": {
+      "title": "Agent usage detail",
+      "workspace": "Workspace",
+      "agents": "Agents",
+      "runs": "Runs",
+      "succeeded": "Completed",
+      "failed": "Failed",
+      "cancelled": "Cancelled",
+      "success_rate": "Success rate"
+    }
+  },
+  "tasks": {
+    "title": "Task completion",
+    "description": "Tasks completed are counted by completion time and include tasks created earlier; the completion rate uses tasks created in the period.",
+    "created": "Tasks created",
+    "created_hint": "Every task created in the period, including tasks agents created.",
+    "completed": "Tasks completed",
+    "completed_hint": "Tasks that entered a done status in the period, counted by completion time, including tasks created earlier.",
+    "completion_rate": "Completion rate",
+    "completion_rate_hint": "Tasks created in the period that are done now ÷ tasks created in the period.",
+    "closed": "Cancelled / closed",
+    "closed_hint": "Tasks created in the period that are now cancelled or closed.",
+    "chart": {
+      "title": "Daily created and completed",
+      "created": "Created",
+      "completed": "Completed"
+    },
+    "table": {
+      "title": "Task completion detail",
+      "workspace": "Workspace",
+      "created": "Created",
+      "done": "Done",
+      "closed": "Cancelled / closed",
+      "completed": "Completed in period",
+      "completion_rate": "Completion"
+    }
+  },
+  "models": {
+    "title": "Models and cost",
+    "description": "Tokens and estimated cost per model in the period. Provider-reported cost is used first; the rest is estimated from the model rate table.",
+    "model_count": "Models used",
+    "model_count_hint": "Provider and model pairs with usage in the period.",
+    "tokens": "Tokens",
+    "tokens_hint": "Input, output, cache read and cache write tokens combined.",
+    "cost": "Estimated cost",
+    "cost_hint": "Provider-reported cost plus rate-table estimates; custom rates apply after the next refresh.",
+    "unavailable": "Model usage could not be loaded.",
+    "chart": {
+      "title": "Token share by model"
+    },
+    "table": {
+      "title": "Model detail",
+      "model": "Model",
+      "provider": "Provider",
+      "input": "Input tokens",
+      "output": "Output tokens",
+      "cache_read": "Cache read",
+      "cache_write": "Cache write",
+      "total": "Total tokens",
+      "cost": "Estimated cost",
+      "share": "Token share"
+    },
+    "providers": "Providers",
+    "providers_hint": "Providers with usage in the period.",
+    "empty": "No model usage in this period."
+  },
+  "code": {
+    "title": "Code volume",
+    "description": "Lines come from cached repository commit history and are counted by commit time; repositories not committed to or not cached are not included in the line counts.",
+    "repositories": "Repositories",
+    "repositories_hint": "Connected repositories across all workspaces.",
+    "additions": "Lines added",
+    "additions_hint": "Lines added by commits in the period.",
+    "deletions": "Lines deleted",
+    "deletions_hint": "Lines deleted by commits in the period.",
+    "commits": "Commits",
+    "commits_hint": "Cached repository commits in the period, deduplicated by commit.",
+    "chart": {
+      "title": "Lines added and deleted by workspace",
+      "additions": "Added",
+      "deletions": "Deleted"
+    },
+    "table": {
+      "title": "Code volume detail",
+      "workspace": "Workspace",
+      "repositories": "Repositories",
+      "commits": "Commits",
+      "additions": "Lines added",
+      "deletions": "Lines deleted"
     }
   }
 }
