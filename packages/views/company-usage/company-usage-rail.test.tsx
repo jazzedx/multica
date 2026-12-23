@@ -34,7 +34,7 @@ afterEach(() => {
 it("shows the entry when the server says the viewer may see it", () => {
   state.data = { available: true };
   renderWithI18n(<CompanyUsageRailEntry />, { locale: "zh-Hans" });
-  const link = screen.getByRole("link", { name: "公司使用" });
+  const link = screen.getByRole("link", { name: "总览" });
   expect(link.getAttribute("href")).toBe("/vertex-ai/company-usage");
 });
 
