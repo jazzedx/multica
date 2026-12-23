@@ -1261,7 +1261,7 @@ func Build(_ string, data rawData, opts Options) *Snapshot {
 				}
 			}
 			node := Node{
-				ID: it.ID, Key: it.ID, Identifier: identifier(*it), Title: it.Title,
+				ID: it.ID, Key: identifier(*it), Identifier: identifier(*it), Title: it.Title,
 				Kind: "task", Status: ns, StatusLabel: nsLabel,
 				StationKey: it.Status, StationName: stationName, IssueStatus: it.Status,
 				Assignee: nameOf(it.AssigneeType, it.AssigneeID), Deps: deps,

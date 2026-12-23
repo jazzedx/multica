@@ -286,3 +286,24 @@ export function findSplitNode(
   }
   return null;
 }
+
+/**
+ * Narrows a full split-tree list to the single tree that owns the selected
+ * requirement: the root itself, or the root of a selected L1 child. The
+ * sidebar renders only this tree so it never lists every requirement at once;
+ * without a selection the result is empty.
+ */
+export function scopeSplitTrees(
+  trees: readonly RequirementSplitNode[],
+  selectedId: string | null | undefined,
+): RequirementSplitNode[] {
+  const wanted = normalizeRef(selectedId);
+  if (!wanted) return [];
+  for (const root of trees) {
+    if (requirementRefs(root.requirement).includes(wanted)) return [root];
+    for (const child of root.children) {
+      if (requirementRefs(child.requirement).includes(wanted)) return [root];
+    }
+  }
+  return [];
+}

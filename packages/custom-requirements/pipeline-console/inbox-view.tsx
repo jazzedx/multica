@@ -29,6 +29,7 @@ import {
   formatClock,
   formatDuration,
   formatRelative,
+  runDisplayKeyById,
   type ConsoleSnapshot,
   type DecisionRecord,
   type InboxEscalation,
@@ -264,6 +265,7 @@ function DetailHeader({
 }) {
   const item = entry.data;
   const runId = runIdForItem(snapshot, item);
+  const runLabel = runId ? runDisplayKeyById(snapshot, runId) : "";
   const isSignoff = entry.kind === "signoff";
   const escalation = entry.kind === "escalation" ? entry.data : null;
   const href = issueHref?.({ id: item.issue_id, identifier: item.issue_identifier }) ?? null;
@@ -307,7 +309,7 @@ function DetailHeader({
             {item.gate_name}
           </span>
           <span className="text-[11.5px] font-semibold text-[#334155]">{item.issue_identifier}</span>
-          {runId ? <MonoTag>{runId}</MonoTag> : null}
+          {runLabel ? <MonoTag>{runLabel}</MonoTag> : null}
           <span className="inline-flex items-center gap-1 text-[11px] text-[#64748b]">
             <Clock className="size-3" aria-hidden="true" />
             {CONSOLE_COPY.inboxWaiting(formatDuration(waitSeconds(item.waiting_since)))}
@@ -931,6 +933,7 @@ function StuckDetail({
   const item = entry.data;
   const run = runForItem(snapshot, item);
   const runId = runIdForItem(snapshot, item);
+  const runLabel = runId ? runDisplayKeyById(snapshot, runId) : "";
   const href = issueHref?.({ id: item.issue_id, identifier: item.issue_identifier }) ?? null;
   const defaultActor = run?.initiator && run.initiator !== "—" ? run.initiator : "";
   const followup = item.followup;
@@ -1037,7 +1040,7 @@ function StuckDetail({
     {
       choice: "terminate" as const,
       label: CONSOLE_COPY.inboxStuckTerminateLabel,
-      desc: CONSOLE_COPY.inboxStuckTerminateDesc(runId || item.run_id || "本次运行"),
+      desc: CONSOLE_COPY.inboxStuckTerminateDesc(runLabel || item.run_id || "本次运行"),
       enabled: item.can_terminate,
     },
   ].filter((option) => option.enabled);
@@ -1226,7 +1229,7 @@ function StuckDetail({
               {item.gate_name}
             </span>
             <span className="text-[11.5px] font-semibold text-[#334155]">{item.issue_identifier}</span>
-            {runId ? <MonoTag>{runId}</MonoTag> : null}
+            {runLabel ? <MonoTag>{runLabel}</MonoTag> : null}
             <span className="inline-flex items-center gap-1 text-[11px] text-[#64748b]">
               <Clock className="size-3" aria-hidden="true" />
               {CONSOLE_COPY.inboxWaiting(formatDuration(item.waited_seconds))}
@@ -1906,9 +1909,11 @@ function InboxList({
 
 function RecentDecisionRow({
   decision,
+  runLabel,
   onOpenRun,
 }: {
   decision: DecisionRecord;
+  runLabel: string;
   onOpenRun?: (runId: string, nodeId: string) => void;
 }) {
   const tone =
@@ -1929,7 +1934,7 @@ function RecentDecisionRow({
           {`${decision.gate_name} · ${decision.node_identifier}`}
         </div>
         <div className="mt-0.5 font-mono text-[10.5px] font-semibold break-all text-[#475569]">
-          {decision.run_id}
+          {runLabel}
         </div>
         <div className="mt-0.5 text-[10.5px] text-[#94a3b8]">
           {`${decision.actor} · ${formatClock(decision.at)}`}
@@ -2144,7 +2149,12 @@ export function InboxView({ snapshot, onRefresh, onOpenRun, issueHref }: InboxVi
             ) : (
               <div className="mt-1">
                 {snapshot.decisions.slice(0, 5).map((decision) => (
-                  <RecentDecisionRow key={decision.id} decision={decision} onOpenRun={onOpenRun} />
+                  <RecentDecisionRow
+                    key={decision.id}
+                    decision={decision}
+                    runLabel={runDisplayKeyById(snapshot, decision.run_id)}
+                    onOpenRun={onOpenRun}
+                  />
                 ))}
               </div>
             )}

@@ -12,7 +12,11 @@ import {
   formatDuration,
   parseConsoleHash,
   parseSnapshotEnvelope,
+  nodeDisplayKey,
+  nodeDisplayKeyById,
   runCounts,
+  runDisplayKey,
+  runDisplayKeyById,
   RUN_STATUS_LABEL,
   SNAPSHOT_ENDPOINT,
   type SnapshotEnvelope,
@@ -140,6 +144,27 @@ describe("pipeline console model helpers", () => {
     });
   });
 
+  it("labels nodes with human identifiers instead of raw UUIDs", () => {
+    const uuid = "01a2a1bb-035f-7abc-9def-1234567890ab";
+    expect(nodeDisplayKey({ id: uuid, key: uuid, identifier: "MUL-12" })).toBe("MUL-12");
+    expect(nodeDisplayKey({ id: uuid, key: uuid, identifier: "" })).toBe("01a2a1bb");
+    expect(nodeDisplayKey({ id: "", key: "", identifier: "" })).toBe("—");
+  });
+
+  it("labels runs with root issue identifiers instead of raw UUIDs", () => {
+    const uuid = "01a2a1bb-035f-7abc-9def-1234567890ab";
+    expect(runDisplayKey({ id: uuid, root_issue: { identifier: "MUL-7" } })).toBe("MUL-7");
+    expect(runDisplayKey({ id: uuid, root_issue: { identifier: "" } })).toBe("01a2a1bb");
+    expect(runDisplayKey({ id: "run-m1-196", root_issue: { identifier: "" } })).toBe("run-m1-196");
+    if (!demoEnvelope.available) throw new Error("demo unavailable");
+    const snapshot = demoEnvelope.snapshot;
+    const run = snapshot.runs[0];
+    if (!run) throw new Error("demo run missing");
+    expect(runDisplayKeyById(snapshot, run.id)).toBe(run.root_issue.identifier);
+    expect(nodeDisplayKeyById(snapshot, snapshot.nodes[0]!.id)).toBe(snapshot.nodes[0]!.identifier);
+    expect(runDisplayKeyById(snapshot, uuid)).toBe("01a2a1bb");
+  });
+
   it("preserves issue requirement text on sign-off entries", () => {
     const parsed = parseSnapshotEnvelope({
       available: true,
@@ -205,6 +230,46 @@ describe("PipelineConsolePage", () => {
     });
     expect(screen.getAllByText("修复 MULT-199 门禁失败 #1").length).toBeGreaterThan(0);
     expect(screen.getByText(CONSOLE_COPY.acceptanceTitle)).toBeTruthy();
+  });
+
+  it("shows a node's issue identifier instead of a raw key UUID in cards and detail", async () => {
+    if (!demoEnvelope.available) throw new Error("demo unavailable");
+    const nodeId = "01a29316-b308-7dc2-8681-bcc96628206d";
+    const rawKey = "01a2a1bb-035f-7abc-9def-1234567890ab";
+    const liveEnvelope: SnapshotEnvelope = {
+      available: true,
+      snapshot: {
+        ...demoEnvelope.snapshot,
+        source: { ...demoEnvelope.snapshot.source, mode: "live" },
+        runs: demoEnvelope.snapshot.runs.map((run) => ({
+          ...run,
+          id: rawKey,
+          root_issue: { ...run.root_issue, id: rawKey },
+        })),
+        nodes: demoEnvelope.snapshot.nodes.map((node) =>
+          node.id === nodeId ? { ...node, key: rawKey } : node,
+        ),
+      },
+    };
+    apiMock.request.mockImplementation(async (url: unknown) =>
+      String(url).includes("mode=") ? liveEnvelope : { available: false, code: "unexpected", message: "unexpected" },
+    );
+    renderPage();
+    await screen.findByRole("heading", { name: CONSOLE_COPY.overviewTitle });
+    expect(screen.queryByText(rawKey)).toBeNull();
+    expect(screen.getAllByText("MULT-196").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: /M1 单节点闭环试点/ }));
+    await screen.findByRole("heading", { name: /M1 单节点闭环试点/ });
+
+    expect(screen.queryByText(rawKey)).toBeNull();
+    expect(screen.getAllByText("MULT-196").length).toBeGreaterThan(0);
+    const fixButton = document.querySelector<HTMLButtonElement>(`[data-node-id="${nodeId}"]`);
+    expect(fixButton).toBeTruthy();
+    expect(fixButton?.textContent).toContain("MULT-202");
+    if (!fixButton) return;
+    fireEvent.click(fixButton);
+    expect(await screen.findAllByText("MULT-202")).not.toHaveLength(0);
+    expect(screen.queryByText(rawKey)).toBeNull();
   });
 
   it("renders node list and timeline tabs", async () => {
@@ -341,7 +406,7 @@ describe("PipelineConsolePage", () => {
     expect(await screen.findByRole("heading", { name: "第二条真实运行" })).toBeTruthy();
     expect(window.location.hash).toContain("view=run");
     expect(window.location.hash).toContain("run=run-second");
-    expect(screen.getByText("run-second")).toBeTruthy();
+    expect(screen.getAllByText("MULT-300").length).toBeGreaterThan(0);
   });
 
   it("keeps overview and run detail on one shared snapshot so a refresh updates both", async () => {

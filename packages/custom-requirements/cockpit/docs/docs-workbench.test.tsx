@@ -523,7 +523,11 @@ function openStudio() {
   const preferred = lastRenderedSelectedId
     ? (document.querySelector(`[data-progress-requirement="${lastRenderedSelectedId}"]`) as HTMLElement | null)
     : null;
-  const row = preferred ?? (document.querySelector("[data-progress-requirement]") as HTMLElement | null);
+  const row =
+    preferred ??
+    (lastRenderedSelectedId
+      ? null
+      : (document.querySelector("[data-progress-requirement]") as HTMLElement | null));
   if (row) {
     fireEvent.click(row);
   } else {
@@ -9485,5 +9489,104 @@ describe("MULT-233 docs workbench home layout", () => {
       "[data-auto-advance-explanation]",
     ) as HTMLDetailsElement;
     expect(explanation.open).toBe(false);
+  });
+});
+
+describe("文档工作台 Epic 选择器与最近 Epic", () => {
+  const EPIC_A = requirementRow({
+    id: "REQ-0301",
+    issueId: "issue-301",
+    title: "订单导出与批量对账",
+    statusKey: "station_3",
+    status: "PRD 定稿",
+  });
+  const EPIC_B = requirementRow({
+    id: "REQ-0302",
+    issueId: "issue-302",
+    title: "会员积分互通",
+    statusKey: "flow_design",
+    status: "方案设计",
+  });
+  const CHILD_A = requirementRow({
+    id: "REQ-0303",
+    issueId: "issue-303",
+    title: "导出任务异步执行",
+    parentIssueId: "issue-301",
+    statusKey: "gate_3",
+    status: "PRD 确认",
+  });
+  const EPIC_ROWS = [EPIC_A, CHILD_A, EPIC_B] as const;
+
+  it("侧栏只列 Epic 选择器，拆分树只展示当前选中的 Epic", () => {
+    renderWorkbench(
+      { requirements: EPIC_ROWS, projectRequirements: EPIC_ROWS, selected: EPIC_A },
+      { openContext: false },
+    );
+    const sidebar = screen.getByRole("complementary", { name: "文档分类" });
+    expect(sidebar.querySelector("[data-epic-selector]")).toBeTruthy();
+    expect(sidebar.querySelector('[data-epic-pick="REQ-0301"]')).toBeTruthy();
+    expect(sidebar.querySelector('[data-epic-pick="REQ-0302"]')).toBeTruthy();
+    expect(sidebar.querySelector('[data-epic-pick="REQ-0303"]')).toBeNull();
+
+    const tree = within(sidebar).getByRole("region", { name: "L0→L1 拆分树" });
+    expect(tree.querySelector('[data-split-root="REQ-0301"]')).toBeTruthy();
+    expect(tree.querySelector('[data-split-node="REQ-0303"]')).toBeTruthy();
+    expect(tree.querySelector('[data-split-root="REQ-0302"]')).toBeNull();
+  });
+
+  it("未选中 Epic 时侧栏拆分树不列出任何需求", () => {
+    renderWorkbench(
+      { requirements: EPIC_ROWS, projectRequirements: EPIC_ROWS, selected: null },
+      { openContext: false },
+    );
+    const tree = screen.getByRole("region", { name: "L0→L1 拆分树" });
+    expect(tree.querySelectorAll("[data-split-root]")).toHaveLength(0);
+  });
+
+  it("全部 Epic 面板支持搜索并选择，选择后进入该 Epic 的规格工作区", async () => {
+    renderWorkbench(
+      { requirements: EPIC_ROWS, projectRequirements: EPIC_ROWS, selected: null },
+      { openContext: false },
+    );
+    const sidebar = screen.getByRole("complementary", { name: "文档分类" });
+    fireEvent.click(sidebar.querySelector("[data-epic-open-all]") as HTMLElement);
+    const dialog = await screen.findByRole("dialog", { name: "全部 Epic" });
+    expect(dialog.querySelectorAll("[data-epic-picker-row]")).toHaveLength(2);
+    const search = dialog.querySelector("[data-epic-picker-search]") as HTMLInputElement;
+    fireEvent.change(search, { target: { value: "积分" } });
+    expect(dialog.querySelectorAll("[data-epic-picker-row]")).toHaveLength(1);
+    fireEvent.click(dialog.querySelector('[data-epic-picker-row="REQ-0302"]') as HTMLElement);
+    expect(mocks.onSelectRequirement).toHaveBeenCalledWith("REQ-0302");
+    expect(document.querySelector('[data-work-workspace="studio"]')).toBeTruthy();
+    expect(document.querySelector("[data-epic-picker]")).toBeNull();
+  });
+
+  it("首页最近 Epic 只列 L0 根需求，并展示阶段、下一步与已拆分数量", async () => {
+    const { container } = renderWorkbench(
+      { requirements: EPIC_ROWS, projectRequirements: EPIC_ROWS },
+      { openContext: false },
+    );
+    await waitFor(() => expect(container.querySelector("[data-home-in-progress]")).toBeTruthy());
+    expect(container.querySelectorAll("[data-progress-requirement]")).toHaveLength(2);
+    expect(container.querySelector('[data-progress-requirement="REQ-0301"]')).toBeTruthy();
+    expect(container.querySelector('[data-progress-requirement="REQ-0302"]')).toBeTruthy();
+    expect(container.querySelector('[data-progress-requirement="REQ-0303"]')).toBeNull();
+    expect(container.querySelector("[data-home-in-progress]")?.textContent).toContain("最近 Epic");
+    const meta = container.querySelector('[data-progress-epic-meta="REQ-0301"]');
+    expect(meta?.textContent).toContain("PRD 定稿");
+    expect(meta?.textContent).toContain("已拆分 1 条");
+  });
+
+  it("起手式卡收进「更多」，首页主区只保留主按钮、继续上次与最近 Epic", async () => {
+    const { container } = renderWorkbench(
+      { requirements: EPIC_ROWS, projectRequirements: EPIC_ROWS },
+      { openContext: false },
+    );
+    await waitFor(() => expect(container.querySelector("[data-home-more]")).toBeTruthy());
+    const more = container.querySelector("[data-home-more]") as HTMLElement;
+    expect(more.querySelector("[data-guidance-home]")).toBeTruthy();
+    expect(more.querySelector('[data-starter="newRequirement"]')).toBeTruthy();
+    expect(container.querySelector("[data-home-hero]")).toBeTruthy();
+    expect(container.querySelector("[data-home-in-progress]")).toBeTruthy();
   });
 });

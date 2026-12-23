@@ -22,7 +22,7 @@ export const DOCS_COPY = {
     workbenchTitle: "文档工作台",
     contextToggle: "上下文与来源",
     homeTitle: "想推进哪份文档？直接说。",
-    homeHint: "在下方「进行中」选一条标准需求，或直接告诉 AI 你要写什么。",
+    homeHint: "在下方「最近 Epic」选一个开始设计，或直接告诉 AI 你要写什么。",
     homeTitleNoRequirement: "还没有可推进的标准需求",
     homeHintNoRequirement:
       "文档工作台把标准需求写成 PRD、交互稿、接口契约与交付材料。先去调研工作台新建一条候选需求，创建后回到这里继续。",
@@ -98,8 +98,8 @@ export const DOCS_COPY = {
     ] as const,
     continueTitle: "继续上次",
     continueOpen: "继续对话",
-    inProgressTitle: "进行中",
-    inProgressRequirements: "标准需求",
+    inProgressTitle: "最近 Epic",
+    inProgressRequirements: "Epic",
     inProgressWorkshop: "未定稿工坊文档",
     inProgressEmpty: "暂无进行中的工作",
     quickActionsLabel: "快捷入口",
@@ -1703,6 +1703,29 @@ export const DOCS_COPY = {
   stageDocParentBacklink: (id: string) => `父需求 L0：${id}`,
   stageDocSplitBacklink: (id: string) => `拆分项：${id}`,
 
+  // 文档工作台侧栏 Epic 选择器与「全部 Epic」选择面板。
+  epicSelector: {
+    title: "Epic",
+    badge: "Epic",
+    recentLabel: "最近 Epic",
+    searchLabel: "搜索 Epic",
+    searchPlaceholder: "搜索 Epic 编号或标题",
+    allLabel: (count: number) => `全部 ${count}`,
+    empty: "当前项目还没有 Epic 需求",
+    noMatch: "没有匹配的 Epic",
+    childCount: (count: number) => `已拆分 ${count} 条`,
+    nextAction: (label: string) => `下一步：${label}`,
+    gate: (title: string, kind: "next" | "current") =>
+      `${kind === "current" ? "当前门禁" : "下一门禁"}：${title}`,
+    pickerTitle: "全部 Epic",
+    pickerHint: "选择后进入 PRD / UED 设计；Feature / Story 在选中 Epic 后查看。",
+    pickerSearchLabel: "搜索全部 Epic",
+    pickerSearchPlaceholder: "搜索 Epic 编号或标题",
+    pickerEmpty: "没有符合条件的 Epic，试试清空搜索。",
+    pickerCount: (count: number) => `共 ${count} 个 Epic`,
+    pickerClose: "关闭",
+  },
+
   // MULT-226 使用引导：所有面向用户的引导文案集中在此，组件不写死中文。
   guidance: {
     valueTitle: "文档工作台：一步步把需求写成文档",
@@ -1759,7 +1782,7 @@ export const DOCS_COPY = {
       continue: { title: "接着上次做", hint: "从最近一次对话继续" },
       newRequirement: {
         title: "选一条标准需求",
-        hint: "在下方「进行中」选一条，开始范围、PRD、交互稿与契约分析",
+        hint: "在下方「最近 Epic」选一个，开始范围、PRD、交互稿与契约分析",
       },
       otherDoc: { title: "写非需求文档", hint: "周报、汇报、会议纪要等，用文档工坊直接起草" },
     },

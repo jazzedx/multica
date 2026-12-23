@@ -69,10 +69,13 @@ import {
 } from "./queue-model";
 import { RequirementAnalysis } from "./requirement-analysis";
 import { SpecStudio } from "./spec-studio";
+import { EpicPickerDialog, EpicSelector } from "./epic-selector";
 import { SplitTreeSection, type SplitChildrenLoadState } from "./split-tree";
 import {
   buildSplitTrees,
+  findSplitNode,
   parentRequirementIdOf,
+  scopeSplitTrees,
   type RequirementSplitNode,
 } from "./split-tree-model";
 import { StudioArtifactsPanel, StudioVersionsPanel } from "./spec-workspace-panels";
@@ -434,6 +437,7 @@ export function DocsWorkbench({
   const [reviewRequirementId, setReviewRequirementId] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<DocsCategoryId | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [epicPickerOpen, setEpicPickerOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
   const [studioMode, setStudioMode] = useState<StudioMode>("analysis");
   const [libraryTab, setLibraryTab] = useState<LibraryTab>("stageDocs");
@@ -696,6 +700,10 @@ export function DocsWorkbench({
   const splitTrees = useMemo(
     () => buildSplitTrees(allRequirements, catalog, childrenByParentsQuery.data),
     [allRequirements, catalog, childrenByParentsQuery.data],
+  );
+  const recentEpicRows = useMemo(
+    () => analysisRows.filter((row) => parentRequirementIdOf(row, allRequirements) === null),
+    [analysisRows, allRequirements],
   );
   const parentRequirementId = useMemo(
     () => (selectedRow ? parentRequirementIdOf(selectedRow, allRequirements) : null),
@@ -2171,6 +2179,31 @@ export function DocsWorkbench({
       </div>
     ) : null;
 
+  const epicProgressMeta = (row: WorkbenchRequirement) => {
+    const node = findSplitNode(splitTrees, row.id);
+    if (!node) return null;
+    const { presentation } = node;
+    return (
+      <span
+        data-progress-epic-meta={row.id}
+        className="flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground"
+      >
+        <Badge variant="outline">{presentation.stageLabel}</Badge>
+        {presentation.gate ? (
+          <span>
+            {DOCS_COPY.epicSelector.gate(presentation.gate.title, presentation.gate.kind)}
+          </span>
+        ) : null}
+        {presentation.nextActionLabel ? (
+          <span>{DOCS_COPY.epicSelector.nextAction(presentation.nextActionLabel)}</span>
+        ) : null}
+        {node.children.length > 0 ? (
+          <span>{DOCS_COPY.epicSelector.childCount(node.children.length)}</span>
+        ) : null}
+      </span>
+    );
+  };
+
   const renderHome = () => (
     <section
       aria-label={DOCS_COPY.shell.viewHome}
@@ -2198,6 +2231,11 @@ export function DocsWorkbench({
         </Button>
       </div>
 
+      <details data-home-more className="rounded-xl border bg-card px-3 py-2 text-caption text-muted-foreground">
+        <summary className={cn("cursor-pointer font-medium text-foreground", focusRing())}>
+          {DOCS_COPY.guidance.more}
+        </summary>
+        <div className="mt-2 grid gap-2">
       <CockpitHomeGuidance
         cards={guidanceStarterCards}
         onStarter={(id) => {
@@ -2214,18 +2252,12 @@ export function DocsWorkbench({
               firstRequirement.focus();
               return;
             }
-            const first = analysisRows[0] ?? allRequirements[0];
+            const first = recentEpicRows[0] ?? analysisRows[0] ?? allRequirements[0];
             if (first) selectRequirementForStudio(first.id);
             else openNewCandidate();
           } else openWorkshopWork();
         }}
       />
-
-      <details data-home-more className="rounded-xl border bg-card px-3 py-2 text-caption text-muted-foreground">
-        <summary className={cn("cursor-pointer font-medium text-foreground", focusRing())}>
-          {DOCS_COPY.guidance.more}
-        </summary>
-        <div className="mt-2 grid gap-2">
       <div
         role="group"
         aria-label={DOCS_COPY.shell.suggestionLabel}
@@ -2336,7 +2368,7 @@ export function DocsWorkbench({
         </section>
       ) : null}
 
-      {analysisRows.length > 0 || workshopItems.length > 0 ? (
+      {recentEpicRows.length > 0 || workshopItems.length > 0 ? (
         <section
           ref={inProgressRef}
           aria-label={DOCS_COPY.shell.inProgressTitle}
@@ -2344,13 +2376,13 @@ export function DocsWorkbench({
           className="grid gap-3"
         >
           <h3 className="text-label font-semibold">{DOCS_COPY.shell.inProgressTitle}</h3>
-          {analysisRows.length > 0 ? (
+          {recentEpicRows.length > 0 ? (
             <div className="grid gap-1.5">
               <h4 className="text-caption font-medium text-muted-foreground">
                 {DOCS_COPY.shell.inProgressRequirements}
               </h4>
               <ul className="grid gap-1.5">
-                {analysisRows.map((row) => (
+                {recentEpicRows.map((row) => (
                   <li key={row.id}>
                     <button
                       type="button"
@@ -2363,15 +2395,21 @@ export function DocsWorkbench({
                         "motion-reduce:transition-none",
                       )}
                     >
-                      <span className="break-words font-medium">
-                        <span className="mr-1 font-mono text-caption text-muted-foreground">
-                          {row.id}
+                      <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                        <Badge variant="outline" className="shrink-0">
+                          {DOCS_COPY.epicSelector.badge}
+                        </Badge>
+                        <span className="break-words font-medium">
+                          <span className="mr-1 font-mono text-caption text-muted-foreground">
+                            {row.id}
+                          </span>
+                          {row.title}
                         </span>
-                        {row.title}
                       </span>
                       <span className="text-caption text-muted-foreground">
                         {workbenchSliceLabel("docs", row)}
                       </span>
+                      {epicProgressMeta(row)}
                     </button>
                   </li>
                 ))}
@@ -2867,6 +2905,7 @@ export function DocsWorkbench({
           onOpenSplitDoc={openSplitDoc}
           onRequestSplitArtifact={requestSplitArtifact}
           onOpenSplitTrace={openSplitTrace}
+          onOpenEpicPicker={() => setEpicPickerOpen(true)}
           onReplayTour={openTour}
         />
 
@@ -3248,6 +3287,13 @@ export function DocsWorkbench({
         onClose={() => setSearchOpen(false)}
         onOpenResult={openSearchResult}
       />
+      <EpicPickerDialog
+        open={epicPickerOpen}
+        trees={splitTrees}
+        selectedId={selectedRowId}
+        onSelect={(requirementId) => selectRequirementForStudio(requirementId)}
+        onClose={() => setEpicPickerOpen(false)}
+      />
       <GuideOverlay
         open={tourOpen}
         onClose={closeTour}
@@ -3293,6 +3339,7 @@ interface DocsCategorySidebarProps {
   onOpenSplitDoc: (docId: string, category: "PRD" | "UED") => void;
   onRequestSplitArtifact: (node: RequirementSplitNode, kind: "prd" | "ued") => void;
   onOpenSplitTrace: (requirementId: string) => void;
+  onOpenEpicPicker: () => void;
   onReplayTour: () => void;
 }
 
@@ -3312,8 +3359,13 @@ function DocsCategorySidebar({
   onOpenSplitDoc,
   onRequestSplitArtifact,
   onOpenSplitTrace,
+  onOpenEpicPicker,
   onReplayTour,
 }: DocsCategorySidebarProps) {
+  const scopedSplitTrees = useMemo(
+    () => scopeSplitTrees(splitTrees, selectedRequirementId),
+    [splitTrees, selectedRequirementId],
+  );
   return (
     <aside
       aria-label={DOCS_COPY.shell.sidebarLabel}
@@ -3391,8 +3443,14 @@ function DocsCategorySidebar({
           );
         })}
       </nav>
-      <SplitTreeSection
+      <EpicSelector
         trees={splitTrees}
+        selectedId={selectedRequirementId}
+        onSelect={onSelectRequirement}
+        onOpenAll={onOpenEpicPicker}
+      />
+      <SplitTreeSection
+        trees={scopedSplitTrees}
         selectedId={selectedRequirementId}
         onSelect={onSelectRequirement}
         onOpenDoc={onOpenSplitDoc}

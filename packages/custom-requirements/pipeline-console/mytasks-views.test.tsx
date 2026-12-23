@@ -64,6 +64,7 @@ describe("pipeline console research-view additions", () => {
     if (!blocked) return;
     expect(blocked.textContent).toContain(`${CONSOLE_COPY.myTasksStation}：`);
     expect(blocked.textContent).toContain("已等待");
+    expect(blocked.textContent).toContain("MULT-196");
     expect(blocked.textContent).toContain(CONSOLE_COPY.myTasksNextAction);
     expect(within(blocked).getByRole("link", { name: CONSOLE_COPY.myTasksOpenIssue }).getAttribute("href")).toContain(
       "/acme/issues/MULT-201",

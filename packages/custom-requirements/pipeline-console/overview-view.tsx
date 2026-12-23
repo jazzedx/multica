@@ -13,8 +13,10 @@ import {
   formatDuration,
   formatPercent,
   formatRelative,
+  nodeDisplayKeyById,
   passRateDistribution,
   runCounts,
+  runDisplayKey,
   RUN_STATUS_LABEL,
   RUN_STATUS_TONE,
   type ConsoleSnapshot,
@@ -124,12 +126,9 @@ function RunRow({
           ) : null}
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-[#64748b]">
-          <span className="font-mono text-[10.5px] text-[#475569]">{run.id}</span>
-          {run.root_issue.identifier ? (
-            <span className="rounded-md border border-[#e2e8f0] bg-[#f8fafc] px-1.5 font-mono text-[10px] text-[#475569]">
-              {run.root_issue.identifier}
-            </span>
-          ) : null}
+          <span className="rounded-md border border-[#e2e8f0] bg-[#f8fafc] px-1.5 font-mono text-[10px] text-[#475569]">
+            {runDisplayKey(run)}
+          </span>
           <span aria-hidden="true" className="text-[#94a3b8]">{"·"}</span>
           <span>{run.repo || run.project || CONSOLE_COPY.uncertainty}</span>
           <span aria-hidden="true" className="text-[#94a3b8]">{"·"}</span>
@@ -307,7 +306,9 @@ export function OverviewView({
                       <div className="text-[12px] leading-5 text-[#334155]">{event.title}</div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] text-[#94a3b8]">
                         <span>{formatRelative(event.at)}</span>
-                        {event.node_id ? <MonoTag>{event.node_id.slice(0, 8)}</MonoTag> : null}
+                        {event.node_id ? (
+                          <MonoTag>{nodeDisplayKeyById(snapshot, event.node_id)}</MonoTag>
+                        ) : null}
                       </div>
                     </div>
                   </div>

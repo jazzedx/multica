@@ -4,7 +4,13 @@ import { useMemo, useState } from "react";
 import { AlertTriangle, ListTodo } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { CONSOLE_COPY } from "./copy";
-import { formatDuration, formatRelative, type ConsoleSnapshot, type MyTaskItem } from "./model";
+import {
+  formatDuration,
+  formatRelative,
+  runDisplayKeyById,
+  type ConsoleSnapshot,
+  type MyTaskItem,
+} from "./model";
 import { buttonClass, headingClass, MonoTag, Panel, PanelHeader, subTextClass, TonePill } from "./primitives";
 import type { Tone } from "./model";
 
@@ -169,7 +175,9 @@ export function MyTasksView({
                               : CONSOLE_COPY.myTasksNoReason}
                           </span>
                           <span aria-hidden="true">{"·"}</span>
-                          <span className="font-mono">{task.run_id}</span>
+                          <span className="font-mono">
+                            {runDisplayKeyById(snapshot, task.run_id)}
+                          </span>
                         </div>
                       </div>
                       <div className="flex flex-wrap gap-1.5">

@@ -1419,6 +1419,39 @@ export function shortHash(value: string, head = 7): string {
   return value.length > head ? `${value.slice(0, head)}` : value;
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function compactId(value: string, head = 8): string {
+  if (!value) return "—";
+  return UUID_PATTERN.test(value) ? value.slice(0, head) : value;
+}
+
+/** Human-readable label for a node: issue identifier first, never a full raw UUID. */
+export function nodeDisplayKey(
+  node: Pick<ConsoleNode, "identifier" | "key" | "id">,
+  head = 8,
+): string {
+  return node.identifier || compactId(node.key || node.id, head);
+}
+
+export function nodeDisplayKeyById(snapshot: ConsoleSnapshot, nodeId: string, head = 8): string {
+  const node = snapshot.nodes.find((item) => item.id === nodeId);
+  return node ? nodeDisplayKey(node, head) : compactId(nodeId, head);
+}
+
+/** Human-readable label for a run: root issue identifier first, never a full raw UUID. */
+export function runDisplayKey(
+  run: { id: string; root_issue: { identifier: string } },
+  head = 8,
+): string {
+  return run.root_issue.identifier || compactId(run.id, head);
+}
+
+export function runDisplayKeyById(snapshot: ConsoleSnapshot, runId: string, head = 8): string {
+  const run = snapshot.runs.find((item) => item.id === runId);
+  return run ? runDisplayKey(run, head) : compactId(runId, head);
+}
+
 export function filterRuns(runs: readonly RunSummary[], filter: RunStatus | "all"): RunSummary[] {
   return filter === "all" ? [...runs] : runs.filter((run) => run.status === filter);
 }

@@ -111,4 +111,15 @@ func TestBuildRunStatusFromNativeFacts(t *testing.T) {
 	if len(snapshot.Runs) != 3 {
 		t.Fatalf("runs = %d, want 3", len(snapshot.Runs))
 	}
+	if len(snapshot.Nodes) == 0 {
+		t.Fatalf("nodes = 0, want projected nodes")
+	}
+	for _, node := range snapshot.Nodes {
+		if node.Key != node.Identifier {
+			t.Fatalf("node %s key = %q, want identifier %q", node.ID, node.Key, node.Identifier)
+		}
+		if node.Key == node.ID {
+			t.Fatalf("node %s key should be human identifier, got raw id", node.ID)
+		}
+	}
 }

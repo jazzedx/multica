@@ -1,0 +1,1141 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>界面设计稿 · 文档工作台（首页与 Epic 工作区优化稿）</title>
+<!--
+  界面设计稿（示例数据，不写回真实系统）。
+  针对文档工作台首页信息架构优化：
+  1. 左栏不再铺开全量 L0→L1 需求树：只留产物导航 + 可搜索的 Epic 选择器（最近 3 条 + 全部 Epic）。
+  2. 首页去掉重复入口（从这开始 / 继续上次 / 进行中 / 示例），只保留一个主操作和一份最近 Epic 列表。
+  3. 门禁步骤条（G2–G5）与自动推进只在选中 Epic 后出现；PRD/UED/契约确认与 Feature/Story 拆分产出同屏完成。
+  4. 全部 Epic 收进可搜索、可按阶段筛选的选择面板；Feature/Story 只在选中 Epic 后的产出区出现。
+  顶部切换三屏；最近 Epic、全部 Epic 行可点击进入工作区；门禁可点击通过做状态演示。
+-->
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --panel: #ffffff;
+    --border: #e4e7ec;
+    --border-strong: #d0d5dd;
+    --text: #101828;
+    --text-2: #344054;
+    --muted: #667085;
+    --muted-2: #98a2b3;
+    --primary: #4f46e5;
+    --primary-ink: #4338ca;
+    --primary-soft: #eef2ff;
+    --primary-line: #c7d2fe;
+    --green: #067647;
+    --green-bg: #ecfdf3;
+    --green-line: #abefc6;
+    --amber: #b54708;
+    --amber-bg: #fffaeb;
+    --amber-line: #fedf89;
+    --red: #b42318;
+    --red-bg: #fef3f2;
+    --red-line: #fecdca;
+    --blue: #175cd3;
+    --blue-bg: #eff8ff;
+    --blue-line: #b2ddff;
+    --purple: #6941c6;
+    --purple-bg: #f4f3ff;
+    --purple-line: #d9d6fe;
+    --slate-bg: #f2f4f7;
+    --radius: 10px;
+    --shadow: 0 1px 2px rgba(16, 24, 40, .05);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 13px; line-height: 1.5; -webkit-font-smoothing: antialiased;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  input, select, textarea { font: inherit; color: inherit; }
+  a { color: inherit; text-decoration: none; }
+  .muted { color: var(--muted); }
+  .mono { font-family: var(--mono); }
+  .shell { max-width: 1460px; margin: 0 auto; padding: 0 0 60px; }
+
+  /* prototype chrome */
+  .proto-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px;
+    padding: 10px 22px; background: #1d2939; color: #f9fafb; font-size: 12px;
+  }
+  .proto-bar b { font-size: 12.5px; letter-spacing: .01em; }
+  .proto-bar .hint { color: #cbd5e1; }
+  .proto-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
+  .proto-tab {
+    padding: 5px 10px; border-radius: 7px; color: #cbd5e1; font-size: 12px; font-weight: 600;
+  }
+  .proto-tab:hover { background: rgba(255,255,255,.08); color: #fff; }
+  .proto-tab.active { background: #fff; color: #1d2939; }
+
+  /* fake app header */
+  .app-header {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px;
+    background: var(--panel); border-bottom: 1px solid var(--border); padding: 10px 22px;
+  }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13.5px; white-space: nowrap; }
+  .brand-mark {
+    width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center;
+    background: linear-gradient(135deg, #6366f1, #4f46e5); color: #fff; font-size: 13px; font-weight: 800;
+  }
+  .wb-switch { display: flex; flex-wrap: wrap; gap: 3px; padding: 3px; border-radius: 9px; background: var(--slate-bg); }
+  .wb-btn {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 7px;
+    font-size: 12.5px; color: var(--muted); font-weight: 600;
+  }
+  .wb-btn:hover { color: var(--text); }
+  .wb-btn.active { background: #fff; color: var(--text); box-shadow: var(--shadow); }
+  .wb-btn .dot { width: 6px; height: 6px; border-radius: 99px; background: var(--primary); }
+  .head-right { margin-left: auto; display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
+  .avatar {
+    width: 26px; height: 26px; border-radius: 99px; background: #e0e7ff; color: #3730a3;
+    display: grid; place-items: center; font-weight: 700; font-size: 11px;
+  }
+
+  .design-brief {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 12px;
+    margin: 14px 22px 0; padding: 9px 12px; border-radius: 10px;
+    border: 1px dashed var(--primary-line); background: #f8f9ff; color: #3730a3;
+    font-size: 12px; line-height: 1.6;
+  }
+  .design-brief b { font-weight: 800; color: #312e81; }
+  .design-brief .tradeoff { color: var(--muted); }
+
+  .screen { display: none; }
+  .screen.active { display: block; }
+
+  /* buttons */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    min-height: 31px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border);
+    background: #fff; color: var(--text-2); font-size: 12px; font-weight: 700; white-space: nowrap;
+  }
+  .btn:hover { background: #f9fafb; }
+  .btn-primary { border-color: var(--primary); background: var(--primary); color: #fff; }
+  .btn-primary:hover { background: var(--primary-ink); }
+  .btn-ghost { border-color: transparent; background: transparent; color: var(--primary); }
+  .btn-ghost:hover { background: var(--primary-soft); }
+  .btn-sm { min-height: 27px; padding: 0 9px; font-size: 11.5px; border-radius: 7px; }
+  .btn-xs { min-height: 24px; padding: 0 7px; font-size: 11px; border-radius: 6px; }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .linkbtn { color: var(--primary); font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+  .linkbtn:hover { text-decoration: underline; }
+
+  /* badges */
+  .badge {
+    display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 6px;
+    font-size: 10.5px; font-weight: 700; line-height: 1.65; white-space: nowrap;
+    border: 1px solid transparent; vertical-align: middle;
+  }
+  .badge::before { content: ""; width: 5px; height: 5px; border-radius: 99px; background: currentColor; }
+  .badge.no-dot::before { display: none; }
+  .badge-epic { background: var(--purple-bg); color: var(--purple); border-color: var(--purple-line); }
+  .badge-feature { background: var(--blue-bg); color: var(--blue); border-color: var(--blue-line); }
+  .badge-story { background: #f0f9ff; color: #026aa2; border-color: #b9e6fe; }
+  .badge-indigo { background: var(--primary-soft); color: var(--primary); border-color: var(--primary-line); }
+  .badge-green { background: var(--green-bg); color: var(--green); border-color: var(--green-line); }
+  .badge-amber { background: var(--amber-bg); color: var(--amber); border-color: var(--amber-line); }
+  .badge-red { background: var(--red-bg); color: var(--red); border-color: var(--red-line); }
+  .badge-slate { background: var(--slate-bg); color: var(--muted); border-color: var(--border); }
+  .tag {
+    display: inline-flex; align-items: center; padding: 0 6px; border-radius: 5px;
+    font-size: 10.5px; font-weight: 600; line-height: 1.7; white-space: nowrap;
+    background: var(--slate-bg); color: var(--muted); border: 1px solid var(--border);
+  }
+  .id-chip { font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; }
+
+  /* workbench body: sidebar + main */
+  .wb-body {
+    display: grid; grid-template-columns: 252px minmax(0, 1fr);
+    min-height: 660px; background: var(--panel);
+    border-bottom: 1px solid var(--border);
+  }
+  .side {
+    display: flex; flex-direction: column; gap: 12px;
+    padding: 12px; border-right: 1px solid var(--border); background: #fcfcfd; min-width: 0;
+  }
+  .side-actions { display: grid; gap: 6px; }
+  .side-btn {
+    display: flex; align-items: center; gap: 7px; min-height: 32px; padding: 0 10px;
+    border-radius: 8px; border: 1px solid var(--border); background: #fff;
+    font-size: 12px; font-weight: 600; color: var(--text-2);
+  }
+  .side-btn:hover { background: var(--slate-bg); }
+  .side-btn .kbd { margin-left: auto; font-family: var(--mono); font-size: 10.5px; color: var(--muted-2); }
+  .side-title {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 11px; font-weight: 700; letter-spacing: .04em; color: var(--muted-2);
+    text-transform: uppercase;
+  }
+  .side-nav { display: grid; gap: 2px; }
+  .side-nav-item {
+    display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 8px;
+    border-radius: 7px; font-size: 12px; color: var(--text-2); text-align: left;
+  }
+  .side-nav-item:hover { background: var(--slate-bg); }
+  .side-nav-item .count {
+    margin-left: auto; min-width: 20px; padding: 0 6px; border-radius: 99px;
+    background: var(--slate-bg); color: var(--muted); font-size: 10.5px; font-weight: 700;
+    text-align: center; font-variant-numeric: tabular-nums;
+  }
+  .side-nav-item.alert .count { background: var(--amber-bg); color: var(--amber); }
+  .side-nav-item .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .side-divider { height: 1px; background: var(--border); margin: 2px 0; }
+  .side-search {
+    width: 100%; height: 30px; padding: 0 9px; border-radius: 7px;
+    border: 1px solid var(--border); background: #fff; font-size: 12px;
+  }
+  .side-search:focus { outline: 2px solid var(--primary-line); border-color: var(--primary); }
+  .epic-pick-list { display: grid; gap: 4px; }
+  .epic-pick {
+    display: grid; gap: 3px; width: 100%; padding: 7px 8px; border-radius: 8px;
+    border: 1px solid transparent; text-align: left; background: transparent;
+  }
+  .epic-pick:hover { background: var(--slate-bg); }
+  .epic-pick.active { border-color: var(--primary-line); background: var(--primary-soft); }
+  .epic-pick .top { display: flex; align-items: center; gap: 5px; min-width: 0; }
+  .epic-pick .name {
+    font-size: 12px; font-weight: 600; color: var(--text);
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .epic-pick .meta { font-size: 10.5px; color: var(--muted); }
+  .side-empty { padding: 8px; border: 1px dashed var(--border-strong); border-radius: 8px; font-size: 11.5px; color: var(--muted); text-align: center; }
+  .side-foot { margin-top: auto; display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--border); }
+
+  .main { min-width: 0; padding: 20px 24px 28px; display: flex; flex-direction: column; gap: 16px; }
+  .page-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  h1 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -.01em; }
+  .page-sub { margin: 5px 0 0; color: var(--muted); font-size: 12px; max-width: 680px; }
+  .head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+  /* home */
+  .home-col { display: flex; flex-direction: column; gap: 14px; max-width: 920px; width: 100%; }
+  .primary-card {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px;
+    padding: 14px 16px; border-radius: 12px; border: 1px solid var(--primary-line);
+    background: linear-gradient(180deg, #f8f9ff, #fff); box-shadow: var(--shadow);
+  }
+  .primary-card .eyebrow { font-size: 11px; font-weight: 700; color: var(--primary); letter-spacing: .02em; }
+  .primary-card .title { margin-top: 2px; font-size: 14px; font-weight: 700; }
+  .primary-card .sub { margin-top: 2px; font-size: 11.5px; color: var(--muted); }
+  .primary-card .grow { flex: 1 1 260px; min-width: 0; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); }
+  .card-head {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 11px 14px; border-bottom: 1px solid var(--border);
+  }
+  .card-title { font-size: 13px; font-weight: 700; }
+  .card-body { padding: 6px 8px 8px; }
+  .epic-row {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px 16px;
+    width: 100%; padding: 10px 8px; border-radius: 9px; text-align: left;
+  }
+  .epic-row:hover { background: var(--slate-bg); }
+  .epic-row + .epic-row { border-top: 1px solid var(--border); border-radius: 0 0 9px 9px; }
+  .epic-row .title-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+  .epic-row .name { font-size: 12.5px; font-weight: 600; }
+  .epic-row .meta { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 3px; font-size: 11px; color: var(--muted); }
+  .epic-row .side-cell { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+  .gate-mini { display: flex; flex-wrap: wrap; gap: 4px; }
+  .gm {
+    display: inline-flex; align-items: center; gap: 3px; padding: 0 6px; border-radius: 5px;
+    font-size: 10.5px; font-weight: 700; line-height: 1.7; border: 1px solid var(--border);
+    background: #fff; color: var(--muted);
+  }
+  .gm::before { content: ""; width: 5px; height: 5px; border-radius: 99px; background: currentColor; }
+  .gm.done { background: var(--green-bg); color: var(--green); border-color: var(--green-line); }
+  .gm.current { background: var(--amber-bg); color: var(--amber); border-color: var(--amber-line); }
+  .composer {
+    display: flex; align-items: center; gap: 8px; padding: 8px;
+    border: 1px solid var(--border); border-radius: 12px; background: #fff; box-shadow: var(--shadow);
+  }
+  .composer input {
+    flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 0; background: transparent;
+    font-size: 12.5px; outline: none;
+  }
+  .composer .hint { font-size: 11px; color: var(--muted-2); white-space: nowrap; }
+  .home-note { font-size: 11.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+  .home-note .dot-sep { color: var(--muted-2); }
+
+  /* workspace */
+  .crumb { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); }
+  .crumb button { color: var(--primary); font-weight: 700; }
+  .epic-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; }
+  .epic-head .title-line { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+  .epic-head .title { font-size: 17px; font-weight: 800; letter-spacing: -.01em; }
+  .epic-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 5px; font-size: 11.5px; color: var(--muted); }
+  .epic-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .auto-advance {
+    display: inline-flex; align-items: center; gap: 7px; padding: 5px 9px; border-radius: 8px;
+    border: 1px solid var(--border); background: #fff; font-size: 11.5px; color: var(--text-2);
+  }
+  .switch {
+    width: 28px; height: 16px; border-radius: 99px; background: #d0d5dd; position: relative; flex: none;
+  }
+  .switch::after {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px;
+    border-radius: 99px; background: #fff; box-shadow: 0 1px 2px rgba(16,24,40,.2);
+    transition: transform .15s ease;
+  }
+  .switch.on { background: var(--primary); }
+  .switch.on::after { transform: translateX(12px); }
+
+  .gate-bar {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
+  }
+  .gate-step {
+    display: flex; flex-direction: column; gap: 3px; padding: 9px 10px;
+    border-radius: 10px; border: 1px solid var(--border); background: #fff;
+  }
+  .gate-step .g-code { font-size: 10.5px; font-weight: 800; color: var(--muted-2); letter-spacing: .04em; }
+  .gate-step .g-name { font-size: 12px; font-weight: 700; color: var(--text-2); }
+  .gate-step .g-state { font-size: 10.5px; font-weight: 700; color: var(--muted); }
+  .gate-step.done { border-color: var(--green-line); background: var(--green-bg); }
+  .gate-step.done .g-state, .gate-step.done .g-code { color: var(--green); }
+  .gate-step.current { border-color: var(--amber-line); background: var(--amber-bg); }
+  .gate-step.current .g-state, .gate-step.current .g-code { color: var(--amber); }
+
+  .next-strip {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px;
+    padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: #fcfcfd;
+  }
+  .next-strip .text { font-size: 12px; color: var(--text-2); min-width: 0; }
+  .next-strip .text b { color: var(--text); }
+
+  .ws-grid { display: grid; grid-template-columns: minmax(0, 1fr) 348px; gap: 16px; align-items: start; }
+  .tabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--slate-bg); }
+  .tab { padding: 5px 11px; border-radius: 7px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .tab.active { background: #fff; color: var(--text); box-shadow: var(--shadow); }
+  .doc-card { display: grid; gap: 10px; padding: 14px; }
+  .doc-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+  .doc-hint { font-size: 11.5px; color: var(--muted); }
+  .metric-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .metric {
+    padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: #fcfcfd;
+  }
+  .metric .k { font-size: 10.5px; color: var(--muted); }
+  .metric .v { margin-top: 2px; font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .risk {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 10px;
+    border-radius: 8px; border: 1px solid var(--amber-line); background: var(--amber-bg);
+    font-size: 11.5px; color: var(--amber);
+  }
+  .doc-preview { display: grid; gap: 6px; padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: #fff; }
+  .doc-preview .pv-title { font-size: 11px; font-weight: 700; color: var(--muted); letter-spacing: .03em; }
+  .doc-preview ul { margin: 0; padding-left: 16px; display: grid; gap: 3px; font-size: 12px; color: var(--text-2); }
+  .doc-preview li b { font-family: var(--mono); font-size: 11px; color: var(--muted); font-weight: 600; }
+  .doc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+  .split-box { display: grid; gap: 8px; padding: 12px 14px; }
+  .split-item {
+    display: grid; gap: 4px; padding: 9px 10px; border-radius: 9px;
+    border: 1px solid var(--border); background: #fff;
+  }
+  .split-item .top { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+  .split-item .l1-title { font-size: 12px; font-weight: 600; }
+  .split-item .sub { font-size: 11px; color: var(--muted); }
+  .split-item .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .split-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding-top: 2px; }
+  .split-note { font-size: 11px; color: var(--muted); }
+  .produced-empty {
+    padding: 10px; border-radius: 9px; border: 1px dashed var(--border-strong);
+    font-size: 11.5px; color: var(--muted); background: #fcfcfd;
+  }
+  .feature-card {
+    display: grid; gap: 5px; padding: 10px; border-radius: 9px; border: 1px solid var(--border); background: #fff;
+  }
+  .feature-card .top { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+  .feature-card .name { font-size: 12px; font-weight: 600; }
+  .feature-card .sub { font-size: 11px; color: var(--muted); }
+  .feature-card .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+  .ws-section { display: grid; gap: 10px; }
+
+  /* picker screen */
+  .picker-wrap { padding: 18px 22px 0; display: grid; justify-items: center; }
+  .picker-panel {
+    width: 100%; max-width: 860px; background: #fff; border: 1px solid var(--border);
+    border-radius: 14px; box-shadow: 0 12px 32px rgba(16, 24, 40, .10); overflow: hidden;
+  }
+  .picker-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+  .picker-head h2 { margin: 0; font-size: 15px; font-weight: 800; }
+  .picker-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--border); background: #fcfcfd; }
+  .picker-search { flex: 1 1 220px; height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: #fff; font-size: 12px; }
+  .picker-search:focus { outline: 2px solid var(--primary-line); border-color: var(--primary); }
+  .chip-row { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 99px;
+    border: 1px solid var(--border); background: #fff; font-size: 11.5px; font-weight: 600; color: var(--muted);
+  }
+  .chip:hover { background: var(--slate-bg); }
+  .chip.active { border-color: var(--primary-line); background: var(--primary-soft); color: var(--primary); }
+  .chip .n { font-variant-numeric: tabular-nums; opacity: .8; }
+  .picker-list { padding: 6px 8px 10px; max-height: 460px; overflow-y: auto; }
+  .picker-row {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px 16px;
+    width: 100%; padding: 10px 8px; border-radius: 9px; text-align: left;
+  }
+  .picker-row:hover { background: var(--slate-bg); }
+  .picker-row + .picker-row { border-top: 1px solid var(--border); }
+  .picker-row .name { font-size: 12.5px; font-weight: 600; }
+  .picker-row .meta { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 3px; font-size: 11px; color: var(--muted); }
+  .picker-row .right { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+  .picker-foot { padding: 9px 16px; border-top: 1px solid var(--border); background: #fcfcfd; font-size: 11px; color: var(--muted); }
+  .picker-empty { padding: 26px 12px; text-align: center; font-size: 12px; color: var(--muted); }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 12px);
+    padding: 8px 14px; border-radius: 9px; background: #1d2939; color: #fff;
+    font-size: 12px; font-weight: 600; box-shadow: 0 8px 24px rgba(16,24,40,.24);
+    opacity: 0; pointer-events: none; transition: opacity .16s ease, transform .16s ease; z-index: 50;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  @media (max-width: 1100px) {
+    .wb-body { grid-template-columns: 1fr; }
+    .side { border-right: 0; border-bottom: 1px solid var(--border); }
+    .ws-grid { grid-template-columns: 1fr; }
+    .gate-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .epic-row { grid-template-columns: minmax(0, 1fr); }
+    .epic-row .side-cell { align-items: flex-start; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <div class="proto-bar">
+    <b>界面设计稿 · 文档工作台（优化稿）</b>
+    <span class="hint">只列 Epic 做设计：左栏产物导航 + Epic 选择器 → 选中后看门禁与 PRD/UED/契约 → 右侧拆分 Feature / Story</span>
+    <div class="proto-tabs" role="tablist" aria-label="原型屏幕切换">
+      <button class="proto-tab active" data-screen="home" onclick="setScreen('home')">1 首页 · 最近 Epic</button>
+      <button class="proto-tab" data-screen="workspace" onclick="setScreen('workspace')">2 Epic 工作区 · 门禁与拆分</button>
+      <button class="proto-tab" data-screen="picker" onclick="setScreen('picker')">3 全部 Epic 选择面板</button>
+    </div>
+  </div>
+
+  <header class="app-header">
+    <div class="brand"><span class="brand-mark">F</span>FDE 工作台</div>
+    <nav class="wb-switch" aria-label="工作台切换">
+      <button class="wb-btn" onclick="setScreen('home')">调研工作台</button>
+      <button class="wb-btn active"><span class="dot"></span>文档工作台</button>
+      <button class="wb-btn" onclick="toast('示例：研发工作台消费 Feature / Story 创建 Multica Issue')">研发工作台</button>
+      <button class="wb-btn" onclick="toast('示例：需求管理页展示 Epic → Feature/Story → 研发 Issue 全量台账')">需求管理</button>
+    </nav>
+    <div class="head-right">
+      <span>项目：<b style="color:var(--text-2)">电商中台</b></span>
+      <span class="avatar">敏</span>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- 1. 首页 · 最近 Epic                                                   -->
+  <!-- ===================================================================== -->
+  <section class="screen active" id="screen-home">
+    <div class="design-brief">
+      <b>本屏改动</b>
+      <span>左栏不再铺开全量 L0→L1 树：只留产物导航 + 可搜索的 Epic 选择器（最近 3 条 + 查看全部）。</span>
+      <span>首页只保留一个主操作（继续上次）和一份最近 Epic 列表；去掉「从这开始」三卡与重复的「进行中」清单。</span>
+      <span class="tradeoff">顶部 0/5 门禁进度条不在首页出现，选中 Epic 后才展示。</span>
+    </div>
+    <div class="wb-body">
+      <aside class="side" aria-label="文档工作台导航">
+        <div class="side-actions">
+          <button class="side-btn" onclick="toast('示例：新建空白会话')">＋ 新建会话</button>
+          <button class="side-btn" onclick="toast('示例：全局搜索产物与需求')">全局搜索 <span class="kbd">⌘K</span></button>
+        </div>
+        <div>
+          <div class="side-title">产物</div>
+          <nav class="side-nav" aria-label="产物分类">
+            <button class="side-nav-item alert" onclick="toast('示例：筛选待我拍板产物')"><span class="label">待我拍板</span><span class="count">4</span></button>
+            <button class="side-nav-item" onclick="toast('示例：筛选 PRD')"><span class="label">PRD</span><span class="count">3</span></button>
+            <button class="side-nav-item" onclick="toast('示例：筛选 UED')"><span class="label">UED</span><span class="count">2</span></button>
+            <button class="side-nav-item" onclick="toast('示例：筛选接口契约')"><span class="label">接口契约</span><span class="count">1</span></button>
+            <button class="side-nav-item" onclick="toast('示例：筛选阶段文档')"><span class="label">阶段文档</span><span class="count">2</span></button>
+            <button class="side-nav-item" onclick="toast('示例：筛选业务知识')"><span class="label">业务知识</span><span class="count">15</span></button>
+          </nav>
+        </div>
+        <div class="side-divider"></div>
+        <div>
+          <div class="side-title">
+            <span>Epic</span>
+            <button class="linkbtn" onclick="setScreen('picker')">全部 6</button>
+          </div>
+          <input class="side-search" id="side-epic-search" type="search" placeholder="搜索 Epic 编号或标题" oninput="onSideSearch(this)" aria-label="搜索 Epic">
+          <div class="epic-pick-list" id="side-epic-list" style="margin-top:6px"></div>
+        </div>
+        <div class="side-foot">
+          <button class="side-btn" style="justify-content:center" onclick="toast('示例：跳转调研工作台新建 Epic')">＋ 新建 Epic</button>
+        </div>
+      </aside>
+
+      <main class="main">
+        <div class="page-head">
+          <div>
+            <h1>文档工作台</h1>
+            <p class="page-sub">选一个 Epic，写 PRD / UED、过门禁，再拆出 Feature / Story。</p>
+          </div>
+          <div class="head-actions">
+            <button class="btn" onclick="setScreen('picker')">全部 Epic</button>
+          </div>
+        </div>
+
+        <div class="home-col">
+          <div class="primary-card">
+            <div class="grow">
+              <div class="eyebrow">继续上次</div>
+              <div class="title" id="home-primary-title"></div>
+              <div class="sub" id="home-primary-sub"></div>
+            </div>
+            <button class="btn btn-primary" id="home-primary-btn" onclick="openCurrent()"></button>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <span class="card-title">最近 Epic</span>
+              <button class="linkbtn" onclick="setScreen('picker')">查看全部 Epic →</button>
+            </div>
+            <div class="card-body" id="home-recent-list"></div>
+          </div>
+
+          <div class="composer">
+            <input type="text" placeholder="或直接告诉 AI 你要写什么，例如：把 MULT-236 的 PRD 补上异常场景…" aria-label="直接描述文档需求">
+            <span class="hint">或引用素材</span>
+            <button class="btn btn-primary btn-sm" onclick="toast('示例：发送给 AI 助手起草文档')">发送</button>
+          </div>
+          <div class="home-note">
+            <span>只看 Epic 做设计</span>
+            <span class="dot-sep">·</span>
+            <span>Feature / Story 在选中 Epic 后的产出区查看</span>
+            <span class="dot-sep">·</span>
+            <span>全量层级台账在需求管理页</span>
+          </div>
+        </div>
+      </main>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- 2. Epic 工作区                                                        -->
+  <!-- ===================================================================== -->
+  <section class="screen" id="screen-workspace">
+    <div class="design-brief">
+      <b>本屏改动</b>
+      <span>门禁步骤条（G2–G5）与自动推进只作用于当前 Epic；下一步动作唯一、可执行。</span>
+      <span>PRD / UED / 契约确认与 Feature / Story 拆分产出同屏完成；L1 只属于当前 Epic，不再全量铺树。</span>
+      <span class="tradeoff">点击「通过…确认」或最近 Epic 行可切换状态做演示。</span>
+    </div>
+    <div class="wb-body">
+      <aside class="side" aria-label="文档工作台导航">
+        <div class="side-actions">
+          <button class="side-btn" onclick="toast('示例：新建空白会话')">＋ 新建会话</button>
+          <button class="side-btn" onclick="toast('示例：全局搜索产物与需求')">全局搜索 <span class="kbd">⌘K</span></button>
+        </div>
+        <div>
+          <div class="side-title">产物</div>
+          <nav class="side-nav" aria-label="产物分类">
+            <button class="side-nav-item alert"><span class="label">待我拍板</span><span class="count">4</span></button>
+            <button class="side-nav-item"><span class="label">PRD</span><span class="count">3</span></button>
+            <button class="side-nav-item"><span class="label">UED</span><span class="count">2</span></button>
+            <button class="side-nav-item"><span class="label">接口契约</span><span class="count">1</span></button>
+            <button class="side-nav-item"><span class="label">阶段文档</span><span class="count">2</span></button>
+            <button class="side-nav-item"><span class="label">业务知识</span><span class="count">15</span></button>
+          </nav>
+        </div>
+        <div class="side-divider"></div>
+        <div>
+          <div class="side-title">
+            <span>Epic</span>
+            <button class="linkbtn" onclick="setScreen('picker')">全部 6</button>
+          </div>
+          <input class="side-search" id="side-epic-search-2" type="search" placeholder="搜索 Epic 编号或标题" oninput="onSideSearch(this)" aria-label="搜索 Epic">
+          <div class="epic-pick-list" id="side-epic-list-2" style="margin-top:6px"></div>
+        </div>
+        <div class="side-foot">
+          <button class="side-btn" style="justify-content:center" onclick="toast('示例：跳转调研工作台新建 Epic')">＋ 新建 Epic</button>
+        </div>
+      </aside>
+
+      <main class="main">
+        <div class="crumb"><button onclick="setScreen('home')">← 最近 Epic</button><span>/</span><span id="ws-crumb"></span></div>
+
+        <div class="epic-head">
+          <div style="min-width:0">
+            <div class="title-line">
+              <span class="badge badge-epic">Epic</span>
+              <span class="id-chip" id="ws-id"></span>
+              <span class="title" id="ws-title"></span>
+            </div>
+            <div class="epic-meta" id="ws-meta"></div>
+          </div>
+          <div class="epic-head-actions">
+            <button class="auto-advance" id="ws-auto" onclick="toggleAuto()" aria-pressed="false">
+              <span class="switch" id="ws-auto-switch"></span>
+              <span>自动推进到门禁前停下</span>
+            </button>
+            <button class="btn btn-sm" onclick="setScreen('picker')">切换 Epic</button>
+          </div>
+        </div>
+
+        <div class="gate-bar" id="ws-gates"></div>
+
+        <div class="next-strip">
+          <div class="text" id="ws-next-text"></div>
+          <button class="btn btn-primary btn-sm" id="ws-next-btn" onclick="doNextAction()"></button>
+        </div>
+
+        <div class="ws-grid">
+          <div class="ws-section">
+            <div class="tabs" role="tablist" aria-label="文档切换">
+              <button class="tab active" id="tab-prd" onclick="setDocTab('prd')">PRD</button>
+              <button class="tab" id="tab-ued" onclick="setDocTab('ued')">UED</button>
+              <button class="tab" id="tab-contract" onclick="setDocTab('contract')">契约</button>
+            </div>
+            <div class="card">
+              <div class="card-body">
+                <div class="doc-card" id="ws-doc-card"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="ws-section">
+            <div class="card">
+              <div class="card-head">
+                <span class="card-title">Feature / Story 产出</span>
+                <span class="tag" id="ws-produced-count"></span>
+              </div>
+              <div class="card-body" style="display:grid;gap:10px;padding:10px 12px 12px">
+                <div id="ws-split"></div>
+                <div id="ws-produced" style="display:grid;gap:8px"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- 3. 全部 Epic 选择面板                                                 -->
+  <!-- ===================================================================== -->
+  <section class="screen" id="screen-picker">
+    <div class="design-brief">
+      <b>本屏改动</b>
+      <span>完整 Epic 列表收进可搜索、可按阶段筛选的选择面板；不再常驻左栏。</span>
+      <span>每行直接给出「门禁进度 + 已产出 Feature/Story + 下一步」，点选进入工作区。</span>
+      <span class="tradeoff">只列 Epic（L0）；Feature / Story 在选中 Epic 后的产出区出现，全量层级去需求管理页。</span>
+    </div>
+    <div class="picker-wrap">
+      <div class="picker-panel" role="dialog" aria-label="全部 Epic">
+        <div class="picker-head">
+          <div>
+            <h2>全部 Epic</h2>
+            <div class="muted" style="font-size:11.5px;margin-top:2px">选择后进入 PRD / UED 设计；L1 Feature / Story 只在选中 Epic 后于产出区出现。</div>
+          </div>
+          <button class="btn btn-sm" onclick="setScreen('home')">关闭</button>
+        </div>
+        <div class="picker-tools">
+          <input class="picker-search" id="picker-search" type="search" placeholder="搜索 Epic 编号、标题、来源或项目" oninput="renderPicker()" aria-label="搜索 Epic">
+          <div class="chip-row" id="picker-chips"></div>
+        </div>
+        <div class="picker-list" id="picker-list"></div>
+        <div class="picker-foot">共 <b id="picker-total">6</b> 个 Epic · 默认按最近更新倒序 · 全量层级（含研发 Issue）见需求管理页</div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+  const EPICS = [
+    {
+      id: "MULT-228", title: "线性研发流水线需求", source: "调研工作台", project: "电商中台",
+      updated: "2026-12-22", phase: "docs",
+      gates: { g2: "done", g3: "done", g4: "current", g5: "todo" },
+      prd: "已确认", ued: "待签认", contract: "未开始", produced: 2, split: 0,
+      next: "通过设计确认",
+      meta: { version: "v2.0", source: "调研工作台", owner: "敏" },
+      reqs: ["REQ-228-01 阶段轨道随工作流配置回显", "REQ-228-02 失败阶段支持从当前步重试", "REQ-228-03 研发 Issue 状态回写需求管理"],
+      features: [
+        { kind: "Feature", id: "REQ-228-01", title: "流水线阶段状态回显", ref: "REQ-228-01", ac: 3, state: "待推送研发", stateTone: "amber" },
+        { kind: "Story", id: "REQ-228-02", title: "失败阶段重试入口", ref: "REQ-228-02", ac: 2, state: "已进研发 MULT-240", stateTone: "indigo" }
+      ]
+    },
+    {
+      id: "TEST-4", title: "提供统一的研发交付界面--流水线控制台", source: "手工输入", project: "客户",
+      updated: "2026-12-23", phase: "docs",
+      gates: { g2: "done", g3: "current", g4: "todo", g5: "todo" },
+      prd: "草稿", ued: "未开始", contract: "未开始", produced: 0, split: 3,
+      next: "通过 PRD 确认",
+      meta: { version: "v1.0", source: "手工输入 · 客户", owner: "敏" },
+      reqs: ["REQ-4-01 流水线控制台首页与阶段轨道", "REQ-4-02 需求与研发 Issue 状态回显", "REQ-4-03 项目工作流绑定只读展示", "REQ-4-04 阻塞项与待我拍板汇总"],
+      splitItems: [
+        { title: "流水线控制台首页与阶段轨道", ref: "REQ-4-01", scope: "按阶段展示进行中任务与当前步骤" },
+        { title: "需求与研发 Issue 状态回显", ref: "REQ-4-02", scope: "Issue 状态变化回写需求管理" },
+        { title: "项目工作流绑定只读展示", ref: "REQ-4-03", scope: "创建 Issue 时展示绑定工作流与初始阶段" }
+      ],
+      features: []
+    },
+    {
+      id: "MULT-236", title: "优化文档控制台，提高易用性", source: "调研工作台", project: "电商中台",
+      updated: "2026-12-22", phase: "docs",
+      gates: { g2: "done", g3: "current", g4: "todo", g5: "todo" },
+      prd: "草稿", ued: "未开始", contract: "未开始", produced: 0, split: 2,
+      next: "通过 PRD 确认",
+      meta: { version: "v1.0", source: "调研工作台", owner: "敏" },
+      reqs: ["REQ-236-01 首屏入口收敛", "REQ-236-02 左栏只列 Epic 选择器", "REQ-236-03 门禁步骤条随选中展示"],
+      splitItems: [
+        { title: "首屏入口收敛", ref: "REQ-236-01", scope: "只保留一个主操作与最近 Epic 列表" },
+        { title: "左栏只列 Epic 选择器", ref: "REQ-236-02", scope: "全量列表收进搜索面板" }
+      ],
+      features: []
+    },
+    {
+      id: "MULT-222", title: "调研 ch-my-multica：Loop/Harness 交付机制对标与采纳建议", source: "调研工作台", project: "电商中台",
+      updated: "2026-12-21", phase: "docs",
+      gates: { g2: "done", g3: "done", g4: "current", g5: "todo" },
+      prd: "已确认", ued: "未开始", contract: "未开始", produced: 1, split: 0,
+      next: "生成 UED",
+      meta: { version: "v1.2", source: "调研工作台", owner: "敏" },
+      reqs: ["REQ-222-01 交付机制对标结论", "REQ-222-02 采纳范围与分期"],
+      features: [
+        { kind: "Feature", id: "REQ-222-01", title: "交付机制对标结论沉淀", ref: "REQ-222-01", ac: 2, state: "待推送研发", stateTone: "amber" }
+      ]
+    },
+    {
+      id: "MULT-215", title: "会员积分互通", source: "调研工作台", project: "会员中心",
+      updated: "2026-12-19", phase: "dev",
+      gates: { g2: "done", g3: "done", g4: "done", g5: "done" },
+      prd: "已确认", ued: "已确认", contract: "已确认", produced: 2, split: 0,
+      next: "查看 Feature / Story",
+      meta: { version: "v2.1", source: "调研工作台", owner: "敏" },
+      reqs: ["REQ-215-01 积分账户互通", "REQ-215-02 积分兑换与过期提醒"],
+      features: [
+        { kind: "Feature", id: "REQ-215-01", title: "积分账户互通", ref: "REQ-215-01", ac: 4, state: "已进研发 MULT-221", stateTone: "indigo" },
+        { kind: "Story", id: "REQ-215-02", title: "积分过期提醒", ref: "REQ-215-02", ac: 2, state: "已进研发 MULT-223", stateTone: "indigo" }
+      ]
+    },
+    {
+      id: "MULT-201", title: "订单导出与批量对账", source: "调研工作台", project: "电商中台",
+      updated: "2026-12-18", phase: "dev",
+      gates: { g2: "done", g3: "done", g4: "done", g5: "done" },
+      prd: "已确认", ued: "已确认", contract: "已确认", produced: 3, split: 0,
+      next: "查看 Feature / Story",
+      meta: { version: "v1.4", source: "调研工作台", owner: "敏" },
+      reqs: ["REQ-201-01 大数据量异步导出", "REQ-201-02 导出失败自动重试", "REQ-201-03 多批对账文件合并"],
+      features: [
+        { kind: "Feature", id: "REQ-201-01", title: "导出任务异步执行", ref: "REQ-201-01", ac: 4, state: "已进研发 MULT-210", stateTone: "indigo" },
+        { kind: "Story", id: "REQ-201-02", title: "导出失败自动重试", ref: "REQ-201-02", ac: 2, state: "已进研发 MULT-211", stateTone: "indigo" },
+        { kind: "Feature", id: "REQ-201-03", title: "批量对账文件合并", ref: "REQ-201-03", ac: 3, state: "已交付", stateTone: "green" }
+      ]
+    }
+  ];
+
+  const GATE_DEFS = [
+    { key: "g2", code: "G2", name: "范围确认" },
+    { key: "g3", code: "G3", name: "PRD 确认" },
+    { key: "g4", code: "G4", name: "设计确认" },
+    { key: "g5", code: "G5", name: "契约确认" }
+  ];
+
+  let currentId = "MULT-228";
+  let docTab = "prd";
+  let pickerPhase = "all";
+  let autoAdvance = false;
+
+  function epicById(id) { return EPICS.find((e) => e.id === id) || EPICS[0]; }
+  function current() { return epicById(currentId); }
+  function esc(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function gateStateLabel(state) {
+    return state === "done" ? "已通过" : state === "current" ? "当前 · 待处理" : "未开始";
+  }
+  function nextActionFor(epic) {
+    if (epic.gates.g2 !== "done") return { label: "去通过范围确认", kind: "g2" };
+    if (epic.gates.g3 !== "done") return { label: "通过 PRD 确认", kind: "g3" };
+    if (epic.gates.g4 !== "done") return { label: "通过设计确认", kind: "g4" };
+    if (epic.gates.g5 !== "done") return { label: "通过契约确认", kind: "g5" };
+    return { label: "查看 Feature / Story", kind: "none" };
+  }
+  function nextLabel(epic) {
+    const a = nextActionFor(epic);
+    if (a.kind === "g2") return "范围确认";
+    if (a.kind === "g3") return "通过 PRD 确认";
+    if (a.kind === "g4") return "通过设计确认";
+    if (a.kind === "g5") return "通过契约确认";
+    return "查看 Feature / Story";
+  }
+
+  function setScreen(name) {
+    document.querySelectorAll(".screen").forEach((s) => s.classList.toggle("active", s.id === "screen-" + name));
+    document.querySelectorAll(".proto-tab").forEach((t) => t.classList.toggle("active", t.dataset.screen === name));
+    if (name === "picker") renderPicker();
+    if (name === "workspace") renderWorkspace();
+  }
+
+  let toastTimer = null;
+  function toast(message) {
+    const el = document.getElementById("toast");
+    el.textContent = message;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+  }
+
+  /* ---------- sidebar epic picker ---------- */
+  function onSideSearch(input) {
+    ["side-epic-search", "side-epic-search-2"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el && el !== input) el.value = input.value;
+    });
+    renderSideRecent();
+  }
+  function sideEpicItems() {
+    const inputs = ["side-epic-search", "side-epic-search-2"]
+      .map((id) => document.getElementById(id))
+      .filter(Boolean);
+    const q = (inputs.map((el) => el.value.trim()).find(Boolean) || "").toLowerCase();
+    return EPICS.filter((e) => !q || (e.id + " " + e.title).toLowerCase().includes(q)).slice(0, 3);
+  }
+  function renderSideRecent() {
+    const list = sideEpicItems();
+    const html = list.length === 0
+      ? '<div class="side-empty">没有匹配的 Epic</div>'
+      : list.map((e) => {
+          const active = e.id === currentId ? " active" : "";
+          return `<button class="epic-pick${active}" onclick="selectEpic('${e.id}')">
+            <span class="top"><span class="badge badge-epic">Epic</span><span class="id-chip">${esc(e.id)}</span></span>
+            <span class="name">${esc(e.title)}</span>
+            <span class="meta">${esc(e.next)} · 已产出 ${e.produced} 条</span>
+          </button>`;
+        }).join("");
+    ["side-epic-list", "side-epic-list-2"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.innerHTML = html;
+    });
+  }
+
+  /* ---------- home ---------- */
+  function renderHome() {
+    const first = EPICS[0];
+    document.getElementById("home-primary-title").textContent = first.id + " " + first.title;
+    document.getElementById("home-primary-sub").textContent = "下一步：" + nextLabel(first) + " · 已产出 " + first.produced + " 条 Feature / Story";
+    document.getElementById("home-primary-btn").textContent = "继续";
+    document.getElementById("home-primary-btn").onclick = () => selectEpic(first.id);
+
+    const recent = EPICS.slice(0, 4);
+    document.getElementById("home-recent-list").innerHTML = recent.map((e) => {
+      const gates = GATE_DEFS.map((g) => `<span class="gm ${e.gates[g.key]}">${g.code} ${g.name}</span>`).join("");
+      return `<button class="epic-row" onclick="selectEpic('${e.id}')">
+        <span style="min-width:0">
+          <span class="title-line">
+            <span class="badge badge-epic">Epic</span>
+            <span class="id-chip">${esc(e.id)}</span>
+            <span class="name">${esc(e.title)}</span>
+          </span>
+          <span class="meta">
+            <span>${esc(e.source)} · ${esc(e.project)}</span>
+            <span>更新 ${esc(e.updated)}</span>
+            <span>PRD ${esc(e.prd)} · UED ${esc(e.ued)} · 契约 ${esc(e.contract)}</span>
+          </span>
+        </span>
+        <span class="gate-mini">${gates}</span>
+        <span class="side-cell">
+          <span class="tag">已产出 ${e.produced} 条</span>
+          <span class="btn btn-xs">${esc(nextLabel(e))}</span>
+        </span>
+      </button>`;
+    }).join("");
+  }
+
+  /* ---------- picker ---------- */
+  function renderPickerChips() {
+    const defs = [
+      ["all", "全部", EPICS.length],
+      ["docs", "文档设计", EPICS.filter((e) => e.phase === "docs").length],
+      ["dev", "研发中", EPICS.filter((e) => e.phase === "dev").length]
+    ];
+    document.getElementById("picker-chips").innerHTML = defs.map(([key, label, n]) =>
+      `<button class="chip${pickerPhase === key ? " active" : ""}" onclick="setPickerPhase('${key}')">${label}<span class="n">${n}</span></button>`
+    ).join("");
+  }
+  function setPickerPhase(key) {
+    pickerPhase = key;
+    renderPicker();
+  }
+  function renderPicker() {
+    renderPickerChips();
+    const q = (document.getElementById("picker-search").value || "").trim().toLowerCase();
+    const rows = EPICS.filter((e) => {
+      if (pickerPhase !== "all" && e.phase !== pickerPhase) return false;
+      if (!q) return true;
+      return (e.id + " " + e.title + " " + e.source + " " + e.project).toLowerCase().includes(q);
+    });
+    document.getElementById("picker-total").textContent = String(EPICS.length);
+    const listEl = document.getElementById("picker-list");
+    if (rows.length === 0) {
+      listEl.innerHTML = '<div class="picker-empty">没有符合条件的 Epic，试试清空搜索或切换阶段。</div>';
+      return;
+    }
+    listEl.innerHTML = rows.map((e) => {
+      const gates = GATE_DEFS.map((g) => `<span class="gm ${e.gates[g.key]}">${g.code}</span>`).join("");
+      return `<button class="picker-row" onclick="selectEpic('${e.id}')">
+        <span style="min-width:0">
+          <span class="title-line" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px">
+            <span class="badge badge-epic">Epic</span>
+            <span class="id-chip">${esc(e.id)}</span>
+            <span class="name">${esc(e.title)}</span>
+          </span>
+          <span class="meta">
+            <span>${esc(e.source)} · ${esc(e.project)}</span>
+            <span>PRD ${esc(e.prd)} · UED ${esc(e.ued)} · 契约 ${esc(e.contract)}</span>
+            <span>更新 ${esc(e.updated)}</span>
+          </span>
+        </span>
+        <span class="right">
+          <span class="gate-mini">${gates}</span>
+          <span class="tag">已产出 ${e.produced} 条</span>
+          <span class="muted" style="font-size:11px">${esc(nextLabel(e))} →</span>
+        </span>
+      </button>`;
+    }).join("");
+  }
+
+  /* ---------- workspace ---------- */
+  function selectEpic(id) {
+    currentId = id;
+    docTab = "prd";
+    renderSideRecent();
+    setScreen("workspace");
+  }
+  function openCurrent() { selectEpic(currentId); }
+
+  function toggleAuto() {
+    autoAdvance = !autoAdvance;
+    const btn = document.getElementById("ws-auto");
+    const sw = document.getElementById("ws-auto-switch");
+    sw.classList.toggle("on", autoAdvance);
+    btn.setAttribute("aria-pressed", String(autoAdvance));
+    toast(autoAdvance ? "示例：自动推进已开启，到门禁前会停下等待人工签认" : "示例：自动推进已关闭，门禁仍需人工签认");
+  }
+
+  function setDocTab(tab) {
+    docTab = tab;
+    renderDocCard();
+  }
+
+  function renderDocCard() {
+    const epic = current();
+    ["prd", "ued", "contract"].forEach((t) => {
+      const el = document.getElementById("tab-" + t);
+      if (el) el.classList.toggle("active", docTab === t);
+    });
+    const card = document.getElementById("ws-doc-card");
+    const labels = { prd: "PRD", ued: "UED 交互稿", contract: "接口契约" };
+    const gateKey = { prd: "g3", ued: "g4", contract: "g5" }[docTab];
+    const state = epic.gates[gateKey];
+    const docStatus = { prd: epic.prd, ued: epic.ued, contract: epic.contract }[docTab];
+    const approveLabel = { prd: "通过 PRD 确认", ued: "通过设计确认", contract: "通过契约确认" }[docTab];
+
+    if (state === "todo" && (docTab === "ued" || docTab === "contract") && epic.gates.g3 !== "done") {
+      card.innerHTML = `<div class="doc-line">
+          <span class="card-title">${labels[docTab]}</span>
+          <span class="badge badge-slate">未开始</span>
+        </div>
+        <p class="doc-hint">先通过 PRD 确认（G3），再生成 ${labels[docTab]}。</p>
+        <div class="doc-actions"><button class="btn btn-sm" onclick="toast('示例：先通过 G3 PRD 确认')">先确认 PRD</button></div>`;
+      return;
+    }
+
+    const isDraft = docStatus === "草稿" || docStatus === "未开始" || docStatus === "待签认";
+    const reqList = epic.reqs.map((r) => {
+      const idx = r.indexOf(" ");
+      return `<li><b>${esc(r.slice(0, idx))}</b> ${esc(r.slice(idx + 1))}</li>`;
+    }).join("");
+
+    const risk = docTab === "prd"
+      ? '<div class="risk">规则 8：失败重试策略未写明，通过时将记录为 1 项风险。</div>'
+      : docTab === "ued"
+        ? '<div class="risk">空态与加载态已覆盖；异常态 1 项待补说明，可带风险通过。</div>'
+        : '<div class="risk">契约字段与 PRD 条目一致；错误码 1 项未映射，可带风险通过。</div>';
+
+    const statusBadge = state === "done"
+      ? '<span class="badge badge-green no-dot">已通过 · 已记录签认</span>'
+      : state === "current"
+        ? '<span class="badge badge-amber no-dot">当前门禁 · 待人工签认</span>'
+        : '<span class="badge badge-slate no-dot">未开始</span>';
+
+    card.innerHTML = `
+      <div class="doc-line">
+        <span class="card-title">${labels[docTab]} 确认卡</span>
+        ${statusBadge}
+        <span class="tag">${docTab === "prd" ? "v1 · 草稿" : docTab === "ued" ? "按 Epic 汇总" : "按接口条目"}</span>
+      </div>
+      <p class="doc-hint">${docTab === "prd"
+        ? "AI 基于分析包与项目规则资产生成草稿；审阅预检结果后由人点击通过 PRD 确认。"
+        : docTab === "ued"
+          ? "AI 基于已通过的 PRD 生成交互稿；核对 REQ、字段 / 交互与状态覆盖后由人点击通过设计确认。"
+          : "AI 汇总接口与字段契约；核对后由人点击通过契约确认。"}</p>
+      <div class="metric-row">
+        <div class="metric"><div class="k">需求条目</div><div class="v">${epic.reqs.length}</div></div>
+        <div class="metric"><div class="k">验收覆盖</div><div class="v">${epic.reqs.length}/${epic.reqs.length}</div></div>
+        <div class="metric"><div class="k">规则风险</div><div class="v">1</div></div>
+      </div>
+      ${state === "done" ? "" : risk}
+      <div class="doc-preview">
+        <div class="pv-title">${docTab === "prd" ? "PRD 条目预览" : docTab === "ued" ? "交互稿覆盖范围" : "接口契约条目"}</div>
+        <ul>${reqList}</ul>
+      </div>
+      <div class="doc-actions">
+        <button class="btn btn-sm" onclick="toast('示例：打开 ${labels[docTab]} 文档全文')">查看${labels[docTab]}文档</button>
+        ${state === "done"
+          ? '<button class="btn btn-sm" disabled>已通过确认</button>'
+          : `<button class="btn btn-primary btn-sm" onclick="approveGate('${gateKey}')">${approveLabel}</button>`}
+        <span class="muted" style="font-size:11px">签认只能由人点击，AI 不会代签</span>
+      </div>`;
+  }
+
+  function approveGate(gateKey) {
+    const epic = current();
+    const label = { g2: "范围确认", g3: "PRD 确认", g4: "设计确认", g5: "契约确认" }[gateKey];
+    epic.gates[gateKey] = "done";
+    if (gateKey === "g3") epic.prd = "已确认";
+    if (gateKey === "g4") epic.ued = "已确认";
+    if (gateKey === "g5") epic.contract = "已确认";
+    const order = ["g2", "g3", "g4", "g5"];
+    const nextKey = order[order.indexOf(gateKey) + 1];
+    if (nextKey && epic.gates[nextKey] === "todo") epic.gates[nextKey] = "current";
+    renderWorkspace();
+    renderHome();
+    renderSideRecent();
+    toast("示例：已通过 " + label + "，已记录签认");
+  }
+
+  function doNextAction() {
+    const epic = current();
+    const action = nextActionFor(epic);
+    if (action.kind === "none") {
+      toast("示例：PRD / UED / 契约均已通过，可在右侧查看或推送 Feature / Story");
+      return;
+    }
+    if (action.kind === "g3") { docTab = "prd"; renderDocCard(); toast("已定位到 PRD 确认卡，点击「通过 PRD 确认」完成签认"); return; }
+    if (action.kind === "g4") { docTab = "ued"; renderDocCard(); toast("已定位到 UED 设计确认卡，点击「通过设计确认」完成签认"); return; }
+    if (action.kind === "g5") { docTab = "contract"; renderDocCard(); toast("已定位到契约确认卡，点击「通过契约确认」完成签认"); return; }
+    toast("示例：定位到范围确认（G2）");
+  }
+
+  function renderWorkspace() {
+    const epic = current();
+    document.getElementById("ws-crumb").textContent = epic.id + " " + epic.title;
+    document.getElementById("ws-id").textContent = epic.id;
+    document.getElementById("ws-title").textContent = epic.title;
+    document.getElementById("ws-meta").innerHTML = `
+      <span>项目：${esc(epic.project)}</span>
+      <span>来源：${esc(epic.source)}</span>
+      <span>目标版本：${esc(epic.meta.version)}</span>
+      <span>更新：${esc(epic.updated)}</span>`;
+
+    const sw = document.getElementById("ws-auto-switch");
+    sw.classList.toggle("on", autoAdvance);
+    document.getElementById("ws-auto").setAttribute("aria-pressed", String(autoAdvance));
+
+    document.getElementById("ws-gates").innerHTML = GATE_DEFS.map((g) => {
+      const state = epic.gates[g.key];
+      return `<div class="gate-step ${state}">
+        <span class="g-code">${g.code}</span>
+        <span class="g-name">${g.name}</span>
+        <span class="g-state">${gateStateLabel(state)}</span>
+      </div>`;
+    }).join("");
+
+    const action = nextActionFor(epic);
+    const nextText = action.kind === "none"
+      ? `PRD / UED / 契约均已通过。<b>下一步：</b>在右侧查看 Feature / Story 并推送到研发工作台。`
+      : `当前门禁：<b>${GATE_DEFS.find((g) => g.key === action.kind).code} ${GATE_DEFS.find((g) => g.key === action.kind).name}</b> · 对应产物已就绪，等待你人工签认。`;
+    document.getElementById("ws-next-text").innerHTML = nextText;
+    const nextBtn = document.getElementById("ws-next-btn");
+    nextBtn.textContent = action.label;
+    nextBtn.disabled = false;
+
+    renderDocCard();
+
+    document.getElementById("ws-produced-count").textContent = "已产出 " + epic.produced + " 条";
+
+    const splitEl = document.getElementById("ws-split");
+    const producedEl = document.getElementById("ws-produced");
+
+    if (epic.split > 0) {
+      const items = (epic.splitItems || []).map((it, i) => `
+        <div class="split-item">
+          <div class="top">
+            <span class="badge badge-indigo no-dot">L1 #${i + 1}</span>
+            <span class="l1-title">${esc(it.title)}</span>
+          </div>
+          <div class="sub">来源 ${esc(it.ref)} · ${esc(it.scope)}</div>
+          <div class="chips">
+            <span class="tag">可独立验收</span>
+            <span class="tag">可独立交付</span>
+            <span class="tag">继承 Epic 范围</span>
+          </div>
+        </div>`).join("");
+      splitEl.innerHTML = `
+        <div class="split-box" style="border:1px solid var(--border);border-radius:10px;background:#fcfcfd">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px">
+            <span class="card-title" style="font-size:12px">L0→L1 拆分清单</span>
+            <span class="badge badge-amber no-dot">AI 建议 · 未确认</span>
+          </div>
+          <div style="display:grid;gap:6px">${items}</div>
+          <div class="split-actions">
+            <button class="btn btn-xs" onclick="toast('示例：手动添加一条 L1 拆分项')">＋ 添加 L1 拆分项</button>
+            <button class="btn btn-xs" onclick="toast('示例：拆分清单已确认，可一键创建 L1 子 Issue')">确认拆分清单</button>
+            <button class="btn btn-primary btn-xs" onclick="toast('示例：已创建 ${epic.split} 个 L1 子 Issue（Feature / Story）')">一键创建 L1 子 Issue（${epic.split}）</button>
+          </div>
+          <div class="split-note">创建后作为该 Epic 的 Feature / Story，出现在下方产出区。</div>
+        </div>`;
+    } else {
+      splitEl.innerHTML = `
+        <div class="split-actions" style="justify-content:space-between;border:1px dashed var(--border-strong);border-radius:10px;padding:9px 10px;background:#fcfcfd">
+          <span class="split-note">需要继续拆分？让 AI 按 PRD 条目给出 L1 建议，确认后再创建。</span>
+          <button class="btn btn-xs" onclick="toast('示例：让 AI 从 PRD 条目生成 L1 拆分建议')">AI 拆分建议</button>
+        </div>`;
+    }
+
+    if (epic.features.length > 0) {
+      producedEl.innerHTML = epic.features.map((f) => {
+        const badgeClass = f.kind === "Feature" ? "badge-feature" : "badge-story";
+        const stateClass = f.stateTone === "indigo" ? "badge-indigo" : f.stateTone === "green" ? "badge-green" : "badge-amber";
+        const canPush = f.state === "待推送研发";
+        return `<div class="feature-card">
+          <div class="top">
+            <span class="badge ${badgeClass}">${f.kind}</span>
+            <span class="id-chip">${esc(f.id)}</span>
+            <span class="name">${esc(f.title)}</span>
+          </div>
+          <div class="sub">来源 ${esc(f.ref)} · 验收标准 ${f.ac} 条</div>
+          <div class="actions">
+            <span class="badge ${stateClass} no-dot">${esc(f.state)}</span>
+            <button class="btn btn-xs" onclick="toast('示例：查看 ${esc(f.id)} 的 PRD / 验收标准')">查看</button>
+            <button class="btn btn-xs" ${canPush ? "" : "disabled"} onclick="toast('示例：已推送到研发工作台待创建研发 Issue')">${canPush ? "推送研发" : "已进研发"}</button>
+          </div>
+        </div>`;
+      }).join("");
+    } else {
+      producedEl.innerHTML = `<div class="produced-empty">尚未产出 Feature / Story。确认上方拆分清单并创建后，会在这里出现并推送研发工作台。</div>`;
+    }
+  }
+
+  /* ---------- init ---------- */
+  renderSideRecent();
+  renderHome();
+  renderWorkspace();
+</script>
+</body>
+</html>

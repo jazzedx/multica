@@ -431,6 +431,26 @@ describe("Stage 2 inbox view", () => {
     expect(window.location.hash).toContain("run=run-mult-233");
   });
 
+  it("shows a decision's run root identifier instead of a raw run UUID", async () => {
+    const base = demoSnapshot();
+    const run = base.runs[0];
+    if (!run) throw new Error("demo run missing");
+    const runUuid = "01a2a1bb-035f-7abc-9def-1234567890ab";
+    envelope = {
+      available: true,
+      snapshot: {
+        ...base,
+        runs: [{ ...run, id: runUuid, root_issue: { ...run.root_issue, id: runUuid } }],
+        inbox: { ...base.inbox, waiting_signoffs: [], escalations: [] },
+        decisions: [{ ...handledDecision(), run_id: runUuid }],
+      },
+    };
+    await openView(/^待我确认/);
+    expect(await screen.findByText(CONSOLE_COPY.inboxRailRecentTitle)).toBeTruthy();
+    expect(screen.queryByText(runUuid)).toBeNull();
+    expect(screen.getAllByText(run.root_issue.identifier).length).toBeGreaterThan(0);
+  });
+
   it("renders a sign-off card and writes back approve", async () => {
     envelope = withSignoffEnvelope();
     await openView(/^待我确认/);

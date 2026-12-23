@@ -458,32 +458,44 @@ func TestEnsureSeedsLinearPipelineAndIsIdempotent(t *testing.T) {
 		t.Errorf("待办 handler = %+v, want agent %s", got, designAgent)
 	}
 	// No agent prompt holds the issue for a person; every agent advances on
-	// its own and carries the circuit breaker rule.
+	// its own and carries its escalation rule (the shared circuit breaker, or
+	// the dedicated leader/developer/reviewer/tester/merger prompts), and every
+	// prompt ends with the shared squad collaboration contract.
+	wantPrompts := map[string]string{
+		designAgent: designAgentPrompt,
+		devAgent:    devAgentPrompt,
+		reviewAgent: reviewAgentPrompt,
+		testAgent:   testAgentPrompt,
+		mergeAgent:  mergeAgentPrompt,
+	}
 	for _, agent := range store.agents {
 		if strings.Contains(agent.Instructions, "不要自行推进到下一环节") {
 			t.Errorf("agent %q instructions hold the stage: %q", agent.Name, agent.Instructions)
 		}
 		breaker := strings.Contains(agent.Instructions, circuitBreakerRule) && strings.Contains(agent.Instructions, BlockedStatusKey)
+		if agent.Name == designAgent {
+			breaker = strings.Contains(agent.Instructions, "三通道分流规则") && strings.Contains(agent.Instructions, "熔断") && strings.Contains(agent.Instructions, "向人类汇报")
+		}
+		if agent.Name == devAgent {
+			breaker = strings.Contains(agent.Instructions, "严禁提前创建 Pull Request") && strings.Contains(agent.Instructions, "阻塞/需介入") && strings.Contains(agent.Instructions, "最新 Commit Hash")
+		}
 		if agent.Name == reviewAgent {
-			breaker = strings.Contains(agent.Instructions, "[REVIEW_PASS]") && strings.Contains(agent.Instructions, "【熔断机制】") && strings.Contains(agent.Instructions, "阻塞/需介入")
+			breaker = strings.Contains(agent.Instructions, "[REVIEW_PASS]") && strings.Contains(agent.Instructions, "文件路径 + 行号 + 问题描述 + 修复建议") && strings.Contains(agent.Instructions, "严禁亲自修改业务代码")
 		}
 		if agent.Name == testAgent {
-			breaker = strings.Contains(agent.Instructions, "[QA_PASS]") && strings.Contains(agent.Instructions, "【熔断机制】") && strings.Contains(agent.Instructions, "阻塞/需介入")
+			breaker = strings.Contains(agent.Instructions, "[QA_PASS]") && strings.Contains(agent.Instructions, "《验收证据包》") && strings.Contains(agent.Instructions, "严禁直接修改业务源码")
+		}
+		if agent.Name == mergeAgent {
+			breaker = strings.Contains(agent.Instructions, "[MERGED]") && strings.Contains(agent.Instructions, "冲突文件列表") && strings.Contains(agent.Instructions, "严禁强行覆盖")
 		}
 		if !breaker {
 			t.Errorf("agent %q instructions do not carry the circuit breaker: %q", agent.Name, agent.Instructions)
 		}
-		if agent.Name == reviewAgent && !strings.Contains(agent.Instructions, reviewInstructions) {
-			t.Errorf("agent %q instructions do not carry the review brief: %q", agent.Name, agent.Instructions)
+		if want, ok := wantPrompts[agent.Name]; ok && agent.Instructions != want+"\n\n"+squadCollabContract {
+			t.Errorf("agent %q instructions = %q, want its dedicated prompt with the shared contract", agent.Name, agent.Instructions)
 		}
-		if agent.Name == testAgent && !strings.Contains(agent.Instructions, testInstructions) {
-			t.Errorf("agent %q instructions do not carry the validation brief: %q", agent.Name, agent.Instructions)
-		}
-		if agent.Name == devAgent && (!strings.Contains(agent.Instructions, devInstructions) || !strings.Contains(agent.Instructions, "远程分支名与最新 Commit Hash")) {
-			t.Errorf("agent %q instructions do not carry the dev brief: %q", agent.Name, agent.Instructions)
-		}
-		if agent.Name == mergeAgent && (!strings.Contains(agent.Instructions, mergeInstructions) || !strings.Contains(agent.Instructions, "[MERGED]")) {
-			t.Errorf("agent %q instructions do not carry the merge brief: %q", agent.Name, agent.Instructions)
+		if !strings.Contains(agent.Instructions, squadCollabContract) {
+			t.Errorf("agent %q instructions do not carry the shared collaboration contract", agent.Name)
 		}
 	}
 	var raw []pipeline.StoredStep

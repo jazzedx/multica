@@ -8,6 +8,7 @@ import {
   buildSplitTrees,
   findSplitNode,
   parentRequirementIdOf,
+  scopeSplitTrees,
 } from "./split-tree-model";
 
 function requirementRow(
@@ -305,5 +306,46 @@ describe("L0→L1 split tree projection", () => {
     expect(childIssue.presentation.stageLabel).toBe("已完成");
     expect(childIssue.presentation.gate).toBeNull();
     expect(childIssue.presentation.nextActionLabel).toBeNull();
+  });
+});
+
+describe("scopeSplitTrees", () => {
+  const trees = buildSplitTrees(
+    [
+      requirementRow({ id: "REQ-A", issueId: "issue-a", title: "母需求", statusKey: "station_3" }),
+      requirementRow({
+        id: "REQ-A1",
+        issueId: "issue-a1",
+        title: "子需求一",
+        parentIssueId: "issue-a",
+      }),
+      requirementRow({ id: "REQ-B", issueId: "issue-b", title: "另一个母需求", statusKey: "station_3" }),
+    ],
+    CATALOG,
+  );
+
+  it("returns no tree without a selection so the sidebar never lists every requirement", () => {
+    expect(scopeSplitTrees(trees, null)).toEqual([]);
+    expect(scopeSplitTrees(trees, "")).toEqual([]);
+    expect(scopeSplitTrees(trees, "REQ-MISSING")).toEqual([]);
+  });
+
+  it("keeps only the tree of the selected L0 root", () => {
+    const scoped = scopeSplitTrees(trees, "REQ-A");
+    expect(scoped).toHaveLength(1);
+    expect(scoped[0]!.requirement.id).toBe("REQ-A");
+    expect(scoped[0]!.children.map((child) => child.requirement.id)).toEqual(["REQ-A1"]);
+  });
+
+  it("keeps the owning root when an L1 child is selected", () => {
+    const scoped = scopeSplitTrees(trees, "REQ-A1");
+    expect(scoped).toHaveLength(1);
+    expect(scoped[0]!.requirement.id).toBe("REQ-A");
+  });
+
+  it("matches a selected requirement by its issue UUID as well as its identifier", () => {
+    const scoped = scopeSplitTrees(trees, "issue-b");
+    expect(scoped).toHaveLength(1);
+    expect(scoped[0]!.requirement.id).toBe("REQ-B");
   });
 });

@@ -21,8 +21,10 @@ import {
   formatRelative,
   NODE_STATUS_LABEL,
   NODE_STATUS_TONE,
+  nodeDisplayKey,
   RUN_STATUS_LABEL,
   RUN_STATUS_TONE,
+  runDisplayKey,
   shortHash,
   type ConsoleNode,
   type ConsoleSnapshot,
@@ -226,6 +228,14 @@ function DagCanvas({
         {layout.nodes.map((positioned) => {
           const node = runNodes.find((candidate) => candidate.id === positioned.id);
           if (!node) return null;
+          const fixSource = node.fix_of
+            ? runNodes.find((candidate) => candidate.id === node.fix_of)
+            : null;
+          const fixLabel = node.fix_of
+            ? fixSource
+              ? nodeDisplayKey(fixSource)
+              : shortHash(node.fix_of, 8)
+            : "";
           return (
             <button
               key={node.id}
@@ -242,8 +252,10 @@ function DagCanvas({
               className={nodeCardClass(node, selectedNodeId === node.id)}
             >
               <span className="flex items-center justify-between gap-1">
-                <span className="truncate font-mono text-[10px] opacity-80">{node.key}</span>
-                <span className="rounded-full bg-white/70 px-1.5 text-[10px] font-semibold">
+                <span className="min-w-0 truncate font-mono text-[10px] opacity-80">
+                  {nodeDisplayKey(node)}
+                </span>
+                <span className="shrink-0 rounded-full bg-white/70 px-1.5 text-[10px] font-semibold whitespace-nowrap">
                   {node.status_label || NODE_STATUS_LABEL[node.status]}
                 </span>
               </span>
@@ -252,7 +264,7 @@ function DagCanvas({
               </span>
               <span className="truncate text-[10px] opacity-75">
                 {node.kind === "fix"
-                  ? `${CONSOLE_COPY.nodeKindFix(node.fix_of ? shortHash(node.fix_of, 8) : "")} · ${node.station_name}`
+                  ? `${CONSOLE_COPY.nodeKindFix(fixLabel)} · ${node.station_name}`
                   : node.station_name}
               </span>
             </button>
@@ -470,6 +482,14 @@ function NodeDetailPanel({
     );
   }
   const refs = node.acs ?? [];
+  const fixSource = node.fix_of
+    ? snapshot.nodes.find((candidate) => candidate.id === node.fix_of) ?? null
+    : null;
+  const fixSourceLabel = node.fix_of
+    ? fixSource
+      ? nodeDisplayKey(fixSource)
+      : shortHash(node.fix_of, 8)
+    : "";
   const stationsByKey = new Map(
     snapshot.workflow.stations.map((station) => [station.status_key, station]),
   );
@@ -487,7 +507,7 @@ function NodeDetailPanel({
       value: `${node.attempts.length || node.retries} / ${node.max_retries}`,
     },
     { label: CONSOLE_COPY.nodeMetaAssignee, value: node.assignee || CONSOLE_COPY.nodeMetaNone },
-    { label: CONSOLE_COPY.nodeMetaIssue, value: node.identifier || node.key },
+    { label: CONSOLE_COPY.nodeMetaIssue, value: nodeDisplayKey(node) },
     {
       label: CONSOLE_COPY.nodeMetaPR,
       value: node.merge_commit
@@ -509,10 +529,10 @@ function NodeDetailPanel({
       <div className="space-y-3.5 p-4">
         <div>
           <div className="flex flex-wrap items-center gap-1.5">
-            <MonoTag>{node.key}</MonoTag>
+            <MonoTag>{nodeDisplayKey(node)}</MonoTag>
             <span className="text-[10.5px] text-[#64748b]">
               {node.kind === "fix"
-                ? CONSOLE_COPY.nodeKindFix(node.fix_of ? shortHash(node.fix_of, 8) : "")
+                ? CONSOLE_COPY.nodeKindFix(fixSourceLabel)
                 : CONSOLE_COPY.nodeKindTask}
             </span>
           </div>
@@ -576,7 +596,7 @@ function NodeDetailPanel({
             <div className="mt-1.5 flex flex-wrap gap-1.5">
               {node.fix_node_ids.map((fixId) => {
                 const fix = snapshot.nodes.find((candidate) => candidate.id === fixId);
-                const label = fix ? fix.identifier || fix.key : shortHash(fixId, 8);
+                const label = fix ? nodeDisplayKey(fix) : shortHash(fixId, 8);
                 return (
                   <button
                     key={fixId}
@@ -803,7 +823,9 @@ function NodesTab({
                     onClick={() => onSelectNode(node.id)}
                     className="text-left focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
                   >
-                    <span className="mr-1.5 font-mono text-[10.5px] text-[#94a3b8]">{node.key}</span>
+                    <span className="mr-1.5 font-mono text-[10.5px] text-[#94a3b8]">
+                      {nodeDisplayKey(node)}
+                    </span>
                     <span className="text-[12px] font-semibold text-[#0f172a]">{node.title}</span>
                   </button>
                 </td>
@@ -1018,7 +1040,7 @@ export function RunDetailView({
           <h1 className={headingClass}>{run.title}</h1>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <TonePill tone={statusTone}>{RUN_STATUS_LABEL[run.status]}</TonePill>
-            <MonoTag>{run.id}</MonoTag>
+            <MonoTag>{runDisplayKey(run)}</MonoTag>
             {run.repo ? <MonoTag>{run.repo}</MonoTag> : null}
             <MonoTag>{run.workflow}</MonoTag>
             <MonoTag className="border-[#c7d2fe] bg-[#eef2ff] text-[#4f46e5]">{run.branch}</MonoTag>
@@ -1147,7 +1169,7 @@ export function RunDetailView({
                 <span className="text-[11.5px] font-semibold text-[#334155]">
                   {activeEscalation.node_identifier}
                 </span>
-                <MonoTag>{run.id}</MonoTag>
+                <MonoTag>{runDisplayKey(run)}</MonoTag>
               </div>
               <span className="text-[10.5px] text-[#64748b]">{activeEscalation.gate_name}</span>
             </div>
