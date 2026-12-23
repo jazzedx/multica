@@ -68,6 +68,9 @@ function workspaceScoped(slug: string) {
     servers: () => `${ws}/servers`,
     serverDetail: (connectionId: string) => `${ws}/servers/${encode(connectionId)}`,
     feedback: () => `${ws}/feedback`,
+    // Company-wide usage (VTX-310): every workspace's member activity, shown
+    // only inside the admin workspace.
+    companyUsage: () => `${ws}/company-usage`,
     usage: () => `${ws}/usage`,
     // The workspace's collaboration boards; `?view=` picks one.
     boards: () => `${ws}/boards`,
