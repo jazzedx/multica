@@ -25,15 +25,15 @@ func newUUID() pgtype.UUID {
 // key and on lower(name) within a workspace, and so are an agent's and a
 // squad's name, and a squad member on (squad, type, id).
 type fakeStore struct {
-	statuses     []db.IssueStatus
-	agents       []db.Agent
-	squads       []db.Squad
-	squadMembers []db.SquadMember
-	workflows    []db.IssueWorkflow
-	projects     []db.Project
-	locks        int
+	statuses        []db.IssueStatus
+	agents          []db.Agent
+	squads          []db.Squad
+	squadMembers    []db.SquadMember
+	workflows       []db.IssueWorkflow
+	projects        []db.Project
+	locks           int
 	workflowUpdates int
-	failOn       string
+	failOn          string
 }
 
 func (f *fakeStore) fail(method string) error {

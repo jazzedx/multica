@@ -75,11 +75,11 @@ const (
 // Agent names. Prefixed with Flow so they stay distinct from any agent a
 // workspace already seeds under a generic name.
 const (
-	designAgent     = "FlowDesigner"
-	devAgent        = "FlowDeveloper"
-	reviewAgent     = "FlowReviewer"
-	testAgent       = "FlowTester"
-	mergeAgent      = "FlowMerger"
+	designAgent = "FlowDesigner"
+	devAgent    = "FlowDeveloper"
+	reviewAgent = "FlowReviewer"
+	testAgent   = "FlowTester"
+	mergeAgent  = "FlowMerger"
 )
 
 type stageColumn struct {
