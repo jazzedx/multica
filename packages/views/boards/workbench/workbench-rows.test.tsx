@@ -138,6 +138,9 @@ describe("WorkbenchRows", () => {
     const { container } = renderRows([task()]);
     const row = container.querySelector("ul > li")!;
     expect(row.className).toContain("minmax(0,2.5fr)");
+    // Narrow screens stack into a single column; only @3xl switches to the grid.
+    expect(row.className).toContain("grid-cols-1");
+    expect(row.className).toContain("@3xl:grid-cols-[");
     expect(row.className).toContain("duration-150");
     expect(row.className).toContain("ease-ui-out");
     expect(row.className).not.toContain("transition-all");

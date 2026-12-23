@@ -49,7 +49,7 @@ function nextStep(item: WorkbenchIssue, t: Translate) {
 }
 
 const grid =
-  "grid grid-cols-2 items-center gap-x-3 gap-y-2 px-3 @xl:px-4 @3xl:grid-cols-[minmax(0,2.5fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_1rem]";
+  "grid grid-cols-1 items-center gap-x-3 gap-y-2 px-3 @xl:px-4 @3xl:grid-cols-[minmax(0,2.5fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_1rem]";
 
 export function WorkbenchRows({
   items,

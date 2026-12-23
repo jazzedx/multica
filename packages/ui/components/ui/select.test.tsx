@@ -61,6 +61,6 @@ describe("Select", () => {
     await screen.findByRole("option", { name: "无" });
     const content = document.querySelector("[data-slot='select-content']");
     expect(content).toHaveClass("w-auto", "min-w-(--anchor-width)");
-    expect(content).toHaveClass("max-w-[min(24rem,var(--available-width))]");
+    expect(content).toHaveClass("max-w-[min(24rem,calc(var(--available-width)-1rem))]");
   });
 });

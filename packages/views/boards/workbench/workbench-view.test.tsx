@@ -275,6 +275,22 @@ describe("WorkbenchView filters", () => {
     expect(label).toHaveClass("truncate");
     const content = document.querySelector("[data-slot='select-content']");
     expect(content).toHaveClass("w-auto");
+    // Narrow screens pin the list to the trigger and keep it inside the viewport.
+    expect(content).toHaveClass("max-sm:w-(--anchor-width)");
+    expect(content).toHaveClass("max-w-[min(24rem,calc(var(--available-width)-1rem))]");
+  });
+
+  it("stacks the filter bar on narrow containers and stretches each control", () => {
+    renderView();
+    const combobox = screen.getByRole("combobox", { name: "All projects" });
+    expect(combobox).toHaveClass("w-full", "@xl:w-44");
+    expect(combobox.className).not.toContain("@sm:w-44");
+    const bar = combobox.closest("div.flex")!;
+    expect(bar.className).toContain("flex-col");
+    expect(bar.className).toContain("@xl:flex-row");
+    const ownerTrack = document.querySelector("[aria-label='Owner type']")!;
+    expect(ownerTrack.parentElement!.className).toContain("w-full");
+    expect(ownerTrack.parentElement!.className).toContain("@xl:w-auto");
   });
 
   it("opens a mention row at the comment that mentioned the viewer", async () => {

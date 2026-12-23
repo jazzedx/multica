@@ -88,7 +88,7 @@ export function SegmentedToggle<T extends string>({
     const track = (
       <div
         className={cn(
-          "inline-flex max-w-full shrink-0 items-center gap-0.5 rounded-lg border border-border bg-muted p-0.5",
+          "inline-flex max-w-full min-w-0 flex-1 items-center gap-0.5 rounded-lg border border-border bg-muted p-0.5",
         )}
         role="group"
         aria-label={label ? undefined : ariaLabel}

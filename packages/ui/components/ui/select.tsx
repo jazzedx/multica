@@ -98,6 +98,11 @@ function SelectContent({
         align={align}
         alignOffset={alignOffset}
         alignItemWithTrigger={alignItemWithTrigger}
+        // A content-sized list can be wider than the space left of the anchor:
+        // keep it inside the viewport with a safe margin, sliding it along the
+        // alignment axis instead of flipping it away from the trigger.
+        collisionPadding={width === "content" ? 8 : undefined}
+        collisionAvoidance={width === "content" ? { align: "shift" } : undefined}
         className="isolate z-50"
       >
         <SelectPrimitive.Popup
@@ -106,7 +111,7 @@ function SelectContent({
           className={cn(
             "relative isolate z-50 max-h-(--available-height) origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-menu bg-surface-raised text-popover-foreground shadow-menu ring-1 ring-floating-border transition-[opacity,scale,translate] duration-150 ease-ui-out data-ending-style:duration-100 data-ending-style:ease-ui-in motion-reduce:transition-none data-[align-trigger=true]:transition-none data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95 data-[side=bottom]:data-starting-style:-translate-y-1 data-[side=bottom]:data-ending-style:-translate-y-1 data-[side=top]:data-starting-style:translate-y-1 data-[side=top]:data-ending-style:translate-y-1 data-[side=left]:data-starting-style:translate-x-1 data-[side=left]:data-ending-style:translate-x-1 data-[side=right]:data-starting-style:-translate-x-1 data-[side=right]:data-ending-style:-translate-x-1 data-[side=inline-start]:data-starting-style:translate-x-1 data-[side=inline-start]:data-ending-style:translate-x-1 data-[side=inline-end]:data-starting-style:-translate-x-1 data-[side=inline-end]:data-ending-style:-translate-x-1",
             width === "content"
-              ? "w-auto min-w-(--anchor-width) max-w-[min(24rem,var(--available-width))]"
+              ? "w-auto min-w-(--anchor-width) max-w-[min(24rem,calc(var(--available-width)-1rem))]"
               : "w-(--anchor-width) min-w-36",
             className
           )}

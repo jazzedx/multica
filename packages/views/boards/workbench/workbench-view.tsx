@@ -239,39 +239,42 @@ export function WorkbenchView({ onHeaderSync }: { onHeaderSync: Sync }) {
           </span>
         </button>
       ) : null}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-col items-stretch gap-2 @xl:flex-row @xl:flex-wrap @xl:items-center">
         <SegmentedToggle
           size="board"
+          className="w-full min-w-0 @xl:w-auto"
           value={owner}
           onChange={(value) => setFilters({ owner: value })}
           aria-label={t(($) => $.workbench.owner)}
           options={workbenchOwners.map((key) => [key, t(($) => $.workbench.owners[key])] as const)}
         />
-        <Select
-          items={projectItems}
-          value={projectId ?? "all"}
-          onValueChange={(value) =>
-            setFilters({ projectId: !value || value === "all" ? undefined : String(value) })
-          }
-        >
-          <SelectTrigger
-            size="sm"
-            className="w-full min-w-0 max-w-full @sm:w-44"
-            aria-label={t(($) => $.workbench.projects)}
+        <div className="w-full min-w-0 @xl:w-auto">
+          <Select
+            items={projectItems}
+            value={projectId ?? "all"}
+            onValueChange={(value) =>
+              setFilters({ projectId: !value || value === "all" ? undefined : String(value) })
+            }
           >
-            <SelectValue className="truncate" />
-          </SelectTrigger>
-          <SelectContent width="content">
-            {projectItems.map(({ value, label }) => (
-              <SelectItem key={value} value={value}>
-                <span className="min-w-0 truncate" title={label}>
-                  {label}
-                </span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <div className="relative min-w-44 flex-1 @xl:max-w-72">
+            <SelectTrigger
+              size="sm"
+              className="w-full min-w-0 max-w-full @xl:w-44"
+              aria-label={t(($) => $.workbench.projects)}
+            >
+              <SelectValue className="truncate" />
+            </SelectTrigger>
+            <SelectContent width="content" className="max-sm:w-(--anchor-width)">
+              {projectItems.map(({ value, label }) => (
+                <SelectItem key={value} value={value}>
+                  <span className="min-w-0 truncate" title={label}>
+                    {label}
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="relative w-full min-w-0 @xl:min-w-44 @xl:flex-1 @xl:max-w-72">
           <Search
             className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
             aria-hidden
