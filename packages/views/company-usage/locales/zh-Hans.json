@@ -1,13 +1,11 @@
 {
   "title": "总览",
   "rail_entry": "总览",
-  "scope": "统计范围：全部 {{count}} 个工作区（含全部项目，仅计数）。",
   "period_label": "统计周期",
   "period": "{{days}} 天",
   "refresh": "刷新",
   "unavailable": "无法获取",
   "partial_note": "合计不含读取失败的项；该项显示「无法获取」，不显示为 0。",
-  "note": "页面访问量没有记录，这里统计的是成员留下的操作。",
   "error_title": "总览数据加载失败",
   "retry": "重试",
   "forbidden_title": "仅管理员可查看",
@@ -61,6 +59,115 @@
       "admin": "管理员",
       "member": "成员",
       "guest": "访客"
+    }
+  },
+  "no_rate": "—",
+  "agents": {
+    "title": "智能体",
+    "description": "周期内已结束的智能体运行，按结束时间统计；成功率按已完成和失败计算，不含已取消的运行。",
+    "total": "智能体数量",
+    "total_hint": "未归档的自定义智能体，不含系统内置智能体。",
+    "runs": "运行次数",
+    "runs_hint": "周期内结束的运行，含完成、失败和已取消。",
+    "success_rate": "运行成功率",
+    "success_rate_hint": "已完成 ÷（已完成 + 失败）。",
+    "failed": "失败运行",
+    "failed_hint": "周期内以失败结束的智能体运行。",
+    "chart": {
+      "title": "每日运行",
+      "succeeded": "已完成",
+      "failed": "失败",
+      "cancelled": "已取消"
+    },
+    "table": {
+      "title": "智能体使用明细",
+      "workspace": "工作区",
+      "agents": "智能体",
+      "runs": "运行次数",
+      "succeeded": "已完成",
+      "failed": "失败",
+      "cancelled": "已取消",
+      "success_rate": "成功率"
+    }
+  },
+  "tasks": {
+    "title": "任务完成",
+    "description": "已完成任务按完成时间统计，含周期前创建的任务；完成率按周期内创建的任务计算。",
+    "created": "新建任务",
+    "created_hint": "周期内创建的全部任务，含智能体创建的任务。",
+    "completed": "已完成任务",
+    "completed_hint": "周期内进入已完成状态的任务，按完成时间统计，含周期前创建的任务。",
+    "completion_rate": "任务完成率",
+    "completion_rate_hint": "周期内创建且当前已完成 ÷ 周期内创建。",
+    "closed": "已取消/关闭任务",
+    "closed_hint": "周期内创建、当前处于已取消或关闭状态的任务。",
+    "chart": {
+      "title": "每日新建与完成",
+      "created": "新建任务",
+      "completed": "完成任务"
+    },
+    "table": {
+      "title": "任务完成明细",
+      "workspace": "工作区",
+      "created": "新建任务",
+      "done": "已完成",
+      "closed": "已取消/关闭",
+      "completed": "周期内完成",
+      "completion_rate": "完成率"
+    }
+  },
+  "models": {
+    "title": "模型使用与成本",
+    "description": "周期内各模型消耗的 Token 与费用估算；优先采用服务商上报费用，未上报部分按模型费率表估算。",
+    "model_count": "使用模型数",
+    "model_count_hint": "周期内产生用量的服务商与模型组合数。",
+    "tokens": "Token 消耗",
+    "tokens_hint": "输入、输出、缓存读取与缓存写入之和。",
+    "cost": "费用估算",
+    "cost_hint": "服务商上报费用 + 费率表估算；自定义定价会在下次刷新后生效。",
+    "unavailable": "模型用量读取失败，暂无法展示。",
+    "chart": {
+      "title": "各模型 Token 占比"
+    },
+    "table": {
+      "title": "模型明细",
+      "model": "模型",
+      "provider": "服务商",
+      "input": "输入 Token",
+      "output": "输出 Token",
+      "cache_read": "缓存读取",
+      "cache_write": "缓存写入",
+      "total": "总 Token",
+      "cost": "费用估算",
+      "share": "Token 占比"
+    },
+    "providers": "服务商数量",
+    "providers_hint": "周期内产生用量的服务商数。",
+    "empty": "本周期内没有模型用量。"
+  },
+  "code": {
+    "title": "代码量",
+    "description": "代码行数来自已缓存的仓库提交记录，按提交时间统计；未提交或未缓存的仓库不在行数内。",
+    "repositories": "代码仓数量",
+    "repositories_hint": "全部工作区已配置的代码仓数量之和。",
+    "additions": "新增行数",
+    "additions_hint": "周期内提交的新增代码行数。",
+    "deletions": "删除行数",
+    "deletions_hint": "周期内提交的删除代码行数。",
+    "commits": "提交次数",
+    "commits_hint": "周期内缓存的仓库提交，按提交去重。",
+    "chart": {
+      "title": "按工作区代码增减",
+      "additions": "新增行数",
+      "deletions": "删除行数"
+    },
+    "table": {
+      "title": "代码量明细",
+      "workspace": "工作区",
+      "repositories": "代码仓",
+      "commits": "提交次数",
+      "additions": "新增行数",
+      "deletions": "删除行数"
     }
   }
 }

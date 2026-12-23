@@ -25,6 +25,96 @@ const counts = {
   comments: count,
 };
 
+const EMPTY_AGENTS = {
+  total: null,
+  runs: null,
+  runs_succeeded: null,
+  runs_failed: null,
+  runs_cancelled: null,
+};
+const EMPTY_TASKS = { created: null, done: null, closed: null, completed: null };
+const EMPTY_CODE = { repositories: null, commits: null, additions: null, deletions: null };
+
+const WorkspaceAgentsSchema = z
+  .object({
+    total: count,
+    runs: count,
+    runs_succeeded: count,
+    runs_failed: count,
+    runs_cancelled: count,
+  })
+  .loose()
+  .catch(EMPTY_AGENTS);
+
+const WorkspaceTasksSchema = z
+  .object({ created: count, done: count, closed: count, completed: count })
+  .loose()
+  .catch(EMPTY_TASKS);
+
+const WorkspaceCodeSchema = z
+  .object({ repositories: count, commits: count, additions: count, deletions: count })
+  .loose()
+  .catch(EMPTY_CODE);
+
+const CompanyAgentsSchema = z
+  .object({
+    ...EMPTY_AGENTS,
+    total: count,
+    runs: count,
+    runs_succeeded: count,
+    runs_failed: count,
+    runs_cancelled: count,
+    daily: z
+      .array(
+        z
+          .object({
+            date: z.string(),
+            runs: count,
+            runs_succeeded: count,
+            runs_failed: count,
+            runs_cancelled: count,
+          })
+          .loose(),
+      )
+      .catch([]),
+  })
+  .loose()
+  .catch({ ...EMPTY_AGENTS, daily: [] });
+
+const CompanyTasksSchema = z
+  .object({
+    created: count,
+    done: count,
+    closed: count,
+    completed: count,
+    daily: z
+      .array(z.object({ date: z.string(), created: count, completed: count }).loose())
+      .catch([]),
+  })
+  .loose()
+  .catch({ ...EMPTY_TASKS, daily: [] });
+
+const CompanyCodeSchema = z
+  .object({ repositories: count, commits: count, additions: count, deletions: count })
+  .loose()
+  .catch(EMPTY_CODE);
+
+export const CompanyModelUsageSchema = z
+  .object({
+    provider: z.string().catch(""),
+    model: z.string().catch(""),
+    input_tokens: z.number().catch(0),
+    output_tokens: z.number().catch(0),
+    cache_read_tokens: z.number().catch(0),
+    cache_write_tokens: z.number().catch(0),
+    cost_usd_ticks: z.number().catch(0),
+    uncosted_input_tokens: z.number().catch(0),
+    uncosted_output_tokens: z.number().catch(0),
+    uncosted_cache_read_tokens: z.number().catch(0),
+    uncosted_cache_write_tokens: z.number().catch(0),
+  })
+  .loose();
+
 export const CompanyAccessSchema = z
   .object({ available: z.boolean().catch(false) })
   .loose();
@@ -84,15 +174,26 @@ export const CompanyMemberActivitySchema = z
             ...counts,
             last_active_on: z.string().nullable().catch(null),
             viewer_role: z.string().nullable().catch(null),
+            agents: WorkspaceAgentsSchema,
+            tasks: WorkspaceTasksSchema,
+            code: WorkspaceCodeSchema,
           })
           .loose(),
       )
       .catch([]),
+    agents: CompanyAgentsSchema,
+    tasks: CompanyTasksSchema,
+    models: z.array(CompanyModelUsageSchema).nullable().catch(null),
+    code: CompanyCodeSchema,
   })
   .loose();
 
 export type CompanyMemberActivity = z.infer<typeof CompanyMemberActivitySchema>;
 export type CompanyUsageWorkspace = CompanyMemberActivity["workspaces"][number];
+export type CompanyUsageModel = z.infer<typeof CompanyModelUsageSchema>;
+export type CompanyUsageAgents = CompanyMemberActivity["agents"];
+export type CompanyUsageTasks = CompanyMemberActivity["tasks"];
+export type CompanyUsageCode = CompanyMemberActivity["code"];
 
 export async function getCompanyAccess(): Promise<CompanyAccess> {
   const data = parseWithFallback<CompanyAccess>(

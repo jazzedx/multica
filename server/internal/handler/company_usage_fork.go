@@ -55,6 +55,36 @@ type CompanyMemberActivityDay struct {
 	MemberActivityCounts
 }
 
+// CompanyWorkspaceAgents is one workspace's agent usage in the detail table.
+// Nil on a figure means it could not be read.
+type CompanyWorkspaceAgents struct {
+	Total     *int64 `json:"total"`
+	Runs      *int64 `json:"runs"`
+	Succeeded *int64 `json:"runs_succeeded"`
+	Failed    *int64 `json:"runs_failed"`
+	Cancelled *int64 `json:"runs_cancelled"`
+}
+
+// CompanyWorkspaceTasks is one workspace's task outcomes. Done/closed count
+// tasks created in the period by their state at the period end; Completed
+// counts every task that entered a done status during the period by
+// completion time, including tasks created earlier.
+type CompanyWorkspaceTasks struct {
+	Created   *int64 `json:"created"`
+	Done      *int64 `json:"done"`
+	Closed    *int64 `json:"closed"`
+	Completed *int64 `json:"completed"`
+}
+
+// CompanyWorkspaceCode is one workspace's connected repositories and the
+// committed lines the cached repository history holds for the period.
+type CompanyWorkspaceCode struct {
+	Repositories *int64 `json:"repositories"`
+	Commits      *int64 `json:"commits"`
+	Additions    *int64 `json:"additions"`
+	Deletions    *int64 `json:"deletions"`
+}
+
 // CompanyMemberActivityWorkspace is one workspace's line in the detail table.
 type CompanyMemberActivityWorkspace struct {
 	ID            string `json:"id"`
@@ -66,7 +96,70 @@ type CompanyMemberActivityWorkspace struct {
 	LastActiveOn *string `json:"last_active_on"`
 	// ViewerRole is the viewer's role in this workspace, nil when the viewer
 	// is not a member; the page only links into workspaces the viewer can open.
-	ViewerRole *string `json:"viewer_role"`
+	ViewerRole *string                `json:"viewer_role"`
+	Agents     CompanyWorkspaceAgents `json:"agents"`
+	Tasks      CompanyWorkspaceTasks  `json:"tasks"`
+	Code       CompanyWorkspaceCode   `json:"code"`
+}
+
+// CompanyAgentDay is one day of the agent run trend.
+type CompanyAgentDay struct {
+	Date      string `json:"date"`
+	Runs      *int64 `json:"runs"`
+	Succeeded *int64 `json:"runs_succeeded"`
+	Failed    *int64 `json:"runs_failed"`
+	Cancelled *int64 `json:"runs_cancelled"`
+}
+
+// CompanyAgentUsage is the company-wide agent count and run outcomes.
+type CompanyAgentUsage struct {
+	Total     *int64            `json:"total"`
+	Runs      *int64            `json:"runs"`
+	Succeeded *int64            `json:"runs_succeeded"`
+	Failed    *int64            `json:"runs_failed"`
+	Cancelled *int64            `json:"runs_cancelled"`
+	Daily     []CompanyAgentDay `json:"daily"`
+}
+
+// CompanyTaskDay is one day of the task creation and completion trend.
+type CompanyTaskDay struct {
+	Date      string `json:"date"`
+	Created   *int64 `json:"created"`
+	Completed *int64 `json:"completed"`
+}
+
+// CompanyTaskUsage is the company-wide task creation and completion figures.
+type CompanyTaskUsage struct {
+	Created   *int64           `json:"created"`
+	Done      *int64           `json:"done"`
+	Closed    *int64           `json:"closed"`
+	Completed *int64           `json:"completed"`
+	Daily     []CompanyTaskDay `json:"daily"`
+}
+
+// CompanyModelUsage is one provider/model's tokens and reported cost across
+// all workspaces. The uncosted split lets the client price the rest with its
+// rate table while the provider-reported cost stays exact.
+type CompanyModelUsage struct {
+	Provider                 string `json:"provider"`
+	Model                    string `json:"model"`
+	InputTokens              int64  `json:"input_tokens"`
+	OutputTokens             int64  `json:"output_tokens"`
+	CacheReadTokens          int64  `json:"cache_read_tokens"`
+	CacheWriteTokens         int64  `json:"cache_write_tokens"`
+	CostUsdTicks             int64  `json:"cost_usd_ticks"`
+	UncostedInputTokens      int64  `json:"uncosted_input_tokens"`
+	UncostedOutputTokens     int64  `json:"uncosted_output_tokens"`
+	UncostedCacheReadTokens  int64  `json:"uncosted_cache_read_tokens"`
+	UncostedCacheWriteTokens int64  `json:"uncosted_cache_write_tokens"`
+}
+
+// CompanyCodeUsage is the company-wide repository count and code volume.
+type CompanyCodeUsage struct {
+	Repositories *int64 `json:"repositories"`
+	Commits      *int64 `json:"commits"`
+	Additions    *int64 `json:"additions"`
+	Deletions    *int64 `json:"deletions"`
 }
 
 // CompanyMemberActivityResponse is GET /api/company/member-activity.
@@ -80,6 +173,10 @@ type CompanyMemberActivityResponse struct {
 	Totals         CompanyMemberActivityTotals      `json:"totals"`
 	Daily          []CompanyMemberActivityDay       `json:"daily"`
 	Workspaces     []CompanyMemberActivityWorkspace `json:"workspaces"`
+	Agents         CompanyAgentUsage                `json:"agents"`
+	Tasks          CompanyTaskUsage                 `json:"tasks"`
+	Models         []CompanyModelUsage              `json:"models"`
+	Code           CompanyCodeUsage                 `json:"code"`
 }
 
 // companyActivityCount is one person's count of one measure on one day in one
@@ -99,6 +196,77 @@ type companyActivityMeasure struct {
 
 type companyActivityMeasures struct {
 	chats, messages, issues, comments companyActivityMeasure
+	stats                             companyStatsMeasures
+}
+
+// companyStatsMeasures carries the agent, task, model and code reads of the
+// overview. Each is independent: one that fails leaves its section nil
+// (unavailable) and the rest of the report standing.
+type companyStatsMeasures struct {
+	agentCounts      companyStatsMeasure[[]companyAgentCount]
+	agentRuns        companyStatsMeasure[[]companyAgentRun]
+	issueOutcomes    companyStatsMeasure[[]companyIssueOutcome]
+	issueCompletions companyStatsMeasure[[]companyIssueCompletion]
+	models           companyStatsMeasure[[]companyModelUsage]
+	repositories     companyStatsMeasure[[]companyRepositoryCount]
+	code             companyStatsMeasure[[]companyCodeStat]
+}
+
+type companyStatsMeasure[T any] struct {
+	rows T
+	err  error
+}
+
+type companyAgentCount struct {
+	workspaceID string
+	total       int64
+}
+
+type companyAgentRun struct {
+	workspaceID string
+	day         string
+	status      string
+	total       int64
+}
+
+type companyIssueOutcome struct {
+	workspaceID string
+	day         string
+	created     int64
+	done        int64
+	closed      int64
+}
+
+type companyIssueCompletion struct {
+	workspaceID string
+	day         string
+	completed   int64
+}
+
+type companyModelUsage struct {
+	provider                 string
+	model                    string
+	inputTokens              int64
+	outputTokens             int64
+	cacheReadTokens          int64
+	cacheWriteTokens         int64
+	costUsdTicks             int64
+	uncostedInputTokens      int64
+	uncostedOutputTokens     int64
+	uncostedCacheReadTokens  int64
+	uncostedCacheWriteTokens int64
+}
+
+type companyRepositoryCount struct {
+	workspaceID string
+	total       int64
+}
+
+type companyCodeStat struct {
+	workspaceID string
+	commits     int64
+	additions   int64
+	deletions   int64
 }
 
 // GetCompanyAccess serves GET /api/company/access. It answers available=false
@@ -179,16 +347,23 @@ func (h *Handler) GetCompanyMemberActivity(w http.ResponseWriter, r *http.Reques
 	for i, ws := range workspaces {
 		workspaceIDs[i] = ws.ID
 	}
-	measures := h.loadCompanyActivityMeasures(ctx, workspaceIDs, tz, pgtype.Timestamptz{Time: since, Valid: true}, pgtype.Timestamptz{Time: now, Valid: true})
+	sinceTs := pgtype.Timestamptz{Time: since, Valid: true}
+	untilTs := pgtype.Timestamptz{Time: now, Valid: true}
+	measures := h.loadCompanyActivityMeasures(ctx, workspaceIDs, tz, sinceTs, untilTs)
+	measures.stats = h.loadCompanyStatsMeasures(ctx, workspaceIDs, tz, sinceTs, untilTs)
 	if err := ctx.Err(); err != nil && writeQueryCancellation(w, r, err) {
 		return
 	}
 	for name, err := range map[string]error{
 		"chats_started": measures.chats.err, "messages_sent": measures.messages.err,
 		"issues_created": measures.issues.err, "comments": measures.comments.err,
+		"agent_counts": measures.stats.agentCounts.err, "agent_runs": measures.stats.agentRuns.err,
+		"issue_outcomes": measures.stats.issueOutcomes.err, "issue_completions": measures.stats.issueCompletions.err,
+		"models": measures.stats.models.err, "repositories": measures.stats.repositories.err,
+		"code": measures.stats.code.err,
 	} {
 		if err != nil {
-			slog.Warn("company member activity measure unavailable", append(logger.RequestAttrs(r), "measure", name, "error", err)...)
+			slog.Warn("company overview measure unavailable", append(logger.RequestAttrs(r), "measure", name, "error", err)...)
 		}
 	}
 
@@ -287,6 +462,156 @@ func (h *Handler) readCompanyActivity(
 	return query(ctx, tx)
 }
 
+// loadCompanyStatsMeasures reads the agent, task, model and code figures side
+// by side, each in its own read-only transaction with its own statement
+// timeout, so one that fails or times out leaves the others standing.
+func (h *Handler) loadCompanyStatsMeasures(
+	ctx context.Context,
+	workspaceIDs []pgtype.UUID,
+	tz string,
+	since, until pgtype.Timestamptz,
+) companyStatsMeasures {
+	var out companyStatsMeasures
+	var wg sync.WaitGroup
+	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.agentCounts, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyAgentCount, error) {
+		rows, err := h.Queries.WithTx(tx).ListCompanyAgentCounts(ctx, workspaceIDs)
+		if err != nil {
+			return nil, err
+		}
+		items := make([]companyAgentCount, len(rows))
+		for i, row := range rows {
+			items[i] = companyAgentCount{workspaceID: uuidToString(row.WorkspaceID), total: row.Total}
+		}
+		return items, nil
+	})
+	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.agentRuns, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyAgentRun, error) {
+		rows, err := h.Queries.WithTx(tx).ListCompanyAgentRuns(ctx, db.ListCompanyAgentRunsParams{
+			WorkspaceIds: workspaceIDs, Tz: tz, Since: since, Until: until,
+		})
+		if err != nil {
+			return nil, err
+		}
+		items := make([]companyAgentRun, len(rows))
+		for i, row := range rows {
+			items[i] = companyAgentRun{workspaceID: uuidToString(row.WorkspaceID), day: row.Day, status: row.Status, total: row.Total}
+		}
+		return items, nil
+	})
+	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.issueOutcomes, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyIssueOutcome, error) {
+		rows, err := h.Queries.WithTx(tx).ListCompanyIssueOutcomes(ctx, db.ListCompanyIssueOutcomesParams{
+			WorkspaceIds: workspaceIDs, Tz: tz, Since: since, Until: until,
+		})
+		if err != nil {
+			return nil, err
+		}
+		items := make([]companyIssueOutcome, len(rows))
+		for i, row := range rows {
+			items[i] = companyIssueOutcome{
+				workspaceID: uuidToString(row.WorkspaceID), day: row.Day,
+				created: row.Created, done: row.Done, closed: row.Closed,
+			}
+		}
+		return items, nil
+	})
+	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.issueCompletions, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyIssueCompletion, error) {
+		rows, err := h.Queries.WithTx(tx).ListCompanyIssueCompletions(ctx, db.ListCompanyIssueCompletionsParams{
+			WorkspaceIds: workspaceIDs, Tz: tz, Since: since, Until: until,
+		})
+		if err != nil {
+			return nil, err
+		}
+		items := make([]companyIssueCompletion, len(rows))
+		for i, row := range rows {
+			items[i] = companyIssueCompletion{workspaceID: uuidToString(row.WorkspaceID), day: row.Day, completed: row.Completed}
+		}
+		return items, nil
+	})
+	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.models, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyModelUsage, error) {
+		rows, err := h.Queries.WithTx(tx).ListCompanyModelUsage(ctx, db.ListCompanyModelUsageParams{
+			WorkspaceIds: workspaceIDs, Since: since, Until: until,
+		})
+		if err != nil {
+			return nil, err
+		}
+		items := make([]companyModelUsage, len(rows))
+		for i, row := range rows {
+			items[i] = companyModelUsage{
+				provider: row.Provider, model: row.Model,
+				inputTokens: row.InputTokens, outputTokens: row.OutputTokens,
+				cacheReadTokens: row.CacheReadTokens, cacheWriteTokens: row.CacheWriteTokens,
+				costUsdTicks:        row.CostUsdTicks,
+				uncostedInputTokens: row.UncostedInputTokens, uncostedOutputTokens: row.UncostedOutputTokens,
+				uncostedCacheReadTokens: row.UncostedCacheReadTokens, uncostedCacheWriteTokens: row.UncostedCacheWriteTokens,
+			}
+		}
+		return items, nil
+	})
+	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.repositories, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyRepositoryCount, error) {
+		rows, err := h.Queries.WithTx(tx).ListCompanyWorkspaceRepositoryCounts(ctx, workspaceIDs)
+		if err != nil {
+			return nil, err
+		}
+		items := make([]companyRepositoryCount, len(rows))
+		for i, row := range rows {
+			items[i] = companyRepositoryCount{workspaceID: uuidToString(row.WorkspaceID), total: row.Total}
+		}
+		return items, nil
+	})
+	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.code, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyCodeStat, error) {
+		rows, err := h.Queries.WithTx(tx).ListCompanyRepositoryCodeStats(ctx, db.ListCompanyRepositoryCodeStatsParams{
+			WorkspaceIds: workspaceIDs, Since: since, Until: until,
+		})
+		if err != nil {
+			return nil, err
+		}
+		items := make([]companyCodeStat, len(rows))
+		for i, row := range rows {
+			items[i] = companyCodeStat{
+				workspaceID: uuidToString(row.WorkspaceID),
+				commits:     row.Commits, additions: row.Additions, deletions: row.Deletions,
+			}
+		}
+		return items, nil
+	})
+	wg.Wait()
+	return out
+}
+
+func loadCompanyStat[T any](
+	ctx context.Context,
+	h *Handler,
+	timeout time.Duration,
+	dst *companyStatsMeasure[[]T],
+	wg *sync.WaitGroup,
+	query func(context.Context, pgx.Tx) ([]T, error),
+) {
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		dst.rows, dst.err = readCompanyStat(ctx, h, timeout, query)
+	}()
+}
+
+func readCompanyStat[T any](
+	ctx context.Context,
+	h *Handler,
+	timeout time.Duration,
+	query func(context.Context, pgx.Tx) ([]T, error),
+) ([]T, error) {
+	tx, err := h.TxStarter.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("begin company stats tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	if _, err := tx.Exec(ctx, fmt.Sprintf("SET LOCAL statement_timeout = %d", timeout.Milliseconds())); err != nil {
+		return nil, fmt.Errorf("set company stats statement_timeout: %w", err)
+	}
+	if _, err := tx.Exec(ctx, "SET LOCAL transaction_read_only = on"); err != nil {
+		return nil, fmt.Errorf("set company stats transaction_read_only: %w", err)
+	}
+	return query(ctx, tx)
+}
+
 // buildCompanyMemberActivity folds the measures into the response: per
 // workspace, per day and in total. Counts add up across workspaces; active
 // members are distinct people, so someone active in two workspaces counts
@@ -305,6 +630,8 @@ func buildCompanyMemberActivity(
 		Totals:     CompanyMemberActivityTotals{Workspaces: int64(len(workspaces)), Members: people},
 		Daily:      make([]CompanyMemberActivityDay, len(dates)),
 		Workspaces: make([]CompanyMemberActivityWorkspace, len(workspaces)),
+		Agents:     CompanyAgentUsage{Daily: make([]CompanyAgentDay, len(dates))},
+		Tasks:      CompanyTaskUsage{Daily: make([]CompanyTaskDay, len(dates))},
 	}
 	index := make(map[string]int, len(workspaces))
 	for i, ws := range workspaces {
@@ -320,6 +647,8 @@ func buildCompanyMemberActivity(
 	for i, date := range dates {
 		dayIndex[date] = i
 		resp.Daily[i].Date = date
+		resp.Agents.Daily[i].Date = date
+		resp.Tasks.Daily[i].Date = date
 	}
 
 	complete := true
@@ -401,5 +730,171 @@ func buildCompanyMemberActivity(
 			}
 		}
 	}
+	foldCompanyStats(&resp, index, dayIndex, m.stats)
 	return resp
+}
+
+// foldCompanyStats adds the agent, task, model and code figures to the
+// response. A measure that failed is left nil everywhere it appears, so the
+// page can name it unavailable instead of showing a zero it did not read.
+func foldCompanyStats(
+	resp *CompanyMemberActivityResponse,
+	index map[string]int,
+	dayIndex map[string]int,
+	stats companyStatsMeasures,
+) {
+	resp.Models = nil
+	if stats.agentCounts.err == nil {
+		total := new(int64)
+		resp.Agents.Total = total
+		for i := range resp.Workspaces {
+			resp.Workspaces[i].Agents.Total = new(int64)
+		}
+		for _, row := range stats.agentCounts.rows {
+			wi, known := index[row.workspaceID]
+			if !known {
+				continue
+			}
+			*total += row.total
+			*resp.Workspaces[wi].Agents.Total += row.total
+		}
+	}
+	if stats.agentRuns.err == nil {
+		resp.Agents.Runs, resp.Agents.Succeeded = new(int64), new(int64)
+		resp.Agents.Failed, resp.Agents.Cancelled = new(int64), new(int64)
+		for i := range resp.Workspaces {
+			w := &resp.Workspaces[i].Agents
+			w.Runs, w.Succeeded, w.Failed, w.Cancelled = new(int64), new(int64), new(int64), new(int64)
+		}
+		for i := range resp.Agents.Daily {
+			d := &resp.Agents.Daily[i]
+			d.Runs, d.Succeeded, d.Failed, d.Cancelled = new(int64), new(int64), new(int64), new(int64)
+		}
+		for _, row := range stats.agentRuns.rows {
+			wi, known := index[row.workspaceID]
+			if !known {
+				continue
+			}
+			di, known := dayIndex[row.day]
+			if !known {
+				continue
+			}
+			w, d := &resp.Workspaces[wi].Agents, &resp.Agents.Daily[di]
+			*resp.Agents.Runs += row.total
+			*w.Runs += row.total
+			*d.Runs += row.total
+			switch row.status {
+			case "completed":
+				*resp.Agents.Succeeded += row.total
+				*w.Succeeded += row.total
+				*d.Succeeded += row.total
+			case "failed":
+				*resp.Agents.Failed += row.total
+				*w.Failed += row.total
+				*d.Failed += row.total
+			case "cancelled":
+				*resp.Agents.Cancelled += row.total
+				*w.Cancelled += row.total
+				*d.Cancelled += row.total
+			}
+		}
+	}
+	if stats.issueOutcomes.err == nil {
+		resp.Tasks.Created, resp.Tasks.Done, resp.Tasks.Closed = new(int64), new(int64), new(int64)
+		for i := range resp.Workspaces {
+			t := &resp.Workspaces[i].Tasks
+			t.Created, t.Done, t.Closed = new(int64), new(int64), new(int64)
+		}
+		for i := range resp.Tasks.Daily {
+			resp.Tasks.Daily[i].Created = new(int64)
+		}
+		for _, row := range stats.issueOutcomes.rows {
+			wi, known := index[row.workspaceID]
+			if !known {
+				continue
+			}
+			di, known := dayIndex[row.day]
+			if !known {
+				continue
+			}
+			t := &resp.Workspaces[wi].Tasks
+			*resp.Tasks.Created += row.created
+			*resp.Tasks.Done += row.done
+			*resp.Tasks.Closed += row.closed
+			*t.Created += row.created
+			*t.Done += row.done
+			*t.Closed += row.closed
+			*resp.Tasks.Daily[di].Created += row.created
+		}
+	}
+	if stats.issueCompletions.err == nil {
+		resp.Tasks.Completed = new(int64)
+		for i := range resp.Workspaces {
+			resp.Workspaces[i].Tasks.Completed = new(int64)
+		}
+		for i := range resp.Tasks.Daily {
+			resp.Tasks.Daily[i].Completed = new(int64)
+		}
+		for _, row := range stats.issueCompletions.rows {
+			wi, known := index[row.workspaceID]
+			if !known {
+				continue
+			}
+			di, known := dayIndex[row.day]
+			if !known {
+				continue
+			}
+			*resp.Tasks.Completed += row.completed
+			*resp.Workspaces[wi].Tasks.Completed += row.completed
+			*resp.Tasks.Daily[di].Completed += row.completed
+		}
+	}
+	if stats.models.err == nil {
+		resp.Models = make([]CompanyModelUsage, len(stats.models.rows))
+		for i, row := range stats.models.rows {
+			resp.Models[i] = CompanyModelUsage{
+				Provider: row.provider, Model: row.model,
+				InputTokens: row.inputTokens, OutputTokens: row.outputTokens,
+				CacheReadTokens: row.cacheReadTokens, CacheWriteTokens: row.cacheWriteTokens,
+				CostUsdTicks:        row.costUsdTicks,
+				UncostedInputTokens: row.uncostedInputTokens, UncostedOutputTokens: row.uncostedOutputTokens,
+				UncostedCacheReadTokens: row.uncostedCacheReadTokens, UncostedCacheWriteTokens: row.uncostedCacheWriteTokens,
+			}
+		}
+	}
+	if stats.repositories.err == nil {
+		total := new(int64)
+		resp.Code.Repositories = total
+		for i := range resp.Workspaces {
+			resp.Workspaces[i].Code.Repositories = new(int64)
+		}
+		for _, row := range stats.repositories.rows {
+			wi, known := index[row.workspaceID]
+			if !known {
+				continue
+			}
+			*total += row.total
+			*resp.Workspaces[wi].Code.Repositories += row.total
+		}
+	}
+	if stats.code.err == nil {
+		resp.Code.Commits, resp.Code.Additions, resp.Code.Deletions = new(int64), new(int64), new(int64)
+		for i := range resp.Workspaces {
+			c := &resp.Workspaces[i].Code
+			c.Commits, c.Additions, c.Deletions = new(int64), new(int64), new(int64)
+		}
+		for _, row := range stats.code.rows {
+			wi, known := index[row.workspaceID]
+			if !known {
+				continue
+			}
+			c := &resp.Workspaces[wi].Code
+			*resp.Code.Commits += row.commits
+			*resp.Code.Additions += row.additions
+			*resp.Code.Deletions += row.deletions
+			*c.Commits += row.commits
+			*c.Additions += row.additions
+			*c.Deletions += row.deletions
+		}
+	}
 }
