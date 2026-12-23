@@ -25,7 +25,7 @@ func TestWorkspaceGitLabOperations(t *testing.T) {
 		length                                 int64
 		want                                   bool
 	}{
-		{"whoami", "", "", "", 0, true}, {"list_projects", "", "", "team", 0, true}, {"repository_activity", "team/project", "/merge_requests/1/diffs?page=1&per_page=25", "", 0, true},
+		{"whoami", "", "", "", 0, true}, {"list_projects", "", "", "team", 0, true}, {"token_scopes", "", "", "", 0, true}, {"token_scopes", "team/project", "", "", 0, false}, {"repository_activity", "team/project", "/merge_requests/1/diffs?page=1&per_page=25", "", 0, true},
 		{"discover_fetch", "team/project", "", "", 0, true}, {"discover_push", "team/project", "", "", 0, true}, {"fetch", "team/project", "", "", -1, true}, {"push", "team/project", "", "", 14, true},
 		{"request", "", "", "", 0, false}, {"rpc", "", "", "", 0, false}, {"whoami", "team/project", "", "", 0, false}, {"whoami", "", "", "", 1, false}, {"fetch", "team/../project", "", "", -1, false}, {"push", "team/project", "/members", "", 0, false}, {"repository_activity", "team/project", "/members", "", 0, false}, {"discover_fetch", "team/project", "", "unconsumed", 0, false},
 	} {
