@@ -8,7 +8,7 @@ import (
 func TestBuildRunStatusFromNativeFacts(t *testing.T) {
 	now := time.Date(2026, 12, 23, 8, 0, 0, 0, time.UTC)
 	statuses := []rawStatus{
-		{Key: "todo", Name: "待办", Category: "todo"},
+		{Key: "todo", Name: "待办", Category: "unstarted"},
 		{Key: "flow_dev", Name: "开发中", Category: "started"},
 		{Key: "done", Name: "已完成", Category: "done"},
 	}
@@ -60,6 +60,8 @@ func TestBuildRunStatusFromNativeFacts(t *testing.T) {
 			// Run 3: root finished, leftover child, but an earlier attempt failed first.
 			issue("retried-root", "", "done"),
 			issue("retried-child", "retried-root", "todo"),
+			// Untouched backlog issue: not a pipeline run yet.
+			issue("backlog-root", "", "todo"),
 		},
 		Tasks: []rawTask{
 			task("failed-child", "failed", 3),
@@ -102,5 +104,11 @@ func TestBuildRunStatusFromNativeFacts(t *testing.T) {
 	}
 	if retried.RetryLimitExceeded {
 		t.Fatalf("retried-root retry_limit_exceeded = true, want false after a later successful attempt")
+	}
+	if _, ok := byID["backlog-root"]; ok {
+		t.Fatalf("backlog-root should not be projected as a run")
+	}
+	if len(snapshot.Runs) != 3 {
+		t.Fatalf("runs = %d, want 3", len(snapshot.Runs))
 	}
 }

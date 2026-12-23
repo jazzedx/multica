@@ -1075,6 +1075,10 @@ func Build(_ string, data rawData, opts Options) *Snapshot {
 			rec.nodeIDs = append(rec.nodeIDs, id)
 			queue = append(queue, childrenByParent[id]...)
 		}
+		if len(rec.nodeIDs) == 1 && statusCategory(root.Status) == "unstarted" && len(tasksByIssue[root.ID]) == 0 {
+			// An untouched issue sitting in 待办 is not a pipeline run yet.
+			continue
+		}
 		if len(rec.nodeIDs) > 0 {
 			runRecords = append(runRecords, rec)
 		}
