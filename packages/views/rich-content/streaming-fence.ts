@@ -38,7 +38,13 @@ const PARTIAL_MARKER_LINE_RE = /^(`{1,2}|~{1,2})$/;
 const CONTAINER_PREFIX_RE = /^(?:[ \t]*>[ \t]?|[ \t]*(?:[-*+]|\d+[.)])[ \t]+)*[ \t]*/;
 const CONTAINER_PREFIX_ONLY_RE = /^(?:[ \t]*>[ \t]?|[ \t]*(?:[-*+]|\d+[.)])[ \t]+)*[ \t]*$/;
 
-const RICH_FENCE_LANGUAGES = ["html", "mermaid"] as const;
+// Allow the display name "Mermaid" in Markdown. Keep HTML preview opt-in
+// via the exact lowercase token and preserve other code language labels.
+export function parseRichFenceLanguage(language: string | null | undefined) {
+  if (language === "html") return "html";
+  if (language?.toLowerCase() === "mermaid") return "mermaid";
+  return undefined;
+}
 
 function isCodeNode(node: RootContent | Root): node is Code {
   return node.type === "code";
@@ -130,13 +136,13 @@ function isPendingRichInfoString(info: string): boolean {
   if (firstSpace === -1) {
     // Still typing the language token: hold back only while it remains a
     // prefix of a rich language (`h`, `ht`, `htm`, `html`, `m`, ..., `mermaid`).
-    return RICH_FENCE_LANGUAGES.some((lang) => lang.startsWith(info));
+    return "html".startsWith(info) || "mermaid".startsWith(info.toLowerCase());
   }
   // Language token finished, still typing the info string (e.g. `title="..."`)
   // before the line break. Hold back only for actual rich languages so ordinary
   // code fences (`ts`, `python`, `htmlbars`, `html-template`) stream immediately.
   const token = info.slice(0, firstSpace);
-  return (RICH_FENCE_LANGUAGES as readonly string[]).includes(token);
+  return parseRichFenceLanguage(token) !== undefined;
 }
 
 /**
@@ -288,7 +294,7 @@ export function hasUnclosedRichFence(source: string): boolean {
   const codes: Code[] = [];
   collectCodeNodes(tree, codes);
   for (const node of codes) {
-    if (!(RICH_FENCE_LANGUAGES as readonly string[]).includes(node.lang ?? "")) {
+    if (!parseRichFenceLanguage(node.lang)) {
       continue;
     }
     if (!isFencedCodeClosed(source, node)) return true;

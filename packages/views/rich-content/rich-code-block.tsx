@@ -45,6 +45,7 @@ import {
   reservedHtmlBlockHeightPx,
 } from "../editor/html-block-preview";
 import { highlightCodeHtml } from "../editor/syntax-highlight";
+import { parseRichFenceLanguage } from "./streaming-fence";
 import { LazyRichBlock } from "./lazy-rich-block";
 
 /**
@@ -63,7 +64,8 @@ export function extractFenceLanguage(
   className: string | undefined,
 ): string | undefined {
   if (!className) return undefined;
-  return /(?:^|\s)language-([^\s]+)/.exec(className)?.[1];
+  const language = /(?:^|\s)language-([^\s]+)/.exec(className)?.[1];
+  return parseRichFenceLanguage(language) ?? language;
 }
 
 export function isRichFenceLanguage(

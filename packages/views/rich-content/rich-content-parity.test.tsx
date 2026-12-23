@@ -241,12 +241,12 @@ describe("Mermaid parity across the five surfaces", () => {
     await expectMermaidRendered(container);
   });
 
-  it("renders a diagram in a Chat user message", async () => {
+  it.each(["mermaid", "Mermaid", "MERMAID"])("renders a %s diagram in a Chat user message", async (language) => {
     const client = makeClient();
     const { container } = render(
       withClient(
         <ChatMessageList
-          messages={[userMessage(MERMAID_FIXTURE)] as never}
+          messages={[userMessage(MERMAID_FIXTURE.replace("mermaid", language))] as never}
           pendingTask={null}
           availability={undefined}
         />,
@@ -409,7 +409,7 @@ describe("streaming fence gate in Chat", () => {
 
   it("upgrades the same DynamicBlock frame in place once the closing fence arrives", async () => {
     const client = makeClient();
-    seedTimeline(client, "```mermaid\nflowchart LR\n  A --> B\n");
+    seedTimeline(client, "```Mermaid\nflowchart LR\n  A --> B\n");
     const { container, rerender } = render(
       withClient(
         <ChatMessageList
@@ -427,7 +427,7 @@ describe("streaming fence gate in Chat", () => {
     expect(mermaidRenderMock).not.toHaveBeenCalled();
 
     // Closing fence streams in.
-    seedTimeline(client, "```mermaid\nflowchart LR\n  A --> B\n```");
+    seedTimeline(client, "```Mermaid\nflowchart LR\n  A --> B\n```");
     rerender(
       withClient(
         <ChatMessageList

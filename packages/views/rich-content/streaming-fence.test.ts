@@ -181,6 +181,8 @@ describe("trimTrailingPendingFenceOpener", () => {
       '```html title="Weekly p95',
       "```m",
       "```merm",
+      "```MerM",
+      '```MERMAID title="Arch',
       "```mermaid",
       '```mermaid title="Arch',
     ]) {
@@ -202,6 +204,8 @@ describe("trimTrailingPendingFenceOpener", () => {
       "Intro\n\n```htmlbars",
       "Intro\n\n```html-template",
       "Intro\n\n```mermaidx",
+      "Intro\n\n```Mermaid-example",
+      "Intro\n\n```HTML",
     ]) {
       expect(trimTrailingPendingFenceOpener(src), src).toBe(src);
     }
@@ -267,6 +271,8 @@ describe("hasUnclosedRichFence", () => {
   it("detects unclosed html and mermaid fences while ignoring closed, ordinary, or plain text", () => {
     expect(hasUnclosedRichFence('```html title="Chart"\n<div>partial')).toBe(true);
     expect(hasUnclosedRichFence("```mermaid\nflowchart LR\n  A --> B")).toBe(true);
+    expect(hasUnclosedRichFence("```Mermaid\nflowchart LR\n  A --> B")).toBe(true);
+    expect(hasUnclosedRichFence("```MERMAID\nflowchart LR\n  A --> B\n```")).toBe(false);
     expect(hasUnclosedRichFence("> ```html\n> <div>quoted partial")).toBe(true);
     expect(hasUnclosedRichFence("```html\n<div>done</div>\n```")).toBe(false);
     expect(hasUnclosedRichFence("```ts\nconst x = 1;")).toBe(false);
