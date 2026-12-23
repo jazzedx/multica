@@ -17,7 +17,7 @@ import { TaskBoardToolbar } from "./task-board-toolbar";
 import { TaskKpiStrip } from "./task-kpi-strip";
 import { TaskStatsPanel } from "./task-stats-panel";
 import { TaskStatsTrendChart } from "./task-stats-trend-chart";
-import { buildDeliveryTrendBuckets } from "./task-stats-data";
+import { buildTaskTrendBuckets } from "./task-stats-data";
 import { useBoardDay } from "../use-board-day";
 import { TaskDetailDrawer } from "./task-detail-drawer";
 import type { TaskBoardEntry } from "./task-board-data";
@@ -72,7 +72,7 @@ export function TaskBoardView({
   );
   const trendDays = windowHours === 168 ? 7 : 30;
   const trendBuckets = useMemo(
-    () => (index ? buildDeliveryTrendBuckets(index, trendDays, scopedTasks, calendar.date) : []),
+    () => (index ? buildTaskTrendBuckets(index, trendDays, scopedTasks, calendar.date) : []),
     [calendar, index, scopedTasks, trendDays],
   );
 

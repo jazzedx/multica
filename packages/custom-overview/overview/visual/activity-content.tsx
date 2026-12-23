@@ -11,7 +11,6 @@ import type { GraphActor, GraphEvent, GraphTask } from "../../graph-data";
 import type { GraphIndex } from "./activity-series";
 import { ink } from "./overview-series";
 import { PlotPager } from "./plot-controls";
-import { Playback, usePlayback } from "./playback";
 
 export type SceneData = {
   index: GraphIndex;
@@ -234,29 +233,6 @@ export function LensDetails({
       {extras && <div className="viz-lens-extras">{extras}</div>}
     </>,
     target,
-  );
-}
-
-export function ActivityPlayback({
-  state,
-  events,
-  timeZone,
-  onStart,
-}: {
-  state: ReturnType<typeof usePlayback>;
-  events: GraphEvent[];
-  timeZone: string;
-  onStart?: () => void;
-}) {
-  const { t } = useT("overview");
-  const { stamp } = useActivityText(timeZone);
-  return (
-    <Playback
-      state={state}
-      label={t(($) => $.viz_replay)}
-      stepTitle={(i) => stamp(events[i]!.at)}
-      onStart={onStart}
-    />
   );
 }
 

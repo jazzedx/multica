@@ -2,9 +2,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
-import { I18nProvider, createI18n } from "@multica/core/i18n/react";
+import { I18nProvider } from "@multica/core/i18n/react";
 import { NavigationProvider, type NavigationAdapter } from "@multica/views/navigation";
 import type { BoardGraph } from "../../graph-data";
 import { indexGraph } from "./activity-series";
@@ -42,8 +42,8 @@ const graph: BoardGraph = {
   ],
   teams: [],
   tasks: [
-    { id: "t1", identifier: "ACME-1", title: "Ship it", status: "todo" },
-    { id: "t2", identifier: "ACME-2", title: "Check it", status: "done" },
+    { id: "t1", identifier: "ACME-1", title: "Ship it", status: "todo", statusCategory: "started" },
+    { id: "t2", identifier: "ACME-2", title: "Check it", status: "done", statusCategory: "done" },
   ],
   events: [
     { at: now - 5 * DAY, kind: "created", issue: "t1", from: "m1" },
@@ -111,16 +111,27 @@ function renderPlot() {
 const aside = () => document.querySelector<HTMLElement>(".viz-aside")!;
 const feedCount = () => aside().querySelector(".viz-events .viz-note")?.textContent;
 
-it("names nodes by kind, name and event count, with the noun of their title", () => {
+it("names nodes by kind, name and the tasks they took part in", () => {
   renderPlot();
-  const builder = screen.getByRole("button", { name: "Agent · Builder · 3 events" });
-  expect(builder.getAttribute("title")).toBe("Agent · Builder · Events 3");
-  expect(screen.getByRole("button", { name: "Member · Owner · 3 events" })).toBeTruthy();
-  // English picks the singular for one.
-  const i18n = createI18n("en", resources);
-  expect(i18n.t(($) => $.viz_node_label, { ns: "overview", kind: "Agent", name: "Solo", count: 1 })).toBe(
-    "Agent · Solo · 1 event",
-  );
+  const builder = screen.getByRole("button", { name: "Agent · Builder · 2 participated" });
+  expect(builder.getAttribute("title")).toBe("Agent · Builder · 2 participated");
+  expect(screen.getByRole("button", { name: "Member · Owner · 2 participated" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Agent · Reviewer · 1 participated" })).toBeTruthy();
+  // The number on each node is its distinct task count.
+  expect(builder.querySelector("b")?.textContent).toBe("2");
+});
+
+it("leads with task counts and counts each lens in tasks", () => {
+  renderPlot();
+  const view = screen.getByRole("group", { name: "View" });
+  const lenses = within(view)
+    .getAllByRole("button")
+    .map((button) => button.textContent);
+  expect(lenses).toEqual(["All 2", "Assignments 1", "Agent handoffs 1"]);
+  const stats = document.querySelector(".viz-lens-stats");
+  expect(stats?.textContent).toContain("Tasks2");
+  expect(stats?.textContent).toContain("Completed tasks1");
+  expect(stats?.textContent).toContain("Participants3");
 });
 
 it("traces a hovered or focused node on the chart without changing the side panel", () => {
@@ -146,6 +157,7 @@ it("moves the side panel to a node only on click", () => {
   expect(reviewer.getAttribute("aria-pressed")).toBe("true");
   const profile = aside().querySelector(".viz-profile");
   expect(profile?.textContent).toContain("Reviewer");
+  expect(profile?.textContent).toContain("0 owned · 1 participated · 2 collaborators · Runs 1");
   expect(feedCount()).toBe("3");
   // Hovering another node while one is pinned leaves the panel on the pin.
   const owner = screen.getByRole("button", { name: /· Owner ·/ });
@@ -170,4 +182,11 @@ it("draws the hub's wires with arrowheads and fades the others by default", () =
     Number(w.style.opacity),
   );
   expect(traced).toEqual([0.055, 0.82, 0.82]);
+});
+
+it("has no event replay bar", () => {
+  renderPlot();
+  expect(document.querySelector(".viz-playback")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Play" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Next step" })).toBeNull();
 });

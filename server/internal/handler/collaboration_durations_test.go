@@ -248,3 +248,51 @@ func TestCollaborationIssueStagesReasonsNeverOverlap(t *testing.T) {
 		})
 	}
 }
+
+func TestCollaborationIssueCompletedAt(t *testing.T) {
+	ctx := t.Context()
+	resolver := issuestatus.NewResolver(parseUUID("00000000-0000-4000-8000-000000000001"))
+	at := func(day, hour int) pgtype.Timestamptz {
+		return pgtype.Timestamptz{Time: time.Date(2026, 12, day, hour, 0, 0, 0, time.UTC), Valid: true}
+	}
+	move := func(from, to string, when pgtype.Timestamptz) db.ListStatusMovesByIssuesRow {
+		return db.ListStatusMovesByIssuesRow{FromStatus: from, ToStatus: to, CreatedAt: when}
+	}
+
+	if got := collaborationIssueCompletedAt(ctx, nil, resolver, nil); got != nil {
+		t.Fatalf("completed at = %q, want nil for an issue with no recorded moves", *got)
+	}
+
+	// A done move is the completion; a later cancel is not.
+	got := collaborationIssueCompletedAt(ctx, nil, resolver, []db.ListStatusMovesByIssuesRow{
+		move(issuestatus.InProgress, issuestatus.Done, at(10, 9)),
+		move(issuestatus.Done, issuestatus.Cancelled, at(11, 9)),
+	})
+	if got == nil || *got != "2026-12-10T09:00:00Z" {
+		t.Fatalf("completed at = %v, want 2026-12-10T09:00:00Z", got)
+	}
+
+	// Reopened and finished again: the last entry into a done status wins.
+	got = collaborationIssueCompletedAt(ctx, nil, resolver, []db.ListStatusMovesByIssuesRow{
+		move(issuestatus.InProgress, issuestatus.Done, at(10, 9)),
+		move(issuestatus.Done, issuestatus.InProgress, at(11, 9)),
+		move(issuestatus.InProgress, issuestatus.Done, at(12, 15)),
+	})
+	if got == nil || *got != "2026-12-12T15:00:00Z" {
+		t.Fatalf("completed at = %v, want 2026-12-12T15:00:00Z", got)
+	}
+
+	// Cancelled without ever finishing, and a reopened issue not finished again.
+	if got := collaborationIssueCompletedAt(ctx, nil, resolver, []db.ListStatusMovesByIssuesRow{
+		move(issuestatus.Todo, issuestatus.Cancelled, at(10, 9)),
+	}); got != nil {
+		t.Fatalf("completed at = %q, want nil for a cancelled issue", *got)
+	}
+	got = collaborationIssueCompletedAt(ctx, nil, resolver, []db.ListStatusMovesByIssuesRow{
+		move(issuestatus.InProgress, issuestatus.Done, at(10, 9)),
+		move(issuestatus.Done, issuestatus.InProgress, at(11, 9)),
+	})
+	if got == nil || *got != "2026-12-10T09:00:00Z" {
+		t.Fatalf("completed at = %v, want the last done move 2026-12-10T09:00:00Z", got)
+	}
+}

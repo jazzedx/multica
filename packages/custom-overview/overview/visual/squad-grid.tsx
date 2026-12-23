@@ -11,7 +11,7 @@ import {
   type Period,
   type Selection,
   type seatsFor,
-  type runMatrix,
+  type taskMatrix,
 } from "./squad-series";
 
 export function periodLabel(period: Period) {
@@ -31,7 +31,7 @@ type Props = {
   rows?: number;
   seats: ReturnType<typeof seatsFor>;
   periods: Period[];
-  matrix: ReturnType<typeof runMatrix>;
+  matrix: ReturnType<typeof taskMatrix>;
   active: Selection | null;
   pinned: Selection | null;
   choose: (point: Selection) => void;
@@ -123,7 +123,7 @@ export function SquadGrid({ width, height, rows, seats, periods, matrix, active,
     <div className="viz-surface-grid" style={{ height: total }}>
       {seats.map(({ actor, leader, member }, i) => {
         const cell = { actor: actor.id };
-        const sum = matrix.rows.get(actor.id)?.reduce((a, n) => a + n, 0) ?? 0;
+        const sum = matrix.totals.get(actor.id) ?? 0;
         const name = actorName(actor);
         const note = leader ? t(($) => $.leader) : member ? "" : t(($) => $.viz_outside);
         return (
@@ -131,7 +131,7 @@ export function SquadGrid({ width, height, rows, seats, periods, matrix, active,
             key={actor.id}
             type="button"
             className="viz-seat"
-            title={[name, note, metric + " " + sum].filter(Boolean).join(" · ")}
+            title={[name, note, t(($) => $.viz_cell_tip, { count: sum })].filter(Boolean).join(" · ")}
             aria-label={name}
             aria-pressed={sameSeat(pinned, cell)}
             style={
@@ -191,7 +191,11 @@ export function SquadGrid({ width, height, rows, seats, periods, matrix, active,
                 const chosen = sameSeat(active, cell);
                 const x = labelWidth + column * cellWidth + gap / 2;
                 const h = Math.max(2, (rise * n) / matrix.peak);
-                const title = [actorName(actor), periodLabel(period), metric + " " + n].join(" · ");
+                const title = [
+                  actorName(actor),
+                  periodLabel(period),
+                  t(($) => $.viz_cell_tip, { count: n }),
+                ].join(" · ");
                 const here = { row, column };
                 const labelled = labelAll || chosen || (!active && n === matrix.peak);
                 return (

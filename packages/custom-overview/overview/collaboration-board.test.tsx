@@ -246,7 +246,7 @@ describe("CollaborationBoard shell", () => {
     const all = within(lenses).getByRole("button", { name: /All/ });
     const assigned = within(lenses).getByRole("button", { name: /Assignments/ });
     const handoffs = within(lenses).getByRole("button", { name: /Agent handoffs/ });
-    expect(all.textContent).toContain("5");
+    expect(all.textContent).toContain("2");
     expect(assigned.textContent).toContain("1");
     expect(handoffs.textContent).toContain("1");
     expect(all.getAttribute("aria-pressed")).toBe("true");
@@ -256,7 +256,7 @@ describe("CollaborationBoard shell", () => {
     expect(handoffs.getAttribute("aria-pressed")).toBe("true");
     expect(all.getAttribute("aria-pressed")).toBe("false");
     // The lens counts do not follow the lens.
-    expect(all.textContent).toContain("5");
+    expect(all.textContent).toContain("2");
     await waitFor(() => expect(stat(frame, "Links")).toBe("1"));
   });
 

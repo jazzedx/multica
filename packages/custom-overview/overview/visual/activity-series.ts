@@ -27,6 +27,10 @@ export function eventIds(e: GraphEvent) {
 export function isRun(e: GraphEvent) {
   return e.kind === "run" || e.kind === "delegated";
 }
+/** Distinct tasks an event stream touches. */
+export function distinctTasks(events: GraphEvent[]) {
+  return new Set(events.map((e) => e.issue)).size;
+}
 export function activitySummary(events: GraphEvent[]) {
   const people = new Set<string>();
   const tasks = new Set<string>();
@@ -58,22 +62,42 @@ export function activityWindow(index: GraphIndex, start: number | null, project:
 export function taskMatches(item: GraphTask, q: string) {
   return !q || (item.identifier + " " + item.title).toLowerCase().includes(q.trim().toLowerCase());
 }
-type Stats = { actor: GraphActor; links: number; events: number; runs: number; partners: Set<string> };
+type Stats = {
+  actor: GraphActor;
+  links: number;
+  events: number;
+  runs: number;
+  partners: Set<string>;
+  taskIds: Set<string>;
+  tasks: number;
+};
 type Pair = { source: string; target: string; count: number; newest: GraphEvent };
 export function networkStats(index: GraphIndex, events: GraphEvent[]) {
   const activity = new Map<string, Stats>();
   const pairs = new Map<string, Pair>();
   for (const actor of index.actors.values()) {
-    activity.set(actor.id, { actor, links: 0, events: 0, runs: 0, partners: new Set() });
+    activity.set(actor.id, {
+      actor,
+      links: 0,
+      events: 0,
+      runs: 0,
+      partners: new Set(),
+      taskIds: new Set(),
+      tasks: 0,
+    });
   }
   for (const event of events) {
     const { from, to } = event;
     const source = from ? activity.get(from) : null;
     const target = to ? activity.get(to) : null;
-    if (source) source.events++;
+    if (source) {
+      source.events++;
+      source.taskIds.add(event.issue);
+    }
     if (target) {
       if (target !== source) target.events++;
       if (isRun(event)) target.runs++;
+      target.taskIds.add(event.issue);
     }
     if (!from || !to || !target || !source || from === to) continue;
     source.links++;
@@ -87,6 +111,7 @@ export function networkStats(index: GraphIndex, events: GraphEvent[]) {
       existing.newest = event;
     } else pairs.set(key, { source: from, target: to, count: 1, newest: event });
   }
+  for (const stats of activity.values()) stats.tasks = stats.taskIds.size;
   const ranked = Array.from(activity.values()).sort(
     (a, b) => b.links - a.links || b.events - a.events || a.actor.id.localeCompare(b.actor.id),
   );

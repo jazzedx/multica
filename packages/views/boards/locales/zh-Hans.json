@@ -225,12 +225,11 @@
         "requester": "请求人"
       },
       "duration_pager_label": "需求时长分析分页",
-      "trend_title": "运行趋势",
-      "trend_cap": "所选时段内每日运行次数 · 完成 / 失败",
-      "trend_cap_all": "最近 {{days}} 天每日运行次数（不是全部历史）· 完成 / 失败",
-      "trend_day_tip": "完成 {{completed}} 次运行 · 失败 {{failed}} 次运行",
+      "trend_title": "任务趋势",
+      "trend_cap": "所选时段内每日完成 / 新建任务数 · 按完成时间与创建时间统计",
+      "trend_cap_all": "最近 {{days}} 天每日完成 / 新建任务数（不是全部历史）· 按完成时间与创建时间统计",
+      "trend_day_tip": "任务：完成 {{completed}} · 新建 {{created}}",
       "legend_completed": "完成",
-      "legend_failed": "失败",
       "duration_title": {
         "req": "需求时长分析",
         "squad": "需求时长分析 · 按承接组",
@@ -316,7 +315,8 @@
       "stage_in_progress_hint": "当前工序按「进入至今」计时并标注「进行中」；未到达的后续工序不显示、不预估。",
       "value_above_avg": "高于该列平均值",
       "value_below_avg": "低于该列平均值",
-      "legend_total": "合计"
+      "legend_created": "新建",
+      "trend_empty": "所选时段内没有完成或新建的任务"
     },
     "review": {
       "title": "审核",

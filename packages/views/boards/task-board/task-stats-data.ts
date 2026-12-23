@@ -9,10 +9,10 @@ import type { useBoardsT } from "../i18n";
 
 export type StatsGroup = "req" | "squad" | "iter" | "requester";
 
-export type DeliveryDayBucket = {
+export type TaskDayBucket = {
   date: string;
+  created: number;
   completed: number;
-  failed: number;
 };
 
 export type DurationSegments = {
@@ -77,34 +77,36 @@ export function segmentsForRow(
   return { agentMs, humanMs: 0, runtimeMs, queueMs };
 }
 
-export function buildDeliveryTrendBuckets(
+export function buildTaskTrendBuckets(
   index: CollaborationIndex,
   days = 7,
   rows?: readonly TaskRow[],
   date: (instant: number) => string = (instant) => dayKey(new Date(instant).toISOString()),
-): DeliveryDayBucket[] {
+): TaskDayBucket[] {
   const until = Date.parse(index.snapshot.generated_at);
   const end = date(until);
   // window_hours 0 is the whole history: every bucket in the requested range
-  // is drawn, and runs from any day count.
+  // is drawn, and tasks from any day count.
   const allTime = index.snapshot.window_hours === 0;
   const start = allTime ? -Infinity : until - index.snapshot.window_hours * 3_600_000;
   const first = allTime ? "" : date(start);
-  const buckets: DeliveryDayBucket[] = [];
+  const buckets: TaskDayBucket[] = [];
   for (let i = days - 1; i >= 0; i--) {
     const day = shiftCalendarDay(end, -i);
-    if (!first || day >= first) buckets.push({ date: day, completed: 0, failed: 0 });
+    if (!first || day >= first) buckets.push({ date: day, created: 0, completed: 0 });
   }
   const byDate = new Map(buckets.map((b) => [b.date, b]));
-  const runs = rows ? rows.flatMap((row) => row.runs) : index.snapshot.runs;
-  for (const run of runs) {
-    if (run.is_leader_task || run.restricted || !run.completed_at) continue;
-    const when = Date.parse(run.completed_at);
-    if (!Number.isFinite(when) || when < start || when > until) continue;
+  const issues = rows ? rows.map((row) => row.issue) : buildTaskRows(index).map((row) => row.issue);
+  const count = (iso: string | null | undefined, field: "created" | "completed") => {
+    if (!iso) return;
+    const when = Date.parse(iso);
+    if (!Number.isFinite(when) || when < start || when > until) return;
     const bucket = byDate.get(date(when));
-    if (!bucket) continue;
-    if (run.status === "failed") bucket.failed += 1;
-    else if (run.status === "completed" || run.status === "succeeded") bucket.completed += 1;
+    if (bucket) bucket[field] += 1;
+  };
+  for (const issue of issues) {
+    count(issue.created_at, "created");
+    count(issue.completed_at, "completed");
   }
   return buckets;
 }

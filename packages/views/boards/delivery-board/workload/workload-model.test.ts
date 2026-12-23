@@ -15,6 +15,8 @@ import {
   workloadSnapshot,
   workloadCodeNote,
   workloadCodeVisible,
+  workloadCompletedHint,
+  workloadCreatedHint,
   reportedCost,
   referenceCost,
   workloadCostEstimates,
@@ -612,5 +614,26 @@ describe("trend chart axes", () => {
     );
     expect(chart.data.map((row) => row.date)).toEqual(["2026-12-21T00:00", "2026-12-21T01:00"]);
     expect(chart.peak).toBe(3);
+  });
+});
+
+describe("workload period hints", () => {
+  it("says created tasks are counted by creation time alongside how many are done", () => {
+    expect(workloadCreatedHint("Counted by creation time", "New and done", { issues_done: 4 })).toBe(
+      "Counted by creation time · New and done 4",
+    );
+  });
+
+  it("says completed tasks are counted by completion time and names carried tasks only when there are any", () => {
+    const carried = (total: number) => `${total} created earlier`;
+    expect(workloadCompletedHint("Counted by completion time", {}, carried)).toBe(
+      "Counted by completion time",
+    );
+    expect(
+      workloadCompletedHint("Counted by completion time", { issues_carried: 0 }, carried),
+    ).toBe("Counted by completion time");
+    expect(
+      workloadCompletedHint("Counted by completion time", { issues_carried: 3 }, carried),
+    ).toBe("Counted by completion time · 3 created earlier");
   });
 });

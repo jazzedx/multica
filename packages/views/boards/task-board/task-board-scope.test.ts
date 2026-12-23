@@ -6,7 +6,7 @@ import { buildTaskRows, indexCollaboration } from "../boards-model";
 import { boardCalendar } from "../board-calendar";
 import { filterWorkflowRows, workflowScopeFromParam, workflowScopeToParam } from "./task-board-scope";
 import { buildFlowMetrics, isOpenTask, isStaleTask } from "./task-flow-stats";
-import { buildDeliveryTrendBuckets } from "./task-stats-data";
+import { buildTaskTrendBuckets } from "./task-stats-data";
 
 const now = "2026-12-15T16:30:00Z";
 const workflows: IssueWorkflow[] = ["first", "second"].map((id, i) => ({
@@ -50,7 +50,8 @@ function board() {
       status,
       status_category,
       project_id,
-      created_at: "2026-12-01T12:00:00Z",
+      created_at: "2026-12-15T13:00:00Z",
+      completed_at: id === "c" ? "2026-12-15T16:10:00Z" : null,
       updated_at: "2026-12-10T12:00:00Z",
     })),
     runs: ["completed", "failed", "cancelled", "unknown", "completed"].map((status, i) => ({
@@ -92,10 +93,10 @@ describe("workflow activity scope", () => {
     const metrics = buildFlowMetrics(index, scope, workflows, now, filtered);
     expect(metrics.map((row) => row.wip)).toEqual([0, 1, 0]);
     expect(metrics[2]?.doneCount).toBe(1);
-    const days = buildDeliveryTrendBuckets(index, 7, filtered, boardCalendar("Asia/Shanghai").date);
+    const days = buildTaskTrendBuckets(index, 7, filtered, boardCalendar("Asia/Shanghai").date);
     expect(days).toEqual([
-      { date: "2026-12-15", completed: 0, failed: 1 },
-      { date: "2026-12-16", completed: 1, failed: 0 },
+      { date: "2026-12-15", created: 2, completed: 0 },
+      { date: "2026-12-16", created: 0, completed: 1 },
     ]);
   });
 });

@@ -4,46 +4,40 @@ import { Crown, Pin, Users, X } from "@multica/ui/icons";
 import { useT } from "@multica/views/i18n";
 import type { GraphTeam } from "../../graph-data";
 import {
-  ActivityPlayback,
   EventFeed,
   LensDetails,
   LensStrip,
   TaskJump,
   useActorText,
-  type Lens,
   type PlotProps,
   type SceneData,
 } from "./activity-content";
-import { activitySummary, assignedOrHandled, isRun, teamRecords } from "./activity-series";
-import { usePlayback } from "./playback";
+import { assignedOrHandled, includeEvent, teamRecords } from "./activity-series";
 import { PlotButton, PlotFrame, usePlotSize } from "@multica/views/common/plot-frame";
 import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
 import { PlotPager } from "./plot-controls";
 import {
-  cellEvents,
-  runMatrix,
+  cellTasks,
   sameSeat,
   seatsFor,
   seatsPerPage,
   squadCalendar,
+  taskMatrix,
   teamSummary,
   type Selection,
 } from "./squad-series";
 import { SquadGrid, periodLabel } from "./squad-grid";
 
-type SquadLens = "runs" | "handoffs";
 type SquadScene = PlotProps & { onSquadChange: (id: string) => void };
 export function SquadsPlot({ toolbar, resetKey, ...data }: SquadScene) {
   const { index, events, focusedSquad, onSquadChange } = data;
   const { t } = useT("overview");
   const name = useActorText();
-  const [handoffs, setHandoffs] = useState(false);
-  const metric = handoffs ? "delegations" : "runs";
-  // The picker is ranked by the metric of the active lens.
-  const teams = useMemo(() => teamSummary(index, events, metric), [index, events, metric]);
-  // The squad on screen is held by id, so re-ranking the picker (a lens,
-  // range or project change) never swaps it for whichever squad now ranks
-  // first. Only a squad that left the data falls back to the first one.
+  // The picker ranks squads by the tasks they took on.
+  const teams = useMemo(() => teamSummary(index, events), [index, events]);
+  // The squad on screen is held by id, so re-ranking the picker (a range or
+  // project change) never swaps it for whichever squad now ranks first. Only
+  // a squad that left the data falls back to the first one.
   const [shownSquad, setShownSquad] = useState<string>();
   const wanted = focusedSquad ?? shownSquad;
   const active = wanted ? teams.findIndex((s) => s.team.id === wanted) : -1;
@@ -54,21 +48,12 @@ export function SquadsPlot({ toolbar, resetKey, ...data }: SquadScene) {
   // Before the first measure, assume a full row rather than flash a single card.
   const perPage = width ? Math.max(1, Math.min(6, Math.floor((width - 100) / 160))) : 6;
   const pages = Math.ceil(teams.length / perPage);
-  // Turning a picker page only browses; the selection changes on a click. A
-  // page of its own is dropped when the ranking changes, so the picker opens
-  // on the selected squad again.
-  const [browse, setBrowse] = useState<{ page: number; metric: string } | null>(null);
-  const page = Math.min(
-    pages - 1,
-    browse && browse.metric === metric ? browse.page : Math.floor(selected / perPage),
-  );
-  const peak = teams.reduce((best, row) => Math.max(best, row[metric]), 1);
+  // Turning a picker page only browses; the selection changes on a click.
+  const [browse, setBrowse] = useState<number | null>(null);
+  const page = Math.min(pages - 1, browse ?? Math.floor(selected / perPage));
+  const peak = teams.reduce((best, row) => Math.max(best, row.tasks), 1);
   const team = teams[selected]?.team;
-  // The lens counts are the selected squad's, the same numbers its card shows.
-  const lenses: Lens<SquadLens>[] = [
-    { id: "runs", label: t(($) => $.viz_runs), count: teams[selected]?.runs ?? 0 },
-    { id: "handoffs", label: t(($) => $.viz_handoff), count: teams[selected]?.delegations ?? 0 },
-  ];
+  const stats = teams[selected];
   const [strip, setStrip] = useState<HTMLDivElement | null>(null);
   return (
     <PlotFrame
@@ -89,7 +74,7 @@ export function SquadsPlot({ toolbar, resetKey, ...data }: SquadScene) {
         {teams.slice(page * perPage, (page + 1) * perPage).map((item) => {
           const a = index.actors.get(item.team.id);
           const label = name(a);
-          const count = item[metric];
+          const count = item.tasks;
           return (
             <button
               type="button"
@@ -111,21 +96,16 @@ export function SquadsPlot({ toolbar, resetKey, ...data }: SquadScene) {
             </button>
           );
         })}
-        <PlotPager page={page} total={pages} onPage={(p) => setBrowse({ page: p, metric })} />
+        <PlotPager page={page} total={pages} onPage={setBrowse} />
       </div>
-      {team ? (
+      {team && stats ? (
         <>
-          <LensStrip
-            slot={setStrip}
-            lenses={lenses}
-            value={handoffs ? "handoffs" : "runs"}
-            onChange={(next) => setHandoffs(next === "handoffs")}
-          />
+          <LensStrip slot={setStrip} />
           <SquadActivity
-            key={[resetKey, team.id, handoffs].join("/")}
+            key={[resetKey, team.id].join("/")}
             {...data}
             team={team}
-            handoffs={handoffs}
+            stats={stats}
             strip={strip}
           />
         </>
@@ -146,11 +126,11 @@ function SquadActivity({
   tasks,
   events,
   team,
-  handoffs,
+  stats,
   strip,
 }: SceneData & {
   team: GraphTeam;
-  handoffs: boolean;
+  stats: { tasks: number; completed: number; members: number };
   strip: HTMLElement | null;
 }) {
   const { t } = useT("overview");
@@ -163,57 +143,52 @@ function SquadActivity({
   const [pagerSlot, setPagerSlot] = useState<HTMLDivElement | null>(null);
   const { ref, width, height, fixed } = useGridBox();
   const records = useMemo(() => teamRecords(team.id, events), [events, team]);
-  const stream = useMemo(
-    () => (handoffs ? records.stream.filter((e) => e.kind === "delegated") : records.stream),
-    [records, handoffs],
-  );
-  const play = usePlayback(stream.length, 950);
-  const current = play.index == null ? null : stream[play.index];
-  const shown = useMemo(
-    () => (play.index === null ? stream : stream.slice(0, play.index + 1)),
-    [play.index, stream],
-  );
+  const stream = records.stream;
   const compact = width < 480;
   const columns = Math.min(28, Math.max(5, Math.floor((width - (compact ? 100 : 150)) / 30)));
   const grid = useMemo(
     () => squadCalendar(stream, timeZone, startDate, today, columns),
     [stream, timeZone, startDate, today, columns],
   );
-  const seats = useMemo(() => seatsFor(index, team, records.stream), [team, records, index]);
-  const matrix = useMemo(() => runMatrix(shown, grid), [shown, grid]);
-  const summary = useMemo(() => activitySummary(shown), [shown]);
+  const seats = useMemo(() => seatsFor(index, team, stream), [team, stream, index]);
+  const matrix = useMemo(() => taskMatrix(stream, grid), [stream, grid]);
   // With a fixed-height chart area the rows per page follow its height; a
   // content-sized chart keeps a fixed number of rows.
   const perPage = seatsPerPage(height, compact, fixed);
   const pinned = selection && (selection.column == null || selection.span === grid.span) ? selection : null;
   const pages = Math.max(1, Math.ceil(seats.length / perPage));
-  const focus = useMemo(
-    () =>
-      current && isRun(current) && current.to ? { actor: current.to, column: grid.buckets.get(current) } : null,
-    [current, grid],
-  );
-  // Hover only emphasises the chart; the side panel follows a click (or the playback).
-  const follow = pinned ?? focus;
+  // Hover only emphasises the chart; the side panel follows a click.
+  const follow = pinned;
   const cursor = follow ? seats.findIndex((entry) => entry.actor.id === follow.actor) : -1;
   const page = cursor < 0 ? Math.min(seatPage, pages - 1) : Math.floor(cursor / perPage);
   const visible = seats.slice(page * perPage, (page + 1) * perPage);
-  const active = pinned ?? hover ?? focus;
-  const metric = handoffs ? t(($) => $.viz_handoff) : t(($) => $.viz_runs);
+  const active = pinned ?? hover;
+  const metric = t(($) => $.viz_tasks);
   const reading = active ? index.actors.get(active.actor) : null;
-  const readCount = active
-    ? (matrix.rows.get(active.actor) ?? [])
-        .filter((_, column) => active.column == null || column === active.column)
-        .reduce((sum, n) => sum + n, 0)
-    : 0;
+  const readCount = useMemo(
+    () => (active ? cellTasks(stream, active, grid).length : 0),
+    [stream, active, grid],
+  );
   const readPeriod = active?.column != null ? grid.periods[active.column] : null;
   const participant = follow ? index.actors.get(follow.actor) : null;
   const chosen = follow?.column != null ? grid.periods[follow.column] : null;
-  const filtered = useMemo(() => cellEvents(shown, follow, grid), [shown, follow, grid]);
+  const recordEvents = useMemo(
+    () =>
+      follow
+        ? stream.filter(
+            (e) =>
+              includeEvent(e, follow.actor) &&
+              (follow.column == null || grid.buckets.get(e) === follow.column),
+          )
+        : stream,
+    [stream, follow, grid],
+  );
+  const filtered = useMemo(() => cellTasks(stream, follow, grid), [stream, follow, grid]);
   const linked = useMemo(() => {
-    if (!follow && !handoffs && play.index === null) return assignedOrHandled(tasks, team.id, records.ids);
-    const ids = new Set(filtered.map((e) => e.issue));
-    return tasks.filter((t) => ids.has(t.id));
-  }, [follow, handoffs, play.index, records, tasks, team.id, filtered]);
+    if (!follow) return assignedOrHandled(tasks, team.id, records.ids);
+    const ids = new Set(filtered);
+    return tasks.filter((task) => ids.has(task.id));
+  }, [follow, records, tasks, team.id, filtered]);
   const taskPages = Math.ceil(linked.length / TASKS_PER_PAGE);
   const listPage = Math.min(taskPage, Math.max(0, taskPages - 1));
   const clear = () => {
@@ -225,18 +200,18 @@ function SquadActivity({
     pin(sameSeat(pinned, next) ? null : { ...next, span: grid.span });
     setSeatPage(page);
     setTaskPage(0);
-    if (play.playing) play.seek(play.index);
   };
   const leader = team.leader ? index.actors.get(team.leader) : null;
-  const recordsTab = t(($) => $.viz_records_tab, { count: filtered.length });
+  const recordsTab = t(($) => $.viz_records_tab, { count: recordEvents.length });
   const tasksTab = t(($) => $.viz_tasks_tab, { count: linked.length });
   return (
     <>
       <LensDetails
         target={strip}
         stats={[
-          { label: t(($) => $.tasks), value: summary.tasks },
-          { label: t(($) => $.viz_executor), value: matrix.rows.size },
+          { label: t(($) => $.viz_tasks), value: stats.tasks },
+          { label: t(($) => $.viz_tasks_done), value: stats.completed },
+          { label: t(($) => $.viz_members), value: stats.members },
         ]}
         extras={
           leader && (
@@ -267,7 +242,6 @@ function SquadActivity({
               onPage={(p) => {
                 clear();
                 setSeatPage(p);
-                play.seek(null);
               }}
             />
           </div>
@@ -294,9 +268,9 @@ function SquadActivity({
                 {metric} {readCount}
               </span>
             ) : (
-              <span>{matrix.peak ? t(($) => $.viz_squad_hint) : t(($) => $.viz_no_events)}</span>
+              <span>{matrix.rows.size ? t(($) => $.viz_squad_hint) : t(($) => $.viz_no_events)}</span>
             )}
-            {!!matrix.peak && (
+            {!!matrix.rows.size && (
               <span className="viz-grid-legend" data-summary={!!reading || undefined}>
                 {metric} · {t(($) => $.viz_peak, { count: matrix.peak })}
               </span>
@@ -309,7 +283,7 @@ function SquadActivity({
           <div className="viz-aside-tabs">
             <SegmentedToggle
               value={showTasks ? "tasks" : "records"}
-              aria-label={t(($) => $.viz_records_tab, { count: filtered.length })}
+              aria-label={t(($) => $.viz_records_tab, { count: recordEvents.length })}
               options={[
                 ["records", recordsTab],
                 ["tasks", tasksTab],
@@ -331,13 +305,7 @@ function SquadActivity({
                 {pinned && <Pin />}
                 <b className="truncate">{actorName(participant)}</b>
                 <span className="ml-auto" />
-                <PlotButton
-                  title={t(($) => $.viz_close)}
-                  onClick={() => {
-                    clear();
-                    if (focus) play.seek(null);
-                  }}
-                >
+                <PlotButton title={t(($) => $.viz_close)} onClick={clear}>
                   <X />
                 </PlotButton>
               </div>
@@ -358,28 +326,14 @@ function SquadActivity({
           ) : (
             <EventFeed
               index={index}
-              events={filtered}
+              events={recordEvents}
               timeZone={timeZone}
-              focus={current}
               heading={false}
               pagerTarget={pagerSlot}
-              onPick={(event) => {
-                clear();
-                play.seek(stream.indexOf(event));
-              }}
             />
           )}
         </aside>
       </div>
-      <ActivityPlayback
-        state={play}
-        events={stream}
-        timeZone={timeZone}
-        onStart={() => {
-          clear();
-          setShowTasks(false);
-        }}
-      />
     </>
   );
 }

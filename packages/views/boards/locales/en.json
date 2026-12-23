@@ -225,12 +225,11 @@
         "requester": "Requester"
       },
       "duration_pager_label": "Duration analysis pages",
-      "trend_title": "Run trend",
-      "trend_cap": "Daily runs in the selected period · completed / failed",
-      "trend_cap_all": "Daily runs in the last {{days}} days, not all time · completed / failed",
-      "trend_day_tip": "Runs: {{completed}} completed · {{failed}} failed",
+      "trend_title": "Task trend",
+      "trend_cap": "Tasks completed / created per day in the selected period · by completion and creation time",
+      "trend_cap_all": "Tasks completed / created per day in the last {{days}} days, not all time · by completion and creation time",
+      "trend_day_tip": "Tasks: {{completed}} completed · {{created}} created",
       "legend_completed": "Completed",
-      "legend_failed": "Failed",
       "duration_title": {
         "req": "Duration by requirement",
         "squad": "Duration · by squad",
@@ -316,7 +315,8 @@
       "stage_in_progress_hint": "The current stage counts from entry to now and is marked in progress; later stages are not shown or estimated.",
       "value_above_avg": "Above the column average",
       "value_below_avg": "Below the column average",
-      "legend_total": "Total"
+      "legend_created": "Created",
+      "trend_empty": "No tasks completed or created in the selected period"
     },
     "review": {
       "title": "Review",

@@ -1288,3 +1288,63 @@ func TestGetCollaborationOfOneSquadRejectsBadInput(t *testing.T) {
 	}
 	collaborationAsForTest(t, "", "?squad_id=&window_hours=24").Want(http.StatusBadRequest)
 }
+
+// An issue's completion time is the last entry into a done status. Cancelled
+// is not done, and an issue with no recorded status move has none.
+func TestGetCollaborationIssueCompletedAt(t *testing.T) {
+	if testHandler == nil || testPool == nil {
+		t.Skip("database not available")
+	}
+	runtimeID := handlerTestRuntimeID(t)
+	agent := createHandlerTestAgent(t, "collaboration-completed", []byte(`{}`))
+	run := func(issueID string) {
+		dbfx.Task(t, agent, testutil.Cols{"runtime_id": runtimeID, "issue_id": issueID, "status": "completed",
+			"started_at": testutil.Raw("now() - interval '5 minutes'"), "completed_at": testutil.Raw("now() - interval '4 minutes'")})
+	}
+	transition := func(issueID, from, to string, at time.Time) {
+		dbfx.Insert(t, "activity_log", testutil.Cols{"workspace_id": testWorkspaceID, "issue_id": issueID,
+			"action": "status_changed", "created_at": at, "details": `{"from":"` + from + `","to":"` + to + `"}`})
+	}
+	base := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
+
+	twice := dbfx.Issue(t, "collaboration completed twice", testutil.Cols{"status": "done"})
+	run(twice)
+	transition(twice, "todo", "done", base)
+	transition(twice, "done", "in_progress", base.Add(10*time.Minute))
+	transition(twice, "in_progress", "done", base.Add(20*time.Minute))
+
+	reopened := dbfx.Issue(t, "collaboration completed then reopened", testutil.Cols{"status": "in_progress"})
+	run(reopened)
+	transition(reopened, "todo", "done", base.Add(30*time.Minute))
+	transition(reopened, "done", "in_progress", base.Add(40*time.Minute))
+
+	cancelled := dbfx.Issue(t, "collaboration cancelled", testutil.Cols{"status": "cancelled"})
+	run(cancelled)
+	transition(cancelled, "todo", "cancelled", base.Add(50*time.Minute))
+
+	born := dbfx.Issue(t, "collaboration born done", testutil.Cols{"status": "done"})
+	run(born)
+
+	var snapshot CollaborationResponse
+	collaborationAsForTest(t, "", "?window_hours=0").Want(http.StatusOK).JSON(&snapshot)
+
+	wantAt := func(id string) *string {
+		got, ok := collaborationIssueByID(snapshot, id)
+		if !ok {
+			t.Fatalf("issue %s is missing from the snapshot", id)
+		}
+		return got.CompletedAt
+	}
+	if got := wantAt(twice); got == nil || *got != base.Add(20*time.Minute).Format(time.RFC3339) {
+		t.Errorf("completed at = %v, want the last done move %s", got, base.Add(20*time.Minute).Format(time.RFC3339))
+	}
+	if got := wantAt(reopened); got == nil || *got != base.Add(30*time.Minute).Format(time.RFC3339) {
+		t.Errorf("reopened completed at = %v, want its last done move %s", got, base.Add(30*time.Minute).Format(time.RFC3339))
+	}
+	if got := wantAt(cancelled); got != nil {
+		t.Errorf("cancelled completed at = %q, want nil", *got)
+	}
+	if got := wantAt(born); got != nil {
+		t.Errorf("born-done completed at = %q, want nil without a recorded move", *got)
+	}
+}

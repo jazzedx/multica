@@ -8,6 +8,7 @@ import { useLocale, useT } from "../../../i18n";
 import {
   referenceCost,
   reportedCost,
+  workloadCompletedHint,
   type WorkloadCostCoverage,
   type WorkloadCostEstimate,
   type WorkloadProjectCost,
@@ -73,11 +74,13 @@ export function useWorkloadDetails({
   const { t } = useT("overview");
   const highlights: string[] = [];
   if (summary.issues_completed !== undefined) {
-    const carried =
-      summary.issues_carried === undefined
-        ? ""
-        : " · " + t(($) => $.wl_carried, { total: summary.issues_carried });
-    highlights.push(`${t(($) => $.wl_completed)} ${summary.issues_completed}${carried}`);
+    highlights.push(
+      `${t(($) => $.wl_completed)} ${summary.issues_completed} · ${workloadCompletedHint(
+        t(($) => $.wl_completed_cap),
+        summary,
+        (total) => t(($) => $.wl_carried, { total }),
+      )}`,
+    );
   }
   const observations: string[] = [];
   if (summary.review_returns !== undefined && summary.issues_reopened !== undefined) {
