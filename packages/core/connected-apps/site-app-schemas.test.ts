@@ -11,6 +11,11 @@ describe("site app schemas", () => {
     expect(parsed).toMatchObject({ name: "", default_site: "", existing: { status: "active", metadata: { relay_id: "r" } } });
     expect(parsed.existing?.metadata?.site_url).toBeUndefined();
     expect(SiteAppInfoSchema.parse({ slug: "ones", existing: "bad" }).existing).toBeNull();
+    expect(SiteAppInfoSchema.parse({ slug: "ones", personal_account: "bad" }).personal_account).toBeNull();
+    expect(SiteAppInfoSchema.parse({
+      slug: "ones",
+      personal_account: { configured: true, username: "domain-user", password: "leak" },
+    }).personal_account).toEqual({ configured: true, username: "domain-user" });
   });
 
   it("refuses a reply without its identity", () => {

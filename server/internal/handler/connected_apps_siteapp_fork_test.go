@@ -9,10 +9,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/multica-ai/multica/server/internal/connectedapps"
+	"github.com/multica-ai/multica/server/internal/poissonaccount"
 	"github.com/multica-ai/multica/server/internal/relay"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	"github.com/multica-ai/multica/server/internal/util/secretbox"
@@ -311,5 +313,107 @@ func TestAppSearchReportsTotalAndTruncated(t *testing.T) {
 		if *got.Total != tc.total || *got.Truncated != tc.truncated || len(got.Tools) != tc.listed {
 			t.Errorf("search %q = total %d, truncated %v, %d listed; want %+v", tc.query, *got.Total, *got.Truncated, len(got.Tools), tc)
 		}
+	}
+}
+
+// A member who saved a personal domain account can connect a site app without
+// typing the account and password again. The info response only names the
+// account; the password stays on the server.
+func TestSiteAppConnectUsesSavedPersonalAccount(t *testing.T) {
+	const origin = "https://settings.example.test"
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("FRONTEND_ORIGIN", origin)
+	t.Setenv("MULTICA_DEV_VERIFICATION_CODE", "")
+	t.Setenv("JWT_SECRET", strings.Repeat("s", 32))
+	t.Setenv("SMTP_HOST", "smtp.example.test")
+	t.Setenv("MULTICA_POISSON_ACCOUNT_KEY", strings.Repeat("ab", 32))
+	t.Setenv("MULTICA_POISSON_ACCOUNT_KEY_FILE", "")
+	box, err := secretbox.New(bytes.Repeat([]byte{7}, secretbox.KeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	type authCall struct{ username, secret string }
+	var calls []authCall
+	f := newAppsFixture(t, func(cfg *connectedapps.Config) {
+		cfg.SecretBox, cfg.DB = box, testPool
+		cfg.RelaySessions = relay.NewSessions(testPool)
+		cfg.SiteAdapterRunner = func(_ context.Context, _, username, secret, _, _ string, _ json.RawMessage) (json.RawMessage, string, error) {
+			mu.Lock()
+			calls = append(calls, authCall{username, secret})
+			mu.Unlock()
+			return json.RawMessage(`{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{}"}]}}`), "", nil
+		}
+	})
+	t.Cleanup(func() {
+		testPool.Exec(context.Background(), `DELETE FROM site_app_connection WHERE workspace_id = $1`, testWorkspaceID)
+		testPool.Exec(context.Background(), `DELETE FROM user_poisson_account WHERE user_id = $1`, testUserID)
+	})
+	f.h.PoissonAccounts = poissonaccount.FromEnv(testPool, origin, origin)
+	if f.h.PoissonAccounts == nil {
+		t.Fatal("personal account store disabled")
+	}
+	if err := f.h.PoissonAccounts.Set(t.Context(), testUserID, "domain-user", "domain-pw"); err != nil {
+		t.Fatal(err)
+	}
+
+	infoReq := appsReqAs(t, testUserID, http.MethodGet, "/api/apps/site/confluence/info", nil)
+	info := httptest.NewRecorder()
+	f.h.GetSiteAppInfo(info, withURLParam(infoReq, "slug", "confluence"))
+	if info.Code != http.StatusOK {
+		t.Fatalf("info: %d %s", info.Code, info.Body.String())
+	}
+	if strings.Contains(info.Body.String(), "domain-pw") {
+		t.Fatal("info exposed the saved password")
+	}
+	var payload struct {
+		PersonalAccount struct {
+			Configured bool   `json:"configured"`
+			Username   string `json:"username"`
+		} `json:"personal_account"`
+	}
+	if err := json.Unmarshal(info.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if !payload.PersonalAccount.Configured || payload.PersonalAccount.Username != "domain-user" {
+		t.Fatalf("personal account not reported: %s", info.Body.String())
+	}
+
+	w := f.connectSite(t, "confluence", map[string]any{"use_personal_account": true})
+	if w.Code != http.StatusOK {
+		t.Fatalf("connect: %d %s", w.Code, w.Body.String())
+	}
+	mu.Lock()
+	if len(calls) == 0 || calls[0].username != "domain-user" || calls[0].secret != "domain-pw" {
+		t.Fatalf("adapter received %+v, want the saved account", calls)
+	}
+	mu.Unlock()
+	var savedUser string
+	dbfx.QueryRow(t, `SELECT username FROM site_app_connection WHERE owner_id = $1 AND app_slug = 'confluence' AND status = 'active'`, testUserID).Scan(&savedUser)
+	if savedUser != "domain-user" {
+		t.Fatalf("saved username %q, want domain-user", savedUser)
+	}
+
+	if err := f.h.PoissonAccounts.Delete(t.Context(), testUserID); err != nil {
+		t.Fatal(err)
+	}
+	w = f.connectSite(t, "confluence", map[string]any{"use_personal_account": true})
+	var got struct {
+		Error string `json:"error"`
+		Code  string `json:"code"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if w.Code != http.StatusBadRequest || got.Code != "personal_account_missing" || got.Error == "" {
+		t.Fatalf("missing personal account: %d %s", w.Code, w.Body.String())
+	}
+	f.h.PoissonAccounts = nil
+	w = f.connectSite(t, "confluence", map[string]any{"use_personal_account": true})
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if w.Code != http.StatusServiceUnavailable || got.Code != "personal_account_unavailable" {
+		t.Fatalf("unavailable personal account: %d %s", w.Code, w.Body.String())
 	}
 }
