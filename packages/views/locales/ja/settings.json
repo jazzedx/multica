@@ -105,6 +105,8 @@
     "save_error": "保存できませんでした。もう一度お試しください。",
     "route": "リレー",
     "direct": "直接接続",
+    "mode_relay": "リレーモード",
+    "mode_direct": "直接接続モード",
     "identity": "認証に使うアカウント",
     "personal": "依頼者の Poisson アカウント",
     "fixed": "固定 GitLab アカウント",

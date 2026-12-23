@@ -234,6 +234,28 @@ export function RelayRouteField({
   );
 }
 
+/**
+ * Members cannot read the workspace relay list, so they see only how the
+ * connection is routed, never which relay carries it.
+ */
+export function RelayModeSummary({
+  relayId,
+  label,
+}: {
+  relayId: string | null;
+  label?: string;
+}) {
+  const { t } = useT("settings");
+  return (
+    <div className="space-y-1.5">
+      <Label>{label ?? t(($) => $.relays.route)}</Label>
+      <p className="text-body">
+        {relayId ? t(($) => $.relays.mode_relay) : t(($) => $.relays.mode_direct)}
+      </p>
+    </div>
+  );
+}
+
 export function RelayAccessFields({
   wsId,
   service,
@@ -242,6 +264,7 @@ export function RelayAccessFields({
   disabled,
   requireRelay,
   labels,
+  hideRelayDetails,
 }: AccessProps & {
   draft: AccessDraft;
   onChange: (draft: AccessDraft) => void;
@@ -249,6 +272,8 @@ export function RelayAccessFields({
   requireRelay?: boolean;
   /** Overrides the shared access labels, e.g. 连接模式 / 访问身份模式 on code hosts. */
   labels?: { route?: string; identity?: string; personal?: string; fixed?: string };
+  /** Members have no relay list: show the connection mode without relay details. */
+  hideRelayDetails?: boolean;
 }) {
   const { t } = useT("settings");
   const id = useId();
@@ -258,19 +283,23 @@ export function RelayAccessFields({
     : t(($) => $.relays.service_identity);
   return (
     <fieldset disabled={disabled} className="space-y-3">
-      <RelayRouteField
-        wsId={wsId}
-        relayId={draft.relayId}
-        disabled={disabled}
-        requireRelay={requireRelay}
-        label={labels?.route}
-        onChange={(relayId) =>
-          onChange(
-            relayId || vcs ? { ...draft, relayId } : directAccess,
-          )
-        }
-      />
-      {vcs && draft.relayId && !draft.personal && (
+      {hideRelayDetails ? (
+        <RelayModeSummary relayId={draft.relayId} label={labels?.route} />
+      ) : (
+        <RelayRouteField
+          wsId={wsId}
+          relayId={draft.relayId}
+          disabled={disabled}
+          requireRelay={requireRelay}
+          label={labels?.route}
+          onChange={(relayId) =>
+            onChange(
+              relayId || vcs ? { ...draft, relayId } : directAccess,
+            )
+          }
+        />
+      )}
+      {vcs && draft.relayId && !draft.personal && !hideRelayDetails && (
         <p className="text-caption text-muted-foreground">
           {t(($) => $.relays.gitlab_target_hint)}
         </p>
