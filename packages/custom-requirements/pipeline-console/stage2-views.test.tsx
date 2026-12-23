@@ -301,6 +301,107 @@ describe("Stage 2 inbox view", () => {
     expect(screen.getByText("已创建分析会话")).toBeTruthy();
   });
 
+  it("shows evidence readiness and per-option consequences for a stuck node waiting on the gate", async () => {
+    const base = demoSnapshot();
+    const template = base.evidence[0]!;
+    const implementation: EvidenceDetail = {
+      ...template,
+      id: "evidence/run-m1-196/node-stuck/1.json",
+      seq: 1,
+      type: "implementation",
+      type_label: "实现证据",
+      node_id: "node-stuck",
+      run_id: "run-m1-196",
+      created_at: "2026-12-23T01:32:00.000Z",
+      summary: "修复白名单并提交实现",
+      payload: {
+        type: "implementation",
+        author: "FlowDeveloper",
+        commit: "a".repeat(40),
+        changed_files: [
+          "apps/web/app/pipeline-console/snapshot/route.ts",
+          "packages/custom-requirements/pipeline-console/copy.ts",
+        ],
+        commands: [
+          {
+            cmd: "pnpm --filter @multica/custom-requirements exec vitest run",
+            exit_code: 0,
+            stdout_hash: "b".repeat(64),
+            tail: "ok",
+          },
+          { cmd: "git diff --check", exit_code: 0, stdout_hash: "c".repeat(64), tail: "" },
+        ],
+      },
+    };
+    const review: EvidenceDetail = {
+      ...template,
+      id: "evidence/run-m1-196/node-stuck/2.json",
+      seq: 2,
+      type: "review",
+      type_label: "评审证据",
+      node_id: "node-stuck",
+      run_id: "run-m1-196",
+      created_at: "2026-12-23T01:33:00.000Z",
+      summary: "独立评审通过",
+      payload: {
+        type: "review",
+        reviewer: "independent-reviewer",
+        author: "FlowDeveloper",
+        verdict: "approve",
+      },
+    };
+    const item: InboxStuck = {
+      ...stuckItem(),
+      id: "stuck:evidence-pending",
+      kind: "evidence_pending",
+      node_kind: "task",
+      evidence_count: 2,
+      run_status: "in_progress",
+      run_status_reason: "控制循环推进中",
+      latest_task_run: {
+        status: "completed",
+        attempt: 1,
+        max_attempts: 2,
+        error: null,
+        at: "2026-12-23T01:32:00.000Z",
+        agent_name: "FlowDeveloper",
+      },
+      latest_comment: null,
+    };
+    envelope = {
+      available: true,
+      snapshot: {
+        ...base,
+        metrics: { ...base.metrics, waiting_confirmation: 0 },
+        workflow: {
+          ...base.workflow,
+          stations: base.workflow.stations.map((station) =>
+            station.status_key === "flow_design"
+              ? { ...station, evidence_required: ["implementation", "review"], next_status_key: "flow_design_review" }
+              : station,
+          ),
+        },
+        evidence: [implementation, review],
+        inbox: { ...base.inbox, waiting_signoffs: [], escalations: [], stuck: [item] },
+      },
+    };
+    await openView(/^待我确认/);
+    expect(await screen.findByText(/MULT-230 卡在设计工位/)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckEvidenceTitle)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckEvidenceComplete(2, 2))).toBeTruthy();
+    expect(
+      screen.getByText(/本次改动 2 个文件；2 条命令全部成功（含 1 条自动化检查）/),
+    ).toBeTruthy();
+    expect(screen.getByText(/评审结论：通过 · 独立评审（评审人与作者不同）/)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckEvidenceGatePending)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckConclusionReady(2))).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckRecommendReasonEvidenceReady)).toBeTruthy();
+    expect(
+      screen.getByText(CONSOLE_COPY.inboxStuckRedispatchDescReady(false, "方案设计确认")),
+    ).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckSubmitNote)).toBeTruthy();
+  });
+
   it("shows derived escalation card, confirms and submits a decision", async () => {
     await openView(/^待我确认/);
     expect(await screen.findByRole("heading", { name: CONSOLE_COPY.inboxTitle })).toBeTruthy();
@@ -373,7 +474,7 @@ describe("Stage 2 inbox view", () => {
     await openView(/^待我确认/);
     expect(await screen.findByText(/MULT-220 契约确认节点/)).toBeTruthy();
     expect(screen.getAllByText("G5 人工审核").length).toBeGreaterThan(0);
-    expect(screen.getByText("contracts/billing.openapi.yaml")).toBeTruthy();
+    expect(screen.getAllByText("contracts/billing.openapi.yaml").length).toBeGreaterThan(0);
 
     // System self-checks are read-only and summarized; no per-condition confirmation is required.
     expect(screen.getByText(CONSOLE_COPY.inboxGateSelfCheck(2, 0))).toBeTruthy();
@@ -473,11 +574,9 @@ describe("Stage 2 inbox view", () => {
     expect(screen.getByText(CONSOLE_COPY.inboxEvidenceTestsFailed(1))).toBeTruthy();
     expect(screen.getByText(CONSOLE_COPY.inboxGateSkippedSummary(1, "独立评审"))).toBeTruthy();
 
-    // Hash and evidence path details stay folded until the signer asks for them.
-    expect(screen.queryByText(new RegExp(CONSOLE_COPY.inboxEvidenceAuditPrevHash))).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: new RegExp(CONSOLE_COPY.inboxEvidenceAudit) }));
-    expect(screen.getByText(new RegExp(CONSOLE_COPY.inboxEvidenceAuditPrevHash))).toBeTruthy();
-    expect(screen.getByText(new RegExp(CONSOLE_COPY.inboxEvidenceAuditPath))).toBeTruthy();
+    // Raw hashes and evidence storage paths stay out of the sign-off view; the evidence library owns them.
+    expect(screen.queryByText("哈希链前驱")).toBeNull();
+    expect(screen.queryByText(/evidence\/run-m1-196\/node-sign\/1\.json/)).toBeNull();
 
     // The primary Markdown artifact opens by default, so the artifact body loads without a click.
     await waitFor(() => {
@@ -678,6 +777,15 @@ describe("Stage 2 inbox view", () => {
     expect(screen.getByText(CONSOLE_COPY.inboxEvidenceReviewIndependent)).toBeTruthy();
     expect(screen.getByText("补充回滚说明")).toBeTruthy();
     expect(screen.getByText(CONSOLE_COPY.inboxEvidenceGateAllPass(2, 1))).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxEvidenceGateSummaryPass(2, 1))).toBeTruthy();
+    // Gate report itemizes every check in plain language instead of only a pass ratio.
+    expect(screen.getByText("材料格式")).toBeTruthy();
+    expect(screen.getByText("提交的记录格式都正确")).toBeTruthy();
+    expect(screen.getByText("提交的命令")).toBeTruthy();
+    expect(screen.getByText("2 条命令全部成功执行，输出已核对")).toBeTruthy();
+    expect(screen.getByText("持续集成（CI）")).toBeTruthy();
+    expect(screen.getAllByText(CONSOLE_COPY.inboxEvidenceGateCheckPass)).toHaveLength(2);
+    expect(screen.getAllByText(CONSOLE_COPY.inboxEvidenceGateCheckSkip).length).toBeGreaterThan(0);
     // Summary strip, changed/reference split and command kinds make the decision basis scannable.
     expect(screen.getByText(CONSOLE_COPY.inboxSummaryRequirements)).toBeTruthy();
     expect(screen.getByText(CONSOLE_COPY.inboxSummaryReqCount(1))).toBeTruthy();
@@ -690,6 +798,156 @@ describe("Stage 2 inbox view", () => {
     expect(screen.getByText("确认文件已提交")).toBeTruthy();
     // Raw output hashes stay in audit details rather than the judgment surface.
     expect(screen.queryByText(/stdout/)).toBeNull();
+  });
+
+  it("merges duplicate implementation re-submissions and shows the shared basis once", async () => {
+    const base = demoSnapshot();
+    const baseEvidence = base.evidence[0]!;
+    const signoff: InboxSignoff = {
+      ...signoffItem(),
+      conditions: [{ id: "evidence_chain", label: "证据哈希链", detail: "3 / 3 条校验一致", checked: true }],
+      changed_files: [],
+    };
+    const implementation = (
+      seq: number,
+      commit: string,
+      author: string,
+      summary: string,
+      changedFiles: string[],
+      contractRefs: string[],
+      command: string,
+      createdAt: string,
+    ): EvidenceDetail => ({
+      ...baseEvidence,
+      id: `evidence/run-m1-196/node-sign/${seq}.json`,
+      seq,
+      type: "implementation",
+      type_label: "实现证据",
+      node_id: "node-sign",
+      node_identifier: "MULT-220",
+      path: `evidence/run-m1-196/node-sign/${seq}.json`,
+      summary,
+      created_at: createdAt,
+      payload: {
+        type: "implementation",
+        node_id: "node-sign",
+        author,
+        commit,
+        changed_files: changedFiles,
+        contract_refs: contractRefs,
+        commands: [{ cmd: command, exit_code: 0, stdout_hash: "a".repeat(64), tail: "ok" }],
+      },
+    });
+    const design = implementation(
+      1,
+      "1".repeat(40),
+      "FlowDesigner",
+      "FlowDesigner 设计稿提交",
+      ["docs/MULT-220-design.md"],
+      ["MULT-220#验收标准"],
+      "git diff --cached --check",
+      "2026-12-20T10:00:00.000Z",
+    );
+    const previous = implementation(
+      2,
+      "2".repeat(40),
+      "FlowDeveloper",
+      "FlowDeveloper 首版实现",
+      ["packages/a.ts"],
+      ["MULT-220#验收标准"],
+      "pnpm --filter old check",
+      "2026-12-20T10:30:00.000Z",
+    );
+    const latest = implementation(
+      3,
+      "3".repeat(40),
+      "FlowDeveloper",
+      "FlowDeveloper 最新实现",
+      ["packages/b.ts", "packages/a.ts"],
+      ["MULT-220#验收标准", "scripts/ref.ts"],
+      "pnpm --filter new test",
+      "2026-12-20T11:00:00.000Z",
+    );
+    const duplicate = implementation(
+      4,
+      "3".repeat(40),
+      "FlowDeveloper",
+      "FlowDeveloper 最新实现",
+      ["packages/a.ts", "packages/b.ts"],
+      ["MULT-220#验收标准", "scripts/ref.ts"],
+      "pnpm --filter new test",
+      "2026-12-20T11:30:00.000Z",
+    );
+    const gate: EvidenceDetail = {
+      ...baseEvidence,
+      id: "evidence/run-m1-196/node-sign/5.json",
+      seq: 5,
+      type: "gate",
+      type_label: "门禁报告",
+      node_id: "node-sign",
+      node_identifier: "MULT-220",
+      path: "evidence/run-m1-196/node-sign/5.json",
+      created_at: "2026-12-20T11:40:00.000Z",
+      payload: {
+        type: "gate",
+        node_id: "node-sign",
+        verdict: "pass",
+        checks: [{ id: "schema", passed: true, detail: "all records match the evidence schema" }],
+        evidence_hashes: ["a"],
+        timestamp: "2026-12-20T11:40:00.000Z",
+      },
+    };
+    const review: EvidenceDetail = {
+      ...baseEvidence,
+      id: "evidence/run-m1-196/node-sign/6.json",
+      seq: 6,
+      type: "review",
+      type_label: "独立评审",
+      node_id: "node-sign",
+      node_identifier: "MULT-220",
+      path: "evidence/run-m1-196/node-sign/6.json",
+      created_at: "2026-12-20T11:50:00.000Z",
+      payload: { type: "review", node_id: "node-sign", reviewer: "Reviewer-A", author: "FlowDeveloper", verdict: "approve" },
+    };
+    envelope = {
+      available: true,
+      snapshot: {
+        ...base,
+        evidence: [design, previous, latest, duplicate, gate, review, ...base.evidence],
+        inbox: { ...base.inbox, waiting_signoffs: [signoff] },
+      },
+    };
+    await openView(/^待我确认/);
+    expect(await screen.findByRole("heading", { level: 2, name: /MULT-220 契约确认节点/ })).toBeTruthy();
+
+    // One overview sentence explains how many submissions arrived and that repeats were merged.
+    expect(screen.getByText(/实现证据 4 份、独立评审 1 份、门禁报告 1 份/)).toBeTruthy();
+    expect(screen.getByText(/其中 1 条为内容相同的重复上报，已合并展示/)).toBeTruthy();
+    // Shared basis appears once at node level instead of on every evidence card.
+    expect(screen.getAllByText(CONSOLE_COPY.inboxEvidenceContractTitle)).toHaveLength(1);
+    expect(screen.getAllByText(CONSOLE_COPY.inboxEvidenceContractFiles)).toHaveLength(1);
+    expect(screen.getAllByText(CONSOLE_COPY.inboxEvidenceTagChanged)).toHaveLength(3);
+    expect(screen.getAllByText(CONSOLE_COPY.inboxEvidenceTagReference)).toHaveLength(1);
+    expect(screen.getByText("scripts/ref.ts")).toBeTruthy();
+    // Identical re-submissions collapse into one card with a merged note.
+    expect(screen.getAllByText("FlowDeveloper 最新实现")).toHaveLength(1);
+    expect(screen.getByText(/已合并 1 条内容相同的重复上报（/)).toBeTruthy();
+    expect(screen.getAllByText(CONSOLE_COPY.inboxEvidenceBadgeLatest)).toHaveLength(3);
+    // Older submissions stay behind the collapsed history toggle.
+    expect(screen.queryByText("FlowDeveloper 首版实现")).toBeNull();
+    expect(screen.queryByText("FlowDesigner 设计稿提交")).toBeNull();
+    expect(screen.queryByText("pnpm --filter old check")).toBeNull();
+    const historyButton = screen.getByRole("button", {
+      name: new RegExp(CONSOLE_COPY.inboxEvidenceHistoryToggle(2)),
+    });
+    fireEvent.click(historyButton);
+    expect(screen.getByText("FlowDeveloper 首版实现")).toBeTruthy();
+    expect(screen.getByText("FlowDesigner 设计稿提交")).toBeTruthy();
+    expect(screen.getAllByText(CONSOLE_COPY.inboxEvidenceBadgeHistory).length).toBeGreaterThanOrEqual(2);
+    // History cards start collapsed; expanding one reveals its own commands.
+    expect(screen.queryByText("pnpm --filter old check")).toBeNull();
+    fireEvent.click(screen.getByText("FlowDeveloper 首版实现").closest("button")!);
+    expect(screen.getByText("pnpm --filter old check")).toBeTruthy();
   });
 
   it("blocks approval when a gate check failed and submits reject instead", async () => {

@@ -5,10 +5,12 @@
  */
 import { isPreviewableArtifactPath } from "./artifact-model";
 import {
+  EVIDENCE_TYPE_LABEL,
   gateCheckDetailText,
   gateCheckLabel,
   isSkippedGateRule,
   type EvidenceDetail,
+  type GateReport,
   type InboxCondition,
   type InboxEscalation,
   type InboxSignoff,
@@ -339,6 +341,139 @@ export function evidenceRelatedFiles(
   return { changed, reference };
 }
 
+function newestEvidenceFirst(evidence: readonly EvidenceDetail[]): EvidenceDetail[] {
+  return evidence
+    .slice()
+    .sort(
+      (a, b) =>
+        b.seq - a.seq ||
+        b.created_at.localeCompare(a.created_at) ||
+        b.id.localeCompare(a.id),
+    );
+}
+
+function implementationSignature(evidence: EvidenceDetail): string | null {
+  if (evidence.type !== "implementation") return null;
+  const commit = typeof evidence.payload.commit === "string" ? evidence.payload.commit.trim().toLowerCase() : "";
+  if (!commit) return null;
+  const author = typeof evidence.payload.author === "string" ? evidence.payload.author.trim() : "";
+  const files = evidenceFiles(evidence).slice().sort().join(",");
+  const commands = evidenceCommands(evidence)
+    .map((command) => `${command.cmd}|${command.exit_code}|${command.stdout_hash}`)
+    .join(";");
+  return `${author}|${commit}|${files}|${commands}`;
+}
+
+export interface InboxEvidenceEntry {
+  /** Representative record of a submission; the newest one when duplicates exist. */
+  evidence: EvidenceDetail;
+  /** Identical submissions re-reported for the same node (same commit, files and commands). */
+  duplicates: EvidenceDetail[];
+  /** Newest distinct record for its evidence type on this node. */
+  current: boolean;
+}
+
+export interface InboxEvidenceTypeCount {
+  type: EvidenceDetail["type"];
+  label: string;
+  count: number;
+}
+
+export interface InboxEvidenceOverview {
+  /** Raw evidence records received for the node, including duplicates. */
+  total: number;
+  /** Display entries newest first; identical submissions are merged into one entry. */
+  entries: InboxEvidenceEntry[];
+  /** Number of raw records folded into another entry as a duplicate. */
+  duplicates: number;
+  typeCounts: InboxEvidenceTypeCount[];
+}
+
+const EVIDENCE_TYPE_ORDER: Record<EvidenceDetail["type"], number> = {
+  implementation: 0,
+  review: 1,
+  gate: 2,
+  merge: 3,
+};
+
+/**
+ * Collapses identical implementation re-submissions into one display entry and
+ * keeps only the newest distinct record of each type as current, so the
+ * sign-off view shows one card per submission instead of echoing repeats.
+ */
+export function inboxEvidenceOverview(evidence: readonly EvidenceDetail[]): InboxEvidenceOverview {
+  const ordered = newestEvidenceFirst(evidence);
+  const entries: InboxEvidenceEntry[] = [];
+  const bySignature = new Map<string, InboxEvidenceEntry>();
+  const seenTypes = new Set<EvidenceDetail["type"]>();
+  let duplicates = 0;
+
+  for (const record of ordered) {
+    const signature = implementationSignature(record);
+    if (signature) {
+      const existing = bySignature.get(signature);
+      if (existing) {
+        existing.duplicates.push(record);
+        duplicates += 1;
+        continue;
+      }
+    }
+    const entry: InboxEvidenceEntry = {
+      evidence: record,
+      duplicates: [],
+      current: !seenTypes.has(record.type),
+    };
+    seenTypes.add(record.type);
+    entries.push(entry);
+    if (signature) bySignature.set(signature, entry);
+  }
+
+  const typeCounts: InboxEvidenceTypeCount[] = [];
+  for (const record of ordered) {
+    const existing = typeCounts.find((item) => item.type === record.type);
+    if (existing) {
+      existing.count += 1;
+      continue;
+    }
+    typeCounts.push({
+      type: record.type,
+      label: record.type_label || record.type,
+      count: 1,
+    });
+  }
+  typeCounts.sort((a, b) => EVIDENCE_TYPE_ORDER[a.type] - EVIDENCE_TYPE_ORDER[b.type]);
+
+  return { total: evidence.length, entries, duplicates, typeCounts };
+}
+
+/** Files involved across the node's submissions: changed files plus cited references. */
+export function nodeEvidenceFiles(
+  item: InboxItemData,
+  evidence: readonly EvidenceDetail[],
+): EvidenceRelatedFiles {
+  const changed: string[] = [];
+  const seenChanged = new Set<string>();
+  const addChanged = (file: string) => {
+    const normalized = normalizeFilePath(file);
+    if (!normalized || seenChanged.has(normalized)) return;
+    seenChanged.add(normalized);
+    changed.push(normalized);
+  };
+  for (const file of inboxChangedFiles(item, evidence)) addChanged(file.path);
+
+  const reference: string[] = [];
+  const seenReference = new Set<string>();
+  for (const record of implementationEvidence(evidence)) {
+    for (const file of evidenceContractRefs(record).files) {
+      const normalized = normalizeFilePath(file);
+      if (!normalized || seenChanged.has(normalized) || seenReference.has(normalized)) continue;
+      seenReference.add(normalized);
+      reference.push(normalized);
+    }
+  }
+  return { changed, reference };
+}
+
 export type StuckActionChoice = "redispatch" | "manual_takeover" | "terminate";
 
 export type StuckRecommendationCode =
@@ -419,6 +554,132 @@ export function recommendStuckAction(item: InboxStuck): StuckRecommendation | nu
   if (enabled.length === 1) return { choice: enabled[0]!, code: "only_option" };
   const fallback = enabled.includes("manual_takeover") ? "manual_takeover" : enabled[0]!;
   return { choice: fallback, code: "fallback" };
+}
+
+export interface StuckEvidenceImplementationSummary {
+  files: number;
+  commands: number;
+  failedCommands: number;
+  automatedCommands: number;
+  docOnly: boolean;
+}
+
+export interface StuckEvidenceReviewSummary {
+  verdict: string;
+  approve: boolean;
+  independent: boolean;
+}
+
+export interface StuckEvidenceRow {
+  type: string;
+  label: string;
+  present: boolean;
+  count: number;
+  at: string | null;
+  summary: string;
+  implementation: StuckEvidenceImplementationSummary | null;
+  review: StuckEvidenceReviewSummary | null;
+}
+
+export interface StuckEvidenceReadiness {
+  rows: StuckEvidenceRow[];
+  /** Non-gate evidence records received for the node. */
+  received: number;
+  requiredCount: number;
+  presentCount: number;
+  complete: boolean;
+  /** Latest review on the node asks for changes; a gate run would fail on it. */
+  reviewRejected: boolean;
+  gate: { verdict: "pass" | "fail"; reason: string } | null;
+}
+
+function evidenceTypeLabel(type: string): string {
+  return EVIDENCE_TYPE_LABEL[type as keyof typeof EVIDENCE_TYPE_LABEL] ?? type;
+}
+
+function gateOutcome(gate: GateReport): { verdict: "pass" | "fail"; reason: string } {
+  const failedDetail = gate.checks
+    .filter((check) => !check.passed)
+    .map((check) => check.detail.trim())
+    .find(Boolean);
+  return {
+    verdict: gate.verdict,
+    reason: (gate.reason || failedDetail || "").trim(),
+  };
+}
+
+/**
+ * Compares a stuck node's required evidence with what actually arrived, so the
+ * handling card can tell whether the work is done and whether re-processing
+ * goes straight to the gate instead of re-running the agent.
+ */
+export function stuckEvidenceReadiness(input: {
+  required: readonly { type: string; label: string }[];
+  evidence: readonly EvidenceDetail[];
+  gate: GateReport | null;
+}): StuckEvidenceReadiness {
+  const records = input.evidence
+    .filter((item) => item.type !== "gate")
+    .slice()
+    .sort(
+      (left, right) =>
+        right.seq - left.seq ||
+        right.created_at.localeCompare(left.created_at) ||
+        right.id.localeCompare(left.id),
+    );
+  const required =
+    input.required.length > 0
+      ? input.required
+      : [...new Set(records.map((record) => record.type))].map((type) => ({
+          type,
+          label: evidenceTypeLabel(type),
+        }));
+
+  const rows: StuckEvidenceRow[] = required.map((requirement) => {
+    const matching = records.filter((record) => record.type === requirement.type);
+    const latest = matching[0] ?? null;
+    let implementation: StuckEvidenceImplementationSummary | null = null;
+    let review: StuckEvidenceReviewSummary | null = null;
+    if (latest?.type === "implementation") {
+      const verification = evidenceVerificationSummary(evidenceCommands(latest));
+      implementation = {
+        files: evidenceFiles(latest).length,
+        commands: verification.total,
+        failedCommands: verification.failed,
+        automatedCommands: verification.automated,
+        docOnly: verification.docOnly,
+      };
+    } else if (latest?.type === "review") {
+      const info = evidenceReviewInfo(latest);
+      review = {
+        verdict: typeof latest.payload.verdict === "string" ? latest.payload.verdict : "",
+        approve: info.approve,
+        independent: info.independent,
+      };
+    }
+    return {
+      type: requirement.type,
+      label: requirement.label || evidenceTypeLabel(requirement.type),
+      present: Boolean(latest),
+      count: matching.length,
+      at: latest?.created_at ?? null,
+      summary: latest?.summary ?? "",
+      implementation,
+      review,
+    };
+  });
+
+  const latestReview = records.find((record) => record.type === "review") ?? null;
+  const presentCount = rows.filter((row) => row.present).length;
+  return {
+    rows,
+    received: records.length,
+    requiredCount: rows.length,
+    presentCount,
+    complete: rows.length > 0 ? presentCount === rows.length : records.length > 0,
+    reviewRejected: latestReview ? latestReview.payload.verdict === "reject" : false,
+    gate: input.gate ? gateOutcome(input.gate) : null,
+  };
 }
 
 export interface EvidenceReviewInfo {

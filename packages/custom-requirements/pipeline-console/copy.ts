@@ -426,12 +426,56 @@ export const CONSOLE_COPY = {
   inboxStuckEmptyHint: "运行停在派发或证据处理阶段超过 10 分钟时会出现在这里，可重新派发、转人工接管或终止运行。",
   inboxStuckReasonTitle: "为什么卡住",
   inboxStuckContextTitle: "决策依据",
+  inboxStuckEvidenceTitle: "证据是否齐全",
+  inboxStuckEvidenceComplete: (present: number, total: number) => `必需证据 ${present}/${total} 已到齐`,
+  inboxStuckEvidenceIncomplete: (present: number, total: number, missing: string) =>
+    `必需证据 ${present}/${total}，缺：${missing}`,
+  inboxStuckEvidenceAny: (count: number) => `已收到 ${count} 份证据，工作流未声明必需证据`,
+  inboxStuckEvidencePresent: "已收到",
+  inboxStuckEvidenceAbsent: "未收到",
+  inboxStuckEvidenceFiles: (count: number) => `本次改动 ${count} 个文件`,
+  inboxStuckEvidenceCommandsNone: "未记录执行命令",
+  inboxStuckEvidenceCommandsFailed: (total: number, failed: number) => `${total} 条命令中 ${failed} 条失败`,
+  inboxStuckEvidenceCommandsDocOnly: (total: number) =>
+    `${total} 条命令仅做文档 / 差异检查，未运行自动化测试`,
+  inboxStuckEvidenceCommandsOk: (total: number, automated: number) =>
+    automated > 0 ? `${total} 条命令全部成功（含 ${automated} 条自动化检查）` : `${total} 条命令全部成功`,
+  inboxStuckEvidenceReviewApprove: "评审结论：通过",
+  inboxStuckEvidenceReviewReject: "评审结论：要求修改",
+  inboxStuckEvidenceReviewUnknown: "评审结论：未给出明确结论",
+  inboxStuckEvidenceReviewIndependent: "独立评审（评审人与作者不同）",
+  inboxStuckEvidenceReviewNotIndependent: "非独立评审（评审人与作者相同或未填写）",
+  inboxStuckEvidenceGatePending: "门禁：尚未判门，等待控制循环用已收到的证据判定",
+  inboxStuckEvidenceGatePendingIncomplete: "门禁：需要的证据还不齐，控制循环无法判门",
+  inboxStuckEvidenceGatePendingRejected: "门禁：尚未判门；最近评审要求修改，判门大概率不通过",
+  inboxStuckEvidenceGatePass: "门禁：已通过",
+  inboxStuckEvidenceGateFail: (reason: string) => (reason ? `门禁：上次未通过：${reason}` : "门禁：上次未通过"),
+  inboxStuckConclusionReady: (total: number) =>
+    `结论：工作已完成，必需证据 ${total} 份齐全，只差控制循环判门。重新处理会直接用现有证据判门推进，不会再让 Agent 重做。`,
+  inboxStuckConclusionRejected:
+    "结论：必需证据已到齐，但最近一次评审要求修改，判门会失败；建议转人工接管或先确认评审意见。",
+  inboxStuckConclusionIncomplete: (missing: string) =>
+    `结论：还缺 ${missing}，控制循环无法判门；需要重新派发 Agent 提交或补齐这些证据。`,
+  inboxStuckConclusionNoEvidence:
+    "结论：还没有收到本节点的任何证据；需要重新派发 Agent 执行，或转人工接管。",
+  inboxStuckConclusionGatePassed:
+    "结论：最近一次门禁已通过，只差控制循环推进状态；重新处理会让控制循环处理这个通过结果，不会重跑 Agent。",
+  inboxStuckConclusionRunning:
+    "结论：最近一次 Agent 执行仍在进行；先转人工接管确认执行状态，避免重复派发。",
+  inboxStuckConclusionInvalid:
+    "结论：证据校验未通过，重新处理无法自动判门；请先核对证据链或转人工接管。",
+  inboxStuckConclusionGateFailed: (reason: string) =>
+    `结论：最近一次门禁未通过${reason ? `（${reason}）` : ""}；重新处理前需先修正失败项，否则会继续返工。`,
   inboxStuckActionTitle: "处理方式",
   inboxStuckTaskTitle: "任务要求",
   inboxStuckRequiredEvidence: (types: string) => `需要提交：${types}`,
   inboxStuckRequiredFields: (label: string, fields: string) => `${label}需包含：${fields}`,
   inboxStuckNextStation: (label: string) => `通过后进入「${label}」`,
-  inboxStuckRunHint: "运行整体仍在推进，但本节点不会自动重试，需要你选择处理方式。",
+  inboxStuckRunHint: "运行整体仍在推进，但控制循环不会自动判门或重派本节点，需要你在下面选择处理方式。",
+  inboxStuckRecommendReasonEvidenceReady:
+    "必需证据已到齐，但控制循环还没判门；建议重新处理，用现有证据直接判门推进，不会重跑 Agent。",
+  inboxStuckRecommendReasonEvidenceIncomplete: (missing: string) =>
+    `证据不完整（缺 ${missing}），控制循环无法判门；建议重新派发 Agent 补齐缺失证据。`,
   inboxStuckTaskRunNoEvidenceNote:
     "执行已结束，但没有把本工位需要的证据写入状态分支，所以控制循环无法继续判门。",
   inboxStuckTaskRunRunningNote: "Agent 仍在执行中，重新派发可能导致重复执行。",
@@ -454,7 +498,7 @@ export const CONSOLE_COPY = {
     agent_failed_retry: "最近一次 Agent 执行失败且仍有重试次数；建议重新派发再次执行。",
     agent_completed_no_evidence:
       "最近一次 Agent 执行已结束，但没有产出本工位需要的证据；重新派发会再次执行同一工位补齐证据。",
-    evidence_pending: "证据已到达并通过校验，但控制循环尚未处理；建议重新派发让控制循环重新判门推进。",
+    evidence_pending: "证据已到达，但控制循环还没判门；建议重新处理让控制循环用现有证据判门推进。",
     dispatch_no_evidence: "节点派发后未收到证据；建议重新派发让控制循环再次派发。",
     only_option: "当前仅此处理方式可用。",
     fallback: "首选处理方式当前不可用，请从可用处理方式中选择。",
@@ -491,11 +535,28 @@ export const CONSOLE_COPY = {
   inboxStuckDeliveredHint:
     "所属运行已交付：重新派发会再次派发 Agent，终止运行会把该运行状态标记为已取消。",
   inboxStuckRedispatchLabel: "重新派发 / 重新处理",
-  inboxStuckRedispatchDesc: "清除派发记录并把节点重置为待派发，控制循环下一轮会重新派发 Agent 或重新判门。",
+  inboxStuckRedispatchDescReady: (fixNode: boolean, nextStation: string | null) =>
+    fixNode
+      ? "保留现有证据，控制循环下一轮直接用它们判门（不会重跑 Agent）：通过后本返工节点关闭、原节点继续推进；未通过才会生成新的返工任务。"
+      : nextStation
+        ? `保留现有证据，控制循环下一轮直接用它们判门（不会重跑 Agent）：通过后进入「${nextStation}」；未通过才会生成返工任务。`
+        : "保留现有证据，控制循环下一轮直接用它们判门（不会重跑 Agent）；未通过才会生成返工任务。",
+  inboxStuckRedispatchDescIncomplete: (missing: string) =>
+    `现有证据不完整（缺 ${missing}），控制循环下一轮会重新派发 Agent 补齐后再判门。`,
+  inboxStuckRedispatchDescNoEvidence: (station: string) =>
+    `清除派发记录并重置为待派发；控制循环下一轮会重新派发 Agent 到「${station}」执行（目前没有收到证据）。`,
+  inboxStuckRedispatchDescRunning:
+    "清除派发记录并重置为待派发；但最近一次 Agent 执行仍在进行，重新派发可能造成重复执行，建议先转人工接管确认。",
+  inboxStuckRedispatchDescInvalid:
+    "会重置节点并再次判门，但证据校验问题不会自动修复，判门仍会失败；请先核对证据链或转人工接管。",
   inboxStuckTakeoverLabel: "转人工接管",
-  inboxStuckTakeoverDesc: "将 Issue 置为 blocked 并暂停自动推进，由人工接管处理。",
+  inboxStuckTakeoverDesc: (issueIdentifier: string) =>
+    `把 ${issueIdentifier} 与本节点标记为阻塞（blocked）并暂停自动推进；之后由人工改代码、补证据，或再选择终止运行。`,
   inboxStuckTerminateLabel: "终止运行",
-  inboxStuckTerminateDesc: "保留全部证据与决策记录，标记为未交付并取消运行及活动 Issue。",
+  inboxStuckTerminateDesc: (runId: string) =>
+    `取消运行 ${runId} 中所有未完成节点与 Issue，未交付的改动不再推进；已通过 / 已完成的节点不回滚，决策记入追溯链。`,
+  inboxStuckSubmitNote:
+    "提交只写入决策与状态；“判门 / 重新派发”由控制循环下一轮执行，本页不会立刻变化。若长时间没有变化，说明控制循环未运行或状态分支未同步，请先核实，不要重复提交。",
   inboxStuckCommentPlaceholder: "补充处理说明（可选），会随处理记录一并写回 Issue 评论…",
   inboxStuckSubmit: "确认处理并写回",
   inboxStuckEvidenceValue: (count: number) => `${count} 份证据`,
@@ -621,6 +682,16 @@ export const CONSOLE_COPY = {
   inboxEvidenceTagChanged: "本次改动",
   inboxEvidenceTagReference: "只作参考",
   inboxEvidenceFilesHint: "「只作参考」的文件在设计中被提到，但本次没有改动，不算在改动范围内。",
+  inboxEvidenceOverview: (parts: string) =>
+    `该节点共收到 ${parts}。以下按时间倒序，最新一份展开，较早或重复记录已收起或合并。`,
+  inboxEvidenceOverviewPart: (label: string, count: number) => `${label} ${count} 份`,
+  inboxEvidenceOverviewMerged: (count: number) => `其中 ${count} 条为内容相同的重复上报，已合并展示，不影响判断。`,
+  inboxEvidenceBadgeLatest: "最新",
+  inboxEvidenceBadgeHistory: "历史",
+  inboxEvidenceDuplicatesNote: (count: number, times: string) =>
+    `已合并 ${count} 条内容相同的重复上报（${times}），不影响判断。`,
+  inboxEvidenceHistoryToggle: (count: number) => `历史记录（${count} 份较早的提交与检查）`,
+  inboxEvidenceOwnFiles: (count: number) => `本次提交 ${count} 个文件`,
   inboxEvidenceReviewApprove: "评审结论：通过",
   inboxEvidenceReviewReject: "评审结论：要求修改",
   inboxEvidenceReviewIndependent: "独立评审（评审人不同于作者）",
@@ -642,20 +713,19 @@ export const CONSOLE_COPY = {
       ? `系统检查 ${passed} 项通过，${skipped} 项不适用；可以继续签认或退回`
       : `系统检查 ${passed} 项全部通过；可以继续签认或退回`,
   inboxEvidenceGateFailed: (count: number) => `系统检查有 ${count} 项未通过，只能退回修改`,
+  inboxEvidenceGateSummaryPass: (passed: number, skipped: number) =>
+    skipped > 0 ? `门禁通过：${passed} 项通过 · ${skipped} 项不适用` : `门禁通过：${passed} 项全部通过`,
+  inboxEvidenceGateSummaryFail: (passed: number, failed: number, skipped: number) =>
+    `门禁未通过：${passed} 项通过 · ${failed} 项未通过${skipped > 0 ? ` · ${skipped} 项不适用` : ""}`,
+  inboxEvidenceGateCheckPass: "通过",
+  inboxEvidenceGateCheckFail: "未通过",
+  inboxEvidenceGateCheckSkip: "不适用",
   inboxEvidenceMergeTarget: "目标分支",
   inboxEvidenceMergeCommit: "合并提交",
   inboxEvidenceMergePr: "查看 PR",
-  inboxEvidenceAudit: "审计明细（哈希与证据路径）",
-  inboxEvidenceAuditPrevHash: "哈希链前驱",
-  inboxEvidenceAuditHash: "本记录哈希",
-  inboxEvidenceAuditTime: "记录时间",
-  inboxEvidenceAuditPath: "证据文件",
-  inboxEvidenceAuditStdout: "命令输出哈希",
-  inboxEvidenceGenesis: "创世记录",
   inboxGateTitle: "检查与签认",
   inboxGateHint:
     "系统自动检查（门禁）只判断材料是否齐全、格式与记录是否完整，不评价方案内容；未通过项会阻止签认，只能退回修改，通过项无需逐条确认。",
-  inboxGatePath: (path: string) => `检查报告：${path}`,
   inboxGateSkippedSummary: (count: number, labels: string) => `不适用的 ${count} 项：${labels}`,
   inboxGateFailSummary: (count: number) => `未通过 ${count} 项`,
   inboxGateSelfCheck: (passed: number, skipped: number) =>

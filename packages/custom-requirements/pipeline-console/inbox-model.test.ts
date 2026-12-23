@@ -17,12 +17,15 @@ import {
   gateConditionState,
   inboxArtifacts,
   inboxChangedFiles,
+  inboxEvidenceOverview,
   isDesignGate,
   nodeAcceptanceRefs,
+  nodeEvidenceFiles,
   recommendStuckAction,
   signoffReviewState,
+  stuckEvidenceReadiness,
 } from "./inbox-model";
-import type { EvidenceDetail, InboxEscalation, InboxSignoff, InboxStuck } from "./model";
+import type { EvidenceDetail, GateReport, InboxEscalation, InboxSignoff, InboxStuck } from "./model";
 import { gateCheckDetailText } from "./model";
 
 function evidence(overrides: Partial<EvidenceDetail>): EvidenceDetail {
@@ -415,6 +418,176 @@ describe("evidence decision basis", () => {
     expect(isDesignGate({ gate_name: "G4 UED 设计确认", status_name: "人工审核" })).toBe(true);
     expect(isDesignGate({ gate_name: "G5 人工审核", status_name: "人工审核" })).toBe(false);
     expect(isDesignGate({ gate_name: "G6", status_name: "方案确认" })).toBe(false);
+  });
+
+  it("merges identical implementation re-submissions and keeps only the newest record per type current", () => {
+    const design = evidence({
+      id: "evidence/run-1/node-1/1.json",
+      seq: 1,
+      created_at: "2026-12-20T10:00:00.000Z",
+      payload: {
+        type: "implementation",
+        author: "FlowDesigner",
+        commit: "a".repeat(40),
+        changed_files: ["docs/design.md"],
+        commands: [{ cmd: "git diff --check", exit_code: 0, stdout_hash: "a".repeat(64), tail: "" }],
+      },
+    });
+    const implementation = (seq: number, id: string, createdAt: string) =>
+      evidence({
+        id,
+        seq,
+        created_at: createdAt,
+        payload: {
+          type: "implementation",
+          author: "FlowDeveloper",
+          commit: "b".repeat(40),
+          changed_files: ["packages/b.ts", "packages/a.ts"],
+          commands: [{ cmd: "pnpm test", exit_code: 0, stdout_hash: "b".repeat(64), tail: "ok" }],
+        },
+      });
+    const submitted = implementation(3, "evidence/run-1/node-1/3.json", "2026-12-20T11:00:00.000Z");
+    const resubmitted = implementation(4, "evidence/run-1/node-1/4.json", "2026-12-20T11:30:00.000Z");
+    const gate = evidence({
+      id: "evidence/run-1/node-1/5.json",
+      seq: 5,
+      type: "gate",
+      type_label: "门禁报告",
+      created_at: "2026-12-20T11:40:00.000Z",
+      payload: { type: "gate", checks: [], verdict: "pass" },
+    });
+    const review = evidence({
+      id: "evidence/run-1/node-1/6.json",
+      seq: 6,
+      type: "review",
+      type_label: "独立评审",
+      created_at: "2026-12-20T11:50:00.000Z",
+      payload: { type: "review", reviewer: "Reviewer-A", author: "FlowDeveloper", verdict: "approve" },
+    });
+
+    const overview = inboxEvidenceOverview([design, submitted, resubmitted, gate, review]);
+    expect(overview.total).toBe(5);
+    expect(overview.duplicates).toBe(1);
+    expect(overview.entries.map((entry) => entry.evidence.seq)).toEqual([6, 5, 4, 1]);
+    expect(overview.entries.map((entry) => entry.current)).toEqual([true, true, true, false]);
+    expect(overview.entries[2]!.evidence.id).toBe(resubmitted.id);
+    expect(overview.entries[2]!.duplicates.map((item) => item.id)).toEqual([submitted.id]);
+    expect(overview.typeCounts).toEqual([
+      { type: "implementation", label: "实现证据", count: 3 },
+      { type: "review", label: "独立评审", count: 1 },
+      { type: "gate", label: "门禁报告", count: 1 },
+    ]);
+  });
+
+  it("collects node-level changed files and cited references once", () => {
+    const item = signoff({ changed_files: [{ path: "docs/design.md", note: "变更文件" }] });
+    const implementation = evidence({
+      id: "evidence/run-1/node-1/3.json",
+      seq: 3,
+      payload: {
+        type: "implementation",
+        author: "FlowDeveloper",
+        commit: "c".repeat(40),
+        changed_files: ["packages/a.ts", "docs/design.md"],
+        contract_refs: ["MULT-1#验收标准", "scripts/ref.ts", "packages/a.ts", "scripts/ref.ts"],
+      },
+    });
+    expect(nodeEvidenceFiles(item, [implementation])).toEqual({
+      changed: ["docs/design.md", "packages/a.ts"],
+      reference: ["scripts/ref.ts"],
+    });
+  });
+});
+
+describe("stuckEvidenceReadiness", () => {
+  const required = [
+    { type: "implementation", label: "实现证据" },
+    { type: "review", label: "评审证据" },
+  ];
+
+  it("marks complete evidence and summarizes implementation and review facts", () => {
+    const implementation = evidence({
+      seq: 1,
+      created_at: "2026-12-23T01:32:00.000Z",
+      payload: {
+        type: "implementation",
+        changed_files: ["a.ts", "b.ts"],
+        commands: [
+          { cmd: "pnpm test", exit_code: 0, stdout_hash: "b".repeat(64), tail: "ok" },
+          { cmd: "git diff --check", exit_code: 0, stdout_hash: "c".repeat(64), tail: "" },
+        ],
+      },
+    });
+    const review = evidence({
+      seq: 2,
+      type: "review",
+      type_label: "评审证据",
+      created_at: "2026-12-23T01:33:00.000Z",
+      payload: { type: "review", reviewer: "Reviewer", author: "FlowDeveloper", verdict: "approve" },
+    });
+
+    const readiness = stuckEvidenceReadiness({ required, evidence: [review, implementation], gate: null });
+    expect(readiness.complete).toBe(true);
+    expect(readiness.presentCount).toBe(2);
+    expect(readiness.requiredCount).toBe(2);
+    expect(readiness.received).toBe(2);
+    expect(readiness.reviewRejected).toBe(false);
+    expect(readiness.gate).toBeNull();
+    expect(readiness.rows.map((row) => [row.type, row.label, row.present, row.count])).toEqual([
+      ["implementation", "实现证据", true, 1],
+      ["review", "评审证据", true, 1],
+    ]);
+    expect(readiness.rows[0]!.implementation).toEqual({
+      files: 2,
+      commands: 2,
+      failedCommands: 0,
+      automatedCommands: 1,
+      docOnly: false,
+    });
+    expect(readiness.rows[1]!.review).toEqual({ verdict: "approve", approve: true, independent: true });
+  });
+
+  it("reports missing required evidence and rejected reviews", () => {
+    const implementation = evidence({
+      payload: { type: "implementation", changed_files: ["a.ts"], commands: [] },
+    });
+    const incomplete = stuckEvidenceReadiness({ required, evidence: [implementation], gate: null });
+    expect(incomplete.complete).toBe(false);
+    expect(incomplete.presentCount).toBe(1);
+    expect(incomplete.rows.map((row) => row.present)).toEqual([true, false]);
+
+    const review = evidence({
+      seq: 2,
+      type: "review",
+      payload: { type: "review", reviewer: "FlowDeveloper", author: "FlowDeveloper", verdict: "reject" },
+    });
+    const rejected = stuckEvidenceReadiness({ required, evidence: [implementation, review], gate: null });
+    expect(rejected.complete).toBe(true);
+    expect(rejected.reviewRejected).toBe(true);
+    expect(rejected.rows[1]!.review).toEqual({ verdict: "reject", approve: false, independent: false });
+  });
+
+  it("surfaces the gate outcome and derives requirements from received evidence", () => {
+    const implementation = evidence({ payload: { type: "implementation", changed_files: ["a.ts"] } });
+    const gate: GateReport = {
+      id: "evidence/run-1/node-1/3.json",
+      node_id: "node-1",
+      verdict: "fail",
+      checks: [
+        { id: "schema", passed: true, detail: "ok" },
+        { id: "changed_files", passed: false, detail: "files outside allowlist: x.ts" },
+      ],
+      evidence_hashes: [],
+      timestamp: "2026-12-23T02:00:00.000Z",
+      hash: "d".repeat(64),
+      reason: "",
+      findings: [],
+    };
+
+    const readiness = stuckEvidenceReadiness({ required: [], evidence: [implementation], gate });
+    expect(readiness.rows.map((row) => row.type)).toEqual(["implementation"]);
+    expect(readiness.complete).toBe(true);
+    expect(readiness.gate).toEqual({ verdict: "fail", reason: "files outside allowlist: x.ts" });
   });
 });
 
