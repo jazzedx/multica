@@ -104,17 +104,22 @@ func SiteAppDefaultSite(slug string) string {
 	return ""
 }
 
-// SiteAppPersonalLogin adapts a saved directory account for the wiki. Only
-// the built-in wiki host determines the domain, never the submitted URL.
-// Keep explicit logins, other apps and the shared personal account unchanged.
+// SiteAppPersonalLogin derives the directory login only for apps that use
+// short names. The domain comes from the built-in host, never a submitted URL.
+// Explicit logins and the shared personal account remain unchanged.
 func SiteAppPersonalLogin(slug, username string) string {
 	spec, ok := siteAppBySlug(slug)
-	if !ok || spec.Slug != SiteAppConfluence {
+	if !ok {
 		return username
 	}
-	domain, wiki := strings.CutPrefix(spec.Host, "wiki.")
+	switch spec.Slug {
+	case SiteAppConfluence, SiteAppOnes, SiteAppSonarQube, SiteAppDevOps:
+	default:
+		return username
+	}
+	_, domain, qualified := strings.Cut(spec.Host, ".")
 	login, suffix, email := strings.Cut(username, "@")
-	if !wiki || domain == "" || !email || strings.ToLower(suffix) != domain || login == "" ||
+	if !qualified || domain == "" || !email || strings.ToLower(suffix) != domain || login == "" ||
 		strings.ContainsAny(login, " :\t\r\n\\/") {
 		return username
 	}

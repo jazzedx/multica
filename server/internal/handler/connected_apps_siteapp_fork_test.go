@@ -394,7 +394,7 @@ func TestSiteAppConnectUsesSavedPersonalAccount(t *testing.T) {
 		t.Fatalf("saved username %q, want domain-user", savedUser)
 	}
 
-	// The directory accepts a short login for the wiki. The saved account
+	// Some directory apps require a short login. The saved account
 	// must still work unchanged for apps that expect the full address.
 	_, domain, ok := strings.Cut(connectedapps.SiteAppDefaultSite("confluence"), "https://wiki.")
 	if !ok || domain == "" {
@@ -410,8 +410,14 @@ func TestSiteAppConnectUsesSavedPersonalAccount(t *testing.T) {
 		want string
 	}{
 		{"confluence", map[string]any{"use_personal_account": true, "username": "ignored"}, "domain-user"},
-		{"sonarqube", map[string]any{"use_personal_account": true}, address},
+		{"sonarqube", map[string]any{"use_personal_account": true}, "domain-user"},
+		{"ones", map[string]any{"use_personal_account": true}, "domain-user"},
+		{"devops", map[string]any{"use_personal_account": true}, "domain-user"},
+		{"nexus", map[string]any{"use_personal_account": true}, address},
 		{"confluence", map[string]any{"username": address, "password": "domain-pw"}, address},
+		{"sonarqube", map[string]any{"username": address, "password": "domain-pw"}, address},
+		{"ones", map[string]any{"username": address, "password": "domain-pw"}, address},
+		{"devops", map[string]any{"username": address, "password": "domain-pw"}, address},
 	} {
 		mu.Lock()
 		calls = nil
@@ -430,13 +436,14 @@ func TestSiteAppConnectUsesSavedPersonalAccount(t *testing.T) {
 		if savedUser != tc.want {
 			t.Errorf("%s saved a different login from the one expected for tool calls", tc.slug)
 		}
-		if tc.slug == "confluence" && tc.body["use_personal_account"] == true {
+		if tc.body["use_personal_account"] == true {
 			// Reopening the dialog compares this login with the connected one.
 			info := httptest.NewRecorder()
-			f.h.GetSiteAppInfo(info, withURLParam(infoReq, "slug", tc.slug))
+			req := appsReqAs(t, testUserID, http.MethodGet, "/api/apps/site/"+tc.slug+"/info", nil)
+			f.h.GetSiteAppInfo(info, withURLParam(req, "slug", tc.slug))
 			if info.Code != http.StatusOK || json.Unmarshal(info.Body.Bytes(), &payload) != nil ||
 				!payload.PersonalAccount.Configured || payload.PersonalAccount.Username != savedUser {
-				t.Error("the wiki dialog no longer recognizes the saved account")
+				t.Errorf("the %s dialog no longer recognizes the saved account", tc.slug)
 			}
 		}
 	}
