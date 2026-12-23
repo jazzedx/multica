@@ -246,22 +246,45 @@ func TestDeclarationIsValidAndLinear(t *testing.T) {
 		if column.Executor.Kind != pipeline.ExecutorAgent {
 			t.Errorf("%s executor = %q, want agent", key, column.Executor.Kind)
 		}
-		if !column.ConfirmBeforeAdvance {
-			t.Errorf("%s should wait for confirmation", key)
+		if column.ConfirmBeforeAdvance {
+			t.Errorf("%s ConfirmBeforeAdvance = true, want false", key)
 		}
 	}
-	for _, key := range []string{DesignStatusKey, TestStatusKey, ReviewStatusKey} {
+	for _, key := range []string{DesignStatusKey, SelfReviewStatusKey, TestStatusKey, ReviewStatusKey} {
 		if !byKey[key].Skippable {
 			t.Errorf("%s should be skippable", key)
 		}
 	}
-	for _, key := range []string{InitialStatusKey, DevStatusKey, SelfReviewStatusKey, MergeStatusKey, BlockedStatusKey, DoneStatusKey, CancelledStatusKey} {
+	for _, key := range []string{InitialStatusKey, DevStatusKey, MergeStatusKey, BlockedStatusKey, DoneStatusKey, CancelledStatusKey} {
 		if byKey[key].Skippable {
 			t.Errorf("%s should not be skippable", key)
 		}
 	}
-	if byKey[DesignStatusKey].NextStatusKey != DesignReviewStatusKey || byKey[DesignStatusKey].BackStatusKey != "" {
+	if byKey[DesignStatusKey].NextStatusKey != DesignReviewStatusKey || byKey[DesignStatusKey].BackStatusKey != InitialStatusKey {
 		t.Errorf("方案设计 routes = next %q back %q", byKey[DesignStatusKey].NextStatusKey, byKey[DesignStatusKey].BackStatusKey)
+	}
+	if got := byKey[DesignStatusKey].Instructions; got != designInstructions+"\n\n"+circuitBreakerRule || !strings.Contains(got, "范围边界") || !strings.Contains(got, "<details>") {
+		t.Errorf("方案设计 instructions = %q, want the structured design brief plus the circuit breaker", got)
+	}
+	if got := byKey[DevStatusKey].Instructions; got != devInstructions+"\n\n"+circuitBreakerRule || !strings.Contains(got, "feat/<任务ID>") || !strings.Contains(got, "异常处理") {
+		t.Errorf("开发中 instructions = %q, want the structured dev brief plus the circuit breaker", got)
+	}
+	for _, key := range []string{DesignReviewStatusKey, ReviewStatusKey, MergeStatusKey} {
+		if got := byKey[key].Instructions; !strings.Contains(got, circuitBreakerRule) {
+			t.Errorf("%s instructions = %q, want the circuit breaker", key, got)
+		}
+	}
+	if got := byKey[SelfReviewStatusKey].Instructions; got != reviewInstructions || !strings.Contains(got, "[REVIEW_PASS]") || !strings.Contains(got, "【熔断机制】") || !strings.Contains(got, "阻塞/需介入") {
+		t.Errorf("AI 代码自审 instructions = %q, want the structured review brief with its own breaker", got)
+	}
+	if got := byKey[TestStatusKey].Instructions; got != testInstructions || !strings.Contains(got, "[QA_PASS]") || !strings.Contains(got, "《验收证据包》") || !strings.Contains(got, "【熔断机制】") || !strings.Contains(got, "阻塞/需介入") {
+		t.Errorf("业务验证 instructions = %q, want the structured validation brief with its own breaker", got)
+	}
+	if got := byKey[MergeStatusKey].Instructions; got != mergeInstructions+"\n\n"+circuitBreakerRule || !strings.Contains(got, "[MERGED]") || !strings.Contains(got, "冲突文件列表") {
+		t.Errorf("待合并/批量发版 instructions = %q, want the merge brief plus the circuit breaker", got)
+	}
+	if got := byKey[BlockedStatusKey]; !strings.Contains(got.Instructions, "超过 3 次") || !strings.Contains(got.Description, "超过 3 次") {
+		t.Errorf("阻塞/需介入 = %+v, want the circuit breaker rule in its work summary", got)
 	}
 	if byKey[DesignReviewStatusKey].NextStatusKey != DevStatusKey || byKey[DesignReviewStatusKey].BackStatusKey != DesignStatusKey {
 		t.Errorf("方案确认 routes = next %q back %q", byKey[DesignReviewStatusKey].NextStatusKey, byKey[DesignReviewStatusKey].BackStatusKey)
@@ -275,7 +298,10 @@ func TestDeclarationIsValidAndLinear(t *testing.T) {
 	if byKey[TestStatusKey].NextStatusKey != ReviewStatusKey || byKey[TestStatusKey].BackStatusKey != DevStatusKey {
 		t.Errorf("业务验证 routes = next %q back %q", byKey[TestStatusKey].NextStatusKey, byKey[TestStatusKey].BackStatusKey)
 	}
-	if byKey[MergeStatusKey].NextStatusKey != DoneStatusKey || byKey[MergeStatusKey].BackStatusKey != ReviewStatusKey {
+	if byKey[ReviewStatusKey].NextStatusKey != MergeStatusKey || byKey[ReviewStatusKey].BackStatusKey != DevStatusKey {
+		t.Errorf("人工验收 routes = next %q back %q", byKey[ReviewStatusKey].NextStatusKey, byKey[ReviewStatusKey].BackStatusKey)
+	}
+	if byKey[MergeStatusKey].NextStatusKey != DoneStatusKey || byKey[MergeStatusKey].BackStatusKey != DevStatusKey {
 		t.Errorf("待合并/批量发版 routes = next %q back %q", byKey[MergeStatusKey].NextStatusKey, byKey[MergeStatusKey].BackStatusKey)
 	}
 	if byKey[BlockedStatusKey].NextStatusKey != DevStatusKey || byKey[BlockedStatusKey].BackStatusKey != DesignStatusKey {
@@ -352,7 +378,12 @@ func TestEnsureSeedsLinearPipelineAndIsIdempotent(t *testing.T) {
 	if design.Handler.Type != issueworkflow.HandlerAgent || design.Handler.ID == "" {
 		t.Errorf("方案设计 handler = %+v", design.Handler)
 	}
-	if !design.ConfirmBeforeAdvance || !design.Skippable || design.NextStatusKey != DesignReviewStatusKey {
+	if selfReview := byKey[SelfReviewStatusKey]; selfReview.Handler.Type != issueworkflow.HandlerAgent ||
+		selfReview.Handler.ID != pipeline.UUIDText(store.agentIDByName(t, reviewAgent)) ||
+		selfReview.ConfirmBeforeAdvance || !selfReview.Skippable || selfReview.NextStatusKey != TestStatusKey || selfReview.BackStatusKey != DevStatusKey {
+		t.Errorf("AI 代码自审 step = %+v, want skippable agent with next %q and back %q", selfReview, TestStatusKey, DevStatusKey)
+	}
+	if design.ConfirmBeforeAdvance || !design.Skippable || design.NextStatusKey != DesignReviewStatusKey || design.BackStatusKey != InitialStatusKey {
 		t.Errorf("方案设计 step = %+v", design)
 	}
 	if got := byKey[DesignReviewStatusKey].Handler; got.Type != issueworkflow.HandlerMember || got.ID != pipeline.UUIDText(ownerID) {
@@ -367,10 +398,33 @@ func TestEnsureSeedsLinearPipelineAndIsIdempotent(t *testing.T) {
 	if got := byKey[InitialStatusKey].Handler; got.Type != issueworkflow.HandlerNone {
 		t.Errorf("待办 handler = %+v, want none", got)
 	}
-	// Agent prompts carry the hard constraint to hold the issue at its status.
+	// No agent prompt holds the issue for a person; every agent advances on
+	// its own and carries the circuit breaker rule.
 	for _, agent := range store.agents {
-		if !strings.Contains(agent.Instructions, "不要自行推进到下一环节") {
-			t.Errorf("agent %q instructions do not hold the stage: %q", agent.Name, agent.Instructions)
+		if strings.Contains(agent.Instructions, "不要自行推进到下一环节") {
+			t.Errorf("agent %q instructions hold the stage: %q", agent.Name, agent.Instructions)
+		}
+		breaker := strings.Contains(agent.Instructions, circuitBreakerRule) && strings.Contains(agent.Instructions, BlockedStatusKey)
+		if agent.Name == reviewAgent {
+			breaker = strings.Contains(agent.Instructions, "[REVIEW_PASS]") && strings.Contains(agent.Instructions, "【熔断机制】") && strings.Contains(agent.Instructions, "阻塞/需介入")
+		}
+		if agent.Name == testAgent {
+			breaker = strings.Contains(agent.Instructions, "[QA_PASS]") && strings.Contains(agent.Instructions, "【熔断机制】") && strings.Contains(agent.Instructions, "阻塞/需介入")
+		}
+		if !breaker {
+			t.Errorf("agent %q instructions do not carry the circuit breaker: %q", agent.Name, agent.Instructions)
+		}
+		if agent.Name == reviewAgent && !strings.Contains(agent.Instructions, reviewInstructions) {
+			t.Errorf("agent %q instructions do not carry the review brief: %q", agent.Name, agent.Instructions)
+		}
+		if agent.Name == testAgent && !strings.Contains(agent.Instructions, testInstructions) {
+			t.Errorf("agent %q instructions do not carry the validation brief: %q", agent.Name, agent.Instructions)
+		}
+		if agent.Name == devAgent && (!strings.Contains(agent.Instructions, devInstructions) || !strings.Contains(agent.Instructions, "远程分支名与最新 Commit Hash")) {
+			t.Errorf("agent %q instructions do not carry the dev brief: %q", agent.Name, agent.Instructions)
+		}
+		if agent.Name == mergeAgent && (!strings.Contains(agent.Instructions, mergeInstructions) || !strings.Contains(agent.Instructions, "[MERGED]")) {
+			t.Errorf("agent %q instructions do not carry the merge brief: %q", agent.Name, agent.Instructions)
 		}
 	}
 	var raw []pipeline.StoredStep
@@ -444,14 +498,32 @@ func TestUpgradeRewritesLegacyLinearWorkflow(t *testing.T) {
 	if got := byKey[DesignReviewStatusKey]; got.Handler.Type != issueworkflow.HandlerMember || got.NextStatusKey != DevStatusKey || got.BackStatusKey != DesignStatusKey {
 		t.Errorf("方案确认 step = %+v", got)
 	}
-	if got := byKey[DesignStatusKey]; got.NextStatusKey != DesignReviewStatusKey || !got.ConfirmBeforeAdvance || !got.Skippable {
+	if got := byKey[DesignStatusKey]; got.NextStatusKey != DesignReviewStatusKey || got.BackStatusKey != InitialStatusKey || got.ConfirmBeforeAdvance || !got.Skippable {
 		t.Errorf("方案设计 step = %+v", got)
 	}
-	if got := byKey[SelfReviewStatusKey]; got.NextStatusKey != TestStatusKey || got.BackStatusKey != DevStatusKey || !got.ConfirmBeforeAdvance {
+	if got := byKey[SelfReviewStatusKey]; got.NextStatusKey != TestStatusKey || got.BackStatusKey != DevStatusKey || got.ConfirmBeforeAdvance || !got.Skippable {
 		t.Errorf("AI 代码自审 step = %+v", got)
+	}
+	if got := byKey[SelfReviewStatusKey].Instructions; !strings.Contains(got, reviewInstructions) {
+		t.Errorf("upgraded AI 代码自审 instructions = %q, want the review brief", got)
+	}
+	if got := byKey[TestStatusKey].Instructions; !strings.Contains(got, testInstructions) {
+		t.Errorf("upgraded 业务验证 instructions = %q, want the validation brief", got)
+	}
+	if got := byKey[DesignStatusKey].Instructions; !strings.Contains(got, circuitBreakerRule) || !strings.Contains(got, "<details>") {
+		t.Errorf("upgraded 方案设计 instructions = %q, want the design brief and circuit breaker", got)
 	}
 	if got := byKey[BlockedStatusKey]; got.Handler.Type != issueworkflow.HandlerMember || got.NextStatusKey != DevStatusKey || got.BackStatusKey != DesignStatusKey {
 		t.Errorf("阻塞/需介入 step = %+v", got)
+	}
+	if got := byKey[ReviewStatusKey]; got.NextStatusKey != MergeStatusKey || got.BackStatusKey != DevStatusKey {
+		t.Errorf("人工验收 step = %+v", got)
+	}
+	if got := byKey[MergeStatusKey]; got.NextStatusKey != DoneStatusKey || got.BackStatusKey != DevStatusKey || got.ConfirmBeforeAdvance {
+		t.Errorf("待合并/批量发版 step = %+v", got)
+	}
+	if got := byKey[MergeStatusKey].Instructions; !strings.Contains(got, mergeInstructions) {
+		t.Errorf("upgraded 待合并/批量发版 instructions = %q, want the merge brief", got)
 	}
 
 	// A current workflow, even after a member edit, is not rewritten again.

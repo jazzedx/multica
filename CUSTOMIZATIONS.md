@@ -1232,10 +1232,63 @@ Each stage hands off to one fixed handler: agent stages run `FlowDesigner` /
 (`flow_design_review`), `人工验收` (`flow_review`) and `阻塞/需介入`
 (`flow_blocked`) are handled by the workspace owner (`member`), and entry/terminal
 columns use the `none` handler.
-Agent stages carry `confirm_before_advance`: their brief and instructions hold the
-issue at the current status after the run, and a person confirms the next stage.
-The stages marked `skippable` (方案设计 / 业务验证 / 人工验收 in the seed) can be jumped over
-when confirming the preceding stage; both flags are editable per column in the
+No stage carries `confirm_before_advance` in the seed: every agent stage
+(`方案设计`, `开发中`, `AI 代码自审`, `业务验证`, `待合并/批量发版`) advances
+to the next stage on its own, while the flag stays editable per column.
+`待合并/批量发版` (`flow_merge`) routes `back_status_key` to `开发中`
+(`flow_dev`) so a merge or CI failure returns to the stage that can change
+code, and advances to `已完成` (`done`). `人工验收` (`flow_review`) also routes
+`back_status_key` to `开发中` (`flow_dev`) so a rejected business result sends
+the issue straight back to the developer.
+`方案设计` (`flow_design`) has dedicated structured handoff instructions
+(`designInstructions`: range boundary, design/API contract, impact and rollback,
+atomic dev checklist; no code edits or commits; a `<details>` design-summary
+JSON at the end of the comment; stop and ask the owner when the requirement is
+missing or contradictory) and routes `back_status_key` to `待办` (`todo`).
+`开发中` (`flow_dev`) has `devInstructions`: implement the confirmed spec on an
+isolated branch named `feat/<任务ID>`, never push directly to main/release,
+code with unit tests and lint, push the branch without opening a PR, and post
+a handoff comment with the remote branch and latest commit hash, changed files,
+and test/lint results; a fatal spec flaw stops coding and bounces back to
+`方案设计`, and a repeated failing fix (more than 3 attempts) stops and moves
+to `阻塞/需介入`.
+`AI 代码自审` (`flow_self_review`) has `reviewInstructions`: pull the latest
+remote Feature branch named in the comments and review it against the confirmed
+spec on contract consistency, code quality and conventions, security and
+dependency risks, and test coverage; post `[REVIEW_PASS]` to advance to
+`业务验证`, otherwise list blocking defects as file path + line + description +
+suggestion and bounce back to `开发中`. It states its own circuit breaker
+(repeated bounce of the same problem 3 times → stop bouncing, mark for human
+intervention and move to `阻塞/需介入`), so the shared breaker line is not
+appended to it (`OwnBreaker`).
+`业务验证` (`stage_4`) has `testInstructions`: pull the latest remote Feature
+branch and run automated validation against the spec's acceptance criteria
+(environment/build startup without error logs, E2E or API cases for happy paths
+and edge cases), then post a structured `《验收证据包》` comment with test totals,
+key screenshots/recordings or request/response summaries, and preview URLs when
+available; post `[QA_PASS]` to advance to `人工验收`, otherwise write repro
+steps, actual vs expected difference and error logs and bounce back to
+`开发中`. It states its own circuit breaker (the same problem still failing
+after fixes for 3 times → stop bouncing and move to `阻塞/需介入`), so
+`OwnBreaker` skips the shared breaker line.
+`待合并/批量发版` (`flow_merge`) has `mergeInstructions`: pull the latest remote
+Feature branch named in the comments, check merge conflicts against the target
+integration branch (release or main), open a PR titled with the issue id and
+squash-merge or merge-commit it, delete the merged remote Feature branch once
+CI passes, and record `[MERGED]` with the merge commit hash and PR link;
+unresolvable Git conflicts or a failing post-merge build bounce back to
+`开发中` with the conflict file list.
+Agent prompts are generated from the stage's instructions and boundary:
+all five agents are told to advance themselves after writing their deliverable
+to comments. Every stage with a back route except `AI 代码自审` and `业务验证`
+(which state their own) carries the shared circuit breaker rule in its
+instructions (agent prompts included): after the same problem is bounced back
+more than 3 times, stop bouncing or retrying and move the issue to
+`阻塞/需介入` (`flow_blocked`) manually or by command, with the blocking reason
+in a comment, for the owner to resolve. `阻塞/需介入` states the same rule in
+its work summary.
+The stages marked `skippable` (方案设计 / AI 代码自审 / 业务验证 / 人工验收 in the seed) can be jumped over
+from the preceding stage; both flags are editable per column in the
 workflow editor. Status keys are `todo`, `flow_design`, `flow_design_review`, `flow_dev`, `flow_self_review`, `stage_4`
 (legacy shared key), `flow_review`, `flow_merge`, `flow_blocked`, `done`, `cancelled`. The declaration sets
 `ReuseNamedStatuses`, so a workspace that already has an active status with the
