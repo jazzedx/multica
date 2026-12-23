@@ -5,6 +5,7 @@ import { useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query
 import { collaborationOptions } from "@multica/core/collaboration";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useCurrentWorkspace } from "@multica/core/paths";
+import { humanMembers, memberListOptions } from "@multica/core/workspace";
 import {
   BUILD_DEPLOYMENTS_MAX_LIMIT,
   activityWindowOptions,
@@ -17,6 +18,7 @@ import {
   ambiguousRepositoryNames,
   commitRowsFromActivity,
   listableCommits,
+  memberFilterOptions,
   mergeRowsFromActivity,
   openRowsFromActivity,
   originShare,
@@ -78,6 +80,15 @@ export function usePipelineActivity(filters: PipelineFilterState) {
   const prefix = useCurrentWorkspace()?.issue_prefix;
 
   const repos = useQuery(repositoryListOptions(wsId));
+  // The workspace roster. The multica repository is a fork of an open-source
+  // project, so its author list carries upstream contributors, bots and a
+  // synced GitHub account; the member filter should offer the team only.
+  // Until the roster loads (or if it fails) the filter keeps every author
+  // rather than going empty.
+  const members = useQuery({ ...memberListOptions(wsId), enabled: !!wsId });
+  // People only: the workspace's service account signs in as a member but is
+  // not anyone's commits.
+  const memberNames = useMemo(() => humanMembers(members.data ?? []).map((m) => m.name), [members.data]);
   const allRepos = useMemo(() => repos.data?.repositories ?? [], [repos.data]);
   const readyRepos = useMemo(() => sortedReadyRepositories(allRepos), [allRepos]);
   const ambiguousNames = useMemo(() => ambiguousRepositoryNames(readyRepos), [readyRepos]);
@@ -154,11 +165,15 @@ export function usePipelineActivity(filters: PipelineFilterState) {
   // Merge and upstream commits are counted in the merge block and excluded
   // from the origin totals, so the commit list leaves them out by default.
   const ownCommits = useMemo(() => listableCommits(commits), [commits]);
-  // Member filter options: the window's author list, else the names on the rows.
+  // Member filter options: the window's author list, else the names on the
+  // rows — narrowed to workspace members once the roster is in.
   const authors = useMemo(() => {
-    if (authorRows.length > 0) return authorRows.map((author) => author.name);
-    return [...new Set(ownCommits.map((row) => row.author))].sort((a, b) => a.localeCompare(b));
-  }, [authorRows, ownCommits]);
+    const names =
+      authorRows.length > 0
+        ? authorRows.map((author) => author.name)
+        : [...new Set(ownCommits.map((row) => row.author))];
+    return memberFilterOptions(names, members.isSuccess ? memberNames : null);
+  }, [authorRows, ownCommits, members.isSuccess, memberNames]);
 
   const openRows = useMemo(
     () => openRowsFromActivity(openQuery?.data, openRepo ?? undefined, openQuery?.dataUpdatedAt ?? Date.now(), prefix),

@@ -21,7 +21,7 @@ import {
   DEFAULT_PIPELINE_PAGE_SIZE,
   PIPELINE_PAGE_SIZES,
 } from "./pipeline-page-size";
-import { pipelinePage, versionCardState } from "./pipeline-board-model";
+import { countCommitsAwaitingDeploy, pipelinePage, versionCardState } from "./pipeline-board-model";
 import { usePipelineFilters } from "./pipeline-filters";
 import { usePipelineActivity } from "./use-pipeline-activity";
 import type { BoardHeaderSyncState } from "../board-header-sync";
@@ -178,10 +178,6 @@ export function PipelineBoardView({
       : t(($) => $.pipeline.cicd_building)
     : null;
 
-  // The member dropdown only offers people who appear on this window's own
-  // commits, so upstream open-source contributors are not filter options.
-  const memberAuthors = [...new Set(activity.commits.map((row) => row.author))].sort((a, b) => a.localeCompare(b));
-
   // The version card is about the Multica deployment: name it after the
   // product when the selection covers the multica repository, and hide it when
   // another repository alone is selected (that repository has no deployments).
@@ -189,6 +185,12 @@ export function PipelineBoardView({
   const versionTitle = versionCard.multicaTitle
     ? t(($) => $.pipeline.current_version_multica)
     : t(($) => $.pipeline.current_version);
+  // Commits on the main branch that the newest live build predates. Only
+  // meaningful when the selection covers the deployed repository; otherwise
+  // there is nothing to compare the commits against.
+  const awaitingDeploys = versionCard.show
+    ? countCommitsAwaitingDeploy(activity.commits, liveBuild(deployments, activity.currentBuild)?.deployed_at)
+    : null;
 
   const mergeTable = pipelinePage(activity.merges, filters.page, filters.perPage);
   const changePageSize = (size: number) =>
@@ -243,7 +245,7 @@ export function PipelineBoardView({
 
       <PipelineCicdPanel
         deployments={activity.deployments}
-        currentBuild={activity.currentBuild}
+        awaitingDeploys={awaitingDeploys}
         durationStats={activity.durationStats}
         isError={activity.deploymentsError}
         isLoading={activity.deploymentsLoading}
@@ -258,7 +260,7 @@ export function PipelineBoardView({
         loading={reposPending}
         rows={activity.commits}
         origin={activity.origin}
-        authors={memberAuthors}
+        authors={activity.authors}
         originFilter={filters.originFilter}
         onOriginFilterChange={(origin) => filters.update({ origin: origin === "all" ? null : origin })}
         memberFilter={filters.author}

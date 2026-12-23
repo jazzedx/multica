@@ -5,12 +5,14 @@ import type { OriginTotals, Repository, RepositoryActivity } from "@multica/core
 import {
   ambiguousRepositoryNames,
   commitRowsFromActivity,
+  countCommitsAwaitingDeploy,
   computeWaitHours,
   extractTaskId,
   groupCommitsByAuthor,
   isMergeCommit,
   isMulticaRepo,
   listableCommits,
+  memberFilterOptions,
   mapMergeRow,
   mergeRowsFromActivity,
   normalizeOrigin,
@@ -182,6 +184,42 @@ const commit = (sha: string, subject: string, extra: Record<string, unknown> = {
 });
 
 describe("commit rows", () => {
+  it("orders rows by the instant, not by the timestamp text, across committer time zones", () => {
+    // Real shape of a window: `committed_at` keeps each committer's own offset.
+    // The same 23rd-morning-in-Shanghai instant is written three ways here.
+    const rows = commitRowsFromActivity(
+      [
+        {
+          repository: repo("r1", "multica"),
+          data: activity([
+            // 12-23 12:53 Shanghai, written in US Pacific: the newest.
+            commit("c576e4d0000000", "US Pacific, really the newest", { committed_at: "2026-12-22T20:53:39-08:00" }),
+            // 12-23 12:38 Shanghai, written in UTC.
+            commit("0a194700000000", "UTC", { committed_at: "2026-12-23T04:38:41Z" }),
+            // 12-23 09:11 Shanghai, written in US Pacific: text says "12-22".
+            commit("62a4fa000000000", "US Pacific, 09:11:16", { committed_at: "2026-12-22T17:11:16-08:00" }),
+            // 12-23 09:11 Shanghai, written in Shanghai.
+            commit("47e8ef100000000", "Shanghai, 09:11:04", { committed_at: "2026-12-23T09:11:04+08:00" }),
+            // 12-23 04:52 Shanghai, written in US Pacific: text says "12-22", the oldest.
+            commit("545f4920000000", "US Pacific, the oldest", { committed_at: "2026-12-22T12:52:51-08:00" }),
+          ]),
+        },
+      ],
+      "VTX",
+    );
+    // Reading the text would file the three -08:00 rows under the 22nd and
+    // push them behind everything dated the 23rd.
+    // In Shanghai time the rows read 12:53, 12:38, 09:11:16, 09:11:04, 04:52.
+    expect(rows.map((row) => row.shortSha)).toEqual([
+      "c576e4d",
+      "0a19470",
+      // Twelve seconds apart: the later instant first.
+      "62a4fa0",
+      "47e8ef1",
+      "545f492",
+    ]);
+  });
+
   it("maps rows, detects merge commits, task ids and the reported origin", () => {
     const rows = commitRowsFromActivity(
       [
@@ -295,5 +333,67 @@ describe("isMulticaRepo and the version card states", () => {
       show: true,
       multicaTitle: false,
     });
+  });
+});
+
+describe("countCommitsAwaitingDeploy", () => {
+  const live = "2026-12-23T01:53:00Z";
+  const commit = (committedAt: string, isMerge = false) => ({ committedAt, isMerge });
+
+  it("counts the commits that landed after the newest live build", () => {
+    const commits = [
+      commit("2026-12-23T01:00:00Z"), // shipped
+      commit("2026-12-23T01:52:59Z"), // shipped, just
+      commit("2026-12-23T01:53:01Z"), // landed a second after going live
+      commit("2026-12-23T02:10:00Z"),
+    ];
+    expect(countCommitsAwaitingDeploy(commits, live)).toBe(2);
+  });
+
+  it("skips merge commits so a one-commit pull request is not reported as two", () => {
+    const commits = [commit("2026-12-23T02:00:00Z"), commit("2026-12-23T02:00:05Z", true)];
+    expect(countCommitsAwaitingDeploy(commits, live)).toBe(1);
+  });
+
+  it("reports zero once everything is live", () => {
+    expect(countCommitsAwaitingDeploy([commit("2026-12-23T01:00:00Z")], live)).toBe(0);
+  });
+
+  it("is null without a live build to compare against, rather than a false all-clear", () => {
+    expect(countCommitsAwaitingDeploy([commit("2026-12-23T02:00:00Z")], null)).toBeNull();
+    expect(countCommitsAwaitingDeploy([commit("2026-12-23T02:00:00Z")], undefined)).toBeNull();
+    expect(countCommitsAwaitingDeploy([commit("2026-12-23T02:00:00Z")], "0001-01-01T00:00:00Z")).toBeNull();
+    expect(countCommitsAwaitingDeploy([commit("2026-12-23T02:00:00Z")], "not a date")).toBeNull();
+  });
+
+  it("ignores a commit whose own timestamp is unusable", () => {
+    expect(countCommitsAwaitingDeploy([commit("garbage"), commit("2026-12-23T02:00:00Z")], live)).toBe(1);
+  });
+});
+
+describe("memberFilterOptions", () => {
+  // The multica repository's real author list: the team, a member's synced
+  // GitHub account, upstream contributors and bots.
+  const authors = ["jazzedx", "jiazhendong", "multica-team[bot]", "yangrongfeng", "pseudoyu"];
+  const roster = ["yangrongfeng", "jiazhendong", "liaozijie"];
+
+  it("offers the workspace roster plus the team's extra accounts, not the repository's authors", () => {
+    expect(memberFilterOptions(authors, roster)).toEqual(["jazzedx", "jiazhendong", "liaozijie", "yangrongfeng"]);
+  });
+
+  it("still lists a member or account with no commits in the window", () => {
+    const options = memberFilterOptions(["jiazhendong"], roster);
+    expect(options).toContain("liaozijie");
+    expect(options).toContain("jazzedx");
+  });
+
+  it("never offers an upstream contributor or a bot, whatever the window holds", () => {
+    const options = memberFilterOptions(authors, roster);
+    expect(options).not.toContain("pseudoyu");
+    expect(options).not.toContain("multica-team[bot]");
+  });
+
+  it("falls back to the window's authors until the roster is known, so a failed roster empties nothing", () => {
+    expect(memberFilterOptions(authors, null)).toEqual([...authors].sort((a, b) => a.localeCompare(b)));
   });
 });

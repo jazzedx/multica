@@ -402,6 +402,73 @@ export function groupCommitsByAuthor(
     );
 }
 
+/**
+ * Commits merged since the newest successful deployment: the work that is on
+ * the main branch but not live yet. An approximation by design — the board
+ * knows when each commit landed and when the last build went live, but not
+ * which commit a build was cut from, so this compares times instead of
+ * ancestry. A commit that landed during the last build's own window can read
+ * as pending even though it shipped; that is the safe direction (it clears on
+ * the next deploy) and the figure is a prompt to deploy, not an audit.
+ *
+ * `null` when there is nothing to compare against (no deployment yet, or the
+ * selection does not cover the deployed repository), so the caller can stay
+ * silent rather than show a misleading zero.
+ */
+export function countCommitsAwaitingDeploy(
+  commits: ReadonlyArray<Pick<PipelineCommitRow, "committedAt" | "isMerge">>,
+  lastDeployedAt: string | null | undefined,
+): number | null {
+  if (!lastDeployedAt || lastDeployedAt.startsWith("0001-01-01")) return null;
+  const deployed = Date.parse(lastDeployedAt);
+  if (Number.isNaN(deployed)) return null;
+  let pending = 0;
+  for (const row of commits) {
+    // Merge commits are the PR landing, not a unit of work; counting both
+    // the commit and its merge would report a one-commit PR as two.
+    if (row.isMerge) continue;
+    const at = Date.parse(row.committedAt);
+    if (Number.isNaN(at)) continue;
+    if (at > deployed) pending += 1;
+  }
+  return pending;
+}
+
+/**
+ * Git author names that belong to the team but are not workspace members.
+ *
+ * `jazzedx` is a member's GitHub identity: the fork is developed on GitHub
+ * under that name and reconciled into the team's Gitea repository, so its
+ * commits are this team's work — Vertex-specific changes, most of them — and
+ * not the open-source project's upstream. It is listed beside, not merged
+ * into, that member's own name: one name is their own development line, the
+ * other their merges and reviews on the team repository, and the two are
+ * worth filtering apart.
+ *
+ * A list rather than a setting because nothing binds a git account to a
+ * member: the profile's GitHub link is an unconfigured placeholder here, and
+ * its manual signature holds a single name. Adding an account means editing
+ * this list until members can maintain their own accounts — see the
+ * "member Git accounts" request tracked with the board's follow-up notes.
+ */
+export const TEAM_GIT_ACCOUNTS: readonly string[] = ["jazzedx"];
+
+/**
+ * Who the member filter offers: the workspace roster plus the team's extra
+ * accounts, alphabetically, the same whatever the window's authors happen to
+ * be. A member with no commits in the window is still listed (choosing them
+ * shows an empty list, which is the truth), and a fork's upstream contributors
+ * and bots are never options. Until the roster loads, or if it fails, the
+ * window's own authors are offered so the filter never goes empty.
+ */
+export function memberFilterOptions(
+  authors: ReadonlyArray<string>,
+  members: ReadonlyArray<string> | null,
+): string[] {
+  if (!members) return [...new Set(authors)].sort((a, b) => a.localeCompare(b));
+  return [...new Set([...members, ...TEAM_GIT_ACCOUNTS])].sort((a, b) => a.localeCompare(b));
+}
+
 /** Slice after combining repositories and applying the active filter. */
 export function pipelinePage<T>(rows: T[], requested: number, size: number) {
   const last = Math.max(1, Math.ceil(rows.length / size));

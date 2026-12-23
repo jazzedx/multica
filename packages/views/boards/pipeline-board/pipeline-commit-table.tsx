@@ -205,24 +205,38 @@ export function PipelineCommitTable({
       ) : filtered.length === 0 ? (
         <p className="px-4 py-8 text-center text-caption text-muted-foreground">{t(($) => $.pipeline.commits_empty_filtered)}</p>
       ) : (
-        <div className={filtered.length > 12 ? "max-h-[min(70vh,520px)] overflow-x-auto overflow-y-auto" : "overflow-x-auto"}>
-          <table className="w-full min-w-288 table-fixed border-collapse text-caption">
-            {colGroup}
-            <thead className="sticky top-0 z-1 bg-card shadow-[0_1px_0_var(--border)]">
-              <tr className="border-b text-left text-muted-foreground">
-                <th className="px-4 py-2 font-medium">{t(($) => $.pipeline.col_time)}</th>
-                {showRepository ? (
-                  <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.col_repo)}</th>
-                ) : null}
-                <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.col_commit)}</th>
-                <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.col_member)}</th>
-                <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.col_origin)}</th>
-                <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.col_delta)}</th>
-                <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.col_task)}</th>
-              </tr>
-            </thead>
-            <tbody>{flat.rows.map(renderRow)}</tbody>
-          </table>
+        <div className="overflow-x-auto">
+          {/* Header and body are separate tables sharing one colgroup, so the
+              column widths bind identically in both. The header sits above the
+              scrolling body, keeping the vertical scrollbar on the rows only —
+              it never runs past the header. Both reserve a scrollbar gutter so
+              their content widths match whether or not the body shows a bar. */}
+          <div className="overflow-y-auto [scrollbar-gutter:stable]">
+            <table className="w-full min-w-288 table-fixed border-collapse text-caption">
+              {colGroup}
+              <thead>
+                <tr className="border-b text-left text-muted-foreground">
+                  <th className="px-4 py-2 font-medium">{t(($) => $.pipeline.col_time)}</th>
+                  {showRepository ? (
+                    <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.col_repo)}</th>
+                  ) : null}
+                  <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.col_commit)}</th>
+                  <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.col_member)}</th>
+                  <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.col_origin)}</th>
+                  <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.col_delta)}</th>
+                  <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.col_task)}</th>
+                </tr>
+              </thead>
+            </table>
+          </div>
+          <div
+            className={`overflow-y-auto [scrollbar-gutter:stable]${filtered.length > 12 ? " max-h-[min(70vh,520px)]" : ""}`}
+          >
+            <table className="w-full min-w-288 table-fixed border-collapse text-caption">
+              {colGroup}
+              <tbody>{flat.rows.map(renderRow)}</tbody>
+            </table>
+          </div>
         </div>
       )}
       {pager}

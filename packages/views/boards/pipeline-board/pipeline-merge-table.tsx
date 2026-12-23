@@ -191,17 +191,29 @@ export function PipelineMergeTable({
               {loading ? t(($) => $.pipeline.activity_loading) : t(($) => $.pipeline.merged_empty)}
             </p>
           ) : (
-            <div
-              className={cn(
-                "overflow-x-auto",
-                merges.length > 12 && "max-h-[min(70vh,520px)] overflow-y-auto",
-              )}
-            >
-              <table className="w-full min-w-288 table-fixed border-collapse text-caption">
-                {colGroup}
-                <thead className="sticky top-0 z-1 bg-card shadow-[0_1px_0_var(--border)]">{head}</thead>
-                <tbody>{merges.map(renderRow)}</tbody>
-              </table>
+            <div className="overflow-x-auto">
+              {/* Header and body are separate tables sharing one colgroup, so
+                  the column widths bind identically in both. The header sits
+                  above the scrolling body, keeping the vertical scrollbar on
+                  the rows only. Both reserve a scrollbar gutter so their
+                  content widths match whether or not the body shows a bar. */}
+              <div className="overflow-y-auto [scrollbar-gutter:stable]">
+                <table className="w-full min-w-288 table-fixed border-collapse text-caption">
+                  {colGroup}
+                  <thead>{head}</thead>
+                </table>
+              </div>
+              <div
+                className={cn(
+                  "overflow-y-auto [scrollbar-gutter:stable]",
+                  merges.length > 12 && "max-h-[min(70vh,520px)]",
+                )}
+              >
+                <table className="w-full min-w-288 table-fixed border-collapse text-caption">
+                  {colGroup}
+                  <tbody>{merges.map(renderRow)}</tbody>
+                </table>
+              </div>
             </div>
           )}
           {pager}
