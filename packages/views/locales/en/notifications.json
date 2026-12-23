@@ -1,0 +1,17 @@
+{
+  "panel": {
+    "title": "New notifications",
+    "count": "{{count}}",
+    "close_all": "Dismiss all notifications",
+    "more": "{{count}} more",
+    "collapse": "Show less",
+    "hint": "Click an item to jump to the latest reply",
+    "live": "{{count}} new notifications"
+  },
+  "kind": {
+    "agent_reply": "replied",
+    "mentioned": "mentioned you",
+    "task_failed": "Task failed",
+    "agent_question": "Needs your answer"
+  }
+}

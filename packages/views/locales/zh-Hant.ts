@@ -27,10 +27,12 @@ import zhHantSquads from "./zh-Hant/squads.json";
 import zhHantBilling from "./zh-Hant/billing.json";
 import zhHantOverview from "./zh-Hant/overview.json";
 import zhHantFeatureMap from "./zh-Hant/feature-map.json";
+import zhHantNotifications from "./zh-Hant/notifications.json";
 
 const resources: LocaleResources = {
   overview: zhHantOverview,
   "feature-map": zhHantFeatureMap,
+  notifications: zhHantNotifications,
   docs: zhHantDocs,
   common: zhHantCommon,
   auth: zhHantAuth,

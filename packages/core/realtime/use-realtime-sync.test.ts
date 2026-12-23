@@ -3,13 +3,17 @@ import {
   QueryObserver,
   type InfiniteData,
 } from "@tanstack/react-query";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setApiInstance } from "../api";
 import type { ApiClient } from "../api/client";
 import { chatKeys } from "../chat/queries";
 import { inboxKeys } from "../inbox/queries";
 import { issueKeys } from "../issues/queries";
 import { notificationPreferenceKeys } from "../notification-preferences/queries";
+import {
+  dismissAllInAppNotices,
+  useInAppNoticeStore,
+} from "../notifications/in-app-notice-store";
 import { workspaceKeys } from "../workspace/queries";
 import type {
   ChatDonePayload,
@@ -1034,7 +1038,288 @@ describe("handleInboxNew", () => {
 
     expect(webBanners).toHaveLength(0);
   });
-});
+
+  // --- In-app notice panel: foreground path ---
+  function stubForegroundDesktopAPI(foreground: boolean) {
+    const showNotification = vi.fn();
+    (globalThis as Record<string, unknown>).desktopAPI = {
+      showNotification,
+      getWindowForeground: vi.fn(async () => foreground),
+    };
+    return showNotification;
+  }
+
+  beforeEach(() => {
+    dismissAllInAppNotices();
+  });
+
+  afterEach(() => {
+    setApiInstance(undefined as unknown as ApiClient);
+  });
+
+  it("enqueues an in-app notice instead of a banner when the app is in the foreground", async () => {
+    const qc = createQueryClient();
+    qc.setQueryData<Workspace[]>(workspaceKeys.list(), [workspace()]);
+    qc.setQueryData(notificationPreferenceKeys.all("ws-a"), {
+      preferences: { system_notifications: "all" },
+    });
+    const showNotification = stubForegroundDesktopAPI(true);
+
+    await handleInboxNew(
+      qc,
+      inboxItem({
+        type: "new_comment",
+        actor_type: "agent",
+        actor_id: "agent-1",
+        issue_identifier: "WSA-1",
+        issue_title: "Fix the thing",
+        details: { comment_id: "comment-9" },
+      }),
+    );
+
+    expect(showNotification).not.toHaveBeenCalled();
+    const notices = useInAppNoticeStore.getState().notices;
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatchObject({
+      id: "item-1",
+      workspaceSlug: "workspace-a",
+      issueId: "issue-1",
+      issueIdentifier: "WSA-1",
+      issueTitle: "Fix the thing",
+      kind: "agent_reply",
+      commentId: "comment-9",
+      href: "/workspace-a/issues/WSA-1#comment-comment-9",
+      sticky: false,
+      updates: 1,
+    });
+  });
+
+  it("resolves the issue identifier when the realtime payload omits it", async () => {
+    const qc = createQueryClient();
+    qc.setQueryData<Workspace[]>(workspaceKeys.list(), [workspace()]);
+    qc.setQueryData(notificationPreferenceKeys.all("ws-a"), {
+      preferences: { system_notifications: "all" },
+    });
+    stubForegroundDesktopAPI(true);
+    // The real `inbox:new` payload carries neither issue_identifier nor
+    // issue_title; the handler has to look the issue up itself.
+    const getIssue = vi.fn(async () => ({
+      id: "issue-1",
+      identifier: "WSA-7",
+      title: "Fix the thing",
+    }));
+    setApiInstance({ getIssue } as unknown as ApiClient);
+
+    await handleInboxNew(
+      qc,
+      inboxItem({
+        type: "new_comment",
+        actor_type: "agent",
+        actor_id: "agent-1",
+        title: "Fix the thing",
+        body: "Done",
+        details: { comment_id: "comment-9" },
+      }),
+    );
+
+    await vi.waitFor(() => {
+      expect(useInAppNoticeStore.getState().notices[0]).toMatchObject({
+        issueId: "issue-1",
+        issueIdentifier: "WSA-7",
+        issueTitle: "Fix the thing",
+        href: "/workspace-a/issues/WSA-7#comment-comment-9",
+        updates: 1,
+      });
+    });
+    expect(getIssue).toHaveBeenCalledWith("issue-1", {
+      workspace: { workspaceId: "ws-a" },
+    });
+  });
+
+  it("fills the identifier from a cached issue without a request", async () => {
+    const qc = createQueryClient();
+    qc.setQueryData<Workspace[]>(workspaceKeys.list(), [workspace()]);
+    qc.setQueryData(notificationPreferenceKeys.all("ws-a"), {
+      preferences: { system_notifications: "all" },
+    });
+    qc.setQueryData(issueKeys.detail("ws-a", "issue-1"), {
+      id: "issue-1",
+      identifier: "WSA-7",
+      title: "Fix the thing",
+    });
+    stubForegroundDesktopAPI(true);
+    const getIssue = vi.fn();
+    setApiInstance({ getIssue } as unknown as ApiClient);
+
+    await handleInboxNew(
+      qc,
+      inboxItem({
+        type: "new_comment",
+        actor_type: "agent",
+        details: { comment_id: "comment-9" },
+      }),
+    );
+
+    await vi.waitFor(() => {
+      expect(useInAppNoticeStore.getState().notices[0]).toMatchObject({
+        issueIdentifier: "WSA-7",
+        href: "/workspace-a/issues/WSA-7#comment-comment-9",
+      });
+    });
+    expect(getIssue).not.toHaveBeenCalled();
+  });
+
+  it("keeps the UUID link when the issue lookup fails", async () => {
+    const qc = createQueryClient();
+    qc.setQueryData<Workspace[]>(workspaceKeys.list(), [workspace()]);
+    qc.setQueryData(notificationPreferenceKeys.all("ws-a"), {
+      preferences: { system_notifications: "all" },
+    });
+    stubForegroundDesktopAPI(true);
+    const getIssue = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    setApiInstance({ getIssue } as unknown as ApiClient);
+
+    await handleInboxNew(
+      qc,
+      inboxItem({ id: "offline", issue_id: "issue-offline", type: "task_failed", title: "Build failed" }),
+    );
+    await vi.waitFor(() => expect(getIssue).toHaveBeenCalled());
+    await Promise.resolve();
+
+    expect(useInAppNoticeStore.getState().notices[0]).toMatchObject({
+      issueId: "issue-offline",
+      issueIdentifier: null,
+      issueTitle: "Build failed",
+      href: "/workspace-a/issues/issue-offline",
+    });
+  });
+
+  it("keeps the system banner when the app is not in the foreground", async () => {
+    const qc = createQueryClient();
+    qc.setQueryData<Workspace[]>(workspaceKeys.list(), [workspace()]);
+    qc.setQueryData(notificationPreferenceKeys.all("ws-a"), {
+      preferences: { system_notifications: "all" },
+    });
+    const showNotification = stubForegroundDesktopAPI(false);
+
+    await handleInboxNew(qc, inboxItem({ type: "new_comment", actor_type: "agent" }));
+
+    expect(showNotification).toHaveBeenCalledTimes(1);
+    expect(useInAppNoticeStore.getState().notices).toEqual([]);
+  });
+
+  it("marks failures and questions sticky and mentions non-sticky", async () => {
+    const qc = createQueryClient();
+    qc.setQueryData<Workspace[]>(workspaceKeys.list(), [workspace()]);
+    qc.setQueryData(notificationPreferenceKeys.all("ws-a"), {
+      preferences: { system_notifications: "all" },
+    });
+    stubForegroundDesktopAPI(true);
+
+    await handleInboxNew(
+      qc,
+      inboxItem({ id: "fail", issue_id: "issue-fail", type: "task_failed" }),
+    );
+    await handleInboxNew(
+      qc,
+      inboxItem({ id: "question", issue_id: "issue-question", type: "agent_question" }),
+    );
+    await handleInboxNew(
+      qc,
+      inboxItem({ id: "mention", issue_id: "issue-mention", type: "mentioned" }),
+    );
+
+    const byId = Object.fromEntries(
+      useInAppNoticeStore.getState().notices.map((n) => [n.id, n]),
+    );
+    expect(byId.fail?.sticky).toBe(true);
+    expect(byId.question?.sticky).toBe(true);
+    expect(byId.mention?.sticky).toBe(false);
+  });
+
+  it("builds the target address without an identifier or comment id", async () => {
+    const qc = createQueryClient();
+    qc.setQueryData<Workspace[]>(workspaceKeys.list(), [workspace()]);
+    qc.setQueryData(notificationPreferenceKeys.all("ws-a"), {
+      preferences: { system_notifications: "all" },
+    });
+    stubForegroundDesktopAPI(true);
+
+    await handleInboxNew(
+      qc,
+      inboxItem({ id: "plain", issue_id: "issue-plain", type: "new_comment", actor_type: "agent" }),
+    );
+    await handleInboxNew(
+      qc,
+      inboxItem({
+        id: "bad-comment",
+        issue_id: "issue-bad",
+        type: "new_comment",
+        actor_type: "agent",
+        issue_identifier: "WSA-2",
+        details: { comment_id: "bad/id" },
+      }),
+    );
+
+    const byId = Object.fromEntries(
+      useInAppNoticeStore.getState().notices.map((n) => [n.id, n]),
+    );
+    expect(byId.plain?.href).toBe("/workspace-a/issues/issue-plain");
+    expect(byId.plain?.commentId).toBeNull();
+    expect(byId["bad-comment"]?.href).toBe("/workspace-a/issues/WSA-2");
+    expect(byId["bad-comment"]?.commentId).toBeNull();
+  });
+
+  it("does not enqueue when the source workspace is muted", async () => {
+    const qc = createQueryClient();
+    qc.setQueryData<Workspace[]>(workspaceKeys.list(), [workspace()]);
+    qc.setQueryData(notificationPreferenceKeys.all("ws-a"), {
+      preferences: { system_notifications: "muted" },
+    });
+    const showNotification = stubForegroundDesktopAPI(true);
+
+    await handleInboxNew(qc, inboxItem({ type: "new_comment", actor_type: "agent" }));
+
+    expect(useInAppNoticeStore.getState().notices).toEqual([]);
+    expect(showNotification).not.toHaveBeenCalled();
+  });
+
+  it("does not enqueue in the foreground when the slug can't be resolved", async () => {
+    const qc = createQueryClient();
+    qc.setQueryData<Workspace[]>(workspaceKeys.list(), [
+      workspace({ id: "ws-b", slug: "workspace-b" }),
+    ]);
+    qc.setQueryData(notificationPreferenceKeys.all("ws-a"), {
+      preferences: { system_notifications: "all" },
+    });
+    const showNotification = stubForegroundDesktopAPI(true);
+
+    await handleInboxNew(qc, inboxItem({ type: "new_comment", actor_type: "agent" }));
+
+    expect(useInAppNoticeStore.getState().notices).toEqual([]);
+    expect(showNotification).not.toHaveBeenCalled();
+  });
+
+  it("does not enqueue routine events in the foreground", async () => {
+    const qc = createQueryClient();
+    qc.setQueryData<Workspace[]>(workspaceKeys.list(), [workspace()]);
+    qc.setQueryData(notificationPreferenceKeys.all("ws-a"), {
+      preferences: { system_notifications: "all" },
+    });
+    stubForegroundDesktopAPI(true);
+
+    await handleInboxNew(qc, inboxItem({ type: "assignee_changed" }));
+    await handleInboxNew(qc, inboxItem({ type: "status_changed", details: { to: "in_review" } }));
+    await handleInboxNew(
+      qc,
+      inboxItem({ type: "new_comment", actor_type: "agent", details: { squad_handoff: "true" } }),
+    );
+
+    expect(useInAppNoticeStore.getState().notices).toEqual([]);
+  });
+})
 
 describe("chat quick-actions supplement flow", () => {
   const pendingMarkerKey = chatKeys.quickActionsPending(sessionId);

@@ -1,0 +1,17 @@
+{
+  "panel": {
+    "title": "新提醒",
+    "count": "{{count}} 条",
+    "close_all": "关闭全部提醒",
+    "more": "还有 {{count}} 条",
+    "collapse": "收起",
+    "hint": "点击任一条可跳转到最新回复",
+    "live": "收到 {{count}} 条新提醒"
+  },
+  "kind": {
+    "agent_reply": "已回复",
+    "mentioned": "提到了你",
+    "task_failed": "任务失败",
+    "agent_question": "需要你回答"
+  }
+}

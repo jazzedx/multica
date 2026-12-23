@@ -51,6 +51,7 @@
     "./agents/manual-create-agent-page": "./agents/create/manual-create-agent-page.tsx",
     "./members": "./members/index.ts",
     "./inbox": "./inbox/index.ts",
+    "./notifications": "./notifications/index.ts",
     "./runtimes": "./runtimes/index.ts",
     "./runtimes/utils": "./runtimes/utils.ts",
     "./runtimes/components/provider-logo": "./runtimes/components/provider-logo.tsx",

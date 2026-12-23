@@ -24,7 +24,7 @@ import { clearWorkspaceStorage } from "../platform/storage-cleanup";
 import { defaultStorage } from "../platform/storage";
 import { getCurrentWsId, getCurrentSlug } from "../platform/workspace-storage";
 import { experienceFeedbackKeys } from "../experience-feedback/queries";
-import { issueKeys } from "../issues/queries";
+import { issueDetailOptions, issueKeys } from "../issues/queries";
 import { findCachedIssue } from "../issues/undo";
 import type { SidebarIssuesRequest } from "../issues/sidebar-list";
 import { refreshIssueUnread } from "../issues/unread";
@@ -136,7 +136,14 @@ import {
   promotePendingChatTask,
   removePendingChatTask,
 } from "../chat/pending";
-import { resolvePostAuthDestination, useHasOnboarded } from "../paths";
+import { issueRouteRef, paths, resolvePostAuthDestination, useHasOnboarded } from "../paths";
+import { inAppNoticeKind } from "../notifications/eligibility";
+import {
+  enqueueInAppNotice,
+  resolveInAppNoticeIssue,
+  type InAppNotice,
+} from "../notifications/in-app-notice-store";
+import { isAppForeground } from "../platform/app-foreground";
 import { useProjectIssueOrderSync } from "./use-project-issue-order-sync";
 import type {
   IssueTableFacetsRequest,
@@ -636,6 +643,72 @@ export async function resolveInboxSourceSlug(
   }
 }
 
+const COMMENT_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
+
+function buildInAppNotice(
+  item: InboxItem,
+  kind: InAppNotice["kind"],
+  slug: string,
+): InAppNotice | null {
+  if (!item.issue_id) return null;
+  const rawCommentId = item.details?.comment_id;
+  const commentId =
+    rawCommentId && COMMENT_ID_PATTERN.test(rawCommentId) ? rawCommentId : null;
+  const base = paths
+    .workspace(slug)
+    .issueDetail(
+      issueRouteRef({ id: item.issue_id, identifier: item.issue_identifier ?? null }),
+    );
+  return {
+    id: item.id,
+    workspaceId: item.workspace_id,
+    workspaceSlug: slug,
+    issueId: item.issue_id,
+    issueIdentifier: item.issue_identifier ?? null,
+    issueTitle: item.issue_title ?? item.title,
+    kind,
+    actorType: item.actor_type,
+    actorId: item.actor_id,
+    body: item.body ?? "",
+    commentId,
+    href: commentId ? `${base}#comment-${commentId}` : base,
+    receivedAt: Date.now(),
+    updates: 1,
+    sticky: kind === "task_failed" || kind === "agent_question",
+  };
+}
+
+/**
+ * Fills in the identifier of a notice whose realtime payload carried none.
+ * `inbox:new` omits `issue_identifier` (only the HTTP inbox list adds it), so
+ * the panel starts on the UUID link and upgrades to the identifier link once
+ * the issue is read from cache or the API. Any failure leaves the UUID link.
+ */
+async function resolveNoticeIssue(
+  qc: QueryClient,
+  notice: InAppNotice,
+): Promise<void> {
+  if (notice.issueIdentifier) return;
+  try {
+    const cached = qc.getQueryData<Issue>(
+      issueKeys.detail(notice.workspaceId, notice.issueId),
+    );
+    const issue =
+      cached?.identifier
+        ? cached
+        : await qc.fetchQuery({
+            ...issueDetailOptions(notice.workspaceId, notice.issueId),
+            retry: false,
+            staleTime: 30_000,
+          });
+    if (issue?.identifier) {
+      resolveInAppNoticeIssue(notice.issueId, issue.identifier, issue.title);
+    }
+  } catch {
+    // Keep the UUID link; the notice already carries the title.
+  }
+}
+
 /**
  * Handles an `inbox:new` event end-to-end: inbox cache invalidation, the
  * focus / mute checks, and the native OS banner. Exported so the handler
@@ -660,11 +733,6 @@ export async function handleInboxNew(
   // up), the same exception the server's delegated-handoff rule makes. The
   // row still lands in the inbox; it just doesn't interrupt with a banner.
   if (item.type === "status_changed" && item.details?.to === "in_progress") return;
-  // Fire a native OS notification only when the app isn't focused. When
-  // the user is already looking at Multica, the inbox sidebar's unread
-  // styling is enough — no need to interrupt with a banner. `desktopAPI`
-  // is injected by the preload script; its absence (web app) skips silently.
-  if (systemNotificationSuppressedByFocus()) return;
   // Resolve the source workspace's slug once: it pins BOTH the mute check
   // and the deep link to the workspace the inbox item BELONGS to, never the
   // currently active one. Reading `getCurrentSlug()` here was the source of
@@ -681,6 +749,8 @@ export async function handleInboxNew(
   // (populated earlier with the correct workspace context) rather than fetch
   // with the wrong one; on network failure we fall through to the default
   // ("all") rather than swallow the banner.
+  // The check runs before the focus split: both the in-app panel and the OS
+  // banner honor the same mute setting.
   if (sourceWsId) {
     try {
       const prefData = slug
@@ -694,6 +764,21 @@ export async function handleInboxNew(
     } catch {
       // Fall through with default behavior.
     }
+  }
+  // In the foreground the inbox panel replaces the native banner: only
+  // interrupt-worthy events (agent reply, mention, failure, question) enter
+  // the panel. When the app isn't focused the existing OS notification path
+  // runs unchanged. `desktopAPI` is injected by the preload script; its
+  // absence (web app) reads the document instead.
+  if (await isAppForeground()) {
+    if (!slug) return;
+    const kind = inAppNoticeKind(item);
+    if (!kind) return;
+    const notice = buildInAppNotice(item, kind, slug);
+    if (!notice) return;
+    enqueueInAppNotice(notice);
+    if (!notice.issueIdentifier) void resolveNoticeIssue(qc, notice);
+    return;
   }
   // `issueKey` matches the inbox page's URL selector (issue id when the
   // item is attached to an issue, otherwise the inbox item id). `itemId`
