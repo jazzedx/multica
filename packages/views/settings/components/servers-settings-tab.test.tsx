@@ -18,7 +18,7 @@ const state = vi.hoisted(() => ({
   access: { agent_access: "all", allowed_agent_ids: [] as string[] },
 }));
 vi.mock("@multica/core/api", () => ({
-  api: { listWorkspaceRelays: vi.fn(), listAgents: vi.fn() },
+  api: { listWorkspaceRelays: vi.fn(), listWorkspaceRelayChoices: vi.fn(), listAgents: vi.fn() },
 }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
 vi.mock("@multica/core/paths", () => ({
@@ -70,6 +70,7 @@ const site = {
   status: "online" as const,
   platform: null,
   last_seen_at: null,
+  paused: false,
 };
 function setup() {
   const client = new QueryClient({
@@ -93,6 +94,9 @@ beforeEach(() => {
   vi.mocked(api.listWorkspaceRelays).mockResolvedValue({
     relays: [site],
     can_manage: true,
+  });
+  vi.mocked(api.listWorkspaceRelayChoices).mockResolvedValue({
+    relays: [site],
   });
   vi.mocked(api.listAgents).mockResolvedValue([
     { id: "agent-ops", name: "Ops agent", archived_at: null },
@@ -347,7 +351,7 @@ describe("server connection settings", () => {
   it("can switch to direct access when the relay list is unavailable", async () => {
     state.editing = true;
     state.relayId = site.id;
-    vi.mocked(api.listWorkspaceRelays).mockRejectedValue(
+    vi.mocked(api.listWorkspaceRelayChoices).mockRejectedValue(
       new Error("unavailable"),
     );
     const user = setup();

@@ -15,7 +15,7 @@ import {
 import { RangePicker } from "./repository-activity";
 import { ServerDetailPage, ServersPage } from "./servers";
 vi.mock("@multica/core/api", () => ({
-  api: { request: vi.fn(), listWorkspaceRelays: vi.fn() },
+  api: { request: vi.fn(), listWorkspaceRelays: vi.fn(), listWorkspaceRelayChoices: vi.fn() },
 }));
 const access = vi.hoisted(() => ({ role: "member" }));
 vi.mock("@multica/core/permissions", () => ({ useCurrentMember: () => access }));
@@ -174,15 +174,14 @@ describe("workspace resource details", () => {
   it.each(["member", "admin"])("limits server relay details by role (%s) even when its sample fails", async (role) => {
     access.role = role;
     vi.mocked(api.listWorkspaceRelays).mockClear();
-    vi.mocked(api.listWorkspaceRelays).mockResolvedValue({
-      can_manage: role === "admin",
+    vi.mocked(api.listWorkspaceRelayChoices).mockClear();
+    vi.mocked(api.listWorkspaceRelayChoices).mockResolvedValue({
       relays: [
         {
           id: "r1",
           name: "Workshop",
           status: "offline",
-          platform: null,
-          last_seen_at: null,
+          paused: false,
         },
       ],
     });
@@ -207,7 +206,7 @@ describe("workspace resource details", () => {
     } else {
       expect(await screen.findByText(/host · SSH/)).toBeVisible();
       expect(screen.queryByText(/Workshop|r1/)).toBeNull();
-      expect(api.listWorkspaceRelays).not.toHaveBeenCalled();
+      expect(api.listWorkspaceRelayChoices).not.toHaveBeenCalled();
     }
   });
   it("displays load independently of CPU and distinguishes unsampled services from a known empty port list", async () => {

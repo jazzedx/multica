@@ -105,8 +105,6 @@
     "save_error": "儲存失敗，請重試。",
     "route": "引用中轉站",
     "direct": "直接連線",
-    "mode_relay": "中轉站模式",
-    "mode_direct": "直接連線模式",
     "identity": "存取身分",
     "personal": "發起人的泊松網域身分",
     "fixed": "固定權杖",

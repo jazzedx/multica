@@ -45,12 +45,14 @@ vi.mock("@tanstack/react-query", () => ({
         isLoading: false,
       };
     }
-    return { data: last === "relays" ? { relays: [{ id: "r1", name: "Workshop", status: "online" }] } : data.servers, refetch: () => Promise.resolve({ data: { relays: [{ id: "r1", name: "Workshop", status: "online" }] } }), isLoading: data.isLoading };
+    if (last === "relays" || last === "choices") return { data: { relays: [{ id: "r1", name: "Workshop", status: "online" }] }, refetch: () => Promise.resolve({ data: { relays: [{ id: "r1", name: "Workshop", status: "online" }] } }), isLoading: data.isLoading };
+    return { data: data.servers, refetch: () => Promise.resolve({ data: data.servers }), isLoading: data.isLoading };
   },
 }));
 
 vi.mock("@multica/core/workspace/queries", () => ({
   workspaceRelaysOptions: () => ({ queryKey: ["workspaces", "workspace-1", "relays"] }),
+  workspaceRelayChoicesOptions: () => ({ queryKey: ["workspaces", "workspace-1", "relays", "choices"] }),
   workspaceMcpServersOptions: () => ({ queryKey: ["workspaces", "workspace-1", "mcp-servers"] }),
   workspaceMcpToolsOptions: (_wsId: string, serverId: string) => ({ queryKey: ["workspaces", "workspace-1", "mcp-servers", serverId, "tools"] }),
   memberListOptions: () => ({ queryKey: ["workspaces", "workspace-1", "members"] }),
@@ -201,7 +203,7 @@ describe("McpTab", () => {
     expect(await navigator.clipboard.readText()).toBe(id);
   });
 
-  it("keeps member tools visible without relay controls or names", () => {
+  it("keeps member tools visible with the relay name but without relay controls", () => {
     data.role = "member";
     data.servers = [server({ id: "resource", name: "wiki", relay_id: "r1", transport: "relay-adapter" })];
     render(<McpTab />, { wrapper: Wrapper });
@@ -209,7 +211,7 @@ describe("McpTab", () => {
     // The description names the direction: tools for agents, not clients.
     expect(screen.getByText(/^Tools your agents can use/)).toBeVisible();
     expect(screen.queryByRole("button", { name: /Copy resource ID/ })).toBeNull();
-    expect(screen.queryByText(/Workshop/)).toBeNull();
+    expect(screen.getByText(/Workshop · Online/)).toBeVisible();
     expect(screen.queryByRole("button", { name: /Access settings/ })).toBeNull();
   });
 

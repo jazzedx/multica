@@ -105,8 +105,6 @@
     "save_error": "Não foi possível salvar. Tente novamente.",
     "route": "Relé",
     "direct": "Conexão direta",
-    "mode_relay": "Modo relé",
-    "mode_direct": "Modo conexão direta",
     "identity": "Identidade de acesso",
     "personal": "Identidade Poisson do solicitante",
     "fixed": "Conta fixa do GitLab",

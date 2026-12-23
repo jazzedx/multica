@@ -105,8 +105,6 @@
     "save_error": "保存失败，请重试。",
     "route": "引用中转站",
     "direct": "直连",
-    "mode_relay": "中转站模式",
-    "mode_direct": "直连模式",
     "identity": "访问身份",
     "personal": "发起人的泊松域身份",
     "fixed": "固定令牌",

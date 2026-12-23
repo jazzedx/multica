@@ -105,8 +105,6 @@
     "save_error": "Could not save changes. Try again.",
     "route": "Relay",
     "direct": "Direct connection",
-    "mode_relay": "Relay mode",
-    "mode_direct": "Direct mode",
     "identity": "Access identity",
     "personal": "Initiator’s Poisson identity",
     "fixed": "Fixed token",
