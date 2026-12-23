@@ -25,10 +25,10 @@ import { Switch } from "@multica/ui/components/ui/switch";
 import { api, errorCode } from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { appsOverviewOptions, connectedAppsKeys, siteAppInfoOptions } from "@multica/core/connected-apps";
-import { workspaceRelaysOptions } from "@multica/core/workspace/queries";
+import { workspaceRelayChoicesOptions } from "@multica/core/workspace/queries";
 import { useActorName } from "@multica/core/workspace/hooks";
 import type { AppActionClass, SiteAppInfoResponse } from "@multica/core/types";
-import type { WorkspaceRelay } from "@multica/core/workspace";
+import type { WorkspaceRelayChoice } from "@multica/core/workspace";
 import { FORK_APPS_BUNDLES, useForkAppsT } from "../apps/i18n";
 import { ComposioToolkitLogo } from "./composio-toolkit-logo";
 import { useViewerAppsOverview } from "./use-viewer-apps-overview";
@@ -48,7 +48,7 @@ function siteErrorCode(error: unknown): SiteErrorCode {
 /** The relay choice the form opens with. */
 export function initialRelayChoice(
   existing: SiteAppInfoResponse["existing"],
-  usable: readonly WorkspaceRelay[],
+  usable: readonly WorkspaceRelayChoice[],
   relaysLoaded: boolean,
 ): { useRelay: boolean; relayId: string; gone: boolean } {
   const online = usable.find((relay) => relay.status === "online" && !relay.paused)?.id ?? "";
@@ -119,7 +119,7 @@ function SiteAppFormLoader(props: SiteAppFormProps) {
   const { t } = useForkAppsT();
   const wsId = useWorkspaceId();
   const info = useQuery(siteAppInfoOptions(wsId, props.slug));
-  const relays = useQuery({ ...workspaceRelaysOptions(wsId), refetchOnMount: "always" });
+  const relays = useQuery({ ...workspaceRelayChoicesOptions(wsId), refetchOnMount: "always" });
 
   let state: ReactNode;
   if (!info.data && info.isError) {
@@ -153,7 +153,7 @@ function SiteAppForm({
   onClose,
   info,
   relays,
-}: SiteAppFormProps & { info: SiteAppInfoResponse; relays: WorkspaceRelay[] | undefined }) {
+}: SiteAppFormProps & { info: SiteAppInfoResponse; relays: WorkspaceRelayChoice[] | undefined }) {
   const { t } = useT("settings");
   const { t: tf } = useForkAppsT();
   const wsId = useWorkspaceId();

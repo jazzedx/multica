@@ -24,6 +24,17 @@ export const WorkspaceRelaysSchema = z.object({
   relays: z.array(WorkspaceRelaySchema),
   can_manage: z.boolean().catch(false),
 });
+export const WorkspaceRelayChoiceSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  status: z
+    .enum(["pending", "online", "offline", "revoked", "unknown"])
+    .catch("unknown"),
+  paused: z.boolean().catch(false),
+});
+export const WorkspaceRelayChoicesSchema = z.object({
+  relays: z.array(WorkspaceRelayChoiceSchema),
+});
 export const RelayRegistrationSchema = z.object({
   id: z.string().min(1),
   enrollment_token: z.string().min(1),
@@ -39,6 +50,8 @@ export const RelayInUseSchema = z.object({
 });
 export type WorkspaceRelay = z.infer<typeof WorkspaceRelaySchema>;
 export type WorkspaceRelays = z.infer<typeof WorkspaceRelaysSchema>;
+export type WorkspaceRelayChoice = z.infer<typeof WorkspaceRelayChoiceSchema>;
+export type WorkspaceRelayChoices = z.infer<typeof WorkspaceRelayChoicesSchema>;
 export type RelayRegistration = z.infer<typeof RelayRegistrationSchema>;
 
 const relayId = z.string().min(1);

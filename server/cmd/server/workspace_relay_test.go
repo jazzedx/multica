@@ -75,6 +75,16 @@ func TestWorkspaceRelayLifecycle(t *testing.T) {
 	id := created["id"].(string)
 	call(s, "GET", path, memberToken, "", 403)
 	call(s, "GET", path+"/"+id, memberToken, "", 403)
+	choicesPath := "/api/workspaces/" + ws + "/relay-choices"
+	choices := call(s, "GET", choicesPath, memberToken, "", 200)["relays"].([]any)
+	if len(choices) != 1 {
+		t.Fatalf("got %d relay choices", len(choices))
+	}
+	if choice := choices[0].(map[string]any); choice["id"] != id || choice["name"] != "Relay one" || len(choice) != 4 {
+		t.Fatalf("unexpected relay choice: %v", choice)
+	}
+	call(s, "GET", "/api/workspaces/"+other+"/relay-choices", memberToken, "", 404)
+	call(s, "GET", choicesPath, "", "", 401)
 	routing := "/api/workspaces/" + ws + "/relay-routing"
 	call(s, "GET", routing, memberToken, "", 403)
 	call(s, "PUT", routing, memberToken, "{}", 403)

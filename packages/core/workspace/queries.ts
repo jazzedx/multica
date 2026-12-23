@@ -39,6 +39,14 @@ export function workspaceRelaysOptions(wsId: string) {
   });
 }
 
+export function workspaceRelayChoicesOptions(wsId: string) {
+  return queryOptions({
+    queryKey: [...workspaceKeys.relays(wsId), "choices"] as const,
+    queryFn: () => api.listWorkspaceRelayChoices(wsId),
+    enabled: !!wsId,
+  });
+}
+
 export function workspaceRelayRoutingOptions(wsId: string) {
   return queryOptions({
     queryKey: workspaceKeys.relayRouting(wsId),

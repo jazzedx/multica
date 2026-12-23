@@ -2315,6 +2315,9 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.With(handler.RequireHumanActor).Post("/mcp-servers/{serverId}/ones-authorization", h.PersonalOnesAuthorization)
 					r.With(handler.RequireHumanActor).Delete("/mcp-servers/{serverId}/ones-authorization", h.PersonalOnesAuthorization)
 					r.Get("/servers", h.ListWorkspaceServers)
+					// Members pick a relay for their own connections; managing the
+					// stations stays admin-only below.
+					r.With(handler.RequireHumanActor).Get("/relay-choices", h.ListWorkspaceRelayChoices)
 					r.Get("/servers/{serverId}", h.GetWorkspaceServer)
 					r.Get("/servers/{serverId}/sample", h.SampleWorkspaceServer)
 					r.Post("/servers/{serverId}/operations", h.UseWorkspaceServer)
