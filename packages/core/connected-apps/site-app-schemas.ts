@@ -7,6 +7,10 @@ export const SiteAppInfoSchema = z.object({
   name: z.string().catch(""),
   default_site: z.string().catch(""),
   existing: AppConnectionSchema.nullable().optional().catch(null),
+  personal_account: z.object({
+    configured: z.boolean().catch(false),
+    username: z.string().optional().catch(undefined),
+  }).nullable().optional().catch(null),
 }).loose();
 
 export const SiteAppConnectResponseSchema = z.object({ connection: AppConnectionSchema }).loose();

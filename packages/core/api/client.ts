@@ -1,7 +1,7 @@
 import {
   type GitLabGroupPage, GitLabGroupPageSchema, type GitLabProjects, GitLabProjectsSchema,
-  WorkspaceRelaysSchema, RelayRegistrationSchema, VcsConnectionSchema, VcsConnectionListSchema, VcsRepositoriesSchema,
-  VcsWebhookSchema, type WorkspaceRelays, type RelayRegistration, RelayRoutingSchema,
+  WorkspaceRelaysSchema, WorkspaceRelayChoicesSchema, RelayRegistrationSchema, VcsConnectionSchema, VcsConnectionListSchema, VcsRepositoriesSchema,
+  VcsWebhookSchema, type WorkspaceRelays, type WorkspaceRelayChoices, type RelayRegistration, RelayRoutingSchema,
   RelayRoutingSavedSchema, type RelayRouting, type RelayRoutingUpdate,
 } from "../workspace/relay-schemas";
 import { PersonalCopiesSchema, type PersonalCopyIdentity } from "../workspace/personal-copy-schema";
@@ -1827,6 +1827,33 @@ export class ApiClient {
       throw new ApiError(message, response.status, "");
     }
     return response;
+  }
+
+  // The member's saved domain account, reused when connecting site apps that
+  // sign in with the same account and password. The password travels only in
+  // the write request and is never returned.
+  async personalAccountStatus(): Promise<{ configured: boolean; username: string }> {
+    const endpoint = "GET /api/me/poisson-account";
+    const raw: unknown = await (await this.personalSecretRequest("GET", "/api/me/poisson-account")).json();
+    // The schema logger includes its input. Project the status flag before validation.
+    const status = typeof raw === "object" && raw !== null
+      ? {
+          configured: "configured" in raw && typeof raw.configured === "boolean" ? raw.configured : undefined,
+          username: "username" in raw && typeof raw.username === "string" ? raw.username : undefined,
+        }
+      : raw;
+    const schema = z.object({ configured: z.boolean(), username: z.string().optional() });
+    const parsed = parseWithFallback<{ configured: boolean; username?: string } | null>(status, schema, null, { endpoint });
+    if (!parsed) throw new Error("Personal account status unavailable");
+    return { configured: parsed.configured, username: parsed.configured ? (parsed.username ?? "") : "" };
+  }
+
+  async savePersonalAccount(username: string, password: string): Promise<void> {
+    await this.personalSecretRequest("PUT", "/api/me/poisson-account", { username, password });
+  }
+
+  async removePersonalAccount(): Promise<void> {
+    await this.personalSecretRequest("DELETE", "/api/me/poisson-account");
   }
 
   async listCodeHostIdentities(wsId: string): Promise<CodeHostIdentity[]> {
@@ -7612,6 +7639,16 @@ export class ApiClient {
     const endpoint = `/api/workspaces/${wsId}/relays`;
     const result = parseWithFallback<WorkspaceRelays | null>(await this.fetch(endpoint), WorkspaceRelaysSchema, null, { endpoint, sensitive: true });
     if (!result) throw new Error("Invalid relay list");
+    return result;
+  }
+
+  /** The relays a member may select for a connection; managing them stays admin-only. */
+  async listWorkspaceRelayChoices(wsId: string): Promise<WorkspaceRelayChoices> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/relay-choices`;
+    const result = parseWithFallback<WorkspaceRelayChoices | null>(
+      await this.fetch(endpoint), WorkspaceRelayChoicesSchema, null, { endpoint, sensitive: true },
+    );
+    if (!result) throw new Error("Invalid relay choices");
     return result;
   }
 

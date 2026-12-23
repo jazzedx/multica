@@ -25,10 +25,10 @@ import { Switch } from "@multica/ui/components/ui/switch";
 import { api, errorCode } from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { appsOverviewOptions, connectedAppsKeys, siteAppInfoOptions } from "@multica/core/connected-apps";
-import { workspaceRelaysOptions } from "@multica/core/workspace/queries";
+import { workspaceRelayChoicesOptions } from "@multica/core/workspace/queries";
 import { useActorName } from "@multica/core/workspace/hooks";
 import type { AppActionClass, SiteAppInfoResponse } from "@multica/core/types";
-import type { WorkspaceRelay } from "@multica/core/workspace";
+import type { WorkspaceRelayChoice } from "@multica/core/workspace";
 import { FORK_APPS_BUNDLES, useForkAppsT } from "../apps/i18n";
 import { ComposioToolkitLogo } from "./composio-toolkit-logo";
 import { useViewerAppsOverview } from "./use-viewer-apps-overview";
@@ -48,7 +48,7 @@ function siteErrorCode(error: unknown): SiteErrorCode {
 /** The relay choice the form opens with. */
 export function initialRelayChoice(
   existing: SiteAppInfoResponse["existing"],
-  usable: readonly WorkspaceRelay[],
+  usable: readonly WorkspaceRelayChoice[],
   relaysLoaded: boolean,
 ): { useRelay: boolean; relayId: string; gone: boolean } {
   const online = usable.find((relay) => relay.status === "online" && !relay.paused)?.id ?? "";
@@ -119,7 +119,7 @@ function SiteAppFormLoader(props: SiteAppFormProps) {
   const { t } = useForkAppsT();
   const wsId = useWorkspaceId();
   const info = useQuery(siteAppInfoOptions(wsId, props.slug));
-  const relays = useQuery({ ...workspaceRelaysOptions(wsId), refetchOnMount: "always" });
+  const relays = useQuery({ ...workspaceRelayChoicesOptions(wsId), refetchOnMount: "always" });
 
   let state: ReactNode;
   if (!info.data && info.isError) {
@@ -153,7 +153,7 @@ function SiteAppForm({
   onClose,
   info,
   relays,
-}: SiteAppFormProps & { info: SiteAppInfoResponse; relays: WorkspaceRelay[] | undefined }) {
+}: SiteAppFormProps & { info: SiteAppInfoResponse; relays: WorkspaceRelayChoice[] | undefined }) {
   const { t } = useT("settings");
   const { t: tf } = useForkAppsT();
   const wsId = useWorkspaceId();
@@ -166,8 +166,12 @@ function SiteAppForm({
   const usableRelays = (relays ?? []).filter((r) => r.status !== "revoked" && r.status !== "pending");
   // Read once per opening: later renders must not undo what the member chose.
   const [initial] = useState(() => initialRelayChoice(existing, usableRelays, relays !== undefined));
+  const personalUsername = info.personal_account?.configured ? (info.personal_account.username ?? "") : "";
+  const [usePersonalAccount, setUsePersonalAccount] = useState(
+    personalUsername !== "" && (!existing || existing.metadata?.account_name === personalUsername),
+  );
   const [siteUrl, setSiteUrl] = useState(existing?.metadata?.site_url || info.default_site);
-  const [username, setUsername] = useState(existing?.metadata?.account_name ?? "");
+  const [username, setUsername] = useState(existing?.metadata?.account_name || personalUsername);
   const [password, setPassword] = useState("");
   const [useRelay, setUseRelay] = useState(initial.useRelay);
   const [relayId, setRelayId] = useState(initial.relayId);
@@ -187,7 +191,7 @@ function SiteAppForm({
 
   const submit = async () => {
     setErrorMsg(null);
-    if (!username.trim() || !password) {
+    if (!usePersonalAccount && (!username.trim() || !password)) {
       setErrorMsg(t(($) => $.connected_apps.site_connect.credentials_required));
       return;
     }
@@ -199,8 +203,9 @@ function SiteAppForm({
     try {
       await api.connectSiteApp(slug, {
         site_url: siteUrl.trim(),
-        username: username.trim(),
-        password,
+        username: usePersonalAccount ? personalUsername : username.trim(),
+        password: usePersonalAccount ? "" : password,
+        use_personal_account: usePersonalAccount || undefined,
         use_relay: useRelay,
         relay_id: useRelay ? relayId : undefined,
       });
@@ -257,12 +262,29 @@ function SiteAppForm({
             aria-label={t(($) => $.connected_apps.site_connect.site_url_label)}
           />
         </label>
+        {personalUsername !== "" && (
+          <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
+            <div className="min-w-0">
+              <p className="text-body font-medium">{t(($) => $.connected_apps.site_connect.use_personal_account)}</p>
+              <p className="text-caption text-pretty text-muted-foreground">
+                {t(($) => $.connected_apps.site_connect.use_personal_account_hint, { username: personalUsername })}
+              </p>
+            </div>
+            <Switch
+              checked={usePersonalAccount}
+              onCheckedChange={(checked) => setUsePersonalAccount(checked)}
+              aria-label={t(($) => $.connected_apps.site_connect.use_personal_account)}
+            />
+          </div>
+        )}
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <label className="grid gap-1 text-caption text-muted-foreground">
             {t(($) => $.connected_apps.site_connect.username_label)}
             <Input
-              value={username}
+              value={usePersonalAccount ? personalUsername : username}
               onChange={(e) => setUsername(e.target.value)}
+              readOnly={usePersonalAccount}
+              disabled={usePersonalAccount}
               autoComplete="username"
               placeholder={t(($) => $.connected_apps.site_connect.username_placeholder)}
               aria-label={t(($) => $.connected_apps.site_connect.username_label)}
@@ -272,10 +294,13 @@ function SiteAppForm({
             {t(($) => $.connected_apps.site_connect.password_label)}
             <Input
               type="password"
-              value={password}
+              value={usePersonalAccount ? "" : password}
               onChange={(e) => setPassword(e.target.value)}
+              disabled={usePersonalAccount}
               autoComplete="current-password"
-              placeholder={t(($) => $.connected_apps.site_connect.password_placeholder)}
+              placeholder={usePersonalAccount
+                ? t(($) => $.connected_apps.site_connect.saved_password_placeholder)
+                : t(($) => $.connected_apps.site_connect.password_placeholder)}
               aria-label={t(($) => $.connected_apps.site_connect.password_label)}
             />
           </label>

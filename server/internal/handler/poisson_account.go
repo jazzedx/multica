@@ -77,9 +77,21 @@ func (h *Handler) PersonalPoissonAccount(w http.ResponseWriter, r *http.Request)
 	case http.MethodGet:
 		var configured bool
 		configured, err = h.PoissonAccounts.Configured(r.Context(), userID)
-		if err == nil {
-			writeJSON(w, http.StatusOK, map[string]bool{"configured": configured})
+		if err == nil && !configured {
+			writeJSON(w, http.StatusOK, map[string]any{"configured": false})
 			return
+		}
+		if err == nil {
+			var username string
+			username, _, err = h.PoissonAccounts.Get(r.Context(), userID)
+			if err == nil {
+				writeJSON(w, http.StatusOK, map[string]any{"configured": true, "username": username})
+				return
+			}
+			if errors.Is(err, poissonaccount.ErrNotConfigured) {
+				writeJSON(w, http.StatusOK, map[string]any{"configured": false})
+				return
+			}
 		}
 	case http.MethodPut:
 		var account struct {

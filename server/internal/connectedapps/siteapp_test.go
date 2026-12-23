@@ -2,10 +2,32 @@ package connectedapps
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgtype"
 )
+
+func TestSiteAppPersonalLogin(t *testing.T) {
+	domain := strings.TrimPrefix(SiteAppDefaultSite(SiteAppConfluence), "https://wiki.")
+	address := "Alice.Smith@" + domain
+	if got := SiteAppPersonalLogin(SiteAppConfluence, address); got != "Alice.Smith" {
+		t.Fatalf("wiki login = %q", got)
+	}
+	for _, user := range []string{
+		"alice", "alice@example.org", address + ".example.org", "alice@sub." + domain,
+		"alice@@" + domain, "@" + domain, "alice @" + domain, "domain\\alice@" + domain,
+	} {
+		if got := SiteAppPersonalLogin(SiteAppConfluence, user); got != user {
+			t.Errorf("unexpected login rewrite for %q", user)
+		}
+	}
+	for _, slug := range []string{SiteAppOnes, SiteAppDevOps, SiteAppRBT, SiteAppSonarQube, SiteAppNexus, "unknown"} {
+		if got := SiteAppPersonalLogin(slug, address); got != address {
+			t.Errorf("unexpected login rewrite for %s", slug)
+		}
+	}
+}
 
 func TestSiteAppCatalog(t *testing.T) {
 	for _, slug := range []string{SiteAppOnes, SiteAppConfluence, SiteAppSonarQube, SiteAppDevOps, SiteAppRBT, SiteAppNexus} {

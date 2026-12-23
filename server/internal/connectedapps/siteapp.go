@@ -104,6 +104,23 @@ func SiteAppDefaultSite(slug string) string {
 	return ""
 }
 
+// SiteAppPersonalLogin adapts a saved directory account for the wiki. Only
+// the built-in wiki host determines the domain, never the submitted URL.
+// Keep explicit logins, other apps and the shared personal account unchanged.
+func SiteAppPersonalLogin(slug, username string) string {
+	spec, ok := siteAppBySlug(slug)
+	if !ok || spec.Slug != SiteAppConfluence {
+		return username
+	}
+	domain, wiki := strings.CutPrefix(spec.Host, "wiki.")
+	login, suffix, email := strings.Cut(username, "@")
+	if !wiki || domain == "" || !email || strings.ToLower(suffix) != domain || login == "" ||
+		strings.ContainsAny(login, " :\t\r\n\\/") {
+		return username
+	}
+	return login
+}
+
 // SiteAdapterRunner executes one JSON-RPC request against the bundled adapter
 // for adapter, authenticating with the account pair or a personal access token.
 // It returns the JSON-RPC reply and any service token the adapter issued.

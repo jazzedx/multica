@@ -173,17 +173,24 @@ export interface DingTalkExistingAppInfo {
   corp_name?: string;
 }
 
+export interface SiteAppPersonalAccount {
+  configured: boolean;
+  username?: string;
+}
+
 export interface SiteAppInfoResponse {
   slug: string;
   name: string;
   default_site: string;
   existing?: AppConnection | null;
+  personal_account?: SiteAppPersonalAccount | null;
 }
 
 export interface SiteAppConnectRequest {
   site_url: string;
   username: string;
   password: string;
+  use_personal_account?: boolean;
   use_relay: boolean;
   relay_id?: string;
 }
