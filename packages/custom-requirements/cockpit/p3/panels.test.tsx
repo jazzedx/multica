@@ -235,3 +235,104 @@ describe("P3 panels", () => {
     expect(screen.queryByRole("heading", { name: "门禁度量" })).toBeNull();
   });
 });
+
+describe("MULT-239 G2 precheck per-item locate and clarify", () => {
+  const g2Item = (over: Record<string, unknown>) => ({
+    evidence: [],
+    requiresConfirmation: true,
+    category: "scope",
+    detail: "",
+    ...over,
+  });
+
+  it("offers locate on every item, prefills clarifiable fields and never sends clarifications for structured items", async () => {
+    const report = {
+      available: true,
+      degraded: false,
+      reason: "",
+      retryable: false,
+      gateId: "gate_2",
+      gateTitle: "范围确认",
+      requirementType: "标准",
+      conclusion: "blocked",
+      passed: 1,
+      missing: 2,
+      risks: 0,
+      disputed: 0,
+      items: [],
+      signoffItems: [
+        g2Item({ id: "gate_2-scope", key: "scope", checklist: "需求范围明确", category: "scope", status: "missing", detail: "范围确认预检：缺少范围说明" }),
+        g2Item({ id: "gate_2-split", key: "split", checklist: "L0 拆分清单已签认（L1 子 Issue 可独立验收与交付，禁止按技术层拆分）", category: "split", status: "missing", detail: "范围确认预检：L0 尚未拆出 L1 子 Issue（拆分清单为空）" }),
+      ],
+      evidence: [],
+    };
+    mocks.requestGatePrecheck.mockResolvedValueOnce({
+      status: { available: true, degraded: false, reason: "", retryable: false },
+      report,
+      clarificationProblems: [],
+      description: "",
+    });
+    const onLocate = vi.fn();
+    render(
+      <GatePrecheckPanel
+        issueId="issue-1"
+        gateId="gate_2"
+        requirementType="标准"
+        clarificationValues={{ scope: "列表导出", exclusions: "导入" }}
+        onLocate={onLocate}
+      />,
+    );
+    expect(await screen.findByText("需求范围明确")).toBeTruthy();
+    expect(screen.getByText("范围确认预检：L0 尚未拆出 L1 子 Issue（拆分清单为空）")).toBeTruthy();
+    // Both items offer 去补全 and call onLocate.
+    const locateButtons = screen.getAllByRole("button", { name: "去补全" });
+    expect(locateButtons).toHaveLength(2);
+    fireEvent.click(locateButtons[1]!);
+    expect(onLocate).toHaveBeenCalledWith(expect.objectContaining({ key: "split" }));
+    // Clarifiable scope item is prefilled from the G2 card values.
+    const scopeInput = screen.getByLabelText("需求范围明确") as HTMLInputElement;
+    expect(scopeInput.value).toBe("列表导出");
+    fireEvent.click(screen.getByRole("button", { name: "一键澄清并刷新" }));
+    await waitFor(() => expect(mocks.requestGatePrecheck).toHaveBeenCalledTimes(2));
+    expect(mocks.requestGatePrecheck.mock.calls[1]?.[0]).toMatchObject({
+      clarification: { field: "scope", value: "列表导出" },
+    });
+    // The structured split item has no clarification input.
+    expect(screen.queryByLabelText("L0 拆分清单已签认（L1 子 Issue 可独立验收与交付，禁止按技术层拆分）")).toBeNull();
+  });
+
+  it("keeps the clarify button clickable on an empty value and focuses the input instead of sending", async () => {
+    const report = {
+      available: true,
+      degraded: false,
+      reason: "",
+      retryable: false,
+      gateId: "gate_2",
+      gateTitle: "范围确认",
+      requirementType: "标准",
+      conclusion: "blocked",
+      passed: 1,
+      missing: 1,
+      risks: 0,
+      disputed: 0,
+      items: [],
+      signoffItems: [
+        g2Item({ id: "gate_2-exclusions", key: "exclusions", checklist: "排除项明确", category: "scope", status: "missing", detail: "范围确认预检：缺少排除项说明" }),
+      ],
+      evidence: [],
+    };
+    mocks.requestGatePrecheck.mockResolvedValueOnce({
+      status: { available: true, degraded: false, reason: "", retryable: false },
+      report,
+      clarificationProblems: [],
+      description: "",
+    });
+    render(<GatePrecheckPanel issueId="issue-1" gateId="gate_2" requirementType="标准" />);
+    expect(await screen.findByText("排除项明确")).toBeTruthy();
+    const input = screen.getByLabelText("排除项明确") as HTMLInputElement;
+    fireEvent.click(screen.getByRole("button", { name: "一键澄清并刷新" }));
+    expect(document.activeElement).toBe(input);
+    expect(mocks.requestGatePrecheck).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/请填写「排除项明确」的补充内容后再澄清/)).toBeTruthy();
+  });
+});

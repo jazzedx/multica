@@ -44,6 +44,9 @@ type WakeupInput struct {
 	FilterAgentID   string     `json:"filter_agent_id"`
 	FilterActorType string     `json:"filter_actor_type"`
 	FilterActorID   string     `json:"filter_actor_id"`
+	// FilterCommentMarker restricts comment.created event wakeups to comments
+	// containing this literal marker (manual gate sign-off rules).
+	FilterCommentMarker string `json:"filter_comment_marker"`
 	FilterTaskID    string     `json:"filter_task_id"`
 	ParentCommentID string     `json:"parent_comment_id"`
 	AfterSeconds    int64      `json:"after_seconds"`
@@ -154,6 +157,15 @@ func (s *IssueWakeupService) Validate(in *WakeupInput, now time.Time) (pgtype.Ti
 	}
 	if in.MaxFires != 0 && (in.MaxFires < 1 || in.MaxFires > 1000 || in.Mode != "continuous") {
 		return bad("max_fires must be 1–1000 on a repeating rule")
+	}
+	in.FilterCommentMarker = strings.TrimSpace(in.FilterCommentMarker)
+	if in.FilterCommentMarker != "" {
+		if len(in.FilterCommentMarker) > 200 {
+			return bad("filter_comment_marker must be at most 200 characters")
+		}
+		if in.Kind != "event" || !slices.Contains(in.EventTypes, "comment.created") {
+			return bad("comment marker filter requires a comment.created event rule")
+		}
 	}
 	if hasWakeupCondition(in.Condition) && in.Kind != "event" {
 		return bad("conditions use kind event")
@@ -572,13 +584,20 @@ func (s *IssueWakeupService) save(ctx context.Context, issueID, member, source, 
 		}
 	}
 	params := db.CreateIssueWakeupParams{ID: dbid.NewV7(), WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, AgentID: agent.ID, CreatedBy: member, SourceTaskID: source, ParentCommentID: parent, Instruction: in.Instruction, Kind: in.Kind, Mode: in.Mode, EventTypes: append([]string{}, in.EventTypes...), FilterAgentID: filterAgent, FilterTaskID: filterTask, FilterActorType: pgtype.Text{String: in.FilterActorType, Valid: in.FilterActorType != ""}, FilterActorID: filterActor, IntervalSeconds: pgtype.Int8{Int64: in.IntervalSeconds, Valid: in.IntervalSeconds > 0}, CronExpression: pgtype.Text{String: in.CronExpression, Valid: in.CronExpression != ""}, Timezone: in.Timezone, NextFireAt: next, ExpiresAt: expiresAt, ExpirySeconds: expirySeconds, OnTimeout: onTimeout, Condition: condition, MaxFires: maxFires}
+	var filterCommentMarker pgtype.Text
+	if in.FilterCommentMarker != "" {
+		filterCommentMarker = pgtype.Text{String: in.FilterCommentMarker, Valid: true}
+	}
 	if existingID.Valid {
-		_, err = tx.Exec(ctx, `UPDATE issue_wakeup SET agent_id=$2,created_by=$3,source_task_id=$4,parent_comment_id=$5,instruction=$6,kind=$7,mode=$8,event_types=$9,filter_agent_id=$10,filter_task_id=$11,interval_seconds=$12,cron_expression=$13,timezone=$14,next_fire_at=$15,filter_actor_type=$16,filter_actor_id=$17,expires_at=$18,expiry_seconds=$19,on_timeout=$20,timed_out_at=NULL,condition=$21,max_fires=$22,condition_state='',fire_count=0,paused_reason=NULL,enabled=true,disabled_at=NULL,revision=revision+1,last_task_id=NULL,last_error=NULL,updated_at=now() WHERE id=$1`, existingID, params.AgentID, member, source, parent, in.Instruction, in.Kind, in.Mode, params.EventTypes, filterAgent, filterTask, params.IntervalSeconds, params.CronExpression, in.Timezone, next, params.FilterActorType, filterActor, expiresAt, expirySeconds, onTimeout, condition, maxFires)
+		_, err = tx.Exec(ctx, `UPDATE issue_wakeup SET agent_id=$2,created_by=$3,source_task_id=$4,parent_comment_id=$5,instruction=$6,kind=$7,mode=$8,event_types=$9,filter_agent_id=$10,filter_task_id=$11,interval_seconds=$12,cron_expression=$13,timezone=$14,next_fire_at=$15,filter_actor_type=$16,filter_actor_id=$17,expires_at=$18,expiry_seconds=$19,on_timeout=$20,timed_out_at=NULL,condition=$21,max_fires=$22,condition_state='',fire_count=0,paused_reason=NULL,enabled=true,disabled_at=NULL,revision=revision+1,last_task_id=NULL,last_error=NULL,updated_at=now(),filter_comment_marker=$23 WHERE id=$1`, existingID, params.AgentID, member, source, parent, in.Instruction, in.Kind, in.Mode, params.EventTypes, filterAgent, filterTask, params.IntervalSeconds, params.CronExpression, in.Timezone, next, params.FilterActorType, filterActor, expiresAt, expirySeconds, onTimeout, condition, maxFires, filterCommentMarker)
 		if err == nil {
 			out, err = q.LockIssueWakeup(ctx, existingID)
 		}
 	} else {
 		out, err = q.CreateIssueWakeup(ctx, params)
+		if err == nil && filterCommentMarker.Valid {
+			_, err = tx.Exec(ctx, `UPDATE issue_wakeup SET filter_comment_marker=$2 WHERE id=$1`, out.ID, filterCommentMarker)
+		}
 	}
 	if err != nil {
 		return out, err

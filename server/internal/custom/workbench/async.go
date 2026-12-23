@@ -185,7 +185,7 @@ func (e Endpoint) submitPrepared(w http.ResponseWriter, r *http.Request, actor A
 			UserPrompt:   plan.UserPrompt,
 		}); err != nil {
 			slog.Warn("workbench assistant task enqueue failed", "request_id", chain[i].TaskID, "step", plan.Step, "error", err)
-			writeJSON(w, http.StatusOK, unavailableReplyFor(modelFailureReason(err, ctx)))
+			writeJSON(w, http.StatusOK, submitFailureReply(err, ctx))
 			return
 		}
 		slog.Info("workbench assistant task enqueued", "request_id", chain[i].TaskID, "step", plan.Step, "kind", kind)
@@ -194,7 +194,7 @@ func (e Endpoint) submitPrepared(w http.ResponseWriter, r *http.Request, actor A
 	if requestID == "" {
 		// Every step was served without an agent call (empty material scope).
 		outcome := e.renderChain(ctx, actor, root, TaskState{})
-		e.writeOutcome(w, outcome)
+		e.writeOutcome(w, outcome, "")
 		return
 	}
 
@@ -204,7 +204,7 @@ func (e Endpoint) submitPrepared(w http.ResponseWriter, r *http.Request, actor A
 		if tc, ok := ParseTaskContext(state.Context); ok && tc.WorkspaceID == root.WorkspaceID && tc.RequesterID == root.RequesterID {
 			outcome := e.renderChain(ctx, actor, tc, state)
 			if !outcome.pending {
-				e.writeOutcome(w, outcome)
+				e.writeOutcome(w, outcome, requestID)
 				return
 			}
 		}
@@ -218,12 +218,34 @@ func (e Endpoint) submitPrepared(w http.ResponseWriter, r *http.Request, actor A
 	})
 }
 
-func (e Endpoint) writeOutcome(w http.ResponseWriter, outcome chainOutcome) {
+func (e Endpoint) writeOutcome(w http.ResponseWriter, outcome chainOutcome, requestID string) {
 	if outcome.err != nil {
 		writeProjectLookupError(w, outcome.err, "failed to read the workbench context")
 		return
 	}
-	writeJSON(w, http.StatusOK, outcome.body)
+	writeJSON(w, http.StatusOK, withRequestID(outcome.body, requestID))
+}
+
+// withRequestID attaches the polled request id to a terminal available reply
+// so clients can link the assistant comment to the turn that produced it.
+func withRequestID(body any, requestID string) any {
+	if requestID == "" {
+		return body
+	}
+	if reply, ok := body.(availableReply); ok {
+		reply.RequestID = requestID
+		return reply
+	}
+	return body
+}
+
+// submitFailureReply keeps submission-phase failures in the structured JSON
+// response shape instead of letting a gateway wrap them into a bare 504.
+func submitFailureReply(err error, ctx context.Context) unavailableReply {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return unavailableReply{Reason: ReasonAssistantSubmitTimeout, Retryable: true}
+	}
+	return unavailableReplyFor(modelFailureReason(err, ctx))
 }
 
 // Poll returns the current state of one submitted assistant request, scoped to
@@ -271,7 +293,7 @@ func (e Endpoint) Poll(w http.ResponseWriter, r *http.Request, actor Actor, requ
 		})
 		return
 	}
-	writeJSON(w, http.StatusOK, outcome.body)
+	writeJSON(w, http.StatusOK, withRequestID(outcome.body, requestID))
 }
 
 // Cancel cancels every still-active agent task of one submitted request.
@@ -325,6 +347,10 @@ func (e Endpoint) submitIssueQuestion(w http.ResponseWriter, r *http.Request, re
 			writeError(w, http.StatusNotFound, "issue not found")
 			return
 		}
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			writeJSON(w, http.StatusOK, submitFailureReply(err, ctx))
+			return
+		}
 		slog.Warn("workbench assistant context failed", "issue_id", request.IssueID, "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to read the workbench context")
 		return
@@ -345,6 +371,10 @@ func (e Endpoint) submitIssueQuestion(w http.ResponseWriter, r *http.Request, re
 	if isAnalysis {
 		analysis, err := loadAnalysisFacts(ctx, e.Store, actor.WorkspaceID, facts, facts.commentContents, request.materialIDs)
 		if err != nil {
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				writeJSON(w, http.StatusOK, submitFailureReply(err, ctx))
+				return
+			}
 			slog.Warn("workbench assistant analysis context failed", "issue_id", request.IssueID, "error", err)
 			writeError(w, http.StatusInternalServerError, "failed to read the workbench context")
 			return

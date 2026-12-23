@@ -350,3 +350,18 @@ describe("instruction checklist parsing", () => {
     expect(parseInstructionChecklist("")).toEqual([]);
   });
 });
+
+describe("MULT-237 linear pipeline stage mapping", () => {
+  it("maps every linear status key onto a fixed stage", () => {
+    expect(stageOfStatusKey("flow_design")).toBe("design");
+    expect(stageOfStatusKey("flow_design_review")).toBe("design");
+    expect(stageOfStatusKey("station_7")).toBe("develop");
+    expect(stageOfStatusKey("stage_4")).toBe("test");
+    expect(stageOfStatusKey("flow_review")).toBe("review");
+    expect(stageOfStatusKey("flow_merge")).toBe("release");
+    // Lifecycle keys stay outside the stage mapping.
+    expect(stageOfStatusKey("todo")).toBeNull();
+    expect(stageOfStatusKey("done")).toBeNull();
+    expect(stageOfStatusKey("cancelled")).toBeNull();
+  });
+});

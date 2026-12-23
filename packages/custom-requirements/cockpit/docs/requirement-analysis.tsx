@@ -11,6 +11,7 @@ import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { cn } from "@multica/ui/lib/utils";
+import { isWorkbenchTransportError } from "../../workbench-async";
 import { parseSpecItems } from "../../collab/analysis-brief";
 import { readRootMarkers } from "../../dispatch/markers";
 import {
@@ -24,11 +25,16 @@ import {
   analysisChatComment,
   analysisSessionTurns,
   analysisSplitComment,
+  analysisSplitDraftComment,
   buildAnalysisMaterialOptions,
   buildAnalysisPackage,
+  buildSplitSourceOptions,
   hasAnalysisSplitConfirmation,
+  parseLatestAnalysisSplitDraft,
   type AnalysisAssistantSuggestion,
+  type AnalysisSplitDraftSnapshot,
 } from "./analysis-model";
+import { describeDocsActionError } from "./actionable-error";
 import type { DocumentCitation, MaterialUsage } from "./material-model";
 import { AnalysisSessionPanel, G2ConfirmationCard } from "./analysis-session";
 import { useAssistantAgent } from "../assistant-picker";
@@ -117,7 +123,7 @@ import {
   type StaleRevisionDraft,
 } from "./review-model";
 import { AnalysisReviewPanel } from "./analysis-review";
-import { GatePrecheckPanel } from "../p3";
+import { GatePrecheckPanel, precheckLocateTarget } from "../p3";
 import type { RequirementPrdSource } from "../requirement-context";
 
 const REVIEW_MODE_COPY = {
@@ -719,7 +725,12 @@ export function RequirementAnalysis({
     () =>
       (timeline.data ?? []).flatMap((entry) =>
         entry.type === "comment"
-          ? [{ content: entry.content, created_at: entry.created_at }]
+          ? [{
+              content: entry.content,
+              created_at: entry.created_at,
+              author_type: entry.actor_type,
+              author_id: entry.actor_id,
+            }]
           : [],
       ),
     [timeline.data],
@@ -1102,11 +1113,20 @@ export function RequirementAnalysis({
   const [chatBusy, setChatBusy] = useState(false);
   const [chatUnavailable, setChatUnavailable] = useState<string | null>(null);
   const [chatError, setChatError] = useState<string | null>(null);
+  const [chatNotice, setChatNotice] = useState<string | null>(null);
+  const [chatRetryTurn, setChatRetryTurn] = useState<{ turnId: string; message: string } | null>(null);
   const [gateNote, setGateNote] = useState("");
   const [architectureOverride, setArchitectureOverride] = useState<boolean | null>(null);
   const [gateBusy, setGateBusy] = useState(false);
   const [gateError, setGateError] = useState<string | null>(null);
   const [gateProblems, setGateProblems] = useState<string[]>([]);
+  const [g2FocusRequest, setG2FocusRequest] = useState<{ target: string; nonce: number } | null>(null);
+  const [g2DraftValues, setG2DraftValues] = useState({ scope: "", exclusions: "" });
+  const [g2ClarifyRequest, setG2ClarifyRequest] = useState<{
+    field: string;
+    value: string;
+    nonce: number;
+  } | null>(null);
   const [gateNotice, setGateNotice] = useState<string | null>(null);
   const [handoffNotice, setHandoffNotice] = useState<string | null>(null);
   const [handoffError, setHandoffError] = useState<string | null>(null);
@@ -1216,6 +1236,8 @@ export function RequirementAnalysis({
     setChatBusy(false);
     setChatUnavailable(null);
     setChatError(null);
+    setChatNotice(null);
+    setChatRetryTurn(null);
     setGateNote("");
     setArchitectureOverride(null);
     setGateError(null);
@@ -1795,18 +1817,29 @@ export function RequirementAnalysis({
     uedRevision,
   ]);
 
-  const sendAnalysisMessage = async (raw: string): Promise<boolean> => {
+  const sendAnalysisMessage = async (
+    raw: string,
+    options: { turnId?: string; skipUserComment?: boolean } = {},
+  ): Promise<boolean> => {
     if (chatBusy) return false;
     const message = raw.trim();
     if (!message) return false;
+    const turnId =
+      options.turnId ??
+      `turn-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    const respondingAgentId = assistant.agentId ?? assistant.config?.defaultAgentId ?? undefined;
     setChatBusy(true);
     setChatUnavailable(null);
     setChatError(null);
+    setChatNotice(null);
+    if (!options.skipUserComment) setChatRetryTurn(null);
     try {
-      await createComment.mutateAsync({
-        content: analysisChatComment(requirement.id, "user", message),
-      });
-      await timeline.refetch();
+      if (!options.skipUserComment) {
+        await createComment.mutateAsync({
+          content: analysisChatComment(requirement.id, "user", message, { turn: turnId }),
+        });
+        await timeline.refetch();
+      }
       const reply = await askAnalysisAssistant({
         issueId,
         projectId: project.id,
@@ -1815,14 +1848,31 @@ export function RequirementAnalysis({
         materialIds: selectedExtraMaterialIds,
       });
       if (!reply.available) {
+        if (reply.retryable) {
+          setChatNotice(DOCS_COPY.analysisSessionTimeoutNotice);
+          setChatRetryTurn({ turnId, message });
+          await timeline.refetch();
+          return false;
+        }
         setChatUnavailable(reply.reason);
         setAnalysisCitations([]);
         setAnalysisMaterialUsage(null);
         return false;
       }
-      await createComment.mutateAsync({
-        content: analysisChatComment(requirement.id, "assistant", reply.reply),
-      });
+      const alreadyRecorded = analysisTurns.some(
+        (turn) => turn.role === "assistant" && turn.turn === turnId,
+      );
+      if (!alreadyRecorded) {
+        await createComment.mutateAsync({
+          content: analysisChatComment(requirement.id, "assistant", reply.reply, {
+            turn: turnId,
+            ...(reply.requestId ? { requestId: reply.requestId } : {}),
+            ...(respondingAgentId ? { agentId: respondingAgentId } : {}),
+          }),
+        });
+      }
+      setChatNotice(null);
+      setChatRetryTurn(null);
       setAssistantSuggestions(reply.suggestions);
       setAnalysisCitations(reply.citations ?? []);
       setAnalysisMaterialUsage(reply.materialUsage ?? null);
@@ -1830,11 +1880,41 @@ export function RequirementAnalysis({
       onChanged();
       return true;
     } catch (error) {
+      if (isWorkbenchTransportError(error) && error.retryable) {
+        setChatNotice(
+          error.kind === "poll_timeout"
+            ? DOCS_COPY.analysisSessionPollTimeoutNotice
+            : error.kind === "network"
+              ? DOCS_COPY.analysisSessionNetworkNotice
+              : DOCS_COPY.analysisSessionTimeoutNotice,
+        );
+        setChatRetryTurn({ turnId, message });
+        try {
+          await timeline.refetch();
+        } catch {
+          // The degraded notice already tells the reader to refresh later.
+        }
+        return false;
+      }
       setChatError(`${DOCS_COPY.analysisSessionFailed}${errorText(error)}`);
       return false;
     } finally {
       setChatBusy(false);
     }
+  };
+
+  const retryAnalysisMessage = async (): Promise<void> => {
+    const pending = chatRetryTurn;
+    if (!pending || chatBusy) return;
+    if (analysisTurns.some((turn) => turn.role === "assistant" && turn.turn === pending.turnId)) {
+      setChatRetryTurn(null);
+      setChatNotice(null);
+      return;
+    }
+    await sendAnalysisMessage(pending.message, {
+      turnId: pending.turnId,
+      skipUserComment: true,
+    });
   };
 
   const saveDecisionComment = async (content: string) => {
@@ -1873,6 +1953,24 @@ export function RequirementAnalysis({
     () => hasAnalysisSplitConfirmation(comments, requirement.id),
     [comments, requirement.id],
   );
+
+  const initialSplitDraft = useMemo(
+    () => parseLatestAnalysisSplitDraft(comments, requirement.id),
+    [comments, requirement.id],
+  );
+
+  const splitSourceOptions = useMemo(
+    () => buildSplitSourceOptions(analysisPackage, catalog),
+    [analysisPackage, catalog],
+  );
+
+  const saveSplitDraft = async (snapshot: AnalysisSplitDraftSnapshot) => {
+    await createComment.mutateAsync({
+      content: analysisSplitDraftComment(requirement.id, snapshot),
+    });
+    await timeline.refetch();
+    onChanged();
+  };
 
   const approveNextGate = async (gateId: AnalysisGateId, noteOverride?: string) => {
     if (gateBusy) return;
@@ -1932,7 +2030,7 @@ export function RequirementAnalysis({
       await timeline.refetch();
       onChanged();
     } catch (error) {
-      setGateError(DOCS_COPY.gateFailed);
+      setGateError(`${DOCS_COPY.gateFailed}${describeDocsActionError(error).title}`);
       setGateProblems(gateProblemsFromError(error));
     } finally {
       setGateBusy(false);
@@ -2844,6 +2942,17 @@ export function RequirementAnalysis({
         busy={chatBusy}
         unavailable={chatUnavailable}
         error={chatError}
+        notice={chatNotice}
+        canRetry={chatRetryTurn !== null}
+        onRetry={() => {
+          void retryAnalysisMessage();
+        }}
+        onRefresh={() => {
+          void timeline.refetch();
+        }}
+        resolveAgentName={(agentId) =>
+          assistant.config?.agents.find((agent) => agent.id === agentId)?.name ?? null
+        }
         onSend={async (message) => {
           await sendAnalysisMessage(message);
         }}
@@ -2899,6 +3008,21 @@ export function RequirementAnalysis({
               await updateIssue.mutateAsync({ id: issueId, description: nextDescription });
               await timeline.refetch();
             }}
+            clarificationValues={{
+              scope: g2DraftValues.scope,
+              exclusions: g2DraftValues.exclusions,
+            }}
+            onLocate={(item) => {
+              setG2FocusRequest({
+                target: precheckLocateTarget(item, nextGate),
+                nonce: Date.now(),
+              });
+            }}
+            onClarifyApplied={(field, value) => {
+              setG2ClarifyRequest({ field, value, nonce: Date.now() });
+              void timeline.refetch();
+              void issueDetail.refetch();
+            }}
           />
         ) : null}
 
@@ -2916,6 +3040,12 @@ export function RequirementAnalysis({
               onRequestChanges={sendAnalysisMessage}
               onConfirmSplit={confirmSplitList}
               onCreateSplitChildren={createSplitChildIssues}
+              sourceOptions={splitSourceOptions}
+              initialSplitDraft={initialSplitDraft}
+              onSaveSplitDraft={saveSplitDraft}
+              focusRequest={g2FocusRequest}
+              clarifyRequest={g2ClarifyRequest}
+              onDraftValuesChange={setG2DraftValues}
             />
           ) : nextGate === "gate_3" ? (
             <G3ConfirmationCard
@@ -3078,6 +3208,28 @@ export function RequirementAnalysis({
                 </ul>
               </div>
             ) : null}
+            <div className="flex flex-wrap gap-1.5">
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                onClick={() => {
+                  void timeline.refetch();
+                  void issueDetail.refetch();
+                }}
+              >
+                {DOCS_COPY.gateRefreshLatest}
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={gateBusy}
+                onClick={() => void approveNextGate(nextGate ?? "gate_2")}
+              >
+                {DOCS_COPY.gateRetryAction}
+              </Button>
+            </div>
           </div>
         ) : null}
       </section>

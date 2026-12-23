@@ -4,6 +4,11 @@ import { ANALYSIS_GATE_TITLES, statusNeedsGateEvidence, type AnalysisGateId } fr
 import type { WorkbenchRequirement } from "../workbench-model";
 import { DOCS_COPY } from "./copy";
 import {
+  isLinearPipelineStatus,
+  linearNextActionLabel,
+  linearNodeLabel,
+} from "../../linear-flow/pipeline-nodes";
+import {
   knowledgeLinkedToRequirement,
   nextGateForStatus,
   stageDocForRequirement,
@@ -33,6 +38,8 @@ export interface SplitNodePresentation {
   gate: { title: string; kind: "next" | "current" } | null;
   /** Real next action for linear pipeline stages, null otherwise. */
   nextActionLabel: string | null;
+  /** Whether the linear node is a manual gate waiting for confirmation. */
+  pendingConfirmation?: boolean;
   /** Whether PRD/UED stages apply to this requirement. */
   prdApplicable: boolean;
   uedApplicable: boolean;
@@ -93,6 +100,8 @@ function isChinese(value: string | null | undefined): boolean {
 
 function stageLabelOf(requirement: WorkbenchRequirement): string {
   const statusKey = (requirement.statusKey ?? "").trim();
+  const linearLabel = linearNodeLabel(statusKey);
+  if (linearLabel) return linearLabel;
   const mapped = DOCS_COPY.splitTreeStageLabels[statusKey];
   if (mapped) return mapped;
   const status = (requirement.status ?? "").trim();
@@ -116,15 +125,20 @@ function presentationOf(
     nodeKind === "l1" &&
     statusNeedsGateEvidence(statusKey) &&
     requirement.requirementType !== "轻量";
-  const linear = LINEAR_STATUS_KEYS.has(statusKey);
+  const linear = isLinearPipelineStatus(statusKey) || LINEAR_STATUS_KEYS.has(statusKey);
   const terminal = TERMINAL_STATUS_KEYS.has(statusKey);
 
   let gate: SplitNodePresentation["gate"] = null;
   let nextActionLabel: string | null = null;
+  let pendingConfirmation = false;
   if (analysisApplicable && nextGate) {
     gate = { title: ANALYSIS_GATE_TITLES[nextGate], kind: "next" };
   } else if (linear) {
-    nextActionLabel = DOCS_COPY.splitTreeNextActions[statusKey] ?? null;
+    nextActionLabel =
+      statusKey === "done" || statusKey === "cancelled"
+        ? null
+        : linearNextActionLabel(statusKey) ?? DOCS_COPY.splitTreeNextActions[statusKey] ?? null;
+    pendingConfirmation = statusKey === "flow_design_review" || statusKey === "flow_review";
   } else if (!terminal && !analysisApplicable) {
     // Unknown status: show only the real stage label, never invent a gate.
   }
@@ -133,6 +147,7 @@ function presentationOf(
     stageLabel: stageLabelOf(requirement),
     gate,
     nextActionLabel,
+    pendingConfirmation,
     prdApplicable: analysisApplicable,
     uedApplicable: analysisApplicable,
     nodeKind,

@@ -130,7 +130,16 @@ describe("ContextualComposer", () => {
   it("示例提示可收起且子项响应窄视口不横向溢出", () => {
     const example = "给「多镜头分镜」写一份 PRD";
     render(<ContextualComposer examples={[example]} onPick={() => undefined} />);
-    expect(document.querySelector("[data-guidance-composer-more]")).toBeTruthy();
+    const composer = document.querySelector("[data-guidance-composer]") as HTMLElement;
+    expect(composer.className).toContain("shrink-0");
+    expect(composer.className).toContain("bg-background");
+    const details = document.querySelector("[data-guidance-composer-more]") as HTMLDetailsElement;
+    expect(details).toBeTruthy();
+    expect(details.open).toBe(false);
+    const summary = details.querySelector("summary") as HTMLElement;
+    expect(summary.className).toContain("min-h-5");
+    fireEvent.click(summary);
+    expect(details.open).toBe(true);
     const chip = screen.getByText(example);
     expect(chip.className).toContain("min-w-0");
     expect(chip.className).toContain("max-w-full");

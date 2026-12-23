@@ -112,6 +112,58 @@ describe("MULT-187 artifact governance ledger model", () => {
     expect(entries[0]?.basis).toEqual([]);
   });
 
+  it("resolves member and agent names through the workspace directory for new and historical versions", () => {
+    const resolveAuthorName = (type: string, id: string): string | null => {
+      if (type === "agent" && id === "agent-2") return "Architect";
+      if (type === "member" && id === "user-li") return "李四";
+      return null;
+    };
+    const entries = buildVersionEntries({
+      versions: [
+        {
+          number: 2,
+          action: "edit",
+          authorType: "agent",
+          authorId: "agent-2",
+          createdAt: "2026-12-18T02:00:00Z",
+        },
+        {
+          number: 1,
+          action: "create",
+          authorType: "member",
+          authorId: "user-li",
+          createdAt: "2026-12-18T01:00:00Z",
+        },
+        {
+          number: 0,
+          action: "edit",
+          authorType: "agent",
+          authorId: "deleted-agent",
+        },
+      ],
+      currentRevision: 2,
+      docId: "doc-prd",
+      resolveAuthorName,
+    });
+    expect(entries[0]?.authorLabel).toBe("Agent：Architect");
+    expect(entries[1]?.authorLabel).toBe("成员：李四");
+    expect(
+      buildVersionEntries({
+        versions: [
+          {
+            number: 1,
+            action: "edit",
+            authorType: "agent",
+            authorId: "deleted-agent",
+          },
+        ],
+        currentRevision: 1,
+        docId: "doc-prd",
+        resolveAuthorName,
+      })[0]?.authorLabel,
+    ).toBe("AI 代理（deleted-agent）");
+  });
+
   it("builds signoff entries with real signer, risks, handling and document version bindings", () => {
     const records: Partial<Record<"gate_2" | "gate_3" | "gate_4", InlineGateRecord>> = {
       gate_2: record({ gateId: "gate_2", signer: "张三", approvedAt: "2026-12-18T01:00:00Z" }),

@@ -1507,6 +1507,7 @@ function InlineArtifactCard({
 
       {ledgerOpen ? (
         <ArtifactLedger
+          wsId={wsId}
           artifactRef={ref}
           currentRevision={currentRevision}
           hasDoc={hasDoc}

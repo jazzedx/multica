@@ -98,11 +98,16 @@ func (h *Handler) RequirementSplitChildren(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if problems := requirementmgmt.SplitChildProposalProblems(req.Children); len(problems) > 0 {
+	if issues := requirementmgmt.SplitChildProposalIssues(req.Children); len(issues) > 0 {
+		problems := make([]string, 0, len(issues))
+		for _, issue := range issues {
+			problems = append(problems, issue.Message)
+		}
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"code":     "requirement_split_blocked",
 			"error":    strings.Join(problems, "；"),
 			"problems": problems,
+			"issues":   issues,
 		})
 		return
 	}

@@ -61,6 +61,16 @@ export const FIVE_STAGE_BY_STATUS: Readonly<Record<string, FiveStageKey>> = {
   archive_summary: "retro",
   archive_confirm: "retro",
   archived: "retro",
+
+  // Linear R&D pipeline nodes (MULT-237).
+  todo: "research",
+  flow_design: "analysis",
+  flow_design_review: "analysis",
+  stage_4: "development",
+  flow_review: "release",
+  flow_merge: "release",
+  done: "release",
+  cancelled: "retro",
 };
 
 /** A requirement row without a workflow status key falls back by group. */

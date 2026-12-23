@@ -487,3 +487,77 @@ func TestLightweightEndToEndPlanUsesSpineAndHumanBudget(t *testing.T) {
 		t.Fatal("unknown status key must be rejected")
 	}
 }
+
+func TestGatePrecheckG2SeparatesMissingItemsByKey(t *testing.T) {
+	report := BuildGatePrecheck(GatePrecheckInput{
+		RequirementType: RequirementTypeStandard,
+		GateID:          GateRange,
+	}, AvailableAIStatus())
+	if report.Conclusion != PrecheckConclusionBlocked {
+		t.Fatalf("empty G2 report = %#v", report)
+	}
+	byKey := map[string]GatePrecheckItem{}
+	for _, item := range report.Items {
+		byKey[item.Key] = item
+	}
+	for _, key := range []string{"trace", "scope", "exclusions", "split", "invest", "nfr"} {
+		item, ok := byKey[key]
+		if !ok {
+			t.Fatalf("missing checklist key %q in %#v", key, report.Items)
+		}
+		if item.Status != PrecheckMissing || item.Detail == "" {
+			t.Fatalf("key %q should carry its own missing detail: %#v", key, item)
+		}
+	}
+	if byKey["scope"].Detail == byKey["exclusions"].Detail || byKey["nfr"].Detail == byKey["invest"].Detail {
+		t.Fatalf("missing details should not be folded together: %#v", report.Items)
+	}
+	if len(report.SignoffItems) != report.Missing {
+		t.Fatalf("signoff items should match per-item missing count: missing=%d signoff=%d", report.Missing, len(report.SignoffItems))
+	}
+}
+
+func TestGatePrecheckG2SplitsKnowledgeAndOQItems(t *testing.T) {
+	description := strings.Replace(g2Description, "\n## 拆分", "\n- 知识条目：BR-001、OQ-001\n\n## 拆分", 1)
+	input := GatePrecheckInput{
+		RequirementType: RequirementTypeStandard,
+		GateID:          GateRange,
+		Description:     description,
+		Children:        []PrecheckChild{{ID: "c1", Title: "导出筛选", Level: LevelFeatureStory}},
+		KnowledgeStatus: map[string]string{"BR-001": "待确认", "OQ-001": "待确认"},
+	}
+	report := BuildGatePrecheck(input, AvailableAIStatus())
+	byKey := map[string]GatePrecheckItem{}
+	for _, item := range report.Items {
+		byKey[item.Key] = item
+	}
+	if byKey["knowledge"].Status != PrecheckMissing || !strings.Contains(byKey["knowledge"].Detail, "BR-001") {
+		t.Fatalf("knowledge item = %#v", byKey["knowledge"])
+	}
+	if byKey["oq"].Status != PrecheckMissing || !strings.Contains(byKey["oq"].Detail, "OQ-001") {
+		t.Fatalf("oq item = %#v", byKey["oq"])
+	}
+	if strings.Contains(byKey["knowledge"].Detail, "OQ-001") || strings.Contains(byKey["oq"].Detail, "BR-001") {
+		t.Fatalf("knowledge and OQ findings must not be folded: %#v", report.Items)
+	}
+	if report.Missing != 2 || len(report.SignoffItems) != 2 {
+		t.Fatalf("expected two independent missing items: %#v", report)
+	}
+}
+
+func TestG2FindingWrappersKeepLegacyProblemOutput(t *testing.T) {
+	input := GatePrecheckInput{
+		RequirementType: RequirementTypeStandard,
+		GateID:          GateRange,
+		Description:     g2Description,
+		Comments:        []string{"- 范围：支持按状态筛选并导出\n- 排除项：不做定时导出"},
+		Children:        []PrecheckChild{{ID: "c1", Title: "导出筛选", Level: LevelFeatureStory}},
+		KnowledgeStatus: map[string]string{"BR-001": "待确认"},
+	}
+	if got, want := G2RangeProblems(input.Description, input.Comments, input.KnowledgeStatus), findingMessages(G2RangeFindings(input.Description, input.Comments, input.KnowledgeStatus)); strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("G2RangeProblems = %v, want %v", got, want)
+	}
+	if got, want := G2SplitPackageProblems(input.Description, input.Comments, len(input.Children)), findingMessages(G2SplitPackageFindings(input.Description, input.Comments, len(input.Children))); strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("G2SplitPackageProblems = %v, want %v", got, want)
+	}
+}

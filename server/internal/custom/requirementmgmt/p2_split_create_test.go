@@ -106,3 +106,51 @@ func TestSplitChildrenIdempotencyKeyNormalizesTitle(t *testing.T) {
 		t.Fatal("idempotency key should trim and lowercase")
 	}
 }
+
+func TestSplitChildProposalIssuesAreStructured(t *testing.T) {
+	proposals := validSplitProposals()
+	proposals[0].Title = "订单导出后端接口"
+	proposals[0].TechnicalLayer = "后端"
+	proposals[0].Sources = nil
+	proposals[1].Title = "订单导出后端接口"
+	proposals[1].IndependentDelivery = false
+	proposals[1].AffectedQualityAttributes = []string{"不可追溯属性"}
+	issues := SplitChildProposalIssues(proposals)
+	if len(issues) == 0 {
+		t.Fatal("expected structured issues")
+	}
+	find := func(code string, childIndex int) (SplitChildIssue, bool) {
+		for _, issue := range issues {
+			if issue.Code == code && issue.ChildIndex != nil && *issue.ChildIndex == childIndex {
+				return issue, true
+			}
+		}
+		return SplitChildIssue{}, false
+	}
+	if issue, ok := find("sources_missing", 0); !ok || issue.Field != "sources" || issue.Message == "" {
+		t.Fatalf("missing structured sources issue: %#v", issues)
+	}
+	if issue, ok := find("technical_layer", 0); !ok || issue.Field != "scope" {
+		t.Fatalf("missing structured technical layer issue: %#v", issues)
+	}
+	if issue, ok := find("title_duplicate", 1); !ok || issue.Field != "title" {
+		t.Fatalf("missing structured duplicate title issue: %#v", issues)
+	}
+	if issue, ok := find("invest_failed", 1); !ok || issue.Field != "acceptance" {
+		t.Fatalf("missing structured invest issue: %#v", issues)
+	}
+	if issue, ok := find("attribute_invalid", 1); !ok || issue.Field != "attributes" {
+		t.Fatalf("missing structured attribute issue: %#v", issues)
+	}
+	messages := make([]string, 0, len(issues))
+	for _, issue := range issues {
+		messages = append(messages, issue.Message)
+	}
+	if got := SplitChildProposalProblems(proposals); strings.Join(got, "|") != strings.Join(messages, "|") {
+		t.Fatalf("legacy problems = %v, structured messages = %v", got, messages)
+	}
+	empty := SplitChildProposalIssues(nil)
+	if len(empty) != 1 || empty[0].Code != "children_empty" {
+		t.Fatalf("empty proposals issues = %#v", empty)
+	}
+}

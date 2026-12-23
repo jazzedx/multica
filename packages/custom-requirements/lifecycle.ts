@@ -1,6 +1,7 @@
 import { parseSpecItems } from "./collab/analysis-brief";
 import type { RequirementGroupId } from "./delivery-control/model";
 import type { RequirementSourceTrace, RequirementStartPhase, RequirementType } from "./model";
+import { LINEAR_PIPELINE_NODES, isLinearPipelineStatus } from "./linear-flow/pipeline-nodes";
 
 /**
  * MULT-92: the requirement lifecycle, progress stages, workbench slices and
@@ -16,7 +17,8 @@ export type RequirementLifecycleState =
   | "in_dev"
   | "released"
   | "retro_done"
-  | "terminated";
+  | "terminated"
+  | "unknown";
 
 export const REQUIREMENT_LIFECYCLE_STATES: readonly RequirementLifecycleState[] = [
   "candidate",
@@ -26,6 +28,7 @@ export const REQUIREMENT_LIFECYCLE_STATES: readonly RequirementLifecycleState[] 
   "released",
   "retro_done",
   "terminated",
+  "unknown",
 ];
 
 export const LIFECYCLE_LABELS: Readonly<Record<RequirementLifecycleState, string>> = {
@@ -36,6 +39,7 @@ export const LIFECYCLE_LABELS: Readonly<Record<RequirementLifecycleState, string
   released: "已发布",
   retro_done: "复盘完成",
   terminated: "已终止或已取消",
+  unknown: "待识别",
 };
 
 export type LifecycleStageKey = "research" | "analysis" | "development" | "release" | "retro";
@@ -173,13 +177,14 @@ const V11_DEV_STATUS_KEYS = new Set(["in_progress", "code_review", "biz_audit", 
 /** Whether a standard requirement in this column needs gate/artifact evidence from its timeline. */
 export function statusNeedsGateEvidence(statusKey: string | null | undefined): boolean {
   const key = statusKey?.trim() ?? "";
+  if (isLinearPipelineStatus(key)) return false;
   if (V11_ANALYSIS_STATUS_KEYS.has(key) || V11_READY_STATUS_KEYS.has(key) || V11_DEV_STATUS_KEYS.has(key)) {
     return false;
   }
   return ANALYSIS_STATUS_KEYS.has(key) || DEV_STATUS_KEYS.has(key);
 }
 
-const RELEASED_STATUS_KEYS = new Set(["released"]);
+const RELEASED_STATUS_KEYS = new Set(["released", "done"]);
 const ARCHIVED_STATUS_KEYS = new Set(["archived"]);
 const TERMINATED_NAME = /终止|取消/;
 const RELEASED_NAME = /已发布/;
@@ -285,6 +290,7 @@ function stageOfState(state: RequirementLifecycleState): LifecycleStageKey | nul
     case "ready_for_dev":
       return "analysis";
     case "in_dev":
+    case "unknown":
       return "development";
     case "released":
       return "release";
@@ -321,6 +327,10 @@ export function requirementLifecycle(input: RequirementLifecycleInput): Requirem
     // The front stages are skipped; a lightweight requirement is delivered
     // through G6–G9 from the moment it enters the pool.
     state = "in_dev";
+  } else if (isLinearPipelineStatus(statusKey)) {
+    // MULT-237: linear pipeline nodes project explicitly; they never wait on
+    // the old gate_5 timeline evidence.
+    state = LINEAR_PIPELINE_NODES[statusKey].lifecycle;
   } else {
     const hasGateEvidence = input.approvedGates !== undefined;
     const gate5Approved = input.approvedGates?.includes("gate_5") ?? false;
@@ -354,7 +364,9 @@ export function requirementLifecycle(input: RequirementLifecycleInput): Requirem
     } else if (statusKey === "" || input.group === "human") {
       state = "candidate";
     } else {
-      state = "analyzing";
+      // MULT-237: an unrecognised status key is reported explicitly instead of
+      // silently falling back to "analyzing".
+      state = "unknown";
     }
   }
 
@@ -412,7 +424,8 @@ export function requirementSlicesOf(input: RequirementSliceInput): RequirementWo
     state === "ready_for_dev" ||
     state === "in_dev" ||
     state === "released" ||
-    state === "retro_done"
+    state === "retro_done" ||
+    state === "unknown"
   ) {
     slices.push("dev");
   }

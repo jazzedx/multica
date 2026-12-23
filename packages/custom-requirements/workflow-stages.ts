@@ -156,6 +156,7 @@ export const WORKBENCH_STAGE_BY_STATUS_KEY: Readonly<Record<string, WorkbenchSta
 
   // Linear six-stage workflow.
   flow_design: "design",
+  flow_design_review: "design",
   flow_dev: "develop",
   flow_review: "review",
   flow_merge: "release",

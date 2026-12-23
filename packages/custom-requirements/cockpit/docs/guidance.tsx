@@ -358,9 +358,17 @@ export function ContextualComposer({
   disabled?: boolean;
 }) {
   return (
-    <div data-guidance-composer className="grid min-w-0 max-w-full gap-1.5">
+    <div
+      data-guidance-composer
+      className="grid min-w-0 max-w-full shrink-0 gap-1.5 bg-background"
+    >
       <details data-guidance-composer-more className="min-w-0 max-w-full">
-        <summary className={cn("cursor-pointer text-caption text-muted-foreground", focusRing())}>
+        <summary
+          className={cn(
+            "inline-flex min-h-5 cursor-pointer items-center text-caption text-muted-foreground",
+            focusRing(),
+          )}
+        >
           <span className="font-medium text-foreground">{copy.composerMoreExamples}</span>
         </summary>
         <div className="mt-1.5 grid min-w-0 gap-1.5">

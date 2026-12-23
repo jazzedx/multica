@@ -996,7 +996,7 @@ func (q *Queries) ListInputWakeups(ctx context.Context, arg ListInputWakeupsPara
 
 const listIssueWakeups = `-- name: ListIssueWakeups :many
 SELECT w.id,w.workspace_id,w.issue_id,w.agent_id,w.created_by,w.source_task_id,w.parent_comment_id,w.instruction,
- w.kind,w.mode,w.event_types,w.filter_actor_type,
+ w.kind,w.mode,w.event_types,w.filter_actor_type,w.filter_comment_marker,
  (CASE WHEN actor_agent.id IS NOT NULL OR actor_member.user_id IS NOT NULL THEN w.filter_actor_id END)::uuid AS filter_actor_id,
  COALESCE(actor_agent.name,actor_user.name,'')::text AS filter_actor_name,
  (CASE WHEN source.id IS NOT NULL THEN w.filter_agent_id END)::uuid AS filter_agent_id,
@@ -1027,19 +1027,20 @@ type ListIssueWakeupsParams struct {
 }
 
 type ListIssueWakeupsRow struct {
-	ID              pgtype.UUID        `json:"id"`
-	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
-	IssueID         pgtype.UUID        `json:"issue_id"`
-	AgentID         pgtype.UUID        `json:"agent_id"`
-	CreatedBy       pgtype.UUID        `json:"created_by"`
-	SourceTaskID    pgtype.UUID        `json:"source_task_id"`
-	ParentCommentID pgtype.UUID        `json:"parent_comment_id"`
-	Instruction     string             `json:"instruction"`
-	Kind            string             `json:"kind"`
-	Mode            string             `json:"mode"`
-	EventTypes      []string           `json:"event_types"`
-	FilterActorType pgtype.Text        `json:"filter_actor_type"`
-	FilterActorID   pgtype.UUID        `json:"filter_actor_id"`
+	ID                  pgtype.UUID        `json:"id"`
+	WorkspaceID         pgtype.UUID        `json:"workspace_id"`
+	IssueID             pgtype.UUID        `json:"issue_id"`
+	AgentID             pgtype.UUID        `json:"agent_id"`
+	CreatedBy           pgtype.UUID        `json:"created_by"`
+	SourceTaskID        pgtype.UUID        `json:"source_task_id"`
+	ParentCommentID     pgtype.UUID        `json:"parent_comment_id"`
+	Instruction         string             `json:"instruction"`
+	Kind                string             `json:"kind"`
+	Mode                string             `json:"mode"`
+	EventTypes          []string           `json:"event_types"`
+	FilterActorType     pgtype.Text        `json:"filter_actor_type"`
+	FilterCommentMarker pgtype.Text        `json:"filter_comment_marker"`
+	FilterActorID       pgtype.UUID        `json:"filter_actor_id"`
 	FilterActorName string             `json:"filter_actor_name"`
 	FilterAgentID   pgtype.UUID        `json:"filter_agent_id"`
 	FilterTaskID    pgtype.UUID        `json:"filter_task_id"`
@@ -1093,6 +1094,7 @@ func (q *Queries) ListIssueWakeups(ctx context.Context, arg ListIssueWakeupsPara
 			&i.Mode,
 			&i.EventTypes,
 			&i.FilterActorType,
+			&i.FilterCommentMarker,
 			&i.FilterActorID,
 			&i.FilterActorName,
 			&i.FilterAgentID,

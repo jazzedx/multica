@@ -1,4 +1,5 @@
 import { api } from "@multica/core/api";
+import { describeDocsActionError } from "./actionable-error";
 import { parseAssistantReply, type AssistantReply } from "../../collab/assistant";
 import { requestWorkbenchEndpoint } from "../../workbench-async";
 import {
@@ -338,6 +339,7 @@ export async function askAnalysisAssistant(input: {
   message: string;
   materialIds?: readonly string[];
   agentId?: string;
+  signal?: AbortSignal;
 }): Promise<AnalysisAssistantReply> {
   const materialIds = normalizeMaterialIdList(input.materialIds);
   const body: Record<string, unknown> = {
@@ -348,10 +350,14 @@ export async function askAnalysisAssistant(input: {
   };
   if (materialIds.length > 0) body.materialIds = materialIds;
   if (input.agentId) body.agentId = input.agentId;
-  const raw = await requestWorkbenchEndpoint("/api/workbench/assistant", {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
+  const raw = await requestWorkbenchEndpoint(
+    "/api/workbench/assistant",
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+    },
+    input.signal ? { signal: input.signal } : undefined,
+  );
   return parseAnalysisAssistantReply(raw);
 }
 
@@ -417,6 +423,8 @@ export function parseGateResult(raw: unknown): RequirementGateResult {
 
 /** Reads the structured `problems` a blocked gate decision returns (HTTP 409). */
 export function gateProblemsFromError(error: unknown): string[] {
+  const described = describeDocsActionError(error).problems;
+  if (described.length > 0) return described;
   const body = asRecord((error as { body?: unknown } | null)?.body);
   const problems = body?.problems;
   if (Array.isArray(problems)) {

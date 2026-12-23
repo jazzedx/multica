@@ -13,6 +13,7 @@ import {
   analysisDecisionComment,
   analysisSessionComment,
   buildG2Draft,
+  buildSplitSourceOptions,
   hasAnalysisSession,
   type AnalysisAssistantSuggestion,
   type AnalysisComment,
@@ -20,6 +21,8 @@ import {
   type AnalysisMaterialOption,
   type AnalysisPackage,
   type AnalysisSessionTurn,
+  type AnalysisSplitDraftSnapshot,
+  type SplitSourceOption,
 } from "./analysis-model";
 import {
   availableMaterialById,
@@ -32,15 +35,13 @@ import { DOCS_COPY } from "./copy";
 import {
   listTextValues,
   splitDraftFromSuggestions,
-  splitDraftProblems,
+  splitDraftIssues,
   type SplitChildrenCreateResult,
   type SplitDraftChild,
 } from "./split-model";
+import { SplitSourcePicker } from "./split-source-picker";
+import { DocsActionableErrorNotice } from "./actionable-error-notice";
 import { inputClass } from "./stage-doc-editor";
-
-function errorText(error: unknown): string {
-  return error instanceof Error && error.message ? error.message : String(error);
-}
 
 function badgeVariantForStatus(status: string): "secondary" | "outline" | "destructive" {
   if (status === "已确认") return "secondary";
@@ -58,6 +59,13 @@ export interface AnalysisSessionPanelProps {
   busy: boolean;
   unavailable: string | null;
   error: string | null;
+  /** Human-readable degraded/queued state (timeout, 504, poll budget exhausted). */
+  notice?: string | null;
+  /** Whether the current notice can be retried by re-asking the same turn. */
+  canRetry?: boolean;
+  onRetry?: () => void;
+  onRefresh?: () => void;
+  resolveAgentName?: (agentId: string) => string | null;
   onSend: (message: string) => Promise<void>;
   onOpenStageDoc?: (docId: string) => void;
   onOpenKnowledge?: (categoryKey?: string | null) => void;
@@ -216,6 +224,11 @@ export function AnalysisSessionPanel({
   busy,
   unavailable,
   error,
+  notice,
+  canRetry,
+  onRetry,
+  onRefresh,
+  resolveAgentName,
   onSend,
   onOpenStageDoc,
   onOpenKnowledge,
@@ -660,7 +673,10 @@ export function AnalysisSessionPanel({
               >
                 <p className="mb-0.5 font-medium text-foreground">
                   {turn.role === "assistant"
-                    ? DOCS_COPY.analysisSessionAssistantLabel
+                    ? (turn.agentId
+                        ? (resolveAgentName?.(turn.agentId) ??
+                          `Agent(${turn.agentId.slice(0, 8)})`)
+                        : DOCS_COPY.analysisSessionAssistantUnknown)
                     : DOCS_COPY.analysisSessionUserLabel}
                 </p>
                 <p className="whitespace-pre-wrap break-words text-foreground">{turn.text}</p>
@@ -668,6 +684,48 @@ export function AnalysisSessionPanel({
             ))
           )}
         </div>
+
+        {busy ? (
+          <p
+            role="status"
+            data-analysis-pending
+            className="flex items-start gap-1.5 rounded-lg border border-border bg-muted/30 px-2.5 py-1.5 text-caption text-muted-foreground"
+          >
+            <LoaderCircle className="mt-0.5 size-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            <span className="min-w-0 break-words">{DOCS_COPY.analysisSessionPending}</span>
+          </p>
+        ) : null}
+        {notice ? (
+          <div
+            role="status"
+            data-analysis-degraded
+            className="grid gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-caption text-foreground"
+          >
+            <p className="flex items-start gap-1.5">
+              <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 break-words">{notice}</span>
+            </p>
+            <p className="text-muted-foreground">{DOCS_COPY.analysisSessionDegradedHint}</p>
+            {onRetry && canRetry ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button type="button" size="xs" onClick={onRetry} disabled={busy}>
+                  {DOCS_COPY.analysisSessionRetry}
+                </Button>
+                {onRefresh ? (
+                  <Button type="button" size="xs" variant="outline" onClick={onRefresh} disabled={busy}>
+                    {DOCS_COPY.analysisSessionRefresh}
+                  </Button>
+                ) : null}
+              </div>
+            ) : onRefresh ? (
+              <div>
+                <Button type="button" size="xs" variant="outline" onClick={onRefresh} disabled={busy}>
+                  {DOCS_COPY.analysisSessionRefresh}
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
 
         {unavailable ? (
           <p role="status" className="flex items-start gap-1.5 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-caption text-destructive">
@@ -743,6 +801,12 @@ export interface G2ConfirmationCardProps {
     children: SplitDraftChild[];
     enterGate2: boolean;
   }) => Promise<SplitChildrenCreateResult>;
+  sourceOptions?: readonly SplitSourceOption[];
+  initialSplitDraft?: AnalysisSplitDraftSnapshot | null;
+  onSaveSplitDraft?: (snapshot: AnalysisSplitDraftSnapshot) => Promise<void>;
+  focusRequest?: { target: string; nonce: number } | null;
+  clarifyRequest?: { field: string; value: string; nonce: number } | null;
+  onDraftValuesChange?: (values: { scope: string; exclusions: string }) => void;
 }
 
 /**
@@ -761,7 +825,17 @@ export function G2ConfirmationCard({
   onRequestChanges,
   onConfirmSplit,
   onCreateSplitChildren,
+  sourceOptions,
+  initialSplitDraft,
+  onSaveSplitDraft,
+  focusRequest,
+  clarifyRequest,
+  onDraftValuesChange,
 }: G2ConfirmationCardProps) {
+  const cardRef = useRef<HTMLElement | null>(null);
+  const splitTouchedRef = useRef(false);
+  const lastFocusNonceRef = useRef(0);
+  const lastClarifyNonceRef = useRef(0);
   const [scopeText, setScopeText] = useState("");
   const [exclusionsText, setExclusionsText] = useState("");
   const [oqDrafts, setOqDrafts] = useState<
@@ -773,12 +847,13 @@ export function G2ConfirmationCard({
   const [dirty, setDirty] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [approveFailure, setApproveFailure] = useState<unknown>(null);
   const [splitDrafts, setSplitDrafts] = useState<SplitDraftChild[]>([]);
   const [splitDirty, setSplitDirty] = useState(false);
   const [splitConfirmedLocal, setSplitConfirmedLocal] = useState(splitConfirmed);
   const [splitBusy, setSplitBusy] = useState(false);
-  const [splitError, setSplitError] = useState<string | null>(null);
+  const [splitSaving, setSplitSaving] = useState(false);
+  const [splitFailure, setSplitFailure] = useState<unknown>(null);
   const [splitNotice, setSplitNotice] = useState<string | null>(null);
   const [enterGate2, setEnterGate2] = useState(true);
   const [splitResult, setSplitResult] = useState<SplitChildrenCreateResult | null>(null);
@@ -786,13 +861,14 @@ export function G2ConfirmationCard({
   useEffect(() => {
     setDirty(false);
     setFeedback("");
-    setError(null);
+    setApproveFailure(null);
   }, [requirementId]);
 
   useEffect(() => {
+    splitTouchedRef.current = false;
     setSplitDirty(false);
     setSplitDrafts([]);
-    setSplitError(null);
+    setSplitFailure(null);
     setSplitNotice(null);
     setSplitResult(null);
   }, [requirementId]);
@@ -802,9 +878,23 @@ export function G2ConfirmationCard({
   }, [requirementId, splitConfirmed]);
 
   useEffect(() => {
-    if (splitDirty) return;
+    if (splitDirty || splitTouchedRef.current) return;
+    if (initialSplitDraft) {
+      setSplitDrafts(initialSplitDraft.children);
+      if (initialSplitDraft.state === "confirmed") setSplitConfirmedLocal(true);
+      return;
+    }
     setSplitDrafts(splitDraftFromSuggestions(suggestions?.splitSuggestions ?? []));
-  }, [splitDirty, suggestions]);
+  }, [initialSplitDraft, splitDirty, suggestions]);
+
+  useEffect(() => {
+    onDraftValuesChange?.({ scope: scopeText, exclusions: exclusionsText });
+  }, [exclusionsText, onDraftValuesChange, scopeText]);
+
+  const resolvedSourceOptions = useMemo(
+    () => sourceOptions ?? buildSplitSourceOptions(pkg, null),
+    [pkg, sourceOptions],
+  );
 
   useEffect(() => {
     if (dirty) return;
@@ -847,39 +937,105 @@ export function G2ConfirmationCard({
     [oqDrafts, knowledgeDrafts],
   );
 
-  const liveProblems = useMemo(() => {
-    const problems: string[] = [];
-    if (!pkg.trace.present) problems.push("范围确认预检：需求正文缺少「## 来源追溯」");
-    if (scope.length === 0) problems.push("范围确认预检：缺少范围说明");
-    if (!exclusionsExplicit) problems.push("范围确认预检：缺少排除项说明");
+  const liveIssues = useMemo(() => {
+    const issues: { code: string; field: string; message: string; target: string }[] = [];
+    if (!pkg.trace.present) {
+      issues.push({
+        code: "trace_missing",
+        field: "trace",
+        message: "范围确认预检：需求正文缺少「## 来源追溯」",
+        target: "trace",
+      });
+    }
+    if (scope.length === 0) {
+      issues.push({
+        code: "scope_missing",
+        field: "scope",
+        message: "范围确认预检：缺少范围说明",
+        target: "scope",
+      });
+    }
+    if (!exclusionsExplicit) {
+      issues.push({
+        code: "exclusions_missing",
+        field: "exclusions",
+        message: "范围确认预检：缺少排除项说明",
+        target: "exclusions",
+      });
+    }
     for (const ref of pkg.knowledge) {
       if (!ref.found || ref.status === "已确认" || ref.status === "已废弃") continue;
       const draft = knowledgeDrafts.find((entry) => entry.id === ref.id);
       if (!draft?.decision.trim()) {
-        problems.push(`范围确认预检：待确认知识 ${ref.id} 尚未有结论或显式豁免`);
+        issues.push({
+          code: "knowledge_unresolved",
+          field: "knowledge",
+          message: `范围确认预检：待确认知识 ${ref.id} 尚未有结论或显式豁免`,
+          target: `knowledge-${ref.id}`,
+        });
       }
     }
     for (const ref of pkg.openQuestions) {
       const draft = oqDrafts.find((entry) => entry.id === ref.id);
       if (!draft?.decision.trim()) {
-        problems.push(`范围确认预检：${ref.id} 尚未有处理结论或显式豁免`);
+        issues.push({
+          code: "oq_unresolved",
+          field: "oq",
+          message: `范围确认预检：${ref.id} 尚未有处理结论或显式豁免`,
+          target: `oq-${ref.id}`,
+        });
       }
     }
-    return problems;
+    return issues;
   }, [exclusionsExplicit, knowledgeDrafts, oqDrafts, pkg, scope.length]);
 
-  const splitProblems = useMemo(
+  const splitIssues = useMemo(
     () =>
       splitDrafts.length > 0
-        ? splitDraftProblems(scope, exclusions, splitDrafts)
+        ? splitDraftIssues(scope, exclusions, splitDrafts)
         : [],
     [exclusions, scope, splitDrafts],
   );
 
+  const focusTarget = (target: string) => {
+    const root = cardRef.current;
+    if (!root) return;
+    let selector = `[data-g2-control="${target}"]`;
+    const sourceMatch = /^split-child-(\d+)-sources$/.exec(target);
+    if (sourceMatch) selector = `[data-g2-control="split-sources-${sourceMatch[1]}"]`;
+    if (target === "split-sources") selector = `[data-g2-control^="split-sources-"]`;
+    if (target === "knowledge") selector = `[data-g2-control^="knowledge-"]`;
+    if (target === "oq") selector = `[data-g2-control^="oq-"]`;
+    if (target === "nfr") selector = `[data-g2-control$="-attributes"]`;
+    if (target === "trace") selector = `[data-g2-control="scope"]`;
+    const control = root.querySelector<HTMLElement>(selector);
+    if (!control) return;
+    control.scrollIntoView?.({ block: "center" });
+    const focusable =
+      control.matches("input, select, textarea, button")
+        ? control
+        : control.querySelector<HTMLElement>("input, select, textarea, button");
+    focusable?.focus?.({ preventScroll: true });
+  };
+
+  useEffect(() => {
+    if (!focusRequest || focusRequest.nonce === lastFocusNonceRef.current) return;
+    lastFocusNonceRef.current = focusRequest.nonce;
+    focusTarget(focusRequest.target);
+  }, [focusRequest]);
+
+  useEffect(() => {
+    if (!clarifyRequest || clarifyRequest.nonce === lastClarifyNonceRef.current) return;
+    lastClarifyNonceRef.current = clarifyRequest.nonce;
+    if (clarifyRequest.field === "scope") setScopeText(clarifyRequest.value);
+    else if (clarifyRequest.field === "exclusions") setExclusionsText(clarifyRequest.value);
+  }, [clarifyRequest]);
+
   const updateSplitChild = (index: number, patch: Partial<SplitDraftChild>) => {
+    splitTouchedRef.current = true;
     setSplitDirty(true);
     setSplitConfirmedLocal(false);
-    setSplitError(null);
+    setSplitFailure(null);
     setSplitNotice(null);
     setSplitResult(null);
     setSplitDrafts((current) =>
@@ -890,9 +1046,10 @@ export function G2ConfirmationCard({
   };
 
   const addSplitChild = () => {
+    splitTouchedRef.current = true;
     setSplitDirty(true);
     setSplitConfirmedLocal(false);
-    setSplitError(null);
+    setSplitFailure(null);
     setSplitNotice(null);
     setSplitDrafts((current) => [
       ...current,
@@ -909,26 +1066,51 @@ export function G2ConfirmationCard({
   };
 
   const removeSplitChild = (index: number) => {
+    splitTouchedRef.current = true;
     setSplitDirty(true);
     setSplitConfirmedLocal(false);
-    setSplitError(null);
+    setSplitFailure(null);
     setSplitNotice(null);
     setSplitResult(null);
     setSplitDrafts((current) => current.filter((_, childIndex) => childIndex !== index));
   };
 
+  const saveSplitDraft = async (state: "draft" | "confirmed" = "draft") => {
+    if (!onSaveSplitDraft) return;
+    setSplitSaving(true);
+    setSplitFailure(null);
+    setSplitNotice(null);
+    try {
+      await onSaveSplitDraft({ state, scope, exclusions, children: splitDrafts });
+      if (state === "draft") setSplitNotice(DOCS_COPY.analysisSplitDraftSaved);
+    } catch (draftFailure) {
+      setSplitFailure(draftFailure);
+    } finally {
+      setSplitSaving(false);
+    }
+  };
+
   const confirmSplit = async () => {
-    if (splitBusy || splitDrafts.length === 0 || splitProblems.length > 0) return;
+    if (splitBusy || splitDrafts.length === 0 || splitIssues.length > 0) return;
+    splitTouchedRef.current = true;
     setSplitBusy(true);
-    setSplitError(null);
+    setSplitFailure(null);
     setSplitNotice(null);
     try {
       await onConfirmSplit({ scope, exclusions, children: splitDrafts });
       setSplitConfirmedLocal(true);
       setSplitDirty(false);
+      if (onSaveSplitDraft) {
+        try {
+          await onSaveSplitDraft({ state: "confirmed", scope, exclusions, children: splitDrafts });
+        } catch (snapshotFailure) {
+          setSplitFailure(snapshotFailure);
+          return;
+        }
+      }
       setSplitNotice(DOCS_COPY.analysisSplitConfirmedNotice);
-    } catch (splitFailure) {
-      setSplitError(`${DOCS_COPY.analysisSplitConfirmFailed}${errorText(splitFailure)}`);
+    } catch (splitFailureValue) {
+      setSplitFailure(splitFailureValue);
     } finally {
       setSplitBusy(false);
     }
@@ -937,14 +1119,14 @@ export function G2ConfirmationCard({
   const createSplitChildren = async () => {
     if (splitBusy || !splitConfirmedLocal || splitDrafts.length === 0) return;
     setSplitBusy(true);
-    setSplitError(null);
+    setSplitFailure(null);
     setSplitNotice(null);
     try {
       const result = await onCreateSplitChildren({ children: splitDrafts, enterGate2 });
       setSplitResult(result);
       setSplitNotice(DOCS_COPY.analysisSplitCreatedNotice(result.created.length, result.existing.length));
-    } catch (splitFailure) {
-      setSplitError(`${DOCS_COPY.analysisSplitCreateFailed}${errorText(splitFailure)}`);
+    } catch (splitFailureValue) {
+      setSplitFailure(splitFailureValue);
     } finally {
       setSplitBusy(false);
     }
@@ -967,7 +1149,7 @@ export function G2ConfirmationCard({
   const approve = async () => {
     if (gateBusy || saving) return;
     setSaving(true);
-    setError(null);
+    setApproveFailure(null);
     try {
       const content = analysisDecisionComment({
         requirementId,
@@ -989,7 +1171,7 @@ export function G2ConfirmationCard({
       }`;
       await onApproveG2(note);
     } catch (saveError) {
-      setError(`${DOCS_COPY.analysisG2SaveFailed}${errorText(saveError)}`);
+      setApproveFailure(saveError);
     } finally {
       setSaving(false);
     }
@@ -999,16 +1181,17 @@ export function G2ConfirmationCard({
     if (busy) return;
     const text = feedback.trim();
     if (!text) {
-      setError(DOCS_COPY.analysisG2FeedbackRequired);
+      setApproveFailure(new Error(DOCS_COPY.analysisG2FeedbackRequired));
       return;
     }
-    setError(null);
+    setApproveFailure(null);
     const ok = await onRequestChanges(text);
     if (ok) setFeedback("");
   };
 
   return (
     <section
+      ref={cardRef}
       aria-label={DOCS_COPY.analysisG2Title}
       className="grid gap-3 rounded-xl border bg-card p-3"
     >
@@ -1024,6 +1207,7 @@ export function G2ConfirmationCard({
           </span>
           <Textarea
             aria-label={DOCS_COPY.analysisG2ScopeLabel}
+            data-g2-control="scope"
             value={scopeText}
             onChange={(event) => {
               setScopeText(event.target.value);
@@ -1039,6 +1223,7 @@ export function G2ConfirmationCard({
           </span>
           <Textarea
             aria-label={DOCS_COPY.analysisG2ExclusionsLabel}
+            data-g2-control="exclusions"
             value={exclusionsText}
             onChange={(event) => {
               setExclusionsText(event.target.value);
@@ -1070,6 +1255,7 @@ export function G2ConfirmationCard({
                   </span>
                   <select
                     aria-label={`${entry.id} ${DOCS_COPY.analysisG2DecisionLabel}`}
+                    data-g2-control={`oq-${entry.id}`}
                     value={entry.decision}
                     onChange={(event) => updateOq(entry.id, { decision: event.target.value })}
                     className={inputClass}
@@ -1119,6 +1305,7 @@ export function G2ConfirmationCard({
                   </span>
                   <select
                     aria-label={`${entry.id} ${DOCS_COPY.analysisG2DecisionLabel}`}
+                    data-g2-control={`knowledge-${entry.id}`}
                     value={entry.decision}
                     onChange={(event) => updateKnowledge(entry.id, { decision: event.target.value })}
                     className={inputClass}
@@ -1144,16 +1331,29 @@ export function G2ConfirmationCard({
         )}
       </div>
 
-      <div className="grid gap-1.5" data-g2-split-list>
+      <div className="grid gap-1.5" data-g2-split-list data-g2-control="split-list">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-caption font-medium text-foreground">
             {DOCS_COPY.analysisSplitTitle}
           </p>
-          <Badge variant={splitConfirmedLocal ? "secondary" : "outline"}>
-            {splitConfirmedLocal
-              ? DOCS_COPY.analysisSplitConfirmedBadge
-              : DOCS_COPY.analysisSplitSuggestionBadge}
-          </Badge>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge variant={splitConfirmedLocal ? "secondary" : "outline"}>
+              {splitConfirmedLocal
+                ? DOCS_COPY.analysisSplitConfirmedBadge
+                : DOCS_COPY.analysisSplitSuggestionBadge}
+            </Badge>
+            {onSaveSplitDraft ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={splitSaving || !splitDirty || splitDrafts.length === 0}
+                onClick={() => void saveSplitDraft("draft")}
+              >
+                {splitSaving ? DOCS_COPY.analysisSplitSavingDraft : DOCS_COPY.analysisSplitSaveDraft}
+              </Button>
+            ) : null}
+          </div>
         </div>
         {splitDrafts.length === 0 ? (
           <p className="text-caption text-muted-foreground">{DOCS_COPY.analysisSplitEmpty}</p>
@@ -1187,6 +1387,7 @@ export function G2ConfirmationCard({
                     </span>
                     <input
                       aria-label={DOCS_COPY.analysisSplitChildTitleLabel(position)}
+                      data-g2-control={`split-child-${index}-title`}
                       value={child.title}
                       onChange={(event) =>
                         updateSplitChild(index, { title: event.target.value })
@@ -1200,6 +1401,7 @@ export function G2ConfirmationCard({
                     </span>
                     <input
                       aria-label={DOCS_COPY.analysisSplitChildScopeLabel(position)}
+                      data-g2-control={`split-child-${index}-scope`}
                       value={child.scope}
                       onChange={(event) =>
                         updateSplitChild(index, { scope: event.target.value })
@@ -1229,6 +1431,7 @@ export function G2ConfirmationCard({
                       </span>
                       <input
                         aria-label={DOCS_COPY.analysisSplitChildAttributesLabel(position)}
+                        data-g2-control={`split-child-${index}-attributes`}
                         value={child.affectedQualityAttributes.join("、")}
                         onChange={(event) =>
                           updateSplitChild(index, {
@@ -1239,14 +1442,20 @@ export function G2ConfirmationCard({
                       />
                     </label>
                   </div>
+                  <SplitSourcePicker
+                    index={index}
+                    sources={child.sources}
+                    options={resolvedSourceOptions}
+                    onChange={(sources) => updateSplitChild(index, { sources })}
+                  />
                   <div className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
-                    <span>{DOCS_COPY.analysisSplitSourcesPrefix(child.sources.join("、"))}</span>
                     {child.investNote ? (
                       <span>{DOCS_COPY.analysisSplitInvestPrefix(child.investNote)}</span>
                     ) : null}
                     <label className="flex items-center gap-1">
                       <input
                         type="checkbox"
+                        data-g2-control={`split-child-${index}-acceptance`}
                         checked={child.independentAcceptance}
                         onChange={(event) =>
                           updateSplitChild(index, {
@@ -1259,6 +1468,7 @@ export function G2ConfirmationCard({
                     <label className="flex items-center gap-1">
                       <input
                         type="checkbox"
+                        data-g2-control={`split-child-${index}-delivery`}
                         checked={child.independentDelivery}
                         onChange={(event) =>
                           updateSplitChild(index, {
@@ -1274,12 +1484,26 @@ export function G2ConfirmationCard({
             })}
           </ul>
         )}
-        {splitProblems.length > 0 ? (
+        {splitIssues.length > 0 ? (
           <ul className="grid gap-1 rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-caption text-destructive">
-            {splitProblems.map((problem) => (
-              <li key={problem} className="flex items-start gap-1.5 break-words">
+            {splitIssues.map((issue, issueIndex) => (
+              <li
+                key={`${issue.code}-${issueIndex}`}
+                data-split-issue-code={issue.code}
+                data-split-issue-target={issue.target}
+                className="flex items-start gap-1.5 break-words"
+              >
                 <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-                {problem}
+                <span className="min-w-0 flex-1">{issue.message}</span>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  aria-label={`去补全：${issue.message}`}
+                  onClick={() => focusTarget(issue.target)}
+                >
+                  {DOCS_COPY.analysisSplitLocate}
+                </Button>
               </li>
             ))}
           </ul>
@@ -1295,7 +1519,7 @@ export function G2ConfirmationCard({
             disabled={
               splitBusy ||
               splitDrafts.length === 0 ||
-              splitProblems.length > 0 ||
+              splitIssues.length > 0 ||
               splitConfirmedLocal
             }
             onClick={() => void confirmSplit()}
@@ -1338,11 +1562,17 @@ export function G2ConfirmationCard({
               : ""}
           </p>
         ) : null}
-        {splitError ? (
-          <p role="alert" className="flex items-start gap-1.5 text-caption text-destructive">
-            <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-            <span className="min-w-0 break-words">{splitError}</span>
-          </p>
+        {splitFailure ? (
+          <DocsActionableErrorNotice
+            error={splitFailure}
+            disabled={splitBusy}
+            onRefresh={() => void onConfirmSplit({ scope, exclusions, children: splitDrafts })}
+            onRelocate={(issue) => focusTarget(issue.target ?? "split-list")}
+            onRetry={() => {
+              if (splitConfirmedLocal) void createSplitChildren();
+              else void confirmSplit();
+            }}
+          />
         ) : null}
       </div>
 
@@ -1350,17 +1580,31 @@ export function G2ConfirmationCard({
         <p className="text-caption font-medium text-foreground">
           {DOCS_COPY.analysisG2PrecheckTitle}
         </p>
-        {liveProblems.length === 0 ? (
+        {liveIssues.length === 0 ? (
           <p role="status" className="flex items-center gap-1.5 text-caption text-primary">
             <Check className="size-3.5" aria-hidden="true" />
             {DOCS_COPY.analysisG2PrecheckOk}
           </p>
         ) : (
           <ul className="grid gap-1 rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-caption text-destructive">
-            {liveProblems.map((problem) => (
-              <li key={problem} className="flex items-start gap-1.5 break-words">
+            {liveIssues.map((issue) => (
+              <li
+                key={issue.code}
+                data-g2-issue-target={issue.target}
+                data-g2-issue-field={issue.field}
+                className="flex items-start gap-1.5 break-words"
+              >
                 <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-                {problem}
+                <span className="min-w-0 flex-1">{issue.message}</span>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  aria-label={`去补全：${issue.message}`}
+                  onClick={() => focusTarget(issue.target)}
+                >
+                  {DOCS_COPY.analysisSplitLocate}
+                </Button>
               </li>
             ))}
           </ul>
@@ -1381,11 +1625,13 @@ export function G2ConfirmationCard({
         />
       </label>
 
-      {error ? (
-        <p role="alert" className="flex items-start gap-1.5 text-caption text-destructive">
-          <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-          <span className="min-w-0 break-words">{error}</span>
-        </p>
+      {approveFailure ? (
+        <DocsActionableErrorNotice
+          error={approveFailure}
+          disabled={gateBusy || saving}
+          onRefresh={() => void onRequestChanges("刷新最新内容")}
+          onRetry={() => void approve()}
+        />
       ) : null}
 
       <div className="flex flex-wrap items-center gap-2">

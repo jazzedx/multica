@@ -42,6 +42,11 @@ import (
 // above it so the poller receives the structured timeout reply first.
 const defaultReplyTimeout = 5 * time.Minute
 
+// defaultSubmitTimeout bounds context assembly and task enqueue only. The
+// agent run itself keeps the full reply budget so a slow model is polled
+// instead of holding the HTTP submit open past a gateway timeout.
+const defaultSubmitTimeout = 15 * time.Second
+
 // maxMessageRunes caps the question a caller may ask. The endpoint is a
 // workbench assistant, not a document ingestion path.
 const maxMessageRunes = 4000
@@ -65,6 +70,7 @@ const (
 	ReasonAssistantRuntimeDown     = "助手智能体运行时离线"
 	ReasonAssistantRuntimeOutdated = "助手智能体运行时版本过旧，不支持工作台助手，请升级 Multica CLI 后重试"
 	ReasonModelTimeout             = "助手智能体响应超时"
+	ReasonAssistantSubmitTimeout   = "助手提交超时，请稍后重试"
 	ReasonAgentCancelled           = "助手调用已取消"
 	ReasonUpstreamFailed           = "助手暂时不可用"
 	ReasonBadModelOutput           = "助手返回的内容无法解析"
@@ -117,6 +123,9 @@ type Endpoint struct {
 	Attachments AttachmentLoader
 	// Timeout bounds one assistant run; zero uses defaultReplyTimeout.
 	Timeout time.Duration
+	// SubmitTimeout bounds context loading and enqueue for one submission;
+	// zero uses defaultSubmitTimeout.
+	SubmitTimeout time.Duration
 	// ProjectGuard optionally checks the project's visibility for
 	// project-scoped questions; nil skips the check.
 	ProjectGuard ProjectGuard
@@ -171,6 +180,9 @@ type availableReply struct {
 	// replies: which materials were cited and which stayed unused.
 	Citations     []projectCitation `json:"citations,omitempty"`
 	MaterialUsage *materialUsage    `json:"materialUsage,omitempty"`
+	// RequestID lets the client link the terminal reply to its polling
+	// request and to the comment written for that turn.
+	RequestID string `json:"requestId,omitempty"`
 }
 
 type knowledgeSuggestion struct {
@@ -204,7 +216,14 @@ type unavailableReply struct {
 }
 
 func retryableReason(reason string) bool {
-	return reason == reasonModelTimeout || reason == reasonUpstreamFailed || reason == reasonAssistantRuntimeDown
+	return reason == reasonModelTimeout || reason == reasonUpstreamFailed || reason == reasonAssistantRuntimeDown || reason == ReasonAssistantSubmitTimeout
+}
+
+func (e Endpoint) submitTimeout() time.Duration {
+	if e.SubmitTimeout > 0 {
+		return e.SubmitTimeout
+	}
+	return defaultSubmitTimeout
 }
 
 func unavailableReplyFor(reason string) unavailableReply {
@@ -253,9 +272,9 @@ func (e Endpoint) Reply(w http.ResponseWriter, r *http.Request, actor Actor) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), e.timeout())
-	defer cancel()
-	r = r.WithContext(ctx)
+	submitCtx, submitCancel := context.WithTimeout(r.Context(), e.submitTimeout())
+	defer submitCancel()
+	r = r.WithContext(submitCtx)
 
 	if request.Intent == IntentSpecDraft {
 		e.replySpecDraft(w, r, request, actor, agents)

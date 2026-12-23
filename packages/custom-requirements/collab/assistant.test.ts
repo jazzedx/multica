@@ -58,6 +58,7 @@ describe("askWorkbenchAssistant", () => {
     expect(request).toHaveBeenCalledWith("/api/workbench/assistant", {
       method: "POST",
       body: JSON.stringify({ issueId: "issue-1", stageId: "prd", message: "PRD 草案现在可以派发吗？" }),
+      signal: expect.any(AbortSignal),
     });
   });
 
@@ -67,6 +68,7 @@ describe("askWorkbenchAssistant", () => {
     expect(request.mock.calls[0]?.[1]).toEqual({
       method: "POST",
       body: JSON.stringify({ issueId: "issue-1", stageId: "", message: "现在到哪一步了？" }),
+      signal: expect.any(AbortSignal),
     });
   });
 
@@ -86,6 +88,7 @@ describe("askWorkbenchAssistant", () => {
         message: "访谈里最痛的环节是什么？",
         agentId: "agent-expert",
       }),
+      signal: expect.any(AbortSignal),
     });
   });
 

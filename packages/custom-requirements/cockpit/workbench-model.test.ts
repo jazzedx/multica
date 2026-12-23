@@ -14,6 +14,7 @@ import {
   resolveCockpitProjectContext,
   sliceRequirements,
   workbenchSliceLabel,
+  workbenchStatusProjection,
   workbenchUrl,
   writeLastProjectId,
   type WorkbenchRequirement,
@@ -282,9 +283,9 @@ describe("workbench requirement slices and labels", () => {
     ).toEqual(["dev"]);
   });
 
-  it("prefers the lifecycle fields supplied by the requirement model when present", () => {
+  it("prefers the lifecycle fields supplied by the requirement model for legacy statuses", () => {
     const row = requirement({
-      statusKey: "station_7",
+      statusKey: "station_4",
       lifecycle: "candidate",
       lifecycleLabel: "候选",
       workbenchSlices: ["research", "docs"],
@@ -295,6 +296,36 @@ describe("workbench requirement slices and labels", () => {
     expect(requirementWorkbenchSlices(row)).toEqual(["research", "docs"]);
     expect(requirementOrigin(row)).toBe("direct_input");
     expect(requirementOriginLabel(row)).toBe("工程师直接输入");
+  });
+
+  it("MULT-237: linear pipeline nodes project explicitly even when a stale lifecycle is injected", () => {
+    for (const statusKey of ["flow_design", "flow_design_review", "flow_review", "flow_merge"]) {
+      const row = requirement({
+        statusKey,
+        lifecycle: "analyzing",
+        lifecycleLabel: "分析中",
+        workbenchSlices: ["docs"],
+      });
+      expect(requirementLifecycleState(row)).toBe("in_dev");
+      expect(requirementWorkbenchSlices(row)).toEqual(["dev"]);
+    }
+    expect(requirementWorkbenchSlices(requirement({ statusKey: "todo" }))).toEqual(["research", "docs"]);
+    expect(requirementWorkbenchSlices(requirement({ statusKey: "done" }))).toEqual(["dev"]);
+    expect(requirementWorkbenchSlices(requirement({ statusKey: "cancelled", group: "terminal" }))).toEqual([]);
+    expect(requirementLifecycleState(requirement({ statusKey: "done" }))).toBe("released");
+  });
+
+  it("MULT-237: unknown status keys become explicit unknown and stay in the dev slice", () => {
+    const row = requirement({ statusKey: "mystery_status", status: "新状态" });
+    expect(requirementLifecycleState(row)).toBe("unknown");
+    expect(requirementLifecycleLabel(row)).toBe("待识别");
+    expect(requirementWorkbenchSlices(row)).toEqual(["dev"]);
+    expect(workbenchSliceLabel("dev", row)).toBe("待识别节点");
+    const projection = workbenchStatusProjection(row);
+    expect(projection.kind).toBe("unknown");
+    const linear = requirement({ statusKey: "flow_design_review", status: "方案设计确认" });
+    const linearProjection = workbenchStatusProjection(linear);
+    expect(linearProjection.kind).toBe("linear-node");
   });
 
   it("slices rows for each workbench and labels candidate as 待分析 in docs", () => {

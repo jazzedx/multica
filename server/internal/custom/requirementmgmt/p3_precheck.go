@@ -106,10 +106,12 @@ var gateChecklists = map[string][]gateChecklistItem{
 	GateRange: {
 		{"scope", "需求范围明确", MissingCategoryScope},
 		{"exclusions", "排除项明确", MissingCategoryScope},
+		{"trace", "来源可追溯（需求正文包含「## 来源追溯」）", MissingCategoryTrace},
 		{"split", "L0 拆分清单已签认（L1 子 Issue 可独立验收与交付，禁止按技术层拆分）", MissingCategorySplit},
 		{"invest", "INVEST 检查结果已记录", MissingCategorySplit},
 		{"nfr", "NFR 六项已记录并在 L1 标注受影响质量属性", MissingCategorySplit},
-		{"knowledge", "待确认知识与未决问题已有结论或显式豁免", MissingCategoryKnowledge},
+		{"oq", "未决问题（OQ）已有处理结论或显式豁免", MissingCategoryKnowledge},
+		{"knowledge", "待确认知识已有结论或显式豁免", MissingCategoryKnowledge},
 	},
 	GatePRD: {
 		{"acceptance", "PRD 覆盖需求条目，每条 REQ 有可验证验收标准", MissingCategoryAcceptance},
@@ -193,6 +195,194 @@ func gatePrecheckMaterials(input GatePrecheckInput) map[string]bool {
 		}
 	}
 	return materials
+}
+
+// GateFinding is one precheck problem tagged with the checklist key it
+// belongs to, so BuildGatePrecheck can attach it to its own item instead of
+// folding several dimensions into the last item of a category.
+type GateFinding struct {
+	Key     string `json:"key"`
+	Message string `json:"message"`
+}
+
+func findingMessages(findings []GateFinding) []string {
+	messages := make([]string, 0, len(findings))
+	for _, finding := range findings {
+		if trimmed := strings.TrimSpace(finding.Message); trimmed != "" {
+			messages = append(messages, trimmed)
+		}
+	}
+	return messages
+}
+
+// G2RangeFindings splits the G2 range precheck into trace / scope /
+// exclusions / knowledge / oq findings. The validation rules are unchanged.
+func G2RangeFindings(description string, comments []string, knowledge map[string]string) []GateFinding {
+	trace := ParseSourceTrace(description)
+	decision := ParseAnalysisDecision(description, comments)
+	findings := []GateFinding{}
+	if !trace.Present {
+		findings = append(findings, GateFinding{Key: "trace", Message: "范围确认预检：需求正文缺少「## 来源追溯」"})
+	}
+	if len(decision.Scope) == 0 {
+		findings = append(findings, GateFinding{Key: "scope", Message: "范围确认预检：缺少范围说明"})
+	}
+	if !decision.ExclusionsRecorded {
+		findings = append(findings, GateFinding{Key: "exclusions", Message: "范围确认预检：缺少排除项说明"})
+	}
+	for _, rawID := range trace.Knowledge {
+		id := strings.TrimSpace(rawID)
+		upper := strings.ToUpper(id)
+		status, found := knowledge[upper]
+		if !found {
+			continue
+		}
+		if status == "已确认" || status == "已废弃" {
+			continue
+		}
+		if dispositionRecorded(decision, id) {
+			continue
+		}
+		if strings.HasPrefix(upper, "OQ-") {
+			findings = append(findings, GateFinding{Key: "oq", Message: "范围确认预检：" + id + " 尚未有处理结论或显式豁免"})
+			continue
+		}
+		findings = append(findings, GateFinding{Key: "knowledge", Message: "范围确认预检：待确认知识 " + id + " 尚未有结论或显式豁免"})
+	}
+	return findings
+}
+
+// G2SplitPackageFindings splits the G2 split package precheck into split /
+// invest / nfr findings. The validation rules are unchanged.
+func G2SplitPackageFindings(description string, timeline []string, childCount int) []GateFinding {
+	findings := []GateFinding{}
+	if childCount < 1 {
+		findings = append(findings, GateFinding{Key: "split", Message: "范围确认预检：L0 尚未拆出 L1 子 Issue（拆分清单为空）"})
+	}
+	combined := description + "\n" + strings.Join(timeline, "\n")
+	lower := strings.ToLower(combined)
+	if !strings.Contains(lower, "invest") {
+		findings = append(findings, GateFinding{Key: "invest", Message: "范围确认预检：L0 缺少 INVEST 检查结果"})
+	}
+	missingNFRs := []string{}
+	for _, nfr := range requiredNFRs {
+		if !strings.Contains(combined, nfr) {
+			missingNFRs = append(missingNFRs, nfr)
+		}
+	}
+	if len(missingNFRs) > 0 {
+		findings = append(findings, GateFinding{Key: "nfr", Message: fmt.Sprintf("范围确认预检：L0 缺少 NFR 六项中的：%s", strings.Join(missingNFRs, "、"))})
+	}
+	if !strings.Contains(combined, "受影响质量属性") {
+		findings = append(findings, GateFinding{Key: "nfr", Message: "范围确认预检：缺少 L1 继承的受影响质量属性说明"})
+	}
+	return findings
+}
+
+// gateFindingKey maps an existing rule problem to its checklist key. An empty
+// key means the problem becomes its own extra checklist item (never folded).
+func gateFindingKey(gateID, problem string) string {
+	switch gateID {
+	case GateRange:
+		switch {
+		case strings.Contains(problem, "来源追溯"):
+			return "trace"
+		case strings.Contains(problem, "排除项"):
+			return "exclusions"
+		case strings.Contains(problem, "拆分清单"), strings.Contains(problem, "L1 子 Issue"):
+			return "split"
+		case strings.Contains(problem, "INVEST"):
+			return "invest"
+		case strings.Contains(problem, "NFR"), strings.Contains(problem, "受影响质量属性"):
+			return "nfr"
+		case strings.Contains(problem, "OQ-"):
+			return "oq"
+		case strings.Contains(problem, "知识"):
+			return "knowledge"
+		case strings.Contains(problem, "缺少范围说明"), strings.Contains(problem, "范围说明"):
+			return "scope"
+		}
+	case GatePRD:
+		switch {
+		case strings.Contains(problem, "验收标准"), strings.Contains(problem, "REQ"):
+			return "acceptance"
+		case strings.Contains(problem, "阶段文档"):
+			return "artifact"
+		case strings.Contains(problem, "知识"), strings.Contains(problem, "素材"):
+			return "knowledge"
+		}
+	case GateDesign:
+		switch {
+		case strings.Contains(problem, "状态"):
+			return "states"
+		case strings.Contains(problem, "阶段文档"):
+			return "artifact"
+		case strings.Contains(problem, "PRD"), strings.Contains(problem, "UED"), strings.Contains(problem, "设计"):
+			return "design"
+		}
+	case GateContract:
+		switch {
+		case strings.Contains(problem, "知识"):
+			return "knowledge"
+		case strings.Contains(problem, "架构"), strings.Contains(problem, "4A"), strings.Contains(problem, "ADR"):
+			return "architecture"
+		case strings.Contains(problem, "前置"), strings.Contains(problem, "必须先通过"):
+			return "order"
+		case strings.Contains(problem, "契约"), strings.Contains(problem, "PRD"), strings.Contains(problem, "UED"):
+			return "contract"
+		}
+	case GateGranularity:
+		switch {
+		case strings.Contains(problem, "依赖"), strings.Contains(problem, "排期"), strings.Contains(problem, "里程碑"):
+			return "dependency"
+		case strings.Contains(problem, "前置"), strings.Contains(problem, "必须先通过"):
+			return "order"
+		case strings.Contains(problem, "任务"), strings.Contains(problem, "可独立"):
+			return "split"
+		}
+	case GateTestReady:
+		switch {
+		case strings.Contains(problem, "修改文件"), strings.Contains(problem, "自测记录"):
+			return "self-test"
+		case strings.Contains(problem, "前置"), strings.Contains(problem, "必须先通过"):
+			return "order"
+		case strings.Contains(problem, "开发"), strings.Contains(problem, "单元测试"):
+			return "dev"
+		}
+	case GateAcceptance:
+		switch {
+		case strings.Contains(problem, "GWT"), strings.Contains(problem, "覆盖"):
+			return "gwt"
+		case strings.Contains(problem, "缺陷"), strings.Contains(problem, "遗留问题"):
+			return "defects"
+		case strings.Contains(problem, "前置"), strings.Contains(problem, "必须先通过"):
+			return "order"
+		case strings.Contains(problem, "测试"), strings.Contains(problem, "验收"):
+			return "test-evidence"
+		}
+	case GateRelease:
+		switch {
+		case strings.Contains(problem, "MR"), strings.Contains(problem, "合并"):
+			return "merge"
+		case strings.Contains(problem, "前置"), strings.Contains(problem, "必须先通过"):
+			return "order"
+		case strings.Contains(problem, "上线"), strings.Contains(problem, "回滚"), strings.Contains(problem, "发布"):
+			return "release"
+		}
+	}
+	return ""
+}
+
+func collectGateFindings(input GatePrecheckInput) (findings []GateFinding, risks []GateFinding) {
+	gateID := strings.TrimSpace(input.GateID)
+	missing, riskMessages := collectGateProblems(input)
+	for _, problem := range missing {
+		findings = append(findings, GateFinding{Key: gateFindingKey(gateID, problem), Message: problem})
+	}
+	for _, risk := range riskMessages {
+		risks = append(risks, GateFinding{Key: gateFindingKey(gateID, risk), Message: risk})
+	}
+	return findings, risks
 }
 
 // collectGateProblems runs the gate-specific rule set from P1/P2 and returns
@@ -490,10 +680,10 @@ func BuildGatePrecheck(input GatePrecheckInput, ai AIStatus) GatePrecheckReport 
 	}
 	evidence := precheckEvidenceLinks(input)
 	report.Evidence = evidence
-	missing, risks := collectGateProblems(input)
+	missingFindings, riskFindings := collectGateFindings(input)
 
-	items := make([]GatePrecheckItem, 0, len(checklist)+len(missing)+len(risks)+len(input.Disputed))
-	byCategory := map[string]int{}
+	items := make([]GatePrecheckItem, 0, len(checklist)+len(missingFindings)+len(riskFindings)+len(input.Disputed))
+	byKey := map[string]int{}
 	for _, def := range checklist {
 		item := GatePrecheckItem{
 			ID:        gateID + "-" + def.key,
@@ -503,24 +693,31 @@ func BuildGatePrecheck(input GatePrecheckInput, ai AIStatus) GatePrecheckReport 
 			Status:    PrecheckPass,
 			Evidence:  append([]GateEvidenceLink{}, evidence...),
 		}
-		byCategory[def.category] = len(items)
+		byKey[def.key] = len(items)
 		items = append(items, item)
 	}
-	attach := func(problem, status string) {
-		categories := ClassifyMissingCategories(problem)
-		category := categories[0]
-		index, ok := byCategory[category]
-		if !ok {
+	attach := func(finding GateFinding, status string) {
+		key := strings.TrimSpace(finding.Key)
+		problem := finding.Message
+		index, ok := byKey[key]
+		if key == "" || !ok {
+			itemKey := key
+			if itemKey == "" {
+				itemKey = "extra"
+			}
+			category := ClassifyMissingCategories(problem)[0]
 			items = append(items, GatePrecheckItem{
 				ID:        fmt.Sprintf("%s-extra-%d", gateID, len(items)+1),
-				Key:       "extra",
+				Key:       itemKey,
 				Checklist: categoryLabel(category),
 				Category:  category,
 				Status:    status,
 				Detail:    problem,
 				Evidence:  append([]GateEvidenceLink{}, evidence...),
 			})
-			byCategory[category] = len(items) - 1
+			if key == "" {
+				byKey[itemKey] = len(items) - 1
+			}
 			return
 		}
 		item := &items[index]
@@ -535,11 +732,11 @@ func BuildGatePrecheck(input GatePrecheckInput, ai AIStatus) GatePrecheckReport 
 			item.Detail += "；" + problem
 		}
 	}
-	for _, problem := range missing {
-		attach(problem, PrecheckMissing)
+	for _, finding := range missingFindings {
+		attach(finding, PrecheckMissing)
 	}
-	for _, problem := range risks {
-		attach(problem, PrecheckRisk)
+	for _, finding := range riskFindings {
+		attach(finding, PrecheckRisk)
 	}
 	for _, disputed := range input.Disputed {
 		trimmed := strings.TrimSpace(disputed)
