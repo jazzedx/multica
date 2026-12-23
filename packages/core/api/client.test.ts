@@ -168,6 +168,19 @@ describe("workspace relay contract", () => {
     ]);
   });
 
+  it("lists the relay choices a member may select without management details", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ relays: [
+      { id: "one", name: "Lab", status: "online", paused: false, upgrade: { status: "outdated" } },
+      { id: "two", name: "Old", status: "gone", paused: "no" },
+    ] }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await client.listWorkspaceRelayChoices("ws/1")).toEqual({ relays: [
+      { id: "one", name: "Lab", status: "online", paused: false },
+      { id: "two", name: "Old", status: "unknown", paused: false },
+    ] });
+    expect(fetchMock).toHaveBeenCalledWith("https://api.example.test/api/workspaces/ws%2F1/relay-choices", expect.anything());
+  });
+
   it("deletes only the revoked record through its dedicated endpoint", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
     vi.stubGlobal("fetch", fetchMock);

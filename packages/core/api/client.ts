@@ -1,7 +1,7 @@
 import {
   type GitLabGroupPage, GitLabGroupPageSchema, type GitLabProjects, GitLabProjectsSchema,
-  WorkspaceRelaysSchema, RelayRegistrationSchema, VcsConnectionSchema, VcsConnectionListSchema, VcsRepositoriesSchema,
-  VcsWebhookSchema, type WorkspaceRelays, type RelayRegistration, RelayRoutingSchema,
+  WorkspaceRelaysSchema, WorkspaceRelayChoicesSchema, RelayRegistrationSchema, VcsConnectionSchema, VcsConnectionListSchema, VcsRepositoriesSchema,
+  VcsWebhookSchema, type WorkspaceRelays, type WorkspaceRelayChoices, type RelayRegistration, RelayRoutingSchema,
   RelayRoutingSavedSchema, type RelayRouting, type RelayRoutingUpdate,
 } from "../workspace/relay-schemas";
 import { PersonalCopiesSchema, type PersonalCopyIdentity } from "../workspace/personal-copy-schema";
@@ -7639,6 +7639,16 @@ export class ApiClient {
     const endpoint = `/api/workspaces/${wsId}/relays`;
     const result = parseWithFallback<WorkspaceRelays | null>(await this.fetch(endpoint), WorkspaceRelaysSchema, null, { endpoint, sensitive: true });
     if (!result) throw new Error("Invalid relay list");
+    return result;
+  }
+
+  /** The relays a member may select for a connection; managing them stays admin-only. */
+  async listWorkspaceRelayChoices(wsId: string): Promise<WorkspaceRelayChoices> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/relay-choices`;
+    const result = parseWithFallback<WorkspaceRelayChoices | null>(
+      await this.fetch(endpoint), WorkspaceRelayChoicesSchema, null, { endpoint, sensitive: true },
+    );
+    if (!result) throw new Error("Invalid relay choices");
     return result;
   }
 

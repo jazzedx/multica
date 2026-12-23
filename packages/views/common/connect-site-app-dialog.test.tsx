@@ -13,6 +13,7 @@ const mockApi = vi.hoisted(() => ({
   getSiteAppInfo: vi.fn(),
   connectSiteApp: vi.fn(),
   getAppsOverview: vi.fn(),
+  listWorkspaceRelayChoices: vi.fn(),
   listWorkspaceRelays: vi.fn(),
 }));
 
@@ -45,7 +46,7 @@ const info = (relayId?: string) => ({
 
 function setup({ saved = null as unknown, relays = [] as unknown[] } = {}) {
   mockApi.getSiteAppInfo.mockResolvedValue(saved ?? { ...info(), existing: null });
-  mockApi.listWorkspaceRelays.mockResolvedValue({ relays, can_manage: true });
+  mockApi.listWorkspaceRelayChoices.mockResolvedValue({ relays });
 }
 
 function renderDialog(locale: "en" | "zh-Hans" = "en") {
@@ -111,6 +112,15 @@ describe("ConnectSiteAppDialog", () => {
     expect(await submit(copy.reauthorize)).toMatchObject({ use_relay: false });
   });
 
+  it("lets a member pick a relay through the member-visible choices list", async () => {
+    setup({ relays: [relay("a", "online", { platform: undefined, last_seen_at: undefined })] });
+    renderDialog();
+    expect(await relaySwitch()).toBeChecked();
+    expect(relaySelect()).toHaveTextContent("relay-a");
+    expect(mockApi.listWorkspaceRelayChoices).toHaveBeenCalledWith("ws-1");
+    expect(mockApi.listWorkspaceRelays).not.toHaveBeenCalled();
+  });
+
   it("uses the first online relay for a new connection", async () => {
     setup({ relays: [relay("a", "offline"), relay("p", "online", { paused: true }), relay("b"), relay("r", "revoked")] });
     renderDialog();
@@ -142,7 +152,7 @@ describe("ConnectSiteAppDialog", () => {
 
   it("keeps the saved relay when the relay list cannot be read", async () => {
     setup({ saved: info("a") });
-    mockApi.listWorkspaceRelays.mockRejectedValue(new Error("boom"));
+    mockApi.listWorkspaceRelayChoices.mockRejectedValue(new Error("boom"));
     renderDialog();
     expect(await relaySwitch()).toBeChecked();
     expect(relaySelect()).toHaveTextContent(enApps.site.relay_saved);

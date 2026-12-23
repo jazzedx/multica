@@ -125,6 +125,34 @@ func (h *Handler) ListWorkspaceRelays(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{"can_manage": roleAllowed(member.Role, "owner", "admin") && !isMachineCredentialActor(r), "relays": relays})
 }
+
+// workspaceRelayChoice is what a member needs to pick a relay for a connection:
+// its identity and state, without the station's platform, activity or upgrade details.
+type workspaceRelayChoice struct {
+	ID     pgtype.UUID `json:"id"`
+	Name   string      `json:"name"`
+	Status string      `json:"status"`
+	Paused bool        `json:"paused"`
+}
+
+// ListWorkspaceRelayChoices returns the workspace relays a member may select
+// when connecting an app or a service. Managing the stations stays admin-only.
+func (h *Handler) ListWorkspaceRelayChoices(w http.ResponseWriter, r *http.Request) {
+	ws, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "id"), "workspace id")
+	if !ok {
+		return
+	}
+	rows, err := h.Queries.ListWorkspaceRelays(r.Context(), db.ListWorkspaceRelaysParams{WorkspaceID: ws})
+	if err != nil {
+		writeError(w, 500, "failed to list relays")
+		return
+	}
+	relays := make([]workspaceRelayChoice, 0, len(rows))
+	for _, row := range rows {
+		relays = append(relays, workspaceRelayChoice{ID: row.ID, Name: row.Name, Status: row.Status, Paused: row.Paused})
+	}
+	writeJSON(w, 200, map[string]any{"relays": relays})
+}
 func (h *Handler) CreateWorkspaceRelay(w http.ResponseWriter, r *http.Request) {
 	if !h.requireRelayTLS(w, r) {
 		return
