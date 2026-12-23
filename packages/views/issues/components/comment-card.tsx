@@ -207,6 +207,8 @@ interface CommentCardProps {
   unreadDividerBeforeId?: string | null;
   /** Number of unread updates the divider announces. */
   unreadDividerCount?: number;
+  /** The thread's reply box is docked at the bottom of the issue page instead. */
+  hideReplyComposer?: boolean;
 }
 
 // Shared delete confirmation dialog
@@ -1448,6 +1450,7 @@ function CommentCardImpl({
   onResolvedExpandChange,
   highlightedCommentId,
   deepLinkTargetId,
+  hideReplyComposer = false,
   unreadHighlight = null,
   unreadDividerBeforeId = null,
   unreadDividerCount = 1,
@@ -2144,8 +2147,8 @@ function CommentCardImpl({
               {/* Replies — chronological; the resolution keeps its place with a badge */}
               {renderRows()}
 
-              {/* Reply input */}
-              <div className={cn("border-t border-border/50 py-2.5", COMMENT_CARD_PX)}>
+              {/* Reply input — hidden when the thread's composer is docked at the bottom. */}
+              {!hideReplyComposer && <div className={cn("border-t border-border/50 py-2.5", COMMENT_CARD_PX)}>
                 <ReplyInput
                   handleRef={replyBoxRef}
                   issueId={issueId}
@@ -2171,7 +2174,7 @@ function CommentCardImpl({
                   onOptimisticSend={onReplyAccepted ? () => onReplyAccepted(entry.id) : undefined}
                   onAccepted={expandBody}
                 />
-              </div>
+              </div>}
             </>
           )}
           </>

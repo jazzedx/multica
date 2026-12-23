@@ -1287,7 +1287,8 @@
       "tooltip_title": "외부 MCP를 통해 작성됨",
       "tooltip_client": "클라이언트: {{client}}",
       "tooltip_view_log": "MCP 로그 보기"
-    }
+    },
+    "sidebar_title": "댓글"
   },
   "reply": {
     "recipients_changed": "답글 대상이 변경되었습니다. 받는 사람을 확인한 뒤 다시 보내 주세요.",
@@ -1315,7 +1316,8 @@
       "source_label": "{{name}}의 댓글",
       "edit": "주석 {{number}} 편집",
       "note_placeholder": "의견 추가…"
-    }
+    },
+    "agent_placeholder": "에이전트에게 답글..."
   },
   "agent_activity": {
     "hover_header_other": "작업 중인 에이전트 {{count}}개",

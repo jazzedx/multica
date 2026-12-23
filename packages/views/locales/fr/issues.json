@@ -1316,7 +1316,8 @@
       "tooltip_title": "Publié via un client MCP externe",
       "tooltip_client": "Client : {{client}}",
       "tooltip_view_log": "Voir le journal MCP"
-    }
+    },
+    "sidebar_title": "Commentaire"
   },
   "reply": {
     "recipients_changed": "La cible de la réponse a changé. Vérifiez les destinataires avant de réessayer.",
@@ -1345,7 +1346,8 @@
       "source_label": "Commentaire de {{name}}",
       "edit": "Modifier l'annotation {{number}}",
       "note_placeholder": "Ajouter un commentaire…"
-    }
+    },
+    "agent_placeholder": "Répondre à l’agent..."
   },
   "agent_activity": {
     "hover_header_one": "{{count}} agent actif",

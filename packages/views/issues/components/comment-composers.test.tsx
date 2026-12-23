@@ -659,6 +659,28 @@ describe("comment composers", () => {
     expect(shell.className).not.toContain("h-[70vh]");
   });
 
+  it("mounts a docked agent composer expanded, prominent and focused in its own draft slot", async () => {
+    const view = renderWithProviders(
+      <CommentInput
+        issueId="issue-1"
+        onSubmit={vi.fn().mockResolvedValue(true)}
+        draftKey="reply:issue-1:comment-9"
+        placeholder="Reply to the agent..."
+        prominent
+        autoFocus
+      />,
+    );
+
+    const editor = await screen.findByPlaceholderText("Reply to the agent...");
+    expect(screen.queryByTestId("comment-composer-shell")).toBeNull();
+    expect(view.container.querySelector("[data-mc='comment-composer'] .min-h-20")).not.toBeNull();
+    await waitFor(() => expect(focusCalls.focused).toBeGreaterThan(0));
+
+    fireEvent.change(editor, { target: { value: "hello agent" } });
+    expect(useCommentDraftStore.getState().getDraft("reply:issue-1:comment-9")).toBe("hello agent");
+    expect(useCommentDraftStore.getState().getDraft("new:issue-1")).toBeUndefined();
+  });
+
   it("renders reply composer without a manual expand control", () => {
     const { container } = renderReplyInput();
 
