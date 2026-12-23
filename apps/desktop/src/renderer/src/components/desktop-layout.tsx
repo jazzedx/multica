@@ -598,7 +598,7 @@ export function DesktopShell() {
                       footerSlot={<UpdateRailEntry />}
                       // The card starts right under the top bar; the 7px
                       // centres the workspace tile on its header band.
-                      className="hidden pt-2 md:flex"
+                      className="hidden pt-1 md:flex"
                     />
                   )}
                   {slug && <CompactNavSheet railFooterSlot={<UpdateRailEntry />} />}

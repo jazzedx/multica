@@ -471,13 +471,18 @@ export function AppRail({
   // shares a centre line with the column and page titles: the card starts
   // 8px down, plus (48 - 34) / 2. Desktop's card starts below its title bar,
   // so it passes its own top inset with the same 7px.
+  //
+  // The tile's unread dot overhangs its top-right corner by 4px (2px offset
+  // plus a 2px ring), so the scroll area starts 4px higher and carries that
+  // 4px as top padding; otherwise the scroll container's overflow clips the
+  // top of the dot.
   return (
     <nav
       aria-label={t(($) => $.rail.label)}
       data-slot="app-rail"
       data-mc="app-rail"
       className={cn(
-        "flex h-full w-14 shrink-0 flex-col items-center overflow-hidden pt-4",
+        "flex h-full w-14 shrink-0 flex-col items-center overflow-hidden pt-3",
         className,
       )}
     >
@@ -486,7 +491,7 @@ export function AppRail({
           window without painting over the rail's own fill. */}
       <div
         data-slot="app-rail-scroll"
-        className="no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center overflow-y-auto overflow-x-hidden"
+        className="no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center overflow-y-auto overflow-x-hidden pt-1"
       >
         <RailWorkspaces />
         <div className="my-2 flex flex-col items-center gap-1">

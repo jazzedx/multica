@@ -288,6 +288,16 @@ describe("AppRail feedback entry", () => {
     expect(document.querySelector("[data-slot=app-rail]")).not.toHaveClass("overflow-y-auto");
   });
 
+  it("keeps the workspace tile's overhanging unread dot inside the scroll area", () => {
+    renderRail();
+    // The dot sits 2px above the tile plus a 2px ring; the scroll container's
+    // top padding keeps overflow-y-auto from clipping it while the tile stays
+    // on the same centre line (rail inset + scroll padding unchanged).
+    const scroller = document.querySelector<HTMLElement>("[data-slot=app-rail-scroll]")!;
+    expect(scroller).toHaveClass("pt-1");
+    expect(document.querySelector("[data-slot=app-rail]")).toHaveClass("pt-3");
+  });
+
   it("lights on the hub route only", () => {
     state.feedbackEnabled = true;
     state.pathname = "/acme/feedback";
