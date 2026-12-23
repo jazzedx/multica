@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { loadDemoEnvelope } from "../server/pipeline-console/git";
 import { PipelineConsolePage } from "./console-page";
 import { CONSOLE_COPY } from "./copy";
-import { evidenceSyncGap, type ConsoleNode, type ConsoleSnapshot, type DecisionRecord, type EvidenceDetail, type InboxSignoff, type InboxStuck, type SnapshotEnvelope } from "./model";
+import { evidenceSyncGap, type ConsoleNode, type ConsoleSnapshot, type DecisionRecord, type EvidenceDetail, type InboxEscalation, type InboxSignoff, type InboxStuck, type SnapshotEnvelope } from "./model";
 
 const demoEnvelope = loadDemoEnvelope(Date.parse("2026-12-20T12:00:00.000Z"));
 
@@ -1227,5 +1227,154 @@ describe("Stage 2 trace view", () => {
       expect(window.location.hash).toContain("view=run");
     });
     expect(window.location.hash).toContain("run=run-m1-196");
+  });
+});
+
+describe("MULT-241 inbox run process and last stop", () => {
+  function runFacts() {
+    return {
+      task_runs: [
+        {
+          id: "run-old",
+          status: "failed",
+          attempt: 1,
+          max_attempts: 3,
+          error: "HTTP 429 第一次失败",
+          at: "2026-12-20T10:00:00.000Z",
+          started_at: "2026-12-20T09:55:00.000Z",
+          completed_at: "2026-12-20T10:00:00.000Z",
+          duration_seconds: 300,
+          output: "第一次执行输出",
+          agent_name: "FlowDeveloper",
+        },
+        {
+          id: "run-new",
+          status: "completed",
+          attempt: 2,
+          max_attempts: 3,
+          error: null,
+          at: "2026-12-20T10:30:00.000Z",
+          started_at: "2026-12-20T10:25:00.000Z",
+          completed_at: "2026-12-20T10:30:00.000Z",
+          duration_seconds: 300,
+          output: "最新一次执行输出",
+          agent_name: "FlowDeveloper",
+        },
+      ],
+      latest_task_run: {
+        id: "run-new",
+        status: "completed",
+        attempt: 2,
+        max_attempts: 3,
+        error: null,
+        at: "2026-12-20T10:30:00.000Z",
+        started_at: "2026-12-20T10:25:00.000Z",
+        completed_at: "2026-12-20T10:30:00.000Z",
+        duration_seconds: 300,
+        output: "最新一次执行输出",
+        agent_name: "FlowDeveloper",
+      },
+      latest_comment: {
+        author_type: "agent",
+        author_name: "FlowDeveloper",
+        excerpt: "开发完成，证据已写入状态分支",
+        at: "2026-12-20T10:31:00.000Z",
+      },
+      facts_status: { task_runs: "ok" as const, comments: "ok" as const },
+    };
+  }
+
+  it("shows run process and last stop for sign-off items with machine fields folded", async () => {
+    const base = demoSnapshot();
+    const signoff: InboxSignoff = {
+      ...signoffItem(),
+      ...runFacts(),
+    };
+    envelope = {
+      available: true,
+      snapshot: { ...base, inbox: { ...base.inbox, waiting_signoffs: [signoff] } },
+    };
+    await openView(/^待我确认/);
+    expect(await screen.findByRole("heading", { level: 2, name: /MULT-220 契约确认节点/ })).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxLastStopTitle)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxRunProcessTitle)).toBeTruthy();
+    expect(screen.getAllByText(CONSOLE_COPY.inboxLastStopReasonSignoff).length).toBeGreaterThan(0);
+    expect(screen.getByText(/当前停在「人工审核」/)).toBeTruthy();
+    expect(screen.getByText("最新一次执行输出")).toBeTruthy();
+    expect(screen.getByText(/FlowDeveloper · /)).toBeTruthy();
+    expect(screen.getByText("开发完成，证据已写入状态分支")).toBeTruthy();
+    expect(screen.getAllByText(/第 2\/3 次/).length).toBeGreaterThan(0);
+    expect(screen.getByText(CONSOLE_COPY.inboxRunProcessRecords)).toBeTruthy();
+    expect(screen.getAllByText(/耗时 5m/).length).toBeGreaterThan(0);
+    // Machine fields live inside collapsed technical details, not the main copy.
+    const techDetails = document.querySelectorAll("[data-inbox-tech-details]");
+    expect(techDetails.length).toBeGreaterThan(0);
+    expect(screen.getAllByText(CONSOLE_COPY.inboxTechDetailsTitle, { selector: "summary" }).length).toBeGreaterThan(0);
+  });
+
+  it("shows run process and last stop for escalation items", async () => {
+    const base = demoSnapshot();
+    const escalation: InboxEscalation = {
+      ...base.inbox.escalations[0]!,
+      ...runFacts(),
+    };
+    envelope = {
+      available: true,
+      snapshot: {
+        ...base,
+        inbox: { ...base.inbox, waiting_signoffs: [], escalations: [escalation] },
+      },
+    };
+    await openView(/^待我确认/);
+    expect(await screen.findByText(CONSOLE_COPY.inboxLastStopTitle)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxRunProcessTitle)).toBeTruthy();
+    expect(screen.getAllByText(/连续 3 次门禁未通过，已超过重试上限/).length).toBeGreaterThan(0);
+    expect(screen.getByText("最新一次执行输出")).toBeTruthy();
+    expect(screen.getAllByText(/FlowDeveloper/).length).toBeGreaterThan(0);
+  });
+
+  it("shows explicit read failures and empty states instead of inventing run facts", async () => {
+    const base = demoSnapshot();
+    const failed: InboxSignoff = {
+      ...signoffItem(),
+      facts_status: { task_runs: "failed", comments: "failed" },
+    };
+    envelope = {
+      available: true,
+      snapshot: { ...base, inbox: { ...base.inbox, waiting_signoffs: [failed] } },
+    };
+    await openView(/^待我确认/);
+    expect((await screen.findAllByText(CONSOLE_COPY.inboxTaskRunsReadFailed)).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(CONSOLE_COPY.inboxCommentsReadFailed).length).toBeGreaterThan(0);
+  });
+
+  it("shows empty states when the API returned no runs or comments", async () => {
+    const base = demoSnapshot();
+    const empty: InboxSignoff = { ...signoffItem(), facts_status: { task_runs: "ok", comments: "ok" } };
+    envelope = {
+      available: true,
+      snapshot: { ...base, inbox: { ...base.inbox, waiting_signoffs: [empty] } },
+    };
+    await openView(/^待我确认/);
+    expect((await screen.findAllByText(CONSOLE_COPY.inboxNoTaskRuns)).length).toBeGreaterThan(0);
+    expect(screen.getByText(CONSOLE_COPY.inboxLastStopNoComment)).toBeTruthy();
+  });
+
+  it("explains failed gate checks in plain language with a fix hint", async () => {
+    const base = demoSnapshot();
+    const signoff: InboxSignoff = {
+      ...signoffItem(),
+      conditions: [
+        { id: "independent_review", label: "independent_review", detail: "verdict=reject", checked: false },
+      ],
+    };
+    envelope = {
+      available: true,
+      snapshot: { ...base, inbox: { ...base.inbox, waiting_signoffs: [signoff] } },
+    };
+    await openView(/^待我确认/);
+    expect((await screen.findAllByText("独立评审")).length).toBeGreaterThan(0);
+    expect(screen.getByText(CONSOLE_COPY.inboxGateFixIndependentReview)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxGateFailNote)).toBeTruthy();
   });
 });

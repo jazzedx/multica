@@ -415,6 +415,10 @@ export interface InboxSignoff {
   owner?: ConsolePerson;
   /** Current station handler resolved to a readable name. */
   executor?: ConsolePerson;
+  task_runs?: InboxTaskRun[];
+  latest_task_run?: InboxTaskRun | null;
+  latest_comment?: InboxStuckComment | null;
+  facts_status?: InboxFactsStatus;
 }
 
 export interface InboxEscalation {
@@ -433,6 +437,11 @@ export interface InboxEscalation {
   attempts: AttemptSummary[];
   evidence_path: string | null;
   gate_hash: string | null;
+  requirements?: InboxRequirements;
+  task_runs?: InboxTaskRun[];
+  latest_task_run?: InboxTaskRun | null;
+  latest_comment?: InboxStuckComment | null;
+  facts_status?: InboxFactsStatus;
 }
 
 export type InboxStuckKind =
@@ -440,16 +449,29 @@ export type InboxStuckKind =
   | "evidence_pending"
   | "evidence_chain_invalid";
 
-export interface InboxStuckTaskRun {
+export interface InboxTaskRun {
+  id?: string;
   status: string;
   attempt: number | null;
   max_attempts: number | null;
   error: string | null;
   at: string | null;
   failure_reason?: string | null;
+  started_at?: string | null;
+  completed_at?: string | null;
   duration_seconds?: number | null;
   output?: string | null;
   agent_name?: string | null;
+}
+
+/** @deprecated use InboxTaskRun */
+export type InboxStuckTaskRun = InboxTaskRun;
+
+export type InboxFactReadState = "ok" | "failed" | "skipped";
+
+export interface InboxFactsStatus {
+  task_runs: InboxFactReadState;
+  comments: InboxFactReadState;
 }
 
 export interface InboxStuckComment {
@@ -491,9 +513,11 @@ export interface InboxStuck {
   origin_node_identifier?: string | null;
   origin_node_status_label?: string | null;
   origin_reason?: string | null;
-  latest_task_run?: InboxStuckTaskRun | null;
+  latest_task_run?: InboxTaskRun | null;
   latest_comment?: InboxStuckComment | null;
   requirements?: InboxRequirements;
+  task_runs?: InboxTaskRun[];
+  facts_status?: InboxFactsStatus;
 }
 
 export interface InboxSnapshot {
@@ -985,6 +1009,7 @@ function parseInboxSignoff(raw: unknown): InboxSignoff {
     ...(requirements ? { requirements } : {}),
     ...(owner ? { owner } : {}),
     ...(executor ? { executor } : {}),
+    ...parseInboxFactFields(record),
   };
 }
 
@@ -992,9 +1017,10 @@ function parseNullableNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-function parseInboxStuckTaskRun(raw: unknown): InboxStuckTaskRun | null {
+function parseInboxTaskRun(raw: unknown): InboxTaskRun | null {
   if (!isRecord(raw)) return null;
   return {
+    ...(raw.id !== undefined ? { id: asString(raw.id) } : {}),
     status: asString(raw.status),
     attempt: parseNullableNumber(raw.attempt),
     max_attempts: parseNullableNumber(raw.max_attempts),
@@ -1003,11 +1029,49 @@ function parseInboxStuckTaskRun(raw: unknown): InboxStuckTaskRun | null {
     ...(raw.failure_reason !== undefined
       ? { failure_reason: asNullableString(raw.failure_reason) }
       : {}),
+    ...(raw.started_at !== undefined ? { started_at: asNullableString(raw.started_at) } : {}),
+    ...(raw.completed_at !== undefined ? { completed_at: asNullableString(raw.completed_at) } : {}),
     ...(raw.duration_seconds !== undefined
       ? { duration_seconds: parseNullableNumber(raw.duration_seconds) }
       : {}),
     ...(raw.output !== undefined ? { output: asNullableString(raw.output) } : {}),
     ...(raw.agent_name !== undefined ? { agent_name: asNullableString(raw.agent_name) } : {}),
+  };
+}
+
+function parseInboxTaskRuns(raw: unknown): InboxTaskRun[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw
+    .map(parseInboxTaskRun)
+    .filter((run): run is InboxTaskRun => run !== null)
+    .sort((left, right) => (right.at ?? "").localeCompare(left.at ?? ""));
+}
+
+function parseInboxFactState(value: unknown): InboxFactReadState {
+  return value === "ok" || value === "failed" || value === "skipped" ? value : "skipped";
+}
+
+function parseInboxFactsStatus(raw: unknown): InboxFactsStatus | undefined {
+  if (!isRecord(raw)) return undefined;
+  if (raw.task_runs === undefined && raw.comments === undefined) return undefined;
+  return {
+    task_runs: parseInboxFactState(raw.task_runs),
+    comments: parseInboxFactState(raw.comments),
+  };
+}
+
+function parseInboxFactFields(record: Record<string, unknown>) {
+  const taskRuns = parseInboxTaskRuns(record.task_runs);
+  const factsStatus = parseInboxFactsStatus(record.facts_status);
+  return {
+    ...(taskRuns !== undefined ? { task_runs: taskRuns } : {}),
+    ...(record.latest_task_run !== undefined
+      ? { latest_task_run: parseInboxTaskRun(record.latest_task_run) }
+      : {}),
+    ...(record.latest_comment !== undefined
+      ? { latest_comment: parseInboxStuckComment(record.latest_comment) }
+      : {}),
+    ...(factsStatus ? { facts_status: factsStatus } : {}),
   };
 }
 
@@ -1084,18 +1148,14 @@ function parseInboxStuck(raw: unknown): InboxStuck {
     ...(record.origin_reason !== undefined
       ? { origin_reason: asNullableString(record.origin_reason) }
       : {}),
-    ...(record.latest_task_run !== undefined
-      ? { latest_task_run: parseInboxStuckTaskRun(record.latest_task_run) }
-      : {}),
-    ...(record.latest_comment !== undefined
-      ? { latest_comment: parseInboxStuckComment(record.latest_comment) }
-      : {}),
+    ...parseInboxFactFields(record),
     ...(requirements ? { requirements } : {}),
   };
 }
 
 function parseInboxEscalation(raw: unknown): InboxEscalation {
   const record = isRecord(raw) ? raw : {};
+  const requirements = parseInboxRequirements(record.requirements);
   return {
     id: asString(record.id),
     run_id: asString(record.run_id),
@@ -1112,6 +1172,8 @@ function parseInboxEscalation(raw: unknown): InboxEscalation {
     attempts: asArray(record.attempts).map(parseAttempt),
     evidence_path: asNullableString(record.evidence_path),
     gate_hash: asNullableString(record.gate_hash),
+    ...(requirements ? { requirements } : {}),
+    ...parseInboxFactFields(record),
   };
 }
 

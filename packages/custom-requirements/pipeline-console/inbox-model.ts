@@ -8,12 +8,16 @@ import { CONSOLE_COPY } from "./copy";
 import {
   gateCheckDetailText,
   gateCheckLabel,
+  formatDuration,
   isSkippedGateRule,
+  type ConsoleSnapshot,
   type EvidenceDetail,
   type InboxCondition,
   type InboxEscalation,
   type InboxSignoff,
   type InboxStuck,
+  type InboxStuckComment,
+  type InboxTaskRun,
 } from "./model";
 
 export type GateConditionState = "pass" | "skip" | "fail";
@@ -485,6 +489,180 @@ export function evidenceGateChecks(evidence: EvidenceDetail): EvidenceGateCheck[
     });
   }
   return checks;
+}
+
+export type InboxFactItem = InboxSignoff | InboxEscalation | InboxStuck;
+
+export type InboxTaskRunsState = "ok" | "failed" | "empty";
+
+export interface InboxTaskRunsView {
+  runs: InboxTaskRun[];
+  state: InboxTaskRunsState;
+}
+
+/** Recent task runs for a card, newest first, distinguishing "no record" from "read failed". */
+export function inboxTaskRuns(item: InboxFactItem): InboxTaskRunsView {
+  const runs = (item.task_runs ?? [])
+    .slice()
+    .sort((left, right) => (right.at ?? "").localeCompare(left.at ?? ""));
+  if (runs.length > 0) return { runs, state: "ok" };
+  if (item.facts_status?.task_runs === "failed") return { runs: [], state: "failed" };
+  return { runs: [], state: "empty" };
+}
+
+export function taskRunStatusLabel(status: string): string {
+  if (!status) return CONSOLE_COPY.uncertainty;
+  return CONSOLE_COPY.inboxStuckTaskRunStatus[status.toLowerCase()] ?? status;
+}
+
+export interface InboxRunSummary {
+  hasRun: boolean;
+  agentLabel: string;
+  attemptText: string;
+  statusLabel: string;
+  durationText: string;
+}
+
+function attemptTextFor(run: InboxTaskRun | null): string {
+  if (!run) return "";
+  return run.attempt !== null && run.attempt !== undefined && run.max_attempts !== null && run.max_attempts !== undefined
+    ? CONSOLE_COPY.inboxStuckTaskRunAttempt(run.attempt, run.max_attempts)
+    : "";
+}
+
+function durationTextFor(run: InboxTaskRun | null): string {
+  if (!run || run.duration_seconds === null || run.duration_seconds === undefined) return "";
+  return CONSOLE_COPY.inboxStuckTaskRunDuration(formatDuration(run.duration_seconds));
+}
+
+function elapsedSeconds(since: string): number | null {
+  const started = Date.parse(since);
+  if (!Number.isFinite(started)) return null;
+  return Math.max(0, Math.round((Date.now() - started) / 1000));
+}
+
+export function inboxRunSummary(item: InboxFactItem): InboxRunSummary {
+  const view = inboxTaskRuns(item);
+  const latest = item.latest_task_run ?? view.runs[0] ?? null;
+  const agentLabel = latest?.agent_name?.trim() || "";
+  return {
+    hasRun: latest !== null,
+    agentLabel,
+    attemptText: attemptTextFor(latest),
+    statusLabel: latest ? taskRunStatusLabel(latest.status) : "",
+    durationText: durationTextFor(latest),
+  };
+}
+
+function stationLabelFor(snapshot: ConsoleSnapshot, statusKey: string | null): string {
+  if (!statusKey) return CONSOLE_COPY.uncertainty;
+  const station = snapshot.workflow.stations.find((candidate) => candidate.status_key === statusKey);
+  return station?.name || CONSOLE_COPY.statusLabels[statusKey] || statusKey;
+}
+
+function stuckKindReason(kind: InboxStuck["kind"]): string {
+  if (kind === "evidence_pending") return CONSOLE_COPY.inboxStuckKindEvidencePending;
+  if (kind === "evidence_chain_invalid") return CONSOLE_COPY.inboxStuckKindChainInvalid;
+  return CONSOLE_COPY.inboxStuckKindDispatched;
+}
+
+function commentAuthorLabel(comment: InboxStuckComment | null): string {
+  if (!comment) return "";
+  if (comment.author_name?.trim()) return comment.author_name.trim();
+  if (comment.author_type === "agent") return CONSOLE_COPY.inboxStuckCommentAgent;
+  if (comment.author_type === "member") return CONSOLE_COPY.inboxStuckCommentMember;
+  return comment.author_type || CONSOLE_COPY.uncertainty;
+}
+
+export type InboxCommentState = "ok" | "failed" | "empty";
+
+export interface InboxLastStop {
+  stationLabel: string;
+  reasonText: string;
+  waitedSeconds: number | null;
+  taskRunsState: InboxTaskRunsState;
+  latestRun: InboxTaskRun | null;
+  latestRunStatusLabel: string;
+  latestRunAttemptText: string;
+  latestRunAgent: string;
+  latestRunError: string;
+  latestRunOutput: string;
+  latestRunDurationText: string;
+  commentState: InboxCommentState;
+  latestComment: InboxStuckComment | null;
+  latestCommentAuthor: string;
+}
+
+/**
+ * Builds the plain-language "where it stopped and why" summary shared by the
+ * detail header and the last-stop section. Missing facts degrade explicitly.
+ */
+export function inboxLastStop(item: InboxFactItem, snapshot: ConsoleSnapshot): InboxLastStop {
+  const runsView = inboxTaskRuns(item);
+  const latestRun = item.latest_task_run ?? runsView.runs[0] ?? null;
+  const latestComment = item.latest_comment ?? null;
+  const commentState: InboxCommentState =
+    latestComment !== null ? "ok" : item.facts_status?.comments === "failed" ? "failed" : "empty";
+
+  let stationLabel: string;
+  let reasonText: string;
+  let waitedSeconds: number | null;
+  if ("conditions" in item) {
+    stationLabel = item.status_name || stationLabelFor(snapshot, item.status_key);
+    const failed = item.conditions.filter((condition) => gateConditionState(condition) === "fail").length;
+    reasonText =
+      failed > 0
+        ? CONSOLE_COPY.inboxLastStopReasonSignoffFailed(failed)
+        : CONSOLE_COPY.inboxLastStopReasonSignoff;
+    waitedSeconds = elapsedSeconds(item.waiting_since);
+  } else if ("attempts" in item) {
+    stationLabel = stationLabelFor(snapshot, item.station_key);
+    reasonText = CONSOLE_COPY.inboxLastStopReasonEscalation(item.attempts.length, item.max_retries);
+    waitedSeconds = elapsedSeconds(item.waiting_since);
+  } else {
+    stationLabel = item.station_name || stationLabelFor(snapshot, item.station_key);
+    reasonText = stuckKindReason(item.kind);
+    waitedSeconds = item.waited_seconds;
+  }
+
+  return {
+    stationLabel,
+    reasonText,
+    waitedSeconds,
+    taskRunsState: runsView.state,
+    latestRun,
+    latestRunStatusLabel: latestRun ? taskRunStatusLabel(latestRun.status) : "",
+    latestRunAttemptText: attemptTextFor(latestRun),
+    latestRunAgent: latestRun?.agent_name?.trim() || "",
+    latestRunError: latestRun?.error?.trim() || latestRun?.failure_reason?.trim() || "",
+    latestRunOutput: latestRun?.output?.trim() || "",
+    latestRunDurationText: durationTextFor(latestRun),
+    commentState,
+    latestComment,
+    latestCommentAuthor: commentAuthorLabel(latestComment),
+  };
+}
+
+const GATE_FIX_HINTS: Record<string, string> = {
+  schema: CONSOLE_COPY.inboxGateFixSchema,
+  evidence_chain: CONSOLE_COPY.inboxGateFixEvidenceChain,
+  required_evidence: CONSOLE_COPY.inboxGateFixRequiredEvidence,
+  independent_review: CONSOLE_COPY.inboxGateFixIndependentReview,
+  commands: CONSOLE_COPY.inboxGateFixCommands,
+  ci: CONSOLE_COPY.inboxGateFixCi,
+  changed_files: CONSOLE_COPY.inboxGateFixChangedFiles,
+};
+
+/** Plain-language fix hint for a failed gate self-check item. */
+export function gateConditionFixHint(condition: InboxCondition): string {
+  return GATE_FIX_HINTS[condition.id] ?? CONSOLE_COPY.inboxGateFixFallback;
+}
+
+/** Plain-language label for a gate condition, falling back for raw-id labels. */
+export function inboxGateConditionLabel(condition: InboxCondition): string {
+  const label = condition.label.trim();
+  if (!label || label === condition.id) return gateCheckLabel(condition.id);
+  return label;
 }
 
 export type SignoffReviewState = "approved" | "rejected" | "pending" | "failed" | "not_required" | "unspecified";

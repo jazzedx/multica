@@ -3,14 +3,24 @@
 import { describe, expect, it, vi } from "vitest";
 import { loadDemoEnvelope } from "./git";
 import {
+  MAX_INBOX_TASK_RUNS,
+  attachInboxFacts,
   attachInboxRequirements,
   attachInboxSignoffFacts,
   attachStuckIssueFacts,
   fetchInboxIssueFacts,
   fetchInboxRequirements,
   parseIssueRequirements,
+  parseTaskRuns,
+  type InboxIssueFact,
 } from "./requirements";
-import type { InboxRequirements, InboxStuck, SnapshotEnvelope } from "../../pipeline-console/model";
+import type {
+  InboxEscalation,
+  InboxRequirements,
+  InboxSignoff,
+  InboxStuck,
+  SnapshotEnvelope,
+} from "../../pipeline-console/model";
 
 const demoEnvelope = loadDemoEnvelope(Date.parse("2026-12-20T12:00:00.000Z"));
 
@@ -257,6 +267,8 @@ describe("fetchInboxRequirements", () => {
       attempt: 1,
       max_attempts: 2,
       error: null,
+      started_at: "2026-12-21T14:38:51Z",
+      completed_at: "2026-12-21T14:42:42Z",
       at: "2026-12-21T14:42:42Z",
       duration_seconds: 231,
       output: "已完成方案梳理，输出文档在会话附件中，未提交 implementation 证据。",
@@ -550,5 +562,188 @@ describe("live issue owner facts", () => {
       type: "squad",
       label: "Squad squad-1…",
     });
+  });
+});
+
+describe("parseTaskRuns", () => {
+  it("returns recent task runs newest first, bounded and with timing, output and agent", () => {
+    const raw = Array.from({ length: MAX_INBOX_TASK_RUNS + 2 }, (_value, index) => ({
+      id: `run-${index}`,
+      status: index % 2 === 0 ? "completed" : "failed",
+      attempt: index + 1,
+      max_attempts: 10,
+      agent_id: "agent-1",
+      started_at: `2026-12-21T10:${String(index).padStart(2, "0")}:00Z`,
+      completed_at: `2026-12-21T10:${String(index).padStart(2, "0")}:30Z`,
+      error: index % 2 === 1 ? "boom" : null,
+      failure_reason: index % 2 === 1 ? "failed" : null,
+      result: { output: `输出 ${index}` },
+    }));
+
+    const runs = parseTaskRuns({ task_runs: raw }, { "agent-1": "开发 Agent" });
+    expect(runs).toHaveLength(MAX_INBOX_TASK_RUNS);
+    expect(runs[0]).toMatchObject({
+      id: `run-${MAX_INBOX_TASK_RUNS + 1}`,
+      attempt: MAX_INBOX_TASK_RUNS + 2,
+      started_at: `2026-12-21T10:${String(MAX_INBOX_TASK_RUNS + 1).padStart(2, "0")}:00Z`,
+      completed_at: `2026-12-21T10:${String(MAX_INBOX_TASK_RUNS + 1).padStart(2, "0")}:30Z`,
+      duration_seconds: 30,
+      output: `输出 ${MAX_INBOX_TASK_RUNS + 1}`,
+      agent_name: "开发 Agent",
+    });
+    expect(runs[0]!.at! > runs[1]!.at!).toBe(true);
+    expect(parseTaskRuns([])).toEqual([]);
+    expect(parseTaskRuns(null)).toEqual([]);
+  });
+});
+
+describe("fetchInboxIssueFacts status tracking", () => {
+  it("records read states and keeps failed entries so the UI can show a read failure", async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/issues/issue-1")) return response({ id: "issue-1", status: "flow_review" });
+      if (url.endsWith("/api/issues/issue-1/comments")) return response([]);
+      if (url.endsWith("/api/issues/issue-1/task-runs")) return response([]);
+      return response({ error: "boom" }, 500);
+    });
+
+    const facts = await fetchInboxIssueFacts({
+      apiBase: "http://api.test",
+      issues: [
+        { issueId: "issue-1", issueIdentifier: "MULT-1" },
+        { issueId: "issue-2", issueIdentifier: "MULT-2" },
+      ],
+      includeTaskRuns: true,
+      fetchImpl: fetchImpl as typeof fetch,
+    });
+
+    expect(facts.get("issue-1")).toMatchObject({
+      status: "flow_review",
+      task_runs: [],
+      latest_task_run: null,
+      latest_comment: null,
+      facts_status: { task_runs: "ok", comments: "ok" },
+    });
+    expect(facts.get("issue-2")).toMatchObject({
+      status: "",
+      facts_status: { task_runs: "failed", comments: "failed" },
+    });
+    expect(facts.get("issue-2")?.latest_task_run).toBeUndefined();
+  });
+});
+
+describe("attachInboxFacts", () => {
+  it("attaches run process, last stop facts and read status to sign-offs, escalations and stuck items", () => {
+    if (!demoEnvelope.available) throw new Error("demo unavailable");
+    const baseSnapshot = demoEnvelope.snapshot;
+    const signoff: InboxSignoff = {
+      id: "signoff:node-1:gate",
+      node_id: "node-1",
+      node_identifier: "MULT-1",
+      node_title: "设计",
+      issue_id: "issue-1",
+      issue_identifier: "MULT-1",
+      gate_name: "G3 方案设计确认",
+      station_key: "gate",
+      status_key: "gate",
+      status_name: "方案设计确认",
+      next_status_key: null,
+      back_status_key: null,
+      waiting_since: "2026-12-20T11:00:00Z",
+      conditions: [],
+      changed_files: [],
+      evidence_path: null,
+      gate_hash: null,
+    };
+    const escalation: InboxEscalation = {
+      id: "escalation:node-2:gate",
+      node_id: "node-2",
+      node_identifier: "MULT-2",
+      node_title: "开发",
+      issue_id: "issue-2",
+      issue_identifier: "MULT-2",
+      gate_name: "G4 开发门禁",
+      station_key: "station_7",
+      reason: "重试超限",
+      waiting_since: "2026-12-20T11:00:00Z",
+      max_retries: 2,
+      attempts: [],
+      evidence_path: null,
+      gate_hash: null,
+    };
+    const stuck: InboxStuck = {
+      id: "stuck:node-3",
+      run_id: "run-1",
+      kind: "dispatched_no_evidence",
+      node_id: "node-3",
+      node_identifier: "MULT-3",
+      node_title: "卡住",
+      issue_id: "issue-3",
+      issue_identifier: "MULT-3",
+      gate_name: "G1 待办 · 卡住",
+      station_key: "todo",
+      station_name: "待办",
+      status_key: "todo",
+      issue_status: "todo",
+      reason: "卡住",
+      waiting_since: "2026-12-20T11:00:00Z",
+      waited_seconds: 900,
+      evidence_count: 0,
+      chain_error: null,
+      can_redispatch: true,
+      can_takeover: true,
+      can_terminate: true,
+    };
+    const envelope: SnapshotEnvelope = {
+      available: true,
+      snapshot: {
+        ...baseSnapshot,
+        inbox: { ...baseSnapshot.inbox, waiting_signoffs: [signoff], escalations: [escalation], stuck: [stuck] },
+      },
+    };
+    const taskRun = {
+      status: "completed",
+      attempt: 2,
+      max_attempts: 3,
+      error: null,
+      at: "2026-12-21T09:58:32.000Z",
+      started_at: "2026-12-21T09:54:32.000Z",
+      completed_at: "2026-12-21T09:58:32.000Z",
+    };
+    const comment = { author_type: "agent", excerpt: "完成", at: "2026-12-21T09:58:32.000Z" };
+    const facts = new Map<string, InboxIssueFact>([
+      [
+        "issue-1",
+        {
+          status: "gate",
+          task_runs: [taskRun],
+          latest_task_run: taskRun,
+          latest_comment: comment,
+          facts_status: { task_runs: "ok", comments: "ok" },
+        },
+      ],
+      ["issue-2", { status: "station_7", facts_status: { task_runs: "failed", comments: "ok" }, latest_comment: comment }],
+      ["issue-3", { status: "todo", task_runs: [], latest_task_run: null, facts_status: { task_runs: "ok", comments: "failed" } }],
+    ]);
+
+    const attached = attachInboxFacts(envelope, facts);
+    if (!attached.available) throw new Error("expected available envelope");
+    expect(attached.snapshot.inbox.waiting_signoffs[0]).toMatchObject({
+      task_runs: [taskRun],
+      latest_task_run: taskRun,
+      latest_comment: comment,
+      facts_status: { task_runs: "ok", comments: "ok" },
+    });
+    expect(attached.snapshot.inbox.escalations[0]).toMatchObject({
+      facts_status: { task_runs: "failed", comments: "ok" },
+      latest_comment: comment,
+    });
+    expect(attached.snapshot.inbox.stuck?.[0]).toMatchObject({
+      task_runs: [],
+      latest_task_run: null,
+      facts_status: { task_runs: "ok", comments: "failed" },
+    });
+    expect(envelope.available && envelope.snapshot.inbox.waiting_signoffs[0]?.task_runs).toBeUndefined();
+    expect(attachInboxFacts(envelope, new Map())).toBe(envelope);
   });
 });

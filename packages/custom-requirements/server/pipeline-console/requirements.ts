@@ -194,15 +194,25 @@ export interface FetchInboxRequirementsOptions {
 }
 
 export interface InboxTaskRunFact {
+  id?: string;
   status: string;
   attempt: number | null;
   max_attempts: number | null;
   error: string | null;
   failure_reason?: string | null;
+  started_at?: string | null;
+  completed_at?: string | null;
   at: string | null;
   duration_seconds?: number | null;
   output?: string | null;
   agent_name?: string | null;
+}
+
+export type InboxFactReadState = "ok" | "failed" | "skipped";
+
+export interface InboxFactsStatus {
+  task_runs: InboxFactReadState;
+  comments: InboxFactReadState;
 }
 
 export interface InboxCommentFact {
@@ -212,22 +222,24 @@ export interface InboxCommentFact {
   at: string;
 }
 
+type OptionalJsonResult = { ok: true; data: unknown } | { ok: false };
+
 async function fetchOptionalJson(
   fetchImpl: typeof fetch,
   url: string,
   headers: Record<string, string>,
   timeoutMs: number,
-): Promise<unknown | null> {
+): Promise<OptionalJsonResult> {
   try {
     const res = await fetchImpl(url, {
       headers,
       cache: "no-store",
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (!res.ok) return null;
-    return await res.json();
+    if (!res.ok) return { ok: false };
+    return { ok: true, data: await res.json() };
   } catch {
-    return null;
+    return { ok: false };
   }
 }
 
@@ -278,21 +290,29 @@ function taskRunDurationSeconds(run: Record<string, unknown>): number | null {
   return Math.max(0, Math.round((completed - started) / 1000));
 }
 
-function parseLatestTaskRun(
+export const MAX_INBOX_TASK_RUNS = 8;
+
+/**
+ * Parses task runs newest first, keeping at most `MAX_INBOX_TASK_RUNS` so the
+ * console can show the recent run process without unbounded payloads.
+ */
+export function parseTaskRuns(
   raw: unknown,
   names?: Readonly<Record<string, string>>,
-): InboxTaskRunFact | null {
+): InboxTaskRunFact[] {
   const list = Array.isArray(raw)
     ? raw
     : isRecord(raw) && Array.isArray(raw.task_runs)
       ? raw.task_runs
       : [];
-  const runs = list
+  return list
     .filter(isRecord)
     .map((run) => {
+      const startedAt = typeof run.started_at === "string" && run.started_at ? run.started_at : null;
+      const completedAt = typeof run.completed_at === "string" && run.completed_at ? run.completed_at : null;
       const at =
-        (typeof run.completed_at === "string" && run.completed_at) ||
-        (typeof run.started_at === "string" && run.started_at) ||
+        completedAt ||
+        startedAt ||
         (typeof run.dispatched_at === "string" && run.dispatched_at) ||
         (typeof run.created_at === "string" && run.created_at) ||
         null;
@@ -310,20 +330,28 @@ function parseLatestTaskRun(
           : resolveDirectoryName(run.agent_id, names);
       const output = taskRunOutput(run.result);
       const duration = taskRunDurationSeconds(run);
+      const id = typeof run.id === "string" && run.id.trim() ? run.id.trim() : null;
       return {
+        ...(id ? { id } : {}),
         status: typeof run.status === "string" ? run.status : "",
         attempt: nullableNumber(run.attempt),
         max_attempts: nullableNumber(run.max_attempts),
         error: errorText ? truncateText(errorText, MAX_TASK_RUN_ERROR_CHARS) : null,
         at,
         ...(failureReason ? { failure_reason: failureReason } : {}),
+        ...(startedAt ? { started_at: startedAt } : {}),
+        ...(completedAt ? { completed_at: completedAt } : {}),
         ...(duration !== null ? { duration_seconds: duration } : {}),
         ...(output ? { output } : {}),
         ...(agent ? { agent_name: agent } : {}),
       };
     })
-    .sort((left, right) => (left.at ?? "").localeCompare(right.at ?? ""));
-  return runs.length > 0 ? runs[runs.length - 1]! : null;
+    .sort((left, right) => {
+      const byTime = (right.at ?? "").localeCompare(left.at ?? "");
+      if (byTime !== 0) return byTime;
+      return (right.attempt ?? 0) - (left.attempt ?? 0);
+    })
+    .slice(0, MAX_INBOX_TASK_RUNS);
 }
 
 function parseLatestComment(
@@ -364,9 +392,11 @@ function parseLatestComment(
 export interface InboxIssueFact {
   status: string;
   requirements?: InboxRequirements;
+  task_runs?: InboxTaskRunFact[];
   latest_task_run?: InboxTaskRunFact | null;
   latest_comment?: InboxCommentFact | null;
   owner?: ConsolePerson;
+  facts_status?: InboxFactsStatus;
 }
 
 function resolveIssueOwner(
@@ -397,9 +427,9 @@ function resolveIssueOwner(
  * Loads the live Issue status plus description and dispatch comments for
  * inbox items. The console uses the status to reflect a write-back
  * immediately instead of waiting for the control loop to sync the state
- * branch. With `includeTaskRuns`, the latest task run and comment give the
- * stuck-handling card the facts needed to decide. Failures omit fields and
- * never fail the snapshot request.
+ * branch. With `includeTaskRuns`, the recent task runs and latest comment give
+ * all inbox cards the facts needed to explain the run process and last stop.
+ * Failures record a degraded status and never fail the snapshot request.
  */
 export async function fetchInboxIssueFacts(
   options: FetchInboxRequirementsOptions,
@@ -418,36 +448,45 @@ export async function fetchInboxIssueFacts(
   const entries = await Promise.all(
     [...issueIds].map(async (issueId) => {
       const encoded = encodeURIComponent(issueId);
-      const [issueRaw, commentsRaw, taskRunsRaw] = await Promise.all([
+      const [issueResult, commentsResult, taskRunsResult] = await Promise.all([
         fetchOptionalJson(fetchImpl, `${apiBase}/api/issues/${encoded}`, headers, timeoutMs),
         fetchOptionalJson(fetchImpl, `${apiBase}/api/issues/${encoded}/comments`, headers, timeoutMs),
         includeTaskRuns
           ? fetchOptionalJson(fetchImpl, `${apiBase}/api/issues/${encoded}/task-runs`, headers, timeoutMs)
-          : Promise.resolve(null),
+          : Promise.resolve({ ok: true, data: null } as const),
       ]);
+      const factsStatus: InboxFactsStatus = {
+        task_runs: includeTaskRuns ? (taskRunsResult.ok ? "ok" : "failed") : "skipped",
+        comments: commentsResult.ok ? "ok" : "failed",
+      };
+      const issueRaw = issueResult.ok ? issueResult.data : null;
       const issueRecord = isRecord(issueRaw)
         ? isRecord(issueRaw.issue)
           ? issueRaw.issue
           : issueRaw
         : null;
-      if (!issueRecord) return null;
+      if (!issueRecord) {
+        return [issueId, { status: "", facts_status: factsStatus }] as const;
+      }
       const status = typeof issueRecord.status === "string" ? issueRecord.status : "";
       const description = typeof issueRecord.description === "string" ? issueRecord.description : "";
+      const commentsRaw = commentsResult.ok ? commentsResult.data : null;
       const comments = Array.isArray(commentsRaw)
         ? commentsRaw
         : isRecord(commentsRaw) && Array.isArray(commentsRaw.comments)
           ? commentsRaw.comments
           : [];
       const parsed = parseIssueRequirements({ description, comments });
-      if (!status && !parsed) return null;
-      const fact: InboxIssueFact = { status };
+      const fact: InboxIssueFact = { status, facts_status: factsStatus };
       if (parsed) fact.requirements = parsed;
       const owner = resolveIssueOwner(issueRecord, options.nameDirectory);
       if (owner) fact.owner = owner;
-      if (includeTaskRuns && taskRunsRaw !== null) {
-        fact.latest_task_run = parseLatestTaskRun(taskRunsRaw, options.nameDirectory);
+      if (includeTaskRuns && taskRunsResult.ok) {
+        const runs = parseTaskRuns(taskRunsResult.data, options.nameDirectory);
+        fact.task_runs = runs;
+        fact.latest_task_run = runs[0] ?? null;
       }
-      if (commentsRaw !== null) {
+      if (commentsResult.ok) {
         fact.latest_comment = parseLatestComment(commentsRaw, options.nameDirectory);
       }
       return [issueId, fact] as const;
@@ -456,7 +495,7 @@ export async function fetchInboxIssueFacts(
 
   const result = new Map<string, InboxIssueFact>();
   for (const entry of entries) {
-    if (entry) result.set(entry[0], entry[1]);
+    result.set(entry[0], entry[1]);
   }
   return result;
 }
@@ -534,6 +573,58 @@ export function attachInboxRequirements(
   };
 }
 
+function factFields(fact: InboxIssueFact): Partial<InboxIssueFact> {
+  const fields: Partial<InboxIssueFact> = {};
+  if (fact.requirements !== undefined) fields.requirements = fact.requirements;
+  if (fact.task_runs !== undefined) fields.task_runs = fact.task_runs;
+  if (fact.latest_task_run !== undefined) fields.latest_task_run = fact.latest_task_run;
+  if (fact.latest_comment !== undefined) fields.latest_comment = fact.latest_comment;
+  if (fact.facts_status !== undefined) fields.facts_status = fact.facts_status;
+  return fields;
+}
+
+/**
+ * Attaches live Issue facts (requirements, recent task runs, latest task run,
+ * latest comment and read states) to every inbox card kind, so sign-offs,
+ * escalations and stuck items all explain the run process and last stop.
+ * Items without a matching fact are left untouched.
+ */
+export function attachInboxFacts(
+  envelope: SnapshotEnvelope,
+  facts: ReadonlyMap<string, InboxIssueFact>,
+): SnapshotEnvelope {
+  if (!envelope.available || facts.size === 0) return envelope;
+  const inbox = envelope.snapshot.inbox;
+  const waiting = inbox.waiting_signoffs;
+  const escalations = inbox.escalations;
+  const stuck = inbox.stuck ?? [];
+  let changed = false;
+  const apply = <T extends { issue_id: string }>(item: T): T => {
+    const fact = facts.get(item.issue_id);
+    if (!fact) return item;
+    const fields = factFields(fact);
+    if (Object.keys(fields).length === 0) return item;
+    changed = true;
+    return { ...item, ...fields };
+  };
+  const nextWaiting = waiting.map(apply);
+  const nextEscalations = escalations.map(apply);
+  const nextStuck = stuck.map(apply);
+  if (!changed) return envelope;
+  return {
+    ...envelope,
+    snapshot: {
+      ...envelope.snapshot,
+      inbox: {
+        ...inbox,
+        waiting_signoffs: nextWaiting,
+        escalations: nextEscalations,
+        ...(inbox.stuck !== undefined ? { stuck: nextStuck } : {}),
+      },
+    },
+  };
+}
+
 /**
  * Attaches the live Issue requirements, latest task-run outcome and comment to
  * stuck items so the handling card explains what the task asked for and what
@@ -551,17 +642,10 @@ export function attachStuckIssueFacts(
   const nextStuck = stuck.map((item) => {
     const fact = facts.get(item.issue_id);
     if (!fact) return item;
-    const withRequirements = fact.requirements !== undefined;
-    const withTaskRun = fact.latest_task_run !== undefined;
-    const withComment = fact.latest_comment !== undefined;
-    if (!withRequirements && !withTaskRun && !withComment) return item;
+    const fields = factFields(fact);
+    if (Object.keys(fields).length === 0) return item;
     changed = true;
-    return {
-      ...item,
-      ...(withRequirements ? { requirements: fact.requirements } : {}),
-      ...(withTaskRun ? { latest_task_run: fact.latest_task_run } : {}),
-      ...(withComment ? { latest_comment: fact.latest_comment } : {}),
-    };
+    return { ...item, ...fields };
   });
   // The snapshot route passes the complete live facts map here, so sign-off
   // owner facts ride along without a separate route-side enrichment step.

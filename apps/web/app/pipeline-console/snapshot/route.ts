@@ -1,15 +1,12 @@
 import {
-  attachInboxRequirements,
-  attachStuckIssueFacts,
+  attachInboxFacts,
   fetchAssigneeDirectory,
   fetchInboxIssueFacts,
   loadConsoleEnvelope,
   resolveConsoleConfig,
+  type InboxIssueFact,
 } from "@multica/custom-requirements/server/pipeline-console";
-import type {
-  InboxRequirements,
-  SnapshotEnvelope,
-} from "@multica/custom-requirements/pipeline-console";
+import type { SnapshotEnvelope } from "@multica/custom-requirements/pipeline-console";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -82,19 +79,20 @@ async function withLiveIssueFacts(
 ): Promise<SnapshotEnvelope> {
   if (!envelope.available) return envelope;
   const signoffs = envelope.snapshot.inbox.waiting_signoffs;
+  const escalations = envelope.snapshot.inbox.escalations;
   const stuck = envelope.snapshot.inbox.stuck ?? [];
-  if (signoffs.length === 0 && stuck.length === 0) return envelope;
+  const allItems = [...signoffs, ...escalations, ...stuck];
+  if (allItems.length === 0) return envelope;
   const facts = await fetchInboxIssueFacts({
     apiBase: apiBase(),
     headers: forwardedHeaders(request),
-    issues: [...signoffs, ...stuck].map((item) => ({
+    issues: allItems.map((item) => ({
       issueId: item.issue_id,
       issueIdentifier: item.issue_identifier,
     })),
-    includeTaskRuns: stuck.length > 0,
+    includeTaskRuns: true,
     nameDirectory,
   });
-  if (facts.size === 0) return envelope;
   // A decision writes the new Issue status to Multica before the control loop
   // syncs the state branch. Overriding with the live status clears signed gates
   // and stale stuck items on the next refresh instead of showing old state.
@@ -102,6 +100,10 @@ async function withLiveIssueFacts(
   for (const item of signoffs) {
     const status = facts.get(item.issue_id)?.status;
     if (status && status !== item.status_key) overrides[item.issue_id] = status;
+  }
+  for (const item of escalations) {
+    const status = facts.get(item.issue_id)?.status;
+    if (status && status !== item.station_key) overrides[item.issue_id] = status;
   }
   for (const item of stuck) {
     const status = facts.get(item.issue_id)?.status;
@@ -112,12 +114,23 @@ async function withLiveIssueFacts(
     const refreshed = await reload(overrides);
     if (refreshed.available) current = refreshed;
   }
-  const requirements = new Map<string, InboxRequirements>();
-  for (const [issueId, fact] of facts) {
-    if (fact.requirements) requirements.set(issueId, fact.requirements);
+  // Items without any returned fact still surface an explicit read failure
+  // instead of pretending there is no run history.
+  const degraded = new Map<string, InboxIssueFact>(facts);
+  const currentInbox = current.snapshot.inbox;
+  const currentItems = [
+    ...currentInbox.waiting_signoffs,
+    ...currentInbox.escalations,
+    ...(currentInbox.stuck ?? []),
+  ];
+  for (const item of currentItems) {
+    if (degraded.has(item.issue_id)) continue;
+    degraded.set(item.issue_id, {
+      status: "",
+      facts_status: { task_runs: "failed", comments: "failed" },
+    });
   }
-  const withSignoffs = attachInboxRequirements(current, requirements);
-  return attachStuckIssueFacts(withSignoffs, facts);
+  return attachInboxFacts(current, degraded);
 }
 
 export async function GET(request: Request): Promise<Response> {

@@ -14,15 +14,20 @@ import {
   evidenceReviewInfo,
   evidenceVerificationSummary,
   formatAssignee,
+  gateConditionFixHint,
   gateConditionState,
   inboxArtifacts,
   inboxChangedFiles,
+  inboxGateConditionLabel,
+  inboxLastStop,
+  inboxRunSummary,
+  inboxTaskRuns,
   isDesignGate,
   nodeAcceptanceRefs,
   recommendStuckAction,
   signoffReviewState,
 } from "./inbox-model";
-import type { EvidenceDetail, InboxEscalation, InboxSignoff, InboxStuck } from "./model";
+import type { ConsoleSnapshot, EvidenceDetail, InboxEscalation, InboxSignoff, InboxStuck } from "./model";
 import { gateCheckDetailText } from "./model";
 
 function evidence(overrides: Partial<EvidenceDetail>): EvidenceDetail {
@@ -497,5 +502,131 @@ describe("recommendStuckAction", () => {
       code: "only_option",
     });
     expect(recommendStuckAction(stuck({ can_redispatch: false, can_takeover: false, can_terminate: false }))).toBeNull();
+  });
+});
+
+describe("inbox run process and last stop facts", () => {
+  const snapshot = {
+    workflow: {
+      stations: [
+        { status_key: "flow_review", name: "人工审核" },
+        { status_key: "flow_design", name: "方案设计" },
+      ],
+    },
+    nodes: [],
+  } as unknown as ConsoleSnapshot;
+
+  const runs = [
+    {
+      id: "run-1",
+      status: "failed",
+      attempt: 1,
+      max_attempts: 3,
+      error: "HTTP 429",
+      at: "2026-12-20T10:00:00Z",
+      started_at: "2026-12-20T09:55:00Z",
+      completed_at: "2026-12-20T10:00:00Z",
+      duration_seconds: 300,
+      output: "第一次输出",
+      agent_name: "FlowDeveloper",
+    },
+    {
+      id: "run-2",
+      status: "completed",
+      attempt: 2,
+      max_attempts: 3,
+      error: null,
+      at: "2026-12-20T10:30:00Z",
+      started_at: "2026-12-20T10:25:00Z",
+      completed_at: "2026-12-20T10:30:00Z",
+      duration_seconds: 300,
+      output: "最新一次输出",
+      agent_name: "FlowDeveloper",
+    },
+  ];
+
+  it("sorts recent task runs newest first and distinguishes failed from empty facts", () => {
+    const view = inboxTaskRuns(signoff({ task_runs: runs, facts_status: { task_runs: "ok", comments: "ok" } }));
+    expect(view.state).toBe("ok");
+    expect(view.runs.map((run) => run.id)).toEqual(["run-2", "run-1"]);
+
+    expect(inboxTaskRuns(signoff({ facts_status: { task_runs: "failed", comments: "ok" } })).state).toBe("failed");
+    expect(inboxTaskRuns(signoff()).state).toBe("empty");
+    expect(inboxTaskRuns(signoff({ facts_status: { task_runs: "skipped", comments: "ok" } })).state).toBe("empty");
+  });
+
+  it("builds a plain-language last-stop conclusion for sign-offs, escalations and stuck items", () => {
+    const signOff = signoff({
+      conditions: [
+        { id: "schema", label: "材料格式", detail: "ok", checked: true },
+        { id: "independent_review", label: "独立评审", detail: "reject", checked: false },
+      ],
+      task_runs: runs,
+      latest_task_run: runs[1]!,
+      latest_comment: {
+        author_type: "agent",
+        author_name: "FlowDeveloper",
+        excerpt: "实现完成，等待确认",
+        at: "2026-12-20T10:31:00Z",
+      },
+      facts_status: { task_runs: "ok", comments: "ok" },
+    });
+    const stop = inboxLastStop(signOff, snapshot);
+    expect(stop.stationLabel).toBe("人工审核");
+    expect(stop.reasonText).toContain("1 项未通过");
+    expect(stop.latestRunStatusLabel).toBe("已完成");
+    expect(stop.latestRunAttemptText).toBe("第 2/3 次");
+    expect(stop.latestRunError).toBe("");
+    expect(stop.latestRunOutput).toBe("最新一次输出");
+    expect(stop.latestRunDurationText).toBe("耗时 5m");
+    expect(stop.commentState).toBe("ok");
+    expect(stop.latestCommentAuthor).toBe("FlowDeveloper");
+
+    const escalated = escalation({ max_retries: 2, station_key: "flow_review" });
+    expect(inboxLastStop(escalated, snapshot).stationLabel).toBe("人工审核");
+    expect(inboxLastStop(escalated, snapshot).reasonText).toContain("重试上限 2 次");
+
+    const stuckStop = inboxLastStop(
+      stuck({
+        station_name: "方案设计",
+        kind: "evidence_pending",
+        latest_task_run: { ...runs[0]!, error: null, failure_reason: "退出码 1" },
+      }),
+      snapshot,
+    );
+    expect(stuckStop.stationLabel).toBe("方案设计");
+    expect(stuckStop.reasonText).toBe("证据已到但控制循环未处理");
+    expect(stuckStop.latestRunError).toBe("退出码 1");
+  });
+
+  it("reports explicit read failures and missing comments instead of inventing facts", () => {
+    const failed = inboxLastStop(
+      signoff({ facts_status: { task_runs: "failed", comments: "failed" } }),
+      snapshot,
+    );
+    expect(failed.taskRunsState).toBe("failed");
+    expect(failed.latestRun).toBeNull();
+    expect(failed.commentState).toBe("failed");
+
+    const empty = inboxLastStop(signoff({ facts_status: { task_runs: "ok", comments: "ok" }, latest_comment: null }), snapshot);
+    expect(empty.taskRunsState).toBe("empty");
+    expect(empty.commentState).toBe("empty");
+  });
+
+  it("summarizes the latest run and gives plain-language fix hints for failed gate checks", () => {
+    const summary = inboxRunSummary(signoff({ latest_task_run: runs[1]! }));
+    expect(summary).toMatchObject({
+      hasRun: true,
+      agentLabel: "FlowDeveloper",
+      attemptText: "第 2/3 次",
+      statusLabel: "已完成",
+      durationText: "耗时 5m",
+    });
+    expect(inboxRunSummary(signoff()).hasRun).toBe(false);
+
+    expect(gateConditionFixHint({ id: "schema", label: "材料格式", detail: "", checked: false })).toContain("证据记录");
+    expect(gateConditionFixHint({ id: "unknown_rule", label: "", detail: "", checked: false })).toBeTruthy();
+    expect(inboxGateConditionLabel({ id: "schema", label: "schema", detail: "", checked: true })).toBe("材料格式");
+    expect(inboxGateConditionLabel({ id: "schema", label: "材料格式", detail: "", checked: true })).toBe("材料格式");
   });
 });
