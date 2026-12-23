@@ -1331,6 +1331,20 @@ export function InboxPage() {
               {t(($) => $.detail.open_doc)}
             </Button>
           )}
+        {detailItem.type === "mentioned" && detailItem.details?.feedback_ref && (
+          <Button
+            size="sm"
+            variant="outline"
+            render={
+              <AppLink
+                href={`${wsPaths.feedback()}?ref=${encodeURIComponent(detailItem.details.feedback_ref)}`}
+              />
+            }
+            nativeButton={false}
+          >
+            {t(($) => $.detail.open_feedback)}
+          </Button>
+        )}
         {detailItem.type === "project_owner_joined" && detailItem.details?.project_id && (
           <Button
             size="sm"

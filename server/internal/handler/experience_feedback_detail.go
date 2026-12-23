@@ -702,6 +702,7 @@ func (h *Handler) CreateExperienceFeedbackComment(w http.ResponseWriter, r *http
 	}
 	view.AuthorName = h.fillExperienceFeedbackActorName(r, actor.Type, parseUUID(actor.ID))
 	h.publishExperienceFeedbackChange(workspaceID, row.WorkspaceID, row.SourceWorkspaceID)
+	h.notifyExperienceFeedbackMentioned(r.Context(), wsUUID, row, actor.Type, actor.ID, uuidToString(created.ID), created.Content)
 	writeJSON(w, http.StatusCreated, view)
 }
 
@@ -960,14 +961,16 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 	}
 	// The event payload is not shown to anyone, so a note (why a fix did not
 	// work, why the feedback was declined) also becomes a comment by the actor.
+	var noteComment db.ExperienceFeedbackComment
 	if req.Note != "" {
-		if _, err := qtx.CreateExperienceFeedbackComment(r.Context(), db.CreateExperienceFeedbackCommentParams{
+		noteComment, err = qtx.CreateExperienceFeedbackComment(r.Context(), db.CreateExperienceFeedbackCommentParams{
 			WorkspaceID: storageWS,
 			FeedbackID:  row.ID,
 			AuthorType:  actor.Type,
 			AuthorID:    parseUUID(actor.ID),
 			Content:     req.Note,
-		}); err != nil {
+		})
+		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to update feedback")
 			return
 		}
@@ -979,6 +982,9 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 	}
 
 	h.publishExperienceFeedbackChange(workspaceID, storageWS, row.SourceWorkspaceID)
+	if req.Note != "" {
+		h.notifyExperienceFeedbackMentioned(r.Context(), wsUUID, row, actor.Type, actor.ID, uuidToString(noteComment.ID), noteComment.Content)
+	}
 	item := h.experienceFeedbackItems(r, acc, []db.ExperienceFeedback{updated})[0]
 	writeJSON(w, http.StatusOK, item)
 }

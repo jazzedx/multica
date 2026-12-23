@@ -149,6 +149,7 @@ export interface EditorExtensionsOptions {
   getMentionContextItems?: () => MentionItem[];
   mentionHideGuests?: boolean;
   mentionHideSquads?: boolean;
+  mentionMembersOnly?: boolean;
   /** When true, attach the `/` picker. Default false. Requires `slashCommandMode`. */
   enableSlashCommands?: boolean;
   /**
@@ -266,12 +267,12 @@ export function createEditorExtensions(
       ...(options.disableMentions
         ? { suggestion: { allow: () => false } }
         : options.queryClient
-          ? { suggestion: createMentionSuggestion(options.queryClient, { mode: options.mentionMode, getContextItems: options.getMentionContextItems, hideGuests: options.mentionHideGuests, hideSquads: options.mentionHideSquads }) }
+          ? { suggestion: createMentionSuggestion(options.queryClient, { mode: options.mentionMode, getContextItems: options.getMentionContextItems, hideGuests: options.mentionHideGuests, hideSquads: options.mentionHideSquads, membersOnly: options.mentionMembersOnly }) }
           : {}),
     }),
     // `#` Issue quick mention — uses the same trigger-arming & local index
     // pipeline as `@`, while yielding cleanly to `# ` / `##` Markdown headings.
-    ...(!options.disableMentions && options.queryClient
+    ...(!options.disableMentions && options.queryClient && !options.mentionMembersOnly
       ? [createIssueHashMentionExtension(options.queryClient)]
       : []),
     // Linear-style bare identifier → issue mention. Attached only when a

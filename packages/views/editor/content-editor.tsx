@@ -233,6 +233,8 @@ interface ContentEditorBaseProps {
   mentionHideGuests?: boolean;
   /** Leave squads out of the @ list, for places a squad cannot be asked (doc discussions). */
   mentionHideSquads?: boolean;
+  /** Offer people only in the @ list (feedback comments). */
+  mentionMembersOnly?: boolean;
   /** Enable the `/` menu. Defaults false. Requires `slashCommandMode`. */
   enableSlashCommands?: boolean;
   /**
@@ -457,6 +459,7 @@ const ContentEditor = forwardRef<ContentEditorRef, ContentEditorProps>(
       mentionContextItems,
       mentionHideGuests = false,
       mentionHideSquads = false,
+      mentionMembersOnly = false,
       enableSlashCommands = false,
       slashCommandMode,
       disableSkills = false,
@@ -699,6 +702,7 @@ const ContentEditor = forwardRef<ContentEditorRef, ContentEditorProps>(
         getMentionContextItems: () => mentionContextItemsRef.current,
         mentionHideGuests,
         mentionHideSquads,
+        mentionMembersOnly,
         enableSlashCommands,
         slashCommandMode,
         disableSkills,

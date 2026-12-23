@@ -104,6 +104,7 @@
     "archive": "Archiver",
     "unarchive": "Désarchiver",
     "open_doc": "Ouvrir le document",
+    "open_feedback": "Ouvrir le retour",
     "autopilot_quota_upgrade_action": "Changer de forfait",
     "autopilot_quota_addon_action": "Acheter des exécutions",
     "autopilot_quota_portal_action": "Gérer la facturation",

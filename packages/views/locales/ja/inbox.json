@@ -102,6 +102,7 @@
     "archive": "アーカイブ",
     "unarchive": "アーカイブ解除",
     "open_doc": "ドキュメントを開く",
+    "open_feedback": "フィードバックを開く",
     "autopilot_quota_upgrade_action": "アップグレード",
     "autopilot_quota_addon_action": "実行回数を追加購入",
     "autopilot_quota_portal_action": "請求を管理",
