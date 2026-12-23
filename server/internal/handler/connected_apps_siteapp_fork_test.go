@@ -394,6 +394,53 @@ func TestSiteAppConnectUsesSavedPersonalAccount(t *testing.T) {
 		t.Fatalf("saved username %q, want domain-user", savedUser)
 	}
 
+	// The directory accepts a short login for the wiki. The saved account
+	// must still work unchanged for apps that expect the full address.
+	_, domain, ok := strings.Cut(connectedapps.SiteAppDefaultSite("confluence"), "https://wiki.")
+	if !ok || domain == "" {
+		t.Fatal("expected the configured wiki host")
+	}
+	address := "domain-user@" + strings.ToUpper(domain)
+	if err := f.h.PoissonAccounts.Set(t.Context(), testUserID, address, "domain-pw"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		slug string
+		body map[string]any
+		want string
+	}{
+		{"confluence", map[string]any{"use_personal_account": true, "username": "ignored"}, "domain-user"},
+		{"sonarqube", map[string]any{"use_personal_account": true}, address},
+		{"confluence", map[string]any{"username": address, "password": "domain-pw"}, address},
+	} {
+		mu.Lock()
+		calls = nil
+		mu.Unlock()
+		w := f.connectSite(t, tc.slug, tc.body)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s connect: %d", tc.slug, w.Code)
+		}
+		mu.Lock()
+		correct := len(calls) == 1 && calls[0].username == tc.want && calls[0].secret == "domain-pw"
+		mu.Unlock()
+		if !correct {
+			t.Errorf("%s did not receive the expected login exactly once", tc.slug)
+		}
+		dbfx.QueryRow(t, `SELECT username FROM site_app_connection WHERE workspace_id = $1 AND owner_id = $2 AND app_slug = $3 AND status = 'active'`, testWorkspaceID, testUserID, tc.slug).Scan(&savedUser)
+		if savedUser != tc.want {
+			t.Errorf("%s saved a different login from the one expected for tool calls", tc.slug)
+		}
+		if tc.slug == "confluence" && tc.body["use_personal_account"] == true {
+			// Reopening the dialog compares this login with the connected one.
+			info := httptest.NewRecorder()
+			f.h.GetSiteAppInfo(info, withURLParam(infoReq, "slug", tc.slug))
+			if info.Code != http.StatusOK || json.Unmarshal(info.Body.Bytes(), &payload) != nil ||
+				!payload.PersonalAccount.Configured || payload.PersonalAccount.Username != savedUser {
+				t.Error("the wiki dialog no longer recognizes the saved account")
+			}
+		}
+	}
+
 	if err := f.h.PoissonAccounts.Delete(t.Context(), testUserID); err != nil {
 		t.Fatal(err)
 	}

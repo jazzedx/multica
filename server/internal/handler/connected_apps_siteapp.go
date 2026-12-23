@@ -72,7 +72,7 @@ func (h *Handler) GetSiteAppInfo(w http.ResponseWriter, r *http.Request) {
 	personalAccount := map[string]any{"configured": false}
 	if h.PoissonAccounts != nil {
 		if username, _, err := h.PoissonAccounts.Get(r.Context(), uuidToString(member.UserID)); err == nil {
-			personalAccount = map[string]any{"configured": true, "username": username}
+			personalAccount = map[string]any{"configured": true, "username": connectedapps.SiteAppPersonalLogin(slug, username)}
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -128,7 +128,7 @@ func (h *Handler) ConnectSiteApp(w http.ResponseWriter, r *http.Request) {
 			writeErrorCode(w, http.StatusServiceUnavailable, "personal_account_unavailable", "personal account is unavailable")
 			return
 		}
-		req.Username, req.Password = username, password
+		req.Username, req.Password = connectedapps.SiteAppPersonalLogin(slug, username), password
 	}
 	var relayID pgtype.UUID
 	if req.UseRelay {
