@@ -1373,7 +1373,8 @@
       "tooltip_title": "Опубликовано через внешний MCP",
       "tooltip_client": "Клиент: {{client}}",
       "tooltip_view_log": "Открыть журнал MCP"
-    }
+    },
+    "sidebar_title": "Комментарий"
   },
   "reply": {
     "recipients_changed": "Адресат ответа изменился. Проверьте получателей перед повторной отправкой.",
@@ -1404,7 +1405,8 @@
       "note_placeholder": "Добавить комментарий…",
       "count_few": "{{count}} аннотации",
       "count_many": "{{count}} аннотаций"
-    }
+    },
+    "agent_placeholder": "Ответить агенту..."
   },
   "agent_activity": {
     "hover_header_one": "{{count}} агент работает",

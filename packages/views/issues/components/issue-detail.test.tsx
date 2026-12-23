@@ -1897,6 +1897,31 @@ describe("IssueDetail (shared)", () => {
     expect(container.querySelector(".sticky.bottom-0")).not.toBeNull();
   });
 
+  it("docks the latest agent conversation composer at the bottom and moves commenting to the sidebar", async () => {
+    const taskId = "7d5b3e2d-8a0c-4f3b-8d2e-23456789abcd";
+    const task: AgentTask = {
+      id: taskId, agent_id: "agent-1", runtime_id: "runtime-1", issue_id: "issue-1",
+      status: "completed", priority: 0, created_at: "2026-01-17T00:00:00Z",
+      started_at: "2026-01-17T00:00:00Z", dispatched_at: "2026-01-17T00:00:00Z",
+      completed_at: "2026-01-17T00:01:00Z", result: null, error: null,
+      trigger_comment_id: "comment-1", delivered_comment_ids: [],
+    };
+    const root = mockTimeline[0]!;
+    const agentReply: TimelineEntry = {
+      ...mockTimeline[1]!, id: "agent-reply", parent_id: root.id, source_task_id: taskId,
+    };
+    mockApiObj.listTimeline.mockResolvedValue([root, agentReply]);
+    mockApiObj.listTasksByIssue.mockResolvedValue([task]);
+
+    const { container } = renderIssueDetail();
+
+    await screen.findByText(agentReply.content!);
+    await waitFor(() => expect(container.querySelector("[data-agent-reply-composer]")).not.toBeNull());
+    expect(await screen.findByPlaceholderText("Reply to the agent...")).toBeInTheDocument();
+    expect(container.querySelector("[data-sidebar-comment-composer]")).not.toBeNull();
+    expect(screen.queryByTestId("reply-composer-shell")).toBeNull();
+  });
+
   it("lets the composer ride the end of the timeline on mobile", async () => {
     // A pinned composer on a phone sits on the chat launcher's corner at every
     // scroll position, and the part it covers is its own send button.

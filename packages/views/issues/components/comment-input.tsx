@@ -13,7 +13,7 @@ import { contentReferencesAttachment, type AgentTask, type Attachment } from "@m
 import { useShortcut } from "@multica/core/shortcuts";
 import { ShortcutKeycaps } from "../../common/shortcut-keycaps";
 import { useCommentDraftFlush } from "../hooks/use-comment-draft-flush";
-import { useCommentDraftStore } from "@multica/core/issues/stores";
+import { useCommentDraftStore, type CommentDraftKey } from "@multica/core/issues/stores";
 import { usePendingCommentsStore } from "@multica/core/issues/stores/pending-comments-store";
 import { composeAnnotatedReply, hasReplyIntent } from "@multica/core/drafts/reply-annotation";
 import { annotationsWithPending, type AnnotationComposerSlot } from "./annotation-composer";
@@ -38,7 +38,7 @@ import { useStopRunsBeforeSend } from "./use-stop-runs-before-send";
 import { useCommentUploads } from "./use-comment-uploads";
 import { useQuickActionMenu } from "../hooks/use-quick-action-menu";
 import { useStickyComposer } from "../hooks/use-sticky-composer";
-import { registerComposerFocus } from "./composer-focus";
+import { registerComposerFocus, registerReplyComposerFocus } from "./composer-focus";
 
 interface CommentInputProps {
   issueId: string;
@@ -66,6 +66,15 @@ interface CommentInputProps {
   onOptimisticSend?: () => void;
   onEditAnnotation?: (id: string) => boolean;
   annotationComposer?: AnnotationComposerSlot;
+  /** Override the draft slot (e.g. a thread reply docked at the bottom). */
+  draftKey?: CommentDraftKey;
+  placeholder?: string;
+  /** Mount the editor expanded and focus it once ready (agent conversation dock). */
+  autoFocus?: boolean;
+  /** Give the composer a multi-line resting height so it reads as the primary input. */
+  prominent?: boolean;
+  /** Which running turns take a reply by default; defaults to top-level rules. */
+  steerByDefault?: (task: AgentTask) => boolean;
 }
 
 // A top-level comment belongs to no thread, so it takes a running turn by
@@ -82,6 +91,11 @@ function CommentInput({
   onOptimisticSend,
   onEditAnnotation,
   annotationComposer,
+  draftKey: draftKeyOverride,
+  placeholder: placeholderOverride,
+  autoFocus = false,
+  prominent = false,
+  steerByDefault: steerByDefaultOverride,
 }: CommentInputProps) {
   const { t } = useT("issues");
   const { t: tEditor } = useT("editor");
@@ -89,13 +103,13 @@ function CommentInput({
   const editorRef = useRef<ContentEditorRef>(null);
   // A guest (MUL-9420) comments and mentions people, nothing that runs agents.
   const guest = useIsGuest(useCurrentWorkspace()?.id);
-  const placeholder = guest ? t(($) => $.comment.guest_placeholder) : t(($) => $.comment.leave_comment_placeholder);
+  const placeholder = placeholderOverride ?? (guest ? t(($) => $.comment.guest_placeholder) : t(($) => $.comment.leave_comment_placeholder));
   // Sending mid-upload would strip the pending image's blob URL out of the
   // markdown and bind no attachment id — the comment posts without the file.
   const uploadGate = useUploadGate(editorRef);
   // Subscribe to the persisted draft so text written into it from outside
   // this composer shows up even while it is mounted.
-  const draftKey = `new:${issueId}` as const;
+  const draftKey: CommentDraftKey = draftKeyOverride ?? (`new:${issueId}` as const);
   const [initialDraft] = useState(() =>
     useCommentDraftStore.getState().getDraft(draftKey),
   );
@@ -122,8 +136,8 @@ function CommentInput({
     issueId,
     agents: triggerPreview.agents,
     allowSteer: true,
-    steerByDefault: steerTopLevelByDefault,
-    resetKey: issueId,
+    steerByDefault: steerByDefaultOverride ?? steerTopLevelByDefault,
+    resetKey: draftKey,
   });
   const stopRunsBeforeSend = useStopRunsBeforeSend(issueId);
 
@@ -133,13 +147,25 @@ function CommentInput({
   // visible and editable, exactly like the pre-lazy behavior.
   const lazy = useLazyEditor({
     initialActive:
+      autoFocus ||
       !!initialDraft?.trim() ||
       useCommentDraftStore.getState().getUploads(draftKey).length > 0,
     editorRef,
   });
   const activateRef = useRef(lazy.activate);
   activateRef.current = lazy.activate;
-  useEffect(() => registerComposerFocus(issueId, () => activateRef.current()), [issueId]);
+  useEffect(() => {
+    // A thread composer docked outside ReplyInput still participates in the
+    // reply-focus registry so failed-send recovery lands in this instance.
+    if (draftKey.startsWith("reply:")) {
+      return registerReplyComposerFocus(draftKey, () => activateRef.current());
+    }
+    return registerComposerFocus(issueId, () => activateRef.current());
+  }, [draftKey, issueId]);
+  useEffect(() => {
+    if (!autoFocus || !lazy.ready) return;
+    editorRef.current?.focus();
+  }, [autoFocus, lazy.ready]);
   // Inactive shells must not mount query observers or duplicate cold reads.
   const quickActionMenu = useQuickActionMenu(issueId, { enabled: lazy.active, triggerPreview, previewContent });
   const { isDragOver, dropZoneProps } = useFileDropZone({
@@ -341,7 +367,8 @@ function CommentInput({
       {lazy.active && (
       <div
         className={cn(
-          "flex-1 min-h-0 overflow-y-auto px-3 py-2",
+          "flex-1 overflow-y-auto px-3 py-2",
+          prominent ? "min-h-20" : "min-h-0",
           // Pinned to the viewport bottom the composer grows upward; cap it
           // so a long draft can't swallow the whole timeline (the editor
           // area scrolls internally instead).
@@ -387,7 +414,7 @@ function CommentInput({
           role="button"
           tabIndex={0}
           aria-label={placeholder}
-          className="flex-1 min-h-0 cursor-text px-3 py-2"
+          className={cn("flex-1 cursor-text px-3 py-2", prominent ? "min-h-20" : "min-h-0")}
           onClick={() => lazy.activate()}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {

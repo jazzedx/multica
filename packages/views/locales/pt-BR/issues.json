@@ -1316,7 +1316,8 @@
       "tooltip_title": "Publicado via MCP externo",
       "tooltip_client": "Cliente: {{client}}",
       "tooltip_view_log": "Ver log MCP"
-    }
+    },
+    "sidebar_title": "Comentário"
   },
   "reply": {
     "recipients_changed": "O destino da resposta mudou. Revise os destinatários antes de enviar novamente.",
@@ -1345,7 +1346,8 @@
       "source_label": "Comentário de {{name}}",
       "edit": "Editar anotação {{number}}",
       "note_placeholder": "Adicionar um comentário..."
-    }
+    },
+    "agent_placeholder": "Responder ao agente..."
   },
   "agent_activity": {
     "hover_header_one": "{{count}} agente ativo",

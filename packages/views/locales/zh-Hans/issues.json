@@ -1287,7 +1287,8 @@
       "tooltip_title": "通过外部 MCP 写入",
       "tooltip_client": "客户端：{{client}}",
       "tooltip_view_log": "查看对应 MCP 日志"
-    }
+    },
+    "sidebar_title": "评论"
   },
   "reply": {
     "recipients_changed": "回复目标已变更。重新发送前请先确认接收方。",
@@ -1315,7 +1316,8 @@
       "source_label": "{{name}} 的评论",
       "edit": "编辑批注 {{number}}",
       "note_placeholder": "添加意见..."
-    }
+    },
+    "agent_placeholder": "回复智能体..."
   },
   "agent_activity": {
     "hover_header_other": "{{count}} 个智能体工作中",

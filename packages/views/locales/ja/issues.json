@@ -1287,7 +1287,8 @@
       "tooltip_title": "外部 MCP 経由で投稿",
       "tooltip_client": "クライアント: {{client}}",
       "tooltip_view_log": "MCP ログを表示"
-    }
+    },
+    "sidebar_title": "コメント"
   },
   "reply": {
     "recipients_changed": "返信先が変更されました。送信先を確認してから、もう一度送信してください。",
@@ -1315,7 +1316,8 @@
       "source_label": "{{name}} のコメント",
       "edit": "注釈 {{number}} を編集",
       "note_placeholder": "コメントを追加…"
-    }
+    },
+    "agent_placeholder": "エージェントに返信..."
   },
   "agent_activity": {
     "hover_header_other": "作業中のエージェント {{count}} 件",

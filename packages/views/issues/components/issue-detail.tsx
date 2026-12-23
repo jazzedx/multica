@@ -3651,6 +3651,23 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     [resolvedIssueId, resolvedIssueIdentifier],
   );
 
+  // The agent conversation is the primary action on a task page. Dock its
+  // composer at the bottom (where the less-used comment box used to sit) and
+  // move top-level commenting into the right sidebar on desktop. Multiple
+  // threads still keep their own inline reply boxes; only the latest agent
+  // thread takes the dock, so there is never more than one primary input.
+  const dockedAgentThread = useMemo(() => {
+    if (isPeek || isMobile) return null;
+    let latest: { rootId: string; runs: readonly CommentRun[]; at: number } | null = null;
+    for (const [rootId, runs] of commentRuns) {
+      if (runs.length === 0) continue;
+      if (!normalizedTimeline.some((entry) => entry.id === rootId && entry.type === "comment")) continue;
+      const at = runs.reduce((max, run) => Math.max(max, Date.parse(run.task.created_at) || 0), 0);
+      if (!latest || at > latest.at) latest = { rootId, runs, at };
+    }
+    return latest;
+  }, [commentRuns, isMobile, isPeek, normalizedTimeline]);
+
   if (issueReadState.loadFailed) {
     return (
       <IssueLoadError
@@ -4078,6 +4095,27 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     metadata: <MetadataSection metadata={issue.metadata ?? {}} />,
   };
 
+  const sidebarCommentComposer = dockedAgentThread && !guest ? (
+    <div data-sidebar-comment-composer="" className="mt-4 border-t border-border px-1 pt-3">
+      <div className="mb-2 px-2 text-label font-medium text-muted-foreground">
+        {t(($) => $.comment.sidebar_title)}
+      </div>
+      <CommentInput
+        key={`sidebar-comment:${id}`}
+        issueId={id}
+        onSubmit={submitComment}
+        optimistic
+        onOptimisticSend={() => {
+          const latest = usePendingCommentsStore.getState().byIssue[id]?.at(-1);
+          if (latest) scrollToTimelineBottom(latest.clientId);
+        }}
+        annotationComposer={descriptionAnnotations.composer}
+        onAccepted={handleOptimisticCommentAccepted}
+        onEditAnnotation={(annotationId) => descriptionAnnotations.editAnnotation(annotationId, true)}
+      />
+    </div>
+  ) : null;
+
   const sidebarContent = landingChromeHeld && (!desktopPage || !sidebarOpen) ? (
     <IssueSidebarSkeletonRows className="p-2" />
   ) : (
@@ -4090,7 +4128,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
             : (section !== "pull_requests" || githubSettings.prSidebar) && (section !== "plugins" || pluginsEnabled),
       )}
       addRow={<IssueSidebarAddRow items={sidebarAddables.filter((item) => item !== sidebarReveal)} onPick={setSidebarReveal} issue={issue} />}
-      footer={guest ? undefined : <><IssueLinkedFeedback issueId={issue.id} /><IssueSidebarFooter issue={issue} /></>}
+      footer={guest ? undefined : <>{sidebarCommentComposer}<IssueLinkedFeedback issueId={issue.id} /><IssueSidebarFooter issue={issue} /></>}
     />
   );
 
@@ -4138,6 +4176,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
             runs: commentRuns.get(reply.id) ?? EMPTY_COMMENT_RUNS,
             earlierLogs: earlierLogs.get(reply.id),
             enteringRunIds: enteringRunIdsByThread.get(reply.id),
+            hideReplyComposer: dockedAgentThread?.rootId === reply.id,
           } : undefined} />}
       </div>;
     }
@@ -4187,6 +4226,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
             onResolvedExpandChange={toggleResolvedExpand}
             highlightedCommentId={highlightedId}
             deepLinkTargetId={threadContainsComment(item.id, cardReplies, highlightTargetId) ? highlightTargetId : undefined}
+            hideReplyComposer={dockedAgentThread?.rootId === item.id}
             unreadHighlight={unreadHighlight}
             unreadDividerBeforeId={unreadDividerBeforeId}
             unreadDividerCount={unreadDividerCount}
@@ -5404,7 +5444,27 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                 className="pointer-events-none relative z-20 mb-2 px-4"
               />
             )}
-            {(desktopPage || !landingChromeHeld) && (
+            {(desktopPage || !landingChromeHeld) && (dockedAgentThread ? (
+              <div data-agent-reply-composer="" className="contents">
+                <CommentInput
+                  key={`agent-reply:${id}:${dockedAgentThread.rootId}`}
+                  issueId={id}
+                  draftKey={`reply:${id}:${dockedAgentThread.rootId}`}
+                  placeholder={t(($) => $.reply.agent_placeholder)}
+                  onSubmit={(content, attachmentIds, suppressAgentIds, steerTaskIds, attachments) =>
+                    submitReply(dockedAgentThread.rootId, content, attachmentIds, suppressAgentIds, steerTaskIds, attachments)}
+                  optimistic
+                  autoFocus={!highlightCommentId}
+                  prominent
+                  steerByDefault={(task) => dockedAgentThread.runs.some((run) => run.task.id === task.id)}
+                  onOptimisticSend={() => {
+                    const latest = usePendingCommentsStore.getState().byIssue[id]?.at(-1);
+                    if (latest) scrollToTimelineBottom(latest.clientId);
+                  }}
+                  onAccepted={handleOptimisticCommentAccepted}
+                />
+              </div>
+            ) : (
               <CommentInput
                 key={id}
                 issueId={id}
@@ -5418,7 +5478,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                 onAccepted={handleOptimisticCommentAccepted}
                 onEditAnnotation={(annotationId) => descriptionAnnotations.editAnnotation(annotationId, true)}
               />
-            )}
+            ))}
           </div>
         </div>
         </div>

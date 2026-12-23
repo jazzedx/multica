@@ -1287,7 +1287,8 @@
       "tooltip_title": "透過外部 MCP 寫入",
       "tooltip_client": "用戶端：{{client}}",
       "tooltip_view_log": "檢視對應 MCP 日誌"
-    }
+    },
+    "sidebar_title": "評論"
   },
   "reply": {
     "recipients_changed": "回覆目標已變更。請重新確認收件者後再傳送。",
@@ -1315,7 +1316,8 @@
       "source_label": "{{name}} 的評論",
       "edit": "編輯批註 {{number}}",
       "note_placeholder": "新增意見..."
-    }
+    },
+    "agent_placeholder": "回覆智慧體..."
   },
   "agent_activity": {
     "hover_header_other": "{{count}} 個 AI 代理工作中",

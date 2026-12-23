@@ -1316,7 +1316,8 @@
       "tooltip_title": "Posted via external MCP",
       "tooltip_client": "Client: {{client}}",
       "tooltip_view_log": "View MCP log"
-    }
+    },
+    "sidebar_title": "Comment"
   },
   "reply": {
     "recipients_changed": "Reply target changed. Review the recipients before sending again.",
@@ -1345,7 +1346,8 @@
       "source_label": "Comment by {{name}}",
       "edit": "Edit annotation {{number}}",
       "note_placeholder": "Add a comment..."
-    }
+    },
+    "agent_placeholder": "Reply to the agent..."
   },
   "agent_activity": {
     "hover_header_one": "{{count}} active agent",
