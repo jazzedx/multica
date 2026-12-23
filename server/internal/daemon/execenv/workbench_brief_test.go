@@ -1,6 +1,7 @@
 package execenv
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -50,5 +51,41 @@ func TestWorkbenchAssistantTaskKind(t *testing.T) {
 		if strings.Contains(out, unwanted) {
 			t.Errorf("workbench brief must not contain issue-only guidance %q\n---\n%s", unwanted, out)
 		}
+	}
+}
+
+// TestWorkbenchAssistantBriefMentionsAttachedProjectResources pins that a
+// research workbench task carrying project resources lets the agent read them
+// read-only as evidence, while keeping the one-shot text-only delivery rules.
+func TestWorkbenchAssistantBriefMentionsAttachedProjectResources(t *testing.T) {
+	t.Parallel()
+	ctx := TaskContextForEnv{
+		WorkbenchAssistantPrompt: "只输出 JSON",
+		AgentName:                "Mika",
+		AgentID:                  "agent-1",
+		ProjectResources: []ProjectResourceForEnv{{
+			ID:           "r-1",
+			ResourceType: "github_repo",
+			ResourceRef:  json.RawMessage(`{"url":"https://github.com/acme/app.git","ref":"main"}`),
+		}},
+	}
+
+	if got := classifyTask(ctx); got != kindWorkbench {
+		t.Fatalf("classifyTask = %d, want kindWorkbench", got)
+	}
+	out := buildMetaSkillContent("claude", ctx)
+	for _, want := range []string{
+		"Project resources are attached read-only",
+		"multica repo checkout",
+		"available read-only as evidence",
+		"repository-relative path",
+		"## Project Context",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("workbench brief with project resources missing %q\n---\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "do not attach files or mention local paths") {
+		t.Errorf("workbench brief with project resources still forbids mentioning local paths\n---\n%s", out)
 	}
 }

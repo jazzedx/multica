@@ -261,6 +261,10 @@ func (e Endpoint) Reply(w http.ResponseWriter, r *http.Request, actor Actor) {
 		e.replySpecDraft(w, r, request, actor, agents)
 		return
 	}
+	if request.Intent == IntentImportResources {
+		e.submitImportResources(w, r, request, actor, agents)
+		return
+	}
 	switch request.Intent {
 	case IntentGapQuestions:
 		e.submitGapQuestions(w, r, request, actor, agents, ModeGapExplicit)
@@ -432,13 +436,16 @@ func decodeRequest(w http.ResponseWriter, r *http.Request) (Request, bool) {
 	switch request.Intent {
 	case "", "question":
 		request.Intent = IntentQuestion
-	case IntentGapQuestions, IntentExtractDrafts, IntentAuto, IntentSpecDraft:
+	case IntentGapQuestions, IntentExtractDrafts, IntentAuto, IntentSpecDraft, IntentImportResources:
 	default:
 		writeError(w, http.StatusBadRequest, "unknown intent")
 		return Request{}, false
 	}
 	if request.Intent == IntentSpecDraft {
 		return decodeSpecRequest(w, request)
+	}
+	if request.Intent == IntentImportResources {
+		return decodeProjectIntentRequest(w, request, request.Intent)
 	}
 	if request.Context != nil {
 		request.Context.Scope = strings.TrimSpace(request.Context.Scope)

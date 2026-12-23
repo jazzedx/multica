@@ -27,6 +27,7 @@ import {
   CircleDashed,
   Clock,
   FileText,
+  FolderGit,
   Info,
   LayoutGrid,
   LoaderCircle,
@@ -176,6 +177,7 @@ import {
 import { useKnowledgeBaseChanges, useProjectKnowledgeBase } from "./use-knowledge-base";
 import { researchDeliverableDocs } from "./deliverable-model";
 import { ResearchDeliverablePanel } from "./research-deliverable";
+import { ImportProjectResourcesDialog } from "./import-resources-dialog";
 
 type CanvasView = "cards" | "graph";
 type ChangeFilter = ResearchChangeFilter;
@@ -559,6 +561,7 @@ export function ResearchWorkbench({
   const [busy, setBusy] = useState(false);
   const [focusDropTick, setFocusDropTick] = useState(0);
   const [deliverOpen, setDeliverOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [deliverSeedNote, setDeliverSeedNote] = useState("");
   const [deliverMode, setDeliverMode] = useState<DeliverMode>("text");
   const [deliverStatus, setDeliverStatus] = useState<string | null>(null);
@@ -1140,6 +1143,7 @@ export function ResearchWorkbench({
   };
 
   const openEvidenceCitation = (citation: AssistantCitation) => {
+    if (citation.type === "file") return;
     if (citation.type === "material") {
       openEvidenceMaterial(citation.id, {
         quote: citation.quote,
@@ -1563,6 +1567,7 @@ export function ResearchWorkbench({
             selectedEntryId={selectedEntryId}
             deliverOpen={deliverOpen}
             onOpenDeliver={(trigger) => openDeliver("text", trigger)}
+            onOpenImport={() => setImportOpen(true)}
             pendingDrafts={pendingDrafts}
           />
 
@@ -1649,6 +1654,7 @@ export function ResearchWorkbench({
               query={navQuery}
               onClearQuery={() => setNavQuery("")}
               onFocusDrop={openDeliver}
+              onOpenImport={() => setImportOpen(true)}
               topActions={topActions(Boolean(catalog && catalog.materials.length > 0))}
             />
           )}
@@ -1709,6 +1715,18 @@ export function ResearchWorkbench({
           seedNote={deliverSeedNote}
         />
       ) : null}
+
+      {catalog ? (
+        <ImportProjectResourcesDialog
+          open={importOpen}
+          onOpenChange={setImportOpen}
+          projectId={project.id}
+          catalog={catalog}
+          agentId={assistant.agentId}
+          refreshKnowledgeBase={knowledgeBase.refresh}
+          onImported={setDeliverStatus}
+        />
+      ) : null}
     </div>
   );
 }
@@ -1745,6 +1763,7 @@ function NavTree({
   selectedEntryId,
   deliverOpen,
   onOpenDeliver,
+  onOpenImport,
   pendingDrafts,
 }: {
   catalog: ProjectKnowledgeBase;
@@ -1768,6 +1787,7 @@ function NavTree({
   selectedEntryId: string | null;
   deliverOpen: boolean;
   onOpenDeliver: (trigger?: HTMLElement | null) => void;
+  onOpenImport: () => void;
   pendingDrafts: readonly DraftKnowledgeEntry[];
 }) {
   const pendingDraftCountByMaterial = new Map<string, number>();
@@ -1841,6 +1861,19 @@ function NavTree({
             <Info className="size-3.5" aria-hidden="true" />
           </span>
           <Badge data-material-count variant="outline" className="shrink-0 tabular-nums">{stats.materials}</Badge>
+          <button
+            type="button"
+            data-import-open
+            aria-label={RESEARCH_COPY.importResourceOpen}
+            title={RESEARCH_COPY.importResourceOpen}
+            onClick={onOpenImport}
+            className={cn(
+              "flex size-5 shrink-0 items-center justify-center rounded-md border bg-background text-muted-foreground transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/60 hover:text-foreground",
+              focusRing(),
+            )}
+          >
+            <FolderGit className="size-3" aria-hidden="true" />
+          </button>
           {catalog.materials.length > 0 ? (
             <button
               type="button"
@@ -2130,6 +2163,7 @@ function StructuredCanvas({
   query,
   onClearQuery,
   onFocusDrop,
+  onOpenImport,
   topActions,
 }: {
   wsId: string;
@@ -2168,6 +2202,7 @@ function StructuredCanvas({
   query: string;
   onClearQuery: () => void;
   onFocusDrop: (mode?: DeliverMode, trigger?: HTMLElement | null) => void;
+  onOpenImport: () => void;
   topActions: React.ReactNode;
 }) {
   const domainTitle = focusMaterial
@@ -2194,7 +2229,8 @@ function StructuredCanvas({
     key: string;
     title: string;
     hint: string;
-    mode: DeliverMode;
+    mode?: DeliverMode;
+    importResources?: boolean;
   }[] = [
     {
       key: "upload",
@@ -2213,6 +2249,12 @@ function StructuredCanvas({
       title: RESEARCH_COPY.coldStartImportTitle,
       hint: RESEARCH_COPY.coldStartImportHint,
       mode: "file",
+    },
+    {
+      key: "resource-import",
+      title: RESEARCH_COPY.coldStartResourceImportTitle,
+      hint: RESEARCH_COPY.coldStartResourceImportHint,
+      importResources: true,
     },
   ];
 
@@ -2315,14 +2357,17 @@ function StructuredCanvas({
                 <p className="font-medium text-foreground">{RESEARCH_COPY.emptyDropTitle}</p>
                 <p>{RESEARCH_COPY.emptyDropHint}</p>
               </div>
-              <div role="group" aria-label={RESEARCH_COPY.coldStartEntriesLabel} className="grid gap-2 sm:grid-cols-3">
+              <div role="group" aria-label={RESEARCH_COPY.coldStartEntriesLabel} className="grid gap-2 sm:grid-cols-2">
                 {coldStartEntries.map((entry) => (
                   <button
                     key={entry.key}
                     type="button"
                     data-coldstart-entry={entry.key}
                     aria-label={entry.title}
-                    onClick={(event) => onFocusDrop(entry.mode, event.currentTarget)}
+                    onClick={(event) => {
+                      if (entry.importResources) onOpenImport();
+                      else onFocusDrop(entry.mode, event.currentTarget);
+                    }}
                     className={cn(
                       "grid min-w-0 gap-1.5 rounded-lg border border-surface-border bg-surface p-3 text-left shadow-[var(--surface-shadow)] transition-colors duration-150 motion-reduce:transition-none hover:border-primary/40",
                       focusRing(),
@@ -4797,7 +4842,9 @@ function AssistantPanel({
       ? RESEARCH_COPY.assistantCitationMaterial
       : type === "open_question"
         ? RESEARCH_COPY.assistantCitationOpenQuestion
-        : RESEARCH_COPY.assistantCitationKnowledge;
+        : type === "file"
+          ? RESEARCH_COPY.assistantCitationFile
+          : RESEARCH_COPY.assistantCitationKnowledge;
 
   const renderDraftsCard = (turn: Extract<ConversationTurn, { kind: "drafts" }>) => {
     const catalogEntryIds = new Map<string, string>();
@@ -5464,22 +5511,35 @@ function AssistantPanel({
             <ul className="flex flex-wrap gap-1.5">
               {turn.citations.map((citation) => (
                 <li key={`${citation.type}:${citation.id}`}>
-                  <button
-                    type="button"
-                    data-citation-id={citation.id}
-                    title={RESEARCH_COPY.evidenceDrawerOpen(citation.id)}
-                    onClick={() => onOpenEvidenceCitation(citation)}
-                    className={cn(
-                      "flex min-w-0 items-center gap-1 rounded-md border bg-background px-2 py-1 text-caption transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40",
-                      focusRing(),
-                    )}
-                  >
-                    <span className="shrink-0 text-muted-foreground">
-                      {citationTypeLabel(citation.type)}
+                  {citation.type === "file" ? (
+                    <span
+                      data-citation-id={citation.id}
+                      title={citation.quote ? `${citation.id} — ${citation.quote}` : citation.id}
+                      className="flex min-w-0 items-center gap-1 rounded-md border bg-background px-2 py-1 text-caption"
+                    >
+                      <span className="shrink-0 text-muted-foreground">
+                        {citationTypeLabel(citation.type)}
+                      </span>
+                      <span className="min-w-0 break-all font-mono text-primary">{citation.id}</span>
                     </span>
-                    <span className="shrink-0 font-mono text-primary">{citation.id}</span>
-                    <span className="max-w-40 truncate">{citation.title}</span>
-                  </button>
+                  ) : (
+                    <button
+                      type="button"
+                      data-citation-id={citation.id}
+                      title={RESEARCH_COPY.evidenceDrawerOpen(citation.id)}
+                      onClick={() => onOpenEvidenceCitation(citation)}
+                      className={cn(
+                        "flex min-w-0 items-center gap-1 rounded-md border bg-background px-2 py-1 text-caption transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40",
+                        focusRing(),
+                      )}
+                    >
+                      <span className="shrink-0 text-muted-foreground">
+                        {citationTypeLabel(citation.type)}
+                      </span>
+                      <span className="shrink-0 font-mono text-primary">{citation.id}</span>
+                      <span className="max-w-40 truncate">{citation.title}</span>
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>

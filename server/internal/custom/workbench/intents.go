@@ -15,10 +15,11 @@ import (
 // projection; an intent only selects a fixed capability. Ambiguous auto
 // requests default to a project question without any server-side LLM call.
 const (
-	IntentAuto          = "auto"
-	IntentQuestion      = "question"
-	IntentExtractDrafts = "extract_drafts"
-	IntentSpecDraft     = "spec_draft"
+	IntentAuto            = "auto"
+	IntentQuestion        = "question"
+	IntentExtractDrafts   = "extract_drafts"
+	IntentSpecDraft       = "spec_draft"
+	IntentImportResources = "import_resources"
 )
 
 const (

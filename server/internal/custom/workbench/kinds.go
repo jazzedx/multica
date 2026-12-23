@@ -126,6 +126,8 @@ func requestAssistantKinds(request Request) []string {
 		return []string{KindGapScan}
 	case IntentExtractDrafts:
 		return []string{KindKnowledgeDrafts}
+	case IntentImportResources:
+		return []string{KindResearchQuestion}
 	case IntentAuto:
 		steps, ok := ruleIntentSteps(request.Message)
 		if !ok || len(steps) == 0 {

@@ -21,6 +21,7 @@ const (
 	StepGapQuestions    = "gap_questions"
 	StepDrafts          = "drafts"
 	StepSpecDraft       = "spec_draft"
+	StepImportResources = "import_resources"
 )
 
 // Response modes: how the collected step results are rendered for the caller.
@@ -35,6 +36,7 @@ const (
 	ModeAutoSingleDrafts   = "auto_single_drafts"
 	ModeAutoMulti          = "auto_multi"
 	ModeSpecDraft          = "spec_draft"
+	ModeProjectImport      = "project_import"
 )
 
 // AgentRef identifies the bound assistant agent a run is enqueued for.
@@ -107,17 +109,20 @@ type TaskContext struct {
 	Intent        string       `json:"intent,omitempty"`
 	IssueID       string       `json:"issue_id,omitempty"`
 	ProjectID     string       `json:"project_id,omitempty"`
-	StageID       string       `json:"stage_id,omitempty"`
-	Analysis      bool         `json:"analysis,omitempty"`
-	MaterialIDs   []string     `json:"material_ids,omitempty"`
-	Question      string       `json:"question,omitempty"`
-	RequirementID string       `json:"requirement_id,omitempty"`
-	DraftKind     string       `json:"draft_kind,omitempty"`
-	SystemPrompt  string       `json:"system_prompt,omitempty"`
-	UserPrompt    string       `json:"user_prompt,omitempty"`
-	Prompt        string       `json:"prompt"`
-	Chain         []ChainEntry `json:"chain,omitempty"`
-	Deadline      string       `json:"deadline,omitempty"`
+	// AttachProjectResources asks the daemon claim to resolve the project's
+	// Git repository / local directory resources and expose them to the run.
+	AttachProjectResources bool         `json:"attach_project_resources,omitempty"`
+	StageID                string       `json:"stage_id,omitempty"`
+	Analysis               bool         `json:"analysis,omitempty"`
+	MaterialIDs            []string     `json:"material_ids,omitempty"`
+	Question               string       `json:"question,omitempty"`
+	RequirementID          string       `json:"requirement_id,omitempty"`
+	DraftKind              string       `json:"draft_kind,omitempty"`
+	SystemPrompt           string       `json:"system_prompt,omitempty"`
+	UserPrompt             string       `json:"user_prompt,omitempty"`
+	Prompt                 string       `json:"prompt"`
+	Chain                  []ChainEntry `json:"chain,omitempty"`
+	Deadline               string       `json:"deadline,omitempty"`
 }
 
 // ChainEntry is one ordered result slot of a workbench request. TaskID names
@@ -132,6 +137,7 @@ type ChainEntry struct {
 const (
 	ImmediateGapQuestions = "empty_gap_questions"
 	ImmediateDrafts       = "empty_drafts"
+	ImmediateImportEmpty  = "empty_project_import"
 )
 
 // ParseTaskContext decodes a workbench assistant task context. It reports

@@ -41,6 +41,9 @@ type stepPlan struct {
 	SystemPrompt  string
 	UserPrompt    string
 	Immediate     string
+	// AttachProjectResources asks the daemon claim to expose the project's
+	// Git repository / local directory resources to the agent run.
+	AttachProjectResources bool
 }
 
 type submission struct {
@@ -131,6 +134,7 @@ func (e Endpoint) submitPrepared(w http.ResponseWriter, r *http.Request, actor A
 		root.Step = first.Step
 		root.IssueID = first.IssueID
 		root.ProjectID = first.ProjectID
+		root.AttachProjectResources = first.AttachProjectResources
 		root.StageID = first.StageID
 		root.Analysis = first.Analysis
 		root.MaterialIDs = first.MaterialIDs
@@ -149,6 +153,7 @@ func (e Endpoint) submitPrepared(w http.ResponseWriter, r *http.Request, actor A
 		tc.Step = plan.Step
 		tc.IssueID = plan.IssueID
 		tc.ProjectID = plan.ProjectID
+		tc.AttachProjectResources = plan.AttachProjectResources
 		tc.StageID = plan.StageID
 		tc.Analysis = plan.Analysis
 		tc.MaterialIDs = plan.MaterialIDs
@@ -388,6 +393,7 @@ func (e Endpoint) prepareProjectQuestionPlan(ctx context.Context, request Reques
 		Question:     request.Message,
 		SystemPrompt: projectSystemPromptForStage(request.StageID),
 		UserPrompt:   facts.prompt(request.Message),
+		AttachProjectResources: researchStageUsesProjectResources(request.StageID) && len(facts.Resources) > 0,
 	}, nil
 }
 
@@ -580,16 +586,17 @@ type chainOutcome struct {
 }
 
 type parsedStep struct {
-	step        string
-	available   bool
-	reason      string
-	retryable   bool
-	reply       string
-	extras      availableReply
-	entries     []draftItem
-	questions   []gapQuestionItem
-	projectText *projectAvailableReply
-	spec        *specDraftOutcome
+	step            string
+	available       bool
+	reason          string
+	retryable       bool
+	reply           string
+	extras          availableReply
+	entries         []draftItem
+	questions       []gapQuestionItem
+	importMaterials []projectImportMaterial
+	projectText     *projectAvailableReply
+	spec            *specDraftOutcome
 }
 
 func (e Endpoint) renderChain(ctx context.Context, actor Actor, tc TaskContext, root TaskState) chainOutcome {
@@ -662,6 +669,9 @@ func (e Endpoint) renderChain(ctx context.Context, actor Actor, tc TaskContext, 
 			continue
 		case ImmediateDrafts:
 			parsed = append(parsed, parsedStep{step: StepDrafts, available: true, entries: []draftItem{}})
+			continue
+		case ImmediateImportEmpty:
+			parsed = append(parsed, parsedStep{step: StepImportResources, available: true, importMaterials: []projectImportMaterial{}})
 			continue
 		}
 		state := states[entry.TaskID]
@@ -828,6 +838,15 @@ func (e Endpoint) parseStep(ctx context.Context, actor Actor, tc TaskContext, st
 		}
 		result.available = true
 		result.spec = &outcome
+	case StepImportResources:
+		materials, ok := parseImportMaterials(raw)
+		if !ok {
+			result.available = false
+			result.reason = reasonBadModelOutput
+			return result, nil
+		}
+		result.available = true
+		result.importMaterials = materials
 	default:
 		result.available = false
 		result.reason = reasonUpstreamFailed
@@ -937,6 +956,20 @@ func (e Endpoint) renderReply(tc TaskContext, parsed []parsedStep) any {
 			Body:      step.spec.body,
 			Citations: step.spec.citations,
 			Pending:   step.spec.pending,
+		}
+	case ModeProjectImport:
+		step := parsed[0]
+		if !step.available {
+			return unavailableReply{Reason: step.reason, Retryable: retryableReason(step.reason)}
+		}
+		materials := step.importMaterials
+		if materials == nil {
+			materials = []projectImportMaterial{}
+		}
+		return projectImportAvailableReply{
+			Available: true,
+			Reply:     projectImportResultReply(materials),
+			Materials: materials,
 		}
 	case ModeAutoMulti:
 		results := make([]assistantResult, 0, len(parsed))

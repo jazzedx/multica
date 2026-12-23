@@ -44,6 +44,10 @@ func (e Endpoint) serveOutdatedFallback(w http.ResponseWriter, r *http.Request, 
 		e.writeDirectAutoIntent(w, r, request, actor)
 	case IntentSpecDraft:
 		e.writeDirectSpecDraft(w, r, request, actor)
+	case IntentImportResources:
+		// Reading project resources needs the daemon-side agent; the direct
+		// model has no filesystem or repository access.
+		writeJSON(w, http.StatusOK, unavailableReplyFor(ReasonAssistantRuntimeOutdated))
 	default:
 		if request.issue.Valid {
 			step, ok := e.directIssueQuestionStep(r.Context(), w, r, request, actor)

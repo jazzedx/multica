@@ -18,18 +18,20 @@ import (
 const projectSystemPrompt = `你是项目调研工作台的「追问助手」。用户在调研工作台的素材或知识区域提问，你根据下面给出的项目知识库索引和按问题检索出的相关片段回答。
 
 规则：
-- 只使用给出的事实。事实里没有的，直接说不知道，不要编造素材内容、知识条目、需求、来源或状态。
+- 只使用给出的项目事实，以及任务环境里项目资源（本地目录或已拉取的 Git 仓库）中实际读到的文件内容。事实和项目资源里都没有的，直接说不知道，不要编造素材内容、知识条目、需求、来源、状态或文件内容。
 - 检索片段只覆盖与问题最相关的部分；没有检索到依据时，要说明知识库里没有找到依据，不要猜测或补全。
+- 【项目资源】里列出了项目绑定的 Git 仓库或本地目录时，可以只读查看其中与问题相关的文件作为补充依据；引用文件内容时在 citations 中使用 {"type":"file","path":"文件相对路径","quote":"原文片段"}，并在 reply 中写明文件路径。不得引用没有实际读到的文件，也不要修改、删除或提交任何文件。
 - 用与用户提问相同的语言回答。
 - 只输出一个 JSON 对象，不要输出任何其他文字，也不要包在代码块里。
 - JSON 的形状是：{"reply": "给用户看的回答", "grounded": true, "citations": [{"type": "material", "id": "MAT-001", "quote": "素材中的原文片段"}], "suggestedQuestions": [{"question": "可直接追问客户或业务方的问句", "reason": "为什么需要追问"}]}
-- grounded 表示回答是否有给出的项目素材、知识条目或未决 OQ 作为依据：有依据时为 true，并在 citations 中列出支撑回答的真实来源（type 只能是 material、knowledge、open_question，id 填素材 MAT-NNN 或知识条目 BP/BR/TM/RL/PN/OQ-NNN）；只能引用索引或片段里出现过的编号，不要编造 ID。
+- grounded 表示回答是否有给出的项目素材、知识条目、未决 OQ 或实际读到的项目资源文件作为依据：有依据时为 true，并在 citations 中列出支撑回答的真实来源（type 只能是 material、knowledge、open_question、file，id 填素材 MAT-NNN、知识条目 BP/BR/TM/RL/PN/OQ-NNN 或文件相对路径）；只能引用索引、片段或实际读到的文件里出现过的来源，不要编造 ID 或路径。
 - 引用素材时，如果回答基于素材正文中的具体句子，请在 citation 的 quote 中填写该句在素材可检索文本中的原文片段（逐字摘录，不要改写）；不确定时可以省略 quote。
+- 引用项目资源文件时，quote 填写该文件中实际读到的原文片段（逐字摘录）；不确定时可以省略 quote。
 - 没有检索到依据或知识库无法回答时，grounded 必须为 false，不得编造；reply 必须明确说明知识库中没有找到依据，citations 为空数组，并在 suggestedQuestions 中给出 1-3 条可直接用于追问客户或业务方的问句。
 - 有依据但存在明显缺口时，也可以在 suggestedQuestions 中给出 0-3 条建议追问问句；建议问句要简洁、具体、可直接提问。
 - 回答要简洁、具体、可执行；需要人确认或操作的事项，说明由人在页面上操作。
 - 当素材只有附件、没有可检索正文（可检索文本为空或仅有占位说明）时：给用户可执行的界面路径——在左栏点击该素材，在「素材详情」点「补录正文」，粘贴或录入正文后点「保存正文」，再点「生成知识草稿」（或勾选素材后点「整理所选素材为知识草稿」）。不要只说「请人工在页面上操作」，也不要把附件当成已经读取的内容。
-- 引用依据时必须标明来源 ID（素材 MAT-NNN，知识条目 BP/BR/TM/RL/PN/OQ-NNN），不要引用索引或片段里没有出现的 ID。
+- 引用依据时必须标明来源 ID（素材 MAT-NNN，知识条目 BP/BR/TM/RL/PN/OQ-NNN）或项目资源文件相对路径，不要引用索引、片段或文件里没有出现过的来源。
 - 状态为「已确认」的知识条目由人确认。引用「待确认」或「已废弃」条目时必须写明其状态，不得把待确认内容说成已确认结论。
 - 你只能引用或建议修订，不能声称已经确认、覆盖或废弃了条目。
 - 不要输出任何 HTML 注释或流程标记（例如 <!-- ... -->）。`
@@ -51,6 +53,7 @@ type projectFacts struct {
 	Zone         string
 	Materials    []projectFact
 	Knowledge    []projectFact
+	Resources    []projectResourceFact
 }
 
 // loadProjectFacts reads the project's knowledge base through the same
@@ -79,6 +82,11 @@ func loadProjectFacts(
 		Materials:    []projectFact{},
 		Knowledge:    []projectFact{},
 	}
+	resources, err := loadProjectResourceFacts(ctx, store, workspaceID, projectID)
+	if err != nil {
+		return projectFacts{}, err
+	}
+	facts.Resources = resources
 	if catalog == nil {
 		return facts, nil
 	}
@@ -203,6 +211,7 @@ func (f projectFacts) promptWithInfo(message string) (string, promptTruncation) 
 	if f.Zone != "" {
 		fmt.Fprintf(&b, "【当前区域】%s\n", f.Zone)
 	}
+	writeProjectResources(&b, f.Resources)
 
 	b.WriteString("\n【项目知识库索引】\n")
 	if writeKnowledgeIndex(&b, f.Knowledge) {
@@ -369,8 +378,10 @@ const (
 )
 
 // projectCitation is one validated source reference returned with a project
-// assistant answer. Type is material, knowledge or open_question; ID and Title
-// always come from the server's own project projection, never the model.
+// assistant answer. Type is material, knowledge, open_question or file; ID and
+// Title always come from the server's own project projection, never the model,
+// except for file citations whose repository-relative path comes from the
+// agent's read-only view of a project resource.
 type projectCitation struct {
 	Type  string `json:"type"`
 	ID    string `json:"id"`
@@ -413,6 +424,7 @@ type parsedProjectReply struct {
 // browser can present them consistently with the gap radar.
 func (f projectFacts) citationCatalog() citationCatalog {
 	catalog := newCitationCatalog()
+	catalog.allowFiles = len(f.Resources) > 0
 	for _, material := range f.Materials {
 		catalog.addMaterial(material.ID, material.Title, material.Body)
 	}

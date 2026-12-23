@@ -12,6 +12,10 @@ import (
 type citationCatalog struct {
 	index  map[string]projectCitation
 	bodies map[string]string
+	// allowFiles lets a project-scoped answer cite a file the agent read from
+	// the project's Git repository / local directory. The server cannot see
+	// those files, so only the path shape is validated.
+	allowFiles bool
 }
 
 func newCitationCatalog() citationCatalog {
@@ -55,9 +59,35 @@ func parseCitations(rawItems []json.RawMessage, catalog citationCatalog) []proje
 		var item struct {
 			Type  string `json:"type"`
 			ID    string `json:"id"`
+			Path  string `json:"path"`
 			Quote string `json:"quote"`
 		}
 		if err := json.Unmarshal(itemRaw, &item); err != nil {
+			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(item.Type), "file") {
+			if !catalog.allowFiles {
+				continue
+			}
+			rawPath := strings.TrimSpace(item.Path)
+			if rawPath == "" {
+				rawPath = strings.TrimSpace(item.ID)
+			}
+			path, ok := normalizeCitedFilePath(rawPath)
+			if !ok {
+				continue
+			}
+			key := "FILE:" + strings.ToUpper(path)
+			if seenCitations[key] {
+				continue
+			}
+			seenCitations[key] = true
+			citations = append(citations, projectCitation{
+				Type:  "file",
+				ID:    path,
+				Title: path,
+				Quote: truncateRunes(strings.TrimSpace(item.Quote), maxFileCitationQuoteRunes),
+			})
 			continue
 		}
 		canonical, ok := catalog.index[strings.ToUpper(strings.TrimSpace(item.ID))]
@@ -82,4 +112,38 @@ func parseCitations(rawItems []json.RawMessage, catalog citationCatalog) []proje
 		citations = append(citations, canonical)
 	}
 	return citations
+}
+
+const (
+	maxCitedFilePathRunes    = 300
+	maxFileCitationQuoteRunes = 500
+)
+
+// normalizeCitedFilePath keeps file citations to a repository-relative path:
+// backslashes become slashes, "./" prefixes and duplicate slashes collapse,
+// and absolute paths, drive letters and parent traversal are rejected so the
+// page never renders a host path the agent read locally.
+func normalizeCitedFilePath(raw string) (string, bool) {
+	path := strings.TrimSpace(strings.ReplaceAll(raw, "\\", "/"))
+	if path == "" || strings.HasPrefix(path, "/") || strings.Contains(path, ":") {
+		return "", false
+	}
+	segments := make([]string, 0, 8)
+	for _, segment := range strings.Split(path, "/") {
+		switch segment {
+		case "", ".":
+			continue
+		case "..":
+			return "", false
+		}
+		segments = append(segments, segment)
+	}
+	if len(segments) == 0 {
+		return "", false
+	}
+	normalized := strings.Join(segments, "/")
+	if utf8.RuneCountInString(normalized) > maxCitedFilePathRunes {
+		return "", false
+	}
+	return normalized, true
 }

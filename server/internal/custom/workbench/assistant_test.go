@@ -44,6 +44,7 @@ type fakeStore struct {
 	squads      []db.Squad
 	squadRows   []db.ListSquadMemberPreviewRowsRow
 	members     []db.ListMembersWithUserRow
+	resources   []db.ProjectResource
 
 	reads []string
 }
@@ -122,6 +123,11 @@ func (s *fakeStore) ListSquadMemberPreviewRows(_ context.Context, _ pgtype.UUID)
 func (s *fakeStore) ListMembersWithUser(_ context.Context, _ pgtype.UUID) ([]db.ListMembersWithUserRow, error) {
 	s.read("ListMembersWithUser")
 	return s.members, nil
+}
+
+func (s *fakeStore) ListProjectResourcesInWorkspace(_ context.Context, _ db.ListProjectResourcesInWorkspaceParams) ([]db.ProjectResource, error) {
+	s.read("ListProjectResourcesInWorkspace")
+	return s.resources, nil
 }
 
 type fakeModel struct {

@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => {
     assistantReply: { available: true, reply: "客户希望支持导出（MAT-001）。" } as Record<string, unknown>,
     draftsReply: { available: true, entries: [] } as Record<string, unknown>,
     gapReply: { available: true, questions: [] } as Record<string, unknown>,
+    projectResources: [] as Record<string, unknown>[],
+    importReply: { available: true, reply: "", materials: [] } as Record<string, unknown>,
     changesEntries: null as Record<string, unknown> | null,
     request: vi.fn(),
     getDoc: vi.fn(),
@@ -353,6 +355,8 @@ function resetFixtures() {
   mocks.assistantReply = { available: true, reply: "客户希望支持导出（MAT-001）。" };
   mocks.draftsReply = { available: true, entries: [] };
   mocks.gapReply = { available: true, questions: [] };
+  mocks.projectResources = [];
+  mocks.importReply = { available: true, reply: "", materials: [] };
   mocks.changesEntries = null;
 
   mocks.request.mockImplementation(async (path: string, init?: { method?: string; body?: string }) => {
@@ -403,10 +407,14 @@ function resetFixtures() {
       mocks.knowledgeWrites.push(body);
       return { documents: [], entries: [] };
     }
+    if (path === "/api/projects/p1/resources") {
+      return { resources: mocks.projectResources };
+    }
     if (path === "/api/workbench/assistant") {
       const body = JSON.parse(init?.body ?? "{}") as { intent?: string };
       if (body.intent === "gap_questions") return mocks.gapReply;
       if (body.intent === "extract_drafts") return mocks.draftsReply;
+      if (body.intent === "import_resources") return mocks.importReply;
       return mocks.assistantReply;
     }
     if (path === "/api/workbench/knowledge-drafts") return mocks.draftsReply;
@@ -1948,10 +1956,12 @@ describe("ResearchWorkbench review fixes", () => {
     const uploadEntry = within(center).getByRole("button", { name: RESEARCH_COPY.coldStartUploadTitle });
     const pasteEntry = within(center).getByRole("button", { name: RESEARCH_COPY.coldStartPasteTitle });
     const importEntry = within(center).getByRole("button", { name: RESEARCH_COPY.coldStartImportTitle });
+    const resourceEntry = within(center).getByRole("button", { name: RESEARCH_COPY.coldStartResourceImportTitle });
     expect(uploadEntry).toBeTruthy();
     expect(pasteEntry).toBeTruthy();
     expect(importEntry).toBeTruthy();
-    expect(center.querySelectorAll("[data-coldstart-entry]")).toHaveLength(3);
+    expect(resourceEntry).toBeTruthy();
+    expect(center.querySelectorAll("[data-coldstart-entry]")).toHaveLength(4);
     expect(center.querySelector("[data-coldstart] svg")).toBeNull();
     expect(within(center).getByRole("button", { name: RESEARCH_COPY.emptyDropCta })).toBeTruthy();
 
@@ -1976,6 +1986,14 @@ describe("ResearchWorkbench review fixes", () => {
     fireEvent.click(importEntry);
     await waitFor(() => expect(document.activeElement).toBe(document.getElementById("research-drop-attachment")));
     expect(mocks.request.mock.calls.length).toBe(requestCount);
+
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.deliverClose }));
+    fireEvent.click(resourceEntry);
+    await waitFor(() => expect(document.querySelector("[data-import-dialog]")).toBeTruthy());
+    await waitFor(() => expect(document.querySelector("[data-import-no-resources]")).toBeTruthy());
+    expect(mocks.request.mock.calls.length).toBe(requestCount + 1);
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.importResourceClose }));
+    await waitFor(() => expect(document.querySelector("[data-import-dialog]")).toBeNull());
   });
 
   it("uses plain task-focused assistant copy without AI jargon or emoji", async () => {

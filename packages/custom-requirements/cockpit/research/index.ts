@@ -4,7 +4,9 @@ export {
   extractKnowledgeDrafts,
   fetchKnowledgeBaseChanges,
   fetchProjectKnowledgeBase,
+  fetchProjectResources,
   generateGapQuestions,
+  importProjectResources,
   parseResearchAssistantReply,
   requestConfirmationSheet,
   writeKnowledgeEntry,
@@ -25,6 +27,7 @@ export {
   MATERIAL_TYPES,
   OPEN_QUESTION_PREFIX,
   PRIORITY_OPTIONS,
+  PROJECT_IMPORT_MAX_MATERIALS,
   appendMaterialAttachment,
   applyMaterialSelection,
   assistantTraceComment,
@@ -64,6 +67,8 @@ export {
   parseKnowledgeBase,
   parseKnowledgeBaseChanges,
   parseMaterialAttachments,
+  parseProjectImportReply,
+  parseProjectResourcesResponse,
   renderKnowledgeEntry,
   renderMaterialDoc,
   replaceMaterialSearchableText,
@@ -101,7 +106,10 @@ export {
   type KnowledgeEntryAction,
   type KnowledgeEntryDraft,
   type MaterialAttachment,
+  type ProjectImportMaterial,
+  type ProjectImportReply,
   type ProjectKnowledgeBase,
+  type ProjectResourceSummary,
   type ResearchDomain,
   type ResearchDomainKey,
   type ResearchMaterialFilter,
@@ -116,6 +124,7 @@ export {
   type FlowSteps,
 } from "./model";
 export { ResearchWorkbench, type ResearchWorkbenchProps } from "./research-workbench";
+export { ImportProjectResourcesDialog } from "./import-resources-dialog";
 export {
   DELIVERABLE_DOC_CATEGORIES,
   DELIVERABLE_LENGTHS,

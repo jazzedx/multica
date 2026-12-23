@@ -1,6 +1,6 @@
 # 工作台助手接入智能体（MULT-158 / MULT-164）
 
-工作台助手（调研工作台、文档工作台、需求分析助手、知识草稿抽取、知识缺口扫描、调研成稿/会议纪要、文档工坊、4A 架构基线、Spec Studio Copilot）
+工作台助手（调研工作台、文档工作台、需求分析助手、知识草稿抽取、知识缺口扫描、调研成稿/会议纪要、项目资源导入、文档工坊、4A 架构基线、Spec Studio Copilot）
 不再调用服务端直连 LLM，改为把服务端组装好的固定提示词交给工作区智能体以普通 agent run 执行，读取其最终输出再复用原有 JSON 校验/解析。
 因此部署环境无需再为工作台助手配置 `MULTICA_LLM_*`。
 
@@ -46,12 +46,37 @@
 - 服务端默认 5 分钟超时（`WORKBENCH` 端点 `defaultReplyTimeout`），超时或到截止时间会取消运行中任务并返回可重试的超时理由。
 - 客户端仍只能传 `issueId/projectId/stageId/message/intent/materialIds/context/agentId`；`prompt/model` 等字段会被忽略，
   上下文仍由服务端按既有 `facts.prompt` / `analysis.prompt` / `projectFacts.prompt` / `gapCtx.prompt` / `draftPrompt` 组装，
-  文档正文与附件内容仍不读取。自动意图路由（`auto`）按规则分流到问答/草稿/缺口能力，不额外调用智能体。
+  文档正文与附件内容仍不读取（项目资源文件由智能体在任务环境里只读查看，见下节）。自动意图路由（`auto`）按规则分流到问答/草稿/缺口能力，不额外调用智能体。
+
+## 项目资源与素材导入（调研工作台）
+
+调研工作台绑定在项目上的 Git 仓库 / 本地目录（`/api/projects/{id}/resources`）会作为只读证据接入助手：
+
+- 调研阶段（`stageId` 为空、`research.*`，即非 `docs.*`）的项目问答在项目确实有资源时，任务 context 带
+  `attach_project_resources: true`；`handler/daemon.go` 的 claim 分支在 `workbench` 任务上调用
+  `resolveClaimProjectContext` 并 `applyTo(&resp)`，把 `project_resources` / `repos` 下发给 daemon。
+  daemon 运行 brief（`daemon/execenv/runtime_config_sections.go`）在该任务带项目资源时说明资源只读可用、
+  `local_directory` 是当前工作目录、`github_repo` 可用 `multica repo checkout <url>` 拉取，引用文件时使用仓库相对路径。
+- 提示词在 `【项目】` 后渲染 `【项目资源】`（`workbench/project_resources.go`），只列资源指针、不读取文件正文；
+  有资源时系统提示词允许引用 `{"type":"file","path":"相对路径","quote":"原文片段"}`。
+  `workbench/citations.go` 仅在 `allowFiles`（项目有资源）时接受 `type=file`，把路径归一化为仓库相对路径，
+  拒绝绝对路径、盘符/冒号、`..` 和超长路径，`quote` 截断到 500 字。
+- `import_resources` 意图（`POST /api/workbench/assistant`，body `{projectId, intent:"import_resources", message?, agentId?}`）：
+  `workbench/project_import.go` 读取项目与资源；项目没有资源时立即返回空列表（`immediate: empty_project_import`，不入队）；
+  有资源时以固定导入提示词入队调研问答智能体，解析其返回的 `{"materials":[{path,title,materialType,content}]}`，
+  校验最多 8 份、去重、路径归一化、内容截断 6000 字、标题截断 120 字、类型枚举回退，返回
+  `{available:true, reply, materials}`。前端「从项目仓库 / 本地目录导入」弹窗（`cockpit/research/import-resources-dialog.tsx`）
+  让用户勾选候选素材，再通过普通文档 API 写成 `01 原始素材` 下的 `MAT-NNN` 素材。
+- 旧运行时（`outdated.go`）没有文件系统/仓库访问权限，`import_resources` 直接返回 `reasonAssistantRuntimeOutdated`；
+  调研问答仍走服务端模型直答，但不附带项目资源。
 
 ## 与上游接缝（新增文件为主）
 
-- `server/internal/custom/workbench/{runner,async,kinds,config}.go`：异步任务编排、提示词、助手类型注册表、选择器/默认绑定解析与轮询/取消。
+- `server/internal/custom/workbench/{runner,async,kinds,config,project,project_resources,project_import,citations,workshop,outdated}.go`：
+  异步任务编排、提示词、助手类型注册表、选择器/默认绑定解析与轮询/取消、项目资源与导入意图、引用校验。
 - `server/internal/handler/workbench_agent.go`、`workbench_assistant_async.go`：绑定解析、任务入队/读取/取消、配置接口的薄适配。
 - 上游薄适配：`handler/workbench_assistant.go`、`handler/workbench_drafts.go` 改为注入 Runner；`handler/agent.go`、`daemon/types.go` 增加
   `workbench_assistant_prompt` 传输字段；`daemon/prompt.go` 在该字段存在时直接使用；`handler/daemon.go` claim 时从 task context 读取
-  工作区与提示词；`service/task.go` 的 `ResolveTaskScopeChecked` 从任务 context 解析工作区；`router.go` 注册轮询/取消/配置路由。
+  工作区与提示词，并在 `attach_project_resources` 时解析项目上下文下发项目资源；`daemon/execenv/runtime_config_sections.go` 的
+  workbench brief 在带项目资源时允许只读查看资源；`service/task.go` 的 `ResolveTaskScopeChecked` 从任务 context 解析工作区；
+  `router.go` 注册轮询/取消/配置路由。

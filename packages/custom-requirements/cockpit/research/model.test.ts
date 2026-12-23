@@ -61,6 +61,8 @@ import {
   parseGapQuestionsReply,
   parseMaterialAttachments,
   parseModuleContent,
+  parseProjectImportReply,
+  parseProjectResourcesResponse,
   parseResearchAssistantReply,
   parseStoredDraftEntries,
   parseWorkbenchAssistantReply,
@@ -1894,5 +1896,120 @@ describe("office document attachment extraction helpers", () => {
       ),
     ).toBe("正文第一段\n\n第二段");
     expect(parseMaterialSearchableText("- 素材类型：访谈纪要\n\n## 附件\n\n- [a.docx](u)\n")).toBe("");
+  });
+});
+
+describe("project resource import parsers", () => {
+  it("rejects unavailable or malformed import replies with a reason", () => {
+    expect(parseProjectImportReply(null)).toEqual({
+      available: false,
+      reason: expect.any(String),
+    });
+    expect(parseProjectImportReply({ available: false, reason: " 运行时版本过旧 " })).toEqual({
+      available: false,
+      reason: "运行时版本过旧",
+    });
+    expect(parseProjectImportReply({ available: false })).toEqual({
+      available: false,
+      reason: expect.any(String),
+    });
+  });
+
+  it("normalizes import candidates, drops invalid entries, dedupes paths and caps the list", () => {
+    const reply = parseProjectImportReply({
+      available: true,
+      reply: "",
+      materials: [
+        { path: "docs/规则.md", title: "", materialType: "规则表或表格", content: " 第一条规则 " },
+        { path: "DOCS/规则.md", title: "重复", materialType: "PDF", content: "重复内容" },
+        { path: "", title: "缺路径", materialType: "PDF", content: "内容" },
+        { path: "docs/空.md", title: "空内容", materialType: "PDF", content: "   " },
+        { path: "docs/手册.pdf", title: "操作手册", materialType: "未知类型", content: "手册正文" },
+        ...Array.from({ length: 10 }, (_, index) => ({
+          path: `docs/extra-${index}.md`,
+          title: `补充 ${index}`,
+          materialType: "项目背景",
+          content: `正文 ${index}`,
+        })),
+      ],
+    });
+    expect(reply.available).toBe(true);
+    if (!reply.available) return;
+    expect(reply.materials).toHaveLength(8);
+    expect(reply.materials[0]).toEqual({
+      path: "docs/规则.md",
+      title: "规则.md",
+      materialType: "规则表或表格",
+      content: "第一条规则",
+    });
+    expect(reply.materials[1]).toEqual({
+      path: "docs/手册.pdf",
+      title: "操作手册",
+      materialType: "项目背景",
+      content: "手册正文",
+    });
+    expect(reply.reply).toContain("8");
+  });
+
+  it("returns an empty candidate list with a fallback reply when nothing matches", () => {
+    const reply = parseProjectImportReply({ available: true, materials: [] });
+    expect(reply.available).toBe(true);
+    if (!reply.available) return;
+    expect(reply.materials).toEqual([]);
+    expect(reply.reply).not.toBe("");
+  });
+
+  it("maps project resource responses into repo and local directory summaries", () => {
+    expect(parseProjectResourcesResponse(null)).toBeNull();
+    expect(parseProjectResourcesResponse({ resources: "nope" })).toBeNull();
+    expect(
+      parseProjectResourcesResponse({
+        resources: [
+          {
+            id: "r-1",
+            resource_type: "github_repo",
+            label: "主仓库",
+            resource_ref: { url: "https://github.com/acme/app.git", ref: "develop" },
+          },
+          {
+            id: "r-2",
+            resource_type: "github_repo",
+            label: "",
+            resource_ref: { url: "https://github.com/acme/docs.git" },
+          },
+          {
+            id: "r-3",
+            resource_type: "local_directory",
+            label: "",
+            resource_ref: { local_path: "D:/work/app", label: "本地工作区", execution_mode: "worktree" },
+          },
+          { id: "r-4", resource_type: "local_directory", resource_ref: {} },
+          { id: "r-5", resource_type: "github_repo", resource_ref: { url: "" } },
+          { id: "r-6", resource_type: "unknown", resource_ref: { url: "https://example.test" } },
+        ],
+      }),
+    ).toEqual([
+      {
+        kind: "github_repo",
+        id: "r-1",
+        label: "主仓库",
+        url: "https://github.com/acme/app.git",
+        ref: "develop",
+      },
+      {
+        kind: "github_repo",
+        id: "r-2",
+        label: "https://github.com/acme/docs.git",
+        url: "https://github.com/acme/docs.git",
+        ref: "",
+      },
+      {
+        kind: "local_directory",
+        id: "r-3",
+        label: "本地工作区",
+        localPath: "D:/work/app",
+        executionMode: "worktree",
+      },
+    ]);
   });
 });

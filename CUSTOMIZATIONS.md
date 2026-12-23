@@ -412,6 +412,49 @@ as the material has text. Tests live in
 | `server/cmd/server/router.go` | one route line `GET /api/attachments/{id}/text` beside the existing `/content` route | Low. Registry shape; reuses workspace-membership attachment access. |
 | `server/go.mod`, `server/go.sum` | `github.com/ledongthuc/pdf` module for the custom PDF text-layer reader | Low. New dependency only used by `knowledgebase/document_text.go`. |
 
+### Project resources in the research workbench (read-only Q&A + material import)
+
+Research workbench tasks may read the project's attached Git repository or
+local directory (Multica project resources) as read-only evidence, and the
+workbench can import files from them as `MAT-NNN` materials.
+
+- `server/internal/custom/workbench/project_resources.go` loads the project's
+  resources (`ListProjectResourcesInWorkspace`, added to the package-local
+  `Store` interface in `store.go`), renders a `【项目资源】` pointer section
+  (never file contents) into project prompts, and gates resource use to
+  non-`docs.*` stages (`researchStageUsesProjectResources`).
+- `citations.go` / `project.go` / `workshop.go` accept `{"type":"file",
+  "path","quote"}` citations only when the project has resources
+  (`citationCatalog.allowFiles`), normalize paths to repository-relative form
+  and reject absolute paths, drive letters, `..` and overlong paths.
+- `project_import.go` adds the `import_resources` intent: with no project
+  resources it returns an empty candidate list immediately
+  (`immediate: empty_project_import`); otherwise it queues the research
+  assistant agent with a fixed import prompt (`attach_project_resources`) and
+  validates the returned `{"materials":[{path,title,materialType,content}]}`
+  (max 8, deduped, normalized paths, content capped at 6000 runes, title at
+  120, enum fallback). `outdated.go` reports `reasonAssistantRuntimeOutdated`
+  for this intent because the direct model has no filesystem access.
+- `cockpit/research/{model,api,copy,index,research-workbench}.ts(x)` and the
+  new `import-resources-dialog.tsx` add `fetchProjectResources` /
+  `importProjectResources`, the cold-start and material-header import entries,
+  the candidate dialog (writes selected materials through the normal doc API)
+  and `type=file` citation rendering (non-clickable, shows the relative path).
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/daemon.go` | inside the existing custom workbench claim branch: when `wb.AttachProjectResources && wb.ProjectID != ""`, resolve `resolveClaimProjectContext` and `projectCtx.applyTo(&resp)` so the daemon receives `project_resources` / `repos` (same helper as issue/quick-create claims) | **Medium.** In-body hook inside `buildClaimedTaskResponse`; additive and guarded by the task context flag, re-apply if upstream rewrites the workbench claim branch. |
+| `server/internal/daemon/execenv/runtime_config_sections.go` | `writeAvailableCommandsWorkbench` / `writeWorkflowWorkbench` take `TaskContextForEnv`; when `len(ctx.ProjectResources) > 0` they describe read-only project resources (`multica repo checkout`, relative-path citations) and `writeOutput` allows mentioning resource paths; no-resource text is unchanged | **Medium.** Signature change of two workbench-only helpers inside an upstream file; additive text only. |
+| `server/internal/daemon/execenv/workbench_brief_test.go` | new `TestWorkbenchAssistantBriefMentionsAttachedProjectResources` covering the resource-enabled brief | None. Test only. |
+
+The workbench package tests for this live in
+`server/internal/custom/workbench/{project_resources,project_import}_test.go`,
+`assistant_test.go` (`fakeStore.ListProjectResourcesInWorkspace`), and the
+frontend tests in
+`packages/custom-requirements/cockpit/research/{model,import-resources-dialog,research-workbench}.test.*`.
+
 ## server/internal/custom/stationflow retired (CUST-7, nine-station pipeline)
 
 The nine-station pipeline is retired and its package, declaration, tests,

@@ -2372,7 +2372,7 @@ export function buildUpdatedGapOpenQuestion(
 // Older responses only carry {available, reply} and stay plain text.
 // ---------------------------------------------------------------------------
 
-export const ASSISTANT_CITATION_TYPES = ["material", "knowledge", "open_question"] as const;
+export const ASSISTANT_CITATION_TYPES = ["material", "knowledge", "open_question", "file"] as const;
 export type AssistantCitationType = (typeof ASSISTANT_CITATION_TYPES)[number];
 
 export interface AssistantCitation {
@@ -2760,4 +2760,99 @@ export function parseWorkbenchAssistantReply(raw: unknown): WorkbenchAssistantRe
     suggestedQuestions: legacy.suggestedQuestions,
     results,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Project resource import: the assistant reads files from the project's Git
+// repository / local directory and returns candidate materials; the page
+// writes the selected ones into 01 原始素材 through the normal doc API.
+// ---------------------------------------------------------------------------
+
+export const PROJECT_IMPORT_MAX_MATERIALS = 8;
+
+export interface ProjectImportMaterial {
+  path: string;
+  title: string;
+  materialType: string;
+  content: string;
+}
+
+export type ProjectImportReply =
+  | { available: true; reply: string; materials: ProjectImportMaterial[] }
+  | { available: false; reason: string };
+
+export function parseProjectImportReply(raw: unknown): ProjectImportReply {
+  const record = asRecord(raw);
+  if (!record || record.available !== true) {
+    const reason = record ? asString(record.reason).trim() : "";
+    return { available: false, reason: reason || ASSISTANT_UNUSABLE_REASON };
+  }
+  const materials: ProjectImportMaterial[] = [];
+  const seen = new Set<string>();
+  if (Array.isArray(record.materials)) {
+    for (const value of record.materials) {
+      if (materials.length >= PROJECT_IMPORT_MAX_MATERIALS) break;
+      const item = asRecord(value);
+      if (!item) continue;
+      const path = asString(item.path).trim();
+      const content = asString(item.content).trim();
+      if (!path || !content) continue;
+      const key = path.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const title = asString(item.title).trim() || path.split("/").pop() || path;
+      const rawType = asString(item.materialType).trim();
+      const materialType = (MATERIAL_TYPES as readonly string[]).includes(rawType) ? rawType : "项目背景";
+      materials.push({ path, title, materialType, content });
+    }
+  }
+  const reply =
+    asString(record.reply).trim() ||
+    (materials.length === 0
+      ? "项目资源里没有找到可导入的文档素材。"
+      : `已从项目资源找到 ${materials.length} 份可导入素材，确认后写入 01 原始素材。`);
+  return { available: true, reply, materials };
+}
+
+export type ProjectResourceSummary =
+  | { kind: "github_repo"; id: string; label: string; url: string; ref: string }
+  | { kind: "local_directory"; id: string; label: string; localPath: string; executionMode: string };
+
+export function parseProjectResourcesResponse(raw: unknown): ProjectResourceSummary[] | null {
+  const record = asRecord(raw);
+  if (!record || !Array.isArray(record.resources)) return null;
+  const resources: ProjectResourceSummary[] = [];
+  for (const value of record.resources) {
+    const item = asRecord(value);
+    if (!item) continue;
+    const id = asString(item.id).trim();
+    const type = asString(item.resource_type).trim();
+    const ref = asRecord(item.resource_ref) ?? {};
+    const label = asString(item.label).trim();
+    if (type === "github_repo") {
+      const url = asString(ref.url).trim();
+      if (!url) continue;
+      resources.push({
+        kind: "github_repo",
+        id,
+        label: label || url,
+        url,
+        ref: asString(ref.ref).trim(),
+      });
+      continue;
+    }
+    if (type === "local_directory") {
+      const localPath = asString(ref.local_path).trim();
+      if (!localPath) continue;
+      const refLabel = asString(ref.label).trim();
+      resources.push({
+        kind: "local_directory",
+        id,
+        label: label || refLabel || localPath,
+        localPath,
+        executionMode: asString(ref.execution_mode).trim(),
+      });
+    }
+  }
+  return resources;
 }

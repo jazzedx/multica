@@ -4383,6 +4383,29 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 			if failure := h.rejectClaimOnWorkspaceMismatch(r.Context(), task, resp.WorkspaceID, runtimeID, runtimeWorkspaceID, true); failure != nil {
 				return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failure
 			}
+			// Research workbench tasks may read the project's attached Git
+			// repository / local directory as evidence or import materials.
+			// Resolve the same project context issue and quick-create tasks
+			// receive so the daemon exposes the resources to the agent.
+			if wb.AttachProjectResources && wb.ProjectID != "" {
+				workspaceUUID, wsErr := util.ParseUUID(wb.WorkspaceID)
+				projectUUID, projectErr := util.ParseUUID(wb.ProjectID)
+				if wsErr == nil && projectErr == nil {
+					projectCtx, ctxErr := h.resolveClaimProjectContext(r.Context(), projectUUID, workspaceUUID)
+					if ctxErr != nil {
+						slog.Error("workbench claim: load project context failed; preserving task for redelivery",
+							"task_id", uuidToString(task.ID),
+							"project_id", wb.ProjectID,
+							"error", ctxErr)
+						return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, &claimBuildFailure{
+							outcome: "error_project_context",
+							status:  http.StatusInternalServerError,
+							message: "failed to load project context",
+						}
+					}
+					projectCtx.applyTo(&resp)
+				}
+			}
 		}
 	}
 

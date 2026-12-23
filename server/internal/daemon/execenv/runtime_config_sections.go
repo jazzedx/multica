@@ -469,9 +469,12 @@ func writeAvailableCommandsQuickCreate(b *strings.Builder) {
 // workbench assistant one-shot turn. The server already assembled every fact
 // the answer needs into the prompt, so the agent must not spend tool calls
 // inspecting Multica state or delivering through issue comments.
-func writeAvailableCommandsWorkbench(b *strings.Builder) {
+func writeAvailableCommandsWorkbench(b *strings.Builder, ctx TaskContextForEnv) {
 	b.WriteString("## Available Commands\n\n")
 	b.WriteString("This is a one-shot workbench assistant turn whose facts are already in the user message. Do not run `multica` write commands or inspect issues, comments or docs; answer the user message directly with the required JSON object.\n\n")
+	if len(ctx.ProjectResources) > 0 {
+		b.WriteString("Project resources are attached read-only: a `local_directory` is your working directory, and a `github_repo` can be fetched with `multica repo checkout <url>` before reading it. Do not modify, delete or commit any file.\n\n")
+	}
 }
 
 // writeIssueBodyFormatting emits the default Markdown hierarchy for issue
@@ -733,8 +736,17 @@ func writeWorkflowAutopilot(b *strings.Builder) {
 // writeWorkflowWorkbench emits the one-shot workbench assistant workflow.
 // The user message is the server-assembled prompt with the caller's question
 // and context; the server parses the agent's final stdout as JSON.
-func writeWorkflowWorkbench(b *strings.Builder) {
-	b.WriteString("**This is a one-shot workbench assistant turn.** It has no Multica issue, chat session, doc discussion or repository behind it; the user message is the complete task.\n\n")
+func writeWorkflowWorkbench(b *strings.Builder, ctx TaskContextForEnv) {
+	b.WriteString("**This is a one-shot workbench assistant turn.** ")
+	if len(ctx.ProjectResources) > 0 {
+		b.WriteString("It has no Multica issue, chat session or doc discussion behind it; the user message is the complete task, and the project resources listed under `## Project Context` are available read-only as evidence.\n\n")
+		b.WriteString("- Follow the user message's output contract exactly (a single JSON object in a code block or plain text) and return it as your final assistant output.\n")
+		b.WriteString("- You may read files from the attached project resources: a `local_directory` is your working directory, and a `github_repo` can be fetched with `multica repo checkout <url>`. Cite files by their repository-relative path, never a local absolute path.\n")
+		b.WriteString("- Do not call `multica issue get`, `multica issue comment add`, `multica issue status` or other write commands, and do not modify, delete or commit files.\n")
+		b.WriteString("- The platform captures your final stdout automatically; nothing else needs to be delivered.\n\n")
+		return
+	}
+	b.WriteString("It has no Multica issue, chat session, doc discussion or repository behind it; the user message is the complete task.\n\n")
 	b.WriteString("- Follow the user message's output contract exactly (a single JSON object in a code block or plain text) and return it as your final assistant output.\n")
 	b.WriteString("- Do not call `multica issue get`, `multica issue comment add`, `multica issue status` or other write commands, and do not modify files or data.\n")
 	b.WriteString("- The platform captures your final stdout automatically; nothing else needs to be delivered.\n\n")
@@ -1104,7 +1116,11 @@ func writeOutput(b *strings.Builder, kind taskKind, ctx TaskContextForEnv) {
 		b.WriteString("**Delivering files here:** your stdout is text-only. A file that belongs to the new issue goes on the `multica issue create` call itself via `--attachment <path>`; never put its path in the description or in your stdout line.\n")
 	case kindWorkbench:
 		b.WriteString("This is a workbench assistant turn. Your final assistant output is captured directly as the workbench reply and parsed by the server; do not deliver it through an issue comment, chat message or doc discussion.\n\n")
-		b.WriteString("**Delivering files here:** this surface is text-only; do not attach files or mention local paths.\n")
+		if len(ctx.ProjectResources) > 0 {
+			b.WriteString("**Delivering files here:** this surface is text-only; do not attach files. When citing an attached project resource file, use its repository-relative path, never a local absolute path.\n")
+		} else {
+			b.WriteString("**Delivering files here:** this surface is text-only; do not attach files or mention local paths.\n")
+		}
 	case kindDocComment:
 		b.WriteString("⚠️ **Your result MUST be delivered as one reply in the doc discussion, with the `multica doc comment add` command the per-turn user message gives you.** The user does NOT see your terminal output or run logs — only the discussion.\n\n")
 		b.WriteString("Keep the reply concise and natural — state the outcome, not the process. Do NOT post progress updates.\n\n")
@@ -1237,7 +1253,7 @@ func buildMetaSkillSegments(provider string, ctx TaskContextForEnv) (string, []b
 	case kindQuickCreate:
 		writeAvailableCommandsQuickCreate(&b)
 	case kindWorkbench:
-		writeAvailableCommandsWorkbench(&b)
+		writeAvailableCommandsWorkbench(&b, ctx)
 	default:
 		writeAvailableCommands(&b, ctx)
 	}
@@ -1272,7 +1288,7 @@ func buildMetaSkillSegments(provider string, ctx TaskContextForEnv) (string, []b
 	case kindQuickCreate:
 		writeWorkflowQuickCreate(&b)
 	case kindWorkbench:
-		writeWorkflowWorkbench(&b)
+		writeWorkflowWorkbench(&b, ctx)
 	case kindAutopilotRunOnly:
 		writeWorkflowAutopilot(&b)
 	case kindIssue:

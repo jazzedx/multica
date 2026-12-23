@@ -6,6 +6,8 @@ import {
   parseKnowledgeBase,
   parseKnowledgeBaseChanges,
   parseKnowledgeDraftReply,
+  parseProjectImportReply,
+  parseProjectResourcesResponse,
   parseResearchAssistantReply,
   parseAttachmentTextResult,
   parseWorkbenchAssistantReply,
@@ -15,7 +17,9 @@ import {
   type KnowledgeDraftReply,
   type KnowledgeEntryAction,
   type KnowledgeEntryDraft,
+  type ProjectImportReply,
   type ProjectKnowledgeBase,
+  type ProjectResourceSummary,
   type ResearchAssistantReply,
   type WorkbenchAssistantIntent,
   type WorkbenchAssistantReply,
@@ -243,4 +247,33 @@ export async function generateGapQuestions(input: {
   const reply = parseGapQuestionsReply(raw);
   if (!reply) throw new Error("待追问问题返回内容无法识别");
   return reply;
+}
+
+/** Asks the assistant to read the project's Git repository / local directory and propose importable materials. */
+export async function importProjectResources(input: {
+  projectId: string;
+  message?: string;
+  agentId?: string;
+  signal?: AbortSignal;
+}): Promise<ProjectImportReply> {
+  const body: Record<string, unknown> = {
+    projectId: input.projectId,
+    intent: "import_resources",
+  };
+  const message = input.message?.trim();
+  if (message) body.message = message;
+  if (input.agentId) body.agentId = input.agentId;
+  const raw = await requestWorkbenchEndpoint(
+    RESEARCH_ASSISTANT_ENDPOINT,
+    { method: "POST", body: JSON.stringify(body) },
+    { signal: input.signal },
+  );
+  return parseProjectImportReply(raw);
+}
+
+export async function fetchProjectResources(projectId: string): Promise<ProjectResourceSummary[]> {
+  const raw = await api.request(`/api/projects/${encodeURIComponent(projectId)}/resources`);
+  const resources = parseProjectResourcesResponse(raw);
+  if (!resources) throw new Error("项目资源返回内容无法识别");
+  return resources;
 }
