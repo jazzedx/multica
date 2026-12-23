@@ -28,11 +28,9 @@ import { GitStateBranch, type StateStore, type WriteResult } from "./state-branc
 import {
   MANUAL_SIGNOFF_MARKER,
   manualGateWakeupInstruction,
-  nextStationAgentForStatus,
-  nextStatusFor,
-  stationForStatus,
   workflowMappingYaml,
 } from "./workflow.ts";
+import { workflowLookupOf, type ResolvedWorkflow } from "./workflow-resolution.ts";
 
 export class PipelineError extends Error {
   constructor(message: string) {
@@ -356,6 +354,8 @@ export interface PipelineDeps {
   config: PipelineConfig;
   cwd?: string;
   now?: () => string;
+  /** Project-resolved workflow contract; falls back to the built-in linear workflow. */
+  workflow?: ResolvedWorkflow;
 }
 
 function defaultNow(): string {
@@ -976,6 +976,7 @@ async function handleGateVerdict(
   stationChain = false,
 ): Promise<{ state: PipelineState; exitCode: number; changed: boolean }> {
   const { multica, config } = deps;
+  const lookup = workflowLookupOf(deps.workflow);
   const issue = state.issues[node.issue_id];
   if (gate.verdict === "pass") {
     // A fix node is a rework attempt for its lineage root: passing it advances
@@ -984,7 +985,7 @@ async function handleGateVerdict(
     const logicalIssue = state.issues[logicalNode.issue_id] ?? issue;
     const transitionIssueId = logicalIssue?.id ?? node.issue_id;
     const currentStatus = logicalIssue?.status ?? "";
-    const nextStatus = nextStatusFor(currentStatus);
+    const nextStatus = lookup.nextStatusFor(currentStatus);
     let nextIssues = state.issues;
     if (logicalIssue && nextStatus && nextStatus !== currentStatus) {
       try {
@@ -1014,7 +1015,7 @@ async function handleGateVerdict(
     const skipHandoffComment =
       stationChain &&
       Boolean(nextStatus && nextStatus !== currentStatus) &&
-      stationForStatus(nextStatus ?? "")?.handler.type === "agent";
+      lookup.stationForStatus(nextStatus ?? "")?.handler.type === "agent";
     if (!skipHandoffComment) {
       const comment = formatGateComment("门禁通过 / Gate passed", node, gate, evidencePath);
       const commentKey = `pipeline:${state.run}:${node.node_id}:gate:${gate.hash}`;
@@ -1030,7 +1031,7 @@ async function handleGateVerdict(
     // created AFTER that comment. Otherwise the wakeup is triggered by this
     // very system comment and misread as a human sign-off (MULT-221).
     if (logicalIssue && nextStatus && nextStatus !== currentStatus) {
-      const targetStation = stationForStatus(nextStatus);
+      const targetStation = lookup.stationForStatus(nextStatus);
       const wakeupKey = `${logicalNode.node_id}:${nextStatus}`;
       if (
         targetStation?.manual_gate &&
@@ -1038,7 +1039,7 @@ async function handleGateVerdict(
         !state.wakeups[wakeupKey]
       ) {
         const memberId = targetStation.handler.id;
-        const wakeupAgentId = nextStationAgentForStatus(nextStatus);
+        const wakeupAgentId = lookup.nextStationAgentForStatus(nextStatus);
         try {
           await multica.issueWakeupCreate(transitionIssueId, {
             event: ["comment.created"],
@@ -1075,7 +1076,7 @@ async function handleGateVerdict(
     const passedStatus: PipelineNode["status"] =
       node.kind === "fix"
         ? "passed"
-        : stationChain && nextStatus && nextStatus !== "done" && stationForStatus(nextStatus)
+        : stationChain && nextStatus && nextStatus !== "done" && lookup.stationForStatus(nextStatus)
           ? node.status === "passed"
             ? "dispatched"
             : node.status
@@ -1961,6 +1962,7 @@ export function createPipelineDeps(options: {
   multica: MulticaPort;
   store?: StateStore;
   now?: () => string;
+  workflow?: ResolvedWorkflow;
 }): PipelineDeps {
   const config = options.config ?? defaultConfig();
   return {
@@ -1969,5 +1971,6 @@ export function createPipelineDeps(options: {
     store: options.store ?? new GitStateBranch({ cwd: options.cwd, branch: config.state_branch }),
     cwd: options.cwd,
     ...(options.now ? { now: options.now } : {}),
+    ...(options.workflow ? { workflow: options.workflow } : {}),
   };
 }

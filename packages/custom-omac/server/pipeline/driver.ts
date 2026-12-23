@@ -24,6 +24,7 @@ import { acquireFileLock } from "./lock.ts";
 import type { MulticaIssue, MulticaPort, WakeupRecord } from "./multica-cli.ts";
 import { spawnRunner, type ProcessRunner } from "./runner.ts";
 import { evidenceRecordSchema, type EvidenceRecord } from "./schemas.ts";
+import { sha256Hex } from "./evidence-chain.ts";
 import type { GateRuleId } from "./gate.ts";
 import { RemoteStateSync } from "./state-sync.ts";
 import type { StateStore } from "./state-branch.ts";
@@ -33,9 +34,12 @@ import {
   LINEAR_WORKFLOW_NAME,
   MANUAL_SIGNOFF_MARKER,
   manualGateWakeupInstruction,
-  nextStationAgentForStatus,
-  stationForStatus,
 } from "./workflow.ts";
+import {
+  WorkflowContractResolver,
+  workflowLookupOf,
+  type ResolvedWorkflow,
+} from "./workflow-resolution.ts";
 
 export const DEFAULT_WORKSPACE_ID = "205fddf1-bedc-4fec-8a8f-96666ebf896a";
 export const DEFAULT_REVIEW_MEMBER_ID = "30dc0192-201a-4ca2-8435-622c1fd8ae24";
@@ -47,10 +51,11 @@ export const DEFAULT_MAX_BACKOFF_MS = 15 * 60_000;
  * Deriving this from the station definition avoids missing a newly added gate
  * (e.g. flow_design_review) because of a hardcoded status list.
  */
-function isManualGateWaitStatus(status: string): boolean {
-  const station = stationForStatus(status);
+function isManualGateWaitStatus(status: string, workflow?: ResolvedWorkflow): boolean {
+  const station = workflowLookupOf(workflow).stationForStatus(status);
   return Boolean(station?.manual_gate && station.handler.type === "member" && station.handler.id);
 }
+const sharedWorkflowResolver = new WorkflowContractResolver();
 const SKIPPED_ISSUE_STATUSES = new Set(["blocked", "done", "cancelled"]);
 const TERMINAL_RUN_STATUSES = new Set(["delivered", "cancelled", "escalated"]);
 
@@ -118,6 +123,7 @@ export interface DriverOptions {
   remotePath?: string;
   reviewerAgentId?: string | null;
   runner?: ProcessRunner;
+  workflowResolver?: WorkflowContractResolver;
 }
 
 /**
@@ -160,8 +166,12 @@ async function saveDriverState(filePath: string | undefined, state: DriverStateF
 
 type RequiredEvidenceType = "implementation" | "review";
 
-function stationRequiredEvidence(status: string, config: PipelineConfig): RequiredEvidenceType[] {
-  const station = stationForStatus(status);
+function stationRequiredEvidence(
+  status: string,
+  config: PipelineConfig,
+  workflow?: ResolvedWorkflow,
+): RequiredEvidenceType[] {
+  const station = workflowLookupOf(workflow).stationForStatus(status);
   const raw = station ? station.evidence_required : config.gate.required_evidence;
   return raw.filter((item): item is RequiredEvidenceType => item === "implementation" || item === "review");
 }
@@ -280,8 +290,9 @@ async function ensureManualGateWakeup(
 ): Promise<{ state: PipelineState; created: boolean }> {
   const issue = state.issues[issueId];
   const status = issue?.status ?? "";
-  if (!issue || !isManualGateWaitStatus(status)) return { state, created: false };
-  const station = stationForStatus(status);
+  const lookup = workflowLookupOf(deps.workflow);
+  if (!issue || !isManualGateWaitStatus(status, deps.workflow)) return { state, created: false };
+  const station = lookup.stationForStatus(status);
   if (!station?.manual_gate || station.handler.type !== "member" || !station.handler.id) {
     return { state, created: false };
   }
@@ -295,7 +306,7 @@ async function ensureManualGateWakeup(
       listed = null;
     }
   }
-  const wakeupAgentId = nextStationAgentForStatus(status);
+  const wakeupAgentId = lookup.nextStationAgentForStatus(status);
   if (listed) {
     if (listed.some((record) => wakeupMatchesMember(record, memberId))) {
       if (state.wakeups[wakeupKey]) return { state, created: false };
@@ -356,9 +367,9 @@ async function gateReadyNodes(
     const owner = node.kind === "fix" ? lineageRoot(state, node) : node;
     const ownerIssue = state.issues[owner.issue_id] ?? issue;
     const status = ownerIssue?.status ?? "";
-    const station = stationForStatus(status);
+    const station = workflowLookupOf(deps.workflow).stationForStatus(status);
     if (!station) continue;
-    const required = stationRequiredEvidence(status, deps.config);
+    const required = stationRequiredEvidence(status, deps.config, deps.workflow);
     if (required.length === 0) continue;
     const evidence = await readNodeEvidence(deps.store, deps.config, state.run, node.node_id);
     if (evidence.raw.length === 0) continue;
@@ -401,7 +412,7 @@ async function ensureStationAgent(
 ): Promise<{ state: PipelineState; changed: boolean; actions: number }> {
   const issue = state.issues[issueId];
   if (!issue) return { state, changed: false, actions: 0 };
-  const station = stationForStatus(issue.status);
+  const station = workflowLookupOf(deps.workflow).stationForStatus(issue.status);
   if (!station || station.handler.type !== "agent" || !station.handler.id) {
     return { state, changed: false, actions: 0 };
   }
@@ -410,7 +421,7 @@ async function ensureStationAgent(
   if (state.dispatch[dispatchKey]) return { state, changed: false, actions: 0 };
   const key = `pipeline:${state.run}:${issue.id}:dispatch:${issue.status}`;
   await deps.multica.issueAssign(issue.id, agentId, { noStart: false });
-  const required = stationRequiredEvidence(issue.status, deps.config);
+  const required = stationRequiredEvidence(issue.status, deps.config, deps.workflow);
   const comment = [
     "## 流水线派发 / Pipeline dispatch",
     `- Node: ${issue.identifier ?? issue.id}`,
@@ -485,7 +496,7 @@ async function ensureIndependentReview(
   if (!reviewerId) return { state, changed: false, pending: true, requested: false };
   const key = `pipeline:${state.run}:${nodeId}:review:${implementation.hash}`;
   const prevHash = summary.records.at(-1)?.hash ?? "0".repeat(64);
-  const station = stationForStatus(issue.status);
+  const station = workflowLookupOf(deps.workflow).stationForStatus(issue.status);
   const comment = [
     "## 独立评审派发 / Independent review dispatch",
     `- Node: ${issue.identifier ?? issue.id} (${nodeId})`,
@@ -545,7 +556,7 @@ async function processRun(
   const synced = await syncState(deps, rootIssue.id, runId);
   let state = synced.state;
   let issue = state.issues[rootIssue.id] ?? rootIssue;
-  if (isManualGateWaitStatus(issue.status)) {
+  if (isManualGateWaitStatus(issue.status, deps.workflow)) {
     const ensured = await ensureManualGateWakeup(deps, state, rootIssue.id, now);
     state = ensured.state;
     emit({
@@ -566,7 +577,7 @@ async function processRun(
 
   // The todo station has no handler: entering the workflow moves the issue to its next station.
   if (issue.status === "todo") {
-    const nextStatus = stationForStatus("todo")?.next_status_key;
+    const nextStatus = workflowLookupOf(deps.workflow).stationForStatus("todo")?.next_status_key;
     if (nextStatus) {
       await deps.multica.issueStatus(rootIssue.id, nextStatus, { noStart: false });
       emit({
@@ -582,13 +593,13 @@ async function processRun(
       const resynced = await syncState(deps, rootIssue.id, runId);
       state = resynced.state;
       issue = state.issues[rootIssue.id] ?? issue;
-      if (isManualGateWaitStatus(issue.status) || SKIPPED_ISSUE_STATUSES.has(issue.status)) {
+      if (isManualGateWaitStatus(issue.status, deps.workflow) || SKIPPED_ISSUE_STATUSES.has(issue.status)) {
         return { runId, exitCode: 0, changed, actions, skipped: issue.status };
       }
     }
   }
 
-  const required = stationRequiredEvidence(issue.status, deps.config);
+  const required = stationRequiredEvidence(issue.status, deps.config, deps.workflow);
   const nodeId =
     Object.values(state.nodes).find((node) => node.issue_id === rootIssue.id)?.node_id ?? rootIssue.id;
   const evidenceBefore = await readNodeEvidence(deps.store, deps.config, state.run, nodeId);
@@ -641,7 +652,7 @@ async function processRun(
 
   const latest = await loadStateByRun(deps.store, deps.config, runId);
   const latestIssue = latest?.issues[rootIssue.id];
-  if (latest && latestIssue && isManualGateWaitStatus(latestIssue.status)) {
+  if (latest && latestIssue && isManualGateWaitStatus(latestIssue.status, deps.workflow)) {
     const ensured = await ensureManualGateWakeup(deps, latest, rootIssue.id, now);
     if (ensured.created) {
       emit({
@@ -714,13 +725,36 @@ export async function runDriverTick(options: DriverOptions): Promise<DriverTickR
       }
     }
 
-    const deps = createPipelineDeps({
+    const baseDeps = createPipelineDeps({
       cwd: options.cwd,
       config: options.config,
       multica: options.multica,
       store: options.store,
       now,
     });
+
+    const workflowSource = await options.store.readText(options.config.workflow_file);
+    let workflow: ResolvedWorkflow | undefined;
+    if (workflowSource !== null) {
+      const resolver = options.workflowResolver ?? sharedWorkflowResolver;
+      const resolved = resolver.resolveSource({
+        source: workflowSource,
+        revision: sha256Hex(workflowSource),
+        projectId,
+      });
+      if (!resolved.ok) {
+        emit({
+          run: null,
+          action: "workflow",
+          result: "invalid",
+          exit_code: 1,
+          detail: resolved.errors.join("; ").slice(0, 500),
+        });
+        return { exitCode: 1, locked: false, started: [], runs: [], logs };
+      }
+      workflow = resolved.workflow;
+    }
+    const deps: PipelineDeps = workflow ? { ...baseDeps, workflow } : baseDeps;
 
     let listed: MulticaIssue[];
     try {
