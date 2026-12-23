@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/multica-ai/multica/server/internal/connectedapps"
 	"github.com/multica-ai/multica/server/internal/poissonaccount"
 	"github.com/multica-ai/multica/server/internal/relay"
@@ -69,6 +71,7 @@ func TestSiteAppConnectErrorsAreTyped(t *testing.T) {
 		reply string
 		err   error
 	}{
+		"ones":       {reply: `{"jsonrpc":"2.0","id":1,"result":{"isError":true,"content":[{"type":"text","text":"ONES requires a CAPTCHA for this sign-in. Connect your personal ONES MCP token in the tool list."}]}}`},
 		"confluence": {reply: `{"jsonrpc":"2.0","id":1,"result":{"isError":true,"content":[{"type":"text","text":"` + secret + `"}]}}`},
 		"sonarqube":  {reply: `{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"` + secret + `"}}`},
 		"nexus":      {err: errors.New(secret)},
@@ -103,6 +106,7 @@ func TestSiteAppConnectErrorsAreTyped(t *testing.T) {
 		{"adapter result error", "confluence", body(nil), 502, "connect_failed"},
 		{"adapter rpc error", "sonarqube", body(nil), 502, "connect_failed"},
 		{"adapter crash", "nexus", body(nil), 502, "connect_failed"},
+		{"ones verification", "ones", body(nil), 400, "ones_captcha_required"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := f.connectSite(t, tc.slug, tc.body)
@@ -469,5 +473,87 @@ func TestSiteAppConnectUsesSavedPersonalAccount(t *testing.T) {
 	}
 	if w.Code != http.StatusServiceUnavailable || got.Code != "personal_account_unavailable" {
 		t.Fatalf("unavailable personal account: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestSiteAppOnesPersonalToken(t *testing.T) {
+	t.Setenv("JWT_SECRET", strings.Repeat("s", 32))
+	t.Setenv("MULTICA_RELAY_PERSONAL_TARGETS", "{}")
+	prev := testHandler.RelaySessions
+	t.Cleanup(func() { testHandler.RelaySessions = prev })
+	testHandler.RelaySessions = relay.NewSessions(testPool)
+	box, err := secretbox.New(bytes.Repeat([]byte{7}, secretbox.KeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newAppsFixture(t, func(cfg *connectedapps.Config) {
+		cfg.SecretBox, cfg.DB, cfg.RelaySessions = box, testPool, testHandler.RelaySessions
+	})
+	owner, err := f.h.Queries.GetUser(t.Context(), parseUUID(testUserID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	jwt, err := testHandler.issueJWT(owner, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookies := httptest.NewRecorder()
+	if err := auth.SetAuthCookies(cookies, jwt); err != nil {
+		t.Fatal(err)
+	}
+	hash := auth.HashToken(uuid.NewString())
+	station := dbfx.Insert(t, "workspace_relay", testutil.Cols{"id": uuid.NewString(), "workspace_id": testWorkspaceID, "name": "site-test", "credential_hash": hash})
+	t.Cleanup(func() {
+		dbfx.Exec(t, "DELETE FROM site_app_connection WHERE workspace_id=$1 AND owner_id=$2", testWorkspaceID, testUserID)
+	})
+	send := func(slug, relayID, password string, csrf bool) *httptest.ResponseRecorder {
+		r := appsReqAs(t, testUserID, http.MethodPost, relayTestOrigin+"/api/apps/site/"+slug+"/connect", map[string]any{
+			"use_relay": relayID != "", "relay_id": relayID, "ones_mcp_token": "fixture-grant", "password": password,
+		})
+		r.Header.Set("Origin", relayTestOrigin)
+		for _, c := range cookies.Result().Cookies() {
+			r.AddCookie(c)
+			if csrf && c.Name == auth.SessionCSRFCookieName {
+				r.Header.Set(auth.CSRFHeaderName, c.Value)
+			}
+		}
+		w := httptest.NewRecorder()
+		f.h.ConnectSiteApp(w, withURLParam(r, "slug", slug))
+		return w
+	}
+	if w := send("ones", station, "", false); w.Code != 403 {
+		t.Fatalf("missing CSRF: %d", w.Code)
+	}
+	for _, bad := range [][3]string{{"ones", "", ""}, {"ones", uuid.NewString(), ""}, {"confluence", station, ""}, {"ones", station, "secret"}} {
+		if w := send(bad[0], bad[1], bad[2], true); w.Code != 400 {
+			t.Fatalf("invalid binding: %d", w.Code)
+		}
+	}
+	exchange := relayTestCall(t, station, hash)
+	for _, tc := range []struct {
+		email string
+		code  int
+	}{{"unrelated@example.test", 400}, {owner.Email, 200}} {
+		w, meta := exchange("", func() *httptest.ResponseRecorder { return send("ones", station, "", true) }, 200, fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"result":{"structuredContent":{"uuid":"user1","email":%q}}}`, tc.email))
+		if w.Code != tc.code || meta.Auth.PAT != "fixture-grant" || meta.Auth.Username != "" || meta.Auth.Secret != "" || meta.Adapter != "ones" || strings.Contains(w.Body.String(), "fixture-grant") {
+			t.Fatalf("incorrect verification or binding: %d", w.Code)
+		}
+		if tc.code != 200 && dbfx.Count(t, "SELECT count(*) FROM site_app_connection WHERE owner_id=$1 AND workspace_id=$2", testUserID, testWorkspaceID) != 0 {
+			t.Fatal("saved mismatched token")
+		}
+	}
+	var sealed []byte
+	dbfx.QueryRow(t, "SELECT mcp_token FROM site_app_connection WHERE owner_id=$1 AND workspace_id=$2 AND relay_id=$3 AND password IS NULL AND app_slug='ones'", testUserID, testWorkspaceID, station).Scan(&sealed)
+	plain, err := box.Open(sealed)
+	if err != nil || string(plain) != "fixture-grant" {
+		t.Fatal("missing sealed token")
+	}
+	w, meta := exchange("", func() *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		f.h.ListAppTools(w, appsReqAs(t, testUserID, http.MethodGet, "/api/apps/tools?toolkit_slug=ones", nil))
+		return w
+	}, 200, `{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"who_am_i"}]}}`)
+	if w.Code != 200 || meta.Auth.PAT != "fixture-grant" || meta.Adapter != "ones" || !strings.Contains(w.Body.String(), "who_am_i") {
+		t.Fatal("expected only the official ONES tools")
 	}
 }

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiClient } from "./client";
+import { setApiRequestObserver } from "./request-observer";
 import { EMPTY_APPS_OVERVIEW, EMPTY_LARK_DOMAINS_RESPONSE } from "./schemas";
 
 afterEach(() => {
@@ -37,6 +38,24 @@ const request = {
 };
 
 describe("Connected Apps API parsing", () => {
+  it("keeps site credentials out of recordings and requires a secure session for ONES tokens", async () => {
+    const { client, fetchMock } = respondWith({
+      connection: { id: "c1", toolkit_slug: "ones", status: "active", connected_at: "t", last_used_at: null },
+    });
+    const observer = { onStart: vi.fn(), onEnd: vi.fn() };
+    setApiRequestObserver(observer);
+    try {
+      const body = { site_url: "", username: "user", password: "fixture-secret", use_relay: false };
+      await client.connectSiteApp("ones", body);
+      expect(observer.onStart).toHaveBeenCalledWith(expect.objectContaining({ body: null }));
+      expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ redirect: "error", cache: "no-store" });
+      await expect(client.connectSiteApp("ones", { ...body, ones_mcp_token: "fixture-token" })).rejects.toThrow("Secure browser");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      setApiRequestObserver(null);
+    }
+  });
+
   it("reads the overview and falls back to empty when it is malformed", async () => {
     let { client } = respondWith({
       catalog_mode: "custom",

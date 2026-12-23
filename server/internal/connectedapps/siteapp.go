@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -24,6 +25,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/util"
 	sdk "github.com/multica-ai/multica/server/pkg/composio"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"github.com/multica-ai/multica/server/pkg/relayprotocol"
 )
 
 // Native site apps (VTX-282): Ones, Confluence and SonarQube; VTX-295 adds
@@ -281,11 +283,17 @@ func normalizeSiteURL(spec siteAppSpec, raw string) (string, error) {
 	return "https://" + spec.Host, nil
 }
 
-// ConnectSiteApp signs in to the site app with the member's domain account,
+// SiteAppLogin carries exactly one credential type for a new connection.
+type SiteAppLogin struct {
+	Username, Password string
+	OnesMCPToken       string
+}
+
+// ConnectSiteApp signs in to the site app with the member's own credentials,
 // creates its service tokens and stores the connection. A valid relayID binds
 // the workspace relay station that forwards requests; otherwise the server
 // calls the bundled adapter directly.
-func (s *Service) ConnectSiteApp(ctx context.Context, slug string, workspaceID, ownerID, actorID pgtype.UUID, siteURL, username, password string, relayID pgtype.UUID) (db.SiteAppConnection, error) {
+func (s *Service) ConnectSiteApp(ctx context.Context, slug string, workspaceID, ownerID, actorID pgtype.UUID, siteURL string, login SiteAppLogin, relayID pgtype.UUID) (db.SiteAppConnection, error) {
 	if s.site == nil {
 		return db.SiteAppConnection{}, ErrSiteAppUnsupported
 	}
@@ -293,11 +301,20 @@ func (s *Service) ConnectSiteApp(ctx context.Context, slug string, workspaceID, 
 	if !ok {
 		return db.SiteAppConnection{}, ErrSiteAppUnsupported
 	}
-	username = strings.TrimSpace(username)
-	if username == "" || len(username) > 512 || strings.ContainsAny(username, ":\r\n") {
+	username, password := strings.TrimSpace(login.Username), login.Password
+	if token := login.OnesMCPToken; token != "" {
+		if spec.Slug != SiteAppOnes || !relayID.Valid || ownerID != actorID || login.Username != "" || password != "" ||
+			len(token) > relayprotocol.MaxPATBytes || !relayprotocol.ValidToken(token) {
+			return db.SiteAppConnection{}, invalidOnesToken()
+		}
+		owner, err := s.q.GetUser(ctx, ownerID)
+		if err != nil || owner.Email == "" {
+			return db.SiteAppConnection{}, invalidOnesToken()
+		}
+		username = owner.Email
+	} else if username == "" || len(username) > 512 || strings.ContainsAny(username, ":\r\n") {
 		return db.SiteAppConnection{}, &SiteAppInputError{Code: SiteAppCodeUsernameInvalid, Message: "enter a valid username"}
-	}
-	if password == "" || len(password) > 4096 {
+	} else if password == "" || len(password) > 4096 {
 		return db.SiteAppConnection{}, &SiteAppInputError{Code: SiteAppCodePasswordInvalid, Message: "enter a valid password"}
 	}
 	site, err := normalizeSiteURL(spec, siteURL)
@@ -317,6 +334,7 @@ func (s *Service) ConnectSiteApp(ctx context.Context, slug string, workspaceID, 
 		ID:          pgtype.UUID{Bytes: uuid.New(), Valid: true},
 		WorkspaceID: workspaceID, OwnerID: ownerID, AppSlug: spec.Slug,
 		SiteURL: site, Username: username, Password: password, RelayID: relayID,
+		McpToken: login.OnesMCPToken,
 	}
 	tokens, err := s.provisionSiteApp(ctx, conn, spec)
 	if err != nil {
@@ -380,6 +398,43 @@ type siteProvisionTokens struct {
 	AccessToken string `json:"access_token"`
 }
 
+var onesMemberID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
+
+// OnesIdentityMatches binds a personal grant to the authenticated user.
+func OnesIdentityMatches(expected, actual, id string) bool {
+	return expected != "" && strings.EqualFold(expected, actual) && onesMemberID.MatchString(id)
+}
+
+func invalidOnesToken() error {
+	return &SiteAppInputError{Code: "ones_token_invalid", Message: "could not verify the personal ONES token"}
+}
+
+// Verify the token with the official service on the chosen relay. Never try
+// a password, another relay or a different upstream when verification fails.
+func (s *Service) verifyOnesToken(ctx context.Context, conn siteAppConnection) (siteProvisionTokens, error) {
+	rpc := json.RawMessage(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"who_am_i","arguments":{}}}`)
+	reply, _, err := s.dispatchSiteRelay(ctx, conn, SiteAppOnes, rpc)
+	if err != nil {
+		return siteProvisionTokens{}, err
+	}
+	var envelope struct {
+		ID     int
+		Error  json.RawMessage
+		Result struct {
+			IsError           bool
+			StructuredContent struct{ Email, UUID string }
+		}
+	}
+	if json.Unmarshal(reply, &envelope) != nil || envelope.ID != 1 || envelope.Error != nil || envelope.Result.IsError {
+		return siteProvisionTokens{}, invalidOnesToken()
+	}
+	me := envelope.Result.StructuredContent
+	if !OnesIdentityMatches(conn.Username, me.Email, me.UUID) {
+		return siteProvisionTokens{}, invalidOnesToken()
+	}
+	return siteProvisionTokens{McpToken: conn.McpToken}, nil
+}
+
 // provisionSiteApp signs in and creates the app's service tokens. A newer
 // adapter bundle answers the synthetic provision tool; an older one returns
 // JSON-RPC -32602, in which case a tools/list probe verifies the login (and
@@ -387,6 +442,9 @@ type siteProvisionTokens struct {
 func (s *Service) provisionSiteApp(ctx context.Context, conn siteAppConnection, spec siteAppSpec) (siteProvisionTokens, error) {
 	ctx, cancel := context.WithTimeout(ctx, siteProvisionWindow)
 	defer cancel()
+	if spec.Slug == SiteAppOnes && conn.McpToken != "" {
+		return s.verifyOnesToken(ctx, conn)
+	}
 	primary := spec.Adapters[0]
 	rpc, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
@@ -411,7 +469,11 @@ func (s *Service) provisionSiteApp(ctx context.Context, conn siteAppConnection, 
 			if envelope.Error == nil {
 				var tokens siteProvisionTokens
 				if envelope.Result.IsError {
-					return tokens, errors.New(siteAppResultText(envelope.Result.Content))
+					message := siteAppResultText(envelope.Result.Content)
+					if spec.Slug == SiteAppOnes && strings.HasPrefix(message, "ONES requires a CAPTCHA for this sign-in.") {
+						return tokens, &SiteAppInputError{Code: "ones_captcha_required", Message: "ONES requires verification for this sign-in"}
+					}
+					return tokens, errors.New(message)
 				}
 				if text := siteAppResultText(envelope.Result.Content); text != "" {
 					if err := json.Unmarshal([]byte(text), &tokens); err != nil {
@@ -618,6 +680,10 @@ func (s *Service) siteToolEntries(ctx context.Context, conn siteAppConnection, s
 	var firstErr error
 	partial := false
 	for i, adapter := range spec.Adapters {
+		// The official MCP token cannot authenticate the extra wiki adapter.
+		if adapter == "ones-wiki" && conn.Password == "" {
+			continue
+		}
 		rpc, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
 		reply, _, err := s.siteAdapterCall(ctx, conn, adapter, rpc)
 		if err != nil {

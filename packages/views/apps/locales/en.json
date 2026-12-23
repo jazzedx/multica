@@ -1,5 +1,10 @@
 {
   "site": {
+    "ones_description": "Sign in with your domain account or a personal ONES MCP token. Multica encrypts your credentials on the server and deletes them when you disconnect.",
+    "ones_token_mode": "Use a personal ONES MCP token",
+    "ones_token_label": "ONES MCP token",
+    "ones_token_hint": "Get a token from Personal center › Authorized MCP clients in ONES. The account email must match your Multica email. Only official ONES tools will be available.",
+    "ones_relay_hint": "The selected relay station receives your token. Choose a station you trust.",
     "description": "Sign in with your domain account. Multica saves the account and password encrypted on the server, together with any token {{app}} issues, and signs in with them when an agent uses the app. Disconnecting deletes them from the server.",
     "relay_hint": "Use this when the server cannot reach the site itself. Your domain password is sent to the relay station you choose when it signs in for you, so choose one you trust.",
     "visibility": "Only runs you start in this workspace use this account.",
@@ -17,6 +22,9 @@
       "unknown": "Status unknown"
     },
     "errors": {
+      "ones_captcha_required": "ONES requires a verification code for this sign-in. You can use a personal ONES MCP token above.",
+      "ones_token_invalid": "Enter a valid ONES MCP token belonging to your Multica email address.",
+      "ones_browser_required": "Sign in to Multica in a browser to connect your personal ONES token.",
       "site_address_invalid": "{{app}} only connects to {{site}}. Enter that address.",
       "username_invalid": "Enter your domain username, without a colon.",
       "password_invalid": "Enter your domain password.",

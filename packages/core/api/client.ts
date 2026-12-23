@@ -8039,8 +8039,17 @@ export class ApiClient {
     body: SiteAppConnectRequest,
   ): Promise<{ connection: AppConnection }> {
     const endpoint = `/api/apps/site/${encodeURIComponent(slug)}/connect`;
+    if (body.ones_mcp_token !== undefined && (
+      slug !== "ones" || typeof window === "undefined" || window.location.protocol !== "https:" ||
+      !this.passwordTransportAvailable() || this.getToken() || !this.readCsrfValue()
+    )) {
+      throw new ApiError("Secure browser session required", 0, "", { code: "ones_browser_required" });
+    }
     const raw = await this.fetch<unknown>(endpoint, {
       method: "POST",
+      sensitiveBody: true,
+      redirect: "error",
+      cache: "no-store",
       body: JSON.stringify(body),
     });
     const parsed = parseWithFallback<{ connection: AppConnection } | null>(raw, SiteAppConnectResponseSchema, null, { endpoint });

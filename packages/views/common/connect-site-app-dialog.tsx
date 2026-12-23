@@ -89,7 +89,7 @@ export function ConnectSiteAppDialog({
             {t(($) => $.connected_apps.site_connect.title, { app: name })}
           </DialogTitle>
           <DialogDescription>
-            {tf(($) => $.site.description, { app: name })}
+            {slug === "ones" ? tf(($) => $.site.ones_description) : tf(($) => $.site.description, { app: name })}
           </DialogDescription>
         </DialogHeader>
         {open && (
@@ -173,7 +173,10 @@ function SiteAppForm({
   const [siteUrl, setSiteUrl] = useState(existing?.metadata?.site_url || info.default_site);
   const [username, setUsername] = useState(existing?.metadata?.account_name || personalUsername);
   const [password, setPassword] = useState("");
-  const [useRelay, setUseRelay] = useState(initial.useRelay);
+  const [tokenMode, setTokenMode] = useState(slug === "ones" && existing?.metadata?.auth_mode === "ones_mcp_token");
+  const [onesToken, setOnesToken] = useState("");
+  const [forward, setForward] = useState(initial.useRelay);
+  const useRelay = tokenMode || forward;
   const [relayId, setRelayId] = useState(initial.relayId);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -191,7 +194,11 @@ function SiteAppForm({
 
   const submit = async () => {
     setErrorMsg(null);
-    if (!usePersonalAccount && (!username.trim() || !password)) {
+    if (tokenMode && !onesToken.trim()) {
+      setErrorMsg(tf(($) => $.site.errors.ones_token_invalid));
+      return;
+    }
+    if (!tokenMode && !usePersonalAccount && (!username.trim() || !password)) {
       setErrorMsg(t(($) => $.connected_apps.site_connect.credentials_required));
       return;
     }
@@ -203,9 +210,13 @@ function SiteAppForm({
     try {
       await api.connectSiteApp(slug, {
         site_url: siteUrl.trim(),
-        username: usePersonalAccount ? personalUsername : username.trim(),
-        password: usePersonalAccount ? "" : password,
-        use_personal_account: usePersonalAccount || undefined,
+        ...(tokenMode
+          ? { username: "", password: "", ones_mcp_token: onesToken.trim() }
+          : {
+              username: usePersonalAccount ? personalUsername : username.trim(),
+              password: usePersonalAccount ? "" : password,
+              use_personal_account: usePersonalAccount || undefined,
+            }),
         use_relay: useRelay,
         relay_id: useRelay ? relayId : undefined,
       });
@@ -262,7 +273,36 @@ function SiteAppForm({
             aria-label={t(($) => $.connected_apps.site_connect.site_url_label)}
           />
         </label>
-        {personalUsername !== "" && (
+        {slug === "ones" && (
+          <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
+            <span className="text-body font-medium">{tf(($) => $.site.ones_token_mode)}</span>
+            <Switch
+              checked={tokenMode}
+              disabled={busy}
+              aria-label={tf(($) => $.site.ones_token_mode)}
+              onCheckedChange={(checked) => {
+                setTokenMode(checked);
+                setPassword("");
+                setOnesToken("");
+                setErrorMsg(null);
+              }}
+            />
+          </div>
+        )}
+        {tokenMode && (
+          <label className="grid gap-1 text-caption text-muted-foreground">
+            {tf(($) => $.site.ones_token_label)}
+            <Input
+              type="password"
+              autoComplete="off"
+              aria-label={tf(($) => $.site.ones_token_label)}
+              value={onesToken}
+              onChange={(e) => setOnesToken(e.target.value)}
+            />
+            <span>{tf(($) => $.site.ones_token_hint)}</span>
+          </label>
+        )}
+        {!tokenMode && personalUsername !== "" && (
           <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
             <div className="min-w-0">
               <p className="text-body font-medium">{t(($) => $.connected_apps.site_connect.use_personal_account)}</p>
@@ -277,34 +317,36 @@ function SiteAppForm({
             />
           </div>
         )}
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <label className="grid gap-1 text-caption text-muted-foreground">
-            {t(($) => $.connected_apps.site_connect.username_label)}
-            <Input
-              value={usePersonalAccount ? personalUsername : username}
-              onChange={(e) => setUsername(e.target.value)}
-              readOnly={usePersonalAccount}
-              disabled={usePersonalAccount}
-              autoComplete="username"
-              placeholder={t(($) => $.connected_apps.site_connect.username_placeholder)}
-              aria-label={t(($) => $.connected_apps.site_connect.username_label)}
-            />
-          </label>
-          <label className="grid gap-1 text-caption text-muted-foreground">
-            {t(($) => $.connected_apps.site_connect.password_label)}
-            <Input
-              type="password"
-              value={usePersonalAccount ? "" : password}
-              onChange={(e) => setPassword(e.target.value)}
-              disabled={usePersonalAccount}
-              autoComplete="current-password"
-              placeholder={usePersonalAccount
-                ? t(($) => $.connected_apps.site_connect.saved_password_placeholder)
-                : t(($) => $.connected_apps.site_connect.password_placeholder)}
-              aria-label={t(($) => $.connected_apps.site_connect.password_label)}
-            />
-          </label>
-        </div>
+        {!tokenMode && (
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <label className="grid gap-1 text-caption text-muted-foreground">
+              {t(($) => $.connected_apps.site_connect.username_label)}
+              <Input
+                value={usePersonalAccount ? personalUsername : username}
+                onChange={(e) => setUsername(e.target.value)}
+                readOnly={usePersonalAccount}
+                disabled={usePersonalAccount}
+                autoComplete="username"
+                placeholder={t(($) => $.connected_apps.site_connect.username_placeholder)}
+                aria-label={t(($) => $.connected_apps.site_connect.username_label)}
+              />
+            </label>
+            <label className="grid gap-1 text-caption text-muted-foreground">
+              {t(($) => $.connected_apps.site_connect.password_label)}
+              <Input
+                type="password"
+                value={usePersonalAccount ? "" : password}
+                onChange={(e) => setPassword(e.target.value)}
+                disabled={usePersonalAccount}
+                autoComplete="current-password"
+                placeholder={usePersonalAccount
+                  ? t(($) => $.connected_apps.site_connect.saved_password_placeholder)
+                  : t(($) => $.connected_apps.site_connect.password_placeholder)}
+                aria-label={t(($) => $.connected_apps.site_connect.password_label)}
+              />
+            </label>
+          </div>
+        )}
       </div>
 
       <div className="space-y-2 rounded-lg border p-3">
@@ -312,12 +354,13 @@ function SiteAppForm({
           <div className="min-w-0">
             <p className="text-body font-medium">{t(($) => $.connected_apps.site_connect.relay_toggle)}</p>
             <p className="text-caption text-pretty text-muted-foreground">
-              {tf(($) => $.site.relay_hint)}
+              {tokenMode ? tf(($) => $.site.ones_relay_hint) : tf(($) => $.site.relay_hint)}
             </p>
           </div>
           <Switch
             checked={useRelay}
-            onCheckedChange={(checked) => setUseRelay(checked)}
+            disabled={tokenMode}
+            onCheckedChange={(checked) => setForward(checked)}
             aria-label={t(($) => $.connected_apps.site_connect.relay_toggle)}
           />
         </div>

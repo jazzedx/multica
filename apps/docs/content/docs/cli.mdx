@@ -95,6 +95,8 @@ Workspace connections are on as soon as the relay registers: in workspace settin
 
 If a personal ONES connection asks for a CAPTCHA, sign in on the secure website with your domain account linked. Open the ONES tool count in workspace MCP settings. Save an ONES MCP token issued to your email for this relay and connection. Test reads one assigned issue and checks its details. Remove the grant here to stop using it in Multica. Changing the domain account clears saved grants.
 
+For the ONES app, open **Apps → Accounts → ONES** in a signed-in browser. If domain sign-in requests a CAPTCHA, select **Use a personal ONES MCP token** and choose a trusted relay. Multica checks that the ONES email matches yours and encrypts the token for this connection. Only official ONES tools are available in this mode. Disconnecting removes the saved token.
+
 Workspace owners and admins can approve backup stations for each service under **Settings → Relays**. Members use the service without choosing a station. Multica chooses by availability, response time and load, favoring the primary when stations are equally suitable. Only safe reads can switch stations after a network failure. Multica never retries a write or an access denial on another station.
 
 - Choose **Make primary** on an approved backup that is online and unpaused. The previous primary becomes a backup for that service. Multica favors the new primary for the next eligible request, then resumes automatic selection. You can promote the original station again, but you cannot deselect it as a backup. Station-specific credentials stay on their original station.

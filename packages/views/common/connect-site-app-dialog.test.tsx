@@ -186,6 +186,7 @@ describe("ConnectSiteAppDialog", () => {
 
   it.each([
     ["relay_offline", enApps.site.errors.relay_offline],
+    ["ones_captcha_required", enApps.site.errors.ones_captcha_required],
     ["site_address_invalid", "Ones only connects to https://ones.example.test. Enter that address."],
     ["membership_required", "You are no longer a full member of this workspace, so the Ones account was not saved."],
     ["some_future_code", enApps.site.errors.connect_failed.replace("{{app}}", "Ones")],
@@ -204,7 +205,7 @@ describe("ConnectSiteAppDialog", () => {
     setup({ relays: [relay("a")] });
     renderDialog();
     await relaySwitch();
-    expect(screen.getByText(enApps.site.description.replaceAll("{{app}}", "Ones"))).toHaveTextContent(/password encrypted on the server/);
+    expect(screen.getByText(enApps.site.ones_description)).toHaveTextContent(/encrypts your credentials/);
     expect(screen.getByText(enApps.site.relay_hint)).toHaveTextContent(/password is sent to the relay station/);
   });
 
@@ -287,7 +288,36 @@ describe("ConnectSiteAppDialog", () => {
     expect(screen.queryByText(/raw server text/)).toBeNull();
   });
 
-  // The server cannot tell these causes apart yet, so the copy must not blame the password alone.
+  it("submits only the ONES token and the selected relay after explicit opt-in", async () => {
+    setup({ saved: { ...info(), existing: null, personal_account: { configured: true, username: "alice" } }, relays: [relay("a")] });
+    renderDialog();
+    await relaySwitch();
+    fireEvent.click(screen.getByRole("switch", { name: enApps.site.ones_token_mode }));
+    expect(screen.queryByLabelText(copy.password_label)).toBeNull();
+    const token = screen.getByLabelText(enApps.site.ones_token_label);
+    expect(token).toHaveAttribute("type", "password");
+    fireEvent.change(token, { target: { value: "fixture-grant" } });
+    fireEvent.click(screen.getByRole("button", { name: copy.connect }));
+    await waitFor(() => expect(mockApi.connectSiteApp).toHaveBeenCalledWith("ones", {
+      site_url: info().default_site, username: "", password: "", ones_mcp_token: "fixture-grant",
+      use_relay: true, relay_id: "a",
+    }));
+  });
+
+  it("requires a relay and a fresh token when renewing a token connection", async () => {
+    const saved = info("a");
+    setup({ saved: { ...saved, existing: { ...saved.existing, metadata: { ...saved.existing.metadata, auth_mode: "ones_mcp_token" } } }, relays: [relay("a")] });
+    renderDialog();
+    const toggle = await relaySwitch();
+    expect(toggle).toBeChecked();
+    expect(toggle).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByLabelText(enApps.site.ones_token_label)).toHaveValue("");
+    fireEvent.click(screen.getByRole("button", { name: copy.reauthorize }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(enApps.site.errors.ones_token_invalid);
+    expect(mockApi.connectSiteApp).not.toHaveBeenCalled();
+  });
+
+  // A general failure must not blame the password alone.
   it("names every usual cause when the sign-in fails without a known reason", () => {
     expect(enApps.site.errors.connect_failed).toMatch(/password.*verification code.*unreachable.*server log/);
     expect(zhApps.site.errors.connect_failed).toMatch(/密码.*验证码.*访问不到.*服务器日志/);

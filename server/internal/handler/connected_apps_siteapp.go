@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/multica-ai/multica/server/internal/connectedapps"
 	"github.com/multica-ai/multica/server/internal/logger"
 	"github.com/multica-ai/multica/server/internal/poissonaccount"
@@ -33,6 +34,9 @@ func connectionFromSiteApp(row db.SiteAppConnection) AppConnectionResponse {
 	}
 	if row.RelayID.Valid {
 		conn.Metadata.RelayID = uuidToString(row.RelayID)
+	}
+	if row.AppSlug == connectedapps.SiteAppOnes && len(row.McpToken) != 0 && len(row.Password) == 0 {
+		conn.Metadata.AuthMode = "ones_mcp_token"
 	}
 	return conn
 }
@@ -106,18 +110,31 @@ func (h *Handler) ConnectSiteApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		SiteURL            string `json:"site_url"`
-		Username           string `json:"username"`
-		Password           string `json:"password"`
-		UsePersonalAccount bool   `json:"use_personal_account"`
-		UseRelay           bool   `json:"use_relay"`
-		RelayID            string `json:"relay_id"`
+		SiteURL            string  `json:"site_url"`
+		Username           string  `json:"username"`
+		Password           string  `json:"password"`
+		OnesMCPToken       *string `json:"ones_mcp_token"`
+		UsePersonalAccount bool    `json:"use_personal_account"`
+		UseRelay           bool    `json:"use_relay"`
+		RelayID            string  `json:"relay_id"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if req.UsePersonalAccount {
+	var onesToken string
+	if req.OnesMCPToken != nil {
+		user, verified := poissonVerifiedBrowserUser(r)
+		if !verified || user != uuidToString(member.UserID) || !h.secureBrowserRequest(r) || !auth.ValidateCSRF(r) {
+			writeErrorCode(w, http.StatusForbidden, "ones_browser_required", "verified browser required")
+			return
+		}
+		if req.UsePersonalAccount || *req.OnesMCPToken == "" {
+			writeErrorCode(w, http.StatusBadRequest, "ones_token_invalid", "supply only a personal ONES token")
+			return
+		}
+		onesToken = *req.OnesMCPToken
+	} else if req.UsePersonalAccount {
 		username, password, err := h.personalSiteAccountCredentials(r, member.UserID)
 		if err != nil {
 			var missing *personalAccountError
@@ -142,7 +159,8 @@ func (h *Handler) ConnectSiteApp(w http.ResponseWriter, r *http.Request) {
 		}
 		relayID = id
 	}
-	row, err := h.ConnectedApps.ConnectSiteApp(r.Context(), slug, workspaceID, member.UserID, member.UserID, req.SiteURL, req.Username, req.Password, relayID)
+	login := connectedapps.SiteAppLogin{Username: req.Username, Password: req.Password, OnesMCPToken: onesToken}
+	row, err := h.ConnectedApps.ConnectSiteApp(r.Context(), slug, workspaceID, member.UserID, member.UserID, req.SiteURL, login, relayID)
 	if err != nil {
 		writeSiteAppConnectError(w, r, err)
 		return

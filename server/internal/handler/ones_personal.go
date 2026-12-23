@@ -8,11 +8,11 @@ import (
 	"io"
 	"net/http"
 	"regexp"
-	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/multica-ai/multica/server/internal/auth"
+	"github.com/multica-ai/multica/server/internal/connectedapps"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/relayprotocol"
 )
@@ -152,7 +152,7 @@ func (h *Handler) PersonalOnesAuthorization(w http.ResponseWriter, r *http.Reque
 var onesIdentifier = regexp.MustCompile("^[a-zA-Z0-9_-]{1,128}$")
 
 func onesIdentityMatches(expected, actual, id string) bool {
-	return expected != "" && strings.EqualFold(expected, actual) && onesIdentifier.MatchString(id)
+	return connectedapps.OnesIdentityMatches(expected, actual, id)
 }
 
 func checkOnesIssue(member string, call func(string, map[string]string, any) error) (bool, error) {

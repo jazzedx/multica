@@ -492,7 +492,9 @@ func relayTestCall(t *testing.T, station, hash string) func(string, func() *http
 		defer data.Close()
 		data.SetReadDeadline(time.Now().Add(3 * time.Second))
 		var meta wire.Request
-		if err := data.ReadJSON(&meta); err != nil || meta.ResourceID != resource {
+		// A new site connection generates its resource ID at sign-in.
+		if err := data.ReadJSON(&meta); err != nil || (resource != "" && meta.ResourceID != resource) ||
+			(resource == "" && uuid.Validate(meta.ResourceID) != nil) {
 			t.Fatal("missing station request", err)
 		}
 		kind, _, err := data.ReadMessage()
