@@ -132,7 +132,10 @@
     "mode_direct": "Direct",
     "mode_adaptive_hint": "Prefer a direct connection; fall back to the relay pool when direct access is unavailable.",
     "mode_relay_hint": "Always forward through the relay pool.",
-    "mode_direct_hint": "Connect directly without a relay station."
+    "mode_direct_hint": "Connect directly without a relay station.",
+    "pool_latency": "Latency",
+    "pool_last_report": "Last health report",
+    "pool_no_report": "No report yet"
   },
   "poisson": {
     "description": "Your company domain account. Personal tools in private chats act as you with it, and GitLab connections through a relay fall back to it when you have no token bound below.",

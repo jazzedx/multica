@@ -132,7 +132,10 @@
     "mode_direct": "直连",
     "mode_adaptive_hint": "优先直连；无法直连时自动通过中转站池转发。",
     "mode_relay_hint": "始终通过中转站池转发。",
-    "mode_direct_hint": "不经过中转站，直接连接目标服务。"
+    "mode_direct_hint": "不经过中转站，直接连接目标服务。",
+    "pool_latency": "时延",
+    "pool_last_report": "最近健康上报",
+    "pool_no_report": "暂无上报"
   },
   "poisson": {
     "description": "你的公司域账号。私聊里的个人工具用它以你的身份操作；经中转站的 GitLab 连接在你未绑定下方令牌时也会回退使用它。",

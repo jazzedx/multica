@@ -65,6 +65,7 @@ beforeEach(() => {
   vi.mocked(api.getWorkspaceRelayRouting).mockResolvedValue({ resources: [] });
   vi.mocked(api.getWorkspaceRelayPool).mockResolvedValue({
     primary_relay_id: site.id, backup_relay_ids: [], configured: true, resources: [],
+    stations: [{ id: site.id, name: site.name, role: "primary", status: "online", paused: false, lastSeenAt: "2026-01-01T05:00:00Z", latencyMs: 87, checkedAt: "2026-01-01T05:00:00Z" }],
   });
   vi.mocked(api.listVCSConnections).mockResolvedValue({ connections: [] });
   vi.mocked(api.listWorkspaceMcpServers).mockResolvedValue([]);
@@ -375,15 +376,16 @@ describe("relay pool settings", () => {
       primary_relay_id: site.id,
       backup_relay_ids: [],
       configured: true,
-      resources: [{ kind: "vcs", resource_id: "svc", name: "GitLab · https://gl.example", connection_mode: "adaptive" }],
+      resources: [],
+      stations: [{ id: site.id, name: site.name, role: "primary", status: "online", paused: false, lastSeenAt: "2026-01-01T05:00:00Z", latencyMs: 87, checkedAt: "2026-01-01T05:00:00Z" }],
     });
   });
 
-  it("shows the pool primary and connected services", async () => {
+  it("shows the pool primary with status, latency and latest health report", async () => {
     setup();
-    expect(await screen.findByText(/Workshop · Online/)).toBeVisible();
-    expect(screen.getByText("GitLab · https://gl.example")).toBeVisible();
-    expect(screen.getByText("Adaptive")).toBeVisible();
+    expect(await screen.findByText("Online")).toBeVisible();
+    expect(screen.getByText(/Latency 87 ms · Last health report/)).toBeVisible();
+    expect(screen.queryByText(/GitLab · https:\/\/gl.example/)).toBeNull();
   });
 
   it("saves selected backups into the pool", async () => {
@@ -398,6 +400,10 @@ describe("relay pool settings", () => {
   it("promotes an eligible backup to primary and keeps the old primary as a backup", async () => {
     vi.mocked(api.getWorkspaceRelayPool).mockResolvedValue({
       primary_relay_id: site.id, backup_relay_ids: [backup.id], configured: true, resources: [],
+      stations: [
+        { id: site.id, name: site.name, role: "primary", status: "online", paused: false, lastSeenAt: "2026-01-01T05:00:00Z", latencyMs: 87, checkedAt: "2026-01-01T05:00:00Z" },
+        { id: backup.id, name: backup.name, role: "backup", status: "online", paused: false, lastSeenAt: "2026-01-01T05:00:00Z", latencyMs: 42, checkedAt: "2026-01-01T05:00:00Z" },
+      ],
     });
     const { user } = setup();
     await user.click(await screen.findByRole("button", { name: /Make primary · Spare/ }));
