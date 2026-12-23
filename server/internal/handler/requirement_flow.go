@@ -695,10 +695,15 @@ func (h *Handler) RequirementDirectInput(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusInternalServerError, "failed to resolve project workflow")
 		return
 	}
-	statusKey := "station_1"
-	if requirementType == requirementmgmt.RequirementTypeLightweight {
-		statusKey = "station_6"
+	var hasStartColumn func(string) bool
+	defaultStatus := ""
+	if workflow != nil {
+		defaultStatus = workflow.DefaultStatus()
+		if workflow.Limits() {
+			hasStartColumn = workflow.Has
+		}
 	}
+	statusKey := requirementmgmt.DirectInputStartStatus(requirementType, hasStartColumn, defaultStatus)
 	if workflow != nil && workflow.Limits() && !workflow.Has(statusKey) {
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("project workflow %q has no start column %s", workflow.Name, statusKey))
 		return

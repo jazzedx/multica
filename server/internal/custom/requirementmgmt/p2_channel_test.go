@@ -2,6 +2,29 @@ package requirementmgmt
 
 import "testing"
 
+func TestDirectInputStartStatusFallsBackToWorkflowStartColumn(t *testing.T) {
+	stationKeys := map[string]bool{StationAnalysis: true, StationDevelopment: true}
+	hasStation := func(key string) bool { return stationKeys[key] }
+	if got := DirectInputStartStatus(RequirementTypeStandard, hasStation, "todo"); got != StationAnalysis {
+		t.Fatalf("standard start status = %q, want %q", got, StationAnalysis)
+	}
+	if got := DirectInputStartStatus(RequirementTypeLightweight, hasStation, "todo"); got != StationDevelopment {
+		t.Fatalf("lightweight start status = %q, want %q", got, StationDevelopment)
+	}
+
+	defaultKeys := map[string]bool{"backlog": true, "todo": true, "in_progress": true}
+	hasDefault := func(key string) bool { return defaultKeys[key] }
+	if got := DirectInputStartStatus(RequirementTypeLightweight, hasDefault, "todo"); got != "todo" {
+		t.Fatalf("lightweight start status on Default = %q, want todo", got)
+	}
+	if got := DirectInputStartStatus(RequirementTypeStandard, hasDefault, "todo"); got != "todo" {
+		t.Fatalf("standard start status on Default = %q, want todo", got)
+	}
+	if got := DirectInputStartStatus(RequirementTypeLightweight, nil, "todo"); got != StationDevelopment {
+		t.Fatalf("unlimited workflow start status = %q, want %q", got, StationDevelopment)
+	}
+}
+
 func TestSelectChannelByTypeAndLabel(t *testing.T) {
 	if got := SelectChannel(RequirementTypeLightweight, nil); got != ChannelLightweight {
 		t.Fatalf("lightweight type channel = %q", got)

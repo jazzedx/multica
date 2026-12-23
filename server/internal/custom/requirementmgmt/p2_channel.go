@@ -15,9 +15,26 @@ const (
 	StandardChannelWorkflowName    = "标准研发通道"
 	LightweightChannelWorkflowName = "轻量研发通道"
 
+	StationAnalysis    = "station_1"
 	StationDevelopment = "station_6"
 	StationDeliver     = "station_7"
 )
+
+// DirectInputStartStatus picks the workflow column a directly entered
+// requirement starts in. A workflow that lists the channel's station column
+// keeps the station semantics (standard → station_1, lightweight → station_6);
+// any other workflow, such as the workspace Default, falls back to the
+// workflow's own start column so entry works for projects on any workflow.
+func DirectInputStartStatus(requirementType string, has func(string) bool, defaultStatus string) string {
+	preferred := StationAnalysis
+	if strings.TrimSpace(requirementType) == RequirementTypeLightweight {
+		preferred = StationDevelopment
+	}
+	if has == nil || has(preferred) {
+		return preferred
+	}
+	return defaultStatus
+}
 
 var gateStatusKeys = map[string]string{
 	GateRange:    GateRange,
