@@ -314,7 +314,24 @@ export function commitRowsFromActivity(
       });
     }
   }
-  return dedupeByKey(commits).sort((a, b) => b.committedAt.localeCompare(a.committedAt));
+  return dedupeByKey(commits).sort((a, b) => compareInstants(b.committedAt, a.committedAt));
+}
+
+/**
+ * Orders two timestamps by the instant they name, not by their text.
+ *
+ * `committed_at` arrives with the committer's own offset, so one window mixes
+ * `-08:00`, `+08:00` and `Z`. Comparing the strings then ranks a 23rd-at-09:00
+ * commit in +08:00 behind a 22nd-at-20:00 one in -08:00 — which is really the
+ * 23rd at 12:00 — so the list reads out of order and rows land on the wrong
+ * page. A value that is not a date sorts last rather than throwing.
+ */
+export function compareInstants(a: string, b: string): number {
+  const ta = Date.parse(a);
+  const tb = Date.parse(b);
+  if (Number.isNaN(ta)) return Number.isNaN(tb) ? 0 : 1;
+  if (Number.isNaN(tb)) return -1;
+  return ta - tb;
 }
 
 export function openRowsFromActivity(
