@@ -3,8 +3,8 @@
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { spaceForPath, type AppSpaceId } from "@multica/core/paths";
 import { useSidebarSafe } from "@multica/ui/components/ui/sidebar";
-import { useNavigation } from "../navigation";
 import { isDesktopShell } from "../platform/local-directory";
+import { useNavigation } from "../navigation";
 
 /**
  * Spaces whose navigation lives in the shell panel. Chat and Settings are
@@ -68,6 +68,7 @@ export function AppShellProvider({
   const { pathname, searchParams } = useNavigation();
   const sidebar = useSidebarSafe();
   const navSpace = spaceForPath(pathname);
+  const isCompact = sidebar?.isCompact ?? false;
   const space = renderedPathname ? spaceForPath(renderedPathname) : navSpace;
   const workspaceSlug = pathname.split("/").filter(Boolean)[0] ?? "";
   const search = searchParams?.toString() ?? "";
@@ -126,6 +127,9 @@ export function AppShellProvider({
   useEffect(() => {
     closePeek();
   }, [shownPathname, search, closePeek]);
+  useEffect(() => {
+    if (isCompact) closePeek();
+  }, [isCompact, closePeek]);
   useEffect(() => clearTimers, [clearTimers]);
 
   useEffect(() => {
@@ -144,7 +148,6 @@ export function AppShellProvider({
   const toggleSidebar = sidebar?.toggleSidebar;
   const setSidebarOpen = sidebar?.setOpen;
   const sidebarOpen = sidebar?.open ?? true;
-  const isCompact = sidebar?.isCompact ?? false;
   const usesListColumn = space !== null && !hasPanel;
   // One toggle for the whole nav: whatever the current space shows decides
   // the direction, and the panel and every list column follow it together.

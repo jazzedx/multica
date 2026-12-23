@@ -26,6 +26,17 @@ describe("appRoutes titles", () => {
     expect(parseTabSubject(url).kind).not.toBe("unknown");
   });
 
+  it("no longer exposes a standalone OMAC route", () => {
+    expect(workspacePaths).not.toContain("omac");
+  });
+
+  it("exposes the FDE workbench routes", () => {
+    for (const path of ["cockpit", "cockpit/research", "cockpit/docs", "cockpit/dev"]) {
+      expect(workspacePaths).toContain(path);
+      expect(parseTabSubject(`/acme/${path}`).kind).not.toBe("unknown");
+    }
+  });
+
   it("finds the workspace routes", () => {
     expect(workspacePaths.length).toBeGreaterThan(20);
   });

@@ -31,6 +31,7 @@ import type billing from "../locales/en/billing.json";
 import type overview from "../locales/en/overview.json";
 import type featureMap from "../locales/en/feature-map.json";
 import type notifications from "../locales/en/notifications.json";
+import type requirements from "../locales/en/requirements.json";
 
 // Module augmentation enables i18next v26 selector API across the monorepo:
 // `t($ => $.signin.title)` resolves to the value in en/auth.json.
@@ -76,6 +77,7 @@ declare global {
     overview: typeof overview;
     "feature-map": typeof featureMap;
     notifications: typeof notifications;
+    requirements: typeof requirements;
   }
 }
 

@@ -447,6 +447,10 @@ export const GitHubPullRequestSchema = z.object({
   pr_created_at: z.string(),
   pr_updated_at: z.string(),
   link_source: z.enum(["manual", "title", "branch", "auto"]).optional().catch(undefined),
+  // Head commit of the PR's source branch. Optional and degrading to undefined:
+  // a malformed value must not throw the whole PR list away through
+  // parseWithFallback, which would hide every PR on the issue.
+  head_sha: z.string().optional().catch(undefined),
   mergeable: z.string().nullable().optional(),
   merge_state_status: z.string().nullable().optional(),
   snapshot_available: z.boolean().optional(),
@@ -724,6 +728,8 @@ const IssueWorkflowStepSchema = z.object({
   status_key: z.string(),
   handler: IssueWorkflowHandlerSchema.default({ type: "none" }),
   instructions: z.string().default(""),
+  confirm_before_advance: z.boolean().optional(),
+  skippable: z.boolean().optional(),
   next_status_key: z.string().optional(),
   back_status_key: z.string().optional(),
   route_by_instructions: z.boolean().optional(),

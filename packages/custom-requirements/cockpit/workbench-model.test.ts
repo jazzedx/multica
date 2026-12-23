@@ -1,0 +1,351 @@
+import { describe, expect, it } from "vitest";
+import type { Project } from "@multica/core/types";
+import type { Requirement } from "../delivery-control/model";
+import {
+  cockpitProjectPrefKey,
+  legacyCockpitRedirectTarget,
+  projectRequirements,
+  readLastProjectId,
+  requirementLifecycleLabel,
+  requirementLifecycleState,
+  requirementOrigin,
+  requirementOriginLabel,
+  requirementWorkbenchSlices,
+  resolveCockpitProjectContext,
+  sliceRequirements,
+  workbenchSliceLabel,
+  workbenchStatusProjection,
+  workbenchUrl,
+  writeLastProjectId,
+  type WorkbenchRequirement,
+} from "./workbench-model";
+
+function requirement(overrides: Partial<Requirement> & { projectId?: string | null }): WorkbenchRequirement {
+  return {
+    id: "REQ-1",
+    issueId: "issue-1",
+    title: "需求",
+    group: "human",
+    status: "待处理",
+    priority: "必达",
+    specStatus: "missing",
+    openQuestions: 0,
+    slices: { done: 0, total: 0 },
+    todos: [],
+    ...overrides,
+  } as WorkbenchRequirement;
+}
+
+function project(overrides: Partial<Project>): Project {
+  return {
+    id: "p1",
+    workspace_id: "ws-1",
+    title: "项目一",
+    visibility: "workspace",
+    description: null,
+    icon: null,
+    status: "planned",
+    priority: "none",
+    lead_type: null,
+    lead_id: null,
+    start_date: null,
+    due_date: null,
+    created_at: "",
+    updated_at: "",
+    issue_count: 0,
+    done_count: 0,
+    resource_count: 0,
+    ...overrides,
+  };
+}
+
+describe("workbench URLs and legacy redirects", () => {
+  it("builds workbench URLs with project/req and optional research locate params", () => {
+    expect(workbenchUrl("acme", "research")).toBe("/acme/cockpit/research");
+    expect(workbenchUrl("acme", "docs", { project: "p1", req: "REQ-1" })).toBe(
+      "/acme/cockpit/docs?project=p1&req=REQ-1",
+    );
+    expect(workbenchUrl("acme", "dev", { project: "p1", req: "" })).toBe(
+      "/acme/cockpit/dev?project=p1",
+    );
+    expect(
+      workbenchUrl("acme", "research", {
+        project: "p1",
+        req: "REQ-1",
+        entry: "BR-005",
+        category: "business_rule",
+      }),
+    ).toBe(
+      "/acme/cockpit/research?project=p1&req=REQ-1&entry=BR-005&category=business_rule",
+    );
+    expect(
+      workbenchUrl("acme", "research", {
+        project: "p1",
+        req: "REQ-1",
+        zone: "output",
+      }),
+    ).toBe("/acme/cockpit/research?project=p1&req=REQ-1&zone=output");
+    expect(workbenchUrl("acme", "research", { project: "p1", entry: " ", category: null })).toBe(
+      "/acme/cockpit/research?project=p1",
+    );
+  });
+
+  it("maps /cockpit default and view params to the canonical workbench", () => {
+    expect(legacyCockpitRedirectTarget("acme", "cockpit")).toBe("/acme/cockpit/research");
+    expect(legacyCockpitRedirectTarget("acme", "cockpit", "view=business")).toBe(
+      "/acme/cockpit/research",
+    );
+    expect(legacyCockpitRedirectTarget("acme", "cockpit", "view=engineering")).toBe(
+      "/acme/cockpit/dev",
+    );
+    expect(
+      legacyCockpitRedirectTarget(
+        "acme",
+        "cockpit",
+        new URLSearchParams("view=engineering&project=p1&req=REQ-1"),
+      ),
+    ).toBe("/acme/cockpit/dev?project=p1&req=REQ-1");
+  });
+
+  it("redirects retired entries and drops old view/tab params", () => {
+    expect(legacyCockpitRedirectTarget("acme", "omac")).toBe("/acme/cockpit/dev");
+    expect(legacyCockpitRedirectTarget("acme", "delivery")).toBe("/acme/cockpit/research");
+    expect(legacyCockpitRedirectTarget("acme", "delivery", "tab=requirements")).toBe(
+      "/acme/cockpit/research",
+    );
+    expect(
+      legacyCockpitRedirectTarget("acme", "delivery", "tab=requirements&project=p1&req=REQ-1"),
+    ).toBe("/acme/cockpit/research?project=p1&req=REQ-1");
+    expect(legacyCockpitRedirectTarget("acme", "requirements-new")).toBe(
+      "/acme/cockpit/research",
+    );
+  });
+});
+
+describe("project context resolution and last accessible project", () => {
+  const p1 = project({ id: "p1" });
+  const p2 = project({ id: "p2" });
+
+  it("resolves ready, unavailable, select, restore, no-projects, loading and error states", () => {
+    expect(
+      resolveCockpitProjectContext({
+        projectParam: "p1",
+        projects: [p1, p2],
+        loading: false,
+        error: false,
+        lastProjectId: null,
+      }),
+    ).toEqual({ status: "ready", project: p1 });
+
+    expect(
+      resolveCockpitProjectContext({
+        projectParam: "private",
+        projects: [p1],
+        loading: false,
+        error: false,
+        lastProjectId: null,
+      }),
+    ).toEqual({ status: "unavailable", projectId: "private" });
+
+    expect(
+      resolveCockpitProjectContext({
+        projectParam: null,
+        projects: [p1],
+        loading: false,
+        error: false,
+        lastProjectId: null,
+      }),
+    ).toEqual({ status: "select" });
+
+    expect(
+      resolveCockpitProjectContext({
+        projectParam: null,
+        projects: [p1, p2],
+        loading: false,
+        error: false,
+        lastProjectId: "p2",
+      }),
+    ).toEqual({ status: "restore", project: p2 });
+
+    expect(
+      resolveCockpitProjectContext({
+        projectParam: null,
+        projects: [p1],
+        loading: false,
+        error: false,
+        lastProjectId: "private",
+      }),
+    ).toEqual({ status: "select" });
+
+    expect(
+      resolveCockpitProjectContext({
+        projectParam: null,
+        projects: [],
+        loading: false,
+        error: false,
+        lastProjectId: "p1",
+      }),
+    ).toEqual({ status: "no-projects" });
+
+    expect(
+      resolveCockpitProjectContext({
+        projectParam: "p1",
+        projects: [p1],
+        loading: true,
+        error: false,
+        lastProjectId: null,
+      }),
+    ).toEqual({ status: "loading" });
+
+    expect(
+      resolveCockpitProjectContext({
+        projectParam: "p1",
+        projects: [p1],
+        loading: false,
+        error: true,
+        lastProjectId: null,
+      }),
+    ).toEqual({ status: "error" });
+  });
+
+  it("remembers the last project per workspace and tolerates blocked storage", () => {
+    const data = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        data.set(key, value);
+      },
+    };
+    expect(readLastProjectId("ws-1", storage)).toBeNull();
+    writeLastProjectId("ws-1", "p1", storage);
+    expect(data.get(cockpitProjectPrefKey("ws-1"))).toBe("p1");
+    expect(readLastProjectId("ws-1", storage)).toBe("p1");
+    expect(readLastProjectId("ws-2", storage)).toBeNull();
+    expect(
+      readLastProjectId("ws-1", {
+        getItem: () => {
+          throw new Error("blocked");
+        },
+      }),
+    ).toBeNull();
+    expect(() =>
+      writeLastProjectId("ws-1", "p1", {
+        setItem: () => {
+          throw new Error("blocked");
+        },
+      }),
+    ).not.toThrow();
+  });
+});
+
+describe("workbench requirement slices and labels", () => {
+  it("filters requirement rows by project and never leaks another project", () => {
+    const rows = [
+      requirement({ id: "REQ-1", projectId: "p1" }),
+      requirement({ id: "REQ-2", projectId: "p2" }),
+      requirement({ id: "REQ-3" }),
+    ];
+    expect(projectRequirements(rows, "p1").map((row) => row.id)).toEqual(["REQ-1"]);
+    expect(projectRequirements(rows, null)).toEqual([]);
+  });
+
+  it("derives the seven-state lifecycle and workbench slices from status keys", () => {
+    expect(requirementLifecycleState(requirement({ statusKey: "station_1" }))).toBe("candidate");
+    expect(requirementLifecycleState(requirement({ statusKey: "design_spec" }))).toBe("analyzing");
+    expect(requirementLifecycleState(requirement({ statusKey: "ready" }))).toBe("ready_for_dev");
+    expect(requirementLifecycleState(requirement({ statusKey: "in_progress" }))).toBe("in_dev");
+    expect(requirementLifecycleState(requirement({ statusKey: "biz_audit" }))).toBe("in_dev");
+    expect(requirementLifecycleState(requirement({ statusKey: "ready_to_release" }))).toBe("in_dev");
+    expect(requirementLifecycleState(requirement({ statusKey: "stage_1" }))).toBe("candidate");
+    expect(requirementLifecycleState(requirement({ statusKey: "station_4" }))).toBe("analyzing");
+    expect(requirementLifecycleState(requirement({ statusKey: "station_7" }))).toBe("in_dev");
+    expect(requirementLifecycleState(requirement({ statusKey: "released" }))).toBe("released");
+    expect(requirementLifecycleState(requirement({ statusKey: "archived" }))).toBe("retro_done");
+    expect(
+      requirementLifecycleState(requirement({ statusKey: "cancelled", group: "terminal" })),
+    ).toBe("terminated");
+
+    expect(requirementWorkbenchSlices(requirement({ statusKey: "station_1" }))).toEqual([
+      "research",
+      "docs",
+    ]);
+    expect(requirementWorkbenchSlices(requirement({ statusKey: "station_4" }))).toEqual(["docs"]);
+    expect(requirementWorkbenchSlices(requirement({ statusKey: "station_7" }))).toEqual(["dev"]);
+    expect(requirementWorkbenchSlices(requirement({ statusKey: "released" }))).toEqual(["dev"]);
+    expect(requirementWorkbenchSlices(requirement({ statusKey: "archived" }))).toEqual(["dev"]);
+    expect(
+      requirementWorkbenchSlices(requirement({ statusKey: "cancelled", group: "terminal" })),
+    ).toEqual([]);
+    expect(
+      requirementWorkbenchSlices(
+        requirement({ statusKey: "station_1", requirementType: "轻量" }),
+      ),
+    ).toEqual(["dev"]);
+  });
+
+  it("prefers the lifecycle fields supplied by the requirement model for legacy statuses", () => {
+    const row = requirement({
+      statusKey: "station_4",
+      lifecycle: "candidate",
+      lifecycleLabel: "候选",
+      workbenchSlices: ["research", "docs"],
+      origin: "direct_input",
+    });
+    expect(requirementLifecycleState(row)).toBe("candidate");
+    expect(requirementLifecycleLabel(row)).toBe("候选");
+    expect(requirementWorkbenchSlices(row)).toEqual(["research", "docs"]);
+    expect(requirementOrigin(row)).toBe("direct_input");
+    expect(requirementOriginLabel(row)).toBe("工程师直接输入");
+  });
+
+  it("MULT-237: linear pipeline nodes project explicitly even when a stale lifecycle is injected", () => {
+    for (const statusKey of ["flow_design", "flow_design_review", "flow_review", "flow_merge"]) {
+      const row = requirement({
+        statusKey,
+        lifecycle: "analyzing",
+        lifecycleLabel: "分析中",
+        workbenchSlices: ["docs"],
+      });
+      expect(requirementLifecycleState(row)).toBe("in_dev");
+      expect(requirementWorkbenchSlices(row)).toEqual(["dev"]);
+    }
+    expect(requirementWorkbenchSlices(requirement({ statusKey: "todo" }))).toEqual(["research", "docs"]);
+    expect(requirementWorkbenchSlices(requirement({ statusKey: "done" }))).toEqual(["dev"]);
+    expect(requirementWorkbenchSlices(requirement({ statusKey: "cancelled", group: "terminal" }))).toEqual([]);
+    expect(requirementLifecycleState(requirement({ statusKey: "done" }))).toBe("released");
+  });
+
+  it("MULT-237: unknown status keys become explicit unknown and stay in the dev slice", () => {
+    const row = requirement({ statusKey: "mystery_status", status: "新状态" });
+    expect(requirementLifecycleState(row)).toBe("unknown");
+    expect(requirementLifecycleLabel(row)).toBe("待识别");
+    expect(requirementWorkbenchSlices(row)).toEqual(["dev"]);
+    expect(workbenchSliceLabel("dev", row)).toBe("待识别节点");
+    const projection = workbenchStatusProjection(row);
+    expect(projection.kind).toBe("unknown");
+    const linear = requirement({ statusKey: "flow_design_review", status: "方案设计确认" });
+    const linearProjection = workbenchStatusProjection(linear);
+    expect(linearProjection.kind).toBe("linear-node");
+  });
+
+  it("slices rows for each workbench and labels candidate as 待分析 in docs", () => {
+    const rows = [
+      requirement({ id: "REQ-C", statusKey: "station_1" }),
+      requirement({ id: "REQ-A", statusKey: "station_3" }),
+      requirement({ id: "REQ-D", statusKey: "station_7" }),
+      requirement({ id: "REQ-R", statusKey: "archived" }),
+    ];
+    expect(sliceRequirements(rows, "research").map((row) => row.id)).toEqual(["REQ-C"]);
+    expect(sliceRequirements(rows, "docs").map((row) => row.id)).toEqual(["REQ-C", "REQ-A"]);
+    expect(sliceRequirements(rows, "dev").map((row) => row.id)).toEqual(["REQ-D", "REQ-R"]);
+
+    const candidate = rows[0]!;
+    expect(workbenchSliceLabel("research", candidate)).toBe("候选");
+    expect(workbenchSliceLabel("docs", candidate)).toBe("待分析");
+    expect(workbenchSliceLabel("docs", rows[1]!)).toBe("分析中");
+    expect(workbenchSliceLabel("dev", rows[2]!)).toBe("研发中");
+    expect(workbenchSliceLabel("dev", rows[3]!)).toBe("复盘完成");
+    expect(requirementOriginLabel(rows[2]!)).toBe("分析通过");
+    expect(requirementOriginLabel(candidate)).toBe("需求池");
+  });
+});

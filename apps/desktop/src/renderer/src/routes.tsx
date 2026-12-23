@@ -1,6 +1,8 @@
 import { lazy, useLayoutEffect } from "react";
 import { createMemoryRouter, Outlet, useLocation } from "react-router-dom";
 import type { RouteObject } from "react-router-dom";
+import { CockpitPage } from "@multica/custom-requirements/cockpit";
+import { RequirementManagementPage } from "@multica/custom-requirements/management";
 import { WorkspaceRouteLayout } from "./components/workspace-route-layout";
 import { DesktopRouteErrorPage } from "./components/route-error-page";
 import { IssueViewUrlSync } from "./platform/issue-view-tabs";
@@ -162,6 +164,11 @@ export const appRoutes: RouteObject[] = [
           { path: "chat", element: <ChatPage /> },
           { path: "attachments/:id/preview", element: <AttachmentPreviewRoute /> },
           { path: "usage", element: <DashboardPage /> },
+          { path: "cockpit", element: <CockpitPage workbench="research" /> },
+          { path: "cockpit/research", element: <CockpitPage workbench="research" /> },
+          { path: "cockpit/docs", element: <CockpitPage workbench="docs" /> },
+          { path: "cockpit/dev", element: <CockpitPage workbench="dev" /> },
+          { path: "cockpit/requirements", element: <RequirementManagementPage /> },
           { path: "settings", element: <DesktopSettingsRoute /> },
         ],
       },

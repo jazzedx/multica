@@ -18,7 +18,8 @@
     "apps": "Apps",
     "settings": "Settings",
     "views": "Views",
-    "docs": "Docs"
+    "docs": "Docs",
+    "cockpit": "FDE 工作台"
   },
   "tab": {
     "issue": "Issue",

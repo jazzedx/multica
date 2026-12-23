@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useModalStore } from "@multica/core/modals";
 import { ModalRegistry } from "../../modals/registry";
@@ -12,7 +12,9 @@ const onSnooze = vi.fn();
 
 async function findDay(date: Date): Promise<HTMLElement> {
   await screen.findByRole("dialog");
-  // The calendar loads lazily, which can take a while on a busy test run.
+  // The calendar loads lazily: settle that import inside act, or the day
+  // buttons are committed outside act and the wait below can run out.
+  await act(() => vi.dynamicImportSettled());
   return vi.waitUntil(
     () => document.querySelector<HTMLElement>(`button[data-day="${date.toLocaleDateString()}"]`),
     { timeout: 10_000 },

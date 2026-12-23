@@ -91,6 +91,11 @@ func TestHandleTask_LocalDirectoryWaitCancellation(t *testing.T) {
 						t.Error(err)
 					}
 					reports <- body
+				case strings.HasSuffix(r.URL.Path, "/phases"):
+					// The phase report is a separate, non-terminal callback: it
+					// carries measurements, never a disposition, so it must not
+					// be mistaken for the fail report this test waits for.
+					_, _ = io.Copy(io.Discard, r.Body)
 				default:
 					t.Errorf("unexpected callback: %s", r.URL.Path)
 				}

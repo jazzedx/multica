@@ -2413,7 +2413,11 @@
       "ref_effect_none": "Mismo responsable · sin ejecución",
       "ref_effect_run": "{{name}} · se ejecuta al momento",
       "ref_effect_assign": "{{name}} · solo cambia el responsable",
-      "ref_effect_lead": "{{name}} · según el proyecto"
+      "ref_effect_lead": "{{name}} · según el proyecto",
+      "confirm_before_advance": "Esperar confirmación antes de avanzar",
+      "confirm_before_advance_hint": "El agente deja el issue en este estado al terminar; una persona confirma el paso a la siguiente etapa.",
+      "skippable": "Permitir omitir esta etapa",
+      "skippable_hint": "Al confirmar la etapa anterior, una persona puede pasar directamente a la siguiente."
     },
     "columns": {
       "new_status": "Estado nuevo…",

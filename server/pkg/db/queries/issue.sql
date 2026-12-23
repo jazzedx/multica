@@ -552,6 +552,14 @@ cleared_environment_configs AS (
 cleared_task_context_receipts AS (
     DELETE FROM task_context_receipt WHERE issue_id IN (SELECT target.id FROM target)
 ),
+-- task_phase_timing / task_phase_usage have no FK either, and carry issue_id
+-- for exactly this sweep.
+cleared_task_phase_timings AS (
+    DELETE FROM task_phase_timing WHERE issue_id IN (SELECT target.id FROM target)
+),
+cleared_task_phase_usages AS (
+    DELETE FROM task_phase_usage WHERE issue_id IN (SELECT target.id FROM target)
+),
 cleared_description_collab_state AS (
     DELETE FROM issue_description_collab_state WHERE issue_id IN (SELECT target.id FROM target)
 ),

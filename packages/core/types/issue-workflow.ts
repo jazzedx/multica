@@ -32,6 +32,10 @@ export interface IssueWorkflowStep {
   status_key: string;
   handler: IssueWorkflowHandler;
   instructions: string;
+  /** The agent or squad holds the issue here; a person confirms the next stage. */
+  confirm_before_advance?: boolean;
+  /** A person may jump over this stage when confirming the stage before it. */
+  skippable?: boolean;
   /** Suggested status once the step is done; named in the handler's brief. */
   next_status_key?: string;
   /** Status to send the issue back to when it needs changes. */
@@ -162,6 +166,8 @@ export interface WorkflowHandoffPreview {
 export interface SetWorkflowHandoffRequest {
   handler: IssueWorkflowHandler;
   instructions?: string;
+  confirm_before_advance?: boolean;
+  skippable?: boolean;
   next_status_key?: string;
   back_status_key?: string;
   route_by_instructions?: boolean;

@@ -24,8 +24,9 @@ import enLayout from "./en/layout.json";
 import enUsage from "./en/usage.json";
 import enUi from "./en/ui.json";
 import enSquads from "./en/squads.json";
-import enBilling from "./en/billing.json";
 import enOverview from "./en/overview.json";
+import enRequirements from "./en/requirements.json";
+import enBilling from "./en/billing.json";
 import enFeatureMap from "./en/feature-map.json";
 import enNotifications from "./en/notifications.json";
 
@@ -58,6 +59,7 @@ const resources: LocaleResources = {
   usage: enUsage,
   ui: enUi,
   squads: enSquads,
+  requirements: enRequirements,
   billing: enBilling,
 };
 

@@ -2336,7 +2336,11 @@
       "ref_effect_none": "担当者そのまま · 実行しない",
       "ref_effect_run": "{{name}} · すぐに実行",
       "ref_effect_assign": "{{name}} · 担当者のみ変更",
-      "ref_effect_lead": "{{name}} · プロジェクトごと"
+      "ref_effect_lead": "{{name}} · プロジェクトごと",
+      "confirm_before_advance": "完了後に人の確認を待つ",
+      "confirm_before_advance_hint": "エージェントはこの段階を終えたら現在のステータスのままにし、担当者が確認してから次の段階へ進みます。",
+      "skippable": "この段階をスキップ可能にする",
+      "skippable_hint": "前の段階を確認するとき、この段階を飛ばして次へ進めます。"
     },
     "columns": {
       "new_status": "新しいステータス…",

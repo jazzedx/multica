@@ -18,7 +18,8 @@
     "apps": "앱",
     "settings": "설정",
     "views": "뷰",
-    "docs": "문서"
+    "docs": "문서",
+    "cockpit": "FDE 工作台"
   },
   "tab": {
     "issue": "태스크",

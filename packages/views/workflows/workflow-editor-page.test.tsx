@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, configure, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -57,6 +57,16 @@ afterEach(() => {
   statusEntries.current = [];
   savedWorkflows.current = [];
 });
+
+// Every case here drives the whole editor page — mounting the board, adding
+// statuses, opening pickers — so each one is several seconds of jsdom work on
+// an idle machine and 5-6x that when a whole-repo `turbo test` saturates the
+// runner: the two cases that add statuses and then resolve a handoff measured
+// 21.6s and 24.2s there, past the 20s package ceiling. Widen both budgets for
+// this file; the defaults stay in force everywhere else (Vitest isolates
+// config per file).
+vi.setConfig({ testTimeout: 60_000 });
+configure({ asyncUtilTimeout: 10_000 });
 
 describe("WorkflowEditorPage", () => {
   it("edits a new status step's handoff before the save (MUL-8118)", async () => {

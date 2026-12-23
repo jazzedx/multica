@@ -1,0 +1,438 @@
+import { paths } from "@multica/core/paths";
+import { defaultStorage } from "@multica/core/platform";
+import type { Project, StorageAdapter } from "@multica/core/types";
+import type { Requirement } from "../delivery-control/model";
+import { fiveStageOfRequirement } from "./five-stage";
+import { COCKPIT_COPY } from "./copy";
+import {
+  LINEAR_PIPELINE_NODES,
+  isLinearPipelineStatus,
+} from "../linear-flow/pipeline-nodes";
+
+export type WorkbenchId = "research" | "docs" | "dev";
+
+export const WORKBENCH_IDS: readonly WorkbenchId[] = ["research", "docs", "dev"];
+
+export type RequirementLifecycleState =
+  | "candidate"
+  | "analyzing"
+  | "ready_for_dev"
+  | "in_dev"
+  | "released"
+  | "retro_done"
+  | "terminated"
+  | "unknown";
+
+const LIFECYCLE_LABELS: Readonly<Record<RequirementLifecycleState, string>> = {
+  candidate: "候选",
+  analyzing: "分析中",
+  ready_for_dev: "可研发",
+  in_dev: "研发中",
+  released: "已发布",
+  retro_done: "复盘完成",
+  terminated: "已终止或已取消",
+  unknown: "待识别",
+};
+
+const LIFECYCLE_STATES = Object.keys(LIFECYCLE_LABELS) as RequirementLifecycleState[];
+
+/**
+ * Additive projection fields from the requirement model (MULT-92). They are
+ * optional here so the shell works before and after the lifecycle ticket
+ * lands; when present they are the source of truth, otherwise the same
+ * seven-state rules are derived from the issue status.
+ */
+export interface RequirementWorkbenchFields {
+  lifecycle?: RequirementLifecycleState;
+  lifecycleLabel?: string;
+  workbenchSlices?: readonly WorkbenchId[];
+  origin?: "pool" | "analysis_passed" | "direct_input";
+  requirementType?: "标准" | "轻量";
+}
+
+export type WorkbenchRequirement = Requirement & RequirementWorkbenchFields;
+
+export type WorkbenchStatusProjection =
+  | { kind: "linear-node"; statusKey: string; node: (typeof LINEAR_PIPELINE_NODES)[keyof typeof LINEAR_PIPELINE_NODES]; lifecycle: RequirementLifecycleState }
+  | { kind: "lifecycle"; lifecycle: RequirementLifecycleState }
+  | { kind: "unknown"; statusKey: string; label: string };
+
+/** MULT-237: explicit status projection used by the dev workbench and tests. */
+export function workbenchStatusProjection(
+  requirement: WorkbenchRequirement,
+): WorkbenchStatusProjection {
+  const statusKey = requirement.statusKey?.trim() ?? "";
+  if (isLinearPipelineStatus(statusKey)) {
+    return {
+      kind: "linear-node",
+      statusKey,
+      node: LINEAR_PIPELINE_NODES[statusKey],
+      lifecycle: LINEAR_PIPELINE_NODES[statusKey].lifecycle,
+    };
+  }
+  const lifecycle = requirementLifecycleState(requirement);
+  if (lifecycle === "unknown") {
+    return { kind: "unknown", statusKey, label: requirement.status?.trim() || "待识别" };
+  }
+  return { kind: "lifecycle", lifecycle };
+}
+
+export function projectRequirements(
+  requirements: readonly Requirement[],
+  projectId: string | null | undefined,
+): WorkbenchRequirement[] {
+  if (!projectId) return [];
+  return requirements.filter(
+    (row) => (row as WorkbenchRequirement).projectId === projectId,
+  ) as WorkbenchRequirement[];
+}
+
+const DEV_STATUS_KEYS = new Set([
+  // Unified v1.1 pipeline: from 开发中 through 待发布.
+  "in_progress",
+  "code_review",
+  "biz_audit",
+  "ready_to_release",
+  // Unified eight-stage pipeline: from 开发/单元测试 through 人工审核.
+  "stage_3",
+  "stage_4",
+  "stage_5",
+  "stage_6",
+  "stage_6_review",
+  "station_6",
+  "gate_6",
+  "station_7",
+  "gate_7",
+  // Linear R&D pipeline nodes (MULT-237).
+  "flow_design",
+  "flow_design_review",
+  "flow_review",
+  "flow_merge",
+  "station_8",
+  "gate_8",
+  "station_9",
+  "gate_9",
+  "archive_summary",
+  "archive_confirm",
+]);
+
+const ANALYSIS_STATUS_KEYS = new Set([
+  "design_spec",
+  "stage_2",
+  "station_2",
+  "gate_2",
+  "station_3",
+  "gate_3",
+  "station_4",
+  "gate_4",
+  "station_5",
+  "gate_5",
+]);
+
+const CANDIDATE_STATUS_KEYS = new Set([
+  "stage_1",
+  "backlog",
+  "todo",
+  "blocked",
+  "station_1",
+  "gate_1",
+]);
+
+const RELEASED_STATUS_KEYS = new Set([
+  "stage_7",
+  "released",
+  "done",
+]);
+
+const RETRO_DONE_STATUS_KEYS = new Set(["stage_8"]);
+
+const TERMINATED_NAME = /终止|取消/;
+const RELEASED_NAME = /已发布/;
+
+function isKnownLegacyStatusKey(statusKey: string): boolean {
+  return (
+    DEV_STATUS_KEYS.has(statusKey) ||
+    ANALYSIS_STATUS_KEYS.has(statusKey) ||
+    CANDIDATE_STATUS_KEYS.has(statusKey) ||
+    RELEASED_STATUS_KEYS.has(statusKey) ||
+    RETRO_DONE_STATUS_KEYS.has(statusKey) ||
+    statusKey === "ready" ||
+    statusKey === "released" ||
+    statusKey === "archived" ||
+    statusKey === "cancelled"
+  );
+}
+
+export function requirementLifecycleState(
+  requirement: WorkbenchRequirement,
+): RequirementLifecycleState {
+  const statusKey = requirement.statusKey?.trim() ?? "";
+  // Linear pipeline nodes and genuinely unknown keys project explicitly, so an
+  // upstream stale injection cannot override them.
+  if (isLinearPipelineStatus(statusKey)) return LINEAR_PIPELINE_NODES[statusKey].lifecycle;
+  if (statusKey && !isKnownLegacyStatusKey(statusKey)) return "unknown";
+  if (requirement.lifecycle && LIFECYCLE_STATES.includes(requirement.lifecycle)) {
+    return requirement.lifecycle;
+  }
+  const status = requirement.status?.trim() ?? "";
+  if (statusKey === "cancelled" || requirement.group === "terminal" || TERMINATED_NAME.test(status)) {
+    return "terminated";
+  }
+  if (statusKey === "archived" || RETRO_DONE_STATUS_KEYS.has(statusKey)) return "retro_done";
+  if (RELEASED_STATUS_KEYS.has(statusKey) || RELEASED_NAME.test(status)) return "released";
+  if (requirement.requirementType === "轻量") return "in_dev";
+  if (statusKey === "ready") return "ready_for_dev";
+  if (DEV_STATUS_KEYS.has(statusKey)) return "in_dev";
+  if (ANALYSIS_STATUS_KEYS.has(statusKey)) return "analyzing";
+  if (CANDIDATE_STATUS_KEYS.has(statusKey)) return "candidate";
+  if (!statusKey || requirement.group === "human") return "candidate";
+  return "unknown";
+}
+
+export function requirementLifecycleLabel(requirement: WorkbenchRequirement): string {
+  const statusKey = requirement.statusKey?.trim() ?? "";
+  if (isLinearPipelineStatus(statusKey)) return LIFECYCLE_LABELS[requirementLifecycleState(requirement)];
+  if (statusKey && !isKnownLegacyStatusKey(statusKey)) return LIFECYCLE_LABELS.unknown;
+  if (requirement.lifecycleLabel) return requirement.lifecycleLabel;
+  return LIFECYCLE_LABELS[requirementLifecycleState(requirement)];
+}
+
+/**
+ * Workbench slices a requirement belongs to. Mirrors the lifecycle ticket:
+ * research = candidate; docs = standard waiting for analysis or analyzing;
+ * dev = ready_for_dev / in_dev / released / retro_done (and lightweight
+ * requirements, which start at dev). Terminated rows enter no slice.
+ */
+export function requirementWorkbenchSlices(
+  requirement: WorkbenchRequirement,
+): WorkbenchId[] {
+  const statusKey = requirement.statusKey?.trim() ?? "";
+  const linear = isLinearPipelineStatus(statusKey);
+  const unknown = Boolean(statusKey) && !linear && !isKnownLegacyStatusKey(statusKey);
+  if (!linear && !unknown && Array.isArray(requirement.workbenchSlices)) {
+    return [...requirement.workbenchSlices];
+  }
+  const state = requirementLifecycleState(requirement);
+  if (state === "terminated") return [];
+  const slices: WorkbenchId[] = [];
+  const lightweight = requirement.requirementType === "轻量";
+  if (state === "candidate") slices.push("research");
+  if (!lightweight && (state === "candidate" || state === "analyzing")) slices.push("docs");
+  if (
+    state === "ready_for_dev" ||
+    state === "in_dev" ||
+    state === "released" ||
+    state === "retro_done" ||
+    state === "unknown"
+  ) {
+    slices.push("dev");
+  }
+  return slices;
+}
+
+export function sliceRequirements(
+  requirements: readonly Requirement[],
+  workbench: WorkbenchId,
+): WorkbenchRequirement[] {
+  return requirements.filter((row) =>
+    requirementWorkbenchSlices(row as WorkbenchRequirement).includes(workbench),
+  ) as WorkbenchRequirement[];
+}
+
+/** Label a requirement carries inside a workbench's slice view. */
+export function workbenchSliceLabel(
+  workbench: WorkbenchId,
+  requirement: WorkbenchRequirement,
+): string {
+  const state = requirementLifecycleState(requirement);
+  if (workbench === "dev" && state === "unknown") return "待识别节点";
+  if (workbench === "docs" && state === "candidate") return "待分析";
+  if (workbench === "research" && state === "candidate") return "候选";
+  return requirementLifecycleLabel(requirement);
+}
+
+export function requirementOriginLabel(requirement: WorkbenchRequirement): string {
+  const origin =
+    requirement.origin ??
+    (requirementWorkbenchSlices(requirement).includes("dev") ? "analysis_passed" : "pool");
+  return COCKPIT_COPY.originLabels[origin];
+}
+
+export function requirementOrigin(
+  requirement: WorkbenchRequirement,
+): "pool" | "analysis_passed" | "direct_input" {
+  return (
+    requirement.origin ??
+    (requirementWorkbenchSlices(requirement).includes("dev") ? "analysis_passed" : "pool")
+  );
+}
+
+export interface WorkbenchUrlParams {
+  project?: string | null;
+  req?: string | null;
+  /** Research workbench deep-link: locate one knowledge/OQ entry. */
+  entry?: string | null;
+  /** Research workbench deep-link: focus one knowledge category when no entry is selected. */
+  category?: string | null;
+  /** Research workbench deep-link: open one canvas zone (e.g. "output" for new candidates). */
+  zone?: string | null;
+}
+
+export interface ResearchWorkbenchTarget {
+  entryId?: string | null;
+  categoryKey?: string | null;
+  zone?: string | null;
+}
+
+/** Build a workbench URL with the shared shell params and optional locate params. */
+export function workbenchUrl(
+  slug: string,
+  workbench: WorkbenchId,
+  params: WorkbenchUrlParams = {},
+): string {
+  const base = paths.workspace(slug).cockpitWorkbench(workbench);
+  const search = new URLSearchParams();
+  const project = params.project?.trim();
+  const req = params.req?.trim();
+  const entry = params.entry?.trim();
+  const category = params.category?.trim();
+  const zone = params.zone?.trim();
+  if (project) search.set("project", project);
+  if (req) search.set("req", req);
+  if (entry) search.set("entry", entry);
+  if (category) search.set("category", category);
+  if (zone) search.set("zone", zone);
+  const qs = search.toString();
+  return qs ? `${base}?${qs}` : base;
+}
+
+export type LegacyCockpitEntry = "cockpit" | "delivery" | "omac" | "requirements-new";
+
+/** Convert Next.js page searchParams into URLSearchParams for redirect helpers. */
+export function searchParamsFromRecord(
+  input: Record<string, string | string[] | undefined>,
+): URLSearchParams {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(input)) {
+    if (Array.isArray(value)) {
+      for (const entry of value) params.append(key, entry);
+    } else if (value !== undefined) {
+      params.set(key, value);
+    }
+  }
+  return params;
+}
+
+/**
+ * Canonical target for the retired FDE entries. `view=engineering` maps to the
+ * dev workbench, `view=business` (and no view) to research; `/omac` to dev;
+ * `/delivery` (including `?tab=requirements`) and `/requirements/new` to
+ * research. `project` / `req` are preserved, old view/tab params dropped.
+ */
+export function legacyCockpitRedirectTarget(
+  slug: string,
+  entry: LegacyCockpitEntry,
+  search: URLSearchParams | string = "",
+): string {
+  const params =
+    typeof search === "string"
+      ? new URLSearchParams(search.startsWith("?") ? search.slice(1) : search)
+      : search;
+  let workbench: WorkbenchId = "research";
+  if (entry === "omac") {
+    workbench = "dev";
+  } else if (entry === "cockpit" && params.get("view") === "engineering") {
+    workbench = "dev";
+  }
+  return workbenchUrl(slug, workbench, {
+    project: params.get("project"),
+    req: params.get("req"),
+  });
+}
+
+export type CockpitProjectState =
+  | { status: "loading" }
+  | { status: "error" }
+  | { status: "no-projects" }
+  | { status: "select" }
+  | { status: "restore"; project: Project }
+  | { status: "unavailable"; projectId: string }
+  | { status: "ready"; project: Project };
+
+export interface CockpitProjectContextInput {
+  projectParam: string | null;
+  projects: readonly Project[];
+  loading: boolean;
+  error: boolean;
+  lastProjectId: string | null;
+}
+
+/**
+ * Resolve the shared `?project=` context:
+ * - missing param + accessible last project → restore it into the URL;
+ * - missing param + no accessible last → stay in "select project" (no content);
+ * - no visible projects → creation empty state;
+ * - param not in the visible list (private/unknown) → unavailable, no content.
+ * Visibility itself comes from `listProjects`, which already filters private
+ * projects to their members server-side.
+ */
+export function resolveCockpitProjectContext(
+  input: CockpitProjectContextInput,
+): CockpitProjectState {
+  if (input.loading) return { status: "loading" };
+  if (input.error) return { status: "error" };
+  if (input.projects.length === 0) return { status: "no-projects" };
+  const projectParam = input.projectParam?.trim() || null;
+  if (projectParam) {
+    const project = input.projects.find((entry) => entry.id === projectParam);
+    return project ? { status: "ready", project } : { status: "unavailable", projectId: projectParam };
+  }
+  if (input.lastProjectId) {
+    const last = input.projects.find((entry) => entry.id === input.lastProjectId);
+    if (last) return { status: "restore", project: last };
+  }
+  return { status: "select" };
+}
+
+export function cockpitProjectPrefKey(savedGroupSlug: string): string {
+  return `multica:cockpit:project:${savedGroupSlug}`;
+}
+
+export function readLastProjectId(
+  savedGroupSlug: string,
+  storage: Pick<StorageAdapter, "getItem"> = defaultStorage,
+): string | null {
+  try {
+    const value = storage.getItem(cockpitProjectPrefKey(savedGroupSlug))?.trim();
+    return value || null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeLastProjectId(
+  savedGroupSlug: string,
+  projectId: string,
+  storage: Pick<StorageAdapter, "setItem"> = defaultStorage,
+): void {
+  try {
+    storage.setItem(cockpitProjectPrefKey(savedGroupSlug), projectId);
+  } catch {
+    // A browser that refuses storage still keeps the URL context working.
+  }
+}
+
+export function isRetroRequirement(requirement: WorkbenchRequirement): boolean {
+  return fiveStageOfRequirement(requirement) === "retro";
+}
+
+export function workbenchEmptyCopy(workbench: WorkbenchId): { title: string; hint: string } {
+  switch (workbench) {
+    case "research":
+      return { title: COCKPIT_COPY.researchEmptyTitle, hint: COCKPIT_COPY.researchEmptyHint };
+    case "docs":
+      return { title: COCKPIT_COPY.docsEmptyTitle, hint: COCKPIT_COPY.docsEmptyHint };
+    case "dev":
+      return { title: COCKPIT_COPY.devEmptyTitle, hint: COCKPIT_COPY.devEmptyHint };
+  }
+}

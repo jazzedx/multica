@@ -9,7 +9,7 @@ import { agentListOptions, memberListOptions, squadListOptions } from "@multica/
 import { projectListOptions } from "@multica/core/projects/queries";
 import type { IssueWorkflow, IssueWorkflowStep } from "@multica/core/types";
 import { renderWithI18n } from "../test/i18n";
-import { HandoffFields, WorkflowHandoffForm } from "./handoff-form";
+import { HandoffFields, WorkflowHandoffForm, savedHandoff } from "./handoff-form";
 
 const { mutateAsync } = vi.hoisted(() => ({ mutateAsync: vi.fn() }));
 
@@ -267,6 +267,38 @@ describe("WorkflowHandoffForm", () => {
     expect(mutateAsync.mock.calls[0]![0]).toMatchObject({
       handler: { type: "squad", id: "squad-1" }, instructions: "Review the PR.",
       next_status_key: "done", back_status_key: "todo",
+    });
+  });
+});
+
+describe("savedHandoff", () => {
+  it("keeps stage flags for agent steps and clears confirm on a person step", () => {
+    const agent = savedHandoff({
+      handler: { type: "agent" as const, id: "agent-1" },
+      instructions: "Build it",
+      confirm_before_advance: true,
+      skippable: true,
+      next_status_key: "done",
+    });
+    expect(agent).toMatchObject({
+      confirm_before_advance: true,
+      skippable: true,
+      instructions: "Build it",
+      next_status_key: "done",
+    });
+
+    const member = savedHandoff({
+      handler: { type: "member" as const, id: "user-1" },
+      instructions: "Review",
+      confirm_before_advance: true,
+      skippable: true,
+      next_status_key: "done",
+    });
+    expect(member).toMatchObject({
+      confirm_before_advance: false,
+      skippable: true,
+      instructions: "",
+      next_status_key: undefined,
     });
   });
 });

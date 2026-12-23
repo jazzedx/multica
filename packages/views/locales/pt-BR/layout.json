@@ -18,7 +18,8 @@
     "apps": "Apps",
     "settings": "Configurações",
     "views": "Visualizações",
-    "docs": "Documentos"
+    "docs": "Documentos",
+    "cockpit": "FDE 工作台"
   },
   "tab": {
     "issue": "Tarefa",

@@ -45,6 +45,12 @@ deleted_draft_restores AS (
 ),
 deleted_task_context_receipts AS (
     DELETE FROM task_context_receipt WHERE task_id IN (SELECT id FROM batch)
+),
+deleted_task_phase_timings AS (
+    DELETE FROM task_phase_timing WHERE task_id IN (SELECT id FROM batch)
+),
+deleted_task_phase_usages AS (
+    DELETE FROM task_phase_usage WHERE task_id IN (SELECT id FROM batch)
 )
 DELETE FROM agent_task_queue WHERE id IN (SELECT id FROM batch)
 `
@@ -429,6 +435,19 @@ deleted_orphan_task_supplement_capabilities AS (
 deleted_orphan_task_context_receipts AS (
     DELETE FROM task_context_receipt WHERE workspace_id = $1
 ),
+deleted_orphan_task_phase_timings AS (
+    DELETE FROM task_phase_timing WHERE workspace_id = $1
+),
+deleted_orphan_task_phase_usages AS (
+    DELETE FROM task_phase_usage WHERE workspace_id = $1
+),
+deleted_hourly_dirty AS (
+    DELETE FROM task_usage_hourly_dirty WHERE workspace_id = $1
+),
+deleted_hourly AS (
+    DELETE FROM task_usage_hourly WHERE workspace_id = $1
+),
+
 deleted_attachments AS (
     DELETE FROM attachment WHERE workspace_id = $1
 ),

@@ -1773,43 +1773,44 @@ type IssueViewPreference struct {
 }
 
 type IssueWakeup struct {
-	ID              pgtype.UUID        `json:"id"`
-	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
-	IssueID         pgtype.UUID        `json:"issue_id"`
-	AgentID         pgtype.UUID        `json:"agent_id"`
-	CreatedBy       pgtype.UUID        `json:"created_by"`
-	SourceTaskID    pgtype.UUID        `json:"source_task_id"`
-	ParentCommentID pgtype.UUID        `json:"parent_comment_id"`
-	Instruction     string             `json:"instruction"`
-	Kind            string             `json:"kind"`
-	Mode            string             `json:"mode"`
-	EventTypes      []string           `json:"event_types"`
-	FilterAgentID   pgtype.UUID        `json:"filter_agent_id"`
-	FilterTaskID    pgtype.UUID        `json:"filter_task_id"`
-	IntervalSeconds pgtype.Int8        `json:"interval_seconds"`
-	CronExpression  pgtype.Text        `json:"cron_expression"`
-	Timezone        string             `json:"timezone"`
-	NextFireAt      pgtype.Timestamptz `json:"next_fire_at"`
-	Enabled         bool               `json:"enabled"`
-	DisabledAt      pgtype.Timestamptz `json:"disabled_at"`
-	Revision        int64              `json:"revision"`
-	LastTaskID      pgtype.UUID        `json:"last_task_id"`
-	LastError       pgtype.Text        `json:"last_error"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
-	FilterActorType pgtype.Text        `json:"filter_actor_type"`
-	FilterActorID   pgtype.UUID        `json:"filter_actor_id"`
-	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
-	ExpirySeconds   pgtype.Int8        `json:"expiry_seconds"`
-	OnTimeout       pgtype.Text        `json:"on_timeout"`
-	TimedOutAt      pgtype.Timestamptz `json:"timed_out_at"`
-	SystemRule      pgtype.Text        `json:"system_rule"`
-	CustomizedAt    pgtype.Timestamptz `json:"customized_at"`
-	Condition       json.RawMessage    `json:"condition"`
-	ConditionState  string             `json:"condition_state"`
-	MaxFires        pgtype.Int4        `json:"max_fires"`
-	FireCount       int32              `json:"fire_count"`
-	PausedReason    pgtype.Text        `json:"paused_reason"`
+	ID                  pgtype.UUID        `json:"id"`
+	WorkspaceID         pgtype.UUID        `json:"workspace_id"`
+	IssueID             pgtype.UUID        `json:"issue_id"`
+	AgentID             pgtype.UUID        `json:"agent_id"`
+	CreatedBy           pgtype.UUID        `json:"created_by"`
+	SourceTaskID        pgtype.UUID        `json:"source_task_id"`
+	ParentCommentID     pgtype.UUID        `json:"parent_comment_id"`
+	Instruction         string             `json:"instruction"`
+	Kind                string             `json:"kind"`
+	Mode                string             `json:"mode"`
+	EventTypes          []string           `json:"event_types"`
+	FilterAgentID       pgtype.UUID        `json:"filter_agent_id"`
+	FilterTaskID        pgtype.UUID        `json:"filter_task_id"`
+	IntervalSeconds     pgtype.Int8        `json:"interval_seconds"`
+	CronExpression      pgtype.Text        `json:"cron_expression"`
+	Timezone            string             `json:"timezone"`
+	NextFireAt          pgtype.Timestamptz `json:"next_fire_at"`
+	Enabled             bool               `json:"enabled"`
+	DisabledAt          pgtype.Timestamptz `json:"disabled_at"`
+	Revision            int64              `json:"revision"`
+	LastTaskID          pgtype.UUID        `json:"last_task_id"`
+	LastError           pgtype.Text        `json:"last_error"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	FilterActorType     pgtype.Text        `json:"filter_actor_type"`
+	FilterActorID       pgtype.UUID        `json:"filter_actor_id"`
+	ExpiresAt           pgtype.Timestamptz `json:"expires_at"`
+	ExpirySeconds       pgtype.Int8        `json:"expiry_seconds"`
+	OnTimeout           pgtype.Text        `json:"on_timeout"`
+	TimedOutAt          pgtype.Timestamptz `json:"timed_out_at"`
+	SystemRule          pgtype.Text        `json:"system_rule"`
+	CustomizedAt        pgtype.Timestamptz `json:"customized_at"`
+	Condition           json.RawMessage    `json:"condition"`
+	ConditionState      string             `json:"condition_state"`
+	MaxFires            pgtype.Int4        `json:"max_fires"`
+	FireCount           int32              `json:"fire_count"`
+	PausedReason        pgtype.Text        `json:"paused_reason"`
+	FilterCommentMarker pgtype.Text        `json:"filter_comment_marker"`
 }
 
 type IssueWakeupReceipt struct {
@@ -2570,6 +2571,34 @@ type TaskMessage struct {
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	OutputTruncated pgtype.Bool        `json:"output_truncated"`
 	CallID          pgtype.Text        `json:"call_id"`
+}
+
+type TaskPhaseTiming struct {
+	TaskID         pgtype.UUID        `json:"task_id"`
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	IssueID        pgtype.UUID        `json:"issue_id"`
+	Kind           string             `json:"kind"`
+	Phase          string             `json:"phase"`
+	PhaseElapsedMs int64              `json:"phase_elapsed_ms"`
+	TotalElapsedMs int64              `json:"total_elapsed_ms"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
+type TaskPhaseUsage struct {
+	TaskID           pgtype.UUID        `json:"task_id"`
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	IssueID          pgtype.UUID        `json:"issue_id"`
+	Phase            string             `json:"phase"`
+	Provider         string             `json:"provider"`
+	Model            string             `json:"model"`
+	InputTokens      int64              `json:"input_tokens"`
+	OutputTokens     int64              `json:"output_tokens"`
+	CacheReadTokens  int64              `json:"cache_read_tokens"`
+	CacheWriteTokens int64              `json:"cache_write_tokens"`
+	CostUsdTicks     pgtype.Int8        `json:"cost_usd_ticks"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
 }
 
 type TaskSupplement struct {

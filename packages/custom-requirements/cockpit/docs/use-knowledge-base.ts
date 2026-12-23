@@ -1,0 +1,98 @@
+"use client";
+
+import { useCallback, useEffect, useRef } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ensureProjectKnowledgeBase, fetchDocsKnowledgeChanges, fetchProjectKnowledgeBase } from "./api";
+import type { DocsCatalog, DocsKnowledgeChanges } from "./model";
+
+export const docsKnowledgeBaseKeys = {
+  all: (wsId: string) => ["custom-requirements", "docs-knowledge-base", wsId] as const,
+  project: (wsId: string, projectId: string) =>
+    [...docsKnowledgeBaseKeys.all(wsId), projectId] as const,
+};
+
+export interface ProjectKnowledgeBaseState {
+  catalog: DocsCatalog | null;
+  isLoading: boolean;
+  isError: boolean;
+  error: unknown;
+  refresh: () => void;
+}
+
+/**
+ * Loads the project knowledge-base catalog and initializes the convention
+ * folders/docs once when the project has none yet. POST ensure is idempotent.
+ */
+export function useProjectKnowledgeBase(
+  wsId: string | undefined,
+  projectId: string | null | undefined,
+): ProjectKnowledgeBaseState {
+  const queryClient = useQueryClient();
+  const key = docsKnowledgeBaseKeys.project(wsId ?? "", projectId ?? "");
+  const enabled = Boolean(wsId && projectId);
+  const query = useQuery({
+    queryKey: key,
+    queryFn: () => fetchProjectKnowledgeBase(projectId!),
+    enabled,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  });
+  const ensure = useMutation({
+    mutationFn: () => ensureProjectKnowledgeBase(projectId!),
+    onSuccess: (catalog) => {
+      queryClient.setQueryData(key, catalog);
+    },
+  });
+  const autoEnsured = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!enabled || !projectId) return;
+    if (!query.data || query.data.exists) return;
+    if (autoEnsured.current === projectId) return;
+    autoEnsured.current = projectId;
+    ensure.mutate();
+  }, [enabled, projectId, query.data, ensure]);
+
+  const refetch = query.refetch;
+  const refresh = useCallback(() => {
+    autoEnsured.current = null;
+    void queryClient.invalidateQueries({ queryKey: key });
+    void refetch();
+    if (projectId && query.data && !query.data.exists) ensure.mutate();
+  }, [ensure, key, projectId, query.data, queryClient, refetch]);
+
+  const initializing = Boolean(query.data && !query.data.exists && ensure.isPending);
+  return {
+    catalog: query.data ?? null,
+    isLoading: query.isLoading || initializing,
+    isError: query.isError || ensure.isError,
+    error: query.error ?? ensure.error,
+    refresh,
+  };
+}
+
+/**
+ * Loads the server-computed knowledge entry changes for the studio ripple
+ * bar. A failed read degrades to an empty map so the studio keeps working.
+ */
+export function useDocsKnowledgeChanges(
+  wsId: string | undefined,
+  projectId: string | null | undefined,
+  enabled: boolean,
+): DocsKnowledgeChanges | null {
+  const key = [...docsKnowledgeBaseKeys.project(wsId ?? "", projectId ?? ""), "changes"] as const;
+  const query = useQuery({
+    queryKey: key,
+    queryFn: async () => {
+      try {
+        return await fetchDocsKnowledgeChanges(projectId!);
+      } catch {
+        return { projectId: projectId ?? "", entries: {} } satisfies DocsKnowledgeChanges;
+      }
+    },
+    enabled: Boolean(wsId && projectId && enabled),
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  });
+  return query.data ?? null;
+}

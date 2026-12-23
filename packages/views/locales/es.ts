@@ -24,8 +24,9 @@ import esLayout from "./es/layout.json";
 import esUsage from "./es/usage.json";
 import esUi from "./es/ui.json";
 import esSquads from "./es/squads.json";
-import esBilling from "./es/billing.json";
 import esOverview from "./es/overview.json";
+import esRequirements from "./es/requirements.json";
+import esBilling from "./es/billing.json";
 import esFeatureMap from "./es/feature-map.json";
 import esNotifications from "./es/notifications.json";
 
@@ -58,6 +59,7 @@ const resources: LocaleResources = {
   usage: esUsage,
   ui: esUi,
   squads: esSquads,
+  requirements: esRequirements,
   billing: esBilling,
 };
 

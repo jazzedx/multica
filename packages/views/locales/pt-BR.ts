@@ -28,6 +28,7 @@ import ptBRBilling from "./pt-BR/billing.json";
 import ptBROverview from "./pt-BR/overview.json";
 import ptBRFeatureMap from "./pt-BR/feature-map.json";
 import ptBRNotifications from "./pt-BR/notifications.json";
+import ptBRRequirements from "./pt-BR/requirements.json";
 
 const resources: LocaleResources = {
   overview: ptBROverview,
@@ -59,6 +60,7 @@ const resources: LocaleResources = {
   ui: ptBRUi,
   squads: ptBRSquads,
   billing: ptBRBilling,
+  requirements: ptBRRequirements,
 };
 
 export default resources;

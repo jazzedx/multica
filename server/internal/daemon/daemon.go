@@ -32,6 +32,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"github.com/multica-ai/multica/server/internal/cli"
+	"github.com/multica-ai/multica/server/internal/custom/taskphase"
 	"github.com/multica-ai/multica/server/internal/daemon/execenv"
 	"github.com/multica-ai/multica/server/internal/daemon/localenv"
 	"github.com/multica-ai/multica/server/internal/daemon/repocache"
@@ -480,6 +481,12 @@ type workspaceState struct {
 	relayGitCacheScopes      map[string]map[string]string
 	// relayGitUpstreams: taskID -> proxied repo URL -> configured code-host URL
 	relayGitUpstreams map[string]map[string]string
+	// taskReviewCommits holds, per task, the commit that task is pinned to (the
+	// reviewed PR head). It is repo-agnostic on purpose: the server resolves one
+	// SHA per issue, and the checkout handler only uses it for a repo whose
+	// cache can actually resolve it. Cleared with taskRepoRefs when the run
+	// ends, so a later run on the same issue cannot inherit a stale target.
+	taskReviewCommits map[string]string
 	// coAuthorPublishMu serializes publication of the Co-authored-by verdict
 	// for this workspace. Unlike the fields above it is NOT guarded by
 	// Daemon.mu: it exists precisely so the verdict can be read and written as
@@ -4009,7 +4016,47 @@ func (d *Daemon) clearTaskRepoRefs(workspaceID, taskID string) {
 		if ws.taskRepoSparsePaths != nil {
 			delete(ws.taskRepoSparsePaths, taskID)
 		}
+		if ws.taskReviewCommits != nil {
+			delete(ws.taskReviewCommits, taskID)
+		}
 	}
+}
+
+// registerTaskReviewCommit records the commit a task is pinned to — the head of
+// the pull request under review — so a checkout this run creates can start
+// there instead of at whatever the repo cache holds for the default branch.
+// Empty is a no-op: an issue with no linked PR keeps the default-branch path.
+func (d *Daemon) registerTaskReviewCommit(workspaceID, taskID, commit string) {
+	taskID = strings.TrimSpace(taskID)
+	commit = strings.TrimSpace(commit)
+	if taskID == "" || commit == "" {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	ws, ok := d.workspaces[workspaceID]
+	if !ok {
+		return
+	}
+	if ws.taskReviewCommits == nil {
+		ws.taskReviewCommits = make(map[string]string, 1)
+	}
+	ws.taskReviewCommits[taskID] = commit
+}
+
+// taskReviewCommit returns the commit this task is pinned to, or "".
+func (d *Daemon) taskReviewCommit(workspaceID, taskID string) string {
+	taskID = strings.TrimSpace(taskID)
+	if taskID == "" {
+		return ""
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	ws, ok := d.workspaces[workspaceID]
+	if !ok || ws.taskReviewCommits == nil {
+		return ""
+	}
+	return strings.TrimSpace(ws.taskReviewCommits[taskID])
 }
 
 // waitBackgroundSyncs blocks until every background sync started by
@@ -6694,6 +6741,12 @@ func (d *Daemon) handleTaskWithPendingEnvMark(ctx context.Context, task Task, sl
 	defer func() {
 		d.finishActiveTaskSummary(task.ID, terminalSummaryPhase)
 	}()
+	// The activity meter partitions this run's wall time and token consumption
+	// across real phases, and reports them on every exit path — a run that died
+	// before the agent started still spent real time in prepare. See
+	// server/internal/custom/taskphase.
+	ctx, phaseMeter := taskphase.WithNewMeter(ctx, provider, time.Now)
+	defer d.reportTaskPhases(ctx, task.ID, phaseRecorder, phaseMeter, taskLog)
 	agentName := "agent"
 	if task.Agent != nil {
 		agentName = task.Agent.Name
@@ -9025,6 +9078,7 @@ func qualifyTaskModel(
 func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot int, taskLog *slog.Logger) (taskResult TaskResult, returnErr error) {
 	phaseRecorder := taskPhaseRecorderFromContext(ctx)
 	phaseRecorder.Mark(taskPhasePrepareStarted)
+	phaseMeter := taskPhaseMeterFromContext(ctx)
 	// A claim carries the task-row agent id both at the top level and inside
 	// the expanded agent configuration. The top-level id is authoritative
 	// because it is also bound into the task-scoped token. Never prepare or
@@ -9073,6 +9127,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	releaseRelayGit := d.registerRelayGit(&task)
 	defer releaseRelayGit()
 	d.registerTaskRepos(task.WorkspaceID, task.ID, directTaskRepos(task.Repos, task.RelayGitTokens))
+	d.registerTaskReviewCommit(task.WorkspaceID, task.ID, task.ReviewSHA)
 	defer d.clearTaskRepoRefs(task.WorkspaceID, task.ID)
 
 	entry, ok := d.agents()[provider]
@@ -9199,6 +9254,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		AutopilotSource:               task.AutopilotSource,
 		AutopilotTriggerPayload:       strings.TrimSpace(string(task.AutopilotTriggerPayload)),
 		QuickCreatePrompt:             task.QuickCreatePrompt,
+		WorkbenchAssistantPrompt:      task.WorkbenchAssistantPrompt,
 		IsSquadLeader:                 !isQuickCreate && taskIsSquadLeader(task),
 		InitiatorType:                 task.InitiatorType,
 		InitiatorID:                   task.InitiatorID,
@@ -10612,6 +10668,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		InlineBrief:          execOpts.SystemPrompt != "",
 		BriefWritten:         runtimeBriefWritten,
 		ResumedSession:       execOpts.ResumeSessionID != "",
+		EnvReused:            envReused,
 		MCPConfig:            mcpConfig,
 		TaskCtx:              taskCtx,
 		Skills:               env.SkillReceipts(provider, taskCtx.AgentSkills),
@@ -10668,6 +10725,10 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// goroutine owns the HTTP call and its cadence.
 	var liveUsage atomic.Value // []TaskUsageEntry
 	execOpts.OnUsage = func(usage map[string]agent.TokenUsage) {
+		// Attribute the advance in these cumulative counters to whichever
+		// activity phase is open right now, so per-phase tokens are measured
+		// deltas rather than the run total repeated on every phase.
+		phaseMeter.Observe(usage)
 		if entries := taskUsageEntries(provider, usage); len(entries) > 0 {
 			liveUsage.Store(entries)
 		}
@@ -10796,6 +10857,9 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		}
 	}
 	phaseRecorder.Mark(taskPhaseTurnCompleted)
+	// The turn is over; whatever wall time remains before the terminal report
+	// is finalization (worktree teardown, transcript flush), not agent work.
+	phaseMeter.Enter(taskActivityFinalize)
 
 	stopCursorMcpAuthMirror()
 	// Cursor records a server's OAuth challenge only after connecting to it, so
@@ -11444,6 +11508,7 @@ func (d *Daemon) executeAndDrain(ctx context.Context, backend agent.Backend, pro
 		}
 	}()
 	phaseRecorder := taskPhaseRecorderFromContext(ctx)
+	phaseMeter := taskPhaseMeterFromContext(ctx)
 	// Wrap the caller's ctx so the idle watchdog (below) can interrupt both
 	// the agent subprocess (via the ctx passed to backend.Execute) AND the
 	// drain loop with a single cancel. Without this layer the backend would
@@ -11481,6 +11546,10 @@ func (d *Daemon) executeAndDrain(ctx context.Context, backend agent.Backend, pro
 	d.runningTasks.Add(1)
 	defer d.runningTasks.Add(-1)
 	phaseRecorder.Mark(taskPhaseRuntimeStarted)
+	// The agent process is up but has produced nothing: until the first output
+	// arrives this is startup plus the model's time-to-first-token, which is
+	// exactly the "waiting" bucket the board needs to separate from reasoning.
+	phaseMeter.Enter(taskActivityWaiting)
 	outputObserver := taskOutputObserverFromContext(ctx)
 	outputObserver.begin()
 	taskLog.Debug("backend started, draining messages")
@@ -11755,6 +11824,9 @@ func (d *Daemon) executeAndDrain(ctx context.Context, backend agent.Backend, pro
 				if isTaskToolUse(msg) {
 					phaseRecorder.Mark(taskPhaseFirstToolUse)
 				}
+				// Classify the wall time this message closes into the real
+				// activity it belongs to.
+				observeTaskPhaseMessage(phaseMeter, msg, inFlightTools.Load())
 				// Stamp activity as soon as a message lands. The idle
 				// watchdog reads this to decide whether the backend has
 				// gone silent — stamping before processing makes sure a

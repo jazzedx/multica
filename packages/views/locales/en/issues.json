@@ -2420,7 +2420,11 @@
       "ref_effect_none": "Keeps assignee · no run",
       "ref_effect_run": "{{name}} · runs right away",
       "ref_effect_assign": "{{name}} · changes the assignee only",
-      "ref_effect_lead": "{{name}} · per project"
+      "ref_effect_lead": "{{name}} · per project",
+      "confirm_before_advance": "Wait for confirmation before advancing",
+      "confirm_before_advance_hint": "The agent stops after this stage and leaves the issue here; a person confirms moving on to the next stage.",
+      "skippable": "Allow skipping this stage",
+      "skippable_hint": "When confirming the stage before it, a person can jump straight past this stage."
     },
     "columns": {
       "new_status": "New status...",

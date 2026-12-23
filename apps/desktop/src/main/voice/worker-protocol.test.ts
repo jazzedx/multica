@@ -47,10 +47,24 @@ describe("hotwordList", () => {
 });
 
 describe("recognizerConfig", () => {
+  /**
+   * The worker joins model files with the host separator, so the paths it
+   * hands the native recognizer are platform-dependent. Compare them as POSIX
+   * instead of pinning the assertion to one platform's separator.
+   */
+  const posixPaths = (value: unknown): unknown => {
+    if (typeof value === "string") return value.replace(/\\/g, "/");
+    if (Array.isArray(value)) return value.map(posixPaths);
+    if (value && typeof value === "object") {
+      return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, posixPaths(entry)]));
+    }
+    return value;
+  };
+
   it("points Qwen3-ASR at its files and passes hotwords", () => {
     const spec: LoadSpec = { key: "k", recognizer: "qwen3-asr", dir: "/m", language: "auto", hotwords: "Multica,Lambda" };
     const config = recognizerConfig(spec, 4) as { modelConfig: Record<string, unknown> };
-    expect(config.modelConfig).toMatchObject({
+    expect(posixPaths(config.modelConfig)).toMatchObject({
       qwen3Asr: {
         convFrontend: "/m/conv_frontend.onnx",
         encoder: "/m/encoder.int8.onnx",

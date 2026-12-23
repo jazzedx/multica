@@ -7,6 +7,7 @@ export {
   defaultWorkflow,
   isFixedWorkflowStatus,
   isOptionalWorkflowStatus,
+  workflowStartStatus,
   statusAcceptsHandoff,
   workflowMiddleKeys,
   workflowNextStatus,

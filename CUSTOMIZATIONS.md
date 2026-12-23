@@ -1,0 +1,1575 @@
+# Customization integration seams (CUST-*)
+
+This repository is a downstream fork of Multica. Product customizations live in
+dedicated packages (currently `packages/custom-*` and `server/internal/custom/*`)
+so upstream merges stay cheap. The `Customization Boundary` section of `AGENTS.md` is the rule:
+customization code belongs in `packages/custom-*/`, and upstream files may hold
+only thin adapters. Everything else a customization needs from upstream code is
+a small, enumerated "seam" edit listed here. When merging upstream, re-apply any
+seam the merge dropped; when adding a customization, add its seams to this
+list.
+
+## packages/custom-overview (CUST-3, workspace overview boards)
+
+Owns `packages/custom-overview/overview` (React overview page + models),
+`packages/custom-overview/queries.ts` (TanStack Query options with their own
+key objects, shaped to sit under upstream `["issues", wsId]` /
+`["workspaces", wsId, "squads"]` invalidation prefixes), and
+`packages/custom-overview/server/boards` (snapshot builder for the standalone
+`/boards/*` HTML artifacts). Consumed only by `apps/web`.
+
+The boards support two scopes selected in the overview UI: `workspace` uses the
+current workspace UUID passed as `?ws=`, and `global` enumerates
+`GET /api/workspaces` and merges every accessible workspace. The Next route
+forwards the browser's `multica_auth` cookie when present; CLI/env tokens
+remain a fallback for bare-metal runs. Cookie-authenticated snapshots are never
+cached.
+
+Seams in upstream files:
+
+| File | Change |
+| --- | --- |
+| `packages/core/paths/route-icons.ts` | `overview` entry in `RouteIconName`, `NavLabelKey`, `WorkspacePageKey`, `WORKSPACE_PAGES` |
+| `packages/core/paths/paths.ts` | `overview()` path builder in `workspaceScoped` |
+| `packages/views/layout/route-icon-components.tsx` | `LayoutDashboard` icon mapping |
+| `packages/views/locales/*.ts` (all 8 locales) | import + register the `overview` namespace from `locales/<locale>/overview.json` |
+| `packages/views/i18n/resources-types.ts` | declare the `overview` namespace in the global `Resources` interface |
+| `packages/views/locales/*/layout.json` | `nav.overview` label (read via `WORKSPACE_PAGES` `navKey` by nav rendering and the search palette) |
+| `packages/views/locales/*/overview.json` | overview/board copy (owned content, upstream-independent files) |
+| `packages/views/search/use-root-model.ts` | `overview` entry in `PAGE_KEYWORDS` + Web-only filter in the palette's nav pages |
+| `packages/views/layout/panels/team-panel.tsx` | Overview link in the Squads & members section (Web shell only) |
+| `packages/views/layout/panels/boards-panel.tsx` | Boards rail-space panel (stays in views: it uses views' `panel-nav` primitives and must not create a views ↔ custom-overview dependency cycle) |
+| `packages/views/search/search-command.test.tsx` | desktop-filter regression test for the Overview page |
+| `packages/views/package.json` | exports `./layout/page-header` and `./issues/utils/status-label` consumed by `@multica/custom-overview` |
+| `apps/web/package.json` | `@multica/custom-overview` dependency |
+| `apps/web/next.config.ts` | `@multica/custom-overview` in `transpilePackages` |
+| `apps/web/app/[workspaceSlug]/(dashboard)/overview/page.tsx` | one-line route re-export |
+| `apps/web/app/boards/[board]/route.ts` | thin Next route adapter over `@multica/custom-overview/server/boards/*` |
+| `apps/web/public/boards/*.html` | standalone board artifacts served by the route above |
+
+### Token usage board (MULT-3)
+
+`packages/custom-overview/overview/usage-board.tsx` adds a fourth deep-linkable
+view, `?board=usage`, to the overview page. It drills down
+workspace → project → task → role (the executing agent) and uses only existing
+authenticated APIs: `/api/dashboard/usage/daily`, `/api/dashboard/usage/by-agent`,
+`/api/dashboard/agent-runtime`, `/api/issues/:id/usage` and
+`/api/issues/:id/task-runs`. No backend change and no new seam are required;
+the board is workspace-scoped, so the workspace/global scope switcher is hidden
+while it is active. Aggregation helpers live in `overview/usage-model.ts` with
+unit tests; the `overview` i18n namespace gained the `usage_*` keys in all eight
+supported locales.
+
+#### Per-task time consumption (MULT-15)
+
+The task drill-down of `?board=usage` now shows Token and time side by side:
+totals, per-run detail, a daily trend and a per-agent split. Time is derived
+from `started_at` / `completed_at` on the same
+`/api/issues/:id/task-runs` rows MULT-3 already reads — no new collection chain
+and no backend change. Helpers live in `overview/time-model.ts` with unit
+tests. Only terminal runs (completed/failed/cancelled) with both timestamps
+contribute, matching the server's `ListDashboardAgentRunTime` /
+`ListDashboardRunTimeDaily` SQL: duration is `completed_at - started_at`
+truncated to whole seconds. Runs without a finite duration are labelled
+"未上报" (terminal, missing timestamps) or "进行中" (non-terminal) instead of
+being counted as zero; the UI states the source next to each time panel. The
+`usage_time_*` copy was added to all eight supported locales.
+
+Rules of thumb:
+
+- New customization UI, models, queries, and server helpers go in the
+  customization package, never inside `packages/core` or `packages/views`.
+- Seams stay additive and minimal (one to a few lines), ideally in registry
+  shapes (`WORKSPACE_PAGES`, export maps, i18n namespace registration) so an
+  upstream change nearby merges cleanly.
+- Do not import `@multica/custom-overview` from `packages/views` or
+  `packages/core`; the dependency direction is
+  `custom-overview -> core + ui + views -> core + ui`.
+
+## server/internal/custom/taskphase (CUST-4, per-phase run measurement)
+
+Owns the daemon's activity meter and the server's phase store. `meter.go`
+partitions a run's wall time across real activity phases (prepare / waiting /
+reasoning / tool / finalize) and attributes token deltas to whichever phase was
+open when the backend's cumulative counters advanced, so per-phase tokens sum
+back to the run total. `store.go` writes and reads the `task_phase_timing` /
+`task_phase_usage` rows.
+
+Nothing here is derived from server timestamps, and a run that reported nothing
+stores nothing — which is what lets the read side answer "not reported" instead
+of fabricating an empty breakdown. Historical runs are not backfilled.
+
+This is the first Go-side customization package. It exists because
+`packages/custom-*/` is a pnpm/TypeScript workspace that Go code cannot live in,
+so `server/` had no customization landing spot at all before this.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/daemon/daemon.go` | 1 import + 6 single-line calls: `taskphase.WithNewMeter` + `defer d.reportTaskPhases` in `handleTask`, `Observe` in `runTask`'s `OnUsage`, `Enter` at turn completion and at runtime start, `observeTaskPhaseMessage` in `executeAndDrain`'s drain loop | **High.** All six are inside function bodies, and `executeAndDrain`'s message loop and `runTask`'s `OnUsage` are upstream's most active code. Upstream has no extension point at either place, so these cannot be moved out; re-apply them by hand after any merge that touches those functions. |
+| `server/internal/daemon/task_phase_meter.go` | thin adapter only: meter constructor/context wrappers, the recorder-sample → `taskphase.MarkSample` conversion, and type aliases for the wire shapes | Low. Own file, no upstream counterpart. |
+| `server/internal/daemon/task_phase_timing.go` | `samples` field + `Samples()` on the upstream `taskPhaseRecorder`, so the marks it already logs can be reported without a second measurement path | Medium. The recorder is upstream and its log behaviour is unchanged. |
+| `server/internal/daemon/client.go` | `ReportTaskPhases` POST to `/api/daemon/tasks/:id/phases`; skips the request entirely for a run that measured nothing | Low. New method beside `ReportTaskUsage`. |
+| `server/internal/handler/daemon.go` | `ReportTaskPhases` handler delegating to `taskphase.Store.Write`, `hydrateTaskPhases` delegating to `taskphase.Store.Load`, `taskPhaseRuntimeProvider` | Low. New functions; the one in-body call is a single line in `ListTasksByIssue`. |
+| `server/internal/handler/agent.go` | `PhaseTimings` / `PhaseMarks` / `PhaseUsage` fields on `AgentTaskResponse` plus two type aliases over the custom package's shapes | Low. Additive fields, `omitempty` so a run with no rows omits them entirely. |
+| `server/cmd/server/router.go` | one route line: `POST /tasks/{taskId}/phases` | Low. Registry shape. |
+| `server/cmd/migrate/main.go` | four `concurrentIndexCleanups` entries for the phase indexes | Low. Required by the migration rule. |
+| `server/pkg/db/queries/task_phase_timing.sql` + `generated/` | upsert/list queries for both tables | Low. sqlc-generated; regenerate with `make sqlc`. |
+| `server/pkg/db/queries/issue.sql`, `workspace_delete.sql` + `generated/` | phase-row sweeps for issue deletion and workspace teardown (no FKs, per repo rule) | Low. Additive CTEs. |
+| `server/migrations/783`–`787` | `task_phase_timing` / `task_phase_usage` tables and their concurrent indexes | Numbering only. Renumbered from 782–786 after merging upstream `main`, which took 782 for `doc_position`; originally renumbered from 757–761 because the deployed database already carries upstream 757–763. Renumber again against the latest `origin/main` before any future merge, per the migration rule. |
+| `packages/core/types/agent.ts`, `types/index.ts` | `TaskPhaseTiming` / `TaskPhaseUsage` response types | Low. Additive. |
+| `packages/views/locales/*/overview.json` (all 8 locales) | `usage_phase_*` copy | Low. Owned content. |
+| `packages/custom-overview/overview/phase-model.ts` + `usage-board.tsx` | the board's phase breakdown, built from daemon measurements only | Own package. |
+
+Known limitation, stated plainly: the six `daemon.go` hooks do not satisfy
+`AGENTS.md`'s rule that a customization must not require resolving a conflict
+inside an upstream function. They are inside function bodies because the
+upstream drain loop and `OnUsage` callback expose no extension point, and
+measurement has to attach to exactly those two places. The rule's remedy — move
+it back into the custom package — is already applied to everything that could be
+moved; what remains is six single-line registrations that must be re-applied by
+hand after a merge touching those functions. Verify all six after every upstream
+merge.
+
+## server/internal/custom/requirementmgmt + packages/custom-requirements (CUST-5, requirement management)
+
+Requirement management is a workspace-level default: every workspace gets the
+`类型` / `来源` / `目标版本` / `需求类型` / `起始阶段` property definitions, the
+`需求` and `来源:*` labels, the
+`需求池` / `PRD` / `调研` doc folders with their two templates, and the
+`需求池` saved view that lists unplanned requirements by priority.
+
+`server/internal/custom/requirementmgmt` owns the seeding (`Ensure`), the
+property backfill and the requirement flow rules (MULT-92: derived seven-state
+lifecycle, project pool slices, G2–G5 gate/artifact checks and the
+`## 来源追溯` section). Seeding is idempotent and never overwrites a definition,
+label, folder, doc or view whose name the workspace already has, so a member's
+later edit survives a re-run and an existing workspace can be backfilled in
+place. `server/cmd/backfill_requirement_mgmt` is a new command (own file, no
+upstream counterpart) that seeds every workspace that already exists.
+
+`packages/custom-requirements` owns the requirement start page (research brief →
+requirement issue → workbench) and the coverage panel that shows sub-issue
+progress, which PRD acceptance criteria a sub-issue covers, and what is split at
+the wrong level. The model is pure and unit-tested; the components only
+orchestrate existing core queries and mutations.
+
+The start page replaced the one-pass wizard MULT-25 shipped: `requirements/new`
+renders it and `wizard.tsx` is gone. The start page
+creates the research brief and the requirement issue, files the issue under a
+project bound to the nine-station workflow with that workflow's first column as
+its status (`stationTarget`), and opens `/requirements/collab/<issueId>`. It
+describes no flow of its own: the front-end pipeline state machine (8 stages, 5
+gates, dispatch / gate / return comments) and its detail page are gone, and the
+workflow's own columns and handoff instructions are the flow. The retired state
+machine's markers (`pipeline:dispatch`, `pipeline:return`, its stage and gate
+ids) are no longer parsed and no migration was written; the workbench keeps
+reading the `collab:*` and `pipeline:gate|artifact` records it writes itself.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/workspace.go` | one guarded call to `h.seedRequirementDefaults(...)` after the issue-status seed, inside `CreateWorkspace`'s transaction | **Medium.** Inside an upstream function body: a merge that rewrites `CreateWorkspace` can drop it. Re-apply by hand and keep it after the status seed. |
+| `server/internal/handler/requirement_seed.go` | thin adapter only: the `requirementmgmt.Ensure` call plus its log line and error response | Low. Own file, no upstream counterpart. |
+| `server/cmd/server/router.go` | two route lines: `POST /api/requirements/gate` and `POST /api/requirements/direct-input` in the auth-only group, guarded by `RequireHumanActor`; both handlers check membership/project visibility themselves | Low. Registry shape. |
+| `server/internal/handler/requirement_flow.go` | new file (no upstream counterpart): thin HTTP adapter for the two MULT-92 requirement flow endpoints; validation, lifecycle, gate/PRD checks and source-trace formatting delegate to `requirementmgmt` | Low. Own file; business rules stay in the custom package. |
+| `packages/views/locales/*/requirements.json` (all 9 locales) | the `requirements` namespace copy | Low. Owned content. |
+| `packages/views/locales/*.ts` (all 9 locales) | import + register the `requirements` namespace | Low. Registry shape. |
+| `packages/views/i18n/resources-types.ts` | declare the `requirements` namespace in the global `Resources` interface | Low. Registry shape. |
+| `apps/web/package.json` | `@multica/custom-requirements` dependency | Low. |
+| `apps/web/next.config.ts` | `@multica/custom-requirements` in `transpilePackages`; `experimental.proxyTimeout: 120000` so `/api/workbench/assistant` model calls are not cut off by Next's 30s rewrite proxy default (stays above the server's 100s reply budget) | Low. Build/proxy registration only. |
+| `apps/web/app/globals.css` | one `@source` line for `packages/custom-requirements` | Low. Without it the pipeline page's Tailwind classes are never generated (verified: `from-sky-500`, `border-primary/25`, `bg-gradient-to-r` and 7 more appear only here). Re-apply after a merge that rewrites the `@source` block. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/requirements/new/page.tsx` | one-line route re-export of the start page | Low. Own route. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/requirements/collab/[issueId]/page.tsx` | thin client route rendering `RequirementWorkbench` | Low. Own route. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/issues/[id]/page.tsx` | render `RequirementCoveragePanel` above `IssueDetailRoute` | Low. The panel renders nothing for an issue that is not a requirement. |
+
+Rules of thumb, unchanged: customization logic stays in the custom packages;
+these seams stay additive. The requirement vocabulary (`需求`, `来源:*`,
+`需求池`, the property names) is defined once in `requirementmgmt` and mirrored
+in `packages/custom-requirements/model.ts`. The requirement workbench and start
+page read the flow from the workspace's workflow config: the issue's project
+binding wins, else the first non-default custom workflow; no workflow name is
+hardcoded.
+
+### Project-bound pipeline launch (MULT-41)
+
+`packages/custom-requirements/project-entry` owns the launch entry: it creates
+the project's root requirement issue (with `project_id`, so the collab
+workbench resolves that project's workflow) and opens the workbench. A project
+has one root — the issue description carries
+`<!-- requirement:pipeline:root project=<id> -->` and a click re-reads the
+project's root issues before creating, so a second click opens the existing
+root instead of starting a second pipeline.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/views/projects/components/project-detail.tsx` | optional `headerAction` slot rendered beside the sidebar toggle in both project headers | Low. Additive prop; without it the page renders exactly as before. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/projects/[id]/page.tsx` | one import + pass `headerAction={<RequirementPipelineLaunchEntry projectId={id} />}` | Low. Thin route adapter; the entry only exists on this page. |
+
+The entry deliberately does not touch `packages/views` internals beyond the
+slot: the launch logic, idempotency marker and copy live in the custom package,
+and the workbench address comes from `requirementWorkbench` in
+`packages/core/paths`.
+
+### Analysis station workspace (packages/custom-requirements/collab)
+
+The collaboration workbench's product-analysis station renders a three-pane
+workspace (`collab/analysis.tsx`) when the selected step is the product
+drafting / analysis column (`isAnalysisStep` in `collab/analysis-brief.ts`,
+covering `isPrdStep`, `prd`, `station_2`, `station_3`, `station_4` and
+columns titled 产品分析 / 需求分析 / UED 设计). Adjacent analysis stations
+fold into one `StepChain` card (`需求分析`), and inside the workspace a
+phase tab bar (`AnalysisPhaseTabs`) switches between the individual steps so
+each keeps its own gate. The stations keep their own gates and workflow
+columns; only the workspace presentation is shared. No new route, table,
+backend call or upstream seam was added:
+
+- `collab/analysis-brief.ts` is pure and unit-tested. It parses `REQ-xxx`
+  Markdown blocks (priority, source, mapping percentage, explicit status,
+  business rules, acceptance criteria) from the PRD document registered as the
+  product step's `prd` artifact (`scopeArtifacts(...).current.prd`), falling
+  back to the root requirement body; a body without REQ blocks stays empty.
+  Item status is derived (explicit label, else complete → 待评审, incomplete →
+  草稿); `aligned` is never inferred. Filters, outline counts, traceability
+  gaps against the research brief and the gate readiness checklist (scope
+  artifact rules plus spec gaps) are pure selectors.
+- `collab/analysis.tsx` renders inputs/outline on the left, the REQ matrix and
+  selected item detail plus the station's gate form and checklist in the
+  middle, and the existing `ChatPanel` on the right. The detail also carries a
+  UED wireframe slot (`UI 交互线框图与 UED 协同稿`) that links the registered
+  UED document when present, otherwise names the step and gate that will
+  produce it. `ChatPanel` gained one optional `messageActions` slot so review
+  comments can offer “采纳并写入 PRD / UED / Issue”; adoption reuses
+  `cockpit/requirement-writeback.ts` (`adoptCommentToPrd` /
+  `adoptCommentToIssue`), which already appends idempotently under the managed
+  `## 采纳的批注` section. Review comments come from `collab/comments.ts`,
+  which hides `/note` state records and gate markers so system notes are not
+  shown as review feedback.
+- `collab/requirement-workbench.tsx` resolves the PRD and UED documents through
+  `docDetailOptions` and passes the analysis brief, links and write-back
+  callback into `CollabWorkbench`; no customization logic was added to
+  upstream files. Copy lives in `COLLAB_COPY.analysis` (`collab/copy.ts`),
+  not i18n.
+
+### Research assistant (packages/custom-requirements/collab + server/internal/custom/workbench)
+
+The right-hand 「调研追问助手」 answers a question about the selected
+requirement issue with the deployment's server-internal LLM layer
+(`MULTICA_LLM_*`), and records both sides of the conversation as comments on
+the requirement issue.
+
+- `collab/chat.ts` owns the conversation comment format: the platform's
+  `/note` prefix plus `<!-- workbench:chat role=user|assistant -->`. The prefix
+  keeps chatting from starting an agent run; the explicit role is needed
+  because both sides are posted by the signed-in member. Assistant replies have
+  HTML comments neutralised (`withoutMarkerComments`) before they are posted,
+  so a quoted gate/step/dispatch marker can never be read back as flow state.
+  Messages are capped at 4000 code points, matching the server.
+- `collab/assistant.ts` validates the endpoint response and posts
+  `{issueId, stageId, message}` to `POST /api/workbench/assistant` through
+  `api.request`. The research workbench (`cockpit/research/api.ts`) posts
+  `{projectId, stageId, message}` to the same endpoint for project-scoped
+  questions.
+- `collab/workbench-effects.ts` posts the question comment first, asks the
+  endpoint, posts the answer comment, and settles the chat with an explicit
+  outcome (`replied` / `unavailable` / `refused` / `forbidden` /
+  `post_failed` / `reply_failed`). `collab/workbench-state.ts` keeps a pending
+  question and a status line for those outcomes; `collab/side-panel.tsx`
+  renders the pending turn, the status and the assistant/user bubbles.
+- `collab/comments.ts` shows workbench-chat comments with their side and keeps
+  ordinary review comments (minus markers and `/note` records). Chat comments
+  are skipped by the flow marker readers (`dispatch/markers.ts`,
+  `dispatch/adapter.ts`) by the same role rule the server uses.
+- `server/internal/custom/workbench/` is the Go custom package. The endpoint
+  fixes the system prompt, model and token budget server-side; the caller only
+  sends the issue id, selected stage and question. It verifies workspace
+  membership itself (403 for a non-member before any read), returns
+  `{available:false, reason}` with 200 when no model is configured or the
+  upstream answer is unusable, and otherwise assembles the prompt from the
+  issue title/status/body, uploaded attachment **filenames** only, the workflow
+  main chain, the selected stage's four blocks (person/squad/artifacts/gate)
+  and sub-tasks/handoffs, the latest requirement comments, the newest 20
+  workbench-chat turns and the workspace directory. For issue-scoped
+  questions, document bodies and attachment contents are never read;
+  project-scoped questions read only the project's knowledge-base tree (below).
+  Upstream failures degrade to an unavailable answer after a 100s timeout
+  (above it sit the 115s client request budget and the 120s Next rewrite proxy
+  timeout, so a slow reasoning model yields a structured timeout reply rather
+  than a bare 500 or a client abort).
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/cmd/server/router.go` | route lines: `POST /api/workbench/assistant` and `POST /api/workbench/knowledge-drafts` in the auth-only group, guarded by `RequireHumanActor`; `POST /api/workbench/knowledge-entries` in the same group without the human guard because non-human actors may still write `待确认` entries (the service enforces the confirmed-entry and human-only action rules); membership is checked inside the endpoints so a non-member gets 403 rather than the workspace middleware's 404 | Low. Registry shape; no generic LLM passthrough. |
+| `server/internal/handler/workbench_assistant.go` | thin handler resolving user/workspace and calling `workbench.Endpoint{Store: h.Queries, Model: h.LLM, ProjectGuard: h.requireProjectVisible(...)}.Reply` | Low. Adapter only; no logic. |
+| `server/pkg/llm/client.go` | package doc consumer list adds the workbench assistant | None. Comment only. |
+| `server/pkg/llm/outbound_contract_test.go` | comment wording covers private workbench context | None. Test only. |
+| `.env.example`, `apps/docs/content/docs/environment-variables*.mdx` (7 locales) | LLM consumer list adds the workbench assistant and the unconfigured fallback | Low. Docs only. |
+| `server/pkg/llm/client.go` | `Config.ReasoningEffort` / `MULTICA_LLM_REASONING_EFFORT` override applied to `GenerateText` and `GenerateJSON` (also lets `GenerateJSON` replace the GPT default), plus `ReasoningEffort()` accessor | Low. Additive optional field; empty keeps every existing per-model default, and the unsupported-parameter compatibility retry still drops `reasoning_effort` |
+| `server/cmd/server/main.go`, `server/cmd/server/router.go`, `server/internal/handler/handler.go` | validate `MULTICA_LLM_REASONING_EFFORT` at boot (`parseLLMReasoningEffort`), pass it through `RouterOptions`/`Config` into `llm.New` and the startup retry-policy log | **Medium.** Startup wiring; re-apply around merges touching `main.go` LLM config or `RouterOptions` |
+| `.env.example`, `apps/docs/content/docs/environment-variables*.mdx` (7 locales) | document `MULTICA_LLM_REASONING_EFFORT` (set `low` on reasoning-only gateways whose default effort outlasts the workbench reply budget) | Low. Docs only. |
+
+Beyond these seams, the workbench feature lives in
+`packages/custom-requirements/collab` and `server/internal/custom/workbench`.
+
+### Material -> knowledge draft extraction (MULT-93 follow-up, same workbench package)
+
+`POST /api/workbench/knowledge-drafts` complements the research assistant: a
+caller names `{projectId, materialId}` and the endpoint reads only that
+material's `可检索文本` plus the existing knowledge entries (bounded, for
+deduplication), then asks the server-configured model for candidate
+`{category, title, content}` entries. The system prompt, model and token
+budget stay fixed server-side; the response is
+`{available:true, entries:[{category,title,content,source}]}` with `source`
+always overwritten to the material's `MAT-NNN` id, or `{available:false,
+reason}` with 200 when the model is unconfigured/fails/unparsable. Drafts are
+never written by the server: `packages/custom-requirements/cockpit/research`
+allocates stable category-prefixed ids from the fresh catalog, skips titles
+already present, and saves the entries as `待确认` through
+`POST /api/workbench/knowledge-entries` (batched `entries` upsert, human-only
+confirmation still enforced server-side); a person still edits or locks them to
+`已确认`. Material detail's 「提炼知识」 button and an archived drop-box note
+call `POST /api/workbench/knowledge-drafts` directly and write the returned
+entries as `待确认` in one step; the research assistant's draft-review card
+remains available for previewing and confirming drafts into `已确认`.
+
+Materials without searchable text but with original attachments are prepared by
+the extraction endpoint itself: document formats handled by the local extractor
+(PDF/Word/Excel/PowerPoint) are parsed first and feed the existing text path;
+when none yields text (scanned or image-only PDF, unparsed formats) the original
+attachment is forwarded to the model as file input
+when the injected model implements `AttachmentModel` (`llm.Client` does:
+PDF via `file` content part, images via `image_url`; aliases
+`llm.FileAttachment`). `Endpoint.Attachments` loads the workspace-scoped
+attachment bytes through the handler adapter; limits are 10 MiB and 100 PDF
+pages per file, at most 4 attachments per request, and unsupported/rejected,
+too-large, or unreadable attachments return explicit `{available:false, reason}`
+texts (`reasonAttachmentUnsupported` / `reasonAttachmentTooLarge` /
+`reasonAttachmentUnreadable`) instead of an empty draft list. All source ids
+still pass through the existing requested-material allowlist and fall back to
+the first processed material. The frontend treats any material with a
+resolvable attachment as extractable, hydrates PDF text layers automatically,
+and keeps 「补录正文」 as the manual fallback. Tests live in
+`server/internal/custom/workbench/{drafts_test,attachments_test,llm_attachment_test}.go`.
+
+Additional upstream seams for this endpoint:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/workbench_agent.go` | `workbenchEndpoint()` passes `Model: h.LLM` and `Attachments: workbenchAttachmentLoader{h: h}` so both the knowledge-drafts endpoint and the assistant `extract_drafts` intent can use the attachment fallback | Low. Two fields in the existing thin adapter; no logic. |
+| `server/internal/handler/workbench_attachments.go` | new thin adapter implementing `workbench.AttachmentLoader`: workspace-scoped `GetAttachment`, `Storage.GetReader`, `LimitReader` up to `workbench.MaxModelAttachmentBytes`, returning `workbench.ErrAttachmentTooLarge` over the cap | Low. Own file, no upstream counterpart; no extraction logic. |
+| `server/pkg/llm/client.go` | `GenerateJSONWithAttachments` (PDF `file` content part / image `image_url` data URL), `FileAttachment`, `ErrUnsupportedAttachment`, and the shared `generateJSONMessages` helper; package doc consumer list notes the optional attachment input | Low. Additive method + refactor; `GenerateJSON` behavior unchanged; attachment-rejection errors map to `ErrUnsupportedAttachment`. |
+
+### Project-scoped knowledge retrieval (research workbench assistant)
+
+Project-scoped questions (`{projectId, stageId, message}`) answer from the
+project's knowledge-base tree only, read through `knowledgebase.LoadCatalog`
+(the same catalog the knowledge-base API uses). `server/internal/custom/workbench/project.go`
+assembles a compact index of material/knowledge ids, titles and statuses (rune
+budgeted) plus the chunks selected by `retrieveProjectContext` in
+`retrieval.go`, replacing the old fixed 6000/8000-rune body truncation. The
+retrieval layer chunks each material's `可检索文本` and each knowledge entry
+body at sentence/paragraph boundaries with overlap, scores chunks against the
+question (explicit `MAT/BP/BR/TM/RL/PN/OQ-NNN` ids, ASCII terms, CJK bigrams
+after removing question scaffolding), caps chunks per parent and per section,
+and returns nothing when the question has no lexical match. The fixed system
+prompt requires citing source ids (`MAT-NNN` / category ids), never invents
+ids, and marks `待确认` / `已废弃` entries as such instead of presenting them as
+confirmed. Tests live in `server/internal/custom/workbench/retrieval_test.go`
+and `project_test.go`. No new table, route or upstream seam was added.
+
+### Office/PDF document attachment text extraction (research materials)
+
+Delivering a material with a Word, Excel, PowerPoint or PDF attachment fills
+its `可检索文本` automatically so the user does not have to transcribe it
+manually before 提炼知识. `server/internal/custom/knowledgebase/document_text.go`
+reads the XML text parts out of `.docx` (`word/document.xml`), `.xlsx`
+(`xl/sharedStrings.xml` + `xl/worksheets/sheetN.xml`) and `.pptx`
+(`ppt/slides/slideN.xml`) zip packages, bounded to 20000 runes and 16 MiB per
+decompressed part. PDFs are read from their text layer through
+`github.com/ledongthuc/pdf` (first 200 pages, bounded by the same 20000-rune
+limit; a PDF without a text layer returns an empty string and is handled by the
+workbench direct-to-model fallback). Other formats (audio, images, legacy
+`.doc`/`.xls`/`.ppt`) keep the manual 「补录正文」 path or the model fallback.
+
+The frontend (`packages/custom-requirements/cockpit/research/`) reads plain-text
+attachments in the browser and calls the extraction endpoint for Office and PDF
+documents during delivery, material-detail upload, draft hydration and when a
+material without searchable text is opened. Extracted text is written into the
+material doc's `## 可检索文本` section and existing auto-extraction runs as soon
+as the material has text. Tests live in
+`server/internal/custom/knowledgebase/document_text_test.go` and
+`packages/custom-requirements/cockpit/research/{model,research-workbench}.test.*`.
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/attachment_document_text.go` | thin handler loading the attachment with the existing `loadAttachmentForRequest` checks, streaming bytes and calling `knowledgebase.ExtractDocumentText`; no extraction logic in the handler | Low. Adapter only. |
+| `server/cmd/server/router.go` | one route line `GET /api/attachments/{id}/text` beside the existing `/content` route | Low. Registry shape; reuses workspace-membership attachment access. |
+| `server/go.mod`, `server/go.sum` | `github.com/ledongthuc/pdf` module for the custom PDF text-layer reader | Low. New dependency only used by `knowledgebase/document_text.go`. |
+
+### Project resources in the research workbench (read-only Q&A + material import)
+
+Research workbench tasks may read the project's attached Git repository or
+local directory (Multica project resources) as read-only evidence, and the
+workbench can import files from them as `MAT-NNN` materials.
+
+- `server/internal/custom/workbench/project_resources.go` loads the project's
+  resources (`ListProjectResourcesInWorkspace`, added to the package-local
+  `Store` interface in `store.go`), renders a `【项目资源】` pointer section
+  (never file contents) into project prompts, and gates resource use to
+  non-`docs.*` stages (`researchStageUsesProjectResources`).
+- `citations.go` / `project.go` / `workshop.go` accept `{"type":"file",
+  "path","quote"}` citations only when the project has resources
+  (`citationCatalog.allowFiles`), normalize paths to repository-relative form
+  and reject absolute paths, drive letters, `..` and overlong paths.
+- `project_import.go` adds the `import_resources` intent: with no project
+  resources it returns an empty candidate list immediately
+  (`immediate: empty_project_import`); otherwise it queues the research
+  assistant agent with a fixed import prompt (`attach_project_resources`) and
+  validates the returned `{"materials":[{path,title,materialType,content}]}`
+  (max 8, deduped, normalized paths, content capped at 6000 runes, title at
+  120, enum fallback). `outdated.go` reports `reasonAssistantRuntimeOutdated`
+  for this intent because the direct model has no filesystem access.
+- `cockpit/research/{model,api,copy,index,research-workbench}.ts(x)` and the
+  new `import-resources-dialog.tsx` add `fetchProjectResources` /
+  `importProjectResources`, the cold-start and material-header import entries,
+  the candidate dialog (writes selected materials through the normal doc API)
+  and `type=file` citation rendering (non-clickable, shows the relative path).
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/daemon.go` | inside the existing custom workbench claim branch: when `wb.AttachProjectResources && wb.ProjectID != ""`, resolve `resolveClaimProjectContext` and `projectCtx.applyTo(&resp)` so the daemon receives `project_resources` / `repos` (same helper as issue/quick-create claims) | **Medium.** In-body hook inside `buildClaimedTaskResponse`; additive and guarded by the task context flag, re-apply if upstream rewrites the workbench claim branch. |
+| `server/internal/daemon/execenv/runtime_config_sections.go` | `writeAvailableCommandsWorkbench` / `writeWorkflowWorkbench` take `TaskContextForEnv`; when `len(ctx.ProjectResources) > 0` they describe read-only project resources (`multica repo checkout`, relative-path citations) and `writeOutput` allows mentioning resource paths; no-resource text is unchanged | **Medium.** Signature change of two workbench-only helpers inside an upstream file; additive text only. |
+| `server/internal/daemon/execenv/workbench_brief_test.go` | new `TestWorkbenchAssistantBriefMentionsAttachedProjectResources` covering the resource-enabled brief | None. Test only. |
+
+The workbench package tests for this live in
+`server/internal/custom/workbench/{project_resources,project_import}_test.go`,
+`assistant_test.go` (`fakeStore.ListProjectResourcesInWorkspace`), and the
+frontend tests in
+`packages/custom-requirements/cockpit/research/{model,import-resources-dialog,research-workbench}.test.*`.
+
+## server/internal/custom/stationflow retired (CUST-7, nine-station pipeline)
+
+The nine-station pipeline is retired and its package, declaration, tests,
+`server/cmd/backfill_station_flow` command, team pack in `agent-pipeline/` and
+PRD in `docs/flow.md` are deleted. New workspaces seed only the unified
+pipeline (CUST-17); no legacy name, status key or backfill compatibility is
+kept, and the workbench backend falls back to the workspace's first non-default
+workflow with steps.
+
+
+## server/internal/custom/devpipeline retired (CUST-8, five-stage AI R&D pipeline)
+
+The five-stage AI R&D pipeline is retired and its package, declaration, tests
+and `server/cmd/backfill_dev_pipeline` command are deleted. New workspaces seed
+only the unified pipeline (CUST-11); no legacy name or `dev_*` key mapping is
+kept.
+
+## packages/custom-devpipeline retired; PR head SHA retained (CUST-10, API response field)
+
+The five-stage cockpit and its candidate evidence panel (formerly CUST-9) were
+removed with the five-stage line: `packages/custom-devpipeline` is deleted
+together with its `/dev-pipeline` route and registry entry. The additive
+`head_sha` response field that the evidence panel introduced stays at the API
+boundary as response compatibility (optional / `omitempty`, old clients
+unaffected), with its mapper and schema tests.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/github.go` | `HeadSHA string \`json:"head_sha,omitempty"\`` on `GitHubPullRequestResponse`, filled from `p.HeadSha` in `issuePullRequestRowToResponse` | **Low.** Additive with `omitempty`, so old clients are unaffected. A merge that rewrites the response struct or the row mapper can drop both lines — re-add them together. |
+| `server/internal/handler/vcs_webhook.go` | `HeadSHA: p.HeadSha` in `vcsPullRequestRowToResponse`, so Forgejo / Gitea / GitLab pull requests on the same issue list carry it too | Low. Additive. |
+| `server/internal/handler/github_test.go` | `TestIssuePullRequestResponseCarriesHeadSHA` — pure mapper test, no database | Low. Test only. |
+| `packages/core/types/github.ts` | optional `head_sha?: string` on `GitHubPullRequest` | Low. Optional field. |
+| `packages/core/api/schemas.ts` | `head_sha: z.string().optional().catch(undefined)` on `GitHubPullRequestSchema` | Low. `catch(undefined)` is required: without it a malformed value throws the whole PR list away through `parseWithFallback`, hiding every PR on the issue. |
+| `packages/core/api/schemas.test.ts` | `GitHubPullRequestSchema head_sha` drift tests | Low. Test only. |
+
+**`head_sha` is not a merge commit.** The platform stores a pull request's head
+commit and nothing else — `merge_commit_sha` appears nowhere outside one GitLab
+webhook test fixture. Fork UI that wants "the final merge SHA" has to say what
+it is actually showing rather than label the head SHA that way.
+
+
+## packages/custom-requirements/delivery-control (CUST-12, delivery control)
+
+The delivery console UI has been removed, along with its Work sidebar entries.
+The retired `/delivery` route still redirects into the research workbench, and
+`packages/custom-requirements/delivery-control` now only keeps the requirement
+data projection consumed by the cockpit (`model.ts`), the spec-status labels
+(`copy.ts`) and `useDeliveryRequirements` (`use-delivery-requirements.ts`).
+Each requirement row is an Epic-level projection of Multica data: spec
+finalization from the triage labels (`ready-for-agent` / `ready-for-human` /
+`needs-info`) and blocking open questions, the unresolved question count parsed
+from the Epic body's `开放问题` section, slice completion from the workspace
+child-progress map, and explicit human todos (gate, clarification and pending
+questions). Gate todos reuse the collab workflow's own gate keys
+(`findCollabWorkflow` / `gateKeysOf`) and link to the requirement workbench,
+where gates are approved or returned through the existing collab workflow gate
+and return mechanism; no second gate system exists and the package performs no
+writes. Multica remains the agent runtime; the outer delivery workflow stays
+deterministic.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `apps/web/app/[workspaceSlug]/(dashboard)/delivery/page.tsx` | legacy route redirect into the research workbench via `legacyCockpitRedirectTarget` | Low. Thin adapter only; no workflow behavior. |
+| `packages/core/paths/paths.ts` | `delivery()` workspace path builder | Low. Path registry only; kept for the legacy redirect route. |
+| `packages/core/paths/spaces.ts` | maps the `delivery` segment to the `work` space | Low. Registry entry only; keeps legacy route bucketing stable. |
+| `packages/core/diagnostics/diagnostic-context.ts` | adds the `delivery` route pattern | Low. Bucketing registry only; keeps the path-builder coverage test green. |
+| `packages/core/paths/spaces.test.ts` | delivery space-mapping regression case | Low. Test only. |
+
+## packages/custom-omac (CUST-13, local omac delivery console)
+
+A local-first Wish Studio and delivery pipeline. The custom package owns the
+console UI, blueprint validation, loopback-only Node bridge, `.omac/` contract
+and evidence state, external omac process adapter, and the real Multica REST
+synchronization client. It does not fall back to fabricated dispatch results:
+without `OMAC_BIN` a contract is saved with `execution=not_configured`, and
+without Multica credentials it remains local with `sync=disabled`.
+
+Built-in Multica dispatch fills the executor gap when no external omac binary
+exists: with Multica credentials plus at least one agent mapping
+(`MULTICA_AGENT_PLANNER` / `MULTICA_AGENT_ORCHESTRATOR` / `MULTICA_AGENT_WORKER` /
+`MULTICA_AGENT_REVIEWER`, or `MULTICA_AGENT_DEFAULT` as the fallback) a dispatch
+starts without spawning a process (`execution=started`, `/api/health` reports
+`executor=true`). Synchronized issues are assigned to the mapped agent
+(`assignee_type=agent`), so Multica's own assignment rule enqueues the first
+unblocked task; the contract comment is posted with `suppress_agent_ids` for
+that agent so it does not start a second run beside the assignment-triggered
+one. Tasks with `blocked_by` are created unassigned and assigned in
+a second write so they stay parked until the blocker wakeup fires. Sync failure
+flips a built-in `started` contract to `execution=failed`. `POST
+/api/multica/refresh` also creates and links missing issues for a contract saved
+while Multica was unconfigured, and upgrades its execution state to `started`.
+Without any agent mapping the bridge keeps the previous behavior: issues are
+created unassigned and the console remains local-only when credentials are
+absent.
+
+For a deployed server the bridge runs as its own container (`Dockerfile.omac-bridge`)
+bound to loopback, and the public nginx includes `deploy/nginx-omac-bridge.conf`
+to expose it at the same-origin `/omac-bridge/` path. The nginx snippet renders
+the bridge's `OMAC_BRIDGE_TOKEN` into its upstream HTTP header and WebSocket
+token argument, so frontend builds do not need `NEXT_PUBLIC_OMAC_BRIDGE_TOKEN`
+and a browser on a non-loopback origin falls back to `/omac-bridge` at runtime
+when `NEXT_PUBLIC_OMAC_BRIDGE_URL` is absent. The bridge also receives a
+non-loopback `OMAC_ALLOWED_ORIGINS` and the mounted repository as
+`OMAC_WORKSPACE_DIR`. Local defaults are unchanged: loopback origins without
+the URL variable keep using `http://127.0.0.1:4399`. Wish Studio refreshes
+the task blueprint each turn through the bridge's `/api/wish/plan` endpoint,
+using an OpenAI-compatible planner configured by `OMAC_PLANNER_BASE_URL`,
+`OMAC_PLANNER_MODEL`, optional `OMAC_PLANNER_API_KEY` and
+`OMAC_PLANNER_TIMEOUT_MS`; without planner configuration it falls back to a
+clearly labeled deterministic local baseline planner. Blueprints carry open
+questions and glossary/ADR conflicts; blocking questions or unresolved blocking
+conflicts prevent dispatch in both the console and `/api/wish/dispatch` (HTTP
+400). `/api/wish/plan` also accepts an optional bounded `requirementContext`
+(the requirement issue/PRD projection); the model planner receives it as a fact
+source, and the local baseline planner maps its open questions into
+`blueprint.openQuestions`. Dispatched contracts persist the blueprint's
+`openQuestions` and `conflicts` for cockpit read-back. The planner receives
+bounded contents of uploaded text/Markdown attachments under
+`.omac/attachments` plus bounded `GLOSSARY.md` and `docs/adr/*.md` excerpts;
+repo-path attachments stay path-only. Child issues
+attach to a parent Epic when the dispatch request supplies `parentIssueId` or
+the bridge sets `MULTICA_PARENT_ISSUE_ID`; the bridge resolves the reference to
+an issue UUID before creating issues with `parent_issue_id`.
+
+The console route `/omac` and its Work-panel entry were retired when the OMAC
+console merged into the cockpit's engineering cabin: the web route and the
+desktop tab path redirect `/omac` to `/cockpit?view=engineering`, and the nav
+link, path builder, page keys, search keywords and locale label are gone. The
+package and its bridge remain because the cockpit imports `OmacWorkspace` and
+the shared bridge state.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `apps/web/app/[workspaceSlug]/(dashboard)/omac/page.tsx` | thin redirect to the cockpit engineering cabin for the retired OMAC entry path | Low. Own route. |
+| `apps/web/package.json` | workspace dependency on `@multica/custom-omac` | Low. Dependency registration only. |
+| `Dockerfile.web`, `Dockerfile.web.heap` | copy the custom package manifest during dependency resolution, and accept optional `NEXT_PUBLIC_OMAC_BRIDGE_URL` / `NEXT_PUBLIC_OMAC_BRIDGE_TOKEN` build args | Low. Build registration only. |
+| `apps/web/next.config.ts` | `transpilePackages` entry for the custom package | Low. Build registration only. |
+| `apps/web/app/globals.css` | Tailwind `@source` entry for the custom package | Low. Style scanning only. |
+| `packages/core/diagnostics/diagnostic-context.ts` | `omac` workspace route pattern | Low. Diagnostic route registration only; keeps the legacy redirect path bucketable. |
+| `packages/core/paths/spaces.ts` | `omac: "work"` mapping so the legacy redirect stays in the Work shell | Low. Space mapping only. |
+| `apps/desktop/src/renderer/src/stores/tab-store.ts`, `apps/desktop/src/renderer/src/stores/tab-store.test.ts` | normalize the retired `/omac` tab path to `/cockpit?view=engineering`; regression test covers the legacy path | Low. Desktop tab-path normalization only. |
+| `apps/desktop/package.json` | workspace dependency on `@multica/custom-omac` | Low. Dependency registration only. |
+| `apps/desktop/src/renderer/src/globals.css` | Tailwind `@source` entry for the custom package | Low. Style scanning only. |
+
+## packages/custom-requirements/cockpit (CUST-14, FDE workbench shell)
+
+### MULT-90 FDE workbench shell and route convergence
+
+`/cockpit` is now the shared FDE workbench shell with three peer workbenches:
+`/cockpit/research` (调研工作台, default), `/cockpit/docs` (文档工作台) and
+`/cockpit/dev` (研发工作台). The shell keeps one shared header with the
+three-workbench switcher, a persistent project selector, a requirement
+selector and a non-clickable five-stage progress rail; `?project=` is the
+single project context (missing param restores the last accessible project or
+stops at a select-project empty state without mounting workbench content) and
+`?req=` selects a requirement from the shared project pool. Slices reuse the
+MULT-92 lifecycle fields when present (`workbenchSlices`/`lifecycle`) and fall
+back to the same derived rules from issue status; research shows candidates,
+docs shows pending/analyzing standard requirements, dev shows analysis-passed,
+direct-input and delivered requirements. Requirement detail is shared across
+workbenches with context-specific actions; the retro dual-sign panel is
+rendered only in the dev workbench during the retro stage, while other
+workbenches show a read-only notice with a jump. Legacy `/cockpit?view=`,
+`/omac`, `/delivery` (`?tab=requirements`) and `/requirements/new` normalize to
+the new subpaths on web redirects and desktop tab-path sanitization; global
+search no longer carries the retired cabin aliases.
+
+Seams added for this shell:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/core/paths/paths.ts` | `cockpitResearch` / `cockpitDocs` / `cockpitDev` / `cockpitWorkbench` path builders | Low. Path registration only. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/cockpit/page.tsx` | server redirect through `legacyCockpitRedirectTarget` (inherits `project`/`req`) | Low. Own route. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/cockpit/{research,docs,dev}/page.tsx` | one-line route wrappers rendering `CockpitPage` with the workbench prop | Low. Thin route adapters. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/{delivery,omac}/page.tsx`, `requirements/new/page.tsx` | server redirects to the canonical workbench path | Low. Own legacy routes. |
+| `apps/desktop/src/renderer/src/routes.tsx` | `cockpit/research`, `cockpit/docs`, `cockpit/dev` child routes | Low. Thin route adapter. |
+| `apps/desktop/src/renderer/src/stores/tab-store.ts` | `sanitizeTabPath` normalizes old `/cockpit`, `/omac`, `/delivery` and `/requirements/new` tabs to workbench subpaths | **Medium.** Existing persisted tab state passes through this normalizer. |
+| `packages/views/search/use-root-model.ts` | `cockpit` search keywords updated to 调研/文档/研发工作台; retired dual-cabin aliases removed | Low. Search aliases only. |
+
+The older CUST-14 notes below describe the P0/P1 data model services the shell
+still composes (requirement projection, OMAC workspace, progress and detail
+actions); the dual-cabin view preference and `?view=` switch are retired from
+the UI.
+
+### MULT-94 文档工作台四 Zone
+
+`/cockpit/docs` renders `DocsWorkbench` (`packages/custom-requirements/cockpit/docs/`)
+with four zones: 概览 (stage-doc category counts, 待分析/分析中 standard
+requirements, G2–G5 to-dos and recent stage docs), 需求分析 (the docs slice
+table, `补充需求/来源` standard-candidate creation, per-requirement G2→G5 gate
+progression, PRD REQ-matrix and UED-slot previews, artifact selection/creation
+and registration, and knowledge write-back), 阶段文档 (7-category filter, stage
+doc creation in `03 阶段文档`, Markdown editing with comments/version history,
+knowledge reference append) and 知识引用 (6 knowledge categories, OQ list,
+entry create/edit). Artifacts and knowledge entries are stored in the project
+knowledge-base docs created by CUST-15; gate decisions and artifact
+registration go through the existing `POST /api/requirements/gate` and
+`pipeline:artifact` root-issue comments, so no new table, migration, document
+storage or review object is introduced. The analysis slice only includes
+standard requirements in 待分析/分析中 (lightweight requirements are excluded),
+and 已确认 knowledge status is only selectable manually in the entry form.
+There are no upstream seams beyond the `cockpit-page.tsx` workbench branch
+already registered under MULT-90; the shell now mounts `DocsWorkbench` for the
+docs workbench even when the project has no requirements, because stage docs
+and knowledge are project-level and the supplement form creates the first
+requirement.
+
+### Spec & UED Studio（规格工作室）
+
+`/cockpit/docs` 的默认分区新增「规格工作室」（`cockpit/docs/spec-studio.tsx` +
+`cockpit/docs/studio-model.ts`），原有四 Zone（概览 / 需求分析 / 阶段文档 / 知识引用）
+全部保留。工作台三栏：左栏把 `02 业务知识` 的 BP/BR/TM/RL/PN 条目归并为
+MOD/FLOW/RULE/CONST 只读引用资产（`[+ 引用]` 挂载为 Copilot 上下文）并列出
+`03 阶段文档` 的 PRD/UED/契约文档；中栏在双屏联动 / 纯 PRD / 纯 UED / 覆盖率体检之间切换，
+PRD 按结构化 REQ 块解析字段表、交互规则与验收标准，UED 依据字段控件与 `IF … -> …`
+交互规则做实时校验、必填/数值/长度/文件格式检查、按钮置灰与编号逻辑标注，支持桌面/移动视口与
+离线 HTML 演示包导出；覆盖率视图把上游规则与 REQ 引用矩阵比对并标红未覆盖、未知引用与待确认规则；
+右栏 Copilot 快捷生成 PRD / UED / 状态机 / 覆盖率核验，产物卡片支持应用覆盖中栏、归档至
+`03 阶段文档`、派生验收标准，自由指令走现有项目级 `POST /api/workbench/assistant`（`stageId=docs.spec`）。
+
+- 所有持久化仍走既有 `useCreateDoc` / `useUpdateDoc`、`api.getDoc` 与
+  `GET /api/projects/{id}/knowledge-base/changes`；没有新表、迁移、路由或存储对象。
+- `cockpit/docs/studio-model.ts` 为纯模型（资产归并、结构化 PRD 解析/渲染、UED 校验求值、
+  覆盖率、草稿生成、上游修订同步、HTML 导出），`cockpit/docs/spec-studio.tsx` 为三栏界面；
+  `cockpit/docs/model.ts` 补充结构化知识点字段与变更记录解析，`api.ts`/`use-knowledge-base.ts`
+  增加变更读取与工作室助手调用，`docs-workbench.tsx` 仅把 `studio` 作为默认 zone 挂载。
+- 新增单测：`cockpit/docs/studio-model.test.ts`（17 条纯模型用例）与
+  `cockpit/docs/docs-workbench.test.tsx` 的 Spec & UED Studio 集成用例（双屏校验、覆盖率、
+  阈值编辑回流、草稿生成/应用/归档、Copilot 指令、上游波纹同步、知识库同步）。
+- 无新增上游接缝（定制逻辑全部在 `packages/custom-requirements/cockpit/docs/`）。
+
+### MULT-99 需求分析会话与 G2 范围确认卡
+
+`/cockpit/docs` 需求分析 Zone 选中标准需求后自动创建/恢复分析会话：会话启动与对话写入需求
+Issue 评论（`<!-- analysis:session requirement=... -->` 与 `role=user|assistant`），范围/排除项与
+OQ/待确认知识处理写入结构化决定评论（`<!-- analysis:decision requirement=... -->`），G2 放行仍
+调用现有 `POST /api/requirements/gate`（人工身份，`gateId=gate_2`，自动生成门禁备注）。分析包由
+需求正文 `## 来源追溯` 与项目知识库目录装配，展示素材/关键知识/未决 OQ/相关阶段文档/范围与
+排除项/缺口清单；缺口与引用可跳转阶段文档或知识分类。会话追问复用
+`POST /api/workbench/assistant`（`stageId=docs.analysis`），服务端校验项目/需求可见性并投影有界
+分析包上下文，助手不可用时返回明确不可用态且不伪造回复。G2 预检校验来源追溯、范围与排除项、
+待确认知识/OQ 结论或显式豁免，未通过返回既有 409 `problems` 结构。无新增表、存储或路由。
+
+- 前端：`cockpit/docs/analysis-model.ts`（解析/装配/预检/标记纯模型）、
+  `cockpit/docs/analysis-session.tsx`（会话与确认卡）、`requirement-analysis.tsx` / `api.ts` /
+  `docs-workbench.tsx` 挂载；`collab/chat.ts` 识别分析会话标记避免影响流程状态。
+- 服务端：`server/internal/custom/workbench/analysis.go` 投影需求级分析包并扩展助手响应可选
+  `scopeDraft`/`exclusionDraft`/`oqSuggestions`；`server/internal/custom/requirementmgmt/analysis.go`
+  解析决定评论并提供 `G2RangeProblems`。
+- 新增单测：`analysis-model.test.ts`、`docs-workbench.test.tsx` 会话/G2 用例、
+  `server/internal/custom/workbench/analysis_test.go`、`server/internal/custom/requirementmgmt/analysis_test.go`。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/requirement_flow.go` | G2 分支内加载项目知识库状态并调用 `requirementmgmt.G2RangeProblems` 追加预检 problems | Low. One conditional block inside the existing gate decision; G3–G5 unchanged. |
+
+### MULT-100 G3 PRD 自动生成、自动登记产物与确认卡
+
+G2 通过后的标准需求进入 G3 时，前端基于分析包与项目 `02 业务知识` 规则资产确定性生成
+PRD 草稿（`cockpit/docs/prd-model.ts` 复用 `studio-model.ts` 的 `parsePrdSpec`/
+`generatePrdDraft`/`renderSpecRequirement`），写入 `03 阶段文档` 的 `PRD` 分类，元信息头记录
+项目、关联需求、文档类型、来源知识条目/规则 ID、上游 revision（如有）与生成方式（AI 草稿），
+并自动在需求 Issue 写入 `pipeline:artifact stage=station_3 kind=prd` 登记评论；无需人工选择
+文档或点击登记。G3 确认卡（`cockpit/docs/prd-confirmation.tsx`）展示 REQ 数量、AC 覆盖、
+已确认 `BR-*` 规则覆盖、待确认/风险项、PRD 文档链接与 revision、相对上一版差异摘要；支持
+`通过 G3 PRD 确认`（调用既有 `/api/requirements/gate`，`gateId=gate_3`，人工身份）、`继续修改`
+（会话反馈 → 可审阅差异 → 基于最新 revision 应用，409 冲突时不覆盖人工编辑并重新生成差异）与
+`自动修订`（最多 1 轮，补齐缺失验收标准与未覆盖已确认规则，未知引用保留给人工）。人直接编辑
+PRD 文档后自动重算预检并刷新确认卡；无新增表、存储或路由。
+
+- 前端：`cockpit/docs/prd-model.ts`（生成/预检/差异/修订/自动修订纯模型）、
+  `cockpit/docs/prd-confirmation.tsx`（G3 确认卡）、`model.ts`（阶段文档元信息头可选
+  `上游 revision` / `生成方式` 字段）、`requirement-analysis.tsx`（自动生成与登记、G3 卡挂载、
+  文档编辑后刷新）、`copy.ts`、`index.ts`。
+- 服务端：`server/internal/custom/requirementmgmt/prd.go` 提供 `G3PRDProblems`（在既有
+  `PRDApprovalProblems` 基础上校验已确认 `BR-*` 规则覆盖与未知资产引用），G3 门禁在
+  `requirement_flow.go` 中复用同一目录加载并调用它。
+- 新增单测：`cockpit/docs/prd-model.test.ts`、`cockpit/docs/docs-workbench.test.tsx`
+  自动生成/预检/直接编辑刷新/自动修订/继续修改与 409 冲突用例、
+  `server/internal/custom/requirementmgmt/prd_test.go`。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/requirement_flow.go` | 门禁入口在 G2/G3 时加载项目知识库状态与素材 ID；G3 文档校验改调 `requirementmgmt.G3PRDProblems`（内部先调用既有 `PRDApprovalProblems`） | Low. Extends the existing conditional catalog load and swaps one PRD check call; ordering/artifact checks unchanged. |
+
+### MULT-101 G4 UED 自动生成、自动登记产物与确认卡
+
+G3 通过后的标准需求进入 G4 时，前端基于当前 PRD 文档及其 revision 确定性生成 UED 交互稿
+（`cockpit/docs/ued-model.ts` 复用 `studio-model.ts` 的 `parsePrdSpec`/`buildUedModel`/
+`deriveAcceptance`/`generateUedDraft`），写入 `03 阶段文档` 的 `UED` 分类；元信息头记录项目、
+关联需求、文档类型、来源知识条目/规则 ID、`来源 REQ`、上游 `PRD docId@revision` 与生成方式
+（AI 草稿）。每个 PRD `REQ` 对应一个 `## REQ-xxx` UED 区块，含字段/控件规格、交互规则、
+验收标准与 `正常/空状态/加载中/异常/边界` 状态覆盖（缺失态显式标注 `待补充` 或 `不适用+理由`），
+结构可被现有 UED 槽预览复用。写入后自动追加 `pipeline:artifact stage=station_4 kind=ued`
+评论登记产物。G4 确认卡（`cockpit/docs/ued-confirmation.tsx`）展示覆盖 REQ 数、状态覆盖、
+待补充/不适用项、UED 文档链接与 revision、上游 PRD revision（PRD 修订后标出「上游已变更」
+并提示重新生成/diff）、相对上一版差异摘要；支持 `通过 G4`（调用既有
+`/api/requirements/gate`，`gateId=gate_4`，人工身份）、`继续修改`（会话反馈 → 可审阅差异 →
+基于最新 revision 应用，409 冲突时不覆盖人工编辑并重新生成差异）与 `按最新 PRD 重新生成`
+（生成待确认差异，不静默覆盖）。人直接编辑 UED 文档后自动重算预检并刷新确认卡。G4 预检在
+客户端与服务端共用口径：覆盖全部 PRD REQ、字段/交互规则逐条对应、五类状态齐全或显式标注
+不适用+理由、上游 PRD revision 与 UED 元信息头记录一致。无新增表、存储或路由。
+
+- 前端：`cockpit/docs/ued-model.ts`（生成/解析/预检/差异/修订纯模型）、
+  `cockpit/docs/ued-confirmation.tsx`（G4 确认卡）、`model.ts`（阶段文档元信息头可选
+  `来源 REQ` 字段）、`requirement-analysis.tsx`（G3 后自动生成与登记、G4 卡挂载、文档编辑后
+  刷新、会话修订与重新生成）、`copy.ts`、`index.ts`。
+- 服务端：`server/internal/custom/requirementmgmt/ued.go` 提供 `G4UEDProblems`（对照当前 PRD
+  校验 UED REQ/字段/交互/状态覆盖与上游 revision），G4 门禁在 `requirement_flow.go` 中加载
+  PRD/UED 文档后调用它；PRD 缺失时给出预检问题。
+- 新增单测：`cockpit/docs/ued-model.test.ts`、`cockpit/docs/docs-workbench.test.tsx`
+  自动生成/预检/直接编辑刷新/继续修改与 409 冲突/上游过期重生成用例、
+  `server/internal/custom/requirementmgmt/ued_test.go`。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/requirement_flow.go` | G4 门禁分支捕获已加载的 PRD/UED 文档并调用 `requirementmgmt.G4UEDProblems` 追加预检 problems；缺少 PRD 产物时追加问题 | Low. Extends the existing GateDesign docs loop and adds one post-loop check; ordering/artifact/recording behavior unchanged. |
+
+### MULT-102 G5 4A 架构影响、契约/ADR 生成、预检与交接清单
+
+G4 通过后的标准需求进入 G5 时，前端基于已确认的 PRD/UED 确定性分析 4A 架构影响
+（`cockpit/docs/g5-model.ts` 的 `analyzeArchitectureImpact`：业务/应用/数据/技术四维影响点、
+`architectureChanged` 结论与依据），并生成契约与决策草稿（`契约与决策` 分类：接口/能力契约
+输入/输出/错误/边界、数据模型、关键决策与 ADR、PRD/UED 覆盖映射，未确认规则/缺失项显式标注
+待确认）。项目不存在 4A 架构基线且存在架构影响时自动新建包含四章的项目级 4A 架构草稿，并
+自动登记 `pipeline:artifact stage=station_5 kind=architecture`；已有基线时仅生成受影响的章节
+更新草稿（`buildArchitectureUpdate` 保留人工内容、按需求块插入/替换并记录上游需求/PRD/UED
+revision 与插入位置），由人在确认卡应用后才写入并登记。契约草稿写入 `03 阶段文档` 并自动登记
+`pipeline:artifact stage=station_5 kind=contract`。架构影响结论持久化在需求评论
+`<!-- analysis:impact ... -->`，刷新后可恢复。G5 确认卡（`cockpit/docs/g5-confirmation.tsx`）
+展示 PRD/UED/契约/4A 链接与 revision、REQ→契约/字段/交互/数据模型覆盖、4A 影响结论与更新
+diff、待确认/风险项、契约 diff 与预检 problems；支持 `通过 G5`（调用既有
+`/api/requirements/gate`，`gateId=gate_5`，传 `architectureChanged`，人工身份）、`继续修改`
+（会话反馈 → 可审阅 diff → 409 冲突不覆盖人工编辑）与 `按最新 PRD/UED 重新生成契约`。G5 预检
+校验产物已登记、PRD/UED/契约/4A 上游 revision 一致、契约覆盖全部 PRD REQ 与 UED 字段/交互、
+数据模型字段与约束一致、架构变更时 4A 已记录 revision、未决 OQ/待确认知识有结论或显式豁免。
+G5 通过后自动生成交接清单评论 `<!-- analysis:handoff ... -->`（REQ→AC 矩阵、UED 状态覆盖、
+契约/数据模型/ADR 入口与 `docId@revision`、4A 引用、排除项/未覆盖项），既有 gate+artifact
+标记不变，需求自动进入研发工作台「分析通过的需求」。无新增表、存储或路由。
+
+- 前端：`cockpit/docs/g5-model.ts`（架构影响/基准草稿/更新/契约生成/解析/G5 预检/交接清单）、
+  `cockpit/docs/g5-confirmation.tsx`（G5 确认卡）、`model.ts` 既有阶段文档元信息头复用、
+  `requirement-analysis.tsx`（G4 后自动生成/登记契约与 4A、影响标记持久化、G5 卡挂载、G5 通过
+  后写交接清单）、`copy.ts`、`index.ts`。
+- 服务端：`server/internal/custom/requirementmgmt/g5.go` 提供 `G5ContractProblems`（契约覆盖/
+  数据模型/上游 revision/4A revision）与 `G5KnowledgeProblems`（未决 OQ/待确认知识豁免），
+  G5 门禁在 `requirement_flow.go` 中加载知识库状态并追加检查；产物登记与门禁记录沿用既有逻辑。
+- 新增单测：`cockpit/docs/g5-model.test.ts`、`cockpit/docs/docs-workbench.test.tsx` G5 用例、
+  `server/internal/custom/requirementmgmt/g5_test.go`。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/requirement_flow.go` | G5 分支加载项目知识库状态与调用 `G5KnowledgeProblems`；文档循环捕获 PRD/UED/契约/4A 并调用 `G5ContractProblems` 追加预检 problems | Low. Extends the existing catalog load/docs loop with one conditional G5 block; ordering/artifact/recording behavior unchanged. |
+
+### MULT-104 文档工坊 MVP（周报/汇报、需求确认单、评审结论/决策记录）
+
+`/cockpit/docs` 新增与需求分析并列的「文档工坊」Zone，不要求先选需求：提供三类 P0 模板
+（阶段进展周报 / 里程碑汇报 → `阶段交流材料`；需求确认单 / 范围与排除确认 → `业务沟通材料`；
+评审结论 / 决策记录 → `其他`），不提供调研成稿、会议纪要/会议总结入口或模板。流程为
+「参数确认（受众/用途/内部或对外/篇幅/关联需求 0..n + 自动装配的依据来源）→ 大纲确认 → 正文生成 →
+审阅与定稿」：上下文按模板有界装配项目知识（已确认条目、待确认条目、未决 `OQ-`）、关联需求与状态、
+`03 阶段文档`（PRD/UED/契约/4A 等及 `docId@revision`）与素材，不整项目倾倒。生成文档写入项目
+`03 阶段文档`，元信息头记录项目、关联需求、文档类型、模板、受众、用途、可见范围、来源知识条目、
+依据素材、依据阶段文档 `docId@revision`、生成方式与文档状态（AI 草稿 / 待审 / 已定稿）；正文关键事实
+附来源引用，未确认项标「待确认」，缺失数据留「待补充」不编造。人可通过现有文档编辑器/评论/版本历史
+直接修改，也可提交对话修订意见：先生成行级差异预览，确认后基于最新 revision 应用，冲突时不覆盖
+人工编辑并提示重新生成；定稿前自检缺失来源、未知来源、未确认项与对外版疑似内部敏感信息。状态由人
+点击推进（AI 草稿 → 待审 → 已定稿），不套 G2–G5 门禁、不写 `pipeline:artifact` 标记。对话生成复用现有
+项目级 `POST /api/workbench/assistant`（`stageId=docs.workshop`）；服务端仅在自定义 workbench 包内为
+该 stageId 选择文档生成系统提示，仍使用原有项目知识库事实与 JSON 响应形状，无新增表、存储或上游接缝。
+助手不可用（`available=false` 或请求失败）时显示明确不可用态，并填充本地模板大纲/正文草稿供人工编辑
+后继续创建。已生成文档可从工坊列表与 `03 阶段文档` 打开恢复审阅。
+
+- 前端：`cockpit/docs/workshop-model.ts`（模板/参数/上下文装配/元信息头与状态/本地草稿/自检/差异/
+  助手消息纯模型）、`cockpit/docs/workshop.tsx`（文档工坊 Zone 与审阅定稿面板）、`api.ts`
+  （`askWorkshopAssistant`）、`copy.ts`、`docs-workbench.tsx`（新增 Zone 挂载）、`index.ts`。
+- 服务端：`server/internal/custom/workbench/workshop.go` 提供 `docs.workshop` 固定提示词选择，
+  `assistant.go` 在项目分支按 stageId 选用提示词。
+- 新增单测：`cockpit/docs/workshop-model.test.ts`、`cockpit/docs/docs-workbench.test.tsx`
+  文档工坊完整流程/助手不可用手动创建/既有文档修订与冲突用例、
+  `server/internal/custom/workbench/workshop_test.go`。
+
+### MULT-93 调研工作台四 Zone
+
+`/cockpit/research` now renders `ResearchWorkbench`
+(`packages/custom-requirements/cockpit/research/`) instead of a placeholder:
+概览 (counts and pending items from the knowledge-base catalog plus the
+candidate slice), 素材 (list of `MAT-NNN` documents in `01 原始素材`, create
+one, edit its `## 可检索文本`, upload attachments by appending an `## 附件`
+section, see linked knowledge and ask the assistant), 知识 (six category tabs,
+`### <ID> <标题>` entries add/edit via the server-owned
+`POST /api/workbench/knowledge-entries` write endpoint, with persisted
+structured fields, confirmation/unconfirmation/arbitration actions and Diff
+from `GET /api/projects/{id}/knowledge-base/changes`, 已确认 still
+human-only, open questions highlighted, jump-to-analysis link) and 需求产出
+(candidate table, new candidate creates an issue with the `需求` label,
+`来源:<source>` label, project ownership and standard/调研 requirement
+properties, plus source trace, jump-to-analysis and shared
+`RequirementDetail`). The right-hand assistant asks
+`POST /api/workbench/assistant` with `{projectId, stageId, message}`; the
+question and answer are recorded as doc comments anchored on the current
+material/entry title, so the workbench never rewrites document bodies through
+the assistant. Export/push of the confirmation sheet calls
+`POST /api/projects/{id}/knowledge-base/confirmation-sheets` (server-rendered,
+idempotent, archived in `04 复盘归档`). All persistence still uses the existing
+doc/version/revision tables; no new route surface outside the custom
+knowledgebase package, table or migration.
+
+- `cockpit/research/model.ts` owns catalog parsing (`parseKnowledgeBase`),
+  summary/open-question derivation, material and knowledge builders/parsers,
+  attachment parsing, persisted structured fields/change parsing, candidate
+  status/property mapping and trace comments. Rule/flow/constraint lenses read
+  the persisted fields instead of regex-guessing prose.
+- `cockpit/research/api.ts` owns `GET`/`POST /api/projects/{id}/knowledge-base`,
+  `GET .../changes`, `POST .../confirmation-sheets`, the
+  `POST /api/workbench/knowledge-entries` write call and the project-scoped
+  assistant request; `use-knowledge-base.ts` fetches the catalog and
+  auto-ensures it once when `exists=false`, and lazily loads changes keyed
+  under the same project key so `refresh()` invalidates both.
+- `server/internal/custom/workbench/project.go` extends the
+  existing custom endpoint with a project branch: when `issueId` is absent and
+  a `projectId` UUID is present, it checks project visibility through the
+  handler's `ProjectGuard`, reads the project's parsed materials and knowledge
+  entries via `knowledgebase.LoadCatalog`, builds a bounded project prompt and
+  replies with the same `{available, reply}` shape; missing project returns
+  404. Structured entry fields and attachment names are appended to the
+  retrieved fact text; the material draft prompt also lists attachment names.
+  Issue-scoped behavior is unchanged. No new upstream seam.
+- `cockpit/cockpit-page.tsx` mounts `ResearchWorkbench` for the research
+  workbench while keeping the shared header and retro notice; the docs workbench
+  is mounted separately by MULT-94 and dev keeps its existing detail panel.
+
+## packages/custom-requirements/cockpit (CUST-14, dual-cabin cockpit)
+
+P0/P1 of the dual-cabin model: one workspace page at `/{slug}/cockpit` with a
+five-stage rail (调研 / 分析 / 研发 / 发布 / 复盘), a per-browser cabin
+preference (业务需求舱 / 研发蓝图舱, not an account role — the workspace member
+model has no such split), and a header badge pairing the selected requirement's
+Spec state with the latest linked blueprint version. No new table, backend
+route or migration: the cockpit composes two existing read models.
+
+- Business cabin: the delivery-control requirement projection
+  (`useDeliveryRequirements` → `Requirement`) as a flat table. The projection
+  gained additive `issueId` (issue UUID) and `statusKey` (raw workflow column
+  key) fields so stage mapping and contract matching do not depend on edited
+  status names; row click selects a requirement, the action opens the existing
+  collaboration workbench via the navigation adapter. Each row also shows an
+  aggregated progress percentage from child issue slices plus the linked
+  contracts' contract tasks (`stage === "merge"` counts as done; no unit shows
+  `—`).
+- Requirement detail: selecting a row opens `RequirementDetail` beside the
+  table. It reads the requirement's issue via `issueDetailOptions`, resolves
+  the first `mention://doc/…` PRD link via `firstDocMention` +
+  `docDetailOptions`, and builds the bounded `OmacRequirementContext`
+  (`cockpit/requirement-context.ts`, `use-requirement-context.ts`) used both to
+  seed the planner (the issue's `开放问题` section becomes
+  `requirementContext.openQuestions` and enters the blueprint's blocked
+  questions) and to display linked contract `openQuestions`/`conflicts`. The
+  panel reuses existing issue comments (`issueTimelineOptions` +
+  `useCreateComment`) for cross-role annotations, with per-comment “写回
+  Issue” / “写回 PRD” actions that append the comment under a managed `##
+  采纳的批注` section through `useUpdateIssue` (`description_base`) or
+  `useUpdateDoc` (`baseRevision`) and are idempotent on retry.
+- Engineering cabin: `OmacWorkspace` (extracted from `OmacConsolePage` in
+  `packages/custom-omac`) over the shared `useOmacBridgeState` hook, so the
+  cockpit owns contract state for the version badge and the embedded Wish
+  Studio / five-stage board swap in without the console page header. Selecting
+  a requirement prefills Wish Studio's existing `parentIssueId` field with the
+  issue UUID, passes the requirement context into every `/api/wish/plan`
+  request, and the chip names the linked requirement.
+- Association key: the existing `ContractRecord.parentIssueId` (the contract's
+  parent Epic), matched case-insensitively against either the requirement
+  identifier or the issue UUID. Blueprint version = the latest linked
+  contract's `version` (newest `createdAt`); Spec version is the requirement's
+  existing Spec status label (`missing/draft/clarifying/finalized`), since no
+  numeric Spec version exists in the data yet.
+- Five-stage mapping: `cockpit/five-stage.ts` is the single mapping from
+  unified workflow columns onto the five stages, with status-name and
+  projection-group fallbacks. The existing delivery console keeps its own
+  four-phase rail untouched in this step.
+- `FIVE_STAGE_BY_STATUS` covers the legacy unified columns (the unifiedpipeline
+  seed and archive server code were retired).
+- `packages/custom-requirements` now depends on `@multica/custom-omac` (a
+  custom→custom workspace dependency; `custom-omac` does not import
+  `custom-requirements`, so the graph stays acyclic).
+- Cabin preference is stored under `multica:cockpit:view` through
+  `@multica/core/platform`'s `defaultStorage`; `?view=` / `?req=` deep-link the
+  cabin and selected requirement and are mirrored back on change with
+  `navigation.replace`.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/core/paths/paths.ts` | `cockpit()` workspace path builder | Low. Path registration only. |
+| `packages/core/paths/route-icons.ts` | `cockpit` in `NavLabelKey`, `WorkspacePageKey` and `WORKSPACE_PAGES` (reusing the `Workflow` icon) | Low. Registry entries only. |
+| `packages/core/paths/spaces.ts` | `cockpit: "work"` mapping so the Work panel renders on the route | Low. Space mapping only. |
+| `packages/core/diagnostics/diagnostic-context.ts` | `cockpit` workspace route pattern | Low. Diagnostic route registration only. |
+| `packages/views/search/use-root-model.ts` | `cockpit` search keywords (`cockpit`, `cabin`, `dual`, `双舱`, `协同台`, `业务需求舱`, `研发蓝图舱`) | Low. Search aliases only. |
+| `packages/views/layout/panels/work-panel.tsx` | top-level cockpit `PanelLink` after OMAC, with `isPathWithin` | Low. Thin nav adapter; no custom logic. |
+| `packages/views/layout/panels/work-panel.test.tsx` | cockpit sidebar href and active-state regression tests | Low. Test only. |
+| `packages/views/locales/*/layout.json` | `nav.cockpit` in all 9 locales | Low. Locale registration only; parity test enforced. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/cockpit/page.tsx` | one-line route re-export of `CockpitPage` from `@multica/custom-requirements/cockpit` | Low. Thin adapter only. |
+| `apps/desktop/src/renderer/src/routes.tsx`, `apps/desktop/src/renderer/src/routes.test.ts` | `cockpit` child route renders `CockpitPage`; regression test covers the path and its tab subject | Low. Thin route adapter over the custom package. |
+| `apps/desktop/src/renderer/src/globals.css` | Tailwind `@source` entry for `packages/custom-requirements` | Low. Style scanning only. |
+
+No other upstream seam was added: `OmacConsolePage` keeps its route and header
+and now delegates to `OmacWorkspace`; `WishStudio` gained only optional
+`initialParentIssueId` / `requirementContext` props, and `custom-omac` exports
+the shared `useOmacBridgeState` hook, `OmacWorkspace`, and the
+`OmacRequirementContext` / `RequirementQuestion` types for the cockpit.
+
+### P2: orchestration, change circuit breaker, multimodal probe, dual archive, evidence cards
+
+All P2 behavior stays inside `packages/custom-omac`, `packages/custom-requirements`
+and the custom requirement helpers; no new upstream file or database
+table/migration was added.
+
+- **Wave swimlanes and drag/drop orchestration.** `blueprint-graph-layout.ts`
+  derives one-based dependency waves (`BlueprintGraphWave`) from the same DAG
+  layers; `blueprint-dag.tsx` renders wave lanes and lets a task node be dragged
+  onto another task to add a prerequisite dependency. `addTaskDependency` /
+  `dependencyCycleIfAdded` in `model.ts` reject unknown, duplicate, full or
+  cyclic connections; `blueprint-editor.tsx` reports rejection as an alert.
+- **Requirement change diff and circuit breaker.** `model.ts` adds deterministic
+  `contentFingerprint`, `requirementSnapshot`, `RequirementSnapshot` on
+  blueprints/contracts, `changeAck`, `requirementChangeState` and
+  `affectedContractTasks`. `finalizeWishPlan` carries the snapshot and bumps the
+  blueprint version when it changes; `server/http.ts` persists
+  `sourceRequirement` on dispatch and exposes `POST
+  /api/contracts/requirement/ack`; `bridge-client.ts` exposes
+  `ackRequirementChange`. `workspace.tsx`, `stage-board.tsx` and `task-detail.tsx`
+  show the changed issue/PRD/questions parts, suspend unfinished affected tasks
+  (HITL disabled) and resume only after explicit acknowledgement.
+- **Multimodal material parsing.** `server/attachment-parser.ts` extracts bounded
+  text operators from raw/FlateDecode PDF streams and reads PNG/JPEG/WebP header
+  dimensions. `server/planner.ts` sends `attachmentMaterials` (PDF text, image
+  metadata, parse status) alongside `attachmentContents`; the prompt states that
+  images have no extracted text and empty/unsupported materials must not be
+  fabricated.
+- **Repository impact probe.** `server/repo-probe.ts` performs a bounded
+  workspace scan (file/byte/term/hit limits, binary skip) exposed at
+  `POST /api/repo/probe` and through `OmacBridge.probeRepo`; `impact-probe.tsx`
+  is mounted in Wish Studio and lists hits, lines and affected services.
+- **Dual-confirmation, dual-artifact archive.** `archive-model.ts` adds
+  `archiveConfirmations` (business: explicit marker or G8/G9; engineering:
+  explicit marker or `archive_confirm`) and `buildDualArchiveDocs` producing
+  separate business and engineering documents, with `ready` true only when both
+  confirmations are signed. The server-side archive writer was retired with
+  `unifiedpipeline`; the frontend model remains for legacy issues.
+- **Video / sandbox evidence cards.** `evidence.ts` extracts and classifies
+  http(s) URLs from acceptance evidence; `task-detail.tsx` renders video/sandbox/
+  external links as cards with accessible labels.
+- **Business-cabin delivery evidence.** `cockpit/model.ts`
+  (`requirementDeliveryEvidence`) aggregates accepted task evidence from linked
+  contracts through the `@multica/custom-omac/evidence` export;
+  `requirement-detail.tsx` renders video/sandbox/link cards, the business
+  acceptance handoff to the existing collaboration workbench, and the
+  spec-changed banner driven by `requirementChangeSummary` against the live
+  requirement context. `cockpit-page.tsx` shows the matching header pill and
+  passes the live context and workbench navigation to the detail panel.
+- **Retro dual-sign archive panel.** `retro-archive.tsx` renders the merged
+  business-knowledge and engineering-practice panels when the selected
+  requirement is in the retro stage, derives both signatures from root issue
+  gate markers (`archiveConfirmations`), and records each side by posting the
+  existing `/note` `pipeline:gate` marker comment (`dualConfirmationComment`)
+  through the issue comment API. No new database table, migration or upstream
+  seam was added for these cockpit integrations.
+
+## server/internal/custom/knowledgebase (CUST-15, project knowledge base conventions)
+
+MULT-91 implements section 5 of the FDE workbench Level 1 design: the
+workspace knowledge-base tree `项目知识库/<项目名> (<projectId>)` with the four
+fixed subfolders `01 原始素材` / `02 业务知识` / `03 阶段文档` / `04 复盘归档`, the
+six business-knowledge documents (`业务流程`/`业务规则`/`业务术语`/`角色与职责`/
+`业务痛点与目标`/`待确认问题`), and pure parsers/builders for the `MAT-NNN`,
+`BP/BR/TM/RL/PN/OQ-NNN`, stage-doc and requirement-trace conventions. It adds
+no table, migration, metadata store or alternate doc write path: document
+bodies are parsed on demand, and all writes still go through the existing doc
+API/CLI (optimistic lock / version history / selection comments unchanged).
+
+`catalog.go` locates or explicitly ensures the folder tree and six base
+knowledge docs idempotently inside one doc-tree-locked transaction; matching a
+project folder parses the UUID suffix, so a renamed project still finds its
+folder. `parse.go` parses material metadata (including `## 附件` links into
+`attachments[]` and flags attachments whose `## 可检索文本` is missing/empty),
+`### <ID> <标题>` knowledge entries (persisted optional structured fields
+`条件/动作/例外`, `流程步骤/流程异常分支`, `约束类别/影响`, and confirmation/
+arbitration metadata `确认人/确认时间/确认版本/裁决/裁决时间`), stage-doc
+headers, requirement `## 来源追溯` sections and gate doc-revision markers
+(`<!-- pipeline:doc-revision gate=<gate> doc=<docId> revision=<n> -->`, which
+sits beside the existing `pipeline:gate` marker without changing its syntax).
+`trace.go` derives the bidirectional requirement/material/knowledge trace graph
+from parsed docs at read time.
+
+`write.go` / `sheet.go` / `changes.go` implement the server-side knowledge
+governance on the same doc tables (no new table, migration or metadata store):
+`WriteEntries` validates and applies `upsert/confirm/unconfirm/deprecate/
+arbitrate` inside one locked transaction, keeps confirmation/arbitration
+human-only, rejects non-human edits to `已确认` entries, records who/when/which
+source revision confirmed an entry, stores arbitration as structured fields
+without appending to `内容`, and splits a category into `业务规则（N）` when the
+next entry would exceed 60,000 characters. `WriteConfirmationSheet` renders the
+confirmation sheet server-side and idempotently writes one stable-titled doc in
+`04 复盘归档` (no date in the title). `LoadChanges` compares current entries
+with the previous `doc_version` snapshot to report added/revised/unchanged and
+changed fields. `ConfirmedEntriesPreserved` is the guard the generic doc write
+path uses so non-human `PATCH /api/docs/{id}` / `POST /api/docs/{id}/edits`
+cannot alter, remove or duplicate confirmed entries.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/project_knowledge_base.go` | thin adapter only: project visibility check (`requireProjectVisible`), transaction bridge for `knowledgebase.Ensure`, JSON responses | Low. Own file, no upstream counterpart. |
+| `server/internal/handler/workbench_knowledge.go` | thin adapters only: membership/visibility checks, transaction bridge for `knowledgebase.WriteEntries` / `WriteConfirmationSheet`, JSON handlers for KB-04/05/06 | Low. Own file, no upstream counterpart. |
+| `server/cmd/server/router.go` | route lines under `/api/projects/{id}`: `GET /knowledge-base`, `POST /knowledge-base`, `GET /knowledge-base/trace`, `GET /knowledge-base/changes`, `POST /knowledge-base/confirmation-sheets`; auth-only `POST /api/workbench/knowledge-entries` | Low. Registry shape; re-apply on merges touching the project/workbench routes. |
+| `server/internal/handler/doc.go` | pre-check in `UpdateDoc` before the collab/transaction path for non-member content edits on knowledge docs, plus `403` mapping for the `commitDocWrite` guard error | **Medium.** In-body guard; upstream has no extension point. The one check only rejects when `knowledgebase.ConfirmedEntriesPreserved` fails, so non-knowledge docs are untouched. |
+| `server/internal/handler/doc_collab.go` | `ConfirmedEntriesPreserved` guard in `commitDocWrite`, preview guard in `EditDoc`'s collab path, and `errConfirmedKnowledgeEntry` (`403` mapping) | **Medium.** In-body guard; re-apply after upstream merges touching doc write/collab. Non-knowledge docs always pass. |
+
+### MULT-105 4A 架构基线生成与变更章节维护
+
+文档工作台「文档工坊」新增「4A 架构基线」视图（不新增 Zone/路由），用于生成与维护项目级
+`03 阶段文档` 下的 `4A 架构` 基线：固定四章（业务架构 / 应用架构 / 数据架构 / 技术架构），每章含
+`现状 / 约束 / 关键决策 / 待确认缺口`，正文事实引用知识条目 ID 或 `docId@revision`，缺失内容显式标注
+「待确认」，不编造系统/接口/数据。生成流程沿用「范围确认（受众、详略、纳入层级、关联需求、补充指令 +
+自动装配依据来源）→ 大纲确认 → 正文生成 → 审阅定稿」，元信息头兼容 `03 阶段文档` 与 G5 的
+`上游 revision` 检查（记录 `PRD docId@rev`、`UED docId@rev`、`契约 docId@rev`、`知识 docId@rev`、
+`来源 REQ`、来源知识条目与生成方式），状态由人从 AI 草稿推进到待审与已定稿，不套 G2–G5 门禁、
+不写 `pipeline:artifact`。增量维护：解析基线元信息头的 `上游 revision`，对比当前阶段文档（PRD/UED/
+契约）revision、知识文档 revision 与 `knowledge-changes`、新增关联需求以及需求 Issue 评论中的 G5
+架构影响标记（`analysis:impact`），列出新增/修改/删除项与受影响章节；生成修订时仅在受影响章节的托管
+`### 变更记录（AI 草稿）` 块（`<!-- 4a:change chapter=... -->`）插入/替换内容并更新头字段，保留人工
+编辑的章节正文，先展示行级 diff，人确认后基于最新 revision 写入新 revision，冲突时不覆盖人工修改。
+知识/OQ 回写：根据变更、未确认知识/OQ 与助手建议生成待确认回写建议，人工勾选确认后才通过现有
+知识文档更新写入 `02 业务知识`，保留原来源并标记新条目为 `待确认`，已确认知识冲突显式提示。
+助手复用项目级 `POST /api/workbench/assistant`（`stageId=docs.architecture`），服务端仅在自定义
+`workbench` 包内选择 4A 架构固定提示词，无新增表、存储或上游接缝。
+
+- 前端（均在现有定制包 `packages/custom-requirements/cockpit/docs/` 内）：新增
+  `architecture-model.ts`（上下文装配/大纲/本地草稿/元信息头与状态/四章解析/自检/助手消息/变更检测/
+  增量修订 diff/知识回写建议）、`architecture-baseline.tsx`（4A 架构基线视图与审阅更新面板）、
+  `architecture-model.test.ts`；修改 `workshop.tsx`（工坊内视图切换挂载）、`api.ts`
+  （`askArchitectureAssistant`）、`copy.ts`、`index.ts`、`docs-workbench.test.tsx`。
+- 服务端：修改 `server/internal/custom/workbench/workshop.go`、`workshop_test.go`（新增
+  `docs.architecture` 固定提示词选择），未触碰上游文件。
+- 新增单测：`cockpit/docs/architecture-model.test.ts`、`cockpit/docs/docs-workbench.test.tsx`
+  MULT-105 用例（生成/助手降级/增量修订与冲突/知识回写）、`server/internal/custom/workbench/workshop_test.go`。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/custom/workbench/workshop.go` | 新增 `ArchitectureStageID` 与固定 4A 架构系统提示词，并在 `projectSystemPromptForStage` 增加一个分支 | Low. Own custom package; other stage prompts unchanged. |
+
+### MULT-106 交付与沟通材料模板扩展（变更说明/方案汇报/手册 FAQ/验收交付/上线公告）
+
+`03 阶段文档` 分类新增 `交付与培训`（前端 `STAGE_DOC_CATEGORIES` 与服务端
+`knowledgebase.StageCategories` 同步更新，解析/筛选/新建/编辑与既有分类回归通过，旧文档不受影响）。
+文档工坊在 P0 模板外新增五类 P1 模板：`变更说明与影响告知`（业务沟通材料）、`方案汇报材料`
+（阶段交流材料）、`用户操作手册 / 培训材料 / FAQ`（交付与培训）、`验收清单 / 交付确认单`
+（交付与培训）、`上线 / 交付公告`（业务沟通材料），不提供调研成稿/会议纪要/会议总结模板。
+上下文按模板有界装配：`变更说明`读取阶段文档当前/上一版本内容生成 `docId@rev` 差异并携带范围/排除项；
+`方案汇报`在对外版隐藏内部未决项与内部追踪号并显式提示；`用户手册`解析 PRD REQ/字段/交互并只引用
+`BR/TM/BP` 知识，步骤标注 `REQ`/规则 ID；`验收清单`解析 PRD 验收标准矩阵并引用研发工作台契约任务的
+真实交付证据链接与发布状态（不复制、不伪造证据）；`上线公告`只写范围/时间/影响/支持渠道，缺失事实
+保持「待补充/待确认」。生成/修订/定稿、元信息头、来源标注、定稿前自检与版本历史沿用文档工坊底座，
+不新增表、存储、路由或 G2–G5 门禁逻辑；研发/测试/发布证据仍归研发工作台，仅只读引用。服务端
+`docs.workshop` 固定提示词补充 P1 模板的引用/脱敏/不编造约束，响应 JSON 形状不变。
+
+- 前端（现有定制包内）：`cockpit/docs/model.ts`（分类扩展）、`workshop-model.ts`（五类模板/上下文
+  装配/本地草稿/自检/助手消息）、`workshop.tsx`（模板卡、范围/排除项参数、阶段文档历史版本快照加载、
+  上下文展示）、`copy.ts`、`docs-workbench.tsx` 与 `cockpit-page.tsx`（将项目需求池与研发工作台
+  contracts 传入工坊，仅只读引用交付证据/发布事实）。
+- 服务端：`server/internal/custom/knowledgebase/conventions.go` 新增 `交付与培训` 分类；
+  `server/internal/custom/workbench/workshop.go` 固定提示词补充 P1 约束并更新测试。
+- 新增/更新单测：`cockpit/docs/workshop-model.test.ts`（五类模板的上下文装配/生成/自检/差异/证据）、
+  `cockpit/docs/model.test.ts`、`cockpit/docs/docs-workbench.test.tsx`、
+  `server/internal/custom/knowledgebase/delivery_category_test.go`、`server/internal/custom/workbench/workshop_test.go`。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/custom/knowledgebase/conventions.go` | `StageCategories` 新增 `StageCategoryDeliveryTraining = "交付与培训"` | Low. Own custom package; existing categories and parsing unchanged. |
+| `server/internal/custom/workbench/workshop.go` | `docs.workshop` 固定系统提示词补充 P1 模板引用/脱敏/不编造约束 | Low. Own custom package; stage dispatch and JSON response shape unchanged. |
+
+### MULT-107 多版本脱敏、自动起草与对外项目总结
+
+文档工坊新增第三个视图「多版本与草稿」（`data-workshop-panel="variants"`，不新增路由/Zone），
+并从同一母版派生 `对内版 / 客户版 / 精简汇报版`：各版本为独立 `03 阶段文档`，元信息头记录
+`变体类型`、`来源母版 docId@revision`、受众、可见范围、依据阶段文档/归档与 `需求状态快照`，
+保留独立 revision 与人工编辑。母版/依据文档 revision 或关联需求状态变化后，版本与草稿箱条目
+显示「依据已变更」及原因；重新生成仅产出待应用差异，按最新 revision 写入，冲突时不覆盖人工修改，
+并支持查看母版/版本差异。
+
+对外版（`可见范围：对外`）定稿前执行脱敏检查：识别内部 Issue 标识（`MULT-*`）、内部风险/未决项、
+内部评论/批注/人员信息、未确认知识/OQ 与 `待确认/待补充` 标注；可一键脱敏处理（移除相关内容并重置
+`脱敏确认`），人工确认检查结果（写入 `脱敏确认：已确认`）后才允许从 `待审` 定稿为 `已定稿`。
+内部版保留内部信息，但未确认知识/OQ 逐行标注 `待确认`，不得写成结论。
+
+新增模板 `retro_summary`「对外项目总结 / 复盘摘要」：项目知识库目录解析补充 `04 复盘归档`
+`archive_docs`（只读摘要），上下文只引用归档标题与 `docId@revision`、需求交付/发布事实，不复制
+归档正文、不修改归档目录约定；缺失归档时明确标注缺口与「待补充」。模板按工坊既有参数→大纲→正文→
+审阅→定稿流程生成，不套 G2–G5 门禁。
+
+「按节奏起草」不新增后台调度器/队列/表：由人在面板点击「按节奏起草周报 / 阶段汇报」按需生成，
+定时/事件触发复用现有多任务平台按需调用同一生成入口；草稿仅进入草稿箱（`AI 草稿`，不自动发送、
+不自动定稿），元信息头记录起草节奏/生成方式，关联文档或需求事实变化时提示过期并支持查看差异后
+一键更新。助手不可用时显示明确不可用态并回退本地确定性草稿；对话仍复用项目级
+`POST /api/workbench/assistant`（`stageId=docs.workshop`），服务端仅在自定义 workbench 包内
+补充对外项目总结与脱敏约束，无新增表、存储、路由或上游接缝。
+
+- 前端（均在现有定制包 `packages/custom-requirements/cockpit/docs/` 内）：新增
+  `variant-model.ts`（多版本生成/对外脱敏检查与处理/确认门禁/来源与依据过期检测/差异重建）、
+  `variant-panel.tsx`（多版本生成、差异、草稿箱与按节奏起草）、`draft-model.ts`（节奏预设/
+  草稿箱/过期刷新）、对应 `variant-model.test.ts`、`draft-model.test.ts`；修改 `model.ts`
+  （解析 `archive_docs` 为 `archiveDocs`）、`workshop-model.ts`（新增 `retro_summary` 模板与
+  归档引用/缺口/自检/助手消息、元信息头扩展、定稿门禁字段、`excludeStageDocIds`）、`workshop.tsx`
+  （多版本面板挂载、来源展示、对外脱敏确认卡与定稿门禁）、`copy.ts`、`index.ts`、
+  `docs-workbench.test.tsx`、`workshop-model.test.ts`。
+- 服务端：修改 `server/internal/custom/workbench/workshop.go` 固定提示词补充对外脱敏与
+  `04 复盘归档` 只读引用约束，并同步 `workshop_test.go` 断言。
+- 新增/更新单测：`cockpit/docs/variant-model.test.ts`、`cockpit/docs/draft-model.test.ts`、
+  `cockpit/docs/workshop-model.test.ts`、`cockpit/docs/docs-workbench.test.tsx`、
+  `server/internal/custom/workbench/workshop_test.go`。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/custom/workbench/workshop.go` | `docs.workshop` 固定系统提示词补充对外脱敏与对外项目总结/`04 复盘归档` 只读引用约束 | Low. Own custom package; stage dispatch and JSON response shape unchanged. |
+
+## server/internal/custom/runfast (CUST-16, run context observability and aggregated context read)
+
+MULT-117 adds two small, additive capabilities without touching prompt
+assembly, skill materialization, worktree lifecycle, the database schema or
+the UI:
+
+- **Receipt observability.** `runfast.StablePrefixDigest` fingerprints the
+  managed runtime brief with `sha256("runfast.stable_prefix.v1\x00" || brief)[:12]`
+  and `StablePrefixBytes` reports its byte length. `runfast.WarmReuse` derives
+  a five-value `warm_reuse` (`fallback_fresh` > `reused_session_workdir` >
+  `reused_workdir` > `reused_session` > `cold`) from the existing launch facts
+  `EnvReused`, `ResumedSession` and `FreshRetry`. Nothing here changes prompt
+  content, reuse decisions or the worktree lifecycle (worktree mode still
+  rebuilds its env root each run).
+- **Aggregated context read.** `GET /api/issues/{id}/context` and
+  `multica issue context <id>` return the issue, recent root comments, project
+  and matched workflow step in one bounded response. `runfast` owns the pure
+  field/limit parsing, UTF-8 truncation, 400-byte excerpt and 32 KiB total
+  excerpt budget; the handler only loads rows through existing queries
+  (`loadIssueForUser`, `ListRootCommentsForIssue`, `ListPinnedCommentsForIssue`,
+  `issueworkflow.ForProject`) and writes JSON. Existing `issue get` and
+  `comment list` behavior is unchanged.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/daemon/context_receipt.go` | additive `ContextReceipt` fields (`stable_prefix_sha256`, `stable_prefix_bytes`, `warm_reuse`), `contextReceiptInput.EnvReused`, and calls to `runfast.StablePrefixDigest` / `StablePrefixBytes` / `WarmReuse` in `buildContextReceipt` | Low. Additive wire fields; existing fields and semantics untouched. |
+| `server/internal/handler/task_context_receipt.go` | additive fields on `contextReceipt`, `valid()` checks for sha length (≤32), non-negative bytes and `warm_reuse` enum (`runfast.IsValidWarmReuse`); empty values keep legacy receipts valid | Low. Additive struct/validation only; unknown fields still dropped as before. |
+| `server/cmd/server/router.go` | one route line `r.Get("/context", h.GetIssueContext)` in the `/api/issues/{id}` group | Low. Registry shape; re-apply on merges touching issue routes. |
+| `server/internal/daemon/daemon.go` | one line in the launch-site `contextReceiptInput` literal: `EnvReused: envReused` | **Medium.** Launch-point single-field pass-through of an existing local; re-apply on merges touching the receipt input assembly. |
+| `server/internal/handler/issue_context.go` | new handler file (thin adapter: auth via `loadIssueForUser`, existing queries, calls `runfast` for DTO/truncation/budget) | Low. Own file, no upstream counterpart. |
+| `server/cmd/multica/cmd_issue_context.go` | new CLI command file with its own `init()` registration on `issueCmd` | Low. Own file; `cmd_issue.go` untouched. |
+
+### MULT-108 调研工作台：调研成稿与会议总结生成（归属调研工作台）
+
+XHB 明确调研成稿 / 会议纪要与会议总结归调研工作台，文档工作台只引用不生产。
+调研工作台新增「调研成稿 / 会议总结」视图（`cockpit/research` 内，不新增主导航层级或路由）：
+提供 `调研成稿 / 调研报告` 与 `会议纪要 / 会议总结` 两类模板，参数确认（素材/受众/用途/是否对外/篇幅/
+关联需求）→ 大纲 → 正文 → 人工修订/定稿；输出写入项目知识库 `03 阶段文档`（`03 阶段文档` 分类新增
+`调研成稿`、`会议纪要`），元信息头记录文档类型、关联素材 `MAT-*`、素材来源版本 `MAT-xxx@rev`、关联需求、
+来源知识条目、受众/用途/可见范围、文档状态（AI 草稿 / 待审 / 已定稿）与生成方式；人工修订与状态变更
+走现有 doc API，保留 revision 与版本历史，无新增表或存储。
+
+助手复用 `POST /api/workbench/assistant` 项目级调用（新增 `stageId=research.report|research.meeting`
+固定提示词，只使用项目知识库与给定依据，不编造、缺失标待确认/待补充）；助手不可用时展示明确不可用态
+并回退本地确定性草稿。定稿前自检标注缺失来源、未知引用、未确认知识与对外版内部敏感信息。
+成稿中的 `待确认` 项与 `建议补充业务规则/术语/流程…` 行生成写回建议，必须人在调研工作台逐条确认后
+才通过 `POST /api/workbench/knowledge-entries` 以 `待确认` 状态写回 `02 业务知识`/`OQ-`，不覆盖已确认
+/已废弃条目，不自动设置 `已确认`。
+
+文档工作台边界：不新增调研成稿 / 会议纪要 / 会议总结模板或生成入口（既有 9 个模板与边界回归通过）；
+但文档工作台把研究成稿/会议纪要作为 `03 阶段文档` 引用来源展示（方案汇报/业务沟通/阶段汇报等模板
+上下文纳入这两类，分析包背景按需求关联纳入），来源引用显示 `docId@revision` 且可点击打开阶段文档。
+
+- 前端（均在现有定制包 `packages/custom-requirements/cockpit/` 内）：新增
+  `research/deliverable-model.ts`（模板/参数/上下文装配/元信息头与状态/本地草稿/自检/助手消息/
+  写回建议与冲突保护）、`research/research-deliverable.tsx`（成稿/会议总结面板）、
+  `research/deliverable-model.test.ts`、`research/research-deliverable.test.tsx`；修改
+  `research/model.ts`（解析 `stage_docs` 为 `stageDocs`）、`research/api.ts`
+  （`askResearchDeliverableAssistant`）、`research/copy.ts`、`research/index.ts`、
+  `research/research-workbench.tsx`（左栏新增成稿入口并挂载面板）；`docs/workshop-model.ts` 与
+  `docs/architecture-model.ts` 将 `调研成稿`/`会议纪要` 纳入引用来源阶段文档分类；`docs/workshop.tsx`、
+  `docs/architecture-baseline.tsx` 的来源阶段文档 `docId@revision` 可点击打开对应阶段文档；
+  `docs/copy.ts`、`docs/docs-workbench.test.tsx`、`docs/analysis-model.test.ts`。
+- 服务端：修改 `server/internal/custom/knowledgebase/conventions.go`（`StageCategories` 新增
+  `调研成稿`/`会议纪要`）与 `server/internal/custom/workbench/workshop.go`（新增
+  `research.report`/`research.meeting` 固定提示词并接入 `projectSystemPromptForStage`）；
+  新增 `server/internal/custom/knowledgebase/research_category_test.go`，更新
+  `server/internal/custom/workbench/workshop_test.go`。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/custom/knowledgebase/conventions.go` | `StageCategories` 新增 `StageCategoryResearchReport = "调研成稿"` / `StageCategoryMeetingNotes = "会议纪要"` | Low. Own custom package; existing categories and parsing unchanged. |
+| `server/internal/custom/workbench/workshop.go` | 新增 `ResearchReportStageID` / `ResearchMeetingStageID` 固定系统提示词与 stage dispatch；4A 架构提示词补充保留人工编辑说明 | Low. Own custom package; existing docs prompts/JSON shape unchanged. |
+
+## server/internal/custom/linearflow + packages/custom-requirements/linear-flow (CUST-17, linear six-stage pipeline)
+
+The linear R&D pipeline defined by Default workflow model (columns, handlers,
+instructions, confirm_before_advance, skippable, next/back):
+`需求池 → 待办 → 方案设计 → 方案确认 → 开发中 → AI 代码自审 → 业务验证 → 人工验收 → 待合并/批量发版`,
+plus `阻塞/需介入` and built-in `done` / `cancelled`.
+`需求池` (`backlog`) is the parking column (`none` handler): issues parked there
+start no run. `待办` (`todo`) is queued work and starts `FlowDesigner` on entry:
+its instructions are the design brief, it advances straight to `方案确认`
+(`flow_design_review`), and `方案设计` (`flow_design`) stays as the fallback
+column that `方案确认` and later stages bounce an issue back to for a fresh
+design run. Each other stage hands off to one fixed handler: agent stages run
+`FlowDesigner` / `FlowDeveloper` / `FlowReviewer` / `FlowTester` / `FlowMerger`;
+`方案确认` (`flow_design_review`), `人工验收` (`flow_review`) and `阻塞/需介入`
+(`flow_blocked`) are handled by the workspace owner (`member`), and entry/terminal
+columns use the `none` handler.
+The web workbench starts a new dev issue on `待办` when the workflow lists it
+(`devWorkflowStart`), while candidate requirements created from the research or
+manual-entry dialogs start in `需求池` (`backlog`) when the workflow lists it.
+No stage carries `confirm_before_advance` in the seed: every agent stage
+(`方案设计`, `开发中`, `AI 代码自审`, `业务验证`, `待合并/批量发版`) advances
+to the next stage on its own, while the flag stays editable per column.
+`待合并/批量发版` (`flow_merge`) routes `back_status_key` to `开发中`
+(`flow_dev`) so a merge or CI failure returns to the stage that can change
+code, and advances to `已完成` (`done`). `人工验收` (`flow_review`) also routes
+`back_status_key` to `开发中` (`flow_dev`) so a rejected business result sends
+the issue straight back to the developer.
+`方案设计` (`flow_design`) has dedicated structured handoff instructions
+(`designInstructions`: range boundary, design/API contract, impact and rollback,
+atomic dev checklist; no code edits or commits; a `<details>` design-summary
+JSON at the end of the comment; stop and ask the owner when the requirement is
+missing or contradictory) and routes `back_status_key` to `待办` (`todo`); the
+`待办` column carries the same design brief so a newly queued issue runs it on
+entry and advances directly to `方案确认`.
+`开发中` (`flow_dev`) has `devInstructions`: implement the confirmed spec on an
+isolated branch named `feat/<任务ID>`, never push directly to main/release,
+code with unit tests and lint, push the branch without opening a PR, and post
+a handoff comment with the remote branch and latest commit hash, changed files,
+and test/lint results; a fatal spec flaw stops coding and bounces back to
+`方案设计`, and a repeated failing fix (more than 3 attempts) stops and moves
+to `阻塞/需介入`.
+`AI 代码自审` (`flow_self_review`) has `reviewInstructions`: pull the latest
+remote Feature branch named in the comments and review it against the confirmed
+spec on contract consistency, code quality and conventions, security and
+dependency risks, and test coverage; post `[REVIEW_PASS]` to advance to
+`业务验证`, otherwise list blocking defects as file path + line + description +
+suggestion and bounce back to `开发中`. It states its own circuit breaker
+(repeated bounce of the same problem 3 times → stop bouncing, mark for human
+intervention and move to `阻塞/需介入`), so the shared breaker line is not
+appended to it (`OwnBreaker`).
+`业务验证` (`stage_4`) has `testInstructions`: pull the latest remote Feature
+branch and run automated validation against the spec's acceptance criteria
+(environment/build startup without error logs, E2E or API cases for happy paths
+and edge cases), then post a structured `《验收证据包》` comment with test totals,
+key screenshots/recordings or request/response summaries, and preview URLs when
+available; post `[QA_PASS]` to advance to `人工验收`, otherwise write repro
+steps, actual vs expected difference and error logs and bounce back to
+`开发中`. It states its own circuit breaker (the same problem still failing
+after fixes for 3 times → stop bouncing and move to `阻塞/需介入`), so
+`OwnBreaker` skips the shared breaker line.
+`待合并/批量发版` (`flow_merge`) has `mergeInstructions`: pull the latest remote
+Feature branch named in the comments, check merge conflicts against the target
+integration branch (release or main), open a PR titled with the issue id and
+squash-merge or merge-commit it, delete the merged remote Feature branch once
+CI passes, and record `[MERGED]` with the merge commit hash and PR link;
+unresolvable Git conflicts or a failing post-merge build bounce back to
+`开发中` with the conflict file list.
+Agent prompts: `FlowDesigner` gets a dedicated leader system prompt
+(`designAgentPrompt`): Tech Lead of `线性研发小队`, 入口总控 by the node's
+「三通道分流规则」, technical gatekeeping with escalation to a human when an
+upstream pre-approved spec has security/architecture risks, exception
+coordination for downstream agents, no code edits or commits in the design
+stage, and a required status marker (`[PRE_APPROVED_SPEC]` / `[FAST_TRACK]` /
+设计方案) on every handoff or skip. `FlowDeveloper` gets a dedicated developer
+prompt (`devAgentPrompt`): follow the confirmed spec on an isolated
+`feat/<任务ID>` branch without changing interface signatures, pass local unit
+tests and lint before every push, push only (never open a PR — the merger does
+that after acceptance), fix review/QA feedback item by item with the repair
+notes and latest commit hash in comments, and stop retrying after 3 failed
+attempts on the same error, list the blocker and move to `阻塞/需介入`.
+`FlowReviewer` gets a dedicated reviewer prompt (`reviewAgentPrompt`): the
+independent gate before testing checks contract consistency against the spec,
+quality and security risks, and unit-test coverage; it audits only (never
+edits business code or commits), lists blocking issues as file path + line +
+description + fix suggestion to bounce to `@developer`, and posts
+`[REVIEW_PASS]` to pass. `FlowTester` gets a dedicated QA prompt
+(`testAgentPrompt`): pull the latest Feature branch, start a local or preview
+environment with zero build/start errors, run API or E2E browser validation
+against the requirement and design for happy paths and error branches, post a
+`《验收证据包》` with test-case result totals, key API responses or page
+screenshots/recordings and preview URLs, bounce failures with repro steps and
+error logs without editing business code, and advance to human acceptance only
+after posting `[QA_PASS]`. `FlowMerger` gets a dedicated merger prompt
+(`mergeAgentPrompt`): check `[REVIEW_PASS]`, `[QA_PASS]` and human acceptance
+before integrating, check conflicts against the target branch (release or
+main), open a PR tied to the issue id and merge, delete the merged remote
+Feature branch once CI passes, abort and bounce to `@developer` with the
+conflict file list on unresolvable conflicts or a failing build (no force
+push), and post `[MERGED]` with the PR link and merge commit hash. Every squad
+agent prompt ends with the shared collaboration contract
+(`squadCollabContract`): comments are the handoff bus (branch, commit hash and
+state markers must be posted explicitly), downstream agents work from the
+latest remote `feat/<任务ID>` commit named in the comments, only `@developer`
+pushes business code to the feature branch and only `@merger` creates PRs and
+touches integration branches, and 3 consecutive bounces/errors in one stage
+stop automation, mark for human intervention and move to `阻塞/需介入`. Every
+stage with a back route except `AI 代码自审` and `业务验证` (which state their own)
+carries the shared circuit breaker rule in its instructions: after the same
+problem is bounced back more than 3 times, stop bouncing or retrying and move
+the issue to `阻塞/需介入` (`flow_blocked`) manually or by command, with the
+blocking reason in a comment, for the owner to resolve. `阻塞/需介入` states
+the same rule in its work summary.
+The stages marked `skippable` (方案设计 / AI 代码自审 / 业务验证 / 人工验收 in the seed) can be jumped over
+from the preceding stage; both flags are editable per column in the
+workflow editor. Status keys are `backlog`, `todo`, `flow_design`, `flow_design_review`, `flow_dev`, `flow_self_review`, `stage_4`
+(legacy shared key), `flow_review`, `flow_merge`, `flow_blocked`, `done`, `cancelled`. The declaration sets
+`ReuseNamedStatuses`, so a workspace that already has an active status with the
+same name (for example `开发中` under `station_7`) keeps that status and the
+declaration's initial/next/back routing is remapped onto the resolved keys
+(`flow_dev` becomes `station_7` on such workspaces).
+
+New workspaces seed it inside the creation transaction (after the requirement
+defaults): the `线性研发流水线` workflow, five `Flow*` agents grouped under the
+`线性研发小队` squad (leader `FlowDesigner`), and its statuses, with no project
+created. The squad's members carry role labels matching their stages:
+`FlowDesigner` `leader` (the squad leader), `FlowDeveloper` `developer`,
+`FlowReviewer` `reviewer`, `FlowTester` `qa`, `FlowMerger` `merger`. Seeding
+fills a blank role on an existing squad member from the declaration while
+keeping a role a person already set. Existing workspaces get it through `go run ./cmd/backfill_linear_pipeline`
+(idempotent: existing workflows, agents, squads, statuses are kept). The
+backfill upgrades a legacy-six-stage `线性研发流水线` workflow in place when it
+lacks current stage keys (same workflow id), or when its steps still carry the
+earlier short work summaries as handoff instructions instead of the dedicated
+stage briefs, and — because `RestoreArchivedStatuses` is set — reactivates
+archived statuses that still own the pipeline's keys (`flow_design`,
+`flow_design_review`, `stage_4`, …) under the declared name, description,
+category and color. `RefreshStatusDescriptions` also refreshes the description
+of existing non-system statuses under the declared keys to the declared copy
+while keeping a member-set name. On the
+issue page, `LinearFlowBar` shows the current stage and offers the confirm/skip
+move when the issue's project is bound to a non-default workflow.
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/custom/linearflow/{seed,backfill,command}.go` | New custom package: declaration (`ReuseNamedStatuses`, `RestoreArchivedStatuses`, one `线性研发小队` squad of the five agents), `Ensure`, `Upgrade` (rewrite legacy stage set in place), per-workspace backfill with archived-status restore, `RunBackfillCommand` | Low. Own custom package; seeds only missing rows and validates before writing. |
+| `server/cmd/backfill_linear_pipeline/main.go` | New command entry over `linearflow.RunBackfillCommand` | Low. Own command; nothing upstream imports it. |
+| `Dockerfile` | Add `./cmd/backfill_linear_pipeline` to the Go build list and copy the binary into the runtime image | Low. Build list/COPY lines only; re-apply on merges touching the Dockerfile binary list. |
+| `server/internal/custom/pipeline/declaration.go` | `ExecutorNone` constant; `Column.ConfirmBeforeAdvance` / `Skippable` fields; `Agent.Role` squad role label; `Declaration.ReuseNamedStatuses` / `RestoreArchivedStatuses` / `Squads`; project seeding fields removed | Low. Additive fields on the custom pipeline declaration. |
+| `server/internal/custom/pipeline/validate.go` | Accept `ExecutorNone`; reject confirmation on non-agent/squad columns and skippable terminal columns | Low. Only tightens validation for declarations that set the new flags. |
+| `server/internal/custom/pipeline/seed.go` | `StoredStep`/`encodeSteps` carry `confirm_before_advance` and `skippable`; `resolveHandler` maps `ExecutorNone` to handler `none`; `ensureStatuses` returns resolved keys, restores archived statuses on opt-in, and `ensureWorkflow`/`encodeSteps` remap initial, next and back routes when `ReuseNamedStatuses` matches an existing status by name; `ensureSquadMembers` seeds declared member roles and fills a blank role on a seated member via `UpdateSquadMemberRole` while keeping a person-set role; `Upgrade` rewrites an older workflow in place; seeds declared standalone squads (`Declaration.Squads`); no project is created or bound | Low. Additive JSON fields; existing declarations encode as before; reuse/restore/upgrade paths only run for declarations that opt in. |
+| `server/internal/issueworkflow/issueworkflow.go` | Additive optional `Step`/`storedStep` fields (`confirm_before_advance`, `skippable`), decode/encode round-trip, `NormalizeHandoff` clears confirmation off agent/squad columns, `Validate`/`ValidateHandoff` reject confirmation on non-agent columns and skippable terminal statuses; legacy step-command briefs tell a confirm stage to hold the issue | **Medium.** Touches upstream workflow engine structs and validation; edits are additive and JSON round-trip is covered by `TestEncodeStepsRoundTripsStageFlags`. Re-apply on merges touching `issueworkflow`. |
+| `server/internal/issueworkflow/statusmap.go` | Status map entries note confirmation/skip; current confirm stage adds a "do not move the issue" instruction | Low. Additive brief lines only for steps carrying the new flags. |
+| `server/internal/handler/issue_workflow.go` | New optional `confirm_before_advance` / `skippable` payload/input fields mapped in `stepToPayload`, `payloadToStep`, `resolveStepInputs` | Low. Additive fields; omitted fields stay false. |
+| `server/internal/handler/linear_pipeline_seed.go` | New thin handler adapter calling `linearflow.Ensure` | Low. Own file. |
+| `server/internal/handler/workspace.go` | One `if !h.seedLinearPipeline(...)` call after `seedRequirementDefaults` in `CreateWorkspace` | Low. Registry-style call; re-apply on merges touching workspace creation seeding. |
+| `packages/core/types/issue-workflow.ts` | Optional `confirm_before_advance` / `skippable` on `IssueWorkflowStep` and `SetWorkflowHandoffRequest` | Low. Additive optional fields. |
+| `packages/core/api/schemas.ts` | Optional boolean fields in `IssueWorkflowStepSchema` | Low. Additive; older servers omit them. |
+| `packages/views/workflows/handoff-form.tsx` | Editor checkboxes for confirmation/skip, `savedHandoff`/`sameStep`/save payload/brief preview pass the flags through | Low. Additive editing controls; existing handoffs without flags behave as before. |
+| `packages/views/workflows/workflow-editor-page.tsx` | Draft `Handoff` type, `draftFrom`, `hasHandoff` and full-save payload carry the flags | Low. Additive field passthrough. |
+| `packages/views/locales/*/issues.json` (all 9 locales) | `workflows.handoff.{confirm_before_advance,confirm_before_advance_hint,skippable,skippable_hint}` copy | Low. Additive i18n keys. |
+| `packages/custom-requirements/collab/workflow.ts` | Treat `flow_*` stage keys like legacy `stage_*` keys so person-handled pipeline stages render as stage cards; the workspace's first non-default workflow is the fallback flow | Low. Own custom package; Default is never used as a fallback. |
+| `packages/custom-requirements/linear-flow/{model,model.test,linear-flow-panel,copy,index}.ts(x)` | New custom files: stage plan model, confirm/skip bar with Chinese copy constants, tests | Low. Own custom package. |
+| `packages/custom-requirements/package.json` | Export `./linear-flow` | Low. Registry line. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/issues/[id]/page.tsx` | Mount `<LinearFlowBar issueId={id} />` next to `RequirementCoveragePanel` | Low. Thin mount point; the bar renders nothing outside a custom workflow. |
+
+## 工作流无 `todo` 时的起始状态兜底（自定义流水线）
+
+自定义流水线（如 `线性研发流水线`）的状态由 `pipeline` 包直接写入，
+不经过 `issueworkflow.Validate`，因此工作流可以不含 `todo`。原实现假定所有工作流都保留
+`todo`：创建 Issue 弹窗会把不允许的状态重置为 `todo`，后端未传状态时也默认 `todo`，
+项目迁移的 `MoveTarget` 同样兜底 `todo`，导致提交被拒并返回
+`status "todo" is not part of this project's workflow ...`。
+
+修复为「起始状态取工作流首个状态，仅在工作流未知/为空时回落 `todo`」：
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/issueworkflow/issueworkflow.go` | `Definition.DefaultStatus()` 返回 `todo`（若列出）或首个步骤；`MoveTarget` 兜底改为 `DefaultStatus()` | **Medium.** Upstream workflow engine helper used by create/move paths; registered in the existing `issueworkflow` seam. |
+| `server/internal/handler/issue.go` | `CreateIssue` 在请求未显式指定状态时，若默认 `todo` 不在项目/默认工作流内，改用该工作流的 `DefaultStatus()` 并重新校验 | **Medium.** Inside upstream `CreateIssue` body; explicit invalid statuses are still rejected. Covered by `TestCreateIssueWithoutStatusStartsOnTheWorkflowFirstStatus`. |
+| `packages/core/issue-workflows/queries.ts`、`packages/core/issue-workflows/index.ts` | 新增导出 `workflowStartStatus(workflow)`（首列，未知/空回落 `todo`） | Low. Pure helper, additive export. |
+| `packages/views/modals/create-issue.tsx` | 状态兜底、工作流切换重置与状态字段默认隐藏判断改用 `workflowStartStatus(createWorkflow)` | Low. Only changes the fallback when a workflow rejects the current status; ordinary workflows starting at `todo` keep behavior. |
+| `packages/core/issue-workflows/queries.test.ts`、`packages/views/modals/create-issue.test.tsx` | 覆盖无 `todo` 工作流的起始状态与创建提交 | Low. Tests only. |
+
+## 需求管理 P2：L0→L1 拆分、门禁状态同步与 GWT 可追溯（MULT-149）
+
+`server/internal/custom/requirementmgmt` 新增 P2 纯模型与校验：
+
+- `p2_level_split.go`：新增「需求层级」属性（L0 包需求 / L1 Feature/Story / L2 Task），L0→L1 拆分硬规则（INVEST 可独立验收+可独立交付、禁止按前端/后端/数据库等技术层拆分、NFR 六项前移到 L0 且 L1 继承标注受影响质量属性），G2 拆分签认项与 `G2SplitPackageProblems`。
+- `p2_channel.go`：按需求类型/标签自动选择标准/轻量通道；轻量通道跳过 G2/G5，仅保留 `gate_4` 合并一次人工确认（覆盖 G3/G4）；轻量合并设计稿模板与内嵌契约字段自动校验；`PlanGateSync` 计算门禁通过后的根/子 Issue 状态同步（标准 G2–G4 → `gate_2…gate_4`，G5 根 `gate_5` / L1 → `station_6`；轻量合并确认 → `station_7`）。
+- `p2_gwt.go`：解析可验证 Given-When-Then 条目；校验 L2 任务卡必须引用 L1 GWT 与当前契约版本，并提供 G8 前未覆盖 GWT 清单。
+- `packages/custom-requirements/cockpit/docs/{split-model,gwt-model}.ts` 及单测：与后端一致的纯前端模型并导出到 `cockpit/docs/index.ts`。
+- `packages/custom-requirements/workflow-stages.ts`：标准通道 `station_2` 与轻量通道 `station_1` 补充拆分/合并设计稿 instructions，G2 清单补充拆分清单、INVEST、NFR 继承签认项。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/custom/requirementmgmt/p2_{level_split,channel,gwt}.go` | 新增 P2 纯模型：需求层级与拆分校验、双通道门禁/同步计划、GWT 追溯与未覆盖清单 | Low. Own custom package; additive files. |
+| `server/internal/custom/requirementmgmt/seed.go` | 新增「需求层级」属性种子（L0/L1/L2 固定 option id） | Low. Additive property seed; idempotent seeding unchanged. |
+| `server/internal/custom/requirementmgmt/p2_*_test.go`、`seed_test.go` | 新增 P2 单测并更新属性种子断言 | Low. Tests only. |
+| `server/internal/handler/requirement_flow.go` | Gate decision 接入通道门禁规则（轻量仅 `gate_4` 合并确认）、轻量合并设计稿校验、G2 拆分包预检，以及通过后按 `PlanGateSync` 同步根/子 Issue 状态并在响应返回 `statusSync` | **Medium.** Upstream handler body seam; gate handler 仍为 member（`RequireHumanActor`），标准 G2→G5 顺序不变。Re-apply on merges touching `requirement_flow.go`. |
+| `packages/custom-requirements/cockpit/docs/{split-model,gwt-model}.ts`、`*.test.ts`、`index.ts` | 新增前端纯模型、单测与导出 | Low. Own custom package. |
+| `packages/custom-requirements/workflow-stages.ts` | G2 清单与双通道拆分 instructions 补齐 | Low. Additive copy/config in own custom package. |
+
+## 需求管理 P3：AI 优先入口、分流器与 G1–G9 DoR 预检（MULT-150）
+
+`server/internal/custom/requirementmgmt` 新增 P3 纯模型与规则（不新增表、不做历史迁移，测试不依赖外部 LLM）：
+
+- `p3_intake.go`：AI 可用/降级契约（降级态不返回草稿或通道结论）、四信号分流器（影响面 / 数据模型或外部契约 / 是否需要 UED / 风险等级；不确定默认标准通道并给出「按轻量处理」建议，人工可覆盖一次）、自然语言输入生成 L0 与 L1 Story 草稿（缺失字段一律标「待确认」）、自动选项目/标签/通道、逐字段澄清。
+- `p3_precheck.go`：G1–G9 DoR 预检报告（通过/缺项/风险/争议 + 证据链接）；签认界面仅返回缺项与争议项；一键澄清补稿并重算预检，不改门禁 handler 的 member 限制。
+- `p3_metrics.go`：打回原因结构化标记（`analysis:return categories=`）与门禁度量（耗时、打回率、缺项类型分布），沿用时间线评论，不新增存储。
+- `p3_lightweight.go`：轻量通道端到端计划与校验，只使用既有状态脊柱（`todo → station_1 → gate_4 → station_7 → station_8 → gate_8 → station_9 → archive_confirm`），到上线人工签认 2 次 + 澄清 1 次 ≤ 3 次。
+- `packages/custom-requirements/cockpit/p3/`：统一 AI 入口面板、DoR 预检/澄清/打回/度量面板与客户端纯模型、API 解析和单测；由 cockpit 页面与需求分析/研发门禁区域挂载。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/custom/requirementmgmt/p3_{intake,precheck,metrics,lightweight}.go` | 新增 P3 纯模型与规则、降级态契约、门禁预检与度量 | Low. Own custom package; additive files. |
+| `server/internal/custom/requirementmgmt/p3_test.go` | 新增分流器、草稿/澄清、G1–G9 预检与降级态、结构化打回与度量、轻量通道预算单测 | Low. Tests only. |
+| `server/internal/handler/requirement_p3.go` | 新建薄适配器：成员/项目校验与时间线/文档装载，全部决策委托 requirementmgmt；预检/打回/指标接口不放行门禁 | Low. Own file, mirrors `requirement_flow.go`. |
+| `server/cmd/server/router.go` | 认证组新增 6 行路由（`channel-route` / `intake-draft` / `intake-clarify` / `gate-precheck` / `return-reason` / `gate-metrics`），均走 `RequireHumanActor` 且 handler 自校验成员 | Low. Registry shape. |
+| `packages/custom-requirements/cockpit/p3/*` | 统一入口/预检/打回/度量面板、API 适配与纯模型单测/组件测试 | Low. Own custom package. |
+| `packages/custom-requirements/cockpit/{cockpit-page.tsx,index.ts,docs/requirement-analysis.tsx,dev/dev-workbench.tsx}` | 挂载统一 AI 入口按钮与门禁预检面板（定制包内部改动） | Low. Custom package only. |
+
+## 文档工作台 Epic 拆分：AI 生成 L1 建议 + G2 确认清单 + 一键创建子 Issue（MULT-159）
+
+- `server/internal/custom/workbench/{analysis.go,analysis_split.go,assistant.go}`：`docs.analysis` 固定提示词新增 `splitSuggestions` 输出契约；服务端按垂直切片规则（INVEST、禁止技术层拆分、继承 NFR 六项受影响质量属性）与来源可追溯（素材/知识 ID 必须存在于分析包）校验，只返回有效建议并把被拒原因放进 `splitProblems`。
+- `server/internal/custom/requirementmgmt/p2_split_create.go`：拆分项校验（含来源与标题唯一）、L1 子 Issue 描述渲染与 L0 拆分包确认评论；`SplitChildrenIdempotencyKey` 用去空白小写标题做重复创建匹配。
+- `server/internal/handler/requirement_split.go`：`POST /api/requirements/split-children` 薄适配器，解析工作区「需求」标签与「需求层级」L1 选项，按标题幂等批量创建 L1 子 Issue（父子关系、标签、属性、可选 `gate_2`），并补写拆分包确认评论。
+- `packages/custom-requirements/cockpit/docs/{split-model.ts,analysis-model.ts,analysis-session.tsx,requirement-analysis.tsx,api.ts,copy.ts}`：拆分建议解析/草稿校验/批量创建响应解析；G2 确认卡展示可编辑拆分清单（未确认标注 AI 建议）、确认后写入时间线标记并一键创建 L1 子 Issue。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/requirement_split.go` | 新建薄适配器：成员/项目/标签校验，批量创建 L1 子 Issue 并幂等返回已有子项；规则与文案在 requirementmgmt | Low. Own file, mirrors `requirement_flow.go`. |
+| `server/cmd/server/router.go` | 认证组新增一行路由 `POST /api/requirements/split-children`（`RequireHumanActor`，handler 自校验成员） | Low. Registry shape. |
+| `server/internal/custom/workbench/{analysis.go,analysis_split.go,assistant.go}`、`server/internal/custom/requirementmgmt/{p2_level_split.go,p2_split_create.go}` | 拆分建议提示词、服务端校验、拆分确认文案与创建契约 | Low. Own custom packages; additive. |
+| `packages/custom-requirements/cockpit/docs/{split-model,analysis-model,analysis-session,requirement-analysis,api,copy}.ts*` | 前端拆分清单模型、G2 确认卡交互、批量创建调用与文案 | Low. Own custom package. |
+
+
+## 需求管理工作台：Epic → Feature/Story → 研发 Issue 台账（Requirement Management）
+
+`packages/custom-requirements/management/` 新增只读需求台账（`/cockpit/requirements`）：基于既有需求投影（带「需求」标签的 Issue）、`childrenByParentsOptions` 子 Issue 批量读取、项目绑定工作流与状态目录，按「需求层级」属性挂载 Epic（L0）→ Feature/Story（L1）层级，推导阶段/文档门禁/研发进度，提供指标卡、阶段页签、筛选搜索、层级表格与详情面板（链路、来源追溯、文档门禁、研发 Issue 阶段轨道、时间线）。不新增后端接口、表或迁移；研发 Issue 由研发工作台「研发 Issue」分区通过既有 `useCreateIssue` 创建（`parent_issue_id` 指向 Feature/Story、不贴需求标签、初始状态取项目绑定工作流首列）。
+
+- `packages/custom-requirements/delivery-control/`：投影补充 `level`/`createdAt`/`updatedAt`/`sourceName`/`prdRefs` 与 `total`/`notSeeded`；`model.ts` 增加「需求层级」属性解析/写入。
+- `packages/custom-requirements/cockpit/research/`：新建 Epic 候选需求写入「需求层级」L0，文案改为 Epic。
+- `packages/custom-requirements/cockpit/dev/`：新增「研发 Issue」分区（`dev-issue-panel.tsx`），Feature/Story 队列、创建表单（目标项目/工作流与初始阶段预览/优先级）、关联 Issue 与阶段轨道；`cockpit-page.tsx` 传入 `projectRequirements` 并支持 `?zone=issues` 深链与头部「需求管理」入口。
+- `packages/custom-requirements/management/`：新增「手工录入」Epic 弹窗（`manual-requirement-dialog.tsx`），在需求管理页直接创建带「需求」标签、需求层级 L0、项目归属与「## 来源追溯」的 Epic，无需跳转调研工作台。
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/core/paths/paths.ts` | `cockpitRequirements()` workspace path builder | Low. Path registration only. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/cockpit/requirements/page.tsx` | one-line route wrapper rendering `RequirementManagementPage` | Low. Thin route adapter. |
+| `apps/desktop/src/renderer/src/routes.tsx` | one import + `cockpit/requirements` child route | Low. Thin route adapter. |
+| `apps/desktop/src/renderer/src/stores/tab-store.ts`, `tab-store.test.ts` | `sanitizeTabPath` passes `/cockpit/requirements` through unchanged (query params preserved); regression test | Low. Desktop tab-path normalization only. |
+
+## 流水线控制台（原生数据只读投影）
+
+流水线控制台（`/cockpit/pipeline`）不再读取独立的 `pipeline/state` git 分支，也不新增任何表或迁移：Go 只读聚合接口 `GET /api/pipeline-console/snapshot` 直接读取原生 `issue` / `issue_status` / `issue_workflow` / `project` / `agent_task_queue` / `issue_dependency` / `issue_blocker` / `comment` 与成员/Agent/小队名称，投影为控制台快照；人工决策与后续操作改为写回原生 API（Issue 评论/状态、任务取消、`PATCH /api/issue-workflows/{id}`）。设置页、证据库、追溯链已整体删除；`mode=demo` 保留前端演示 fixture。控制台支持需求树（根 Issue 及其子 Issue）与单 Issue 两种维度，不要求必须存在父需求 Issue。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/custom/pipelineconsole/snapshot.go` | 新增只读投影包：原生表加载、需求树运行投影、过滤、`GET /api/pipeline-console/snapshot` 处理 | Low. Own custom package; 无 schema/迁移变更。 |
+| `server/cmd/server/router.go` | 工作区成员分组内一行 `pipelineconsole.RegisterRoutes(...)` 路由挂载 + import | Low. 单行接缝；合并上游时重放路由注册即可。 |
+| `packages/core/paths/paths.ts`, `paths.test.ts` | `cockpitPipeline()` workspace path builder | Low. Path registration only. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/cockpit/pipeline/page.tsx` | one route wrapper rendering `PipelineConsolePage` | Low. Thin route adapter. |
+| `apps/web/app/pipeline-console/*` | same-origin console API routes (`snapshot` / `decision` / `followup` / `workflow` / `workspace`)；`decision` 与 `followup` 经 `route-utils` 写回原生 API | Low. Thin route adapters; logic in custom package. |
+| `packages/custom-requirements/{pipeline-console,server/pipeline-console}/*` | 控制台视图（运行总览/详情/待我确认/我的任务/工作流/工作空间/聊天）、演示 fixture（`demo.ts`）、工作空间聚合与测试 | Low. Own custom package. |
+| `packages/custom-requirements/cockpit/{cockpit-page.tsx,copy.ts}` | header entry button opening `/cockpit/pipeline` | Low. Own custom package UI. |
+| `packages/custom-requirements/package.json` | export maps for `pipeline-console`（含 `decision-model` / `followup-model`）与 `server/pipeline-console` | Low. Registry lines. |
+| `docker-compose.selfhost.yml` | 移除前端容器的 `PIPELINE_CONSOLE_*` 状态仓库环境变量与 `.pipeline-state` / `pipeline-product-repo` 挂载 | Low. 前端不再依赖挂载的状态仓库。 |
+
+## 流水线控制台聊天入口（FlowPilot console chat）
+
+控制台左侧导航新增「聊天」（`#view=chat`），在控制台内复刻 Multica「聊天」菜单的主从布局与能力，并复用上游共享聊天控制器与消息/输入组件，会话与工作区聊天页面共享同一份数据与实时事件。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/custom-requirements/pipeline-console/{chat-view.tsx,chat-view.test.tsx,console-page.tsx,sidebar.tsx,model.ts,copy.ts,index.ts}` | 新增控制台聊天视图、侧栏入口与 `chat` 视图路由，挂载到控制台页面并排除演示模式徽标 | Low. Own custom package; 逻辑均通过组合上游组件实现。 |
+| `packages/views/package.json` | 导出 `./chat/components/*` 的控制器、会话列表、消息列表、输入框、队列、唤醒条与状态横幅，供定制包复用 | Low. Registry lines only; 无上游逻辑改动。 |
+| `packages/custom-requirements/assets.d.ts` | 补充 `*.png` / `*.svg` / `*.css` 环境声明，使定制包 tsconfig 引入的上游聊天组件所引用的图片资源可通过类型检查 | Low. Own custom package type declaration. |
+
+## 流水线控制台卡住处理决策依据（FlowPilot console stuck context）
+
+卡住（`inbox.stuck`）卡片展示原生任务执行结果、最近评论与运行状态；Go 投影从 `agent_task_queue` 与 `comment` 生成对应事实，演示 fixture 保留前端预览能力。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/custom/pipelineconsole/snapshot.go` | 从原生任务与评论投影卡住项上下文与建议动作 | Low. Own custom package. |
+| `packages/custom-requirements/pipeline-console/{inbox-model.ts,inbox-model.test.ts,inbox-view.tsx}` | 卡住项建议与展示模型 | Low. Own custom package. |
+
+## 流水线控制台接管后后续操作（FlowPilot console follow-up actions）
+
+卡住节点转人工接管后，在「待我确认」页内直接取消活动任务、恢复自动推进、重新派发或终止运行；BFF 路由校验后写回原生 API：`POST /api/tasks/{id}/cancel`、`PUT /api/issues/{id}`、Issue 评论。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `apps/web/app/pipeline-console/followup/route.ts` | 薄适配路由：鉴权与校验后转发 Cookie / CSRF / Workspace 头到任务取消、评论与 Issue 状态接口 | Low. Own route adapter; 逻辑在 custom 包。 |
+| `apps/web/app/pipeline-console/route-utils.ts`、`apps/web/app/pipeline-console/decision/route.ts` | 共用鉴权、API 基址、请求头转发与 `IssueWritePort`；decision 路由写回 Issue 评论与状态 | Low. Thin route helpers; 无业务逻辑。 |
+| `packages/custom-requirements/pipeline-console/{model.ts,followup-model.ts,inbox-model.ts,copy.ts,inbox-view.tsx,index.ts,*.test.*}` | 接管态 `followup` 快照类型、派生与可用性纯函数、后续操作面板、确认框、等待轮询、冲突提示与演示只读 | Low. Own custom package. |
+| `packages/custom-requirements/pipeline-console/{decision-model.ts,followup-model.ts}` | 决策与后续操作请求校验/评论组装，服务端 demo fixture 读取保持纯函数 | Low. Own custom package. |
+| `docs/pipeline-console-followup-actions-design.md`、`packages/custom-requirements/pipeline-console/prototype-inbox-followup-actions.html` | 设计稿与可交互原型 | Low. Docs/prototype only. |
+
+## 流水线控制台阻塞状态处理（FlowPilot console blocked status）
+
+自定义流水线的阻塞出口（如 `flow_blocked`，状态目录 `category` 仍为 `started`）在快照投影中识别为 blocked 节点，并在「待我确认」页提供恢复到流程工位或终止运行的操作；写回复用现有 followup 路由更新 Issue 状态与评论，由原生工作流交接给目标工位负责人重新派发。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/custom/pipelineconsole/snapshot.go`、`snapshot_test.go` | 识别阻塞状态（`blocked` / `flow_blocked` / 状态名含「阻塞」「需介入」），投影节点为 `blocked` 并生成 `kind: "blocked"` 的卡住项（不进入 escalation） | Low. Own custom package. |
+| `packages/custom-requirements/pipeline-console/{model.ts,normalize.ts,inbox-model.ts,copy.ts,inbox-view.tsx,inbox-model.test.ts,stage2-views.test.tsx}` | 解析 `blocked` 类型、按工位 `next_status_key` / `back_status_key` 生成路由目标、阻塞处理面板与确认/等待/冲突提示 | Low. Own custom package. |

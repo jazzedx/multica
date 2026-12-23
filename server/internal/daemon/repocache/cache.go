@@ -568,6 +568,26 @@ func (c *Cache) BarePath(workspaceID, url string) string {
 	return filepath.Join(c.root, workspaceID, bareDirName(url))
 }
 
+// HasCommit reports whether the bare cache for this repo can already resolve
+// commit to a commit object.
+//
+// A checkout ref may name a raw commit, and resolveBaseRefContext refuses one
+// the cache cannot see. A caller that is choosing between a commit and a
+// branch therefore has to know which one will work: asking for a commit this
+// cache has not fetched turns a recoverable "start at the default branch" into
+// a failed checkout the agent has to debug.
+func (c *Cache) HasCommit(workspaceID, url, commit string) bool {
+	commit = strings.TrimSpace(commit)
+	if commit == "" {
+		return false
+	}
+	barePath := c.Lookup(workspaceID, url)
+	if barePath == "" {
+		return false
+	}
+	return gitRefExistsContext(context.Background(), barePath, commit+"^{commit}")
+}
+
 // prepareBarePathContext must run with both URL path locks held. Resolve the
 // path after taking the locks: another caller may have migrated it while we
 // waited. Registered worktrees contain absolute pointers into their cache,

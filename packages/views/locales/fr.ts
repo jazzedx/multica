@@ -24,8 +24,9 @@ import frLayout from "./fr/layout.json";
 import frUsage from "./fr/usage.json";
 import frUi from "./fr/ui.json";
 import frSquads from "./fr/squads.json";
-import frBilling from "./fr/billing.json";
 import frOverview from "./fr/overview.json";
+import frRequirements from "./fr/requirements.json";
+import frBilling from "./fr/billing.json";
 import frFeatureMap from "./fr/feature-map.json";
 import frNotifications from "./fr/notifications.json";
 
@@ -58,6 +59,7 @@ const resources: LocaleResources = {
   usage: frUsage,
   ui: frUi,
   squads: frSquads,
+  requirements: frRequirements,
   billing: frBilling,
 };
 

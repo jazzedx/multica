@@ -24,8 +24,9 @@ import ruLayout from "./ru/layout.json";
 import ruUsage from "./ru/usage.json";
 import ruUi from "./ru/ui.json";
 import ruSquads from "./ru/squads.json";
-import ruBilling from "./ru/billing.json";
 import ruOverview from "./ru/overview.json";
+import ruRequirements from "./ru/requirements.json";
+import ruBilling from "./ru/billing.json";
 import ruFeatureMap from "./ru/feature-map.json";
 import ruNotifications from "./ru/notifications.json";
 
@@ -58,6 +59,7 @@ const resources: LocaleResources = {
   usage: ruUsage,
   ui: ruUi,
   squads: ruSquads,
+  requirements: ruRequirements,
   billing: ruBilling,
 };
 

@@ -5942,6 +5942,14 @@ func TestHandleTask_BareErrorReportsFailureWithCancelledParent(t *testing.T) {
 
 	var failCalls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if strings.HasSuffix(req.URL.Path, "/phases") {
+			// The phase report is a separate, non-terminal callback: it carries
+			// measurements, never a disposition, so it must not be counted as
+			// the fail report this test asserts on.
+			_, _ = io.Copy(io.Discard, req.Body)
+			w.WriteHeader(http.StatusOK)
+			return
+		}
 		if !strings.HasSuffix(req.URL.Path, "/fail") {
 			t.Errorf("unexpected daemon call: %s %s", req.Method, req.URL.Path)
 		}

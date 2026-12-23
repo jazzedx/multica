@@ -8,9 +8,15 @@ dist
 server/bin
 server/tmp
 
+# Pipeline console state repo is provisioned on the host at deploy time
+/.pipeline-state/
+
 # Git
 .git
 .gitignore
+# Local git worktrees hold full checkouts (node_modules, .next, sources).
+# The build context is the main checkout root; never send nested worktrees.
+/.worktrees/
 
 # Environment
 .env

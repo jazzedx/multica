@@ -24,6 +24,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/agentsecret"
 	"github.com/multica-ai/multica/server/internal/analytics"
 	"github.com/multica-ai/multica/server/internal/attribution"
+	"github.com/multica-ai/multica/server/internal/custom/taskphase"
 	"github.com/multica-ai/multica/server/internal/dbreader"
 	"github.com/multica-ai/multica/server/internal/entitlement"
 	"github.com/multica-ai/multica/server/internal/logger"
@@ -501,6 +502,11 @@ type AgentTaskResponse struct {
 	// (Provider == "multica_cli") needs a daemon-managed local auth sidecar.
 	AppsGatewayToken   string                `json:"apps_gateway_token,omitempty"`
 	Repos              []RepoData            `json:"repos,omitempty"`
+	// ReviewSHA is the head_sha of the issue's most-relevant linked PR — the
+	// commit a review run is reviewing, resolved the same way the reviewer-loop
+	// dedup resolves it (TEN-356). Empty when the issue has no linked PR.
+	// Mirror field: internal/daemon/types.go, same JSON name.
+	ReviewSHA          string                `json:"review_sha,omitempty"`
 	ProjectID          string                `json:"project_id,omitempty"`          // issue's project, when present
 	ProjectTitle       string                `json:"project_title,omitempty"`       // for surfacing in agent context
 	ProjectDescription string                `json:"project_description,omitempty"` // durable project-level context injected into the brief
@@ -623,6 +629,7 @@ type AgentTaskResponse struct {
 	DocCommentContent        string               `json:"doc_comment_content,omitempty"`         // claim only: the triggering comment
 	DocCommentAuthorName     string               `json:"doc_comment_author_name,omitempty"`     // claim only: who wrote it
 	QuickCreatePrompt        string               `json:"quick_create_prompt,omitempty"`         // user's natural-language input for quick-create tasks
+	WorkbenchAssistantPrompt string               `json:"workbench_assistant_prompt,omitempty"`  // server-assembled workbench assistant prompt (custom workbench tasks)
 	QuickCreatePriority      string               `json:"quick_create_priority,omitempty"`       // explicit priority selected in quick-create
 	QuickCreateDueDate       string               `json:"quick_create_due_date,omitempty"`       // explicit calendar due date selected in quick-create
 	QuickCreateAttachmentIDs []string             `json:"quick_create_attachment_ids,omitempty"` // attachment ids uploaded in the quick-create prompt and bound on issue create
@@ -677,6 +684,24 @@ type AgentTaskResponse struct {
 	// model call, genuinely has no number, and showing 0 would assert it was
 	// free. omitempty keeps both off the wire.
 	Usage []TaskUsageData `json:"usage,omitempty"`
+	// PhaseTimings is this run's measured activity breakdown (prepare /
+	// waiting / reasoning / tool / finalize) — the phases that partition its
+	// wall time, so the board can say WHERE a run's minutes went instead of
+	// restating the run total. Every row is a daemon measurement.
+	//
+	// Absent means the run never reported phases (it predates phase collection
+	// or its daemon is older). That is NOT the same as an empty breakdown: the
+	// UI must render it as "not reported", never as zeros.
+	PhaseTimings []TaskPhaseTimingData `json:"phase_timings,omitempty"`
+	// PhaseMarks are the one-shot lifecycle boundaries the daemon already logs
+	// (claimed, prepare_started, ..., finished). phase_elapsed_ms on a mark is
+	// the time since the previous mark, not the duration of the named phase.
+	PhaseMarks []TaskPhaseTimingData `json:"phase_marks,omitempty"`
+	// PhaseUsage is this run's per-phase token consumption, one entry per
+	// (phase, provider, model). The counters are deltas attributed to the phase
+	// that was open when the backend's cumulative counters advanced, so summing
+	// every row reconstructs the run's own usage total.
+	PhaseUsage []TaskPhaseUsageData `json:"phase_usage,omitempty"`
 	// AuthToken is the task-scoped `mat_` token the daemon must inject as
 	// MULTICA_TOKEN in the agent process environment. The server binds it to
 	// this (agent_id, task_id) pair at claim time and treats any request
@@ -911,6 +936,21 @@ type TaskUsageData struct {
 	CostUsdTicks     *int64 `json:"cost_usd_ticks,omitempty"`
 	CreditsMicros    *int64 `json:"credits_micros,omitempty"`
 }
+
+// TaskPhaseTimingData is one measured phase of a run's wall time.
+//
+// Kind discriminates the two grains so a reader never has to guess which one it
+// is holding: "activity" rows partition the run's time (phase_elapsed_ms is the
+// accumulated time in that phase), while "mark" rows are the one-shot lifecycle
+// boundaries (phase_elapsed_ms is the time since the previous mark). The shape
+// is owned by the custom package.
+type TaskPhaseTimingData = taskphase.TimingData
+
+// TaskPhaseUsageData is one (phase, provider, model) slice of a run's token
+// consumption. cost_usd_ticks is nil when the provider reported no price for
+// this phase, which keeps "unpriced" distinct from "free". The shape is owned
+// by the custom package.
+type TaskPhaseUsageData = taskphase.UsageData
 
 // TaskAgentData holds agent info included in claim responses so the daemon
 // can set up the execution environment (branch naming, skill files, instructions).

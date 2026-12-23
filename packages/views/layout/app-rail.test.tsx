@@ -115,6 +115,10 @@ vi.mock("./account-menu", () => ({ AccountMenu: () => null }));
 vi.mock("@multica/ui/components/common/tooltip-hint", () => ({
   TooltipHint: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
+vi.mock("../platform/local-directory", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../platform/local-directory")>()),
+  isDesktopShell: () => state.desktop,
+}));
 
 function CollapseButton() {
   const { setOpen } = useSidebar();
@@ -187,14 +191,14 @@ describe("AppRail global actions", () => {
 describe("AppRail order", () => {
   it("lists the spaces in the default order", () => {
     renderRail();
-    expect(railOrder()).toEqual(["work", "boards", "docs", "team", "chat", "autopilots"]);
+    expect(railOrder()).toEqual(["work", "boards", "docs", "team", "chat", "autopilots", "cockpit"]);
   });
 
   it("follows the saved order", () => {
     const order = ["chat", "work", "boards", "docs", "team", "autopilots"] as const;
     useRailOrderStore.getState().setOrder(order);
     renderRail();
-    expect(railOrder()).toEqual(order);
+    expect(railOrder()).toEqual(["chat", "work", "boards", "docs", "team", "autopilots", "cockpit"]);
   });
 
   // dnd-kit stops the release's click at the document without cancelling
@@ -219,7 +223,7 @@ describe("AppRail spaces", () => {
     state.pathname = "/acme/projects/p-1";
     renderRail();
 
-    for (const href of ["/acme/issues", "/acme/overview", "/acme/agents", "/acme/chat", "/acme/autopilots"]) {
+    for (const href of ["/acme/issues", "/acme/overview", "/acme/agents", "/acme/chat", "/acme/autopilots", "/acme/cockpit"]) {
       expect(link(href)).not.toBeNull();
     }
     // Code activity and servers are Boards rows, not spaces.
@@ -234,6 +238,26 @@ describe("AppRail spaces", () => {
     state.pathname = path;
     renderRail();
     expect(document.querySelector('a[data-space="boards"]')).toHaveAttribute("aria-current", "page");
+  });
+
+  it("lights Cockpit on the cockpit route", () => {
+    state.pathname = "/acme/cockpit";
+    renderRail();
+    expect(link("/acme/cockpit")).toHaveAttribute("aria-current", "page");
+    expect(link("/acme/issues")).not.toHaveAttribute("aria-current");
+  });
+
+  it("lights Boards on the overview route", () => {
+    state.pathname = "/acme/overview";
+    renderRail();
+    expect(link("/acme/overview")).toHaveAttribute("aria-current", "page");
+  });
+
+  it("hides Boards in the desktop shell", () => {
+    state.desktop = true;
+    renderRail();
+    expect(railOrder()).toEqual(["work", "docs", "team", "chat", "autopilots", "cockpit"]);
+    expect(link("/acme/overview")).toBeNull();
   });
 
   it("has no Inbox space: the full Inbox lights Work", () => {

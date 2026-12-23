@@ -43,7 +43,7 @@ import { humanMembers } from "@multica/core/workspace/members";
 
 const NOT_SET = "__not_set__";
 
-type SavedHandoffFields = "handler" | "instructions" | "next_status_key" | "back_status_key" | "route_by_instructions" | "strict" | "max_returns";
+type SavedHandoffFields = "handler" | "instructions" | "confirm_before_advance" | "skippable" | "next_status_key" | "back_status_key" | "route_by_instructions" | "strict" | "max_returns";
 
 /**
  * The parts of a handoff that are saved. Instructions and how the step routes
@@ -52,11 +52,24 @@ type SavedHandoffFields = "handler" | "instructions" | "next_status_key" | "back
  */
 export function savedHandoff<T extends Pick<IssueWorkflowStep, SavedHandoffFields>>(step: T): T {
   if (!runsAgent(step.handler)) {
-    return { ...step, instructions: "", next_status_key: undefined, back_status_key: undefined, route_by_instructions: undefined, strict: undefined, max_returns: undefined };
+    const keepsSkip = step.handler.type === "member" || step.handler.type === "project_lead";
+    return {
+      ...step,
+      instructions: "",
+      confirm_before_advance: false,
+      skippable: keepsSkip ? step.skippable : false,
+      next_status_key: undefined,
+      back_status_key: undefined,
+      route_by_instructions: undefined,
+      strict: undefined,
+      max_returns: undefined,
+    };
   }
   // An agent step always states how it routes: a write that leaves the field
   // out keeps the stored value, for clients that predate it.
-  if (step.route_by_instructions) return { ...step, next_status_key: undefined, back_status_key: undefined, max_returns: undefined };
+  if (step.route_by_instructions) {
+    return { ...step, next_status_key: undefined, back_status_key: undefined, max_returns: undefined };
+  }
   return { ...step, route_by_instructions: false, max_returns: step.back_status_key ? step.max_returns : undefined };
 }
 
@@ -65,6 +78,8 @@ function sameStep(a: IssueWorkflowStep, b: IssueWorkflowStep): boolean {
     a.handler.type === b.handler.type &&
     (a.handler.id ?? "") === (b.handler.id ?? "") &&
     a.instructions === b.instructions &&
+    !!a.confirm_before_advance === !!b.confirm_before_advance &&
+    !!a.skippable === !!b.skippable &&
     (a.next_status_key ?? "") === (b.next_status_key ?? "") &&
     (a.back_status_key ?? "") === (b.back_status_key ?? "") &&
     !!a.route_by_instructions === !!b.route_by_instructions &&
@@ -159,6 +174,8 @@ export function WorkflowHandoffForm({
         statusKey,
         handler: out.handler,
         instructions: out.instructions,
+        confirm_before_advance: out.confirm_before_advance,
+        skippable: out.skippable,
         next_status_key: out.next_status_key,
         back_status_key: out.back_status_key,
         route_by_instructions: out.route_by_instructions,
@@ -325,6 +342,8 @@ export function HandoffFields({
   const labelOf = useStatusLabel(wsId);
   const catalog = useIssueStatuses(wsId);
   const handlerLabel = useStepHandlerLabel(null);
+  const category = catalog.categoryOf(step.status_key);
+  const terminal = category === "done" || category === "closed";
   // Not derived from the status key: a step for a status still to be created
   // goes by a draft id that need not be a valid element id.
   const instructionsId = useId();
@@ -381,6 +400,37 @@ export function HandoffFields({
           <p className="text-caption leading-5 text-muted-foreground">{t(($) => $.workflows.handoff.project_lead_hint)}</p>
         )}
       </Field>
+
+      {agent && (
+        <div>
+          <label className="flex cursor-pointer items-center gap-2.5 text-body">
+            <Checkbox
+              checked={!!step.confirm_before_advance}
+              disabled={!canEdit}
+              onCheckedChange={(v) => onPatch({ confirm_before_advance: v === true })}
+            />
+            {t(($) => $.workflows.handoff.confirm_before_advance)}
+          </label>
+          <p className="ml-6 mt-1 text-caption leading-5 text-muted-foreground">
+            {t(($) => $.workflows.handoff.confirm_before_advance_hint)}
+          </p>
+        </div>
+      )}
+      {(agent || step.handler.type === "member" || step.handler.type === "project_lead") && !terminal && (
+        <div>
+          <label className="flex cursor-pointer items-center gap-2.5 text-body">
+            <Checkbox
+              checked={!!step.skippable}
+              disabled={!canEdit}
+              onCheckedChange={(v) => onPatch({ skippable: v === true })}
+            />
+            {t(($) => $.workflows.handoff.skippable)}
+          </label>
+          <p className="ml-6 mt-1 text-caption leading-5 text-muted-foreground">
+            {t(($) => $.workflows.handoff.skippable_hint)}
+          </p>
+        </div>
+      )}
 
       {agent && (
         <>
@@ -831,6 +881,8 @@ export function BriefPreviewDialog({
         ...(projectId ? { project_id: projectId } : {}),
         handler: step.handler,
         instructions: step.instructions,
+        confirm_before_advance: step.confirm_before_advance,
+        skippable: step.skippable,
         next_status_key: step.next_status_key,
         back_status_key: step.back_status_key,
         route_by_instructions: step.route_by_instructions,

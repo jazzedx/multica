@@ -1,0 +1,36 @@
+{
+  "wizard": {
+    "title": "New requirement",
+    "name": "Requirement name",
+    "priority": "Priority",
+    "source": "Source",
+    "target_version": "Target version",
+    "research_title": "Research title",
+    "submit": "Create requirement",
+    "submitting": "Creating...",
+    "not_seeded": "This workspace has no requirement-management defaults yet. Ask an admin to run the requirement-management backfill.",
+    "failed": "Creation failed: {{message}}",
+    "created": "Requirement created",
+    "open_issue": "Open {{identifier}}",
+    "open_prd": "Open PRD",
+    "open_research": "Open research notes"
+  },
+  "priority": {
+    "urgent": "Urgent",
+    "high": "High",
+    "medium": "Medium",
+    "low": "Low",
+    "none": "No priority"
+  },
+  "coverage": {
+    "title": "Requirement coverage",
+    "sub_issues": "Sub-issues",
+    "progress": "{{done}} / {{total}}",
+    "acceptance": "Acceptance criteria",
+    "covered": "Covered",
+    "uncovered": "Not covered",
+    "done": "Done",
+    "no_criteria": "The PRD has no acceptance criteria yet.",
+    "no_prd": "This requirement does not link a PRD yet."
+  }
+}

@@ -11,6 +11,14 @@ import enChat from "../../locales/en/chat.json";
 import zhHansAgents from "../../locales/zh-Hans/agents.json";
 import zhHansChat from "../../locales/zh-Hans/chat.json";
 
+// The scroll-fade mask composites as an opaque black layer in some Chromium /
+// WebView builds (MULT-165, MULT-171), so the chat list must not wire it onto
+// its scroll container. Stand the hook in as a style jsdom keeps (jsdom drops
+// `mask-image`) so the assertion proves the hook is not used at all.
+vi.mock("@multica/ui/hooks/use-scroll-fade", () => ({
+  useScrollFade: () => ({ opacity: 0.5 }),
+}));
+
 // The live timeline is a real list row rather than Virtuoso chrome (MUL-4922),
 // so it shares one identity with the persisted assistant row and keeps its
 // Mermaid/HTML blocks mounted across task completion. Real react-virtuoso
@@ -1482,5 +1490,21 @@ describe("ChatMessageList onboarding starter cards", () => {
       await screen.findByRole("button", { name: "Get a board up in minutes" }),
     ).toBeEnabled();
     expect(screen.getByRole("button", { name: "Later chip" })).toBeEnabled();
+  });
+});
+
+describe("ChatMessageList scroll container (MULT-171)", () => {
+  it("never paints a scroll-fade mask over the list", () => {
+    const { container } = render(
+      <I18nProvider locale="en" resources={TEST_RESOURCES}>
+        <QueryClientProvider client={new QueryClient()}>
+          <ChatMessageList messages={[]} pendingTask={null} availability="online" />
+        </QueryClientProvider>
+      </I18nProvider>,
+    );
+    const scroller = container.querySelector("[data-tab-scroll-root]");
+    expect(scroller).not.toBeNull();
+    expect(scroller).not.toHaveStyle({ opacity: "0.5" });
+    expect(scroller).not.toHaveAttribute("style");
   });
 });

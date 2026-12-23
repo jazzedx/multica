@@ -32,6 +32,7 @@ import { useObjectSearch, type ObjectHits, type PaletteDoc, type Scored } from "
 import { useRecentItems, type RecentItem } from "./use-recent-items";
 import { useServerSearch, type SearchResults } from "./use-server-search";
 import { useDocSearch } from "./use-doc-search";
+import { isDesktopShell } from "../platform/local-directory";
 
 // The palette's Pages group is generated from WORKSPACE_PAGES, the same
 // registry the sidebar nav and the desktop tab bar read. It used to be a
@@ -54,6 +55,7 @@ const PAGE_KEYWORDS: Record<WorkspacePageKey, string[]> = {
   myIssues: ["my", "issues", "assigned", "mine", "我的", "任务"],
   issues: ["issues", "tasks", "bugs", "任务"],
   views: ["views", "saved", "filters", "视图", "筛选"],
+  cockpit: ["cockpit", "fde", "workbench", "research", "docs", "dev", "调研工作台", "文档工作台", "研发工作台", "三工作台"],
   projects: ["projects", "kanban", "项目"],
   autopilots: ["autopilot", "autopilots", "automation", "schedule", "cron", "webhook", "自动化", "定时"],
   agents: ["agents", "bots", "ai", "智能体"],
@@ -235,15 +237,17 @@ export function useRootModel(
   const frecency = useCommandFrecencyStore(selectCommandFrecencyEntries);
 
   const appsAvailable = useComposioAvailable();
+  const desktop = isDesktopShell();
   const navPageKeys = useMemo(
     () =>
       NAV_PAGE_KEYS.filter(
         (key) =>
+          (key !== "overview" || !desktop) &&
           (key !== "apps" || appsAvailable) &&
           // A guest is redirected away from every other section.
           (!guest || isGuestSection(WORKSPACE_PAGES[key].segment)),
       ),
-    [appsAvailable, guest],
+    [appsAvailable, guest, desktop],
   );
   const gotoSource = useGotoSource(navPageKeys);
   const navPages = useMemo<NavPage[]>(

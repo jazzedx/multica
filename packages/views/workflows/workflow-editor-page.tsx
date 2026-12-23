@@ -100,7 +100,15 @@ type DraftColumn = { id: string; status_key: string } | { id: string; new_name: 
 /** What entering a column does, keyed in the draft by column id. */
 type Handoff = Pick<
   IssueWorkflowStep,
-  "handler" | "instructions" | "next_status_key" | "back_status_key" | "route_by_instructions" | "strict" | "max_returns"
+  | "handler"
+  | "instructions"
+  | "confirm_before_advance"
+  | "skippable"
+  | "next_status_key"
+  | "back_status_key"
+  | "route_by_instructions"
+  | "strict"
+  | "max_returns"
 >;
 
 const NO_HANDOFF: Handoff = { handler: { type: "none" }, instructions: "" };
@@ -123,7 +131,15 @@ function columnKey(column: DraftColumn): string {
 }
 
 function hasHandoff(h: Handoff | undefined): h is Handoff {
-  return !!h && (h.handler.type !== "none" || !!h.next_status_key || !!h.back_status_key || !!h.strict);
+  return (
+    !!h &&
+    (h.handler.type !== "none" ||
+      !!h.next_status_key ||
+      !!h.back_status_key ||
+      !!h.strict ||
+      !!h.confirm_before_advance ||
+      !!h.skippable)
+  );
 }
 
 function draftFrom(workflow: Pick<IssueWorkflow, "name" | "description" | "steps">): Draft {
@@ -133,6 +149,8 @@ function draftFrom(workflow: Pick<IssueWorkflow, "name" | "description" | "steps
     const h = {
       handler: s.handler,
       instructions: s.instructions,
+      confirm_before_advance: s.confirm_before_advance,
+      skippable: s.skippable,
       next_status_key: s.next_status_key,
       back_status_key: s.back_status_key,
       ...(s.route_by_instructions ? { route_by_instructions: true } : {}),
@@ -383,6 +401,8 @@ export function WorkflowEditorPage({
       const handoff = hasHandoff(h)
         ? {
             ...(h.handler.type !== "none" ? { handler: h.handler, instructions: h.instructions } : {}),
+            ...(h.confirm_before_advance ? { confirm_before_advance: true } : {}),
+            ...(h.skippable ? { skippable: true } : {}),
             ...(h.route_by_instructions !== undefined ? { route_by_instructions: h.route_by_instructions } : {}),
             ...(h.next_status_key ? { next_status_key: h.next_status_key } : {}),
             ...(h.back_status_key ? { back_status_key: h.back_status_key } : {}),

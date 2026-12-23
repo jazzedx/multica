@@ -67,6 +67,8 @@ type IssueWorkflowStepPayload struct {
 	StatusKey     string                      `json:"status_key"`
 	Handler       IssueWorkflowHandlerPayload `json:"handler"`
 	Instructions  string                      `json:"instructions"`
+	ConfirmBeforeAdvance bool               `json:"confirm_before_advance,omitempty"`
+	Skippable            bool               `json:"skippable,omitempty"`
 	NextStatusKey string                      `json:"next_status_key,omitempty"`
 	BackStatusKey string                      `json:"back_status_key,omitempty"`
 	// RouteByInstructions leaves where the issue goes next to the handler's
@@ -120,6 +122,8 @@ func stepToPayload(s issueworkflow.Step) IssueWorkflowStepPayload {
 		StatusKey:           s.StatusKey,
 		Handler:             IssueWorkflowHandlerPayload{Type: s.Handler.Type, ID: s.Handler.ID},
 		Instructions:        s.Instructions,
+		ConfirmBeforeAdvance: s.ConfirmBeforeAdvance,
+		Skippable:           s.Skippable,
 		NextStatusKey:       s.NextStatusKey,
 		BackStatusKey:       s.BackStatusKey,
 		RouteByInstructions: routeFlag(s.RouteByInstructions),
@@ -143,6 +147,8 @@ func payloadToStep(statusKey string, in IssueWorkflowStepPayload, prev []issuewo
 		StatusKey:     statusKey,
 		Handler:       issueworkflow.Handler{Type: in.Handler.Type, ID: in.Handler.ID},
 		Instructions:  in.Instructions,
+		ConfirmBeforeAdvance: in.ConfirmBeforeAdvance,
+		Skippable:     in.Skippable,
 		NextStatusKey: in.NextStatusKey,
 		BackStatusKey: in.BackStatusKey,
 		Strict:        in.Strict,
@@ -364,6 +370,8 @@ type IssueWorkflowStepInput struct {
 	NewStatus     *NewWorkflowStatus           `json:"new_status,omitempty"`
 	Handler       *IssueWorkflowHandlerPayload `json:"handler,omitempty"`
 	Instructions  string                       `json:"instructions,omitempty"`
+	ConfirmBeforeAdvance bool                  `json:"confirm_before_advance,omitempty"`
+	Skippable            bool                  `json:"skippable,omitempty"`
 	NextStatusKey string                       `json:"next_status_key,omitempty"`
 	BackStatusKey string                       `json:"back_status_key,omitempty"`
 	// RouteByInstructions omitted keeps the step's stored value.
@@ -415,6 +423,8 @@ func resolveStepInputs(ctx context.Context, qtx *db.Queries, wsUUID pgtype.UUID,
 		step := issueworkflow.Step{
 			StatusKey:     in.StatusKey,
 			Instructions:  in.Instructions,
+			ConfirmBeforeAdvance: in.ConfirmBeforeAdvance,
+			Skippable:     in.Skippable,
 			NextStatusKey: in.NextStatusKey,
 			BackStatusKey: in.BackStatusKey,
 			Strict:        in.Strict,

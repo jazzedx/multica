@@ -464,6 +464,39 @@ func TestSetProjectWorkflowMapsOnlyUnlistedStatuses(t *testing.T) {
 	setProjectWorkflow(t, projectID, map[string]any{"workflow_id": nil}).Want(http.StatusOK)
 }
 
+func TestCreateIssueWithoutStatusStartsOnTheWorkflowFirstStatus(t *testing.T) {
+	seedTestCatalog(t)
+	resetDefaultWorkflow(t)
+	wf := createTestWorkflow(t, "No todo "+workflowTestSuffix(), "in_progress")
+	// Custom pipelines are seeded outside the API and need not list todo.
+	if _, err := testPool.Exec(context.Background(),
+		`UPDATE issue_workflow SET steps = $1::jsonb WHERE id = $2`,
+		`[{"status_key":"in_progress"},{"status_key":"done"},{"status_key":"cancelled"}]`, wf.ID,
+	); err != nil {
+		t.Fatalf("strip todo from workflow: %v", err)
+	}
+	projectID := createWorkflowTestProject(t, "No todo project")
+	setProjectWorkflow(t, projectID, map[string]any{"workflow_id": wf.ID}).Want(http.StatusOK)
+
+	var created IssueResponse
+	testutil.Call(t, testHandler.CreateIssue, newRequest("POST", "/api/issues?workspace_id="+testWorkspaceID, map[string]any{
+		"title":      "starts on the workflow's first status",
+		"project_id": projectID,
+	})).Want(http.StatusCreated).JSON(&created)
+	if created.Status != "in_progress" {
+		t.Fatalf("created status = %q, want the workflow's first status in_progress", created.Status)
+	}
+
+	body := testutil.Call(t, testHandler.CreateIssue, newRequest("POST", "/api/issues?workspace_id="+testWorkspaceID, map[string]any{
+		"title":      "explicit todo outside the workflow",
+		"project_id": projectID,
+		"status":     "todo",
+	})).Want(http.StatusBadRequest).Map()
+	if body["code"] != "status_not_in_workflow" {
+		t.Fatalf("code = %v, want status_not_in_workflow", body["code"])
+	}
+}
+
 func TestUpdateIssueRejectsStatusOutsideNamedWorkflow(t *testing.T) {
 	seedTestCatalog(t)
 	resetDefaultWorkflow(t)

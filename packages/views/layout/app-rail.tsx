@@ -52,6 +52,7 @@ import {
 } from "@multica/ui/components/ui/dropdown-menu";
 import { useAppForeground } from "../common/use-app-foreground";
 import { useRowMenu } from "../common/point-menu";
+import { isDesktopShell } from "../platform/local-directory";
 import { useT } from "../i18n";
 import { AppLink, useIntentNavigate, useNavigation } from "../navigation";
 import { AccountMenu } from "./account-menu";
@@ -64,7 +65,6 @@ import { RAIL_ICON_BUTTON_CLASS } from "./rail-styles";
 import { RailWorkspaces } from "./rail-workspaces";
 import { routeIconForPath } from "./route-icon-components";
 import { useDragClickGuard } from "./use-drag-click-guard";
-import { isDesktopShell } from "../platform/local-directory";
 import { ExperienceFeedbackRailEntry } from "../experience-feedback/experience-feedback-rail";
 
 type RailBadge =
@@ -464,6 +464,12 @@ export function AppRail({
       icon: routeIconForPath(p.autopilots()),
       label: t(($) => $.rail.autopilots),
       fullLabel: t(($) => $.nav.autopilots),
+    },
+    cockpit: {
+      href: p.cockpit(),
+      icon: routeIconForPath(p.cockpit()),
+      label: t(($) => $.nav.cockpit),
+      fullLabel: t(($) => $.nav.cockpit),
     },
   };
 

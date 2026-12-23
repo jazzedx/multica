@@ -128,6 +128,13 @@ export interface GitHubPullRequest {
   pr_updated_at: string;
   /** Only set on an issue's PR list. Older backends omit it. */
   link_source?: PullRequestLinkSource;
+  /**
+   * Head commit of the pull request's source branch — the code version the PR
+   * is at right now. Absent when the provider never reported one and from
+   * backends older than this field; it is NOT the merge commit, which the
+   * platform does not record.
+   */
+  head_sha?: string;
   /** Conflict verdict from the GitHub API snapshot. Answers ONLY
    * "is there a conflict"; older backends omit it. */
   mergeable?: GitHubPullRequestMergeable | null;

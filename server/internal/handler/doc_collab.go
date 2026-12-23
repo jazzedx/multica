@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/multica-ai/multica/server/internal/collab"
+	"github.com/multica-ai/multica/server/internal/custom/knowledgebase"
 	"github.com/multica-ai/multica/server/internal/fieldlimit"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -70,11 +71,16 @@ type docWrite struct {
 	taskID, issueID    pgtype.UUID
 }
 
+var errConfirmedKnowledgeEntry = errors.New("confirmed knowledge entries can only be changed by a person")
+
 // commitDocWrite snapshots a write into the version history and updates the
 // doc. Unlabeled edits fold into the latest snapshot while the same editing
 // stretch lasts: the same author and task, or, for people co-editing live,
 // any member, with everyone added as a contributor.
 func commitDocWrite(ctx context.Context, qtx *db.Queries, doc db.Doc, wr docWrite) (db.Doc, int32, error) {
+	if wr.actorType != "member" && !knowledgebase.ConfirmedEntriesPreserved(doc.Title, doc.Content, wr.content) {
+		return db.Doc{}, 0, errConfirmedKnowledgeEntry
+	}
 	if len(wr.contributors) == 0 {
 		wr.contributors = []DocContributor{{Type: wr.actorType, ID: wr.actorID}}
 	}
@@ -550,6 +556,13 @@ func (h *Handler) EditDoc(w http.ResponseWriter, r *http.Request) {
 		}
 		// A doc over the limit stays out of the service: edited directly.
 		if !fieldlimit.DocOverLiveLimit(doc.Content) {
+			if actorType != "member" {
+				if preview, failure, _ := applyDocEdits(doc.Content, req.Edits); failure == nil &&
+					!knowledgebase.ConfirmedEntriesPreserved(doc.Title, doc.Content, preview) {
+					writeError(w, http.StatusForbidden, errConfirmedKnowledgeEntry.Error())
+					return
+				}
+			}
 			edit := collab.EditRequest{Actor: h.collabActor(ctx, actorType, actorID), Edits: req.Edits, Message: req.Message}
 			if taskID.Valid {
 				edit.TaskID = uuidToString(taskID)
@@ -629,6 +642,10 @@ func (h *Handler) EditDoc(w http.ResponseWriter, r *http.Request) {
 		message: req.Message, action: "edit", taskID: taskID, issueID: issueID,
 	})
 	if err != nil {
+		if errors.Is(err, errConfirmedKnowledgeEntry) {
+			writeError(w, http.StatusForbidden, errConfirmedKnowledgeEntry.Error())
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "failed to edit doc")
 		return
 	}

@@ -2420,7 +2420,11 @@
       "ref_effect_none": "Même assigné · aucune exécution",
       "ref_effect_run": "{{name}} · s’exécute aussitôt",
       "ref_effect_assign": "{{name}} · change seulement l’assigné",
-      "ref_effect_lead": "{{name}} · selon le projet"
+      "ref_effect_lead": "{{name}} · selon le projet",
+      "confirm_before_advance": "Attendre une confirmation avant de passer à la suite",
+      "confirm_before_advance_hint": "L'agent laisse le ticket à ce statut une fois l'étape terminée ; une personne confirme le passage à l'étape suivante.",
+      "skippable": "Autoriser à sauter cette étape",
+      "skippable_hint": "Lors de la confirmation de l'étape précédente, une personne peut passer directement à la suivante."
     },
     "columns": {
       "new_status": "Nouvel état…",

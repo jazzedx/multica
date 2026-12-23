@@ -58,8 +58,15 @@ describe("McpServerDialog", () => {
       });
 
       expect(screen.queryByLabelText("Server name")).toBeNull();
-      await user.clear(screen.getByLabelText("Command"));
-      await user.type(screen.getByLabelText("Command"), "updated-command");
+      // One change event, not fifteen keystrokes: the subject here is that the
+      // historical name survives the save untouched, and `user.type` made the
+      // case both slow and lossy under a saturated runner — the per-keystroke
+      // waits stretched the case past the 20s ceiling, and a keystroke landing
+      // before React re-rendered the controlled input was dropped, so the
+      // command saved as "cnaun" instead of "updated-command".
+      fireEvent.change(screen.getByLabelText("Command"), {
+        target: { value: "updated-command" },
+      });
       await user.click(screen.getByRole("button", { name: "Save" }));
 
       await waitFor(() =>

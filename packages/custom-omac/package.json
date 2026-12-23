@@ -1,0 +1,46 @@
+{
+  "name": "@multica/custom-omac",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start:bridge": "node --experimental-strip-types server/start.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "exports": {
+    ".": "./index.ts",
+    "./model": "./model.ts",
+    "./evidence": "./evidence.ts",
+    "./server/pipeline/config": "./server/pipeline/config.ts",
+    "./server/pipeline/yaml-lite": "./server/pipeline/yaml-lite.ts",
+    "./server/pipeline/state-branch": "./server/pipeline/state-branch.ts"
+  },
+  "dependencies": {
+    "@multica/ui": "workspace:*",
+    "@multica/views": "workspace:*",
+    "ws": "^8.23.0",
+    "zod": "catalog:"
+  },
+  "peerDependencies": {
+    "react": "catalog:"
+  },
+  "devDependencies": {
+    "@multica/eslint-config": "workspace:*",
+    "@multica/tsconfig": "workspace:*",
+    "@multica/vitest-setup": "workspace:*",
+    "@testing-library/react": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/ws": "^8.18.2",
+    "@typescript-eslint/parser": "^8.35.0",
+    "@typescript/native": "catalog:",
+    "eslint": "catalog:",
+    "eslint-plugin-i18next": "catalog:",
+    "jsdom": "catalog:",
+    "react-dom": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -179,6 +179,63 @@ func TestManagedGitIdentityOverridesShellSafetyGitRule(t *testing.T) {
 	}
 }
 
+// TestShellDisciplineStatesPerCallCost pins the per-call cost rules to the
+// Shell Safety section of every kind that renders it. They are the brief's only
+// statement that a tool call is a round trip, so a run that loses them
+// re-establishes facts it already holds — re-reading a file with `cat`,
+// re-running a test command, or `cd`-ing into the directory the shell already
+// starts in. Quick-create is excluded on purpose: it runs one command and
+// carries none of the discipline it would not use.
+func TestShellDisciplineStatesPerCallCost(t *testing.T) {
+	t.Parallel()
+	for kind, ctx := range availableCommandsKinds {
+		for _, provider := range []string{"claude", "codex"} {
+			kind, ctx, provider := kind, ctx, provider
+			t.Run(kind+"/"+provider, func(t *testing.T) {
+				t.Parallel()
+				brief := buildMetaSkillContent(provider, ctx)
+				start := strings.Index(brief, "\n## Shell Safety\n")
+				if start < 0 {
+					t.Fatalf("brief has no ## Shell Safety section:\n%s", brief)
+				}
+				section := brief[start+1:]
+				if end := strings.Index(section[len("## Shell Safety\n"):], "\n## "); end >= 0 {
+					section = section[:len("## Shell Safety\n")+end]
+				}
+				for _, want := range []string{
+					// The cost model itself: a call is a round trip.
+					"### Shell Discipline",
+					"Every tool call is a round trip",
+					// File tools over shell reprints.
+					"Read with the file tools, not the shell",
+					"Keep the shell for builds, tests, git, `multica`, and process control",
+					// No cd into the working directory the shell already starts in.
+					"Do not `cd` into your own working directory",
+					// No repeated calls, and the condition for a legitimate rerun.
+					"Never repeat a call whose output you already hold",
+					"the previous failure must have been fixed in between",
+					// Narrowest read first.
+					"one test file or package before the whole suite",
+					// Runtimes are provisioned once, not per run.
+					"Do not provision a language runtime or database server mid-task",
+					// One shell dialect per run on Windows.
+					"pick one shell at the start (PowerShell or Git Bash) and stay in it",
+				} {
+					if !strings.Contains(section, want) {
+						t.Errorf("Shell Safety lost %q\n---\n%s", want, section)
+					}
+				}
+				// The subsection must stay a `###` inside Shell Safety: split
+				// rule files cut on `## ` headings, and a `## Shell Discipline`
+				// would move these rules out of the section those readers open.
+				if strings.Contains(brief, "\n## Shell Discipline\n") {
+					t.Error("Shell Discipline must remain a `###` subsection of Shell Safety")
+				}
+			})
+		}
+	}
+}
+
 // TestAvailableCommandsReferencesResolveInEveryKind fails when the shared
 // Available Commands section points at a brief section or workflow step that
 // the rendering kind does not have. A pointer that resolves in the issue brief

@@ -23,9 +23,11 @@ COPY apps/web/source.config.ts apps/web/source.config.ts
 COPY apps/mobile/patches/ apps/mobile/patches/
 COPY patches/ patches/
 COPY packages/core/package.json packages/core/
+COPY packages/custom-omac/package.json packages/custom-omac/
+COPY packages/custom-overview/package.json packages/custom-overview/
+COPY packages/custom-requirements/package.json packages/custom-requirements/
 COPY packages/ui/package.json packages/ui/
 COPY packages/views/package.json packages/views/
-COPY packages/custom-overview/package.json packages/custom-overview/
 COPY packages/tsconfig/package.json packages/tsconfig/
 COPY packages/eslint-config/package.json packages/eslint-config/
 
@@ -62,6 +64,12 @@ RUN pnpm install --frozen-lockfile --offline
 
 ARG NEXT_PUBLIC_APP_VERSION=dev
 ENV NEXT_PUBLIC_APP_VERSION=$NEXT_PUBLIC_APP_VERSION
+# Empty values keep the client's local loopback default; pass /omac-bridge at
+# build time when a same-origin reverse proxy fronts the bridge service.
+ARG NEXT_PUBLIC_OMAC_BRIDGE_URL=
+ENV NEXT_PUBLIC_OMAC_BRIDGE_URL=$NEXT_PUBLIC_OMAC_BRIDGE_URL
+ARG NEXT_PUBLIC_OMAC_BRIDGE_TOKEN=
+ENV NEXT_PUBLIC_OMAC_BRIDGE_TOKEN=$NEXT_PUBLIC_OMAC_BRIDGE_TOKEN
 ENV STANDALONE=true
 
 # Build the web app (standalone output for minimal runtime)
@@ -79,7 +87,8 @@ WORKDIR /app
 # Remove once the pinned node image includes libssl3 >= 3.5.8-r0.
 ARG ALPINE_MIRROR
 RUN sed -i "s#https\?://dl-cdn.alpinelinux.org#${ALPINE_MIRROR}#g" /etc/apk/repositories
-RUN apk add --no-cache "libcrypto3>=3.5.8-r0" "libssl3>=3.5.8-r0"
+# git powers the pipeline console's read/write access to the pipeline/state branch.
+RUN apk add --no-cache "libcrypto3>=3.5.8-r0" "libssl3>=3.5.8-r0" git
 
 ENV NODE_ENV=production
 ENV REMOTE_API_URL=http://backend:8080

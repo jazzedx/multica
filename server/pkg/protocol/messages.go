@@ -117,6 +117,12 @@ const (
 	// PendingWorkKindGithubStar requests for hardcoded multica-ai/multica
 	// 1-click GitHub star probe/write via the user's local gh CLI.
 	DaemonCapabilityGithubStarV1 = "github-star-v1"
+	// DaemonCapabilityWorkbenchAssistantV1 advertises that the daemon renders
+	// one-shot workbench assistant tasks from the server-assembled
+	// workbench_assistant_prompt instead of treating them as ordinary issue
+	// runs. An older daemon ignores that field and would start an issue prompt
+	// with no issue, so the server refuses to dispatch such tasks to it.
+	DaemonCapabilityWorkbenchAssistantV1 = "workbench-assistant-v1"
 
 	TaskSupplementFailureTurnNotStarted   = "turn_not_started"
 	TaskSupplementFailureProviderRejected = "provider_rejected"

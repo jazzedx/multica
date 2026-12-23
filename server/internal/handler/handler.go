@@ -168,6 +168,8 @@ type Config struct {
 	//   - LLMMaxRetries    -> MULTICA_LLM_MAX_RETRIES (transport retry budget)
 	//   - LLMDisableThinking -> MULTICA_LLM_DISABLE_THINKING (gateway hint to
 	//     turn model reasoning off; see llm.Config.DisableThinking)
+	//   - LLMReasoningEffort -> MULTICA_LLM_REASONING_EFFORT (reasoning_effort
+	//     override for one-shot helper requests; see llm.Config.ReasoningEffort)
 	LLMAPIKey       string
 	LLMBaseURL      string
 	LLMDefaultModel string
@@ -181,6 +183,10 @@ type Config struct {
 	// cmd/server validates the raw value before the boot continues, so a
 	// non-boolean never reaches this struct.
 	LLMDisableThinking bool
+	// LLMReasoningEffort is the parsed MULTICA_LLM_REASONING_EFFORT override.
+	// cmd/server validates the raw value before the boot continues, so an
+	// unknown effort never reaches this struct.
+	LLMReasoningEffort string
 	// ServerVersion is the build version of the running API binary (the same
 	// value main.go stamps via -X main.version and reports on /metrics).
 	// Surfaced through /api/config so self-hosted operators can confirm which
@@ -567,6 +573,7 @@ func New(queries *db.Queries, txStarter txStarter, hub *realtime.Hub, bus *event
 		DefaultModel:    cfg.LLMDefaultModel,
 		MaxRetries:      cfg.LLMMaxRetries,
 		DisableThinking: cfg.LLMDisableThinking,
+		ReasoningEffort: cfg.LLMReasoningEffort,
 	})
 	// Report the effective retry policy so an operator can confirm from the
 	// boot log alone what a misbehaving upstream will cost, instead of inferring
@@ -583,6 +590,7 @@ func New(queries *db.Queries, txStarter txStarter, hub *realtime.Hub, bus *event
 		"request_timeout", llmRetry.RequestTimeout,
 		"enabled", llmClient.Enabled(),
 		"disable_thinking", llmClient.DisableThinking(),
+		"reasoning_effort", llmClient.ReasoningEffort(),
 	)
 
 	taskSvc := service.NewTaskService(queries, txStarter, hub, bus, daemonHub)

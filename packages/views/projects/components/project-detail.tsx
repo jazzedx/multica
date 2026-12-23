@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useCallback, useRef, useEffect } from "react";
+import { useMemo, useState, useCallback, useRef, useEffect, type ReactNode } from "react";
 import { useRegisterCommandBarContext } from "../../search/register-context";
 import { useDefaultLayout, usePanelRef } from "react-resizable-panels";
 import { Archive, ArchiveRestore, ArrowLeft, BellOff, BellRing, FileQuestion, Link2, PanelRight, Pencil, Pin, PinOff, Trash2, Type } from "@multica/ui/icons";
@@ -227,7 +227,18 @@ export function ProjectDetailSkeleton({
 
 // ProjectDetail
 
-export function ProjectDetail({ projectId }: { projectId: string }) {
+export function ProjectDetail({
+  projectId,
+  headerAction,
+}: {
+  projectId: string;
+  /**
+   * A page-level action rendered beside the sidebar toggle. The fork's
+   * requirement pipeline launch entry arrives through this slot, so this
+   * upstream component keeps no knowledge of the customization.
+   */
+  headerAction?: ReactNode;
+}) {
   const { t } = useT("projects");
   const wsId = useWorkspaceId();
   const wsPaths = useWorkspacePaths();
@@ -624,7 +635,12 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
             tabs={projectTabs}
             menu={projectMenu}
             badge={archived ? <ArchivedProjectTag /> : undefined}
-            trailing={sidebarToggle}
+            trailing={
+                  <>
+                    {headerAction}
+                    {sidebarToggle}
+                  </>
+                }
           />
           {archived && (
             <div className={cn("shrink-0 pt-2", PAGE_GUTTER)}>
@@ -658,7 +674,12 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
                 hideCreate={archived}
                 afterTitle={projectTabs}
                 baseMenu={projectMenu}
-                trailing={sidebarToggle}
+                trailing={
+                  <>
+                    {headerAction}
+                    {sidebarToggle}
+                  </>
+                }
               />
               {archived && (
                 <div className={cn("shrink-0 pt-2", PAGE_GUTTER)}>

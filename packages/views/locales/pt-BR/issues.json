@@ -2420,7 +2420,11 @@
       "ref_effect_none": "Mesmo responsável · sem execução",
       "ref_effect_run": "{{name}} · executa na hora",
       "ref_effect_assign": "{{name}} · só troca o responsável",
-      "ref_effect_lead": "{{name}} · por projeto"
+      "ref_effect_lead": "{{name}} · por projeto",
+      "confirm_before_advance": "Aguardar confirmação antes de avançar",
+      "confirm_before_advance_hint": "O agente deixa a issue neste status ao concluir; uma pessoa confirma a entrada na próxima etapa.",
+      "skippable": "Permitir pular esta etapa",
+      "skippable_hint": "Ao confirmar a etapa anterior, uma pessoa pode ir direto para a seguinte."
     },
     "columns": {
       "new_status": "Novo status...",

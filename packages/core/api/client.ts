@@ -479,6 +479,8 @@ import {
   EMPTY_CHAT_PENDING_TASK,
   EMPTY_ADMIN_CHAT_SESSION_LIST,
   EMPTY_CHAT_SESSION_LIST,
+  EMPTY_CHAT_SESSION,
+  ChatSessionSchema,
   EMPTY_PRIORITIZE_QUEUED_CHAT_TASK_RESPONSE,
   EMPTY_AGENT_BUILDER_SESSION,
   EMPTY_ISSUE_TABLE_FACETS_RESPONSE,
@@ -1598,7 +1600,10 @@ export class ApiClient {
       else if (res.status === 403 && isAccessNotAllowedBody(body)) {
         this.handleUnauthorized(credentialUsed, ACCESS_NOT_ALLOWED_CODE);
       }
-      const logLevel = res.status === 404 ? "warn" : "error";
+      // 401 is an expected answer to an unauthenticated probe (login page,
+      // expired session) and is handled by the auth flow; it is not an
+      // application error and must not trigger the dev error overlay.
+      const logLevel = res.status === 401 ? "info" : res.status === 404 ? "warn" : "error";
       this.logger[logLevel](`← ${res.status} ${path}`, { rid, duration: `${Date.now() - start}ms`, error: message });
       observer?.onEnd({ requestId: rid, status: res.status, error: message });
       throw new ApiError(message, res.status, res.statusText, body, parseRetryAfter(res.headers.get("Retry-After")));
@@ -5713,6 +5718,13 @@ export class ApiClient {
       },
       { endpoint: "GET /api/chat/admin/sessions/:id/messages" },
     );
+  }
+
+  async getChatSession(id: string): Promise<ChatSession> {
+    const raw: unknown = await this.fetch(`/api/chat/sessions/${id}`);
+    return parseWithFallback(raw, ChatSessionSchema, EMPTY_CHAT_SESSION, {
+      endpoint: "GET /api/chat/sessions/:id",
+    });
   }
 
   async createChatSession(

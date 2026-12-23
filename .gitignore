@@ -68,6 +68,10 @@ playwright/.cache/
 .tool-versions
 .vscode/
 .cursor/
+# Assistant scratch: browser-debug dumps, local memory, one-off scripts.
+.playwright-cli/
+.workbuddy-ai/
+.scratch/
 
 # feature tracking
 _features/
