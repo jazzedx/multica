@@ -1,0 +1,17 @@
+{
+  "panel": {
+    "title": "Novas notificações",
+    "count": "{{count}}",
+    "close_all": "Fechar todas as notificações",
+    "more": "Mais {{count}}",
+    "collapse": "Mostrar menos",
+    "hint": "Clique em um item para ir à resposta mais recente",
+    "live": "{{count}} novas notificações"
+  },
+  "kind": {
+    "agent_reply": "respondeu",
+    "mentioned": "mencionou você",
+    "task_failed": "A tarefa falhou",
+    "agent_question": "Precisa da sua resposta"
+  }
+}

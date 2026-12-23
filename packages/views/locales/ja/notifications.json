@@ -1,0 +1,17 @@
+{
+  "panel": {
+    "title": "新着通知",
+    "count": "{{count}} 件",
+    "close_all": "すべての通知を閉じる",
+    "more": "他 {{count}} 件",
+    "collapse": "折りたたむ",
+    "hint": "項目をクリックすると最新の返信に移動します",
+    "live": "新着通知 {{count}} 件"
+  },
+  "kind": {
+    "agent_reply": "返信しました",
+    "mentioned": "あなたをメンションしました",
+    "task_failed": "タスクに失敗しました",
+    "agent_question": "回答が必要です"
+  }
+}

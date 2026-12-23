@@ -18,6 +18,7 @@ import { SpacePanel } from "./space-panel";
 import { WorkspacePresencePrefetch } from "./workspace-presence-prefetch";
 import { AppShellSkeleton } from "./workspace-loader";
 import { GlobalShortcuts } from "./global-shortcuts";
+import { InAppNoticePanel } from "../notifications/in-app-notice-panel";
 
 interface DashboardLayoutProps {
   children: ReactNode;
@@ -83,6 +84,7 @@ export function DashboardLayout({
                   <ModalRegistry />
                   {deploymentOffers().marketing && <SourceBackfillModal />}
                   {extra}
+                  <InAppNoticePanel />
                 </AppShellCard>
                 <AppBottomBar />
               </div>

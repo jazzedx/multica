@@ -38,6 +38,7 @@ import { SearchCommand } from "@multica/views/search";
 import { FloatingChat } from "@multica/views/chat/floating-chat";
 import { StarPrompt } from "@multica/views/star-prompt";
 import { WorkspaceTrialNotices } from "@multica/views/billing";
+import { InAppNoticePanel } from "@multica/views/notifications";
 import { WhatsNewDeck } from "@multica/views/whats-new";
 import { WorkspaceSlugProvider, paths, useCurrentWorkspace } from "@multica/core/paths";
 import { workspaceListOptions } from "@multica/core/workspace";
@@ -203,6 +204,7 @@ function MainCanvas({
       {railMounted && <SpacePanel />}
       <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
         {children}
+        {railMounted && <InAppNoticePanel />}
       </div>
       {reduceMotion ? (
         showWorkspaceLoading && (

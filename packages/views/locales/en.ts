@@ -27,10 +27,12 @@ import enSquads from "./en/squads.json";
 import enBilling from "./en/billing.json";
 import enOverview from "./en/overview.json";
 import enFeatureMap from "./en/feature-map.json";
+import enNotifications from "./en/notifications.json";
 
 const resources: LocaleResources = {
   overview: enOverview,
   "feature-map": enFeatureMap,
+  notifications: enNotifications,
   docs: enDocs,
   common: enCommon,
   auth: enAuth,
