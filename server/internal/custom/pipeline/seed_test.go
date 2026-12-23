@@ -175,6 +175,20 @@ func (f *fakeStore) AddSquadMember(_ context.Context, arg db.AddSquadMemberParam
 	return created, nil
 }
 
+func (f *fakeStore) UpdateSquadMemberRole(_ context.Context, arg db.UpdateSquadMemberRoleParams) (db.SquadMember, error) {
+	if err := f.fail("UpdateSquadMemberRole"); err != nil {
+		return db.SquadMember{}, err
+	}
+	for i, row := range f.squadMembers {
+		if row.SquadID == arg.SquadID && row.MemberType == arg.MemberType && row.MemberID == arg.MemberID {
+			row.Role = arg.Role
+			f.squadMembers[i] = row
+			return row, nil
+		}
+	}
+	return db.SquadMember{}, errors.New("squad member not found")
+}
+
 func (f *fakeStore) ListIssueWorkflows(_ context.Context, _ pgtype.UUID) ([]db.IssueWorkflow, error) {
 	if err := f.fail("ListIssueWorkflows"); err != nil {
 		return nil, err
@@ -400,6 +414,58 @@ func TestEnsureSeedsASquadColumn(t *testing.T) {
 	}
 	if role := roles[agentIDByName(t, store, "Reviewer")]; role != "" {
 		t.Fatalf("worker role is %q, want none", role)
+	}
+}
+
+func TestEnsureSeedsAndBackfillsSquadMemberRoles(t *testing.T) {
+	decl := validDeclaration()
+	decl.Columns[2].Executor.Squad.Members[1].Role = "reviewer"
+
+	store := &fakeStore{}
+	workspaceID, ownerID := newUUID(), newUUID()
+	if err := Ensure(context.Background(), store, workspaceID, ownerID, decl); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+	leaderID := agentIDByName(t, store, "Builder")
+	reviewerID := agentIDByName(t, store, "Reviewer")
+	roleOf := func(store *fakeStore, id string) string {
+		for _, member := range store.squadMembers {
+			if UUIDText(member.MemberID) == id {
+				return member.Role
+			}
+		}
+		t.Fatalf("agent %s is not in a squad", id)
+		return ""
+	}
+	if role := roleOf(store, leaderID); role != "leader" {
+		t.Fatalf("leader role = %q, want leader", role)
+	}
+	if role := roleOf(store, reviewerID); role != "reviewer" {
+		t.Fatalf("worker role = %q, want reviewer", role)
+	}
+
+	// A seated member whose role is blank gains the declared role, while a
+	// role a person already set is kept across later seeds.
+	blank := &fakeStore{}
+	if err := Ensure(context.Background(), blank, workspaceID, ownerID, validDeclaration()); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+	if role := roleOf(blank, agentIDByName(t, blank, "Reviewer")); role != "" {
+		t.Fatalf("worker role = %q, want none", role)
+	}
+	if err := Ensure(context.Background(), blank, workspaceID, ownerID, decl); err != nil {
+		t.Fatalf("Ensure with roles: %v", err)
+	}
+	if role := roleOf(blank, agentIDByName(t, blank, "Reviewer")); role != "reviewer" {
+		t.Fatalf("backfilled worker role = %q, want reviewer", role)
+	}
+	changed := validDeclaration()
+	changed.Columns[2].Executor.Squad.Members[1].Role = "qa"
+	if err := Ensure(context.Background(), blank, workspaceID, ownerID, changed); err != nil {
+		t.Fatalf("Ensure with another role: %v", err)
+	}
+	if role := roleOf(blank, agentIDByName(t, blank, "Reviewer")); role != "reviewer" {
+		t.Fatalf("seeded worker role = %q, want the existing reviewer role kept", role)
 	}
 }
 

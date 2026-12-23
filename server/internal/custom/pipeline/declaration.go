@@ -123,6 +123,10 @@ type Agent struct {
 	Brief string
 	// Instructions is the agent's system prompt.
 	Instructions string
+	// Role is the member's role label when the agent is staffed in a squad
+	// (for example developer, reviewer, qa, merger). A squad's leader always
+	// gets leader; a role a person already set on the member is kept.
+	Role string
 }
 
 // Squad is a squad the pipeline seeds: the agents it staffs and the one that

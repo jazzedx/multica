@@ -133,6 +133,17 @@ func (f *fakeStore) AddSquadMember(_ context.Context, arg db.AddSquadMemberParam
 	return created, nil
 }
 
+func (f *fakeStore) UpdateSquadMemberRole(_ context.Context, arg db.UpdateSquadMemberRoleParams) (db.SquadMember, error) {
+	for i, row := range f.squadMembers {
+		if row.SquadID == arg.SquadID && row.MemberType == arg.MemberType && row.MemberID == arg.MemberID {
+			row.Role = arg.Role
+			f.squadMembers[i] = row
+			return row, nil
+		}
+	}
+	return db.SquadMember{}, errors.New("squad member not found")
+}
+
 func (f *fakeStore) ListIssueWorkflows(context.Context, pgtype.UUID) ([]db.IssueWorkflow, error) {
 	return append([]db.IssueWorkflow{}, f.workflows...), nil
 }
@@ -353,13 +364,20 @@ func TestEnsureSeedsLinearPipelineAndIsIdempotent(t *testing.T) {
 	if len(roles) != 5 {
 		t.Fatalf("squad holds %d members, want 5", len(roles))
 	}
+	wantRoles := map[string]string{
+		designAgent: designRole,
+		devAgent:    devRole,
+		reviewAgent: reviewRole,
+		testAgent:   testRole,
+		mergeAgent:  mergeRole,
+	}
 	for _, name := range []string{designAgent, devAgent, reviewAgent, testAgent, mergeAgent} {
 		memberID := pipeline.UUIDText(store.agentIDByName(t, name))
 		role, ok := roles[memberID]
 		if !ok {
 			t.Fatalf("agent %q is missing from the seeded squad", name)
 		}
-		if want := map[bool]string{true: "leader", false: ""}[name == designAgent]; role != want {
+		if want := wantRoles[name]; role != want {
 			t.Fatalf("agent %q squad role = %q, want %q", name, role, want)
 		}
 	}

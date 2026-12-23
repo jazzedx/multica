@@ -79,6 +79,12 @@ const (
 	reviewAgent = "FlowReviewer"
 	testAgent   = "FlowTester"
 	mergeAgent  = "FlowMerger"
+
+	designRole = "leader"
+	devRole    = "developer"
+	reviewRole = "reviewer"
+	testRole   = "qa"
+	mergeRole  = "merger"
 )
 
 type stageColumn struct {
@@ -91,6 +97,7 @@ type stageColumn struct {
 	OwnBreaker   bool
 	Agent        string
 	AgentLine    string
+	Role         string
 	Confirm      bool
 	Skippable    bool
 	MemberExit   bool
@@ -202,6 +209,7 @@ var stageColumns = []stageColumn{
 		Instructions: designInstructions,
 		Agent:        designAgent,
 		AgentLine:    "拆解任务并输出技术方案与接口契约",
+		Role:         designRole,
 		Skippable:    true,
 		Next:         DesignReviewStatusKey,
 		Back:         InitialStatusKey,
@@ -224,6 +232,7 @@ var stageColumns = []stageColumn{
 		Instructions: devInstructions,
 		Agent:        devAgent,
 		AgentLine:    "在独立 Feature 分支实现代码与本地单测并记录自测结果",
+		Role:         devRole,
 		Next:         SelfReviewStatusKey,
 		Back:         DesignStatusKey,
 	},
@@ -237,6 +246,7 @@ var stageColumns = []stageColumn{
 		OwnBreaker:   true,
 		Agent:        reviewAgent,
 		AgentLine:    "检查代码规范、Diff 覆盖率与安全漏洞并产出评审结论",
+		Role:         reviewRole,
 		Skippable:    true,
 		Next:         TestStatusKey,
 		Back:         DevStatusKey,
@@ -251,6 +261,7 @@ var stageColumns = []stageColumn{
 		OwnBreaker:   true,
 		Agent:        testAgent,
 		AgentLine:    "执行预览或 E2E 测试并产出带截图/录屏的验收证据包",
+		Role:         testRole,
 		Skippable:    true,
 		Next:         ReviewStatusKey,
 		Back:         DevStatusKey,
@@ -274,6 +285,7 @@ var stageColumns = []stageColumn{
 		Instructions: mergeInstructions,
 		Agent:        mergeAgent,
 		AgentLine:    "创建 PR 合入 release 集成分支并准备批量发版",
+		Role:         mergeRole,
 		Next:         DoneStatusKey,
 		Back:         DevStatusKey,
 	},
@@ -358,6 +370,7 @@ func stageAgent(stage stageColumn) pipeline.Agent {
 		Name:         stage.Agent,
 		Brief:        stage.AgentLine,
 		Instructions: agentInstructions(stage),
+		Role:         stage.Role,
 	}
 }
 

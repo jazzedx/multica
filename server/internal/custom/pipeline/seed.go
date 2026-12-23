@@ -54,6 +54,7 @@ type Store interface {
 	CreateSquad(ctx context.Context, arg db.CreateSquadParams) (db.Squad, error)
 	ListSquadMembers(ctx context.Context, squadID pgtype.UUID) ([]db.SquadMember, error)
 	AddSquadMember(ctx context.Context, arg db.AddSquadMemberParams) (db.SquadMember, error)
+	UpdateSquadMemberRole(ctx context.Context, arg db.UpdateSquadMemberRoleParams) (db.SquadMember, error)
 	ListIssueWorkflows(ctx context.Context, workspaceID pgtype.UUID) ([]db.IssueWorkflow, error)
 	CreateIssueWorkflow(ctx context.Context, arg db.CreateIssueWorkflowParams) (db.IssueWorkflow, error)
 }
@@ -445,9 +446,10 @@ func declaredSquads(decl Declaration) []Squad {
 }
 
 // ensureSquads creates the squads the pipeline lacks and returns every squad id
-// by name. A squad the workspace already has under that name is kept as it is
-// and only gains the members it is missing — the roster is unique on the name,
-// so creating a second one would fail.
+// by name. A squad the workspace already has under that name is kept as it is,
+// only gaining the members it is missing and the role labels a member left
+// blank — the roster is unique on the name, so creating a second one would
+// fail.
 //
 // ListSquads skips archived squads, so a name an archived squad still holds
 // surfaces as the create's unique violation rather than as a second squad.
@@ -500,9 +502,10 @@ func ensureSquads(
 	return ids, nil
 }
 
-// ensureSquadMembers adds the agents the squad is missing. Membership is unique
-// on (squad, type, id), so an agent already in the squad is left alone and a
-// member who removed someone keeps that removal.
+// ensureSquadMembers adds the agents the squad is missing and fills a blank
+// role on a seated member from the declaration. Membership is unique on
+// (squad, type, id), so an agent already in the squad keeps a role a person
+// set, and a member who removed someone keeps that removal.
 func ensureSquadMembers(
 	ctx context.Context,
 	q Store,
@@ -514,10 +517,10 @@ func ensureSquadMembers(
 	if err != nil {
 		return fmt.Errorf("list members of squad %q: %w", squad.Name, err)
 	}
-	have := make(map[pgtype.UUID]bool, len(existing))
+	have := make(map[pgtype.UUID]string, len(existing))
 	for _, row := range existing {
 		if row.MemberType == squadMemberTypeAgent {
-			have[row.MemberID] = true
+			have[row.MemberID] = row.Role
 		}
 	}
 	for _, member := range squad.Members {
@@ -525,12 +528,21 @@ func ensureSquadMembers(
 		if !ok {
 			return fmt.Errorf("squad %q has no agent %q", squad.Name, member.Name)
 		}
-		if have[id] {
+		role := squadMemberRole(squad, member)
+		if current, ok := have[id]; ok {
+			if strings.TrimSpace(current) != "" || role == "" {
+				continue
+			}
+			if _, err := q.UpdateSquadMemberRole(ctx, db.UpdateSquadMemberRoleParams{
+				SquadID:    squadID,
+				MemberType: squadMemberTypeAgent,
+				MemberID:   id,
+				Role:       role,
+			}); err != nil {
+				return fmt.Errorf("set role of agent %q in squad %q: %w", member.Name, squad.Name, err)
+			}
+			have[id] = role
 			continue
-		}
-		role := ""
-		if agentKey(member.Name) == agentKey(squad.Leader) {
-			role = squadRoleLeader
 		}
 		if _, err := q.AddSquadMember(ctx, db.AddSquadMemberParams{
 			SquadID:    squadID,
@@ -540,9 +552,18 @@ func ensureSquadMembers(
 		}); err != nil {
 			return fmt.Errorf("add agent %q to squad %q: %w", member.Name, squad.Name, err)
 		}
-		have[id] = true
+		have[id] = role
 	}
 	return nil
+}
+
+// squadMemberRole is the role a member carries in a squad: leader for the
+// squad leader, otherwise the role the declaration gives the member.
+func squadMemberRole(squad Squad, member Agent) string {
+	if agentKey(member.Name) == agentKey(squad.Leader) {
+		return squadRoleLeader
+	}
+	return strings.TrimSpace(member.Role)
 }
 
 // TruncateRunes cuts s to at most limit runes without splitting one, because
