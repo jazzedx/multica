@@ -59,7 +59,9 @@ async function layout(html: string, containerWidth = CONTAINER_WIDTH) {
   await target.evaluate(() => document.fonts?.ready);
 
   return target.evaluate((longTitle) => {
-    const table = document.querySelector("table")!;
+    // The header and body are separate tables that share a colgroup; the
+    // body table is the one with rows to measure.
+    const table = Array.from(document.querySelectorAll("table")).find((t) => t.querySelector("tbody"))!;
     const wrapper = table.parentElement!;
     const cells = Array.from(table.querySelectorAll("tbody > tr:first-child > td"));
     const spanFor = (cell: Element, needle: string) =>
@@ -322,20 +324,20 @@ describe("pipeline tables lay out with fixed columns", () => {
     expect(result.tableLayout).toBe("fixed");
     expect(result.tableWidth).toBeLessThanOrEqual(CONTAINER_WIDTH + 1);
     expect(result.wrapperScrollWidth).toBeLessThanOrEqual(result.wrapperClientWidth + 1);
-    // Colgroup widths: [version takes the rest], status, commit, author,
-    // branch, image, started-at, duration.
-    expect(result.cellWidths[1]).toBe(112);
-    expect(result.cellWidths[2]).toBe(200);
+    // Colgroup widths: version (fits the version + its commits chip),
+    // [commit takes the rest], status, author, branch, image, started-at, duration.
+    expect(result.cellWidths[0]).toBe(176);
+    expect(result.cellWidths[2]).toBe(112);
     expect(result.cellWidths[3]).toBe(120);
     expect(result.cellWidths[4]).toBe(120);
     expect(result.cellWidths[5]).toBe(160);
     expect(result.cellWidths[6]).toBe(144);
     expect(result.cellWidths[7]).toBe(80);
-    expect(result.cellWidths[0]).toBe(
-      result.tableWidth - 112 - 200 - 120 - 120 - 160 - 144 - 80,
+    expect(result.cellWidths[1]).toBe(
+      result.tableWidth - 176 - 112 - 120 - 120 - 160 - 144 - 80,
     );
     expect(result.overflowingCells).toEqual([]);
-    for (const index of [2, 3, 4, 5]) {
+    for (const index of [1, 3, 4, 5]) {
       const span = result.spans[index]!;
       expect(span.scrollWidth).toBeGreaterThan(span.clientWidth);
       expect(span.overflowX).toBe("hidden");

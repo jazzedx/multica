@@ -7,6 +7,7 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { Copy, Rocket } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
+import { Spinner } from "@multica/ui/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@multica/ui/components/ui/tooltip";
 import { cn } from "@multica/ui/lib/utils";
 import { copyText } from "@multica/ui/lib/clipboard";
@@ -157,7 +158,7 @@ export function busCommitLines(
 
 export function PipelineCicdPanel({
   deployments,
-  currentBuild,
+  awaitingDeploys,
   durationStats,
   isError,
   isLoading,
@@ -166,8 +167,12 @@ export function PipelineCicdPanel({
   tz,
 }: {
   deployments: BuildDeployment[] | undefined;
-  /** The live build when the backend reports it; it may be older than the listed rows. */
-  currentBuild?: BuildDeployment | null;
+  /**
+   * Commits on the main branch that the newest live build predates; null when
+   * the selection does not cover the deployed repository or nothing is live
+   * yet, in which case the line says nothing rather than claims "all clear".
+   */
+  awaitingDeploys?: number | null;
   /** Typical / fastest / slowest successful build over all history. */
   durationStats?: BuildDurationStats | null;
   isError?: boolean;
@@ -181,7 +186,6 @@ export function PipelineCicdPanel({
   const locale = useLocale();
   const records = deployments ?? [];
   const building = activeBuild(records, Date.now());
-  const current = liveBuild(records, currentBuild);
   const groups = sortDeployments(records).map((row) => [row]);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PipelinePageSize>(DEFAULT_PIPELINE_PAGE_SIZE);
@@ -222,43 +226,21 @@ export function PipelineCicdPanel({
         <NoBuildsState />
       ) : (
         <>
-          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pt-1 pb-2 text-caption text-muted-foreground">
-            <span>
-              {t(($) => $.pipeline.cicd_version)}{" "}
-              <span className="font-mono font-medium text-foreground">{current?.version ?? "—"}</span>
-            </span>
-            <span aria-hidden>·</span>
-            <span>
-              {t(($) => $.pipeline.cicd_deployed_at)}{" "}
-              <span className="tabular-nums text-foreground">
-                {formatTime(current?.deployed_at ?? current?.finished_at, tz, locale)}
-              </span>
-            </span>
-            {current ? (
-              <>
-                <span aria-hidden>·</span>
-                <span
-                  className={cn(
-                    "inline-flex h-4.5 items-center rounded-full px-1.5 text-caption",
-                    deploymentStatusClass(current.status),
-                  )}
-                >
-                  {t(($) => $.pipeline.cicd_status[current.status])}
-                </span>
-              </>
-            ) : null}
-          </p>
+          <AwaitingDeploysLine count={awaitingDeploys} />
           <div className="overflow-x-auto">
             <table className="w-full min-w-290 table-fixed border-collapse text-caption">
               {/* Fixed layout makes the column widths binding: under auto layout
                   a long commit subject widened the table instead of truncating.
-                  The version column has no width and takes the space the sized
-                  columns leave; `min-w-290` keeps it 224px wide at the minimum
+                  The commit column has no width and takes the space the sized
+                  columns leave, so the subject gets the room the version never
+                  needed; `min-w-290` keeps it about 230px wide at the minimum
                   before the wrapper scrolls horizontally. */}
               <colgroup>
+                {/* Wide enough for the version plus its "+N commits" chip
+                    (measured 163px); the commit column stays the flexible one. */}
+                <col className="w-44" />
                 <col />
                 <col className="w-28" />
-                <col className="w-50" />
                 <col className="w-30" />
                 <col className="w-30" />
                 <col className="w-40" />
@@ -268,8 +250,8 @@ export function PipelineCicdPanel({
               <thead>
                 <tr className="border-y border-border text-left text-muted-foreground">
                   <th className="px-4 py-2 font-medium">{t(($) => $.pipeline.cicd_col_version)}</th>
-                  <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.cicd_col_status)}</th>
                   <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.cicd_col_commit)}</th>
+                  <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.cicd_col_status)}</th>
                   <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.cicd_col_author)}</th>
                   <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.cicd_col_branch)}</th>
                   <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.cicd_col_image)}</th>
@@ -313,6 +295,15 @@ export function PipelineCicdPanel({
                             />
                           ) : null}
                         </td>
+                        <td className="px-3 py-2 font-mono">
+                          <EllipsisText
+                            content={
+                              row.commit_sha
+                                ? `${row.commit_sha.slice(0, 7)}${row.commit_subject ? ` ${row.commit_subject}` : ""}`
+                                : "—"
+                            }
+                          />
+                        </td>
                         <td className="px-3 py-2">
                           {row.status === "failed" ? (
                             row.failure_reason ? (
@@ -338,25 +329,27 @@ export function PipelineCicdPanel({
                                 deploymentStatusClass(row.status),
                               )}
                             >
-                              {row.status === "building" || row.status === "queued" ? (
+                              {row.status === "building" ? (
+                                // The build is really running, so the label
+                                // spins; the status word beside it carries the
+                                // meaning for assistive tech, so the icon is
+                                // silent. "Queued" only waits: a still dot.
+                                <Spinner
+                                  aria-hidden="true"
+                                  role="presentation"
+                                  className="mr-1 size-3"
+                                  strokeWidth={2.5}
+                                />
+                              ) : row.status === "queued" ? (
                                 <span
                                   aria-hidden="true"
-                                  className="mr-1 size-1.5 rounded-full bg-current motion-safe:animate-pulse motion-reduce:animate-none"
+                                  className="mr-1 size-1.5 rounded-full bg-current"
                                 />
                               ) : null}
                               {t(($) => $.pipeline.cicd_status[row.status])}
                             </span>
                           )}
                           {row.is_express ? <ExpressChip downgraded={row.express_downgraded} /> : null}
-                        </td>
-                        <td className="px-3 py-2 font-mono">
-                          <EllipsisText
-                            content={
-                              row.commit_sha
-                                ? `${row.commit_sha.slice(0, 7)}${row.commit_subject ? ` ${row.commit_subject}` : ""}`
-                                : "—"
-                            }
-                          />
                         </td>
                         <td className="px-3 py-2 text-muted-foreground">
                           <EllipsisText content={row.commit_author || "—"} />
@@ -418,9 +411,51 @@ export function PipelineCicdPanel({
 }
 
 /**
- * The bus line beside the block title: how many deploys are waiting for the
- * next build, what the running one carries, and — when nothing is in flight —
- * a pointer at the express lane for urgent fixes.
+ * The line under the block title. It used to repeat the live version, deploy
+ * time and status — all of which the summary card above already shows. It now
+ * answers the question that card cannot: is everything on the main branch
+ * live? Work still waiting is the one thing worth a reader's attention here,
+ * so it gets the "needs attention" colour (amber, not the error red: nothing
+ * is broken). When everything is live it settles to a quiet confirmation.
+ * Silent when there is no live build to compare against.
+ */
+function AwaitingDeploysLine({ count }: { count?: number | null }) {
+  const { t } = useBoardsT();
+  if (count == null) return null;
+  if (count > 0) {
+    const label = t(($) => $.pipeline.cicd_pending_deploy, { count });
+    return (
+      <p className="px-4 pt-1 pb-2 text-caption">
+        <BoardHelpTooltip
+          title={label}
+          items={[
+            t(($) => $.pipeline.cicd_pending_deploy_tip),
+            t(($) => $.pipeline.cicd_pending_deploy_caveat),
+          ]}
+          trigger={
+            <span
+              tabIndex={0}
+              className="inline-flex h-4.5 cursor-help items-center rounded-full bg-warning-soft px-1.5 text-warning outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {label}
+            </span>
+          }
+        />
+      </p>
+    );
+  }
+  return (
+    <p className="px-4 pt-1 pb-2 text-caption text-muted-foreground">
+      {t(($) => $.pipeline.cicd_pending_deploy_none)}
+    </p>
+  );
+}
+
+/**
+ * The one-line deploy state beside the block title: what the running build
+ * carries and how many more are waiting. It names the mechanism plainly
+ * ("this build", "queued") rather than the internal "bus" metaphor, and never
+ * repeats a prefix — one clause per fact, joined by a middot.
  */
 function BusStatusLine({
   records,
@@ -435,13 +470,10 @@ function BusStatusLine({
   if (building) {
     const carried = building.batch_commit_count;
     if (carried <= 1 && queued === 0) return null;
-    return (
-      <span className="text-caption text-muted-foreground">
-        {carried > 1 ? t(($) => $.pipeline.cicd_bus_building, { count: carried }) : null}
-        {carried > 1 && queued > 0 ? <span aria-hidden> · </span> : null}
-        {queued > 0 ? t(($) => $.pipeline.cicd_bus_queued, { count: queued }) : null}
-      </span>
-    );
+    const parts: string[] = [];
+    if (carried > 1) parts.push(t(($) => $.pipeline.cicd_bus_building, { count: carried }));
+    if (queued > 0) parts.push(t(($) => $.pipeline.cicd_bus_queued_while_building, { count: queued }));
+    return <span className="text-caption text-muted-foreground">{parts.join(' · ')}</span>;
   }
   if (queued > 0) {
     return (
@@ -452,11 +484,9 @@ function BusStatusLine({
       </span>
     );
   }
-  return (
-    <span className="text-caption text-muted-foreground">
-      {t(($) => $.pipeline.cicd_bus_idle_hint)}
-    </span>
-  );
+  // Nothing building, nothing waiting: say nothing. The rules, including the
+  // express lane, live in the help tooltip beside the title.
+  return null;
 }
 
 /**

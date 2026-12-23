@@ -74,7 +74,9 @@ describe("PipelineCommitTable fixed layout", () => {
 
   it("drops the repository column from the colgroup when repositories are not shown", () => {
     const { container } = renderTable(false);
-    const columns = Array.from(container.querySelectorAll("colgroup > col"));
+    // The header and body are separate tables, each carrying its own colgroup;
+    // one of them decides what the columns are.
+    const columns = Array.from(container.querySelector("table")!.querySelectorAll("colgroup > col"));
     expect(columns.map((col) => col.className)).toEqual([
       "w-44",
       "",
