@@ -84,6 +84,20 @@ func (f *fakeStore) CreateAgent(_ context.Context, arg db.CreateAgentParams) (db
 	return created, nil
 }
 
+func (f *fakeStore) UpdateAgent(_ context.Context, arg db.UpdateAgentParams) (db.Agent, error) {
+	for i, row := range f.agents {
+		if row.ID != arg.ID {
+			continue
+		}
+		if arg.Instructions.Valid {
+			row.Instructions = arg.Instructions.String
+		}
+		f.agents[i] = row
+		return row, nil
+	}
+	return db.Agent{}, errors.New("agent not found")
+}
+
 func (f *fakeStore) ListSquads(context.Context, pgtype.UUID) ([]db.Squad, error) {
 	return append([]db.Squad{}, f.squads...), nil
 }
@@ -690,6 +704,57 @@ func TestUpgradeRefreshesLegacyInstructionsAndStatusDescriptions(t *testing.T) {
 	}
 	if store.workflowUpdates != 1 || string(store.workflows[0].Steps) != string(edited) {
 		t.Fatalf("member-edited workflow was rewritten: updates=%d", store.workflowUpdates)
+	}
+}
+
+func TestUpgradeRefreshesLegacyAgentPrompts(t *testing.T) {
+	store := &fakeStore{}
+	workspaceID, ownerID := newUUID(), newUUID()
+	if err := Ensure(context.Background(), store, workspaceID, ownerID); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+	wantPrompts := make(map[string]string)
+	for _, agent := range declaration().Squads[0].Members {
+		wantPrompts[agent.Name] = agent.Instructions
+	}
+	legacyPrompt := "你负责线性研发流水线的「方案设计」环节。\n\n## 交付\n输出方案设计。\n\n## 边界\n本环节完成后保持 issue 当前状态，不要自行推进到下一环节；把交付物与结论写入评论，等待人工确认后再进入下一阶段。"
+	editedPrompt := "成员自定义的审查智能体提示词"
+	for i := range store.agents {
+		switch store.agents[i].Name {
+		case testAgent:
+			store.agents[i].Instructions = editedPrompt
+		default:
+			store.agents[i].Instructions = legacyPrompt
+		}
+	}
+
+	if err := Upgrade(context.Background(), store, workspaceID, ownerID); err != nil {
+		t.Fatalf("Upgrade: %v", err)
+	}
+	for _, row := range store.agents {
+		if row.Name == testAgent {
+			if row.Instructions != editedPrompt {
+				t.Errorf("%s instructions = %q, want member-edited prompt kept", row.Name, row.Instructions)
+			}
+			continue
+		}
+		if want := wantPrompts[row.Name]; row.Instructions != want {
+			t.Errorf("%s instructions = %q, want current prompt", row.Name, row.Instructions)
+		}
+	}
+
+	// A second pass leaves the refreshed prompts untouched.
+	before := make([]string, len(store.agents))
+	for i, row := range store.agents {
+		before[i] = row.Instructions
+	}
+	if err := Upgrade(context.Background(), store, workspaceID, ownerID); err != nil {
+		t.Fatalf("second Upgrade: %v", err)
+	}
+	for i, row := range store.agents {
+		if row.Instructions != before[i] {
+			t.Errorf("%s instructions changed on second Upgrade", row.Name)
+		}
 	}
 }
 

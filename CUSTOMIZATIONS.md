@@ -1397,7 +1397,9 @@ keeping a role a person already set. Existing workspaces get it through `go run 
 backfill upgrades a legacy-six-stage `线性研发流水线` workflow in place when it
 lacks current stage keys (same workflow id), or when its steps still carry the
 earlier short work summaries as handoff instructions instead of the dedicated
-stage briefs, and — because `RestoreArchivedStatuses` is set — reactivates
+stage briefs, moves seeded `Flow*` agents still carrying an earlier generated
+template prompt to the declared squad prompt while leaving a member-edited
+prompt alone, and — because `RestoreArchivedStatuses` is set — reactivates
 archived statuses that still own the pipeline's keys (`flow_design`,
 `flow_design_review`, `stage_4`, …) under the declared name, description,
 category and color. `RefreshStatusDescriptions` also refreshes the description
@@ -1408,7 +1410,7 @@ move when the issue's project is bound to a non-default workflow.
 
 | File | Change | Risk |
 | --- | --- | --- |
-| `server/internal/custom/linearflow/{seed,backfill,command}.go` | New custom package: declaration (`ReuseNamedStatuses`, `RestoreArchivedStatuses`, one `线性研发小队` squad of the five agents), `Ensure`, `Upgrade` (rewrite legacy stage set in place), per-workspace backfill with archived-status restore, `RunBackfillCommand` | Low. Own custom package; seeds only missing rows and validates before writing. |
+| `server/internal/custom/linearflow/{seed,backfill,command}.go` | New custom package: declaration (`ReuseNamedStatuses`, `RestoreArchivedStatuses`, one `线性研发小队` squad of the five agents), `Ensure`, `Upgrade` (rewrite legacy stage set in place and refresh legacy generated squad agent prompts), per-workspace backfill with archived-status restore, `RunBackfillCommand` | Low. Own custom package; seeds only missing rows and validates before writing. |
 | `server/cmd/backfill_linear_pipeline/main.go` | New command entry over `linearflow.RunBackfillCommand` | Low. Own command; nothing upstream imports it. |
 | `Dockerfile` | Add `./cmd/backfill_linear_pipeline` to the Go build list and copy the binary into the runtime image | Low. Build list/COPY lines only; re-apply on merges touching the Dockerfile binary list. |
 | `server/internal/custom/pipeline/declaration.go` | `ExecutorNone` constant; `Column.ConfirmBeforeAdvance` / `Skippable` fields; `Agent.Role` squad role label; `Declaration.ReuseNamedStatuses` / `RestoreArchivedStatuses` / `Squads`; project seeding fields removed | Low. Additive fields on the custom pipeline declaration. |

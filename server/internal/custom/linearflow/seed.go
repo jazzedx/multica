@@ -567,10 +567,13 @@ func Ensure(ctx context.Context, q pipeline.Store, workspaceID, ownerID pgtype.U
 // Upgrade seeds the linear pipeline and rewrites an existing linear workflow
 // that is still on an earlier stage set onto the current columns in place,
 // keeping the workflow id intact. A workflow that already
-// carries every current stage key is left as a member last edited it.
-func Upgrade(ctx context.Context, q pipeline.UpgradeStore, workspaceID, ownerID pgtype.UUID) error {
+// carries every current stage key is left as a member last edited it. Seeded
+// squad agents still carrying an earlier generated prompt are moved to the
+// declared prompt so their runs advance the issue through the workflow instead
+// of holding it; a member-edited prompt is left alone.
+func Upgrade(ctx context.Context, q UpgradeStore, workspaceID, ownerID pgtype.UUID) error {
 	decl := declaration()
-	return pipeline.Upgrade(ctx, q, workspaceID, ownerID, decl, func(workflow db.IssueWorkflow, expectedKeys []string) bool {
+	if err := pipeline.Upgrade(ctx, q, workspaceID, ownerID, decl, func(workflow db.IssueWorkflow, expectedKeys []string) bool {
 		var steps []pipeline.StoredStep
 		if err := json.Unmarshal(workflow.Steps, &steps); err != nil {
 			return false
@@ -602,10 +605,92 @@ func Upgrade(ctx context.Context, q pipeline.UpgradeStore, workspaceID, ownerID 
 			}
 		}
 		return false
-	})
+	}); err != nil {
+		return err
+	}
+	return upgradeAgentPrompts(ctx, q, workspaceID, decl)
+}
+
+// UpgradeStore is the seeding store plus the agent write upgrading an earlier
+// seed's generated squad prompts needs.
+type UpgradeStore interface {
+	pipeline.UpgradeStore
+	UpdateAgent(ctx context.Context, arg db.UpdateAgentParams) (db.Agent, error)
+}
+
+// isLegacyAgentPrompt reports whether instructions came from an earlier seed's
+// generated template ("你负责线性研发流水线的「…」环节" with a "## 边界"
+// section) rather than a member's own edit or a current squad prompt.
+func isLegacyAgentPrompt(instructions string) bool {
+	trimmed := strings.TrimSpace(instructions)
+	return strings.HasPrefix(trimmed, "你负责线性研发流水线的「") && strings.Contains(trimmed, "## 边界")
+}
+
+// declaredAgentPrompts lists every declared agent once, in declaration order.
+func declaredAgentPrompts(decl pipeline.Declaration) []pipeline.Agent {
+	seen := make(map[string]bool)
+	out := []pipeline.Agent{}
+	add := func(agent pipeline.Agent) {
+		key := strings.ToLower(strings.TrimSpace(agent.Name))
+		if key == "" || seen[key] {
+			return
+		}
+		seen[key] = true
+		out = append(out, agent)
+	}
+	for _, column := range decl.Columns {
+		switch column.Executor.Kind {
+		case pipeline.ExecutorAgent:
+			add(column.Executor.Agent)
+		case pipeline.ExecutorSquad:
+			for _, member := range column.Executor.Squad.Members {
+				add(member)
+			}
+		}
+	}
+	for _, squad := range decl.Squads {
+		for _, member := range squad.Members {
+			add(member)
+		}
+	}
+	for _, agent := range decl.Agents {
+		add(agent)
+	}
+	return out
+}
+
+// upgradeAgentPrompts rewrites a seeded squad agent still carrying an earlier
+// generated prompt to the prompt the declaration now declares. Earlier seeds
+// told every agent to hold the issue at its step, which kept automatic stages
+// from moving the issue on; a member-edited prompt does not match the
+// generated template and is left alone.
+func upgradeAgentPrompts(ctx context.Context, q UpgradeStore, workspaceID pgtype.UUID, decl pipeline.Declaration) error {
+	existing, err := q.ListAllAgents(ctx, workspaceID)
+	if err != nil {
+		return fmt.Errorf("list agents: %w", err)
+	}
+	byName := make(map[string]db.Agent, len(existing))
+	for _, row := range existing {
+		byName[strings.ToLower(strings.TrimSpace(row.Name))] = row
+	}
+	for _, agent := range declaredAgentPrompts(decl) {
+		row, ok := byName[strings.ToLower(strings.TrimSpace(agent.Name))]
+		if !ok || row.Instructions == agent.Instructions || !isLegacyAgentPrompt(row.Instructions) {
+			continue
+		}
+		if _, err := q.UpdateAgent(ctx, db.UpdateAgentParams{
+			ID:           row.ID,
+			Instructions: pgtype.Text{String: agent.Instructions, Valid: true},
+		}); err != nil {
+			return fmt.Errorf("update agent %q prompt: %w", agent.Name, err)
+		}
+	}
+	return nil
 }
 
 // store is the slice of the generated query set seeding needs.
 var _ pipeline.Store = (*db.Queries)(nil)
 
 var _ pipeline.UpgradeStore = (*db.Queries)(nil)
+
+var _ UpgradeStore = (*db.Queries)(nil)
