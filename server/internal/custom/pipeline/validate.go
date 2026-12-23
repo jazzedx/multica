@@ -38,9 +38,6 @@ func Validate(decl Declaration) error {
 	if utf8.RuneCountInString(decl.WorkflowDescription) > MaxDescriptionRunes {
 		return invalid("workflow description must be at most %d characters", MaxDescriptionRunes)
 	}
-	if strings.TrimSpace(decl.ProjectTitle) == "" {
-		return invalid("project title must not be empty")
-	}
 	if len(decl.Columns) == 0 {
 		return invalid("a pipeline needs at least one column")
 	}
@@ -111,6 +108,11 @@ func Validate(decl Declaration) error {
 			}
 		}
 	}
+	for _, squad := range decl.Squads {
+		if err := validateSquad(squad); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -125,26 +127,36 @@ func validateExecutor(column Column) error {
 			return invalid("column %q hands off to an agent without a name", column.Key)
 		}
 	case ExecutorSquad:
-		squad := executor.Squad
-		if strings.TrimSpace(squad.Name) == "" {
+		if strings.TrimSpace(executor.Squad.Name) == "" {
 			return invalid("column %q hands off to a squad without a name", column.Key)
 		}
-		if len(squad.Members) == 0 {
-			return invalid("squad %q has no members", squad.Name)
-		}
-		members := make(map[string]bool, len(squad.Members))
-		for _, member := range squad.Members {
-			if strings.TrimSpace(member.Name) == "" {
-				return invalid("squad %q has a member without a name", squad.Name)
-			}
-			members[agentKey(member.Name)] = true
-		}
-		if !members[agentKey(squad.Leader)] {
-			return invalid("squad %q is led by %q, which is not one of its members", squad.Name, squad.Leader)
-		}
+		return validateSquad(executor.Squad)
 	case ExecutorMember, ExecutorNone:
 	default:
 		return invalid("column %q has unknown executor %q", column.Key, executor.Kind)
+	}
+	return nil
+}
+
+// validateSquad checks the squad a column hands to or the declaration groups
+// its agents into: it must be named, staff at least one named member and be
+// led by one of its own members.
+func validateSquad(squad Squad) error {
+	if strings.TrimSpace(squad.Name) == "" {
+		return invalid("squad without a name")
+	}
+	if len(squad.Members) == 0 {
+		return invalid("squad %q has no members", squad.Name)
+	}
+	members := make(map[string]bool, len(squad.Members))
+	for _, member := range squad.Members {
+		if strings.TrimSpace(member.Name) == "" {
+			return invalid("squad %q has a member without a name", squad.Name)
+		}
+		members[agentKey(member.Name)] = true
+	}
+	if !members[agentKey(squad.Leader)] {
+		return invalid("squad %q is led by %q, which is not one of its members", squad.Name, squad.Leader)
 	}
 	return nil
 }

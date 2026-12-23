@@ -30,7 +30,6 @@ type fakeStore struct {
 	squads          []db.Squad
 	squadMembers    []db.SquadMember
 	workflows       []db.IssueWorkflow
-	projects        []db.Project
 	locks           int
 	workflowUpdates int
 	failOn          string
@@ -205,26 +204,6 @@ func (f *fakeStore) CreateIssueWorkflow(_ context.Context, arg db.CreateIssueWor
 	return created, nil
 }
 
-func (f *fakeStore) ListProjects(_ context.Context, _ db.ListProjectsParams) ([]db.Project, error) {
-	if err := f.fail("ListProjects"); err != nil {
-		return nil, err
-	}
-	return append([]db.Project{}, f.projects...), nil
-}
-
-func (f *fakeStore) SetProjectWorkflow(_ context.Context, arg db.SetProjectWorkflowParams) (db.Project, error) {
-	if err := f.fail("SetProjectWorkflow"); err != nil {
-		return db.Project{}, err
-	}
-	for i, row := range f.projects {
-		if row.ID == arg.ID && row.WorkspaceID == arg.WorkspaceID {
-			f.projects[i].WorkflowID = arg.WorkflowID
-			return f.projects[i], nil
-		}
-	}
-	return db.Project{}, errors.New("project not found")
-}
-
 func (f *fakeStore) UpdateIssueWorkflow(_ context.Context, arg db.UpdateIssueWorkflowParams) (db.IssueWorkflow, error) {
 	if err := f.fail("UpdateIssueWorkflow"); err != nil {
 		return db.IssueWorkflow{}, err
@@ -261,22 +240,6 @@ func (f *fakeStore) RestoreIssueStatusEntry(_ context.Context, arg RestoreIssueS
 		return nil
 	}
 	return errors.New("archived status not found")
-}
-
-func (f *fakeStore) CreateProject(_ context.Context, arg db.CreateProjectParams) (db.Project, error) {
-	if err := f.fail("CreateProject"); err != nil {
-		return db.Project{}, err
-	}
-	created := db.Project{
-		ID:          newUUID(),
-		WorkspaceID: arg.WorkspaceID,
-		Title:       arg.Title,
-		Status:      arg.Status,
-		Priority:    arg.Priority,
-		WorkflowID:  arg.WorkflowID,
-	}
-	f.projects = append(f.projects, created)
-	return created, nil
 }
 
 func seed(t *testing.T, store *fakeStore, decl Declaration) (pgtype.UUID, pgtype.UUID) {
@@ -323,16 +286,13 @@ func TestEnsureSeedsWhatTheDeclarationDeclares(t *testing.T) {
 	if len(store.agents) != 3 {
 		t.Fatalf("seeded %d agents, want 3", len(store.agents))
 	}
-	if len(store.workflows) != 1 || len(store.projects) != 1 {
-		t.Fatalf("seeded %d workflows and %d projects, want 1 and 1", len(store.workflows), len(store.projects))
+	if len(store.workflows) != 1 {
+		t.Fatalf("seeded %d workflows, want 1", len(store.workflows))
 	}
 
 	workflow := store.workflows[0]
 	if workflow.InitialStatusKey != "stage_1" {
 		t.Fatalf("initial status %q, want stage_1", workflow.InitialStatusKey)
-	}
-	if store.projects[0].WorkflowID != workflow.ID {
-		t.Fatal("project is not bound to the seeded workflow")
 	}
 
 	// The roster row a column refers to is the one the workflow hands to.
@@ -451,10 +411,10 @@ func TestEnsureKeepsWhatTheWorkspaceAlreadyHas(t *testing.T) {
 		t.Fatalf("second Ensure: %v", err)
 	}
 	if len(store.statuses) != 3 || len(store.agents) != 3 || len(store.squads) != 1 ||
-		len(store.squadMembers) != 2 || len(store.workflows) != 1 || len(store.projects) != 1 {
-		t.Fatalf("second pass changed the workspace: %d statuses, %d agents, %d squads, %d squad members, %d workflows, %d projects",
+		len(store.squadMembers) != 2 || len(store.workflows) != 1 {
+		t.Fatalf("second pass changed the workspace: %d statuses, %d agents, %d squads, %d squad members, %d workflows",
 			len(store.statuses), len(store.agents), len(store.squads), len(store.squadMembers),
-			len(store.workflows), len(store.projects))
+			len(store.workflows))
 	}
 }
 
@@ -515,10 +475,10 @@ func TestEnsureRefusesAColumnWithoutAnActiveStatus(t *testing.T) {
 				}
 			}
 			if len(store.statuses) != len(statuses) || len(store.agents) != 0 || len(store.squads) != 0 ||
-				len(store.squadMembers) != 0 || len(store.workflows) != 0 || len(store.projects) != 0 {
-				t.Fatalf("the refused pass wrote rows: %d statuses, %d agents, %d squads, %d squad members, %d workflows, %d projects",
+				len(store.squadMembers) != 0 || len(store.workflows) != 0 {
+				t.Fatalf("the refused pass wrote rows: %d statuses, %d agents, %d squads, %d squad members, %d workflows",
 					len(store.statuses), len(store.agents), len(store.squads), len(store.squadMembers),
-					len(store.workflows), len(store.projects))
+					len(store.workflows))
 			}
 		})
 	}
@@ -608,8 +568,6 @@ func TestEnsureFailsOnAStoreError(t *testing.T) {
 		"AddSquadMember",
 		"ListIssueWorkflows",
 		"CreateIssueWorkflow",
-		"ListProjects",
-		"CreateProject",
 	}
 	for _, method := range methods {
 		t.Run(method, func(t *testing.T) {
@@ -655,7 +613,6 @@ func TestUpgradeRewritesAnOlderWorkflowInPlace(t *testing.T) {
 	decl := validDeclaration()
 	workspaceID, ownerID := seed(t, store, decl)
 	originalID := store.workflows[0].ID
-	projectID := store.projects[0].ID
 	oldSteps := []byte(`[{"status_key":"stage_1","handler":{"type":"agent","id":""},"instructions":"旧步骤"}]`)
 	store.workflows[0].Description = "旧描述"
 	store.workflows[0].Steps = oldSteps
@@ -685,8 +642,9 @@ func TestUpgradeRewritesAnOlderWorkflowInPlace(t *testing.T) {
 	if len(steps) != 3 || steps[0].Instructions != "产出草稿并交付" || steps[2].StatusKey != "stage_2" {
 		t.Fatalf("rewritten steps = %+v", steps)
 	}
-	if len(store.workflows) != 1 || len(store.projects) != 1 || store.projects[0].ID != projectID || store.projects[0].WorkflowID != originalID {
-		t.Fatalf("upgrade changed workflow or project rows: workflows=%d projects=%+v", len(store.workflows), store.projects)
+	if len(store.workflows) != 1 || len(store.squads) != 1 || len(store.squadMembers) != 2 || len(store.agents) != 3 {
+		t.Fatalf("upgrade changed seeded rows: workflows=%d squads=%d members=%d agents=%d",
+			len(store.workflows), len(store.squads), len(store.squadMembers), len(store.agents))
 	}
 
 	// A predicate that finds the workflow current leaves it untouched, edits included.
@@ -702,17 +660,35 @@ func TestUpgradeRewritesAnOlderWorkflowInPlace(t *testing.T) {
 	}
 }
 
-func TestEnsureBindsAnUnboundProjectOfTheSeededTitle(t *testing.T) {
+func TestEnsureSeedsADeclaredSquad(t *testing.T) {
 	store := &fakeStore{}
-	workspaceID, ownerID := seed(t, store, validDeclaration())
-	workflowID := store.workflows[0].ID
-	store.projects[0].WorkflowID = pgtype.UUID{}
+	decl := validDeclaration()
+	decl.Squads = []Squad{{
+		Name:        "独立小队",
+		Description: "不处理工位的固定小队",
+		Leader:      "Drafter",
+		Members:     []Agent{{Name: "Drafter", Brief: "写草稿", Instructions: "你写草稿。"}},
+	}}
 
-	if err := Ensure(context.Background(), store, workspaceID, ownerID, validDeclaration()); err != nil {
-		t.Fatalf("Ensure: %v", err)
+	seed(t, store, decl)
+
+	if len(store.squads) != 2 {
+		t.Fatalf("seeded %d squads, want the column squad and the declared standalone squad", len(store.squads))
 	}
-
-	if len(store.projects) != 1 || store.projects[0].WorkflowID != workflowID {
-		t.Fatalf("unbound project was not bound to the seeded workflow: %+v", store.projects)
+	squad := store.squads[1]
+	if squad.Name != "独立小队" || squad.Description != "不处理工位的固定小队" {
+		t.Fatalf("standalone squad = %q / %q, want 独立小队 / 不处理工位的固定小队", squad.Name, squad.Description)
+	}
+	if got := UUIDText(squad.LeaderID); got != agentIDByName(t, store, "Drafter") {
+		t.Fatalf("squad leader = %s, want Drafter", got)
+	}
+	var members int
+	for _, member := range store.squadMembers {
+		if member.SquadID == squad.ID {
+			members++
+		}
+	}
+	if members != 1 {
+		t.Fatalf("standalone squad holds %d members, want 1", members)
 	}
 }

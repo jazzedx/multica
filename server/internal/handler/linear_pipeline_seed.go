@@ -10,9 +10,9 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
-// seedLinearPipeline seeds the six-stage linear R&D pipeline into a new
-// workspace inside the creation transaction. It reports false after writing
-// the error response, and the caller returns without committing.
+// seedLinearPipeline seeds the linear R&D pipeline into a new workspace inside
+// the creation transaction. It reports false after writing the error response,
+// and the caller returns without committing.
 func (h *Handler) seedLinearPipeline(
 	w http.ResponseWriter,
 	r *http.Request,

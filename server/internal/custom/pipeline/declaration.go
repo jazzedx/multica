@@ -6,7 +6,7 @@
 // logic.
 //
 // Seeding is idempotent and never overwrites what a workspace already has: a
-// status, agent, squad, workflow or project whose key or name is taken is left
+// status, agent, squad or workflow whose key or name is taken is left
 // exactly as it is, so a member's later edit survives a re-run and an existing
 // workspace can be backfilled in place.
 package pipeline
@@ -39,11 +39,6 @@ type Declaration struct {
 	WorkflowName string
 	// WorkflowDescription is the one line the workflow list shows.
 	WorkflowDescription string
-	// ProjectTitle is the project the workflow is bound to. New issues filed
-	// under it run the pipeline.
-	ProjectTitle string
-	// ProjectDescription explains what the project is for.
-	ProjectDescription string
 	// InitialStatusKey is the column an issue enters the pipeline on. It must
 	// be one of Columns.
 	InitialStatusKey string
@@ -67,6 +62,10 @@ type Declaration struct {
 	// optional UI designer). A column's own executor agents are seeded too;
 	// names already present in the roster are kept.
 	Agents []Agent
+	// Squads are extra teams seeded without handling a column, grouping the
+	// pipeline's agents under one leader. A column's own executor squad is
+	// seeded too; names already present in the workspace are kept.
+	Squads []Squad
 }
 
 // Column is one status column of the pipeline and the handoff stored on it.
@@ -126,8 +125,8 @@ type Agent struct {
 	Instructions string
 }
 
-// Squad is a squad a column hands issues to: the agents it staffs and the one
-// that leads them.
+// Squad is a squad the pipeline seeds: the agents it staffs and the one that
+// leads them.
 type Squad struct {
 	// Name is the squad's name, and how a column refers to it.
 	Name string

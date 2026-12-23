@@ -26,6 +26,7 @@ type fakeStore struct {
 	statuses        []db.IssueStatus
 	agents          []db.Agent
 	squads          []db.Squad
+	squadMembers    []db.SquadMember
 	workflows       []db.IssueWorkflow
 	projects        []db.Project
 	workflowUpdates int
@@ -87,16 +88,49 @@ func (f *fakeStore) ListSquads(context.Context, pgtype.UUID) ([]db.Squad, error)
 	return append([]db.Squad{}, f.squads...), nil
 }
 
-func (f *fakeStore) CreateSquad(context.Context, db.CreateSquadParams) (db.Squad, error) {
-	return db.Squad{}, errors.New("this pipeline staffs no squads")
+func (f *fakeStore) CreateSquad(_ context.Context, arg db.CreateSquadParams) (db.Squad, error) {
+	for _, row := range f.squads {
+		if strings.EqualFold(row.Name, arg.Name) {
+			return db.Squad{}, errors.New("duplicate squad name")
+		}
+	}
+	created := db.Squad{
+		ID:          newUUID(),
+		WorkspaceID: arg.WorkspaceID,
+		Name:        arg.Name,
+		Description: arg.Description,
+		LeaderID:    arg.LeaderID,
+		CreatorID:   arg.CreatorID,
+	}
+	f.squads = append(f.squads, created)
+	return created, nil
 }
 
-func (f *fakeStore) ListSquadMembers(context.Context, pgtype.UUID) ([]db.SquadMember, error) {
-	return nil, nil
+func (f *fakeStore) ListSquadMembers(_ context.Context, squadID pgtype.UUID) ([]db.SquadMember, error) {
+	members := []db.SquadMember{}
+	for _, row := range f.squadMembers {
+		if row.SquadID == squadID {
+			members = append(members, row)
+		}
+	}
+	return members, nil
 }
 
-func (f *fakeStore) AddSquadMember(context.Context, db.AddSquadMemberParams) (db.SquadMember, error) {
-	return db.SquadMember{}, errors.New("this pipeline staffs no squads")
+func (f *fakeStore) AddSquadMember(_ context.Context, arg db.AddSquadMemberParams) (db.SquadMember, error) {
+	for _, row := range f.squadMembers {
+		if row.SquadID == arg.SquadID && row.MemberType == arg.MemberType && row.MemberID == arg.MemberID {
+			return db.SquadMember{}, errors.New("duplicate squad member")
+		}
+	}
+	created := db.SquadMember{
+		ID:         newUUID(),
+		SquadID:    arg.SquadID,
+		MemberType: arg.MemberType,
+		MemberID:   arg.MemberID,
+		Role:       arg.Role,
+	}
+	f.squadMembers = append(f.squadMembers, created)
+	return created, nil
 }
 
 func (f *fakeStore) ListIssueWorkflows(context.Context, pgtype.UUID) ([]db.IssueWorkflow, error) {
@@ -120,20 +154,6 @@ func (f *fakeStore) CreateIssueWorkflow(_ context.Context, arg db.CreateIssueWor
 	}
 	f.workflows = append(f.workflows, created)
 	return created, nil
-}
-
-func (f *fakeStore) ListProjects(context.Context, db.ListProjectsParams) ([]db.Project, error) {
-	return append([]db.Project{}, f.projects...), nil
-}
-
-func (f *fakeStore) SetProjectWorkflow(_ context.Context, arg db.SetProjectWorkflowParams) (db.Project, error) {
-	for i, row := range f.projects {
-		if row.ID == arg.ID && row.WorkspaceID == arg.WorkspaceID {
-			f.projects[i].WorkflowID = arg.WorkflowID
-			return f.projects[i], nil
-		}
-	}
-	return db.Project{}, errors.New("project not found")
 }
 
 func (f *fakeStore) UpdateIssueWorkflow(_ context.Context, arg db.UpdateIssueWorkflowParams) (db.IssueWorkflow, error) {
@@ -168,17 +188,15 @@ func (f *fakeStore) RestoreIssueStatusEntry(_ context.Context, arg pipeline.Rest
 	return errors.New("archived status not found")
 }
 
-func (f *fakeStore) CreateProject(_ context.Context, arg db.CreateProjectParams) (db.Project, error) {
-	created := db.Project{
-		ID:          newUUID(),
-		WorkspaceID: arg.WorkspaceID,
-		Title:       arg.Title,
-		Status:      arg.Status,
-		Priority:    arg.Priority,
-		WorkflowID:  arg.WorkflowID,
+func (f *fakeStore) agentIDByName(t *testing.T, name string) pgtype.UUID {
+	t.Helper()
+	for _, row := range f.agents {
+		if row.Name == name {
+			return row.ID
+		}
 	}
-	f.projects = append(f.projects, created)
-	return created, nil
+	t.Fatalf("no agent named %q was seeded", name)
+	return pgtype.UUID{}
 }
 
 func TestDeclarationIsValidAndLinear(t *testing.T) {
@@ -186,8 +204,14 @@ func TestDeclarationIsValidAndLinear(t *testing.T) {
 	if err := pipeline.Validate(decl); err != nil {
 		t.Fatalf("declaration does not validate: %v", err)
 	}
-	if decl.WorkflowName != WorkflowName || decl.ProjectTitle != ProjectTitle {
-		t.Fatalf("declaration names = %q / %q", decl.WorkflowName, decl.ProjectTitle)
+	if decl.WorkflowName != WorkflowName {
+		t.Fatalf("declaration workflow name = %q, want %q", decl.WorkflowName, WorkflowName)
+	}
+	if len(decl.Squads) != 1 || decl.Squads[0].Name != SquadName || decl.Squads[0].Leader != designAgent {
+		t.Fatalf("declaration squads = %+v, want one %q squad led by %q", decl.Squads, SquadName, designAgent)
+	}
+	if len(decl.Squads[0].Members) != 5 {
+		t.Fatalf("squad declares %d members, want 5", len(decl.Squads[0].Members))
 	}
 	wantKeys := []string{
 		InitialStatusKey, DesignStatusKey, DesignReviewStatusKey, DevStatusKey,
@@ -277,11 +301,41 @@ func TestEnsureSeedsLinearPipelineAndIsIdempotent(t *testing.T) {
 	if workflow.Name != WorkflowName || workflow.InitialStatusKey != InitialStatusKey {
 		t.Fatalf("workflow = %+v", workflow)
 	}
-	if len(store.projects) != 1 || store.projects[0].WorkflowID != workflow.ID || store.projects[0].Title != ProjectTitle {
-		t.Fatalf("project = %+v", store.projects)
-	}
 	if len(store.agents) != 5 {
 		t.Fatalf("got %d agents, want 5", len(store.agents))
+	}
+	if len(store.squads) != 1 {
+		t.Fatalf("got %d squads, want 1", len(store.squads))
+	}
+	squad := store.squads[0]
+	if squad.Name != SquadName || squad.Description != SquadDescription {
+		t.Fatalf("squad = %+v, want %q / %q", squad, SquadName, SquadDescription)
+	}
+	if squad.LeaderID != store.agentIDByName(t, designAgent) {
+		t.Fatalf("squad leader = %s, want %s", pipeline.UUIDText(squad.LeaderID), designAgent)
+	}
+	roles := map[string]string{}
+	for _, member := range store.squadMembers {
+		if member.SquadID != squad.ID {
+			t.Fatalf("member %s belongs to another squad", pipeline.UUIDText(member.ID))
+		}
+		if member.MemberType != "agent" {
+			t.Fatalf("member %s is a %q, want an agent", pipeline.UUIDText(member.ID), member.MemberType)
+		}
+		roles[pipeline.UUIDText(member.MemberID)] = member.Role
+	}
+	if len(roles) != 5 {
+		t.Fatalf("squad holds %d members, want 5", len(roles))
+	}
+	for _, name := range []string{designAgent, devAgent, reviewAgent, testAgent, mergeAgent} {
+		memberID := pipeline.UUIDText(store.agentIDByName(t, name))
+		role, ok := roles[memberID]
+		if !ok {
+			t.Fatalf("agent %q is missing from the seeded squad", name)
+		}
+		if want := map[bool]string{true: "leader", false: ""}[name == designAgent]; role != want {
+			t.Fatalf("agent %q squad role = %q, want %q", name, role, want)
+		}
 	}
 	steps, err := issueworkflow.DecodeSteps(workflow.Steps)
 	if err != nil {
@@ -328,9 +382,11 @@ func TestEnsureSeedsLinearPipelineAndIsIdempotent(t *testing.T) {
 	if err := Ensure(context.Background(), store, workspaceID, ownerID); err != nil {
 		t.Fatalf("second Ensure: %v", err)
 	}
-	if len(store.workflows) != 1 || len(store.projects) != 1 || len(store.agents) != 5 || len(store.statuses) != 11 {
-		t.Fatalf("second Ensure wrote rows: statuses=%d agents=%d workflows=%d projects=%d",
-			len(store.statuses), len(store.agents), len(store.workflows), len(store.projects))
+	if len(store.workflows) != 1 || len(store.projects) != 0 || len(store.agents) != 5 || len(store.squads) != 1 ||
+		len(store.squadMembers) != 5 || len(store.statuses) != 11 {
+		t.Fatalf("second Ensure wrote rows: statuses=%d agents=%d squads=%d squad members=%d workflows=%d projects=%d",
+			len(store.statuses), len(store.agents), len(store.squads), len(store.squadMembers),
+			len(store.workflows), len(store.projects))
 	}
 }
 
@@ -341,7 +397,6 @@ func TestUpgradeRewritesLegacyLinearWorkflow(t *testing.T) {
 		t.Fatalf("Ensure: %v", err)
 	}
 	workflowID := store.workflows[0].ID
-	projectID := store.projects[0].ID
 	legacySteps := []byte(`[
 		{"status_key":"todo","handler":{"type":"none","id":""},"instructions":"旧待办","next_status_key":"flow_design"},
 		{"status_key":"flow_design","handler":{"type":"agent","id":"old"},"instructions":"旧方案设计","next_status_key":"flow_dev"},
@@ -366,11 +421,9 @@ func TestUpgradeRewritesLegacyLinearWorkflow(t *testing.T) {
 	if workflow.ID != workflowID || workflow.Description != WorkflowDescription {
 		t.Fatalf("workflow = %+v, want the same id with the current description", workflow)
 	}
-	if len(store.workflows) != 1 || len(store.projects) != 1 || store.projects[0].ID != projectID || store.projects[0].WorkflowID != workflowID {
-		t.Fatalf("upgrade changed workflow or project rows: workflows=%d projects=%+v", len(store.workflows), store.projects)
-	}
-	if len(store.agents) != 5 || len(store.statuses) != len(stageColumns) {
-		t.Fatalf("upgrade wrote rows: statuses=%d agents=%d", len(store.statuses), len(store.agents))
+	if len(store.workflows) != 1 || len(store.projects) != 0 || len(store.squads) != 1 || len(store.agents) != 5 || len(store.statuses) != len(stageColumns) {
+		t.Fatalf("upgrade changed rows: workflows=%d projects=%d squads=%d agents=%d statuses=%d",
+			len(store.workflows), len(store.projects), len(store.squads), len(store.agents), len(store.statuses))
 	}
 	steps, err := issueworkflow.DecodeSteps(workflow.Steps)
 	if err != nil {
@@ -444,8 +497,9 @@ func TestUpgradeRestoresArchivedLinearStatuses(t *testing.T) {
 		t.Fatalf("Upgrade: %v", err)
 	}
 
-	if len(store.workflows) != 1 || len(store.projects) != 1 {
-		t.Fatalf("Upgrade seeded workflows=%d projects=%d, want 1 each", len(store.workflows), len(store.projects))
+	if len(store.workflows) != 1 || len(store.projects) != 0 || len(store.squads) != 1 {
+		t.Fatalf("Upgrade seeded workflows=%d projects=%d squads=%d, want 1/0/1",
+			len(store.workflows), len(store.projects), len(store.squads))
 	}
 	decl := declaration()
 	wantNames := make(map[string]string, len(decl.Columns))

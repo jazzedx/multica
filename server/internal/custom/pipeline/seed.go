@@ -19,10 +19,6 @@ const (
 	// agentDescriptionLimit is the agent table's cap on description length.
 	agentDescriptionLimit = 255
 
-	projectStatus   = "planned"
-	projectPriority = "none"
-	actorTypeMember = "member"
-
 	squadMemberTypeAgent = "agent"
 	squadRoleLeader      = "leader"
 )
@@ -60,19 +56,9 @@ type Store interface {
 	AddSquadMember(ctx context.Context, arg db.AddSquadMemberParams) (db.SquadMember, error)
 	ListIssueWorkflows(ctx context.Context, workspaceID pgtype.UUID) ([]db.IssueWorkflow, error)
 	CreateIssueWorkflow(ctx context.Context, arg db.CreateIssueWorkflowParams) (db.IssueWorkflow, error)
-	ListProjects(ctx context.Context, arg db.ListProjectsParams) ([]db.Project, error)
-	CreateProject(ctx context.Context, arg db.CreateProjectParams) (db.Project, error)
 }
 
 var _ Store = (*db.Queries)(nil)
-
-// ProjectWorkflowBinder is implemented by stores that can point an existing
-// project at a workflow.
-type ProjectWorkflowBinder interface {
-	SetProjectWorkflow(ctx context.Context, arg db.SetProjectWorkflowParams) (db.Project, error)
-}
-
-var _ ProjectWorkflowBinder = (*db.Queries)(nil)
 
 // UpgradeStore is the seeding store plus the workflow rewrite Upgrade needs.
 type UpgradeStore interface {
@@ -117,7 +103,7 @@ type seedResult struct {
 // It runs inside the caller's transaction and takes the status-catalog lock
 // first, so a concurrent create and backfill cannot both seed the same
 // workspace. What already exists is left alone: a workspace that renamed a
-// column, re-pointed a gate or dropped the project keeps that. A declaration
+// column or re-pointed a gate keeps that. A declaration
 // that fails Validate is rejected before the store is touched.
 func Ensure(ctx context.Context, q Store, workspaceID, ownerID pgtype.UUID, decl Declaration) error {
 	_, err := seedPipeline(ctx, q, workspaceID, ownerID, decl)
@@ -128,8 +114,8 @@ func Ensure(ctx context.Context, q Store, workspaceID, ownerID pgtype.UUID, decl
 // in place when needsRewrite reports that it is still on an older column set.
 // The callback receives the status keys the declaration resolves to; a
 // workflow it declines is left exactly as a member last edited it. The
-// workflow id and every project binding stay intact, and a second pass over an
-// already-current workflow writes nothing.
+// workflow id stays intact, and a second pass over an already-current workflow
+// writes nothing.
 func Upgrade(
 	ctx context.Context,
 	q UpgradeStore,
@@ -186,9 +172,6 @@ func seedPipeline(ctx context.Context, q Store, workspaceID, ownerID pgtype.UUID
 	}
 	workflow, err := ensureWorkflow(ctx, q, workspaceID, ownerID, decl, resolvedKeys, agentIDs, squadIDs)
 	if err != nil {
-		return seedResult{}, err
-	}
-	if err := ensureProject(ctx, q, workspaceID, ownerID, decl, workflow); err != nil {
 		return seedResult{}, err
 	}
 	return seedResult{
@@ -372,6 +355,11 @@ func declaredAgents(decl Declaration) []Agent {
 			}
 		}
 	}
+	for _, squad := range decl.Squads {
+		for _, member := range squad.Members {
+			add(member)
+		}
+	}
 	for _, agent := range decl.Agents {
 		add(agent)
 	}
@@ -438,6 +426,14 @@ func declaredSquads(decl Declaration) []Squad {
 			continue
 		}
 		squad := column.Executor.Squad
+		key := agentKey(squad.Name)
+		if key == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		squads = append(squads, squad)
+	}
+	for _, squad := range decl.Squads {
 		key := agentKey(squad.Name)
 		if key == "" || seen[key] {
 			continue
@@ -659,59 +655,4 @@ func resolveHandler(
 	default:
 		return StoredHandler{}, fmt.Errorf("column %q has unknown executor %q", column.Key, column.Executor.Kind)
 	}
-}
-
-// ensureProject creates the project that binds the workflow to new issues. A
-// project of the same title is kept as it is — its own workflow binding is a
-// person's choice — except that an unbound active project of that title is
-// bound to the seeded workflow, so a workspace whose earlier seeding created
-// the project without a binding still reaches the pipeline. An archived
-// project is never touched.
-func ensureProject(
-	ctx context.Context,
-	q Store,
-	workspaceID, ownerID pgtype.UUID,
-	decl Declaration,
-	workflow db.IssueWorkflow,
-) error {
-	existing, err := q.ListProjects(ctx, db.ListProjectsParams{
-		WorkspaceID:     workspaceID,
-		IncludeArchived: true,
-	})
-	if err != nil {
-		return fmt.Errorf("list projects: %w", err)
-	}
-	for _, row := range existing {
-		if !sameName(row.Title, decl.ProjectTitle) {
-			continue
-		}
-		if row.WorkflowID.Valid || row.ArchivedAt.Valid {
-			return nil
-		}
-		binder, ok := q.(ProjectWorkflowBinder)
-		if !ok {
-			return fmt.Errorf("bind project %q: the store cannot bind projects to workflows", decl.ProjectTitle)
-		}
-		if _, err := binder.SetProjectWorkflow(ctx, db.SetProjectWorkflowParams{
-			WorkflowID:  workflow.ID,
-			ID:          row.ID,
-			WorkspaceID: workspaceID,
-		}); err != nil {
-			return fmt.Errorf("bind project %q: %w", decl.ProjectTitle, err)
-		}
-		return nil
-	}
-	if _, err := q.CreateProject(ctx, db.CreateProjectParams{
-		WorkspaceID: workspaceID,
-		Title:       decl.ProjectTitle,
-		Description: pgtype.Text{String: decl.ProjectDescription, Valid: true},
-		Status:      projectStatus,
-		Priority:    projectPriority,
-		WorkflowID:  workflow.ID,
-		CreatorType: pgtype.Text{String: actorTypeMember, Valid: true},
-		CreatorID:   ownerID,
-	}); err != nil {
-		return fmt.Errorf("create project %q: %w", decl.ProjectTitle, err)
-	}
-	return nil
 }

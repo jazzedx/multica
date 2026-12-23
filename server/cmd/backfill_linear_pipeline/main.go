@@ -1,6 +1,6 @@
-// backfill_linear_pipeline seeds the six-stage linear pipeline into existing
-// workspaces. It can be re-run safely: a workflow, project, agent or status a
-// workspace already has is left untouched.
+// backfill_linear_pipeline seeds the linear pipeline into existing
+// workspaces. It can be re-run safely: a workflow, agent, squad or status a
+// workspace already has is left untouched, and no project is created.
 //
 // Each workspace is handled in its own transaction, so a failure leaves the
 // workspaces before it committed and names the one that broke.

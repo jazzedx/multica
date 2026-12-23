@@ -22,18 +22,17 @@ import (
 )
 
 // Names of everything seeding creates. They stay distinct from the workspace
-// Default workflow so the pipeline never shares a workflow, project or agent
+// Default workflow so the pipeline never shares a workflow, squad or agent
 // name with it.
 const (
 	// WorkflowName is the pipeline's name as a person reads it in the UI.
 	WorkflowName = "线性研发流水线"
 	// WorkflowDescription is the one line the workflow list shows.
 	WorkflowDescription = "待办→方案设计→方案确认→开发中→AI 代码自审→业务验证→人工验收→待合并/批量发版 的线性研发流水线：智能体执行、关键节点人工确认、异常转阻塞/需介入"
-	// ProjectTitle is the project the workflow is bound to. New issues filed
-	// under it run the pipeline.
-	ProjectTitle = "线性研发流水线"
-	// ProjectDescription explains what the project is for.
-	ProjectDescription = "线性研发流水线的落地项目：根需求 issue 按线性工位推进。"
+	// SquadName is the team the pipeline's agents are grouped into.
+	SquadName = "线性研发小队"
+	// SquadDescription is the team's one-line description.
+	SquadDescription = "线性研发流水线的固定小队：方案设计、开发、AI 代码自审、业务验证与合并发版"
 )
 
 // Status keys of the stages. The first and last columns reuse built-in
@@ -219,16 +218,15 @@ var stageColumns = []stageColumn{
 // package owns; pipeline validates it and writes it.
 func declaration() pipeline.Declaration {
 	columns := make([]pipeline.Column, 0, len(stageColumns))
+	members := make([]pipeline.Agent, 0, len(stageColumns))
 	for _, stage := range stageColumns {
 		executor := pipeline.Executor{Kind: pipeline.ExecutorNone}
 		if stage.Agent != "" {
+			agent := stageAgent(stage)
+			members = append(members, agent)
 			executor = pipeline.Executor{
-				Kind: pipeline.ExecutorAgent,
-				Agent: pipeline.Agent{
-					Name:         stage.Agent,
-					Brief:        stage.AgentLine,
-					Instructions: agentInstructions(stage),
-				},
+				Kind:  pipeline.ExecutorAgent,
+				Agent: agent,
 			}
 		} else if stage.Key == ReviewStatusKey || stage.Key == DesignReviewStatusKey || stage.Key == BlockedStatusKey {
 			executor = pipeline.Executor{Kind: pipeline.ExecutorMember}
@@ -251,12 +249,26 @@ func declaration() pipeline.Declaration {
 	return pipeline.Declaration{
 		WorkflowName:            WorkflowName,
 		WorkflowDescription:     WorkflowDescription,
-		ProjectTitle:            ProjectTitle,
-		ProjectDescription:      ProjectDescription,
 		InitialStatusKey:        InitialStatusKey,
 		ReuseNamedStatuses:      true,
 		RestoreArchivedStatuses: true,
 		Columns:                 columns,
+		Squads: []pipeline.Squad{{
+			Name:        SquadName,
+			Description: SquadDescription,
+			Leader:      designAgent,
+			Members:     members,
+		}},
+	}
+}
+
+// stageAgent is the roster entry a stage's agent column hands to and the
+// squad lists as its member.
+func stageAgent(stage stageColumn) pipeline.Agent {
+	return pipeline.Agent{
+		Name:         stage.Agent,
+		Brief:        stage.AgentLine,
+		Instructions: agentInstructions(stage),
 	}
 }
 
@@ -278,7 +290,7 @@ func Ensure(ctx context.Context, q pipeline.Store, workspaceID, ownerID pgtype.U
 
 // Upgrade seeds the linear pipeline and rewrites an existing linear workflow
 // that is still on an earlier stage set onto the current columns in place,
-// keeping the workflow id and project binding intact. A workflow that already
+// keeping the workflow id intact. A workflow that already
 // carries every current stage key is left as a member last edited it.
 func Upgrade(ctx context.Context, q pipeline.UpgradeStore, workspaceID, ownerID pgtype.UUID) error {
 	decl := declaration()

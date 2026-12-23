@@ -1244,11 +1244,12 @@ declaration's initial/next/back routing is remapped onto the resolved keys
 (`flow_dev` becomes `station_7` on such workspaces).
 
 New workspaces seed it inside the creation transaction (after the requirement
-defaults); existing workspaces get it through `go run ./cmd/backfill_linear_pipeline`
-(idempotent: existing workflows, projects, agents, statuses are kept). The
+defaults): the `线性研发流水线` workflow, five `Flow*` agents grouped under the
+`线性研发小队` squad (leader `FlowDesigner`), and its statuses, with no project
+created. Existing workspaces get it through `go run ./cmd/backfill_linear_pipeline`
+(idempotent: existing workflows, agents, squads, statuses are kept). The
 backfill upgrades a legacy-six-stage `线性研发流水线` workflow in place when it
-lacks current stage keys (same workflow id and project binding), binds an
-unbound active project titled `线性研发流水线` to the workflow, and — because
+lacks current stage keys (same workflow id), and — because
 `RestoreArchivedStatuses` is set — reactivates archived statuses that still own
 the pipeline's keys (`flow_design`, `flow_design_review`, `stage_4`, …) under
 the declared name, description, category and color. On the
@@ -1257,12 +1258,12 @@ move when the issue's project is bound to a non-default workflow.
 
 | File | Change | Risk |
 | --- | --- | --- |
-| `server/internal/custom/linearflow/{seed,backfill,command}.go` | New custom package: declaration (`ReuseNamedStatuses`, `RestoreArchivedStatuses`), `Ensure`, `Upgrade` (rewrite legacy stage set in place), per-workspace backfill with archived-status restore, `RunBackfillCommand` | Low. Own custom package; seeds only missing rows and validates before writing. |
+| `server/internal/custom/linearflow/{seed,backfill,command}.go` | New custom package: declaration (`ReuseNamedStatuses`, `RestoreArchivedStatuses`, one `线性研发小队` squad of the five agents), `Ensure`, `Upgrade` (rewrite legacy stage set in place), per-workspace backfill with archived-status restore, `RunBackfillCommand` | Low. Own custom package; seeds only missing rows and validates before writing. |
 | `server/cmd/backfill_linear_pipeline/main.go` | New command entry over `linearflow.RunBackfillCommand` | Low. Own command; nothing upstream imports it. |
 | `Dockerfile` | Add `./cmd/backfill_linear_pipeline` to the Go build list and copy the binary into the runtime image | Low. Build list/COPY lines only; re-apply on merges touching the Dockerfile binary list. |
-| `server/internal/custom/pipeline/declaration.go` | `ExecutorNone` constant; `Column.ConfirmBeforeAdvance` / `Skippable` fields; `Declaration.ReuseNamedStatuses` / `RestoreArchivedStatuses` | Low. Additive fields on the custom pipeline declaration. |
+| `server/internal/custom/pipeline/declaration.go` | `ExecutorNone` constant; `Column.ConfirmBeforeAdvance` / `Skippable` fields; `Declaration.ReuseNamedStatuses` / `RestoreArchivedStatuses` / `Squads`; project seeding fields removed | Low. Additive fields on the custom pipeline declaration. |
 | `server/internal/custom/pipeline/validate.go` | Accept `ExecutorNone`; reject confirmation on non-agent/squad columns and skippable terminal columns | Low. Only tightens validation for declarations that set the new flags. |
-| `server/internal/custom/pipeline/seed.go` | `StoredStep`/`encodeSteps` carry `confirm_before_advance` and `skippable`; `resolveHandler` maps `ExecutorNone` to handler `none`; `ensureStatuses` returns resolved keys, restores archived statuses on opt-in, and `ensureWorkflow`/`encodeSteps` remap initial, next and back routes when `ReuseNamedStatuses` matches an existing status by name; `Upgrade` rewrites an older workflow in place; `ensureProject` binds an unbound same-title project | Low. Additive JSON fields; existing declarations encode as before; reuse/restore/upgrade paths only run for declarations that opt in. |
+| `server/internal/custom/pipeline/seed.go` | `StoredStep`/`encodeSteps` carry `confirm_before_advance` and `skippable`; `resolveHandler` maps `ExecutorNone` to handler `none`; `ensureStatuses` returns resolved keys, restores archived statuses on opt-in, and `ensureWorkflow`/`encodeSteps` remap initial, next and back routes when `ReuseNamedStatuses` matches an existing status by name; `Upgrade` rewrites an older workflow in place; seeds declared standalone squads (`Declaration.Squads`); no project is created or bound | Low. Additive JSON fields; existing declarations encode as before; reuse/restore/upgrade paths only run for declarations that opt in. |
 | `server/internal/issueworkflow/issueworkflow.go` | Additive optional `Step`/`storedStep` fields (`confirm_before_advance`, `skippable`), decode/encode round-trip, `NormalizeHandoff` clears confirmation off agent/squad columns, `Validate`/`ValidateHandoff` reject confirmation on non-agent columns and skippable terminal statuses; legacy step-command briefs tell a confirm stage to hold the issue | **Medium.** Touches upstream workflow engine structs and validation; edits are additive and JSON round-trip is covered by `TestEncodeStepsRoundTripsStageFlags`. Re-apply on merges touching `issueworkflow`. |
 | `server/internal/issueworkflow/statusmap.go` | Status map entries note confirmation/skip; current confirm stage adds a "do not move the issue" instruction | Low. Additive brief lines only for steps carrying the new flags. |
 | `server/internal/handler/issue_workflow.go` | New optional `confirm_before_advance` / `skippable` payload/input fields mapped in `stepToPayload`, `payloadToStep`, `resolveStepInputs` | Low. Additive fields; omitted fields stay false. |

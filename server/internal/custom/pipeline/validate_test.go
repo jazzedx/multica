@@ -13,8 +13,6 @@ func validDeclaration() Declaration {
 	return Declaration{
 		WorkflowName:        "测试流水线",
 		WorkflowDescription: "智能体产出，人工门禁放行",
-		ProjectTitle:        "测试流水线",
-		ProjectDescription:  "测试流水线的落地项目",
 		InitialStatusKey:    "stage_1",
 		Columns: []Column{
 			{
@@ -251,6 +249,31 @@ func TestValidateRejectsAnExecutorItCannotResolve(t *testing.T) {
 	}
 }
 
+func TestValidateRejectsADeclaredSquadItCannotResolve(t *testing.T) {
+	cases := map[string]func(*Squad){
+		"unnamed squad":                           func(s *Squad) { s.Name = " " },
+		"squad without members":                   func(s *Squad) { s.Members = nil },
+		"squad member without a name":             func(s *Squad) { s.Members[0].Name = " " },
+		"squad led by an agent outside the squad": func(s *Squad) { s.Leader = "Outsider" },
+	}
+	for name, breakIt := range cases {
+		t.Run(name, func(t *testing.T) {
+			decl := validDeclaration()
+			squad := Squad{
+				Name:    "独立小队",
+				Leader:  "Builder",
+				Members: []Agent{{Name: "Builder"}, {Name: "Reviewer"}},
+			}
+			breakIt(&squad)
+			decl.Squads = []Squad{squad}
+
+			if err := Validate(decl); err == nil {
+				t.Fatal("Validate accepted a declared squad it cannot seed")
+			}
+		})
+	}
+}
+
 func TestValidateRejectsAnInitialColumnThatIsNotDeclared(t *testing.T) {
 	decl := validDeclaration()
 	decl.InitialStatusKey = "nowhere"
@@ -283,9 +306,6 @@ func TestValidateRejectsTextOverTheCatalogLimits(t *testing.T) {
 		},
 		"workflow without a name": func(d *Declaration) {
 			d.WorkflowName = "  "
-		},
-		"project without a title": func(d *Declaration) {
-			d.ProjectTitle = ""
 		},
 	}
 	for name, breakIt := range cases {
