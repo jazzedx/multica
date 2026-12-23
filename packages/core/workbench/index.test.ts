@@ -57,6 +57,19 @@ describe("personal workbench", () => {
       q: "%&报表",
     });
   });
+  it("keeps the previous rows across a filter change, but never across viewer or workspace", () => {
+    const placeholder = workbenchOptions("ws", "alice", filter).placeholderData as (
+      previous: unknown,
+      previousQuery: { queryKey: readonly unknown[] } | undefined,
+    ) => unknown;
+    const previous = { cached: true };
+    const other: WorkbenchFilter = { ...filter, scope: "all", owner: "all", offset: 0 };
+
+    expect(placeholder(previous, { queryKey: workbenchOptions("ws", "alice", other).queryKey })).toBe(previous);
+    expect(placeholder(previous, { queryKey: workbenchOptions("ws", "bob", other).queryKey })).toBeUndefined();
+    expect(placeholder(previous, { queryKey: workbenchOptions("other", "alice", other).queryKey })).toBeUndefined();
+    expect(placeholder(undefined, undefined)).toBeUndefined();
+  });
   it("keys dates separately and leaves unknown alerts unknown", async () => {
     const day = (today: string) =>
       workbenchOptions("ws", "alice", { ...filter, scope: "risk", today }).queryKey;

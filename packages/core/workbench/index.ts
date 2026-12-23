@@ -1,4 +1,4 @@
-import { queryOptions } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
 import { api, parseWithFallback } from "../api";
 import { workbenchKeys } from "./keys";
@@ -91,9 +91,19 @@ export function workbenchOptions(wsId: string, userId: string, filter: Workbench
   if (filter.today) params.set("today", filter.today);
   if (filter.projectId) params.set("project_id", filter.projectId);
   if (filter.search?.trim()) params.set("q", filter.search.trim());
+  // A filter change re-keys the list. Keep the previous rows and counts while
+  // the new request runs, so switching filters never drops the page to a
+  // skeleton. Only the same workspace and viewer may stand in.
+  const viewerKey = workbenchKeys.viewer(wsId, userId);
   return queryOptions({
-    queryKey: [...workbenchKeys.viewer(wsId, userId), params.toString()] as const,
+    queryKey: [...viewerKey, params.toString()] as const,
     enabled: !!wsId && !!userId,
+    placeholderData: (previous: WorkbenchResponse | undefined, previousQuery) => {
+      const key = previousQuery?.queryKey;
+      return key && viewerKey.every((part, i) => key[i] === part)
+        ? keepPreviousData(previous)
+        : undefined;
+    },
     staleTime: 30_000,
     refetchOnWindowFocus: true,
     refetchOnMount: "always",
