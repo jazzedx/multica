@@ -51,6 +51,7 @@ import { useInlineZoom, type InlineZoom } from "./hooks/use-inline-zoom";
 import { usePreviewReady } from "./hooks/use-preview-ready";
 import { useThemeVersion } from "./hooks/use-theme-version";
 import { MermaidViewer } from "./mermaid-viewer";
+import { repairMermaidSource } from "./utils/mermaid-source";
 import { hashSource } from "./utils/source-hash";
 import type { Size } from "./utils/zoom-transform";
 
@@ -408,6 +409,11 @@ export function MermaidDiagram({
     () => `mermaid-${reactId.replace(/[^a-zA-Z0-9_-]/g, "")}`,
     [reactId],
   );
+  // Model-written diagrams commonly slip on syntax Mermaid rejects but that has
+  // an exact valid form (unquoted parentheses in labels, a title before the
+  // xychart keyword). Repair only what can render; keep the original source
+  // for copying and for the error panel.
+  const renderChart = useMemo(() => repairMermaidSource(chart), [chart]);
   const themeVersion = useThemeVersion();
   // One object rather than parallel states: a half-applied re-render (new SVG,
   // old layout) would size the viewer's iframe against the wrong diagram.
@@ -457,7 +463,7 @@ export function MermaidDiagram({
           // pass over valid charts.
           suppressErrorRendering: true,
         });
-        const { svg: renderedSvg } = await mermaid.render(diagramId, chart);
+        const { svg: renderedSvg } = await mermaid.render(diagramId, renderChart);
         if (cancelled) return;
 
         const measured = getMermaidLayout(renderedSvg);
@@ -492,7 +498,7 @@ export function MermaidDiagram({
     return () => {
       cancelled = true;
     };
-  }, [chart, diagramId, themeVersion]);
+  }, [chart, renderChart, diagramId, themeVersion]);
 
   useEffect(() => {
     onErrorChange?.(error);
