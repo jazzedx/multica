@@ -54,6 +54,13 @@ describe("SegmentedToggle", () => {
     expect(screen.getByRole("group", { name: "Group by" })).toBeInTheDocument();
   });
 
+  it("keeps every board option at least as wide as its label", () => {
+    render(<SegmentedToggle size="board" aria-label="Range" value="week" options={options} onChange={() => {}} />);
+    const track = screen.getByRole("group", { name: "Range" }).firstElementChild!;
+    expect(track.className).toContain("auto-cols-[minmax(max-content,1fr)]");
+    expect(track.className).not.toContain("auto-cols-fr");
+  });
+
   it("glides the indicator with a short ease-out and stops it for reduced motion", () => {
     motionState.reducedMotion = false;
     const first = render(

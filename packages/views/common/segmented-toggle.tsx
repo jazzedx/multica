@@ -94,7 +94,9 @@ export function SegmentedToggle<T extends string>({
         aria-label={label ? undefined : ariaLabel}
         aria-labelledby={label ? labelId : undefined}
       >
-        <div className="grid auto-cols-fr grid-flow-col gap-0.5">{buttons}</div>
+        {/* Columns never shrink below their label, so a stretched track on a
+            narrow screen keeps every option readable instead of clipping it. */}
+        <div className="grid auto-cols-[minmax(max-content,1fr)] grid-flow-col gap-0.5">{buttons}</div>
       </div>
     );
 
