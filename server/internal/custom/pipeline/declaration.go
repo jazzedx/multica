@@ -54,6 +54,12 @@ type Declaration struct {
 	// in a workspace whose catalog already holds a status of that name (for
 	// example another pipeline's 开发 column).
 	ReuseNamedStatuses bool
+	// RestoreArchivedStatuses lets a column whose key is still owned by an
+	// archived status reactivate that row under the same key with the
+	// declared name, category and color instead of failing. It is for a
+	// pipeline re-seeded into a workspace that retired an earlier version of
+	// its own statuses; archived statuses of unrelated keys are untouched.
+	RestoreArchivedStatuses bool
 	// Columns are the pipeline's columns in flow order.
 	Columns []Column
 	// Agents are extra roster entries seeded without handling a column, for

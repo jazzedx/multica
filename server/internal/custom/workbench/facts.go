@@ -18,11 +18,6 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
-// linearWorkflowName mirrors UNIFIED_WORKFLOW_NAME in
-// packages/custom-requirements/model.ts: the pipeline workflow the workbench
-// page reads when a project binds no workflow of its own.
-const linearWorkflowName = "线性研发流水线"
-
 // maxTurnRunes caps one conversation turn in the prompt. The timeline is
 // context, not the question: a single long comment must not crowd out the
 // facts the answer depends on.
@@ -583,25 +578,27 @@ func (c chain) currentStage(statusKey string, markers rootMarkers) string {
 	return ""
 }
 
-// pickWorkflow resolves the flow the issue runs on: the one its project binds,
-// else the workspace's requirement flow by name. The platform's Default board
-// is never a requirement flow.
+// pickWorkflow resolves the flow the issue runs on from the workspace's
+// workflow config: the one its project binds, else the first non-default
+// workflow with steps. The platform's Default board is never a requirement
+// flow.
 func pickWorkflow(workflows []db.IssueWorkflow, project db.Project) db.IssueWorkflow {
-	var named *db.IssueWorkflow
-	for i := range workflows {
-		workflow := workflows[i]
+	var fallback db.IssueWorkflow
+	found := false
+	for _, workflow := range workflows {
 		if workflow.IsDefault {
 			continue
 		}
 		if project.WorkflowID.Valid && workflow.ID == project.WorkflowID {
 			return workflow
 		}
-		if named == nil && workflow.Name == linearWorkflowName {
-			named = &workflows[i]
+		if !found && len(workflow.Steps) > 0 {
+			fallback = workflow
+			found = true
 		}
 	}
-	if named != nil {
-		return *named
+	if found {
+		return fallback
 	}
 	return db.IssueWorkflow{}
 }

@@ -4,7 +4,6 @@ import type {
   IssueWorkflowHandler,
   SetWorkflowHandoffRequest,
 } from "@multica/core/types";
-import { UNIFIED_WORKFLOW_NAME } from "../model";
 import type {
   CollabSetup,
   FlowConfig,
@@ -19,18 +18,13 @@ import { withScopeGate } from "./scope";
 /**
  * The requirement flow as Multica data.
  *
- * The flow is the pipeline workflow the server seeds (`linearflow`): a
- * persisted set of columns, each with its own handler, alternating an agent
- * station and a person stage. This
- * module only translates that workflow into the page's chain and reports what
- * the workspace is missing; it never invents a step, a handler or a leader,
- * and it never writes a workflow of its own.
+ * The flow is a workspace workflow from the config (the server seeds one
+ * through `linearflow`): a persisted set of columns, each with its own handler,
+ * alternating an agent station and a person stage. This module only translates
+ * that workflow into the page's chain and reports what the workspace is
+ * missing; it never invents a step, a handler or a leader, and it never writes
+ * a workflow of its own.
  */
-
-/** Whether this workflow is the seeded requirement pipeline, by the name a person sees. */
-function isRequirementWorkflow(workflow: Pick<IssueWorkflow, "name">): boolean {
-  return workflow.name.trim() === UNIFIED_WORKFLOW_NAME;
-}
 
 /**
  * Status keys of the v1.1 eight-column unified pipeline. Backlog is its fixed
@@ -53,12 +47,11 @@ function isStageKey(key: string): boolean {
 }
 
 /**
- * The workflow the issue's project actually runs: the one its project binds,
- * else the workspace's unified workflow by name, else null. A project
- * binds a workflow under any name, so the binding wins over the name. Default
- * is never used: it is the platform's parking/closing board, not this page's
- * pipeline, and an explicitly bound Default is treated as "no requirement
- * flow" so the page can say the workspace was never seeded.
+ * The workflow the issue's project actually runs, read from the workspace's
+ * workflow config: the one its project binds, else the workspace's custom
+ * workflow in config order. A project binding more than one workflow is
+ * ambiguous and resolves to null. Default is never used: it is the platform's
+ * parking/closing board, not this page's pipeline.
  */
 export function findCollabWorkflow(
   workflows: readonly IssueWorkflow[],
@@ -67,14 +60,10 @@ export function findCollabWorkflow(
   const own = workflows.filter((workflow) => !workflow.is_default);
   if (projectId) {
     const bound = own.filter((workflow) => workflow.project_ids.includes(projectId));
-    const namedBound = bound.filter(isRequirementWorkflow);
-    if (namedBound.length > 0) return namedBound[0]!;
-    // One binding is the project's flow whatever it is called; several without
-    // a known name is ambiguous, and the page says it has no flow to draw.
     if (bound.length === 1) return bound[0]!;
+    if (bound.length > 1) return null;
   }
-  const named = own.filter(isRequirementWorkflow);
-  return named.length > 0 ? named[0]! : null;
+  return own[0] ?? null;
 }
 
 /** A workflow handler as the workbench's handler reference; unconfigured is null. */

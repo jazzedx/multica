@@ -150,7 +150,7 @@ describe("fixed seven-stage view", () => {
     ]);
   });
 
-  it("把真实统一研发流水线 8 阶段显式映射为 7 个可见阶段", () => {
+  it("把真实 8 阶段流水线显式映射为 7 个可见阶段", () => {
     const mapping = viewStepIds(unifiedConfig());
     expect(mapping).toEqual({
       analysis: ["stage_1"],

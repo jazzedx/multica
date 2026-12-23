@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import type { IssueWorkflow, IssueWorkflowStep } from "@multica/core/types";
-import { LINEAR_WORKFLOW_NAME, UNIFIED_WORKFLOW_NAME } from "../model";
 import type { WorkbenchDirectory } from "./workbench-types";
 import {
   collabSetupFromWorkflow,
@@ -43,7 +42,7 @@ function workflow(over: Partial<IssueWorkflow> = {}): IssueWorkflow {
   return {
     id: "wf-1",
     workspace_id: "ws-1",
-    name: UNIFIED_WORKFLOW_NAME,
+    name: "需求流程",
     description: "",
     is_default: false,
     owner_id: "user-1",
@@ -90,12 +89,18 @@ function directory(over: Partial<WorkbenchDirectory> = {}): WorkbenchDirectory {
 }
 
 describe("findCollabWorkflow", () => {
-  it("优先项目绑定的工作流，其次工作区自己的线性研发流水线", () => {
+  it("优先项目绑定的工作流，其次工作区配置的自定义工作流", () => {
     const own = workflow();
     const bound = workflow({ id: "wf-2", project_ids: ["project-1"] });
     expect(findCollabWorkflow([own, bound], "project-1")).toBe(bound);
     expect(findCollabWorkflow([own, bound], "project-2")).toBe(own);
     expect(findCollabWorkflow([own], null)).toBe(own);
+  });
+
+  it("工作区只有一条自定义工作流时按配置读取，不依赖名称", () => {
+    const custom = workflow({ id: "wf-custom", name: "别的流程" });
+    expect(findCollabWorkflow([custom], null)).toBe(custom);
+    expect(findCollabWorkflow([custom], "project-unbound")).toBe(custom);
   });
 
   it("项目绑定的流程叫什么名字都用它", () => {
@@ -104,16 +109,23 @@ describe("findCollabWorkflow", () => {
     expect(findCollabWorkflow([own, renamed], "project-1")).toBe(renamed);
   });
 
-  it("项目绑定了多个非默认流程且没有已知名字时返回 null，页面如实说明", () => {
+  it("项目绑定了多个非默认流程时返回 null，页面如实说明", () => {
     const first = workflow({ id: "wf-1", name: "流程 A", project_ids: ["project-1"] });
     const second = workflow({ id: "wf-2", name: "流程 B", project_ids: ["project-1"] });
     expect(findCollabWorkflow([first, second], "project-1")).toBeNull();
   });
 
-  it("没有线性研发流水线时返回 null，不回退到 Default", () => {
+  it("没有自定义工作流时返回 null，不回退到 Default", () => {
     const other = workflow({ id: "wf-default", name: "Default", is_default: true });
     expect(findCollabWorkflow([other], null)).toBeNull();
+    expect(findCollabWorkflow([other], "project-1")).toBeNull();
     expect(findCollabWorkflow([], "project-1")).toBeNull();
+  });
+
+  it("多条自定义工作流且项目未绑定时取配置顺序的第一条", () => {
+    const first = workflow({ id: "wf-first", name: "流程 A" });
+    const second = workflow({ id: "wf-second", name: "流程 B" });
+    expect(findCollabWorkflow([first, second], "project-2")).toBe(first);
   });
 });
 
@@ -402,7 +414,7 @@ describe("unified eight-stage workflow", () => {
     });
   }
 
-  it("以线性研发流水线名称作为工作区兜底流程", () => {
+  it("以工作区配置的自定义流水线作为兜底流程", () => {
     const unified = eightStageWorkflow();
     expect(findCollabWorkflow([unified], null)).toBe(unified);
   });
@@ -516,7 +528,7 @@ describe("linear six-stage workflow", () => {
 
   function linearWorkflow(): IssueWorkflow {
     return workflow({
-      name: LINEAR_WORKFLOW_NAME,
+      name: "线性研发流水线",
       project_ids: ["project-linear"],
       steps: [
         step("todo", { type: "none" }),
@@ -531,7 +543,7 @@ describe("linear six-stage workflow", () => {
     });
   }
 
-  it("项目绑定的线性研发流水线优先，其次用工作区的线性研发流水线兜底", () => {
+  it("项目绑定的自定义流水线优先，其次用工作区配置的流水线兜底", () => {
     const linear = linearWorkflow();
     expect(findCollabWorkflow([linear], "project-linear")).toBe(linear);
     expect(findCollabWorkflow([linear], null)).toBe(linear);

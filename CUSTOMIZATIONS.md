@@ -188,10 +188,10 @@ Seams in upstream files:
 Rules of thumb, unchanged: customization logic stays in the custom packages;
 these seams stay additive. The requirement vocabulary (`需求`, `来源:*`,
 `需求池`, the property names) is defined once in `requirementmgmt` and mirrored
-in `packages/custom-requirements/model.ts`. The pipeline workflow's name is
-defined once in `linearflow` as `WorkflowName` and mirrored in
-`packages/custom-requirements/model.ts` as `UNIFIED_WORKFLOW_NAME` — change both
-sides together.
+in `packages/custom-requirements/model.ts`. The requirement workbench and start
+page read the flow from the workspace's workflow config: the issue's project
+binding wins, else the first non-default custom workflow; no workflow name is
+hardcoded.
 
 ### Project-bound pipeline launch (MULT-41)
 
@@ -418,7 +418,8 @@ The nine-station pipeline is retired and its package, declaration, tests,
 `server/cmd/backfill_station_flow` command, team pack in `agent-pipeline/` and
 PRD in `docs/flow.md` are deleted. New workspaces seed only the unified
 pipeline (CUST-17); no legacy name, status key or backfill compatibility is
-kept, and the workbench backend falls back to `线性研发流水线`.
+kept, and the workbench backend falls back to the workspace's first non-default
+workflow with steps.
 
 
 ## server/internal/custom/devpipeline retired (CUST-8, five-stage AI R&D pipeline)
@@ -1244,17 +1245,24 @@ declaration's initial/next/back routing is remapped onto the resolved keys
 
 New workspaces seed it inside the creation transaction (after the requirement
 defaults); existing workspaces get it through `go run ./cmd/backfill_linear_pipeline`
-(idempotent: existing workflows, projects, agents, statuses are kept). On the
+(idempotent: existing workflows, projects, agents, statuses are kept). The
+backfill upgrades a legacy-six-stage `线性研发流水线` workflow in place when it
+lacks current stage keys (same workflow id and project binding), binds an
+unbound active project titled `线性研发流水线` to the workflow, and — because
+`RestoreArchivedStatuses` is set — reactivates archived statuses that still own
+the pipeline's keys (`flow_design`, `flow_design_review`, `stage_4`, …) under
+the declared name, description, category and color. On the
 issue page, `LinearFlowBar` shows the current stage and offers the confirm/skip
-move when the issue's project is bound to `线性研发流水线`.
+move when the issue's project is bound to a non-default workflow.
 
 | File | Change | Risk |
 | --- | --- | --- |
-| `server/internal/custom/linearflow/{seed,backfill,command}.go` | New custom package: declaration (`ReuseNamedStatuses`), `Ensure`, per-workspace backfill, `RunBackfillCommand` | Low. Own custom package; seeds only missing rows and validates before writing. |
+| `server/internal/custom/linearflow/{seed,backfill,command}.go` | New custom package: declaration (`ReuseNamedStatuses`, `RestoreArchivedStatuses`), `Ensure`, `Upgrade` (rewrite legacy stage set in place), per-workspace backfill with archived-status restore, `RunBackfillCommand` | Low. Own custom package; seeds only missing rows and validates before writing. |
 | `server/cmd/backfill_linear_pipeline/main.go` | New command entry over `linearflow.RunBackfillCommand` | Low. Own command; nothing upstream imports it. |
-| `server/internal/custom/pipeline/declaration.go` | `ExecutorNone` constant; `Column.ConfirmBeforeAdvance` / `Skippable` fields; `Declaration.ReuseNamedStatuses` | Low. Additive fields on the custom pipeline declaration. |
+| `Dockerfile` | Add `./cmd/backfill_linear_pipeline` to the Go build list and copy the binary into the runtime image | Low. Build list/COPY lines only; re-apply on merges touching the Dockerfile binary list. |
+| `server/internal/custom/pipeline/declaration.go` | `ExecutorNone` constant; `Column.ConfirmBeforeAdvance` / `Skippable` fields; `Declaration.ReuseNamedStatuses` / `RestoreArchivedStatuses` | Low. Additive fields on the custom pipeline declaration. |
 | `server/internal/custom/pipeline/validate.go` | Accept `ExecutorNone`; reject confirmation on non-agent/squad columns and skippable terminal columns | Low. Only tightens validation for declarations that set the new flags. |
-| `server/internal/custom/pipeline/seed.go` | `StoredStep`/`encodeSteps` carry `confirm_before_advance` and `skippable`; `resolveHandler` maps `ExecutorNone` to handler `none`; `ensureStatuses` returns resolved keys, and `ensureWorkflow`/`encodeSteps` remap initial, next and back routes when `ReuseNamedStatuses` matches an existing status by name | Low. Additive JSON fields; existing declarations encode as before; reuse path only runs for declarations that opt in. |
+| `server/internal/custom/pipeline/seed.go` | `StoredStep`/`encodeSteps` carry `confirm_before_advance` and `skippable`; `resolveHandler` maps `ExecutorNone` to handler `none`; `ensureStatuses` returns resolved keys, restores archived statuses on opt-in, and `ensureWorkflow`/`encodeSteps` remap initial, next and back routes when `ReuseNamedStatuses` matches an existing status by name; `Upgrade` rewrites an older workflow in place; `ensureProject` binds an unbound same-title project | Low. Additive JSON fields; existing declarations encode as before; reuse/restore/upgrade paths only run for declarations that opt in. |
 | `server/internal/issueworkflow/issueworkflow.go` | Additive optional `Step`/`storedStep` fields (`confirm_before_advance`, `skippable`), decode/encode round-trip, `NormalizeHandoff` clears confirmation off agent/squad columns, `Validate`/`ValidateHandoff` reject confirmation on non-agent columns and skippable terminal statuses; legacy step-command briefs tell a confirm stage to hold the issue | **Medium.** Touches upstream workflow engine structs and validation; edits are additive and JSON round-trip is covered by `TestEncodeStepsRoundTripsStageFlags`. Re-apply on merges touching `issueworkflow`. |
 | `server/internal/issueworkflow/statusmap.go` | Status map entries note confirmation/skip; current confirm stage adds a "do not move the issue" instruction | Low. Additive brief lines only for steps carrying the new flags. |
 | `server/internal/handler/issue_workflow.go` | New optional `confirm_before_advance` / `skippable` payload/input fields mapped in `stepToPayload`, `payloadToStep`, `resolveStepInputs` | Low. Additive fields; omitted fields stay false. |
@@ -1265,11 +1273,10 @@ move when the issue's project is bound to `线性研发流水线`.
 | `packages/views/workflows/handoff-form.tsx` | Editor checkboxes for confirmation/skip, `savedHandoff`/`sameStep`/save payload/brief preview pass the flags through | Low. Additive editing controls; existing handoffs without flags behave as before. |
 | `packages/views/workflows/workflow-editor-page.tsx` | Draft `Handoff` type, `draftFrom`, `hasHandoff` and full-save payload carry the flags | Low. Additive field passthrough. |
 | `packages/views/locales/*/issues.json` (all 9 locales) | `workflows.handoff.{confirm_before_advance,confirm_before_advance_hint,skippable,skippable_hint}` copy | Low. Additive i18n keys. |
-| `packages/custom-requirements/model.ts` | `LINEAR_WORKFLOW_NAME` constant | Low. Own custom package. |
-| `packages/custom-requirements/collab/workflow.ts` | Treat `flow_*` stage keys like legacy `stage_*` keys so person-handled pipeline stages render as stage cards; the linear workflow is the workspace fallback flow | Low. Own custom package; Default is never used as a fallback. |
+| `packages/custom-requirements/collab/workflow.ts` | Treat `flow_*` stage keys like legacy `stage_*` keys so person-handled pipeline stages render as stage cards; the workspace's first non-default workflow is the fallback flow | Low. Own custom package; Default is never used as a fallback. |
 | `packages/custom-requirements/linear-flow/{model,model.test,linear-flow-panel,copy,index}.ts(x)` | New custom files: stage plan model, confirm/skip bar with Chinese copy constants, tests | Low. Own custom package. |
 | `packages/custom-requirements/package.json` | Export `./linear-flow` | Low. Registry line. |
-| `apps/web/app/[workspaceSlug]/(dashboard)/issues/[id]/page.tsx` | Mount `<LinearFlowBar issueId={id} />` next to `RequirementCoveragePanel` | Low. Thin mount point; the bar renders nothing outside the linear workflow. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/issues/[id]/page.tsx` | Mount `<LinearFlowBar issueId={id} />` next to `RequirementCoveragePanel` | Low. Thin mount point; the bar renders nothing outside a custom workflow. |
 
 ## 工作流无 `todo` 时的起始状态兜底（自定义流水线）
 

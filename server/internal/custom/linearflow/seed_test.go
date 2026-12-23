@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -22,11 +23,12 @@ func newUUID() pgtype.UUID {
 // the rows Ensure reads and writes and enforces the uniqueness rules seeding
 // can trip over.
 type fakeStore struct {
-	statuses  []db.IssueStatus
-	agents    []db.Agent
-	squads    []db.Squad
-	workflows []db.IssueWorkflow
-	projects  []db.Project
+	statuses        []db.IssueStatus
+	agents          []db.Agent
+	squads          []db.Squad
+	workflows       []db.IssueWorkflow
+	projects        []db.Project
+	workflowUpdates int
 }
 
 func (f *fakeStore) LockIssueStatusCatalog(context.Context, pgtype.UUID) error { return nil }
@@ -122,6 +124,48 @@ func (f *fakeStore) CreateIssueWorkflow(_ context.Context, arg db.CreateIssueWor
 
 func (f *fakeStore) ListProjects(context.Context, db.ListProjectsParams) ([]db.Project, error) {
 	return append([]db.Project{}, f.projects...), nil
+}
+
+func (f *fakeStore) SetProjectWorkflow(_ context.Context, arg db.SetProjectWorkflowParams) (db.Project, error) {
+	for i, row := range f.projects {
+		if row.ID == arg.ID && row.WorkspaceID == arg.WorkspaceID {
+			f.projects[i].WorkflowID = arg.WorkflowID
+			return f.projects[i], nil
+		}
+	}
+	return db.Project{}, errors.New("project not found")
+}
+
+func (f *fakeStore) UpdateIssueWorkflow(_ context.Context, arg db.UpdateIssueWorkflowParams) (db.IssueWorkflow, error) {
+	for i, row := range f.workflows {
+		if row.ID != arg.ID || row.WorkspaceID != arg.WorkspaceID {
+			continue
+		}
+		row.Name = arg.Name
+		row.Description = arg.Description
+		row.InitialStatusKey = arg.InitialStatusKey
+		row.Steps = arg.Steps
+		f.workflows[i] = row
+		f.workflowUpdates++
+		return row, nil
+	}
+	return db.IssueWorkflow{}, errors.New("workflow not found")
+}
+
+func (f *fakeStore) RestoreIssueStatusEntry(_ context.Context, arg pipeline.RestoreIssueStatusParams) error {
+	for i, row := range f.statuses {
+		if row.ID != arg.ID || !row.ArchivedAt.Valid {
+			continue
+		}
+		row.Name = arg.Name
+		row.Description = arg.Description
+		row.Category = arg.Category
+		row.Color = arg.Color
+		row.ArchivedAt = pgtype.Timestamptz{}
+		f.statuses[i] = row
+		return nil
+	}
+	return errors.New("archived status not found")
 }
 
 func (f *fakeStore) CreateProject(_ context.Context, arg db.CreateProjectParams) (db.Project, error) {
@@ -287,5 +331,153 @@ func TestEnsureSeedsLinearPipelineAndIsIdempotent(t *testing.T) {
 	if len(store.workflows) != 1 || len(store.projects) != 1 || len(store.agents) != 5 || len(store.statuses) != 11 {
 		t.Fatalf("second Ensure wrote rows: statuses=%d agents=%d workflows=%d projects=%d",
 			len(store.statuses), len(store.agents), len(store.workflows), len(store.projects))
+	}
+}
+
+func TestUpgradeRewritesLegacyLinearWorkflow(t *testing.T) {
+	store := &fakeStore{}
+	workspaceID, ownerID := newUUID(), newUUID()
+	if err := Ensure(context.Background(), store, workspaceID, ownerID); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+	workflowID := store.workflows[0].ID
+	projectID := store.projects[0].ID
+	legacySteps := []byte(`[
+		{"status_key":"todo","handler":{"type":"none","id":""},"instructions":"旧待办","next_status_key":"flow_design"},
+		{"status_key":"flow_design","handler":{"type":"agent","id":"old"},"instructions":"旧方案设计","next_status_key":"flow_dev"},
+		{"status_key":"flow_dev","handler":{"type":"agent","id":"old"},"instructions":"旧开发","next_status_key":"stage_4"},
+		{"status_key":"stage_4","handler":{"type":"agent","id":"old"},"instructions":"旧业务测试","next_status_key":"flow_review"},
+		{"status_key":"flow_review","handler":{"type":"member","id":"old"},"instructions":"旧审核","next_status_key":"flow_merge"},
+		{"status_key":"flow_merge","handler":{"type":"agent","id":"old"},"instructions":"旧代码合并","next_status_key":"done"},
+		{"status_key":"done","handler":{"type":"none","id":""},"instructions":"旧完成"},
+		{"status_key":"cancelled","handler":{"type":"none","id":""},"instructions":"旧取消"}
+	]`)
+	store.workflows[0].Description = "待办→方案设计→开发→业务测试→审核→代码合并的六阶段线性研发流水线：智能体执行、每步人工确认、可跳过指定环节"
+	store.workflows[0].Steps = legacySteps
+
+	if err := Upgrade(context.Background(), store, workspaceID, ownerID); err != nil {
+		t.Fatalf("Upgrade: %v", err)
+	}
+
+	if store.workflowUpdates != 1 {
+		t.Fatalf("workflow updates = %d, want 1", store.workflowUpdates)
+	}
+	workflow := store.workflows[0]
+	if workflow.ID != workflowID || workflow.Description != WorkflowDescription {
+		t.Fatalf("workflow = %+v, want the same id with the current description", workflow)
+	}
+	if len(store.workflows) != 1 || len(store.projects) != 1 || store.projects[0].ID != projectID || store.projects[0].WorkflowID != workflowID {
+		t.Fatalf("upgrade changed workflow or project rows: workflows=%d projects=%+v", len(store.workflows), store.projects)
+	}
+	if len(store.agents) != 5 || len(store.statuses) != len(stageColumns) {
+		t.Fatalf("upgrade wrote rows: statuses=%d agents=%d", len(store.statuses), len(store.agents))
+	}
+	steps, err := issueworkflow.DecodeSteps(workflow.Steps)
+	if err != nil {
+		t.Fatalf("upgraded steps do not decode: %v", err)
+	}
+	if len(steps) != len(stageColumns) {
+		t.Fatalf("upgraded workflow holds %d steps, want %d", len(steps), len(stageColumns))
+	}
+	byKey := map[string]issueworkflow.Step{}
+	for _, step := range steps {
+		byKey[step.StatusKey] = step
+	}
+	for _, key := range []string{DesignReviewStatusKey, SelfReviewStatusKey, TestStatusKey, BlockedStatusKey} {
+		if _, ok := byKey[key]; !ok {
+			t.Errorf("upgraded workflow is missing stage %q", key)
+		}
+	}
+	if got := byKey[DesignReviewStatusKey]; got.Handler.Type != issueworkflow.HandlerMember || got.NextStatusKey != DevStatusKey || got.BackStatusKey != DesignStatusKey {
+		t.Errorf("方案确认 step = %+v", got)
+	}
+	if got := byKey[DesignStatusKey]; got.NextStatusKey != DesignReviewStatusKey || !got.ConfirmBeforeAdvance || !got.Skippable {
+		t.Errorf("方案设计 step = %+v", got)
+	}
+	if got := byKey[SelfReviewStatusKey]; got.NextStatusKey != TestStatusKey || got.BackStatusKey != DevStatusKey || !got.ConfirmBeforeAdvance {
+		t.Errorf("AI 代码自审 step = %+v", got)
+	}
+	if got := byKey[BlockedStatusKey]; got.Handler.Type != issueworkflow.HandlerMember || got.NextStatusKey != DevStatusKey || got.BackStatusKey != DesignStatusKey {
+		t.Errorf("阻塞/需介入 step = %+v", got)
+	}
+
+	// A current workflow, even after a member edit, is not rewritten again.
+	var raw []pipeline.StoredStep
+	if err := json.Unmarshal(workflow.Steps, &raw); err != nil {
+		t.Fatalf("decode raw steps: %v", err)
+	}
+	raw[0].Instructions = "成员手改"
+	edited, err := json.Marshal(raw)
+	if err != nil {
+		t.Fatalf("encode edited steps: %v", err)
+	}
+	store.workflows[0].Steps = edited
+	if err := Upgrade(context.Background(), store, workspaceID, ownerID); err != nil {
+		t.Fatalf("second Upgrade: %v", err)
+	}
+	if store.workflowUpdates != 1 || string(store.workflows[0].Steps) != string(edited) {
+		t.Fatalf("current workflow was rewritten: updates=%d", store.workflowUpdates)
+	}
+}
+
+func TestUpgradeRestoresArchivedLinearStatuses(t *testing.T) {
+	store := &fakeStore{}
+	for _, item := range []struct{ key, name string }{
+		{DesignStatusKey, "方案设计"},
+		{DesignReviewStatusKey, "方案设计确认"},
+		{ReviewStatusKey, "审核"},
+		{MergeStatusKey, "代码合并"},
+		{TestStatusKey, "业务测试"},
+	} {
+		store.statuses = append(store.statuses, db.IssueStatus{
+			ID:         newUUID(),
+			Key:        item.key,
+			Name:       item.name,
+			Category:   categoryStarted,
+			Color:      "#000000",
+			ArchivedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
+		})
+	}
+
+	workspaceID, ownerID := newUUID(), newUUID()
+	if err := Upgrade(context.Background(), store, workspaceID, ownerID); err != nil {
+		t.Fatalf("Upgrade: %v", err)
+	}
+
+	if len(store.workflows) != 1 || len(store.projects) != 1 {
+		t.Fatalf("Upgrade seeded workflows=%d projects=%d, want 1 each", len(store.workflows), len(store.projects))
+	}
+	decl := declaration()
+	wantNames := make(map[string]string, len(decl.Columns))
+	wantDescriptions := make(map[string]string, len(decl.Columns))
+	for _, column := range decl.Columns {
+		wantNames[column.Key] = column.Name
+		wantDescriptions[column.Key] = column.Description
+	}
+	statuses := make(map[string]db.IssueStatus, len(store.statuses))
+	for _, status := range store.statuses {
+		statuses[status.Key] = status
+	}
+	for _, key := range []string{DesignStatusKey, DesignReviewStatusKey, ReviewStatusKey, MergeStatusKey, TestStatusKey} {
+		status, ok := statuses[key]
+		if !ok {
+			t.Fatalf("status %q is missing after Upgrade", key)
+		}
+		if status.ArchivedAt.Valid {
+			t.Errorf("status %q is still archived", key)
+		}
+		if status.Name != wantNames[key] || status.Description != wantDescriptions[key] {
+			t.Errorf("status %q = %q / %q, want %q / %q", key, status.Name, status.Description, wantNames[key], wantDescriptions[key])
+		}
+	}
+	if len(store.statuses) != len(decl.Columns) {
+		t.Fatalf("catalog holds %d statuses, want %d", len(store.statuses), len(decl.Columns))
+	}
+	steps, err := issueworkflow.DecodeSteps(store.workflows[0].Steps)
+	if err != nil {
+		t.Fatalf("seeded steps do not decode: %v", err)
+	}
+	if len(steps) != len(stageColumns) {
+		t.Fatalf("seeded workflow holds %d steps, want %d", len(steps), len(stageColumns))
 	}
 }

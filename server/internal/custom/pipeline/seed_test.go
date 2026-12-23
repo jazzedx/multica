@@ -32,6 +32,7 @@ type fakeStore struct {
 	workflows    []db.IssueWorkflow
 	projects     []db.Project
 	locks        int
+	workflowUpdates int
 	failOn       string
 }
 
@@ -209,6 +210,57 @@ func (f *fakeStore) ListProjects(_ context.Context, _ db.ListProjectsParams) ([]
 		return nil, err
 	}
 	return append([]db.Project{}, f.projects...), nil
+}
+
+func (f *fakeStore) SetProjectWorkflow(_ context.Context, arg db.SetProjectWorkflowParams) (db.Project, error) {
+	if err := f.fail("SetProjectWorkflow"); err != nil {
+		return db.Project{}, err
+	}
+	for i, row := range f.projects {
+		if row.ID == arg.ID && row.WorkspaceID == arg.WorkspaceID {
+			f.projects[i].WorkflowID = arg.WorkflowID
+			return f.projects[i], nil
+		}
+	}
+	return db.Project{}, errors.New("project not found")
+}
+
+func (f *fakeStore) UpdateIssueWorkflow(_ context.Context, arg db.UpdateIssueWorkflowParams) (db.IssueWorkflow, error) {
+	if err := f.fail("UpdateIssueWorkflow"); err != nil {
+		return db.IssueWorkflow{}, err
+	}
+	for i, row := range f.workflows {
+		if row.ID != arg.ID || row.WorkspaceID != arg.WorkspaceID {
+			continue
+		}
+		row.Name = arg.Name
+		row.Description = arg.Description
+		row.InitialStatusKey = arg.InitialStatusKey
+		row.Steps = arg.Steps
+		f.workflows[i] = row
+		f.workflowUpdates++
+		return row, nil
+	}
+	return db.IssueWorkflow{}, errors.New("workflow not found")
+}
+
+func (f *fakeStore) RestoreIssueStatusEntry(_ context.Context, arg RestoreIssueStatusParams) error {
+	if err := f.fail("RestoreIssueStatusEntry"); err != nil {
+		return err
+	}
+	for i, row := range f.statuses {
+		if row.ID != arg.ID || !row.ArchivedAt.Valid {
+			continue
+		}
+		row.Name = arg.Name
+		row.Description = arg.Description
+		row.Category = arg.Category
+		row.Color = arg.Color
+		row.ArchivedAt = pgtype.Timestamptz{}
+		f.statuses[i] = row
+		return nil
+	}
+	return errors.New("archived status not found")
 }
 
 func (f *fakeStore) CreateProject(_ context.Context, arg db.CreateProjectParams) (db.Project, error) {
@@ -567,5 +619,100 @@ func TestEnsureFailsOnAStoreError(t *testing.T) {
 				t.Fatalf("Ensure returned %v, want the store error", err)
 			}
 		})
+	}
+}
+
+func TestEnsureRestoresAnArchivedStatusWhenOptedIn(t *testing.T) {
+	archived := db.IssueStatus{
+		ID:          newUUID(),
+		Key:         "gate_1",
+		Name:        "旧确认",
+		Category:    "started",
+		Description: "旧说明",
+		Color:       "#000000",
+		ArchivedAt:  pgtype.Timestamptz{Time: time.Now(), Valid: true},
+	}
+	store := &fakeStore{statuses: []db.IssueStatus{archived}}
+	decl := validDeclaration()
+	decl.RestoreArchivedStatuses = true
+
+	seed(t, store, decl)
+
+	if len(store.statuses) != 3 {
+		t.Fatalf("seeded catalog holds %d statuses, want 3", len(store.statuses))
+	}
+	got := store.statuses[0]
+	if got.ID != archived.ID || got.ArchivedAt.Valid || got.Name != "G1 确认" || got.Description != "人工确认" || got.Category != "started" || got.Color != "#6b7280" {
+		t.Fatalf("archived status was not restored from the declaration: %+v", got)
+	}
+	if steps := decodeSteps(t, store.workflows[0].Steps); steps[1].StatusKey != "gate_1" {
+		t.Fatalf("gate column = %+v, want gate_1", steps[1])
+	}
+}
+
+func TestUpgradeRewritesAnOlderWorkflowInPlace(t *testing.T) {
+	store := &fakeStore{}
+	decl := validDeclaration()
+	workspaceID, ownerID := seed(t, store, decl)
+	originalID := store.workflows[0].ID
+	projectID := store.projects[0].ID
+	oldSteps := []byte(`[{"status_key":"stage_1","handler":{"type":"agent","id":""},"instructions":"旧步骤"}]`)
+	store.workflows[0].Description = "旧描述"
+	store.workflows[0].Steps = oldSteps
+
+	var expected []string
+	err := Upgrade(context.Background(), store, workspaceID, ownerID, decl, func(workflow db.IssueWorkflow, keys []string) bool {
+		if workflow.ID != originalID {
+			t.Errorf("workflow id = %s, want %s", UUIDText(workflow.ID), UUIDText(originalID))
+		}
+		expected = keys
+		return true
+	})
+	if err != nil {
+		t.Fatalf("Upgrade: %v", err)
+	}
+	if len(expected) != 3 || expected[0] != "stage_1" || expected[1] != "gate_1" || expected[2] != "stage_2" {
+		t.Fatalf("expected keys = %v, want the declaration's three resolved keys", expected)
+	}
+	workflow := store.workflows[0]
+	if workflow.ID != originalID || workflow.Description != decl.WorkflowDescription {
+		t.Fatalf("workflow was replaced instead of rewritten: %+v", workflow)
+	}
+	if store.workflowUpdates != 1 {
+		t.Fatalf("workflow updates = %d, want 1", store.workflowUpdates)
+	}
+	steps := decodeSteps(t, workflow.Steps)
+	if len(steps) != 3 || steps[0].Instructions != "产出草稿并交付" || steps[2].StatusKey != "stage_2" {
+		t.Fatalf("rewritten steps = %+v", steps)
+	}
+	if len(store.workflows) != 1 || len(store.projects) != 1 || store.projects[0].ID != projectID || store.projects[0].WorkflowID != originalID {
+		t.Fatalf("upgrade changed workflow or project rows: workflows=%d projects=%+v", len(store.workflows), store.projects)
+	}
+
+	// A predicate that finds the workflow current leaves it untouched, edits included.
+	edited := []byte(`[{"status_key":"stage_1","handler":{"type":"none","id":""},"instructions":"成员手改"}]`)
+	store.workflows[0].Steps = edited
+	if err := Upgrade(context.Background(), store, workspaceID, ownerID, decl, func(db.IssueWorkflow, []string) bool {
+		return false
+	}); err != nil {
+		t.Fatalf("second Upgrade: %v", err)
+	}
+	if store.workflowUpdates != 1 || string(store.workflows[0].Steps) != string(edited) {
+		t.Fatalf("current workflow was rewritten: updates=%d steps=%s", store.workflowUpdates, store.workflows[0].Steps)
+	}
+}
+
+func TestEnsureBindsAnUnboundProjectOfTheSeededTitle(t *testing.T) {
+	store := &fakeStore{}
+	workspaceID, ownerID := seed(t, store, validDeclaration())
+	workflowID := store.workflows[0].ID
+	store.projects[0].WorkflowID = pgtype.UUID{}
+
+	if err := Ensure(context.Background(), store, workspaceID, ownerID, validDeclaration()); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+
+	if len(store.projects) != 1 || store.projects[0].WorkflowID != workflowID {
+		t.Fatalf("unbound project was not bound to the seeded workflow: %+v", store.projects)
 	}
 }

@@ -1,6 +1,5 @@
 import { workflowNextStatus } from "@multica/core/issue-workflows";
 import type { IssueWorkflow, IssueWorkflowStep } from "@multica/core/types";
-import { LINEAR_WORKFLOW_NAME } from "../model";
 
 /**
  * The six-stage linear pipeline on the issue page. The stage bar reads the
@@ -49,9 +48,8 @@ function isTerminal(categoryOf: CategoryOf | undefined, key: string): boolean {
 }
 
 /**
- * The linear workflow bound to `projectId`, or null. A project binds a
- * workflow by id through `project_ids`, so the binding wins over the name; a
- * Default workflow is never a pipeline.
+ * The non-default workflow bound to `projectId`, read from the workflow
+ * config, or null. A Default workflow is never a pipeline.
  */
 export function findLinearWorkflow(
   workflows: readonly IssueWorkflow[],
@@ -60,10 +58,7 @@ export function findLinearWorkflow(
   if (!projectId) return null;
   return (
     workflows.find(
-      (workflow) =>
-        !workflow.is_default &&
-        workflow.name.trim() === LINEAR_WORKFLOW_NAME &&
-        workflow.project_ids.includes(projectId),
+      (workflow) => !workflow.is_default && workflow.project_ids.includes(projectId),
     ) ?? null
   );
 }

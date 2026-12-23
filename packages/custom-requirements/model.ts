@@ -41,23 +41,6 @@ export const DEFAULT_START_PHASE: Readonly<Record<RequirementType, RequirementSt
 /** MULT-92: the fixed heading a requirement body keeps its provenance under. */
 export const SOURCE_TRACE_HEADING = "## 来源追溯";
 
-/**
- * The pipeline workflow `server/internal/custom/linearflow` seeds
- * (`linearflow.WorkflowName`). The workbench finds the requirement flow by
- * this name when a project binds no workflow of its own. Change both sides
- * together.
- */
-export const UNIFIED_WORKFLOW_NAME = "线性研发流水线";
-
-/**
- * The six-stage linear workflow `server/internal/custom/linearflow` seeds
- * (`linearflow.WorkflowName`): 待办→方案设计→开发→业务测试→审核→代码合并, with
- * per-stage confirmation and skippable stages. The workbench recognises it by
- * this name and the issue page's stage bar reads its flags. Change both sides
- * together.
- */
-export const LINEAR_WORKFLOW_NAME = "线性研发流水线";
-
 export const REQUIREMENT_SOURCES = ["客户", "内部", "用户反馈", "工单", "其他"] as const;
 export type RequirementSource = (typeof REQUIREMENT_SOURCES)[number];
 

@@ -12,6 +12,7 @@ package linearflow
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -248,13 +249,14 @@ func declaration() pipeline.Declaration {
 		})
 	}
 	return pipeline.Declaration{
-		WorkflowName:        WorkflowName,
-		WorkflowDescription: WorkflowDescription,
-		ProjectTitle:        ProjectTitle,
-		ProjectDescription:  ProjectDescription,
-		InitialStatusKey:    InitialStatusKey,
-		ReuseNamedStatuses:  true,
-		Columns:             columns,
+		WorkflowName:            WorkflowName,
+		WorkflowDescription:     WorkflowDescription,
+		ProjectTitle:            ProjectTitle,
+		ProjectDescription:      ProjectDescription,
+		InitialStatusKey:        InitialStatusKey,
+		ReuseNamedStatuses:      true,
+		RestoreArchivedStatuses: true,
+		Columns:                 columns,
 	}
 }
 
@@ -274,5 +276,31 @@ func Ensure(ctx context.Context, q pipeline.Store, workspaceID, ownerID pgtype.U
 	return pipeline.Ensure(ctx, q, workspaceID, ownerID, declaration())
 }
 
+// Upgrade seeds the linear pipeline and rewrites an existing linear workflow
+// that is still on an earlier stage set onto the current columns in place,
+// keeping the workflow id and project binding intact. A workflow that already
+// carries every current stage key is left as a member last edited it.
+func Upgrade(ctx context.Context, q pipeline.UpgradeStore, workspaceID, ownerID pgtype.UUID) error {
+	decl := declaration()
+	return pipeline.Upgrade(ctx, q, workspaceID, ownerID, decl, func(workflow db.IssueWorkflow, expectedKeys []string) bool {
+		var steps []pipeline.StoredStep
+		if err := json.Unmarshal(workflow.Steps, &steps); err != nil {
+			return false
+		}
+		present := make(map[string]bool, len(steps))
+		for _, step := range steps {
+			present[step.StatusKey] = true
+		}
+		for _, key := range expectedKeys {
+			if !present[key] {
+				return true
+			}
+		}
+		return false
+	})
+}
+
 // store is the slice of the generated query set seeding needs.
 var _ pipeline.Store = (*db.Queries)(nil)
+
+var _ pipeline.UpgradeStore = (*db.Queries)(nil)

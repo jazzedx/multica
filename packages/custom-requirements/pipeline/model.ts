@@ -5,7 +5,6 @@ import {
   POOL_FOLDER_TITLE,
   PRD_FOLDER_TITLE,
   RESEARCH_FOLDER_TITLE,
-  UNIFIED_WORKFLOW_NAME,
   type DocRef,
   type RequirementSource,
 } from "../model";
@@ -13,7 +12,7 @@ import {
 /**
  * What the start page needs to create one requirement: the research brief the
  * first station reads, and the issue that carries it. The flow itself is not
- * described here — it is the unified workflow the server seeds, and the
+ * described here — it is read from the workspace's workflow config, and the
  * workbench reads it from there.
  */
 
@@ -112,25 +111,27 @@ export interface StationTarget {
 }
 
 /**
- * Where a new requirement enters the unified pipeline: the seeded workflow
- * and a live project bound to it, with the workflow's first column as the
- * issue's starting status. Null when the workspace has no such workflow, when
- * no project binds it, or when it has no column to start in — an issue outside
- * a project bound to the workflow cannot use the pipeline's columns at all, so
- * the page says so instead of creating an issue the flow can never reach.
+ * Where a new requirement enters the workspace's pipeline, read from the
+ * workflow config: the first non-default workflow with a live project bound
+ * to it, using the workflow's first column as the issue's starting status.
+ * Null when the workspace has no such workflow and project, or when the
+ * workflow has no column to start in — an issue outside a project bound to
+ * the workflow cannot use its columns at all, so the page says so instead of
+ * creating an issue the flow can never reach.
  */
 export function stationTarget(
   workflows: readonly IssueWorkflow[],
   projects: readonly StationProjectRow[],
 ): StationTarget | null {
-  const workflow = workflows.find(
-    (candidate) => !candidate.is_default && candidate.name.trim() === UNIFIED_WORKFLOW_NAME,
-  );
-  if (!workflow) return null;
-  const project = projects.find(
-    (candidate) => !isProjectArchived(candidate) && candidate.workflow_id === workflow.id,
-  );
-  const initialStatus = workflowMiddleKeys(workflow)[0];
-  if (!project || !initialStatus) return null;
-  return { workflowId: workflow.id, projectId: project.id, initialStatus };
+  for (const workflow of workflows) {
+    if (workflow.is_default) continue;
+    const project = projects.find(
+      (candidate) => !isProjectArchived(candidate) && candidate.workflow_id === workflow.id,
+    );
+    if (!project) continue;
+    const initialStatus = workflowMiddleKeys(workflow)[0];
+    if (!initialStatus) continue;
+    return { workflowId: workflow.id, projectId: project.id, initialStatus };
+  }
+  return null;
 }

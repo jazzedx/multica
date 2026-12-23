@@ -5,10 +5,46 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/multica-ai/multica/server/internal/custom/pipeline"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
+
+// restoreArchivedStatusSQL reactivates an archived status row under its key.
+// The generated query set has no unarchive statement, so the backfill store
+// runs this one directly inside the workspace transaction.
+const restoreArchivedStatusSQL = `
+UPDATE issue_status SET
+    name = $1,
+    description = $2,
+    category = $3,
+    color = $4,
+    archived_at = NULL,
+    updated_at = now()
+WHERE id = $5::uuid
+  AND workspace_id = $6::uuid
+  AND archived_at IS NOT NULL`
+
+// backfillStore adds archived-status restore to the generated query set.
+type backfillStore struct {
+	*db.Queries
+	tx pgx.Tx
+}
+
+// RestoreIssueStatusEntry reactivates an archived status row.
+func (s backfillStore) RestoreIssueStatusEntry(ctx context.Context, arg pipeline.RestoreIssueStatusParams) error {
+	tag, err := s.tx.Exec(ctx, restoreArchivedStatusSQL,
+		arg.Name, arg.Description, arg.Category, arg.Color, arg.ID, arg.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return fmt.Errorf("archived status %s was not restored", pipeline.UUIDText(arg.ID))
+	}
+	return nil
+}
 
 // BackfillResult counts what one backfill pass did.
 type BackfillResult struct {
@@ -41,10 +77,11 @@ SELECT w.id,
  WHERE w.deletion_pending_at IS NULL
  ORDER BY w.id`
 
-// Backfill seeds the linear pipeline into every existing workspace. Each
-// workspace is handled in its own transaction, so one failure leaves the
-// workspaces before it committed and names the one that broke. Ensure leaves
-// what a workspace already has untouched, so a second pass writes nothing.
+// Backfill seeds or upgrades the linear pipeline in every existing workspace.
+// Each workspace is handled in its own transaction, so one failure leaves the
+// workspaces before it committed and names the one that broke. A workspace
+// that already has the current pipeline is left untouched, so a second pass
+// writes nothing.
 func Backfill(ctx context.Context, pool *pgxpool.Pool) (BackfillResult, error) {
 	targets, err := listTargets(ctx, pool)
 	if err != nil {
@@ -101,7 +138,7 @@ func seedWorkspace(ctx context.Context, pool *pgxpool.Pool, t target) error {
 	}
 	defer tx.Rollback(ctx)
 
-	if err := Ensure(ctx, db.New(tx), t.WorkspaceID, t.OwnerID); err != nil {
+	if err := Upgrade(ctx, backfillStore{Queries: db.New(tx), tx: tx}, t.WorkspaceID, t.OwnerID); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {

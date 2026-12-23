@@ -66,6 +66,50 @@ type Store interface {
 
 var _ Store = (*db.Queries)(nil)
 
+// ProjectWorkflowBinder is implemented by stores that can point an existing
+// project at a workflow.
+type ProjectWorkflowBinder interface {
+	SetProjectWorkflow(ctx context.Context, arg db.SetProjectWorkflowParams) (db.Project, error)
+}
+
+var _ ProjectWorkflowBinder = (*db.Queries)(nil)
+
+// UpgradeStore is the seeding store plus the workflow rewrite Upgrade needs.
+type UpgradeStore interface {
+	Store
+	UpdateIssueWorkflow(ctx context.Context, arg db.UpdateIssueWorkflowParams) (db.IssueWorkflow, error)
+}
+
+var _ UpgradeStore = (*db.Queries)(nil)
+
+// RestoreIssueStatusParams identifies an archived status row and the declared
+// fields to reactivate it with.
+type RestoreIssueStatusParams struct {
+	ID          pgtype.UUID
+	WorkspaceID pgtype.UUID
+	Name        string
+	Description string
+	Category    string
+	Color       string
+}
+
+// StatusRestorer is implemented by stores that can reactivate an archived
+// status row. The generated query set exposes no unarchive statement, so the
+// backfill store provides it; a declaration that sets
+// RestoreArchivedStatuses fails clearly when the store lacks it.
+type StatusRestorer interface {
+	RestoreIssueStatusEntry(ctx context.Context, arg RestoreIssueStatusParams) error
+}
+
+// seedResult is what one seeding pass resolved before returning: the status
+// keys, agents and squads it pointed the workflow at, plus the workflow row.
+type seedResult struct {
+	resolvedKeys map[string]string
+	agentIDs     map[string]pgtype.UUID
+	squadIDs     map[string]pgtype.UUID
+	workflow     db.IssueWorkflow
+}
+
 // Ensure seeds one declared pipeline into one workspace. ownerID is the member
 // every person-handled column is handed to: the workspace owner at creation
 // time, or the owner a backfill pass found.
@@ -76,29 +120,83 @@ var _ Store = (*db.Queries)(nil)
 // column, re-pointed a gate or dropped the project keeps that. A declaration
 // that fails Validate is rejected before the store is touched.
 func Ensure(ctx context.Context, q Store, workspaceID, ownerID pgtype.UUID, decl Declaration) error {
-	if err := Validate(decl); err != nil {
+	_, err := seedPipeline(ctx, q, workspaceID, ownerID, decl)
+	return err
+}
+
+// Upgrade seeds the declared pipeline and rewrites a workflow of the same name
+// in place when needsRewrite reports that it is still on an older column set.
+// The callback receives the status keys the declaration resolves to; a
+// workflow it declines is left exactly as a member last edited it. The
+// workflow id and every project binding stay intact, and a second pass over an
+// already-current workflow writes nothing.
+func Upgrade(
+	ctx context.Context,
+	q UpgradeStore,
+	workspaceID, ownerID pgtype.UUID,
+	decl Declaration,
+	needsRewrite func(workflow db.IssueWorkflow, expectedKeys []string) bool,
+) error {
+	seeded, err := seedPipeline(ctx, q, workspaceID, ownerID, decl)
+	if err != nil {
 		return err
 	}
+	expectedKeys := make([]string, 0, len(decl.Columns))
+	for _, column := range decl.Columns {
+		expectedKeys = append(expectedKeys, resolvedKey(seeded.resolvedKeys, column.Key))
+	}
+	if !needsRewrite(seeded.workflow, expectedKeys) {
+		return nil
+	}
+	steps, err := encodeSteps(ownerID, decl, seeded.resolvedKeys, seeded.agentIDs, seeded.squadIDs)
+	if err != nil {
+		return err
+	}
+	if _, err := q.UpdateIssueWorkflow(ctx, db.UpdateIssueWorkflowParams{
+		Name:             decl.WorkflowName,
+		Description:      decl.WorkflowDescription,
+		InitialStatusKey: resolvedKey(seeded.resolvedKeys, decl.InitialStatusKey),
+		Steps:            steps,
+		ID:               seeded.workflow.ID,
+		WorkspaceID:      workspaceID,
+	}); err != nil {
+		return fmt.Errorf("update workflow %q: %w", decl.WorkflowName, err)
+	}
+	return nil
+}
+
+func seedPipeline(ctx context.Context, q Store, workspaceID, ownerID pgtype.UUID, decl Declaration) (seedResult, error) {
+	if err := Validate(decl); err != nil {
+		return seedResult{}, err
+	}
 	if err := q.LockIssueStatusCatalog(ctx, workspaceID); err != nil {
-		return fmt.Errorf("lock issue status catalog: %w", err)
+		return seedResult{}, fmt.Errorf("lock issue status catalog: %w", err)
 	}
 	resolvedKeys, err := ensureStatuses(ctx, q, workspaceID, decl)
 	if err != nil {
-		return err
+		return seedResult{}, err
 	}
 	agentIDs, err := ensureAgents(ctx, q, workspaceID, ownerID, decl)
 	if err != nil {
-		return err
+		return seedResult{}, err
 	}
 	squadIDs, err := ensureSquads(ctx, q, workspaceID, ownerID, decl, agentIDs)
 	if err != nil {
-		return err
+		return seedResult{}, err
 	}
 	workflow, err := ensureWorkflow(ctx, q, workspaceID, ownerID, decl, resolvedKeys, agentIDs, squadIDs)
 	if err != nil {
-		return err
+		return seedResult{}, err
 	}
-	return ensureProject(ctx, q, workspaceID, ownerID, decl, workflow)
+	if err := ensureProject(ctx, q, workspaceID, ownerID, decl, workflow); err != nil {
+		return seedResult{}, err
+	}
+	return seedResult{
+		resolvedKeys: resolvedKeys,
+		agentIDs:     agentIDs,
+		squadIDs:     squadIDs,
+		workflow:     workflow,
+	}, nil
 }
 
 // sameName compares catalog names the way a member reads them, so a workspace
@@ -118,9 +216,10 @@ func sameName(a, b string) bool {
 // Skipping is only safe while the column's key ends up on an active status. An
 // archived row still owns its key and its name, so a workspace that archived
 // such a row would leave the workflow pointing at a key the board does not
-// have. The pass therefore decides everything before it writes anything: one
-// such column fails the whole pass, nothing is created, and the caller's
-// transaction rolls back what it had already written.
+// have. With RestoreArchivedStatuses such a row is reactivated under its key
+// with the declared fields; otherwise the pass decides everything before it
+// writes anything: one such column fails the whole pass, nothing is created,
+// and the caller's transaction rolls back what it had already written.
 func ensureStatuses(ctx context.Context, q Store, workspaceID pgtype.UUID, decl Declaration) (map[string]string, error) {
 	existing, err := q.ListIssueStatusEntries(ctx, db.ListIssueStatusEntriesParams{
 		WorkspaceID:     workspaceID,
@@ -133,6 +232,7 @@ func ensureStatuses(ctx context.Context, q Store, workspaceID pgtype.UUID, decl 
 	names := make(map[string]bool, len(existing))
 	active := make(map[string]bool, len(existing))
 	activeKeyByName := make(map[string]string, len(existing))
+	archivedID := make(map[string]pgtype.UUID, len(existing))
 	for _, row := range existing {
 		name := strings.ToLower(strings.TrimSpace(row.Name))
 		keys[row.Key] = true
@@ -142,11 +242,20 @@ func ensureStatuses(ctx context.Context, q Store, workspaceID pgtype.UUID, decl 
 			if _, taken := activeKeyByName[name]; !taken {
 				activeKeyByName[name] = row.Key
 			}
+			continue
 		}
+		if _, taken := archivedID[row.Key]; !taken {
+			archivedID[row.Key] = row.ID
+		}
+	}
+	type restoreTarget struct {
+		column Column
+		id     pgtype.UUID
 	}
 	resolved := make(map[string]string, len(decl.Columns))
 	used := make(map[string]string, len(decl.Columns))
 	var create []Column
+	var restore []restoreTarget
 	var missing []string
 	for _, column := range decl.Columns {
 		name := strings.ToLower(strings.TrimSpace(column.Name))
@@ -158,6 +267,13 @@ func ensureStatuses(ctx context.Context, q Store, workspaceID pgtype.UUID, decl 
 		case decl.ReuseNamedStatuses && activeKeyByName[name] != "":
 			// Another active status already holds this name under its own key.
 			key = activeKeyByName[name]
+		case decl.RestoreArchivedStatuses && archivedID[column.Key].Valid && activeKeyByName[name] == "":
+			// Reactivate the archived row that still owns this key.
+			restore = append(restore, restoreTarget{column: column, id: archivedID[column.Key]})
+			names[name] = true
+			active[column.Key] = true
+			activeKeyByName[name] = column.Key
+			key = column.Key
 		case keys[column.Key] || names[name]:
 			// The key is archived or another key already holds the name, so
 			// this one cannot be created.
@@ -184,6 +300,26 @@ func ensureStatuses(ctx context.Context, q Store, workspaceID pgtype.UUID, decl 
 	}
 	if len(missing) > 0 {
 		return nil, fmt.Errorf("workspace %s cannot seed this pipeline: %s", UUIDText(workspaceID), strings.Join(missing, "; "))
+	}
+	var restorer StatusRestorer
+	if len(restore) > 0 {
+		var ok bool
+		restorer, ok = q.(StatusRestorer)
+		if !ok {
+			return nil, fmt.Errorf("workspace %s cannot seed this pipeline: the store cannot restore archived statuses", UUIDText(workspaceID))
+		}
+	}
+	for _, target := range restore {
+		if err := restorer.RestoreIssueStatusEntry(ctx, RestoreIssueStatusParams{
+			ID:          target.id,
+			WorkspaceID: workspaceID,
+			Name:        target.column.Name,
+			Description: target.column.Description,
+			Category:    target.column.Category,
+			Color:       target.column.Color,
+		}); err != nil {
+			return nil, fmt.Errorf("restore status %q: %w", target.column.Key, err)
+		}
 	}
 	for _, column := range create {
 		if _, err := q.CreateIssueStatusEntry(ctx, db.CreateIssueStatusEntryParams{
@@ -527,8 +663,10 @@ func resolveHandler(
 
 // ensureProject creates the project that binds the workflow to new issues. A
 // project of the same title is kept as it is — its own workflow binding is a
-// person's choice, and an issue outside this project falls back to the
-// workspace's requirement flow.
+// person's choice — except that an unbound active project of that title is
+// bound to the seeded workflow, so a workspace whose earlier seeding created
+// the project without a binding still reaches the pipeline. An archived
+// project is never touched.
 func ensureProject(
 	ctx context.Context,
 	q Store,
@@ -544,9 +682,24 @@ func ensureProject(
 		return fmt.Errorf("list projects: %w", err)
 	}
 	for _, row := range existing {
-		if sameName(row.Title, decl.ProjectTitle) {
+		if !sameName(row.Title, decl.ProjectTitle) {
+			continue
+		}
+		if row.WorkflowID.Valid || row.ArchivedAt.Valid {
 			return nil
 		}
+		binder, ok := q.(ProjectWorkflowBinder)
+		if !ok {
+			return fmt.Errorf("bind project %q: the store cannot bind projects to workflows", decl.ProjectTitle)
+		}
+		if _, err := binder.SetProjectWorkflow(ctx, db.SetProjectWorkflowParams{
+			WorkflowID:  workflow.ID,
+			ID:          row.ID,
+			WorkspaceID: workspaceID,
+		}); err != nil {
+			return fmt.Errorf("bind project %q: %w", decl.ProjectTitle, err)
+		}
+		return nil
 	}
 	if _, err := q.CreateProject(ctx, db.CreateProjectParams{
 		WorkspaceID: workspaceID,

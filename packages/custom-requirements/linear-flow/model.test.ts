@@ -2,7 +2,6 @@
 
 import { describe, expect, it } from "vitest";
 import type { IssueWorkflow, IssueWorkflowStep } from "@multica/core/types";
-import { LINEAR_WORKFLOW_NAME } from "../model";
 import { findLinearWorkflow, planLinearStage } from "./model";
 
 const STEPS: IssueWorkflowStep[] = [
@@ -55,7 +54,7 @@ const STEPS: IssueWorkflowStep[] = [
 const WORKFLOW: IssueWorkflow = {
   id: "wf-linear",
   workspace_id: "ws-1",
-  name: LINEAR_WORKFLOW_NAME,
+  name: "线性研发流水线",
   description: "",
   is_default: false,
   owner_id: "user-1",
@@ -80,9 +79,10 @@ const categoryOf = (key: string) => (key === "done" ? "done" : key === "cancelle
 const titleOf = (key: string) => CATEGORY_NAMES[key] ?? key;
 
 describe("findLinearWorkflow", () => {
-  it("returns the linear workflow bound to the issue's project", () => {
+  it("returns the non-default workflow bound to the issue's project, whatever it is named", () => {
     const other: IssueWorkflow = { ...WORKFLOW, id: "wf-default", name: "Default", is_default: true, project_ids: ["project-1"] };
     expect(findLinearWorkflow([other, WORKFLOW], "project-1")?.id).toBe("wf-linear");
+    expect(findLinearWorkflow([other, { ...WORKFLOW, name: "别的流程" }], "project-1")?.id).toBe("wf-linear");
     expect(findLinearWorkflow([other, WORKFLOW], "project-2")).toBeNull();
     expect(findLinearWorkflow([other, { ...WORKFLOW, project_ids: ["project-1"] }], null)).toBeNull();
   });

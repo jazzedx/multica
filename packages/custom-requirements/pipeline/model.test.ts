@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { DocFolder, DocTree, IssueWorkflow, IssueWorkflowStep } from "@multica/core/types";
-import { UNIFIED_WORKFLOW_NAME } from "../model";
 import {
   briefDocContent,
   pipelineIssueDescription,
@@ -42,7 +41,7 @@ function workflow(over: Partial<IssueWorkflow> = {}): IssueWorkflow {
   return {
     id: "wf-station",
     workspace_id: "ws-1",
-    name: UNIFIED_WORKFLOW_NAME,
+    name: "线性研发流水线",
     description: "",
     is_default: false,
     owner_id: "user-1",
@@ -144,10 +143,26 @@ describe("stationTarget", () => {
     });
   });
 
-  it("resolves nothing when the workspace has no unified workflow", () => {
+  it("resolves the target from any non-default workflow bound to a live project", () => {
     const other = workflow({ id: "wf-other", name: "别的流程" });
-    expect(stationTarget([other], [{ id: "p-1", workflow_id: "wf-other" }])).toBeNull();
+    expect(stationTarget([other], [{ id: "p-1", workflow_id: "wf-other" }])).toEqual({
+      workflowId: "wf-other",
+      projectId: "p-1",
+      initialStatus: "station_1",
+    });
     expect(stationTarget([], [])).toBeNull();
+  });
+
+  it("skips a custom workflow whose project is not bound to it", () => {
+    const unbound = workflow({ id: "wf-unbound", project_ids: [] });
+    const bound = workflow({ id: "wf-bound", project_ids: ["p-bound"] });
+    expect(
+      stationTarget([unbound, bound], [{ id: "p-bound", workflow_id: "wf-bound" }]),
+    ).toEqual({
+      workflowId: "wf-bound",
+      projectId: "p-bound",
+      initialStatus: "station_1",
+    });
   });
 
   it("resolves nothing when no project binds the workflow", () => {
