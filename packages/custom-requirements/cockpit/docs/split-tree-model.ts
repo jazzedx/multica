@@ -100,10 +100,10 @@ function isChinese(value: string | null | undefined): boolean {
 
 function stageLabelOf(requirement: WorkbenchRequirement): string {
   const statusKey = (requirement.statusKey ?? "").trim();
-  const linearLabel = linearNodeLabel(statusKey);
-  if (linearLabel) return linearLabel;
   const mapped = DOCS_COPY.splitTreeStageLabels[statusKey];
   if (mapped) return mapped;
+  const linearLabel = linearNodeLabel(statusKey);
+  if (linearLabel) return linearLabel;
   const status = (requirement.status ?? "").trim();
   if (isChinese(status)) return status;
   return status || statusKey;
@@ -137,7 +137,7 @@ function presentationOf(
     nextActionLabel =
       statusKey === "done" || statusKey === "cancelled"
         ? null
-        : linearNextActionLabel(statusKey) ?? DOCS_COPY.splitTreeNextActions[statusKey] ?? null;
+        : DOCS_COPY.splitTreeNextActions[statusKey] ?? linearNextActionLabel(statusKey) ?? null;
     pendingConfirmation = statusKey === "flow_design_review" || statusKey === "flow_review";
   } else if (!terminal && !analysisApplicable) {
     // Unknown status: show only the real stage label, never invent a gate.

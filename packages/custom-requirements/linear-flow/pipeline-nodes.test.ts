@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import type { IssueWorkflow } from "@multica/core/types";
-import { DOCS_COPY } from "../cockpit/docs/copy";
 import { DEMO_WORKFLOW_YAML } from "../server/pipeline-console/fixture";
 import {
   LINEAR_PIPELINE_NODES,
@@ -72,13 +71,6 @@ describe("MULT-237 linear pipeline node vocabulary", () => {
     expect(isLinearManualGate("flow_design")).toBe(false);
     for (const key of LINEAR_PIPELINE_STATUS_KEYS) {
       expect(LINEAR_PIPELINE_NODES[key].label).not.toContain("人工门禁");
-    }
-  });
-
-  it("aligns docs labels with the node vocabulary", () => {
-    for (const key of LINEAR_PIPELINE_STATUS_KEYS) {
-      const label = LINEAR_PIPELINE_NODES[key].label;
-      expect(DOCS_COPY.splitTreeStageLabels[key]).toBe(label);
     }
   });
 

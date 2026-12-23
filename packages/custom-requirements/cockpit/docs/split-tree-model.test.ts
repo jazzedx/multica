@@ -225,7 +225,7 @@ describe("L0→L1 split tree projection", () => {
     const presentation = trees[0]!.presentation;
     expect(presentation.stageLabel).toBe("方案设计");
     expect(presentation.gate).toBeNull();
-    expect(presentation.nextActionLabel).toBe("等待方案设计完成");
+    expect(presentation.nextActionLabel).toBe("方案设计确认");
     expect(presentation.prdApplicable).toBe(false);
     expect(presentation.uedApplicable).toBe(false);
     expect(presentation.nodeKind).toBe("l1");
@@ -243,7 +243,7 @@ describe("L0→L1 split tree projection", () => {
     });
     const trees = buildSplitTrees([doneRoot], null);
     const presentation = trees[0]!.presentation;
-    expect(presentation.stageLabel).toBe("完成");
+    expect(presentation.stageLabel).toBe("已完成");
     expect(presentation.gate).toBeNull();
     expect(presentation.nextActionLabel).toBeNull();
     expect(presentation.prdApplicable).toBe(false);
@@ -303,7 +303,7 @@ describe("L0→L1 split tree projection", () => {
     const childIssue = trees[0]!.children[1]!;
     expect(childIssue.presentation.nodeKind).toBe("child_issue");
     expect(childIssue.presentation.childKindLabel).toBe("子 Issue（返工/修复）");
-    expect(childIssue.presentation.stageLabel).toBe("完成");
+    expect(childIssue.presentation.stageLabel).toBe("已完成");
     expect(childIssue.presentation.gate).toBeNull();
     expect(childIssue.presentation.nextActionLabel).toBeNull();
   });
