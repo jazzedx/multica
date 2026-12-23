@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "@multica/core/api";
 import { Markdown } from "@multica/ui/markdown";
 import {
@@ -31,18 +31,24 @@ import {
   evidenceReproCommand,
   evidenceReviewInfo,
   evidenceVerificationSummary,
+  followupActionAvailable,
   formatAssignee,
   gateConditionState,
   inboxArtifacts,
   inboxEvidenceOverview,
   isDesignGate,
+  isQueuedTaskStatus,
   latestImplementationEvidence,
   nodeAcceptanceRefs,
   nodeEvidenceFiles,
+  queuedTooLong,
+  recommendFollowupAction,
   recommendStuckAction,
   signoffReviewState,
   stuckEvidenceReadiness,
+  stuckStateSignature,
   type EvidenceRelatedFiles,
+  type FollowupActionKind,
   type InboxArtifactRef,
   type InboxEvidenceEntry,
   type StuckActionChoice,
@@ -98,11 +104,23 @@ export interface InboxViewProps {
 }
 
 const DECISION_ENDPOINT = "/pipeline-console/decision";
+const FOLLOWUP_ENDPOINT = "/pipeline-console/followup";
+const FOLLOWUP_WAIT_POLL_MS = 5000;
+const FOLLOWUP_WAIT_MAX_MS = 60000;
+const FOLLOWUP_WAIT_SLOW_MS = 120000;
+const BRANCH_STALE_MS = 5 * 60 * 1000;
 
 const STUCK_ACTION_LABEL: Record<StuckActionChoice, string> = {
   redispatch: CONSOLE_COPY.inboxStuckRedispatchLabel,
   manual_takeover: CONSOLE_COPY.inboxStuckTakeoverLabel,
   terminate: CONSOLE_COPY.inboxStuckTerminateLabel,
+};
+
+const FOLLOWUP_ACTION_LABEL: Record<Exclude<FollowupActionKind, "cancel_task">, string> = {
+  resume: CONSOLE_COPY.inboxStuckFollowupResumeLabel,
+  redispatch: CONSOLE_COPY.inboxStuckFollowupRedispatchLabel,
+  terminate: CONSOLE_COPY.inboxStuckFollowupTerminateLabel,
+  trigger_loop: CONSOLE_COPY.inboxStuckFollowupTrigger,
 };
 
 function stationName(snapshot: ConsoleSnapshot, statusKey: string | null): string {
@@ -149,6 +167,60 @@ async function postDecision(payload: DecisionRequest): Promise<void> {
   const record = response && typeof response === "object" ? (response as Record<string, unknown>) : null;
   if (!record || record.ok !== true) {
     const message = record && typeof record.error === "string" ? record.error : "决策写回失败";
+    throw new Error(message);
+  }
+}
+
+interface FollowupSubmitPayload {
+  action: FollowupActionKind;
+  run_id: string;
+  node_id: string;
+  node_identifier: string;
+  issue_id: string;
+  issue_identifier: string;
+  gate_name?: string;
+  task_id?: string;
+  resume_status_key?: string;
+  actor: string;
+  comment?: string;
+  expected: {
+    node_status: string;
+    issue_status: string;
+    active_task_id?: string | null;
+  };
+}
+
+function conflictStatus(error: unknown): boolean {
+  if (typeof error !== "object" || error === null || !("status" in error)) return false;
+  return (error as { status?: unknown }).status === 409;
+}
+
+class FollowupConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "FollowupConflictError";
+  }
+}
+
+async function postFollowup(payload: FollowupSubmitPayload): Promise<void> {
+  let response: unknown;
+  try {
+    response = await api.request(FOLLOWUP_ENDPOINT, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  } catch (caught) {
+    if (conflictStatus(caught)) {
+      const message = caught instanceof Error && caught.message ? caught.message : "";
+      throw new FollowupConflictError(message || CONSOLE_COPY.inboxStuckFollowupConflict);
+    }
+    throw caught;
+  }
+  const record = response && typeof response === "object" ? (response as Record<string, unknown>) : null;
+  if (!record || record.ok !== true) {
+    const message = record && typeof record.error === "string" ? record.error : "后续操作写回失败";
+    if (record && record.stage === "conflict") throw new FollowupConflictError(message);
     throw new Error(message);
   }
 }
@@ -1845,12 +1917,14 @@ function StuckDetail({
   snapshot,
   onOpenRun,
   issueHref,
+  onRefresh,
   onDone,
 }: {
   entry: { kind: "stuck"; key: string; data: InboxStuck };
   snapshot: ConsoleSnapshot;
   onOpenRun?: (runId: string, nodeId: string) => void;
   issueHref?: (issue: InboxIssueLink) => string | null;
+  onRefresh: () => void;
   onDone: (message: string) => void;
 }) {
   const item = entry.data;
@@ -1858,13 +1932,26 @@ function StuckDetail({
   const runId = runIdForItem(snapshot, item);
   const href = issueHref?.({ id: item.issue_id, identifier: item.issue_identifier }) ?? null;
   const defaultActor = run?.initiator && run.initiator !== "—" ? run.initiator : "";
-  const [actor, setActor] = useState(defaultActor);
+  const followup = item.followup;
+  const followupActive = followup?.active === true;
+  const demoMode = snapshot.source.mode === "demo";
+  const [actor, setActor] = useState(() => followup?.actor || defaultActor);
   const [comment, setComment] = useState("");
   const [choice, setChoice] = useState<"redispatch" | "manual_takeover" | "terminate" | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState(false);
+  const [pendingAction, setPendingAction] = useState<FollowupActionKind | null>(null);
+  const [waiting, setWaiting] = useState<{ startedAt: number; baseline: string; message: string } | null>(
+    null,
+  );
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const onRefreshRef = useRef(onRefresh);
+  onRefreshRef.current = onRefresh;
+  const stateSignature = stuckStateSignature(item);
   const recommendation = recommendStuckAction(item);
   const recommendationLabel = recommendation ? STUCK_ACTION_LABEL[recommendation.choice] : "";
+  const followupRecommendation = followupActive ? recommendFollowupAction(item) : null;
   const kindLabel =
     item.kind === "dispatched_no_evidence"
       ? CONSOLE_COPY.inboxStuckKindDispatched
@@ -2035,11 +2122,95 @@ function StuckDetail({
           ? CONSOLE_COPY.inboxStuckCommentMember
           : latestComment.author_type || CONSOLE_COPY.uncertainty)
     : "";
+  const activeTask = followup?.active_task ?? null;
+  const activeTaskQueued = isQueuedTaskStatus(activeTask?.status);
+  const activeTaskStatusLabel = activeTask
+    ? CONSOLE_COPY.inboxStuckTaskRunStatus[activeTask.status] ?? activeTask.status
+    : "";
+  const activeTaskAttempt =
+    activeTask &&
+    activeTask.attempt !== null &&
+    activeTask.max_attempts !== null
+      ? CONSOLE_COPY.inboxStuckTaskRunAttempt(activeTask.attempt, activeTask.max_attempts)
+      : "";
+  const activeTaskMeta = activeTask
+    ? [
+        activeTaskStatusLabel || CONSOLE_COPY.uncertainty,
+        activeTaskAttempt,
+        activeTask.at ? formatClock(activeTask.at) : null,
+        activeTask.waited_seconds !== null && activeTask.waited_seconds !== undefined
+          ? CONSOLE_COPY.inboxWaiting(formatDuration(activeTask.waited_seconds))
+          : null,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
+  const cancelLabel = activeTaskQueued
+    ? CONSOLE_COPY.inboxStuckFollowupCancelQueued
+    : CONSOLE_COPY.inboxStuckFollowupCancelRunning;
+  const waitingElapsed = waiting ? Math.max(0, Math.round((nowMs - waiting.startedAt) / 1000)) : 0;
+  const branchUpdatedAt = snapshot.source.state_branch_updated_at ?? snapshot.health.last_sync_at;
+  const branchUpdatedMs = branchUpdatedAt ? Date.parse(branchUpdatedAt) : Number.NaN;
+  const branchStale = Number.isFinite(branchUpdatedMs) && nowMs - branchUpdatedMs > BRANCH_STALE_MS;
+  const waitingSlow =
+    waiting !== null && (waitingElapsed * 1000 >= FOLLOWUP_WAIT_SLOW_MS || branchStale);
+  const pendingActionLabel = pendingAction
+    ? pendingAction === "cancel_task"
+      ? cancelLabel
+      : FOLLOWUP_ACTION_LABEL[pendingAction]
+    : "";
+  const followupCards: Array<{
+    action: "redispatch" | "resume" | "terminate";
+    label: string;
+    desc: string;
+    warning: string | null;
+  }> = [
+    {
+      action: "redispatch",
+      label: CONSOLE_COPY.inboxStuckFollowupRedispatchLabel,
+      desc: CONSOLE_COPY.inboxStuckFollowupRedispatchDesc,
+      warning: activeTask ? CONSOLE_COPY.inboxStuckFollowupRedispatchWarning : null,
+    },
+    {
+      action: "resume",
+      label: CONSOLE_COPY.inboxStuckFollowupResumeLabel,
+      desc: activeTask
+        ? CONSOLE_COPY.inboxStuckFollowupResumeDescWithTask
+        : CONSOLE_COPY.inboxStuckFollowupResumeDescNoTask,
+      warning: null,
+    },
+    {
+      action: "terminate",
+      label: CONSOLE_COPY.inboxStuckFollowupTerminateLabel,
+      desc: CONSOLE_COPY.inboxStuckFollowupTerminateDesc,
+      warning: null,
+    },
+  ];
+
+  useEffect(() => {
+    if (!waiting) return;
+    if (stateSignature !== waiting.baseline) setWaiting(null);
+  }, [stateSignature, waiting]);
+
+  useEffect(() => {
+    if (!waiting) return;
+    setNowMs(Date.now());
+    const tick = setInterval(() => setNowMs(Date.now()), 1000);
+    const poll = setInterval(() => {
+      if (Date.now() - waiting.startedAt >= FOLLOWUP_WAIT_MAX_MS) return;
+      onRefreshRef.current();
+    }, FOLLOWUP_WAIT_POLL_MS);
+    return () => {
+      clearInterval(tick);
+      clearInterval(poll);
+    };
+  }, [waiting]);
 
   const submit = async () => {
     if (!choice || submitting || !actor.trim()) return;
     setSubmitting(true);
     setError(null);
+    setConflict(false);
     const payload: DecisionRequest = {
       kind: "intervention",
       run_id: runId,
@@ -2058,9 +2229,58 @@ function StuckDetail({
     };
     try {
       await postDecision(payload);
-      onDone(`${CONSOLE_COPY.inboxSubmitted} · ${item.node_identifier} · ${selected?.label ?? choice}`);
+      const message = `${CONSOLE_COPY.inboxSubmitted} · ${item.node_identifier} · ${selected?.label ?? choice}`;
+      setWaiting({ startedAt: Date.now(), baseline: stuckStateSignature(item), message });
+      setNowMs(Date.now());
+      onDone(message);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "处理写回失败");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const runFollowup = async (action: FollowupActionKind) => {
+    if (!followup || !followupActive || submitting || !actor.trim()) return;
+    const label = action === "cancel_task" ? cancelLabel : FOLLOWUP_ACTION_LABEL[action];
+    setSubmitting(true);
+    setError(null);
+    setConflict(false);
+    setPendingAction(null);
+    const taskId = action === "cancel_task" ? activeTask?.task_id : undefined;
+    const payload: FollowupSubmitPayload = {
+      action,
+      run_id: runId,
+      node_id: item.node_id,
+      node_identifier: item.node_identifier,
+      issue_id: item.issue_id,
+      issue_identifier: item.issue_identifier,
+      gate_name: item.gate_name,
+      ...(taskId ? { task_id: taskId } : {}),
+      ...(action === "resume" || action === "redispatch"
+        ? { resume_status_key: followup.resume_status_key ?? "" }
+        : {}),
+      actor: actor.trim(),
+      comment,
+      expected: {
+        node_status: "blocked",
+        issue_status: item.issue_status || item.status_key,
+        active_task_id: activeTask?.task_id ?? null,
+      },
+    };
+    try {
+      await postFollowup(payload);
+      const message = CONSOLE_COPY.inboxStuckFollowupSubmitted(label);
+      setWaiting({ startedAt: Date.now(), baseline: stuckStateSignature(item), message });
+      setNowMs(Date.now());
+      onDone(message);
+    } catch (caught) {
+      if (caught instanceof FollowupConflictError) {
+        setConflict(true);
+        setError(caught.message);
+      } else {
+        setError(caught instanceof Error ? caught.message : "后续操作写回失败");
+      }
     } finally {
       setSubmitting(false);
     }
@@ -2071,7 +2291,9 @@ function StuckDetail({
       <div className="px-4 py-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
-            <TonePill tone="amber">{CONSOLE_COPY.inboxStuckBadge}</TonePill>
+            <TonePill tone="amber">
+              {followupActive ? CONSOLE_COPY.inboxStuckFollowupBadge : CONSOLE_COPY.inboxStuckBadge}
+            </TonePill>
             <span className="rounded-md border border-[#fedf89] bg-[#fffaeb] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#b54708]">
               {item.gate_name}
             </span>
@@ -2367,112 +2589,374 @@ function StuckDetail({
             </div>
           ) : null}
         </Section>
-        <Section title={CONSOLE_COPY.inboxStuckActionTitle}>
-          {recommendation ? (
-            <div className="mb-2 rounded-lg border border-[#c7d2fe] bg-[#f7f8ff] px-2.5 py-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11.5px] font-bold text-[#3730a3]">
-                  {`${CONSOLE_COPY.inboxStuckRecommendTitle}：${recommendationLabel}`}
-                </span>
+        <Section
+          title={followupActive ? CONSOLE_COPY.inboxStuckFollowupTitle : CONSOLE_COPY.inboxStuckActionTitle}
+        >
+          {waiting ? (
+            <div
+              role="status"
+              className="mb-2 rounded-lg border border-[#c7d2fe] bg-[#f7f8ff] px-2.5 py-2 text-[11px] text-[#3730a3]"
+            >
+              <div className="font-semibold">{CONSOLE_COPY.inboxStuckFollowupWaiting}</div>
+              <div className="mt-0.5 text-[10.5px] text-[#475569]">
+                {CONSOLE_COPY.inboxStuckFollowupWaitingElapsed(formatDuration(waitingElapsed))}
+              </div>
+              <div className="mt-0.5 text-[10.5px] text-[#475569]">
+                {CONSOLE_COPY.inboxStuckFollowupLastSync(
+                  formatRelative(snapshot.health.last_sync_at, nowMs),
+                )}
+              </div>
+              {waitingSlow ? (
+                <div className="mt-1 rounded-md border border-[#fedf89] bg-[#fffaeb] px-2 py-1.5 text-[10.5px] leading-4 text-[#b54708]">
+                  <div className="font-semibold">{CONSOLE_COPY.inboxStuckFollowupWaitingSlow}</div>
+                  <div>{CONSOLE_COPY.inboxStuckFollowupWaitingHint}</div>
+                </div>
+              ) : null}
+              <div className="mt-1.5">
                 <button
                   type="button"
-                  disabled={submitting}
-                  onClick={() => setChoice(recommendation.choice)}
-                  className="inline-flex shrink-0 items-center rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold text-[#4f46e5] hover:bg-[#eef2ff] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-60"
+                  onClick={() => onRefresh()}
+                  className={cn(buttonClass.base, buttonClass.default)}
                 >
-                  {CONSOLE_COPY.inboxStuckRecommendUse}
+                  {CONSOLE_COPY.inboxStuckFollowupRefresh}
                 </button>
               </div>
-              <p className="mt-1 text-[10.5px] leading-4 text-[#475569]">{recommendationReason}</p>
             </div>
           ) : null}
-          <fieldset>
-            <legend className="sr-only">{CONSOLE_COPY.inboxStuckActionTitle}</legend>
-            <div className="grid gap-1.5">
-              {options.map((option) => {
-                const active = choice === option.choice;
-                const recommended = recommendation?.choice === option.choice;
-                return (
-                  <label
-                    key={option.choice}
-                    className={cn(
-                      "flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2",
-                      active
-                        ? "border-[#818cf8] bg-[#f7f8ff]"
-                        : "border-[#eef2f7] bg-[#fbfcfe] hover:border-[#e2e8f0]",
-                    )}
-                  >
-                    <input
-                      type="radio"
-                      name={`stuck-${item.id}`}
-                      checked={active}
-                      disabled={submitting}
-                      onChange={() => setChoice(option.choice)}
-                      className="mt-1 size-3.5 accent-[#4f46e5]"
-                    />
-                    <span className="min-w-0">
-                      <span className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[12px] font-semibold text-[#0f172a]">{option.label}</span>
-                        {recommended ? (
-                          <span className="rounded-md border border-[#c7d2fe] bg-[#eef2ff] px-1.5 py-0.5 text-[10px] font-semibold text-[#3730a3]">
-                            {CONSOLE_COPY.inboxStuckRecommendBadge}
-                          </span>
-                        ) : null}
-                      </span>
-                      <span className="mt-0.5 block text-[11px] leading-4 text-[#64748b]">{option.desc}</span>
+          {followupActive && followup ? (
+            <>
+              <div className="rounded-lg border border-[#fedf89] bg-[#fffaeb] px-3 py-2.5 text-[11px] text-[#7a2e0e]">
+                <div className="font-semibold">{CONSOLE_COPY.inboxStuckFollowupTakeoverDesc}</div>
+                <div className="mt-1 text-[10.5px] text-[#b54708]">
+                  {CONSOLE_COPY.inboxStuckFollowupBlockedMeta(
+                    formatClock(followup.blocked_at ?? item.waiting_since),
+                    followup.actor || CONSOLE_COPY.uncertainty,
+                  )}
+                </div>
+              </div>
+              {activeTask ? (
+                <div className="mt-2 rounded-lg border border-[#e2e8f0] bg-white px-3 py-2.5 text-[11px]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-[#0f172a]">
+                      {CONSOLE_COPY.inboxStuckFollowupActiveTask}
                     </span>
-                  </label>
-                );
-              })}
-            </div>
-          </fieldset>
-          <textarea
-            value={comment}
-            onChange={(event) => setComment(event.target.value)}
-            disabled={submitting}
-            rows={2}
-            placeholder={CONSOLE_COPY.inboxStuckCommentPlaceholder}
-            aria-label="处理说明"
-            className="mt-2.5 w-full resize-y rounded-lg border border-[#e2e8f0] bg-white px-3 py-2 text-[12px] text-[#0f172a] outline-none placeholder:text-[#94a3b8] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-60"
-          />
-          <p className="mt-1.5 text-[10.5px] leading-4 text-[#64748b]">{CONSOLE_COPY.inboxStuckSubmitNote}</p>
-          {error ? (
-            <div
-              role="alert"
-              className="mt-2 flex items-start gap-2 rounded-lg border border-[#fecdca] bg-[#fef3f2] px-2.5 py-2 text-[11.5px] text-[#b42318]"
-            >
-              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-              <span className="break-words">{error}</span>
-            </div>
-          ) : null}
-          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-            <ActorInput
-              value={actor}
-              onChange={(value) => setActor(value)}
-              disabled={submitting}
-            />
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
+                    <button
+                      type="button"
+                      disabled={
+                        submitting ||
+                        !followupActionAvailable(item, "cancel_task", { demo: demoMode }) ||
+                        !actor.trim()
+                      }
+                      onClick={() => setPendingAction("cancel_task")}
+                      className={cn(buttonClass.base, buttonClass.default)}
+                    >
+                      {cancelLabel}
+                    </button>
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[#475569]">
+                    <MonoTag>{activeTask.task_id}</MonoTag>
+                    <span className="font-semibold text-[#0f172a]">{activeTaskMeta}</span>
+                    <span className="text-[10.5px] text-[#64748b]">
+                      {`${CONSOLE_COPY.inboxStuckTaskRunAgent}：${agentLabel}`}
+                    </span>
+                  </div>
+                  {activeTaskQueued && queuedTooLong(activeTask.waited_seconds) ? (
+                    <div className="mt-1.5 rounded-md border border-[#fedf89] bg-[#fffaeb] px-2 py-1.5 text-[10.5px] leading-4 text-[#b54708]">
+                      {CONSOLE_COPY.inboxStuckFollowupQueuedLong}
+                    </div>
+                  ) : null}
+                </div>
+              ) : (
+                <div className="mt-2 rounded-lg border border-[#e2e8f0] bg-[#fbfcfe] px-3 py-2 text-[11px] text-[#64748b]">
+                  {CONSOLE_COPY.inboxStuckFollowupNoActiveTask}
+                </div>
+              )}
+              {followup.resume_status_key === null ? (
+                <div className="mt-2 rounded-lg border border-[#fedf89] bg-[#fffaeb] px-2.5 py-2 text-[10.5px] leading-4 text-[#b54708]">
+                  {CONSOLE_COPY.inboxStuckFollowupNoResumeTarget}
+                </div>
+              ) : null}
+              <textarea
+                value={comment}
+                onChange={(event) => setComment(event.target.value)}
                 disabled={submitting}
-                onClick={() => {
-                  setChoice(null);
-                  setComment("");
-                }}
-                className={cn(buttonClass.base, buttonClass.default)}
-              >
-                {CONSOLE_COPY.inboxCancel}
-              </button>
-              <button
-                type="button"
-                disabled={submitting || !choice || !actor.trim()}
-                onClick={() => void submit()}
-                className={cn(buttonClass.base, buttonClass.primary)}
-              >
-                {submitting ? CONSOLE_COPY.inboxSubmitting : CONSOLE_COPY.inboxStuckSubmit}
-              </button>
-            </div>
-          </div>
+                rows={2}
+                placeholder={CONSOLE_COPY.inboxStuckFollowupCommentPlaceholder}
+                aria-label="后续操作说明"
+                className="mt-2.5 w-full resize-y rounded-lg border border-[#e2e8f0] bg-white px-3 py-2 text-[12px] text-[#0f172a] outline-none placeholder:text-[#94a3b8] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-60"
+              />
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                <ActorInput
+                  value={actor}
+                  onChange={(value) => setActor(value)}
+                  disabled={submitting}
+                />
+                {demoMode ? (
+                  <span className="text-[10.5px] text-[#b54708]">
+                    {CONSOLE_COPY.inboxStuckFollowupDemoReadonly}
+                  </span>
+                ) : null}
+              </div>
+              <div className="mt-2.5 text-[11px] font-bold text-[#0f172a]">
+                {CONSOLE_COPY.inboxStuckFollowupNextTitle}
+              </div>
+              <div className="mt-1.5 grid gap-1.5">
+                {followupCards.map((card) => {
+                  const recommended = followupRecommendation === card.action;
+                  const enabled =
+                    followupActionAvailable(item, card.action, { demo: demoMode }) &&
+                    !submitting &&
+                    actor.trim().length > 0;
+                  return (
+                    <div
+                      key={card.action}
+                      className={cn(
+                        "rounded-lg border px-2.5 py-2",
+                        recommended
+                          ? "border-[#818cf8] bg-[#f7f8ff]"
+                          : "border-[#eef2f7] bg-[#fbfcfe]",
+                      )}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[12px] font-semibold text-[#0f172a]">
+                              {card.label}
+                            </span>
+                            {recommended ? (
+                              <span className="rounded-md border border-[#c7d2fe] bg-[#eef2ff] px-1.5 py-0.5 text-[10px] font-semibold text-[#3730a3]">
+                                {CONSOLE_COPY.inboxStuckRecommendBadge}
+                              </span>
+                            ) : null}
+                          </div>
+                          <p className="mt-0.5 text-[11px] leading-4 text-[#64748b]">{card.desc}</p>
+                          {card.warning ? (
+                            <p className="mt-1 text-[10.5px] leading-4 text-[#b54708]">
+                              {card.warning}
+                            </p>
+                          ) : null}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!enabled}
+                          onClick={() => setPendingAction(card.action)}
+                          className={cn(buttonClass.base, buttonClass.default)}
+                        >
+                          {card.label}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              {pendingAction ? (
+                <div
+                  role="alertdialog"
+                  aria-label={CONSOLE_COPY.inboxStuckFollowupConfirmTitle(pendingActionLabel)}
+                  className="mt-2 rounded-lg border border-[#c7d2fe] bg-[#f7f8ff] px-2.5 py-2 text-[11px] text-[#3730a3]"
+                >
+                  <div className="font-semibold">
+                    {CONSOLE_COPY.inboxStuckFollowupConfirmTitle(pendingActionLabel)}
+                  </div>
+                  <p className="mt-0.5 text-[10.5px] leading-4 text-[#475569]">
+                    {CONSOLE_COPY.inboxStuckFollowupConfirmBody}
+                  </p>
+                  {pendingAction === "cancel_task" ? (
+                    <p className="mt-1 text-[10.5px] leading-4 text-[#b54708]">
+                      {CONSOLE_COPY.inboxStuckFollowupCancelDesc}
+                    </p>
+                  ) : null}
+                  {pendingAction === "redispatch" && activeTask ? (
+                    <p className="mt-1 text-[10.5px] leading-4 text-[#b54708]">
+                      {CONSOLE_COPY.inboxStuckFollowupRedispatchWarning}
+                    </p>
+                  ) : null}
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => setPendingAction(null)}
+                      className={cn(buttonClass.base, buttonClass.default)}
+                    >
+                      {CONSOLE_COPY.inboxStuckFollowupConfirmCancel}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={submitting || !actor.trim()}
+                      onClick={() => void runFollowup(pendingAction)}
+                      className={cn(buttonClass.base, buttonClass.primary)}
+                    >
+                      {submitting ? CONSOLE_COPY.inboxSubmitting : CONSOLE_COPY.inboxStuckFollowupConfirmOk}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+              {conflict ? (
+                <div
+                  role="alert"
+                  className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#fecdca] bg-[#fef3f2] px-2.5 py-2 text-[11.5px] text-[#b42318]"
+                >
+                  <span className="flex items-start gap-2">
+                    <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                    <span className="break-words">{error || CONSOLE_COPY.inboxStuckFollowupConflict}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConflict(false);
+                      setError(null);
+                      onRefresh();
+                    }}
+                    className={cn(buttonClass.base, buttonClass.default)}
+                  >
+                    {CONSOLE_COPY.inboxStuckFollowupRefresh}
+                  </button>
+                </div>
+              ) : error ? (
+                <div
+                  role="alert"
+                  className="mt-2 flex items-start gap-2 rounded-lg border border-[#fecdca] bg-[#fef3f2] px-2.5 py-2 text-[11.5px] text-[#b42318]"
+                >
+                  <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                  <span className="break-words">{error}</span>
+                </div>
+              ) : null}
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-[#e2e8f0] pt-2 text-[10.5px] text-[#64748b]">
+                <span>
+                  {`${CONSOLE_COPY.inboxStuckFollowupBranchUpdated(
+                    formatRelative(branchUpdatedAt, nowMs),
+                  )} · ${CONSOLE_COPY.inboxStuckFollowupLastSync(
+                    formatRelative(snapshot.health.last_sync_at, nowMs),
+                  )}`}
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {!followupActionAvailable(item, "trigger_loop", { demo: demoMode }) ? (
+                    <span>{CONSOLE_COPY.inboxStuckFollowupTriggerDisabled}</span>
+                  ) : null}
+                  <button
+                    type="button"
+                    disabled={
+                      submitting ||
+                      !followupActionAvailable(item, "trigger_loop", { demo: demoMode }) ||
+                      !actor.trim()
+                    }
+                    onClick={() => setPendingAction("trigger_loop")}
+                    className={cn(buttonClass.base, buttonClass.default)}
+                  >
+                    {CONSOLE_COPY.inboxStuckFollowupTrigger}
+                  </button>
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              {recommendation ? (
+                <div className="mb-2 rounded-lg border border-[#c7d2fe] bg-[#f7f8ff] px-2.5 py-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11.5px] font-bold text-[#3730a3]">
+                      {`${CONSOLE_COPY.inboxStuckRecommendTitle}：${recommendationLabel}`}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => setChoice(recommendation.choice)}
+                      className="inline-flex shrink-0 items-center rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold text-[#4f46e5] hover:bg-[#eef2ff] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-60"
+                    >
+                      {CONSOLE_COPY.inboxStuckRecommendUse}
+                    </button>
+                  </div>
+                  <p className="mt-1 text-[10.5px] leading-4 text-[#475569]">{recommendationReason}</p>
+                </div>
+              ) : null}
+              <fieldset>
+                <legend className="sr-only">{CONSOLE_COPY.inboxStuckActionTitle}</legend>
+                <div className="grid gap-1.5">
+                  {options.map((option) => {
+                    const active = choice === option.choice;
+                    const recommended = recommendation?.choice === option.choice;
+                    return (
+                      <label
+                        key={option.choice}
+                        className={cn(
+                          "flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2",
+                          active
+                            ? "border-[#818cf8] bg-[#f7f8ff]"
+                            : "border-[#eef2f7] bg-[#fbfcfe] hover:border-[#e2e8f0]",
+                        )}
+                      >
+                        <input
+                          type="radio"
+                          name={`stuck-${item.id}`}
+                          checked={active}
+                          disabled={submitting}
+                          onChange={() => setChoice(option.choice)}
+                          className="mt-1 size-3.5 accent-[#4f46e5]"
+                        />
+                        <span className="min-w-0">
+                          <span className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[12px] font-semibold text-[#0f172a]">{option.label}</span>
+                            {recommended ? (
+                              <span className="rounded-md border border-[#c7d2fe] bg-[#eef2ff] px-1.5 py-0.5 text-[10px] font-semibold text-[#3730a3]">
+                                {CONSOLE_COPY.inboxStuckRecommendBadge}
+                              </span>
+                            ) : null}
+                          </span>
+                          <span className="mt-0.5 block text-[11px] leading-4 text-[#64748b]">{option.desc}</span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </fieldset>
+              <textarea
+                value={comment}
+                onChange={(event) => setComment(event.target.value)}
+                disabled={submitting}
+                rows={2}
+                placeholder={CONSOLE_COPY.inboxStuckCommentPlaceholder}
+                aria-label="处理说明"
+                className="mt-2.5 w-full resize-y rounded-lg border border-[#e2e8f0] bg-white px-3 py-2 text-[12px] text-[#0f172a] outline-none placeholder:text-[#94a3b8] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-60"
+              />
+              <p className="mt-1.5 text-[10.5px] leading-4 text-[#64748b]">{CONSOLE_COPY.inboxStuckSubmitNote}</p>
+              {error ? (
+                <div
+                  role="alert"
+                  className="mt-2 flex items-start gap-2 rounded-lg border border-[#fecdca] bg-[#fef3f2] px-2.5 py-2 text-[11.5px] text-[#b42318]"
+                >
+                  <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                  <span className="break-words">{error}</span>
+                </div>
+              ) : null}
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                <ActorInput
+                  value={actor}
+                  onChange={(value) => setActor(value)}
+                  disabled={submitting}
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => {
+                      setChoice(null);
+                      setComment("");
+                    }}
+                    className={cn(buttonClass.base, buttonClass.default)}
+                  >
+                    {CONSOLE_COPY.inboxCancel}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submitting || !choice || !actor.trim()}
+                    onClick={() => void submit()}
+                    className={cn(buttonClass.base, buttonClass.primary)}
+                  >
+                    {submitting ? CONSOLE_COPY.inboxSubmitting : CONSOLE_COPY.inboxStuckSubmit}
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
         </Section>
       </div>
     </>
@@ -2536,7 +3020,9 @@ function InboxListItem({
           </span>
         ) : entry.kind === "stuck" ? (
           <span className="ml-auto rounded-md border border-[#ddd6fe] bg-[#f5f3ff] px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap text-[#5b21b6]">
-            {CONSOLE_COPY.inboxStuckBadge}
+            {entry.data.followup?.active
+              ? CONSOLE_COPY.inboxStuckFollowupBadge
+              : CONSOLE_COPY.inboxStuckBadge}
           </span>
         ) : null}
       </span>
@@ -2546,18 +3032,27 @@ function InboxListItem({
         <span aria-hidden="true">{"·"}</span>
         <span>{CONSOLE_COPY.inboxWaiting(formatDuration(waitSeconds(waitingSince)))}</span>
         {entry.kind === "stuck"
-          ? (() => {
-              const recommendation = recommendStuckAction(entry.data);
-              if (!recommendation) return null;
-              return (
+          ? entry.data.followup?.active
+            ? (
                 <>
                   <span aria-hidden="true">{"·"}</span>
-                  <span className="font-semibold text-[#4f46e5]">
-                    {`${CONSOLE_COPY.inboxStuckRecommendBadge} ${STUCK_ACTION_LABEL[recommendation.choice]}`}
+                  <span className="font-semibold text-[#b54708]">
+                    {CONSOLE_COPY.inboxStuckFollowupBadge}
                   </span>
                 </>
-              );
-            })()
+              )
+            : (() => {
+                const recommendation = recommendStuckAction(entry.data);
+                if (!recommendation) return null;
+                return (
+                  <>
+                    <span aria-hidden="true">{"·"}</span>
+                    <span className="font-semibold text-[#4f46e5]">
+                      {`${CONSOLE_COPY.inboxStuckRecommendBadge} ${STUCK_ACTION_LABEL[recommendation.choice]}`}
+                    </span>
+                  </>
+                );
+              })()
           : null}
       </span>
     </button>
@@ -2621,7 +3116,9 @@ function RecentDecisionRow({
       ? decision.choice === "approve"
         ? "green"
         : "red"
-      : "amber";
+      : decision.kind === "followup"
+        ? "indigo"
+        : "amber";
   const body = (
     <>
       <TonePill tone={tone} className="mt-0.5 px-1.5 text-[10px]">
@@ -2700,6 +3197,11 @@ export function InboxView({ snapshot, onRefresh, onOpenRun, issueHref }: InboxVi
   const handleDone = (message: string) => {
     setNotice(message);
     setSelectedId(null);
+    onRefresh();
+  };
+
+  const handleStuckDone = (message: string) => {
+    setNotice(message);
     onRefresh();
   };
 
@@ -2795,7 +3297,8 @@ export function InboxView({ snapshot, onRefresh, onOpenRun, issueHref }: InboxVi
                     snapshot={snapshot}
                     onOpenRun={onOpenRun}
                     issueHref={issueHref}
-                    onDone={handleDone}
+                    onRefresh={onRefresh}
+                    onDone={handleStuckDone}
                   />
                 ) : (
                   <EscalationDetail

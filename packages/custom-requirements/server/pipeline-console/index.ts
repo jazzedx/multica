@@ -41,6 +41,17 @@ export {
   type ExecuteDecisionOptions,
   type GitDecisionResult,
 } from "./decision";
+export {
+  executeFollowup,
+  validateFollowupRequest,
+  type ExecuteFollowupOptions,
+  type FollowupAction,
+  type FollowupExpectedState,
+  type FollowupOutcome,
+  type FollowupPort,
+  type FollowupRequest,
+  type FollowupValidation,
+} from "./followup";
 export { authorizeConsole, type ConsoleAccess } from "./access";
 export {
   CONFIG_RELATIVE_PATH,

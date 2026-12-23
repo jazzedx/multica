@@ -13,19 +13,32 @@ import {
   evidenceReproCommand,
   evidenceReviewInfo,
   evidenceVerificationSummary,
+  followupActionAvailable,
   formatAssignee,
   gateConditionState,
   inboxArtifacts,
   inboxChangedFiles,
   inboxEvidenceOverview,
   isDesignGate,
+  isFollowupTakeover,
+  isQueuedTaskStatus,
   nodeAcceptanceRefs,
   nodeEvidenceFiles,
+  queuedTooLong,
+  recommendFollowupAction,
   recommendStuckAction,
   signoffReviewState,
   stuckEvidenceReadiness,
+  stuckStateSignature,
 } from "./inbox-model";
-import type { EvidenceDetail, GateReport, InboxEscalation, InboxSignoff, InboxStuck } from "./model";
+import type {
+  EvidenceDetail,
+  GateReport,
+  InboxEscalation,
+  InboxSignoff,
+  InboxStuck,
+  InboxStuckFollowup,
+} from "./model";
 import { gateCheckDetailText } from "./model";
 
 function evidence(overrides: Partial<EvidenceDetail>): EvidenceDetail {
@@ -670,5 +683,143 @@ describe("recommendStuckAction", () => {
       code: "only_option",
     });
     expect(recommendStuckAction(stuck({ can_redispatch: false, can_takeover: false, can_terminate: false }))).toBeNull();
+  });
+});
+
+function takeoverFollowup(overrides: Partial<InboxStuckFollowup> = {}): InboxStuckFollowup {
+  return {
+    active: true,
+    blocked_at: "2026-12-22T09:20:00.000Z",
+    actor: "xhb",
+    station_key: "flow_design",
+    resume_status_key: "flow_design",
+    active_task: {
+      task_id: "task-1",
+      status: "queued",
+      attempt: 1,
+      max_attempts: 2,
+      at: "2026-12-22T09:00:00.000Z",
+      waited_seconds: 1200,
+    },
+    actions: {
+      cancel_task: true,
+      resume: true,
+      redispatch: true,
+      terminate: true,
+      trigger_loop: false,
+    },
+    ...overrides,
+  };
+}
+
+describe("stuck follow-up helpers", () => {
+  it("only treats takeover items with an active follow-up as follow-up items", () => {
+    expect(isFollowupTakeover(stuck())).toBe(false);
+    expect(isFollowupTakeover(stuck({ followup: takeoverFollowup({ active: false }) }))).toBe(false);
+    expect(isFollowupTakeover(stuck({ followup: takeoverFollowup() }))).toBe(true);
+  });
+
+  it("gates every follow-up action on active takeover, demo mode and active task facts", () => {
+    const item = stuck({ followup: takeoverFollowup() });
+    expect(followupActionAvailable(item, "cancel_task")).toBe(true);
+    expect(followupActionAvailable(item, "resume")).toBe(true);
+    expect(followupActionAvailable(item, "redispatch")).toBe(true);
+    expect(followupActionAvailable(item, "terminate")).toBe(true);
+    expect(followupActionAvailable(item, "trigger_loop")).toBe(false);
+    expect(followupActionAvailable(item, "resume", { demo: true })).toBe(false);
+
+    const noTask = stuck({ followup: takeoverFollowup({ active_task: null }) });
+    expect(followupActionAvailable(noTask, "cancel_task")).toBe(false);
+    expect(followupActionAvailable(noTask, "resume")).toBe(true);
+
+    const noResume = stuck({
+      followup: takeoverFollowup({
+        resume_status_key: null,
+        actions: {
+          cancel_task: true,
+          resume: false,
+          redispatch: false,
+          terminate: true,
+          trigger_loop: false,
+        },
+      }),
+    });
+    expect(followupActionAvailable(noResume, "resume")).toBe(false);
+    expect(followupActionAvailable(noResume, "redispatch")).toBe(false);
+    expect(followupActionAvailable(noResume, "terminate")).toBe(true);
+
+    expect(followupActionAvailable(stuck(), "resume")).toBe(false);
+  });
+
+  it("recommends cancelling an active task first, then unblocking, then terminating", () => {
+    expect(recommendFollowupAction(stuck({ followup: takeoverFollowup() }))).toBe("cancel_task");
+    expect(
+      recommendFollowupAction(stuck({ followup: takeoverFollowup({ active_task: null }) })),
+    ).toBe("resume");
+    expect(
+      recommendFollowupAction(
+        stuck({
+          followup: takeoverFollowup({
+            active_task: null,
+            actions: {
+              cancel_task: false,
+              resume: false,
+              redispatch: true,
+              terminate: true,
+              trigger_loop: false,
+            },
+          }),
+        }),
+      ),
+    ).toBe("redispatch");
+    expect(
+      recommendFollowupAction(
+        stuck({
+          followup: takeoverFollowup({
+            active_task: null,
+            actions: {
+              cancel_task: false,
+              resume: false,
+              redispatch: false,
+              terminate: true,
+              trigger_loop: false,
+            },
+          }),
+        }),
+      ),
+    ).toBe("terminate");
+    expect(recommendFollowupAction(stuck())).toBeNull();
+  });
+
+  it("flags long-queued tasks only past the diagnostic threshold", () => {
+    expect(isQueuedTaskStatus("queued")).toBe(true);
+    expect(isQueuedTaskStatus("PENDING")).toBe(true);
+    expect(isQueuedTaskStatus("running")).toBe(false);
+    expect(isQueuedTaskStatus(null)).toBe(false);
+
+    expect(queuedTooLong(600)).toBe(false);
+    expect(queuedTooLong(601)).toBe(true);
+    expect(queuedTooLong(null)).toBe(false);
+  });
+
+  it("changes the snapshot signature only when the stuck or task facts change", () => {
+    const item = stuck({ followup: takeoverFollowup() });
+    expect(stuckStateSignature(item)).toBe(stuckStateSignature(stuck({ followup: takeoverFollowup() })));
+
+    const running = stuck({
+      followup: takeoverFollowup({
+        active_task: { ...takeoverFollowup().active_task!, status: "running" },
+      }),
+    });
+    expect(stuckStateSignature(running)).not.toBe(stuckStateSignature(item));
+
+    const noTask = stuck({ followup: takeoverFollowup({ active_task: null }) });
+    expect(stuckStateSignature(noTask)).not.toBe(stuckStateSignature(item));
+
+    const taskRun = stuck({
+      followup: takeoverFollowup(),
+      latest_task_run: { task_id: "task-1", status: "completed", attempt: 1, max_attempts: 2, error: null, at: null },
+    });
+    expect(stuckStateSignature(taskRun)).not.toBe(stuckStateSignature(item));
   });
 });

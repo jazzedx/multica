@@ -138,6 +138,11 @@ export type {
   InboxRequirements,
   InboxSignoff,
   InboxSnapshot,
+  InboxStuck,
+  InboxStuckActiveTask,
+  InboxStuckFollowup,
+  InboxStuckFollowupActions,
+  InboxStuckTaskRun,
 } from "./model";
 export {
   ARTIFACT_ENDPOINT,
@@ -155,9 +160,17 @@ export {
   evidenceFiles,
   evidenceFindings,
   evidenceReproCommand,
+  followupActionAvailable,
   gateConditionState,
   inboxArtifacts,
   inboxChangedFiles,
+  isFollowupTakeover,
+  isQueuedTaskStatus,
+  QUEUED_DIAGNOSTIC_SECONDS,
+  queuedTooLong,
+  recommendFollowupAction,
+  stuckStateSignature,
+  type FollowupActionKind,
   type GateConditionState,
   type InboxArtifactRef,
   type InboxChangedFileRef,
@@ -165,6 +178,14 @@ export {
   type InboxEvidenceFinding,
   type InboxItemData,
 } from "./inbox-model";
+export {
+  buildStuckActiveTask,
+  buildStuckFollowup,
+  isActiveTaskStatus,
+  resolveFollowupResumeStatusKey,
+  withStuckFollowupTaskRun,
+  type StuckFollowupInput,
+} from "./followup-model";
 export { WorkflowView } from "./workflow-view";
 export { SettingsView } from "./settings-view";
 export {

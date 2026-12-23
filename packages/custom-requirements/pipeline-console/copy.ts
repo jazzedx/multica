@@ -260,12 +260,14 @@ export const CONSOLE_COPY = {
     cancelled: "已取消",
     todo: "待办",
     flow_design: "方案设计",
-    flow_design_review: "方案设计确认",
-    station_7: "开发",
-    stage_4: "业务测试",
-    flow_review: "人工审核",
-    flow_merge: "代码合并",
-    done: "完成",
+    flow_design_review: "方案确认",
+    station_7: "开发中",
+    flow_self_review: "AI 代码自审",
+    stage_4: "业务验证",
+    flow_review: "人工验收",
+    flow_merge: "待合并/批量发版",
+    flow_blocked: "阻塞/需介入",
+    done: "已完成",
   } as Record<string, string>,
   gateStateLabels: {
     done: "已通过",
@@ -560,6 +562,56 @@ export const CONSOLE_COPY = {
   inboxStuckCommentPlaceholder: "补充处理说明（可选），会随处理记录一并写回 Issue 评论…",
   inboxStuckSubmit: "确认处理并写回",
   inboxStuckEvidenceValue: (count: number) => `${count} 份证据`,
+  inboxStuckFollowupBadge: "已转人工接管",
+  inboxStuckFollowupTitle: "后续操作",
+  inboxStuckFollowupNextTitle: "接下来怎么做",
+  inboxStuckFollowupTakeoverDesc:
+    "节点与 Issue 已置为 blocked，控制循环已暂停该运行的自动推进。",
+  inboxStuckFollowupBlockedMeta: (at: string, actor: string) => `接管时间 ${at} · 操作人 ${actor}`,
+  inboxStuckFollowupActiveTask: "当前 Agent 任务",
+  inboxStuckFollowupNoActiveTask: "当前没有排队或执行中的 Agent 任务，节点仍为 blocked。",
+  inboxStuckFollowupCancelQueued: "取消排队任务",
+  inboxStuckFollowupCancelRunning: "停止执行任务",
+  inboxStuckFollowupCancelDesc: "取消排队任务会请求 Multica 终止该任务；取消后节点仍保持 blocked，需再选择重新派发或恢复自动推进。",
+  inboxStuckFollowupQueuedLong:
+    "任务排队过久，请检查对应 runtime / daemon 是否在线并消费队列。",
+  inboxStuckFollowupResumeLabel: "恢复自动推进",
+  inboxStuckFollowupResumeDescWithTask:
+    "解除阻塞并恢复 Issue 状态，将保留当前任务，控制循环等待其完成。",
+  inboxStuckFollowupResumeDescNoTask:
+    "解除阻塞并恢复 Issue 状态，控制循环将按现有证据判门或重新派发。",
+  inboxStuckFollowupRedispatchLabel: "重新派发",
+  inboxStuckFollowupRedispatchDesc:
+    "解除阻塞并清除派发记录，控制循环下一轮按现有证据判门或重新派发。",
+  inboxStuckFollowupRedispatchWarning:
+    "存在排队/执行中的任务，建议先取消任务，避免重复执行。",
+  inboxStuckFollowupTerminateLabel: "终止运行",
+  inboxStuckFollowupTerminateDesc: "取消本次运行及未完成 Issue，未交付改动不再推进。",
+  inboxStuckFollowupNoResumeTarget:
+    "未找到接管前的工位状态，无法恢复自动推进或重新派发；可终止运行或到 Issue 手动处理。",
+  inboxStuckFollowupCommentPlaceholder:
+    "补充后续操作说明（可选），会随操作记录一并写回 Issue 评论…",
+  inboxStuckFollowupConfirmTitle: (label: string) => `确认${label}？`,
+  inboxStuckFollowupConfirmBody: "将写入状态分支与 Issue 评论，进入追溯链。",
+  inboxStuckFollowupConfirmOk: "确认执行",
+  inboxStuckFollowupConfirmCancel: "取消",
+  inboxStuckFollowupWaiting: "已写入，等待控制循环下一轮处理…",
+  inboxStuckFollowupWaitingElapsed: (text: string) =>
+    `已等待 ${text} · 每 5 秒自动刷新（最长 60 秒）`,
+  inboxStuckFollowupWaitingSlow:
+    "控制循环可能未运行或状态分支未同步，请先核实，不要重复提交。",
+  inboxStuckFollowupWaitingHint:
+    "可检查 dev-server 的 flowpilot-driver.timer 与任务执行环境是否正常。",
+  inboxStuckFollowupConflict:
+    "状态已变化，本次操作未执行。请刷新快照后确认最新状态再重试。",
+  inboxStuckFollowupRefresh: "刷新快照",
+  inboxStuckFollowupDemoReadonly: "演示数据只读，不会写回状态分支。",
+  inboxStuckFollowupTrigger: "立即触发一轮",
+  inboxStuckFollowupTriggerDisabled:
+    "未配置控制循环触发能力，等待下一轮定时对账（约 30 秒）。",
+  inboxStuckFollowupBranchUpdated: (text: string) => `状态分支更新于 ${text}`,
+  inboxStuckFollowupLastSync: (text: string) => `最近对账 ${text}`,
+  inboxStuckFollowupSubmitted: (label: string) => `后续操作已写回：${label}`,
   inboxListStuckGroup: "卡住 / 待处理",
   inboxConditionsTitle: "门禁条件逐项校验",
   inboxChangedFiles: "本次变更",

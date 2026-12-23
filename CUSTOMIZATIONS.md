@@ -1492,3 +1492,15 @@ v1.1 人机协同流水线的护栏能力集中在 `server/internal/custom/flowp
 | `apps/web/app/pipeline-console/snapshot/route.ts` | 薄适配：实时查询卡住 Issue 的状态/任务执行/评论并附加到快照，逻辑全部在 custom 包 | Low. Route remains thin adapter; 只增加对 custom 包导出函数的调用。 |
 | `packages/custom-requirements/{pipeline-console,server/pipeline-console}/*` | 卡住项模型、归一化上下文、实时任务执行与评论补齐、卡片展示与测试 | Low. Own custom package. |
 
+## 流水线控制台接管后后续操作（FlowPilot console follow-up actions）
+
+卡住节点转人工接管后，在「待我确认」页内直接取消活动任务、恢复自动推进、重新派发或终止运行；服务端写回 `followup` 决策与评论，恢复 Issue 状态，并按前置状态做冲突校验。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `apps/web/app/pipeline-console/followup/route.ts` | 新建薄适配路由：鉴权后调用 custom 包 `executeFollowup`，转发 Cookie / CSRF / Workspace 头到任务取消、评论与 Issue 状态接口 | Low. Own route adapter; 逻辑与错误码映射均在 custom 包。 |
+| `apps/web/app/pipeline-console/route-utils.ts`、`apps/web/app/pipeline-console/decision/route.ts` | 抽出共用的鉴权、API 基址、请求头转发与 `IssueWritePort`；decision 路由改为复用该薄工具，行为不变 | Low. Thin route helpers; 无业务逻辑。 |
+| `packages/custom-requirements/pipeline-console/{model.ts,followup-model.ts,inbox-model.ts,copy.ts,inbox-view.tsx,index.ts,*.test.*}` | 新增接管态 `followup` 快照类型、派生与可用性纯函数、后续操作面板、确认框、等待轮询、冲突提示与演示只读 | Low. Own custom package. |
+| `packages/custom-requirements/server/pipeline-console/{normalize.ts,requirements.ts,decision.ts,followup.ts,index.ts,*.test.*}` | 接管节点纳入卡住项并派生 `followup`；任务 `task_id` 透传与活动任务重算；状态恢复/派发清理辅助；`executeFollowup` 写回与校验 | Low. Own custom package. |
+| `docs/pipeline-console-followup-actions-design.md`、`packages/custom-requirements/pipeline-console/prototype-inbox-followup-actions.html` | 设计稿与可交互原型 | Low. Docs/prototype only. |
+

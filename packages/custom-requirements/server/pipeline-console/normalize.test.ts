@@ -231,6 +231,20 @@ describe("pipeline console normalization", () => {
       can_redispatch: true,
       can_takeover: true,
       can_terminate: true,
+      followup: {
+        active: false,
+        blocked_at: null,
+        actor: null,
+        resume_status_key: null,
+        active_task: null,
+        actions: {
+          cancel_task: false,
+          resume: false,
+          redispatch: true,
+          terminate: true,
+          trigger_loop: false,
+        },
+      },
     });
 
     const baseRecord = {
@@ -937,5 +951,191 @@ describe("pipeline console normalization", () => {
     const unnamedTask = unnamed.my_tasks.find((task) => task.node_id === nodeId);
     expect(unnamedTask?.assignee).toBe("Agent 6b120b93…");
     expect(unnamedTask?.assignee).not.toContain(handlerId);
+  });
+});
+
+describe("stuck takeover follow-up derivation", () => {
+  const source = {
+    mode: "live" as const,
+    repo: "test",
+    state_branch: "pipeline/state",
+    revision: "abc1234",
+    synced_at: null,
+    generated_at: "2026-12-22T10:00:00.000Z",
+    workflow_file: "pipeline/workflow.yaml",
+  };
+  const makeState = (): PipelineState => ({
+    version: 1,
+    run: "run-mult-228",
+    root_issue: "root-1",
+    project: "测试",
+    workflow: "线性研发流水线",
+    created_at: "2026-12-22T08:00:00.000Z",
+    updated_at: "2026-12-22T09:20:00.000Z",
+    issues: {
+      "root-1": {
+        id: "root-1",
+        identifier: "MULT-228",
+        title: "卡住的需求",
+        status: "blocked",
+        status_category: "blocked",
+      },
+    },
+    nodes: {
+      "root-1": {
+        node_id: "root-1",
+        issue_id: "root-1",
+        identifier: "MULT-228",
+        title: "卡住的需求",
+        status: "blocked",
+        updated_at: "2026-12-22T09:20:00.000Z",
+      },
+    },
+  });
+  const takeover = {
+    id: "dec-takeover",
+    run_id: "run-mult-228",
+    kind: "intervention",
+    node_id: "root-1",
+    node_identifier: "MULT-228",
+    issue_id: "root-1",
+    issue_identifier: "MULT-228",
+    gate_name: "G2 方案设计 · 卡住",
+    choice: "manual_takeover",
+    choice_label: "转人工接管（暂停自动推进）",
+    actor: "xhb",
+    comment: "",
+    auto_advance: false,
+    status_from: "flow_design",
+    status_to: "blocked",
+    conditions: [],
+    at: "2026-12-22T09:20:00.000Z",
+  };
+  const now = Date.parse("2026-12-22T10:00:00.000Z");
+
+  it("surfaces a blocked taken-over node with follow-up actions", () => {
+    const snapshot = normalizeSnapshot({
+      state: makeState(),
+      workflowYaml: DEMO_WORKFLOW_YAML,
+      evidence: {},
+      decisions: { "decisions/dec-takeover.json": takeover },
+      source,
+      now,
+    });
+    expect(snapshot.inbox.stuck).toHaveLength(1);
+    expect(snapshot.inbox.stuck?.[0]).toMatchObject({
+      node_identifier: "MULT-228",
+      station_key: "flow_design",
+      issue_status: "blocked",
+      can_takeover: false,
+      can_redispatch: true,
+      can_terminate: true,
+      followup: {
+        active: true,
+        blocked_at: "2026-12-22T09:20:00.000Z",
+        actor: "xhb",
+        station_key: "flow_design",
+        resume_status_key: "flow_design",
+        active_task: null,
+        actions: {
+          cancel_task: false,
+          resume: true,
+          redispatch: true,
+          terminate: true,
+          trigger_loop: false,
+        },
+      },
+    });
+  });
+
+  it("keeps the takeover active after cancel_task and releases it after a follow-up resume", () => {
+    const cancelTask = {
+      ...takeover,
+      id: "dec-cancel",
+      kind: "followup",
+      choice: "cancel_task",
+      choice_label: "取消任务",
+      status_to: null,
+      task_id: "task-1",
+      at: "2026-12-22T09:30:00.000Z",
+    };
+    const stillActive = normalizeSnapshot({
+      state: makeState(),
+      workflowYaml: DEMO_WORKFLOW_YAML,
+      evidence: {},
+      decisions: {
+        "decisions/dec-takeover.json": takeover,
+        "decisions/dec-cancel.json": cancelTask,
+      },
+      source,
+      now,
+    });
+    expect(stillActive.inbox.stuck).toHaveLength(1);
+    expect(stillActive.inbox.stuck?.[0]?.followup?.active).toBe(true);
+    expect(stillActive.decisions.find((decision) => decision.id === "dec-cancel")).toMatchObject({
+      kind: "followup",
+      choice: "cancel_task",
+      task_id: "task-1",
+    });
+
+    const resume = {
+      ...takeover,
+      id: "dec-resume",
+      kind: "followup",
+      choice: "resume",
+      choice_label: "恢复自动推进",
+      status_to: "flow_design",
+      at: "2026-12-22T09:40:00.000Z",
+    };
+    const released = normalizeSnapshot({
+      state: makeState(),
+      workflowYaml: DEMO_WORKFLOW_YAML,
+      evidence: {},
+      decisions: {
+        "decisions/dec-takeover.json": takeover,
+        "decisions/dec-cancel.json": cancelTask,
+        "decisions/dec-resume.json": resume,
+      },
+      source,
+      now,
+    });
+    expect(released.inbox.stuck).toHaveLength(0);
+  });
+
+  it("falls back to the node station when the takeover decision has no status_from", () => {
+    const snapshot = normalizeSnapshot({
+      state: makeState(),
+      workflowYaml: DEMO_WORKFLOW_YAML,
+      evidence: {},
+      decisions: { "decisions/dec-takeover.json": { ...takeover, status_from: "" } },
+      source,
+      now,
+    });
+    expect(snapshot.inbox.stuck?.[0]?.followup?.resume_status_key).toBe("station_7");
+  });
+
+  it("treats a follow-up terminate decision as terminating the run", () => {
+    const terminate = {
+      ...takeover,
+      id: "dec-terminate",
+      kind: "followup",
+      choice: "terminate",
+      choice_label: "终止运行",
+      status_to: "cancelled",
+      at: "2026-12-22T09:50:00.000Z",
+    };
+    const snapshot = normalizeSnapshot({
+      state: makeState(),
+      workflowYaml: DEMO_WORKFLOW_YAML,
+      evidence: {},
+      decisions: {
+        "decisions/dec-takeover.json": takeover,
+        "decisions/dec-terminate.json": terminate,
+      },
+      source,
+      now,
+    });
+    expect(snapshot.inbox.stuck).toHaveLength(0);
+    expect(snapshot.runs[0]?.status).toBe("cancelled");
   });
 });

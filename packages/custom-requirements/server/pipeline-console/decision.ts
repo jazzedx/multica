@@ -45,24 +45,29 @@ interface GitRunResult {
   stderr: string;
 }
 
-interface StateFileWrite {
+export interface StateFileWrite {
   path: string;
   content: string;
 }
 
-interface TerminateStatePlan {
+export interface TerminateStatePlan {
   files: StateFileWrite[];
   issueIds: string[];
+}
+
+export interface UnblockStatePlan {
+  files: StateFileWrite[];
+  statusUpdates: Array<{ issue_id: string; status: string }>;
 }
 
 const RUN_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const TERMINAL_ISSUE_STATUSES = new Set(["done", "cancelled"]);
 const TERMINAL_NODE_STATUSES = new Set(["passed", "cancelled"]);
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-function parseJsonObject(text: string, label: string): Record<string, unknown> {
+export function parseJsonObject(text: string, label: string): Record<string, unknown> {
   const parsed: unknown = JSON.parse(text);
   if (!isRecord(parsed)) throw new Error(`${label} 不是 JSON 对象`);
   return parsed;
@@ -162,14 +167,23 @@ async function commitStateFiles(
   }
 }
 
-interface RunStateRead {
+export interface RunStateRead {
   head: string;
   statePath: string;
   stateText: string;
   indexText: string | null;
 }
 
-async function loadRunStateForWrite(
+export async function readBranchFile(
+  repoPath: string,
+  branch: string,
+  filePath: string,
+): Promise<string | null> {
+  const head = await stateBranchHead(repoPath, branch);
+  return readStateFile(repoPath, head, filePath);
+}
+
+export async function loadRunStateForWrite(
   repoPath: string,
   branch: string,
   runId: string,
@@ -203,7 +217,7 @@ async function loadRunStateForWrite(
   return { head, statePath, stateText, indexText };
 }
 
-async function prepareTerminateState(
+export async function prepareTerminateState(
   repoPath: string,
   branch: string,
   runId: string,
@@ -276,7 +290,7 @@ interface InterventionStatePlan {
   statusUpdates: Array<{ issue_id: string; status: string }>;
 }
 
-function findStateNode(
+export function findStateNode(
   state: Record<string, unknown>,
   nodeId: string,
   issueId: string,
@@ -363,6 +377,104 @@ async function prepareInterventionState(
   return {
     files,
     statusUpdates: action === "manual_takeover" ? [{ issue_id: nodeIssueId, status: "blocked" }] : [],
+  };
+}
+
+const ISSUE_STATUS_CATEGORY: Record<string, string> = {
+  backlog: "unstarted",
+  todo: "unstarted",
+  in_progress: "started",
+  in_review: "started",
+  blocked: "started",
+  done: "done",
+  cancelled: "closed",
+};
+
+function issueStatusCategory(status: string): string {
+  return ISSUE_STATUS_CATEGORY[status] ?? "started";
+}
+
+function clearNodeDispatch(
+  dispatch: Record<string, unknown>,
+  nodeKey: string,
+  nodeId: string,
+  nodeIssueId: string,
+): void {
+  for (const key of Object.keys(dispatch)) {
+    if (
+      key === nodeKey ||
+      key === nodeId ||
+      key === nodeIssueId ||
+      key.startsWith(`station:${nodeIssueId}:`) ||
+      key.startsWith(`review:${nodeKey}:`) ||
+      key.startsWith(`review:${nodeId}:`)
+    ) {
+      delete dispatch[key];
+    }
+  }
+}
+
+/**
+ * Releases a manual takeover: resets the node to pending and restores the
+ * Issue status to the pre-takeover station. `clearDispatch` distinguishes
+ * redispatch (drop dispatch records so the loop dispatches again) from resume
+ * (keep the current dispatch facts for the loop to reconcile).
+ */
+export async function prepareUnblockState(
+  repoPath: string,
+  branch: string,
+  runId: string,
+  nodeId: string,
+  issueId: string,
+  targetStatus: string,
+  clearDispatch: boolean,
+  nowIso: string,
+): Promise<UnblockStatePlan> {
+  const { statePath, stateText, indexText } = await loadRunStateForWrite(repoPath, branch, runId);
+  const state = parseJsonObject(stateText, statePath);
+  const { nodes, nodeKey, node } = findStateNode(state, nodeId, issueId);
+  const nodeIssueId = typeof node.issue_id === "string" && node.issue_id ? node.issue_id : issueId;
+  const issues = isRecord(state.issues) ? { ...state.issues } : {};
+  const issue = issues[nodeIssueId] ?? issues[issueId];
+  nodes[nodeKey] = { ...node, status: "pending", dispatched_at: null, updated_at: nowIso };
+  if (isRecord(issue)) {
+    issues[nodeIssueId] = {
+      ...issue,
+      status: targetStatus,
+      status_category: issueStatusCategory(targetStatus),
+      updated_at: nowIso,
+    };
+  }
+  let nextState: Record<string, unknown>;
+  if (clearDispatch) {
+    const dispatch = isRecord(state.dispatch) ? { ...state.dispatch } : {};
+    clearNodeDispatch(dispatch, nodeKey, nodeId, nodeIssueId);
+    nextState = { ...state, nodes, issues, dispatch, updated_at: nowIso };
+  } else {
+    nextState = { ...state, nodes, issues, updated_at: nowIso };
+  }
+  const files: StateFileWrite[] = [
+    { path: statePath, content: `${JSON.stringify(nextState, null, 2)}\n` },
+  ];
+  if (indexText !== null) {
+    try {
+      const index = parseJsonObject(indexText, "runs/index.json");
+      if (Array.isArray(index.runs)) {
+        const runs = index.runs.map((entry) =>
+          isRecord(entry) && entry.id === runId ? { ...entry, updated_at: nowIso } : entry,
+        );
+        files.push({
+          path: "runs/index.json",
+          content: `${JSON.stringify({ ...index, updated_at: nowIso, runs }, null, 2)}\n`,
+        });
+      }
+    } catch {
+      // A malformed index should not block releasing the manual takeover.
+    }
+  }
+  return {
+    files,
+    statusUpdates: [{ issue_id: nodeIssueId, status: targetStatus }],
   };
 }
 

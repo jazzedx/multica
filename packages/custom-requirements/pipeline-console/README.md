@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 01 运行总览 / 02 运行详情 | `pipeline/state` 分支的 `runs/index.json` 与各 `runs/<run-id>/state.json`（旧 `pipeline/state.json` 兼容只读） | 无 |
 | 工作空间（`view=workspace`） | Multica API 的工作区项目、成员、Agent 与全部工作项；live 模式下用同一快照里的运行匹配工作项所属运行 | 无 |
-| 03 待我确认 | 状态分支 + Multica Issue 事实；产物正文按需读取 `GET /pipeline-console/artifact` | `decisions/<id>.json` + Issue 评论/状态（`POST /pipeline-console/decision`） |
+| 03 待我确认 | 状态分支 + Multica Issue 事实；产物正文按需读取 `GET /pipeline-console/artifact` | `decisions/<id>.json` + Issue 评论/状态（`POST /pipeline-console/decision`）；接管后的后续操作（`POST /pipeline-console/followup`） |
 | 04 追溯链（运行详情子页，从运行详情「查看追溯链」进入） | 状态分支证据链复算（按当前选中的 run-id 过滤） | 无 |
 | 05 工作流定义 | 状态分支 `pipeline/workflow.yaml` | 校验后写回状态分支 `pipeline/workflow.yaml`（`POST /pipeline-console/workflow`） |
 | 06 证据库 | 状态分支 `evidence/<run>/<node>/<seq>.json` | 无 |
@@ -70,6 +70,14 @@ pipeline/workflow.yaml                   # 全局工作流定义，保持不变
 - 产物正文不进入快照：首份 Markdown 产物卡默认展开并按需请求 `GET /pipeline-console/artifact?mode=&run=&node=&path=`，服务端用实现证据记录里的 `commit` 执行 `git show <commit>:<path>`；只允许预览该节点实现证据 `changed_files` 中声明且扩展名在白名单内（Markdown / 文本）的文件，演示数据模式返回不可用。设计类门禁（`gate_name` 或 `status_name` 含「设计」）按方案评审呈现：产物标签为「方案文档」，要求正文与方案文档排在最前，实现证据与门禁报告收进折叠的审计记录。
 - 系统检查直接展示系统结论：未通过项逐项列出并阻止签认，只能「退回修改」，按钮旁提示原因；通过项压缩为一行「系统检查通过 N 项 · 不适用 M 项」，明细按需展开，不再要求签认人逐项勾选「已核对」；不适用项合并为一行「不适用的 N 项」。检查详情以中文结果句展示（如「2 条命令全部成功执行，输出已核对」）。
 - 判断依据卡按签认判断需要展示：节点级「对应的要求」与「涉及的文件（本次改动 / 只作参考分开并说明后者不计入改动范围）」只出现一次；实现证据卡只展示该条提交的作者、提交版本、本次提交文件数与自测命令，区分自动化验证与仅文档/差异检查（未运行自动化测试时明确说明不能当作测试通过），并给每张卡标注「最新 / 历史」与提交时间；内容相同的重复上报合并为一张卡并注明合并条数与上报时间，较早的提交收进默认折叠的历史记录。评审证据展示结论、评审人与作者是否独立、发现项；系统检查（门禁报告）逐项列出具体检查项及结果（通过 / 未通过 / 不适用，附中文结果说明），未通过项阻止签认。顶部四格摘要汇总方案文档、要求对应、检查结果与独立评审状态，其下用一句话说明该节点共收到哪些证据、重复上报是否合并；系统自动检查（门禁）只判断材料是否齐全、格式与记录是否完整，不评价方案内容。
+
+### 接管后的后续操作
+
+- 卡住节点被「转人工接管」后不会从列表消失：节点与 Issue 已置为 `blocked`，快照按最近一条非签认决策把该节点归入 `inbox.stuck`，附带 `followup`（接管时间、操作人、可恢复的 Issue 状态、活动 Agent 任务与各动作可用性）；列表与详情徽标切换为「已转人工接管」，处理方式区切换为「后续操作」。
+- 活动任务取 `GET /api/issues/{id}/task-runs` 最新一条，仅 `queued` / `pending` / `running` / `in_progress` 且带 `task_id` 时视为活动任务：`queued` 显示「取消排队任务」、`running` 显示「停止执行任务」；排队超过 10 分钟追加 runtime / daemon 诊断提示，不自动重派。
+- 后续动作：`cancel_task`（调用 Multica 取消任务，只写 `followup` 决策与评论，不改节点/Issue 状态，不触发控制循环）、`resume`（恢复 `status_from` 对应的 Issue 状态，保留派发记录）、`redispatch`（恢复 Issue 状态并清除该节点派发记录）、`terminate`（取消运行、未完成节点与活动 Issue）。`resume` / `redispatch` 都要求节点与 Issue 为 `blocked` 且目标状态存在于 `pipeline/workflow.yaml`，成功后写决策与评论、恢复 Issue 状态并尽力触发控制循环；`trigger_loop` 目前服务端返回未配置，页面置灰并说明等待下一轮定时对账。
+- 每个动作都要先确认再提交；写回成功后立即刷新快照并进入等待态（5 秒轮询、最长 60 秒，直到节点签名变化），展示已等待时间、最近对账时间与超时排查提示；超过 2 分钟或状态分支 5 分钟未更新时提示控制循环可能未运行或状态分支未同步，不要重复提交。服务端校验前置状态不一致返回 409，页面展示冲突横幅与「刷新快照」入口。
+- 演示数据模式下后续操作区只读并说明原因，不伪装可操作。
 
 ## 聊天（`view=chat`）
 
@@ -134,6 +142,7 @@ pnpm exec tsx packages/custom-omac/server/pipeline/cli.ts next --run <new-run-id
 写回边界：
 
 - 工作流定义写回 `pipeline/state` 分支的 `pipeline/workflow.yaml`（`git commit-tree` + `update-ref`），待我确认写回 `decisions/<id>.json` 与 Issue 评论/状态；两者都要求 `/pipeline-state` 对容器内 uid 1001 可写，且写入成功后新的 commit 立即生效（不依赖工作树检出）。
+- 接管后的后续操作走 `POST /pipeline-console/followup`：服务端在状态分支写入 `decisions/<id>.json`（`kind: "followup"`，`choice` 为 `cancel_task / resume / redispatch / terminate`）与 Issue 评论；`cancel_task` 调用 `POST /api/tasks/{id}/cancel`，`resume / redispatch` 同时更新状态分支里的节点与 Issue 状态并通过 `PUT /api/issues/{id}` 恢复 Issue 状态，`terminate` 取消未完成节点与活动 Issue。请求需携带 `expected` 前置状态，不一致返回 409 且不写入；`trigger_loop` 尚未接入控制循环触发能力，返回 `loop_triggered: false`。
 - 升级决策选择「终止运行」时，除写入决策记录与评论外，还会在同一状态分支提交中把该运行未完成节点与活动 Issue 标记为 `cancelled`、清除升级项并将 `runs/index.json` 对应运行标记为 `cancelled`，同时通过 Multica API 取消活动 Issue；快照也会把已记录的 `terminate` 决策视为已终止，历史决策无需重提即可生效。
 - 设置页读写 `/pipeline-state/.pipeline/config.yaml`（宿主机 `./.pipeline-state/.pipeline/config.yaml`），与状态分支 refs 相互独立；该文件位于挂载目录内，容器重建后仍保留。
 - 控制循环在本地仓库继续 `advance` / `merge` 更新 `pipeline/state`（写入对应 `runs/<run-id>/state.json`、`runs/index.json` 与 `evidence/<run-id>/...`）后，若已配置 `console` remote 会自动发布；未配置时执行 `state-sync` 或 `git push dev-server:/data/ps_harness/ps-harness-platform/.pipeline-state pipeline/state:refs/heads/pipeline/state` 快进推送，不要强推覆盖人工决策记录。远程状态分支没有 `runs/` 时仍可按旧 `pipeline/state.json` 读取，但执行 CLI 迁移后应以 `runs/index.json` 为准。

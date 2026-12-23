@@ -327,7 +327,7 @@ export interface ConsoleHealth {
   drift_count: number;
 }
 
-export type DecisionKind = "signoff" | "escalation" | "intervention";
+export type DecisionKind = "signoff" | "escalation" | "intervention" | "followup";
 
 export interface DecisionCondition {
   label: string;
@@ -353,6 +353,8 @@ export interface DecisionRecord {
   conditions: DecisionCondition[];
   at: string;
   path: string;
+  /** Task cancelled by a follow-up `cancel_task` action. */
+  task_id?: string | null;
 }
 
 export interface InboxCondition {
@@ -424,6 +426,7 @@ export type InboxStuckKind =
   | "evidence_chain_invalid";
 
 export interface InboxStuckTaskRun {
+  task_id?: string | null;
   status: string;
   attempt: number | null;
   max_attempts: number | null;
@@ -433,6 +436,34 @@ export interface InboxStuckTaskRun {
   duration_seconds?: number | null;
   output?: string | null;
   agent_name?: string | null;
+}
+
+export interface InboxStuckActiveTask {
+  task_id: string;
+  status: string;
+  attempt: number | null;
+  max_attempts: number | null;
+  at: string | null;
+  waited_seconds: number | null;
+}
+
+export interface InboxStuckFollowupActions {
+  cancel_task: boolean;
+  resume: boolean;
+  redispatch: boolean;
+  terminate: boolean;
+  trigger_loop: boolean;
+}
+
+/** Follow-up actions available after a stuck node was taken over by a person. */
+export interface InboxStuckFollowup {
+  active: boolean;
+  blocked_at: string | null;
+  actor: string | null;
+  station_key: string;
+  resume_status_key: string | null;
+  active_task: InboxStuckActiveTask | null;
+  actions: InboxStuckFollowupActions;
 }
 
 export interface InboxStuckComment {
@@ -477,6 +508,7 @@ export interface InboxStuck {
   latest_task_run?: InboxStuckTaskRun | null;
   latest_comment?: InboxStuckComment | null;
   requirements?: InboxRequirements;
+  followup?: InboxStuckFollowup;
 }
 
 export interface InboxSnapshot {
@@ -952,6 +984,7 @@ function parseInboxStuckTaskRun(raw: unknown): InboxStuckTaskRun | null {
     max_attempts: parseNullableNumber(raw.max_attempts),
     error: asNullableString(raw.error),
     at: asNullableString(raw.at),
+    ...(raw.task_id !== undefined ? { task_id: asNullableString(raw.task_id) } : {}),
     ...(raw.failure_reason !== undefined
       ? { failure_reason: asNullableString(raw.failure_reason) }
       : {}),
@@ -960,6 +993,40 @@ function parseInboxStuckTaskRun(raw: unknown): InboxStuckTaskRun | null {
       : {}),
     ...(raw.output !== undefined ? { output: asNullableString(raw.output) } : {}),
     ...(raw.agent_name !== undefined ? { agent_name: asNullableString(raw.agent_name) } : {}),
+  };
+}
+
+function parseInboxStuckActiveTask(raw: unknown): InboxStuckActiveTask | null {
+  if (!isRecord(raw)) return null;
+  const taskId = asString(raw.task_id);
+  if (!taskId) return null;
+  return {
+    task_id: taskId,
+    status: asString(raw.status),
+    attempt: parseNullableNumber(raw.attempt),
+    max_attempts: parseNullableNumber(raw.max_attempts),
+    at: asNullableString(raw.at),
+    waited_seconds: parseNullableNumber(raw.waited_seconds),
+  };
+}
+
+function parseInboxStuckFollowup(raw: unknown): InboxStuckFollowup | null {
+  if (!isRecord(raw)) return null;
+  const actions = isRecord(raw.actions) ? raw.actions : {};
+  return {
+    active: raw.active === true,
+    blocked_at: asNullableString(raw.blocked_at),
+    actor: asNullableString(raw.actor),
+    station_key: asString(raw.station_key),
+    resume_status_key: asNullableString(raw.resume_status_key),
+    active_task: parseInboxStuckActiveTask(raw.active_task),
+    actions: {
+      cancel_task: actions.cancel_task === true,
+      resume: actions.resume === true,
+      redispatch: actions.redispatch === true,
+      terminate: actions.terminate === true,
+      trigger_loop: actions.trigger_loop === true,
+    },
   };
 }
 
@@ -980,6 +1047,7 @@ function parseInboxStuck(raw: unknown): InboxStuck {
   const kind = asString(record.kind, "dispatched_no_evidence");
   const runStatus = asString(record.run_status);
   const requirements = parseInboxRequirements(record.requirements);
+  const followup = parseInboxStuckFollowup(record.followup);
   return {
     id: asString(record.id),
     run_id: asString(record.run_id),
@@ -1043,6 +1111,7 @@ function parseInboxStuck(raw: unknown): InboxStuck {
       ? { latest_comment: parseInboxStuckComment(record.latest_comment) }
       : {}),
     ...(requirements ? { requirements } : {}),
+    ...(followup ? { followup } : {}),
   };
 }
 
@@ -1077,7 +1146,9 @@ function parseDecision(raw: unknown): DecisionRecord {
         ? "escalation"
         : record.kind === "intervention"
           ? "intervention"
-          : "signoff",
+          : record.kind === "followup"
+            ? "followup"
+            : "signoff",
     node_id: asString(record.node_id),
     node_identifier: asString(record.node_identifier),
     issue_id: asString(record.issue_id),
@@ -1090,6 +1161,7 @@ function parseDecision(raw: unknown): DecisionRecord {
     auto_advance: record.auto_advance === true,
     status_from: asString(record.status_from),
     status_to: asNullableString(record.status_to),
+    ...(record.task_id !== undefined ? { task_id: asNullableString(record.task_id) } : {}),
     conditions: asArray(record.conditions)
       .filter(isRecord)
       .map((condition) => ({ label: asString(condition.label), checked: condition.checked === true })),

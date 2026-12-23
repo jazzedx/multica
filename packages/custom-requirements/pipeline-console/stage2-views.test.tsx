@@ -147,6 +147,72 @@ function handledDecision(): DecisionRecord {
   };
 }
 
+function followupItem(overrides: Partial<InboxStuck> = {}): InboxStuck {
+  return {
+    ...stuckItem(),
+    id: "stuck:takeover-node-stuck",
+    kind: "dispatched_no_evidence",
+    issue_status: "blocked",
+    gate_name: "G2 方案设计 · 人工接管",
+    reason: "已转人工接管（xhb）：节点与 Issue 已置为 blocked，控制循环已暂停该运行的自动推进。",
+    can_redispatch: false,
+    can_takeover: false,
+    can_terminate: true,
+    run_status: "in_progress",
+    run_status_reason: "等待人工处理",
+    latest_task_run: {
+      task_id: "task-1",
+      status: "queued",
+      attempt: 1,
+      max_attempts: 2,
+      error: null,
+      at: "2026-12-20T10:00:00.000Z",
+      agent_name: "方案设计 Agent",
+    },
+    latest_comment: null,
+    followup: {
+      active: true,
+      blocked_at: "2026-12-20T11:50:00.000Z",
+      actor: "xhb",
+      station_key: "flow_design",
+      resume_status_key: "flow_design",
+      active_task: {
+        task_id: "task-1",
+        status: "queued",
+        attempt: 1,
+        max_attempts: 2,
+        at: "2026-12-20T10:00:00.000Z",
+        waited_seconds: 7200,
+      },
+      actions: {
+        cancel_task: true,
+        resume: true,
+        redispatch: true,
+        terminate: true,
+        trigger_loop: false,
+      },
+    },
+    ...overrides,
+  };
+}
+
+function liveEnvelope(item: InboxStuck): SnapshotEnvelope {
+  const base = demoSnapshot();
+  return {
+    available: true,
+    snapshot: {
+      ...base,
+      source: { ...base.source, mode: "live" },
+      metrics: { ...base.metrics, waiting_confirmation: 0 },
+      inbox: { ...base.inbox, waiting_signoffs: [], escalations: [], stuck: [item] },
+    },
+  };
+}
+
+function liveSnapshotRequests(): number {
+  return apiMock.request.mock.calls.filter((call) => String(call[0]).includes("mode=live")).length;
+}
+
 beforeEach(() => {
   envelope = demoEnvelope;
   apiMock.request.mockReset();
@@ -168,6 +234,9 @@ beforeEach(() => {
     if (raw.includes("/pipeline-console/decision")) {
       return { ok: true, status_updated: null };
     }
+    if (raw.includes("/pipeline-console/followup")) {
+      return { ok: true };
+    }
     if (raw.includes("mode=demo") || raw.includes("mode=live")) return envelope;
     if (init) return { ok: false, error: "unexpected" };
     return { available: false, code: "unexpected", message: "unexpected url" };
@@ -182,6 +251,12 @@ afterEach(() => {
 
 async function openView(name: RegExp) {
   renderPage({ initialDemo: true });
+  await screen.findByRole("heading", { name: CONSOLE_COPY.overviewTitle });
+  fireEvent.click(screen.getByRole("button", { name }));
+}
+
+async function openLiveView(name: RegExp) {
+  renderPage();
   await screen.findByRole("heading", { name: CONSOLE_COPY.overviewTitle });
   fireEvent.click(screen.getByRole("button", { name }));
 }
@@ -1011,6 +1086,256 @@ describe("Stage 2 inbox view", () => {
     expect(await screen.findByRole("heading", { level: 2, name: "MULT-220 契约确认节点" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /MULT-221[\s\S]*第二个待确认节点/ }));
     expect(await screen.findByRole("heading", { level: 2, name: "MULT-221 第二个待确认节点" })).toBeTruthy();
+  });
+});
+
+describe("Stage 2 inbox follow-up actions", () => {
+  it("cancels the queued task after confirmation and polls for the snapshot change", async () => {
+    envelope = liveEnvelope(followupItem());
+    await openLiveView(/^待我确认/);
+    expect(await screen.findByText(/MULT-230 卡在设计工位/)).toBeTruthy();
+    expect(screen.getAllByText(CONSOLE_COPY.inboxStuckFollowupBadge).length).toBeGreaterThan(0);
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckFollowupTakeoverDesc)).toBeTruthy();
+    expect(screen.getByText(/接管时间 .* · 操作人 xhb/)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckFollowupActiveTask)).toBeTruthy();
+    expect(screen.getAllByText("task-1").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/排队中 · 第 1\/2 次/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/执行 Agent：方案设计 Agent/).length).toBeGreaterThan(0);
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckFollowupQueuedLong)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckFollowupRedispatchWarning)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckFollowupResumeDescWithTask)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckFollowupTriggerDisabled)).toBeTruthy();
+    expect(
+      (screen.getByRole("button", { name: CONSOLE_COPY.inboxStuckFollowupTrigger }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+
+    fireEvent.change(screen.getByLabelText("后续操作说明"), { target: { value: "先取消排队任务" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: CONSOLE_COPY.inboxStuckFollowupCancelQueued }),
+    );
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog.textContent).toContain(CONSOLE_COPY.inboxStuckFollowupConfirmTitle("取消排队任务"));
+    expect(dialog.textContent).toContain(CONSOLE_COPY.inboxStuckFollowupCancelDesc);
+    const before = liveSnapshotRequests();
+    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxStuckFollowupConfirmOk }));
+
+    await waitFor(() => {
+      expect(screen.getByText(CONSOLE_COPY.inboxStuckFollowupSubmitted("取消排队任务"))).toBeTruthy();
+    });
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckFollowupWaiting)).toBeTruthy();
+    expect(screen.getByText(/已等待 .* · 每 5 秒自动刷新（最长 60 秒）/)).toBeTruthy();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => {
+      expect(liveSnapshotRequests()).toBeGreaterThan(before);
+    });
+
+    const followupCall = apiMock.request.mock.calls.find((call) =>
+      String(call[0]).includes("/pipeline-console/followup"),
+    );
+    expect(followupCall?.[1]).toMatchObject({ method: "POST" });
+    const body = JSON.parse(String((followupCall?.[1] as { body?: string }).body)) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      action: "cancel_task",
+      run_id: "run-m1-196",
+      node_id: "node-stuck",
+      issue_id: "issue-stuck",
+      gate_name: "G2 方案设计 · 人工接管",
+      task_id: "task-1",
+      actor: "xhb",
+      comment: "先取消排队任务",
+      expected: { node_status: "blocked", issue_status: "blocked", active_task_id: "task-1" },
+    });
+    expect(body.resume_status_key).toBeUndefined();
+  });
+
+  it("resumes automatic advance with the stored status key and allows a manual snapshot refresh", async () => {
+    const baseItem = followupItem();
+    const item = followupItem({
+      latest_task_run: {
+        task_id: "task-1",
+        status: "completed",
+        attempt: 1,
+        max_attempts: 2,
+        error: null,
+        at: "2026-12-20T10:00:00.000Z",
+        agent_name: "方案设计 Agent",
+      },
+      followup: {
+        ...baseItem.followup!,
+        active_task: null,
+        actions: {
+          cancel_task: false,
+          resume: true,
+          redispatch: true,
+          terminate: true,
+          trigger_loop: false,
+        },
+      },
+    });
+    envelope = liveEnvelope(item);
+    await openLiveView(/^待我确认/);
+    expect(await screen.findByText(/MULT-230 卡在设计工位/)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckFollowupNoActiveTask)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: CONSOLE_COPY.inboxStuckFollowupCancelQueued })).toBeNull();
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckFollowupResumeDescNoTask)).toBeTruthy();
+    expect(screen.getAllByText(CONSOLE_COPY.inboxStuckRecommendBadge)).toHaveLength(1);
+
+    fireEvent.change(screen.getByLabelText("后续操作说明"), { target: { value: "人工恢复" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: CONSOLE_COPY.inboxStuckFollowupResumeLabel }),
+    );
+    expect(screen.getByRole("alertdialog").textContent).toContain(
+      CONSOLE_COPY.inboxStuckFollowupConfirmTitle("恢复自动推进"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxStuckFollowupConfirmOk }));
+
+    await waitFor(() => {
+      expect(screen.getByText(CONSOLE_COPY.inboxStuckFollowupSubmitted("恢复自动推进"))).toBeTruthy();
+    });
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckFollowupWaiting)).toBeTruthy();
+    const before = liveSnapshotRequests();
+    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxStuckFollowupRefresh }));
+    await waitFor(() => {
+      expect(liveSnapshotRequests()).toBeGreaterThan(before);
+    });
+
+    const followupCall = apiMock.request.mock.calls.find((call) =>
+      String(call[0]).includes("/pipeline-console/followup"),
+    );
+    const body = JSON.parse(String((followupCall?.[1] as { body?: string }).body)) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      action: "resume",
+      resume_status_key: "flow_design",
+      actor: "xhb",
+      comment: "人工恢复",
+      expected: { node_status: "blocked", issue_status: "blocked", active_task_id: null },
+    });
+    expect(body.task_id).toBeUndefined();
+  });
+
+  it("shows a conflict banner with a refresh action when the server reports a state conflict", async () => {
+    envelope = liveEnvelope(followupItem());
+    await openLiveView(/^待我确认/);
+    expect(await screen.findByText(/MULT-230 卡在设计工位/)).toBeTruthy();
+
+    const conflictMessage = "节点状态已变化，请刷新后重试";
+    apiMock.request.mockImplementation(async (url: unknown) => {
+      const raw = String(url);
+      if (raw.includes("/pipeline-console/followup")) {
+        throw Object.assign(new Error(conflictMessage), { status: 409 });
+      }
+      if (raw.includes("mode=demo") || raw.includes("mode=live")) return envelope;
+      return { ok: false, error: "unexpected" };
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: CONSOLE_COPY.inboxStuckFollowupCancelQueued }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxStuckFollowupConfirmOk }));
+
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.getByText(conflictMessage)).toBeTruthy();
+    expect(screen.queryByText(CONSOLE_COPY.inboxStuckFollowupWaiting)).toBeNull();
+    const before = liveSnapshotRequests();
+    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxStuckFollowupRefresh }));
+    await waitFor(() => {
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(liveSnapshotRequests()).toBeGreaterThan(before);
+    });
+  });
+
+  it("keeps the follow-up panel read-only for demo snapshots", async () => {
+    const base = demoSnapshot();
+    envelope = {
+      available: true,
+      snapshot: {
+        ...base,
+        metrics: { ...base.metrics, waiting_confirmation: 0 },
+        inbox: { ...base.inbox, waiting_signoffs: [], escalations: [], stuck: [followupItem()] },
+      },
+    };
+    await openView(/^待我确认/);
+    expect(await screen.findByText(/MULT-230 卡在设计工位/)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckFollowupDemoReadonly)).toBeTruthy();
+    for (const label of [
+      CONSOLE_COPY.inboxStuckFollowupCancelQueued,
+      CONSOLE_COPY.inboxStuckFollowupResumeLabel,
+      CONSOLE_COPY.inboxStuckFollowupRedispatchLabel,
+      CONSOLE_COPY.inboxStuckFollowupTerminateLabel,
+      CONSOLE_COPY.inboxStuckFollowupTrigger,
+    ]) {
+      const button = screen.getByRole("button", { name: label }) as HTMLButtonElement;
+      expect(button.disabled).toBe(true);
+    }
+  });
+
+  it("hides task cancellation and disables unblocking when no resume target exists", async () => {
+    const baseItem = followupItem();
+    envelope = liveEnvelope(
+      followupItem({
+        followup: {
+          ...baseItem.followup!,
+          resume_status_key: null,
+          active_task: null,
+          actions: {
+            cancel_task: false,
+            resume: false,
+            redispatch: false,
+            terminate: true,
+            trigger_loop: false,
+          },
+        },
+      }),
+    );
+    await openLiveView(/^待我确认/);
+    expect(await screen.findByText(/MULT-230 卡在设计工位/)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckFollowupNoActiveTask)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckFollowupNoResumeTarget)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: CONSOLE_COPY.inboxStuckFollowupCancelQueued })).toBeNull();
+    expect(screen.queryByRole("button", { name: CONSOLE_COPY.inboxStuckFollowupCancelRunning })).toBeNull();
+    expect(
+      (screen.getByRole("button", { name: CONSOLE_COPY.inboxStuckFollowupResumeLabel }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByRole("button", { name: CONSOLE_COPY.inboxStuckFollowupRedispatchLabel }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByRole("button", { name: CONSOLE_COPY.inboxStuckFollowupTerminateLabel }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+    expect(screen.getAllByText(CONSOLE_COPY.inboxStuckRecommendBadge)).toHaveLength(1);
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckFollowupTriggerDisabled)).toBeTruthy();
+  });
+
+  it("lists follow-up decisions in the recent decision rail", async () => {
+    const base = demoSnapshot();
+    const followupDecision: DecisionRecord = {
+      ...handledDecision(),
+      id: "dec-followup",
+      kind: "followup",
+      node_identifier: "MULT-230",
+      gate_name: "G2 方案设计 · 人工接管",
+      choice: "cancel_task",
+      choice_label: "取消任务",
+      status_from: "flow_design",
+      status_to: null,
+      path: "decisions/dec-followup.json",
+    };
+    envelope = {
+      available: true,
+      snapshot: {
+        ...base,
+        inbox: { ...base.inbox, waiting_signoffs: [], escalations: [], stuck: [] },
+        decisions: [followupDecision],
+      },
+    };
+    await openView(/^待我确认/);
+    expect(await screen.findByText("取消任务")).toBeTruthy();
+    expect(screen.getByText("G2 方案设计 · 人工接管 · MULT-230")).toBeTruthy();
+    expect(screen.getByText("run-mult-233")).toBeTruthy();
   });
 });
 

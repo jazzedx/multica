@@ -781,3 +781,71 @@ export function signoffReviewState(
 
   return { state: "unspecified", label: "未要求" };
 }
+
+export type FollowupActionKind =
+  | "cancel_task"
+  | "resume"
+  | "redispatch"
+  | "terminate"
+  | "trigger_loop";
+
+/** A queued task older than this is likely stuck behind an offline runtime. */
+export const QUEUED_DIAGNOSTIC_SECONDS = 600;
+
+export function isFollowupTakeover(item: InboxStuck): boolean {
+  return item.followup?.active === true;
+}
+
+/** Availability matrix shared by the follow-up panel and its unit tests. */
+export function followupActionAvailable(
+  item: InboxStuck,
+  action: FollowupActionKind,
+  options: { demo?: boolean } = {},
+): boolean {
+  if (options.demo) return false;
+  const followup = item.followup;
+  if (!followup?.active) return false;
+  if (action === "cancel_task") {
+    return followup.actions.cancel_task && followup.active_task !== null;
+  }
+  if (action === "trigger_loop") return followup.actions.trigger_loop;
+  return followup.actions[action];
+}
+
+/** Least risky next step for a takeover item: cancel an active task before unblocking. */
+export function recommendFollowupAction(item: InboxStuck): FollowupActionKind | null {
+  const followup = item.followup;
+  if (!followup?.active) return null;
+  if (followup.actions.cancel_task && followup.active_task) return "cancel_task";
+  if (followup.actions.resume) return "resume";
+  if (followup.actions.redispatch) return "redispatch";
+  if (followup.actions.terminate) return "terminate";
+  return null;
+}
+
+export function isQueuedTaskStatus(status: string | null | undefined): boolean {
+  const normalized = (status ?? "").trim().toLowerCase();
+  return normalized === "queued" || normalized === "pending";
+}
+
+export function queuedTooLong(waitedSeconds: number | null | undefined): boolean {
+  return typeof waitedSeconds === "number" && waitedSeconds > QUEUED_DIAGNOSTIC_SECONDS;
+}
+
+/** Snapshot fingerprint used to stop polling once the stuck item changes. */
+export function stuckStateSignature(item: InboxStuck): string {
+  const followup = item.followup;
+  return [
+    item.node_id,
+    item.status_key,
+    item.issue_status,
+    item.run_status ?? "",
+    followup?.active ? "1" : "0",
+    followup?.active_task?.task_id ?? "",
+    followup?.active_task?.status ?? "",
+    followup?.actions.cancel_task ? "1" : "0",
+    followup?.actions.resume ? "1" : "0",
+    item.latest_task_run?.task_id ?? "",
+    item.latest_task_run?.status ?? "",
+  ].join("|");
+}

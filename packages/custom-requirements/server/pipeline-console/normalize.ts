@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
 import {
+  buildStuckFollowup,
+  resolveFollowupResumeStatusKey,
+} from "../../pipeline-console/followup-model";
+import {
   gateCheckDetailText,
   gateCheckLabel,
   isSkippedGateRule,
@@ -1073,9 +1077,11 @@ function parseDecisionRecord(raw: unknown, path: string, runId: string): Decisio
       ? "escalation"
       : raw.kind === "intervention"
         ? "intervention"
-        : raw.kind === "signoff"
-          ? "signoff"
-          : null;
+        : raw.kind === "followup"
+          ? "followup"
+          : raw.kind === "signoff"
+            ? "signoff"
+            : null;
   if (!kind) return null;
   const recordRun = str(raw.run_id, runId);
   if (recordRun && recordRun !== runId) return null;
@@ -1101,6 +1107,7 @@ function parseDecisionRecord(raw: unknown, path: string, runId: string): Decisio
     conditions,
     at: str(raw.at),
     path,
+    ...(typeof raw.task_id === "string" && raw.task_id ? { task_id: raw.task_id } : {}),
   };
 }
 
@@ -1126,6 +1133,25 @@ function terminatedNodeIdsFor(decisions: DecisionRecord[]): Set<string> {
     if (decision.choice === "terminate") terminated.add(nodeId);
   }
   return terminated;
+}
+
+/**
+ * Returns the manual-takeover decision that still governs a blocked node, or
+ * null when the node was never taken over or a later follow-up (resume /
+ * redispatch / terminate) released it. `cancel_task` keeps the takeover active.
+ */
+function activeTakeoverForNode(
+  decisions: readonly DecisionRecord[],
+  nodeId: string,
+): DecisionRecord | null {
+  for (const decision of decisions) {
+    if (decision.node_id !== nodeId) continue;
+    if (decision.kind === "signoff") continue;
+    if (decision.kind === "followup" && decision.choice === "cancel_task") continue;
+    if (decision.kind === "intervention" && decision.choice === "manual_takeover") return decision;
+    return null;
+  }
+  return null;
 }
 
 function stationGateName(workflow: WorkflowInfo, statusKey: string): string {
@@ -1228,9 +1254,10 @@ function buildStuckItems(input: {
   state: PipelineState;
   nodes: ConsoleNode[];
   evidence: EvidenceDetail[];
+  decisions: DecisionRecord[];
   now: number;
 }): InboxStuck[] {
-  const { workflow, state, nodes, evidence, now } = input;
+  const { workflow, state, nodes, evidence, decisions, now } = input;
   const stationsByKey = new Map(workflow.stations.map((station) => [station.status_key, station]));
   const kindLabel: Record<InboxStuck["kind"], string> = {
     dispatched_no_evidence: "已派发但长时间没有证据",
@@ -1239,7 +1266,8 @@ function buildStuckItems(input: {
   };
   const stuck: InboxStuck[] = [];
   for (const node of nodes) {
-    if (node.status !== "running") continue;
+    const takeover = node.status === "blocked" ? activeTakeoverForNode(decisions, node.id) : null;
+    if (node.status !== "running" && !takeover) continue;
     const rawNode = state.nodes?.[node.id];
     const issueId = str(rawNode?.issue_id, str(rawNode?.node_id, node.id));
     const ownIssue = state.issues?.[issueId];
@@ -1248,7 +1276,10 @@ function buildStuckItems(input: {
     const ownerStatus = str(ownIssue?.status, str(ownerIssue?.status, node.issue_status));
     // Fix nodes carry their own Issue and station; the lineage root Issue can
     // already be done while the fix node is still waiting in an earlier station.
+    // A taken-over node's Issue is blocked, which loses the station in the
+    // default resolver, so the takeover decision's status_from restores it.
     const station =
+      (takeover ? stationsByKey.get(takeover.status_from) : undefined) ??
       stationsByKey.get(node.station_key) ??
       stationsByKey.get(node.issue_status) ??
       stationsByKey.get(ownerStatus);
@@ -1261,19 +1292,24 @@ function buildStuckItems(input: {
     const shapeError = nodeEvidence
       .map((item) => ({ item, error: evidenceShapeError(item) }))
       .find((entry) => entry.error);
-    const since = shapeError
-      ? shapeError.item.created_at
-      : nodeEvidence.length > 0
-        ? latestEvidence?.created_at ?? node.updated_at
-        : node.dispatched_at || node.updated_at || ownerIssue?.updated_at || "";
+    const since = takeover
+      ? takeover.at || node.updated_at || ownerIssue?.updated_at || ""
+      : shapeError
+        ? shapeError.item.created_at
+        : nodeEvidence.length > 0
+          ? latestEvidence?.created_at ?? node.updated_at
+          : node.dispatched_at || node.updated_at || ownerIssue?.updated_at || "";
     const sinceMs = Date.parse(since);
-    if (Number.isNaN(sinceMs)) continue;
-    const waitedSeconds = Math.max(0, Math.round((now - sinceMs) / 1000));
-    if (waitedSeconds < STUCK_GRACE_SECONDS) continue;
+    if (!takeover && Number.isNaN(sinceMs)) continue;
+    const waitedSeconds = Number.isNaN(sinceMs) ? 0 : Math.max(0, Math.round((now - sinceMs) / 1000));
+    if (!takeover && waitedSeconds < STUCK_GRACE_SECONDS) continue;
     let kind: InboxStuck["kind"];
     let reason: string;
     let chainError: string | null = null;
-    if (shapeError) {
+    if (takeover) {
+      kind = "dispatched_no_evidence";
+      reason = `已转人工接管${takeover.actor ? `（${takeover.actor}）` : ""}：节点与 Issue 已置为 blocked，控制循环已暂停该运行的自动推进。`;
+    } else if (shapeError) {
       kind = "evidence_chain_invalid";
       chainError = shapeError.error;
       reason = `${kindLabel[kind]}：${shapeError.error}`;
@@ -1295,6 +1331,23 @@ function buildStuckItems(input: {
         .slice()
         .reverse()
         .find((attempt) => attempt.verdict === "fail");
+    const followup = takeover
+      ? buildStuckFollowup({
+          active: true,
+          blockedAt: takeover.at || null,
+          actor: takeover.actor || null,
+          stationKey: station.status_key,
+          resumeStatusKey: resolveFollowupResumeStatusKey(workflow, [
+            takeover.status_from,
+            node.station_key,
+          ]),
+          now,
+        })
+      : buildStuckFollowup({
+          active: false,
+          stationKey: station.status_key,
+          now,
+        });
     stuck.push({
       id: `stuck:${node.id}`,
       run_id: str(state.run),
@@ -1304,7 +1357,7 @@ function buildStuckItems(input: {
       node_title: node.title,
       issue_id: str(issue?.id, issueId),
       issue_identifier: str(issue?.identifier, node.identifier),
-      gate_name: `${stationGateName(workflow, station.status_key)} · 卡住`,
+      gate_name: `${stationGateName(workflow, station.status_key)} · ${takeover ? "人工接管" : "卡住"}`,
       station_key: station.status_key,
       station_name: station.name,
       status_key: str(issue?.status, node.issue_status) || station.status_key,
@@ -1315,15 +1368,16 @@ function buildStuckItems(input: {
       evidence_count: nodeEvidence.length,
       chain_error: chainError,
       can_redispatch: true,
-      can_takeover: true,
+      can_takeover: takeover === null,
       can_terminate: true,
       node_kind: node.kind,
-      node_station_key: node.station_key,
-      node_station_name: node.station_name,
+      node_station_key: takeover ? station.status_key : node.station_key,
+      node_station_name: takeover ? station.name : node.station_name,
       dispatched_at: node.dispatched_at,
       origin_node_identifier: originNode?.identifier || null,
       origin_node_status_label: originNode?.status_label ?? null,
       origin_reason: originAttempt?.reason || null,
+      followup,
     });
   }
   return stuck.sort((left, right) => right.waited_seconds - left.waited_seconds);
@@ -1335,9 +1389,10 @@ function buildInbox(input: {
   nodes: ConsoleNode[];
   evidence: EvidenceDetail[];
   escalations: StatePipelineEscalation[];
+  decisions: DecisionRecord[];
   now: number;
 }): InboxSnapshot {
-  const { workflow, state, nodes, evidence, escalations, now } = input;
+  const { workflow, state, nodes, evidence, escalations, decisions, now } = input;
   const wakeups = state.wakeups ?? {};
   const wakeupsByIssue = new Map<string, { at: string; issue_id: string; status_key: string }[]>();
   for (const wakeup of Object.values(wakeups)) {
@@ -1509,7 +1564,7 @@ function buildInbox(input: {
     });
   }
   inboxEscalations.sort((a, b) => a.waiting_since.localeCompare(b.waiting_since));
-  const stuck = buildStuckItems({ workflow, state, nodes, evidence, now });
+  const stuck = buildStuckItems({ workflow, state, nodes, evidence, decisions, now });
 
   return { waiting_signoffs: waitingSignoffs, escalations: inboxEscalations, stuck };
 }
@@ -1885,7 +1940,7 @@ export function normalizeSnapshot(input: SnapshotInput): ConsoleSnapshot {
     .sort((a, b) => a.identifier.localeCompare(b.identifier) || a.id.localeCompare(b.id));
 
   const edges = buildEdges(nodes);
-  const rawInbox = buildInbox({ workflow, state, nodes, evidence: analysis.list, escalations, now });
+  const rawInbox = buildInbox({ workflow, state, nodes, evidence: analysis.list, escalations, decisions, now });
   const pendingSignoffKeys = new Set(rawInbox.waiting_signoffs.map((item) => item.station_key));
   const runStatus = deriveRunStatus(
     state,

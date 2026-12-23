@@ -269,6 +269,39 @@ describe("fetchInboxRequirements", () => {
     });
   });
 
+  it("passes the task id through for follow-up task cancellation", async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/issues/issue-1")) return response({ id: "issue-1", status: "flow_design" });
+      if (url.endsWith("/api/issues/issue-1/comments")) return response([]);
+      if (url.endsWith("/api/issues/issue-1/task-runs")) {
+        return response([
+          {
+            id: "task-1",
+            status: "queued",
+            attempt: 1,
+            max_attempts: 2,
+            created_at: "2026-12-22T09:20:00Z",
+          },
+        ]);
+      }
+      return response({}, 404);
+    });
+
+    const facts = await fetchInboxIssueFacts({
+      apiBase: "http://api.test",
+      issues: [{ issueId: "issue-1", issueIdentifier: "MULT-228" }],
+      includeTaskRuns: true,
+      fetchImpl: fetchImpl as typeof fetch,
+    });
+
+    expect(facts.get("issue-1")?.latest_task_run).toMatchObject({
+      task_id: "task-1",
+      status: "queued",
+      at: "2026-12-22T09:20:00Z",
+    });
+  });
+
   it("omits task-run and comment fields when their API calls fail", async () => {
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -408,5 +441,111 @@ describe("attachStuckIssueFacts", () => {
     expect(emptyFacts).toBe(envelope);
     const unmatched = attachStuckIssueFacts(envelope, new Map([["issue-other", { status: "todo", latest_task_run: null }]]));
     expect(unmatched).toBe(envelope);
+  });
+
+  it("recomputes the follow-up active task from the latest task run", () => {
+    if (!demoEnvelope.available) throw new Error("demo unavailable");
+    const baseSnapshot = demoEnvelope.snapshot;
+    const stuck: InboxStuck = {
+      id: "stuck:node-1",
+      run_id: "run-1",
+      kind: "dispatched_no_evidence",
+      node_id: "node-1",
+      node_identifier: "MULT-228",
+      node_title: "卡住的需求",
+      issue_id: "issue-1",
+      issue_identifier: "MULT-228",
+      gate_name: "G2 方案设计 · 人工接管",
+      station_key: "flow_design",
+      station_name: "方案设计",
+      status_key: "blocked",
+      issue_status: "blocked",
+      reason: "已转人工接管",
+      waiting_since: "2026-12-22T09:20:00.000Z",
+      waited_seconds: 600,
+      evidence_count: 0,
+      chain_error: null,
+      can_redispatch: true,
+      can_takeover: false,
+      can_terminate: true,
+      followup: {
+        active: true,
+        blocked_at: "2026-12-22T09:20:00.000Z",
+        actor: "xhb",
+        station_key: "flow_design",
+        resume_status_key: "flow_design",
+        active_task: null,
+        actions: {
+          cancel_task: false,
+          resume: true,
+          redispatch: true,
+          terminate: true,
+          trigger_loop: false,
+        },
+      },
+    };
+    const envelope: SnapshotEnvelope = {
+      available: true,
+      snapshot: {
+        ...baseSnapshot,
+        inbox: { ...baseSnapshot.inbox, waiting_signoffs: [], escalations: [], stuck: [stuck] },
+      },
+    };
+    const at = new Date(Date.now() - 120_000).toISOString();
+    const queued = attachStuckIssueFacts(
+      envelope,
+      new Map([
+        [
+          "issue-1",
+          {
+            status: "blocked",
+            latest_task_run: {
+              task_id: "task-1",
+              status: "queued",
+              attempt: 1,
+              max_attempts: 2,
+              error: null,
+              at,
+            },
+          },
+        ],
+      ]),
+    );
+    if (!queued.available) throw new Error("expected available envelope");
+    const active = queued.snapshot.inbox.stuck?.[0]?.followup;
+    expect(active?.active_task).toMatchObject({
+      task_id: "task-1",
+      status: "queued",
+      attempt: 1,
+      max_attempts: 2,
+      at,
+    });
+    expect(active?.active_task?.waited_seconds).toBeGreaterThanOrEqual(119);
+    expect(active?.actions.cancel_task).toBe(true);
+
+    const completed = attachStuckIssueFacts(
+      envelope,
+      new Map([
+        [
+          "issue-1",
+          {
+            status: "blocked",
+            latest_task_run: {
+              task_id: "task-1",
+              status: "completed",
+              attempt: 1,
+              max_attempts: 2,
+              error: null,
+              at,
+            },
+          },
+        ],
+      ]),
+    );
+    if (!completed.available) throw new Error("expected available envelope");
+    const idle = completed.snapshot.inbox.stuck?.[0]?.followup;
+    expect(idle?.active_task).toBeNull();
+    expect(idle?.actions.cancel_task).toBe(false);
+    expect(idle?.actions.resume).toBe(true);
   });
 });

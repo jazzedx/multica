@@ -1,3 +1,4 @@
+import { withStuckFollowupTaskRun } from "../../pipeline-console/followup-model";
 import type {
   InboxRequirementClause,
   InboxRequirements,
@@ -193,6 +194,7 @@ export interface FetchInboxRequirementsOptions {
 }
 
 export interface InboxTaskRunFact {
+  task_id?: string | null;
   status: string;
   attempt: number | null;
   max_attempts: number | null;
@@ -315,6 +317,7 @@ function parseLatestTaskRun(
         max_attempts: nullableNumber(run.max_attempts),
         error: errorText ? truncateText(errorText, MAX_TASK_RUN_ERROR_CHARS) : null,
         at,
+        ...(typeof run.id === "string" && run.id ? { task_id: run.id } : {}),
         ...(failureReason ? { failure_reason: failureReason } : {}),
         ...(duration !== null ? { duration_seconds: duration } : {}),
         ...(output ? { output } : {}),
@@ -484,6 +487,7 @@ export function attachStuckIssueFacts(
   const stuck = envelope.snapshot.inbox.stuck ?? [];
   if (stuck.length === 0) return envelope;
   let changed = false;
+  const now = Date.now();
   const nextStuck = stuck.map((item) => {
     const fact = facts.get(item.issue_id);
     if (!fact) return item;
@@ -492,11 +496,15 @@ export function attachStuckIssueFacts(
     const withComment = fact.latest_comment !== undefined;
     if (!withRequirements && !withTaskRun && !withComment) return item;
     changed = true;
+    const followup = withTaskRun
+      ? withStuckFollowupTaskRun(item.followup, fact.latest_task_run, now)
+      : item.followup;
     return {
       ...item,
       ...(withRequirements ? { requirements: fact.requirements } : {}),
       ...(withTaskRun ? { latest_task_run: fact.latest_task_run } : {}),
       ...(withComment ? { latest_comment: fact.latest_comment } : {}),
+      ...(followup !== undefined ? { followup } : {}),
     };
   });
   if (!changed) return envelope;
