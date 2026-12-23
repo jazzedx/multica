@@ -209,11 +209,6 @@ export function PipelineConsolePage({
   const go = useCallback(
     (patch: Partial<ConsoleLocation>) => {
       const next: ConsoleLocation = { ...location, ...patch };
-      if (patch.view && patch.view !== "inbox") {
-        next.inboxIssue = null;
-        next.inboxStatus = null;
-        next.signoff = null;
-      }
       const hash = buildConsoleHash(next);
       setLocation(next);
       if (typeof window !== "undefined" && window.location.hash !== hash) {
@@ -354,11 +349,6 @@ export function PipelineConsolePage({
         onRefresh={() => void query.refetch()}
         onOpenRun={(runId, nodeId) => go({ view: "run", run: runId, node: nodeId, tab: "dag" })}
         issueHref={issueHref}
-        focus={{
-          issue: location.inboxIssue ?? null,
-          status: location.inboxStatus ?? null,
-          signoffId: location.signoff ?? null,
-        }}
       />
     );
   } else if (location.view === "mytasks") {

@@ -56,7 +56,7 @@ const CATALOG = parseKnowledgeBase({
     },
   ],
   knowledge: [],
-});
+})!;
 
 function renderDialog(overrides: Partial<Parameters<typeof ImportProjectResourcesDialog>[0]> = {}) {
   const props = {

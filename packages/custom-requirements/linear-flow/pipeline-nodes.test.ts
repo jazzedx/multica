@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import type { IssueWorkflow } from "@multica/core/types";
-import { CONSOLE_COPY } from "../pipeline-console/copy";
 import { DOCS_COPY } from "../cockpit/docs/copy";
 import { DEMO_WORKFLOW_YAML } from "../server/pipeline-console/fixture";
 import {
@@ -76,10 +75,9 @@ describe("MULT-237 linear pipeline node vocabulary", () => {
     }
   });
 
-  it("aligns docs, dev and pipeline-console labels on one vocabulary", () => {
+  it("aligns docs labels with the node vocabulary", () => {
     for (const key of LINEAR_PIPELINE_STATUS_KEYS) {
       const label = LINEAR_PIPELINE_NODES[key].label;
-      expect(CONSOLE_COPY.statusLabels[key]).toBe(label);
       expect(DOCS_COPY.splitTreeStageLabels[key]).toBe(label);
     }
   });

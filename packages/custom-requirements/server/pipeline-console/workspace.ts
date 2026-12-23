@@ -1,4 +1,3 @@
-import type { ConsoleDirectory } from "../../pipeline-console/model";
 import {
   normalizeWorkspaceFilters,
   WORKSPACE_PAGE_SIZE_MAX,
@@ -540,19 +539,13 @@ export interface FetchAssigneeDirectoryOptions {
   fetchImpl?: typeof fetch;
 }
 
-export interface ConsoleDirectoryResult {
-  names: Record<string, string>;
-  directory: ConsoleDirectory;
-}
-
 /**
- * Resolves workspace members and agents into both an id→name map and a
- * structured directory so the console can render readable people and offer
- * candidate names. Best-effort: upstream failures return an empty directory.
+ * Resolves workspace member and agent IDs to display names for readable
+ * assignee labels. Best-effort: upstream failures return an empty directory.
  */
-export async function fetchConsoleDirectory(
+export async function fetchAssigneeDirectory(
   options: FetchAssigneeDirectoryOptions,
-): Promise<ConsoleDirectoryResult> {
+): Promise<Record<string, string>> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const base = options.apiBase.replace(/\/+$/, "");
   const workspaceId = options.workspaceId?.trim();
@@ -567,33 +560,15 @@ export async function fetchConsoleDirectory(
       : Promise.resolve(null),
   ]);
   const names: Record<string, string> = {};
-  const members: ConsoleDirectory["members"] = [];
-  const agents: ConsoleDirectory["agents"] = [];
   for (const raw of listRows(membersRaw, "members")) {
     const member = directoryName(raw, ["user_id", "id"]);
-    if (member?.name) {
-      names[member.id] = member.name;
-      members.push({ id: member.id, name: member.name });
-    }
+    if (member?.name) names[member.id] = member.name;
   }
   for (const raw of listRows(agentsRaw, "agents")) {
     const agent = directoryName(raw, ["id"]);
-    if (agent?.name) {
-      names[agent.id] = agent.name;
-      agents.push({ id: agent.id, name: agent.name });
-    }
+    if (agent?.name) names[agent.id] = agent.name;
   }
-  return { names, directory: { members, agents } };
-}
-
-/**
- * Resolves workspace member and agent IDs to display names for readable
- * assignee labels. Best-effort: upstream failures return an empty directory.
- */
-export async function fetchAssigneeDirectory(
-  options: FetchAssigneeDirectoryOptions,
-): Promise<Record<string, string>> {
-  return (await fetchConsoleDirectory(options)).names;
+  return names;
 }
 
 export interface PipelineWorkspaceHandlerOptions {

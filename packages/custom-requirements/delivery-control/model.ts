@@ -13,6 +13,7 @@ import type {
   RequirementType,
 } from "../model";
 import { parseSourceTrace } from "../model";
+import type { LinearPipelineOwner } from "../linear-flow/pipeline-nodes";
 
 export type RequirementGroupId = "human" | "ai" | "milestone" | "abnormal" | "terminal";
 export type RequirementPriority = "必达" | "期望" | "可选" | "未设置";
@@ -86,6 +87,8 @@ export interface Requirement {
   sourceName?: string | null;
   /** PRD item ids (REQ-xxx-NN) the title or body points at. */
   prdRefs?: string[];
+  /** MULT-237: handler configured on the bound workflow for the current status. */
+  pipelineOwner?: LinearPipelineOwner | null;
 }
 
 export interface OpenQuestionItem {
