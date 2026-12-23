@@ -297,12 +297,14 @@ export function ChatMessageList({
   const pinToLiveEnd = useCallback(() => {
     virtuosoRef.current?.scrollToIndex({ index: "LAST", align: "end" });
   }, []);
-  const { isFollowing, onContentHeightChanged, disengage, hasReachedLiveEnd } = useStickToBottom(
-    scrollContainerEl,
-    pinToLiveEnd,
-    active,
-    revealKey,
-  );
+  const {
+    isFollowing,
+    isFollowPaused,
+    resumeFollowing,
+    onContentHeightChanged,
+    disengage,
+    hasReachedLiveEnd,
+  } = useStickToBottom(scrollContainerEl, pinToLiveEnd, active, revealKey);
   // No scroll-edge fade here: some Chromium / WebView builds composite the
   // mask's opaque stop as a solid black layer, and hovering an image inside
   // the list (its fixed, blurred toolbar creates a composited layer) turned
@@ -410,10 +412,26 @@ export function ChatMessageList({
   const tailKey = tailItem
     ? `${tailItem.key}:${tailItem.kind === "live" ? (liveTaskMessages?.length ?? 0) : "persisted"}`
     : null;
+  // A new reader message at the tail means a new turn: return to the live end
+  // and re-engage the follow, so the reply lands in view without the reader
+  // having to click "Jump to latest" first. Only a change of the tail's reader
+  // message id triggers — the first render of a session, assistant rows
+  // (streamed or persisted) and re-renders of the same tail do not.
+  const tailUserMessageId =
+    tailItem?.kind === "message" && tailItem.message.role === "user" ? tailItem.message.id : null;
+  const lastTailUserMessageIdRef = useRef<string | null>(tailUserMessageId);
+  useEffect(() => {
+    const previous = lastTailUserMessageIdRef.current;
+    lastTailUserMessageIdRef.current = tailUserMessageId;
+    if (!active || !tailUserMessageId || tailUserMessageId === previous) return;
+    resumeFollowing();
+  }, [active, tailUserMessageId, resumeFollowing]);
+
   const jumpToLiveEnd = useJumpToLiveEnd(scrollContainerEl, pinToLiveEnd, {
     enabled: active && hasReachedLiveEnd,
     tailKey,
     tailIsReply: tailItem?.kind === "live" || tailItem?.message.role === "assistant",
+    paused: isFollowPaused,
   });
 
   const listContext: ChatListContext = {

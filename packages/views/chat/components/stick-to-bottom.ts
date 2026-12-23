@@ -128,6 +128,14 @@ export function resetRevealedLists(): void {
 export interface StickToBottom {
   /** For `followOutput`: the reader is still following the live end. */
   isFollowing(): boolean;
+  /** Whether a released follow is currently paused (live surface only). */
+  isFollowPaused: boolean;
+  /**
+   * Back to following and pinned to the live end at once. The list calls this
+   * when the reader sends a new message: a new turn means the conversation
+   * continues at the live end.
+   */
+  resumeFollowing(): void;
   /** Wire to Virtuoso's `totalListHeightChanged`: the content resized. */
   onContentHeightChanged(): void;
   /** Release the follow before scrolling to an older row on the reader's behalf. */
@@ -187,6 +195,21 @@ export function useStickToBottom(
     if (activeRef.current) pinRef.current();
   }, []);
 
+  // Mirror of `follow.isPaused()` so the "Jump to latest" button can re-render
+  // when the follow releases or re-engages. Synced at every point the latch
+  // can change verdict: scroll, resize, resume, and activation.
+  const [followPaused, setFollowPaused] = useState(false);
+  const syncPaused = useCallback(() => setFollowPaused(follow.isPaused()), [follow]);
+  useEffect(() => {
+    syncPaused();
+  }, [active, syncPaused]);
+  const resumeFollowing = useCallback(() => {
+    if (!activeRef.current || !scrollEl) return;
+    follow.resume();
+    setFollowPaused(false);
+    pin();
+  }, [follow, pin, scrollEl]);
+
   // Polled rather than driven off Virtuoso's callbacks: `atBottomStateChange`
   // still reads true from before the rows existed, `itemsRendered` reports
   // rows that a measuring pass is about to unmount again, and neither fires
@@ -235,7 +258,8 @@ export function useStickToBottom(
   const onResize = useCallback(() => {
     if (!activeRef.current || !scrollEl) return;
     if (follow.onResize(distanceFromBottom(scrollEl))) pin();
-  }, [scrollEl, follow, pin]);
+    syncPaused();
+  }, [scrollEl, follow, pin, syncPaused]);
 
   useEffect(() => {
     if (!active || !scrollEl) return;
@@ -319,6 +343,7 @@ export function useStickToBottom(
         follow.onAtEdgeChange(nowAtEdge);
       }
       if (shouldPin) pin();
+      syncPaused();
     };
 
     // The composer growing (or banners appearing) shrinks the container's box
@@ -354,15 +379,20 @@ export function useStickToBottom(
       follow.pointerUp();
       follow.touchEnd();
     };
-  }, [active, scrollEl, follow, pin, onResize]);
+  }, [active, scrollEl, follow, pin, onResize, syncPaused]);
 
   return useMemo(
     () => ({
       isFollowing: () => follow.isFollowing(),
+      isFollowPaused: followPaused,
+      resumeFollowing,
       onContentHeightChanged: onResize,
-      disengage: () => follow.disengage(),
+      disengage: () => {
+        follow.disengage();
+        syncPaused();
+      },
       hasReachedLiveEnd,
     }),
-    [follow, onResize, hasReachedLiveEnd],
+    [follow, followPaused, resumeFollowing, onResize, syncPaused, hasReachedLiveEnd],
   );
 }
