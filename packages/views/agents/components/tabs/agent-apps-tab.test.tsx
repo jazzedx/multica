@@ -166,28 +166,42 @@ describe("AgentAppsTab", () => {
     }));
   });
 
-  it("locks team grants for members while allowing their personal apps", async () => {
+  it("lets a member move a dual-account app onto the team account", async () => {
+    overview.can_manage = false;
+    overview.team.push({ id: "team-gmail", toolkit_slug: "gmail", status: "active", connected_at: "", last_used_at: null });
+    overview.personal.push({ id: "my-gmail", toolkit_slug: "gmail", status: "active", connected_at: "", last_used_at: null });
+    const user = userEvent.setup();
+    renderApps();
+    const sources = await screen.findByRole("radiogroup", { name: "Account for Gmail" });
+    const team = within(sources).getByRole("radio", { name: "Team account" });
+    expect(team).not.toHaveAttribute("aria-disabled", "true");
+    await user.click(team);
+    await waitFor(() => expect(api.updateAgentApps).toHaveBeenCalledWith("a1", {
+      apps: [{ toolkit_slug: "gmail", account_scope: "team", level: "read" }],
+    }));
+  });
+
+  it("keeps a member's team-account apps editable and their personal apps intact", async () => {
     overview.can_manage = false;
     overview.team.push({ id: "team-slack", toolkit_slug: "slack", status: "active", connected_at: "", last_used_at: null });
     overview.personal.push({ id: "my-slack", toolkit_slug: "slack", status: "active", connected_at: "", last_used_at: null });
     vi.mocked(api.listAgentApps).mockResolvedValue({ apps: [...apps, { agent_id: "a1", toolkit_slug: "notion", account_scope: "team", level: "read" }] });
     const user = userEvent.setup();
     renderApps();
-    expect(await screen.findByRole("switch", { name: "Enable Notion" })).toHaveAttribute("aria-disabled", "true");
+    expect(await screen.findByRole("switch", { name: "Enable Notion" })).not.toHaveAttribute("aria-disabled", "true");
     await user.click(screen.getByRole("switch", { name: "Enable Slack" }));
     await waitFor(() => expect(api.updateAgentApps).toHaveBeenCalledWith("a1", {
       apps: [
         { toolkit_slug: "gmail", account_scope: "personal", level: "read" },
         { toolkit_slug: "notion", account_scope: "team", level: "read" },
-        { toolkit_slug: "slack", account_scope: "personal", level: "write" },
+        { toolkit_slug: "slack", account_scope: "team", level: "write" },
       ],
     }));
     const sources = await screen.findByRole("radiogroup", { name: "Account for Slack" });
-    expect(within(sources).getByRole("radio", { name: "Team account" })).toHaveAttribute("aria-disabled", "true");
-    expect(api.updateAgentApps).toHaveBeenCalledTimes(1);
+    expect(within(sources).getByRole("radio", { name: "Team account" })).not.toHaveAttribute("aria-disabled", "true");
   });
 
-  it("adds a team-only app for a member as a personal-account app", async () => {
+  it("adds a team-only app for a member on the team account", async () => {
     overview.can_manage = false;
     const user = userEvent.setup();
     renderApps();
@@ -195,7 +209,7 @@ describe("AgentAppsTab", () => {
     await waitFor(() => expect(api.updateAgentApps).toHaveBeenCalledWith("a1", {
       apps: [
         { toolkit_slug: "gmail", account_scope: "personal", level: "read" },
-        { toolkit_slug: "notion", account_scope: "personal", level: "write" },
+        { toolkit_slug: "notion", account_scope: "team", level: "write" },
       ],
     }));
   });
@@ -237,7 +251,7 @@ describe("AgentAppsTab", () => {
     await waitFor(() => expect(api.updateAgentApps).toHaveBeenLastCalledWith("a1", { apps: [] }));
   });
 
-  it("keeps team grants locked for members when the catalog fails", async () => {
+  it("keeps a member's saved team grant editable when the catalog fails", async () => {
     overview.can_manage = false;
     overview.personal.push({ id: "my-notion", toolkit_slug: "notion", status: "active", connected_at: "", last_used_at: null });
     vi.mocked(api.listAgentApps).mockResolvedValue({ apps: [{ agent_id: "a1", toolkit_slug: "notion", account_scope: "team", level: "read" }] });
@@ -245,14 +259,13 @@ describe("AgentAppsTab", () => {
     const user = userEvent.setup();
     renderApps();
     const toggle = await screen.findByRole("switch", { name: "Enable notion" });
-    expect(toggle).toHaveAttribute("aria-disabled", "true");
-    await user.click(toggle);
+    expect(toggle).not.toHaveAttribute("aria-disabled", "true");
     const sources = screen.getByRole("radiogroup", { name: "Account for notion" });
-    for (const source of within(sources).getAllByRole("radio")) {
-      expect(source).toHaveAttribute("aria-disabled", "true");
-      await user.click(source);
-    }
-    expect(api.updateAgentApps).not.toHaveBeenCalled();
+    expect(within(sources).getByRole("radio", { name: "Team account" })).not.toHaveAttribute("aria-disabled", "true");
+    await user.click(within(sources).getByRole("radio", { name: "Starter's account" }));
+    await waitFor(() => expect(api.updateAgentApps).toHaveBeenCalledWith("a1", {
+      apps: [{ toolkit_slug: "notion", account_scope: "personal", level: "read" }],
+    }));
   });
 
   it("keeps known catalog restrictions on source changes while allowing revocation", async () => {

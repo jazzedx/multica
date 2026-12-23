@@ -2536,7 +2536,6 @@
       "source_personal": "実行を開始した人",
       "not_using": "{{app}} を使用しない",
       "enable": "{{agent}} に {{app}} の使用を許可",
-      "team_admin_only": "チームアカウントのアクセスを変更できるのはワークスペース管理者のみです。",
       "save_failed": "エージェントを更新できませんでした。",
       "activity_title": "最近のアクティビティ",
       "activity_empty": "まだ {{app}} を使用したエージェントはありません。",

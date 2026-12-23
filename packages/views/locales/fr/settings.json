@@ -2558,7 +2558,6 @@
       "source_personal": "La personne qui lance l'exécution",
       "not_using": "N'utilise pas {{app}}",
       "enable": "Autoriser {{agent}} à utiliser {{app}}",
-      "team_admin_only": "Seuls les admins de l'espace peuvent modifier l'accès au compte d'équipe.",
       "save_failed": "Impossible de mettre à jour l'agent.",
       "activity_title": "Activité récente",
       "activity_empty": "Aucun agent n'a encore utilisé {{app}}.",

@@ -183,8 +183,7 @@ describe("AddAgentAppDialog", () => {
     expect(toast.success).toHaveBeenCalledWith("Added Linear to Ops Assistant.");
   });
 
-  it("gives an admin's add the team account when the app is usually a team app", async () => {
-    overview.can_manage = true;
+  it("gives an add the team account when the app is usually a team app", async () => {
     const user = userEvent.setup();
     renderSection();
     await screen.findByText("Gmail");

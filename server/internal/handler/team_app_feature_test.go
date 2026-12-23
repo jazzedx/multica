@@ -11,7 +11,6 @@ import (
 	"sync"
 	"testing"
 
-
 	"github.com/multica-ai/multica/server/internal/connectedapps"
 	"github.com/multica-ai/multica/server/internal/entitlement"
 	composio "github.com/multica-ai/multica/server/internal/integrations/composio"
@@ -342,9 +341,12 @@ func TestTeamAppAccountsEnforcedAgentApps(t *testing.T) {
 	if apps := agentApps(t, f.agentID); len(apps) != 1 || apps["notion"] != "personal/write" {
 		t.Fatalf("agent apps = %v after removing the team app", apps)
 	}
-	// A member still gets the ordinary admin-only error first.
-	wantPlainForbidden(t, f.putAgentAppsAs(t, f.member, []map[string]string{app("gmail", "team", "read")}))
-	wantAttempts(t, entitlement.FeatureTeamAppAccounts, featureAttemptCounts{enforced: 2, lastOperation: "add_agent_team_app"})
+	// A member who manages the agent may give it an existing team account, but
+	// after a downgrade adding one is refused by the plan like any addition.
+	dbfx.Exec(t, `UPDATE agent SET owner_id=$1 WHERE id=$2`, f.member, f.agentID)
+	seedTeamAccount(t, "gmail", "active")
+	wantFeatureLockedFor(t, f.putAgentAppsAs(t, f.member, []map[string]string{app("gmail", "team", "read")}), entitlement.FeatureTeamAppAccounts)
+	wantAttempts(t, entitlement.FeatureTeamAppAccounts, featureAttemptCounts{enforced: 3, lastOperation: "add_agent_team_app"})
 }
 
 // Custom team rules are part of the feature. After a downgrade, existing
@@ -434,4 +436,3 @@ func TestTeamAppAccountsClassification(t *testing.T) {
 		}
 	}
 }
-

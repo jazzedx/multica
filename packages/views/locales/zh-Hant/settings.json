@@ -2536,7 +2536,6 @@
       "source_personal": "發起執行的人",
       "not_using": "不使用 {{app}}",
       "enable": "允許 {{agent}} 使用 {{app}}",
-      "team_admin_only": "只有工作區管理員可以修改團隊帳號的使用權限。",
       "save_failed": "無法更新 AI 代理。",
       "activity_title": "最近呼叫",
       "activity_empty": "還沒有 AI 代理使用過 {{app}}。",

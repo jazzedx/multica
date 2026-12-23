@@ -118,8 +118,10 @@ function AgentAppRow({
   const paidFeatureError = usePaidFeatureErrorMessage();
   const isCLI = isCLIApp(slug, entry, overview);
   const current = overview.agent_apps.find((a) => a.agent_id === agent.id && a.toolkit_slug === slug);
-  const teamLocked = current?.account_scope === "team" && !overview.can_manage;
-  const disabled = !canEdit || update.isPending || teamLocked;
+  const disabled = !canEdit || update.isPending;
+  // A member may give an agent the team account only when the workspace
+  // already has one; connecting it stays with admins.
+  const teamAssignable = teamAccess.canAdd && (overview.can_manage || overview.team.some((c) => c.toolkit_slug === slug));
   const status = current ? appAccountStatus(overview, current.account_scope, slug) : null;
   const readiness = !current || !status
     ? undefined
@@ -148,7 +150,7 @@ function AgentAppRow({
   };
 
   return (
-    <div className="flex items-center gap-3 px-3 py-2" title={teamLocked ? t(($) => $.connected_apps.app_page.team_admin_only) : undefined}>
+    <div className="flex items-center gap-3 px-3 py-2">
       <ActorAvatar actorType="agent" actorId={agent.id} size="sm" />
       <div className={isCLI ? "flex min-w-0 flex-1 flex-col gap-0.5 @lg:flex-row @lg:items-center @lg:gap-3" : "contents"}>
         <span className={cn("min-w-0 truncate text-body font-medium", isCLI ? "@lg:w-28" : "w-36 shrink-0")}>
@@ -172,10 +174,10 @@ function AgentAppRow({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="team" disabled={!overview.can_manage || !teamAccess.canAdd}>
+                <SelectItem value="team" disabled={!teamAssignable}>
                   {sourceItems.team}
                 </SelectItem>
-                <SelectItem value="personal" disabled={teamLocked}>
+                <SelectItem value="personal">
                   {sourceItems.personal}
                 </SelectItem>
               </SelectContent>

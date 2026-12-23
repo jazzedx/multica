@@ -2536,7 +2536,6 @@
       "source_personal": "发起运行的人",
       "not_using": "不使用 {{app}}",
       "enable": "允许 {{agent}} 使用 {{app}}",
-      "team_admin_only": "只有工作区管理员可以修改团队账号的使用权限。",
       "save_failed": "无法更新智能体。",
       "activity_title": "最近调用",
       "activity_empty": "还没有智能体使用过 {{app}}。",
