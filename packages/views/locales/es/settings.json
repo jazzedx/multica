@@ -105,6 +105,8 @@
     "save_error": "No se pudieron guardar los cambios. Inténtalo de nuevo.",
     "route": "Relé",
     "direct": "Conexión directa",
+    "mode_relay": "Modo relé",
+    "mode_direct": "Modo conexión directa",
     "identity": "Identidad de acceso",
     "personal": "Identidad Poisson del solicitante",
     "fixed": "Cuenta fija de GitLab",
