@@ -23,6 +23,8 @@ import (
 	"github.com/multica-ai/multica/server/internal/agentsecret"
 	"github.com/multica-ai/multica/server/internal/analytics"
 	"github.com/multica-ai/multica/server/internal/auth"
+	"github.com/multica-ai/multica/server/internal/custom/taskphase"
+	"github.com/multica-ai/multica/server/internal/custom/workbench"
 	"github.com/multica-ai/multica/server/internal/daemonws"
 	"github.com/multica-ai/multica/server/internal/dbreader"
 	"github.com/multica-ai/multica/server/internal/events"
@@ -3663,6 +3665,14 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		projectCtx.applyTo(&resp)
 		resp.ProjectWorkflow = projectWorkflow
 
+		// Pin the run to the commit under review. The SHA is already resolved on
+		// this path for the reviewer-loop dedup (TEN-356); until now it stopped
+		// at the server, so the daemon based a fresh worktree on the default
+		// branch and a review run had to discover, fetch and materialize the
+		// delivered commit before it could read a line of it. Empty for an issue
+		// with no linked PR, which leaves the claim byte-identical to before.
+		resp.ReviewSHA = h.TaskService.ResolveIssueReviewSHA(r.Context(), issue.ID)
+
 		// Load every planned input as one chronological, de-duplicated set.
 		// The trigger is included here so the delivery receipt can only contain
 		// comments whose body we successfully embedded. Missing/deleted rows are
@@ -4351,6 +4361,51 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	if task.DocID.Valid {
 		if failure := h.applyDocCommentClaim(r, task, &resp, runtimeID, runtimeWorkspaceID); failure != nil {
 			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failure
+		}
+	}
+
+	// Workbench assistant task (custom): no issue / chat / autopilot link —
+	// the workspace and the server-assembled prompt live in the task context
+	// JSONB written by the workbench customization package.
+	if task.Context != nil && !task.IssueID.Valid && !task.ChatSessionID.Valid && !task.AutopilotRunID.Valid && !task.DocID.Valid {
+		if wb, ok := workbench.ParseTaskContext(task.Context); ok {
+			if !requestHasClientCapability(r, protocol.DaemonCapabilityWorkbenchAssistantV1) {
+				return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, h.failClaimedTaskBeforeLaunch(
+					r.Context(), task,
+					"This agent's runtime is too old to run workbench assistant tasks. Update the Multica CLI on that machine, then ask again.",
+					taskfailure.ReasonAgentRuntimeVersionUnsupported,
+					"error_workbench_assistant_unsupported", http.StatusConflict, "daemon does not support workbench assistant tasks",
+				)
+			}
+			resp.WorkspaceID = wb.WorkspaceID
+			resp.WorkbenchAssistantPrompt = wb.Prompt
+			resp.ThreadName = "工作台助手"
+			if failure := h.rejectClaimOnWorkspaceMismatch(r.Context(), task, resp.WorkspaceID, runtimeID, runtimeWorkspaceID, true); failure != nil {
+				return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failure
+			}
+			// Research workbench tasks may read the project's attached Git
+			// repository / local directory as evidence or import materials.
+			// Resolve the same project context issue and quick-create tasks
+			// receive so the daemon exposes the resources to the agent.
+			if wb.AttachProjectResources && wb.ProjectID != "" {
+				workspaceUUID, wsErr := util.ParseUUID(wb.WorkspaceID)
+				projectUUID, projectErr := util.ParseUUID(wb.ProjectID)
+				if wsErr == nil && projectErr == nil {
+					projectCtx, ctxErr := h.resolveClaimProjectContext(r.Context(), projectUUID, workspaceUUID)
+					if ctxErr != nil {
+						slog.Error("workbench claim: load project context failed; preserving task for redelivery",
+							"task_id", uuidToString(task.ID),
+							"project_id", wb.ProjectID,
+							"error", ctxErr)
+						return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, &claimBuildFailure{
+							outcome: "error_project_context",
+							status:  http.StatusInternalServerError,
+							message: "failed to load project context",
+						}
+					}
+					projectCtx.applyTo(&resp)
+				}
+			}
 		}
 	}
 
@@ -5929,6 +5984,86 @@ func authoritativeCostTicks(ticks int64) pgtype.Int8 {
 	return pgtype.Int8{Int64: ticks, Valid: true}
 }
 
+// TaskPhaseTimingPayload and TaskPhaseUsagePayload are the daemon's report
+// shapes; the custom package owns them.
+type TaskPhaseTimingPayload = taskphase.TimingPayload
+
+type TaskPhaseUsagePayload = taskphase.UsagePayload
+
+// ReportTaskPhases stores a finished run's measured phase breakdown (MULT-17).
+//
+// The write rules — overwrite rather than accumulate, keep unknown phase names,
+// store nothing for a run that reported nothing — live in
+// server/internal/custom/taskphase.
+func (h *Handler) ReportTaskPhases(w http.ResponseWriter, r *http.Request) {
+	taskID := chi.URLParam(r, "taskId")
+
+	task, workspaceID, ok := h.requireDaemonTaskAccessWithWorkspace(w, r, taskID)
+	if !ok {
+		return
+	}
+
+	report, err := taskphase.DecodeReport(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	workspaceUUID, err := util.ParseUUID(workspaceID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to resolve workspace")
+		return
+	}
+
+	taskphase.Store{Queries: h.Queries}.Write(r.Context(), taskphase.TaskRef{
+		ID:          task.ID,
+		WorkspaceID: workspaceUUID,
+		IssueID:     task.IssueID,
+		RuntimeID:   task.RuntimeID,
+	}, report, h.taskPhaseRuntimeProvider)
+
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// taskPhaseRuntimeProvider resolves a task's runtime provider, attributed to the
+// same lookup source every other task-path runtime read uses.
+func (h *Handler) taskPhaseRuntimeProvider(ctx context.Context, runtimeID pgtype.UUID) string {
+	rt, err := h.getAgentRuntime(ctx, obsmetrics.RuntimeLookupSourceTask, runtimeID)
+	if err != nil {
+		return ""
+	}
+	return rt.Provider
+}
+
+// hydrateTaskPhases attaches each run's measured phase breakdown. Like usage, it
+// belongs to the execution log and not to a coordination read, so the caller
+// only invokes it on the history paths.
+func (h *Handler) hydrateTaskPhases(ctx context.Context, tasks []db.AgentTaskQueue, resp []AgentTaskResponse) {
+	if len(resp) == 0 {
+		return
+	}
+	ids := make([]pgtype.UUID, len(tasks))
+	for i, task := range tasks {
+		ids[i] = task.ID
+	}
+	byTask, err := taskphase.Store{Queries: h.Queries}.Load(ctx, ids)
+	if err != nil {
+		return
+	}
+	for i := range resp {
+		// Only attach what exists. A run with no rows keeps all three fields
+		// absent, which is how the client tells "never collected" from
+		// "collected and empty".
+		phases, ok := byTask[resp[i].ID]
+		if !ok {
+			continue
+		}
+		resp[i].PhaseTimings = phases.Timings
+		resp[i].PhaseMarks = phases.Marks
+		resp[i].PhaseUsage = phases.Usage
+	}
+}
+
 func (h *Handler) ReportTaskUsage(w http.ResponseWriter, r *http.Request) {
 	taskID := chi.URLParam(r, "taskId")
 
@@ -6337,11 +6472,11 @@ func (h *Handler) ReportTaskMessages(w http.ResponseWriter, r *http.Request) {
 			// in order, so the conversion is checked by the compiler and breaks
 			// loudly if the query ever stops returning the whole row.
 			h.Bus.Publish(events.Event{
-				Type:               protocol.EventTaskMessage,
-				WorkspaceID:        workspaceID,
-				ActorType:          "system",
-				TaskID:             taskID,
-				ChatSessionID:      chatSessionID,
+				Type:                  protocol.EventTaskMessage,
+				WorkspaceID:           workspaceID,
+				ActorType:             "system",
+				TaskID:                taskID,
+				ChatSessionID:         chatSessionID,
 				ChatSessionOwnerID:    scope.ChatSessionOwnerID,
 				Payload:               taskMessageToPayload(db.TaskMessage(m), taskID, uuidToString(task.IssueID)),
 				ToolDetailsRestricted: audience.restricted,
@@ -6891,6 +7026,10 @@ func (h *Handler) ListTasksByIssue(w http.ResponseWriter, r *http.Request) {
 		} else {
 			h.hydrateTaskUsage(r.Context(), issue.ID, resp)
 		}
+		// Phase data is an execution-log concern for the same reason usage is:
+		// the active filter exists to keep a coordination read cheap, and
+		// hydrating a breakdown it never renders would pay the full-history cost.
+		h.hydrateTaskPhases(r.Context(), tasks, resp)
 	}
 
 	if scope == "subtree" {

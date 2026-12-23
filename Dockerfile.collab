@@ -17,6 +17,7 @@ COPY patches/ patches/
 COPY apps/collab/package.json apps/collab/
 COPY packages/views/package.json packages/views/
 COPY packages/core/package.json packages/core/
+COPY packages/custom-overview/package.json packages/custom-overview/
 COPY packages/ui/package.json packages/ui/
 
 RUN corepack enable && \

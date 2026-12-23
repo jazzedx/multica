@@ -11,7 +11,9 @@ import { cn } from "@multica/ui/lib/utils";
 import { useSidebar } from "@multica/ui/components/ui/sidebar";
 import { useAppShell } from "./app-shell-context";
 import { PanelResizeHandle } from "./panel-resize-handle";
+import { PanelScrollFadeContext } from "./panel-nav";
 import { AutopilotsPanel } from "./panels/autopilots-panel";
+import { BoardsPanel } from "./panels/boards-panel";
 import { GuestWorkPanel } from "./panels/guest-work-panel";
 import { ChatPeek } from "./panels/list-space-peeks";
 import { LIST_COLUMN_WIDTH_CLASS, NAV_COLUMN_MOTION_CLASS, NAV_PEEK_CLASS } from "./rail-styles";
@@ -26,6 +28,7 @@ function WorkSpacePanel() {
 
 const PANELS: Partial<Record<AppSpaceId, () => React.ReactNode>> = {
   work: WorkSpacePanel,
+  boards: BoardsPanel,
   docs: DocTree,
   team: TeamPanel,
   autopilots: AutopilotsPanel,
@@ -86,7 +89,9 @@ function SpacePanelPeek({
         isListPeek && LIST_COLUMN_WIDTH_CLASS,
       )}
     >
-      {children}
+      <PanelScrollFadeContext.Provider value={false}>
+        {children}
+      </PanelScrollFadeContext.Provider>
     </motion.aside>
   );
 }

@@ -16,6 +16,9 @@
   },
   "dependencies": {
     "@multica/core": "workspace:*",
+    "@multica/custom-omac": "workspace:*",
+    "@multica/custom-overview": "workspace:*",
+    "@multica/custom-requirements": "workspace:*",
     "@multica/ee": "workspace:*",
     "@multica/ui": "workspace:*",
     "@multica/views": "workspace:*",
@@ -26,7 +29,6 @@
     "next": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "shadcn": "catalog:",
     "tw-animate-css": "catalog:",
     "zod": "catalog:"
   },
@@ -43,6 +45,7 @@
     "@typescript/native": "catalog:",
     "@vitejs/plugin-react": "catalog:",
     "jsdom": "catalog:",
+    "shadcn": "catalog:",
     "tailwindcss": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

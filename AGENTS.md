@@ -29,6 +29,47 @@ Multica is a task management platform where people and agents collaborate on iss
 - Each workspace declares its directly imported external dependencies. A dependency declared by two or more workspaces, or already in the `pnpm-workspace.yaml` catalog, uses `catalog:`; CI runs `scripts/check-dependency-catalog.mjs`, whose allowlist records known drift awaiting an upgrade. Mobile is exempt and pins Expo/React Native-aligned versions in its own manifest.
 - This section is the source for the package-boundary table in `apps/docs/content/docs/developers/conventions*.mdx` (every locale); change them together.
 
+## Customization Boundary
+
+This fork keeps downstream customizations out of upstream code so upstream
+merges stay cheap. All customization-owned UI, models, queries, server helpers
+and tests live in a dedicated workspace package under `packages/custom-*/`
+(`packages/custom-overview/` today). Upstream code (`packages/core/`,
+`packages/ui/`, `packages/views/`, `apps/web/`, `apps/desktop/`, `apps/mobile/`,
+`server/`) may contain only a thin adapter:
+
+- a route or handler that re-exports/delegates to the custom package,
+- a registry entry (route/page key, package export map, i18n namespace registration),
+- a mount-point component that renders links with shared primitives and no
+  custom state, fetching, or business logic,
+- a dependency or `transpilePackages` line.
+
+No customization logic, data fetching, copy, or state belongs in upstream
+files. When a change needs more than an adapter, move it into the custom
+package. Custom packages may import `core`, `ui` and `views`; upstream packages
+must never import a custom package, so the dependency graph stays acyclic.
+Keep custom query keys in the custom package and custom copy in dedicated i18n
+namespace files; only the namespace registration line may appear in an
+upstream locale module.
+
+Go backend customizations follow the same rule with their own landing spot:
+customization-owned Go logic lives in `server/internal/custom/<name>/`
+(`server/internal/custom/taskphase/` today), never in `server/internal/daemon/`
+or `server/internal/handler/`. A Go custom package may import `server/pkg/...`
+and `server/internal/util`, but must not import the upstream packages it is
+called from, so the graph stays acyclic. The upstream files it is reached
+through hold only a thin adapter: a single-line call, a type alias over a custom
+type, a route registration, a migration entry, or a generated-query passthrough.
+When a customization must hook an upstream function body that has no extension
+point, keep that hook to one line and register it in `CUSTOMIZATIONS.md` as a
+high-risk seam.
+
+Every upstream file touched by a customization is an integration seam and must
+be listed in `CUSTOMIZATIONS.md` with a one-line rationale. Review the diff
+against upstream before delivery: each seam must be additive and minimal. If
+merging upstream would require resolving a conflict inside a function, the
+customization is too invasive and must be moved back into the custom package.
+
 ## Development and Verification
 
 Use `Makefile`, workspace `package.json` files, and `pnpm-workspace.yaml` for current commands and versions. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and worktree operations.

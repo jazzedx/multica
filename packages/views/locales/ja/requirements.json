@@ -1,0 +1,36 @@
+{
+  "wizard": {
+    "title": "新しい要件",
+    "name": "要件名",
+    "priority": "優先度",
+    "source": "出典",
+    "target_version": "目標バージョン",
+    "research_title": "調査タイトル",
+    "submit": "要件を作成",
+    "submitting": "作成中...",
+    "not_seeded": "このワークスペースには要件管理の既定設定がまだありません。管理者に要件管理のバックフィルを依頼してください。",
+    "failed": "作成に失敗しました: {{message}}",
+    "created": "要件を作成しました",
+    "open_issue": "{{identifier}} を開く",
+    "open_prd": "PRD を開く",
+    "open_research": "調査記録を開く"
+  },
+  "priority": {
+    "urgent": "緊急",
+    "high": "高",
+    "medium": "中",
+    "low": "低",
+    "none": "優先度なし"
+  },
+  "coverage": {
+    "title": "要件カバレッジ",
+    "sub_issues": "サブタスク",
+    "progress": "{{done}} / {{total}}",
+    "acceptance": "受け入れ基準",
+    "covered": "カバー済み",
+    "uncovered": "未カバー",
+    "done": "完了",
+    "no_criteria": "PRD に受け入れ基準がまだありません。",
+    "no_prd": "この要件は PRD をまだリンクしていません。"
+  }
+}

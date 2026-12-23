@@ -29,6 +29,10 @@ runs:
       shell: bash
       run: node scripts/check-test-cache-inputs.mjs
 
+    - name: Check every Vitest config declares a test timeout
+      shell: bash
+      run: node scripts/check-vitest-timeouts.mjs
+
     - name: Check shared dependencies use the pnpm catalog
       shell: bash
       run: node scripts/check-dependency-catalog.mjs

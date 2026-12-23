@@ -2,5 +2,11 @@
 *.sh text eol=lf
 docker/entrypoint.sh text eol=lf
 
+# Generated artifacts their tests compare byte for byte: a CRLF checkout on
+# Windows (core.autocrlf) makes every one of them read as stale.
+packages/ui/icons/glyphs.ts text eol=lf
+packages/ui/icons/index.ts text eol=lf
+docs/theming.md text eol=lf
+
 # Default behavior
 * text=auto

@@ -68,6 +68,7 @@ func perTurnContextBlocks(task Task, opts promptOpts) string {
 	b.WriteString(buildSharedLocalDirectoryBlock(opts.sharedLocalDirectory))
 	b.WriteString(buildWorktreeReplayConflictBlock(opts.worktreeReplayConflicts))
 	b.WriteString(buildWorktreeBranchBlock(opts.worktreeBranch, opts.worktreeBase, opts.worktreeCommitsAllLeftovers))
+	b.WriteString(buildReviewTargetBlock(task))
 	if task.PriorSessionResumeUnavailable {
 		b.WriteString(sessionContinuityNoticeFor(task))
 	}
@@ -228,6 +229,28 @@ func buildWorktreeBranchBlock(branch, base string, commitsAllLeftovers bool) str
 	return b.String()
 }
 
+// buildReviewTargetBlock states which commit this run is reviewing.
+//
+// The daemon bases a fresh checkout on that commit when the cache can resolve
+// it (repoCheckoutHandler), but the decision is invisible from inside the
+// worktree: `git log` shows the commit, not why it is there. A resumed session,
+// a checkout the agent created itself, and a cache that could not resolve the
+// commit all leave the turn guessing which tree to read — the failure mode that
+// spends a turn fetching and materializing the delivery before the review
+// starts. Naming the commit costs one line and makes the target a fact the turn
+// does not have to establish for itself.
+func buildReviewTargetBlock(task Task) string {
+	commit := strings.TrimSpace(task.ReviewSHA)
+	if commit == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("[Review target]\n")
+	fmt.Fprintf(&b, "This run is pinned to commit `%s`, the head of the pull request under review. A checkout this run creates starts there when the local repo cache can resolve it.\n", commit)
+	b.WriteString("Review that commit. If your working tree does not contain it, fetch it — do not review whatever the default branch happens to hold, and do not move your task branch onto it.\n\n")
+	return b.String()
+}
+
 // BuildWorktreeDeliveryRepairPrompt is the follow-up turn the daemon runs when
 // the agent finished with its work somewhere Finalize would refuse to record.
 // It is self-contained — the backend may not be able to resume the session, so
@@ -358,6 +381,9 @@ func buildPromptBody(task Task, provider string) string {
 }
 
 func buildPromptBodyWithOptions(task Task, provider string, opts promptOpts) string {
+	if task.WorkbenchAssistantPrompt != "" {
+		return task.WorkbenchAssistantPrompt
+	}
 	if task.WakeupID != "" {
 		var b strings.Builder
 		fmt.Fprintf(&b, "You are running as a local coding agent for a Multica workspace.\n\nYour assigned issue ID is: %s\n\n[WAKEUP]\n%s\n\n", task.IssueID, task.HandoffNote)

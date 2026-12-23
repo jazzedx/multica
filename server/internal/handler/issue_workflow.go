@@ -64,11 +64,13 @@ type IssueWorkflowHandlerPayload struct {
 // IssueWorkflowStepPayload is one status of a workflow, in board order, with
 // what happens when an issue enters it.
 type IssueWorkflowStepPayload struct {
-	StatusKey     string                      `json:"status_key"`
-	Handler       IssueWorkflowHandlerPayload `json:"handler"`
-	Instructions  string                      `json:"instructions"`
-	NextStatusKey string                      `json:"next_status_key,omitempty"`
-	BackStatusKey string                      `json:"back_status_key,omitempty"`
+	StatusKey            string                      `json:"status_key"`
+	Handler              IssueWorkflowHandlerPayload `json:"handler"`
+	Instructions         string                      `json:"instructions"`
+	ConfirmBeforeAdvance bool                        `json:"confirm_before_advance,omitempty"`
+	Skippable            bool                        `json:"skippable,omitempty"`
+	NextStatusKey        string                      `json:"next_status_key,omitempty"`
+	BackStatusKey        string                      `json:"back_status_key,omitempty"`
 }
 
 type IssueWorkflowResponse struct {
@@ -109,21 +111,25 @@ type workflowMappingPlan struct {
 
 func stepToPayload(s issueworkflow.Step) IssueWorkflowStepPayload {
 	return IssueWorkflowStepPayload{
-		StatusKey:     s.StatusKey,
-		Handler:       IssueWorkflowHandlerPayload{Type: s.Handler.Type, ID: s.Handler.ID},
-		Instructions:  s.Instructions,
-		NextStatusKey: s.NextStatusKey,
-		BackStatusKey: s.BackStatusKey,
+		StatusKey:            s.StatusKey,
+		Handler:              IssueWorkflowHandlerPayload{Type: s.Handler.Type, ID: s.Handler.ID},
+		Instructions:         s.Instructions,
+		ConfirmBeforeAdvance: s.ConfirmBeforeAdvance,
+		Skippable:            s.Skippable,
+		NextStatusKey:        s.NextStatusKey,
+		BackStatusKey:        s.BackStatusKey,
 	}
 }
 
 func payloadToStep(statusKey string, in IssueWorkflowStepPayload) issueworkflow.Step {
 	return issueworkflow.Step{
-		StatusKey:     statusKey,
-		Handler:       issueworkflow.Handler{Type: in.Handler.Type, ID: in.Handler.ID},
-		Instructions:  in.Instructions,
-		NextStatusKey: in.NextStatusKey,
-		BackStatusKey: in.BackStatusKey,
+		StatusKey:            statusKey,
+		Handler:              issueworkflow.Handler{Type: in.Handler.Type, ID: in.Handler.ID},
+		Instructions:         in.Instructions,
+		ConfirmBeforeAdvance: in.ConfirmBeforeAdvance,
+		Skippable:            in.Skippable,
+		NextStatusKey:        in.NextStatusKey,
+		BackStatusKey:        in.BackStatusKey,
 	}
 }
 
@@ -315,12 +321,14 @@ type NewWorkflowStatus struct {
 // status to create, with its handoff. Next and back statuses must name
 // existing statuses.
 type IssueWorkflowStepInput struct {
-	StatusKey     string                       `json:"status_key,omitempty"`
-	NewStatus     *NewWorkflowStatus           `json:"new_status,omitempty"`
-	Handler       *IssueWorkflowHandlerPayload `json:"handler,omitempty"`
-	Instructions  string                       `json:"instructions,omitempty"`
-	NextStatusKey string                       `json:"next_status_key,omitempty"`
-	BackStatusKey string                       `json:"back_status_key,omitempty"`
+	StatusKey            string                       `json:"status_key,omitempty"`
+	NewStatus            *NewWorkflowStatus           `json:"new_status,omitempty"`
+	Handler              *IssueWorkflowHandlerPayload `json:"handler,omitempty"`
+	Instructions         string                       `json:"instructions,omitempty"`
+	ConfirmBeforeAdvance bool                         `json:"confirm_before_advance,omitempty"`
+	Skippable            bool                         `json:"skippable,omitempty"`
+	NextStatusKey        string                       `json:"next_status_key,omitempty"`
+	BackStatusKey        string                       `json:"back_status_key,omitempty"`
 }
 
 type IssueWorkflowWriteRequest struct {
@@ -363,10 +371,12 @@ func resolveStepInputs(ctx context.Context, qtx *db.Queries, wsUUID pgtype.UUID,
 	var created []db.IssueStatus
 	for _, in := range inputs {
 		step := issueworkflow.Step{
-			StatusKey:     in.StatusKey,
-			Instructions:  in.Instructions,
-			NextStatusKey: in.NextStatusKey,
-			BackStatusKey: in.BackStatusKey,
+			StatusKey:            in.StatusKey,
+			Instructions:         in.Instructions,
+			ConfirmBeforeAdvance: in.ConfirmBeforeAdvance,
+			Skippable:            in.Skippable,
+			NextStatusKey:        in.NextStatusKey,
+			BackStatusKey:        in.BackStatusKey,
 		}
 		if in.Handler != nil {
 			step.Handler = issueworkflow.Handler{Type: in.Handler.Type, ID: in.Handler.ID}

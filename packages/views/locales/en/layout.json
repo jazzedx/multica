@@ -1,5 +1,6 @@
 {
   "nav": {
+    "overview": "Overview",
     "inbox": "Inbox",
     "chat": "Chat",
     "my_issues": "My issues",
@@ -14,6 +15,7 @@
     "apps": "Apps",
     "settings": "Settings",
     "views": "Views",
+    "cockpit": "FDE 工作台",
     "docs": "Docs"
   },
   "tab": {
@@ -98,12 +100,14 @@
   },
   "spaces": {
     "work": "Work",
+    "boards": "Boards",
     "team": "Team"
   },
   "rail": {
     "label": "App navigation",
     "sheet_description": "Switch views and workspaces.",
     "work": "Work",
+    "boards": "Boards",
     "team": "Team",
     "chat": "Chat",
     "autopilots": "Auto",

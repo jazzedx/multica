@@ -1,0 +1,823 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>设计稿 · 待我确认 · 接管后续操作</title>
+<!--
+  UI 设计稿原型：待我确认页「卡住处理」接管后的后续操作闭环。
+  示例数据，不写回真实状态分支。底部切换条或 ← / → 切换状态；页面内按钮可点击体验确认弹窗与状态流转。
+  变体 1：接管后 · 有排队任务（MULT-228）
+  变体 2：接管后 · 无活动任务
+  变体 3：动作已写回 · 等待控制循环（轮询）
+  变体 4：状态冲突 / 动作失败提示
+-->
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: #f4f7fb; color: #0f172a;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 13px; line-height: 1.5; padding-bottom: 84px;
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  input, textarea { font: inherit; color: inherit; }
+  a { color: inherit; }
+  .app { display: flex; min-height: 100vh; }
+
+  /* 侧边栏 */
+  .sidebar {
+    width: 216px; flex: none; background: #0f172a; color: #cbd5e1;
+    padding: 14px 12px; display: flex; flex-direction: column; gap: 2px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 2px 8px 16px; }
+  .brand-logo {
+    width: 32px; height: 32px; border-radius: 9px; flex: none;
+    background: linear-gradient(135deg, #6366f1, #4f46e5);
+    display: grid; place-items: center; color: #fff;
+  }
+  .brand-name { font-size: 14px; font-weight: 600; letter-spacing: .2px; color: #f8fafc; }
+  .brand-sub { font-size: 10px; letter-spacing: .4px; color: #64748b; }
+  .nav-label { padding: 12px 8px 4px; font-size: 10px; font-weight: 600; letter-spacing: 1.2px; color: #64748b; }
+  .nav-btn {
+    width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+    border-radius: 8px; font-size: 12.5px; text-align: left; color: #cbd5e1;
+    transition: background .15s ease, color .15s ease;
+  }
+  .nav-btn:hover { background: rgba(255,255,255,.08); color: #fff; }
+  .nav-btn.on { background: #4f46e5; color: #fff; font-weight: 600; }
+  .nav-btn svg { flex: none; color: #94a3b8; }
+  .nav-btn.on svg { color: #fff; }
+  .nav-badge {
+    margin-left: auto; border-radius: 99px; background: #d97706; color: #451a03;
+    font-size: 10px; font-weight: 700; line-height: 16px; padding: 0 6px;
+  }
+
+  /* 主区 */
+  .main { flex: 1; min-width: 0; padding: 20px 32px 0; }
+  .inner { max-width: 1180px; margin: 0 auto; }
+  .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+  h1 { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -.01em; }
+  .page-sub { margin: 6px 0 0; color: #64748b; font-size: 12px; max-width: 720px; }
+  .seg { display: inline-flex; gap: 4px; padding: 4px; border-radius: 10px; background: #e9eef6; flex: none; }
+  .seg-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 7px; font-size: 12px; font-weight: 600; color: #64748b; }
+  .seg-btn.on { background: #fff; color: #0f172a; box-shadow: 0 1px 2px rgba(15,23,42,.10); }
+  .seg-count { padding: 0 5px; border-radius: 99px; font-size: 10px; font-weight: 700; background: #f1f5f9; color: #94a3b8; }
+  .seg-btn.on .seg-count { background: #eef2ff; color: #4f46e5; }
+
+  .layout { display: grid; grid-template-columns: 236px minmax(0, 1fr) 288px; gap: 14px; align-items: start; }
+
+  /* 通用卡片 */
+  .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+
+  /* 左侧列表 */
+  .list-card { overflow: hidden; padding: 2px 0 4px; }
+  .list-group-title {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 10px 12px 4px; font-size: 10.5px; font-weight: 800; letter-spacing: .03em; color: #94a3b8;
+  }
+  .list-group-title + .list-item, .list-empty { border-top: 0; }
+  .list-group-title:not(:first-child) { border-top: 1px solid #eef2f7; margin-top: 4px; padding-top: 11px; }
+  .list-item { display: block; width: 100%; text-align: left; padding: 9px 12px 10px 10px; border-left: 3px solid transparent; border-bottom: 1px solid #eef2f7; }
+  .list-item:hover { background: #f8fafc; }
+  .list-item.on { background: #f4f6ff; border-left-color: #4f46e5; }
+  .list-item-top { display: flex; align-items: center; gap: 6px; }
+  .list-item-top b { font-size: 12px; font-weight: 800; }
+  .list-item-title { margin-top: 3px; font-size: 11.5px; line-height: 1.45; color: #334155; }
+  .list-item-sub { margin-top: 5px; font-size: 10.5px; color: #94a3b8; line-height: 1.55; }
+  .list-item-note { margin-top: 4px; font-size: 10.5px; font-weight: 700; color: #4f46e5; }
+  .list-empty { padding: 6px 12px 10px; font-size: 11px; color: #94a3b8; }
+
+  /* 标签 */
+  .pill { display: inline-flex; align-items: center; gap: 5px; border-radius: 99px; padding: 2px 8px; font-size: 11px; font-weight: 700; line-height: 1.5; white-space: nowrap; }
+  .pill::before { content: ""; width: 6px; height: 6px; border-radius: 99px; background: currentColor; }
+  .pill-amber { background: #fffaeb; color: #b54708; border: 1px solid #fedf89; }
+  .pill-indigo { background: #eef2ff; color: #4338ca; border: 1px solid #c7d2fe; }
+  .pill-green { background: #ecfdf3; color: #067647; border: 1px solid #abefc6; }
+  .pill-red { background: #fef3f2; color: #b42318; border: 1px solid #fecdca; }
+  .tag { display: inline-flex; align-items: center; border-radius: 6px; padding: 1px 7px; font-size: 10.5px; font-weight: 700; line-height: 1.6; white-space: nowrap; }
+  .tag-amber { background: #fffaeb; color: #b54708; border: 1px solid #fedf89; }
+  .tag-indigo { background: #eef2ff; color: #4338ca; border: 1px solid #c7d2fe; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .mono-id { font-size: 12px; font-weight: 800; color: #334155; }
+  .run-tag { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10.5px; background: #eef2f6; color: #64748b; border-radius: 5px; padding: 1px 6px; }
+  .wait { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: #64748b; white-space: nowrap; }
+  .linkbtn { font-size: 11px; font-weight: 600; color: #4f46e5; white-space: nowrap; }
+  .linkbtn:hover { text-decoration: underline; }
+
+  /* 详情 */
+  .detail { padding: 14px 16px 16px; }
+  .detail-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .detail-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .detail-title { margin: 10px 0 0; font-size: 15px; font-weight: 800; letter-spacing: -.01em; line-height: 1.35; }
+  .detail-title a { text-decoration: none; }
+  .detail-title a:hover { color: #4f46e5; }
+  .detail-summary { margin: 5px 0 0; font-size: 11.5px; line-height: 1.6; color: #64748b; }
+  .sect { margin-top: 16px; }
+  .sect-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
+  .sect-head h4 { margin: 0; font-size: 11.5px; font-weight: 800; letter-spacing: .02em; color: #475569; }
+  .sect-note { font-size: 10.5px; color: #94a3b8; }
+
+  .reason-box { border: 1px solid #fee4e2; background: #fff8f7; border-radius: 10px; padding: 10px 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 9px 16px; }
+  .reason-item .k { font-size: 10.5px; color: #94a3b8; }
+  .reason-item .v { margin-top: 2px; font-size: 11.5px; font-weight: 600; color: #334155; }
+  .reason-item .v.bad { color: #b42318; }
+
+  .basis-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 11px; border: 1px solid #eef2f7; background: #f8fafc; border-radius: 9px; font-size: 11px; color: #64748b; }
+  .basis-row b { color: #334155; font-weight: 700; }
+  .basis-card { margin-top: 8px; border: 1px solid #eef2f7; border-radius: 9px; padding: 9px 11px; background: #fff; }
+  .basis-card-title { font-size: 11px; font-weight: 700; color: #334155; }
+  .basis-card-meta { margin-top: 4px; font-size: 10.5px; color: #94a3b8; line-height: 1.6; }
+  .basis-card-body { margin-top: 5px; font-size: 11px; color: #475569; line-height: 1.65; }
+
+  /* 接管面板 */
+  .takeover {
+    border: 1px solid #c7d2fe; background: #f7f8ff; border-radius: 11px; padding: 11px 12px;
+  }
+  .takeover-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .takeover-title { font-size: 12px; font-weight: 800; color: #312e81; }
+  .takeover-meta { margin-left: auto; font-size: 10.5px; color: #6366f1; }
+  .takeover-desc { margin: 6px 0 0; font-size: 11px; line-height: 1.6; color: #4c51bf; }
+
+  .task-card { margin-top: 10px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; padding: 10px 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .task-info { min-width: 0; }
+  .task-label { font-size: 10.5px; font-weight: 700; color: #94a3b8; letter-spacing: .02em; }
+  .task-line { margin-top: 3px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11.5px; color: #334155; }
+  .task-line b { font-weight: 700; }
+  .task-sub { margin-top: 4px; font-size: 10.5px; color: #64748b; }
+  .task-warn { margin-top: 7px; display: flex; gap: 6px; align-items: flex-start; font-size: 10.5px; line-height: 1.55; color: #b54708; background: #fffaeb; border: 1px solid #fedf89; border-radius: 7px; padding: 6px 8px; }
+  .task-warn svg { flex: none; margin-top: 1px; }
+
+  .action-list { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .action-card { border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; padding: 10px 12px; display: flex; align-items: center; justify-content: space-between; gap: 14px; transition: border-color .15s ease, background .15s ease; }
+  .action-card:hover { border-color: #c7d2fe; background: #fbfcff; }
+  .action-card.danger:hover { border-color: #fecdca; background: #fffafa; }
+  .action-card.recommended { border-color: #c7d2fe; }
+  .action-text { min-width: 0; }
+  .action-title { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: #0f172a; }
+  .action-desc { margin-top: 3px; font-size: 10.5px; line-height: 1.55; color: #64748b; }
+  .action-warn { margin-top: 4px; font-size: 10.5px; line-height: 1.55; color: #b54708; }
+  .action-card .btn { flex: none; }
+  .mini-badge { display: inline-flex; align-items: center; border-radius: 5px; padding: 0 6px; font-size: 10px; font-weight: 700; line-height: 17px; background: #eef2ff; color: #4338ca; }
+  .mini-badge.amber { background: #fffaeb; color: #b54708; }
+
+  .actor-row { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .actor-row label { font-size: 11px; font-weight: 700; color: #475569; }
+  .input { border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; padding: 7px 10px; font-size: 12px; color: #0f172a; outline: none; transition: border-color .15s ease, box-shadow .15s ease; }
+  .input:focus { border-color: #818cf8; box-shadow: 0 0 0 3px rgba(99,102,241,.14); }
+  .input.actor { width: 148px; }
+  .textarea { width: 100%; min-height: 62px; resize: vertical; border: 1px solid #e2e8f0; border-radius: 9px; background: #fff; padding: 8px 10px; font-size: 12px; line-height: 1.55; color: #0f172a; outline: none; transition: border-color .15s ease, box-shadow .15s ease; }
+  .textarea:focus { border-color: #818cf8; box-shadow: 0 0 0 3px rgba(99,102,241,.14); }
+  .textarea::placeholder, .input::placeholder { color: #94a3b8; }
+  .field-hint { margin-top: 5px; font-size: 10.5px; color: #94a3b8; }
+  .foot-row { margin-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
+  /* 按钮 */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 8px; padding: 7px 13px; font-size: 12px; font-weight: 700; line-height: 1.4; white-space: nowrap; border: 1px solid transparent; transition: background .15s ease, border-color .15s ease, color .15s ease; }
+  .btn-primary { background: #4f46e5; color: #fff; }
+  .btn-primary:hover { background: #4338ca; }
+  .btn-outline { background: #fff; border-color: #cbd5e1; color: #334155; }
+  .btn-outline:hover { border-color: #94a3b8; background: #f8fafc; }
+  .btn-indigo-outline { background: #fff; border-color: #c7d2fe; color: #4338ca; }
+  .btn-indigo-outline:hover { background: #eef2ff; border-color: #a5b4fc; }
+  .btn-ghost { color: #64748b; }
+  .btn-ghost:hover { color: #334155; background: #f1f5f9; }
+  .btn-danger { background: #fff; border-color: #fecdca; color: #b42318; }
+  .btn-danger:hover { background: #fef3f2; border-color: #fda29b; }
+  .btn-danger-solid { background: #d92d20; color: #fff; }
+  .btn-danger-solid:hover { background: #b42318; }
+  .btn-sm { padding: 5px 10px; font-size: 11px; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+
+  .banner { display: flex; align-items: flex-start; gap: 8px; border-radius: 9px; padding: 8px 11px; font-size: 11px; line-height: 1.55; margin-top: 10px; border: 1px solid; }
+  .banner svg { flex: none; margin-top: 1px; }
+  .banner-info { background: #f5f8ff; border-color: #c7d7fe; color: #3538cd; }
+  .banner-success { background: #ecfdf3; border-color: #abefc6; color: #067647; }
+  .banner-error { background: #fef3f2; border-color: #fecdca; color: #b42318; }
+  .banner-warn { background: #fffaeb; border-color: #fedf89; color: #b54708; }
+  .banner b { font-weight: 800; }
+
+  /* 等待控制循环 */
+  .waiting-card { border: 1px solid #c7d2fe; background: #f7f8ff; border-radius: 11px; padding: 12px; }
+  .waiting-head { display: flex; align-items: center; gap: 8px; }
+  .waiting-title { font-size: 12px; font-weight: 800; color: #312e81; }
+  .waiting-time { margin-left: auto; font-size: 10.5px; color: #6366f1; }
+  .steps { margin: 10px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+  .steps li { display: flex; gap: 8px; align-items: flex-start; font-size: 11px; line-height: 1.55; color: #475569; }
+  .step-dot { flex: none; width: 16px; height: 16px; border-radius: 99px; display: grid; place-items: center; font-size: 9.5px; font-weight: 800; margin-top: 1px; }
+  .step-dot.done { background: #dcfae6; color: #067647; }
+  .step-dot.now { background: #e0e7ff; color: #4338ca; }
+  .step-dot.todo { background: #eef2f7; color: #94a3b8; }
+  .steps b { color: #1e293b; font-weight: 700; }
+  .spinner { display: inline-block; width: 11px; height: 11px; border-radius: 99px; border: 2px solid #c7d2fe; border-top-color: #4f46e5; animation: spin .8s linear infinite; vertical-align: -1px; margin-right: 4px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loop-meta { margin-top: 10px; padding-top: 9px; border-top: 1px dashed #c7d2fe; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 10.5px; color: #6366f1; }
+  .loop-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+
+  /* 右侧栏 */
+  .rail { display: flex; flex-direction: column; gap: 12px; }
+  .rail-card { padding: 12px 14px; }
+  .rail-card h3 { margin: 0; font-size: 12px; font-weight: 700; }
+  .rules { margin: 9px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+  .rules li { display: flex; gap: 7px; font-size: 11px; line-height: 1.55; color: #64748b; }
+  .num { flex: none; width: 16px; height: 16px; display: grid; place-items: center; border-radius: 99px; background: #eef2ff; color: #4f46e5; font-size: 9.5px; font-weight: 800; margin-top: 1px; }
+  .rail-note { margin: 10px 0 0; padding-top: 9px; border-top: 1px dashed #e2e8f0; font-size: 10.5px; line-height: 1.5; color: #94a3b8; }
+  .recent-row { display: flex; gap: 8px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid #f1f5f9; font-size: 11.5px; }
+  .recent-row:last-child { border-bottom: 0; }
+  .recent-row .pill { flex: none; }
+  .recent-main { min-width: 0; }
+  .recent-title { font-weight: 600; color: #334155; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .recent-meta { margin-top: 2px; font-size: 10.5px; color: #94a3b8; }
+  .metric-row { display: flex; justify-content: space-between; font-size: 11.5px; padding: 3px 0; }
+  .metric-row .k { color: #64748b; }
+  .metric-row .v { font-weight: 700; }
+  .metric-row .v.bad { color: #dc2626; }
+  .rail-foot { margin: 8px 0 0; font-size: 10px; color: #94a3b8; }
+
+  /* 底部切换条 */
+  .variant-bar {
+    position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 6px; padding: 6px 8px;
+    background: #0f172a; color: #cbd5e1; border-radius: 999px;
+    box-shadow: 0 8px 24px rgba(15,23,42,.28); z-index: 20; max-width: calc(100vw - 24px);
+  }
+  .variant-bar .vb-label { padding: 0 8px; font-size: 10.5px; color: #94a3b8; white-space: nowrap; }
+  .vb-btn { padding: 6px 11px; border-radius: 999px; font-size: 11px; font-weight: 600; color: #cbd5e1; white-space: nowrap; }
+  .vb-btn:hover { background: rgba(255,255,255,.1); color: #fff; }
+  .vb-btn.on { background: #4f46e5; color: #fff; }
+  .vb-arrow { width: 26px; height: 26px; border-radius: 999px; display: grid; place-items: center; color: #94a3b8; font-size: 13px; }
+  .vb-arrow:hover { background: rgba(255,255,255,.1); color: #fff; }
+
+  /* 弹窗 */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(15,23,42,.45); z-index: 30;
+    display: none; align-items: center; justify-content: center; padding: 24px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal { width: 100%; max-width: 420px; background: #fff; border-radius: 14px; box-shadow: 0 20px 50px rgba(15,23,42,.25); overflow: hidden; }
+  .modal-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px 10px; }
+  .modal-head h3 { margin: 0; font-size: 14px; font-weight: 800; }
+  .modal-head .modal-icon { width: 26px; height: 26px; border-radius: 99px; display: grid; place-items: center; flex: none; }
+  .modal-icon.amber { background: #fffaeb; color: #b54708; }
+  .modal-icon.red { background: #fef3f2; color: #b42318; }
+  .modal-icon.indigo { background: #eef2ff; color: #4338ca; }
+  .modal-body { padding: 0 16px 12px; font-size: 12px; line-height: 1.65; color: #475569; }
+  .modal-body .modal-fact { margin-top: 8px; padding: 8px 10px; border: 1px solid #eef2f7; border-radius: 8px; background: #f8fafc; font-size: 11px; color: #334155; line-height: 1.6; }
+  .modal-body .modal-warn { margin-top: 8px; padding: 7px 9px; border: 1px solid #fedf89; border-radius: 8px; background: #fffaeb; font-size: 11px; color: #b54708; line-height: 1.55; }
+  .modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 16px 14px; }
+
+  @media (max-width: 1180px) {
+    .layout { grid-template-columns: 220px minmax(0, 1fr); }
+    .rail { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-logo">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M8.5 8.5 15.5 15.5"/><path d="M18 6h-6"/><path d="M6 18v-6"/></svg>
+      </div>
+      <div>
+        <div class="brand-name">FlowPilot</div>
+        <div class="brand-sub">研发流水线控制台</div>
+      </div>
+    </div>
+    <div class="nav-label">工作台</div>
+    <button class="nav-btn" type="button">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+      运行总览
+    </button>
+    <button class="nav-btn" type="button">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      聊天
+    </button>
+    <button class="nav-btn" type="button">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="3" width="16" height="18" rx="1"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>
+      工作空间
+    </button>
+    <button class="nav-btn" type="button">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/></svg>
+      我的任务
+      <span class="nav-badge">1</span>
+    </button>
+    <button class="nav-btn on" type="button">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
+      待我确认
+      <span class="nav-badge">1</span>
+    </button>
+    <div class="nav-label">配置</div>
+    <button class="nav-btn" type="button">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M8.5 8.5 15.5 15.5"/></svg>
+      工作流定义
+    </button>
+    <button class="nav-btn" type="button">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+      证据库
+    </button>
+    <button class="nav-btn" type="button">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      设置
+    </button>
+  </aside>
+
+  <main class="main">
+    <div class="inner">
+      <header class="page-head">
+        <div>
+          <h1>待我确认</h1>
+          <p class="page-sub">人工门禁签认、升级决策与卡住运行处理。你的选择会写入状态分支并进入追溯链，接管后的后续操作也在本页完成。</p>
+        </div>
+        <div class="seg">
+          <button class="seg-btn on" type="button">全部 <span class="seg-count">1</span></button>
+          <button class="seg-btn" type="button">人工签认 <span class="seg-count">0</span></button>
+          <button class="seg-btn" type="button">卡住 / 待处理 <span class="seg-count">1</span></button>
+          <button class="seg-btn" type="button">升级决策 <span class="seg-count">0</span></button>
+        </div>
+      </header>
+
+      <div class="layout">
+        <section class="card list-card" aria-label="待处理列表">
+          <div class="list-group-title"><span>人工签认</span><span>0</span></div>
+          <div class="list-empty">暂无</div>
+          <div class="list-group-title"><span>卡住 / 待处理</span><span>1</span></div>
+          <button class="list-item on" type="button">
+            <div class="list-item-top">
+              <b>MULT-228</b>
+              <span class="pill pill-amber">卡住 / 待处理</span>
+            </div>
+            <div class="list-item-title">线性研发流水线 需求</div>
+            <div class="list-item-sub">G7 代码合并 · 卡住 · 已等待 8h 3m</div>
+            <div class="list-item-note" id="listNote">已转人工接管</div>
+          </button>
+          <div class="list-group-title"><span>升级决策</span><span>0</span></div>
+          <div class="list-empty">暂无</div>
+        </section>
+
+        <section class="card detail" aria-label="卡住处理详情">
+          <div class="detail-top">
+            <div class="detail-tags">
+              <span class="pill pill-amber">卡住 / 待处理</span>
+              <span class="tag tag-amber">G7 代码合并 · 卡住</span>
+              <span class="mono-id">MULT-228</span>
+              <span class="run-tag">run-mult-228</span>
+              <span class="wait">已等待 8h 3m</span>
+            </div>
+            <a class="linkbtn" href="#" onclick="return false">查看运行详情 ↗</a>
+          </div>
+          <h2 class="detail-title"><a href="#" onclick="return false">MULT-228 线性研发流水线 需求 ↗</a></h2>
+          <p class="detail-summary">节点已有 5 份证据，但已等待 8 小时 3 分钟仍未被控制循环判门或推进。</p>
+
+          <div class="sect">
+            <div class="sect-head"><h4>为什么卡住</h4></div>
+            <div class="reason-box">
+              <div class="reason-item">
+                <div class="k">卡住类型</div>
+                <div class="v bad">证据已到但控制循环未处理</div>
+              </div>
+              <div class="reason-item">
+                <div class="k">所在工位</div>
+                <div class="v">代码合并 (flow_merge)</div>
+              </div>
+              <div class="reason-item">
+                <div class="k">已收证据</div>
+                <div class="v">5 份证据</div>
+              </div>
+              <div class="reason-item">
+                <div class="k">任务状态</div>
+                <div class="v">flow_merge</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="sect">
+            <div class="sect-head"><h4>决策依据</h4></div>
+            <div class="basis-row">
+              <span>运行状态 <b>执行中 · 控制循环推进中</b></span>
+              <span>派发时间 <b>12-23 09:20</b></span>
+            </div>
+            <div class="basis-card">
+              <div class="basis-card-title">最近 Agent 执行：<span id="taskRunTitle">排队中 · 第 1/2 次 · 12-23 09:20</span></div>
+              <div class="basis-card-meta">最近回复：成员 · 12-23 09:20</div>
+              <div class="basis-card-body">卡住处理 · 操作：重新派发 / 重新处理 · 操作人：xhb · 节点：MULT-228 · 门禁：G7 代码合并 · 卡住 · 原因：节点已有 5 份证据，但已等待 8 小时仍未被控制循环判门或推进。 · 执行动作：清除该节点派发记录并重置为待派发，控制循环下一轮会重新派发给 Agent 或重新判门。 · 结果状态：保持当前状态 · 意见：无 · 决策…</div>
+            </div>
+          </div>
+
+          <div class="sect" id="followupSection">
+            <div class="sect-head">
+              <h4>后续操作</h4>
+              <span class="sect-note">动作会写入状态分支与 Issue 评论，进入追溯链</span>
+            </div>
+            <div id="followupBody"></div>
+          </div>
+        </section>
+
+        <aside class="rail">
+          <div class="card rail-card">
+            <h3>决策如何生效</h3>
+            <ol class="rules">
+              <li><span class="num">1</span><span>决策记录 JSON 追加到状态分支 pipeline/state 的 decisions/ 目录，记录签认人与时间。</span></li>
+              <li><span class="num">2</span><span>对应 Issue 同步写入签认 / 决策评论，状态按选择更新，成为追溯链上的固定一环。</span></li>
+              <li><span class="num">3</span><span>接管后的取消任务、解除阻塞、重新派发直接在页内写回，并触发控制循环下一轮对账。</span></li>
+            </ol>
+            <p class="rail-note">决策不可被 Agent 代签；评审人与作者强制不同，人工门禁只能由具备权限的成员签认。</p>
+          </div>
+
+          <div class="card rail-card">
+            <h3>最近已处理</h3>
+            <div class="recent-row">
+              <span class="pill pill-amber">重新派发</span>
+              <div class="recent-main">
+                <div class="recent-title">G7 代码合并 · 卡住 · MULT-228</div>
+                <div class="recent-meta">run-mult-228 · xhb · 12-23 09:20</div>
+              </div>
+            </div>
+            <div class="recent-row">
+              <span class="pill pill-green">确认</span>
+              <div class="recent-main">
+                <div class="recent-title">G6 人工审核 · MULT-228</div>
+                <div class="recent-meta">run-mult-228 · xhb · 12-23 09:19 → flow_merge</div>
+              </div>
+            </div>
+            <div class="recent-row">
+              <span class="pill pill-green">确认</span>
+              <div class="recent-main">
+                <div class="recent-title">G6 人工审核 · MULT-241</div>
+                <div class="recent-meta">run-mult-241 · xhb · 12-23 08:45 → flow_merge</div>
+              </div>
+            </div>
+            <div class="recent-row">
+              <span class="pill pill-green">确认</span>
+              <div class="recent-main">
+                <div class="recent-title">G6 人工审核 · MULT-238</div>
+                <div class="recent-meta">run-mult-238 · XHB · 12-23 03:25 → flow_merge</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card rail-card">
+            <h3>等待指标</h3>
+            <div class="metric-row"><span class="k">当前等待</span><span class="v">1 项</span></div>
+            <div class="metric-row"><span class="k">最长等待</span><span class="v bad">8h 3m</span></div>
+            <div class="metric-row"><span class="k">平均等待</span><span class="v">62h 22m</span></div>
+            <p class="rail-foot">状态分支更新于 2 分钟前</p>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- 底部切换条 -->
+<div class="variant-bar" role="tablist" aria-label="设计稿状态切换">
+  <button class="vb-arrow" id="prevBtn" type="button" aria-label="上一个状态">←</button>
+  <span class="vb-label">设计稿状态</span>
+  <button class="vb-btn on" data-variant="0" type="button">接管后 · 有排队任务</button>
+  <button class="vb-btn" data-variant="1" type="button">接管后 · 无活动任务</button>
+  <button class="vb-btn" data-variant="2" type="button">已写回 · 等待控制循环</button>
+  <button class="vb-btn" data-variant="3" type="button">状态冲突提示</button>
+  <button class="vb-arrow" id="nextBtn" type="button" aria-label="下一个状态">→</button>
+</div>
+
+<!-- 确认弹窗 -->
+<div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="modal">
+    <div class="modal-head">
+      <span class="modal-icon amber" id="modalIcon"></span>
+      <h3 id="modalTitle">确认操作</h3>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" id="modalCancel" type="button">取消</button>
+      <button class="btn btn-primary" id="modalConfirm" type="button">确认</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var ICON_WARN = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4M12 17h.01"/></svg>';
+  var ICON_INFO = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>';
+  var ICON_OK = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+
+  var state = {
+    variant: 0,
+    activeTask: { id: "task-9f3a2c", status: "queued", attempt: 1, maxAttempts: 2, at: "12-23 09:20", waited: "8h 3m", agent: "FlowMerger" },
+    feedback: null,
+    waitingSeconds: 12,
+    loopLastSync: "2 分钟前"
+  };
+
+  var actor = "xhb";
+
+  function pill(status) {
+    if (status === "queued") return '<span class="pill pill-amber">排队中</span>';
+    if (status === "running") return '<span class="pill pill-indigo">执行中</span>';
+    return '<span class="pill pill-green">已完成</span>';
+  }
+
+  function renderTask() {
+    if (state.variant === 2) return "";
+    if (!state.activeTask) {
+      return '<div class="task-card"><div class="task-info">' +
+        '<div class="task-label">当前 Agent 任务</div>' +
+        '<div class="task-line"><b>没有排队或执行中的任务</b></div>' +
+        '<div class="task-sub">节点仍为 blocked，等待你选择重新派发、恢复自动推进或终止运行。</div>' +
+        '</div></div>';
+    }
+    var t = state.activeTask;
+    var queuedLong = t.status === "queued" && t.waited === "8h 3m";
+    return '<div class="task-card"><div class="task-info">' +
+      '<div class="task-label">当前 Agent 任务</div>' +
+      '<div class="task-line">' + pill(t.status) +
+      '<b class="mono">' + t.id + '</b>' +
+      '<span>· 第 ' + t.attempt + '/' + t.maxAttempts + ' 次 · ' + t.at + '</span>' +
+      '</div>' +
+      '<div class="task-sub">已等待 ' + t.waited + ' · 执行 Agent ' + t.agent + '</div>' +
+      (queuedLong ? '<div class="task-warn">' + ICON_WARN + '<span>任务排队已超过 10 分钟，请检查对应 runtime / daemon 是否在线并消费队列；取消后不会自动重派，需再选择下一步。</span></div>' : '') +
+      '</div>' +
+      '<button class="btn btn-outline btn-sm" type="button" data-act="cancel_task">' + (t.status === "running" ? "停止执行任务" : "取消排队任务") + '</button>' +
+      '</div>';
+  }
+
+  function renderActions() {
+    var hasTask = !!state.activeTask;
+    var rec = hasTask ? "redispatch" : "resume";
+    var html = '<div class="takeover">' +
+      '<div class="takeover-head"><span class="pill pill-indigo">已转人工接管</span>' +
+      '<span class="takeover-meta">接管时间 12-23 09:20 · 操作人 xhb</span></div>' +
+      '<p class="takeover-desc">节点与 Issue 已置为 blocked，控制循环已暂停该运行的自动推进。后续动作在本页完成，提交后会写入状态分支与 Issue 评论。</p>' +
+      '</div>';
+    html += renderTask();
+    html += '<div class="action-list">';
+    html += actionCard("redispatch", "重新派发",
+      hasTask
+        ? "解除阻塞并清除该节点派发记录，控制循环下一轮按现有证据判门（证据齐全不重跑 Agent），否则重新派发 Agent。"
+        : "解除阻塞并清除该节点派发记录，控制循环下一轮按现有证据判门或重新派发 Agent。",
+      hasTask ? "存在排队/执行中的任务，建议先取消任务，避免重复执行。" : "",
+      "重新派发", "btn-indigo-outline", rec === "redispatch", false);
+    html += actionCard("resume", "恢复自动推进（resume）",
+      hasTask
+        ? "解除阻塞并恢复 Issue 状态，保留当前任务，控制循环等待其完成或按现状对账继续推进。"
+        : "解除阻塞并恢复 Issue 状态，节点重置为 pending，控制循环按现有证据判门或重新派发。",
+      "", "恢复自动推进", "btn-indigo-outline", rec === "resume", false);
+    html += actionCard("terminate", "终止运行",
+      "取消本次运行及未完成 Issue，未交付改动不再推进；活动任务会尽量一并取消。",
+      "", "终止运行", "btn-danger", false, true);
+    html += '</div>';
+
+    html += '<div class="actor-row"><label for="actorInput">操作人</label>' +
+      '<input class="input actor" id="actorInput" value="' + actor + '" placeholder="成员姓名">' +
+      '<span class="sect-note">必填，写入决策记录与 Issue 评论</span></div>';
+    html += '<div class="field-hint">每个动作提交前会弹出确认；提交后本页自动刷新并轮询控制循环结果，不需要离开本页。</div>';
+    html += '<div class="foot-row"><span></span><button class="btn btn-ghost" type="button" data-act="later">暂不处理</button></div>';
+    return html;
+  }
+
+  function actionCard(act, title, desc, warn, btnLabel, btnClass, recommended, danger) {
+    return '<div class="action-card' + (danger ? ' danger' : '') + (recommended ? ' recommended' : '') + '">' +
+      '<div class="action-text">' +
+      '<div class="action-title">' + title + (recommended ? ' <span class="mini-badge">建议</span>' : '') + '</div>' +
+      '<div class="action-desc">' + desc + '</div>' +
+      (warn ? '<div class="action-warn">' + warn + '</div>' : '') +
+      '</div>' +
+      '<button class="btn ' + btnClass + ' btn-sm" type="button" data-act="' + act + '">' + btnLabel + '</button>' +
+      '</div>';
+  }
+
+  function renderWaiting() {
+    return '<div class="waiting-card">' +
+      '<div class="waiting-head"><span class="pill pill-indigo">已写回</span>' +
+      '<span class="waiting-title">等待控制循环下一轮处理</span>' +
+      '<span class="waiting-time">已等待 ' + state.waitingSeconds + ' 秒</span></div>' +
+      '<ol class="steps">' +
+      '<li><span class="step-dot done">' + ICON_OK + '</span><span><b>决策与状态已写回</b>：decisions/dec-…json、Issue 评论、状态分支已更新。</span></li>' +
+      '<li><span class="step-dot now"><span class="spinner"></span></span><span><b>控制循环对账中</b>：driver 下一轮读取状态分支，按最新事实判门或派发。</span></li>' +
+      '<li><span class="step-dot todo">3</span><span>节点推进到下一工位，或生成新的返工任务。</span></li>' +
+      '</ol>' +
+      '<div class="loop-meta"><span>控制循环：最近对账 ' + state.loopLastSync + ' · 状态分支更新于 12-23 09:22</span><span>超过 2 分钟无变化时会提示排查</span></div>' +
+      '<div class="loop-actions">' +
+      '<button class="btn btn-primary btn-sm" type="button" data-act="trigger">立即触发一轮</button>' +
+      '<button class="btn btn-outline btn-sm" type="button" data-act="refresh">刷新快照</button>' +
+      '<button class="btn btn-ghost btn-sm" type="button" data-act="details">查看运行详情 ↗</button>' +
+      '</div>' +
+      '<div class="field-hint">“立即触发一轮”需要服务端配置触发能力；未配置时按钮置灰并说明，动作本身仍然成功，控制循环会在 30 秒内自动对账。</div>' +
+      '</div>';
+  }
+
+  function renderFeedback() {
+    if (!state.feedback) return "";
+    var f = state.feedback;
+    if (f.kind === "error") {
+      return '<div class="banner banner-error">' + ICON_WARN + '<div><b>状态已变化，操作未提交。</b>' + f.text + '</div></div>';
+    }
+    if (f.kind === "success") {
+      return '<div class="banner banner-success">' + ICON_OK + '<div>' + f.text + '</div></div>';
+    }
+    if (f.kind === "info") {
+      return '<div class="banner banner-info">' + ICON_INFO + '<div>' + f.text + '</div></div>';
+    }
+    return '<div class="banner banner-warn">' + ICON_WARN + '<div>' + f.text + '</div></div>';
+  }
+
+  function renderFollowup() {
+    var body = document.getElementById("followupBody");
+    if (state.variant === 2) {
+      body.innerHTML = renderFeedback() + renderWaiting();
+      document.getElementById("listNote").textContent = "已写回 · 等待控制循环";
+      return;
+    }
+    var html = renderFeedback();
+    if (state.variant === 3) {
+      html += '<div class="banner banner-error">' + ICON_WARN + '<div><b>状态已变化（当前节点状态：pending）。</b>你提交前快照显示节点为 blocked，请先刷新快照再决定下一步。</div></div>' +
+        '<div style="margin-top:8px"><button class="btn btn-outline btn-sm" type="button" data-act="refresh">刷新快照</button></div>';
+    }
+    html += renderActions();
+    body.innerHTML = html;
+    document.getElementById("listNote").textContent = state.activeTask ? "已转人工接管 · 有排队任务" : "已转人工接管";
+    var title = document.getElementById("taskRunTitle");
+    if (title) {
+      title.textContent = state.activeTask
+        ? (state.activeTask.status === "running" ? "执行中" : "排队中") + " · 第 " + state.activeTask.attempt + "/" + state.activeTask.maxAttempts + " 次 · " + state.activeTask.at
+        : "无活动任务";
+    }
+  }
+
+  function setVariant(v) {
+    state.variant = v;
+    state.feedback = null;
+    if (v === 0) {
+      state.activeTask = { id: "task-9f3a2c", status: "queued", attempt: 1, maxAttempts: 2, at: "12-23 09:20", waited: "8h 3m", agent: "FlowMerger" };
+      state.waitingSeconds = 12;
+    } else if (v === 1) {
+      state.activeTask = null;
+    } else if (v === 2) {
+      state.activeTask = null;
+      state.waitingSeconds = 12;
+    } else if (v === 3) {
+      state.activeTask = { id: "task-9f3a2c", status: "queued", attempt: 1, maxAttempts: 2, at: "12-23 09:20", waited: "8h 3m", agent: "FlowMerger" };
+    }
+    document.querySelectorAll(".vb-btn").forEach(function (btn) {
+      btn.classList.toggle("on", Number(btn.dataset.variant) === v);
+    });
+    renderFollowup();
+  }
+
+  function openModal(opts) {
+    document.getElementById("modalTitle").textContent = opts.title;
+    document.getElementById("modalBody").innerHTML = opts.body;
+    var icon = document.getElementById("modalIcon");
+    icon.className = "modal-icon " + opts.tone;
+    icon.innerHTML = opts.tone === "red" ? ICON_WARN : (opts.tone === "indigo" ? ICON_INFO : ICON_WARN);
+    var confirm = document.getElementById("modalConfirm");
+    confirm.textContent = opts.confirmLabel || "确认";
+    confirm.className = "btn " + (opts.danger ? "btn-danger-solid" : "btn-primary");
+    confirm.onclick = function () { closeModal(); opts.onConfirm(); };
+    document.getElementById("modalBackdrop").classList.add("open");
+  }
+  function closeModal() {
+    document.getElementById("modalBackdrop").classList.remove("open");
+  }
+
+  function act(name) {
+    var actorInput = document.getElementById("actorInput");
+    if (actorInput && actorInput.value.trim()) actor = actorInput.value.trim();
+    if (name === "later") {
+      state.feedback = { kind: "info", text: "已暂不处理，节点保持 blocked；可随时回到本卡继续后续操作。" };
+      renderFollowup();
+      return;
+    }
+    if (name === "cancel_task") {
+      openModal({
+        title: "取消排队任务",
+        tone: "amber",
+        body: '<p>将取消任务 <b class="mono">' + state.activeTask.id + '</b>（' + (state.activeTask.status === "running" ? "执行中" : "排队中") + '）。</p>' +
+          '<div class="modal-fact">取消后节点与 Issue 仍保持 blocked，控制循环继续暂停；你仍需在下一步选择「重新派发」「恢复自动推进」或「终止运行」。</div>' +
+          (state.activeTask.status === "running" ? '<div class="modal-warn">执行中的任务会收到停止信号，不保证瞬时终止，请稍后刷新确认。</div>' : ''),
+        confirmLabel: "确认取消任务",
+        onConfirm: function () {
+          state.activeTask = null;
+          state.feedback = { kind: "success", text: "已提交取消任务并写回决策记录。节点仍为 blocked，请选择下一步。" };
+          state.variant = 1;
+          document.querySelectorAll(".vb-btn").forEach(function (btn) { btn.classList.toggle("on", Number(btn.dataset.variant) === 1); });
+          renderFollowup();
+        }
+      });
+      return;
+    }
+    if (name === "redispatch") {
+      openModal({
+        title: "确认重新派发",
+        tone: "amber",
+        body: '<p>将解除 MULT-228 的 blocked 状态，清除该节点派发记录，并把 Issue 状态恢复为 <b>flow_merge</b>。</p>' +
+          '<div class="modal-fact">控制循环下一轮会按现有证据判门（证据齐全时不重跑 Agent）；未通过才会重新派发 Agent。</div>' +
+          (state.activeTask ? '<div class="modal-warn">当前仍有排队中的任务 ' + state.activeTask.id + '，直接重新派发可能造成重复执行，建议先取消任务。</div>' : ''),
+        confirmLabel: "确认重新派发",
+        onConfirm: function () { goWaiting("已写回重新派发决策，解除阻塞并重置节点为 pending。"); }
+      });
+      return;
+    }
+    if (name === "resume") {
+      openModal({
+        title: "确认恢复自动推进",
+        tone: "indigo",
+        body: '<p>将解除 MULT-228 的 blocked 状态，恢复 Issue 状态为 <b>flow_merge</b>，节点重置为 pending。</p>' +
+          '<div class="modal-fact">' + (state.activeTask ? "保留当前任务，控制循环等待其完成或按现状对账继续推进。" : "控制循环下一轮按现有证据判门或重新派发 Agent。") + '</div>',
+        confirmLabel: "确认恢复自动推进",
+        onConfirm: function () { goWaiting("已写回恢复自动推进决策，解除阻塞并恢复 Issue 状态。"); }
+      });
+      return;
+    }
+    if (name === "terminate") {
+      openModal({
+        title: "确认终止运行",
+        tone: "red",
+        danger: true,
+        body: '<p>将取消运行 <b class="mono">run-mult-228</b> 中所有未完成节点与 Issue，未交付的改动不再推进。</p>' +
+          '<div class="modal-fact">已通过 / 已完成的节点不回滚，决策记入追溯链。' + (state.activeTask ? "排队或执行中的任务会尽量一并取消。" : "") + '</div>',
+        confirmLabel: "确认终止运行",
+        onConfirm: function () { goWaiting("已写回终止运行决策，运行与未完成 Issue 已标记为 cancelled。"); }
+      });
+      return;
+    }
+    if (name === "trigger") {
+      state.loopLastSync = "刚刚";
+      state.feedback = { kind: "success", text: "已触发控制循环一轮，正在刷新快照…" };
+      renderFollowup();
+      return;
+    }
+    if (name === "refresh") {
+      if (state.variant === 3) {
+        state.variant = 1;
+        state.activeTask = null;
+        state.feedback = { kind: "info", text: "快照已刷新：节点当前为 pending，已没有活动任务。请重新选择后续操作。" };
+        document.querySelectorAll(".vb-btn").forEach(function (btn) { btn.classList.toggle("on", Number(btn.dataset.variant) === 1); });
+        renderFollowup();
+      } else {
+        state.feedback = { kind: "info", text: "快照已刷新。" };
+        renderFollowup();
+      }
+      return;
+    }
+    if (name === "details") {
+      state.feedback = { kind: "info", text: "原型示例：跳转到运行详情 run-mult-228。" };
+      renderFollowup();
+    }
+  }
+
+  function goWaiting(message) {
+    state.variant = 2;
+    state.activeTask = null;
+    state.waitingSeconds = 0;
+    state.feedback = { kind: "success", text: message };
+    document.querySelectorAll(".vb-btn").forEach(function (btn) { btn.classList.toggle("on", Number(btn.dataset.variant) === 2); });
+    renderFollowup();
+  }
+
+  document.addEventListener("click", function (e) {
+    var target = e.target.closest("[data-act]");
+    if (target) {
+      act(target.dataset.act);
+      return;
+    }
+    var vb = e.target.closest(".vb-btn");
+    if (vb) {
+      setVariant(Number(vb.dataset.variant));
+      return;
+    }
+  });
+  document.getElementById("prevBtn").addEventListener("click", function () {
+    setVariant((state.variant + 3) % 4);
+  });
+  document.getElementById("nextBtn").addEventListener("click", function () {
+    setVariant((state.variant + 1) % 4);
+  });
+  document.getElementById("modalCancel").addEventListener("click", closeModal);
+  document.getElementById("modalBackdrop").addEventListener("click", function (e) {
+    if (e.target === this) closeModal();
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") closeModal();
+    if (e.key === "ArrowLeft") setVariant((state.variant + 3) % 4);
+    if (e.key === "ArrowRight") setVariant((state.variant + 1) % 4);
+  });
+
+  // 等待态计时演示
+  setInterval(function () {
+    if (state.variant === 2) {
+      state.waitingSeconds += 1;
+      var el = document.querySelector(".waiting-time");
+      if (el) el.textContent = "已等待 " + state.waitingSeconds + " 秒";
+    }
+  }, 1000);
+
+  setVariant(0);
+})();
+</script>
+</body>
+</html>

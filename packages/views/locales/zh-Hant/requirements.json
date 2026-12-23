@@ -1,0 +1,36 @@
+{
+  "wizard": {
+    "title": "新增需求",
+    "name": "需求名稱",
+    "priority": "優先級",
+    "source": "來源",
+    "target_version": "目標版本",
+    "research_title": "調研標題",
+    "submit": "建立需求",
+    "submitting": "建立中...",
+    "not_seeded": "目前工作區還沒有需求管理預設設定。請聯絡管理員執行需求管理回填。",
+    "failed": "建立失敗：{{message}}",
+    "created": "需求已建立",
+    "open_issue": "開啟 {{identifier}}",
+    "open_prd": "開啟 PRD",
+    "open_research": "開啟調研記錄"
+  },
+  "priority": {
+    "urgent": "緊急",
+    "high": "高",
+    "medium": "中",
+    "low": "低",
+    "none": "無優先級"
+  },
+  "coverage": {
+    "title": "需求覆蓋率",
+    "sub_issues": "子任務",
+    "progress": "{{done}} / {{total}}",
+    "acceptance": "驗收標準",
+    "covered": "已覆蓋",
+    "uncovered": "未覆蓋",
+    "done": "已完成",
+    "no_criteria": "PRD 還沒有驗收標準。",
+    "no_prd": "此需求還沒有連結 PRD。"
+  }
+}

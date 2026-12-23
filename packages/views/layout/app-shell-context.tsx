@@ -3,6 +3,7 @@
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { spaceForPath, type AppSpaceId } from "@multica/core/paths";
 import { useSidebarSafe } from "@multica/ui/components/ui/sidebar";
+import { isDesktopShell } from "../platform/local-directory";
 import { useNavigation } from "../navigation";
 
 /**
@@ -10,7 +11,7 @@ import { useNavigation } from "../navigation";
  * list-and-detail pages that already render their own list column in the
  * same card, so the shell adds no panel for them.
  */
-export const PANEL_SPACES: ReadonlySet<AppSpaceId> = new Set(["work", "team", "autopilots", "docs"]);
+export const PANEL_SPACES: ReadonlySet<AppSpaceId> = new Set(["work", "boards", "team", "autopilots", "docs"]);
 
 // Opening waits for the pointer to settle so sweeping across the rail does
 // not flash every panel; closing waits long enough to cross the gap between
@@ -67,13 +68,17 @@ export function AppShellProvider({
   const { pathname, searchParams } = useNavigation();
   const sidebar = useSidebarSafe();
   const navSpace = spaceForPath(pathname);
+  const isCompact = sidebar?.isCompact ?? false;
   const space = renderedPathname ? spaceForPath(renderedPathname) : navSpace;
   const workspaceSlug = pathname.split("/").filter(Boolean)[0] ?? "";
   const search = searchParams?.toString() ?? "";
   // Keyed by `${workspaceSlug}/${space}`. The fragment is left out so a
   // comment deep link is not replayed on every return to the space.
   const [spaceUrls, setSpaceUrls] = useState<Record<string, string>>({});
-  const hasPanel = space !== null && PANEL_SPACES.has(space);
+  // The desktop shell keeps the overview boards hidden, so it gets no panel
+  // for the boards space even when a boards route is open.
+  const hasPanel =
+    space !== null && PANEL_SPACES.has(space) && !(space === "boards" && isDesktopShell());
   const [listCollapsed, setListCollapsed] = useState(false);
   const [peekSpace, setPeekSpace] = useState<AppSpaceId | null>(null);
   const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -120,6 +125,9 @@ export function AppShellProvider({
   useEffect(() => {
     closePeek();
   }, [shownPathname, search, closePeek]);
+  useEffect(() => {
+    if (isCompact) closePeek();
+  }, [isCompact, closePeek]);
   useEffect(() => clearTimers, [clearTimers]);
 
   useEffect(() => {
@@ -138,7 +146,6 @@ export function AppShellProvider({
   const toggleSidebar = sidebar?.toggleSidebar;
   const setSidebarOpen = sidebar?.setOpen;
   const sidebarOpen = sidebar?.open ?? true;
-  const isCompact = sidebar?.isCompact ?? false;
   const usesListColumn = space !== null && !hasPanel;
   // One toggle for the whole nav: whatever the current space shows decides
   // the direction, and the panel and every list column follow it together.

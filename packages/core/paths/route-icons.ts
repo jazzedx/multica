@@ -24,9 +24,11 @@ export type RouteIconName =
   | "MessageSquare"
   | "CircleUser"
   | "ListTodo"
+  | "LayoutDashboard"
   | "FolderKanban"
   | "Layers"
   | "Zap"
+  | "Workflow"
   | "Bot"
   | "Users"
   | "BarChart3"
@@ -50,8 +52,10 @@ export type NavLabelKey =
   | "chat"
   | "my_issues"
   | "issues"
+  | "overview"
   | "projects"
   | "views"
+  | "cockpit"
   | "autopilots"
   | "agents"
   | "squads"
@@ -68,8 +72,10 @@ export type WorkspacePageKey =
   | "chat"
   | "myIssues"
   | "issues"
+  | "overview"
   | "projects"
   | "views"
+  | "cockpit"
   | "autopilots"
   | "agents"
   | "squads"
@@ -98,8 +104,10 @@ export const WORKSPACE_PAGES: Record<WorkspacePageKey, WorkspacePage> = {
   chat: { segment: "chat", icon: "MessageSquare", navKey: "chat" },
   myIssues: { segment: "my-issues", icon: "CircleUser", navKey: "my_issues" },
   issues: { segment: "issues", icon: "ListTodo", navKey: "issues" },
+  overview: { segment: "overview", icon: "LayoutDashboard", navKey: "overview" },
   projects: { segment: "projects", icon: "FolderKanban", navKey: "projects" },
   views: { segment: "views", icon: "Layers", navKey: "views" },
+  cockpit: { segment: "cockpit", icon: "Workflow", navKey: "cockpit" },
   autopilots: { segment: "autopilots", icon: "Zap", navKey: "autopilots" },
   agents: { segment: "agents", icon: "Bot", navKey: "agents" },
   squads: { segment: "squads", icon: "Users", navKey: "squads" },

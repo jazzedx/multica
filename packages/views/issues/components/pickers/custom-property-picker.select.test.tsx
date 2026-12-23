@@ -53,7 +53,11 @@ describe("select property picker", () => {
     ]);
     expect(screen.getByRole("button", { name: "Service 50" })).toBeDisabled();
     expect(last).toBeEnabled();
-  });
+    // 51 option rows, each click re-rendering all of them and each role query
+    // computing an accessible name for every row: ~4.6s idle, 21s when a
+    // whole-repo `turbo test` saturates the machine. The ceiling is a hang
+    // detector, not a budget.
+  }, 60_000);
 
   it.each(["select", "multi_select"] as const)("searches and selects the last %s option with the keyboard", async (type) => {
     const user = userEvent.setup();

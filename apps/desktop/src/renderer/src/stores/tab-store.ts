@@ -505,6 +505,33 @@ export function sanitizeTabPath(path: string, savedGroupSlug?: string): string |
   if (segments.length === 1) {
     return `/${firstSegment}/issues${suffix}`;
   }
+  // FDE workbench shell: old tab paths normalize to one of the three
+  // workbench subpaths. Only the shared project/req context survives.
+  const params = searchParamsOfSuffix(suffix);
+  const sharedSearch = () => {
+    const next = new URLSearchParams();
+    const project = params.get("project");
+    const req = params.get("req");
+    if (project) next.set("project", project);
+    if (req) next.set("req", req);
+    const qs = next.toString();
+    return qs ? `?${qs}` : "";
+  };
+  if (segments.length === 2 && segments[1] === "omac") {
+    return `/${firstSegment}/cockpit/dev${sharedSearch()}`;
+  }
+  if (segments.length === 2 && segments[1] === "delivery") {
+    return `/${firstSegment}/cockpit/research${sharedSearch()}`;
+  }
+  if (segments.length === 3 && segments[1] === "requirements" && segments[2] === "new") {
+    return `/${firstSegment}/cockpit/research${sharedSearch()}`;
+  }
+  if (segments[1] === "cockpit") {
+    const sub = segments[2];
+    if (sub === "research" || sub === "docs" || sub === "dev" || sub === "requirements") return path;
+    const workbench = params.get("view") === "engineering" ? "dev" : "research";
+    return `/${firstSegment}/cockpit/${workbench}${sharedSearch()}`;
+  }
   return path;
 }
 

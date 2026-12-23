@@ -11,7 +11,10 @@ describe("date picker progressive disclosure", () => {
     expect(await screen.findByRole("grid")).toBeVisible();
     rerender(<DateOnlyPicker {...props} defaultOpen={false} />);
     expect(screen.getByRole("grid")).toBeVisible();
-  });
+    // Mounting the lazy calendar means settling a dynamic import and rendering
+    // a full month grid: ~3s idle, 65s when a whole-repo `turbo test` saturates
+    // the machine. The ceiling is a hang detector, not a budget.
+  }, 120_000);
 
   it("selects a calendar day after loading and closes the picker", async () => {
     const onChange = vi.fn();

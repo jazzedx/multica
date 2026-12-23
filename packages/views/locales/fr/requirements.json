@@ -1,0 +1,36 @@
+{
+  "wizard": {
+    "title": "Nouvelle exigence",
+    "name": "Nom de l'exigence",
+    "priority": "Priorité",
+    "source": "Source",
+    "target_version": "Version cible",
+    "research_title": "Titre de l'étude",
+    "submit": "Créer l'exigence",
+    "submitting": "Création...",
+    "not_seeded": "Cet espace de travail n'a pas encore la configuration par défaut de gestion des exigences. Demandez à un administrateur d'exécuter le remplissage rétroactif.",
+    "failed": "Échec de la création : {{message}}",
+    "created": "Exigence créée",
+    "open_issue": "Ouvrir {{identifier}}",
+    "open_prd": "Ouvrir le PRD",
+    "open_research": "Ouvrir les notes d'étude"
+  },
+  "priority": {
+    "urgent": "Urgent",
+    "high": "Haute",
+    "medium": "Moyenne",
+    "low": "Basse",
+    "none": "Sans priorité"
+  },
+  "coverage": {
+    "title": "Couverture de l'exigence",
+    "sub_issues": "Sous-tâches",
+    "progress": "{{done}} / {{total}}",
+    "acceptance": "Critères d'acceptation",
+    "covered": "Couvert",
+    "uncovered": "Non couvert",
+    "done": "Terminé",
+    "no_criteria": "Le PRD n'a pas encore de critères d'acceptation.",
+    "no_prd": "Cette exigence ne lie pas encore de PRD."
+  }
+}

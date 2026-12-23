@@ -42,6 +42,8 @@ export type {
   AgentTask,
   ReassignTaskResponse,
   TaskUsage,
+  TaskPhaseTiming,
+  TaskPhaseUsage,
   ContextReceipt,
   ContextReceiptLoad,
   ContextReceiptSource,

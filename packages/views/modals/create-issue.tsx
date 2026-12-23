@@ -65,7 +65,7 @@ import { useActorName } from "@multica/core/workspace/hooks";
 import { useCurrentWorkspace, useWorkspacePaths, issueRouteRef } from "@multica/core/paths";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
-import { useProjectWithWorkflow, useProjectWorkflow, workflowAllowsStatus, workflowStep } from "@multica/core/issue-workflows";
+import { useProjectWithWorkflow, useProjectWorkflow, workflowAllowsStatus, workflowStartStatus, workflowStep } from "@multica/core/issue-workflows";
 import { projectListOptions } from "@multica/core/projects/queries";
 import { stepHandlerActor, useStepHandlerLabel } from "../workflows/step-handler";
 import { useIssueDraftStore, type IssueCreateDraft } from "@multica/core/issues/stores/draft-store";
@@ -459,15 +459,17 @@ export function ManualCreatePanel({
     setStage(null);
   };
   // An issue only takes its workflow's columns — its project's, or Default's
-  // outside a project: a status it does not list moves to todo, which every
-  // workflow keeps. (MUL-7420, MUL-8250)
+  // outside a project: a status it does not list moves to the workflow's first
+  // status (todo for ordinary workflows; custom pipelines may omit todo).
+  // (MUL-7420, MUL-8250)
   const { workflow: projectWorkflow, defaultWorkflow: workspaceDefault } = useProjectWithWorkflow(wsId, projectId);
   const createWorkflow = projectId ? projectWorkflow : workspaceDefault;
+  const initialStatus = workflowStartStatus(createWorkflow);
   useEffect(() => {
     if (createWorkflow && !workflowAllowsStatus(createWorkflow, status)) {
-      setStatus("todo");
+      setStatus(initialStatus);
     }
-  }, [createWorkflow, status]);
+  }, [createWorkflow, initialStatus, status]);
   const updateStartDate = (v: string | null) => { setStartDate(v); setManual({ startDate: v }); };
   const updateDueDate = (v: string | null) => { setDueDate(v); setShared({ dueDate: v }); };
   const updateLabelIds = (ids: string[]) => { setLabelIds(ids); setManual({ labelIds: ids }); };
@@ -485,7 +487,7 @@ export function ManualCreatePanel({
   // draft or a mode-switch carry may have set it), or just opened from the ⋯
   // overflow (the picker popover needs the inline pill as its anchor).
   const showField = {
-    status: manualFields.includes("status") || status !== "todo" || fieldPickerOpen === "status",
+    status: manualFields.includes("status") || status !== initialStatus || fieldPickerOpen === "status",
     priority: manualFields.includes("priority") || priority !== "none" || fieldPickerOpen === "priority",
     assignee: manualFields.includes("assignee") || assigneeId != null || fieldPickerOpen === "assignee",
     labels: manualFields.includes("labels") || labelIds.length > 0 || fieldPickerOpen === "labels",

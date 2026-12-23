@@ -35,6 +35,36 @@ func TestIsDevEnv(t *testing.T) {
 	}
 }
 
+func TestVerificationCodeBypassEnabled(t *testing.T) {
+	tests := []struct {
+		name    string
+		appEnv  string
+		bypass  string
+		want    bool
+	}{
+		{"dev_true", "dev", "true", true},
+		{"dev_one", "dev", "1", true},
+		{"dev_mixed_case", "LOCAL", "TRUE", true},
+		{"dev_whitespace", " test ", "  true  ", true},
+		{"dev_false", "dev", "false", false},
+		{"dev_empty", "dev", "", false},
+		{"dev_garbage", "dev", "yes", false},
+		{"production_ignores_switch", "production", "true", false},
+		{"staging_ignores_switch", "staging", "1", false},
+		{"empty_env_fails_closed", "", "true", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("APP_ENV", tt.appEnv)
+			t.Setenv(VerificationBypassEnv, tt.bypass)
+			if got := VerificationCodeBypassEnabled(); got != tt.want {
+				t.Fatalf("VerificationCodeBypassEnabled() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestValidateJWTSecretForEnv(t *testing.T) {
 	strong := "a1b2c3d4e5f60718293a4b5c6d7e8f9012a3b4c5d6e7f8091a2b3c4d5e6f70819"
 	tests := []struct {

@@ -1,5 +1,6 @@
 {
   "nav": {
+    "overview": "개요",
     "inbox": "인박스",
     "chat": "채팅",
     "my_issues": "내 태스크",
@@ -14,6 +15,7 @@
     "apps": "앱",
     "settings": "설정",
     "views": "뷰",
+    "cockpit": "FDE 工作台",
     "docs": "문서"
   },
   "tab": {
@@ -97,12 +99,14 @@
   },
   "spaces": {
     "work": "작업",
+    "boards": "보드",
     "team": "팀"
   },
   "rail": {
     "label": "앱 탐색",
     "sheet_description": "뷰와 워크스페이스를 전환합니다.",
     "work": "작업",
+    "boards": "보드",
     "team": "팀",
     "chat": "채팅",
     "autopilots": "자동화",

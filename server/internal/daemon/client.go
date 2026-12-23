@@ -218,6 +218,7 @@ func daemonCommonCapabilities() []string {
 		protocol.DaemonCapabilityWorkflowStatusMapV1,
 		protocol.DaemonCapabilityCLICommentSteerV1,
 		protocol.DaemonCapabilityDocCommentV1,
+		protocol.DaemonCapabilityWorkbenchAssistantV1,
 	}
 }
 
@@ -711,6 +712,24 @@ func (c *Client) ReportTaskUsage(ctx context.Context, taskID string, usage []Tas
 	}
 	return c.postJSON(ctx, fmt.Sprintf("/api/daemon/tasks/%s/usage", taskID), map[string]any{
 		"usage": usage,
+	}, nil)
+}
+
+// ReportTaskPhases posts a finished run's measured phase breakdown: the
+// lifecycle boundary marks the daemon already logs, the activity phases that
+// partition its wall time, and the per-phase token deltas.
+//
+// Nothing is invented here — every row is a daemon measurement. A run that
+// reported no phases sends nothing at all, which is what lets the server (and
+// the board) distinguish "never collected" from "collected and empty".
+func (c *Client) ReportTaskPhases(ctx context.Context, taskID string, marks []TaskPhaseTimingEntry, timings []TaskPhaseTimingEntry, usage []TaskPhaseUsageEntry) error {
+	if len(marks) == 0 && len(timings) == 0 && len(usage) == 0 {
+		return nil
+	}
+	return c.postJSON(ctx, fmt.Sprintf("/api/daemon/tasks/%s/phases", taskID), map[string]any{
+		"marks":   marks,
+		"timings": timings,
+		"usage":   usage,
 	}, nil)
 }
 

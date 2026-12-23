@@ -1,6 +1,6 @@
 import { createServer, type ServerResponse } from "node:http";
 import { useEffect, useState } from "react";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { CoreProvider } from "@multica/core/platform";
@@ -12,6 +12,15 @@ import { useTabStore } from "@/stores/tab-store";
 import { getAppRouter } from "@/platform/tab-coordinator";
 import { createDesktopLocaleAdapter } from "@/platform/i18n-adapter";
 import { DesktopShell } from "./desktop-layout";
+
+// Each case mounts the whole desktop shell against a real HTTP server, then
+// switches workspace through the production router while a search is in
+// flight. The default 1s poll window is not a hang detector, and a saturated
+// whole-repo `turbo test` starves jsdom past it: both cases lost the poll and
+// reported "Unable to find role="option" and name `/Alpha B result/`" there
+// (52-54s in total). Widen the window for this file; the defaults stay in
+// force everywhere else (Vitest isolates config per file).
+configure({ asyncUtilTimeout: 10_000 });
 
 const stamp = "2026-11-14T00:00:00Z";
 const workspaces = ["a", "b"].map((key) => ({

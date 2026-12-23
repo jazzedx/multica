@@ -321,6 +321,34 @@ describe("WorkPanel sections", () => {
   });
 });
 
+describe("WorkPanel retired entries", () => {
+  it("no longer lists the retired delivery console entries under Work", () => {
+    renderPanel("/acme/my-issues", [], [PROJECT]);
+
+    expect(screen.queryByRole("link", { name: "交付控制台" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "概览" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "需求管理" })).toBeNull();
+    expect(document.querySelector('a[href="/acme/delivery"]')).toBeNull();
+  });
+});
+
+describe("WorkPanel OMAC entry", () => {
+  it("no longer lists the retired OMAC entry under Work", () => {
+    renderPanel("/acme/my-issues", [], [PROJECT]);
+
+    expect(screen.queryByRole("link", { name: "OMAC" })).toBeNull();
+    expect(document.querySelector('a[href="/acme/omac"]')).toBeNull();
+  });
+});
+
+describe("WorkPanel cockpit entry", () => {
+  it("no longer lists the cockpit under Work", () => {
+    renderPanel("/acme/my-issues", [], [PROJECT]);
+
+    expect(screen.queryByRole("link", { name: "FDE 工作台" })).toBeNull();
+  });
+});
+
 describe("WorkPanel Inbox highlight", () => {
   const inInbox = () => document.querySelector('[data-sidebar-list="inbox"]') as HTMLElement;
   const inMyIssues = () => document.querySelector('[data-sidebar-list="builtin:my_work"]') as HTMLElement;

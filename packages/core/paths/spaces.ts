@@ -8,10 +8,12 @@
 
 export type AppSpaceId =
   | "work"
+  | "boards"
   | "docs"
   | "team"
   | "chat"
   | "autopilots"
+  | "cockpit"
   | "settings";
 
 /** Settings lives in the rail footer rather than the space list. */
@@ -20,10 +22,12 @@ export type RailSpaceId = Exclude<AppSpaceId, "settings">;
 /** Spaces in rail order. */
 export const RAIL_SPACES: readonly RailSpaceId[] = [
   "work",
+  "boards",
   "docs",
   "team",
   "chat",
   "autopilots",
+  "cockpit",
 ];
 
 const SPACE_BY_SEGMENT: Record<string, AppSpaceId> = {
@@ -33,6 +37,16 @@ const SPACE_BY_SEGMENT: Record<string, AppSpaceId> = {
   issues: "work",
   projects: "work",
   views: "work",
+  // The `requirements` segment owns the collaboration workbench and the
+  // requirement start page.
+  requirements: "work",
+  delivery: "work",
+  // Retired OMAC path: the redirect route still resolves inside the Work shell.
+  omac: "work",
+  // Top-level cockpit menu (custom, MULT-60).
+  cockpit: "cockpit",
+  // The workspace overview boards (agent relationships / squads / tasks).
+  overview: "boards",
   agents: "team",
   squads: "team",
   members: "team",

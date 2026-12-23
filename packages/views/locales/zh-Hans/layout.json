@@ -1,5 +1,6 @@
 {
   "nav": {
+    "overview": "总览",
     "inbox": "收件箱",
     "chat": "聊天",
     "my_issues": "我的任务",
@@ -14,6 +15,7 @@
     "apps": "应用",
     "settings": "设置",
     "views": "视图",
+    "cockpit": "FDE 工作台",
     "docs": "知识库"
   },
   "tab": {
@@ -97,12 +99,14 @@
   },
   "spaces": {
     "work": "工作",
+    "boards": "看板",
     "team": "团队"
   },
   "rail": {
     "label": "应用导航",
     "sheet_description": "切换视图和工作区。",
     "work": "工作",
+    "boards": "看板",
     "team": "团队",
     "chat": "聊天",
     "autopilots": "自动化",

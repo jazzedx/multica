@@ -171,6 +171,82 @@ func isProductionEnv() bool {
 	return auth.IsProductionEnv()
 }
 
+// verifyLoginCode validates a sign-in code and writes an error response when
+// it fails. It returns true only when the caller may continue with the login.
+// A development-only switch can skip the whole check, including lockout and
+// code consumption, so local browser automation can log in with any code.
+func (h *Handler) verifyLoginCode(w http.ResponseWriter, r *http.Request, email, code string) bool {
+	if auth.VerificationCodeBypassEnabled() {
+		slog.Warn("email verification code check disabled by development switch", "email", email)
+		return true
+	}
+
+	// Enforce per-email lockout before consuming attempts or verifying any code
+	// (including newly issued codes).
+	lockout, err := h.Queries.GetVerificationCodeLockout(r.Context(), email)
+	if err != nil && !isNotFound(err) {
+		writeError(w, http.StatusInternalServerError, "failed to verify code")
+		return false
+	}
+	if err == nil && lockout.LockedUntil.Valid && lockout.LockedUntil.Time.After(time.Now()) {
+		retryAfter := int(math.Ceil(time.Until(lockout.LockedUntil.Time).Seconds()))
+		if retryAfter < 1 {
+			retryAfter = 1
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
+		writeError(w, http.StatusTooManyRequests, "too many failed attempts, please try again later")
+		return false
+	}
+
+	// Atomically claim one attempt on the latest active code before comparing
+	// so concurrent requests cannot exceed the per-code attempt ceiling.
+	dbCode, err := h.Queries.ConsumeVerificationCodeAttempt(r.Context(), db.ConsumeVerificationCodeAttemptParams{
+		Email: email, Purpose: auth.VerificationPurposeLogin,
+	})
+	if err != nil {
+		if isNotFound(err) {
+			// No live code means nothing was guessed, so this does not count
+			// toward the email lockout: otherwise anyone who knows an address
+			// could lock its owner out without ever requesting a code.
+			writeError(w, http.StatusBadRequest, "invalid or expired code")
+			return false
+		}
+		writeError(w, http.StatusInternalServerError, "failed to verify code")
+		return false
+	}
+
+	matched := isDevVerificationCode(code)
+	if !matched {
+		if dbCode.CodeHash != "" {
+			matched = auth.VerifyVerificationCodeHash(email, code, dbCode.CodeHash)
+		} else if dbCode.Code != "" {
+			// Transitional fallback only for in-flight rows written by a
+			// pre-upgrade replica during rolling deployment (10m code TTL).
+			matched = subtle.ConstantTimeCompare([]byte(code), []byte(dbCode.Code)) == 1
+		}
+	}
+	if !matched {
+		h.recordVerificationFailure(r.Context(), email)
+		writeError(w, http.StatusBadRequest, "invalid or expired code")
+		return false
+	}
+
+	rowsAffected, err := h.Queries.MarkVerificationCodeUsed(r.Context(), dbCode.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to verify code")
+		return false
+	}
+	if rowsAffected == 0 {
+		writeError(w, http.StatusBadRequest, "invalid or expired code")
+		return false
+	}
+
+	if err := h.Queries.ResetVerificationCodeLockout(r.Context(), email); err != nil {
+		slog.Warn("failed to reset verification code lockout", "email", email, "error", err)
+	}
+	return true
+}
+
 func (h *Handler) verificationLockoutPolicy() (threshold int32, duration time.Duration) {
 	threshold = defaultVerificationEmailLockoutThreshold
 	if h.VerificationLockoutThreshold > 0 {
@@ -490,68 +566,8 @@ func (h *Handler) VerifyCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Enforce per-email lockout before consuming attempts or verifying any code
-	// (including newly issued codes).
-	lockout, err := h.Queries.GetVerificationCodeLockout(r.Context(), email)
-	if err != nil && !isNotFound(err) {
-		writeError(w, http.StatusInternalServerError, "failed to verify code")
+	if !h.verifyLoginCode(w, r, email, code) {
 		return
-	}
-	if err == nil && lockout.LockedUntil.Valid && lockout.LockedUntil.Time.After(time.Now()) {
-		retryAfter := int(math.Ceil(time.Until(lockout.LockedUntil.Time).Seconds()))
-		if retryAfter < 1 {
-			retryAfter = 1
-		}
-		w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
-		writeError(w, http.StatusTooManyRequests, "too many failed attempts, please try again later")
-		return
-	}
-
-	// Atomically claim one attempt on the latest active code before comparing
-	// so concurrent requests cannot exceed the per-code attempt ceiling.
-	dbCode, err := h.Queries.ConsumeVerificationCodeAttempt(r.Context(), db.ConsumeVerificationCodeAttemptParams{
-		Email: email, Purpose: auth.VerificationPurposeLogin,
-	})
-	if err != nil {
-		if isNotFound(err) {
-			// No live code means nothing was guessed, so this does not count
-			// toward the email lockout: otherwise anyone who knows an address
-			// could lock its owner out without ever requesting a code.
-			writeError(w, http.StatusBadRequest, "invalid or expired code")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "failed to verify code")
-		return
-	}
-
-	matched := isDevVerificationCode(code)
-	if !matched {
-		if dbCode.CodeHash != "" {
-			matched = auth.VerifyVerificationCodeHash(email, code, dbCode.CodeHash)
-		} else if dbCode.Code != "" {
-			// Transitional fallback only for in-flight rows written by a
-			// pre-upgrade replica during rolling deployment (10m code TTL).
-			matched = subtle.ConstantTimeCompare([]byte(code), []byte(dbCode.Code)) == 1
-		}
-	}
-	if !matched {
-		h.recordVerificationFailure(r.Context(), email)
-		writeError(w, http.StatusBadRequest, "invalid or expired code")
-		return
-	}
-
-	rowsAffected, err := h.Queries.MarkVerificationCodeUsed(r.Context(), dbCode.ID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to verify code")
-		return
-	}
-	if rowsAffected == 0 {
-		writeError(w, http.StatusBadRequest, "invalid or expired code")
-		return
-	}
-
-	if err := h.Queries.ResetVerificationCodeLockout(r.Context(), email); err != nil {
-		slog.Warn("failed to reset verification code lockout", "email", email, "error", err)
 	}
 
 	user, isNew, err := h.findOrCreateUser(r.Context(), email)

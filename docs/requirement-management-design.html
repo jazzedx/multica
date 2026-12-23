@@ -1,0 +1,1754 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>界面设计稿 · 需求管理（Epic → Feature/Story → 研发 Issue）</title>
+<!--
+  界面设计稿（示例数据，不写回真实系统）。
+  场景：FDE 工作台新增「需求管理」台账，串起
+    调研工作台（产出 Epic，支持手工输入）
+    → 文档工作台（选择 Epic 做 PRD/UED，产出 Feature/Story）
+    → 研发工作台（由 Feature/Story 创建 Multica Issue，走可配置工作流）。
+  顶部切换四屏；需求管理屏支持展开/收起、选中详情、搜索与页签过滤。
+-->
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --panel: #ffffff;
+    --border: #e4e7ec;
+    --border-strong: #d0d5dd;
+    --text: #101828;
+    --text-2: #344054;
+    --muted: #667085;
+    --muted-2: #98a2b3;
+    --primary: #4f46e5;
+    --primary-ink: #4338ca;
+    --primary-soft: #eef2ff;
+    --primary-line: #c7d2fe;
+    --green: #067647;
+    --green-bg: #ecfdf3;
+    --green-line: #abefc6;
+    --amber: #b54708;
+    --amber-bg: #fffaeb;
+    --amber-line: #fedf89;
+    --red: #b42318;
+    --red-bg: #fef3f2;
+    --red-line: #fecdca;
+    --blue: #175cd3;
+    --blue-bg: #eff8ff;
+    --blue-line: #b2ddff;
+    --purple: #6941c6;
+    --purple-bg: #f4f3ff;
+    --purple-line: #d9d6fe;
+    --slate-bg: #f2f4f7;
+    --radius: 10px;
+    --shadow: 0 1px 2px rgba(16, 24, 40, .05);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 13px; line-height: 1.5; -webkit-font-smoothing: antialiased;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  input, select, textarea { font: inherit; color: inherit; }
+  a { color: inherit; text-decoration: none; }
+  .muted { color: var(--muted); }
+  .mono { font-family: var(--mono); }
+  .shell { max-width: 1460px; margin: 0 auto; padding: 0 0 60px; }
+
+  /* prototype chrome */
+  .proto-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px;
+    padding: 10px 22px; background: #1d2939; color: #f9fafb; font-size: 12px;
+  }
+  .proto-bar b { font-size: 12.5px; letter-spacing: .01em; }
+  .proto-bar .hint { color: #cbd5e1; }
+  .proto-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
+  .proto-tab {
+    padding: 5px 10px; border-radius: 7px; color: #cbd5e1; font-size: 12px; font-weight: 600;
+  }
+  .proto-tab:hover { background: rgba(255,255,255,.08); color: #fff; }
+  .proto-tab.active { background: #fff; color: #1d2939; }
+
+  /* fake app header */
+  .app-header {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px;
+    background: var(--panel); border-bottom: 1px solid var(--border); padding: 10px 22px;
+  }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13.5px; white-space: nowrap; }
+  .brand-mark {
+    width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center;
+    background: linear-gradient(135deg, #6366f1, #4f46e5); color: #fff; font-size: 13px; font-weight: 800;
+  }
+  .wb-switch { display: flex; flex-wrap: wrap; gap: 3px; padding: 3px; border-radius: 9px; background: var(--slate-bg); }
+  .wb-btn {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 7px;
+    font-size: 12.5px; color: var(--muted); font-weight: 600;
+  }
+  .wb-btn:hover { color: var(--text); }
+  .wb-btn.active { background: #fff; color: var(--text); box-shadow: var(--shadow); }
+  .wb-btn .dot { width: 6px; height: 6px; border-radius: 99px; background: var(--primary); }
+  .head-right { margin-left: auto; display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
+  .avatar {
+    width: 26px; height: 26px; border-radius: 99px; background: #e0e7ff; color: #3730a3;
+    display: grid; place-items: center; font-weight: 700; font-size: 11px;
+  }
+
+  .design-brief {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 12px;
+    margin: 16px 22px 0; padding: 9px 12px; border-radius: 10px;
+    border: 1px dashed var(--primary-line); background: #f8f9ff; color: #3730a3;
+    font-size: 12px; line-height: 1.6;
+  }
+  .design-brief b { font-weight: 800; color: #312e81; }
+  .design-brief .tradeoff { color: var(--muted); }
+
+  .screen { display: none; }
+  .screen.active { display: block; }
+
+  .page { padding: 16px 22px 0; }
+  .page-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  h1 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -.01em; }
+  .page-sub { margin: 5px 0 0; color: var(--muted); font-size: 12px; max-width: 860px; }
+  .head-actions { display: flex; flex-wrap: wrap; gap: 8px; flex: none; }
+
+  /* buttons */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    min-height: 31px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border);
+    background: #fff; color: var(--text-2); font-size: 12px; font-weight: 700; white-space: nowrap;
+  }
+  .btn:hover { background: #f9fafb; }
+  .btn-primary { border-color: var(--primary); background: var(--primary); color: #fff; }
+  .btn-primary:hover { background: var(--primary-ink); }
+  .btn-ghost { border-color: transparent; background: transparent; color: var(--primary); }
+  .btn-ghost:hover { background: var(--primary-soft); }
+  .btn-sm { min-height: 27px; padding: 0 9px; font-size: 11.5px; border-radius: 7px; }
+  .btn-xs { min-height: 24px; padding: 0 7px; font-size: 11px; border-radius: 6px; }
+  .linkbtn { color: var(--primary); font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+  .linkbtn:hover { text-decoration: underline; }
+
+  /* badges */
+  .badge {
+    display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 6px;
+    font-size: 10.5px; font-weight: 700; line-height: 1.65; white-space: nowrap;
+    border: 1px solid transparent; vertical-align: middle;
+  }
+  .badge::before { content: ""; width: 5px; height: 5px; border-radius: 99px; background: currentColor; }
+  .badge.no-dot::before { display: none; }
+  .badge-epic { background: var(--purple-bg); color: var(--purple); border-color: var(--purple-line); }
+  .badge-feature { background: var(--blue-bg); color: var(--blue); border-color: var(--blue-line); }
+  .badge-story { background: #f0f9ff; color: #026aa2; border-color: #b9e6fe; }
+  .badge-indigo { background: var(--primary-soft); color: var(--primary); border-color: var(--primary-line); }
+  .badge-green { background: var(--green-bg); color: var(--green); border-color: var(--green-line); }
+  .badge-amber { background: var(--amber-bg); color: var(--amber); border-color: var(--amber-line); }
+  .badge-red { background: var(--red-bg); color: var(--red); border-color: var(--red-line); }
+  .badge-slate { background: var(--slate-bg); color: var(--muted); border-color: var(--border); }
+  .tag {
+    display: inline-flex; align-items: center; padding: 0 6px; border-radius: 5px;
+    font-size: 10.5px; font-weight: 600; line-height: 1.7; white-space: nowrap;
+    background: var(--slate-bg); color: var(--muted); border: 1px solid var(--border);
+  }
+  .tag-mono { font-family: var(--mono); font-size: 10.5px; }
+  .id-chip { font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; }
+
+  /* cards */
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 11px 14px; border-bottom: 1px solid var(--border); }
+  .card-title { font-size: 13px; font-weight: 700; }
+  .card-body { padding: 13px 14px; }
+
+  /* summary */
+  .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+  .stat { padding: 11px 13px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); }
+  .stat .label { color: var(--muted); font-size: 11px; display: flex; align-items: center; gap: 5px; }
+  .stat .value { margin-top: 3px; font-size: 21px; font-weight: 800; letter-spacing: -.01em; line-height: 1.2; }
+  .stat .sub { margin-top: 2px; color: var(--muted); font-size: 11px; }
+
+  /* tabs + filters */
+  .tabbar { display: flex; gap: 2px; margin-top: 14px; border-bottom: 1px solid var(--border); overflow-x: auto; }
+  .tab {
+    padding: 8px 11px 9px; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+    font-size: 12.5px; color: var(--muted); font-weight: 600; border-bottom: 2px solid transparent; margin-bottom: -1px;
+  }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--primary); border-bottom-color: var(--primary); }
+  .tab .count {
+    min-width: 18px; padding: 0 5px; border-radius: 99px; background: var(--slate-bg);
+    color: var(--muted); font-size: 10.5px; line-height: 17px; text-align: center; font-variant-numeric: tabular-nums;
+  }
+  .tab.active .count { background: var(--primary-soft); color: var(--primary); }
+  .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 10px; }
+  .search { position: relative; flex: 1 1 250px; max-width: 390px; }
+  .search input, .field input, .field select, .field textarea {
+    width: 100%; border: 1px solid var(--border); background: #fff; border-radius: 8px;
+    padding: 6px 9px; font-size: 12px; color: var(--text); outline: none;
+  }
+  .search input { padding-left: 28px; }
+  .search::before { content: "⌕"; position: absolute; left: 9px; top: 50%; transform: translateY(-52%); color: var(--muted-2); font-size: 15px; }
+  .search input:focus, .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--primary-line); box-shadow: 0 0 0 3px #eef2ff; }
+  .filter-select {
+    height: 31px; border: 1px solid var(--border); border-radius: 8px; background: #fff;
+    padding: 0 8px; font-size: 12px; color: var(--text-2); max-width: 160px;
+  }
+  .toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); cursor: pointer; white-space: nowrap; }
+  .toggle input { display: none; }
+  .switch { width: 28px; height: 16px; border-radius: 99px; background: #d0d5dd; position: relative; transition: background .15s; }
+  .switch::after { content: ""; position: absolute; width: 12px; height: 12px; border-radius: 99px; background: #fff; top: 2px; left: 2px; transition: left .15s; box-shadow: 0 1px 2px rgba(16,24,40,.2); }
+  .toggle input:checked + .switch { background: var(--primary); }
+  .toggle input:checked + .switch::after { left: 14px; }
+  .filters .spacer { flex: 1; }
+
+  /* workspace split */
+  .workspace { display: flex; gap: 12px; margin-top: 12px; align-items: flex-start; }
+  .table-card { flex: 1; min-width: 0; overflow: hidden; }
+  .detail-card { width: 372px; flex: none; max-height: 760px; overflow-y: auto; position: sticky; top: 12px; }
+
+  /* hierarchy table */
+  table { width: 100%; border-collapse: collapse; }
+  thead th {
+    text-align: left; font-size: 11px; font-weight: 600; color: var(--muted);
+    background: #f9fafb; border-bottom: 1px solid var(--border); padding: 8px 10px; white-space: nowrap;
+  }
+  tbody td { padding: 9px 10px; border-bottom: 1px solid #eef0f3; vertical-align: middle; }
+  tbody tr:last-child td { border-bottom: 0; }
+  tr.row-epic { cursor: pointer; }
+  tr.row-epic:hover { background: #fafbff; }
+  tr.row-epic.selected { background: #f5f7ff; box-shadow: inset 3px 0 0 var(--primary); }
+  tr.row-child { cursor: pointer; background: #fcfcfd; }
+  tr.row-child:hover { background: #f7f8fb; }
+  tr.row-child.selected { background: #f5f7ff; }
+  tr.row-child td:first-child { padding-left: 32px; position: relative; }
+  tr.row-child td:first-child::before {
+    content: ""; position: absolute; left: 17px; top: 0; bottom: 0; width: 1px; background: #e4e7ec;
+  }
+  tr.row-child.is-hidden, tr.row-epic.is-hidden { display: none; }
+  .expander {
+    width: 20px; height: 20px; border-radius: 6px; display: inline-grid; place-items: center;
+    color: var(--muted); font-size: 11px; margin-right: 2px; transition: background .12s;
+  }
+  .expander:hover { background: var(--slate-bg); }
+  .expander.open { transform: rotate(90deg); }
+  .cell-title { display: flex; flex-direction: column; gap: 3px; min-width: 190px; }
+  .title-line { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; font-weight: 600; color: var(--text); }
+  .title-line.epic-title { font-weight: 700; }
+  .sub-line { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; color: var(--muted); font-size: 11px; }
+  .cell-id { display: flex; align-items: center; gap: 2px; white-space: nowrap; }
+  .story-indent { padding-left: 22px; }
+  .issue-chip {
+    display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 6px;
+    border: 1px solid var(--border); background: #fff; font-size: 11px; color: var(--text-2); white-space: nowrap;
+  }
+  .issue-chip .state { width: 5px; height: 5px; border-radius: 99px; background: var(--primary); }
+  .issue-chip.done .state { background: var(--green); }
+  .issue-chip.warn .state { background: var(--amber); }
+  .issue-chip.idle { color: var(--muted); border-style: dashed; background: #fcfcfd; }
+  .issue-chip.idle .state { background: var(--muted-2); }
+  .cell-actions { text-align: right; white-space: nowrap; }
+  .progress { width: 82px; }
+  .progress .bar { height: 5px; border-radius: 99px; background: #eaecf0; overflow: hidden; }
+  .progress .bar i { display: block; height: 100%; border-radius: 99px; background: var(--primary); }
+  .progress .bar.green i { background: #12b76a; }
+  .progress .txt { margin-top: 3px; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .table-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--border); color: var(--muted); font-size: 11px; background: #fcfcfd; }
+
+  /* detail panel */
+  .detail-head { padding: 13px 14px 11px; border-bottom: 1px solid var(--border); }
+  .detail-head .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 7px; }
+  .detail-head h2 { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.35; }
+  .detail-head .meta { margin-top: 5px; display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--muted); font-size: 11.5px; }
+  .detail-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .d-section { padding: 12px 14px; border-bottom: 1px solid #eef0f3; }
+  .d-section:last-child { border-bottom: 0; }
+  .d-title { margin: 0 0 8px; font-size: 11.5px; font-weight: 700; color: var(--text-2); display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .d-title .aside { color: var(--muted); font-weight: 500; font-size: 11px; }
+  .kv { display: grid; grid-template-columns: 72px 1fr; gap: 5px 8px; font-size: 11.5px; }
+  .kv dt { color: var(--muted); margin: 0; }
+  .kv dd { margin: 0; color: var(--text-2); min-width: 0; word-break: break-word; }
+  .chain { display: flex; flex-direction: column; gap: 0; }
+  .chain-step { display: flex; gap: 9px; position: relative; padding-bottom: 10px; }
+  .chain-step:last-child { padding-bottom: 0; }
+  .chain-step::before { content: ""; position: absolute; left: 8px; top: 18px; bottom: 0; width: 1px; background: var(--border); }
+  .chain-step:last-child::before { display: none; }
+  .step-mark {
+    width: 17px; height: 17px; border-radius: 99px; flex: none; display: grid; place-items: center;
+    font-size: 9px; font-weight: 800; background: var(--slate-bg); color: var(--muted); border: 1px solid var(--border);
+    position: relative; z-index: 1; margin-top: 1px;
+  }
+  .chain-step.done .step-mark { background: var(--green-bg); color: var(--green); border-color: var(--green-line); }
+  .chain-step.active .step-mark { background: var(--primary-soft); color: var(--primary); border-color: var(--primary-line); }
+  .chain-step.pending .step-mark { color: var(--muted-2); }
+  .step-body { min-width: 0; flex: 1; }
+  .step-body .name { font-size: 12px; font-weight: 600; color: var(--text); display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+  .step-body .where { font-size: 11px; color: var(--muted); margin-top: 1px; }
+  .chain-list { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+  .mini-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    border: 1px solid var(--border); border-radius: 7px; padding: 5px 7px; background: #fcfcfd; font-size: 11px;
+  }
+  .mini-row .left { display: flex; align-items: center; gap: 5px; min-width: 0; }
+  .mini-row .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pipeline { display: flex; flex-direction: column; gap: 6px; }
+  .pipeline .phase-track { display: flex; flex-wrap: wrap; gap: 4px; }
+  .phase {
+    display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 6px;
+    font-size: 10px; border: 1px solid var(--border); background: #fff; color: var(--muted); white-space: nowrap;
+  }
+  .phase.done { background: var(--green-bg); color: var(--green); border-color: var(--green-line); }
+  .phase.current { background: var(--primary-soft); color: var(--primary); border-color: var(--primary-line); font-weight: 700; }
+  .trace-list { display: flex; flex-wrap: wrap; gap: 5px; }
+  .timeline { display: flex; flex-direction: column; gap: 7px; }
+  .tl-item { display: flex; gap: 7px; font-size: 11.5px; }
+  .tl-dot { width: 6px; height: 6px; border-radius: 99px; background: var(--primary-line); margin-top: 5px; flex: none; }
+  .tl-item .who { color: var(--text-2); }
+  .tl-item .when { color: var(--muted-2); font-size: 10.5px; }
+  .note-box { padding: 8px 10px; border-radius: 8px; background: #f9fafb; border: 1px solid var(--border); color: var(--muted); font-size: 11.5px; line-height: 1.55; }
+  .note-box.warn { background: var(--amber-bg); border-color: var(--amber-line); color: #93370d; }
+  .note-box.indigo { background: #f8f9ff; border-color: var(--primary-line); color: #3730a3; }
+
+  /* generic two/three column layouts for workbenches */
+  .grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) 390px; gap: 12px; margin-top: 12px; align-items: start; }
+  .grid-3 { display: grid; grid-template-columns: 290px minmax(0, 1fr) 320px; gap: 12px; margin-top: 12px; align-items: start; }
+  .grid-dev { display: grid; grid-template-columns: 320px minmax(0, 1fr) 340px; gap: 12px; margin-top: 12px; align-items: start; }
+  .form-col { display: flex; flex-direction: column; gap: 10px; }
+  .field label { display: block; font-size: 11.5px; font-weight: 600; color: var(--text-2); margin-bottom: 4px; }
+  .field .hint { margin-top: 4px; color: var(--muted); font-size: 11px; line-height: 1.45; }
+  .field textarea { resize: vertical; min-height: 72px; line-height: 1.55; }
+  .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  .chip-add { border: 1px dashed var(--border-strong); color: var(--muted); background: #fff; border-radius: 6px; padding: 1px 7px; font-size: 10.5px; }
+  .chip-add:hover { color: var(--primary); border-color: var(--primary-line); }
+
+  /* list cards */
+  .list { display: flex; flex-direction: column; gap: 7px; }
+  .item-card {
+    border: 1px solid var(--border); border-radius: 9px; background: #fff; padding: 9px 10px; cursor: pointer;
+    transition: border-color .12s, background .12s;
+  }
+  .item-card:hover { border-color: var(--border-strong); background: #fcfcfd; }
+  .item-card.selected { border-color: var(--primary-line); background: #f8f9ff; box-shadow: inset 3px 0 0 var(--primary); }
+  .item-card .top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .item-card .title { font-weight: 600; font-size: 12.5px; line-height: 1.4; }
+  .item-card .sub { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; color: var(--muted); font-size: 11px; }
+  .bullet-list { margin: 0; padding-left: 16px; color: var(--text-2); font-size: 11.5px; line-height: 1.75; }
+  .bullet-list li::marker { color: var(--muted-2); }
+  .split-rows { display: flex; flex-direction: column; gap: 7px; }
+  .split-row { border: 1px solid var(--border); border-radius: 8px; padding: 8px 9px; background: #fcfcfd; }
+  .split-row .top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .split-row .title { font-size: 12px; font-weight: 600; margin-top: 3px; }
+  .split-row .bottom { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 6px; color: var(--muted); font-size: 11px; }
+
+  /* fmt helpers */
+  .flex { display: flex; align-items: center; gap: 6px; }
+  .flex-wrap { flex-wrap: wrap; }
+  .between { justify-content: space-between; }
+  .gap-8 { gap: 8px; }
+  .mt-8 { margin-top: 8px; }
+  .mt-10 { margin-top: 10px; }
+  .mt-12 { margin-top: 12px; }
+  .mb-0 { margin-bottom: 0; }
+  .w-full { width: 100%; }
+  .divider { height: 1px; background: var(--border); margin: 10px 0; }
+
+  /* doc preview (docs screen) */
+  .doc-preview { border: 1px solid var(--border); border-radius: 10px; background: #fff; overflow: hidden; }
+  .doc-preview .doc-top { padding: 9px 12px; background: #f9fafb; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .doc-body { padding: 12px 14px; font-size: 12px; color: var(--text-2); line-height: 1.7; }
+  .doc-body h4 { margin: 0 0 6px; font-size: 13px; color: var(--text); }
+  .doc-body h5 { margin: 11px 0 4px; font-size: 12px; color: var(--text); }
+  .doc-body p { margin: 0; }
+  .wireframe-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .wire-frame { border: 1px dashed var(--border-strong); border-radius: 8px; padding: 8px; background: #fcfcfd; }
+  .wire-frame .wf-title { font-size: 10.5px; font-weight: 700; color: var(--muted); margin-bottom: 6px; }
+  .wf-box { height: 11px; border-radius: 4px; background: #eef0f3; margin-bottom: 5px; }
+  .wf-box.short { width: 62%; }
+  .wf-box.primary { background: #e0e7ff; }
+  .wf-card { border: 1px solid var(--border); border-radius: 6px; padding: 5px 7px; font-size: 11px; color: var(--muted); background: #fff; }
+
+  .gate-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 10px; }
+  .gate {
+    display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 7px;
+    border: 1px solid var(--border); font-size: 11px; color: var(--muted); background: #fff;
+  }
+  .gate.done { background: var(--green-bg); color: var(--green); border-color: var(--green-line); }
+  .gate.current { background: var(--primary-soft); color: var(--primary); border-color: var(--primary-line); font-weight: 700; }
+
+  .callout-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .kpi-inline { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--muted); font-size: 11.5px; }
+
+  /* stage horizontal track */
+  .stage-track { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  .stage {
+    display: inline-flex; align-items: center; gap: 3px; font-size: 10px; padding: 2px 6px; border-radius: 5px;
+    border: 1px solid var(--border); background: #fff; color: var(--muted); white-space: nowrap;
+  }
+  .stage.done { background: var(--green-bg); border-color: var(--green-line); color: var(--green); }
+  .stage.current { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 700; }
+
+  .toast {
+    position: fixed; right: 20px; bottom: 20px; z-index: 60; padding: 10px 13px; border-radius: 9px;
+    background: #1d2939; color: #fff; font-size: 12px; box-shadow: 0 8px 20px rgba(16,24,40,.25);
+    opacity: 0; transform: translateY(6px); transition: opacity .18s, transform .18s; pointer-events: none; max-width: 380px;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  @media (max-width: 1200px) {
+    .detail-card { width: 330px; }
+    .grid-3, .grid-dev { grid-template-columns: 260px minmax(0, 1fr); }
+    .grid-3 > :last-child, .grid-dev > :last-child { grid-column: 1 / -1; }
+  }
+  @media (max-width: 980px) {
+    .workspace, .grid-2 { flex-direction: column; }
+    .detail-card { width: 100%; position: static; max-height: none; }
+    .grid-2, .grid-3, .grid-dev { grid-template-columns: 1fr; }
+    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <div class="proto-bar">
+    <b>界面设计稿 · 需求管理</b>
+    <span class="hint">Epic（调研工作台 / 手工输入）→ PRD/UED 与 Feature/Story（文档工作台）→ Multica Issue（研发工作台，工作流可配置）</span>
+    <div class="proto-tabs" role="tablist" aria-label="原型屏幕切换">
+      <button class="proto-tab active" data-screen="mgmt" onclick="setScreen('mgmt')">1 需求管理</button>
+      <button class="proto-tab" data-screen="research" onclick="setScreen('research')">2 调研工作台 · 产出 Epic</button>
+      <button class="proto-tab" data-screen="docs" onclick="setScreen('docs')">3 文档工作台 · PRD/UED → Feature/Story</button>
+      <button class="proto-tab" data-screen="dev" onclick="setScreen('dev')">4 研发工作台 · 创建研发 Issue</button>
+    </div>
+  </div>
+
+  <header class="app-header">
+    <div class="brand"><span class="brand-mark">F</span>FDE 工作台</div>
+    <nav class="wb-switch" aria-label="工作台切换">
+      <button class="wb-btn" id="nav-research" onclick="setScreen('research')">调研工作台</button>
+      <button class="wb-btn" id="nav-docs" onclick="setScreen('docs')">文档工作台</button>
+      <button class="wb-btn" id="nav-dev" onclick="setScreen('dev')">研发工作台</button>
+      <button class="wb-btn active" id="nav-mgmt" onclick="setScreen('mgmt')"><span class="dot"></span>需求管理</button>
+    </nav>
+    <div class="head-right">
+      <span id="ctx-project">工作区：全部项目</span>
+      <span class="avatar">敏</span>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- 1. 需求管理                                                           -->
+  <!-- ===================================================================== -->
+  <section class="screen active" id="screen-mgmt">
+    <div class="design-brief">
+      <b>设计说明</b>
+      <span>以 Epic 为根、Feature/Story 为子、研发 Issue 为叶子，一张台账看全链路。</span>
+      <span>Epic 行可展开；选中任意节点在右侧看链路、来源追溯与研发 Issue 状态。</span>
+      <span class="tradeoff">管理动作下沉到各工作台：新建 Epic 去调研工作台，PRD/UED 去文档工作台，创建研发 Issue 去研发工作台。</span>
+    </div>
+
+    <div class="page">
+      <div class="page-head">
+        <div>
+          <h1>需求管理</h1>
+          <p class="page-sub">Epic 由调研工作台或手工输入产出；文档工作台选择 Epic 进行 PRD/UED 设计并产出 Feature/Story；研发工作台将 Feature/Story 创建为 Multica Issue，进入可配置的工作流。</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn btn-primary" onclick="setScreen('research')">＋ 去调研工作台新建 Epic</button>
+          <button class="btn" onclick="setScreen('docs')">进入文档工作台</button>
+        </div>
+      </div>
+
+      <div class="stats">
+        <div class="stat">
+          <div class="label"><span class="badge badge-epic no-dot">Epic</span> 全部 Epic</div>
+          <div class="value">4</div>
+          <div class="sub">来自调研工作台 2 · 手工输入 2</div>
+        </div>
+        <div class="stat">
+          <div class="label"><span class="badge badge-feature no-dot">Feature/Story</span> 已产出</div>
+          <div class="value">6</div>
+          <div class="sub">待创建研发 Issue 2 条</div>
+        </div>
+        <div class="stat">
+          <div class="label"><span class="badge badge-indigo no-dot">Issue</span> 研发 Issue</div>
+          <div class="value">4</div>
+          <div class="sub">研发中 2 · 已完成 2</div>
+        </div>
+        <div class="stat">
+          <div class="label"><span class="badge badge-red no-dot">阻塞</span> 需关注</div>
+          <div class="value" style="color:#b42318">1</div>
+          <div class="sub">REQ-098 外部权限待审批</div>
+        </div>
+      </div>
+
+      <div class="tabbar" role="tablist" aria-label="按 Epic 阶段筛选">
+        <button class="tab active" data-phase="all" onclick="filterPhase(this)">全部 <span class="count">4</span></button>
+        <button class="tab" data-phase="research" onclick="filterPhase(this)">调研中 <span class="count">1</span></button>
+        <button class="tab" data-phase="docs" onclick="filterPhase(this)">文档设计 <span class="count">1</span></button>
+        <button class="tab" data-phase="dev" onclick="filterPhase(this)">研发中 <span class="count">1</span></button>
+        <button class="tab" data-phase="done" onclick="filterPhase(this)">已交付 <span class="count">1</span></button>
+      </div>
+
+      <div class="filters">
+        <div class="search">
+          <input id="mgmt-search" type="search" placeholder="搜索 Epic / Feature / Story / Issue 编号或标题…" oninput="filterSearch(this.value)">
+        </div>
+        <select class="filter-select" aria-label="项目筛选" onchange="toast('示例：按项目筛选（' + this.value + '）')">
+          <option>全部项目</option>
+          <option>电商中台</option>
+          <option>增长平台</option>
+          <option>财务共享</option>
+        </select>
+        <select class="filter-select" aria-label="来源筛选" onchange="toast('示例：按来源筛选（' + this.value + '）')">
+          <option>全部来源</option>
+          <option>调研工作台</option>
+          <option>手工输入</option>
+          <option>文档工作台</option>
+          <option>研发直接输入</option>
+        </select>
+        <select class="filter-select" aria-label="优先级筛选" onchange="toast('示例：按优先级筛选（' + this.value + '）')">
+          <option>全部优先级</option>
+          <option>必达</option>
+          <option>期望</option>
+          <option>可选</option>
+        </select>
+        <label class="toggle">
+          <input type="checkbox" id="blocked-only" onchange="filterBlocked(this.checked)">
+          <span class="switch"></span>
+          仅看阻塞
+        </label>
+        <span class="spacer"></span>
+        <span class="kpi-inline">共 4 个 Epic · 6 条 Feature/Story</span>
+      </div>
+
+      <div class="workspace">
+        <div class="card table-card">
+          <table aria-label="需求层级台账">
+            <thead>
+              <tr>
+                <th style="width:38px"></th>
+                <th style="min-width:280px">需求 / 层级</th>
+                <th style="min-width:118px">来源</th>
+                <th style="min-width:170px">当前进展</th>
+                <th style="min-width:150px">文档 / 拆分</th>
+                <th style="min-width:160px">研发 Issue</th>
+                <th style="width:96px">更新</th>
+                <th style="width:74px"></th>
+              </tr>
+            </thead>
+            <tbody id="mgmt-tbody">
+
+              <!-- Epic 1 -->
+              <tr class="row-epic selected" data-group="e1" data-epic="e1" data-phase="dev" data-blocked="0" data-detail="e1" onclick="selectDetail('e1')">
+                <td><button class="expander open" aria-label="收起 REQ-101 的子需求" onclick="toggleGroup(event, 'e1', this)">▸</button></td>
+                <td>
+                  <div class="cell-title">
+                    <div class="title-line epic-title"><span class="id-chip">REQ-101</span> 订单导出与批量对账</div>
+                    <div class="sub-line"><span class="badge badge-epic">Epic</span><span>必达</span><span>·</span><span>电商中台</span></div>
+                  </div>
+                </td>
+                <td><div class="sub-line"><span class="badge badge-indigo no-dot">调研工作台</span></div><div class="sub-line" style="margin-top:3px">客户 · MAT-012 / BR-003</div></td>
+                <td>
+                  <div class="flex"><span class="badge badge-indigo">研发中</span></div>
+                  <div class="sub-line" style="margin-top:4px">G4 设计确认已通过 · Feature/Story 3</div>
+                </td>
+                <td>
+                  <div class="flex flex-wrap" style="gap:4px">
+                    <span class="tag">PRD 已确认</span><span class="tag">UED 已确认</span><span class="tag">契约 草稿</span>
+                  </div>
+                </td>
+                <td><div class="flex flex-wrap" style="gap:4px"><span class="issue-chip"><span class="state"></span>MULT-238</span><span class="issue-chip warn"><span class="state"></span>MULT-239</span></div><div class="sub-line" style="margin-top:4px">已创建 2 / 3</div></td>
+                <td><span class="muted" style="font-size:11px">10 分钟前</span></td>
+                <td class="cell-actions"><button class="btn btn-xs" onclick="event.stopPropagation(); setScreen('docs')">文档</button></td>
+              </tr>
+              <!-- children of E1 -->
+              <tr class="row-child" data-group="e1" data-child-of="e1" data-detail="f104" data-phase="dev" onclick="selectDetail('f104')">
+                <td colspan="2">
+                  <div class="cell-title">
+                    <div class="title-line"><span class="id-chip">REQ-104</span> 导出任务异步执行 <span class="badge badge-feature">Feature</span></div>
+                    <div class="sub-line">父 Epic REQ-101 · PRD 已关联 · 验收标准 4 条</div>
+                  </div>
+                </td>
+                <td><span class="badge badge-slate no-dot">文档工作台</span></td>
+                <td><span class="badge badge-indigo">研发中</span> <span class="muted" style="font-size:11px">开发中</span></td>
+                <td><span class="tag">PRD 已确认</span></td>
+                <td colspan="2"><span class="issue-chip"><span class="state"></span>MULT-238 · 开发中</span></td>
+                <td class="cell-actions"><button class="btn btn-xs" onclick="event.stopPropagation(); setScreen('dev')">查看</button></td>
+              </tr>
+              <tr class="row-child" data-group="e1" data-child-of="e1" data-detail="f105" data-phase="dev" onclick="selectDetail('f105')">
+                <td colspan="2">
+                  <div class="cell-title">
+                    <div class="title-line"><span class="id-chip">REQ-105</span> 导出失败自动重试 <span class="badge badge-story">Story</span></div>
+                    <div class="sub-line">父 Epic REQ-101 · PRD 已关联 · 验收标准 2 条</div>
+                  </div>
+                </td>
+                <td><span class="badge badge-slate no-dot">文档工作台</span></td>
+                <td><span class="badge badge-amber">待创建研发 Issue</span></td>
+                <td><span class="tag">PRD 已确认</span></td>
+                <td colspan="2"><span class="issue-chip idle"><span class="state"></span>尚未创建 Multica Issue</span></td>
+                <td class="cell-actions"><button class="btn btn-xs btn-primary" onclick="event.stopPropagation(); setScreen('dev')">创建 Issue</button></td>
+              </tr>
+              <tr class="row-child" data-group="e1" data-child-of="e1" data-detail="f106" data-phase="dev" onclick="selectDetail('f106')">
+                <td colspan="2">
+                  <div class="cell-title">
+                    <div class="title-line"><span class="id-chip">REQ-106</span> 批量对账文件合并 <span class="badge badge-feature">Feature</span></div>
+                    <div class="sub-line">父 Epic REQ-101 · PRD 已关联 · 验收标准 3 条</div>
+                  </div>
+                </td>
+                <td><span class="badge badge-slate no-dot">文档工作台</span></td>
+                <td><span class="badge badge-amber">待创建研发 Issue</span></td>
+                <td><span class="tag">PRD 已确认</span></td>
+                <td colspan="2"><span class="issue-chip idle"><span class="state"></span>尚未创建 Multica Issue</span></td>
+                <td class="cell-actions"><button class="btn btn-xs btn-primary" onclick="event.stopPropagation(); setScreen('dev')">创建 Issue</button></td>
+              </tr>
+
+              <!-- Epic 2 -->
+              <tr class="row-epic" data-group="e2" data-epic="e2" data-phase="docs" data-blocked="1" data-detail="e2" onclick="selectDetail('e2')">
+                <td><button class="expander open" aria-label="收起 REQ-098 的子需求" onclick="toggleGroup(event, 'e2', this)">▸</button></td>
+                <td>
+                  <div class="cell-title">
+                    <div class="title-line epic-title"><span class="id-chip">REQ-098</span> 会员积分互通 <span class="badge badge-red">阻塞</span></div>
+                    <div class="sub-line"><span class="badge badge-epic">Epic</span><span>期望</span><span>·</span><span>增长平台</span></div>
+                  </div>
+                </td>
+                <td><div class="sub-line"><span class="badge badge-slate no-dot">手工输入</span></div><div class="sub-line" style="margin-top:3px">内部 · 创建人 王敏</div></td>
+                <td>
+                  <div class="flex"><span class="badge badge-amber">文档设计</span></div>
+                  <div class="sub-line" style="margin-top:4px">PRD 编辑中 · UED 未开始 · 外部权限待审批</div>
+                </td>
+                <td><div class="flex flex-wrap" style="gap:4px"><span class="tag">PRD 草稿</span><span class="tag">UED 未开始</span></div></td>
+                <td><div class="flex flex-wrap" style="gap:4px"><span class="issue-chip idle"><span class="state"></span>0 / 2 已创建</span></div><div class="sub-line" style="margin-top:4px">Feature/Story 2 待研发</div></td>
+                <td><span class="muted" style="font-size:11px">1 小时前</span></td>
+                <td class="cell-actions"><button class="btn btn-xs" onclick="event.stopPropagation(); setScreen('docs')">文档</button></td>
+              </tr>
+              <tr class="row-child" data-group="e2" data-child-of="e2" data-detail="f112" data-phase="docs" onclick="selectDetail('f112')">
+                <td colspan="2">
+                  <div class="cell-title">
+                    <div class="title-line"><span class="id-chip">REQ-112</span> 会员积分兑换 <span class="badge badge-feature">Feature</span></div>
+                    <div class="sub-line">父 Epic REQ-098 · PRD 编写中</div>
+                  </div>
+                </td>
+                <td><span class="badge badge-slate no-dot">文档工作台</span></td>
+                <td><span class="badge badge-slate">待 PRD/UED 完成</span></td>
+                <td><span class="tag">PRD 草稿</span></td>
+                <td colspan="2"><span class="issue-chip idle"><span class="state"></span>尚未创建 Multica Issue</span></td>
+                <td class="cell-actions"><button class="btn btn-xs" onclick="event.stopPropagation(); setScreen('docs')">继续设计</button></td>
+              </tr>
+              <tr class="row-child" data-group="e2" data-child-of="e2" data-detail="f113" data-phase="docs" onclick="selectDetail('f113')">
+                <td colspan="2">
+                  <div class="cell-title">
+                    <div class="title-line"><span class="id-chip">REQ-113</span> 积分过期提醒 <span class="badge badge-story">Story</span></div>
+                    <div class="sub-line">父 Epic REQ-098 · 等待 UED</div>
+                  </div>
+                </td>
+                <td><span class="badge badge-slate no-dot">文档工作台</span></td>
+                <td><span class="badge badge-slate">待 PRD/UED 完成</span></td>
+                <td><span class="tag">UED 未开始</span></td>
+                <td colspan="2"><span class="issue-chip idle"><span class="state"></span>尚未创建 Multica Issue</span></td>
+                <td class="cell-actions"><button class="btn btn-xs" onclick="event.stopPropagation(); setScreen('docs')">继续设计</button></td>
+              </tr>
+
+              <!-- Epic 3 -->
+              <tr class="row-epic" data-group="e3" data-epic="e3" data-phase="research" data-blocked="0" data-detail="e3" onclick="selectDetail('e3')">
+                <td><button class="expander" aria-label="展开 REQ-091 的子需求" onclick="toggleGroup(event, 'e3', this)">▸</button></td>
+                <td>
+                  <div class="cell-title">
+                    <div class="title-line epic-title"><span class="id-chip">REQ-091</span> 发票抬头自动识别</div>
+                    <div class="sub-line"><span class="badge badge-epic">Epic</span><span>期望</span><span>·</span><span>财务共享</span></div>
+                  </div>
+                </td>
+                <td><div class="sub-line"><span class="badge badge-indigo no-dot">调研工作台</span></div><div class="sub-line" style="margin-top:3px">客户 · MAT-021 / BR-007</div></td>
+                <td>
+                  <div class="flex"><span class="badge badge-green">调研中</span></div>
+                  <div class="sub-line" style="margin-top:4px">候选 Epic · 尚未进入文档工作台</div>
+                </td>
+                <td><div class="flex flex-wrap" style="gap:4px"><span class="tag">PRD 未开始</span><span class="tag">未拆分</span></div></td>
+                <td><span class="issue-chip idle"><span class="state"></span>待产出 Feature/Story</span></td>
+                <td><span class="muted" style="font-size:11px">3 小时前</span></td>
+                <td class="cell-actions"><button class="btn btn-xs" onclick="event.stopPropagation(); setScreen('docs')">去文档</button></td>
+              </tr>
+
+              <!-- Epic 4 -->
+              <tr class="row-epic" data-group="e4" data-epic="e4" data-phase="done" data-blocked="0" data-detail="e4" onclick="selectDetail('e4')">
+                <td><button class="expander" aria-label="展开 REQ-084 的子需求" onclick="toggleGroup(event, 'e4', this)">▸</button></td>
+                <td>
+                  <div class="cell-title">
+                    <div class="title-line epic-title"><span class="id-chip">REQ-084</span> 对账单差异告警</div>
+                    <div class="sub-line"><span class="badge badge-epic">Epic</span><span>可选</span><span>·</span><span>财务共享</span></div>
+                  </div>
+                </td>
+                <td><div class="sub-line"><span class="badge badge-slate no-dot">手工输入</span></div><div class="sub-line" style="margin-top:3px">内部 · 创建人 李哲</div></td>
+                <td>
+                  <div class="flex"><span class="badge badge-green">已交付</span></div>
+                  <div class="sub-line" style="margin-top:4px">2 个 Feature 已完成 · 已归档</div>
+                </td>
+                <td><div class="flex flex-wrap" style="gap:4px"><span class="tag">PRD 已确认</span><span class="tag">UED 已确认</span></div></td>
+                <td><div class="flex flex-wrap" style="gap:4px"><span class="issue-chip done"><span class="state"></span>MULT-210</span><span class="issue-chip done"><span class="state"></span>MULT-211</span></div></td>
+                <td><span class="muted" style="font-size:11px">昨天</span></td>
+                <td class="cell-actions"><button class="btn btn-xs" onclick="event.stopPropagation(); selectDetail('e4')">详情</button></td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="table-foot">
+            <span>共 4 个 Epic · 6 条 Feature/Story · 4 个研发 Issue · 最近同步 2 分钟前</span>
+            <span>研发 Issue 状态由工作流列实时回显</span>
+          </div>
+        </div>
+
+        <!-- detail panel -->
+        <aside class="card detail-card" id="mgmt-detail" aria-label="需求详情"></aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- 2. 调研工作台 · 产出 Epic                                             -->
+  <!-- ===================================================================== -->
+  <section class="screen" id="screen-research">
+    <div class="design-brief">
+      <b>设计说明</b>
+      <span>调研工作台只产出 <b>Epic 级别需求（L0 包需求）</b>：可从素材 / 知识 AI 提炼草稿，也可直接手工输入。</span>
+      <span>来源追溯（素材 / 知识条目 / 外部反馈 / 备注）在 Epic 上登记，后续文档与研发环节继承引用。</span>
+    </div>
+    <div class="page">
+      <div class="page-head">
+        <div>
+          <h1>调研工作台 <span class="muted" style="font-weight:500;font-size:13px">· 需求产出</span></h1>
+          <p class="page-sub">当前项目：电商中台 · 产出 Epic 级别需求，交给文档工作台继续 PRD / UED 设计并拆分 Feature / Story。</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn" onclick="setScreen('mgmt')">查看全部需求</button>
+          <button class="btn btn-primary" onclick="toast('示例：已创建 Epic 草稿，进入需求产出列表')">＋ 新建 Epic 需求</button>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">Epic 需求产出</span>
+            <div class="flex">
+              <span class="tag">共 2 个 Epic</span>
+              <span class="tag">待进入文档 1 · 已有 Feature/Story 1</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="list">
+              <div class="item-card selected" onclick="setScreen('mgmt')">
+                <div class="top">
+                  <div>
+                    <div class="flex flex-wrap" style="margin-bottom:4px"><span class="badge badge-epic">Epic</span><span class="id-chip">REQ-101</span><span class="tag">客户</span></div>
+                    <div class="title">订单导出与批量对账</div>
+                  </div>
+                  <span class="badge badge-indigo">已有 Feature/Story</span>
+                </div>
+                <div class="sub">
+                  <span>MAT-012 访谈纪要</span><span>·</span><span>BR-003 对账规则</span><span>·</span><span>已进入文档工作台</span>
+                </div>
+                <div class="callout-row mt-8">
+                  <button class="btn btn-xs" onclick="event.stopPropagation(); setScreen('docs')">查看 PRD / UED</button>
+                  <button class="btn btn-xs btn-ghost" onclick="event.stopPropagation(); setScreen('mgmt')">在需求管理查看</button>
+                </div>
+              </div>
+
+              <div class="item-card">
+                <div class="top">
+                  <div>
+                    <div class="flex flex-wrap" style="margin-bottom:4px"><span class="badge badge-epic">Epic</span><span class="id-chip">REQ-091</span><span class="tag">客户</span></div>
+                    <div class="title">发票抬头自动识别</div>
+                  </div>
+                  <span class="badge badge-green">调研中</span>
+                </div>
+                <div class="sub">
+                  <span>MAT-021 客服录音</span><span>·</span><span>BR-007 开票规则</span><span>·</span><span>2 条待确认问题</span>
+                </div>
+                <div class="callout-row mt-8">
+                  <button class="btn btn-xs" onclick="event.stopPropagation(); setScreen('docs')">进入文档工作台</button>
+                  <button class="btn btn-xs btn-ghost" onclick="event.stopPropagation(); toast('示例：在调研工作台补充来源追溯')">补充来源追溯</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="note-box mt-12">
+              <b>层级规则</b>：调研工作台只新建 Epic（L0）；Epic 进入文档工作台后才拆出 Feature / Story（L1）；Feature / Story 在研发工作台创建 Multica Issue 进入工作流。
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">新建 Epic 需求</span>
+            <span class="tag">L0 包需求</span>
+          </div>
+          <div class="card-body">
+            <div class="tabbar" style="margin-top:0">
+              <button class="tab active" id="res-tab-manual" onclick="setResearchMode('manual')">手工输入</button>
+              <button class="tab" id="res-tab-ai" onclick="setResearchMode('ai')">AI 从素材 / 知识提炼</button>
+            </div>
+
+            <div id="research-manual" class="mt-12">
+              <div class="form-col">
+                <div class="field">
+                  <label for="res-title">Epic 标题</label>
+                  <input id="res-title" value="订单导出与批量对账" placeholder="例如：订单导出与批量对账">
+                </div>
+                <div class="field-row">
+                  <div class="field">
+                    <label for="res-source">业务来源</label>
+                    <select id="res-source"><option>客户</option><option>内部</option><option>用户反馈</option><option>工单</option><option>其他</option></select>
+                  </div>
+                  <div class="field">
+                    <label for="res-priority">优先级</label>
+                    <select id="res-priority"><option>必达</option><option>期望</option><option>可选</option></select>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="res-desc">需求描述</label>
+                  <textarea id="res-desc" placeholder="背景、目标用户、期望结果；没有结论的字段标「待确认」…">运营每周需要导出上月订单并按对账单批量对账；当前人工导出耗时长，差异需人工筛选。</textarea>
+                </div>
+                <div class="field">
+                  <label>来源追溯</label>
+                  <div class="chips" style="margin-bottom:6px">
+                    <span class="tag">素材 MAT-012 访谈纪要</span>
+                    <span class="tag">知识条目 BR-003 对账规则</span>
+                    <button class="chip-add" onclick="toast('示例：选择素材 / 知识条目')">＋ 添加素材</button>
+                  </div>
+                  <div class="field-row">
+                    <input placeholder="外部反馈（可选）">
+                    <input placeholder="备注（可选）">
+                  </div>
+                  <div class="hint">来源追溯写入需求正文「## 来源追溯」，需求管理、文档工作台与研发工作台都可回看。</div>
+                </div>
+                <div class="note-box indigo">
+                  创建后记录为「需求层级 = L0 包需求（Epic）」，出现在需求管理的「调研中」页签；进入文档工作台后开始 PRD / UED 设计与 Feature / Story 拆分。
+                </div>
+                <div class="flex between">
+                  <span class="muted" style="font-size:11px">目标版本：v2.4（可选）</span>
+                  <div class="flex">
+                    <button class="btn" onclick="setScreen('mgmt')">取消</button>
+                    <button class="btn btn-primary" onclick="toast('示例：已创建 Epic REQ-101，可前往文档工作台')">创建 Epic 需求</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div id="research-ai" class="mt-12" style="display:none">
+              <div class="field">
+                <label for="res-ai-input">输入原始描述或选择素材</label>
+                <textarea id="res-ai-input" placeholder="描述你了解到的情况，或引用已登记素材 / 知识条目，AI 会整理成 Epic 草稿（缺失字段标「待确认」）…">客户反馈每周导出订单后再用 Excel 对账，经常漏单；想自动对账并列出差异。</textarea>
+              </div>
+              <div class="chips mt-8">
+                <span class="tag">引用素材 MAT-012</span>
+                <span class="tag">引用知识 BR-003</span>
+                <button class="chip-add" onclick="toast('示例：选择素材 / 知识条目')">＋ 引用</button>
+              </div>
+              <div class="note-box mt-10">
+                AI 草稿只作为 Epic 建议：标题、范围、验收要点与追溯来源会填入左侧表单，**保存前需要人工确认**；缺失字段保留「待确认」。
+              </div>
+              <div class="flex between mt-10">
+                <span class="muted" style="font-size:11px">不会自动创建需求</span>
+                <button class="btn btn-primary" onclick="toast('示例：已生成 Epic 草稿，请确认后创建')">生成 Epic 草稿</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- 3. 文档工作台 · PRD/UED → Feature/Story                               -->
+  <!-- ===================================================================== -->
+  <section class="screen" id="screen-docs">
+    <div class="design-brief">
+      <b>设计说明</b>
+      <span>文档工作台左侧只列 <b>Epic</b>；选中 Epic 后在中间做 PRD / UED 设计，右侧产出并确认 <b>Feature / Story</b>（L1）。</span>
+      <span>Feature / Story 是研发工作台的输入：可单条「推送研发」或整单确认后进入研发待办。</span>
+      <span class="tradeoff">PRD / UED 是 Epic 级设计文档；Feature / Story 继承 Epic 范围与质量属性，各自携带验收标准与 PRD 引用。</span>
+    </div>
+    <div class="page">
+      <div class="page-head">
+        <div>
+          <h1>文档工作台 <span class="muted" style="font-weight:500;font-size:13px">· 选择 Epic 做 PRD/UED，产出 Feature/Story</span></h1>
+          <p class="page-sub">当前项目：电商中台 · 先选 Epic，再进行范围确认（G2）、PRD（G3）、UED（G4）与契约（G5）；分析完成后在右侧拆分 Feature / Story。</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn" onclick="setScreen('mgmt')">查看全部需求</button>
+          <button class="btn" onclick="setScreen('research')">去调研工作台新建 Epic</button>
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <!-- Epic selector -->
+        <div class="card">
+          <div class="card-head"><span class="card-title">选择 Epic</span><span class="tag">3 个</span></div>
+          <div class="card-body">
+            <div class="search" style="max-width:none;margin-bottom:9px"><input placeholder="搜索 Epic 编号或标题…"></div>
+            <div class="list">
+              <div class="item-card selected">
+                <div class="top">
+                  <div>
+                    <div class="flex flex-wrap" style="margin-bottom:3px"><span class="badge badge-epic">Epic</span><span class="id-chip">REQ-101</span></div>
+                    <div class="title">订单导出与批量对账</div>
+                  </div>
+                </div>
+                <div class="sub">
+                  <span class="tag">PRD 已确认</span><span class="tag">UED 已确认</span><span class="tag">3 个 Feature/Story</span>
+                </div>
+              </div>
+              <div class="item-card" onclick="toast('示例：切换到 REQ-098 会员积分互通')">
+                <div class="top">
+                  <div>
+                    <div class="flex flex-wrap" style="margin-bottom:3px"><span class="badge badge-epic">Epic</span><span class="id-chip">REQ-098</span><span class="badge badge-red">阻塞</span></div>
+                    <div class="title">会员积分互通</div>
+                  </div>
+                </div>
+                <div class="sub">
+                  <span class="tag">PRD 草稿</span><span class="tag">UED 未开始</span><span class="tag">2 个 Feature/Story</span>
+                </div>
+              </div>
+              <div class="item-card" onclick="toast('示例：切换到 REQ-091 发票抬头自动识别')">
+                <div class="top">
+                  <div>
+                    <div class="flex flex-wrap" style="margin-bottom:3px"><span class="badge badge-epic">Epic</span><span class="id-chip">REQ-091</span></div>
+                    <div class="title">发票抬头自动识别</div>
+                  </div>
+                </div>
+                <div class="sub"><span class="tag">待开始</span><span class="tag">未拆分</span></div>
+              </div>
+            </div>
+            <div class="note-box mt-12">只展示 Epic 级别需求；Feature / Story 在选中 Epic 后的右侧产出区管理。</div>
+          </div>
+        </div>
+
+        <!-- Docs workspace -->
+        <div class="card">
+          <div class="card-head">
+            <div class="flex flex-wrap">
+              <span class="id-chip">REQ-101</span><span class="card-title">订单导出与批量对账</span>
+              <span class="badge badge-epic">Epic</span>
+            </div>
+            <div class="flex">
+              <span class="tag">目标版本 v2.4</span>
+              <span class="tag">客户</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="flex between flex-wrap">
+              <div class="flex">
+                <button class="btn btn-xs btn-primary">PRD</button>
+                <button class="btn btn-xs">UED</button>
+                <button class="btn btn-xs">契约</button>
+              </div>
+              <div class="flex">
+                <button class="btn btn-xs" onclick="toast('示例：AI 生成 PRD 草稿')">AI 起草 PRD</button>
+                <button class="btn btn-xs" onclick="toast('示例：AI 生成 UED 草稿')">AI 起草 UED</button>
+              </div>
+            </div>
+
+            <div class="gate-row">
+              <span class="gate done">✓ G2 范围确认</span>
+              <span class="gate done">✓ G3 PRD 确认</span>
+              <span class="gate done">✓ G4 设计确认</span>
+              <span class="gate current">G5 契约确认 · 待处理</span>
+            </div>
+
+            <div class="doc-preview mt-12">
+              <div class="doc-top">
+                <div class="flex"><span class="tag tag-mono">PRD</span><b>订单导出与批量对账 PRD</b><span class="tag">v3 · 已确认</span></div>
+                <div class="flex"><button class="linkbtn" onclick="toast('示例：打开 PRD 文档')">打开文档</button><button class="linkbtn" onclick="toast('示例：查看版本历史')">历史</button></div>
+              </div>
+              <div class="doc-body">
+                <h4>一、目标</h4>
+                <p>运营可按筛选条件批量导出订单，并自动生成对账结果、标出差异单，替代人工 Excel 核对。</p>
+                <h5>二、范围</h5>
+                <p>In scope：异步导出任务、失败重试、对账文件合并、差异清单。<br>Out of scope：跨币种汇率换算。</p>
+                <h5>三、需求条目（将作为 Feature / Story 拆分依据）</h5>
+                <ul class="bullet-list" style="margin-top:4px">
+                  <li><b>REQ-101-01</b> 大数据量导出以异步任务执行，可查看进度</li>
+                  <li><b>REQ-101-02</b> 导出失败自动重试并通知发起人</li>
+                  <li><b>REQ-101-03</b> 多批对账文件合并输出与差异汇总</li>
+                </ul>
+                <h5>四、验收标准</h5>
+                <ul class="bullet-list" style="margin-top:4px">
+                  <li>10 万行订单导出在 3 分钟内完成并生成可下载文件</li>
+                  <li>失败任务自动重试 2 次，仍失败时消息中心可见</li>
+                </ul>
+              </div>
+            </div>
+
+            <div class="doc-preview mt-12">
+              <div class="doc-top">
+                <div class="flex"><span class="tag tag-mono">UED</span><b>UED 交互稿 · 导出中心</b><span class="tag">v2 · 已确认</span></div>
+                <div class="flex"><button class="linkbtn" onclick="toast('示例：打开 UED 文档')">打开文档</button></div>
+              </div>
+              <div class="doc-body">
+                <div class="wireframe-grid">
+                  <div class="wire-frame">
+                    <div class="wf-title">桌面 · 导出任务列表</div>
+                    <div class="wf-box short"></div>
+                    <div class="wf-box"></div>
+                    <div class="wf-box" style="width:78%"></div>
+                    <div class="wf-box primary" style="width:42%"></div>
+                  </div>
+                  <div class="wire-frame">
+                    <div class="wf-title">空 / 失败 / 加载状态</div>
+                    <div class="wf-card" style="margin-bottom:5px">加载中：任务进度条 62%</div>
+                    <div class="wf-card" style="margin-bottom:5px">失败：重试按钮 + 失败原因</div>
+                    <div class="wf-card">空态：暂无导出任务</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="note-box mt-12">
+              选择 Epic 后进入 PRD / UED 设计；G3 / G4 确认后在右侧产出 Feature / Story。UED 交互稿按 Epic 汇总，Feature / Story 在拆分时引用对应 REQ 条目。
+            </div>
+          </div>
+        </div>
+
+        <!-- Feature/Story output -->
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">Feature / Story 产出</span>
+            <span class="tag">3 条</span>
+          </div>
+          <div class="card-body">
+            <div class="flex between" style="margin-bottom:8px">
+              <span class="muted" style="font-size:11.5px">来源：PRD / UED 拆分 · 继承 Epic 范围</span>
+              <button class="btn btn-xs" onclick="toast('示例：AI 从 PRD 拆分建议 1 个新 Story')">＋ 新建</button>
+            </div>
+            <div class="split-rows">
+              <div class="split-row">
+                <div class="top"><span class="badge badge-feature">Feature</span><span class="id-chip">REQ-104</span><span class="badge badge-indigo">已进研发</span></div>
+                <div class="title">导出任务异步执行</div>
+                <div class="sub" style="margin-top:3px;color:var(--muted);font-size:11px">REQ-101-01 · 验收标准 4 条 · 已关联 MULT-238</div>
+                <div class="bottom"><span>取自 PRD v3</span><button class="btn btn-xs" onclick="setScreen('dev')">查看研发 Issue</button></div>
+              </div>
+              <div class="split-row">
+                <div class="top"><span class="badge badge-story">Story</span><span class="id-chip">REQ-105</span><span class="badge badge-amber">待推送研发</span></div>
+                <div class="title">导出失败自动重试</div>
+                <div class="sub" style="margin-top:3px;color:var(--muted);font-size:11px">REQ-101-02 · 验收标准 2 条</div>
+                <div class="bottom"><span>已确认拆分</span><button class="btn btn-xs btn-primary" onclick="setScreen('dev')">推送研发</button></div>
+              </div>
+              <div class="split-row">
+                <div class="top"><span class="badge badge-feature">Feature</span><span class="id-chip">REQ-106</span><span class="badge badge-amber">待推送研发</span></div>
+                <div class="title">批量对账文件合并</div>
+                <div class="sub" style="margin-top:3px;color:var(--muted);font-size:11px">REQ-101-03 · 验收标准 3 条</div>
+                <div class="bottom"><span>已确认拆分</span><button class="btn btn-xs btn-primary" onclick="setScreen('dev')">推送研发</button></div>
+              </div>
+            </div>
+
+            <div class="note-box indigo mt-12">
+              <b>AI 拆分建议</b><br>
+              从 PRD「三、需求条目」识别到 3 条可独立交付的 Feature / Story，已标出验收标准与来源条目；请人工确认后再创建。
+              <div class="flex mt-8"><button class="btn btn-xs btn-primary" onclick="toast('示例：已采纳拆分建议并创建 Feature / Story')">采纳并创建</button><button class="btn btn-xs" onclick="toast('示例：编辑拆分建议')">编辑</button></div>
+            </div>
+
+            <div class="note-box mt-10">
+              <b>推送规则</b>：Feature / Story 推到研发后进入研发工作台的「Feature / Story 待研发」；是否创建 Multica Issue 由研发工作台决定，一个 Feature / Story 可关联多个研发 Issue。
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- 4. 研发工作台 · Feature/Story → 创建 Multica Issue                    -->
+  <!-- ===================================================================== -->
+  <section class="screen" id="screen-dev">
+    <div class="design-brief">
+      <b>设计说明</b>
+      <span>研发工作台的输入是 <b>Feature / Story</b>（不再直接消费 Epic）；从 Feature / Story 创建 Multica Issue，进入可配置工作流。</span>
+      <span>创建时选择目标项目（项目绑定工作流，可在工作流设置中调整）+ 初始阶段（工作流首列）；Issue 进度回显到 Feature / Story 与需求管理。</span>
+    </div>
+    <div class="page">
+      <div class="page-head">
+        <div>
+          <h1>研发工作台 <span class="muted" style="font-weight:500;font-size:13px">· Feature / Story → 研发 Issue</span></h1>
+          <p class="page-sub">当前项目：电商中台 · Feature / Story 来自文档工作台；创建 Multica Issue 后按所选项目绑定的工作流推进（示例：线性研发流水线）。</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn" onclick="setScreen('mgmt')">查看全部需求</button>
+          <button class="btn" onclick="setScreen('docs')">去文档工作台</button>
+        </div>
+      </div>
+
+      <div class="grid-dev">
+        <!-- Feature / Story list -->
+        <div class="card">
+          <div class="card-head">
+            <span class="card-title">Feature / Story</span>
+            <span class="tag">5 条</span>
+          </div>
+          <div class="card-body">
+            <div class="search" style="max-width:none;margin-bottom:9px"><input placeholder="搜索 Feature / Story 或父 Epic…"></div>
+            <div class="flex" style="margin-bottom:9px">
+              <button class="btn btn-xs btn-primary">待创建 Issue · 2</button>
+              <button class="btn btn-xs">已关联 Issue · 3</button>
+            </div>
+            <div class="list" id="dev-feature-list">
+              <div class="item-card selected" data-feature="f105" onclick="selectFeature('f105', this)">
+                <div class="top">
+                  <div>
+                    <div class="flex flex-wrap" style="margin-bottom:3px"><span class="badge badge-story">Story</span><span class="id-chip">REQ-105</span></div>
+                    <div class="title">导出失败自动重试</div>
+                  </div>
+                  <span class="badge badge-amber">未创建 Issue</span>
+                </div>
+                <div class="sub"><span>父 Epic REQ-101</span><span>·</span><span>PRD 已关联</span><span>·</span><span>电商中台</span></div>
+              </div>
+              <div class="item-card" data-feature="f104" onclick="selectFeature('f104', this)">
+                <div class="top">
+                  <div>
+                    <div class="flex flex-wrap" style="margin-bottom:3px"><span class="badge badge-feature">Feature</span><span class="id-chip">REQ-104</span></div>
+                    <div class="title">导出任务异步执行</div>
+                  </div>
+                  <span class="badge badge-indigo">研发中</span>
+                </div>
+                <div class="sub"><span>父 Epic REQ-101</span><span>·</span><span>MULT-238</span></div>
+              </div>
+              <div class="item-card" data-feature="f106" onclick="selectFeature('f106', this)">
+                <div class="top">
+                  <div>
+                    <div class="flex flex-wrap" style="margin-bottom:3px"><span class="badge badge-feature">Feature</span><span class="id-chip">REQ-106</span></div>
+                    <div class="title">批量对账文件合并</div>
+                  </div>
+                  <span class="badge badge-amber">未创建 Issue</span>
+                </div>
+                <div class="sub"><span>父 Epic REQ-101</span><span>·</span><span>PRD 已关联</span></div>
+              </div>
+              <div class="item-card" data-feature="f112" onclick="selectFeature('f112', this)">
+                <div class="top">
+                  <div>
+                    <div class="flex flex-wrap" style="margin-bottom:3px"><span class="badge badge-feature">Feature</span><span class="id-chip">REQ-112</span></div>
+                    <div class="title">会员积分兑换</div>
+                  </div>
+                  <span class="badge badge-slate">待 PRD 完成</span>
+                </div>
+                <div class="sub"><span>父 Epic REQ-098</span><span>·</span><span>文档设计中</span></div>
+              </div>
+              <div class="item-card" data-feature="f113" onclick="selectFeature('f113', this)">
+                <div class="top">
+                  <div>
+                    <div class="flex flex-wrap" style="margin-bottom:3px"><span class="badge badge-story">Story</span><span class="id-chip">REQ-113</span></div>
+                    <div class="title">积分过期提醒</div>
+                  </div>
+                  <span class="badge badge-slate">待 UED 完成</span>
+                </div>
+                <div class="sub"><span>父 Epic REQ-098</span><span>·</span><span>文档设计中</span></div>
+              </div>
+            </div>
+            <div class="note-box mt-12">只列出 Feature / Story 级别的需求；Epic 不能直接创建研发 Issue。</div>
+          </div>
+        </div>
+
+        <!-- Create form / detail -->
+        <div class="card" id="dev-center">
+          <!-- filled by JS -->
+        </div>
+
+        <!-- Pipeline status -->
+        <div class="card" id="dev-right">
+          <!-- filled by JS -->
+        </div>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  /* ---------------- screen switching ---------------- */
+  const SCREENS = ["mgmt", "research", "docs", "dev"];
+  function setScreen(id) {
+    SCREENS.forEach((s) => {
+      document.getElementById("screen-" + s).classList.toggle("active", s === id);
+    });
+    ["mgmt", "research", "docs", "dev"].forEach((s) => {
+      const nav = document.getElementById("nav-" + s);
+      if (nav) nav.classList.toggle("active", s === id);
+    });
+    document.querySelectorAll(".proto-tab").forEach((tab) => {
+      tab.classList.toggle("active", tab.dataset.screen === id);
+    });
+    document.getElementById("ctx-project").textContent =
+      id === "mgmt" ? "工作区：全部项目" : "项目：电商中台";
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+
+  function toast(message) {
+    const el = document.getElementById("toast");
+    el.textContent = message;
+    el.classList.add("show");
+    window.clearTimeout(window.__toastTimer);
+    window.__toastTimer = window.setTimeout(() => el.classList.remove("show"), 2200);
+  }
+
+  /* ---------------- 1. management hierarchy ---------------- */
+  const DETAILS = {
+    e1: {
+      chips: '<span class="badge badge-epic">Epic</span><span class="badge badge-indigo">研发中</span><span class="badge badge-green no-dot">PRD / UED 已确认</span>',
+      id: "REQ-101", title: "订单导出与批量对账",
+      meta: "电商中台 · 必达 · 客户 · 来源：调研工作台 · 更新于 10 分钟前",
+      actions: '<button class="btn btn-xs btn-primary" onclick="setScreen(\'docs\')">进入文档工作台</button><button class="btn btn-xs" onclick="setScreen(\'dev\')">进入研发工作台</button>',
+      body: `
+        <div class="d-section">
+          <div class="d-title">链路 <span class="aside">Epic → 文档 → Feature/Story → Issue</span></div>
+          <div class="chain">
+            <div class="chain-step done">
+              <span class="step-mark">1</span>
+              <div class="step-body">
+                <div class="name">Epic <span class="badge badge-green">已完成</span></div>
+                <div class="where">调研工作台产出 · 已登记来源追溯与 NFR 六项</div>
+              </div>
+            </div>
+            <div class="chain-step done">
+              <span class="step-mark">2</span>
+              <div class="step-body">
+                <div class="name">PRD / UED <span class="badge badge-green">G4 已通过</span></div>
+                <div class="where">PRD v3 已确认 · UED v2 已确认 · G5 契约待确认</div>
+                <div class="chain-list">
+                  <div class="mini-row"><span class="left"><span class="tag tag-mono">PRD</span><span class="name">订单导出与批量对账 PRD</span></span><button class="linkbtn" onclick="toast('示例：打开 PRD')">打开</button></div>
+                  <div class="mini-row"><span class="left"><span class="tag tag-mono">UED</span><span class="name">UED 交互稿 · 导出中心</span></span><button class="linkbtn" onclick="toast('示例：打开 UED')">打开</button></div>
+                </div>
+              </div>
+            </div>
+            <div class="chain-step done">
+              <span class="step-mark">3</span>
+              <div class="step-body">
+                <div class="name">Feature / Story <span class="badge badge-slate">3 条已产出</span></div>
+                <div class="where">文档工作台从 PRD 拆分，已确认拆分清单</div>
+                <div class="chain-list">
+                  <div class="mini-row"><span class="left"><span class="badge badge-feature">Feature</span><span class="name">REQ-104 导出任务异步执行</span></span><span class="tag">已进研发</span></div>
+                  <div class="mini-row"><span class="left"><span class="badge badge-story">Story</span><span class="name">REQ-105 导出失败自动重试</span></span><span class="tag">待创建 Issue</span></div>
+                  <div class="mini-row"><span class="left"><span class="badge badge-feature">Feature</span><span class="name">REQ-106 批量对账文件合并</span></span><span class="tag">待创建 Issue</span></div>
+                </div>
+              </div>
+            </div>
+            <div class="chain-step active">
+              <span class="step-mark">4</span>
+              <div class="step-body">
+                <div class="name">研发 Issue <span class="badge badge-indigo">2 / 3 已创建</span></div>
+                <div class="where">研发工作台创建，按项目绑定工作流推进</div>
+                <div class="chain-list">
+                  <div class="mini-row"><span class="left"><span class="issue-chip"><span class="state"></span>MULT-238</span><span class="name">导出任务异步执行 · 开发中</span></span><button class="linkbtn" onclick="setScreen('dev')">查看</button></div>
+                  <div class="mini-row"><span class="left"><span class="issue-chip warn"><span class="state"></span>MULT-239</span><span class="name">批量对账文件合并 · 方案确认</span></span><button class="linkbtn" onclick="setScreen('dev')">查看</button></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="d-section">
+          <div class="d-title">来源追溯</div>
+          <dl class="kv">
+            <dt>业务来源</dt><dd>客户</dd>
+            <dt>素材</dt><dd><button class="linkbtn" onclick="toast('示例：回到调研工作台定位 MAT-012')">MAT-012 访谈纪要</button></dd>
+            <dt>知识条目</dt><dd><button class="linkbtn" onclick="toast('示例：回到调研工作台定位 BR-003')">BR-003 对账规则</button></dd>
+            <dt>外部反馈</dt><dd>运营每周一汇总上月订单，人工核对耗时约 2 小时</dd>
+            <dt>备注</dt><dd>目标版本 v2.4</dd>
+          </dl>
+        </div>
+        <div class="d-section">
+          <div class="d-title">最近动态</div>
+          <div class="timeline">
+            <div class="tl-item"><span class="tl-dot"></span><div><div class="who">FlowDeveloper 更新了 MULT-238：进入「开发中」</div><div class="when">10 分钟前</div></div></div>
+            <div class="tl-item"><span class="tl-dot"></span><div><div class="who">文档工作台确认拆分清单，产出 3 个 Feature / Story</div><div class="when">1 小时前</div></div></div>
+            <div class="tl-item"><span class="tl-dot"></span><div><div class="who">G4 设计确认通过：UED v2 已确认</div><div class="when">3 小时前</div></div></div>
+          </div>
+        </div>`
+    },
+    e2: {
+      chips: '<span class="badge badge-epic">Epic</span><span class="badge badge-amber">文档设计</span><span class="badge badge-red">阻塞</span>',
+      id: "REQ-098", title: "会员积分互通",
+      meta: "增长平台 · 期望 · 内部 · 来源：手工输入 · 更新于 1 小时前",
+      actions: '<button class="btn btn-xs btn-primary" onclick="setScreen(\'docs\')">进入文档工作台</button>',
+      body: `
+        <div class="d-section">
+          <div class="note-box warn"><b>阻塞原因</b>：外部支付通道会员权益接口权限待审批，PRD 范围与积分互通边界已暂冻结；审批通过后继续 UED 设计。</div>
+        </div>
+        <div class="d-section">
+          <div class="d-title">链路</div>
+          <div class="chain">
+            <div class="chain-step done">
+              <span class="step-mark">1</span>
+              <div class="step-body"><div class="name">Epic <span class="badge badge-green">已创建</span></div><div class="where">手工输入（L0 包需求）· 创建人 王敏</div></div>
+            </div>
+            <div class="chain-step active">
+              <span class="step-mark">2</span>
+              <div class="step-body"><div class="name">PRD / UED <span class="badge badge-amber">设计中</span></div><div class="where">PRD 草稿编辑中 · UED 未开始 · 卡在外部权限</div></div>
+            </div>
+            <div class="chain-step pending">
+              <span class="step-mark">3</span>
+              <div class="step-body"><div class="name">Feature / Story <span class="tag">2 条待完善</span></div><div class="where">REQ-112 会员积分兑换 · REQ-113 积分过期提醒</div></div>
+            </div>
+            <div class="chain-step pending">
+              <span class="step-mark">4</span>
+              <div class="step-body"><div class="name">研发 Issue</div><div class="where">尚未创建（等待 PRD / UED 完成）</div></div>
+            </div>
+          </div>
+        </div>
+        <div class="d-section">
+          <div class="d-title">来源追溯</div>
+          <dl class="kv">
+            <dt>业务来源</dt><dd>内部</dd>
+            <dt>创建方式</dt><dd>手工输入（调研工作台）</dd>
+            <dt>备注</dt><dd>由增长平台运营在评审会上提出</dd>
+          </dl>
+        </div>`
+    },
+    e3: {
+      chips: '<span class="badge badge-epic">Epic</span><span class="badge badge-green">调研中</span>',
+      id: "REQ-091", title: "发票抬头自动识别",
+      meta: "财务共享 · 期望 · 客户 · 来源：调研工作台 · 更新于 3 小时前",
+      actions: '<button class="btn btn-xs btn-primary" onclick="setScreen(\'docs\')">进入文档工作台</button><button class="btn btn-xs" onclick="setScreen(\'research\')">回到调研工作台</button>',
+      body: `
+        <div class="d-section">
+          <div class="d-title">链路</div>
+          <div class="chain">
+            <div class="chain-step active">
+              <span class="step-mark">1</span>
+              <div class="step-body"><div class="name">Epic <span class="badge badge-green">调研中</span></div><div class="where">调研工作台产出候选 Epic，来源追溯已登记</div></div>
+            </div>
+            <div class="chain-step pending">
+              <span class="step-mark">2</span>
+              <div class="step-body"><div class="name">PRD / UED</div><div class="where">尚未进入文档工作台</div><div class="mini-row" style="margin-top:6px"><span class="left"><span class="name">选择该 Epic 开始 PRD / UED 设计</span></span><button class="linkbtn" onclick="setScreen('docs')">去文档工作台</button></div></div>
+            </div>
+            <div class="chain-step pending">
+              <span class="step-mark">3</span>
+              <div class="step-body"><div class="name">Feature / Story</div><div class="where">PRD / UED 完成后拆分产出</div></div>
+            </div>
+            <div class="chain-step pending">
+              <span class="step-mark">4</span>
+              <div class="step-body"><div class="name">研发 Issue</div><div class="where">Feature / Story 确认后在研发工作台创建</div></div>
+            </div>
+          </div>
+        </div>
+        <div class="d-section">
+          <div class="d-title">来源追溯</div>
+          <dl class="kv">
+            <dt>业务来源</dt><dd>客户</dd>
+            <dt>素材</dt><dd>MAT-021 客服录音</dd>
+            <dt>知识条目</dt><dd>BR-007 开票规则</dd>
+            <dt>备注</dt><dd>2 条待确认问题（见需求正文「开放问题」）</dd>
+          </dl>
+        </div>`
+    },
+    e4: {
+      chips: '<span class="badge badge-epic">Epic</span><span class="badge badge-green">已交付</span><span class="badge badge-slate no-dot">已归档</span>',
+      id: "REQ-084", title: "对账单差异告警",
+      meta: "财务共享 · 可选 · 内部 · 来源：手工输入 · 更新于 昨天",
+      actions: '<button class="btn btn-xs" onclick="toast(\'示例：打开归档文档\')">查看归档文档</button>',
+      body: `
+        <div class="d-section">
+          <div class="d-title">链路</div>
+          <div class="chain">
+            <div class="chain-step done"><span class="step-mark">1</span><div class="step-body"><div class="name">Epic <span class="badge badge-green">已完成</span></div><div class="where">手工输入 · 2026-12-18</div></div></div>
+            <div class="chain-step done"><span class="step-mark">2</span><div class="step-body"><div class="name">PRD / UED <span class="badge badge-green">已确认</span></div><div class="where">PRD v2 · UED v1</div></div></div>
+            <div class="chain-step done"><span class="step-mark">3</span><div class="step-body"><div class="name">Feature / Story <span class="badge badge-slate">2 条</span></div><div class="where">差异规则配置 · 告警通知</div></div></div>
+            <div class="chain-step done"><span class="step-mark">4</span><div class="step-body"><div class="name">研发 Issue <span class="badge badge-green">2 / 2 已完成</span></div><div class="where">MULT-210 · MULT-211（线性研发流水线 · 已完成）</div></div></div>
+          </div>
+        </div>
+        <div class="d-section">
+          <div class="d-title">最近动态</div>
+          <div class="timeline">
+            <div class="tl-item"><span class="tl-dot"></span><div><div class="who">MULT-210 / MULT-211 已完成并合并</div><div class="when">昨天 16:20</div></div></div>
+            <div class="tl-item"><span class="tl-dot"></span><div><div class="who">需求归档：双签完成</div><div class="when">昨天 17:05</div></div></div>
+          </div>
+        </div>`
+    },
+    f104: {
+      chips: '<span class="badge badge-feature">Feature</span><span class="badge badge-indigo">研发中</span>',
+      id: "REQ-104", title: "导出任务异步执行",
+      meta: "父 Epic REQ-101 订单导出与批量对账 · 来源：文档工作台 · 电商中台",
+      actions: '<button class="btn btn-xs btn-primary" onclick="setScreen(\'dev\')">查看研发 Issue</button><button class="btn btn-xs" onclick="setScreen(\'docs\')">回到文档工作台</button>',
+      body: `
+        <div class="d-section">
+          <div class="d-title">研发 Issue <span class="aside">1 个</span></div>
+          <div class="pipeline">
+            <div class="mini-row"><span class="left"><span class="issue-chip"><span class="state"></span>MULT-238</span><span class="name">导出任务异步执行</span></span><span class="tag">开发中</span></div>
+          </div>
+          <div class="note-box mt-8">工作流：<b>线性研发流水线</b>（项目：电商中台）<br>当前阶段：开发中 · FlowDeveloper 执行中</div>
+        </div>
+        <div class="d-section">
+          <div class="d-title">来源与联调</div>
+          <dl class="kv">
+            <dt>父 Epic</dt><dd>REQ-101 订单导出与批量对账</dd>
+            <dt>PRD 条目</dt><dd>REQ-101-01 大数据量导出以异步任务执行</dd>
+            <dt>验收标准</dt><dd>4 条（PRD 已确认）</dd>
+            <dt>UED</dt><dd>桌面 · 导出任务列表（已确认）</dd>
+          </dl>
+        </div>
+        <div class="d-section">
+          <div class="d-title">里程碑 <span class="aside">线性研发流水线</span></div>
+          <div class="phase-track">
+            <span class="phase done">方案设计 ✓</span><span class="phase done">方案确认 ✓</span><span class="phase current">开发中</span><span class="phase">AI 代码自审</span><span class="phase">业务验证</span><span class="phase">人工验收</span><span class="phase">待合并</span>
+          </div>
+        </div>`
+    },
+    f105: {
+      chips: '<span class="badge badge-story">Story</span><span class="badge badge-amber">待创建研发 Issue</span>',
+      id: "REQ-105", title: "导出失败自动重试",
+      meta: "父 Epic REQ-101 订单导出与批量对账 · 来源：文档工作台 · 电商中台",
+      actions: '<button class="btn btn-xs btn-primary" onclick="setScreen(\'dev\')">创建研发 Issue</button><button class="btn btn-xs" onclick="setScreen(\'docs\')">回到文档工作台</button>',
+      body: `
+        <div class="d-section">
+          <div class="d-title">研发 Issue <span class="aside">尚未创建</span></div>
+          <div class="note-box warn">该 Story 已确认拆分并完成 PRD / UED，但还没有关联的 Multica Issue。</div>
+          <div class="flex mt-8"><button class="btn btn-xs btn-primary" onclick="setScreen('dev')">前往研发工作台创建 Issue</button></div>
+        </div>
+        <div class="d-section">
+          <div class="d-title">来源与验收</div>
+          <dl class="kv">
+            <dt>父 Epic</dt><dd>REQ-101 订单导出与批量对账</dd>
+            <dt>PRD 条目</dt><dd>REQ-101-02 导出失败自动重试并通知发起人</dd>
+            <dt>验收标准</dt><dd>2 条（失败重试 2 次、消息中心可见）</dd>
+            <dt>质量属性</dt><dd>可靠性、易用性</dd>
+          </dl>
+        </div>
+        <div class="d-section">
+          <div class="d-title">下一步</div>
+          <div class="chain">
+            <div class="chain-step active"><span class="step-mark">→</span><div class="step-body"><div class="name">在研发工作台创建 Multica Issue</div><div class="where">选择目标项目与工作流首列（如：线性研发流水线 · 待办）</div></div></div>
+          </div>
+        </div>`
+    },
+    f106: {
+      chips: '<span class="badge badge-feature">Feature</span><span class="badge badge-amber">待创建研发 Issue</span>',
+      id: "REQ-106", title: "批量对账文件合并",
+      meta: "父 Epic REQ-101 订单导出与批量对账 · 来源：文档工作台 · 电商中台",
+      actions: '<button class="btn btn-xs btn-primary" onclick="setScreen(\'dev\')">创建研发 Issue</button>',
+      body: `
+        <div class="d-section">
+          <div class="d-title">研发 Issue <span class="aside">尚未创建</span></div>
+          <div class="note-box warn">该 Feature 等待在研发工作台创建 Multica Issue 进入工作流。</div>
+        </div>
+        <div class="d-section">
+          <div class="d-title">来源与验收</div>
+          <dl class="kv">
+            <dt>父 Epic</dt><dd>REQ-101 订单导出与批量对账</dd>
+            <dt>PRD 条目</dt><dd>REQ-101-03 多批对账文件合并输出与差异汇总</dd>
+            <dt>验收标准</dt><dd>3 条（PRD 已确认）</dd>
+          </dl>
+        </div>`
+    },
+    f112: {
+      chips: '<span class="badge badge-feature">Feature</span><span class="badge badge-slate">待 PRD/UED 完成</span>',
+      id: "REQ-112", title: "会员积分兑换",
+      meta: "父 Epic REQ-098 会员积分互通 · 来源：文档工作台 · 增长平台",
+      actions: '<button class="btn btn-xs" onclick="setScreen(\'docs\')">继续 PRD / UED 设计</button>',
+      body: `
+        <div class="d-section">
+          <div class="d-title">当前状态</div>
+          <div class="note-box warn">父 Epic REQ-098 处于阻塞（外部接口权限待审批），PRD 草稿未完成；完成 PRD / UED 后再进入研发。</div>
+        </div>
+        <div class="d-section">
+          <div class="d-title">来源</div>
+          <dl class="kv"><dt>父 Epic</dt><dd>REQ-098 会员积分互通</dd><dt>验收标准</dt><dd>待 PRD 确认后补全</dd></dl>
+        </div>`
+    },
+    f113: {
+      chips: '<span class="badge badge-story">Story</span><span class="badge badge-slate">待 UED 完成</span>',
+      id: "REQ-113", title: "积分过期提醒",
+      meta: "父 Epic REQ-098 会员积分互通 · 来源：文档工作台 · 增长平台",
+      actions: '<button class="btn btn-xs" onclick="setScreen(\'docs\')">继续 PRD / UED 设计</button>',
+      body: `
+        <div class="d-section">
+          <div class="d-title">当前状态</div>
+          <div class="note-box warn">等待父 Epic 的 UED 交互稿与 PRD 完成后才能推送研发。</div>
+        </div>
+        <div class="d-section">
+          <div class="d-title">来源</div>
+          <dl class="kv"><dt>父 Epic</dt><dd>REQ-098 会员积分互通</dd><dt>UED</dt><dd>未开始</dd></dl>
+        </div>`
+    }
+  };
+
+  function renderDetail(key) {
+    const d = DETAILS[key] || DETAILS.e1;
+    document.getElementById("mgmt-detail").innerHTML = `
+      <div class="detail-head">
+        <div class="chips">${d.chips}</div>
+        <h2><span class="id-chip" style="font-size:12px">${d.id}</span> ${d.title}</h2>
+        <div class="meta">${d.meta}</div>
+        <div class="detail-actions">${d.actions}</div>
+      </div>
+      ${d.body}`;
+  }
+  renderDetail("e1");
+
+  let currentDetail = "e1";
+  function selectDetail(key) {
+    currentDetail = key;
+    renderDetail(key);
+    document.querySelectorAll("#mgmt-tbody tr").forEach((tr) => {
+      tr.classList.toggle("selected", tr.dataset.detail === key);
+    });
+  }
+
+  function toggleGroup(event, group, btn) {
+    event.stopPropagation();
+    const open = btn.classList.toggle("open");
+    btn.setAttribute("aria-label", (open ? "收起 " : "展开 ") + group.toUpperCase() + " 的子需求");
+    document.querySelectorAll('#mgmt-tbody tr[data-child-of="' + group + '"]').forEach((tr) => {
+      if (open) tr.classList.toggle("is-hidden", tr.dataset.hiddenByFilter === "1");
+      else tr.classList.add("is-hidden");
+    });
+  }
+
+  let currentPhase = "all";
+  let currentSearch = "";
+  let currentBlockedOnly = false;
+  function applyFilters() {
+    document.querySelectorAll("#mgmt-tbody tr.row-epic").forEach((epic) => {
+      const group = epic.dataset.group;
+      const matchesPhase = currentPhase === "all" || epic.dataset.phase === currentPhase;
+      const matchesBlocked = !currentBlockedOnly || epic.dataset.blocked === "1";
+      const text = epic.innerText.toLowerCase();
+      const children = Array.from(document.querySelectorAll('#mgmt-tbody tr[data-child-of="' + group + '"]'));
+      const childrenText = children.map((c) => c.innerText.toLowerCase()).join(" ");
+      const matchesSearch = !currentSearch || text.includes(currentSearch) || childrenText.includes(currentSearch);
+      const visible = matchesPhase && matchesBlocked && matchesSearch;
+      epic.classList.toggle("is-hidden", !visible);
+      const expander = epic.querySelector(".expander");
+      const expanded = expander && expander.classList.contains("open");
+      children.forEach((child) => {
+        const childMatchesSearch = !currentSearch || child.innerText.toLowerCase().includes(currentSearch) || text.includes(currentSearch);
+        child.dataset.hiddenByFilter = childMatchesSearch ? "0" : "1";
+        child.classList.toggle("is-hidden", !visible || !expanded || !childMatchesSearch);
+      });
+    });
+    if (currentDetail) selectDetail(currentDetail);
+  }
+  function filterPhase(btn) {
+    document.querySelectorAll(".tabbar .tab").forEach((t) => { if (t.dataset.phase) t.classList.remove("active"); });
+    btn.classList.add("active");
+    currentPhase = btn.dataset.phase;
+    applyFilters();
+  }
+  function filterSearch(value) {
+    currentSearch = value.trim().toLowerCase();
+    applyFilters();
+  }
+  function filterBlocked(checked) {
+    currentBlockedOnly = checked;
+    applyFilters();
+  }
+
+  /* ---------------- 2. research mode ---------------- */
+  function setResearchMode(mode) {
+    document.getElementById("research-manual").style.display = mode === "manual" ? "" : "none";
+    document.getElementById("research-ai").style.display = mode === "ai" ? "" : "none";
+    document.getElementById("res-tab-manual").classList.toggle("active", mode === "manual");
+    document.getElementById("res-tab-ai").classList.toggle("active", mode === "ai");
+  }
+
+  /* ---------------- 4. dev workbench ---------------- */
+  const DEV_CENTER = {
+    f105: `
+      <div class="card-head">
+        <div class="flex flex-wrap"><span class="badge badge-story">Story</span><span class="id-chip">REQ-105</span><span class="card-title">导出失败自动重试</span></div>
+        <span class="tag">来自文档工作台</span>
+      </div>
+      <div class="card-body">
+        <div class="note-box indigo" style="margin-bottom:12px">
+          <div class="flex flex-wrap" style="margin-bottom:3px"><b>创建 Multica Issue</b><span class="tag">工作流可配置</span></div>
+          选择项目后由项目绑定的工作流决定阶段列；当前示例项目「电商中台」绑定 <b>线性研发流水线</b>（待办 → 方案设计 → 方案确认 → 开发中 → AI 代码自审 → 业务验证 → 人工验收 → 待合并/批量发版 → 已完成）。
+        </div>
+        <div class="form-col">
+          <div class="field-row">
+            <div class="field">
+              <label for="dev-title">Issue 标题</label>
+              <input id="dev-title" value="导出失败自动重试">
+            </div>
+            <div class="field">
+              <label for="dev-project">目标项目 <span class="muted" style="font-weight:400">（决定绑定工作流）</span></label>
+              <select id="dev-project" onchange="updateWorkflowPreview()">
+                <option data-workflow="线性研发流水线" data-first="待办">电商中台（线性研发流水线）</option>
+                <option data-workflow="Default 工作流" data-first="待办">增长平台（Default 工作流）</option>
+                <option data-workflow="线性研发流水线" data-first="待办">财务共享（线性研发流水线）</option>
+              </select>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label>工作流 <span class="muted" style="font-weight:400">（项目配置）</span></label>
+              <div class="flex" style="min-height:31px;padding:0 9px;border:1px solid var(--border);border-radius:8px;background:#f9fafb">
+                <span class="badge badge-indigo no-dot" id="dev-workflow">线性研发流水线</span>
+                <button class="linkbtn" style="margin-left:auto" onclick="toast('示例：前往工作流设置调整项目绑定')">配置工作流</button>
+              </div>
+            </div>
+            <div class="field">
+              <label for="dev-stage">初始阶段</label>
+              <select id="dev-stage"><option id="dev-stage-first">待办（工作流首列）</option></select>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="dev-assignee">负责人</label>
+              <select id="dev-assignee"><option>未分配</option><option>王敏（产品）</option><option>李哲（工程）</option><option>FlowDeveloper（Agent）</option></select>
+            </div>
+            <div class="field">
+              <label for="dev-priority">优先级</label>
+              <select id="dev-priority"><option>期望</option><option>必达</option><option>可选</option></select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="dev-desc">描述（自动带入 Feature / Story 与 PRD 引用）</label>
+            <textarea id="dev-desc" style="min-height:112px">来源：Story REQ-105 导出失败自动重试（父 Epic REQ-101 订单导出与批量对账）
+PRD 条目：REQ-101-02 导出失败自动重试并通知发起人
+验收标准：
+- 导出失败自动重试 2 次
+- 仍失败时消息中心可见通知</textarea>
+            <div class="hint">创建后作为该 Feature / Story 的关联研发 Issue，自动挂在需求层级下；需求管理中按工作流阶段回显状态。</div>
+          </div>
+          <div class="flex between">
+            <span class="muted" style="font-size:11px">示例：创建后回显 Issue 编号（如 MULT-240）与流水线阶段</span>
+            <div class="flex">
+              <button class="btn" onclick="toast('示例：取消创建')">取消</button>
+              <button class="btn btn-primary" onclick="createDevIssue()">创建 Issue 并进入流水线</button>
+            </div>
+          </div>
+        </div>
+      </div>`,
+    f104: `
+      <div class="card-head">
+        <div class="flex flex-wrap"><span class="badge badge-feature">Feature</span><span class="id-chip">REQ-104</span><span class="card-title">导出任务异步执行</span></div>
+        <span class="badge badge-indigo">研发中</span>
+      </div>
+      <div class="card-body">
+        <div class="note-box indigo" style="margin-bottom:12px">该 Feature 已关联研发 Issue <b>MULT-238</b>，当前处于 <b>线性研发流水线 · 开发中</b>。一个 Feature / Story 可继续创建多个研发 Issue（如拆分为并行交付项）。</div>
+        <div class="doc-preview">
+          <div class="doc-top">
+            <div class="flex"><span class="tag tag-mono">MULT-238</span><b>导出任务异步执行</b><span class="badge badge-indigo">开发中</span></div>
+            <div class="flex"><button class="linkbtn" onclick="toast('示例：打开 Issue 详情')">打开 Issue</button></div>
+          </div>
+          <div class="doc-body">
+            <div class="flex between flex-wrap" style="margin-bottom:8px">
+              <span class="tag">项目：电商中台</span><span class="tag">工作流：线性研发流水线</span><span class="tag">负责人：FlowDeveloper</span>
+            </div>
+            <div class="stage-track">
+              <span class="stage done">待办 ✓</span><span class="stage done">方案设计 ✓</span><span class="stage done">方案确认 ✓</span><span class="stage current">开发中</span><span class="stage">AI 代码自审</span><span class="stage">业务验证</span><span class="stage">人工验收</span><span class="stage">待合并</span><span class="stage">已完成</span>
+            </div>
+            <div class="divider"></div>
+            <h5 style="margin-top:0">关联需求</h5>
+            <p>父 Epic：REQ-101 订单导出与批量对账 · 来源 Feature：REQ-104 导出任务异步执行（PRD 条目 REQ-101-01）</p>
+            <div class="flex mt-8">
+              <button class="btn btn-xs" onclick="toast('示例：查看 Issue 详情与执行记录')">查看执行记录</button>
+              <button class="btn btn-xs" onclick="toast('示例：去协同工作台查看交付证据')">打开协同工作台</button>
+            </div>
+          </div>
+        </div>
+        <div class="flex between mt-12">
+          <span class="muted" style="font-size:11px">状态由工作流列变更实时回显到需求管理与 Feature / Story。</span>
+          <button class="btn btn-xs" onclick="toast('示例：为 REQ-104 追加创建研发 Issue')">＋ 再创建一个研发 Issue</button>
+        </div>
+      </div>`,
+    f106: `
+      <div class="card-head">
+        <div class="flex flex-wrap"><span class="badge badge-feature">Feature</span><span class="id-chip">REQ-106</span><span class="card-title">批量对账文件合并</span></div>
+        <span class="tag">来自文档工作台</span>
+      </div>
+      <div class="card-body">
+        <div class="note-box indigo" style="margin-bottom:12px">创建 Multica Issue：目标项目「电商中台」→ 工作流「线性研发流水线」→ 初始阶段「待办」。</div>
+        <div class="form-col">
+          <div class="field"><label>Issue 标题</label><input value="批量对账文件合并"></div>
+          <div class="field-row">
+            <div class="field"><label>目标项目</label><select><option>电商中台（线性研发流水线）</option></select></div>
+            <div class="field"><label>初始阶段</label><select><option>待办（工作流首列）</option></select></div>
+          </div>
+          <div class="field"><label>描述</label><textarea style="min-height:84px">来源：Feature REQ-106 批量对账文件合并（父 Epic REQ-101）
+PRD 条目：REQ-101-03 多批对账文件合并输出与差异汇总
+验收标准：3 条</textarea></div>
+          <div class="flex between">
+            <span class="muted" style="font-size:11px">创建后回显 MULT-241 · 待办</span>
+            <button class="btn btn-primary" onclick="toast('示例：已创建 MULT-241，进入「待办」')">创建 Issue 并进入流水线</button>
+          </div>
+        </div>
+      </div>`,
+    f112: `
+      <div class="card-head"><div class="flex flex-wrap"><span class="badge badge-feature">Feature</span><span class="id-chip">REQ-112</span><span class="card-title">会员积分兑换</span></div><span class="badge badge-slate">待 PRD/UED 完成</span></div>
+      <div class="card-body">
+        <div class="note-box warn">该 Feature 尚未完成 PRD / UED，还不能创建研发 Issue。</div>
+        <div class="flex mt-10"><button class="btn btn-primary btn-sm" onclick="setScreen('docs')">去文档工作台继续设计</button></div>
+      </div>`,
+    f113: `
+      <div class="card-head"><div class="flex flex-wrap"><span class="badge badge-story">Story</span><span class="id-chip">REQ-113</span><span class="card-title">积分过期提醒</span></div><span class="badge badge-slate">待 UED 完成</span></div>
+      <div class="card-body">
+        <div class="note-box warn">父 Epic REQ-098 处于阻塞，Story 待 UED 完成后才能进入研发。</div>
+        <div class="flex mt-10"><button class="btn btn-primary btn-sm" onclick="setScreen('docs')">去文档工作台继续设计</button></div>
+      </div>`
+  };
+
+  const DEV_RIGHT = {
+    f105: `
+      <div class="card-head"><span class="card-title">研发 Issue 与流水线</span><span class="tag">示例</span></div>
+      <div class="card-body">
+        <div class="note-box">创建后，该 Issue 会出现在这里，并按项目绑定的工作流展示阶段与状态。</div>
+        <div class="d-title" style="margin-top:12px">当前项目工作流</div>
+        <div class="chain">
+          <div class="chain-step active"><span class="step-mark">1</span><div class="step-body"><div class="name">线性研发流水线 <span class="badge badge-indigo">已绑定</span></div><div class="where">项目：电商中台 · 可在工作流设置调整绑定或步骤</div></div></div>
+        </div>
+        <div class="stage-track" style="margin-top:8px">
+          <span class="stage current">待办</span><span class="stage">方案设计</span><span class="stage">方案确认</span><span class="stage">开发中</span><span class="stage">AI 代码自审</span><span class="stage">业务验证</span><span class="stage">人工验收</span><span class="stage">待合并</span><span class="stage">已完成</span>
+        </div>
+        <div class="note-box indigo mt-12">一个 Feature / Story 可创建多个研发 Issue；Issue 状态变化会自动回显到需求管理台账。</div>
+      </div>`,
+    f104: `
+      <div class="card-head"><span class="card-title">关联研发 Issue</span><span class="tag">1 个</span></div>
+      <div class="card-body">
+        <div class="pipeline">
+          <div class="mini-row"><span class="left"><span class="issue-chip"><span class="state"></span>MULT-238</span><span class="name">导出任务异步执行</span></span><span class="badge badge-indigo">开发中</span></div>
+        </div>
+        <div class="d-title mt-12">流水线阶段</div>
+        <div class="stage-track">
+          <span class="stage done">待办 ✓</span><span class="stage done">方案设计 ✓</span><span class="stage done">方案确认 ✓</span><span class="stage current">开发中</span><span class="stage">AI 代码自审</span><span class="stage">业务验证</span><span class="stage">人工验收</span><span class="stage">待合并</span><span class="stage">已完成</span>
+        </div>
+        <div class="note-box mt-12">工作流：线性研发流水线 · 项目：电商中台<br>下一次人工确认：开发中完成后确认进入「AI 代码自审」。</div>
+      </div>`,
+    f106: `
+      <div class="card-head"><span class="card-title">关联研发 Issue</span><span class="tag">0 个</span></div>
+      <div class="card-body">
+        <div class="note-box">尚未创建研发 Issue。创建后将在这里展示 Issue 与流水线阶段。</div>
+      </div>`,
+    f112: `
+      <div class="card-head"><span class="card-title">研发 Issue</span><span class="tag">0 个</span></div>
+      <div class="card-body"><div class="note-box warn">等待 PRD / UED 完成后可创建研发 Issue。</div></div>`,
+    f113: `
+      <div class="card-head"><span class="card-title">研发 Issue</span><span class="tag">0 个</span></div>
+      <div class="card-body"><div class="note-box warn">等待 UED 完成后可创建研发 Issue。</div></div>`
+  };
+
+  let currentFeature = "f105";
+  function selectFeature(key, el) {
+    currentFeature = key;
+    document.querySelectorAll("#dev-feature-list .item-card").forEach((card) => {
+      card.classList.toggle("selected", card.dataset.feature === key);
+    });
+    document.getElementById("dev-center").innerHTML = DEV_CENTER[key] || DEV_CENTER.f105;
+    document.getElementById("dev-right").innerHTML = DEV_RIGHT[key] || DEV_RIGHT.f105;
+  }
+  function updateWorkflowPreview() {
+    const sel = document.getElementById("dev-project");
+    if (!sel) return;
+    const opt = sel.options[sel.selectedIndex];
+    const wf = document.getElementById("dev-workflow");
+    const stage = document.getElementById("dev-stage-first");
+    if (wf) wf.textContent = opt.dataset.workflow;
+    if (stage) stage.textContent = opt.dataset.first + "（工作流首列）";
+  }
+  function createDevIssue() {
+    selectFeature("f104", document.querySelector('#dev-feature-list .item-card[data-feature="f104"]'));
+    toast("示例：已创建 MULT-240 · 待办，已关联 REQ-105 导出失败自动重试");
+  }
+  selectFeature("f105");
+
+  /* initial */
+  setScreen("mgmt");
+</script>
+</body>
+</html>

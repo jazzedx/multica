@@ -219,6 +219,20 @@ func parseLLMDisableThinking(raw string) (bool, error) {
 	}
 }
 
+// parseLLMReasoningEffort validates MULTICA_LLM_REASONING_EFFORT. Empty keeps
+// the built-in per-model behavior; any other value must be a deliberate effort
+// level the OpenAI-compatible reasoning_effort field accepts, so a typo fails
+// the boot instead of silently leaving the gateway's slow default in place.
+func parseLLMReasoningEffort(raw string) (string, error) {
+	value := strings.ToLower(strings.TrimSpace(raw))
+	switch value {
+	case "", "none", "minimal", "low", "medium", "high", "xhigh", "max":
+		return value, nil
+	default:
+		return "", fmt.Errorf("must be one of none, minimal, low, medium, high, xhigh, max, got %q", raw)
+	}
+}
+
 func envPositiveInt64(name string, def int64) int64 {
 	raw := os.Getenv(name)
 	if raw == "" {
@@ -689,6 +703,11 @@ func main() {
 		slog.Error("invalid MULTICA_LLM_DISABLE_THINKING", "error", err)
 		os.Exit(1)
 	}
+	llmReasoningEffort, err := parseLLMReasoningEffort(os.Getenv("MULTICA_LLM_REASONING_EFFORT"))
+	if err != nil {
+		slog.Error("invalid MULTICA_LLM_REASONING_EFFORT", "error", err)
+		os.Exit(1)
+	}
 
 	accessAllowlist, err := auth.ParseAccessAllowlist(os.Getenv("ACCESS_ALLOWED_EMAILS"), accessAllowlistEmailLookup(queries))
 	if err != nil {
@@ -723,6 +742,7 @@ func main() {
 		HeartbeatScheduler:  heartbeatScheduler,
 		LLMMaxRetries:       llmMaxRetries,
 		LLMDisableThinking:  llmDisableThinking,
+		LLMReasoningEffort:  llmReasoningEffort,
 	})
 	// member_delegation_day exists only for self-host telemetry; DO_NOT_TRACK
 	// stops writing it as well as sending the snapshot.

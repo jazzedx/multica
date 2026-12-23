@@ -54,6 +54,32 @@ describe("sanitizeTabPath", () => {
     expect(sanitizeTabPath("/acme")).toBe("/acme/issues");
     expect(sanitizeTabPath("/acme?welcome=1")).toBe("/acme/issues?welcome=1");
   });
+
+  it("normalizes retired paths into FDE workbench subpaths", () => {
+    expect(sanitizeTabPath("/acme/omac")).toBe("/acme/cockpit/dev");
+    expect(sanitizeTabPath("/acme/omac?project=p1&req=REQ-1")).toBe(
+      "/acme/cockpit/dev?project=p1&req=REQ-1",
+    );
+    expect(sanitizeTabPath("/acme/cockpit")).toBe("/acme/cockpit/research");
+    expect(sanitizeTabPath("/acme/cockpit?view=business&req=REQ-1")).toBe(
+      "/acme/cockpit/research?req=REQ-1",
+    );
+    expect(sanitizeTabPath("/acme/cockpit?view=engineering&project=p1&req=REQ-1")).toBe(
+      "/acme/cockpit/dev?project=p1&req=REQ-1",
+    );
+    expect(sanitizeTabPath("/acme/cockpit/research?project=p1")).toBe(
+      "/acme/cockpit/research?project=p1",
+    );
+    expect(sanitizeTabPath("/acme/cockpit/docs")).toBe("/acme/cockpit/docs");
+    expect(sanitizeTabPath("/acme/cockpit/dev#top")).toBe("/acme/cockpit/dev#top");
+    expect(sanitizeTabPath("/acme/cockpit/requirements?phase=dev&q=REQ")).toBe(
+      "/acme/cockpit/requirements?phase=dev&q=REQ",
+    );
+    expect(sanitizeTabPath("/acme/cockpit/requirements")).toBe("/acme/cockpit/requirements");
+    expect(sanitizeTabPath("/acme/delivery")).toBe("/acme/cockpit/research");
+    expect(sanitizeTabPath("/acme/delivery?tab=requirements")).toBe("/acme/cockpit/research");
+    expect(sanitizeTabPath("/acme/requirements/new")).toBe("/acme/cockpit/research");
+  });
 });
 
 describe("resourceKeyForUrl", () => {

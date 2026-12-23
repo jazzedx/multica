@@ -69,9 +69,10 @@ describe("AppShellProvider", () => {
     expect(shell).toBeNull();
   });
 
-  it("gives panels to work, team and autopilots only", () => {
+  it("gives panels to work, boards, team and autopilots", () => {
     const cases: [string, string | null, boolean][] = [
       ["/acme/my-issues", "work", true],
+      ["/acme/overview", "boards", true],
       ["/acme/squads/s-1", "team", true],
       ["/acme/autopilots", "autopilots", true],
       ["/acme/inbox", "work", true],
@@ -113,6 +114,42 @@ describe("AppShellProvider", () => {
     act(() => shell!.releasePeek());
     act(() => vi.advanceTimersByTime(250));
     expect(shell!.peekSpace).toBeNull();
+  });
+
+  it("drops an open preview when the shell switches to the compact layout", () => {
+    const width = window.innerWidth;
+    const compactListeners = new Set<(event: MediaQueryListEvent) => void>();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => {
+        if (query.includes("max-width")) compactListeners.add(listener);
+      },
+      removeEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => {
+        compactListeners.delete(listener);
+      },
+      dispatchEvent: () => false,
+    }));
+    try {
+      renderNavShell();
+      act(() => shell!.requestPeek("team"));
+      act(() => vi.advanceTimersByTime(200));
+      expect(shell!.peekSpace).toBe("team");
+
+      act(() => {
+        window.innerWidth = 700;
+        for (const listener of compactListeners) {
+          listener.call(null, { matches: false } as MediaQueryListEvent);
+        }
+      });
+      expect(shell!.peekSpace).toBeNull();
+    } finally {
+      window.innerWidth = width;
+      vi.unstubAllGlobals();
+    }
   });
 
   it("closes the peek once navigation lands", () => {

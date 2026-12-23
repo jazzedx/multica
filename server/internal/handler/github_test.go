@@ -234,6 +234,69 @@ func TestIssuePullRequestResponseHidesUnavailableSnapshot(t *testing.T) {
 	}
 }
 
+// The issue PR list exposes the head commit so a reader can name the code
+// version a candidate was built from. It is the PR's own head, never a merge
+// commit, and a row without one must report nothing rather than "".
+func TestIssuePullRequestResponseCarriesHeadSHA(t *testing.T) {
+	row := db.ListPullRequestsByIssueRow{State: "open", HeadSha: "B"}
+	if got := issuePullRequestRowToResponse(row, false).HeadSHA; got != "B" {
+		t.Fatalf("head_sha = %q, want %q", got, "B")
+	}
+
+	row.HeadSha = ""
+	if got := issuePullRequestRowToResponse(row, false).HeadSHA; got != "" {
+		t.Fatalf("unrecorded head_sha = %q, want empty so it is omitted from JSON", got)
+	}
+
+	vcsRow := db.ListVCSPullRequestsByIssueRow{State: "open", HeadSha: "C"}
+	if got := vcsPullRequestRowToResponse(vcsRow).HeadSHA; got != "C" {
+		t.Fatalf("vcs head_sha = %q, want %q", got, "C")
+	}
+
+	// What a client reads is the serialized response: an unrecorded head is
+	// absent from the JSON, never an empty string that reads as a commit.
+	row.HeadSha = ""
+	assertHeadSHAField(t, issuePullRequestRowToResponse(row, false), "")
+	row.HeadSha = "B"
+	assertHeadSHAField(t, issuePullRequestRowToResponse(row, false), "B")
+	vcsRow.HeadSha = ""
+	assertHeadSHAField(t, vcsPullRequestRowToResponse(vcsRow), "")
+	vcsRow.HeadSha = "C"
+	assertHeadSHAField(t, vcsPullRequestRowToResponse(vcsRow), "C")
+}
+
+// assertHeadSHAField checks head_sha in the JSON a client receives: absent when
+// the provider never reported one, and carrying the recorded commit otherwise.
+func assertHeadSHAField(t *testing.T, resp GitHubPullRequestResponse, want string) {
+	t.Helper()
+
+	encoded, err := json.Marshal(resp)
+	if err != nil {
+		t.Fatalf("marshal pull request response: %v", err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &fields); err != nil {
+		t.Fatalf("decode pull request response: %v", err)
+	}
+	raw, ok := fields["head_sha"]
+	if want == "" {
+		if ok {
+			t.Fatalf("unrecorded head_sha was serialized: %s", encoded)
+		}
+		return
+	}
+	if !ok {
+		t.Fatalf("head_sha is missing from %s", encoded)
+	}
+	var got string
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("head_sha %s is not a string: %v", raw, err)
+	}
+	if got != want {
+		t.Fatalf("head_sha = %q, want %q", got, want)
+	}
+}
+
 func TestVerifyWebhookSignature(t *testing.T) {
 	secret := "shared-secret"
 	body := []byte(`{"action":"opened"}`)

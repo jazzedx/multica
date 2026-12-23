@@ -1,0 +1,6 @@
+# Local build override: use the heap-raised Dockerfile copy for the frontend
+# image only. Not part of the repository's deployment path.
+services:
+  frontend:
+    build:
+      dockerfile: Dockerfile.web.heap

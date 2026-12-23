@@ -61,6 +61,7 @@ function workspaceScoped(slug: string) {
   const ws = `/${encode(slug)}`;
   return {
     root: () => `${ws}/issues`,
+    overview: () => `${ws}/overview`,
     usage: () => `${ws}/usage`,
     issues: () => `${ws}/issues`,
     issueDetail: (ref: IssueRouteRef) => `${ws}/issues/${encode(ref)}`,
@@ -103,6 +104,25 @@ function workspaceScoped(slug: string) {
     myIssues: () => `${ws}/my-issues`,
     myAgents: () => `${ws}/my-issues?scope=${MY_AGENTS_SCOPE}`,
     views: () => `${ws}/views`,
+    // Custom requirement workbench address (fork); the shared route and the
+    // custom pages build the same path, so both sides read one builder.
+    requirementWorkbench: (issueId: string) =>
+      `${ws}/requirements/collab/${encode(issueId)}`,
+    // Delivery-control entry (fork). The Work panel links here without
+    // importing the custom package; the nav and the route share this path.
+    delivery: () => `${ws}/delivery`,
+    // FDE workbench entry (fork): /cockpit defaults to the research workbench
+    // and redirects to /cockpit/research; the three workbenches are peers.
+    cockpit: () => `${ws}/cockpit`,
+    cockpitResearch: () => `${ws}/cockpit/research`,
+    cockpitDocs: () => `${ws}/cockpit/docs`,
+    cockpitDev: () => `${ws}/cockpit/dev`,
+    // Pipeline console route (fork): read-only pipeline/state control console.
+    cockpitPipeline: () => `${ws}/cockpit/pipeline`,
+    cockpitWorkbench: (workbench: "research" | "docs" | "dev") =>
+      `${ws}/cockpit/${encode(workbench)}`,
+    // Requirement management ledger (fork, Epic → Feature/Story → dev Issue).
+    cockpitRequirements: () => `${ws}/cockpit/requirements`,
     runtimes: () => `${ws}/runtimes`,
     runtimeDetail: (id: string) => `${ws}/runtimes/${encode(id)}`,
     runtimeSettings: (machineId: string, runtimeId: string) =>

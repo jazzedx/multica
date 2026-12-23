@@ -1,5 +1,6 @@
 {
   "nav": {
+    "overview": "Resumen",
     "inbox": "Bandeja de entrada",
     "chat": "Chat",
     "my_issues": "Mis tareas",
@@ -14,6 +15,7 @@
     "apps": "Apps",
     "settings": "Ajustes",
     "views": "Vistas",
+    "cockpit": "FDE 工作台",
     "docs": "Documentos"
   },
   "tab": {
@@ -98,12 +100,14 @@
   },
   "spaces": {
     "work": "Trabajo",
+    "boards": "Tableros",
     "team": "Equipo"
   },
   "rail": {
     "label": "Navegación de la app",
     "sheet_description": "Cambia de vista y de espacio de trabajo.",
     "work": "Trabajo",
+    "boards": "Tableros",
     "team": "Equipo",
     "chat": "Chat",
     "autopilots": "Auto",

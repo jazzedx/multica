@@ -8,10 +8,12 @@ import {
   type ReactNode,
 } from "react";
 import { describe, it, expect, vi, beforeEach, onTestFinished } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Issue } from "@multica/core/types";
+import { issueWorkflowKeys } from "@multica/core/issue-workflows";
+import { projectKeys } from "@multica/core/projects/queries";
 import { I18nProvider } from "@multica/core/i18n/react";
 import enCommon from "../locales/en/common.json";
 import enModals from "../locales/en/modals.json";
@@ -22,6 +24,15 @@ const TEST_RESOURCES = {
   // `editor` carries the shared upload-gate copy ("Uploading...").
   en: { common: enCommon, modals: enModals, editor: enEditor, issues: enIssues },
 };
+
+// The modal mounts the whole create form plus the parent-issue lookup, so a
+// wait here covers several query hops. The default 1s poll window is not a
+// hang detector, and a saturated whole-repo `turbo test` starves jsdom past
+// it: "applies selected parent fields..." lost the poll and reported "Unable to
+// find role="button" and name "Copy parent fields"" there. Widen the window for
+// this file; the defaults stay in force everywhere else (Vitest isolates
+// config per file).
+configure({ asyncUtilTimeout: 10_000 });
 
 function I18nWrapper({ children }: { children: ReactNode }) {
   return (
@@ -671,10 +682,11 @@ import {
   ManualCreatePanel,
 } from "./create-issue";
 
-function renderModal(element: React.ReactElement) {
+function renderModal(element: React.ReactElement, seed?: (qc: QueryClient) => void) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  seed?.(qc);
   return render(
     <I18nWrapper>
       <QueryClientProvider client={qc}>{element}</QueryClientProvider>
@@ -811,6 +823,44 @@ describe("CreateIssueModal", () => {
     mockSetIssueProperty.mockResolvedValue({
       properties: { "property-tier": "option-enterprise" },
     });
+  });
+
+  it("starts a new issue on the project workflow's first status when it has no todo", async () => {
+    const user = userEvent.setup();
+    const workflow = {
+      id: "wf-dev",
+      workspace_id: "ws-test",
+      name: "统一研发流水线",
+      description: "",
+      is_default: false,
+      owner_id: null,
+      steps: [
+        { status_key: "stage_1", handler: { type: "member", id: "member-1" }, instructions: "" },
+        { status_key: "stage_2", handler: { type: "none" }, instructions: "" },
+        { status_key: "done", handler: { type: "none" }, instructions: "" },
+      ],
+      project_ids: ["proj-dev"],
+      created_at: "",
+      updated_at: "",
+    };
+
+    renderModal(
+      <CreateIssueModal onClose={vi.fn()} data={{ project_id: "proj-dev" }} />,
+      (qc) => {
+        qc.setDefaultOptions({ queries: { retry: false, staleTime: Infinity } });
+        qc.setQueryData(projectKeys.list("ws-test"), {
+          projects: [{ id: "proj-dev", title: "统一研发流水线", workflow_id: "wf-dev" }],
+        });
+        qc.setQueryData(issueWorkflowKeys.list("ws-test"), { workflows: [workflow] });
+      },
+    );
+
+    await user.type(screen.getByPlaceholderText("Issue title"), "Baseline requirement");
+    await user.click(screen.getByRole("button", { name: "Create issue" }));
+
+    await waitFor(() => expect(mockCreateIssue).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "stage_1", project_id: "proj-dev" }),
+    ));
   });
 
   it("applies selected parent fields to the submitted issue without replacing its scope", async () => {

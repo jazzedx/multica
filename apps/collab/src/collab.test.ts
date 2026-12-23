@@ -42,6 +42,9 @@ const mentionsIn = (content: string) =>
 let storeGate: { requested: number; release: Promise<void> } | null = null;
 /** When set, loads wait for it before answering. */
 let loadGate: { requested: number; release: Promise<void> } | null = null;
+/** Requests the fake API is still answering: a store from one test must not
+ *  land in the next test's document. */
+let apiBusy = 0;
 let apiServer: HttpServer;
 let apiUrl = "";
 
@@ -51,9 +54,16 @@ let collab: ReturnType<typeof createCollabServer>;
 let collabUrl = "";
 const providers: HocuspocusProvider[] = [];
 
+// Editors, the service and the fake API all run on real sockets and timers,
+// and a full-suite run loads the machine: give every wait room to finish
+// instead of letting a busy scheduler turn into a failure.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+
 beforeAll(async () => {
   apiServer = createServer(async (req, res) => {
-    if (req.headers["x-collab-secret"] !== SECRET) {
+    apiBusy += 1;
+    try {
+      if (req.headers["x-collab-secret"] !== SECRET) {
       res.writeHead(401).end();
       return;
     }
@@ -113,7 +123,10 @@ beforeAll(async () => {
       });
       return send(200, stored());
     }
-    send(404, {});
+      send(404, {});
+    } finally {
+      apiBusy -= 1;
+    }
   });
   await new Promise<void>((resolve) => apiServer.listen(0, resolve));
   apiUrl = `http://127.0.0.1:${(apiServer.address() as AddressInfo).port}`;
@@ -142,6 +155,9 @@ afterEach(async () => {
   for (const provider of providers.splice(0)) provider.destroy();
   // Let the documents unload so every test starts from the fake API.
   await waitFor(() => collab.server.hocuspocus.getDocumentsCount() === 0, 3000);
+  // ...and let whatever they were saving land before the next test resets the
+  // fake: a store still in flight would otherwise answer for the new document.
+  await waitFor(() => apiBusy === 0);
 });
 
 function resetDoc(content: string) {

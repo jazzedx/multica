@@ -27,6 +27,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/cloudclient"
 	"github.com/multica-ai/multica/server/internal/collab"
 	"github.com/multica-ai/multica/server/internal/connectedapps"
+	"github.com/multica-ai/multica/server/internal/custom/pipelineconsole"
 	"github.com/multica-ai/multica/server/internal/daemonws"
 	"github.com/multica-ai/multica/server/internal/entitlement"
 	"github.com/multica-ai/multica/server/internal/events"
@@ -307,6 +308,10 @@ type RouterOptions struct {
 	// than read here, for the same fail-the-boot-in-main-only reason: the raw
 	// value is validated by parseLLMDisableThinking before the router exists.
 	LLMDisableThinking bool
+	// LLMReasoningEffort carries the parsed MULTICA_LLM_REASONING_EFFORT
+	// override. It follows the same fail-the-boot-in-main-only rule: the raw
+	// value is validated by parseLLMReasoningEffort before the router exists.
+	LLMReasoningEffort string
 	// EmailService optionally overrides the default service.NewEmailService()
 	// instance (primarily for integration tests capturing verification codes).
 	EmailService *service.EmailService
@@ -498,6 +503,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		LLMDefaultModel:                strings.TrimSpace(os.Getenv("MULTICA_LLM_DEFAULT_MODEL")),
 		LLMMaxRetries:                  opts.LLMMaxRetries,
 		LLMDisableThinking:             opts.LLMDisableThinking,
+		LLMReasoningEffort:             opts.LLMReasoningEffort,
 		ServerVersion:                  normalizeServerVersion(version),
 		GitExtraCACerts:                gitca.Load(slog.Default()),
 	}
@@ -1851,6 +1857,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		r.Post("/tasks/{taskId}/complete", h.CompleteTask)
 		r.Post("/tasks/{taskId}/fail", h.FailTask)
 		r.Post("/tasks/{taskId}/usage", h.ReportTaskUsage)
+		r.Post("/tasks/{taskId}/phases", h.ReportTaskPhases)
 		r.Post("/tasks/{taskId}/environments", h.ReportTaskEnvironments)
 		r.Post("/tasks/{taskId}/environment-configs", h.ReportTaskEnvironmentConfigs)
 		r.Post("/tasks/{taskId}/context-receipt", h.ReportTaskContextReceipt)
@@ -1951,6 +1958,34 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		// LLM access is now server-internal only (see pkg/llm); anything the
 		// web/client needs must go through a purpose-built business endpoint
 		// that fixes the prompt/model server-side (e.g. chat title generation).
+
+		// Requirement workbench research assistant (custom). Authenticated
+		// only, and deliberately outside the workspace-member middleware: the
+		// endpoint checks membership itself so a non-member gets a 403, not a
+		// 404.
+		r.With(handler.RequireHumanActor).Post("/api/workbench/assistant", h.WorkbenchAssistantReply)
+		r.With(handler.RequireHumanActor).Get("/api/workbench/assistant/requests/{requestId}", h.WorkbenchAssistantPoll)
+		r.With(handler.RequireHumanActor).Post("/api/workbench/assistant/requests/{requestId}/cancel", h.WorkbenchAssistantCancel)
+		r.With(handler.RequireHumanActor).Post("/api/workbench/knowledge-drafts", h.WorkbenchKnowledgeDrafts)
+		r.Post("/api/workbench/knowledge-entries", h.WorkbenchKnowledgeEntries)
+		r.With(handler.RequireHumanActor).Get("/api/workbench/assistant/config", h.WorkbenchAssistantConfig)
+		r.With(handler.RequireHumanActor).Put("/api/workbench/assistant/config", h.WorkbenchAssistantConfigUpdate)
+
+		// Requirement flow endpoints (custom, MULT-92). Auth-only for the same
+		// reason: both check workspace membership themselves and answer 403 for
+		// a non-member.
+		r.With(handler.RequireHumanActor).Post("/api/requirements/gate", h.RequirementGateDecision)
+		r.With(handler.RequireHumanActor).Post("/api/requirements/direct-input", h.RequirementDirectInput)
+		// MULT-150 P3 AI-first entry and DoR precheck (custom). Auth-only for
+		// the same membership pattern; none of these approves a gate.
+		r.With(handler.RequireHumanActor).Post("/api/requirements/channel-route", h.RequirementChannelRoute)
+		r.With(handler.RequireHumanActor).Post("/api/requirements/intake-draft", h.RequirementIntakeDraft)
+		r.With(handler.RequireHumanActor).Post("/api/requirements/intake-clarify", h.RequirementIntakeClarify)
+		r.With(handler.RequireHumanActor).Post("/api/requirements/gate-precheck", h.RequirementGatePrecheck)
+		r.With(handler.RequireHumanActor).Post("/api/requirements/return-reason", h.RequirementReturnReason)
+		r.With(handler.RequireHumanActor).Get("/api/requirements/gate-metrics", h.RequirementGateMetrics)
+		// MULT-159 Epic split: batch-create the confirmed L1 child issues.
+		r.With(handler.RequireHumanActor).Post("/api/requirements/split-children", h.RequirementSplitChildren)
 
 		// Attachment download — user-scoped (auth-only), NOT
 		// workspace-scoped. The handler self-resolves the workspace
@@ -2340,6 +2375,8 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		// --- Workspace-scoped routes (all require workspace membership) ---
 		r.Group(func(r chi.Router) {
 			r.Use(middleware.RequireWorkspaceMember(queries))
+			// Pipeline console read-only projection over native Multica data.
+			pipelineconsole.RegisterRoutes(r, pool, middleware.WorkspaceIDFromContext)
 
 			// Assignee frequency
 			r.Get("/api/assignee-frequency", h.GetAssigneeFrequency)
@@ -2381,6 +2418,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				r.Post("/batch-delete", h.BatchDeleteIssues)
 				r.Route("/{id}", func(r chi.Router) {
 					r.Get("/", h.GetIssue)
+					r.Get("/context", h.GetIssueContext)
 					r.Put("/", h.UpdateIssue)
 					r.Post("/description/edits", h.EditIssueDescription)
 					r.Post("/collab-ticket", h.CreateIssueCollabTicket)
@@ -2568,6 +2606,13 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Get("/", h.GetProject)
 					r.Get("/progress", h.GetProjectProgress)
 					r.Get("/activity", h.ListProjectActivity)
+					// Project knowledge base conventions (custom): locate/parse,
+					// idempotently ensure the folder tree, and derive traceability.
+					r.Get("/knowledge-base", h.GetProjectKnowledgeBase)
+					r.Post("/knowledge-base", h.EnsureProjectKnowledgeBase)
+					r.Get("/knowledge-base/trace", h.GetProjectKnowledgeBaseTrace)
+					r.Get("/knowledge-base/changes", h.GetProjectKnowledgeChanges)
+					r.Post("/knowledge-base/confirmation-sheets", h.WriteProjectKnowledgeConfirmationSheet)
 					r.Put("/", h.UpdateProject)
 					r.Delete("/", h.DeleteProject)
 					r.With(handler.RequireHumanActor).Post("/join", h.JoinPrivateProject)
@@ -2672,6 +2717,9 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 			// (MUL-3130). The handler self-resolves the workspace
 			// from the attachment row.
 			r.Get("/api/attachments/{id}/content", h.GetAttachmentContent)
+			// Custom: extract plain text from Office documents (.docx/.xlsx/.pptx)
+			// so delivered materials fill 可检索文本 automatically.
+			r.Get("/api/attachments/{id}/text", h.ExtractAttachmentText)
 			r.Delete("/api/attachments/{id}", h.DeleteAttachment)
 
 			// Comments
