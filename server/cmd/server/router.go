@@ -1559,6 +1559,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 							PublicBaseURL: callbackBase,
 							Bus:           bus,
 							RelaySessions: h.RelaySessions,
+							RelayPool:     h.RelayPoolStationsFor,
 						}
 						// Monthly app calls (MUL-10047) are metered only
 						// while Multica Cloud is connected.
@@ -2362,6 +2363,8 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.With(handler.RequireHumanActor).Get("/relays/{relayID}", h.GetWorkspaceRelay)
 					r.With(handler.RequireHumanActor).Get("/relay-routing", h.RelayRouting)
 					r.With(handler.RequireHumanActor).Put("/relay-routing", h.RelayRouting)
+					r.With(handler.RequireHumanActor).Get("/relay-pool", h.RelayPool)
+					r.With(handler.RequireHumanActor).Put("/relay-pool", h.RelayPool)
 					r.With(handler.RequireHumanActor).Post("/relays", h.CreateWorkspaceRelay)
 					r.With(handler.RequireHumanActor).Put("/relays/{relayID}/pause", h.SetWorkspaceRelayPaused)
 					r.With(handler.RequireHumanActor).Delete("/relays/{relayID}", h.RevokeWorkspaceRelay)

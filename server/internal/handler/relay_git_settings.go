@@ -52,7 +52,7 @@ func (h *Handler) relayGitSecret(w http.ResponseWriter, mode string, supplied *s
 // directVCSLogin checks a replacement token for a connection that will be
 // direct and fixed against the code host before the update, and returns the
 // account it authenticates as; other updates keep the stored login.
-func (h *Handler) directVCSLogin(w http.ResponseWriter, r *http.Request, id, ws pgtype.UUID, rawRelay json.RawMessage, mode, token *string) (pgtype.Text, bool) {
+func (h *Handler) directVCSLogin(w http.ResponseWriter, r *http.Request, id, ws pgtype.UUID, rawRelay json.RawMessage, connectionMode *string, mode, token *string) (pgtype.Text, bool) {
 	if token == nil || strings.TrimSpace(*token) == "" || mode != nil && *mode != "fixed" {
 		return pgtype.Text{}, true
 	}
@@ -62,7 +62,9 @@ func (h *Handler) directVCSLogin(w http.ResponseWriter, r *http.Request, id, ws 
 		return pgtype.Text{}, false
 	}
 	relayed := conn.RelayID.Valid
-	if len(rawRelay) > 0 {
+	if connectionMode != nil {
+		relayed = usesRelay(connectionModeOrDefault(*connectionMode))
+	} else if len(rawRelay) > 0 {
 		relayed = string(rawRelay) != "null"
 	}
 	if relayed || mode == nil && conn.AuthMode != "fixed" {
@@ -87,7 +89,7 @@ func (h *Handler) directVCSLogin(w http.ResponseWriter, r *http.Request, id, ws 
 	return pgtype.Text{String: account.Login, Valid: true}, true
 }
 
-func (h *Handler) createRelayVCS(w http.ResponseWriter, r *http.Request, workspace pgtype.UUID, req connectVCSRequest, id pgtype.UUID) {
+func (h *Handler) createRelayVCS(w http.ResponseWriter, r *http.Request, workspace pgtype.UUID, req connectVCSRequest, id pgtype.UUID, connectionMode string) {
 	target := vcs.NormalizeInstanceURL(req.InstanceURL)
 	if !relayVCSInstanceURL(req.Provider, target, true) {
 		writeError(w, 400, "relay requires a supported Git host instance URL")
@@ -131,7 +133,10 @@ func (h *Handler) createRelayVCS(w http.ResponseWriter, r *http.Request, workspa
 	if !checkRelayBinding(w, ctx, q, workspace, id) {
 		return
 	}
-	conn, err := q.CreateRelayVCSConnection(ctx, db.CreateRelayVCSConnectionParams{WorkspaceID: workspace, Provider: req.Provider, InstanceUrl: target, AccessTokenEncrypted: encrypted, WebhookSecretEncrypted: encHook, ConnectedByID: member.UserID, RelayID: id, AuthMode: mode})
+	if !validConnectionMode(connectionMode) {
+		connectionMode = connectionModeRelay
+	}
+	conn, err := q.CreateRelayVCSConnection(ctx, db.CreateRelayVCSConnectionParams{WorkspaceID: workspace, Provider: req.Provider, InstanceUrl: target, AccessTokenEncrypted: encrypted, WebhookSecretEncrypted: encHook, ConnectedByID: member.UserID, RelayID: id, AuthMode: mode, ConnectionMode: connectionMode})
 	if isUniqueViolation(err) {
 		writeError(w, 409, "connection already exists")
 		return
@@ -159,9 +164,10 @@ func (h *Handler) UpdateVCSRelay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		RelayID     json.RawMessage `json:"relay_id"`
-		AuthMode    *string         `json:"auth_mode"`
-		AccessToken *string         `json:"access_token"`
+		RelayID        json.RawMessage `json:"relay_id"`
+		ConnectionMode *string         `json:"connection_mode"`
+		AuthMode       *string         `json:"auth_mode"`
+		AccessToken    *string         `json:"access_token"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 65536))
 	dec.DisallowUnknownFields()
@@ -170,7 +176,7 @@ func (h *Handler) UpdateVCSRelay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	login, ok := h.directVCSLogin(w, r, id, ws, req.RelayID, req.AuthMode, req.AccessToken)
+	login, ok := h.directVCSLogin(w, r, id, ws, req.RelayID, req.ConnectionMode, req.AuthMode, req.AccessToken)
 	if !ok {
 		return
 	}
@@ -190,16 +196,46 @@ func (h *Handler) UpdateVCSRelay(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	connectionMode := connectionModeOrDefault(conn.ConnectionMode)
+	if req.ConnectionMode != nil {
+		connectionMode = strings.TrimSpace(*req.ConnectionMode)
+		if !validConnectionMode(connectionMode) {
+			writeError(w, 400, "invalid connection_mode")
+			return
+		}
+	} else if len(req.RelayID) > 0 {
+		if string(req.RelayID) == "null" {
+			connectionMode = connectionModeDirect
+		} else {
+			connectionMode = connectionModeRelay
+		}
+	}
+	if usesRelay(connectionMode) {
+		if !relayID.Valid {
+			primary, err := h.relayPoolBinding(ctx, ws)
+			if err != nil {
+				writeError(w, 503, "relay configuration unavailable")
+				return
+			}
+			if !primary.Valid {
+				writeError(w, 400, "relay is unavailable in this workspace")
+				return
+			}
+			relayID = primary
+		}
+		if !relayVCSInstanceURL(conn.Provider, conn.InstanceUrl, true) {
+			writeError(w, 400, "invalid Git relay binding")
+			return
+		}
+		if !checkRelayBinding(w, ctx, q, ws, relayID) {
+			return
+		}
+	} else {
+		relayID = pgtype.UUID{}
+	}
 	mode := conn.AuthMode
 	if req.AuthMode != nil {
 		mode = *req.AuthMode
-	}
-	if relayID.Valid && !relayVCSInstanceURL(conn.Provider, conn.InstanceUrl, true) {
-		writeError(w, 400, "invalid Git relay binding")
-		return
-	}
-	if !checkRelayBinding(w, ctx, q, ws, relayID) {
-		return
 	}
 	secret, ok := h.relayGitSecret(w, mode, req.AccessToken, conn.AccessTokenEncrypted, conn.BoardTokenEncrypted != "")
 	if !ok {
@@ -208,7 +244,7 @@ func (h *Handler) UpdateVCSRelay(w http.ResponseWriter, r *http.Request) {
 	if mode == "personal" {
 		login = pgtype.Text{Valid: true}
 	}
-	if err := q.SetWorkspaceVCSRelay(ctx, db.SetWorkspaceVCSRelayParams{ID: id, WorkspaceID: ws, RelayID: relayID, AuthMode: mode, AccessTokenEncrypted: secret, AccountLogin: login}); err != nil || tx.Commit(ctx) != nil {
+	if err := q.SetWorkspaceVCSRelay(ctx, db.SetWorkspaceVCSRelayParams{ID: id, WorkspaceID: ws, RelayID: relayID, AuthMode: mode, AccessTokenEncrypted: secret, AccountLogin: login, ConnectionMode: connectionMode}); err != nil || tx.Commit(ctx) != nil {
 		writeError(w, 500, "failed to store connection")
 		return
 	}

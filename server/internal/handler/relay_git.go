@@ -321,7 +321,50 @@ type gitRelayCall struct {
 	recheck    func(context.Context) bool
 }
 
+// tryDirectGitRelay lets an adaptive connection prefer a direct path when the
+// API process can reach the code host. Buffered requests can be replayed
+// through the relay pool after a transport failure; streams cannot.
+func (h *Handler) tryDirectGitRelay(ctx context.Context, conn db.VcsConnection, request relay.Request, call gitRelayCall) (*http.Response, bool) {
+	if connectionModeOrDefault(conn.ConnectionMode) != connectionModeAdaptive || call.stream != nil {
+		return nil, false
+	}
+	op := relaygit.Operation(request.Operation)
+	if op != relaygit.DiscoverFetch && op != relaygit.Fetch && op != relaygit.DiscoverPush && op != relaygit.Push {
+		return nil, false
+	}
+	instance, err := url.Parse(vcs.NormalizeInstanceURL(conn.InstanceUrl))
+	if err != nil {
+		return nil, false
+	}
+	username, credential := request.Auth.Username, request.Auth.Secret
+	if username == "" || credential == "" {
+		return nil, false
+	}
+	discovery := op == relaygit.DiscoverFetch || op == relaygit.DiscoverPush
+	var body io.Reader
+	if !discovery {
+		if call.payload == nil {
+			return nil, false
+		}
+		body = bytes.NewReader(call.payload)
+	}
+	res, err := relaygit.Exchange(ctx, directGitClient, instance, request.Repository, op, username, credential, request.VersionTwo, body, request.ContentLength)
+	if err != nil {
+		var upstream *relaygit.UpstreamError
+		if errors.As(err, &upstream) {
+			// The code host answered: direct connectivity works, so do not
+			// silently fall back to another station for a refusal.
+			return nil, false
+		}
+		return nil, false
+	}
+	return res, true
+}
+
 func (h *Handler) dispatchGitRelay(ctx context.Context, conn db.VcsConnection, request relay.Request, call gitRelayCall) (*http.Response, error) {
+	if res, ok := h.tryDirectGitRelay(ctx, conn, request, call); ok {
+		return res, nil
+	}
 	request.Kind = "gitlab"
 	request.Provider = relayProvider(conn.Provider)
 	request.Target = conn.InstanceUrl
@@ -330,6 +373,7 @@ func (h *Handler) dispatchGitRelay(ctx context.Context, conn db.VcsConnection, r
 	route := relayRoute{
 		Workspace: conn.WorkspaceID.String(), Kind: "vcs", Resource: conn.ID.String(), Primary: primary,
 		UpdatedAt: conn.UpdatedAt.Time, Fallbacks: conn.RelayFallbackIds,
+		UsePool:  usesRelay(connectionModeOrDefault(conn.ConnectionMode)),
 		ReadOnly: call.readOnly && call.stream == nil,
 		Allowed: func(station string) bool {
 			switch request.Auth.Mode {
@@ -401,7 +445,7 @@ func (h *Handler) serveRelayGit(w http.ResponseWriter, r *http.Request, conn db.
 		_ = http.NewResponseController(w).EnableFullDuplex()
 		// Small upload-pack negotiations are read-only. Keep pushes, large
 		// requests and requests without a declared length streaming.
-		if op == "fetch" && len(conn.RelayFallbackIds) > 0 && r.ContentLength >= 0 && r.ContentLength <= 64<<10 {
+		if op == "fetch" && (len(conn.RelayFallbackIds) > 0 || connectionModeOrDefault(conn.ConnectionMode) == connectionModeAdaptive) && r.ContentLength >= 0 && r.ContentLength <= 64<<10 {
 			call.payload, err = io.ReadAll(io.LimitReader(r.Body, r.ContentLength+1))
 			if err != nil || int64(len(call.payload)) != r.ContentLength {
 				writeError(w, http.StatusBadRequest, "invalid Git request body")

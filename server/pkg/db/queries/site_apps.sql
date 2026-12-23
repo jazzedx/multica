@@ -8,11 +8,11 @@
 -- so authorizations started against the previous binding cannot land.
 INSERT INTO site_app_connection (
     app_slug, scope, owner_id, workspace_id, connected_by,
-    site_url, username, password, mcp_token, api_key, access_token, relay_id,
+    site_url, username, password, mcp_token, api_key, access_token, relay_id, connection_mode,
     status
 ) VALUES (
     $1, $2, $3, $4, $5,
-    $6, $7, $8, $9, $10, $11, $12,
+    $6, $7, $8, $9, $10, $11, $12, $13,
     'active'
 )
 ON CONFLICT (scope, owner_id, app_slug, workspace_id) DO UPDATE SET
@@ -24,6 +24,7 @@ ON CONFLICT (scope, owner_id, app_slug, workspace_id) DO UPDATE SET
     api_key      = EXCLUDED.api_key,
     access_token = EXCLUDED.access_token,
     relay_id     = EXCLUDED.relay_id,
+    connection_mode = EXCLUDED.connection_mode,
     status       = 'active',
     auth_version = site_app_connection.auth_version + 1,
     connected_at = now(),

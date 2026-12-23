@@ -75,6 +75,7 @@ export function VCSConnectionRows() {
         provider,
         instance_url: instanceUrl.trim(),
         auth_mode: "personal",
+        connection_mode: "adaptive",
       });
       await qc.invalidateQueries({ queryKey: ["vcs", wsId] });
       setInstanceUrl("");

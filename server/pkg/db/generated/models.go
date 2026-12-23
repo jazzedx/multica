@@ -2421,25 +2421,26 @@ type SeatCapacityOutbox struct {
 }
 
 type SiteAppConnection struct {
-	ID          pgtype.UUID        `json:"id"`
-	AppSlug     string             `json:"app_slug"`
-	Scope       string             `json:"scope"`
-	OwnerID     pgtype.UUID        `json:"owner_id"`
-	WorkspaceID pgtype.UUID        `json:"workspace_id"`
-	ConnectedBy pgtype.UUID        `json:"connected_by"`
-	SiteUrl     string             `json:"site_url"`
-	Username    string             `json:"username"`
-	Password    []byte             `json:"password"`
-	McpToken    []byte             `json:"mcp_token"`
-	ApiKey      []byte             `json:"api_key"`
-	AccessToken []byte             `json:"access_token"`
-	RelayID     pgtype.UUID        `json:"relay_id"`
-	Status      string             `json:"status"`
-	AuthVersion int64              `json:"auth_version"`
-	ConnectedAt pgtype.Timestamptz `json:"connected_at"`
-	LastUsedAt  pgtype.Timestamptz `json:"last_used_at"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	ID             pgtype.UUID        `json:"id"`
+	AppSlug        string             `json:"app_slug"`
+	Scope          string             `json:"scope"`
+	OwnerID        pgtype.UUID        `json:"owner_id"`
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	ConnectedBy    pgtype.UUID        `json:"connected_by"`
+	SiteUrl        string             `json:"site_url"`
+	Username       string             `json:"username"`
+	Password       []byte             `json:"password"`
+	McpToken       []byte             `json:"mcp_token"`
+	ApiKey         []byte             `json:"api_key"`
+	AccessToken    []byte             `json:"access_token"`
+	RelayID        pgtype.UUID        `json:"relay_id"`
+	Status         string             `json:"status"`
+	AuthVersion    int64              `json:"auth_version"`
+	ConnectedAt    pgtype.Timestamptz `json:"connected_at"`
+	LastUsedAt     pgtype.Timestamptz `json:"last_used_at"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	ConnectionMode string             `json:"connection_mode"`
 }
 
 type SiteCounter struct {
@@ -2778,6 +2779,7 @@ type VcsConnection struct {
 	BoardAccountLogin      string             `json:"board_account_login"`
 	RelayFallbackIds       []pgtype.UUID      `json:"relay_fallback_ids"`
 	PreferredRelayID       pgtype.UUID        `json:"preferred_relay_id"`
+	ConnectionMode         string             `json:"connection_mode"`
 }
 
 type VcsPullRequest struct {
@@ -3012,6 +3014,13 @@ type WorkspaceRelay struct {
 	RevokedAt           pgtype.Timestamptz `json:"revoked_at"`
 	RuntimeReport       []byte             `json:"runtime_report"`
 	Paused              bool               `json:"paused"`
+}
+
+type WorkspaceRelayPool struct {
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	PrimaryRelayID pgtype.UUID        `json:"primary_relay_id"`
+	BackupRelayIds []pgtype.UUID      `json:"backup_relay_ids"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 }
 
 type WorkspaceServer struct {

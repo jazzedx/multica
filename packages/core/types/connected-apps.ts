@@ -30,6 +30,7 @@ export interface AppConnectionMetadata {
   /** Site address and relay binding of a native site app (Ones / Confluence / SonarQube). */
   site_url?: string;
   relay_id?: string;
+  connection_mode?: "adaptive" | "relay" | "direct";
 }
 
 export interface AppConnection {
@@ -192,8 +193,9 @@ export interface SiteAppConnectRequest {
   password: string;
   use_personal_account?: boolean;
   ones_mcp_token?: string;
-  use_relay: boolean;
+  use_relay?: boolean;
   relay_id?: string;
+  connection_mode?: "adaptive" | "relay" | "direct";
 }
 
 export interface DingTalkAppInfoResponse {

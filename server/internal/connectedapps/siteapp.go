@@ -134,10 +134,11 @@ func SiteAppPersonalLogin(slug, username string) string {
 type SiteAdapterRunner func(ctx context.Context, adapter, username, secret, token, pat string, rpc json.RawMessage) (json.RawMessage, string, error)
 
 type siteAppSupport struct {
-	box    Sealer
-	db     TxStarter
-	run    SiteAdapterRunner
-	relays *relay.Sessions
+	box       Sealer
+	db        TxStarter
+	run       SiteAdapterRunner
+	relays    *relay.Sessions
+	relayPool func(ctx context.Context, workspaceID pgtype.UUID) ([]string, error)
 
 	mu    sync.Mutex
 	tools map[string]siteToolCache
@@ -168,7 +169,7 @@ func newSiteAppSupport(cfg Config) *siteAppSupport {
 	}
 	return &siteAppSupport{
 		box: cfg.SecretBox, db: cfg.DB, run: runner, relays: cfg.RelaySessions,
-		tools: map[string]siteToolCache{},
+		relayPool: cfg.RelayPool, tools: map[string]siteToolCache{},
 	}
 }
 
@@ -216,8 +217,9 @@ type siteAppConnection struct {
 	McpToken    string
 	ApiKey      string
 	AccessToken string
-	RelayID     pgtype.UUID
-	AuthVersion int64
+	RelayID        pgtype.UUID
+	ConnectionMode string
+	AuthVersion    int64
 }
 
 func (s *Service) openSiteConnection(row db.SiteAppConnection) (siteAppConnection, error) {
@@ -227,7 +229,7 @@ func (s *Service) openSiteConnection(row db.SiteAppConnection) (siteAppConnectio
 	out := siteAppConnection{
 		ID: row.ID, WorkspaceID: row.WorkspaceID, OwnerID: row.OwnerID,
 		AppSlug: row.AppSlug, SiteURL: row.SiteUrl, Username: row.Username,
-		RelayID: row.RelayID, AuthVersion: row.AuthVersion,
+		RelayID: row.RelayID, ConnectionMode: connectionModeOrDirect(row.ConnectionMode), AuthVersion: row.AuthVersion,
 	}
 	open := func(sealed []byte) (string, error) {
 		if len(sealed) == 0 {
@@ -293,7 +295,7 @@ type SiteAppLogin struct {
 // creates its service tokens and stores the connection. A valid relayID binds
 // the workspace relay station that forwards requests; otherwise the server
 // calls the bundled adapter directly.
-func (s *Service) ConnectSiteApp(ctx context.Context, slug string, workspaceID, ownerID, actorID pgtype.UUID, siteURL string, login SiteAppLogin, relayID pgtype.UUID) (db.SiteAppConnection, error) {
+func (s *Service) ConnectSiteApp(ctx context.Context, slug string, workspaceID, ownerID, actorID pgtype.UUID, siteURL string, login SiteAppLogin, relayID pgtype.UUID, connectionMode string) (db.SiteAppConnection, error) {
 	if s.site == nil {
 		return db.SiteAppConnection{}, ErrSiteAppUnsupported
 	}
@@ -330,11 +332,18 @@ func (s *Service) ConnectSiteApp(ctx context.Context, slug string, workspaceID, 
 			return db.SiteAppConnection{}, &SiteAppInputError{Code: SiteAppCodeRelayUnavailable, Message: "the relay is unavailable in this workspace"}
 		}
 	}
+	if connectionMode == "" {
+		if relayID.Valid {
+			connectionMode = connectionModeRelay
+		} else {
+			connectionMode = connectionModeDirect
+		}
+	}
 	conn := siteAppConnection{
 		ID:          pgtype.UUID{Bytes: uuid.New(), Valid: true},
 		WorkspaceID: workspaceID, OwnerID: ownerID, AppSlug: spec.Slug,
 		SiteURL: site, Username: username, Password: password, RelayID: relayID,
-		McpToken: login.OnesMCPToken,
+		ConnectionMode: connectionMode, McpToken: login.OnesMCPToken,
 	}
 	tokens, err := s.provisionSiteApp(ctx, conn, spec)
 	if err != nil {
@@ -361,7 +370,7 @@ func (s *Service) ConnectSiteApp(ctx context.Context, slug string, workspaceID, 
 		AppSlug: spec.Slug, Scope: ScopePersonal, OwnerID: ownerID, WorkspaceID: workspaceID,
 		ConnectedBy: actorID, SiteUrl: site, Username: username,
 		Password: sealedPassword, McpToken: sealedMCP, ApiKey: sealedAPI, AccessToken: sealedAccess,
-		RelayID: relayID,
+		RelayID: relayID, ConnectionMode: connectionMode,
 	})
 	if err != nil {
 		return db.SiteAppConnection{}, err
@@ -532,13 +541,38 @@ func siteAppErrorMessage(msg string) string {
 // because the adapter bundle is older than this server.
 var errSiteAdapterUnsupported = errors.New("connectedapps: adapter operation unsupported")
 
-// siteAdapterCall runs one JSON-RPC request for conn through adapter. It uses
-// the bound relay station when relayID is set, otherwise the local bundle.
+const (
+	connectionModeAdaptive = "adaptive"
+	connectionModeRelay    = "relay"
+	connectionModeDirect   = "direct"
+)
+
+func connectionModeOrDirect(mode string) string {
+	switch mode {
+	case connectionModeAdaptive, connectionModeRelay, connectionModeDirect:
+		return mode
+	default:
+		return connectionModeDirect
+	}
+}
+
+// siteAdapterCall runs one JSON-RPC request for conn through adapter. Direct
+// connections use the local bundle, relay connections use the workspace relay
+// pool (or the legacy bound station), and adaptive connections prefer direct
+// and fall back to the relay pool when the server cannot reach the app.
 func (s *Service) siteAdapterCall(ctx context.Context, conn siteAppConnection, adapter string, rpc json.RawMessage) (json.RawMessage, string, error) {
-	if conn.RelayID.Valid {
+	switch connectionModeOrDirect(conn.ConnectionMode) {
+	case connectionModeDirect:
+		return s.runSiteAdapterLocal(ctx, conn, adapter, rpc)
+	case connectionModeAdaptive:
+		reply, issued, err := s.runSiteAdapterLocal(ctx, conn, adapter, rpc)
+		if err == nil {
+			return reply, issued, nil
+		}
+		return s.dispatchSiteRelay(ctx, conn, adapter, rpc)
+	default:
 		return s.dispatchSiteRelay(ctx, conn, adapter, rpc)
 	}
-	return s.runSiteAdapterLocal(ctx, conn, adapter, rpc)
 }
 
 func siteAdapterAuth(conn siteAppConnection, adapter string) relay.Auth {
@@ -561,7 +595,39 @@ func (s *Service) dispatchSiteRelay(ctx context.Context, conn siteAppConnection,
 	if s.site.relays == nil {
 		return nil, "", ErrSiteAppRelayUnavailable
 	}
-	relayID := util.UUIDToString(conn.RelayID)
+	stations := s.siteRelayStations(ctx, conn)
+	if len(stations) == 0 {
+		return nil, "", ErrSiteAppRelayUnavailable
+	}
+	var lastErr error
+	for _, station := range stations {
+		reply, issued, err := s.dispatchSiteRelayTo(ctx, conn, station, adapter, payload)
+		if err == nil {
+			return reply, issued, nil
+		}
+		lastErr = err
+		if !errors.Is(err, relay.ErrOffline) {
+			break
+		}
+	}
+	return nil, "", lastErr
+}
+
+// siteRelayStations lists the relay stations a site app connection may use:
+// the workspace pool when configured, otherwise the bound station.
+func (s *Service) siteRelayStations(ctx context.Context, conn siteAppConnection) []string {
+	if s.site.relayPool != nil {
+		if ids, err := s.site.relayPool(ctx, conn.WorkspaceID); err == nil && len(ids) > 0 {
+			return ids
+		}
+	}
+	if conn.RelayID.Valid {
+		return []string{util.UUIDToString(conn.RelayID)}
+	}
+	return nil
+}
+
+func (s *Service) dispatchSiteRelayTo(ctx context.Context, conn siteAppConnection, relayID, adapter string, payload []byte) (json.RawMessage, string, error) {
 	if !siteAdapterAllowed(relayID, adapter) {
 		return nil, "", ErrSiteAppRelayUnavailable
 	}

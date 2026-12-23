@@ -3,6 +3,7 @@ import {
   WorkspaceRelaysSchema, WorkspaceRelayChoicesSchema, RelayRegistrationSchema, VcsConnectionSchema, VcsConnectionListSchema, VcsRepositoriesSchema,
   VcsWebhookSchema, type WorkspaceRelays, type WorkspaceRelayChoices, type RelayRegistration, RelayRoutingSchema,
   RelayRoutingSavedSchema, type RelayRouting, type RelayRoutingUpdate,
+  RelayPoolSchema, RelayPoolSavedSchema, type RelayPool,
 } from "../workspace/relay-schemas";
 import { PersonalCopiesSchema, type PersonalCopyIdentity } from "../workspace/personal-copy-schema";
 import type { McpRouting } from "../types/workspace";
@@ -7680,6 +7681,27 @@ export class ApiClient {
       raw, RelayRoutingSavedSchema, null, { endpoint, sensitive: true },
     );
     if (!result) throw new Error("Invalid relay routing confirmation");
+  }
+
+  async getWorkspaceRelayPool(wsId: string): Promise<RelayPool> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/relay-pool`;
+    const result = parseWithFallback<RelayPool | null>(
+      await this.fetch(endpoint), RelayPoolSchema, null, { endpoint, sensitive: true },
+    );
+    if (!result) throw new Error("Invalid relay pool response");
+    return result;
+  }
+
+  async updateWorkspaceRelayPool(wsId: string, primaryRelayId: string, backupRelayIds: string[]): Promise<void> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/relay-pool`;
+    const raw = await this.fetch(endpoint, {
+      method: "PUT",
+      body: JSON.stringify({ primary_relay_id: primaryRelayId, backup_relay_ids: backupRelayIds }),
+    });
+    const result = parseWithFallback<{ ok: true } | null>(
+      raw, RelayPoolSavedSchema, null, { endpoint, sensitive: true },
+    );
+    if (!result) throw new Error("Invalid relay pool confirmation");
   }
 
   async setWorkspaceRelayPaused(wsId: string, relayId: string, paused: boolean): Promise<void> {
