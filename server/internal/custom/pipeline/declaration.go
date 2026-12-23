@@ -61,11 +61,17 @@ type Declaration struct {
 	// specialists a column's instructions wake by mention (for example an
 	// optional UI designer). A column's own executor agents are seeded too;
 	// names already present in the roster are kept.
+	// already present in the roster are kept.
 	Agents []Agent
 	// Squads are extra teams seeded without handling a column, grouping the
 	// pipeline's agents under one leader. A column's own executor squad is
 	// seeded too; names already present in the workspace are kept.
 	Squads []Squad
+	// RefreshStatusDescriptions rewrites the description of an existing
+	// non-system status under a declared key to the declared description.
+	// It is for a pipeline whose status copy is owned by the declaration and
+	// changed in a later seed; names stay as a workspace set them.
+	RefreshStatusDescriptions bool
 }
 
 // Column is one status column of the pipeline and the handoff stored on it.

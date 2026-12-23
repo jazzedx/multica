@@ -1306,10 +1306,14 @@ fills a blank role on an existing squad member from the declaration while
 keeping a role a person already set. Existing workspaces get it through `go run ./cmd/backfill_linear_pipeline`
 (idempotent: existing workflows, agents, squads, statuses are kept). The
 backfill upgrades a legacy-six-stage `线性研发流水线` workflow in place when it
-lacks current stage keys (same workflow id), and — because
-`RestoreArchivedStatuses` is set — reactivates archived statuses that still own
-the pipeline's keys (`flow_design`, `flow_design_review`, `stage_4`, …) under
-the declared name, description, category and color. On the
+lacks current stage keys (same workflow id), or when its steps still carry the
+earlier short work summaries as handoff instructions instead of the dedicated
+stage briefs, and — because `RestoreArchivedStatuses` is set — reactivates
+archived statuses that still own the pipeline's keys (`flow_design`,
+`flow_design_review`, `stage_4`, …) under the declared name, description,
+category and color. `RefreshStatusDescriptions` also refreshes the description
+of existing non-system statuses under the declared keys to the declared copy
+while keeping a member-set name. On the
 issue page, `LinearFlowBar` shows the current stage and offers the confirm/skip
 move when the issue's project is bound to a non-default workflow.
 

@@ -88,6 +88,13 @@ type StatusRestorer interface {
 	RestoreIssueStatusEntry(ctx context.Context, arg RestoreIssueStatusParams) error
 }
 
+// StatusDescriptionUpdater is implemented by stores that can refresh an
+// existing active status's description. A declaration that sets
+// RefreshStatusDescriptions fails clearly when the store lacks it.
+type StatusDescriptionUpdater interface {
+	UpdateIssueStatusEntry(ctx context.Context, arg db.UpdateIssueStatusEntryParams) (db.IssueStatus, error)
+}
+
 // seedResult is what one seeding pass resolved before returning: the status
 // keys, agents and squads it pointed the workflow at, plus the workflow row.
 type seedResult struct {
@@ -216,6 +223,7 @@ func ensureStatuses(ctx context.Context, q Store, workspaceID pgtype.UUID, decl 
 	names := make(map[string]bool, len(existing))
 	active := make(map[string]bool, len(existing))
 	activeKeyByName := make(map[string]string, len(existing))
+	activeByKey := make(map[string]db.IssueStatus, len(existing))
 	archivedID := make(map[string]pgtype.UUID, len(existing))
 	for _, row := range existing {
 		name := strings.ToLower(strings.TrimSpace(row.Name))
@@ -223,6 +231,9 @@ func ensureStatuses(ctx context.Context, q Store, workspaceID pgtype.UUID, decl 
 		names[name] = true
 		if !row.ArchivedAt.Valid {
 			active[row.Key] = true
+			if _, seen := activeByKey[row.Key]; !seen {
+				activeByKey[row.Key] = row
+			}
 			if _, taken := activeKeyByName[name]; !taken {
 				activeKeyByName[name] = row.Key
 			}
@@ -316,6 +327,26 @@ func ensureStatuses(ctx context.Context, q Store, workspaceID pgtype.UUID, decl 
 			Icon:        "",
 		}); err != nil {
 			return nil, fmt.Errorf("create status %q: %w", column.Key, err)
+		}
+	}
+	if decl.RefreshStatusDescriptions {
+		updater, ok := q.(StatusDescriptionUpdater)
+		if !ok {
+			return nil, fmt.Errorf("workspace %s cannot seed this pipeline: the store cannot refresh status descriptions", UUIDText(workspaceID))
+		}
+		for _, column := range decl.Columns {
+			key := resolved[column.Key]
+			row, exists := activeByKey[key]
+			if !exists || row.IsSystem || row.Description == column.Description {
+				continue
+			}
+			if _, err := updater.UpdateIssueStatusEntry(ctx, db.UpdateIssueStatusEntryParams{
+				ID:          row.ID,
+				WorkspaceID: workspaceID,
+				Description: pgtype.Text{String: column.Description, Valid: true},
+			}); err != nil {
+				return nil, fmt.Errorf("refresh status %q description: %w", key, err)
+			}
 		}
 	}
 	return resolved, nil

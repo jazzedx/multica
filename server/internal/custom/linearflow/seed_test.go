@@ -199,6 +199,32 @@ func (f *fakeStore) RestoreIssueStatusEntry(_ context.Context, arg pipeline.Rest
 	return errors.New("archived status not found")
 }
 
+func (f *fakeStore) UpdateIssueStatusEntry(_ context.Context, arg db.UpdateIssueStatusEntryParams) (db.IssueStatus, error) {
+	for i, row := range f.statuses {
+		if row.ID != arg.ID || row.IsSystem || row.ArchivedAt.Valid {
+			continue
+		}
+		if arg.Name.Valid {
+			row.Name = arg.Name.String
+		}
+		if arg.Description.Valid {
+			row.Description = arg.Description.String
+		}
+		if arg.Color.Valid {
+			row.Color = arg.Color.String
+		}
+		if arg.Icon.Valid {
+			row.Icon = arg.Icon.String
+		}
+		if arg.Position.Valid {
+			row.Position = arg.Position.Float64
+		}
+		f.statuses[i] = row
+		return row, nil
+	}
+	return db.IssueStatus{}, errors.New("status not found")
+}
+
 func (f *fakeStore) agentIDByName(t *testing.T, name string) pgtype.UUID {
 	t.Helper()
 	for _, row := range f.agents {
@@ -560,6 +586,79 @@ func TestUpgradeRewritesLegacyLinearWorkflow(t *testing.T) {
 	}
 	if store.workflowUpdates != 1 || string(store.workflows[0].Steps) != string(edited) {
 		t.Fatalf("current workflow was rewritten: updates=%d", store.workflowUpdates)
+	}
+}
+
+func TestUpgradeRefreshesLegacyInstructionsAndStatusDescriptions(t *testing.T) {
+	store := &fakeStore{}
+	workspaceID, ownerID := newUUID(), newUUID()
+	if err := Ensure(context.Background(), store, workspaceID, ownerID); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+	var raw []pipeline.StoredStep
+	if err := json.Unmarshal(store.workflows[0].Steps, &raw); err != nil {
+		t.Fatalf("decode steps: %v", err)
+	}
+	for i := range raw {
+		if raw[i].StatusKey == DesignStatusKey {
+			raw[i].Instructions = legacyStageInstructions[DesignStatusKey]
+			raw[i].ConfirmBeforeAdvance = true
+		}
+	}
+	encoded, err := json.Marshal(raw)
+	if err != nil {
+		t.Fatalf("encode steps: %v", err)
+	}
+	store.workflows[0].Steps = encoded
+	var wantDescription string
+	for i := range store.statuses {
+		if store.statuses[i].Key == DesignStatusKey {
+			store.statuses[i].Description = "旧方案设计描述"
+			wantDescription = declaration().Columns[1].Description
+		}
+	}
+
+	if err := Upgrade(context.Background(), store, workspaceID, ownerID); err != nil {
+		t.Fatalf("Upgrade: %v", err)
+	}
+	if store.workflowUpdates != 1 {
+		t.Fatalf("workflow updates = %d, want 1", store.workflowUpdates)
+	}
+	steps, err := issueworkflow.DecodeSteps(store.workflows[0].Steps)
+	if err != nil {
+		t.Fatalf("decode upgraded steps: %v", err)
+	}
+	var design issueworkflow.Step
+	for _, step := range steps {
+		if step.StatusKey == DesignStatusKey {
+			design = step
+		}
+	}
+	if design.ConfirmBeforeAdvance || !strings.Contains(design.Instructions, designInstructions) {
+		t.Errorf("方案设计 step = %+v, want the current brief without confirmation hold", design)
+	}
+	for _, row := range store.statuses {
+		if row.Key == DesignStatusKey && row.Description != wantDescription {
+			t.Errorf("方案设计 description = %q, want %q", row.Description, wantDescription)
+		}
+	}
+
+	// A member-edited instruction on the current workflow is not rewritten again.
+	raw = nil
+	if err := json.Unmarshal(store.workflows[0].Steps, &raw); err != nil {
+		t.Fatalf("decode current steps: %v", err)
+	}
+	raw[0].Instructions = "成员手改"
+	edited, err := json.Marshal(raw)
+	if err != nil {
+		t.Fatalf("encode edited steps: %v", err)
+	}
+	store.workflows[0].Steps = edited
+	if err := Upgrade(context.Background(), store, workspaceID, ownerID); err != nil {
+		t.Fatalf("second Upgrade: %v", err)
+	}
+	if store.workflowUpdates != 1 || string(store.workflows[0].Steps) != string(edited) {
+		t.Fatalf("member-edited workflow was rewritten: updates=%d", store.workflowUpdates)
 	}
 }
 

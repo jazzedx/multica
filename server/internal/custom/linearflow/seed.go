@@ -188,6 +188,25 @@ const mergeInstructions = `当前任务已通过人工验收，请拉取评论�
 // for people.
 const circuitBreakerRule = "熔断规则：同一问题被反复打回超过 3 次时，停止继续打回或重试，改为手动或通过指令将 issue 状态移至「阻塞/需介入」（flow_blocked）并在评论说明阻塞原因，由负责人介入处理。"
 
+// legacyStageInstructions are the short work summaries earlier seeds stored
+// as a stage's handoff instructions. A workflow that still carries one of
+// them where the declaration now has a dedicated brief is an older seed and
+// is rewritten in place; a member-edited instruction does not match and is
+// left alone.
+var legacyStageInstructions = map[string]string{
+	InitialStatusKey:      "需求池，等待排期或拆解；由负责人确认后进入方案设计。",
+	DesignStatusKey:       "拆解任务、生成技术方案与接口契约（Spec）。",
+	DesignReviewStatusKey: "第一道人工门禁：确认技术边界与需求理解无误（跳过繁琐细节，只看核心方案）。",
+	DevStatusKey:          "仅在独立 Feature 分支上编码、运行本地单测，暂不提 PR（避免无效 PR 刷屏）。",
+	SelfReviewStatusKey:   "自动化技术门禁：检查代码规范、Diff 覆盖率、安全漏洞；不通过直接打回开发中。",
+	TestStatusKey:         "启动预览环境或执行 E2E 测试，生成带截图/录屏的《验收证据包》。",
+	ReviewStatusKey:       "第二道人工门禁：基于《验收证据包》做业务效果拍板，不再逐行看底层代码。",
+	MergeStatusKey:        "验收通过后自动创建 PR 并合入 release 集成分支，凑齐批次后统一合并至 main 并清理分支。",
+	BlockedStatusKey:      "异常处理出口：连续失败或需要人工介入时由人工把 issue 移到本列，排查后继续开发或退回方案设计。",
+	DoneStatusKey:         "终态归档。",
+	CancelledStatusKey:    "终态归档。",
+}
+
 // stageColumns are the stages plus the two terminal built-in columns, in board
 // order. No agent stage holds after its run; the design, self-review,
 // validation and review stages may be skipped from the preceding stage.
@@ -348,12 +367,13 @@ func declaration() pipeline.Declaration {
 		})
 	}
 	return pipeline.Declaration{
-		WorkflowName:            WorkflowName,
-		WorkflowDescription:     WorkflowDescription,
-		InitialStatusKey:        InitialStatusKey,
-		ReuseNamedStatuses:      true,
-		RestoreArchivedStatuses: true,
-		Columns:                 columns,
+		WorkflowName:              WorkflowName,
+		WorkflowDescription:       WorkflowDescription,
+		InitialStatusKey:          InitialStatusKey,
+		ReuseNamedStatuses:        true,
+		RestoreArchivedStatuses:   true,
+		RefreshStatusDescriptions: true,
+		Columns:                   columns,
 		Squads: []pipeline.Squad{{
 			Name:        SquadName,
 			Description: SquadDescription,
@@ -427,6 +447,23 @@ func Upgrade(ctx context.Context, q pipeline.UpgradeStore, workspaceID, ownerID 
 		}
 		for _, key := range expectedKeys {
 			if !present[key] {
+				return true
+			}
+		}
+		currentByKey := make(map[string]string, len(decl.Columns))
+		legacyByKey := make(map[string]string, len(decl.Columns))
+		for i, column := range decl.Columns {
+			if i >= len(expectedKeys) {
+				break
+			}
+			currentByKey[expectedKeys[i]] = column.Instructions
+			if legacy, ok := legacyStageInstructions[column.Key]; ok {
+				legacyByKey[expectedKeys[i]] = legacy
+			}
+		}
+		for _, step := range steps {
+			legacy, ok := legacyByKey[step.StatusKey]
+			if ok && step.Instructions == legacy && step.Instructions != currentByKey[step.StatusKey] {
 				return true
 			}
 		}
