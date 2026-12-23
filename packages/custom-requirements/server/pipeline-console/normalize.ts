@@ -605,7 +605,7 @@ function resolveNodeStatus(node: StateNode, issue: StateIssue | undefined): Cons
   const issueStatus = str(issue?.status, "");
   if (raw === "passed") return "passed";
   if (raw === "blocked") return issueStatus === "cancelled" ? "cancelled" : "blocked";
-  if (raw === "running" || raw === "dispatched") return "running";
+  if (raw === "running" || raw === "dispatched") return issueStatus === "done" ? "passed" : "running";
   if (raw === "failed") return "failed";
   if (raw === "cancelled" || issueStatus === "cancelled") return "cancelled";
   if (issueStatus === "done") return "passed";
@@ -866,6 +866,11 @@ function deriveRunStatus(
   }
   if (nodes.length > 0 && nodes.every((node) => node.status === "passed")) {
     return { status: "delivered", status_reason: "全部节点已通过并合并", retry_limit_exceeded: retryLimitExceeded };
+  }
+  // A done root issue is not delivery on its own: fix nodes spawned by gate
+  // failures (or a redispatched node) can still be pending or running.
+  if (nodes.some((node) => node.status !== "passed" && node.status !== "cancelled")) {
+    return { status: "in_progress", status_reason: "仍有未完成节点", retry_limit_exceeded: retryLimitExceeded };
   }
   if (rootStatus === "done") {
     return { status: "delivered", status_reason: "根 Issue 已完成", retry_limit_exceeded: retryLimitExceeded };

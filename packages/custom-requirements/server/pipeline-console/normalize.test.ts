@@ -273,7 +273,7 @@ describe("pipeline console normalization", () => {
     expect(invalid.inbox.stuck?.[0]?.chain_error).toContain("hash");
   });
 
-  it("reports a stuck fix node at its own station with origin failure context and delivered run status", () => {
+  it("reports a stuck fix node at its own station with origin failure context and keeps the run active", () => {
     const state: PipelineState = {
       version: 1,
       run: "run-mult-222",
@@ -347,12 +347,123 @@ describe("pipeline console normalization", () => {
       status_key: "todo",
       issue_status: "todo",
       dispatched_at: "2026-12-21T09:44:14.013Z",
-      run_status: "delivered",
-      run_status_reason: "根 Issue 已完成",
+      run_status: "in_progress",
+      run_status_reason: "仍有未完成节点",
       origin_node_identifier: "MULT-222",
       origin_node_status_label: "已完成",
       origin_reason: "commands[0]: stdout_hash mismatch",
     });
+    expect(snapshot.my_tasks).toHaveLength(1);
+    expect(snapshot.my_tasks[0]).toMatchObject({
+      issue_identifier: "MULT-224",
+      status: "running",
+    });
+  });
+
+  it("shows a pending fix node of a done root issue as an unfinished task", () => {
+    const state: PipelineState = {
+      version: 1,
+      run: "run-mult-231",
+      root_issue: "root-1",
+      project: "测试",
+      workflow: "线性研发流水线",
+      created_at: "2026-12-22T03:08:09.789Z",
+      updated_at: "2026-12-22T11:37:17.588Z",
+      issues: {
+        "root-1": { id: "root-1", identifier: "MULT-231", title: "需求", status: "done" },
+        "fix-1": {
+          id: "fix-1",
+          identifier: "MULT-235",
+          title: "修复 MULT-231 门禁失败 #1",
+          status: "flow_merge",
+        },
+      },
+      nodes: {
+        "root-1": {
+          node_id: "root-1",
+          issue_id: "root-1",
+          identifier: "MULT-231",
+          title: "需求",
+          status: "passed",
+          updated_at: "2026-12-22T10:36:15.035Z",
+        },
+        "fix-1": {
+          node_id: "fix-1",
+          issue_id: "fix-1",
+          identifier: "MULT-235",
+          title: "修复 MULT-231 门禁失败 #1",
+          kind: "fix",
+          fix_of: "root-1",
+          status: "pending",
+          updated_at: "2026-12-22T11:37:17.588Z",
+        },
+      },
+    };
+    const snapshot = normalizeSnapshot({
+      state,
+      workflowYaml: DEMO_WORKFLOW_YAML,
+      evidence: {},
+      source: {
+        mode: "live",
+        repo: "test",
+        state_branch: "pipeline/state",
+        revision: "abc1234",
+        synced_at: null,
+        generated_at: "2026-12-22T12:00:00.000Z",
+        workflow_file: "pipeline/workflow.yaml",
+      },
+      now: Date.parse("2026-12-22T12:00:00.000Z"),
+    });
+    expect(snapshot.runs[0]).toMatchObject({
+      status: "in_progress",
+      status_reason: "仍有未完成节点",
+    });
+    expect(snapshot.my_tasks).toHaveLength(1);
+    expect(snapshot.my_tasks[0]).toMatchObject({
+      issue_identifier: "MULT-235",
+      status: "pending",
+    });
+  });
+
+  it("treats a dispatched task node whose issue is done as passed instead of unfinished", () => {
+    const state: PipelineState = {
+      version: 1,
+      run: "run-mult-241",
+      root_issue: "root-1",
+      project: "测试",
+      workflow: "线性研发流水线",
+      created_at: "2026-12-22T13:34:00.771Z",
+      updated_at: "2026-12-23T00:45:31.125Z",
+      issues: {
+        "root-1": { id: "root-1", identifier: "MULT-241", title: "需求", status: "done" },
+      },
+      nodes: {
+        "root-1": {
+          node_id: "root-1",
+          issue_id: "root-1",
+          identifier: "MULT-241",
+          title: "需求",
+          status: "dispatched",
+          updated_at: "2026-12-23T00:45:31.125Z",
+        },
+      },
+    };
+    const snapshot = normalizeSnapshot({
+      state,
+      workflowYaml: DEMO_WORKFLOW_YAML,
+      evidence: {},
+      source: {
+        mode: "live",
+        repo: "test",
+        state_branch: "pipeline/state",
+        revision: "abc1234",
+        synced_at: null,
+        generated_at: "2026-12-23T01:00:00.000Z",
+        workflow_file: "pipeline/workflow.yaml",
+      },
+      now: Date.parse("2026-12-23T01:00:00.000Z"),
+    });
+    expect(snapshot.runs[0]?.status).toBe("delivered");
     expect(snapshot.my_tasks).toEqual([]);
   });
 
