@@ -87,6 +87,12 @@ type Column struct {
 	// is offered as skippable and can be jumped over with one action. Terminal
 	// columns cannot be skippable.
 	Skippable bool
+	// MemberExit marks a person-handled column that intentionally ends a path
+	// without handing off to an agent or squad after it: an exception exit
+	// (for example 阻塞/需介入) a person resolves and routes back, rather than
+	// a confirmation gate. Validate accepts a member column with no agent or
+	// squad after it only when this is set.
+	MemberExit bool
 	// NextStatusKey and BackStatusKey optionally pin where an issue goes when
 	// it moves on or is sent back. Empty means the board order decides.
 	NextStatusKey string

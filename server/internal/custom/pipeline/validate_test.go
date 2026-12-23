@@ -176,6 +176,16 @@ func TestValidateRejectsAPersonColumnWithNoAgentAfterIt(t *testing.T) {
 	}
 }
 
+func TestValidateAcceptsAMemberExitWithoutAnAgentAfterIt(t *testing.T) {
+	decl := validDeclaration()
+	decl.Columns[1].MemberExit = true
+	decl.Columns = decl.Columns[:2]
+
+	if err := Validate(decl); err != nil {
+		t.Fatalf("Validate rejected a member exit column: %v", err)
+	}
+}
+
 // The first column may be handed to a person: it is where an issue enters the
 // pipeline, an entry station rather than a gate between two AI stages.
 func TestValidateAcceptsAPersonColumnAsTheEntryStation(t *testing.T) {

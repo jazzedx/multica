@@ -170,6 +170,9 @@ func TestDeclarationIsValidAndLinear(t *testing.T) {
 			t.Errorf("%s executor = %q, want member", key, got)
 		}
 	}
+	if !byKey[BlockedStatusKey].MemberExit {
+		t.Errorf("%s should be a member exit", BlockedStatusKey)
+	}
 	for _, key := range []string{DesignStatusKey, DevStatusKey, SelfReviewStatusKey, TestStatusKey, MergeStatusKey} {
 		column := byKey[key]
 		if column.Executor.Kind != pipeline.ExecutorAgent {

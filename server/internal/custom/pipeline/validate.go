@@ -26,7 +26,9 @@ func invalid(format string, args ...any) error {
 // The gate rules are the ones that would otherwise fail silently: the workbench
 // reads a person-handled column as a gate only between two AI stages — an agent
 // or a squad handles the column after it, and some column before it already has
-// a handler. The first column is the exception: it is where an issue enters the
+// a handler. A column marked MemberExit is deliberately an exception exit
+// rather than a gate, so it may end a path without an agent or squad after it.
+// The first column is the exception: it is where an issue enters the
 // pipeline, an entry station rather than a gate, so it may be handed to a
 // person with nothing before it.
 func Validate(decl Declaration) error {
@@ -100,7 +102,7 @@ func Validate(decl Declaration) error {
 				return invalid("column %q routes to %q, which is not another column of this pipeline", column.Key, route)
 			}
 		}
-		if column.Executor.Kind == ExecutorMember {
+		if column.Executor.Kind == ExecutorMember && !column.MemberExit {
 			if index+1 >= len(decl.Columns) {
 				return invalid("column %q is handed to a person but ends the pipeline: it is only read as a gate when an agent or squad handles the column after it", column.Key)
 			}

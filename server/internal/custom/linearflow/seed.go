@@ -83,17 +83,18 @@ const (
 )
 
 type stageColumn struct {
-	Key       string
-	Name      string
-	Category  string
-	Color     string
-	Work      string
-	Agent     string
-	AgentLine string
-	Confirm   bool
-	Skippable bool
-	Next      string
-	Back      string
+	Key        string
+	Name       string
+	Category   string
+	Color      string
+	Work       string
+	Agent      string
+	AgentLine  string
+	Confirm    bool
+	Skippable  bool
+	MemberExit bool
+	Next       string
+	Back       string
 }
 
 // stageColumns are the stages plus the two terminal built-in columns, in board
@@ -189,13 +190,14 @@ var stageColumns = []stageColumn{
 		Back:      ReviewStatusKey,
 	},
 	{
-		Key:      BlockedStatusKey,
-		Name:     "阻塞/需介入",
-		Category: categoryStarted,
-		Color:    reviewColor,
-		Work:     "异常熔断出口：AI 在 开发 ↔ 自审/验证 连续失败超过 3 次时自动流转至此，由人工介入，防止 Token 无限空转。",
-		Next:     DevStatusKey,
-		Back:     DesignStatusKey,
+		Key:        BlockedStatusKey,
+		Name:       "阻塞/需介入",
+		Category:   categoryStarted,
+		Color:      reviewColor,
+		Work:       "异常熔断出口：AI 在 开发 ↔ 自审/验证 连续失败超过 3 次时自动流转至此，由人工介入，防止 Token 无限空转。",
+		MemberExit: true,
+		Next:       DevStatusKey,
+		Back:       DesignStatusKey,
 	},
 	{
 		Key:      DoneStatusKey,
@@ -241,6 +243,7 @@ func declaration() pipeline.Declaration {
 			Executor:             executor,
 			ConfirmBeforeAdvance: stage.Confirm,
 			Skippable:            stage.Skippable,
+			MemberExit:           stage.MemberExit,
 			NextStatusKey:        stage.Next,
 			BackStatusKey:        stage.Back,
 		})
