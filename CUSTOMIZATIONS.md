@@ -1564,3 +1564,12 @@ Seams in upstream files:
 | `packages/custom-requirements/pipeline-console/{model.ts,followup-model.ts,inbox-model.ts,copy.ts,inbox-view.tsx,index.ts,*.test.*}` | 接管态 `followup` 快照类型、派生与可用性纯函数、后续操作面板、确认框、等待轮询、冲突提示与演示只读 | Low. Own custom package. |
 | `packages/custom-requirements/pipeline-console/{decision-model.ts,followup-model.ts}` | 决策与后续操作请求校验/评论组装，服务端 demo fixture 读取保持纯函数 | Low. Own custom package. |
 | `docs/pipeline-console-followup-actions-design.md`、`packages/custom-requirements/pipeline-console/prototype-inbox-followup-actions.html` | 设计稿与可交互原型 | Low. Docs/prototype only. |
+
+## 流水线控制台阻塞状态处理（FlowPilot console blocked status）
+
+自定义流水线的阻塞出口（如 `flow_blocked`，状态目录 `category` 仍为 `started`）在快照投影中识别为 blocked 节点，并在「待我确认」页提供恢复到流程工位或终止运行的操作；写回复用现有 followup 路由更新 Issue 状态与评论，由原生工作流交接给目标工位负责人重新派发。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/custom/pipelineconsole/snapshot.go`、`snapshot_test.go` | 识别阻塞状态（`blocked` / `flow_blocked` / 状态名含「阻塞」「需介入」），投影节点为 `blocked` 并生成 `kind: "blocked"` 的卡住项（不进入 escalation） | Low. Own custom package. |
+| `packages/custom-requirements/pipeline-console/{model.ts,normalize.ts,inbox-model.ts,copy.ts,inbox-view.tsx,inbox-model.test.ts,stage2-views.test.tsx}` | 解析 `blocked` 类型、按工位 `next_status_key` / `back_status_key` 生成路由目标、阻塞处理面板与确认/等待/冲突提示 | Low. Own custom package. |

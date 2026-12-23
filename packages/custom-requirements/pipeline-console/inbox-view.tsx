@@ -12,6 +12,7 @@ import {
 import { cn } from "@multica/ui/lib/utils";
 import { CONSOLE_COPY } from "./copy";
 import {
+  blockedRouteTargets,
   followupActionAvailable,
   formatAssignee,
   gateConditionState,
@@ -910,6 +911,300 @@ export function EscalationDetail({
   );
 }
 
+function blockedTargetLabel(role: "next" | "back"): string {
+  return role === "next"
+    ? CONSOLE_COPY.inboxStuckBlockedTargetNext
+    : CONSOLE_COPY.inboxStuckBlockedTargetBack;
+}
+
+type BlockedSubmit =
+  | { kind: "route"; targetKey: string }
+  | { kind: "terminate" };
+
+export function BlockedActionSection({
+  item,
+  snapshot,
+  runId,
+  onDone,
+  onRefresh,
+}: {
+  item: InboxStuck;
+  snapshot: ConsoleSnapshot;
+  runId: string;
+  onDone: (message: string) => void;
+  onRefresh: () => void;
+}) {
+  const run = runForItem(snapshot, item);
+  const defaultActor = run?.initiator && run.initiator !== "—" ? run.initiator : "";
+  const [actor, setActor] = useState(defaultActor);
+  const [comment, setComment] = useState("");
+  const [pending, setPending] = useState<BlockedSubmit | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState(false);
+  const [waiting, setWaiting] = useState<{ startedAt: number; baseline: string; message: string } | null>(
+    null,
+  );
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const onRefreshRef = useRef(onRefresh);
+  onRefreshRef.current = onRefresh;
+  const stateSignature = stuckStateSignature(item);
+  const station =
+    snapshot.workflow.stations.find((candidate) => candidate.status_key === item.status_key) ??
+    snapshot.workflow.stations.find((candidate) => candidate.status_key === item.issue_status) ??
+    null;
+  const targets = blockedRouteTargets(station, item.issue_status || item.status_key);
+  const waitingElapsed = waiting ? Math.max(0, Math.round((nowMs - waiting.startedAt) / 1000)) : 0;
+  const waitingSlow = waiting !== null && waitingElapsed * 1000 >= FOLLOWUP_WAIT_SLOW_MS;
+  const pendingLabel = pending
+    ? pending.kind === "route"
+      ? {
+          title: CONSOLE_COPY.inboxStuckBlockedConfirmTitle(
+            `${blockedTargetLabel(
+              targets.find((target) => target.key === pending.targetKey)?.role ?? "next",
+            )}「${stationName(snapshot, pending.targetKey)}」`,
+          ),
+          body: CONSOLE_COPY.inboxStuckBlockedConfirmBody,
+        }
+      : {
+          title: CONSOLE_COPY.inboxStuckBlockedConfirmTitle(CONSOLE_COPY.inboxStuckTerminateLabel),
+          body: CONSOLE_COPY.inboxStuckBlockedConfirmBody,
+        }
+    : null;
+
+  useEffect(() => {
+    if (!waiting) return;
+    if (stateSignature !== waiting.baseline) setWaiting(null);
+  }, [stateSignature, waiting]);
+
+  useEffect(() => {
+    if (!waiting) return;
+    setNowMs(Date.now());
+    const tick = setInterval(() => setNowMs(Date.now()), 1000);
+    const poll = setInterval(() => {
+      if (Date.now() - waiting.startedAt >= FOLLOWUP_WAIT_MAX_MS) return;
+      onRefreshRef.current();
+    }, FOLLOWUP_WAIT_POLL_MS);
+    return () => {
+      clearInterval(tick);
+      clearInterval(poll);
+    };
+  }, [waiting]);
+
+  const submit = async (choice: BlockedSubmit) => {
+    if (submitting || !actor.trim()) return;
+    setSubmitting(true);
+    setError(null);
+    setConflict(false);
+    setPending(null);
+    const payload: FollowupSubmitPayload = {
+      action: choice.kind === "route" ? "resume" : "terminate",
+      run_id: runId,
+      node_id: item.node_id,
+      node_identifier: item.node_identifier,
+      issue_id: item.issue_id,
+      issue_identifier: item.issue_identifier,
+      gate_name: item.gate_name,
+      ...(choice.kind === "route" ? { resume_status_key: choice.targetKey } : {}),
+      actor: actor.trim(),
+      comment,
+      expected: {
+        node_status: "blocked",
+        issue_status: item.issue_status || item.status_key,
+        active_task_id: null,
+      },
+    };
+    try {
+      await postFollowup(payload);
+      const message =
+        choice.kind === "route"
+          ? CONSOLE_COPY.inboxStuckBlockedSubmitted(
+              stationName(snapshot, choice.targetKey),
+              choice.targetKey,
+            )
+          : CONSOLE_COPY.inboxStuckFollowupSubmitted(CONSOLE_COPY.inboxStuckTerminateLabel);
+      setWaiting({ startedAt: Date.now(), baseline: stuckStateSignature(item), message });
+      setNowMs(Date.now());
+      onDone(message);
+    } catch (caught) {
+      if (caught instanceof FollowupConflictError) {
+        setConflict(true);
+        setError(caught.message);
+      } else {
+        setError(caught instanceof Error ? caught.message : "后续操作写回失败");
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <>
+      {waiting ? (
+        <div
+          role="status"
+          className="mb-2 rounded-lg border border-[#c7d2fe] bg-[#f7f8ff] px-2.5 py-2 text-[11px] text-[#3730a3]"
+        >
+          <div className="font-semibold">{waiting.message}</div>
+          <div className="mt-0.5 text-[10.5px] text-[#475569]">
+            {CONSOLE_COPY.inboxStuckBlockedWaitingElapsed(formatDuration(waitingElapsed))}
+          </div>
+          {waitingSlow ? (
+            <div className="mt-1 rounded-md border border-[#fedf89] bg-[#fffaeb] px-2 py-1.5 text-[10.5px] leading-4 text-[#b54708]">
+              <div className="font-semibold">{CONSOLE_COPY.inboxStuckBlockedWaitingSlow}</div>
+              <div>{CONSOLE_COPY.inboxStuckBlockedWaitingHint}</div>
+            </div>
+          ) : null}
+          <div className="mt-1.5">
+            <button
+              type="button"
+              onClick={() => onRefresh()}
+              className={cn(buttonClass.base, buttonClass.default)}
+            >
+              {CONSOLE_COPY.inboxStuckFollowupRefresh}
+            </button>
+          </div>
+        </div>
+      ) : null}
+      <div className="rounded-lg border border-[#fedf89] bg-[#fffaeb] px-3 py-2.5 text-[11px] text-[#7a2e0e]">
+        <div className="font-semibold">{CONSOLE_COPY.inboxStuckBlockedCallout}</div>
+        <div className="mt-1 text-[10.5px] text-[#b54708]">
+          {CONSOLE_COPY.inboxStuckBlockedCalloutHint(item.station_name || station?.name || item.status_key)}
+        </div>
+      </div>
+      {targets.length === 0 ? (
+        <div className="mt-2 rounded-lg border border-[#fedf89] bg-[#fffaeb] px-2.5 py-2 text-[10.5px] leading-4 text-[#b54708]">
+          {CONSOLE_COPY.inboxStuckBlockedNoTarget}
+        </div>
+      ) : null}
+      <textarea
+        value={comment}
+        onChange={(event) => setComment(event.target.value)}
+        disabled={submitting}
+        rows={2}
+        placeholder={CONSOLE_COPY.inboxStuckFollowupCommentPlaceholder}
+        aria-label="阻塞处理说明"
+        className="mt-2.5 w-full resize-y rounded-lg border border-[#e2e8f0] bg-white px-3 py-2 text-[12px] text-[#0f172a] outline-none placeholder:text-[#94a3b8] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-60"
+      />
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+        <ActorInput value={actor} onChange={(value) => setActor(value)} disabled={submitting} />
+      </div>
+      <div className="mt-2.5 text-[11px] font-bold text-[#0f172a]">
+        {CONSOLE_COPY.inboxStuckFollowupNextTitle}
+      </div>
+      <div className="mt-1.5 grid gap-1.5">
+        {targets.map((target) => {
+          const label = blockedTargetLabel(target.role);
+          const name = stationName(snapshot, target.key);
+          return (
+            <div
+              key={target.key}
+              className="rounded-lg border border-[#eef2f7] bg-[#fbfcfe] px-2.5 py-2"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[12px] font-semibold text-[#0f172a]">
+                    {`${label} · ${name}`}
+                  </div>
+                  <p className="mt-0.5 text-[11px] leading-4 text-[#64748b]">
+                    {CONSOLE_COPY.inboxStuckBlockedTargetDesc(name, target.key)}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={submitting || !actor.trim()}
+                  onClick={() => setPending({ kind: "route", targetKey: target.key })}
+                  className={cn(buttonClass.base, buttonClass.default)}
+                >
+                  {label}
+                </button>
+              </div>
+            </div>
+          );
+        })}
+        <div className="rounded-lg border border-[#eef2f7] bg-[#fbfcfe] px-2.5 py-2">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-[12px] font-semibold text-[#0f172a]">
+                {CONSOLE_COPY.inboxStuckTerminateLabel}
+              </div>
+              <p className="mt-0.5 text-[11px] leading-4 text-[#64748b]">
+                {CONSOLE_COPY.inboxStuckFollowupTerminateDesc}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={submitting || !actor.trim()}
+              onClick={() => setPending({ kind: "terminate" })}
+              className={cn(buttonClass.base, buttonClass.default)}
+            >
+              {CONSOLE_COPY.inboxStuckTerminateLabel}
+            </button>
+          </div>
+        </div>
+      </div>
+      {pending && pendingLabel ? (
+        <div
+          role="alertdialog"
+          aria-label={pendingLabel.title}
+          className="mt-2 rounded-lg border border-[#c7d2fe] bg-[#f7f8ff] px-2.5 py-2 text-[11px] text-[#3730a3]"
+        >
+          <div className="font-semibold">{pendingLabel.title}</div>
+          <p className="mt-0.5 text-[10.5px] leading-4 text-[#475569]">{pendingLabel.body}</p>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => setPending(null)}
+              className={cn(buttonClass.base, buttonClass.default)}
+            >
+              {CONSOLE_COPY.inboxStuckFollowupConfirmCancel}
+            </button>
+            <button
+              type="button"
+              disabled={submitting || !actor.trim()}
+              onClick={() => void submit(pending)}
+              className={cn(buttonClass.base, buttonClass.primary)}
+            >
+              {submitting ? CONSOLE_COPY.inboxSubmitting : CONSOLE_COPY.inboxStuckFollowupConfirmOk}
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {conflict ? (
+        <div
+          role="alert"
+          className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#fecdca] bg-[#fef3f2] px-2.5 py-2 text-[11.5px] text-[#b42318]"
+        >
+          <span className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            <span className="break-words">{error || CONSOLE_COPY.inboxStuckFollowupConflict}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setConflict(false);
+              setError(null);
+              onRefresh();
+            }}
+            className={cn(buttonClass.base, buttonClass.default)}
+          >
+            {CONSOLE_COPY.inboxStuckFollowupRefresh}
+          </button>
+        </div>
+      ) : error ? (
+        <div
+          role="alert"
+          className="mt-2 flex items-start gap-2 rounded-lg border border-[#fecdca] bg-[#fef3f2] px-2.5 py-2 text-[11.5px] text-[#b42318]"
+        >
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          <span className="break-words">{error}</span>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 function failedConditionCount(entry: InboxEntry): number {
   if (entry.kind !== "signoff") return 0;
   return entry.data.conditions.filter((condition) => gateConditionState(condition) === "fail").length;
@@ -938,6 +1233,7 @@ function StuckDetail({
   const defaultActor = run?.initiator && run.initiator !== "—" ? run.initiator : "";
   const followup = item.followup;
   const followupActive = followup?.active === true;
+  const blockedMode = item.kind === "blocked";
   const demoMode = snapshot.source.mode === "demo";
   const [actor, setActor] = useState(() => followup?.actor || defaultActor);
   const [comment, setComment] = useState("");
@@ -957,11 +1253,13 @@ function StuckDetail({
   const recommendationLabel = recommendation ? STUCK_ACTION_LABEL[recommendation.choice] : "";
   const followupRecommendation = followupActive ? recommendFollowupAction(item) : null;
   const kindLabel =
-    item.kind === "dispatched_no_evidence"
-      ? CONSOLE_COPY.inboxStuckKindDispatched
-      : item.kind === "evidence_pending"
-        ? CONSOLE_COPY.inboxStuckKindEvidencePending
-        : CONSOLE_COPY.inboxStuckKindChainInvalid;
+    item.kind === "blocked"
+      ? CONSOLE_COPY.inboxStuckKindBlocked
+      : item.kind === "dispatched_no_evidence"
+        ? CONSOLE_COPY.inboxStuckKindDispatched
+        : item.kind === "evidence_pending"
+          ? CONSOLE_COPY.inboxStuckKindEvidencePending
+          : CONSOLE_COPY.inboxStuckKindChainInvalid;
   const taskRun = item.latest_task_run ?? null;
   const taskRunStatus = taskRun?.status
     ? CONSOLE_COPY.inboxStuckTaskRunStatus[taskRun.status] ?? taskRun.status
@@ -1223,7 +1521,11 @@ function StuckDetail({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <TonePill tone="amber">
-              {followupActive ? CONSOLE_COPY.inboxStuckFollowupBadge : CONSOLE_COPY.inboxStuckBadge}
+              {followupActive
+                ? CONSOLE_COPY.inboxStuckFollowupBadge
+                : blockedMode
+                  ? CONSOLE_COPY.inboxStuckKindBlocked
+                  : CONSOLE_COPY.inboxStuckBadge}
             </TonePill>
             <span className="rounded-md border border-[#fedf89] bg-[#fffaeb] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#b54708]">
               {item.gate_name}
@@ -1310,7 +1612,11 @@ function StuckDetail({
               </div>
             ) : null}
           </div>
-          {item.run_status === "in_progress" ? (
+          {blockedMode ? (
+            <p className="mt-1.5 text-[10.5px] leading-4 text-[#64748b]">
+              {CONSOLE_COPY.inboxStuckBlockedHint}
+            </p>
+          ) : item.run_status === "in_progress" ? (
             <p className="mt-1.5 text-[10.5px] leading-4 text-[#64748b]">
               {CONSOLE_COPY.inboxStuckRunHint}
             </p>
@@ -1393,8 +1699,24 @@ function StuckDetail({
           ) : null}
         </Section>
         <Section
-          title={followupActive ? CONSOLE_COPY.inboxStuckFollowupTitle : CONSOLE_COPY.inboxStuckActionTitle}
+          title={
+            blockedMode
+              ? CONSOLE_COPY.inboxStuckBlockedActionTitle
+              : followupActive
+                ? CONSOLE_COPY.inboxStuckFollowupTitle
+                : CONSOLE_COPY.inboxStuckActionTitle
+          }
         >
+          {blockedMode ? (
+            <BlockedActionSection
+              item={item}
+              snapshot={snapshot}
+              runId={runId}
+              onDone={onDone}
+              onRefresh={onRefresh}
+            />
+          ) : (
+            <>
           {waiting ? (
             <div
               role="status"
@@ -1760,6 +2082,8 @@ function StuckDetail({
               </div>
             </>
           )}
+            </>
+          )}
         </Section>
       </div>
     </>
@@ -1825,7 +2149,9 @@ function InboxListItem({
           <span className="ml-auto rounded-md border border-[#ddd6fe] bg-[#f5f3ff] px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap text-[#5b21b6]">
             {entry.data.followup?.active
               ? CONSOLE_COPY.inboxStuckFollowupBadge
-              : CONSOLE_COPY.inboxStuckBadge}
+              : entry.data.kind === "blocked"
+                ? CONSOLE_COPY.inboxStuckKindBlocked
+                : CONSOLE_COPY.inboxStuckBadge}
           </span>
         ) : null}
       </span>

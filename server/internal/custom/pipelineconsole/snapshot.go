@@ -994,6 +994,23 @@ func Build(_ string, data rawData, opts Options) *Snapshot {
 		}
 		return key
 	}
+	// Custom pipelines park blocked work in their own status (for example
+	// flow_blocked) whose catalog category stays "started"; recognize it by
+	// key or by the owner-facing name so it is never treated as running work.
+	isBlockedStatus := func(key string) bool {
+		if key == "blocked" || key == "flow_blocked" {
+			return true
+		}
+		if s, ok := statusByKey[key]; ok {
+			if s.Category == "blocked" {
+				return true
+			}
+			if strings.Contains(s.Name, "阻塞") || strings.Contains(s.Name, "需介入") {
+				return true
+			}
+		}
+		return false
+	}
 	detectSignoff := func(it rawIssue) (*rawStep, *rawTask, bool) {
 		wf := workflowForIssue(it)
 		step, ok := wf.stepByKey[it.Status]
@@ -1007,14 +1024,13 @@ func Build(_ string, data rawData, opts Options) *Snapshot {
 		return &step, latest, true
 	}
 	nodeStatusOf := func(it rawIssue, tasks []rawTask) (string, string) {
+		if isBlockedStatus(it.Status) {
+			return "blocked", "已阻塞"
+		}
 		if activeTask(it.ID) != nil {
 			return "running", "进行中"
 		}
 		cat := statusCategory(it.Status)
-		k := it.Status
-		if k == "blocked" || cat == "blocked" {
-			return "blocked", "已阻塞"
-		}
 		if cat == "done" {
 			return "passed", "已完成"
 		}
@@ -1297,7 +1313,43 @@ func Build(_ string, data rawData, opts Options) *Snapshot {
 				waitingSignoffs = append(waitingSignoffs, signoff)
 				myTasks = append(myTasks, buildMyTask(*it, identifier(*it), runID, ns, nsLabel, stationName, "signoff", "确认或退回", "按原生工作流前进或回退状态。", it.UpdatedAt, stepPtr.ConfirmBeforeAdvance))
 			}
-			if nodeStatuses[nodeID] == "blocked" || nodeStatuses[nodeID] == "failed" {
+			switch nodeStatuses[nodeID] {
+			case "blocked":
+				blockedLatest := latestTask(nodeID)
+				var latestRun *InboxStuckTaskRun
+				if blockedLatest != nil {
+					var dur *float64
+					if blockedLatest.CompletedAt != nil && blockedLatest.StartedAt != nil {
+						d := blockedLatest.CompletedAt.Sub(*blockedLatest.StartedAt).Seconds()
+						dur = &d
+					}
+					errPtr := ptrString(blockedLatest.Error)
+					latestRun = &InboxStuckTaskRun{TaskID: ptrString(blockedLatest.ID), Status: blockedLatest.Status, Attempt: intPtr(int(blockedLatest.Attempt)), MaxAttempts: intPtr(int(blockedLatest.MaxAttempts)), Error: errPtr, FailureReason: ptrString(blockedLatest.FailureReason), At: formatTimePtr(blockedLatest.CompletedAt), DurationSeconds: dur}
+				}
+				var latestComment *InboxStuckComment
+				if cs := commentsByIssue[nodeID]; len(cs) > 0 {
+					excerpt := excerptText(cs[0].Content, 160)
+					latestComment = &InboxStuckComment{AuthorType: cs[0].AuthorType, AuthorName: nameOf(cs[0].AuthorType, cs[0].AuthorID), Excerpt: excerpt, At: formatTime(cs[0].At)}
+				}
+				reason := fmt.Sprintf("Issue 处于「%s」状态，需要人工处理后恢复到流程工位。", statusName(it.Status))
+				if latestComment != nil && strings.TrimSpace(latestComment.Excerpt) != "" {
+					reason = latestComment.Excerpt
+				}
+				waited := int(now.Sub(it.UpdatedAt).Seconds())
+				if waited < 0 {
+					waited = 0
+				}
+				stuck = append(stuck, InboxStuck{
+					ID: "stuck-" + it.ID, RunID: runID, Kind: "blocked",
+					NodeID: it.ID, NodeIdentifier: identifier(*it), NodeTitle: it.Title, IssueID: it.ID, IssueIdentifier: identifier(*it),
+					GateName: statusName(it.Status), StationKey: it.Status, StationName: stationName, StatusKey: it.Status, IssueStatus: it.Status,
+					Reason: reason, WaitingSince: formatTime(it.UpdatedAt), WaitedSeconds: waited, EvidenceCount: 0, ChainError: nil,
+					CanRedispatch: false, CanTakeover: false, CanTerminate: true, NodeKind: "task", NodeStationKey: it.Status, NodeStationName: stationName,
+					DispatchedAt: dispatchedAt, RunStatus: "in_progress", RunStatusReason: reason, LatestTaskRun: latestRun, LatestComment: latestComment,
+					Requirements: &InboxRequirements{Description: it.Description, Clauses: []InboxRequirementClause{}},
+				})
+				myTasks = append(myTasks, buildMyTask(*it, identifier(*it), runID, ns, nsLabel, stationName, "fix", "解除阻塞或终止运行", "恢复到流程工位后由原生工作流重新派发。", it.UpdatedAt, false))
+			case "failed":
 				reason := statusReason
 				if reason == "" {
 					reason = "任务执行失败或 Issue 被阻塞"
@@ -1308,8 +1360,7 @@ func Build(_ string, data rawData, opts Options) *Snapshot {
 					Reason: reason, WaitingSince: waitingSince, MaxRetries: maxRetries, Attempts: attempts, EvidencePath: nil, GateHash: nil,
 				}
 				escalations = append(escalations, esc)
-				actionKind := "fix"
-				myTasks = append(myTasks, buildMyTask(*it, identifier(*it), runID, ns, nsLabel, stationName, actionKind, "处理阻塞/失败", "可重新派发、接管或终止。", it.UpdatedAt, false))
+				myTasks = append(myTasks, buildMyTask(*it, identifier(*it), runID, ns, nsLabel, stationName, "fix", "处理失败", "可重新派发、接管或终止。", it.UpdatedAt, false))
 			}
 			if (nodeStatuses[nodeID] == "running" || nodeStatuses[nodeID] == "pending") && catStarted(statusCategory(it.Status)) {
 				if activeTask(nodeID) != nil {
@@ -1317,7 +1368,7 @@ func Build(_ string, data rawData, opts Options) *Snapshot {
 				}
 			}
 			// Stale: started issue with no active task and no recent activity.
-			if catStarted(statusCategory(it.Status)) && activeTask(nodeID) == nil && !isWaiting {
+			if nodeStatuses[nodeID] != "blocked" && catStarted(statusCategory(it.Status)) && activeTask(nodeID) == nil && !isWaiting {
 				lastActivity := it.UpdatedAt
 				if cs := commentsByIssue[nodeID]; len(cs) > 0 && cs[0].At.After(lastActivity) {
 					lastActivity = cs[0].At

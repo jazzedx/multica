@@ -579,7 +579,9 @@ function NodeDetailPanel({
                 <div className="text-[11px] leading-4 text-[#92400e]">
                   {upcomingManualStation
                     ? CONSOLE_COPY.manualReviewNextHint(upcomingManualStation.name)
-                    : CONSOLE_COPY.manualReviewHint}
+                    : node.status === "blocked"
+                      ? CONSOLE_COPY.manualReviewBlockedHint
+                      : CONSOLE_COPY.manualReviewHint}
                 </div>
               </div>
             )}

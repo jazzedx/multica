@@ -1263,6 +1263,7 @@ function buildStuckItems(input: {
     dispatched_no_evidence: "已派发但长时间没有证据",
     evidence_pending: "证据已到但控制循环未处理",
     evidence_chain_invalid: "证据校验未通过",
+    blocked: "阻塞 / 需介入",
   };
   const stuck: InboxStuck[] = [];
   for (const node of nodes) {

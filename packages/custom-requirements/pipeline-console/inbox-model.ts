@@ -8,6 +8,7 @@ import {
   gateCheckDetailText,
   gateCheckLabel,
   isSkippedGateRule,
+  type ConsoleStation,
   type EvidenceDetail,
   type GateReport,
   type InboxCondition,
@@ -525,6 +526,7 @@ function preferredStuckRecommendation(item: InboxStuck): StuckRecommendation {
  * this only marks and explains a default choice.
  */
 export function recommendStuckAction(item: InboxStuck): StuckRecommendation | null {
+  if (item.kind === "blocked") return null;
   const enabled = STUCK_ACTION_ORDER.filter((choice) => stuckActionEnabled(item, choice));
   if (enabled.length === 0) return null;
   const preferred = preferredStuckRecommendation(item);
@@ -772,6 +774,31 @@ export const QUEUED_DIAGNOSTIC_SECONDS = 600;
 
 export function isFollowupTakeover(item: InboxStuck): boolean {
   return item.followup?.active === true;
+}
+
+export interface BlockedRouteTarget {
+  key: string;
+  role: "next" | "back";
+}
+
+/** Workflow stations a person can route a blocked issue back into. */
+export function blockedRouteTargets(
+  station: ConsoleStation | null | undefined,
+  currentStatusKey: string,
+): BlockedRouteTarget[] {
+  if (!station) return [];
+  const targets: BlockedRouteTarget[] = [];
+  const seen = new Set<string>([currentStatusKey]);
+  for (const [role, raw] of [
+    ["next", station.next_status_key],
+    ["back", station.back_status_key],
+  ] as const) {
+    const key = typeof raw === "string" ? raw.trim() : "";
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    targets.push({ key, role });
+  }
+  return targets;
 }
 
 /** Availability matrix shared by the follow-up panel and its unit tests. */

@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  blockedRouteTargets,
   evidenceCommandKind,
   evidenceCommandKindLabel,
   evidenceCommands,
@@ -31,6 +32,7 @@ import {
   stuckStateSignature,
 } from "./inbox-model";
 import type {
+  ConsoleStation,
   EvidenceDetail,
   GateReport,
   InboxSignoff,
@@ -641,6 +643,46 @@ describe("recommendStuckAction", () => {
       code: "only_option",
     });
     expect(recommendStuckAction(stuck({ can_redispatch: false, can_takeover: false, can_terminate: false }))).toBeNull();
+  });
+
+  it("does not recommend a generic intervention for blocked status items", () => {
+    expect(recommendStuckAction(stuck({ kind: "blocked", can_redispatch: true, can_takeover: true }))).toBeNull();
+  });
+});
+
+describe("blockedRouteTargets", () => {
+  function station(overrides: Partial<ConsoleStation> = {}): ConsoleStation {
+    return {
+      status_key: "flow_blocked",
+      name: "阻塞/需介入",
+      handler_type: "member",
+      manual_gate: true,
+      next_status_key: "flow_dev",
+      back_status_key: "flow_design",
+      evidence_required: [],
+      ...overrides,
+    };
+  }
+
+  it("offers the configured next and back stations in order", () => {
+    expect(blockedRouteTargets(station(), "flow_blocked")).toEqual([
+      { key: "flow_dev", role: "next" },
+      { key: "flow_design", role: "back" },
+    ]);
+  });
+
+  it("deduplicates targets and skips the current status", () => {
+    expect(blockedRouteTargets(station({ back_status_key: "flow_dev" }), "flow_blocked")).toEqual([
+      { key: "flow_dev", role: "next" },
+    ]);
+    expect(
+      blockedRouteTargets(station({ next_status_key: "flow_blocked", back_status_key: "" }), "flow_blocked"),
+    ).toEqual([]);
+  });
+
+  it("returns no targets when the station is missing", () => {
+    expect(blockedRouteTargets(null, "flow_blocked")).toEqual([]);
+    expect(blockedRouteTargets(undefined, "flow_blocked")).toEqual([]);
   });
 });
 

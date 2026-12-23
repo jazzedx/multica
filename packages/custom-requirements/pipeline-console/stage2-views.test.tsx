@@ -199,6 +199,79 @@ function followupItem(overrides: Partial<InboxStuck> = {}): InboxStuck {
   };
 }
 
+function blockedItem(): InboxStuck {
+  return {
+    ...stuckItem(),
+    id: "stuck-issue-blocked",
+    run_id: "run-m1-196",
+    kind: "blocked",
+    node_id: "issue-blocked",
+    node_identifier: "MULT-245",
+    node_title: "需求管理列表缺少状态列与版本列",
+    issue_id: "issue-blocked",
+    issue_identifier: "MULT-245",
+    gate_name: "阻塞/需介入",
+    station_key: "flow_blocked",
+    station_name: "阻塞/需介入",
+    status_key: "flow_blocked",
+    issue_status: "flow_blocked",
+    reason: "集成冲突排查：需先决定 fea_wfd 与 main 的集成顺序",
+    can_redispatch: false,
+    can_takeover: false,
+    can_terminate: true,
+    node_station_key: "flow_blocked",
+    node_station_name: "阻塞/需介入",
+    run_status: "in_progress",
+    run_status_reason: "阻塞/需介入需要人工处理后恢复到流程工位",
+    latest_task_run: null,
+    latest_comment: {
+      author_type: "agent",
+      author_name: "FlowDeveloper",
+      excerpt: "MULT-245 集成冲突排查：需先决定 fea_wfd 与 main 的集成顺序",
+      at: "2026-12-20T11:30:00.000Z",
+    },
+  };
+}
+
+function blockedEnvelope(item: InboxStuck): SnapshotEnvelope {
+  const env = liveEnvelope(item);
+  if (!env.available) return env;
+  const base = env.snapshot;
+  const others = base.workflow.stations.filter(
+    (station) => !["flow_blocked", "flow_dev", "flow_design"].includes(station.status_key),
+  );
+  const stations = [
+    ...others,
+    {
+      status_key: "flow_design",
+      name: "方案设计",
+      handler_type: "agent",
+      manual_gate: false,
+      evidence_required: [],
+    },
+    {
+      status_key: "flow_dev",
+      name: "开发中",
+      handler_type: "agent",
+      manual_gate: false,
+      evidence_required: [],
+    },
+    {
+      status_key: "flow_blocked",
+      name: "阻塞/需介入",
+      handler_type: "member",
+      manual_gate: true,
+      next_status_key: "flow_dev",
+      back_status_key: "flow_design",
+      evidence_required: [],
+    },
+  ];
+  return {
+    available: true,
+    snapshot: { ...base, workflow: { ...base.workflow, stations } },
+  };
+}
+
 function liveEnvelope(item: InboxStuck): SnapshotEnvelope {
   const base = demoSnapshot();
   return {
@@ -746,6 +819,114 @@ describe("Stage 2 inbox follow-up actions", () => {
     ).toBe(false);
     expect(screen.getAllByText(CONSOLE_COPY.inboxStuckRecommendBadge)).toHaveLength(1);
     expect(screen.getByText(CONSOLE_COPY.inboxStuckFollowupTriggerDisabled)).toBeTruthy();
+  });
+
+  it("unblocks a blocked status item by routing it into a workflow station", async () => {
+    envelope = blockedEnvelope(blockedItem());
+    await openLiveView(/^待我确认/);
+    expect(await screen.findByText(/MULT-245 需求管理列表缺少状态列与版本列/)).toBeTruthy();
+    expect(screen.queryByText(CONSOLE_COPY.inboxStuckRecommendBadge)).toBeNull();
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckBlockedActionTitle)).toBeTruthy();
+    expect(screen.getAllByText(CONSOLE_COPY.inboxStuckKindBlocked).length).toBeGreaterThan(0);
+
+    fireEvent.change(screen.getByLabelText("阻塞处理说明"), {
+      target: { value: "决定先集成分支后再继续" },
+    });
+    fireEvent.change(screen.getByLabelText(CONSOLE_COPY.inboxSigner), { target: { value: "xhb" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: CONSOLE_COPY.inboxStuckBlockedTargetNext }),
+    );
+    expect(screen.getByRole("alertdialog").textContent).toContain(
+      CONSOLE_COPY.inboxStuckBlockedConfirmTitle(
+        `${CONSOLE_COPY.inboxStuckBlockedTargetNext}「开发中」`,
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxStuckFollowupConfirmOk }));
+
+    const submitted = CONSOLE_COPY.inboxStuckBlockedSubmitted("开发中", "flow_dev");
+    await waitFor(() => {
+      expect(screen.getAllByText(submitted).length).toBeGreaterThan(0);
+    });
+    expect(screen.getByText(/已等待 .* · 每 5 秒自动刷新（最长 60 秒）/)).toBeTruthy();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    const before = liveSnapshotRequests();
+    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxStuckFollowupRefresh }));
+    await waitFor(() => {
+      expect(liveSnapshotRequests()).toBeGreaterThan(before);
+    });
+
+    const followupCall = apiMock.request.mock.calls.find((call) =>
+      String(call[0]).includes("/pipeline-console/followup"),
+    );
+    const body = JSON.parse(String((followupCall?.[1] as { body?: string }).body)) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      action: "resume",
+      run_id: "run-m1-196",
+      node_id: "issue-blocked",
+      node_identifier: "MULT-245",
+      issue_id: "issue-blocked",
+      issue_identifier: "MULT-245",
+      gate_name: "阻塞/需介入",
+      resume_status_key: "flow_dev",
+      actor: "xhb",
+      comment: "决定先集成分支后再继续",
+      expected: { node_status: "blocked", issue_status: "flow_blocked", active_task_id: null },
+    });
+    expect(body.task_id).toBeUndefined();
+  });
+
+  it("terminates a blocked status item without a resume target", async () => {
+    envelope = blockedEnvelope(blockedItem());
+    await openLiveView(/^待我确认/);
+    expect(await screen.findByText(/MULT-245 需求管理列表缺少状态列与版本列/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxStuckTerminateLabel }));
+    expect(screen.getByRole("alertdialog").textContent).toContain(
+      CONSOLE_COPY.inboxStuckBlockedConfirmTitle(CONSOLE_COPY.inboxStuckTerminateLabel),
+    );
+    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxStuckFollowupConfirmOk }));
+
+    await waitFor(() => {
+      expect(
+        screen.getAllByText(CONSOLE_COPY.inboxStuckFollowupSubmitted(CONSOLE_COPY.inboxStuckTerminateLabel))
+          .length,
+      ).toBeGreaterThan(0);
+    });
+    const followupCall = apiMock.request.mock.calls.find((call) =>
+      String(call[0]).includes("/pipeline-console/followup"),
+    );
+    const body = JSON.parse(String((followupCall?.[1] as { body?: string }).body)) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      action: "terminate",
+      node_id: "issue-blocked",
+      expected: { node_status: "blocked", issue_status: "flow_blocked", active_task_id: null },
+    });
+    expect(body.resume_status_key).toBeUndefined();
+  });
+
+  it("shows a conflict banner on a blocked item when the follow-up write conflicts", async () => {
+    envelope = blockedEnvelope(blockedItem());
+    await openLiveView(/^待我确认/);
+    expect(await screen.findByText(/MULT-245 需求管理列表缺少状态列与版本列/)).toBeTruthy();
+    const conflictMessage = "节点状态已变化，请刷新后重试";
+    apiMock.request.mockImplementation(async (url: unknown) => {
+      const raw = String(url);
+      if (raw.includes("/pipeline-console/followup")) {
+        throw Object.assign(new Error(conflictMessage), { status: 409 });
+      }
+      if (raw.includes("mode=demo") || raw.includes("mode=live")) return envelope;
+      return { ok: false, error: "unexpected" };
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: CONSOLE_COPY.inboxStuckBlockedTargetNext }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxStuckFollowupConfirmOk }));
+
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.getByText(conflictMessage)).toBeTruthy();
+    expect(screen.queryByText(/每 5 秒自动刷新（最长 60 秒）/)).toBeNull();
   });
 
   it("lists follow-up decisions in the recent decision rail", async () => {

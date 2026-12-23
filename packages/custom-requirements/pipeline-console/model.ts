@@ -423,7 +423,8 @@ export interface InboxEscalation {
 export type InboxStuckKind =
   | "dispatched_no_evidence"
   | "evidence_pending"
-  | "evidence_chain_invalid";
+  | "evidence_chain_invalid"
+  | "blocked";
 
 export interface InboxStuckTaskRun {
   task_id?: string | null;
@@ -1051,7 +1052,7 @@ function parseInboxStuck(raw: unknown): InboxStuck {
     id: asString(record.id),
     run_id: asString(record.run_id),
     kind:
-      kind === "evidence_pending" || kind === "evidence_chain_invalid"
+      kind === "evidence_pending" || kind === "evidence_chain_invalid" || kind === "blocked"
         ? kind
         : "dispatched_no_evidence",
     node_id: asString(record.node_id),

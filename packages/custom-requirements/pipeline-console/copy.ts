@@ -125,6 +125,8 @@ export const CONSOLE_COPY = {
   manualReviewMarker: "人工",
   manualReviewCurrentTodo: "当前待办",
   manualReviewHint: "当前工位为人工门禁，签认入口在本页「人工签认」面板。",
+  manualReviewBlockedHint:
+    "当前 Issue 处于阻塞状态，解除阻塞或终止运行的入口在「待我确认」页的阻塞卡片。",
   manualReviewNextHint: (station: string) =>
     `下一工位「${station}」为人工门禁，判门通过后在本页完成签认。`,
   manualReviewWaiting: (since: string) => `自 ${since} 等待签认`,
@@ -245,11 +247,34 @@ export const CONSOLE_COPY = {
   inboxEscalationEmptyTitle: "没有需要处理的升级决策",
   inboxEscalationEmptyHint: "节点重试超限后会在这里等待决策。",
   inboxStuckEmptyTitle: "没有卡住的运行",
-  inboxStuckEmptyHint: "运行停在派发或证据处理阶段超过 10 分钟时会出现在这里，可重新派发、转人工接管或终止运行。",
+  inboxStuckEmptyHint: "阻塞节点与长时间无进展的运行会出现在这里，可解除阻塞、重新派发或终止运行。",
   inboxStuckReasonTitle: "为什么卡住",
   inboxStuckContextTitle: "决策依据",
   inboxStuckActionTitle: "处理方式",
   inboxStuckTaskTitle: "任务要求",
+  inboxStuckKindBlocked: "阻塞 / 需介入",
+  inboxStuckBlockedActionTitle: "解除阻塞",
+  inboxStuckBlockedHint:
+    "Issue 处于阻塞状态，原生工作流不会自动推进；请按最新 Issue 回复处理阻塞原因，再选择恢复的工位。",
+  inboxStuckBlockedCallout: "阻塞/需介入需要人工处理后恢复到流程工位。",
+  inboxStuckBlockedCalloutHint: (station: string) =>
+    `当前工位「${station}」由负责人处理；恢复到目标工位后，原生工作流会把 Issue 重新派发给对应负责人。`,
+  inboxStuckBlockedTargetNext: "恢复推进",
+  inboxStuckBlockedTargetBack: "退回修改",
+  inboxStuckBlockedTargetDesc: (target: string, key: string) =>
+    `将 Issue 状态移动到「${target}」（${key}）并追加操作评论，原生工作流会按该工位负责人重新派发。`,
+  inboxStuckBlockedNoTarget:
+    "工作流未为该阻塞工位配置可恢复的目标状态，请到 Issue 手动处理或终止运行。",
+  inboxStuckBlockedConfirmTitle: (label: string) => `确认${label}？`,
+  inboxStuckBlockedConfirmBody: "将追加 Issue 评论并更新 Issue 状态。",
+  inboxStuckBlockedSubmitted: (target: string, key: string) =>
+    `已解除阻塞，Issue 状态已移动到「${target}」（${key}）`,
+  inboxStuckBlockedWaiting: "已写入，等待原生工作流重新派发…",
+  inboxStuckBlockedWaitingElapsed: (text: string) =>
+    `已等待 ${text} · 每 5 秒自动刷新（最长 60 秒）`,
+  inboxStuckBlockedWaitingSlow: "Issue 状态可能尚未更新，请先核实，不要重复提交。",
+  inboxStuckBlockedWaitingHint:
+    "可刷新快照确认 Issue 最新状态；若仍未变化，请检查 Multica 工作流与对应 Agent 运行时。",
   inboxStuckRunHint: "运行整体仍在推进，但控制循环不会自动判门或重派本节点，需要你在下面选择处理方式。",
   inboxStuckTaskRunNoEvidenceNote:
     "执行已结束，但没有产出本工位需要的证据，所以控制循环无法继续判门。",
