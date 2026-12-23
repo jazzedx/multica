@@ -528,7 +528,7 @@ export function sanitizeTabPath(path: string, savedGroupSlug?: string): string |
   }
   if (segments[1] === "cockpit") {
     const sub = segments[2];
-    if (sub === "research" || sub === "docs" || sub === "dev") return path;
+    if (sub === "research" || sub === "docs" || sub === "dev" || sub === "requirements") return path;
     const workbench = params.get("view") === "engineering" ? "dev" : "research";
     return `/${firstSegment}/cockpit/${workbench}${sharedSearch()}`;
   }

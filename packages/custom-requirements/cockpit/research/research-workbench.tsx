@@ -7051,7 +7051,7 @@ function OutputZone({
         priority,
         project_id: project.id,
         label_ids: [labelIds.requirement, labelIds.source].filter((id): id is string => typeof id === "string"),
-        properties: requirementPropertyValues(propertyIds, targetVersion, { requirementType: "标准", startPhase: "调研" }),
+        properties: requirementPropertyValues(propertyIds, targetVersion, { requirementType: "标准", startPhase: "调研", level: "L0" }),
       });
       const createdId = created.identifier || created.id;
       setTitle("");

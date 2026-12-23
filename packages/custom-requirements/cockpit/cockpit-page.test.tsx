@@ -65,9 +65,11 @@ interface DevProps {
   slug: string;
   project: Project;
   requirements: readonly Requirement[];
+  projectRequirements?: readonly Requirement[];
   selected: Requirement | null;
   contracts: readonly ContractRecord[];
   openDirectInput?: boolean;
+  openIssues?: boolean;
 }
 
 const mocks = vi.hoisted(() => ({
@@ -766,5 +768,24 @@ describe("CockpitPage workbench shell", () => {
     expect(mocks.push).toHaveBeenCalledWith(
       "/acme/cockpit/research?project=p1&req=REQ-0241&zone=output",
     );
+  });
+
+  it("opens the requirement management ledger from the cockpit header", async () => {
+    renderPage("research");
+    await screen.findByRole("region", { name: "调研工作台" });
+    fireEvent.click(screen.getByRole("button", { name: COCKPIT_COPY.requirementsManagement }));
+    expect(mocks.push).toHaveBeenCalledWith("/acme/cockpit/requirements");
+  });
+
+  it("passes the whole project pool and the issues zone deep link into the dev workbench", async () => {
+    mocks.requirements = REQUIREMENTS.filter((row) => row.id === "REQ-0241");
+    mocks.search = "?project=p1&zone=issues";
+    renderPage("dev");
+
+    expect(await screen.findByTestId("dev-workbench")).toBeTruthy();
+    expect(screen.queryByText(COCKPIT_COPY.sliceEmptyTitle)).toBeNull();
+    expect(mocks.devProps?.openIssues).toBe(true);
+    expect(mocks.devProps?.requirements).toEqual([]);
+    expect(mocks.devProps?.projectRequirements?.map((row) => row.id)).toEqual(["REQ-0241"]);
   });
 });

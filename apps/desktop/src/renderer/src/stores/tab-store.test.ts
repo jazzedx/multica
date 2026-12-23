@@ -72,6 +72,10 @@ describe("sanitizeTabPath", () => {
     );
     expect(sanitizeTabPath("/acme/cockpit/docs")).toBe("/acme/cockpit/docs");
     expect(sanitizeTabPath("/acme/cockpit/dev#top")).toBe("/acme/cockpit/dev#top");
+    expect(sanitizeTabPath("/acme/cockpit/requirements?phase=dev&q=REQ")).toBe(
+      "/acme/cockpit/requirements?phase=dev&q=REQ",
+    );
+    expect(sanitizeTabPath("/acme/cockpit/requirements")).toBe("/acme/cockpit/requirements");
     expect(sanitizeTabPath("/acme/delivery")).toBe("/acme/cockpit/research");
     expect(sanitizeTabPath("/acme/delivery?tab=requirements")).toBe("/acme/cockpit/research");
     expect(sanitizeTabPath("/acme/requirements/new")).toBe("/acme/cockpit/research");

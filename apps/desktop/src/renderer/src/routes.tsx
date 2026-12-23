@@ -34,6 +34,7 @@ import { InboxPage } from "@multica/views/inbox";
 import { ChatPage } from "@multica/views/chat";
 import { SettingsPage } from "@multica/views/settings";
 import { CockpitPage } from "@multica/custom-requirements/cockpit";
+import { RequirementManagementPage } from "@multica/custom-requirements/management";
 import { useT } from "@multica/views/i18n";
 import { Download, Server } from "@multica/ui/icons";
 import { DaemonSettingsTab } from "./components/daemon-settings-tab";
@@ -190,6 +191,7 @@ export const appRoutes: RouteObject[] = [
           { path: "cockpit/research", element: <CockpitPage workbench="research" /> },
           { path: "cockpit/docs", element: <CockpitPage workbench="docs" /> },
           { path: "cockpit/dev", element: <CockpitPage workbench="dev" /> },
+          { path: "cockpit/requirements", element: <RequirementManagementPage /> },
           { path: "settings", element: <DesktopSettingsRoute /> },
         ],
       },

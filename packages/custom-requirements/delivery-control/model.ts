@@ -7,10 +7,12 @@ import type {
   StageAvailability,
 } from "../lifecycle";
 import type {
+  RequirementLevel,
   RequirementSourceTrace,
   RequirementStartPhase,
   RequirementType,
 } from "../model";
+import { parseSourceTrace } from "../model";
 
 export type RequirementGroupId = "human" | "ai" | "milestone" | "abnormal" | "terminal";
 export type RequirementPriority = "必达" | "期望" | "可选" | "未设置";
@@ -75,6 +77,15 @@ export interface Requirement {
   projectId?: string | null;
   /** Parent issue UUID for an L1 sub-requirement; absent for L0 roots. */
   parentIssueId?: string | null;
+  /** Issue creation / last-update timestamps for sorting and "最近更新". */
+  createdAt?: string;
+  updatedAt?: string;
+  /** 需求层级 attribute (L0 Epic / L1 Feature·Story / L2 Task); unset on legacy rows. */
+  level?: RequirementLevel;
+  /** Business source recorded in `## 来源追溯` (客户 / 内部 / 用户反馈 / 工单 / 其他). */
+  sourceName?: string | null;
+  /** PRD item ids (REQ-xxx-NN) the title or body points at. */
+  prdRefs?: string[];
 }
 
 export interface OpenQuestionItem {
@@ -219,6 +230,20 @@ export function specStatusOf(
   return (issue.description ?? "").trim() ? "draft" : "missing";
 }
 
+const PRD_REF = /\bREQ-[A-Za-z0-9]+-\d+\b/g;
+
+/** PRD item ids (e.g. REQ-101-01) mentioned in a requirement title or body. */
+export function parsePrdRefs(...texts: Array<string | null | undefined>): string[] {
+  const refs: string[] = [];
+  for (const text of texts) {
+    if (!text) continue;
+    for (const match of text.matchAll(PRD_REF)) {
+      if (match[0] && !refs.includes(match[0])) refs.push(match[0]);
+    }
+  }
+  return refs;
+}
+
 export function requirementFromIssue(
   issue: Issue,
   context: RequirementProjectionContext = {},
@@ -240,6 +265,8 @@ export function requirementFromIssue(
   for (const question of questions) {
     todos.push({ kind: "question", text: question.text, blocking: question.blocking });
   }
+  const trace = parseSourceTrace(issue.description);
+  const prdRefs = parsePrdRefs(issue.title, issue.description);
   const row: Requirement = {
     id: issue.identifier || issue.id,
     issueId: issue.id,
@@ -252,8 +279,12 @@ export function requirementFromIssue(
     openQuestions: questions.length,
     slices,
     todos,
+    createdAt: issue.created_at,
+    updatedAt: issue.updated_at,
+    sourceName: trace.source,
   };
   if (issue.project_id) row.projectId = issue.project_id;
   if (issue.parent_issue_id) row.parentIssueId = issue.parent_issue_id;
+  if (prdRefs.length > 0) row.prdRefs = prdRefs;
   return row;
 }

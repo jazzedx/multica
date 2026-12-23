@@ -14,6 +14,7 @@ import {
   requirementCoverage,
   requirementDescription,
   requirementListProblems,
+  requirementMetaFromIssue,
   requirementPropertyValues,
   researchDocContent,
   researchDocTitle,
@@ -161,6 +162,12 @@ describe("label and property resolution", () => {
       sourcePropertyId: "p-source",
       sourceOptionId: "o-customer",
       targetVersionPropertyId: "p-version",
+      requirementTypePropertyId: undefined,
+      requirementTypeOptionIds: undefined,
+      startPhasePropertyId: undefined,
+      startPhaseOptionIds: undefined,
+      levelPropertyId: undefined,
+      levelOptionIds: undefined,
     });
   });
 
@@ -171,6 +178,12 @@ describe("label and property resolution", () => {
       sourcePropertyId: undefined,
       sourceOptionId: undefined,
       targetVersionPropertyId: undefined,
+      requirementTypePropertyId: undefined,
+      requirementTypeOptionIds: undefined,
+      startPhasePropertyId: undefined,
+      startPhaseOptionIds: undefined,
+      levelPropertyId: undefined,
+      levelOptionIds: undefined,
     });
   });
 
@@ -189,6 +202,48 @@ describe("label and property resolution", () => {
     expect(
       requirementPropertyValues(resolveRequirementProperties(definitions, "客户"), ""),
     ).toEqual({ "p-type": "o-req", "p-source": "o-customer" });
+  });
+
+  const levelDefinitions: IssueProperty[] = [
+    property({
+      id: "p-level",
+      name: "需求层级",
+      type: "select",
+      config: {
+        options: [
+          { id: "o-l0", name: "L0 包需求", color: "#3b82f6" },
+          { id: "o-l1", name: "L1 Feature/Story", color: "#0ea5e9" },
+          { id: "o-l2", name: "L2 Task", color: "#6b7280" },
+        ],
+      },
+    }),
+  ];
+
+  it("resolves requirement level options and writes the selected level", () => {
+    const ids = resolveRequirementProperties(levelDefinitions, "客户");
+    expect(ids.levelPropertyId).toBe("p-level");
+    expect(ids.levelOptionIds).toEqual({ L0: "o-l0", L1: "o-l1", L2: "o-l2" });
+    expect(requirementPropertyValues(ids, "", { level: "L0" })).toEqual({ "p-level": "o-l0" });
+    expect(requirementPropertyValues(resolveRequirementProperties([], "客户"), "", { level: "L0" })).toEqual({});
+  });
+
+  it("reads the stored requirement level and reports when it is absent", () => {
+    expect(
+      requirementMetaFromIssue(
+        { properties: { "p-level": "o-l1" } } as unknown as Pick<Issue, "properties">,
+        levelDefinitions,
+      ),
+    ).toMatchObject({ level: "L1", hasLevelValue: true });
+    expect(
+      requirementMetaFromIssue(
+        { properties: { "p-level": "unknown-option" } } as unknown as Pick<Issue, "properties">,
+        levelDefinitions,
+      ),
+    ).toMatchObject({ level: null, hasLevelValue: false });
+    expect(requirementMetaFromIssue({ properties: {} } as Pick<Issue, "properties">, [])).toMatchObject({
+      level: null,
+      hasLevelValue: false,
+    });
   });
 });
 

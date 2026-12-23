@@ -65,6 +65,17 @@ const mocks = vi.hoisted(() => {
           ],
         },
       },
+      {
+        id: "prop-level",
+        name: "需求层级",
+        config: {
+          options: [
+            { id: "opt-l0", name: "L0 包需求" },
+            { id: "opt-l1", name: "L1 Feature/Story" },
+            { id: "opt-l2", name: "L2 Task" },
+          ],
+        },
+      },
     ],
     workflows: [
       {
@@ -1812,6 +1823,7 @@ describe("ResearchWorkbench output zone", () => {
     expect(created.label_ids).toEqual(["label-req", "label-src-用户反馈"]);
     expect(created.properties["prop-req-type"]).toBe("opt-standard");
     expect(created.properties["prop-start"]).toBe("opt-research");
+    expect(created.properties["prop-level"]).toBe("opt-l0");
     expect(created.description).toContain("支持导出报表");
     expect(created.description).toContain("## 来源追溯");
     expect(created.description).toContain("- 来源：用户反馈");
@@ -1819,7 +1831,7 @@ describe("ResearchWorkbench output zone", () => {
     expect(created.description).toContain("- 知识条目：BR-001");
     expect(created.description).toContain("- 外部反馈：客户群反馈");
     expect(onChanged).toHaveBeenCalled();
-    expect(await screen.findByText("已创建候选需求 MULT-102")).toBeTruthy();
+    expect(await screen.findByText("已创建 Epic MULT-102")).toBeTruthy();
   });
 });
 
@@ -6042,11 +6054,12 @@ describe("ResearchWorkbench deep links from the docs workbench", () => {
     expect(created.label_ids).toEqual(["label-req", "label-src-客户"]);
     expect(created.properties["prop-req-type"]).toBe("opt-standard");
     expect(created.properties["prop-start"]).toBe("opt-research");
+    expect(created.properties["prop-level"]).toBe("opt-l0");
     expect(created.description).toContain("## 来源追溯");
     expect(created.description).toContain("- 素材：MAT-001");
     expect(created.description).toContain("- 知识条目：BR-001");
     expect(onChanged).toHaveBeenCalled();
-    expect(await screen.findByText("已创建候选需求 MULT-102")).toBeTruthy();
+    expect(await screen.findByText("已创建 Epic MULT-102")).toBeTruthy();
   });
 });
 

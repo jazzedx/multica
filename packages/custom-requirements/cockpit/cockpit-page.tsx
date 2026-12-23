@@ -8,7 +8,7 @@ import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useModalStore } from "@multica/core/modals";
-import { useRequiredWorkspaceSlug } from "@multica/core/paths";
+import { paths, useRequiredWorkspaceSlug } from "@multica/core/paths";
 import { selectableProjects } from "@multica/core/projects";
 import { projectListOptions } from "@multica/core/projects/queries";
 import type { Project } from "@multica/core/types";
@@ -68,6 +68,8 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
   const searchParams = navigation?.searchParams ?? new URLSearchParams();
   const projectParam = searchParams.get("project")?.trim() || null;
   const reqParam = searchParams.get("req")?.trim() || null;
+  const devIssuesOpen =
+    workbench === "dev" && (searchParams.get("zone")?.trim() || null) === "issues";
 
   const projectsQuery = useQuery(projectListOptions(wsId));
   const projects = useMemo(() => (projectsQuery.data ?? []) as Project[], [projectsQuery.data]);
@@ -295,6 +297,16 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
         >
           {P3_COPY.intakeTitle}
         </Button>
+        {navigation ? (
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            onClick={() => navigation.push(paths.workspace(slug).cockpitRequirements())}
+          >
+            {COCKPIT_COPY.requirementsManagement}
+          </Button>
+        ) : null}
       </PageHeader>
 
       {intakeOpen ? (
@@ -378,7 +390,8 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
             projectRows.length > 0 &&
             sliceRows.length === 0 &&
             !selected &&
-            !devDirectInputOpen ? (
+            !devDirectInputOpen &&
+            !devIssuesOpen ? (
             <SliceEmptyState
               workbench="dev"
               sliceCounts={sliceCounts}
@@ -391,6 +404,7 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
               slug={slug}
               project={projectState.project}
               requirements={sliceRows}
+              projectRequirements={projectRows}
               selected={selected}
               contracts={omac.state.contracts}
               prd={prd}
@@ -398,6 +412,7 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
               bridge={bridge}
               omac={omac}
               openDirectInput={devDirectInputOpen}
+              openIssues={devIssuesOpen}
               onSelectRequirement={selectRequirement}
               onChanged={requirementsState.refresh}
               onOpenWorkbench={openHref}

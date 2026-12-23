@@ -39,6 +39,7 @@ import {
   type WorkbenchRequirement,
 } from "../workbench-model";
 import { approveRequirementGate, createDirectRequirement, gateErrorMessage, setRequirementProperty } from "./api";
+import { DevIssuePanel } from "./dev-issue-panel";
 import { GatePrecheckPanel } from "../p3";
 import { DEV_COPY } from "./copy";
 import {
@@ -73,6 +74,8 @@ export interface DevWorkbenchProps {
   project: Project;
   /** Dev slice requirements for the current project. */
   requirements: readonly WorkbenchRequirement[];
+  /** Every requirement of the project, so Feature/Story items outside the dev slice are still listed. */
+  projectRequirements?: readonly WorkbenchRequirement[];
   selected: WorkbenchRequirement | null;
   contracts: readonly ContractRecord[];
   prd: RequirementPrdSource | null;
@@ -81,6 +84,8 @@ export interface DevWorkbenchProps {
   omac: OmacBridgeStateHandle;
   /** Start on the delivery zone with the engineer direct-input form open. */
   openDirectInput?: boolean;
+  /** Start on the 研发 Issue zone (deep link from the requirement ledger). */
+  openIssues?: boolean;
   onSelectRequirement: (requirementId: string) => void;
   onChanged: () => void;
   onOpenWorkbench: (href: string | undefined) => void;
@@ -91,6 +96,7 @@ export function DevWorkbench({
   slug,
   project,
   requirements,
+  projectRequirements,
   selected,
   contracts,
   prd,
@@ -98,14 +104,16 @@ export function DevWorkbench({
   bridge,
   omac,
   openDirectInput = false,
+  openIssues = false,
   onSelectRequirement,
   onChanged,
+  onOpenWorkbench,
 }: DevWorkbenchProps) {
   const navigation = useOptionalNavigation();
   const knowledgeBase = useProjectKnowledgeBase(wsId, project.id);
   const properties = useQuery(propertyListOptions(wsId));
   const [zone, setZone] = useState<DevZone>(() =>
-    openDirectInput ? "delivery" : selected ? "collab" : "overview",
+    openDirectInput ? "delivery" : openIssues ? "issues" : selected ? "collab" : "overview",
   );
   const [bucket, setBucket] = useState<DeliveryBucket>("ready");
   const [directInputNotice, setDirectInputNotice] = useState<string | null>(null);
@@ -200,6 +208,17 @@ export function DevWorkbench({
             onChanged={onChanged}
             onOpenCollab={() => setZone("collab")}
             onOpenWish={() => setZone("blueprint")}
+          />
+        ) : zone === "issues" ? (
+          <DevIssuePanel
+            wsId={wsId}
+            slug={slug}
+            project={project}
+            requirements={projectRequirements ?? requirements}
+            selected={selected}
+            onSelectRequirement={onSelectRequirement}
+            onChanged={onChanged}
+            onOpenWorkbench={onOpenWorkbench}
           />
         ) : zone === "collab" ? (
           <CollabZone selected={selected} />

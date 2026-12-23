@@ -92,6 +92,9 @@ describe("delivery control model", () => {
       openQuestions: 0,
       slices: { done: 0, total: 0 },
       todos: [],
+      createdAt: "2026-12-15T00:00:00Z",
+      updatedAt: "2026-12-15T00:00:00Z",
+      sourceName: null,
     });
   });
 

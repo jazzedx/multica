@@ -21,9 +21,28 @@ export const SOURCE_PROPERTY_NAME = "来源";
 export const TARGET_VERSION_PROPERTY_NAME = "目标版本";
 export const REQUIREMENT_TYPE_PROPERTY_NAME = "需求类型";
 export const START_PHASE_PROPERTY_NAME = "起始阶段";
+export const REQUIREMENT_LEVEL_PROPERTY_NAME = "需求层级";
 export const REQUIREMENT_TYPE_OPTION_NAME = "需求";
 /** A requirement waits in the backlog until it is planned. */
 export const POOL_STATUS = "backlog";
+
+/** MULT-149: requirement hierarchy persisted on the seeded 需求层级 property. */
+export const REQUIREMENT_LEVELS = ["L0", "L1", "L2"] as const;
+export type RequirementLevel = (typeof REQUIREMENT_LEVELS)[number];
+export const REQUIREMENT_LEVEL_LABELS: Readonly<Record<RequirementLevel, string>> = {
+  L0: "L0 包需求",
+  L1: "L1 Feature/Story",
+  L2: "L2 Task",
+};
+
+/** Reads the hierarchy level out of an option name ("L0 包需求" → "L0"). */
+export function requirementLevelOfName(name: string): RequirementLevel | null {
+  const trimmed = name.trim();
+  for (const level of REQUIREMENT_LEVELS) {
+    if (trimmed === level || trimmed.startsWith(`${level} `)) return level;
+  }
+  return null;
+}
 
 /** MULT-92: the requirement kind, persisted on the seeded 需求类型 property. */
 export const REQUIREMENT_TYPES = ["标准", "轻量"] as const;
@@ -319,6 +338,8 @@ export interface RequirementPropertyIds {
   requirementTypeOptionIds?: Partial<Record<RequirementType, string>>;
   startPhasePropertyId?: string;
   startPhaseOptionIds?: Partial<Record<RequirementStartPhase, string>>;
+  levelPropertyId?: string;
+  levelOptionIds?: Partial<Record<RequirementLevel, string>>;
 }
 
 function optionIdOf(definition: IssueProperty | undefined, optionName: string): string | undefined {
@@ -338,6 +359,18 @@ function optionIdsOf<T extends string>(
   return Object.keys(ids).length > 0 ? ids : undefined;
 }
 
+function levelOptionIdsOf(
+  definition: IssueProperty | undefined,
+): Partial<Record<RequirementLevel, string>> | undefined {
+  if (!definition) return undefined;
+  const ids: Partial<Record<RequirementLevel, string>> = {};
+  for (const option of definition.config?.options ?? []) {
+    const level = requirementLevelOfName(option.name);
+    if (level && !ids[level]) ids[level] = option.id;
+  }
+  return Object.keys(ids).length > 0 ? ids : undefined;
+}
+
 /** Ids of the seeded property definitions and the options a requirement uses. */
 export function resolveRequirementProperties(
   definitions: readonly IssueProperty[],
@@ -348,6 +381,7 @@ export function resolveRequirementProperties(
   const version = definitions.find((d) => d.name === TARGET_VERSION_PROPERTY_NAME);
   const requirementType = definitions.find((d) => d.name === REQUIREMENT_TYPE_PROPERTY_NAME);
   const startPhase = definitions.find((d) => d.name === START_PHASE_PROPERTY_NAME);
+  const level = definitions.find((d) => d.name === REQUIREMENT_LEVEL_PROPERTY_NAME);
   return {
     typePropertyId: type?.id,
     typeOptionId: optionIdOf(type, REQUIREMENT_TYPE_OPTION_NAME),
@@ -358,12 +392,15 @@ export function resolveRequirementProperties(
     requirementTypeOptionIds: optionIdsOf(requirementType, REQUIREMENT_TYPES),
     startPhasePropertyId: startPhase?.id,
     startPhaseOptionIds: optionIdsOf(startPhase, REQUIREMENT_START_PHASES),
+    levelPropertyId: level?.id,
+    levelOptionIds: levelOptionIdsOf(level),
   };
 }
 
 export interface RequirementPropertyValueOptions {
   requirementType?: RequirementType;
   startPhase?: RequirementStartPhase;
+  level?: RequirementLevel;
 }
 
 /**
@@ -392,16 +429,24 @@ export function requirementPropertyValues(
   if (ids.startPhasePropertyId && phaseOption) {
     values[ids.startPhasePropertyId] = phaseOption;
   }
+  const levelOption = options.level ? ids.levelOptionIds?.[options.level] : undefined;
+  if (ids.levelPropertyId && levelOption) {
+    values[ids.levelPropertyId] = levelOption;
+  }
   return values;
 }
 
 export interface RequirementMeta {
   requirementType: RequirementType;
   startPhase: RequirementStartPhase;
+  /** 需求层级 from the issue properties; null when unset or unrecognised. */
+  level: RequirementLevel | null;
   /** Whether the issue already carries a stored 需求类型 value. */
   hasRequirementTypeValue: boolean;
   /** Whether the issue already carries a stored 起始阶段 value. */
   hasStartPhaseValue: boolean;
+  /** Whether the issue already carries a stored 需求层级 value. */
+  hasLevelValue: boolean;
 }
 
 function selectOptionName(
@@ -428,19 +473,35 @@ export function requirementMetaFromIssue(
 ): RequirementMeta {
   const typeDefinition = definitions.find((d) => d.name === REQUIREMENT_TYPE_PROPERTY_NAME);
   const phaseDefinition = definitions.find((d) => d.name === START_PHASE_PROPERTY_NAME);
+  const levelDefinition = definitions.find((d) => d.name === REQUIREMENT_LEVEL_PROPERTY_NAME);
   const rawType = typeDefinition ? issue.properties?.[typeDefinition.id] : undefined;
   const rawPhase = phaseDefinition ? issue.properties?.[phaseDefinition.id] : undefined;
+  const rawLevel = levelDefinition ? issue.properties?.[levelDefinition.id] : undefined;
   const storedType = selectOptionName(typeDefinition, rawType, REQUIREMENT_TYPES);
   const storedPhase = selectOptionName(phaseDefinition, rawPhase, REQUIREMENT_START_PHASES);
+  const storedLevel = requirementLevelFromValue(levelDefinition, rawLevel);
   const requirementType = (storedType as RequirementType | null) ?? DEFAULT_REQUIREMENT_TYPE;
   const startPhase =
     (storedPhase as RequirementStartPhase | null) ?? DEFAULT_START_PHASE[requirementType];
   return {
     requirementType,
     startPhase,
+    level: storedLevel,
     hasRequirementTypeValue: storedType !== null,
     hasStartPhaseValue: storedPhase !== null,
+    hasLevelValue: storedLevel !== null,
   };
+}
+
+function requirementLevelFromValue(
+  definition: IssueProperty | undefined,
+  value: unknown,
+): RequirementLevel | null {
+  if (!definition || typeof value !== "string") return null;
+  const option = definition.config?.options?.find(
+    (candidate) => candidate.id === value || candidate.name === value,
+  );
+  return requirementLevelOfName(option?.name ?? value);
 }
 
 /** Direct input from the dev workbench: 内部 + a source-trace section naming the inputter. */

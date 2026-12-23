@@ -22,10 +22,11 @@ import {
  * gates, split tree projection, direct-input parsing and release overview.
  */
 
-export type DevZone = "overview" | "delivery" | "collab" | "blueprint" | "release";
+export type DevZone = "overview" | "delivery" | "issues" | "collab" | "blueprint" | "release";
 export const DEV_ZONES: readonly DevZone[] = [
   "overview",
   "delivery",
+  "issues",
   "collab",
   "blueprint",
   "release",

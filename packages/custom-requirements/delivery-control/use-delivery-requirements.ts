@@ -48,6 +48,10 @@ const EMPTY_SLICES: DeliveryRequirementSlices = { research: [], docs: [], dev: [
 export function useDeliveryRequirements(projectId?: string | null): {
   requirements: readonly Requirement[];
   slices: DeliveryRequirementSlices;
+  /** Server-reported total before the 100-row page clamp. */
+  total: number;
+  /** Labels loaded and the workspace has no seeded 需求 label. */
+  notSeeded: boolean;
   isLoading: boolean;
   isError: boolean;
   refresh: () => void;
@@ -127,53 +131,64 @@ export function useDeliveryRequirements(projectId?: string | null): {
     return map;
   }, [evidenceIssues, evidenceQueries]);
 
-  const requirements = useMemo<Requirement[]>(
-    () =>
-      (issues.data?.issues ?? [])
-        .filter((issue) => !scopeProjectId || issue.project_id === scopeProjectId)
-        .map((issue) => {
-          const workflow = workflows.data ? findCollabWorkflow(workflows.data, issue.project_id) : null;
-          const gateKeys = workflow ? gateKeysOf(workflow, statusNames) : undefined;
-          const base = requirementFromIssue(issue, {
-            slices: progress.data?.get(issue.id),
-            statusNames,
-            gateKeys,
-          });
-          const meta = requirementMetaFromIssue(issue, properties.data ?? []);
-          const sourceTrace = parseSourceTrace(issue.description);
-          const markers = markersByIssue.get(issue.id);
-          const lifecycle = requirementLifecycle({
-            statusKey: issue.status,
-            status: base.status,
-            group: base.group,
-            requirementType: meta.requirementType,
-            startPhase: meta.startPhase,
-            approvedGates: markers?.approvedGates,
-            artifacts: markers?.artifacts,
-          });
-          const sliceInput = {
-            requirementType: meta.requirementType,
-            lifecycle,
-            sourceTrace,
-          };
-          return {
-            ...base,
-            projectId: issue.project_id,
-            requirementType: meta.requirementType,
-            startPhase: meta.startPhase,
-            lifecycle: lifecycle.state,
-            lifecycleLabel: lifecycle.label,
-            lifecycleStage: lifecycle.stage,
-            lifecycleStages: lifecycle.stages,
-            blocked: lifecycle.blocked,
-            progressDenominator: lifecycle.progressDenominator,
-            origin: requirementOriginOf(sliceInput),
-            workbenchSlices: requirementSlicesOf(sliceInput),
-            sourceTrace,
-            href: paths.workspace(slug).requirementWorkbench(issue.id),
-          };
-        }),
-    [
+  const requirements = useMemo<Requirement[]>(() => {
+    const rows = (issues.data?.issues ?? [])
+      .filter((issue) => !scopeProjectId || issue.project_id === scopeProjectId)
+      .map((issue) => {
+        const workflow = workflows.data ? findCollabWorkflow(workflows.data, issue.project_id) : null;
+        const gateKeys = workflow ? gateKeysOf(workflow, statusNames) : undefined;
+        const base = requirementFromIssue(issue, {
+          slices: progress.data?.get(issue.id),
+          statusNames,
+          gateKeys,
+        });
+        const meta = requirementMetaFromIssue(issue, properties.data ?? []);
+        const sourceTrace = parseSourceTrace(issue.description);
+        const markers = markersByIssue.get(issue.id);
+        const lifecycle = requirementLifecycle({
+          statusKey: issue.status,
+          status: base.status,
+          group: base.group,
+          requirementType: meta.requirementType,
+          startPhase: meta.startPhase,
+          approvedGates: markers?.approvedGates,
+          artifacts: markers?.artifacts,
+        });
+        const sliceInput = {
+          requirementType: meta.requirementType,
+          lifecycle,
+          sourceTrace,
+        };
+        return {
+          ...base,
+          projectId: issue.project_id,
+          ...(meta.level ? { level: meta.level } : {}),
+          requirementType: meta.requirementType,
+          startPhase: meta.startPhase,
+          lifecycle: lifecycle.state,
+          lifecycleLabel: lifecycle.label,
+          lifecycleStage: lifecycle.stage,
+          lifecycleStages: lifecycle.stages,
+          blocked: lifecycle.blocked,
+          progressDenominator: lifecycle.progressDenominator,
+          origin: requirementOriginOf(sliceInput),
+          workbenchSlices: requirementSlicesOf(sliceInput),
+          sourceTrace,
+          href: paths.workspace(slug).requirementWorkbench(issue.id),
+        };
+      });
+    // Legacy rows without a stored 需求层级 fall back to the parent link:
+    // a child of another requirement item is an L1, everything else an L0.
+    const requirementIssueIds = new Set(
+      rows.map((row) => row.issueId).filter((id): id is string => Boolean(id)),
+    );
+    return rows.map((row) => {
+      if (row.level) return row;
+      const inherited =
+        row.parentIssueId && requirementIssueIds.has(row.parentIssueId) ? "L1" : "L0";
+      return { ...row, level: inherited };
+    });
+  }, [
       issues.data,
       scopeProjectId,
       markersByIssue,
@@ -195,6 +210,8 @@ export function useDeliveryRequirements(projectId?: string | null): {
   return {
     requirements,
     slices,
+    total: issues.data?.total ?? requirements.length,
+    notSeeded: labels.isSuccess && !requirementLabel && !labels.isError,
     isLoading: labels.isLoading || (enabled && issues.isLoading),
     isError: labels.isError || (enabled && issues.isError),
     refresh: () => {

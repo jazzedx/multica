@@ -42,6 +42,7 @@ export const COCKPIT_COPY = {
   loadRequirementsFailed: "需求加载失败，请稍后重试",
 
   requirementPlaceholder: "选择需求",
+  requirementsManagement: "需求管理",
 
   requirementsTitle: "项目需求池",
   requirementsHint: {

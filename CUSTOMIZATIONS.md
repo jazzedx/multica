@@ -1349,3 +1349,20 @@ move when the issue's project is bound to a non-default workflow.
 | `server/internal/custom/workbench/{analysis.go,analysis_split.go,assistant.go}`、`server/internal/custom/requirementmgmt/{p2_level_split.go,p2_split_create.go}` | 拆分建议提示词、服务端校验、拆分确认文案与创建契约 | Low. Own custom packages; additive. |
 | `packages/custom-requirements/cockpit/docs/{split-model,analysis-model,analysis-session,requirement-analysis,api,copy}.ts*` | 前端拆分清单模型、G2 确认卡交互、批量创建调用与文案 | Low. Own custom package. |
 
+
+## 需求管理工作台：Epic → Feature/Story → 研发 Issue 台账（Requirement Management）
+
+`packages/custom-requirements/management/` 新增只读需求台账（`/cockpit/requirements`）：基于既有需求投影（带「需求」标签的 Issue）、`childrenByParentsOptions` 子 Issue 批量读取、项目绑定工作流与状态目录，按「需求层级」属性挂载 Epic（L0）→ Feature/Story（L1）层级，推导阶段/文档门禁/研发进度，提供指标卡、阶段页签、筛选搜索、层级表格与详情面板（链路、来源追溯、文档门禁、研发 Issue 阶段轨道、时间线）。不新增后端接口、表或迁移；研发 Issue 由研发工作台「研发 Issue」分区通过既有 `useCreateIssue` 创建（`parent_issue_id` 指向 Feature/Story、不贴需求标签、初始状态取项目绑定工作流首列）。
+
+- `packages/custom-requirements/delivery-control/`：投影补充 `level`/`createdAt`/`updatedAt`/`sourceName`/`prdRefs` 与 `total`/`notSeeded`；`model.ts` 增加「需求层级」属性解析/写入。
+- `packages/custom-requirements/cockpit/research/`：新建 Epic 候选需求写入「需求层级」L0，文案改为 Epic。
+- `packages/custom-requirements/cockpit/dev/`：新增「研发 Issue」分区（`dev-issue-panel.tsx`），Feature/Story 队列、创建表单（目标项目/工作流与初始阶段预览/优先级）、关联 Issue 与阶段轨道；`cockpit-page.tsx` 传入 `projectRequirements` 并支持 `?zone=issues` 深链与头部「需求管理」入口。
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/core/paths/paths.ts` | `cockpitRequirements()` workspace path builder | Low. Path registration only. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/cockpit/requirements/page.tsx` | one-line route wrapper rendering `RequirementManagementPage` | Low. Thin route adapter. |
+| `apps/desktop/src/renderer/src/routes.tsx` | one import + `cockpit/requirements` child route | Low. Thin route adapter. |
+| `apps/desktop/src/renderer/src/stores/tab-store.ts`, `tab-store.test.ts` | `sanitizeTabPath` passes `/cockpit/requirements` through unchanged (query params preserved); regression test | Low. Desktop tab-path normalization only. |

@@ -20,7 +20,8 @@
     "./workflow-stages": "./workflow-stages.ts",
     "./stage-artifacts": "./stage-artifacts.ts",
     "./cockpit": "./cockpit/index.ts",
-    "./cockpit/workbench-model": "./cockpit/workbench-model.ts"
+    "./cockpit/workbench-model": "./cockpit/workbench-model.ts",
+    "./management": "./management/index.ts"
   },
   "dependencies": {
     "@multica/core": "workspace:*",

@@ -247,14 +247,18 @@ describe("source trace and requirement properties", () => {
     expect(requirementMetaFromIssue(issue, definitions)).toEqual({
       requirementType: "轻量",
       startPhase: "研发",
+      level: null,
       hasRequirementTypeValue: true,
       hasStartPhaseValue: false,
+      hasLevelValue: false,
     });
     expect(requirementMetaFromIssue({ properties: {} } as Pick<Issue, "properties">, definitions)).toEqual({
       requirementType: "标准",
       startPhase: "调研",
+      level: null,
       hasRequirementTypeValue: false,
       hasStartPhaseValue: false,
+      hasLevelValue: false,
     });
     const ids = resolveRequirementProperties(definitions, "内部");
     expect(requirementPropertyValues(ids, "", { requirementType: "轻量" })).toMatchObject({

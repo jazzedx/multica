@@ -119,6 +119,8 @@ function workspaceScoped(slug: string) {
     cockpitDev: () => `${ws}/cockpit/dev`,
     cockpitWorkbench: (workbench: "research" | "docs" | "dev") =>
       `${ws}/cockpit/${encode(workbench)}`,
+    // Requirement management ledger (fork, Epic → Feature/Story → dev Issue).
+    cockpitRequirements: () => `${ws}/cockpit/requirements`,
     runtimes: () => `${ws}/runtimes`,
     runtimeDetail: (id: string) => `${ws}/runtimes/${encode(id)}`,
     runtimeSettings: (machineId: string, runtimeId: string) =>
