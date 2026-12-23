@@ -3,7 +3,10 @@
 import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { HelpCircle } from "@multica/ui/icons";
-import { workspaceRelaysOptions } from "@multica/core/workspace/queries";
+import {
+  workspaceRelayChoicesOptions,
+  workspaceRelaysOptions,
+} from "@multica/core/workspace/queries";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import {
@@ -91,7 +94,9 @@ export function RelayRouteName({
   relayId?: string | null;
 }) {
   const { t } = useT("settings");
-  const options = workspaceRelaysOptions(wsId);
+  // Members can read the relay choices, so the route name resolves for them
+  // too; the full station list stays admin-only.
+  const options = workspaceRelayChoicesOptions(wsId);
   const query = useQuery({ ...options, enabled: !!relayId && !!wsId });
   const relay = relayId && query.data?.relays?.find((r) => r.id === relayId);
   return relay
@@ -125,19 +130,15 @@ export function AccessSummary({
       : t(($) => $.relays.personal);
   return (
     <span className="block break-all text-caption text-muted-foreground">
-      {canManage && (
-        <>
-          {nav ? (
-            <AppLink
-              className="underline"
-              href={settingsHref(nav.pathname, nav.searchParams, "relays")}
-            >
-              {route}
-            </AppLink>
-          ) : route}
-          {" · "}
-        </>
-      )}
+      {canManage && nav ? (
+        <AppLink
+          className="underline"
+          href={settingsHref(nav.pathname, nav.searchParams, "relays")}
+        >
+          {route}
+        </AppLink>
+      ) : route}
+      {" · "}
       {unknown
         ? t(($) => $.relays.unknown)
         : personal
@@ -163,7 +164,9 @@ export function RelayRouteField({
   label?: string;
 }) {
   const { t } = useT("settings");
-  const query = useQuery(workspaceRelaysOptions(wsId));
+  // Members may not manage relays, but they can still see which one the
+  // connection uses, so the options come from the member-visible choices.
+  const query = useQuery(workspaceRelayChoicesOptions(wsId));
   const id = useId();
   const relays = query.data?.relays ?? [];
   const options = [
@@ -234,28 +237,6 @@ export function RelayRouteField({
   );
 }
 
-/**
- * Members cannot read the workspace relay list, so they see only how the
- * connection is routed, never which relay carries it.
- */
-export function RelayModeSummary({
-  relayId,
-  label,
-}: {
-  relayId: string | null;
-  label?: string;
-}) {
-  const { t } = useT("settings");
-  return (
-    <div className="space-y-1.5">
-      <Label>{label ?? t(($) => $.relays.route)}</Label>
-      <p className="text-body">
-        {relayId ? t(($) => $.relays.mode_relay) : t(($) => $.relays.mode_direct)}
-      </p>
-    </div>
-  );
-}
-
 export function RelayAccessFields({
   wsId,
   service,
@@ -264,7 +245,6 @@ export function RelayAccessFields({
   disabled,
   requireRelay,
   labels,
-  hideRelayDetails,
 }: AccessProps & {
   draft: AccessDraft;
   onChange: (draft: AccessDraft) => void;
@@ -272,8 +252,6 @@ export function RelayAccessFields({
   requireRelay?: boolean;
   /** Overrides the shared access labels, e.g. 连接模式 / 访问身份模式 on code hosts. */
   labels?: { route?: string; identity?: string; personal?: string; fixed?: string };
-  /** Members have no relay list: show the connection mode without relay details. */
-  hideRelayDetails?: boolean;
 }) {
   const { t } = useT("settings");
   const id = useId();
@@ -283,23 +261,19 @@ export function RelayAccessFields({
     : t(($) => $.relays.service_identity);
   return (
     <fieldset disabled={disabled} className="space-y-3">
-      {hideRelayDetails ? (
-        <RelayModeSummary relayId={draft.relayId} label={labels?.route} />
-      ) : (
-        <RelayRouteField
-          wsId={wsId}
-          relayId={draft.relayId}
-          disabled={disabled}
-          requireRelay={requireRelay}
-          label={labels?.route}
-          onChange={(relayId) =>
-            onChange(
-              relayId || vcs ? { ...draft, relayId } : directAccess,
-            )
-          }
-        />
-      )}
-      {vcs && draft.relayId && !draft.personal && !hideRelayDetails && (
+      <RelayRouteField
+        wsId={wsId}
+        relayId={draft.relayId}
+        disabled={disabled}
+        requireRelay={requireRelay}
+        label={labels?.route}
+        onChange={(relayId) =>
+          onChange(
+            relayId || vcs ? { ...draft, relayId } : directAccess,
+          )
+        }
+      />
+      {vcs && draft.relayId && !draft.personal && (
         <p className="text-caption text-muted-foreground">
           {t(($) => $.relays.gitlab_target_hint)}
         </p>

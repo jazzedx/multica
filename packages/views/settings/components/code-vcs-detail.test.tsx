@@ -20,6 +20,7 @@ const mockListRepositories = vi.hoisted(() => vi.fn());
 const teamRepos = vi.hoisted(() => ({ current: { data: [] as { path_with_namespace: string; web_url?: string }[], isLoading: false, isError: false, isFetching: false, error: null, refetch: vi.fn() } }));
 const personalRepos = vi.hoisted(() => ({ current: { data: [] as { path_with_namespace: string; web_url?: string }[], isLoading: false, isError: false, isFetching: false, error: null, refetch: vi.fn() } }));
 const identitiesQuery = vi.hoisted(() => ({ current: { data: [] as { connection_id?: string; instance_url: string; provider: string; bound: boolean; login?: string }[], isError: false } }));
+const relayChoices = vi.hoisted(() => ({ current: { data: { relays: [] as { id: string; name: string; status: string; paused: boolean }[] }, isLoading: false, isError: false } }));
 const queriedKeys = vi.hoisted(() => ({ current: [] as unknown[][] }));
 
 vi.mock("@tanstack/react-query", () => ({
@@ -30,6 +31,7 @@ vi.mock("@tanstack/react-query", () => ({
     if (key[0] === "vcs-repositories") {
       return key.at(-1) === "team" ? teamRepos.current : personalRepos.current;
     }
+    if (key[0] === "workspaces" && key.at(-1) === "choices") return relayChoices.current;
     return { data: undefined };
   },
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
@@ -104,6 +106,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   queriedKeys.current = [];
   identitiesQuery.current = { data: [], isError: false };
+  relayChoices.current = { data: { relays: [] }, isLoading: false, isError: false };
   teamRepos.current = { ...emptyQuery };
   personalRepos.current = { ...emptyQuery };
 });
@@ -235,23 +238,32 @@ describe("VCSConnectionDetail", () => {
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   });
 
-  it("shows members only the connection mode, without relay details or a relay query", () => {
+  it("shows members the relay the connection uses, without letting them change it", () => {
+    relayChoices.current = {
+      data: { relays: [{ id: "relay-uuid-1", name: "Workshop", status: "online", paused: false }] },
+      isLoading: false,
+      isError: false,
+    };
     renderDetail({ relay_id: "relay-uuid-1" }, false);
-    expect(screen.getByText("Relay mode")).toBeInTheDocument();
+    const mode = screen.getByRole("combobox");
+    expect(mode).toHaveTextContent("Workshop · Online");
+    expect(mode).toBeDisabled();
     expect(screen.queryByText("relay-uuid-1")).toBeNull();
     expect(screen.queryByText(/Could not load relay information/)).toBeNull();
-    expect(screen.queryByRole("combobox")).toBeNull();
-    expect(queriedKeys.current.some((key) => key[0] === "workspaces" && key.at(-1) === "relays")).toBe(false);
+    // Members read the member-visible choices, never the admin-only relay list.
+    expect(queriedKeys.current.some((key) => key.at(-1) === "choices")).toBe(true);
+    expect(queriedKeys.current.some((key) => key.at(-1) === "relays")).toBe(false);
   });
 
   it("shows members the direct connection mode when the host is not routed through a relay", () => {
     renderDetail({ relay_id: null }, false);
-    expect(screen.getByText("Direct mode")).toBeInTheDocument();
-    expect(screen.queryByRole("combobox")).toBeNull();
+    const mode = screen.getByRole("combobox");
+    expect(mode).toHaveTextContent("Direct connection");
+    expect(mode).toBeDisabled();
   });
 
-  it("still shows admins the relay selector", () => {
+  it("lets admins change the relay", () => {
     renderDetail({ relay_id: null }, true);
-    expect(screen.getByRole("combobox")).toBeInTheDocument();
+    expect(screen.getByRole("combobox")).toBeEnabled();
   });
 });

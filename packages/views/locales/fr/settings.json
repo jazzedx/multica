@@ -105,8 +105,6 @@
     "save_error": "Échec de l’enregistrement. Réessayez.",
     "route": "Relais",
     "direct": "Connexion directe",
-    "mode_relay": "Mode relais",
-    "mode_direct": "Mode connexion directe",
     "identity": "Identité d’accès",
     "personal": "Identité Poisson de l’initiateur",
     "fixed": "Compte GitLab fixe",

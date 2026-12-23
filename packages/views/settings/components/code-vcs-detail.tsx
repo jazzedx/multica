@@ -365,7 +365,6 @@ export function VCSConnectionDetail({
                 setPersonal(draft.personal);
               }}
               disabled={!canManage || savingAccess}
-              hideRelayDetails={!canManage}
               labels={{
                 route: t(($) => $.vcs.connection_mode_label),
                 identity: t(($) => $.vcs.identity_mode_label),
