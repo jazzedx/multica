@@ -181,13 +181,13 @@ func TestSquadGitEventHandoffs(t *testing.T) {
 					t.Fatalf("step %d: missing repository %d", n, i)
 				}
 			}
-			if _, status := h.taskGitConnection(ctx, claims, "fetch"); status != 200 {
+			if _, status, _ := h.taskGitConnection(ctx, claims, "fetch"); status != 200 {
 				t.Fatalf("step %d: fetch status %d", n, status)
 			}
 			switch n {
 			case 16, 17, 19, 29, 37, 39:
 				for op, want := range map[string]int{"discover_fetch": 200, "push": 403, "discover_push": 403, "": 403} {
-					if _, got := h.taskGitConnection(ctx, claims, op); got != want {
+					if _, got, _ := h.taskGitConnection(ctx, claims, op); got != want {
 						t.Fatalf("step %d: %q status %d, want %d", n, op, got, want)
 					}
 				}
@@ -195,7 +195,7 @@ func TestSquadGitEventHandoffs(t *testing.T) {
 			// Revalidate previously issued credentials when evidence changes.
 			denied := func(reason string) {
 				t.Helper()
-				if _, status := h.taskGitConnection(ctx, claims, "fetch"); status != 403 {
+				if _, status, _ := h.taskGitConnection(ctx, claims, "fetch"); status != 403 {
 					t.Fatalf("step %d: %s yielded status %d", n, reason, status)
 				}
 			}
@@ -242,7 +242,7 @@ func TestSquadGitEventHandoffs(t *testing.T) {
 			}
 			switch n {
 			case 16, 17, 29, 37, 39:
-				if _, status := h.taskGitConnection(ctx, claims, "fetch"); status != 200 {
+				if _, status, _ := h.taskGitConnection(ctx, claims, "fetch"); status != 200 {
 					t.Fatalf("step %d: restored evidence yielded %d", n, status)
 				}
 			}

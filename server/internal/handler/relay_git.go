@@ -274,6 +274,8 @@ func (h *Handler) serveDirectGit(w http.ResponseWriter, r *http.Request, conn db
 	ctx := r.Context()
 	auth, err := h.relayGitAuth(ctx, conn, user)
 	if err != nil {
+		logRelayGitDenied(r, relayprotocol.GitDeniedCredential, "", conn.ID.String(), repo)
+		w.Header().Set(relayprotocol.GitDeniedStageHeader, relayprotocol.GitDeniedCredential)
 		writeError(w, 403, err.Error())
 		return
 	}
@@ -294,10 +296,14 @@ func (h *Handler) serveDirectGit(w http.ResponseWriter, r *http.Request, conn db
 		var upstream *relaygit.UpstreamError
 		switch {
 		case errors.As(err, &upstream) && upstream.Status == 401:
-			writeRelayGitDenied(w)
+			logRelayGitDenied(r, relayprotocol.GitDeniedUpstreamPermission, "", conn.ID.String(), repo)
+			writeRelayGitDenied(w, relayprotocol.GitDeniedUpstreamPermission)
 		case errors.As(err, &upstream) && (upstream.Status == 403 || upstream.Status == 404 || upstream.Status == 429):
-			w.WriteHeader(upstream.Status)
+			logRelayGitDenied(r, relayprotocol.GitDeniedUpstreamPermission, "", conn.ID.String(), repo)
+			writeRelayGitStatus(w, upstream.Status, relayprotocol.GitDeniedUpstreamPermission)
 		default:
+			logRelayGitDenied(r, relayprotocol.GitDeniedUpstreamPermission, "", conn.ID.String(), repo)
+			w.Header().Set(relayprotocol.GitDeniedStageHeader, relayprotocol.GitDeniedUpstreamPermission)
 			writeError(w, 502, "code host unavailable")
 		}
 		return
@@ -391,6 +397,8 @@ func (h *Handler) serveRelayGit(w http.ResponseWriter, r *http.Request, conn db.
 	ctx := r.Context()
 	auth, err := h.relayGitAuth(ctx, conn, user)
 	if err != nil {
+		logRelayGitDenied(r, relayprotocol.GitDeniedCredential, "", conn.ID.String(), repo)
+		w.Header().Set(relayprotocol.GitDeniedStageHeader, relayprotocol.GitDeniedCredential)
 		writeError(w, 403, err.Error())
 		return
 	}
@@ -420,22 +428,30 @@ func (h *Handler) serveRelayGit(w http.ResponseWriter, r *http.Request, conn db.
 	}
 	res, err := h.dispatchGitRelay(ctx, conn, req, call)
 	if errors.Is(err, errGitRelayGrantChanged) {
-		writeRelayGitDenied(w)
+		logRelayGitDenied(r, relayprotocol.GitDeniedTaskIdentity, "", conn.ID.String(), repo)
+		writeRelayGitDenied(w, relayprotocol.GitDeniedTaskIdentity)
 		return
 	}
 	if err != nil {
+		logRelayGitDenied(r, relayprotocol.GitDeniedRelayForward, "", conn.ID.String(), repo)
+		w.Header().Set(relayprotocol.GitDeniedStageHeader, relayprotocol.GitDeniedRelayForward)
 		writeError(w, 502, "GitLab relay unavailable")
 		return
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
+		stage := relayprotocol.GitDeniedUpstreamPermission
+		if res.StatusCode == 502 || res.StatusCode == 503 || res.StatusCode == 504 {
+			stage = relayprotocol.GitDeniedRelayForward
+		}
+		logRelayGitDenied(r, stage, "", conn.ID.String(), repo)
 		switch res.StatusCode {
 		case 401:
-			writeRelayGitDenied(w)
+			writeRelayGitDenied(w, stage)
 		case 403, 404, 429:
-			w.WriteHeader(res.StatusCode)
+			writeRelayGitStatus(w, res.StatusCode, stage)
 		default:
-			w.WriteHeader(502)
+			writeRelayGitStatus(w, 502, stage)
 		}
 		return
 	}

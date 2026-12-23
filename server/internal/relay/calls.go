@@ -86,7 +86,7 @@ func validRequest(r Request) bool {
 	switch r.Kind {
 	case "gitlab":
 		switch r.Operation {
-		case "whoami", "list_projects", "discover_fetch", "discover_push", "fetch", "push":
+		case "whoami", "list_projects", "token_scopes", "discover_fetch", "discover_push", "fetch", "push":
 			return r.Adapter == ""
 		case "merge_requests":
 			return r.Adapter == "" && r.ContentLength > 0 && r.ContentLength <= pullrequest.MaxRequestBytes

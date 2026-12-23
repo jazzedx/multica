@@ -214,7 +214,7 @@ func (r resource) accepts(i relayprotocol.Invoke) bool {
 		return i.Operation == "upgrade"
 	case "gitlab":
 		switch i.Operation {
-		case "whoami", "list_projects", "repository_activity", "discover_fetch", "discover_push", "fetch", "push", "merge_requests", "api":
+		case "whoami", "list_projects", "token_scopes", "repository_activity", "discover_fetch", "discover_push", "fetch", "push", "merge_requests", "api":
 			return true
 		}
 	}

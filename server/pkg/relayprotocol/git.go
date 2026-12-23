@@ -28,3 +28,27 @@ func GitTaskID(raw string) string {
 	}
 	return fields[0]
 }
+
+// GitDeniedStageHeader names the step that refused a relay Git request, so a
+// 403 that Git only reports as a status can still tell the caller what to fix.
+// The value is one of the GitDenied* stage codes below; the body stays empty.
+const GitDeniedStageHeader = "X-Multica-Git-Denied-Stage"
+
+// Stage codes carried by GitDeniedStageHeader. They name where the request
+// stopped, never the code host's own reason, which Multica does not forward.
+const (
+	// GitDeniedCredential: the requesting member has no usable credential for
+	// the connection, or the task token was missing or invalid.
+	GitDeniedCredential = "credential"
+	// GitDeniedTaskIdentity: the task or run the request names is not the one
+	// the grant was issued to, or the grant no longer holds.
+	GitDeniedTaskIdentity = "task_identity"
+	// GitDeniedProjectRepo: the connection or repository does not match the
+	// project resources the task was granted.
+	GitDeniedProjectRepo = "project_repo"
+	// GitDeniedUpstreamPermission: the code host refused the credential.
+	GitDeniedUpstreamPermission = "upstream_permission"
+	// GitDeniedRelayForward: the relay station could not be reached or
+	// refused the forward.
+	GitDeniedRelayForward = "relay_forward"
+)

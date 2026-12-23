@@ -122,7 +122,7 @@ func TestSquadGitScheduledHandoff(t *testing.T) {
 			}
 		}
 		for _, op := range []string{"discover_fetch", "fetch", "discover_push", "push"} {
-			_, status := h.taskGitConnection(ctx, lastClaim, op)
+			_, status, _ := h.taskGitConnection(ctx, lastClaim, op)
 			expected := 403
 			if want > 0 && (op == "discover_fetch" || op == "fetch") {
 				expected = 200

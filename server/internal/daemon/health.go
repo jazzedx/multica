@@ -835,6 +835,7 @@ func (d *Daemon) repoCheckoutHandler() http.HandlerFunc {
 				statusCode = http.StatusBadRequest
 			}
 			d.logger.Error("repo checkout readiness failed", "workspace_id", req.WorkspaceID, "url", req.URL, "error", err)
+			d.writeRelayGitDeniedStage(w, r, req.WorkspaceID, req.TaskID, req.URL, err)
 			http.Error(w, err.Error(), statusCode)
 			return
 		}
@@ -1004,6 +1005,7 @@ func (d *Daemon) repoCheckoutHandler() http.HandlerFunc {
 				return
 			}
 			d.logger.Error("repo checkout failed", "url", req.URL, "error", err)
+			d.writeRelayGitDeniedStage(w, r, req.WorkspaceID, req.TaskID, req.URL, err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
