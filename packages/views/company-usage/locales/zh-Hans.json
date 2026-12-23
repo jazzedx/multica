@@ -1,6 +1,6 @@
 {
-  "title": "公司使用",
-  "rail_entry": "公司使用",
+  "title": "总览",
+  "rail_entry": "总览",
   "scope": "统计范围：全部 {{count}} 个工作区（含全部项目，仅计数）。",
   "period_label": "统计周期",
   "period": "{{days}} 天",
@@ -8,10 +8,10 @@
   "unavailable": "无法获取",
   "partial_note": "合计不含读取失败的项；该项显示「无法获取」，不显示为 0。",
   "note": "页面访问量没有记录，这里统计的是成员留下的操作。",
-  "error_title": "公司使用数据加载失败",
+  "error_title": "总览数据加载失败",
   "retry": "重试",
-  "forbidden_title": "仅公司管理员可查看",
-  "forbidden_description": "公司使用只在管理员工作区里、对该工作区的所有者和管理员开放。",
+  "forbidden_title": "仅管理员可查看",
+  "forbidden_description": "总览只在管理员工作区里、对该工作区的所有者和管理员开放。",
   "empty_title": "暂无可统计的工作区",
   "empty_description": "实例内还没有可统计使用情况的工作区。",
   "measures": {

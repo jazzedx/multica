@@ -1,6 +1,6 @@
 {
-  "title": "Company usage",
-  "rail_entry": "Company usage",
+  "title": "Overview",
+  "rail_entry": "Overview",
   "scope": "Covers all {{count}} workspaces (every project, counts only).",
   "period_label": "Period",
   "period": "{{days}} days",
@@ -8,10 +8,10 @@
   "unavailable": "Unavailable",
   "partial_note": "Totals leave out the measures that could not be read; they show as unavailable, never as zero.",
   "note": "Page views are not recorded; these numbers count actions members took.",
-  "error_title": "Company usage could not be loaded",
+  "error_title": "Overview could not be loaded",
   "retry": "Try again",
-  "forbidden_title": "Company admins only",
-  "forbidden_description": "The company view is available in the admin workspace to its owners and admins only.",
+  "forbidden_title": "Admins only",
+  "forbidden_description": "The overview is available in the admin workspace to its owners and admins only.",
   "empty_title": "No workspaces to show",
   "empty_description": "This instance has no workspace with usage to count yet.",
   "measures": {

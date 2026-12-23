@@ -123,7 +123,7 @@ export function CompanyUsagePage() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       {header}
-      <div className={cn("flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-6", PAGE_GUTTER)}>
+      <div className={cn("min-h-0 flex-1 space-y-4 overflow-y-auto pb-6", PAGE_GUTTER)}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 space-y-1">
             <p className="text-body">{t(($) => $.note)}</p>
