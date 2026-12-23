@@ -1,9 +1,8 @@
 /**
- * Pure helpers for the inbox master-detail view: system gate-check states,
- * artifact references and evidence payload extracts. Kept free of React so
- * parsing matrices stay unit-testable.
+ * Pure helpers for the inbox master-detail view: condition states and
+ * evidence payload extracts. Kept free of React so parsing matrices stay
+ * unit-testable.
  */
-import { isPreviewableArtifactPath } from "./artifact-model";
 import {
   EVIDENCE_TYPE_LABEL,
   gateCheckDetailText,
@@ -39,11 +38,6 @@ export function gateConditionState(condition: InboxCondition): GateConditionStat
 export interface InboxChangedFileRef {
   path: string;
   note: string;
-}
-
-export interface InboxArtifactRef extends InboxChangedFileRef {
-  commit: string | null;
-  previewable: boolean;
 }
 
 export type InboxItemData = InboxSignoff | InboxEscalation;
@@ -90,26 +84,6 @@ export function inboxChangedFiles(
     for (const file of implementationChangedFiles(record)) add(file, "变更文件");
   }
   return result;
-}
-
-/** Artifact candidates with the commit recorded by the latest implementation evidence. */
-export function inboxArtifacts(
-  item: InboxItemData,
-  evidence: readonly EvidenceDetail[],
-): InboxArtifactRef[] {
-  const commitByPath = new Map<string, string>();
-  for (const record of implementationEvidence(evidence)) {
-    const commit = typeof record.payload.commit === "string" ? record.payload.commit.trim() : "";
-    if (!commit) continue;
-    for (const file of implementationChangedFiles(record)) {
-      if (!commitByPath.has(file)) commitByPath.set(file, commit);
-    }
-  }
-  return inboxChangedFiles(item, evidence).map((file) => ({
-    ...file,
-    commit: commitByPath.get(file.path) ?? null,
-    previewable: isPreviewableArtifactPath(file.path),
-  }));
 }
 
 export interface InboxEvidenceCommand {
@@ -510,7 +484,11 @@ function preferredStuckRecommendation(item: InboxStuck): StuckRecommendation {
   }
   if (item.run_status === "cancelled") return { choice: "terminate", code: "run_cancelled" };
   if (item.run_status === "delivered") return { choice: "manual_takeover", code: "run_delivered" };
-  if (["running", "in_progress", "queued", "pending"].includes(taskStatus)) {
+  if (
+    ["running", "in_progress", "queued", "dispatched", "waiting_local_directory", "pending"].includes(
+      taskStatus,
+    )
+  ) {
     return { choice: "manual_takeover", code: "agent_running" };
   }
   if (item.kind === "evidence_pending") return { choice: "redispatch", code: "evidence_pending" };
@@ -825,7 +803,7 @@ export function recommendFollowupAction(item: InboxStuck): FollowupActionKind | 
 
 export function isQueuedTaskStatus(status: string | null | undefined): boolean {
   const normalized = (status ?? "").trim().toLowerCase();
-  return normalized === "queued" || normalized === "pending";
+  return normalized === "queued" || normalized === "pending" || normalized === "dispatched";
 }
 
 export function queuedTooLong(waitedSeconds: number | null | undefined): boolean {

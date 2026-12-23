@@ -1,10 +1,10 @@
 /**
- * Workflow definition page model (Stage 3).
+ * Workspace workflow editor model.
  *
- * The server builds the definition from the state branch `pipeline/workflow.yaml`
- * (and optional read-only workspace workflows from the Multica workflow API).
- * The browser keeps a draft, validates references, previews the declarative
- * YAML and computes diffs before saving.
+ * Built from the native workflow API (`/api/issue-workflows`): status keys,
+ * handler assignment, instructions and status transitions. Manual gates are
+ * derived from native fields (`confirm_before_advance` or a member handler),
+ * so the editor only exposes fields the native PATCH endpoint accepts.
  */
 
 export type WorkflowHandlerType = "none" | "agent" | "member" | "squad";
@@ -21,9 +21,8 @@ export interface WorkflowStep {
   back_status_key: string;
   confirm_before_advance: boolean;
   skippable: boolean;
+  /** Derived from native fields: confirm_before_advance or a member handler. */
   manual_gate: boolean;
-  evidence_required: string[];
-  evidence_format: string;
 }
 
 export interface WorkflowDefinition {
@@ -85,12 +84,6 @@ export interface WorkflowDiffItem {
   after: string;
 }
 
-export interface WorkflowGateCondition {
-  id: string;
-  label: string;
-  detail: string;
-}
-
 export interface WorkflowKpis {
   stations: number;
   gates: number;
@@ -118,8 +111,6 @@ export const WORKFLOW_FIELD_LABEL: Record<string, string> = {
   confirm_before_advance: "完成后等待确认",
   skippable: "可跳过",
   manual_gate: "人工门禁",
-  evidence_required: "必需证据",
-  evidence_format: "证据格式",
 };
 
 const HANDLER_TYPES: readonly WorkflowHandlerType[] = ["agent", "member", "squad", "none"];
@@ -131,27 +122,30 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const asString = (value: unknown, fallback = ""): string =>
   typeof value === "string" ? value : fallback;
 
-const asStringArray = (value: unknown): string[] =>
-  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
-
 const asHandlerType = (value: unknown): WorkflowHandlerType =>
   HANDLER_TYPES.includes(value as WorkflowHandlerType) ? (value as WorkflowHandlerType) : "none";
 
+export function deriveManualGate(
+  step: Pick<WorkflowStep, "confirm_before_advance" | "handler_type">,
+): boolean {
+  return step.confirm_before_advance || step.handler_type === "member";
+}
+
 function parseStep(raw: unknown): WorkflowStep {
   const record = isRecord(raw) ? raw : {};
+  const handlerType = asHandlerType(record.handler_type);
+  const confirmBeforeAdvance = record.confirm_before_advance === true;
   return {
     status_key: asString(record.status_key),
     name: asString(record.name),
-    handler_type: asHandlerType(record.handler_type),
+    handler_type: handlerType,
     handler_id: asString(record.handler_id),
     instructions: asString(record.instructions),
     next_status_key: asString(record.next_status_key),
     back_status_key: asString(record.back_status_key),
-    confirm_before_advance: record.confirm_before_advance === true,
+    confirm_before_advance: confirmBeforeAdvance,
     skippable: record.skippable === true,
-    manual_gate: record.manual_gate === true,
-    evidence_required: asStringArray(record.evidence_required),
-    evidence_format: asString(record.evidence_format),
+    manual_gate: record.manual_gate === true || deriveManualGate({ confirm_before_advance: confirmBeforeAdvance, handler_type: handlerType }),
   };
 }
 
@@ -204,47 +198,6 @@ export function parseWorkflowEnvelope(raw: unknown): WorkflowEnvelope | null {
     active_id: workflows.some((workflow) => workflow.id === activeId) ? activeId : workflows[0]!.id,
     workflows,
   };
-}
-
-/** Gate conditions shown in the inspector, derived from the station evidence. */
-export function gateConditionsForStep(step: WorkflowStep): WorkflowGateCondition[] {
-  if (step.handler_type === "none" && step.evidence_required.length === 0) return [];
-  const conditions: WorkflowGateCondition[] = [
-    { id: "schema", label: "Schema 校验", detail: "证据 JSON 匹配 schema v1" },
-    {
-      id: "evidence_chain",
-      label: "证据哈希链",
-      detail: "prev_hash + sha256(canonical JSON) 连续",
-    },
-    {
-      id: "required_evidence",
-      label: "必需证据齐全",
-      detail: step.evidence_required.length > 0 ? step.evidence_required.join(" + ") : "未声明必需证据",
-    },
-  ];
-  if (step.evidence_required.includes("review")) {
-    conditions.push({
-      id: "independent_review",
-      label: "独立评审",
-      detail: "reviewer != author 且 verdict = approve",
-    });
-  }
-  if (step.evidence_required.includes("implementation")) {
-    conditions.push({
-      id: "commands",
-      label: "自测命令可复核",
-      detail: "exit_code 全为 0 且 stdout_hash 匹配",
-    });
-    conditions.push({
-      id: "changed_files",
-      label: "变更文件在白名单内",
-      detail: "changed_files 匹配 path_allowlist",
-    });
-  }
-  if (step.handler_type !== "none") {
-    conditions.push({ id: "ci", label: "CI 结论为绿", detail: "读取 PR / 分支的检查结论" });
-  }
-  return conditions;
 }
 
 export function validateWorkflowSteps(steps: readonly WorkflowStep[]): WorkflowValidation {
@@ -332,7 +285,7 @@ export function deriveWorkflowKpis(steps: readonly WorkflowStep[]): WorkflowKpis
   let manualHandoff = 0;
   let refs = 0;
   for (const step of steps) {
-    if (gateConditionsForStep(step).length > 0) gates += 1;
+    if (step.manual_gate) gates += 1;
     if (step.handler_type === "agent" || step.handler_type === "squad") autoHandoff += 1;
     if (step.handler_type === "member") manualHandoff += 1;
     if (step.next_status_key) refs += 1;
@@ -350,10 +303,8 @@ export function deriveWorkflowKpis(steps: readonly WorkflowStep[]): WorkflowKpis
 }
 
 function displayValue(field: string, step: WorkflowStep): string {
-  if (field === "evidence_required") return step.evidence_required.join(", ") || "—";
   if (field === "confirm_before_advance") return step.confirm_before_advance ? "是" : "否";
   if (field === "skippable") return step.skippable ? "是" : "否";
-  if (field === "manual_gate") return step.manual_gate ? "是" : "否";
   const raw = step[field as keyof WorkflowStep];
   if (Array.isArray(raw)) return raw.join(", ") || "—";
   if (typeof raw === "boolean") return raw ? "是" : "否";
@@ -369,9 +320,6 @@ const DIFF_FIELDS: readonly string[] = [
   "back_status_key",
   "confirm_before_advance",
   "skippable",
-  "manual_gate",
-  "evidence_required",
-  "evidence_format",
 ];
 
 /** Field-level diff between saved steps and the draft, used by the confirm dialog. */
@@ -440,9 +388,9 @@ function yamlScalar(value: string | number | boolean): string {
   return JSON.stringify(value);
 }
 
-/** Declarative `pipeline/workflow.yaml` preview derived from the draft steps. */
+/** Read-only YAML preview of the native workflow steps held in the draft. */
 export function renderWorkflowYaml(workflow: WorkflowDefinition, steps: readonly WorkflowStep[]): string {
-  const lines: string[] = ["# pipeline/workflow.yaml（步骤映射预览）", "workflow:"];
+  const lines: string[] = ["# 原生工作流步骤预览（只读）", "workflow:"];
   if (workflow.id) lines.push(`  id: ${yamlScalar(workflow.id)}`);
   lines.push(`  name: ${yamlScalar(workflow.name)}`);
   if (workflow.project_id) lines.push(`  project_id: ${yamlScalar(workflow.project_id)}`);
@@ -450,7 +398,7 @@ export function renderWorkflowYaml(workflow: WorkflowDefinition, steps: readonly
   lines.push("statuses:");
   for (const step of steps) {
     lines.push(`  ${yamlScalar(step.status_key)}:`);
-    lines.push(`    station: ${yamlScalar(step.name)}`);
+    lines.push(`    name: ${yamlScalar(step.name)}`);
     lines.push(`    handler_type: ${yamlScalar(step.handler_type)}`);
     if (step.handler_id) lines.push(`    handler_id: ${yamlScalar(step.handler_id)}`);
     if (step.instructions) lines.push(`    instructions: ${yamlScalar(step.instructions)}`);
@@ -459,15 +407,6 @@ export function renderWorkflowYaml(workflow: WorkflowDefinition, steps: readonly
     lines.push(`    confirm_before_advance: ${step.confirm_before_advance ? "true" : "false"}`);
     lines.push(`    skippable: ${step.skippable ? "true" : "false"}`);
     lines.push(`    manual_gate: ${step.manual_gate ? "true" : "false"}`);
-    if (step.evidence_required.length === 0) {
-      lines.push("    evidence_required: []");
-    } else {
-      lines.push("    evidence_required:");
-      for (const item of step.evidence_required) {
-        lines.push(`      - ${yamlScalar(item)}`);
-      }
-    }
-    if (step.evidence_format) lines.push(`    evidence_format: ${yamlScalar(step.evidence_format)}`);
   }
   return `${lines.join("\n")}\n`;
 }
@@ -501,8 +440,6 @@ export function parseWorkflowMappingToDefinition(
         confirm_before_advance: record.confirm_before_advance,
         skippable: record.skippable,
         manual_gate: record.manual_gate,
-        evidence_required: record.evidence_required,
-        evidence_format: record.evidence_format,
       }),
     );
   }
@@ -540,8 +477,6 @@ export function applyWorkflowStepsToMapping(
     entry.confirm_before_advance = step.confirm_before_advance;
     entry.skippable = step.skippable;
     entry.manual_gate = step.manual_gate;
-    entry.evidence_required = [...step.evidence_required];
-    entry.evidence_format = step.evidence_format;
     statuses[step.status_key] = entry;
   }
   return { ...current, statuses };
@@ -565,7 +500,5 @@ export function emptyWorkflowStep(): WorkflowStep {
     confirm_before_advance: false,
     skippable: false,
     manual_gate: false,
-    evidence_required: [],
-    evidence_format: "",
   };
 }

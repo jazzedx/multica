@@ -3,7 +3,6 @@ import {
   applyWorkflowStepsToMapping,
   deriveWorkflowKpis,
   diffWorkflowSteps,
-  gateConditionsForStep,
   parseWorkflowEnvelope,
   parseWorkflowMappingToDefinition,
   parseWorkflowSteps,
@@ -28,8 +27,6 @@ function baseSteps(): WorkflowStep[] {
       confirm_before_advance: false,
       skippable: false,
       manual_gate: false,
-      evidence_required: [],
-      evidence_format: "无需证据。",
     },
     {
       status_key: "flow_design",
@@ -41,9 +38,7 @@ function baseSteps(): WorkflowStep[] {
       back_status_key: "todo",
       confirm_before_advance: true,
       skippable: true,
-      manual_gate: false,
-      evidence_required: ["implementation"],
-      evidence_format: "implementation 证据。",
+      manual_gate: true,
     },
     {
       status_key: "flow_review",
@@ -56,8 +51,6 @@ function baseSteps(): WorkflowStep[] {
       confirm_before_advance: false,
       skippable: true,
       manual_gate: true,
-      evidence_required: ["review", "gate"],
-      evidence_format: "人工评审评论 + gate 报告。",
     },
     {
       status_key: "done",
@@ -70,8 +63,6 @@ function baseSteps(): WorkflowStep[] {
       confirm_before_advance: false,
       skippable: false,
       manual_gate: false,
-      evidence_required: [],
-      evidence_format: "",
     },
   ];
 }
@@ -90,9 +81,6 @@ const mapping = () => ({
       next_status_key: "flow_design",
       confirm_before_advance: false,
       skippable: false,
-      manual_gate: false,
-      evidence_required: [],
-      evidence_format: "无需证据。",
     },
     flow_design: {
       station: "方案设计",
@@ -104,8 +92,6 @@ const mapping = () => ({
       confirm_before_advance: true,
       skippable: true,
       manual_gate: false,
-      evidence_required: ["implementation"],
-      evidence_format: "implementation 证据。",
     },
     flow_review: {
       station: "人工审核",
@@ -117,8 +103,6 @@ const mapping = () => ({
       confirm_before_advance: false,
       skippable: true,
       manual_gate: true,
-      evidence_required: ["review", "gate"],
-      evidence_format: "人工评审评论 + gate 报告。",
     },
     done: {
       station: "完成",
@@ -126,11 +110,9 @@ const mapping = () => ({
       confirm_before_advance: false,
       skippable: false,
       manual_gate: false,
-      evidence_required: [],
-      evidence_format: "",
     },
   },
-  evidence: { types: ["implementation", "review", "gate"] },
+  metadata: { owner: "flow" },
   review_comment_template: "## 人工门禁签认",
 });
 
@@ -178,7 +160,7 @@ describe("workflow definition model", () => {
     expect(duplicate.errors.some((issue) => issue.message.includes("重复"))).toBe(true);
   });
 
-  it("derives KPIs, handoff counts and gate conditions", () => {
+  it("derives KPIs and handoff counts from native fields", () => {
     const steps = baseSteps();
     const kpis = deriveWorkflowKpis(steps);
     expect(kpis.stations).toBe(4);
@@ -186,12 +168,6 @@ describe("workflow definition model", () => {
     expect(kpis.autoHandoff).toBe(1);
     expect(kpis.manualHandoff).toBe(1);
     expect(kpis.referenceOk).toBe(true);
-
-    const review = steps.find((step) => step.status_key === "flow_review")!;
-    const conditions = gateConditionsForStep(review);
-    expect(conditions.map((item) => item.id)).toContain("independent_review");
-    expect(conditions.map((item) => item.id)).toContain("schema");
-    expect(gateConditionsForStep(steps[0]!)).toHaveLength(0);
   });
 
   it("computes field-level diffs for the confirm dialog", () => {
@@ -209,15 +185,15 @@ describe("workflow definition model", () => {
     expect(diffWorkflowSteps(base, base)).toHaveLength(0);
   });
 
-  it("renders a declarative YAML preview of the draft", () => {
+  it("renders a native step preview of the draft", () => {
     const definition = parseWorkflowMappingToDefinition(mapping())!;
     const yaml = renderWorkflowYaml(definition, baseSteps());
     expect(yaml).toContain("statuses:");
     expect(yaml).toContain("flow_design:");
-    expect(yaml).toContain("station: 方案设计");
+    expect(yaml).toContain("name: 方案设计");
     expect(yaml).toContain(`handler_id: ${HANDLER_A}`);
-    expect(yaml).toContain("evidence_required:");
-    expect(yaml).toContain("- implementation");
+    expect(yaml).toContain("confirm_before_advance: true");
+    expect(yaml).not.toContain("evidence");
   });
 
   it("parses workflow mappings, preserves unrelated keys and round-trips edits", () => {
@@ -230,14 +206,14 @@ describe("workflow definition model", () => {
       "done",
     ]);
     expect(definition.steps[1]?.instructions).toBe("输出方案设计。");
-    expect(definition.steps[2]?.manual_gate).toBe(true);
+    expect(definition.steps[1]?.manual_gate).toBe(true);
 
     const edited = definition.steps.map((step) =>
       step.status_key === "flow_design" ? { ...step, instructions: "更新后的指令" } : step,
     );
     const updated = applyWorkflowStepsToMapping(mapping(), edited);
     expect(updated.review_comment_template).toBe("## 人工门禁签认");
-    expect(updated.evidence).toEqual({ types: ["implementation", "review", "gate"] });
+    expect(updated.metadata).toEqual({ owner: "flow" });
     const reparsed = parseWorkflowMappingToDefinition(updated)!;
     expect(reparsed.steps[1]?.instructions).toBe("更新后的指令");
     expect(reparsed.steps.length).toBe(4);

@@ -1472,28 +1472,21 @@ Seams in upstream files:
 | `apps/desktop/src/renderer/src/routes.tsx` | one import + `cockpit/requirements` child route | Low. Thin route adapter. |
 | `apps/desktop/src/renderer/src/stores/tab-store.ts`, `tab-store.test.ts` | `sanitizeTabPath` passes `/cockpit/requirements` through unchanged (query params preserved); regression test | Low. Desktop tab-path normalization only. |
 
-## 流水线控制台路由与状态分支工具（FlowPilot console retained）
+## 流水线控制台（原生数据只读投影）
 
-流水线控制台界面（`/cockpit/pipeline`）在流程收敛为线性研发流水线后保留：页面、前后端实现与 `pipeline/state` 分支读写工具（`packages/custom-omac/server/pipeline/{config,yaml-lite,runner,state-branch,state-sync}.ts`）继续提供运行总览、运行详情、待我确认、工作流、设置、证据库与聊天视图；旧 FlowPilot 控制循环、统一流水线种子与归档不再保留。
+流水线控制台（`/cockpit/pipeline`）不再读取独立的 `pipeline/state` git 分支，也不新增任何表或迁移：Go 只读聚合接口 `GET /api/pipeline-console/snapshot` 直接读取原生 `issue` / `issue_status` / `issue_workflow` / `project` / `agent_task_queue` / `issue_dependency` / `issue_blocker` / `comment` 与成员/Agent/小队名称，投影为控制台快照；人工决策与后续操作改为写回原生 API（Issue 评论/状态、任务取消、`PATCH /api/issue-workflows/{id}`）。设置页、证据库、追溯链已整体删除；`mode=demo` 保留前端演示 fixture。控制台支持需求树（根 Issue 及其子 Issue）与单 Issue 两种维度，不要求必须存在父需求 Issue。
 
 | File | Change | Risk |
 | --- | --- | --- |
+| `server/internal/custom/pipelineconsole/snapshot.go` | 新增只读投影包：原生表加载、需求树运行投影、过滤、`GET /api/pipeline-console/snapshot` 处理 | Low. Own custom package; 无 schema/迁移变更。 |
+| `server/cmd/server/router.go` | 工作区成员分组内一行 `pipelineconsole.RegisterRoutes(...)` 路由挂载 + import | Low. 单行接缝；合并上游时重放路由注册即可。 |
 | `packages/core/paths/paths.ts`, `paths.test.ts` | `cockpitPipeline()` workspace path builder | Low. Path registration only. |
 | `apps/web/app/[workspaceSlug]/(dashboard)/cockpit/pipeline/page.tsx` | one route wrapper rendering `PipelineConsolePage` | Low. Thin route adapter. |
-| `apps/web/app/pipeline-console/*` | same-origin console API routes (`snapshot` / `decision` / `followup` / `workflow` / `config` / `artifact` / `workspace`) | Low. Thin route adapters; logic in custom package. |
-| `packages/custom-requirements/package.json`, `packages/custom-omac/package.json` | export maps for `pipeline-console`, `server/pipeline-console` and the state-branch helpers | Low. Registry lines. |
-| `packages/custom-requirements/{pipeline-console,server/pipeline-console}/*` | console views, models, server handlers and tests | Low. Own custom package. |
+| `apps/web/app/pipeline-console/*` | same-origin console API routes (`snapshot` / `decision` / `followup` / `workflow` / `workspace`)；`decision` 与 `followup` 经 `route-utils` 写回原生 API | Low. Thin route adapters; logic in custom package. |
+| `packages/custom-requirements/{pipeline-console,server/pipeline-console}/*` | 控制台视图（运行总览/详情/待我确认/我的任务/工作流/工作空间/聊天）、演示 fixture（`demo.ts`）、工作空间聚合与测试 | Low. Own custom package. |
 | `packages/custom-requirements/cockpit/{cockpit-page.tsx,copy.ts}` | header entry button opening `/cockpit/pipeline` | Low. Own custom package UI. |
-
-## 流水线控制台远程部署接缝（FlowPilot console，MULT-210）
-
-远程前端容器通过挂载 `./.pipeline-state`（部署目录内、仅含 `pipeline/state` 分支的裸仓库）到 `/pipeline-state` 读取当前工作区真实流水线数据并承接人工决策/工作流/配置写回；环境变量由 compose 默认值注入，不修改远端 `.env`。
-
-| File | Change | Risk |
-| --- | --- | --- |
-| `Dockerfile.web`, `Dockerfile.web.heap`, `Dockerfile.web.prebuilt` | runner 阶段 `apk add` 增加 `git`，供控制台 `git show` / `commit-tree` / `update-ref` 调用 | Low. Runtime package only; builder stage untouched. |
-| `docker-compose.selfhost.yml` | frontend 服务增加 `PIPELINE_CONSOLE_REPO_PATH` / `PIPELINE_CONSOLE_STATE_BRANCH` 默认环境变量与 `./.pipeline-state:/pipeline-state` 挂载 | Low. Additive frontend env/volume; other services untouched; existing `.env` preserved. |
-| `.dockerignore` | 排除 `/.pipeline-state/`，避免状态分支仓库进入前端构建上下文 | Low. Build context exclusion only. |
+| `packages/custom-requirements/package.json` | export maps for `pipeline-console`（含 `decision-model` / `followup-model`）与 `server/pipeline-console` | Low. Registry lines. |
+| `docker-compose.selfhost.yml` | 移除前端容器的 `PIPELINE_CONSOLE_*` 状态仓库环境变量与 `.pipeline-state` / `pipeline-product-repo` 挂载 | Low. 前端不再依赖挂载的状态仓库。 |
 
 ## 流水线控制台聊天入口（FlowPilot console chat）
 
@@ -1507,21 +1500,21 @@ Seams in upstream files:
 
 ## 流水线控制台卡住处理决策依据（FlowPilot console stuck context）
 
-卡住（`inbox.stuck`）卡片补充决策所需事实：所属运行状态、派发时间、返工来源节点与失败原因，以及实时查询到的最近 Agent 执行结果和最近评论；归一化同时修正返工节点按自身 Issue 状态确定所在工位。
+卡住（`inbox.stuck`）卡片展示原生任务执行结果、最近评论与运行状态；Go 投影从 `agent_task_queue` 与 `comment` 生成对应事实，演示 fixture 保留前端预览能力。
 
 | File | Change | Risk |
 | --- | --- | --- |
-| `apps/web/app/pipeline-console/snapshot/route.ts` | 薄适配：实时查询卡住 Issue 的状态/任务执行/评论并附加到快照，逻辑全部在 custom 包 | Low. Route remains thin adapter; 只增加对 custom 包导出函数的调用。 |
-| `packages/custom-requirements/{pipeline-console,server/pipeline-console}/*` | 卡住项模型、归一化上下文、实时任务执行与评论补齐、卡片展示与测试 | Low. Own custom package. |
+| `server/internal/custom/pipelineconsole/snapshot.go` | 从原生任务与评论投影卡住项上下文与建议动作 | Low. Own custom package. |
+| `packages/custom-requirements/pipeline-console/{inbox-model.ts,inbox-model.test.ts,inbox-view.tsx}` | 卡住项建议与展示模型 | Low. Own custom package. |
 
 ## 流水线控制台接管后后续操作（FlowPilot console follow-up actions）
 
-卡住节点转人工接管后，在「待我确认」页内直接取消活动任务、恢复自动推进、重新派发或终止运行；服务端写回 `followup` 决策与评论，恢复 Issue 状态，并按前置状态做冲突校验。
+卡住节点转人工接管后，在「待我确认」页内直接取消活动任务、恢复自动推进、重新派发或终止运行；BFF 路由校验后写回原生 API：`POST /api/tasks/{id}/cancel`、`PUT /api/issues/{id}`、Issue 评论。
 
 | File | Change | Risk |
 | --- | --- | --- |
-| `apps/web/app/pipeline-console/followup/route.ts` | 新建薄适配路由：鉴权后调用 custom 包 `executeFollowup`，转发 Cookie / CSRF / Workspace 头到任务取消、评论与 Issue 状态接口 | Low. Own route adapter; 逻辑与错误码映射均在 custom 包。 |
-| `apps/web/app/pipeline-console/route-utils.ts`、`apps/web/app/pipeline-console/decision/route.ts` | 抽出共用的鉴权、API 基址、请求头转发与 `IssueWritePort`；decision 路由改为复用该薄工具，行为不变 | Low. Thin route helpers; 无业务逻辑。 |
-| `packages/custom-requirements/pipeline-console/{model.ts,followup-model.ts,inbox-model.ts,copy.ts,inbox-view.tsx,index.ts,*.test.*}` | 新增接管态 `followup` 快照类型、派生与可用性纯函数、后续操作面板、确认框、等待轮询、冲突提示与演示只读 | Low. Own custom package. |
-| `packages/custom-requirements/server/pipeline-console/{normalize.ts,requirements.ts,decision.ts,followup.ts,index.ts,*.test.*}` | 接管节点纳入卡住项并派生 `followup`；任务 `task_id` 透传与活动任务重算；状态恢复/派发清理辅助；`executeFollowup` 写回与校验 | Low. Own custom package. |
+| `apps/web/app/pipeline-console/followup/route.ts` | 薄适配路由：鉴权与校验后转发 Cookie / CSRF / Workspace 头到任务取消、评论与 Issue 状态接口 | Low. Own route adapter; 逻辑在 custom 包。 |
+| `apps/web/app/pipeline-console/route-utils.ts`、`apps/web/app/pipeline-console/decision/route.ts` | 共用鉴权、API 基址、请求头转发与 `IssueWritePort`；decision 路由写回 Issue 评论与状态 | Low. Thin route helpers; 无业务逻辑。 |
+| `packages/custom-requirements/pipeline-console/{model.ts,followup-model.ts,inbox-model.ts,copy.ts,inbox-view.tsx,index.ts,*.test.*}` | 接管态 `followup` 快照类型、派生与可用性纯函数、后续操作面板、确认框、等待轮询、冲突提示与演示只读 | Low. Own custom package. |
+| `packages/custom-requirements/pipeline-console/{decision-model.ts,followup-model.ts}` | 决策与后续操作请求校验/评论组装，服务端 demo fixture 读取保持纯函数 | Low. Own custom package. |
 | `docs/pipeline-console-followup-actions-design.md`、`packages/custom-requirements/pipeline-console/prototype-inbox-followup-actions.html` | 设计稿与可交互原型 | Low. Docs/prototype only. |

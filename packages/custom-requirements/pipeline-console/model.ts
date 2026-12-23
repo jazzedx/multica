@@ -542,7 +542,6 @@ export type SnapshotEnvelope =
 // the runtime proxy forwards every `/api/*` request to the Go backend.
 export const SNAPSHOT_ENDPOINT = "/pipeline-console/snapshot";
 export const WORKFLOW_ENDPOINT = "/pipeline-console/workflow";
-export const CONFIG_ENDPOINT = "/pipeline-console/config";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -1467,60 +1466,6 @@ export function contractRefsForNode(snapshot: ConsoleSnapshot, nodeId: string): 
   return [...refs];
 }
 
-export const EVIDENCE_SYNC_GRACE_SECONDS = 600;
-
-export interface EvidenceSyncGap {
-  node_id: string;
-  node_identifier: string;
-  station_name: string;
-  missing_types: string[];
-  waited_seconds: number;
-}
-
-/**
- * Flags an active run whose current station requires implementation/review
- * evidence that the state branch has not recorded yet after a grace period.
- * It usually means the evidence was committed locally but not published to
- * the console state repository.
- */
-export function evidenceSyncGap(
-  snapshot: ConsoleSnapshot,
-  run: RunSummary,
-  nowMs: number = Date.parse(snapshot.source.generated_at),
-): EvidenceSyncGap | null {
-  if (run.status !== "in_progress") return null;
-  const runNodes = snapshot.nodes.filter((node) => run.node_ids.includes(node.id));
-  const active = runNodes.find((node) => node.status === "running");
-  if (!active) return null;
-  const station = snapshot.workflow.stations.find(
-    (candidate) => candidate.status_key === active.station_key,
-  );
-  if (!station) return null;
-  const required = station.evidence_required.filter(
-    (type) => type === "implementation" || type === "review",
-  );
-  if (required.length === 0) return null;
-  const runEvidence = snapshot.evidence.filter(
-    (item) => run.evidence_ids.includes(item.id) || item.run_id === run.id,
-  );
-  const missing = required.filter(
-    (type) =>
-      !runEvidence.some((item) => item.node_id === active.id && item.type === type),
-  );
-  if (missing.length === 0) return null;
-  const since = Date.parse(active.dispatched_at || active.updated_at || run.updated_at);
-  if (!Number.isFinite(since) || !Number.isFinite(nowMs)) return null;
-  const waited = Math.max(0, Math.round((nowMs - since) / 1000));
-  if (waited < EVIDENCE_SYNC_GRACE_SECONDS) return null;
-  return {
-    node_id: active.id,
-    node_identifier: active.identifier || active.key,
-    station_name: active.station_name || station.name,
-    missing_types: missing,
-    waited_seconds: waited,
-  };
-}
-
 export function passRateDistribution(passRate: PassRate7d): {
   firstPass: number;
   reworkPass: number;
@@ -1538,7 +1483,7 @@ export function passRateDistribution(passRate: PassRate7d): {
 }
 
 // ---------------------------------------------------------------------------
-// Hash routing: view=overview|run|inbox|trace|workflow|evidence|settings|workspace|chat
+// Hash routing: view=overview|run|inbox|mytasks|workflow|workspace|chat
 // ---------------------------------------------------------------------------
 
 export type ConsoleView =
@@ -1546,13 +1491,10 @@ export type ConsoleView =
   | "run"
   | "inbox"
   | "mytasks"
-  | "trace"
   | "workflow"
-  | "evidence"
-  | "settings"
   | "workspace"
   | "chat";
-export type RunTab = "dag" | "nodes" | "evidence" | "timeline";
+export type RunTab = "dag" | "nodes" | "timeline";
 
 export interface ConsoleLocation {
   view: ConsoleView;
@@ -1570,15 +1512,12 @@ const VIEWS: readonly ConsoleView[] = [
   "run",
   "inbox",
   "mytasks",
-  "trace",
   "workflow",
-  "evidence",
-  "settings",
   "workspace",
   "chat",
 ];
 
-const TABS: readonly RunTab[] = ["dag", "nodes", "evidence", "timeline"];
+const TABS: readonly RunTab[] = ["dag", "nodes", "timeline"];
 
 export function parseConsoleHash(hash: string): ConsoleLocation {
   const raw = hash.startsWith("#") ? hash.slice(1) : hash;

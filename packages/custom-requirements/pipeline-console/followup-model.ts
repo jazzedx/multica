@@ -6,7 +6,14 @@ import type {
   WorkflowInfo,
 } from "./model";
 
-const ACTIVE_TASK_STATUSES = new Set(["queued", "pending", "running", "in_progress"]);
+const ACTIVE_TASK_STATUSES = new Set([
+  "queued",
+  "dispatched",
+  "running",
+  "waiting_local_directory",
+  "pending",
+  "in_progress",
+]);
 const RESUME_EXCLUDED_STATUSES = new Set(["blocked", "cancelled", "done", "passed"]);
 
 export function isActiveTaskStatus(status: string | null | undefined): boolean {
@@ -113,5 +120,131 @@ export function withStuckFollowupTaskRun(
     ...followup,
     active_task: activeTask,
     actions: { ...followup.actions, cancel_task: followup.active && activeTask !== null },
+  };
+}
+
+export type FollowupAction = "cancel_task" | "resume" | "redispatch" | "terminate" | "trigger_loop";
+
+export interface FollowupExpectedState {
+  node_status: string;
+  issue_status: string;
+  active_task_id?: string | null;
+}
+
+export interface FollowupRequest {
+  action: FollowupAction;
+  run_id: string;
+  node_id: string;
+  issue_id: string;
+  node_identifier: string;
+  issue_identifier: string;
+  gate_name?: string;
+  task_id?: string;
+  resume_status_key?: string;
+  actor: string;
+  comment?: string;
+  expected: FollowupExpectedState;
+}
+
+export type FollowupValidation =
+  | { ok: true; value: FollowupRequest }
+  | { ok: false; error: string; action: FollowupAction | null };
+
+const FOLLOWUP_ACTIONS = new Set<string>([
+  "cancel_task",
+  "resume",
+  "redispatch",
+  "terminate",
+  "trigger_loop",
+]);
+
+const MAX_FOLLOWUP_COMMENT_CHARS = 4000;
+
+const asString = (value: unknown): string => (typeof value === "string" ? value : "");
+
+const asRecord = (value: unknown): Record<string, unknown> | null =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+
+function asFollowupAction(value: unknown): FollowupAction | null {
+  return typeof value === "string" && FOLLOWUP_ACTIONS.has(value)
+    ? (value as FollowupAction)
+    : null;
+}
+
+export function validateFollowupRequest(raw: unknown): FollowupValidation {
+  const record = asRecord(raw);
+  if (!record) {
+    return { ok: false, error: "请求体必须是 JSON 对象", action: null };
+  }
+  const action = asFollowupAction(record.action);
+  if (!action) {
+    return {
+      ok: false,
+      error: "action 必须是 cancel_task / resume / redispatch / terminate / trigger_loop",
+      action: null,
+    };
+  }
+  const actor = asString(record.actor).trim();
+  if (!actor) return { ok: false, error: "缺少操作人（actor）", action };
+  for (const field of ["run_id", "node_id", "issue_id"] as const) {
+    if (!asString(record[field]).trim()) {
+      return { ok: false, error: `缺少字段 ${field}`, action };
+    }
+  }
+  const expectedRaw = asRecord(record.expected);
+  if (!expectedRaw) {
+    return { ok: false, error: "缺少字段 expected", action };
+  }
+  const nodeStatus = asString(expectedRaw.node_status).trim();
+  const issueStatus = asString(expectedRaw.issue_status).trim();
+  if (!nodeStatus || !issueStatus) {
+    return { ok: false, error: "expected 缺少 node_status 或 issue_status", action };
+  }
+  let activeTaskId: string | null | undefined;
+  if (expectedRaw.active_task_id !== undefined) {
+    if (expectedRaw.active_task_id === null) {
+      activeTaskId = null;
+    } else if (typeof expectedRaw.active_task_id === "string") {
+      activeTaskId = expectedRaw.active_task_id.trim() || null;
+    } else {
+      return { ok: false, error: "expected.active_task_id 必须是字符串或 null", action };
+    }
+  }
+  const taskId = asString(record.task_id).trim();
+  if (action === "cancel_task" && !taskId) {
+    return { ok: false, error: "取消任务需要提供 task_id", action };
+  }
+  const resumeStatusKey = asString(record.resume_status_key).trim();
+  if ((action === "resume" || action === "redispatch") && !resumeStatusKey) {
+    return { ok: false, error: "缺少恢复目标状态（resume_status_key）", action };
+  }
+  const comment = asString(record.comment).trim();
+  if (comment.length > MAX_FOLLOWUP_COMMENT_CHARS) {
+    return { ok: false, error: `说明过长（最多 ${MAX_FOLLOWUP_COMMENT_CHARS} 字符）`, action };
+  }
+  const nodeId = asString(record.node_id).trim();
+  const issueId = asString(record.issue_id).trim();
+  return {
+    ok: true,
+    value: {
+      action,
+      run_id: asString(record.run_id).trim(),
+      node_id: nodeId,
+      issue_id: issueId,
+      node_identifier: asString(record.node_identifier).trim() || nodeId,
+      issue_identifier: asString(record.issue_identifier).trim() || issueId,
+      gate_name: asString(record.gate_name).trim() || "卡住处理 · 后续操作",
+      ...(taskId ? { task_id: taskId } : {}),
+      ...(resumeStatusKey ? { resume_status_key: resumeStatusKey } : {}),
+      actor,
+      comment,
+      expected: {
+        node_status: nodeStatus,
+        issue_status: issueStatus,
+        ...(activeTaskId !== undefined ? { active_task_id: activeTaskId } : {}),
+      },
+    },
   };
 }

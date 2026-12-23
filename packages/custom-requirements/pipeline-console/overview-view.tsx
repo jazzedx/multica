@@ -1,6 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
 import {
-  AlertTriangle,
   CheckCheck,
   Clock,
   LayoutDashboard,
@@ -10,7 +9,6 @@ import {
 import { cn } from "@multica/ui/lib/utils";
 import { CONSOLE_COPY } from "./copy";
 import {
-  evidenceSyncGap,
   filterRuns,
   formatDuration,
   formatPercent,
@@ -96,18 +94,15 @@ function StationDots({ run }: { run: RunSummary }) {
 }
 
 function RunRow({
-  snapshot,
   run,
   onOpen,
 }: {
-  snapshot: ConsoleSnapshot;
   run: RunSummary;
   onOpen: (id: string) => void;
 }) {
   const currentStation =
     run.stations[Math.min(run.station_index, Math.max(0, run.stations.length - 1))];
   const tone = RUN_STATUS_TONE[run.status];
-  const syncGap = evidenceSyncGap(snapshot, run);
   return (
     <button
       type="button"
@@ -125,14 +120,6 @@ function RunRow({
           {run.rework_count > 0 && !run.retry_limit_exceeded ? (
             <span className="rounded-md border border-[#fedf89] bg-[#fffaeb] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#b54708]">
               {CONSOLE_COPY.reworkChip(run.rework_count)}
-            </span>
-          ) : null}
-          {syncGap ? (
-            <span
-              className="rounded-md border border-[#fedf89] bg-[#fffaeb] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#b54708]"
-              title={CONSOLE_COPY.syncGapHint}
-            >
-              {CONSOLE_COPY.syncGapChip}
             </span>
           ) : null}
         </div>
@@ -298,7 +285,7 @@ export function OverviewView({
             </div>
           ) : (
             visibleRuns.map((run) => (
-              <RunRow key={run.id} snapshot={snapshot} run={run} onOpen={onOpenRun} />
+              <RunRow key={run.id} run={run} onOpen={onOpenRun} />
             ))
           )}
         </Panel>
@@ -358,33 +345,12 @@ export function OverviewView({
 
           <Panel className="space-y-2 p-3.5">
             <div className="text-[12px] font-bold text-[#0f172a]">{CONSOLE_COPY.healthTitle}</div>
-            <HealthRow label={CONSOLE_COPY.sidebarBranch} value={snapshot.source.state_branch} mono />
             <HealthRow label={CONSOLE_COPY.healthRevision} value={snapshot.source.revision_short || CONSOLE_COPY.uncertainty} mono />
-            <HealthRow
-              label={CONSOLE_COPY.healthBranchUpdated}
-              value={formatRelative(snapshot.source.state_branch_updated_at)}
-            />
             <HealthRow label={CONSOLE_COPY.sidebarSync} value={formatRelative(snapshot.health.last_sync_at)} />
             <HealthRow
               label={CONSOLE_COPY.sidebarLoop}
               value={snapshot.health.control_loop_label || CONSOLE_COPY.uncertainty}
             />
-            <HealthRow
-              label={CONSOLE_COPY.healthHashChain}
-              value={CONSOLE_COPY.hashChainValue(
-                snapshot.health.hash_chain_ok,
-                snapshot.health.hash_chain_verified,
-                snapshot.health.hash_chain_total,
-              )}
-              tone={snapshot.health.hash_chain_ok ? "green" : "red"}
-            />
-            <HealthRow label={CONSOLE_COPY.healthDrift} value={String(snapshot.health.drift_count)} />
-            {!snapshot.health.hash_chain_ok ? (
-              <div className="flex items-center gap-1.5 rounded-lg bg-[#fee2e2] px-2 py-1.5 text-[11px] text-[#991b1b]">
-                <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
-                {CONSOLE_COPY.hashChainBroken}
-              </div>
-            ) : null}
           </Panel>
         </div>
       </div>

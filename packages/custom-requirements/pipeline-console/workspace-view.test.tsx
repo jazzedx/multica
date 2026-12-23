@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { loadDemoEnvelope } from "../server/pipeline-console/git";
+import { loadDemoEnvelope } from "../server/pipeline-console";
 import { PipelineConsolePage } from "./console-page";
 import { CONSOLE_COPY } from "./copy";
 import { RUN_STATUS_LABEL } from "./model";

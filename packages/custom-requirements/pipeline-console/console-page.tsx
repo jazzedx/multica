@@ -17,16 +17,13 @@ import {
   type RunTab,
   type SnapshotEnvelope,
 } from "./model";
-import { EvidenceView } from "./evidence-view";
 import { ConsoleChatView } from "./chat-view";
 import { InboxView, type InboxIssueLink } from "./inbox-view";
 import { MyTasksView } from "./my-tasks-view";
 import { OverviewView } from "./overview-view";
 import { buttonClass, Panel, TonePill } from "./primitives";
 import { RunDetailView } from "./run-detail-view";
-import { SettingsView } from "./settings-view";
 import { ConsoleSidebar } from "./sidebar";
-import { TraceView } from "./trace-view";
 import { WorkflowView } from "./workflow-view";
 import { WorkspaceView } from "./workspace-view";
 
@@ -63,10 +60,7 @@ const VIEW_LABEL: Record<ConsoleView, string> = {
   workspace: CONSOLE_COPY.navWorkspace,
   inbox: CONSOLE_COPY.navInbox,
   mytasks: CONSOLE_COPY.navMyTasks,
-  trace: CONSOLE_COPY.navTrace,
   workflow: CONSOLE_COPY.navWorkflow,
-  evidence: CONSOLE_COPY.navEvidence,
-  settings: CONSOLE_COPY.navSettings,
   chat: CONSOLE_COPY.navChat,
 };
 
@@ -335,7 +329,6 @@ export function PipelineConsolePage({
         refreshing={refreshing}
         onRefresh={() => void query.refetch()}
         onBack={() => go({ view: "overview", run: null, node: null, tab: "dag" })}
-        onGoTrace={() => go({ view: "trace" })}
         onGoInbox={() => go({ view: "inbox", run: null, node: null, tab: "dag" })}
         onSelectNode={(nodeId) => go({ view: "run", run: activeRun.id, node: nodeId })}
         onSelectTab={(tab: RunTab) => go({ view: "run", run: activeRun.id, tab })}
@@ -354,7 +347,7 @@ export function PipelineConsolePage({
       <InboxView
         snapshot={snapshot}
         onRefresh={() => void query.refetch()}
-        onOpenRun={(runId, nodeId) => go({ view: "run", run: runId, node: nodeId, tab: "evidence" })}
+        onOpenRun={(runId, nodeId) => go({ view: "run", run: runId, node: nodeId, tab: "dag" })}
         issueHref={issueHref}
       />
     );
@@ -367,42 +360,10 @@ export function PipelineConsolePage({
         }
       />
     );
-  } else if (location.view === "trace") {
-    const traceRunId = location.run ?? snapshot.runs[0]?.id ?? null;
-    content = (
-      <TraceView
-        snapshot={snapshot}
-        runId={traceRunId}
-        onBack={() => go({ view: "run", run: traceRunId, node: null, tab: "dag" })}
-        onOpenEvidence={() => go({ view: "evidence" })}
-      />
-    );
-  } else if (location.view === "evidence") {
-    content = (
-      <EvidenceView
-        snapshot={snapshot}
-        onOpenNode={(nodeId, runId) =>
-          go({
-            view: "run",
-            run: runId ?? location.run ?? snapshot.runs[0]?.id ?? null,
-            node: nodeId,
-            tab: "dag",
-          })
-        }
-        onOpenTrace={(runId) =>
-          go({
-            view: "trace",
-            run: runId ?? location.run ?? snapshot.runs[0]?.id ?? null,
-            node: null,
-            tab: "dag",
-          })
-        }
-      />
-    );
   } else if (location.view === "workflow") {
     content = <WorkflowView demo={demoMode} />;
   } else {
-    content = <SettingsView demo={demoMode} />;
+    content = <WorkflowView demo={demoMode} />;
   }
 
   const showsPipelineSnapshot = location.view !== "workspace" && location.view !== "chat";

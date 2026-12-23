@@ -16,7 +16,6 @@ import {
   followupActionAvailable,
   formatAssignee,
   gateConditionState,
-  inboxArtifacts,
   inboxChangedFiles,
   inboxEvidenceOverview,
   isDesignGate,
@@ -34,7 +33,6 @@ import {
 import type {
   EvidenceDetail,
   GateReport,
-  InboxEscalation,
   InboxSignoff,
   InboxStuck,
   InboxStuckFollowup,
@@ -90,27 +88,6 @@ function signoff(overrides: Partial<InboxSignoff> = {}): InboxSignoff {
   };
 }
 
-function escalation(overrides: Partial<InboxEscalation> = {}): InboxEscalation {
-  return {
-    id: "escalation:node-1",
-    run_id: "run-1",
-    node_id: "node-1",
-    node_identifier: "MULT-1",
-    node_title: "节点一",
-    issue_id: "issue-1",
-    issue_identifier: "MULT-1",
-    gate_name: "G4 业务测试 · 重试超限",
-    station_key: "stage_4",
-    reason: "连续 3 次门禁未通过",
-    waiting_since: "2026-12-20T11:40:00.000Z",
-    max_retries: 3,
-    attempts: [],
-    evidence_path: null,
-    gate_hash: null,
-    ...overrides,
-  };
-}
-
 describe("gateConditionState", () => {
   it("separates system pass, skipped rules and failures", () => {
     expect(
@@ -158,8 +135,8 @@ describe("gateConditionState", () => {
   });
 });
 
-describe("inbox artifacts and changed files", () => {
-  it("merges sign-off changed files with implementation evidence and picks the latest commit", () => {
+describe("inbox changed files", () => {
+  it("merges sign-off changed files with implementation evidence", () => {
     const older = evidence({
       id: "evidence/run-1/node-1/1.json",
       seq: 1,
@@ -194,25 +171,6 @@ describe("inbox artifacts and changed files", () => {
       { path: "docs/design.md", note: "变更文件" },
       { path: "assets/logo.png", note: "变更文件" },
       { path: "src/app.ts", note: "变更文件" },
-    ]);
-    expect(inboxArtifacts(item, [older, newer, review])).toEqual([
-      { path: "docs/design.md", note: "变更文件", commit: "2222222", previewable: true },
-      { path: "assets/logo.png", note: "变更文件", commit: "2222222", previewable: false },
-      { path: "src/app.ts", note: "变更文件", commit: "1111111", previewable: true },
-    ]);
-  });
-
-  it("derives artifacts for escalations from node evidence", () => {
-    const implementation = evidence({
-      payload: {
-        type: "implementation",
-        node_id: "node-1",
-        commit: "abcdef123456",
-        changed_files: ["docs\\research.md"],
-      },
-    });
-    expect(inboxArtifacts(escalation(), [implementation])).toEqual([
-      { path: "docs/research.md", note: "变更文件", commit: "abcdef123456", previewable: true },
     ]);
   });
 });

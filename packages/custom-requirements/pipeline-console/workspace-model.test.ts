@@ -215,11 +215,11 @@ describe("workspace model helpers", () => {
     expect(buildConsoleHash({ view: "overview", q: "MULT", status: "started" })).toBe(
       "#view=overview",
     );
-    expect(parseConsoleHash("#view=run&run=run-m1-196&node=abc&tab=evidence")).toEqual({
+    expect(parseConsoleHash("#view=run&run=run-m1-196&node=abc&tab=timeline")).toEqual({
       view: "run",
       run: "run-m1-196",
       node: "abc",
-      tab: "evidence",
+      tab: "timeline",
     });
     expect(parseConsoleHash("")).toEqual({
       view: "overview",

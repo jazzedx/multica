@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { loadDemoEnvelope } from "../server/pipeline-console/git";
+import { loadDemoEnvelope } from "../server/pipeline-console";
 import { PipelineConsolePage } from "./console-page";
 import { CONSOLE_COPY } from "./copy";
 import { buildConsoleHash, type SnapshotEnvelope } from "./model";
@@ -117,80 +117,5 @@ describe("pipeline console research-view additions", () => {
     expect(panel.textContent).toContain("pipeline/run-m1-196");
     expect(panel.textContent).toContain("packages/**");
     expect(panel.textContent).toContain("stdout_hash");
-  });
-
-  it("groups run evidence by station and expands implementation, gate and review details", async () => {
-    setHash({ view: "run", run: "run-m1-196", tab: "evidence" });
-    renderPage({ initialDemo: true });
-    expect(await screen.findByText(CONSOLE_COPY.evidenceFilesTitle)).toBeTruthy();
-    expect(document.querySelectorAll("[data-evidence-group]").length).toBeGreaterThan(0);
-    const rows = document.querySelectorAll("details[data-evidence-row]");
-    expect(rows.length).toBe(14);
-
-    const impl = document.querySelector<HTMLElement>(
-      'details[data-evidence-row="evidence/run-m1-196/01a29313-8f27-7566-8f67-69fa04edf11d/1.json"]',
-    );
-    expect(impl).toBeTruthy();
-    expect(impl?.textContent).toContain("变更文件");
-    expect(impl?.textContent).toContain("git diff --check");
-    expect(impl?.textContent).toContain("本地复现命令");
-
-    const gate = document.querySelector<HTMLElement>(
-      'details[data-evidence-row="evidence/run-m1-196/01a29313-cb4a-7168-97f8-1e65d7c1269a/7.json"]',
-    );
-    expect(gate?.textContent).toContain("门禁逐项检查");
-    expect(gate?.textContent).toContain("修复提示：");
-
-    const review = document.querySelector<HTMLElement>(
-      'details[data-evidence-row="evidence/run-m1-196/01a29313-8f27-7566-8f67-69fa04edf11d/2.json"]',
-    );
-    expect(review?.textContent).toContain("评审 findings 清单");
-    expect(review?.textContent).toContain("major");
-  });
-
-  it("shows expanded structured sections in the evidence library detail panel", async () => {
-    setHash({ view: "evidence" });
-    renderPage({ initialDemo: true });
-    expect(await screen.findByRole("heading", { name: CONSOLE_COPY.evidenceTitle })).toBeTruthy();
-    expect(document.querySelectorAll("[data-evidence-id]")).toHaveLength(14);
-    expect(document.querySelectorAll("tr[data-evidence-group]").length).toBeGreaterThan(0);
-
-    const implRow = document.querySelector<HTMLElement>(
-      '[data-evidence-id="evidence/run-m1-196/01a29313-8f27-7566-8f67-69fa04edf11d/1.json"]',
-    );
-    expect(implRow).toBeTruthy();
-    if (!implRow) return;
-    fireEvent.click(implRow);
-    const implSection = document.querySelector<HTMLElement>('[data-evidence-section="implementation"]');
-    expect(implSection).toBeTruthy();
-    expect(implSection?.textContent).toContain("变更文件");
-    expect(implSection?.textContent).toContain("docs/branch-naming.md");
-    expect(implSection?.textContent).toContain("git diff --check");
-    expect(implSection?.textContent).toContain("exit 0");
-    expect(implSection?.textContent).toContain("stdout_hash");
-    expect(implSection?.textContent).toContain(CONSOLE_COPY.evidenceReproduce);
-
-    const gateRow = document.querySelector<HTMLElement>(
-      '[data-evidence-id="evidence/run-m1-196/01a29313-cb4a-7168-97f8-1e65d7c1269a/7.json"]',
-    );
-    expect(gateRow).toBeTruthy();
-    if (!gateRow) return;
-    fireEvent.click(gateRow);
-    const gateSection = document.querySelector<HTMLElement>('[data-evidence-section="gate-checks"]');
-    expect(gateSection).toBeTruthy();
-    expect(gateSection?.textContent).toContain("independent_review");
-    expect(gateSection?.textContent).toContain("修复提示：");
-
-    const reviewRow = document.querySelector<HTMLElement>(
-      '[data-evidence-id="evidence/run-m1-196/01a29313-8f27-7566-8f67-69fa04edf11d/2.json"]',
-    );
-    expect(reviewRow).toBeTruthy();
-    if (!reviewRow) return;
-    fireEvent.click(reviewRow);
-    const reviewSection = document.querySelector<HTMLElement>('[data-evidence-section="review-findings"]');
-    expect(reviewSection).toBeTruthy();
-    expect(reviewSection?.textContent).toContain("docs/branch-naming.md");
-    expect(reviewSection?.textContent).toContain("major");
-    expect(reviewSection?.textContent).toContain("待处理");
   });
 });

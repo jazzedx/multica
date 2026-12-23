@@ -1,15 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { executeDecisionMock } = vi.hoisted(() => ({
-  executeDecisionMock: vi.fn(),
-}));
-
-vi.mock("@multica/custom-requirements/server/pipeline-console", () => ({
-  executeDecision: executeDecisionMock,
-  resolveConsoleConfig: () => ({ repoPath: "/tmp/pipeline-test-repo", branch: "pipeline/state" }),
-}));
-
 import { POST } from "./route";
 
 type FetchCall = { url: string; init: RequestInit | undefined };
@@ -20,7 +11,6 @@ describe("POST /pipeline-console/decision", () => {
   const originalNextApi = process.env.NEXT_PUBLIC_API_URL;
 
   beforeEach(() => {
-    executeDecisionMock.mockReset();
     process.env.PIPELINE_CONSOLE_SKIP_AUTH = "1";
     process.env.REMOTE_API_URL = "https://api.example.test";
     delete process.env.NEXT_PUBLIC_API_URL;
@@ -48,16 +38,6 @@ describe("POST /pipeline-console/decision", () => {
         });
       }),
     );
-    executeDecisionMock.mockImplementation(
-      async (port: {
-        addComment: (issueId: string, content: string, key: string) => Promise<void>;
-        updateIssueStatus: (issueId: string, status: string) => Promise<void>;
-      }) => {
-        await port.addComment("issue-1", "comment body", "decision-key");
-        await port.updateIssueStatus("issue-1", "flow_merge");
-        return { ok: true };
-      },
-    );
 
     const request = new Request("https://console.example.test/pipeline-console/decision", {
       method: "POST",
@@ -68,7 +48,19 @@ describe("POST /pipeline-console/decision", () => {
         "x-workspace-id": "workspace-1",
         "x-workspace-slug": "pipeline",
       },
-      body: JSON.stringify({ kind: "signoff" }),
+      body: JSON.stringify({
+        kind: "signoff",
+        run_id: "run-1",
+        node_id: "node-1",
+        issue_id: "issue-1",
+        gate_name: "G1 人工审核",
+        status_from: "flow_review",
+        next_status_key: "flow_merge",
+        choice: "approve",
+        actor: "XHB",
+        comment: "同意通过",
+        auto_advance: true,
+      }),
     });
 
     const response = await POST(request);
@@ -92,5 +84,35 @@ describe("POST /pipeline-console/decision", () => {
       "X-CSRF-Token": "csrf-token",
       "X-Workspace-Slug": "pipeline",
     });
+    expect(JSON.parse(String(statusCall.init?.body))).toEqual({ status: "flow_merge" });
+  });
+
+  it("rejects an invalid decision payload without writing anything", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const response = await POST(
+      new Request("https://console.example.test/pipeline-console/decision", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ kind: "signoff", choice: "bogus" }),
+      }),
+    );
+    expect(response.status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("requires a session when auth is not skipped", async () => {
+    delete process.env.PIPELINE_CONSOLE_SKIP_AUTH;
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const response = await POST(
+      new Request("https://console.example.test/pipeline-console/decision", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      }),
+    );
+    expect(response.status).toBe(401);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

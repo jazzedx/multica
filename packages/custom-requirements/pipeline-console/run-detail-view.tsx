@@ -5,11 +5,9 @@ import {
   ArrowLeft,
   ChevronDown,
   ChevronRight,
-  CircleDot,
-  Clock,
   Check,
+  Clock,
   GitMerge,
-  Network,
   RefreshCw,
   X,
 } from "@multica/ui/icons";
@@ -17,20 +15,10 @@ import { cn } from "@multica/ui/lib/utils";
 import { CONSOLE_COPY } from "./copy";
 import { layoutDag } from "./dag-layout";
 import { EscalationDecisionSection, SignoffDetail, type InboxIssueLink, type SignoffResult } from "./inbox-view";
-import { gateCheckFixHint, groupEvidenceByNode } from "./evidence-model";
 import {
-  GateChecksSection,
-  ImplementationSections,
-  ReviewFindingsSection,
-} from "./evidence-sections";
-import {
-  contractRefsForNode,
-  evidenceForNode,
-  evidenceSyncGap,
   formatClock,
   formatDuration,
   formatRelative,
-  gateCheckLabel,
   NODE_STATUS_LABEL,
   NODE_STATUS_TONE,
   RUN_STATUS_LABEL,
@@ -39,10 +27,6 @@ import {
   type ConsoleNode,
   type ConsoleSnapshot,
   type ConsoleTimelineItem,
-  type EvidenceDetail,
-  type EvidenceSyncGap,
-  type GateCheck,
-  type GateReport,
   type InboxSignoff,
   type RunSummary,
   type RunTab,
@@ -279,79 +263,6 @@ function DagCanvas({
   );
 }
 
-function CheckIcon({ ok }: { ok: boolean | null }) {
-  if (ok === true) return <Check className="size-3.5 text-[#16a34a]" aria-hidden="true" />;
-  if (ok === false) return <X className="size-3.5 text-[#dc2626]" aria-hidden="true" />;
-  return <CircleDot className="size-3.5 text-[#94a3b8]" aria-hidden="true" />;
-}
-
-function GateReportBlock({
-  gate,
-}: {
-  gate: GateReport;
-}) {
-  const passed = gate.checks.filter((check) => check.passed).length;
-  return (
-    <div
-      className={cn(
-        "rounded-lg border p-3",
-        gate.verdict === "pass"
-          ? "border-[#abefc6] bg-[#ecfdf3]"
-          : "border-[#fecdca] bg-[#fef3f2]",
-      )}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <TonePill tone={gate.verdict === "pass" ? "green" : "red"}>
-            {gate.verdict === "pass" ? CONSOLE_COPY.gateVerdictPass : CONSOLE_COPY.gateVerdictFail}
-          </TonePill>
-          <span className="text-[11.5px] font-semibold text-[#0f172a]">
-            {CONSOLE_COPY.gatePassRatio(passed, gate.checks.length)}
-          </span>
-        </div>
-        <span className="font-mono text-[10px] text-[#64748b]">
-          {shortHash(gate.hash, 12)}
-        </span>
-      </div>
-      <div className="mt-1.5 text-[11.5px] leading-5 text-[#334155]">{gate.reason}</div>
-      <div className="mt-1 text-[10.5px] text-[#64748b]">
-        {CONSOLE_COPY.gateReportPath(gate.id)}
-      </div>
-      <details className="mt-2">
-        <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[10.5px] font-semibold text-[#4f46e5]">
-          {`${CONSOLE_COPY.evidenceGateChecksTitle} · ${gate.checks.length}`}
-          <ChevronDown className="size-3" aria-hidden="true" />
-        </summary>
-        <ul className="mt-1.5 space-y-1">
-          {gate.checks.map((check) => (
-            <li
-              key={check.id}
-              className={cn(
-                "rounded-md border px-2 py-1",
-                check.passed ? "border-[#eef2f7] bg-white" : "border-[#fecdca] bg-[#fef3f2]",
-              )}
-            >
-              <div className="flex items-center gap-1.5">
-                <CheckIcon ok={check.passed} />
-                <span className="font-mono text-[10.5px] font-semibold text-[#0f172a]">{check.id}</span>
-                <span className="text-[10px] text-[#64748b]">
-                  {check.passed ? CONSOLE_COPY.evidenceGateCheckPassed : CONSOLE_COPY.evidenceGateCheckFailed}
-                </span>
-              </div>
-              <div className="mt-0.5 text-[10.5px] leading-4 break-words text-[#475569]">{check.detail}</div>
-              {!check.passed ? (
-                <div className="mt-0.5 text-[10.5px] leading-4 text-[#b42318]">
-                  {CONSOLE_COPY.evidenceFixHint(gateCheckFixHint(check.id))}
-                </div>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      </details>
-    </div>
-  );
-}
-
 function AcceptanceRefs({ refs }: { refs: string[] }) {
   const [expanded, setExpanded] = useState(false);
   if (refs.length === 0) {
@@ -545,25 +456,20 @@ function WorkPackagePanel({ workPackage }: { workPackage: WorkPackage }) {
 function NodeDetailPanel({
   snapshot,
   node,
-  syncGap,
   pendingSignoff,
   onSelectNode,
-  onOpenEvidenceTab,
 }: {
   snapshot: ConsoleSnapshot;
   node: ConsoleNode | null;
-  syncGap: EvidenceSyncGap | null;
   pendingSignoff: InboxSignoff | null;
   onSelectNode: (nodeId: string) => void;
-  onOpenEvidenceTab: () => void;
 }) {
   if (!node) {
     return (
       <Panel className="p-4 text-[12px] text-[#64748b]">{CONSOLE_COPY.nodeDetailEmpty}</Panel>
     );
   }
-  const refs = contractRefsForNode(snapshot, node.id);
-  const evidence = evidenceForNode(snapshot, node.id);
+  const refs = node.acs ?? [];
   const stationsByKey = new Map(
     snapshot.workflow.stations.map((station) => [station.status_key, station]),
   );
@@ -660,86 +566,6 @@ function NodeDetailPanel({
           </section>
         ) : null}
 
-        {syncGap && syncGap.node_id === node.id ? (
-          <section data-sync-gap>
-            <div className="text-[11.5px] font-bold text-[#0f172a]">{CONSOLE_COPY.syncGapTitle}</div>
-            <div className="mt-1.5 rounded-lg border border-[#fedf89] bg-[#fffaeb] p-2.5">
-              <div className="text-[11px] leading-4 text-[#92400e]">
-                {CONSOLE_COPY.syncGapMissing(
-                  syncGap.station_name,
-                  syncGap.missing_types.join("、"),
-                  formatDuration(syncGap.waited_seconds),
-                )}
-              </div>
-              <div className="mt-1 text-[10.5px] leading-4 text-[#b54708]">
-                {CONSOLE_COPY.syncGapHint}
-              </div>
-            </div>
-          </section>
-        ) : null}
-
-        <section>
-          <div className="text-[11.5px] font-bold text-[#0f172a]">
-            {CONSOLE_COPY.evidenceChecksTitle}
-          </div>
-          <ul className="mt-1.5 space-y-1.5">
-            {node.checks.map((check, index) => (
-              <li key={`${check.label}-${index}`} className="flex items-start gap-2">
-                <span className="mt-0.5">
-                  <CheckIcon ok={check.ok} />
-                </span>
-                <div className="min-w-0">
-                  <div className="text-[11.5px] font-medium text-[#334155]">{check.label}</div>
-                  <div className="text-[10.5px] break-words text-[#64748b]">{check.detail}</div>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        <section>
-          <div className="mb-1.5 text-[11.5px] font-bold text-[#0f172a]">
-            {CONSOLE_COPY.gateTitle}
-          </div>
-          {node.gate ? (
-            <GateReportBlock gate={node.gate} />
-          ) : (
-            <div className="rounded-lg border border-dashed border-[#e2e8f0] px-3 py-2 text-[11px] text-[#64748b]">
-              {CONSOLE_COPY.gateNoReport}
-            </div>
-          )}
-        </section>
-
-        <section>
-          <div className="text-[11.5px] font-bold text-[#0f172a]">
-            {CONSOLE_COPY.findingsTitle}
-          </div>
-          {node.findings.length === 0 ? (
-            <div className="mt-1 text-[11px] text-[#94a3b8]">{CONSOLE_COPY.findingsEmpty}</div>
-          ) : (
-            <ul className="mt-1.5 space-y-1.5">
-              {node.findings.map((finding, index) => (
-                <li
-                  key={`${finding.id ?? "finding"}-${index}`}
-                  className="rounded-lg border border-[#fecdca] bg-[#fef3f2] p-2"
-                >
-                  <div className="flex items-center gap-1.5">
-                    <TonePill tone="red" dot={false} className="px-1.5 text-[10px]">
-                      {finding.severity}
-                    </TonePill>
-                    {finding.file ? (
-                      <span className="truncate font-mono text-[10px] text-[#b42318]">
-                        {`${finding.file}${finding.line ? `:${finding.line}` : ""}`}
-                      </span>
-                    ) : null}
-                  </div>
-                  <div className="mt-1 text-[11px] leading-4 text-[#7a271a]">{finding.message}</div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
         <section>
           <div className="text-[11.5px] font-bold text-[#0f172a]">
             {CONSOLE_COPY.fixNodesTitle}
@@ -766,20 +592,6 @@ function NodeDetailPanel({
             </div>
           )}
         </section>
-
-        <div className="flex items-center justify-between gap-2 border-t border-[#eef2f7] pt-3">
-          <span className="text-[10.5px] text-[#94a3b8]">
-            {`${evidence.length} 条证据`}
-          </span>
-          <button
-            type="button"
-            onClick={onOpenEvidenceTab}
-            className={cn(buttonClass.base, buttonClass.ghost, buttonClass.small)}
-          >
-            {CONSOLE_COPY.openEvidenceTab}
-            <Chevron />
-          </button>
-        </div>
       </div>
     </Panel>
   );
@@ -811,16 +623,8 @@ function SignoffOutcomePanel({
     ? CONSOLE_COPY.signoffOutcomeApproveTitle(outcome.gateName)
     : CONSOLE_COPY.signoffOutcomeRejectTitle(outcome.gateName);
   const body = approve
-    ? CONSOLE_COPY.signoffOutcomeApproveBody(
-        outcome.nodeIdentifier,
-        targetName,
-        snapshot.source.state_branch,
-      )
-    : CONSOLE_COPY.signoffOutcomeRejectBody(
-        outcome.nodeIdentifier,
-        targetName,
-        snapshot.source.state_branch,
-      );
+    ? CONSOLE_COPY.signoffOutcomeApproveBody(outcome.nodeIdentifier, targetName)
+    : CONSOLE_COPY.signoffOutcomeRejectBody(outcome.nodeIdentifier, targetName);
   return (
     <>
       <Panel className="overflow-hidden">
@@ -900,7 +704,7 @@ function SignoffOutcomePanel({
           </div>
           <div className="col-span-2 mt-1 flex flex-wrap items-center justify-between gap-2 border-t border-[#eef2f7] pt-2.5 min-[760px]:col-span-4">
             <span className="text-[10.5px] text-[#64748b]">
-              {CONSOLE_COPY.signoffRecordMeta(snapshot.source.state_branch)}
+              {CONSOLE_COPY.signoffRecordMeta}
             </span>
             <button
               type="button"
@@ -925,11 +729,9 @@ interface EscalationOutcome {
 }
 
 function EscalationOutcomePanel({
-  snapshot,
   outcome,
   onGoInbox,
 }: {
-  snapshot: ConsoleSnapshot;
   outcome: EscalationOutcome;
   onGoInbox: () => void;
 }) {
@@ -949,7 +751,7 @@ function EscalationOutcomePanel({
           {outcome.message}
         </div>
         <div className="mx-auto mt-1 max-w-[640px] text-[11.5px] leading-5 text-[#64748b]">
-          {CONSOLE_COPY.escalationOutcomeBody(snapshot.source.state_branch)}
+          {CONSOLE_COPY.escalationOutcomeBody}
         </div>
         <button
           type="button"
@@ -1028,191 +830,6 @@ function NodesTab({
   );
 }
 
-function EvidenceRow({ item }: { item: EvidenceDetail }) {
-  const hasDetails =
-    item.type === "implementation" || item.type === "gate" || item.type === "review";
-  return (
-    <details className="group border-b border-[#eef2f7] last:border-b-0" data-evidence-row={item.id}>
-      <summary className="flex cursor-pointer list-none flex-col gap-2 px-4 py-3 min-[1180px]:flex-row min-[1180px]:items-start">
-        <div className="flex min-w-0 flex-1 gap-2.5">
-          <span
-            aria-hidden="true"
-            className={cn("mt-1.5 size-2 shrink-0 rounded-full", toneDotClass(item.tone))}
-          />
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[12.5px] font-semibold text-[#0f172a]">
-                {item.type_label}
-              </span>
-              <TonePill tone={item.tone} className="px-1.5 text-[10px]">
-                {item.status_label}
-              </TonePill>
-              <MonoTag>{item.node_identifier || shortHash(item.node_id, 8)}</MonoTag>
-              {!item.chain_ok ? (
-                <TonePill tone="red" className="px-1.5 text-[10px]">
-                  {CONSOLE_COPY.evidenceChecksBroken}
-                </TonePill>
-              ) : null}
-            </div>
-            <div className="mt-1 text-[11.5px] text-[#475569]">{item.summary}</div>
-            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10.5px] text-[#94a3b8]">
-              <span className="font-mono break-all text-[#64748b]">{item.path}</span>
-              <span aria-hidden="true">{"·"}</span>
-              <span className="font-mono">{`sha256:${shortHash(item.hash, 12)}`}</span>
-              <span aria-hidden="true">{"·"}</span>
-              <span>{formatClock(item.created_at)}</span>
-            </div>
-          </div>
-        </div>
-        {hasDetails ? (
-          <span className="inline-flex shrink-0 items-center gap-1 text-[10.5px] font-semibold text-[#4f46e5]">
-            {CONSOLE_COPY.evidenceExpandDetails}
-            <ChevronDown
-              className="size-3.5 transition-transform duration-150 group-open:rotate-180 motion-reduce:transition-none"
-              aria-hidden="true"
-            />
-          </span>
-        ) : null}
-      </summary>
-      {hasDetails ? (
-        <div className="space-y-2 px-4 pb-3 pl-9">
-          {item.type === "implementation" ? <ImplementationSections item={item} /> : null}
-          {item.type === "gate" ? <GateChecksSection item={item} /> : null}
-          {item.type === "review" ? <ReviewFindingsSection item={item} /> : null}
-        </div>
-      ) : null}
-    </details>
-  );
-}
-
-function EvidenceTab({
-  snapshot,
-  run,
-}: {
-  snapshot: ConsoleSnapshot;
-  run: RunSummary;
-}) {
-  const evidence = snapshot.evidence.filter(
-    (item) => run.evidence_ids.includes(item.id) || item.run_id === run.id,
-  );
-  const grouped = groupEvidenceByNode(evidence, snapshot.nodes);
-  const gateReports = snapshot.gate_reports.filter((report) =>
-    evidence.some((item) => item.id === report.id),
-  );
-  return (
-    <div className="space-y-3.5">
-      <Panel className="overflow-hidden">
-        <PanelHeader
-          title={CONSOLE_COPY.evidenceFilesTitle}
-          subtitle={CONSOLE_COPY.evidenceTabSub}
-          action={
-            <TonePill tone={snapshot.health.hash_chain_ok ? "green" : "red"} className="px-2 text-[10.5px]">
-              {CONSOLE_COPY.hashChainValue(
-                snapshot.health.hash_chain_ok,
-                snapshot.health.hash_chain_verified,
-                snapshot.health.hash_chain_total,
-              )}
-            </TonePill>
-          }
-        />
-        {evidence.length === 0 ? (
-          <div className="px-4 py-8 text-center text-[12px] text-[#64748b]">
-            {CONSOLE_COPY.evidenceEmpty}
-          </div>
-        ) : (
-          grouped.map((group) => (
-            <section key={group.key} data-evidence-group={group.key}>
-              <div className="flex flex-wrap items-center justify-between gap-2 border-y border-[#eef2f7] bg-[#f8fafc] px-4 py-1.5 first:border-t-0">
-                <span className="text-[10.5px] font-semibold text-[#475569]">
-                  {CONSOLE_COPY.evidenceGroupTitle(
-                    group.node_identifier,
-                    group.station_name,
-                    group.items.length,
-                  )}
-                </span>
-                <span className="text-[10px] text-[#94a3b8]">{CONSOLE_COPY.evidenceDetailGroupedByNode}</span>
-              </div>
-              {group.items.map((item) => (
-                <EvidenceRow key={item.id} item={item} />
-              ))}
-            </section>
-          ))
-        )}
-      </Panel>
-
-      <Panel className="overflow-hidden">
-        <PanelHeader
-          title={CONSOLE_COPY.gateReportsTitle}
-          action={<MonoTag>{String(gateReports.length)}</MonoTag>}
-        />
-        {gateReports.length === 0 ? (
-          <div className="px-4 py-8 text-center text-[12px] text-[#64748b]">
-            {CONSOLE_COPY.gateReportsEmpty}
-          </div>
-        ) : (
-          <div className="divide-y divide-[#eef2f7]">
-            {gateReports.map((report) => {
-              const passedChecks = report.checks.filter((check) => check.passed);
-              const failedChecks = report.checks.filter((check) => !check.passed);
-              const node = snapshot.nodes.find((candidate) => candidate.id === report.node_id);
-              return (
-                <div key={report.id} className="px-4 py-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <TonePill tone={report.verdict === "pass" ? "green" : "red"}>
-                        {report.verdict === "pass" ? CONSOLE_COPY.gateVerdictPass : CONSOLE_COPY.gateVerdictFail}
-                      </TonePill>
-                      <span className="text-[12px] font-semibold text-[#0f172a]">
-                        {node ? `${node.identifier} ${node.title}` : report.node_id}
-                      </span>
-                      <span className="text-[11px] text-[#64748b]">
-                        {CONSOLE_COPY.gatePassRatio(passedChecks.length, report.checks.length)}
-                      </span>
-                    </div>
-                    <span className="text-[10.5px] text-[#94a3b8]">{formatClock(report.timestamp)}</span>
-                  </div>
-                  <div className="mt-1 text-[11.5px] text-[#475569]">{report.reason}</div>
-                  <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    {report.checks.map((check: GateCheck) => (
-                      <span
-                        key={check.id}
-                        title={check.detail}
-                        className={cn(
-                          "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px]",
-                          check.passed
-                            ? "bg-[#ecfdf3] text-[#067647]"
-                            : "bg-[#fef3f2] text-[#b42318]",
-                        )}
-                      >
-                        <CheckIcon ok={check.passed} />
-                        {gateCheckLabel(check.id)}
-                      </span>
-                    ))}
-                  </div>
-                  {failedChecks.length > 0 ? (
-                    <div className="mt-1.5 text-[10.5px] text-[#b42318]">
-                      {failedChecks
-                        .map((check) => `${gateCheckLabel(check.id)}：${check.detail}`)
-                        .join("；")}
-                    </div>
-                  ) : null}
-                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[10px] text-[#94a3b8]">
-                    <span className="font-mono">{report.id}</span>
-                    <span aria-hidden="true">{"·"}</span>
-                    <span className="font-mono">{`${report.evidence_hashes.length} 条证据哈希`}</span>
-                    <span aria-hidden="true">{"·"}</span>
-                    <span className="font-mono">{shortHash(report.hash, 12)}</span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </Panel>
-    </div>
-  );
-}
-
 function TimelineTab({ items }: { items: ConsoleTimelineItem[] }) {
   if (items.length === 0) {
     return <Panel className="p-8 text-center text-[12px] text-[#64748b]">{CONSOLE_COPY.timelineEmpty}</Panel>;
@@ -1259,7 +876,6 @@ export function RunDetailView({
   refreshing,
   onRefresh,
   onBack,
-  onGoTrace,
   onGoInbox,
   onSelectNode,
   onSelectTab,
@@ -1272,7 +888,6 @@ export function RunDetailView({
   refreshing: boolean;
   onRefresh: () => void;
   onBack: () => void;
-  onGoTrace: () => void;
   onGoInbox: () => void;
   onSelectNode: (nodeId: string) => void;
   onSelectTab: (tab: RunTab) => void;
@@ -1298,9 +913,6 @@ export function RunDetailView({
       null
     );
   }, [runNodes, selectedNodeId]);
-  const runEvidence = snapshot.evidence.filter(
-    (item) => run.evidence_ids.includes(item.id) || item.run_id === run.id,
-  );
   const runTimeline = snapshot.timeline.filter((item) => item.run_id === run.id);
   const runSignoffs = snapshot.inbox.waiting_signoffs.filter(
     (item) => !item.run_id || item.run_id === run.id,
@@ -1333,7 +945,6 @@ export function RunDetailView({
     }
     return pendingRunEscalations[0] ?? null;
   }, [pendingRunEscalations, resolvedNode]);
-  const syncGap = evidenceSyncGap(snapshot, run);
   const statusTone: Tone = RUN_STATUS_TONE[run.status];
 
   useEffect(() => {
@@ -1388,7 +999,6 @@ export function RunDetailView({
   const tabs: Array<{ key: RunTab; label: string; count: number }> = [
     { key: "dag", label: CONSOLE_COPY.tabs.dag, count: runNodes.length },
     { key: "nodes", label: CONSOLE_COPY.tabs.nodes, count: runNodes.length },
-    { key: "evidence", label: CONSOLE_COPY.tabs.evidence, count: runEvidence.length },
     { key: "timeline", label: CONSOLE_COPY.tabs.timeline, count: runTimeline.length },
   ];
 
@@ -1444,10 +1054,6 @@ export function RunDetailView({
             />
             {refreshing ? CONSOLE_COPY.refreshing : CONSOLE_COPY.refreshReconcile}
           </button>
-          <button type="button" onClick={onGoTrace} className={cn(buttonClass.base, buttonClass.default)}>
-            <Network className="size-3.5" aria-hidden="true" />
-            {CONSOLE_COPY.viewTrace}
-          </button>
         </div>
       </div>
 
@@ -1491,26 +1097,6 @@ export function RunDetailView({
             {CONSOLE_COPY.escalationLocate}
             <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />
           </button>
-        </div>
-      ) : null}
-
-      {syncGap ? (
-        <div
-          role="status"
-          data-sync-gap-banner
-          className="flex items-start gap-2 rounded-lg border border-[#fedf89] bg-[#fffaeb] px-3 py-2 text-[11.5px] text-[#92400e]"
-        >
-          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-          <div className="min-w-0">
-            <div>
-              {CONSOLE_COPY.syncGapMissing(
-                syncGap.station_name,
-                syncGap.missing_types.join("、"),
-                formatDuration(syncGap.waited_seconds),
-              )}
-            </div>
-            <div className="mt-0.5 text-[10.5px] text-[#b54708]">{CONSOLE_COPY.syncGapHint}</div>
-          </div>
         </div>
       ) : null}
 
@@ -1588,7 +1174,6 @@ export function RunDetailView({
 
       {escalationOutcome ? (
         <EscalationOutcomePanel
-          snapshot={snapshot}
           outcome={escalationOutcome}
           onGoInbox={onGoInbox}
         />
@@ -1660,10 +1245,8 @@ export function RunDetailView({
           <NodeDetailPanel
             snapshot={snapshot}
             node={resolvedNode}
-            syncGap={syncGap}
             pendingSignoff={pendingSignoffForNode}
             onSelectNode={onSelectNode}
-            onOpenEvidenceTab={() => onSelectTab("evidence")}
           />
         </div>
       ) : null}
@@ -1681,8 +1264,6 @@ export function RunDetailView({
           />
         </div>
       ) : null}
-
-      {tab === "evidence" ? <EvidenceTab snapshot={snapshot} run={run} /> : null}
 
       {tab === "timeline" ? <TimelineTab items={runTimeline} /> : null}
     </div>

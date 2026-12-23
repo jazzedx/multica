@@ -40,7 +40,6 @@ export {
 export { layoutDag, type DagLayout, type DagLayoutEdge, type DagLayoutNode } from "./dag-layout";
 export {
   buildConsoleHash,
-  CONFIG_ENDPOINT,
   contractRefsForNode,
   EVIDENCE_TYPE_LABEL,
   evidenceById,
@@ -94,29 +93,6 @@ export {
   type WorkflowInfo,
 } from "./model";
 export {
-  buildTrace,
-  traceExportPayload,
-  type TraceStep,
-  type TraceSummary,
-} from "./trace-model";
-export {
-  evidenceChainFingerprint,
-  evidenceChainLinks,
-  evidenceCounts,
-  evidencePayloadExcerpt,
-  evidenceRunIds,
-  evidenceVerdict,
-  evidenceVerdictLabel,
-  evidenceVerdictTone,
-  evidenceVerificationItems,
-  filterEvidence,
-  type EvidenceChainLinks,
-  type EvidenceFilters,
-  type EvidenceVerdict,
-  type EvidenceVerificationItem,
-  type EvidenceWindow,
-} from "./evidence-model";
-export {
   composeDecision,
   createDecisionId,
   validateDecisionRequest,
@@ -145,24 +121,12 @@ export type {
   InboxStuckTaskRun,
 } from "./model";
 export {
-  ARTIFACT_ENDPOINT,
-  artifactKindForPath,
-  buildArtifactUrl,
-  isPreviewableArtifactPath,
-  parseArtifactEnvelope,
-  type ArtifactAvailable,
-  type ArtifactEnvelope,
-  type ArtifactKind,
-  type ArtifactUnavailable,
-} from "./artifact-model";
-export {
   evidenceCommands,
   evidenceFiles,
   evidenceFindings,
   evidenceReproCommand,
   followupActionAvailable,
   gateConditionState,
-  inboxArtifacts,
   inboxChangedFiles,
   isFollowupTakeover,
   isQueuedTaskStatus,
@@ -172,7 +136,6 @@ export {
   stuckStateSignature,
   type FollowupActionKind,
   type GateConditionState,
-  type InboxArtifactRef,
   type InboxChangedFileRef,
   type InboxEvidenceCommand,
   type InboxEvidenceFinding,
@@ -183,17 +146,20 @@ export {
   buildStuckFollowup,
   isActiveTaskStatus,
   resolveFollowupResumeStatusKey,
+  validateFollowupRequest,
   withStuckFollowupTaskRun,
+  type FollowupAction,
+  type FollowupExpectedState,
+  type FollowupRequest,
+  type FollowupValidation,
   type StuckFollowupInput,
 } from "./followup-model";
 export { WorkflowView } from "./workflow-view";
-export { SettingsView } from "./settings-view";
 export {
   applyWorkflowStepsToMapping,
   changedStepKeys,
   deriveWorkflowKpis,
   diffWorkflowSteps,
-  gateConditionsForStep,
   parseWorkflowEnvelope,
   parseWorkflowMappingToDefinition,
   parseWorkflowSteps,
@@ -204,7 +170,6 @@ export {
   type WorkflowDefinition,
   type WorkflowDiffItem,
   type WorkflowEnvelope,
-  type WorkflowGateCondition,
   type WorkflowHandlerType,
   type WorkflowIssue,
   type WorkflowKpis,
@@ -215,28 +180,3 @@ export {
   type WorkflowUnavailableEnvelope,
   type WorkflowValidation,
 } from "./workflow-definition";
-export {
-  buildConfigFromForm,
-  coerceSettingsConfig,
-  configDiff,
-  DEFAULT_SETTINGS_CONFIG,
-  formDiff,
-  formFromConfig,
-  LOCKED_RULES,
-  MERGE_STRATEGY_OPTIONS,
-  parseSettingsEnvelope,
-  renderConfigYaml,
-  TOGGLE_RULES,
-  type MergeStrategy,
-  type PipelineGateRules,
-  type PipelineSettingsConfig,
-  type RequiredEvidenceType,
-  type SettingsBuildResult,
-  type SettingsDiffItem,
-  type SettingsEnvelope,
-  type SettingsEnvelopeAvailable,
-  type SettingsEnvelopeUnavailable,
-  type SettingsForm,
-  type SettingsIssue,
-  type SettingsSaveResult,
-} from "./settings-model";

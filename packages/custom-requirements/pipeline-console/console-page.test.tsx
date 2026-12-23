@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { loadDemoEnvelope } from "../server/pipeline-console/git";
+import { loadDemoEnvelope } from "../server/pipeline-console";
 import { PipelineConsolePage } from "./console-page";
 import { CONSOLE_COPY } from "./copy";
 import {
@@ -68,24 +68,10 @@ beforeEach(() => {
                 name: "人工审核",
                 handler_type: "member",
                 handler_id: "30dc0192-201a-4ca2-8435-622c1fd8ae24",
-                evidence_required: ["review", "gate"],
               },
             ],
           },
         ],
-      };
-    }
-    if (raw.includes("/pipeline-console/config")) {
-      return {
-        available: true,
-        repo: "ps-harness-platform",
-        path: ".pipeline/config.yaml",
-        exists: false,
-        config: { max_parallel: 1, max_retries: 2, merge_strategy: "squash" },
-        yaml: "max_parallel: 1\n",
-        editable: false,
-        read_only_reason: "演示数据模式：仅预览",
-        saved_at: null,
       };
     }
     if (raw.includes("mode=demo") || raw.includes("mode=live")) return demoEnvelope;
@@ -103,11 +89,11 @@ describe("pipeline console model helpers", () => {
   it("parses and builds hash locations", () => {
     // Kept off `/api/*`: the web runtime proxy forwards that prefix to the Go backend.
     expect(SNAPSHOT_ENDPOINT.startsWith("/api/")).toBe(false);
-    expect(parseConsoleHash("#view=run&run=run-m1-196&node=abc&tab=evidence")).toEqual({
+    expect(parseConsoleHash("#view=run&run=run-m1-196&node=abc&tab=timeline")).toEqual({
       view: "run",
       run: "run-m1-196",
       node: "abc",
-      tab: "evidence",
+      tab: "timeline",
     });
     expect(parseConsoleHash("#run=run-m1-196&node=n1")).toEqual({
       view: "run",
@@ -218,11 +204,10 @@ describe("PipelineConsolePage", () => {
       expect(window.location.hash).toContain("node=01a29316-b308-7dc2-8681-bcc96628206d");
     });
     expect(screen.getAllByText("修复 MULT-199 门禁失败 #1").length).toBeGreaterThan(0);
-    expect(screen.getByText(CONSOLE_COPY.gateTitle)).toBeTruthy();
     expect(screen.getByText(CONSOLE_COPY.acceptanceTitle)).toBeTruthy();
   });
 
-  it("renders node list, evidence and timeline tabs", async () => {
+  it("renders node list and timeline tabs", async () => {
     renderPage({ initialDemo: true });
     await screen.findByRole("heading", { name: CONSOLE_COPY.overviewTitle });
     fireEvent.click(screen.getByRole("button", { name: /M1 单节点闭环试点/ }));
@@ -231,12 +216,6 @@ describe("PipelineConsolePage", () => {
     fireEvent.click(screen.getByRole("tab", { name: new RegExp(CONSOLE_COPY.tabs.nodes) }));
     expect(screen.getByText(CONSOLE_COPY.nodesTabSub)).toBeTruthy();
     expect(screen.getByText(CONSOLE_COPY.nodeListColumns.station)).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("tab", { name: new RegExp(CONSOLE_COPY.tabs.evidence) }));
-    expect(screen.getByText(CONSOLE_COPY.evidenceFilesTitle)).toBeTruthy();
-    expect(screen.getAllByText(CONSOLE_COPY.gateReportsTitle).length).toBeGreaterThan(0);
-    expect(screen.getAllByText("独立评审").length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/evidence\/run-m1-196/).length).toBeGreaterThanOrEqual(14);
 
     fireEvent.click(screen.getByRole("tab", { name: new RegExp(CONSOLE_COPY.tabs.timeline) }));
     expect(screen.getAllByText(CONSOLE_COPY.timelineTitle).length).toBeGreaterThan(0);
@@ -251,7 +230,7 @@ describe("PipelineConsolePage", () => {
     expect(parseConsoleHash(window.location.hash).view).toBe("chat");
   });
 
-  it("renders Stage 3 workflow definition and settings pages", async () => {
+  it("renders the workflow definition page", async () => {
     renderPage({ initialDemo: true });
     await screen.findByRole("heading", { name: CONSOLE_COPY.overviewTitle });
     fireEvent.click(screen.getByRole("button", { name: new RegExp(CONSOLE_COPY.navWorkflow) }));
@@ -259,11 +238,6 @@ describe("PipelineConsolePage", () => {
       await screen.findByRole("heading", { name: CONSOLE_COPY.workflowPage.title }),
     ).toBeTruthy();
     expect(screen.getAllByText("flow_review").length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole("button", { name: new RegExp(CONSOLE_COPY.navSettings) }));
-    expect(
-      await screen.findByRole("heading", { name: CONSOLE_COPY.settingsPage.title }),
-    ).toBeTruthy();
-    expect(screen.getByText(/只读原因：演示数据模式/)).toBeTruthy();
   });
 
   it("shows a loading skeleton while the snapshot request is pending", () => {

@@ -1,15 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { executeFollowupMock } = vi.hoisted(() => ({
-  executeFollowupMock: vi.fn(),
-}));
-
-vi.mock("@multica/custom-requirements/server/pipeline-console", () => ({
-  executeFollowup: executeFollowupMock,
-  resolveConsoleConfig: () => ({ repoPath: "/tmp/pipeline-test-repo", branch: "pipeline/state" }),
-}));
-
 import { POST } from "./route";
 
 type FetchCall = { url: string; init: RequestInit | undefined };
@@ -20,7 +11,6 @@ describe("POST /pipeline-console/followup", () => {
   const originalNextApi = process.env.NEXT_PUBLIC_API_URL;
 
   beforeEach(() => {
-    executeFollowupMock.mockReset();
     process.env.PIPELINE_CONSOLE_SKIP_AUTH = "1";
     process.env.REMOTE_API_URL = "https://api.example.test";
     delete process.env.NEXT_PUBLIC_API_URL;
@@ -36,7 +26,7 @@ describe("POST /pipeline-console/followup", () => {
     else process.env.NEXT_PUBLIC_API_URL = originalNextApi;
   });
 
-  it("forwards the caller headers to comment, status and task cancel writes", async () => {
+  it("forwards the caller headers to task cancel, status and comment writes", async () => {
     const calls: FetchCall[] = [];
     vi.stubGlobal(
       "fetch",
@@ -48,21 +38,6 @@ describe("POST /pipeline-console/followup", () => {
         });
       }),
     );
-    executeFollowupMock.mockImplementation(
-      async (port: {
-        addComment: (issueId: string, content: string, key: string) => Promise<void>;
-        updateIssueStatus: (issueId: string, status: string) => Promise<void>;
-        cancelTask: (taskId: string) => Promise<void>;
-        triggerLoop: (runId: string) => Promise<{ triggered: boolean; message?: string }>;
-      }) => {
-        await port.cancelTask("task-1");
-        await port.addComment("issue-1", "comment body", "followup-key");
-        await port.updateIssueStatus("issue-1", "flow_design");
-        const loop = await port.triggerLoop("run-1");
-        expect(loop.triggered).toBe(false);
-        return { ok: true, action: "resume" };
-      },
-    );
 
     const request = new Request("https://console.example.test/pipeline-console/followup", {
       method: "POST",
@@ -73,7 +48,15 @@ describe("POST /pipeline-console/followup", () => {
         "x-workspace-id": "workspace-1",
         "x-workspace-slug": "pipeline",
       },
-      body: JSON.stringify({ action: "resume" }),
+      body: JSON.stringify({
+        action: "terminate",
+        run_id: "run-1",
+        node_id: "node-1",
+        issue_id: "issue-1",
+        actor: "xhb",
+        comment: "终止本次运行",
+        expected: { node_status: "blocked", issue_status: "blocked", active_task_id: "task-1" },
+      }),
     });
 
     const response = await POST(request);
@@ -90,43 +73,38 @@ describe("POST /pipeline-console/followup", () => {
       "X-Workspace-Slug": "pipeline",
     });
 
-    const commentCall = calls[1]!;
+    const statusCall = calls[1]!;
+    expect(statusCall.url).toBe("https://api.example.test/api/issues/issue-1");
+    expect(statusCall.init?.method).toBe("PUT");
+    expect(JSON.parse(String(statusCall.init?.body))).toEqual({ status: "cancelled" });
+
+    const commentCall = calls[2]!;
     expect(commentCall.url).toBe("https://api.example.test/api/issues/issue-1/comments");
     expect(commentCall.init?.method).toBe("POST");
     expect(commentCall.init?.headers).toMatchObject({
-      "Idempotency-Key": "followup-key",
       "X-CSRF-Token": "csrf-token",
+      "X-Workspace-ID": "workspace-1",
+      "X-Workspace-Slug": "pipeline",
     });
-
-    const statusCall = calls[2]!;
-    expect(statusCall.url).toBe("https://api.example.test/api/issues/issue-1");
-    expect(statusCall.init?.method).toBe("PUT");
   });
 
-  it("maps follow-up failure stages to HTTP status codes", async () => {
-    const cases: Array<[string, number]> = [
-      ["validate", 400],
-      ["conflict", 409],
-      ["state", 500],
-      ["task", 502],
-      ["issue", 502],
-      ["comment", 502],
-      ["trigger", 502],
-    ];
-    for (const [stage, expectedStatus] of cases) {
-      executeFollowupMock.mockResolvedValueOnce({ ok: false, action: "resume", stage, error: "x" });
-      const response = await POST(
-        new Request("https://console.example.test/pipeline-console/followup", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ action: "resume" }),
-        }),
-      );
-      expect(response.status).toBe(expectedStatus);
-    }
+  it("rejects invalid follow-up payloads with 400", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const response = await POST(
+      new Request("https://console.example.test/pipeline-console/followup", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "cancel_task", actor: "xhb" }),
+      }),
+    );
+    expect(response.status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("rejects invalid JSON with 400", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
     const response = await POST(
       new Request("https://console.example.test/pipeline-console/followup", {
         method: "POST",
@@ -135,11 +113,13 @@ describe("POST /pipeline-console/followup", () => {
       }),
     );
     expect(response.status).toBe(400);
-    expect(executeFollowupMock).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("requires a session when auth is not skipped", async () => {
     delete process.env.PIPELINE_CONSOLE_SKIP_AUTH;
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
     const response = await POST(
       new Request("https://console.example.test/pipeline-console/followup", {
         method: "POST",
@@ -148,6 +128,6 @@ describe("POST /pipeline-console/followup", () => {
       }),
     );
     expect(response.status).toBe(401);
-    expect(executeFollowupMock).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

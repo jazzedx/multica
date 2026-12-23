@@ -1,71 +1,36 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "@multica/core/api";
 import { Markdown } from "@multica/ui/markdown";
 import {
   AlertTriangle,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  CircleSlash,
   Clock,
-  Copy,
   ExternalLink,
   Inbox,
   ShieldCheck,
-  XCircle,
 } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
-import {
-  artifactKindForPath,
-  buildArtifactUrl,
-  parseArtifactEnvelope,
-  type ArtifactEnvelope,
-} from "./artifact-model";
 import { CONSOLE_COPY } from "./copy";
 import {
-  evidenceCommandKindLabel,
-  evidenceCommands,
-  evidenceFiles,
-  evidenceFindings,
-  evidenceGateChecks,
-  evidenceReproCommand,
-  evidenceReviewInfo,
-  evidenceVerificationSummary,
   followupActionAvailable,
   formatAssignee,
   gateConditionState,
-  inboxArtifacts,
-  inboxEvidenceOverview,
-  isDesignGate,
   isQueuedTaskStatus,
-  latestImplementationEvidence,
   nodeAcceptanceRefs,
-  nodeEvidenceFiles,
   queuedTooLong,
   recommendFollowupAction,
   recommendStuckAction,
-  signoffReviewState,
-  stuckEvidenceReadiness,
   stuckStateSignature,
-  type EvidenceRelatedFiles,
   type FollowupActionKind,
-  type InboxArtifactRef,
-  type InboxEvidenceEntry,
   type StuckActionChoice,
-  type StuckEvidenceRow,
 } from "./inbox-model";
 import {
-  EVIDENCE_TYPE_LABEL,
   RUN_STATUS_LABEL,
-  evidenceForNode,
   formatClock,
   formatDuration,
   formatRelative,
-  shortHash,
   type ConsoleSnapshot,
   type DecisionRecord,
-  type EvidenceDetail,
-  type InboxCondition,
   type InboxEscalation,
   type InboxRequirements,
   type InboxSignoff,
@@ -270,16 +235,6 @@ function Section({
       <div className="mt-2.5">{children}</div>
     </section>
   );
-}
-
-function SummaryChip({ tone, children }: { tone: "green" | "gray" | "red"; children: ReactNode }) {
-  const toneClass =
-    tone === "green"
-      ? "bg-[#ecfdf3] text-[#067647]"
-      : tone === "red"
-        ? "bg-[#fef3f2] text-[#b42318]"
-        : "bg-[#f1f5f9] text-[#475569]";
-  return <span className={cn("rounded-md px-1.5 py-0.5 text-[10px] font-semibold", toneClass)}>{children}</span>;
 }
 
 function KV({ label, value, mono, title }: { label: string; value: string; mono?: boolean; title?: string }) {
@@ -569,881 +524,6 @@ function TaskContext({
   );
 }
 
-type ArtifactLoadState =
-  | { status: "idle" }
-  | { status: "loading" }
-  | { status: "loaded"; envelope: ArtifactEnvelope }
-  | { status: "error"; message: string };
-
-function ArtifactCard({
-  entry,
-  artifact,
-  runId,
-  demo,
-  designDoc = false,
-  defaultOpen = false,
-}: {
-  entry: InboxDecisionEntry;
-  artifact: InboxArtifactRef;
-  runId: string;
-  demo: boolean;
-  designDoc?: boolean;
-  defaultOpen?: boolean;
-}) {
-  const item = entry.data;
-  const [open, setOpen] = useState(defaultOpen);
-  const [state, setState] = useState<ArtifactLoadState>({ status: "idle" });
-  const kind = artifactKindForPath(artifact.path) ?? "text";
-  const kindLabel =
-    designDoc && kind === "markdown"
-      ? CONSOLE_COPY.inboxArtifactDesignDoc
-      : kind === "markdown"
-        ? CONSOLE_COPY.inboxArtifactMarkdown
-        : CONSOLE_COPY.inboxArtifactText;
-
-  const load = useCallback(async () => {
-    if (!runId) {
-      setState({
-        status: "loaded",
-        envelope: { available: false, code: "missing_run", message: CONSOLE_COPY.inboxArtifactMissingRun },
-      });
-      return;
-    }
-    setState({ status: "loading" });
-    try {
-      const raw = await api.request(
-        buildArtifactUrl({ run: runId, node: item.node_id, path: artifact.path, demo }),
-      );
-      const parsed = parseArtifactEnvelope(raw);
-      if (!parsed) throw new Error(CONSOLE_COPY.inboxArtifactInvalid);
-      setState({ status: "loaded", envelope: parsed });
-    } catch (caught) {
-      setState({
-        status: "error",
-        message: caught instanceof Error ? caught.message : CONSOLE_COPY.inboxArtifactInvalid,
-      });
-    }
-  }, [artifact.path, demo, item.node_id, runId]);
-
-  useEffect(() => {
-    if (open && state.status === "idle") void load();
-  }, [load, open, state.status]);
-
-  const toggle = () => {
-    if (open) {
-      setOpen(false);
-      return;
-    }
-    setOpen(true);
-    if (state.status === "error") void load();
-  };
-
-  return (
-    <div className="overflow-hidden rounded-lg border border-[#e2e8f0] bg-white">
-      <div className="flex flex-wrap items-start gap-2 border-b border-dashed border-[#e6ebf2] bg-[#fbfcfe] px-2.5 py-2">
-        <span
-          className={cn(
-            "shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold",
-            kind === "markdown" ? "bg-[#eef2ff] text-[#3730a3]" : "bg-[#f1f5f9] text-[#475569]",
-          )}
-        >
-          {kindLabel}
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="break-all text-[12px] font-bold text-[#0f172a]">{artifact.path}</div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-[#94a3b8]">
-            {artifact.commit ? (
-              <span>{CONSOLE_COPY.inboxArtifactCommit(shortHash(artifact.commit, 8))}</span>
-            ) : null}
-            <span>{artifact.note}</span>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={toggle}
-          aria-expanded={open}
-          className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-[#4f46e5] hover:bg-[#eef2ff] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
-        >
-          {open ? CONSOLE_COPY.inboxArtifactCollapse : CONSOLE_COPY.inboxArtifactExpand}
-          {open ? <ChevronUp className="size-3" aria-hidden="true" /> : <ChevronDown className="size-3" aria-hidden="true" />}
-        </button>
-      </div>
-      {open ? (
-        <div className="px-2.5 py-2.5">
-          {state.status === "idle" || state.status === "loading" ? (
-            <div role="status" className="text-[11.5px] text-[#64748b]">
-              {CONSOLE_COPY.inboxArtifactLoading}
-            </div>
-          ) : state.status === "error" ? (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-lg border border-[#fecdca] bg-[#fef3f2] px-2.5 py-2 text-[11.5px] text-[#b42318]"
-            >
-              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-              <span className="break-words">{state.message}</span>
-            </div>
-          ) : !state.envelope.available ? (
-            <div className="rounded-lg border border-[#eef2f7] bg-[#fbfcfe] px-2.5 py-2 text-[11.5px] leading-5 text-[#64748b]">
-              <div className="break-words">
-                {state.envelope.message || CONSOLE_COPY.inboxArtifactInvalid}
-              </div>
-              <div className="mt-0.5 font-mono text-[10px] text-[#94a3b8]">{state.envelope.code}</div>
-            </div>
-          ) : (
-            <>
-              {state.envelope.truncated ? (
-                <div className="mb-1.5 text-[10.5px] text-[#b54708]">
-                  {CONSOLE_COPY.inboxArtifactTruncated(state.envelope.content.length)}
-                </div>
-              ) : null}
-              {state.envelope.content.trim().length === 0 ? (
-                <div className="text-[11.5px] text-[#64748b]">{CONSOLE_COPY.inboxArtifactEmpty}</div>
-              ) : state.envelope.kind === "markdown" ? (
-                <div className="max-h-[340px] overflow-auto rounded-lg border border-[#eef2f7] bg-white px-3 py-2 text-[12px] leading-5 text-[#334155]">
-                  <Markdown mode="minimal">{state.envelope.content}</Markdown>
-                </div>
-              ) : (
-                <pre className="max-h-[340px] overflow-auto rounded-lg border border-[#eef2f7] bg-[#0f172a] p-2.5 font-mono text-[10.5px] leading-4 whitespace-pre-wrap text-[#cbd5e1]">
-                  {state.envelope.content}
-                </pre>
-              )}
-            </>
-          )}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function severityTone(severity: string): "red" | "amber" | "gray" {
-  const lower = severity.toLowerCase();
-  if (lower === "blocking" || lower === "major" || lower === "high") return "red";
-  if (lower === "minor" || lower === "medium") return "amber";
-  return "gray";
-}
-
-function payloadString(evidence: EvidenceDetail, key: string): string {
-  const value = evidence.payload[key];
-  return typeof value === "string" ? value.trim() : "";
-}
-
-function EvidenceCard({
-  evidence,
-  entry,
-  designGate = false,
-  defaultOpen = true,
-}: {
-  evidence: EvidenceDetail;
-  entry: InboxEvidenceEntry;
-  designGate?: boolean;
-  defaultOpen?: boolean;
-}) {
-  const [open, setOpen] = useState(defaultOpen);
-  const [copied, setCopied] = useState(false);
-  const commands = useMemo(() => evidenceCommands(evidence), [evidence]);
-  const findings = useMemo(() => evidenceFindings(evidence), [evidence]);
-  const ownFiles = useMemo(() => evidenceFiles(evidence), [evidence]);
-  const verification = useMemo(() => evidenceVerificationSummary(commands), [commands]);
-  const gateChecks = useMemo(() => evidenceGateChecks(evidence), [evidence]);
-  const review = useMemo(() => evidenceReviewInfo(evidence), [evidence]);
-  const typeLabel =
-    designGate && evidence.type === "implementation"
-      ? CONSOLE_COPY.inboxDesignEvidenceLabel
-      : evidence.type_label || EVIDENCE_TYPE_LABEL[evidence.type];
-  const chainOk = evidence.chain_ok;
-  const author = payloadString(evidence, "author");
-  const commit = payloadString(evidence, "commit");
-  const prUrl = payloadString(evidence, "pr_url");
-  const failedChecks = gateChecks.filter((check) => !check.passed && !check.skipped);
-  const passedChecks = gateChecks.filter((check) => check.passed && !check.skipped).length;
-  const skippedChecks = gateChecks.filter((check) => check.skipped).length;
-  const meta =
-    evidence.type === "gate" && gateChecks.length > 0
-      ? failedChecks.length > 0
-        ? CONSOLE_COPY.inboxEvidenceGateSummaryFail(passedChecks, failedChecks.length, skippedChecks)
-        : CONSOLE_COPY.inboxEvidenceGateSummaryPass(passedChecks, skippedChecks)
-      : evidence.summary ||
-        (evidence.type === "implementation" && author
-          ? `${author} · ${CONSOLE_COPY.inboxEvidenceOwnFiles(ownFiles.length)}`
-          : typeLabel);
-  const duplicateTimes = entry.duplicates.map((item) => formatClock(item.created_at)).join("、");
-
-  const copy = async () => {
-    const text = evidenceReproCommand(commands);
-    if (!text || typeof navigator === "undefined" || !navigator.clipboard) return;
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-    } catch {
-      // Clipboard access can be denied by the browser; leave the label unchanged.
-    }
-  };
-
-  return (
-    <div className="overflow-hidden rounded-lg border border-[#e2e8f0] bg-white">
-      <button
-        type="button"
-        onClick={() => setOpen((value) => !value)}
-        aria-expanded={open}
-        className="flex w-full items-center gap-2 px-2.5 py-2 text-left hover:bg-[#f8fafc] focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring"
-      >
-        <span
-          className={cn(
-            "shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold",
-            evidence.type === "review"
-              ? "bg-[#fef3c7] text-[#92400e]"
-              : evidence.type === "implementation"
-                ? "bg-[#ede9fe] text-[#5b21b6]"
-                : "bg-[#eef2ff] text-[#3730a3]",
-          )}
-        >
-          {typeLabel}
-        </span>
-        <span
-          className={cn(
-            "shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold",
-            entry.current ? "bg-[#ecfdf3] text-[#067647]" : "bg-[#f1f5f9] text-[#64748b]",
-          )}
-        >
-          {entry.current ? CONSOLE_COPY.inboxEvidenceBadgeLatest : CONSOLE_COPY.inboxEvidenceBadgeHistory}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-[11px] text-[#64748b]">{meta}</span>
-        <span className="shrink-0 font-mono text-[10px] text-[#94a3b8]">{formatClock(evidence.created_at)}</span>
-        <span
-          title={chainOk ? CONSOLE_COPY.inboxEvidenceChainOkTitle : CONSOLE_COPY.inboxEvidenceChainBadTitle}
-          className="shrink-0"
-        >
-          <TonePill tone={chainOk ? "green" : "red"} className="shrink-0 px-1.5 text-[10px]">
-            {chainOk ? CONSOLE_COPY.inboxEvidenceChainOk : CONSOLE_COPY.inboxEvidenceChainBad}
-          </TonePill>
-        </span>
-        <span className="inline-flex shrink-0 items-center gap-0.5 text-[10.5px] text-[#64748b]">
-          {open ? CONSOLE_COPY.inboxEvidenceCollapse : CONSOLE_COPY.inboxEvidenceExpand}
-          {open ? <ChevronUp className="size-3" aria-hidden="true" /> : <ChevronDown className="size-3" aria-hidden="true" />}
-        </span>
-      </button>
-      {open ? (
-        <div className="space-y-2 border-t border-[#eef2f7] px-2.5 py-2.5">
-          {entry.duplicates.length > 0 ? (
-            <div
-              data-evidence-duplicates
-              className="rounded-md border border-[#eef2f7] bg-[#fbfcfe] px-2 py-1.5 text-[10.5px] leading-4 text-[#64748b]"
-            >
-              {CONSOLE_COPY.inboxEvidenceDuplicatesNote(entry.duplicates.length, duplicateTimes)}
-            </div>
-          ) : null}
-          {evidence.type === "implementation" ? (
-            <>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-[#64748b]">
-                <span>
-                  {CONSOLE_COPY.inboxEvidenceMetaAuthor}{" "}
-                  <span className="font-semibold text-[#334155]">{author || "—"}</span>
-                </span>
-                <span>
-                  {CONSOLE_COPY.inboxEvidenceMetaCommit}{" "}
-                  <code className="font-mono text-[#334155]">{commit ? shortHash(commit, 8) : "—"}</code>
-                </span>
-                {ownFiles.length > 0 ? <span>{CONSOLE_COPY.inboxEvidenceOwnFiles(ownFiles.length)}</span> : null}
-              </div>
-
-              {commands.length > 0 ? (
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10.5px] font-bold text-[#475569]">
-                      {designGate
-                        ? CONSOLE_COPY.inboxDesignEvidenceChecksTitle(commands.length)
-                        : CONSOLE_COPY.inboxEvidenceTestsTitle(commands.length)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void copy()}
-                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold text-[#4f46e5] hover:bg-[#eef2ff] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
-                    >
-                      <Copy className="size-3" aria-hidden="true" />
-                      {copied ? CONSOLE_COPY.inboxEvidenceCopied : CONSOLE_COPY.inboxEvidenceCopyCommands}
-                    </button>
-                  </div>
-                  <div
-                    className={cn(
-                      "mt-1 rounded-md px-2 py-1 text-[10.5px] leading-4 font-semibold",
-                      verification.failed > 0
-                        ? "bg-[#fef3f2] text-[#b42318]"
-                        : verification.docOnly
-                          ? "bg-[#fffaeb] text-[#b54708]"
-                          : "bg-[#ecfdf3] text-[#067647]",
-                    )}
-                  >
-                    {verification.failed > 0
-                      ? CONSOLE_COPY.inboxEvidenceTestsFailed(verification.failed)
-                      : verification.docOnly
-                        ? CONSOLE_COPY.inboxEvidenceTestsDocOnly(commands.length)
-                        : CONSOLE_COPY.inboxEvidenceTestsAllPass(verification.automated)}
-                  </div>
-                  <div className="mt-1 space-y-1">
-                    {commands.map((command, index) => (
-                      <div
-                        key={`${command.cmd}-${index}`}
-                        className={cn(
-                          "rounded-md border px-2 py-1.5",
-                          command.exit_code === 0 ? "border-[#eef2f7] bg-[#fbfcfe]" : "border-[#fecdca] bg-[#fff5f4]",
-                        )}
-                      >
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <code className="min-w-0 flex-1 break-all font-mono text-[10.5px] text-[#0f172a]">
-                            {command.cmd}
-                          </code>
-                          <span className="shrink-0 rounded-md border border-[#e2e8f0] bg-[#f1f5f9] px-1.5 py-0.5 text-[9.5px] font-semibold text-[#475569]">
-                            {evidenceCommandKindLabel(command.cmd)}
-                          </span>
-                          <span
-                            className={cn(
-                              "shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold",
-                              command.exit_code === 0 ? "bg-[#ecfdf3] text-[#067647]" : "bg-[#fef3f2] text-[#b42318]",
-                            )}
-                          >
-                            {CONSOLE_COPY.inboxEvidenceExit(command.exit_code)}
-                          </span>
-                        </div>
-                        {command.tail ? (
-                          <pre className="mt-1 max-h-[96px] overflow-auto font-mono text-[10px] leading-4 break-words whitespace-pre-wrap text-[#64748b]">
-                            {command.tail}
-                          </pre>
-                        ) : null}
-                      </div>
-                    ))}
-                  </div>
-                  {verification.docOnly && verification.failed === 0 ? (
-                    <div className="mt-1 text-[10px] leading-4 text-[#94a3b8]">
-                      {CONSOLE_COPY.inboxEvidenceTestsDocOnlyNote(commands.length)}
-                    </div>
-                  ) : null}
-                </div>
-              ) : (
-                <div className="rounded-md border border-[#fedf89] bg-[#fffaeb] px-2 py-1 text-[10.5px] font-semibold text-[#b54708]">
-                  {designGate
-                    ? CONSOLE_COPY.inboxDesignEvidenceChecksNone
-                    : CONSOLE_COPY.inboxEvidenceTestsNone}
-                </div>
-              )}
-            </>
-          ) : null}
-
-          {evidence.type === "review" ? (
-            <>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-[#64748b]">
-                <span className="font-semibold text-[#334155]">
-                  {review.approve ? CONSOLE_COPY.inboxEvidenceReviewApprove : CONSOLE_COPY.inboxEvidenceReviewReject}
-                </span>
-                <span>
-                  {CONSOLE_COPY.inboxEvidenceMetaReviewer}{" "}
-                  <span className="font-semibold text-[#334155]">{review.reviewer || "—"}</span>
-                </span>
-                <span>
-                  {CONSOLE_COPY.inboxEvidenceMetaAuthor} <span className="text-[#334155]">{review.author || "—"}</span>
-                </span>
-                <span className={review.independent ? "text-[#067647]" : "text-[#b42318]"}>
-                  {review.independent
-                    ? CONSOLE_COPY.inboxEvidenceReviewIndependent
-                    : CONSOLE_COPY.inboxEvidenceReviewSameAuthor}
-                </span>
-              </div>
-              {findings.length > 0 ? (
-                <div>
-                  <div className="text-[10.5px] font-bold text-[#475569]">
-                    {CONSOLE_COPY.inboxEvidenceFindings(findings.length)}
-                  </div>
-                  <div className="mt-1 space-y-1">
-                    {findings.map((finding, index) => (
-                      <div
-                        key={`${finding.message}-${index}`}
-                        className="flex flex-wrap items-start gap-1.5 rounded-md border border-[#eef2f7] bg-[#fbfcfe] px-2 py-1.5"
-                      >
-                        <TonePill
-                          tone={severityTone(finding.severity)}
-                          dot={false}
-                          className="shrink-0 px-1.5 text-[10px]"
-                        >
-                          {finding.severity}
-                        </TonePill>
-                        <span className="min-w-0 flex-1 break-words text-[11px] leading-4 text-[#334155]">
-                          {finding.message}
-                        </span>
-                        {finding.file ? (
-                          <code className="shrink-0 font-mono text-[10px] text-[#64748b]">
-                            {`${finding.file}${finding.line ? `:${finding.line}` : ""}`}
-                          </code>
-                        ) : null}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <div className="text-[10.5px] text-[#64748b]">{CONSOLE_COPY.inboxEvidenceReviewNoFindings}</div>
-              )}
-            </>
-          ) : null}
-
-          {evidence.type === "gate" ? (
-            <>
-              <div
-                className={cn(
-                  "rounded-md px-2 py-1 text-[10.5px] leading-4 font-semibold",
-                  failedChecks.length > 0 ? "bg-[#fef3f2] text-[#b42318]" : "bg-[#ecfdf3] text-[#067647]",
-                )}
-              >
-                {failedChecks.length > 0
-                  ? CONSOLE_COPY.inboxEvidenceGateFailed(failedChecks.length)
-                  : CONSOLE_COPY.inboxEvidenceGateAllPass(passedChecks, skippedChecks)}
-              </div>
-              {gateChecks.length > 0 ? (
-                <div className="space-y-1">
-                  {gateChecks.map((check, index) => {
-                    const state = check.skipped ? "skip" : check.passed ? "pass" : "fail";
-                    return (
-                      <div
-                        key={`${check.id}-${index}`}
-                        className={cn(
-                          "rounded-md border px-2 py-1.5",
-                          state === "fail"
-                            ? "border-[#fecdca] bg-[#fff5f4]"
-                            : state === "skip"
-                              ? "border-[#e2e8f0] bg-[#f8fafc]"
-                              : "border-[#eef2f7] bg-[#fbfcfe]",
-                        )}
-                      >
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className={cn(
-                              "shrink-0",
-                              state === "pass"
-                                ? "text-[#16a34a]"
-                                : state === "fail"
-                                  ? "text-[#dc2626]"
-                                  : "text-[#94a3b8]",
-                            )}
-                            aria-hidden="true"
-                          >
-                            {state === "pass" ? (
-                              <CheckCircle2 className="size-3.5" />
-                            ) : state === "fail" ? (
-                              <XCircle className="size-3.5" />
-                            ) : (
-                              <CircleSlash className="size-3.5" />
-                            )}
-                          </span>
-                          <span className="min-w-0 flex-1 text-[11px] font-semibold text-[#334155]">
-                            {check.label}
-                          </span>
-                          <span
-                            className={cn(
-                              "shrink-0 text-[10px] font-semibold",
-                              state === "pass"
-                                ? "text-[#067647]"
-                                : state === "fail"
-                                  ? "text-[#b42318]"
-                                  : "text-[#64748b]",
-                            )}
-                          >
-                            {state === "pass"
-                              ? CONSOLE_COPY.inboxEvidenceGateCheckPass
-                              : state === "fail"
-                                ? CONSOLE_COPY.inboxEvidenceGateCheckFail
-                                : CONSOLE_COPY.inboxEvidenceGateCheckSkip}
-                          </span>
-                        </div>
-                        {check.detail ? (
-                          <div className="mt-0.5 break-words pl-5 text-[10px] leading-4 text-[#64748b]">
-                            {check.detail}
-                          </div>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : null}
-            </>
-          ) : null}
-
-          {evidence.type === "merge" ? (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-[#64748b]">
-              <span>
-                {CONSOLE_COPY.inboxEvidenceMergeTarget}{" "}
-                <span className="font-semibold text-[#334155]">
-                  {payloadString(evidence, "target_branch") || "—"}
-                </span>
-              </span>
-              <span>
-                {CONSOLE_COPY.inboxEvidenceMergeCommit}{" "}
-                <code className="font-mono text-[#334155]">{commit ? shortHash(commit, 8) : "—"}</code>
-              </span>
-              {prUrl.startsWith("http") ? (
-                <a
-                  href={prUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 font-semibold text-[#4f46e5] hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
-                >
-                  {CONSOLE_COPY.inboxEvidenceMergePr}
-                  <ExternalLink className="size-3" aria-hidden="true" />
-                </a>
-              ) : null}
-            </div>
-          ) : null}
-
-          {evidence.chain_ok ? null : (
-            <div className="rounded-md border border-[#fecdca] bg-[#fef3f2] px-2 py-1 text-[10.5px] font-semibold text-[#b42318]">
-              {evidence.chain_error || CONSOLE_COPY.inboxEvidenceChainBad}
-            </div>
-          )}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function SignoffSummaryStrip({
-  entry,
-  snapshot,
-  evidence,
-  artifacts,
-  designGate,
-}: {
-  entry: InboxDecisionEntry;
-  snapshot: ConsoleSnapshot;
-  evidence: readonly EvidenceDetail[];
-  artifacts: readonly InboxArtifactRef[];
-  designGate: boolean;
-}) {
-  if (entry.kind !== "signoff") return null;
-  const item = entry.data;
-  const node = snapshot.nodes.find((candidate) => candidate.id === item.node_id) ?? null;
-  const latestImpl = latestImplementationEvidence(evidence);
-  const commands = latestImpl ? evidenceCommands(latestImpl) : [];
-  const verification = evidenceVerificationSummary(commands);
-  const acceptanceCount = (node?.acs?.length ?? 0) || nodeAcceptanceRefs(evidence).length;
-  const review = signoffReviewState(item, evidence);
-  const primaryCommit = artifacts[0]?.commit ?? "";
-  const toneClass = {
-    ok: "border-[#abefc6] bg-[#f6fdf9] text-[#067647]",
-    warn: "border-[#fedf89] bg-[#fffcf5] text-[#b54708]",
-    muted: "border-[#e2e8f0] bg-[#fbfcfe] text-[#64748b]",
-  } as const;
-  const cards: Array<{ key: string; label: string; value: string; tone: keyof typeof toneClass }> = [
-    {
-      key: "doc",
-      label: designGate ? CONSOLE_COPY.inboxSummaryDocDesign : CONSOLE_COPY.inboxSummaryDocMaterials,
-      value:
-        artifacts.length > 0
-          ? CONSOLE_COPY.inboxSummaryDocPresent(primaryCommit ? shortHash(primaryCommit, 8) : "")
-          : CONSOLE_COPY.inboxSummaryDocNone,
-      tone: artifacts.length > 0 ? "ok" : "warn",
-    },
-    {
-      key: "requirements",
-      label: CONSOLE_COPY.inboxSummaryRequirements,
-      value:
-        acceptanceCount > 0
-          ? CONSOLE_COPY.inboxSummaryReqCount(acceptanceCount)
-          : CONSOLE_COPY.inboxSummaryReqNone,
-      tone: acceptanceCount > 0 ? "ok" : "muted",
-    },
-    {
-      key: "checks",
-      label: designGate ? CONSOLE_COPY.inboxSummaryChecksDesign : CONSOLE_COPY.inboxSummaryChecksOther,
-      value:
-        commands.length === 0
-          ? CONSOLE_COPY.inboxSummaryChecksNone
-          : verification.failed > 0
-            ? CONSOLE_COPY.inboxSummaryChecksFailed(verification.failed)
-            : verification.docOnly
-              ? CONSOLE_COPY.inboxSummaryChecksDocOnly(commands.length)
-              : CONSOLE_COPY.inboxSummaryChecksAutomated(verification.automatedPassed),
-      tone: commands.length === 0 || verification.failed > 0 || verification.docOnly ? "warn" : "ok",
-    },
-    {
-      key: "review",
-      label: CONSOLE_COPY.inboxSummaryReview,
-      value: review.label,
-      tone:
-        review.state === "approved"
-          ? "ok"
-          : review.state === "rejected" || review.state === "failed" || review.state === "pending"
-            ? "warn"
-            : "muted",
-    },
-  ];
-  return (
-    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-      {cards.map((card) => (
-        <div key={card.key} className={cn("min-w-0 rounded-lg border px-2 py-1.5", toneClass[card.tone])}>
-          <div className="text-[10px] font-semibold opacity-70">{card.label}</div>
-          <div className="mt-0.5 break-words text-[11px] font-bold">{card.value}</div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function NodeEvidenceBasis({
-  acceptance,
-  files,
-  showAcceptance,
-}: {
-  acceptance: readonly string[];
-  files: EvidenceRelatedFiles;
-  showAcceptance: boolean;
-}) {
-  const hasFiles = files.changed.length > 0 || files.reference.length > 0;
-  if (!showAcceptance && !hasFiles) return null;
-  return (
-    <div className="space-y-2 rounded-lg border border-[#eef2f7] bg-[#fbfcfe] p-2.5" data-evidence-basis>
-      {showAcceptance ? (
-        <div>
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <div className="text-[10.5px] font-bold text-[#475569]">{CONSOLE_COPY.inboxEvidenceContractTitle}</div>
-            {acceptance.length > 0 ? (
-              <span className="text-[10px] text-[#94a3b8]">
-                {CONSOLE_COPY.inboxTaskAcceptanceCount(acceptance.length)}
-              </span>
-            ) : null}
-          </div>
-          {acceptance.length > 0 ? (
-            <div className="mt-1 flex flex-wrap gap-1">
-              {acceptance.map((ref) => (
-                <span
-                  key={ref}
-                  className="rounded-md border border-[#c7d2fe] bg-[#eef2ff] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#3730a3]"
-                >
-                  {ref}
-                </span>
-              ))}
-            </div>
-          ) : (
-            <div className="mt-1 text-[10.5px] text-[#64748b]">{CONSOLE_COPY.inboxEvidenceContractNone}</div>
-          )}
-        </div>
-      ) : null}
-      {hasFiles ? (
-        <div>
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <div className="text-[10.5px] font-bold text-[#475569]">{CONSOLE_COPY.inboxEvidenceContractFiles}</div>
-            <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-[#94a3b8]">
-              {files.changed.length > 0 ? (
-                <span>{CONSOLE_COPY.inboxEvidenceFilesChanged(files.changed.length)}</span>
-              ) : null}
-              {files.reference.length > 0 ? (
-                <span>{CONSOLE_COPY.inboxEvidenceFilesReference(files.reference.length)}</span>
-              ) : null}
-            </div>
-          </div>
-          <div className="mt-1 flex flex-wrap items-center gap-1 text-[10.5px] text-[#64748b]">
-            {files.changed.map((file) => (
-              <span key={file} className="inline-flex min-w-0 items-center gap-1">
-                <span className="shrink-0 rounded-md border border-[#c7d2fe] bg-[#eef2ff] px-1.5 py-0.5 text-[10px] font-bold text-[#3730a3]">
-                  {CONSOLE_COPY.inboxEvidenceTagChanged}
-                </span>
-                <MonoTag>{file}</MonoTag>
-              </span>
-            ))}
-            {files.reference.map((file) => (
-              <span key={file} className="inline-flex min-w-0 items-center gap-1">
-                <span className="shrink-0 rounded-md border border-[#e2e8f0] bg-[#f1f5f9] px-1.5 py-0.5 text-[10px] font-bold text-[#64748b]">
-                  {CONSOLE_COPY.inboxEvidenceTagReference}
-                </span>
-                <MonoTag>{file}</MonoTag>
-              </span>
-            ))}
-          </div>
-          {files.reference.length > 0 ? (
-            <div className="mt-1 text-[10px] leading-4 text-[#94a3b8]">{CONSOLE_COPY.inboxEvidenceFilesHint}</div>
-          ) : null}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function EvidenceSection({ entry, snapshot }: { entry: InboxDecisionEntry; snapshot: ConsoleSnapshot }) {
-  const item = entry.data;
-  const runId = runIdForItem(snapshot, item);
-  const demo = snapshot.source.mode === "demo";
-  const evidence = useMemo(
-    () =>
-      evidenceForNode(snapshot, item.node_id)
-        .slice()
-        .sort((a, b) => a.seq - b.seq || a.created_at.localeCompare(b.created_at)),
-    [snapshot, item.node_id],
-  );
-  const overview = useMemo(() => inboxEvidenceOverview(evidence), [evidence]);
-  const artifacts = useMemo(
-    () => inboxArtifacts(item, evidence).filter((artifact) => artifact.previewable),
-    [item, evidence],
-  );
-  const files = useMemo(() => nodeEvidenceFiles(item, evidence), [item, evidence]);
-  const acceptance = useMemo(() => nodeAcceptanceRefs(evidence), [evidence]);
-  const isEmpty =
-    artifacts.length === 0 &&
-    evidence.length === 0 &&
-    files.changed.length === 0 &&
-    files.reference.length === 0;
-  const designGate = isDesignGate(item);
-  const [showRestRecords, setShowRestRecords] = useState(false);
-  const primaryEntries = designGate
-    ? overview.entries.filter((record) => record.evidence.type === "review" && record.current)
-    : overview.entries.filter((record) => record.current);
-  const restEntries = overview.entries.filter((record) => !primaryEntries.includes(record));
-  const overviewParts = overview.typeCounts
-    .map((item) => CONSOLE_COPY.inboxEvidenceOverviewPart(item.label, item.count))
-    .join("、");
-  const primaryArtifactIndex = Math.max(
-    artifacts.findIndex((artifact) => artifactKindForPath(artifact.path) === "markdown"),
-    0,
-  );
-
-  return (
-    <Section
-      title={CONSOLE_COPY.inboxArtifactsTitle}
-      right={
-        <>
-          <span>{CONSOLE_COPY.inboxArtifactsCount(artifacts.length, evidence.length)}</span>
-          <span aria-hidden="true">{"·"}</span>
-          <span>{CONSOLE_COPY.inboxArtifactsGroupedBy(item.issue_identifier)}</span>
-        </>
-      }
-    >
-      {isEmpty ? (
-        <div className="rounded-lg border border-dashed border-[#e2e8f0] bg-[#fbfcfe] px-3 py-3 text-center text-[11.5px] text-[#94a3b8]">
-          {CONSOLE_COPY.inboxArtifactsEmpty}
-        </div>
-      ) : (
-        <div className="space-y-2">
-          <SignoffSummaryStrip
-            entry={entry}
-            snapshot={snapshot}
-            evidence={evidence}
-            artifacts={artifacts}
-            designGate={designGate}
-          />
-          {overview.total > 0 ? (
-            <div
-              data-evidence-overview
-              className="rounded-lg border border-[#eef2f7] bg-[#fbfcfe] px-2.5 py-2 text-[11px] leading-5 text-[#475569]"
-            >
-              {CONSOLE_COPY.inboxEvidenceOverview(overviewParts)}
-              {overview.duplicates > 0 ? ` ${CONSOLE_COPY.inboxEvidenceOverviewMerged(overview.duplicates)}` : null}
-            </div>
-          ) : null}
-          {artifacts.map((artifact, index) => (
-            <ArtifactCard
-              key={artifact.path}
-              entry={entry}
-              artifact={artifact}
-              runId={runId}
-              demo={demo}
-              designDoc={designGate}
-              defaultOpen={index === primaryArtifactIndex}
-            />
-          ))}
-          <NodeEvidenceBasis
-            acceptance={acceptance}
-            files={files}
-            showAcceptance={acceptance.length > 0 || designGate}
-          />
-          {primaryEntries.map((record) => (
-            <EvidenceCard
-              key={record.evidence.id}
-              evidence={record.evidence}
-              entry={record}
-              designGate={designGate}
-              defaultOpen
-            />
-          ))}
-          {restEntries.length > 0 ? (
-            <div className="overflow-hidden rounded-lg border border-[#e2e8f0] bg-white">
-              <button
-                type="button"
-                onClick={() => setShowRestRecords((value) => !value)}
-                aria-expanded={showRestRecords}
-                className="flex w-full items-center gap-2 px-2.5 py-2 text-left hover:bg-[#f8fafc] focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring"
-              >
-                <span className="min-w-0 flex-1 truncate text-[11px] text-[#64748b]">
-                  {designGate
-                    ? CONSOLE_COPY.inboxEvidenceAuditToggle(restEntries.length)
-                    : CONSOLE_COPY.inboxEvidenceHistoryToggle(restEntries.length)}
-                </span>
-                <span className="inline-flex shrink-0 items-center gap-0.5 text-[10.5px] text-[#64748b]">
-                  {showRestRecords ? CONSOLE_COPY.inboxEvidenceCollapse : CONSOLE_COPY.inboxEvidenceExpand}
-                  {showRestRecords ? (
-                    <ChevronUp className="size-3" aria-hidden="true" />
-                  ) : (
-                    <ChevronDown className="size-3" aria-hidden="true" />
-                  )}
-                </span>
-              </button>
-              {showRestRecords ? (
-                <div className="space-y-2 border-t border-[#eef2f7] p-2">
-                  {restEntries.map((record) => (
-                    <EvidenceCard
-                      key={record.evidence.id}
-                      evidence={record.evidence}
-                      entry={record}
-                      designGate={designGate}
-                      defaultOpen={designGate}
-                    />
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-      )}
-    </Section>
-  );
-}
-
-function GateCheckRow({ condition }: { condition: InboxCondition }) {
-  const state = gateConditionState(condition);
-  return (
-    <div
-      className={cn(
-        "flex flex-wrap items-start gap-2 rounded-lg border px-2.5 py-2",
-        state === "fail"
-          ? "border-[#fecdca] bg-[#fef3f2]"
-          : state === "skip"
-            ? "border-[#e2e8f0] bg-[#f8fafc]"
-            : "border-[#eef2f7] bg-[#fbfcfe]",
-      )}
-    >
-      <span
-        className={cn(
-          "mt-0.5 shrink-0",
-          state === "pass" ? "text-[#16a34a]" : state === "fail" ? "text-[#dc2626]" : "text-[#94a3b8]",
-        )}
-        aria-hidden="true"
-      >
-        {state === "pass" ? (
-          <CheckCircle2 className="size-3.5" />
-        ) : state === "fail" ? (
-          <XCircle className="size-3.5" />
-        ) : (
-          <CircleSlash className="size-3.5" />
-        )}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-[11.5px] font-semibold text-[#334155]">{condition.label}</span>
-        <span className="mt-0.5 block break-words text-[10.5px] leading-4 text-[#64748b]">
-          {condition.detail || CONSOLE_COPY.uncertainty}
-        </span>
-      </span>
-      {state === "fail" ? (
-        <span className="shrink-0 self-center text-[10.5px] font-semibold text-[#b42318]">
-          {CONSOLE_COPY.inboxGateFailNote}
-        </span>
-      ) : null}
-    </div>
-  );
-}
-
 export interface SignoffResult {
   choice: "approve" | "reject";
   actor: string;
@@ -1473,30 +553,16 @@ export function SignoffDetail({
   const [actor, setActor] = useState(defaultActor);
   const [comment, setComment] = useState("");
   const [autoAdvance, setAutoAdvance] = useState(true);
-  const [showGateDetails, setShowGateDetails] = useState(false);
   const [submittingChoice, setSubmittingChoice] = useState<"approve" | "reject" | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const conditionStates = item.conditions.map((condition) => gateConditionState(condition));
-  const passedConditions = item.conditions.filter((_condition, index) => conditionStates[index] === "pass");
-  const failedConditions = item.conditions.filter((_condition, index) => conditionStates[index] === "fail");
-  const skippedConditions = item.conditions.filter((_condition, index) => conditionStates[index] === "skip");
-  const passCount = passedConditions.length;
-  const failedCount = failedConditions.length;
-  const skippedCount = skippedConditions.length;
   const hasActor = actor.trim().length > 0;
-  const canApprove = hasActor && !submitting && failedCount === 0;
-  const canReject = hasActor && !submitting;
-  const hint = !hasActor
-    ? CONSOLE_COPY.inboxHintActor
-    : failedCount > 0
-      ? CONSOLE_COPY.inboxHintFailed(failedCount)
-      : "";
+  const canSubmit = hasActor && !submitting;
+  const hint = hasActor ? "" : CONSOLE_COPY.inboxHintActor;
 
   const submit = async (choice: "approve" | "reject") => {
     if (!hasActor || submitting) return;
-    if (choice === "approve" && failedCount > 0) return;
     setSubmitting(true);
     setSubmittingChoice(choice);
     setError(null);
@@ -1515,11 +581,7 @@ export function SignoffDetail({
       actor: actor.trim(),
       comment,
       auto_advance: autoAdvance,
-      conditions: item.conditions.map((condition, index) => {
-        const state = conditionStates[index];
-        const checked = state === "skip" ? condition.checked : state === "pass";
-        return { label: condition.label, checked };
-      }),
+      conditions: [],
       evidence_path: item.evidence_path,
       gate_hash: item.gate_hash,
     };
@@ -1549,66 +611,6 @@ export function SignoffDetail({
       <DetailHeader entry={entry} snapshot={snapshot} onOpenRun={onOpenRun} issueHref={issueHref} />
       <div className="divide-y divide-[#eef2f7] border-t border-[#eef2f7]">
         <TaskContext entry={entry} snapshot={snapshot} issueHref={issueHref} />
-        <EvidenceSection entry={entry} snapshot={snapshot} />
-        <Section
-          title={CONSOLE_COPY.inboxGateTitle}
-          right={
-            failedCount > 0 ? (
-              <SummaryChip tone="red">{CONSOLE_COPY.inboxGateFailSummary(failedCount)}</SummaryChip>
-            ) : null
-          }
-          hint={CONSOLE_COPY.inboxGateHint}
-        >
-          <div className="space-y-1.5">
-            {failedConditions.map((condition, index) => (
-              <GateCheckRow key={`${condition.id}:${index}`} condition={condition} />
-            ))}
-            {passCount > 0 ? (
-              <div className="overflow-hidden rounded-lg border border-[#eef2f7] bg-[#fbfcfe]">
-                <div className="flex flex-wrap items-center gap-2 px-2.5 py-2">
-                  <CheckCircle2 className="size-3.5 shrink-0 text-[#16a34a]" aria-hidden="true" />
-                  <span className="min-w-0 flex-1 text-[11.5px] font-semibold text-[#334155]">
-                    {CONSOLE_COPY.inboxGateSelfCheck(passCount, skippedCount)}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowGateDetails((value) => !value)}
-                    aria-expanded={showGateDetails}
-                    className="inline-flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold text-[#4f46e5] hover:bg-[#eef2ff] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
-                  >
-                    {showGateDetails ? CONSOLE_COPY.inboxGateDetailsHide : CONSOLE_COPY.inboxGateDetailsShow}
-                    {showGateDetails ? (
-                      <ChevronUp className="size-3" aria-hidden="true" />
-                    ) : (
-                      <ChevronDown className="size-3" aria-hidden="true" />
-                    )}
-                  </button>
-                </div>
-                {showGateDetails ? (
-                  <div className="space-y-1 border-t border-[#eef2f7] px-2.5 py-2">
-                    {passedConditions.map((condition, index) => (
-                      <GateCheckRow key={`${condition.id}:${index}`} condition={condition} />
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-            {skippedConditions.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-[#f8fafc] px-2.5 py-1.5 text-[10.5px] text-[#64748b]">
-                <CircleSlash className="size-3 shrink-0 text-[#94a3b8]" aria-hidden="true" />
-                <span>
-                  {CONSOLE_COPY.inboxGateSkippedSummary(
-                    skippedConditions.length,
-                    skippedConditions.map((condition) => condition.label).join("、"),
-                  )}
-                </span>
-              </div>
-            ) : null}
-            {item.conditions.length === 0 ? (
-              <div className="text-[11px] text-[#94a3b8]">{CONSOLE_COPY.inboxNoConditions}</div>
-            ) : null}
-          </div>
-        </Section>
         <section className="px-4 py-3.5">
           <textarea
             value={comment}
@@ -1656,7 +658,7 @@ export function SignoffDetail({
               {hint ? <span className="text-[10.5px] text-[#b54708]">{hint}</span> : null}
               <button
                 type="button"
-                disabled={!canReject}
+                disabled={!canSubmit}
                 onClick={() => void submit("reject")}
                 className={cn(buttonClass.base, buttonClass.default)}
               >
@@ -1664,7 +666,7 @@ export function SignoffDetail({
               </button>
               <button
                 type="button"
-                disabled={!canApprove}
+                disabled={!canSubmit}
                 onClick={() => void submit("approve")}
                 className={cn(buttonClass.base, buttonClass.primary)}
               >
@@ -1900,7 +902,6 @@ export function EscalationDetail({
             </div>
           ) : null}
         </Section>
-        <EvidenceSection entry={entry} snapshot={snapshot} />
         <EscalationDecisionSection item={item} snapshot={snapshot} runId={runId} onDone={onDone} />
       </div>
     </>
@@ -1993,50 +994,21 @@ function StuckDetail({
   const latestRunOutput = taskRun?.output?.trim() ?? "";
   const taskRunStatusKey = (taskRun?.status ?? "").toLowerCase();
   const taskRunCompleted = ["completed", "succeeded", "done"].includes(taskRunStatusKey);
-  const taskRunActive = ["running", "in_progress", "queued", "pending"].includes(taskRunStatusKey);
+  const taskRunActive = [
+    "running",
+    "in_progress",
+    "queued",
+    "dispatched",
+    "waiting_local_directory",
+    "pending",
+  ].includes(taskRunStatusKey);
   const taskRunDuration =
     taskRun?.duration_seconds !== null && taskRun?.duration_seconds !== undefined
       ? CONSOLE_COPY.inboxStuckTaskRunDuration(formatDuration(taskRun.duration_seconds))
       : "";
   const acceptance = node?.acs ?? [];
-  const requiredEvidence =
-    node?.work_package?.evidence_required && node.work_package.evidence_required.length > 0
-      ? node.work_package.evidence_required
-      : station?.evidence_required ?? [];
-  const outputRequirements = node?.work_package?.output_requirements ?? [];
-  const evidenceLabels = requiredEvidence.map((type) => {
-    const requirement = outputRequirements.find((candidate) => candidate.type === type);
-    if (requirement?.label) return requirement.label;
-    return EVIDENCE_TYPE_LABEL[type as keyof typeof EVIDENCE_TYPE_LABEL] ?? type;
-  });
-  const nextStationKey = station?.next_status_key ?? null;
-  const nodeEvidence = useMemo(
-    () =>
-      snapshot.evidence
-        .filter((record) => record.node_id === item.node_id && record.type !== "gate")
-        .slice()
-        .sort((left, right) => left.seq - right.seq || left.created_at.localeCompare(right.created_at)),
-    [item.node_id, snapshot.evidence],
-  );
-  const readiness = stuckEvidenceReadiness({
-    required: requiredEvidence.map((type) => {
-      const requirement = outputRequirements.find((candidate) => candidate.type === type);
-      return {
-        type,
-        label: requirement?.label || EVIDENCE_TYPE_LABEL[type as keyof typeof EVIDENCE_TYPE_LABEL] || type,
-      };
-    }),
-    evidence: nodeEvidence,
-    gate: node?.gate ?? null,
-  });
-  const missingEvidenceLabels = readiness.rows.filter((row) => !row.present).map((row) => row.label);
-  const missingEvidenceText = missingEvidenceLabels.join("、");
   const recommendationReason = recommendation
-    ? recommendation.code === "evidence_pending"
-      ? readiness.complete
-        ? CONSOLE_COPY.inboxStuckRecommendReasonEvidenceReady
-        : CONSOLE_COPY.inboxStuckRecommendReasonEvidenceIncomplete(missingEvidenceText || "必需证据")
-      : CONSOLE_COPY.inboxStuckRecommendReason[recommendation.code]
+    ? CONSOLE_COPY.inboxStuckRecommendReason[recommendation.code]
     : "";
   const redispatchDesc =
     item.kind === "evidence_chain_invalid"
@@ -2045,12 +1017,10 @@ function StuckDetail({
         ? CONSOLE_COPY.inboxStuckRedispatchDescRunning
         : item.evidence_count === 0
           ? CONSOLE_COPY.inboxStuckRedispatchDescNoEvidence(item.station_name || "当前工位")
-          : !readiness.complete
-            ? CONSOLE_COPY.inboxStuckRedispatchDescIncomplete(missingEvidenceText || "必需证据")
-            : CONSOLE_COPY.inboxStuckRedispatchDescReady(
-                (node?.kind ?? item.node_kind) === "fix",
-                station?.next_status_key ? stationName(snapshot, station.next_status_key) : null,
-              );
+          : CONSOLE_COPY.inboxStuckRedispatchDescReady(
+              (node?.kind ?? item.node_kind) === "fix",
+              station?.next_status_key ? stationName(snapshot, station.next_status_key) : null,
+            );
   const options = [
     {
       choice: "redispatch" as const,
@@ -2072,48 +1042,6 @@ function StuckDetail({
     },
   ].filter((option) => option.enabled);
   const selected = options.find((option) => option.choice === choice) ?? null;
-  const conclusion = (() => {
-    if (item.kind === "evidence_chain_invalid") return CONSOLE_COPY.inboxStuckConclusionInvalid;
-    if (taskRunActive) return CONSOLE_COPY.inboxStuckConclusionRunning;
-    if (readiness.gate?.verdict === "fail") {
-      return CONSOLE_COPY.inboxStuckConclusionGateFailed(readiness.gate.reason);
-    }
-    if (readiness.gate?.verdict === "pass") return CONSOLE_COPY.inboxStuckConclusionGatePassed;
-    if (!readiness.complete) {
-      return missingEvidenceText
-        ? CONSOLE_COPY.inboxStuckConclusionIncomplete(missingEvidenceText)
-        : CONSOLE_COPY.inboxStuckConclusionNoEvidence;
-    }
-    if (readiness.reviewRejected) return CONSOLE_COPY.inboxStuckConclusionRejected;
-    return CONSOLE_COPY.inboxStuckConclusionReady(readiness.presentCount || readiness.received);
-  })();
-  const evidenceRowDetail = (row: StuckEvidenceRow): string => {
-    if (row.implementation) {
-      const impl = row.implementation;
-      const commandText =
-        impl.commands === 0
-          ? CONSOLE_COPY.inboxStuckEvidenceCommandsNone
-          : impl.failedCommands > 0
-            ? CONSOLE_COPY.inboxStuckEvidenceCommandsFailed(impl.commands, impl.failedCommands)
-            : impl.docOnly
-              ? CONSOLE_COPY.inboxStuckEvidenceCommandsDocOnly(impl.commands)
-              : CONSOLE_COPY.inboxStuckEvidenceCommandsOk(impl.commands, impl.automatedCommands);
-      return `${CONSOLE_COPY.inboxStuckEvidenceFiles(impl.files)}；${commandText}`;
-    }
-    if (row.review) {
-      const verdictText =
-        row.review.verdict === "approve"
-          ? CONSOLE_COPY.inboxStuckEvidenceReviewApprove
-          : row.review.verdict === "reject"
-            ? CONSOLE_COPY.inboxStuckEvidenceReviewReject
-            : CONSOLE_COPY.inboxStuckEvidenceReviewUnknown;
-      const reviewerText = row.review.independent
-        ? CONSOLE_COPY.inboxStuckEvidenceReviewIndependent
-        : CONSOLE_COPY.inboxStuckEvidenceReviewNotIndependent;
-      return `${verdictText} · ${reviewerText}`;
-    }
-    return row.summary;
-  };
   const commentAuthor = latestComment
     ? latestComment.author_name ||
       (latestComment.author_type === "agent"
@@ -2149,7 +1077,7 @@ function StuckDetail({
     ? CONSOLE_COPY.inboxStuckFollowupCancelQueued
     : CONSOLE_COPY.inboxStuckFollowupCancelRunning;
   const waitingElapsed = waiting ? Math.max(0, Math.round((nowMs - waiting.startedAt) / 1000)) : 0;
-  const branchUpdatedAt = snapshot.source.state_branch_updated_at ?? snapshot.health.last_sync_at;
+  const branchUpdatedAt = snapshot.health.last_sync_at;
   const branchUpdatedMs = branchUpdatedAt ? Date.parse(branchUpdatedAt) : Number.NaN;
   const branchStale = Number.isFinite(branchUpdatedMs) && nowMs - branchUpdatedMs > BRANCH_STALE_MS;
   const waitingSlow =
@@ -2346,118 +1274,15 @@ function StuckDetail({
               requirements={item.requirements}
               showCoverage={false}
             />
-            {evidenceLabels.length > 0 || nextStationKey ? (
-              <div className="mt-2 border-t border-dashed border-[#e6ebf2] pt-2 text-[11px]">
-                {evidenceLabels.length > 0 ? (
-                  <div className="font-semibold text-[#475569]">
-                    {CONSOLE_COPY.inboxStuckRequiredEvidence(evidenceLabels.join("、"))}
-                  </div>
-                ) : null}
-                {outputRequirements
-                  .filter((requirement) => requirement.fields.length > 0)
-                  .map((requirement) => (
-                    <div
-                      key={requirement.type}
-                      className="mt-1 break-words text-[10.5px] leading-4 text-[#64748b]"
-                    >
-                      {CONSOLE_COPY.inboxStuckRequiredFields(
-                        requirement.label,
-                        requirement.fields.join("、"),
-                      )}
-                    </div>
-                  ))}
-                {nextStationKey ? (
-                  <div className="mt-1 text-[10.5px] text-[#94a3b8]">
-                    {CONSOLE_COPY.inboxStuckNextStation(stationName(snapshot, nextStationKey))}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
           </div>
         </Section>
         <Section title={CONSOLE_COPY.inboxStuckReasonTitle}>
           <div className="grid gap-1.5 rounded-lg border border-[#fecdca] bg-[#fff5f4] px-3 py-2.5 text-[11px] text-[#7a271a] sm:grid-cols-2">
             <KV label={CONSOLE_COPY.inboxStuckMetaKind} value={kindLabel} />
-            <KV label={CONSOLE_COPY.inboxStuckMetaStation} value={item.station_name} title={item.station_key} />
-            <KV label={CONSOLE_COPY.inboxStuckMetaEvidence} value={CONSOLE_COPY.inboxStuckEvidenceValue(item.evidence_count)} />
-            <KV label={CONSOLE_COPY.inboxTaskIssueStatus} value={statusLabel} />
+            <KV label={CONSOLE_COPY.inboxStuckMetaStation} value={item.station_name} title={item.station_key} />            <KV label={CONSOLE_COPY.inboxTaskIssueStatus} value={statusLabel} />
             {item.chain_error ? (
               <div className="break-words sm:col-span-2 text-[10.5px]">{item.chain_error}</div>
             ) : null}
-          </div>
-        </Section>
-        <Section
-          title={CONSOLE_COPY.inboxStuckEvidenceTitle}
-          right={
-            readiness.rows.length > 0 ? (
-              <span className={readiness.complete ? "font-semibold text-[#067647]" : "font-semibold text-[#b54708]"}>
-                {readiness.complete
-                  ? CONSOLE_COPY.inboxStuckEvidenceComplete(readiness.presentCount, readiness.requiredCount)
-                  : CONSOLE_COPY.inboxStuckEvidenceIncomplete(
-                      readiness.presentCount,
-                      readiness.requiredCount,
-                      missingEvidenceText,
-                    )}
-              </span>
-            ) : (
-              <span>{CONSOLE_COPY.inboxStuckEvidenceAny(readiness.received)}</span>
-            )
-          }
-        >
-          <div className="grid gap-1.5 rounded-lg border border-[#e2e8f0] bg-white px-3 py-2.5 text-[11px]">
-            {readiness.rows.map((row) => {
-              const RowIcon = row.present ? CheckCircle2 : XCircle;
-              return (
-                <div key={row.type} className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <RowIcon
-                      className={cn(
-                        "size-3.5 shrink-0",
-                        row.present ? "text-[#12b76a]" : "text-[#b42318]",
-                      )}
-                      aria-hidden="true"
-                    />
-                    <span className="font-semibold text-[#0f172a]">{row.label}</span>
-                    <span className={row.present ? "text-[#067647]" : "text-[#b42318]"}>
-                      {row.present
-                        ? CONSOLE_COPY.inboxStuckEvidencePresent
-                        : CONSOLE_COPY.inboxStuckEvidenceAbsent}
-                    </span>
-                    {row.at ? (
-                      <span className="text-[10px] text-[#94a3b8]">{formatClock(row.at)}</span>
-                    ) : null}
-                  </div>
-                  {row.present ? (
-                    <div className="mt-0.5 break-words pl-[22px] text-[10.5px] leading-4 text-[#475569]">
-                      {evidenceRowDetail(row)}
-                    </div>
-                  ) : null}
-                </div>
-              );
-            })}
-            {readiness.gate ? (
-              <div
-                className={cn(
-                  "border-t border-dashed border-[#e6ebf2] pt-1.5 text-[10.5px] leading-4",
-                  readiness.gate.verdict === "pass" ? "text-[#067647]" : "text-[#b42318]",
-                )}
-              >
-                {readiness.gate.verdict === "pass"
-                  ? CONSOLE_COPY.inboxStuckEvidenceGatePass
-                  : CONSOLE_COPY.inboxStuckEvidenceGateFail(readiness.gate.reason)}
-              </div>
-            ) : readiness.rows.length > 0 ? (
-              <div className="border-t border-dashed border-[#e6ebf2] pt-1.5 text-[10.5px] leading-4 text-[#475569]">
-                {!readiness.complete
-                  ? CONSOLE_COPY.inboxStuckEvidenceGatePendingIncomplete
-                  : readiness.reviewRejected
-                    ? CONSOLE_COPY.inboxStuckEvidenceGatePendingRejected
-                    : CONSOLE_COPY.inboxStuckEvidenceGatePending}
-              </div>
-            ) : null}
-            <div className="rounded-md bg-[#f7f8ff] px-2 py-1.5 text-[11px] leading-4 font-semibold text-[#3730a3]">
-              {conclusion}
-            </div>
           </div>
         </Section>
         <Section title={CONSOLE_COPY.inboxStuckContextTitle}>
@@ -2561,31 +1386,6 @@ function StuckDetail({
                   {latestComment ? <div className="mt-0.5 text-[#475569]">{latestComment.excerpt}</div> : null}
                 </div>
               ) : null}
-            </div>
-          ) : null}
-          {nodeEvidence.length > 0 ? (
-            <div className="mt-1.5 rounded-lg border border-[#e2e8f0] bg-white px-3 py-2.5 text-[11px] text-[#334155]">
-              <div className="text-[10.5px] font-bold text-[#475569]">
-                {`${CONSOLE_COPY.inboxStuckMetaEvidenceList}（${nodeEvidence.length}）`}
-              </div>
-              <div className="mt-1 space-y-1">
-                {nodeEvidence.map((record) => (
-                  <div
-                    key={record.id}
-                    className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-md border border-[#eef2f7] bg-[#fbfcfe] px-2 py-1.5"
-                  >
-                    <span className="shrink-0 rounded-md bg-[#f4f0ff] px-1.5 py-0.5 text-[10px] font-bold text-[#5b21b6]">
-                      {record.type_label || EVIDENCE_TYPE_LABEL[record.type]}
-                    </span>
-                    <span className="min-w-0 flex-1 break-words text-[10.5px] leading-4 text-[#334155]">
-                      {record.summary}
-                    </span>
-                    <span className="shrink-0 text-[10px] text-[#94a3b8]">
-                      {formatClock(record.created_at)}
-                    </span>
-                  </div>
-                ))}
-              </div>
             </div>
           ) : null}
         </Section>
@@ -3321,7 +2121,7 @@ export function InboxView({ snapshot, onRefresh, onOpenRun, issueHref }: InboxVi
             <ol className="mt-2 space-y-2 text-[11px] leading-4 text-[#64748b]">
               <li className="flex gap-2">
                 <span className="grid size-4 shrink-0 place-items-center rounded-full bg-[#eef2ff] text-[9.5px] font-bold text-[#4f46e5]">1</span>
-                <span>{CONSOLE_COPY.inboxRailRule1(snapshot.source.state_branch)}</span>
+                <span>{CONSOLE_COPY.inboxRailRule1}</span>
               </li>
               <li className="flex gap-2">
                 <span className="grid size-4 shrink-0 place-items-center rounded-full bg-[#eef2ff] text-[9.5px] font-bold text-[#4f46e5]">2</span>

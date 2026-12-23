@@ -1,13 +1,10 @@
 import type { ReactNode } from "react";
 import {
   Building2,
-  FileText,
-  GitBranch,
   Inbox,
   LayoutDashboard,
   ListTodo,
   MessageSquare,
-  Settings,
   SlidersHorizontal,
   Workflow,
 } from "@multica/ui/icons";
@@ -151,22 +148,6 @@ export function ConsoleSidebar({
             label={CONSOLE_COPY.navWorkflow}
           />
         </div>
-        <div className="min-w-[140px] min-[1180px]:min-w-0">
-          <NavButton
-            active={view === "evidence"}
-            onClick={() => onNavigate("evidence")}
-            icon={<FileText className="size-[15px]" aria-hidden="true" />}
-            label={CONSOLE_COPY.navEvidence}
-          />
-        </div>
-        <div className="min-w-[140px] min-[1180px]:min-w-0">
-          <NavButton
-            active={view === "settings"}
-            onClick={() => onNavigate("settings")}
-            icon={<Settings className="size-[15px]" aria-hidden="true" />}
-            label={CONSOLE_COPY.navSettings}
-          />
-        </div>
       </div>
 
       {health ? (
@@ -176,13 +157,6 @@ export function ConsoleSidebar({
             {health.control_loop_label}
           </div>
           <div className="mt-2 space-y-1 text-[10.5px] text-[#94a3b8]">
-            <div className="flex items-center justify-between gap-2">
-              <span>{CONSOLE_COPY.sidebarBranch}</span>
-              <span className="inline-flex items-center gap-1 font-mono text-[#cbd5e1]">
-                <GitBranch className="size-3" aria-hidden="true" />
-                {snapshot?.source.state_branch}
-              </span>
-            </div>
             <div className="flex items-center justify-between gap-2">
               <span>{CONSOLE_COPY.sidebarSync}</span>
               <span>{formatRelative(health.last_sync_at)}</span>

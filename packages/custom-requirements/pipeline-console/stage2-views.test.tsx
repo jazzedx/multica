@@ -3,10 +3,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { loadDemoEnvelope } from "../server/pipeline-console/git";
+import { loadDemoEnvelope } from "../server/pipeline-console";
 import { PipelineConsolePage } from "./console-page";
 import { CONSOLE_COPY } from "./copy";
-import { evidenceSyncGap, type ConsoleNode, type ConsoleSnapshot, type DecisionRecord, type EvidenceDetail, type InboxSignoff, type InboxStuck, type SnapshotEnvelope } from "./model";
+import type {
+  ConsoleSnapshot,
+  DecisionRecord,
+  InboxSignoff,
+  InboxStuck,
+  SnapshotEnvelope,
+} from "./model";
 
 const demoEnvelope = loadDemoEnvelope(Date.parse("2026-12-20T12:00:00.000Z"));
 
@@ -51,10 +57,7 @@ function signoffItem(): InboxSignoff {
     next_status_key: "flow_merge",
     back_status_key: "stage_4",
     waiting_since: "2026-12-20T11:40:00.000Z",
-    conditions: [
-      { id: "independent_review", label: "独立评审", detail: "reviewer approve", checked: true },
-      { id: "evidence_chain", label: "证据哈希链", detail: "3 / 3 条校验一致", checked: true },
-    ],
+    conditions: [],
     changed_files: [{ path: "contracts/billing.openapi.yaml", note: "变更文件" }],
     evidence_path: "evidence/run-m1-196/node-sign/3.json",
     gate_hash: "a".repeat(64),
@@ -218,19 +221,6 @@ beforeEach(() => {
   apiMock.request.mockReset();
   apiMock.request.mockImplementation(async (url: unknown, init?: unknown) => {
     const raw = String(url);
-    if (raw.includes("/pipeline-console/artifact")) {
-      const artifactUrl = new URL(raw, "http://localhost");
-      const artifactPath = artifactUrl.searchParams.get("path") ?? "";
-      return {
-        available: true,
-        path: artifactPath,
-        commit: "4d1344a1200c2eacc9bb7c9469ee33c51bfd2343",
-        kind: artifactPath.endsWith(".md") ? "markdown" : "text",
-        content: artifactPath.endsWith(".md") ? "# MULT-220 设计稿\n\n接口契约与验收说明。" : "key: value",
-        truncated: false,
-        size: 20,
-      };
-    }
     if (raw.includes("/pipeline-console/decision")) {
       return { ok: true, status_updated: null };
     }
@@ -285,15 +275,12 @@ describe("Stage 2 inbox view", () => {
     expect(screen.getByText(CONSOLE_COPY.inboxStuckTaskTitle)).toBeTruthy();
     expect(screen.getByText(/把方案设计整理为可交付文档/)).toBeTruthy();
     expect(screen.getByText(/输出方案文档与接口说明/)).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxStuckRequiredEvidence("实现证据"))).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxStuckNextStation("方案设计确认"))).toBeTruthy();
     expect(screen.getByText(/执行 Agent：方案设计 Agent/)).toBeTruthy();
     expect(screen.getByText(/耗时 3m/)).toBeTruthy();
     expect(screen.getByText(CONSOLE_COPY.inboxStuckDeliveredHint)).toBeTruthy();
     expect(
       screen.getByText(`${CONSOLE_COPY.inboxStuckRecommendTitle}：${CONSOLE_COPY.inboxStuckTakeoverLabel}`),
     ).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxStuckRecommendReason.run_delivered)).toBeTruthy();
     expect(screen.getByRole("button", { name: new RegExp(`^${CONSOLE_COPY.inboxFilterStuck}`) })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxStuckRecommendUse }));
@@ -376,107 +363,6 @@ describe("Stage 2 inbox view", () => {
     expect(screen.getByText("已创建分析会话")).toBeTruthy();
   });
 
-  it("shows evidence readiness and per-option consequences for a stuck node waiting on the gate", async () => {
-    const base = demoSnapshot();
-    const template = base.evidence[0]!;
-    const implementation: EvidenceDetail = {
-      ...template,
-      id: "evidence/run-m1-196/node-stuck/1.json",
-      seq: 1,
-      type: "implementation",
-      type_label: "实现证据",
-      node_id: "node-stuck",
-      run_id: "run-m1-196",
-      created_at: "2026-12-23T01:32:00.000Z",
-      summary: "修复白名单并提交实现",
-      payload: {
-        type: "implementation",
-        author: "FlowDeveloper",
-        commit: "a".repeat(40),
-        changed_files: [
-          "apps/web/app/pipeline-console/snapshot/route.ts",
-          "packages/custom-requirements/pipeline-console/copy.ts",
-        ],
-        commands: [
-          {
-            cmd: "pnpm --filter @multica/custom-requirements exec vitest run",
-            exit_code: 0,
-            stdout_hash: "b".repeat(64),
-            tail: "ok",
-          },
-          { cmd: "git diff --check", exit_code: 0, stdout_hash: "c".repeat(64), tail: "" },
-        ],
-      },
-    };
-    const review: EvidenceDetail = {
-      ...template,
-      id: "evidence/run-m1-196/node-stuck/2.json",
-      seq: 2,
-      type: "review",
-      type_label: "评审证据",
-      node_id: "node-stuck",
-      run_id: "run-m1-196",
-      created_at: "2026-12-23T01:33:00.000Z",
-      summary: "独立评审通过",
-      payload: {
-        type: "review",
-        reviewer: "independent-reviewer",
-        author: "FlowDeveloper",
-        verdict: "approve",
-      },
-    };
-    const item: InboxStuck = {
-      ...stuckItem(),
-      id: "stuck:evidence-pending",
-      kind: "evidence_pending",
-      node_kind: "task",
-      evidence_count: 2,
-      run_status: "in_progress",
-      run_status_reason: "控制循环推进中",
-      latest_task_run: {
-        status: "completed",
-        attempt: 1,
-        max_attempts: 2,
-        error: null,
-        at: "2026-12-23T01:32:00.000Z",
-        agent_name: "FlowDeveloper",
-      },
-      latest_comment: null,
-    };
-    envelope = {
-      available: true,
-      snapshot: {
-        ...base,
-        metrics: { ...base.metrics, waiting_confirmation: 0 },
-        workflow: {
-          ...base.workflow,
-          stations: base.workflow.stations.map((station) =>
-            station.status_key === "flow_design"
-              ? { ...station, evidence_required: ["implementation", "review"], next_status_key: "flow_design_review" }
-              : station,
-          ),
-        },
-        evidence: [implementation, review],
-        inbox: { ...base.inbox, waiting_signoffs: [], escalations: [], stuck: [item] },
-      },
-    };
-    await openView(/^待我确认/);
-    expect(await screen.findByText(/MULT-230 卡在设计工位/)).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxStuckEvidenceTitle)).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxStuckEvidenceComplete(2, 2))).toBeTruthy();
-    expect(
-      screen.getByText(/本次改动 2 个文件；2 条命令全部成功（含 1 条自动化检查）/),
-    ).toBeTruthy();
-    expect(screen.getByText(/评审结论：通过 · 独立评审（评审人与作者不同）/)).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxStuckEvidenceGatePending)).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxStuckConclusionReady(2))).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxStuckRecommendReasonEvidenceReady)).toBeTruthy();
-    expect(
-      screen.getByText(CONSOLE_COPY.inboxStuckRedispatchDescReady(false, "方案设计确认")),
-    ).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxStuckSubmitNote)).toBeTruthy();
-  });
-
   it("shows derived escalation card, confirms and submits a decision", async () => {
     await openView(/^待我确认/);
     expect(await screen.findByRole("heading", { name: CONSOLE_COPY.inboxTitle })).toBeTruthy();
@@ -545,20 +431,15 @@ describe("Stage 2 inbox view", () => {
     expect(window.location.hash).toContain("run=run-mult-233");
   });
 
-  it("renders a sign-off card, summarizes passing self-checks, and writes back approve", async () => {    envelope = withSignoffEnvelope();
+  it("renders a sign-off card and writes back approve", async () => {
+    envelope = withSignoffEnvelope();
     await openView(/^待我确认/);
     expect(await screen.findByText(/MULT-220 契约确认节点/)).toBeTruthy();
     expect(screen.getAllByText("G5 人工审核").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("contracts/billing.openapi.yaml").length).toBeGreaterThan(0);
+    expect(screen.getByLabelText("签认意见")).toBeTruthy();
 
-    // System self-checks are read-only and summarized; no per-condition confirmation is required.
-    expect(screen.getByText(CONSOLE_COPY.inboxGateSelfCheck(2, 0))).toBeTruthy();
     const approve = screen.getByRole("button", { name: CONSOLE_COPY.inboxApprove }) as HTMLButtonElement;
     expect(approve.disabled).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxGateDetailsShow }));
-    expect(screen.getByText(CONSOLE_COPY.inboxGateDetailsHide)).toBeTruthy();
-    expect(screen.getAllByText("独立评审").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("证据哈希链").length).toBeGreaterThan(0);
 
     fireEvent.change(screen.getByLabelText("签认意见"), { target: { value: "同意冻结契约" } });
     fireEvent.click(approve);
@@ -579,464 +460,16 @@ describe("Stage 2 inbox view", () => {
       actor: "XHB",
       comment: "同意冻结契约",
     });
-    expect(body.conditions).toEqual([
-      { label: "独立评审", checked: true },
-      { label: "证据哈希链", checked: true },
-    ]);
+    expect(body.conditions).toEqual([]);
   });
 
-  it("shows task context, artifacts, evidence commands and skipped rules in the detail panel", async () => {
+  it("shows task context and requirements in the detail panel", async () => {
     const base = demoSnapshot();
     const signoff: InboxSignoff = {
       ...signoffItem(),
-      conditions: [
-        { id: "required_evidence", label: "必需证据", detail: "required evidence present: implementation", checked: true },
-        { id: "independent_review", label: "独立评审", detail: "rule disabled", checked: true },
-        { id: "evidence_chain", label: "证据哈希链", detail: "3 / 3 条校验一致", checked: true },
-      ],
       changed_files: [
         { path: "docs/MULT-220-design.md", note: "变更文件" },
         { path: "assets/preview.png", note: "变更文件" },
-      ],
-    };
-    const implementation: EvidenceDetail = {
-      ...base.evidence[0]!,
-      id: "evidence/run-m1-196/node-sign/1.json",
-      seq: 1,
-      type: "implementation",
-      type_label: "实现证据",
-      node_id: "node-sign",
-      node_identifier: "MULT-220",
-      run_id: "run-m1-196",
-      path: "evidence/run-m1-196/node-sign/1.json",
-      summary: "CodeBot · 2 个变更文件 · 2 条命令",
-      facts: [
-        { label: "作者", value: "CodeBot" },
-        { label: "提交", value: "4d1344a" },
-      ],
-      payload: {
-        type: "implementation",
-        node_id: "node-sign",
-        author: "CodeBot",
-        commit: "4d1344a1200c2eacc9bb7c9469ee33c51bfd2343",
-        changed_files: ["docs/MULT-220-design.md", "assets/preview.png"],
-        commands: [
-          { cmd: "pnpm --filter @multica/web typecheck", exit_code: 0, stdout_hash: "a".repeat(64), tail: "ok" },
-          { cmd: "pnpm --filter @multica/web test", exit_code: 1, stdout_hash: "b".repeat(64), tail: "failed" },
-        ],
-        contract_refs: ["MULT-220"],
-      },
-    };
-    envelope = {
-      available: true,
-      snapshot: {
-        ...base,
-        evidence: [implementation, ...base.evidence],
-        inbox: { ...base.inbox, waiting_signoffs: [signoff] },
-      },
-    };
-    await openView(/^待我确认/);
-    expect((await screen.findAllByText("docs/MULT-220-design.md")).length).toBeGreaterThan(0);
-    expect(screen.getByText(CONSOLE_COPY.inboxTaskTitle)).toBeTruthy();
-    // Acceptance anchors come from the node's implementation evidence instead of a permanent gap.
-    expect(screen.queryByText(CONSOLE_COPY.inboxTaskAcceptanceGap)).toBeNull();
-    expect(screen.getAllByText("MULT-220").length).toBeGreaterThan(0);
-    expect(screen.getByText(CONSOLE_COPY.inboxEvidenceContractTitle)).toBeTruthy();
-    expect(screen.getAllByText("assets/preview.png").length).toBeGreaterThan(0);
-    expect(screen.getByText(/pnpm --filter @multica\/web typecheck/)).toBeTruthy();
-    expect(screen.getByText(/pnpm --filter @multica\/web test/)).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxEvidenceExit(1))).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxEvidenceTestsFailed(1))).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxGateSkippedSummary(1, "独立评审"))).toBeTruthy();
-
-    // Raw hashes and evidence storage paths stay out of the sign-off view; the evidence library owns them.
-    expect(screen.queryByText("哈希链前驱")).toBeNull();
-    expect(screen.queryByText(/evidence\/run-m1-196\/node-sign\/1\.json/)).toBeNull();
-
-    // The primary Markdown artifact opens by default, so the artifact body loads without a click.
-    await waitFor(() => {
-      expect(screen.getByText(/MULT-220 设计稿/)).toBeTruthy();
-    });
-    expect(screen.queryByRole("button", { name: CONSOLE_COPY.inboxArtifactExpand })).toBeNull();
-
-    // Only auto-advance remains as a checkbox; passing self-checks are summarized without confirmation.
-    expect(screen.getAllByRole("checkbox")).toHaveLength(1);
-    expect(screen.getByText(CONSOLE_COPY.inboxGateSelfCheck(2, 1))).toBeTruthy();
-    const approve = screen.getByRole("button", { name: CONSOLE_COPY.inboxApprove }) as HTMLButtonElement;
-    expect(approve.disabled).toBe(false);
-
-    const artifactCall = apiMock.request.mock.calls.find((call) =>
-      String(call[0]).includes("/pipeline-console/artifact"),
-    );
-    expect(String(artifactCall?.[0])).toContain("path=docs%2FMULT-220-design.md");
-    expect(String(artifactCall?.[0])).toContain("node=node-sign");
-    expect(String(artifactCall?.[0])).toContain("mode=demo");
-  });
-
-  it("presents design gates around the design document and labels evidence as design output", async () => {
-    const base = demoSnapshot();
-    const signoff: InboxSignoff = {
-      ...signoffItem(),
-      id: "signoff:node-design:flow_design_review",
-      node_id: "node-design",
-      node_identifier: "MULT-229",
-      node_title: "方案设计评审",
-      issue_id: "issue-design",
-      issue_identifier: "MULT-229",
-      gate_name: "G3 方案设计确认",
-      station_key: "flow_design_review",
-      status_key: "flow_design_review",
-      status_name: "方案设计确认",
-      next_status_key: "station_7",
-      back_status_key: "flow_design",
-      conditions: [
-        { id: "required_evidence", label: "必需证据", detail: "required evidence present: implementation", checked: true },
-        { id: "evidence_chain", label: "证据哈希链", detail: "2 / 2 条校验一致", checked: true },
-        { id: "ci", label: "CI 状态", detail: "CI conclusion unavailable; rule skipped", checked: true },
-      ],
-      changed_files: [{ path: "docs/MULT-229-design.md", note: "变更文件" }],
-      requirements: {
-        description: "把方案设计确认页的要求正文与产出物放在最前面。",
-        clauses: [
-          { title: "验收标准", content: "- 方案覆盖范围边界、技术方案与实施步骤。" },
-          { title: "工位要求", content: "- 纯文档交付：提交限定在 docs/ 白名单内。" },
-        ],
-      },
-    };
-    const design: EvidenceDetail = {
-      ...base.evidence[0]!,
-      id: "evidence/run-m1-196/node-design/1.json",
-      seq: 1,
-      type: "implementation",
-      type_label: "实现证据",
-      node_id: "node-design",
-      node_identifier: "MULT-229",
-      path: "evidence/run-m1-196/node-design/1.json",
-      summary: "FlowDesigner · 1 个变更文件",
-      payload: {
-        type: "implementation",
-        node_id: "node-design",
-        author: "FlowDesigner",
-        commit: "4d1344a1200c2eacc9bb7c9469ee33c51bfd2343",
-        changed_files: ["docs/MULT-229-design.md"],
-        contract_refs: ["MULT-229#验收标准"],
-        commands: [{ cmd: "git diff --cached --check", exit_code: 0, stdout_hash: "c".repeat(64), tail: "" }],
-      },
-    };
-    envelope = {
-      available: true,
-      snapshot: {
-        ...base,
-        evidence: [design, ...base.evidence],
-        inbox: { ...base.inbox, waiting_signoffs: [signoff] },
-      },
-    };
-    await openView(/^待我确认/);
-    expect(await screen.findByRole("heading", { level: 2, name: "MULT-229 方案设计评审" })).toBeTruthy();
-    // The task description and requirement clauses come first, and the flow consequence is stated once.
-    expect(screen.getByText(CONSOLE_COPY.inboxTaskDescription)).toBeTruthy();
-    expect(screen.getByText(/把方案设计确认页的要求正文与产出物放在最前面/)).toBeTruthy();
-    expect(screen.getAllByText("MULT-229#验收标准").length).toBeGreaterThan(0);
-    expect(screen.getByText(/方案覆盖范围边界、技术方案与实施步骤/)).toBeTruthy();
-    expect(screen.getByText(/纯文档交付：提交限定在 docs\/ 白名单内/)).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxTaskRequirementDeclared)).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxTaskRequirementUndeclared)).toBeTruthy();
-    expect(screen.getAllByText(/退回后回到「方案设计」/)).toHaveLength(1);
-    expect(screen.queryByText("你的决定会怎样")).toBeNull();
-    // The design document is inlined on first paint and labeled as the design body.
-    expect(await screen.findByText(/MULT-220 设计稿/)).toBeTruthy();
-    expect(screen.getAllByText(CONSOLE_COPY.inboxArtifactDesignDoc).length).toBeGreaterThan(0);
-    // Raw evidence records stay folded as audit material, not judgment inputs.
-    expect(screen.queryByText(CONSOLE_COPY.inboxDesignEvidenceLabel)).toBeNull();
-    fireEvent.click(
-      screen.getByRole("button", { name: new RegExp(CONSOLE_COPY.inboxEvidenceAuditToggle(1)) }),
-    );
-    expect(screen.getByText(CONSOLE_COPY.inboxDesignEvidenceLabel)).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxDesignEvidenceChecksTitle(1))).toBeTruthy();
-
-    const approve = screen.getByRole("button", { name: CONSOLE_COPY.inboxApprove }) as HTMLButtonElement;
-    expect(approve.disabled).toBe(false);
-    expect(screen.getByText(CONSOLE_COPY.inboxGateSelfCheck(2, 1))).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxGateSkippedSummary(1, "CI 状态"))).toBeTruthy();
-  });
-
-  it("presents decision basis in the sign-off panel: acceptance, doc-only tests, review and gate outcome", async () => {
-    const base = demoSnapshot();
-    const signoff: InboxSignoff = {
-      ...signoffItem(),
-      changed_files: [{ path: "docs/MULT-220-design.md", note: "变更文件" }],
-      conditions: [{ id: "evidence_chain", label: "证据哈希链", detail: "3 / 3 条校验一致", checked: true }],
-    };
-    const baseEvidence = base.evidence[0]!;
-    const implementation: EvidenceDetail = {
-      ...baseEvidence,
-      id: "evidence/run-m1-196/node-sign/1.json",
-      seq: 1,
-      type: "implementation",
-      type_label: "实现证据",
-      node_id: "node-sign",
-      node_identifier: "MULT-220",
-      path: "evidence/run-m1-196/node-sign/1.json",
-      summary: "FlowDesigner 提交 1 个变更文件 · 运行 2 条自测命令",
-      payload: {
-        type: "implementation",
-        node_id: "node-sign",
-        author: "FlowDesigner",
-        commit: "4d1344a1200c2eacc9bb7c9469ee33c51bfd2343",
-        changed_files: ["docs/MULT-220-design.md"],
-        commands: [
-          { cmd: "git diff --cached --check", exit_code: 0, stdout_hash: "e3b0".padEnd(64, "0"), tail: "" },
-          {
-            cmd: "git show HEAD:docs/MULT-220-design.md | tail -8",
-            exit_code: 0,
-            stdout_hash: "a".repeat(64),
-            tail: "## 六、追溯",
-          },
-        ],
-        contract_refs: ["MULT-220#验收标准", "docs/MULT-220-design.md", "packages/custom-requirements/model.ts"],
-      },
-    };
-    const review: EvidenceDetail = {
-      ...baseEvidence,
-      id: "evidence/run-m1-196/node-sign/2.json",
-      seq: 2,
-      type: "review",
-      type_label: "独立评审",
-      node_id: "node-sign",
-      node_identifier: "MULT-220",
-      path: "evidence/run-m1-196/node-sign/2.json",
-      summary: "Reviewer-A 通过 · 1 条发现",
-      payload: {
-        type: "review",
-        node_id: "node-sign",
-        reviewer: "Reviewer-A",
-        author: "FlowDesigner",
-        verdict: "approve",
-        findings: [{ severity: "minor", message: "补充回滚说明", file: "docs/MULT-220-design.md" }],
-      },
-    };
-    const gate: EvidenceDetail = {
-      ...baseEvidence,
-      id: "evidence/run-m1-196/node-sign/3.json",
-      seq: 3,
-      type: "gate",
-      type_label: "门禁报告",
-      node_id: "node-sign",
-      node_identifier: "MULT-220",
-      path: "evidence/run-m1-196/node-sign/3.json",
-      summary: "门禁通过：2 / 3 项检查",
-      payload: {
-        type: "gate",
-        node_id: "node-sign",
-        verdict: "pass",
-        checks: [
-          { id: "schema", passed: true, detail: "all records match the evidence schema" },
-          { id: "commands", passed: true, detail: "2 command(s) exited 0 with verified stdout_hash" },
-          { id: "ci", passed: true, detail: "rule disabled" },
-        ],
-        timestamp: "2026-12-21T12:17:23.776Z",
-      },
-    };
-    envelope = {
-      available: true,
-      snapshot: {
-        ...base,
-        evidence: [implementation, review, gate, ...base.evidence],
-        inbox: { ...base.inbox, waiting_signoffs: [signoff] },
-      },
-    };
-    await openView(/^待我确认/);
-    expect((await screen.findAllByText("MULT-220#验收标准")).length).toBeGreaterThan(0);
-    expect(screen.getByText(CONSOLE_COPY.inboxEvidenceTestsDocOnly(2))).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxEvidenceReviewApprove)).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxEvidenceReviewIndependent)).toBeTruthy();
-    expect(screen.getByText("补充回滚说明")).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxEvidenceGateAllPass(2, 1))).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxEvidenceGateSummaryPass(2, 1))).toBeTruthy();
-    // Gate report itemizes every check in plain language instead of only a pass ratio.
-    expect(screen.getByText("材料格式")).toBeTruthy();
-    expect(screen.getByText("提交的记录格式都正确")).toBeTruthy();
-    expect(screen.getByText("提交的命令")).toBeTruthy();
-    expect(screen.getByText("2 条命令全部成功执行，输出已核对")).toBeTruthy();
-    expect(screen.getByText("持续集成（CI）")).toBeTruthy();
-    expect(screen.getAllByText(CONSOLE_COPY.inboxEvidenceGateCheckPass)).toHaveLength(2);
-    expect(screen.getAllByText(CONSOLE_COPY.inboxEvidenceGateCheckSkip).length).toBeGreaterThan(0);
-    // Summary strip, changed/reference split and command kinds make the decision basis scannable.
-    expect(screen.getByText(CONSOLE_COPY.inboxSummaryRequirements)).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxSummaryReqCount(1))).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxSummaryChecksDocOnly(2))).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxEvidenceTagChanged)).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxEvidenceTagReference)).toBeTruthy();
-    expect(screen.getByText("packages/custom-requirements/model.ts")).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxEvidenceFilesHint)).toBeTruthy();
-    expect(screen.getByText("检查格式")).toBeTruthy();
-    expect(screen.getByText("确认文件已提交")).toBeTruthy();
-    // Raw output hashes stay in audit details rather than the judgment surface.
-    expect(screen.queryByText(/stdout/)).toBeNull();
-  });
-
-  it("merges duplicate implementation re-submissions and shows the shared basis once", async () => {
-    const base = demoSnapshot();
-    const baseEvidence = base.evidence[0]!;
-    const signoff: InboxSignoff = {
-      ...signoffItem(),
-      conditions: [{ id: "evidence_chain", label: "证据哈希链", detail: "3 / 3 条校验一致", checked: true }],
-      changed_files: [],
-    };
-    const implementation = (
-      seq: number,
-      commit: string,
-      author: string,
-      summary: string,
-      changedFiles: string[],
-      contractRefs: string[],
-      command: string,
-      createdAt: string,
-    ): EvidenceDetail => ({
-      ...baseEvidence,
-      id: `evidence/run-m1-196/node-sign/${seq}.json`,
-      seq,
-      type: "implementation",
-      type_label: "实现证据",
-      node_id: "node-sign",
-      node_identifier: "MULT-220",
-      path: `evidence/run-m1-196/node-sign/${seq}.json`,
-      summary,
-      created_at: createdAt,
-      payload: {
-        type: "implementation",
-        node_id: "node-sign",
-        author,
-        commit,
-        changed_files: changedFiles,
-        contract_refs: contractRefs,
-        commands: [{ cmd: command, exit_code: 0, stdout_hash: "a".repeat(64), tail: "ok" }],
-      },
-    });
-    const design = implementation(
-      1,
-      "1".repeat(40),
-      "FlowDesigner",
-      "FlowDesigner 设计稿提交",
-      ["docs/MULT-220-design.md"],
-      ["MULT-220#验收标准"],
-      "git diff --cached --check",
-      "2026-12-20T10:00:00.000Z",
-    );
-    const previous = implementation(
-      2,
-      "2".repeat(40),
-      "FlowDeveloper",
-      "FlowDeveloper 首版实现",
-      ["packages/a.ts"],
-      ["MULT-220#验收标准"],
-      "pnpm --filter old check",
-      "2026-12-20T10:30:00.000Z",
-    );
-    const latest = implementation(
-      3,
-      "3".repeat(40),
-      "FlowDeveloper",
-      "FlowDeveloper 最新实现",
-      ["packages/b.ts", "packages/a.ts"],
-      ["MULT-220#验收标准", "scripts/ref.ts"],
-      "pnpm --filter new test",
-      "2026-12-20T11:00:00.000Z",
-    );
-    const duplicate = implementation(
-      4,
-      "3".repeat(40),
-      "FlowDeveloper",
-      "FlowDeveloper 最新实现",
-      ["packages/a.ts", "packages/b.ts"],
-      ["MULT-220#验收标准", "scripts/ref.ts"],
-      "pnpm --filter new test",
-      "2026-12-20T11:30:00.000Z",
-    );
-    const gate: EvidenceDetail = {
-      ...baseEvidence,
-      id: "evidence/run-m1-196/node-sign/5.json",
-      seq: 5,
-      type: "gate",
-      type_label: "门禁报告",
-      node_id: "node-sign",
-      node_identifier: "MULT-220",
-      path: "evidence/run-m1-196/node-sign/5.json",
-      created_at: "2026-12-20T11:40:00.000Z",
-      payload: {
-        type: "gate",
-        node_id: "node-sign",
-        verdict: "pass",
-        checks: [{ id: "schema", passed: true, detail: "all records match the evidence schema" }],
-        evidence_hashes: ["a"],
-        timestamp: "2026-12-20T11:40:00.000Z",
-      },
-    };
-    const review: EvidenceDetail = {
-      ...baseEvidence,
-      id: "evidence/run-m1-196/node-sign/6.json",
-      seq: 6,
-      type: "review",
-      type_label: "独立评审",
-      node_id: "node-sign",
-      node_identifier: "MULT-220",
-      path: "evidence/run-m1-196/node-sign/6.json",
-      created_at: "2026-12-20T11:50:00.000Z",
-      payload: { type: "review", node_id: "node-sign", reviewer: "Reviewer-A", author: "FlowDeveloper", verdict: "approve" },
-    };
-    envelope = {
-      available: true,
-      snapshot: {
-        ...base,
-        evidence: [design, previous, latest, duplicate, gate, review, ...base.evidence],
-        inbox: { ...base.inbox, waiting_signoffs: [signoff] },
-      },
-    };
-    await openView(/^待我确认/);
-    expect(await screen.findByRole("heading", { level: 2, name: /MULT-220 契约确认节点/ })).toBeTruthy();
-
-    // One overview sentence explains how many submissions arrived and that repeats were merged.
-    expect(screen.getByText(/实现证据 4 份、独立评审 1 份、门禁报告 1 份/)).toBeTruthy();
-    expect(screen.getByText(/其中 1 条为内容相同的重复上报，已合并展示/)).toBeTruthy();
-    // Shared basis appears once at node level instead of on every evidence card.
-    expect(screen.getAllByText(CONSOLE_COPY.inboxEvidenceContractTitle)).toHaveLength(1);
-    expect(screen.getAllByText(CONSOLE_COPY.inboxEvidenceContractFiles)).toHaveLength(1);
-    expect(screen.getAllByText(CONSOLE_COPY.inboxEvidenceTagChanged)).toHaveLength(3);
-    expect(screen.getAllByText(CONSOLE_COPY.inboxEvidenceTagReference)).toHaveLength(1);
-    expect(screen.getByText("scripts/ref.ts")).toBeTruthy();
-    // Identical re-submissions collapse into one card with a merged note.
-    expect(screen.getAllByText("FlowDeveloper 最新实现")).toHaveLength(1);
-    expect(screen.getByText(/已合并 1 条内容相同的重复上报（/)).toBeTruthy();
-    expect(screen.getAllByText(CONSOLE_COPY.inboxEvidenceBadgeLatest)).toHaveLength(3);
-    // Older submissions stay behind the collapsed history toggle.
-    expect(screen.queryByText("FlowDeveloper 首版实现")).toBeNull();
-    expect(screen.queryByText("FlowDesigner 设计稿提交")).toBeNull();
-    expect(screen.queryByText("pnpm --filter old check")).toBeNull();
-    const historyButton = screen.getByRole("button", {
-      name: new RegExp(CONSOLE_COPY.inboxEvidenceHistoryToggle(2)),
-    });
-    fireEvent.click(historyButton);
-    expect(screen.getByText("FlowDeveloper 首版实现")).toBeTruthy();
-    expect(screen.getByText("FlowDesigner 设计稿提交")).toBeTruthy();
-    expect(screen.getAllByText(CONSOLE_COPY.inboxEvidenceBadgeHistory).length).toBeGreaterThanOrEqual(2);
-    // History cards start collapsed; expanding one reveals its own commands.
-    expect(screen.queryByText("pnpm --filter old check")).toBeNull();
-    fireEvent.click(screen.getByText("FlowDeveloper 首版实现").closest("button")!);
-    expect(screen.getByText("pnpm --filter old check")).toBeTruthy();
-  });
-
-  it("blocks approval when a gate check failed and submits reject instead", async () => {
-    const base = demoSnapshot();
-    const signoff: InboxSignoff = {
-      ...signoffItem(),
-      conditions: [
-        {
-          id: "independent_review",
-          label: "独立评审",
-          detail: "review.verdict = reject（Reviewer-A 提出 2 条发现）",
-          checked: false,
-        },
-        { id: "ci", label: "CI 状态", detail: "CI conclusion unavailable; rule skipped", checked: true },
       ],
     };
     envelope = {
@@ -1044,24 +477,9 @@ describe("Stage 2 inbox view", () => {
       snapshot: { ...base, inbox: { ...base.inbox, waiting_signoffs: [signoff] } },
     };
     await openView(/^待我确认/);
-    expect(await screen.findByText(CONSOLE_COPY.inboxGateFailNote)).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxGateSkippedSummary(1, "CI 状态"))).toBeTruthy();
-    const approve = screen.getByRole("button", { name: CONSOLE_COPY.inboxApprove }) as HTMLButtonElement;
-    expect(approve.disabled).toBe(true);
-    expect(screen.getByText(CONSOLE_COPY.inboxHintFailed(1))).toBeTruthy();
-    const reject = screen.getByRole("button", { name: CONSOLE_COPY.inboxReject }) as HTMLButtonElement;
-    expect(reject.disabled).toBe(false);
-    fireEvent.click(reject);
-    await waitFor(() => {
-      expect(screen.getByText(new RegExp(CONSOLE_COPY.inboxSubmitted))).toBeTruthy();
-    });
-    const decisionCall = apiMock.request.mock.calls.find((call) => String(call[0]).includes("/pipeline-console/decision"));
-    const body = JSON.parse(String((decisionCall?.[1] as { body?: string }).body)) as Record<string, unknown>;
-    expect(body).toMatchObject({ kind: "signoff", choice: "reject", actor: "XHB" });
-    expect(body.conditions).toEqual([
-      { label: "独立评审", checked: false },
-      { label: "CI 状态", checked: true },
-    ]);
+    expect(await screen.findByText(CONSOLE_COPY.inboxTaskTitle)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxTaskIssueStatus)).toBeTruthy();
+    expect(screen.getAllByText("MULT-220").length).toBeGreaterThan(0);
   });
 
   it("selects an item from the list and switches the detail panel", async () => {
@@ -1362,8 +780,6 @@ describe("run detail manual gate actions", () => {
     expect(screen.getByText(CONSOLE_COPY.manualReviewEntryLocation)).toBeTruthy();
     expect(document.getElementById("run-signoff-panel")).toBeTruthy();
     expect(screen.getByRole("heading", { level: 2, name: /MULT-201 契约确认节点/ })).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxGateTitle)).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxGateSelfCheck(2, 0))).toBeTruthy();
     expect(screen.queryByRole("button", { name: /人工门禁/ })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.manualReviewLocate }));
@@ -1409,10 +825,7 @@ describe("run detail manual gate actions", () => {
       choice: "approve",
       actor: "XHB",
     });
-    expect(body.conditions).toEqual([
-      { label: "独立评审", checked: true },
-      { label: "证据哈希链", checked: true },
-    ]);
+    expect(body.conditions).toEqual([]);
   });
 
   it("keeps manual gates informational and points upcoming manual gates to the inline panel", async () => {
@@ -1467,164 +880,5 @@ describe("run detail manual gate actions", () => {
       actor: "XHB",
       node_id: "01a29313-cb4a-7168-97f8-1e65d7c1269a",
     });
-  });
-});
-
-describe("sync health hints", () => {
-  function syncGapSnapshot(withEvidence: boolean): ConsoleSnapshot {
-    const base = demoSnapshot();
-    const run = base.runs[0]!;
-    const activeNode: ConsoleNode = {
-      ...base.nodes[0]!,
-      id: "node-sync-gap",
-      key: "MULT-225",
-      identifier: "MULT-225",
-      title: "同步提示验证节点",
-      status: "running",
-      status_label: "执行中",
-      station_key: "flow_design",
-      station_name: "方案设计",
-      dispatched_at: "2026-12-20T10:00:00.000Z",
-      updated_at: "2026-12-20T10:00:00.000Z",
-      evidence_ids: withEvidence ? ["sync-evidence-1"] : [],
-    };
-    const evidenceItem: EvidenceDetail = {
-      ...base.evidence[0]!,
-      id: "sync-evidence-1",
-      node_id: activeNode.id,
-      node_identifier: "MULT-225",
-      run_id: run.id,
-      type: "implementation",
-    };
-    const syncedRun = {
-      ...run,
-      status: "in_progress" as const,
-      status_reason: "",
-      node_ids: [activeNode.id],
-      evidence_ids: withEvidence ? [evidenceItem.id] : [],
-    };
-    return {
-      ...base,
-      source: { ...base.source, state_branch_updated_at: "2026-12-20T10:05:00.000Z" },
-      runs: [syncedRun],
-      nodes: [activeNode],
-      evidence: withEvidence ? [evidenceItem] : [],
-      gate_reports: [],
-      inbox: { waiting_signoffs: [], escalations: [] },
-    };
-  }
-
-  it("flags a running station whose evidence has not reached the state branch", async () => {
-    const snapshot = syncGapSnapshot(false);
-    expect(evidenceSyncGap(snapshot, snapshot.runs[0]!)).toMatchObject({
-      node_id: "node-sync-gap",
-      station_name: "方案设计",
-      missing_types: ["implementation"],
-    });
-    expect(
-      evidenceSyncGap(snapshot, snapshot.runs[0]!, Date.parse("2026-12-20T10:01:00.000Z")),
-    ).toBeNull();
-    expect(evidenceSyncGap(syncGapSnapshot(true), syncGapSnapshot(true).runs[0]!)).toBeNull();
-
-    envelope = { available: true, snapshot };
-    renderPage({ initialDemo: true });
-    await screen.findByRole("heading", { name: CONSOLE_COPY.overviewTitle });
-    expect(screen.getByText(CONSOLE_COPY.healthBranchUpdated)).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.syncGapChip)).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: /M1 单节点闭环试点/ }));
-    await screen.findByRole("heading", { name: /M1 单节点闭环试点/ });
-    expect(document.querySelector("[data-sync-gap-banner]")).toBeTruthy();
-    expect(
-      screen.getAllByText(CONSOLE_COPY.syncGapMissing("方案设计", "implementation", "2h 0m")).length,
-    ).toBeGreaterThan(0);
-    expect(document.querySelector("[data-sync-gap]")).toBeTruthy();
-  });
-});
-
-describe("Stage 2 evidence view", () => {
-  it("filters evidence, shows the detail drawer, and jumps to trace", async () => {
-    await openView(/^证据库/);
-    expect(await screen.findByRole("heading", { name: CONSOLE_COPY.evidenceTitle })).toBeTruthy();
-    expect(document.querySelectorAll("[data-evidence-id]")).toHaveLength(14);
-    expect(screen.getByText(CONSOLE_COPY.evidenceDetailPayload)).toBeTruthy();
-    expect(screen.getAllByText(/sha256:/).length).toBeGreaterThan(0);
-
-    fireEvent.click(screen.getByRole("button", { name: "独立评审" }));
-    expect(document.querySelectorAll("[data-evidence-id]")).toHaveLength(5);
-
-    fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${CONSOLE_COPY.evidenceFilterAll}$`) }));
-    fireEvent.change(screen.getByLabelText(CONSOLE_COPY.evidenceSearchPlaceholder), { target: { value: "MULT-201" } });
-    expect(document.querySelectorAll("[data-evidence-id]")).toHaveLength(7);
-
-    fireEvent.change(screen.getByLabelText(CONSOLE_COPY.evidenceSearchPlaceholder), { target: { value: "no-such-evidence" } });
-    expect(screen.getByText(CONSOLE_COPY.evidenceEmptyFiltered)).toBeTruthy();
-
-    fireEvent.change(screen.getByLabelText(CONSOLE_COPY.evidenceSearchPlaceholder), { target: { value: "MULT-202" } });
-    const rows = document.querySelectorAll<HTMLElement>("[data-evidence-id]");
-    expect(rows.length).toBeGreaterThan(0);
-    fireEvent.click(rows[0]!);
-    expect(window.location.hash).not.toContain("view=run");
-
-    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.evidenceOpenTrace }));
-    await waitFor(() => {
-      expect(window.location.hash).toContain("view=trace");
-    });
-  });
-
-  it("shows broken-chain warning state for tampered evidence", async () => {
-    const base = demoSnapshot();
-    const brokenEvidence = base.evidence.map((item, index) =>
-      index === 0 ? { ...item, chain_ok: false, chain_error: "记录内容与 hash 不一致" } : item,
-    );
-    envelope = {
-      available: true,
-      snapshot: {
-        ...base,
-        evidence: brokenEvidence,
-        health: { ...base.health, hash_chain_ok: false, hash_chain_verified: 13 },
-      },
-    };
-    await openView(/^证据库/);
-    expect(await screen.findByRole("alert")).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.evidenceBrokenBanner)).toBeTruthy();
-    expect(screen.getByText("断链")).toBeTruthy();
-    expect(screen.getAllByText("未通过").length).toBeGreaterThan(0);
-    fireEvent.click(document.querySelector<HTMLElement>(`[data-evidence-id="${brokenEvidence[0]?.id}"]`)!);
-    expect(screen.getByText("记录内容与 hash 不一致")).toBeTruthy();
-  });
-});
-
-describe("Stage 2 trace view", () => {
-  it("renders the nine-step audit chain for the selected run from run detail, not a top-level menu", async () => {
-    renderPage({ initialDemo: true });
-    await screen.findByRole("heading", { name: CONSOLE_COPY.overviewTitle });
-    expect(screen.queryByRole("button", { name: CONSOLE_COPY.navTrace })).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: /M1 单节点闭环试点/ }));
-    await screen.findByRole("heading", { name: /M1 单节点闭环试点/ });
-    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.viewTrace }));
-
-    expect((await screen.findAllByRole("heading", { name: /追溯链/ })).length).toBeGreaterThan(0);
-    expect(window.location.hash).toContain("view=trace");
-    expect(window.location.hash).toContain("run=run-m1-196");
-    expect(document.querySelectorAll("[data-trace-step]")).toHaveLength(9);
-    expect(screen.getByText(CONSOLE_COPY.traceIntegrityOk)).toBeTruthy();
-    expect(screen.getByText("14 / 14 证据哈希与状态分支一致")).toBeTruthy();
-    expect(screen.getAllByText(/MULT-196/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/MULT-201/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/MULT-203/)).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.traceOpenBranch }));
-    await waitFor(() => {
-      expect(screen.getByText(new RegExp(CONSOLE_COPY.traceBranchCopied))).toBeTruthy();
-    });
-    expect(window.location.hash).toContain("view=trace");
-
-    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.backRunDetail }));
-    await waitFor(() => {
-      expect(window.location.hash).toContain("view=run");
-    });
-    expect(window.location.hash).toContain("run=run-m1-196");
   });
 });

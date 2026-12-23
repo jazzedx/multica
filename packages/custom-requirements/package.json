@@ -23,7 +23,9 @@
     "./cockpit/workbench-model": "./cockpit/workbench-model.ts",
     "./management": "./management/index.ts",
     "./server/pipeline-console": "./server/pipeline-console/index.ts",
-    "./pipeline-console": "./pipeline-console/index.ts"
+    "./pipeline-console": "./pipeline-console/index.ts",
+    "./pipeline-console/decision-model": "./pipeline-console/decision-model.ts",
+    "./pipeline-console/followup-model": "./pipeline-console/followup-model.ts"
   },
   "dependencies": {
     "@multica/core": "workspace:*",

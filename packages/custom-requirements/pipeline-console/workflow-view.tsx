@@ -28,9 +28,9 @@ import {
 } from "./primitives";
 import {
   changedStepKeys,
+  deriveManualGate,
   deriveWorkflowKpis,
   diffWorkflowSteps,
-  gateConditionsForStep,
   parseWorkflowEnvelope,
   renderWorkflowYaml,
   validateWorkflowSteps,
@@ -53,7 +53,7 @@ const selectClass =
   "h-[32px] w-full rounded-lg border border-[#e2e8f0] bg-white px-2 text-[12px] text-[#0f172a] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:bg-[#f8fafc] disabled:text-[#94a3b8]";
 
 function cloneSteps(steps: readonly WorkflowStep[]): WorkflowStep[] {
-  return steps.map((step) => ({ ...step, evidence_required: [...step.evidence_required] }));
+  return steps.map((step) => ({ ...step }));
 }
 
 function KpiCard({
@@ -187,7 +187,14 @@ export function WorkflowView({ demo }: { demo: boolean }) {
     (statusKey: string, patch: Partial<WorkflowStep>) => {
       setDraft((current) => {
         const source = current ?? cloneSteps(baseSteps);
-        return source.map((step) => (step.status_key === statusKey ? { ...step, ...patch } : step));
+        return source.map((step) => {
+          if (step.status_key !== statusKey) return step;
+          const next = { ...step, ...patch };
+          if ("handler_type" in patch || "confirm_before_advance" in patch) {
+            next.manual_gate = deriveManualGate(next);
+          }
+          return next;
+        });
       });
       setSaveMessage(null);
     },
@@ -329,7 +336,6 @@ export function WorkflowView({ demo }: { demo: boolean }) {
   if (!activeWorkflow) return null;
   const readOnly = !activeWorkflow.editable;
   const yamlText = renderWorkflowYaml(activeWorkflow, steps);
-  const selectedConditions = selectedStep ? gateConditionsForStep(selectedStep) : [];
   const stepErrors = selectedStep
     ? validation.errors.filter((issue) => issue.status_key === selectedStep.status_key)
     : [];
@@ -496,7 +502,6 @@ export function WorkflowView({ demo }: { demo: boolean }) {
                 {steps.map((step, index) => {
                   const selected = step.status_key === selectedStep?.status_key;
                   const rowChanged = changed.has(step.status_key);
-                  const gateCount = gateConditionsForStep(step).length;
                   const manual = step.handler_type === "member";
                   return (
                     <tr
@@ -534,12 +539,6 @@ export function WorkflowView({ demo }: { demo: boolean }) {
                             </TonePill>
                           ) : null}
                         </div>
-                        <div className="mt-0.5 flex items-center gap-1 text-[10.5px] text-[#64748b]">
-                          <span className="rounded border border-[#e2e8f0] bg-[#f8fafc] px-1 font-mono text-[10px]">
-                            {COPY.gateLabel(index + 1)}
-                          </span>
-                          {step.name ? `${step.name}${COPY.gateSuffix}` : COPY.handlerNone}
-                        </div>
                       </td>
                       <td className="px-3 py-2.5">
                         <div className="flex flex-wrap items-center gap-1">
@@ -553,9 +552,10 @@ export function WorkflowView({ demo }: { demo: boolean }) {
                       <td className="px-3 py-2.5">
                         <HandlerCell step={step} />
                       </td>
-                      <td className="px-3 py-2.5 text-[12px] font-semibold text-[#0f172a]">
-                        {gateCount}
-                        <span className="ml-0.5 text-[10.5px] font-normal text-[#64748b]">{"项"}</span>
+                      <td className="px-3 py-2.5">
+                        <TonePill tone={step.manual_gate ? "amber" : "gray"} dot={false}>
+                          {step.manual_gate ? COPY.manualGateYes : COPY.manualGateNo}
+                        </TonePill>
                       </td>
                       <td className="px-3 py-2.5">
                         {step.back_status_key ? (
@@ -813,73 +813,7 @@ export function WorkflowView({ demo }: { demo: boolean }) {
                           />
                           {COPY.fieldSkippable}
                         </label>
-                        <label className="inline-flex items-center gap-1.5">
-                          <input
-                            type="checkbox"
-                            checked={selectedStep.manual_gate}
-                            disabled={!canEditFields}
-                            onChange={(event) =>
-                              updateStep(selectedStep.status_key, { manual_gate: event.target.checked })
-                            }
-                          />
-                          {COPY.fieldManualGate}
-                        </label>
                       </div>
-                    </div>
-                    <div className="rounded-lg border border-[#eef2f7] bg-[#fbfcfe] px-3 py-2.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[11.5px] font-semibold text-[#0f172a]">
-                          {COPY.fieldGateConditions}
-                        </span>
-                        <span className="text-[10.5px] text-[#64748b]">
-                          {COPY.fieldGateHint(selectedConditions.length)}
-                        </span>
-                      </div>
-                      {selectedConditions.length === 0 ? (
-                        <div className="mt-1.5 text-[11.5px] text-[#64748b]">{COPY.fieldNoEvidence}</div>
-                      ) : (
-                        <ul className="mt-1.5 space-y-1.5">
-                          {selectedConditions.map((condition) => (
-                            <li key={condition.id} className="flex items-start gap-1.5 text-[11.5px] text-[#334155]">
-                              <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-[#16a34a]" aria-hidden="true" />
-                              <span>
-                                <span className="font-semibold">{condition.label}</span>
-                                <span className="ml-1 font-mono text-[10.5px] text-[#64748b]">
-                                  {`${condition.id} · ${condition.detail}`}
-                                </span>
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                    <div>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[11px] font-semibold text-[#475569]">
-                          {COPY.fieldRequiredEvidence}
-                        </span>
-                        <span className="inline-flex items-center gap-1 text-[10.5px] text-[#94a3b8]">
-                          <Lock className="size-3" aria-hidden="true" />
-                          {COPY.fieldEvidenceReadonly}
-                        </span>
-                      </div>
-                      <div className="mt-1.5 flex flex-wrap gap-1.5">
-                        {selectedStep.evidence_required.length === 0 ? (
-                          <span className="text-[11.5px] text-[#64748b]">{COPY.fieldNoEvidence}</span>
-                        ) : (
-                          selectedStep.evidence_required.map((item) => (
-                            <TonePill key={item} tone={item === "review" ? "purple" : item === "gate" ? "amber" : "green"} dot={false}>
-                              {`${item} @v1`}
-                            </TonePill>
-                          ))
-                        )}
-                      </div>
-                      {selectedStep.evidence_format ? (
-                        <p className="mt-2 text-[11px] leading-4 text-[#64748b]">
-                          <span className="font-semibold text-[#475569]">{`${COPY.fieldEvidenceFormat}：`}</span>
-                          {selectedStep.evidence_format}
-                        </p>
-                      ) : null}
                     </div>
                   </>
                 ) : (
