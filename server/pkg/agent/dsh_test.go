@@ -165,6 +165,96 @@ printf '%s\n' '{"v":1,"type":"result","request_id":"task-stop","status":"`+tc.st
 	}
 }
 
+// VTX-340: a DSH turn that ends because the resumed conversation no longer
+// fits the context window must not pass as a completed empty result. Every
+// structured token the runtime can use for that condition — stop_reason, the
+// failed frame's error code, or status — becomes a failure whose text
+// taskfailure classifies as context_overflow, so the daemon retires the
+// saturated session instead of resuming it on the next trigger.
+func TestDshBackendContextOverflowTerminationsFail(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture")
+	}
+	for _, tc := range []struct {
+		name      string
+		status    string
+		extra     string
+		wantError string
+	}{
+		{"stop_reason context_length_exceeded", "completed", `,"stop_reason":"context_length_exceeded"`, "context_length_exceeded"},
+		{"stop_reason model_context_window_exceeded", "completed", `,"stop_reason":"model_context_window_exceeded"`, "model_context_window_exceeded"},
+		{"stop_reason prompt_too_long", "completed", `,"stop_reason":"prompt_too_long"`, "prompt_too_long"},
+		{"error code context_overflow", "failed", `,"error":{"code":"context_overflow","message":"request exceeds the model context"}`, "context_overflow"},
+		{"status context_overflow", "context_overflow", ``, "context_overflow"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bin := writeDshFixture(t, `
+printf '%s\n' '{"v":1,"type":"ready","runtime":"dsh","plugin_version":"test","capabilities":{}}'
+IFS= read -r command
+printf '%s\n' '{"v":1,"type":"session","request_id":"task-ctx","session_id":"session-ctx","resumed":true}'
+printf '%s\n' '{"v":1,"type":"result","request_id":"task-ctx","status":"`+tc.status+`","session_id":"session-ctx","output":"","resume_rejected":false`+tc.extra+`}'
+`)
+			b, err := New("dsh", Config{ExecutablePath: bin, TaskID: "task-ctx", Logger: slog.Default()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			session, err := b.Execute(context.Background(), "say done", ExecOptions{Cwd: t.TempDir(), ResumeSessionID: "session-ctx", Timeout: 5 * time.Second})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for range session.Messages {
+			}
+			result := <-session.Result
+			if result.Status != "failed" {
+				t.Fatalf("status = %q, want failed (result: %#v)", result.Status, result)
+			}
+			if !strings.Contains(result.Error, tc.wantError) {
+				t.Fatalf("error = %q, want it to name %q", result.Error, tc.wantError)
+			}
+			if got := taskfailure.Classify(result.Error); got != taskfailure.ReasonAgentContextOverflow {
+				t.Fatalf("Classify(%q) = %q, want %q", result.Error, got, taskfailure.ReasonAgentContextOverflow)
+			}
+			if result.SessionID != "session-ctx" {
+				t.Fatalf("session id = %q, want session-ctx", result.SessionID)
+			}
+		})
+	}
+}
+
+// The VTX-340 raw frame shape: a runtime that reports the resumed-turn
+// nothing as a clean completed result with no stop_reason. The adapter must
+// keep it as the backend reported it (the empty-output decision needs the task
+// message and tool counts, which only the daemon sees) and keep the session id
+// so the daemon can retire it.
+func TestDshBackendResumedEmptyCompletedKeepsSessionID(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture")
+	}
+	bin := writeDshFixture(t, `
+printf '%s\n' '{"v":1,"type":"ready","runtime":"dsh","plugin_version":"test","capabilities":{}}'
+IFS= read -r command
+printf '%s\n' '{"v":1,"type":"session","request_id":"task-empty","session_id":"session-saturated","resumed":true}'
+printf '%s\n' '{"v":1,"type":"result","request_id":"task-empty","status":"completed","session_id":"session-saturated","output":"","resume_rejected":false,"stop_reason":"end_turn"}'
+`)
+	b, err := New("dsh", Config{ExecutablePath: bin, TaskID: "task-empty", Logger: slog.Default()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := b.Execute(context.Background(), "continue", ExecOptions{Cwd: t.TempDir(), ResumeSessionID: "session-saturated", Timeout: 5 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range session.Messages {
+	}
+	result := <-session.Result
+	if result.Status != "completed" || result.Output != "" || result.Error != "" {
+		t.Fatalf("result = %#v, want completed with empty output and no error", result)
+	}
+	if result.SessionID != "session-saturated" {
+		t.Fatalf("session id = %q, want session-saturated", result.SessionID)
+	}
+}
+
 func TestDshBackendCancellationUsesProtocol(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell fixture")
