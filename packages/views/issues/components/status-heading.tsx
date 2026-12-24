@@ -12,12 +12,34 @@ import {
 import { useT } from "../../i18n";
 import { useStatusLabel } from "../utils/status-label";
 
+/**
+ * The semantic emphasis a board column puts on its heading. Only the three
+ * statuses that need attention get one; everything else is neutral so the
+ * board stays within two or three semantic colors at a time.
+ */
+export type StatusHeadingTone = "warning" | "success" | "destructive" | "neutral";
+
+const TONE_ICON_CLASS: Record<StatusHeadingTone, string> = {
+  warning: "text-status-in-progress",
+  success: "text-status-in-review",
+  destructive: "text-status-blocked",
+  neutral: "text-muted-foreground",
+};
+
 export function StatusHeading({
   status,
   count,
+  tone,
 }: {
   status: IssueStatus;
   count: number;
+  /**
+   * Board-only emphasis. When set, the heading icon takes this tone instead of
+   * the status's own color (so a "done" column can read neutral on the board
+   * without changing the global status mapping). Omitted in list and swimlane
+   * headings, which keep the status's own color.
+   */
+  tone?: StatusHeadingTone;
 }) {
   const { t } = useT("issues");
   const wsId = useWorkspaceId();
@@ -26,8 +48,15 @@ export function StatusHeading({
   const parked = isParked(status);
   return (
     <div className="flex items-center gap-2">
-      <span className="inline-flex items-center gap-1.5 text-caption font-medium">
-        <StatusIcon category={categoryOf(status)} color={colorOf(status)} icon={iconOf(status)} status={status} className="h-3 w-3" />
+      <span className="inline-flex items-center gap-1.5 text-body font-medium">
+        <StatusIcon
+          category={categoryOf(status)}
+          color={colorOf(status)}
+          icon={iconOf(status)}
+          status={status}
+          className={`h-3.5 w-3.5${tone ? ` ${TONE_ICON_CLASS[tone]}` : ""}`}
+          inheritColor={tone !== undefined}
+        />
         {labelOf(status)}
         {parked && (
           <Tooltip>

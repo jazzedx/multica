@@ -27,7 +27,8 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { useViewStoreApi } from "@multica/core/issues/stores/view-store-context";
 import { useViewBaseline } from "../surface/view-baseline-context";
-import { StatusHeading } from "./status-heading";
+import { isBuiltInIssueStatus } from "@multica/core/issue-statuses";
+import { StatusHeading, type StatusHeadingTone } from "./status-heading";
 import { DraggableBoardCard } from "./board-card";
 import type { ChildProgress } from "./list-row";
 import { useT } from "../../i18n";
@@ -81,6 +82,34 @@ const BOARD_VIRTUALIZE_THRESHOLD = 30;
 // `EmptyPlaceholder`/`Footer` throws (MUL-4474).
 const EMPTY_VIRTUOSO_COMPONENTS = {};
 
+// The board shows at most three semantic colors at a time. Only the statuses
+// that ask for attention carry one; backlog / todo / done (and every custom
+// status) read neutral, and the icon plus the name still tell them apart
+// without color. Returns undefined for custom statuses so their own color and
+// geometry survive on the heading icon.
+function boardStatusTone(status: IssueStatus | undefined): StatusHeadingTone | undefined {
+  if (!status || !isBuiltInIssueStatus(status)) return undefined;
+  switch (status) {
+    case "in_progress":
+      return "warning";
+    case "in_review":
+      return "success";
+    case "blocked":
+      return "destructive";
+    default:
+      return "neutral";
+  }
+}
+
+// Column-header tint (plan B): a 10% semantic wash over the heading strip only,
+// never the whole column. Neutral columns keep the plain column background.
+const STATUS_TONE_HEADER_CLASS: Record<StatusHeadingTone, string> = {
+  warning: "bg-status-in-progress/10",
+  success: "bg-status-in-review/10",
+  destructive: "bg-status-blocked/10",
+  neutral: "",
+};
+
 export interface BoardColumnGroup {
   id: string;
   title: string;
@@ -130,6 +159,7 @@ export const BoardColumn = memo(function BoardColumn({
   sortLabel?: string | null;
 }) {
   const status = group.status;
+  const tone = boardStatusTone(status);
   const wsId = useWorkspaceId();
   const { entryOf } = useIssueStatuses(wsId);
   const archived = !!status && !!entryOf(status)?.archived_at;
@@ -213,6 +243,7 @@ export const BoardColumn = memo(function BoardColumn({
   return (
     <div
       data-mc="board-column"
+      data-status-tone={tone ?? "neutral"}
       style={{ width: BOARD_COL_WIDTH }}
       className={`group/column relative flex shrink-0 flex-col rounded-board-column bg-board-column p-2 transition-shadow duration-150 motion-reduce:transition-none ${
         hint ? "ring-2 ring-brand/30" : ""
@@ -249,8 +280,11 @@ export const BoardColumn = memo(function BoardColumn({
           </motion.div>
         )}
       </AnimatePresence>
-      <div className="mb-2 flex items-center justify-between gap-2 px-1.5">
-        <BoardGroupHeading group={group} count={totalCount ?? issueIds.length} />
+      <div
+        data-slot="board-column-header"
+        className={`mb-2 flex items-center justify-between gap-2 rounded-md px-1.5 py-1 ${tone ? STATUS_TONE_HEADER_CLASS[tone] : ""}`}
+      >
+        <BoardGroupHeading group={group} count={totalCount ?? issueIds.length} tone={tone} />
 
         {/* Right: step handler + add + menu */}
         <div className="flex min-w-0 items-center gap-1">
@@ -491,12 +525,14 @@ function WorkflowStepHandlerBadge({ status }: { status: string }) {
 function BoardGroupHeading({
   group,
   count,
+  tone,
 }: {
   group: BoardColumnGroup;
   count: number;
+  tone?: StatusHeadingTone;
 }) {
   if (group.status) {
-    return <StatusHeading status={group.status} count={count} />;
+    return <StatusHeading status={group.status} count={count} tone={tone} />;
   }
 
   if (group.propertyId !== undefined) {
