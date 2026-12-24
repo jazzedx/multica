@@ -178,6 +178,18 @@ import { buildResearchOverview } from "./overview-model";
 import { ResearchOverview, type ResearchOverviewZoneOptions } from "./research-overview";
 import { ResearchZonePlaceholder } from "./research-placeholder";
 import { ResearchZoneRail } from "./research-zone-rail";
+import { KnowledgeDirectory } from "./knowledge-directory";
+import { KnowledgeIndex } from "./knowledge-index";
+import { KnowledgeLint } from "./knowledge-lint";
+import { KnowledgePage } from "./knowledge-page";
+import {
+  buildBacklinkIndex,
+  buildPageCatalog,
+  FLOW_STAGES,
+  KNOWLEDGE_SECONDARY_TYPES,
+  pageState,
+  type PageRef,
+} from "./knowledge-model";
 import {
   groupMaterialsBy,
   isMaterialParseReady,
@@ -192,7 +204,7 @@ import {
   supplementMaterialBody,
   type MaterialPipelineIo,
 } from "./evidence-pipeline";
-import { parseEvidenceParams, refFromCitation, resolveEvidenceRef, type EvidenceRef } from "./evidence-references";
+import { evidenceHref, parseEvidenceParams, parseEvidenceRef, refFromCitation, resolveEvidenceRef, type EvidenceRef } from "./evidence-references";
 import { EvidenceReferenceCard } from "./evidence-reference-card";
 import { MaterialParagraphs } from "./material-paragraphs";
 import {
@@ -296,6 +308,14 @@ function entryToDraft(entry: KnowledgeBaseEntry): KnowledgeEntryDraft {
     source: entry.source,
     relatedRequirements: [...entry.relatedRequirements],
     status: entry.status || "待确认",
+    secondaryType: entry.secondaryType,
+    flowStage: entry.flowStage,
+    keyPoints: [...(entry.keyPoints ?? [])],
+    details: entry.details,
+    evidenceRefs: [...(entry.evidenceRefs ?? [])],
+    owner: entry.owner,
+    updatedAt: entry.updatedAt,
+    changeLog: [...(entry.changeLog ?? [])],
   };
 }
 
@@ -520,7 +540,24 @@ function ErrorLine({ children }: { children: React.ReactNode }) {
   );
 }
 
-function EntryStatusBadge({ entry }: { entry: KnowledgeBaseEntry }) {
+function EntryStatusBadge({
+  entry,
+  change,
+}: {
+  entry: KnowledgeBaseEntry;
+  change?: EntryChangeInfo | null;
+}) {
+  if (pageState(entry, change) === "有冲突") {
+    return (
+      <Badge
+        variant="outline"
+        data-status-tone="conflict"
+        className="border-warning/60 bg-warning/15 text-foreground"
+      >
+        {RESEARCH_COPY.knowledge.pageState.conflict}
+      </Badge>
+    );
+  }
   const locked = isLockedEntry(entry);
   const deprecated = entry.status === "已废弃";
   const pending = !locked && !deprecated;
@@ -613,6 +650,22 @@ export function ResearchWorkbench({
   const [previewMaterialId, setPreviewMaterialId] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [editing, setEditing] = useState<{ category: KnowledgeBaseCategory; entry?: KnowledgeBaseEntry } | null>(null);
+  // Quality-panel jumps land keyboard focus on a concrete control: the evidence
+  // refs field of the editor, or the arbitration group of a conflicted page.
+  const [editorFocusField, setEditorFocusField] = useState<string | null>(null);
+  const [focusArbitrateTick, setFocusArbitrateTick] = useState(0);
+  useEffect(() => {
+    if (!editing || !editorFocusField) return;
+    const field = document.getElementById(editorFocusField);
+    if (!(field instanceof HTMLElement)) return;
+    field.focus();
+    setEditorFocusField(null);
+  }, [editing, editorFocusField]);
+  useEffect(() => {
+    if (focusArbitrateTick === 0) return;
+    const target = document.querySelector("[data-arbitrate-group] button");
+    if (target instanceof HTMLElement) target.focus();
+  }, [focusArbitrateTick]);
   const [notice, setNotice] = useState<string | null>(null);
   const [noticeSheetDoc, setNoticeSheetDoc] = useState<{
     notice: string;
@@ -1316,6 +1369,118 @@ export function ResearchWorkbench({
     }
   };
 
+  const [knowledgeView, setKnowledgeView] = useState<"pages" | "index" | "lint">("pages");
+  const knowledgePages = useMemo<PageRef[]>(
+    () => (catalog ? buildPageCatalog(catalog) : []),
+    [catalog],
+  );
+  const knowledgeBacklinks = useMemo(
+    () => buildBacklinkIndex(knowledgePages),
+    [knowledgePages],
+  );
+  const selectedKnowledgePage =
+    selectedEntryId && zone === "knowledge"
+      ? knowledgePages.find((page) => page.id === selectedEntryId) ?? null
+      : null;
+  const selectKnowledgePage = (entryId: string) => {
+    const page = knowledgePages.find((item) => item.id === entryId);
+    if (!page) return;
+    setZone("knowledge");
+    setKnowledgeView("pages");
+    setFocusMaterialId(null);
+    setFilter("all");
+    setNavQuery("");
+    setActiveDomain("all");
+    setSelectedEntryId(page.id);
+    setCollapsed((prev) => ({ ...prev, [page.categoryKey]: false }));
+    lastLocateRef.current = "||knowledge||";
+    if (navigation) {
+      navigation.push(
+        workbenchUrl(slug, "research", {
+          project: project.id,
+          req: selected?.id ?? null,
+          zone: "knowledge",
+          page: page.id,
+        }),
+      );
+    }
+  };
+  const switchKnowledgeView = (next: "pages" | "index" | "lint") => {
+    setZone("knowledge");
+    setKnowledgeView(next);
+    lastLocateRef.current = `||knowledge|${next === "pages" ? "" : next}`;
+    if (navigation) {
+      navigation.push(
+        workbenchUrl(slug, "research", {
+          project: project.id,
+          req: selected?.id ?? null,
+          zone: "knowledge",
+          page: next === "pages" ? selectedKnowledgePage?.id ?? null : null,
+          knowledgeView: next === "pages" ? null : next,
+        }),
+      );
+    }
+  };
+  const knowledgePageAction = async (
+    page: PageRef,
+    action: "confirm" | "unconfirm" | "deprecate",
+  ) => {
+    if (busy) return;
+    const category = catalog?.knowledge.find((item) => item.key === page.categoryKey);
+    if (!category) return;
+    setBusy(true);
+    try {
+      await writeEntryAction(
+        category,
+        page.id,
+        action,
+        `${action === "confirm" ? "确认知识页" : action === "unconfirm" ? "解除确认知识页" : "废弃知识页"} ${page.id}`,
+      );
+      setNotice(`${RESEARCH_COPY.knowledge[action === "confirm" ? "confirm" : action === "unconfirm" ? "unconfirm" : "deprecate"]} ${page.id}`);
+    } catch (error) {
+      setNotice(`${RESEARCH_COPY.knowledge.actionFailed}${errorText(error)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const knowledgePageParam = navigation?.searchParams.get("page")?.trim().toUpperCase() || "";
+  const knowledgeViewParam = navigation?.searchParams.get("knowledgeView")?.trim().toLowerCase() || "";
+  useEffect(() => {
+    if (knowledgeViewParam === "index" || knowledgeViewParam === "lint") {
+      setKnowledgeView(knowledgeViewParam);
+      setZone("knowledge");
+    } else {
+      setKnowledgeView("pages");
+    }
+  }, [knowledgeViewParam]);
+  useEffect(() => {
+    if (!catalog || !knowledgePageParam) return;
+    const page = buildPageCatalog(catalog).find((item) => item.id === knowledgePageParam);
+    if (!page) {
+      setNotice(RESEARCH_COPY.knowledge.missingPageCleared(knowledgePageParam));
+      if (navigation) {
+        navigation.push(
+          workbenchUrl(slug, "research", {
+            project: project.id,
+            req: selected?.id ?? null,
+            zone: "knowledge",
+            page: null,
+            knowledgeView:
+              knowledgeViewParam === "index" || knowledgeViewParam === "lint"
+                ? knowledgeViewParam
+                : null,
+          }),
+        );
+      }
+      return;
+    }
+    setZone("knowledge");
+    setKnowledgeView("pages");
+    setSelectedEntryId(page.id);
+    setCollapsed((prev) => ({ ...prev, [page.categoryKey]: false }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catalog, knowledgePageParam]);
+
   const entryParam = navigation?.searchParams.get("entry")?.trim() || "";
   const categoryParam = navigation?.searchParams.get("category")?.trim() || "";
   const zoneParam = navigation?.searchParams.get("zone")?.trim() || "";
@@ -1330,6 +1495,7 @@ export function ResearchWorkbench({
   const lastLocateRef = useRef<string | null>(null);
   useEffect(() => {
     if (!catalog) return;
+    if (knowledgePageParam) return;
     if (!entryParam && !categoryParam && !zoneParam && !filterParam) return;
     if (lastLocateRef.current === locateSignature) return;
     lastLocateRef.current = locateSignature;
@@ -1845,6 +2011,31 @@ export function ResearchWorkbench({
                 onAddMaterial={(trigger) => openDeliver("text", trigger)}
               />
             </div>
+          ) : zone === "knowledge" && knowledgeView !== "pages" ? (
+            <div className="grid min-h-0 min-w-0 grid-cols-1 content-start gap-3 overflow-y-auto pr-0.5">
+              {knowledgeView === "index" ? (
+                <KnowledgeIndex
+                  catalog={catalog!}
+                  changes={entryChanges}
+                  onSelectPage={selectKnowledgePage}
+                />
+              ) : (
+                <KnowledgeLint
+                  catalog={catalog!}
+                  changes={changesState ?? null}
+                  onSelectPage={selectKnowledgePage}
+                  onFocusEvidence={(entryId) => {
+                    const page = knowledgePages.find((item) => item.id === entryId);
+                    const category = catalog?.knowledge.find((item) => item.key === page?.categoryKey);
+                    if (page && category) {
+                      setEditing({ category, entry: page.entry });
+                      setEditorFocusField("research-entry-evidence-refs");
+                    }
+                  }}
+                  onFocusConflict={() => setFocusArbitrateTick((tick) => tick + 1)}
+                />
+              )}
+            </div>
           ) : (
             <StructuredCanvas
               wsId={wsId}
@@ -1903,6 +2094,91 @@ export function ResearchWorkbench({
               topActions={topActions(Boolean(catalog && catalog.materials.length > 0))}
               emptyZone={zone === "knowledge" ? "knowledge" : "materials"}
               focusAnchor={focusAnchor}
+              knowledgeHeader={
+                zone === "knowledge" ? (
+                  <div className="grid min-w-0 gap-2">
+                    <div
+                      role="group"
+                      aria-label={RESEARCH_COPY.knowledge.viewSwitchLabel}
+                      className="inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-lg bg-muted/60 p-0.5"
+                    >
+                      {(
+                        [
+                          ["pages", RESEARCH_COPY.knowledge.viewPages],
+                          ["index", RESEARCH_COPY.knowledge.viewIndex],
+                          ["lint", RESEARCH_COPY.knowledge.viewLint],
+                        ] as const
+                      ).map(([key, label]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          data-knowledge-view={key}
+                          aria-pressed={knowledgeView === key}
+                          onClick={() => switchKnowledgeView(key)}
+                          className={cn(
+                            "rounded-md px-2 py-1 text-caption transition-colors duration-150 motion-reduce:transition-none",
+                            knowledgeView === key
+                              ? "bg-background font-medium text-foreground shadow-[var(--surface-shadow)]"
+                              : "text-muted-foreground",
+                            focusRing(),
+                          )}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <KnowledgeDirectory
+                      catalog={catalog!}
+                      pages={knowledgePages}
+                      changes={entryChanges}
+                      selectedEntryId={selectedEntryId}
+                      onSelectPage={selectKnowledgePage}
+                    />
+                  </div>
+                ) : null
+              }
+              knowledgeDetail={
+                selectedKnowledgePage ? (
+                  <KnowledgePage
+                    catalog={catalog!}
+                    page={selectedKnowledgePage}
+                    pages={knowledgePages}
+                    backlinks={knowledgeBacklinks.get(selectedKnowledgePage.id) ?? []}
+                    change={entryChanges[selectedKnowledgePage.id] ?? null}
+                    aiSuggestions={pendingDrafts
+                      .filter(
+                        (draft) =>
+                          draft.id.toUpperCase() === selectedKnowledgePage.id.toUpperCase() ||
+                          draft.conflictWith?.trim().toUpperCase() === selectedKnowledgePage.id.toUpperCase(),
+                      )
+                      .map((draft) => ({ id: draft.id, title: draft.title, content: draft.content }))}
+                    busy={busy}
+                    onSelectPage={selectKnowledgePage}
+                    onCreateHint={(title) => setNotice(RESEARCH_COPY.knowledge.linksNotCreatedHint(title))}
+                    onOpenEvidence={(ref) => {
+                      if (navigation) navigation.push(evidenceHref(slug, project.id, ref));
+                    }}
+                    onConfirm={() => void knowledgePageAction(selectedKnowledgePage, "confirm")}
+                    onUnconfirm={() => void knowledgePageAction(selectedKnowledgePage, "unconfirm")}
+                    onDeprecate={() => void knowledgePageAction(selectedKnowledgePage, "deprecate")}
+                    onEdit={() => {
+                      const category = catalog?.knowledge.find((item) => item.key === selectedKnowledgePage.categoryKey);
+                      if (category) setEditing({ category, entry: selectedKnowledgePage.entry });
+                    }}
+                    onArbitrate={(decision, decisionCode) => {
+                      const category = catalog?.knowledge.find((item) => item.key === selectedKnowledgePage.categoryKey);
+                      const domain = RESEARCH_DOMAINS.find(
+                        (item) => item.key === domainForCategoryKey(selectedKnowledgePage.categoryKey),
+                      );
+                      if (!category || !domain) return;
+                      void arbitrate(
+                        { entry: selectedKnowledgePage.entry, category, domain },
+                        { decision, decisionCode },
+                      );
+                    }}
+                  />
+                ) : null
+              }
             />
           )}
 
@@ -2502,6 +2778,8 @@ function StructuredCanvas({
   topActions,
   emptyZone,
   focusAnchor,
+  knowledgeHeader,
+  knowledgeDetail,
 }: {
   wsId: string;
   catalog: ProjectKnowledgeBase;
@@ -2544,6 +2822,10 @@ function StructuredCanvas({
   topActions: React.ReactNode;
   /** Which zone owns the empty canvas: evidence keeps its cold-start card. */
   emptyZone: "materials" | "knowledge";
+  /** Knowledge-zone directory and view switch above the canvas. */
+  knowledgeHeader?: ReactNode;
+  /** Selected knowledge page detail. */
+  knowledgeDetail?: ReactNode;
 }) {
   const knowledgeTotal = catalog.knowledge.reduce(
     (total, category) => total + category.entries.length,
@@ -2604,6 +2886,7 @@ function StructuredCanvas({
 
   return (
     <section aria-label={RESEARCH_COPY.overviewTitle} className="flex min-h-0 w-full min-w-0 max-w-full flex-col gap-3 overflow-y-auto pr-0.5">
+      {knowledgeHeader}
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5">
         <nav aria-label={RESEARCH_COPY.overviewTitle} className="flex min-w-0 items-center gap-1 text-caption text-muted-foreground">
           <span className="shrink-0">{RESEARCH_COPY.canvasAll}</span>
@@ -2657,6 +2940,8 @@ function StructuredCanvas({
           </div>
         ) : null}
       </div>
+
+      {knowledgeDetail}
 
       {view === "cards" && focusMaterial ? (
         <MaterialDetail
@@ -3124,7 +3409,7 @@ function KnowledgeCard({
               {reviewLabel}
             </Badge>
           ) : null}
-          <EntryStatusBadge entry={entry} />
+          <EntryStatusBadge entry={entry} change={change} />
           {locked ? (
             <Button
               type="button"
@@ -7207,7 +7492,14 @@ function EntryEditor({
   const [source, setSource] = useState(entry?.source ?? "");
   const [related, setRelated] = useState(entry?.relatedRequirements.join("、") ?? "");
   const [status, setStatus] = useState(entry?.status || "待确认");
+  const [secondaryType, setSecondaryType] = useState(entry?.secondaryType ?? "");
+  const [flowStage, setFlowStage] = useState(entry?.flowStage ?? "");
+  const [keyPoints, setKeyPoints] = useState((entry?.keyPoints ?? []).join("\n"));
+  const [details, setDetails] = useState(entry?.details ?? "");
+  const [evidenceRefs, setEvidenceRefs] = useState((entry?.evidenceRefs ?? []).join("；"));
+  const [owner, setOwner] = useState(entry?.owner ?? "");
   const [error, setError] = useState<string | null>(null);
+  const secondaryTypeOptions = KNOWLEDGE_SECONDARY_TYPES[category.key] ?? [];
   const id = entry?.id ?? nextKnowledgeId(category.prefix, [
     ...allEntryIds,
     ...catalog.knowledge.flatMap((item) => item.entries.map((row) => row.id)),
@@ -7218,6 +7510,16 @@ function EntryEditor({
     if (!title.trim()) { setError(RESEARCH_COPY.entryTitleRequired); return; }
     if (!content.trim()) { setError(RESEARCH_COPY.entryContentRequired); return; }
     if (!source.trim()) { setError(RESEARCH_COPY.entrySourceRequired); return; }
+    const evidenceList = evidenceRefs
+      .split(/[；;,\n]/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+    const parsedEvidence = evidenceList.map((item) => parseEvidenceRef(item));
+    const invalidEvidence = evidenceList.filter((_, index) => parsedEvidence[index] === null);
+    if (invalidEvidence.length > 0) {
+      setError(RESEARCH_COPY.knowledge.evidenceInvalid(invalidEvidence.join("、")));
+      return;
+    }
     setError(null);
     onSave({
       id,
@@ -7233,6 +7535,19 @@ function EntryEditor({
       source: source.trim(),
       relatedRequirements: splitIdField(related),
       status,
+      secondaryType: secondaryType.trim(),
+      flowStage: category.key === "business_process" ? flowStage.trim().toUpperCase() : "",
+      keyPoints: keyPoints
+        .split(/[\n；;]/)
+        .map((item) => item.trim())
+        .filter(Boolean),
+      details: details.trim(),
+      evidenceRefs: parsedEvidence
+        .filter((ref): ref is NonNullable<typeof ref> => ref !== null)
+        .map((ref) => `${ref.materialId}#${ref.anchor}`),
+      owner: owner.trim(),
+      updatedAt: entry?.updatedAt,
+      changeLog: entry?.changeLog,
     });
   };
 
@@ -7257,6 +7572,66 @@ function EntryEditor({
         </Field>
         <Field id="research-entry-content" label={RESEARCH_COPY.entryContentLabel}>
           <textarea id="research-entry-content" value={content} onChange={(event) => setContent(event.target.value)} rows={4} className={inputClass} />
+        </Field>
+        <div className="grid gap-3 sm:grid-cols-3">
+          {secondaryTypeOptions.length > 0 ? (
+            <Field id="research-entry-secondary-type" label={RESEARCH_COPY.knowledge.secondaryTypeLabel}>
+              <select
+                id="research-entry-secondary-type"
+                value={secondaryType}
+                onChange={(event) => setSecondaryType(event.target.value)}
+                className={inputClass}
+              >
+                <option value="">—</option>
+                {secondaryTypeOptions.map((value) => <option key={value} value={value}>{value}</option>)}
+              </select>
+            </Field>
+          ) : null}
+          {category.key === "business_process" ? (
+            <Field id="research-entry-flow-stage" label={RESEARCH_COPY.knowledge.flowStageLabel}>
+              <select
+                id="research-entry-flow-stage"
+                value={flowStage}
+                onChange={(event) => setFlowStage(event.target.value)}
+                className={inputClass}
+              >
+                <option value="">—</option>
+                {FLOW_STAGES.map((value) => <option key={value} value={value}>{value}</option>)}
+              </select>
+            </Field>
+          ) : null}
+          <Field id="research-entry-owner" label={RESEARCH_COPY.knowledge.ownerLabel}>
+            <input id="research-entry-owner" value={owner} onChange={(event) => setOwner(event.target.value)} className={inputClass} />
+          </Field>
+        </div>
+        <Field id="research-entry-key-points" label={RESEARCH_COPY.knowledge.keyPointsLabel}>
+          <textarea
+            id="research-entry-key-points"
+            value={keyPoints}
+            onChange={(event) => setKeyPoints(event.target.value)}
+            rows={2}
+            className={inputClass}
+            placeholder="每行一条要点"
+          />
+        </Field>
+        <Field id="research-entry-details" label={RESEARCH_COPY.knowledge.detailsLabel}>
+          <textarea
+            id="research-entry-details"
+            value={details}
+            onChange={(event) => setDetails(event.target.value)}
+            rows={4}
+            className={inputClass}
+            placeholder="可按 [[知识页标题]] 引用其他知识页"
+          />
+        </Field>
+        <Field id="research-entry-evidence-refs" label={RESEARCH_COPY.knowledge.evidenceTitle}>
+          <input
+            id="research-entry-evidence-refs"
+            value={evidenceRefs}
+            onChange={(event) => setEvidenceRefs(event.target.value)}
+            className={inputClass}
+            placeholder="MAT-001#p-09；MAT-002#p-03"
+          />
         </Field>
         {category.key === "business_rule" || category.key === "open_question" ? (
           <div className="grid gap-3 sm:grid-cols-3">
