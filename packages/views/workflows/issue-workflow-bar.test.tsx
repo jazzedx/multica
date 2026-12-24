@@ -94,6 +94,7 @@ describe("buildWorkflowBarModel", () => {
     const done = buildWorkflowBarModel(["todo", "in_progress", "done"].map(step), "done", [], categoryOf, Date.parse(NOW));
     expect(done!.done).toBe(3);
     expect(done!.percent).toBe(100);
+    expect(done!.steps.filter((s) => s.isCurrent).map((s) => s.statusKey)).toEqual(["done"]);
     expect(buildWorkflowBarModel(["todo", "in_progress", "done"].map(step), "blocked", [], categoryOf, Date.parse(NOW))).toBeNull();
   });
 
