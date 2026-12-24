@@ -14,6 +14,8 @@ const flowStepClass =
 export interface ResearchOverviewZoneOptions {
   /** Pre-set the knowledge canvas filter (pending review / conflicts). */
   filter?: "pending" | "conflict";
+  /** Open a knowledge-area view (`review` = the AI review queue). */
+  knowledgeView?: "review";
   /** Pre-set the materials parse-state filter (e.g. "failed"). */
   materialStatus?: "all" | "failed" | "parsing" | "importing" | "ready";
   /** Focus one material (`MAT-NNN`) in the materials list. */
@@ -148,12 +150,12 @@ export function ResearchOverview({
         <button
           type="button"
           data-overview-stat="pending"
-          onClick={() => onSelectZone("knowledge", { filter: "pending" })}
+          onClick={() => onSelectZone("knowledge", { knowledgeView: "review" })}
           className={cn(statCardClass, focusRing)}
         >
           <span className="text-caption text-muted-foreground">{copy.pendingTitle}</span>
           <span className="text-title-sm font-semibold tabular-nums text-foreground">
-            {model.pendingCount}
+            {model.pendingReviewCount}
           </span>
           <span className="text-caption text-muted-foreground">{copy.pendingHint}</span>
         </button>

@@ -56,6 +56,7 @@ export function KnowledgePage({
   onDeprecate,
   onEdit,
   onArbitrate,
+  onGoReview,
 }: {
   catalog: ProjectKnowledgeBase;
   page: PageRef;
@@ -72,6 +73,7 @@ export function KnowledgePage({
   onDeprecate: () => void;
   onEdit: () => void;
   onArbitrate?: (decision: string, decisionCode?: "adopt_new" | "keep_existing") => void;
+  onGoReview?: () => void;
 }) {
   const entry: KnowledgeBaseEntry = page.entry;
   const state = pageState(entry, change);
@@ -274,13 +276,21 @@ export function KnowledgePage({
         ) : (
           <ul className="grid gap-1 text-caption">
             {suggestions.map((draft) => (
-              <li key={draft.id} className="min-w-0 break-words">
-                <span className="font-medium text-foreground">{draft.title || draft.id}</span>
-                {draft.content ? <span className="text-muted-foreground">{`：${draft.content}`}</span> : null}
+              <li key={draft.id} className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+                <span className="min-w-0 break-words font-medium text-foreground">{draft.title || draft.id}</span>
+                {draft.content ? (
+                  <span className="min-w-0 break-words text-muted-foreground">{`：${draft.content}`}</span>
+                ) : null}
+                <span className="shrink-0 font-mono text-micro text-muted-foreground">{draft.id}</span>
               </li>
             ))}
           </ul>
         )}
+        {suggestions.length > 0 && onGoReview ? (
+          <Button type="button" size="xs" variant="outline" onClick={onGoReview} data-knowledge-go-review>
+            {RESEARCH_COPY.review.goReview}
+          </Button>
+        ) : null}
       </section>
 
       <footer className="flex flex-wrap items-center gap-1.5" aria-label={RESEARCH_COPY.knowledge.actionsLabel}>
