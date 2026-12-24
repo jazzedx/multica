@@ -430,13 +430,49 @@ func handleDshFrame(frame dshFrame, requestID string, ch chan<- Message, state *
 		if frame.Error != nil {
 			errorText = strings.TrimSpace(frame.Error.Code + ": " + frame.Error.Message)
 		}
+		status := frame.Status
+		// A completed frame whose stop_reason says the turn was cut off must
+		// not pass as delivered work. DSH can finish a turn at the model's
+		// output cap with an empty or partial output while still reporting
+		// status=completed; the daemon's "completed with empty output is
+		// valid" path would then publish nothing as success.
+		if status == "completed" {
+			if msg := dshStopReasonFailure(frame.StopReason); msg != "" {
+				status = "failed"
+				if errorText == "" {
+					errorText = msg
+				} else {
+					errorText += "; " + msg
+				}
+			}
+		}
 		state.result = &Result{
-			Status: frame.Status, Output: frame.Output, Error: errorText,
+			Status: status, Output: frame.Output, Error: errorText,
 			SessionID: frame.SessionID, Usage: state.usage, ResumeRejected: frame.ResumeRejected,
 		}
 		if state.result.SessionID == "" {
 			state.result.SessionID = state.sessionID
 		}
+	}
+}
+
+// dshStopReasonFailure returns the run error for a DSH stop_reason that means
+// the turn ended without finishing the requested work, or "" when the turn
+// completed normally.
+//
+// None of the messages may contain both "token" and "limit": taskfailure
+// classifies that pair as a context overflow, and a capped turn says nothing
+// about the conversation outgrowing the context window.
+func dshStopReasonFailure(stopReason string) string {
+	switch reason := strings.ToLower(strings.TrimSpace(stopReason)); reason {
+	case "max_tokens", "length", "max_output_tokens":
+		return "dsh stopped: the model hit its output length limit"
+	case "max_turn_requests":
+		return "dsh stopped: the turn reached its maximum number of model requests"
+	case "refusal":
+		return "dsh stopped: the provider refused the request"
+	default:
+		return ""
 	}
 }
 

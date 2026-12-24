@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/multica-ai/multica/server/pkg/taskfailure"
 )
 
 func TestParseDshModelID(t *testing.T) {
@@ -96,6 +98,70 @@ printf '%s\n' '{"v":1,"type":"result","request_id":"task-1","status":"completed"
 	}
 	if len(messages) != 5 || messages[0].SessionID != "session-1" || messages[2].Tool != "bash" {
 		t.Fatalf("bad messages: %#v", messages)
+	}
+}
+
+func TestDshBackendFailsTruncatedCompletedResult(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture")
+	}
+	const wantErr = "dsh stopped: the model hit its output length limit"
+	for _, tc := range []struct {
+		name       string
+		status     string
+		stopReason string
+		output     string
+		wantStatus string
+		wantError  string
+	}{
+		{"max_tokens empty output", "completed", "max_tokens", "", "failed", wantErr},
+		{"length partial output", "completed", "length", "partial answer", "failed", wantErr},
+		{"max_output_tokens empty output", "completed", "max_output_tokens", "", "failed", wantErr},
+		{"end_turn keeps completed", "completed", "end_turn", "done", "completed", ""},
+		{"missing stop_reason keeps completed", "completed", "", "done", "completed", ""},
+		{"already failed keeps its error", "failed", "max_tokens", "", "failed", "turn failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			errorField := ""
+			if tc.status == "failed" {
+				errorField = `,"error":{"code":"turn_failed","message":"turn failed"}`
+			}
+			stopField := ""
+			if tc.stopReason != "" {
+				stopField = `,"stop_reason":"` + tc.stopReason + `"`
+			}
+			bin := writeDshFixture(t, `
+printf '%s\n' '{"v":1,"type":"ready","runtime":"dsh","plugin_version":"test","capabilities":{}}'
+IFS= read -r command
+printf '%s\n' '{"v":1,"type":"session","request_id":"task-stop","session_id":"session-stop","resumed":false}'
+printf '%s\n' '{"v":1,"type":"result","request_id":"task-stop","status":"`+tc.status+`","session_id":"session-stop","output":"`+tc.output+`","resume_rejected":false`+stopField+errorField+`}'
+`)
+			b, err := New("dsh", Config{ExecutablePath: bin, TaskID: "task-stop", Logger: slog.Default()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			session, err := b.Execute(context.Background(), "say done", ExecOptions{Cwd: t.TempDir(), Timeout: 5 * time.Second})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for range session.Messages {
+			}
+			result := <-session.Result
+			if result.Status != tc.wantStatus {
+				t.Fatalf("status = %q, want %q (result: %#v)", result.Status, tc.wantStatus, result)
+			}
+			if tc.wantError != "" && !strings.Contains(result.Error, tc.wantError) {
+				t.Fatalf("error = %q, want it to contain %q", result.Error, tc.wantError)
+			}
+			if result.SessionID != "session-stop" {
+				t.Fatalf("session id = %q, want session-stop", result.SessionID)
+			}
+			if tc.wantStatus == "failed" && tc.stopReason != "" {
+				if reason := taskfailure.Classify(result.Error); reason == taskfailure.ReasonAgentContextOverflow {
+					t.Fatalf("truncation error must not classify as context overflow: %q", result.Error)
+				}
+			}
+		})
 	}
 }
 
