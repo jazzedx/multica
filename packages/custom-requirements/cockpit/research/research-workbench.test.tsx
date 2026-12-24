@@ -6987,4 +6987,27 @@ describe("ResearchWorkbench review queue wiring (slice B/C)", () => {
     expect(document.querySelector('[data-review-card="CP-001"]')).toBeNull();
     expect(document.querySelector("[data-review-empty]")).toBeTruthy();
   });
+  it("keeps the proposal pending and asks for a refresh when accepting hits a revision conflict", async () => {
+    mocks.search = "?project=p1&zone=knowledge&knowledgeView=review";
+    seedReviewStore([reviewCandidateFixture()], [updateProposal()]);
+    const baseRequest = mocks.request.getMockImplementation()!;
+    mocks.request.mockImplementation(async (path: string, init?: { method?: string; body?: string }) => {
+      if (path === "/api/workbench/knowledge-entries") {
+        throw Object.assign(new Error("revision mismatch"), { status: 409 });
+      }
+      return baseRequest(path, init);
+    });
+    renderWorkbench();
+    await waitForCatalog();
+    const card = await reviewCard("CP-001");
+    fireEvent.click(card.querySelector('[data-review-action="accept"]') as HTMLElement);
+    expect(
+      await screen.findByText(`${RESEARCH_COPY.review.writeFailed}${RESEARCH_COPY.review.refreshRetry}`),
+    ).toBeTruthy();
+    expect(document.querySelector('[data-review-card="CP-001"]')).toBeTruthy();
+    const stored = storedReview()!;
+    expect(stored.records).toHaveLength(0);
+    expect(stored.proposals[0]).toMatchObject({ id: "CP-001", status: "待审核" });
+  });
+
 });

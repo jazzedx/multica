@@ -1657,7 +1657,11 @@ export function ResearchWorkbench({
       );
       knowledgeBase.refresh();
     } catch (error) {
-      setNotice(`${RESEARCH_COPY.review.writeFailed}${errorText(error)}`);
+      const conflict = isRevisionConflict(error);
+      setNotice(
+        `${RESEARCH_COPY.review.writeFailed}${conflict ? RESEARCH_COPY.review.refreshRetry : errorText(error)}`,
+      );
+      if (conflict) knowledgeBase.refresh();
     } finally {
       setBusy(false);
     }
@@ -1716,7 +1720,11 @@ export function ResearchWorkbench({
       setNotice(RESEARCH_COPY.review.toastMarkedConflict(entry.id));
       knowledgeBase.refresh();
     } catch (error) {
-      setNotice(`${RESEARCH_COPY.review.writeFailed}${errorText(error)}`);
+      const conflict = isRevisionConflict(error);
+      setNotice(
+        `${RESEARCH_COPY.review.writeFailed}${conflict ? RESEARCH_COPY.review.refreshRetry : errorText(error)}`,
+      );
+      if (conflict) knowledgeBase.refresh();
     } finally {
       setBusy(false);
     }
@@ -1819,7 +1827,11 @@ export function ResearchWorkbench({
       );
       knowledgeBase.refresh();
     } catch (error) {
-      setNotice(`${RESEARCH_COPY.review.arbitrateFailed}${errorText(error)}`);
+      const conflict = isRevisionConflict(error);
+      setNotice(
+        `${RESEARCH_COPY.review.arbitrateFailed}${conflict ? RESEARCH_COPY.review.refreshRetry : errorText(error)}`,
+      );
+      if (conflict) knowledgeBase.refresh();
     } finally {
       setBusy(false);
     }
