@@ -164,7 +164,9 @@ export function IssueWorkflowBar({
     const strip = stripRef.current;
     const active = strip?.querySelector<HTMLElement>('[aria-current="step"]');
     if (!strip || !active) return;
-    const centered = active.offsetLeft - (strip.clientWidth - active.clientWidth) / 2;
+    const stripRect = strip.getBoundingClientRect();
+    const activeRect = active.getBoundingClientRect();
+    const centered = strip.scrollLeft + (activeRect.left - stripRect.left) - (stripRect.width - activeRect.width) / 2;
     strip.scrollLeft = Math.max(0, centered);
   }, [open, currentStatus]);
 
@@ -225,7 +227,7 @@ export function IssueWorkflowBar({
             ref={stripRef}
             data-testid="issue-workflow-bar-steps"
             aria-label={t(($) => $.workflows.bar.label)}
-            className="flex items-stretch gap-1 overflow-x-auto pb-1"
+            className="relative flex items-stretch gap-1 overflow-x-auto pb-1"
           >
             {model.steps.map((step) => {
               const current = step.state === "current";
