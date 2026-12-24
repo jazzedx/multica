@@ -94,6 +94,7 @@ function renderList({
   unread = [],
   wakeups = [],
   pinned = [],
+  activeIssueId = "issue-2",
   onCollapse = vi.fn(),
 }: {
   total?: number;
@@ -103,6 +104,8 @@ function renderList({
   wakeups?: Partial<IssueWakeupSummaryRow>[];
   /** Issue ids the project order returns pinned. */
   pinned?: string[];
+  /** The issue the page has open; lights its row. */
+  activeIssueId?: string | null;
   onCollapse?: () => void;
 } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
@@ -115,7 +118,7 @@ function renderList({
   qc.setQueryData(agentTaskSnapshotOptions("ws-1").queryKey, tasks as AgentTask[]);
   qc.setQueryData(issueUnreadOptions("ws-1").queryKey, unread);
   qc.setQueryData(workspaceWakeupSummariesOptions("ws-1").queryKey, wakeups as IssueWakeupSummaryRow[]);
-  renderWithI18n(
+  const view = renderWithI18n(
     <QueryClientProvider client={qc}>
       <IssueContextMenuProvider variant="sidebar">
         <SidebarIssueList
@@ -123,13 +126,13 @@ function renderList({
           wsId="ws-1"
           source={SOURCE}
           params={params}
-          activeIssueId="issue-2"
+          activeIssueId={activeIssueId}
           onCollapse={onCollapse}
         />
       </IssueContextMenuProvider>
     </QueryClientProvider>,
   );
-  return { onCollapse };
+  return { onCollapse, unmount: view.unmount };
 }
 
 const rows = () => screen.getAllByRole("link");
@@ -156,7 +159,7 @@ describe("SidebarIssueList", () => {
   it("marks an unread row with a bold title, a blue dot and a New tag", () => {
     const past = new Date(Date.now() - 60 * 1000).toISOString();
     renderList({
-      total: 2,
+      total: 3,
       unread: [
         { issue_id: "issue-1", outcome: "completed", agent_id: "a1", task_id: "t1", created_at: past, comment_id: null },
       ],
@@ -165,7 +168,8 @@ describe("SidebarIssueList", () => {
     expect(unreadRow.querySelector("[data-unread-tag]")).toHaveTextContent("New");
     expect(unreadRow.querySelector(".bg-brand")).not.toBeNull();
     expect(unreadRow.querySelector("span.font-medium")).not.toBeNull();
-    const readRow = screen.getByRole("link", { name: "Issue 2" });
+    // Issue 2 is the open row here (see renderList); check a read row that is not open.
+    const readRow = screen.getByRole("link", { name: "Issue 3" });
     expect(readRow.querySelector("[data-unread-tag]")).toBeNull();
     expect(readRow.querySelector("span.font-medium")).toBeNull();
   });
@@ -377,30 +381,27 @@ describe("SidebarIssueList project pin", () => {
   });
 });
 
-describe("TreeRow active label emphasis", () => {
-  const labelSpan = (label: string) => screen.getByRole("link", { name: label }).querySelector("span.truncate")!;
+describe("SidebarIssueRow active title emphasis", () => {
+  const titleSpan = (label: string) => screen.getByRole("link", { name: label }).querySelector("span.truncate")!;
 
-  it("keeps the label at normal weight while active unless the row opts in", () => {
-    renderWithI18n(<TreeRow href="/acme/projects/p1" label="Desktop" icon={<span />} active />);
-    expect(labelSpan("Desktop")).not.toHaveClass("font-semibold");
-    expect(screen.getByRole("link", { name: "Desktop" }).parentElement).not.toHaveClass("font-semibold");
+  it("bolds the title of the open issue and leaves the other rows at normal weight", () => {
+    renderList({ total: 3 });
+    // Issue 2 is the open issue in renderList.
+    expect(screen.getByRole("link", { name: "Issue 2" })).toHaveAttribute("aria-current", "page");
+    expect(titleSpan("Issue 2")).toHaveClass("font-medium");
+    expect(titleSpan("Issue 1")).not.toHaveClass("font-medium");
+    expect(titleSpan("Issue 3")).not.toHaveClass("font-medium");
+    // Only the title text carries the weight: the row and its icon stay as they are.
+    const link = screen.getByRole("link", { name: "Issue 2" });
+    expect(link).not.toHaveClass("font-medium");
+    expect(link.parentElement).not.toHaveClass("font-medium");
   });
 
-  it("bolds only the label while active when the row opts in", () => {
-    renderWithI18n(
-      <TreeRow href="/acme/projects/p1" label="Desktop" icon={<span data-testid="row-icon" />} active emphasizeActiveLabel />,
-    );
-    expect(labelSpan("Desktop")).toHaveClass("font-semibold");
-    const row = screen.getByRole("link", { name: "Desktop" }).parentElement!;
-    expect(row).not.toHaveClass("font-semibold");
-    expect(screen.getByTestId("row-icon").parentElement).not.toHaveClass("font-semibold");
-  });
-
-  it("does not bold the label of an opted-in row that is not active", () => {
-    renderWithI18n(
-      <TreeRow href="/acme/projects/p1" label="Desktop" icon={<span />} active={false} emphasizeActiveLabel />,
-    );
-    expect(labelSpan("Desktop")).not.toHaveClass("font-semibold");
+  it("bolds whichever issue is open, and only that one", () => {
+    renderList({ total: 3, activeIssueId: "issue-1" });
+    expect(titleSpan("Issue 1")).toHaveClass("font-medium");
+    expect(titleSpan("Issue 2")).not.toHaveClass("font-medium");
+    expect(titleSpan("Issue 3")).not.toHaveClass("font-medium");
   });
 
   it("leaves the shared selected-row style free of any font weight", () => {

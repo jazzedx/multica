@@ -1110,6 +1110,7 @@ const InboxRow = memo(function InboxRow({
       className={cn(
         "min-w-0 flex-1 truncate",
         SIDEBAR_SHIMMER_CLASS,
+        active && "font-medium",
         unread && "font-medium",
         unread && !running && "text-foreground",
         kept && !running && "text-muted-foreground",
@@ -1503,7 +1504,7 @@ function SnoozedSectionRow({
           aria-current={active ? "page" : undefined}
           className={cn(ISSUE_ROW_LINK_CLASS, "gap-2.5 group-focus-within/inbox:pr-5 group-hover/inbox:pr-5")}
         >
-          <ShimmerText active={running} className={cn("min-w-0 flex-1 truncate", SIDEBAR_SHIMMER_CLASS)}>
+          <ShimmerText active={running} className={cn("min-w-0 flex-1 truncate", SIDEBAR_SHIMMER_CLASS, active && "font-medium")}>
             {title}
           </ShimmerText>
           <span className="flex shrink-0 items-center gap-1.5 group-hover/inbox:invisible group-focus-within/inbox:invisible">
@@ -1708,6 +1709,7 @@ function ArchivedSectionRow({
             className={cn(
               "min-w-0 flex-1 truncate",
               SIDEBAR_SHIMMER_CLASS,
+              active && "font-medium",
               !running && "text-muted-foreground",
             )}
           >
