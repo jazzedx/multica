@@ -35,4 +35,38 @@ describe("LabelChip", () => {
     expect(dark.style.color).toBe("");
     expect(dark.className).toContain("text-(--label-foreground)");
   });
+
+  it("defaults to the label's own color tone", () => {
+    const el = chip(renderWithI18n(<LabelChip label={label("#8b5cf6")} />).container);
+
+    expect(el).toHaveAttribute("data-tone", "color");
+    expect(el.getAttribute("data-color")).toBe("#8b5cf6");
+  });
+
+  it("drops the label palette for the neutral tone (board cards)", () => {
+    const el = chip(
+      renderWithI18n(<LabelChip label={label("#8b5cf6")} tone="neutral" />).container,
+    );
+
+    expect(el).toHaveAttribute("data-tone", "neutral");
+    expect(el.getAttribute("data-color")).toBeNull();
+    expect(el.getAttribute("data-palette")).toBeNull();
+    expect(el.style.getPropertyValue("--label-color")).toBe("");
+    expect(el.className).toContain("bg-muted");
+    expect(el.className).toContain("text-muted-foreground");
+    expect(el.className).not.toContain("bg-(--label-color)");
+  });
+
+  it.each([
+    ["destructive", "bg-destructive-soft", "text-destructive"],
+    ["warning", "bg-warning-soft", "text-warning"],
+  ] as const)("paints the %s tone with its soft semantic fill", (tone, bg, text) => {
+    const el = chip(
+      renderWithI18n(<LabelChip label={label("#8b5cf6")} tone={tone} />).container,
+    );
+
+    expect(el).toHaveAttribute("data-tone", tone);
+    expect(el.className).toContain(bg);
+    expect(el.className).toContain(text);
+  });
 });
