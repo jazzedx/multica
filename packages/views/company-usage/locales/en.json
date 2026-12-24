@@ -71,7 +71,10 @@
     "filter_column": "Filter {{column}}",
     "filter_placeholder": "Filter…",
     "clear_filters": "Clear filters",
-    "filtered_empty": "No workspace matches the filters."
+    "filtered_empty": "No workspace matches the filters.",
+    "filters_active": "{{count}} active",
+    "remove_filter": "Remove {{column}} filter",
+    "clear_filter": "Clear"
   },
   "no_rate": "—",
   "agents": {
@@ -215,7 +218,6 @@
   "sidebar_home_label": "Home",
   "sidebar_home": "Dashboard",
   "sidebar_workspace_select": "Switch workspace",
-  "breadcrumb": "Breadcrumb",
   "workspace_detail": {
     "period": "Last {{days}} days · {{timezone}}",
     "overview": "Project overview",
@@ -231,6 +233,13 @@
   "sections": {
     "cards": "Summary cards",
     "visuals": "Visualizations",
-    "details": "Detail table"
+    "details": "Detail table",
+    "groups": {
+      "activity": "Member activity",
+      "agents": "Agent usage",
+      "tasks": "Task usage",
+      "models": "Model usage",
+      "code": "Code activity"
+    }
   }
 }

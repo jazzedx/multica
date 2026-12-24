@@ -384,17 +384,27 @@ it("sorts the detail table by members descending by default and supports sorting
   expect(rowSlugs()).toEqual(["harness", "factory", "vertex-ai"]);
   expect(membersButton.closest("th")).toHaveAttribute("aria-sort", "ascending");
 
-  // Filtering a column narrows the rows and drops empty company groups.
-  await userEvent.type(
-    screen.getByLabelText(en.table.filter_column.replace("{{column}}", en.table.workspace)),
-    "Harness",
+  // The workspace header opens a filter popover; filtering narrows the rows and
+  // drops empty company groups, and an active filter shows as a chip above the table.
+  const filterLabel = en.table.filter_column.replace("{{column}}", en.table.workspace);
+  await userEvent.click(screen.getByRole("button", { name: filterLabel }));
+  await userEvent.type(screen.getByRole("textbox", { name: filterLabel }), "Harness");
+  expect(rowSlugs()).toEqual(["harness"]);
+  expect(document.querySelector('[data-filter-chip="workspace"]')?.textContent).toContain("Harness");
+  // Removing the chip clears that column's filter.
+  await userEvent.click(
+    screen.getByRole("button", { name: en.table.remove_filter.replace("{{column}}", en.table.workspace) }),
   );
+  expect(rowSlugs()).toEqual(["harness", "factory", "vertex-ai"]);
+  // The clear-all control follows the same path.
+  await userEvent.click(screen.getByRole("button", { name: filterLabel }));
+  await userEvent.type(screen.getByRole("textbox", { name: filterLabel }), "Harness");
   expect(rowSlugs()).toEqual(["harness"]);
   await userEvent.click(screen.getByRole("button", { name: en.table.clear_filters }));
   expect(rowSlugs()).toEqual(["harness", "factory", "vertex-ai"]);
 });
 
-it("opens a workspace detail from the sidebar with a breadcrumb back to the dashboard", async () => {
+it("opens a workspace detail from the sidebar and returns home from the sidebar", async () => {
   answer({ available: true });
   renderWithI18n(withQueries(<CompanyUsagePage />));
   await screen.findByRole("heading", { level: 2, name: en.trend.title });
@@ -422,9 +432,9 @@ it("opens a workspace detail from the sidebar with a breadcrumb back to the dash
   expect(within(memberTable).getByText("Alice")).toBeVisible();
   expect(within(memberTable).getByText(en.models_module.unattributed)).toBeVisible();
 
-  const breadcrumb = detail.querySelector<HTMLElement>("[data-breadcrumb]")!;
-  expect(within(breadcrumb).getByText("Vertex-AI")).toBeVisible();
-  await userEvent.click(within(breadcrumb).getByRole("button", { name: en.title }));
+  // No breadcrumb: the Dashboard entry in the left navigation is the way home.
+  expect(detail.querySelector("[data-breadcrumb]")).toBeNull();
+  await userEvent.click(within(sidebar).getByRole("button", { name: en.sidebar_home }));
   expect(document.querySelector("[data-workspace-detail]")).toBeNull();
   expect(await screen.findByRole("heading", { level: 2, name: en.trend.title })).toBeInTheDocument();
 });

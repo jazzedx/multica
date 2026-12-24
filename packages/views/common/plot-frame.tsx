@@ -15,7 +15,7 @@ import { Button } from "@multica/ui/components/ui/button";
 import { useT } from "../i18n";
 import { cn } from "@multica/ui/lib/utils";
 
-type PlotId = "overview" | "agents" | "squads" | "tasks" | "usage" | "workload" | "trend" | "missions";
+type PlotId = "overview" | "agents" | "squads" | "tasks" | "usage" | "workload" | "trend" | "missions" | "company";
 
 const ExitPlot = createContext<(() => Promise<void>) | null>(null);
 

@@ -1,7 +1,9 @@
 "use client";
 
-import { Fragment, useMemo, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown } from "@multica/ui/icons";
+import { Fragment, useId, useMemo, useState, type ReactNode } from "react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Filter, FilterX, X } from "@multica/ui/icons";
+import { Input } from "@multica/ui/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@multica/ui/components/ui/popover";
 import type { CompanyUsageWorkspace } from "@multica/core/company-usage";
 import { cn } from "@multica/ui/lib/utils";
 import { useLocale } from "../i18n";
@@ -52,7 +54,7 @@ function compareValues(a: SortValue, b: SortValue, direction: SortDirection): nu
 
 /**
  * The merged per-workspace detail table. Every column header sorts (another
- * click reverses the order) and carries a filter input; rows stay grouped by
+ * click reverses the order) and carries a filter popover; rows stay grouped by
  * company and start sorted by member count, largest first.
  */
 export function CompanyWorkspaceTable({
@@ -226,13 +228,21 @@ export function CompanyWorkspaceTable({
         : { key, direction: kind === "text" ? "asc" : "desc" },
     );
   };
+  const setFilter = (key: string, value: string) => {
+    setFilters((current) => ({ ...current, [key]: value }));
+  };
+  const clearFilter = (key: string) => {
+    setFilters((current) => {
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+  };
 
-  const groupHead = "border-l px-3 py-2 text-center text-caption font-medium text-muted-foreground";
-  const stickyHead = "sticky left-0 z-20 border-r bg-card px-4 py-2 text-left align-bottom text-caption font-medium text-muted-foreground";
-  const stickyFilter = "sticky left-0 z-20 border-r bg-card px-2 py-1.5";
-  const stickyCell = "sticky left-0 z-10 border-r bg-card px-4 py-2";
+  const groupHead = "border-l border-surface-border px-3 py-2 text-center text-caption font-medium text-muted-foreground";
+  const stickyHead = "sticky left-0 z-20 border-r border-surface-border bg-surface px-4 py-2 text-left align-bottom text-caption font-medium text-muted-foreground";
+  const stickyCell = "sticky left-0 z-10 border-r border-surface-border bg-surface px-4 py-2";
   const cell = "whitespace-nowrap px-3 py-2 text-right tabular-nums";
-  const filterInput = "h-7 w-full min-w-14 rounded-md border border-input bg-transparent px-2 text-caption text-foreground outline-none placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
   const renderSortButton = (column: ColumnDef) => {
     const active = sort.key === column.key;
@@ -253,18 +263,97 @@ export function CompanyWorkspaceTable({
     );
   };
 
+  const renderHeaderCell = (column: ColumnDef, sticky = false) => {
+    const active = sort.key === column.key;
+    const hasFilter = (filters[column.key] ?? "").trim() !== "";
+    return (
+      <th
+        key={column.key}
+        scope="col"
+        aria-sort={active ? (sort.direction === "asc" ? "ascending" : "descending") : "none"}
+        className={cn(
+          "whitespace-nowrap px-3 py-2",
+          sticky ? stickyHead : column.align === "right" ? "text-right" : "text-left",
+        )}
+      >
+        <span
+          className={cn(
+            "inline-flex items-center gap-0.5",
+            column.align === "right" && !sticky ? "flex-row-reverse" : undefined,
+          )}
+        >
+          {renderSortButton(column)}
+          <ColumnFilter
+            column={column}
+            value={filters[column.key] ?? ""}
+            active={hasFilter}
+            onChange={(value) => setFilter(column.key, value)}
+            onClear={() => clearFilter(column.key)}
+          />
+        </span>
+      </th>
+    );
+  };
+
   return (
-    <div className="overflow-x-auto">
+    <div data-table-container="detail">
+      {activeFilters.length > 0 ? (
+        <div data-row="active-filters" className="flex flex-wrap items-center gap-1.5 border-b border-surface-border px-4 py-2.5">
+          <span className="inline-flex items-center gap-1.5 text-caption text-muted-foreground">
+            <Filter aria-hidden="true" className="size-3.5" />
+            {t(($) => $.table.filters_active, { count: activeFilters.length })}
+          </span>
+          {activeFilters.map(([key, raw]) => {
+            const column = columns.find((item) => item.key === key);
+            if (!column) return null;
+            return (
+              <span
+                key={key}
+                data-filter-chip={key}
+                className="inline-flex items-center gap-1 rounded-md border border-surface-border bg-muted/60 py-0.5 ps-2.5 pe-1 text-caption"
+              >
+                <span className="text-muted-foreground">{column.label}</span>
+                <span className="max-w-40 truncate font-medium">{raw.trim()}</span>
+                <button
+                  type="button"
+                  aria-label={t(($) => $.table.remove_filter, { column: column.label })}
+                  onClick={() => clearFilter(key)}
+                  className="rounded-md p-0.5 text-muted-foreground outline-none transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+                >
+                  <X aria-hidden="true" className="size-3" />
+                </button>
+              </span>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setFilters({})}
+            className="ms-auto rounded-md px-2 py-1 text-caption text-muted-foreground outline-none transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+          >
+            {t(($) => $.table.clear_filters)}
+          </button>
+        </div>
+      ) : null}
+      <div className="overflow-x-auto">
       <table data-table="detail" className="w-full min-w-max border-collapse text-body">
         <thead>
-          <tr className="border-b">
+          <tr className="border-b border-surface-border">
             <th
               rowSpan={2}
               scope="col"
               aria-sort={sort.key === "workspace" ? (sort.direction === "asc" ? "ascending" : "descending") : "none"}
               className={stickyHead}
             >
-              {renderSortButton(columns[0]!)}
+              <span className="inline-flex items-center gap-0.5">
+                {renderSortButton(columns[0]!)}
+                <ColumnFilter
+                  column={columns[0]!}
+                  value={filters[columns[0]!.key] ?? ""}
+                  active={(filters[columns[0]!.key] ?? "").trim() !== ""}
+                  onChange={(value) => setFilter(columns[0]!.key, value)}
+                  onClear={() => clearFilter(columns[0]!.key)}
+                />
+              </span>
             </th>
             <th colSpan={7} scope="colgroup" className={groupHead}>{t(($) => $.table.groups.activity)}</th>
             <th colSpan={6} scope="colgroup" className={groupHead}>{t(($) => $.table.groups.agents)}</th>
@@ -272,37 +361,8 @@ export function CompanyWorkspaceTable({
             <th colSpan={3} scope="colgroup" className={groupHead}>{t(($) => $.table.groups.models)}</th>
             <th colSpan={4} scope="colgroup" className={groupHead}>{t(($) => $.table.groups.code)}</th>
           </tr>
-          <tr className="border-b">
-            {columns.slice(1).map((column) => (
-              <th
-                key={column.key}
-                scope="col"
-                aria-sort={sort.key === column.key ? (sort.direction === "asc" ? "ascending" : "descending") : "none"}
-                className={cn(
-                  "whitespace-nowrap px-3 py-2",
-                  column.align === "right" ? "text-right" : "text-left",
-                )}
-              >
-                {renderSortButton(column)}
-              </th>
-            ))}
-          </tr>
-          <tr data-row="filters" className="border-b">
-            {columns.map((column, index) => (
-              <th key={column.key} scope="col" className={index === 0 ? stickyFilter : cn("px-2 py-1.5", column.align === "right" ? "text-right" : "text-left")}>
-                <input
-                  type="text"
-                  value={filters[column.key] ?? ""}
-                  onChange={(event) => {
-                    const { value } = event.target;
-                    setFilters((current) => ({ ...current, [column.key]: value }));
-                  }}
-                  aria-label={t(($) => $.table.filter_column, { column: column.label })}
-                  placeholder={t(($) => $.table.filter_placeholder)}
-                  className={filterInput}
-                />
-              </th>
-            ))}
+          <tr className="border-b border-surface-border">
+            {columns.slice(1).map((column) => renderHeaderCell(column))}
           </tr>
         </thead>
         <tbody>
@@ -345,17 +405,65 @@ export function CompanyWorkspaceTable({
           ))}
         </tbody>
       </table>
-      {activeFilters.length > 0 ? (
-        <div className="flex justify-end border-t px-4 py-2">
-          <button
-            type="button"
-            onClick={() => setFilters({})}
-            className="rounded-md px-2 py-1 text-caption text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
-          >
-            {t(($) => $.table.clear_filters)}
-          </button>
-        </div>
-      ) : null}
+      </div>
     </div>
+  );
+}
+
+function ColumnFilter({
+  column,
+  value,
+  active,
+  onChange,
+  onClear,
+}: {
+  column: ColumnDef;
+  value: string;
+  active: boolean;
+  onChange: (value: string) => void;
+  onClear: () => void;
+}) {
+  const { t } = useCompanyUsageT();
+  const inputId = useId();
+  const label = t(($) => $.table.filter_column, { column: column.label });
+  return (
+    <Popover>
+      <PopoverTrigger
+        aria-label={label}
+        title={label}
+        aria-pressed={active}
+        className={cn(
+          "inline-flex size-6 shrink-0 items-center justify-center rounded-md outline-none transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
+          active ? "bg-brand/10 text-brand" : "text-muted-foreground/70",
+        )}
+      >
+        {active ? <FilterX aria-hidden="true" className="size-3.5" /> : <Filter aria-hidden="true" className="size-3.5" />}
+      </PopoverTrigger>
+      <PopoverContent align={column.align === "right" ? "end" : "start"} className="w-60 gap-2 p-3">
+        <label htmlFor={inputId} className="text-caption font-medium text-muted-foreground">
+          {column.label}
+        </label>
+        <Input
+          id={inputId}
+          autoFocus
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          placeholder={t(($) => $.table.filter_placeholder)}
+          aria-label={label}
+          className="h-8 text-body"
+        />
+        {active ? (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={onClear}
+              className="rounded-md px-2 py-1 text-caption text-muted-foreground outline-none transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+            >
+              {t(($) => $.table.clear_filter)}
+            </button>
+          </div>
+        ) : null}
+      </PopoverContent>
+    </Popover>
   );
 }

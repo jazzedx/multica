@@ -2,8 +2,10 @@
 
 import type { ReactNode } from "react";
 import { paths } from "@multica/core/paths";
+import { cn } from "@multica/ui/lib/utils";
 import type { CompanyUsageModel, CompanyUsageWorkspace } from "@multica/core/company-usage";
 import { useCompanyUsageT } from "./i18n";
+import { PlotFrame } from "../common/plot-frame";
 import { AppLink } from "../navigation";
 import { estimateCost } from "../runtimes/utils";
 import {
@@ -129,33 +131,87 @@ function companyLabelFor(company: KnownCompany, t: ReturnType<typeof useCompanyU
   return t(($) => $.companies.poissonsoft);
 }
 
-/** One statistic tile of a grouped summary grid. */
-export function SummaryTile({ label, value }: { label: string; value: ReactNode }) {
+/**
+ * A card-bound section in the visual language of the overview board: the
+ * plot frame with its icon, title, caption and full-screen control.
+ */
+export function SectionFrame({
+  title,
+  icon,
+  description,
+  tools,
+  className,
+  children,
+}: {
+  title: string;
+  icon: ReactNode;
+  description?: string;
+  tools?: ReactNode;
+  className?: string;
+  children: ReactNode;
+}) {
   return (
-    <div className="bg-card px-4 py-3">
-      <div className="text-caption text-muted-foreground">{label}</div>
-      <div className="mt-1 text-body font-medium tabular-nums">{value}</div>
+    <PlotFrame
+      id="company"
+      title={title}
+      icon={icon}
+      tools={tools}
+      caption={description ? <span className="viz-note hidden @[30rem]/plot:inline">{description}</span> : undefined}
+      className={className}
+    >
+      {children}
+    </PlotFrame>
+  );
+}
+
+const KPI_GRID_COLUMNS = {
+  2: "grid-cols-2",
+  3: "grid-cols-1 @[28rem]/plot:grid-cols-3",
+  4: "grid-cols-2 @[34rem]/plot:grid-cols-4",
+  5: "grid-cols-2 @[34rem]/plot:grid-cols-3 @[44rem]/plot:grid-cols-5",
+  6: "grid-cols-2 @[34rem]/plot:grid-cols-3 @[44rem]/plot:grid-cols-6",
+} as const;
+
+export function VizKpis({
+  columns = 4,
+  className,
+  children,
+}: {
+  columns?: keyof typeof KPI_GRID_COLUMNS;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={cn("viz-kpis last:border-b-0", KPI_GRID_COLUMNS[columns], className)}>
+      {children}
     </div>
   );
 }
 
-/** A card-bound section with a heading, description and padded body. */
-export function SectionPanel({
-  title,
-  description,
-  children,
+/** One headline number inside a VizKpis strip: icon, label, value and hint. */
+export function VizKpi({
+  measure,
+  icon,
+  label,
+  value,
+  hint,
+  className,
 }: {
-  title: string;
-  description?: string;
-  children: ReactNode;
+  measure?: string;
+  icon?: ReactNode;
+  label: string;
+  value: ReactNode;
+  hint?: ReactNode;
+  className?: string;
 }) {
   return (
-    <section className="flex flex-col overflow-hidden rounded-lg border bg-card">
-      <div className="space-y-1 border-b px-4 py-3">
-        <h2 className="text-body font-medium">{title}</h2>
-        {description ? <p className="text-caption text-muted-foreground">{description}</p> : null}
-      </div>
-      <div className="min-w-0 p-4">{children}</div>
-    </section>
+    <div data-measure={measure} role="group" aria-label={label} className={cn("viz-kpi", className)}>
+      <span>
+        {icon}
+        <span className="truncate">{label}</span>
+      </span>
+      <b>{value}</b>
+      {hint != null ? <small>{hint}</small> : null}
+    </div>
   );
 }
