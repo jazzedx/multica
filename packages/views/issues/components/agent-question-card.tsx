@@ -3,7 +3,7 @@
 import { useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Check, CheckCircle2, ChevronRight, CircleHelp, CircleSlash, CornerUpLeft, Loader2, X } from "@multica/ui/icons";
+import { Check, CheckCircle2, ChevronRight, CircleHelp, CircleSlash, CornerUpLeft, Flag, Loader2, X } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { Kbd } from "@multica/ui/components/ui/kbd";
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
@@ -189,8 +189,15 @@ function AgentQuestionCard({ issueId, entry, question }: { issueId: string; entr
       data-testid="agent-question-card"
       tabIndex={-1}
       onKeyDown={onKeyDown}
-      className="mt-2.5 overflow-hidden rounded-lg border border-border bg-background outline-none"
+      className="mt-2.5 overflow-hidden rounded-lg border border-warning/40 bg-background outline-none"
     >
+      <div className="flex items-center gap-1.5 border-b border-warning/20 bg-warning/5 px-3 py-2">
+        <Flag aria-hidden="true" className="size-3.5 shrink-0 text-warning" />
+        <span className="text-label font-medium text-foreground">{t(($) => $.comment.question.needs_you)}</span>
+        <span className="ml-auto inline-flex shrink-0 items-center rounded-xs bg-warning/10 px-1.5 py-0.5 text-micro font-medium text-warning">
+          {t(($) => $.comment.question.needs_you_badge)}
+        </span>
+      </div>
       {multi && (
         <div className="flex items-center gap-1 border-b border-border/60 px-2 py-1.5" role="tablist">
           {questions.map((q, i) => {
@@ -303,6 +310,9 @@ function AgentQuestionCard({ issueId, entry, question }: { issueId: string; entr
           )}
         </div>
       </div>
+      <p className="border-t border-warning/20 px-3 py-1.5 text-caption text-muted-foreground">
+        {t(($) => $.comment.question.default_handling, { name: agentName })}
+      </p>
     </div>
   );
 }
