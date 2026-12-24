@@ -77,6 +77,11 @@ import { toast } from "sonner";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@multica/core/auth";
 import {
+  appointGlobalAdmin,
+  globalAdminsOptions,
+  removeGlobalAdmin,
+} from "@multica/core/welink-notify";
+import {
   capturePaywallSeen,
   clearUpgradeInvitesFor,
   guestLimitKeys,
@@ -222,6 +227,7 @@ function MemberRow({
   projectNames,
   ownerCount,
   isSelf,
+  isGlobalAdmin,
   busy,
   onRoleChange,
   onManageProjects,
@@ -238,6 +244,8 @@ function MemberRow({
    *  last owner per `workspace.go:497-507`. */
   ownerCount: number;
   isSelf: boolean;
+  /** Whether the member is an instance-wide global administrator. */
+  isGlobalAdmin: boolean;
   busy: boolean;
   onRoleChange: (role: MemberRole) => void;
   onManageProjects: () => void;
@@ -270,6 +278,11 @@ function MemberRow({
           {isSelf ? (
             <Badge variant="secondary" className="shrink-0">
               {t(($) => $.members.you)}
+            </Badge>
+          ) : null}
+          {isGlobalAdmin ? (
+            <Badge variant="outline" className="shrink-0" data-testid="global-admin-badge">
+              {t(($) => $.members.global_admin_badge)}
             </Badge>
           ) : null}
           {isGuest && projectNames.length > 0 ? (
@@ -565,6 +578,37 @@ export function MembersTab() {
   });
 
   const currentMember = members.find((m) => m.user_id === user?.id) ?? null;
+  // Global administrators (VTX-329): instance-wide configurators, appointed
+  // and removed by the owner of the company admin workspace from here.
+  const globalAdminsQuery = useQuery(globalAdminsOptions(wsId ?? ""));
+  const globalAdminIds = globalAdminsQuery.data?.global_admin_user_ids ?? [];
+  const canAppointGlobalAdmins = globalAdminsQuery.data?.can_manage === true;
+  const globalAdminsKey = globalAdminsOptions(wsId ?? "").queryKey;
+  const [globalAdminBusy, setGlobalAdminBusy] = useState(false);
+  const handleAppointGlobalAdmin = async (userId: string) => {
+    setGlobalAdminBusy(true);
+    try {
+      const data = await appointGlobalAdmin(userId);
+      qc.setQueryData(globalAdminsKey, data);
+      toast.success(t(($) => $.members.global_admin_appointed));
+    } catch {
+      toast.error(t(($) => $.members.global_admin_failed));
+    } finally {
+      setGlobalAdminBusy(false);
+    }
+  };
+  const handleRemoveGlobalAdmin = async (userId: string) => {
+    setGlobalAdminBusy(true);
+    try {
+      const data = await removeGlobalAdmin(userId);
+      qc.setQueryData(globalAdminsKey, data);
+      toast.success(t(($) => $.members.global_admin_removed));
+    } catch {
+      toast.error(t(($) => $.members.global_admin_failed));
+    } finally {
+      setGlobalAdminBusy(false);
+    }
+  };
   const canManageWorkspace = currentMember?.role === "owner" || currentMember?.role === "admin";
 
   // The Team panel's invite button links here with `?invite=1`; it waits for
@@ -1416,6 +1460,68 @@ export function MembersTab() {
           </div>
         </div>
 
+        {isPeopleView && canAppointGlobalAdmins ? (
+          <SettingsCard>
+            <div className="space-y-3 px-4 py-3" data-testid="global-admin-card">
+              <div className="space-y-1">
+                <h3 className="text-body font-medium">{t(($) => $.members.global_admin_title)}</h3>
+                <p className="text-label text-muted-foreground">
+                  {t(($) => $.members.global_admin_description)}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {globalAdminIds.length === 0 ? (
+                  <span className="text-label text-muted-foreground">
+                    {t(($) => $.members.global_admin_empty)}
+                  </span>
+                ) : null}
+                {globalAdminIds.map((id) => {
+                  const person = members.find((m) => m.user_id === id);
+                  const name = person?.name || person?.email || id;
+                  return (
+                    <span
+                      key={id}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-border px-2 py-0.5 text-label"
+                      data-testid={`global-admin-${id}`}
+                    >
+                      <span>{name}</span>
+                      <button
+                        type="button"
+                        aria-label={t(($) => $.members.global_admin_remove, { name })}
+                        className="text-muted-foreground hover:text-foreground"
+                        disabled={globalAdminBusy}
+                        onClick={() => void handleRemoveGlobalAdmin(id)}
+                      >
+                        <X aria-hidden="true" className="size-3.5" />
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+              <Select
+                items={members
+                  .filter((m) => !globalAdminIds.includes(m.user_id) && m.role !== "guest")
+                  .map((m) => ({ value: m.user_id, label: m.name || m.email }))}
+                value=""
+                onValueChange={(value) => value && void handleAppointGlobalAdmin(value)}
+              >
+                <SelectTrigger className="w-56" data-testid="global-admin-appoint">
+                  <SelectValue>{() => t(($) => $.members.global_admin_appoint)}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {members
+                    .filter((m) => !globalAdminIds.includes(m.user_id) && m.role !== "guest")
+                    .map((m) => (
+                      <SelectItem key={m.user_id} value={m.user_id}>
+                        {m.name || m.email}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </SettingsCard>
+        ) : null}
+
         {isPeopleView ? (
           visibleMembers.length > 0 ? (
             <SettingsCard>
@@ -1429,6 +1535,7 @@ export function MembersTab() {
                     projectNames={(m.project_ids ?? []).flatMap((id) => projectTitles.get(id) ?? [])}
                     ownerCount={ownerCount}
                     isSelf={m.user_id === user?.id}
+                    isGlobalAdmin={globalAdminIds.includes(m.user_id)}
                     busy={memberActionId === m.id}
                     onRoleChange={(role) => handleRoleChange(m, role)}
                     onManageProjects={() => setProjectsDialog({ member: m, mode: "edit" })}

@@ -5,6 +5,7 @@ import { motion } from "motion/react";
 import {
   ArrowLeftRight,
   Bell,
+  BellRing,
   Blocks,
   Cloud,
   CreditCard,
@@ -33,6 +34,8 @@ import { prefersReducedMotion, useReducedMotion } from "@multica/core/appearance
 import { useCurrentWorkspace, useWorkspacePaths } from "@multica/core/paths";
 import { useConfigStore, useFeatureEnabled } from "@multica/core/config";
 import { useCurrentMember } from "@multica/core/permissions";
+import { useQuery } from "@tanstack/react-query";
+import { welinkNotifyConfigOptions } from "@multica/core/welink-notify";
 import { isImeComposing } from "@multica/core/utils";
 import {
   BILLING_WORKSPACE_SUBSCRIPTIONS_FLAG,
@@ -57,6 +60,7 @@ import { RelaysTab } from "./relays-tab";
 import { SelfHostedTab } from "./self-hosted-tab";
 import { CodeTab } from "./code-tab";
 import { ChannelsTab } from "./channels-tab";
+import { WelinkNotifyPage } from "../../welink-notify/welink-notify-page";
 import { NotificationsTab } from "./notifications-tab";
 import { LabelsTab } from "./labels-tab";
 import { WorkflowsTab } from "../../workflows/workflows-tab";
@@ -158,6 +162,14 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
     false,
   );
   const voiceInputAvailable = localVoiceAPI() !== undefined;
+  // WeLink notification settings (VTX-329): the entry is shown only when the
+  // server says the caller may read the config (global administrator,
+  // workspace administrator); everyone else gets no entry.
+  const welinkConfig = useQuery({
+    ...welinkNotifyConfigOptions(workspace?.id ?? ""),
+    enabled: !!workspace?.id && !isGuest,
+  });
+  const showWelinkNotify = welinkConfig.isSuccess && welinkConfig.data != null;
   const entry = (
     value: string,
     label: string,
@@ -273,6 +285,17 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
               MessagesSquare,
               <ChannelsTab />,
             ),
+            ...(showWelinkNotify
+              ? [
+                  entry(
+                    "welink-notify",
+                    t(($) => $.page.tabs.welink_notify),
+                    BellRing,
+                    <WelinkNotifyPage />,
+                    { wide: true },
+                  ),
+                ]
+              : []),
             entry("mcp", t(($) => $.page.tabs.mcp), Wrench, <McpTab />, {
               adminOnly: true,
             }),

@@ -122,6 +122,7 @@
     "./workbench": "./workbench/index.ts",
     "./dashboard": "./dashboard/index.ts",
     "./company-usage": "./company-usage/index.ts",
+    "./welink-notify": "./welink-notify/index.ts",
     "./dashboard/queries": "./dashboard/queries.ts",
     "./agents": "./agents/index.ts",
     "./agents/queries": "./agents/queries.ts",
