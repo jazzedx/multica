@@ -317,6 +317,12 @@ func WriteEntries(ctx context.Context, store WriteStore, input WriteInput) (*Wri
 			entry.FlowException = strings.TrimSpace(raw.FlowException)
 			entry.ConstraintCategory = strings.TrimSpace(raw.ConstraintCategory)
 			entry.ConstraintImpact = strings.TrimSpace(raw.ConstraintImpact)
+			entry.SecondaryType = strings.TrimSpace(raw.SecondaryType)
+			entry.FlowStage = NormalizeFlowStage(raw.FlowStage)
+			entry.Details = strings.TrimSpace(raw.Details)
+			entry.Owner = strings.TrimSpace(raw.Owner)
+			entry.KeyPoints = cleanKeyPoints(raw.KeyPoints)
+			entry.EvidenceRefs = cleanEvidenceRefs(raw.EvidenceRefs)
 			entry.Source = strings.TrimSpace(raw.Source)
 			entry.RelatedRequirements = uniqueStrings(append([]string(nil), raw.RelatedRequirements...))
 			entry.Status = status
@@ -361,6 +367,32 @@ func WriteEntries(ctx context.Context, store WriteStore, input WriteInput) (*Wri
 				entry.ConfirmedAt = ""
 				entry.ConfirmedRevision = 0
 			}
+			recordAction := "新增"
+			recordSummary := "全部字段"
+			if existing != nil {
+				recordAction = "修改"
+				labels := entryChangedLabels(existing, &entry)
+				if len(labels) == 0 {
+					recordSummary = "内容未变"
+				} else {
+					recordSummary = strings.Join(labels, "、")
+				}
+				if strings.TrimSpace(existing.Status) == EntryStatusConfirmed && input.ConfirmOverwrite {
+					recordSummary = "确认覆盖：" + recordSummary
+				}
+			}
+			entry.UpdatedAt = now.Format(time.RFC3339)
+			priorLog := []ChangeRecord(nil)
+			if existing != nil {
+				priorLog = existing.ChangeLog
+			}
+			entry.ChangeLog = keepLastChangeRecords(append(append([]ChangeRecord(nil), priorLog...),
+				ChangeRecord{
+					At:      entry.UpdatedAt,
+					Actor:   input.Actor.label(),
+					Action:  recordAction,
+					Summary: truncateRunes(recordSummary, maxChangeRecordSummaryLen),
+				}))
 			if err := applyEntry(target, entry); err != nil {
 				return nil, err
 			}
@@ -385,6 +417,8 @@ func WriteEntries(ctx context.Context, store WriteStore, input WriteInput) (*Wri
 			return nil, err
 		}
 		entry := *existing
+		previousStatus := entry.Status
+		previousArbitration := entry.Arbitration
 		changed := false
 		switch action {
 		case WriteActionConfirm:
@@ -470,6 +504,32 @@ func WriteEntries(ctx context.Context, store WriteStore, input WriteInput) (*Wri
 			}
 		}
 		if changed {
+			recordAction := ""
+			summary := ""
+			switch action {
+			case WriteActionConfirm:
+				recordAction = "确认"
+				summary = "状态 " + displayOrNone(previousStatus) + " → " + displayOrNone(entry.Status)
+			case WriteActionUnconfirm:
+				recordAction = "解除确认"
+				summary = "状态 " + displayOrNone(previousStatus) + " → " + displayOrNone(entry.Status)
+			case WriteActionDeprecate:
+				recordAction = "废弃"
+				summary = "状态 " + displayOrNone(previousStatus) + " → " + displayOrNone(entry.Status)
+			case WriteActionArbitrate:
+				recordAction = "裁决"
+				summary = "裁决 " + displayOrNone(previousArbitration) + " → " + displayOrNone(entry.Arbitration)
+			}
+			if recordAction != "" {
+				entry.UpdatedAt = now.Format(time.RFC3339)
+				entry.ChangeLog = keepLastChangeRecords(append(append([]ChangeRecord(nil), existing.ChangeLog...),
+					ChangeRecord{
+						At:      entry.UpdatedAt,
+						Actor:   input.Actor.label(),
+						Action:  recordAction,
+						Summary: truncateRunes(summary, maxChangeRecordSummaryLen),
+					}))
+			}
 			if err := applyEntry(target, entry); err != nil {
 				return nil, err
 			}
@@ -541,6 +601,88 @@ func WriteEntries(ctx context.Context, store WriteStore, input WriteInput) (*Wri
 		}
 	}
 	return result, nil
+}
+
+// entryChangedLabels lists the Chinese field labels whose values differ
+// between two versions of a knowledge entry.
+func entryChangedLabels(previous, next *KnowledgeEntry) []string {
+	if previous == nil || next == nil {
+		return nil
+	}
+	labels := []string{}
+	if previous.Title != next.Title {
+		labels = append(labels, "标题")
+	}
+	if previous.Content != next.Content {
+		labels = append(labels, "内容")
+	}
+	if previous.Condition != next.Condition {
+		labels = append(labels, "条件")
+	}
+	if previous.Action != next.Action {
+		labels = append(labels, "动作")
+	}
+	if previous.Exception != next.Exception {
+		labels = append(labels, "例外")
+	}
+	if previous.FlowSteps != next.FlowSteps {
+		labels = append(labels, "流程步骤")
+	}
+	if previous.FlowException != next.FlowException {
+		labels = append(labels, "流程异常分支")
+	}
+	if previous.ConstraintCategory != next.ConstraintCategory {
+		labels = append(labels, "约束类别")
+	}
+	if previous.ConstraintImpact != next.ConstraintImpact {
+		labels = append(labels, "影响")
+	}
+	if previous.SecondaryType != next.SecondaryType {
+		labels = append(labels, "二级类型")
+	}
+	if previous.FlowStage != next.FlowStage {
+		labels = append(labels, "流程阶段")
+	}
+	if strings.Join(previous.KeyPoints, "；") != strings.Join(next.KeyPoints, "；") {
+		labels = append(labels, "要点")
+	}
+	if previous.Details != next.Details {
+		labels = append(labels, "详细说明")
+	}
+	if strings.Join(previous.EvidenceRefs, "；") != strings.Join(next.EvidenceRefs, "；") {
+		labels = append(labels, "证据引用")
+	}
+	if previous.Owner != next.Owner {
+		labels = append(labels, "负责人")
+	}
+	if previous.Arbitration != next.Arbitration {
+		labels = append(labels, "裁决")
+	}
+	if previous.Source != next.Source {
+		labels = append(labels, "来源")
+	}
+	if strings.Join(previous.RelatedRequirements, "、") != strings.Join(next.RelatedRequirements, "、") {
+		labels = append(labels, "关联需求")
+	}
+	if previous.Status != next.Status {
+		labels = append(labels, "状态")
+	}
+	return labels
+}
+
+// keepLastChangeRecords caps a change log at the newest 20 records.
+func keepLastChangeRecords(records []ChangeRecord) []ChangeRecord {
+	if len(records) > maxChangeLogRecords {
+		records = records[len(records)-maxChangeLogRecords:]
+	}
+	return records
+}
+
+func displayOrNone(value string) string {
+	if trimmed := strings.TrimSpace(value); trimmed != "" {
+		return trimmed
+	}
+	return "无"
 }
 
 func docContributorsJSON(authorType, authorID string) []byte {
