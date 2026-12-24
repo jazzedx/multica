@@ -6,16 +6,19 @@ import {
   DOCS_SCENARIOS,
   DOCS_SCENARIO_IDS,
   buildScenarioAssistantRequest,
+  conversationTitleFromMessage,
+  docsConversationsStorageKey,
   docsScenarioStorageKey,
-  docsSessionScenarioStorageKey,
   findDocsScenario,
-  readSessionDocsScenario,
+  parseScenarioAssistantReply,
+  readDocsConversations,
   readStoredDocsScenario,
   resolveDocsScenario,
   resolveScenarioAgent,
   scenarioAgentStorageKey,
-  writeSessionDocsScenario,
+  writeDocsConversations,
   writeStoredDocsScenario,
+  type DocsScenarioConversation,
 } from "./scenario-model";
 import type { AssistantAgentsConfig, StoredAssistantSelection } from "../assistant-picker-model";
 import { assistantStorageKey } from "../assistant-picker-model";
@@ -114,9 +117,16 @@ describe("VTX-339 docs scenarios", () => {
     expect(findDocsScenario("meeting").capability).toEqual({
       kind: "research_meeting",
       stageId: "research.meeting",
-      intent: "research",
+      intent: "question",
+      scope: "project",
     });
-    expect(findDocsScenario("split").capability.kind).toBe("requirement_analysis");
+    expect(findDocsScenario("split").capability).toMatchObject({
+      kind: "requirement_analysis",
+      stageId: "docs.analysis",
+      intent: "question",
+      scope: "requirement",
+    });
+    expect(findDocsScenario("split").capability.directive).toContain("splitSuggestions");
     expect(resolveDocsScenario("unknown").id).toBe("prd");
     expect(resolveDocsScenario(null).id).toBe("prd");
   });
@@ -125,16 +135,20 @@ describe("VTX-339 docs scenarios", () => {
     const body = buildScenarioAssistantRequest({
       scenarioId: "prd",
       projectId: "p1",
+      requirementId: "REQ-0241",
+      issueId: "issue-1",
       message: " 写一份 PRD ",
       agentId: SPLIT_ID,
       contextRefs: ["M-001"],
     });
     expect(body).toEqual({
       projectId: "p1",
+      issueId: "issue-1",
+      requirementId: "REQ-0241",
       stageId: "docs.spec",
       intent: "spec_draft",
       draftKind: "prd",
-      message: "写一份 PRD\n已挂载上下文：M-001",
+      message: "引用来源：M-001\n写一份 PRD",
       agentId: SPLIT_ID,
     });
     const noAgent = buildScenarioAssistantRequest({
@@ -144,7 +158,87 @@ describe("VTX-339 docs scenarios", () => {
       agentId: null,
     });
     expect(noAgent.agentId).toBeUndefined();
-    expect(noAgent.stageId).toBe("research.meeting");
+    expect(noAgent).toEqual({
+      projectId: "p1",
+      stageId: "research.meeting",
+      intent: "question",
+      message: "整理纪要",
+    });
+  });
+
+  it("routes every scenario to a different existing capability body", () => {
+    const base = {
+      projectId: "p1",
+      requirementId: "REQ-0241",
+      issueId: "issue-1",
+      message: "同一句话",
+      agentId: null,
+    };
+    const bodies = Object.fromEntries(
+      DOCS_SCENARIO_IDS.map((scenarioId) => [
+        scenarioId,
+        buildScenarioAssistantRequest({ ...base, scenarioId }),
+      ]),
+    );
+    expect(bodies.prd).toMatchObject({
+      stageId: "docs.spec",
+      intent: "spec_draft",
+      draftKind: "prd",
+      issueId: "issue-1",
+      requirementId: "REQ-0241",
+    });
+    expect(bodies.spec).toMatchObject({ stageId: "docs.spec", intent: "question" });
+    expect(bodies.research).toMatchObject({ stageId: "research.report", intent: "question" });
+    expect(bodies.meeting).toMatchObject({ stageId: "research.meeting", intent: "question" });
+    expect(bodies.split).toMatchObject({
+      stageId: "docs.analysis",
+      intent: "question",
+      issueId: "issue-1",
+    });
+    expect(String(bodies.split!.message)).toContain("同一句话");
+    expect(String(bodies.split!.message)).toContain("splitSuggestions");
+    expect(bodies.prd).not.toEqual(bodies.split);
+    const distinct = new Set(
+      DOCS_SCENARIO_IDS.map((id) => `${bodies[id]!.stageId}|${bodies[id]!.intent}|${bodies[id]!.draftKind ?? ""}`),
+    );
+    expect(distinct.size).toBe(DOCS_SCENARIO_IDS.length);
+  });
+
+  it("falls back to a project-scoped docs question when the PRD scenario has no requirement", () => {
+    const body = buildScenarioAssistantRequest({
+      scenarioId: "prd",
+      projectId: "p1",
+      requirementId: null,
+      issueId: null,
+      message: "写一份 PRD",
+    });
+    expect(body).toEqual({
+      projectId: "p1",
+      stageId: "docs.spec",
+      intent: "question",
+      message: "写一份 PRD",
+    });
+    expect(body.draftKind).toBeUndefined();
+  });
+
+  it("parses project replies, spec draft bodies and unavailable reasons", () => {
+    expect(parseScenarioAssistantReply({ available: true, reply: "  回复 " })).toEqual({
+      available: true,
+      text: "回复",
+    });
+    expect(parseScenarioAssistantReply({ available: true, body: "PRD 正文" })).toEqual({
+      available: true,
+      text: "PRD 正文",
+    });
+    expect(parseScenarioAssistantReply({ available: false, reason: "助手智能体运行时离线" })).toEqual({
+      available: false,
+      reason: "助手智能体运行时离线",
+    });
+    expect(parseScenarioAssistantReply({ available: true })).toEqual({
+      available: false,
+      reason: "助手返回的内容无法识别",
+    });
+    expect(parseScenarioAssistantReply(null).available).toBe(false);
   });
 
   it("isolates the persisted scenario per workspace, project and requirement", () => {
@@ -162,19 +256,6 @@ describe("VTX-339 docs scenarios", () => {
 
     window.localStorage.setItem(a, "not-a-scenario");
     expect(readStoredDocsScenario(a)).toBeNull();
-  });
-
-  it("keeps a scenario binding per session so older threads do not change scenario", () => {
-    expect(docsSessionScenarioStorageKey("ws-1", "p1")).not.toBe(
-      docsSessionScenarioStorageKey("ws-1", "p2"),
-    );
-    writeSessionDocsScenario("ws-1", "p1", "s1", "meeting");
-    writeSessionDocsScenario("ws-1", "p1", "s2", "split");
-    expect(readSessionDocsScenario("ws-1", "p1", "s1")).toBe("meeting");
-    expect(readSessionDocsScenario("ws-1", "p1", "s2")).toBe("split");
-    expect(readSessionDocsScenario("ws-1", "p1", "s3")).toBeNull();
-    expect(readSessionDocsScenario("ws-1", "p2", "s1")).toBeNull();
-    expect(readSessionDocsScenario("ws-2", "p1", "s1")).toBeNull();
   });
 
   it("persists the agent selection per workspace + scenario (+ project/requirement)", () => {
@@ -206,6 +287,50 @@ describe("VTX-339 docs scenarios", () => {
     expect(prd).toBe(
       assistantStorageKey("ws-1", "p1:REQ-1", "docs_scenario:prd"),
     );
+  });
+
+  it("persists scenario conversations per workspace + project + requirement", () => {
+    const a = docsConversationsStorageKey("ws-1", "p1", "REQ-1");
+    const b = docsConversationsStorageKey("ws-1", "p1", "REQ-2");
+    expect(a).not.toBe(b);
+    const list: DocsScenarioConversation[] = [
+      {
+        id: "conversation-1",
+        scenarioId: "split",
+        agentId: SPLIT_ID,
+        agentName: "需求拆分助手",
+        title: conversationTitleFromMessage("把这份 PRD 拆成 Feature / Story\n第二行"),
+        turns: [
+          {
+            id: "turn-1",
+            role: "user",
+            content: "把这份 PRD 拆成 Feature / Story",
+            createdAt: "2026-01-01T00:00:00.000Z",
+            scenarioId: "split",
+            agentId: SPLIT_ID,
+            agentName: "需求拆分助手",
+          },
+          {
+            id: "turn-2",
+            role: "assistant",
+            content: "",
+            error: "助手智能体运行时离线",
+            createdAt: "2026-01-01T00:00:01.000Z",
+            scenarioId: "split",
+            agentId: SPLIT_ID,
+            agentName: "需求拆分助手",
+          },
+        ],
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:01.000Z",
+      },
+    ];
+    writeDocsConversations(a, list);
+    expect(readDocsConversations(a)).toEqual(list);
+    expect(readDocsConversations(a)[0]!.title).toBe("把这份 PRD 拆成 Feature / Story");
+    expect(readDocsConversations(b)).toEqual([]);
+    window.localStorage.setItem(a, "{not-json");
+    expect(readDocsConversations(a)).toEqual([]);
   });
 
   it("resolves Mika by default and greys out unavailable selections with a reason", () => {

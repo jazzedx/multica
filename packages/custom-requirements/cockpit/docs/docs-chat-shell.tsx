@@ -5,8 +5,7 @@ import type { Project } from "@multica/core/types";
 import { Search, FileText, Plus } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
-import { ChatSessionsRail, ChatSurface } from "../../pipeline-console/chat-surface";
-import { useChatController } from "@multica/views/chat/components/use-chat-controller";
+import { ChatSurface } from "../../pipeline-console/chat-surface";
 import { AssistantPickerView } from "../assistant-picker";
 import { findMikaAgent } from "../assistant-picker-model";
 import { DOCS_COPY } from "./copy";
@@ -15,12 +14,12 @@ import {
   DOCS_SCENARIOS,
   docsScenarioStorageKey,
   findDocsScenario,
-  readSessionDocsScenario,
   readStoredDocsScenario,
-  writeSessionDocsScenario,
   writeStoredDocsScenario,
+  type DocsScenarioConversation,
   type DocsScenarioId,
 } from "./scenario-model";
+import { useScenarioConversation } from "./scenario-chat";
 import {
   SCENARIO_COPY,
   ScenarioMenu,
@@ -58,6 +57,8 @@ export interface DocsChatShellProps {
   project: Project;
   /** Selected requirement (when a standard requirement is in focus). */
   requirementId?: string | null;
+  /** Underlying issue UUID of the selected requirement (assistant requests need it). */
+  requirementIssueId?: string | null;
   historyCount: number;
   knowledgeCount: number;
   pendingCount: number;
@@ -102,6 +103,77 @@ function ArtifactBody({ content }: { content?: ReactNode }) {
   );
 }
 
+
+function ScenarioConversationRail({
+  conversations,
+  activeId,
+  onSelect,
+  onNew,
+}: {
+  conversations: readonly DocsScenarioConversation[];
+  activeId: string | null;
+  onSelect: (conversation: DocsScenarioConversation) => void;
+  onNew: () => void;
+}) {
+  return (
+    <div data-docs-conversation-rail className="grid min-w-0 gap-1">
+      <div className="flex min-w-0 items-center justify-between gap-2 px-1">
+        <span className="min-w-0 truncate text-caption font-medium text-muted-foreground">
+          {DOCS_COPY.shell.recentChatsTitle}
+        </span>
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          data-new-docs-conversation
+          onClick={onNew}
+          className={cn("shrink-0 text-muted-foreground", focusRing())}
+        >
+          <Plus aria-hidden="true" />
+          {SCENARIO_COPY.newConversation}
+        </Button>
+      </div>
+      {conversations.length === 0 ? (
+        <p className="px-2 py-1 text-caption text-muted-foreground">
+          {SCENARIO_COPY.noConversations}
+        </p>
+      ) : (
+        <ul className="grid min-w-0 gap-0.5">
+          {conversations.map((item) => {
+            const scenarioLabel = findDocsScenario(item.scenarioId).label;
+            const active = item.id === activeId;
+            return (
+              <li key={item.id} className="min-w-0">
+                <button
+                  type="button"
+                  data-docs-conversation={item.id}
+                  aria-current={active ? "true" : undefined}
+                  onClick={() => onSelect(item)}
+                  className={cn(
+                    "grid w-full min-w-0 gap-0.5 rounded-md px-2 py-1.5 text-left text-label hover:bg-muted/50",
+                    active && "bg-muted/60",
+                    focusRing(),
+                  )}
+                >
+                  <span className="truncate font-medium">
+                    {item.title || SCENARIO_COPY.untitledConversation}
+                  </span>
+                  <span
+                    data-conversation-meta
+                    className="truncate text-caption text-muted-foreground"
+                  >
+                    {SCENARIO_COPY.conversationMeta(scenarioLabel, item.agentName || SCENARIO_COPY.unknownAgent)}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /**
  * Docs workbench information architecture: one chat surface (shared with the
  * workspace chat) on the left of a 480px artifact column, with the former
@@ -112,6 +184,7 @@ export function DocsChatShell({
   wsId,
   project,
   requirementId,
+  requirementIssueId,
   historyCount,
   knowledgeCount,
   pendingCount,
@@ -138,10 +211,8 @@ export function DocsChatShell({
   const [scenarioMenuOpen, setScenarioMenuOpen] = useState(false);
   const [pendingSwitch, setPendingSwitch] = useState<PendingSwitch | null>(null);
   const [switchMode, setSwitchMode] = useState<ScenarioSwitchMode>("new");
-  const [pendingSessionScenario, setPendingSessionScenario] = useState<DocsScenarioId | null>(null);
   const scenarioMenuRef = useRef<HTMLDivElement | null>(null);
 
-  const controller = useChatController({ isActive: true });
   const scenarioStorageKey = useMemo(
     () => docsScenarioStorageKey(wsId, project.id, requirementId),
     [wsId, project.id, requirementId],
@@ -152,6 +223,17 @@ export function DocsChatShell({
     projectId: project.id,
     requirementId,
     scenarioId,
+  });
+  const conversation = useScenarioConversation({
+    wsId,
+    project,
+    requirementId,
+    requirementIssueId,
+    scenarioId,
+    agentId: scenarioAgent.agentId,
+    agentName: scenarioAgent.choice.name,
+    agentAvailable: scenarioAgent.choice.available,
+    references,
   });
 
   const sidebarToggleRef = useRef<HTMLButtonElement | null>(null);
@@ -186,22 +268,6 @@ export function DocsChatShell({
     setScenarioId(stored ?? DOCS_DEFAULT_SCENARIO_ID);
   }, [scenarioStorageKey]);
 
-  // Keep the scenario bound to the open session so a thread never changes its
-  // scenario when the user switches elsewhere, and a freshly started session
-  // inherits the scenario it was started for.
-  useEffect(() => {
-    const sessionId = controller.activeSessionId;
-    if (!sessionId) return;
-    if (pendingSessionScenario) {
-      writeSessionDocsScenario(wsId, project.id, sessionId, pendingSessionScenario);
-      setScenarioId(pendingSessionScenario);
-      setPendingSessionScenario(null);
-      return;
-    }
-    const mapped = readSessionDocsScenario(wsId, project.id, sessionId);
-    if (mapped) setScenarioId(mapped);
-  }, [controller.activeSessionId, pendingSessionScenario, wsId, project.id]);
-
   useEffect(() => {
     if (!scenarioMenuOpen) return;
     const onPointerDown = (event: MouseEvent) => {
@@ -222,7 +288,7 @@ export function DocsChatShell({
 
   const openScenarioSwitch = (nextScenarioId: DocsScenarioId, starter?: string) => {
     if (nextScenarioId === scenarioId) {
-      if (starter) controller.insertIntoDraft(starter);
+      if (starter) conversation.insertIntoDraft(starter);
       return;
     }
     setPendingSwitch({
@@ -251,32 +317,21 @@ export function DocsChatShell({
       writeStoredDocsScenario(scenarioStorageKey, pending.scenarioId);
       setScenarioId(pending.scenarioId);
       if (switchMode === "new") {
-        setPendingSessionScenario(pending.scenarioId);
-        controller.handleNewChat();
-        setReferences([]);
-        setSourcePickerOpen(false);
-      } else if (controller.activeSessionId) {
-        writeSessionDocsScenario(
-          wsId,
-          project.id,
-          controller.activeSessionId,
-          pending.scenarioId,
-        );
-      }
-      if (pending.starter) controller.insertIntoDraft(pending.starter);
-    } else {
-      scenarioAgent.saveSelection({ id: pending.agent.id, name: pending.agent.name });
-      if (switchMode === "new") {
-        const target = controller.availableAgents.find((agent) => agent.id === pending.agent.id);
-        setPendingSessionScenario(scenarioId);
-        if (target) controller.handleStartNewChat(target);
-        else controller.handleNewChat();
+        conversation.startNewConversation();
         setReferences([]);
         setSourcePickerOpen(false);
       } else {
-        // Sessions stay bound to their own agent; continuing keeps the current
-        // session open and switches the preference used by the next new chat.
-        controller.setSelectedAgentId(pending.agent.id);
+        conversation.updateActiveScenario(pending.scenarioId);
+      }
+      if (pending.starter) conversation.insertIntoDraft(pending.starter);
+    } else {
+      scenarioAgent.saveSelection({ id: pending.agent.id, name: pending.agent.name });
+      if (switchMode === "new") {
+        conversation.startNewConversation();
+        setReferences([]);
+        setSourcePickerOpen(false);
+      } else {
+        conversation.updateActiveAgent(pending.agent.id, pending.agent.name);
       }
     }
     setPendingSwitch(null);
@@ -421,7 +476,15 @@ export function DocsChatShell({
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
         <section aria-label={DOCS_COPY.shell.recentChatsTitle} className="grid gap-1">
-          <ChatSessionsRail />
+          <ScenarioConversationRail
+            conversations={conversation.conversations}
+            activeId={conversation.activeConversationId}
+            onSelect={(item) => {
+              conversation.openConversation(item.id);
+              setScenarioId(item.scenarioId);
+            }}
+            onNew={() => conversation.startNewConversation()}
+          />
         </section>
 
         <section aria-label={DOCS_COPY.shell.resourcesTitle} className="mt-3 grid gap-0.5">
@@ -641,9 +704,8 @@ export function DocsChatShell({
               onSelect={openAgentSwitch}
               onUseMika={() => {
                 const mika = findMikaAgent(scenarioAgent.config);
-                scenarioAgent.saveSelection(
-                  mika && mika.available ? { id: mika.id, name: mika.name } : null,
-                );
+                if (mika && mika.available) openAgentSwitch(mika);
+                else scenarioAgent.saveSelection(null);
               }}
               onRetry={scenarioAgent.refresh}
             />
@@ -693,7 +755,8 @@ export function DocsChatShell({
         </header>
 
         <ChatSurface
-          controller={controller}
+          controller={conversation.controller}
+          composingNew
           emptyState={
             <div
               data-docs-empty-state
@@ -742,11 +805,6 @@ export function DocsChatShell({
             setCollapseChat(false);
           }}
           beforeInput={beforeInput}
-          transformContent={(content) =>
-            references.length > 0
-              ? `${DOCS_COPY.shell.referencesPrefix(references)}\n${content}`
-              : content
-          }
         />
       </section>
 

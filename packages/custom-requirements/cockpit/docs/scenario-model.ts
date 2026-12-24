@@ -27,8 +27,20 @@ export interface DocsScenarioCapability {
   stageId: string;
   /** Existing /api/workbench/assistant intent. */
   intent: string;
-  /** Draft shape for the spec_draft intent (PRD vs UED/契约). */
+  /** Draft shape for the spec_draft intent (PRD vs UED/契约); prd only. */
   draftKind?: "prd" | "ued";
+  /**
+   * Request scope: "requirement" sends the selected requirement's issue id
+   * (the analysis assistant and the PRD draft need it); "project" asks the
+   * project-scoped assistant of that stage.
+   */
+  scope: "requirement" | "project";
+  /**
+   * One fixed instruction appended to the user message for a scenario whose
+   * capability is selected by the prompt itself (the requirement-analysis
+   * assistant produces split suggestions only when asked to split).
+   */
+  directive?: string;
 }
 
 export interface DocsScenario {
@@ -57,10 +69,11 @@ export const DOCS_SCENARIOS: readonly DocsScenario[] = [
     defaultAgentName: "Mika",
     artifact: "PRD 文档（目标与范围、验收标准、风险）",
     capability: {
-      kind: "requirement_analysis",
+      kind: "research_question",
       stageId: "docs.spec",
       intent: "spec_draft",
       draftKind: "prd",
+      scope: "requirement",
     },
   },
   {
@@ -71,10 +84,10 @@ export const DOCS_SCENARIOS: readonly DocsScenario[] = [
     defaultAgentName: "Mika",
     artifact: "规格与契约（接口、字段、数据模型）",
     capability: {
-      kind: "architecture_assistant",
+      kind: "research_question",
       stageId: "docs.spec",
-      intent: "spec_draft",
-      draftKind: "ued",
+      intent: "question",
+      scope: "project",
     },
   },
   {
@@ -87,7 +100,8 @@ export const DOCS_SCENARIOS: readonly DocsScenario[] = [
     capability: {
       kind: "research_report",
       stageId: "research.report",
-      intent: "research",
+      intent: "question",
+      scope: "project",
     },
   },
   {
@@ -100,7 +114,8 @@ export const DOCS_SCENARIOS: readonly DocsScenario[] = [
     capability: {
       kind: "research_meeting",
       stageId: "research.meeting",
-      intent: "research",
+      intent: "question",
+      scope: "project",
     },
   },
   {
@@ -112,9 +127,11 @@ export const DOCS_SCENARIOS: readonly DocsScenario[] = [
     artifact: "需求拆分建议（Feature / Story 与拆分依据）",
     capability: {
       kind: "requirement_analysis",
-      stageId: "docs.spec",
-      intent: "spec_draft",
-      draftKind: "prd",
+      stageId: "docs.analysis",
+      intent: "question",
+      scope: "requirement",
+      directive:
+        "请把当前需求拆分为 Feature / Story，在 splitSuggestions 中给出拆分建议并说明拆分依据。",
     },
   },
 ];
@@ -133,37 +150,111 @@ export function resolveDocsScenario(id: unknown): DocsScenario {
   return isDocsScenarioId(id) ? findDocsScenario(id) : findDocsScenario(DOCS_DEFAULT_SCENARIO_ID);
 }
 
-/**
- * Body fields for an existing /api/workbench/assistant call in this scenario.
- * The explicit `agentId` is only added when the user picked one; otherwise the
- * server falls back to the bound agent / Mika.
- */
-export function buildScenarioAssistantRequest(input: {
-  scenarioId: DocsScenarioId;
+export interface ScenarioAssistantRequestBody {
   projectId: string;
-  message: string;
-  agentId?: string | null;
-  contextRefs?: readonly string[];
-}): {
-  projectId: string;
+  issueId?: string;
+  requirementId?: string;
   stageId: string;
   intent: string;
   draftKind?: "prd" | "ued";
   message: string;
   agentId?: string;
-} {
+}
+
+/**
+ * Body for the existing `/api/workbench/assistant` call of one scenario, sent
+ * when a message is posted from the docs chat shell. The explicit `agentId` is
+ * only added when the user picked one; otherwise the server falls back to the
+ * bound agent / Mika.
+ *
+ * - `prd`: `spec_draft` + `draftKind: "prd"` over the requirement's issue
+ *   (existing PRD draft capability); without a selected requirement it falls
+ *   back to the project-scoped `docs.spec` question so the send still works.
+ * - `split`: the requirement-analysis assistant (`docs.analysis`), the existing
+ *   capability that produces `splitSuggestions`.
+ * - `research` / `meeting`: the project-scoped report / meeting assistants.
+ * - `spec`: the project-scoped `docs.spec` Q&A assistant.
+ */
+export function buildScenarioAssistantRequest(input: {
+  scenarioId: DocsScenarioId;
+  projectId: string;
+  requirementId?: string | null;
+  issueId?: string | null;
+  message: string;
+  agentId?: string | null;
+  contextRefs?: readonly string[];
+}): ScenarioAssistantRequestBody {
   const scenario = findDocsScenario(input.scenarioId);
+  const capability = scenario.capability;
   const contextLine = input.contextRefs?.length
-    ? `\n已挂载上下文：${input.contextRefs.join("、")}`
+    ? `引用来源：${input.contextRefs.join("、")}\n`
     : "";
-  return {
+  const directive = capability.directive ? `\n${capability.directive}` : "";
+  const message = `${contextLine}${input.message.trim()}${directive}`;
+  const agentId = input.agentId?.trim() || undefined;
+  const requirementId = input.requirementId?.trim() || undefined;
+  const issueId = input.issueId?.trim() || undefined;
+
+  if (capability.draftKind && requirementId && issueId) {
+    return {
+      projectId: input.projectId,
+      issueId,
+      requirementId,
+      stageId: capability.stageId,
+      intent: capability.intent,
+      draftKind: capability.draftKind,
+      message,
+      ...(agentId ? { agentId } : {}),
+    };
+  }
+
+  const base = {
     projectId: input.projectId,
-    stageId: scenario.capability.stageId,
-    intent: scenario.capability.intent,
-    ...(scenario.capability.draftKind ? { draftKind: scenario.capability.draftKind } : {}),
-    message: `${input.message.trim()}${contextLine}`,
-    ...(input.agentId ? { agentId: input.agentId } : {}),
+    stageId: capability.stageId,
+    intent: capability.intent,
+    message,
+    ...(agentId ? { agentId } : {}),
   };
+  if (capability.scope === "requirement" && issueId) {
+    return {
+      ...base,
+      ...(capability.intent === "question" ? { intent: capability.intent } : {}),
+      issueId,
+    };
+  }
+  if (capability.draftKind) {
+    // PRD draft without a selected requirement: fall back to the existing
+    // project-scoped docs Q&A so the message still reaches an assistant.
+    return { ...base, stageId: "docs.spec", intent: "question" };
+  }
+  return base;
+}
+
+export type ScenarioAssistantReply =
+  | { available: true; text: string }
+  | { available: false; reason: string };
+
+const UNUSABLE_REPLY_REASON = "助手返回的内容无法识别";
+
+/**
+ * Reads the terminal reply of one scenario assistant call. Project Q&A and
+ * analysis replies carry `reply`; the `spec_draft` PRD reply carries `body`.
+ * An unavailable answer keeps its server reason so the chat bubble can show it.
+ */
+export function parseScenarioAssistantReply(raw: unknown): ScenarioAssistantReply {
+  if (typeof raw !== "object" || raw === null) {
+    return { available: false, reason: UNUSABLE_REPLY_REASON };
+  }
+  const record = raw as Record<string, unknown>;
+  if (record.available !== true) {
+    const reason = typeof record.reason === "string" ? record.reason.trim() : "";
+    return { available: false, reason: reason || UNUSABLE_REPLY_REASON };
+  }
+  const reply = typeof record.reply === "string" ? record.reply.trim() : "";
+  const body = typeof record.body === "string" ? record.body.trim() : "";
+  const text = reply || body;
+  if (!text) return { available: false, reason: UNUSABLE_REPLY_REASON };
+  return { available: true, text };
 }
 
 // ---------------------------------------------------------------------------
@@ -199,54 +290,6 @@ export function writeStoredDocsScenario(key: string, scenarioId: DocsScenarioId)
   } catch {
     // Storage can be unavailable (private mode / quota); the in-memory
     // selection still holds for this session.
-  }
-}
-
-function readSessionScenarioMap(wsId: string, projectId: string): Record<string, DocsScenarioId> {
-  if (typeof window === "undefined") return {};
-  try {
-    const raw = window.localStorage.getItem(docsSessionScenarioStorageKey(wsId, projectId));
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as unknown;
-    if (typeof parsed !== "object" || parsed === null) return {};
-    const result: Record<string, DocsScenarioId> = {};
-    for (const [sessionId, value] of Object.entries(parsed as Record<string, unknown>)) {
-      if (isDocsScenarioId(value)) result[sessionId] = value;
-    }
-    return result;
-  } catch {
-    return {};
-  }
-}
-
-export function docsSessionScenarioStorageKey(wsId: string, projectId: string): string {
-  return `${SCENARIO_STORAGE_PREFIX}:sessions:${wsId}:${projectId}`;
-}
-
-export function readSessionDocsScenario(
-  wsId: string,
-  projectId: string,
-  sessionId: string,
-): DocsScenarioId | null {
-  return readSessionScenarioMap(wsId, projectId)[sessionId] ?? null;
-}
-
-export function writeSessionDocsScenario(
-  wsId: string,
-  projectId: string,
-  sessionId: string,
-  scenarioId: DocsScenarioId,
-): void {
-  if (typeof window === "undefined") return;
-  try {
-    const map = readSessionScenarioMap(wsId, projectId);
-    map[sessionId] = scenarioId;
-    window.localStorage.setItem(
-      docsSessionScenarioStorageKey(wsId, projectId),
-      JSON.stringify(map),
-    );
-  } catch {
-    // Storage unavailable — in-memory state still tracks the open session.
   }
 }
 
@@ -297,4 +340,124 @@ export function resolveScenarioAgent(input: {
     explicitAgentId: input.selected?.id ?? null,
     choice,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Scenario conversations: the docs chat shell keeps its own transcript (the
+// workbench assistant is a request/response capability, not a chat session),
+// persisted per workspace + project (+ requirement) so a reload restores the
+// thread together with its scenario and agent.
+// ---------------------------------------------------------------------------
+
+export interface DocsScenarioTurn {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  /** Assistant failure / unavailable reason, rendered in place of content. */
+  error?: string;
+  createdAt: string;
+  scenarioId: DocsScenarioId;
+  agentId: string | null;
+  agentName: string;
+}
+
+export interface DocsScenarioConversation {
+  id: string;
+  scenarioId: DocsScenarioId;
+  agentId: string | null;
+  agentName: string;
+  title: string;
+  turns: DocsScenarioTurn[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function docsConversationsStorageKey(
+  wsId: string,
+  projectId: string,
+  requirementId?: string | null,
+): string {
+  return `${SCENARIO_STORAGE_PREFIX}:conversations:${wsId}:${projectId}:${requirementId ?? ""}`;
+}
+
+let scenarioIdCounter = 0;
+
+export function newDocsScenarioId(prefix: "conversation" | "turn"): string {
+  scenarioIdCounter += 1;
+  const random =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${scenarioIdCounter}`;
+  return `${prefix}-${random}`;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function parseTurn(value: unknown): DocsScenarioTurn | null {
+  if (!isRecord(value)) return null;
+  const id = typeof value.id === "string" ? value.id.trim() : "";
+  const role = value.role === "user" || value.role === "assistant" ? value.role : null;
+  if (!id || !role) return null;
+  const content = typeof value.content === "string" ? value.content : "";
+  const error = typeof value.error === "string" && value.error.trim() ? value.error : undefined;
+  return {
+    id,
+    role,
+    content,
+    ...(error ? { error } : {}),
+    createdAt: typeof value.createdAt === "string" ? value.createdAt : "",
+    scenarioId: isDocsScenarioId(value.scenarioId) ? value.scenarioId : DOCS_DEFAULT_SCENARIO_ID,
+    agentId: typeof value.agentId === "string" && value.agentId ? value.agentId : null,
+    agentName: typeof value.agentName === "string" ? value.agentName : "",
+  };
+}
+
+function parseConversation(value: unknown): DocsScenarioConversation | null {
+  if (!isRecord(value)) return null;
+  const id = typeof value.id === "string" ? value.id.trim() : "";
+  if (!id) return null;
+  const turns = Array.isArray(value.turns)
+    ? value.turns.map(parseTurn).filter((item): item is DocsScenarioTurn => item !== null)
+    : [];
+  return {
+    id,
+    scenarioId: isDocsScenarioId(value.scenarioId) ? value.scenarioId : DOCS_DEFAULT_SCENARIO_ID,
+    agentId: typeof value.agentId === "string" && value.agentId ? value.agentId : null,
+    agentName: typeof value.agentName === "string" ? value.agentName : "",
+    title: typeof value.title === "string" ? value.title : "",
+    turns,
+    createdAt: typeof value.createdAt === "string" ? value.createdAt : "",
+    updatedAt: typeof value.updatedAt === "string" ? value.updatedAt : "",
+  };
+}
+
+export function readDocsConversations(key: string): DocsScenarioConversation[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map(parseConversation)
+      .filter((item): item is DocsScenarioConversation => item !== null);
+  } catch {
+    return [];
+  }
+}
+
+export function writeDocsConversations(key: string, conversations: DocsScenarioConversation[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify(conversations));
+  } catch {
+    // Storage unavailable — the in-memory conversation still holds this session.
+  }
+}
+
+export function conversationTitleFromMessage(message: string): string {
+  const firstLine = message.trim().split(/\r?\n/)[0]?.trim() ?? "";
+  return firstLine.length > 40 ? `${firstLine.slice(0, 40)}…` : firstLine;
 }

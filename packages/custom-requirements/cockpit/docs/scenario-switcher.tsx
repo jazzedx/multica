@@ -48,6 +48,12 @@ export const SCENARIO_COPY = {
   emptyHint: "说一句你要写什么，智能体会按场景产出有结构的文档，结果出现在右侧产物区。",
   starterGroupLabel: "场景起手式",
   agentMenuNote: "智能体决定可用场景与产物形态",
+  newConversation: "新对话",
+  noConversations: "还没有对话，发送一条消息开始。",
+  untitledConversation: "未命名对话",
+  unknownAgent: "未绑定智能体",
+  conversationMeta: (scenarioLabel: string, agentName: string) =>
+    `${scenarioLabel} · ${agentName}`,
 } as const;
 
 export type ScenarioSwitchMode = "new" | "continue";
