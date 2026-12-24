@@ -56,12 +56,36 @@ func TestFoldGitConfigEnvSurvivesDroppedKeyNames(t *testing.T) {
 	}
 }
 
-func TestFoldGitConfigEnvLeavesMalformedConfigForGit(t *testing.T) {
+func TestFoldGitConfigEnvDropsMalformedConfig(t *testing.T) {
+	// A counted entry without its value is dropped; the valid pair survives.
 	env := map[string]string{"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "a.b", "GIT_CONFIG_VALUE_0": "c"}
 	FoldGitConfigEnv(env, nil)
-	if env["GIT_CONFIG_COUNT"] != "2" || env["GIT_CONFIG_KEY_0"] != "a.b" || env["GIT_CONFIG_PARAMETERS"] != "" {
-		t.Fatalf("malformed config rewritten: %v", env)
+	if env["GIT_CONFIG_PARAMETERS"] != "'a.b'='c'" {
+		t.Fatalf("valid pair not folded, malformed pair not dropped: %v", env)
 	}
+	for key := range env {
+		if strings.HasPrefix(key, "GIT_CONFIG_KEY_") || strings.HasPrefix(key, "GIT_CONFIG_VALUE_") {
+			t.Fatalf("counted entry left behind: %v", env)
+		}
+	}
+
+	// An empty inherited key and a malformed inherited GIT_CONFIG_PARAMETERS
+	// entry must not reach git.
+	inherited := []string{
+		"GIT_CONFIG_COUNT=1",
+		"GIT_CONFIG_KEY_0=",
+		"GIT_CONFIG_VALUE_0=x",
+		"GIT_CONFIG_PARAMETERS=''='x'",
+	}
+	env = map[string]string{"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "user.name", "GIT_CONFIG_VALUE_0": "Agent"}
+	FoldGitConfigEnv(env, inherited)
+	if env["GIT_CONFIG_COUNT"] != "0" {
+		t.Fatalf("inherited count not neutralized: %q", env["GIT_CONFIG_COUNT"])
+	}
+	if env["GIT_CONFIG_PARAMETERS"] != "'user.name'='Agent'" {
+		t.Fatalf("malformed parameters not filtered: %q", env["GIT_CONFIG_PARAMETERS"])
+	}
+
 	none := map[string]string{"PATH": "/bin"}
 	FoldGitConfigEnv(none, nil)
 	if len(none) != 1 {

@@ -1,8 +1,9 @@
 package execenv
 
 import (
-	"strconv"
 	"strings"
+
+	"github.com/multica-ai/multica/server/internal/gitenv"
 )
 
 // FoldGitConfigEnv moves the GIT_CONFIG_COUNT / GIT_CONFIG_KEY_<n> /
@@ -11,54 +12,72 @@ import (
 // drop variables whose names contain KEY; losing GIT_CONFIG_KEY_<n> while
 // GIT_CONFIG_COUNT survives makes every git command fail. Git reads the
 // counted entries before GIT_CONFIG_PARAMETERS, so they are placed first.
-// Malformed counted entries are left as they are for git to report.
+//
+// Malformed counted entries (an empty key, a missing value, or a count that
+// does not match) and malformed GIT_CONFIG_PARAMETERS entries are dropped
+// instead of being handed to git, so an inherited broken config cannot make
+// every command fail with "error: empty config key".
 func FoldGitConfigEnv(env map[string]string, inherited []string) {
-	base := make(map[string]string)
+	baseHasCount, baseHasParams := false, false
 	for _, entry := range inherited {
-		if key, value, ok := strings.Cut(entry, "="); ok && strings.HasPrefix(key, "GIT_CONFIG_") {
-			base[key] = value
-		}
-	}
-	lookup := func(key string) (string, bool) {
-		if value, ok := env[key]; ok {
-			return value, true
-		}
-		value, ok := base[key]
-		return value, ok
-	}
-	raw, ok := lookup("GIT_CONFIG_COUNT")
-	if !ok {
-		return
-	}
-	count, err := strconv.Atoi(strings.TrimSpace(raw))
-	if err != nil || count <= 0 {
-		return
-	}
-	pairs := make([]string, 0, count+1)
-	for i := 0; i < count; i++ {
-		key, ok := lookup("GIT_CONFIG_KEY_" + strconv.Itoa(i))
-		if !ok || key == "" {
-			return
-		}
-		value, ok := lookup("GIT_CONFIG_VALUE_" + strconv.Itoa(i))
+		name, _, ok := strings.Cut(entry, "=")
 		if !ok {
-			return
+			continue
 		}
-		pairs = append(pairs, gitSingleQuote(key)+"="+gitSingleQuote(value))
+		switch strings.ToUpper(name) {
+		case "GIT_CONFIG_COUNT":
+			baseHasCount = true
+		case "GIT_CONFIG_PARAMETERS":
+			baseHasParams = true
+		}
 	}
-	if params, ok := lookup("GIT_CONFIG_PARAMETERS"); ok && strings.TrimSpace(params) != "" {
-		pairs = append(pairs, params)
+	_, envHasCount := lookupEnvFold(env, "GIT_CONFIG_COUNT")
+	params, envHasParams := lookupEnvFold(env, "GIT_CONFIG_PARAMETERS")
+	if !envHasParams {
+		for _, entry := range inherited {
+			if name, value, ok := strings.Cut(entry, "="); ok && strings.EqualFold(name, "GIT_CONFIG_PARAMETERS") {
+				params = value
+				break
+			}
+		}
 	}
-	for i := 0; i < count; i++ {
-		delete(env, "GIT_CONFIG_KEY_"+strconv.Itoa(i))
-		delete(env, "GIT_CONFIG_VALUE_"+strconv.Itoa(i))
+	if !envHasCount && !baseHasCount && !envHasParams && !baseHasParams {
+		return
 	}
-	if _, inheritedCount := base["GIT_CONFIG_COUNT"]; inheritedCount {
+	pairs := gitenv.ResolveCounted(env, inherited)
+	filtered := gitenv.SanitizeParameters(params)
+
+	for key := range env {
+		if gitenv.IsCountedKey(key) || strings.EqualFold(key, "GIT_CONFIG_PARAMETERS") {
+			delete(env, key)
+		}
+	}
+	if baseHasCount {
 		env["GIT_CONFIG_COUNT"] = "0"
-	} else {
-		delete(env, "GIT_CONFIG_COUNT")
 	}
-	env["GIT_CONFIG_PARAMETERS"] = strings.Join(pairs, " ")
+	if len(pairs) > 0 {
+		parts := make([]string, 0, len(pairs)+1)
+		for _, p := range pairs {
+			parts = append(parts, gitSingleQuote(p.Key)+"="+gitSingleQuote(p.Value))
+		}
+		if filtered != "" {
+			parts = append(parts, filtered)
+		}
+		env["GIT_CONFIG_PARAMETERS"] = strings.Join(parts, " ")
+	} else if envHasParams || baseHasParams {
+		// An empty value overrides a malformed inherited GIT_CONFIG_PARAMETERS
+		// in the merged child environment.
+		env["GIT_CONFIG_PARAMETERS"] = filtered
+	}
+}
+
+func lookupEnvFold(env map[string]string, name string) (string, bool) {
+	for k, v := range env {
+		if strings.EqualFold(k, name) {
+			return v, true
+		}
+	}
+	return "", false
 }
 
 func gitSingleQuote(s string) string {

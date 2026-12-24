@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/multica-ai/multica/server/internal/gitenv"
 )
 
 // Antigravity (agy) reads every rule file, AGENTS.md included, only up to
@@ -317,7 +319,7 @@ func splitBriefSections(text string) []string {
 // The override replaces whatever core.excludesFile the user configured, so the
 // new file, written under envRoot, starts with that file's patterns.
 func ExcludeRuntimeFilesFromGit(agentEnv map[string]string, workDir, envRoot string, patterns ...string) error {
-	env := os.Environ()
+	env := gitenv.SanitizedEnv(os.Environ())
 	for k, v := range agentEnv {
 		env = append(env, k+"="+v)
 	}
@@ -340,15 +342,10 @@ func ExcludeRuntimeFilesFromGit(agentEnv map[string]string, workDir, envRoot str
 		return fmt.Errorf("write git excludes file: %w", err)
 	}
 
-	count := 0
-	if v, ok := agentEnv["GIT_CONFIG_COUNT"]; ok {
-		count, _ = strconv.Atoi(v)
-	} else if v := os.Getenv("GIT_CONFIG_COUNT"); v != "" {
-		count, _ = strconv.Atoi(v)
-	}
-	agentEnv[fmt.Sprintf("GIT_CONFIG_KEY_%d", count)] = "core.excludesFile"
-	agentEnv[fmt.Sprintf("GIT_CONFIG_VALUE_%d", count)] = path
-	agentEnv["GIT_CONFIG_COUNT"] = strconv.Itoa(count + 1)
+	// Append after the well-formed counted entries only: an inherited
+	// GIT_CONFIG_COUNT that disagrees with its keys (an empty or missing
+	// GIT_CONFIG_KEY_<n>) is repaired first so git does not fail parsing it.
+	gitenv.AppendPairs(agentEnv, os.Environ(), []gitenv.Pair{{Key: "core.excludesFile", Value: path}})
 	return nil
 }
 

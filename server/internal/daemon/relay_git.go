@@ -2,11 +2,11 @@ package daemon
 
 import (
 	"context"
+	"github.com/multica-ai/multica/server/internal/gitenv"
 	wire "github.com/multica-ai/multica/server/pkg/relayprotocol"
 	"net/http"
 	"net/url"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -150,12 +150,7 @@ func applyRelayGitEnv(env map[string]string, tokens map[string]string) []string 
 	if len(tokens) == 0 {
 		return nil
 	}
-	countVal, ok := env["GIT_CONFIG_COUNT"]
-	if !ok {
-		countVal = os.Getenv("GIT_CONFIG_COUNT")
-	}
-	count, _ := strconv.Atoi(countVal)
-	var configKeys []string
+	var pairs []gitenv.Pair
 	seenOrigin := make(map[string]bool, len(tokens))
 	for raw, token := range tokens {
 		// An empty helper resets the helper list inherited from the machine
@@ -165,22 +160,17 @@ func applyRelayGitEnv(env map[string]string, tokens map[string]string) []string 
 		// where every git in the task inherits it.
 		if origin := relayGitOrigin(raw); origin != "" && !seenOrigin[origin] {
 			seenOrigin[origin] = true
-			i := strconv.Itoa(count)
-			configKeys = append(configKeys, "GIT_CONFIG_KEY_"+i)
-			env["GIT_CONFIG_KEY_"+i] = "credential." + origin + ".helper"
-			env["GIT_CONFIG_VALUE_"+i] = ""
-			count++
+			pairs = append(pairs, gitenv.Pair{Key: "credential." + origin + ".helper", Value: ""})
 		}
-		for _, p := range [][2]string{{"http." + raw + ".extraHeader", "Authorization: Bearer " + token}, {"http." + raw + ".followRedirects", "false"}} {
-			i := strconv.Itoa(count)
-			configKeys = append(configKeys, "GIT_CONFIG_KEY_"+i)
-			env["GIT_CONFIG_KEY_"+i] = p[0]
-			env["GIT_CONFIG_VALUE_"+i] = p[1]
-			count++
-		}
+		pairs = append(pairs,
+			gitenv.Pair{Key: "http." + raw + ".extraHeader", Value: "Authorization: Bearer " + token},
+			gitenv.Pair{Key: "http." + raw + ".followRedirects", Value: "false"},
+		)
 	}
-	env["GIT_CONFIG_COUNT"] = strconv.Itoa(count)
-	return configKeys
+	// AppendPairs repairs any malformed counted config inherited from the
+	// daemon environment (for example an empty GIT_CONFIG_KEY_<n>) instead of
+	// numbering new entries after a broken count.
+	return gitenv.AppendPairs(env, os.Environ(), pairs)
 }
 
 // relayGitOrigin returns the scheme and host of a relay repository URL, the

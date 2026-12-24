@@ -143,6 +143,28 @@ func TestGitEnvPreservesExistingConfig(t *testing.T) {
 	}
 }
 
+func TestGitEnvRepairsMalformedInheritedConfig(t *testing.T) {
+	// An inherited counted config with an empty key (or a parameters entry
+	// with an empty key) made every git command fail with "error: empty config
+	// key" before it reached the remote.
+	clearGitConfigEnv(t)
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "")
+	t.Setenv("GIT_CONFIG_VALUE_0", "x")
+	t.Setenv("GIT_CONFIG_PARAMETERS", "''='x' 'user.name'='Agent'")
+
+	env := gitEnv()
+	cmd := exec.Command("git", "config", "--get", "safe.directory")
+	cmd.Env = env
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git config failed with inherited malformed config: %v: %s", err, out)
+	}
+	if strings.TrimSpace(string(out)) != "*" {
+		t.Fatalf("safe.directory = %q, want *", out)
+	}
+}
+
 func TestRunGitOutputTimesOut(t *testing.T) {
 	_, err := runGitOutputWithTimeout(0, "--version")
 	if !errors.Is(err, context.DeadlineExceeded) {

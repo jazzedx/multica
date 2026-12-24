@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/multica-ai/multica/server/internal/gitenv"
 	"github.com/multica-ai/multica/server/pkg/redact"
 	"github.com/multica-ai/multica/server/pkg/taskfailure"
 )
@@ -2130,6 +2131,10 @@ func envHasSandbox(env []string) bool {
 }
 
 func mergeEnv(base []string, extra map[string]string) []string {
+	// Repair an inherited env-scoped Git config before merging the task env:
+	// a malformed GIT_CONFIG_COUNT/KEY/VALUE block or GIT_CONFIG_PARAMETERS
+	// entry would otherwise make every git command in the task fail.
+	base = gitenv.SanitizedEnv(base)
 	env := make([]string, 0, len(base)+len(extra))
 	for _, entry := range base {
 		key, _, _ := strings.Cut(entry, "=")
