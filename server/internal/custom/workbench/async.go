@@ -10,9 +10,11 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/dbid"
+	"github.com/multica-ai/multica/server/pkg/protocol"
 	"github.com/multica-ai/multica/server/pkg/taskfailure"
 )
 
@@ -50,6 +52,10 @@ type submission struct {
 	Mode   string
 	Intent string
 	Plans  []stepPlan
+	// ChatSessionID / ChatMessage carry the shared chat session link for a
+	// docs workbench turn (empty for callers that do not link a session).
+	ChatSessionID string
+	ChatMessage   string
 }
 
 func unavailableReplyForReason(u Unavailable) unavailableReply {
@@ -129,6 +135,7 @@ func (e Endpoint) submitPrepared(w http.ResponseWriter, r *http.Request, actor A
 	root.Intent = sub.Intent
 	root.Chain = chain
 	root.Deadline = deadline
+	root.ChatSessionID = sub.ChatSessionID
 	if len(sub.Plans) > 0 {
 		first := sub.Plans[0]
 		root.Step = first.Step
@@ -191,6 +198,10 @@ func (e Endpoint) submitPrepared(w http.ResponseWriter, r *http.Request, actor A
 		slog.Info("workbench assistant task enqueued", "request_id", chain[i].TaskID, "step", plan.Step, "kind", kind)
 	}
 
+	if sub.ChatSessionID != "" {
+		e.recordChatUserMessage(ctx, sub.ChatSessionID, sub.ChatMessage, requestID)
+	}
+
 	if requestID == "" {
 		// Every step was served without an agent call (empty material scope).
 		outcome := e.renderChain(ctx, actor, root, TaskState{})
@@ -204,6 +215,7 @@ func (e Endpoint) submitPrepared(w http.ResponseWriter, r *http.Request, actor A
 		if tc, ok := ParseTaskContext(state.Context); ok && tc.WorkspaceID == root.WorkspaceID && tc.RequesterID == root.RequesterID {
 			outcome := e.renderChain(ctx, actor, tc, state)
 			if !outcome.pending {
+				e.recordChatAssistantMessage(ctx, tc, outcome)
 				e.writeOutcome(w, outcome, requestID)
 				return
 			}
@@ -293,6 +305,7 @@ func (e Endpoint) Poll(w http.ResponseWriter, r *http.Request, actor Actor, requ
 		})
 		return
 	}
+	e.recordChatAssistantMessage(r.Context(), tc, outcome)
 	writeJSON(w, http.StatusOK, withRequestID(outcome.body, requestID))
 }
 
@@ -384,7 +397,9 @@ func (e Endpoint) submitIssueQuestion(w http.ResponseWriter, r *http.Request, re
 		kind = KindRequirementAnalysis
 	}
 	e.submitPrepared(w, r, actor, agents, submission{
-		Mode: ModeIssue,
+		Mode:          ModeIssue,
+		ChatSessionID: request.ChatSessionID,
+		ChatMessage:   request.Message,
 		Plans: []stepPlan{{
 			Step:         StepQuestion,
 			Kind:         kind,
@@ -415,14 +430,14 @@ func (e Endpoint) prepareProjectQuestionPlan(ctx context.Context, request Reques
 		return stepPlan{}, err
 	}
 	return stepPlan{
-		Step:         StepProjectQuestion,
-		Kind:         stageAssistantKind(request.StageID),
-		ProjectID:    request.ProjectID,
-		StageID:      request.StageID,
-		MaterialIDs:  request.materialIDs,
-		Question:     request.Message,
-		SystemPrompt: projectSystemPromptForStage(request.StageID),
-		UserPrompt:   facts.prompt(request.Message),
+		Step:                   StepProjectQuestion,
+		Kind:                   stageAssistantKind(request.StageID),
+		ProjectID:              request.ProjectID,
+		StageID:                request.StageID,
+		MaterialIDs:            request.materialIDs,
+		Question:               request.Message,
+		SystemPrompt:           projectSystemPromptForStage(request.StageID),
+		UserPrompt:             facts.prompt(request.Message),
 		AttachProjectResources: researchStageUsesProjectResources(request.StageID) && len(facts.Resources) > 0,
 	}, nil
 }
@@ -437,7 +452,12 @@ func (e Endpoint) submitProjectQuestion(w http.ResponseWriter, r *http.Request, 
 		writeProjectLookupError(w, err, "failed to read the workbench context")
 		return
 	}
-	e.submitPrepared(w, r, actor, agents, submission{Mode: ModeProjectQuestion, Plans: []stepPlan{plan}})
+	e.submitPrepared(w, r, actor, agents, submission{
+		Mode:          ModeProjectQuestion,
+		Plans:         []stepPlan{plan},
+		ChatSessionID: request.ChatSessionID,
+		ChatMessage:   request.Message,
+	})
 }
 
 func (e Endpoint) prepareGapPlan(ctx context.Context, request Request, actor Actor) (stepPlan, error) {
@@ -472,7 +492,13 @@ func (e Endpoint) submitGapQuestions(w http.ResponseWriter, r *http.Request, req
 		writeProjectLookupError(w, err, "failed to read the project knowledge base")
 		return
 	}
-	e.submitPrepared(w, r, actor, agents, submission{Mode: mode, Intent: IntentGapQuestions, Plans: []stepPlan{plan}})
+	e.submitPrepared(w, r, actor, agents, submission{
+		Mode:          mode,
+		Intent:        IntentGapQuestions,
+		Plans:         []stepPlan{plan},
+		ChatSessionID: request.ChatSessionID,
+		ChatMessage:   request.Message,
+	})
 }
 
 func (e Endpoint) prepareDraftPlan(ctx context.Context, request Request, actor Actor) (stepPlan, error) {
@@ -499,7 +525,13 @@ func (e Endpoint) submitExtractDraftsIntent(w http.ResponseWriter, r *http.Reque
 		e.writeDirectDraftsIntent(w, ctx, prep)
 		return
 	}
-	e.submitPrepared(w, r, actor, agents, submission{Mode: ModeDraftsIntent, Intent: IntentExtractDrafts, Plans: []stepPlan{draftPlanFromPrep(request.ProjectID, request.StageID, request.materialIDs, prep)}})
+	e.submitPrepared(w, r, actor, agents, submission{
+		Mode:          ModeDraftsIntent,
+		Intent:        IntentExtractDrafts,
+		Plans:         []stepPlan{draftPlanFromPrep(request.ProjectID, request.StageID, request.materialIDs, prep)},
+		ChatSessionID: request.ChatSessionID,
+		ChatMessage:   request.Message,
+	})
 }
 
 // writeDirectDraftsIntent serves one extract_drafts intent through the
@@ -603,7 +635,120 @@ func (e Endpoint) submitAutoIntent(w http.ResponseWriter, r *http.Request, reque
 			mode = ModeAutoSingleDrafts
 		}
 	}
-	e.submitPrepared(w, r, actor, agents, submission{Mode: mode, Intent: IntentAuto, Plans: plans})
+	e.submitPrepared(w, r, actor, agents, submission{
+		Mode:          mode,
+		Intent:        IntentAuto,
+		Plans:         plans,
+		ChatSessionID: request.ChatSessionID,
+		ChatMessage:   request.Message,
+	})
+}
+
+// ---- shared chat session linkage (VTX-339) -------------------------------
+
+func chatSessionUUID(id string) (pgtype.UUID, bool) {
+	parsed, err := util.ParseUUID(strings.TrimSpace(id))
+	if err != nil {
+		return pgtype.UUID{}, false
+	}
+	return parsed, true
+}
+
+// recordChatUserMessage appends the user's turn to the linked shared chat
+// session. Best effort: a write failure is logged and never blocks the
+// assistant reply.
+func (e Endpoint) recordChatUserMessage(ctx context.Context, sessionID, content, taskID string) {
+	sid, ok := chatSessionUUID(sessionID)
+	if !ok || strings.TrimSpace(content) == "" {
+		return
+	}
+	params := db.CreateChatMessageParams{
+		ID:            dbid.NewV7(),
+		ChatSessionID: sid,
+		Role:          "user",
+		Content:       content,
+		MessageKind:   pgtype.Text{String: protocol.ChatMessageKindMessage, Valid: true},
+	}
+	if tid, ok := chatSessionUUID(taskID); ok {
+		params.TaskID = tid
+	}
+	if _, err := e.Store.CreateChatMessage(ctx, params); err != nil {
+		slog.Warn("workbench assistant chat user message write failed", "chat_session_id", sessionID, "error", err)
+		return
+	}
+	if err := e.Store.TouchChatSession(ctx, sid); err != nil {
+		slog.Warn("workbench assistant chat session touch failed", "chat_session_id", sessionID, "error", err)
+	}
+}
+
+// recordChatAssistantMessage appends the terminal assistant reply to the
+// linked shared chat session, once per task chain.
+func (e Endpoint) recordChatAssistantMessage(ctx context.Context, tc TaskContext, outcome chainOutcome) {
+	if strings.TrimSpace(tc.ChatSessionID) == "" || outcome.pending || outcome.err != nil || outcome.body == nil {
+		return
+	}
+	sid, ok := chatSessionUUID(tc.ChatSessionID)
+	if !ok {
+		return
+	}
+	taskID := ""
+	for _, entry := range tc.Chain {
+		if entry.TaskID != "" {
+			taskID = entry.TaskID
+			break
+		}
+	}
+	params := db.CreateChatMessageParams{
+		ID:            dbid.NewV7(),
+		ChatSessionID: sid,
+		Role:          "assistant",
+		Content:       assistantChatText(outcome.body),
+		MessageKind:   pgtype.Text{String: protocol.ChatMessageKindMessage, Valid: true},
+	}
+	if tid, ok := chatSessionUUID(taskID); ok {
+		if _, err := e.Store.GetChatMessageByTaskAssistant(ctx, tid); err == nil {
+			return
+		}
+		params.TaskID = tid
+	}
+	if strings.TrimSpace(params.Content) == "" {
+		return
+	}
+	if _, err := e.Store.CreateChatMessage(ctx, params); err != nil {
+		slog.Warn("workbench assistant chat assistant message write failed", "chat_session_id", tc.ChatSessionID, "error", err)
+		return
+	}
+	if err := e.Store.TouchChatSession(ctx, sid); err != nil {
+		slog.Warn("workbench assistant chat session touch failed", "chat_session_id", tc.ChatSessionID, "error", err)
+	}
+}
+
+// assistantChatText renders the user-visible reply for a terminal outcome:
+// the reply/body text when available, the structured reason when the
+// assistant could not answer, and the raw payload only as a last resort.
+func assistantChatText(body any) string {
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return ""
+	}
+	var parsed struct {
+		Reply  string `json:"reply"`
+		Body   string `json:"body"`
+		Reason string `json:"reason"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return ""
+	}
+	if text := strings.TrimSpace(parsed.Reply); text != "" {
+		return text
+	}
+	if text := strings.TrimSpace(parsed.Body); text != "" {
+		return text
+	}
+	if text := strings.TrimSpace(parsed.Reason); text != "" {
+		return text
+	}
+	return ""
 }
 
 // ---- polling / rendering -------------------------------------------------

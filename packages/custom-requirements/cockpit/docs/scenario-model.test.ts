@@ -14,8 +14,11 @@ import {
   readDocsConversations,
   readStoredDocsScenario,
   resolveDocsScenario,
+  readSessionDocsScenario,
   resolveScenarioAgent,
   scenarioAgentStorageKey,
+  scenarioNewSessionAgentId,
+  writeSessionDocsScenario,
   writeDocsConversations,
   writeStoredDocsScenario,
   type DocsScenarioConversation,
@@ -377,5 +380,81 @@ describe("VTX-339 docs scenarios", () => {
     });
     expect(failed.choice.available).toBe(false);
     expect(failed.choice.reason).toBe("智能体列表加载失败");
+  });
+});
+
+describe("VTX-339 shared chat session linkage", () => {
+  const config = {
+    defaultAgentKey: "mika",
+    defaultAgentId: "11111111-1111-1111-1111-111111111111",
+    defaultAgentName: "Mika",
+    defaultAvailable: true,
+    defaultReason: null,
+    defaultRetryable: false,
+    assistants: [
+      {
+        kind: "requirement_analysis",
+        agentId: "22222222-2222-2222-2222-222222222222",
+        agentName: "需求拆分助手",
+        source: "configured" as const,
+        available: true,
+        reason: null,
+        retryable: false,
+      },
+    ],
+    agents: [
+      {
+        id: "11111111-1111-1111-1111-111111111111",
+        name: "Mika",
+        description: null,
+        runtimeStatus: "online",
+        available: true,
+        reason: null,
+        retryable: false,
+        systemKey: "mika",
+      },
+    ],
+  };
+
+  it("carries chatSessionId on every scenario request body", () => {
+    const body = buildScenarioAssistantRequest({
+      scenarioId: "spec",
+      projectId: "p1",
+      message: "问题",
+      chatSessionId: "33333333-3333-3333-3333-333333333333",
+    });
+    expect(body.chatSessionId).toBe("33333333-3333-3333-3333-333333333333");
+    expect(body.stageId).toBe("docs.spec");
+  });
+
+  it("binds a scenario to a shared chat session and restores it", () => {
+    expect(readSessionDocsScenario("ws-1", "p1", "s-1")).toBeNull();
+    writeSessionDocsScenario("ws-1", "p1", "s-1", "meeting");
+    expect(readSessionDocsScenario("ws-1", "p1", "s-1")).toBe("meeting");
+    expect(readSessionDocsScenario("ws-1", "p2", "s-1")).toBeNull();
+  });
+
+  it("picks the concrete agent a new shared session is created with", () => {
+    expect(
+      scenarioNewSessionAgentId({
+        config: config as never,
+        scenarioId: "split",
+        explicitAgentId: null,
+      }),
+    ).toBe("22222222-2222-2222-2222-222222222222");
+    expect(
+      scenarioNewSessionAgentId({
+        config: config as never,
+        scenarioId: "spec",
+        explicitAgentId: null,
+      }),
+    ).toBe("11111111-1111-1111-1111-111111111111");
+    expect(
+      scenarioNewSessionAgentId({
+        config: config as never,
+        scenarioId: "spec",
+        explicitAgentId: "44444444-4444-4444-4444-444444444444",
+      }),
+    ).toBe("44444444-4444-4444-4444-444444444444");
   });
 });

@@ -1,174 +1,62 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Agent, ChatMessage, ChatPendingTask, Project } from "@multica/core/types";
+import { useCallback, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { api } from "@multica/core/api";
+import { useChatStore } from "@multica/core/chat";
+import { chatKeys } from "@multica/core/chat/queries";
+import type { Project } from "@multica/core/types";
 import type { ChatController } from "../../pipeline-console/chat-surface";
 import { requestWorkbenchEndpoint } from "../../workbench-async";
 import {
   buildScenarioAssistantRequest,
   conversationTitleFromMessage,
-  docsConversationsStorageKey,
-  newDocsScenarioId,
   parseScenarioAssistantReply,
-  readDocsConversations,
-  writeDocsConversations,
-  type DocsScenarioConversation,
+  writeSessionDocsScenario,
   type DocsScenarioId,
-  type DocsScenarioTurn,
 } from "./scenario-model";
 
-export interface ScenarioConversationInput {
+export interface ScenarioChatInput {
   wsId: string;
   project: Project;
+  /** Shared workspace-chat controller the docs shell renders with. */
+  controller: ChatController;
+  scenarioId: DocsScenarioId;
   requirementId?: string | null;
   /** Underlying issue UUID the assistant request needs alongside the display id. */
   requirementIssueId?: string | null;
-  scenarioId: DocsScenarioId;
-  agentId: string | null;
-  agentName: string;
+  /** Agent the scenario stores (used when a new shared chat session is created). */
+  scenarioAgentId: string | null;
+  /** Concrete agent UUID to create a new session with (default agent fallback). */
+  newSessionAgentId: string | null;
   agentAvailable: boolean;
   references: readonly string[];
 }
 
-export interface ScenarioConversationState {
-  conversations: DocsScenarioConversation[];
-  activeConversationId: string | null;
-  turns: DocsScenarioTurn[];
+export interface ScenarioChatState {
   sending: boolean;
-  draftInsertRequest: { id: number; content: string } | null;
-  handleDraftInsertApplied: () => void;
-  focusInputRequest: number;
-  insertIntoDraft: (content: string) => void;
-  openConversation: (id: string) => void;
-  startNewConversation: () => void;
-  updateActiveScenario: (scenarioId: DocsScenarioId) => void;
-  updateActiveAgent: (agentId: string | null, agentName: string) => void;
-  referenceConversationScenario: (conversationId: string, scenarioId: DocsScenarioId) => void;
-  controller: ChatController;
+  /** Last unavailable reason from the assistant, cleared on the next send. */
+  unavailableReason: string | null;
+  send: (content: string) => Promise<boolean>;
+  stop: () => void;
 }
 
 /**
- * VTX-339 scenario conversation: the docs chat shell sends every message to
- * the existing `/api/workbench/assistant` capability the current scenario maps
- * to (`buildScenarioAssistantRequest`), carrying the scenario's stored agent
- * as an explicit `agentId`. Replies are kept as a local transcript per
- * workspace + project (+ requirement), bound to the scenario and agent that
- * produced them.
+ * VTX-339 scenario send over the shared chat session chain: the docs chat
+ * shell keeps using the workspace chat session (shared rail, shared
+ * transcript) and each message is routed through the existing
+ * `/api/workbench/assistant` scenario capability, linked to that session via
+ * `chatSessionId` so the server writes both turns into the shared transcript.
  */
-export function useScenarioConversation(input: ScenarioConversationInput): ScenarioConversationState {
-  const {
-    wsId,
-    project,
-    requirementId,
-    requirementIssueId,
-    scenarioId,
-    agentId,
-    agentName,
-    agentAvailable,
-  } = input;
-  const storageKey = useMemo(
-    () => docsConversationsStorageKey(wsId, project.id, requirementId),
-    [wsId, project.id, requirementId],
-  );
-
-  const [conversations, setConversations] = useState<DocsScenarioConversation[]>([]);
-  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+export function useScenarioChat(input: ScenarioChatInput): ScenarioChatState {
+  const { wsId, project, controller, scenarioId, requirementIssueId, requirementId } = input;
+  const queryClient = useQueryClient();
   const [sending, setSending] = useState(false);
-  const [pendingSince, setPendingSince] = useState<string | null>(null);
-  const [draftInsertRequest, setDraftInsertRequest] = useState<{ id: number; content: string } | null>(
-    null,
-  );
-  const [focusInputRequest, setFocusInputRequest] = useState(0);
-
-  const conversationsRef = useRef<DocsScenarioConversation[]>([]);
-  const activeIdRef = useRef<string | null>(null);
+  const [unavailableReason, setUnavailableReason] = useState<string | null>(null);
   const sendingRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const referencesRef = useRef<readonly string[]>(input.references);
   referencesRef.current = input.references;
-  const draftSeqRef = useRef(0);
-
-  const persist = useCallback(
-    (next: DocsScenarioConversation[]) => {
-      conversationsRef.current = next;
-      setConversations(next);
-      writeDocsConversations(storageKey, next);
-    },
-    [storageKey],
-  );
-
-  useEffect(() => {
-    const stored = readDocsConversations(storageKey);
-    conversationsRef.current = stored;
-    activeIdRef.current = null;
-    setConversations(stored);
-    setActiveConversationId(null);
-    setSending(false);
-    sendingRef.current = false;
-    abortRef.current?.abort();
-    abortRef.current = null;
-    setPendingSince(null);
-  }, [storageKey]);
-
-  const requestFocus = useCallback(() => setFocusInputRequest((n) => n + 1), []);
-
-  const openConversation = useCallback(
-    (id: string) => {
-      activeIdRef.current = id;
-      setActiveConversationId(id);
-      requestFocus();
-    },
-    [requestFocus],
-  );
-
-  const startNewConversation = useCallback(() => {
-    activeIdRef.current = null;
-    setActiveConversationId(null);
-    requestFocus();
-  }, [requestFocus]);
-
-  const patchConversation = useCallback(
-    (conversationId: string, patch: Partial<DocsScenarioConversation>) => {
-      const current = conversationsRef.current;
-      if (!current.some((conversation) => conversation.id === conversationId)) return;
-      persist(
-        current.map((conversation) =>
-          conversation.id === conversationId ? { ...conversation, ...patch } : conversation,
-        ),
-      );
-    },
-    [persist],
-  );
-
-  const updateActiveScenario = useCallback(
-    (nextScenarioId: DocsScenarioId) => {
-      const id = activeIdRef.current;
-      if (id) patchConversation(id, { scenarioId: nextScenarioId });
-    },
-    [patchConversation],
-  );
-
-  const referenceConversationScenario = useCallback(
-    (conversationId: string, nextScenarioId: DocsScenarioId) => {
-      patchConversation(conversationId, { scenarioId: nextScenarioId });
-    },
-    [patchConversation],
-  );
-
-  const updateActiveAgent = useCallback(
-    (nextAgentId: string | null, nextAgentName: string) => {
-      const id = activeIdRef.current;
-      if (id) patchConversation(id, { agentId: nextAgentId, agentName: nextAgentName });
-    },
-    [patchConversation],
-  );
-
-  const insertIntoDraft = useCallback((content: string) => {
-    draftSeqRef.current += 1;
-    setDraftInsertRequest({ id: draftSeqRef.current, content });
-  }, []);
-
-  const handleDraftInsertApplied = useCallback(() => setDraftInsertRequest(null), []);
 
   const stop = useCallback(() => {
     abortRef.current?.abort();
@@ -178,261 +66,102 @@ export function useScenarioConversation(input: ScenarioConversationInput): Scena
     async (raw: string): Promise<boolean> => {
       const content = raw.trim();
       if (!content || sendingRef.current) return false;
-      const now = new Date().toISOString();
-      const body = buildScenarioAssistantRequest({
-        scenarioId,
-        projectId: project.id,
-        requirementId,
-        issueId: requirementIssueId,
-        message: content,
-        agentId,
-        contextRefs: referencesRef.current,
-      });
-
-      const current = conversationsRef.current;
-      const existing = activeIdRef.current
-        ? current.find((conversation) => conversation.id === activeIdRef.current) ?? null
-        : null;
-      const userTurn: DocsScenarioTurn = {
-        id: newDocsScenarioId("turn"),
-        role: "user",
-        content,
-        createdAt: now,
-        scenarioId,
-        agentId,
-        agentName,
-      };
-      let base: DocsScenarioConversation;
-      let next: DocsScenarioConversation[];
-      if (existing) {
-        base = {
-          ...existing,
-          scenarioId,
-          agentId,
-          agentName,
-          title: existing.title || conversationTitleFromMessage(content),
-          turns: [...existing.turns, userTurn],
-          updatedAt: now,
-        };
-        next = current.map((conversation) =>
-          conversation.id === base.id ? base : conversation,
-        );
-      } else {
-        base = {
-          id: newDocsScenarioId("conversation"),
-          scenarioId,
-          agentId,
-          agentName,
-          title: conversationTitleFromMessage(content),
-          turns: [userTurn],
-          createdAt: now,
-          updatedAt: now,
-        };
-        next = [base, ...current];
+      if (!input.agentAvailable) {
+        setUnavailableReason("当前智能体不可用，请更换或切回 Mika 后重试");
+        return false;
       }
-      persist(next);
-      activeIdRef.current = base.id;
-      setActiveConversationId(base.id);
+
+      // An open shared session keeps its bound agent; a brand new chat uses
+      // the scenario's stored agent (or the workspace default agent).
+      const existingSessionId = controller.activeSessionId;
+      const sessionAgentId = existingSessionId
+        ? controller.activeAgent?.id ?? input.newSessionAgentId ?? input.scenarioAgentId
+        : input.scenarioAgentId ?? input.newSessionAgentId;
+      if (!sessionAgentId) {
+        setUnavailableReason("没有可用的智能体，无法发送");
+        return false;
+      }
 
       sendingRef.current = true;
       setSending(true);
-      setPendingSince(now);
-      const abort = new AbortController();
-      abortRef.current = abort;
+      setUnavailableReason(null);
+      const abortController = new AbortController();
+      abortRef.current = abortController;
 
-      let assistantTurn: DocsScenarioTurn;
+      let usedSessionId = existingSessionId;
       try {
+        let sessionId = existingSessionId;
+        if (!sessionId) {
+          const created = await api.createChatSession(
+            {
+              agent_id: sessionAgentId,
+              project_id: project.id,
+              title: conversationTitleFromMessage(content),
+            },
+            { workspaceId: wsId },
+          );
+          sessionId = created.id;
+          usedSessionId = sessionId;
+          useChatStore.getState().setActiveSession(sessionId);
+          await queryClient.invalidateQueries({ queryKey: chatKeys.sessions(wsId) });
+        }
+        writeSessionDocsScenario(wsId, project.id, sessionId, scenarioId);
+
+        const body = buildScenarioAssistantRequest({
+          scenarioId,
+          projectId: project.id,
+          requirementId,
+          issueId: requirementIssueId,
+          message: content,
+          agentId: sessionAgentId,
+          chatSessionId: sessionId,
+          contextRefs: referencesRef.current,
+        });
         const rawReply = await requestWorkbenchEndpoint(
           "/api/workbench/assistant",
           { method: "POST", body: JSON.stringify(body) },
-          { signal: abort.signal },
+          { signal: abortController.signal },
         );
         const reply = parseScenarioAssistantReply(rawReply);
-        assistantTurn = {
-          id: newDocsScenarioId("turn"),
-          role: "assistant",
-          content: reply.available ? reply.text : "",
-          ...(reply.available ? {} : { error: reply.reason }),
-          createdAt: new Date().toISOString(),
-          scenarioId,
-          agentId,
-          agentName,
-        };
+        if (!reply.available) setUnavailableReason(reply.reason);
+        return reply.available;
       } catch (error) {
-        const aborted = error instanceof Error && error.name === "AbortError";
-        const reason = aborted
-          ? "已停止生成"
-          : error instanceof Error && error.message
-            ? error.message
-            : String(error);
-        assistantTurn = {
-          id: newDocsScenarioId("turn"),
-          role: "assistant",
-          content: "",
-          error: reason,
-          createdAt: new Date().toISOString(),
-          scenarioId,
-          agentId,
-          agentName,
-        };
+        if (!(error instanceof Error && error.name === "AbortError")) {
+          setUnavailableReason(
+            error instanceof Error && error.message ? error.message : "助手请求失败，请稍后重试",
+          );
+        }
+        return false;
       } finally {
+        await Promise.all([
+          ...(usedSessionId
+            ? [
+                queryClient.invalidateQueries({
+                  queryKey: chatKeys.messagesPage(usedSessionId),
+                }),
+                queryClient.invalidateQueries({ queryKey: chatKeys.messages(usedSessionId) }),
+              ]
+            : []),
+          queryClient.invalidateQueries({ queryKey: chatKeys.sessions(wsId) }),
+        ]).catch(() => undefined);
         sendingRef.current = false;
         setSending(false);
-        setPendingSince(null);
-        if (abortRef.current === abort) abortRef.current = null;
+        abortRef.current = null;
       }
-
-      const latest = conversationsRef.current;
-      const target = latest.find((conversation) => conversation.id === base.id);
-      if (target) {
-        persist(
-          latest.map((conversation) =>
-            conversation.id === base.id
-              ? {
-                  ...conversation,
-                  turns: [...conversation.turns, assistantTurn],
-                  updatedAt: assistantTurn.createdAt,
-                }
-              : conversation,
-          ),
-        );
-      }
-      return true;
     },
-    [agentId, agentName, persist, project.id, requirementId, requirementIssueId, scenarioId],
-  );
-
-  const activeConversation = useMemo(
-    () =>
-      activeConversationId
-        ? conversations.find((conversation) => conversation.id === activeConversationId) ?? null
-        : null,
-    [activeConversationId, conversations],
-  );
-  const turns = useMemo(() => activeConversation?.turns ?? [], [activeConversation]);
-
-  const agent = useMemo(
-    () => ({ id: agentId ?? "mika", name: agentName }) as unknown as Agent,
-    [agentId, agentName],
-  );
-
-  const messages = useMemo<ChatMessage[]>(
-    () =>
-      turns.map((turn) => ({
-        id: turn.id,
-        chat_session_id: activeConversationId ?? "",
-        role: turn.role,
-        content: turn.error ? (turn.content ? `${turn.content}\n\n${turn.error}` : turn.error) : turn.content,
-        task_id: null,
-        created_at: turn.createdAt,
-      })),
-    [activeConversationId, turns],
-  );
-
-  const pendingTask = useMemo<ChatPendingTask | null>(
-    () =>
-      sending
-        ? {
-            task_id: "docs-scenario-pending",
-            status: "running",
-            created_at: pendingSince ?? new Date().toISOString(),
-          }
-        : null,
-    [pendingSince, sending],
-  );
-
-  const controller = useMemo(() => {
-    const fake: Record<string, unknown> = {
+    [
       wsId,
-      user: undefined,
-      agents: [],
-      availableAgents: agentAvailable ? [agent] : [],
-      agentsSettled: true,
-      sessions: [],
-      projects: [project],
-      activeSessionId: activeConversationId,
-      selectedAgentId: agentId,
-      activeProjectId: project.id,
-      projectContextUnsupported: false,
-      isProjectUpdating: false,
-      currentSession: null,
-      isSessionArchived: false,
-      isAgentArchived: false,
-      isAgentAccessRevoked: false,
-      isAgentRuntimeBound: agentAvailable,
-      activeAgent: agent,
-      slashSkills: [],
-      noAgent: false,
-      availability: undefined,
-      messages,
-      pendingTask,
-      pendingTaskLoading: false,
-      pendingTaskId: pendingTask?.task_id ?? null,
-      showSkeleton: false,
-      hasMessages: messages.length > 0,
-      firstItemIndex: 0,
-      hasOlderMessages: false,
-      isFetchingOlderMessages: false,
-      fetchOlderMessages: async () => {},
-      restoreDraftRequest: null,
-      handleRestoreDraftApplied: () => {},
-      focusInputRequest,
-      conversationStarterRequest: null,
-      handleConversationStarterApplied: () => {},
-      sendConversationStarter: () => {},
-      draftInsertRequest,
-      handleDraftInsertApplied,
-      insertIntoDraft,
-      handleSend: send,
-      handleStop: stop,
-      handleSendQueuedTaskNow: () => {},
-      handleEditQueuedTask: () => {},
-      handleRemoveQueuedTask: () => {},
-      handleClearQueuedTasks: () => {},
-      uploadEnabled: false,
-      handleNewChat: startNewConversation,
-      handleStartNewChat: startNewConversation,
-      handleSelectAgent: () => {},
-      handleSelectSession: () => {},
-      handleProjectChange: () => {},
-      advanceSelectionAfterArchive: () => ({ moved: false, targetSessionId: null, direction: null }),
-      archiveSession: () => {},
-      setActiveSession: () => {},
-      setSelectedAgentId: () => {},
-    };
-    return fake as unknown as ChatController;
-  }, [
-    activeConversationId,
-    agent,
-    agentAvailable,
-    agentId,
-    draftInsertRequest,
-    focusInputRequest,
-    handleDraftInsertApplied,
-    insertIntoDraft,
-    messages,
-    pendingTask,
-    project,
-    send,
-    startNewConversation,
-    stop,
-    wsId,
-  ]);
+      project.id,
+      controller,
+      scenarioId,
+      requirementId,
+      requirementIssueId,
+      input.agentAvailable,
+      input.scenarioAgentId,
+      input.newSessionAgentId,
+      queryClient,
+    ],
+  );
 
-  return {
-    conversations,
-    activeConversationId,
-    turns,
-    sending,
-    draftInsertRequest,
-    handleDraftInsertApplied,
-    focusInputRequest,
-    insertIntoDraft,
-    openConversation,
-    startNewConversation,
-    updateActiveScenario,
-    updateActiveAgent,
-    referenceConversationScenario,
-    controller,
-  };
+  return { sending, unavailableReason, send, stop };
 }

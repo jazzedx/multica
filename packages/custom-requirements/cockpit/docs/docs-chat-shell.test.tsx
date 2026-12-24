@@ -7,26 +7,68 @@ import type { ReactNode } from "react";
 
 const mocks = vi.hoisted(() => ({
   request: vi.fn(),
+  createChatSession: vi.fn(),
   assistantBodies: [] as Record<string, unknown>[],
-}));
-
-vi.mock("@multica/core/api", () => ({
-  api: {
-    request: (...args: unknown[]) => mocks.request(...args),
+  controller: {
+    activeSessionId: null as string | null,
+    activeAgent: null as { id: string; name: string } | null,
+    availableAgents: [] as { id: string; name: string }[],
+    handleNewChat: () => {
+      mocks.controller.activeSessionId = null;
+      mocks.controller.activeAgent = null;
+      mocks.controller.activeSessionId = null;
+    },
+    handleStartNewChat: (agent: { id: string; name: string }) => {
+      mocks.controller.activeSessionId = null;
+      mocks.controller.activeAgent = agent;
+    },
+    setSelectedAgentId: vi.fn(),
+    insertIntoDraft: vi.fn(),
   },
 }));
 
+vi.mock("@tanstack/react-query", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-query")>()),
+  useQueryClient: () => ({
+    invalidateQueries: vi.fn(() => Promise.resolve()),
+    setQueryData: vi.fn(),
+    getQueryData: vi.fn(),
+  }),
+}));
+
+vi.mock("@multica/core/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@multica/core/api")>()),
+  api: {
+    request: (...args: unknown[]) => mocks.request(...args),
+    createChatSession: (...args: unknown[]) => mocks.createChatSession(...args),
+  },
+}));
+
+vi.mock("@multica/core/chat", () => ({
+  useChatStore: {
+    getState: () => ({
+      setActiveSession: (id: string | null) => {
+        mocks.controller.activeSessionId = id;
+      },
+    }),
+  },
+}));
+
+vi.mock("@multica/views/chat/components/use-chat-controller", () => ({
+  useChatController: () => mocks.controller,
+}));
+
 vi.mock("../../pipeline-console/chat-surface", () => ({
+  ChatSessionsRail: () => <div data-chat-sessions-rail />,
   ChatSurface: ({
     controller,
+    sendOverride,
     beforeInput,
     emptyState,
     collapsed,
   }: {
-    controller?: {
-      messages: { id: string; role: string; content: string }[];
-      handleSend: (content: string) => unknown;
-    };
+    controller?: unknown;
+    sendOverride?: (content: string) => Promise<boolean>;
     beforeInput?: ReactNode;
     emptyState?: ReactNode;
     collapsed?: boolean;
@@ -34,34 +76,27 @@ vi.mock("../../pipeline-console/chat-surface", () => ({
     <div data-chat-surface data-chat-collapsed={collapsed ? "true" : "false"}>
       {emptyState}
       {beforeInput}
-      {controller ? (
-        <>
-          <button
-            type="button"
-            data-test-send
-            onClick={() => void controller.handleSend(TEST_MESSAGE)}
-          >
-            send
-          </button>
-          <div data-test-messages>
-            {controller.messages.map((message) => (
-              <p key={message.id} data-test-message={message.role}>
-                {message.content}
-              </p>
-            ))}
-          </div>
-        </>
+      {sendOverride ? (
+        <button
+          type="button"
+          data-test-send
+          onClick={() => {
+            void sendOverride(TEST_MESSAGE);
+          }}
+        >
+          send
+        </button>
       ) : null}
+      {controller ? null : null}
     </div>
   ),
 }));
 
 import { DocsChatShell } from "./docs-chat-shell";
 import {
-  docsConversationsStorageKey,
   docsScenarioStorageKey,
-  readDocsConversations,
   readStoredDocsScenario,
+  writeSessionDocsScenario,
 } from "./scenario-model";
 import { assistantStorageKey } from "../assistant-picker-model";
 
@@ -171,18 +206,38 @@ async function switchScenario(container: HTMLElement, scenarioId: string, mode?:
 }
 
 async function send(container: HTMLElement) {
+  await waitFor(() =>
+    expect(container.querySelector("[data-assistant-current]")?.textContent).toBeTruthy(),
+  );
   const before = mocks.assistantBodies.length;
   fireEvent.click(container.querySelector("[data-test-send]") as HTMLElement);
   await waitFor(() => expect(mocks.assistantBodies.length).toBe(before + 1));
-  await waitFor(() =>
-    expect(container.querySelector('[data-test-message="assistant"]')?.textContent).toBe("助手回复"),
-  );
   return mocks.assistantBodies[mocks.assistantBodies.length - 1]!;
 }
+
+let sessionSeq = 0;
 
 beforeEach(() => {
   window.localStorage.clear();
   mocks.assistantBodies = [];
+  sessionSeq = 0;
+  mocks.controller.activeSessionId = null;
+  mocks.controller.activeAgent = null;
+  mocks.controller.availableAgents = [
+    { id: MIKA_ID, name: "Mika" },
+    { id: SPLIT_ID, name: "需求拆分助手" },
+  ];
+  mocks.controller.setSelectedAgentId.mockClear();
+  mocks.createChatSession.mockReset();
+  mocks.createChatSession.mockImplementation(
+    async (data: { agent_id: string }) => {
+      sessionSeq += 1;
+      const session = { id: `00000000-0000-0000-0000-00000000000${sessionSeq}`, agent_id: data.agent_id };
+      mocks.controller.activeSessionId = session.id;
+      mocks.controller.activeAgent = { id: data.agent_id, name: data.agent_id };
+      return session;
+    },
+  );
   mocks.request.mockReset();
   mocks.request.mockImplementation((path: string, init?: { method?: string; body?: string }) => {
     if (path === "/api/workbench/assistant/config") return Promise.resolve(agentsConfig());
@@ -190,6 +245,7 @@ beforeEach(() => {
       mocks.assistantBodies.push(JSON.parse(init.body ?? "{}") as Record<string, unknown>);
       return Promise.resolve({ available: true, reply: "助手回复" });
     }
+    if (path === "/api/workbench/assistant/requests/missing") return Promise.resolve(null);
     return Promise.resolve(null);
   });
 });
@@ -237,10 +293,13 @@ describe("VTX-339 docs workbench scenario switching", () => {
     ).toContain("纪要、结论、待办与负责人");
   });
 
-  it("confirms a scenario switch in a dialog defaulting to 新开会话 and starts a new conversation", async () => {
+  it("confirms a scenario switch in a dialog defaulting to 新开会话 and starts a new shared conversation", async () => {
     const { container } = renderShell();
-    await send(container);
-    expect(container.querySelectorAll("[data-docs-conversation]")).toHaveLength(1);
+    const firstBody = await send(container);
+    const firstSessionId = firstBody.chatSessionId;
+    expect(firstSessionId).toBeTruthy();
+    expect(mocks.createChatSession).toHaveBeenCalledTimes(1);
+    expect(container.querySelector("[data-chat-sessions-rail]")).toBeTruthy();
 
     const menu = await openScenarioMenu(container);
     fireEvent.click(menu.querySelector('[data-scenario-option="spec"]') as HTMLElement);
@@ -257,23 +316,17 @@ describe("VTX-339 docs workbench scenario switching", () => {
     expect(
       (dialog.querySelector('[data-switch-option="new"]') as HTMLInputElement).checked,
     ).toBe(true);
-    expect(
-      (dialog.querySelector('[data-switch-option="continue"]') as HTMLInputElement).checked,
-    ).toBe(false);
 
     fireEvent.click(dialog.querySelector("[data-switch-confirm]") as HTMLElement);
     await waitFor(() => expect(scenarioLabel(container)).toBe("写规格与契约"));
     expect(container.querySelector("[data-scenario-switch-dialog]")).toBeNull();
     expect(window.localStorage.getItem(docsScenarioStorageKey("ws-1", "p1", ""))).toBe("spec");
-    expect(container.querySelector("[data-scenario-header]")?.textContent).toContain(
-      "写规格与契约",
-    );
-    // The new scenario starts on a blank thread while the old conversation stays in the rail.
-    expect(container.querySelectorAll("[data-test-message]")).toHaveLength(0);
-    expect(container.querySelectorAll("[data-docs-conversation]")).toHaveLength(1);
 
-    await send(container);
-    expect(container.querySelectorAll("[data-docs-conversation]")).toHaveLength(2);
+    // A new chat session is created for the new scenario, not reusing the old one.
+    const secondBody = await send(container);
+    expect(mocks.createChatSession).toHaveBeenCalledTimes(2);
+    expect(secondBody.chatSessionId).not.toBe(firstSessionId);
+    expect(secondBody).toMatchObject({ stageId: "docs.spec", intent: "question" });
   });
 
   it("cancelling the dialog leaves the scenario unchanged and starts no new conversation", async () => {
@@ -291,20 +344,15 @@ describe("VTX-339 docs workbench scenario switching", () => {
     expect(window.localStorage.getItem(docsScenarioStorageKey("ws-1", "p1", ""))).toBeNull();
   });
 
-  it("keeps the current conversation when 在当前会话继续 is chosen and rebinds its scenario", async () => {
+  it("keeps the current shared session when 在当前会话继续 is chosen and rebinds its scenario", async () => {
     const { container } = renderShell();
-    await send(container);
+    const firstBody = await send(container);
     await switchScenario(container, "meeting", "continue");
     expect(scenarioLabel(container)).toBe("会议纪要");
-    expect(container.querySelectorAll("[data-test-message]")).toHaveLength(2);
-    const stored = readDocsConversations(docsConversationsStorageKey("ws-1", "p1", ""));
-    expect(stored).toHaveLength(1);
-    expect(stored[0]!.scenarioId).toBe("meeting");
-    await waitFor(() =>
-      expect(
-        container.querySelector("[data-conversation-meta]")?.textContent,
-      ).toContain("会议纪要"),
-    );
+    const nextBody = await send(container);
+    expect(nextBody.chatSessionId).toBe(firstBody.chatSessionId);
+    expect(mocks.createChatSession).toHaveBeenCalledTimes(1);
+    expect(nextBody).toMatchObject({ stageId: "research.meeting", intent: "question" });
   });
 
   it("greys out agents without a bound/online runtime and shows the reason", async () => {
@@ -316,21 +364,15 @@ describe("VTX-339 docs workbench scenario switching", () => {
     expect(offline).toBeTruthy();
     expect(offline.disabled).toBe(true);
     expect(offline.getAttribute("aria-disabled")).toBe("true");
-    expect(
-      offline.querySelector("[data-assistant-runtime-status]")?.getAttribute(
-        "data-assistant-runtime-status",
-      ),
-    ).toBe("offline");
     expect(offline.textContent).toContain("不可用：助手智能体运行时离线");
   });
 
-  it("sends the scenario capability and agentId on every request and keeps them across reloads", async () => {
+  it("sends the scenario capability with the shared chatSessionId and scenario agent, across reloads", async () => {
     const { container } = renderShell(PROJECT, {
       requirementId: "REQ-0241",
       requirementIssueId: "issue-REQ-0241",
     });
 
-    // 写需求文档 → the existing spec_draft PRD capability over the requirement.
     const prdBody = await send(container);
     expect(prdBody).toMatchObject({
       projectId: "p1",
@@ -340,10 +382,14 @@ describe("VTX-339 docs workbench scenario switching", () => {
       intent: "spec_draft",
       draftKind: "prd",
       message: TEST_MESSAGE,
+      agentId: MIKA_ID,
     });
-    expect(prdBody.agentId).toBeUndefined();
+    expect(prdBody.chatSessionId).toBeTruthy();
+    expect(mocks.createChatSession).toHaveBeenCalledWith(
+      expect.objectContaining({ agent_id: MIKA_ID, project_id: "p1" }),
+      { workspaceId: "ws-1" },
+    );
 
-    // 写规格与契约 → pick agent A and send: the request carries agentId.
     await switchScenario(container, "spec");
     const option = await openAgentMenu(container);
     fireEvent.click(option);
@@ -355,29 +401,28 @@ describe("VTX-339 docs workbench scenario switching", () => {
       return found;
     });
     expect(dialog.getAttribute("aria-label")).toBe("切换智能体");
-    expect(
-      (dialog.querySelector('[data-switch-option="new"]') as HTMLInputElement).checked,
-    ).toBe(true);
     fireEvent.click(dialog.querySelector("[data-switch-confirm]") as HTMLElement);
     await waitFor(() =>
       expect(container.querySelector("[data-assistant-current]")?.textContent).toBe(
         "需求拆分助手",
       ),
     );
-    expect(
-      window.localStorage.getItem(assistantStorageKey("ws-1", "p1:REQ-0241", "docs_scenario:spec")),
-    ).toBe(JSON.stringify({ id: SPLIT_ID, name: "需求拆分助手" }));
     const specBody = await send(container);
     expect(specBody).toMatchObject({ stageId: "docs.spec", intent: "question", agentId: SPLIT_ID });
+    expect(mocks.createChatSession).toHaveBeenLastCalledWith(
+      expect.objectContaining({ agent_id: SPLIT_ID }),
+      { workspaceId: "ws-1" },
+    );
 
-    // 写需求文档 (default Mika) → send uses Mika, not agent A.
+    // 写需求文档 → back to Mika; new session created with Mika.
     await switchScenario(container, "prd");
     await waitFor(() =>
       expect(container.querySelector("[data-assistant-current]")?.textContent).toBe("Mika"),
     );
     const prdAgain = await send(container);
-    expect(prdAgain.agentId).toBeUndefined();
+    expect(prdAgain.agentId).toBe(MIKA_ID);
     expect(prdAgain.intent).toBe("spec_draft");
+    expect(prdAgain.chatSessionId).not.toBe(prdBody.chatSessionId);
 
     // Back to 写规格与契约 → the scenario's stored agent A is used again.
     await switchScenario(container, "spec");
@@ -391,7 +436,8 @@ describe("VTX-339 docs workbench scenario switching", () => {
 
     // Reload: scenario and agent survive and the next request still carries A.
     cleanup();
-    window.localStorage.removeItem(docsConversationsStorageKey("ws-1", "p1", "REQ-0241"));
+    mocks.controller.activeSessionId = null;
+    mocks.controller.activeAgent = null;
     const reloaded = renderShell(PROJECT, {
       requirementId: "REQ-0241",
       requirementIssueId: "issue-REQ-0241",
@@ -404,25 +450,34 @@ describe("VTX-339 docs workbench scenario switching", () => {
     );
     const afterReload = await send(reloaded.container);
     expect(afterReload).toMatchObject({
+      projectId: "p1",
       stageId: "docs.spec",
       intent: "question",
       agentId: SPLIT_ID,
     });
+    expect(afterReload.requirementId).toBeUndefined();
     expect(afterReload.issueId).toBeUndefined();
+    expect(window.localStorage.getItem(
+      assistantStorageKey("ws-1", "p1:REQ-0241", "docs_scenario:spec"),
+    )).toBe(JSON.stringify({ id: SPLIT_ID, name: "需求拆分助手" }));
   });
 
-  it("shows the assistant's unavailable reason in the conversation when the call is refused", async () => {
+  it("shows the assistant's unavailable reason and keeps the shared session when the call is refused", async () => {
     mocks.request.mockImplementation((path: string, init?: { method?: string; body?: string }) => {
       if (path === "/api/workbench/assistant/config") return Promise.resolve(agentsConfig());
       if (path === "/api/workbench/assistant" && init?.method === "POST") {
+        mocks.assistantBodies.push(JSON.parse(init.body ?? "{}") as Record<string, unknown>);
         return Promise.resolve({ available: false, reason: "助手智能体运行时离线" });
       }
       return Promise.resolve(null);
     });
     const { container } = renderShell();
+    await waitFor(() =>
+      expect(container.querySelector("[data-assistant-current]")?.textContent).toBe("Mika"),
+    );
     fireEvent.click(container.querySelector("[data-test-send]") as HTMLElement);
     await waitFor(() =>
-      expect(container.querySelector('[data-test-message="assistant"]')?.textContent).toBe(
+      expect(container.querySelector("[data-scenario-unavailable]")?.textContent).toBe(
         "助手智能体运行时离线",
       ),
     );
@@ -463,9 +518,10 @@ describe("VTX-339 docs workbench scenario switching", () => {
     ).toBe(4);
   });
 
-  it("sends the scenario-saved agent when switching agents with 在当前会话继续", async () => {
+  it("keeps the session's own agent when switching agents with 在当前会话继续", async () => {
     const { container } = renderShell();
-    await send(container);
+    const firstBody = await send(container);
+    expect(firstBody.agentId).toBe(MIKA_ID);
     const option = await openAgentMenu(container);
     fireEvent.click(option);
     const dialog = await waitFor(() => {
@@ -482,9 +538,11 @@ describe("VTX-339 docs workbench scenario switching", () => {
         "需求拆分助手",
       ),
     );
+    expect(mocks.controller.setSelectedAgentId).toHaveBeenCalledWith(SPLIT_ID);
+    // The open session stays bound to Mika, so the linked request keeps Mika.
     const body = await send(container);
-    expect(body.agentId).toBe(SPLIT_ID);
-    expect(container.querySelectorAll("[data-test-message]")).toHaveLength(4);
+    expect(body.chatSessionId).toBe(firstBody.chatSessionId);
+    expect(body.agentId).toBe(MIKA_ID);
   });
 
   it("routes 切回 Mika through the confirm dialog and resets the scenario agent", async () => {
@@ -550,7 +608,15 @@ describe("VTX-339 docs workbench scenario switching", () => {
     );
   });
 
-  it("restores the persisted scenario, agent and conversation after a reload", async () => {
+  it("restores the scenario bound to a session when selecting it again and writes it back", async () => {
+    writeSessionDocsScenario("ws-1", "p1", "session-meeting", "meeting");
+    mocks.controller.activeSessionId = "session-meeting";
+    const { container } = renderShell();
+    await waitFor(() => expect(scenarioLabel(container)).toBe("会议纪要"));
+    expect(window.localStorage.getItem(docsScenarioStorageKey("ws-1", "p1", ""))).toBe("meeting");
+  });
+
+  it("restores the persisted scenario and agent after a reload", async () => {
     window.localStorage.setItem(docsScenarioStorageKey("ws-1", "p1", ""), "research");
     window.localStorage.setItem(
       assistantStorageKey("ws-1", "p1", "docs_scenario:research"),

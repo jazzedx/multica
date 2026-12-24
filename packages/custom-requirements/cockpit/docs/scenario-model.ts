@@ -1,6 +1,7 @@
 import {
   ASSISTANT_PICKER_REASON_LOAD_FAILED,
   assistantStorageKey,
+  findMikaAgent,
   resolveAssistantChoice,
   type AssistantAgentsConfig,
   type ResolvedAssistantChoice,
@@ -159,6 +160,8 @@ export interface ScenarioAssistantRequestBody {
   draftKind?: "prd" | "ued";
   message: string;
   agentId?: string;
+  /** Shared chat session this turn is written into (docs workbench ↔ workspace chat). */
+  chatSessionId?: string;
 }
 
 /**
@@ -182,6 +185,7 @@ export function buildScenarioAssistantRequest(input: {
   issueId?: string | null;
   message: string;
   agentId?: string | null;
+  chatSessionId?: string | null;
   contextRefs?: readonly string[];
 }): ScenarioAssistantRequestBody {
   const scenario = findDocsScenario(input.scenarioId);
@@ -192,6 +196,7 @@ export function buildScenarioAssistantRequest(input: {
   const directive = capability.directive ? `\n${capability.directive}` : "";
   const message = `${contextLine}${input.message.trim()}${directive}`;
   const agentId = input.agentId?.trim() || undefined;
+  const chatSessionId = input.chatSessionId?.trim() || undefined;
   const requirementId = input.requirementId?.trim() || undefined;
   const issueId = input.issueId?.trim() || undefined;
 
@@ -205,6 +210,7 @@ export function buildScenarioAssistantRequest(input: {
       draftKind: capability.draftKind,
       message,
       ...(agentId ? { agentId } : {}),
+      ...(chatSessionId ? { chatSessionId } : {}),
     };
   }
 
@@ -214,6 +220,7 @@ export function buildScenarioAssistantRequest(input: {
     intent: capability.intent,
     message,
     ...(agentId ? { agentId } : {}),
+    ...(chatSessionId ? { chatSessionId } : {}),
   };
   if (capability.scope === "requirement" && issueId) {
     return {
@@ -293,6 +300,47 @@ export function writeStoredDocsScenario(key: string, scenarioId: DocsScenarioId)
   }
 }
 
+/**
+ * Scenario bound to one shared chat session: a thread opened from the docs
+ * workbench remembers the scenario it was started for across reloads, so
+ * selecting it restores the matching scenario switcher state.
+ */
+export function docsSessionScenarioStorageKey(
+  wsId: string,
+  projectId: string,
+  sessionId: string,
+): string {
+  return `${SCENARIO_STORAGE_PREFIX}:session:${wsId}:${projectId}:${sessionId}`;
+}
+
+export function readSessionDocsScenario(
+  wsId: string,
+  projectId: string,
+  sessionId: string,
+): DocsScenarioId | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(docsSessionScenarioStorageKey(wsId, projectId, sessionId));
+    return isDocsScenarioId(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeSessionDocsScenario(
+  wsId: string,
+  projectId: string,
+  sessionId: string,
+  scenarioId: DocsScenarioId,
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(docsSessionScenarioStorageKey(wsId, projectId, sessionId), scenarioId);
+  } catch {
+    // Storage unavailable — the session's scenario still holds for this view.
+  }
+}
+
 /** Agent selection for a scenario: workspace + scenario (+ project/requirement). */
 export function scenarioAgentStorageKey(input: {
   wsId: string;
@@ -307,6 +355,30 @@ export function scenarioAgentStorageKey(input: {
     input.wsId,
     requirementKey,
     `docs_scenario:${input.scenarioId}`,
+  );
+}
+
+/**
+ * Concrete agent UUID a new shared chat session for a scenario is created
+ * with: the explicit selection when present, else the scenario kind's bound
+ * agent, else the workspace default agent.
+ */
+export function scenarioNewSessionAgentId(input: {
+  config: AssistantAgentsConfig | null;
+  scenarioId: DocsScenarioId;
+  explicitAgentId: string | null;
+}): string | null {
+  if (input.explicitAgentId) return input.explicitAgentId;
+  const scenario = findDocsScenario(input.scenarioId);
+  const binding = input.config?.assistants.find(
+    (item) => item.kind === scenario.capability.kind && item.agentId,
+  );
+  if (binding?.agentId) return binding.agentId;
+  return (
+    findMikaAgent(input.config)?.id ??
+    input.config?.defaultAgentId ??
+    input.config?.agents[0]?.id ??
+    null
   );
 }
 

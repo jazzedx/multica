@@ -34,6 +34,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/custom/requirementmgmt"
 	"github.com/multica-ai/multica/server/internal/util"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 // defaultReplyTimeout bounds one assistant agent run end to end. Workspace
@@ -149,6 +150,12 @@ type Request struct {
 	// against the workspace and member before using it; prompt/model stay
 	// server-owned and are never accepted from the caller.
 	AgentID string `json:"agentId"`
+	// ChatSessionID optionally links this assistant turn to one shared chat
+	// session (VTX-339): the user message and the terminal reply are written
+	// into that session so the docs workbench conversation keeps interoperating
+	// with workspace chat. The session must belong to the caller, be active,
+	// and be bound to the same agent.
+	ChatSessionID string `json:"chatSessionId"`
 
 	// issue and project are the ids parsed once at the edge, so nothing
 	// downstream handles a raw string that might not be a UUID.
@@ -156,6 +163,7 @@ type Request struct {
 	project      pgtype.UUID
 	materialIDs  []string
 	contextScope string
+	chatSession  pgtype.UUID
 }
 
 // ProjectGuard lets the caller's transport confirm the project is visible to
@@ -260,6 +268,32 @@ func (e Endpoint) Reply(w http.ResponseWriter, r *http.Request, actor Actor) {
 
 	if _, ok := e.verifyMember(w, r, actor); !ok {
 		return
+	}
+	if request.chatSession.Valid {
+		session, err := e.Store.GetChatSessionInWorkspace(r.Context(), db.GetChatSessionInWorkspaceParams{
+			ID:          request.chatSession,
+			WorkspaceID: actor.WorkspaceID,
+		})
+		if err != nil {
+			writeError(w, http.StatusNotFound, "chat session not found")
+			return
+		}
+		if session.CreatorID != actor.UserID {
+			writeError(w, http.StatusForbidden, "chat session is not accessible")
+			return
+		}
+		if session.Status != "active" {
+			writeError(w, http.StatusBadRequest, "chat session is archived")
+			return
+		}
+		sessionAgent := util.UUIDToString(session.AgentID)
+		if request.AgentID == "" {
+			request.AgentID = sessionAgent
+		} else if request.AgentID != sessionAgent {
+			writeError(w, http.StatusBadRequest, "agentId does not match the chat session")
+			return
+		}
+		request.ChatSessionID = util.UUIDToString(session.ID)
 	}
 
 	agents, unavailable := e.resolveAssistants(r.Context(), actor, requestAssistantKinds(request), request.AgentID)
@@ -446,6 +480,15 @@ func decodeRequest(w http.ResponseWriter, r *http.Request) (Request, bool) {
 	request.Message = strings.TrimSpace(request.Message)
 	request.Intent = strings.ToLower(strings.TrimSpace(request.Intent))
 	request.AgentID = strings.TrimSpace(request.AgentID)
+	request.ChatSessionID = strings.TrimSpace(request.ChatSessionID)
+	if request.ChatSessionID != "" {
+		chatSessionID, err := util.ParseUUID(request.ChatSessionID)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "chatSessionId must be a UUID")
+			return Request{}, false
+		}
+		request.chatSession = chatSessionID
+	}
 	if request.AgentID != "" {
 		if _, err := util.ParseUUID(request.AgentID); err != nil {
 			writeError(w, http.StatusBadRequest, "agentId must be a UUID")

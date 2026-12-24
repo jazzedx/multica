@@ -51,8 +51,8 @@ type projectImportMaterial struct {
 }
 
 type projectImportAvailableReply struct {
-	Available bool                   `json:"available"`
-	Reply     string                 `json:"reply"`
+	Available bool                    `json:"available"`
+	Reply     string                  `json:"reply"`
 	Materials []projectImportMaterial `json:"materials"`
 }
 
@@ -132,9 +132,11 @@ func (e Endpoint) submitImportResources(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	e.submitPrepared(w, r, actor, agents, submission{
-		Mode:   ModeProjectImport,
-		Intent: IntentImportResources,
-		Plans:  []stepPlan{plan},
+		Mode:          ModeProjectImport,
+		Intent:        IntentImportResources,
+		Plans:         []stepPlan{plan},
+		ChatSessionID: request.ChatSessionID,
+		ChatMessage:   request.Message,
 	})
 }
 
