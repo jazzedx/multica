@@ -19,6 +19,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { ANALYSIS_GATE_SEQUENCE, ANALYSIS_GATE_TITLES, type AnalysisGateId } from "../../lifecycle";
 import { CategoryIndexView } from "./artifact-index";
 import { GlobalSearchDialog } from "./global-search";
+import { DocsChatShell } from "./docs-chat-shell";
 import type { RequirementPrdSource } from "../requirement-context";
 import { workbenchSliceLabel, type ResearchWorkbenchTarget, type WorkbenchRequirement } from "../workbench-model";
 import { DOCS_COPY } from "./copy";
@@ -2826,6 +2827,74 @@ export function DocsWorkbench({
       ) : null}
     </>
   );
+
+  if (view === "home" && !focusReview) {
+    const chatProgressRows = recentEpicRows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      slice: workbenchSliceLabel("docs", row),
+      progress: epicProgressMeta(row),
+    }));
+    const chatWorkshopRows = workshopItems.map((doc) => ({
+      docId: doc.docId,
+      title: doc.title,
+      meta: DOCS_COPY.workshopProgressMeta(doc.status, doc.revision),
+    }));
+    const chatMaterials = (catalog?.materials ?? []).map((material) => ({
+      key: material.materialId || material.docId || material.name,
+      label: `${material.materialId} ${material.name}`.trim(),
+    }));
+    return (
+      <div
+        data-docs-workbench
+        className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card text-foreground"
+      >
+        <DocsChatShell
+          wsId={wsId}
+          project={project}
+          historyCount={categoryCountsById.all}
+          knowledgeCount={categoryCountsById.knowledge}
+          pendingCount={pendingCounts.total}
+          progressRows={chatProgressRows}
+          workshopRows={chatWorkshopRows}
+          materials={chatMaterials}
+          onSelectRequirement={selectRequirementForStudio}
+          onOpenHistory={() => selectCategory("all")}
+          onOpenKnowledge={() => openKnowledgeWork(null, "knowledge")}
+          onOpenPending={() => selectCategory("pending")}
+          onOpenWorkshop={openWorkshopWork}
+          onOpenSearch={() => setSearchOpen(true)}
+          onReplayTour={openTour}
+          onOpenNewCandidate={openNewCandidate}
+        />
+        <GlobalSearchDialog
+          open={searchOpen}
+          index={searchIndex}
+          catalogLoading={catalogLoading}
+          catalogError={knowledgeBase.isError}
+          catalogErrorText={catalogErrorText}
+          onRetryCatalog={knowledgeBase.refresh}
+          detailsLoading={docDetailsLoading}
+          detailsFailedCount={docErrors.length}
+          onRetryDetails={() => setDocDetailsReload((value) => value + 1)}
+          onClose={() => setSearchOpen(false)}
+          onOpenResult={openSearchResult}
+        />
+        <EpicPickerDialog
+          open={epicPickerOpen}
+          trees={splitTrees}
+          selectedId={selectedRowId}
+          onSelect={(requirementId) => selectRequirementForStudio(requirementId)}
+          onClose={() => setEpicPickerOpen(false)}
+        />
+        <GuideOverlay
+          open={tourOpen}
+          onClose={closeTour}
+          storage={typeof window === "undefined" ? null : window.localStorage}
+        />
+      </div>
+    );
+  }
 
   return (
     <div
