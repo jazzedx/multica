@@ -115,12 +115,18 @@ Overview uses the same definitions as the [member activity tab](#member-activity
 - In the detail table, workspaces you belong to open their own analytics page on click; the others show numbers only.
 - As in member activity, these are actions members took; page views are not recorded. A measure that could not be read shows **Unavailable**, never 0, and totals leave it out.
 
-Overview also has four statistical sections, each with headline figures, a visual trend and detail rows:
+The page has three regions from top to bottom:
 
-- **Agents**: live custom agents, finished runs in the period, success rate (completed ÷ (completed + failed), cancelled excluded) and failed runs, with a daily run chart and per-workspace detail.
-- **Task completion**: tasks completed by completion time, tasks created, cancelled/closed tasks and the completion rate (created in the period and done now ÷ created in the period), with a daily created/completed chart and per-workspace detail.
-- **Models and cost**: tokens (input, output, cache read, cache write) and estimated cost per provider and model, with a token share chart and model detail; the cost estimate follows [How cost is calculated](#how-cost-is-calculated) below.
-- **Code volume**: connected repositories, commits, lines added and lines deleted, with a per-workspace chart and detail. Line counts come from cached repository commit history; repositories not committed to or not cached are not included.
+1. **Summary cards**: every statistic card together — member activity, agents and runs, task completion, model usage and estimated cost, and code volume.
+2. **Visualizations**: daily trend, agents, task completion and model cost panels in a compact 2×2 grid.
+3. **Detail table**: all statistic tables merged into one table by workspace; model usage is shown per workspace as model count, tokens and estimated cost.
+
+Definitions:
+
+- **Agents**: live custom agents, finished runs in the period, success rate (completed ÷ (completed + failed), cancelled excluded) and failed runs, with a daily run chart.
+- **Task completion**: tasks completed by completion time, all tasks created, cancelled/closed tasks and the completion rate (created in the period and done now ÷ created in the period), with a daily created/completed chart.
+- **Models and cost**: tokens (input, output, cache read, cache write) and estimated cost per provider and model, with a token share chart; the cost estimate follows [How cost is calculated](#how-cost-is-calculated) below.
+- **Code volume**: connected repositories, commits, lines added and lines deleted. Line counts come from cached repository commit history; repositories not committed to or not cached are not included.
 
 ## How cost is calculated
 

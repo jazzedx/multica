@@ -240,3 +240,25 @@ SELECT workspace_id,
        COALESCE(SUM(deletions) FILTER (WHERE committed_at >= @since::timestamptz AND committed_at < @until::timestamptz), 0)::bigint AS deletions
 FROM commits
 GROUP BY 1;
+
+-- name: ListCompanyWorkspaceModelUsage :many
+-- Token and cost aggregates per workspace, provider and model, from the
+-- hourly rollup. Feeds the model columns of the merged workspace detail
+-- table; keeps the uncosted split so the client can price per model.
+SELECT workspace_id,
+       LOWER(provider)::text AS provider,
+       model,
+       COALESCE(SUM(input_tokens), 0)::bigint AS input_tokens,
+       COALESCE(SUM(output_tokens), 0)::bigint AS output_tokens,
+       COALESCE(SUM(cache_read_tokens), 0)::bigint AS cache_read_tokens,
+       COALESCE(SUM(cache_write_tokens), 0)::bigint AS cache_write_tokens,
+       COALESCE(SUM(cost_usd_ticks), 0)::bigint AS cost_usd_ticks,
+       COALESCE(SUM(COALESCE(uncosted_input_tokens, input_tokens)), 0)::bigint AS uncosted_input_tokens,
+       COALESCE(SUM(COALESCE(uncosted_output_tokens, output_tokens)), 0)::bigint AS uncosted_output_tokens,
+       COALESCE(SUM(COALESCE(uncosted_cache_read_tokens, cache_read_tokens)), 0)::bigint AS uncosted_cache_read_tokens,
+       COALESCE(SUM(COALESCE(uncosted_cache_write_tokens, cache_write_tokens)), 0)::bigint AS uncosted_cache_write_tokens
+FROM task_usage_hourly
+WHERE workspace_id = ANY(@workspace_ids::uuid[])
+  AND bucket_hour >= @since::timestamptz AND bucket_hour < @until::timestamptz
+GROUP BY 1, 2, 3
+ORDER BY 1, SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens) DESC, 2, 3;

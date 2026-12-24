@@ -676,6 +676,83 @@ func (q *Queries) ListCompanyRepositoryCodeStats(ctx context.Context, arg ListCo
 	return items, nil
 }
 
+const listCompanyWorkspaceModelUsage = `-- name: ListCompanyWorkspaceModelUsage :many
+SELECT workspace_id,
+       LOWER(provider)::text AS provider,
+       model,
+       COALESCE(SUM(input_tokens), 0)::bigint AS input_tokens,
+       COALESCE(SUM(output_tokens), 0)::bigint AS output_tokens,
+       COALESCE(SUM(cache_read_tokens), 0)::bigint AS cache_read_tokens,
+       COALESCE(SUM(cache_write_tokens), 0)::bigint AS cache_write_tokens,
+       COALESCE(SUM(cost_usd_ticks), 0)::bigint AS cost_usd_ticks,
+       COALESCE(SUM(COALESCE(uncosted_input_tokens, input_tokens)), 0)::bigint AS uncosted_input_tokens,
+       COALESCE(SUM(COALESCE(uncosted_output_tokens, output_tokens)), 0)::bigint AS uncosted_output_tokens,
+       COALESCE(SUM(COALESCE(uncosted_cache_read_tokens, cache_read_tokens)), 0)::bigint AS uncosted_cache_read_tokens,
+       COALESCE(SUM(COALESCE(uncosted_cache_write_tokens, cache_write_tokens)), 0)::bigint AS uncosted_cache_write_tokens
+FROM task_usage_hourly
+WHERE workspace_id = ANY($1::uuid[])
+  AND bucket_hour >= $2::timestamptz AND bucket_hour < $3::timestamptz
+GROUP BY 1, 2, 3
+ORDER BY 1, SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens) DESC, 2, 3
+`
+
+type ListCompanyWorkspaceModelUsageParams struct {
+	WorkspaceIds []pgtype.UUID      `json:"workspace_ids"`
+	Since        pgtype.Timestamptz `json:"since"`
+	Until        pgtype.Timestamptz `json:"until"`
+}
+
+type ListCompanyWorkspaceModelUsageRow struct {
+	WorkspaceID              pgtype.UUID `json:"workspace_id"`
+	Provider                 string      `json:"provider"`
+	Model                    string      `json:"model"`
+	InputTokens              int64       `json:"input_tokens"`
+	OutputTokens             int64       `json:"output_tokens"`
+	CacheReadTokens          int64       `json:"cache_read_tokens"`
+	CacheWriteTokens         int64       `json:"cache_write_tokens"`
+	CostUsdTicks             int64       `json:"cost_usd_ticks"`
+	UncostedInputTokens      int64       `json:"uncosted_input_tokens"`
+	UncostedOutputTokens     int64       `json:"uncosted_output_tokens"`
+	UncostedCacheReadTokens  int64       `json:"uncosted_cache_read_tokens"`
+	UncostedCacheWriteTokens int64       `json:"uncosted_cache_write_tokens"`
+}
+
+// Token and cost aggregates per workspace, provider and model, from the
+// hourly rollup. Feeds the model columns of the merged workspace detail
+// table; keeps the uncosted split so the client can price per model.
+func (q *Queries) ListCompanyWorkspaceModelUsage(ctx context.Context, arg ListCompanyWorkspaceModelUsageParams) ([]ListCompanyWorkspaceModelUsageRow, error) {
+	rows, err := q.db.Query(ctx, listCompanyWorkspaceModelUsage, arg.WorkspaceIds, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCompanyWorkspaceModelUsageRow{}
+	for rows.Next() {
+		var i ListCompanyWorkspaceModelUsageRow
+		if err := rows.Scan(
+			&i.WorkspaceID,
+			&i.Provider,
+			&i.Model,
+			&i.InputTokens,
+			&i.OutputTokens,
+			&i.CacheReadTokens,
+			&i.CacheWriteTokens,
+			&i.CostUsdTicks,
+			&i.UncostedInputTokens,
+			&i.UncostedOutputTokens,
+			&i.UncostedCacheReadTokens,
+			&i.UncostedCacheWriteTokens,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCompanyWorkspaceRepositoryCounts = `-- name: ListCompanyWorkspaceRepositoryCounts :many
 SELECT w.id AS workspace_id,
        COALESCE(CASE WHEN jsonb_typeof(w.repos) = 'array'

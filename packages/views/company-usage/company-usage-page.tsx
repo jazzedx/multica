@@ -21,7 +21,6 @@ import {
   companyAccessOptions,
   companyMemberActivityOptions,
   type CompanyMemberActivity,
-  type CompanyUsageMeasure,
   type CompanyUsageModel,
   type CompanyUsagePeriod,
   type CompanyUsageWorkspace,
@@ -41,16 +40,17 @@ import { Segmented } from "../dashboard/components/dashboard-shared";
 import { companyRoleKey, companyWorkspaceIsOpenable } from "./company-usage-model";
 import { useCompanyUsageT } from "./i18n";
 
-// The four cards the page leads with. Comments stay in the detail table, as
-// on the workspace member activity tab.
+// The four member-activity cards that lead the card dashboard.
 const KPI_MEASURES = ["active_members", "chats_started", "messages_sent", "issues_created"] as const;
 
 /**
  * Overview (VTX-310): how much every workspace in the instance is used,
- * folded into one page for the company admins of the admin workspace. Same
- * member activity definitions as the workspace Member activity tab; plus
- * agent, task, model cost and code volume figures. Counts only, and a measure
- * the server could not read is named as unavailable, never zero.
+ * folded into one page for the company admins of the admin workspace.
+ *
+ * Three regions top to bottom: every statistic card together as a dashboard,
+ * the four charts in a compact 2×2 grid, and one merged detail table by
+ * workspace. Counts only, and a measure the server could not read is named as
+ * unavailable, never zero.
  */
 export function CompanyUsagePage() {
   const { t } = useCompanyUsageT();
@@ -232,130 +232,77 @@ function modelCost(model: CompanyUsageModel): number {
   });
 }
 
+interface WorkspaceModelSummary {
+  count: number;
+  tokens: number;
+  cost: number;
+}
+
+/** Folds one workspace's provider/model rows; null when the read failed. */
+function workspaceModelSummary(models: CompanyUsageModel[] | null): WorkspaceModelSummary | null {
+  if (models === null) return null;
+  const keys = new Set<string>();
+  let tokens = 0;
+  let cost = 0;
+  for (const model of models) {
+    keys.add(`${model.provider}\u0000${model.model}`);
+    tokens += modelTotalTokens(model);
+    cost += modelCost(model);
+  }
+  return { count: keys.size, tokens, cost };
+}
+
 function CompanyUsageReport({ data, timezone }: { data: CompanyMemberActivity; timezone: string }) {
   const { t } = useCompanyUsageT();
   const locale = useLocale();
   // Rates depend on custom pricing: subscribing re-renders when one is saved.
   useCustomPricingStore((s) => s.pricings);
   const { totals } = data;
+  const agents = data.agents;
+  const tasks = data.tasks;
+  const models = data.models;
+  const code = data.code;
+  const modelsSorted = useMemo(
+    () => (models === null ? [] : [...models].sort((a, b) => modelTotalTokens(b) - modelTotalTokens(a))),
+    [models],
+  );
+  const totalTokens = models === null ? 0 : models.reduce((sum, model) => sum + modelTotalTokens(model), 0);
+  const totalCost = models === null ? 0 : models.reduce((sum, model) => sum + modelCost(model), 0);
+  const providers = models === null ? 0 : new Set(models.map((model) => model.provider)).size;
+  const completionUnavailable = tasks.created === null || tasks.done === null;
+  const runsUnavailable = agents.runs === null || agents.daily.some((day) => day.runs === null);
+  const tasksTrendUnavailable = tasks.daily.some((day) => day.created === null || day.completed === null);
   const statsUnavailable =
-    data.agents.total === null ||
-    data.agents.runs === null ||
-    data.tasks.created === null ||
-    data.tasks.completed === null ||
-    data.models === null ||
-    data.code.repositories === null ||
-    data.code.additions === null;
+    agents.total === null ||
+    agents.runs === null ||
+    tasks.created === null ||
+    tasks.completed === null ||
+    models === null ||
+    code.repositories === null ||
+    code.additions === null ||
+    data.workspaces.some((row) => row.models === null);
   const partial =
     KPI_MEASURES.some((key) => totals[key] === null) ||
     data.workspaces.some((row) => row.active_members === null) ||
     statsUnavailable;
+
   return (
     <>
-      <TileGrid>
-        {KPI_MEASURES.map((key) => (
-          <Tile
-            key={key}
-            measure={key}
-            label={t(($) => $.measures[key].name)}
-            value={<CountValue value={totals[key]} locale={locale} />}
-            hint={
-              key === "active_members"
-                ? `${t(($) => $.of_members, { count: totals.members })} · ${t(($) => $.measures[key].definition)}`
-                : t(($) => $.measures[key].definition)
-            }
-          />
-        ))}
-      </TileGrid>
-      <Panel
-        title={t(($) => $.trend.title)}
-        description={t(($) => $.trend.definition, { timezone })}
-      >
-        <div className="p-4">
-          {data.daily.some((day) => day.active_members === null) ? (
-            <div className="flex h-40 items-center justify-center">
-              <Unavailable />
-            </div>
-          ) : (
-            <CompanyTrendChart daily={data.daily} />
-          )}
-        </div>
-      </Panel>
-      <AgentsPanel data={data} />
-      <TasksPanel data={data} />
-      <ModelsPanel data={data} />
-      <CodePanel data={data} />
-      <Panel
-        title={t(($) => $.table.title)}
-        description={t(($) => $.table.open_hint)}
-      >
-        <CompanyWorkspaceTable rows={data.workspaces} adminWorkspaceID={data.admin_workspace.id} />
-        {partial ? (
-          <p className="border-t px-4 py-3 text-caption text-muted-foreground">{t(($) => $.partial_note)}</p>
-        ) : null}
-      </Panel>
-    </>
-  );
-}
-
-function Panel({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
-  return (
-    <div className="overflow-hidden rounded-lg border bg-card">
-      <div className="space-y-1 border-b px-4 py-3">
-        <h2 className="text-body font-medium">{title}</h2>
-        {description ? <p className="text-caption text-muted-foreground">{description}</p> : null}
-      </div>
-      {children}
-    </div>
-  );
-}
-
-function SubTableTitle({ children }: { children: ReactNode }) {
-  return (
-    <h3 className="border-t px-4 pt-3 pb-1 text-body font-medium">{children}</h3>
-  );
-}
-
-function CompanyTrendChart({ daily }: { daily: CompanyMemberActivity["daily"] }) {
-  const { t } = useCompanyUsageT();
-  const locale = useLocale();
-  const config = {
-    active_members: { label: t(($) => $.trend.active_members), color: "var(--chart-2)" },
-    chats_started: { label: t(($) => $.trend.chats_started), color: "var(--chart-1)" },
-  } satisfies ChartConfig;
-  const data = useMemo(
-    () => daily.map((day) => ({ ...day, label: formatActivityChartDay(day.date, locale) })),
-    [daily, locale],
-  );
-  return (
-    <ChartContainer config={config} className="aspect-[4/1] min-h-40 w-full">
-      <ComposedChart data={data} margin={{ left: 0, right: 0, top: 4, bottom: 0 }}>
-        <CartesianGrid vertical={false} />
-        <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} interval="preserveStartEnd" />
-        <YAxis tickLine={false} axisLine={false} tickMargin={8} allowDecimals={false} width="auto" />
-        <ChartTooltip content={<ChartTooltipContent />} />
-        <Bar dataKey="active_members" fill="var(--color-active_members)" radius={[3, 3, 0, 0]} />
-        <Line
-          type="monotone"
-          dataKey="chats_started"
-          stroke="var(--color-chats_started)"
-          strokeWidth={2}
-          dot={false}
-        />
-      </ComposedChart>
-    </ChartContainer>
-  );
-}
-
-function AgentsPanel({ data }: { data: CompanyMemberActivity }) {
-  const { t } = useCompanyUsageT();
-  const locale = useLocale();
-  const agents = data.agents;
-  const runsUnavailable = agents.runs === null || agents.daily.some((day) => day.runs === null);
-  return (
-    <Panel title={t(($) => $.agents.title)} description={t(($) => $.agents.description)}>
-      <div className="space-y-4 p-4">
+      <section aria-label={t(($) => $.sections.cards)} data-section="cards">
         <TileGrid>
+          {KPI_MEASURES.map((key) => (
+            <Tile
+              key={key}
+              measure={key}
+              label={t(($) => $.measures[key].name)}
+              value={<CountValue value={totals[key]} locale={locale} />}
+              hint={
+                key === "active_members"
+                  ? `${t(($) => $.of_members, { count: totals.members })} · ${t(($) => $.measures[key].definition)}`
+                  : t(($) => $.measures[key].definition)
+              }
+            />
+          ))}
           <Tile
             measure="agents_total"
             label={t(($) => $.agents.total)}
@@ -385,97 +332,6 @@ function AgentsPanel({ data }: { data: CompanyMemberActivity }) {
             value={<CountValue value={agents.runs_failed} locale={locale} />}
             hint={t(($) => $.agents.failed_hint)}
           />
-        </TileGrid>
-        {runsUnavailable ? (
-          <div className="flex h-40 items-center justify-center">
-            <Unavailable />
-          </div>
-        ) : (
-          <AgentsRunsChart daily={agents.daily} />
-        )}
-      </div>
-      <SubTableTitle>{t(($) => $.agents.table.title)}</SubTableTitle>
-      <div className="overflow-x-auto">
-        <table data-table="agents" className="w-full min-w-192 border-collapse text-body">
-          <thead>
-            <tr className="border-b text-caption text-muted-foreground">
-              <th scope="col" className="px-4 py-2 text-left font-medium">{t(($) => $.agents.table.workspace)}</th>
-              <th scope="col" className="px-4 py-2 text-right font-medium">{t(($) => $.agents.table.agents)}</th>
-              <th scope="col" className="px-4 py-2 text-right font-medium">{t(($) => $.agents.table.runs)}</th>
-              <th scope="col" className="px-4 py-2 text-right font-medium">{t(($) => $.agents.table.succeeded)}</th>
-              <th scope="col" className="px-4 py-2 text-right font-medium">{t(($) => $.agents.table.failed)}</th>
-              <th scope="col" className="px-4 py-2 text-right font-medium">{t(($) => $.agents.table.cancelled)}</th>
-              <th scope="col" className="px-4 py-2 text-right font-medium">{t(($) => $.agents.table.success_rate)}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.workspaces.map((row) => (
-              <tr key={row.id} data-workspace={row.slug} className="border-b last:border-b-0">
-                <td className="px-4 py-2"><WorkspaceName row={row} /></td>
-                <td className="px-4 py-2 text-right tabular-nums"><CountValue value={row.agents.total} locale={locale} /></td>
-                <td className="px-4 py-2 text-right tabular-nums"><CountValue value={row.agents.runs} locale={locale} /></td>
-                <td className="px-4 py-2 text-right tabular-nums"><CountValue value={row.agents.runs_succeeded} locale={locale} /></td>
-                <td className="px-4 py-2 text-right tabular-nums"><CountValue value={row.agents.runs_failed} locale={locale} /></td>
-                <td className="px-4 py-2 text-right tabular-nums"><CountValue value={row.agents.runs_cancelled} locale={locale} /></td>
-                <td className="px-4 py-2 text-right tabular-nums">
-                  <RateValue
-                    numerator={row.agents.runs_succeeded}
-                    denominator={successDenominator(row.agents.runs_succeeded, row.agents.runs_failed)}
-                  />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </Panel>
-  );
-}
-
-function AgentsRunsChart({ daily }: { daily: CompanyMemberActivity["agents"]["daily"] }) {
-  const { t } = useCompanyUsageT();
-  const locale = useLocale();
-  const config = {
-    runs_succeeded: { label: t(($) => $.agents.chart.succeeded), color: "var(--chart-2)" },
-    runs_failed: { label: t(($) => $.agents.chart.failed), color: "var(--chart-4)" },
-    runs_cancelled: { label: t(($) => $.agents.chart.cancelled), color: "var(--chart-3)" },
-  } satisfies ChartConfig;
-  const rows = useMemo(
-    () =>
-      daily.map((day) => ({
-        ...day,
-        label: formatActivityChartDay(day.date, locale),
-        runs_succeeded: day.runs_succeeded ?? 0,
-        runs_failed: day.runs_failed ?? 0,
-        runs_cancelled: day.runs_cancelled ?? 0,
-      })),
-    [daily, locale],
-  );
-  return (
-    <ChartContainer config={config} className="aspect-[4/1] min-h-40 w-full">
-      <BarChart data={rows} margin={{ left: 0, right: 0, top: 4, bottom: 0 }}>
-        <CartesianGrid vertical={false} />
-        <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} interval="preserveStartEnd" />
-        <YAxis tickLine={false} axisLine={false} tickMargin={8} allowDecimals={false} width="auto" />
-        <ChartTooltip content={<ChartTooltipContent />} />
-        <Bar dataKey="runs_succeeded" stackId="runs" fill="var(--color-runs_succeeded)" />
-        <Bar dataKey="runs_failed" stackId="runs" fill="var(--color-runs_failed)" />
-        <Bar dataKey="runs_cancelled" stackId="runs" fill="var(--color-runs_cancelled)" radius={[3, 3, 0, 0]} />
-      </BarChart>
-    </ChartContainer>
-  );
-}
-
-function TasksPanel({ data }: { data: CompanyMemberActivity }) {
-  const { t } = useCompanyUsageT();
-  const locale = useLocale();
-  const tasks = data.tasks;
-  const completionUnavailable = tasks.created === null || tasks.done === null;
-  const trendUnavailable = tasks.daily.some((day) => day.created === null || day.completed === null);
-  return (
-    <Panel title={t(($) => $.tasks.title)} description={t(($) => $.tasks.description)}>
-      <div className="space-y-4 p-4">
-        <TileGrid>
           <Tile
             measure="tasks_completed"
             label={t(($) => $.tasks.completed)}
@@ -506,97 +362,6 @@ function TasksPanel({ data }: { data: CompanyMemberActivity }) {
             value={<CountValue value={tasks.closed} locale={locale} />}
             hint={t(($) => $.tasks.closed_hint)}
           />
-        </TileGrid>
-        {trendUnavailable ? (
-          <div className="flex h-40 items-center justify-center">
-            <Unavailable />
-          </div>
-        ) : (
-          <TasksTrendChart daily={tasks.daily} />
-        )}
-      </div>
-      <SubTableTitle>{t(($) => $.tasks.table.title)}</SubTableTitle>
-      <div className="overflow-x-auto">
-        <table data-table="tasks" className="w-full min-w-160 border-collapse text-body">
-          <thead>
-            <tr className="border-b text-caption text-muted-foreground">
-              <th scope="col" className="px-4 py-2 text-left font-medium">{t(($) => $.tasks.table.workspace)}</th>
-              <th scope="col" className="px-4 py-2 text-right font-medium">{t(($) => $.tasks.table.created)}</th>
-              <th scope="col" className="px-4 py-2 text-right font-medium">{t(($) => $.tasks.table.done)}</th>
-              <th scope="col" className="px-4 py-2 text-right font-medium">{t(($) => $.tasks.table.closed)}</th>
-              <th scope="col" className="px-4 py-2 text-right font-medium">{t(($) => $.tasks.table.completed)}</th>
-              <th scope="col" className="px-4 py-2 text-right font-medium">{t(($) => $.tasks.table.completion_rate)}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.workspaces.map((row) => (
-              <tr key={row.id} data-workspace={row.slug} className="border-b last:border-b-0">
-                <td className="px-4 py-2"><WorkspaceName row={row} /></td>
-                <td className="px-4 py-2 text-right tabular-nums"><CountValue value={row.tasks.created} locale={locale} /></td>
-                <td className="px-4 py-2 text-right tabular-nums"><CountValue value={row.tasks.done} locale={locale} /></td>
-                <td className="px-4 py-2 text-right tabular-nums"><CountValue value={row.tasks.closed} locale={locale} /></td>
-                <td className="px-4 py-2 text-right tabular-nums"><CountValue value={row.tasks.completed} locale={locale} /></td>
-                <td className="px-4 py-2 text-right tabular-nums">
-                  <RateValue numerator={row.tasks.done} denominator={row.tasks.created} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </Panel>
-  );
-}
-
-function TasksTrendChart({ daily }: { daily: CompanyMemberActivity["tasks"]["daily"] }) {
-  const { t } = useCompanyUsageT();
-  const locale = useLocale();
-  const config = {
-    created: { label: t(($) => $.tasks.chart.created), color: "var(--chart-1)" },
-    completed: { label: t(($) => $.tasks.chart.completed), color: "var(--chart-2)" },
-  } satisfies ChartConfig;
-  const rows = useMemo(
-    () =>
-      daily.map((day) => ({
-        ...day,
-        label: formatActivityChartDay(day.date, locale),
-        created: day.created ?? 0,
-        completed: day.completed ?? 0,
-      })),
-    [daily, locale],
-  );
-  return (
-    <ChartContainer config={config} className="aspect-[4/1] min-h-40 w-full">
-      <ComposedChart data={rows} margin={{ left: 0, right: 0, top: 4, bottom: 0 }}>
-        <CartesianGrid vertical={false} />
-        <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} interval="preserveStartEnd" />
-        <YAxis tickLine={false} axisLine={false} tickMargin={8} allowDecimals={false} width="auto" />
-        <ChartTooltip content={<ChartTooltipContent />} />
-        <Bar dataKey="created" fill="var(--color-created)" radius={[3, 3, 0, 0]} />
-        <Line type="monotone" dataKey="completed" stroke="var(--color-completed)" strokeWidth={2} dot={false} />
-      </ComposedChart>
-    </ChartContainer>
-  );
-}
-
-function ModelsPanel({ data }: { data: CompanyMemberActivity }) {
-  const { t } = useCompanyUsageT();
-  const locale = useLocale();
-  const models = data.models;
-  const totalTokens = models === null ? 0 : models.reduce((sum, model) => sum + modelTotalTokens(model), 0);
-  const totalCost = models === null ? 0 : models.reduce((sum, model) => sum + modelCost(model), 0);
-  const providers = models === null ? 0 : new Set(models.map((model) => model.provider)).size;
-  const sorted = useMemo(
-    () =>
-      models === null
-        ? []
-        : [...models].sort((a, b) => modelTotalTokens(b) - modelTotalTokens(a)),
-    [models],
-  );
-  return (
-    <Panel title={t(($) => $.models.title)} description={t(($) => $.models.description)}>
-      <div className="space-y-4 p-4">
-        <TileGrid>
           <Tile
             measure="models_count"
             label={t(($) => $.models.model_count)}
@@ -621,141 +386,6 @@ function ModelsPanel({ data }: { data: CompanyMemberActivity }) {
             value={models === null ? <Unavailable /> : <>{formatUsd(totalCost)}</>}
             hint={t(($) => $.models.cost_hint)}
           />
-        </TileGrid>
-        {models === null ? (
-          <div className="flex h-40 items-center justify-center">
-            <Unavailable />
-          </div>
-        ) : sorted.length === 0 ? (
-          <p className="py-4 text-center text-caption text-muted-foreground">{t(($) => $.models.empty)}</p>
-        ) : (
-          <ModelTokenChart models={sorted} totalTokens={totalTokens} />
-        )}
-      </div>
-      <SubTableTitle>{t(($) => $.models.table.title)}</SubTableTitle>
-      {models === null ? (
-        <p className="px-4 py-4 text-caption text-muted-foreground">{t(($) => $.models.unavailable)}</p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table data-table="models" className="w-full min-w-192 border-collapse text-body">
-            <thead>
-              <tr className="border-b text-caption text-muted-foreground">
-                <th scope="col" className="px-4 py-2 text-left font-medium">{t(($) => $.models.table.model)}</th>
-                <th scope="col" className="px-4 py-2 text-right font-medium">{t(($) => $.models.table.input)}</th>
-                <th scope="col" className="px-4 py-2 text-right font-medium">{t(($) => $.models.table.output)}</th>
-                <th scope="col" className="px-4 py-2 text-right font-medium">{t(($) => $.models.table.cache_read)}</th>
-                <th scope="col" className="px-4 py-2 text-right font-medium">{t(($) => $.models.table.cache_write)}</th>
-                <th scope="col" className="px-4 py-2 text-right font-medium">{t(($) => $.models.table.total)}</th>
-                <th scope="col" className="w-40 py-2 pl-4 text-left font-medium">{t(($) => $.models.table.share)}</th>
-                <th scope="col" className="px-4 py-2 text-right font-medium">{t(($) => $.models.table.cost)}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sorted.map((model) => {
-                const tokens = modelTotalTokens(model);
-                const share = totalTokens > 0 ? tokens / totalTokens : 0;
-                return (
-                  <tr key={`${model.provider}:${model.model}`} data-model={model.model} className="border-b last:border-b-0">
-                    <td className="px-4 py-2">
-                      <div className="flex min-w-0 flex-col">
-                        <span className="truncate font-medium" title={model.model}>{model.model || "—"}</span>
-                        {model.provider ? (
-                          <span className="text-caption text-muted-foreground">{model.provider}</span>
-                        ) : null}
-                      </div>
-                    </td>
-                    <td className="px-4 py-2 text-right tabular-nums">{model.input_tokens.toLocaleString(locale)}</td>
-                    <td className="px-4 py-2 text-right tabular-nums">{model.output_tokens.toLocaleString(locale)}</td>
-                    <td className="px-4 py-2 text-right tabular-nums">{model.cache_read_tokens.toLocaleString(locale)}</td>
-                    <td className="px-4 py-2 text-right tabular-nums">{model.cache_write_tokens.toLocaleString(locale)}</td>
-                    <td className="px-4 py-2 text-right tabular-nums">{tokens.toLocaleString(locale)}</td>
-                    <td className="px-4 py-2">
-                      <ShareBar share={share} />
-                    </td>
-                    <td className="px-4 py-2 text-right tabular-nums">{formatUsd(modelCost(model))}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </Panel>
-  );
-}
-
-function ShareBar({ share }: { share: number }) {
-  const pct = Math.max(0, Math.min(100, share * 100));
-  return (
-    <div className="flex items-center gap-2">
-      <div className="relative h-2 flex-1 overflow-hidden rounded-full bg-muted">
-        <div className="h-full rounded-full bg-[var(--chart-1)]" style={{ width: `${pct}%` }} />
-      </div>
-      <span className="w-10 shrink-0 text-right text-caption tabular-nums text-muted-foreground">
-        {pct >= 1 || pct === 0 ? `${Math.round(pct)}%` : "<1%"}
-      </span>
-    </div>
-  );
-}
-
-function ModelTokenChart({
-  models,
-  totalTokens,
-}: {
-  models: readonly CompanyUsageModel[];
-  totalTokens: number;
-}) {
-  const { t } = useCompanyUsageT();
-  const config = {
-    tokens: { label: t(($) => $.models.tokens), color: "var(--chart-1)" },
-  } satisfies ChartConfig;
-  const rows = useMemo(
-    () =>
-      models.slice(0, 8).map((model) => ({
-        name: model.model || model.provider || "—",
-        tokens: modelTotalTokens(model),
-      })),
-    [models],
-  );
-  if (totalTokens <= 0) return null;
-  return (
-    <ChartContainer config={config} className="aspect-[4/1] min-h-40 w-full">
-      <BarChart data={rows} layout="vertical" margin={{ left: 0, right: 16, top: 4, bottom: 0 }}>
-        <CartesianGrid horizontal={false} />
-        <XAxis
-          type="number"
-          tickLine={false}
-          axisLine={false}
-          tickMargin={8}
-          tickFormatter={(value: number) => formatTokenCount(value)}
-        />
-        <YAxis
-          type="category"
-          dataKey="name"
-          tickLine={false}
-          axisLine={false}
-          width={160}
-          tickFormatter={(value: string) => (value.length > 24 ? `${value.slice(0, 23)}…` : value)}
-        />
-        <ChartTooltip content={<ChartTooltipContent />} />
-        <Bar dataKey="tokens" fill="var(--color-tokens)" radius={[0, 3, 3, 0]} />
-      </BarChart>
-    </ChartContainer>
-  );
-}
-
-function CodePanel({ data }: { data: CompanyMemberActivity }) {
-  const { t } = useCompanyUsageT();
-  const locale = useLocale();
-  const code = data.code;
-  const statsUnavailable = code.additions === null || code.deletions === null;
-  const hasChanges = data.workspaces.some(
-    (row) => (row.code.additions ?? 0) + (row.code.deletions ?? 0) > 0,
-  );
-  return (
-    <Panel title={t(($) => $.code.title)} description={t(($) => $.code.description)}>
-      <div className="space-y-4 p-4">
-        <TileGrid>
           <Tile
             measure="code_repositories"
             label={t(($) => $.code.repositories)}
@@ -781,66 +411,192 @@ function CodePanel({ data }: { data: CompanyMemberActivity }) {
             hint={t(($) => $.code.commits_hint)}
           />
         </TileGrid>
-        {statsUnavailable ? (
-          <div className="flex h-40 items-center justify-center">
-            <Unavailable />
-          </div>
-        ) : hasChanges ? (
-          <CodeWorkspaceChart rows={data.workspaces} />
-        ) : null}
-      </div>
-      <SubTableTitle>{t(($) => $.code.table.title)}</SubTableTitle>
-      <div className="overflow-x-auto">
-        <table data-table="code" className="w-full min-w-160 border-collapse text-body">
-          <thead>
-            <tr className="border-b text-caption text-muted-foreground">
-              <th scope="col" className="px-4 py-2 text-left font-medium">{t(($) => $.code.table.workspace)}</th>
-              <th scope="col" className="px-4 py-2 text-right font-medium">{t(($) => $.code.table.repositories)}</th>
-              <th scope="col" className="px-4 py-2 text-right font-medium">{t(($) => $.code.table.commits)}</th>
-              <th scope="col" className="px-4 py-2 text-right font-medium">{t(($) => $.code.table.additions)}</th>
-              <th scope="col" className="px-4 py-2 text-right font-medium">{t(($) => $.code.table.deletions)}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.workspaces.map((row) => (
-              <tr key={row.id} data-workspace={row.slug} className="border-b last:border-b-0">
-                <td className="px-4 py-2"><WorkspaceName row={row} /></td>
-                <td className="px-4 py-2 text-right tabular-nums"><CountValue value={row.code.repositories} locale={locale} /></td>
-                <td className="px-4 py-2 text-right tabular-nums"><CountValue value={row.code.commits} locale={locale} /></td>
-                <td className="px-4 py-2 text-right tabular-nums"><CountValue value={row.code.additions} locale={locale} /></td>
-                <td className="px-4 py-2 text-right tabular-nums"><CountValue value={row.code.deletions} locale={locale} /></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </Panel>
+      </section>
+
+      <section
+        aria-label={t(($) => $.sections.visuals)}
+        data-section="visuals"
+        className="grid grid-cols-1 gap-4 lg:grid-cols-2"
+      >
+        <Panel title={t(($) => $.trend.title)} description={t(($) => $.trend.definition, { timezone })}>
+          <ChartBody>
+            {data.daily.some((day) => day.active_members === null) ? (
+              <Unavailable />
+            ) : (
+              <CompanyTrendChart daily={data.daily} />
+            )}
+          </ChartBody>
+        </Panel>
+        <Panel title={t(($) => $.agents.title)} description={t(($) => $.agents.description)}>
+          <ChartBody>
+            {runsUnavailable ? <Unavailable /> : <AgentsRunsChart daily={agents.daily} />}
+          </ChartBody>
+        </Panel>
+        <Panel title={t(($) => $.tasks.title)} description={t(($) => $.tasks.description)}>
+          <ChartBody>
+            {tasksTrendUnavailable ? <Unavailable /> : <TasksTrendChart daily={tasks.daily} />}
+          </ChartBody>
+        </Panel>
+        <Panel title={t(($) => $.models.title)} description={t(($) => $.models.description)}>
+          <ChartBody>
+            {models === null ? (
+              <Unavailable />
+            ) : modelsSorted.length === 0 ? (
+              <span className="text-caption text-muted-foreground">{t(($) => $.models.empty)}</span>
+            ) : (
+              <ModelTokenChart models={modelsSorted} totalTokens={totalTokens} />
+            )}
+          </ChartBody>
+        </Panel>
+      </section>
+
+      <section aria-label={t(($) => $.sections.details)} data-section="details">
+        <Panel title={t(($) => $.table.title)} description={t(($) => $.table.open_hint)}>
+          <CompanyWorkspaceTable rows={data.workspaces} adminWorkspaceID={data.admin_workspace.id} />
+          {partial ? (
+            <p className="border-t px-4 py-3 text-caption text-muted-foreground">{t(($) => $.partial_note)}</p>
+          ) : null}
+        </Panel>
+      </section>
+    </>
   );
 }
 
-function CodeWorkspaceChart({ rows }: { rows: readonly CompanyUsageWorkspace[] }) {
+function Panel({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
+  return (
+    <div className="flex h-full flex-col overflow-hidden rounded-lg border bg-card">
+      <div className="space-y-1 border-b px-4 py-3">
+        <h2 className="text-body font-medium">{title}</h2>
+        {description ? <p className="text-caption text-muted-foreground">{description}</p> : null}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function ChartBody({ children }: { children: ReactNode }) {
+  return <div className="flex flex-1 items-center p-4">{children}</div>;
+}
+
+function CompanyTrendChart({ daily }: { daily: CompanyMemberActivity["daily"] }) {
   const { t } = useCompanyUsageT();
+  const locale = useLocale();
   const config = {
-    additions: { label: t(($) => $.code.chart.additions), color: "var(--chart-2)" },
-    deletions: { label: t(($) => $.code.chart.deletions), color: "var(--chart-4)" },
+    active_members: { label: t(($) => $.trend.active_members), color: "var(--chart-2)" },
+    chats_started: { label: t(($) => $.trend.chats_started), color: "var(--chart-1)" },
   } satisfies ChartConfig;
   const data = useMemo(
-    () =>
-      rows
-        .map((row) => ({
-          name: row.name || row.slug,
-          additions: row.code.additions ?? 0,
-          deletions: row.code.deletions ?? 0,
-        }))
-        .filter((row) => row.additions + row.deletions > 0)
-        .sort((a, b) => b.additions + b.deletions - (a.additions + a.deletions))
-        .slice(0, 8),
-    [rows],
+    () => daily.map((day) => ({ ...day, label: formatActivityChartDay(day.date, locale) })),
+    [daily, locale],
   );
-  if (data.length === 0) return null;
   return (
-    <ChartContainer config={config} className="aspect-[4/1] min-h-40 w-full">
-      <BarChart data={data} layout="vertical" margin={{ left: 0, right: 16, top: 4, bottom: 0 }}>
+    <ChartContainer config={config} className="h-56 w-full">
+      <ComposedChart data={data} margin={{ left: 0, right: 0, top: 4, bottom: 0 }}>
+        <CartesianGrid vertical={false} />
+        <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} interval="preserveStartEnd" />
+        <YAxis tickLine={false} axisLine={false} tickMargin={8} allowDecimals={false} width="auto" />
+        <ChartTooltip content={<ChartTooltipContent />} />
+        <Bar dataKey="active_members" fill="var(--color-active_members)" radius={[3, 3, 0, 0]} />
+        <Line
+          type="monotone"
+          dataKey="chats_started"
+          stroke="var(--color-chats_started)"
+          strokeWidth={2}
+          dot={false}
+        />
+      </ComposedChart>
+    </ChartContainer>
+  );
+}
+
+function AgentsRunsChart({ daily }: { daily: CompanyMemberActivity["agents"]["daily"] }) {
+  const { t } = useCompanyUsageT();
+  const locale = useLocale();
+  const config = {
+    runs_succeeded: { label: t(($) => $.agents.chart.succeeded), color: "var(--chart-2)" },
+    runs_failed: { label: t(($) => $.agents.chart.failed), color: "var(--chart-4)" },
+    runs_cancelled: { label: t(($) => $.agents.chart.cancelled), color: "var(--chart-3)" },
+  } satisfies ChartConfig;
+  const rows = useMemo(
+    () =>
+      daily.map((day) => ({
+        ...day,
+        label: formatActivityChartDay(day.date, locale),
+        runs_succeeded: day.runs_succeeded ?? 0,
+        runs_failed: day.runs_failed ?? 0,
+        runs_cancelled: day.runs_cancelled ?? 0,
+      })),
+    [daily, locale],
+  );
+  return (
+    <ChartContainer config={config} className="h-56 w-full">
+      <BarChart data={rows} margin={{ left: 0, right: 0, top: 4, bottom: 0 }}>
+        <CartesianGrid vertical={false} />
+        <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} interval="preserveStartEnd" />
+        <YAxis tickLine={false} axisLine={false} tickMargin={8} allowDecimals={false} width="auto" />
+        <ChartTooltip content={<ChartTooltipContent />} />
+        <Bar dataKey="runs_succeeded" stackId="runs" fill="var(--color-runs_succeeded)" />
+        <Bar dataKey="runs_failed" stackId="runs" fill="var(--color-runs_failed)" />
+        <Bar dataKey="runs_cancelled" stackId="runs" fill="var(--color-runs_cancelled)" radius={[3, 3, 0, 0]} />
+      </BarChart>
+    </ChartContainer>
+  );
+}
+
+function TasksTrendChart({ daily }: { daily: CompanyMemberActivity["tasks"]["daily"] }) {
+  const { t } = useCompanyUsageT();
+  const locale = useLocale();
+  const config = {
+    created: { label: t(($) => $.tasks.chart.created), color: "var(--chart-1)" },
+    completed: { label: t(($) => $.tasks.chart.completed), color: "var(--chart-2)" },
+  } satisfies ChartConfig;
+  const rows = useMemo(
+    () =>
+      daily.map((day) => ({
+        ...day,
+        label: formatActivityChartDay(day.date, locale),
+        created: day.created ?? 0,
+        completed: day.completed ?? 0,
+      })),
+    [daily, locale],
+  );
+  return (
+    <ChartContainer config={config} className="h-56 w-full">
+      <ComposedChart data={rows} margin={{ left: 0, right: 0, top: 4, bottom: 0 }}>
+        <CartesianGrid vertical={false} />
+        <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} interval="preserveStartEnd" />
+        <YAxis tickLine={false} axisLine={false} tickMargin={8} allowDecimals={false} width="auto" />
+        <ChartTooltip content={<ChartTooltipContent />} />
+        <Bar dataKey="created" fill="var(--color-created)" radius={[3, 3, 0, 0]} />
+        <Line type="monotone" dataKey="completed" stroke="var(--color-completed)" strokeWidth={2} dot={false} />
+      </ComposedChart>
+    </ChartContainer>
+  );
+}
+
+function ModelTokenChart({
+  models,
+  totalTokens,
+}: {
+  models: readonly CompanyUsageModel[];
+  totalTokens: number;
+}) {
+  const { t } = useCompanyUsageT();
+  const config = {
+    tokens: { label: t(($) => $.models.tokens), color: "var(--chart-1)" },
+  } satisfies ChartConfig;
+  const rows = useMemo(
+    () =>
+      models.slice(0, 8).map((model) => ({
+        name: model.model || model.provider || "—",
+        tokens: modelTotalTokens(model),
+      })),
+    [models],
+  );
+  if (totalTokens <= 0) return null;
+  return (
+    <ChartContainer config={config} className="h-56 w-full">
+      <BarChart data={rows} layout="vertical" margin={{ left: 0, right: 16, top: 4, bottom: 0 }}>
         <CartesianGrid horizontal={false} />
         <XAxis
           type="number"
@@ -849,47 +605,20 @@ function CodeWorkspaceChart({ rows }: { rows: readonly CompanyUsageWorkspace[] }
           tickMargin={8}
           tickFormatter={(value: number) => formatTokenCount(value)}
         />
-        <YAxis type="category" dataKey="name" tickLine={false} axisLine={false} width={160} />
+        <YAxis
+          type="category"
+          dataKey="name"
+          tickLine={false}
+          axisLine={false}
+          width={160}
+          tickFormatter={(value: string) => (value.length > 24 ? `${value.slice(0, 23)}…` : value)}
+        />
         <ChartTooltip content={<ChartTooltipContent />} />
-        <Bar dataKey="additions" stackId="code" fill="var(--color-additions)" />
-        <Bar dataKey="deletions" stackId="code" fill="var(--color-deletions)" radius={[0, 3, 3, 0]} />
+        <Bar dataKey="tokens" fill="var(--color-tokens)" radius={[0, 3, 3, 0]} />
       </BarChart>
     </ChartContainer>
   );
 }
-
-function WorkspaceName({ row }: { row: CompanyUsageWorkspace }) {
-  const { t } = useCompanyUsageT();
-  const roleKey = companyRoleKey(row.viewer_role);
-  const name = row.name || row.slug;
-  const inner = (
-    <span className="flex min-w-0 items-center gap-2">
-      <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-caption font-semibold">
-        {name.slice(0, 1).toUpperCase()}
-      </span>
-      <span className="truncate" title={name}>{name}</span>
-      {roleKey ? (
-        <span className="rounded-full bg-muted px-1.5 py-0.5 text-caption text-muted-foreground">
-          {t(($) => $.table.roles[roleKey])}
-        </span>
-      ) : null}
-    </span>
-  );
-  return companyWorkspaceIsOpenable(row) ? (
-    <AppLink href={paths.workspace(row.slug).usage()} className="text-foreground hover:underline">
-      {inner}
-    </AppLink>
-  ) : (
-    inner
-  );
-}
-
-const TABLE_MEASURES: readonly CompanyUsageMeasure[] = [
-  "chats_started",
-  "messages_sent",
-  "issues_created",
-  "comments",
-];
 
 function CompanyWorkspaceTable({
   rows,
@@ -900,20 +629,51 @@ function CompanyWorkspaceTable({
 }) {
   const { t } = useCompanyUsageT();
   const locale = useLocale();
+  const groupHead = "border-l px-3 py-2 text-center text-caption font-medium text-muted-foreground";
+  const colHead = "whitespace-nowrap px-3 py-2 text-right text-caption font-medium text-muted-foreground";
+  const leftHead = "whitespace-nowrap px-3 py-2 text-left text-caption font-medium text-muted-foreground";
+  const cell = "whitespace-nowrap px-3 py-2 text-right tabular-nums";
+  const stickyHead =
+    "sticky left-0 z-20 border-r bg-card px-4 py-2 text-left align-bottom text-caption font-medium text-muted-foreground";
+  const stickyCell = "sticky left-0 z-10 border-r bg-card px-4 py-2";
   return (
     <div className="overflow-x-auto">
-      <table data-table="activity" className="w-full min-w-192 border-collapse text-body">
+      <table data-table="detail" className="w-full min-w-max border-collapse text-body">
         <thead>
-          <tr className="border-b text-caption text-muted-foreground">
-            <th scope="col" className="px-4 py-2 text-left font-medium">{t(($) => $.table.workspace)}</th>
-            <th scope="col" className="px-4 py-2 text-right font-medium">{t(($) => $.table.members)}</th>
-            <th scope="col" className="px-4 py-2 text-right font-medium">{t(($) => $.table.active_members)}</th>
-            {TABLE_MEASURES.map((key) => (
-              <th key={key} scope="col" className="px-4 py-2 text-right font-medium">
-                {t(($) => $.measures[key].name)}
-              </th>
-            ))}
-            <th scope="col" className="px-4 py-2 text-left font-medium">{t(($) => $.table.last_active)}</th>
+          <tr className="border-b">
+            <th rowSpan={2} scope="col" className={stickyHead}>{t(($) => $.table.workspace)}</th>
+            <th colSpan={7} scope="colgroup" className={groupHead}>{t(($) => $.table.groups.activity)}</th>
+            <th colSpan={6} scope="colgroup" className={groupHead}>{t(($) => $.table.groups.agents)}</th>
+            <th colSpan={5} scope="colgroup" className={groupHead}>{t(($) => $.table.groups.tasks)}</th>
+            <th colSpan={3} scope="colgroup" className={groupHead}>{t(($) => $.table.groups.models)}</th>
+            <th colSpan={4} scope="colgroup" className={groupHead}>{t(($) => $.table.groups.code)}</th>
+          </tr>
+          <tr className="border-b">
+            <th scope="col" className={colHead}>{t(($) => $.table.members)}</th>
+            <th scope="col" className={colHead}>{t(($) => $.table.active_members)}</th>
+            <th scope="col" className={colHead}>{t(($) => $.table.chats_started)}</th>
+            <th scope="col" className={colHead}>{t(($) => $.table.messages_sent)}</th>
+            <th scope="col" className={colHead}>{t(($) => $.table.issues_created)}</th>
+            <th scope="col" className={colHead}>{t(($) => $.table.comments)}</th>
+            <th scope="col" className={leftHead}>{t(($) => $.table.last_active)}</th>
+            <th scope="col" className={colHead}>{t(($) => $.agents.table.agents)}</th>
+            <th scope="col" className={colHead}>{t(($) => $.agents.table.runs)}</th>
+            <th scope="col" className={colHead}>{t(($) => $.agents.table.succeeded)}</th>
+            <th scope="col" className={colHead}>{t(($) => $.agents.table.failed)}</th>
+            <th scope="col" className={colHead}>{t(($) => $.agents.table.cancelled)}</th>
+            <th scope="col" className={colHead}>{t(($) => $.agents.table.success_rate)}</th>
+            <th scope="col" className={colHead}>{t(($) => $.tasks.table.created)}</th>
+            <th scope="col" className={colHead}>{t(($) => $.tasks.table.done)}</th>
+            <th scope="col" className={colHead}>{t(($) => $.tasks.table.closed)}</th>
+            <th scope="col" className={colHead}>{t(($) => $.tasks.table.completed)}</th>
+            <th scope="col" className={colHead}>{t(($) => $.tasks.table.completion_rate)}</th>
+            <th scope="col" className={colHead}>{t(($) => $.models.table.count)}</th>
+            <th scope="col" className={colHead}>{t(($) => $.models.table.tokens)}</th>
+            <th scope="col" className={colHead}>{t(($) => $.models.table.cost)}</th>
+            <th scope="col" className={colHead}>{t(($) => $.code.table.repositories)}</th>
+            <th scope="col" className={colHead}>{t(($) => $.code.table.commits)}</th>
+            <th scope="col" className={colHead}>{t(($) => $.code.table.additions)}</th>
+            <th scope="col" className={colHead}>{t(($) => $.code.table.deletions)}</th>
           </tr>
         </thead>
         <tbody>
@@ -923,6 +683,8 @@ function CompanyWorkspaceTable({
               row={row}
               locale={locale}
               isAdminWorkspace={row.id === adminWorkspaceID}
+              stickyCell={stickyCell}
+              cell={cell}
             />
           ))}
         </tbody>
@@ -935,49 +697,98 @@ function CompanyWorkspaceRow({
   row,
   locale,
   isAdminWorkspace,
+  stickyCell,
+  cell,
 }: {
   row: CompanyUsageWorkspace;
   locale: string;
   isAdminWorkspace: boolean;
+  stickyCell: string;
+  cell: string;
+}) {
+  const { t } = useCompanyUsageT();
+  const models = workspaceModelSummary(row.models);
+  return (
+    <tr data-workspace={row.slug} className="border-b last:border-b-0">
+      <td className={stickyCell}>
+        <WorkspaceName row={row} isAdminWorkspace={isAdminWorkspace} />
+      </td>
+      <td className={cell}>{row.members.toLocaleString(locale)}</td>
+      <td className={cell}><CountValue value={row.active_members} locale={locale} /></td>
+      <td className={cell}><CountValue value={row.chats_started} locale={locale} /></td>
+      <td className={cell}><CountValue value={row.messages_sent} locale={locale} /></td>
+      <td className={cell}><CountValue value={row.issues_created} locale={locale} /></td>
+      <td className={cell}><CountValue value={row.comments} locale={locale} /></td>
+      <td className="whitespace-nowrap px-3 py-2 text-left text-muted-foreground">
+        {row.last_active_on ?? t(($) => $.table.none)}
+      </td>
+      <td className={cell}><CountValue value={row.agents.total} locale={locale} /></td>
+      <td className={cell}><CountValue value={row.agents.runs} locale={locale} /></td>
+      <td className={cell}><CountValue value={row.agents.runs_succeeded} locale={locale} /></td>
+      <td className={cell}><CountValue value={row.agents.runs_failed} locale={locale} /></td>
+      <td className={cell}><CountValue value={row.agents.runs_cancelled} locale={locale} /></td>
+      <td className={cell}>
+        <RateValue
+          numerator={row.agents.runs_succeeded}
+          denominator={successDenominator(row.agents.runs_succeeded, row.agents.runs_failed)}
+        />
+      </td>
+      <td className={cell}><CountValue value={row.tasks.created} locale={locale} /></td>
+      <td className={cell}><CountValue value={row.tasks.done} locale={locale} /></td>
+      <td className={cell}><CountValue value={row.tasks.closed} locale={locale} /></td>
+      <td className={cell}><CountValue value={row.tasks.completed} locale={locale} /></td>
+      <td className={cell}>
+        <RateValue numerator={row.tasks.done} denominator={row.tasks.created} />
+      </td>
+      <td className={cell} data-col="models_count">
+        {models === null ? <Unavailable /> : models.count.toLocaleString(locale)}
+      </td>
+      <td className={cell} data-col="models_tokens">
+        {models === null ? <Unavailable /> : formatTokenCount(models.tokens)}
+      </td>
+      <td className={cell} data-col="models_cost">
+        {models === null ? <Unavailable /> : formatUsd(models.cost)}
+      </td>
+      <td className={cell}><CountValue value={row.code.repositories} locale={locale} /></td>
+      <td className={cell}><CountValue value={row.code.commits} locale={locale} /></td>
+      <td className={cell}><CountValue value={row.code.additions} locale={locale} /></td>
+      <td className={cell}><CountValue value={row.code.deletions} locale={locale} /></td>
+    </tr>
+  );
+}
+
+function WorkspaceName({
+  row,
+  isAdminWorkspace,
+}: {
+  row: CompanyUsageWorkspace;
+  isAdminWorkspace: boolean;
 }) {
   const { t } = useCompanyUsageT();
   const roleKey = companyRoleKey(row.viewer_role);
-  const name = (
+  const name = row.name || row.slug;
+  const inner = (
     <span className="flex min-w-0 items-center gap-2">
-      <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-caption font-semibold">
-        {(row.name || row.slug).slice(0, 1).toUpperCase()}
+      <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-caption font-medium">
+        {name.slice(0, 1).toUpperCase()}
       </span>
-      <span className="truncate" title={row.name}>{row.name || row.slug}</span>
+      <span className="truncate" title={name}>{name}</span>
       {isAdminWorkspace ? (
-        <span className="rounded-full bg-muted px-1.5 py-0.5 text-caption text-muted-foreground">
+        <span className="rounded-full bg-muted px-1.5 py-0.5 text-caption font-normal text-muted-foreground">
           {t(($) => $.table.admin_tag)}
         </span>
       ) : roleKey ? (
-        <span className="rounded-full bg-muted px-1.5 py-0.5 text-caption text-muted-foreground">
+        <span className="rounded-full bg-muted px-1.5 py-0.5 text-caption font-normal text-muted-foreground">
           {t(($) => $.table.roles[roleKey])}
         </span>
       ) : null}
     </span>
   );
-  return (
-    <tr data-workspace={row.slug} className="border-b last:border-b-0">
-      <td className="px-4 py-2">
-        {companyWorkspaceIsOpenable(row) ? (
-          <AppLink href={paths.workspace(row.slug).usage()} className="text-foreground hover:underline">
-            {name}
-          </AppLink>
-        ) : (
-          name
-        )}
-      </td>
-      <td className="px-4 py-2 text-right tabular-nums">{row.members.toLocaleString(locale)}</td>
-      <td className="px-4 py-2 text-right tabular-nums"><CountValue value={row.active_members} locale={locale} /></td>
-      {TABLE_MEASURES.map((key) => (
-        <td key={key} className="px-4 py-2 text-right tabular-nums"><CountValue value={row[key]} locale={locale} /></td>
-      ))}
-      <td className="px-4 py-2 text-muted-foreground">
-        {row.last_active_on ?? t(($) => $.table.none)}
-      </td>
-    </tr>
+  return companyWorkspaceIsOpenable(row) ? (
+    <AppLink href={paths.workspace(row.slug).usage()} className="text-foreground hover:underline">
+      {inner}
+    </AppLink>
+  ) : (
+    inner
   );
 }
