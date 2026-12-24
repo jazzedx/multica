@@ -531,6 +531,23 @@ describe("mergeCandidateFacts", () => {
     expect(kinds).toContainEqual(["update", "update", "BR-002"]);
   });
 
+  it("orders proposals of the same kind by highest confidence, then id", () => {
+    const result = mergeCandidateFacts({
+      candidates: [
+        fact({ id: "CF-001", title: "低置信规则", content: "内容一", confidence: "低" }),
+        fact({ id: "CF-002", title: "高置信规则", content: "内容二", confidence: "高" }),
+        fact({ id: "CF-003", title: "中置信规则", content: "内容三", confidence: "中" }),
+        fact({ id: "CF-004", title: "另一高置信规则", content: "内容四", confidence: "高" }),
+      ],
+      catalog: catalog([]),
+      decided: new Set(),
+      existingProposals: [],
+      startIndex: 0,
+      now: NOW,
+    });
+    expect(result.proposals.map((item) => item.id)).toEqual(["CP-002", "CP-004", "CP-003", "CP-001"]);
+  });
+
   it("does not mark a pending target page for reconfirmation", () => {
     const result = mergeCandidateFacts({
       candidates: [fact({ title: "退款规则" })],
@@ -731,6 +748,51 @@ describe("applyReviewDecision", () => {
     expect(applyReviewDecision(store, { proposalId: "CP-999", action: "accepted", actor: "张三", at: NOW })).toBe(store);
   });
 
+  it("prunes candidates to pending references plus the latest 200", () => {
+    const many = Array.from({ length: 205 }, (_, index) =>
+      fact({ id: `CF-${String(index + 1).padStart(3, "0")}`, fingerprint: `fp-${index + 1}` }),
+    );
+    const store: ReviewStore = {
+      ...emptyReviewStore(),
+      candidates: many,
+      proposals: [
+        {
+          id: "CP-001",
+          target: { kind: "update", categoryKey: "business_rule", entryId: "BR-001", docId: "doc-business_rule" },
+          kind: "update",
+          candidateIds: ["CF-001"],
+          sources: [],
+          diff: { added: [], removed: [] },
+          proposed: { title: "退款规则", content: "14 天内可退款", keyPoints: [], details: "", evidenceRefs: [] },
+          status: "待审核",
+          requiresReconfirm: false,
+          fingerprint: "prop-1",
+        },
+        {
+          id: "CP-002",
+          target: { kind: "update", categoryKey: "business_rule", entryId: "BR-002", docId: "doc-business_rule" },
+          kind: "update",
+          candidateIds: ["CF-002"],
+          sources: [],
+          diff: { added: [], removed: [] },
+          proposed: { title: "发票规则", content: "开票需 3 个工作日", keyPoints: [], details: "", evidenceRefs: [] },
+          status: "待审核",
+          requiresReconfirm: false,
+          fingerprint: "prop-2",
+        },
+      ],
+    };
+    const next = applyReviewDecision(store, { proposalId: "CP-002", action: "accepted", actor: "张三", at: NOW });
+    const ids = next.candidates.map((item) => item.id);
+    // CF-001 is still referenced by a pending proposal; CF-002 is decided and
+    // falls back to the latest 200 window (CF-006..CF-205).
+    expect(ids).toContain("CF-001");
+    expect(ids).not.toContain("CF-002");
+    expect(ids).toContain("CF-006");
+    expect(ids).not.toContain("CF-005");
+    expect(ids).toHaveLength(201);
+  });
+
   it("drops the oldest records once more than 500 are kept", () => {
     const store = seedStore();
     const records = Array.from({ length: 500 }, (_, index) => ({
@@ -774,7 +836,7 @@ describe("write payload builders", () => {
     ...overrides,
   });
 
-  const currentEntry = () =>
+  const currentEntry = (overrides: Partial<KnowledgeBaseEntry> = {}) =>
     entry({
       id: "BR-001",
       title: "退款规则",
@@ -785,6 +847,7 @@ describe("write payload builders", () => {
       arbitratedAt: "2026-12-20T00:00:00Z",
       conflict: "口径不一致",
       source: "MAT-001",
+      ...overrides,
     });
 
   it("builds an update payload that keeps the current status and unions evidence", () => {
@@ -815,6 +878,84 @@ describe("write payload builders", () => {
       updatedAt: NOW,
     });
     expect(payload.entry.relatedRequirements).toEqual(["MULT-1"]);
+  });
+
+  it("keeps the current page fields when an update proposal leaves them empty", () => {
+    const current = currentEntry({
+      secondaryType: "系统",
+      flowStage: "AS-IS",
+      keyPoints: ["7 天内可退款"],
+      details: "现行详细说明",
+      relatedRequirements: ["MULT-9"],
+    });
+    const payload = buildAcceptPayload(
+      proposal({
+        proposed: {
+          title: "退款规则",
+          content: "14 天内可退款",
+          keyPoints: [],
+          details: "",
+          evidenceRefs: ["MAT-002#p-01"],
+        },
+      }),
+      {
+        actor: "张三",
+        now: NOW,
+        existingIds: ["BR-001"],
+        materials: [],
+        confirmOverwrite: false,
+        baseRevision: 3,
+        catalog: catalog([]),
+        currentEntry: current,
+      },
+    );
+    expect(payload.entry).toMatchObject({
+      secondaryType: "系统",
+      flowStage: "AS-IS",
+      keyPoints: ["7 天内可退款"],
+      details: "现行详细说明",
+      relatedRequirements: ["MULT-9"],
+    });
+  });
+
+  it("overrides the current optional fields when the proposal provides values", () => {
+    const current = currentEntry({
+      secondaryType: "系统",
+      flowStage: "AS-IS",
+      keyPoints: ["7 天内可退款"],
+      details: "现行详细说明",
+      relatedRequirements: ["MULT-9"],
+    });
+    const payload = buildAcceptPayload(
+      proposal({
+        proposed: {
+          title: "退款规则",
+          content: "14 天内可退款",
+          keyPoints: ["14 天内可退款"],
+          details: "新详细说明",
+          secondaryType: "流程",
+          flowStage: "TO-BE",
+          evidenceRefs: ["MAT-002#p-01"],
+        },
+      }),
+      {
+        actor: "张三",
+        now: NOW,
+        existingIds: ["BR-001"],
+        materials: [],
+        confirmOverwrite: false,
+        baseRevision: 3,
+        catalog: catalog([]),
+        currentEntry: current,
+      },
+    );
+    expect(payload.entry).toMatchObject({
+      secondaryType: "流程",
+      flowStage: "TO-BE",
+      keyPoints: ["14 天内可退款"],
+      details: "新详细说明",
+      relatedRequirements: ["MULT-9"],
+    });
   });
 
   it("lets edited values override the proposal and rejects a missing title or content", () => {
@@ -873,7 +1014,7 @@ describe("write payload builders", () => {
       existingIds: ["BR-001", "BR-004"],
       materials: [
         material({ materialId: "MAT-001", relatedRequirements: ["MULT-1"] }),
-        material({ materialId: "MAT-002", relatedRequirements: ["MULT-2", "MULT-1"] }),
+        material({ materialId: "MAT-002", relatedRequirements: ["MULT-2"] }),
       ],
       confirmOverwrite: false,
       baseRevision: 1,
@@ -882,7 +1023,8 @@ describe("write payload builders", () => {
     expect(payload.entry.id).toBe("BR-005");
     expect(payload.entry.status).toBe("待确认");
     expect(payload.entry.source).toBe("MAT-002");
-    expect(payload.entry.relatedRequirements).toEqual(["MULT-1", "MULT-2"]);
+    // Only materials the proposal draws on contribute related requirements (LLD §5.7).
+    expect(payload.entry.relatedRequirements).toEqual(["MULT-2"]);
     expect(payload.entry.evidenceRefs).toEqual(["MAT-002#p-01"]);
     expect(payload.requiresReconfirm).toBe(false);
     expect(payload.confirmOverwrite).toBe(false);
@@ -1018,6 +1160,8 @@ describe("conflict arbitration", () => {
       now: NOW,
     });
     expect(branch.decisionCode).toBe("merge_branch");
+    expect(branch.decision).toBe("分场景保留");
+    expect(branch.message).toBe("分场景");
     expect(branch.entries![0]!.condition).toBe("线上渠道 7 天，线下门店 14 天");
     expect(branch.entries![0]!.conflict).toBe("");
   });

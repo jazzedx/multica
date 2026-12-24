@@ -406,7 +406,7 @@ func WriteEntries(ctx context.Context, store WriteStore, input WriteInput) (*Wri
 
 	default:
 		if !input.Actor.Human {
-			return nil, &WriteError{Status: 403, Code: "forbidden", Message: "只有人可以确认、解除确认、废弃或裁决知识条目"}
+			return nil, &WriteError{Status: 403, Code: "forbidden", Message: "只有人可以标记冲突、确认、解除确认、废弃或裁决知识条目"}
 		}
 		entryID := strings.TrimSpace(input.EntryID)
 		if entryID == "" && len(input.Entries) > 0 {

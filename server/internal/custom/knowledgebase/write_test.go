@@ -461,8 +461,13 @@ func TestWriteEntriesMarkConflictSetsConflictNoteAndClearsArbitration(t *testing
 	machine.BaseRevision = currentRuleRevision(store)
 	machine.Decision = "机器不能标记"
 	machine.Actor = WriteActor{Type: "agent", ID: "agent-1", Human: false}
-	if _, err := WriteEntries(context.Background(), store, machine); err == nil {
-		t.Fatal("non-human mark_conflict must be rejected")
+	_, err = WriteEntries(context.Background(), store, machine)
+	writeErr, ok := err.(*WriteError)
+	if !ok || writeErr.Status != 403 || writeErr.Code != "forbidden" {
+		t.Fatalf("non-human mark_conflict must be 403 forbidden, got %v", err)
+	}
+	if writeErr.Message != "只有人可以标记冲突、确认、解除确认、废弃或裁决知识条目" {
+		t.Fatalf("non-human mark_conflict message = %q", writeErr.Message)
 	}
 }
 

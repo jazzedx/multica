@@ -172,6 +172,7 @@ export function emptyReviewStore(): ReviewStore {
 
 const MAX_RECORDS = 500;
 const MAX_DECIDED_PROPOSALS = 200;
+const MAX_CANDIDATES = 200;
 
 export function serializeReviewStore(store: ReviewStore): string {
   return JSON.stringify(store);
@@ -787,6 +788,10 @@ export function mergeCandidateFacts(input: MergeProposalsInput): {
   proposals.sort((left, right) => {
     const delta = kindOrder[left.kind] - kindOrder[right.kind];
     if (delta !== 0) return delta;
+    const confidence =
+      confidenceRank(proposalConfidence(left, input.candidates)) -
+      confidenceRank(proposalConfidence(right, input.candidates));
+    if (confidence !== 0) return confidence;
     return left.id.localeCompare(right.id);
   });
   return { proposals, nextIndex: index };
@@ -844,9 +849,11 @@ export function applyReviewDecision(store: ReviewStore, input: ReviewDecisionInp
       if (fact) decided.add(fact.fingerprint);
     }
   }
+  const prunedProposals = pruneProposals(proposals);
   return {
     ...store,
-    proposals: pruneProposals(proposals),
+    candidates: pruneCandidates(store.candidates, prunedProposals),
+    proposals: prunedProposals,
     records,
     decidedFingerprints: Array.from(decided),
     counters: { ...store.counters, record: store.counters.record + 1 },
@@ -857,6 +864,20 @@ function pruneProposals(proposals: readonly ChangeProposal[]): ChangeProposal[] 
   const pending = proposals.filter((item) => item.status === "待审核");
   const decided = proposals.filter((item) => item.status !== "待审核").slice(-MAX_DECIDED_PROPOSALS);
   return [...pending, ...decided];
+}
+
+/** Keep candidates referenced by pending proposals plus the latest 200 (LLD §4). */
+function pruneCandidates(
+  candidates: readonly CandidateFact[],
+  proposals: readonly ChangeProposal[],
+): CandidateFact[] {
+  const referenced = new Set<string>();
+  for (const proposal of proposals) {
+    if (proposal.status !== "待审核") continue;
+    for (const id of proposal.candidateIds) referenced.add(id);
+  }
+  const tailStart = Math.max(0, candidates.length - MAX_CANDIDATES);
+  return candidates.filter((fact, index) => referenced.has(fact.id) || index >= tailStart);
 }
 
 export interface AcceptContext {
@@ -890,6 +911,24 @@ function proposalEntryId(proposal: ChangeProposal, existingIds: readonly string[
   return nextKnowledgeId(prefix, allIds);
 }
 
+/** Related requirements of the materials a proposal actually draws on (LLD §5.7). */
+function relatedRequirementsFromSources(
+  proposal: ChangeProposal,
+  materials: readonly DraftMaterialInput[],
+): string[] {
+  const sourceIds = new Set(
+    proposal.sources.map((item) => item.materialId.trim().toUpperCase()).filter(Boolean),
+  );
+  const related: string[] = [];
+  for (const material of materials) {
+    if (!sourceIds.has(material.materialId.trim().toUpperCase())) continue;
+    for (const requirement of material.relatedRequirements ?? []) {
+      if (!related.includes(requirement)) related.push(requirement);
+    }
+  }
+  return related;
+}
+
 export function buildAcceptPayload(
   proposal: ChangeProposal,
   ctx: AcceptContext & { catalog: ProjectKnowledgeBase; currentEntry?: KnowledgeBaseEntry },
@@ -902,17 +941,24 @@ export function buildAcceptPayload(
   const content = (merged.content ?? "").trim();
   if (!title) throw new Error("标题不能为空");
   if (!content) throw new Error("摘要不能为空");
+  const current = ctx.currentEntry;
   const evidenceRefs = sortEvidenceRefs([
-    ...(ctx.currentEntry?.evidenceRefs ?? []),
+    ...(current?.evidenceRefs ?? []),
     ...(merged.evidenceRefs ?? []),
   ]);
   const isNew = proposal.target.kind === "new";
-  const related = new Set<string>();
-  for (const material of ctx.materials) {
-    for (const requirement of material.relatedRequirements ?? []) related.add(requirement);
-  }
+  // Update keeps the current page's fields as the base; new pages take the
+  // related requirements of the materials the proposal draws on.
+  const relatedRequirements = isNew
+    ? relatedRequirementsFromSources(proposal, ctx.materials)
+    : Array.from(
+        new Set([
+          ...(current?.relatedRequirements ?? []),
+          ...relatedRequirementsFromSources(proposal, ctx.materials),
+        ]),
+      );
   const source =
-    ctx.currentEntry?.source?.trim() ||
+    current?.source?.trim() ||
     proposal.sources.map((item) => item.materialId).filter(Boolean).join("、") ||
     "调研材料";
   const entry: KnowledgeEntryDraft = {
@@ -920,29 +966,33 @@ export function buildAcceptPayload(
     title,
     content,
     source,
-    relatedRequirements: Array.from(related),
-    status: ctx.currentEntry?.status?.trim() || "待确认",
+    relatedRequirements,
+    status: current?.status?.trim() || "待确认",
     evidenceRefs,
   };
-  if (merged.details?.trim()) entry.details = merged.details.trim();
-  if (merged.keyPoints?.length) entry.keyPoints = merged.keyPoints;
-  if (merged.secondaryType) entry.secondaryType = merged.secondaryType;
-  if (merged.flowStage) entry.flowStage = merged.flowStage;
-  if (ctx.currentEntry) {
-    entry.condition = ctx.currentEntry.condition;
-    entry.action = ctx.currentEntry.action;
-    entry.exception = ctx.currentEntry.exception;
-    entry.flowSteps = ctx.currentEntry.flowSteps;
-    entry.flowException = ctx.currentEntry.flowException;
-    entry.constraintCategory = ctx.currentEntry.constraintCategory;
-    entry.constraintImpact = ctx.currentEntry.constraintImpact;
-    entry.arbitration = ctx.currentEntry.arbitration;
-    entry.arbitratedAt = ctx.currentEntry.arbitratedAt;
-    entry.owner = ctx.currentEntry.owner;
+  const details = merged.details?.trim() || current?.details?.trim() || "";
+  if (details) entry.details = details;
+  const keyPoints = merged.keyPoints?.length ? merged.keyPoints : (current?.keyPoints ?? []);
+  if (keyPoints.length) entry.keyPoints = [...keyPoints];
+  const secondaryType = merged.secondaryType?.trim() || current?.secondaryType?.trim() || "";
+  if (secondaryType) entry.secondaryType = secondaryType;
+  const flowStage = merged.flowStage?.trim() || current?.flowStage?.trim() || "";
+  if (flowStage) entry.flowStage = flowStage;
+  if (current) {
+    entry.condition = current.condition;
+    entry.action = current.action;
+    entry.exception = current.exception;
+    entry.flowSteps = current.flowSteps;
+    entry.flowException = current.flowException;
+    entry.constraintCategory = current.constraintCategory;
+    entry.constraintImpact = current.constraintImpact;
+    entry.arbitration = current.arbitration;
+    entry.arbitratedAt = current.arbitratedAt;
+    entry.owner = current.owner;
     entry.updatedAt = ctx.now;
     // An upsert replaces the 冲突 line with whatever the payload carries, so
     // keep the current conflict note unless the proposal itself resolves it.
-    if (ctx.currentEntry.conflict?.trim()) entry.conflict = ctx.currentEntry.conflict.trim();
+    if (current.conflict?.trim()) entry.conflict = current.conflict.trim();
   }
   const payload: AcceptPayload = {
     categoryKey: proposal.target.categoryKey,
@@ -1037,6 +1087,14 @@ export interface ArbitrationPayload {
   message: string;
 }
 
+const MERGE_BRANCH_DECISION = "分场景保留";
+
+function arbitrationDecision(code: ArbitrationDecisionCode, label: string): string {
+  if (code === "defer_customer") return DEFER_ARBITRATION_LABEL;
+  if (code === "merge_branch") return MERGE_BRANCH_DECISION;
+  return label;
+}
+
 export function buildArbitrationPayload(input: ArbitrationPayloadInput): ArbitrationPayload {
   const option = arbitrationOptions(input.proposal).find((item) => item.code === input.code);
   const label = option?.label ?? input.code;
@@ -1044,8 +1102,9 @@ export function buildArbitrationPayload(input: ArbitrationPayloadInput): Arbitra
     action: "arbitrate",
     decisionCode: input.code,
     // The stored arbitration label is what pageState reads back: a deferred
-    // conflict must land exactly on 待客户确认, not on the option's button text.
-    decision: input.code === "defer_customer" ? DEFER_ARBITRATION_LABEL : label,
+    // conflict must land exactly on 待客户确认, and merge_branch on 分场景保留,
+    // not on the option's button text (LLD §5.8).
+    decision: arbitrationDecision(input.code, label),
     entryId: input.entry.id,
     categoryKey: input.proposal.target.categoryKey,
     baseRevision: input.baseRevision,
