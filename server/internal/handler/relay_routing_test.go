@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/relay"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -29,6 +30,17 @@ func TestRelayRouteAdministration(t *testing.T) {
 	a, b, foreign := station(ws), station(ws), station(other)
 	resource := dbfx.Insert(t, "vcs_connection", testutil.Cols{"workspace_id": ws, "relay_id": a, "provider": "gitlab", "instance_url": "https://code.example.test", "auth_mode": "personal", "access_token_encrypted": "", "board_token_encrypted": "fixture", "webhook_secret_encrypted": "fixture", "account_login": "", "connected_by_id": testUserID})
 	h := &Handler{relayMonitor: &relayMonitor{}, DB: testPool, TxStarter: testPool, Queries: testHandler.Queries}
+	dbfx.Cleanup(t, "DELETE FROM workspace_relay_pool WHERE workspace_id=$1", ws)
+	setPool := func(primary string, backups ...string) {
+		t.Helper()
+		params := db.UpsertWorkspaceRelayPoolParams{WorkspaceID: parseUUID(ws), PrimaryRelayID: parseUUID(primary)}
+		for _, id := range backups {
+			params.BackupRelayIds = append(params.BackupRelayIds, parseUUID(id))
+		}
+		if _, err := h.Queries.UpsertWorkspaceRelayPool(t.Context(), params); err != nil {
+			t.Fatal(err)
+		}
+	}
 	mux := chi.NewRouter()
 	mux.Handle("/workspaces/{id}/relay-routing", http.HandlerFunc(h.RelayRouting))
 	call := func(user, method string, input any, want int) routeView {
@@ -71,6 +83,7 @@ func TestRelayRouteAdministration(t *testing.T) {
 	if !slices.Equal(active.Fallbacks, input.Fallbacks) || len(active.Health) != 2 {
 		t.Fatal("backup not saved")
 	}
+	setPool(a, b)
 	refs, err := h.Queries.CountWorkspaceRelayReferences(t.Context(), db.CountWorkspaceRelayReferencesParams{WorkspaceID: parseUUID(ws), RelayID: parseUUID(b)})
 	if err != nil || refs.Git != 1 {
 		t.Fatal("backup not protected from record deletion", err)
@@ -79,7 +92,7 @@ func TestRelayRouteAdministration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := relayRoute{Workspace: ws, Kind: "vcs", Resource: resource, Primary: a, ReadOnly: true, UpdatedAt: host.UpdatedAt.Time, Fallbacks: host.RelayFallbackIds}
+	r := relayRoute{Workspace: ws, Kind: "vcs", Resource: resource, Primary: a, ReadOnly: true, UpdatedAt: host.UpdatedAt.Time}
 	// Promotions reorder existing stations, without creating a new grant
 	// or discarding the original identity. Pinned callers can still use it.
 	swap := func(view routeView, target string) any {
@@ -132,6 +145,7 @@ func TestRelayRouteAdministration(t *testing.T) {
 	if promoted.Primary != b || promoted.Bound != a || !slices.Equal(promoted.Fallbacks, []string{a}) || promoted.LastUsed == nil || *promoted.LastUsed != *active.LastUsed {
 		t.Fatalf("promotion corrupted bindings or history: %+v", promoted)
 	}
+	setPool(b, a)
 	invalid := promoted.routeSettings
 	invalid.Fallbacks = []string{}
 	call(testUserID, "PUT", invalid, 400)
@@ -161,6 +175,7 @@ func TestRelayRouteAdministration(t *testing.T) {
 	if active.Primary != a || active.Bound != "" || !slices.Equal(active.Fallbacks, []string{b}) {
 		t.Fatal("failed to restore original primary")
 	}
+	setPool(a, b)
 	// A transport failure on an online station must switch over on this read.
 	var attempts []string
 	send := func(ctx context.Context, id string) (*http.Response, error) {
@@ -187,12 +202,15 @@ func TestRelayRouteAdministration(t *testing.T) {
 	res.Body.Close()
 
 	// Changing the policy while a request is outstanding fences its retry.
-	h2 := &Handler{DB: testPool}
+	h2 := &Handler{DB: testPool, Queries: testHandler.Queries}
 	attempts = nil
 	_, err = h2.dispatchRouted(t.Context(), r, func(ctx context.Context, id string) (*http.Response, error) {
 		attempts = append(attempts, id)
 		active.Fallbacks = []string{}
 		call(testUserID, "PUT", active.routeSettings, 200)
+		if _, err := testPool.Exec(ctx, `UPDATE workspace_relay_pool SET backup_relay_ids='{}' WHERE workspace_id=$1`, ws); err != nil {
+			t.Error(err)
+		}
 		return nil, relay.ErrOffline
 	})
 	if !errors.Is(err, relay.ErrOffline) || len(attempts) != 1 {
@@ -204,6 +222,7 @@ func TestRelayRouteAdministration(t *testing.T) {
 	}
 	active.Fallbacks = []string{b}
 	call(testUserID, "PUT", active.routeSettings, 200)
+	setPool(a, b)
 	host, err = h.Queries.GetVCSConnectionByID(t.Context(), parseUUID(resource))
 	if err != nil {
 		t.Fatal(err)
@@ -240,6 +259,45 @@ func TestRelayRouteAdministration(t *testing.T) {
 	}
 	if _, err := h.dispatchRouted(t.Context(), r, send); !errors.Is(err, relay.ErrOffline) {
 		t.Fatal("revocation failed", err)
+	}
+}
+
+func TestRelayPoolRoutesWithoutSavedPool(t *testing.T) {
+	ws := dbfx.Workspace(t, "Routing pool", "routing-pool-"+uuid.NewString())
+	station := func(name string) string {
+		return dbfx.Insert(t, "workspace_relay", testutil.Cols{"workspace_id": ws, "id": uuid.NewString(), "name": name, "credential_hash": "fixture", "platform": "linux", "last_seen_at": testutil.Raw("now()"), "session_id": uuid.NewString()})
+	}
+	bound, other := station("bound"), station("other")
+	resource := dbfx.Insert(t, "vcs_connection", testutil.Cols{"workspace_id": ws, "relay_id": bound, "connection_mode": "relay", "provider": "gitlab", "instance_url": "https://code.example.test", "auth_mode": "personal", "access_token_encrypted": "", "board_token_encrypted": "fixture", "webhook_secret_encrypted": "fixture", "account_login": "", "connected_by_id": testUserID})
+	// A legacy per-resource backup must not bypass the workspace pool.
+	dbfx.Exec(t, "UPDATE vcs_connection SET relay_fallback_ids=ARRAY[$3::uuid] WHERE workspace_id=$1 AND id=$2", ws, resource, other)
+	dbfx.Cleanup(t, "DELETE FROM workspace_relay_pool WHERE workspace_id=$1", ws)
+	h := &Handler{DB: testPool, Queries: testHandler.Queries}
+	r := &relayRoute{Workspace: ws, Kind: "vcs", Resource: resource, Primary: bound, ReadOnly: true}
+	ids, err := h.onlineRelays(t.Context(), *r)
+	if err != nil || !slices.Equal(ids, []string{bound}) {
+		t.Fatalf("single-station pool: %v %v", ids, err)
+	}
+	if _, err := h.Queries.UpsertWorkspaceRelayPool(t.Context(), db.UpsertWorkspaceRelayPoolParams{
+		WorkspaceID: parseUUID(ws), PrimaryRelayID: parseUUID(other), BackupRelayIds: []pgtype.UUID{parseUUID(bound)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ids, err = h.onlineRelays(t.Context(), *r)
+	if err != nil || !slices.Equal(ids, []string{other, bound}) {
+		t.Fatalf("saved pool order: %v %v", ids, err)
+	}
+	dbfx.Exec(t, "UPDATE workspace_relay SET paused=true WHERE workspace_id=$1 AND id=$2", ws, other)
+	ids, err = h.onlineRelays(t.Context(), *r)
+	if err != nil || !slices.Equal(ids, []string{bound}) {
+		t.Fatalf("paused primary: %v %v", ids, err)
+	}
+	dbfx.Exec(t, "UPDATE workspace_relay SET paused=false WHERE workspace_id=$1 AND id=$2", ws, other)
+	if _, err := h.Queries.RevokeWorkspaceRelay(t.Context(), db.RevokeWorkspaceRelayParams{ID: parseUUID(bound), WorkspaceID: parseUUID(ws)}); err != nil {
+		t.Fatal(err)
+	}
+	if ids, err = h.onlineRelays(t.Context(), *r); err != nil || len(ids) != 0 {
+		t.Fatalf("revoked bound station: %v %v", ids, err)
 	}
 }
 

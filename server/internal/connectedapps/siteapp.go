@@ -138,7 +138,7 @@ type siteAppSupport struct {
 	db        TxStarter
 	run       SiteAdapterRunner
 	relays    *relay.Sessions
-	relayPool func(ctx context.Context, workspaceID pgtype.UUID) ([]string, error)
+	relayPool func(ctx context.Context, workspaceID, bound pgtype.UUID) ([]string, error)
 
 	mu    sync.Mutex
 	tools map[string]siteToolCache
@@ -207,16 +207,16 @@ func (s *Service) siteAppList() []NativeApp {
 // siteAppConnection is the plaintext view of one connection used to call the
 // adapters. Secrets are only held in memory for the duration of a call.
 type siteAppConnection struct {
-	ID          pgtype.UUID
-	WorkspaceID pgtype.UUID
-	OwnerID     pgtype.UUID
-	AppSlug     string
-	SiteURL     string
-	Username    string
-	Password    string
-	McpToken    string
-	ApiKey      string
-	AccessToken string
+	ID             pgtype.UUID
+	WorkspaceID    pgtype.UUID
+	OwnerID        pgtype.UUID
+	AppSlug        string
+	SiteURL        string
+	Username       string
+	Password       string
+	McpToken       string
+	ApiKey         string
+	AccessToken    string
 	RelayID        pgtype.UUID
 	ConnectionMode string
 	AuthVersion    int64
@@ -613,11 +613,13 @@ func (s *Service) dispatchSiteRelay(ctx context.Context, conn siteAppConnection,
 	return nil, "", lastErr
 }
 
-// siteRelayStations lists the relay stations a site app connection may use:
-// the workspace pool when configured, otherwise the bound station.
+// siteRelayStations lists the relay stations a site app connection may use.
+// The workspace relay pool is always consulted first; when it has no online
+// station the bound station still receives the call so the failure reports
+// that station as offline instead of unavailable.
 func (s *Service) siteRelayStations(ctx context.Context, conn siteAppConnection) []string {
 	if s.site.relayPool != nil {
-		if ids, err := s.site.relayPool(ctx, conn.WorkspaceID); err == nil && len(ids) > 0 {
+		if ids, err := s.site.relayPool(ctx, conn.WorkspaceID, conn.RelayID); err == nil && len(ids) > 0 {
 			return ids
 		}
 	}

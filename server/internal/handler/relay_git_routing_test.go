@@ -13,7 +13,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/poissonaccount"
 	"github.com/multica-ai/multica/server/internal/pullrequest"
 	"github.com/multica-ai/multica/server/internal/relay"
@@ -92,8 +91,10 @@ func TestGitRelayRouting(t *testing.T) {
 		return station
 	}
 	primary, backup := connect("primary"), connect("backup")
+	dbfx.Cleanup(t, "DELETE FROM workspace_relay_pool WHERE workspace_id=$1", ws)
+	dbfx.Exec(t, "INSERT INTO workspace_relay_pool (workspace_id, primary_relay_id, backup_relay_ids) VALUES ($1,$2,ARRAY[$3::uuid])", ws, primary, backup)
 	id := dbfx.Insert(t, "vcs_connection", testutil.Cols{
-		"workspace_id": ws, "relay_id": primary, "relay_fallback_ids": []pgtype.UUID{parseUUID(backup)},
+		"workspace_id": ws, "relay_id": primary, "connection_mode": "relay",
 		"provider": "gitlab", "instance_url": target, "auth_mode": "personal", "access_token_encrypted": "",
 		"webhook_secret_encrypted": "fixture", "account_login": "", "connected_by_id": user,
 	})
@@ -215,8 +216,8 @@ func TestGitRelayRouting(t *testing.T) {
 		}
 	}, "token", 502)
 
-	// A replacement board token is new authority. Even a station allowed
-	// to handle member tokens must not inherit it before approval.
+	// A replacement board token validates through the workspace relay pool:
+	// with the bound primary offline, the approved backup performs the check.
 	t.Setenv("MULTICA_RELAY_PERSONAL_TARGETS", fmt.Sprintf(`{"*":[%q]}`, target))
 	h.cfg.VCSIntegrationEnabled = true
 	h.VCSSecretBox, err = secretbox.New(make([]byte, 32))
@@ -225,8 +226,41 @@ func TestGitRelayRouting(t *testing.T) {
 	}
 	router := chi.NewRouter()
 	router.Put("/workspaces/{id}/vcs/{connectionId}", h.SetVCSBoardToken)
-	run(func(w http.ResponseWriter, r *http.Request) {
-		change := httptest.NewRequestWithContext(r.Context(), http.MethodPut, origin+"/workspaces/"+ws+"/vcs/"+id, strings.NewReader(`{"token":"replacement"}`))
-		router.ServeHTTP(w, change)
-	}, "token", 502)
+	w := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		router.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodPut, origin+"/workspaces/"+ws+"/vcs/"+id, strings.NewReader(`{"token":"replacement"}`)))
+	}()
+	select {
+	case inv := <-calls:
+		if inv.station != backup {
+			t.Fatalf("board token validation used %s", inv.station)
+		}
+		c := dial("/call/" + inv.station + "/" + inv.call.ID)
+		var meta wire.Request
+		if c.ReadJSON(&meta) != nil || meta.Operation != "whoami" || meta.Auth.Mode != "token" || meta.Auth.Secret != "replacement" {
+			t.Fatal("unexpected board token validation request")
+		}
+		var end wire.End
+		if c.ReadJSON(&end) != nil || end.Type != "end" {
+			t.Fatal("missing relay end frame")
+		}
+		if err := c.WriteJSON(wire.Response{Type: "response", Status: http.StatusOK, ContentType: "application/json"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.WriteMessage(websocket.BinaryMessage, []byte(`{"username":"reader"}`)); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.WriteJSON(wire.End{Type: "end"}); err != nil {
+			t.Fatal(err)
+		}
+		c.Close()
+	case <-done:
+		t.Fatal("board token validation skipped the relay pool")
+	}
+	<-done
+	if w.Code != http.StatusOK {
+		t.Fatalf("replacement board token: %d %s", w.Code, w.Body.String())
+	}
 }

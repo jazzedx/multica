@@ -45,9 +45,10 @@ type relayPoolConfig struct {
 	Configured bool
 }
 
-// relayPoolConfig returns the workspace relay pool. Without a stored row the
-// pool is not configured: existing resource bindings keep their own stations
-// and the settings page shows the default primary, but dispatch is unchanged.
+// relayPoolConfig returns the saved workspace relay pool. Without a stored
+// row every route still resolves through the pool query, using its bound
+// station as the single-station pool's primary; the settings page shows that
+// default primary so an administrator can add backups by saving the pool.
 func (h *Handler) relayPoolConfig(ctx context.Context, ws pgtype.UUID) (relayPoolConfig, error) {
 	row, err := h.Queries.GetWorkspaceRelayPool(ctx, ws)
 	if err == nil {
@@ -79,13 +80,14 @@ func (h *Handler) defaultRelayPoolPrimary(ctx context.Context, ws pgtype.UUID) (
 	return pgtype.UUID{}, nil
 }
 
-// relayPoolStations returns active stations of a configured pool in order.
-func (h *Handler) relayPoolStations(ctx context.Context, ws pgtype.UUID) ([]string, error) {
-	pool, err := h.relayPoolConfig(ctx, ws)
-	if err != nil || !pool.Configured {
-		return nil, err
-	}
-	return h.Queries.ListWorkspaceRelayPoolStations(ctx, ws)
+// relayPoolStations returns active stations of the workspace relay pool in
+// selection order. The bound station is the single-station pool's primary
+// until the workspace saves its own pool.
+func (h *Handler) relayPoolStations(ctx context.Context, ws, bound pgtype.UUID) ([]string, error) {
+	return h.Queries.ListEffectiveWorkspaceRelayPoolStations(ctx, db.ListEffectiveWorkspaceRelayPoolStationsParams{
+		WorkspaceID:  ws,
+		BoundRelayID: bound,
+	})
 }
 
 type relayPoolResourceView struct {
@@ -275,7 +277,7 @@ func (h *Handler) relayPoolResources(ctx context.Context, ws pgtype.UUID) ([]rel
 		}
 		out = append(out, relayPoolResourceView{
 			Kind: "vcs", ResourceID: id,
-			Name: provider + " · " + instanceURL,
+			Name:           provider + " · " + instanceURL,
 			ConnectionMode: connectionModeOrDefault(mode),
 		})
 	}
@@ -298,7 +300,6 @@ func uuidStrings(ids []pgtype.UUID) []string {
 	}
 	return out
 }
-
 
 // relayPoolBinding picks the station a relay-mode resource binds to when the
 // caller did not name one: the configured pool primary, or the workspace's
@@ -323,7 +324,9 @@ func (h *Handler) relayPoolBinding(ctx context.Context, ws pgtype.UUID) (pgtype.
 	return pgtype.UUID{}, nil
 }
 
-// RelayPoolStationsFor exposes the pool stations to the connected-apps service.
-func (h *Handler) RelayPoolStationsFor(ctx context.Context, ws pgtype.UUID) ([]string, error) {
-	return h.relayPoolStations(ctx, ws)
+// RelayPoolStationsFor exposes the effective pool stations to the
+// connected-apps service; bound is the connection's station, used as the
+// single-station pool's primary while the workspace pool is unsaved.
+func (h *Handler) RelayPoolStationsFor(ctx context.Context, ws, bound pgtype.UUID) ([]string, error) {
+	return h.relayPoolStations(ctx, ws, bound)
 }

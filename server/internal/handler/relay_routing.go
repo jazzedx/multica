@@ -12,21 +12,20 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/relay"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 // A route is built only from the already-authorized server-side resource.
 // Its primary remains the task / credential binding, including during failover.
+// Every route selects stations from the workspace relay pool: when the
+// workspace has no saved pool yet, the pool holds this resource's bound
+// primary as its only station.
 type relayRoute struct {
 	Workspace, Kind, Resource, Primary string
-	Fallbacks                          []pgtype.UUID
 	UpdatedAt                          time.Time
 	ReadOnly                           bool
-	// UsePool routes through the workspace relay pool instead of the
-	// resource's own relay_id and fallback list.
-	UsePool bool
-	Allowed func(string) bool
+	Allowed                            func(string) bool
 }
 
 func relayTable(kind string) string {
@@ -42,48 +41,25 @@ func relayTable(kind string) string {
 }
 
 // Check the live binding on every attempt, including after a slow failed read.
-// Revocation invalidates a primary even when a backup is still online.
+// The workspace relay pool is the only source of candidate stations; the
+// resource's own relay_id is used as the single-station pool's primary until
+// an administrator saves a pool.
 func (h *Handler) onlineRelays(ctx context.Context, r relayRoute) ([]string, error) {
-	if r.UsePool {
-		ws := parseUUID(r.Workspace)
-		pool, poolErr := h.relayPoolConfig(ctx, ws)
-		if poolErr == nil && pool.Configured {
-			ids, err := h.Queries.ListWorkspaceRelayPoolStations(ctx, ws)
-			if err != nil {
-				return nil, err
-			}
-			if r.Allowed != nil {
-				ids = slices.DeleteFunc(ids, func(id string) bool { return !r.Allowed(id) })
-			}
-			return ids, nil
-		}
-	}
-	table := relayTable(r.Kind)
-	if table == "" || h.DB == nil {
+	ws := parseUUID(r.Workspace)
+	if !ws.Valid || h.Queries == nil {
 		return nil, relay.ErrOffline
 	}
-	rows, err := h.DB.Query(ctx, `SELECT station.id::text FROM `+table+` AS service
- JOIN workspace_relay AS primary_station ON primary_station.workspace_id=service.workspace_id AND primary_station.id=service.relay_id
- JOIN workspace_relay AS station ON station.workspace_id=service.workspace_id AND (station.id=service.relay_id OR station.id=ANY(service.relay_fallback_ids))
- WHERE service.workspace_id=$1 AND service.id=$2 AND service.relay_id=$3 AND service.updated_at=$4 AND service.relay_fallback_ids=$5::uuid[]
- AND primary_station.revoked_at IS NULL AND primary_station.credential_hash IS NOT NULL
- AND NOT station.paused AND station.revoked_at IS NULL AND station.credential_hash IS NOT NULL AND station.session_id IS NOT NULL AND station.last_seen_at > now()-interval '90 seconds'
- ORDER BY (station.id=service.preferred_relay_id) DESC,station.id=service.relay_id DESC,array_position(service.relay_fallback_ids,station.id)`, r.Workspace, r.Resource, r.Primary, r.UpdatedAt, r.Fallbacks)
+	ids, err := h.Queries.ListEffectiveWorkspaceRelayPoolStations(ctx, db.ListEffectiveWorkspaceRelayPoolStationsParams{
+		WorkspaceID:  ws,
+		BoundRelayID: parseUUID(r.Primary),
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		if r.Allowed == nil || r.Allowed(id) {
-			ids = append(ids, id)
-		}
+	if r.Allowed != nil {
+		ids = slices.DeleteFunc(ids, func(id string) bool { return !r.Allowed(id) })
 	}
-	return ids, rows.Err()
+	return ids, nil
 }
 
 type relayHealth struct {
@@ -380,12 +356,6 @@ func (h *Handler) recordRelayResult(ctx context.Context, r relayRoute, id string
 }
 
 func (h *Handler) dispatchRouted(ctx context.Context, r relayRoute, send func(context.Context, string) (*http.Response, error)) (*http.Response, error) {
-	if !r.UsePool && r.Allowed != nil && !r.Allowed(r.Primary) {
-		return nil, relay.ErrOffline
-	}
-	if len(r.Fallbacks) == 0 && !r.UsePool {
-		return h.dispatchPinned(ctx, r, func() (*http.Response, error) { return send(ctx, r.Primary) })
-	}
 	var tried []string
 	for {
 		if err := ctx.Err(); err != nil {

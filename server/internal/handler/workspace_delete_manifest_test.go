@@ -148,6 +148,7 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"mcp_call_log":                       workspaceDelete,
 	"workspace_server":                   workspaceDelete,
 	"workspace_relay":                    workspaceDelete,
+	"workspace_relay_pool":               workspaceDelete,
 	"workspace_machine":                  workspaceDelete,
 	"workspace_service_account":          workspaceDelete, // The account it names is tombstoned in the same step.
 	"workspace_mcp_server":               workspaceDelete,
