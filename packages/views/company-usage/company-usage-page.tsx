@@ -113,6 +113,29 @@ export function CompanyUsagePage() {
     [data, selectedKey],
   );
 
+  const controls = allowed ? (
+    <div className="flex shrink-0 items-center gap-1">
+      <Segmented
+        label={t(($) => $.period_label)}
+        value={days}
+        onChange={setDays}
+        options={COMPANY_USAGE_PERIODS.map((value) => ({
+          value,
+          label: t(($) => $.period, { days: value }),
+        }))}
+      />
+      <IconButton
+        label={t(($) => $.refresh)}
+        tooltipSide="bottom"
+        className="text-muted-foreground"
+        onClick={() => void query.refetch()}
+        disabled={query.isFetching}
+      >
+        <RefreshCw className={query.isFetching ? "animate-spin motion-reduce:animate-none" : undefined} />
+      </IconButton>
+    </div>
+  ) : null;
+
   const header = (
     <PageHeader>
       <h1 className="flex min-w-0 items-center gap-2 text-body font-medium">
@@ -177,6 +200,7 @@ export function CompanyUsagePage() {
         workspace={selectedWorkspace}
         timezone={timezone}
         onHome={() => selectWorkspace("")}
+        controls={controls}
       />
     );
   } else {
@@ -192,30 +216,9 @@ export function CompanyUsagePage() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       {header}
-      <div className={cn("@container/overview min-h-0 flex-1 space-y-5 overflow-y-auto pt-4 pb-6", PAGE_GUTTER)}>
-        {allowed ? (
-          <div className="flex flex-wrap items-center justify-end gap-3">
-            <div className="flex shrink-0 items-center gap-1">
-              <Segmented
-                label={t(($) => $.period_label)}
-                value={days}
-                onChange={setDays}
-                options={COMPANY_USAGE_PERIODS.map((value) => ({
-                  value,
-                  label: t(($) => $.period, { days: value }),
-                }))}
-              />
-              <IconButton
-                label={t(($) => $.refresh)}
-                tooltipSide="bottom"
-                className="text-muted-foreground"
-                onClick={() => void query.refetch()}
-                disabled={query.isFetching}
-              >
-                <RefreshCw className={query.isFetching ? "animate-spin motion-reduce:animate-none" : undefined} />
-              </IconButton>
-            </div>
-          </div>
+      <div className={cn("@container/overview min-h-0 flex-1 space-y-4 overflow-y-auto pt-2 pb-6", PAGE_GUTTER)}>
+        {controls && !selectedWorkspace ? (
+          <div className="flex items-center justify-start gap-2">{controls}</div>
         ) : null}
         {body}
       </div>

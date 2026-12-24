@@ -243,7 +243,6 @@
       "code": "代码活动"
     }
   },
-  "breadcrumb": "面包屑导航",
   "member_detail": {
     "created": "新建任务",
     "completed": "完成任务",
@@ -260,5 +259,6 @@
     "code_repos": "参与仓库",
     "success_short": "成功 {{pct}}%",
     "empty": "本周期内没有成员活动。"
-  }
+  },
+  "back": "返回"
 }

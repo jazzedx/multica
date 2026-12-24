@@ -486,7 +486,7 @@ it("sorts the detail table by members descending by default and supports sorting
   expect(rowSlugs()).toEqual(["harness", "factory", "vertex-ai"]);
 });
 
-it("opens an in-page workspace detail from the table and returns to the dashboard through the breadcrumb", async () => {
+it("opens an in-page workspace detail from the table and returns with the back button", async () => {
   answer({ available: true });
   renderWithI18n(withQueries(<CompanyUsagePage />));
   await screen.findByRole("heading", { level: 2, name: en.trend.title });
@@ -553,10 +553,11 @@ it("opens an in-page workspace detail from the table and returns to the dashboar
   const unattributedRow = memberTable.querySelector<HTMLElement>('tr[data-member="unattributed"]')!;
   expect(within(unattributedRow).getByText(en.models_module.unattributed)).toBeVisible();
 
-  // The breadcrumb returns to the dashboard.
-  const breadcrumb = detail.querySelector<HTMLElement>("[data-breadcrumb]")!;
-  expect(within(breadcrumb).getByText("Vertex-AI")).toBeVisible();
-  await userEvent.click(within(breadcrumb).getByRole("button", { name: en.title }));
+  // There is no breadcrumb; the back button left of the title returns to the dashboard.
+  expect(detail.querySelector("[data-breadcrumb]")).toBeNull();
+  const back = within(detail).getByRole("button", { name: en.back });
+  expect(back).toBeVisible();
+  await userEvent.click(back);
   expect(document.querySelector("[data-workspace-detail]")).toBeNull();
   expect(await screen.findByRole("heading", { level: 2, name: en.trend.title })).toBeInTheDocument();
 });

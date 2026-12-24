@@ -4,10 +4,10 @@ import { useMemo, type ReactNode } from "react";
 import { Bar, BarChart, CartesianGrid, ComposedChart, Line, XAxis, YAxis } from "recharts";
 import {
   Activity,
+  ArrowLeft,
   Bot,
   Brain,
   CheckCircle2,
-  ChevronRight,
   Code,
   Coins,
   FolderGit2,
@@ -72,32 +72,30 @@ export function WorkspaceDetail({
   workspace,
   timezone,
   onHome,
+  controls,
 }: {
   data: CompanyMemberActivity;
   workspace: CompanyUsageWorkspace;
   timezone: string;
   onHome: () => void;
+  controls?: ReactNode;
 }) {
   const { t } = useCompanyUsageT();
-  const name = workspace.name || workspace.slug;
   return (
     <div data-workspace-detail={workspace.slug || workspace.id} className="space-y-4">
-      <nav aria-label={t(($) => $.breadcrumb)} data-breadcrumb="" className="flex min-w-0 flex-wrap items-center gap-1">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
         <button
           type="button"
+          data-back=""
           onClick={onHome}
-          className="rounded-md px-1.5 py-0.5 text-body text-muted-foreground outline-none transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-surface-border bg-surface px-2 text-label text-muted-foreground outline-none transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
         >
-          {t(($) => $.title)}
+          <ArrowLeft aria-hidden="true" className="size-3.5" />
+          {t(($) => $.back)}
         </button>
-        <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-        <span aria-current="page" className="min-w-0 truncate text-body font-medium" title={name}>
-          {name}
-        </span>
-      </nav>
-      <div className="flex flex-wrap items-center justify-between gap-2">
         <WorkspaceName row={workspace} isAdminWorkspace={workspace.id === data.admin_workspace.id} />
-        <span className="text-caption text-muted-foreground">
+        {controls}
+        <span className="ms-auto text-caption text-muted-foreground">
           {t(($) => $.workspace_detail.period, { days: data.days, timezone })}
         </span>
       </div>

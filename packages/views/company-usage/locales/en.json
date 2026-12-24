@@ -243,7 +243,6 @@
       "code": "Code activity"
     }
   },
-  "breadcrumb": "Breadcrumb",
   "member_detail": {
     "created": "New tasks",
     "completed": "Completed tasks",
@@ -260,5 +259,6 @@
     "code_repos": "Repositories",
     "success_short": "{{pct}}% ok",
     "empty": "No member activity in this period."
-  }
+  },
+  "back": "Back"
 }
