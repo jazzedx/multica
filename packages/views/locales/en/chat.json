@@ -18,6 +18,7 @@
     "select": "Select messages",
     "no_links": "No active links for this chat",
     "selected": "Selected {{n}} / 100",
+    "select_all": "Select all",
     "copy_link": "Copy link",
     "revoke": "Revoke",
     "warning": "Review for sensitive text. Attachments and URLs are omitted. Copies and images cannot be revoked.",

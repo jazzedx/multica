@@ -18,6 +18,7 @@
     "select": "Selecionar mensagens",
     "no_links": "Não há links ativos para este chat",
     "selected": "Seleção {{n}} / 100",
+    "select_all": "Selecionar tudo",
     "copy_link": "Copiar link",
     "revoke": "Revogar",
     "warning": "Confira se há informações confidenciais. Anexos e URLs são omitidos. Cópias e imagens não podem ser revogadas.",

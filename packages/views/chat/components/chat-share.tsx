@@ -23,6 +23,7 @@ import { chatShareImage, excerptRows } from "../share-image";
 import { ShareMarkdown } from "./share-markdown";
 
 type ShareMessage = Pick<ChatMessage, "role" | "content">;
+const MAX_SHARE_MESSAGES = 100;
 type ShareProps = {
   wsId: string;
   sessionId: string;
@@ -161,6 +162,10 @@ function ShareComposer({ wsId, sessionId, messages, hasOlder, loadingOlder, load
   const visible = messages.filter((m) => m.chat_session_id === sessionId && !m.failure_reason &&
     (!m.message_kind || m.message_kind === "message") && m.content.trim() &&
     (m.role === "user" || m.role === "assistant"));
+  // Select all keeps the newest messages when the loaded window exceeds the
+  // server's 100-message cap, and only offers messages the cap can hold.
+  const selectableIds = visible.slice(-MAX_SHARE_MESSAGES).map((m) => m.id);
+  const allSelected = selectableIds.length > 0 && selectableIds.every((id) => selected.includes(id));
   const linksKey = ["workspaces", wsId, "chat-shares", viewer, sessionId];
   const links = useQuery({
     queryKey: linksKey,
@@ -217,7 +222,10 @@ function ShareComposer({ wsId, sessionId, messages, hasOlder, loadingOlder, load
     gcTime: 0,
   });
   const busy = preview.isPending || create.isPending || revoke.isPending || save.isPending;
-  const scroll = "min-h-0 overflow-y-auto overscroll-contain";
+  // Keep the scrollbar visible at rest: the app's quiet scrollbars hide the
+  // thumb until the pointer nears the edge or the list scrolls, which makes a
+  // long selectable list look complete inside a dialog.
+  const scroll = "min-h-0 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] [--sb-thumb:var(--scrollbar-thumb)]";
   if (step === "links") {
     return (
       <>
@@ -292,7 +300,18 @@ function ShareComposer({ wsId, sessionId, messages, hasOlder, loadingOlder, load
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-1">
-        <span className="text-caption text-muted-foreground">{t(($) => $.share.selected, { n: selected.length })}</span>
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex cursor-pointer items-center gap-2 text-caption">
+            <Checkbox
+              checked={allSelected}
+              indeterminate={selected.length > 0 && !allSelected}
+              disabled={busy || loadingOlder || selectableIds.length === 0}
+              onCheckedChange={(checked) => setSelected(checked ? selectableIds : [])}
+            />
+            {t(($) => $.share.select_all)}
+          </label>
+          <span className="text-caption text-muted-foreground">{t(($) => $.share.selected, { n: selected.length })}</span>
+        </div>
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => setStep("links")}>
           <Link2 />{t(($) => $.share.manage)}
         </Button>
