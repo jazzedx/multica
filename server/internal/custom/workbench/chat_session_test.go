@@ -1,11 +1,14 @@
 package workbench
 
 import (
+	"context"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/testutil"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
@@ -190,13 +193,124 @@ func TestSpecDraftChatPromptKeepsEnrichedMessageSeparateFromUserText(t *testing.
 	endpoint, store := linkedSpecEndpoint(t, model)
 	req := linkedSpecRequest()
 	req["message"] = "引用来源：需求文档\n帮我写一份 PRD 草案\n请按 PRD 模板输出"
-	req["userMessage"] = "帮我写一份 PRD 草案"
+	req["userMessage"] = "只写进会话的用户原文-42"
 
 	callAssistant(t, endpoint, req).Want(http.StatusOK)
-	if len(store.chatMessages) != 2 || store.chatMessages[0].Content != "帮我写一份 PRD 草案" {
+	if len(store.chatMessages) != 2 || store.chatMessages[0].Content != "只写进会话的用户原文-42" {
 		t.Fatalf("chat messages = %+v, want the user's own text without the enriched prompt", store.chatMessages)
 	}
-	if strings.Contains(model.userPrompt, "请按 PRD 模板输出") {
+	if strings.Contains(model.userPrompt, "只写进会话的用户原文-42") {
 		t.Fatal("userMessage must never enter the model prompt")
+	}
+}
+
+func runnerLoader(runner *pendingRunner) TaskLoader {
+	return func(_ context.Context, taskID string) (TaskState, error) {
+		if state, ok := runner.tasks[taskID]; ok {
+			return state, nil
+		}
+		return TaskState{}, ErrTaskNotFound
+	}
+}
+
+func TestRecordTaskChatTurnWritesReplyWithoutPolling(t *testing.T) {
+	store := chatSessionStore(t, testUserID, testAgentID)
+	runner := &pendingRunner{}
+	endpoint := Endpoint{Store: store, Runner: runner}
+
+	var pending pendingReply
+	callAssistant(t, endpoint, linkedQuestion()).Want(http.StatusOK).JSON(&pending)
+	if len(runner.enqueued) != 1 {
+		t.Fatalf("enqueued = %d, want 1", len(runner.enqueued))
+	}
+	runner.completeAll(`{"reply":"可以在周五前派发。"}`)
+
+	// The task service reports completion; the chat turn is written without
+	// any client poll.
+	RecordTaskChatTurn(context.Background(), store, runnerLoader(runner), runner.enqueued[0].ID, runner.enqueued[0].Context)
+	if len(store.chatMessages) != 2 || store.chatMessages[1].Role != "assistant" || store.chatMessages[1].Content != "可以在周五前派发。" {
+		t.Fatalf("chat messages after completion = %+v, want the assistant turn appended", store.chatMessages)
+	}
+
+	// A repeated completion report does not append the same reply twice.
+	RecordTaskChatTurn(context.Background(), store, runnerLoader(runner), runner.enqueued[0].ID, runner.enqueued[0].Context)
+	if len(store.chatMessages) != 2 {
+		t.Fatalf("repeated completion appended messages: %+v", store.chatMessages)
+	}
+}
+
+func TestRecordTaskChatTurnWritesClosingMessageOnCancel(t *testing.T) {
+	store := chatSessionStore(t, testUserID, testAgentID)
+	runner := &pendingRunner{}
+	endpoint := Endpoint{Store: store, Runner: runner}
+
+	callAssistant(t, endpoint, linkedQuestion()).Want(http.StatusOK)
+	state := runner.tasks[runner.enqueued[0].ID]
+	state.Status = "cancelled"
+	runner.tasks[runner.enqueued[0].ID] = state
+
+	RecordTaskChatTurn(context.Background(), store, runnerLoader(runner), runner.enqueued[0].ID, runner.enqueued[0].Context)
+	if len(store.chatMessages) != 2 {
+		t.Fatalf("chat messages = %+v, want a closing assistant turn", store.chatMessages)
+	}
+	closing := store.chatMessages[1]
+	if closing.Role != "assistant" || closing.Content != ReasonAgentCancelled {
+		t.Fatalf("closing turn = %+v, want reader-facing cancellation text", closing)
+	}
+	if !closing.FailureReason.Valid || closing.FailureReason.String != "agent_cancelled" {
+		t.Fatalf("closing failure reason = %+v, want machine code agent_cancelled", closing.FailureReason)
+	}
+}
+
+func TestRecordTaskChatTurnSkipsArchivedSession(t *testing.T) {
+	store := chatSessionStore(t, testUserID, testAgentID)
+	runner := &pendingRunner{}
+	endpoint := Endpoint{Store: store, Runner: runner}
+
+	callAssistant(t, endpoint, linkedQuestion()).Want(http.StatusOK)
+	// The session is archived while the assistant is still running.
+	session := store.chatSessions[testChatSessionID]
+	session.Status = "archived"
+	store.chatSessions[testChatSessionID] = session
+	runner.completeAll(`{"reply":"不应写入。"}`)
+	before := len(store.chatMessages)
+	RecordTaskChatTurn(context.Background(), store, runnerLoader(runner), runner.enqueued[0].ID, runner.enqueued[0].Context)
+	if len(store.chatMessages) != before {
+		t.Fatalf("archived session received a new turn: %+v", store.chatMessages)
+	}
+}
+
+func TestImmediateGapSubmissionWritesBothTurns(t *testing.T) {
+	store := chatSessionStore(t, testUserID, testAgentID)
+	endpoint := Endpoint{Store: store, Runner: &pendingRunner{}}
+	actor := Actor{UserID: mustUUID(t, testUserID), WorkspaceID: mustUUID(t, testWorkspaceID)}
+
+	req := testutil.JSONRequest(http.MethodPost, "/api/workbench/assistant", map[string]any{
+		"projectId":     testProjectID,
+		"intent":        IntentGapQuestions,
+		"message":       "列一下待确认问题",
+		"chatSessionId": testChatSessionID,
+		"agentId":       testAgentID,
+	})
+	req = req.WithContext(context.Background())
+	rec := httptest.NewRecorder()
+	endpoint.submitPrepared(rec, req, actor, map[string]AgentRef{KindGapScan: {Name: "Mika"}}, submission{
+		Mode:          ModeGapExplicit,
+		Intent:        IntentGapQuestions,
+		ChatSessionID: testChatSessionID,
+		ChatMessage:   "列一下待确认问题",
+		Plans:         []stepPlan{{Step: StepGapQuestions, Kind: KindGapScan, Immediate: ImmediateGapQuestions}},
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if len(store.chatMessages) != 2 {
+		t.Fatalf("chat messages = %+v, want user and assistant turns", store.chatMessages)
+	}
+	if store.chatMessages[0].Role != "user" || store.chatMessages[0].Content != "列一下待确认问题" {
+		t.Fatalf("user turn = %+v", store.chatMessages[0])
+	}
+	if store.chatMessages[1].Role != "assistant" {
+		t.Fatalf("assistant turn = %+v", store.chatMessages[1])
 	}
 }

@@ -7,6 +7,7 @@ import {
   type ResolvedAssistantChoice,
   type StoredAssistantSelection,
 } from "../assistant-picker-model";
+import { DOCS_COPY } from "./copy";
 
 /**
  * VTX-339 docs workbench scenarios: one chat surface that can be bound to a
@@ -147,10 +148,6 @@ export function findDocsScenario(id: DocsScenarioId): DocsScenario {
   return DOCS_SCENARIOS.find((scenario) => scenario.id === id) ?? DOCS_SCENARIOS[0]!;
 }
 
-export function resolveDocsScenario(id: unknown): DocsScenario {
-  return isDocsScenarioId(id) ? findDocsScenario(id) : findDocsScenario(DOCS_DEFAULT_SCENARIO_ID);
-}
-
 export interface ScenarioAssistantRequestBody {
   projectId: string;
   issueId?: string;
@@ -193,7 +190,7 @@ export function buildScenarioAssistantRequest(input: {
   const scenario = findDocsScenario(input.scenarioId);
   const capability = scenario.capability;
   const contextLine = input.contextRefs?.length
-    ? `引用来源：${input.contextRefs.join("、")}\n`
+    ? `${DOCS_COPY.shell.referencesPrefix(input.contextRefs)}\n`
     : "";
   const directive = capability.directive ? `\n${capability.directive}` : "";
   const message = `${contextLine}${input.message.trim()}${directive}`;
@@ -417,121 +414,6 @@ export function resolveScenarioAgent(input: {
     explicitAgentId: input.selected?.id ?? null,
     choice,
   };
-}
-
-// ---------------------------------------------------------------------------
-// Scenario conversations: the docs chat shell keeps its own transcript (the
-// workbench assistant is a request/response capability, not a chat session),
-// persisted per workspace + project (+ requirement) so a reload restores the
-// thread together with its scenario and agent.
-// ---------------------------------------------------------------------------
-
-export interface DocsScenarioTurn {
-  id: string;
-  role: "user" | "assistant";
-  content: string;
-  /** Assistant failure / unavailable reason, rendered in place of content. */
-  error?: string;
-  createdAt: string;
-  scenarioId: DocsScenarioId;
-  agentId: string | null;
-  agentName: string;
-}
-
-export interface DocsScenarioConversation {
-  id: string;
-  scenarioId: DocsScenarioId;
-  agentId: string | null;
-  agentName: string;
-  title: string;
-  turns: DocsScenarioTurn[];
-  createdAt: string;
-  updatedAt: string;
-}
-
-export function docsConversationsStorageKey(
-  wsId: string,
-  projectId: string,
-  requirementId?: string | null,
-): string {
-  return `${SCENARIO_STORAGE_PREFIX}:conversations:${wsId}:${projectId}:${requirementId ?? ""}`;
-}
-
-let scenarioIdCounter = 0;
-
-export function newDocsScenarioId(prefix: "conversation" | "turn"): string {
-  scenarioIdCounter += 1;
-  const random =
-    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-      ? crypto.randomUUID()
-      : `${Date.now().toString(36)}-${scenarioIdCounter}`;
-  return `${prefix}-${random}`;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function parseTurn(value: unknown): DocsScenarioTurn | null {
-  if (!isRecord(value)) return null;
-  const id = typeof value.id === "string" ? value.id.trim() : "";
-  const role = value.role === "user" || value.role === "assistant" ? value.role : null;
-  if (!id || !role) return null;
-  const content = typeof value.content === "string" ? value.content : "";
-  const error = typeof value.error === "string" && value.error.trim() ? value.error : undefined;
-  return {
-    id,
-    role,
-    content,
-    ...(error ? { error } : {}),
-    createdAt: typeof value.createdAt === "string" ? value.createdAt : "",
-    scenarioId: isDocsScenarioId(value.scenarioId) ? value.scenarioId : DOCS_DEFAULT_SCENARIO_ID,
-    agentId: typeof value.agentId === "string" && value.agentId ? value.agentId : null,
-    agentName: typeof value.agentName === "string" ? value.agentName : "",
-  };
-}
-
-function parseConversation(value: unknown): DocsScenarioConversation | null {
-  if (!isRecord(value)) return null;
-  const id = typeof value.id === "string" ? value.id.trim() : "";
-  if (!id) return null;
-  const turns = Array.isArray(value.turns)
-    ? value.turns.map(parseTurn).filter((item): item is DocsScenarioTurn => item !== null)
-    : [];
-  return {
-    id,
-    scenarioId: isDocsScenarioId(value.scenarioId) ? value.scenarioId : DOCS_DEFAULT_SCENARIO_ID,
-    agentId: typeof value.agentId === "string" && value.agentId ? value.agentId : null,
-    agentName: typeof value.agentName === "string" ? value.agentName : "",
-    title: typeof value.title === "string" ? value.title : "",
-    turns,
-    createdAt: typeof value.createdAt === "string" ? value.createdAt : "",
-    updatedAt: typeof value.updatedAt === "string" ? value.updatedAt : "",
-  };
-}
-
-export function readDocsConversations(key: string): DocsScenarioConversation[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .map(parseConversation)
-      .filter((item): item is DocsScenarioConversation => item !== null);
-  } catch {
-    return [];
-  }
-}
-
-export function writeDocsConversations(key: string, conversations: DocsScenarioConversation[]): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(key, JSON.stringify(conversations));
-  } catch {
-    // Storage unavailable — the in-memory conversation still holds this session.
-  }
 }
 
 export function conversationTitleFromMessage(message: string): string {

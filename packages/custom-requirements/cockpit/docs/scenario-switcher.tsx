@@ -1,12 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api } from "@multica/core/api";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
+import { useAssistantAgentsConfig } from "../use-assistant-agents-config";
 import {
-  ASSISTANT_AGENTS_ENDPOINT,
-  parseAssistantAgentsConfig,
   readStoredAssistantSelection,
   writeStoredAssistantSelection,
   type AssistantAgentsConfig,
@@ -49,13 +47,7 @@ export const SCENARIO_COPY = {
   emptyTitle: (agentName: string) => `和 ${agentName} 一起写文档`,
   emptyHint: "说一句你要写什么，智能体会按场景产出有结构的文档，结果出现在右侧产物区。",
   starterGroupLabel: "场景起手式",
-  agentMenuNote: "智能体决定可用场景与产物形态",
   newConversation: "新对话",
-  noConversations: "还没有对话，发送一条消息开始。",
-  untitledConversation: "未命名对话",
-  unknownAgent: "未绑定智能体",
-  conversationMeta: (scenarioLabel: string, agentName: string) =>
-    `${scenarioLabel} · ${agentName}`,
 } as const;
 
 export type ScenarioSwitchMode = "new" | "continue";
@@ -89,44 +81,11 @@ export function useScenarioAgent(input: {
     [wsId, projectId, requirementId, scenarioId],
   );
   const [selected, setSelected] = useState<StoredAssistantSelection | null>(null);
-  const [config, setConfig] = useState<AssistantAgentsConfig | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadFailed, setLoadFailed] = useState(false);
-  const [refreshTick, setRefreshTick] = useState(0);
+  const { config, loading, loadFailed, refresh } = useAssistantAgentsConfig(wsId);
 
   useEffect(() => {
     setSelected(readStoredAssistantSelection(storageKey));
   }, [storageKey]);
-
-  useEffect(() => {
-    if (!wsId) return;
-    let active = true;
-    setLoading(true);
-    setLoadFailed(false);
-    api
-      .request(ASSISTANT_AGENTS_ENDPOINT)
-      .then((raw) => {
-        if (!active) return;
-        const parsed = parseAssistantAgentsConfig(raw);
-        if (parsed) {
-          setConfig(parsed);
-        } else {
-          setConfig(null);
-          setLoadFailed(true);
-        }
-      })
-      .catch(() => {
-        if (!active) return;
-        setConfig(null);
-        setLoadFailed(true);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [wsId, refreshTick]);
 
   const saveSelection = useCallback(
     (selection: StoredAssistantSelection | null) => {
@@ -149,7 +108,7 @@ export function useScenarioAgent(input: {
     choice: resolution.choice,
     agentId: resolution.explicitAgentId,
     saveSelection,
-    refresh: () => setRefreshTick((value) => value + 1),
+    refresh,
   };
 }
 

@@ -540,10 +540,11 @@ describe("VTX-339 docs workbench scenario switching", () => {
       expect(container.querySelector("[data-assistant-current]")?.textContent).toBe(MIKA_ID),
     );
     expect(mocks.controller.setSelectedAgentId).toHaveBeenCalledWith(SPLIT_ID);
-    // The open session stays bound to Mika, so the linked request keeps Mika.
+    // The open session stays bound to Mika: the request omits agentId and the
+    // server derives the session's agent, so it can never mismatch the session.
     const body = await send(container);
     expect(body.chatSessionId).toBe(firstBody.chatSessionId);
-    expect(body.agentId).toBe(MIKA_ID);
+    expect(body.agentId).toBeUndefined();
   });
 
   it("routes 切回 Mika through the confirm dialog and resets the scenario agent", async () => {

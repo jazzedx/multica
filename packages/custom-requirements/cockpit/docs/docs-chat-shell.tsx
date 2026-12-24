@@ -144,7 +144,11 @@ export function DocsChatShell({
   const [scenarioMenuOpen, setScenarioMenuOpen] = useState(false);
   const [pendingSwitch, setPendingSwitch] = useState<PendingSwitch | null>(null);
   const [switchMode, setSwitchMode] = useState<ScenarioSwitchMode>("new");
-  const [pendingSessionScenario, setPendingSessionScenario] = useState<DocsScenarioId | null>(null);
+  const [pendingSessionScenario, setPendingSessionScenario] = useState<{
+    scenarioId: DocsScenarioId;
+    /** Session that was open when the new chat was requested (null when none). */
+    baseSessionId: string | null;
+  } | null>(null);
   const scenarioMenuRef = useRef<HTMLDivElement | null>(null);
 
   const controller = useChatController({ isActive: true });
@@ -225,16 +229,22 @@ export function DocsChatShell({
   useEffect(() => {
     const sessionId = controller.activeSessionId;
     if (!sessionId) return;
-    if (pendingSessionScenario) {
-      writeSessionDocsScenario(wsId, project.id, sessionId, pendingSessionScenario);
-      setScenarioId(pendingSessionScenario);
-      setPendingSessionScenario(null);
-      return;
-    }
     const mapped = readSessionDocsScenario(wsId, project.id, sessionId);
     if (mapped) {
+      // Selecting an existing thread restores its own scenario and drops any
+      // pending scenario a not-yet-sent new chat was carrying.
       setScenarioId(mapped);
       writeStoredDocsScenario(scenarioStorageKey, mapped);
+      if (pendingSessionScenario && sessionId !== pendingSessionScenario.baseSessionId) {
+        setPendingSessionScenario(null);
+      }
+      return;
+    }
+    if (pendingSessionScenario && sessionId !== pendingSessionScenario.baseSessionId) {
+      // A new shared session for the pending scenario has just been created.
+      writeSessionDocsScenario(wsId, project.id, sessionId, pendingSessionScenario.scenarioId);
+      setScenarioId(pendingSessionScenario.scenarioId);
+      setPendingSessionScenario(null);
     }
   }, [controller.activeSessionId, pendingSessionScenario, wsId, project.id, scenarioStorageKey]);
 
@@ -287,7 +297,10 @@ export function DocsChatShell({
       writeStoredDocsScenario(scenarioStorageKey, pending.scenarioId);
       setScenarioId(pending.scenarioId);
       if (switchMode === "new") {
-        setPendingSessionScenario(pending.scenarioId);
+        setPendingSessionScenario({
+          scenarioId: pending.scenarioId,
+          baseSessionId: controller.activeSessionId,
+        });
         controller.handleNewChat();
         setReferences([]);
         setSourcePickerOpen(false);
@@ -304,7 +317,10 @@ export function DocsChatShell({
       scenarioAgent.saveSelection({ id: pending.agent.id, name: pending.agent.name });
       if (switchMode === "new") {
         const target = controller.availableAgents.find((agent) => agent.id === pending.agent.id);
-        setPendingSessionScenario(scenarioId);
+        setPendingSessionScenario({
+          scenarioId,
+          baseSessionId: controller.activeSessionId,
+        });
         if (target) controller.handleStartNewChat(target);
         else controller.handleNewChat();
         setReferences([]);

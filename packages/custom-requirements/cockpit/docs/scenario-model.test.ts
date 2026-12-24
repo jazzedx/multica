@@ -6,22 +6,16 @@ import {
   DOCS_SCENARIOS,
   DOCS_SCENARIO_IDS,
   buildScenarioAssistantRequest,
-  conversationTitleFromMessage,
-  docsConversationsStorageKey,
   docsScenarioStorageKey,
   findDocsScenario,
   parseScenarioAssistantReply,
-  readDocsConversations,
   readStoredDocsScenario,
-  resolveDocsScenario,
   readSessionDocsScenario,
   resolveScenarioAgent,
   scenarioAgentStorageKey,
   scenarioNewSessionAgentId,
   writeSessionDocsScenario,
-  writeDocsConversations,
   writeStoredDocsScenario,
-  type DocsScenarioConversation,
 } from "./scenario-model";
 import type { AssistantAgentsConfig, StoredAssistantSelection } from "../assistant-picker-model";
 import { assistantStorageKey } from "../assistant-picker-model";
@@ -130,8 +124,6 @@ describe("VTX-339 docs scenarios", () => {
       scope: "requirement",
     });
     expect(findDocsScenario("split").capability.directive).toContain("splitSuggestions");
-    expect(resolveDocsScenario("unknown").id).toBe("prd");
-    expect(resolveDocsScenario(null).id).toBe("prd");
   });
 
   it("builds existing workbench assistant request bodies and forwards an explicit agentId", () => {
@@ -293,50 +285,6 @@ describe("VTX-339 docs scenarios", () => {
     expect(prd).toBe(
       assistantStorageKey("ws-1", "p1:REQ-1", "docs_scenario:prd"),
     );
-  });
-
-  it("persists scenario conversations per workspace + project + requirement", () => {
-    const a = docsConversationsStorageKey("ws-1", "p1", "REQ-1");
-    const b = docsConversationsStorageKey("ws-1", "p1", "REQ-2");
-    expect(a).not.toBe(b);
-    const list: DocsScenarioConversation[] = [
-      {
-        id: "conversation-1",
-        scenarioId: "split",
-        agentId: SPLIT_ID,
-        agentName: "需求拆分助手",
-        title: conversationTitleFromMessage("把这份 PRD 拆成 Feature / Story\n第二行"),
-        turns: [
-          {
-            id: "turn-1",
-            role: "user",
-            content: "把这份 PRD 拆成 Feature / Story",
-            createdAt: "2026-01-01T00:00:00.000Z",
-            scenarioId: "split",
-            agentId: SPLIT_ID,
-            agentName: "需求拆分助手",
-          },
-          {
-            id: "turn-2",
-            role: "assistant",
-            content: "",
-            error: "助手智能体运行时离线",
-            createdAt: "2026-01-01T00:00:01.000Z",
-            scenarioId: "split",
-            agentId: SPLIT_ID,
-            agentName: "需求拆分助手",
-          },
-        ],
-        createdAt: "2026-01-01T00:00:00.000Z",
-        updatedAt: "2026-01-01T00:00:01.000Z",
-      },
-    ];
-    writeDocsConversations(a, list);
-    expect(readDocsConversations(a)).toEqual(list);
-    expect(readDocsConversations(a)[0]!.title).toBe("把这份 PRD 拆成 Feature / Story");
-    expect(readDocsConversations(b)).toEqual([]);
-    window.localStorage.setItem(a, "{not-json");
-    expect(readDocsConversations(a)).toEqual([]);
   });
 
   it("resolves Mika by default and greys out unavailable selections with a reason", () => {

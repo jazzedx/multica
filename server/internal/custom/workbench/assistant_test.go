@@ -70,6 +70,7 @@ func (s *fakeStore) CreateChatMessage(_ context.Context, arg db.CreateChatMessag
 		Role:          arg.Role,
 		Content:       arg.Content,
 		TaskID:        arg.TaskID,
+		FailureReason: arg.FailureReason,
 		MessageKind:   arg.MessageKind.String,
 	}
 	s.chatMessages = append(s.chatMessages, row)

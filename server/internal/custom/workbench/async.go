@@ -205,6 +205,7 @@ func (e Endpoint) submitPrepared(w http.ResponseWriter, r *http.Request, actor A
 	if requestID == "" {
 		// Every step was served without an agent call (empty material scope).
 		outcome := e.renderChain(ctx, actor, root, TaskState{})
+		e.recordChatAssistantMessage(ctx, root, outcome)
 		e.writeOutcome(w, outcome, "")
 		return
 	}
@@ -522,7 +523,10 @@ func (e Endpoint) submitExtractDraftsIntent(w http.ResponseWriter, r *http.Reque
 	if prep.needsDirectModel() {
 		ctx, cancel := context.WithTimeout(r.Context(), e.timeout())
 		defer cancel()
-		e.writeDirectDraftsIntent(w, ctx, prep)
+		if request.ChatSessionID != "" {
+			e.recordChatUserMessage(ctx, request.ChatSessionID, request.chatText, "")
+		}
+		e.writeDirectDraftsIntent(w, ctx, prep, request.ChatSessionID)
 		return
 	}
 	e.submitPrepared(w, r, actor, agents, submission{
@@ -536,9 +540,19 @@ func (e Endpoint) submitExtractDraftsIntent(w http.ResponseWriter, r *http.Reque
 
 // writeDirectDraftsIntent serves one extract_drafts intent through the
 // server-side model and writes the unified assistant reply.
-func (e Endpoint) writeDirectDraftsIntent(w http.ResponseWriter, ctx context.Context, prep draftPrep) {
+func (e Endpoint) writeDirectDraftsIntent(w http.ResponseWriter, ctx context.Context, prep draftPrep, chatSessionID string) {
+	// The direct model path serves one request in place, so the shared chat
+	// transcript turn is written here instead of by the task completion hook.
+	record := func(body any) {
+		if strings.TrimSpace(chatSessionID) == "" || body == nil {
+			return
+		}
+		e.recordChatAssistantMessage(ctx, TaskContext{ChatSessionID: chatSessionID}, chainOutcome{body: body})
+	}
 	if e.Model == nil || !e.Model.Enabled() {
-		writeJSON(w, http.StatusOK, unavailableReplyFor(reasonModelUnconfigured))
+		reply := unavailableReplyFor(reasonModelUnconfigured)
+		record(reply)
+		writeJSON(w, http.StatusOK, reply)
 		return
 	}
 	outcome, err := e.extractDraftsFromPrep(ctx, prep)
@@ -547,14 +561,16 @@ func (e Endpoint) writeDirectDraftsIntent(w http.ResponseWriter, ctx context.Con
 		return
 	}
 	if !outcome.available {
-		writeJSON(w, http.StatusOK, unavailableReplyFor(outcome.reason))
+		reply := unavailableReplyFor(outcome.reason)
+		record(reply)
+		writeJSON(w, http.StatusOK, reply)
 		return
 	}
 	entries := outcome.entries
 	if entries == nil {
 		entries = []draftItem{}
 	}
-	writeJSON(w, http.StatusOK, assistantIntentAvailableReply{
+	reply := assistantIntentAvailableReply{
 		Available: true,
 		Intent:    IntentExtractDrafts,
 		Reply:     draftResultReply(entries),
@@ -564,7 +580,9 @@ func (e Endpoint) writeDirectDraftsIntent(w http.ResponseWriter, ctx context.Con
 			Available: true,
 			Entries:   entries,
 		}},
-	})
+	}
+	record(reply)
+	writeJSON(w, http.StatusOK, reply)
 }
 
 // replyOutdatedAssistant handles a request whose assistant runtime predates
@@ -662,6 +680,9 @@ func (e Endpoint) recordChatUserMessage(ctx context.Context, sessionID, content,
 	if !ok || strings.TrimSpace(content) == "" {
 		return
 	}
+	writeCtx, cancel := chatWriteContext(ctx)
+	defer cancel()
+	ctx = writeCtx
 	params := db.CreateChatMessageParams{
 		ID:            dbid.NewV7(),
 		ChatSessionID: sid,
@@ -683,6 +704,12 @@ func (e Endpoint) recordChatUserMessage(ctx context.Context, sessionID, content,
 
 // recordChatAssistantMessage appends the terminal assistant reply to the
 // linked shared chat session, once per task chain.
+// chatWriteContext detaches a shared chat write from the caller's request
+// context so a client disconnect never silently drops the transcript turn.
+func chatWriteContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+}
+
 func (e Endpoint) recordChatAssistantMessage(ctx context.Context, tc TaskContext, outcome chainOutcome) {
 	if strings.TrimSpace(tc.ChatSessionID) == "" || outcome.pending || outcome.err != nil || outcome.body == nil {
 		return
@@ -690,6 +717,22 @@ func (e Endpoint) recordChatAssistantMessage(ctx context.Context, tc TaskContext
 	sid, ok := chatSessionUUID(tc.ChatSessionID)
 	if !ok {
 		return
+	}
+	text, failureReason := assistantChatDisplay(outcome.body)
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	writeCtx, cancel := chatWriteContext(ctx)
+	defer cancel()
+	// A session archived after the request was submitted keeps its history
+	// but no longer receives new turns.
+	if workspaceID, err := util.ParseUUID(strings.TrimSpace(tc.WorkspaceID)); err == nil {
+		if session, err := e.Store.GetChatSessionInWorkspace(writeCtx, db.GetChatSessionInWorkspaceParams{
+			ID:          sid,
+			WorkspaceID: workspaceID,
+		}); err == nil && session.Status != "active" {
+			return
+		}
 	}
 	taskID := ""
 	for _, entry := range tc.Chain {
@@ -702,34 +745,88 @@ func (e Endpoint) recordChatAssistantMessage(ctx context.Context, tc TaskContext
 		ID:            dbid.NewV7(),
 		ChatSessionID: sid,
 		Role:          "assistant",
-		Content:       assistantChatText(outcome.body),
+		Content:       text,
 		MessageKind:   pgtype.Text{String: protocol.ChatMessageKindMessage, Valid: true},
 	}
+	if failureReason != "" {
+		params.FailureReason = pgtype.Text{String: failureReason, Valid: true}
+	}
 	if tid, ok := chatSessionUUID(taskID); ok {
-		if _, err := e.Store.GetChatMessageByTaskAssistant(ctx, tid); err == nil {
+		if _, err := e.Store.GetChatMessageByTaskAssistant(writeCtx, tid); err == nil {
+			return
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			slog.Warn("workbench assistant chat assistant message lookup failed", "chat_session_id", tc.ChatSessionID, "error", err)
 			return
 		}
 		params.TaskID = tid
 	}
-	if strings.TrimSpace(params.Content) == "" {
-		return
-	}
-	if _, err := e.Store.CreateChatMessage(ctx, params); err != nil {
+	if _, err := e.Store.CreateChatMessage(writeCtx, params); err != nil {
 		slog.Warn("workbench assistant chat assistant message write failed", "chat_session_id", tc.ChatSessionID, "error", err)
 		return
 	}
-	if err := e.Store.TouchChatSession(ctx, sid); err != nil {
+	if err := e.Store.TouchChatSession(writeCtx, sid); err != nil {
 		slog.Warn("workbench assistant chat session touch failed", "chat_session_id", tc.ChatSessionID, "error", err)
 	}
 }
 
-// assistantChatText renders the user-visible reply for a terminal outcome:
-// the reply/body text when available, the structured reason when the
-// assistant could not answer, and the raw payload only as a last resort.
-func assistantChatText(body any) string {
+// assistantReasonCopy maps a machine failure reason that ever reaches a
+// reply's `reason` field onto the reader-facing text. Unknown values pass
+// through unchanged (the workbench reasons are already Chinese copy).
+var assistantReasonCopy = map[string]string{
+	"model_timeout":      reasonModelTimeout,
+	"model_unconfigured": reasonModelUnconfigured,
+	"upstream_failed":    reasonUpstreamFailed,
+	"agent_cancelled":    reasonAgentCancelled,
+	"bad_model_output":   reasonBadModelOutput,
+	"agent_error":        reasonUpstreamFailed,
+	"timeout":            reasonModelTimeout,
+}
+
+// assistantReasonCodes is the inverse mapping: the stored failure_reason is a
+// machine reason code while the message body carries the reader-facing text.
+var assistantReasonCodes = map[string]string{
+	reasonModelTimeout:             "model_timeout",
+	reasonModelUnconfigured:        "model_unconfigured",
+	reasonUpstreamFailed:           "upstream_failed",
+	reasonAgentCancelled:           "agent_cancelled",
+	reasonBadModelOutput:           "bad_model_output",
+	ReasonAssistantSubmitTimeout:   "submit_timeout",
+	ReasonAssistantRuntimeOutdated: "assistant_runtime_outdated",
+}
+
+func readerReason(raw string) string {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return ""
+	}
+	if copy, ok := assistantReasonCopy[value]; ok {
+		return copy
+	}
+	return value
+}
+
+func failureCode(raw string) string {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return ""
+	}
+	if code, ok := assistantReasonCodes[value]; ok {
+		return code
+	}
+	if value == strings.ToLower(value) && !strings.ContainsAny(value, " \t\n：，。") {
+		return value
+	}
+	return ""
+}
+
+// assistantChatDisplay renders the user-visible reply for a terminal outcome:
+// the reply/body text when available, otherwise the reader-facing reason. The
+// raw failure reason is returned separately so it lands in failure_reason
+// instead of the message body.
+func assistantChatDisplay(body any) (string, string) {
 	raw, err := json.Marshal(body)
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	var parsed struct {
 		Reply  string `json:"reply"`
@@ -737,18 +834,78 @@ func assistantChatText(body any) string {
 		Reason string `json:"reason"`
 	}
 	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return ""
+		return "", ""
 	}
 	if text := strings.TrimSpace(parsed.Reply); text != "" {
-		return text
+		return text, ""
 	}
 	if text := strings.TrimSpace(parsed.Body); text != "" {
-		return text
+		return text, ""
 	}
-	if text := strings.TrimSpace(parsed.Reason); text != "" {
-		return text
+	if reason := strings.TrimSpace(parsed.Reason); reason != "" {
+		return readerReason(reason), failureCode(reason)
 	}
-	return ""
+	return "", ""
+}
+
+// ---- server-side completion write (VTX-339 audit) -------------------------
+
+// TaskLoader reads one agent task row. The task completion path supplies it so
+// this package never imports the task service.
+type TaskLoader func(ctx context.Context, taskID string) (TaskState, error)
+
+// chatTurnRunner serves renderChain outside a client request: only LoadTask is
+// meaningful; the completion path never resolves, enqueues or cancels agents
+// beyond the best-effort cancel renderChain may issue on an expired deadline.
+type chatTurnRunner struct {
+	load TaskLoader
+}
+
+func (r chatTurnRunner) ResolveAssistant(context.Context, Actor, string, string) (AgentRef, *Unavailable) {
+	return AgentRef{}, nil
+}
+
+func (r chatTurnRunner) EnqueueTask(context.Context, TaskEnqueue) (string, error) {
+	return "", errors.New("workbench chat turn runner does not enqueue tasks")
+}
+
+func (r chatTurnRunner) LoadTask(ctx context.Context, taskID string) (TaskState, error) {
+	return r.load(ctx, taskID)
+}
+
+func (r chatTurnRunner) CancelTask(context.Context, Actor, string) error { return nil }
+
+// RecordTaskChatTurn appends the terminal assistant turn of a workbench task
+// chain to its linked shared chat session. The task service calls it when a
+// workbench task reaches a terminal state, so the reply is recorded even when
+// the client stops polling, closes the page or times out. Repeated calls for
+// the same chain are a no-op.
+func RecordTaskChatTurn(ctx context.Context, store Store, load TaskLoader, taskID string, rawContext []byte) {
+	tc, ok := ParseTaskContext(rawContext)
+	if !ok || strings.TrimSpace(tc.ChatSessionID) == "" {
+		return
+	}
+	userID, err := util.ParseUUID(strings.TrimSpace(tc.RequesterID))
+	if err != nil {
+		return
+	}
+	workspaceID, err := util.ParseUUID(strings.TrimSpace(tc.WorkspaceID))
+	if err != nil {
+		return
+	}
+	root, err := load(ctx, taskID)
+	if err != nil {
+		slog.Warn("workbench chat turn load failed", "task_id", taskID, "error", err)
+		return
+	}
+	endpoint := Endpoint{Store: store, Runner: chatTurnRunner{load: load}}
+	actor := Actor{UserID: userID, WorkspaceID: workspaceID}
+	outcome := endpoint.renderChain(ctx, actor, tc, root)
+	if outcome.err != nil {
+		slog.Warn("workbench chat turn render failed", "task_id", taskID, "error", outcome.err)
+		return
+	}
+	endpoint.recordChatAssistantMessage(ctx, tc, outcome)
 }
 
 // ---- polling / rendering -------------------------------------------------

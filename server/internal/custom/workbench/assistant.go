@@ -295,6 +295,10 @@ func (e Endpoint) Reply(w http.ResponseWriter, r *http.Request, actor Actor) {
 			writeError(w, http.StatusBadRequest, "chat session is archived")
 			return
 		}
+		if !session.AgentID.Valid {
+			writeError(w, http.StatusBadRequest, "chat session has no agent")
+			return
+		}
 		sessionAgent := util.UUIDToString(session.AgentID)
 		if request.AgentID == "" {
 			request.AgentID = sessionAgent

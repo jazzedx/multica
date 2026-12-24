@@ -66,19 +66,25 @@ export function useScenarioChat(input: ScenarioChatInput): ScenarioChatState {
     async (raw: string): Promise<boolean> => {
       const content = raw.trim();
       if (!content || sendingRef.current) return false;
-      if (!input.agentAvailable) {
-        setUnavailableReason("当前智能体不可用，请更换或切回 Mika 后重试");
-        return false;
-      }
 
-      // An open shared session keeps its bound agent; a brand new chat uses
-      // the scenario's stored agent (or the workspace default agent).
+      // An open shared session keeps its bound agent: the request omits
+      // agentId and the server derives the session's agent, so a stale or
+      // not-yet-loaded picker state can never disagree with the session. A
+      // brand new chat uses the scenario's stored agent (or the default).
       const existingSessionId = controller.activeSessionId;
       const sessionAgentId = existingSessionId
-        ? controller.activeAgent?.id ?? input.newSessionAgentId ?? input.scenarioAgentId
+        ? controller.activeAgent?.id ?? null
         : input.scenarioAgentId ?? input.newSessionAgentId;
       if (!sessionAgentId) {
-        setUnavailableReason("没有可用的智能体，无法发送");
+        setUnavailableReason(
+          existingSessionId
+            ? "当前会话的智能体不可用，请新开会话后重试"
+            : "没有可用的智能体，无法发送",
+        );
+        return false;
+      }
+      if (!existingSessionId && !input.agentAvailable) {
+        setUnavailableReason("当前智能体不可用，请更换或切回 Mika 后重试");
         return false;
       }
 
@@ -113,7 +119,9 @@ export function useScenarioChat(input: ScenarioChatInput): ScenarioChatState {
           requirementId,
           issueId: requirementIssueId,
           message: content,
-          agentId: sessionAgentId,
+          // The server validates agentId against the session; only a brand new
+          // session carries an explicit choice.
+          agentId: existingSessionId ? null : sessionAgentId,
           chatSessionId: sessionId,
           contextRefs: referencesRef.current,
         });
