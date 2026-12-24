@@ -764,6 +764,19 @@ describe("ResearchWorkbench material verification and intake", () => {
     expect(within(detail).queryByLabelText(RESEARCH_COPY.materialUpload)).toBeNull();
     expect(detail.querySelector("[data-material-paragraphs] [data-anchor='p-01']")).toBeTruthy();
     expect(within(detail).getByText(RESEARCH_COPY.evidence.readonlyNotice(1))).toBeTruthy();
+    // Metadata labels pair each value with its own label (type, source, time, parse state).
+    const metaItems = Array.from(detail.querySelectorAll("dl > div")).map((node) => [
+      node.querySelector("dt")?.textContent ?? "",
+      node.querySelector("dd")?.textContent ?? "",
+    ]);
+    expect(metaItems).toEqual(
+      expect.arrayContaining([
+        [RESEARCH_COPY.materialTypeLabel, "访谈纪要"],
+        [RESEARCH_COPY.materialSourceLabel, "客户现场"],
+        [RESEARCH_COPY.evidence.collectedAtLabel, "2026-12-01"],
+        [RESEARCH_COPY.evidence.parseStatusLabel, RESEARCH_COPY.evidence.parseStatuses.ready],
+      ]),
+    );
   });
 
   it("offers supplement body on a failed material and freezes the written text", async () => {
@@ -3330,12 +3343,19 @@ describe("ResearchWorkbench assistant structured answers", () => {
     expect(materialCitation.textContent).toContain("客户访谈");
 
     fireEvent.click(materialCitation);
-    const drawer = await screen.findByRole("dialog", { name: RESEARCH_COPY.evidenceDrawerTitle });
-    expect(drawer.querySelector('[data-evidence-material="MAT-001"]')).toBeTruthy();
-    const highlight = drawer.querySelector("[data-evidence-highlight]") as HTMLElement;
-    expect(highlight.textContent).toBe("客户希望支持导出。");
-    fireEvent.click(within(drawer).getByRole("button", { name: RESEARCH_COPY.evidenceDrawerBack }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: RESEARCH_COPY.evidenceDrawerTitle })).toBeNull());
+    // A material citation jumps to the anchored paragraph in the materials zone
+    // instead of opening the drawer, so the deep link is shareable.
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(
+      "/acme/cockpit/research?project=p1&req=MULT-101&zone=materials&material=MAT-001&anchor=p-01",
+    ));
+    expect(screen.queryByRole("dialog", { name: RESEARCH_COPY.evidenceDrawerTitle })).toBeNull();
+    const anchored = await waitFor(() => {
+      const node = document.querySelector("[data-anchor-highlight]") as HTMLElement | null;
+      if (!node) throw new Error("anchor not highlighted");
+      return node;
+    });
+    expect(anchored.getAttribute("data-anchor")).toBe("p-01");
+    expect(anchored.textContent).toContain("客户希望支持导出。");
 
     const citationAgain = panel.querySelector('[data-citation-id="BR-001"]') as HTMLElement;
     fireEvent.click(citationAgain);
@@ -3344,6 +3364,63 @@ describe("ResearchWorkbench assistant structured answers", () => {
     expect(entryDrawer.querySelector("[data-evidence-entry-content]")?.textContent).toContain("7 天内可退款");
     expect(entryDrawer.querySelectorAll("[data-evidence-highlighted]")).toHaveLength(0);
     expect(within(entryDrawer).getByText(RESEARCH_COPY.evidenceDrawerOpenedNote)).toBeTruthy();
+  });
+
+  it("renders a reference card in the evidence drawer and jumps to the anchored paragraph", async () => {
+    const fixture = catalogFixture();
+    (fixture.knowledge as Array<{ key: string; entries: unknown[] }>)
+      .find((category) => category.key === "business_rule")!
+      .entries.push({
+        id: "BR-002",
+        title: "导出规则",
+        content: "客户希望支持导出。",
+        source: "MAT-001",
+        related_requirements: ["MULT-101"],
+        status: "已确认",
+        source_material_ids: ["MAT-001"],
+        line: 4,
+        issues: [],
+      });
+    mocks.catalog = fixture;
+    mocks.assistantReply = {
+      available: true,
+      reply: "客户希望支持导出（BR-002）。",
+      grounded: true,
+      citations: [{ type: "knowledge", id: "BR-002", title: "导出规则" }],
+      suggestedQuestions: [],
+    };
+    renderWorkbench();
+    await waitForCatalog();
+    const panel = openPanel();
+    ask(panel, "导出规则是什么？");
+
+    const citation = (await waitFor(() => {
+      const node = document.querySelector('[data-citation-id="BR-002"]') as HTMLElement | null;
+      if (!node) throw new Error("citation not rendered");
+      return node;
+    })) as HTMLElement;
+    fireEvent.click(citation);
+
+    const drawer = await screen.findByRole("dialog", { name: RESEARCH_COPY.evidenceDrawerTitle });
+    const card = drawer.querySelector("[data-evidence-ref='MAT-001#p-01']") as HTMLElement;
+    expect(card).toBeTruthy();
+    expect(card.textContent).toContain(`${RESEARCH_COPY.evidence.sourceLabel}：客户现场`);
+    expect(card.textContent).toContain(`${RESEARCH_COPY.evidence.collectedAtLabel}：2026-12-01`);
+    expect(card.textContent).toContain(RESEARCH_COPY.evidence.positionLabel);
+
+    fireEvent.click(card);
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(
+      "/acme/cockpit/research?project=p1&req=MULT-101&zone=materials&material=MAT-001&anchor=p-01",
+    ));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: RESEARCH_COPY.evidenceDrawerTitle })).toBeNull(),
+    );
+    const anchored = await waitFor(() => {
+      const node = document.querySelector("[data-anchor-highlight][data-anchor='p-01']") as HTMLElement | null;
+      if (!node) throw new Error("anchor not highlighted");
+      return node;
+    });
+    expect(anchored.textContent).toContain("客户希望支持导出。");
   });
 
   it("shows the ungrounded notice and converts a suggested question into a pending OQ", async () => {

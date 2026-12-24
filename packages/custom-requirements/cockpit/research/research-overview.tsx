@@ -18,6 +18,8 @@ export interface ResearchOverviewZoneOptions {
   materialStatus?: "all" | "failed" | "parsing" | "importing" | "ready";
   /** Focus one material (`MAT-NNN`) in the materials list. */
   material?: string;
+  /** Highlight one paragraph anchor (`p-NN`) of the focused material. */
+  anchor?: string;
 }
 
 export interface ResearchOverviewProps {

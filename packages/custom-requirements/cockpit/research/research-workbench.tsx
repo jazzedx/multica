@@ -192,7 +192,8 @@ import {
   supplementMaterialBody,
   type MaterialPipelineIo,
 } from "./evidence-pipeline";
-import { parseEvidenceParams } from "./evidence-references";
+import { parseEvidenceParams, refFromCitation, resolveEvidenceRef, type EvidenceRef } from "./evidence-references";
+import { EvidenceReferenceCard } from "./evidence-reference-card";
 import { MaterialParagraphs } from "./material-paragraphs";
 import {
   isResearchLayerZone,
@@ -1235,34 +1236,6 @@ export function ResearchWorkbench({
     });
   };
 
-  const openEvidenceCitation = (citation: AssistantCitation) => {
-    if (citation.type === "file") return;
-    if (citation.type === "material") {
-      openEvidenceMaterial(citation.id, {
-        quote: citation.quote,
-        start: citation.start,
-        end: citation.end,
-        label: citation.id,
-      });
-      return;
-    }
-    const entry = catalog?.knowledge
-      .flatMap((category) => category.entries)
-      .find((item) => item.id.trim().toUpperCase() === citation.id.trim().toUpperCase());
-    if (entry) {
-      const match = entryEvidenceQuote(catalog, entry);
-      setEvidenceTarget({
-        entryId: entry.id,
-        entryTitle: entry.title,
-        label: entry.id,
-        materialId: match?.materialId,
-        quote: citation.quote ?? match?.quote,
-        start: citation.start,
-        end: citation.end,
-      });
-    }
-  };
-
   const resolvedContext = useMemo(
     () =>
       resolveResearchContext({
@@ -1481,11 +1454,12 @@ export function ResearchWorkbench({
     setZone(next);
     setView("cards");
     setFocusMaterialId(next === "materials" && options?.material ? options.material : null);
-    setFocusAnchor(null);
+    setFocusAnchor(next === "materials" && options?.anchor ? options.anchor : null);
     setNavQuery("");
     setSelectedEntryId(null);
     setFilter(next === "knowledge" && options?.filter ? options.filter : "all");
     if (next === "materials" && options?.materialStatus) setMaterialStatusFilter(options.materialStatus);
+    else if (next === "materials" && options?.material) setMaterialStatusFilter("all");
     if (next === "knowledge" && options?.filter === "conflict") setActiveDomain("all");
     const param = researchZoneParam(next);
     // The knowledge canvas filter is mirrored onto the URL so a reload keeps
@@ -1498,10 +1472,59 @@ export function ResearchWorkbench({
         project: project.id,
         req: selected?.id ?? null,
         zone: param,
+        material: next === "materials" ? options?.material ?? null : null,
+        anchor: next === "materials" ? options?.anchor ?? null : null,
         materialStatus: nextMaterialStatus,
       });
       navigation.push(nextFilter ? `${href}&filter=${nextFilter}` : href);
     }
+  };
+
+  /**
+   * Material citations jump to the anchored paragraph in the materials zone
+   * (`?material=&anchor=`) so the link is shareable; citations that cannot be
+   * resolved to a paragraph keep the evidence drawer.
+   */
+  const openEvidenceCitation = (citation: AssistantCitation) => {
+    if (citation.type === "file") return;
+    if (citation.type === "material") {
+      const material = catalog?.materials.find(
+        (item) => item.materialId.trim().toUpperCase() === citation.id.trim().toUpperCase(),
+      );
+      const ref = refFromCitation(material, citation);
+      if (ref) {
+        setEvidenceTarget(null);
+        selectZone("materials", { material: ref.materialId, anchor: ref.anchor });
+        return;
+      }
+      openEvidenceMaterial(citation.id, {
+        quote: citation.quote,
+        start: citation.start,
+        end: citation.end,
+        label: citation.id,
+      });
+      return;
+    }
+    const entry = catalog?.knowledge
+      .flatMap((category) => category.entries)
+      .find((item) => item.id.trim().toUpperCase() === citation.id.trim().toUpperCase());
+    if (entry) {
+      const match = entryEvidenceQuote(catalog, entry);
+      setEvidenceTarget({
+        entryId: entry.id,
+        entryTitle: entry.title,
+        label: entry.id,
+        materialId: match?.materialId,
+        quote: citation.quote ?? match?.quote,
+        start: citation.start,
+        end: citation.end,
+      });
+    }
+  };
+
+  const openEvidenceRef = (ref: { materialId: string; anchor: string }) => {
+    setEvidenceTarget(null);
+    selectZone("materials", { material: ref.materialId, anchor: ref.anchor });
   };
 
   const handleMaterialCreated = (materialId: string) => {
@@ -1905,6 +1928,7 @@ export function ResearchWorkbench({
               onLocateEntry={locateEntry}
               evidenceTarget={evidenceTarget}
               onCloseEvidence={() => setEvidenceTarget(null)}
+              onOpenEvidenceRef={openEvidenceRef}
               onOpenDocs={() => goDocsAnalysis(selected?.id ?? null)}
               agentTimeouts={agentTimeouts}
             />
@@ -3409,6 +3433,7 @@ interface EvidencePanelProps {
   onLocateEntry: (entryId: string) => void;
   evidenceTarget: EvidenceTarget | null;
   onCloseEvidence: () => void;
+  onOpenEvidenceRef: (ref: EvidenceRef) => void;
   onOpenDocs: () => void;
   agentTimeouts?: ResearchAgentTimeouts;
 }
@@ -3434,6 +3459,7 @@ function EvidencePanel({
   onLocateEntry,
   evidenceTarget,
   onCloseEvidence,
+  onOpenEvidenceRef,
   onOpenDocs,
   agentTimeouts,
 }: EvidencePanelProps) {
@@ -3510,6 +3536,7 @@ function EvidencePanel({
           catalog={catalog}
           target={evidenceTarget}
           onClose={onCloseEvidence}
+          onOpenRef={onOpenEvidenceRef}
         />
       ) : null}
     </aside>
@@ -3541,10 +3568,12 @@ function EvidenceDrawer({
   catalog,
   target,
   onClose,
+  onOpenRef,
 }: {
   catalog: ProjectKnowledgeBase;
   target: EvidenceTarget;
   onClose: () => void;
+  onOpenRef?: (ref: EvidenceRef) => void;
 }) {
   const materials = useMemo(() => resolveEvidenceMaterials(catalog, target), [catalog, target]);
   const preferredId = target.materialId?.trim().toUpperCase() ?? null;
@@ -3566,6 +3595,15 @@ function EvidenceDrawer({
   })();
   const activeMaterial =
     materials.find((material) => material.materialId.trim().toUpperCase() === activeKey) ?? null;
+  const resolvedRef = activeMaterial
+    ? refFromCitation(activeMaterial, {
+        id: activeMaterial.materialId,
+        quote: target.quote,
+        start: target.start,
+        end: target.end,
+      })
+    : null;
+  const resolvedEvidence = resolvedRef ? resolveEvidenceRef(catalog, resolvedRef) : null;
   const backRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
 
@@ -3682,6 +3720,9 @@ function EvidenceDrawer({
               );
             })}
           </div>
+          {resolvedEvidence ? (
+            <EvidenceReferenceCard evidence={resolvedEvidence} onOpen={onOpenRef} />
+          ) : null}
           {activeMaterial ? (
             <EvidencePreview
               material={activeMaterial}
@@ -6895,14 +6936,15 @@ function MaterialDetail({
         </p>
         <dl className="mt-1 flex min-w-0 flex-wrap gap-x-3 gap-y-0.5 text-caption text-muted-foreground">
           {material.materialType ? (
-            <div className="flex gap-1"><dt>{RESEARCH_COPY.evidence.sourceLabel}</dt><dd className="text-foreground">{material.materialType}</dd></div>
+            <div className="flex gap-1"><dt>{RESEARCH_COPY.materialTypeLabel}</dt><dd className="text-foreground">{material.materialType}</dd></div>
           ) : null}
+          <div className="flex gap-1"><dt>{RESEARCH_COPY.materialSourceLabel}</dt><dd className="text-foreground">{material.source || "—"}</dd></div>
           <div className="flex gap-1"><dt>{RESEARCH_COPY.evidence.collectedAtLabel}</dt><dd className="text-foreground">{material.collectedAt || "—"}</dd></div>
           {material.speaker ? (
             <div className="flex gap-1"><dt>{RESEARCH_COPY.evidence.speakerLabel}</dt><dd className="text-foreground">{material.speaker}</dd></div>
           ) : null}
           <div className="flex gap-1">
-            <dt>{RESEARCH_COPY.evidence.positionLabel}</dt>
+            <dt>{RESEARCH_COPY.evidence.parseStatusLabel}</dt>
             <dd className="text-foreground" data-material-parse-status>{meta.status}</dd>
           </div>
         </dl>

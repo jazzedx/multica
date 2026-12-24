@@ -797,6 +797,7 @@ export const RESEARCH_COPY = {
     collectedAtLabel: "时间",
     speakerLabel: "发言人",
     positionLabel: "位置",
+    parseStatusLabel: "解析状态",
     anchorLabel: "锚点",
     originalReadonly: "原文只读",
     importInterrupted: "导入中断",
