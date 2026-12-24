@@ -1569,6 +1569,58 @@ func TestHandoffStopsPreviousSquadRuns(t *testing.T) {
 	}
 }
 
+// An agent moving the issue into the next workflow step stops the one-off
+// agent assigned to the issue alongside it: the handoff replaced the owner,
+// so that run's work is stale. The handoff agent's own run keeps going —
+// it is the run making the write.
+func TestAgentHandoffStopsPreviousAssigneeRuns(t *testing.T) {
+	seedTestCatalog(t)
+	agentID := seededReadyAgentID(t)
+	reviewerID := dbfx.Agent(t, "Workflow handoff reviewer "+workflowTestSuffix(), handlerTestRuntimeID(t), testutil.Cols{
+		"permission_mode": "public_to", "visibility": "workspace",
+	})
+	outsiderID := dbfx.Agent(t, "Workflow handoff side worker "+workflowTestSuffix(), handlerTestRuntimeID(t), testutil.Cols{
+		"permission_mode": "public_to", "visibility": "workspace",
+	})
+	dbfx.Insert(t, "agent_invocation_target", testutil.Cols{"agent_id": reviewerID, "target_type": "workspace", "target_id": testWorkspaceID})
+	dbfx.Insert(t, "agent_invocation_target", testutil.Cols{"agent_id": outsiderID, "target_type": "workspace", "target_id": testWorkspaceID})
+	projectID := createWorkflowTestProject(t, "Workflow agent handoff stop project")
+	setColumnHandoff(t, projectID, "in_progress", handToAgent(agentID, "Implement it.")).Want(http.StatusOK)
+	setColumnHandoff(t, projectID, "in_review", handToAgent(reviewerID, "Review it.")).Want(http.StatusOK)
+	issueID := dbfx.Issue(t, "agent handoff stops side worker", testutil.Cols{
+		"project_id": projectID, "status": "in_progress", "assignee_type": "agent", "assignee_id": agentID,
+	})
+	runtimeID := handlerTestRuntimeID(t)
+	worker := dbfx.Task(t, agentID, testutil.Cols{
+		"issue_id": issueID, "runtime_id": runtimeID, "status": "running",
+		"started_at": time.Now(), "workflow_step": "in_progress",
+	})
+	// A reassignment does not interrupt the step's run. The side worker
+	// assigned to the issue gets its own run while the step's agent works.
+	updateIssueForTest(t, issueID, map[string]any{"assignee_type": "agent", "assignee_id": outsiderID}).Want(http.StatusOK)
+	var sideTask string
+	dbfx.QueryRow(t, `SELECT id::text FROM agent_task_queue
+		WHERE issue_id = $1 AND agent_id = $2 AND status IN ('queued', 'dispatched', 'running')
+		ORDER BY created_at DESC LIMIT 1`, issueID, outsiderID).Scan(&sideTask)
+	dbfx.Exec(t, `UPDATE agent_task_queue SET status = 'running', started_at = now() WHERE id = $1`, sideTask)
+
+	agentUpdateIssue(t, issueID, agentID, worker, map[string]any{"status": "in_review"}).Want(http.StatusOK)
+
+	var sideStatus, workerStatus, assigneeType, assigneeID string
+	dbfx.QueryRow(t, `SELECT status FROM agent_task_queue WHERE id = $1`, sideTask).Scan(&sideStatus)
+	dbfx.QueryRow(t, `SELECT status FROM agent_task_queue WHERE id = $1`, worker).Scan(&workerStatus)
+	dbfx.QueryRow(t, `SELECT assignee_type, assignee_id::text FROM issue WHERE id = $1`, issueID).Scan(&assigneeType, &assigneeID)
+	if sideStatus != "cancelled" {
+		t.Errorf("stale assignee run = %q, want cancelled: the handoff took the issue from it", sideStatus)
+	}
+	if workerStatus != "running" {
+		t.Errorf("handoff agent's own run = %q, want running: it is the one making the write", workerStatus)
+	}
+	if assigneeType != "agent" || assigneeID != reviewerID {
+		t.Errorf("assignee = %s/%s, want the step's handler %s", assigneeType, assigneeID, reviewerID)
+	}
+}
+
 // Remapping an issue into a done status on a workflow switch ends its wakeups,
 // as any status write into done does.
 func TestWorkflowSwitchIntoDoneEndsWakeups(t *testing.T) {

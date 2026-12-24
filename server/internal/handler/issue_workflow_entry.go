@@ -522,8 +522,9 @@ func (h *Handler) actorDisplayName(ctx context.Context, wsUUID pgtype.UUID, acto
 
 // stopPreviousAssigneeRuns cancels the active runs of whoever a handoff took
 // the issue from — an agent's runs, or every run made on a squad's behalf —
-// when the caller asked for it. A handoff back to the same handler keeps its
-// run, and the agent making the handoff keeps its own: that run is the one
+// when the caller asked for it or the handoff is made by an agent (which has
+// no confirmation dialog to opt in). A handoff back to the same handler keeps
+// its run, and the agent making the handoff keeps its own: that run is the one
 // making this write.
 func (h *Handler) stopPreviousAssigneeRuns(ctx context.Context, prev, issue db.Issue, actorType, actorID string) {
 	if issue.AssigneeType == prev.AssigneeType && issue.AssigneeID == prev.AssigneeID {

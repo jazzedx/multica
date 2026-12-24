@@ -5034,7 +5034,12 @@ func (h *Handler) updateIssue(w http.ResponseWriter, r *http.Request, asReview b
 	// A workflow handoff counts as a fresh assignment even when the step's
 	// handler already owns the issue: entering the step is the handler's cue
 	// to work on it, with the step's brief as the handoff note. (MUL-7420)
-	if handoff != nil && req.StopPreviousAssigneeRuns {
+	// An agent moving the issue into a handoff step cannot confirm the
+	// handoff dialog a person sees, where stopping the previous owner's runs
+	// is the default. Its handoff therefore stops them itself: whatever
+	// side-assigned role held the issue keeps no live run once the step
+	// moved on. The making run is skipped inside stopPreviousAssigneeRuns.
+	if handoff != nil && (req.StopPreviousAssigneeRuns || actorType == "agent") {
 		h.stopPreviousAssigneeRuns(runReq.Context(), prevIssue, issue, actorType, actorID)
 	}
 	resp.RunOutcome = h.resolveIssueRun(runReq, issue, trigger, runDecided, req.SuppressRun, actorType, actorID, workspaceID, handoffNote)
@@ -5986,7 +5991,9 @@ func (h *Handler) BatchUpdateIssues(w http.ResponseWriter, r *http.Request) {
 			// Same single predicate as UpdateIssue — batch must not grow its own
 			// copy of the enqueue rule (the historical source of four-entry-point
 			// drift, MUL-3375). suppress_run applies batch-wide.
-			if handoff != nil && req.Updates.StopPreviousAssigneeRuns {
+			// An agent's handoff stops the previous owner's runs by default,
+			// mirroring UpdateIssue.
+			if handoff != nil && (req.Updates.StopPreviousAssigneeRuns || actorType == "agent") {
 				h.stopPreviousAssigneeRuns(runReq.Context(), prevIssue, issue, actorType, actorID)
 			}
 			runOutcome = h.resolveIssueRun(runReq, issue, trigger, runDecided, req.Updates.SuppressRun, actorType, actorID, workspaceID, batchHandoffNote)
