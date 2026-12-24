@@ -389,8 +389,10 @@ func (h *Handler) dispatchGitRelay(ctx context.Context, conn db.VcsConnection, r
 				return h.relayPersonalAllowed(station, conn.InstanceUrl, "")
 			case "token":
 				// The board has its own workspace read token. A member's host
-				// token requires an approved destination on any alternate.
-				return station == primary || (call.boardToken && request.Operation == "repository_activity") || h.relayGitTokenAllowed(station, conn.Provider, conn.InstanceUrl)
+				// token requires an approved destination on any alternate. The
+				// board token may also read repository activity by project id
+				// through the generic API operation.
+				return station == primary || (call.boardToken && (request.Operation == "repository_activity" || request.Operation == "api")) || h.relayGitTokenAllowed(station, conn.Provider, conn.InstanceUrl)
 			default:
 				return false
 			}
