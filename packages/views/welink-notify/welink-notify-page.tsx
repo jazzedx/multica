@@ -51,7 +51,7 @@ function buildDraft(config: WelinkNotifyConfig): Draft {
 
 /**
  * WeLink notification settings (VTX-329 A-1): the per-workspace notification
- * policy for a global administrator (write), a workspace administrator (read
+ * policy for a platform administrator (write), a workspace administrator (read
  * only) or nobody (no entry). The WeLink app is not connected yet, so the page
  * says so and never shows a delivery.
  */

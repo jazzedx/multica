@@ -12,7 +12,8 @@
     "./overview": "./overview/index.ts",
     "./queries": "./queries.ts",
     "./server/boards/store": "./server/boards/store.ts",
-    "./server/boards/config": "./server/boards/config.ts"
+    "./server/boards/config": "./server/boards/config.ts",
+    "./platform": "./platform/index.ts"
   },
   "dependencies": {
     "@multica/core": "workspace:*",
@@ -20,6 +21,7 @@
     "@multica/views": "workspace:*",
     "d3-shape": "catalog:",
     "motion": "catalog:",
+    "sonner": "catalog:",
     "zod": "catalog:"
   },
   "peerDependencies": {
