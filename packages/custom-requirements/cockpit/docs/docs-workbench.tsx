@@ -2893,6 +2893,8 @@ export function DocsWorkbench({
         <DocsChatShell
           wsId={wsId}
           project={project}
+          requirementId={selectedRowId}
+          requirementIssueId={selectedRow?.issueId ?? null}
           historyCount={categoryCountsById.all}
           knowledgeCount={categoryCountsById.knowledge}
           pendingCount={pendingCounts.total}

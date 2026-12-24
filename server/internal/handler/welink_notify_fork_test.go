@@ -8,17 +8,24 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/multica-ai/multica/server/internal/custom/platformadmin"
 )
 
-// welinkNotifyFixture builds the company admin workspace and one other
-// workspace of its own: the owner of the admin workspace appoints global
-// administrators and may write any workspace's policy, a workspace admin may
-// read only their own workspace, and everyone else has no access.
+// welinkNotifyFixture builds two workspaces and the people around them. The
+// platform root belongs to no workspace (the role is instance-wide); the owner
+// of the admin workspace is a workspace owner only and gets no instance-wide
+// power any more.
 type welinkNotifyFixture struct {
 	adminID, otherID string
+	// root is the configured platform root, a member of no workspace.
+	// appointed is a platform administrator the root appointed; it belongs to
+	// no workspace either.
+	root, appointed string
 	// owner and admin belong to the admin workspace; owner is its owner.
 	owner, admin, member string
-	// otherAdmin owns the other workspace; otherMember is a plain member there.
+	// otherAdmin administers the other workspace; otherMember is a plain
+	// member there.
 	otherAdmin, otherMember string
 }
 
@@ -36,6 +43,8 @@ func newWelinkNotifyFixture(t *testing.T, name string) welinkNotifyFixture {
 		return dbfx.User(t, "Welink "+who, fmt.Sprintf("welink-%s-%s@welink-notify.test", who, suffix))
 	}
 	f := welinkNotifyFixture{adminID: adminID, otherID: otherID}
+	f.root = user("root")
+	f.appointed = user("appointed")
 	f.owner = user("owner")
 	f.admin = user("admin")
 	f.member = user("member")
@@ -46,9 +55,16 @@ func newWelinkNotifyFixture(t *testing.T, name string) welinkNotifyFixture {
 	dbfx.Member(t, adminID, f.member, "member")
 	dbfx.Member(t, otherID, f.otherAdmin, "admin")
 	dbfx.Member(t, otherID, f.otherMember, "member")
+	// The admin workspace keeps its company-admin slug: being its owner must
+	// not grant anything instance-wide any more.
 	prevSlug := testHandler.cfg.CompanyAdminWorkspaceSlug
 	testHandler.cfg.CompanyAdminWorkspaceSlug = adminSlug
 	t.Cleanup(func() { testHandler.cfg.CompanyAdminWorkspaceSlug = prevSlug })
+	// Only the configured root is a platform administrator; f.appointed is
+	// appointed inside the tests that need one.
+	prevRoots := testHandler.platformAdminRoots()
+	testHandler.setPlatformRoots(platformadmin.RootsFromIDs(f.root))
+	t.Cleanup(func() { testHandler.setPlatformRoots(prevRoots) })
 	return f
 }
 
@@ -73,36 +89,25 @@ func (f welinkNotifyFixture) save(t *testing.T, userID, workspaceID string, poli
 	return w
 }
 
-func (f welinkNotifyFixture) appoint(t *testing.T, actor, target, workspaceID string) *httptest.ResponseRecorder {
-	t.Helper()
-	req := withURLParam(newRequestAs(actor, http.MethodPut, "/api/global-admins/"+target, nil), "userId", target)
-	req.Header.Set("X-Workspace-ID", workspaceID)
-	w := httptest.NewRecorder()
-	testHandler.AppointGlobalAdmin(w, req)
-	return w
-}
-
-func (f welinkNotifyFixture) remove(t *testing.T, actor, target, workspaceID string) *httptest.ResponseRecorder {
-	t.Helper()
-	req := withURLParam(newRequestAs(actor, http.MethodDelete, "/api/global-admins/"+target, nil), "userId", target)
-	req.Header.Set("X-Workspace-ID", workspaceID)
-	w := httptest.NewRecorder()
-	testHandler.RemoveGlobalAdmin(w, req)
-	return w
-}
-
 func TestWelinkNotifyConfig_AccessMatrix(t *testing.T) {
 	f := newWelinkNotifyFixture(t, "access")
-	// The admin workspace owner may write any workspace.
-	if w := f.config(t, f.owner, f.otherID); w.Code != http.StatusOK {
-		t.Fatalf("owner status = %d, want 200: %s", w.Code, w.Body.String())
+	// The platform root belongs to no workspace yet may write every workspace.
+	// That is the whole point of the instance-wide role.
+	if w := f.config(t, f.root, f.otherID); w.Code != http.StatusOK {
+		t.Fatalf("root config status = %d, want 200: %s", w.Code, w.Body.String())
 	} else {
 		var resp WelinkNotifyConfigResponse
 		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 			t.Fatal(err)
 		}
 		if resp.Access != welinkAccessWrite {
-			t.Errorf("owner access = %q, want write", resp.Access)
+			t.Errorf("root access = %q, want write", resp.Access)
+		}
+		if !resp.IsGlobalAdmin {
+			t.Error("root is_global_admin = false, want true")
+		}
+		if !resp.CanManageGlobalAdmins {
+			t.Error("root can_manage_global_admins = false, want true")
 		}
 		if resp.Installation.Status != welinkInstallationNotConnected {
 			t.Errorf("installation = %q, want not_connected", resp.Installation.Status)
@@ -110,6 +115,25 @@ func TestWelinkNotifyConfig_AccessMatrix(t *testing.T) {
 		if len(resp.Deliveries) != 0 {
 			t.Errorf("deliveries = %d, want 0", len(resp.Deliveries))
 		}
+	}
+	// The owner of the admin workspace is a plain workspace owner now: they
+	// read their own workspace and cannot write any.
+	if w := f.config(t, f.owner, f.adminID); w.Code != http.StatusOK {
+		t.Fatalf("admin workspace owner own config status = %d, want 200: %s", w.Code, w.Body.String())
+	} else {
+		var resp WelinkNotifyConfigResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatal(err)
+		}
+		if resp.Access != welinkAccessRead {
+			t.Errorf("admin workspace owner access = %q, want read", resp.Access)
+		}
+		if resp.IsGlobalAdmin || resp.CanManageGlobalAdmins {
+			t.Errorf("admin workspace owner is_global_admin=%v can_manage=%v, want false/false", resp.IsGlobalAdmin, resp.CanManageGlobalAdmins)
+		}
+	}
+	if w := f.config(t, f.owner, f.otherID); w.Code != http.StatusForbidden {
+		t.Errorf("admin workspace owner on another workspace status = %d, want 403", w.Code)
 	}
 	// A workspace admin reads their own workspace, read-only.
 	if w := f.config(t, f.otherAdmin, f.otherID); w.Code != http.StatusOK {
@@ -149,16 +173,17 @@ func TestWelinkNotifyConfig_AccessMatrix(t *testing.T) {
 	}
 }
 
-func TestWelinkNotifyConfig_GlobalAdminWritesEveryWorkspace(t *testing.T) {
-	f := newWelinkNotifyFixture(t, "global")
-	if w := f.appoint(t, f.owner, f.member, f.adminID); w.Code != http.StatusOK {
+func TestWelinkNotifyConfig_PlatformAdminWritesEveryWorkspace(t *testing.T) {
+	f := newWelinkNotifyFixture(t, "platform")
+	// The root appoints someone who belongs to no workspace at all.
+	if w := f.appoint(t, f.root, f.appointed); w.Code != http.StatusOK {
 		t.Fatalf("appoint status = %d: %s", w.Code, w.Body.String())
 	}
-	t.Cleanup(func() { _ = f.remove(t, f.owner, f.member, f.adminID) })
+	t.Cleanup(func() { _ = f.remove(t, f.root, f.appointed) })
 
-	w := f.config(t, f.member, f.otherID)
+	w := f.config(t, f.appointed, f.otherID)
 	if w.Code != http.StatusOK {
-		t.Fatalf("global admin status = %d, want 200: %s", w.Code, w.Body.String())
+		t.Fatalf("platform admin status = %d, want 200: %s", w.Code, w.Body.String())
 	}
 	var resp WelinkNotifyConfigResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
@@ -167,18 +192,21 @@ func TestWelinkNotifyConfig_GlobalAdminWritesEveryWorkspace(t *testing.T) {
 	if resp.Access != welinkAccessWrite || !resp.IsGlobalAdmin {
 		t.Errorf("access = %q is_global_admin = %v, want write/true", resp.Access, resp.IsGlobalAdmin)
 	}
+	if resp.CanManageGlobalAdmins {
+		t.Error("an appointed platform admin is not a root and must not manage platform administrators")
+	}
 	if len(resp.Workspaces) < 2 {
 		t.Errorf("workspaces = %d, want every workspace", len(resp.Workspaces))
 	}
 
-	saveReq := f.save(t, f.member, f.otherID, []WelinkNotifyPolicyInput{
+	saveReq := f.save(t, f.appointed, f.otherID, []WelinkNotifyPolicyInput{
 		{Event: welinkEventOpsAlert, MinLevel: strPtr("critical"), RecipientIDs: []string{f.otherMember}},
 		{Event: welinkEventBlockedTask, RecipientIDs: []string{f.otherMember}},
 	})
 	if saveReq.Code != http.StatusOK {
 		t.Fatalf("save status = %d: %s", saveReq.Code, saveReq.Body.String())
 	}
-	w = f.config(t, f.member, f.otherID)
+	w = f.config(t, f.appointed, f.otherID)
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
 	}
@@ -206,6 +234,14 @@ func TestWelinkNotifyPolicies_WriteAndValidation(t *testing.T) {
 	if w.Code != http.StatusForbidden {
 		t.Errorf("workspace admin save status = %d, want 403", w.Code)
 	}
+	// The owner of the admin workspace is read-only as well: the role no
+	// longer grants instance-wide write.
+	w = f.save(t, f.owner, f.otherID, []WelinkNotifyPolicyInput{
+		{Event: welinkEventBlockedTask, RecipientIDs: []string{f.otherMember}},
+	})
+	if w.Code != http.StatusForbidden {
+		t.Errorf("admin workspace owner save status = %d, want 403", w.Code)
+	}
 	// A plain member cannot save either.
 	w = f.save(t, f.member, f.adminID, []WelinkNotifyPolicyInput{
 		{Event: welinkEventBlockedTask, RecipientIDs: []string{f.member}},
@@ -214,18 +250,18 @@ func TestWelinkNotifyPolicies_WriteAndValidation(t *testing.T) {
 		t.Errorf("member save status = %d, want 403", w.Code)
 	}
 	// A recipient must belong to the workspace.
-	w = f.save(t, f.owner, f.otherID, []WelinkNotifyPolicyInput{
+	w = f.save(t, f.root, f.otherID, []WelinkNotifyPolicyInput{
 		{Event: welinkEventBlockedTask, RecipientIDs: []string{f.member}},
 	})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("non-member recipient status = %d, want 400: %s", w.Code, w.Body.String())
 	}
 	// The ops alert level defaults to "warning and above".
-	w = f.save(t, f.owner, f.otherID, []WelinkNotifyPolicyInput{
+	w = f.save(t, f.root, f.otherID, []WelinkNotifyPolicyInput{
 		{Event: welinkEventOpsAlert, RecipientIDs: []string{f.otherMember}},
 	})
 	if w.Code != http.StatusOK {
-		t.Fatalf("owner save status = %d: %s", w.Code, w.Body.String())
+		t.Fatalf("root save status = %d: %s", w.Code, w.Body.String())
 	}
 	var saved struct {
 		Policies []WelinkNotifyPolicy `json:"policies"`
@@ -240,113 +276,24 @@ func TestWelinkNotifyPolicies_WriteAndValidation(t *testing.T) {
 		t.Errorf("default min_level = %v, want %s", saved.Policies[0].MinLevel, welinkDefaultMinLevel)
 	}
 	// An unknown event is refused.
-	w = f.save(t, f.owner, f.otherID, []WelinkNotifyPolicyInput{{Event: "unknown", RecipientIDs: []string{}}})
+	w = f.save(t, f.root, f.otherID, []WelinkNotifyPolicyInput{{Event: "unknown", RecipientIDs: []string{}}})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("unknown event status = %d, want 400", w.Code)
 	}
 	// Events left out of the next save are removed from the stored policy.
-	w = f.save(t, f.owner, f.otherID, []WelinkNotifyPolicyInput{
+	w = f.save(t, f.root, f.otherID, []WelinkNotifyPolicyInput{
 		{Event: welinkEventBlockedTask, RecipientIDs: []string{f.otherMember}},
 	})
 	if w.Code != http.StatusOK {
 		t.Fatalf("second save status = %d: %s", w.Code, w.Body.String())
 	}
-	cfg := f.config(t, f.owner, f.otherID)
+	cfg := f.config(t, f.root, f.otherID)
 	var resp WelinkNotifyConfigResponse
 	if err := json.Unmarshal(cfg.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
 	}
 	if len(resp.Policies) != 1 || resp.Policies[0].Event != welinkEventBlockedTask {
 		t.Errorf("stored policies = %+v, want only blocked_task", resp.Policies)
-	}
-}
-
-func TestGlobalAdmins_OnlyOwnerAppoints(t *testing.T) {
-	f := newWelinkNotifyFixture(t, "appoint")
-	// A workspace admin (not the owner) cannot appoint.
-	w := f.appoint(t, f.admin, f.member, f.adminID)
-	if w.Code != http.StatusForbidden {
-		t.Errorf("admin appoint status = %d, want 403", w.Code)
-	}
-	// A plain member cannot appoint.
-	w = f.appoint(t, f.member, f.member, f.adminID)
-	if w.Code != http.StatusForbidden {
-		t.Errorf("member appoint status = %d, want 403", w.Code)
-	}
-	// The owner cannot appoint someone outside the admin workspace.
-	w = f.appoint(t, f.owner, f.otherMember, f.adminID)
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("outsider appoint status = %d, want 400", w.Code)
-	}
-	// The owner appoints a member of the admin workspace.
-	w = f.appoint(t, f.owner, f.admin, f.adminID)
-	if w.Code != http.StatusOK {
-		t.Fatalf("owner appoint status = %d: %s", w.Code, w.Body.String())
-	}
-	t.Cleanup(func() { _ = f.remove(t, f.owner, f.admin, f.adminID) })
-	var result GlobalAdminsResponse
-	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, id := range result.GlobalAdminUserIDs {
-		if id == f.admin {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("appointed user %s missing from %v", f.admin, result.GlobalAdminUserIDs)
-	}
-	// The appointed person may now write another workspace's policy.
-	cfg := f.config(t, f.admin, f.otherID)
-	if cfg.Code != http.StatusOK {
-		t.Fatalf("appointed global admin config status = %d: %s", cfg.Code, cfg.Body.String())
-	}
-	// The owner removes them: access to the other workspace is gone again.
-	w = f.remove(t, f.owner, f.admin, f.adminID)
-	if w.Code != http.StatusOK {
-		t.Fatalf("owner remove status = %d: %s", w.Code, w.Body.String())
-	}
-	if w := f.config(t, f.admin, f.otherID); w.Code != http.StatusForbidden {
-		t.Errorf("removed global admin status = %d, want 403", w.Code)
-	}
-}
-
-func TestGlobalAdmins_ListRequiresMembership(t *testing.T) {
-	f := newWelinkNotifyFixture(t, "list")
-	req := newRequestAs(f.member, http.MethodGet, "/api/global-admins", nil)
-	req.Header.Set("X-Workspace-ID", f.adminID)
-	w := httptest.NewRecorder()
-	testHandler.ListGlobalAdmins(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("member list status = %d: %s", w.Code, w.Body.String())
-	}
-	var resp GlobalAdminsResponse
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatal(err)
-	}
-	if resp.CanManage {
-		t.Error("a plain member must not manage global administrators")
-	}
-	// The owner of the admin workspace, inside it, may manage them.
-	req = newRequestAs(f.owner, http.MethodGet, "/api/global-admins", nil)
-	req.Header.Set("X-Workspace-ID", f.adminID)
-	w = httptest.NewRecorder()
-	testHandler.ListGlobalAdmins(w, req)
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatal(err)
-	}
-	if !resp.CanManage {
-		t.Error("the admin workspace owner must manage global administrators")
-	}
-	// The same owner outside the admin workspace is not a member of it and
-	// gets no access at all.
-	req = newRequestAs(f.owner, http.MethodGet, "/api/global-admins", nil)
-	req.Header.Set("X-Workspace-ID", f.otherID)
-	w = httptest.NewRecorder()
-	testHandler.ListGlobalAdmins(w, req)
-	if w.Code != http.StatusForbidden {
-		t.Errorf("the owner outside the admin workspace status = %d, want 403: %s", w.Code, w.Body.String())
 	}
 }
 

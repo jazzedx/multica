@@ -261,6 +261,7 @@
   "account": {
     "trigger": "帳戶",
     "personal_settings": "個人設定",
+    "platform_admins": "平台管理員",
     "theme": "主題",
     "mode": "模式"
   },

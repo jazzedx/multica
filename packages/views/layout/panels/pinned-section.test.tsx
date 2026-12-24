@@ -115,6 +115,31 @@ describe("PinnedSection", () => {
     expect(row).toHaveAttribute("aria-current", "page");
     expect(screen.queryByText("MUL-123 Keep this pin")).toBeNull();
     expect(activePinnedRoute).toBe(true);
+    expect(screen.getByText("Keep this pin")).toHaveClass("font-medium");
+  });
+
+  it("keeps a pinned issue at normal weight when another issue or no issue is open", async () => {
+    state.detail = {
+      isPending: false,
+      isError: false,
+      data: { identifier: "MUL-123", title: "Keep this pin", status: "todo" },
+      error: null,
+    };
+    renderWithI18n(<Harness pathname="/acme/issues" currentIssueId={null} />);
+    expect(await screen.findByText("Keep this pin")).not.toHaveClass("font-medium");
+  });
+
+  it("never bolds a pinned project's name, even on its own page", async () => {
+    state.pins = [{ ...pin(1), item_type: "project", item_id: "project-1" }];
+    state.detail = {
+      isPending: false,
+      isError: false,
+      data: { identifier: "MUL-123", title: "Vertex-harness", status: "todo" },
+      error: null,
+    };
+    renderWithI18n(<Harness pathname="/acme/projects/project-1" currentIssueId={null} />);
+    const label = await screen.findByText("Vertex-harness");
+    expect(label).not.toHaveClass("font-medium");
   });
 
   it("opens the sidebar issue menu when a pinned issue is right-clicked", async () => {

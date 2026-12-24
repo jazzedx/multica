@@ -152,6 +152,10 @@ function workspaceScoped(slug: string) {
     apps: () => `${ws}/apps`,
     appDetail: (toolkitSlug: string) => `${ws}/apps/${encode(toolkitSlug)}`,
     settings: () => `${ws}/settings`,
+    // Platform administrators (VTX-345): the instance-wide role's list and
+    // appointment page. Lives under the workspace shell; the content is the
+    // same in every workspace.
+    platformAdmins: () => `${ws}/platform/admins`,
     attachmentPreview: (id: string) => `${ws}/attachments/${encode(id)}/preview`,
   };
 }

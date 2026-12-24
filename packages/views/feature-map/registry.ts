@@ -535,7 +535,7 @@ export const FEATURE_ENTRIES: readonly FeatureEntry[] = [
     MessagesSquare,
     label("settings", ($) => $.page.tabs.channels),
   ),
-  // Owners and admins always see it; a global administrator who is only a
+  // Owners and admins always see it; a platform administrator who is only a
   // member is shown it by the page once the server grants access.
   entry(
     "settings_welink_notify",

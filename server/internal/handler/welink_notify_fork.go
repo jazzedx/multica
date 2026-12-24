@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -18,7 +17,7 @@ import (
 
 // WeLink notification settings (VTX-329 A-1).
 //
-// A-1 is the configuration surface only: the global administrator role, the
+// A-1 is the configuration surface only: the platform administrator role, the
 // per-workspace notification policy and the "not connected" installation
 // state. The sender, the delivery queue and the event hooks belong to A-2;
 // this file never claims a delivery happened.
@@ -36,9 +35,9 @@ const (
 	welinkBindingUnbound     = "unbound"
 	welinkBindingNeedsFollow = "needs_follow"
 
-	// welinkAccessWrite is the access level for a global administrator (or the
-	// owner of the company admin workspace); welinkAccessRead for a workspace
-	// admin, who sees only their own workspace.
+	// welinkAccessWrite is the access level for a platform administrator;
+	// welinkAccessRead for a workspace admin, who sees only their own
+	// workspace.
 	welinkAccessWrite = "write"
 	welinkAccessRead  = "read"
 )
@@ -101,8 +100,8 @@ type WelinkNotifyDelivery struct {
 
 // WelinkNotifyConfigResponse is GET /api/welink/notify/config.
 type WelinkNotifyConfigResponse struct {
-	// Access is "write" for a global administrator or the owner of the company
-	// admin workspace, "read" for a workspace admin reading their own workspace.
+	// Access is "write" for a platform administrator, "read" for a workspace
+	// admin reading their own workspace.
 	Access                string                     `json:"access"`
 	IsGlobalAdmin         bool                       `json:"is_global_admin"`
 	CanManageGlobalAdmins bool                       `json:"can_manage_global_admins"`
@@ -126,61 +125,17 @@ type SaveWelinkNotifyPoliciesRequest struct {
 	Policies    []WelinkNotifyPolicyInput `json:"policies"`
 }
 
-// GlobalAdminsResponse is GET /api/global-admins.
-type GlobalAdminsResponse struct {
-	GlobalAdminUserIDs []string `json:"global_admin_user_ids"`
-	CanManage          bool     `json:"can_manage"`
-}
-
 type welinkNotifyAccess struct {
-	CanRead               bool
-	CanWrite              bool
-	IsGlobalAdmin         bool
-	IsAdminWorkspaceOwner bool
-	// AdminWorkspaceEnabled is false when the configured company admin
-	// workspace slug names no workspace; nobody can appoint global admins then.
-	AdminWorkspaceEnabled bool
-}
-
-// isGlobalAdmin reports whether userID holds the instance-wide global
-// administrator role.
-func (h *Handler) isGlobalAdmin(ctx context.Context, userID string) (bool, error) {
-	if userID == "" {
-		return false, nil
-	}
-	var isAdmin bool
-	err := h.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM global_admin WHERE user_id = $1)`, userID).Scan(&isAdmin)
-	return isAdmin, err
-}
-
-// isAdminWorkspaceOwner reports whether userID owns the company admin
-// workspace. The owner is the only person who appoints and removes global
-// administrators.
-func (h *Handler) isAdminWorkspaceOwner(ctx context.Context, userID string) (bool, bool, error) {
-	if userID == "" {
-		return false, false, nil
-	}
-	admin, enabled, err := h.companyAdminWorkspace(ctx)
-	if err != nil {
-		return false, false, err
-	}
-	if !enabled {
-		return false, false, nil
-	}
-	member, err := h.getWorkspaceMember(ctx, userID, uuidToString(admin.ID))
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return false, true, nil
-		}
-		return false, true, err
-	}
-	return member.Role == "owner", true, nil
+	CanRead                 bool
+	CanWrite                bool
+	IsPlatformAdmin         bool
+	CanManagePlatformAdmins bool
 }
 
 // welinkNotifyAccess resolves what the caller may do with a workspace's
-// WeLink notification config: a global administrator or the admin workspace
-// owner may read and write any workspace, a workspace admin may read only
-// their own workspace, everyone else is refused.
+// WeLink notification config: a platform administrator may read and write any
+// workspace, a workspace admin may read only their own workspace, everyone
+// else is refused.
 func (h *Handler) welinkNotifyAccess(r *http.Request, workspaceID string) (welinkNotifyAccess, error) {
 	var access welinkNotifyAccess
 	userID := requestUserID(r)
@@ -188,18 +143,14 @@ func (h *Handler) welinkNotifyAccess(r *http.Request, workspaceID string) (welin
 		return access, nil
 	}
 	ctx := r.Context()
-	globalAdmin, err := h.isGlobalAdmin(ctx, userID)
+	store := h.platformAdminStore()
+	platformAdmin, err := store.IsPlatformAdmin(ctx, userID)
 	if err != nil {
 		return access, err
 	}
-	access.IsGlobalAdmin = globalAdmin
-	owner, enabled, err := h.isAdminWorkspaceOwner(ctx, userID)
-	if err != nil {
-		return access, err
-	}
-	access.IsAdminWorkspaceOwner = owner
-	access.AdminWorkspaceEnabled = enabled
-	access.CanWrite = globalAdmin || owner
+	access.IsPlatformAdmin = platformAdmin
+	access.CanManagePlatformAdmins = store.CanManage(userID)
+	access.CanWrite = platformAdmin
 	if access.CanWrite {
 		access.CanRead = true
 		return access, nil
@@ -213,24 +164,6 @@ func (h *Handler) welinkNotifyAccess(r *http.Request, workspaceID string) (welin
 	}
 	access.CanRead = roleAllowed(member.Role, "owner", "admin")
 	return access, nil
-}
-
-// canManageGlobalAdmins reports whether this request may appoint or remove
-// global administrators: the caller owns the company admin workspace and is
-// acting inside it.
-func (h *Handler) canManageGlobalAdmins(r *http.Request) (bool, error) {
-	admin, enabled, err := h.companyAdminWorkspace(r.Context())
-	if err != nil || !enabled {
-		return false, err
-	}
-	if h.resolveWorkspaceID(r) != uuidToString(admin.ID) {
-		return false, nil
-	}
-	owner, _, err := h.isAdminWorkspaceOwner(r.Context(), requestUserID(r))
-	if err != nil {
-		return false, err
-	}
-	return owner, nil
 }
 
 func welinkPolicyDefaults(event string, minLevel *string) (*string, error) {
@@ -293,8 +226,8 @@ func (h *Handler) GetWelinkNotifyConfig(w http.ResponseWriter, r *http.Request) 
 
 	resp := WelinkNotifyConfigResponse{
 		Access:                welinkAccessRead,
-		IsGlobalAdmin:         access.IsGlobalAdmin,
-		CanManageGlobalAdmins: access.IsAdminWorkspaceOwner && access.AdminWorkspaceEnabled,
+		IsGlobalAdmin:         access.IsPlatformAdmin,
+		CanManageGlobalAdmins: access.CanManagePlatformAdmins,
 		Installation:          WelinkNotifyInstallation{Status: welinkInstallationNotConnected},
 		Workspaces:            []WelinkNotifyWorkspaceRef{},
 		Policies:              []WelinkNotifyPolicy{},
@@ -462,10 +395,10 @@ func (h *Handler) welinkNotifyMembers(ctx context.Context, workspaceID string) (
 }
 
 // SaveWelinkNotifyPolicies replaces a workspace's policies: every submitted
-// event is upserted, events left out are removed. Only a global administrator
-// or the admin workspace owner may write. Every recipient must be a member of
-// the workspace; a member without a WeLink binding may still be chosen (the
-// page warns about it).
+// event is upserted, events left out are removed. Only a platform
+// administrator may write. Every recipient must be a member of the workspace;
+// a member without a WeLink binding may still be chosen (the page warns about
+// it).
 func (h *Handler) SaveWelinkNotifyPolicies(w http.ResponseWriter, r *http.Request) {
 	var req SaveWelinkNotifyPoliciesRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -483,7 +416,7 @@ func (h *Handler) SaveWelinkNotifyPolicies(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if !access.CanWrite {
-		writeError(w, http.StatusForbidden, "only a global administrator may change weLink notification policies")
+		writeError(w, http.StatusForbidden, "only a platform administrator may change weLink notification policies")
 		return
 	}
 
@@ -613,124 +546,6 @@ func (h *Handler) SaveWelinkNotifyPolicies(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"policies": policies})
-}
-
-// ListGlobalAdmins returns the global administrator user ids for the member
-// badges, and whether the caller may appoint or remove them.
-func (h *Handler) ListGlobalAdmins(w http.ResponseWriter, r *http.Request) {
-	workspaceID := h.resolveWorkspaceID(r)
-	userID := requestUserID(r)
-	if workspaceID == "" || userID == "" {
-		writeError(w, http.StatusForbidden, "workspace membership required")
-		return
-	}
-	if _, err := h.getWorkspaceMember(r.Context(), userID, workspaceID); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusForbidden, "workspace membership required")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "failed to load global administrators")
-		return
-	}
-	ids, err := h.globalAdminUserIDs(r.Context())
-	if err != nil {
-		slog.Warn("global admins unavailable", append(logger.RequestAttrs(r), "error", err)...)
-		writeError(w, http.StatusInternalServerError, "failed to load global administrators")
-		return
-	}
-	canManage, err := h.canManageGlobalAdmins(r)
-	if err != nil {
-		slog.Warn("global admin management check failed", append(logger.RequestAttrs(r), "error", err)...)
-		writeError(w, http.StatusInternalServerError, "failed to load global administrators")
-		return
-	}
-	writeJSON(w, http.StatusOK, GlobalAdminsResponse{GlobalAdminUserIDs: ids, CanManage: canManage})
-}
-
-func (h *Handler) globalAdminUserIDs(ctx context.Context) ([]string, error) {
-	rows, err := h.DB.Query(ctx, `SELECT user_id FROM global_admin ORDER BY created_at ASC`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	ids := []string{}
-	for rows.Next() {
-		var id pgtype.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, uuidToString(id))
-	}
-	return ids, rows.Err()
-}
-
-// AppointGlobalAdmin makes a member of the company admin workspace a global
-// administrator. Only the owner of that workspace may do it.
-func (h *Handler) AppointGlobalAdmin(w http.ResponseWriter, r *http.Request) {
-	h.changeGlobalAdmin(w, r, true)
-}
-
-// RemoveGlobalAdmin removes a global administrator. Only the owner of the
-// company admin workspace may do it.
-func (h *Handler) RemoveGlobalAdmin(w http.ResponseWriter, r *http.Request) {
-	h.changeGlobalAdmin(w, r, false)
-}
-
-func (h *Handler) changeGlobalAdmin(w http.ResponseWriter, r *http.Request, appoint bool) {
-	targetID := chi.URLParam(r, "userId")
-	if _, ok := parseUUIDOrBadRequest(w, targetID, "userId"); !ok {
-		return
-	}
-	ctx := r.Context()
-	canManage, err := h.canManageGlobalAdmins(r)
-	if err != nil {
-		slog.Warn("global admin management check failed", append(logger.RequestAttrs(r), "error", err)...)
-		writeError(w, http.StatusInternalServerError, "failed to change the global administrator")
-		return
-	}
-	if !canManage {
-		writeError(w, http.StatusForbidden, "only the owner of the company admin workspace may change global administrators")
-		return
-	}
-	if appoint {
-		admin, enabled, err := h.companyAdminWorkspace(ctx)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to change the global administrator")
-			return
-		}
-		if !enabled {
-			writeError(w, http.StatusConflict, "the company admin workspace is not configured")
-			return
-		}
-		if _, err := h.getWorkspaceMember(ctx, targetID, uuidToString(admin.ID)); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				writeError(w, http.StatusBadRequest, "the user is not a member of the company admin workspace")
-				return
-			}
-			writeError(w, http.StatusInternalServerError, "failed to change the global administrator")
-			return
-		}
-		if _, err := h.DB.Exec(ctx, `
-			INSERT INTO global_admin (user_id, appointed_by)
-			VALUES ($1, $2)
-			ON CONFLICT (user_id) DO NOTHING`, targetID, requestUserID(r)); err != nil {
-			slog.Warn("global admin appoint failed", append(logger.RequestAttrs(r), "error", err)...)
-			writeError(w, http.StatusInternalServerError, "failed to change the global administrator")
-			return
-		}
-	} else {
-		if _, err := h.DB.Exec(ctx, `DELETE FROM global_admin WHERE user_id = $1`, targetID); err != nil {
-			slog.Warn("global admin removal failed", append(logger.RequestAttrs(r), "error", err)...)
-			writeError(w, http.StatusInternalServerError, "failed to change the global administrator")
-			return
-		}
-	}
-	ids, err := h.globalAdminUserIDs(ctx)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to load global administrators")
-		return
-	}
-	writeJSON(w, http.StatusOK, GlobalAdminsResponse{GlobalAdminUserIDs: ids, CanManage: true})
 }
 
 // deleteWelinkNotifyWorkspaceData removes the workspace's WeLink notification

@@ -4,8 +4,8 @@
   "not_connected_title": "WeLink is not connected yet",
   "not_connected_description": "Policies can be saved now, but nothing is sent until the WeLink app is connected.",
   "no_access_title": "No access to WeLink notification settings",
-  "no_access_description": "Only global administrators and administrators of this workspace can view these settings.",
-  "read_only_notice": "Read-only: only a global administrator can change these settings.",
+  "no_access_description": "Only platform administrators and administrators of this workspace can view these settings.",
+  "read_only_notice": "Read-only: only a platform administrator can change these settings.",
   "load_failed": "Could not load the WeLink notification settings",
   "workspace_label": "Workspace",
   "events": {

@@ -115,7 +115,7 @@ func parseCitations(rawItems []json.RawMessage, catalog citationCatalog) []proje
 }
 
 const (
-	maxCitedFilePathRunes    = 300
+	maxCitedFilePathRunes     = 300
 	maxFileCitationQuoteRunes = 500
 )
 

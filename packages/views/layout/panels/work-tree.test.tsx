@@ -201,6 +201,7 @@ function renderSection(
   order: string[] = ["p9"],
   listed: ListedIssues = {},
   pathname = "/acme/issues",
+  active: { issueId?: string | null; litSource?: string | null } = {},
 ) {
   const qc = new QueryClient({ defaultOptions: { queries: { enabled: false, staleTime: Infinity, retry: false } } });
   // Sidebar issue rows an expanded project lists: their own query cache entries,
@@ -247,9 +248,9 @@ function renderSection(
         projects={projects}
         totalProjects={4}
         plainRowsLit
-        activeIssueId={null}
-        openIssueId={null}
-        litSource={null}
+        activeIssueId={active.issueId ?? null}
+        openIssueId={active.issueId ?? null}
+        litSource={active.litSource ?? null}
         locatedSource={null}
       />
     </QueryClientProvider>,
@@ -744,73 +745,56 @@ describe("ProjectsSection reordering tasks inside one project", () => {
   });
 });
 
-describe("ProjectsSection active project label", () => {
+describe("ProjectsSection active task title", () => {
   const labelSpan = (name: string) =>
     screen.getByRole("link", { name }).querySelector("span.truncate")!;
 
-  it("bolds the name of the open project and nothing else on its row", () => {
+  const TASK = { id: "issue-1", identifier: "MUL-1", title: "First", status: "todo", project_id: "p1" } as Issue;
+  const litP1 = { issueId: "issue-1", litSource: projectSidebarSource("p1") };
+
+  it("keeps the open project's name at normal weight", () => {
     renderSection(PROJECTS, { showCount: true }, ["p9"], {}, "/acme/projects/p1");
-    expect(labelSpan("Desktop")).toHaveClass("font-semibold");
-    expect(labelSpan("Mobile")).not.toHaveClass("font-semibold");
-    expect(labelSpan("Web")).not.toHaveClass("font-semibold");
-
-    const link = screen.getByRole("link", { name: "Desktop" });
-    expect(link).not.toHaveClass("font-semibold");
-    expect(link.parentElement).not.toHaveClass("font-semibold");
-    // The count and the icon slot stay as they are.
-    expect(screen.getAllByText("3").every((count) => !count.className.includes("font-semibold"))).toBe(true);
-    expect(screen.getByRole("button", { name: "Issues in Desktop" })).not.toHaveClass("font-semibold");
+    expect(labelSpan("Desktop")).not.toHaveClass("font-medium");
+    expect(labelSpan("Mobile")).not.toHaveClass("font-medium");
+    expect(labelSpan("Web")).not.toHaveClass("font-medium");
   });
 
-  it("follows the project that is open, restoring the previous one", () => {
-    renderSection(PROJECTS, {}, ["p9"], {}, "/acme/projects/p2");
-    expect(labelSpan("Mobile")).toHaveClass("font-semibold");
-    expect(labelSpan("Desktop")).not.toHaveClass("font-semibold");
-    expect(labelSpan("Web")).not.toHaveClass("font-semibold");
-  });
-
-  it("bolds on a subpage of the open project", () => {
-    renderSection(PROJECTS, {}, ["p9"], {}, "/acme/projects/p1/overview");
-    expect(labelSpan("Desktop")).toHaveClass("font-semibold");
-  });
-
-  it("clears the bold once the project is left", () => {
-    renderSection(PROJECTS, {}, ["p9"], {}, "/acme/projects");
-    expect(labelSpan("Desktop")).not.toHaveClass("font-semibold");
-    expect(labelSpan("Mobile")).not.toHaveClass("font-semibold");
-  });
-
-  it("leaves the No project row and a project's task rows at normal weight", () => {
-    renderSection(PROJECTS, {}, ["p9"], { p1: [{ id: "issue-1", identifier: "MUL-1", title: "First", status: "todo" } as Issue] }, "/acme/projects/p1");
+  it("bolds only the open task's name and nothing else on its row", () => {
+    renderSection(PROJECTS, { showCount: true }, ["p9"], { p1: [TASK] }, "/acme/issues/MUL-1", litP1);
     fireEvent.click(screen.getByRole("button", { name: "Issues in Desktop" }));
-    expect(labelSpan("Desktop")).toHaveClass("font-semibold");
-    expect(screen.getByRole("button", { name: "No project" })).not.toHaveClass("font-semibold");
-    expect(labelSpan("First")).not.toHaveClass("font-semibold");
+    expect(labelSpan("First")).toHaveClass("font-medium");
+    expect(labelSpan("Desktop")).not.toHaveClass("font-medium");
+    const link = screen.getByRole("link", { name: "First" });
+    expect(link).not.toHaveClass("font-medium");
+    expect(link.parentElement).not.toHaveClass("font-medium");
+    // The project's count and row action stay as they are.
+    expect(screen.getAllByText("3").every((count) => !count.className.includes("font-medium"))).toBe(true);
+    expect(screen.getByRole("button", { name: "Issues in Desktop" })).not.toHaveClass("font-medium");
   });
 
-  it("keeps the lock, count and row action at normal weight next to the bold name", () => {
+  it("leaves a task row at normal weight when another task or no task is open", () => {
+    renderSection(PROJECTS, {}, ["p9"], { p1: [TASK] }, "/acme/issues", { issueId: null, litSource: null });
+    fireEvent.click(screen.getByRole("button", { name: "Issues in Desktop" }));
+    expect(labelSpan("First")).not.toHaveClass("font-medium");
+  });
+
+  it("keeps the lock and row action at normal weight next to the bold task name", () => {
     renderSection(
       [{ ...project("p1", "Desktop"), visibility: "private" }, project("p2", "Mobile")],
       { showCount: true },
       ["p9"],
-      {},
-      "/acme/projects/p1",
+      { p1: [TASK] },
+      "/acme/issues/MUL-1",
+      litP1,
     );
-    const link = screen.getByRole("link", { name: /Desktop/ });
-    expect(link.querySelector("span.truncate")).toHaveClass("font-semibold");
+    fireEvent.click(screen.getByRole("button", { name: "Issues in Desktop" }));
+    const link = screen.getByRole("link", { name: "First" });
+    expect(link.querySelector("span.truncate")).toHaveClass("font-medium");
+    expect(link.querySelector("span.truncate")).not.toHaveClass("font-semibold");
     const lock = screen.getByRole("img", { name: "Visible to project members only" });
-    expect(link).toContainElement(lock);
-    expect(lock.parentElement).not.toHaveClass("font-semibold");
-    // The row's own action button renders exactly as it does on an unselected row.
+    expect(lock.parentElement).not.toHaveClass("font-medium");
     expect(screen.getByRole("button", { name: "New issue in Desktop" }).className).toBe(
       screen.getByRole("button", { name: "New issue in Mobile" }).className,
     );
-    expect(screen.getAllByText("3").every((count) => !count.className.includes("font-semibold"))).toBe(true);
-  });
-
-  it("does not bold an expanded project that is not open", () => {
-    renderSection(PROJECTS, {}, ["p9"], {}, "/acme/issues");
-    fireEvent.click(screen.getByRole("button", { name: "Issues in Desktop" }));
-    expect(labelSpan("Desktop")).not.toHaveClass("font-semibold");
   });
 });

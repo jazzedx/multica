@@ -163,7 +163,7 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
   );
   const voiceInputAvailable = localVoiceAPI() !== undefined;
   // WeLink notification settings (VTX-329): workspace owners and admins read
-  // their workspace's policy, and the server grants global administrators
+  // their workspace's policy, and the server grants platform administrators
   // (who may be plain members) access to every workspace. Everyone else gets
   // no entry.
   const welinkConfig = useQuery({

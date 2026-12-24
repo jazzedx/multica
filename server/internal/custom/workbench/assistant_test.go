@@ -46,7 +46,50 @@ type fakeStore struct {
 	members     []db.ListMembersWithUserRow
 	resources   []db.ProjectResource
 
+	chatSessions map[string]db.ChatSession
+	chatMessages []db.ChatMessage
+
 	reads []string
+}
+
+func (s *fakeStore) GetChatSessionInWorkspace(_ context.Context, arg db.GetChatSessionInWorkspaceParams) (db.ChatSession, error) {
+	s.read("GetChatSessionInWorkspace")
+	for _, session := range s.chatSessions {
+		if session.ID == arg.ID && session.WorkspaceID == arg.WorkspaceID {
+			return session, nil
+		}
+	}
+	return db.ChatSession{}, pgx.ErrNoRows
+}
+
+func (s *fakeStore) CreateChatMessage(_ context.Context, arg db.CreateChatMessageParams) (db.ChatMessage, error) {
+	s.read("CreateChatMessage")
+	row := db.ChatMessage{
+		ID:            arg.ID,
+		ChatSessionID: arg.ChatSessionID,
+		Role:          arg.Role,
+		Content:       arg.Content,
+		TaskID:        arg.TaskID,
+		FailureReason: arg.FailureReason,
+		MessageKind:   arg.MessageKind.String,
+	}
+	s.chatMessages = append(s.chatMessages, row)
+	return row, nil
+}
+
+func (s *fakeStore) GetChatMessageByTaskAssistant(_ context.Context, taskID pgtype.UUID) (db.ChatMessage, error) {
+	s.read("GetChatMessageByTaskAssistant")
+	for _, message := range s.chatMessages {
+		if message.TaskID == taskID && message.Role == "assistant" {
+			return message, nil
+		}
+	}
+	return db.ChatMessage{}, pgx.ErrNoRows
+}
+
+func (s *fakeStore) TouchChatSession(_ context.Context, _ pgtype.UUID) error {
+	s.read("TouchChatSession")
+	return nil
 }
 
 func (s *fakeStore) read(name string) { s.reads = append(s.reads, name) }

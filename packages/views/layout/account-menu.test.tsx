@@ -1,10 +1,25 @@
 import type { ReactNode } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { renderWithI18n } from "../test/i18n";
 import { AccountMenu } from "./account-menu";
 
 const logout = vi.hoisted(() => vi.fn());
+const platformAdmin = vi.hoisted(() => ({ value: false }));
+
+vi.mock("@multica/core/welink-notify", () => ({
+  globalAdminsOptions: () => ({
+    queryKey: ["global-admins", platformAdmin.value] as const,
+    queryFn: async () => ({
+      global_admin_user_ids: [],
+      can_manage: false,
+      is_platform_admin: platformAdmin.value,
+    }),
+    staleTime: 30_000,
+    retry: false,
+  }),
+}));
 
 vi.mock("@multica/core/auth", () => {
   const state = { user: { id: "user-1", name: "Jiayuan", email: "jiayuan@example.com", avatar_url: null } };
@@ -31,12 +46,22 @@ vi.mock("@multica/core/paths", async (importOriginal) => {
 });
 vi.mock("../auth", () => ({ useLogout: () => logout }));
 
+function renderMenu(options?: Parameters<typeof renderWithI18n>[1]) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return renderWithI18n(
+    <QueryClientProvider client={client}>
+      <AccountMenu />
+    </QueryClientProvider>,
+    options,
+  );
+}
+
 describe("AccountMenu", () => {
   it.each([
     ["en", "Account", "Personal settings"],
     ["zh-Hans", "账号", "个人设置"],
   ] as const)("links to one personal settings page in %s", (locale, trigger, settings) => {
-    renderWithI18n(<AccountMenu />, { locale });
+    renderMenu({ locale });
     fireEvent.click(screen.getByRole("button", { name: trigger }));
 
     const menu = within(screen.getByRole("menu"));
@@ -47,7 +72,7 @@ describe("AccountMenu", () => {
   });
 
   it("keeps identity, help and sign out available without opening settings", () => {
-    renderWithI18n(<AccountMenu />);
+    renderMenu();
     fireEvent.click(screen.getByRole("button", { name: "Account" }));
 
     const menu = within(screen.getByRole("menu"));
@@ -56,5 +81,22 @@ describe("AccountMenu", () => {
     expect(menu.getByRole("menuitem", { name: "Documentation" })).toHaveAttribute("target", "_blank");
     fireEvent.click(menu.getByRole("menuitem", { name: "Sign out" }));
     expect(logout).toHaveBeenCalledOnce();
+  });
+
+  it("hides the platform administrators entry from a plain member", () => {
+    platformAdmin.value = false;
+    renderMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Account" }));
+    expect(within(screen.getByRole("menu")).queryByRole("menuitem", { name: "Platform admins" })).toBeNull();
+  });
+
+  it("shows the platform administrators entry to a platform administrator", async () => {
+    platformAdmin.value = true;
+    renderMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Account" }));
+    const entry = await within(screen.getByRole("menu")).findByRole("menuitem", {
+      name: "Platform admins",
+    });
+    expect(entry).toHaveAttribute("href", "/acme/platform/admins");
   });
 });
