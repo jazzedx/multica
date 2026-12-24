@@ -99,7 +99,10 @@ type CompanyMemberActivityWorkspace struct {
 	ViewerRole *string                `json:"viewer_role"`
 	Agents     CompanyWorkspaceAgents `json:"agents"`
 	Tasks      CompanyWorkspaceTasks  `json:"tasks"`
-	Code       CompanyWorkspaceCode   `json:"code"`
+	// Models is this workspace's provider/model usage rows, nil when the
+	// read failed (unavailable) and empty when the workspace had no usage.
+	Models []CompanyModelUsage  `json:"models"`
+	Code   CompanyWorkspaceCode `json:"code"`
 }
 
 // CompanyAgentDay is one day of the agent run trend.
@@ -208,6 +211,7 @@ type companyStatsMeasures struct {
 	issueOutcomes    companyStatsMeasure[[]companyIssueOutcome]
 	issueCompletions companyStatsMeasure[[]companyIssueCompletion]
 	models           companyStatsMeasure[[]companyModelUsage]
+	workspaceModels  companyStatsMeasure[[]companyWorkspaceModelUsage]
 	repositories     companyStatsMeasure[[]companyRepositoryCount]
 	code             companyStatsMeasure[[]companyCodeStat]
 }
@@ -255,6 +259,11 @@ type companyModelUsage struct {
 	uncostedOutputTokens     int64
 	uncostedCacheReadTokens  int64
 	uncostedCacheWriteTokens int64
+}
+
+type companyWorkspaceModelUsage struct {
+	workspaceID string
+	usage       companyModelUsage
 }
 
 type companyRepositoryCount struct {
@@ -359,8 +368,9 @@ func (h *Handler) GetCompanyMemberActivity(w http.ResponseWriter, r *http.Reques
 		"issues_created": measures.issues.err, "comments": measures.comments.err,
 		"agent_counts": measures.stats.agentCounts.err, "agent_runs": measures.stats.agentRuns.err,
 		"issue_outcomes": measures.stats.issueOutcomes.err, "issue_completions": measures.stats.issueCompletions.err,
-		"models": measures.stats.models.err, "repositories": measures.stats.repositories.err,
-		"code": measures.stats.code.err,
+		"models": measures.stats.models.err, "workspace_models": measures.stats.workspaceModels.err,
+		"repositories": measures.stats.repositories.err,
+		"code":         measures.stats.code.err,
 	} {
 		if err != nil {
 			slog.Warn("company overview measure unavailable", append(logger.RequestAttrs(r), "measure", name, "error", err)...)
@@ -542,6 +552,29 @@ func (h *Handler) loadCompanyStatsMeasures(
 				costUsdTicks:        row.CostUsdTicks,
 				uncostedInputTokens: row.UncostedInputTokens, uncostedOutputTokens: row.UncostedOutputTokens,
 				uncostedCacheReadTokens: row.UncostedCacheReadTokens, uncostedCacheWriteTokens: row.UncostedCacheWriteTokens,
+			}
+		}
+		return items, nil
+	})
+	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.workspaceModels, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyWorkspaceModelUsage, error) {
+		rows, err := h.Queries.WithTx(tx).ListCompanyWorkspaceModelUsage(ctx, db.ListCompanyWorkspaceModelUsageParams{
+			WorkspaceIds: workspaceIDs, Since: since, Until: until,
+		})
+		if err != nil {
+			return nil, err
+		}
+		items := make([]companyWorkspaceModelUsage, len(rows))
+		for i, row := range rows {
+			items[i] = companyWorkspaceModelUsage{
+				workspaceID: uuidToString(row.WorkspaceID),
+				usage: companyModelUsage{
+					provider: row.Provider, model: row.Model,
+					inputTokens: row.InputTokens, outputTokens: row.OutputTokens,
+					cacheReadTokens: row.CacheReadTokens, cacheWriteTokens: row.CacheWriteTokens,
+					costUsdTicks:        row.CostUsdTicks,
+					uncostedInputTokens: row.UncostedInputTokens, uncostedOutputTokens: row.UncostedOutputTokens,
+					uncostedCacheReadTokens: row.UncostedCacheReadTokens, uncostedCacheWriteTokens: row.UncostedCacheWriteTokens,
+				},
 			}
 		}
 		return items, nil
@@ -734,6 +767,17 @@ func buildCompanyMemberActivity(
 	return resp
 }
 
+func companyModelUsageResponse(row companyModelUsage) CompanyModelUsage {
+	return CompanyModelUsage{
+		Provider: row.provider, Model: row.model,
+		InputTokens: row.inputTokens, OutputTokens: row.outputTokens,
+		CacheReadTokens: row.cacheReadTokens, CacheWriteTokens: row.cacheWriteTokens,
+		CostUsdTicks:        row.costUsdTicks,
+		UncostedInputTokens: row.uncostedInputTokens, UncostedOutputTokens: row.uncostedOutputTokens,
+		UncostedCacheReadTokens: row.uncostedCacheReadTokens, UncostedCacheWriteTokens: row.uncostedCacheWriteTokens,
+	}
+}
+
 // foldCompanyStats adds the agent, task, model and code figures to the
 // response. A measure that failed is left nil everywhere it appears, so the
 // page can name it unavailable instead of showing a zero it did not read.
@@ -852,14 +896,19 @@ func foldCompanyStats(
 	if stats.models.err == nil {
 		resp.Models = make([]CompanyModelUsage, len(stats.models.rows))
 		for i, row := range stats.models.rows {
-			resp.Models[i] = CompanyModelUsage{
-				Provider: row.provider, Model: row.model,
-				InputTokens: row.inputTokens, OutputTokens: row.outputTokens,
-				CacheReadTokens: row.cacheReadTokens, CacheWriteTokens: row.cacheWriteTokens,
-				CostUsdTicks:        row.costUsdTicks,
-				UncostedInputTokens: row.uncostedInputTokens, UncostedOutputTokens: row.uncostedOutputTokens,
-				UncostedCacheReadTokens: row.uncostedCacheReadTokens, UncostedCacheWriteTokens: row.uncostedCacheWriteTokens,
+			resp.Models[i] = companyModelUsageResponse(row)
+		}
+	}
+	if stats.workspaceModels.err == nil {
+		for i := range resp.Workspaces {
+			resp.Workspaces[i].Models = make([]CompanyModelUsage, 0)
+		}
+		for _, row := range stats.workspaceModels.rows {
+			wi, known := index[row.workspaceID]
+			if !known {
+				continue
 			}
+			resp.Workspaces[wi].Models = append(resp.Workspaces[wi].Models, companyModelUsageResponse(row.usage))
 		}
 	}
 	if stats.repositories.err == nil {

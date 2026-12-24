@@ -176,6 +176,7 @@ export const CompanyMemberActivitySchema = z
             viewer_role: z.string().nullable().catch(null),
             agents: WorkspaceAgentsSchema,
             tasks: WorkspaceTasksSchema,
+            models: z.array(CompanyModelUsageSchema).nullable().catch(null),
             code: WorkspaceCodeSchema,
           })
           .loose(),

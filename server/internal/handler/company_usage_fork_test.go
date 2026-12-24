@@ -375,6 +375,10 @@ func TestCompanyMemberActivity_FoldsStats(t *testing.T) {
 				provider: "claude", model: "m1", inputTokens: 10, outputTokens: 5,
 				cacheReadTokens: 2, cacheWriteTokens: 1, costUsdTicks: 7, uncostedInputTokens: 3,
 			}}},
+			workspaceModels: companyStatsMeasure[[]companyWorkspaceModelUsage]{rows: []companyWorkspaceModelUsage{
+				{workspaceID: idA, usage: companyModelUsage{provider: "claude", model: "m1", inputTokens: 10, costUsdTicks: 7}},
+				{workspaceID: idB, usage: companyModelUsage{provider: "codex", model: "m2", inputTokens: 4}},
+			}},
 			repositories: companyStatsMeasure[[]companyRepositoryCount]{rows: []companyRepositoryCount{
 				{workspaceID: idA, total: 4}, {workspaceID: idB, total: 1},
 			}},
@@ -410,6 +414,14 @@ func TestCompanyMemberActivity_FoldsStats(t *testing.T) {
 		got.CacheReadTokens != 2 || got.CacheWriteTokens != 1 || got.CostUsdTicks != 7 || got.UncostedInputTokens != 3 {
 		t.Errorf("model row = %+v", got)
 	}
+	if len(resp.Workspaces[0].Models) != 1 || resp.Workspaces[0].Models[0].Model != "m1" ||
+		resp.Workspaces[0].Models[0].InputTokens != 10 || resp.Workspaces[0].Models[0].CostUsdTicks != 7 {
+		t.Errorf("wsA models = %+v", resp.Workspaces[0].Models)
+	}
+	if len(resp.Workspaces[1].Models) != 1 || resp.Workspaces[1].Models[0].Model != "m2" ||
+		resp.Workspaces[1].Models[0].InputTokens != 4 {
+		t.Errorf("wsB models = %+v", resp.Workspaces[1].Models)
+	}
 
 	wantCount(t, "repositories", resp.Code.Repositories, 5)
 	wantCount(t, "commits", resp.Code.Commits, 4)
@@ -434,6 +446,7 @@ func TestCompanyMemberActivity_FailedStatsAreUnavailable(t *testing.T) {
 			issueOutcomes:    companyStatsMeasure[[]companyIssueOutcome]{err: down},
 			issueCompletions: companyStatsMeasure[[]companyIssueCompletion]{err: down},
 			models:           companyStatsMeasure[[]companyModelUsage]{err: down},
+			workspaceModels:  companyStatsMeasure[[]companyWorkspaceModelUsage]{err: down},
 			repositories:     companyStatsMeasure[[]companyRepositoryCount]{err: down},
 			code:             companyStatsMeasure[[]companyCodeStat]{err: down},
 		},
@@ -449,7 +462,7 @@ func TestCompanyMemberActivity_FailedStatsAreUnavailable(t *testing.T) {
 	}
 	row := resp.Workspaces[0]
 	if row.Agents.Total != nil || row.Agents.Runs != nil || row.Tasks.Created != nil ||
-		row.Tasks.Completed != nil || row.Code.Repositories != nil || row.Code.Additions != nil {
+		row.Tasks.Completed != nil || row.Models != nil || row.Code.Repositories != nil || row.Code.Additions != nil {
 		t.Error("failed stats must be nil on workspace rows too")
 	}
 	// The member activity measures are independent and still read.
@@ -568,6 +581,18 @@ func TestCompanyMemberActivity_AgentTaskModelCodeQueries(t *testing.T) {
 	}
 	if !foundB {
 		t.Errorf("company-stats-model-b missing from models: %+v", after.Models)
+	}
+	adminModels := companyWorkspaceOf(t, after, f.adminID).Models
+	if len(adminModels) != 1 || adminModels[0].Model != "company-stats-model-a" || adminModels[0].InputTokens != 1000 {
+		t.Errorf("admin workspace models = %+v", adminModels)
+	}
+	otherModels := companyWorkspaceOf(t, after, f.otherID).Models
+	if len(otherModels) != 1 || otherModels[0].Model != "company-stats-model-b" || otherModels[0].InputTokens != 10 {
+		t.Errorf("other workspace models = %+v", otherModels)
+	}
+	emptyModels := companyWorkspaceOf(t, before, f.adminID).Models
+	if emptyModels == nil {
+		t.Error("workspace models must be an empty list, not nil, when usage is readable")
 	}
 
 	wantCount(t, "repositories delta", deltaCount(after.Code.Repositories, before.Code.Repositories), 2)

@@ -59,12 +59,19 @@
       "admin": "管理员",
       "member": "成员",
       "guest": "访客"
+    },
+    "groups": {
+      "activity": "成员活跃",
+      "agents": "智能体",
+      "tasks": "任务完成",
+      "models": "模型使用",
+      "code": "代码量"
     }
   },
   "no_rate": "—",
   "agents": {
     "title": "智能体",
-    "description": "周期内已结束的智能体运行，按结束时间统计；成功率按已完成和失败计算，不含已取消的运行。",
+    "description": "按运行结束时间统计；成功率 = 已完成 ÷（已完成 + 失败），不含已取消。",
     "total": "智能体数量",
     "total_hint": "未归档的自定义智能体，不含系统内置智能体。",
     "runs": "运行次数",
@@ -92,8 +99,8 @@
   },
   "tasks": {
     "title": "任务完成",
-    "description": "已完成任务按完成时间统计，含周期前创建的任务；完成率按周期内创建的任务计算。",
-    "created": "新建任务",
+    "description": "已完成按完成时间统计；完成率 = 周期内创建且已完成 ÷ 周期内创建。",
+    "created": "全部新建任务",
     "created_hint": "周期内创建的全部任务，含智能体创建的任务。",
     "completed": "已完成任务",
     "completed_hint": "周期内进入已完成状态的任务，按完成时间统计，含周期前创建的任务。",
@@ -109,7 +116,7 @@
     "table": {
       "title": "任务完成明细",
       "workspace": "工作区",
-      "created": "新建任务",
+      "created": "全部新建任务",
       "done": "已完成",
       "closed": "已取消/关闭",
       "completed": "周期内完成",
@@ -118,7 +125,7 @@
   },
   "models": {
     "title": "模型使用与成本",
-    "description": "周期内各模型消耗的 Token 与费用估算；优先采用服务商上报费用，未上报部分按模型费率表估算。",
+    "description": "费用优先采用服务商上报金额，未上报 Token 按模型费率估算。",
     "model_count": "使用模型数",
     "model_count_hint": "周期内产生用量的服务商与模型组合数。",
     "tokens": "Token 消耗",
@@ -139,7 +146,9 @@
       "cache_write": "缓存写入",
       "total": "总 Token",
       "cost": "费用估算",
-      "share": "Token 占比"
+      "share": "Token 占比",
+      "count": "模型数",
+      "tokens": "Token"
     },
     "providers": "服务商数量",
     "providers_hint": "周期内产生用量的服务商数。",
@@ -169,5 +178,10 @@
       "additions": "新增行数",
       "deletions": "删除行数"
     }
+  },
+  "sections": {
+    "cards": "卡片数据区",
+    "visuals": "数据可视化面板区",
+    "details": "明细表格区"
   }
 }

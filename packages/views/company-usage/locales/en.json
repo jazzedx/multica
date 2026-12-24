@@ -59,12 +59,19 @@
       "admin": "Admin",
       "member": "Member",
       "guest": "Guest"
+    },
+    "groups": {
+      "activity": "Member activity",
+      "agents": "Agents",
+      "tasks": "Task completion",
+      "models": "Models",
+      "code": "Code volume"
     }
   },
   "no_rate": "—",
   "agents": {
     "title": "Agents",
-    "description": "Finished agent runs in the period, counted by finish time. Success rate is completed out of completed and failed runs; cancelled runs are excluded.",
+    "description": "Counted by finish time. Success rate = completed ÷ (completed + failed); cancelled excluded.",
     "total": "Agents",
     "total_hint": "Live custom agents; built-in system agents are excluded.",
     "runs": "Runs",
@@ -92,8 +99,8 @@
   },
   "tasks": {
     "title": "Task completion",
-    "description": "Tasks completed are counted by completion time and include tasks created earlier; the completion rate uses tasks created in the period.",
-    "created": "Tasks created",
+    "description": "Completed is counted by completion time; completion rate = created in period and done now ÷ created in period.",
+    "created": "Tasks created (all)",
     "created_hint": "Every task created in the period, including tasks agents created.",
     "completed": "Tasks completed",
     "completed_hint": "Tasks that entered a done status in the period, counted by completion time, including tasks created earlier.",
@@ -109,7 +116,7 @@
     "table": {
       "title": "Task completion detail",
       "workspace": "Workspace",
-      "created": "Created",
+      "created": "Created (all)",
       "done": "Done",
       "closed": "Cancelled / closed",
       "completed": "Completed in period",
@@ -118,7 +125,7 @@
   },
   "models": {
     "title": "Models and cost",
-    "description": "Tokens and estimated cost per model in the period. Provider-reported cost is used first; the rest is estimated from the model rate table.",
+    "description": "Provider-reported cost is used first; unpriced tokens are estimated from the model rate table.",
     "model_count": "Models used",
     "model_count_hint": "Provider and model pairs with usage in the period.",
     "tokens": "Tokens",
@@ -139,7 +146,9 @@
       "cache_write": "Cache write",
       "total": "Total tokens",
       "cost": "Estimated cost",
-      "share": "Token share"
+      "share": "Token share",
+      "count": "Models",
+      "tokens": "Tokens"
     },
     "providers": "Providers",
     "providers_hint": "Providers with usage in the period.",
@@ -169,5 +178,10 @@
       "additions": "Lines added",
       "deletions": "Lines deleted"
     }
+  },
+  "sections": {
+    "cards": "Summary cards",
+    "visuals": "Visualizations",
+    "details": "Detail table"
   }
 }
