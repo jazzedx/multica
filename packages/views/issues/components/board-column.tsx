@@ -110,6 +110,16 @@ const STATUS_TONE_HEADER_CLASS: Record<StatusHeadingTone, string> = {
   neutral: "",
 };
 
+// Drop-target wash: while a card hangs over a column, the body takes the same
+// status tint as the header so the landing state reads by color as well as by
+// name. Neutral and custom columns keep the plain accent wash.
+const STATUS_TONE_DROP_CLASS: Record<StatusHeadingTone, string> = {
+  warning: "bg-status-in-progress/10",
+  success: "bg-status-in-review/10",
+  destructive: "bg-status-blocked/10",
+  neutral: "bg-accent/60",
+};
+
 export interface BoardColumnGroup {
   id: string;
   title: string;
@@ -435,7 +445,7 @@ export const BoardColumn = memo(function BoardColumn({
             isOver && sortLabel
               ? "ring-2 ring-brand/25 bg-accent/15"
               : isOver
-                ? "bg-accent/60"
+                ? STATUS_TONE_DROP_CLASS[tone ?? "neutral"]
                 : ""
           }`}
         >
