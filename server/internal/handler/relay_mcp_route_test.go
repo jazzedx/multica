@@ -53,6 +53,9 @@ func testMCPRelayFallback(t *testing.T, primary, primaryHash, resource, bearer s
 	dbfx.Exec(t, "UPDATE workspace_relay SET session_id=NULL WHERE workspace_id=$1 AND id=$2", testWorkspaceID, primary)
 	dbfx.Exec(t, "UPDATE workspace_mcp_server SET relay_fallback_ids=ARRAY[$3::uuid] WHERE workspace_id=$1 AND id=$2", testWorkspaceID, resource, backup)
 	dbfx.Cleanup(t, "UPDATE workspace_mcp_server SET relay_fallback_ids='{}' WHERE workspace_id=$1 AND id=$2", testWorkspaceID, resource)
+	dbfx.Exec(t, "DELETE FROM workspace_relay_pool WHERE workspace_id=$1", testWorkspaceID)
+	dbfx.Exec(t, "INSERT INTO workspace_relay_pool (workspace_id, primary_relay_id, backup_relay_ids) VALUES ($1,$2,ARRAY[$3::uuid])", testWorkspaceID, primary, backup)
+	dbfx.Cleanup(t, "DELETE FROM workspace_relay_pool WHERE workspace_id=$1", testWorkspaceID)
 	store := testHandler.PoissonAccounts
 	dbfx.Cleanup(t, "DELETE FROM user_poisson_service_token WHERE user_id=$1", testUserID)
 	for station, token := range map[string]string{primary: "primary-token", backup: "backup-token"} {

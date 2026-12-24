@@ -250,12 +250,16 @@ func TestWorkspaceServerRelayLifecycle(t *testing.T) {
 		if _, err := box.OpenWithAAD(saved.cipher, forged.aad()); err == nil {
 			t.Fatal("backup missing from credential binding")
 		}
+		dbfx.Exec(t, "UPDATE workspace_relay SET session_id=$2,last_seen_at=now() WHERE id=$1", offline, uuid.NewString())
+		dbfx.Exec(t, "INSERT INTO workspace_relay_pool (workspace_id, primary_relay_id, backup_relay_ids) VALUES ($1,$2,ARRAY[$3::uuid]) ON CONFLICT (workspace_id) DO UPDATE SET primary_relay_id=EXCLUDED.primary_relay_id, backup_relay_ids=EXCLUDED.backup_relay_ids", testWorkspaceID, station, offline)
+		t.Cleanup(func() {
+			testPool.Exec(context.Background(), "DELETE FROM workspace_relay_pool WHERE workspace_id=$1", testWorkspaceID)
+		})
 		finish = answer("read", credential, 200, serverconn.File{Content: []byte("fixture")})
 		if _, err := h.runServer(ctx, saved, credential, serverconn.Operation{Operation: "read", Path: "/uptime"}); err != nil {
 			t.Fatal(err)
 		}
 		finish()
-		dbfx.Exec(t, "UPDATE workspace_relay SET session_id=$2,last_seen_at=now() WHERE id=$1", offline, uuid.NewString())
 		setRoute(station, []string{offline}, "", offline, 200)
 		refresh()
 		update([]string{}, "", 200)

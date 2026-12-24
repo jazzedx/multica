@@ -101,8 +101,8 @@ func (h *Handler) dispatchMCPRelay(ctx context.Context, server db.WorkspaceMcpSe
 	request.ContentLength = int64(len(call.payload))
 	route := relayRoute{
 		Workspace: server.WorkspaceID.String(), Kind: "mcp", Resource: server.ID.String(), Primary: primary,
-		UpdatedAt: server.UpdatedAt.Time, Fallbacks: server.RelayFallbackIds,
-		ReadOnly: call.readOnly(request.Adapter),
+		UpdatedAt: server.UpdatedAt.Time,
+		ReadOnly:  call.readOnly(request.Adapter),
 		Allowed: func(station string) bool {
 			return h.relayPersonalAllowed(station, request.Target, request.Adapter)
 		},
@@ -135,7 +135,7 @@ func (h *Handler) dispatchMCPRelay(ctx context.Context, server db.WorkspaceMcpSe
 		}
 		return h.RelaySessions.Dispatch(attempt, route.Workspace, station, req, io.NopCloser(bytes.NewReader(call.payload)))
 	}
-	if pinned || len(route.Fallbacks) == 0 {
+	if pinned {
 		return h.dispatchPinned(ctx, route, func() (*http.Response, error) {
 			return dispatchRelayMCP(ctx, call.method, func() (*http.Response, error) {
 				return send(ctx, primary)

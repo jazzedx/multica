@@ -378,9 +378,8 @@ func (h *Handler) dispatchGitRelay(ctx context.Context, conn db.VcsConnection, r
 	primary := conn.RelayID.String()
 	route := relayRoute{
 		Workspace: conn.WorkspaceID.String(), Kind: "vcs", Resource: conn.ID.String(), Primary: primary,
-		UpdatedAt: conn.UpdatedAt.Time, Fallbacks: conn.RelayFallbackIds,
-		UsePool:  usesRelay(connectionModeOrDefault(conn.ConnectionMode)),
-		ReadOnly: call.readOnly && call.stream == nil,
+		UpdatedAt: conn.UpdatedAt.Time,
+		ReadOnly:  call.readOnly && call.stream == nil,
 		Allowed: func(station string) bool {
 			switch request.Auth.Mode {
 			case "fixed":
@@ -453,7 +452,7 @@ func (h *Handler) serveRelayGit(w http.ResponseWriter, r *http.Request, conn db.
 		_ = http.NewResponseController(w).EnableFullDuplex()
 		// Small upload-pack negotiations are read-only. Keep pushes, large
 		// requests and requests without a declared length streaming.
-		if op == "fetch" && (len(conn.RelayFallbackIds) > 0 || connectionModeOrDefault(conn.ConnectionMode) == connectionModeAdaptive) && r.ContentLength >= 0 && r.ContentLength <= 64<<10 {
+		if op == "fetch" && usesRelay(connectionModeOrDefault(conn.ConnectionMode)) && r.ContentLength >= 0 && r.ContentLength <= 64<<10 {
 			call.payload, err = io.ReadAll(io.LimitReader(r.Body, r.ContentLength+1))
 			if err != nil || int64(len(call.payload)) != r.ContentLength {
 				writeError(w, http.StatusBadRequest, "invalid Git request body")

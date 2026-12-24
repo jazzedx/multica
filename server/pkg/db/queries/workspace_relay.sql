@@ -95,5 +95,34 @@ WHERE pool.workspace_id = sqlc.arg(workspace_id)::uuid
     AND station.session_id IS NOT NULL AND station.last_seen_at > now() - interval '90 seconds'
 ORDER BY (station.id = pool.primary_relay_id) DESC, array_position(pool.backup_relay_ids, station.id);
 
+-- name: ListEffectiveWorkspaceRelayPoolStations :many
+-- Every route resolves its stations from the workspace relay pool. A workspace
+-- without a saved pool row is a one-station pool: the station the resource is
+-- bound to is its primary and there are no backups. Revoking that bound
+-- station invalidates the route even when another pool station is online.
+WITH configured AS (
+    SELECT primary_relay_id, backup_relay_ids
+    FROM workspace_relay_pool
+    WHERE workspace_id = sqlc.arg(workspace_id)::uuid
+), bound AS (
+    SELECT 1
+    FROM workspace_relay
+    WHERE workspace_id = sqlc.arg(workspace_id)::uuid
+        AND id = sqlc.arg(bound_relay_id)::uuid
+        AND revoked_at IS NULL AND credential_hash IS NOT NULL
+), effective AS (
+    SELECT
+        COALESCE((SELECT primary_relay_id FROM configured), sqlc.arg(bound_relay_id)::uuid) AS primary_relay_id,
+        (SELECT backup_relay_ids FROM configured) AS backup_relay_ids
+)
+SELECT station.id::text AS id
+FROM effective
+JOIN workspace_relay station ON station.workspace_id = sqlc.arg(workspace_id)::uuid
+    AND EXISTS (SELECT 1 FROM bound)
+    AND (station.id = effective.primary_relay_id OR station.id = ANY(effective.backup_relay_ids))
+WHERE NOT station.paused AND station.revoked_at IS NULL AND station.credential_hash IS NOT NULL
+    AND station.session_id IS NOT NULL AND station.last_seen_at > now() - interval '90 seconds'
+ORDER BY (station.id = effective.primary_relay_id) DESC, array_position(effective.backup_relay_ids, station.id);
+
 -- name: DeleteWorkspaceRelayPool :exec
 DELETE FROM workspace_relay_pool WHERE workspace_id = $1;
