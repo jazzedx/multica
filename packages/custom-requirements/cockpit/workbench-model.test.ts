@@ -90,6 +90,32 @@ describe("workbench URLs and legacy redirects", () => {
     );
   });
 
+  it("passes evidence deep-link params through and drops empty or invalid values", () => {
+    expect(
+      workbenchUrl("acme", "research", {
+        project: "p1",
+        zone: "materials",
+        material: "MAT-001",
+        anchor: "p-09",
+        materialStatus: "failed",
+      }),
+    ).toBe(
+      "/acme/cockpit/research?project=p1&zone=materials&material=MAT-001&anchor=p-09&materialStatus=failed",
+    );
+    expect(
+      workbenchUrl("acme", "research", {
+        project: "p1",
+        zone: "materials",
+        material: "T-1",
+        anchor: "p-1",
+        materialStatus: "broken",
+      }),
+    ).toBe("/acme/cockpit/research?project=p1&zone=materials");
+    expect(
+      workbenchUrl("acme", "research", { project: "p1", material: " ", anchor: "", materialStatus: null }),
+    ).toBe("/acme/cockpit/research?project=p1");
+  });
+
   it("maps /cockpit default and view params to the canonical workbench", () => {
     expect(legacyCockpitRedirectTarget("acme", "cockpit")).toBe("/acme/cockpit/research");
     expect(legacyCockpitRedirectTarget("acme", "cockpit", "view=business")).toBe(

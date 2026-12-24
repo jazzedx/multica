@@ -448,6 +448,17 @@ function resetFixtures() {
         revision: args.baseRevision + 1,
       };
       mocks.docs.set(args.id, next);
+      const material = (mocks.catalog?.materials as Record<string, unknown>[] | undefined)?.find(
+        (item) => item.doc_id === args.id,
+      );
+      if (material && typeof next.content === "string") {
+        const body = next.content.split("## 可检索文本\n\n")[1]?.split(/\n\n## /)[0]?.trim() ?? "";
+        if (body) material.searchable_text = body;
+        const status = /^- 解析状态：(.*)$/m.exec(next.content)?.[1]?.trim();
+        if (status) material.parse_status = status;
+        const error = /^- 解析错误：(.*)$/m.exec(next.content)?.[1]?.trim();
+        if (error) material.parse_error = error;
+      }
       return { ...next };
     },
   );
@@ -740,7 +751,7 @@ describe("ResearchWorkbench three-column layout", () => {
 });
 
 describe("ResearchWorkbench material verification and intake", () => {
-  it("shows a focused material, edits its searchable body and uploads an attachment", async () => {
+  it("shows a focused material as read-only anchored paragraphs without edit or upload entries", async () => {
     renderWorkbench();
     await waitForCatalog();
     fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
@@ -748,48 +759,89 @@ describe("ResearchWorkbench material verification and intake", () => {
     const detail = screen.getByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
     expect(detail.textContent).toContain("客户希望支持导出。");
     expect(await within(detail).findByRole("link", { name: "访谈.pdf" })).toBeTruthy();
-
-    fireEvent.click(within(detail).getByRole("button", { name: RESEARCH_COPY.materialEditBody }));
-    fireEvent.change(within(detail).getByLabelText(RESEARCH_COPY.materialSearchableLabel), {
-      target: { value: "补录后的正文" },
-    });
-    fireEvent.click(within(detail).getByRole("button", { name: RESEARCH_COPY.materialSaveBody }));
-
-    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(1));
-    const savedBody = mocks.updateDoc.mock.calls[0]![0] as { id: string; content: string };
-    expect(savedBody.id).toBe("doc-mat-1");
-    expect(savedBody.content).toContain("补录后的正文");
-    expect(savedBody.content).toContain("## 附件");
-
-    const fileInput = within(detail).getByLabelText(RESEARCH_COPY.materialUpload);
-    fireEvent.change(fileInput, {
-      target: { files: [new File(["pixels"], "补充附件.png", { type: "image/png" })] },
-    });
-    await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(2));
-    const attachmentSave = mocks.updateDoc.mock.calls[1]![0] as { content: string };
-    expect(attachmentSave.content).toContain("- [补充附件.png](https://files/补充附件.png)");
+    // The original text is immutable: no edit-body and no attachment upload entry.
+    expect(within(detail).queryByRole("button", { name: RESEARCH_COPY.materialEditBody })).toBeNull();
+    expect(within(detail).queryByLabelText(RESEARCH_COPY.materialUpload)).toBeNull();
+    expect(detail.querySelector("[data-material-paragraphs] [data-anchor='p-01']")).toBeTruthy();
+    expect(within(detail).getByText(RESEARCH_COPY.evidence.readonlyNotice(1))).toBeTruthy();
+    // Metadata labels pair each value with its own label (type, source, time, parse state).
+    const metaItems = Array.from(detail.querySelectorAll("dl > div")).map((node) => [
+      node.querySelector("dt")?.textContent ?? "",
+      node.querySelector("dd")?.textContent ?? "",
+    ]);
+    expect(metaItems).toEqual(
+      expect.arrayContaining([
+        [RESEARCH_COPY.materialTypeLabel, "访谈纪要"],
+        [RESEARCH_COPY.materialSourceLabel, "客户现场"],
+        [RESEARCH_COPY.evidence.collectedAtLabel, "2026-12-01"],
+        [RESEARCH_COPY.evidence.parseStatusLabel, RESEARCH_COPY.evidence.parseStatuses.ready],
+      ]),
+    );
   });
 
-  it("rejects an oversized material attachment before calling the API", async () => {
+  it("offers supplement body on a failed material and freezes the written text", async () => {
+    const failed = catalogFixture({ knowledge: [] });
+    const material = (failed.materials as Record<string, unknown>[])[0]!;
+    material.parse_status = "解析失败";
+    material.parse_error = RESEARCH_COPY.evidence.failNoTextLayer;
+    material.searchable_text = "";
+    mocks.catalog = failed;
+    mocks.docs.set("doc-mat-1", {
+      id: "doc-mat-1",
+      title: "MAT-001 客户访谈",
+      revision: 1,
+      content:
+        "- 素材类型：访谈纪要\n- 来源：客户现场\n- 采集时间：2026-12-01\n- 关联需求：MULT-101\n- 处理状态：待处理\n- 解析状态：解析失败\n- 解析错误：无法读取文本层\n\n## 可检索文本\n\n",
+    });
     renderWorkbench();
     await waitForCatalog();
     fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
 
     const detail = screen.getByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
-    fireEvent.change(within(detail).getByLabelText(RESEARCH_COPY.materialUpload), {
-      target: { files: [fileWithSize("模板.pdf", 100 * 1024 * 1024 + 1)] },
+    expect(await within(detail).findByText(`${RESEARCH_COPY.evidence.failedPrefix}${RESEARCH_COPY.evidence.failNoTextLayer}`)).toBeTruthy();
+    fireEvent.click(within(detail).getByRole("button", { name: RESEARCH_COPY.evidence.supplementBody }));
+    fireEvent.change(within(detail).getByLabelText(RESEARCH_COPY.evidence.supplementBody), {
+      target: { value: "张明：盘点每月一次。" },
     });
-    expect(await within(detail).findByText(`${RESEARCH_COPY.materialUploadFailed}${RESEARCH_COPY.uploadFileTooLarge("模板.pdf")}`)).toBeTruthy();
-    expect(mocks.uploadFile).not.toHaveBeenCalled();
-    expect(mocks.updateDoc).not.toHaveBeenCalled();
+    fireEvent.click(within(detail).getByRole("button", { name: RESEARCH_COPY.evidence.supplementSave }));
+
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(1));
+    const saved = mocks.updateDoc.mock.calls[0]![0] as { content: string; message?: string };
+    expect(saved.content).toContain("## 可检索文本\n\n张明：盘点每月一次。");
+    expect(saved.content).toContain("- 解析状态：已解析");
+    expect(saved.content).toContain("- 解析方式：补录");
+    expect(saved.content).toContain("- 原文来源：补录");
   });
 
-  it("shows material detail and the text-fill action for an unextracted material without linked entries", async () => {
+  it("shows parse failure reason and offers retry parse", async () => {
+    const failed = catalogFixture({ knowledge: [] });
+    const material = (failed.materials as Record<string, unknown>[])[0]!;
+    material.parse_status = "解析失败";
+    material.parse_error = RESEARCH_COPY.evidence.failNoTextLayer;
+    mocks.catalog = failed;
+    mocks.docs.set("doc-mat-1", {
+      id: "doc-mat-1",
+      title: "MAT-001 客户访谈",
+      revision: 1,
+      content:
+        "- 素材类型：访谈纪要\n- 来源：客户现场\n- 采集时间：2026-12-01\n- 关联需求：MULT-101\n- 处理状态：待处理\n- 解析状态：解析失败\n- 解析错误：无法读取文本层\n\n## 可检索文本\n\n已有正文\n",
+    });
+    renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+
+    const detail = screen.getByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
+    fireEvent.click(await within(detail).findByRole("button", { name: RESEARCH_COPY.evidence.retryParse }));
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalled());
+    const last = mocks.updateDoc.mock.calls[mocks.updateDoc.mock.calls.length - 1]![0] as { content: string };
+    expect(last.content).toContain("- 解析状态：已解析");
+    expect(last.content).toContain("已有正文");
+  });
+
+  it("shows material detail and disables extraction for a material without extractable text", async () => {
     const empty = catalogFixture({ knowledge: [] });
     (empty.materials as Record<string, unknown>[])[0]!.status = "待处理";
-    (empty.materials as Record<string, unknown>[])[0]!.searchable_text =
-      "<!-- 补充人或智能体提炼的可检索文本（摘要、转写、表格文本等）；原始文件作为附件上传 -->";
+    (empty.materials as Record<string, unknown>[])[0]!.searchable_text = "";
     mocks.catalog = empty;
     renderWorkbench();
     await waitForCatalog();
@@ -797,7 +849,6 @@ describe("ResearchWorkbench material verification and intake", () => {
 
     const detail = await screen.findByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
     expect(detail.textContent).toContain(RESEARCH_COPY.materialBodyEmpty);
-    expect(within(detail).getByRole("button", { name: RESEARCH_COPY.materialEditBody })).toBeTruthy();
     expect(
       (within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }) as HTMLButtonElement).disabled,
     ).toBe(true);
@@ -865,131 +916,39 @@ describe("ResearchWorkbench material verification and intake", () => {
     expect(mocks.updateDoc).not.toHaveBeenCalled();
   });
 
-  it("uploads multiple selected attachments to the focused material in one doc update", async () => {
-    mocks.uploadFile.mockImplementation(async (file: File) => ({
-      id: `att-${file.name}`,
-      filename: file.name,
-      url: `https://files/${file.name}`,
-      markdown_url: `/api/attachments/att-${file.name}/download`,
-    }));
+  it("switches materials aggregation by material, topic and speaker and filters by parse status", async () => {
+    const catalog = catalogFixture({ knowledge: [] });
+    const base = (catalog.materials as Record<string, unknown>[])[0]!;
+    base.topics = ["库存"];
+    base.searchable_text = "张明：库存盘点每月一次。\n\n李华：盘点差异需复核。";
+    (catalog.materials as Record<string, unknown>[]).push({
+      ...base,
+      doc_id: "doc-mat-2",
+      material_id: "MAT-002",
+      name: "扫描件",
+      searchable_text: "",
+      topics: [],
+      parse_status: "解析失败",
+      parse_error: RESEARCH_COPY.evidence.failNoTextLayer,
+    });
+    mocks.catalog = catalog;
     renderWorkbench();
     await waitForCatalog();
-    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+    expect(document.querySelector('[data-aggregate="material"]')).toBeTruthy();
 
-    const detail = screen.getByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
-    await within(detail).findByRole("link", { name: "访谈.pdf" });
-    fireEvent.change(within(detail).getByLabelText(RESEARCH_COPY.materialUpload), {
-      target: {
-        files: [
-          new File(["a"], "补充附件.png", { type: "image/png" }),
-          new File(["b"], "复盘录音.m4a", { type: "audio/mp4" }),
-        ],
-      },
+    fireEvent.click(document.querySelector('[data-aggregate="topic"]') as HTMLElement);
+    await waitFor(() => expect(document.querySelector('[data-material-group="库存"]')).toBeTruthy());
+    expect(document.querySelector(`[data-material-group="${RESEARCH_COPY.evidence.untagged}"]`)).toBeTruthy();
+
+    fireEvent.click(document.querySelector('[data-aggregate="speaker"]') as HTMLElement);
+    await waitFor(() => expect(document.querySelector('[data-material-group="张明"]')).toBeTruthy());
+    expect(document.querySelector('[data-material-group="李华"]')).toBeTruthy();
+
+    fireEvent.change(document.querySelector("[data-material-status-filter]") as HTMLElement, {
+      target: { value: "failed" },
     });
-
-    await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(1));
-    const saved = mocks.updateDoc.mock.calls[0]![0] as { content: string; message?: string };
-    expect(saved.content).toContain("- [补充附件.png](/api/attachments/att-补充附件.png/download)");
-    expect(saved.content).toContain("- [复盘录音.m4a](/api/attachments/att-复盘录音.m4a/download)");
-    expect(saved.message).toBe("上传素材附件 补充附件.png、复盘录音.m4a");
-  });
-
-  it("reads an uploaded plain-text attachment into searchable text and triggers extraction", async () => {
-    mocks.uploadFile.mockImplementation(async (file: File) => ({
-      id: `att-${file.name}`,
-      filename: file.name,
-      url: `https://files/${file.name}`,
-      markdown_url: `/api/attachments/att-${file.name}/download`,
-    }));
-    renderWorkbench();
-    await waitForCatalog();
-    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
-
-    const detail = screen.getByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
-    await within(detail).findByRole("link", { name: "访谈.pdf" });
-    fireEvent.change(within(detail).getByLabelText(RESEARCH_COPY.materialUpload), {
-      target: {
-        files: [new File(["补充规则：门店每周一补货。"], "补货规则.md", { type: "text/markdown" })],
-      },
-    });
-
-    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(1));
-    const saved = mocks.updateDoc.mock.calls[0]![0] as { content: string; message?: string };
-    expect(saved.content).toContain("客户希望支持导出。\n\n补充规则：门店每周一补货。");
-    expect(saved.content).toContain("- [补货规则.md](/api/attachments/att-补货规则.md/download)");
-    expect(saved.message).toContain("读入正文");
-    await waitFor(() => expect(knowledgeDraftRequestBodies()).toHaveLength(1));
-    expect(knowledgeDraftRequestBodies()[0]).toEqual({ projectId: "p1", materialId: "MAT-001" });
-  });
-
-  it("extracts text from an uploaded Word attachment and triggers extraction", async () => {
-    mocks.uploadFile.mockImplementation(async (file: File) => ({
-      id: "att-docx",
-      filename: file.name,
-      url: `https://files/${file.name}`,
-      markdown_url: "/api/attachments/att-docx/download",
-    }));
-    mocks.attachmentTexts.set("att-docx", "液压支架设计计算引擎梳理正文");
-    renderWorkbench();
-    await waitForCatalog();
-    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
-
-    const detail = screen.getByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
-    await within(detail).findByRole("link", { name: "访谈.pdf" });
-    fireEvent.change(within(detail).getByLabelText(RESEARCH_COPY.materialUpload), {
-      target: {
-        files: [
-          new File(["binary"], "液压支架设计计算引擎梳理.docx", {
-            type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-          }),
-        ],
-      },
-    });
-
-    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(1));
-    const saved = mocks.updateDoc.mock.calls[0]![0] as { content: string; message?: string };
-    expect(saved.content).toContain("客户希望支持导出。\n\n液压支架设计计算引擎梳理正文");
-    expect(saved.content).toContain("- [液压支架设计计算引擎梳理.docx](/api/attachments/att-docx/download)");
-    expect(saved.message).toContain("读入正文");
-    expect(mocks.request).toHaveBeenCalledWith(
-      "/api/attachments/att-docx/text",
-      expect.objectContaining({
-        headers: { "X-Workspace-Slug": "", "X-Workspace-ID": "ws-1" },
-      }),
-    );
-    await waitFor(() => expect(knowledgeDraftRequestBodies()).toHaveLength(1));
-    expect(knowledgeDraftRequestBodies()[0]).toEqual({ projectId: "p1", materialId: "MAT-001" });
-  });
-
-  it("auto-parses a stored Word attachment when opening a material without searchable text", async () => {
-    const empty = catalogFixture({ knowledge: [] });
-    const material = (empty.materials as Record<string, unknown>[])[0]!;
-    material.status = "待处理";
-    material.searchable_text = "";
-    mocks.catalog = empty;
-    mocks.docs.set("doc-mat-1", {
-      id: "doc-mat-1",
-      title: "MAT-001 客户访谈",
-      revision: 1,
-      content:
-        "- 素材类型：访谈纪要\n- 来源：客户现场\n- 采集时间：2026-12-01\n- 关联需求：MULT-101\n- 处理状态：待处理\n\n## 可检索文本\n\n## 附件\n\n- [液压支架定义.docx](/api/attachments/33333333-3333-3333-3333-333333333333/download)\n",
-    });
-    mocks.attachmentTexts.set("33333333-3333-3333-3333-333333333333", "液压支架定义正文");
-    renderWorkbench();
-    await waitForCatalog();
-    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
-
-    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(1));
-    const saved = mocks.updateDoc.mock.calls[0]![0] as { content: string; message?: string };
-    expect(saved.content).toContain("## 可检索文本\n\n液压支架定义正文");
-    expect(saved.message).toContain("自动解析附件正文");
-    expect(mocks.request).toHaveBeenCalledWith(
-      "/api/attachments/33333333-3333-3333-3333-333333333333/text",
-      expect.objectContaining({
-        headers: { "X-Workspace-Slug": "", "X-Workspace-ID": "ws-1" },
-      }),
-    );
+    await waitFor(() => expect(document.querySelector('[data-material="MAT-002"]')).toBeTruthy());
+    expect(document.querySelector('[data-material="MAT-001"]')).toBeNull();
   });
 
 });
@@ -1373,7 +1332,7 @@ describe("ResearchWorkbench material intake (drop box)", () => {
     fireEvent.click(within(dropBox).getByRole("button", { name: RESEARCH_COPY.dropSend }));
 
     await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
-    const created = mocks.createDoc.mock.calls[0]![0] as { title: string; folderId: string; content: string };
+    const created = mocks.docs.get("doc-created") as { title: string; folderId?: string | null; content: string };
     expect(created.title).toBe("MAT-002 门店每周一补货");
     expect(created.folderId).toBe("f-materials");
     expect(created.content).toContain("- 素材类型：访谈纪要");
@@ -1437,7 +1396,7 @@ describe("ResearchWorkbench material intake (drop box)", () => {
     fireEvent.click(within(dropBox).getByRole("button", { name: RESEARCH_COPY.dropSend }));
 
     await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
-    const created = mocks.createDoc.mock.calls[0]![0] as { content: string };
+    const created = mocks.docs.get("doc-created") as { title: string; folderId?: string | null; content: string };
     expect(created.content).toContain("## 可检索文本\n\n# 操作手册\n\n门店每周一补货。");
     expect(created.content).toContain("- [新人上手操作手册.md](/api/attachments/att-新人上手操作手册.md/download)");
     await waitFor(() => {
@@ -1474,7 +1433,7 @@ describe("ResearchWorkbench material intake (drop box)", () => {
     fireEvent.click(within(dropBox).getByRole("button", { name: RESEARCH_COPY.dropSend }));
 
     await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
-    const created = mocks.createDoc.mock.calls[0]![0] as { content: string };
+    const created = mocks.docs.get("doc-created") as { title: string; folderId?: string | null; content: string };
     expect(created.content).toContain("## 可检索文本\n\n液压支架设计计算引擎梳理正文");
     expect(created.content).toContain("- [液压支架设计计算引擎梳理.docx](/api/attachments/att-docx/download)");
     await waitFor(() => {
@@ -1534,7 +1493,7 @@ describe("ResearchWorkbench material intake (drop box)", () => {
 
     await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
     expect(mocks.uploadFile).toHaveBeenCalledTimes(1);
-    const created = mocks.createDoc.mock.calls[0]![0] as { title: string; content: string };
+    const created = mocks.docs.get("doc-created") as { title: string; folderId?: string | null; content: string };
     expect(created.title).toBe("MAT-002 白板");
     expect(created.content).toContain("- [白板.png](https://files/白板.png)");
     expect(created.content).not.toContain("访谈一.pdf");
@@ -1690,7 +1649,7 @@ describe("ResearchWorkbench delivery panel readability", () => {
     fireEvent.click(within(dropBox).getByRole("button", { name: RESEARCH_COPY.dropSend }));
 
     await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
-    const created = mocks.createDoc.mock.calls[0]![0] as { title: string; content: string };
+    const created = mocks.docs.get("doc-created") as { title: string; folderId?: string | null; content: string };
     expect(created.title).toBe("MAT-002 客户访谈记录");
     expect(created.content).toContain("- [访谈一.pdf](https://files/访谈一.pdf)");
   });
@@ -2192,7 +2151,7 @@ describe("ResearchWorkbench empty-state deliver convergence", () => {
 
     await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(1));
-    const created = mocks.createDoc.mock.calls[0]![0] as { content: string };
+    const created = mocks.docs.get("doc-created") as { title: string; folderId?: string | null; content: string };
     expect(created.content).toContain("## 可检索文本\n\n门店每周一补货。");
     expect(created.content).toContain("- [补充附件.png](https://files/补充附件.png)");
   });
@@ -3384,12 +3343,19 @@ describe("ResearchWorkbench assistant structured answers", () => {
     expect(materialCitation.textContent).toContain("客户访谈");
 
     fireEvent.click(materialCitation);
-    const drawer = await screen.findByRole("dialog", { name: RESEARCH_COPY.evidenceDrawerTitle });
-    expect(drawer.querySelector('[data-evidence-material="MAT-001"]')).toBeTruthy();
-    const highlight = drawer.querySelector("[data-evidence-highlight]") as HTMLElement;
-    expect(highlight.textContent).toBe("客户希望支持导出。");
-    fireEvent.click(within(drawer).getByRole("button", { name: RESEARCH_COPY.evidenceDrawerBack }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: RESEARCH_COPY.evidenceDrawerTitle })).toBeNull());
+    // A material citation jumps to the anchored paragraph in the materials zone
+    // instead of opening the drawer, so the deep link is shareable.
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(
+      "/acme/cockpit/research?project=p1&req=MULT-101&zone=materials&material=MAT-001&anchor=p-01",
+    ));
+    expect(screen.queryByRole("dialog", { name: RESEARCH_COPY.evidenceDrawerTitle })).toBeNull();
+    const anchored = await waitFor(() => {
+      const node = document.querySelector("[data-anchor-highlight]") as HTMLElement | null;
+      if (!node) throw new Error("anchor not highlighted");
+      return node;
+    });
+    expect(anchored.getAttribute("data-anchor")).toBe("p-01");
+    expect(anchored.textContent).toContain("客户希望支持导出。");
 
     const citationAgain = panel.querySelector('[data-citation-id="BR-001"]') as HTMLElement;
     fireEvent.click(citationAgain);
@@ -3398,6 +3364,63 @@ describe("ResearchWorkbench assistant structured answers", () => {
     expect(entryDrawer.querySelector("[data-evidence-entry-content]")?.textContent).toContain("7 天内可退款");
     expect(entryDrawer.querySelectorAll("[data-evidence-highlighted]")).toHaveLength(0);
     expect(within(entryDrawer).getByText(RESEARCH_COPY.evidenceDrawerOpenedNote)).toBeTruthy();
+  });
+
+  it("renders a reference card in the evidence drawer and jumps to the anchored paragraph", async () => {
+    const fixture = catalogFixture();
+    (fixture.knowledge as Array<{ key: string; entries: unknown[] }>)
+      .find((category) => category.key === "business_rule")!
+      .entries.push({
+        id: "BR-002",
+        title: "导出规则",
+        content: "客户希望支持导出。",
+        source: "MAT-001",
+        related_requirements: ["MULT-101"],
+        status: "已确认",
+        source_material_ids: ["MAT-001"],
+        line: 4,
+        issues: [],
+      });
+    mocks.catalog = fixture;
+    mocks.assistantReply = {
+      available: true,
+      reply: "客户希望支持导出（BR-002）。",
+      grounded: true,
+      citations: [{ type: "knowledge", id: "BR-002", title: "导出规则" }],
+      suggestedQuestions: [],
+    };
+    renderWorkbench();
+    await waitForCatalog();
+    const panel = openPanel();
+    ask(panel, "导出规则是什么？");
+
+    const citation = (await waitFor(() => {
+      const node = document.querySelector('[data-citation-id="BR-002"]') as HTMLElement | null;
+      if (!node) throw new Error("citation not rendered");
+      return node;
+    })) as HTMLElement;
+    fireEvent.click(citation);
+
+    const drawer = await screen.findByRole("dialog", { name: RESEARCH_COPY.evidenceDrawerTitle });
+    const card = drawer.querySelector("[data-evidence-ref='MAT-001#p-01']") as HTMLElement;
+    expect(card).toBeTruthy();
+    expect(card.textContent).toContain(`${RESEARCH_COPY.evidence.sourceLabel}：客户现场`);
+    expect(card.textContent).toContain(`${RESEARCH_COPY.evidence.collectedAtLabel}：2026-12-01`);
+    expect(card.textContent).toContain(RESEARCH_COPY.evidence.positionLabel);
+
+    fireEvent.click(card);
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(
+      "/acme/cockpit/research?project=p1&req=MULT-101&zone=materials&material=MAT-001&anchor=p-01",
+    ));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: RESEARCH_COPY.evidenceDrawerTitle })).toBeNull(),
+    );
+    const anchored = await waitFor(() => {
+      const node = document.querySelector("[data-anchor-highlight][data-anchor='p-01']") as HTMLElement | null;
+      if (!node) throw new Error("anchor not highlighted");
+      return node;
+    });
+    expect(anchored.textContent).toContain("客户希望支持导出。");
   });
 
   it("shows the ungrounded notice and converts a suggested question into a pending OQ", async () => {
@@ -3965,7 +3988,7 @@ describe("ResearchWorkbench topbar delivery, extraction badges and material mult
 
     await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(1));
-    const created = mocks.createDoc.mock.calls[0]![0] as { title: string; content: string };
+    const created = mocks.docs.get("doc-created") as { title: string; folderId?: string | null; content: string };
     expect(created.title).toBe("MAT-002 访谈一");
     expect(created.content).toContain("## 可检索文本\n\n门店每周一补货。");
     expect(created.content).toContain("- [补充附件.png](https://files/补充附件.png)");
@@ -4722,7 +4745,7 @@ describe("ResearchWorkbench material tree and composer intake (MULT-126)", () =>
     fireEvent.click(within(dropBox).getByRole("button", { name: RESEARCH_COPY.dropSend }));
 
     await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
-    const created = mocks.createDoc.mock.calls[0]![0] as { title: string; content: string };
+    const created = mocks.docs.get("doc-created") as { title: string; folderId?: string | null; content: string };
     expect(created.title).toBe("MAT-002 门店每周一补货");
     expect(created.content).toContain("## 可检索文本\n\n门店每周一补货。");
     await waitFor(() => expect(knowledgeDraftRequestBodies()).toHaveLength(1));
@@ -5171,7 +5194,7 @@ describe("ResearchWorkbench material naming and rename (MULT-141)", () => {
     fireEvent.click(within(dropBox).getByRole("button", { name: RESEARCH_COPY.dropSend }));
 
     await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
-    const created = mocks.createDoc.mock.calls[0]![0] as { title: string; content: string };
+    const created = mocks.docs.get("doc-created") as { title: string; folderId?: string | null; content: string };
     expect(created.title).toBe("MAT-002 门店补货规则");
     expect(created.content).toContain("## 可检索文本\n\n门店每周一补货。");
     await waitFor(() =>
@@ -5886,30 +5909,32 @@ describe("ResearchWorkbench PDF and original-attachment extraction", () => {
     });
   }
 
-  it("reads a PDF text layer into the material body automatically when opening it", async () => {
+  it("resumes an interrupted parse and reads the PDF text layer into the material body", async () => {
     const fixture = catalogFixture({ knowledge: [] });
     const material = (fixture.materials as Record<string, unknown>[])[0]!;
     material.status = "待处理";
     material.searchable_text = "";
     material.attachments = [{ name: "访谈.pdf", url: PDF_URL }];
+    material.parse_status = "解析中";
+    material.parse_progress = 50;
     mocks.catalog = fixture;
     mocks.docs.set("doc-mat-1", {
       id: "doc-mat-1",
       title: "MAT-001 客户访谈",
       revision: 1,
       content:
-        "- 素材类型：PDF\n- 来源：客户现场\n- 采集时间：2026-12-01\n- 关联需求：MULT-101\n- 处理状态：待处理\n\n## 可检索文本\n\n## 附件\n\n- [访谈.pdf](" + PDF_URL + ")\n",
+        "- 素材类型：PDF\n- 来源：客户现场\n- 采集时间：2026-12-01\n- 关联需求：MULT-101\n- 处理状态：待处理\n- 解析状态：解析中\n- 解析进度：50\n\n## 可检索文本\n\n## 附件\n\n- [访谈.pdf](" + PDF_URL + ")\n",
     });
     mocks.attachmentTexts.set(PDF_ATTACHMENT_ID, "PDF 访谈正文：签收后 7 天内可退款。");
 
     renderWorkbench();
     await waitForCatalog();
-    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
 
-    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(1));
-    const saved = mocks.updateDoc.mock.calls[0]![0] as { content: string; message?: string };
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalled());
+    const saved = mocks.updateDoc.mock.calls[mocks.updateDoc.mock.calls.length - 1]![0] as { content: string; message?: string };
     expect(saved.content).toContain("PDF 访谈正文：签收后 7 天内可退款。");
-    expect(saved.message).toContain("自动解析附件正文 访谈.pdf");
+    expect(saved.content).toContain("- 解析状态：已解析");
+    expect(saved.message).toContain("解析状态：已解析");
     expect(mocks.request).toHaveBeenCalledWith(
       `/api/attachments/${PDF_ATTACHMENT_ID}/text`,
       expect.objectContaining({
@@ -5943,7 +5968,7 @@ describe("ResearchWorkbench PDF and original-attachment extraction", () => {
     fireEvent.click(within(dropBox).getByRole("button", { name: RESEARCH_COPY.dropSend }));
 
     await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
-    const created = mocks.createDoc.mock.calls[0]![0] as { content: string };
+    const created = mocks.docs.get("doc-created") as { title: string; folderId?: string | null; content: string };
     expect(created.content).toContain("## 可检索文本\n\n液压支架 PDF 正文。");
     expect(created.content).toContain(`- [液压支架说明.pdf](/api/attachments/${uploadID}/download)`);
     await waitFor(() => expect(knowledgeDraftRequestBodies()).toHaveLength(1));
