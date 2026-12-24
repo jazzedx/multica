@@ -594,8 +594,11 @@ export function analysisSplitComment(
     `- 受影响质量属性：${attributes.length > 0 ? attributes.join("、") : "功能性"}`,
     "- L1 子项：",
   ];
-  for (const child of payload) {
+  for (let index = 0; index < payload.length; index += 1) {
+    const child = payload[index]!;
+    const feature = (input.children[index]?.feature ?? "").trim();
     const details: string[] = [];
+    if (feature) details.push(`分组：${feature}`);
     if (child.scope) details.push(`范围：${child.scope}`);
     if (child.affectedQualityAttributes.length > 0) {
       details.push(`受影响质量属性：${child.affectedQualityAttributes.join("、")}`);
@@ -657,6 +660,7 @@ function parseDraftChild(raw: unknown): SplitDraftChild | null {
   const item = raw as Record<string, unknown>;
   const title = typeof item.title === "string" ? item.title.trim() : "";
   if (!title) return null;
+  const feature = typeof item.feature === "string" ? item.feature.trim() : "";
   const scope = typeof item.scope === "string" ? item.scope : "";
   const exclusions = stringList(item.exclusions);
   const affectedQualityAttributes = stringList(item.affectedQualityAttributes);
@@ -671,9 +675,122 @@ function parseDraftChild(raw: unknown): SplitDraftChild | null {
     sources,
     independentAcceptance: item.independentAcceptance === true,
     independentDelivery: item.independentDelivery === true,
+    ...(feature ? { feature } : {}),
     ...(investNote ? { investNote } : {}),
     ...(technicalLayer ? { technicalLayer } : {}),
   };
+}
+
+const CONFIRMED_DETAIL_KEYS = ["分组", "范围", "受影响质量属性", "来源", "技术分层", "Invest"] as const;
+const CONFIRMED_DETAIL_KEY = new RegExp(
+  `^(?:${CONFIRMED_DETAIL_KEYS.join("|")})：`,
+);
+const CONFIRMED_DETAIL_SPLIT = new RegExp(
+  `；(?=(?:${CONFIRMED_DETAIL_KEYS.join("|")})：)`,
+);
+
+/**
+ * Splits one rendered `- title（key：value；…）` line into its title and detail
+ * segments. The detail block starts at the first full-width parenthesis that is
+ * followed by a known key prefix, and segments only break on `；` that precedes
+ * another known key — so nested full-width parentheses and full-width
+ * semicolons inside a value (e.g. a scope like `导出列表（含筛选）；仅当前项目`)
+ * stay intact.
+ */
+function splitConfirmedSplitItem(item: string): { title: string; details: string[] } {
+  let detailStart = -1;
+  for (let index = 0; index < item.length; index += 1) {
+    if (item[index] !== "（") continue;
+    if (CONFIRMED_DETAIL_KEY.test(item.slice(index + 1))) {
+      detailStart = index;
+      break;
+    }
+  }
+  if (detailStart < 0) return { title: item, details: [] };
+  const title = item.slice(0, detailStart).trim();
+  let body = item.slice(detailStart + 1);
+  if (body.endsWith("）")) body = body.slice(0, -1);
+  const details = body.split(CONFIRMED_DETAIL_SPLIT);
+  return { title, details };
+}
+
+function splitListValues(value: string): string[] {
+  return value
+    .split(/[、,，]/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Recovers the L1 children from a confirmed `analysis:split` record rendered by
+ * `analysisSplitComment`, used when a timeline only carries the confirmation
+ * record and no `analysis:split-draft` snapshot.
+ */
+function parseConfirmedSplitComment(content: string): {
+  scope: string[];
+  exclusions: string[];
+  children: SplitDraftChild[];
+} | null {
+  const lines = content.replace(/\r\n?/g, "\n").split("\n");
+  const children: SplitDraftChild[] = [];
+  let scope: string[] = [];
+  let exclusions: string[] = [];
+  let inChildren = false;
+  for (const rawLine of lines) {
+    const line = rawLine.replace(/\s+$/, "");
+    if (inChildren) {
+      const match = /^\s{2,}-\s+(.+)$/.exec(line);
+      if (!match) {
+        if (line.trim() && !/^\s/.test(line)) inChildren = false;
+        else continue;
+      } else {
+        const item = (match[1] ?? "").trim();
+        if (!item) continue;
+        const { title, details } = splitConfirmedSplitItem(item);
+        if (!title) continue;
+        const child: SplitDraftChild = {
+          title,
+          scope: "",
+          exclusions: [],
+          affectedQualityAttributes: [],
+          sources: [],
+          independentAcceptance: false,
+          independentDelivery: false,
+        };
+        for (const part of details) {
+          const piece = part.trim();
+          if (piece.startsWith("分组：")) {
+            const feature = piece.slice("分组：".length).trim();
+            if (feature) child.feature = feature;
+          } else if (piece.startsWith("范围：")) {
+            child.scope = piece.slice("范围：".length).trim();
+          } else if (piece.startsWith("受影响质量属性：")) {
+            child.affectedQualityAttributes = splitListValues(
+              piece.slice("受影响质量属性：".length),
+            );
+          } else if (piece.startsWith("来源：")) {
+            child.sources = splitListValues(piece.slice("来源：".length));
+          }
+        }
+        children.push(child);
+        continue;
+      }
+    }
+    const trimmed = line.trim();
+    if (trimmed === "- L1 子项：") {
+      inChildren = true;
+      continue;
+    }
+    if (trimmed.startsWith("- 范围：")) {
+      const value = trimmed.slice("- 范围：".length).trim();
+      scope = value && value !== "待补充" ? splitListValues(value) : [];
+    } else if (trimmed.startsWith("- 排除项：")) {
+      const value = trimmed.slice("- 排除项：".length).trim();
+      exclusions = value && value !== "无" ? splitListValues(value) : [];
+    }
+  }
+  if (children.length === 0) return null;
+  return { scope, exclusions, children };
 }
 
 /** Parses the latest valid split draft/confirmed snapshot for one requirement. */
@@ -685,45 +802,55 @@ export function parseLatestAnalysisSplitDraft(
   let latest: AnalysisSplitDraftSnapshot | null = null;
   for (const comment of orderedComments(comments)) {
     const content = (comment.content ?? "").replace(/\r\n?/g, "\n");
-    const match = SPLIT_DRAFT_MARKER.exec(content);
-    if (!match) continue;
-    const attributes = attributesOf(match[1] ?? "");
-    if ((attributes.requirement ?? "").toUpperCase() !== wanted) continue;
-    const state = (attributes.state ?? "").toLowerCase();
-    if (state !== "draft" && state !== "confirmed") continue;
-    const lines = content.split("\n");
-    const markerIndex = lines.findIndex((line) => SPLIT_DRAFT_MARKER.test(line));
-    if (markerIndex < 0) continue;
-    let jsonLine = lines[markerIndex]!.replace(SPLIT_DRAFT_MARKER, "").trim();
-    if (!jsonLine) {
-      for (const next of lines.slice(markerIndex + 1)) {
-        const trimmed = next.trim();
-        if (trimmed) {
-          jsonLine = trimmed;
-          break;
+    const confirmedMarker = SPLIT_MARKER.exec(content);
+    if (!confirmedMarker) {
+      const match = SPLIT_DRAFT_MARKER.exec(content);
+      if (!match) continue;
+      const attributes = attributesOf(match[1] ?? "");
+      if ((attributes.requirement ?? "").toUpperCase() !== wanted) continue;
+      const state = (attributes.state ?? "").toLowerCase();
+      if (state !== "draft" && state !== "confirmed") continue;
+      const lines = content.split("\n");
+      const markerIndex = lines.findIndex((line) => SPLIT_DRAFT_MARKER.test(line));
+      if (markerIndex < 0) continue;
+      let jsonLine = lines[markerIndex]!.replace(SPLIT_DRAFT_MARKER, "").trim();
+      if (!jsonLine) {
+        for (const next of lines.slice(markerIndex + 1)) {
+          const trimmed = next.trim();
+          if (trimmed) {
+            jsonLine = trimmed;
+            break;
+          }
         }
       }
-    }
-    if (!jsonLine) continue;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(jsonLine);
-    } catch {
+      if (!jsonLine) continue;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(jsonLine);
+      } catch {
+        continue;
+      }
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
+      const record = parsed as Record<string, unknown>;
+      if (!Array.isArray(record.children)) continue;
+      const children = record.children
+        .map(parseDraftChild)
+        .filter((child): child is SplitDraftChild => child !== null);
+      if (children.length !== record.children.length) continue;
+      latest = {
+        state,
+        scope: stringList(record.scope),
+        exclusions: stringList(record.exclusions),
+        children,
+      };
       continue;
     }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
-    const record = parsed as Record<string, unknown>;
-    if (!Array.isArray(record.children)) continue;
-    const children = record.children
-      .map(parseDraftChild)
-      .filter((child): child is SplitDraftChild => child !== null);
-    if (children.length !== record.children.length) continue;
-    latest = {
-      state,
-      scope: stringList(record.scope),
-      exclusions: stringList(record.exclusions),
-      children,
-    };
+    const attributes = attributesOf(confirmedMarker[1] ?? "");
+    if ((attributes.requirement ?? "").toUpperCase() !== wanted) continue;
+    if ((attributes.confirmed ?? "").toLowerCase() !== "true") continue;
+    const recovered = parseConfirmedSplitComment(content);
+    if (!recovered) continue;
+    latest = { state: "confirmed", ...recovered };
   }
   return latest;
 }

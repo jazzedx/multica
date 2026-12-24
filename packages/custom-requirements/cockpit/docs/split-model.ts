@@ -43,11 +43,15 @@ export interface G2SplitSignoff {
 export interface SplitSuggestion extends SplitChild {
   sources?: readonly string[];
   investNote?: string;
+  /** Optional Feature label the split artifact groups stories under. */
+  feature?: string;
 }
 
 export interface SplitDraftChild {
   title: string;
   scope: string;
+  /** Optional Feature label the split artifact groups the child under. */
+  feature?: string;
   exclusions: string[];
   affectedQualityAttributes: string[];
   sources: string[];
@@ -116,6 +120,12 @@ export function parseSplitSuggestions(raw: unknown): SplitSuggestion[] {
     const technicalLayer =
       typeof item.technicalLayer === "string" ? item.technicalLayer.trim() : "";
     const investNote = typeof item.investNote === "string" ? item.investNote.trim() : "";
+    const featureRaw =
+      typeof item.feature === "string"
+        ? item.feature.trim()
+        : typeof item.featureTitle === "string"
+          ? item.featureTitle.trim()
+          : "";
     suggestions.push({
       title,
       level: level || "L1",
@@ -127,6 +137,7 @@ export function parseSplitSuggestions(raw: unknown): SplitSuggestion[] {
       ...(technicalLayer ? { technicalLayer } : {}),
       sources: stringArray(item.sources),
       ...(investNote ? { investNote } : {}),
+      ...(featureRaw ? { feature: featureRaw } : {}),
     });
   }
   return suggestions;

@@ -23,6 +23,7 @@ import {
   type DocsScenarioId,
 } from "./scenario-model";
 import { useScenarioChat } from "./scenario-chat";
+import type { AnalysisAssistantSuggestion } from "./analysis-model";
 import {
   SCENARIO_COPY,
   ScenarioMenu,
@@ -70,6 +71,15 @@ export interface DocsChatShellProps {
   materials: readonly DocsChatMaterial[];
   /** Located artifact (search / index target) rendered in the artifact area. */
   artifactContent?: ReactNode;
+  /**
+   * Scenario-specific artifact (e.g. the split suggestion panel of 「需求拆分建议」).
+   * Returns null to fall back to `artifactContent`.
+   */
+  renderScenarioArtifact?: (input: {
+    scenarioId: DocsScenarioId;
+    suggestions: AnalysisAssistantSuggestion | null;
+    requirementIssueId: string | null;
+  }) => ReactNode;
   onSelectRequirement: (requirementId: string) => void;
   onOpenHistory: () => void;
   onOpenKnowledge: () => void;
@@ -125,6 +135,7 @@ export function DocsChatShell({
   workshopRows,
   materials,
   artifactContent,
+  renderScenarioArtifact,
   onSelectRequirement,
   onOpenHistory,
   onOpenKnowledge,
@@ -157,6 +168,7 @@ export function DocsChatShell({
     [wsId, project.id, requirementId],
   );
   const scenario = findDocsScenario(scenarioId);
+
   const scenarioAgent = useScenarioAgent({
     wsId,
     projectId: project.id,
@@ -179,6 +191,20 @@ export function DocsChatShell({
     agentAvailable: scenarioAgent.choice.available,
     references,
   });
+
+  const scenarioArtifact =
+    renderScenarioArtifact && scenarioId === "split"
+      ? renderScenarioArtifact({
+          scenarioId,
+          suggestions:
+            scenarioChat.suggestions &&
+            (scenarioChat.suggestions.requirementIssueId ?? null) === (requirementIssueId ?? null)
+              ? scenarioChat.suggestions.suggestions
+              : null,
+          requirementIssueId: requirementIssueId ?? null,
+        })
+      : null;
+  const activeArtifactContent = scenarioArtifact ?? artifactContent;
 
   // An open shared chat session keeps the agent it was created with; show that
   // agent in the header instead of the scenario's next-chat preference.
@@ -819,7 +845,7 @@ export function DocsChatShell({
         <div className="flex h-12 shrink-0 items-center border-b border-border px-4">
           <p className="text-body font-medium">{DOCS_COPY.shell.artifactPanelTitle}</p>
         </div>
-        <ArtifactBody content={artifactContent} />
+        <ArtifactBody content={activeArtifactContent} />
       </aside>
 
       {artifactDrawerOpen ? (
@@ -849,7 +875,7 @@ export function DocsChatShell({
                 {DOCS_COPY.shell.artifactClose}
               </Button>
             </div>
-            <ArtifactBody content={artifactContent} />
+            <ArtifactBody content={activeArtifactContent} />
           </aside>
         </>
       ) : null}
