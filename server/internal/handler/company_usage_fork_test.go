@@ -674,12 +674,17 @@ func TestCompanyMemberActivity_AgentTaskModelCodeQueries(t *testing.T) {
 	// and one older commit.
 	f.adminFx.Exec(t, `UPDATE workspace SET repos = $1::jsonb WHERE id = $2`,
 		`[{"url":"git@example.test:team/a.git"},{"url":"git@example.test:team/b.git"}]`, f.adminID)
+	// The cached rows omit their diff stats, as they do for many older
+	// commits; the per-commit stats table supplies them.
 	history := fmt.Sprintf(
-		`{"Rows":[{"sha":"c1","author":"Company member","additions":100,"deletions":20,"committed_at":%q},{"sha":"c2","additions":10,"deletions":2,"committed_at":%q}]}`,
+		`{"Rows":[{"sha":"c1","author":"Company member","committed_at":%q},{"sha":"c2","additions":10,"deletions":2,"committed_at":%q}]}`,
 		recentAt.UTC().Format(time.RFC3339), oldAt.UTC().Format(time.RFC3339),
 	)
-	duplicate := fmt.Sprintf(`{"Rows":[{"sha":"c1","author":"Company member","additions":100,"deletions":20,"committed_at":%q}]}`,
+	duplicate := fmt.Sprintf(`{"Rows":[{"sha":"c1","author":"Company member","committed_at":%q}]}`,
 		recentAt.UTC().Format(time.RFC3339))
+	f.adminFx.Exec(t, `INSERT INTO repository_commit_stats (repository_id, sha, additions, deletions)
+		VALUES ('company-stats-repo', 'c1', 100, 20)
+		ON CONFLICT (repository_id, sha) DO UPDATE SET additions = EXCLUDED.additions, deletions = EXCLUDED.deletions`)
 	f.adminFx.InsertNoID(t, "repository_activity_history", testutil.Cols{
 		"workspace_id": f.adminID, "repository_id": "company-stats-repo", "user_id": f.owner,
 		"history": testutil.Raw(`'` + history + `'::jsonb`),

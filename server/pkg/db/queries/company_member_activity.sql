@@ -229,16 +229,19 @@ WHERE w.id = ANY(@workspace_ids::uuid[]);
 -- Committed lines per workspace from the cached repository history. Each
 -- commit is stored once per member's history copy, so the rows are deduped
 -- on (workspace, repository, sha); a commit counts on its committed_at day.
+-- Cached rows often omit diff stats; the per-commit stats table fills them.
 WITH commits AS (
     SELECT DISTINCT ON (h.workspace_id, h.repository_id, r->>'sha')
            h.workspace_id,
-           COALESCE((r->>'additions')::bigint, 0) AS additions,
-           COALESCE((r->>'deletions')::bigint, 0) AS deletions,
+           COALESCE((r->>'additions')::bigint, s.additions, 0) AS additions,
+           COALESCE((r->>'deletions')::bigint, s.deletions, 0) AS deletions,
            NULLIF(r->>'committed_at', '')::timestamptz AS committed_at
     FROM repository_activity_history h
     CROSS JOIN LATERAL jsonb_array_elements(
         CASE WHEN jsonb_typeof(h.history->'Rows') = 'array' THEN h.history->'Rows' ELSE '[]'::jsonb END
     ) AS r
+    LEFT JOIN repository_commit_stats s
+      ON s.repository_id = h.repository_id AND s.sha = r->>'sha'
     WHERE h.workspace_id = ANY(@workspace_ids::uuid[])
     ORDER BY h.workspace_id, h.repository_id, r->>'sha', h.updated_at DESC
 )
@@ -453,20 +456,24 @@ WHERE m.workspace_id = ANY(@workspace_ids::uuid[]) AND u.kind = 'human';
 -- name: ListCompanyWorkspaceMemberCode :many
 -- Commit volume in the period per workspace, repository and git author, from
 -- the cached repository history. Each commit is deduped on (workspace,
--- repository, sha); the handler matches each author to a workspace member the
--- same way the delivery board does and folds repositories together.
+-- repository, sha) and its line counts fall back to the per-commit stats table
+-- when the cached row omits them; the handler matches each author to a
+-- workspace member the same way the delivery board does and folds repositories
+-- together.
 WITH commits AS (
     SELECT DISTINCT ON (h.workspace_id, h.repository_id, r->>'sha')
            h.workspace_id,
            h.repository_id,
            COALESCE(r->>'author', '')::text AS author,
-           COALESCE((r->>'additions')::bigint, 0) AS additions,
-           COALESCE((r->>'deletions')::bigint, 0) AS deletions,
+           COALESCE((r->>'additions')::bigint, s.additions, 0) AS additions,
+           COALESCE((r->>'deletions')::bigint, s.deletions, 0) AS deletions,
            NULLIF(r->>'committed_at', '')::timestamptz AS committed_at
     FROM repository_activity_history h
     CROSS JOIN LATERAL jsonb_array_elements(
         CASE WHEN jsonb_typeof(h.history->'Rows') = 'array' THEN h.history->'Rows' ELSE '[]'::jsonb END
     ) AS r
+    LEFT JOIN repository_commit_stats s
+      ON s.repository_id = h.repository_id AND s.sha = r->>'sha'
     WHERE h.workspace_id = ANY(@workspace_ids::uuid[])
     ORDER BY h.workspace_id, h.repository_id, r->>'sha', h.updated_at DESC
 )
