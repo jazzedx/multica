@@ -107,7 +107,53 @@ func (h *Handler) relayTaskPrincipalForClaim(ctx context.Context, task db.AgentT
 	if run, ok := h.relayMemberIssueRerunPrincipalFromTask(ctx, task, bound); ok {
 		return run, true
 	}
+	if run, ok := h.relayIssueRerunPrincipalFromTask(ctx, task, bound); ok {
+		return run, true
+	}
 	return h.relayIssueCommentPrincipalFromTask(ctx, task, bound)
+}
+
+// relayIssueRerunPrincipalFromTask carries personal relay authority across a
+// manual issue rerun (rerun_of_task_id). RerunIssue copies the source run's
+// human attribution and trigger evidence, so a rerun that still names the same
+// issue, agent and member runs for that member exactly as the source run did.
+// The source row must agree on the human identity, and the renamed evidence is
+// evaluated by the ordinary resolvers on a copy without the rerun lineage, so
+// a rerun cannot invent an authority its source never held. System retries
+// (retry_of_task_id) and automatic escalation runs never inherit personal
+// relay.
+func (h *Handler) relayIssueRerunPrincipalFromTask(ctx context.Context, task db.AgentTaskQueue, bound poissonRun) (poissonRun, bool) {
+	if !relayClaimBoundToTask(task, bound) || !task.IssueID.Valid {
+		return poissonRun{}, false
+	}
+	if !task.RerunOfTaskID.Valid || task.RetryOfTaskID.Valid {
+		return poissonRun{}, false
+	}
+	if !task.OriginatorUserID.Valid || !task.AccountableUserID.Valid ||
+		task.OriginatorUserID != task.AccountableUserID {
+		return poissonRun{}, false
+	}
+	if task.AutopilotRunID.Valid || task.RuleVersionID.Valid || task.SquadID.Valid ||
+		task.ParentTaskID.Valid || task.EscalationForTaskID.Valid || task.ChannelContextRevision.Valid {
+		return poissonRun{}, false
+	}
+	source, err := h.Queries.GetAgentTaskInWorkspace(ctx, db.GetAgentTaskInWorkspaceParams{
+		ID:          task.RerunOfTaskID,
+		WorkspaceID: parseUUID(bound.Workspace),
+	})
+	if err != nil || source.IssueID != task.IssueID || source.AgentID != task.AgentID ||
+		source.OriginatorUserID != task.OriginatorUserID || source.AccountableUserID != task.AccountableUserID {
+		return poissonRun{}, false
+	}
+	plain := task
+	plain.RerunOfTaskID = pgtype.UUID{}
+	if run, ok := h.relayDelegatedIssuePrincipalFromTask(ctx, plain, bound); ok {
+		return run, true
+	}
+	if run, ok := h.relayCommentSourcePrincipalFromTask(ctx, plain, bound); ok {
+		return run, true
+	}
+	return h.relayIssueCommentPrincipalFromTask(ctx, plain, bound)
 }
 
 // relayMemberIssueRerunPrincipalFromTask authorizes personal relay for a
@@ -201,7 +247,8 @@ func (h *Handler) relayPersonalPrincipalForBroker(ctx context.Context, taskID st
 }
 
 // relayDelegatedIssuePrincipalFromTask authorizes personal relay when a leader
-// delegated work with an issue_assignment target before the issue row exists.
+// delegated work with an issue_assignment target before the issue row exists,
+// or delegated through an agent-authored comment on the issue.
 func (h *Handler) relayDelegatedIssuePrincipalFromTask(ctx context.Context, task db.AgentTaskQueue, bound poissonRun) (poissonRun, bool) {
 	if !relayClaimBoundToTask(task, bound) || !task.IssueID.Valid || !task.AccountableUserID.Valid {
 		return poissonRun{}, false
@@ -209,13 +256,31 @@ func (h *Handler) relayDelegatedIssuePrincipalFromTask(ctx context.Context, task
 	if !task.OriginatorSource.Valid || task.OriginatorSource.String != "delegation" || !task.DelegatedFromTaskID.Valid {
 		return poissonRun{}, false
 	}
-	if task.TriggerEvidenceKind.String != "issue_assignment" || task.TriggerCommentID.Valid {
-		return poissonRun{}, false
-	}
-	if uuidToString(task.TriggerEvidenceRefID) != uuidToString(task.IssueID) {
+	if task.RerunOfTaskID.Valid || task.RetryOfTaskID.Valid ||
+		task.AutopilotRunID.Valid || task.RuleVersionID.Valid || task.SquadID.Valid ||
+		task.ParentTaskID.Valid || task.EscalationForTaskID.Valid || task.ChannelContextRevision.Valid {
 		return poissonRun{}, false
 	}
 	if uuidToString(task.OriginatorUserID) != uuidToString(task.AccountableUserID) {
+		return poissonRun{}, false
+	}
+	switch task.TriggerEvidenceKind.String {
+	case "issue_assignment":
+		if task.TriggerCommentID.Valid || uuidToString(task.TriggerEvidenceRefID) != uuidToString(task.IssueID) {
+			return poissonRun{}, false
+		}
+	case "comment":
+		if !task.TriggerCommentID.Valid || task.TriggerCommentID != task.TriggerEvidenceRefID {
+			return poissonRun{}, false
+		}
+		var exists bool
+		if err := h.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM comment
+			WHERE id=$1 AND issue_id=$2 AND workspace_id=$3
+			  AND deleted_at IS NULL AND via_plugin_id IS NULL)`,
+			task.TriggerCommentID, task.IssueID, parseUUID(bound.Workspace)).Scan(&exists); err != nil || !exists {
+			return poissonRun{}, false
+		}
+	default:
 		return poissonRun{}, false
 	}
 	run := bound
