@@ -2101,7 +2101,7 @@
       "progress": "整体进展",
       "running": "运行中 {{time}}",
       "done": "已完成",
-      "current": "当前",
+      "current": "当前步骤",
       "pending": "待开始"
     },
     "default_name": "默认",
