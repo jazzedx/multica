@@ -22,6 +22,58 @@ const focusRing = "focus-visible:outline-2 focus-visible:outline-solid focus-vis
 const inputClass =
   "min-w-0 rounded-md border border-surface-border bg-background px-2 py-1 text-caption text-foreground";
 const PAGE_STATES: readonly KnowledgePageState[] = KNOWLEDGE_PAGE_STATES;
+
+export type KnowledgeViewKey = "pages" | "index" | "lint" | "review" | "conflict";
+
+/**
+ * Knowledge-area view switch: pages, index, quality hints, the review queue
+ * (with its pending badge) and conflict arbitration (with its conflict badge).
+ */
+export function KnowledgeViewSwitch({
+  view,
+  onSwitchView,
+  pendingCount = 0,
+  conflictCount = 0,
+}: {
+  view: KnowledgeViewKey;
+  onSwitchView: (view: KnowledgeViewKey) => void;
+  pendingCount?: number;
+  conflictCount?: number;
+}) {
+  const items: readonly [KnowledgeViewKey, string][] = [
+    ["pages", RESEARCH_COPY.knowledge.viewPages],
+    ["index", RESEARCH_COPY.knowledge.viewIndex],
+    ["lint", RESEARCH_COPY.knowledge.viewLint],
+    ["review", `${RESEARCH_COPY.review.viewReview} ${pendingCount}`],
+    ["conflict", `${RESEARCH_COPY.review.viewConflict} ${conflictCount}`],
+  ];
+  return (
+    <div
+      role="group"
+      aria-label={RESEARCH_COPY.knowledge.viewSwitchLabel}
+      className="inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-lg bg-muted/60 p-0.5"
+    >
+      {items.map(([key, label]) => (
+        <button
+          key={key}
+          type="button"
+          data-knowledge-view={key}
+          aria-pressed={view === key}
+          onClick={() => onSwitchView(key)}
+          className={cn(
+            "rounded-md px-2 py-1 text-caption transition-colors duration-150 motion-reduce:transition-none",
+            view === key
+              ? "bg-background font-medium text-foreground shadow-[var(--surface-shadow)]"
+              : "text-muted-foreground",
+            focusRing,
+          )}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
 /** Flat list of every accepted 二级类型 across the six categories. */
 const SECONDARY_TYPE_OPTIONS: readonly string[] = [
   ...new Set(Object.values(KNOWLEDGE_SECONDARY_TYPES).flat()),
