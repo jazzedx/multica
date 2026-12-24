@@ -5,6 +5,7 @@ import { preprocessMentionShortcodes } from "@multica/ui/markdown/mentions";
 import { preprocessFileCards } from "@multica/ui/markdown/file-cards";
 import { preprocessIssueIdentifiers } from "@multica/ui/markdown/issue-identifiers";
 import { stripChannelMediaMarkers } from "@multica/core/types/attachment-url";
+import { normalizeStandaloneImageBlocks } from "./normalize-image-blocks";
 
 /**
  * Preprocess a markdown string before loading into Tiptap via contentType: 'markdown'.
@@ -55,5 +56,7 @@ export function preprocessMarkdown(
     : step1;
   const step3 = preprocessLinks(step2);
   const step4 = preprocessFileCards(step3, cdnDomain);
-  return step4;
+  // A standalone image line directly under text otherwise parses into a
+  // schema-invalid paragraph (image is a block node) that breaks editing.
+  return normalizeStandaloneImageBlocks(step4);
 }

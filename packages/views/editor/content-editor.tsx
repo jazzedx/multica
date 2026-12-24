@@ -68,6 +68,7 @@ import {
 import { configStore } from "@multica/core/config";
 import { preprocessMarkdown } from "./utils/preprocess";
 import { repairEmptyListItems } from "./utils/repair-list-items";
+import { ensureTrailingParagraph } from "./utils/trailing-paragraph";
 import { resolveClickIntent, useAppOrigin, useOptionalNavigation } from "../navigation";
 import { openLink, isMentionHref } from "./utils/link-handler";
 import { EditorBubbleMenu } from "./bubble-menu";
@@ -807,6 +808,10 @@ const ContentEditor = forwardRef<ContentEditorRef, ContentEditorProps>(
         // after typing `1.`) parses into a caretless, schema-invalid item;
         // repair it so the mounted editor has a real cursor in the list.
         repairEmptyListItems(ed);
+        // A document ending in a block image leaves no caret position after
+        // it; append an empty paragraph so text/Enter land there instead of
+        // replacing the image.
+        ensureTrailingParagraph(ed);
         // The watermark only gates emitting and syncing `value`, which a
         // shared document does without; serializing it here was a pass over
         // the whole document on every open.
@@ -994,6 +999,9 @@ const ContentEditor = forwardRef<ContentEditorRef, ContentEditorProps>(
             to: Math.min(to, docSize),
           });
         }
+        // Same trailing-image caret guard as onCreate: the appended paragraph
+        // does not move the caret restored above.
+        ensureTrailingParagraph(editor);
 
         lastEmittedRef.current = normalizeEditorMarkdown(editor);
       },

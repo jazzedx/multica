@@ -120,6 +120,15 @@ export interface KnowledgeBaseMaterial {
   /** Server-derived extraction flag; null when an older server omits it. */
   extracted: boolean | null;
   extractedEntryIds: readonly string[];
+  /** Evidence-layer parse state (导入中 / 解析中 / 已解析 / 解析失败); "" means legacy parsed. */
+  parseStatus?: string;
+  parseProgress?: number;
+  parseError?: string;
+  parseMethod?: string;
+  parseUpdatedAt?: string;
+  topics?: readonly string[];
+  speaker?: string;
+  originalSource?: string;
 }
 
 export interface KnowledgeBaseEntry {
@@ -297,6 +306,14 @@ function parseMaterial(value: unknown): KnowledgeBaseMaterial | null {
     issues: asStringArray(record.issues),
     extracted: typeof record.extracted === "boolean" ? record.extracted : null,
     extractedEntryIds: asStringArray(record.extracted_entry_ids),
+    parseStatus: asString(record.parse_status),
+    parseProgress: asNumber(record.parse_progress),
+    parseError: asString(record.parse_error),
+    parseMethod: asString(record.parse_method),
+    parseUpdatedAt: asString(record.parse_updated_at),
+    topics: asStringArray(record.topics),
+    speaker: asString(record.speaker),
+    originalSource: asString(record.original_source),
   };
 }
 
@@ -664,6 +681,14 @@ export interface MaterialDocInput {
   relatedRequirements: readonly string[];
   status: string;
   searchableText: string;
+  parseStatus?: string;
+  parseProgress?: number;
+  parseError?: string;
+  parseMethod?: string;
+  parseUpdatedAt?: string;
+  topics?: readonly string[];
+  speaker?: string;
+  originalSource?: string;
 }
 
 export function renderMaterialDoc(input: MaterialDocInput): string {
@@ -675,12 +700,128 @@ export function renderMaterialDoc(input: MaterialDocInput): string {
     `- 采集时间：${input.collectedAt.trim()}`,
     `- 关联需求：${joinIdField(input.relatedRequirements)}`,
     `- 处理状态：${status}`,
+  ];
+  const evidence = materialMetaLines({
+    parseStatus: input.parseStatus,
+    parseProgress: input.parseProgress,
+    parseError: input.parseError,
+    parseMethod: input.parseMethod,
+    parseUpdatedAt: input.parseUpdatedAt,
+    topics: input.topics,
+    speaker: input.speaker,
+    originalSource: input.originalSource,
+  });
+  lines.push(
+    ...evidence,
     "",
     "## 可检索文本",
     "",
     text || "<!-- 补充人或智能体提炼的可检索文本（摘要、转写、表格文本等）；原始文件作为附件上传 -->",
-  ];
+  );
   return `${lines.join("\n")}\n`;
+}
+
+export interface MaterialMetaPatch {
+  parseStatus?: string;
+  parseProgress?: number;
+  parseError?: string;
+  parseMethod?: string;
+  parseUpdatedAt?: string;
+  topics?: readonly string[];
+  speaker?: string;
+  originalSource?: string;
+}
+
+const MATERIAL_META_KEYS: readonly [keyof MaterialMetaPatch, string][] = [
+  ["parseStatus", "解析状态"],
+  ["parseProgress", "解析进度"],
+  ["parseError", "解析错误"],
+  ["parseMethod", "解析方式"],
+  ["parseUpdatedAt", "解析更新于"],
+  ["topics", "主题"],
+  ["speaker", "发言人"],
+  ["originalSource", "原文来源"],
+];
+
+function materialMetaValue(key: keyof MaterialMetaPatch, patch: MaterialMetaPatch): string | null {
+  const value = patch[key];
+  if (value === undefined) return null;
+  if (key === "topics") return Array.isArray(value) ? value.join("、") : "";
+  if (key === "parseProgress") return typeof value === "number" && Number.isFinite(value) ? String(value) : "";
+  return typeof value === "string" ? value.trim() : "";
+}
+
+/** Render the evidence-layer front-matter lines that are present in the patch. */
+export function materialMetaLines(patch: MaterialMetaPatch): string[] {
+  const lines: string[] = [];
+  for (const [key, label] of MATERIAL_META_KEYS) {
+    if (patch[key] === undefined) continue;
+    const rendered = materialMetaValue(key, patch);
+    if (rendered === null) continue;
+    if (key === "parseProgress") {
+      if (rendered !== "") lines.push(`- ${label}：${rendered}`);
+      continue;
+    }
+    if (key === "parseError" || key === "topics" || key === "speaker") {
+      // Optional keys: an empty value removes the line instead of blanking it.
+      if (rendered !== "") lines.push(`- ${label}：${rendered}`);
+      continue;
+    }
+    if (rendered !== "") lines.push(`- ${label}：${rendered}`);
+  }
+  return lines;
+}
+
+/**
+ * Patch the evidence-layer front-matter keys of a material doc without touching
+ * the body below the first `## ` heading. Unknown keys are ignored.
+ */
+export function applyMaterialMeta(content: string, patch: MaterialMetaPatch): string {
+  const normalized = content.replace(/\r\n?/g, "\n");
+  const lines = normalized.split("\n");
+  let bodyStart = lines.findIndex((line) => /^##\s+/.test(line.trim()));
+  if (bodyStart < 0) bodyStart = lines.length;
+  const header = lines.slice(0, bodyStart);
+  const body = lines.slice(bodyStart);
+  const wanted = new Map<string, string | null>();
+  for (const [key, label] of MATERIAL_META_KEYS) {
+    if (patch[key] === undefined) continue;
+    const rendered = materialMetaValue(key, patch);
+    wanted.set(label, rendered ? rendered : key === "parseProgress" || key === "parseStatus" ? null : null);
+  }
+  const seen = new Set<string>();
+  const nextHeader: string[] = [];
+  for (const line of header) {
+    const match = /^(?:[-*]\s+)([^：:]{1,24}?)\s*[：:]\s*(.*)$/.exec(line.trim());
+    const label = match?.[1]?.trim();
+    if (label && wanted.has(label)) {
+      seen.add(label);
+      const value = wanted.get(label);
+      if (value !== null && value !== undefined) nextHeader.push(`- ${label}：${value}`);
+      continue;
+    }
+    nextHeader.push(line);
+  }
+  const appended: string[] = [];
+  for (const [label, value] of wanted.entries()) {
+    if (seen.has(label)) continue;
+    if (value !== null && value !== undefined) appended.push(`- ${label}：${value}`);
+  }
+  if (appended.length > 0) {
+    // Insert after the last header field line so the header block stays contiguous.
+    let insertAt = nextHeader.length;
+    for (let index = nextHeader.length - 1; index >= 0; index -= 1) {
+      const trimmed = nextHeader[index]!.trim();
+      if (trimmed && !/^[-*]\s+/.test(trimmed)) break;
+      if (/^[-*]\s+/.test(trimmed)) {
+        insertAt = index + 1;
+        break;
+      }
+      insertAt = index;
+    }
+    nextHeader.splice(insertAt, 0, ...appended);
+  }
+  return [...nextHeader, ...body].join("\n");
 }
 
 export interface KnowledgeEntryDraft {
@@ -1265,7 +1406,14 @@ export function filterResearchMaterials(
       return false;
     }
     if (!needle) return true;
-    return [material.materialId, material.name, material.materialType, material.source]
+    return [
+      material.materialId,
+      material.name,
+      material.materialType,
+      material.source,
+      material.speaker,
+      ...(material.topics ?? []),
+    ]
       .join(" ")
       .toLowerCase()
       .includes(needle);

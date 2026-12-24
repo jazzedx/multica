@@ -1,6 +1,8 @@
 import { researchDeliverableDocs } from "./deliverable-model";
+import { isMaterialParseReady } from "./evidence-model";
 import {
   entryReviewState,
+  materialDisplayName,
   researchStats,
   type EntryChangeInfo,
   type KnowledgeBaseCategory,
@@ -46,6 +48,12 @@ export interface ResearchOverviewModel {
   /** Entries still waiting for a human: pending / added / revised (never conflicts). */
   pendingCount: number;
   conflictCount: number;
+  /** Materials ready to be read / cited / extracted (已解析). */
+  readyMaterialCount: number;
+  /** Materials still importing or parsing. */
+  parsingMaterialCount: number;
+  /** Materials whose parse failed, with the reason for the overview card. */
+  failedMaterials: readonly { id: string; name: string; parseError: string }[];
   /** Newest timestamp across the project's knowledge docs and candidates, ISO-8601. */
   lastUpdatedAt: string | null;
 }
@@ -129,6 +137,19 @@ export function buildResearchOverview(input: ResearchOverviewInput): ResearchOve
   }
 
   const materialCount = catalog?.materials.length ?? 0;
+  const materials = catalog?.materials ?? [];
+  const readyMaterialCount = materials.filter((material) => isMaterialParseReady(material)).length;
+  const parsingMaterialCount = materials.filter((material) => {
+    const status = (material.parseStatus ?? "").trim();
+    return status === "导入中" || status === "解析中";
+  }).length;
+  const failedMaterials = materials
+    .filter((material) => (material.parseStatus ?? "").trim() === "解析失败")
+    .map((material) => ({
+      id: material.materialId,
+      name: materialDisplayName(material),
+      parseError: (material.parseError ?? "").trim(),
+    }));
   const deliverableCount = researchDeliverableDocs(catalog).length;
   const conflictCount = researchStats(catalog, changes).conflicts;
 
@@ -150,6 +171,9 @@ export function buildResearchOverview(input: ResearchOverviewInput): ResearchOve
     categoryCoverage,
     pendingCount,
     conflictCount,
+    readyMaterialCount,
+    parsingMaterialCount,
+    failedMaterials,
     lastUpdatedAt,
   };
 }
