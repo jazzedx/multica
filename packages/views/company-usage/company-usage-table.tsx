@@ -79,6 +79,11 @@ function rate(numerator: number | null, denominator: number | null): number | nu
 /** The default order: most members first, ties by workspace name. */
 const DEFAULT_SORT = { key: "members", direction: "desc" as SortDirection };
 
+/** Workspaces a company group shows before its "load more" control appears. */
+const GROUP_INITIAL_VISIBLE = 10;
+/** Workspaces each "load more" click adds to the group. */
+const GROUP_LOAD_MORE_STEP = 10;
+
 function compareValues(a: SortValue, b: SortValue, direction: SortDirection): number {
   if (a === null && b === null) return 0;
   if (a === null) return 1;
@@ -195,6 +200,8 @@ export function CompanyWorkspaceTable({
   const [sort, setSort] = useState<{ key: string; direction: SortDirection }>(DEFAULT_SORT);
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  // Workspaces revealed per company group; absent means the first ten.
+  const [visibleCounts, setVisibleCounts] = useState<Record<string, number>>({});
 
   const columns = useMemo<ColumnDef[]>(() => {
     const numberCol = (
@@ -335,14 +342,32 @@ export function CompanyWorkspaceTable({
     });
   };
   const toggleGroup = (key: string) => {
+    const willCollapse = !collapsed[key];
     setCollapsed((current) => ({ ...current, [key]: !current[key] }));
+    // Re-expanding a group starts from its first ten workspaces again.
+    if (willCollapse) {
+      setVisibleCounts((current) => {
+        if (!(key in current)) return current;
+        const next = { ...current };
+        delete next[key];
+        return next;
+      });
+    }
+  };
+  const loadMore = (key: string) => {
+    setVisibleCounts((current) => ({
+      ...current,
+      [key]: (current[key] ?? GROUP_INITIAL_VISIBLE) + GROUP_LOAD_MORE_STEP,
+    }));
   };
 
-  const stickyHead = "sticky left-0 z-20 border-r border-surface-border bg-surface px-4 py-2 text-left align-bottom text-caption font-medium text-muted-foreground";
-  const stickyCell = "sticky left-0 z-10 border-r border-surface-border bg-surface px-4 py-2";
-  const stickyGroupCell = "sticky left-0 z-10 border-r border-surface-border bg-muted px-4 py-2";
-  const cell = "whitespace-nowrap px-3 py-2 text-right tabular-nums";
-  const groupCell = "whitespace-nowrap px-3 py-2 text-right font-medium tabular-nums";
+  const headerLine = "shadow-[inset_0_-1px_0_var(--surface-border)]";
+  const stickyHead = `sticky left-0 top-0 z-40 border-r border-surface-border bg-surface px-4 py-2 text-left align-bottom text-caption font-medium text-muted-foreground ${headerLine}`;
+  const otherHead = `sticky top-0 z-30 bg-surface px-2 py-2 align-bottom text-caption font-medium text-muted-foreground ${headerLine}`;
+  const stickyCell = "sticky left-0 z-10 border-r border-surface-border bg-surface px-3 py-2";
+  const stickyGroupCell = "sticky left-0 z-10 border-r border-surface-border bg-muted px-3 py-2";
+  const cell = "whitespace-nowrap px-2 py-2 text-right tabular-nums";
+  const groupCell = "whitespace-nowrap px-2 py-2 text-right font-medium tabular-nums";
 
   const renderSortButton = (column: ColumnDef) => {
     const active = sort.key === column.key;
@@ -352,8 +377,9 @@ export function CompanyWorkspaceTable({
         type="button"
         onClick={() => toggleSort(column.key, column.kind)}
         className={cn(
-          "inline-flex items-center gap-1 rounded-md text-caption font-medium outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
+          "inline-flex min-w-0 items-center gap-1 rounded-md text-caption font-medium outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
           active ? "text-foreground" : "text-muted-foreground",
+          column.align === "right" ? "text-right" : "text-left",
         )}
         aria-label={t(($) => $.table.sort_column, { column: column.label })}
       >
@@ -366,30 +392,35 @@ export function CompanyWorkspaceTable({
   const renderHeaderCell = (column: ColumnDef) => {
     const active = sort.key === column.key;
     const hasFilter = (filters[column.key] ?? "").trim() !== "";
+    const filter = (
+      <ColumnFilter
+        column={column}
+        value={filters[column.key] ?? ""}
+        active={hasFilter}
+        onChange={(value) => setFilter(column.key, value)}
+        onClear={() => clearFilter(column.key)}
+      />
+    );
     return (
       <th
         key={column.key}
         scope="col"
         aria-sort={active ? (sort.direction === "asc" ? "ascending" : "descending") : "none"}
         className={cn(
-          column.key === "workspace" ? stickyHead : "whitespace-nowrap px-3 py-2",
-          column.key !== "workspace" && (column.align === "right" ? "text-right" : "text-left"),
+          column.key === "workspace" ? stickyHead : otherHead,
+          column.align === "right" ? "text-right" : "text-left",
         )}
       >
         <span
           className={cn(
-            "inline-flex items-center gap-0.5",
-            column.align === "right" ? "flex-row-reverse" : undefined,
+            "flex w-full flex-wrap items-center gap-x-1 gap-y-0.5",
+            column.align === "right" ? "justify-end" : "justify-start",
           )}
         >
+          {/* Right-aligned columns keep the filter on the left of the label. */}
+          {column.align === "right" ? filter : null}
           {renderSortButton(column)}
-          <ColumnFilter
-            column={column}
-            value={filters[column.key] ?? ""}
-            active={hasFilter}
-            onChange={(value) => setFilter(column.key, value)}
-            onClear={() => clearFilter(column.key)}
-          />
+          {column.align === "right" ? null : filter}
         </span>
       </th>
     );
@@ -434,10 +465,22 @@ export function CompanyWorkspaceTable({
           </button>
         </div>
       ) : null}
-      <div className="overflow-x-auto">
-        <table data-table="detail" className="w-full min-w-max border-collapse text-body">
+      <div
+        data-table-scroll="detail"
+        role="region"
+        aria-label={t(($) => $.table.title)}
+        tabIndex={0}
+        className="max-h-[min(620px,62vh)] overflow-auto overscroll-contain"
+      >
+        <table data-table="detail" className="w-full min-w-[960px] table-fixed border-collapse text-body">
+          <colgroup>
+            <col className="w-[16%]" />
+            {columns.slice(1).map((column) => (
+              <col key={column.key} />
+            ))}
+          </colgroup>
           <thead>
-            <tr className="border-b border-surface-border">
+            <tr>
               {columns.map(renderHeaderCell)}
             </tr>
           </thead>
@@ -452,6 +495,13 @@ export function CompanyWorkspaceTable({
               const groupKey = group.domain || "unknown";
               const expanded = !collapsed[groupKey];
               const summary = groupTableRow(group, companyLabel(group));
+              // A filter is an explicit lookup, so it shows every match; the
+              // plain expanded group starts with its first ten workspaces.
+              const visibleCount = activeFilters.length > 0
+                ? group.workspaces.length
+                : visibleCounts[groupKey] ?? GROUP_INITIAL_VISIBLE;
+              const visibleWorkspaces = group.workspaces.slice(0, visibleCount);
+              const remaining = group.workspaces.length - visibleWorkspaces.length;
               return (
                 <Fragment key={groupKey}>
                   <tr data-company-group={groupKey} data-expanded={expanded ? "true" : "false"} className="border-b border-surface-border bg-muted">
@@ -487,7 +537,7 @@ export function CompanyWorkspaceTable({
                       </td>
                     ))}
                   </tr>
-                  {expanded ? group.workspaces.map((workspace) => {
+                  {expanded ? visibleWorkspaces.map((workspace) => {
                     const row = workspaceTableRow(workspace);
                     return (
                       <tr key={workspace.id} data-workspace={workspace.slug} className="border-b border-surface-border last:border-b-0">
@@ -506,6 +556,26 @@ export function CompanyWorkspaceTable({
                       </tr>
                     );
                   }) : null}
+                  {expanded && remaining > 0 ? (
+                    <tr data-load-more-row={groupKey} className="border-b border-surface-border last:border-b-0">
+                      <td colSpan={columns.length} className="px-4 py-2.5 text-center">
+                        <button
+                          type="button"
+                          data-load-more={groupKey}
+                          onClick={() => loadMore(groupKey)}
+                          className="inline-flex h-7 items-center rounded-md border border-surface-border bg-surface px-3 text-label text-foreground outline-none transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+                        >
+                          {t(($) => $.table.load_more)}
+                        </button>
+                        <span className="ms-2 text-caption text-muted-foreground">
+                          {t(($) => $.table.load_more_progress, {
+                            shown: visibleWorkspaces.length,
+                            total: group.workspaces.length,
+                          })}
+                        </span>
+                      </td>
+                    </tr>
+                  ) : null}
                 </Fragment>
               );
             })}

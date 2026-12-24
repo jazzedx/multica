@@ -78,7 +78,9 @@
     "filtered_empty": "没有符合筛选条件的工作区。",
     "filters_active": "{{count}} 个筛选",
     "remove_filter": "移除 {{column}} 筛选",
-    "clear_filter": "清除"
+    "clear_filter": "清除",
+    "load_more": "加载更多",
+    "load_more_progress": "已显示 {{shown}} / {{total}} 个工作区"
   },
   "no_rate": "—",
   "agents": {
