@@ -2101,7 +2101,7 @@
       "progress": "全体の進捗",
       "running": "実行中 {{time}}",
       "done": "完了",
-      "current": "現在",
+      "current": "現在のステップ",
       "pending": "未開始"
     },
     "default_name": "Default",

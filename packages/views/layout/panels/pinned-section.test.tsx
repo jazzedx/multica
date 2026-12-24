@@ -71,12 +71,21 @@ const pin = (n: number): PinnedItem => ({
 });
 
 let activePinnedRoute = false;
-function Harness({ pathname, currentIssueId = null }: { pathname: string; currentIssueId?: string | null }) {
+function Harness({
+  pathname,
+  currentIssueId = null,
+  openIssueId = currentIssueId,
+}: {
+  pathname: string;
+  currentIssueId?: string | null;
+  /** The issue open in the workspace, wherever it was opened from. */
+  openIssueId?: string | null;
+}) {
   const pins = usePanelPins("ws-1", "user-1", pathname, currentIssueId);
   activePinnedRoute = pins.isActivePinnedRoute;
   return (
     <IssueContextMenuProvider variant="sidebar">
-      <PinnedSection pins={pins} wsId="ws-1" />
+      <PinnedSection pins={pins} wsId="ws-1" openIssueId={openIssueId} />
     </IssueContextMenuProvider>
   );
 }
@@ -116,6 +125,19 @@ describe("PinnedSection", () => {
     expect(screen.queryByText("MUL-123 Keep this pin")).toBeNull();
     expect(activePinnedRoute).toBe(true);
     expect(screen.getByText("Keep this pin")).toHaveClass("font-medium");
+  });
+
+  it("keeps a pinned issue's title bold when the project tree lights it", async () => {
+    state.detail = {
+      isPending: false,
+      isError: false,
+      data: { identifier: "MUL-123", title: "Keep this pin", status: "todo" },
+      error: null,
+    };
+    renderWithI18n(<Harness pathname="/acme/issues/MUL-123" currentIssueId={null} openIssueId="issue-1" />);
+    const label = await screen.findByText("Keep this pin");
+    expect(label).toHaveClass("font-medium");
+    expect(label.closest("a")).not.toHaveAttribute("aria-current");
   });
 
   it("keeps a pinned issue at normal weight when another issue or no issue is open", async () => {

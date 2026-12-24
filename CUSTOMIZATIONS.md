@@ -1591,15 +1591,20 @@ Seams in upstream files:
 | `packages/views/feature-map/registry.ts`、`registry.test.ts`、`packages/views/locales/*/feature-map.json` | 功能地图登记 `settings_welink_notify` 设置项与 9 个 locale 的用途/关键词文案 | Low. 仅新增一条注册项与文案。 |
 | `packages/views/settings/components/settings-page.test.tsx` | 集成区页签清单补上「WeLink notifications」一条 | Low. 既有用例的期望列表随新页签更新一行。 |
 
-## 工作区侧边栏选中任务名称加重（VTX-344）
+## 工作区侧边栏选中任务名称加重与悬停轮播（VTX-344）
 
-侧边栏里任务（issue）被选中打开后，只给该任务的名称文字用中等字重（500）；项目行、视图行、无项目行、项目文件夹与未选中的任务行保持原字重。共用的选中态样式 `panelRowStateClass` 不改。
+整个工作区侧边栏里，当前打开的任务无论从哪个列表（收件箱、固定、视图列表、项目树、无项目）进入，其任务名称在所有出现的位置都用中等字重（500）加粗；项目行、视图行、项目文件夹与未打开的任务行保持原字重。加粗与「点亮」高亮分开：高亮仍只落在点击进入的那一个列表（`litSource`），加粗按 `openIssueId` 贯穿全部列表。共用的选中态样式 `panelRowStateClass` 不改。
+
+任务名称过长被省略时，鼠标悬停（或键盘聚焦）会弹出气泡展示全名；全名仍超出气泡宽度时横向来回轮播，两端停顿，完整展示任务名。`prefers-reduced-motion` 下停止轮播并改为在气泡内换行显示全名。视图名/项目名沿用原有的 `TruncatedTooltip`。
 
 | File | Change | Risk |
 | --- | --- | --- |
-| `packages/views/layout/panels/sidebar-tree.tsx` | `SidebarIssueRow` 标题：行 `active`（当前打开的任务）时给标题文字加 `font-medium` | Low. 仅标题文字一处条件类名，行容器、图标、角标不变。 |
-| `packages/views/layout/panels/pinned-section.tsx` | 固定的任务行 `active` 且为 issue 时给标题文字加 `font-medium`（固定项目不加） | Low. 仅标题文字一处条件类名。 |
-| `packages/views/layout/panels/inbox-section.tsx` | 收件箱行（收件箱、已延后、已归档）`active` 时给标题文字加 `font-medium` | Low. 仅标题文字一处条件类名。 |
+| `packages/views/layout/panels/sidebar-tree.tsx` | `SidebarIssueList` 把 `activeIssueId \|\| openIssueId` 作为 `emphasized` 传给行；`SidebarIssueRow` 按 `emphasized` 加 `font-medium`，标题加 `data-marquee-title` 并包 `TruncatedMarqueeTooltip` | Low. 仅标题文字条件类名与悬停气泡；行容器、图标、角标不变。 |
+| `packages/views/layout/panels/pinned-section.tsx` | `PinnedSection` 接收 `openIssueId`；固定任务行按 `active \|\| pin.item_id === openIssueId` 加粗，固定项目不加；任务标题包 `TruncatedMarqueeTooltip` | Low. 仅标题文字条件类名。 |
+| `packages/views/layout/panels/inbox-section.tsx` | `InboxSection` 接收 `openIssueId` 并传到收件箱、已延后、已归档列表；各行的 `emphasized` 覆盖「收件箱页打开」与「工作区打开的任务」两种情况，标题包 `TruncatedMarqueeTooltip` | Low. 仅标题文字条件类名与悬停气泡。 |
+| `packages/views/layout/panels/views-section.tsx`、`work-panel.tsx`、`guest-work-panel.tsx` | 把工作区当前打开任务 `openIssueId` 贯穿到视图列表、固定、收件箱与项目树 | Low. 仅新增一个 prop 透传，不改高亮判定。 |
+| `packages/ui/components/common/marquee-tooltip.tsx` | 新增 `MarqueeText` 与 `TruncatedMarqueeTooltip`：只对截断标题打开，测量标题文本宽度（忽略运行中 shimmer 装饰副本），超宽时按溢出距离轮播 | Low. Own new file，复用既有 `DeferredTooltip` 与 tooltip 样式。 |
+| `packages/ui/styles/base.css` | 新增 `marquee-reveal` 关键帧与 `.marquee-track`，并在 `prefers-reduced-motion: reduce` 中停止动画、允许换行 | Low. 新动画类已配 reduced-motion 规则，通过样式审计测试。 |
 
 ## 平台管理员（VTX-345）
 

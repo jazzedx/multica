@@ -2163,7 +2163,7 @@
       "progress": "Progreso general",
       "running": "En curso {{time}}",
       "done": "Completado",
-      "current": "Actual",
+      "current": "Paso actual",
       "pending": "Sin empezar"
     },
     "default_name": "Predeterminado",

@@ -201,7 +201,7 @@ function renderSection(
   order: string[] = ["p9"],
   listed: ListedIssues = {},
   pathname = "/acme/issues",
-  active: { issueId?: string | null; litSource?: string | null } = {},
+  active: { issueId?: string | null; openIssueId?: string | null; litSource?: string | null } = {},
 ) {
   const qc = new QueryClient({ defaultOptions: { queries: { enabled: false, staleTime: Infinity, retry: false } } });
   // Sidebar issue rows an expanded project lists: their own query cache entries,
@@ -249,7 +249,7 @@ function renderSection(
         totalProjects={4}
         plainRowsLit
         activeIssueId={active.issueId ?? null}
-        openIssueId={active.issueId ?? null}
+        openIssueId={active.openIssueId ?? active.issueId ?? null}
         litSource={active.litSource ?? null}
         locatedSource={null}
       />
@@ -770,6 +770,19 @@ describe("ProjectsSection active task title", () => {
     // The project's count and row action stay as they are.
     expect(screen.getAllByText("3").every((count) => !count.className.includes("font-medium"))).toBe(true);
     expect(screen.getByRole("button", { name: "Issues in Desktop" })).not.toHaveClass("font-medium");
+  });
+
+  it("bolds the open task in a project list even when another list lights it", () => {
+    renderSection(PROJECTS, {}, ["p9"], { p1: [TASK] }, "/acme/issues/MUL-1", {
+      issueId: "issue-1",
+      openIssueId: "issue-1",
+      litSource: "view:builtin:all_issues",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Issues in Desktop" }));
+    const link = screen.getByRole("link", { name: "First" });
+    expect(link.querySelector("span.truncate")).toHaveClass("font-medium");
+    expect(link).not.toHaveAttribute("aria-current");
+    expect(labelSpan("Desktop")).not.toHaveClass("font-medium");
   });
 
   it("leaves a task row at normal weight when another task or no task is open", () => {

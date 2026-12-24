@@ -95,6 +95,7 @@ function renderList({
   wakeups = [],
   pinned = [],
   activeIssueId = "issue-2",
+  openIssueId,
   onCollapse = vi.fn(),
 }: {
   total?: number;
@@ -106,6 +107,8 @@ function renderList({
   pinned?: string[];
   /** The issue the page has open; lights its row. */
   activeIssueId?: string | null;
+  /** The issue open in the workspace; stays bold wherever it is listed. */
+  openIssueId?: string | null;
   onCollapse?: () => void;
 } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
@@ -127,6 +130,7 @@ function renderList({
           source={SOURCE}
           params={params}
           activeIssueId={activeIssueId}
+          openIssueId={openIssueId}
           onCollapse={onCollapse}
         />
       </IssueContextMenuProvider>
@@ -355,7 +359,7 @@ describe("sidebar title disclosure", () => {
     await waitFor(() => expect(document.querySelector("[data-slot=tooltip-content]")).toBeNull());
   });
 
-  it("shows no tooltip on a clipped issue title", async () => {
+  it("reveals a clipped issue title in a marquee bubble", async () => {
     renderList();
     const link = screen.getByRole("link", { name: "Issue 1" });
     clipLabel(screen.getByText("Issue 1"));
@@ -366,8 +370,23 @@ describe("sidebar title disclosure", () => {
     } finally {
       vi.useRealTimers();
     }
-    expect(document.querySelector("[data-slot=tooltip-content]")).toBeNull();
+    const popup = document.querySelector("[data-slot=tooltip-content]");
+    expect(popup).toHaveTextContent("Issue 1");
+    expect(popup?.querySelector("[data-marquee-track]")).not.toBeNull();
     expect(link).toHaveAttribute("href", "/acme/issues/MUL-1");
+  });
+
+  it("shows no bubble when the issue title fits", async () => {
+    renderList();
+    const link = screen.getByRole("link", { name: "Issue 1" });
+    vi.useFakeTimers();
+    try {
+      fireEvent.pointerEnter(link, { pointerType: "mouse" });
+      await act(async () => { vi.advanceTimersByTime(550); });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(document.querySelector("[data-slot=tooltip-content]")).toBeNull();
   });
 });
 
@@ -383,6 +402,15 @@ describe("SidebarIssueList project pin", () => {
 
 describe("SidebarIssueRow active title emphasis", () => {
   const titleSpan = (label: string) => screen.getByRole("link", { name: label }).querySelector("span.truncate")!;
+
+  it("bolds the open issue's title even in a list that does not light it", () => {
+    renderList({ total: 3, activeIssueId: null, openIssueId: "issue-2" });
+    expect(titleSpan("Issue 2")).toHaveClass("font-medium");
+    expect(titleSpan("Issue 1")).not.toHaveClass("font-medium");
+    const open = screen.getByRole("link", { name: "Issue 2" });
+    expect(open).not.toHaveAttribute("aria-current");
+    expect(open.parentElement).not.toHaveClass("bg-nav-item-active");
+  });
 
   it("bolds the title of the open issue and leaves the other rows at normal weight", () => {
     renderList({ total: 3 });

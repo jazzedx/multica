@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ChevronDown, Workflow } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { useWorkspaceId } from "@multica/core/hooks";
@@ -24,6 +24,8 @@ import { useT } from "../i18n";
 export interface WorkflowBarStepInfo {
   statusKey: string;
   state: "done" | "current" | "pending";
+  /** True for the step the issue is sitting on, including a finished one. */
+  isCurrent: boolean;
   /** Time the issue spent in this status, when the timeline records it. */
   durationMs: number | null;
 }
@@ -84,6 +86,7 @@ export function buildWorkflowBarModel(
   const infos: WorkflowBarStepInfo[] = visible.map((step, index) => ({
     statusKey: step.status_key,
     state: index < currentIndex ? "done" : index === currentIndex ? (currentDone ? "done" : "current") : "pending",
+    isCurrent: index === currentIndex,
     durationMs: durations.get(step.status_key) ?? null,
   }));
   const done = currentIndex + (currentDone ? 1 : 0);
@@ -154,6 +157,21 @@ export function IssueWorkflowBar({
   const { project, workflow } = useProjectWithWorkflow(wsId, projectId);
   const [open, setOpen] = useState(false);
   const bodyId = useId();
+  const stripRef = useRef<HTMLOListElement>(null);
+
+  // When the strip opens (or the issue moves on while it is open), keep the
+  // current step in view: a long workflow scrolls horizontally, and the step
+  // the issue is on must be visible without hunting for it.
+  useEffect(() => {
+    if (!open) return;
+    const strip = stripRef.current;
+    const active = strip?.querySelector<HTMLElement>('[aria-current="step"]');
+    if (!strip || !active) return;
+    const stripRect = strip.getBoundingClientRect();
+    const activeRect = active.getBoundingClientRect();
+    const centered = strip.scrollLeft + (activeRect.left - stripRect.left) - (stripRect.width - activeRect.width) / 2;
+    strip.scrollLeft = Math.max(0, centered);
+  }, [open, currentStatus]);
 
   const model = useMemo(() => {
     if (!workflow) return null;
@@ -209,39 +227,60 @@ export function IssueWorkflowBar({
       {open && (
         <div id={bodyId} className="pb-2">
           <ol
+            ref={stripRef}
             data-testid="issue-workflow-bar-steps"
             aria-label={t(($) => $.workflows.bar.label)}
-            className="flex items-stretch gap-1 overflow-x-auto pb-1"
+            className="relative flex items-stretch gap-1 overflow-x-auto pb-1"
           >
-            {model.steps.map((step) => (
-              <li
-                key={step.statusKey}
-                aria-current={step.state === "current" ? "step" : undefined}
-                className="flex min-w-24 flex-none items-center gap-2 rounded-md px-2 py-1.5"
-              >
-                <StatusIcon
-                  status={step.statusKey}
-                  category={catalog.categoryOf(step.statusKey)}
-                  color={catalog.colorOf(step.statusKey)}
-                  icon={catalog.iconOf(step.statusKey)}
-                  className="h-3.5 w-3.5 shrink-0"
-                />
-                <span className="flex min-w-0 flex-col leading-tight">
-                  <b
+            {model.steps.map((step) => {
+              const current = step.isCurrent;
+              return (
+                <li
+                  key={step.statusKey}
+                  data-state={step.state}
+                  aria-current={current ? "step" : undefined}
+                  className={cn(
+                    "flex min-w-24 flex-none items-center gap-2 rounded-md px-2 py-1.5",
+                    current && "bg-brand/7 ring-1 ring-brand/30 dark:bg-brand/12",
+                  )}
+                >
+                  <span
                     className={cn(
-                      "truncate text-caption font-medium",
-                      step.state === "pending" ? "text-muted-foreground" : "text-foreground",
+                      "grid size-5 shrink-0 place-items-center rounded-full",
+                      current && "bg-brand/10 ring-2 ring-brand/30",
                     )}
                   >
-                    {labelOf(step.statusKey)}
-                  </b>
-                  <small className="whitespace-nowrap text-caption text-muted-foreground">
-                    {t(($) => $.workflows.bar[step.state])}
-                    {step.durationMs !== null ? ` · ${formatDuration(step.durationMs, t)}` : ""}
-                  </small>
-                </span>
-              </li>
-            ))}
+                    <StatusIcon
+                      status={step.statusKey}
+                      category={catalog.categoryOf(step.statusKey)}
+                      color={catalog.colorOf(step.statusKey)}
+                      icon={catalog.iconOf(step.statusKey)}
+                      className="h-3.5 w-3.5"
+                    />
+                  </span>
+                  <span className="flex min-w-0 flex-col leading-tight">
+                    <b
+                      className={cn(
+                        "truncate text-caption",
+                        current ? "font-semibold text-foreground" : "font-medium",
+                        step.state === "pending" ? "text-muted-foreground" : "text-foreground",
+                      )}
+                    >
+                      {labelOf(step.statusKey)}
+                    </b>
+                    <small
+                      className={cn(
+                        "whitespace-nowrap text-caption",
+                        current ? "font-medium text-brand" : "text-muted-foreground",
+                      )}
+                    >
+                      {t(($) => $.workflows.bar[step.state])}
+                      {step.durationMs !== null ? ` · ${formatDuration(step.durationMs, t)}` : ""}
+                    </small>
+                  </span>
+                </li>
+              );
+            })}
           </ol>
           <div className="flex items-center gap-2 pt-1 text-caption text-muted-foreground">
             <span className="shrink-0">{t(($) => $.workflows.bar.progress)}</span>

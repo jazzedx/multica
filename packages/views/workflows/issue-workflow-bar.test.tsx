@@ -94,6 +94,7 @@ describe("buildWorkflowBarModel", () => {
     const done = buildWorkflowBarModel(["todo", "in_progress", "done"].map(step), "done", [], categoryOf, Date.parse(NOW));
     expect(done!.done).toBe(3);
     expect(done!.percent).toBe(100);
+    expect(done!.steps.filter((s) => s.isCurrent).map((s) => s.statusKey)).toEqual(["done"]);
     expect(buildWorkflowBarModel(["todo", "in_progress", "done"].map(step), "blocked", [], categoryOf, Date.parse(NOW))).toBeNull();
   });
 
@@ -132,9 +133,14 @@ describe("IssueWorkflowBar", () => {
     const steps = screen.getByTestId("issue-workflow-bar-steps");
     expect(steps.textContent).toContain("In Progress");
     expect(steps.textContent).toContain("Done · 5 min");
-    expect(steps.textContent).toContain("Current · 5 min");
+    expect(steps.textContent).toContain("Current step · 5 min");
     expect(steps.textContent).toContain("Not started");
     expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("2");
+
+    const current = steps.querySelector('[aria-current="step"]');
+    expect(current?.getAttribute("data-state")).toBe("current");
+    expect(current?.className).toContain("bg-brand/7");
+    expect(current?.textContent).toContain("In Review");
   });
 
   it("shows a ticking running clock while an agent is working", () => {

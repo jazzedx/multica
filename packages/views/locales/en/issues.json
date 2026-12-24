@@ -2170,7 +2170,7 @@
       "progress": "Overall progress",
       "running": "Running {{time}}",
       "done": "Done",
-      "current": "Current",
+      "current": "Current step",
       "pending": "Not started"
     },
     "default_name": "Default",

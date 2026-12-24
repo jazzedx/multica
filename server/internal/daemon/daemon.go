@@ -10872,8 +10872,8 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// silence resumed a session the runtime cannot drive. Retire it so the
 	// next trigger starts fresh instead of re-entering the same hang; the
 	// cancel-ack (or the fail callback on daemon shutdown) carries it.
+	silent, wasSilent := outputObserver.silentFor()
 	if retiredSessionID == "" {
-		silent, wasSilent := outputObserver.silentFor()
 		if shouldRetireSilentResume(result.Status, task.PriorSessionID, silent, wasSilent) {
 			taskLog.Warn("resumed session produced no output before cancellation; retiring it so the next run starts fresh",
 				"session_id", task.PriorSessionID,
@@ -10945,6 +10945,37 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 				return TaskResult{Status: "blocked", Comment: draftErr.Error(), WorkDir: env.WorkDir, EnvRoot: env.RootDir, Usage: usageEntries}, nil
 			}
 			return TaskResult{Status: "completed", Comment: result.Output, WorkDir: env.WorkDir, EnvRoot: env.RootDir, Usage: usageEntries}, nil
+		}
+		// VTX-340: a resumed session that answers with nothing at all is not a
+		// run that worked without a final message — it is a saturated session
+		// failing silently. The backend reports status=completed with an empty
+		// output, the turn spent at most a single output token, and not one
+		// task message or tool call came out of it. Record it as a failure and
+		// retire the session, or the issue stalls on "agent finished" and
+		// every later trigger resumes the same dead session. A run that did
+		// its work through tool calls keeps the empty-output success path
+		// below: it has tool calls and output tokens, so it never matches.
+		if message, emptyResume := resumeNoOutputFailure(result, task.PriorSessionID, outputObserver.messages(), tools); emptyResume {
+			taskLog.Warn("resumed session completed with no output at all; recording as failed and retiring the session",
+				"session_id", task.PriorSessionID,
+				"output_tokens", totalOutputTokens(result.Usage),
+			)
+			if retiredSessionID == "" {
+				retiredSessionID = task.PriorSessionID
+			}
+			if retiredSessionID == "" {
+				retiredSessionID = result.SessionID
+			}
+			return TaskResult{
+				Status:           "blocked",
+				Comment:          message,
+				SessionID:        result.SessionID,
+				WorkDir:          env.WorkDir,
+				EnvRoot:          env.RootDir,
+				Usage:            usageEntries,
+				FailureReason:    string(taskfailure.ReasonAgentContextOverflow),
+				RetiredSessionID: retiredSessionID,
+			}, nil
 		}
 		if result.Output == "" {
 			// The agent completed successfully but produced no text output.
@@ -11403,6 +11434,18 @@ func withPriorTaskUsage(opts agent.ExecOptions, prior map[string]agent.TokenUsag
 		opts.OnUsage = func(usage map[string]agent.TokenUsage) { report(mergeUsage(prior, usage)) }
 	}
 	return opts
+}
+
+// totalOutputTokens sums the model output tokens across every provider/model
+// the run recorded. It is the token evidence the resume-no-output guard reads:
+// a run that really worked pays for its tool calls in output tokens even when
+// it writes no final message.
+func totalOutputTokens(usage map[string]agent.TokenUsage) int64 {
+	var total int64
+	for _, u := range usage {
+		total += u.OutputTokens
+	}
+	return total
 }
 
 // taskUsageEntries converts a backend's per-model usage map into the rows the

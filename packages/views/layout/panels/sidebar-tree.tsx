@@ -7,6 +7,7 @@ import { Bell, ChevronDown, ChevronRight, ChevronUp, Clock3, Lock } from "@multi
 import { cn } from "@multica/ui/lib/utils";
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
 import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
+import { TruncatedMarqueeTooltip } from "@multica/ui/components/common/marquee-tooltip";
 import { ShimmerText } from "@multica/ui/components/common/shimmer-text";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@multica/ui/components/ui/tooltip";
@@ -427,6 +428,7 @@ export function SidebarIssueList({
                 issue={issue}
                 href={p.issueDetail(issueRouteRef(issue))}
                 active={issue.id === activeIssueId}
+                emphasized={issue.id === activeIssueId || issue.id === openIssueId}
                 located={issue.id === locatedIssueId}
                 locating={settled && issue.id === locatingId}
                 statusColor={statusCatalog.colorOf(issue.status)}
@@ -649,6 +651,7 @@ const SidebarIssueRow = memo(function SidebarIssueRow({
   issue,
   href,
   active,
+  emphasized,
   located,
   locating,
   statusColor,
@@ -662,6 +665,8 @@ const SidebarIssueRow = memo(function SidebarIssueRow({
   issue: Issue;
   href: string;
   active: boolean;
+  /** The issue is open somewhere in the workspace: its title stays bold. */
+  emphasized: boolean;
   /** "Show in sidebar" found this row: it stays marked while the page does. */
   located: boolean;
   /** "Show in sidebar" asked for this row: scroll to it once. */
@@ -729,34 +734,37 @@ const SidebarIssueRow = memo(function SidebarIssueRow({
           label={statusLabel}
           className="size-3"
         />
-        <AppLink
-          href={unreadIssueHref(href, unread)}
-          newTabTitle={issue.title}
-          draggable={false}
-          data-issue-id={issue.id}
-          aria-current={active ? "page" : undefined}
-          onKeyDown={onKeyDown}
-          className={ISSUE_ROW_LINK_CLASS}
-        >
-          <ShimmerText
-            active={!!agents?.running}
-            className={cn(
-              "min-w-0 flex-1 truncate",
-              SIDEBAR_SHIMMER_CLASS,
-              active && "font-medium",
-              !inFlight && unread && "font-medium text-foreground",
-            )}
+        <TruncatedMarqueeTooltip content={issue.title}>
+          <AppLink
+            href={unreadIssueHref(href, unread)}
+            newTabTitle={issue.title}
+            draggable={false}
+            data-issue-id={issue.id}
+            aria-current={active ? "page" : undefined}
+            onKeyDown={onKeyDown}
+            className={ISSUE_ROW_LINK_CLASS}
           >
-            {issue.title}
-          </ShimmerText>
-          {agents ? (
-            <IssueAgentBadge agents={agents} />
-          ) : waitingWakeup ? (
-            <IssueWaitingBadge wsId={wsId} wakeup={waitingWakeup} />
-          ) : (
-            unread && <IssueUnreadDot unread={unread} />
-          )}
-        </AppLink>
+            <ShimmerText
+              active={!!agents?.running}
+              data-marquee-title=""
+              className={cn(
+                "min-w-0 flex-1 truncate",
+                SIDEBAR_SHIMMER_CLASS,
+                emphasized && "font-medium",
+                !inFlight && unread && "font-medium text-foreground",
+              )}
+            >
+              {issue.title}
+            </ShimmerText>
+            {agents ? (
+              <IssueAgentBadge agents={agents} />
+            ) : waitingWakeup ? (
+              <IssueWaitingBadge wsId={wsId} wakeup={waitingWakeup} />
+            ) : (
+              unread && <IssueUnreadDot unread={unread} />
+            )}
+          </AppLink>
+        </TruncatedMarqueeTooltip>
         {pinned && <ProjectPinBadge />}
       </div>
     </IssueActionsContextMenu>

@@ -2170,7 +2170,7 @@
       "progress": "Progresso geral",
       "running": "Em execução {{time}}",
       "done": "Concluído",
-      "current": "Atual",
+      "current": "Etapa atual",
       "pending": "Não iniciado"
     },
     "default_name": "Padrão",
