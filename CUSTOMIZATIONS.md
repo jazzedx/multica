@@ -1589,3 +1589,4 @@ Seams in upstream files:
 | `packages/views/locales/*/settings.json` | `page.tabs.welink_notify` 与 `members.global_admin_*` 文案（9 个 locale） | Low. Copy only. |
 | `server/internal/handler/workspace.go`、`workspace_delete_manifest_test.go` | 工作区删除图调用 `deleteWelinkNotifyWorkspaceData` 清掉 `welink_notify_policy`；删除清单登记 4 张 WeLink 表（策略随工作区删除，其余 3 张实例级/用户级保留） | Low. 删除图一行调用 + 清单登记；新工作区级表必须同时登记两处。 |
 | `packages/views/feature-map/registry.ts`、`registry.test.ts`、`packages/views/locales/*/feature-map.json` | 功能地图登记 `settings_welink_notify` 设置项与 9 个 locale 的用途/关键词文案 | Low. 仅新增一条注册项与文案。 |
+| `packages/views/settings/components/settings-page.test.tsx` | 集成区页签清单补上「WeLink notifications」一条 | Low. 既有用例的期望列表随新页签更新一行。 |

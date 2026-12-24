@@ -451,6 +451,7 @@ describe("SettingsPage information architecture", () => {
     expect(within(integrations).getAllByRole("link").map((link) => link.textContent)).toEqual([
       "Code repositories",
       "Messaging",
+      "WeLink notifications",
       "MCP servers",
       "Multica MCP",
     ]);

@@ -162,14 +162,16 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
     false,
   );
   const voiceInputAvailable = localVoiceAPI() !== undefined;
-  // WeLink notification settings (VTX-329): the entry is shown only when the
-  // server says the caller may read the config (global administrator,
-  // workspace administrator); everyone else gets no entry.
+  // WeLink notification settings (VTX-329): workspace owners and admins read
+  // their workspace's policy, and the server grants global administrators
+  // (who may be plain members) access to every workspace. Everyone else gets
+  // no entry.
   const welinkConfig = useQuery({
     ...welinkNotifyConfigOptions(workspace?.id ?? ""),
     enabled: !!workspace?.id && !isGuest,
   });
-  const showWelinkNotify = welinkConfig.isSuccess && welinkConfig.data != null;
+  const showWelinkNotify =
+    !isGuest && (role === "owner" || role === "admin" || (welinkConfig.isSuccess && welinkConfig.data != null));
   const entry = (
     value: string,
     label: string,
