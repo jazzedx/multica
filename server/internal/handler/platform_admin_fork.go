@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/go-chi/chi/v5"
 
@@ -45,16 +46,32 @@ func (h *Handler) ResolvePlatformAdmins(ctx context.Context) {
 	h.setPlatformRoots(roots)
 }
 
+// platformRootsState guards the resolved root set. Held behind a pointer so
+// copying a Handler value never copies a lock.
+type platformRootsState struct {
+	mu    sync.RWMutex
+	roots platformadmin.Roots
+}
+
 func (h *Handler) setPlatformRoots(roots platformadmin.Roots) {
-	h.platformRootsMu.Lock()
-	h.platformRoots = roots
-	h.platformRootsMu.Unlock()
+	state := h.platformRoots
+	if state == nil {
+		state = &platformRootsState{}
+		h.platformRoots = state
+	}
+	state.mu.Lock()
+	state.roots = roots
+	state.mu.Unlock()
 }
 
 func (h *Handler) platformAdminRoots() platformadmin.Roots {
-	h.platformRootsMu.RLock()
-	defer h.platformRootsMu.RUnlock()
-	return h.platformRoots
+	state := h.platformRoots
+	if state == nil {
+		return platformadmin.Roots{}
+	}
+	state.mu.RLock()
+	defer state.mu.RUnlock()
+	return state.roots
 }
 
 func (h *Handler) platformAdminStore() *platformadmin.Store {

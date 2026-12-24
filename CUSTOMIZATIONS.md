@@ -1610,7 +1610,7 @@ Seams in upstream files:
 | `server/internal/handler/platform_admin_fork.go`、`platform_admin_fork_test.go` | 薄适配：`ResolvePlatformAdmins`、`/api/platform/admins`、`/api/platform/users` 与既有 `/api/global-admins*` 委托 | Low. Fork-owned handler file；路由只登记一次。 |
 | `server/internal/handler/welink_notify_fork.go`、`welink_notify_fork_test.go` | 访问判定改走 `IsPlatformAdmin` / `CanManage`，删除对管理租户工作区所有者与 `global_admin` 表的直接依赖 | Low. Fork-owned handler file。 |
 | `server/cmd/server/router.go`、`handler.go` | 注册 `/api/platform/*`，`/api/global-admins*` 移出工作区成员组；读取 `MULTICA_PLATFORM_ROOT_EMAILS` 并启动时解析根 | Low. 仅路由与配置登记。 |
-| `packages/custom-overview/platform/*` | 平台管理员页面（名单、搜索任命、四态、无二次确认）、零工作区提示条、namespace `platform` 的 i18n（en + zh-Hans，其余语言回退英文） | Low. Own custom package；`package.json` 仅 export map 一行。 |
+| `packages/custom-overview/platform/*` | 平台管理员页面（名单、搜索任命、四态、移除二次确认）、零工作区提示条、namespace `platform` 的 i18n（en + zh-Hans，其余语言回退英文） | Low. Own custom package；`package.json` 仅 export map 一行。 |
 | `apps/web/app/[workspaceSlug]/(dashboard)/platform/admins/page.tsx` | 一行再导出 `PlatformAdminsPage` | Low. 仅路由登记。 |
 | `packages/core/welink-notify/queries.ts`、`packages/core/paths/paths.ts` | `GlobalAdminsSchema` 增 `is_platform_admin`，删任命/移除请求；新增 `platformAdmins()` 路径 | Low. 字段名不变，仅增一个可选字段。 |
 | `packages/views/layout/account-menu.tsx`、`packages/views/settings/components/{members-tab,settings-page}.tsx` | 账户菜单入口、成员页只读徽标；删除成员页任命卡片 | Low. 薄适配，逻辑在 `custom-overview/platform` 与接口里。 |

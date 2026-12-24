@@ -12,7 +12,6 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -25,7 +24,6 @@ import (
 	"github.com/multica-ai/multica/server/internal/cloudclient"
 	"github.com/multica-ai/multica/server/internal/collab"
 	"github.com/multica-ai/multica/server/internal/connectedapps"
-	"github.com/multica-ai/multica/server/internal/custom/platformadmin"
 	"github.com/multica-ai/multica/server/internal/daemonws"
 	"github.com/multica-ai/multica/server/internal/dbreader"
 	"github.com/multica-ai/multica/server/internal/entitlement"
@@ -549,10 +547,10 @@ type Handler struct {
 	// companyAdmin caches the resolved company admin workspace. Nil looks it
 	// up on every request.
 	companyAdmin *companyAdminWorkspaceCache
-	// platformRoots are the user ids the platform root emails resolved to.
-	// Resolved once at startup (VTX-345); guarded by platformRootsMu.
-	platformRootsMu sync.RWMutex
-	platformRoots   platformadmin.Roots
+	// platformRoots holds the user ids the platform root emails resolved to.
+	// Resolved once at startup (VTX-345); the pointer holds the lock so a
+	// copied Handler value never carries a lock.
+	platformRoots *platformRootsState
 }
 
 func New(queries *db.Queries, txStarter txStarter, hub *realtime.Hub, bus *events.Bus, emailService *service.EmailService, store storage.Storage, cfSigner *auth.CloudFrontSigner, analyticsClient analytics.Client, cfg Config, daemonHubs ...*daemonws.Hub) *Handler {

@@ -8,6 +8,16 @@ import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@multica/ui/components/ui/alert-dialog";
 import { cn } from "@multica/ui/lib/utils";
 import { ApiError } from "@multica/core/api";
 import { resolvePublicFileUrl } from "@multica/core/workspace/avatar-url";
@@ -21,6 +31,7 @@ import {
   platformUsersOptions,
   removePlatformAdmin,
 } from "./queries";
+import type { PlatformAdmin } from "./queries";
 import { canRemove, mergeCandidates } from "./platform-admins-model";
 
 const SEARCH_DEBOUNCE_MS = 250;
@@ -42,6 +53,7 @@ export function PlatformAdminsPage() {
   const data = adminsQuery.data;
 
   const [searchText, setSearchText] = useState("");
+  const [pendingRemove, setPendingRemove] = useState<PlatformAdmin | null>(null);
   const [term, setTerm] = useState("");
   useEffect(() => {
     const timer = window.setTimeout(() => setTerm(searchText.trim()), SEARCH_DEBOUNCE_MS);
@@ -71,9 +83,13 @@ export function PlatformAdminsPage() {
     mutationFn: (userId: string) => removePlatformAdmin(userId),
     onSuccess: () => {
       toast.success(t(($) => $.removed_toast));
+      setPendingRemove(null);
       invalidate();
     },
-    onError: () => toast.error(t(($) => $.action_failed)),
+    onError: () => {
+      toast.error(t(($) => $.action_failed));
+      setPendingRemove(null);
+    },
   });
 
   const header = (
@@ -182,10 +198,9 @@ export function PlatformAdminsPage() {
                       aria-label={t(($) => $.remove_aria, {
                         name: admin.name || admin.email,
                       })}
-                      disabled={remove.isPending}
                       aria-busy={remove.isPending && remove.variables === admin.user_id ? true : undefined}
                       data-testid={`platform-admin-remove-${admin.user_id}`}
-                      onClick={() => remove.mutate(admin.user_id)}
+                      onClick={() => setPendingRemove(admin)}
                     >
                       {t(($) => $.remove)}
                     </Button>
@@ -278,6 +293,39 @@ export function PlatformAdminsPage() {
         </p>
         {body}
       </div>
+      {pendingRemove ? (
+        <AlertDialog
+          open
+          onOpenChange={(open) => {
+            if (!open && !remove.isPending) setPendingRemove(null);
+          }}
+        >
+          <AlertDialogContent data-testid="platform-admin-remove-dialog">
+            <AlertDialogHeader>
+              <AlertDialogTitle>{t(($) => $.remove_confirm_title)}</AlertDialogTitle>
+              <AlertDialogDescription>
+                {t(($) => $.remove_confirm_description, {
+                  name: pendingRemove.name || pendingRemove.email,
+                })}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={remove.isPending}>
+                {t(($) => $.remove_confirm_cancel)}
+              </AlertDialogCancel>
+              <AlertDialogAction
+                variant="destructive"
+                disabled={remove.isPending}
+                aria-busy={remove.isPending || undefined}
+                data-testid="platform-admin-remove-confirm"
+                onClick={() => remove.mutate(pendingRemove.user_id)}
+              >
+                {t(($) => $.remove_confirm_action)}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      ) : null}
     </div>
   );
 }

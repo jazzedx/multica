@@ -75,7 +75,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-it("shows the root list and removes an appointed admin on click without a confirmation dialog", async () => {
+it("opens a confirmation dialog on remove and sends nothing until confirmed", async () => {
   answer({ admins: [root, appointed], can_manage: true, is_platform_admin: true });
   render(page(<PlatformAdminsPage />) as never);
 
@@ -84,11 +84,45 @@ it("shows the root list and removes an appointed admin on click without a confir
   expect(screen.queryByTestId("platform-admin-remove-u-root")).toBeNull();
 
   fireEvent.click(screen.getByTestId("platform-admin-remove-u-2"));
+  await waitFor(() => expect(screen.getByTestId("platform-admin-remove-dialog")).toBeTruthy());
+  expect(request).not.toHaveBeenCalledWith("/api/global-admins/u-2", { method: "DELETE" });
+
+  fireEvent.click(screen.getByTestId("platform-admin-remove-confirm"));
   await waitFor(() =>
     expect(request).toHaveBeenCalledWith("/api/global-admins/u-2", { method: "DELETE" }),
   );
-  expect(screen.queryByRole("alertdialog")).toBeNull();
   await waitFor(() => expect(toast.success).toHaveBeenCalled());
+  await waitFor(() => expect(screen.queryByTestId("platform-admin-remove-dialog")).toBeNull());
+});
+
+it("cancels the removal without sending a request", async () => {
+  answer({ admins: [root, appointed], can_manage: true, is_platform_admin: true });
+  render(page(<PlatformAdminsPage />) as never);
+
+  await waitFor(() => expect(screen.getByTestId("platform-admin-remove-u-2")).toBeTruthy());
+  fireEvent.click(screen.getByTestId("platform-admin-remove-u-2"));
+  await waitFor(() => expect(screen.getByTestId("platform-admin-remove-dialog")).toBeTruthy());
+
+  fireEvent.click(screen.getByRole("button", { name: "remove_confirm_cancel" }));
+  await waitFor(() => expect(screen.queryByTestId("platform-admin-remove-dialog")).toBeNull());
+  expect(request).not.toHaveBeenCalledWith("/api/global-admins/u-2", { method: "DELETE" });
+});
+
+it("closes the dialog and reports failure when removal fails", async () => {
+  request.mockImplementation(async (_path: string, init?: { method?: string }) => {
+    if (init?.method === "DELETE") throw new Error("nope");
+    return { admins: [root, appointed], can_manage: true, is_platform_admin: true };
+  });
+  render(page(<PlatformAdminsPage />) as never);
+
+  await waitFor(() => expect(screen.getByTestId("platform-admin-remove-u-2")).toBeTruthy());
+  fireEvent.click(screen.getByTestId("platform-admin-remove-u-2"));
+  await waitFor(() => expect(screen.getByTestId("platform-admin-remove-dialog")).toBeTruthy());
+  fireEvent.click(screen.getByTestId("platform-admin-remove-confirm"));
+
+  await waitFor(() => expect(toast.error).toHaveBeenCalled());
+  await waitFor(() => expect(screen.queryByTestId("platform-admin-remove-dialog")).toBeNull());
+  expect(screen.getByTestId("platform-admin-u-2")).toBeTruthy();
 });
 
 it("shows the readonly notice without a search box to a platform admin who is not a root", async () => {
