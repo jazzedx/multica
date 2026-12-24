@@ -44,8 +44,8 @@
   "table": {
     "title": "按工作区明细",
     "workspace": "工作区",
-    "members": "成员",
-    "active_members": "活跃成员",
+    "members": "成员数",
+    "active_members": "活跃成员数",
     "chats_started": "发起聊天",
     "messages_sent": "发送消息",
     "issues_created": "新建任务",
@@ -97,12 +97,12 @@
     "table": {
       "title": "智能体使用明细",
       "workspace": "工作区",
-      "agents": "智能体",
+      "agents": "智能体数量",
       "runs": "运行次数",
       "succeeded": "已完成",
       "failed": "失败",
       "cancelled": "已取消",
-      "success_rate": "成功率"
+      "success_rate": "执行成功率"
     }
   },
   "tasks": {
@@ -124,7 +124,7 @@
     "table": {
       "title": "任务完成明细",
       "workspace": "工作区",
-      "created": "全部新建任务",
+      "created": "全部任务",
       "done": "已完成",
       "closed": "已取消/关闭",
       "completed": "周期内完成",
@@ -155,7 +155,7 @@
       "total": "总 Token",
       "cost": "费用估算",
       "share": "Token 占比",
-      "count": "模型数",
+      "count": "模型数量",
       "tokens": "Token"
     },
     "providers": "服务商数量",
@@ -181,7 +181,7 @@
     "table": {
       "title": "代码量明细",
       "workspace": "工作区",
-      "repositories": "代码仓",
+      "repositories": "代码仓数量",
       "commits": "提交次数",
       "additions": "新增行数",
       "deletions": "删除行数"
@@ -215,9 +215,6 @@
     "nameless": "未命名成员",
     "empty": "本周期内没有模型用量。"
   },
-  "sidebar_home_label": "首页",
-  "sidebar_home": "仪表盘",
-  "sidebar_workspace_select": "切换工作区",
   "workspace_detail": {
     "period": "近 {{days}} 天 · {{timezone}}",
     "overview": "项目总览",
@@ -241,5 +238,6 @@
       "models": "模型用量",
       "code": "代码活动"
     }
-  }
+  },
+  "breadcrumb": "面包屑导航"
 }

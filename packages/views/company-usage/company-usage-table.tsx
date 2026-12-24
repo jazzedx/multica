@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useId, useMemo, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, Filter, FilterX, X } from "@multica/ui/icons";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, Filter, FilterX, X } from "@multica/ui/icons";
 import { Input } from "@multica/ui/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@multica/ui/components/ui/popover";
 import type { CompanyUsageWorkspace } from "@multica/core/company-usage";
@@ -10,26 +10,63 @@ import { useLocale } from "../i18n";
 import { formatTokenCount } from "../common/format-token-count";
 import { formatUsd } from "../runtimes/utils";
 import { useCompanyUsageT } from "./i18n";
-import { groupWorkspacesByCompany } from "./company-usage-model";
+import {
+  groupWorkspacesByCompany,
+  modelTotalTokens,
+  type CompanyWorkspaceGroup,
+} from "./company-usage-model";
 import {
   CountValue,
   RateValue,
   Unavailable,
   WorkspaceName,
+  modelCost,
   successDenominator,
+  useCompanyLabel,
   workspaceModelSummary,
+  type WorkspaceModelSummary,
 } from "./company-usage-shared";
 
 type SortDirection = "asc" | "desc";
 type SortValue = number | string | null;
+
+interface RatePair {
+  numerator: number | null;
+  denominator: number | null;
+}
+
+/** Every number one row of the table shows, for a workspace or a company rollup. */
+interface MetricValues {
+  members: number | null;
+  active_members: number | null;
+  agents_total: number | null;
+  agents_runs: number | null;
+  agents_success: RatePair;
+  tasks_created: number | null;
+  tasks_done: number | null;
+  tasks_completion: RatePair;
+  models: WorkspaceModelSummary | null;
+  code_repositories: number | null;
+  code_additions: number | null;
+  code_deletions: number | null;
+}
+
+interface TableRow {
+  kind: "workspace" | "group";
+  key: string;
+  name: string;
+  slug: string;
+  workspace: CompanyUsageWorkspace | null;
+  metrics: MetricValues;
+}
 
 interface ColumnDef {
   key: string;
   label: string;
   align: "left" | "right";
   kind: "text" | "number";
-  value: (row: CompanyUsageWorkspace) => SortValue;
-  render: (row: CompanyUsageWorkspace, locale: string) => ReactNode;
+  value: (row: TableRow) => SortValue;
+  render: (row: TableRow, locale: string) => ReactNode;
   /** Extra data attribute for one cell (kept for tests reading model cells). */
   dataCol?: string;
 }
@@ -52,28 +89,118 @@ function compareValues(a: SortValue, b: SortValue, direction: SortDirection): nu
   return direction === "asc" ? order : -order;
 }
 
+function workspaceTableRow(row: CompanyUsageWorkspace): TableRow {
+  return {
+    kind: "workspace",
+    key: row.id,
+    name: row.name || row.slug,
+    slug: row.slug,
+    workspace: row,
+    metrics: {
+      members: row.members,
+      active_members: row.active_members,
+      agents_total: row.agents.total,
+      agents_runs: row.agents.runs,
+      agents_success: {
+        numerator: row.agents.runs_succeeded,
+        denominator: successDenominator(row.agents.runs_succeeded, row.agents.runs_failed),
+      },
+      tasks_created: row.tasks.created,
+      tasks_done: row.tasks.done,
+      tasks_completion: { numerator: row.tasks.done, denominator: row.tasks.created },
+      models: workspaceModelSummary(row.models),
+      code_repositories: row.code.repositories,
+      code_additions: row.code.additions,
+      code_deletions: row.code.deletions,
+    },
+  };
+}
+
+function sumNullable(values: (number | null)[]): number | null {
+  let total = 0;
+  for (const value of values) {
+    if (value === null) return null;
+    total += value;
+  }
+  return total;
+}
+
+function sumRate(pairs: RatePair[]): RatePair {
+  return {
+    numerator: sumNullable(pairs.map((pair) => pair.numerator)),
+    denominator: sumNullable(pairs.map((pair) => pair.denominator)),
+  };
+}
+
+/** A company's models counted once across its workspaces; null if any read failed. */
+function aggregateModels(workspaces: readonly CompanyUsageWorkspace[]): WorkspaceModelSummary | null {
+  const keys = new Set<string>();
+  let tokens = 0;
+  let cost = 0;
+  for (const workspace of workspaces) {
+    if (workspace.models === null) return null;
+    for (const model of workspace.models) {
+      keys.add(`${model.provider}\u0000${model.model}`);
+      tokens += modelTotalTokens(model);
+      cost += modelCost(model);
+    }
+  }
+  return { count: keys.size, tokens, cost };
+}
+
+function groupTableRow(group: CompanyWorkspaceGroup<CompanyUsageWorkspace>, label: string): TableRow {
+  const rows = group.workspaces.map(workspaceTableRow);
+  const metrics = rows.map((row) => row.metrics);
+  return {
+    kind: "group",
+    key: group.domain || "unknown",
+    name: label,
+    slug: "",
+    workspace: null,
+    metrics: {
+      members: sumNullable(metrics.map((item) => item.members)),
+      active_members: sumNullable(metrics.map((item) => item.active_members)),
+      agents_total: sumNullable(metrics.map((item) => item.agents_total)),
+      agents_runs: sumNullable(metrics.map((item) => item.agents_runs)),
+      agents_success: sumRate(metrics.map((item) => item.agents_success)),
+      tasks_created: sumNullable(metrics.map((item) => item.tasks_created)),
+      tasks_done: sumNullable(metrics.map((item) => item.tasks_done)),
+      tasks_completion: sumRate(metrics.map((item) => item.tasks_completion)),
+      models: aggregateModels(group.workspaces),
+      code_repositories: sumNullable(metrics.map((item) => item.code_repositories)),
+      code_additions: sumNullable(metrics.map((item) => item.code_additions)),
+      code_deletions: sumNullable(metrics.map((item) => item.code_deletions)),
+    },
+  };
+}
+
 /**
- * The merged per-workspace detail table. Every column header sorts (another
- * click reverses the order) and carries a filter popover; rows stay grouped by
- * company and start sorted by member count, largest first.
+ * The merged per-workspace detail table. Each column header sorts (another
+ * click reverses the order) and carries a filter popover; every row belongs to
+ * a company group whose summary line collapses and expands to show or hide its
+ * workspaces. Clicking a workspace opens its in-page detail.
  */
 export function CompanyWorkspaceTable({
   rows,
   adminWorkspaceID,
+  onOpenWorkspace,
 }: {
   rows: readonly CompanyUsageWorkspace[];
   adminWorkspaceID: string;
+  onOpenWorkspace?: (row: CompanyUsageWorkspace) => void;
 }) {
   const { t } = useCompanyUsageT();
   const locale = useLocale();
+  const companyLabel = useCompanyLabel();
   const [sort, setSort] = useState<{ key: string; direction: SortDirection }>(DEFAULT_SORT);
   const [filters, setFilters] = useState<Record<string, string>>({});
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
   const columns = useMemo<ColumnDef[]>(() => {
     const numberCol = (
       key: string,
       label: string,
-      pick: (row: CompanyUsageWorkspace) => number | null,
+      pick: (metrics: MetricValues) => number | null,
       dataCol?: string,
     ): ColumnDef => ({
       key,
@@ -81,35 +208,27 @@ export function CompanyWorkspaceTable({
       align: "right",
       kind: "number",
       dataCol,
-      value: (row) => pick(row),
-      render: (row, loc) => <CountValue value={pick(row)} locale={loc} />,
-    });
-    const textCol = (
-      key: string,
-      label: string,
-      pick: (row: CompanyUsageWorkspace) => string | null,
-    ): ColumnDef => ({
-      key,
-      label,
-      align: "left",
-      kind: "text",
-      value: (row) => pick(row),
-      render: (row) => pick(row) ?? t(($) => $.table.none),
+      value: (row) => pick(row.metrics),
+      render: (row, loc) => <CountValue value={pick(row.metrics)} locale={loc} />,
     });
     const rateCol = (
       key: string,
       label: string,
-      numerator: (row: CompanyUsageWorkspace) => number | null,
-      denominator: (row: CompanyUsageWorkspace) => number | null,
+      pick: (metrics: MetricValues) => RatePair,
     ): ColumnDef => ({
       key,
       label,
       align: "right",
       kind: "number",
-      value: (row) => rate(numerator(row), denominator(row)),
-      render: (row) => <RateValue numerator={numerator(row)} denominator={denominator(row)} />,
+      value: (row) => {
+        const pair = pick(row.metrics);
+        return rate(pair.numerator, pair.denominator);
+      },
+      render: (row) => {
+        const pair = pick(row.metrics);
+        return <RateValue numerator={pair.numerator} denominator={pair.denominator} />;
+      },
     });
-    const modelSummary = (row: CompanyUsageWorkspace) => workspaceModelSummary(row.models);
     return [
       {
         key: "workspace",
@@ -117,59 +236,36 @@ export function CompanyWorkspaceTable({
         align: "left",
         kind: "text",
         value: (row) => row.name || row.slug,
-        render: (row) => (
-          <WorkspaceName row={row} isAdminWorkspace={row.id === adminWorkspaceID} />
-        ),
-      },
-      numberCol("members", t(($) => $.table.members), (row) => row.members),
-      numberCol("active_members", t(($) => $.table.active_members), (row) => row.active_members),
-      numberCol("chats_started", t(($) => $.table.chats_started), (row) => row.chats_started),
-      numberCol("messages_sent", t(($) => $.table.messages_sent), (row) => row.messages_sent),
-      numberCol("issues_created", t(($) => $.table.issues_created), (row) => row.issues_created),
-      numberCol("comments", t(($) => $.table.comments), (row) => row.comments),
-      textCol("last_active_on", t(($) => $.table.last_active), (row) => row.last_active_on),
-      numberCol("agents_total", t(($) => $.agents.table.agents), (row) => row.agents.total),
-      numberCol("agents_runs", t(($) => $.agents.table.runs), (row) => row.agents.runs),
-      numberCol("agents_succeeded", t(($) => $.agents.table.succeeded), (row) => row.agents.runs_succeeded),
-      numberCol("agents_failed", t(($) => $.agents.table.failed), (row) => row.agents.runs_failed),
-      numberCol("agents_cancelled", t(($) => $.agents.table.cancelled), (row) => row.agents.runs_cancelled),
-      rateCol(
-        "agents_success_rate",
-        t(($) => $.agents.table.success_rate),
-        (row) => row.agents.runs_succeeded,
-        (row) => successDenominator(row.agents.runs_succeeded, row.agents.runs_failed),
-      ),
-      numberCol("tasks_created", t(($) => $.tasks.table.created), (row) => row.tasks.created),
-      numberCol("tasks_done", t(($) => $.tasks.table.done), (row) => row.tasks.done),
-      numberCol("tasks_closed", t(($) => $.tasks.table.closed), (row) => row.tasks.closed),
-      numberCol("tasks_completed", t(($) => $.tasks.table.completed), (row) => row.tasks.completed),
-      rateCol(
-        "tasks_completion_rate",
-        t(($) => $.tasks.table.completion_rate),
-        (row) => row.tasks.done,
-        (row) => row.tasks.created,
-      ),
-      {
-        key: "models_count",
-        label: t(($) => $.models.table.count),
-        align: "right",
-        kind: "number",
-        dataCol: "models_count",
-        value: (row) => modelSummary(row)?.count ?? null,
-        render: (row, loc) => {
-          const summary = modelSummary(row);
-          return summary === null ? <Unavailable /> : summary.count.toLocaleString(loc);
+        render: (row) => {
+          if (!row.workspace) return null;
+          const workspace = row.workspace;
+          return (
+            <WorkspaceName
+              row={workspace}
+              isAdminWorkspace={workspace.id === adminWorkspaceID}
+              onOpen={onOpenWorkspace ? () => onOpenWorkspace(workspace) : undefined}
+            />
+          );
         },
       },
+      numberCol("members", t(($) => $.table.members), (m) => m.members),
+      numberCol("active_members", t(($) => $.table.active_members), (m) => m.active_members),
+      numberCol("agents_total", t(($) => $.agents.table.agents), (m) => m.agents_total),
+      numberCol("agents_runs", t(($) => $.agents.table.runs), (m) => m.agents_runs),
+      rateCol("agents_success_rate", t(($) => $.agents.table.success_rate), (m) => m.agents_success),
+      numberCol("tasks_created", t(($) => $.tasks.table.created), (m) => m.tasks_created),
+      numberCol("tasks_done", t(($) => $.tasks.table.done), (m) => m.tasks_done),
+      rateCol("tasks_completion_rate", t(($) => $.tasks.table.completion_rate), (m) => m.tasks_completion),
+      numberCol("models_count", t(($) => $.models.table.count), (m) => m.models?.count ?? null, "models_count"),
       {
         key: "models_tokens",
         label: t(($) => $.models.table.tokens),
         align: "right",
         kind: "number",
         dataCol: "models_tokens",
-        value: (row) => modelSummary(row)?.tokens ?? null,
+        value: (row) => row.metrics.models?.tokens ?? null,
         render: (row) => {
-          const summary = modelSummary(row);
+          const summary = row.metrics.models;
           return summary === null ? <Unavailable /> : formatTokenCount(summary.tokens);
         },
       },
@@ -179,18 +275,17 @@ export function CompanyWorkspaceTable({
         align: "right",
         kind: "number",
         dataCol: "models_cost",
-        value: (row) => modelSummary(row)?.cost ?? null,
+        value: (row) => row.metrics.models?.cost ?? null,
         render: (row) => {
-          const summary = modelSummary(row);
+          const summary = row.metrics.models;
           return summary === null ? <Unavailable /> : formatUsd(summary.cost);
         },
       },
-      numberCol("code_repositories", t(($) => $.code.table.repositories), (row) => row.code.repositories),
-      numberCol("code_commits", t(($) => $.code.table.commits), (row) => row.code.commits),
-      numberCol("code_additions", t(($) => $.code.table.additions), (row) => row.code.additions),
-      numberCol("code_deletions", t(($) => $.code.table.deletions), (row) => row.code.deletions),
+      numberCol("code_repositories", t(($) => $.code.table.repositories), (m) => m.code_repositories),
+      numberCol("code_additions", t(($) => $.code.table.additions), (m) => m.code_additions),
+      numberCol("code_deletions", t(($) => $.code.table.deletions), (m) => m.code_deletions),
     ];
-  }, [t, adminWorkspaceID]);
+  }, [t, adminWorkspaceID, onOpenWorkspace]);
 
   const activeFilters = Object.entries(filters).filter(([, value]) => value.trim() !== "");
   const filteredGroups = useMemo(() => {
@@ -198,21 +293,22 @@ export function CompanyWorkspaceTable({
     const active = Object.entries(filters).filter(([, value]) => value.trim() !== "");
     return groups
       .map((group) => {
-        const matching = group.workspaces.filter((row) =>
-          active.every(([key, raw]) => {
+        const matching = group.workspaces.filter((workspace) => {
+          const row = workspaceTableRow(workspace);
+          return active.every(([key, raw]) => {
             const column = columns.find((item) => item.key === key);
             if (!column) return true;
             const query = raw.trim().toLowerCase();
             const value = column.value(row);
             const text = value === null ? "" : String(value).toLowerCase();
             return text.includes(query);
-          }),
-        );
+          });
+        });
         const sortColumn = columns.find((item) => item.key === sort.key);
         const sorted = [...matching].sort((a, b) => {
           if (!sortColumn) return 0;
           return (
-            compareValues(sortColumn.value(a), sortColumn.value(b), sort.direction) ||
+            compareValues(sortColumn.value(workspaceTableRow(a)), sortColumn.value(workspaceTableRow(b)), sort.direction) ||
             (a.name || a.slug).localeCompare(b.name || b.slug)
           );
         });
@@ -238,11 +334,15 @@ export function CompanyWorkspaceTable({
       return next;
     });
   };
+  const toggleGroup = (key: string) => {
+    setCollapsed((current) => ({ ...current, [key]: !current[key] }));
+  };
 
-  const groupHead = "border-l border-surface-border px-3 py-2 text-center text-caption font-medium text-muted-foreground";
   const stickyHead = "sticky left-0 z-20 border-r border-surface-border bg-surface px-4 py-2 text-left align-bottom text-caption font-medium text-muted-foreground";
   const stickyCell = "sticky left-0 z-10 border-r border-surface-border bg-surface px-4 py-2";
+  const stickyGroupCell = "sticky left-0 z-10 border-r border-surface-border bg-muted px-4 py-2";
   const cell = "whitespace-nowrap px-3 py-2 text-right tabular-nums";
+  const groupCell = "whitespace-nowrap px-3 py-2 text-right font-medium tabular-nums";
 
   const renderSortButton = (column: ColumnDef) => {
     const active = sort.key === column.key;
@@ -263,7 +363,7 @@ export function CompanyWorkspaceTable({
     );
   };
 
-  const renderHeaderCell = (column: ColumnDef, sticky = false) => {
+  const renderHeaderCell = (column: ColumnDef) => {
     const active = sort.key === column.key;
     const hasFilter = (filters[column.key] ?? "").trim() !== "";
     return (
@@ -272,14 +372,14 @@ export function CompanyWorkspaceTable({
         scope="col"
         aria-sort={active ? (sort.direction === "asc" ? "ascending" : "descending") : "none"}
         className={cn(
-          "whitespace-nowrap px-3 py-2",
-          sticky ? stickyHead : column.align === "right" ? "text-right" : "text-left",
+          column.key === "workspace" ? stickyHead : "whitespace-nowrap px-3 py-2",
+          column.key !== "workspace" && (column.align === "right" ? "text-right" : "text-left"),
         )}
       >
         <span
           className={cn(
             "inline-flex items-center gap-0.5",
-            column.align === "right" && !sticky ? "flex-row-reverse" : undefined,
+            column.align === "right" ? "flex-row-reverse" : undefined,
           )}
         >
           {renderSortButton(column)}
@@ -335,76 +435,82 @@ export function CompanyWorkspaceTable({
         </div>
       ) : null}
       <div className="overflow-x-auto">
-      <table data-table="detail" className="w-full min-w-max border-collapse text-body">
-        <thead>
-          <tr className="border-b border-surface-border">
-            <th
-              rowSpan={2}
-              scope="col"
-              aria-sort={sort.key === "workspace" ? (sort.direction === "asc" ? "ascending" : "descending") : "none"}
-              className={stickyHead}
-            >
-              <span className="inline-flex items-center gap-0.5">
-                {renderSortButton(columns[0]!)}
-                <ColumnFilter
-                  column={columns[0]!}
-                  value={filters[columns[0]!.key] ?? ""}
-                  active={(filters[columns[0]!.key] ?? "").trim() !== ""}
-                  onChange={(value) => setFilter(columns[0]!.key, value)}
-                  onClear={() => clearFilter(columns[0]!.key)}
-                />
-              </span>
-            </th>
-            <th colSpan={7} scope="colgroup" className={groupHead}>{t(($) => $.table.groups.activity)}</th>
-            <th colSpan={6} scope="colgroup" className={groupHead}>{t(($) => $.table.groups.agents)}</th>
-            <th colSpan={5} scope="colgroup" className={groupHead}>{t(($) => $.table.groups.tasks)}</th>
-            <th colSpan={3} scope="colgroup" className={groupHead}>{t(($) => $.table.groups.models)}</th>
-            <th colSpan={4} scope="colgroup" className={groupHead}>{t(($) => $.table.groups.code)}</th>
-          </tr>
-          <tr className="border-b border-surface-border">
-            {columns.slice(1).map((column) => renderHeaderCell(column))}
-          </tr>
-        </thead>
-        <tbody>
-          {filteredGroups.length === 0 ? (
-            <tr>
-              <td colSpan={columns.length} className="px-4 py-8 text-center text-body text-muted-foreground">
-                {t(($) => $.table.filtered_empty)}
-              </td>
+        <table data-table="detail" className="w-full min-w-max border-collapse text-body">
+          <thead>
+            <tr className="border-b border-surface-border">
+              {columns.map(renderHeaderCell)}
             </tr>
-          ) : filteredGroups.map((group) => (
-            <Fragment key={group.domain || "unknown"}>
-              <tr data-company-group={group.domain || "unknown"} className="border-b bg-muted/60">
-                <th colSpan={columns.length} scope="colgroup" className="sticky left-0 px-4 py-1.5 text-left text-caption font-medium text-muted-foreground">
-                  {group.company === "hustcad"
-                    ? t(($) => $.companies.hustcad)
-                    : group.company === "poissonsoft"
-                      ? t(($) => $.companies.poissonsoft)
-                      : group.domain || t(($) => $.companies.unknown)}
-                  <span className="ms-2 font-normal">{t(($) => $.company_workspaces, { count: group.workspaces.length })}</span>
-                </th>
+          </thead>
+          <tbody>
+            {filteredGroups.length === 0 ? (
+              <tr>
+                <td colSpan={columns.length} className="px-4 py-8 text-center text-body text-muted-foreground">
+                  {t(($) => $.table.filtered_empty)}
+                </td>
               </tr>
-              {group.workspaces.map((row) => (
-                <tr key={row.id} data-workspace={row.slug} className="border-b last:border-b-0">
-                  {columns.map((column, index) => (
-                    <td
-                      key={column.key}
-                      data-col={column.dataCol}
-                      className={cn(
-                        index === 0 ? stickyCell : cell,
-                        column.align === "left" && index !== 0 ? "text-left" : undefined,
-                        column.key === "last_active_on" ? "text-muted-foreground" : undefined,
-                      )}
-                    >
-                      {column.render(row, locale)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </Fragment>
-          ))}
-        </tbody>
-      </table>
+            ) : filteredGroups.map((group) => {
+              const groupKey = group.domain || "unknown";
+              const expanded = !collapsed[groupKey];
+              const summary = groupTableRow(group, companyLabel(group));
+              return (
+                <Fragment key={groupKey}>
+                  <tr data-company-group={groupKey} data-expanded={expanded ? "true" : "false"} className="border-b border-surface-border bg-muted">
+                    {columns.map((column, index) => index === 0 ? (
+                      <td key={column.key} className={stickyGroupCell}>
+                        <button
+                          type="button"
+                          aria-expanded={expanded}
+                          onClick={() => toggleGroup(groupKey)}
+                          className="inline-flex items-center gap-1.5 rounded-md text-left text-body outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+                        >
+                          <ChevronRight
+                            aria-hidden="true"
+                            className={cn(
+                              "size-3.5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none",
+                              expanded && "rotate-90",
+                            )}
+                          />
+                          <span className="font-medium">{summary.name}</span>
+                          <span className="text-caption font-normal text-muted-foreground">
+                            {t(($) => $.company_workspaces, { count: group.workspaces.length })}
+                          </span>
+                        </button>
+                      </td>
+                    ) : (
+                      <td
+                        key={column.key}
+                        data-col={column.dataCol}
+                        data-summary-col={column.key}
+                        className={cn(groupCell, column.align === "left" ? "text-left" : undefined)}
+                      >
+                        {column.render(summary, locale)}
+                      </td>
+                    ))}
+                  </tr>
+                  {expanded ? group.workspaces.map((workspace) => {
+                    const row = workspaceTableRow(workspace);
+                    return (
+                      <tr key={workspace.id} data-workspace={workspace.slug} className="border-b border-surface-border last:border-b-0">
+                        {columns.map((column) => (
+                          <td
+                            key={column.key}
+                            data-col={column.dataCol}
+                            className={cn(
+                              column.key === "workspace" ? stickyCell : cell,
+                              column.align === "left" && column.key !== "workspace" ? "text-left" : undefined,
+                            )}
+                          >
+                            {column.render(row, locale)}
+                          </td>
+                        ))}
+                      </tr>
+                    );
+                  }) : null}
+                </Fragment>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
     </div>
   );

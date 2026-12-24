@@ -115,15 +115,15 @@ Overview uses the same definitions as the [member activity tab](#member-activity
 - In the detail table, workspaces you belong to open their own analytics page on click; the others show numbers only.
 - As in member activity, these are actions members took; page views are not recorded. A measure that could not be read shows **Unavailable**, never 0, and totals leave it out.
 
-The left navigation lists the **Dashboard** entry first, then every workspace grouped by the suffix of its owner's email: `@hustcad.com` is **Tianyu Software**, `@poissonsoft.com` is **Poisson Software**; any other suffix is its own group under the domain name, and workspaces with no owner email fall under **Other companies**.
+Workspaces are grouped by the suffix of their owner's email: `@hustcad.com` is **Tianyu Software**, `@poissonsoft.com` is **Poisson Software**; any other suffix is its own group under the domain name, and workspaces with no owner email fall under **Other companies**.
 
 The **Dashboard** is the home page and shows the company-wide overview in three regions from top to bottom:
 
 1. **Summary cards**: every statistic card together in card frames like the overview board — member activity, agent usage, task usage, model usage and estimated cost, and code activity.
 2. **Visualizations**: daily trend, agents, task completion and model cost panels in a compact 2×2 grid.
-3. **Detail table**: all statistic tables merged into one table grouped by company and listed by workspace. It starts sorted by **member count, largest first**; every column header sorts on click (click again to reverse) and has a filter popover (the active filters show as chips above the table), and a company with no matching rows is hidden. Model usage is shown per workspace as model count, tokens and estimated cost.
+3. **Detail table**: one flat table with a single header row, grouped by company. Each company row shows that company's rollup of the columns (members, active members, agents, runs, success rate, tasks, completion rate, models, tokens, estimated cost, repositories, lines added and deleted) and can be collapsed or expanded to show or hide the workspaces under it. Workspaces start sorted by **member count, largest first**; every column header sorts on click (click again to reverse) and has a filter popover (the active filters show as chips above the table), and a company with no matching rows is hidden.
 
-Selecting a workspace in the left navigation opens that workspace's detail page; the **Dashboard** entry at the top of the left navigation returns to it. The detail page follows the delivery board and has four parts:
+Selecting a workspace in the detail table opens that workspace's detail in place on the overview — the page stays where it is — and the breadcrumb at the top of the detail returns to the Dashboard. The detail page follows the delivery board and has four parts:
 
 - **Project overview**: projects, in progress, completed, task completion inside those projects, plus members, active members, agents, success rate, repositories, commits, lines changed and task completion.
 - **Task trend**: tasks created and completed each day in the selected period for this workspace.

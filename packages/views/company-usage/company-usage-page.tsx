@@ -10,7 +10,6 @@ import {
   Building2,
   Code,
   Coins,
-  LayoutDashboard,
   ListChecks,
   RefreshCw,
   Users,
@@ -41,15 +40,6 @@ import { useLocale } from "../i18n";
 import { formatTokenCount } from "../common/format-token-count";
 import { useViewingTimezone } from "../common/use-viewing-timezone";
 import { CollectionPageState } from "../layout/collection-page";
-import {
-  PANEL_ROW_CLASS,
-  PanelBody,
-  PanelHeader,
-  PanelList,
-  PanelSection,
-  panelRowAnchor,
-  panelRowStateClass,
-} from "../layout/panel-nav";
 import { PAGE_GUTTER, PageHeader } from "../layout/page-header";
 import { useNavigation } from "../navigation";
 import { formatActivityChartDay } from "../resources/activity-time";
@@ -66,13 +56,8 @@ import {
   VizKpis,
   modelCost,
   successDenominator,
-  useCompanyLabel,
 } from "./company-usage-shared";
-import {
-  groupWorkspacesByCompany,
-  modelTotalTokens,
-  type CompanyWorkspaceGroup,
-} from "./company-usage-model";
+import { modelTotalTokens } from "./company-usage-model";
 import { useCompanyUsageT } from "./i18n";
 
 // The four member-activity cards that lead the card dashboard.
@@ -123,7 +108,6 @@ export function CompanyUsagePage() {
     enabled: !!wsId && allowed,
   });
   const data = query.data;
-  const groups = useMemo(() => (data ? groupWorkspacesByCompany(data.workspaces) : []), [data]);
   const selectedWorkspace = useMemo(
     () =>
       data && selectedKey
@@ -195,173 +179,62 @@ export function CompanyUsagePage() {
         data={data}
         workspace={selectedWorkspace}
         timezone={timezone}
+        onHome={() => selectWorkspace("")}
       />
     );
   } else {
-    body = <CompanyUsageReport data={data} timezone={timezone} />;
+    body = (
+      <CompanyUsageReport
+        data={data}
+        timezone={timezone}
+        onOpenWorkspace={(row) => selectWorkspace(workspaceKey(row))}
+      />
+    );
   }
-
-  const showNav = allowed;
-  const activeKey = selectedWorkspace ? workspaceKey(selectedWorkspace) : "";
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       {header}
-      <div className="flex min-h-0 flex-1">
-        {showNav ? (
-          <CompanyUsageSidebar
-            groups={groups}
-            selectedKey={activeKey}
-            onSelect={selectWorkspace}
-          />
-        ) : null}
-        <div className={cn("@container/overview min-h-0 flex-1 space-y-5 overflow-y-auto pt-4 pb-6", PAGE_GUTTER)}>
-          {showNav ? (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <WorkspacePicker
-                groups={groups}
-                selectedKey={activeKey}
-                onSelect={selectWorkspace}
+      <div className={cn("@container/overview min-h-0 flex-1 space-y-5 overflow-y-auto pt-4 pb-6", PAGE_GUTTER)}>
+        {allowed ? (
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            <div className="flex shrink-0 items-center gap-1">
+              <Segmented
+                label={t(($) => $.period_label)}
+                value={days}
+                onChange={setDays}
+                options={COMPANY_USAGE_PERIODS.map((value) => ({
+                  value,
+                  label: t(($) => $.period, { days: value }),
+                }))}
               />
-              <div className="flex shrink-0 items-center gap-1">
-                <Segmented
-                  label={t(($) => $.period_label)}
-                  value={days}
-                  onChange={setDays}
-                  options={COMPANY_USAGE_PERIODS.map((value) => ({
-                    value,
-                    label: t(($) => $.period, { days: value }),
-                  }))}
-                />
-                <IconButton
-                  label={t(($) => $.refresh)}
-                  tooltipSide="bottom"
-                  className="text-muted-foreground"
-                  onClick={() => void query.refetch()}
-                  disabled={query.isFetching}
-                >
-                  <RefreshCw className={query.isFetching ? "animate-spin motion-reduce:animate-none" : undefined} />
-                </IconButton>
-              </div>
+              <IconButton
+                label={t(($) => $.refresh)}
+                tooltipSide="bottom"
+                className="text-muted-foreground"
+                onClick={() => void query.refetch()}
+                disabled={query.isFetching}
+              >
+                <RefreshCw className={query.isFetching ? "animate-spin motion-reduce:animate-none" : undefined} />
+              </IconButton>
             </div>
-          ) : null}
-          {body}
-        </div>
+          </div>
+        ) : null}
+        {body}
       </div>
     </div>
   );
 }
 
-function CompanyUsageSidebar({
-  groups,
-  selectedKey,
-  onSelect,
+function CompanyUsageReport({
+  data,
+  timezone,
+  onOpenWorkspace,
 }: {
-  groups: readonly CompanyWorkspaceGroup<CompanyUsageWorkspace>[];
-  selectedKey: string;
-  onSelect: (key: string) => void;
+  data: CompanyMemberActivity;
+  timezone: string;
+  onOpenWorkspace: (row: CompanyUsageWorkspace) => void;
 }) {
-  const { t } = useCompanyUsageT();
-  const companyLabel = useCompanyLabel();
-  const homeActive = selectedKey === "";
-  return (
-    <aside data-slot="company-usage-sidebar" className="hidden w-60 shrink-0 flex-col border-r border-border md:flex">
-      <PanelHeader title={t(($) => $.title)} />
-      <PanelBody>
-        <PanelSection label={t(($) => $.sidebar_home_label)}>
-          <PanelList>
-            <li>
-              <button
-                type="button"
-                aria-current={homeActive ? "page" : undefined}
-                onClick={() => onSelect("")}
-                {...panelRowAnchor(homeActive)}
-                className={cn(PANEL_ROW_CLASS, panelRowStateClass(homeActive))}
-              >
-                <LayoutDashboard aria-hidden="true" className="size-4 shrink-0" />
-                <span className="min-w-0 flex-1 truncate">{t(($) => $.sidebar_home)}</span>
-              </button>
-            </li>
-          </PanelList>
-        </PanelSection>
-        {groups.map((group) => (
-          <PanelSection
-            key={group.domain || "unknown"}
-            data-section="workspace-group"
-            data-company={group.domain || "unknown"}
-            label={companyLabel(group)}
-            action={
-              <span className="pe-2 text-caption tabular-nums text-muted-foreground">
-                {group.workspaces.length}
-              </span>
-            }
-          >
-            <PanelList>
-              {group.workspaces.map((row) => {
-                const key = workspaceKey(row);
-                const active = key === selectedKey;
-                const name = row.name || row.slug;
-                return (
-                  <li key={row.id}>
-                    <button
-                      type="button"
-                      aria-current={active ? "page" : undefined}
-                      onClick={() => onSelect(key)}
-                      title={name}
-                      {...panelRowAnchor(active)}
-                      className={cn(PANEL_ROW_CLASS, panelRowStateClass(active))}
-                    >
-                      <span className="flex size-5 shrink-0 items-center justify-center rounded-md bg-muted text-caption font-medium">
-                        {name.slice(0, 1).toUpperCase()}
-                      </span>
-                      <span className="min-w-0 flex-1 truncate">{name}</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </PanelList>
-          </PanelSection>
-        ))}
-      </PanelBody>
-    </aside>
-  );
-}
-
-function WorkspacePicker({
-  groups,
-  selectedKey,
-  onSelect,
-}: {
-  groups: readonly CompanyWorkspaceGroup<CompanyUsageWorkspace>[];
-  selectedKey: string;
-  onSelect: (key: string) => void;
-}) {
-  const { t } = useCompanyUsageT();
-  const companyLabel = useCompanyLabel();
-  return (
-    <label className="flex min-w-0 items-center gap-2 md:hidden">
-      <span className="sr-only">{t(($) => $.sidebar_workspace_select)}</span>
-      <select
-        value={selectedKey}
-        onChange={(event) => onSelect(event.target.value)}
-        className="h-8 min-w-0 max-w-full rounded-md border border-input bg-surface px-2 text-body outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
-      >
-        <option value="">{t(($) => $.sidebar_home)}</option>
-        {groups.map((group) => (
-          <optgroup key={group.domain || "unknown"} label={companyLabel(group)}>
-            {group.workspaces.map((row) => (
-              <option key={row.id} value={workspaceKey(row)}>
-                {row.name || row.slug}
-              </option>
-            ))}
-          </optgroup>
-        ))}
-      </select>
-    </label>
-  );
-}
-
-function CompanyUsageReport({ data, timezone }: { data: CompanyMemberActivity; timezone: string }) {
   const { t } = useCompanyUsageT();
   const locale = useLocale();
   // Rates depend on custom pricing: subscribing re-renders when one is saved.
@@ -608,7 +481,11 @@ function CompanyUsageReport({ data, timezone }: { data: CompanyMemberActivity; t
 
       <section aria-label={t(($) => $.sections.details)} data-section="details">
         <SectionFrame title={t(($) => $.table.title)} icon={<Building2 aria-hidden="true" />} description={t(($) => $.table.open_hint)}>
-          <CompanyWorkspaceTable rows={data.workspaces} adminWorkspaceID={data.admin_workspace.id} />
+          <CompanyWorkspaceTable
+            rows={data.workspaces}
+            adminWorkspaceID={data.admin_workspace.id}
+            onOpenWorkspace={onOpenWorkspace}
+          />
           {partial ? (
             <p className="border-t px-4 py-3 text-caption text-muted-foreground">{t(($) => $.partial_note)}</p>
           ) : null}

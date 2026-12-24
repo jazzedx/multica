@@ -8,6 +8,7 @@ import {
   Bot,
   Brain,
   CheckCircle2,
+  ChevronRight,
   Code,
   Coins,
   Database,
@@ -66,14 +67,30 @@ export function WorkspaceDetail({
   data,
   workspace,
   timezone,
+  onHome,
 }: {
   data: CompanyMemberActivity;
   workspace: CompanyUsageWorkspace;
   timezone: string;
+  onHome: () => void;
 }) {
   const { t } = useCompanyUsageT();
+  const name = workspace.name || workspace.slug;
   return (
     <div data-workspace-detail={workspace.slug || workspace.id} className="space-y-4">
+      <nav aria-label={t(($) => $.breadcrumb)} data-breadcrumb="" className="flex min-w-0 flex-wrap items-center gap-1">
+        <button
+          type="button"
+          onClick={onHome}
+          className="rounded-md px-1.5 py-0.5 text-body text-muted-foreground outline-none transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+        >
+          {t(($) => $.title)}
+        </button>
+        <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        <span aria-current="page" className="min-w-0 truncate text-body font-medium" title={name}>
+          {name}
+        </span>
+      </nav>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <WorkspaceName row={workspace} isAdminWorkspace={workspace.id === data.admin_workspace.id} />
         <span className="text-caption text-muted-foreground">

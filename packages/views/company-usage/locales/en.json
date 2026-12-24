@@ -45,7 +45,7 @@
     "title": "By workspace",
     "workspace": "Workspace",
     "members": "Members",
-    "active_members": "Active",
+    "active_members": "Active members",
     "chats_started": "Chats",
     "messages_sent": "Messages",
     "issues_created": "Issues",
@@ -124,11 +124,11 @@
     "table": {
       "title": "Task completion detail",
       "workspace": "Workspace",
-      "created": "Created (all)",
+      "created": "All tasks",
       "done": "Done",
       "closed": "Cancelled / closed",
       "completed": "Completed in period",
-      "completion_rate": "Completion"
+      "completion_rate": "Completion rate"
     }
   },
   "models": {
@@ -215,9 +215,6 @@
     "nameless": "Unnamed member",
     "empty": "No model usage in this period."
   },
-  "sidebar_home_label": "Home",
-  "sidebar_home": "Dashboard",
-  "sidebar_workspace_select": "Switch workspace",
   "workspace_detail": {
     "period": "Last {{days}} days · {{timezone}}",
     "overview": "Project overview",
@@ -241,5 +238,6 @@
       "models": "Model usage",
       "code": "Code activity"
     }
-  }
+  },
+  "breadcrumb": "Breadcrumb"
 }

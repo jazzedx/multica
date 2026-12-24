@@ -207,7 +207,6 @@ it("renders cards, a 2×2 visualization grid and one merged detail table", async
   expect(details.querySelector('[data-table="detail"]')).not.toBeNull();
 
   const vertex = workspaceRow("vertex-ai");
-  expect(within(vertex).getByText("900")).toBeVisible();
   expect(within(vertex).getByText("70")).toBeVisible();
   expect(within(vertex).getByText("92%")).toBeVisible();
   expect(within(vertex).getByText("14")).toBeVisible();
@@ -221,11 +220,47 @@ it("renders cards, a 2×2 visualization grid and one merged detail table", async
   expect(cell("harness", "models_tokens").textContent).toBe("600k");
   expect(cell("harness", "models_cost").textContent).toMatch(/^\$/);
 
-  // The viewer's own workspace links into its usage page; the other does not.
-  const own = table("detail").getByRole("link", { name: /Vertex-AI/ });
-  expect(own.getAttribute("href")).toBe("/vertex-ai/usage");
-  expect(table("detail").queryByRole("link", { name: /Harness 研发/ })).toBeNull();
+  // Workspace names open the in-page detail instead of linking to the workspace.
+  expect(table("detail").queryByRole("link")).toBeNull();
+  expect(table("detail").getByRole("button", { name: /Vertex-AI/ })).toBeVisible();
+  expect(table("detail").getByRole("button", { name: /Harness 研发/ })).toBeVisible();
   expect(screen.getByText(en.table.admin_tag)).toBeVisible();
+});
+
+it("keeps a flat single-row header and only the requested detail columns", async () => {
+  answer({ available: true });
+  renderWithI18n(withQueries(<CompanyUsagePage />));
+  await screen.findByRole("heading", { level: 2, name: en.trend.title });
+
+  const detailTable = document.querySelector<HTMLElement>('[data-table="detail"]')!;
+  const headerRows = detailTable.querySelectorAll("thead tr");
+  expect(headerRows).toHaveLength(1);
+  const headers = [...headerRows[0]!.querySelectorAll("th")].map((th) => th.textContent ?? "");
+  const labels = [
+    en.table.workspace,
+    en.table.members,
+    en.table.active_members,
+    en.agents.table.agents,
+    en.agents.table.runs,
+    en.agents.table.success_rate,
+    en.tasks.table.created,
+    en.tasks.table.done,
+    en.tasks.table.completion_rate,
+    en.models.table.count,
+    en.models.table.tokens,
+    en.models.table.cost,
+    en.code.table.repositories,
+    en.code.table.additions,
+    en.code.table.deletions,
+  ];
+  expect(headers).toHaveLength(labels.length);
+  labels.forEach((label, index) => expect(headers[index]).toContain(label));
+  // No group header row remains.
+  expect(detailTable.querySelector("th[colspan]")).toBeNull();
+  // Dropped columns are gone from the rows.
+  for (const removed of ["chats_started", "messages_sent", "issues_created", "comments", "last_active_on", "agents_failed", "tasks_closed", "code_commits"]) {
+    expect(detailTable.querySelector(`[data-col="${removed}"]`)).toBeNull();
+  }
 });
 
 it("asks for nothing and explains when the viewer is not a company admin", async () => {
@@ -253,7 +288,7 @@ it("names a measure the server could not read as unavailable, never as zero", as
   expect(tile("active_members").getByText(en.unavailable)).toBeVisible();
   expect(tile("active_members").queryByText("0")).toBeNull();
   expect(tile("messages_sent").getByText("1,204")).toBeVisible();
-  expect(within(workspaceRow("harness")).getAllByText(en.unavailable)).toHaveLength(2);
+  expect(within(workspaceRow("harness")).getAllByText(en.unavailable)).toHaveLength(1);
   expect(screen.getByText(en.partial_note)).toBeVisible();
 });
 
@@ -345,20 +380,51 @@ it("groups the dashboard detail table's rows by owner email domain", async () =>
   expect(within(section("details")).getByText(en.companies.poissonsoft)).toBeVisible();
 });
 
-it("lists workspaces grouped by company in the left sidebar, with the dashboard active by default", async () => {
-  answer({ available: true });
+it("has no left navigation and rolls up each company group with collapsible detail", async () => {
+  const twin = {
+    ...report.workspaces[0]!,
+    id: "ws-4",
+    name: "Vertex-B",
+    slug: "vertex-b",
+    members: 6,
+    active_members: 5,
+    member_models: [],
+  };
+  answer({ available: true }, { ...report, workspaces: [...report.workspaces, twin] });
   renderWithI18n(withQueries(<CompanyUsagePage />));
   await screen.findByRole("heading", { level: 2, name: en.trend.title });
 
-  const sidebar = document.querySelector<HTMLElement>('[data-slot="company-usage-sidebar"]')!;
-  expect(sidebar).not.toBeNull();
-  expect(within(sidebar).getByRole("button", { name: en.sidebar_home })).toHaveAttribute("aria-current", "page");
-  expect(within(sidebar).getByRole("heading", { level: 3, name: en.companies.hustcad })).toBeVisible();
-  expect(within(sidebar).getByRole("heading", { level: 3, name: en.companies.poissonsoft })).toBeVisible();
-  expect(within(sidebar).getByRole("button", { name: /Harness/ })).toBeVisible();
-  expect(within(sidebar).getByRole("button", { name: /Vertex-AI/ })).toBeVisible();
-  // The dashboard is the home: no workspace detail is open.
+  // The overview has no left navigation of its own.
+  expect(document.querySelector('[data-slot="company-usage-sidebar"]')).toBeNull();
   expect(document.querySelector("[data-workspace-detail]")).toBeNull();
+
+  const group = document.querySelector<HTMLElement>('[data-table="detail"] tr[data-company-group="poissonsoft.com"]')!;
+  expect(group).not.toBeNull();
+  expect(group).toHaveAttribute("data-expanded", "true");
+  // Poissonsoft rollup sums its two workspaces (members 4+6, active 2+5,
+  // tasks created 14+14, done 10+10; code 3,400+3,400) and counts its one
+  // shared model once.
+  const summaryCell = (col: string) => group.querySelector<HTMLElement>(`[data-summary-col="${col}"]`)!.textContent;
+  expect(summaryCell("members")).toBe("10");
+  expect(summaryCell("active_members")).toBe("7");
+  expect(summaryCell("tasks_created")).toBe("28");
+  expect(summaryCell("tasks_done")).toBe("20");
+  expect(summaryCell("tasks_completion_rate")).toBe("71%");
+  expect(summaryCell("models_count")).toBe("1");
+  expect(summaryCell("code_additions")).toBe("6,800");
+  expect(summaryCell("code_deletions")).toBe("1,400");
+  // Both workspaces stay visible while expanded.
+  expect(document.querySelectorAll('[data-table="detail"] tr[data-workspace]')).toHaveLength(3);
+
+  // Collapsing the group hides its workspace rows but keeps the summary row.
+  const toggle = within(group).getByRole("button", { name: /Poisson Software/ });
+  await userEvent.click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(document.querySelectorAll('[data-table="detail"] tr[data-workspace]')).toHaveLength(1);
+  expect(document.querySelector('[data-table="detail"] tr[data-company-group="poissonsoft.com"]')).not.toBeNull();
+  await userEvent.click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  expect(document.querySelectorAll('[data-table="detail"] tr[data-workspace]')).toHaveLength(3);
 });
 
 it("sorts the detail table by members descending by default and supports sorting and filtering", async () => {
@@ -404,17 +470,17 @@ it("sorts the detail table by members descending by default and supports sorting
   expect(rowSlugs()).toEqual(["harness", "factory", "vertex-ai"]);
 });
 
-it("opens a workspace detail from the sidebar and returns home from the sidebar", async () => {
+it("opens an in-page workspace detail from the table and returns to the dashboard through the breadcrumb", async () => {
   answer({ available: true });
   renderWithI18n(withQueries(<CompanyUsagePage />));
   await screen.findByRole("heading", { level: 2, name: en.trend.title });
 
-  const sidebar = document.querySelector<HTMLElement>('[data-slot="company-usage-sidebar"]')!;
-  await userEvent.click(within(sidebar).getByRole("button", { name: /Vertex-AI/ }));
+  await userEvent.click(table("detail").getByRole("button", { name: /Vertex-AI/ }));
 
   const detail = document.querySelector<HTMLElement>('[data-workspace-detail="vertex-ai"]')!;
   expect(detail).not.toBeNull();
-  expect(within(sidebar).getByRole("button", { name: /Vertex-AI/ })).toHaveAttribute("aria-current", "page");
+  // Still on the overview: no sidebar, and the workspace detail sits in the page.
+  expect(document.querySelector('[data-slot="company-usage-sidebar"]')).toBeNull();
   for (const title of [
     en.workspace_detail.overview,
     en.workspace_detail.trend,
@@ -432,9 +498,10 @@ it("opens a workspace detail from the sidebar and returns home from the sidebar"
   expect(within(memberTable).getByText("Alice")).toBeVisible();
   expect(within(memberTable).getByText(en.models_module.unattributed)).toBeVisible();
 
-  // No breadcrumb: the Dashboard entry in the left navigation is the way home.
-  expect(detail.querySelector("[data-breadcrumb]")).toBeNull();
-  await userEvent.click(within(sidebar).getByRole("button", { name: en.sidebar_home }));
+  // The breadcrumb returns to the dashboard.
+  const breadcrumb = detail.querySelector<HTMLElement>("[data-breadcrumb]")!;
+  expect(within(breadcrumb).getByText("Vertex-AI")).toBeVisible();
+  await userEvent.click(within(breadcrumb).getByRole("button", { name: en.title }));
   expect(document.querySelector("[data-workspace-detail]")).toBeNull();
   expect(await screen.findByRole("heading", { level: 2, name: en.trend.title })).toBeInTheDocument();
 });

@@ -1,16 +1,13 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { paths } from "@multica/core/paths";
 import { cn } from "@multica/ui/lib/utils";
 import type { CompanyUsageModel, CompanyUsageWorkspace } from "@multica/core/company-usage";
 import { useCompanyUsageT } from "./i18n";
 import { PlotFrame } from "../common/plot-frame";
-import { AppLink } from "../navigation";
 import { estimateCost } from "../runtimes/utils";
 import {
   companyRoleKey,
-  companyWorkspaceIsOpenable,
   modelTotalTokens,
   type CompanyWorkspaceGroup,
   type KnownCompany,
@@ -79,41 +76,53 @@ export function workspaceModelSummary(models: CompanyUsageModel[] | null): Works
   return { count: keys.size, tokens, cost };
 }
 
-/** The display name of a workspace and its viewer role badge. */
+/**
+ * The display name of a workspace and its viewer role badge. With `onOpen`
+ * it is a button that opens the workspace's in-page detail; otherwise a span.
+ */
 export function WorkspaceName({
   row,
   isAdminWorkspace,
+  onOpen,
 }: {
   row: Pick<CompanyUsageWorkspace, "name" | "slug" | "viewer_role">;
   isAdminWorkspace: boolean;
+  onOpen?: () => void;
 }) {
   const { t } = useCompanyUsageT();
   const roleKey = companyRoleKey(row.viewer_role);
   const name = row.name || row.slug;
-  const inner = (
-    <span className="flex min-w-0 items-center gap-2">
+  const tag = isAdminWorkspace ? (
+    <span className="rounded-md bg-muted px-1.5 py-0.5 text-caption font-normal text-muted-foreground">
+      {t(($) => $.table.admin_tag)}
+    </span>
+  ) : roleKey ? (
+    <span className="rounded-md bg-muted px-1.5 py-0.5 text-caption font-normal text-muted-foreground">
+      {t(($) => $.table.roles[roleKey])}
+    </span>
+  ) : null;
+  const content = (
+    <>
       <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-caption font-medium">
         {name.slice(0, 1).toUpperCase()}
       </span>
       <span className="truncate" title={name}>{name}</span>
-      {isAdminWorkspace ? (
-        <span className="rounded-full bg-muted px-1.5 py-0.5 text-caption font-normal text-muted-foreground">
-          {t(($) => $.table.admin_tag)}
-        </span>
-      ) : roleKey ? (
-        <span className="rounded-full bg-muted px-1.5 py-0.5 text-caption font-normal text-muted-foreground">
-          {t(($) => $.table.roles[roleKey])}
-        </span>
-      ) : null}
-    </span>
+      {tag}
+    </>
   );
-  return companyWorkspaceIsOpenable(row) ? (
-    <AppLink href={paths.workspace(row.slug).usage()} className="text-foreground hover:underline">
-      {inner}
-    </AppLink>
-  ) : (
-    inner
-  );
+  if (onOpen) {
+    return (
+      <button
+        type="button"
+        onClick={onOpen}
+        title={name}
+        className="flex min-w-0 items-center gap-2 rounded-md text-left text-foreground outline-none hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+      >
+        {content}
+      </button>
+    );
+  }
+  return <span className="flex min-w-0 items-center gap-2">{content}</span>;
 }
 
 /** The company name for a workspace group, from the owner email domain. */
