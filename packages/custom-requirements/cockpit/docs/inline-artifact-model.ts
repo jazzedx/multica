@@ -722,7 +722,7 @@ export function parseG3RiskNote(note: string | undefined): string[] | null {
   return null;
 }
 
-type GateCommentLike = RootCommentLike & { actor_name?: string };
+export type GateCommentLike = RootCommentLike & { actor_name?: string };
 
 function recordFromGateComment(
   gateId: AnalysisGateId,

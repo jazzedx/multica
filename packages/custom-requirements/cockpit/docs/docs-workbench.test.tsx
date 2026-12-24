@@ -47,6 +47,9 @@ const mocks = vi.hoisted(() => ({
   issueDescription: "" as string,
   gateError: null as unknown,
   gateRequest: null as { issueId: string; gateId: string; note?: string; architectureChanged?: boolean } | null,
+  precheckReport: null as unknown,
+  precheckError: null as unknown,
+  precheckRequests: [] as { issueId: string; gateId: string }[],
   createdIssueInput: null as unknown,
   onSelectRequirement: vi.fn(),
   onChanged: vi.fn(),
@@ -667,6 +670,9 @@ beforeEach(() => {
     "支持列表导出。\n\n## 来源追溯\n\n- 来源：客户\n- 素材：M-001\n- 知识条目：BIZ-001、OQ-001";
   mocks.gateError = null;
   mocks.gateRequest = null;
+  mocks.precheckReport = null;
+  mocks.precheckError = null;
+  mocks.precheckRequests = [];
   mocks.createdIssueInput = null;
   mocks.changesEntries = {};
   mocks.assistantReply = { available: true, reply: "建议补充超期 >30 天禁用逻辑" };
@@ -784,6 +790,36 @@ beforeEach(() => {
         mocks.assistantRequests.push(init?.body ? JSON.parse(init.body) : {});
         if (mocks.assistantReplies.length > 0) return mocks.assistantReplies.shift();
         return mocks.assistantReply;
+      }
+      if (path === "/api/requirements/gate-precheck") {
+        const body = init?.body ? JSON.parse(init.body) : {};
+        mocks.precheckRequests.push(body);
+        if (mocks.precheckError) throw mocks.precheckError;
+        if (mocks.precheckReport) {
+          return {
+            available: true,
+            degraded: false,
+            reason: "",
+            retryable: false,
+            report: {
+              ...(mocks.precheckReport as Record<string, unknown>),
+              available: true,
+              degraded: false,
+              gateId: body.gateId,
+            },
+            clarificationProblems: [],
+            description: "",
+          };
+        }
+        return {
+          available: false,
+          degraded: true,
+          reason: "AI 预检暂不可用",
+          retryable: true,
+          report: null,
+          clarificationProblems: [],
+          description: "",
+        };
       }
       if (path === "/api/requirements/gate") {
         if (mocks.gateError) throw mocks.gateError;
@@ -6748,7 +6784,10 @@ describe("VTX-338 docs workbench unified chat shell", () => {
 
     fireEvent.click(container.querySelector("[data-conversation-locate-close]") as HTMLElement);
     expect(container.querySelector('[data-conversation-locate="doc:doc-prd"]')).toBeNull();
-    expect(container.querySelector("[data-artifact-empty]")).toBeTruthy();
+    // Closing the located card falls back to the selected requirement's artifact panel.
+    await waitFor(() =>
+      expect(container.querySelector('[data-artifact-panel-content][data-artifact-doc="doc-prd"]')).toBeTruthy(),
+    );
   });
 
   it("returns to the shell chat from a history index thread", async () => {
@@ -6784,5 +6823,268 @@ describe("VTX-338 docs workbench unified chat shell", () => {
     fireEvent.click(option);
     expect(option.getAttribute("aria-pressed")).toBe("true");
     expect(container.querySelector('[aria-label="已引用来源"]')?.textContent).toContain("M-001");
+  });
+});
+
+function artifactPrecheck(overrides: Record<string, unknown> = {}) {
+  return {
+    available: true,
+    degraded: false,
+    reason: "",
+    retryable: false,
+    gateId: "gate_3",
+    gateTitle: "PRD 确认",
+    requirementType: "标准",
+    conclusion: "blocked",
+    passed: 0,
+    missing: 1,
+    risks: 0,
+    disputed: 1,
+    items: [
+      {
+        id: "gate_3-risk",
+        key: "risks",
+        checklist: "风险等级与应对",
+        category: "acceptance",
+        status: "missing",
+        detail: "§4.3 缺风险等级与应对措施",
+        evidence: [],
+        requiresConfirmation: false,
+      },
+      {
+        id: "gate_3-mobile",
+        key: "scope",
+        checklist: "范围是否包含移动端窄屏？",
+        category: "acceptance",
+        status: "disputed",
+        detail: "PRD 只写了 1440 桌面端",
+        evidence: [],
+        requiresConfirmation: true,
+      },
+    ],
+    signoffItems: [],
+    evidence: [],
+    ...overrides,
+  };
+}
+
+function artifactDocContent() {
+  return [
+    "- 项目：项目一",
+    "- 关联需求：REQ-0241",
+    "- 文档类型：PRD",
+    "",
+    "4. 风险与假设",
+    "4.1 对比表维度过多时窄屏会溢出。",
+    "",
+    "### 4.3 风险等级与应对",
+    "此字段未填写：需要为每条风险标注等级与应对措施。",
+  ].join("\n");
+}
+
+describe("VTX-340 docs artifact panel", () => {
+  beforeEach(() => {
+    mocks.docs["doc-prd"] = {
+      id: "doc-prd",
+      title: "REQ-0241 PRD",
+      revision: 3,
+      content: artifactDocContent(),
+    };
+    mocks.timelineComments = [
+      {
+        type: "comment",
+        content: "/note\n<!-- pipeline:gate gate=gate_2 -->",
+        created_at: "2026-12-23T10:20:00Z",
+        actor_name: "徐海波",
+      },
+    ];
+  });
+
+  it("shows the doc body, version/status header and G2→G5 gate cards", async () => {
+    mocks.precheckReport = artifactPrecheck();
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+
+    await waitFor(() =>
+      expect(container.querySelector('[data-artifact-doc="doc-prd"]')).toBeTruthy(),
+    );
+    expect(container.querySelector("[data-artifact-title]")?.textContent).toBe("REQ-0241 PRD");
+    expect(container.querySelector("[data-artifact-version]")?.textContent).toBe("v3");
+    expect(container.querySelector("[data-artifact-status]")?.textContent).toBe("待签认");
+    expect(container.querySelector('[data-doc-section="4.3"]')?.textContent).toContain(
+      "风险等级与应对",
+    );
+
+    const card = (gateId: string) =>
+      container.querySelector(`[data-gate-card="${gateId}"]`) as HTMLElement;
+    expect(card("gate_2").getAttribute("data-gate-card-state")).toBe("passed");
+    expect(card("gate_2").querySelector("[data-gate-record-signer]")?.textContent).toContain(
+      "签认人：徐海波",
+    );
+    fireEvent.click(card("gate_2").querySelector("[data-gate-record-toggle]") as HTMLElement);
+    expect(card("gate_2").querySelector("[data-gate-record-detail]")?.textContent).toContain(
+      "签认结论",
+    );
+
+    expect(card("gate_3").getAttribute("data-gate-card-state")).toBe("pending");
+    await waitFor(() =>
+      expect(card("gate_3").querySelectorAll("[data-gate-item]")).toHaveLength(2),
+    );
+    expect(card("gate_3").getAttribute("data-gate-card-failed")).toBe("true");
+    expect(
+      card("gate_3").querySelector('[data-gate-item-kind="supplement"]')?.textContent,
+    ).toContain("待补全");
+    expect(
+      card("gate_3").querySelector('[data-gate-item-kind="confirm"]')?.textContent,
+    ).toContain("待确认");
+    expect(card("gate_4").getAttribute("data-gate-card-state")).toBe("locked");
+    expect(card("gate_4").querySelector("[data-gate-locked-hint]")?.textContent).toContain(
+      "待前置门禁 G3 完成后可签认",
+    );
+    expect(card("gate_5").getAttribute("data-gate-card-state")).toBe("locked");
+  });
+
+  it("locates and focuses the § field from 去补全 and blocks signing until completion", async () => {
+    mocks.precheckReport = artifactPrecheck();
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    const g3 = await waitFor(() => {
+      const found = container.querySelector('[data-gate-card="gate_3"] [data-gate-go-complete]') as HTMLElement | null;
+      if (!found) throw new Error("go complete missing");
+      return found;
+    });
+    const card = container.querySelector('[data-gate-card="gate_3"]') as HTMLElement;
+    const sign = card.querySelector("[data-gate-sign]") as HTMLButtonElement;
+    expect(sign.disabled).toBe(true);
+    expect(card.querySelector("[data-gate-sign-hint]")?.textContent).toContain("AI 不能代签");
+
+    fireEvent.click(g3);
+    const section = container.querySelector('[data-doc-section="4.3"]') as HTMLElement;
+    expect(section.getAttribute("data-doc-section-focus")).toBe("true");
+    expect(document.activeElement).toBe(section);
+
+    // Confirming the 待确认 item alone does not unlock signing while 待补全 remains.
+    const confirmYes = card.querySelector("[data-gate-confirm-yes]") as HTMLElement;
+    fireEvent.click(confirmYes);
+    expect(card.querySelector("[data-gate-confirm-resolved]")).toBeTruthy();
+    expect((card.querySelector("[data-gate-sign]") as HTMLButtonElement).disabled).toBe(true);
+
+    // Once the precheck no longer reports the missing item, a human click signs G3.
+    mocks.precheckReport = artifactPrecheck({
+      conclusion: "attention",
+      passed: 1,
+      missing: 0,
+      items: [artifactPrecheck().items[1]],
+    });
+    mocks.persistGateComment = true;
+    fireEvent.click(container.querySelector("[data-artifact-precheck-rerun]") as HTMLElement);
+    await waitFor(() =>
+      expect(
+        container.querySelectorAll('[data-gate-card="gate_3"] [data-gate-item]'),
+      ).toHaveLength(1),
+    );
+    const readySign = container.querySelector(
+      '[data-gate-card="gate_3"] [data-gate-sign]',
+    ) as HTMLButtonElement;
+    expect(readySign.disabled).toBe(false);
+    // Nothing signed before the human click.
+    expect(mocks.gateRequest).toBeNull();
+    fireEvent.click(readySign);
+    await waitFor(() => expect(mocks.gateRequest).toBeTruthy());
+    expect(mocks.gateRequest).toMatchObject({ issueId: "issue-REQ-0241", gateId: "gate_3" });
+  });
+
+  it("never signs a gate on its own (AI cannot sign for the human)", async () => {
+    mocks.precheckReport = artifactPrecheck({ items: [], signoffItems: [], conclusion: "pass", missing: 0, disputed: 0, passed: 1 });
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitFor(() =>
+      expect(container.querySelector('[data-gate-card="gate_3"] [data-gate-sign]')).toBeTruthy(),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mocks.gateRequest).toBeNull();
+    expect(container.querySelector('[data-gate-card="gate_3"]')?.getAttribute("data-gate-card-state")).toBe("pending");
+  });
+
+  it("saves an edited draft as a new version and re-runs the precheck", async () => {
+    mocks.precheckReport = artifactPrecheck();
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    const edit = await waitFor(() => {
+      const found = container.querySelector("[data-artifact-edit]") as HTMLButtonElement | null;
+      if (!found) throw new Error("edit missing");
+      return found;
+    });
+    await waitFor(() => expect(edit.disabled).toBe(false));
+    fireEvent.click(edit);
+    expect(container.querySelector("[data-artifact-editing-hint]")?.textContent).toContain(
+      "草稿版本",
+    );
+    const editor = container.querySelector("[data-artifact-editor]") as HTMLTextAreaElement;
+    fireEvent.change(editor, { target: { value: `${artifactDocContent()}\n\n补充：风险等级为高。` } });
+    const precheckCalls = mocks.precheckRequests.length;
+    fireEvent.click(container.querySelector("[data-artifact-save-draft]") as HTMLElement);
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(1));
+    expect(mocks.updateDoc.mock.calls[0]?.[0]).toMatchObject({ id: "doc-prd", baseRevision: 3 });
+    expect(String(mocks.updateDoc.mock.calls[0]?.[0]?.content)).toContain("补充：风险等级为高。");
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-version]")?.textContent).toBe("v4"),
+    );
+    expect(container.querySelector("[data-artifact-notice]")?.textContent).toContain("已保存草稿 v4");
+    await waitFor(() =>
+      expect(mocks.precheckRequests.length).toBeGreaterThan(precheckCalls),
+    );
+  });
+
+  it("shows a readable 409 conflict with 刷新最新 and 重试", async () => {
+    mocks.precheckReport = artifactPrecheck();
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    const edit = await waitFor(() => {
+      const found = container.querySelector("[data-artifact-edit]") as HTMLButtonElement | null;
+      if (!found) throw new Error("edit missing");
+      return found;
+    });
+    await waitFor(() => expect(edit.disabled).toBe(false));
+    const defaultImpl = mocks.updateDoc.getMockImplementation() as (input: unknown) => Promise<unknown>;
+    mocks.updateDoc.mockRejectedValueOnce(Object.assign(new Error("conflict"), { status: 409 }));
+    mocks.updateDoc.mockImplementationOnce(async (input: unknown) => {
+      const record = input as { baseRevision: number; content?: string; id: string };
+      mocks.docs["doc-prd"] = {
+        ...(mocks.docs["doc-prd"] as DocRecord),
+        content: record.content ?? "",
+        revision: record.baseRevision + 1,
+      };
+      return mocks.docs["doc-prd"];
+    });
+    fireEvent.click(edit);
+    fireEvent.change(container.querySelector("[data-artifact-editor]") as HTMLElement, {
+      target: { value: `${artifactDocContent()}\n\n补充。` },
+    });
+    fireEvent.click(container.querySelector("[data-artifact-save-draft]") as HTMLElement);
+    const error = await waitFor(() => {
+      const found = container.querySelector("[data-artifact-save-error]") as HTMLElement | null;
+      if (!found) throw new Error("save error missing");
+      return found;
+    });
+    expect(error.textContent).toContain("正文已被其他成员更新");
+    expect(error.textContent).toContain("刷新最新");
+    expect(error.textContent).toContain("重试");
+    expect(container.querySelector("[data-artifact-conflict-refresh]")).toBeTruthy();
+    fireEvent.click(container.querySelector("[data-artifact-conflict-retry]") as HTMLElement);
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-save-error]")).toBeNull(),
+    );
+    expect(mocks.updateDoc.mock.calls[1]?.[0]).toMatchObject({ baseRevision: 3 });
+    void defaultImpl;
+  });
+
+  it("jumps to 待我拍板 from the artifact panel with the pending count", async () => {
+    mocks.precheckReport = artifactPrecheck();
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    const link = await waitFor(() => {
+      const found = container.querySelector("[data-artifact-pending-link]") as HTMLElement | null;
+      if (!found) throw new Error("pending link missing");
+      return found;
+    });
+    expect(link.textContent).toContain("待我拍板");
+    fireEvent.click(link);
+    await waitFor(() => expect(container.querySelector("[data-pending-view]")).toBeTruthy());
   });
 });
