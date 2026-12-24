@@ -26,6 +26,7 @@
  * enough by themselves, because those should still paste as Markdown source.
  */
 import { Extension } from "@tiptap/core";
+import { normalizeStandaloneImageBlocks } from "../utils/normalize-image-blocks";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import {
@@ -476,7 +477,9 @@ export function createMarkdownPasteExtension() {
 
               // Everything else (VS Code, text editors, .md files, terminals,
               // web pages): parse text/plain as Markdown.
-              const preprocessed = escapeRawHtmlTagsOutsideCode(text);
+              const preprocessed = normalizeStandaloneImageBlocks(
+                escapeRawHtmlTagsOutsideCode(text),
+              );
               const json = editor.markdown.parse(preprocessed);
               const node = editor.schema.nodeFromJSON(json);
 
