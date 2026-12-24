@@ -76,6 +76,15 @@ const report = {
         { ...claudeModel, user_id: "u1", user_name: "Alice" },
         { ...claudeModel, user_id: "", user_name: "", input_tokens: 1000, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cost_usd_ticks: 0 },
       ],
+      member_stats: [
+        {
+          user_id: "u1", user_name: "Alice", issues_created: 14, issues_done: 10, issues_completed: 12,
+          priority_score: 42, priority_score_completed: 36, comments: 7, runs: 60, runs_succeeded: 55, runs_failed: 5,
+        },
+      ],
+      member_code: [
+        { user_id: "u1", commits: 25, additions: 3400, deletions: 700, repositories: 6 },
+      ],
       projects: { total: 3, active: 1, completed: 1, issues: 9, done_issues: 6 },
       code: { repositories: 6, commits: 25, additions: 3400, deletions: 700 },
     },
@@ -93,6 +102,13 @@ const report = {
       },
       models: [codexModel],
       member_models: [{ ...codexModel, user_id: "u2", user_name: "Bob" }],
+      member_stats: [
+        {
+          user_id: "u2", user_name: "Bob", issues_created: 6, issues_done: 2, issues_completed: 3,
+          priority_score: 15, priority_score_completed: 9, comments: 2, runs: 30, runs_succeeded: 20, runs_failed: 5,
+        },
+      ],
+      member_code: [],
       projects: { total: 1, active: 0, completed: 1, issues: 2, done_issues: 1 },
       code: { repositories: 0, commits: 0, additions: 0, deletions: 0 },
     },
@@ -173,25 +189,25 @@ it("renders cards, a 2×2 visualization grid and one merged detail table", async
 
   // Region 1: every statistic card sits together in the cards section.
   const cards = section("cards");
-  expect(cards.querySelectorAll("[data-measure]")).toHaveLength(20);
+  expect(cards.querySelectorAll("[data-measure]")).toHaveLength(14);
+  expect(tile("members_total").getByText("5")).toBeVisible();
   expect(tile("active_members").getByText("3")).toBeVisible();
-  expect(tile("messages_sent").getByText("1,204")).toBeVisible();
   expect(tile("agents_total").getByText("12")).toBeVisible();
   expect(tile("agent_runs").getByText("100")).toBeVisible();
   expect(tile("agent_success_rate").getByText("89%")).toBeVisible();
-  expect(tile("agent_failed").getByText("10")).toBeVisible();
   expect(tile("tasks_completed").getByText("15")).toBeVisible();
   expect(tile("task_completion_rate").getByText("60%")).toBeVisible();
   expect(tile("tasks_created").getByText("20")).toBeVisible();
-  expect(tile("tasks_closed").getByText("3")).toBeVisible();
-  expect(tile("models_count").getByText("2")).toBeVisible();
-  expect(tile("models_providers").getByText("2")).toBeVisible();
   expect(tile("models_tokens").getByText("2.4M")).toBeVisible();
   expect(tile("models_cost").getByText(/^\$/)).toBeVisible();
   expect(tile("code_repositories").getByText("6")).toBeVisible();
   expect(tile("code_additions").getByText("3,400")).toBeVisible();
   expect(tile("code_deletions").getByText("700")).toBeVisible();
   expect(tile("code_commits").getByText("25")).toBeVisible();
+  // The metrics removed from the dashboard are gone.
+  for (const removed of ["chats_started", "messages_sent", "issues_created", "comments", "agent_failed", "tasks_closed", "models_count", "models_providers"]) {
+    expect(cards.querySelector(`[data-measure="${removed}"]`)).toBeNull();
+  }
 
   // Region 2: daily trend, agents, task completion and models cost in 2×2.
   const visuals = section("visuals");
@@ -287,7 +303,7 @@ it("names a measure the server could not read as unavailable, never as zero", as
   await screen.findByRole("heading", { level: 2, name: en.trend.title });
   expect(tile("active_members").getByText(en.unavailable)).toBeVisible();
   expect(tile("active_members").queryByText("0")).toBeNull();
-  expect(tile("messages_sent").getByText("1,204")).toBeVisible();
+  expect(tile("members_total").getByText("5")).toBeVisible();
   expect(within(workspaceRow("harness")).getAllByText(en.unavailable)).toHaveLength(1);
   expect(screen.getByText(en.partial_note)).toBeVisible();
 });
@@ -341,7 +357,7 @@ it("treats an older response without the new sections as unavailable, not zero",
   await screen.findByRole("heading", { level: 2, name: en.agents.title });
   expect(tile("agents_total").getByText(en.unavailable)).toBeVisible();
   expect(tile("tasks_created").getByText(en.unavailable)).toBeVisible();
-  expect(tile("models_count").getByText(en.unavailable)).toBeVisible();
+  expect(tile("models_tokens").getByText(en.unavailable)).toBeVisible();
   expect(tile("code_repositories").getByText(en.unavailable)).toBeVisible();
   expect(cell("vertex-ai", "models_tokens").textContent).toBe(en.unavailable);
 });
@@ -492,11 +508,50 @@ it("opens an in-page workspace detail from the table and returns to the dashboar
   // Project overview: 3 projects, 6 of 9 project tasks done (67%), 4 members.
   expect(detail.textContent).toContain("6 / 9");
   expect(within(detail).getByText(/67%/)).toBeVisible();
-  // Member detail lists the accountable member and the unattributed runs.
+  // Member detail lists the accountable member and the unattributed runs,
+  // with the board's task, contribution, run, token and code columns.
   const memberTable = detail.querySelector<HTMLElement>('[data-table="member-detail"]')!;
   expect(memberTable).not.toBeNull();
-  expect(within(memberTable).getByText("Alice")).toBeVisible();
-  expect(within(memberTable).getByText(en.models_module.unattributed)).toBeVisible();
+  const memberHeaders = [...memberTable.querySelectorAll("thead th")].map((th) => th.textContent);
+  expect(memberHeaders).toEqual([
+    en.models_module.member,
+    en.member_detail.created,
+    en.member_detail.completed,
+    en.member_detail.done,
+    en.member_detail.priority_score,
+    en.member_detail.priority_score_completed,
+    en.member_detail.completion,
+    en.member_detail.comments,
+    en.member_detail.runs,
+    en.member_detail.tokens,
+    en.member_detail.cost,
+    en.member_detail.commits,
+    en.member_detail.code,
+    en.member_detail.code_repos,
+    en.models_module.used_models,
+  ]);
+  const aliceRow = memberTable.querySelector<HTMLElement>('tr[data-member="u1"]')!;
+  expect(within(aliceRow).getByText("Alice")).toBeVisible();
+  const aliceCells = [...aliceRow.querySelectorAll("td")].map((td) => td.textContent);
+  // created 14, completed 12, done 10, contribution 42, completed 36, rate 71%,
+  // comments 7, runs 60 · 92%, tokens, cost, commits 25, +3,400 −700, repos 6, models.
+  expect(aliceCells[1]).toBe("14");
+  expect(aliceCells[2]).toBe("12");
+  expect(aliceCells[3]).toBe("10");
+  expect(aliceCells[4]).toBe("42");
+  expect(aliceCells[5]).toBe("36");
+  expect(aliceCells[6]).toContain("71%");
+  expect(aliceCells[7]).toBe("7");
+  expect(aliceCells[8]).toContain("60");
+  expect(aliceCells[8]).toContain("92%");
+  expect(aliceCells[10]).toMatch(/^\$/);
+  expect(aliceCells[11]).toBe("25");
+  expect(aliceCells[12]).toContain("+3,400");
+  expect(aliceCells[12]).toContain("−700");
+  expect(aliceCells[13]).toBe("6");
+  expect(within(aliceRow).getByText("claude-opus-5-5")).toBeVisible();
+  const unattributedRow = memberTable.querySelector<HTMLElement>('tr[data-member="unattributed"]')!;
+  expect(within(unattributedRow).getByText(en.models_module.unattributed)).toBeVisible();
 
   // The breadcrumb returns to the dashboard.
   const breadcrumb = detail.querySelector<HTMLElement>("[data-breadcrumb]")!;
@@ -504,6 +559,31 @@ it("opens an in-page workspace detail from the table and returns to the dashboar
   await userEvent.click(within(breadcrumb).getByRole("button", { name: en.title }));
   expect(document.querySelector("[data-workspace-detail]")).toBeNull();
   expect(await screen.findByRole("heading", { level: 2, name: en.trend.title })).toBeInTheDocument();
+});
+
+it("names unread member stats and code as unavailable, never zero", async () => {
+  const original = adapter.searchParams;
+  adapter.searchParams = new URLSearchParams("workspace=vertex-ai");
+  try {
+    answer({ available: true }, {
+      ...report,
+      workspaces: report.workspaces.map((row) =>
+        row.slug === "vertex-ai" ? { ...row, member_stats: null, member_code: null } : row,
+      ),
+    });
+    renderWithI18n(withQueries(<CompanyUsagePage />));
+    await screen.findByRole("heading", { level: 2, name: en.workspace_detail.overview });
+    const memberTable = document.querySelector<HTMLElement>('[data-table="member-detail"]')!;
+    const aliceRow = memberTable.querySelector<HTMLElement>('tr[data-member="u1"]')!;
+    const aliceCells = [...aliceRow.querySelectorAll("td")].map((td) => td.textContent);
+    expect(aliceCells[1]).toBe(en.unavailable);
+    expect(aliceCells[6]).toBe(en.unavailable);
+    expect(aliceCells[8]).toBe(en.unavailable);
+    expect(aliceCells[11]).toBe(en.unavailable);
+    expect(aliceCells[12]).toBe(en.unavailable);
+  } finally {
+    adapter.searchParams = original;
+  }
 });
 
 it("shows a workspace detail when the URL names one", async () => {

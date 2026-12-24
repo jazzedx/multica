@@ -140,6 +140,32 @@ export const CompanyWorkspaceMemberModelSchema = CompanyModelUsageSchema.extend(
   user_name: z.string().catch(""),
 }).loose();
 
+const CompanyWorkspaceMemberStatSchema = z
+  .object({
+    user_id: z.string().catch(""),
+    user_name: z.string().catch(""),
+    issues_created: z.number().catch(0),
+    issues_done: z.number().catch(0),
+    issues_completed: z.number().catch(0),
+    priority_score: z.number().catch(0),
+    priority_score_completed: z.number().catch(0),
+    comments: z.number().catch(0),
+    runs: z.number().catch(0),
+    runs_succeeded: z.number().catch(0),
+    runs_failed: z.number().catch(0),
+  })
+  .loose();
+
+const CompanyWorkspaceMemberCodeSchema = z
+  .object({
+    user_id: z.string().catch(""),
+    commits: z.number().catch(0),
+    additions: z.number().catch(0),
+    deletions: z.number().catch(0),
+    repositories: z.number().catch(0),
+  })
+  .loose();
+
 export const CompanyAccessSchema = z
   .object({ available: z.boolean().catch(false) })
   .loose();
@@ -204,6 +230,8 @@ export const CompanyMemberActivitySchema = z
             tasks: WorkspaceTasksSchema,
             models: z.array(CompanyModelUsageSchema).nullable().catch(null),
             member_models: z.array(CompanyWorkspaceMemberModelSchema).nullable().catch(null),
+            member_stats: z.array(CompanyWorkspaceMemberStatSchema).nullable().catch(null),
+            member_code: z.array(CompanyWorkspaceMemberCodeSchema).nullable().catch(null),
             projects: WorkspaceProjectsSchema,
             code: WorkspaceCodeSchema,
           })
@@ -218,6 +246,8 @@ export const CompanyMemberActivitySchema = z
   .loose();
 
 export type CompanyMemberActivity = z.infer<typeof CompanyMemberActivitySchema>;
+export type CompanyWorkspaceMemberStat = z.infer<typeof CompanyWorkspaceMemberStatSchema>;
+export type CompanyWorkspaceMemberCode = z.infer<typeof CompanyWorkspaceMemberCodeSchema>;
 export type CompanyUsageWorkspace = CompanyMemberActivity["workspaces"][number];
 export type CompanyUsageModel = z.infer<typeof CompanyModelUsageSchema>;
 export type CompanyUsageMemberModel = z.infer<typeof CompanyWorkspaceMemberModelSchema>;

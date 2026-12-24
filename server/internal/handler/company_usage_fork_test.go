@@ -397,6 +397,25 @@ func TestCompanyMemberActivity_FoldsStats(t *testing.T) {
 				{workspaceID: idA, commits: 3, additions: 100, deletions: 40},
 				{workspaceID: idB, commits: 1, additions: 10, deletions: 5},
 			}},
+			memberTasks: companyStatsMeasure[[]companyWorkspaceMemberTask]{rows: []companyWorkspaceMemberTask{
+				{workspaceID: idA, userID: "u1", userName: "Owner A", issuesCreated: 14, issuesDone: 10,
+					issuesCompleted: 12, priorityScore: 42, priorityScoreCompleted: 36, comments: 7,
+					runs: 60, runsSucceeded: 55, runsFailed: 5},
+				{workspaceID: idB, userID: "u2", userName: "Owner B", issuesCreated: 6, issuesDone: 2,
+					issuesCompleted: 3, priorityScore: 15, priorityScoreCompleted: 9, comments: 2,
+					runs: 30, runsSucceeded: 20, runsFailed: 5},
+			}},
+			memberIdentities: companyStatsMeasure[[]companyMemberIdentity]{rows: []companyMemberIdentity{
+				{workspaceID: idA, userID: "u1", name: "Owner A", email: "alice@hustcad.com"},
+				{workspaceID: idB, userID: "u2", name: "Owner B", email: "bob@poissonsoft.com"},
+			}},
+			memberCode: companyStatsMeasure[[]companyWorkspaceMemberCodeRow]{rows: []companyWorkspaceMemberCodeRow{
+				{workspaceID: idA, repositoryID: "r1", author: "alice", commits: 2, additions: 80, deletions: 30},
+				{workspaceID: idA, repositoryID: "r1", author: "Alice", commits: 1, additions: 20, deletions: 10},
+				{workspaceID: idA, repositoryID: "r2", author: "Alice", commits: 2, additions: 5, deletions: 0},
+				{workspaceID: idA, repositoryID: "r2", author: "robot", commits: 9, additions: 999},
+				{workspaceID: idB, repositoryID: "r3", author: "bob@poissonsoft.com", commits: 1, additions: 10, deletions: 5},
+			}},
 		},
 	})
 	wantCount(t, "agent total", resp.Agents.Total, 7)
@@ -464,6 +483,33 @@ func TestCompanyMemberActivity_FoldsStats(t *testing.T) {
 	wantCount(t, "wsA project issues", resp.Workspaces[0].Projects.Issues, 9)
 	wantCount(t, "wsA project done issues", resp.Workspaces[0].Projects.DoneIssues, 6)
 	wantCount(t, "wsB project issues", resp.Workspaces[1].Projects.Issues, 2)
+
+	if len(resp.Workspaces[0].MemberStats) != 1 {
+		t.Fatalf("wsA member stats = %+v", resp.Workspaces[0].MemberStats)
+	}
+	stat := resp.Workspaces[0].MemberStats[0]
+	if stat.UserID != "u1" || stat.UserName != "Owner A" || stat.IssuesCreated != 14 || stat.IssuesDone != 10 ||
+		stat.IssuesCompleted != 12 || stat.PriorityScore != 42 || stat.PriorityScoreCompleted != 36 ||
+		stat.Comments != 7 || stat.Runs != 60 || stat.RunsSucceeded != 55 || stat.RunsFailed != 5 {
+		t.Errorf("wsA member stat = %+v", stat)
+	}
+	if len(resp.Workspaces[1].MemberStats) != 1 || resp.Workspaces[1].MemberStats[0].UserID != "u2" {
+		t.Errorf("wsB member stats = %+v", resp.Workspaces[1].MemberStats)
+	}
+	// Git authors match members by email local part, name (case and space
+	// insensitive) and full email; an unknown author is left out and the
+	// member's repositories are counted once.
+	if len(resp.Workspaces[0].MemberCode) != 1 {
+		t.Fatalf("wsA member code = %+v", resp.Workspaces[0].MemberCode)
+	}
+	code := resp.Workspaces[0].MemberCode[0]
+	if code.UserID != "u1" || code.Commits != 5 || code.Additions != 105 || code.Deletions != 40 || code.Repositories != 2 {
+		t.Errorf("wsA member code = %+v", code)
+	}
+	if len(resp.Workspaces[1].MemberCode) != 1 || resp.Workspaces[1].MemberCode[0].Commits != 1 ||
+		resp.Workspaces[1].MemberCode[0].Repositories != 1 {
+		t.Errorf("wsB member code = %+v", resp.Workspaces[1].MemberCode)
+	}
 }
 
 func TestCompanyMemberActivity_FailedStatsAreUnavailable(t *testing.T) {
@@ -486,6 +532,9 @@ func TestCompanyMemberActivity_FailedStatsAreUnavailable(t *testing.T) {
 			projects:         companyStatsMeasure[[]companyWorkspaceProject]{err: down},
 			repositories:     companyStatsMeasure[[]companyRepositoryCount]{err: down},
 			code:             companyStatsMeasure[[]companyCodeStat]{err: down},
+			memberTasks:      companyStatsMeasure[[]companyWorkspaceMemberTask]{err: down},
+			memberIdentities: companyStatsMeasure[[]companyMemberIdentity]{err: down},
+			memberCode:       companyStatsMeasure[[]companyWorkspaceMemberCodeRow]{err: down},
 		},
 	})
 	if resp.Agents.Total != nil || resp.Agents.Runs != nil || resp.Agents.Succeeded != nil ||
@@ -501,6 +550,7 @@ func TestCompanyMemberActivity_FailedStatsAreUnavailable(t *testing.T) {
 	if row.Agents.Total != nil || row.Agents.Runs != nil || row.Tasks.Created != nil ||
 		row.Tasks.Completed != nil || row.Tasks.Daily != nil || row.Models != nil || row.MemberModels != nil ||
 		row.Projects.Total != nil || row.Projects.Issues != nil ||
+		row.MemberStats != nil || row.MemberCode != nil ||
 		row.Code.Repositories != nil || row.Code.Additions != nil {
 		t.Error("failed stats must be nil on workspace rows too")
 	}
@@ -567,10 +617,10 @@ func TestCompanyMemberActivity_AgentTaskModelCodeQueries(t *testing.T) {
 	f.adminFx.Exec(t, `UPDATE workspace SET repos = $1::jsonb WHERE id = $2`,
 		`[{"url":"git@example.test:team/a.git"},{"url":"git@example.test:team/b.git"}]`, f.adminID)
 	history := fmt.Sprintf(
-		`{"Rows":[{"sha":"c1","additions":100,"deletions":20,"committed_at":%q},{"sha":"c2","additions":10,"deletions":2,"committed_at":%q}]}`,
+		`{"Rows":[{"sha":"c1","author":"Company member","additions":100,"deletions":20,"committed_at":%q},{"sha":"c2","additions":10,"deletions":2,"committed_at":%q}]}`,
 		recentAt.UTC().Format(time.RFC3339), oldAt.UTC().Format(time.RFC3339),
 	)
-	duplicate := fmt.Sprintf(`{"Rows":[{"sha":"c1","additions":100,"deletions":20,"committed_at":%q}]}`,
+	duplicate := fmt.Sprintf(`{"Rows":[{"sha":"c1","author":"Company member","additions":100,"deletions":20,"committed_at":%q}]}`,
 		recentAt.UTC().Format(time.RFC3339))
 	f.adminFx.InsertNoID(t, "repository_activity_history", testutil.Cols{
 		"workspace_id": f.adminID, "repository_id": "company-stats-repo", "user_id": f.owner,
@@ -685,6 +735,34 @@ func TestCompanyMemberActivity_AgentTaskModelCodeQueries(t *testing.T) {
 	}
 	if memberRow.Provider != "claude" || memberRow.InputTokens != 700 || memberRow.OutputTokens != 300 || memberRow.CostUsdTicks != 5000 {
 		t.Errorf("member model usage = %+v", *memberRow)
+	}
+	// Member stats: the member's three issues (born done, open, cancelled)
+	// created in the window show on their row.
+	var memberStat *CompanyWorkspaceMemberStat
+	for i := range adminRow.MemberStats {
+		if adminRow.MemberStats[i].UserID == f.member {
+			memberStat = &adminRow.MemberStats[i]
+		}
+	}
+	if memberStat == nil {
+		t.Fatalf("member stats missing %s: %+v", f.member, adminRow.MemberStats)
+	}
+	if memberStat.UserName != "Company member" || memberStat.IssuesCreated != 3 || memberStat.IssuesDone != 1 || memberStat.IssuesCompleted != 1 {
+		t.Errorf("member stat = %+v", *memberStat)
+	}
+	// Member code: the cached commit authored as "Company member" matches the
+	// member by name.
+	var memberCode *CompanyWorkspaceMemberCode
+	for i := range adminRow.MemberCode {
+		if adminRow.MemberCode[i].UserID == f.member {
+			memberCode = &adminRow.MemberCode[i]
+		}
+	}
+	if memberCode == nil {
+		t.Fatalf("member code missing %s: %+v", f.member, adminRow.MemberCode)
+	}
+	if memberCode.Commits != 1 || memberCode.Additions != 100 || memberCode.Deletions != 20 || memberCode.Repositories != 1 {
+		t.Errorf("member code = %+v", *memberCode)
 	}
 	if looseRow == nil || looseRow.UserID != "" || looseRow.UserName != "" {
 		t.Errorf("unattributed member model row = %+v", looseRow)

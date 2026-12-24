@@ -32,6 +32,10 @@
     "comments": {
       "name": "评论",
       "definition": "由成员发表的任务评论，不含已删除的评论。"
+    },
+    "members_total": {
+      "name": "成员总数",
+      "definition": "所有工作区的成员，跨工作区去重，每人只计一次。"
     }
   },
   "of_members": "共 {{count}} 名成员",
@@ -194,7 +198,7 @@
   },
   "company_workspaces": "{{count}} 个工作区",
   "projects_module": {
-    "members": "成员",
+    "members": "成员总数",
     "active_members": "活跃",
     "agent_count": "智能体",
     "runs": "运行",
@@ -224,7 +228,7 @@
     "usage": "费用与用量",
     "usage_hint": "该工作区各模型的 Token 消耗与费用估算。",
     "members": "成员明细",
-    "members_hint": "按成员归属的模型 Token 消耗与费用估算。",
+    "members_hint": "按成员统计任务、贡献分、评论、智能体运行、Token 费用与代码活动。",
     "code_lines": "代码增减"
   },
   "sections": {
@@ -239,5 +243,22 @@
       "code": "代码活动"
     }
   },
-  "breadcrumb": "面包屑导航"
+  "breadcrumb": "面包屑导航",
+  "member_detail": {
+    "created": "新建任务",
+    "completed": "完成任务",
+    "done": "新建中已完成",
+    "priority_score": "贡献分",
+    "priority_score_completed": "本期完成贡献分",
+    "completion": "新建任务完成率",
+    "comments": "评论",
+    "runs": "智能体运行次数",
+    "tokens": "Token 用量",
+    "cost": "参考费用",
+    "commits": "提交",
+    "code": "代码",
+    "code_repos": "参与仓库",
+    "success_short": "成功 {{pct}}%",
+    "empty": "本周期内没有成员活动。"
+  }
 }

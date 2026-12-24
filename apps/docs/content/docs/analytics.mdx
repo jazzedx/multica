@@ -119,16 +119,16 @@ Workspaces are grouped by the suffix of their owner's email: `@hustcad.com` is *
 
 The **Dashboard** is the home page and shows the company-wide overview in three regions from top to bottom:
 
-1. **Summary cards**: every statistic card together in card frames like the overview board — member activity, agent usage, task usage, model usage and estimated cost, and code activity.
+1. **Summary cards**: card frames like the overview board, aligned in paired rows — member activity (total members, active members), model usage (tokens, estimated cost), agent usage (agents, runs, success rate), task usage (all tasks, completed, completion rate) and code activity (repositories, lines added, lines deleted, commits).
 2. **Visualizations**: daily trend, agents, task completion and model cost panels in a compact 2×2 grid.
 3. **Detail table**: one flat table with a single header row, grouped by company. Each company row shows that company's rollup of the columns (members, active members, agents, runs, success rate, tasks, completion rate, models, tokens, estimated cost, repositories, lines added and deleted) and can be collapsed or expanded to show or hide the workspaces under it. Workspaces start sorted by **member count, largest first**; every column header sorts on click (click again to reverse) and has a filter popover (the active filters show as chips above the table), and a company with no matching rows is hidden.
 
 Selecting a workspace in the detail table opens that workspace's detail in place on the overview — the page stays where it is — and the breadcrumb at the top of the detail returns to the Dashboard. The detail page follows the delivery board and has four parts:
 
-- **Project overview**: projects, in progress, completed, task completion inside those projects, plus members, active members, agents, success rate, repositories, commits, lines changed and task completion.
+- **Project overview**: projects, in progress, completed and task progress, then members, active members, agents, runs and success rate, then all tasks, completed tasks and completion rate, then repositories, commits, lines added and lines deleted.
 - **Task trend**: tasks created and completed each day in the selected period for this workspace.
-- **Cost & usage**: token consumption and estimated cost by model in this workspace, with a model token chart.
-- **Member details**: token consumption and estimated cost by accountable member; usage with no accountable person shows as **Unattributed**.
+- **Cost & usage**: token consumption and estimated cost in this workspace, with a model token chart.
+- **Member details**: the delivery board's member detail columns by accountable member — new tasks, completed tasks, new-and-done, contribution score, completed contribution score, new-task completion rate, comments, agent runs with success rate, token usage, reference cost, commits, code lines added/deleted, repositories and models used. Usage with no accountable person shows as **Unattributed**.
 
 Definitions:
 

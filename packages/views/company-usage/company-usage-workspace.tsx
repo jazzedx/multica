@@ -1,22 +1,19 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { Bar, BarChart, CartesianGrid, ComposedChart, Line, XAxis, YAxis } from "recharts";
 import {
   Activity,
-  Archive,
   Bot,
   Brain,
   CheckCircle2,
   ChevronRight,
   Code,
   Coins,
-  Database,
   FolderGit2,
   FolderKanban,
   Gauge,
   GitBranch,
-  Layers,
   ListChecks,
   Play,
   SquarePlus,
@@ -28,7 +25,13 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from "@multica/ui/components/ui/chart";
-import type { CompanyMemberActivity, CompanyUsageWorkspace } from "@multica/core/company-usage";
+import type {
+  CompanyMemberActivity,
+  CompanyUsageModel,
+  CompanyUsageWorkspace,
+  CompanyWorkspaceMemberCode,
+  CompanyWorkspaceMemberStat,
+} from "@multica/core/company-usage";
 import { useCustomPricingStore } from "@multica/core/runtimes/custom-pricing-store";
 import { cn } from "@multica/ui/lib/utils";
 import { useLocale } from "../i18n";
@@ -39,6 +42,7 @@ import { useCompanyUsageT } from "./i18n";
 import { foldMemberModels, modelName, modelTotalTokens } from "./company-usage-model";
 import {
   CountValue,
+  MutedDash,
   RateValue,
   SectionFrame,
   Unavailable,
@@ -123,15 +127,6 @@ function ProjectOverviewSection({ workspace }: { workspace: CompanyUsageWorkspac
         )}
       </span>
     );
-  const codeLines =
-    workspace.code.additions === null || workspace.code.deletions === null ? (
-      <Unavailable />
-    ) : (
-      <span>
-        <span className="text-success">+{workspace.code.additions.toLocaleString(locale)}</span>
-        <span className="ms-2 text-destructive">−{workspace.code.deletions.toLocaleString(locale)}</span>
-      </span>
-    );
   return (
     <SectionFrame
       title={t(($) => $.workspace_detail.overview)}
@@ -164,7 +159,7 @@ function ProjectOverviewSection({ workspace }: { workspace: CompanyUsageWorkspac
           value={projectIssues}
         />
       </VizKpis>
-      <VizKpis columns={5}>
+      <VizKpis columns={4}>
         <VizKpi
           icon={<Users aria-hidden="true" className={iconClass} />}
           label={t(($) => $.projects_module.members)}
@@ -185,6 +180,8 @@ function ProjectOverviewSection({ workspace }: { workspace: CompanyUsageWorkspac
           label={t(($) => $.projects_module.runs)}
           value={<CountValue value={workspace.agents.runs} locale={locale} />}
         />
+      </VizKpis>
+      <VizKpis columns={4}>
         <VizKpi
           icon={<Gauge aria-hidden="true" className={iconClass} />}
           label={t(($) => $.projects_module.success_rate)}
@@ -195,8 +192,6 @@ function ProjectOverviewSection({ workspace }: { workspace: CompanyUsageWorkspac
             />
           }
         />
-      </VizKpis>
-      <VizKpis columns={4}>
         <VizKpi
           icon={<SquarePlus aria-hidden="true" className={iconClass} />}
           label={t(($) => $.tasks.created)}
@@ -208,17 +203,12 @@ function ProjectOverviewSection({ workspace }: { workspace: CompanyUsageWorkspac
           value={<CountValue value={workspace.tasks.completed} locale={locale} />}
         />
         <VizKpi
-          icon={<Archive aria-hidden="true" className={iconClass} />}
-          label={t(($) => $.tasks.closed)}
-          value={<CountValue value={workspace.tasks.closed} locale={locale} />}
-        />
-        <VizKpi
           icon={<Gauge aria-hidden="true" className={iconClass} />}
           label={t(($) => $.tasks.completion_rate)}
           value={<RateValue numerator={workspace.tasks.done} denominator={workspace.tasks.created} />}
         />
       </VizKpis>
-      <VizKpis columns={3}>
+      <VizKpis columns={4}>
         <VizKpi
           icon={<FolderGit2 aria-hidden="true" className={iconClass} />}
           label={t(($) => $.code.table.repositories)}
@@ -231,8 +221,13 @@ function ProjectOverviewSection({ workspace }: { workspace: CompanyUsageWorkspac
         />
         <VizKpi
           icon={<Code aria-hidden="true" className={iconClass} />}
-          label={t(($) => $.workspace_detail.code_lines)}
-          value={codeLines}
+          label={t(($) => $.code.table.additions)}
+          value={<CountValue value={workspace.code.additions} locale={locale} />}
+        />
+        <VizKpi
+          icon={<Code aria-hidden="true" className={iconClass} />}
+          label={t(($) => $.code.table.deletions)}
+          value={<CountValue value={workspace.code.deletions} locale={locale} />}
         />
       </VizKpis>
     </SectionFrame>
@@ -289,7 +284,6 @@ function TaskTrendSection({ workspace }: { workspace: CompanyUsageWorkspace }) {
 
 function UsageSection({ workspace }: { workspace: CompanyUsageWorkspace }) {
   const { t } = useCompanyUsageT();
-  const locale = useLocale();
   // Rates depend on custom pricing: subscribing re-renders when one is saved.
   useCustomPricingStore((s) => s.pricings);
   const summary = workspaceModelSummary(workspace.models);
@@ -297,7 +291,6 @@ function UsageSection({ workspace }: { workspace: CompanyUsageWorkspace }) {
     () => (workspace.models === null ? [] : [...workspace.models].sort((a, b) => modelTotalTokens(b) - modelTotalTokens(a))),
     [workspace.models],
   );
-  const providerCount = new Set(models.map((model) => model.provider)).size;
   const config = {
     tokens: { label: t(($) => $.models.tokens), color: "var(--chart-1)" },
   } satisfies ChartConfig;
@@ -312,17 +305,7 @@ function UsageSection({ workspace }: { workspace: CompanyUsageWorkspace }) {
       icon={<Coins aria-hidden="true" />}
       description={t(($) => $.workspace_detail.usage_hint)}
     >
-      <VizKpis columns={4}>
-        <VizKpi
-          icon={<Layers aria-hidden="true" className={iconClass} />}
-          label={t(($) => $.models_module.model_count)}
-          value={summary === null ? <Unavailable /> : summary.count.toLocaleString(locale)}
-        />
-        <VizKpi
-          icon={<Database aria-hidden="true" className={iconClass} />}
-          label={t(($) => $.models_module.providers)}
-          value={summary === null ? <Unavailable /> : providerCount.toLocaleString(locale)}
-        />
+      <VizKpis columns={2}>
         <VizKpi
           icon={<Brain aria-hidden="true" className={iconClass} />}
           label={t(($) => $.models_module.tokens)}
@@ -368,61 +351,138 @@ function UsageSection({ workspace }: { workspace: CompanyUsageWorkspace }) {
   );
 }
 
+interface MemberDetailRow {
+  userId: string;
+  userName: string;
+  models: CompanyUsageModel[];
+  tokens: number;
+  cost: number;
+  stat: CompanyWorkspaceMemberStat | null;
+  code: CompanyWorkspaceMemberCode | null;
+}
+
+function percent(numerator: number, denominator: number): number | null {
+  if (denominator <= 0) return null;
+  return Math.round((numerator / denominator) * 100);
+}
+
 function MemberDetailSection({ workspace }: { workspace: CompanyUsageWorkspace }) {
   const { t } = useCompanyUsageT();
   const locale = useLocale();
   useCustomPricingStore((s) => s.pricings);
-  const members = useMemo(() => foldMemberModels(workspace.member_models), [workspace.member_models]);
-  const maxTokens = Math.max(1, ...members.map((member) => member.tokens));
+  const statsAvailable = workspace.member_stats !== null;
+  const codeAvailable = workspace.member_code !== null;
+  const modelsAvailable = workspace.member_models !== null;
+  const rows = useMemo<MemberDetailRow[]>(() => {
+    const summaries = foldMemberModels(workspace.member_models);
+    const summaryByUser = new Map(summaries.map((summary) => [summary.userId, summary]));
+    const statsByUser = new Map((workspace.member_stats ?? []).map((stat) => [stat.user_id, stat]));
+    const codeByUser = new Map((workspace.member_code ?? []).map((code) => [code.user_id, code]));
+    const userIds = new Set<string>([
+      ...statsByUser.keys(),
+      ...codeByUser.keys(),
+      ...summaries.map((summary) => summary.userId),
+    ]);
+    const list: MemberDetailRow[] = [...userIds].map((userId) => {
+      const summary = summaryByUser.get(userId);
+      const stat = statsByUser.get(userId) ?? null;
+      const code = codeByUser.get(userId) ?? null;
+      return {
+        userId,
+        userName: stat?.user_name || summary?.userName || "",
+        models: summary?.models ?? [],
+        tokens: summary?.tokens ?? 0,
+        cost: summary ? summary.models.reduce((sum, model) => sum + modelCost(model), 0) : 0,
+        stat,
+        code,
+      };
+    });
+    list.sort((a, b) => {
+      if (a.userId === "" && b.userId !== "") return 1;
+      if (b.userId === "" && a.userId !== "") return -1;
+      return (
+        (b.stat?.issues_created ?? -1) - (a.stat?.issues_created ?? -1) ||
+        b.tokens - a.tokens ||
+        a.userName.localeCompare(b.userName)
+      );
+    });
+    return list;
+  }, [workspace.member_models, workspace.member_stats, workspace.member_code]);
+
   const head = "whitespace-nowrap px-3 py-2.5 text-left text-caption font-medium text-muted-foreground";
   const numHead = "whitespace-nowrap px-3 py-2.5 text-right text-caption font-medium text-muted-foreground";
   const cell = "whitespace-nowrap px-3 py-2.5 text-right tabular-nums";
   const leftCell = "whitespace-nowrap px-3 py-2.5 text-left";
+  const stickyCell = "sticky left-0 z-10 border-r border-surface-border bg-surface px-3 py-2.5 text-left";
+
+  const statNumber = (row: MemberDetailRow, pick: (stat: CompanyWorkspaceMemberStat) => number): ReactNode => {
+    if (!statsAvailable) return <Unavailable />;
+    if (!row.stat) return <MutedDash />;
+    return pick(row.stat).toLocaleString(locale);
+  };
+  const codeNumber = (row: MemberDetailRow, pick: (code: CompanyWorkspaceMemberCode) => number): ReactNode => {
+    if (!codeAvailable) return <Unavailable />;
+    return (row.code ? pick(row.code) : 0).toLocaleString(locale);
+  };
+  const noData = rows.length === 0;
+
   return (
     <SectionFrame
       title={t(($) => $.workspace_detail.members)}
       icon={<Users aria-hidden="true" />}
       description={t(($) => $.workspace_detail.members_hint)}
     >
-      {workspace.member_models === null ? (
-        <div className="p-4"><Unavailable /></div>
-      ) : members.length === 0 ? (
-        <p className="viz-note p-4">{t(($) => $.models_module.empty)}</p>
+      {noData ? (
+        workspace.member_stats === null && workspace.member_models === null && workspace.member_code === null
+          ? <div className="p-4"><Unavailable /></div>
+          : <p className="viz-note p-4">{t(($) => $.member_detail.empty)}</p>
       ) : (
         <div className="overflow-x-auto">
           <table data-table="member-detail" className="w-full min-w-max border-collapse text-body">
             <thead>
-              <tr className="border-b">
-                <th scope="col" className={head}>{t(($) => $.models_module.member)}</th>
-                <th scope="col" className={numHead}>{t(($) => $.models_module.model_count)}</th>
-                <th scope="col" className={numHead}>{t(($) => $.models_module.tokens)}</th>
-                <th scope="col" className={numHead}>{t(($) => $.models_module.cost)}</th>
+              <tr className="border-b border-surface-border">
+                <th scope="col" className="sticky left-0 z-20 border-r border-surface-border bg-surface px-3 py-2.5 text-left text-caption font-medium text-muted-foreground">
+                  {t(($) => $.models_module.member)}
+                </th>
+                <th scope="col" className={numHead}>{t(($) => $.member_detail.created)}</th>
+                <th scope="col" className={numHead}>{t(($) => $.member_detail.completed)}</th>
+                <th scope="col" className={numHead}>{t(($) => $.member_detail.done)}</th>
+                <th scope="col" className={numHead}>{t(($) => $.member_detail.priority_score)}</th>
+                <th scope="col" className={numHead}>{t(($) => $.member_detail.priority_score_completed)}</th>
+                <th scope="col" className={numHead}>{t(($) => $.member_detail.completion)}</th>
+                <th scope="col" className={numHead}>{t(($) => $.member_detail.comments)}</th>
+                <th scope="col" className={numHead}>{t(($) => $.member_detail.runs)}</th>
+                <th scope="col" className={numHead}>{t(($) => $.member_detail.tokens)}</th>
+                <th scope="col" className={numHead}>{t(($) => $.member_detail.cost)}</th>
+                <th scope="col" className={numHead}>{t(($) => $.member_detail.commits)}</th>
+                <th scope="col" className={numHead}>{t(($) => $.member_detail.code)}</th>
+                <th scope="col" className={numHead}>{t(($) => $.member_detail.code_repos)}</th>
                 <th scope="col" className={head}>{t(($) => $.models_module.used_models)}</th>
               </tr>
             </thead>
             <tbody>
-              {members.map((member, index) => {
-                const cost = member.models.reduce((sum, model) => sum + modelCost(model), 0);
-                const displayName = member.userId
-                  ? member.userName || t(($) => $.models_module.nameless)
+              {rows.map((row, index) => {
+                const displayName = row.userId
+                  ? row.userName || t(($) => $.models_module.nameless)
                   : t(($) => $.models_module.unattributed);
-                const share = Math.round((member.tokens / maxTokens) * 100);
+                const completionRate = row.stat ? percent(row.stat.issues_done, row.stat.issues_created) : null;
+                const runSuccess = row.stat ? percent(row.stat.runs_succeeded, row.stat.runs_succeeded + row.stat.runs_failed) : null;
                 return (
                   <tr
-                    key={member.userId || "unattributed"}
-                    data-member={member.userId || "unattributed"}
-                    className="border-b transition-colors last:border-b-0 hover:bg-surface-hover"
+                    key={row.userId || "unattributed"}
+                    data-member={row.userId || "unattributed"}
+                    className="border-b border-surface-border transition-colors last:border-b-0 hover:bg-surface-hover"
                   >
-                    <td className={leftCell}>
+                    <td className={stickyCell}>
                       <span className="flex items-center gap-2">
-                        <span className="flex size-5 shrink-0 items-center justify-center rounded-md bg-muted text-caption tabular-nums text-muted-foreground">
-                          {index + 1}
+                        <span className="flex size-5 shrink-0 items-center justify-center rounded-md bg-brand/10 px-1 text-caption font-medium tabular-nums text-brand">
+                          {row.userId ? `#${index + 1}` : "—"}
                         </span>
                         <span
                           aria-hidden="true"
                           className={cn(
                             "flex size-7 shrink-0 items-center justify-center rounded-full text-caption font-medium",
-                            member.userId ? "bg-brand/10 text-brand" : "bg-muted text-muted-foreground",
+                            row.userId ? "bg-brand/10 text-brand" : "bg-muted text-muted-foreground",
                           )}
                         >
                           {displayName.slice(0, 1).toUpperCase()}
@@ -430,22 +490,60 @@ function MemberDetailSection({ workspace }: { workspace: CompanyUsageWorkspace }
                         <span className="truncate font-medium">{displayName}</span>
                       </span>
                     </td>
-                    <td className={cell}>{member.modelCount.toLocaleString(locale)}</td>
+                    <td className={cell}>{statNumber(row, (stat) => stat.issues_created)}</td>
+                    <td className={cell}>{statNumber(row, (stat) => stat.issues_completed)}</td>
+                    <td className={cell}>{statNumber(row, (stat) => stat.issues_done)}</td>
+                    <td className={cell}>{statNumber(row, (stat) => stat.priority_score)}</td>
+                    <td className={cell}>{statNumber(row, (stat) => stat.priority_score_completed)}</td>
                     <td className={cell}>
-                      <span className="inline-flex flex-col items-end gap-1">
-                        <span>{formatTokenCount(member.tokens)}</span>
-                        <span className="block h-1 w-24 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-                          <span className="block h-full rounded-full bg-brand" style={{ width: `${share}%` }} />
+                      {!statsAvailable ? <Unavailable /> : !row.stat ? <MutedDash /> : (
+                        <span className="inline-flex items-center gap-2">
+                          <span className="block h-1.5 w-16 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+                            {completionRate === null ? null : (
+                              <span className="block h-full rounded-full bg-brand" style={{ width: `${completionRate}%` }} />
+                            )}
+                          </span>
+                          <RateValue numerator={row.stat.issues_done} denominator={row.stat.issues_created} />
                         </span>
-                      </span>
+                      )}
                     </td>
-                    <td className={cell}>{formatUsd(cost)}</td>
+                    <td className={cell}>{statNumber(row, (stat) => stat.comments)}</td>
+                    <td className={cell}>
+                      {!statsAvailable ? <Unavailable /> : !row.stat ? <MutedDash /> : (
+                        <span className="inline-flex items-baseline gap-1">
+                          <span>{row.stat.runs.toLocaleString(locale)}</span>
+                          {row.stat.runs > 0 ? (
+                            <span className="text-caption text-muted-foreground">
+                              {runSuccess === null
+                                ? t(($) => $.no_rate)
+                                : t(($) => $.member_detail.success_short, { pct: runSuccess })}
+                            </span>
+                          ) : null}
+                        </span>
+                      )}
+                    </td>
+                    <td className={cell}>{modelsAvailable ? formatTokenCount(row.tokens) : <Unavailable />}</td>
+                    <td className={cell}>{modelsAvailable ? formatUsd(row.cost) : <Unavailable />}</td>
+                    <td className={cell}>{codeNumber(row, (code) => code.commits)}</td>
+                    <td className={cell}>
+                      {!codeAvailable ? <Unavailable /> : (
+                        <span>
+                          <span className="text-brand">+{(row.code?.additions ?? 0).toLocaleString(locale)}</span>{" "}
+                          <span className="text-muted-foreground">−{(row.code?.deletions ?? 0).toLocaleString(locale)}</span>
+                        </span>
+                      )}
+                    </td>
+                    <td className={cell}>{codeNumber(row, (code) => code.repositories)}</td>
                     <td
                       className={cn(leftCell, "text-muted-foreground")}
-                      title={member.models.map((model) => `${modelName(model)} ${formatTokenCount(modelTotalTokens(model))}`).join("\n")}
+                      title={row.models.map((model) => `${modelName(model)} ${formatTokenCount(modelTotalTokens(model))}`).join("\n")}
                     >
-                      {member.models.slice(0, 3).map((model) => modelName(model)).join("、")}
-                      {member.models.length > 3 ? ` +${member.models.length - 3}` : ""}
+                      {!modelsAvailable ? <Unavailable /> : row.models.length === 0 ? <MutedDash /> : (
+                        <>
+                          {row.models.slice(0, 3).map((model) => modelName(model)).join("、")}
+                          {row.models.length > 3 ? ` +${row.models.length - 3}` : ""}
+                        </>
+                      )}
                     </td>
                   </tr>
                 );

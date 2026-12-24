@@ -60,9 +60,6 @@ import {
 import { modelTotalTokens } from "./company-usage-model";
 import { useCompanyUsageT } from "./i18n";
 
-// The four member-activity cards that lead the card dashboard.
-const KPI_MEASURES = ["active_members", "chats_started", "messages_sent", "issues_created"] as const;
-
 const iconClass = "size-3.5 shrink-0";
 
 /** The selected workspace lives in the URL as its slug (or id when slugless). */
@@ -250,7 +247,6 @@ function CompanyUsageReport({
   );
   const totalTokens = models === null ? 0 : models.reduce((sum, model) => sum + modelTotalTokens(model), 0);
   const totalCost = models === null ? 0 : models.reduce((sum, model) => sum + modelCost(model), 0);
-  const providers = models === null ? 0 : new Set(models.map((model) => model.provider)).size;
   const completionUnavailable = tasks.created === null || tasks.done === null;
   const runsUnavailable = agents.runs === null || agents.daily.some((day) => day.runs === null);
   const tasksTrendUnavailable = tasks.daily.some((day) => day.created === null || day.completed === null);
@@ -264,7 +260,7 @@ function CompanyUsageReport({
     code.additions === null ||
     data.workspaces.some((row) => row.models === null);
   const partial =
-    KPI_MEASURES.some((key) => totals[key] === null) ||
+    totals.active_members === null ||
     data.workspaces.some((row) => row.active_members === null) ||
     statsUnavailable;
 
@@ -275,30 +271,44 @@ function CompanyUsageReport({
         data-section="cards"
         className="grid grid-cols-1 gap-4 @4xl/overview:grid-cols-2"
       >
-        <SectionFrame
-          title={t(($) => $.sections.groups.activity)}
-          icon={<Users aria-hidden="true" />}
-          className="@4xl/overview:col-span-2"
-        >
-          <VizKpis columns={4}>
-            {KPI_MEASURES.map((key) => (
-              <VizKpi
-                key={key}
-                measure={key}
-                icon={<Activity aria-hidden="true" className={iconClass} />}
-                label={t(($) => $.measures[key].name)}
-                value={<CountValue value={totals[key]} locale={locale} />}
-                hint={
-                  key === "active_members"
-                    ? `${t(($) => $.of_members, { count: totals.members })} · ${t(($) => $.measures[key].definition)}`
-                    : t(($) => $.measures[key].definition)
-                }
-              />
-            ))}
+        <SectionFrame title={t(($) => $.sections.groups.activity)} icon={<Users aria-hidden="true" />}>
+          <VizKpis columns={2}>
+            <VizKpi
+              measure="members_total"
+              icon={<Users aria-hidden="true" className={iconClass} />}
+              label={t(($) => $.measures.members_total.name)}
+              value={<CountValue value={totals.members} locale={locale} />}
+              hint={t(($) => $.measures.members_total.definition)}
+            />
+            <VizKpi
+              measure="active_members"
+              icon={<Activity aria-hidden="true" className={iconClass} />}
+              label={t(($) => $.measures.active_members.name)}
+              value={<CountValue value={totals.active_members} locale={locale} />}
+              hint={`${t(($) => $.of_members, { count: totals.members })} · ${t(($) => $.measures.active_members.definition)}`}
+            />
+          </VizKpis>
+        </SectionFrame>
+        <SectionFrame title={t(($) => $.sections.groups.models)} icon={<Brain aria-hidden="true" />}>
+          <VizKpis columns={2}>
+            <VizKpi
+              measure="models_tokens"
+              icon={<Coins aria-hidden="true" className={iconClass} />}
+              label={t(($) => $.models.tokens)}
+              value={models === null ? <Unavailable /> : <>{formatTokenCount(totalTokens)}</>}
+              hint={t(($) => $.models.tokens_hint)}
+            />
+            <VizKpi
+              measure="models_cost"
+              icon={<Coins aria-hidden="true" className={iconClass} />}
+              label={t(($) => $.models.cost)}
+              value={models === null ? <Unavailable /> : <>{formatUsd(totalCost)}</>}
+              hint={t(($) => $.models.cost_hint)}
+            />
           </VizKpis>
         </SectionFrame>
         <SectionFrame title={t(($) => $.sections.groups.agents)} icon={<Bot aria-hidden="true" />}>
-          <VizKpis columns={2}>
+          <VizKpis columns={3}>
             <VizKpi
               measure="agents_total"
               icon={<Bot aria-hidden="true" className={iconClass} />}
@@ -325,17 +335,17 @@ function CompanyUsageReport({
               }
               hint={t(($) => $.agents.success_rate_hint)}
             />
-            <VizKpi
-              measure="agent_failed"
-              icon={<Activity aria-hidden="true" className={iconClass} />}
-              label={t(($) => $.agents.failed)}
-              value={<CountValue value={agents.runs_failed} locale={locale} />}
-              hint={t(($) => $.agents.failed_hint)}
-            />
           </VizKpis>
         </SectionFrame>
         <SectionFrame title={t(($) => $.sections.groups.tasks)} icon={<ListChecks aria-hidden="true" />}>
-          <VizKpis columns={2}>
+          <VizKpis columns={3}>
+            <VizKpi
+              measure="tasks_created"
+              icon={<ListChecks aria-hidden="true" className={iconClass} />}
+              label={t(($) => $.tasks.created)}
+              value={<CountValue value={tasks.created} locale={locale} />}
+              hint={t(($) => $.tasks.created_hint)}
+            />
             <VizKpi
               measure="tasks_completed"
               icon={<ListChecks aria-hidden="true" className={iconClass} />}
@@ -355,52 +365,6 @@ function CompanyUsageReport({
                 )
               }
               hint={t(($) => $.tasks.completion_rate_hint)}
-            />
-            <VizKpi
-              measure="tasks_created"
-              icon={<ListChecks aria-hidden="true" className={iconClass} />}
-              label={t(($) => $.tasks.created)}
-              value={<CountValue value={tasks.created} locale={locale} />}
-              hint={t(($) => $.tasks.created_hint)}
-            />
-            <VizKpi
-              measure="tasks_closed"
-              icon={<ListChecks aria-hidden="true" className={iconClass} />}
-              label={t(($) => $.tasks.closed)}
-              value={<CountValue value={tasks.closed} locale={locale} />}
-              hint={t(($) => $.tasks.closed_hint)}
-            />
-          </VizKpis>
-        </SectionFrame>
-        <SectionFrame title={t(($) => $.sections.groups.models)} icon={<Brain aria-hidden="true" />}>
-          <VizKpis columns={2}>
-            <VizKpi
-              measure="models_count"
-              icon={<Brain aria-hidden="true" className={iconClass} />}
-              label={t(($) => $.models.model_count)}
-              value={models === null ? <Unavailable /> : <>{models.length.toLocaleString(locale)}</>}
-              hint={t(($) => $.models.model_count_hint)}
-            />
-            <VizKpi
-              measure="models_providers"
-              icon={<Brain aria-hidden="true" className={iconClass} />}
-              label={t(($) => $.models.providers)}
-              value={models === null ? <Unavailable /> : <>{providers.toLocaleString(locale)}</>}
-              hint={t(($) => $.models.providers_hint)}
-            />
-            <VizKpi
-              measure="models_tokens"
-              icon={<Coins aria-hidden="true" className={iconClass} />}
-              label={t(($) => $.models.tokens)}
-              value={models === null ? <Unavailable /> : <>{formatTokenCount(totalTokens)}</>}
-              hint={t(($) => $.models.tokens_hint)}
-            />
-            <VizKpi
-              measure="models_cost"
-              icon={<Coins aria-hidden="true" className={iconClass} />}
-              label={t(($) => $.models.cost)}
-              value={models === null ? <Unavailable /> : <>{formatUsd(totalCost)}</>}
-              hint={t(($) => $.models.cost_hint)}
             />
           </VizKpis>
         </SectionFrame>

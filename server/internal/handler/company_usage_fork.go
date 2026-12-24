@@ -108,6 +108,33 @@ type CompanyWorkspaceMemberModel struct {
 	CompanyModelUsage
 }
 
+// CompanyWorkspaceMemberStat is one accountable member's task, contribution,
+// comment and agent-run figures inside one workspace, mirroring the delivery
+// board's member detail.
+type CompanyWorkspaceMemberStat struct {
+	UserID                 string `json:"user_id"`
+	UserName               string `json:"user_name"`
+	IssuesCreated          int64  `json:"issues_created"`
+	IssuesDone             int64  `json:"issues_done"`
+	IssuesCompleted        int64  `json:"issues_completed"`
+	PriorityScore          int64  `json:"priority_score"`
+	PriorityScoreCompleted int64  `json:"priority_score_completed"`
+	Comments               int64  `json:"comments"`
+	Runs                   int64  `json:"runs"`
+	RunsSucceeded          int64  `json:"runs_succeeded"`
+	RunsFailed             int64  `json:"runs_failed"`
+}
+
+// CompanyWorkspaceMemberCode is one member's authored repository volume in
+// the period, matched from the cached repository history by git author.
+type CompanyWorkspaceMemberCode struct {
+	UserID       string `json:"user_id"`
+	Commits      int64  `json:"commits"`
+	Additions    int64  `json:"additions"`
+	Deletions    int64  `json:"deletions"`
+	Repositories int64  `json:"repositories"`
+}
+
 // CompanyMemberActivityWorkspace is one workspace's line in the detail table.
 type CompanyMemberActivityWorkspace struct {
 	ID            string `json:"id"`
@@ -131,8 +158,15 @@ type CompanyMemberActivityWorkspace struct {
 	// MemberModels is the same usage split by accountable member, nil when
 	// the read failed and empty when the workspace had no usage.
 	MemberModels []CompanyWorkspaceMemberModel `json:"member_models"`
-	Projects     CompanyWorkspaceProjects      `json:"projects"`
-	Code         CompanyWorkspaceCode          `json:"code"`
+	// MemberStats is the per-member task, contribution, comment and run
+	// breakdown, nil when read failed and empty when the workspace has no
+	// human members.
+	MemberStats []CompanyWorkspaceMemberStat `json:"member_stats"`
+	// MemberCode is the per-member repository volume from cached history, nil
+	// when the read failed.
+	MemberCode []CompanyWorkspaceMemberCode `json:"member_code"`
+	Projects   CompanyWorkspaceProjects     `json:"projects"`
+	Code       CompanyWorkspaceCode         `json:"code"`
 }
 
 // CompanyAgentDay is one day of the agent run trend.
@@ -246,6 +280,9 @@ type companyStatsMeasures struct {
 	projects         companyStatsMeasure[[]companyWorkspaceProject]
 	repositories     companyStatsMeasure[[]companyRepositoryCount]
 	code             companyStatsMeasure[[]companyCodeStat]
+	memberTasks      companyStatsMeasure[[]companyWorkspaceMemberTask]
+	memberIdentities companyStatsMeasure[[]companyMemberIdentity]
+	memberCode       companyStatsMeasure[[]companyWorkspaceMemberCodeRow]
 }
 
 type companyStatsMeasure[T any] struct {
@@ -324,6 +361,37 @@ type companyCodeStat struct {
 	commits     int64
 	additions   int64
 	deletions   int64
+}
+
+type companyWorkspaceMemberTask struct {
+	workspaceID            string
+	userID                 string
+	userName               string
+	issuesCreated          int64
+	issuesDone             int64
+	issuesCompleted        int64
+	priorityScore          int64
+	priorityScoreCompleted int64
+	comments               int64
+	runs                   int64
+	runsSucceeded          int64
+	runsFailed             int64
+}
+
+type companyMemberIdentity struct {
+	workspaceID string
+	userID      string
+	name        string
+	email       string
+}
+
+type companyWorkspaceMemberCodeRow struct {
+	workspaceID  string
+	repositoryID string
+	author       string
+	commits      int64
+	additions    int64
+	deletions    int64
 }
 
 // GetCompanyAccess serves GET /api/company/access. It answers available=false
@@ -420,6 +488,8 @@ func (h *Handler) GetCompanyMemberActivity(w http.ResponseWriter, r *http.Reques
 		"member_models": measures.stats.memberModels.err, "projects": measures.stats.projects.err,
 		"repositories": measures.stats.repositories.err,
 		"code":         measures.stats.code.err,
+		"member_tasks": measures.stats.memberTasks.err, "member_identities": measures.stats.memberIdentities.err,
+		"member_code":  measures.stats.memberCode.err,
 	} {
 		if err != nil {
 			slog.Warn("company overview measure unavailable", append(logger.RequestAttrs(r), "measure", name, "error", err)...)
@@ -694,6 +764,53 @@ func (h *Handler) loadCompanyStatsMeasures(
 			items[i] = companyCodeStat{
 				workspaceID: uuidToString(row.WorkspaceID),
 				commits:     row.Commits, additions: row.Additions, deletions: row.Deletions,
+			}
+		}
+		return items, nil
+	})
+	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.memberTasks, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyWorkspaceMemberTask, error) {
+		rows, err := h.Queries.WithTx(tx).ListCompanyWorkspaceMemberTasks(ctx, db.ListCompanyWorkspaceMemberTasksParams{
+			WorkspaceIds: workspaceIDs, Since: since, Until: until,
+		})
+		if err != nil {
+			return nil, err
+		}
+		items := make([]companyWorkspaceMemberTask, len(rows))
+		for i, row := range rows {
+			items[i] = companyWorkspaceMemberTask{
+				workspaceID: uuidToString(row.WorkspaceID), userID: row.UserID, userName: row.UserName,
+				issuesCreated: row.IssuesCreated, issuesDone: row.IssuesDone, issuesCompleted: row.IssuesCompleted,
+				priorityScore: row.PriorityScore, priorityScoreCompleted: row.PriorityScoreCompleted,
+				comments: row.Comments, runs: row.Runs, runsSucceeded: row.RunsSucceeded, runsFailed: row.RunsFailed,
+			}
+		}
+		return items, nil
+	})
+	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.memberIdentities, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyMemberIdentity, error) {
+		rows, err := h.Queries.WithTx(tx).ListCompanyMemberIdentities(ctx, workspaceIDs)
+		if err != nil {
+			return nil, err
+		}
+		items := make([]companyMemberIdentity, len(rows))
+		for i, row := range rows {
+			items[i] = companyMemberIdentity{
+				workspaceID: uuidToString(row.WorkspaceID), userID: row.UserID, name: row.Name, email: row.Email,
+			}
+		}
+		return items, nil
+	})
+	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.memberCode, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyWorkspaceMemberCodeRow, error) {
+		rows, err := h.Queries.WithTx(tx).ListCompanyWorkspaceMemberCode(ctx, db.ListCompanyWorkspaceMemberCodeParams{
+			WorkspaceIds: workspaceIDs, Since: since, Until: until,
+		})
+		if err != nil {
+			return nil, err
+		}
+		items := make([]companyWorkspaceMemberCodeRow, len(rows))
+		for i, row := range rows {
+			items[i] = companyWorkspaceMemberCodeRow{
+				workspaceID: uuidToString(row.WorkspaceID), repositoryID: row.RepositoryID, author: row.Author,
+				commits: row.Commits, additions: row.Additions, deletions: row.Deletions,
 			}
 		}
 		return items, nil
@@ -1042,6 +1159,91 @@ func foldCompanyStats(
 			item := CompanyWorkspaceMemberModel{UserID: row.userID, UserName: row.userName}
 			item.CompanyModelUsage = companyModelUsageResponse(row.usage)
 			resp.Workspaces[wi].MemberModels = append(resp.Workspaces[wi].MemberModels, item)
+		}
+	}
+	if stats.memberTasks.err == nil {
+		for i := range resp.Workspaces {
+			resp.Workspaces[i].MemberStats = make([]CompanyWorkspaceMemberStat, 0)
+		}
+		for _, row := range stats.memberTasks.rows {
+			wi, known := index[row.workspaceID]
+			if !known {
+				continue
+			}
+			resp.Workspaces[wi].MemberStats = append(resp.Workspaces[wi].MemberStats, CompanyWorkspaceMemberStat{
+				UserID: row.userID, UserName: row.userName,
+				IssuesCreated: row.issuesCreated, IssuesDone: row.issuesDone, IssuesCompleted: row.issuesCompleted,
+				PriorityScore: row.priorityScore, PriorityScoreCompleted: row.priorityScoreCompleted,
+				Comments: row.comments, Runs: row.runs, RunsSucceeded: row.runsSucceeded, RunsFailed: row.runsFailed,
+			})
+		}
+	}
+	if stats.memberCode.err == nil && stats.memberIdentities.err == nil {
+		// Match each git author to a workspace member the same way the delivery
+		// board does: by name, email or the email's local part, dropping keys
+		// shared by two members.
+		ownersByWorkspace := map[string]map[string]string{}
+		ambiguousByWorkspace := map[string]map[string]struct{}{}
+		for _, row := range stats.memberIdentities.rows {
+			owners := ownersByWorkspace[row.workspaceID]
+			if owners == nil {
+				owners = map[string]string{}
+				ownersByWorkspace[row.workspaceID] = owners
+				ambiguousByWorkspace[row.workspaceID] = map[string]struct{}{}
+			}
+			for _, key := range codeAuthorKeys(row.name, row.email) {
+				if previous, exists := owners[key]; exists && previous != row.userID {
+					ambiguousByWorkspace[row.workspaceID][key] = struct{}{}
+					continue
+				}
+				owners[key] = row.userID
+			}
+		}
+		type codeAccumulator struct {
+			commits, additions, deletions int64
+			repos                         map[string]struct{}
+		}
+		byWorkspace := map[string]map[string]*codeAccumulator{}
+		for _, row := range stats.memberCode.rows {
+			owners := ownersByWorkspace[row.workspaceID]
+			ambiguous := ambiguousByWorkspace[row.workspaceID]
+			key := normalizeCodeAuthor(row.author)
+			userID, ok := owners[key]
+			if key == "" || !ok {
+				continue
+			}
+			if _, bad := ambiguous[key]; bad {
+				continue
+			}
+			byUser := byWorkspace[row.workspaceID]
+			if byUser == nil {
+				byUser = map[string]*codeAccumulator{}
+				byWorkspace[row.workspaceID] = byUser
+			}
+			acc := byUser[userID]
+			if acc == nil {
+				acc = &codeAccumulator{repos: map[string]struct{}{}}
+				byUser[userID] = acc
+			}
+			acc.commits += row.commits
+			acc.additions += row.additions
+			acc.deletions += row.deletions
+			acc.repos[row.repositoryID] = struct{}{}
+		}
+		for i := range resp.Workspaces {
+			resp.Workspaces[i].MemberCode = make([]CompanyWorkspaceMemberCode, 0)
+		}
+		for wsID, byUser := range byWorkspace {
+			wi, known := index[wsID]
+			if !known {
+				continue
+			}
+			for userID, acc := range byUser {
+				resp.Workspaces[wi].MemberCode = append(resp.Workspaces[wi].MemberCode, CompanyWorkspaceMemberCode{
+					UserID: userID, Commits: acc.commits, Additions: acc.additions, Deletions: acc.deletions,
+					Repositories: int64(len(acc.repos)),
+				})
+			}
 		}
 	}
 	if stats.projects.err == nil {

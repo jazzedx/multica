@@ -512,6 +512,49 @@ func (q *Queries) ListCompanyMemberActivityMessages(ctx context.Context, arg Lis
 	return items, nil
 }
 
+const listCompanyMemberIdentities = `-- name: ListCompanyMemberIdentities :many
+SELECT m.workspace_id,
+       m.user_id::text AS user_id,
+       u.name::text AS name,
+       u.email::text AS email
+FROM member m JOIN "user" u ON u.id = m.user_id
+WHERE m.workspace_id = ANY($1::uuid[]) AND u.kind = 'human'
+`
+
+type ListCompanyMemberIdentitiesRow struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	UserID      string      `json:"user_id"`
+	Name        string      `json:"name"`
+	Email       string      `json:"email"`
+}
+
+// Human members' names and emails per workspace, for matching git authors in
+// the cached repository history to the person who wrote the commits.
+func (q *Queries) ListCompanyMemberIdentities(ctx context.Context, workspaceIds []pgtype.UUID) ([]ListCompanyMemberIdentitiesRow, error) {
+	rows, err := q.db.Query(ctx, listCompanyMemberIdentities, workspaceIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCompanyMemberIdentitiesRow{}
+	for rows.Next() {
+		var i ListCompanyMemberIdentitiesRow
+		if err := rows.Scan(
+			&i.WorkspaceID,
+			&i.UserID,
+			&i.Name,
+			&i.Email,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCompanyMemberUserIDs = `-- name: ListCompanyMemberUserIDs :many
 SELECT DISTINCT m.user_id
 FROM member m JOIN "user" u ON u.id = m.user_id
@@ -676,6 +719,78 @@ func (q *Queries) ListCompanyRepositoryCodeStats(ctx context.Context, arg ListCo
 	return items, nil
 }
 
+const listCompanyWorkspaceMemberCode = `-- name: ListCompanyWorkspaceMemberCode :many
+WITH commits AS (
+    SELECT DISTINCT ON (h.workspace_id, h.repository_id, r->>'sha')
+           h.workspace_id,
+           h.repository_id,
+           COALESCE(r->>'author', '')::text AS author,
+           COALESCE((r->>'additions')::bigint, 0) AS additions,
+           COALESCE((r->>'deletions')::bigint, 0) AS deletions,
+           NULLIF(r->>'committed_at', '')::timestamptz AS committed_at
+    FROM repository_activity_history h
+    CROSS JOIN LATERAL jsonb_array_elements(
+        CASE WHEN jsonb_typeof(h.history->'Rows') = 'array' THEN h.history->'Rows' ELSE '[]'::jsonb END
+    ) AS r
+    WHERE h.workspace_id = ANY($3::uuid[])
+    ORDER BY h.workspace_id, h.repository_id, r->>'sha', h.updated_at DESC
+)
+SELECT workspace_id,
+       repository_id,
+       author,
+       count(*) FILTER (WHERE committed_at >= $1::timestamptz AND committed_at < $2::timestamptz)::bigint AS commits,
+       COALESCE(sum(additions) FILTER (WHERE committed_at >= $1::timestamptz AND committed_at < $2::timestamptz), 0)::bigint AS additions,
+       COALESCE(sum(deletions) FILTER (WHERE committed_at >= $1::timestamptz AND committed_at < $2::timestamptz), 0)::bigint AS deletions
+FROM commits
+GROUP BY 1, 2, 3
+`
+
+type ListCompanyWorkspaceMemberCodeParams struct {
+	Since        pgtype.Timestamptz `json:"since"`
+	Until        pgtype.Timestamptz `json:"until"`
+	WorkspaceIds []pgtype.UUID      `json:"workspace_ids"`
+}
+
+type ListCompanyWorkspaceMemberCodeRow struct {
+	WorkspaceID  pgtype.UUID `json:"workspace_id"`
+	RepositoryID string      `json:"repository_id"`
+	Author       string      `json:"author"`
+	Commits      int64       `json:"commits"`
+	Additions    int64       `json:"additions"`
+	Deletions    int64       `json:"deletions"`
+}
+
+// Commit volume in the period per workspace, repository and git author, from
+// the cached repository history. Each commit is deduped on (workspace,
+// repository, sha); the handler matches each author to a workspace member the
+// same way the delivery board does and folds repositories together.
+func (q *Queries) ListCompanyWorkspaceMemberCode(ctx context.Context, arg ListCompanyWorkspaceMemberCodeParams) ([]ListCompanyWorkspaceMemberCodeRow, error) {
+	rows, err := q.db.Query(ctx, listCompanyWorkspaceMemberCode, arg.Since, arg.Until, arg.WorkspaceIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCompanyWorkspaceMemberCodeRow{}
+	for rows.Next() {
+		var i ListCompanyWorkspaceMemberCodeRow
+		if err := rows.Scan(
+			&i.WorkspaceID,
+			&i.RepositoryID,
+			&i.Author,
+			&i.Commits,
+			&i.Additions,
+			&i.Deletions,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCompanyWorkspaceMemberModelUsage = `-- name: ListCompanyWorkspaceMemberModelUsage :many
 SELECT a.workspace_id,
        COALESCE(t.accountable_user_id, t.originator_user_id) AS user_id,
@@ -754,6 +869,168 @@ func (q *Queries) ListCompanyWorkspaceMemberModelUsage(ctx context.Context, arg 
 			&i.UncostedOutputTokens,
 			&i.UncostedCacheReadTokens,
 			&i.UncostedCacheWriteTokens,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCompanyWorkspaceMemberTasks = `-- name: ListCompanyWorkspaceMemberTasks :many
+WITH win AS (
+    SELECT $1::timestamptz AS since, $2::timestamptz AS until,
+           '00000000-0000-0000-0000-000000000000'::uuid AS missing
+), roster AS MATERIALIZED (
+    SELECT m.workspace_id, m.user_id, u.name
+    FROM member m JOIN "user" u ON u.id = m.user_id
+    WHERE m.workspace_id = ANY($3::uuid[]) AND u.kind = 'human'
+), visible AS MATERIALIZED (
+    SELECT i.id, i.workspace_id, i.status, i.priority, i.created_at,
+           COALESCE(m.user_id, win.missing) AS user_id
+    FROM issue i CROSS JOIN win
+    LEFT JOIN roster m ON m.workspace_id = i.workspace_id AND m.user_id = COALESCE(
+        i.requester_user_id,
+        (SELECT COALESCE(t.accountable_user_id, t.originator_user_id)
+         FROM agent_task_queue t WHERE t.issue_id = i.id
+         ORDER BY t.created_at, t.id LIMIT 1),
+        (SELECT COALESCE(t.accountable_user_id, t.originator_user_id)
+         FROM agent_task_queue t
+         WHERE t.id = i.origin_id AND i.origin_type IN ('agent_create', 'quick_create')),
+        CASE WHEN i.creator_type = 'member' THEN i.creator_id END)
+    WHERE i.workspace_id = ANY($3::uuid[])
+), catalog AS (
+    SELECT workspace_id, key, category FROM issue_status
+    WHERE workspace_id = ANY($3::uuid[])
+), moves AS (
+    SELECT a.workspace_id, a.issue_id, a.id, a.created_at, a.details->>'from' AS old_key, a.details->>'to' AS new_key
+    FROM activity_log a CROSS JOIN win
+    WHERE a.workspace_id = ANY($3::uuid[]) AND a.action = 'status_changed'
+      AND a.created_at >= win.since
+), history AS (
+    SELECT e.workspace_id, e.issue_id,
+        (array_agg(e.old_key ORDER BY e.created_at, e.id)
+            FILTER (WHERE e.created_at >= win.until AND e.old_key <> ''))[1] AS at_cutoff,
+        (array_agg(e.old_key ORDER BY e.created_at, e.id)
+            FILTER (WHERE e.old_key <> ''))[1] AS initial_key,
+        bool_or(e.created_at < win.until AND (e.new_key = 'done' OR new_status.category = 'done')
+          AND NOT COALESCE(e.old_key = 'done' OR old_status.category = 'done', false)) AS completed
+    FROM moves e CROSS JOIN win
+    LEFT JOIN catalog new_status ON new_status.workspace_id = e.workspace_id AND new_status.key = e.new_key
+    LEFT JOIN catalog old_status ON old_status.workspace_id = e.workspace_id AND old_status.key = e.old_key
+    GROUP BY e.workspace_id, e.issue_id
+), outcomes AS (
+    SELECT i.workspace_id, i.user_id,
+           CASE i.priority WHEN 'urgent' THEN 5 WHEN 'high' THEN 4 WHEN 'medium' THEN 3 WHEN 'low' THEN 2 ELSE 1 END AS weight,
+           i.created_at >= win.since AS created,
+           COALESCE(s.category, CASE COALESCE(h.at_cutoff, i.status)
+               WHEN 'done' THEN 'done' WHEN 'cancelled' THEN 'closed' ELSE 'open' END) AS state,
+           COALESCE(h.completed, false) AS completed,
+           (h.initial_key = 'done' OR initial.category = 'done') AS born_done
+    FROM visible i CROSS JOIN win
+    LEFT JOIN history h ON h.workspace_id = i.workspace_id AND h.issue_id = i.id
+    LEFT JOIN catalog s ON s.workspace_id = i.workspace_id AND s.key = COALESCE(h.at_cutoff, i.status)
+    LEFT JOIN catalog initial ON initial.workspace_id = i.workspace_id AND initial.key = h.initial_key
+    WHERE i.user_id <> win.missing
+      AND i.created_at < win.until AND (i.created_at >= win.since OR h.completed)
+), issue_stats AS (
+    SELECT o.workspace_id, o.user_id,
+       count(*) FILTER (WHERE o.created)::bigint AS issues_created,
+       count(*) FILTER (WHERE o.created AND o.state = 'done')::bigint AS issues_done,
+       count(*) FILTER (WHERE o.completed OR (o.created AND (o.born_done OR o.state = 'done')))::bigint AS issues_completed,
+       COALESCE(sum(o.weight) FILTER (WHERE o.created), 0)::bigint AS priority_score,
+       COALESCE(sum(o.weight) FILTER (WHERE o.completed OR (o.created AND (o.born_done OR o.state = 'done'))), 0)::bigint AS priority_score_completed
+    FROM outcomes o GROUP BY 1, 2
+), comments AS (
+    SELECT c.workspace_id, c.author_id AS user_id, count(*)::bigint AS comments
+    FROM comment c
+    JOIN roster m ON m.workspace_id = c.workspace_id AND m.user_id = c.author_id
+    WHERE c.workspace_id = ANY($3::uuid[])
+      AND c.author_type = 'member' AND c.deleted_at IS NULL
+      AND c.created_at >= $1::timestamptz AND c.created_at < $2::timestamptz
+    GROUP BY 1, 2
+), runs AS (
+    SELECT i.workspace_id, i.user_id,
+       count(*)::bigint AS runs,
+       count(*) FILTER (WHERE t.status = 'completed')::bigint AS runs_succeeded,
+       count(*) FILTER (WHERE t.status = 'failed')::bigint AS runs_failed
+    FROM agent_task_queue t
+    JOIN visible i ON i.id = t.issue_id
+    CROSS JOIN win
+    WHERE t.created_at >= win.since AND t.created_at < win.until
+      AND i.user_id <> win.missing
+    GROUP BY 1, 2
+)
+SELECT r.workspace_id,
+       r.user_id::text AS user_id,
+       r.name::text AS user_name,
+       COALESCE(s.issues_created, 0)::bigint AS issues_created,
+       COALESCE(s.issues_done, 0)::bigint AS issues_done,
+       COALESCE(s.issues_completed, 0)::bigint AS issues_completed,
+       COALESCE(s.priority_score, 0)::bigint AS priority_score,
+       COALESCE(s.priority_score_completed, 0)::bigint AS priority_score_completed,
+       COALESCE(c.comments, 0)::bigint AS comments,
+       COALESCE(rn.runs, 0)::bigint AS runs,
+       COALESCE(rn.runs_succeeded, 0)::bigint AS runs_succeeded,
+       COALESCE(rn.runs_failed, 0)::bigint AS runs_failed
+FROM roster r
+LEFT JOIN issue_stats s ON s.workspace_id = r.workspace_id AND s.user_id = r.user_id
+LEFT JOIN comments c ON c.workspace_id = r.workspace_id AND c.user_id = r.user_id
+LEFT JOIN runs rn ON rn.workspace_id = r.workspace_id AND rn.user_id = r.user_id
+ORDER BY r.workspace_id, r.name, r.user_id
+`
+
+type ListCompanyWorkspaceMemberTasksParams struct {
+	Since        pgtype.Timestamptz `json:"since"`
+	Until        pgtype.Timestamptz `json:"until"`
+	WorkspaceIds []pgtype.UUID      `json:"workspace_ids"`
+}
+
+type ListCompanyWorkspaceMemberTasksRow struct {
+	WorkspaceID            pgtype.UUID `json:"workspace_id"`
+	UserID                 string      `json:"user_id"`
+	UserName               string      `json:"user_name"`
+	IssuesCreated          int64       `json:"issues_created"`
+	IssuesDone             int64       `json:"issues_done"`
+	IssuesCompleted        int64       `json:"issues_completed"`
+	PriorityScore          int64       `json:"priority_score"`
+	PriorityScoreCompleted int64       `json:"priority_score_completed"`
+	Comments               int64       `json:"comments"`
+	Runs                   int64       `json:"runs"`
+	RunsSucceeded          int64       `json:"runs_succeeded"`
+	RunsFailed             int64       `json:"runs_failed"`
+}
+
+// Per workspace and accountable member: tasks created, still done at the
+// cutoff, completed in the period, priority-weighted contribution scores,
+// comments and finished agent runs. Mirrors the delivery board's member detail
+// attribution (requester first, then the human behind the task's first run or
+// origin task, then its member creator); only human members are listed.
+func (q *Queries) ListCompanyWorkspaceMemberTasks(ctx context.Context, arg ListCompanyWorkspaceMemberTasksParams) ([]ListCompanyWorkspaceMemberTasksRow, error) {
+	rows, err := q.db.Query(ctx, listCompanyWorkspaceMemberTasks, arg.Since, arg.Until, arg.WorkspaceIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCompanyWorkspaceMemberTasksRow{}
+	for rows.Next() {
+		var i ListCompanyWorkspaceMemberTasksRow
+		if err := rows.Scan(
+			&i.WorkspaceID,
+			&i.UserID,
+			&i.UserName,
+			&i.IssuesCreated,
+			&i.IssuesDone,
+			&i.IssuesCompleted,
+			&i.PriorityScore,
+			&i.PriorityScoreCompleted,
+			&i.Comments,
+			&i.Runs,
+			&i.RunsSucceeded,
+			&i.RunsFailed,
 		); err != nil {
 			return nil, err
 		}

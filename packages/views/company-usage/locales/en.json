@@ -32,6 +32,10 @@
     "comments": {
       "name": "Comments",
       "definition": "Issue comments by members. Deleted comments do not count."
+    },
+    "members_total": {
+      "name": "Total members",
+      "definition": "People with a membership in any workspace, each person counted once across workspaces."
     }
   },
   "of_members": "{{count}} members in all",
@@ -194,7 +198,7 @@
   },
   "company_workspaces": "{{count}} workspaces",
   "projects_module": {
-    "members": "Members",
+    "members": "Total members",
     "active_members": "Active",
     "agent_count": "Agents",
     "runs": "Runs",
@@ -224,7 +228,7 @@
     "usage": "Cost & usage",
     "usage_hint": "Token consumption and estimated cost by model in this workspace.",
     "members": "Member details",
-    "members_hint": "Token consumption and estimated cost by accountable member.",
+    "members_hint": "Tasks, contribution, comments, agent runs, token cost and code activity by member.",
     "code_lines": "Lines changed"
   },
   "sections": {
@@ -239,5 +243,22 @@
       "code": "Code activity"
     }
   },
-  "breadcrumb": "Breadcrumb"
+  "breadcrumb": "Breadcrumb",
+  "member_detail": {
+    "created": "New tasks",
+    "completed": "Completed tasks",
+    "done": "New and done",
+    "priority_score": "Contribution",
+    "priority_score_completed": "Completed contribution",
+    "completion": "New-task completion",
+    "comments": "Comments",
+    "runs": "Agent runs",
+    "tokens": "Tokens",
+    "cost": "Reference cost",
+    "commits": "Commits",
+    "code": "Code",
+    "code_repos": "Repositories",
+    "success_short": "{{pct}}% ok",
+    "empty": "No member activity in this period."
+  }
 }
