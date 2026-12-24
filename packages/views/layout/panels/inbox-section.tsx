@@ -13,6 +13,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { useIsCompact } from "@multica/ui/hooks/use-mobile";
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
 import { ShimmerText } from "@multica/ui/components/common/shimmer-text";
+import { TruncatedMarqueeTooltip } from "@multica/ui/components/common/marquee-tooltip";
 import { buttonVariants } from "@multica/ui/components/ui/button";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@multica/ui/components/ui/hover-card";
@@ -149,10 +150,13 @@ export function InboxSection({
   wsId,
   rows,
   pathname,
+  openIssueId = null,
 }: {
   wsId: string;
   rows: InboxSectionRows;
   pathname: string;
+  /** The issue open in the workspace, wherever it was opened from: its rows stay bold. */
+  openIssueId?: string | null;
 }) {
   const { t } = useT("layout");
   const { t: tInbox } = useT("inbox");
@@ -439,6 +443,10 @@ export function InboxSection({
       measureRef={measure?.ref}
       href={inboxRowHref(p, item)}
       active={!!openRowKey && inboxRowKey(item) === openRowKey}
+      emphasized={
+        (!!openRowKey && inboxRowKey(item) === openRowKey) ||
+        (!!item.issue_id && item.issue_id === openIssueId)
+      }
       compact={compact}
       kept={list.kept?.item.id === item.id ? keptText.line(list.kept, keptAgents) : null}
       settled={list.kept?.item.id === item.id && list.kept.reason !== "filtered"}
@@ -516,6 +524,7 @@ export function InboxSection({
             list={snoozed}
             limit={limit}
             openKey={pageTab === "snoozed" ? pageKey : null}
+            openIssueId={openIssueId}
           />
         ) : tab === "archived" ? (
           <ArchivedSectionList
@@ -523,6 +532,7 @@ export function InboxSection({
             archived={archived}
             limit={limit}
             openKey={archivedOpenKey}
+            openIssueId={openIssueId}
           />
         ) : displayed.length > 0 ? (
           displayed.length > VIRTUALIZE_AFTER && scrollRef ? (
@@ -990,6 +1000,7 @@ const InboxRow = memo(function InboxRow({
   measureRef,
   href,
   active,
+  emphasized = active,
   compact,
   kept,
   settled,
@@ -1003,6 +1014,8 @@ const InboxRow = memo(function InboxRow({
   measureRef?: Ref<HTMLLIElement>;
   href: string;
   active: boolean;
+  /** The row is the open issue in the workspace: its title stays bold. */
+  emphasized?: boolean;
   /** One line (status, title, agents, dot or time) instead of the actor line under the title. */
   compact: boolean;
   /** Why the open row is kept in place (`keepOpenInboxRow`), in place of its actor line. */
@@ -1107,10 +1120,11 @@ const InboxRow = memo(function InboxRow({
   const titleText = (
     <ShimmerText
       active={running}
+      data-marquee-title=""
       className={cn(
         "min-w-0 flex-1 truncate",
         SIDEBAR_SHIMMER_CLASS,
-        active && "font-medium",
+        emphasized && "font-medium",
         unread && "font-medium",
         unread && !running && "text-foreground",
         kept && !running && "text-muted-foreground",
@@ -1169,21 +1183,22 @@ const InboxRow = memo(function InboxRow({
                 <InboxActorAvatar item={item} size="xs" />
               </span>
             ))}
-          <AppLink
-            href={href}
-            newTabTitle={title}
-            data-issue-id={item.issue_id ?? undefined}
-            draggable={false}
-            aria-current={active ? "page" : undefined}
-            onNavigateInPlace={land}
-            className={cn(
-              ISSUE_ROW_LINK_CLASS,
-              compact ? "gap-2.5" : "flex-col items-stretch gap-0",
-              // Room for the snooze button beside the archive one.
-              item.issue_id && !settled && "group-focus-within/inbox:pr-5 group-hover/inbox:pr-5",
-              snoozeOpen && "pr-5",
-            )}
-          >
+          <TruncatedMarqueeTooltip content={title}>
+            <AppLink
+              href={href}
+              newTabTitle={title}
+              data-issue-id={item.issue_id ?? undefined}
+              draggable={false}
+              aria-current={active ? "page" : undefined}
+              onNavigateInPlace={land}
+              className={cn(
+                ISSUE_ROW_LINK_CLASS,
+                compact ? "gap-2.5" : "flex-col items-stretch gap-0",
+                // Room for the snooze button beside the archive one.
+                item.issue_id && !settled && "group-focus-within/inbox:pr-5 group-hover/inbox:pr-5",
+                snoozeOpen && "pr-5",
+              )}
+            >
             {compact ? (
               <>
                 {titleText}
@@ -1231,7 +1246,8 @@ const InboxRow = memo(function InboxRow({
                 </span>
               </>
             )}
-          </AppLink>
+            </AppLink>
+          </TruncatedMarqueeTooltip>
         </HoverCardTrigger>
         <HoverCardContent
           side="right"
@@ -1401,11 +1417,13 @@ function SnoozedSectionList({
   list,
   limit,
   openKey,
+  openIssueId,
 }: {
   wsId: string;
   list: ReturnType<typeof useSnoozedInboxRows>;
   limit: number;
   openKey: string | null;
+  openIssueId: string | null;
 }) {
   const { t } = useT("inbox");
   const { unsnooze } = useInboxSnooze();
@@ -1431,6 +1449,7 @@ function SnoozedSectionList({
               wsId={wsId}
               entry={entry}
               active={entry.issue_id === openKey}
+              emphasized={entry.issue_id === openKey || entry.issue_id === openIssueId}
               onUnsnooze={() => unsnooze(entry.item_id, entry.issue_id)}
             />
           ))}
@@ -1445,11 +1464,14 @@ function SnoozedSectionRow({
   wsId,
   entry,
   active,
+  emphasized = active,
   onUnsnooze,
 }: {
   wsId: string;
   entry: SnoozedInboxIssue;
   active: boolean;
+  /** The issue is open in the workspace: its title stays bold. */
+  emphasized?: boolean;
   onUnsnooze: () => void;
 }) {
   const { t } = useT("inbox");
@@ -1496,27 +1518,33 @@ function SnoozedSectionRow({
             />
           )}
         </span>
-        <AppLink
-          href={inboxTabHref(p, "snoozed", entry.issue_id)}
-          newTabTitle={title}
-          data-issue-id={entry.issue_id}
-          draggable={false}
-          aria-current={active ? "page" : undefined}
-          className={cn(ISSUE_ROW_LINK_CLASS, "gap-2.5 group-focus-within/inbox:pr-5 group-hover/inbox:pr-5")}
-        >
-          <ShimmerText active={running} className={cn("min-w-0 flex-1 truncate", SIDEBAR_SHIMMER_CLASS, active && "font-medium")}>
-            {title}
-          </ShimmerText>
-          <span className="flex shrink-0 items-center gap-1.5 group-hover/inbox:invisible group-focus-within/inbox:invisible">
-            <span
-              title={t(($) => $.snooze.back_at, { time: backAt })}
-              className="text-caption tabular-nums text-faint-foreground"
+        <TruncatedMarqueeTooltip content={title}>
+          <AppLink
+            href={inboxTabHref(p, "snoozed", entry.issue_id)}
+            newTabTitle={title}
+            data-issue-id={entry.issue_id}
+            draggable={false}
+            aria-current={active ? "page" : undefined}
+            className={cn(ISSUE_ROW_LINK_CLASS, "gap-2.5 group-focus-within/inbox:pr-5 group-hover/inbox:pr-5")}
+          >
+            <ShimmerText
+              active={running}
+              data-marquee-title=""
+              className={cn("min-w-0 flex-1 truncate", SIDEBAR_SHIMMER_CLASS, emphasized && "font-medium")}
             >
-              {backAt}
+              {title}
+            </ShimmerText>
+            <span className="flex shrink-0 items-center gap-1.5 group-hover/inbox:invisible group-focus-within/inbox:invisible">
+              <span
+                title={t(($) => $.snooze.back_at, { time: backAt })}
+                className="text-caption tabular-nums text-faint-foreground"
+              >
+                {backAt}
+              </span>
+              {agents && <IssueAgentBadge agents={agents} />}
             </span>
-            {agents && <IssueAgentBadge agents={agents} />}
-          </span>
-        </AppLink>
+          </AppLink>
+        </TruncatedMarqueeTooltip>
       </div>
       <TooltipHint label={unsnoozeLabel}>
         <button
@@ -1542,11 +1570,13 @@ function ArchivedSectionList({
   archived,
   limit,
   openKey,
+  openIssueId,
 }: {
   wsId: string;
   archived: ReturnType<typeof useArchivedInboxRows>;
   limit: number;
   openKey: string | null;
+  openIssueId: string | null;
 }) {
   const { t } = useT("inbox");
   const p = useWorkspacePaths();
@@ -1605,6 +1635,9 @@ function ArchivedSectionList({
               key={item.id}
               item={item}
               active={inboxRowKey(item) === openKey}
+              emphasized={
+                inboxRowKey(item) === openKey || (!!item.issue_id && item.issue_id === openIssueId)
+              }
               onRestore={() => restore(item)}
             />
           ))}
@@ -1632,10 +1665,13 @@ function ArchivedSectionList({
 function ArchivedSectionRow({
   item,
   active,
+  emphasized = active,
   onRestore,
 }: {
   item: InboxItem;
   active: boolean;
+  /** The issue is open in the workspace: its title stays bold. */
+  emphasized?: boolean;
   onRestore: () => void;
 }) {
   const { t } = useT("inbox");
@@ -1693,35 +1729,38 @@ function ArchivedSectionRow({
             <Icon aria-hidden className="size-4" />
           </span>
         )}
-        <AppLink
-          href={inboxRowHref(p, item, "archived")}
-          newTabTitle={title}
-          data-issue-id={item.issue_id ?? undefined}
-          draggable={false}
-          onNavigateInPlace={() => {
-            if (item.issue_id) requestLanding(item.issue_id);
-          }}
-          aria-current={active ? "page" : undefined}
-          className={cn(ISSUE_ROW_LINK_CLASS, "gap-2.5 group-focus-within/inbox:pr-5 group-hover/inbox:pr-5")}
-        >
-          <ShimmerText
-            active={running}
-            className={cn(
-              "min-w-0 flex-1 truncate",
-              SIDEBAR_SHIMMER_CLASS,
-              active && "font-medium",
-              !running && "text-muted-foreground",
-            )}
+        <TruncatedMarqueeTooltip content={title}>
+          <AppLink
+            href={inboxRowHref(p, item, "archived")}
+            newTabTitle={title}
+            data-issue-id={item.issue_id ?? undefined}
+            draggable={false}
+            onNavigateInPlace={() => {
+              if (item.issue_id) requestLanding(item.issue_id);
+            }}
+            aria-current={active ? "page" : undefined}
+            className={cn(ISSUE_ROW_LINK_CLASS, "gap-2.5 group-focus-within/inbox:pr-5 group-hover/inbox:pr-5")}
           >
-            {title}
-          </ShimmerText>
-          <span className="flex shrink-0 items-center gap-1.5 group-hover/inbox:invisible group-focus-within/inbox:invisible">
-            <span className="text-caption tabular-nums text-faint-foreground">
-              {timeAgo(new Date(inboxRowTime(item)).toISOString())}
+            <ShimmerText
+              active={running}
+              data-marquee-title=""
+              className={cn(
+                "min-w-0 flex-1 truncate",
+                SIDEBAR_SHIMMER_CLASS,
+                emphasized && "font-medium",
+                !running && "text-muted-foreground",
+              )}
+            >
+              {title}
+            </ShimmerText>
+            <span className="flex shrink-0 items-center gap-1.5 group-hover/inbox:invisible group-focus-within/inbox:invisible">
+              <span className="text-caption tabular-nums text-faint-foreground">
+                {timeAgo(new Date(inboxRowTime(item)).toISOString())}
+              </span>
+              {agents && <IssueAgentBadge agents={agents} />}
             </span>
-            {agents && <IssueAgentBadge agents={agents} />}
-          </span>
-        </AppLink>
+          </AppLink>
+        </TruncatedMarqueeTooltip>
       </div>
       <TooltipHint label={restoreLabel}>
         <button

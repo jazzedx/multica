@@ -394,6 +394,20 @@
   animation: shimmer-text-copy 2.5s linear infinite;
 }
 
+/* Sidebar title marquee: a hover bubble scrolls a truncated task name to its
+ * end and back, pausing at both ends so the full name can be read. The track
+ * sets --marquee-shift (how far the text overflows) and --marquee-duration. */
+@keyframes marquee-reveal {
+  0%, 12% { transform: translateX(0); }
+  46%, 54% { transform: translateX(var(--marquee-shift, 0px)); }
+  88%, 100% { transform: translateX(0); }
+}
+
+.marquee-track {
+  animation: marquee-reveal var(--marquee-duration, 6s) ease-in-out infinite;
+  will-change: transform;
+}
+
 /* Navigation progress bar: 2px brand-colored indeterminate sweep with a
  * right-edge glow that shows across the top of the dashboard while a
  * transition-wrapped push/replace is committing. Driven by useIsNavigating();
@@ -654,6 +668,13 @@ html[data-resizing] [data-right-sidebar-panel] {
 
   .shimmer-text-window {
     display: none;
+  }
+
+  /* No motion: let the full title wrap inside the bubble instead. */
+  .marquee-track {
+    animation: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   [data-comment-actions],

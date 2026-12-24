@@ -148,9 +148,17 @@ function adapter(url: string): NavigationAdapter {
   };
 }
 
-function Harness({ pathname, openKey }: { pathname: string; openKey: string | null }) {
+function Harness({
+  pathname,
+  openKey,
+  openIssueId,
+}: {
+  pathname: string;
+  openKey: string | null;
+  openIssueId?: string | null;
+}) {
   const rows = useInboxSectionRows("ws-1", openKey);
-  return <InboxSection wsId="ws-1" rows={rows} pathname={pathname} />;
+  return <InboxSection wsId="ws-1" rows={rows} pathname={pathname} openIssueId={openIssueId} />;
 }
 
 /** `openIssueId`: the notification the Inbox page has open, beside the section. */
@@ -161,6 +169,8 @@ function renderSection(
   tasks: Partial<AgentTask>[] = [],
   snoozed: SnoozedInboxIssue[] = [],
   agents: Pick<Agent, "id" | "owner_id">[] = [],
+  /** The issue open in the workspace when it is not the Inbox page's notification. */
+  workspaceOpenIssueId: string | null = openIssueId,
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(["inbox", "ws-1", "list"], items);
@@ -173,7 +183,7 @@ function renderSection(
   const result = renderWithI18n(
     <QueryClientProvider client={client}>
       <NavigationProvider value={nav}>
-        <Harness pathname={nav.pathname} openKey={openKey} />
+        <Harness pathname={nav.pathname} openKey={openKey} openIssueId={workspaceOpenIssueId} />
       </NavigationProvider>
     </QueryClientProvider>,
   );
@@ -512,6 +522,25 @@ describe("InboxSection", () => {
     expect(screen.getByRole("link", { name: /^Other one/ })).not.toHaveAttribute("aria-current");
     expect(screen.getByRole("link", { name: /^Open one/ }).querySelector("span.truncate")).toHaveClass("font-medium");
     expect(screen.getByRole("link", { name: /^Other one/ }).querySelector("span.truncate")).not.toHaveClass("font-medium");
+  });
+
+  it("keeps the open issue's row bold while another page is open", () => {
+    renderSection(
+      [
+        item({ id: "n1", issue_id: "issue-a", title: "First one", read: true }),
+        item({ id: "n2", issue_id: "issue-b", title: "Open elsewhere", read: true, created_at: "2026-11-09T08:00:00Z" }),
+      ],
+      null,
+      "/acme/issues/MUL-b",
+      [],
+      [],
+      [],
+      "issue-b",
+    );
+    const open = screen.getByRole("link", { name: /^Open elsewhere/ });
+    expect(open.querySelector("span.truncate")).toHaveClass("font-medium");
+    expect(open).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("link", { name: /^First one/ }).querySelector("span.truncate")).not.toHaveClass("font-medium");
   });
 
   it("shows the unread count beside the label unless turned off", () => {

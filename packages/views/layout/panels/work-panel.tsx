@@ -247,13 +247,14 @@ export function WorkPanel() {
           through the React tree, and must not reach rememberClickedIssue. */}
       <IssueContextMenuProvider variant="sidebar">
         <PanelBody onClickCapture={rememberClickedIssue} onAuxClickCapture={rememberClickedIssue}>
-          {wsId && <PinnedSection pins={pins} wsId={wsId} />}
+          {wsId && <PinnedSection pins={pins} wsId={wsId} openIssueId={openIssueId} />}
 
           {wsId && (
             <InboxSection
               wsId={wsId}
               rows={inboxRows}
               pathname={pathname}
+              openIssueId={openIssueId}
             />
           )}
           {wsId && <AutoArchivePromptDialog wsId={wsId} active={!!inboxOpenKey} />}
@@ -265,6 +266,7 @@ export function WorkPanel() {
               plainRowsLit={plainRowsLit}
               issueInAllIssues={issueInAllIssues}
               activeIssueId={currentIssueId}
+              openIssueId={openIssueId}
               litSource={litSource}
               actions={viewActions}
             />

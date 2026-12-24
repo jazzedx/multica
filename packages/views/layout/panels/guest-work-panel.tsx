@@ -5,6 +5,7 @@ import { Eye } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
 import { useCurrentWorkspace, useWorkspacePaths } from "@multica/core/paths";
+import { isIssueUuid } from "@multica/core/issues/canonical-id";
 import { projectListOptions } from "@multica/core/projects/queries";
 import type { Project } from "@multica/core/types";
 import { useNavigation } from "../../navigation";
@@ -45,6 +46,7 @@ export function GuestWorkPanel() {
       ? searchParams.get("issue")
       : null;
   const inboxRows = useInboxSectionRows(wsId, inboxOpenKey);
+  const inboxOpenIssueId = inboxOpenKey && isIssueUuid(inboxOpenKey) ? inboxOpenKey : null;
 
   return (
     <>
@@ -70,6 +72,7 @@ export function GuestWorkPanel() {
             wsId={wsId}
             rows={inboxRows}
             pathname={pathname}
+            openIssueId={inboxOpenIssueId}
           />
         )}
         {wsId && <AutoArchivePromptDialog wsId={wsId} active={!!inboxOpenKey} />}
