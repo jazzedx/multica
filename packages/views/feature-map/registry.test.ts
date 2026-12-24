@@ -287,7 +287,7 @@ describe("feature registry", () => {
         "settings_integrations",
         "Integrations",
         "集成",
-        ["settings_code", "settings_channels", "settings_mcp", "settings_multica_mcp", "settings_plugins"],
+        ["settings_code", "settings_channels", "settings_welink_notify", "settings_mcp", "settings_multica_mcp", "settings_plugins"],
       ],
       ["settings_infrastructure", "Infrastructure", "基础设施", ["settings_self_hosted", "settings_relays", "settings_servers"]],
     ]);

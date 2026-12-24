@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -346,5 +347,34 @@ func TestGlobalAdmins_ListRequiresMembership(t *testing.T) {
 	testHandler.ListGlobalAdmins(w, req)
 	if w.Code != http.StatusForbidden {
 		t.Errorf("the owner outside the admin workspace status = %d, want 403: %s", w.Code, w.Body.String())
+	}
+}
+
+// Workspace teardown removes the workspace's WeLink notification policies, the
+// one workspace-owned WeLink table (workspaceDeletionManifest).
+func TestDeleteWorkspace_RemovesWelinkNotifyPolicies(t *testing.T) {
+	if testPool == nil {
+		t.Skip("database not available")
+	}
+	ctx := context.Background()
+	slug := fmt.Sprintf("welink-delete-%d", time.Now().UnixNano())
+	wsID := createDeleteLockTestWorkspace(t, slug)
+	if _, err := testPool.Exec(ctx, `
+INSERT INTO welink_notify_policy (workspace_id, event, min_level, recipient_ids)
+VALUES ($1, 'ops_alert', 'warning', '[]'::jsonb), ($1, 'blocked_task', NULL, '[]'::jsonb)`, wsID); err != nil {
+		t.Fatalf("insert policy: %v", err)
+	}
+	w := httptest.NewRecorder()
+	req := withURLParam(newRequestAs(testUserID, http.MethodDelete, "/api/workspaces/"+wsID, nil), "id", wsID)
+	testHandler.DeleteWorkspace(w, req)
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204: %s", w.Code, w.Body.String())
+	}
+	var left int
+	if err := testPool.QueryRow(ctx, `SELECT count(*) FROM welink_notify_policy WHERE workspace_id = $1`, wsID).Scan(&left); err != nil {
+		t.Fatalf("count policy: %v", err)
+	}
+	if left != 0 {
+		t.Fatalf("welink_notify_policy rows left after workspace delete: %d", left)
 	}
 }

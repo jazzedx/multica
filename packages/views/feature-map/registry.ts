@@ -11,6 +11,7 @@ import {
   ArrowLeftRight,
   BarChart3,
   Bell,
+  BellRing,
   Blocks,
   BookOpenText,
   Bot,
@@ -286,6 +287,7 @@ export type FeatureId =
   | "settings_quick_actions"
   | "settings_code"
   | "settings_channels"
+  | "settings_welink_notify"
   | "settings_mcp"
   | "settings_multica_mcp"
   | "settings_plugins"
@@ -532,6 +534,13 @@ export const FEATURE_ENTRIES: readonly FeatureEntry[] = [
     settingsTab("channels"),
     MessagesSquare,
     label("settings", ($) => $.page.tabs.channels),
+  ),
+  entry(
+    "settings_welink_notify",
+    "settings_integrations",
+    settingsTab("welink-notify"),
+    BellRing,
+    label("settings", ($) => $.page.tabs.welink_notify),
   ),
   entry("settings_mcp", "settings_integrations", settingsTab("mcp"), Wrench, label("settings", ($) => $.page.tabs.mcp), ADMIN_MANAGED),
   entry(

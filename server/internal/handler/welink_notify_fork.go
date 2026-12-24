@@ -732,3 +732,13 @@ func (h *Handler) changeGlobalAdmin(w http.ResponseWriter, r *http.Request, appo
 	}
 	writeJSON(w, http.StatusOK, GlobalAdminsResponse{GlobalAdminUserIDs: ids, CanManage: true})
 }
+
+// deleteWelinkNotifyWorkspaceData removes the workspace's WeLink notification
+// policies during workspace teardown. welink_notify_policy is the only
+// workspace-owned WeLink table (workspaceDeletionManifest); global_admin,
+// welink_installation and welink_user_binding are instance- or user-scoped
+// and stay.
+func deleteWelinkNotifyWorkspaceData(ctx context.Context, tx pgx.Tx, workspaceID pgtype.UUID) error {
+	_, err := tx.Exec(ctx, `DELETE FROM welink_notify_policy WHERE workspace_id = $1`, workspaceID)
+	return err
+}

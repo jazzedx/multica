@@ -1587,3 +1587,5 @@ Seams in upstream files:
 | `packages/views/welink-notify/*` | 配置页四态（可写/只读/无入口/未接入横幅）、工作区选择器、事件行与接收人 chips、空投递日志、i18n（en + zh-Hans，其余语言回退英文） | Low. Own namespace `welink-notify`。 |
 | `packages/views/settings/components/settings-page.tsx`、`members-tab.tsx` | 设置页入口（有访问权才显示）与成员页全局管理员卡片/徽标 | Low. 入口与徽标为薄适配，逻辑在 `welink-notify` 与接口里。 |
 | `packages/views/locales/*/settings.json` | `page.tabs.welink_notify` 与 `members.global_admin_*` 文案（9 个 locale） | Low. Copy only. |
+| `server/internal/handler/workspace.go`、`workspace_delete_manifest_test.go` | 工作区删除图调用 `deleteWelinkNotifyWorkspaceData` 清掉 `welink_notify_policy`；删除清单登记 4 张 WeLink 表（策略随工作区删除，其余 3 张实例级/用户级保留） | Low. 删除图一行调用 + 清单登记；新工作区级表必须同时登记两处。 |
+| `packages/views/feature-map/registry.ts`、`registry.test.ts`、`packages/views/locales/*/feature-map.json` | 功能地图登记 `settings_welink_notify` 设置项与 9 个 locale 的用途/关键词文案 | Low. 仅新增一条注册项与文案。 |
