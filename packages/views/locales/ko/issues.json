@@ -2101,7 +2101,7 @@
       "progress": "전체 진행률",
       "running": "실행 중 {{time}}",
       "done": "완료",
-      "current": "현재",
+      "current": "현재 단계",
       "pending": "시작 전"
     },
     "default_name": "Default",
