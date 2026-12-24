@@ -52,14 +52,22 @@ vi.mock("@multica/views/chat/components/chat-input", () => ({
   ChatInput: ({
     onSend,
     agentName,
+    onProjectChange,
   }: {
     onSend: (content: string) => void;
     agentName?: string;
+    onProjectChange?: (projectId: string | null) => void;
   }) => (
     <div>
       <span>{`input-agent-${agentName ?? ""}`}</span>
       <button type="button" onClick={() => onSend("ping")}>
         send-message
+      </button>
+      <button type="button" onClick={() => onProjectChange?.("proj-1")}>
+        project-change
+      </button>
+      <button type="button" onClick={() => onProjectChange?.(null)}>
+        project-clear
       </button>
     </div>
   ),
@@ -251,6 +259,24 @@ describe("ConsoleChatView", () => {
     fireEvent.click(screen.getByRole("button", { name: "header-archive" }));
     expect(state.advanceSelectionAfterArchive).toHaveBeenCalledWith(SESSION);
     expect(state.archiveSession).toHaveBeenCalledWith(SESSION.id);
+  });
+
+  it("starts composing a new chat when the project context switches with no agent available", () => {
+    state.activeSessionId = SESSION.id;
+    state.currentSession = SESSION;
+    state.availableAgents = [];
+    state.activeAgent = null;
+    state.handleProjectChange = vi.fn(() => {
+      state.activeSessionId = null;
+      state.currentSession = null;
+    });
+    render(<ConsoleChatView />);
+    expect(screen.getByText("header-sess-1")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "project-change" }));
+    expect(state.handleProjectChange).toHaveBeenCalledWith("proj-1");
+    expect(screen.queryByText(CONSOLE_COPY.chatSelectPrompt)).toBeNull();
+    expect(screen.getByRole("button", { name: "project-change" })).toBeTruthy();
   });
 
   it("explains the prerequisite when the workspace has no agent", () => {

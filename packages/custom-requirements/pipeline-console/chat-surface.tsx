@@ -30,6 +30,8 @@ export interface ChatSurfaceProps {
   controller?: ChatController;
   /** Owner-controlled flag that a brand new (not yet persisted) chat is being composed. */
   composingNew?: boolean;
+  /** Called when a project context switch should start composing a new chat. */
+  onRequestComposingNew?: () => void;
   /** Render the shared session header above the conversation. */
   showSessionHeader?: boolean;
   /** Optional node rendered above the conversation (e.g. a page-level header). */
@@ -62,6 +64,7 @@ export interface ChatSurfaceProps {
 export function ChatSurface({
   controller,
   composingNew = false,
+  onRequestComposingNew,
   showSessionHeader = false,
   header,
   emptyState,
@@ -87,6 +90,7 @@ export function ChatSurface({
   const changeProjectContext = (projectId: string | null) => {
     if (projectId === c.activeProjectId) return;
     c.handleProjectChange(projectId);
+    if (!c.currentSession || projectId !== null) onRequestComposingNew?.();
   };
 
   const queuedTasks = c.pendingTask?.queued_tasks ?? [];

@@ -39,6 +39,8 @@ export interface DocsChatShellProps {
   progressRows: readonly DocsChatProgressRow[];
   workshopRows: readonly DocsChatWorkshopRow[];
   materials: readonly DocsChatMaterial[];
+  /** Located artifact (search / index target) rendered in the artifact area. */
+  artifactContent?: ReactNode;
   onSelectRequirement: (requirementId: string) => void;
   onOpenHistory: () => void;
   onOpenKnowledge: () => void;
@@ -49,7 +51,14 @@ export interface DocsChatShellProps {
   onOpenNewCandidate: () => void;
 }
 
-function ArtifactBody() {
+function ArtifactBody({ content }: { content?: ReactNode }) {
+  if (content) {
+    return (
+      <div data-artifact-body className="min-h-0 flex-1 overflow-y-auto p-3">
+        {content}
+      </div>
+    );
+  }
   return (
     <div
       data-artifact-empty
@@ -83,6 +92,7 @@ export function DocsChatShell({
   progressRows,
   workshopRows,
   materials,
+  artifactContent,
   onSelectRequirement,
   onOpenHistory,
   onOpenKnowledge,
@@ -503,7 +513,7 @@ export function DocsChatShell({
         <div className="flex h-12 shrink-0 items-center border-b border-border px-4">
           <p className="text-body font-medium">{DOCS_COPY.shell.artifactPanelTitle}</p>
         </div>
-        <ArtifactBody />
+        <ArtifactBody content={artifactContent} />
       </aside>
 
       {artifactDrawerOpen ? (
@@ -533,7 +543,7 @@ export function DocsChatShell({
                 {DOCS_COPY.shell.artifactClose}
               </Button>
             </div>
-            <ArtifactBody />
+            <ArtifactBody content={artifactContent} />
           </aside>
         </>
       ) : null}

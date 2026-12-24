@@ -2828,6 +2828,47 @@ export function DocsWorkbench({
     </>
   );
 
+  const locatedArtifactNode =
+    locatedArtifact && catalog ? (
+      <section
+        data-conversation-locate={locatedArtifact.ref.key}
+        aria-label={DOCS_COPY.shell.searchLocatedTitle(locatedArtifact.ref.title)}
+        className="grid w-full gap-2 rounded-xl border bg-background p-3"
+      >
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <p className="min-w-0 break-words text-label font-medium text-foreground">
+            {DOCS_COPY.shell.searchLocatedTitle(locatedArtifact.ref.title)}
+          </p>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            data-conversation-locate-close
+            onClick={() => setLocatedArtifact(null)}
+          >
+            {DOCS_COPY.shell.searchLocatedClose}
+          </Button>
+        </div>
+        {locatedArtifact.locateId ? (
+          <p data-conversation-locate-target className="text-caption text-muted-foreground">
+            {DOCS_COPY.shell.searchLocateHint(locatedArtifact.locateId)}
+          </p>
+        ) : null}
+        <InlineArtifactPreview
+          key={`${locatedArtifact.ref.key}:${locatedArtifact.nonce}`}
+          wsId={wsId}
+          projectId={project.id}
+          catalog={catalog}
+          ref={locatedArtifact.ref}
+          requirements={allRequirements}
+          locateId={locatedArtifact.locateId}
+          onChanged={onChanged}
+          onRefreshCatalog={knowledgeBase.refresh}
+          onFocusReview={openArtifactFocusReview}
+        />
+      </section>
+    ) : null;
+
   if (view === "home" && !focusReview) {
     const chatProgressRows = recentEpicRows.map((row) => ({
       id: row.id,
@@ -2858,6 +2899,7 @@ export function DocsWorkbench({
           progressRows={chatProgressRows}
           workshopRows={chatWorkshopRows}
           materials={chatMaterials}
+          artifactContent={locatedArtifactNode}
           onSelectRequirement={selectRequirementForStudio}
           onOpenHistory={() => selectCategory("all")}
           onOpenKnowledge={() => openKnowledgeWork(null, "knowledge")}
@@ -3041,46 +3083,7 @@ export function DocsWorkbench({
             ) : (
             <>
             {locatedArtifact && catalog ? (
-              <section
-                data-conversation-locate={locatedArtifact.ref.key}
-                aria-label={DOCS_COPY.shell.searchLocatedTitle(locatedArtifact.ref.title)}
-                className="mx-auto mb-4 grid w-full max-w-3xl gap-2 rounded-xl border bg-background p-3"
-              >
-                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                  <p className="min-w-0 break-words text-label font-medium text-foreground">
-                    {DOCS_COPY.shell.searchLocatedTitle(locatedArtifact.ref.title)}
-                  </p>
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="outline"
-                    data-conversation-locate-close
-                    onClick={() => setLocatedArtifact(null)}
-                  >
-                    {DOCS_COPY.shell.searchLocatedClose}
-                  </Button>
-                </div>
-                {locatedArtifact.locateId ? (
-                  <p
-                    data-conversation-locate-target
-                    className="text-caption text-muted-foreground"
-                  >
-                    {DOCS_COPY.shell.searchLocateHint(locatedArtifact.locateId)}
-                  </p>
-                ) : null}
-                <InlineArtifactPreview
-                  key={`${locatedArtifact.ref.key}:${locatedArtifact.nonce}`}
-                  wsId={wsId}
-                  projectId={project.id}
-                  catalog={catalog}
-                  ref={locatedArtifact.ref}
-                  requirements={allRequirements}
-                  locateId={locatedArtifact.locateId}
-                  onChanged={onChanged}
-                  onRefreshCatalog={knowledgeBase.refresh}
-                  onFocusReview={openArtifactFocusReview}
-                />
-              </section>
+              <div className="mx-auto mb-4 w-full max-w-3xl">{locatedArtifactNode}</div>
             ) : null}
 
             {turns.length > 0 ? (

@@ -491,6 +491,55 @@ function baseDocs(): Record<string, DocRecord> {
 
 let lastRenderedSelectedId: string | null = null;
 
+function stage6CatalogRaw() {
+  const base = baseCatalogRaw();
+  return {
+    ...base,
+    knowledge: [
+      ...base.knowledge,
+      {
+        key: "metrics",
+        title: "业务指标",
+        prefix: "M",
+        documents: [],
+        entries: [
+          {
+            id: "M-04",
+            title: "超期判定口径",
+            content: "订单超期按自然日计算",
+            source: "素材：M-001",
+            related_requirements: [],
+            status: "待确认",
+          },
+        ],
+      },
+    ],
+  };
+}
+
+function stage6Docs() {
+  const docs = baseDocs();
+  docs["doc-prd"] = {
+    id: "doc-prd",
+    title: "REQ-0241 PRD",
+    revision: 2,
+    updatedAt: "2026-12-19T08:00:00Z",
+    content: [
+      "- 项目：项目一",
+      "- 关联需求：REQ-0241",
+      "- 文档类型：PRD",
+      "- 状态/版本说明：v2",
+      "",
+      "## 正文",
+      "",
+      "### 超期退货特批申请",
+      "- 规则：R-08 超期金额超过 5000 时禁用提交",
+      "- 验收标准：FR-02 输入 6000 元时按钮置灰",
+    ].join("\n"),
+  };
+  return docs;
+}
+
 function renderWorkbench(
   overrides: Partial<DocsWorkbenchProps> = {},
   options: { openContext?: boolean } = {},
@@ -6539,6 +6588,177 @@ describe("VTX-338 docs workbench unified chat shell", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(container.querySelector("[data-sidebar-overlay]")).toBeNull();
     expect(document.activeElement).toBe(toggle);
+  });
+
+  it("locates a rule id and a section from ⌘K global search inside the artifact panel", async () => {
+    mocks.catalogRaw = stage6CatalogRaw();
+    mocks.docs = stage6Docs();
+    const { container } = renderWorkbench({}, { openContext: false });
+    expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-secondary-count="history"]')?.textContent,
+      ).toBe("5"),
+    );
+
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const dialog = await waitFor(() => {
+      const found = container.querySelector("[data-global-search-dialog]") as HTMLElement | null;
+      if (!found) throw new Error("search dialog missing");
+      return found;
+    });
+    expect(container.querySelector('[data-search-empty="empty-query"]')).toBeTruthy();
+
+    const input = dialog.querySelector("[data-global-search-input]") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "R-08" } });
+    const ruleResult = await waitFor(() => {
+      const found = dialog.querySelector('[data-search-result-type="rule"]') as HTMLElement | null;
+      if (!found) throw new Error("rule result missing");
+      return found;
+    });
+    expect(ruleResult.textContent).toContain("R-08");
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    await waitFor(() => expect(container.querySelector("[data-global-search-dialog]")).toBeNull());
+    const locate = await waitFor(() => {
+      const found = container.querySelector(
+        '[data-conversation-locate="doc:doc-prd"]',
+      ) as HTMLElement | null;
+      if (!found) throw new Error("locate card missing");
+      return found;
+    });
+    expect(container.querySelector("[data-artifact-panel]")?.contains(locate)).toBe(true);
+    expect(container.querySelector("[data-conversation-locate-target]")?.textContent).toContain(
+      "R-08",
+    );
+    await waitFor(() =>
+      expect(container.querySelector('[data-artifact-locate-match="R-08"]')).toBeTruthy(),
+    );
+
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    const reopened = await waitFor(() => {
+      const found = container.querySelector("[data-global-search-dialog]") as HTMLElement | null;
+      if (!found) throw new Error("search dialog missing");
+      return found;
+    });
+    const reopenedInput = reopened.querySelector(
+      "[data-global-search-input]",
+    ) as HTMLInputElement;
+    expect(reopenedInput.value).toBe("");
+    fireEvent.keyDown(reopenedInput, { key: "Escape" });
+    await waitFor(() => expect(container.querySelector("[data-global-search-dialog]")).toBeNull());
+
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const arrowDialog = await waitFor(() => {
+      const found = container.querySelector("[data-global-search-dialog]") as HTMLElement | null;
+      if (!found) throw new Error("search dialog missing");
+      return found;
+    });
+    const arrowInput = arrowDialog.querySelector(
+      "[data-global-search-input]",
+    ) as HTMLInputElement;
+    fireEvent.change(arrowInput, { target: { value: "超期" } });
+    await waitFor(() =>
+      expect(arrowDialog.querySelectorAll("[data-search-result]").length).toBeGreaterThan(1),
+    );
+    const results = Array.from(arrowDialog.querySelectorAll("[data-search-result]")) as HTMLElement[];
+    const firstSelected = results.find(
+      (node) => node.getAttribute("data-search-selected") === "true",
+    );
+    expect(firstSelected).toBeTruthy();
+    fireEvent.keyDown(arrowInput, { key: "ArrowDown" });
+    const nextSelected = results.find(
+      (node) => node.getAttribute("data-search-selected") === "true",
+    );
+    expect(nextSelected).toBeTruthy();
+    expect(nextSelected?.getAttribute("data-search-result")).not.toBe(
+      firstSelected?.getAttribute("data-search-result"),
+    );
+    fireEvent.keyDown(arrowInput, { key: "Escape" });
+    await waitFor(() => expect(container.querySelector("[data-global-search-dialog]")).toBeNull());
+
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const sectionDialog = await waitFor(() => {
+      const found = container.querySelector("[data-global-search-dialog]") as HTMLElement | null;
+      if (!found) throw new Error("search dialog missing");
+      return found;
+    });
+    const sectionInput = sectionDialog.querySelector(
+      "[data-global-search-input]",
+    ) as HTMLInputElement;
+    fireEvent.change(sectionInput, { target: { value: "超期退货特批申请" } });
+    await waitFor(() =>
+      expect(sectionDialog.querySelector('[data-search-result-type="section"]')).toBeTruthy(),
+    );
+    fireEvent.click(
+      sectionDialog.querySelector('[data-search-result-type="section"]') as HTMLElement,
+    );
+    await waitFor(() =>
+      expect(container.querySelector("[data-conversation-locate-target]")?.textContent).toContain(
+        "超期退货特批申请",
+      ),
+    );
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-artifact-locate-match="超期退货特批申请"]'),
+      ).toBeTruthy(),
+    );
+  });
+
+  it("opens a history index artifact into the shell artifact panel and closes it", async () => {
+    mocks.catalogRaw = stage6CatalogRaw();
+    mocks.docs = stage6Docs();
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    fireEvent.click(
+      container.querySelector('[data-secondary-entry="history"]') as HTMLElement,
+    );
+    await waitFor(() =>
+      expect(container.querySelector('[data-mixed-artifact-open="doc:doc-prd"]')).toBeTruthy(),
+    );
+    fireEvent.click(
+      container.querySelector('[data-mixed-artifact-open="doc:doc-prd"]') as HTMLElement,
+    );
+    await waitFor(() =>
+      expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy(),
+    );
+    expect(mocks.onSelectRequirement).toHaveBeenCalledWith("REQ-0241");
+    const locate = await waitFor(() => {
+      const found = container.querySelector(
+        '[data-conversation-locate="doc:doc-prd"]',
+      ) as HTMLElement | null;
+      if (!found) throw new Error("locate card missing");
+      return found;
+    });
+    expect(container.querySelector("[data-artifact-panel]")?.contains(locate)).toBe(true);
+    expect(locate.textContent).toContain("已在对话流中定位：REQ-0241 PRD");
+    await waitFor(() =>
+      expect(container.querySelector('[data-inline-artifact="doc:doc-prd"]')).toBeTruthy(),
+    );
+
+    fireEvent.click(container.querySelector("[data-conversation-locate-close]") as HTMLElement);
+    expect(container.querySelector('[data-conversation-locate="doc:doc-prd"]')).toBeNull();
+    expect(container.querySelector("[data-artifact-empty]")).toBeTruthy();
+  });
+
+  it("returns to the shell chat from a history index thread", async () => {
+    mocks.catalogRaw = stage6CatalogRaw();
+    mocks.docs = stage6Docs();
+    const { container } = renderWorkbench({}, { openContext: false });
+    fireEvent.click(
+      container.querySelector('[data-secondary-entry="history"]') as HTMLElement,
+    );
+    await waitFor(() =>
+      expect(container.querySelector('[data-mixed-thread-open="req:REQ-0241"]')).toBeTruthy(),
+    );
+    mocks.onSelectRequirement.mockClear();
+    fireEvent.click(
+      container.querySelector('[data-mixed-thread-open="req:REQ-0241"]') as HTMLElement,
+    );
+    await waitFor(() =>
+      expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy(),
+    );
+    expect(mocks.onSelectRequirement).toHaveBeenCalledWith("REQ-0241");
+    expect(container.querySelector('[data-work-workspace="studio"]')).toBeNull();
   });
 
   it("adds catalog materials as sources from the composer extras", async () => {

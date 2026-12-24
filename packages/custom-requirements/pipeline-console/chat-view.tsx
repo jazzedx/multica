@@ -82,6 +82,7 @@ export function ConsoleChatView() {
         <ChatSurface
           controller={c}
           composingNew={composingNew}
+          onRequestComposingNew={() => setComposingNew(true)}
           header={header}
           onArchiveSession={handleArchive}
         />
