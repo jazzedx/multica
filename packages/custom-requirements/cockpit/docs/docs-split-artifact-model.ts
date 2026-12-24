@@ -90,7 +90,7 @@ export function splitArtifactStoriesFromDraft(
 ): SplitArtifactStory[] {
   return children.map((child) => ({
     id: "",
-    feature: "",
+    feature: (child.feature ?? "").trim(),
     title: child.title.trim(),
     scope: (child.scope ?? "").trim(),
     sources: [...(child.sources ?? [])],
@@ -106,6 +106,7 @@ export function splitArtifactDraftChildren(
 ): SplitDraftChild[] {
   return stories.map((story) => ({
     title: story.title,
+    ...(story.feature.trim() ? { feature: story.feature.trim() } : {}),
     scope: story.scope,
     exclusions: [],
     affectedQualityAttributes: [],

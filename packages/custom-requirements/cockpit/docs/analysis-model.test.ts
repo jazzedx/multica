@@ -592,4 +592,59 @@ describe("MULT-239 split source options and draft snapshots", () => {
       ),
     ).toBeNull();
   });
+
+  it("keeps the Feature field in draft snapshots and recovers children from a confirmed split record", () => {
+    const children = [
+      {
+        title: "阶段进度入口",
+        feature: "工作过程可视化",
+        scope: "任务阶段进度入口",
+        exclusions: [],
+        affectedQualityAttributes: ["功能性"],
+        sources: ["MAT-001", "BIZ-001"],
+        independentAcceptance: true,
+        independentDelivery: true,
+      },
+    ];
+    const draft = analysisSplitDraftComment("REQ-0241", {
+      state: "draft",
+      scope: [],
+      exclusions: [],
+      children,
+    });
+    expect(
+      parseLatestAnalysisSplitDraft(
+        [{ content: draft, created_at: "2026-12-22T10:00:00Z" }],
+        "REQ-0241",
+      )?.children[0]?.feature,
+    ).toBe("工作过程可视化");
+
+    const confirmed = analysisSplitComment("REQ-0241", {
+      scope: ["列表导出"],
+      exclusions: ["导入"],
+      children,
+    });
+    expect(confirmed).toContain("分组：工作过程可视化");
+    const recovered = parseLatestAnalysisSplitDraft(
+      [{ content: confirmed, created_at: "2026-12-22T11:00:00Z" }],
+      "REQ-0241",
+    );
+    expect(recovered).toMatchObject({
+      state: "confirmed",
+      scope: ["列表导出"],
+      exclusions: ["导入"],
+    });
+    expect(recovered?.children).toEqual([
+      {
+        title: "阶段进度入口",
+        feature: "工作过程可视化",
+        scope: "任务阶段进度入口",
+        exclusions: [],
+        affectedQualityAttributes: ["功能性"],
+        sources: ["MAT-001", "BIZ-001"],
+        independentAcceptance: false,
+        independentDelivery: false,
+      },
+    ]);
+  });
 });

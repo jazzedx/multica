@@ -50,6 +50,8 @@ export interface SplitSuggestion extends SplitChild {
 export interface SplitDraftChild {
   title: string;
   scope: string;
+  /** Optional Feature label the split artifact groups the child under. */
+  feature?: string;
   exclusions: string[];
   affectedQualityAttributes: string[];
   sources: string[];

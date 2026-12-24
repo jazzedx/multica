@@ -9,6 +9,8 @@ import {
   splitArtifactCanAccept,
   splitArtifactDecisions,
   splitArtifactPrecheck,
+  splitArtifactDraftChildren,
+  splitArtifactStoriesFromDraft,
   splitArtifactStoriesFromSuggestions,
   type SplitArtifactStory,
 } from "./docs-split-artifact-model";
@@ -145,5 +147,21 @@ describe("VTX-341 split artifact model", () => {
     expect(
       splitArtifactCanAccept(broken, splitArtifactPrecheck(broken, OPTIONS), []),
     ).toBe(false);
+  });
+
+  it("keeps the Feature label through the draft snapshot round-trip", () => {
+    const stories = buildSplitArtifactFeatures([
+      story({ title: "一", feature: "工作过程可视化" }),
+      story({ title: "二", feature: "人工介入高亮", sources: ["BIZ-001"] }),
+    ]).flatMap((feature) => feature.stories);
+    const children = splitArtifactDraftChildren(stories);
+    expect(children.map((child) => child.feature)).toEqual(["工作过程可视化", "人工介入高亮"]);
+    const restored = splitArtifactStoriesFromDraft(
+      JSON.parse(JSON.stringify(children)),
+    );
+    expect(buildSplitArtifactFeatures(restored).map((feature) => feature.title)).toEqual([
+      "工作过程可视化",
+      "人工介入高亮",
+    ]);
   });
 });

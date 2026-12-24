@@ -9,6 +9,7 @@ import type { DocsCatalog } from "./model";
 
 const mocks = vi.hoisted(() => ({
   timeline: [] as { type: string; content?: string; created_at?: string }[],
+  description: "",
   createComment: vi.fn(),
   createSplitChildren: vi.fn(),
 }));
@@ -17,6 +18,10 @@ vi.mock("@multica/core/issues", () => ({
   issueTimelineOptions: (issueId: string) => ({
     queryKey: ["timeline", issueId],
     queryFn: async () => mocks.timeline,
+  }),
+  issueDetailOptions: (wsId: string, issueId: string) => ({
+    queryKey: ["detail", wsId, issueId],
+    queryFn: async () => ({ description: mocks.description }),
   }),
   useCreateComment: () => ({ mutateAsync: mocks.createComment }),
 }));
@@ -106,6 +111,7 @@ function renderPanel(input: {
   return render(
     <QueryClientProvider client={client}>
       <DocsSplitArtifactPanel
+        wsId="ws-1"
         requirement={REQUIREMENT}
         catalog={input.catalog === undefined ? CATALOG : input.catalog}
         suggestions={input.suggestion === undefined ? suggestions() : input.suggestion}
@@ -115,8 +121,23 @@ function renderPanel(input: {
   );
 }
 
+const CATALOG_WITH_KNOWLEDGE = {
+  ...CATALOG,
+  knowledge: [
+    {
+      key: "biz",
+      title: "业务知识",
+      prefix: "BIZ",
+      entries: [
+        { id: "BIZ-001", title: "进度展示规则", content: "入口默认收起", status: "已确认", source: "", relatedRequirements: ["REQ-0241"] },
+      ],
+    },
+  ],
+} as unknown as DocsCatalog;
+
 beforeEach(() => {
   mocks.timeline = [];
+  mocks.description = "";
   mocks.createComment.mockReset();
   mocks.createComment.mockResolvedValue({});
   mocks.createSplitChildren.mockReset();
@@ -197,11 +218,14 @@ describe("VTX-341 split suggestion artifact panel", () => {
     expect((container.querySelector("[data-split-create-children]") as HTMLButtonElement).disabled).toBe(true);
 
     fireEvent.click(accept);
-    await waitFor(() => expect(mocks.createComment).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.createComment).toHaveBeenCalledTimes(2));
     const content = String(mocks.createComment.mock.calls[0]?.[0]?.content);
     expect(content).toContain("<!-- analysis:split requirement=REQ-0241 confirmed=true -->");
     expect(content).toContain("阶段进度入口");
-
+    expect(content).toContain("分组：工作过程可视化");
+    const snapshot = String(mocks.createComment.mock.calls[1]?.[0]?.content);
+    expect(snapshot).toContain("<!-- analysis:split-draft requirement=REQ-0241 state=confirmed -->");
+    expect(snapshot).toContain('"feature":"工作过程可视化"');
   });
 
   it("creates L1 children once the split is confirmed on the timeline", async () => {
@@ -258,5 +282,157 @@ describe("VTX-341 split suggestion artifact panel", () => {
     expect(container.querySelector("[data-split-feature]")?.textContent).toContain("人工介入高亮");
     // Manual items still need a source before the split can be accepted.
     expect((container.querySelector("[data-split-accept]") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("counts knowledge-entry sources as valid and offers them in the source picker", async () => {
+    mocks.description = [
+      "支持导出列表。",
+      "",
+      "## 来源追溯",
+      "",
+      "- 来源：内部",
+      "- 素材：M-001",
+      "- 知识条目：BIZ-001",
+    ].join("\n");
+    const mixed = suggestions();
+    const base = mixed.splitSuggestions?.[0];
+    if (!base) throw new Error("missing split suggestion fixture");
+    mixed.splitSuggestions = [
+      {
+        ...base,
+        title: "知识来源拆分项",
+        scope: "仅依赖知识条目的说明",
+        sources: ["BIZ-001"],
+      },
+      {
+        ...base,
+        title: "混合来源拆分项",
+        feature: "混合来源",
+        scope: "素材与知识条目同时引用",
+        sources: ["M-001", "BIZ-001"],
+      },
+    ];
+    const { container } = renderPanel({
+      suggestion: mixed,
+      catalog: CATALOG_WITH_KNOWLEDGE,
+    });
+    await waitFor(() =>
+      expect(container.querySelectorAll("[data-split-story]").length).toBe(2),
+    );
+    expect(
+      container.querySelector("[data-split-precheck-state]")?.getAttribute("data-split-precheck-state"),
+    ).toBe("passed");
+    expect(container.querySelector("[data-split-precheck-item]")).toBeNull();
+    fireEvent.click(container.querySelector('[data-split-story-select="S1"]') as HTMLElement);
+    const picker = container.querySelector('[data-split-story-detail="S1"]') as HTMLElement;
+    expect(picker.textContent).toContain("BIZ-001");
+    expect(picker.textContent).toContain("进度展示规则");
+  });
+
+  it("keeps Feature → Story grouping after saving a draft and reopening", async () => {
+    const first = renderPanel();
+    await waitFor(() =>
+      expect(first.container.querySelectorAll("[data-split-story]").length).toBe(3),
+    );
+    fireEvent.click(first.container.querySelector("[data-split-save-draft]") as HTMLElement);
+    await waitFor(() => expect(mocks.createComment).toHaveBeenCalledTimes(1));
+    const saved = String(mocks.createComment.mock.calls[0]?.[0]?.content);
+    expect(saved).toContain('"feature":"工作过程可视化"');
+    first.unmount();
+
+    mocks.createComment.mockReset();
+    mocks.timeline = [{ type: "comment", content: saved, created_at: "2026-12-24T13:00:00Z" }];
+    const { container } = renderPanel({ suggestion: null, catalog: CATALOG });
+    await waitFor(() =>
+      expect(container.querySelectorAll("[data-split-feature]").length).toBe(2),
+    );
+    expect(container.querySelector('[data-split-feature="F1"]')?.textContent).toContain(
+      "工作过程可视化",
+    );
+    expect(container.querySelector('[data-split-feature="F2"]')?.textContent).toContain(
+      "人工介入高亮",
+    );
+    expect(container.querySelectorAll("[data-split-story]").length).toBe(3);
+  });
+
+  it("restores the confirmed list from saved comments and keeps the count in step", async () => {
+    const first = renderPanel();
+    await waitFor(() =>
+      expect(first.container.querySelectorAll("[data-split-story]").length).toBe(3),
+    );
+    fireEvent.click(first.container.querySelector("[data-split-decision-keep]") as HTMLElement);
+    await waitFor(() => expect(first.container.querySelector("[data-split-decision]")).toBeNull());
+    fireEvent.click(first.container.querySelector('[data-split-precheck-fix="S3"]') as HTMLElement);
+    fireEvent.click(
+      first.container.querySelector('[data-split-story-detail="S3"] input[type="checkbox"]') as HTMLElement,
+    );
+    await waitFor(() =>
+      expect(
+        first.container.querySelector("[data-split-precheck-state]")?.getAttribute("data-split-precheck-state"),
+      ).toBe("passed"),
+    );
+    fireEvent.click(first.container.querySelector("[data-split-accept]") as HTMLElement);
+    await waitFor(() => expect(mocks.createComment).toHaveBeenCalledTimes(2));
+    const saved = mocks.createComment.mock.calls.map((call) => String(call[0]?.content));
+    first.unmount();
+
+    mocks.createComment.mockReset();
+    mocks.timeline = saved.map((content, index) => ({
+      type: "comment",
+      content,
+      created_at: `2026-12-24T13:0${index}:00Z`,
+    }));
+    const { container } = renderPanel({ suggestion: null, catalog: CATALOG });
+    await waitFor(() =>
+      expect(container.querySelectorAll("[data-split-story]").length).toBe(3),
+    );
+    expect(container.querySelector("[data-split-artifact-status]")?.textContent).toContain("已确认");
+    expect(container.querySelector("[data-split-feature]")?.textContent).toContain("工作过程可视化");
+    const create = container.querySelector("[data-split-create-children]") as HTMLButtonElement;
+    expect(create.textContent).toContain("创建 3 个 L1 子 Issue");
+    expect(create.disabled).toBe(false);
+  });
+
+  it("recovers stories from a confirmed split record written without a snapshot", async () => {
+    const content = [
+      "/note",
+      "<!-- analysis:split requirement=REQ-0241 confirmed=true -->",
+      "",
+      "L0→L1 拆分清单已由人工确认：",
+      "",
+      "- 范围：待补充",
+      "- 排除项：无",
+      "- L1 子项：",
+      "  - 阶段进度入口（分组：工作过程可视化；范围：任务阶段进度入口；受影响质量属性：功能性；来源：M-001、BIZ-001）",
+      "  - 日志按需展开（分组：工作过程可视化；范围：日志按需展开；来源：M-001）",
+    ].join("\n");
+    mocks.timeline = [{ type: "comment", content, created_at: "2026-12-24T13:00:00Z" }];
+    const { container } = renderPanel({ suggestion: null, catalog: CATALOG_WITH_KNOWLEDGE });
+    await waitFor(() =>
+      expect(container.querySelectorAll("[data-split-story]").length).toBe(2),
+    );
+    expect(container.querySelector("[data-split-feature]")?.textContent).toContain("工作过程可视化");
+    expect(container.querySelector("[data-split-artifact-summary]")?.textContent).toContain(
+      "2 个 Story",
+    );
+    expect(container.querySelector("[data-split-precheck-state]")?.getAttribute("data-split-precheck-state")).toBe("passed");
+  });
+
+  it("disables creating children when the confirmed list is empty", async () => {
+    mocks.timeline = [
+      {
+        type: "comment",
+        content:
+          "/note\n<!-- analysis:split requirement=REQ-0241 confirmed=true -->\nL0→L1 拆分清单已由人工确认：",
+        created_at: "2026-12-24T13:00:00Z",
+      },
+    ];
+    const { container } = renderPanel({ suggestion: null });
+    await waitFor(() =>
+      expect(container.querySelector("[data-split-artifact-status]")?.textContent).toContain("已确认"),
+    );
+    const create = container.querySelector("[data-split-create-children]") as HTMLButtonElement;
+    expect(create.disabled).toBe(true);
+    expect(create.textContent).toContain("创建 0 个 L1 子 Issue");
   });
 });

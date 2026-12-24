@@ -2,18 +2,20 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { issueTimelineOptions, useCreateComment } from "@multica/core/issues";
+import { issueDetailOptions, issueTimelineOptions, useCreateComment } from "@multica/core/issues";
 import { AlertCircle, Check, ChevronDown, ChevronRight, LoaderCircle, Plus } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import type { WorkbenchRequirement } from "../workbench-model";
 import {
+  buildAnalysisPackage,
   buildSplitSourceOptions,
   parseLatestAnalysisSplitDraft,
   analysisSplitComment,
   analysisSplitDraftComment,
   hasAnalysisSplitConfirmation,
   type AnalysisAssistantSuggestion,
+  type AnalysisComment,
 } from "./analysis-model";
 import { createSplitChildren } from "./api";
 import { DOCS_COPY } from "./copy";
@@ -41,16 +43,12 @@ function errorText(error: unknown): string {
 }
 
 export interface DocsSplitArtifactPanelProps {
+  wsId: string;
   requirement: WorkbenchRequirement;
   catalog: DocsCatalog | null;
   /** AI split suggestions from the latest 「需求拆分建议」 scenario reply. */
   suggestions: AnalysisAssistantSuggestion | null;
   onChanged: () => void;
-}
-
-interface SplitCommentLike {
-  content: string;
-  created_at: string;
 }
 
 /**
@@ -60,6 +58,7 @@ interface SplitCommentLike {
  * existing comment markers and `/api/requirements/split-children` endpoint.
  */
 export function DocsSplitArtifactPanel({
+  wsId,
   requirement,
   catalog,
   suggestions,
@@ -71,16 +70,28 @@ export function DocsSplitArtifactPanel({
     ...issueTimelineOptions(issueId),
     enabled: Boolean(issueId),
   });
+  const detail = useQuery({
+    ...issueDetailOptions(wsId, issueId),
+    enabled: Boolean(wsId && issueId),
+  });
   const createComment = useCreateComment(issueId);
-  const comments = useMemo<SplitCommentLike[]>(
+  const comments = useMemo<AnalysisComment[]>(
     () =>
       (timeline.data ?? []).flatMap((entry) =>
         entry.type === "comment"
-          ? [{ content: entry.content ?? "", created_at: entry.created_at ?? "" }]
+          ? [
+              {
+                content: entry.content ?? "",
+                created_at: entry.created_at ?? "",
+                author_type: entry.actor_type ?? null,
+                author_id: entry.actor_id ?? null,
+              },
+            ]
           : [],
       ),
     [timeline.data],
   );
+  const description = detail.data?.description ?? null;
   const draftSnapshot = useMemo(
     () => parseLatestAnalysisSplitDraft(comments, requirement.id),
     [comments, requirement.id],
@@ -131,7 +142,22 @@ export function DocsSplitArtifactPanel({
     setStories(splitArtifactStoriesFromSuggestions(suggestions?.splitSuggestions ?? []));
   }, [draftKey, suggestionsKey, suggestions]);
 
-  const sourceOptions = useMemo(() => buildSplitSourceOptions(null, catalog), [catalog]);
+  const analysisPackage = useMemo(
+    () =>
+      buildAnalysisPackage({
+        requirementId: requirement.id,
+        requirementTitle: requirement.title,
+        issueId,
+        description,
+        catalog,
+        comments,
+      }),
+    [catalog, comments, description, issueId, requirement.id, requirement.title],
+  );
+  const sourceOptions = useMemo(
+    () => buildSplitSourceOptions(analysisPackage, catalog),
+    [analysisPackage, catalog],
+  );
   const features = useMemo(
     () => buildSplitArtifactFeatures(stories ?? []),
     [stories],
@@ -197,11 +223,23 @@ export function DocsSplitArtifactPanel({
     setError(null);
     setNotice(null);
     try {
+      const children = splitArtifactDraftChildren(flatStories);
       await createComment.mutateAsync({
         content: analysisSplitComment(requirement.id, {
           scope: [],
           exclusions: [],
-          children: splitArtifactDraftChildren(flatStories),
+          children,
+        }),
+      });
+      // Keep a machine-readable confirmed snapshot next to the confirmation
+      // record (same pairing as the analysis session flow) so the confirmed
+      // list survives reloads with its Feature grouping intact.
+      await createComment.mutateAsync({
+        content: analysisSplitDraftComment(requirement.id, {
+          state: "confirmed",
+          scope: [],
+          exclusions: [],
+          children,
         }),
       });
       await timeline.refetch();
@@ -216,7 +254,7 @@ export function DocsSplitArtifactPanel({
   };
 
   const createChildren = async () => {
-    if (busy || !confirmed) return;
+    if (busy || !confirmed || flatStories.length === 0) return;
     setBusy("create");
     setError(null);
     setNotice(null);
@@ -664,7 +702,7 @@ export function DocsSplitArtifactPanel({
             size="xs"
             variant="outline"
             data-split-create-children
-            disabled={busy !== null || !confirmed}
+            disabled={busy !== null || !confirmed || flatStories.length === 0}
             onClick={() => void createChildren()}
           >
             {copy.createAction(flatStories.length)}

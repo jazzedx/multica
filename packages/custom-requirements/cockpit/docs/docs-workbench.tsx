@@ -2906,6 +2906,7 @@ export function DocsWorkbench({
           renderScenarioArtifact={({ scenarioId, suggestions }) =>
             scenarioId === "split" && selectedRow && !locatedArtifact ? (
               <DocsSplitArtifactPanel
+                wsId={wsId}
                 requirement={selectedRow}
                 catalog={catalog}
                 suggestions={suggestions}
