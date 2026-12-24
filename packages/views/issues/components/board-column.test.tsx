@@ -181,6 +181,11 @@ describe("BoardColumn status tone", () => {
       expect(header(container).className).not.toMatch(/bg-status-/);
       const icon = header(container).querySelector('[data-mc="status-icon"]');
       expect(icon).toHaveAttribute("data-color", "#8b5cf6");
+      // A custom status column still reads at board heading scale, aligned
+      // with the built-in columns beside it, but keeps its own icon color.
+      expect(icon?.getAttribute("class")).toContain("h-3.5 w-3.5");
+      expect(icon?.getAttribute("class")).not.toContain("text-status-");
+      expect(header(container).querySelector("span.inline-flex")?.className).toContain("text-body");
     } finally {
       statusEntries.value = undefined;
     }

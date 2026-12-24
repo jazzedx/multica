@@ -30,24 +30,31 @@ export function StatusHeading({
   status,
   count,
   tone,
+  size = "default",
 }: {
   status: IssueStatus;
   count: number;
   /**
-   * Board-only emphasis. When set, the heading is drawn at board scale (body
-   * text, 14px icon) and the icon takes this tone instead of the status's own
-   * color (so a "done" column can read neutral on the board without changing
-   * the global status mapping). Omitted in list and swimlane headings, which
-   * keep the original caption size, 12px icon and the status's own color.
+   * Board-only icon tint. When set, the heading icon takes this tone instead
+   * of the status's own color (so a "done" column can read neutral on the
+   * board without changing the global status mapping). Omitted in list and
+   * swimlane headings, and on custom status columns, which keep the status's
+   * own color.
    */
   tone?: StatusHeadingTone;
+  /**
+   * Heading scale. Board columns draw every status — built-in or custom — at
+   * "board" (body-size name, 14px icon) independent of `tone`; list and
+   * swimlane headings keep the default caption size and 12px icon.
+   */
+  size?: "default" | "board";
 }) {
   const { t } = useT("issues");
   const wsId = useWorkspaceId();
   const labelOf = useStatusLabel(wsId);
   const { categoryOf, colorOf, iconOf, isParked } = useIssueStatuses(wsId);
   const parked = isParked(status);
-  const board = tone !== undefined;
+  const board = size === "board";
   return (
     <div className="flex items-center gap-2">
       <span className={`inline-flex items-center gap-1.5 font-medium ${board ? "text-body" : "text-caption"}`}>
@@ -56,8 +63,8 @@ export function StatusHeading({
           color={colorOf(status)}
           icon={iconOf(status)}
           status={status}
-          className={board ? `h-3.5 w-3.5 ${TONE_ICON_CLASS[tone]}` : "h-3 w-3"}
-          inheritColor={board}
+          className={`${board ? "h-3.5 w-3.5" : "h-3 w-3"}${tone ? ` ${TONE_ICON_CLASS[tone]}` : ""}`}
+          inheritColor={tone !== undefined}
         />
         {labelOf(status)}
         {parked && (

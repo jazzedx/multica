@@ -542,7 +542,7 @@ function BoardGroupHeading({
   tone?: StatusHeadingTone;
 }) {
   if (group.status) {
-    return <StatusHeading status={group.status} count={count} tone={tone} />;
+    return <StatusHeading status={group.status} count={count} tone={tone} size="board" />;
   }
 
   if (group.propertyId !== undefined) {
