@@ -1,26 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { MessageSquare } from "@multica/ui/icons";
 import type { Agent, ChatSession } from "@multica/core/types";
-import { ChatInput } from "@multica/views/chat/components/chat-input";
-import {
-  ChatMessageList,
-  ChatMessageSkeleton,
-} from "@multica/views/chat/components/chat-message-list";
-import { ChatQueue } from "@multica/views/chat/components/chat-queue";
 import { ChatSessionHeader } from "@multica/views/chat/components/chat-session-header";
 import { ChatThreadList } from "@multica/views/chat/components/chat-thread-list";
-import { ChatWakeupStrip, useChatWakeups } from "@multica/views/chat/components/chat-wakeups";
-import { EmptyState as ChatEmptyState } from "@multica/views/chat/components/chat-empty-state";
 import { NewChatButton } from "@multica/views/chat/components/new-chat-button";
-import { AgentAccessRevokedBanner } from "@multica/views/chat/components/agent-access-revoked-banner";
-import { ArchivedAgentBanner } from "@multica/views/chat/components/archived-agent-banner";
-import { NoAgentBanner } from "@multica/views/chat/components/no-agent-banner";
-import { OfflineBanner } from "@multica/views/chat/components/offline-banner";
-import { RuntimeRequiredBanner } from "@multica/views/chat/components/runtime-required-banner";
 import { useChatController } from "@multica/views/chat/components/use-chat-controller";
 import { CONSOLE_COPY } from "./copy";
+import { ChatSurface } from "./chat-surface";
 
 /**
  * Chat surface inside the pipeline console. Mirrors Multica's ChatPage
@@ -30,7 +17,6 @@ import { CONSOLE_COPY } from "./copy";
  */
 export function ConsoleChatView() {
   const c = useChatController({ isActive: true });
-  const wakeups = useChatWakeups(c.activeSessionId);
   const [composingNew, setComposingNew] = useState(false);
 
   useEffect(() => {
@@ -55,117 +41,17 @@ export function ConsoleChatView() {
     c.archiveSession(session.id);
   };
 
-  const changeProjectContext = (projectId: string | null) => {
-    if (projectId === c.activeProjectId) return;
-    c.handleProjectChange(projectId);
-    if (!c.currentSession || projectId !== null) setComposingNew(true);
-  };
-
-  const queuedTasks = c.pendingTask?.queued_tasks ?? [];
-  const hasActiveWakeup =
-    !!c.activeSessionId && wakeups.some((w) => w.status === "active");
-  // Land directly in the new-chat composer when an agent is available, rather
-  // than an empty select prompt. The session is still created lazily on the
-  // first send, so opening the menu never mutates shared session state.
-  const canComposeNew = !c.noAgent && c.availableAgents.length > 0;
-  const hasTarget = !!c.activeSessionId || composingNew || canComposeNew;
-  const noAgentPage = c.noAgent && c.sessions.length === 0;
-
-  const statusBanner = c.isAgentAccessRevoked ? (
-    <AgentAccessRevokedBanner agentName={c.activeAgent?.name} />
-  ) : c.noAgent ? (
-    <NoAgentBanner />
-  ) : c.isAgentArchived ? (
-    <ArchivedAgentBanner agentName={c.activeAgent?.name} />
-  ) : !c.isAgentRuntimeBound && c.activeAgent ? (
-    <RuntimeRequiredBanner agentId={c.activeAgent.id} agentName={c.activeAgent.name} />
-  ) : c.availability === "offline" || c.availability === "unstable" ? (
-    <OfflineBanner agentName={c.activeAgent?.name} availability={c.availability} />
-  ) : null;
-
-  const conversation = (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {c.showSkeleton ? (
-        <ChatMessageSkeleton />
-      ) : c.hasMessages ? (
-        <ChatMessageList
-          key={c.activeSessionId}
-          revealKey={c.activeSessionId}
-          messages={c.messages}
-          pendingTask={c.pendingTask}
-          availability={c.availability}
-          firstItemIndex={c.firstItemIndex}
-          hasOlderMessages={c.hasOlderMessages}
-          isFetchingOlderMessages={c.isFetchingOlderMessages}
-          onLoadOlderMessages={() => void c.fetchOlderMessages()}
-          onQuickAction={(action) => c.handleSend(action.prompt)}
-          onEditQuickAction={(action) => c.insertIntoDraft(action.prompt)}
-          quickActionsDisabled={
-            !!c.pendingTaskId ||
-            c.isSessionArchived ||
-            c.isAgentArchived ||
-            c.isAgentAccessRevoked ||
-            !c.isAgentRuntimeBound ||
-            c.noAgent
-          }
-          wakeups={wakeups}
-        />
-      ) : (
-        <ChatEmptyState
-          agent={c.activeAgent}
-          hasSessions={c.sessions.length > 0}
-          onPickPrompt={c.sendConversationStarter}
-        />
-      )}
-
-      {statusBanner}
-
-      {hasActiveWakeup ? (
-        <ChatWakeupStrip sessionId={c.activeSessionId} wakeups={wakeups} />
-      ) : null}
-
-      <ChatQueue
-        tasks={queuedTasks}
-        wakeups={wakeups}
-        headStatus={c.pendingTask?.status}
-        onSendNow={c.handleSendQueuedTaskNow}
-        sendNowDisabled={c.isAgentAccessRevoked}
-        onEdit={c.handleEditQueuedTask}
-        onRemove={c.handleRemoveQueuedTask}
-        onClear={c.handleClearQueuedTasks}
-      />
-
-      <ChatInput
-        onSend={c.handleSend}
-        restoreDraftRequest={c.restoreDraftRequest}
-        conversationStarterRequest={c.conversationStarterRequest}
-        onConversationStarterApplied={c.handleConversationStarterApplied}
-        draftInsertRequest={c.draftInsertRequest}
-        onDraftInsertApplied={c.handleDraftInsertApplied}
-        onRestoreDraftApplied={c.handleRestoreDraftApplied}
-        uploadEnabled={c.uploadEnabled && !c.isAgentAccessRevoked}
-        onStop={c.handleStop}
-        isRunning={!!c.pendingTaskId}
-        allowSubmitWhileRunning={c.pendingTask?.supports_queue === true}
-        canSteerWhileRunning={c.pendingTask?.can_supplement}
-        disabled={
-          c.isSessionArchived ||
-          c.isAgentArchived ||
-          c.isAgentAccessRevoked ||
-          !c.isAgentRuntimeBound
-        }
-        noAgent={c.noAgent}
-        agentArchived={c.isAgentArchived}
-        agentAccessRevoked={c.isAgentAccessRevoked}
-        agentRuntimeRequired={!c.isAgentRuntimeBound}
-        agentName={c.activeAgent?.name}
-        projects={c.projects}
-        projectId={c.activeProjectId}
-        projectContextUnsupported={c.projectContextUnsupported}
-        onProjectChange={changeProjectContext}
-        isProjectUpdating={c.isProjectUpdating}
-        focusRequest={c.focusInputRequest}
-      />
+  const header = c.currentSession ? (
+    <ChatSessionHeader
+      session={c.currentSession}
+      agent={c.activeAgent}
+      onArchive={handleArchive}
+    />
+  ) : (
+    <div className="flex h-12 shrink-0 items-center border-b border-border px-4">
+      <span className="truncate text-body font-medium text-muted-foreground">
+        {CONSOLE_COPY.chatNewTitle}
+      </span>
     </div>
   );
 
@@ -193,36 +79,13 @@ export function ConsoleChatView() {
       </aside>
 
       <section className="@container flex min-h-0 min-w-0 flex-1 flex-col">
-        {c.currentSession ? (
-          <ChatSessionHeader
-            session={c.currentSession}
-            agent={c.activeAgent}
-            onArchive={handleArchive}
-          />
-        ) : (
-          <div className="flex h-12 shrink-0 items-center border-b border-border px-4">
-            <span className="truncate text-body font-medium text-muted-foreground">
-              {CONSOLE_COPY.chatNewTitle}
-            </span>
-          </div>
-        )}
-
-        {hasTarget ? (
-          conversation
-        ) : noAgentPage ? (
-          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1.5 px-6 text-center">
-            <MessageSquare className="size-8 text-muted-foreground" aria-hidden="true" />
-            <p className="text-body font-medium">{CONSOLE_COPY.chatNoAgentTitle}</p>
-            <p className="max-w-sm text-caption text-muted-foreground">
-              {CONSOLE_COPY.chatNoAgentHint}
-            </p>
-          </div>
-        ) : (
-          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-muted-foreground">
-            <MessageSquare className="size-10 text-muted-foreground/60" aria-hidden="true" />
-            <p className="max-w-sm text-body">{CONSOLE_COPY.chatSelectPrompt}</p>
-          </div>
-        )}
+        <ChatSurface
+          controller={c}
+          composingNew={composingNew}
+          onRequestComposingNew={() => setComposingNew(true)}
+          header={header}
+          onArchiveSession={handleArchive}
+        />
       </section>
     </div>
   );

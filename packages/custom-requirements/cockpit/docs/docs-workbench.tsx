@@ -19,6 +19,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { ANALYSIS_GATE_SEQUENCE, ANALYSIS_GATE_TITLES, type AnalysisGateId } from "../../lifecycle";
 import { CategoryIndexView } from "./artifact-index";
 import { GlobalSearchDialog } from "./global-search";
+import { DocsChatShell } from "./docs-chat-shell";
 import type { RequirementPrdSource } from "../requirement-context";
 import { workbenchSliceLabel, type ResearchWorkbenchTarget, type WorkbenchRequirement } from "../workbench-model";
 import { DOCS_COPY } from "./copy";
@@ -2827,6 +2828,116 @@ export function DocsWorkbench({
     </>
   );
 
+  const locatedArtifactNode =
+    locatedArtifact && catalog ? (
+      <section
+        data-conversation-locate={locatedArtifact.ref.key}
+        aria-label={DOCS_COPY.shell.searchLocatedTitle(locatedArtifact.ref.title)}
+        className="grid w-full gap-2 rounded-xl border bg-background p-3"
+      >
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <p className="min-w-0 break-words text-label font-medium text-foreground">
+            {DOCS_COPY.shell.searchLocatedTitle(locatedArtifact.ref.title)}
+          </p>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            data-conversation-locate-close
+            onClick={() => setLocatedArtifact(null)}
+          >
+            {DOCS_COPY.shell.searchLocatedClose}
+          </Button>
+        </div>
+        {locatedArtifact.locateId ? (
+          <p data-conversation-locate-target className="text-caption text-muted-foreground">
+            {DOCS_COPY.shell.searchLocateHint(locatedArtifact.locateId)}
+          </p>
+        ) : null}
+        <InlineArtifactPreview
+          key={`${locatedArtifact.ref.key}:${locatedArtifact.nonce}`}
+          wsId={wsId}
+          projectId={project.id}
+          catalog={catalog}
+          ref={locatedArtifact.ref}
+          requirements={allRequirements}
+          locateId={locatedArtifact.locateId}
+          onChanged={onChanged}
+          onRefreshCatalog={knowledgeBase.refresh}
+          onFocusReview={openArtifactFocusReview}
+        />
+      </section>
+    ) : null;
+
+  if (view === "home" && !focusReview) {
+    const chatProgressRows = recentEpicRows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      slice: workbenchSliceLabel("docs", row),
+      progress: epicProgressMeta(row),
+    }));
+    const chatWorkshopRows = workshopItems.map((doc) => ({
+      docId: doc.docId,
+      title: doc.title,
+      meta: DOCS_COPY.workshopProgressMeta(doc.status, doc.revision),
+    }));
+    const chatMaterials = (catalog?.materials ?? []).map((material) => ({
+      key: material.materialId || material.docId || material.name,
+      label: `${material.materialId} ${material.name}`.trim(),
+    }));
+    return (
+      <div
+        data-docs-workbench
+        className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card text-foreground"
+      >
+        <DocsChatShell
+          wsId={wsId}
+          project={project}
+          historyCount={categoryCountsById.all}
+          knowledgeCount={categoryCountsById.knowledge}
+          pendingCount={pendingCounts.total}
+          progressRows={chatProgressRows}
+          workshopRows={chatWorkshopRows}
+          materials={chatMaterials}
+          artifactContent={locatedArtifactNode}
+          onSelectRequirement={selectRequirementForStudio}
+          onOpenHistory={() => selectCategory("all")}
+          onOpenKnowledge={() => openKnowledgeWork(null, "knowledge")}
+          onOpenPending={() => selectCategory("pending")}
+          onOpenWorkshop={openWorkshopWork}
+          onOpenSearch={() => setSearchOpen(true)}
+          onReplayTour={openTour}
+          onOpenNewCandidate={openNewCandidate}
+        />
+        <GlobalSearchDialog
+          open={searchOpen}
+          index={searchIndex}
+          catalogLoading={catalogLoading}
+          catalogError={knowledgeBase.isError}
+          catalogErrorText={catalogErrorText}
+          onRetryCatalog={knowledgeBase.refresh}
+          detailsLoading={docDetailsLoading}
+          detailsFailedCount={docErrors.length}
+          onRetryDetails={() => setDocDetailsReload((value) => value + 1)}
+          onClose={() => setSearchOpen(false)}
+          onOpenResult={openSearchResult}
+        />
+        <EpicPickerDialog
+          open={epicPickerOpen}
+          trees={splitTrees}
+          selectedId={selectedRowId}
+          onSelect={(requirementId) => selectRequirementForStudio(requirementId)}
+          onClose={() => setEpicPickerOpen(false)}
+        />
+        <GuideOverlay
+          open={tourOpen}
+          onClose={closeTour}
+          storage={typeof window === "undefined" ? null : window.localStorage}
+        />
+      </div>
+    );
+  }
+
   return (
     <div
       data-docs-workbench
@@ -2972,46 +3083,7 @@ export function DocsWorkbench({
             ) : (
             <>
             {locatedArtifact && catalog ? (
-              <section
-                data-conversation-locate={locatedArtifact.ref.key}
-                aria-label={DOCS_COPY.shell.searchLocatedTitle(locatedArtifact.ref.title)}
-                className="mx-auto mb-4 grid w-full max-w-3xl gap-2 rounded-xl border bg-background p-3"
-              >
-                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                  <p className="min-w-0 break-words text-label font-medium text-foreground">
-                    {DOCS_COPY.shell.searchLocatedTitle(locatedArtifact.ref.title)}
-                  </p>
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="outline"
-                    data-conversation-locate-close
-                    onClick={() => setLocatedArtifact(null)}
-                  >
-                    {DOCS_COPY.shell.searchLocatedClose}
-                  </Button>
-                </div>
-                {locatedArtifact.locateId ? (
-                  <p
-                    data-conversation-locate-target
-                    className="text-caption text-muted-foreground"
-                  >
-                    {DOCS_COPY.shell.searchLocateHint(locatedArtifact.locateId)}
-                  </p>
-                ) : null}
-                <InlineArtifactPreview
-                  key={`${locatedArtifact.ref.key}:${locatedArtifact.nonce}`}
-                  wsId={wsId}
-                  projectId={project.id}
-                  catalog={catalog}
-                  ref={locatedArtifact.ref}
-                  requirements={allRequirements}
-                  locateId={locatedArtifact.locateId}
-                  onChanged={onChanged}
-                  onRefreshCatalog={knowledgeBase.refresh}
-                  onFocusReview={openArtifactFocusReview}
-                />
-              </section>
+              <div className="mx-auto mb-4 w-full max-w-3xl">{locatedArtifactNode}</div>
             ) : null}
 
             {turns.length > 0 ? (
