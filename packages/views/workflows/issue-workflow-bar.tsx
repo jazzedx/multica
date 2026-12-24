@@ -24,6 +24,8 @@ import { useT } from "../i18n";
 export interface WorkflowBarStepInfo {
   statusKey: string;
   state: "done" | "current" | "pending";
+  /** True for the step the issue is sitting on, including a finished one. */
+  isCurrent: boolean;
   /** Time the issue spent in this status, when the timeline records it. */
   durationMs: number | null;
 }
@@ -84,6 +86,7 @@ export function buildWorkflowBarModel(
   const infos: WorkflowBarStepInfo[] = visible.map((step, index) => ({
     statusKey: step.status_key,
     state: index < currentIndex ? "done" : index === currentIndex ? (currentDone ? "done" : "current") : "pending",
+    isCurrent: index === currentIndex,
     durationMs: durations.get(step.status_key) ?? null,
   }));
   const done = currentIndex + (currentDone ? 1 : 0);
@@ -230,7 +233,7 @@ export function IssueWorkflowBar({
             className="relative flex items-stretch gap-1 overflow-x-auto pb-1"
           >
             {model.steps.map((step) => {
-              const current = step.state === "current";
+              const current = step.isCurrent;
               return (
                 <li
                   key={step.statusKey}
