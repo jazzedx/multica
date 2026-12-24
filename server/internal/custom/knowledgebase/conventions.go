@@ -299,6 +299,103 @@ func ValidStageCategory(category string) bool {
 	return false
 }
 
+// Secondary knowledge page types. They hang off two of the six categories
+// instead of adding new knowledge-base categories: 系统 / 数据对象 belong to
+// 业务流程 and 风险 belongs to 业务痛点与目标.
+const (
+	SecondaryTypeSystem     = "系统"
+	SecondaryTypeDataObject = "数据对象"
+	SecondaryTypeRisk       = "风险"
+)
+
+// SecondaryTypes lists every accepted 二级类型 value across categories.
+var SecondaryTypes = []string{SecondaryTypeSystem, SecondaryTypeDataObject, SecondaryTypeRisk}
+
+// SecondaryTypesByCategory lists the accepted 二级类型 per knowledge category
+// key. Categories not listed here carry no secondary type.
+var SecondaryTypesByCategory = map[string][]string{
+	"business_process": {SecondaryTypeSystem, SecondaryTypeDataObject},
+	"pain_goal":        {SecondaryTypeRisk},
+}
+
+// Flow stages separate AS-IS and TO-BE on business-process pages.
+const (
+	FlowStageAsIs = "AS-IS"
+	FlowStageToBe = "TO-BE"
+)
+
+// FlowStages lists the accepted 流程阶段 values in reading order.
+var FlowStages = []string{FlowStageAsIs, FlowStageToBe}
+
+// ValidSecondaryType reports whether value is an accepted 二级类型 whitelist
+// value. An empty value is valid (no secondary type).
+func ValidSecondaryType(value string) bool {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return true
+	}
+	for _, candidate := range SecondaryTypes {
+		if trimmed == candidate {
+			return true
+		}
+	}
+	return false
+}
+
+// SecondaryTypeAllowedForCategory reports whether value may be used on a page
+// of the given category. An empty value is always allowed.
+func SecondaryTypeAllowedForCategory(categoryKey, value string) bool {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return true
+	}
+	for _, candidate := range SecondaryTypesByCategory[strings.TrimSpace(categoryKey)] {
+		if trimmed == candidate {
+			return true
+		}
+	}
+	return false
+}
+
+// NormalizeFlowStage upper-cases and trims a 流程阶段 value.
+func NormalizeFlowStage(value string) string {
+	return strings.ToUpper(strings.TrimSpace(value))
+}
+
+// ValidFlowStageValue reports whether value is an accepted 流程阶段 value on
+// its own (空 / AS-IS / TO-BE), ignoring the category it sits on.
+func ValidFlowStageValue(value string) bool {
+	trimmed := NormalizeFlowStage(value)
+	if trimmed == "" {
+		return true
+	}
+	for _, candidate := range FlowStages {
+		if trimmed == candidate {
+			return true
+		}
+	}
+	return false
+}
+
+// ValidFlowStage reports whether value is an accepted 流程阶段 on a page of
+// the given category: empty is valid, and only business-process pages may
+// carry AS-IS / TO-BE.
+func ValidFlowStage(categoryKey, value string) bool {
+	trimmed := NormalizeFlowStage(value)
+	if trimmed == "" {
+		return true
+	}
+	if strings.TrimSpace(categoryKey) != "business_process" {
+		return false
+	}
+	for _, candidate := range FlowStages {
+		if trimmed == candidate {
+			return true
+		}
+	}
+	return false
+}
+
 // ValidEntryStatus reports whether status is an accepted entry status.
 func ValidEntryStatus(status string) bool {
 	trimmed := strings.TrimSpace(status)

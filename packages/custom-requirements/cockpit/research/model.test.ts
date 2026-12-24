@@ -474,6 +474,14 @@ describe("research workbench presentation helpers", () => {
     confirmedBy: "",
     confirmedAt: "",
     confirmedRevision: 0,
+    secondaryType: "",
+    flowStage: "",
+    keyPoints: [],
+    details: "",
+    evidenceRefs: [],
+    owner: "",
+    updatedAt: "",
+    changeLog: [],
     source: "MAT-001",
     relatedRequirements: [],
     status: "待确认",
@@ -919,6 +927,14 @@ describe("research visibility helpers", () => {
     confirmedBy: "",
     confirmedAt: "",
     confirmedRevision: 0,
+    secondaryType: "",
+    flowStage: "",
+    keyPoints: [],
+    details: "",
+    evidenceRefs: [],
+    owner: "",
+    updatedAt: "",
+    changeLog: [],
     source: "",
     relatedRequirements: [],
     status: "待确认",
@@ -2013,5 +2029,148 @@ describe("project resource import parsers", () => {
         executionMode: "worktree",
       },
     ]);
+  });
+});
+
+describe("knowledge page fields in model read/write", () => {
+  it("renders the knowledge page fields in the fixed order", () => {
+    const rendered = renderKnowledgeEntry({
+      id: "BP-003",
+      title: "订单审核",
+      content: "客服在 30 分钟内完成审核并回复客户。",
+      secondaryType: "系统",
+      flowStage: "as-is",
+      keyPoints: ["线索 30 分钟未跟进自动回收", "回收前需短信提醒"],
+      details: "审核入口在 [[客服工作台]]。\n\n超时后由 [[异常处理规则]] 兜底。",
+      evidenceRefs: ["MAT-001#p-09", "MAT-002#p-03"],
+      owner: "王敏（客服组长）",
+      updatedAt: "2026-12-24T12:40:00Z",
+      changeLog: [
+        { at: "2026-12-24T12:40:00Z", actor: "xuhaibo", action: "修改", summary: "内容、要点" },
+      ],
+      source: "MAT-001",
+      relatedRequirements: ["VTX-349"],
+      status: "待确认",
+    });
+    expect(rendered).toBe(
+      [
+        "### BP-003 订单审核",
+        "- 标题：订单审核",
+        "- 内容：客服在 30 分钟内完成审核并回复客户。",
+        "- 二级类型：系统",
+        "- 流程阶段：AS-IS",
+        "- 要点：线索 30 分钟未跟进自动回收；回收前需短信提醒",
+        "- 详细说明：审核入口在 [[客服工作台]]。",
+        "  ",
+        "  超时后由 [[异常处理规则]] 兜底。",
+        "- 证据引用：MAT-001#p-09；MAT-002#p-03",
+        "- 负责人：王敏（客服组长）",
+        "- 更新时间：2026-12-24T12:40:00Z",
+        "- 来源：MAT-001",
+        "- 关联需求：VTX-349",
+        "- 状态：待确认",
+        "- 变更记录：",
+        "  - 2026-12-24T12:40:00Z · xuhaibo · 修改 · 内容、要点",
+      ].join("\n"),
+    );
+  });
+
+  it("omits empty knowledge page fields and the change log header", () => {
+    const rendered = renderKnowledgeEntry({
+      id: "BR-001",
+      title: "规则",
+      content: "内容",
+      keyPoints: ["", "  "],
+      details: "  ",
+      evidenceRefs: [],
+      changeLog: [],
+      source: "MAT-001",
+      relatedRequirements: [],
+      status: "待确认",
+    });
+    for (const label of ["二级类型", "流程阶段", "要点", "详细说明", "证据引用", "负责人", "更新时间", "变更记录"]) {
+      expect(rendered).not.toContain(`- ${label}：`);
+    }
+  });
+
+  it("upserts a knowledge page block carrying the new fields", () => {
+    const base = "### BP-001 旧页\n- 标题：旧页\n- 内容：旧\n- 来源：MAT-001\n- 关联需求：无\n- 状态：待确认\n";
+    const updated = upsertKnowledgeEntry(base, {
+      id: "BP-001",
+      title: "新页",
+      content: "新内容",
+      secondaryType: "数据对象",
+      flowStage: "TO-BE",
+      keyPoints: ["要点一"],
+      details: "说明",
+      evidenceRefs: ["MAT-001#p-01"],
+      owner: "张三",
+      updatedAt: "2026-12-24T12:40:00Z",
+      source: "MAT-001",
+      relatedRequirements: ["MULT-1"],
+      status: "待确认",
+    });
+    expect(updated).toContain("- 二级类型：数据对象");
+    expect(updated).toContain("- 流程阶段：TO-BE");
+    expect(updated).toContain("- 要点：要点一");
+    expect(updated).toContain("- 详细说明：说明");
+    expect(updated).toContain("- 证据引用：MAT-001#p-01");
+    expect(updated).toContain("- 负责人：张三");
+    expect(updated).not.toContain("旧页");
+  });
+
+  it("parses the new entry keys and keeps legacy entries readable", () => {
+    const catalog = parseKnowledgeBase({
+      project_id: "p1",
+      project_name: "支付中台",
+      exists: true,
+      knowledge: [
+        {
+          key: "business_process",
+          title: "业务流程",
+          prefix: "BP",
+          entries: [
+            {
+              id: "BP-001",
+              title: "订单审核",
+              content: "内容",
+              secondary_type: "系统",
+              flow_stage: "AS-IS",
+              key_points: ["甲"],
+              details: "第一行\n第二行",
+              evidence_refs: ["MAT-001#p-09"],
+              owner: "王敏",
+              updated_at: "2026-12-24T12:40:00Z",
+              change_log: [{ at: "2026-12-24T12:40:00Z", actor: "xuhaibo", action: "修改", summary: "内容" }],
+              status: "待确认",
+            },
+            { id: "BP-002", title: "旧条目", content: "内容", status: "待确认" },
+          ],
+        },
+      ],
+    });
+    const entries = catalog!.knowledge[0]!.entries;
+    expect(entries[0]).toMatchObject({
+      secondaryType: "系统",
+      flowStage: "AS-IS",
+      keyPoints: ["甲"],
+      details: "第一行\n第二行",
+      evidenceRefs: ["MAT-001#p-09"],
+      owner: "王敏",
+      updatedAt: "2026-12-24T12:40:00Z",
+    });
+    expect(entries[0]!.changeLog).toEqual([
+      { at: "2026-12-24T12:40:00Z", actor: "xuhaibo", action: "修改", summary: "内容" },
+    ]);
+    expect(entries[1]).toMatchObject({
+      secondaryType: "",
+      flowStage: "",
+      keyPoints: [],
+      details: "",
+      evidenceRefs: [],
+      owner: "",
+      updatedAt: "",
+      changeLog: [],
+    });
   });
 });

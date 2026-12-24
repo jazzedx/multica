@@ -121,8 +121,10 @@ type Config struct {
 	RelaySessions *relay.Sessions
 	// SiteAdapterRunner overrides the local adapter runner in tests.
 	SiteAdapterRunner SiteAdapterRunner
-	// RelayPool returns the workspace's active relay pool stations in order.
-	RelayPool func(ctx context.Context, workspaceID pgtype.UUID) ([]string, error)
+	// RelayPool returns the workspace's effective relay pool stations in
+	// order; bound is the connection's station, used as the single-station
+	// pool's primary while the workspace pool is unsaved.
+	RelayPool func(ctx context.Context, workspaceID, bound pgtype.UUID) ([]string, error)
 }
 
 // Service is the connected-apps runtime: overlay, gateway, and confirmations.

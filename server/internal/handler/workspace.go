@@ -1924,7 +1924,12 @@ func (h *Handler) deleteWorkspaceDataTimed(ctx context.Context, wsID pgtype.UUID
 		},
 		{
 			name: "delete workspace relays",
-			run:  func() error { return qtx.DeleteWorkspaceRelays(ctx, wsID) },
+			run: func() error {
+				if err := qtx.DeleteWorkspaceRelayPool(ctx, wsID); err != nil {
+					return err
+				}
+				return qtx.DeleteWorkspaceRelays(ctx, wsID)
+			},
 		},
 		{
 			name: "delete machine settings",

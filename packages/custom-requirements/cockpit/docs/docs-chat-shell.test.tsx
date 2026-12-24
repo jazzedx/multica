@@ -140,7 +140,11 @@ const PROJECT_TWO = { id: "p2", workspace_id: "ws-1", title: "项目二" } as un
 
 function renderShell(
   project: Project = PROJECT,
-  props: { requirementId?: string | null; requirementIssueId?: string | null } = {},
+  props: {
+    requirementId?: string | null;
+    requirementIssueId?: string | null;
+    renderScenarioArtifact?: Parameters<typeof DocsChatShell>[0]["renderScenarioArtifact"];
+  } = {},
 ) {
   return render(
     <DocsChatShell
@@ -154,6 +158,7 @@ function renderShell(
       progressRows={[]}
       workshopRows={[]}
       materials={[]}
+      renderScenarioArtifact={props.renderScenarioArtifact}
       onSelectRequirement={vi.fn()}
       onOpenHistory={vi.fn()}
       onOpenKnowledge={vi.fn()}
@@ -637,5 +642,45 @@ describe("VTX-339 docs workbench scenario switching", () => {
       intent: "question",
       agentId: SPLIT_ID,
     });
+  });
+
+  it("renders the scenario artifact from split suggestions while PRD keeps the regular artifact", async () => {
+    const { container } = renderShell(PROJECT, {
+      requirementId: "REQ-0241",
+      requirementIssueId: "issue-REQ-0241",
+      renderScenarioArtifact: ({ scenarioId, suggestions }) => (
+        <div data-test-scenario-artifact={scenarioId}>
+          {suggestions?.splitSuggestions?.length ?? 0}
+        </div>
+      ),
+    });
+    expect(container.querySelector("[data-test-scenario-artifact]")).toBeNull();
+    await send(container);
+    expect(container.querySelector("[data-test-scenario-artifact]")).toBeNull();
+
+    let splitReplied = false;
+    const base = mocks.request.getMockImplementation() as (
+      path: string,
+      init?: { method?: string; body?: string },
+    ) => unknown;
+    mocks.request.mockImplementation((path: string, init?: { method?: string; body?: string }) => {
+      if (path === "/api/workbench/assistant" && init?.method === "POST") {
+        mocks.assistantBodies.push(JSON.parse(init.body ?? "{}") as Record<string, unknown>);
+        if (splitReplied) {
+          return Promise.resolve({
+            available: true,
+            reply: "已拆出 2 个 L1",
+            splitSuggestions: [{ title: "阶段进度入口", level: "L1", sources: ["M-001"] }],
+          });
+        }
+      }
+      return base(path, init);
+    });
+    splitReplied = true;
+    await switchScenario(container, "split");
+    await send(container);
+    await waitFor(() =>
+      expect(container.querySelector('[data-test-scenario-artifact="split"]')?.textContent).toBe("1"),
+    );
   });
 });

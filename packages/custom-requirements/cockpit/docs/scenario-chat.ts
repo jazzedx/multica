@@ -8,6 +8,7 @@ import { chatKeys } from "@multica/core/chat/queries";
 import type { Project } from "@multica/core/types";
 import type { ChatController } from "../../pipeline-console/chat-surface";
 import { requestWorkbenchEndpoint } from "../../workbench-async";
+import { parseAnalysisAssistantReply, type AnalysisAssistantSuggestion } from "./analysis-model";
 import {
   buildScenarioAssistantRequest,
   conversationTitleFromMessage,
@@ -33,10 +34,19 @@ export interface ScenarioChatInput {
   references: readonly string[];
 }
 
+export interface ScenarioChatSuggestions {
+  /** Structured suggestions of the latest available scenario reply. */
+  suggestions: AnalysisAssistantSuggestion;
+  /** Requirement (issue UUID) the reply was produced for. */
+  requirementIssueId: string | null;
+}
+
 export interface ScenarioChatState {
   sending: boolean;
   /** Last unavailable reason from the assistant, cleared on the next send. */
   unavailableReason: string | null;
+  /** Latest structured suggestions (e.g. `splitSuggestions`) of the scenario. */
+  suggestions: ScenarioChatSuggestions | null;
   send: (content: string) => Promise<boolean>;
   stop: () => void;
 }
@@ -53,6 +63,7 @@ export function useScenarioChat(input: ScenarioChatInput): ScenarioChatState {
   const queryClient = useQueryClient();
   const [sending, setSending] = useState(false);
   const [unavailableReason, setUnavailableReason] = useState<string | null>(null);
+  const [suggestions, setSuggestions] = useState<ScenarioChatSuggestions | null>(null);
   const sendingRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const referencesRef = useRef<readonly string[]>(input.references);
@@ -144,6 +155,13 @@ export function useScenarioChat(input: ScenarioChatInput): ScenarioChatState {
         );
         const reply = parseScenarioAssistantReply(rawReply);
         if (!reply.available) setUnavailableReason(reply.reason);
+        const analysisReply = parseAnalysisAssistantReply(rawReply);
+        if (analysisReply.available) {
+          setSuggestions({
+            suggestions: analysisReply.suggestions,
+            requirementIssueId: requirementIssueId ?? null,
+          });
+        }
         return reply.available;
       } catch (error) {
         if (!(error instanceof Error && error.name === "AbortError")) {
@@ -183,5 +201,5 @@ export function useScenarioChat(input: ScenarioChatInput): ScenarioChatState {
     ],
   );
 
-  return { sending, unavailableReason, send, stop };
+  return { sending, unavailableReason, suggestions, send, stop };
 }

@@ -113,6 +113,19 @@ describe("MULT-159 split suggestions, editable G2 drafts and batch create payloa
     expect(suggestions[1]?.level).toBe("L1");
   });
 
+  it("keeps the optional Feature label of a split suggestion for the split artifact", () => {
+    const suggestions = parseSplitSuggestions([
+      { title: "阶段进度入口", level: "L1", feature: " 工作过程可视化 " },
+      { title: "待介入标签", featureTitle: "人工介入高亮" },
+      { title: "对比表", level: "L1" },
+    ]);
+    expect(suggestions.map((item) => item.feature)).toEqual([
+      "工作过程可视化",
+      "人工介入高亮",
+      undefined,
+    ]);
+  });
+
   it("builds editable drafts and validates them with the shared split rules", () => {
     const drafts = splitDraftFromSuggestions([
       {

@@ -20,6 +20,8 @@ import { ANALYSIS_GATE_SEQUENCE, ANALYSIS_GATE_TITLES, type AnalysisGateId } fro
 import { CategoryIndexView } from "./artifact-index";
 import { GlobalSearchDialog } from "./global-search";
 import { DocsChatShell } from "./docs-chat-shell";
+import { DocsArtifactPanel } from "./docs-artifact-panel";
+import { DocsSplitArtifactPanel } from "./docs-split-artifact-panel";
 import type { RequirementPrdSource } from "../requirement-context";
 import { workbenchSliceLabel, type ResearchWorkbenchTarget, type WorkbenchRequirement } from "../workbench-model";
 import { DOCS_COPY } from "./copy";
@@ -2901,7 +2903,31 @@ export function DocsWorkbench({
           progressRows={chatProgressRows}
           workshopRows={chatWorkshopRows}
           materials={chatMaterials}
-          artifactContent={locatedArtifactNode}
+          renderScenarioArtifact={({ scenarioId, suggestions }) =>
+            scenarioId === "split" && selectedRow && !locatedArtifact ? (
+              <DocsSplitArtifactPanel
+                wsId={wsId}
+                requirement={selectedRow}
+                catalog={catalog}
+                suggestions={suggestions}
+                onChanged={onChanged}
+              />
+            ) : null
+          }
+          artifactContent={
+            locatedArtifactNode ??
+            (selectedRow ? (
+              <DocsArtifactPanel
+                wsId={wsId}
+                requirement={selectedRow}
+                catalog={catalog}
+                pendingCount={pendingCounts.total}
+                onOpenPending={() => selectCategory("pending")}
+                onChanged={onChanged}
+                onRefreshCatalog={knowledgeBase.refresh}
+              />
+            ) : undefined)
+          }
           onSelectRequirement={selectRequirementForStudio}
           onOpenHistory={() => selectCategory("all")}
           onOpenKnowledge={() => openKnowledgeWork(null, "knowledge")}
