@@ -614,3 +614,196 @@ function PeekReader({ onPeek }: { onPeek: (space: string | null) => void }) {
   onPeek(useAppShell()?.peekSpace ?? null);
   return null;
 }
+
+describe("AppRail resize handle", () => {
+  const handle = () => document.querySelector<HTMLElement>("[data-slot=rail-resize-handle]");
+  const rail = () => document.querySelector<HTMLElement>("[data-slot=app-rail]")!;
+
+  function setViewport(viewport: number) {
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: viewport,
+      writable: true,
+    });
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+  }
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    document.documentElement.removeAttribute("data-rail-resizing");
+    setViewport(1440);
+  });
+
+  afterEach(() => {
+    setViewport(1024);
+  });
+
+  it("exposes the rail width as a keyboard-focusable separator", async () => {
+    renderRail();
+    await waitFor(() => expect(handle()).not.toBeNull());
+    const el = handle()!;
+    expect(el).toHaveAttribute("role", "separator");
+    expect(el).toHaveAttribute("aria-orientation", "vertical");
+    expect(el).toHaveAttribute("aria-valuemin", "56");
+    expect(el).toHaveAttribute("aria-valuemax", "96");
+    expect(el).toHaveAttribute("aria-valuenow", "72");
+    expect(el).toHaveAttribute("tabindex", "0");
+    await waitFor(() => expect(rail().style.getPropertyValue("--rail-width")).toBe("72px"));
+  });
+
+  it("steps by 4px with the arrow keys, jumps with Home and End, and saves each change", async () => {
+    renderRail();
+    await waitFor(() => expect(handle()).not.toBeNull());
+
+    fireEvent.keyDown(handle()!, { key: "ArrowRight" });
+    await waitFor(() => expect(handle()!).toHaveAttribute("aria-valuenow", "76"));
+    expect(window.localStorage.getItem("app_rail_width")).toBe("76");
+
+    fireEvent.keyDown(handle()!, { key: "ArrowLeft" });
+    await waitFor(() => expect(handle()!).toHaveAttribute("aria-valuenow", "72"));
+
+    fireEvent.keyDown(handle()!, { key: "End" });
+    await waitFor(() => expect(handle()!).toHaveAttribute("aria-valuenow", "96"));
+
+    fireEvent.keyDown(handle()!, { key: "Home" });
+    await waitFor(() => expect(handle()!).toHaveAttribute("aria-valuenow", "56"));
+    expect(window.localStorage.getItem("app_rail_width")).toBe("56");
+  });
+
+  it("stays at the minimum when stepping left from the compact width", async () => {
+    window.localStorage.setItem("app_rail_width", "56");
+    renderRail();
+    await waitFor(() => expect(handle()!).toHaveAttribute("aria-valuenow", "56"));
+    fireEvent.keyDown(handle()!, { key: "ArrowLeft" });
+    await waitFor(() => expect(handle()!).toHaveAttribute("aria-valuenow", "56"));
+  });
+
+  it("previews the width while dragging and saves it only on release", async () => {
+    renderRail();
+    await waitFor(() => expect(handle()).not.toBeNull());
+
+    fireEvent.pointerDown(handle()!, {
+      button: 0,
+      clientX: 100,
+      isPrimary: true,
+      pointerId: 3,
+    });
+    expect(document.documentElement).toHaveAttribute("data-rail-resizing", "true");
+
+    fireEvent.pointerMove(document, { buttons: 1, clientX: 116, pointerId: 3 });
+    await waitFor(() => expect(rail().style.getPropertyValue("--rail-width")).toBe("88px"));
+    expect(window.localStorage.getItem("app_rail_width")).toBeNull();
+
+    fireEvent.pointerUp(document, { pointerId: 3 });
+    await waitFor(() => expect(window.localStorage.getItem("app_rail_width")).toBe("88"));
+    expect(document.documentElement).not.toHaveAttribute("data-rail-resizing");
+    expect(handle()!).toHaveAttribute("aria-valuenow", "88");
+  });
+
+  it("restores the viewport default on double-click and clears the saved width", async () => {
+    window.localStorage.setItem("app_rail_width", "88");
+    renderRail();
+    await waitFor(() => expect(handle()!).toHaveAttribute("aria-valuenow", "88"));
+
+    fireEvent.doubleClick(handle()!);
+    await waitFor(() => expect(handle()!).toHaveAttribute("aria-valuenow", "72"));
+    expect(window.localStorage.getItem("app_rail_width")).toBeNull();
+  });
+
+  it("hides the handle where the viewport fixes the rail at 56px", async () => {
+    setViewport(1023);
+    renderRail();
+    await waitFor(() => expect(handle()).toBeNull());
+    expect(rail().style.getPropertyValue("--rail-width")).toBe("56px");
+  });
+
+  it("keeps the rail at 56px without a handle in the compact nav sheet", async () => {
+    renderRail(null, <AppRail resizable={false} />);
+    await waitFor(() => expect(rail().style.getPropertyValue("--rail-width")).toBe("56px"));
+    expect(handle()).toBeNull();
+  });
+
+  it("draws no line at rest and spans the seam 4px on each side", async () => {
+    renderRail();
+    await waitFor(() => expect(handle()).not.toBeNull());
+    const el = handle()!;
+    // No hover or drag line: only the keyboard focus line remains.
+    expect(el.className).not.toContain("hover:after");
+    expect(el.className).not.toContain("after:bg-ring/");
+    expect(el.className).toContain("focus-visible:after:bg-ring");
+    // 8px wide, offset 4px past the rail edge so the seam is centred.
+    expect(el.className).toContain("w-2");
+    expect(el.className).toContain("-right-1");
+    // The nav must not clip the half that reaches into the canvas.
+    expect(rail().className).not.toContain("overflow-hidden");
+  });
+
+  it("drops the preview and keeps the saved width when a drag is cancelled", async () => {
+    renderRail();
+    await waitFor(() => expect(handle()).not.toBeNull());
+
+    fireEvent.pointerDown(handle()!, {
+      button: 0,
+      clientX: 100,
+      isPrimary: true,
+      pointerId: 5,
+    });
+    fireEvent.pointerMove(document, { buttons: 1, clientX: 116, pointerId: 5 });
+    await waitFor(() => expect(rail().style.getPropertyValue("--rail-width")).toBe("88px"));
+
+    fireEvent.pointerCancel(document, { pointerId: 5 });
+    await waitFor(() => expect(rail().style.getPropertyValue("--rail-width")).toBe("72px"));
+    expect(window.localStorage.getItem("app_rail_width")).toBeNull();
+    expect(document.documentElement).not.toHaveAttribute("data-rail-resizing");
+  });
+
+  it("offers the three width presets from the rail's right-click menu", async () => {
+    renderRail();
+    await waitFor(() => expect(handle()).not.toBeNull());
+
+    fireEvent.contextMenu(rail(), { clientX: 20, clientY: 200 });
+    const wide = await screen.findByRole("menuitemradio", { name: "Wide" });
+    expect(screen.getByRole("menuitemradio", { name: "Compact" })).toBeTruthy();
+    expect(screen.getByRole("menuitemradio", { name: "Standard" })).toBeTruthy();
+    expect(wide).not.toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(wide);
+    await waitFor(() => expect(rail().style.getPropertyValue("--rail-width")).toBe("96px"));
+    expect(window.localStorage.getItem("app_rail_width")).toBe("96");
+
+    fireEvent.contextMenu(rail(), { clientX: 20, clientY: 200 });
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Compact" }));
+    await waitFor(() => expect(rail().style.getPropertyValue("--rail-width")).toBe("56px"));
+    expect(window.localStorage.getItem("app_rail_width")).toBe("56");
+  });
+
+  it("disables a preset the viewport cannot fit and restores the default from the menu", async () => {
+    window.localStorage.setItem("app_rail_width", "96");
+    setViewport(1100);
+    renderRail();
+    await waitFor(() => expect(rail().style.getPropertyValue("--rail-width")).toBe("72px"));
+
+    fireEvent.contextMenu(rail(), { clientX: 20, clientY: 200 });
+    expect(await screen.findByRole("menuitemradio", { name: "Wide" })).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(screen.getByRole("menuitem", { name: /Restore default width/ }));
+    await waitFor(() => expect(window.localStorage.getItem("app_rail_width")).toBeNull());
+    expect(rail().style.getPropertyValue("--rail-width")).toBe("56px");
+  });
+
+  it("leaves the rail's own space links to their menu", async () => {
+    renderRail();
+    await waitFor(() => expect(handle()).not.toBeNull());
+    fireEvent.contextMenu(link("/acme/issues")!, { clientX: 20, clientY: 200 });
+    expect(screen.queryByRole("menuitemradio", { name: "Wide" })).toBeNull();
+  });
+
+  it("grows the labelled items with the rail but keeps their icon and active state", async () => {
+    renderRail();
+    await waitFor(() => expect(rail().style.getPropertyValue("--rail-width")).toBe("72px"));
+    const cockpit = document.querySelector<HTMLAnchorElement>('a[data-space="cockpit"]')!;
+    expect(cockpit).toHaveAttribute("href", "/acme/cockpit");
+    expect(cockpit.className).toContain("w-[calc(var(--rail-width)-8px)]");
+    expect(cockpit.querySelector("svg")).toHaveClass("size-5");
+  });
+});

@@ -120,6 +120,12 @@
   "rail": {
     "boards": "看板",
     "label": "应用导航",
+    "resize_width": "调整导航栏宽度",
+    "width_menu": "导航宽度",
+    "width_compact": "紧凑",
+    "width_standard": "标准",
+    "width_wide": "宽松",
+    "width_reset": "恢复默认宽度",
     "sheet_description": "切换视图和工作区。",
     "work": "工作",
     "team": "团队",

@@ -122,6 +122,12 @@
   "rail": {
     "boards": "Tabl.",
     "label": "Navegación de la app",
+    "resize_width": "Cambiar el ancho de la barra de navegación",
+    "width_menu": "Ancho de la barra de navegación",
+    "width_compact": "Compacta",
+    "width_standard": "Estándar",
+    "width_wide": "Amplia",
+    "width_reset": "Restablecer ancho predeterminado",
     "sheet_description": "Cambia de vista y de espacio de trabajo.",
     "work": "Trabajo",
     "team": "Equipo",

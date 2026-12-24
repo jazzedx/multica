@@ -122,6 +122,12 @@
   "rail": {
     "boards": "Tabl.",
     "label": "Navigation de l'application",
+    "resize_width": "Redimensionner la barre de navigation",
+    "width_menu": "Largeur de la barre de navigation",
+    "width_compact": "Compacte",
+    "width_standard": "Standard",
+    "width_wide": "Large",
+    "width_reset": "Rétablir la largeur par défaut",
     "sheet_description": "Changer de vue et d'espace de travail.",
     "work": "Travail",
     "team": "Équipe",

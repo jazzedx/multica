@@ -120,6 +120,12 @@
   "rail": {
     "boards": "보드",
     "label": "앱 탐색",
+    "resize_width": "탐색 모음 너비 조정",
+    "width_menu": "탐색 모음 너비",
+    "width_compact": "컴팩트",
+    "width_standard": "표준",
+    "width_wide": "넓게",
+    "width_reset": "기본 너비로 복원",
     "sheet_description": "뷰와 워크스페이스를 전환합니다.",
     "work": "작업",
     "team": "팀",

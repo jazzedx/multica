@@ -577,6 +577,13 @@ html[data-dnd-dragging="true"] * {
   background-color: color-mix(in oklab, var(--ring) 60%, transparent);
 }
 
+/* Dragging the app rail's edge follows the pointer the same way. */
+html[data-rail-resizing="true"],
+html[data-rail-resizing="true"] * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
 html[data-sidebar-resizing="true"] {
   cursor: ew-resize;
   user-select: none;

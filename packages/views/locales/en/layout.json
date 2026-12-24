@@ -122,6 +122,12 @@
   "rail": {
     "boards": "Boards",
     "label": "App navigation",
+    "resize_width": "Resize navigation rail",
+    "width_menu": "Navigation width",
+    "width_compact": "Compact",
+    "width_standard": "Standard",
+    "width_wide": "Wide",
+    "width_reset": "Restore default width",
     "sheet_description": "Switch views and workspaces.",
     "work": "Work",
     "team": "Team",

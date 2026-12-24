@@ -120,6 +120,12 @@
   "rail": {
     "boards": "看板",
     "label": "應用導覽",
+    "resize_width": "調整導覽列寬度",
+    "width_menu": "導覽列寬度",
+    "width_compact": "緊湊",
+    "width_standard": "標準",
+    "width_wide": "寬鬆",
+    "width_reset": "恢復預設寬度",
     "sheet_description": "切換檢視與工作區。",
     "work": "工作",
     "team": "團隊",
