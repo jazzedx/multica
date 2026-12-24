@@ -98,6 +98,15 @@ describe("agent question card", () => {
     expect(screen.getByText("Recommended")).toBeTruthy();
   });
 
+  it("presents the question as a decision that needs the reader, with what happens without a reply", () => {
+    render(questionEntry());
+    const card = screen.getByTestId("agent-question-card");
+    expect(card.className).toContain("border-warning/40");
+    expect(screen.getByText("Needs your decision")).toBeTruthy();
+    expect(screen.getByText("Waiting for you")).toBeTruthy();
+    expect(screen.getByText(/Nothing advances until you answer/)).toBeTruthy();
+  });
+
   it("walks every question and submits the whole card once", () => {
     render(questionEntry());
     const card = screen.getByTestId("agent-question-card");

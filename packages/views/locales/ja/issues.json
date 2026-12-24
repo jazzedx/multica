@@ -1141,6 +1141,9 @@
   },
   "comment": {
     "question": {
+      "needs_you": "判断をお願いします",
+      "needs_you_badge": "回答待ち",
+      "default_handling": "回答するまで {{name}} は先に進みません。質問を閉じればスキップできます。",
       "multiple_hint": "複数選択できます。",
       "other": "その他",
       "other_placeholder": "回答を入力",
@@ -2090,6 +2093,17 @@
     "group_comment_by": "{{name}} のコメント"
   },
   "workflows": {
+    "bar": {
+      "label": "ワークフロー",
+      "summary": "{{done}} / {{total}} ステップ · {{status}}",
+      "expand": "展開",
+      "collapse": "折りたたむ",
+      "progress": "全体の進捗",
+      "running": "実行中 {{time}}",
+      "done": "完了",
+      "current": "現在",
+      "pending": "未開始"
+    },
     "default_name": "Default",
     "default_summary": "すべてのステータス、引き継ぎなし",
     "hands_off_to": "{{name}} に引き継ぐ",

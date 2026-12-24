@@ -8,6 +8,7 @@ import {
   issueStatusCategory,
 } from "@multica/core/issues";
 import { IssueFlowCard } from "../../workflows/issue-flow-card";
+import { IssueWorkflowBar } from "../../workflows/issue-workflow-bar";
 import { IssueAppRequests } from "../../common/app-requests";
 import { useStatusLabel } from "../utils/status-label";
 import { latestSquadHandoffRound, type ActivityT } from "./activity-text";
@@ -1899,6 +1900,12 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     () => (commentTasks ?? []).filter((task) => task.kind !== "quick_create" && isActiveCommentRun(task)),
     [commentTasks],
   );
+  // The workflow bar's live clock: the running task's start, falling back to
+  // dispatch and creation, the same anchors the header chip counts from.
+  const activeRunSince = useMemo(() => {
+    const task = activeWaitingTasks[0];
+    return task ? (task.started_at ?? task.dispatched_at ?? task.created_at) : null;
+  }, [activeWaitingTasks]);
   const observedActiveTaskIdsRef = useRef<Set<string>>(new Set());
   const [failedWaitingTaskIds, setFailedWaitingTaskIds] = useState<string[]>([]);
   useEffect(() => {
@@ -4620,6 +4627,14 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
             }
           />
           <IssueStandbyBanner issue={issue} guest={guest} />
+          {!guest && (
+            <IssueWorkflowBar
+              projectId={issue.project_id}
+              currentStatus={issue.status}
+              timeline={timeline}
+              runningSince={activeRunSince}
+            />
+          )}
           <div id={descriptionSectionId}>
           <div ref={titleContainerRef} data-mc="issue-title">
           {guest && <div className={cn("w-full leading-snug", titleSizeClass)}>{issue.title}</div>}

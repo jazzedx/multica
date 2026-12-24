@@ -1164,6 +1164,9 @@
   },
   "comment": {
     "question": {
+      "needs_you": "Precisa da sua decisão",
+      "needs_you_badge": "Aguardando você",
+      "default_handling": "Nada avança até você responder: {{name}} aguarda sua resposta; descarte a pergunta para ignorá-la.",
       "multiple_hint": "Escolha uma ou mais.",
       "other": "Outra",
       "other_placeholder": "Escreva sua resposta",
@@ -2159,6 +2162,17 @@
     "group_comment_by": "Comentário de {{name}}"
   },
   "workflows": {
+    "bar": {
+      "label": "Fluxo de trabalho",
+      "summary": "{{done}} / {{total}} etapas · {{status}}",
+      "expand": "Expandir",
+      "collapse": "Recolher",
+      "progress": "Progresso geral",
+      "running": "Em execução {{time}}",
+      "done": "Concluído",
+      "current": "Atual",
+      "pending": "Não iniciado"
+    },
     "default_name": "Padrão",
     "default_summary": "Todos os status, sem repasses",
     "hands_off_to": "Repassa para {{name}}",
