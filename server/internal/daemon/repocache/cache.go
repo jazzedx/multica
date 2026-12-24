@@ -22,6 +22,7 @@ import (
 
 	"github.com/multica-ai/multica/server/internal/daemon/processtree"
 	"github.com/multica-ai/multica/server/internal/daemon/worktreemat"
+	"github.com/multica-ai/multica/server/internal/gitenv"
 	"github.com/multica-ai/multica/server/internal/util"
 	"github.com/multica-ai/multica/server/pkg/redact"
 	wire "github.com/multica-ai/multica/server/pkg/relayprotocol"
@@ -54,9 +55,14 @@ func gitEnv() []string {
 // gitEnvWithConfig is gitEnv plus extra per-command config entries, appended
 // after safe.directory so they apply to this one Git process only.
 func gitEnvWithConfig(extra [][2]string) []string {
-	base := os.Environ()
+	// Repair the inherited env-scoped Git config first: the daemon may have
+	// been launched from a shell or task environment carrying a GIT_CONFIG_*
+	// block whose count and keys disagree (an empty GIT_CONFIG_KEY_<n>, a
+	// missing value). Left alone, every git command fails while parsing its
+	// command-line config — before it reaches any remote.
+	base := gitenv.SanitizedEnv(os.Environ())
 
-	// Find the existing GIT_CONFIG_COUNT so we append at the next index
+	// Find the sanitized GIT_CONFIG_COUNT so we append at the next index
 	// rather than overwriting any env-scoped git config (auth, URL
 	// rewrites, extra headers, etc.).
 	existing := 0

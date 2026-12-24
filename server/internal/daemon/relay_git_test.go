@@ -9,6 +9,31 @@ import (
 	"testing"
 )
 
+func TestApplyRelayGitEnvRepairsMalformedInheritedConfig(t *testing.T) {
+	// The daemon may inherit a broken GIT_CONFIG_* block from its launcher
+	// (for example GIT_CONFIG_COUNT=1 with an empty GIT_CONFIG_KEY_0). The
+	// relay entries must still land at valid indices.
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "")
+	t.Setenv("GIT_CONFIG_VALUE_0", "x")
+	repo := "https://public.example.test/api/relay/git/01a2a663-a898-7d85-8b11-5ae0ab8dedc0/8e4a2f5a-64fa-4277-bac4-147bb097660a/a/b.git"
+	env := map[string]string{}
+	keys := applyRelayGitEnv(env, map[string]string{repo: "fixture"})
+	if len(keys) != 3 || keys[0] != "GIT_CONFIG_KEY_0" {
+		t.Fatalf("relay entries not renumbered from zero: %v", keys)
+	}
+	if env["GIT_CONFIG_COUNT"] != "3" {
+		t.Fatalf("GIT_CONFIG_COUNT = %q, want 3", env["GIT_CONFIG_COUNT"])
+	}
+	for i := 0; i < 3; i++ {
+		key, hasKey := env["GIT_CONFIG_KEY_"+fmt.Sprint(i)]
+		_, hasValue := env["GIT_CONFIG_VALUE_"+fmt.Sprint(i)]
+		if !hasKey || key == "" || !hasValue {
+			t.Fatalf("malformed entry at %d: %v", i, env)
+		}
+	}
+}
+
 func TestWorkspaceRelayDaemonCredentials(t *testing.T) {
 	ws, id, conn := uuid.NewString(), uuid.NewString(), uuid.NewString()
 	repo := "https://public.example.test/base/api/relay/git/" + id + "/" + conn + "/a/b.git"

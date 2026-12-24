@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/multica-ai/multica/server/internal/gitenv"
 )
 
 const (
@@ -354,6 +356,13 @@ func canMaterializePath(ctx context.Context, worktreeRoot, rel string, isDir boo
 	return true
 }
 
+// gitCommandEnv is the daemon environment with a repaired env-scoped Git
+// config, so a malformed inherited GIT_CONFIG_* block cannot make these
+// local Git commands fail.
+func gitCommandEnv() []string {
+	return gitenv.SanitizedEnv(os.Environ())
+}
+
 func isGitIgnored(ctx context.Context, repoDir, rel string, isDir bool) bool {
 	probe := rel
 	if isDir && !strings.HasSuffix(probe, "/") {
@@ -362,6 +371,7 @@ func isGitIgnored(ctx context.Context, repoDir, rel string, isDir bool) bool {
 	cmdCtx, cancel := context.WithTimeout(ctx, gitCheckTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(cmdCtx, "git", "-C", repoDir, "check-ignore", "-q", "--no-index", "--", probe)
+	cmd.Env = gitCommandEnv()
 	if cmd.Run() == nil {
 		return true
 	}
@@ -369,6 +379,7 @@ func isGitIgnored(ctx context.Context, repoDir, rel string, isDir bool) bool {
 		cmdCtx2, cancel2 := context.WithTimeout(ctx, gitCheckTimeout)
 		defer cancel2()
 		cmd2 := exec.CommandContext(cmdCtx2, "git", "-C", repoDir, "check-ignore", "-q", "--no-index", "--", rel)
+		cmd2.Env = gitCommandEnv()
 		return cmd2.Run() == nil
 	}
 	return false
@@ -378,6 +389,7 @@ func hasGitTrackedFiles(ctx context.Context, repoDir, rel string) bool {
 	cmdCtx, cancel := context.WithTimeout(ctx, gitCheckTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(cmdCtx, "git", "-C", repoDir, "ls-files", "--", rel)
+	cmd.Env = gitCommandEnv()
 	out, err := cmd.Output()
 	if err != nil {
 		// Fail closed: if git ls-files fails, refuse to materialize.
@@ -390,6 +402,7 @@ func resolveLinksManifestPath(ctx context.Context, worktreeRoot string) string {
 	cmdCtx, cancel := context.WithTimeout(ctx, gitCheckTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(cmdCtx, "git", "-C", worktreeRoot, "rev-parse", "--git-dir")
+	cmd.Env = gitCommandEnv()
 	out, err := cmd.Output()
 	if err != nil {
 		return ""

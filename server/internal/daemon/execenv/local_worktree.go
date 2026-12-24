@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/multica-ai/multica/server/internal/daemon/worktreemat"
+	"github.com/multica-ai/multica/server/internal/gitenv"
 )
 
 // Local worktree mode gives every task on a local_directory resource its own
@@ -2691,8 +2692,9 @@ func runGitEnv(dir string, extraEnv []string, args ...string) (string, error) {
 // Credential Manager popup (VTX-108). Appended last so nothing inherited from
 // the machine can re-enable prompting.
 func gitPromptSuppressedEnv(extraEnv []string) []string {
-	env := make([]string, 0, len(os.Environ())+len(extraEnv)+2)
-	env = append(env, os.Environ()...)
+	base := gitenv.SanitizedEnv(os.Environ())
+	env := make([]string, 0, len(base)+len(extraEnv)+2)
+	env = append(env, base...)
 	env = append(env, extraEnv...)
 	return append(env, "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never")
 }

@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/multica-ai/multica/server/internal/gitenv"
 )
 
 var groupPathPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$`)
@@ -77,7 +79,7 @@ func Sync(ctx context.Context, root, path, remote, branch, transport, authorizat
 	defer cancel()
 	git := func(dir string, network bool, args ...string) (string, error) {
 		opts := []string{"-c", "http.followRedirects=false", "-c", "submodule.recurse=false"}
-		env := append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GITLAB_TOKEN=")
+		env := append(gitenv.SanitizedEnv(os.Environ()), "GIT_TERMINAL_PROMPT=0", "GITLAB_TOKEN=")
 		if transport != remote {
 			// Only the per-request proxy may receive the daemon credential. Do not
 			// consult global URL rewrites, credential helpers, hooks or user filters.

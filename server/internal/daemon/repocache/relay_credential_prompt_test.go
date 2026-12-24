@@ -192,3 +192,34 @@ func TestSyncSuppressesRelayCredentialPromptsInBareCache(t *testing.T) {
 		t.Fatalf("%s = %q, want an empty value", key, got)
 	}
 }
+
+// A broken env-scoped Git config inherited from the daemon's launcher (an
+// empty GIT_CONFIG_KEY_0, or a GIT_CONFIG_PARAMETERS entry with an empty key)
+// made every relay clone fail with "error: empty config key" before the
+// request left the machine. The relay auth entries must still produce an
+// environment Git can parse.
+func TestRelayGitEnvRepairsMalformedInheritedConfig(t *testing.T) {
+	clearGitConfigEnv(t)
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "")
+	t.Setenv("GIT_CONFIG_VALUE_0", "x")
+	t.Setenv("GIT_CONFIG_PARAMETERS", "''='x' 'core.abbrev'='12'")
+
+	relayURL := relayTestURL(relayOrigin)
+	env := gitEnvWithAuth(withGitHTTPAuth(context.Background(), relayURL, "Bearer fixture"))
+	for name, want := range map[string]string{
+		"safe.directory":                    "*",
+		"core.abbrev":                       "12",
+		"http." + relayURL + ".extraHeader": "Authorization: Bearer fixture",
+	} {
+		cmd := exec.Command("git", "config", "--get", name)
+		cmd.Env = env
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git config --get %s failed: %v: %s", name, err, out)
+		}
+		if got := strings.TrimSpace(string(out)); got != want {
+			t.Fatalf("git config --get %s = %q, want %q", name, got, want)
+		}
+	}
+}

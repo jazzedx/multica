@@ -17,6 +17,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/daemon/execenv"
 	"github.com/multica-ai/multica/server/internal/daemon/processtree"
 	"github.com/multica-ai/multica/server/internal/daemon/repocache"
+	"github.com/multica-ai/multica/server/internal/gitenv"
 	"github.com/multica-ai/multica/server/internal/issuestatus"
 )
 
@@ -2533,9 +2534,7 @@ func runGitCommandWithEnvContext(parent context.Context, dir string, timeout tim
 
 	cmdArgs := append([]string{"-C", dir}, args...)
 	cmd := exec.Command("git", cmdArgs...)
-	if len(extraEnv) > 0 {
-		cmd.Env = append(os.Environ(), extraEnv...)
-	}
+	cmd.Env = append(gitenv.SanitizedEnv(os.Environ()), extraEnv...)
 	out, err := processtree.CombinedOutput(ctx, cmd, 5*time.Second)
 	return strings.TrimSpace(string(out)), err
 }
