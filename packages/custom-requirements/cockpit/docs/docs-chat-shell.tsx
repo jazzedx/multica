@@ -1,12 +1,35 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Project } from "@multica/core/types";
 import { Search, FileText, Plus } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
 import { ChatSessionsRail, ChatSurface } from "../../pipeline-console/chat-surface";
+import { useChatController } from "@multica/views/chat/components/use-chat-controller";
+import { AssistantPickerView } from "../assistant-picker";
+import { findMikaAgent } from "../assistant-picker-model";
 import { DOCS_COPY } from "./copy";
+import {
+  DOCS_DEFAULT_SCENARIO_ID,
+  DOCS_SCENARIOS,
+  docsScenarioStorageKey,
+  findDocsScenario,
+  readSessionDocsScenario,
+  readStoredDocsScenario,
+  writeSessionDocsScenario,
+  writeStoredDocsScenario,
+  type DocsScenarioId,
+} from "./scenario-model";
+import {
+  SCENARIO_COPY,
+  ScenarioMenu,
+  ScenarioSwitchDialog,
+  pendingSwitchNames,
+  useScenarioAgent,
+  type PendingSwitch,
+  type ScenarioSwitchMode,
+} from "./scenario-switcher";
 
 function focusRing() {
   return "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
@@ -33,6 +56,8 @@ export interface DocsChatMaterial {
 export interface DocsChatShellProps {
   wsId: string;
   project: Project;
+  /** Selected requirement (when a standard requirement is in focus). */
+  requirementId?: string | null;
   historyCount: number;
   knowledgeCount: number;
   pendingCount: number;
@@ -86,6 +111,7 @@ function ArtifactBody({ content }: { content?: ReactNode }) {
 export function DocsChatShell({
   wsId,
   project,
+  requirementId,
   historyCount,
   knowledgeCount,
   pendingCount,
@@ -108,6 +134,25 @@ export function DocsChatShell({
   const [collapseChat, setCollapseChat] = useState(false);
   const [references, setReferences] = useState<string[]>([]);
   const [sourcePickerOpen, setSourcePickerOpen] = useState(false);
+  const [scenarioId, setScenarioId] = useState<DocsScenarioId>(DOCS_DEFAULT_SCENARIO_ID);
+  const [scenarioMenuOpen, setScenarioMenuOpen] = useState(false);
+  const [pendingSwitch, setPendingSwitch] = useState<PendingSwitch | null>(null);
+  const [switchMode, setSwitchMode] = useState<ScenarioSwitchMode>("new");
+  const [pendingSessionScenario, setPendingSessionScenario] = useState<DocsScenarioId | null>(null);
+  const scenarioMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const controller = useChatController({ isActive: true });
+  const scenarioStorageKey = useMemo(
+    () => docsScenarioStorageKey(wsId, project.id, requirementId),
+    [wsId, project.id, requirementId],
+  );
+  const scenario = findDocsScenario(scenarioId);
+  const scenarioAgent = useScenarioAgent({
+    wsId,
+    projectId: project.id,
+    requirementId,
+    scenarioId,
+  });
 
   const sidebarToggleRef = useRef<HTMLButtonElement | null>(null);
   const artifactToggleRef = useRef<HTMLButtonElement | null>(null);
@@ -134,6 +179,116 @@ export function DocsChatShell({
   }, [sidebarOpen, artifactDrawerOpen]);
 
   const collapsed = onlyArtifacts || collapseChat;
+
+  // Restore the persisted scenario for this workspace + project (+ requirement).
+  useEffect(() => {
+    const stored = readStoredDocsScenario(scenarioStorageKey);
+    setScenarioId(stored ?? DOCS_DEFAULT_SCENARIO_ID);
+  }, [scenarioStorageKey]);
+
+  // Keep the scenario bound to the open session so a thread never changes its
+  // scenario when the user switches elsewhere, and a freshly started session
+  // inherits the scenario it was started for.
+  useEffect(() => {
+    const sessionId = controller.activeSessionId;
+    if (!sessionId) return;
+    if (pendingSessionScenario) {
+      writeSessionDocsScenario(wsId, project.id, sessionId, pendingSessionScenario);
+      setScenarioId(pendingSessionScenario);
+      setPendingSessionScenario(null);
+      return;
+    }
+    const mapped = readSessionDocsScenario(wsId, project.id, sessionId);
+    if (mapped) setScenarioId(mapped);
+  }, [controller.activeSessionId, pendingSessionScenario, wsId, project.id]);
+
+  useEffect(() => {
+    if (!scenarioMenuOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (scenarioMenuRef.current && !scenarioMenuRef.current.contains(event.target as Node)) {
+        setScenarioMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setScenarioMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [scenarioMenuOpen]);
+
+  const openScenarioSwitch = (nextScenarioId: DocsScenarioId, starter?: string) => {
+    if (nextScenarioId === scenarioId) {
+      if (starter) controller.insertIntoDraft(starter);
+      return;
+    }
+    setPendingSwitch({
+      kind: "scenario",
+      scenarioId: nextScenarioId,
+      ...(starter ? { starter } : {}),
+    });
+    setSwitchMode("new");
+    setScenarioMenuOpen(false);
+  };
+
+  const openAgentSwitch = (agent: { id: string; name: string; description: string | null; runtimeStatus: string | null; available: boolean; reason: string | null }) => {
+    setPendingSwitch({ kind: "agent", agent });
+    setSwitchMode("new");
+  };
+
+  const cancelSwitch = () => {
+    setPendingSwitch(null);
+    setSwitchMode("new");
+  };
+
+  const confirmSwitch = () => {
+    const pending = pendingSwitch;
+    if (!pending) return;
+    if (pending.kind === "scenario") {
+      writeStoredDocsScenario(scenarioStorageKey, pending.scenarioId);
+      setScenarioId(pending.scenarioId);
+      if (switchMode === "new") {
+        setPendingSessionScenario(pending.scenarioId);
+        controller.handleNewChat();
+        setReferences([]);
+        setSourcePickerOpen(false);
+      } else if (controller.activeSessionId) {
+        writeSessionDocsScenario(
+          wsId,
+          project.id,
+          controller.activeSessionId,
+          pending.scenarioId,
+        );
+      }
+      if (pending.starter) controller.insertIntoDraft(pending.starter);
+    } else {
+      scenarioAgent.saveSelection({ id: pending.agent.id, name: pending.agent.name });
+      if (switchMode === "new") {
+        const target = controller.availableAgents.find((agent) => agent.id === pending.agent.id);
+        setPendingSessionScenario(scenarioId);
+        if (target) controller.handleStartNewChat(target);
+        else controller.handleNewChat();
+        setReferences([]);
+        setSourcePickerOpen(false);
+      } else {
+        // Sessions stay bound to their own agent; continuing keeps the current
+        // session open and switches the preference used by the next new chat.
+        controller.setSelectedAgentId(pending.agent.id);
+      }
+    }
+    setPendingSwitch(null);
+    setSwitchMode("new");
+  };
+
+  const switchNames = pendingSwitch
+    ? pendingSwitchNames(pendingSwitch, {
+        scenarioId,
+        agentName: scenarioAgent.choice.name,
+      })
+    : null;
 
   const toggleReference = (label: string) => {
     setReferences((current) =>
@@ -202,14 +357,36 @@ export function DocsChatShell({
       ) : null}
 
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <span
-          data-scenario-slot
-          data-scenario-current
-          className="inline-flex items-center gap-1.5 rounded-md border bg-muted/30 px-2 py-1 text-caption text-muted-foreground"
-        >
-          <span>{DOCS_COPY.shell.scenarioSlotLabel}</span>
-          <span className="font-medium text-foreground">{DOCS_COPY.shell.scenarioDefault}</span>
-        </span>
+        <div ref={scenarioMenuRef} className="relative flex min-w-0 items-center">
+          <button
+            type="button"
+            data-scenario-slot
+            data-scenario-current
+            data-scenario-trigger
+            aria-haspopup="menu"
+            aria-expanded={scenarioMenuOpen}
+            aria-label={SCENARIO_COPY.menuTrigger}
+            onClick={() => setScenarioMenuOpen((value) => !value)}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-md border bg-background px-2.5 py-1 text-caption text-muted-foreground",
+              focusRing(),
+            )}
+          >
+            <span>{SCENARIO_COPY.slotLabel}</span>
+            <span data-scenario-label className="font-medium text-foreground">
+              {scenario.label}
+            </span>
+          </button>
+          {scenarioMenuOpen ? (
+            <div className="absolute bottom-full left-0 z-50 mb-1">
+              <ScenarioMenu
+                currentId={scenarioId}
+                onPick={(picked) => openScenarioSwitch(picked.id)}
+                onClose={() => setScenarioMenuOpen(false)}
+              />
+            </div>
+          ) : null}
+        </div>
         <Button
           type="button"
           size="xs"
@@ -449,9 +626,36 @@ export function DocsChatShell({
           >
             {DOCS_COPY.shell.openSidebar}
           </Button>
-          <p data-shell-title className="min-w-0 flex-1 truncate text-body font-medium">
+          <p data-shell-title className="min-w-0 truncate text-body font-medium">
             {DOCS_COPY.shell.workbenchTitle}
           </p>
+          <div data-shell-agent className="min-w-0 shrink-0">
+            <AssistantPickerView
+              kind={`docs_scenario:${scenarioId}`}
+              compact
+              config={scenarioAgent.config}
+              selected={scenarioAgent.selected}
+              choice={scenarioAgent.choice}
+              loading={scenarioAgent.loading}
+              loadFailed={scenarioAgent.loadFailed}
+              onSelect={openAgentSwitch}
+              onUseMika={() => {
+                const mika = findMikaAgent(scenarioAgent.config);
+                scenarioAgent.saveSelection(
+                  mika && mika.available ? { id: mika.id, name: mika.name } : null,
+                );
+              }}
+              onRetry={scenarioAgent.refresh}
+            />
+          </div>
+          <span
+            data-scenario-header
+            title={scenario.artifact}
+            className="min-w-0 shrink truncate text-caption text-muted-foreground"
+          >
+            {SCENARIO_COPY.headerLabel(scenario.label)}
+          </span>
+          <span className="min-w-0 flex-1" />
           <Button
             type="button"
             size="xs"
@@ -489,6 +693,47 @@ export function DocsChatShell({
         </header>
 
         <ChatSurface
+          controller={controller}
+          emptyState={
+            <div
+              data-docs-empty-state
+              className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 py-8 text-center"
+            >
+              <h3 className="text-title-sm font-medium text-foreground">
+                {SCENARIO_COPY.emptyTitle(scenarioAgent.choice.name)}
+              </h3>
+              <p className="max-w-md text-body text-muted-foreground">
+                {SCENARIO_COPY.emptyHint}
+              </p>
+              <div
+                role="group"
+                aria-label={SCENARIO_COPY.starterGroupLabel}
+                className="grid w-full max-w-md gap-0.5"
+              >
+                {DOCS_SCENARIOS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-scenario-starter={item.id}
+                    aria-pressed={item.id === scenarioId}
+                    onClick={() => openScenarioSwitch(item.id, item.starter)}
+                    className={cn(
+                      "flex w-full min-w-0 items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-muted/50",
+                      focusRing(),
+                      item.id === scenarioId && "bg-muted/40",
+                    )}
+                  >
+                    <span className="grid min-w-0 gap-0.5">
+                      <span className="text-body text-foreground">{item.label}</span>
+                      <span className="text-caption text-muted-foreground">
+                        {item.description}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          }
           collapsed={collapsed}
           collapsedLabel={DOCS_COPY.shell.chatCollapsedNotice}
           collapsedExpandLabel={DOCS_COPY.shell.expandChatLabel}
@@ -546,6 +791,18 @@ export function DocsChatShell({
             <ArtifactBody content={artifactContent} />
           </aside>
         </>
+      ) : null}
+
+      {pendingSwitch && switchNames ? (
+        <ScenarioSwitchDialog
+          kind={pendingSwitch.kind}
+          fromName={switchNames.fromName}
+          toName={switchNames.toName}
+          mode={switchMode}
+          onModeChange={setSwitchMode}
+          onCancel={cancelSwitch}
+          onConfirm={confirmSwitch}
+        />
       ) : null}
     </div>
   );
