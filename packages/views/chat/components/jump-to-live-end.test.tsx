@@ -34,17 +34,20 @@ function Harness({
   pin,
   tailKey = "t1",
   tailIsReply = true,
+  paused = true,
 }: {
   metrics: Metrics;
   pin: (el: HTMLElement) => void;
   tailKey?: string;
   tailIsReply?: boolean;
+  paused?: boolean;
 }) {
   const [el, setEl] = useState<HTMLDivElement | null>(null);
   const { visible, hasNewReply, jump } = useJumpToLiveEnd(el, () => el && pin(el), {
     enabled: true,
     tailKey,
     tailIsReply,
+    paused,
   });
   return (
     <div
@@ -133,6 +136,35 @@ describe("useJumpToLiveEnd", () => {
 
     rerender(<Harness metrics={metrics} pin={toBottom} tailKey="u1" tailIsReply={false} />);
     expect(screen.getByRole("button", { name: "latest" })).toBeTruthy();
+  });
+
+  it("does not show while following, even more than a screen above the live end", () => {
+    render(<Harness metrics={{ scrollHeight: 3000, clientHeight: 500 }} pin={toBottom} paused={false} />);
+    const scroller = screen.getByTestId("scroller");
+    scrollTo(scroller, 1000);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("shows once the follow pauses and the reader is more than a screen away", () => {
+    const metrics = { scrollHeight: 3000, clientHeight: 500 };
+    const { rerender } = render(<Harness metrics={metrics} pin={toBottom} paused={false} />);
+    const scroller = screen.getByTestId("scroller");
+    scrollTo(scroller, 1000);
+    expect(screen.queryByRole("button")).toBeNull();
+
+    rerender(<Harness metrics={metrics} pin={toBottom} paused />);
+    expect(screen.getByRole("button", { name: "latest" })).toBeTruthy();
+  });
+
+  it("hides at once when the follow resumes", () => {
+    const metrics = { scrollHeight: 3000, clientHeight: 500 };
+    const { rerender } = render(<Harness metrics={metrics} pin={toBottom} paused />);
+    const scroller = screen.getByTestId("scroller");
+    scrollTo(scroller, 1000);
+    expect(screen.getByRole("button", { name: "latest" })).toBeTruthy();
+
+    rerender(<Harness metrics={metrics} pin={toBottom} paused={false} />);
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("re-aims until the list holds at the live end", () => {

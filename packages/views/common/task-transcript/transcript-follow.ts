@@ -61,6 +61,14 @@ export interface LiveEndFollow {
   /** New list instance (task/sort/filter change): back to following. */
   reset(): void;
   isFollowing(): boolean;
+  /**
+   * Back to following without a list instance change. The chat list calls
+   * this when the reader sends a new message: besides scrolling back to the
+   * edge and `reset()`, this is the only way a released follow re-engages.
+   */
+  resume(): void;
+  /** Following is released while the surface is live. False when inactive. */
+  isPaused(): boolean;
   /** Explicit navigation away from the live end (e.g. segment click). */
   disengage(): void;
   /**
@@ -160,6 +168,14 @@ export function createLiveEndFollow(now: () => number = () => Date.now()): LiveE
       lastMotionAt = -MOTION_SETTLE_WINDOW_MS;
     },
     isFollowing: () => active && following,
+    resume() {
+      if (!active) return;
+      resumeFollowing();
+      // Re-engaging happens at (or on the way back to) the edge; measure the
+      // next scroll from there, not from where the reader had left off.
+      lastDistance = 0;
+    },
+    isPaused: () => active && !following,
     disengage() {
       if (active) following = false;
     },

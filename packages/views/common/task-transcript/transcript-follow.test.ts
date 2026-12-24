@@ -408,6 +408,48 @@ describe("createLiveEndFollow", () => {
     expect(follow.onScroll(50)).toBe(true); // mouseHeld cleared by reset
   });
 
+  it("resume clears the accumulated displacement and re-engages follow", () => {
+    const { follow, tick } = makeFollow();
+    follow.input(FOLLOW_EDGE_THRESHOLD + 1);
+    follow.onScroll(FOLLOW_EDGE_THRESHOLD + 1);
+    expect(follow.isPaused()).toBe(true);
+
+    follow.resume();
+    expect(follow.isFollowing()).toBe(true);
+    expect(follow.isPaused()).toBe(false);
+    // Cleared: a small nudge stays inside the threshold again.
+    tick(1000);
+    follow.input(60);
+    follow.onScroll(FOLLOW_EDGE_THRESHOLD + 61);
+    expect(follow.isFollowing()).toBe(true);
+    expect(follow.isPaused()).toBe(false);
+  });
+
+  it("resume is inert while the surface is inactive", () => {
+    const { follow } = makeFollow();
+    follow.disengage();
+    follow.setActive(false);
+    follow.resume();
+    expect(follow.isFollowing()).toBe(false);
+    expect(follow.isPaused()).toBe(false);
+    follow.setActive(true);
+    expect(follow.isFollowing()).toBe(false);
+    expect(follow.isPaused()).toBe(true);
+  });
+
+  it("isPaused is true only for a live surface whose follow is released", () => {
+    const { follow } = makeFollow();
+    expect(follow.isPaused()).toBe(false);
+    follow.disengage();
+    expect(follow.isPaused()).toBe(true);
+    follow.setActive(false);
+    expect(follow.isPaused()).toBe(false);
+    follow.setActive(true);
+    expect(follow.isPaused()).toBe(true);
+    follow.reset();
+    expect(follow.isPaused()).toBe(false);
+  });
+
   it("is fully inert when inactive (chronological or completed task)", () => {
     const { follow, tick } = makeFollow();
     follow.setActive(false);
