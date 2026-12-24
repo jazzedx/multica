@@ -11,6 +11,7 @@ import { workspaceWakeupSummariesOptions } from "@multica/core/issues/wakeups";
 import type { AgentTask, Issue, IssueUnread, IssueWakeupSummaryRow } from "@multica/core/types";
 import { renderWithI18n } from "../../test/i18n";
 import { IssueContextMenuProvider } from "../../issues/actions";
+import { panelRowStateClass } from "../panel-nav";
 import { SidebarIssueList, TreeRow } from "./sidebar-tree";
 
 vi.mock("../../issues/actions/issue-actions-menu-items", () => ({
@@ -373,5 +374,38 @@ describe("SidebarIssueList project pin", () => {
     expect(badge.closest("a")).toBeNull();
     expect(badge.parentElement).toContainElement(screen.getByRole("link", { name: "Issue 2" }));
     expect(screen.getAllByRole("img", { name: "Pinned in project" })).toHaveLength(1);
+  });
+});
+
+describe("TreeRow active label emphasis", () => {
+  const labelSpan = (label: string) => screen.getByRole("link", { name: label }).querySelector("span.truncate")!;
+
+  it("keeps the label at normal weight while active unless the row opts in", () => {
+    renderWithI18n(<TreeRow href="/acme/projects/p1" label="Desktop" icon={<span />} active />);
+    expect(labelSpan("Desktop")).not.toHaveClass("font-medium");
+    expect(screen.getByRole("link", { name: "Desktop" }).parentElement).not.toHaveClass("font-medium");
+  });
+
+  it("bolds only the label while active when the row opts in", () => {
+    renderWithI18n(
+      <TreeRow href="/acme/projects/p1" label="Desktop" icon={<span data-testid="row-icon" />} active emphasizeActiveLabel />,
+    );
+    expect(labelSpan("Desktop")).toHaveClass("font-medium");
+    const row = screen.getByRole("link", { name: "Desktop" }).parentElement!;
+    expect(row).not.toHaveClass("font-medium");
+    expect(screen.getByTestId("row-icon").parentElement).not.toHaveClass("font-medium");
+  });
+
+  it("does not bold the label of an opted-in row that is not active", () => {
+    renderWithI18n(
+      <TreeRow href="/acme/projects/p1" label="Desktop" icon={<span />} active={false} emphasizeActiveLabel />,
+    );
+    expect(labelSpan("Desktop")).not.toHaveClass("font-medium");
+  });
+
+  it("leaves the shared selected-row style free of any font weight", () => {
+    for (const className of [panelRowStateClass(true), panelRowStateClass(false)]) {
+      expect(className).not.toMatch(/font-(thin|light|normal|medium|semibold|bold|extrabold|black)/);
+    }
   });
 });

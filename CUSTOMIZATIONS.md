@@ -1590,3 +1590,12 @@ Seams in upstream files:
 | `server/internal/handler/workspace.go`、`workspace_delete_manifest_test.go` | 工作区删除图调用 `deleteWelinkNotifyWorkspaceData` 清掉 `welink_notify_policy`；删除清单登记 4 张 WeLink 表（策略随工作区删除，其余 3 张实例级/用户级保留） | Low. 删除图一行调用 + 清单登记；新工作区级表必须同时登记两处。 |
 | `packages/views/feature-map/registry.ts`、`registry.test.ts`、`packages/views/locales/*/feature-map.json` | 功能地图登记 `settings_welink_notify` 设置项与 9 个 locale 的用途/关键词文案 | Low. 仅新增一条注册项与文案。 |
 | `packages/views/settings/components/settings-page.test.tsx` | 集成区页签清单补上「WeLink notifications」一条 | Low. 既有用例的期望列表随新页签更新一行。 |
+
+## 工作区侧边栏选中项目名称加重（VTX-344）
+
+侧边栏里项目被选中打开后，只给该项目的名称文字用中等字重；「全部任务」「我的工作」等视图行、无项目行、项目文件夹与任务子行保持原字重。共用的选中态样式 `panelRowStateClass` 不改，只在共用行组件上加一个默认关闭的开关，由项目行打开。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/views/layout/panels/sidebar-tree.tsx` | `TreeRow` 新增可选属性 `emphasizeActiveLabel`（默认关闭）：选中且打开时只给名称文字加 `font-medium` | Low. 默认不生效，视图行等其它调用方不受影响；合并上游时保留该可选属性与名称文字上的一处条件类名即可。 |
+| `packages/views/layout/panels/work-tree.tsx` | `ProjectTreeItem` 的 `TreeRow` 打开 `emphasizeActiveLabel` | Low. 仅项目行传参，一行接缝。 |
