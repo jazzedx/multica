@@ -149,42 +149,130 @@ func TestRepositoryActivityRelay(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
+	invCh := make(chan wire.Invoke, 16)
+	go func() {
+		for {
+			var inv wire.Invoke
+			if err := control.ReadJSON(&inv); err != nil {
+				close(invCh)
+				return
+			}
+			invCh <- inv
+		}
+	}()
 	type reply struct {
 		path, body string
 		code       int
 	}
-	exchange := func(endpoint, member, mode, login, secret string, replies ...reply) *httptest.ResponseRecorder {
+	serveAPI := func(inv wire.Invoke, mode, login, secret string, api func(string) (int, string)) {
+		t.Helper()
+		c := dial("/call/" + inv.ID)
+		defer c.Close()
+		c.SetReadDeadline(time.Now().Add(3 * time.Second))
+		var meta wire.Request
+		if c.ReadJSON(&meta) != nil || meta.Operation != "api" || meta.Kind != "gitlab" || meta.Repository != "" || meta.ActivityPath != "" || meta.ContentLength <= 0 || meta.Auth.Mode != mode || meta.Auth.Username != login || meta.Auth.Secret != secret {
+			t.Fatal("unexpected project lookup request")
+		}
+		var payload strings.Builder
+		for {
+			typ, p, err := c.ReadMessage()
+			if err != nil {
+				t.Fatal("failed to read project lookup body")
+			}
+			if typ == websocket.TextMessage {
+				break
+			}
+			payload.Write(p)
+		}
+		status, body := 200, "[]"
+		if api != nil {
+			status, body = api(payload.String())
+		}
+		envelope, err := json.Marshal(map[string]any{"status": status, "body": json.RawMessage(body)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.WriteJSON(wire.Response{Type: "response", Status: 200, ContentType: "application/json"}) != nil || c.WriteMessage(websocket.BinaryMessage, envelope) != nil || c.WriteJSON(wire.End{Type: "end"}) != nil {
+			t.Fatal("failed to write project lookup reply")
+		}
+	}
+	exchangeWith := func(endpoint, member, mode, login, secret string, api func(string) (int, string), replies ...reply) *httptest.ResponseRecorder {
 		t.Helper()
 		done := make(chan *httptest.ResponseRecorder, 1)
 		go func() { done <- call("https", endpoint, member, "") }()
-		for _, expected := range replies {
-			var inv wire.Invoke
-			control.SetReadDeadline(time.Now().Add(3 * time.Second))
-			if err := control.ReadJSON(&inv); err != nil || inv.ResourceID != conn || inv.Kind != "gitlab" || inv.Operation != "repository_activity" {
-				t.Fatalf("missing scoped activity invocation: %v", err)
-			}
-			c := dial("/call/" + inv.ID)
-			defer c.Close()
-			c.SetReadDeadline(time.Now().Add(3 * time.Second))
-			var meta wire.Request
-			var end wire.End
-			if c.ReadJSON(&meta) != nil || c.ReadJSON(&end) != nil || end.Type != "end" || meta.Target != target || meta.Repository != project || meta.ResourceID != conn || meta.Operation != inv.Operation || meta.ContentLength != 0 || meta.Auth.Mode != mode || meta.Auth.Username != login || meta.Auth.Secret != secret {
-				t.Fatal("unexpected relay binding or credential")
-			}
-			u, err := url.ParseRequestURI(meta.ActivityPath)
-			if err != nil || u.Path != expected.path || u.RawQuery == "" {
-				t.Fatal("unexpected project-relative activity request")
-			}
-			if c.WriteJSON(wire.Response{Type: "response", Status: expected.code, ContentType: "application/json"}) != nil || c.WriteMessage(websocket.BinaryMessage, []byte(expected.body)) != nil || c.WriteJSON(wire.End{Type: "end"}) != nil {
-				t.Fatal("failed to write relay reply")
+		pending := replies
+		timeout := time.After(5 * time.Second)
+		for {
+			select {
+			case w := <-done:
+				if len(pending) != 0 {
+					t.Fatalf("activity request finished with %d expected replies unused", len(pending))
+				}
+				return w
+			case inv, ok := <-invCh:
+				if !ok {
+					t.Fatal("station control closed")
+				}
+				if inv.ResourceID != conn || inv.Kind != "gitlab" {
+					t.Fatalf("missing scoped activity invocation")
+				}
+				if inv.Operation == "api" {
+					serveAPI(inv, mode, login, secret, api)
+					continue
+				}
+				if inv.Operation != "repository_activity" || len(pending) == 0 {
+					t.Fatalf("unexpected relay operation %q", inv.Operation)
+				}
+				expected := pending[0]
+				pending = pending[1:]
+				c := dial("/call/" + inv.ID)
+				c.SetReadDeadline(time.Now().Add(3 * time.Second))
+				var meta wire.Request
+				var end wire.End
+				if c.ReadJSON(&meta) != nil || c.ReadJSON(&end) != nil || end.Type != "end" || meta.Target != target || meta.Repository != project || meta.ResourceID != conn || meta.Operation != inv.Operation || meta.ContentLength != 0 || meta.Auth.Mode != mode || meta.Auth.Username != login || meta.Auth.Secret != secret {
+					t.Fatal("unexpected relay binding or credential")
+				}
+				u, err := url.ParseRequestURI(meta.ActivityPath)
+				if err != nil || u.Path != expected.path || u.RawQuery == "" {
+					t.Fatal("unexpected project-relative activity request")
+				}
+				if c.WriteJSON(wire.Response{Type: "response", Status: expected.code, ContentType: "application/json"}) != nil || c.WriteMessage(websocket.BinaryMessage, []byte(expected.body)) != nil || c.WriteJSON(wire.End{Type: "end"}) != nil {
+					t.Fatal("failed to write relay reply")
+				}
+				c.Close()
+			case <-timeout:
+				t.Fatal("activity request did not finish")
 			}
 		}
-		select {
-		case w := <-done:
-			return w
-		case <-time.After(3 * time.Second):
-			t.Fatal("activity request did not finish")
-			return nil
+	}
+	exchange := func(endpoint, member, mode, login, secret string, replies ...reply) *httptest.ResponseRecorder {
+		return exchangeWith(endpoint, member, mode, login, secret, nil, replies...)
+	}
+	exchangeAPI := func(endpoint, member, mode, login, secret string, n int, api func(string) (int, string)) *httptest.ResponseRecorder {
+		t.Helper()
+		done := make(chan *httptest.ResponseRecorder, 1)
+		go func() { done <- call("https", endpoint, member, "") }()
+		served := 0
+		timeout := time.After(5 * time.Second)
+		for {
+			select {
+			case w := <-done:
+				if served != n {
+					t.Fatalf("cached project served %d API calls, want %d", served, n)
+				}
+				return w
+			case inv, ok := <-invCh:
+				if !ok {
+					t.Fatal("station control closed")
+				}
+				if inv.ResourceID != conn || inv.Kind != "gitlab" || inv.Operation != "api" {
+					t.Fatalf("expected a cached project API invocation, got %q", inv.Operation)
+				}
+				serveAPI(inv, mode, login, secret, api)
+				served++
+			case <-timeout:
+				t.Fatal("activity request did not finish")
+			}
 		}
 	}
 	commits := "/repository/commits"
@@ -212,6 +300,47 @@ func TestRepositoryActivityRelay(t *testing.T) {
 		t.Fatal("missing file ID")
 	}
 	check(exchange(detail+"/files/"+files.Files[0].ID, peer, "fixed", "oauth2", fixed, commit, diff), 200, "+line")
+
+	// A project path answered 404 (a proxy or GitLab refusing the encoded
+	// slash) is retried by numeric project id through the API operation; the
+	// resolved id is then reused without another path attempt.
+	const numericID = 4242
+	commitRow := fmt.Sprintf(`[{"id":%q,"message":"numeric-commit","committed_date":"2026-12-24T12:00:00Z","author_name":"reader","stats":{"additions":1,"deletions":0}}]`, sha)
+	numericCalls := 0
+	numericAPI := func(payload string) (int, string) {
+		numericCalls++
+		var req struct{ Method, Path string }
+		if json.Unmarshal([]byte(payload), &req) != nil || req.Method != "GET" {
+			t.Fatal("invalid project API request")
+		}
+		if strings.Contains(req.Path, "%2F") || strings.Contains(req.Path, "%2f") {
+			t.Fatalf("project API path kept an encoded slash: %q", req.Path)
+		}
+		switch {
+		case strings.HasPrefix(req.Path, "projects?") && strings.Contains(req.Path, "search=repo"):
+			return 200, fmt.Sprintf(`[{"id":%d,"path_with_namespace":%q}]`, numericID, project)
+		case strings.HasPrefix(req.Path, fmt.Sprintf("projects/%d/repository/commits?", numericID)):
+			return 200, commitRow
+		case strings.HasPrefix(req.Path, fmt.Sprintf("projects/%d/merge_requests?", numericID)):
+			return 200, `[]`
+		default:
+			t.Fatalf("unexpected project API path %q", req.Path)
+			return 0, ""
+		}
+	}
+	w = exchangeWith(path, peer, "fixed", "oauth2", fixed, numericAPI, reply{commits, personal, 404})
+	check(w, 200, "numeric-commit")
+	if numericCalls != 3 {
+		t.Fatalf("numeric fallback made %d API calls", numericCalls)
+	}
+	numericCalls = 0
+	// The second load reuses the cached project id: only the numeric commits
+	// and merge listings go out, never the path form again.
+	check(exchangeAPI(path, peer, "fixed", "oauth2", fixed, 2, numericAPI), 200, "numeric-commit")
+	if numericCalls != 2 {
+		t.Fatalf("cached project made %d API calls", numericCalls)
+	}
+
 	dbfx.Exec(t, `UPDATE workspace_relay SET last_seen_at=now()-interval '3 minutes' WHERE id=$1`, station)
 	check(call("https", path, peer, ""), 503, "offline")
 }

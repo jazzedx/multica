@@ -254,7 +254,10 @@ type RuntimeRecoveryNotifier interface {
 }
 
 type Handler struct {
-	relayMonitor       *relayMonitor
+	relayMonitor *relayMonitor
+	// gitlabProjectIDs caches numeric GitLab project ids resolved through a
+	// relay station for repository activity reads.
+	gitlabProjectIDs   *gitlabProjectIDCache
 	RelaySessions      *relay.Sessions
 	RelayUpgradeStatus func(wire.RuntimeReport) (status, target string)
 	// RelayUpgradeArchive returns the server's CLI archive for a platform.
@@ -623,6 +626,7 @@ func New(queries *db.Queries, txStarter txStarter, hub *realtime.Hub, bus *event
 	taskSvc.QuickActions = llmClient
 	h := &Handler{
 		relayMonitor:                 &relayMonitor{},
+		gitlabProjectIDs:             &gitlabProjectIDCache{},
 		feedbackHub:                  &feedbackHubCache{},
 		companyAdmin:                 &companyAdminWorkspaceCache{},
 		Queries:                      queries,

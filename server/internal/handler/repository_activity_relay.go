@@ -1,11 +1,20 @@
 package handler
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"mime"
 	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
 
+	"github.com/multica-ai/multica/server/internal/pullrequest"
 	"github.com/multica-ai/multica/server/internal/relay"
 	"github.com/multica-ai/multica/server/internal/repoactivity"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -18,6 +27,72 @@ var (
 	errActivityRelayDenied    = errors.New("GitLab relay rejected repository activity; check access and update the relay client")
 	errActivityRelayOperation = errors.New("GitLab relay could not process repository activity; update the relay client")
 )
+
+// gitlabProjectIDTTL bounds how long a resolved project id is reused. A project
+// renamed or moved takes effect within this window.
+const gitlabProjectIDTTL = 30 * time.Minute
+
+// maxActivityAPIEnvelope bounds the relay's API envelope: the upstream JSON
+// body (at most 4 MiB) plus its pagination headers and status fields.
+const maxActivityAPIEnvelope = 4<<20 + 64<<10
+
+// gitlabProjectIDCacheEntry remembers one project's numeric id. The cache key
+// already includes the credential fingerprint, so a token change resolves
+// afresh.
+type gitlabProjectIDCacheEntry struct {
+	id        int
+	expiresAt time.Time
+}
+
+// gitlabProjectIDCache remembers numeric GitLab project ids resolved through a
+// relay station. GitLab's project-scoped API normally addresses a project by
+// its URL-encoded path (group%2Fproject), but a reverse proxy or older GitLab
+// in front of the instance may answer an encoded slash with 404. The numeric
+// id reaches the same endpoints without one.
+type gitlabProjectIDCache struct {
+	mu      sync.Mutex
+	entries map[string]gitlabProjectIDCacheEntry
+}
+
+func (c *gitlabProjectIDCache) get(key string, now time.Time) (int, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry, ok := c.entries[key]
+	if !ok {
+		return 0, false
+	}
+	if !now.Before(entry.expiresAt) {
+		delete(c.entries, key)
+		return 0, false
+	}
+	return entry.id, true
+}
+
+func (c *gitlabProjectIDCache) put(key string, id int, now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil {
+		c.entries = map[string]gitlabProjectIDCacheEntry{}
+	}
+	c.entries[key] = gitlabProjectIDCacheEntry{id: id, expiresAt: now.Add(gitlabProjectIDTTL)}
+}
+
+// gitlabProjectIDCacheInit guards lazy initialization for Handler literals
+// built by tests without the constructor.
+var gitlabProjectIDCacheInit sync.Mutex
+
+func (h *Handler) gitlabProjectIDCache() *gitlabProjectIDCache {
+	gitlabProjectIDCacheInit.Lock()
+	defer gitlabProjectIDCacheInit.Unlock()
+	if h.gitlabProjectIDs == nil {
+		h.gitlabProjectIDs = &gitlabProjectIDCache{}
+	}
+	return h.gitlabProjectIDs
+}
+
+func gitlabProjectIDCacheKey(conn db.VcsConnection, source repositorySource, auth relay.Auth) string {
+	return repoactivity.Key(conn.ID.String() + "\x00" + strings.ToLower(source.Name) + "\x00" + auth.Mode + "\x00" + auth.Secret)
+}
 
 func (h *Handler) activityRelayAccess(r *http.Request, member db.Member, source repositorySource, personalConfigured func() bool) error {
 	conn := source.relayConnection
@@ -68,28 +143,188 @@ func (h *Handler) activityRelayClient(ctx context.Context, source repositorySour
 		}
 		auth = memberAuth
 	}
+	call := gitRelayCall{user: source.relayMember, readOnly: true, boardToken: source.boardToken != ""}
 	c.ReadProject = func(ctx context.Context, path string) (*http.Response, error) {
-		req := relay.Request{Operation: "repository_activity", Repository: source.Name, ActivityPath: path, Auth: auth}
-		res, err := h.dispatchGitRelay(ctx, *conn, req, gitRelayCall{user: source.relayMember, readOnly: true, boardToken: source.boardToken != ""})
-		if err != nil {
-			switch {
-			case errors.Is(err, errGitRelayGrantChanged):
-				return nil, repoactivity.ErrDenied
-			case errors.Is(err, context.DeadlineExceeded), errors.Is(ctx.Err(), context.DeadlineExceeded):
-				return nil, errActivityRelayTimeout
-			case errors.Is(err, relay.ErrOffline):
-				return nil, errActivityRelayOffline
-			default:
-				return nil, repoactivity.ErrProvider
-			}
+		// A project id resolved earlier addresses the project without an
+		// encoded slash in the URL.
+		if id, ok := h.gitlabProjectID(*conn, source, auth); ok {
+			return h.gitlabRelayActivity(ctx, *conn, auth, call, id, path)
 		}
-		if err := activityRelayResponseError(res); err != nil {
-			res.Body.Close()
-			return nil, err
+		res, err := h.gitlabRelayActivityPath(ctx, *conn, source, auth, call, path)
+		if err != nil || res.StatusCode != http.StatusNotFound {
+			return res, err
 		}
-		return res, nil
+		// The project path request answered 404. GitLab also hides a missing
+		// project this way, so resolve the numeric id once and retry; a wrong
+		// or stale path keeps its original 404 when no project matches.
+		header := res.Header.Clone()
+		res.Body.Close()
+		id, ok := h.resolveGitlabRelayProjectID(ctx, *conn, source, auth, call)
+		if !ok {
+			return &http.Response{StatusCode: http.StatusNotFound, Header: header, Body: http.NoBody}, nil
+		}
+		return h.gitlabRelayActivity(ctx, *conn, auth, call, id, path)
 	}
 	return c, nil
+}
+
+func (h *Handler) gitlabProjectID(conn db.VcsConnection, source repositorySource, auth relay.Auth) (int, bool) {
+	return h.gitlabProjectIDCache().get(gitlabProjectIDCacheKey(conn, source, auth), time.Now())
+}
+
+// gitlabRelayActivityPath is the project-path form of the activity request.
+// Stations validate and paginate this operation themselves.
+func (h *Handler) gitlabRelayActivityPath(ctx context.Context, conn db.VcsConnection, source repositorySource, auth relay.Auth, call gitRelayCall, path string) (*http.Response, error) {
+	req := relay.Request{Operation: "repository_activity", Repository: source.Name, ActivityPath: path, Auth: auth}
+	res, err := h.dispatchGitRelay(ctx, conn, req, call)
+	if err != nil {
+		return nil, activityRelayDispatchError(ctx, err)
+	}
+	if err := activityRelayResponseError(res); err != nil {
+		res.Body.Close()
+		return nil, err
+	}
+	return res, nil
+}
+
+func activityRelayDispatchError(ctx context.Context, err error) error {
+	switch {
+	case errors.Is(err, errGitRelayGrantChanged):
+		return repoactivity.ErrDenied
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return errActivityRelayTimeout
+	case errors.Is(err, relay.ErrOffline):
+		return errActivityRelayOffline
+	default:
+		return repoactivity.ErrProvider
+	}
+}
+
+// gitlabRelayActivity reads one project-relative activity path by the project's
+// numeric id, which needs no URL-encoded slash.
+func (h *Handler) gitlabRelayActivity(ctx context.Context, conn db.VcsConnection, auth relay.Auth, call gitRelayCall, id int, path string) (*http.Response, error) {
+	result, err := h.gitlabRelayAPI(ctx, conn, auth, call, pullrequest.APIRequest{Method: http.MethodGet, Path: gitlabActivityAPIPath(id, path)})
+	if err != nil {
+		return nil, err
+	}
+	return activityAPIResponse(result), nil
+}
+
+// gitlabActivityAPIPath turns a project-relative activity path (as built by
+// repoactivity) into the /api/v4-relative path for a numeric project id.
+func gitlabActivityAPIPath(id int, activityPath string) string {
+	return "projects/" + strconv.Itoa(id) + "/" + strings.TrimPrefix(activityPath, "/")
+}
+
+// activityAPIResponse turns the relay's API envelope back into the response
+// shape repoactivity reads, keeping pagination headers and the upstream status.
+func activityAPIResponse(result pullrequest.APIResult) *http.Response {
+	header := make(http.Header, len(result.Headers)+1)
+	for name, value := range result.Headers {
+		header.Set(name, value)
+	}
+	header.Set("Content-Type", "application/json")
+	body := []byte(result.Body)
+	return &http.Response{StatusCode: result.Status, Header: header, Body: io.NopCloser(bytes.NewReader(body)), ContentLength: int64(len(body))}
+}
+
+// resolveGitlabRelayProjectID finds the numeric id of source.Name through the
+// GitLab projects list, whose path carries no encoded slash. It remembers the
+// answer for this connection, repository and credential.
+func (h *Handler) resolveGitlabRelayProjectID(ctx context.Context, conn db.VcsConnection, source repositorySource, auth relay.Auth, call gitRelayCall) (int, bool) {
+	cache := h.gitlabProjectIDCache()
+	key := gitlabProjectIDCacheKey(conn, source, auth)
+	if id, ok := cache.get(key, time.Now()); ok {
+		return id, true
+	}
+	search := source.Name
+	if i := strings.LastIndex(search, "/"); i >= 0 {
+		search = search[i+1:]
+	}
+	for page := 1; page <= 5; page++ {
+		q := url.Values{"simple": {"true"}, "per_page": {"100"}, "search": {search}}
+		if page > 1 {
+			q.Set("page", strconv.Itoa(page))
+		}
+		result, err := h.gitlabRelayAPI(ctx, conn, auth, call, pullrequest.APIRequest{Method: http.MethodGet, Path: "projects?" + q.Encode()})
+		if err != nil || result.Status != http.StatusOK {
+			return 0, false
+		}
+		id, found, rows := gitlabProjectIDFromList(result.Body, source.Name)
+		if found {
+			cache.put(key, id, time.Now())
+			return id, true
+		}
+		if rows < 100 {
+			break
+		}
+	}
+	return 0, false
+}
+
+func gitlabProjectIDFromList(data []byte, name string) (int, bool, int) {
+	var rows []struct {
+		ID                int    `json:"id"`
+		PathWithNamespace string `json:"path_with_namespace"`
+	}
+	if json.Unmarshal(data, &rows) != nil {
+		return 0, false, 0
+	}
+	folded := 0
+	for _, row := range rows {
+		if row.ID <= 0 {
+			continue
+		}
+		if row.PathWithNamespace == name {
+			return row.ID, true, len(rows)
+		}
+		if folded == 0 && strings.EqualFold(row.PathWithNamespace, name) {
+			folded = row.ID
+		}
+	}
+	if folded > 0 {
+		return folded, true, len(rows)
+	}
+	return 0, false, len(rows)
+}
+
+// gitlabRelayAPI performs one GitLab REST call through a relay station's "api"
+// operation. The station answers with a pullrequest.APIResult envelope carrying
+// the upstream status, body and pagination headers.
+func (h *Handler) gitlabRelayAPI(ctx context.Context, conn db.VcsConnection, auth relay.Auth, call gitRelayCall, in pullrequest.APIRequest) (pullrequest.APIResult, error) {
+	payload, err := json.Marshal(in)
+	if err != nil || len(payload) > pullrequest.MaxAPIRequestBytes {
+		return pullrequest.APIResult{}, repoactivity.ErrProvider
+	}
+	call.payload = payload
+	call.readOnly = in.Method == http.MethodGet
+	req := relay.Request{Operation: "api", ContentLength: int64(len(payload)), Auth: auth}
+	res, err := h.dispatchGitRelay(ctx, conn, req, call)
+	if err != nil {
+		return pullrequest.APIResult{}, activityRelayDispatchError(ctx, err)
+	}
+	defer res.Body.Close()
+	if err := activityRelayResponseError(res); err != nil {
+		return pullrequest.APIResult{}, err
+	}
+	switch res.StatusCode {
+	case http.StatusOK:
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return pullrequest.APIResult{}, repoactivity.ErrDenied
+	case http.StatusTooManyRequests:
+		return pullrequest.APIResult{}, repoactivity.ErrRate
+	default:
+		return pullrequest.APIResult{}, repoactivity.ErrProvider
+	}
+	data, err := io.ReadAll(io.LimitReader(res.Body, maxActivityAPIEnvelope+1))
+	if err != nil || len(data) > maxActivityAPIEnvelope {
+		return pullrequest.APIResult{}, repoactivity.ErrProvider
+	}
+	var out pullrequest.APIResult
+	if json.Unmarshal(data, &out) != nil || out.Status < 100 || out.Status > 599 {
+		return pullrequest.APIResult{}, repoactivity.ErrProvider
+	}
+	return out, nil
 }
 
 func activityRelayResponseError(res *http.Response) error {
