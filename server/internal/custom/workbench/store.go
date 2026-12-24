@@ -40,6 +40,11 @@ type Store interface {
 	ListSquads(ctx context.Context, workspaceID pgtype.UUID) ([]db.Squad, error)
 	ListSquadMemberPreviewRows(ctx context.Context, workspaceID pgtype.UUID) ([]db.ListSquadMemberPreviewRowsRow, error)
 	ListMembersWithUser(ctx context.Context, workspaceID pgtype.UUID) ([]db.ListMembersWithUserRow, error)
+	// Chat session writes for turns linked to a shared chat session.
+	GetChatSessionInWorkspace(ctx context.Context, arg db.GetChatSessionInWorkspaceParams) (db.ChatSession, error)
+	CreateChatMessage(ctx context.Context, arg db.CreateChatMessageParams) (db.ChatMessage, error)
+	GetChatMessageByTaskAssistant(ctx context.Context, taskID pgtype.UUID) (db.ChatMessage, error)
+	TouchChatSession(ctx context.Context, id pgtype.UUID) error
 }
 
 var _ Store = (*db.Queries)(nil)

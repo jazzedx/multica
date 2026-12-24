@@ -101,14 +101,14 @@ type AgentRunner interface {
 // TaskContext is the JSON stored on an assistant task's context column. The
 // daemon reads Prompt as the full turn prompt when it claims the task.
 type TaskContext struct {
-	Type          string       `json:"type"`
-	WorkspaceID   string       `json:"workspace_id"`
-	RequesterID   string       `json:"requester_user_id"`
-	Step          string       `json:"step"`
-	ResponseMode  string       `json:"response_mode"`
-	Intent        string       `json:"intent,omitempty"`
-	IssueID       string       `json:"issue_id,omitempty"`
-	ProjectID     string       `json:"project_id,omitempty"`
+	Type         string `json:"type"`
+	WorkspaceID  string `json:"workspace_id"`
+	RequesterID  string `json:"requester_user_id"`
+	Step         string `json:"step"`
+	ResponseMode string `json:"response_mode"`
+	Intent       string `json:"intent,omitempty"`
+	IssueID      string `json:"issue_id,omitempty"`
+	ProjectID    string `json:"project_id,omitempty"`
 	// AttachProjectResources asks the daemon claim to resolve the project's
 	// Git repository / local directory resources and expose them to the run.
 	AttachProjectResources bool         `json:"attach_project_resources,omitempty"`
@@ -123,6 +123,9 @@ type TaskContext struct {
 	Prompt                 string       `json:"prompt"`
 	Chain                  []ChainEntry `json:"chain,omitempty"`
 	Deadline               string       `json:"deadline,omitempty"`
+	// ChatSessionID links this assistant turn to one shared chat session; the
+	// terminal reply is appended to that session.
+	ChatSessionID string `json:"chat_session_id,omitempty"`
 }
 
 // ChainEntry is one ordered result slot of a workbench request. TaskID names

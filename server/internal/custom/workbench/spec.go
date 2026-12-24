@@ -197,9 +197,11 @@ func (e Endpoint) replySpecDraft(
 		return
 	}
 	e.submitPrepared(w, r, actor, agents, submission{
-		Mode:   ModeSpecDraft,
-		Intent: IntentSpecDraft,
-		Plans:  []stepPlan{plan},
+		Mode:          ModeSpecDraft,
+		Intent:        IntentSpecDraft,
+		Plans:         []stepPlan{plan},
+		ChatSessionID: request.ChatSessionID,
+		ChatMessage:   request.chatText,
 	})
 }
 

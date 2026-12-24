@@ -3566,6 +3566,7 @@ func (s *TaskService) CancelTaskWithResult(ctx context.Context, taskID pgtype.UU
 	if !opts.QueuedOnly {
 		cancelledChatMessage = s.finalizeCancelledChatMessage(ctx, task, opts)
 	}
+	s.recordWorkbenchChatTurn(ctx, task)
 
 	// Reconcile agent status
 	s.ReconcileAgentStatus(ctx, task.AgentID)
@@ -5399,6 +5400,45 @@ func startsWithAbsolutePath(s string) bool {
 // causing the new task to resume against a stale (or NULL) session.
 // durableWorkDir is terminal delivery metadata, not a resume pointer: it is
 // populated only after the daemon confirms a disposable worktree is gone.
+// recordWorkbenchChatTurn writes the terminal assistant turn of a workbench
+// assistant task into its linked shared chat session. It runs on the task's
+// own terminal transition so the transcript turn is recorded regardless of
+// whether a client is still polling.
+func (s *TaskService) recordWorkbenchChatTurn(ctx context.Context, task db.AgentTaskQueue) {
+	wb, ok := workbench.ParseTaskContext(task.Context)
+	if !ok || wb.ChatSessionID == "" {
+		return
+	}
+	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	workbench.RecordTaskChatTurn(writeCtx, s.Queries, func(ctx context.Context, taskID string) (workbench.TaskState, error) {
+		id, err := util.ParseUUID(taskID)
+		if err != nil {
+			return workbench.TaskState{}, workbench.ErrTaskNotFound
+		}
+		t, err := s.Queries.GetAgentTask(ctx, id)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return workbench.TaskState{}, workbench.ErrTaskNotFound
+			}
+			return workbench.TaskState{}, err
+		}
+		state := workbench.TaskState{
+			ID:      util.UUIDToString(t.ID),
+			Status:  t.Status,
+			Context: append([]byte(nil), t.Context...),
+			Result:  append([]byte(nil), t.Result...),
+		}
+		if t.Error.Valid {
+			state.Error = t.Error.String
+		}
+		if t.FailureReason.Valid {
+			state.FailureReason = t.FailureReason.String
+		}
+		return state, nil
+	}, util.UUIDToString(task.ID), task.Context)
+}
+
 func (s *TaskService) CompleteTask(ctx context.Context, taskID pgtype.UUID, result []byte, sessionID, workDir, branchName string, sessionRolloutMissing bool, retiredSessionID, durableWorkDir string) (*db.AgentTaskQueue, error) {
 	task, _, err := s.CompleteTaskWithTransition(ctx, taskID, result, sessionID, workDir, branchName, sessionRolloutMissing, retiredSessionID, durableWorkDir)
 	return task, err
@@ -5603,6 +5643,10 @@ func (s *TaskService) CompleteTaskWithTransition(ctx context.Context, taskID pgt
 	if qc, ok := s.parseQuickCreateContext(task); ok {
 		s.notifyQuickCreateCompleted(ctx, task, qc, result)
 	}
+
+	// Workbench assistant tasks linked to a shared chat session record their
+	// terminal reply here instead of waiting for a client poll.
+	s.recordWorkbenchChatTurn(ctx, task)
 
 	// For chat tasks, broadcast chat:done AFTER commit. The single assistant
 	// outcome row (message or no_response) and the resume pointer were already
@@ -6330,6 +6374,9 @@ func (s *TaskService) failTaskWithTransition(ctx context.Context, taskID pgtype.
 				s.notifyQuickCreateFailed(ctx, task, qc, errMsg)
 			}
 		}
+	}
+	if retried == nil {
+		s.recordWorkbenchChatTurn(ctx, task)
 	}
 	// Reconcile agent status
 	s.ReconcileAgentStatus(ctx, task.AgentID)

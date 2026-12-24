@@ -80,6 +80,17 @@ const mocks = vi.hoisted(() => ({
   childProgress: {} as Record<string, { done: number; total: number }>,
 }));
 
+vi.mock("@multica/views/chat/components/use-chat-controller", () => ({
+  useChatController: () => ({
+    activeSessionId: null,
+    availableAgents: [],
+    handleNewChat: vi.fn(),
+    handleStartNewChat: vi.fn(),
+    setSelectedAgentId: vi.fn(),
+    insertIntoDraft: vi.fn(),
+  }),
+}));
+
 vi.mock("../../pipeline-console/chat-surface", () => ({
   ChatSessionsRail: () => (
     <div data-chat-sessions-rail>
