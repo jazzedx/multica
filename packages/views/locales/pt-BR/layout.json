@@ -122,6 +122,12 @@
   "rail": {
     "boards": "Quad.",
     "label": "Navegação do app",
+    "resize_width": "Redimensionar a barra de navegação",
+    "width_menu": "Largura da barra de navegação",
+    "width_compact": "Compacta",
+    "width_standard": "Padrão",
+    "width_wide": "Ampla",
+    "width_reset": "Restaurar largura padrão",
     "sheet_description": "Alterne entre visualizações e espaços de trabalho.",
     "work": "Tarefas",
     "team": "Equipe",

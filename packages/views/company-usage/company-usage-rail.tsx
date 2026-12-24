@@ -6,8 +6,10 @@ import { companyAccessOptions } from "@multica/core/company-usage";
 import { useCurrentWorkspace, useWorkspacePaths } from "@multica/core/paths";
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
 import { useCompanyUsageT } from "./i18n";
+import { cn } from "@multica/ui/lib/utils";
 import { AppLink, useNavigation } from "../navigation";
 import { isPathWithin } from "../layout/panel-nav";
+import { RAIL_SPACE_ITEM_WIDTH_CLASS } from "../layout/rail-styles";
 
 /**
  * The company usage entry in the app rail, right below the spaces (under
@@ -31,7 +33,10 @@ export function CompanyUsageRailEntry() {
         href={href}
         data-rail="company-usage"
         aria-current={active ? "page" : undefined}
-        className="group relative flex size-12 flex-col items-center justify-center gap-1 rounded-rail-item text-rail-item transition-colors outline-none hover:bg-rail-item-hover hover:text-rail-item-active-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring aria-[current=page]:bg-rail-item-active aria-[current=page]:font-medium aria-[current=page]:text-rail-item-active-foreground"
+        className={cn(
+          "group relative flex h-12 flex-col items-center justify-center gap-1 rounded-rail-item text-rail-item transition-colors outline-none hover:bg-rail-item-hover hover:text-rail-item-active-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring aria-[current=page]:bg-rail-item-active aria-[current=page]:font-medium aria-[current=page]:text-rail-item-active-foreground",
+          RAIL_SPACE_ITEM_WIDTH_CLASS,
+        )}
       >
         <Building2 aria-hidden className="size-5" />
         <span className="max-w-full truncate px-0.5 text-micro leading-3.5">

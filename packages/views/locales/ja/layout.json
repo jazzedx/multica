@@ -120,6 +120,12 @@
   "rail": {
     "boards": "ボード",
     "label": "アプリナビゲーション",
+    "resize_width": "ナビゲーションバーの幅を調整",
+    "width_menu": "ナビゲーションバーの幅",
+    "width_compact": "コンパクト",
+    "width_standard": "標準",
+    "width_wide": "ゆったり",
+    "width_reset": "デフォルトの幅に戻す",
     "sheet_description": "ビューとワークスペースを切り替えます。",
     "work": "作業",
     "team": "チーム",

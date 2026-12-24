@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useQuery } from "@tanstack/react-query";
 import { useReducedMotion } from "@multica/core/appearance";
@@ -47,7 +47,11 @@ import { copyText } from "@multica/ui/lib/clipboard";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
 } from "@multica/ui/components/ui/dropdown-menu";
 import { useAppForeground } from "../common/use-app-foreground";
@@ -61,7 +65,9 @@ import { NewIssueButton, SearchButton } from "./global-actions";
 import { HelpLauncher } from "./help-launcher";
 import { isPathWithin } from "./panel-nav";
 import { useTeamAgentStatus } from "./panels/team-status";
-import { RAIL_ICON_BUTTON_CLASS } from "./rail-styles";
+import { RAIL_ICON_BUTTON_CLASS, RAIL_SPACE_ITEM_WIDTH_CLASS } from "./rail-styles";
+import { RailResizeHandle } from "./rail-resize-handle";
+import { RAIL_WIDTH_MIN, RAIL_WIDTH_PRESETS, useRailWidth } from "./rail-width";
 import { RailWorkspaces } from "./rail-workspaces";
 import { routeIconForPath } from "./route-icon-components";
 import { useDragClickGuard } from "./use-drag-click-guard";
@@ -247,7 +253,10 @@ function RailSpaceLink({
       aria-current={active ? "page" : undefined}
       onContextMenu={openInNewTab ? rowMenu.openAtPointer : undefined}
       {...peekHandlers}
-      className="group relative flex size-12 flex-col items-center justify-center gap-1 rounded-rail-item text-rail-item transition-colors outline-none hover:bg-rail-item-hover hover:text-rail-item-active-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring aria-[current=page]:bg-rail-item-active aria-[current=page]:font-medium aria-[current=page]:text-rail-item-active-foreground"
+      className={cn(
+        "group relative flex h-12 flex-col items-center justify-center gap-1 rounded-rail-item text-rail-item transition-colors outline-none hover:bg-rail-item-hover hover:text-rail-item-active-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring aria-[current=page]:bg-rail-item-active aria-[current=page]:font-medium aria-[current=page]:text-rail-item-active-foreground",
+        RAIL_SPACE_ITEM_WIDTH_CLASS,
+      )}
     >
       <Icon className="size-5" />
       <span className="max-w-full truncate px-0.5 text-micro leading-3.5">{label}</span>
@@ -391,12 +400,21 @@ export function AppRail({
   topSlot,
   footerSlot,
   className,
+  resizable = true,
 }: {
   topSlot?: React.ReactNode;
   footerSlot?: React.ReactNode;
   className?: string;
+  /** The compact nav sheet keeps the rail at its narrowest width. */
+  resizable?: boolean;
 }) {
   const { t } = useT("layout");
+  const { width: railWidth, resolvedMax, commit, reset } = useRailWidth(resizable);
+  // Dragging previews the width without persisting it until release.
+  const [previewWidth, setPreviewWidth] = useState<number | null>(null);
+  const width = resizable ? (previewWidth ?? railWidth) : railWidth;
+  const widthMenu = useRowMenu();
+  const resizableWidth = resizable && resolvedMax > RAIL_WIDTH_MIN;
   const p = useWorkspacePaths();
   const shell = useAppShell();
   const wsId = useCurrentWorkspace()?.id;
@@ -488,10 +506,22 @@ export function AppRail({
       aria-label={t(($) => $.rail.label)}
       data-slot="app-rail"
       data-mc="app-rail"
+      style={{ "--rail-width": `${width}px` } as React.CSSProperties}
       className={cn(
-        "flex h-full w-14 shrink-0 flex-col items-center overflow-hidden pt-3",
+        "relative flex h-full w-(--rail-width) shrink-0 flex-col items-center pt-3",
         className,
       )}
+      onContextMenu={
+        resizableWidth
+          ? (event) => {
+              if (event.defaultPrevented) return;
+              const target = event.target as Element | null;
+              // Links, buttons and the mega-menus keep their own menus.
+              if (target?.closest("a, button, [role='menu']")) return;
+              widthMenu.openAtPointer(event);
+            }
+          : undefined
+      }
     >
       {topSlot}
       {/* Only this part scrolls: the footer below stays on screen on a short
@@ -564,6 +594,62 @@ export function AppRail({
         </TooltipHint>
         <AccountMenu />
       </div>
+      {resizable && (
+        <RailResizeHandle
+          width={width}
+          max={resolvedMax}
+          onChange={setPreviewWidth}
+          onCommit={(next) => {
+            setPreviewWidth(null);
+            commit(next);
+          }}
+          onCancel={() => setPreviewWidth(null)}
+          onReset={() => {
+            setPreviewWidth(null);
+            reset();
+          }}
+        />
+      )}
+      {resizableWidth && (
+        <DropdownMenu open={widthMenu.menu.open} onOpenChange={widthMenu.onOpenChange}>
+          <DropdownMenuContent align="start" anchor={widthMenu.anchor} className="w-auto min-w-44">
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>{t(($) => $.rail.width_menu)}</DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={RAIL_WIDTH_PRESETS.some((preset) => preset === width) ? String(width) : ""}
+                onValueChange={(value) => {
+                  setPreviewWidth(null);
+                  commit(Number(value));
+                }}
+              >
+                {RAIL_WIDTH_PRESETS.map((preset) => (
+                  <DropdownMenuRadioItem
+                    key={preset}
+                    value={String(preset)}
+                    disabled={preset > resolvedMax}
+                  >
+                    {preset === 56
+                      ? t(($) => $.rail.width_compact)
+                      : preset === 72
+                        ? t(($) => $.rail.width_standard)
+                        : t(($) => $.rail.width_wide)}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onClick={() => {
+                setPreviewWidth(null);
+                reset();
+              }}
+            >
+              <RotateCcw />
+              {t(($) => $.rail.width_reset)}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </nav>
   );
 }
