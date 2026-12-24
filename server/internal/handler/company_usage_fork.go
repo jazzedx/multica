@@ -85,6 +85,25 @@ type CompanyWorkspaceCode struct {
 	Deletions    *int64 `json:"deletions"`
 }
 
+// CompanyWorkspaceProjects is one workspace's project progress: live projects
+// by status and the task completion of the tasks inside them. Nil on a figure
+// means it could not be read.
+type CompanyWorkspaceProjects struct {
+	Total      *int64 `json:"total"`
+	Active     *int64 `json:"active"`
+	Completed  *int64 `json:"completed"`
+	Issues     *int64 `json:"issues"`
+	DoneIssues *int64 `json:"done_issues"`
+}
+
+// CompanyWorkspaceMemberModel is one accountable member's provider/model usage
+// inside one workspace. UserID/UserName are empty for unattributed runs.
+type CompanyWorkspaceMemberModel struct {
+	UserID   string `json:"user_id"`
+	UserName string `json:"user_name"`
+	CompanyModelUsage
+}
+
 // CompanyMemberActivityWorkspace is one workspace's line in the detail table.
 type CompanyMemberActivityWorkspace struct {
 	ID            string `json:"id"`
@@ -94,6 +113,9 @@ type CompanyMemberActivityWorkspace struct {
 	ActiveMembers *int64 `json:"active_members"`
 	MemberActivityCounts
 	LastActiveOn *string `json:"last_active_on"`
+	// OwnerEmail is the earliest workspace owner's email; empty when there is
+	// no owner row. The page groups workspaces into companies by its domain.
+	OwnerEmail string `json:"owner_email"`
 	// ViewerRole is the viewer's role in this workspace, nil when the viewer
 	// is not a member; the page only links into workspaces the viewer can open.
 	ViewerRole *string                `json:"viewer_role"`
@@ -101,8 +123,12 @@ type CompanyMemberActivityWorkspace struct {
 	Tasks      CompanyWorkspaceTasks  `json:"tasks"`
 	// Models is this workspace's provider/model usage rows, nil when the
 	// read failed (unavailable) and empty when the workspace had no usage.
-	Models []CompanyModelUsage  `json:"models"`
-	Code   CompanyWorkspaceCode `json:"code"`
+	Models []CompanyModelUsage `json:"models"`
+	// MemberModels is the same usage split by accountable member, nil when
+	// the read failed and empty when the workspace had no usage.
+	MemberModels []CompanyWorkspaceMemberModel `json:"member_models"`
+	Projects     CompanyWorkspaceProjects      `json:"projects"`
+	Code         CompanyWorkspaceCode          `json:"code"`
 }
 
 // CompanyAgentDay is one day of the agent run trend.
@@ -212,6 +238,8 @@ type companyStatsMeasures struct {
 	issueCompletions companyStatsMeasure[[]companyIssueCompletion]
 	models           companyStatsMeasure[[]companyModelUsage]
 	workspaceModels  companyStatsMeasure[[]companyWorkspaceModelUsage]
+	memberModels     companyStatsMeasure[[]companyWorkspaceMemberModelUsage]
+	projects         companyStatsMeasure[[]companyWorkspaceProject]
 	repositories     companyStatsMeasure[[]companyRepositoryCount]
 	code             companyStatsMeasure[[]companyCodeStat]
 }
@@ -264,6 +292,22 @@ type companyModelUsage struct {
 type companyWorkspaceModelUsage struct {
 	workspaceID string
 	usage       companyModelUsage
+}
+
+type companyWorkspaceMemberModelUsage struct {
+	workspaceID string
+	userID      string
+	userName    string
+	usage       companyModelUsage
+}
+
+type companyWorkspaceProject struct {
+	workspaceID string
+	total       int64
+	active      int64
+	completed   int64
+	issues      int64
+	doneIssues  int64
 }
 
 type companyRepositoryCount struct {
@@ -369,6 +413,7 @@ func (h *Handler) GetCompanyMemberActivity(w http.ResponseWriter, r *http.Reques
 		"agent_counts": measures.stats.agentCounts.err, "agent_runs": measures.stats.agentRuns.err,
 		"issue_outcomes": measures.stats.issueOutcomes.err, "issue_completions": measures.stats.issueCompletions.err,
 		"models": measures.stats.models.err, "workspace_models": measures.stats.workspaceModels.err,
+		"member_models": measures.stats.memberModels.err, "projects": measures.stats.projects.err,
 		"repositories": measures.stats.repositories.err,
 		"code":         measures.stats.code.err,
 	} {
@@ -579,6 +624,49 @@ func (h *Handler) loadCompanyStatsMeasures(
 		}
 		return items, nil
 	})
+	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.memberModels, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyWorkspaceMemberModelUsage, error) {
+		rows, err := h.Queries.WithTx(tx).ListCompanyWorkspaceMemberModelUsage(ctx, db.ListCompanyWorkspaceMemberModelUsageParams{
+			WorkspaceIds: workspaceIDs, Since: since, Until: until,
+		})
+		if err != nil {
+			return nil, err
+		}
+		items := make([]companyWorkspaceMemberModelUsage, len(rows))
+		for i, row := range rows {
+			item := companyWorkspaceMemberModelUsage{
+				workspaceID: uuidToString(row.WorkspaceID),
+				userName:    row.UserName,
+				usage: companyModelUsage{
+					provider: row.Provider, model: row.Model,
+					inputTokens: row.InputTokens, outputTokens: row.OutputTokens,
+					cacheReadTokens: row.CacheReadTokens, cacheWriteTokens: row.CacheWriteTokens,
+					costUsdTicks:        row.CostUsdTicks,
+					uncostedInputTokens: row.UncostedInputTokens, uncostedOutputTokens: row.UncostedOutputTokens,
+					uncostedCacheReadTokens: row.UncostedCacheReadTokens, uncostedCacheWriteTokens: row.UncostedCacheWriteTokens,
+				},
+			}
+			if row.UserID.Valid {
+				item.userID = uuidToString(row.UserID)
+			}
+			items[i] = item
+		}
+		return items, nil
+	})
+	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.projects, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyWorkspaceProject, error) {
+		rows, err := h.Queries.WithTx(tx).ListCompanyWorkspaceProjects(ctx, workspaceIDs)
+		if err != nil {
+			return nil, err
+		}
+		items := make([]companyWorkspaceProject, len(rows))
+		for i, row := range rows {
+			items[i] = companyWorkspaceProject{
+				workspaceID: uuidToString(row.WorkspaceID),
+				total:       row.Total, active: row.Active, completed: row.Completed,
+				issues: row.Issues, doneIssues: row.DoneIssues,
+			}
+		}
+		return items, nil
+	})
 	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.repositories, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyRepositoryCount, error) {
 		rows, err := h.Queries.WithTx(tx).ListCompanyWorkspaceRepositoryCounts(ctx, workspaceIDs)
 		if err != nil {
@@ -670,7 +758,9 @@ func buildCompanyMemberActivity(
 	for i, ws := range workspaces {
 		id := uuidToString(ws.ID)
 		index[id] = i
-		row := CompanyMemberActivityWorkspace{ID: id, Name: ws.Name, Slug: ws.Slug, Members: ws.Members}
+		row := CompanyMemberActivityWorkspace{
+			ID: id, Name: ws.Name, Slug: ws.Slug, Members: ws.Members, OwnerEmail: ws.OwnerEmail,
+		}
 		if role, ok := viewerRoles[id]; ok {
 			row.ViewerRole = &role
 		}
@@ -909,6 +999,39 @@ func foldCompanyStats(
 				continue
 			}
 			resp.Workspaces[wi].Models = append(resp.Workspaces[wi].Models, companyModelUsageResponse(row.usage))
+		}
+	}
+	if stats.memberModels.err == nil {
+		for i := range resp.Workspaces {
+			resp.Workspaces[i].MemberModels = make([]CompanyWorkspaceMemberModel, 0)
+		}
+		for _, row := range stats.memberModels.rows {
+			wi, known := index[row.workspaceID]
+			if !known {
+				continue
+			}
+			item := CompanyWorkspaceMemberModel{UserID: row.userID, UserName: row.userName}
+			item.CompanyModelUsage = companyModelUsageResponse(row.usage)
+			resp.Workspaces[wi].MemberModels = append(resp.Workspaces[wi].MemberModels, item)
+		}
+	}
+	if stats.projects.err == nil {
+		for i := range resp.Workspaces {
+			p := &resp.Workspaces[i].Projects
+			p.Total, p.Active, p.Completed = new(int64), new(int64), new(int64)
+			p.Issues, p.DoneIssues = new(int64), new(int64)
+		}
+		for _, row := range stats.projects.rows {
+			wi, known := index[row.workspaceID]
+			if !known {
+				continue
+			}
+			p := &resp.Workspaces[wi].Projects
+			*p.Total += row.total
+			*p.Active += row.active
+			*p.Completed += row.completed
+			*p.Issues += row.issues
+			*p.DoneIssues += row.doneIssues
 		}
 	}
 	if stats.repositories.err == nil {

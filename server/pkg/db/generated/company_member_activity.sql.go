@@ -676,6 +676,95 @@ func (q *Queries) ListCompanyRepositoryCodeStats(ctx context.Context, arg ListCo
 	return items, nil
 }
 
+const listCompanyWorkspaceMemberModelUsage = `-- name: ListCompanyWorkspaceMemberModelUsage :many
+SELECT a.workspace_id,
+       COALESCE(t.accountable_user_id, t.originator_user_id) AS user_id,
+       COALESCE(u.name, '')::text AS user_name,
+       LOWER(tu.provider)::text AS provider,
+       tu.model,
+       COALESCE(SUM(tu.input_tokens), 0)::bigint AS input_tokens,
+       COALESCE(SUM(tu.output_tokens), 0)::bigint AS output_tokens,
+       COALESCE(SUM(tu.cache_read_tokens), 0)::bigint AS cache_read_tokens,
+       COALESCE(SUM(tu.cache_write_tokens), 0)::bigint AS cache_write_tokens,
+       COALESCE(SUM(tu.cost_usd_ticks), 0)::bigint AS cost_usd_ticks,
+       COALESCE(SUM(tu.input_tokens) FILTER (WHERE tu.cost_usd_ticks IS NULL), 0)::bigint AS uncosted_input_tokens,
+       COALESCE(SUM(tu.output_tokens) FILTER (WHERE tu.cost_usd_ticks IS NULL), 0)::bigint AS uncosted_output_tokens,
+       COALESCE(SUM(tu.cache_read_tokens) FILTER (WHERE tu.cost_usd_ticks IS NULL), 0)::bigint AS uncosted_cache_read_tokens,
+       COALESCE(SUM(tu.cache_write_tokens) FILTER (WHERE tu.cost_usd_ticks IS NULL), 0)::bigint AS uncosted_cache_write_tokens
+FROM task_usage tu
+JOIN agent_task_queue t ON t.id = tu.task_id
+JOIN agent a ON a.id = t.agent_id
+LEFT JOIN "user" u ON u.id = COALESCE(t.accountable_user_id, t.originator_user_id)
+WHERE a.workspace_id = ANY($1::uuid[])
+  AND task_usage_hour_bucket(tu.created_at) >= $2::timestamptz
+  AND task_usage_hour_bucket(tu.created_at) < $3::timestamptz
+GROUP BY 1, 2, 3, 4, 5
+ORDER BY 1, 2, 4, 5
+`
+
+type ListCompanyWorkspaceMemberModelUsageParams struct {
+	WorkspaceIds []pgtype.UUID      `json:"workspace_ids"`
+	Since        pgtype.Timestamptz `json:"since"`
+	Until        pgtype.Timestamptz `json:"until"`
+}
+
+type ListCompanyWorkspaceMemberModelUsageRow struct {
+	WorkspaceID              pgtype.UUID `json:"workspace_id"`
+	UserID                   pgtype.UUID `json:"user_id"`
+	UserName                 string      `json:"user_name"`
+	Provider                 string      `json:"provider"`
+	Model                    string      `json:"model"`
+	InputTokens              int64       `json:"input_tokens"`
+	OutputTokens             int64       `json:"output_tokens"`
+	CacheReadTokens          int64       `json:"cache_read_tokens"`
+	CacheWriteTokens         int64       `json:"cache_write_tokens"`
+	CostUsdTicks             int64       `json:"cost_usd_ticks"`
+	UncostedInputTokens      int64       `json:"uncosted_input_tokens"`
+	UncostedOutputTokens     int64       `json:"uncosted_output_tokens"`
+	UncostedCacheReadTokens  int64       `json:"uncosted_cache_read_tokens"`
+	UncostedCacheWriteTokens int64       `json:"uncosted_cache_write_tokens"`
+}
+
+// Token and cost aggregates per workspace, accountable member, provider and
+// model for the period. Read from task_usage directly because the hourly
+// rollup has no person dimension; the member is the run's accountable human
+// (falling back to its originator), the same attribution the workload view
+// uses. Unattributed runs keep an empty user_id.
+func (q *Queries) ListCompanyWorkspaceMemberModelUsage(ctx context.Context, arg ListCompanyWorkspaceMemberModelUsageParams) ([]ListCompanyWorkspaceMemberModelUsageRow, error) {
+	rows, err := q.db.Query(ctx, listCompanyWorkspaceMemberModelUsage, arg.WorkspaceIds, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCompanyWorkspaceMemberModelUsageRow{}
+	for rows.Next() {
+		var i ListCompanyWorkspaceMemberModelUsageRow
+		if err := rows.Scan(
+			&i.WorkspaceID,
+			&i.UserID,
+			&i.UserName,
+			&i.Provider,
+			&i.Model,
+			&i.InputTokens,
+			&i.OutputTokens,
+			&i.CacheReadTokens,
+			&i.CacheWriteTokens,
+			&i.CostUsdTicks,
+			&i.UncostedInputTokens,
+			&i.UncostedOutputTokens,
+			&i.UncostedCacheReadTokens,
+			&i.UncostedCacheWriteTokens,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCompanyWorkspaceModelUsage = `-- name: ListCompanyWorkspaceModelUsage :many
 SELECT workspace_id,
        LOWER(provider)::text AS provider,
@@ -753,6 +842,75 @@ func (q *Queries) ListCompanyWorkspaceModelUsage(ctx context.Context, arg ListCo
 	return items, nil
 }
 
+const listCompanyWorkspaceProjects = `-- name: ListCompanyWorkspaceProjects :many
+WITH projects AS (
+    SELECT p.workspace_id, p.id, p.status
+    FROM project p
+    WHERE p.workspace_id = ANY($1::uuid[])
+      AND p.archived_at IS NULL
+), project_issues AS (
+    SELECT pr.workspace_id,
+           count(i.id)::bigint AS issues,
+           count(i.id) FILTER (
+               WHERE COALESCE(s.category,
+                   CASE i.status WHEN 'done' THEN 'done' WHEN 'cancelled' THEN 'closed' END) = 'done'
+           )::bigint AS done_issues
+    FROM projects pr
+    JOIN issue i ON i.project_id = pr.id AND i.workspace_id = pr.workspace_id
+    LEFT JOIN issue_status s ON s.workspace_id = i.workspace_id AND s.key = i.status
+    GROUP BY pr.workspace_id
+)
+SELECT pr.workspace_id,
+       count(*)::bigint AS total,
+       count(*) FILTER (WHERE pr.status = 'in_progress')::bigint AS active,
+       count(*) FILTER (WHERE pr.status = 'completed')::bigint AS completed,
+       COALESCE(pi.issues, 0)::bigint AS issues,
+       COALESCE(pi.done_issues, 0)::bigint AS done_issues
+FROM projects pr
+LEFT JOIN project_issues pi ON pi.workspace_id = pr.workspace_id
+GROUP BY pr.workspace_id, pi.issues, pi.done_issues
+`
+
+type ListCompanyWorkspaceProjectsRow struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	Total       int64       `json:"total"`
+	Active      int64       `json:"active"`
+	Completed   int64       `json:"completed"`
+	Issues      int64       `json:"issues"`
+	DoneIssues  int64       `json:"done_issues"`
+}
+
+// Non-archived projects per workspace with the task completion of the tasks
+// inside them. Active counts in-progress projects; completed counts projects in
+// the completed status. Issues/DoneIssues count every task linked to one of
+// the workspace's projects, with done following the workspace status catalog.
+func (q *Queries) ListCompanyWorkspaceProjects(ctx context.Context, workspaceIds []pgtype.UUID) ([]ListCompanyWorkspaceProjectsRow, error) {
+	rows, err := q.db.Query(ctx, listCompanyWorkspaceProjects, workspaceIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCompanyWorkspaceProjectsRow{}
+	for rows.Next() {
+		var i ListCompanyWorkspaceProjectsRow
+		if err := rows.Scan(
+			&i.WorkspaceID,
+			&i.Total,
+			&i.Active,
+			&i.Completed,
+			&i.Issues,
+			&i.DoneIssues,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCompanyWorkspaceRepositoryCounts = `-- name: ListCompanyWorkspaceRepositoryCounts :many
 SELECT w.id AS workspace_id,
        COALESCE(CASE WHEN jsonb_typeof(w.repos) = 'array'
@@ -793,17 +951,23 @@ SELECT w.id, w.name, w.slug,
        (SELECT count(*)::bigint
         FROM member m JOIN "user" u ON u.id = m.user_id
         WHERE m.workspace_id = w.id AND u.kind = 'human') AS members,
+       COALESCE((SELECT u.email::text
+        FROM member m JOIN "user" u ON u.id = m.user_id
+        WHERE m.workspace_id = w.id AND m.role = 'owner'
+        ORDER BY m.created_at, m.id
+        LIMIT 1), '')::text AS owner_email,
        w.created_at
 FROM workspace w
 ORDER BY w.created_at, w.id
 `
 
 type ListCompanyWorkspacesRow struct {
-	ID        pgtype.UUID        `json:"id"`
-	Name      string             `json:"name"`
-	Slug      string             `json:"slug"`
-	Members   int64              `json:"members"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	ID         pgtype.UUID        `json:"id"`
+	Name       string             `json:"name"`
+	Slug       string             `json:"slug"`
+	Members    int64              `json:"members"`
+	OwnerEmail string             `json:"owner_email"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
 // Company-wide usage (VTX-310): the member activity of every workspace in the
@@ -811,6 +975,9 @@ type ListCompanyWorkspacesRow struct {
 // dashboard_member_activity.sql, with "workspace = one" widened to "workspace
 // in the set", grouped per workspace so the handler can fold them. No
 // hidden_project_ids: the company view counts every project, counts only.
+// The owner email is the earliest owner member's, so the page can group the
+// workspaces by company from the email domain; empty when a workspace has no
+// owner row.
 func (q *Queries) ListCompanyWorkspaces(ctx context.Context) ([]ListCompanyWorkspacesRow, error) {
 	rows, err := q.db.Query(ctx, listCompanyWorkspaces)
 	if err != nil {
@@ -825,6 +992,7 @@ func (q *Queries) ListCompanyWorkspaces(ctx context.Context) ([]ListCompanyWorks
 			&i.Name,
 			&i.Slug,
 			&i.Members,
+			&i.OwnerEmail,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err

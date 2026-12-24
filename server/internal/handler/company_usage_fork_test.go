@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -345,8 +346,8 @@ func TestCompanyMemberActivity_FoldsStats(t *testing.T) {
 	wsA := parseUUID("11111111-1111-4111-8111-111111111111")
 	wsB := parseUUID("22222222-2222-4222-8222-222222222222")
 	workspaces := []db.ListCompanyWorkspacesRow{
-		{ID: wsA, Name: "A", Slug: "a", Members: 2},
-		{ID: wsB, Name: "B", Slug: "b", Members: 2},
+		{ID: wsA, Name: "A", Slug: "a", Members: 2, OwnerEmail: "owner@hustcad.com"},
+		{ID: wsB, Name: "B", Slug: "b", Members: 2, OwnerEmail: "owner@poissonsoft.com"},
 	}
 	dates := []string{"2026-03-17", "2026-03-18"}
 	idA, idB := uuidToString(wsA), uuidToString(wsB)
@@ -378,6 +379,16 @@ func TestCompanyMemberActivity_FoldsStats(t *testing.T) {
 			workspaceModels: companyStatsMeasure[[]companyWorkspaceModelUsage]{rows: []companyWorkspaceModelUsage{
 				{workspaceID: idA, usage: companyModelUsage{provider: "claude", model: "m1", inputTokens: 10, costUsdTicks: 7}},
 				{workspaceID: idB, usage: companyModelUsage{provider: "codex", model: "m2", inputTokens: 4}},
+			}},
+			memberModels: companyStatsMeasure[[]companyWorkspaceMemberModelUsage]{rows: []companyWorkspaceMemberModelUsage{
+				{workspaceID: idA, userID: "u1", userName: "Owner A", usage: companyModelUsage{provider: "claude", model: "m1", inputTokens: 10}},
+				{workspaceID: idB, userID: "", userName: "", usage: companyModelUsage{provider: "codex", model: "m2", inputTokens: 4}},
+				{workspaceID: unmatched, userID: "u2", usage: companyModelUsage{provider: "claude", model: "m1", inputTokens: 2}},
+			}},
+			projects: companyStatsMeasure[[]companyWorkspaceProject]{rows: []companyWorkspaceProject{
+				{workspaceID: idA, total: 3, active: 1, completed: 1, issues: 9, doneIssues: 6},
+				{workspaceID: idB, total: 1, active: 0, completed: 1, issues: 2, doneIssues: 1},
+				{workspaceID: unmatched, total: 5, issues: 1},
 			}},
 			repositories: companyStatsMeasure[[]companyRepositoryCount]{rows: []companyRepositoryCount{
 				{workspaceID: idA, total: 4}, {workspaceID: idB, total: 1},
@@ -429,6 +440,23 @@ func TestCompanyMemberActivity_FoldsStats(t *testing.T) {
 	wantCount(t, "deletions", resp.Code.Deletions, 45)
 	wantCount(t, "wsB repositories", resp.Workspaces[1].Code.Repositories, 1)
 	wantCount(t, "wsA additions", resp.Workspaces[0].Code.Additions, 100)
+
+	if resp.Workspaces[0].OwnerEmail != "owner@hustcad.com" || resp.Workspaces[1].OwnerEmail != "owner@poissonsoft.com" {
+		t.Errorf("owner emails = %q, %q", resp.Workspaces[0].OwnerEmail, resp.Workspaces[1].OwnerEmail)
+	}
+	if len(resp.Workspaces[0].MemberModels) != 1 || resp.Workspaces[0].MemberModels[0].UserID != "u1" ||
+		resp.Workspaces[0].MemberModels[0].UserName != "Owner A" || resp.Workspaces[0].MemberModels[0].InputTokens != 10 {
+		t.Errorf("wsA member models = %+v", resp.Workspaces[0].MemberModels)
+	}
+	if len(resp.Workspaces[1].MemberModels) != 1 || resp.Workspaces[1].MemberModels[0].InputTokens != 4 {
+		t.Errorf("wsB member models = %+v", resp.Workspaces[1].MemberModels)
+	}
+	wantCount(t, "wsA projects", resp.Workspaces[0].Projects.Total, 3)
+	wantCount(t, "wsA active projects", resp.Workspaces[0].Projects.Active, 1)
+	wantCount(t, "wsA completed projects", resp.Workspaces[0].Projects.Completed, 1)
+	wantCount(t, "wsA project issues", resp.Workspaces[0].Projects.Issues, 9)
+	wantCount(t, "wsA project done issues", resp.Workspaces[0].Projects.DoneIssues, 6)
+	wantCount(t, "wsB project issues", resp.Workspaces[1].Projects.Issues, 2)
 }
 
 func TestCompanyMemberActivity_FailedStatsAreUnavailable(t *testing.T) {
@@ -447,6 +475,8 @@ func TestCompanyMemberActivity_FailedStatsAreUnavailable(t *testing.T) {
 			issueCompletions: companyStatsMeasure[[]companyIssueCompletion]{err: down},
 			models:           companyStatsMeasure[[]companyModelUsage]{err: down},
 			workspaceModels:  companyStatsMeasure[[]companyWorkspaceModelUsage]{err: down},
+			memberModels:     companyStatsMeasure[[]companyWorkspaceMemberModelUsage]{err: down},
+			projects:         companyStatsMeasure[[]companyWorkspaceProject]{err: down},
 			repositories:     companyStatsMeasure[[]companyRepositoryCount]{err: down},
 			code:             companyStatsMeasure[[]companyCodeStat]{err: down},
 		},
@@ -462,7 +492,9 @@ func TestCompanyMemberActivity_FailedStatsAreUnavailable(t *testing.T) {
 	}
 	row := resp.Workspaces[0]
 	if row.Agents.Total != nil || row.Agents.Runs != nil || row.Tasks.Created != nil ||
-		row.Tasks.Completed != nil || row.Models != nil || row.Code.Repositories != nil || row.Code.Additions != nil {
+		row.Tasks.Completed != nil || row.Models != nil || row.MemberModels != nil ||
+		row.Projects.Total != nil || row.Projects.Issues != nil ||
+		row.Code.Repositories != nil || row.Code.Additions != nil {
 		t.Error("failed stats must be nil on workspace rows too")
 	}
 	// The member activity measures are independent and still read.
@@ -599,5 +631,64 @@ func TestCompanyMemberActivity_AgentTaskModelCodeQueries(t *testing.T) {
 	wantCount(t, "commits delta", deltaCount(after.Code.Commits, before.Code.Commits), 1)
 	wantCount(t, "additions delta", deltaCount(after.Code.Additions, before.Code.Additions), 100)
 	wantCount(t, "deletions delta", deltaCount(after.Code.Deletions, before.Code.Deletions), 20)
+
+	// Projects: live projects by status and their linked tasks' completion.
+	project := f.adminFx.Project(t, "company stats project", testutil.Cols{"status": "in_progress"})
+	f.adminFx.Issue(t, "project done", testutil.Cols{"project_id": project, "status": "done"})
+	f.adminFx.Issue(t, "project open", testutil.Cols{"project_id": project, "status": "todo"})
+	f.adminFx.Project(t, "company stats archived", testutil.Cols{"status": "completed", "archived_at": recentAt})
+
+	// Member model usage: read from task_usage, attributed to the accountable
+	// member (falling back to the originator); unattributed runs stay blank.
+	usageTask := f.adminFx.Task(t, runner, testutil.Cols{
+		"status": "completed", "completed_at": recentAt, "created_at": recentAt,
+		"accountable_user_id": f.member, "originator_user_id": f.member,
+	})
+	f.adminFx.InsertNoID(t, "task_usage", testutil.Cols{
+		"task_id": usageTask, "provider": "Claude", "model": "company-member-model",
+		"input_tokens": 700, "output_tokens": 300, "cost_usd_ticks": 5000, "created_at": recentAt,
+	}, "task_id = '"+usageTask+"'")
+	looseTask := f.adminFx.Task(t, runner, testutil.Cols{
+		"status": "completed", "completed_at": recentAt, "created_at": recentAt,
+	})
+	f.adminFx.InsertNoID(t, "task_usage", testutil.Cols{
+		"task_id": looseTask, "provider": "codex", "model": "company-loose-model",
+		"input_tokens": 40, "output_tokens": 10, "created_at": recentAt,
+	}, "task_id = '"+looseTask+"'")
+
+	final := f.activity(t, f.owner, f.adminID, "days=7&tz=UTC")
+	adminRow := companyWorkspaceOf(t, final, f.adminID)
+	wantCount(t, "admin projects delta", deltaCount(adminRow.Projects.Total, companyWorkspaceOf(t, after, f.adminID).Projects.Total), 1)
+	wantCount(t, "admin active projects delta", deltaCount(adminRow.Projects.Active, companyWorkspaceOf(t, after, f.adminID).Projects.Active), 1)
+	wantCount(t, "admin project issues delta", deltaCount(adminRow.Projects.Issues, companyWorkspaceOf(t, after, f.adminID).Projects.Issues), 2)
+	wantCount(t, "admin project done issues delta", deltaCount(adminRow.Projects.DoneIssues, companyWorkspaceOf(t, after, f.adminID).Projects.DoneIssues), 1)
+
+	var memberRow, looseRow *CompanyWorkspaceMemberModel
+	for i := range adminRow.MemberModels {
+		row := &adminRow.MemberModels[i]
+		if row.Model == "company-member-model" {
+			memberRow = row
+		}
+		if row.Model == "company-loose-model" {
+			looseRow = row
+		}
+	}
+	if memberRow == nil || memberRow.UserID != f.member || memberRow.UserName != "Company member" {
+		t.Fatalf("member model row = %+v (all %+v)", memberRow, adminRow.MemberModels)
+	}
+	if memberRow.Provider != "claude" || memberRow.InputTokens != 700 || memberRow.OutputTokens != 300 || memberRow.CostUsdTicks != 5000 {
+		t.Errorf("member model usage = %+v", *memberRow)
+	}
+	if looseRow == nil || looseRow.UserID != "" || looseRow.UserName != "" {
+		t.Errorf("unattributed member model row = %+v", looseRow)
+	}
+
+	// Owner email comes from the earliest owner member.
+	if !strings.HasPrefix(adminRow.OwnerEmail, "company-owner-") || !strings.HasSuffix(adminRow.OwnerEmail, "@company-usage.test") {
+		t.Errorf("admin owner email = %q, want the fixture owner's", adminRow.OwnerEmail)
+	}
+	if companyWorkspaceOf(t, final, f.otherID).OwnerEmail == "" {
+		t.Error("other workspace owner email is empty")
+	}
 	_ = recent
 }

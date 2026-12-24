@@ -115,11 +115,15 @@ Overview uses the same definitions as the [member activity tab](#member-activity
 - In the detail table, workspaces you belong to open their own analytics page on click; the others show numbers only.
 - As in member activity, these are actions members took; page views are not recorded. A measure that could not be read shows **Unavailable**, never 0, and totals leave it out.
 
-The page has three regions from top to bottom:
+A sidebar on the left holds four modules: **Dashboard**, **Project management**, **Model usage & cost** and **Code activity**. Dashboard is the default; the other three expand the detail by workspace. Every list that shows workspaces groups them by the suffix of the workspace owner's email to tell companies apart: `@hustcad.com` is **Tianyu Software**, `@poissonsoft.com` is **Poisson Software**; any other suffix is its own group under the domain name, and workspaces with no owner email fall under **Other companies**.
 
-1. **Summary cards**: every statistic card together — member activity, agents and runs, task completion, model usage and estimated cost, and code volume.
-2. **Visualizations**: daily trend, agents, task completion and model cost panels in a compact 2×2 grid.
-3. **Detail table**: all statistic tables merged into one table by workspace; model usage is shown per workspace as model count, tokens and estimated cost.
+- **Dashboard**: the overview numbers and reports, in three regions from top to bottom:
+  1. **Summary cards**: every statistic card together — member activity, agents and runs, task completion, model usage and estimated cost, and code volume.
+  2. **Visualizations**: daily trend, agents, task completion and model cost panels in a compact 2×2 grid.
+  3. **Detail table**: all statistic tables merged into one table by workspace; model usage is shown per workspace as model count, tokens and estimated cost.
+- **Project management**: grouped by company, one card per workspace with its members, task completion (created, done, completed in the period, completion rate), agent use (agents, runs, success rate) and project progress (projects, in progress, completed, and the completion of tasks inside those projects).
+- **Model usage & cost**: grouped by company, starting with the company's model count, providers, tokens and estimated cost, then model usage per workspace and per member; member usage is attributed to the accountable person of each run, and runs with no accountable person show as **Unattributed**.
+- **Code activity**: grouped by company, with total repositories, commits, lines added and lines deleted, plus the per-workspace code activity detail.
 
 Definitions:
 

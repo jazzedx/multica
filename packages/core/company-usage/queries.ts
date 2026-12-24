@@ -34,6 +34,7 @@ const EMPTY_AGENTS = {
 };
 const EMPTY_TASKS = { created: null, done: null, closed: null, completed: null };
 const EMPTY_CODE = { repositories: null, commits: null, additions: null, deletions: null };
+const EMPTY_PROJECTS = { total: null, active: null, completed: null, issues: null, done_issues: null };
 
 const WorkspaceAgentsSchema = z
   .object({
@@ -55,6 +56,17 @@ const WorkspaceCodeSchema = z
   .object({ repositories: count, commits: count, additions: count, deletions: count })
   .loose()
   .catch(EMPTY_CODE);
+
+const WorkspaceProjectsSchema = z
+  .object({
+    total: count,
+    active: count,
+    completed: count,
+    issues: count,
+    done_issues: count,
+  })
+  .loose()
+  .catch(EMPTY_PROJECTS);
 
 const CompanyAgentsSchema = z
   .object({
@@ -115,6 +127,11 @@ export const CompanyModelUsageSchema = z
   })
   .loose();
 
+export const CompanyWorkspaceMemberModelSchema = CompanyModelUsageSchema.extend({
+  user_id: z.string().catch(""),
+  user_name: z.string().catch(""),
+}).loose();
+
 export const CompanyAccessSchema = z
   .object({ available: z.boolean().catch(false) })
   .loose();
@@ -174,9 +191,12 @@ export const CompanyMemberActivitySchema = z
             ...counts,
             last_active_on: z.string().nullable().catch(null),
             viewer_role: z.string().nullable().catch(null),
+            owner_email: z.string().catch(""),
             agents: WorkspaceAgentsSchema,
             tasks: WorkspaceTasksSchema,
             models: z.array(CompanyModelUsageSchema).nullable().catch(null),
+            member_models: z.array(CompanyWorkspaceMemberModelSchema).nullable().catch(null),
+            projects: WorkspaceProjectsSchema,
             code: WorkspaceCodeSchema,
           })
           .loose(),
@@ -192,6 +212,8 @@ export const CompanyMemberActivitySchema = z
 export type CompanyMemberActivity = z.infer<typeof CompanyMemberActivitySchema>;
 export type CompanyUsageWorkspace = CompanyMemberActivity["workspaces"][number];
 export type CompanyUsageModel = z.infer<typeof CompanyModelUsageSchema>;
+export type CompanyUsageMemberModel = z.infer<typeof CompanyWorkspaceMemberModelSchema>;
+export type CompanyUsageProjects = CompanyUsageWorkspace["projects"];
 export type CompanyUsageAgents = CompanyMemberActivity["agents"];
 export type CompanyUsageTasks = CompanyMemberActivity["tasks"];
 export type CompanyUsageCode = CompanyMemberActivity["code"];

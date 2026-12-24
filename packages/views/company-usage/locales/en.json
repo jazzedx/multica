@@ -179,6 +179,53 @@
       "deletions": "Lines deleted"
     }
   },
+  "sidebar_section": "Modules",
+  "modules": {
+    "dashboard": "Dashboard",
+    "projects": "Project management",
+    "models": "Model usage & cost",
+    "code": "Code activity"
+  },
+  "companies": {
+    "hustcad": "Tianyu Software",
+    "poissonsoft": "Poisson Software",
+    "unknown": "Other companies"
+  },
+  "company_workspaces": "{{count}} workspaces",
+  "projects_module": {
+    "members": "Members",
+    "total_members": "Total",
+    "active_members": "Active",
+    "tasks": "Task completion",
+    "created": "Created",
+    "completed": "Completed in period",
+    "completion_rate": "Completion rate",
+    "agents": "Agent use",
+    "agent_count": "Agents",
+    "runs": "Runs",
+    "success_rate": "Success rate",
+    "projects": "Project progress",
+    "project_count": "Projects",
+    "project_active": "In progress",
+    "project_completed": "Completed",
+    "project_issues": "Tasks done"
+  },
+  "models_module": {
+    "model_count": "Models",
+    "providers": "Providers",
+    "tokens": "Tokens",
+    "cost": "Estimated cost",
+    "by_workspace": "By workspace",
+    "by_member": "By member",
+    "used_models": "Models used",
+    "member": "Member",
+    "unattributed": "Unattributed",
+    "nameless": "Unnamed member",
+    "empty": "No model usage in this period."
+  },
+  "code_module": {
+    "additions_share": "Lines added comparison"
+  },
   "sections": {
     "cards": "Summary cards",
     "visuals": "Visualizations",

@@ -5,10 +5,18 @@
 -- hidden_project_ids: the company view counts every project, counts only.
 
 -- name: ListCompanyWorkspaces :many
+-- The owner email is the earliest owner member's, so the page can group the
+-- workspaces by company from the email domain; empty when a workspace has no
+-- owner row.
 SELECT w.id, w.name, w.slug,
        (SELECT count(*)::bigint
         FROM member m JOIN "user" u ON u.id = m.user_id
         WHERE m.workspace_id = w.id AND u.kind = 'human') AS members,
+       COALESCE((SELECT u.email::text
+        FROM member m JOIN "user" u ON u.id = m.user_id
+        WHERE m.workspace_id = w.id AND m.role = 'owner'
+        ORDER BY m.created_at, m.id
+        LIMIT 1), '')::text AS owner_email,
        w.created_at
 FROM workspace w
 ORDER BY w.created_at, w.id;
@@ -262,3 +270,65 @@ WHERE workspace_id = ANY(@workspace_ids::uuid[])
   AND bucket_hour >= @since::timestamptz AND bucket_hour < @until::timestamptz
 GROUP BY 1, 2, 3
 ORDER BY 1, SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens) DESC, 2, 3;
+
+-- name: ListCompanyWorkspaceProjects :many
+-- Non-archived projects per workspace with the task completion of the tasks
+-- inside them. Active counts in-progress projects; completed counts projects in
+-- the completed status. Issues/DoneIssues count every task linked to one of
+-- the workspace's projects, with done following the workspace status catalog.
+WITH projects AS (
+    SELECT p.workspace_id, p.id, p.status
+    FROM project p
+    WHERE p.workspace_id = ANY(@workspace_ids::uuid[])
+      AND p.archived_at IS NULL
+), project_issues AS (
+    SELECT pr.workspace_id,
+           count(i.id)::bigint AS issues,
+           count(i.id) FILTER (
+               WHERE COALESCE(s.category,
+                   CASE i.status WHEN 'done' THEN 'done' WHEN 'cancelled' THEN 'closed' END) = 'done'
+           )::bigint AS done_issues
+    FROM projects pr
+    JOIN issue i ON i.project_id = pr.id AND i.workspace_id = pr.workspace_id
+    LEFT JOIN issue_status s ON s.workspace_id = i.workspace_id AND s.key = i.status
+    GROUP BY pr.workspace_id
+)
+SELECT pr.workspace_id,
+       count(*)::bigint AS total,
+       count(*) FILTER (WHERE pr.status = 'in_progress')::bigint AS active,
+       count(*) FILTER (WHERE pr.status = 'completed')::bigint AS completed,
+       COALESCE(pi.issues, 0)::bigint AS issues,
+       COALESCE(pi.done_issues, 0)::bigint AS done_issues
+FROM projects pr
+LEFT JOIN project_issues pi ON pi.workspace_id = pr.workspace_id
+GROUP BY pr.workspace_id, pi.issues, pi.done_issues;
+
+-- name: ListCompanyWorkspaceMemberModelUsage :many
+-- Token and cost aggregates per workspace, accountable member, provider and
+-- model for the period. Read from task_usage directly because the hourly
+-- rollup has no person dimension; the member is the run's accountable human
+-- (falling back to its originator), the same attribution the workload view
+-- uses. Unattributed runs keep an empty user_id.
+SELECT a.workspace_id,
+       COALESCE(t.accountable_user_id, t.originator_user_id) AS user_id,
+       COALESCE(u.name, '')::text AS user_name,
+       LOWER(tu.provider)::text AS provider,
+       tu.model,
+       COALESCE(SUM(tu.input_tokens), 0)::bigint AS input_tokens,
+       COALESCE(SUM(tu.output_tokens), 0)::bigint AS output_tokens,
+       COALESCE(SUM(tu.cache_read_tokens), 0)::bigint AS cache_read_tokens,
+       COALESCE(SUM(tu.cache_write_tokens), 0)::bigint AS cache_write_tokens,
+       COALESCE(SUM(tu.cost_usd_ticks), 0)::bigint AS cost_usd_ticks,
+       COALESCE(SUM(tu.input_tokens) FILTER (WHERE tu.cost_usd_ticks IS NULL), 0)::bigint AS uncosted_input_tokens,
+       COALESCE(SUM(tu.output_tokens) FILTER (WHERE tu.cost_usd_ticks IS NULL), 0)::bigint AS uncosted_output_tokens,
+       COALESCE(SUM(tu.cache_read_tokens) FILTER (WHERE tu.cost_usd_ticks IS NULL), 0)::bigint AS uncosted_cache_read_tokens,
+       COALESCE(SUM(tu.cache_write_tokens) FILTER (WHERE tu.cost_usd_ticks IS NULL), 0)::bigint AS uncosted_cache_write_tokens
+FROM task_usage tu
+JOIN agent_task_queue t ON t.id = tu.task_id
+JOIN agent a ON a.id = t.agent_id
+LEFT JOIN "user" u ON u.id = COALESCE(t.accountable_user_id, t.originator_user_id)
+WHERE a.workspace_id = ANY(@workspace_ids::uuid[])
+  AND task_usage_hour_bucket(tu.created_at) >= @since::timestamptz
+  AND task_usage_hour_bucket(tu.created_at) < @until::timestamptz
+GROUP BY 1, 2, 3, 4, 5
+ORDER BY 1, 2, 4, 5;
