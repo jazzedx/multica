@@ -250,6 +250,10 @@
       "purpose": "Connect chat tools so agents can receive and send messages there.",
       "keywords": "messaging, channels"
     },
+    "settings_welink_notify": {
+      "purpose": "Choose which events send WeLink notifications and who receives them in the notification center.",
+      "keywords": "WeLink notifications, WeLink, notification policy, notification settings"
+    },
     "settings_mcp": {
       "purpose": "Add MCP servers whose tools your agents can use.",
       "keywords": "mcp servers, mcp, tools, agent tools"

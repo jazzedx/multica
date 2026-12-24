@@ -904,7 +904,8 @@
       "channels": "消息渠道",
       "workflows": "工作流",
       "voice_input": "语音输入",
-      "multica_mcp": "Multica MCP"
+      "multica_mcp": "Multica MCP",
+      "welink_notify": "WeLink 通知"
     },
     "groups": {
       "integrations": "集成",
@@ -2162,7 +2163,16 @@
     "remove_member_confirm": "移除成员",
     "service_accounts_title": "服务账号",
     "service_accounts_description": "自托管云端的机器登录账号，在自托管云端设置中管理，不占席位。",
-    "service_account_badge": "服务账号"
+    "service_account_badge": "服务账号",
+    "global_admin_title": "全局管理员",
+    "global_admin_description": "全局管理员可以为所有工作区配置 WeLink 通知。只有管理租户工作区的所有者可以任命或移除全局管理员。",
+    "global_admin_badge": "全局管理员",
+    "global_admin_appoint": "任命全局管理员",
+    "global_admin_remove": "移除全局管理员 {{name}}",
+    "global_admin_empty": "尚未任命全局管理员",
+    "global_admin_appointed": "已任命全局管理员",
+    "global_admin_removed": "已移除全局管理员",
+    "global_admin_failed": "全局管理员操作失败"
   },
   "integrations": {
     "status_connected": "已连接",

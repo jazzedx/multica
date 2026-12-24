@@ -1,0 +1,380 @@
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+)
+
+// welinkNotifyFixture builds the company admin workspace and one other
+// workspace of its own: the owner of the admin workspace appoints global
+// administrators and may write any workspace's policy, a workspace admin may
+// read only their own workspace, and everyone else has no access.
+type welinkNotifyFixture struct {
+	adminID, otherID string
+	// owner and admin belong to the admin workspace; owner is its owner.
+	owner, admin, member string
+	// otherAdmin owns the other workspace; otherMember is a plain member there.
+	otherAdmin, otherMember string
+}
+
+func newWelinkNotifyFixture(t *testing.T, name string) welinkNotifyFixture {
+	t.Helper()
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	suffix := fmt.Sprintf("%s-%d", name, time.Now().UnixNano())
+	adminSlug := "welink-admin-" + suffix
+	otherSlug := "welink-other-" + suffix
+	adminID := dbfx.Workspace(t, "Welink admin "+name, adminSlug)
+	otherID := dbfx.Workspace(t, "Welink other "+name, otherSlug)
+	user := func(who string) string {
+		return dbfx.User(t, "Welink "+who, fmt.Sprintf("welink-%s-%s@welink-notify.test", who, suffix))
+	}
+	f := welinkNotifyFixture{adminID: adminID, otherID: otherID}
+	f.owner = user("owner")
+	f.admin = user("admin")
+	f.member = user("member")
+	f.otherAdmin = user("other-admin")
+	f.otherMember = user("other-member")
+	dbfx.Member(t, adminID, f.owner, "owner")
+	dbfx.Member(t, adminID, f.admin, "admin")
+	dbfx.Member(t, adminID, f.member, "member")
+	dbfx.Member(t, otherID, f.otherAdmin, "admin")
+	dbfx.Member(t, otherID, f.otherMember, "member")
+	prevSlug := testHandler.cfg.CompanyAdminWorkspaceSlug
+	testHandler.cfg.CompanyAdminWorkspaceSlug = adminSlug
+	t.Cleanup(func() { testHandler.cfg.CompanyAdminWorkspaceSlug = prevSlug })
+	return f
+}
+
+func (f welinkNotifyFixture) config(t *testing.T, userID, workspaceID string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := newRequestAs(userID, http.MethodGet, "/api/welink/notify/config?workspace_id="+workspaceID, nil)
+	req.Header.Set("X-Workspace-ID", workspaceID)
+	w := httptest.NewRecorder()
+	testHandler.GetWelinkNotifyConfig(w, req)
+	return w
+}
+
+func (f welinkNotifyFixture) save(t *testing.T, userID, workspaceID string, policies []WelinkNotifyPolicyInput) *httptest.ResponseRecorder {
+	t.Helper()
+	req := newRequestAs(userID, http.MethodPut, "/api/welink/notify/policies", SaveWelinkNotifyPoliciesRequest{
+		WorkspaceID: workspaceID,
+		Policies:    policies,
+	})
+	req.Header.Set("X-Workspace-ID", workspaceID)
+	w := httptest.NewRecorder()
+	testHandler.SaveWelinkNotifyPolicies(w, req)
+	return w
+}
+
+func (f welinkNotifyFixture) appoint(t *testing.T, actor, target, workspaceID string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := withURLParam(newRequestAs(actor, http.MethodPut, "/api/global-admins/"+target, nil), "userId", target)
+	req.Header.Set("X-Workspace-ID", workspaceID)
+	w := httptest.NewRecorder()
+	testHandler.AppointGlobalAdmin(w, req)
+	return w
+}
+
+func (f welinkNotifyFixture) remove(t *testing.T, actor, target, workspaceID string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := withURLParam(newRequestAs(actor, http.MethodDelete, "/api/global-admins/"+target, nil), "userId", target)
+	req.Header.Set("X-Workspace-ID", workspaceID)
+	w := httptest.NewRecorder()
+	testHandler.RemoveGlobalAdmin(w, req)
+	return w
+}
+
+func TestWelinkNotifyConfig_AccessMatrix(t *testing.T) {
+	f := newWelinkNotifyFixture(t, "access")
+	// The admin workspace owner may write any workspace.
+	if w := f.config(t, f.owner, f.otherID); w.Code != http.StatusOK {
+		t.Fatalf("owner status = %d, want 200: %s", w.Code, w.Body.String())
+	} else {
+		var resp WelinkNotifyConfigResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatal(err)
+		}
+		if resp.Access != welinkAccessWrite {
+			t.Errorf("owner access = %q, want write", resp.Access)
+		}
+		if resp.Installation.Status != welinkInstallationNotConnected {
+			t.Errorf("installation = %q, want not_connected", resp.Installation.Status)
+		}
+		if len(resp.Deliveries) != 0 {
+			t.Errorf("deliveries = %d, want 0", len(resp.Deliveries))
+		}
+	}
+	// A workspace admin reads their own workspace, read-only.
+	if w := f.config(t, f.otherAdmin, f.otherID); w.Code != http.StatusOK {
+		t.Fatalf("workspace admin status = %d, want 200: %s", w.Code, w.Body.String())
+	} else {
+		var resp WelinkNotifyConfigResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatal(err)
+		}
+		if resp.Access != welinkAccessRead {
+			t.Errorf("workspace admin access = %q, want read", resp.Access)
+		}
+	}
+	// A workspace admin of another workspace cannot read this one.
+	if w := f.config(t, f.otherAdmin, f.adminID); w.Code != http.StatusForbidden {
+		t.Errorf("other workspace admin status = %d, want 403", w.Code)
+	}
+	// A plain member has no access, even to their own workspace.
+	for name, tc := range map[string]struct{ user, workspace string }{
+		"admin ws member":    {f.member, f.adminID},
+		"other ws member":    {f.otherMember, f.otherID},
+		"member elsewhere":   {f.member, f.otherID},
+		"admin ws admin own": {f.admin, f.adminID},
+	} {
+		w := f.config(t, tc.user, tc.workspace)
+		if name == "admin ws admin own" {
+			// The admin workspace's admin is a workspace admin of that
+			// workspace, so it reads it (read-only).
+			if w.Code != http.StatusOK {
+				t.Errorf("%s: status = %d, want 200", name, w.Code)
+			}
+			continue
+		}
+		if w.Code != http.StatusForbidden {
+			t.Errorf("%s: status = %d, want 403", name, w.Code)
+		}
+	}
+}
+
+func TestWelinkNotifyConfig_GlobalAdminWritesEveryWorkspace(t *testing.T) {
+	f := newWelinkNotifyFixture(t, "global")
+	if w := f.appoint(t, f.owner, f.member, f.adminID); w.Code != http.StatusOK {
+		t.Fatalf("appoint status = %d: %s", w.Code, w.Body.String())
+	}
+	t.Cleanup(func() { _ = f.remove(t, f.owner, f.member, f.adminID) })
+
+	w := f.config(t, f.member, f.otherID)
+	if w.Code != http.StatusOK {
+		t.Fatalf("global admin status = %d, want 200: %s", w.Code, w.Body.String())
+	}
+	var resp WelinkNotifyConfigResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Access != welinkAccessWrite || !resp.IsGlobalAdmin {
+		t.Errorf("access = %q is_global_admin = %v, want write/true", resp.Access, resp.IsGlobalAdmin)
+	}
+	if len(resp.Workspaces) < 2 {
+		t.Errorf("workspaces = %d, want every workspace", len(resp.Workspaces))
+	}
+
+	saveReq := f.save(t, f.member, f.otherID, []WelinkNotifyPolicyInput{
+		{Event: welinkEventOpsAlert, MinLevel: strPtr("critical"), RecipientIDs: []string{f.otherMember}},
+		{Event: welinkEventBlockedTask, RecipientIDs: []string{f.otherMember}},
+	})
+	if saveReq.Code != http.StatusOK {
+		t.Fatalf("save status = %d: %s", saveReq.Code, saveReq.Body.String())
+	}
+	w = f.config(t, f.member, f.otherID)
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Policies) != 2 {
+		t.Fatalf("policies = %d, want 2", len(resp.Policies))
+	}
+	for _, policy := range resp.Policies {
+		if policy.Event == welinkEventOpsAlert {
+			if policy.MinLevel == nil || *policy.MinLevel != "critical" {
+				t.Errorf("ops_alert min_level = %v, want critical", policy.MinLevel)
+			}
+		}
+		if len(policy.RecipientIDs) != 1 || policy.RecipientIDs[0] != f.otherMember {
+			t.Errorf("%s recipients = %v, want [%s]", policy.Event, policy.RecipientIDs, f.otherMember)
+		}
+	}
+}
+
+func TestWelinkNotifyPolicies_WriteAndValidation(t *testing.T) {
+	f := newWelinkNotifyFixture(t, "save")
+	// A workspace admin is read-only and cannot save.
+	w := f.save(t, f.otherAdmin, f.otherID, []WelinkNotifyPolicyInput{
+		{Event: welinkEventBlockedTask, RecipientIDs: []string{f.otherMember}},
+	})
+	if w.Code != http.StatusForbidden {
+		t.Errorf("workspace admin save status = %d, want 403", w.Code)
+	}
+	// A plain member cannot save either.
+	w = f.save(t, f.member, f.adminID, []WelinkNotifyPolicyInput{
+		{Event: welinkEventBlockedTask, RecipientIDs: []string{f.member}},
+	})
+	if w.Code != http.StatusForbidden {
+		t.Errorf("member save status = %d, want 403", w.Code)
+	}
+	// A recipient must belong to the workspace.
+	w = f.save(t, f.owner, f.otherID, []WelinkNotifyPolicyInput{
+		{Event: welinkEventBlockedTask, RecipientIDs: []string{f.member}},
+	})
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("non-member recipient status = %d, want 400: %s", w.Code, w.Body.String())
+	}
+	// The ops alert level defaults to "warning and above".
+	w = f.save(t, f.owner, f.otherID, []WelinkNotifyPolicyInput{
+		{Event: welinkEventOpsAlert, RecipientIDs: []string{f.otherMember}},
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("owner save status = %d: %s", w.Code, w.Body.String())
+	}
+	var saved struct {
+		Policies []WelinkNotifyPolicy `json:"policies"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &saved); err != nil {
+		t.Fatal(err)
+	}
+	if len(saved.Policies) != 1 || saved.Policies[0].Event != welinkEventOpsAlert {
+		t.Fatalf("saved policies = %+v", saved.Policies)
+	}
+	if saved.Policies[0].MinLevel == nil || *saved.Policies[0].MinLevel != welinkDefaultMinLevel {
+		t.Errorf("default min_level = %v, want %s", saved.Policies[0].MinLevel, welinkDefaultMinLevel)
+	}
+	// An unknown event is refused.
+	w = f.save(t, f.owner, f.otherID, []WelinkNotifyPolicyInput{{Event: "unknown", RecipientIDs: []string{}}})
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("unknown event status = %d, want 400", w.Code)
+	}
+	// Events left out of the next save are removed from the stored policy.
+	w = f.save(t, f.owner, f.otherID, []WelinkNotifyPolicyInput{
+		{Event: welinkEventBlockedTask, RecipientIDs: []string{f.otherMember}},
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("second save status = %d: %s", w.Code, w.Body.String())
+	}
+	cfg := f.config(t, f.owner, f.otherID)
+	var resp WelinkNotifyConfigResponse
+	if err := json.Unmarshal(cfg.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Policies) != 1 || resp.Policies[0].Event != welinkEventBlockedTask {
+		t.Errorf("stored policies = %+v, want only blocked_task", resp.Policies)
+	}
+}
+
+func TestGlobalAdmins_OnlyOwnerAppoints(t *testing.T) {
+	f := newWelinkNotifyFixture(t, "appoint")
+	// A workspace admin (not the owner) cannot appoint.
+	w := f.appoint(t, f.admin, f.member, f.adminID)
+	if w.Code != http.StatusForbidden {
+		t.Errorf("admin appoint status = %d, want 403", w.Code)
+	}
+	// A plain member cannot appoint.
+	w = f.appoint(t, f.member, f.member, f.adminID)
+	if w.Code != http.StatusForbidden {
+		t.Errorf("member appoint status = %d, want 403", w.Code)
+	}
+	// The owner cannot appoint someone outside the admin workspace.
+	w = f.appoint(t, f.owner, f.otherMember, f.adminID)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("outsider appoint status = %d, want 400", w.Code)
+	}
+	// The owner appoints a member of the admin workspace.
+	w = f.appoint(t, f.owner, f.admin, f.adminID)
+	if w.Code != http.StatusOK {
+		t.Fatalf("owner appoint status = %d: %s", w.Code, w.Body.String())
+	}
+	t.Cleanup(func() { _ = f.remove(t, f.owner, f.admin, f.adminID) })
+	var result GlobalAdminsResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, id := range result.GlobalAdminUserIDs {
+		if id == f.admin {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("appointed user %s missing from %v", f.admin, result.GlobalAdminUserIDs)
+	}
+	// The appointed person may now write another workspace's policy.
+	cfg := f.config(t, f.admin, f.otherID)
+	if cfg.Code != http.StatusOK {
+		t.Fatalf("appointed global admin config status = %d: %s", cfg.Code, cfg.Body.String())
+	}
+	// The owner removes them: access to the other workspace is gone again.
+	w = f.remove(t, f.owner, f.admin, f.adminID)
+	if w.Code != http.StatusOK {
+		t.Fatalf("owner remove status = %d: %s", w.Code, w.Body.String())
+	}
+	if w := f.config(t, f.admin, f.otherID); w.Code != http.StatusForbidden {
+		t.Errorf("removed global admin status = %d, want 403", w.Code)
+	}
+}
+
+func TestGlobalAdmins_ListRequiresMembership(t *testing.T) {
+	f := newWelinkNotifyFixture(t, "list")
+	req := newRequestAs(f.member, http.MethodGet, "/api/global-admins", nil)
+	req.Header.Set("X-Workspace-ID", f.adminID)
+	w := httptest.NewRecorder()
+	testHandler.ListGlobalAdmins(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("member list status = %d: %s", w.Code, w.Body.String())
+	}
+	var resp GlobalAdminsResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.CanManage {
+		t.Error("a plain member must not manage global administrators")
+	}
+	// The owner of the admin workspace, inside it, may manage them.
+	req = newRequestAs(f.owner, http.MethodGet, "/api/global-admins", nil)
+	req.Header.Set("X-Workspace-ID", f.adminID)
+	w = httptest.NewRecorder()
+	testHandler.ListGlobalAdmins(w, req)
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if !resp.CanManage {
+		t.Error("the admin workspace owner must manage global administrators")
+	}
+	// The same owner outside the admin workspace is not a member of it and
+	// gets no access at all.
+	req = newRequestAs(f.owner, http.MethodGet, "/api/global-admins", nil)
+	req.Header.Set("X-Workspace-ID", f.otherID)
+	w = httptest.NewRecorder()
+	testHandler.ListGlobalAdmins(w, req)
+	if w.Code != http.StatusForbidden {
+		t.Errorf("the owner outside the admin workspace status = %d, want 403: %s", w.Code, w.Body.String())
+	}
+}
+
+// Workspace teardown removes the workspace's WeLink notification policies, the
+// one workspace-owned WeLink table (workspaceDeletionManifest).
+func TestDeleteWorkspace_RemovesWelinkNotifyPolicies(t *testing.T) {
+	if testPool == nil {
+		t.Skip("database not available")
+	}
+	ctx := context.Background()
+	slug := fmt.Sprintf("welink-delete-%d", time.Now().UnixNano())
+	wsID := createDeleteLockTestWorkspace(t, slug)
+	if _, err := testPool.Exec(ctx, `
+INSERT INTO welink_notify_policy (workspace_id, event, min_level, recipient_ids)
+VALUES ($1, 'ops_alert', 'warning', '[]'::jsonb), ($1, 'blocked_task', NULL, '[]'::jsonb)`, wsID); err != nil {
+		t.Fatalf("insert policy: %v", err)
+	}
+	w := httptest.NewRecorder()
+	req := withURLParam(newRequestAs(testUserID, http.MethodDelete, "/api/workspaces/"+wsID, nil), "id", wsID)
+	testHandler.DeleteWorkspace(w, req)
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204: %s", w.Code, w.Body.String())
+	}
+	var left int
+	if err := testPool.QueryRow(ctx, `SELECT count(*) FROM welink_notify_policy WHERE workspace_id = $1`, wsID).Scan(&left); err != nil {
+		t.Fatalf("count policy: %v", err)
+	}
+	if left != 0 {
+		t.Fatalf("welink_notify_policy rows left after workspace delete: %d", left)
+	}
+}

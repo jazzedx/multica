@@ -250,6 +250,10 @@
       "purpose": "连接聊天工具，让智能体在里面收发消息。",
       "keywords": "消息渠道, 渠道"
     },
+    "settings_welink_notify": {
+      "purpose": "选择哪些事件发送 WeLink 通知，以及由哪些人在通知中心接收。",
+      "keywords": "WeLink 通知, WeLink, 通知策略, 通知设置"
+    },
     "settings_mcp": {
       "purpose": "添加 MCP 服务器，让智能体可以使用它们提供的工具。",
       "keywords": "MCP 服务器, MCP, 工具, 智能体工具"

@@ -232,6 +232,10 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"issue_environment_config":           workspaceDelete,
 	"workspace_app_setting":              workspaceDelete,
 	"app_tool_class_override":            workspaceDelete,
+	"global_admin":                       workspaceDeleteKeep, // Instance-wide role, not workspace-owned.
+	"welink_installation":                workspaceDeleteKeep, // Instance-wide WeLink app installation.
+	"welink_notify_policy":               workspaceDelete,
+	"welink_user_binding":                workspaceDeleteKeep, // User-scoped WeLink identity, no workspace_id.
 	"workspace":                          workspaceDelete,
 	"workspace_invitation":               workspaceDelete,
 	"workspace_share_link":               workspaceDelete,

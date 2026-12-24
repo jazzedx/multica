@@ -1573,3 +1573,20 @@ Seams in upstream files:
 | --- | --- | --- |
 | `server/internal/custom/pipelineconsole/snapshot.go`、`snapshot_test.go` | 识别阻塞状态（`blocked` / `flow_blocked` / 状态名含「阻塞」「需介入」），投影节点为 `blocked` 并生成 `kind: "blocked"` 的卡住项（不进入 escalation） | Low. Own custom package. |
 | `packages/custom-requirements/pipeline-console/{model.ts,normalize.ts,inbox-model.ts,copy.ts,inbox-view.tsx,inbox-model.test.ts,stage2-views.test.tsx}` | 解析 `blocked` 类型、按工位 `next_status_key` / `back_status_key` 生成路由目标、阻塞处理面板与确认/等待/冲突提示 | Low. Own custom package. |
+
+## WeLink 通知配置（VTX-329 A-1）
+
+实例级「全局管理员」与设置 › 集成 › WeLink 通知配置页：全局管理员（及管理租户工作区所有者）可为各工作区保存通知策略，工作区管理员只读本工作区，普通成员无入口；WeLink 应用尚未接入，页面如实显示「未接入」与空投递日志（发送、队列与事件钩子属于 A-2）。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/welink_notify_fork.go`、`welink_notify_fork_test.go` | 全局管理员任命/移除、WeLink 通知配置读写与访问判定 | Low. Fork-owned handler file; 路由只登记一次。 |
+| `server/cmd/server/router.go` | 注册 `/api/welink/notify/*` 与 `/api/global-admins/*`（`RequireHumanActor`） | Low. 仅路由登记。 |
+| `server/migrations/20261224014445_welink_notify{.up,.down}.sql` | `global_admin`、`welink_installation`、`welink_user_binding`、`welink_notify_policy` 表 | Low. 新表，无外键。 |
+| `packages/core/welink-notify/*`、`packages/core/package.json` | 配置与全局管理员接口的 Query/Zod schema | Low. Own module; 仅 export map 一行。 |
+| `packages/views/welink-notify/*` | 配置页四态（可写/只读/无入口/未接入横幅）、工作区选择器、事件行与接收人 chips、空投递日志、i18n（en + zh-Hans，其余语言回退英文） | Low. Own namespace `welink-notify`。 |
+| `packages/views/settings/components/settings-page.tsx`、`members-tab.tsx` | 设置页入口（有访问权才显示）与成员页全局管理员卡片/徽标 | Low. 入口与徽标为薄适配，逻辑在 `welink-notify` 与接口里。 |
+| `packages/views/locales/*/settings.json` | `page.tabs.welink_notify` 与 `members.global_admin_*` 文案（9 个 locale） | Low. Copy only. |
+| `server/internal/handler/workspace.go`、`workspace_delete_manifest_test.go` | 工作区删除图调用 `deleteWelinkNotifyWorkspaceData` 清掉 `welink_notify_policy`；删除清单登记 4 张 WeLink 表（策略随工作区删除，其余 3 张实例级/用户级保留） | Low. 删除图一行调用 + 清单登记；新工作区级表必须同时登记两处。 |
+| `packages/views/feature-map/registry.ts`、`registry.test.ts`、`packages/views/locales/*/feature-map.json` | 功能地图登记 `settings_welink_notify` 设置项与 9 个 locale 的用途/关键词文案 | Low. 仅新增一条注册项与文案。 |
+| `packages/views/settings/components/settings-page.test.tsx` | 集成区页签清单补上「WeLink notifications」一条 | Low. 既有用例的期望列表随新页签更新一行。 |

@@ -1814,6 +1814,10 @@ func (h *Handler) deleteWorkspaceDataTimed(ctx context.Context, wsID pgtype.UUID
 			run:  func() error { return qtx.DeleteWorkspaceLeafData(ctx, wsID) },
 		},
 		{
+			name: "delete WeLink notification policies",
+			run:  func() error { return deleteWelinkNotifyWorkspaceData(ctx, tx, wsID) },
+		},
+		{
 			name: "delete autopilot runs",
 			run:  func() error { return qtx.DeleteWorkspaceAutopilotRuns(ctx, wsID) },
 		},

@@ -911,7 +911,8 @@
       "channels": "Mensageria",
       "workflows": "Fluxos de trabalho",
       "voice_input": "Entrada de voz",
-      "multica_mcp": "Multica MCP"
+      "multica_mcp": "Multica MCP",
+      "welink_notify": "Notificações do WeLink"
     },
     "groups": {
       "integrations": "Integrations",
@@ -2179,7 +2180,16 @@
     "remove_member_confirm": "Remover membro",
     "service_accounts_title": "Service accounts",
     "service_accounts_description": "Machine logins for self-hosted cloud, managed in the Self-hosted cloud settings. They take no seat.",
-    "service_account_badge": "Service account"
+    "service_account_badge": "Service account",
+    "global_admin_title": "Global administrators",
+    "global_admin_description": "Global administrators configure WeLink notifications for every workspace. Only the owner of the admin workspace can appoint or remove them.",
+    "global_admin_badge": "Global admin",
+    "global_admin_appoint": "Appoint a global administrator",
+    "global_admin_remove": "Remove {{name}} as global administrator",
+    "global_admin_empty": "No global administrators yet",
+    "global_admin_appointed": "Global administrator appointed",
+    "global_admin_removed": "Global administrator removed",
+    "global_admin_failed": "Could not change the global administrator"
   },
   "integrations": {
     "status_connected": "Conectado",
