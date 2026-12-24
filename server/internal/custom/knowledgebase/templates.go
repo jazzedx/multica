@@ -78,6 +78,7 @@ type KnowledgeEntryInput struct {
 	ConstraintImpact    string         `json:"constraintImpact,omitempty"`
 	Arbitration         string         `json:"arbitration,omitempty"`
 	ArbitratedAt        string         `json:"arbitratedAt,omitempty"`
+	Conflict            string         `json:"conflict,omitempty"`
 	ConfirmedBy         string         `json:"confirmedBy,omitempty"`
 	ConfirmedAt         string         `json:"confirmedAt,omitempty"`
 	ConfirmedRevision   int64          `json:"confirmedRevision,omitempty"`
@@ -204,6 +205,7 @@ func RenderKnowledgeEntry(input KnowledgeEntryInput) (string, error) {
 	writeOptionalField("影响", constraintImpact)
 	writeOptionalField("裁决", input.Arbitration)
 	writeOptionalField("裁决时间", input.ArbitratedAt)
+	writeOptionalField("冲突", truncateRunes(strings.TrimSpace(input.Conflict), MaxConflictRunes))
 	writeOptionalField("确认人", input.ConfirmedBy)
 	writeOptionalField("确认时间", input.ConfirmedAt)
 	if input.ConfirmedRevision > 0 {
@@ -294,6 +296,7 @@ func KnowledgeEntryInputFromEntry(entry KnowledgeEntry) KnowledgeEntryInput {
 		ConstraintImpact:    entry.ConstraintImpact,
 		Arbitration:         entry.Arbitration,
 		ArbitratedAt:        entry.ArbitratedAt,
+		Conflict:            entry.Conflict,
 		ConfirmedBy:         entry.ConfirmedBy,
 		ConfirmedAt:         entry.ConfirmedAt,
 		ConfirmedRevision:   entry.ConfirmedRevision,

@@ -290,7 +290,7 @@ export interface WorkbenchUrlParams {
 
 export const MATERIAL_URL_RE = /^MAT-\d{3,}$/;
 export const KNOWLEDGE_PAGE_URL_RE = /^(BP|BR|TM|RL|PN|OQ)-\d{3,}$/;
-export const KNOWLEDGE_VIEW_PARAMS = ["index", "lint"] as const;
+export const KNOWLEDGE_VIEW_PARAMS = ["index", "lint", "review", "conflict"] as const;
 export const ANCHOR_URL_RE = /^p-\d{2,}$/;
 export const MATERIAL_STATUS_PARAMS = ["all", "failed", "parsing", "importing", "ready"] as const;
 
