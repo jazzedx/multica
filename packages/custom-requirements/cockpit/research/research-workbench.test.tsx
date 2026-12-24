@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => {
     getAttachmentTextContent: vi.fn(),
     attachmentTexts: new Map<string, string>(),
     listDocComments: vi.fn(),
+    listDocTree: vi.fn(),
     createDocComment: vi.fn(),
     createIssue: vi.fn(),
     push: vi.fn(),
@@ -110,6 +111,11 @@ vi.mock("@multica/core/docs", () => ({
   docCommentsOptions: (wsId: string, docId: string) => ({
     queryKey: ["test-doc-comments", wsId, docId],
     queryFn: () => mocks.listDocComments(docId),
+  }),
+  docTreeOptions: (wsId: string) => ({
+    queryKey: ["test-doc-tree", wsId],
+    queryFn: async () => mocks.listDocTree(),
+    staleTime: 30_000,
   }),
 }));
 
@@ -315,6 +321,8 @@ function resetFixtures() {
   mocks.getAttachmentTextContent.mockResolvedValue({ text: "", originalContentType: "text/plain" });
   mocks.attachmentTexts.clear();
   mocks.listDocComments.mockReset();
+  mocks.listDocTree.mockReset();
+  mocks.listDocTree.mockResolvedValue({ folders: [], docs: [] });
   mocks.createDocComment.mockReset();
   mocks.createIssue.mockReset();
   mocks.push.mockReset();
@@ -500,7 +508,9 @@ function renderWorkbench(overrides: Partial<React.ComponentProps<typeof Research
 }
 
 async function waitForCatalog() {
-  await waitFor(() => expect(document.querySelector('[data-domain="all"]')).toBeTruthy());
+  // The zone rail renders for every zone inside the catalog gate; the nav tree
+  // only shows on the evidence/knowledge zones.
+  await waitFor(() => expect(document.querySelector("[data-zone-rail]")).toBeTruthy());
 }
 
 function pushCreatedMaterialIntoCatalog() {
@@ -594,7 +604,7 @@ function openDeliverPanel() {
 
 beforeEach(() => {
   localStorage.clear();
-  mocks.search = "project=p1";
+  mocks.search = "project=p1&zone=knowledge&filter=all";
   resetFixtures();
 });
 
@@ -6174,5 +6184,116 @@ describe("MULT-218 research workbench cross-intent routing to docs", () => {
         "true",
       ),
     );
+  });
+});
+
+describe("ResearchWorkbench six research zones", () => {
+  it("lands on the overview by default with the zone rail and project counters", async () => {
+    mocks.search = "project=p1";
+    renderWorkbench();
+    await waitForCatalog();
+
+    expect(document.querySelector("[data-research-overview]")).toBeTruthy();
+    expect(document.querySelector("[data-overview-project]")?.textContent).toBe("项目一");
+
+    const rail = document.querySelector('nav[aria-label="调研区域"]');
+    expect(rail).toBeTruthy();
+    expect(Array.from(rail!.querySelectorAll("button")).map((button) => button.textContent)).toEqual([
+      "概览",
+      "资料1",
+      "知识2",
+      "需求1",
+      "缺口与追问",
+      "交付物0",
+    ]);
+    expect(rail!.querySelector('[data-zone="overview"]')?.getAttribute("aria-current")).toBe("page");
+    // The legacy nav tree only shows on the evidence and knowledge zones.
+    expect(document.querySelector('nav[aria-label="调研工作台区域"]')).toBeNull();
+    expect(document.body.textContent).not.toContain("新建调研项目");
+    expect(document.body.textContent).not.toContain("调研项目列表");
+  });
+
+  it("opens the material intake dialog from the overview empty state", async () => {
+    mocks.search = "project=p1";
+    mocks.catalog = catalogFixture({ materials: [], knowledge: [] });
+    renderWorkbench({ candidates: [], selected: null });
+    await waitForCatalog();
+
+    expect(document.querySelector("[data-overview-empty]")).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: RESEARCH_COPY.overviewPage.emptyAddMaterial }),
+    );
+    expect(await screen.findByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
+  });
+
+  it("switches zones from the rail and mirrors the zone onto the URL", async () => {
+    mocks.search = "project=p1";
+    renderWorkbench();
+    await waitForCatalog();
+
+    fireEvent.click(document.querySelector('[data-zone="knowledge"]') as HTMLElement);
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+    expect(mocks.push).toHaveBeenLastCalledWith(
+      "/acme/cockpit/research?project=p1&req=MULT-101&zone=knowledge&filter=all",
+    );
+    expect(document.querySelector('nav[aria-label="调研工作台区域"]')).toBeTruthy();
+
+    fireEvent.click(document.querySelector('[data-zone="gaps"]') as HTMLElement);
+    await waitFor(() => expect(document.querySelector("[data-zone-placeholder]")).toBeTruthy());
+    expect(mocks.push).toHaveBeenLastCalledWith(
+      "/acme/cockpit/research?project=p1&req=MULT-101&zone=gaps",
+    );
+
+    fireEvent.click(document.querySelector('[data-zone="deliverables"]') as HTMLElement);
+    await waitFor(() => expect(document.querySelector("[data-research-deliverable]")).toBeTruthy());
+
+    fireEvent.click(document.querySelector('[data-zone="requirements"]') as HTMLElement);
+    await waitFor(() => expect(document.querySelector("[data-output-zone]")).toBeTruthy());
+
+    fireEvent.click(document.querySelector('[data-zone="overview"]') as HTMLElement);
+    await waitFor(() => expect(document.querySelector("[data-research-overview]")).toBeTruthy());
+  });
+
+  it("opens the knowledge canvas with the pending filter from the overview pending counter", async () => {
+    mocks.search = "project=p1";
+    renderWorkbench();
+    await waitForCatalog();
+
+    fireEvent.click(document.querySelector('[data-overview-stat="pending"]') as HTMLElement);
+    await waitFor(() =>
+      expect(document.querySelector('[data-filter="pending"]')?.getAttribute("aria-pressed")).toBe(
+        "true",
+      ),
+    );
+    expect(mocks.push).toHaveBeenLastCalledWith(
+      "/acme/cockpit/research?project=p1&req=MULT-101&zone=knowledge&filter=pending",
+    );
+  });
+
+  it("opens the knowledge canvas with the conflict filter from the overview conflict counter", async () => {
+    mocks.search = "project=p1";
+    renderWorkbench();
+    await waitForCatalog();
+
+    fireEvent.click(document.querySelector('[data-overview-stat="conflict"]') as HTMLElement);
+    await waitFor(() =>
+      expect(document.querySelector('[data-filter="conflict"]')?.getAttribute("aria-pressed")).toBe(
+        "true",
+      ),
+    );
+  });
+
+  it("shows the overview metrics for the current project only", async () => {
+    mocks.search = "project=p1";
+    mocks.catalog = catalogFixture({
+      knowledge: catalogFixture().knowledge.map((category: Record<string, unknown>) =>
+        category.key === "business_rule" ? { ...category, entries: [] } : category,
+      ),
+    });
+    renderWorkbench();
+    await waitForCatalog();
+    expect(document.querySelector('[data-overview-stat="requirements"]')?.textContent).toContain("1");
+    expect(document.querySelector("[data-overview-coverage-bar]")).toBeTruthy();
+    expect(document.querySelector('[data-flow-step="materials"]')?.textContent).toContain("1");
   });
 });
