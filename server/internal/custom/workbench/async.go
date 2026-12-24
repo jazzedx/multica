@@ -399,7 +399,7 @@ func (e Endpoint) submitIssueQuestion(w http.ResponseWriter, r *http.Request, re
 	e.submitPrepared(w, r, actor, agents, submission{
 		Mode:          ModeIssue,
 		ChatSessionID: request.ChatSessionID,
-		ChatMessage:   request.Message,
+		ChatMessage:   request.chatText,
 		Plans: []stepPlan{{
 			Step:         StepQuestion,
 			Kind:         kind,
@@ -456,7 +456,7 @@ func (e Endpoint) submitProjectQuestion(w http.ResponseWriter, r *http.Request, 
 		Mode:          ModeProjectQuestion,
 		Plans:         []stepPlan{plan},
 		ChatSessionID: request.ChatSessionID,
-		ChatMessage:   request.Message,
+		ChatMessage:   request.chatText,
 	})
 }
 
@@ -497,7 +497,7 @@ func (e Endpoint) submitGapQuestions(w http.ResponseWriter, r *http.Request, req
 		Intent:        IntentGapQuestions,
 		Plans:         []stepPlan{plan},
 		ChatSessionID: request.ChatSessionID,
-		ChatMessage:   request.Message,
+		ChatMessage:   request.chatText,
 	})
 }
 
@@ -530,7 +530,7 @@ func (e Endpoint) submitExtractDraftsIntent(w http.ResponseWriter, r *http.Reque
 		Intent:        IntentExtractDrafts,
 		Plans:         []stepPlan{draftPlanFromPrep(request.ProjectID, request.StageID, request.materialIDs, prep)},
 		ChatSessionID: request.ChatSessionID,
-		ChatMessage:   request.Message,
+		ChatMessage:   request.chatText,
 	})
 }
 
@@ -640,7 +640,7 @@ func (e Endpoint) submitAutoIntent(w http.ResponseWriter, r *http.Request, reque
 		Intent:        IntentAuto,
 		Plans:         plans,
 		ChatSessionID: request.ChatSessionID,
-		ChatMessage:   request.Message,
+		ChatMessage:   request.chatText,
 	})
 }
 

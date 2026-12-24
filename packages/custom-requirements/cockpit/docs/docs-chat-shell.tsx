@@ -176,6 +176,18 @@ export function DocsChatShell({
     references,
   });
 
+  // An open shared chat session keeps the agent it was created with; show that
+  // agent in the header instead of the scenario's next-chat preference.
+  const sessionAgent = controller.activeSessionId ? controller.activeAgent : null;
+  const headerAgentChoice =
+    sessionAgent && sessionAgent.name !== scenarioAgent.choice.name
+      ? {
+          ...scenarioAgent.choice,
+          agentId: sessionAgent.id,
+          name: sessionAgent.name,
+        }
+      : scenarioAgent.choice;
+
   const sidebarToggleRef = useRef<HTMLButtonElement | null>(null);
   const artifactToggleRef = useRef<HTMLButtonElement | null>(null);
 
@@ -669,7 +681,7 @@ export function DocsChatShell({
               compact
               config={scenarioAgent.config}
               selected={scenarioAgent.selected}
-              choice={scenarioAgent.choice}
+              choice={headerAgentChoice}
               loading={scenarioAgent.loading}
               loadFailed={scenarioAgent.loadFailed}
               onSelect={openAgentSwitch}
@@ -728,6 +740,9 @@ export function DocsChatShell({
         <ChatSurface
           controller={controller}
           sendOverride={scenarioChat.send}
+          sendPending={scenarioChat.sending}
+          onStopOverride={scenarioChat.stop}
+          disableUpload
           composingNew
           emptyState={
             <div

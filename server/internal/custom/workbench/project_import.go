@@ -136,7 +136,7 @@ func (e Endpoint) submitImportResources(w http.ResponseWriter, r *http.Request, 
 		Intent:        IntentImportResources,
 		Plans:         []stepPlan{plan},
 		ChatSessionID: request.ChatSessionID,
-		ChatMessage:   request.Message,
+		ChatMessage:   request.chatText,
 	})
 }
 

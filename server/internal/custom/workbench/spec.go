@@ -201,7 +201,7 @@ func (e Endpoint) replySpecDraft(
 		Intent:        IntentSpecDraft,
 		Plans:         []stepPlan{plan},
 		ChatSessionID: request.ChatSessionID,
-		ChatMessage:   request.Message,
+		ChatMessage:   request.chatText,
 	})
 }
 

@@ -171,7 +171,7 @@ func (e Endpoint) ExtractDrafts(w http.ResponseWriter, r *http.Request, actor Ac
 		return
 	}
 	e.submitPrepared(w, r, actor, agents, submission{
-		Mode: ModeDraftsEndpoint,
+		Mode:  ModeDraftsEndpoint,
 		Plans: []stepPlan{draftPlanFromPrep(util.UUIDToString(request.project), "", request.materialIDs, prep)},
 	})
 }

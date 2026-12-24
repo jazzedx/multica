@@ -531,12 +531,13 @@ describe("VTX-339 docs workbench scenario switching", () => {
       if (!found) throw new Error("agent switch dialog missing");
       return found;
     });
+    expect(dialog.textContent).toContain("当前对话仍使用原智能体");
     fireEvent.click(dialog.querySelector('[data-switch-option="continue"]') as HTMLElement);
     fireEvent.click(dialog.querySelector("[data-switch-confirm]") as HTMLElement);
+    // The open session keeps Mika; the header states the agent the
+    // conversation is actually bound to, not the next-chat preference.
     await waitFor(() =>
-      expect(container.querySelector("[data-assistant-current]")?.textContent).toBe(
-        "需求拆分助手",
-      ),
+      expect(container.querySelector("[data-assistant-current]")?.textContent).toBe(MIKA_ID),
     );
     expect(mocks.controller.setSelectedAgentId).toHaveBeenCalledWith(SPLIT_ID);
     // The open session stays bound to Mika, so the linked request keeps Mika.

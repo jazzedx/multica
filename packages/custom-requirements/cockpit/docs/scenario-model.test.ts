@@ -152,6 +152,7 @@ describe("VTX-339 docs scenarios", () => {
       intent: "spec_draft",
       draftKind: "prd",
       message: "引用来源：M-001\n写一份 PRD",
+      userMessage: "写一份 PRD",
       agentId: SPLIT_ID,
     });
     const noAgent = buildScenarioAssistantRequest({
@@ -166,6 +167,7 @@ describe("VTX-339 docs scenarios", () => {
       stageId: "research.meeting",
       intent: "question",
       message: "整理纪要",
+      userMessage: "整理纪要",
     });
   });
 
@@ -220,6 +222,7 @@ describe("VTX-339 docs scenarios", () => {
       stageId: "docs.spec",
       intent: "question",
       message: "写一份 PRD",
+      userMessage: "写一份 PRD",
     });
     expect(body.draftKind).toBeUndefined();
   });

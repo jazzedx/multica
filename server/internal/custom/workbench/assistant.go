@@ -156,6 +156,11 @@ type Request struct {
 	// with workspace chat. The session must belong to the caller, be active,
 	// and be bound to the same agent.
 	ChatSessionID string `json:"chatSessionId"`
+	// UserMessage is the reader's own text recorded into the linked shared
+	// chat session. It never reaches the model: the prompt is still built
+	// server-side from Message / the fixed intent, so callers that enrich
+	// Message (citations, directives) can keep the transcript human-readable.
+	UserMessage string `json:"userMessage"`
 
 	// issue and project are the ids parsed once at the edge, so nothing
 	// downstream handles a raw string that might not be a UUID.
@@ -164,6 +169,10 @@ type Request struct {
 	materialIDs  []string
 	contextScope string
 	chatSession  pgtype.UUID
+	// chatText is the user turn recorded into the shared chat session: the
+	// explicit UserMessage when given, else the (trimmed) Message before any
+	// decode step clears it.
+	chatText string
 }
 
 // ProjectGuard lets the caller's transport confirm the project is visible to
@@ -478,6 +487,15 @@ func decodeRequest(w http.ResponseWriter, r *http.Request) (Request, bool) {
 	request.ProjectID = strings.TrimSpace(request.ProjectID)
 	request.StageID = strings.TrimSpace(request.StageID)
 	request.Message = strings.TrimSpace(request.Message)
+	request.UserMessage = strings.TrimSpace(request.UserMessage)
+	if utf8.RuneCountInString(request.UserMessage) > maxMessageRunes {
+		writeError(w, http.StatusBadRequest, "userMessage is too long")
+		return Request{}, false
+	}
+	request.chatText = request.Message
+	if request.UserMessage != "" {
+		request.chatText = request.UserMessage
+	}
 	request.Intent = strings.ToLower(strings.TrimSpace(request.Intent))
 	request.AgentID = strings.TrimSpace(request.AgentID)
 	request.ChatSessionID = strings.TrimSpace(request.ChatSessionID)

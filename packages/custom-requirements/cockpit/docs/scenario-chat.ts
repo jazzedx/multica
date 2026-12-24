@@ -120,7 +120,19 @@ export function useScenarioChat(input: ScenarioChatInput): ScenarioChatState {
         const rawReply = await requestWorkbenchEndpoint(
           "/api/workbench/assistant",
           { method: "POST", body: JSON.stringify(body) },
-          { signal: abortController.signal },
+          {
+            signal: abortController.signal,
+            onPhase: (phase) => {
+              // The server records the user turn as soon as the task is
+              // enqueued; refresh the shared transcript so it shows while the
+              // assistant is still working.
+              if (phase === "pending" && usedSessionId) {
+                void queryClient.invalidateQueries({
+                  queryKey: chatKeys.messages(usedSessionId),
+                });
+              }
+            },
+          },
         );
         const reply = parseScenarioAssistantReply(rawReply);
         if (!reply.available) setUnavailableReason(reply.reason);

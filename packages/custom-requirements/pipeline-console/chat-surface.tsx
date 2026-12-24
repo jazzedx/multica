@@ -58,6 +58,12 @@ export interface ChatSurfaceProps {
   /** Routes the composer's send through another transport while the transcript
    *  and session list stay on the shared controller (docs scenario sends). */
   sendOverride?: (content: string) => Promise<boolean>;
+  /** Whether the overridden send is still in flight (drives the stop button). */
+  sendPending?: boolean;
+  /** Stops the overridden send; used while `sendPending` is true. */
+  onStopOverride?: () => void;
+  /** Hide the attachment uploader when the overridden transport does not carry attachments. */
+  disableUpload?: boolean;
   /** Collapse the transcript (「只看产物 / 折叠对话」), keeping the composer. */
   collapsed?: boolean;
   collapsedLabel?: (count: number) => string;
@@ -86,6 +92,9 @@ export function ChatSurface({
   afterInput,
   transformContent,
   sendOverride,
+  sendPending = false,
+  onStopOverride,
+  disableUpload = false,
   collapsed = false,
   collapsedLabel,
   collapsedExpandLabel,
@@ -238,9 +247,9 @@ export function ChatSurface({
             draftInsertRequest={c.draftInsertRequest}
             onDraftInsertApplied={c.handleDraftInsertApplied}
             onRestoreDraftApplied={c.handleRestoreDraftApplied}
-            uploadEnabled={c.uploadEnabled && !c.isAgentAccessRevoked}
-            onStop={c.handleStop}
-            isRunning={!!c.pendingTaskId}
+            uploadEnabled={c.uploadEnabled && !disableUpload && !c.isAgentAccessRevoked}
+            onStop={sendPending && onStopOverride ? onStopOverride : c.handleStop}
+            isRunning={!!c.pendingTaskId || sendPending}
             allowSubmitWhileRunning={c.pendingTask?.supports_queue === true}
             canSteerWhileRunning={c.pendingTask?.can_supplement}
             disabled={

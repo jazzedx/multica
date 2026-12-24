@@ -42,6 +42,8 @@ export const SCENARIO_COPY = {
   newChatHint: "当前对话保留在侧栏，右侧产物区切换为新的产物形态。",
   continueOption: "在当前会话继续",
   continueHint: "保留当前对话，下一条消息在当前会话里继续发送。",
+  agentContinueHint:
+    "保留当前对话；当前对话仍使用原智能体，新智能体从下一次新开会话起生效。",
   cancel: "取消",
   confirm: "确认切换",
   emptyTitle: (agentName: string) => `和 ${agentName} 一起写文档`,
@@ -229,9 +231,11 @@ export function ScenarioSwitchDialog({
     kind === "scenario"
       ? SCENARIO_COPY.scenarioDialogHint(fromName, toName)
       : SCENARIO_COPY.agentDialogHint(fromName, toName);
+  const continueHint =
+    kind === "agent" ? SCENARIO_COPY.agentContinueHint : SCENARIO_COPY.continueHint;
   const options: readonly { id: ScenarioSwitchMode; label: string; hint: string }[] = [
     { id: "new", label: SCENARIO_COPY.newChatOption, hint: SCENARIO_COPY.newChatHint },
-    { id: "continue", label: SCENARIO_COPY.continueOption, hint: SCENARIO_COPY.continueHint },
+    { id: "continue", label: SCENARIO_COPY.continueOption, hint: continueHint },
   ];
 
   return (

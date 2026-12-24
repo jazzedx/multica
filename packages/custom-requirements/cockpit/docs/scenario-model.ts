@@ -159,6 +159,8 @@ export interface ScenarioAssistantRequestBody {
   intent: string;
   draftKind?: "prd" | "ued";
   message: string;
+  /** The reader's own text (without citations / directives) recorded in the shared chat session. */
+  userMessage?: string;
   agentId?: string;
   /** Shared chat session this turn is written into (docs workbench ↔ workspace chat). */
   chatSessionId?: string;
@@ -195,6 +197,7 @@ export function buildScenarioAssistantRequest(input: {
     : "";
   const directive = capability.directive ? `\n${capability.directive}` : "";
   const message = `${contextLine}${input.message.trim()}${directive}`;
+  const userMessage = input.message.trim() || undefined;
   const agentId = input.agentId?.trim() || undefined;
   const chatSessionId = input.chatSessionId?.trim() || undefined;
   const requirementId = input.requirementId?.trim() || undefined;
@@ -209,6 +212,7 @@ export function buildScenarioAssistantRequest(input: {
       intent: capability.intent,
       draftKind: capability.draftKind,
       message,
+      ...(userMessage ? { userMessage } : {}),
       ...(agentId ? { agentId } : {}),
       ...(chatSessionId ? { chatSessionId } : {}),
     };
@@ -219,6 +223,7 @@ export function buildScenarioAssistantRequest(input: {
     stageId: capability.stageId,
     intent: capability.intent,
     message,
+    ...(userMessage ? { userMessage } : {}),
     ...(agentId ? { agentId } : {}),
     ...(chatSessionId ? { chatSessionId } : {}),
   };
