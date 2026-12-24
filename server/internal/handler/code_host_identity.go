@@ -39,6 +39,11 @@ var errCodeHostTokenRejected = errors.New("the code host rejected the token")
 // the token needs a scope the member has not granted.
 var errCodeHostTokenScope = fmt.Errorf("%w; a GitLab personal access token needs the api or read_user scope", errCodeHostTokenRejected)
 
+// errCodeHostTokenRepositoryScope is a GitLab token that signs in but cannot
+// read repositories over Git: the API check passed on read_api, while a native
+// checkout needs read_repository (VTX-324).
+var errCodeHostTokenRepositoryScope = errors.New("this GitLab personal access token cannot read repositories; add the read_repository scope to the token (api also works) and bind it again")
+
 // codeHostIdentityUser admits only a verified browser session of the member
 // itself: agents and API tokens can never read or replace a personal token.
 func (h *Handler) codeHostIdentityUser(w http.ResponseWriter, r *http.Request) (string, bool) {
@@ -175,6 +180,10 @@ func (h *Handler) CodeHostIdentity(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
+	if scopes, known := h.codeHostTokenScopes(r.Context(), conn, token); known && !gitLabTokenReadsRepositories(scopes) {
+		writeError(w, http.StatusBadRequest, errCodeHostTokenRepositoryScope.Error())
+		return
+	}
 	err = h.PoissonAccounts.SetCodeHostToken(r.Context(), userID, instance, conn.Provider, login, token)
 	if errors.Is(err, poissonaccount.ErrInvalidToken) {
 		writeError(w, http.StatusBadRequest, "invalid token")
@@ -204,6 +213,62 @@ func (h *Handler) DeleteCodeHostIdentity(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// gitLabTokenReadsRepositories reports whether a GitLab token's scopes allow a
+// native Git checkout. The api scope covers every endpoint and read_repository
+// (or write_repository) is the narrow scope Git over HTTPS accepts.
+func gitLabTokenReadsRepositories(scopes []string) bool {
+	for _, scope := range scopes {
+		switch scope {
+		case "api", "read_repository", "write_repository":
+			return true
+		}
+	}
+	return false
+}
+
+// codeHostTokenScopes asks the code host which scopes a token carries. known
+// is false when the code host cannot report them (another provider, an older
+// instance, a token type without introspection); binding then proceeds as
+// before and the first checkout reports the refusal.
+func (h *Handler) codeHostTokenScopes(ctx context.Context, conn db.VcsConnection, token string) (scopes []string, known bool) {
+	if conn.Provider != "gitlab" {
+		return nil, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	if !conn.RelayID.Valid {
+		provider, ok := vcs.For(conn.Provider)
+		checker, supports := provider.(vcs.TokenScopeChecker)
+		if !ok || !supports {
+			return nil, false
+		}
+		scopes, err := checker.TokenScopes(ctx, vcs.NormalizeInstanceURL(conn.InstanceUrl), token)
+		if err != nil {
+			return nil, false
+		}
+		return scopes, true
+	}
+	if h.RelaySessions == nil {
+		return nil, false
+	}
+	req := relay.Request{Operation: "token_scopes", Auth: relay.Auth{Mode: "token", Username: "oauth2", Secret: token}}
+	res, err := h.dispatchGitRelay(ctx, conn, req, gitRelayCall{readOnly: true})
+	if err != nil {
+		return nil, false
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, false
+	}
+	var info struct {
+		Scopes []string `json:"scopes"`
+	}
+	if json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&info) != nil || info.Scopes == nil {
+		return nil, false
+	}
+	return info.Scopes, true
 }
 
 // codeHostTokenLoginError turns a station's answer to a token check into the

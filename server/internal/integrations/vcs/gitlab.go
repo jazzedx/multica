@@ -245,6 +245,35 @@ func (gitlabProvider) ValidateToken(ctx context.Context, instanceURL, token stri
 	return Account{Login: u.Username}, nil
 }
 
+// TokenScopes reads the scopes a personal access token carries from GitLab's
+// token introspection endpoint. A token that cannot call the endpoint (or an
+// older GitLab that lacks it) reports ErrScopesUnavailable, never an empty
+// scope list, so binding does not mistake "unknown" for "no scopes".
+func (gitlabProvider) TokenScopes(ctx context.Context, instanceURL, token string) ([]string, error) {
+	endpoint := NormalizeInstanceURL(instanceURL) + "/api/v4/personal_access_tokens/self"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, fmt.Errorf("gitlab: build token scope request: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/json")
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return nil, ErrScopesUnavailable
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, ErrScopesUnavailable
+	}
+	var tokenInfo struct {
+		Scopes []string `json:"scopes"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&tokenInfo); err != nil || tokenInfo.Scopes == nil {
+		return nil, ErrScopesUnavailable
+	}
+	return tokenInfo.Scopes, nil
+}
+
 // RepositoryReadable checks the exact project named by a system-hook event.
 // /user validation only proves that the token is valid, not that it can read
 // every private project listed in a workspace.

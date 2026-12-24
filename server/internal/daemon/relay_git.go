@@ -3,10 +3,12 @@ package daemon
 import (
 	"context"
 	wire "github.com/multica-ai/multica/server/pkg/relayprotocol"
+	"net/http"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func (d *Daemon) registerRelayGit(task *Task) func() {
@@ -189,4 +191,51 @@ func relayGitOrigin(raw string) string {
 		return ""
 	}
 	return u.Scheme + "://" + u.Host
+}
+
+// relayGitDeniedStage asks the relay which step refused a task Git request
+// after a checkout failed, so the CLI can name the recovery action instead of
+// reporting a bare 403 (VTX-324). It returns the stage only for a recognised
+// refusal and never surfaces anything else from the response.
+func (d *Daemon) relayGitDeniedStage(ctx context.Context, workspace, task, repo string) string {
+	if wire.GitTaskID(repo) == "" {
+		return ""
+	}
+	token := d.relayGitToken(workspace, task, repo)
+	if token == "" {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(repo, "/")+"/info/refs?service=git-upload-pack", nil)
+	if err != nil {
+		return ""
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusForbidden {
+		return ""
+	}
+	stage := res.Header.Get(wire.GitDeniedStageHeader)
+	switch stage {
+	case wire.GitDeniedCredential, wire.GitDeniedTaskIdentity, wire.GitDeniedProjectRepo, wire.GitDeniedUpstreamPermission, wire.GitDeniedRelayForward:
+		return stage
+	}
+	return ""
+}
+
+// writeRelayGitDeniedStage copies the relay's refusal stage onto a failed
+// checkout response. Only a failed request that mentioned 403 is probed, so a
+// successful checkout pays nothing.
+func (d *Daemon) writeRelayGitDeniedStage(w http.ResponseWriter, r *http.Request, workspace, task, repo string, checkoutErr error) {
+	if checkoutErr == nil || !strings.Contains(checkoutErr.Error(), "403") {
+		return
+	}
+	if stage := d.relayGitDeniedStage(r.Context(), workspace, task, repo); stage != "" {
+		w.Header().Set(wire.GitDeniedStageHeader, stage)
+	}
 }

@@ -507,7 +507,7 @@ func runRepoCheckout(cmd *cobra.Command, args []string) error {
 			}
 		}
 		if resp.StatusCode != http.StatusOK {
-			return fmt.Errorf("checkout failed: %s", string(body))
+			return fmt.Errorf("checkout failed: %s%s", string(body), relayGitDeniedHint(resp.Header.Get(relayGitDeniedStageHeader)))
 		}
 		break
 	}
@@ -521,6 +521,32 @@ func runRepoCheckout(cmd *cobra.Command, args []string) error {
 	fmt.Fprintln(os.Stderr, repoCheckoutSummaryWithOptions(repoURL, result, sparsePaths, repoCheckoutNoSparse))
 
 	return nil
+}
+
+// relayGitDeniedStageHeader is the refusal stage the daemon copies from the
+// relay on a failed checkout (VTX-324). An older daemon omits it.
+const relayGitDeniedStageHeader = "X-Multica-Git-Denied-Stage"
+
+// relayGitDeniedHint names the recovery action for the step that refused a
+// checkout. An unknown or missing stage returns no text, so a checkout that
+// failed for another reason reads exactly as before.
+func relayGitDeniedHint(stage string) string {
+	var hint string
+	switch stage {
+	case "credential":
+		hint = "the task has no usable personal credential for this code host; bind a personal access token with repository read access under Settings → Code and run the task again"
+	case "task_identity":
+		hint = "the task's Git grant was refused or has expired; run the task again"
+	case "project_repo":
+		hint = "this repository does not match the project's registered repositories or the connection the task was granted; check the project repository resources and the code host connection"
+	case "upstream_permission":
+		hint = "the code host refused the credential; check that the personal access token has the read_repository scope (write_repository to push) and that the member can access the project"
+	case "relay_forward":
+		hint = "the relay station could not forward the request; check that the station is online and has workspace connections enabled"
+	default:
+		return ""
+	}
+	return "\n" + hint
 }
 
 // repoCheckoutResult is the daemon's /repo/checkout response. Daemons older

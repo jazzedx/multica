@@ -614,3 +614,41 @@ func TestRunRepoCheckoutReportsBusyRepositoryWhenWaitEnds(t *testing.T) {
 		})
 	}
 }
+
+func TestRunRepoCheckoutPrintsRelayDeniedHint(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		stage string
+		want  string
+	}{
+		{name: "upstream permission", stage: "upstream_permission", want: "read_repository"},
+		{name: "credential", stage: "credential", want: "Settings → Code"},
+		{name: "no header", stage: "", want: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.stage != "" {
+					w.Header().Set(relayGitDeniedStageHeader, tc.stage)
+				}
+				http.Error(w, "fatal: unable to access: The requested URL returned error: 403", http.StatusInternalServerError)
+			}))
+			defer srv.Close()
+			t.Setenv("MULTICA_DAEMON_PORT", strings.TrimPrefix(srv.URL, "http://127.0.0.1:"))
+			t.Setenv("MULTICA_TOKEN", "mat_repo_checkout_test")
+			err := runRepoCheckout(&cobra.Command{}, []string{"https://github.com/org/repo.git"})
+			if err == nil {
+				t.Fatal("runRepoCheckout unexpectedly succeeded")
+			}
+			got := err.Error()
+			if tc.want == "" {
+				if strings.Contains(got, "read_repository") || strings.Contains(got, "Settings → Code") {
+					t.Fatalf("a refusal without a stage added a hint: %q", got)
+				}
+				return
+			}
+			if !strings.Contains(got, tc.want) {
+				t.Fatalf("error %q does not name the recovery action %q", got, tc.want)
+			}
+		})
+	}
+}

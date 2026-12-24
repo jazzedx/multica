@@ -16,7 +16,9 @@ import (
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"github.com/multica-ai/multica/server/pkg/relayprotocol"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -310,17 +312,50 @@ func (h *Handler) currentGitProject(ctx context.Context, run poissonRun, task db
 // environment and never written to disk. A 403 makes the same request fail
 // immediately with an ordinary error, so no helper is invoked and nothing can
 // pop up, in any process, without any setup on the machine (VTX-108).
-func writeRelayGitDenied(w http.ResponseWriter) {
+//
+// The stage header names the step that refused the request (VTX-324), so the
+// caller can tell a missing credential from an upstream permission denial.
+func writeRelayGitDenied(w http.ResponseWriter, stage string) {
 	w.Header().Set("Cache-Control", "no-store")
+	if stage != "" {
+		w.Header().Set(relayprotocol.GitDeniedStageHeader, stage)
+	}
 	w.WriteHeader(http.StatusForbidden)
+}
+
+// writeRelayGitStatus answers a non-403 refusal (or an upstream status passed
+// through) with the same stage header, so every refusal path is attributable.
+func writeRelayGitStatus(w http.ResponseWriter, status int, stage string) {
+	w.Header().Set("Cache-Control", "no-store")
+	if stage != "" {
+		w.Header().Set(relayprotocol.GitDeniedStageHeader, stage)
+	}
+	w.WriteHeader(status)
+}
+
+// logRelayGitDenied records which step refused a relay Git request. It logs
+// only identifiers and the repository path: never the token or the code host's
+// response body.
+func logRelayGitDenied(r *http.Request, stage, taskID, connectionID, repository string) {
+	slog.Warn("relay git denied",
+		"stage", stage,
+		"task_id", taskID,
+		"connection_id", connectionID,
+		"repository", repository,
+	)
 }
 
 func (h *Handler) TaskRelayGit(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	op, path, media := gitExchange(r, chi.URLParam(r, "*"))
+	taskID, connectionID := chi.URLParam(r, "taskID"), chi.URLParam(r, "connectionId")
+	denied := func(stage string) {
+		logRelayGitDenied(r, stage, taskID, connectionID, path)
+		writeRelayGitDenied(w, stage)
+	}
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok || len(token) > 4096 || !h.PoissonRequestHTTPS(r) {
-		writeRelayGitDenied(w)
+		denied(relayprotocol.GitDeniedCredential)
 		return
 	}
 	key, err := relayGitKey()
@@ -331,15 +366,21 @@ func (h *Handler) TaskRelayGit(w http.ResponseWriter, r *http.Request) {
 	var claims relayGitClaims
 	_, err = jwt.ParseWithClaims(token, &claims, func(*jwt.Token) (any, error) { return key, nil }, jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired(), jwt.WithIssuer(relayGitIssuer), jwt.WithAudience(relayGitIssuer))
 	if err != nil {
-		writeRelayGitDenied(w)
+		denied(relayprotocol.GitDeniedCredential)
 		return
 	}
-	if op == "" || claims.Repository != path || claims.Connection != chi.URLParam(r, "connectionId") || claims.Run.Task != chi.URLParam(r, "taskID") {
-		w.WriteHeader(403)
+	if op == "" || claims.Repository != path || claims.Connection != connectionID || claims.Run.Task != taskID {
+		logRelayGitDenied(r, relayprotocol.GitDeniedTaskIdentity, taskID, connectionID, path)
+		writeRelayGitDenied(w, relayprotocol.GitDeniedTaskIdentity)
 		return
 	}
-	conn, status := h.taskGitConnection(r.Context(), claims, op)
+	conn, status, stage := h.taskGitConnection(r.Context(), claims, op)
 	if status != http.StatusOK {
+		if stage != "" {
+			logRelayGitDenied(r, stage, taskID, connectionID, path)
+			writeRelayGitStatus(w, status, stage)
+			return
+		}
 		w.WriteHeader(status)
 		return
 	}
@@ -371,34 +412,36 @@ func (h *Handler) TaskRelayGit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.serveRelayGit(w, r, conn, claims.Run.User, op, path, media, func(ctx context.Context) bool {
-		current, status := h.taskGitConnection(ctx, claims, op)
+		current, status, _ := h.taskGitConnection(ctx, claims, op)
 		return status == http.StatusOK && current.UpdatedAt.Time.Equal(conn.UpdatedAt.Time)
 	})
 }
 
 // Recheck the signed grant against live task, project and connection state on
 // every request and again before a second station can receive a failed read.
-func (h *Handler) taskGitConnection(ctx context.Context, claims relayGitClaims, op string) (db.VcsConnection, int) {
+// It also names the stage that refused the request (empty when the request was
+// admitted or the refusal is not attributable).
+func (h *Handler) taskGitConnection(ctx context.Context, claims relayGitClaims, op string) (db.VcsConnection, int, string) {
 	if claims.ExpiresAt == nil || !claims.ExpiresAt.After(time.Now()) {
-		return db.VcsConnection{}, http.StatusForbidden
+		return db.VcsConnection{}, http.StatusForbidden, relayprotocol.GitDeniedTaskIdentity
 	}
 	run, task, ok := h.relayGitRunForOperation(ctx, claims.Run.Task, claims.Run.User != "", op)
 	if !ok || !relayBrokerPrincipalMatches(claims.Run, run) {
-		return db.VcsConnection{}, http.StatusForbidden
+		return db.VcsConnection{}, http.StatusForbidden, relayprotocol.GitDeniedTaskIdentity
 	}
 	project, err := h.currentGitProject(ctx, run, task)
 	if err != nil || project.ProjectID != claims.Project {
-		return db.VcsConnection{}, http.StatusForbidden
+		return db.VcsConnection{}, http.StatusForbidden, relayprotocol.GitDeniedProjectRepo
 	}
 	conns, err := h.Queries.ListVCSConnectionsByWorkspace(ctx, parseUUID(run.Workspace))
 	if err != nil {
-		return db.VcsConnection{}, http.StatusServiceUnavailable
+		return db.VcsConnection{}, http.StatusServiceUnavailable, ""
 	}
 	for _, repo := range project.Repos {
 		conn, name, ok := boundGitRepo(conns, repo.URL)
 		if ok && (conn.AuthMode == "personal") == (run.User != "") && name == claims.Repository && conn.ID.String() == claims.Connection && conn.RelayID.String() == claims.Relay {
-			return conn, http.StatusOK
+			return conn, http.StatusOK, ""
 		}
 	}
-	return db.VcsConnection{}, http.StatusForbidden
+	return db.VcsConnection{}, http.StatusForbidden, relayprotocol.GitDeniedProjectRepo
 }

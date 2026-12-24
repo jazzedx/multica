@@ -37,6 +37,10 @@ const (
 	// API carries a pullrequest.APIRequest in the body and answers with a
 	// pullrequest.APIResult, so the wire protocol stays unchanged.
 	API Operation = "api"
+	// TokenScopes asks the code host which scopes the token carries, so a
+	// member binding a token without repository read access is told before a
+	// checkout fails with 403 (VTX-324).
+	TokenScopes Operation = "token_scopes"
 )
 
 // Perform uses an instance selected by the host's resource configuration.
@@ -52,7 +56,7 @@ func Perform(ctx context.Context, client *http.Client, instance *url.URL, input 
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, 8*time.Second)
 		defer cancel()
-	case WhoAmI, ListProjects, DiscoverFetch, DiscoverPush, Fetch, Push, MergeRequests, API:
+	case WhoAmI, ListProjects, DiscoverFetch, DiscoverPush, Fetch, Push, MergeRequests, API, TokenScopes:
 		if input.ActivityPath != "" {
 			return nil, errors.New("unexpected GitLab activity path")
 		}
@@ -176,6 +180,16 @@ func perform(ctx context.Context, scoped *http.Client, instance *url.URL, input 
 	}
 	if provider != "gitlab" && (input.Operation == ListProjects || input.Operation == WhoAmI) {
 		return giteaAccount(ctx, scoped, instance, input, credential)
+	}
+	if input.Operation == TokenScopes {
+		if provider != "gitlab" {
+			return nil, errors.New("unsupported code host operation")
+		}
+		data, err := apiRequest(ctx, scoped, instance.JoinPath("api/v4/personal_access_tokens/self"), credential, nil)
+		if err != nil {
+			return nil, err
+		}
+		return jsonResponse(data), nil
 	}
 	if input.Operation == ListProjects || input.Operation == WhoAmI {
 		endpoint := instance.JoinPath("api/v4/user")

@@ -2,6 +2,7 @@ package relaygit
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -146,5 +147,40 @@ func TestAPIRefusesCredentialEndpointBeforeLogin(t *testing.T) {
 	data, _ := io.ReadAll(res.Body)
 	if res.StatusCode != 400 || !strings.Contains(string(data), "credentials") {
 		t.Fatalf("status=%d body=%s", res.StatusCode, data)
+	}
+}
+
+func TestTokenScopesReadsPersonalAccessTokenScopes(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method != http.MethodGet || r.URL.Path != "/api/v4/personal_access_tokens/self" {
+			t.Errorf("unexpected scope request %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(404)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer fixture" {
+			t.Errorf("scope request carried %q", r.Header.Get("Authorization"))
+			w.WriteHeader(401)
+			return
+		}
+		io.WriteString(w, `{"scopes":["read_api","read_repository"]}`)
+	}))
+	defer server.Close()
+	instance, _ := url.Parse(server.URL)
+	for _, mode := range []string{"fixed", "token"} {
+		res, err := Perform(context.Background(), server.Client(), instance, Request{Operation: TokenScopes, Mode: mode, Username: "oauth2", Secret: "fixture"}, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", mode, err)
+		}
+		var info struct {
+			Scopes []string `json:"scopes"`
+		}
+		if json.NewDecoder(res.Body).Decode(&info) != nil || !slices.Equal(info.Scopes, []string{"read_api", "read_repository"}) {
+			t.Fatalf("%s: scopes = %v", mode, info.Scopes)
+		}
+		res.Body.Close()
+	}
+	if _, err := Perform(context.Background(), server.Client(), instance, Request{Operation: TokenScopes, Provider: "gitea", Mode: "fixed", Username: "oauth2", Secret: "fixture"}, nil); err == nil {
+		t.Fatal("a Gitea call must not use the GitLab scope lookup")
 	}
 }

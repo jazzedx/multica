@@ -114,7 +114,7 @@ func ValidWorkspaceRequest(r relayprotocol.Request) bool {
 		return false
 	}
 	switch Operation(r.Operation) {
-	case WhoAmI, ListProjects:
+	case WhoAmI, ListProjects, TokenScopes:
 		return r.Repository == "" && !r.VersionTwo && r.ContentLength == 0 && len(r.Query) <= 512
 	case RepositoryActivity:
 		return !r.VersionTwo && r.ContentLength == 0 && ValidRepositoryActivity(r.Repository, r.ActivityPath)

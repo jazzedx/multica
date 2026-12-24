@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/multica-ai/multica/server/pkg/relayprotocol"
 )
 
 // TestTaskRelayGitRefusesWithoutCredentialChallenge guards the reason the
@@ -43,6 +44,9 @@ func TestTaskRelayGitRefusesWithoutCredentialChallenge(t *testing.T) {
 			}
 			if got := w.Header().Get("WWW-Authenticate"); got != "" {
 				t.Fatalf("WWW-Authenticate = %q, want no challenge", got)
+			}
+			if got := w.Header().Get(relayprotocol.GitDeniedStageHeader); got != relayprotocol.GitDeniedCredential {
+				t.Fatalf("denied stage = %q, want %q", got, relayprotocol.GitDeniedCredential)
 			}
 		})
 	}
