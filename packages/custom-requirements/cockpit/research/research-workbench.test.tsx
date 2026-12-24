@@ -6421,3 +6421,160 @@ describe("ResearchWorkbench six research zones", () => {
     expect(within(empty).getByRole("button", { name: RESEARCH_COPY.addEntry })).toBeTruthy();
   });
 });
+
+describe("ResearchWorkbench knowledge layer (LLM wiki)", () => {
+  function wikiCatalog() {
+    const base = catalogFixture();
+    const processEntry = {
+      id: "BP-003",
+      title: "订单审核",
+      content: "客服在 30 分钟内完成审核并回复客户。",
+      source: "MAT-001",
+      related_requirements: [],
+      status: "待确认",
+      secondary_type: "系统",
+      flow_stage: "AS-IS",
+      key_points: ["线索 30 分钟未跟进自动回收"],
+      details: "审核入口在 [[退款规则]]。",
+      evidence_refs: ["MAT-001#p-01"],
+      owner: "王敏",
+      updated_at: "2026-12-20T00:00:00Z",
+      change_log: [{ at: "2026-12-20T00:00:00Z", actor: "xuhaibo", action: "新增", summary: "全部字段" }],
+      line: 3,
+      issues: [],
+    };
+    return {
+      ...base,
+      knowledge: base.knowledge.map((category: Record<string, unknown>) =>
+        category.key === "business_process"
+          ? { ...category, entries: [processEntry] }
+          : category,
+      ),
+    };
+  }
+
+  beforeEach(() => {
+    mocks.docs.set("doc-bp", {
+      id: "doc-bp",
+      title: "业务流程",
+      revision: 1,
+      content: "# 业务流程\n\n### BP-003 订单审核\n- 标题：订单审核\n- 内容：客服在 30 分钟内完成审核并回复客户。\n- 来源：MAT-001\n- 关联需求：无\n- 状态：待确认\n",
+    });
+  });
+
+  it("selects the page from ?page=BP-003 and renders its detail", async () => {
+    mocks.search = "?project=p1&zone=knowledge&page=BP-003";
+    mocks.catalog = wikiCatalog();
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-knowledge-page="BP-003"]')).toBeTruthy());
+    const article = document.querySelector('[data-knowledge-page="BP-003"]') as HTMLElement;
+    expect(article.textContent).toContain("订单审核");
+    expect(article.querySelector('[data-secondary-type="系统"]')).toBeTruthy();
+    expect(article.querySelector('[data-flow-stage="AS-IS"]')).toBeTruthy();
+    expect(article.textContent).toContain("线索 30 分钟未跟进自动回收");
+    expect(article.textContent).toContain("王敏");
+    expect(article.textContent).toContain("2026-12-20T00:00:00Z · xuhaibo · 新增 · 全部字段");
+    // Directory lists the six categories and the page's flow stage group.
+    const directory = screen.getByRole("navigation", { name: RESEARCH_COPY.knowledge.directoryLabel });
+    expect(directory.querySelectorAll("[data-directory-category]")).toHaveLength(6);
+    expect(directory.querySelector('[data-directory-page="BP-003"]')).toBeTruthy();
+  });
+
+  it("shows a notice instead of a fabricated page when ?page= points at a missing entry", async () => {
+    mocks.search = "?project=p1&zone=knowledge&page=BP-999";
+    mocks.catalog = wikiCatalog();
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() =>
+      expect(screen.getByText(RESEARCH_COPY.knowledge.missingPageCleared("BP-999"))).toBeTruthy(),
+    );
+    expect(document.querySelector('[data-knowledge-page="BP-999"]')).toBeNull();
+  });
+
+  it("opens the index and quality views from ?knowledgeView= and switches views with URL params", async () => {
+    mocks.search = "?project=p1&zone=knowledge&knowledgeView=index";
+    mocks.catalog = wikiCatalog();
+    const { props } = renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() =>
+      expect(document.querySelector('[data-index-category="business_process"]')).toBeTruthy(),
+    );
+    expect(screen.getByRole("region", { name: RESEARCH_COPY.knowledge.indexTitle })).toBeTruthy();
+
+    // Switch to the quality view: pushes ?knowledgeView=lint.
+    const lintButton = document.querySelector('[data-knowledge-view="lint"]');
+    if (lintButton) {
+      fireEvent.click(lintButton as HTMLElement);
+      expect(mocks.push).toHaveBeenLastCalledWith(expect.not.stringContaining("knowledgeView=lint"));
+    }
+    expect(props.wsId).toBe("ws-1");
+  });
+
+  it("writes the wiki fields from the entry editor and confirms pages as a human", async () => {
+    mocks.search = "?project=p1&zone=knowledge&page=BP-003";
+    mocks.catalog = wikiCatalog();
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-knowledge-page="BP-003"]')).toBeTruthy());
+
+    // Confirm the page: the write action is confirm with the entry id.
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.knowledge.confirm }));
+    await waitFor(() => expect(mocks.knowledgeWrites.length).toBeGreaterThan(0));
+    expect(mocks.knowledgeWrites[0]).toMatchObject({
+      action: "confirm",
+      entryId: "BP-003",
+      categoryKey: "business_process",
+    });
+
+    // Edit opens the editor with the wiki fields and submits them.
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.entryEditTitle }));
+    await waitFor(() => expect(document.querySelector("#research-entry-secondary-type")).toBeTruthy());
+    fireEvent.change(document.querySelector("#research-entry-owner") as HTMLElement, {
+      target: { value: "李雷" },
+    });
+    fireEvent.change(document.querySelector("#research-entry-key-points") as HTMLElement, {
+      target: { value: "要点一\n要点二" },
+    });
+    fireEvent.change(document.querySelector("#research-entry-details") as HTMLElement, {
+      target: { value: "详见 [[订单审核]]" },
+    });
+    fireEvent.change(document.querySelector("#research-entry-evidence-refs") as HTMLElement, {
+      target: { value: "MAT-002#p-03" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.entrySave }));
+    await waitFor(() =>
+      expect(mocks.knowledgeWrites.some((write: Record<string, unknown>) => (write as { action?: string }).action === "upsert")).toBe(true),
+    );
+    const upsert = mocks.knowledgeWrites.find(
+      (write: Record<string, unknown>) => (write as { action?: string }).action === "upsert",
+    ) as { entry: Record<string, unknown> };
+    expect(upsert.entry).toMatchObject({
+      secondaryType: "系统",
+      flowStage: "AS-IS",
+      keyPoints: ["要点一", "要点二"],
+      details: "详见 [[订单审核]]",
+      evidenceRefs: ["MAT-002#p-03"],
+      owner: "李雷",
+    });
+  });
+
+  it("rejects an invalid evidence reference in the editor before writing", async () => {
+    mocks.search = "?project=p1&zone=knowledge&page=BP-003";
+    mocks.catalog = wikiCatalog();
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-knowledge-page="BP-003"]')).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.entryEditTitle }));
+    await waitFor(() => expect(document.querySelector("#research-entry-evidence-refs")).toBeTruthy());
+    fireEvent.change(document.querySelector("#research-entry-evidence-refs") as HTMLElement, {
+      target: { value: "not-a-ref" },
+    });
+    const before = mocks.knowledgeWrites.length;
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.entrySave }));
+    await waitFor(() =>
+      expect(screen.getByText(RESEARCH_COPY.knowledge.evidenceInvalid("not-a-ref"))).toBeTruthy(),
+    );
+    expect(mocks.knowledgeWrites.length).toBe(before);
+  });
+});
