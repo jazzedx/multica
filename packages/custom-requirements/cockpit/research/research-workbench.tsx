@@ -195,6 +195,7 @@ import {
   conflictProposals,
   emptyReviewStore,
   mergeCandidateFacts,
+  migrateLegacyDrafts,
   parseStoredReviewStore,
   pendingProposalCount,
   pendingProposals,
@@ -927,6 +928,55 @@ export function ResearchWorkbench({
   useEffect(() => {
     writeStoredPendingDrafts(draftStorageKey, pendingDrafts);
   }, [draftStorageKey, pendingDrafts]);
+  // Legacy `research.drafts` entries (from before the review queue existed)
+  // move into the review store once per project, then the old key is cleared.
+  const legacyMigrationRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!catalog) return;
+    const marker = `${draftStorageKey}||${reviewStorageKey}`;
+    if (legacyMigrationRef.current === marker) return;
+    legacyMigrationRef.current = marker;
+    const legacy = readStoredPendingDrafts(draftStorageKey);
+    if (legacy.length === 0) return;
+    const knownIds = new Set<string>();
+    for (const category of catalog.knowledge) {
+      for (const entry of category.entries) knownIds.add(entry.id.trim().toUpperCase());
+    }
+    const pendingLegacy = legacy.filter((draft) => !knownIds.has(draft.id.trim().toUpperCase()));
+    if (pendingLegacy.length === 0) return;
+    const now = new Date().toISOString();
+    const current = reviewStoreRef.current;
+    const decided = new Set(current.decidedFingerprints);
+    const knownFingerprints = new Set(current.candidates.map((fact) => fact.fingerprint));
+    const migrated = migrateLegacyDrafts(pendingLegacy, [], now, current.counters.candidate);
+    const freshFacts = migrated.candidates.filter(
+      (fact) => !knownFingerprints.has(fact.fingerprint) && !decided.has(fact.fingerprint),
+    );
+    if (freshFacts.length === 0) {
+      setPendingDrafts([]);
+      return;
+    }
+    const nextCandidates = [...current.candidates, ...freshFacts];
+    const merged = mergeCandidateFacts({
+      candidates: nextCandidates,
+      catalog,
+      decided,
+      existingProposals: current.proposals,
+      startIndex: current.counters.proposal,
+      now,
+    });
+    const decidedProposals = current.proposals.filter((proposal) => proposal.status !== "待审核");
+    const nextStore: ReviewStore = {
+      ...current,
+      candidates: nextCandidates,
+      proposals: [...merged.proposals, ...decidedProposals],
+      counters: { ...current.counters, candidate: migrated.nextIndex, proposal: merged.nextIndex },
+    };
+    reviewStoreRef.current = nextStore;
+    setReviewStore(nextStore);
+    setPendingDrafts([]);
+    setNotice(RESEARCH_COPY.review.toastLegacyMigrated(freshFacts.length));
+  }, [catalog, draftStorageKey, reviewStorageKey]);
   useEffect(() => {
     if (!catalog) return;
     const knownIds = new Set<string>();
@@ -1711,6 +1761,7 @@ export function ResearchWorkbench({
         ...(payload.entries ? { entries: payload.entries } : {}),
         message: payload.message,
       });
+      let deferCreatedId: string | null = null;
       if (input.code === "defer_customer") {
         const oqCategory = catalog.knowledge.find((item) => item.key === "open_question");
         if (oqCategory?.documents[0]) {
@@ -1744,7 +1795,7 @@ export function ResearchWorkbench({
               },
               message: `裁决转待客户确认 ${entry.id}`,
             });
-            setNotice(RESEARCH_COPY.review.toastDeferCreated(oqId));
+            deferCreatedId = oqId;
           } catch {
             setNotice(RESEARCH_COPY.review.toastDeferFailed(oqLabel));
           }
@@ -1761,7 +1812,11 @@ export function ResearchWorkbench({
           decisionCode: input.code,
         }),
       );
-      setNotice(RESEARCH_COPY.review.toastArbitrated(entry.id));
+      setNotice(
+        deferCreatedId
+          ? `${RESEARCH_COPY.review.toastArbitrated(entry.id)}，${RESEARCH_COPY.review.toastDeferCreated(deferCreatedId)}`
+          : RESEARCH_COPY.review.toastArbitrated(entry.id),
+      );
       knowledgeBase.refresh();
     } catch (error) {
       setNotice(`${RESEARCH_COPY.review.arbitrateFailed}${errorText(error)}`);
@@ -5954,6 +6009,15 @@ function AssistantPanel({
       writtenIds.push(resolvedId);
     }
     const hasResults = writtenIds.length > 0 || ignoredIds.length > 0;
+    // Legacy drafts restored from storage are migrated into the review queue;
+    // once they leave `pendingDrafts` the restored card has nothing left to show.
+    if (
+      items.length === 0 &&
+      !hasResults &&
+      turn.notice === RESEARCH_COPY.draftCardRestoredNotice
+    ) {
+      return null;
+    }
     if (items.length === 0 && !hasResults && !turn.notice) return null;
     const groups = catalog.knowledge
       .map((category) => ({

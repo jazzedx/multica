@@ -1165,9 +1165,10 @@ export function migrateLegacyDrafts(
   drafts: readonly DraftKnowledgeEntry[],
   _materials: readonly DraftMaterialInput[],
   now: string,
+  startIndex = 0,
 ): { candidates: CandidateFact[]; nextIndex: number } {
   const candidates: CandidateFact[] = [];
-  let index = 0;
+  let index = Math.max(0, startIndex);
   for (const draft of drafts) {
     const materialId = draft.source.trim().toUpperCase();
     const fingerprint = candidateFingerprint({
