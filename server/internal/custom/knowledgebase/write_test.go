@@ -392,3 +392,182 @@ func TestConfirmedEntriesPreserved(t *testing.T) {
 		t.Fatal("non-knowledge docs must pass")
 	}
 }
+
+func currentRuleRevision(store *fakeStore) int64 {
+	var revision int64 = 1
+	for _, doc := range store.docs {
+		if doc.Title == "业务规则" {
+			revision = doc.Revision
+		}
+	}
+	return revision
+}
+
+func TestWriteEntriesMarkConflictSetsConflictNoteAndClearsArbitration(t *testing.T) {
+	store := newFakeStore()
+	_ = testRuleDoc(t, store)
+
+	create := writeTestInput(WriteActionUpsert)
+	create.Entries = []KnowledgeEntryInput{{
+		ID: "BR-001", Title: "退款规则", Content: "7 天内可退款",
+		Source: "MAT-001", RelatedRequirements: []string{"MULT-1"}, Status: EntryStatusPending,
+	}}
+	if _, err := WriteEntries(context.Background(), store, create); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	mark := writeTestInput(WriteActionMarkConflict)
+	mark.EntryID = "BR-001"
+	mark.BaseRevision = currentRuleRevision(store)
+	mark.Decision = "新来源称 14 天内可退款"
+	result, err := WriteEntries(context.Background(), store, mark)
+	if err != nil {
+		t.Fatalf("mark_conflict: %v", err)
+	}
+	if len(result.Entries) != 1 {
+		t.Fatalf("result entries = %+v", result.Entries)
+	}
+	entry := result.Entries[0]
+	if entry.Conflict != "新来源称 14 天内可退款" || entry.Status != EntryStatusPending || entry.Arbitration != "" {
+		t.Fatalf("mark_conflict must set conflict, keep status and clear arbitration: %+v", entry)
+	}
+	last := entry.ChangeLog[len(entry.ChangeLog)-1]
+	if last.Action != "标记冲突" || !strings.Contains(last.Summary, "14 天内可退款") || last.Actor != "张三" || last.At != "2026-12-17T10:00:00Z" {
+		t.Fatalf("mark_conflict change log = %+v", last)
+	}
+
+	same := writeTestInput(WriteActionMarkConflict)
+	same.EntryID = "BR-001"
+	same.BaseRevision = currentRuleRevision(store)
+	same.Decision = "新来源称 14 天内可退款"
+	result, err = WriteEntries(context.Background(), store, same)
+	if err != nil {
+		t.Fatalf("idempotent mark_conflict: %v", err)
+	}
+	if len(result.Entries) != 0 {
+		t.Fatalf("repeating the same mark_conflict must not append a record: %+v", result.Entries)
+	}
+
+	empty := writeTestInput(WriteActionMarkConflict)
+	empty.EntryID = "BR-001"
+	empty.BaseRevision = currentRuleRevision(store)
+	empty.Decision = "  "
+	if _, err := WriteEntries(context.Background(), store, empty); err == nil {
+		t.Fatal("mark_conflict without a note must be rejected")
+	}
+
+	machine := writeTestInput(WriteActionMarkConflict)
+	machine.EntryID = "BR-001"
+	machine.BaseRevision = currentRuleRevision(store)
+	machine.Decision = "机器不能标记"
+	machine.Actor = WriteActor{Type: "agent", ID: "agent-1", Human: false}
+	if _, err := WriteEntries(context.Background(), store, machine); err == nil {
+		t.Fatal("non-human mark_conflict must be rejected")
+	}
+}
+
+func TestWriteEntriesArbitrateDeferCustomerKeepsConflictAndStatus(t *testing.T) {
+	store := newFakeStore()
+	_ = testRuleDoc(t, store)
+
+	create := writeTestInput(WriteActionUpsert)
+	create.Entries = []KnowledgeEntryInput{{
+		ID: "BR-001", Title: "退款规则", Content: "7 天内可退款",
+		Source: "MAT-001", RelatedRequirements: []string{"MULT-1"}, Status: EntryStatusPending,
+	}}
+	if _, err := WriteEntries(context.Background(), store, create); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	mark := writeTestInput(WriteActionMarkConflict)
+	mark.EntryID = "BR-001"
+	mark.BaseRevision = currentRuleRevision(store)
+	mark.Decision = "两份材料口径不一致"
+	if _, err := WriteEntries(context.Background(), store, mark); err != nil {
+		t.Fatalf("mark_conflict: %v", err)
+	}
+
+	defer_ := writeTestInput(WriteActionArbitrate)
+	defer_.EntryID = "BR-001"
+	defer_.BaseRevision = currentRuleRevision(store)
+	defer_.DecisionCode = DecisionDeferCustomer
+	result, err := WriteEntries(context.Background(), store, defer_)
+	if err != nil {
+		t.Fatalf("defer_customer: %v", err)
+	}
+	entry := result.Entries[0]
+	if entry.Arbitration != ArbitrationLabelDeferCustomer || entry.ArbitratedAt == "" {
+		t.Fatalf("defer_customer must record the arbitration: %+v", entry)
+	}
+	if entry.Conflict != "两份材料口径不一致" {
+		t.Fatalf("defer_customer must keep the conflict note: %+v", entry)
+	}
+	if entry.Status != EntryStatusPending || entry.ConfirmedBy != "" {
+		t.Fatalf("defer_customer must not confirm the entry: %+v", entry)
+	}
+
+	keep := writeTestInput(WriteActionArbitrate)
+	keep.EntryID = "BR-001"
+	keep.BaseRevision = currentRuleRevision(store)
+	keep.DecisionCode = DecisionKeepExisting
+	result, err = WriteEntries(context.Background(), store, keep)
+	if err != nil {
+		t.Fatalf("keep_existing: %v", err)
+	}
+	entry = result.Entries[0]
+	if entry.Conflict != "" || entry.Status != EntryStatusConfirmed {
+		t.Fatalf("keep_existing must clear the conflict and confirm the entry: %+v", entry)
+	}
+}
+
+func TestConflictFieldRoundTripsThroughParseAndRender(t *testing.T) {
+	entry := KnowledgeEntry{
+		ID: "BR-001", Title: "退款规则", Content: "7 天内可退款",
+		Source: "MAT-001", RelatedRequirements: []string{"MULT-1"}, Status: EntryStatusPending,
+		Conflict: "新来源称 14 天内可退款",
+	}
+	rendered, err := RenderKnowledgeEntry(KnowledgeEntryInputFromEntry(entry))
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	if !strings.Contains(rendered, "- 冲突：新来源称 14 天内可退款") {
+		t.Fatalf("rendered entry misses the conflict line:\n%s", rendered)
+	}
+	parsed := ParseKnowledgeDoc(KnowledgeCategory{Key: "business_rule", Prefix: "BR"}, "业务规则", rendered)
+	if len(parsed.Entries) != 1 || parsed.Entries[0].Conflict != "新来源称 14 天内可退款" {
+		t.Fatalf("parsed conflict = %+v", parsed.Entries)
+	}
+	if len(parsed.Entries[0].Issues) != 0 {
+		t.Fatalf("unexpected issues: %+v", parsed.Entries[0].Issues)
+	}
+
+	long := KnowledgeEntry{
+		ID: "BR-001", Title: "退款规则", Content: "7 天内可退款",
+		Source: "MAT-001", RelatedRequirements: []string{"MULT-1"}, Status: EntryStatusPending,
+		Conflict: strings.Repeat("冲", MaxConflictRunes+5),
+	}
+	renderedLong, err := RenderKnowledgeEntry(KnowledgeEntryInputFromEntry(long))
+	if err != nil {
+		t.Fatalf("render long: %v", err)
+	}
+	parsedLong := ParseKnowledgeDoc(KnowledgeCategory{Key: "business_rule", Prefix: "BR"}, "业务规则", renderedLong)
+	if len(parsedLong.Entries) != 1 || len([]rune(parsedLong.Entries[0].Conflict)) != MaxConflictRunes {
+		t.Fatalf("long conflict was not truncated to %d runes", MaxConflictRunes)
+	}
+
+	plain := KnowledgeEntry{
+		ID: "BR-001", Title: "退款规则", Content: "7 天内可退款",
+		Source: "MAT-001", RelatedRequirements: []string{"MULT-1"}, Status: EntryStatusPending,
+	}
+	renderedPlain, err := RenderKnowledgeEntry(KnowledgeEntryInputFromEntry(plain))
+	if err != nil {
+		t.Fatalf("render plain: %v", err)
+	}
+	if strings.Contains(renderedPlain, "- 冲突：") {
+		t.Fatalf("an entry without a conflict must not render the conflict line:\n%s", renderedPlain)
+	}
+	parsedPlain := ParseKnowledgeDoc(KnowledgeCategory{Key: "business_rule", Prefix: "BR"}, "业务规则", renderedPlain)
+	if parsedPlain.Entries[0].Conflict != "" || len(parsedPlain.Entries[0].Issues) != 0 {
+		t.Fatalf("plain entry = %+v", parsedPlain.Entries[0])
+	}
+}

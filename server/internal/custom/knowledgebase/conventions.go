@@ -40,6 +40,9 @@ var SubfolderTitles = []string{
 // knowledge documents must be split by topic before they exceed it.
 const MaxDocChars = 65536
 
+// MaxConflictRunes caps the optional 冲突 note stored on a knowledge entry.
+const MaxConflictRunes = 200
+
 // SplitThresholdChars is the server-side write threshold for splitting a
 // business-knowledge category into `业务规则（2）`-style documents. It leaves
 // headroom below MaxDocChars for the next entry and manual edits.

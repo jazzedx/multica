@@ -27,23 +27,26 @@ var _ WriteStore = (*db.Queries)(nil)
 // Entry write actions. Upsert adds or edits entries; the rest are explicit
 // status/arbitration transitions that only a person may perform.
 const (
-	WriteActionUpsert    = "upsert"
-	WriteActionConfirm   = "confirm"
-	WriteActionUnconfirm = "unconfirm"
-	WriteActionDeprecate = "deprecate"
-	WriteActionArbitrate = "arbitrate"
+	WriteActionUpsert       = "upsert"
+	WriteActionConfirm      = "confirm"
+	WriteActionUnconfirm    = "unconfirm"
+	WriteActionDeprecate    = "deprecate"
+	WriteActionArbitrate    = "arbitrate"
+	WriteActionMarkConflict = "mark_conflict"
 )
 
 // Decision codes extend arbitrate with explicit conflict outcomes while the
 // legacy free-text decision stays supported for older clients.
 const (
-	DecisionAdoptNew     = "adopt_new"
-	DecisionKeepExisting = "keep_existing"
-	DecisionMergeBranch  = "merge_branch"
+	DecisionAdoptNew      = "adopt_new"
+	DecisionKeepExisting  = "keep_existing"
+	DecisionMergeBranch   = "merge_branch"
+	DecisionDeferCustomer = "defer_customer"
 
-	ArbitrationLabelAdoptNew     = "采用新规则"
-	ArbitrationLabelKeepExisting = "保留原规则"
-	ArbitrationLabelMergeBranch  = "合并为条件分支"
+	ArbitrationLabelAdoptNew      = "采用新规则"
+	ArbitrationLabelKeepExisting  = "保留原规则"
+	ArbitrationLabelMergeBranch   = "合并为条件分支"
+	ArbitrationLabelDeferCustomer = "待客户确认"
 )
 
 func arbitrationLabelForCode(code string) (string, bool) {
@@ -54,6 +57,8 @@ func arbitrationLabelForCode(code string) (string, bool) {
 		return ArbitrationLabelKeepExisting, true
 	case DecisionMergeBranch:
 		return ArbitrationLabelMergeBranch, true
+	case DecisionDeferCustomer:
+		return ArbitrationLabelDeferCustomer, true
 	default:
 		return "", false
 	}
@@ -134,7 +139,7 @@ func WriteEntries(ctx context.Context, store WriteStore, input WriteInput) (*Wri
 		action = WriteActionUpsert
 	}
 	switch action {
-	case WriteActionUpsert, WriteActionConfirm, WriteActionUnconfirm, WriteActionDeprecate, WriteActionArbitrate:
+	case WriteActionUpsert, WriteActionConfirm, WriteActionUnconfirm, WriteActionDeprecate, WriteActionArbitrate, WriteActionMarkConflict:
 	default:
 		return nil, &WriteError{Status: 400, Code: "invalid_request", Message: "unknown write action"}
 	}
@@ -326,6 +331,7 @@ func WriteEntries(ctx context.Context, store WriteStore, input WriteInput) (*Wri
 			entry.Source = strings.TrimSpace(raw.Source)
 			entry.RelatedRequirements = uniqueStrings(append([]string(nil), raw.RelatedRequirements...))
 			entry.Status = status
+			entry.Conflict = truncateRunes(strings.TrimSpace(raw.Conflict), MaxConflictRunes)
 			if strings.TrimSpace(raw.Arbitration) != "" {
 				entry.Arbitration = strings.TrimSpace(raw.Arbitration)
 			}
@@ -445,6 +451,17 @@ func WriteEntries(ctx context.Context, store WriteStore, input WriteInput) (*Wri
 				entry.ConfirmedRevision = 0
 				changed = true
 			}
+		case WriteActionMarkConflict:
+			note := truncateRunes(strings.TrimSpace(input.Decision), MaxConflictRunes)
+			if note == "" {
+				return nil, &WriteError{Status: 400, Code: "invalid_request", Message: "冲突说明不能为空"}
+			}
+			if entry.Conflict != note || entry.Arbitration != "" || entry.ArbitratedAt != "" {
+				entry.Conflict = note
+				entry.Arbitration = ""
+				entry.ArbitratedAt = ""
+				changed = true
+			}
 		case WriteActionArbitrate:
 			decision := strings.TrimSpace(input.Decision)
 			decisionCode := strings.TrimSpace(input.DecisionCode)
@@ -478,6 +495,7 @@ func WriteEntries(ctx context.Context, store WriteStore, input WriteInput) (*Wri
 				}
 				entry.Arbitration = decision
 				entry.ArbitratedAt = now.Format(time.RFC3339)
+				entry.Conflict = ""
 				entry.Status = EntryStatusConfirmed
 				entry.ConfirmedBy = input.Actor.label()
 				entry.ConfirmedAt = now.Format(time.RFC3339)
@@ -486,6 +504,7 @@ func WriteEntries(ctx context.Context, store WriteStore, input WriteInput) (*Wri
 			} else if decisionCode == DecisionKeepExisting {
 				entry.Arbitration = decision
 				entry.ArbitratedAt = now.Format(time.RFC3339)
+				entry.Conflict = ""
 				if entry.Status != EntryStatusConfirmed {
 					entry.Status = EntryStatusConfirmed
 					entry.ConfirmedBy = input.Actor.label()
@@ -493,6 +512,14 @@ func WriteEntries(ctx context.Context, store WriteStore, input WriteInput) (*Wri
 					entry.ConfirmedRevision = sourceRevision(target)
 				}
 				changed = true
+			} else if decisionCode == DecisionDeferCustomer {
+				// Deferring to the customer keeps the conflict marker and never
+				// confirms the entry on its own.
+				if entry.Arbitration != decision || entry.ArbitratedAt == "" {
+					entry.Arbitration = decision
+					entry.ArbitratedAt = now.Format(time.RFC3339)
+					changed = true
+				}
 			} else if entry.Arbitration != decision || entry.Status != EntryStatusConfirmed {
 				entry.Arbitration = decision
 				entry.ArbitratedAt = now.Format(time.RFC3339)
@@ -519,6 +546,9 @@ func WriteEntries(ctx context.Context, store WriteStore, input WriteInput) (*Wri
 			case WriteActionArbitrate:
 				recordAction = "裁决"
 				summary = "裁决 " + displayOrNone(previousArbitration) + " → " + displayOrNone(entry.Arbitration)
+			case WriteActionMarkConflict:
+				recordAction = "标记冲突"
+				summary = "冲突：" + entry.Conflict
 			}
 			if recordAction != "" {
 				entry.UpdatedAt = now.Format(time.RFC3339)
@@ -657,6 +687,9 @@ func entryChangedLabels(previous, next *KnowledgeEntry) []string {
 	}
 	if previous.Arbitration != next.Arbitration {
 		labels = append(labels, "裁决")
+	}
+	if previous.Conflict != next.Conflict {
+		labels = append(labels, "冲突")
 	}
 	if previous.Source != next.Source {
 		labels = append(labels, "来源")

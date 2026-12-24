@@ -213,6 +213,23 @@ describe("parseKnowledgeBase", () => {
     expect(catalog?.materials[0]?.searchableText).toBe("");
   });
 
+  it("reads the optional conflict note and leaves it empty when absent", () => {
+    const withoutConflict = structuredClone(RAW_CATALOG);
+    expect(parseKnowledgeBase(withoutConflict)?.knowledge[0]?.entries[0]?.conflict).toBe("");
+    const withConflict = {
+      ...structuredClone(RAW_CATALOG),
+      knowledge: [
+        {
+          ...RAW_CATALOG.knowledge[0],
+          entries: [
+            { ...RAW_CATALOG.knowledge[0]!.entries[0]!, conflict: "新来源称 14 天内可退款" },
+          ],
+        },
+      ],
+    };
+    expect(parseKnowledgeBase(withConflict)?.knowledge[0]?.entries[0]?.conflict).toBe("新来源称 14 天内可退款");
+  });
+
   it("fills safe defaults for malformed or partial bodies", () => {
     expect(parseKnowledgeBase(null)).toBeNull();
     expect(parseKnowledgeBase("oops")).toBeNull();
@@ -778,7 +795,9 @@ describe("knowledge draft extraction helpers", () => {
       }),
     ).toEqual({
       available: true,
-      entries: [{ category: "business_rule", title: "退款时限", content: "7 天内", source: "MAT-001" }],
+      entries: [
+        { category: "business_rule", title: "退款时限", content: "7 天内", source: "MAT-001", confidence: "中" },
+      ],
     });
     expect(parseKnowledgeDraftReply({ available: true, entries: [] })).toEqual({
       available: true,
@@ -1717,11 +1736,54 @@ describe("structured review cards, conflict diff and source anchors (MULT-122)",
           title: "退款新口径",
           content: "14 天内可退款",
           source: "MAT-001",
+          confidence: "中",
           conflictWith: "BR-001",
           conflictReason: "与现行 7 天口径冲突",
         },
       ],
     });
+  });
+
+  it("reads quote, confidence, secondary type and flow stage from a draft reply", () => {
+    const reply = parseKnowledgeDraftReply({
+      available: true,
+      entries: [
+        {
+          category: "business_process",
+          title: "订单查询",
+          content: "客户在微信渠道查询订单",
+          source: "MAT-001",
+          quote: "  客户希望微信渠道也能查询订单。  ",
+          confidence: "高",
+          secondaryType: "系统",
+          flowStage: "AS-IS",
+        },
+        { category: "business_rule", title: "退款时限", content: "7 天内可退款", source: "MAT-001", confidence: "很高" },
+        {
+          category: "business_rule",
+          title: "长引文",
+          content: "超长引文",
+          source: "MAT-001",
+          quote: "客".repeat(260),
+        },
+      ],
+    });
+    expect(reply?.available).toBe(true);
+    const [anchored, fallback, longQuote] = reply?.available ? reply.entries : [];
+    expect(anchored).toEqual({
+      category: "business_process",
+      title: "订单查询",
+      content: "客户在微信渠道查询订单",
+      source: "MAT-001",
+      quote: "客户希望微信渠道也能查询订单。",
+      confidence: "高",
+      secondaryType: "系统",
+      flowStage: "AS-IS",
+    });
+    // An unknown confidence falls back to 中 and an absent quote stays unset.
+    expect(fallback?.confidence).toBe("中");
+    expect(fallback?.quote).toBeUndefined();
+    expect(longQuote?.quote).toHaveLength(200);
   });
 
   it("carries conflict markers through draft allocation while keeping pending status", () => {

@@ -38,6 +38,9 @@ const draftSystemPrompt = `你是项目调研工作台的「知识草稿提取�
 - title 简洁明确，不超过 40 字；content 必须自包含、可验证，保留素材中的条件、时限、角色、数字等关键信息。
 - source 填写该条内容出自的素材 ID（只能使用【素材】里给出的 MAT-NNN 编号）；只有一份素材时可省略，服务端会校验并强制写入真实来源。
 - 如果某条草稿与【已有知识条目】中的某个条目主题相同但口径矛盾，填写 conflictWith 为该条目的 ID（只能使用【已有知识条目】里出现的编号），并在 conflictReason 用一句话说明矛盾点；没有冲突时不要输出这两个字段。
+- 每条草稿输出 quote：所依据素材正文中的逐字原文片段，不超过 200 字；不得改写、拼接或省略；找不到原文时留空。
+- 输出 confidence：高（原文明确写出）、中（原文可推断）、低（推测）；不确定时省略。
+- 可输出 secondaryType（系统 / 数据对象 / 风险，仅业务流程与痛点目标可用）与 flowStage（AS-IS / TO-BE，仅业务流程可用）；不确定时不要输出。
 - 素材中明确表达为疑问、待确认或没有结论的内容，归入 open_question。
 - 【已有知识条目】只用于避免重复；已被它们覆盖且不矛盾的内容不要再输出。
 - 最多返回 12 条；素材没有可提取的新内容时返回 {"entries":[]}。
@@ -53,6 +56,7 @@ const (
 	maxDraftContentRunes        = 2000
 	maxDraftCompletionTokens    = 3000
 	maxDraftConflictReasonRunes = 240
+	maxDraftQuoteRunes          = 200
 )
 
 // draftRequest names the project knowledge base and the material(s) to
@@ -75,6 +79,10 @@ type draftItem struct {
 	Title          string `json:"title"`
 	Content        string `json:"content"`
 	Source         string `json:"source"`
+	Quote          string `json:"quote,omitempty"`
+	Confidence     string `json:"confidence,omitempty"`
+	SecondaryType  string `json:"secondaryType,omitempty"`
+	FlowStage      string `json:"flowStage,omitempty"`
 	ConflictWith   string `json:"conflictWith,omitempty"`
 	ConflictReason string `json:"conflictReason,omitempty"`
 }
@@ -439,6 +447,7 @@ func (p draftPrep) parse(raw string) ([]draftItem, bool) {
 			drafts[i].Source = p.fallbackSource
 		}
 	}
+	p.validateDraftExtras(drafts)
 	for i := range drafts {
 		canonical, ok := p.existingByID[strings.ToUpper(strings.TrimSpace(drafts[i].ConflictWith))]
 		if !ok {
@@ -454,6 +463,61 @@ func (p draftPrep) parse(raw string) ([]draftItem, bool) {
 		drafts[i].ConflictReason = reason
 	}
 	return drafts, true
+}
+
+// validateDraftExtras applies the deterministic server-side rules for the
+// quote, confidence, secondary type and flow stage of each extracted draft.
+// A quote that is not a verbatim excerpt of its source material is cleared and
+// the confidence is forced to 低 so a model paraphrase never passes as
+// evidence; an unknown confidence falls back to 中; secondary type and flow
+// stage are filtered through the knowledge-base whitelists.
+func (p draftPrep) validateDraftExtras(drafts []draftItem) {
+	texts := make(map[string]string, len(p.usable))
+	for _, material := range p.usable {
+		texts[strings.ToUpper(strings.TrimSpace(material.MaterialID))] = collapseDraftWhitespace(material.SearchableText)
+	}
+	fallbackText := ""
+	if len(p.usable) > 0 {
+		fallbackText = texts[strings.ToUpper(strings.TrimSpace(p.usable[0].MaterialID))]
+	}
+	for i := range drafts {
+		text := texts[strings.ToUpper(strings.TrimSpace(drafts[i].Source))]
+		if text == "" {
+			text = fallbackText
+		}
+		quote := truncateRunes(strings.TrimSpace(drafts[i].Quote), maxDraftQuoteRunes)
+		if quote != "" && !strings.Contains(text, collapseDraftWhitespace(quote)) {
+			quote = ""
+		}
+		drafts[i].Quote = quote
+		confidence := strings.TrimSpace(drafts[i].Confidence)
+		if confidence != "高" && confidence != "中" && confidence != "低" {
+			confidence = "中"
+		}
+		if quote == "" {
+			confidence = "低"
+		}
+		drafts[i].Confidence = confidence
+		secondary := strings.TrimSpace(drafts[i].SecondaryType)
+		if secondary != "" && (!knowledgebase.ValidSecondaryType(secondary) || !knowledgebase.SecondaryTypeAllowedForCategory(drafts[i].Category, secondary)) {
+			secondary = ""
+		}
+		drafts[i].SecondaryType = secondary
+		stage := knowledgebase.NormalizeFlowStage(drafts[i].FlowStage)
+		if stage != "" && !knowledgebase.ValidFlowStage(drafts[i].Category, stage) {
+			stage = ""
+		}
+		drafts[i].FlowStage = stage
+	}
+}
+
+// collapseDraftWhitespace folds every run of whitespace (including the
+// full-width space and newlines) into a single space and trims the ends, so a
+// quote matches its source across line wrapping differences.
+func collapseDraftWhitespace(value string) string {
+	return strings.Join(strings.FieldsFunc(value, func(r rune) bool {
+		return r == '\u3000' || r == ' ' || r == '\t' || r == '\n' || r == '\r'
+	}), " ")
 }
 
 func (e Endpoint) timeout() time.Duration {
@@ -624,6 +688,10 @@ func parseDraftReply(raw string) ([]draftItem, bool) {
 			Title          string `json:"title"`
 			Content        string `json:"content"`
 			Source         string `json:"source"`
+			Quote          string `json:"quote"`
+			Confidence     string `json:"confidence"`
+			SecondaryType  string `json:"secondaryType"`
+			FlowStage      string `json:"flowStage"`
 			ConflictWith   string `json:"conflictWith"`
 			ConflictReason string `json:"conflictReason"`
 		} `json:"entries"`
@@ -672,6 +740,10 @@ func parseDraftReply(raw string) ([]draftItem, bool) {
 			Title:          title,
 			Content:        content,
 			Source:         source,
+			Quote:          truncateRunes(strings.TrimSpace(item.Quote), maxDraftQuoteRunes),
+			Confidence:     strings.TrimSpace(item.Confidence),
+			SecondaryType:  truncateRunes(strings.TrimSpace(item.SecondaryType), 40),
+			FlowStage:      truncateRunes(strings.TrimSpace(item.FlowStage), 40),
 			ConflictWith:   truncateRunes(strings.TrimSpace(item.ConflictWith), 40),
 			ConflictReason: truncateRunes(strings.TrimSpace(item.ConflictReason), maxDraftConflictReasonRunes),
 		})
