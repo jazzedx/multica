@@ -1164,6 +1164,9 @@
   },
   "comment": {
     "question": {
+      "needs_you": "Needs your decision",
+      "needs_you_badge": "Waiting for you",
+      "default_handling": "Nothing advances until you answer: {{name}} waits for your reply; dismiss the question to skip it.",
       "multiple_hint": "Choose one or more.",
       "other": "Other",
       "other_placeholder": "Write your answer",
@@ -2159,6 +2162,17 @@
     "group_comment_by": "Comment by {{name}}"
   },
   "workflows": {
+    "bar": {
+      "label": "Workflow",
+      "summary": "{{done}} / {{total}} steps · {{status}}",
+      "expand": "Expand",
+      "collapse": "Collapse",
+      "progress": "Overall progress",
+      "running": "Running {{time}}",
+      "done": "Done",
+      "current": "Current",
+      "pending": "Not started"
+    },
     "default_name": "Default",
     "default_summary": "Every status, no handoffs",
     "hands_off_to": "Hands off to {{name}}",

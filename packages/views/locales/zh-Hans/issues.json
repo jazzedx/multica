@@ -1141,6 +1141,9 @@
   },
   "comment": {
     "question": {
+      "needs_you": "需要你介入",
+      "needs_you_badge": "等你决定",
+      "default_handling": "不回答不会自动推进：{{name}} 会等你回答；不需要回答时可关闭这个问题跳过。",
       "multiple_hint": "可多选。",
       "other": "其他",
       "other_placeholder": "写下你的回答",
@@ -2090,6 +2093,17 @@
     "group_comment_by": "{{name}} 的评论"
   },
   "workflows": {
+    "bar": {
+      "label": "工作流",
+      "summary": "{{done}} / {{total}} 步 · {{status}}",
+      "expand": "展开",
+      "collapse": "收起",
+      "progress": "整体进展",
+      "running": "运行中 {{time}}",
+      "done": "已完成",
+      "current": "当前",
+      "pending": "待开始"
+    },
     "default_name": "默认",
     "default_summary": "全部状态，不自动交接",
     "hands_off_to": "交给 {{name}}",

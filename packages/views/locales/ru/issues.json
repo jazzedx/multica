@@ -1209,6 +1209,9 @@
   },
   "comment": {
     "question": {
+      "needs_you": "Нужно ваше решение",
+      "needs_you_badge": "Ждёт ответа",
+      "default_handling": "Пока вы не ответите, {{name}} ждёт; закройте вопрос, чтобы пропустить его.",
       "multiple_hint": "Можно выбрать несколько.",
       "other": "Другое",
       "other_placeholder": "Напишите свой ответ",
@@ -2296,6 +2299,17 @@
     "overview_summary_with_size_many": "{{count}} результатов · {{size}} всего"
   },
   "workflows": {
+    "bar": {
+      "label": "Рабочий процесс",
+      "summary": "{{done}} / {{total}} шагов · {{status}}",
+      "expand": "Развернуть",
+      "collapse": "Свернуть",
+      "progress": "Общий прогресс",
+      "running": "Выполняется {{time}}",
+      "done": "Готово",
+      "current": "Текущий",
+      "pending": "Не начат"
+    },
     "default_name": "По умолчанию",
     "default_summary": "Все статусы, без передачи задач",
     "hands_off_to": "Передаёт задачу: {{name}}",
