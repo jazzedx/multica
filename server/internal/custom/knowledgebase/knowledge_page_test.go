@@ -316,6 +316,26 @@ func TestWriteUpsertCapsChangeLogAtTwentyRecords(t *testing.T) {
 	t.Fatal("业务规则 doc not found")
 }
 
+func TestRenderKnowledgeEntryTruncatesChangeLogSummary(t *testing.T) {
+	long := strings.Repeat("字", 120)
+	rendered, err := RenderKnowledgeEntry(KnowledgeEntryInput{
+		ID: "BR-001", Title: "规则", Content: "内容", Source: "MAT-001",
+		Status:    EntryStatusPending,
+		ChangeLog: []ChangeRecord{{At: "2026-12-24T12:40:00Z", Actor: "xuhaibo", Action: "修改", Summary: long}},
+	})
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	parsed := ParseKnowledgeDoc(KnowledgeCategory{Key: "business_rule", Title: "业务规则", Prefix: "BR"}, "业务规则", "# 业务规则\n\n"+rendered)
+	summary := parsed.Entries[0].ChangeLog[0].Summary
+	if len([]rune(summary)) != maxChangeRecordSummaryLen {
+		t.Fatalf("summary runes = %d, want %d", len([]rune(summary)), maxChangeRecordSummaryLen)
+	}
+	if summary != strings.Repeat("字", maxChangeRecordSummaryLen) {
+		t.Fatalf("summary must be the first %d runes, got %q", maxChangeRecordSummaryLen, summary)
+	}
+}
+
 func TestWriteActionsAppendChangeRecords(t *testing.T) {
 	store := newFakeStore()
 	if _, err := Ensure(context.Background(), store, testEnsureInput()); err != nil {

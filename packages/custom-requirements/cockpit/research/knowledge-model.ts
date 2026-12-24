@@ -134,7 +134,7 @@ export function pageState(
   return "待核实";
 }
 
-const WIKI_LINK_RE = /\[\[([^\[\]\n]{1,80})\]\]/g;
+const WIKI_LINK_RE = /\[\[([^[\]\n]{1,80})\]\]/g;
 
 /** Extract `[[页面标题]]` links from text, in source order. */
 export function parseWikiLinks(text: string): WikiLink[] {
