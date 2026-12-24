@@ -166,6 +166,34 @@ const CompanyWorkspaceMemberCodeSchema = z
   })
   .loose();
 
+const CompanyWorkspaceProjectDetailSchema = z
+  .object({
+    id: z.string().catch(""),
+    title: z.string().catch(""),
+    status: z.string().catch(""),
+    lead_name: z.string().catch(""),
+    due_date: z.string().nullable().catch(null),
+    issues: z.number().catch(0),
+    done_issues: z.number().catch(0),
+    blocked_issues: z.number().catch(0),
+    overdue_issues: z.number().catch(0),
+  })
+  .loose();
+
+const CompanyWorkspaceUsageDaySchema = CompanyModelUsageSchema.extend({
+  date: z.string().catch(""),
+}).loose();
+
+const CompanyWorkspaceAgentUsageSchema = CompanyModelUsageSchema.extend({
+  agent_id: z.string().catch(""),
+  agent_name: z.string().catch(""),
+}).loose();
+
+const CompanyWorkspaceProjectUsageSchema = CompanyModelUsageSchema.extend({
+  project_id: z.string().catch(""),
+  project_title: z.string().catch(""),
+}).loose();
+
 export const CompanyAccessSchema = z
   .object({ available: z.boolean().catch(false) })
   .loose();
@@ -234,6 +262,10 @@ export const CompanyMemberActivitySchema = z
             member_code: z.array(CompanyWorkspaceMemberCodeSchema).nullable().catch(null),
             projects: WorkspaceProjectsSchema,
             code: WorkspaceCodeSchema,
+            project_details: z.array(CompanyWorkspaceProjectDetailSchema).nullable().catch(null),
+            usage_daily: z.array(CompanyWorkspaceUsageDaySchema).nullable().catch(null),
+            usage_agents: z.array(CompanyWorkspaceAgentUsageSchema).nullable().catch(null),
+            usage_projects: z.array(CompanyWorkspaceProjectUsageSchema).nullable().catch(null),
           })
           .loose(),
       )
@@ -252,6 +284,14 @@ export type CompanyUsageWorkspace = CompanyMemberActivity["workspaces"][number];
 export type CompanyUsageModel = z.infer<typeof CompanyModelUsageSchema>;
 export type CompanyUsageMemberModel = z.infer<typeof CompanyWorkspaceMemberModelSchema>;
 export type CompanyUsageProjects = CompanyUsageWorkspace["projects"];
+export type CompanyUsageProjectDetails = NonNullable<CompanyUsageWorkspace["project_details"]>;
+export type CompanyUsageProjectDetail = CompanyUsageProjectDetails[number];
+export type CompanyUsageDays = NonNullable<CompanyUsageWorkspace["usage_daily"]>;
+export type CompanyUsageDay = CompanyUsageDays[number];
+export type CompanyUsageAgentUsages = NonNullable<CompanyUsageWorkspace["usage_agents"]>;
+export type CompanyUsageAgentUsage = CompanyUsageAgentUsages[number];
+export type CompanyUsageProjectUsages = NonNullable<CompanyUsageWorkspace["usage_projects"]>;
+export type CompanyUsageProjectUsage = CompanyUsageProjectUsages[number];
 export type CompanyUsageAgents = CompanyMemberActivity["agents"];
 export type CompanyUsageTasks = CompanyMemberActivity["tasks"];
 export type CompanyUsageCode = CompanyMemberActivity["code"];

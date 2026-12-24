@@ -390,6 +390,26 @@ func TestCompanyMemberActivity_FoldsStats(t *testing.T) {
 				{workspaceID: idB, total: 1, active: 0, completed: 1, issues: 2, doneIssues: 1},
 				{workspaceID: unmatched, total: 5, issues: 1},
 			}},
+			projectDetails: companyStatsMeasure[[]companyWorkspaceProjectDetail]{rows: []companyWorkspaceProjectDetail{
+				{workspaceID: idA, id: "p1", title: "Delivery", status: "in_progress", leadName: "Owner A",
+					dueDate: strPtr("2026-03-20"), issues: 9, doneIssues: 6, blockedIssues: 1, overdueIssues: 2},
+				{workspaceID: idB, id: "p2", title: "Harness", status: "completed", issues: 2, doneIssues: 1},
+				{workspaceID: unmatched, id: "p9", title: "Elsewhere", issues: 1},
+			}},
+			usageDaily: companyStatsMeasure[[]companyWorkspaceUsageDay]{rows: []companyWorkspaceUsageDay{
+				{workspaceID: idA, day: "2026-03-18", usage: companyModelUsage{provider: "claude", model: "m1", inputTokens: 10, outputTokens: 5, costUsdTicks: 7}},
+				{workspaceID: idB, day: "2026-03-17", usage: companyModelUsage{provider: "codex", model: "m2", inputTokens: 4}},
+				{workspaceID: unmatched, day: "2026-03-17", usage: companyModelUsage{provider: "claude", model: "m1", inputTokens: 2}},
+			}},
+			usageAgents: companyStatsMeasure[[]companyWorkspaceAgentUsage]{rows: []companyWorkspaceAgentUsage{
+				{workspaceID: idA, agentID: "a1", agentName: "Runner", usage: companyModelUsage{provider: "claude", model: "m1", inputTokens: 10}},
+				{workspaceID: idB, agentID: "a2", agentName: "", usage: companyModelUsage{provider: "codex", model: "m2", inputTokens: 4}},
+			}},
+			usageProjects: companyStatsMeasure[[]companyWorkspaceProjectUsage]{rows: []companyWorkspaceProjectUsage{
+				{workspaceID: idA, projectID: "p1", projectTitle: "Delivery", usage: companyModelUsage{provider: "claude", model: "m1", inputTokens: 10}},
+				{workspaceID: idA, projectID: "", projectTitle: "", usage: companyModelUsage{provider: "claude", model: "m1", inputTokens: 2}},
+				{workspaceID: idB, projectID: "p2", projectTitle: "Harness", usage: companyModelUsage{provider: "codex", model: "m2", inputTokens: 4}},
+			}},
 			repositories: companyStatsMeasure[[]companyRepositoryCount]{rows: []companyRepositoryCount{
 				{workspaceID: idA, total: 4}, {workspaceID: idB, total: 1},
 			}},
@@ -484,6 +504,38 @@ func TestCompanyMemberActivity_FoldsStats(t *testing.T) {
 	wantCount(t, "wsA project done issues", resp.Workspaces[0].Projects.DoneIssues, 6)
 	wantCount(t, "wsB project issues", resp.Workspaces[1].Projects.Issues, 2)
 
+	// Project and task detail rows keep their workspace and order, and a
+	// workspace the report does not cover is skipped.
+	if len(resp.Workspaces[0].ProjectDetails) != 1 {
+		t.Fatalf("wsA project details = %+v", resp.Workspaces[0].ProjectDetails)
+	}
+	project := resp.Workspaces[0].ProjectDetails[0]
+	if project.ID != "p1" || project.Title != "Delivery" || project.Status != "in_progress" ||
+		project.LeadName != "Owner A" || project.DueDate == nil || *project.DueDate != "2026-03-20" ||
+		project.Issues != 9 || project.DoneIssues != 6 || project.BlockedIssues != 1 || project.OverdueIssues != 2 {
+		t.Errorf("wsA project detail = %+v", project)
+	}
+	if len(resp.Workspaces[1].ProjectDetails) != 1 || resp.Workspaces[1].ProjectDetails[0].ID != "p2" ||
+		resp.Workspaces[1].ProjectDetails[0].DueDate != nil {
+		t.Errorf("wsB project details = %+v", resp.Workspaces[1].ProjectDetails)
+	}
+	if len(resp.Workspaces[0].UsageDaily) != 1 || resp.Workspaces[0].UsageDaily[0].Date != "2026-03-18" ||
+		resp.Workspaces[0].UsageDaily[0].Model != "m1" || resp.Workspaces[0].UsageDaily[0].InputTokens != 10 {
+		t.Errorf("wsA usage daily = %+v", resp.Workspaces[0].UsageDaily)
+	}
+	if len(resp.Workspaces[0].UsageAgents) != 1 || resp.Workspaces[0].UsageAgents[0].AgentID != "a1" ||
+		resp.Workspaces[0].UsageAgents[0].AgentName != "Runner" || resp.Workspaces[0].UsageAgents[0].InputTokens != 10 {
+		t.Errorf("wsA usage agents = %+v", resp.Workspaces[0].UsageAgents)
+	}
+	if len(resp.Workspaces[1].UsageAgents) != 1 || resp.Workspaces[1].UsageAgents[0].AgentName != "" {
+		t.Errorf("wsB usage agents = %+v", resp.Workspaces[1].UsageAgents)
+	}
+	if len(resp.Workspaces[0].UsageProjects) != 2 || resp.Workspaces[0].UsageProjects[0].ProjectID != "p1" ||
+		resp.Workspaces[0].UsageProjects[0].ProjectTitle != "Delivery" ||
+		resp.Workspaces[0].UsageProjects[1].ProjectID != "" || resp.Workspaces[0].UsageProjects[1].InputTokens != 2 {
+		t.Errorf("wsA usage projects = %+v", resp.Workspaces[0].UsageProjects)
+	}
+
 	if len(resp.Workspaces[0].MemberStats) != 1 {
 		t.Fatalf("wsA member stats = %+v", resp.Workspaces[0].MemberStats)
 	}
@@ -535,6 +587,10 @@ func TestCompanyMemberActivity_FailedStatsAreUnavailable(t *testing.T) {
 			memberTasks:      companyStatsMeasure[[]companyWorkspaceMemberTask]{err: down},
 			memberIdentities: companyStatsMeasure[[]companyMemberIdentity]{err: down},
 			memberCode:       companyStatsMeasure[[]companyWorkspaceMemberCodeRow]{err: down},
+			projectDetails:   companyStatsMeasure[[]companyWorkspaceProjectDetail]{err: down},
+			usageDaily:       companyStatsMeasure[[]companyWorkspaceUsageDay]{err: down},
+			usageAgents:      companyStatsMeasure[[]companyWorkspaceAgentUsage]{err: down},
+			usageProjects:    companyStatsMeasure[[]companyWorkspaceProjectUsage]{err: down},
 		},
 	})
 	if resp.Agents.Total != nil || resp.Agents.Runs != nil || resp.Agents.Succeeded != nil ||
@@ -551,6 +607,8 @@ func TestCompanyMemberActivity_FailedStatsAreUnavailable(t *testing.T) {
 		row.Tasks.Completed != nil || row.Tasks.Daily != nil || row.Models != nil || row.MemberModels != nil ||
 		row.Projects.Total != nil || row.Projects.Issues != nil ||
 		row.MemberStats != nil || row.MemberCode != nil ||
+		row.ProjectDetails != nil || row.UsageDaily != nil ||
+		row.UsageAgents != nil || row.UsageProjects != nil ||
 		row.Code.Repositories != nil || row.Code.Additions != nil {
 		t.Error("failed stats must be nil on workspace rows too")
 	}
@@ -719,6 +777,59 @@ func TestCompanyMemberActivity_AgentTaskModelCodeQueries(t *testing.T) {
 	wantCount(t, "admin active projects delta", deltaCount(adminRow.Projects.Active, companyWorkspaceOf(t, after, f.adminID).Projects.Active), 1)
 	wantCount(t, "admin project issues delta", deltaCount(adminRow.Projects.Issues, companyWorkspaceOf(t, after, f.adminID).Projects.Issues), 2)
 	wantCount(t, "admin project done issues delta", deltaCount(adminRow.Projects.DoneIssues, companyWorkspaceOf(t, after, f.adminID).Projects.DoneIssues), 1)
+
+	// Project details: the live project with its task progress; archived
+	// projects stay out of the list.
+	var projectDetail *CompanyWorkspaceProjectDetail
+	for i := range adminRow.ProjectDetails {
+		item := &adminRow.ProjectDetails[i]
+		if item.ID == project {
+			projectDetail = item
+		}
+		if item.Title == "company stats archived" {
+			t.Errorf("archived project must not be listed: %+v", *item)
+		}
+	}
+	if projectDetail == nil {
+		t.Fatalf("live project %s missing from project details: %+v", project, adminRow.ProjectDetails)
+	}
+	if projectDetail.Title != "company stats project" || projectDetail.Status != "in_progress" ||
+		projectDetail.Issues != 2 || projectDetail.DoneIssues != 1 {
+		t.Errorf("project detail = %+v", *projectDetail)
+	}
+
+	// Workspace usage details: the hourly row lands on today's trend, on its
+	// agent and under "no project" (its project_id is null).
+	var adminDay *CompanyWorkspaceUsageDay
+	for i := range adminRow.UsageDaily {
+		row := &adminRow.UsageDaily[i]
+		if row.Model == "company-stats-model-a" {
+			adminDay = row
+		}
+	}
+	if adminDay == nil || adminDay.Date != recentAt.Format(time.DateOnly) || adminDay.InputTokens != 1000 ||
+		adminDay.OutputTokens != 500 || adminDay.CostUsdTicks != 12345 {
+		t.Errorf("admin usage daily = %+v (all %+v)", adminDay, adminRow.UsageDaily)
+	}
+	foundAgentUsage := false
+	for _, row := range adminRow.UsageAgents {
+		if row.AgentID == agentA && row.AgentName == "usage agent" &&
+			row.Model == "company-stats-model-a" && row.InputTokens == 1000 {
+			foundAgentUsage = true
+		}
+	}
+	if !foundAgentUsage {
+		t.Errorf("admin usage agents missing the agent row: %+v", adminRow.UsageAgents)
+	}
+	foundNoProjectUsage := false
+	for _, row := range adminRow.UsageProjects {
+		if row.ProjectID == "" && row.Model == "company-stats-model-a" && row.InputTokens == 1000 {
+			foundNoProjectUsage = true
+		}
+	}
+	if !foundNoProjectUsage {
+		t.Errorf("admin usage projects missing the no-project row: %+v", adminRow.UsageProjects)
+	}
 
 	var memberRow, looseRow *CompanyWorkspaceMemberModel
 	for i := range adminRow.MemberModels {

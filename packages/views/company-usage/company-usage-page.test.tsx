@@ -87,6 +87,28 @@ const report = {
       ],
       projects: { total: 3, active: 1, completed: 1, issues: 9, done_issues: 6 },
       code: { repositories: 6, commits: 25, additions: 3400, deletions: 700 },
+      project_details: [
+        {
+          id: "p1", title: "Delivery", status: "in_progress", lead_name: "Alice",
+          due_date: "2026-03-20", issues: 7, done_issues: 5, blocked_issues: 1, overdue_issues: 2,
+        },
+        {
+          id: "p2", title: "Harness", status: "completed", lead_name: "",
+          due_date: null, issues: 2, done_issues: 1, blocked_issues: 0, overdue_issues: 0,
+        },
+      ],
+      usage_daily: [
+        { ...claudeModel, date: "2026-03-17", input_tokens: 400_000, output_tokens: 100_000, cache_read_tokens: 0, cache_write_tokens: 0, cost_usd_ticks: 0, uncosted_input_tokens: 400_000, uncosted_output_tokens: 100_000 },
+        { ...claudeModel, date: "2026-03-18" },
+      ],
+      usage_agents: [
+        { ...claudeModel, agent_id: "a1", agent_name: "Engineer" },
+        { ...claudeModel, agent_id: "a2", agent_name: "", input_tokens: 100_000, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cost_usd_ticks: 0 },
+      ],
+      usage_projects: [
+        { ...claudeModel, project_id: "p1", project_title: "Delivery" },
+        { ...claudeModel, project_id: "", project_title: "", input_tokens: 200_000, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cost_usd_ticks: 0 },
+      ],
     },
     {
       id: "ws-2", name: "Harness 研发", slug: "harness", members: 1, active_members: 1,
@@ -499,6 +521,7 @@ it("opens an in-page workspace detail from the table and returns to the dashboar
   expect(document.querySelector('[data-slot="company-usage-sidebar"]')).toBeNull();
   for (const title of [
     en.workspace_detail.overview,
+    en.workspace_detail.projects_detail,
     en.workspace_detail.trend,
     en.workspace_detail.usage,
     en.workspace_detail.members,
@@ -508,6 +531,56 @@ it("opens an in-page workspace detail from the table and returns to the dashboar
   // Project overview: 3 projects, 6 of 9 project tasks done (67%), 4 members.
   expect(detail.textContent).toContain("6 / 9");
   expect(within(detail).getByText(/67%/)).toBeVisible();
+  // Project and task details: lead, due date, progress and risk counts.
+  const projectTable = detail.querySelector<HTMLElement>('[data-table="project-detail"]')!;
+  expect(projectTable).not.toBeNull();
+  const projectHeaders = [...projectTable.querySelectorAll("thead th")].map((th) => th.textContent);
+  expect(projectHeaders).toEqual([
+    en.project_detail.project,
+    en.project_detail.status,
+    en.project_detail.lead,
+    en.project_detail.due_date,
+    en.project_detail.progress,
+    en.project_detail.blocked,
+    en.project_detail.overdue,
+  ]);
+  const deliveryRow = projectTable.querySelector<HTMLElement>('tr[data-project="p1"]')!;
+  expect(within(deliveryRow).getByText("Delivery")).toBeVisible();
+  expect(within(deliveryRow).getByText(en.project_detail.statuses.in_progress)).toBeVisible();
+  expect(within(deliveryRow).getByText("Alice")).toBeVisible();
+  expect(within(deliveryRow).getByText("2026-03-20")).toBeVisible();
+  expect(within(deliveryRow).getByText("5/7 done")).toBeVisible();
+  const deliveryCells = [...deliveryRow.querySelectorAll("td")].map((td) => td.textContent);
+  expect(deliveryCells[5]).toBe("1");
+  expect(deliveryCells[6]).toBe("2");
+  // A project without a lead or due date shows a dash, not an empty cell.
+  const harnessProjectRow = projectTable.querySelector<HTMLElement>('tr[data-project="p2"]')!;
+  expect(within(harnessProjectRow).getByText(en.project_detail.statuses.completed)).toBeVisible();
+  const harnessProjectCells = [...harnessProjectRow.querySelectorAll("td")].map((td) => td.textContent);
+  expect(harnessProjectCells[2]).toBe(en.no_rate);
+  expect(harnessProjectCells[3]).toBe(en.no_rate);
+
+  // Usage and cost details: composition, per-model table and consumption by
+  // agent / project.
+  const compositionInput = detail.querySelector<HTMLElement>('[data-measure="workspace_usage_input"]')!;
+  expect(compositionInput.textContent).toContain("1M");
+  expect(compositionInput.textContent).toContain("56%");
+  const modelTable = detail.querySelector<HTMLElement>('[data-table="usage-models"]')!;
+  const modelRow = modelTable.querySelector<HTMLElement>('tr[data-model="claude-opus-5-5"]')!;
+  expect([...modelRow.querySelectorAll("td")].map((td) => td.textContent)).toEqual([
+    "claude-opus-5-5", "claude", "1,000,000", "200,000", "500,000", "100,000", "1.8M", "100%", "$0.50",
+  ]);
+  const detailTable = detail.querySelector<HTMLElement>('[data-table="usage-detail"]')!;
+  expect(detailTable.querySelector<HTMLElement>('tr[data-usage-owner="a1"]')?.textContent).toContain("Engineer");
+  expect(detailTable.querySelector<HTMLElement>('tr[data-usage-owner="a2"]')?.textContent).toContain(
+    en.usage_detail.unnamed_agent,
+  );
+  await userEvent.click(within(detail).getByRole("button", { name: en.usage_detail.by_project }));
+  const projectDetail = () => detail.querySelector<HTMLElement>('[data-table="usage-detail"]')!;
+  expect(projectDetail().querySelector<HTMLElement>('tr[data-usage-owner="p1"]')?.textContent).toContain("Delivery");
+  expect(projectDetail().querySelector<HTMLElement>('tr[data-usage-owner="other"]')?.textContent).toContain(
+    en.usage_detail.no_project,
+  );
   // Member detail lists the accountable member and the unattributed runs,
   // with the board's task, contribution, run, token and code columns.
   const memberTable = detail.querySelector<HTMLElement>('[data-table="member-detail"]')!;
@@ -559,6 +632,38 @@ it("opens an in-page workspace detail from the table and returns to the dashboar
   await userEvent.click(within(breadcrumb).getByRole("button", { name: en.title }));
   expect(document.querySelector("[data-workspace-detail]")).toBeNull();
   expect(await screen.findByRole("heading", { level: 2, name: en.trend.title })).toBeInTheDocument();
+});
+
+it("names unread project and usage details as unavailable, never zero", async () => {
+  const original = adapter.searchParams;
+  adapter.searchParams = new URLSearchParams("workspace=vertex-ai");
+  try {
+    answer({ available: true }, {
+      ...report,
+      workspaces: report.workspaces.map((row) =>
+        row.slug === "vertex-ai"
+          ? {
+              ...row,
+              project_details: null,
+              usage_daily: null,
+              usage_agents: null,
+              usage_projects: null,
+            }
+          : row,
+      ),
+    });
+    renderWithI18n(withQueries(<CompanyUsagePage />));
+    await screen.findByRole("heading", { level: 2, name: en.workspace_detail.projects_detail });
+    const detail = document.querySelector<HTMLElement>('[data-workspace-detail="vertex-ai"]')!;
+    expect(detail.querySelector('[data-table="project-detail"]')).toBeNull();
+    expect(detail.querySelector('[data-table="usage-detail"]')).toBeNull();
+    const projectsSection = within(detail).getByRole("heading", { level: 2, name: en.workspace_detail.projects_detail }).closest("section")!;
+    expect(within(projectsSection).getByText(en.unavailable)).toBeVisible();
+    // The model table still reads from models; the composition and model rows stay.
+    expect(detail.querySelector('[data-table="usage-models"]')).not.toBeNull();
+  } finally {
+    adapter.searchParams = original;
+  }
 });
 
 it("names unread member stats and code as unavailable, never zero", async () => {

@@ -3,7 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   companyRoleKey,
   companyWorkspaceIsOpenable,
+  foldAgentUsage,
   foldMemberModels,
+  foldProjectUsage,
+  foldTokenComposition,
+  foldUsageDaily,
   groupWorkspacesByCompany,
   modelName,
   modelTotalTokens,
@@ -84,5 +88,65 @@ describe("company usage model", () => {
     ]);
     expect(folded[1]!.models.map((model) => model.model)).toEqual(["sonnet", "opus"]);
     expect(foldMemberModels(null)).toEqual([]);
+  });
+
+  const usage = {
+    provider: "claude", model: "opus", input_tokens: 100, output_tokens: 0,
+    cache_read_tokens: 0, cache_write_tokens: 0, cost_usd_ticks: 0,
+    uncosted_input_tokens: 0, uncosted_output_tokens: 0,
+    uncosted_cache_read_tokens: 0, uncosted_cache_write_tokens: 0,
+  };
+
+  it("folds per-agent usage, naming a deleted agent and sorting by tokens", () => {
+    const rows = [
+      { ...usage, agent_id: "a1", agent_name: "Engineer", input_tokens: 40 },
+      { ...usage, agent_id: "a1", agent_name: "Engineer", model: "sonnet", input_tokens: 60 },
+      { ...usage, agent_id: "a2", agent_name: "", input_tokens: 300 },
+    ];
+    const folded = foldAgentUsage(rows, "Deleted agent");
+    expect(folded.map((row) => [row.key, row.name, row.tokens])).toEqual([
+      ["a2", "Deleted agent", 300],
+      ["a1", "Engineer", 100],
+    ]);
+    expect(folded[1]!.models.map((model) => model.model)).toEqual(["sonnet", "opus"]);
+    expect(foldAgentUsage(null, "Deleted agent")).toEqual([]);
+  });
+
+  it("folds per-project usage, grouping rows without a project together", () => {
+    const rows = [
+      { ...usage, project_id: "p1", project_title: "Delivery", input_tokens: 80 },
+      { ...usage, project_id: "", project_title: "", input_tokens: 50 },
+      { ...usage, project_id: "", project_title: "", model: "sonnet", input_tokens: 70 },
+    ];
+    const folded = foldProjectUsage(rows, "No project");
+    expect(folded.map((row) => [row.key, row.name, row.tokens])).toEqual([
+      ["", "No project", 120],
+      ["p1", "Delivery", 80],
+    ]);
+    expect(foldProjectUsage(null, "No project")).toEqual([]);
+  });
+
+  it("folds daily usage onto the report's date axis and keeps null unavailable", () => {
+    const days = foldUsageDaily(
+      [
+        { ...usage, date: "2026-03-18", input_tokens: 10, output_tokens: 5 },
+        { ...usage, date: "2026-03-18", model: "sonnet", input_tokens: 7 },
+      ],
+      ["2026-03-17", "2026-03-18"],
+    );
+    expect(days?.map((day) => [day.date, day.tokens])).toEqual([
+      ["2026-03-17", 0],
+      ["2026-03-18", 22],
+    ]);
+    expect(foldUsageDaily(null, ["2026-03-17"])).toBeNull();
+  });
+
+  it("sums the token composition over model rows", () => {
+    expect(
+      foldTokenComposition([
+        { ...usage, input_tokens: 10, output_tokens: 5, cache_read_tokens: 3, cache_write_tokens: 2 },
+        { ...usage, model: "sonnet", input_tokens: 4 },
+      ]),
+    ).toEqual({ input: 14, output: 5, cacheRead: 3, cacheWrite: 2, total: 24 });
   });
 });

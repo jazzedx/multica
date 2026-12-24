@@ -1119,6 +1119,109 @@ func (q *Queries) ListCompanyWorkspaceModelUsage(ctx context.Context, arg ListCo
 	return items, nil
 }
 
+const listCompanyWorkspaceProjectDetails = `-- name: ListCompanyWorkspaceProjectDetails :many
+WITH projects AS (
+    SELECT p.workspace_id, p.id, p.title, p.status, p.due_date,
+           CASE
+               WHEN p.lead_type = 'member' THEN COALESCE(u.name, '')
+               WHEN p.lead_type = 'agent' THEN COALESCE(a.name, '')
+               ELSE ''
+           END::text AS lead_name
+    FROM project p
+    LEFT JOIN "user" u ON p.lead_type = 'member' AND u.id = p.lead_id
+    LEFT JOIN agent a ON p.lead_type = 'agent' AND a.id = p.lead_id
+    WHERE p.workspace_id = ANY($1::uuid[])
+      AND p.archived_at IS NULL
+), project_issues AS (
+    SELECT pr.workspace_id, pr.id AS project_id,
+           count(i.id)::bigint AS issues,
+           count(i.id) FILTER (
+               WHERE COALESCE(s.category,
+                   CASE i.status WHEN 'done' THEN 'done' WHEN 'cancelled' THEN 'closed' END) = 'done'
+           )::bigint AS done_issues,
+           count(i.id) FILTER (
+               WHERE COALESCE(s.category,
+                   CASE i.status WHEN 'done' THEN 'done' WHEN 'cancelled' THEN 'closed' END) = 'blocked'
+           )::bigint AS blocked_issues,
+           count(i.id) FILTER (
+               WHERE i.due_date IS NOT NULL AND i.due_date < $2::date
+                 AND COALESCE(s.category,
+                     CASE i.status WHEN 'done' THEN 'done' WHEN 'cancelled' THEN 'closed' END)
+                     NOT IN ('done', 'closed')
+           )::bigint AS overdue_issues
+    FROM projects pr
+    JOIN issue i ON i.project_id = pr.id AND i.workspace_id = pr.workspace_id
+    LEFT JOIN issue_status s ON s.workspace_id = i.workspace_id AND s.key = i.status
+    GROUP BY pr.workspace_id, pr.id
+)
+SELECT pr.workspace_id,
+       pr.id,
+       pr.title,
+       pr.status,
+       pr.due_date,
+       pr.lead_name,
+       COALESCE(pi.issues, 0)::bigint AS issues,
+       COALESCE(pi.done_issues, 0)::bigint AS done_issues,
+       COALESCE(pi.blocked_issues, 0)::bigint AS blocked_issues,
+       COALESCE(pi.overdue_issues, 0)::bigint AS overdue_issues
+FROM projects pr
+LEFT JOIN project_issues pi ON pi.workspace_id = pr.workspace_id AND pi.project_id = pr.id
+ORDER BY pr.workspace_id, pr.status, pr.due_date NULLS LAST, pr.title, pr.id
+`
+
+type ListCompanyWorkspaceProjectDetailsParams struct {
+	WorkspaceIds []pgtype.UUID `json:"workspace_ids"`
+	Today        pgtype.Date   `json:"today"`
+}
+
+type ListCompanyWorkspaceProjectDetailsRow struct {
+	WorkspaceID   pgtype.UUID `json:"workspace_id"`
+	ID            pgtype.UUID `json:"id"`
+	Title         string      `json:"title"`
+	Status        string      `json:"status"`
+	DueDate       pgtype.Date `json:"due_date"`
+	LeadName      string      `json:"lead_name"`
+	Issues        int64       `json:"issues"`
+	DoneIssues    int64       `json:"done_issues"`
+	BlockedIssues int64       `json:"blocked_issues"`
+	OverdueIssues int64       `json:"overdue_issues"`
+}
+
+// Per-project task progress for the workspace detail's project list. Only
+// non-archived projects; the task counts follow ListCompanyWorkspaceProjects.
+// Blocked tasks are those in a blocked status category, overdue tasks are
+// open tasks past their due date as of @today (the viewer's local date).
+func (q *Queries) ListCompanyWorkspaceProjectDetails(ctx context.Context, arg ListCompanyWorkspaceProjectDetailsParams) ([]ListCompanyWorkspaceProjectDetailsRow, error) {
+	rows, err := q.db.Query(ctx, listCompanyWorkspaceProjectDetails, arg.WorkspaceIds, arg.Today)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCompanyWorkspaceProjectDetailsRow{}
+	for rows.Next() {
+		var i ListCompanyWorkspaceProjectDetailsRow
+		if err := rows.Scan(
+			&i.WorkspaceID,
+			&i.ID,
+			&i.Title,
+			&i.Status,
+			&i.DueDate,
+			&i.LeadName,
+			&i.Issues,
+			&i.DoneIssues,
+			&i.BlockedIssues,
+			&i.OverdueIssues,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCompanyWorkspaceProjects = `-- name: ListCompanyWorkspaceProjects :many
 WITH projects AS (
     SELECT p.workspace_id, p.id, p.status
@@ -1212,6 +1315,261 @@ func (q *Queries) ListCompanyWorkspaceRepositoryCounts(ctx context.Context, work
 	for rows.Next() {
 		var i ListCompanyWorkspaceRepositoryCountsRow
 		if err := rows.Scan(&i.WorkspaceID, &i.Total); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCompanyWorkspaceUsageByAgent = `-- name: ListCompanyWorkspaceUsageByAgent :many
+SELECT h.workspace_id,
+       h.agent_id,
+       COALESCE(a.name, '')::text AS agent_name,
+       LOWER(h.provider)::text AS provider,
+       h.model,
+       COALESCE(SUM(h.input_tokens), 0)::bigint AS input_tokens,
+       COALESCE(SUM(h.output_tokens), 0)::bigint AS output_tokens,
+       COALESCE(SUM(h.cache_read_tokens), 0)::bigint AS cache_read_tokens,
+       COALESCE(SUM(h.cache_write_tokens), 0)::bigint AS cache_write_tokens,
+       COALESCE(SUM(h.cost_usd_ticks), 0)::bigint AS cost_usd_ticks,
+       COALESCE(SUM(COALESCE(h.uncosted_input_tokens, h.input_tokens)), 0)::bigint AS uncosted_input_tokens,
+       COALESCE(SUM(COALESCE(h.uncosted_output_tokens, h.output_tokens)), 0)::bigint AS uncosted_output_tokens,
+       COALESCE(SUM(COALESCE(h.uncosted_cache_read_tokens, h.cache_read_tokens)), 0)::bigint AS uncosted_cache_read_tokens,
+       COALESCE(SUM(COALESCE(h.uncosted_cache_write_tokens, h.cache_write_tokens)), 0)::bigint AS uncosted_cache_write_tokens
+FROM task_usage_hourly h
+LEFT JOIN agent a ON a.id = h.agent_id
+WHERE h.workspace_id = ANY($1::uuid[])
+  AND h.bucket_hour >= $2::timestamptz AND h.bucket_hour < $3::timestamptz
+GROUP BY 1, 2, 3, 4, 5
+ORDER BY 1, 2, 4, 5
+`
+
+type ListCompanyWorkspaceUsageByAgentParams struct {
+	WorkspaceIds []pgtype.UUID      `json:"workspace_ids"`
+	Since        pgtype.Timestamptz `json:"since"`
+	Until        pgtype.Timestamptz `json:"until"`
+}
+
+type ListCompanyWorkspaceUsageByAgentRow struct {
+	WorkspaceID              pgtype.UUID `json:"workspace_id"`
+	AgentID                  pgtype.UUID `json:"agent_id"`
+	AgentName                string      `json:"agent_name"`
+	Provider                 string      `json:"provider"`
+	Model                    string      `json:"model"`
+	InputTokens              int64       `json:"input_tokens"`
+	OutputTokens             int64       `json:"output_tokens"`
+	CacheReadTokens          int64       `json:"cache_read_tokens"`
+	CacheWriteTokens         int64       `json:"cache_write_tokens"`
+	CostUsdTicks             int64       `json:"cost_usd_ticks"`
+	UncostedInputTokens      int64       `json:"uncosted_input_tokens"`
+	UncostedOutputTokens     int64       `json:"uncosted_output_tokens"`
+	UncostedCacheReadTokens  int64       `json:"uncosted_cache_read_tokens"`
+	UncostedCacheWriteTokens int64       `json:"uncosted_cache_write_tokens"`
+}
+
+// Per workspace, agent, provider and model token aggregates from the hourly
+// rollup for the workspace detail's by-agent consumption table. The agent
+// name is read from the agent row; a deleted agent keeps an empty name.
+func (q *Queries) ListCompanyWorkspaceUsageByAgent(ctx context.Context, arg ListCompanyWorkspaceUsageByAgentParams) ([]ListCompanyWorkspaceUsageByAgentRow, error) {
+	rows, err := q.db.Query(ctx, listCompanyWorkspaceUsageByAgent, arg.WorkspaceIds, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCompanyWorkspaceUsageByAgentRow{}
+	for rows.Next() {
+		var i ListCompanyWorkspaceUsageByAgentRow
+		if err := rows.Scan(
+			&i.WorkspaceID,
+			&i.AgentID,
+			&i.AgentName,
+			&i.Provider,
+			&i.Model,
+			&i.InputTokens,
+			&i.OutputTokens,
+			&i.CacheReadTokens,
+			&i.CacheWriteTokens,
+			&i.CostUsdTicks,
+			&i.UncostedInputTokens,
+			&i.UncostedOutputTokens,
+			&i.UncostedCacheReadTokens,
+			&i.UncostedCacheWriteTokens,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCompanyWorkspaceUsageByProject = `-- name: ListCompanyWorkspaceUsageByProject :many
+SELECT h.workspace_id,
+       h.project_id,
+       COALESCE(p.title, '')::text AS project_title,
+       LOWER(h.provider)::text AS provider,
+       h.model,
+       COALESCE(SUM(h.input_tokens), 0)::bigint AS input_tokens,
+       COALESCE(SUM(h.output_tokens), 0)::bigint AS output_tokens,
+       COALESCE(SUM(h.cache_read_tokens), 0)::bigint AS cache_read_tokens,
+       COALESCE(SUM(h.cache_write_tokens), 0)::bigint AS cache_write_tokens,
+       COALESCE(SUM(h.cost_usd_ticks), 0)::bigint AS cost_usd_ticks,
+       COALESCE(SUM(COALESCE(h.uncosted_input_tokens, h.input_tokens)), 0)::bigint AS uncosted_input_tokens,
+       COALESCE(SUM(COALESCE(h.uncosted_output_tokens, h.output_tokens)), 0)::bigint AS uncosted_output_tokens,
+       COALESCE(SUM(COALESCE(h.uncosted_cache_read_tokens, h.cache_read_tokens)), 0)::bigint AS uncosted_cache_read_tokens,
+       COALESCE(SUM(COALESCE(h.uncosted_cache_write_tokens, h.cache_write_tokens)), 0)::bigint AS uncosted_cache_write_tokens
+FROM task_usage_hourly h
+LEFT JOIN project p ON p.id = h.project_id AND p.workspace_id = h.workspace_id
+WHERE h.workspace_id = ANY($1::uuid[])
+  AND h.bucket_hour >= $2::timestamptz AND h.bucket_hour < $3::timestamptz
+GROUP BY 1, 2, 3, 4, 5
+ORDER BY 1, 2, 4, 5
+`
+
+type ListCompanyWorkspaceUsageByProjectParams struct {
+	WorkspaceIds []pgtype.UUID      `json:"workspace_ids"`
+	Since        pgtype.Timestamptz `json:"since"`
+	Until        pgtype.Timestamptz `json:"until"`
+}
+
+type ListCompanyWorkspaceUsageByProjectRow struct {
+	WorkspaceID              pgtype.UUID `json:"workspace_id"`
+	ProjectID                pgtype.UUID `json:"project_id"`
+	ProjectTitle             string      `json:"project_title"`
+	Provider                 string      `json:"provider"`
+	Model                    string      `json:"model"`
+	InputTokens              int64       `json:"input_tokens"`
+	OutputTokens             int64       `json:"output_tokens"`
+	CacheReadTokens          int64       `json:"cache_read_tokens"`
+	CacheWriteTokens         int64       `json:"cache_write_tokens"`
+	CostUsdTicks             int64       `json:"cost_usd_ticks"`
+	UncostedInputTokens      int64       `json:"uncosted_input_tokens"`
+	UncostedOutputTokens     int64       `json:"uncosted_output_tokens"`
+	UncostedCacheReadTokens  int64       `json:"uncosted_cache_read_tokens"`
+	UncostedCacheWriteTokens int64       `json:"uncosted_cache_write_tokens"`
+}
+
+// Per workspace, project, provider and model token aggregates from the hourly
+// rollup for the workspace detail's by-project consumption table. Usage
+// outside any project (chats, tasks without a project) keeps a NULL
+// project_id, which the client groups as "no project".
+func (q *Queries) ListCompanyWorkspaceUsageByProject(ctx context.Context, arg ListCompanyWorkspaceUsageByProjectParams) ([]ListCompanyWorkspaceUsageByProjectRow, error) {
+	rows, err := q.db.Query(ctx, listCompanyWorkspaceUsageByProject, arg.WorkspaceIds, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCompanyWorkspaceUsageByProjectRow{}
+	for rows.Next() {
+		var i ListCompanyWorkspaceUsageByProjectRow
+		if err := rows.Scan(
+			&i.WorkspaceID,
+			&i.ProjectID,
+			&i.ProjectTitle,
+			&i.Provider,
+			&i.Model,
+			&i.InputTokens,
+			&i.OutputTokens,
+			&i.CacheReadTokens,
+			&i.CacheWriteTokens,
+			&i.CostUsdTicks,
+			&i.UncostedInputTokens,
+			&i.UncostedOutputTokens,
+			&i.UncostedCacheReadTokens,
+			&i.UncostedCacheWriteTokens,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCompanyWorkspaceUsageDaily = `-- name: ListCompanyWorkspaceUsageDaily :many
+SELECT workspace_id,
+       to_char(bucket_hour AT TIME ZONE $1::text, 'YYYY-MM-DD')::text AS day,
+       LOWER(provider)::text AS provider,
+       model,
+       COALESCE(SUM(input_tokens), 0)::bigint AS input_tokens,
+       COALESCE(SUM(output_tokens), 0)::bigint AS output_tokens,
+       COALESCE(SUM(cache_read_tokens), 0)::bigint AS cache_read_tokens,
+       COALESCE(SUM(cache_write_tokens), 0)::bigint AS cache_write_tokens,
+       COALESCE(SUM(cost_usd_ticks), 0)::bigint AS cost_usd_ticks,
+       COALESCE(SUM(COALESCE(uncosted_input_tokens, input_tokens)), 0)::bigint AS uncosted_input_tokens,
+       COALESCE(SUM(COALESCE(uncosted_output_tokens, output_tokens)), 0)::bigint AS uncosted_output_tokens,
+       COALESCE(SUM(COALESCE(uncosted_cache_read_tokens, cache_read_tokens)), 0)::bigint AS uncosted_cache_read_tokens,
+       COALESCE(SUM(COALESCE(uncosted_cache_write_tokens, cache_write_tokens)), 0)::bigint AS uncosted_cache_write_tokens
+FROM task_usage_hourly
+WHERE workspace_id = ANY($2::uuid[])
+  AND bucket_hour >= $3::timestamptz AND bucket_hour < $4::timestamptz
+GROUP BY 1, 2, 3, 4
+ORDER BY 1, 2, 3, 4
+`
+
+type ListCompanyWorkspaceUsageDailyParams struct {
+	Tz           string             `json:"tz"`
+	WorkspaceIds []pgtype.UUID      `json:"workspace_ids"`
+	Since        pgtype.Timestamptz `json:"since"`
+	Until        pgtype.Timestamptz `json:"until"`
+}
+
+type ListCompanyWorkspaceUsageDailyRow struct {
+	WorkspaceID              pgtype.UUID `json:"workspace_id"`
+	Day                      string      `json:"day"`
+	Provider                 string      `json:"provider"`
+	Model                    string      `json:"model"`
+	InputTokens              int64       `json:"input_tokens"`
+	OutputTokens             int64       `json:"output_tokens"`
+	CacheReadTokens          int64       `json:"cache_read_tokens"`
+	CacheWriteTokens         int64       `json:"cache_write_tokens"`
+	CostUsdTicks             int64       `json:"cost_usd_ticks"`
+	UncostedInputTokens      int64       `json:"uncosted_input_tokens"`
+	UncostedOutputTokens     int64       `json:"uncosted_output_tokens"`
+	UncostedCacheReadTokens  int64       `json:"uncosted_cache_read_tokens"`
+	UncostedCacheWriteTokens int64       `json:"uncosted_cache_write_tokens"`
+}
+
+// Per workspace, day, provider and model token aggregates from the hourly
+// rollup for the workspace detail's usage trend. Days are cut in the viewer's
+// tz; @since/@until are UTC instants computed by the Go layer.
+func (q *Queries) ListCompanyWorkspaceUsageDaily(ctx context.Context, arg ListCompanyWorkspaceUsageDailyParams) ([]ListCompanyWorkspaceUsageDailyRow, error) {
+	rows, err := q.db.Query(ctx, listCompanyWorkspaceUsageDaily,
+		arg.Tz,
+		arg.WorkspaceIds,
+		arg.Since,
+		arg.Until,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCompanyWorkspaceUsageDailyRow{}
+	for rows.Next() {
+		var i ListCompanyWorkspaceUsageDailyRow
+		if err := rows.Scan(
+			&i.WorkspaceID,
+			&i.Day,
+			&i.Provider,
+			&i.Model,
+			&i.InputTokens,
+			&i.OutputTokens,
+			&i.CacheReadTokens,
+			&i.CacheWriteTokens,
+			&i.CostUsdTicks,
+			&i.UncostedInputTokens,
+			&i.UncostedOutputTokens,
+			&i.UncostedCacheReadTokens,
+			&i.UncostedCacheWriteTokens,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

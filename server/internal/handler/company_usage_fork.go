@@ -100,6 +100,46 @@ type CompanyWorkspaceProjects struct {
 	DoneIssues *int64 `json:"done_issues"`
 }
 
+// CompanyWorkspaceProjectDetail is one project row in the workspace detail's
+// project and task list: status, lead, due date and task progress. Blocked
+// counts tasks in a blocked status category, overdue counts open tasks past
+// their due date as of the report's local today.
+type CompanyWorkspaceProjectDetail struct {
+	ID            string  `json:"id"`
+	Title         string  `json:"title"`
+	Status        string  `json:"status"`
+	LeadName      string  `json:"lead_name"`
+	DueDate       *string `json:"due_date"`
+	Issues        int64   `json:"issues"`
+	DoneIssues    int64   `json:"done_issues"`
+	BlockedIssues int64   `json:"blocked_issues"`
+	OverdueIssues int64   `json:"overdue_issues"`
+}
+
+// CompanyWorkspaceUsageDay is one day of the workspace's provider/model usage
+// for the workspace detail's usage trend. The day is cut in the report's
+// timezone.
+type CompanyWorkspaceUsageDay struct {
+	Date string `json:"date"`
+	CompanyModelUsage
+}
+
+// CompanyWorkspaceAgentUsage is one agent's provider/model usage inside one
+// workspace. AgentName is empty for an agent that no longer exists.
+type CompanyWorkspaceAgentUsage struct {
+	AgentID   string `json:"agent_id"`
+	AgentName string `json:"agent_name"`
+	CompanyModelUsage
+}
+
+// CompanyWorkspaceProjectUsage is one project's provider/model usage inside
+// one workspace. ProjectID is empty for usage outside any project.
+type CompanyWorkspaceProjectUsage struct {
+	ProjectID    string `json:"project_id"`
+	ProjectTitle string `json:"project_title"`
+	CompanyModelUsage
+}
+
 // CompanyWorkspaceMemberModel is one accountable member's provider/model usage
 // inside one workspace. UserID/UserName are empty for unattributed runs.
 type CompanyWorkspaceMemberModel struct {
@@ -167,6 +207,19 @@ type CompanyMemberActivityWorkspace struct {
 	MemberCode []CompanyWorkspaceMemberCode `json:"member_code"`
 	Projects   CompanyWorkspaceProjects     `json:"projects"`
 	Code       CompanyWorkspaceCode         `json:"code"`
+	// ProjectDetails is the workspace's non-archived projects with their task
+	// progress, one row per project; nil when the read failed and empty when
+	// the workspace has no projects.
+	ProjectDetails []CompanyWorkspaceProjectDetail `json:"project_details"`
+	// UsageDaily is this workspace's per-day provider/model usage, nil when
+	// the read failed and empty when the workspace had no usage.
+	UsageDaily []CompanyWorkspaceUsageDay `json:"usage_daily"`
+	// UsageAgents is this workspace's per-agent provider/model usage, nil when
+	// the read failed and empty when the workspace had no usage.
+	UsageAgents []CompanyWorkspaceAgentUsage `json:"usage_agents"`
+	// UsageProjects is this workspace's per-project provider/model usage, nil
+	// when the read failed and empty when the workspace had no usage.
+	UsageProjects []CompanyWorkspaceProjectUsage `json:"usage_projects"`
 }
 
 // CompanyAgentDay is one day of the agent run trend.
@@ -278,6 +331,10 @@ type companyStatsMeasures struct {
 	workspaceModels  companyStatsMeasure[[]companyWorkspaceModelUsage]
 	memberModels     companyStatsMeasure[[]companyWorkspaceMemberModelUsage]
 	projects         companyStatsMeasure[[]companyWorkspaceProject]
+	projectDetails   companyStatsMeasure[[]companyWorkspaceProjectDetail]
+	usageDaily       companyStatsMeasure[[]companyWorkspaceUsageDay]
+	usageAgents      companyStatsMeasure[[]companyWorkspaceAgentUsage]
+	usageProjects    companyStatsMeasure[[]companyWorkspaceProjectUsage]
 	repositories     companyStatsMeasure[[]companyRepositoryCount]
 	code             companyStatsMeasure[[]companyCodeStat]
 	memberTasks      companyStatsMeasure[[]companyWorkspaceMemberTask]
@@ -349,6 +406,39 @@ type companyWorkspaceProject struct {
 	completed   int64
 	issues      int64
 	doneIssues  int64
+}
+
+type companyWorkspaceProjectDetail struct {
+	workspaceID   string
+	id            string
+	title         string
+	status        string
+	leadName      string
+	dueDate       *string
+	issues        int64
+	doneIssues    int64
+	blockedIssues int64
+	overdueIssues int64
+}
+
+type companyWorkspaceUsageDay struct {
+	workspaceID string
+	day         string
+	usage       companyModelUsage
+}
+
+type companyWorkspaceAgentUsage struct {
+	workspaceID string
+	agentID     string
+	agentName   string
+	usage       companyModelUsage
+}
+
+type companyWorkspaceProjectUsage struct {
+	workspaceID  string
+	projectID    string
+	projectTitle string
+	usage        companyModelUsage
 }
 
 type companyRepositoryCount struct {
@@ -474,8 +564,13 @@ func (h *Handler) GetCompanyMemberActivity(w http.ResponseWriter, r *http.Reques
 	}
 	sinceTs := pgtype.Timestamptz{Time: since, Valid: true}
 	untilTs := pgtype.Timestamptz{Time: now, Valid: true}
+	local := now.In(loc)
+	today := pgtype.Date{
+		Time:  time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC),
+		Valid: true,
+	}
 	measures := h.loadCompanyActivityMeasures(ctx, workspaceIDs, tz, sinceTs, untilTs)
-	measures.stats = h.loadCompanyStatsMeasures(ctx, workspaceIDs, tz, sinceTs, untilTs)
+	measures.stats = h.loadCompanyStatsMeasures(ctx, workspaceIDs, tz, sinceTs, untilTs, today)
 	if err := ctx.Err(); err != nil && writeQueryCancellation(w, r, err) {
 		return
 	}
@@ -486,10 +581,13 @@ func (h *Handler) GetCompanyMemberActivity(w http.ResponseWriter, r *http.Reques
 		"issue_outcomes": measures.stats.issueOutcomes.err, "issue_completions": measures.stats.issueCompletions.err,
 		"models": measures.stats.models.err, "workspace_models": measures.stats.workspaceModels.err,
 		"member_models": measures.stats.memberModels.err, "projects": measures.stats.projects.err,
-		"repositories": measures.stats.repositories.err,
-		"code":         measures.stats.code.err,
-		"member_tasks": measures.stats.memberTasks.err, "member_identities": measures.stats.memberIdentities.err,
-		"member_code":  measures.stats.memberCode.err,
+		"project_details": measures.stats.projectDetails.err,
+		"usage_daily":     measures.stats.usageDaily.err, "usage_agents": measures.stats.usageAgents.err,
+		"usage_projects": measures.stats.usageProjects.err,
+		"repositories":   measures.stats.repositories.err,
+		"code":           measures.stats.code.err,
+		"member_tasks":   measures.stats.memberTasks.err, "member_identities": measures.stats.memberIdentities.err,
+		"member_code": measures.stats.memberCode.err,
 	} {
 		if err != nil {
 			slog.Warn("company overview measure unavailable", append(logger.RequestAttrs(r), "measure", name, "error", err)...)
@@ -599,6 +697,7 @@ func (h *Handler) loadCompanyStatsMeasures(
 	workspaceIDs []pgtype.UUID,
 	tz string,
 	since, until pgtype.Timestamptz,
+	today pgtype.Date,
 ) companyStatsMeasures {
 	var out companyStatsMeasures
 	var wg sync.WaitGroup
@@ -738,6 +837,108 @@ func (h *Handler) loadCompanyStatsMeasures(
 				total:       row.Total, active: row.Active, completed: row.Completed,
 				issues: row.Issues, doneIssues: row.DoneIssues,
 			}
+		}
+		return items, nil
+	})
+	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.projectDetails, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyWorkspaceProjectDetail, error) {
+		rows, err := h.Queries.WithTx(tx).ListCompanyWorkspaceProjectDetails(ctx, db.ListCompanyWorkspaceProjectDetailsParams{
+			WorkspaceIds: workspaceIDs, Today: today,
+		})
+		if err != nil {
+			return nil, err
+		}
+		items := make([]companyWorkspaceProjectDetail, len(rows))
+		for i, row := range rows {
+			item := companyWorkspaceProjectDetail{
+				workspaceID: uuidToString(row.WorkspaceID), id: uuidToString(row.ID),
+				title: row.Title, status: row.Status, leadName: row.LeadName,
+				issues: row.Issues, doneIssues: row.DoneIssues,
+				blockedIssues: row.BlockedIssues, overdueIssues: row.OverdueIssues,
+			}
+			if row.DueDate.Valid {
+				dueDate := row.DueDate.Time.Format(time.DateOnly)
+				item.dueDate = &dueDate
+			}
+			items[i] = item
+		}
+		return items, nil
+	})
+	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.usageDaily, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyWorkspaceUsageDay, error) {
+		rows, err := h.Queries.WithTx(tx).ListCompanyWorkspaceUsageDaily(ctx, db.ListCompanyWorkspaceUsageDailyParams{
+			WorkspaceIds: workspaceIDs, Tz: tz, Since: since, Until: until,
+		})
+		if err != nil {
+			return nil, err
+		}
+		items := make([]companyWorkspaceUsageDay, len(rows))
+		for i, row := range rows {
+			items[i] = companyWorkspaceUsageDay{
+				workspaceID: uuidToString(row.WorkspaceID), day: row.Day,
+				usage: companyModelUsage{
+					provider: row.Provider, model: row.Model,
+					inputTokens: row.InputTokens, outputTokens: row.OutputTokens,
+					cacheReadTokens: row.CacheReadTokens, cacheWriteTokens: row.CacheWriteTokens,
+					costUsdTicks:             row.CostUsdTicks,
+					uncostedInputTokens:      row.UncostedInputTokens,
+					uncostedOutputTokens:     row.UncostedOutputTokens,
+					uncostedCacheReadTokens:  row.UncostedCacheReadTokens,
+					uncostedCacheWriteTokens: row.UncostedCacheWriteTokens,
+				},
+			}
+		}
+		return items, nil
+	})
+	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.usageAgents, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyWorkspaceAgentUsage, error) {
+		rows, err := h.Queries.WithTx(tx).ListCompanyWorkspaceUsageByAgent(ctx, db.ListCompanyWorkspaceUsageByAgentParams{
+			WorkspaceIds: workspaceIDs, Since: since, Until: until,
+		})
+		if err != nil {
+			return nil, err
+		}
+		items := make([]companyWorkspaceAgentUsage, len(rows))
+		for i, row := range rows {
+			items[i] = companyWorkspaceAgentUsage{
+				workspaceID: uuidToString(row.WorkspaceID), agentID: uuidToString(row.AgentID), agentName: row.AgentName,
+				usage: companyModelUsage{
+					provider: row.Provider, model: row.Model,
+					inputTokens: row.InputTokens, outputTokens: row.OutputTokens,
+					cacheReadTokens: row.CacheReadTokens, cacheWriteTokens: row.CacheWriteTokens,
+					costUsdTicks:             row.CostUsdTicks,
+					uncostedInputTokens:      row.UncostedInputTokens,
+					uncostedOutputTokens:     row.UncostedOutputTokens,
+					uncostedCacheReadTokens:  row.UncostedCacheReadTokens,
+					uncostedCacheWriteTokens: row.UncostedCacheWriteTokens,
+				},
+			}
+		}
+		return items, nil
+	})
+	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.usageProjects, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyWorkspaceProjectUsage, error) {
+		rows, err := h.Queries.WithTx(tx).ListCompanyWorkspaceUsageByProject(ctx, db.ListCompanyWorkspaceUsageByProjectParams{
+			WorkspaceIds: workspaceIDs, Since: since, Until: until,
+		})
+		if err != nil {
+			return nil, err
+		}
+		items := make([]companyWorkspaceProjectUsage, len(rows))
+		for i, row := range rows {
+			item := companyWorkspaceProjectUsage{
+				workspaceID: uuidToString(row.WorkspaceID), projectTitle: row.ProjectTitle,
+				usage: companyModelUsage{
+					provider: row.Provider, model: row.Model,
+					inputTokens: row.InputTokens, outputTokens: row.OutputTokens,
+					cacheReadTokens: row.CacheReadTokens, cacheWriteTokens: row.CacheWriteTokens,
+					costUsdTicks:             row.CostUsdTicks,
+					uncostedInputTokens:      row.UncostedInputTokens,
+					uncostedOutputTokens:     row.UncostedOutputTokens,
+					uncostedCacheReadTokens:  row.UncostedCacheReadTokens,
+					uncostedCacheWriteTokens: row.UncostedCacheWriteTokens,
+				},
+			}
+			if row.ProjectID.Valid {
+				item.projectID = uuidToString(row.ProjectID)
+			}
+			items[i] = item
 		}
 		return items, nil
 	})
@@ -1263,6 +1464,66 @@ func foldCompanyStats(
 			*p.Completed += row.completed
 			*p.Issues += row.issues
 			*p.DoneIssues += row.doneIssues
+		}
+	}
+	if stats.projectDetails.err == nil {
+		for i := range resp.Workspaces {
+			resp.Workspaces[i].ProjectDetails = make([]CompanyWorkspaceProjectDetail, 0)
+		}
+		for _, row := range stats.projectDetails.rows {
+			wi, known := index[row.workspaceID]
+			if !known {
+				continue
+			}
+			resp.Workspaces[wi].ProjectDetails = append(resp.Workspaces[wi].ProjectDetails, CompanyWorkspaceProjectDetail{
+				ID: row.id, Title: row.title, Status: row.status, LeadName: row.leadName,
+				DueDate: row.dueDate, Issues: row.issues, DoneIssues: row.doneIssues,
+				BlockedIssues: row.blockedIssues, OverdueIssues: row.overdueIssues,
+			})
+		}
+	}
+	if stats.usageDaily.err == nil {
+		for i := range resp.Workspaces {
+			resp.Workspaces[i].UsageDaily = make([]CompanyWorkspaceUsageDay, 0)
+		}
+		for _, row := range stats.usageDaily.rows {
+			wi, known := index[row.workspaceID]
+			if !known {
+				continue
+			}
+			resp.Workspaces[wi].UsageDaily = append(resp.Workspaces[wi].UsageDaily, CompanyWorkspaceUsageDay{
+				Date: row.day, CompanyModelUsage: companyModelUsageResponse(row.usage),
+			})
+		}
+	}
+	if stats.usageAgents.err == nil {
+		for i := range resp.Workspaces {
+			resp.Workspaces[i].UsageAgents = make([]CompanyWorkspaceAgentUsage, 0)
+		}
+		for _, row := range stats.usageAgents.rows {
+			wi, known := index[row.workspaceID]
+			if !known {
+				continue
+			}
+			resp.Workspaces[wi].UsageAgents = append(resp.Workspaces[wi].UsageAgents, CompanyWorkspaceAgentUsage{
+				AgentID: row.agentID, AgentName: row.agentName,
+				CompanyModelUsage: companyModelUsageResponse(row.usage),
+			})
+		}
+	}
+	if stats.usageProjects.err == nil {
+		for i := range resp.Workspaces {
+			resp.Workspaces[i].UsageProjects = make([]CompanyWorkspaceProjectUsage, 0)
+		}
+		for _, row := range stats.usageProjects.rows {
+			wi, known := index[row.workspaceID]
+			if !known {
+				continue
+			}
+			resp.Workspaces[wi].UsageProjects = append(resp.Workspaces[wi].UsageProjects, CompanyWorkspaceProjectUsage{
+				ProjectID: row.projectID, ProjectTitle: row.projectTitle,
+				CompanyModelUsage: companyModelUsageResponse(row.usage),
+			})
 		}
 	}
 	if stats.repositories.err == nil {

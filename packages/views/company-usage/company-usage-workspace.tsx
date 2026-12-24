@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Bar, BarChart, CartesianGrid, ComposedChart, Line, XAxis, YAxis } from "recharts";
 import {
   Activity,
@@ -39,7 +39,17 @@ import { formatTokenCount } from "../common/format-token-count";
 import { formatActivityChartDay } from "../resources/activity-time";
 import { formatUsd } from "../runtimes/utils";
 import { useCompanyUsageT } from "./i18n";
-import { foldMemberModels, modelName, modelTotalTokens } from "./company-usage-model";
+import {
+  foldAgentUsage,
+  foldMemberModels,
+  foldProjectUsage,
+  foldTokenComposition,
+  foldUsageDaily,
+  modelName,
+  modelTotalTokens,
+  type UsageBreakdownRow,
+} from "./company-usage-model";
+import { Segmented } from "../dashboard/components/dashboard-shared";
 import {
   CountValue,
   MutedDash,
@@ -64,8 +74,9 @@ const iconClass = "size-3.5 shrink-0";
 
 /**
  * One workspace's detailed usage, reached from the overview's workspace list.
- * The four sections mirror the delivery board's overview: project progress,
- * task trend, cost and usage, and the member detail table.
+ * The sections mirror the delivery board's overview: project progress with the
+ * project and task detail list, task trend, usage and cost details, and the
+ * member detail table.
  */
 export function WorkspaceDetail({
   data,
@@ -80,6 +91,7 @@ export function WorkspaceDetail({
 }) {
   const { t } = useCompanyUsageT();
   const name = workspace.name || workspace.slug;
+  const dates = useMemo(() => data.daily.map((day) => day.date), [data.daily]);
   return (
     <div data-workspace-detail={workspace.slug || workspace.id} className="space-y-4">
       <nav aria-label={t(($) => $.breadcrumb)} data-breadcrumb="" className="flex min-w-0 flex-wrap items-center gap-1">
@@ -102,10 +114,9 @@ export function WorkspaceDetail({
         </span>
       </div>
       <ProjectOverviewSection workspace={workspace} />
-      <div className="grid gap-4 @4xl/overview:grid-cols-2">
-        <TaskTrendSection workspace={workspace} />
-        <UsageSection workspace={workspace} />
-      </div>
+      <ProjectDetailSection workspace={workspace} />
+      <TaskTrendSection workspace={workspace} />
+      <UsageSection workspace={workspace} dates={dates} timezone={timezone} />
       <MemberDetailSection workspace={workspace} />
     </div>
   );
@@ -282,8 +293,108 @@ function TaskTrendSection({ workspace }: { workspace: CompanyUsageWorkspace }) {
   );
 }
 
-function UsageSection({ workspace }: { workspace: CompanyUsageWorkspace }) {
+const PROJECT_STATUS_KEYS = ["planned", "in_progress", "paused", "completed", "cancelled"] as const;
+type ProjectStatusKey = (typeof PROJECT_STATUS_KEYS)[number];
+
+function projectStatusKey(status: string): ProjectStatusKey | null {
+  return (PROJECT_STATUS_KEYS as readonly string[]).includes(status) ? (status as ProjectStatusKey) : null;
+}
+
+/**
+ * The project and task detail list: every non-archived project of this
+ * workspace with its lead, due date, task progress and risk counts.
+ */
+function ProjectDetailSection({ workspace }: { workspace: CompanyUsageWorkspace }) {
   const { t } = useCompanyUsageT();
+  const locale = useLocale();
+  const rows = workspace.project_details;
+  const head = "whitespace-nowrap px-3 py-2.5 text-left text-caption font-medium text-muted-foreground";
+  const numHead = "whitespace-nowrap px-3 py-2.5 text-right text-caption font-medium text-muted-foreground";
+  const cell = "whitespace-nowrap px-3 py-2.5 text-right tabular-nums";
+  const leftCell = "whitespace-nowrap px-3 py-2.5 text-left";
+  return (
+    <SectionFrame
+      title={t(($) => $.workspace_detail.projects_detail)}
+      icon={<ListChecks aria-hidden="true" />}
+      description={t(($) => $.workspace_detail.projects_detail_hint)}
+    >
+      {rows === null ? (
+        <div className="p-4"><Unavailable /></div>
+      ) : rows.length === 0 ? (
+        <p className="viz-note p-4">{t(($) => $.project_detail.empty)}</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table data-table="project-detail" className="w-full min-w-max border-collapse text-body">
+            <thead>
+              <tr className="border-b border-surface-border">
+                <th scope="col" className={head}>{t(($) => $.project_detail.project)}</th>
+                <th scope="col" className={head}>{t(($) => $.project_detail.status)}</th>
+                <th scope="col" className={head}>{t(($) => $.project_detail.lead)}</th>
+                <th scope="col" className={head}>{t(($) => $.project_detail.due_date)}</th>
+                <th scope="col" className={numHead}>{t(($) => $.project_detail.progress)}</th>
+                <th scope="col" className={numHead}>{t(($) => $.project_detail.blocked)}</th>
+                <th scope="col" className={numHead}>{t(($) => $.project_detail.overdue)}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => {
+                const status = projectStatusKey(row.status);
+                const rate = percentOf(row.done_issues, row.issues);
+                return (
+                  <tr
+                    key={row.id || row.title}
+                    data-project={row.id}
+                    className="border-b border-surface-border transition-colors last:border-b-0 hover:bg-surface-hover"
+                  >
+                    <td className={cn(leftCell, "font-medium")}>
+                      {row.title || t(($) => $.project_detail.unnamed)}
+                    </td>
+                    <td className={cn(leftCell, "text-muted-foreground")}>
+                      {status ? t(($) => $.project_detail.statuses[status]) : row.status || <MutedDash />}
+                    </td>
+                    <td className={leftCell}>{row.lead_name || <MutedDash />}</td>
+                    <td className={leftCell}>{row.due_date ?? <MutedDash />}</td>
+                    <td className={cell}>
+                      <span className="inline-flex items-center gap-2">
+                        <span className="block h-1.5 w-20 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+                          {rate === null ? null : (
+                            <span className="block h-full rounded-full bg-brand" style={{ width: `${rate}%` }} />
+                          )}
+                        </span>
+                        <span className="text-caption text-muted-foreground">
+                          {t(($) => $.project_detail.done_count, {
+                            done: row.done_issues.toLocaleString(locale),
+                            total: row.issues.toLocaleString(locale),
+                          })}
+                        </span>
+                      </span>
+                    </td>
+                    <td className={cell}>{row.blocked_issues.toLocaleString(locale)}</td>
+                    <td className={cell}>{row.overdue_issues.toLocaleString(locale)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </SectionFrame>
+  );
+}
+
+type UsageDetailMode = "agent" | "project";
+
+function UsageSection({
+  workspace,
+  dates,
+  timezone,
+}: {
+  workspace: CompanyUsageWorkspace;
+  dates: readonly string[];
+  timezone: string;
+}) {
+  const { t } = useCompanyUsageT();
+  const locale = useLocale();
   // Rates depend on custom pricing: subscribing re-renders when one is saved.
   useCustomPricingStore((s) => s.pricings);
   const summary = workspaceModelSummary(workspace.models);
@@ -291,6 +402,19 @@ function UsageSection({ workspace }: { workspace: CompanyUsageWorkspace }) {
     () => (workspace.models === null ? [] : [...workspace.models].sort((a, b) => modelTotalTokens(b) - modelTotalTokens(a))),
     [workspace.models],
   );
+  const composition = useMemo(() => foldTokenComposition(models), [models]);
+  const daily = useMemo(() => foldUsageDaily(workspace.usage_daily, dates), [workspace.usage_daily, dates]);
+  const unnamedAgent = t(($) => $.usage_detail.unnamed_agent);
+  const noProject = t(($) => $.usage_detail.no_project);
+  const agentRows = useMemo(
+    () => (workspace.usage_agents === null ? null : foldAgentUsage(workspace.usage_agents, unnamedAgent)),
+    [workspace.usage_agents, unnamedAgent],
+  );
+  const projectRows = useMemo(
+    () => (workspace.usage_projects === null ? null : foldProjectUsage(workspace.usage_projects, noProject)),
+    [workspace.usage_projects, noProject],
+  );
+  const [mode, setMode] = useState<UsageDetailMode>("agent");
   const config = {
     tokens: { label: t(($) => $.models.tokens), color: "var(--chart-1)" },
   } satisfies ChartConfig;
@@ -299,6 +423,13 @@ function UsageSection({ workspace }: { workspace: CompanyUsageWorkspace }) {
     [models],
   );
   const totalTokens = summary?.tokens ?? 0;
+  const breakdownRows = mode === "agent" ? agentRows : projectRows;
+  const compositionRows: Array<{ key: "input" | "output" | "cache_read" | "cache_write"; label: string; value: number }> = [
+    { key: "input", label: t(($) => $.usage_detail.input), value: composition.input },
+    { key: "output", label: t(($) => $.usage_detail.output), value: composition.output },
+    { key: "cache_read", label: t(($) => $.usage_detail.cache_read), value: composition.cacheRead },
+    { key: "cache_write", label: t(($) => $.usage_detail.cache_write), value: composition.cacheWrite },
+  ];
   return (
     <SectionFrame
       title={t(($) => $.workspace_detail.usage)}
@@ -307,11 +438,13 @@ function UsageSection({ workspace }: { workspace: CompanyUsageWorkspace }) {
     >
       <VizKpis columns={2}>
         <VizKpi
+          measure="workspace_usage_tokens"
           icon={<Brain aria-hidden="true" className={iconClass} />}
           label={t(($) => $.models_module.tokens)}
           value={summary === null ? <Unavailable /> : formatTokenCount(summary.tokens)}
         />
         <VizKpi
+          measure="workspace_usage_cost"
           icon={<Coins aria-hidden="true" className={iconClass} />}
           label={t(($) => $.models_module.cost)}
           value={summary === null ? <Unavailable /> : formatUsd(summary.cost)}
@@ -321,33 +454,247 @@ function UsageSection({ workspace }: { workspace: CompanyUsageWorkspace }) {
         <div className="p-4"><Unavailable /></div>
       ) : models.length === 0 ? (
         <p className="viz-note p-4">{t(($) => $.models_module.empty)}</p>
-      ) : totalTokens > 0 ? (
-        <div className="p-4">
-          <ChartContainer config={config} className="h-56 w-full">
-            <BarChart data={chartRows} layout="vertical" margin={{ left: 0, right: 16, top: 4, bottom: 0 }}>
-              <CartesianGrid horizontal={false} />
-              <XAxis
-                type="number"
-                tickLine={false}
-                axisLine={false}
-                tickMargin={8}
-                tickFormatter={(value: number) => formatTokenCount(value)}
+      ) : (
+        <>
+          <VizKpis columns={4}>
+            {compositionRows.map((item) => (
+              <VizKpi
+                key={item.key}
+                measure={`workspace_usage_${item.key}`}
+                label={`${t(($) => $.usage_detail.composition)} · ${item.label}`}
+                value={formatTokenCount(item.value)}
+                hint={shareText(item.value, composition.total)}
               />
-              <YAxis
-                type="category"
-                dataKey="name"
-                tickLine={false}
-                axisLine={false}
-                width={160}
-                tickFormatter={(value: string) => (value.length > 24 ? `${value.slice(0, 23)}…` : value)}
+            ))}
+          </VizKpis>
+          <div className="grid gap-4 border-t border-surface-border @4xl/plot:grid-cols-2">
+            <UsageTrendChart daily={daily} timezone={timezone} />
+            <div className="p-4">
+              <ChartContainer config={config} className="h-56 w-full">
+                <BarChart data={chartRows} layout="vertical" margin={{ left: 0, right: 16, top: 4, bottom: 0 }}>
+                  <CartesianGrid horizontal={false} />
+                  <XAxis
+                    type="number"
+                    tickLine={false}
+                    axisLine={false}
+                    tickMargin={8}
+                    tickFormatter={(value: number) => formatTokenCount(value)}
+                  />
+                  <YAxis
+                    type="category"
+                    dataKey="name"
+                    tickLine={false}
+                    axisLine={false}
+                    width={160}
+                    tickFormatter={(value: string) => (value.length > 24 ? `${value.slice(0, 23)}…` : value)}
+                  />
+                  <ChartTooltip content={<ChartTooltipContent />} />
+                  <Bar dataKey="tokens" fill="var(--color-tokens)" radius={[0, 3, 3, 0]} />
+                </BarChart>
+              </ChartContainer>
+            </div>
+          </div>
+          <div className="overflow-x-auto border-t border-surface-border">
+            <table data-table="usage-models" className="w-full min-w-max border-collapse text-body">
+              <thead>
+                <tr className="border-b border-surface-border">
+                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-left text-caption font-medium text-muted-foreground">
+                    {t(($) => $.usage_detail.model)}
+                  </th>
+                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-left text-caption font-medium text-muted-foreground">
+                    {t(($) => $.usage_detail.provider)}
+                  </th>
+                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-right text-caption font-medium text-muted-foreground">
+                    {t(($) => $.usage_detail.input)}
+                  </th>
+                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-right text-caption font-medium text-muted-foreground">
+                    {t(($) => $.usage_detail.output)}
+                  </th>
+                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-right text-caption font-medium text-muted-foreground">
+                    {t(($) => $.usage_detail.cache_read)}
+                  </th>
+                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-right text-caption font-medium text-muted-foreground">
+                    {t(($) => $.usage_detail.cache_write)}
+                  </th>
+                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-right text-caption font-medium text-muted-foreground">
+                    {t(($) => $.usage_detail.total_tokens)}
+                  </th>
+                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-right text-caption font-medium text-muted-foreground">
+                    {t(($) => $.usage_detail.share)}
+                  </th>
+                  <th scope="col" className="whitespace-nowrap px-3 py-2.5 text-right text-caption font-medium text-muted-foreground">
+                    {t(($) => $.usage_detail.cost)}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {models.map((model) => {
+                  const tokens = modelTotalTokens(model);
+                  return (
+                    <tr
+                      key={`${model.provider}\u0000${model.model}`}
+                      data-model={model.model}
+                      className="border-b border-surface-border transition-colors last:border-b-0 hover:bg-surface-hover"
+                    >
+                      <td className="whitespace-nowrap px-3 py-2.5 text-left font-medium">
+                        {modelName(model) || t(($) => $.models_module.nameless)}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-left text-muted-foreground">{model.provider || <MutedDash />}</td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{model.input_tokens.toLocaleString(locale)}</td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{model.output_tokens.toLocaleString(locale)}</td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{model.cache_read_tokens.toLocaleString(locale)}</td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{model.cache_write_tokens.toLocaleString(locale)}</td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{formatTokenCount(tokens)}</td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{shareText(tokens, totalTokens)}</td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{formatUsd(modelCost(model))}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div className="border-t border-surface-border">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
+              <h3 className="text-body font-medium">{t(($) => $.usage_detail.consumption)}</h3>
+              <Segmented
+                label={t(($) => $.usage_detail.consumption)}
+                value={mode}
+                onChange={setMode}
+                options={[
+                  { value: "agent", label: t(($) => $.usage_detail.by_agent) },
+                  { value: "project", label: t(($) => $.usage_detail.by_project) },
+                ]}
               />
-              <ChartTooltip content={<ChartTooltipContent />} />
-              <Bar dataKey="tokens" fill="var(--color-tokens)" radius={[0, 3, 3, 0]} />
-            </BarChart>
-          </ChartContainer>
-        </div>
-      ) : null}
+            </div>
+            <UsageBreakdownTable
+              rows={breakdownRows}
+              totalTokens={totalTokens}
+              emptyLabel={
+                mode === "agent"
+                  ? t(($) => $.usage_detail.unnamed_agent)
+                  : t(($) => $.usage_detail.no_project)
+              }
+              onEmpty={t(($) => $.usage_detail.empty)}
+            />
+          </div>
+        </>
+      )}
     </SectionFrame>
+  );
+}
+
+/** A percentage share with one decimal when below 10%, "—" when the total is 0. */
+function shareText(value: number, total: number): string {
+  if (total <= 0) return "—";
+  const pct = (value / total) * 100;
+  return pct > 0 && pct < 10 ? `${pct.toFixed(1)}%` : `${Math.round(pct)}%`;
+}
+
+function UsageTrendChart({
+  daily,
+  timezone,
+}: {
+  daily: ReturnType<typeof foldUsageDaily>;
+  timezone: string;
+}) {
+  const { t } = useCompanyUsageT();
+  const locale = useLocale();
+  const config = {
+    tokens: { label: t(($) => $.models.tokens), color: "var(--chart-1)" },
+  } satisfies ChartConfig;
+  const rows = useMemo(
+    () =>
+      (daily ?? []).map((day) => ({
+        date: day.date,
+        label: formatActivityChartDay(day.date, locale),
+        tokens: day.tokens,
+      })),
+    [daily, locale],
+  );
+  return (
+    <div className="border-b border-surface-border p-4 @4xl/plot:border-b-0 @4xl/plot:border-e">
+      <p className="mb-2 text-caption text-muted-foreground">
+        {t(($) => $.usage_detail.trend)} · {t(($) => $.usage_detail.trend_hint, { timezone })}
+      </p>
+      {daily === null ? (
+        <div className="flex h-56 items-center justify-center"><Unavailable /></div>
+      ) : (
+        <ChartContainer config={config} className="h-56 w-full">
+          <BarChart data={rows} margin={{ left: 0, right: 0, top: 4, bottom: 0 }}>
+            <CartesianGrid vertical={false} />
+            <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} interval="preserveStartEnd" />
+            <YAxis
+              tickLine={false}
+              axisLine={false}
+              tickMargin={8}
+              width="auto"
+              tickFormatter={(value: number) => formatTokenCount(value)}
+            />
+            <ChartTooltip content={<ChartTooltipContent />} />
+            <Bar dataKey="tokens" fill="var(--color-tokens)" radius={[3, 3, 0, 0]} />
+          </BarChart>
+        </ChartContainer>
+      )}
+    </div>
+  );
+}
+
+function UsageBreakdownTable({
+  rows,
+  totalTokens,
+  emptyLabel,
+  onEmpty,
+}: {
+  rows: UsageBreakdownRow[] | null;
+  totalTokens: number;
+  emptyLabel: string;
+  onEmpty: string;
+}) {
+  const { t } = useCompanyUsageT();
+  if (rows === null) {
+    return <div className="p-4"><Unavailable /></div>;
+  }
+  if (rows.length === 0) {
+    return <p className="viz-note p-4">{onEmpty}</p>;
+  }
+  const head = "whitespace-nowrap px-3 py-2.5 text-left text-caption font-medium text-muted-foreground";
+  const numHead = "whitespace-nowrap px-3 py-2.5 text-right text-caption font-medium text-muted-foreground";
+  const cell = "whitespace-nowrap px-3 py-2.5 text-right tabular-nums";
+  return (
+    <div className="overflow-x-auto">
+      <table data-table="usage-detail" className="w-full min-w-max border-collapse text-body">
+        <thead>
+          <tr className="border-b border-surface-border">
+            <th scope="col" className={head}>{t(($) => $.usage_detail.name)}</th>
+            <th scope="col" className={numHead}>{t(($) => $.usage_detail.total_tokens)}</th>
+            <th scope="col" className={numHead}>{t(($) => $.usage_detail.share)}</th>
+            <th scope="col" className={numHead}>{t(($) => $.usage_detail.cost)}</th>
+            <th scope="col" className={head}>{t(($) => $.usage_detail.models_used)}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr
+              key={row.key || "other"}
+              data-usage-owner={row.key || "other"}
+              className="border-b border-surface-border transition-colors last:border-b-0 hover:bg-surface-hover"
+            >
+              <td className="whitespace-nowrap px-3 py-2.5 text-left font-medium">{row.name || emptyLabel}</td>
+              <td className={cell}>{formatTokenCount(row.tokens)}</td>
+              <td className={cell}>{shareText(row.tokens, totalTokens)}</td>
+              <td className={cell}>{formatUsd(row.cost)}</td>
+              <td
+                className="whitespace-nowrap px-3 py-2.5 text-left text-muted-foreground"
+                title={row.models.map((model) => `${modelName(model)} ${formatTokenCount(modelTotalTokens(model))}`).join("\n")}
+              >
+                {row.models.slice(0, 3).map((model) => modelName(model)).join("、")}
+                {row.models.length > 3 ? ` +${row.models.length - 3}` : ""}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

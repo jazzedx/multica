@@ -478,3 +478,130 @@ SELECT workspace_id,
        COALESCE(sum(deletions) FILTER (WHERE committed_at >= @since::timestamptz AND committed_at < @until::timestamptz), 0)::bigint AS deletions
 FROM commits
 GROUP BY 1, 2, 3;
+
+-- name: ListCompanyWorkspaceProjectDetails :many
+-- Per-project task progress for the workspace detail's project list. Only
+-- non-archived projects; the task counts follow ListCompanyWorkspaceProjects.
+-- Blocked tasks are those in a blocked status category, overdue tasks are
+-- open tasks past their due date as of @today (the viewer's local date).
+WITH projects AS (
+    SELECT p.workspace_id, p.id, p.title, p.status, p.due_date,
+           CASE
+               WHEN p.lead_type = 'member' THEN COALESCE(u.name, '')
+               WHEN p.lead_type = 'agent' THEN COALESCE(a.name, '')
+               ELSE ''
+           END::text AS lead_name
+    FROM project p
+    LEFT JOIN "user" u ON p.lead_type = 'member' AND u.id = p.lead_id
+    LEFT JOIN agent a ON p.lead_type = 'agent' AND a.id = p.lead_id
+    WHERE p.workspace_id = ANY(@workspace_ids::uuid[])
+      AND p.archived_at IS NULL
+), project_issues AS (
+    SELECT pr.workspace_id, pr.id AS project_id,
+           count(i.id)::bigint AS issues,
+           count(i.id) FILTER (
+               WHERE COALESCE(s.category,
+                   CASE i.status WHEN 'done' THEN 'done' WHEN 'cancelled' THEN 'closed' END) = 'done'
+           )::bigint AS done_issues,
+           count(i.id) FILTER (
+               WHERE COALESCE(s.category,
+                   CASE i.status WHEN 'done' THEN 'done' WHEN 'cancelled' THEN 'closed' END) = 'blocked'
+           )::bigint AS blocked_issues,
+           count(i.id) FILTER (
+               WHERE i.due_date IS NOT NULL AND i.due_date < @today::date
+                 AND COALESCE(s.category,
+                     CASE i.status WHEN 'done' THEN 'done' WHEN 'cancelled' THEN 'closed' END)
+                     NOT IN ('done', 'closed')
+           )::bigint AS overdue_issues
+    FROM projects pr
+    JOIN issue i ON i.project_id = pr.id AND i.workspace_id = pr.workspace_id
+    LEFT JOIN issue_status s ON s.workspace_id = i.workspace_id AND s.key = i.status
+    GROUP BY pr.workspace_id, pr.id
+)
+SELECT pr.workspace_id,
+       pr.id,
+       pr.title,
+       pr.status,
+       pr.due_date,
+       pr.lead_name,
+       COALESCE(pi.issues, 0)::bigint AS issues,
+       COALESCE(pi.done_issues, 0)::bigint AS done_issues,
+       COALESCE(pi.blocked_issues, 0)::bigint AS blocked_issues,
+       COALESCE(pi.overdue_issues, 0)::bigint AS overdue_issues
+FROM projects pr
+LEFT JOIN project_issues pi ON pi.workspace_id = pr.workspace_id AND pi.project_id = pr.id
+ORDER BY pr.workspace_id, pr.status, pr.due_date NULLS LAST, pr.title, pr.id;
+
+-- name: ListCompanyWorkspaceUsageDaily :many
+-- Per workspace, day, provider and model token aggregates from the hourly
+-- rollup for the workspace detail's usage trend. Days are cut in the viewer's
+-- tz; @since/@until are UTC instants computed by the Go layer.
+SELECT workspace_id,
+       to_char(bucket_hour AT TIME ZONE @tz::text, 'YYYY-MM-DD')::text AS day,
+       LOWER(provider)::text AS provider,
+       model,
+       COALESCE(SUM(input_tokens), 0)::bigint AS input_tokens,
+       COALESCE(SUM(output_tokens), 0)::bigint AS output_tokens,
+       COALESCE(SUM(cache_read_tokens), 0)::bigint AS cache_read_tokens,
+       COALESCE(SUM(cache_write_tokens), 0)::bigint AS cache_write_tokens,
+       COALESCE(SUM(cost_usd_ticks), 0)::bigint AS cost_usd_ticks,
+       COALESCE(SUM(COALESCE(uncosted_input_tokens, input_tokens)), 0)::bigint AS uncosted_input_tokens,
+       COALESCE(SUM(COALESCE(uncosted_output_tokens, output_tokens)), 0)::bigint AS uncosted_output_tokens,
+       COALESCE(SUM(COALESCE(uncosted_cache_read_tokens, cache_read_tokens)), 0)::bigint AS uncosted_cache_read_tokens,
+       COALESCE(SUM(COALESCE(uncosted_cache_write_tokens, cache_write_tokens)), 0)::bigint AS uncosted_cache_write_tokens
+FROM task_usage_hourly
+WHERE workspace_id = ANY(@workspace_ids::uuid[])
+  AND bucket_hour >= @since::timestamptz AND bucket_hour < @until::timestamptz
+GROUP BY 1, 2, 3, 4
+ORDER BY 1, 2, 3, 4;
+
+-- name: ListCompanyWorkspaceUsageByAgent :many
+-- Per workspace, agent, provider and model token aggregates from the hourly
+-- rollup for the workspace detail's by-agent consumption table. The agent
+-- name is read from the agent row; a deleted agent keeps an empty name.
+SELECT h.workspace_id,
+       h.agent_id,
+       COALESCE(a.name, '')::text AS agent_name,
+       LOWER(h.provider)::text AS provider,
+       h.model,
+       COALESCE(SUM(h.input_tokens), 0)::bigint AS input_tokens,
+       COALESCE(SUM(h.output_tokens), 0)::bigint AS output_tokens,
+       COALESCE(SUM(h.cache_read_tokens), 0)::bigint AS cache_read_tokens,
+       COALESCE(SUM(h.cache_write_tokens), 0)::bigint AS cache_write_tokens,
+       COALESCE(SUM(h.cost_usd_ticks), 0)::bigint AS cost_usd_ticks,
+       COALESCE(SUM(COALESCE(h.uncosted_input_tokens, h.input_tokens)), 0)::bigint AS uncosted_input_tokens,
+       COALESCE(SUM(COALESCE(h.uncosted_output_tokens, h.output_tokens)), 0)::bigint AS uncosted_output_tokens,
+       COALESCE(SUM(COALESCE(h.uncosted_cache_read_tokens, h.cache_read_tokens)), 0)::bigint AS uncosted_cache_read_tokens,
+       COALESCE(SUM(COALESCE(h.uncosted_cache_write_tokens, h.cache_write_tokens)), 0)::bigint AS uncosted_cache_write_tokens
+FROM task_usage_hourly h
+LEFT JOIN agent a ON a.id = h.agent_id
+WHERE h.workspace_id = ANY(@workspace_ids::uuid[])
+  AND h.bucket_hour >= @since::timestamptz AND h.bucket_hour < @until::timestamptz
+GROUP BY 1, 2, 3, 4, 5
+ORDER BY 1, 2, 4, 5;
+
+-- name: ListCompanyWorkspaceUsageByProject :many
+-- Per workspace, project, provider and model token aggregates from the hourly
+-- rollup for the workspace detail's by-project consumption table. Usage
+-- outside any project (chats, tasks without a project) keeps a NULL
+-- project_id, which the client groups as "no project".
+SELECT h.workspace_id,
+       h.project_id,
+       COALESCE(p.title, '')::text AS project_title,
+       LOWER(h.provider)::text AS provider,
+       h.model,
+       COALESCE(SUM(h.input_tokens), 0)::bigint AS input_tokens,
+       COALESCE(SUM(h.output_tokens), 0)::bigint AS output_tokens,
+       COALESCE(SUM(h.cache_read_tokens), 0)::bigint AS cache_read_tokens,
+       COALESCE(SUM(h.cache_write_tokens), 0)::bigint AS cache_write_tokens,
+       COALESCE(SUM(h.cost_usd_ticks), 0)::bigint AS cost_usd_ticks,
+       COALESCE(SUM(COALESCE(h.uncosted_input_tokens, h.input_tokens)), 0)::bigint AS uncosted_input_tokens,
+       COALESCE(SUM(COALESCE(h.uncosted_output_tokens, h.output_tokens)), 0)::bigint AS uncosted_output_tokens,
+       COALESCE(SUM(COALESCE(h.uncosted_cache_read_tokens, h.cache_read_tokens)), 0)::bigint AS uncosted_cache_read_tokens,
+       COALESCE(SUM(COALESCE(h.uncosted_cache_write_tokens, h.cache_write_tokens)), 0)::bigint AS uncosted_cache_write_tokens
+FROM task_usage_hourly h
+LEFT JOIN project p ON p.id = h.project_id AND p.workspace_id = h.workspace_id
+WHERE h.workspace_id = ANY(@workspace_ids::uuid[])
+  AND h.bucket_hour >= @since::timestamptz AND h.bucket_hour < @until::timestamptz
+GROUP BY 1, 2, 3, 4, 5
+ORDER BY 1, 2, 4, 5;
