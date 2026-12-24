@@ -36,15 +36,10 @@ import type { ChildProgress } from "./list-row";
 
 // Labels that carry an urgency signal keep a semantic tint on the card. Every
 // other label is neutral so the label row stops competing with the title.
-const SEMANTIC_LABEL_TONES: Record<string, LabelChipTone> = {
-  "紧急": "destructive",
-  urgent: "destructive",
-  "阻塞": "destructive",
-  blocked: "destructive",
-};
+const URGENT_LABEL_NAMES = new Set(["紧急", "urgent", "阻塞", "blocked"]);
 
 function labelToneOf(name: string): LabelChipTone {
-  return SEMANTIC_LABEL_TONES[name.trim().toLowerCase()] ?? "neutral";
+  return URGENT_LABEL_NAMES.has(name.trim().toLowerCase()) ? "destructive" : "neutral";
 }
 
 // The board card is a three-layer read: title first, one metadata line, at
@@ -207,7 +202,7 @@ export const BoardCardContent = memo(function BoardCardContent({
       {(showCustomStatus || showLabels) && (
         <div
           data-slot="board-card-labels"
-          className="mt-1.5 flex min-w-0 items-center gap-1.5 overflow-hidden"
+          className="mt-1.5 flex min-w-0 items-center gap-1.5"
         >
           <CustomStatusChip status={issue.status} />
           {showLabels && labels.slice(0, 2).map((label) => (
@@ -215,7 +210,7 @@ export const BoardCardContent = memo(function BoardCardContent({
               key={label.id}
               label={label}
               tone={labelToneOf(label.name)}
-              className="shrink-0"
+              className="min-w-0"
             />
           ))}
           {showLabels && labels.length > 2 && (

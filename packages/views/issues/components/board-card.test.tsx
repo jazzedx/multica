@@ -268,4 +268,39 @@ describe("BoardCardContent label row", () => {
     expect(chip.getAttribute("data-color")).toBeNull();
     expect(chip.className).toContain("bg-muted");
   });
+
+  it.each(["constructor", "__proto__", "toString", "hasOwnProperty"])(
+    "treats the object-key label name %s as a plain neutral label",
+    (name) => {
+      const { container } = renderCard(makeIssue({ labels: [label("l1", name)] }));
+
+      const chip = container.querySelector('[data-mc="label-chip"]')!;
+      expect(chip).toHaveAttribute("data-tone", "neutral");
+      expect(chip.className).not.toContain("undefined");
+      expect(chip.textContent).toBe(name);
+    },
+  );
+
+  it("lets long labels shrink and truncate instead of clipping, keeping +N visible", () => {
+    const long = "A very long label name that cannot fit one board card row";
+    const { container } = renderCard(
+      makeIssue({
+        labels: [label("l1", long), label("l2", "Backend"), label("l3", "UI")],
+      }),
+    );
+
+    const row = container.querySelector<HTMLElement>('[data-slot="board-card-labels"]')!;
+    // The row must not hard-clip: chips shrink (min-w-0, no shrink-0) so the
+    // inner name truncates with an ellipsis and the +N counter stays visible.
+    expect(row.className).not.toContain("overflow-hidden");
+    const chips = [...row.querySelectorAll<HTMLElement>('[data-mc="label-chip"]')];
+    for (const chip of chips) {
+      expect(chip.className).not.toContain("shrink-0");
+      expect(chip.className).toContain("min-w-0");
+    }
+    const counter = [...row.querySelectorAll<HTMLElement>("span")].find(
+      (span) => span.textContent === "+1",
+    )!;
+    expect(counter.className).toContain("shrink-0");
+  });
 });

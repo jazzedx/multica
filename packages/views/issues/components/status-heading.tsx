@@ -34,10 +34,11 @@ export function StatusHeading({
   status: IssueStatus;
   count: number;
   /**
-   * Board-only emphasis. When set, the heading icon takes this tone instead of
-   * the status's own color (so a "done" column can read neutral on the board
-   * without changing the global status mapping). Omitted in list and swimlane
-   * headings, which keep the status's own color.
+   * Board-only emphasis. When set, the heading is drawn at board scale (body
+   * text, 14px icon) and the icon takes this tone instead of the status's own
+   * color (so a "done" column can read neutral on the board without changing
+   * the global status mapping). Omitted in list and swimlane headings, which
+   * keep the original caption size, 12px icon and the status's own color.
    */
   tone?: StatusHeadingTone;
 }) {
@@ -46,16 +47,17 @@ export function StatusHeading({
   const labelOf = useStatusLabel(wsId);
   const { categoryOf, colorOf, iconOf, isParked } = useIssueStatuses(wsId);
   const parked = isParked(status);
+  const board = tone !== undefined;
   return (
     <div className="flex items-center gap-2">
-      <span className="inline-flex items-center gap-1.5 text-body font-medium">
+      <span className={`inline-flex items-center gap-1.5 font-medium ${board ? "text-body" : "text-caption"}`}>
         <StatusIcon
           category={categoryOf(status)}
           color={colorOf(status)}
           icon={iconOf(status)}
           status={status}
-          className={`h-3.5 w-3.5${tone ? ` ${TONE_ICON_CLASS[tone]}` : ""}`}
-          inheritColor={tone !== undefined}
+          className={board ? `h-3.5 w-3.5 ${TONE_ICON_CLASS[tone]}` : "h-3 w-3"}
+          inheritColor={board}
         />
         {labelOf(status)}
         {parked && (
