@@ -117,6 +117,11 @@ type Config struct {
 	// "vertex-ai"; when the slug does not resolve, the entry stays hidden.
 	// Populated from COMPANY_ADMIN_WORKSPACE_SLUG.
 	CompanyAdminWorkspaceSlug string
+	// PlatformRootEmails are the platform roots (VTX-345): the accounts that
+	// are platform administrators and the only people who may appoint or
+	// remove other platform administrators. Populated from
+	// MULTICA_PLATFORM_ROOT_EMAILS; empty disables platform admin management.
+	PlatformRootEmails []string
 	// PublicURL is the absolute base URL the API is reachable at from the
 	// public internet, with no trailing slash (e.g. "https://multica.ai").
 	// Used to build webhook_url responses and the fixed Remote MCP OAuth
@@ -542,6 +547,10 @@ type Handler struct {
 	// companyAdmin caches the resolved company admin workspace. Nil looks it
 	// up on every request.
 	companyAdmin *companyAdminWorkspaceCache
+	// platformRoots holds the user ids the platform root emails resolved to.
+	// Resolved once at startup (VTX-345); the pointer holds the lock so a
+	// copied Handler value never carries a lock.
+	platformRoots *platformRootsState
 }
 
 func New(queries *db.Queries, txStarter txStarter, hub *realtime.Hub, bus *events.Bus, emailService *service.EmailService, store storage.Storage, cfSigner *auth.CloudFrontSigner, analyticsClient analytics.Client, cfg Config, daemonHubs ...*daemonws.Hub) *Handler {

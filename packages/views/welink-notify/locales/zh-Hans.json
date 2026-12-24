@@ -4,8 +4,8 @@
   "not_connected_title": "尚未接入 WeLink",
   "not_connected_description": "现在可以保存通知策略，但在接入 WeLink 应用之前不会发送任何通知。",
   "no_access_title": "无权访问 WeLink 通知配置",
-  "no_access_description": "只有全局管理员和本工作区管理员可以查看这些设置。",
-  "read_only_notice": "只读：只有全局管理员可以修改这些设置。",
+  "no_access_description": "只有平台管理员和本工作区管理员可以查看这些设置。",
+  "read_only_notice": "只读：只有平台管理员可以修改这些设置。",
   "load_failed": "WeLink 通知配置加载失败",
   "workspace_label": "工作区",
   "events": {

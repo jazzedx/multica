@@ -4,8 +4,9 @@ import { api } from "../api";
 import { parseWithFallback } from "../api/schema";
 
 /**
- * WeLink notification settings (VTX-329 A-1): the global administrator
- * appointment and the per-workspace notification policy.
+ * WeLink notification settings (VTX-329 A-1): the per-workspace notification
+ * policy, plus the instance-wide platform administrator identity the page and
+ * the account menu read (VTX-345).
  */
 
 export const WELINK_NOTIFY_EVENTS = ["ops_alert", "blocked_task"] as const;
@@ -87,6 +88,9 @@ const GlobalAdminsSchema = z
   .object({
     global_admin_user_ids: z.array(z.string()).catch([]),
     can_manage: z.boolean().catch(false),
+    // Instance-wide platform administrators (VTX-345). The field keeps its
+    // VTX-329 name on the wire; the UI calls the role a platform admin.
+    is_platform_admin: z.boolean().catch(false),
   })
   .loose();
 
@@ -142,34 +146,21 @@ export async function getGlobalAdmins(): Promise<GlobalAdmins> {
   return parseWithFallback<GlobalAdmins>(
     await api.request("/api/global-admins"),
     GlobalAdminsSchema,
-    { global_admin_user_ids: [], can_manage: false },
+    { global_admin_user_ids: [], can_manage: false, is_platform_admin: false },
     { endpoint: "GET /api/global-admins" },
   );
 }
 
-export async function appointGlobalAdmin(userId: string): Promise<GlobalAdmins> {
-  return parseWithFallback<GlobalAdmins>(
-    await api.request(`/api/global-admins/${encodeURIComponent(userId)}`, { method: "PUT" }),
-    GlobalAdminsSchema,
-    { global_admin_user_ids: [], can_manage: false },
-    { endpoint: "PUT /api/global-admins/{userId}" },
-  );
-}
-
-export async function removeGlobalAdmin(userId: string): Promise<GlobalAdmins> {
-  return parseWithFallback<GlobalAdmins>(
-    await api.request(`/api/global-admins/${encodeURIComponent(userId)}`, { method: "DELETE" }),
-    GlobalAdminsSchema,
-    { global_admin_user_ids: [], can_manage: false },
-    { endpoint: "DELETE /api/global-admins/{userId}" },
-  );
-}
-
-export function globalAdminsOptions(wsId: string) {
+/**
+ * The platform administrator ids for the member badges and the account menu
+ * entry. Account-scoped: it needs no workspace, so a platform administrator
+ * with no workspace still learns who they are. Not retried: the endpoint
+ * answers 200 for every signed-in user and a failure simply hides the entry.
+ */
+export function globalAdminsOptions() {
   return queryOptions({
-    queryKey: ["global-admins", wsId] as const,
+    queryKey: ["global-admins"] as const,
     queryFn: getGlobalAdmins,
-    enabled: !!wsId,
     staleTime: 30_000,
     retry: false,
   });

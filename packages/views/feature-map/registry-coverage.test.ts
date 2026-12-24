@@ -18,6 +18,8 @@ const DASHBOARD_ROUTES = join(import.meta.dirname, "../../../apps/web/app/[works
  */
 const UNLISTED_DASHBOARD_ROUTES: Record<string, string> = {
   members: "only member detail pages (/members/<id>), reached from the members list in Settings",
+  platform:
+    "instance-wide platform administrators page (/platform/admins, VTX-345); reached from the account menu, not a workspace feature",
 };
 
 /**

@@ -508,6 +508,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		VCSIntegrationEnabled:          os.Getenv("MULTICA_VCS_INTEGRATION_ENABLED") == "true",
 		ExperienceFeedbackHubSlug:      strings.TrimSpace(os.Getenv("EXPERIENCE_FEEDBACK_HUB_WORKSPACE_SLUG")),
 		CompanyAdminWorkspaceSlug:      strings.TrimSpace(os.Getenv("COMPANY_ADMIN_WORKSPACE_SLUG")),
+		PlatformRootEmails:             splitAndTrim(os.Getenv("MULTICA_PLATFORM_ROOT_EMAILS")),
 		PublicURL:                      strings.TrimRight(strings.TrimSpace(os.Getenv("MULTICA_PUBLIC_URL")), "/"),
 		AppURL:                         appURLFromEnv(),
 		TrustedProxies:                 parseTrustedProxies(os.Getenv("MULTICA_TRUSTED_PROXIES")),
@@ -533,6 +534,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	if pool != nil {
 		h.ResolveExperienceFeedbackHub(context.Background())
 		h.ResolveCompanyAdminWorkspace(context.Background())
+		h.ResolvePlatformAdmins(context.Background())
 		h.RelaySessions = relay.NewSessions(pool)
 		h.RelayUpgradeStatus = relayUpgradeStatus
 		h.RelayUpgradeArchive = relayUpgradeArchive
@@ -2226,6 +2228,16 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		r.With(handler.RequireHumanActor).Get("/api/workbench/assistant/config", h.WorkbenchAssistantConfig)
 		r.With(handler.RequireHumanActor).Put("/api/workbench/assistant/config", h.WorkbenchAssistantConfigUpdate)
 
+		// Platform administrators (VTX-345, custom): instance-wide role, no
+		// workspace context. Any signed-in user reads the id list for member
+		// badges; only platform administrators read the full list, and only
+		// the configured roots appoint, remove or search users.
+		r.With(handler.RequireHumanActor).Get("/api/global-admins", h.ListGlobalAdmins)
+		r.With(handler.RequireHumanActor).Put("/api/global-admins/{userId}", h.AppointGlobalAdmin)
+		r.With(handler.RequireHumanActor).Delete("/api/global-admins/{userId}", h.RemoveGlobalAdmin)
+		r.With(handler.RequireHumanActor).Get("/api/platform/admins", h.GetPlatformAdmins)
+		r.With(handler.RequireHumanActor).Get("/api/platform/users", h.SearchPlatformUsers)
+
 		// Requirement flow endpoints (custom, MULT-92). Auth-only for the same
 		// reason: both check workspace membership themselves and answer 403 for
 		// a non-member.
@@ -3257,12 +3269,6 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				r.Use(handler.RequireHumanActor)
 				r.Get("/config", h.GetWelinkNotifyConfig)
 				r.Put("/policies", h.SaveWelinkNotifyPolicies)
-			})
-			r.Route("/api/global-admins", func(r chi.Router) {
-				r.Use(handler.RequireHumanActor)
-				r.Get("/", h.ListGlobalAdmins)
-				r.Put("/{userId}", h.AppointGlobalAdmin)
-				r.Delete("/{userId}", h.RemoveGlobalAdmin)
 			})
 
 			// Runtimes

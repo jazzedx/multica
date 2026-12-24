@@ -1600,3 +1600,30 @@ Seams in upstream files:
 | `packages/views/layout/panels/sidebar-tree.tsx` | `SidebarIssueRow` 标题：行 `active`（当前打开的任务）时给标题文字加 `font-medium` | Low. 仅标题文字一处条件类名，行容器、图标、角标不变。 |
 | `packages/views/layout/panels/pinned-section.tsx` | 固定的任务行 `active` 且为 issue 时给标题文字加 `font-medium`（固定项目不加） | Low. 仅标题文字一处条件类名。 |
 | `packages/views/layout/panels/inbox-section.tsx` | 收件箱行（收件箱、已延后、已归档）`active` 时给标题文字加 `font-medium` | Low. 仅标题文字一处条件类名。 |
+
+## 平台管理员（VTX-345）
+
+实例级「平台管理员」与工作区解耦：根由部署配置 `MULTICA_PLATFORM_ROOT_EMAILS` 指定，根在 `/{slug}/platform/admins` 任命/移除任意实例用户；名单与任命权不再挂靠管理租户工作区的所有者。判定只有两个函数 `isPlatformAdmin`（env 根 ∨ `global_admin` 表）与 `canManagePlatformAdmins`（仅 env 根），表结构不变、无迁移。界面词汇统一为「平台管理员」，`/api/global-admins*` 的字段名保持不变。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/custom/platformadmin/{roots.go,service.go,roots_test.go}` | env 根解析（未注册邮箱 warn 并跳过）、名单合并、任命/移除、用户搜索转义与数量夹取 | Low. Own custom package；只读写既有 `global_admin` 表。 |
+| `server/internal/handler/platform_admin_fork.go`、`platform_admin_fork_test.go` | 薄适配：`ResolvePlatformAdmins`、`/api/platform/admins`、`/api/platform/users` 与既有 `/api/global-admins*` 委托 | Low. Fork-owned handler file；路由只登记一次。 |
+| `server/internal/handler/welink_notify_fork.go`、`welink_notify_fork_test.go` | 访问判定改走 `IsPlatformAdmin` / `CanManage`，删除对管理租户工作区所有者与 `global_admin` 表的直接依赖 | Low. Fork-owned handler file。 |
+| `server/cmd/server/router.go`、`handler.go` | 注册 `/api/platform/*`，`/api/global-admins*` 移出工作区成员组；读取 `MULTICA_PLATFORM_ROOT_EMAILS` 并启动时解析根 | Low. 仅路由与配置登记。 |
+| `packages/custom-overview/platform/*` | 平台管理员页面（名单、搜索任命、四态、移除二次确认）、零工作区提示条、namespace `platform` 的 i18n（en + zh-Hans，其余语言回退英文） | Low. Own custom package；`package.json` 仅 export map 一行。 |
+| `apps/web/app/[workspaceSlug]/(dashboard)/platform/admins/page.tsx` | 一行再导出 `PlatformAdminsPage` | Low. 仅路由登记。 |
+| `packages/core/welink-notify/queries.ts`、`packages/core/paths/paths.ts` | `GlobalAdminsSchema` 增 `is_platform_admin`，删任命/移除请求；新增 `platformAdmins()` 路径 | Low. 字段名不变，仅增一个可选字段。 |
+| `packages/views/layout/account-menu.tsx`、`packages/views/settings/components/{members-tab,settings-page}.tsx` | 账户菜单入口、成员页只读徽标；删除成员页任命卡片 | Low. 薄适配，逻辑在 `custom-overview/platform` 与接口里。 |
+| `packages/views/locales/*/{settings,layout}.json`、`packages/views/welink-notify/locales/*.json` | 9 个 locale 的「平台管理员」文案与账户菜单入口 | Low. Copy only. |
+| `server/internal/handler/reserved_slugs.json`、`packages/core/paths/reserved-slugs.ts` | 保留 `platform` 工作区 slug，防止与 `/{slug}/platform/admins` 视觉冲突 | Low. 生成文件由 `pnpm generate:reserved-slugs` 同步。 |
+| `packages/views/feature-map/registry-coverage.test.ts` | `platform` 路由列入「无注册项但已说明原因」的清单（实例级页面，不从工作区功能进入） | Low. 仅测试清单。 |
+
+## 零工作区平台管理员提示条（VTX-345）
+
+平台管理员若尚未加入任何工作区，没有 `/{slug}` 可以打开平台管理员页面（无 slug 的 `/platform` 壳属第二步）。已登录用户的落地页 `apps/web/app/(auth)/workspaces/new/page.tsx` 顶部按需显示一条 `role="status"` 提示条，指向完成工作区创建后从账户菜单进入；判断复用 `GET /api/global-admins` 的 `is_platform_admin`（30s 缓存），查询中或失败不显示，不阻塞创建流程。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/custom-overview/platform/zero-workspace-notice.tsx` | 提示条组件（`data-testid="platform-admin-zero-workspace"`），样式与文案自包含 | Low. Own custom package。 |
+| `apps/web/app/(auth)/workspaces/new/page.tsx` | 在 `<OnboardingFlow />` 前挂一行 `<ZeroWorkspaceNotice hasWorkspaces={wsList.length > 0} />` | Low. 一行 seam，不改引导流程。 |

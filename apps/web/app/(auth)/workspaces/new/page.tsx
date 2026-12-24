@@ -7,6 +7,7 @@ import { useAuthStore } from "@multica/core/auth";
 import { paths } from "@multica/core/paths";
 import { workspaceListOptions } from "@multica/core/workspace/queries";
 import { CliInstallInstructions, OnboardingFlow } from "@multica/views/onboarding";
+import { ZeroWorkspaceNotice } from "@multica/custom-overview/platform";
 
 /**
  * Creating a workspace runs the onboarding flow, entered at the workspace
@@ -42,6 +43,7 @@ export default function Page() {
 
   return (
     <div className="h-full overflow-y-auto bg-background">
+      <ZeroWorkspaceNotice hasWorkspaces={wsList.length > 0} />
       <OnboardingFlow
         mode="new_workspace"
         onCancel={onCancel}
