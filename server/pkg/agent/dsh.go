@@ -429,8 +429,28 @@ func handleDshFrame(frame dshFrame, requestID string, ch chan<- Message, state *
 		errorText := ""
 		if frame.Error != nil {
 			errorText = strings.TrimSpace(frame.Error.Code + ": " + frame.Error.Message)
+			// A failed frame whose error code names the context window must
+			// classify as context_overflow, or the saturated session stays the
+			// issue's resume pointer and every later run replays the overflow.
+			if msg := dshContextOverflowFailure(frame.Error.Code); msg != "" && !containsDshContextWitness(errorText) {
+				errorText = msg + ": " + errorText
+			}
 		}
 		status := frame.Status
+		// A terminal status that names the exhausted context window (a runtime
+		// that reports it in `status` rather than in stop_reason/error) must be
+		// a failed run that classifies as context_overflow, never a completed
+		// one and never a bare unknown failure.
+		if status != "completed" {
+			if msg := dshContextOverflowFailure(status); msg != "" {
+				status = "failed"
+				if errorText == "" {
+					errorText = msg
+				} else if !containsDshContextWitness(errorText) {
+					errorText += "; " + msg
+				}
+			}
+		}
 		// A completed frame whose stop_reason says the turn was cut off must
 		// not pass as delivered work. DSH can finish a turn at the model's
 		// output cap with an empty or partial output while still reporting
@@ -472,8 +492,55 @@ func dshStopReasonFailure(stopReason string) string {
 	case "refusal":
 		return "dsh stopped: the provider refused the request"
 	default:
+		return dshContextOverflowFailure(stopReason)
+	}
+}
+
+// dshContextOverflowTerminations are the structured tokens DSH uses when a
+// turn ends because the conversation no longer fits the model's context window
+// or the runtime refuses to resume it. A resumed session that is already over
+// the limit answers this way; letting it through as a completed (empty, or
+// one-token) result is what stalled the issue (VTX-340).
+var dshContextOverflowTerminations = []string{
+	"context_overflow",
+	"context_length_exceeded",
+	"context_window_exceeded",
+	"context_window_limit",
+	"model_context_window_exceeded",
+	"max_context_length",
+	"ctx_length_exceeded",
+	"prompt_too_long",
+}
+
+// dshContextOverflowFailure returns the run error for a DSH status,
+// stop_reason or error code that names an exhausted context window, or "" when
+// the value is unrelated. The message carries a witness taskfailure.Classify
+// maps to agent_error.context_overflow ("context window limit", or the token
+// itself for model_context_window_exceeded / prompt_too_long), so the failure
+// lands in the canonical reason whose resume guards retire the session.
+func dshContextOverflowFailure(value string) string {
+	lowered := strings.ToLower(strings.TrimSpace(value))
+	if lowered == "" {
 		return ""
 	}
+	for _, token := range dshContextOverflowTerminations {
+		if lowered == token || strings.Contains(lowered, token) {
+			return "dsh stopped: the conversation reached the model's context window limit (" + lowered + ")"
+		}
+	}
+	return ""
+}
+
+// containsDshContextWitness reports whether text already names the context
+// overflow in a way taskfailure.Classify recognises, so the adapter does not
+// claim the same condition twice.
+func containsDshContextWitness(text string) bool {
+	lowered := strings.ToLower(text)
+	return strings.Contains(lowered, "context window limit") ||
+		strings.Contains(lowered, "context length") ||
+		strings.Contains(lowered, "context limit") ||
+		strings.Contains(lowered, "model_context_window_exceeded") ||
+		strings.Contains(lowered, "prompt_too_long")
 }
 
 func discoverDshModels(ctx context.Context, runtimeCmd Command) ([]Model, error) {

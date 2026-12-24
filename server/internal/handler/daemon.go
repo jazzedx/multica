@@ -6053,7 +6053,7 @@ func (h *Handler) CompleteTask(w http.ResponseWriter, r *http.Request) {
 	taskID := chi.URLParam(r, "taskId")
 
 	// Verify the caller owns this task's workspace.
-	_, workspaceID, ok := h.requireDaemonTaskAccessWithWorkspace(w, r, taskID)
+	reportedTask, workspaceID, ok := h.requireDaemonTaskAccessWithWorkspace(w, r, taskID)
 	if !ok {
 		return
 	}
@@ -6101,6 +6101,38 @@ func (h *Handler) CompleteTask(w http.ResponseWriter, r *http.Request) {
 			BranchName:            req.BranchName,
 			SessionRolloutMissing: req.SessionRolloutMissing,
 			RetiredSessionID:      req.RetiredSessionID,
+		})
+		return
+	}
+
+	// VTX-340: a daemon that predates the resume-no-output guard reports a
+	// resumed session that answered nothing as a clean completion: empty
+	// output, no task message, no tool call, at most a single output token,
+	// and the same session id an earlier task already recorded. Without this
+	// boundary the issue shows "agent finished" while nothing happened, and
+	// every later trigger resumes the same saturated session forever. Re-route
+	// it like the context-exhaustion notice above and retire the session so
+	// the next trigger starts fresh even when the host never upgrades. A
+	// current daemon classifies this before it ever calls /complete.
+	if h.resumeNoOutputCompletion(r.Context(), reportedTask, &req) {
+		slog.Warn("complete task: resumed session produced no output, recording as failed and retiring the session",
+			"task_id", taskID,
+			"session_id", req.SessionID,
+			"failure_reason", taskfailure.ReasonAgentContextOverflow,
+		)
+		retired := req.RetiredSessionID
+		if retired == "" {
+			retired = req.SessionID
+		}
+		h.failTask(w, r, taskID, workspaceID, protocol.TaskFailRequest{
+			Error:                 taskfailure.ResumeNoOutputMessage,
+			FailureReason:         string(taskfailure.ReasonAgentContextOverflow),
+			SessionID:             req.SessionID,
+			WorkDir:               req.WorkDir,
+			DurableWorkDir:        req.DurableWorkDir,
+			BranchName:            req.BranchName,
+			SessionRolloutMissing: req.SessionRolloutMissing,
+			RetiredSessionID:      retired,
 		})
 		return
 	}
