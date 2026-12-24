@@ -25,6 +25,17 @@ import { CONSOLE_COPY } from "./copy";
 
 export type ChatController = ReturnType<typeof useChatController>;
 
+const CHAT_SESSION_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Wakeup queries address one server chat session by UUID. Any other id (an
+ * optimistic/local placeholder, a blank string) would make the endpoint
+ * answer 400, so it never reaches the wakeup query.
+ */
+export function chatWakeupSessionId(sessionId: string | null | undefined): string | null {
+  return sessionId && CHAT_SESSION_UUID.test(sessionId) ? sessionId : null;
+}
+
 export interface ChatSurfaceProps {
   /** Shared controller. When omitted, the surface creates its own from the workspace chat store. */
   controller?: ChatController;
@@ -44,6 +55,15 @@ export interface ChatSurfaceProps {
   afterInput?: ReactNode;
   /** Rewrites outgoing text (used to attach referenced sources to the message). */
   transformContent?: (content: string) => string;
+  /** Routes the composer's send through another transport while the transcript
+   *  and session list stay on the shared controller (docs scenario sends). */
+  sendOverride?: (content: string) => Promise<boolean>;
+  /** Whether the overridden send is still in flight (drives the stop button). */
+  sendPending?: boolean;
+  /** Stops the overridden send; used while `sendPending` is true. */
+  onStopOverride?: () => void;
+  /** Hide the attachment uploader when the overridden transport does not carry attachments. */
+  disableUpload?: boolean;
   /** Collapse the transcript (「只看产物 / 折叠对话」), keeping the composer. */
   collapsed?: boolean;
   collapsedLabel?: (count: number) => string;
@@ -71,6 +91,10 @@ export function ChatSurface({
   beforeInput,
   afterInput,
   transformContent,
+  sendOverride,
+  sendPending = false,
+  onStopOverride,
+  disableUpload = false,
   collapsed = false,
   collapsedLabel,
   collapsedExpandLabel,
@@ -80,10 +104,11 @@ export function ChatSurface({
 }: ChatSurfaceProps) {
   const own = useChatController({ isActive: controller === undefined });
   const c = controller ?? own;
-  const wakeups = useChatWakeups(c.activeSessionId);
+  const wakeups = useChatWakeups(chatWakeupSessionId(c.activeSessionId));
 
   const handleSend: typeof c.handleSend = (content, ...rest) => {
     const next = transformContent ? transformContent(content) : content;
+    if (sendOverride) return sendOverride(next);
     return c.handleSend(next, ...rest);
   };
 
@@ -222,9 +247,9 @@ export function ChatSurface({
             draftInsertRequest={c.draftInsertRequest}
             onDraftInsertApplied={c.handleDraftInsertApplied}
             onRestoreDraftApplied={c.handleRestoreDraftApplied}
-            uploadEnabled={c.uploadEnabled && !c.isAgentAccessRevoked}
-            onStop={c.handleStop}
-            isRunning={!!c.pendingTaskId}
+            uploadEnabled={c.uploadEnabled && !disableUpload && !c.isAgentAccessRevoked}
+            onStop={sendPending && onStopOverride ? onStopOverride : c.handleStop}
+            isRunning={!!c.pendingTaskId || sendPending}
             allowSubmitWhileRunning={c.pendingTask?.supports_queue === true}
             canSteerWhileRunning={c.pendingTask?.can_supplement}
             disabled={

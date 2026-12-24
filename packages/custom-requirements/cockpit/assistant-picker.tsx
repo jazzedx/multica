@@ -8,18 +8,16 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api } from "@multica/core/api";
 import { AlertCircle, Check, ChevronDown, LoaderCircle } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
+import { useAssistantAgentsConfig } from "./use-assistant-agents-config";
 import {
-  ASSISTANT_AGENTS_ENDPOINT,
   ASSISTANT_PICKER_REASON_LOAD_FAILED,
   DEFAULT_AGENT_NAME,
   agentOptionStatusLabel,
   assistantStorageKey,
   filterAssistantAgents,
   findMikaAgent,
-  parseAssistantAgentsConfig,
   readStoredAssistantSelection,
   resolveAssistantChoice,
   writeStoredAssistantSelection,
@@ -341,44 +339,11 @@ export function useAssistantAgent({
     [wsId, requirementKey, kind],
   );
   const [selected, setSelected] = useState<StoredAssistantSelection | null>(null);
-  const [config, setConfig] = useState<AssistantAgentsConfig | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadFailed, setLoadFailed] = useState(false);
-  const [refreshTick, setRefreshTick] = useState(0);
+  const { config, loading, loadFailed, refresh } = useAssistantAgentsConfig(wsId);
 
   useEffect(() => {
     setSelected(readStoredAssistantSelection(storageKey));
   }, [storageKey]);
-
-  useEffect(() => {
-    if (!wsId) return;
-    let active = true;
-    setLoading(true);
-    setLoadFailed(false);
-    api
-      .request(ASSISTANT_AGENTS_ENDPOINT)
-      .then((raw) => {
-        if (!active) return;
-        const parsed = parseAssistantAgentsConfig(raw);
-        if (parsed) {
-          setConfig(parsed);
-        } else {
-          setConfig(null);
-          setLoadFailed(true);
-        }
-      })
-      .catch(() => {
-        if (!active) return;
-        setConfig(null);
-        setLoadFailed(true);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [wsId, refreshTick]);
 
   const choose = useCallback(
     (selection: StoredAssistantSelection | null) => {
@@ -411,7 +376,7 @@ export function useAssistantAgent({
           choose(null);
         }
       }}
-      onRetry={() => setRefreshTick((value) => value + 1)}
+      onRetry={refresh}
     />
   );
 
@@ -420,7 +385,7 @@ export function useAssistantAgent({
     choice,
     config,
     picker,
-    refresh: () => setRefreshTick((value) => value + 1),
+    refresh,
     resetToDefault: () => choose(null),
   };
 }

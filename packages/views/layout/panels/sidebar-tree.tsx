@@ -64,9 +64,6 @@ interface TreeRowProps extends React.ComponentProps<"div"> {
   onNavigate?: (event: React.MouseEvent<HTMLAnchorElement>) => void;
   onNavigateInPlace?: () => void;
   rowRef?: React.Ref<HTMLDivElement>;
-  /** Bold just the label while this row is the active page. Off by default,
-   *  so rows that share the selected-row style keep their normal weight. */
-  emphasizeActiveLabel?: boolean;
 }
 
 // A step below the selected row: no fill, so it marks the place without
@@ -175,7 +172,6 @@ export const TreeRow = forwardRef<HTMLAnchorElement, TreeRowProps>(function Tree
     onNavigate,
     onNavigateInPlace,
     rowRef,
-    emphasizeActiveLabel = false,
     className,
     ...rowProps
   },
@@ -242,7 +238,7 @@ export const TreeRow = forwardRef<HTMLAnchorElement, TreeRowProps>(function Tree
           onNavigateInPlace={onNavigateInPlace}
           className="flex min-w-0 flex-1 items-center gap-1.5 outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:outline-2 focus-visible:after:outline-ring"
         >
-          <span className={cn("min-w-0 truncate", emphasizeActiveLabel && active && "font-semibold")}>{label}</span>
+          <span className="min-w-0 truncate">{label}</span>
           {labelSuffix}
         </AppLink>
       </TruncatedTooltip>
@@ -747,6 +743,7 @@ const SidebarIssueRow = memo(function SidebarIssueRow({
             className={cn(
               "min-w-0 flex-1 truncate",
               SIDEBAR_SHIMMER_CLASS,
+              active && "font-medium",
               !inFlight && unread && "font-medium text-foreground",
             )}
           >

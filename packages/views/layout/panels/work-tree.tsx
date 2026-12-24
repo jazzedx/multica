@@ -1017,7 +1017,6 @@ function ProjectTreeItem({
           )
         }
         active={active}
-        emphasizeActiveLabel
         located={located || (!expanded && locatedIssueId !== null)}
         expanded={expanded}
         onExpandedChange={setExpanded}

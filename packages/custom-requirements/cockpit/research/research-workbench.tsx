@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { paths } from "@multica/core/paths";
 import { MAX_FILE_SIZE } from "@multica/core/constants/upload";
-import { docCommentsOptions, useCreateDoc, useUpdateDoc } from "@multica/core/docs";
+import { docCommentsOptions, docTreeOptions, useCreateDoc, useUpdateDoc } from "@multica/core/docs";
 import { useCreateIssue } from "@multica/core/issues";
 import { issueWorkflowListOptions, workflowMiddleKeys } from "@multica/core/issue-workflows";
 import { labelListOptions } from "@multica/core/labels/queries";
@@ -178,6 +178,17 @@ import { useKnowledgeBaseChanges, useProjectKnowledgeBase } from "./use-knowledg
 import { researchDeliverableDocs } from "./deliverable-model";
 import { ResearchDeliverablePanel } from "./research-deliverable";
 import { ImportProjectResourcesDialog } from "./import-resources-dialog";
+import { buildResearchOverview } from "./overview-model";
+import { ResearchOverview, type ResearchOverviewZoneOptions } from "./research-overview";
+import { ResearchZonePlaceholder } from "./research-placeholder";
+import { ResearchZoneRail } from "./research-zone-rail";
+import {
+  isResearchLayerZone,
+  parseResearchZoneFilter,
+  researchZoneParam,
+  resolveResearchZone,
+  type ResearchZoneId,
+} from "./zones";
 
 type CanvasView = "cards" | "graph";
 type ChangeFilter = ResearchChangeFilter;
@@ -543,7 +554,20 @@ export function ResearchWorkbench({
 
   const [activeDomain, setActiveDomain] = useState<ResearchDomainKey | "all">("all");
   const [focusMaterialId, setFocusMaterialId] = useState<string | null>(null);
-  const [canvasMode, setCanvasMode] = useState<"research" | "output" | "deliverable">("research");
+  const [zone, setZone] = useState<ResearchZoneId>(() =>
+    resolveResearchZone({
+      zone: navigation?.searchParams.get("zone") ?? null,
+      entry: navigation?.searchParams.get("entry") ?? null,
+      category: navigation?.searchParams.get("category") ?? null,
+    }).zone,
+  );
+  // The canvas still speaks research / output / deliverable; the zone above
+  // decides which of the six areas is on screen.
+  const canvasMode: "research" | "output" | "deliverable" =
+    zone === "requirements" ? "output" : zone === "deliverables" ? "deliverable" : "research";
+  // The evidence/knowledge zones keep the legacy nav tree and the assistant
+  // rail; the other zones use a two-column rail + canvas layout.
+  const showNavTree = isResearchLayerZone(zone);
   const [view, setView] = useState<CanvasView>("cards");
   const [diffEnabled, setDiffEnabled] = useState(false);
   const [filter, setFilter] = useState<ChangeFilter>("all");
@@ -684,7 +708,7 @@ export function ResearchWorkbench({
         return;
       }
       knowledgeBase.refresh();
-      setCanvasMode("research");
+      setZone("knowledge");
       setActiveDomain("all");
       setFilter("all");
       setNavQuery("");
@@ -745,6 +769,32 @@ export function ResearchWorkbench({
   }, [catalog]);
 
   const stats = useMemo(() => researchStats(catalog, entryChanges), [catalog, entryChanges]);
+
+  // One extra doc-tree read feeds the overview's "最近更新"; it stays off the
+  // network unless the overview is on screen.
+  const overviewDocTree = useQuery({
+    ...docTreeOptions(wsId),
+    enabled: Boolean(catalog) && zone === "overview",
+  });
+  const overview = useMemo(() => {
+    const docUpdatedAt: Record<string, string> = {};
+    for (const doc of overviewDocTree.data?.docs ?? []) docUpdatedAt[doc.id] = doc.updatedAt;
+    return buildResearchOverview({
+      catalog,
+      changes: entryChanges,
+      candidates,
+      docUpdatedAt,
+    });
+  }, [catalog, entryChanges, candidates, overviewDocTree.data]);
+  const zoneCounts = useMemo(
+    () => ({
+      materials: catalog?.materials.length ?? 0,
+      knowledge: overview.knowledgeCount,
+      requirements: candidates.length,
+      deliverables: researchDeliverableDocs(catalog).length,
+    }),
+    [catalog, overview.knowledgeCount, candidates.length],
+  );
   const canvasEntries = useMemo<CanvasEntry[]>(() => {
     if (!catalog) return [];
     const result: CanvasEntry[] = [];
@@ -1181,30 +1231,32 @@ export function ResearchWorkbench({
   );
 
   const selectConflicts = () => {
+    setZone("knowledge");
     setFilter("conflict");
     setActiveDomain("all");
     setFocusMaterialId(null);
-    setCanvasMode("research");
     setSelectedEntryId(null);
   };
 
   const selectOutput = () => {
-    setCanvasMode("output");
+    setZone("requirements");
     setFocusMaterialId(null);
     setFilter("all");
   };
 
   const selectDeliverable = () => {
-    setCanvasMode("deliverable");
+    setZone("deliverables");
     setFocusMaterialId(null);
     setFilter("all");
     setSelectedEntryId(null);
   };
 
   const selectMaterial = (material: KnowledgeBaseMaterial) => {
+    setZone((current) =>
+      current === "knowledge" || current === "materials" ? current : "materials",
+    );
     setFocusMaterialId(material.materialId);
     setActiveDomain("all");
-    setCanvasMode("research");
     setView("cards");
     setFilter("all");
     setSelectedEntryId(null);
@@ -1212,9 +1264,9 @@ export function ResearchWorkbench({
   };
 
   const selectDomain = (key: ResearchDomainKey | "all") => {
+    setZone("knowledge");
     setActiveDomain(key);
     setFocusMaterialId(null);
-    setCanvasMode("research");
     setSelectedEntryId(null);
     setFilter("all");
   };
@@ -1235,7 +1287,7 @@ export function ResearchWorkbench({
     const row = [...canvasEntries, ...otherRows].find(
       (item) => item.entry.id.trim().toUpperCase() === wanted,
     );
-    setCanvasMode("research");
+    setZone("knowledge");
     setView("cards");
     setActiveDomain("all");
     setFocusMaterialId(null);
@@ -1251,32 +1303,32 @@ export function ResearchWorkbench({
   const entryParam = navigation?.searchParams.get("entry")?.trim() || "";
   const categoryParam = navigation?.searchParams.get("category")?.trim() || "";
   const zoneParam = navigation?.searchParams.get("zone")?.trim() || "";
-  const locateSignature = `${entryParam}|${categoryParam}|${zoneParam}`;
+  const filterParam = navigation?.searchParams.get("filter")?.trim() || "";
+  const requestedFilter = parseResearchZoneFilter(filterParam);
+  const zoneResolution = resolveResearchZone({
+    zone: zoneParam,
+    entry: entryParam,
+    category: categoryParam,
+  });
+  const locateSignature = `${entryParam}|${categoryParam}|${zoneParam}|${filterParam}`;
   const lastLocateRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!catalog || !locateSignature || locateSignature === "|" || locateSignature === "||") return;
+    if (!catalog) return;
+    if (!entryParam && !categoryParam && !zoneParam && !filterParam) return;
     if (lastLocateRef.current === locateSignature) return;
     lastLocateRef.current = locateSignature;
+    setZone(zoneResolution.zone);
+    setView("cards");
+    setFocusMaterialId(null);
+    setFilter("all");
+    setNavQuery("");
+    setSelectedEntryId(null);
     if (entryParam) {
       locateEntry(entryParam);
       return;
     }
-    if (zoneParam === "output") {
-      setCanvasMode("output");
-      setView("cards");
-      setFocusMaterialId(null);
-      setFilter("all");
-      setNavQuery("");
-      setSelectedEntryId(null);
-      return;
-    }
     if (zoneParam === "materials") {
-      setCanvasMode("research");
-      setView("cards");
-      setFocusMaterialId(null);
-      setFilter("all");
-      setNavQuery("");
-      setSelectedEntryId(null);
+      // Docs-workbench hand-off: jump to the evidence zone and open intake.
       setDeliverMode("text");
       setDeliverSeedNote("");
       setDeliverOpen(true);
@@ -1284,13 +1336,18 @@ export function ResearchWorkbench({
       return;
     }
     if (zoneParam === "knowledge") {
-      setCanvasMode("research");
-      setView("cards");
+      // Legacy docs-workbench hand-off: without `?filter=` land on pending review.
       setActiveDomain("all");
-      setFocusMaterialId(null);
-      setFilter("pending");
-      setNavQuery("");
-      setSelectedEntryId(null);
+      setFilter(requestedFilter ?? "pending");
+      return;
+    }
+    if (
+      zoneParam === "overview" ||
+      zoneParam === "output" ||
+      zoneParam === "requirements" ||
+      zoneParam === "gaps" ||
+      zoneParam === "deliverables"
+    ) {
       return;
     }
     const category = catalog.knowledge.find((item) => item.key === categoryParam);
@@ -1299,25 +1356,50 @@ export function ResearchWorkbench({
       locateEntry(firstEntry.id);
       return;
     }
-    setCanvasMode("research");
-    setView("cards");
-    setActiveDomain(
-      categoryParam === "oq" || categoryParam === "open_question"
-        ? "all"
-        : domainForCategoryKey(categoryParam),
-    );
-    setFocusMaterialId(null);
-    setFilter("all");
-    setNavQuery("");
-    setSelectedEntryId(null);
+    if (categoryParam) {
+      setActiveDomain(
+        categoryParam === "oq" || categoryParam === "open_question"
+          ? "all"
+          : domainForCategoryKey(categoryParam),
+      );
+    }
     // Locate only when the deep-link signature changes, not on every catalog refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [catalog, locateSignature, entryParam, categoryParam, zoneParam]);
+  }, [catalog, locateSignature, entryParam, categoryParam, zoneParam, filterParam]);
+
+  /**
+   * Zone rail hand-off: switches the visible zone immediately and mirrors it
+   * onto `?zone=` so the URL stays shareable. The signature is marked as
+   * handled first, so the deep-link effect does not replay legacy side effects
+   * (such as opening the material intake dialog) on a rail click.
+   */
+  const selectZone = (next: ResearchZoneId, options?: ResearchOverviewZoneOptions) => {
+    setZone(next);
+    setView("cards");
+    setFocusMaterialId(null);
+    setNavQuery("");
+    setSelectedEntryId(null);
+    setFilter(next === "knowledge" && options?.filter ? options.filter : "all");
+    if (next === "knowledge" && options?.filter === "conflict") setActiveDomain("all");
+    const param = researchZoneParam(next);
+    // The knowledge canvas filter is mirrored onto the URL so a reload keeps
+    // it; other zones write the zone alone.
+    const nextFilter = next === "knowledge" ? options?.filter ?? "all" : null;
+    lastLocateRef.current = `||${param}|${nextFilter ?? ""}`;
+    if (navigation) {
+      const href = workbenchUrl(slug, "research", {
+        project: project.id,
+        req: selected?.id ?? null,
+        zone: param,
+      });
+      navigation.push(nextFilter ? `${href}&filter=${nextFilter}` : href);
+    }
+  };
 
   const handleMaterialCreated = (materialId: string) => {
+    setZone("knowledge");
     setFocusMaterialId(materialId);
     setActiveDomain("all");
-    setCanvasMode("research");
     setView("cards");
     setFilter("all");
     setNavQuery("");
@@ -1333,7 +1415,7 @@ export function ResearchWorkbench({
       materials: evidence.map((material) => material.materialId).filter(Boolean),
       knowledge: [row.entry.id],
     });
-    setCanvasMode("output");
+    setZone("requirements");
     setFocusMaterialId(null);
     setFilter("all");
   };
@@ -1543,35 +1625,61 @@ export function ResearchWorkbench({
         <div
           data-research-layout
           data-workbench-grid
-          className="grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-3 overflow-y-auto lg:grid-cols-[200px_minmax(0,1fr)_300px] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden xl:grid-cols-[272px_minmax(0,1fr)_360px]"
+          data-zone={zone}
+          className={cn(
+            "grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-3 overflow-y-auto lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden",
+            showNavTree
+              ? "lg:grid-cols-[200px_minmax(0,1fr)_300px] xl:grid-cols-[272px_minmax(0,1fr)_360px]"
+              : "lg:grid-cols-[200px_minmax(0,1fr)] xl:grid-cols-[220px_minmax(0,1fr)]",
+          )}
         >
-          <NavTree
-            catalog={catalog!}
-            stats={stats}
-            activeDomain={activeDomain}
-            activeFilter={filter}
-            focusMaterialId={focusMaterialId}
-            canvasMode={canvasMode}
-            navQuery={navQuery}
-            selectedMaterialIds={selectedMaterialIds}
-            onNavQuery={setNavQuery}
-            onSelectDomain={selectDomain}
-            onSelectMaterial={selectMaterial}
-            onSelectConflicts={selectConflicts}
-            onSelectOutput={selectOutput}
-            onSelectDeliverable={selectDeliverable}
-            deliverableCount={catalog ? researchDeliverableDocs(catalog).length : 0}
-            onToggleMaterialSelection={toggleMaterialSelected}
-            onSelectMaterials={selectMaterials}
-            candidateCount={candidates.length}
-            selectedEntryId={selectedEntryId}
-            deliverOpen={deliverOpen}
-            onOpenDeliver={(trigger) => openDeliver("text", trigger)}
-            onOpenImport={() => setImportOpen(true)}
-            pendingDrafts={pendingDrafts}
-          />
+          <div className="flex min-h-0 min-w-0 flex-col gap-2">
+            <ResearchZoneRail zone={zone} counts={zoneCounts} onSelect={(next) => selectZone(next)} />
+            {showNavTree ? (
+              <NavTree
+                catalog={catalog!}
+                stats={stats}
+                activeDomain={activeDomain}
+                activeFilter={filter}
+                focusMaterialId={focusMaterialId}
+                canvasMode={canvasMode}
+                navQuery={navQuery}
+                selectedMaterialIds={selectedMaterialIds}
+                onNavQuery={setNavQuery}
+                onSelectDomain={selectDomain}
+                onSelectMaterial={selectMaterial}
+                onSelectConflicts={selectConflicts}
+                onSelectOutput={selectOutput}
+                onSelectDeliverable={selectDeliverable}
+                deliverableCount={catalog ? researchDeliverableDocs(catalog).length : 0}
+                onToggleMaterialSelection={toggleMaterialSelected}
+                onSelectMaterials={selectMaterials}
+                candidateCount={candidates.length}
+                selectedEntryId={selectedEntryId}
+                deliverOpen={deliverOpen}
+                onOpenDeliver={(trigger) => openDeliver("text", trigger)}
+                onOpenImport={() => setImportOpen(true)}
+                pendingDrafts={pendingDrafts}
+              />
+            ) : null}
+          </div>
 
-          {canvasMode === "deliverable" ? (
+          {zone === "overview" ? (
+            <ResearchOverview
+              projectName={project.title}
+              model={overview}
+              onSelectZone={selectZone}
+              onAddMaterial={(trigger) => openDeliver("text", trigger)}
+            />
+          ) : zone === "gaps" ? (
+            <ResearchZonePlaceholder
+              title={RESEARCH_COPY.gapsPlaceholder.title}
+              hint={RESEARCH_COPY.gapsPlaceholder.hint}
+              pending={RESEARCH_COPY.gapsPlaceholder.pending}
+              onBack={() => selectZone("overview")}
+              backLabel={RESEARCH_COPY.gapsPlaceholder.backToOverview}
+            />
+          ) : zone === "deliverables" ? (
             <div className="grid min-h-0 min-w-0 grid-cols-1 gap-3 overflow-y-auto pr-0.5">
               <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">{topActions()}</div>
               <ResearchDeliverablePanel
@@ -1580,7 +1688,7 @@ export function ResearchWorkbench({
                 refreshKnowledgeBase={knowledgeBase.refresh}
               />
             </div>
-          ) : canvasMode === "output" ? (
+          ) : zone === "requirements" ? (
             <div className="grid min-h-0 min-w-0 grid-cols-1 gap-3 overflow-y-auto pr-0.5">
               <OutputZone
                 topActions={topActions()}
@@ -1598,6 +1706,8 @@ export function ResearchWorkbench({
                 onChanged={onChanged}
                 onOpenWorkbench={onOpenWorkbench}
                 onGoDocsAnalysis={goDocsAnalysis}
+                onGoKnowledge={() => selectZone("knowledge")}
+                onAddMaterial={(trigger) => openDeliver("text", trigger)}
               />
             </div>
           ) : (
@@ -1656,33 +1766,36 @@ export function ResearchWorkbench({
               onFocusDrop={openDeliver}
               onOpenImport={() => setImportOpen(true)}
               topActions={topActions(Boolean(catalog && catalog.materials.length > 0))}
+              emptyZone={zone === "knowledge" ? "knowledge" : "materials"}
             />
           )}
 
-          <EvidencePanel
-            wsId={wsId}
-            projectId={project.id}
-            assistantAgentId={assistant.agentId}
-            assistantPicker={assistant.picker}
-            delivering={delivering}
-            catalog={catalog!}
-            selectedRow={selectedRow}
-            focusMaterial={focusMaterial}
-            resolvedContext={resolvedContext}
-            onRemoveContextMaterial={removeContextMaterial}
-            onAddContextMaterial={addContextMaterial}
-            onOpenDeliver={(note, trigger) => openDeliver("text", trigger, note)}
-            refreshKnowledgeBase={knowledgeBase.refresh}
-            onOpenEvidenceMaterial={openEvidenceMaterial}
-            onOpenEvidenceCitation={openEvidenceCitation}
-            pendingDrafts={pendingDrafts}
-            setPendingDrafts={setPendingDrafts}
-            onLocateEntry={locateEntry}
-            evidenceTarget={evidenceTarget}
-            onCloseEvidence={() => setEvidenceTarget(null)}
-            onOpenDocs={() => goDocsAnalysis(selected?.id ?? null)}
-            agentTimeouts={agentTimeouts}
-          />
+          {showNavTree ? (
+            <EvidencePanel
+              wsId={wsId}
+              projectId={project.id}
+              assistantAgentId={assistant.agentId}
+              assistantPicker={assistant.picker}
+              delivering={delivering}
+              catalog={catalog!}
+              selectedRow={selectedRow}
+              focusMaterial={focusMaterial}
+              resolvedContext={resolvedContext}
+              onRemoveContextMaterial={removeContextMaterial}
+              onAddContextMaterial={addContextMaterial}
+              onOpenDeliver={(note, trigger) => openDeliver("text", trigger, note)}
+              refreshKnowledgeBase={knowledgeBase.refresh}
+              onOpenEvidenceMaterial={openEvidenceMaterial}
+              onOpenEvidenceCitation={openEvidenceCitation}
+              pendingDrafts={pendingDrafts}
+              setPendingDrafts={setPendingDrafts}
+              onLocateEntry={locateEntry}
+              evidenceTarget={evidenceTarget}
+              onCloseEvidence={() => setEvidenceTarget(null)}
+              onOpenDocs={() => goDocsAnalysis(selected?.id ?? null)}
+              agentTimeouts={agentTimeouts}
+            />
+          ) : null}
         </div>,
       )}
 
@@ -1826,7 +1939,7 @@ function NavTree({
     !focusMaterialId;
   void selectedEntryId;
   return (
-    <nav aria-label={RESEARCH_COPY.zonesLabel} data-surface="rail" className="flex min-h-0 w-full min-w-0 max-w-full flex-col gap-2 overflow-hidden rounded-xl border border-sidebar-border bg-app-shell p-3">
+    <nav aria-label={RESEARCH_COPY.zonesLabel} data-surface="rail" className="flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col gap-2 overflow-hidden rounded-xl border border-sidebar-border bg-app-shell p-3">
       <div className="flex shrink-0 items-center gap-1.5 rounded-md border bg-background px-2 py-1.5">
         <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         <input
@@ -2076,7 +2189,7 @@ function NavTree({
               onClick={onSelectOutput}
               className={cn(navOutputRowClass, canvasMode === "output" && navRowActive)}
             >
-              <span className="min-w-0 flex-1 truncate">{RESEARCH_COPY.zoneLabels.output}</span>
+              <span className="min-w-0 flex-1 truncate">{RESEARCH_COPY.zoneLabels.requirements}</span>
               <Badge variant="outline" className="shrink-0 tabular-nums">{candidateCount}</Badge>
             </button>
           </li>
@@ -2165,6 +2278,7 @@ function StructuredCanvas({
   onFocusDrop,
   onOpenImport,
   topActions,
+  emptyZone,
 }: {
   wsId: string;
   catalog: ProjectKnowledgeBase;
@@ -2204,7 +2318,13 @@ function StructuredCanvas({
   onFocusDrop: (mode?: DeliverMode, trigger?: HTMLElement | null) => void;
   onOpenImport: () => void;
   topActions: React.ReactNode;
+  /** Which zone owns the empty canvas: evidence keeps its cold-start card. */
+  emptyZone: "materials" | "knowledge";
 }) {
+  const knowledgeTotal = catalog.knowledge.reduce(
+    (total, category) => total + category.entries.length,
+    0,
+  );
   const domainTitle = focusMaterial
     ? RESEARCH_COPY.canvasVerify(focusMaterial.name || focusMaterial.materialId)
     : activeDomain === "all"
@@ -2328,13 +2448,46 @@ function StructuredCanvas({
       ) : null}
 
       {groups.length === 0 && !(view === "cards" && focusMaterial) ? (
-        <div className="grid min-h-40 place-items-center rounded-xl border border-dashed p-6 text-center text-caption text-muted-foreground">
+        <div
+          data-zone-canvas-empty={emptyZone}
+          className="grid min-h-40 place-items-center rounded-xl border border-dashed p-6 text-center text-caption text-muted-foreground"
+        >
           {trimmedQuery ? (
             <div className="grid max-w-sm justify-items-center gap-2">
               <p>{RESEARCH_COPY.searchEmpty(trimmedQuery)}</p>
               <Button type="button" size="xs" variant="outline" onClick={onClearQuery}>
                 {RESEARCH_COPY.resetSearch}
               </Button>
+            </div>
+          ) : emptyZone === "knowledge" && knowledgeTotal === 0 ? (
+            <div data-zone-empty="knowledge" className="grid max-w-md justify-items-center gap-2">
+              <p className="text-title-sm font-semibold text-foreground">
+                {RESEARCH_COPY.zoneEmpty.knowledge.title}
+              </p>
+              <p className="text-caption text-muted-foreground">
+                {RESEARCH_COPY.zoneEmpty.knowledge.hint}
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  data-zone-empty-add-material
+                  onClick={(event) => onFocusDrop("text", event.currentTarget)}
+                >
+                  {RESEARCH_COPY.zoneEmpty.knowledge.addMaterial}
+                </Button>
+                {activeDomainMeta ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => onStartCreate(activeDomainMeta)}
+                  >
+                    <Plus aria-hidden="true" />
+                    {RESEARCH_COPY.addEntry}
+                  </Button>
+                ) : null}
+              </div>
             </div>
           ) : filter !== "all" ? (
             <div className="grid max-w-sm justify-items-center gap-2">
@@ -2351,7 +2504,7 @@ function StructuredCanvas({
             </div>
           ) : focusMaterial ? (
             <p>{RESEARCH_COPY.materialLinkedKnowledgeEmpty}</p>
-          ) : catalog.materials.length === 0 ? (
+          ) : emptyZone === "materials" && catalog.materials.length === 0 ? (
             <div data-coldstart className="grid w-full max-w-2xl gap-4 rounded-xl border border-dashed border-surface-border bg-background p-5 text-left">
               <div className="grid justify-items-center gap-2 text-center">
                 <p className="font-medium text-foreground">{RESEARCH_COPY.emptyDropTitle}</p>
@@ -7024,6 +7177,8 @@ function OutputZone({
   onChanged,
   onOpenWorkbench,
   onGoDocsAnalysis,
+  onGoKnowledge,
+  onAddMaterial,
   topActions,
 }: {
   topActions: React.ReactNode;
@@ -7041,6 +7196,8 @@ function OutputZone({
   onChanged: () => void;
   onOpenWorkbench: (href: string | undefined) => void;
   onGoDocsAnalysis: (requirementId?: string | null) => void;
+  onGoKnowledge: () => void;
+  onAddMaterial: (trigger?: HTMLElement | null) => void;
 }) {
   const createIssue = useCreateIssue();
   const labels = useQuery(labelListOptions(wsId));
@@ -7239,10 +7396,31 @@ function OutputZone({
       <div className="flex min-h-0 min-w-0 flex-col gap-3 @4xl:flex-row">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
           {candidates.length === 0 ? (
-            <div className="grid min-h-40 place-items-center rounded-xl border border-dashed p-6 text-center">
-              <div>
-                <p className="font-medium text-foreground">{RESEARCH_COPY.outputEmptyTitle}</p>
-                <p className="mt-1 text-caption text-muted-foreground">{RESEARCH_COPY.outputEmptyHint}</p>
+            <div
+              data-zone-empty="requirements"
+              className="grid min-h-40 place-items-center rounded-xl border border-dashed p-6 text-center"
+            >
+              <div className="grid max-w-md justify-items-center gap-2">
+                <p className="text-title-sm font-semibold text-foreground">
+                  {RESEARCH_COPY.zoneEmpty.requirements.title}
+                </p>
+                <p className="text-caption text-muted-foreground">
+                  {RESEARCH_COPY.zoneEmpty.requirements.hint}
+                </p>
+                <p className="text-caption text-muted-foreground">{RESEARCH_COPY.outputEmptyHint}</p>
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                  <Button type="button" size="sm" variant="outline" onClick={onGoKnowledge}>
+                    {RESEARCH_COPY.zoneEmpty.requirements.goKnowledge}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={(event) => onAddMaterial(event.currentTarget)}
+                  >
+                    {RESEARCH_COPY.zoneEmpty.requirements.addMaterial}
+                  </Button>
+                </div>
               </div>
             </div>
           ) : (

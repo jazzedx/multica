@@ -503,13 +503,15 @@ describe("InboxSection", () => {
   it("lights only the row of the issue the Inbox page has open", () => {
     renderSection(
       [
-        item({ id: "n1", issue_id: "issue-a", title: "Open one" }),
-        item({ id: "n2", issue_id: "issue-b", title: "Other one", created_at: "2026-11-09T08:00:00Z" }),
+        item({ id: "n1", issue_id: "issue-a", title: "Open one", read: true }),
+        item({ id: "n2", issue_id: "issue-b", title: "Other one", read: true, created_at: "2026-11-09T08:00:00Z" }),
       ],
       "issue-a",
     );
     expect(screen.getByRole("link", { name: /^Open one/ })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: /^Other one/ })).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("link", { name: /^Open one/ }).querySelector("span.truncate")).toHaveClass("font-medium");
+    expect(screen.getByRole("link", { name: /^Other one/ }).querySelector("span.truncate")).not.toHaveClass("font-medium");
   });
 
   it("shows the unread count beside the label unless turned off", () => {

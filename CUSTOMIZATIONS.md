@@ -1591,14 +1591,15 @@ Seams in upstream files:
 | `packages/views/feature-map/registry.ts`、`registry.test.ts`、`packages/views/locales/*/feature-map.json` | 功能地图登记 `settings_welink_notify` 设置项与 9 个 locale 的用途/关键词文案 | Low. 仅新增一条注册项与文案。 |
 | `packages/views/settings/components/settings-page.test.tsx` | 集成区页签清单补上「WeLink notifications」一条 | Low. 既有用例的期望列表随新页签更新一行。 |
 
-## 工作区侧边栏选中项目名称加重（VTX-344）
+## 工作区侧边栏选中任务名称加重（VTX-344）
 
-侧边栏里项目被选中打开后，只给该项目的名称文字用半粗字重（600）；「全部任务」「我的工作」等视图行、无项目行、项目文件夹与任务子行保持原字重。共用的选中态样式 `panelRowStateClass` 不改，只在共用行组件上加一个默认关闭的开关，由项目行打开。
+侧边栏里任务（issue）被选中打开后，只给该任务的名称文字用中等字重（500）；项目行、视图行、无项目行、项目文件夹与未选中的任务行保持原字重。共用的选中态样式 `panelRowStateClass` 不改。
 
 | File | Change | Risk |
 | --- | --- | --- |
-| `packages/views/layout/panels/sidebar-tree.tsx` | `TreeRow` 新增可选属性 `emphasizeActiveLabel`（默认关闭）：选中且打开时只给名称文字加 `font-semibold` | Low. 默认不生效，视图行等其它调用方不受影响；合并上游时保留该可选属性与名称文字上的一处条件类名即可。 |
-| `packages/views/layout/panels/work-tree.tsx` | `ProjectTreeItem` 的 `TreeRow` 打开 `emphasizeActiveLabel` | Low. 仅项目行传参，一行接缝。 |
+| `packages/views/layout/panels/sidebar-tree.tsx` | `SidebarIssueRow` 标题：行 `active`（当前打开的任务）时给标题文字加 `font-medium` | Low. 仅标题文字一处条件类名，行容器、图标、角标不变。 |
+| `packages/views/layout/panels/pinned-section.tsx` | 固定的任务行 `active` 且为 issue 时给标题文字加 `font-medium`（固定项目不加） | Low. 仅标题文字一处条件类名。 |
+| `packages/views/layout/panels/inbox-section.tsx` | 收件箱行（收件箱、已延后、已归档）`active` 时给标题文字加 `font-medium` | Low. 仅标题文字一处条件类名。 |
 
 ## 平台管理员（VTX-345）
 
