@@ -78,7 +78,9 @@
     "filtered_empty": "No workspace matches the filters.",
     "filters_active": "{{count}} active",
     "remove_filter": "Remove {{column}} filter",
-    "clear_filter": "Clear"
+    "clear_filter": "Clear",
+    "load_more": "Load more",
+    "load_more_progress": "Showing {{shown}} of {{total}} workspaces"
   },
   "no_rate": "—",
   "agents": {

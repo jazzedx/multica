@@ -486,6 +486,83 @@ it("sorts the detail table by members descending by default and supports sorting
   expect(rowSlugs()).toEqual(["harness", "factory", "vertex-ai"]);
 });
 
+it("fits the detail table to the viewport and freezes its header while scrolling", async () => {
+  answer({ available: true });
+  renderWithI18n(withQueries(<CompanyUsagePage />));
+  await screen.findByRole("heading", { level: 2, name: en.trend.title });
+
+  const detailTable = document.querySelector<HTMLElement>('[data-table="detail"]')!;
+  // Width follows the container instead of the widest content.
+  expect(detailTable.className).toContain("w-full");
+  expect(detailTable.className).toContain("table-fixed");
+  expect(detailTable.className).not.toContain("min-w-max");
+  expect(detailTable.querySelector("colgroup col")).not.toBeNull();
+
+  const scroller = detailTable.closest<HTMLElement>("[data-table-scroll]")!;
+  expect(scroller).not.toBeNull();
+  expect(scroller.className).toContain("overflow-auto");
+  expect(scroller.className).toContain("max-h-");
+
+  // Every header cell sticks to the top of the scrolling table body.
+  const headers = [...detailTable.querySelectorAll<HTMLElement>("thead th")];
+  expect(headers).toHaveLength(15);
+  for (const th of headers) {
+    expect(th.className).toContain("sticky");
+    expect(th.className).toContain("top-0");
+  }
+  expect(headers[0]!.className).toContain("left-0");
+});
+
+it("shows ten workspaces per company group until the user loads more", async () => {
+  const many = Array.from({ length: 25 }, (_, index) => ({
+    ...report.workspaces[1]!,
+    id: `ws-hc-${index}`,
+    name: `Hust ${String(index).padStart(2, "0")}`,
+    slug: `hust-${index}`,
+    members: 100 - index,
+    owner_email: "owner@hustcad.com",
+    viewer_role: null,
+  }));
+  answer({ available: true }, { ...report, workspaces: [report.workspaces[0]!, ...many] });
+  renderWithI18n(withQueries(<CompanyUsagePage />));
+  await screen.findByRole("heading", { level: 2, name: en.trend.title });
+
+  const visibleSlugs = () =>
+    [...document.querySelectorAll<HTMLElement>('[data-table="detail"] tr[data-workspace]')].map(
+      (row) => row.getAttribute("data-workspace"),
+    );
+
+  // 天喻软件 has 25 workspaces, but starts with its first ten (members desc).
+  expect(visibleSlugs()).toEqual([
+    "hust-0", "hust-1", "hust-2", "hust-3", "hust-4",
+    "hust-5", "hust-6", "hust-7", "hust-8", "hust-9",
+    "vertex-ai",
+  ]);
+  const loadMore = () => document.querySelector<HTMLElement>('[data-load-more="hustcad.com"]');
+  expect(loadMore()).not.toBeNull();
+  expect(loadMore()!.textContent).toBe(en.table.load_more);
+  // 泊松软件 has a single workspace, so it carries no load-more control.
+  expect(document.querySelector('[data-load-more="poissonsoft.com"]')).toBeNull();
+
+  await userEvent.click(loadMore()!);
+  expect(visibleSlugs()).toHaveLength(21);
+  expect(visibleSlugs().at(-1)).toBe("vertex-ai");
+  expect(document.querySelector('[data-load-more-row="hustcad.com"]')?.textContent).toContain("20 of 25");
+
+  await userEvent.click(loadMore()!);
+  expect(visibleSlugs()).toHaveLength(26);
+  expect(loadMore()).toBeNull();
+
+  // Collapsing and expanding the group resets it to the default ten rows.
+  const group = document.querySelector<HTMLElement>('[data-company-group="hustcad.com"]')!;
+  const toggle = within(group).getByRole("button", { name: /Tianyu Software/ });
+  await userEvent.click(toggle);
+  expect(visibleSlugs()).toEqual(["vertex-ai"]);
+  await userEvent.click(toggle);
+  expect(visibleSlugs()).toHaveLength(11);
+  expect(loadMore()).not.toBeNull();
+});
+
 it("opens an in-page workspace detail from the table and returns with the back button", async () => {
   answer({ available: true });
   renderWithI18n(withQueries(<CompanyUsagePage />));
