@@ -14,6 +14,10 @@ const flowStepClass =
 export interface ResearchOverviewZoneOptions {
   /** Pre-set the knowledge canvas filter (pending review / conflicts). */
   filter?: "pending" | "conflict";
+  /** Pre-set the materials parse-state filter (e.g. "failed"). */
+  materialStatus?: "all" | "failed" | "parsing" | "importing" | "ready";
+  /** Focus one material (`MAT-NNN`) in the materials list. */
+  material?: string;
 }
 
 export interface ResearchOverviewProps {
@@ -71,7 +75,7 @@ export function ResearchOverview({
     label: string;
     value: string;
   }[] = [
-    { key: "materials", label: copy.flowMaterials, value: String(model.materialCount) },
+    { key: "materials", label: copy.flowMaterials, value: String(model.readyMaterialCount ?? model.materialCount) },
     {
       key: "knowledge",
       label: copy.flowKnowledge,
@@ -178,6 +182,48 @@ export function ResearchOverview({
           <span className="text-caption text-muted-foreground">{copy.requirementsHint}</span>
         </button>
       </div>
+
+      {model.failedMaterials && model.failedMaterials.length > 0 ? (
+        <div
+          data-overview-failed-materials
+          role="group"
+          aria-label={RESEARCH_COPY.evidence.overviewFailedMaterials(model.failedMaterials.length)}
+          className="grid min-w-0 grid-cols-1 gap-1 rounded-xl border border-surface-border bg-background px-3 py-2"
+        >
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5">
+            <span className="text-label font-semibold text-foreground">
+              {RESEARCH_COPY.evidence.overviewFailedMaterials(model.failedMaterials.length)}
+            </span>
+            <a
+              href={`?zone=materials&materialStatus=failed`}
+              data-overview-failed-view-all
+              onClick={(event) => {
+                event.preventDefault();
+                onSelectZone("materials", { materialStatus: "failed" });
+              }}
+              className={cn("text-caption text-primary hover:underline", focusRing)}
+            >
+              {RESEARCH_COPY.evidence.overviewViewAll}
+            </a>
+          </div>
+          <ul className="grid min-w-0 grid-cols-1 gap-0.5">
+            {model.failedMaterials.slice(0, 3).map((material) => (
+              <li key={material.id} className="flex min-w-0 items-center gap-2 text-caption">
+                <button
+                  type="button"
+                  data-failed-material={material.id}
+                  onClick={() => onSelectZone("materials", { materialStatus: "failed", material: material.id })}
+                  className={cn("min-w-0 truncate text-left text-foreground hover:underline", focusRing)}
+                >
+                  <span className="mr-1 font-mono text-muted-foreground">{material.id}</span>
+                  {material.name}
+                </button>
+                <span className="min-w-0 truncate text-muted-foreground">{material.parseError}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       <div
         data-overview-last-updated

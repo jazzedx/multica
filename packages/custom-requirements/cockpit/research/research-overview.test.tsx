@@ -10,6 +10,9 @@ function overviewModel(overrides: Partial<ResearchOverviewModel> = {}): Research
   return {
     empty: false,
     materialCount: 2,
+    readyMaterialCount: 2,
+    parsingMaterialCount: 0,
+    failedMaterials: [],
     knowledgeCount: 4,
     confirmedKnowledgeCount: 1,
     candidateCount: 3,
@@ -120,6 +123,55 @@ describe("ResearchOverview", () => {
     expect(document.querySelector("[data-overview-last-updated]")?.textContent).toContain(
       RESEARCH_COPY.overviewPage.lastUpdatedEmpty,
     );
+  });
+
+  it("hides the failed-materials card when no material failed to parse", () => {
+    render(
+      <ResearchOverview
+        projectName="项目一"
+        model={overviewModel({ failedMaterials: [] })}
+        onSelectZone={vi.fn()}
+        onAddMaterial={vi.fn()}
+      />,
+    );
+    expect(document.querySelector("[data-overview-failed-materials]")).toBeNull();
+  });
+
+  it("shows the first three failed materials with a view-all link to the failed filter", () => {
+    const onSelectZone = vi.fn();
+    const failedMaterials = [
+      { id: "MAT-001", name: "访谈", parseError: "图片 / 音频等暂不支持自动识别，请补录正文" },
+      { id: "MAT-002", name: "客户文档", parseError: "无法读取文本层" },
+      { id: "MAT-003", name: "表单", parseError: "附件过大或正文超长" },
+      { id: "MAT-004", name: "工单", parseError: "读取失败，可重试" },
+    ];
+    render(
+      <ResearchOverview
+        projectName="项目一"
+        model={overviewModel({ failedMaterials })}
+        onSelectZone={onSelectZone}
+        onAddMaterial={vi.fn()}
+      />,
+    );
+
+    const card = document.querySelector("[data-overview-failed-materials]") as HTMLElement;
+    expect(card).toBeTruthy();
+    expect(card.textContent).toContain(RESEARCH_COPY.evidence.overviewFailedMaterials(4));
+    expect(card.querySelectorAll("[data-failed-material]")).toHaveLength(3);
+    expect(card.querySelector('[data-failed-material="MAT-004"]')).toBeNull();
+    expect(card.textContent).toContain("无法读取文本层");
+
+    const viewAll = card.querySelector("[data-overview-failed-view-all]") as HTMLAnchorElement;
+    expect(viewAll.getAttribute("href")).toBe("?zone=materials&materialStatus=failed");
+    expect(viewAll.textContent).toBe(RESEARCH_COPY.evidence.overviewViewAll);
+    fireEvent.click(viewAll);
+    expect(onSelectZone).toHaveBeenLastCalledWith("materials", { materialStatus: "failed" });
+
+    fireEvent.click(card.querySelector('[data-failed-material="MAT-002"]') as HTMLElement);
+    expect(onSelectZone).toHaveBeenLastCalledWith("materials", {
+      materialStatus: "failed",
+      material: "MAT-002",
+    });
   });
 
   it("renders the empty state with the add-material primary action and the outline shortcut", () => {

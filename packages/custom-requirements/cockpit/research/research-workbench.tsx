@@ -91,7 +91,6 @@ import {
   PRIORITY_OPTIONS,
   RESEARCH_DOMAINS,
   allocateDraftEntriesForMaterials,
-  appendMaterialAttachment,
   appendSearchableText,
   applyMaterialSelection,
   assistantTraceComment,
@@ -117,7 +116,6 @@ import {
   isAutoExtractableAttachment,
   isLockedEntry,
   isMaterialExtracted,
-  isOfficeDocumentAttachment,
   isPlainTextAttachment,
   isRevisionConflict,
   isOpenQuestion,
@@ -134,11 +132,9 @@ import {
   normalizeMaterialIdList,
   orderEntriesPendingFirst,
   parseMaterialAttachments,
-  parseMaterialSearchableText,
   parseModuleContent,
   parseStoredDraftEntries,
   replaceMaterialSearchableText,
-  renderMaterialDoc,
   researchDraftStorageKey,
   researchEntryChangeKind,
   researchFilterCounts,
@@ -183,6 +179,22 @@ import { ResearchOverview, type ResearchOverviewZoneOptions } from "./research-o
 import { ResearchZonePlaceholder } from "./research-placeholder";
 import { ResearchZoneRail } from "./research-zone-rail";
 import {
+  groupMaterialsBy,
+  isMaterialParseReady,
+  parseMaterialMeta,
+  splitMaterialParagraphs,
+  type MaterialAggregateMode,
+} from "./evidence-model";
+import {
+  recoverInterruptedMaterials,
+  retryMaterialParse,
+  runMaterialPipeline,
+  supplementMaterialBody,
+  type MaterialPipelineIo,
+} from "./evidence-pipeline";
+import { parseEvidenceParams } from "./evidence-references";
+import { MaterialParagraphs } from "./material-paragraphs";
+import {
   isResearchLayerZone,
   parseResearchZoneFilter,
   researchZoneParam,
@@ -199,6 +211,59 @@ interface ArbitrateInput {
   decision?: string;
   decisionCode?: ArbitrateDecisionCode;
   entry?: KnowledgeEntryDraft;
+}
+
+type MaterialStatusFilter = "all" | "failed" | "parsing" | "importing" | "ready";
+
+/** True while a CJK input method is composing, so Enter / Escape belong to the IME. */
+function isImeComposingKey(event: {
+  readonly nativeEvent?: { readonly isComposing?: boolean };
+  readonly keyCode?: number;
+}): boolean {
+  return event.nativeEvent?.isComposing === true || event.keyCode === 229;
+}
+
+/** Build the pipeline io from the workbench's doc mutations and the api client. */
+function createEvidenceIo(options: {
+  wsId: string;
+  updateDoc: (input: { id: string; baseRevision: number; content: string; title?: string; message: string }) => Promise<unknown>;
+  createDoc?: (input: CreateDocRequest) => Promise<{ id?: string; revision?: number }>;
+  onProgress?: MaterialPipelineIo["onProgress"];
+}): MaterialPipelineIo {
+  return {
+    uploadFile: async (file) => {
+      const attachment = await api.uploadFile(file);
+      const plainText = isPlainTextAttachment(file.name) ? await readPlainTextFile(file) : "";
+      return {
+        id: attachment.id ?? "",
+        name: attachment.filename || file.name,
+        url: attachment.markdown_url || attachment.download_url || attachment.url,
+        ...(plainText ? { text: plainText } : {}),
+      };
+    },
+    extractText: (attachmentId, workspaceId) => fetchAttachmentExtractedText(attachmentId, workspaceId),
+    readDoc: async (docId) => {
+      const doc = await api.getDoc(docId);
+      return { revision: doc.revision, content: doc.content };
+    },
+    updateDoc: (input) => options.updateDoc(input),
+    createDoc: (input) =>
+      options.createDoc ? options.createDoc(input) : Promise.reject(new Error("createDoc unavailable")),
+    now: () => new Date().toISOString(),
+    onProgress: options.onProgress,
+  };
+}
+
+function materialMatchesStatus(
+  material: KnowledgeBaseMaterial,
+  filter: MaterialStatusFilter,
+): boolean {
+  if (filter === "all") return true;
+  const status = parseMaterialMeta(material).status;
+  if (filter === "failed") return status === "解析失败";
+  if (filter === "parsing") return status === "解析中";
+  if (filter === "importing") return status === "导入中";
+  return status === "已解析";
 }
 
 export type ResearchAgentIntent = "auto" | "extract_drafts" | "gap_questions";
@@ -313,13 +378,6 @@ async function readPlainTextFile(file: File): Promise<string> {
   }
 }
 
-interface MaterialUpload {
-  id: string;
-  name: string;
-  url: string;
-  file: File;
-}
-
 function clipAttachmentText(text: string, remaining: number): string {
   return Array.from(text).slice(0, remaining).join("");
 }
@@ -328,37 +386,6 @@ function clipAttachmentText(text: string, remaining: number): string {
  * Reads newly uploaded attachments into 可检索文本: plain-text files in the
  * browser, Office/PDF documents through the server extractor.
  */
-async function extractUploadedAttachmentText(
-  uploads: readonly MaterialUpload[],
-  wsId: string,
-): Promise<string> {
-  let remaining = MAX_AUTO_ATTACHMENT_TEXT_CHARS;
-  const parts: string[] = [];
-  for (const upload of uploads) {
-    if (remaining <= 0) break;
-    let text = "";
-    if (isPlainTextAttachment(upload.file.name)) {
-      text = await readPlainTextFile(upload.file);
-    } else if (isOfficeDocumentAttachment(upload.file.name)) {
-      const attachmentId = upload.id || materialAttachmentId(upload.url);
-      if (!attachmentId) continue;
-      try {
-        text = (await fetchAttachmentExtractedText(attachmentId, wsId)).trim();
-      } catch {
-        text = "";
-      }
-    } else {
-      continue;
-    }
-    if (!text) continue;
-    const clipped = clipAttachmentText(text, remaining);
-    if (!clipped) continue;
-    parts.push(clipped);
-    remaining -= Array.from(clipped).length;
-  }
-  return parts.join("\n\n");
-}
-
 async function readStoredAttachmentText(
   attachment: MaterialAttachment,
   wsId: string,
@@ -542,6 +569,15 @@ export function ResearchWorkbench({
   const navigation = useOptionalNavigation();
   const knowledgeBase = useProjectKnowledgeBase(wsId, project.id);
   const catalog = knowledgeBase.catalog;
+  const evidenceUpdateDoc = useUpdateDoc();
+  const [aggregateMode, setAggregateMode] = useState<MaterialAggregateMode>("material");
+  const [materialStatusFilter, setMaterialStatusFilter] = useState<MaterialStatusFilter>("all");
+  const [focusAnchor, setFocusAnchor] = useState<string | null>(null);
+  const evidenceParams = useMemo(
+    () => parseEvidenceParams(navigation?.searchParams ?? null),
+    [navigation?.searchParams],
+  );
+  const evidenceRecoveredRef = useRef(new Set<string>());
   const assistant = useAssistantAgent({
     wsId,
     requirementKey: selected?.issueId ?? selected?.id ?? project.id,
@@ -628,6 +664,13 @@ export function ResearchWorkbench({
     const materialId = material.materialId.trim();
     const key = materialId.toUpperCase();
     if (!materialId || extractingMaterialKeysRef.current.has(key)) return;
+    const catalogMaterial = catalog?.materials.find(
+      (item) => item.materialId.trim().toUpperCase() === key,
+    );
+    if (catalogMaterial && !isMaterialParseReady(catalogMaterial)) {
+      setNotice(RESEARCH_COPY.evidence.notReadyToExtract);
+      return;
+    }
     if (!materialHasExtractionSource(material)) {
       setNotice(RESEARCH_COPY.materialExtractNoText);
       return;
@@ -1328,6 +1371,10 @@ export function ResearchWorkbench({
       return;
     }
     if (zoneParam === "materials") {
+      if (evidenceParams.material) {
+        // Evidence deep link: the separate effect selects the material and anchor.
+        return;
+      }
       // Docs-workbench hand-off: jump to the evidence zone and open intake.
       setDeliverMode("text");
       setDeliverSeedNote("");
@@ -1367,6 +1414,63 @@ export function ResearchWorkbench({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [catalog, locateSignature, entryParam, categoryParam, zoneParam, filterParam]);
 
+  // Evidence deep link: select the material, switch to the materials zone and
+  // highlight the anchored paragraph. Unknown materials stay on the list with a hint.
+  const evidenceKey = `${evidenceParams.material ?? ""}|${evidenceParams.anchor ?? ""}|${evidenceParams.materialStatus ?? ""}`;
+  const lastEvidenceKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!catalog) return;
+    if (lastEvidenceKeyRef.current === evidenceKey) return;
+    lastEvidenceKeyRef.current = evidenceKey;
+    if (evidenceParams.materialStatus) setMaterialStatusFilter(evidenceParams.materialStatus);
+    if (!evidenceParams.material) return;
+    const wanted = evidenceParams.material.trim().toUpperCase();
+    const material = catalog.materials.find(
+      (item) => item.materialId.trim().toUpperCase() === wanted,
+    );
+    setZone("materials");
+    setView("cards");
+    if (!material) {
+      setFocusMaterialId(null);
+      setFocusAnchor(null);
+      setNotice(RESEARCH_COPY.evidence.anchorMissing);
+      return;
+    }
+    setFocusMaterialId(material.materialId);
+    if (evidenceParams.anchor) {
+      const paragraphs = splitMaterialParagraphs(material.searchableText, material.speaker);
+      const hasAnchor = paragraphs.some((paragraph) => paragraph.anchor === evidenceParams.anchor);
+      setFocusAnchor(hasAnchor ? evidenceParams.anchor : null);
+      if (!hasAnchor) setNotice(RESEARCH_COPY.evidence.anchorMissing);
+    } else {
+      setFocusAnchor(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catalog, evidenceKey]);
+
+  // Resume materials left in 导入中 / 解析中 after a refresh or closed page.
+  useEffect(() => {
+    if (!catalog) return;
+    const pending = catalog.materials.filter((material) => {
+      const status = parseMaterialMeta(material).status;
+      if (status !== "导入中" && status !== "解析中") return false;
+      const key = `${material.docId}:${status}`;
+      return Boolean(material.docId) && !evidenceRecoveredRef.current.has(key);
+    });
+    if (pending.length === 0) return;
+    for (const material of pending) {
+      evidenceRecoveredRef.current.add(`${material.docId}:${parseMaterialMeta(material).status}`);
+    }
+    const io = createEvidenceIo({
+      wsId,
+      updateDoc: (input) => evidenceUpdateDoc.mutateAsync(input),
+    });
+    void recoverInterruptedMaterials(io, pending, wsId).finally(() => {
+      knowledgeBase.refresh();
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catalog, wsId]);
+
   /**
    * Zone rail hand-off: switches the visible zone immediately and mirrors it
    * onto `?zone=` so the URL stays shareable. The signature is marked as
@@ -1376,21 +1480,25 @@ export function ResearchWorkbench({
   const selectZone = (next: ResearchZoneId, options?: ResearchOverviewZoneOptions) => {
     setZone(next);
     setView("cards");
-    setFocusMaterialId(null);
+    setFocusMaterialId(next === "materials" && options?.material ? options.material : null);
+    setFocusAnchor(null);
     setNavQuery("");
     setSelectedEntryId(null);
     setFilter(next === "knowledge" && options?.filter ? options.filter : "all");
+    if (next === "materials" && options?.materialStatus) setMaterialStatusFilter(options.materialStatus);
     if (next === "knowledge" && options?.filter === "conflict") setActiveDomain("all");
     const param = researchZoneParam(next);
     // The knowledge canvas filter is mirrored onto the URL so a reload keeps
     // it; other zones write the zone alone.
     const nextFilter = next === "knowledge" ? options?.filter ?? "all" : null;
+    const nextMaterialStatus = next === "materials" ? options?.materialStatus ?? null : null;
     lastLocateRef.current = `||${param}|${nextFilter ?? ""}`;
     if (navigation) {
       const href = workbenchUrl(slug, "research", {
         project: project.id,
         req: selected?.id ?? null,
         zone: param,
+        materialStatus: nextMaterialStatus,
       });
       navigation.push(nextFilter ? `${href}&filter=${nextFilter}` : href);
     }
@@ -1660,6 +1768,10 @@ export function ResearchWorkbench({
                 onOpenDeliver={(trigger) => openDeliver("text", trigger)}
                 onOpenImport={() => setImportOpen(true)}
                 pendingDrafts={pendingDrafts}
+                aggregateMode={aggregateMode}
+                onAggregateMode={setAggregateMode}
+                materialStatusFilter={materialStatusFilter}
+                onMaterialStatusFilter={setMaterialStatusFilter}
               />
             ) : null}
           </div>
@@ -1767,6 +1879,7 @@ export function ResearchWorkbench({
               onOpenImport={() => setImportOpen(true)}
               topActions={topActions(Boolean(catalog && catalog.materials.length > 0))}
               emptyZone={zone === "knowledge" ? "knowledge" : "materials"}
+              focusAnchor={focusAnchor}
             />
           )}
 
@@ -1878,6 +1991,10 @@ function NavTree({
   onOpenDeliver,
   onOpenImport,
   pendingDrafts,
+  aggregateMode,
+  onAggregateMode,
+  materialStatusFilter,
+  onMaterialStatusFilter,
 }: {
   catalog: ProjectKnowledgeBase;
   stats: ReturnType<typeof researchStats>;
@@ -1902,6 +2019,10 @@ function NavTree({
   onOpenDeliver: (trigger?: HTMLElement | null) => void;
   onOpenImport: () => void;
   pendingDrafts: readonly DraftKnowledgeEntry[];
+  aggregateMode: MaterialAggregateMode;
+  onAggregateMode: (mode: MaterialAggregateMode) => void;
+  materialStatusFilter: MaterialStatusFilter;
+  onMaterialStatusFilter: (filter: MaterialStatusFilter) => void;
 }) {
   const pendingDraftCountByMaterial = new Map<string, number>();
   for (const draft of pendingDrafts) {
@@ -1916,7 +2037,8 @@ function NavTree({
     navQuery,
     catalog,
     pendingDraftMaterialIds,
-  );
+  ).filter((material) => materialMatchesStatus(material, materialStatusFilter));
+  const materialGroups = groupMaterialsBy(visibleMaterials, aggregateMode);
   const visibleMaterialIds = visibleMaterials.map((material) => material.materialId).filter(Boolean);
   const selectedVisibleCount = visibleMaterialIds.filter((materialId) =>
     selectedMaterialIds.includes(materialId),
@@ -1927,6 +2049,7 @@ function NavTree({
   const visibleUnextractedIds = visibleMaterials
     .filter(
       (material) =>
+        isMaterialParseReady(material) &&
         !isMaterialExtracted(material, catalog) &&
         !pendingDraftCountByMaterial.has(material.materialId.trim().toUpperCase()),
     )
@@ -2040,6 +2163,39 @@ function NavTree({
             ) : null}
           </div>
         ) : null}
+        {catalog.materials.length > 0 ? (
+          <div className="flex min-w-0 flex-wrap items-center gap-1 px-0.5" role="group" aria-label={RESEARCH_COPY.evidence.aggregateLabel}>
+            {(["material", "topic", "speaker"] as MaterialAggregateMode[]).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                data-aggregate={mode}
+                aria-pressed={aggregateMode === mode}
+                onClick={() => onAggregateMode(mode)}
+                className={cn(
+                  "rounded-md px-1.5 py-0.5 text-caption transition-colors duration-150 motion-reduce:transition-none",
+                  aggregateMode === mode ? "bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-muted/40",
+                  focusRing(),
+                )}
+              >
+                {RESEARCH_COPY.evidence.aggregateModes[mode]}
+              </button>
+            ))}
+            <select
+              data-material-status-filter
+              aria-label={RESEARCH_COPY.evidence.statusFilterLabel}
+              value={materialStatusFilter}
+              onChange={(event) => onMaterialStatusFilter(event.target.value as MaterialStatusFilter)}
+              className="ml-auto shrink-0 rounded-md border bg-background px-1 py-0.5 text-caption"
+            >
+              <option value="all">{RESEARCH_COPY.evidence.statusFilterAll}</option>
+              <option value="ready">{RESEARCH_COPY.evidence.parseStatuses.ready}</option>
+              <option value="parsing">{RESEARCH_COPY.evidence.parseStatuses.parsing}</option>
+              <option value="importing">{RESEARCH_COPY.evidence.parseStatuses.importing}</option>
+              <option value="failed">{RESEARCH_COPY.evidence.parseStatuses.failed}</option>
+            </select>
+          </div>
+        ) : null}
         {catalog.materials.length === 0 ? (
           <p data-materials-empty className="text-caption text-muted-foreground">
             {RESEARCH_COPY.navMaterialsEmpty}
@@ -2048,6 +2204,40 @@ function NavTree({
           <p data-materials-empty className="text-caption text-muted-foreground">
             {RESEARCH_COPY.materialEmpty}
           </p>
+        ) : aggregateMode !== "material" ? (
+          <div data-material-grouped className="grid min-w-0 grid-cols-1 gap-1.5">
+            {materialGroups.map((group) => (
+              <section key={group.key} data-material-group={group.key} className="grid min-w-0 grid-cols-1 gap-0.5">
+                <h4 className="flex min-w-0 items-center justify-between gap-1 px-0.5 text-caption font-medium text-muted-foreground">
+                  <span className="min-w-0 truncate">{group.title}</span>
+                  <span className="shrink-0 tabular-nums">{group.count}</span>
+                </h4>
+                <ul className="grid min-w-0 grid-cols-1 gap-0.5">
+                  {group.materials.map((material) => (
+                    <li key={`${group.key}:${material.docId ?? material.materialId}`} className="min-w-0">
+                      <button
+                        type="button"
+                        data-material={material.materialId}
+                        aria-pressed={focusMaterialId === material.materialId && canvasMode === "research"}
+                        onClick={() => onSelectMaterial(material)}
+                        className={cn(
+                          navRowClass,
+                          focusRing(),
+                          "min-w-0 flex-1 items-start",
+                          focusMaterialId === material.materialId && canvasMode === "research" && navRowActive,
+                        )}
+                      >
+                        <span className="min-w-0 flex-1 break-words">
+                          <span className="mr-1 font-mono text-muted-foreground">{material.materialId}</span>
+                          {materialDisplayName(material)}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
         ) : (
           <ul aria-label={RESEARCH_COPY.navEvidenceTitle} className="grid min-w-0 grid-cols-1 gap-0.5">
             {visibleMaterials.map((material) => {
@@ -2113,9 +2303,17 @@ function NavTree({
                                       )}
                                       <span className="sr-only">{extractionLabel}</span>
                                     </span>
-                                    <span className="line-clamp-2 min-w-0 flex-1 break-words">
-                                      <span className="mr-1 font-mono text-muted-foreground">{material.materialId}</span>
-                                      {materialDisplayName(material)}
+                                    <span className="min-w-0 flex-1">
+                                      <span className="line-clamp-2 min-w-0 break-words">
+                                        <span className="mr-1 font-mono text-muted-foreground">{material.materialId}</span>
+                                        {materialDisplayName(material)}
+                                      </span>
+                                      <span data-parse-status={parseMaterialMeta(material).status} className="mt-0.5 block text-caption text-muted-foreground">
+                                        {parseMaterialMeta(material).status}
+                                        {(parseMaterialMeta(material).status === "导入中" || parseMaterialMeta(material).status === "解析中")
+                                          ? ` · ${parseMaterialMeta(material).progress}%`
+                                          : ""}
+                                      </span>
                                     </span>
                                   </span>
                                 </span>
@@ -2279,6 +2477,7 @@ function StructuredCanvas({
   onOpenImport,
   topActions,
   emptyZone,
+  focusAnchor,
 }: {
   wsId: string;
   catalog: ProjectKnowledgeBase;
@@ -2316,6 +2515,7 @@ function StructuredCanvas({
   query: string;
   onClearQuery: () => void;
   onFocusDrop: (mode?: DeliverMode, trigger?: HTMLElement | null) => void;
+  focusAnchor?: string | null;
   onOpenImport: () => void;
   topActions: React.ReactNode;
   /** Which zone owns the empty canvas: evidence keeps its cold-start card. */
@@ -2444,6 +2644,7 @@ function StructuredCanvas({
           onExtractMaterial={onExtractMaterial}
           onCancelExtract={() => onCancelExtractMaterial(focusMaterial.materialId)}
           onSelectEntryId={onSelectEntryId}
+          highlightAnchor={focusAnchor}
         />
       ) : null}
 
@@ -5885,6 +6086,7 @@ function AssistantPanel({
               value={materialPickerQuery}
               onChange={(event) => setMaterialPickerQuery(event.target.value)}
               onKeyDown={(event) => {
+                if (isImeComposingKey(event)) return;
                 if (event.key === "ArrowDown") {
                   event.preventDefault();
                   setMaterialPickerActive((current) =>
@@ -6040,7 +6242,8 @@ function AssistantPanel({
           className={cn(inputClass, "min-h-16 resize-none")}
           placeholder={RESEARCH_COPY.agentInputPlaceholder}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            if (isImeComposingKey(event)) return;
+            if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
               event.currentTarget.form?.requestSubmit();
             }
@@ -6182,85 +6385,12 @@ function AttachmentPicker({
   );
 }
 
-interface ArchivedMaterial {
-  materialId: string;
-  name: string;
-  searchableText: string;
-  attachments: readonly MaterialAttachment[];
-}
 
 /**
  * Shared material archive flow used by the left delivery panel and the right
  * composer: uploads attachments, creates the MAT-NNN material doc in 01 原始素材
  * and returns the assigned id.
  */
-async function archiveMaterial({
-  catalog,
-  note,
-  title,
-  files,
-  wsId,
-  createDoc,
-}: {
-  catalog: ProjectKnowledgeBase;
-  note: string;
-  title?: string;
-  files: readonly File[];
-  wsId: string;
-  createDoc: (input: CreateDocRequest) => Promise<unknown>;
-}): Promise<ArchivedMaterial> {
-  const materialsFolderId = catalog.tree.folders.materials.id;
-  if (!materialsFolderId || !catalog.exists) {
-    throw new Error(RESEARCH_COPY.knowledgeBaseMissing);
-  }
-  const materialId = nextMaterialId(catalog.materials);
-  const uploads: MaterialUpload[] = [];
-  for (const selected of files) {
-    const attachment = await api.uploadFile(selected);
-    uploads.push({
-      id: attachment.id ?? "",
-      name: attachment.filename || selected.name,
-      url: attachment.markdown_url || attachment.download_url || attachment.url,
-      file: selected,
-    });
-  }
-  const attachmentText = await extractUploadedAttachmentText(uploads, wsId);
-  const searchableText = appendSearchableText(note, attachmentText);
-  const primaryFile = files[0];
-  const name = deriveMaterialName({
-    title,
-    note,
-    fileNames: files.map((file) => file.name),
-    materialId,
-    preferFileName: files.length > 0,
-  });
-  const materialType = primaryFile ? materialTypeForFile(primaryFile.name) : "访谈纪要";
-  let content = renderMaterialDoc({
-    materialId,
-    name,
-    materialType,
-    source: RESEARCH_COPY.evidenceCapsuleNote,
-    collectedAt: todayISO(),
-    relatedRequirements: [],
-    status: "待处理",
-    searchableText,
-  });
-  for (const upload of uploads) {
-    content = appendMaterialAttachment(content, {
-      name: upload.name,
-      url: upload.url,
-    });
-  }
-  const materialAttachments = uploads.map((upload) => ({ name: upload.name, url: upload.url }));
-  await createDoc({
-    title: materialDocTitle(materialId, name),
-    content,
-    folderId: materialsFolderId,
-    message: RESEARCH_COPY.dropTitle,
-  });
-  return { materialId, name, searchableText, attachments: materialAttachments };
-}
-
 function StagedFiles({
   files,
   onRemove,
@@ -6325,6 +6455,7 @@ function DeliverDialog({
   seedNote: string;
 }) {
   const createDoc = useCreateDoc();
+  const updateDoc = useUpdateDoc();
   const [note, setNote] = useState("");
   const [materialTitle, setMaterialTitle] = useState("");
   const [files, setFiles] = useState<File[]>([]);
@@ -6401,34 +6532,53 @@ function DeliverDialog({
     setError(null);
     setEmptyError(false);
     try {
-      const archived = await archiveMaterial({
-        catalog,
-        note,
+      const materialsFolderId = catalog.tree.folders.materials.id;
+      if (!materialsFolderId || !catalog.exists) {
+        throw new Error(RESEARCH_COPY.knowledgeBaseMissing);
+      }
+      const materialId = nextMaterialId(catalog.materials);
+      const primaryFile = files[0];
+      const name = deriveMaterialName({
         title: materialTitle,
+        note,
+        fileNames: files.map((file) => file.name),
+        materialId,
+        preferFileName: files.length > 0,
+      });
+      const materialType = primaryFile ? materialTypeForFile(primaryFile.name) : "访谈纪要";
+      const io = createEvidenceIo({
+        wsId,
+        updateDoc: (input) => updateDoc.mutateAsync(input),
+        createDoc: (input) => createDoc.mutateAsync(input),
+      });
+      const result = await runMaterialPipeline(io, {
+        mode: "create",
+        materialId,
+        name,
+        materialType,
+        source: RESEARCH_COPY.evidenceCapsuleNote,
+        collectedAt: todayISO(),
+        note,
         files,
         wsId,
-        createDoc: createDoc.mutateAsync,
+        folderId: materialsFolderId,
       });
       setNote("");
       setMaterialTitle("");
       setFiles([]);
       refreshKnowledgeBase();
-      onMaterialCreated(archived.materialId);
+      onMaterialCreated(result.materialId);
       onArchived(
-        archived.searchableText
-          ? RESEARCH_COPY.dropDone(archived.materialId)
-          : RESEARCH_COPY.dropDoneNeedsText(archived.materialId),
+        result.status === "已解析" && result.text
+          ? RESEARCH_COPY.dropDone(result.materialId)
+          : RESEARCH_COPY.dropDoneNeedsText(result.materialId),
       );
       onOpenChange(false);
-      if (
-        archived.searchableText ||
-        hasResolvableMaterialAttachment(archived.attachments)
-      ) {
+      if (result.status === "已解析" && result.text) {
         onExtractMaterial({
-          materialId: archived.materialId,
-          searchableText: archived.searchableText,
+          materialId: result.materialId,
+          searchableText: result.text,
           relatedRequirements: [],
-          attachments: archived.attachments,
         });
       }
     } catch (failure) {
@@ -6568,6 +6718,7 @@ function MaterialDetail({
   onExtractMaterial,
   onCancelExtract,
   onSelectEntryId,
+  highlightAnchor,
 }: {
   wsId: string;
   catalog: ProjectKnowledgeBase;
@@ -6577,6 +6728,7 @@ function MaterialDetail({
   onExtractMaterial: (material: DraftMaterialInput) => void;
   onCancelExtract?: () => void;
   onSelectEntryId: (entryId: string) => void;
+  highlightAnchor?: string | null;
 }) {
   const updateDoc = useUpdateDoc();
   const docId = material.docId;
@@ -6586,33 +6738,34 @@ function MaterialDetail({
     enabled: Boolean(docId),
     staleTime: 0,
   });
-  const attachmentTextCacheRef = useRef(new Map<string, string>());
-  const hydrateAttemptedRef = useRef<string | null>(null);
-  const [editing, setEditing] = useState(false);
-  const [bodyText, setBodyText] = useState(material.searchableText);
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [nameDraft, setNameDraft] = useState(() => materialDisplayName(material));
   const [nameOverride, setNameOverride] = useState<string | null>(null);
   const [renameBusy, setRenameBusy] = useState(false);
   const [renameError, setRenameError] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  const [dragActive, setDragActive] = useState(false);
+  const [parseBusy, setParseBusy] = useState(false);
+  const [parseError, setParseError] = useState<string | null>(null);
+  const [supplementOpen, setSupplementOpen] = useState(false);
+  const [supplementText, setSupplementText] = useState("");
+  const [supplementError, setSupplementError] = useState<string | null>(null);
   const linkedKnowledge = useMemo(
     () => knowledgeLinkedToMaterial(catalog, material.materialId),
     [catalog, material.materialId],
   );
   const attachments = parseMaterialAttachments(docQuery.data?.content ?? "");
   const materialDoc = docQuery.data;
-  const refetchDoc = docQuery.refetch;
   const currentMaterialName = materialDisplayName(material);
   const displayName = nameOverride ?? currentMaterialName;
-  const extractionAttachments =
-    attachments.length > 0 ? attachments : material.attachments;
+  const meta = parseMaterialMeta(material);
+  const paragraphs = useMemo(
+    () => splitMaterialParagraphs(material.searchableText, material.speaker),
+    [material.searchableText, material.speaker],
+  );
+  const extractionAttachments = attachments.length > 0 ? attachments : material.attachments;
+  const parseReady = isMaterialParseReady(material);
   const canExtract =
     Boolean(docId) &&
+    parseReady &&
     (material.searchableText.trim().length > 0 ||
       hasResolvableMaterialAttachment(extractionAttachments));
 
@@ -6621,43 +6774,11 @@ function MaterialDetail({
     setNameOverride(null);
     setNameDraft(currentMaterialName);
     setRenameError(null);
+    setParseError(null);
+    setSupplementOpen(false);
+    setSupplementText("");
+    setSupplementError(null);
   }, [material.materialId, material.docId, currentMaterialName]);
-
-  useEffect(() => {
-    if (!docId || !materialDoc || editing || material.searchableText.trim()) return;
-    const autoAttachments = parseMaterialAttachments(materialDoc.content).filter(
-      (attachment) =>
-        isAutoExtractableAttachment(attachment.name) && Boolean(materialAttachmentId(attachment.url)),
-    );
-    if (autoAttachments.length === 0) return;
-    const key = `${docId}:${autoAttachments.map((attachment) => `${attachment.name}:${attachment.url}`).join("|")}`;
-    if (hydrateAttemptedRef.current === key) return;
-    hydrateAttemptedRef.current = key;
-    void (async () => {
-      const addition = await readStoredAttachmentsText(
-        autoAttachments,
-        wsId,
-        attachmentTextCacheRef.current,
-      );
-      if (!addition) return;
-      try {
-        const fresh = await api.getDoc(docId);
-        const currentText = parseMaterialSearchableText(fresh.content);
-        const nextText = appendSearchableText(currentText, addition);
-        if (nextText === currentText.trim()) return;
-        await updateDoc.mutateAsync({
-          id: docId,
-          baseRevision: fresh.revision,
-          content: replaceMaterialSearchableText(fresh.content, nextText),
-          message: `自动解析附件正文 ${autoAttachments.map((attachment) => attachment.name).join("、")}`,
-        });
-        refreshKnowledgeBase();
-        await refetchDoc();
-      } catch {
-        // Unreadable or unsupported attachments keep the manual 补录正文 path.
-      }
-    })();
-  }, [docId, materialDoc, editing, material.searchableText, refreshKnowledgeBase, updateDoc, wsId, refetchDoc]);
 
   const saveName = async () => {
     if (!docId || renameBusy) return;
@@ -6693,86 +6814,60 @@ function MaterialDetail({
     }
   };
 
-  const saveBody = async () => {
-    if (!docId || saving) return;
-    setSaving(true);
-    setSaveError(null);
+  const runRetry = async () => {
+    if (!docId || parseBusy) return;
+    setParseBusy(true);
+    setParseError(null);
     try {
-      const fresh = await api.getDoc(docId);
-      await updateDoc.mutateAsync({
-        id: docId,
-        baseRevision: fresh.revision,
-        content: replaceMaterialSearchableText(fresh.content, bodyText),
-        message: "补录素材正文",
+      const io = createEvidenceIo({
+        wsId,
+        updateDoc: (input) => updateDoc.mutateAsync(input),
       });
+      const result = await retryMaterialParse(io, material, wsId);
+      if (result && result.status !== "已解析") {
+        setParseError(`${RESEARCH_COPY.evidence.failedPrefix}${result.error}`);
+      }
       refreshKnowledgeBase();
       await docQuery.refetch();
-      setEditing(false);
     } catch (error) {
-      setSaveError(`${RESEARCH_COPY.materialSaveFailed}${errorText(error)}`);
+      setParseError(`${RESEARCH_COPY.evidence.failedPrefix}${errorText(error)}`);
     } finally {
-      setSaving(false);
+      setParseBusy(false);
+      void materialDoc;
     }
   };
 
-  const uploadFiles = async (selectedFiles: File[]) => {
-    if (!docId || uploading || selectedFiles.length === 0) return;
-    const oversized = oversizedFileName(selectedFiles);
-    if (oversized) {
-      setUploadError(`${RESEARCH_COPY.materialUploadFailed}${RESEARCH_COPY.uploadFileTooLarge(oversized)}`);
+  const saveSupplement = async () => {
+    if (!docId || parseBusy) return;
+    if (!supplementText.trim()) {
+      setSupplementError(RESEARCH_COPY.evidence.supplementBodyEmpty);
       return;
     }
-    setUploading(true);
-    setUploadError(null);
+    setParseBusy(true);
+    setSupplementError(null);
     try {
-      const uploads: MaterialUpload[] = [];
-      for (const selected of selectedFiles) {
-        const attachment = await api.uploadFile(selected);
-        uploads.push({
-          id: attachment.id ?? "",
-          name: attachment.filename || selected.name,
-          url: attachment.markdown_url || attachment.download_url || attachment.url,
-          file: selected,
-        });
-      }
-      const attachmentText = await extractUploadedAttachmentText(uploads, wsId);
-      const fresh = await api.getDoc(docId);
-      const currentText = parseMaterialSearchableText(fresh.content) || material.searchableText.trim();
-      const nextBody = appendSearchableText(currentText, attachmentText);
-      const hasNewText = nextBody !== currentText;
-      let content = fresh.content;
-      for (const upload of uploads) {
-        content = appendMaterialAttachment(content, { name: upload.name, url: upload.url });
-      }
-      if (hasNewText) {
-        content = replaceMaterialSearchableText(content, nextBody);
-      }
-      await updateDoc.mutateAsync({
-        id: docId,
-        baseRevision: fresh.revision,
-        content,
-        message: hasNewText
-          ? `上传素材附件并读入正文 ${uploads.map((upload) => upload.name).join("、")}`
-          : `上传素材附件 ${uploads.map((upload) => upload.name).join("、")}`,
+      const io = createEvidenceIo({
+        wsId,
+        updateDoc: (input) => updateDoc.mutateAsync(input),
       });
+      const result = await supplementMaterialBody(io, material, supplementText);
+      if (!result.ok) {
+        setSupplementError(result.error);
+        return;
+      }
+      setSupplementOpen(false);
+      setSupplementText("");
       refreshKnowledgeBase();
       await docQuery.refetch();
-      if (hasNewText) {
-        onExtractMaterial({
-          materialId: material.materialId,
-          searchableText: nextBody,
-          relatedRequirements: material.relatedRequirements,
-        });
-      }
     } catch (error) {
-      setUploadError(`${RESEARCH_COPY.materialUploadFailed}${errorText(error)}`);
+      setSupplementError(`${RESEARCH_COPY.evidence.supplementFailed}${errorText(error)}`);
     } finally {
-      setUploading(false);
+      setParseBusy(false);
     }
   };
 
   return (
-    <section aria-label={RESEARCH_COPY.materialDetailTitle} data-material-detail={material.materialId} data-surface="card" className="grid min-w-0 max-w-full grid-cols-1 gap-3 rounded-xl border border-surface-border bg-surface p-3 shadow-[var(--surface-shadow)]">
+    <section aria-label={RESEARCH_COPY.materialDetailTitle} data-material-detail={material.materialId} data-parse-status={meta.status} data-surface="card" className="grid min-w-0 max-w-full grid-cols-1 gap-3 rounded-xl border border-surface-border bg-surface p-3 shadow-[var(--surface-shadow)]">
       <div className="min-w-0">
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
           <h3 className="min-w-0 break-words font-heading text-title-sm font-semibold">
@@ -6798,6 +6893,19 @@ function MaterialDetail({
         <p className="mt-1 break-words text-caption text-muted-foreground">
           {RESEARCH_COPY.canvasVerify(displayName)}
         </p>
+        <dl className="mt-1 flex min-w-0 flex-wrap gap-x-3 gap-y-0.5 text-caption text-muted-foreground">
+          {material.materialType ? (
+            <div className="flex gap-1"><dt>{RESEARCH_COPY.evidence.sourceLabel}</dt><dd className="text-foreground">{material.materialType}</dd></div>
+          ) : null}
+          <div className="flex gap-1"><dt>{RESEARCH_COPY.evidence.collectedAtLabel}</dt><dd className="text-foreground">{material.collectedAt || "—"}</dd></div>
+          {material.speaker ? (
+            <div className="flex gap-1"><dt>{RESEARCH_COPY.evidence.speakerLabel}</dt><dd className="text-foreground">{material.speaker}</dd></div>
+          ) : null}
+          <div className="flex gap-1">
+            <dt>{RESEARCH_COPY.evidence.positionLabel}</dt>
+            <dd className="text-foreground" data-material-parse-status>{meta.status}</dd>
+          </div>
+        </dl>
         {renaming ? (
           <div className="mt-2 grid min-w-0 gap-1.5">
             <label htmlFor="research-material-name" className="text-caption font-medium text-muted-foreground">
@@ -6837,15 +6945,93 @@ function MaterialDetail({
           </div>
         ) : null}
       </div>
+
+      {meta.status === "解析失败" ? (
+        <section data-parse-failed className="grid min-w-0 grid-cols-1 gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-2">
+          <p className="min-w-0 break-words text-label text-destructive">
+            {RESEARCH_COPY.evidence.failedPrefix}{meta.error || RESEARCH_COPY.evidence.failNetwork}
+          </p>
+          {parseError ? <ErrorLine>{parseError}</ErrorLine> : null}
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            {meta.method !== "补录" ? (
+              <Button type="button" size="xs" disabled={!docId || parseBusy} onClick={() => void runRetry()}>
+                {parseBusy ? RESEARCH_COPY.evidence.retrying : RESEARCH_COPY.evidence.retryParse}
+              </Button>
+            ) : null}
+            {meta.method !== "补录" ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-supplement-open
+                disabled={!docId || parseBusy}
+                onClick={() => {
+                  setSupplementOpen((open) => !open);
+                  setSupplementError(null);
+                }}
+              >
+                {RESEARCH_COPY.evidence.supplementBody}
+              </Button>
+            ) : null}
+          </div>
+          {supplementOpen ? (
+            <div className="grid min-w-0 gap-1.5">
+              <textarea
+                aria-label={RESEARCH_COPY.evidence.supplementBody}
+                value={supplementText}
+                onChange={(event) => setSupplementText(event.target.value)}
+                placeholder={RESEARCH_COPY.evidence.supplementPlaceholder}
+                rows={5}
+                className={inputClass}
+              />
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button type="button" size="xs" disabled={parseBusy} onClick={() => void saveSupplement()}>
+                  {parseBusy ? RESEARCH_COPY.evidence.supplementSaving : RESEARCH_COPY.evidence.supplementSave}
+                </Button>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  disabled={parseBusy}
+                  onClick={() => {
+                    setSupplementOpen(false);
+                    setSupplementError(null);
+                  }}
+                >
+                  {RESEARCH_COPY.evidence.supplementCancel}
+                </Button>
+              </div>
+              {supplementError ? <ErrorLine>{supplementError}</ErrorLine> : null}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      {meta.status === "导入中" || meta.status === "解析中" ? (
+        <p role="status" data-parse-progress className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
+          <LoaderCircle className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          {meta.status === "导入中"
+            ? RESEARCH_COPY.evidence.importingProgress(meta.progress)
+            : RESEARCH_COPY.evidence.parsingProgress}
+        </p>
+      ) : null}
+
       <section className="grid min-w-0 grid-cols-1 gap-2">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
           <h4 className="text-label font-semibold">{RESEARCH_COPY.materialBodyTitle}</h4>
           <div className="flex flex-wrap items-center gap-2">
+            {parseReady ? (
+              <span data-readonly-notice className="text-caption text-muted-foreground">
+                {RESEARCH_COPY.evidence.readonlyNotice(paragraphs.length)}
+              </span>
+            ) : null}
             <Button
               type="button"
               size="xs"
               variant="outline"
+              data-material-extract
               disabled={!canExtract || extracting}
+              title={!parseReady ? RESEARCH_COPY.evidence.notReadyToExtract : undefined}
               onClick={() =>
                 onExtractMaterial({
                   materialId: material.materialId,
@@ -6868,25 +7054,13 @@ function MaterialDetail({
                 {RESEARCH_COPY.materialCancelExtract}
               </Button>
             ) : null}
-            {!editing ? (
-              <Button type="button" size="xs" variant={material.searchableText.trim() ? "outline" : "default"} disabled={!docId} onClick={() => { setBodyText(material.searchableText); setSaveError(null); setEditing(true); }}>
-                {RESEARCH_COPY.materialEditBody}
-              </Button>
-            ) : null}
           </div>
         </div>
-        {editing ? (
-          <div className="grid gap-2">
-            <textarea aria-label={RESEARCH_COPY.materialSearchableLabel} value={bodyText} onChange={(event) => setBodyText(event.target.value)} rows={5} className={inputClass} />
-            <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" size="sm" disabled={saving} onClick={() => void saveBody()}>{saving ? RESEARCH_COPY.materialSaving : RESEARCH_COPY.materialSaveBody}</Button>
-              <Button type="button" size="sm" variant="outline" disabled={saving} onClick={() => { setEditing(false); setSaveError(null); }}>{RESEARCH_COPY.materialCancelEdit}</Button>
-              {saveError ? <ErrorLine>{saveError}</ErrorLine> : null}
-            </div>
-          </div>
-        ) : (
-          <p className="min-w-0 break-words whitespace-pre-wrap rounded-lg border bg-background px-3 py-2 text-label">{material.searchableText || RESEARCH_COPY.materialBodyEmpty}</p>
-        )}
+        <MaterialParagraphs
+          materialId={material.materialId}
+          paragraphs={paragraphs}
+          highlightAnchor={highlightAnchor}
+        />
         <p className="min-w-0 break-words text-caption text-muted-foreground">{RESEARCH_COPY.materialDraftHint}</p>
         {extracting ? (
           <p
@@ -6905,39 +7079,9 @@ function MaterialDetail({
           </p>
         ) : null}
       </section>
-      <section
-        aria-label={RESEARCH_COPY.materialAttachmentsTitle}
-        className={cn(
-          "grid min-w-0 grid-cols-1 gap-2 rounded-lg transition-colors duration-150 motion-reduce:transition-none",
-          dragActive && "bg-primary/5 ring-1 ring-primary/40",
-        )}
-        onDragOver={(event) => {
-          if (!docId || uploading || !event.dataTransfer?.types?.includes("Files")) return;
-          event.preventDefault();
-          setDragActive(true);
-        }}
-        onDragLeave={(event) => {
-          if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-          setDragActive(false);
-        }}
-        onDrop={(event) => {
-          event.preventDefault();
-          setDragActive(false);
-          if (!docId || uploading) return;
-          void uploadFiles(Array.from(event.dataTransfer?.files ?? []));
-        }}
-      >
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <h4 className="min-w-0 break-words text-label font-semibold">{RESEARCH_COPY.materialAttachmentsTitle}</h4>
-          <AttachmentPicker
-            label={uploading ? RESEARCH_COPY.materialUploading : RESEARCH_COPY.attachFiles}
-            inputLabel={RESEARCH_COPY.materialUpload}
-            onFiles={(selectedFiles) => void uploadFiles(selectedFiles)}
-            disabled={!docId || uploading}
-            busy={uploading}
-          />
-        </div>
-        {uploadError ? <ErrorLine>{uploadError}</ErrorLine> : null}
+
+      <section aria-label={RESEARCH_COPY.materialAttachmentsTitle} className="grid min-w-0 grid-cols-1 gap-2">
+        <h4 className="min-w-0 break-words text-label font-semibold">{RESEARCH_COPY.materialAttachmentsTitle}</h4>
         {!docId ? (
           <p className="text-caption text-muted-foreground">{RESEARCH_COPY.materialDocMissing}</p>
         ) : docQuery.isLoading ? (

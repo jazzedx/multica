@@ -6,6 +6,8 @@ import { buildResearchOverview, formatResearchUpdatedAt, researchProjectDocIds }
 
 interface FixtureOptions {
   materials?: number;
+  /** Per-material evidence-layer fields, index-aligned with the materials. */
+  materialParse?: readonly { parse_status?: string; parse_error?: string }[];
   entries?: readonly { id: string; status: string; category: string }[];
   stageDocs?: readonly { docId: string; category: string; project?: string }[];
 }
@@ -50,6 +52,7 @@ function catalogFixture(options: FixtureOptions = {}) {
       status: "已处理",
       searchable_text: "客户希望支持导出。",
       issues: [],
+      ...(options.materialParse?.[index] ?? {}),
     })),
     knowledge: CATEGORY_META.map(([key, title, prefix, docId]) => ({
       key,
@@ -238,6 +241,48 @@ describe("buildResearchOverview", () => {
     expect(model.lastUpdatedAt).toBeNull();
     expect(researchProjectDocIds(catalog)).toContain("doc-mat-1");
     expect(researchProjectDocIds(catalog)).not.toContain("unrelated-doc");
+  });
+
+  it("counts only parsed materials as ready and keeps parsing and failed apart", () => {
+    const catalog = catalogFixture({
+      materials: 4,
+      materialParse: [
+        { parse_status: "已解析" },
+        { parse_status: "解析失败", parse_error: "图片 / 音频等暂不支持自动识别，请补录正文" },
+        { parse_status: "解析中" },
+        { parse_status: "导入中" },
+      ],
+    });
+    const model = buildResearchOverview({ catalog, candidates: [] });
+    expect(model.materialCount).toBe(4);
+    expect(model.readyMaterialCount).toBe(1);
+    expect(model.parsingMaterialCount).toBe(2);
+    expect(model.failedMaterials).toEqual([
+      {
+        id: "MAT-002",
+        name: "访谈",
+        parseError: "图片 / 音频等暂不支持自动识别，请补录正文",
+      },
+    ]);
+  });
+
+  it("treats legacy materials without a parse status as ready", () => {
+    const catalog = catalogFixture({ materials: 2 });
+    const model = buildResearchOverview({ catalog, candidates: [] });
+    expect(model.readyMaterialCount).toBe(2);
+    expect(model.parsingMaterialCount).toBe(0);
+    expect(model.failedMaterials).toEqual([]);
+  });
+
+  it("is not empty when the only materials failed to parse", () => {
+    const catalog = catalogFixture({
+      materials: 1,
+      materialParse: [{ parse_status: "解析失败", parse_error: "读取失败，可重试" }],
+    });
+    const model = buildResearchOverview({ catalog, candidates: [] });
+    expect(model.empty).toBe(false);
+    expect(model.readyMaterialCount).toBe(0);
+    expect(model.failedMaterials).toHaveLength(1);
   });
 
   it("handles a missing catalog without throwing", () => {

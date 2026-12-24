@@ -303,3 +303,56 @@ func containsString(values []string, want string) bool {
 	}
 	return false
 }
+
+func TestParseMaterialDocEvidenceFields(t *testing.T) {
+	content := strings.Join([]string{
+		"- 素材类型：访谈纪要",
+		"- 来源：客户现场",
+		"- 采集时间：2026-12-20",
+		"- 关联需求：无",
+		"- 处理状态：待处理",
+		"- 解析状态：已解析",
+		"- 解析进度：100",
+		"- 解析方式：自动",
+		"- 解析更新于：2026-12-20T10:00:00Z",
+		"- 主题：库存、盘点，库存",
+		"- 发言人：张明",
+		"- 原文来源：导入",
+		"",
+		"## 可检索文本",
+		"",
+		"张明：库存盘点每月一次。",
+	}, "\n")
+	parsed := ParseMaterialDoc("MAT-001 客户访谈", content)
+	if len(parsed.Issues) != 0 {
+		t.Fatalf("evidence fields must parse cleanly: %v", parsed.Issues)
+	}
+	if parsed.ParseStatus != "已解析" || parsed.ParseProgress != 100 || parsed.ParseMethod != "自动" {
+		t.Fatalf("parse fields not read: %+v", parsed)
+	}
+	if parsed.ParseUpdatedAt != "2026-12-20T10:00:00Z" || parsed.Speaker != "张明" || parsed.OriginalSource != "导入" {
+		t.Fatalf("parse metadata not read: %+v", parsed)
+	}
+	if len(parsed.Topics) != 2 || parsed.Topics[0] != "库存" || parsed.Topics[1] != "盘点" {
+		t.Fatalf("topics not split/deduped: %v", parsed.Topics)
+	}
+
+	failed := content + "\n- 解析错误：无法读取文本层\n"
+	parsedFailed := ParseMaterialDoc("MAT-002 扫描件", strings.Replace(failed, "MAT-001", "MAT-002", 1))
+	if parsedFailed.ParseError != "无法读取文本层" {
+		t.Fatalf("parse error not read: %q", parsedFailed.ParseError)
+	}
+
+	// Legacy documents without the new keys stay clean.
+	legacy := "- 素材类型：访谈纪要\n- 来源：客户现场\n- 采集时间：2026-12-20\n- 关联需求：无\n- 处理状态：待处理\n\n## 可检索文本\n\n正文\n"
+	parsedLegacy := ParseMaterialDoc("MAT-003 旧材料", legacy)
+	if len(parsedLegacy.Issues) != 0 || parsedLegacy.ParseStatus != "" || parsedLegacy.ParseProgress != 0 {
+		t.Fatalf("legacy doc must default cleanly: %+v", parsedLegacy)
+	}
+
+	badProgress := strings.Replace(content, "解析进度：100", "解析进度：abc", 1)
+	parsedBad := ParseMaterialDoc("MAT-001 客户访谈", badProgress)
+	if parsedBad.ParseProgress != 0 || len(parsedBad.Issues) != 1 || !strings.Contains(parsedBad.Issues[0], "解析进度") {
+		t.Fatalf("bad progress must be reported without failing doc: %+v", parsedBad)
+	}
+}

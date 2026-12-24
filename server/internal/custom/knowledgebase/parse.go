@@ -33,6 +33,8 @@ var nonRequirementPrefixes = map[string]bool{
 var materialHeaderFields = map[string]bool{
 	"素材类型": true, "来源": true, "来源/提供人": true,
 	"采集时间": true, "关联需求": true, "处理状态": true,
+	"解析状态": true, "解析进度": true, "解析错误": true, "解析方式": true,
+	"解析更新于": true, "主题": true, "发言人": true, "原文来源": true,
 }
 
 // DocRef is one workspace doc mentioned by a stable id or mention link.
@@ -65,6 +67,14 @@ type MaterialDoc struct {
 	Extracted           bool                 `json:"extracted"`
 	ExtractedEntryIDs   []string             `json:"extracted_entry_ids,omitempty"`
 	Issues              []string             `json:"issues,omitempty"`
+	ParseStatus         string               `json:"parse_status,omitempty"`
+	ParseProgress       int                  `json:"parse_progress,omitempty"`
+	ParseError          string               `json:"parse_error,omitempty"`
+	ParseMethod         string               `json:"parse_method,omitempty"`
+	ParseUpdatedAt      string               `json:"parse_updated_at,omitempty"`
+	Topics              []string             `json:"topics,omitempty"`
+	Speaker             string               `json:"speaker,omitempty"`
+	OriginalSource      string               `json:"original_source,omitempty"`
 }
 
 // KnowledgeEntry is one `### <ID> <标题>` item inside a `02 业务知识` doc.
@@ -180,6 +190,34 @@ func ParseMaterialDoc(docTitle, content string) MaterialDoc {
 		doc.Issues = append(doc.Issues, "缺少字段：处理状态")
 	}
 
+	if raw, ok := valueOrAlias("解析状态"); ok {
+		doc.ParseStatus = raw
+	}
+	if raw, ok := valueOrAlias("解析进度"); ok {
+		if n, err := strconv.Atoi(strings.TrimSuffix(raw, "%")); err == nil && n >= 0 && n <= 100 {
+			doc.ParseProgress = n
+		} else {
+			doc.Issues = append(doc.Issues, "解析进度需为 0-100 的整数")
+		}
+	}
+	if raw, ok := valueOrAlias("解析错误"); ok {
+		doc.ParseError = raw
+	}
+	if raw, ok := valueOrAlias("解析方式"); ok {
+		doc.ParseMethod = raw
+	}
+	if raw, ok := valueOrAlias("解析更新于"); ok {
+		doc.ParseUpdatedAt = raw
+	}
+	if raw, ok := valueOrAlias("主题"); ok {
+		doc.Topics = splitMaterialTopics(raw)
+	}
+	if raw, ok := valueOrAlias("发言人"); ok {
+		doc.Speaker = raw
+	}
+	if raw, ok := valueOrAlias("原文来源"); ok {
+		doc.OriginalSource = raw
+	}
 	doc.SourceDocIDs = uniqueStrings(extractDocMentionIDs(doc.Source))
 	doc.SearchableText = searchableText(content)
 	doc.Attachments = extractMaterialAttachments(content)
@@ -190,6 +228,29 @@ func ParseMaterialDoc(docTitle, content string) MaterialDoc {
 		doc.Issues = append(doc.Issues, "正文超过 65,536 字符，请按主题拆篇")
 	}
 	return doc
+}
+
+const maxMaterialTopics = 12
+
+// splitMaterialTopics splits the `主题` front-matter value on Chinese/ASCII
+// commas and ideographic commas, dropping blanks, deduping and capping at 12.
+func splitMaterialTopics(raw string) []string {
+	topics := []string{}
+	seen := map[string]bool{}
+	for _, part := range strings.FieldsFunc(raw, func(r rune) bool {
+		return r == '、' || r == ',' || r == '，'
+	}) {
+		value := strings.TrimSpace(part)
+		if value == "" || seen[value] {
+			continue
+		}
+		seen[value] = true
+		topics = append(topics, value)
+		if len(topics) >= maxMaterialTopics {
+			break
+		}
+	}
+	return topics
 }
 
 // ParseKnowledgeDoc parses one business-knowledge document for its category.
