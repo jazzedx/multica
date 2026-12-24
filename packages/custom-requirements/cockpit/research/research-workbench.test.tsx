@@ -507,6 +507,13 @@ function renderWorkbench(overrides: Partial<React.ComponentProps<typeof Research
   return { ...view, props, onSelectRequirement, onChanged, onOpenWorkbench };
 }
 
+async function openZoneFromRail(zone: string) {
+  fireEvent.click(document.querySelector(`[data-zone="${zone}"]`) as HTMLElement);
+  await waitFor(() =>
+    expect(document.querySelector("[data-research-layout]")?.getAttribute("data-zone")).toBe(zone),
+  );
+}
+
 async function waitForCatalog() {
   // The zone rail renders for every zone inside the catalog gate; the nav tree
   // only shows on the evidence/knowledge zones.
@@ -1694,6 +1701,7 @@ describe("ResearchWorkbench delivery panel readability", () => {
     mocks.catalog = empty;
     renderWorkbench();
     await waitForCatalog();
+    await openZoneFromRail("materials");
 
     const center = screen.getByRole("region", { name: RESEARCH_COPY.overviewTitle });
     fireEvent.click(within(center).getByRole("button", { name: RESEARCH_COPY.coldStartUploadTitle }));
@@ -1931,6 +1939,7 @@ describe("ResearchWorkbench review fixes", () => {
     mocks.catalog = empty;
     renderWorkbench();
     await waitForCatalog();
+    await openZoneFromRail("materials");
     await waitFor(() =>
       expect((document.querySelector('[data-domain="rule"]') as HTMLElement).textContent).toContain(
         RESEARCH_COPY.navEntryCount(0),
@@ -1961,6 +1970,7 @@ describe("ResearchWorkbench review fixes", () => {
     mocks.catalog = empty;
     renderWorkbench();
     await waitForCatalog();
+    await openZoneFromRail("materials");
 
     const center = screen.getByRole("region", { name: RESEARCH_COPY.overviewTitle });
     const uploadEntry = within(center).getByRole("button", { name: RESEARCH_COPY.coldStartUploadTitle });
@@ -2150,6 +2160,7 @@ describe("ResearchWorkbench empty-state deliver convergence", () => {
     mocks.catalog = empty;
     renderWorkbench();
     await waitForCatalog();
+    await openZoneFromRail("materials");
 
     const coldStart = document.querySelector("[data-coldstart]") as HTMLElement;
     const deliverButtons = within(coldStart).getAllByRole("button", { name: /投递素材|投递第一份素材/ });
@@ -6295,5 +6306,93 @@ describe("ResearchWorkbench six research zones", () => {
     expect(document.querySelector('[data-overview-stat="requirements"]')?.textContent).toContain("1");
     expect(document.querySelector("[data-overview-coverage-bar]")).toBeTruthy();
     expect(document.querySelector('[data-flow-step="materials"]')?.textContent).toContain("1");
+  });
+
+  it("shows the knowledge zone empty state with an add-material action when there are no knowledge entries", async () => {
+    mocks.search = "project=p1&zone=knowledge&filter=all";
+    mocks.catalog = catalogFixture({
+      knowledge: catalogFixture().knowledge.map((category: Record<string, unknown>) => ({
+        ...category,
+        entries: [],
+      })),
+    });
+    renderWorkbench();
+    await waitForCatalog();
+
+    // Evidence exists, so the cold-start card must not replace the knowledge empty state.
+    expect(document.querySelector("[data-coldstart]")).toBeNull();
+    const empty = document.querySelector('[data-zone-empty="knowledge"]') as HTMLElement | null;
+    expect(empty).toBeTruthy();
+    expect(empty!.textContent).toContain(RESEARCH_COPY.zoneEmpty.knowledge.title);
+    fireEvent.click(
+      within(empty!).getByRole("button", { name: RESEARCH_COPY.zoneEmpty.knowledge.addMaterial }),
+    );
+    expect(await screen.findByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
+  });
+
+  it("does not show the materials cold-start card inside the knowledge zone when the project has no materials", async () => {
+    mocks.search = "project=p1&zone=knowledge&filter=all";
+    mocks.catalog = catalogFixture({ materials: [], knowledge: [] });
+    renderWorkbench({ candidates: [], selected: null });
+    await waitForCatalog();
+
+    expect(document.querySelector("[data-coldstart]")).toBeNull();
+    expect(document.querySelector('[data-zone-empty="knowledge"]')).toBeTruthy();
+    expect(document.body.textContent).not.toContain(RESEARCH_COPY.emptyDropTitle);
+  });
+
+  it("keeps the materials cold-start card in the materials zone", async () => {
+    mocks.search = "project=p1&zone=materials";
+    mocks.catalog = catalogFixture({ materials: [], knowledge: [] });
+    renderWorkbench({ candidates: [], selected: null });
+    await waitForCatalog();
+
+    expect(document.querySelector("[data-coldstart]")).toBeTruthy();
+    expect(document.querySelector('[data-zone-empty="knowledge"]')).toBeNull();
+  });
+
+  it("shows the requirements zone empty state with actions and keeps the new-epic entry", async () => {
+    mocks.search = "project=p1&zone=requirements";
+    renderWorkbench({ candidates: [], selected: null });
+    await waitForCatalog();
+
+    const zone = document.querySelector("[data-output-zone]") as HTMLElement;
+    expect(zone).toBeTruthy();
+    expect(within(zone).getByRole("button", { name: RESEARCH_COPY.newCandidate })).toBeTruthy();
+    const empty = zone.querySelector('[data-zone-empty="requirements"]') as HTMLElement;
+    expect(empty).toBeTruthy();
+    expect(empty.textContent).toContain(RESEARCH_COPY.zoneEmpty.requirements.title);
+
+    fireEvent.click(
+      within(empty).getByRole("button", { name: RESEARCH_COPY.zoneEmpty.requirements.addMaterial }),
+    );
+    expect(await screen.findByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.deliverClose }));
+
+    fireEvent.click(
+      within(document.querySelector('[data-zone-empty="requirements"]') as HTMLElement).getByRole(
+        "button",
+        { name: RESEARCH_COPY.zoneEmpty.requirements.goKnowledge },
+      ),
+    );
+    await waitFor(() => expect(document.querySelector('nav[aria-label="调研工作台区域"]')).toBeTruthy());
+    expect(document.querySelector("[data-research-layout]")?.getAttribute("data-zone")).toBe("knowledge");
+  });
+
+  it("keeps the knowledge zone empty state action to add a knowledge entry when a category is selected", async () => {
+    mocks.search = "project=p1&zone=knowledge&filter=all";
+    mocks.catalog = catalogFixture({
+      knowledge: catalogFixture().knowledge.map((category: Record<string, unknown>) => ({
+        ...category,
+        entries: [],
+      })),
+    });
+    renderWorkbench();
+    await waitForCatalog();
+
+    fireEvent.click(document.querySelector('[data-domain="rule"]') as HTMLElement);
+    const empty = document.querySelector('[data-zone-empty="knowledge"]') as HTMLElement;
+    expect(empty).toBeTruthy();
+    expect(within(empty).getByRole("button", { name: RESEARCH_COPY.addEntry })).toBeTruthy();
   });
 });

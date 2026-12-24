@@ -41,6 +41,19 @@ export const RESEARCH_COPY = {
     pending: "调研提纲覆盖度与追问清单将在后续任务接入。",
     backToOverview: "回到概览",
   },
+  zoneEmpty: {
+    knowledge: {
+      title: "还没有知识条目",
+      hint: "知识页由资料的抽取结果整理而来，也可以手工新增。先添加一份资料，AI 会抽取候选知识进入知识区。",
+      addMaterial: "添加材料",
+    },
+    requirements: {
+      title: "还没有需求条目",
+      hint: "需求条目从知识区提炼而来，也可以直接新建 Epic 需求。先去看知识，或添加资料让 AI 抽取知识。",
+      goKnowledge: "去看知识",
+      addMaterial: "添加材料",
+    },
+  },
   loadingKnowledgeBase: "正在加载项目知识库…",
   loadKnowledgeBaseFailed: "项目知识库加载失败",
   ensureKnowledgeBaseFailed: "项目知识库初始化失败",

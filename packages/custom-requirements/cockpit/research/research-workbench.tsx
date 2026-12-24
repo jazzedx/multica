@@ -1706,6 +1706,8 @@ export function ResearchWorkbench({
                 onChanged={onChanged}
                 onOpenWorkbench={onOpenWorkbench}
                 onGoDocsAnalysis={goDocsAnalysis}
+                onGoKnowledge={() => selectZone("knowledge")}
+                onAddMaterial={(trigger) => openDeliver("text", trigger)}
               />
             </div>
           ) : (
@@ -1764,6 +1766,7 @@ export function ResearchWorkbench({
               onFocusDrop={openDeliver}
               onOpenImport={() => setImportOpen(true)}
               topActions={topActions(Boolean(catalog && catalog.materials.length > 0))}
+              emptyZone={zone === "knowledge" ? "knowledge" : "materials"}
             />
           )}
 
@@ -2275,6 +2278,7 @@ function StructuredCanvas({
   onFocusDrop,
   onOpenImport,
   topActions,
+  emptyZone,
 }: {
   wsId: string;
   catalog: ProjectKnowledgeBase;
@@ -2314,7 +2318,13 @@ function StructuredCanvas({
   onFocusDrop: (mode?: DeliverMode, trigger?: HTMLElement | null) => void;
   onOpenImport: () => void;
   topActions: React.ReactNode;
+  /** Which zone owns the empty canvas: evidence keeps its cold-start card. */
+  emptyZone: "materials" | "knowledge";
 }) {
+  const knowledgeTotal = catalog.knowledge.reduce(
+    (total, category) => total + category.entries.length,
+    0,
+  );
   const domainTitle = focusMaterial
     ? RESEARCH_COPY.canvasVerify(focusMaterial.name || focusMaterial.materialId)
     : activeDomain === "all"
@@ -2438,13 +2448,46 @@ function StructuredCanvas({
       ) : null}
 
       {groups.length === 0 && !(view === "cards" && focusMaterial) ? (
-        <div className="grid min-h-40 place-items-center rounded-xl border border-dashed p-6 text-center text-caption text-muted-foreground">
+        <div
+          data-zone-canvas-empty={emptyZone}
+          className="grid min-h-40 place-items-center rounded-xl border border-dashed p-6 text-center text-caption text-muted-foreground"
+        >
           {trimmedQuery ? (
             <div className="grid max-w-sm justify-items-center gap-2">
               <p>{RESEARCH_COPY.searchEmpty(trimmedQuery)}</p>
               <Button type="button" size="xs" variant="outline" onClick={onClearQuery}>
                 {RESEARCH_COPY.resetSearch}
               </Button>
+            </div>
+          ) : emptyZone === "knowledge" && knowledgeTotal === 0 ? (
+            <div data-zone-empty="knowledge" className="grid max-w-md justify-items-center gap-2">
+              <p className="text-title-sm font-semibold text-foreground">
+                {RESEARCH_COPY.zoneEmpty.knowledge.title}
+              </p>
+              <p className="text-caption text-muted-foreground">
+                {RESEARCH_COPY.zoneEmpty.knowledge.hint}
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  data-zone-empty-add-material
+                  onClick={(event) => onFocusDrop("text", event.currentTarget)}
+                >
+                  {RESEARCH_COPY.zoneEmpty.knowledge.addMaterial}
+                </Button>
+                {activeDomainMeta ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => onStartCreate(activeDomainMeta)}
+                  >
+                    <Plus aria-hidden="true" />
+                    {RESEARCH_COPY.addEntry}
+                  </Button>
+                ) : null}
+              </div>
             </div>
           ) : filter !== "all" ? (
             <div className="grid max-w-sm justify-items-center gap-2">
@@ -2461,7 +2504,7 @@ function StructuredCanvas({
             </div>
           ) : focusMaterial ? (
             <p>{RESEARCH_COPY.materialLinkedKnowledgeEmpty}</p>
-          ) : catalog.materials.length === 0 ? (
+          ) : emptyZone === "materials" && catalog.materials.length === 0 ? (
             <div data-coldstart className="grid w-full max-w-2xl gap-4 rounded-xl border border-dashed border-surface-border bg-background p-5 text-left">
               <div className="grid justify-items-center gap-2 text-center">
                 <p className="font-medium text-foreground">{RESEARCH_COPY.emptyDropTitle}</p>
@@ -7134,6 +7177,8 @@ function OutputZone({
   onChanged,
   onOpenWorkbench,
   onGoDocsAnalysis,
+  onGoKnowledge,
+  onAddMaterial,
   topActions,
 }: {
   topActions: React.ReactNode;
@@ -7151,6 +7196,8 @@ function OutputZone({
   onChanged: () => void;
   onOpenWorkbench: (href: string | undefined) => void;
   onGoDocsAnalysis: (requirementId?: string | null) => void;
+  onGoKnowledge: () => void;
+  onAddMaterial: (trigger?: HTMLElement | null) => void;
 }) {
   const createIssue = useCreateIssue();
   const labels = useQuery(labelListOptions(wsId));
@@ -7349,10 +7396,31 @@ function OutputZone({
       <div className="flex min-h-0 min-w-0 flex-col gap-3 @4xl:flex-row">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
           {candidates.length === 0 ? (
-            <div className="grid min-h-40 place-items-center rounded-xl border border-dashed p-6 text-center">
-              <div>
-                <p className="font-medium text-foreground">{RESEARCH_COPY.outputEmptyTitle}</p>
-                <p className="mt-1 text-caption text-muted-foreground">{RESEARCH_COPY.outputEmptyHint}</p>
+            <div
+              data-zone-empty="requirements"
+              className="grid min-h-40 place-items-center rounded-xl border border-dashed p-6 text-center"
+            >
+              <div className="grid max-w-md justify-items-center gap-2">
+                <p className="text-title-sm font-semibold text-foreground">
+                  {RESEARCH_COPY.zoneEmpty.requirements.title}
+                </p>
+                <p className="text-caption text-muted-foreground">
+                  {RESEARCH_COPY.zoneEmpty.requirements.hint}
+                </p>
+                <p className="text-caption text-muted-foreground">{RESEARCH_COPY.outputEmptyHint}</p>
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                  <Button type="button" size="sm" variant="outline" onClick={onGoKnowledge}>
+                    {RESEARCH_COPY.zoneEmpty.requirements.goKnowledge}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={(event) => onAddMaterial(event.currentTarget)}
+                  >
+                    {RESEARCH_COPY.zoneEmpty.requirements.addMaterial}
+                  </Button>
+                </div>
               </div>
             </div>
           ) : (
