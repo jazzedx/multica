@@ -66,7 +66,12 @@
       "tasks": "任务完成",
       "models": "模型使用",
       "code": "代码量"
-    }
+    },
+    "sort_column": "按 {{column}} 排序",
+    "filter_column": "筛选 {{column}}",
+    "filter_placeholder": "筛选…",
+    "clear_filters": "清除筛选",
+    "filtered_empty": "没有符合筛选条件的工作区。"
   },
   "no_rate": "—",
   "agents": {
@@ -179,13 +184,6 @@
       "deletions": "删除行数"
     }
   },
-  "sidebar_section": "模块",
-  "modules": {
-    "dashboard": "仪表盘",
-    "projects": "项目管理",
-    "models": "模型用量与成本",
-    "code": "代码活动"
-  },
   "companies": {
     "hustcad": "天喻软件",
     "poissonsoft": "泊松软件",
@@ -194,17 +192,10 @@
   "company_workspaces": "{{count}} 个工作区",
   "projects_module": {
     "members": "成员",
-    "total_members": "成员总数",
     "active_members": "活跃",
-    "tasks": "任务完成",
-    "created": "新建",
-    "completed": "周期内完成",
-    "completion_rate": "完成率",
-    "agents": "智能体使用",
     "agent_count": "智能体",
     "runs": "运行",
     "success_rate": "成功率",
-    "projects": "项目进展",
     "project_count": "项目",
     "project_active": "进行中",
     "project_completed": "已完成",
@@ -215,16 +206,27 @@
     "providers": "服务商数",
     "tokens": "Token 消耗",
     "cost": "费用估算",
-    "by_workspace": "按工作区",
-    "by_member": "按成员",
     "used_models": "使用模型",
     "member": "成员",
     "unattributed": "未归属",
     "nameless": "未命名成员",
     "empty": "本周期内没有模型用量。"
   },
-  "code_module": {
-    "additions_share": "新增代码量对比"
+  "sidebar_home_label": "首页",
+  "sidebar_home": "仪表盘",
+  "sidebar_workspace_select": "切换工作区",
+  "breadcrumb": "面包屑导航",
+  "workspace_detail": {
+    "period": "近 {{days}} 天 · {{timezone}}",
+    "overview": "项目总览",
+    "overview_hint": "项目进展、成员与智能体使用概况。",
+    "trend": "任务趋势统计",
+    "trend_hint": "每日新建与完成的任务数。",
+    "usage": "费用与用量",
+    "usage_hint": "该工作区各模型的 Token 消耗与费用估算。",
+    "members": "成员明细",
+    "members_hint": "按成员归属的模型 Token 消耗与费用估算。",
+    "code_lines": "代码增减"
   },
   "sections": {
     "cards": "卡片数据区",

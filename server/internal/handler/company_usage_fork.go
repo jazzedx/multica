@@ -74,6 +74,10 @@ type CompanyWorkspaceTasks struct {
 	Done      *int64 `json:"done"`
 	Closed    *int64 `json:"closed"`
 	Completed *int64 `json:"completed"`
+	// Daily is the workspace's task creation and completion trend; its date
+	// axis matches the company-wide Tasks.Daily. A failed read leaves the field
+	// nil, never zero.
+	Daily []CompanyTaskDay `json:"daily"`
 }
 
 // CompanyWorkspaceCode is one workspace's connected repositories and the
@@ -933,11 +937,27 @@ func foldCompanyStats(
 			}
 		}
 	}
+	// ensureTaskDays gives a workspace its day axis on first use, so the
+	// outcome and completion reads can each fill their own field even when the
+	// other failed.
+	ensureTaskDays := func(t *CompanyWorkspaceTasks) {
+		if t.Daily != nil {
+			return
+		}
+		t.Daily = make([]CompanyTaskDay, len(resp.Tasks.Daily))
+		for i := range resp.Tasks.Daily {
+			t.Daily[i].Date = resp.Tasks.Daily[i].Date
+		}
+	}
 	if stats.issueOutcomes.err == nil {
 		resp.Tasks.Created, resp.Tasks.Done, resp.Tasks.Closed = new(int64), new(int64), new(int64)
 		for i := range resp.Workspaces {
 			t := &resp.Workspaces[i].Tasks
 			t.Created, t.Done, t.Closed = new(int64), new(int64), new(int64)
+			ensureTaskDays(t)
+			for j := range t.Daily {
+				t.Daily[j].Created = new(int64)
+			}
 		}
 		for i := range resp.Tasks.Daily {
 			resp.Tasks.Daily[i].Created = new(int64)
@@ -959,12 +979,20 @@ func foldCompanyStats(
 			*t.Done += row.done
 			*t.Closed += row.closed
 			*resp.Tasks.Daily[di].Created += row.created
+			*t.Daily[di].Created += row.created
 		}
 	}
 	if stats.issueCompletions.err == nil {
 		resp.Tasks.Completed = new(int64)
 		for i := range resp.Workspaces {
-			resp.Workspaces[i].Tasks.Completed = new(int64)
+			t := &resp.Workspaces[i].Tasks
+			t.Completed = new(int64)
+			ensureTaskDays(t)
+			for j := range t.Daily {
+				if t.Daily[j].Completed == nil {
+					t.Daily[j].Completed = new(int64)
+				}
+			}
 		}
 		for i := range resp.Tasks.Daily {
 			resp.Tasks.Daily[i].Completed = new(int64)
@@ -981,6 +1009,7 @@ func foldCompanyStats(
 			*resp.Tasks.Completed += row.completed
 			*resp.Workspaces[wi].Tasks.Completed += row.completed
 			*resp.Tasks.Daily[di].Completed += row.completed
+			*resp.Workspaces[wi].Tasks.Daily[di].Completed += row.completed
 		}
 	}
 	if stats.models.err == nil {

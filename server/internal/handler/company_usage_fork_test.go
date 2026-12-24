@@ -416,6 +416,13 @@ func TestCompanyMemberActivity_FoldsStats(t *testing.T) {
 	wantCount(t, "tasks daily created", resp.Tasks.Daily[1].Created, 6)
 	wantCount(t, "tasks daily completed", resp.Tasks.Daily[0].Completed, 2)
 	wantCount(t, "wsB tasks completed", resp.Workspaces[1].Tasks.Completed, 3)
+	if len(resp.Workspaces[0].Tasks.Daily) != 2 || resp.Workspaces[0].Tasks.Daily[1].Date != "2026-03-18" {
+		t.Fatalf("wsA task daily = %+v", resp.Workspaces[0].Tasks.Daily)
+	}
+	wantCount(t, "wsA daily created", resp.Workspaces[0].Tasks.Daily[1].Created, 6)
+	wantCount(t, "wsA daily completed", resp.Workspaces[0].Tasks.Daily[0].Completed, 2)
+	wantCount(t, "wsB daily created", resp.Workspaces[1].Tasks.Daily[0].Created, 2)
+	wantCount(t, "wsB daily completed", resp.Workspaces[1].Tasks.Daily[1].Completed, 3)
 
 	if len(resp.Models) != 1 {
 		t.Fatalf("models = %+v, want 1 row", resp.Models)
@@ -492,7 +499,7 @@ func TestCompanyMemberActivity_FailedStatsAreUnavailable(t *testing.T) {
 	}
 	row := resp.Workspaces[0]
 	if row.Agents.Total != nil || row.Agents.Runs != nil || row.Tasks.Created != nil ||
-		row.Tasks.Completed != nil || row.Models != nil || row.MemberModels != nil ||
+		row.Tasks.Completed != nil || row.Tasks.Daily != nil || row.Models != nil || row.MemberModels != nil ||
 		row.Projects.Total != nil || row.Projects.Issues != nil ||
 		row.Code.Repositories != nil || row.Code.Additions != nil {
 		t.Error("failed stats must be nil on workspace rows too")

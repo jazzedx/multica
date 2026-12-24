@@ -48,9 +48,17 @@ const WorkspaceAgentsSchema = z
   .catch(EMPTY_AGENTS);
 
 const WorkspaceTasksSchema = z
-  .object({ created: count, done: count, closed: count, completed: count })
+  .object({
+    created: count,
+    done: count,
+    closed: count,
+    completed: count,
+    daily: z
+      .array(z.object({ date: z.string(), created: count, completed: count }).loose())
+      .catch([]),
+  })
   .loose()
-  .catch(EMPTY_TASKS);
+  .catch({ ...EMPTY_TASKS, daily: [] });
 
 const WorkspaceCodeSchema = z
   .object({ repositories: count, commits: count, additions: count, deletions: count })

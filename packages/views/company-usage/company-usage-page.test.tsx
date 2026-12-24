@@ -64,7 +64,13 @@ const report = {
       chats_started: 3, messages_sent: 900, issues_created: 1, comments: 5,
       last_active_on: "2026-03-18", viewer_role: "owner", owner_email: "owner@poissonsoft.com",
       agents: { total: 10, runs: 70, runs_succeeded: 60, runs_failed: 5, runs_cancelled: 5 },
-      tasks: { created: 14, done: 10, closed: 1, completed: 12 },
+      tasks: {
+        created: 14, done: 10, closed: 1, completed: 12,
+        daily: [
+          { date: "2026-03-17", created: 5, completed: 2 },
+          { date: "2026-03-18", created: 9, completed: 10 },
+        ],
+      },
       models: [claudeModel],
       member_models: [
         { ...claudeModel, user_id: "u1", user_name: "Alice" },
@@ -78,7 +84,13 @@ const report = {
       chats_started: 1, messages_sent: 304, issues_created: 1, comments: 2,
       last_active_on: "2026-03-17", viewer_role: null, owner_email: "owner@hustcad.com",
       agents: { total: 2, runs: 30, runs_succeeded: 20, runs_failed: 5, runs_cancelled: 5 },
-      tasks: { created: 6, done: 2, closed: 2, completed: 3 },
+      tasks: {
+        created: 6, done: 2, closed: 2, completed: 3,
+        daily: [
+          { date: "2026-03-17", created: 6, completed: 3 },
+          { date: "2026-03-18", created: 0, completed: 0 },
+        ],
+      },
       models: [codexModel],
       member_models: [{ ...codexModel, user_id: "u2", user_name: "Bob" }],
       projects: { total: 1, active: 0, completed: 1, issues: 2, done_issues: 1 },
@@ -333,48 +345,99 @@ it("groups the dashboard detail table's rows by owner email domain", async () =>
   expect(within(section("details")).getByText(en.companies.poissonsoft)).toBeVisible();
 });
 
-it("offers four sidebar modules and expands projects, models and code", async () => {
+it("lists workspaces grouped by company in the left sidebar, with the dashboard active by default", async () => {
   answer({ available: true });
   renderWithI18n(withQueries(<CompanyUsagePage />));
   await screen.findByRole("heading", { level: 2, name: en.trend.title });
 
-  // The sidebar names the four modules; the page header names the active one.
-  for (const label of Object.values(en.modules)) {
-    expect(screen.getByRole("button", { name: label })).toBeVisible();
+  const sidebar = document.querySelector<HTMLElement>('[data-slot="company-usage-sidebar"]')!;
+  expect(sidebar).not.toBeNull();
+  expect(within(sidebar).getByRole("button", { name: en.sidebar_home })).toHaveAttribute("aria-current", "page");
+  expect(within(sidebar).getByRole("heading", { level: 3, name: en.companies.hustcad })).toBeVisible();
+  expect(within(sidebar).getByRole("heading", { level: 3, name: en.companies.poissonsoft })).toBeVisible();
+  expect(within(sidebar).getByRole("button", { name: /Harness/ })).toBeVisible();
+  expect(within(sidebar).getByRole("button", { name: /Vertex-AI/ })).toBeVisible();
+  // The dashboard is the home: no workspace detail is open.
+  expect(document.querySelector("[data-workspace-detail]")).toBeNull();
+});
+
+it("sorts the detail table by members descending by default and supports sorting and filtering", async () => {
+  const extra = {
+    id: "ws-3", name: "Factory", slug: "factory", members: 7, active_members: 1,
+    owner_email: "owner@hustcad.com", viewer_role: null,
+  };
+  answer({ available: true }, { ...report, workspaces: [...report.workspaces, extra] });
+  renderWithI18n(withQueries(<CompanyUsagePage />));
+  await screen.findByRole("heading", { level: 2, name: en.trend.title });
+
+  const rowSlugs = () =>
+    [...document.querySelectorAll<HTMLElement>('[data-table="detail"] tr[data-workspace]')].map(
+      (row) => row.getAttribute("data-workspace"),
+    );
+  // Company groups stay in order; within each, most members first.
+  expect(rowSlugs()).toEqual(["factory", "harness", "vertex-ai"]);
+  const membersButton = screen.getByRole("button", { name: en.table.sort_column.replace("{{column}}", en.table.members) });
+  expect(membersButton.closest("th")).toHaveAttribute("aria-sort", "descending");
+
+  // Clicking the same header reverses the order inside each company.
+  await userEvent.click(membersButton);
+  expect(rowSlugs()).toEqual(["harness", "factory", "vertex-ai"]);
+  expect(membersButton.closest("th")).toHaveAttribute("aria-sort", "ascending");
+
+  // Filtering a column narrows the rows and drops empty company groups.
+  await userEvent.type(
+    screen.getByLabelText(en.table.filter_column.replace("{{column}}", en.table.workspace)),
+    "Harness",
+  );
+  expect(rowSlugs()).toEqual(["harness"]);
+  await userEvent.click(screen.getByRole("button", { name: en.table.clear_filters }));
+  expect(rowSlugs()).toEqual(["harness", "factory", "vertex-ai"]);
+});
+
+it("opens a workspace detail from the sidebar with a breadcrumb back to the dashboard", async () => {
+  answer({ available: true });
+  renderWithI18n(withQueries(<CompanyUsagePage />));
+  await screen.findByRole("heading", { level: 2, name: en.trend.title });
+
+  const sidebar = document.querySelector<HTMLElement>('[data-slot="company-usage-sidebar"]')!;
+  await userEvent.click(within(sidebar).getByRole("button", { name: /Vertex-AI/ }));
+
+  const detail = document.querySelector<HTMLElement>('[data-workspace-detail="vertex-ai"]')!;
+  expect(detail).not.toBeNull();
+  expect(within(sidebar).getByRole("button", { name: /Vertex-AI/ })).toHaveAttribute("aria-current", "page");
+  for (const title of [
+    en.workspace_detail.overview,
+    en.workspace_detail.trend,
+    en.workspace_detail.usage,
+    en.workspace_detail.members,
+  ]) {
+    expect(within(detail).getByRole("heading", { level: 2, name: title })).toBeVisible();
   }
-  expect(screen.getByRole("heading", { level: 1, name: en.modules.dashboard })).toBeVisible();
-  expect(screen.getByRole("button", { name: en.modules.dashboard })).toHaveAttribute("aria-current", "page");
+  // Project overview: 3 projects, 6 of 9 project tasks done (67%), 4 members.
+  expect(detail.textContent).toContain("6 / 9");
+  expect(within(detail).getByText(/67%/)).toBeVisible();
+  // Member detail lists the accountable member and the unattributed runs.
+  const memberTable = detail.querySelector<HTMLElement>('[data-table="member-detail"]')!;
+  expect(memberTable).not.toBeNull();
+  expect(within(memberTable).getByText("Alice")).toBeVisible();
+  expect(within(memberTable).getByText(en.models_module.unattributed)).toBeVisible();
 
-  // Project management: per company, each workspace's members, task
-  // completion, agent use and project progress.
-  await userEvent.click(screen.getByRole("button", { name: en.modules.projects }));
-  const projects = section("projects");
-  expect(within(projects).getByRole("heading", { level: 2, name: en.companies.hustcad })).toBeVisible();
-  expect(within(projects).getByRole("heading", { level: 2, name: en.companies.poissonsoft })).toBeVisible();
-  const vertex = projects.querySelector<HTMLElement>('[data-workspace="vertex-ai"]')!;
-  expect(within(vertex).getByText(en.projects_module.members)).toBeVisible();
-  expect(within(vertex).getByText("3")).toBeVisible();
-  expect(within(vertex).getByText(/71%/)).toBeVisible();
-  // Project progress: 3 projects, 1 active, 1 completed, 6 of 9 tasks done.
-  expect(within(vertex).getByText(en.projects_module.projects)).toBeVisible();
-  expect(vertex.textContent).toContain("6 / 9");
-  expect(within(vertex).getByText(/67%/)).toBeVisible();
+  const breadcrumb = detail.querySelector<HTMLElement>("[data-breadcrumb]")!;
+  expect(within(breadcrumb).getByText("Vertex-AI")).toBeVisible();
+  await userEvent.click(within(breadcrumb).getByRole("button", { name: en.title }));
+  expect(document.querySelector("[data-workspace-detail]")).toBeNull();
+  expect(await screen.findByRole("heading", { level: 2, name: en.trend.title })).toBeInTheDocument();
+});
 
-  // Model usage & cost: per workspace, then per member.
-  await userEvent.click(screen.getByRole("button", { name: en.modules.models }));
-  const models = section("models");
-  expect(models.querySelector('[data-table="workspace-models"]')).not.toBeNull();
-  expect(models.querySelector('[data-table="member-models"]')).not.toBeNull();
-  expect(within(models).getByText("Alice")).toBeVisible();
-  expect(within(models).getByText(en.models_module.unattributed)).toBeVisible();
-
-  // Code activity: per workspace code volume.
-  await userEvent.click(screen.getByRole("button", { name: en.modules.code }));
-  const code = section("code");
-  expect(code.querySelector('[data-table="code-activity"]')).not.toBeNull();
-  const harness = code.querySelector<HTMLElement>('[data-workspace="harness"]')!;
-  expect(within(harness).getAllByText("0")).toHaveLength(4);
-  const vertexRow = code.querySelector<HTMLElement>('[data-workspace="vertex-ai"]')!;
-  expect(within(vertexRow).getByText("3,400")).toBeVisible();
-  expect(within(vertexRow).getByText("25")).toBeVisible();
+it("shows a workspace detail when the URL names one", async () => {
+  const original = adapter.searchParams;
+  adapter.searchParams = new URLSearchParams("workspace=harness");
+  try {
+    answer({ available: true });
+    renderWithI18n(withQueries(<CompanyUsagePage />));
+    expect(await screen.findByRole("heading", { level: 2, name: en.workspace_detail.overview })).toBeVisible();
+    expect(document.querySelector('[data-workspace-detail="harness"]')).not.toBeNull();
+  } finally {
+    adapter.searchParams = original;
+  }
 });

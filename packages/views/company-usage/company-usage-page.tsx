@@ -1,16 +1,9 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Bar, BarChart, CartesianGrid, ComposedChart, Line, XAxis, YAxis } from "recharts";
-import {
-  Building2,
-  Coins,
-  FolderKanban,
-  GitBranch,
-  LayoutDashboard,
-  RefreshCw,
-} from "@multica/ui/icons";
+import { Building2, LayoutDashboard, RefreshCw } from "@multica/ui/icons";
 import { IconButton } from "@multica/ui/components/common/icon-button";
 import { Button } from "@multica/ui/components/ui/button";
 import {
@@ -52,37 +45,31 @@ import { formatActivityChartDay } from "../resources/activity-time";
 import { KpiCard } from "../runtimes/components/shared";
 import { formatUsd } from "../runtimes/utils";
 import { Segmented } from "../dashboard/components/dashboard-shared";
+import { CompanyWorkspaceTable } from "./company-usage-table";
+import { WorkspaceDetail } from "./company-usage-workspace";
 import {
-  CodeActivityModule,
   CountValue,
-  ModelUsageModule,
-  ProjectManagementModule,
   RateValue,
   Unavailable,
-  WorkspaceName,
   modelCost,
   successDenominator,
-  workspaceModelSummary,
-} from "./company-usage-modules";
-import { groupWorkspacesByCompany, modelTotalTokens } from "./company-usage-model";
+  useCompanyLabel,
+} from "./company-usage-shared";
+import {
+  groupWorkspacesByCompany,
+  modelTotalTokens,
+  type CompanyWorkspaceGroup,
+} from "./company-usage-model";
 import { useCompanyUsageT } from "./i18n";
 
 // The four member-activity cards that lead the card dashboard.
 const KPI_MEASURES = ["active_members", "chats_started", "messages_sent", "issues_created"] as const;
 
-/** The modules of the overview sidebar. `dashboard` is the default view. */
-type CompanyUsageModule = "dashboard" | "projects" | "models" | "code";
-const COMPANY_USAGE_MODULE_PARAM = "module";
-const COMPANY_USAGE_MODULES: readonly CompanyUsageModule[] = ["dashboard", "projects", "models", "code"];
-const MODULE_ICONS: Record<CompanyUsageModule, typeof LayoutDashboard> = {
-  dashboard: LayoutDashboard,
-  projects: FolderKanban,
-  models: Coins,
-  code: GitBranch,
-};
+/** The selected workspace lives in the URL as its slug (or id when slugless). */
+const COMPANY_USAGE_WORKSPACE_PARAM = "workspace";
 
-function moduleFromParam(value: string | null): CompanyUsageModule {
-  return value === "projects" || value === "models" || value === "code" ? value : "dashboard";
+function workspaceKey(row: Pick<CompanyUsageWorkspace, "id" | "slug">): string {
+  return row.slug || row.id;
 }
 
 /**
@@ -100,18 +87,19 @@ export function CompanyUsagePage() {
   const timezone = useViewingTimezone();
   const navigation = useNavigation();
   const [days, setDays] = useState<CompanyUsagePeriod>(30);
-  const urlModule = moduleFromParam(navigation.searchParams.get(COMPANY_USAGE_MODULE_PARAM));
-  const [module, setModule] = useState<CompanyUsageModule>(urlModule);
+  const urlWorkspace = navigation.searchParams.get(COMPANY_USAGE_WORKSPACE_PARAM) ?? "";
+  const [selectedKey, setSelectedKey] = useState(urlWorkspace);
   useEffect(() => {
-    setModule(urlModule);
-  }, [urlModule]);
-  const changeModule = (next: CompanyUsageModule) => {
-    setModule(next);
+    setSelectedKey(urlWorkspace);
+  }, [urlWorkspace]);
+  const selectWorkspace = (key: string) => {
+    setSelectedKey(key);
     const params = new URLSearchParams(navigation.searchParams);
-    if (next === "dashboard") params.delete(COMPANY_USAGE_MODULE_PARAM);
-    else params.set(COMPANY_USAGE_MODULE_PARAM, next);
-    const query = params.toString();
-    navigation.replace(`${navigation.pathname}${query ? `?${query}` : ""}${navigation.hash ?? ""}`);
+    params.delete("module");
+    if (key) params.set(COMPANY_USAGE_WORKSPACE_PARAM, key);
+    else params.delete(COMPANY_USAGE_WORKSPACE_PARAM);
+    const search = params.toString();
+    navigation.replace(`${navigation.pathname}${search ? `?${search}` : ""}${navigation.hash ?? ""}`);
   };
   const access = useQuery(companyAccessOptions(wsId));
   const allowed = access.data?.available === true;
@@ -119,19 +107,21 @@ export function CompanyUsagePage() {
     ...companyMemberActivityOptions(wsId, days, timezone),
     enabled: !!wsId && allowed,
   });
+  const data = query.data;
+  const groups = useMemo(() => (data ? groupWorkspacesByCompany(data.workspaces) : []), [data]);
+  const selectedWorkspace = useMemo(
+    () =>
+      data && selectedKey
+        ? data.workspaces.find((row) => workspaceKey(row) === selectedKey || row.id === selectedKey) ?? null
+        : null,
+    [data, selectedKey],
+  );
 
-  const ActiveIcon = MODULE_ICONS[module];
-  const moduleLabels: Record<CompanyUsageModule, string> = {
-    dashboard: t(($) => $.modules.dashboard),
-    projects: t(($) => $.modules.projects),
-    models: t(($) => $.modules.models),
-    code: t(($) => $.modules.code),
-  };
   const header = (
     <PageHeader>
       <h1 className="flex min-w-0 items-center gap-2 text-body font-medium">
-        <ActiveIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-        <span className="truncate">{moduleLabels[module]}</span>
+        <Building2 aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        <span className="truncate">{t(($) => $.title)}</span>
       </h1>
     </PageHeader>
   );
@@ -168,7 +158,7 @@ export function CompanyUsagePage() {
         }
       />
     );
-  } else if (query.isError || !query.data) {
+  } else if (query.isError || !data) {
     body = (
       <CollectionPageState
         icon={Building2}
@@ -176,7 +166,7 @@ export function CompanyUsagePage() {
         description={t(($) => $.forbidden_description)}
       />
     );
-  } else if (query.data.workspaces.length === 0) {
+  } else if (data.workspaces.length === 0) {
     body = (
       <CollectionPageState
         icon={Building2}
@@ -184,54 +174,41 @@ export function CompanyUsagePage() {
         description={t(($) => $.empty_description)}
       />
     );
-  } else if (module === "projects") {
-    body = <ProjectManagementModule data={query.data} />;
-  } else if (module === "models") {
-    body = <ModelUsageModule data={query.data} />;
-  } else if (module === "code") {
-    body = <CodeActivityModule data={query.data} />;
+  } else if (selectedWorkspace) {
+    body = (
+      <WorkspaceDetail
+        data={data}
+        workspace={selectedWorkspace}
+        timezone={timezone}
+        onHome={() => selectWorkspace("")}
+      />
+    );
   } else {
-    body = <CompanyUsageReport data={query.data} timezone={timezone} />;
+    body = <CompanyUsageReport data={data} timezone={timezone} />;
   }
+
+  const showNav = allowed;
+  const activeKey = selectedWorkspace ? workspaceKey(selectedWorkspace) : "";
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       {header}
       <div className="flex min-h-0 flex-1">
-        {allowed ? (
-          <aside className="flex w-14 shrink-0 flex-col border-r border-border md:w-56">
-            <div className="hidden md:block">
-              <PanelHeader title={t(($) => $.title)} />
-            </div>
-            <PanelBody>
-              <PanelSection label={t(($) => $.sidebar_section)}>
-                <PanelList>
-                  {COMPANY_USAGE_MODULES.map((key) => {
-                    const Icon = MODULE_ICONS[key];
-                    const active = key === module;
-                    return (
-                      <li key={key}>
-                        <button
-                          type="button"
-                          aria-current={active ? "page" : undefined}
-                          onClick={() => changeModule(key)}
-                          {...panelRowAnchor(active)}
-                          className={cn(PANEL_ROW_CLASS, panelRowStateClass(active), "justify-center md:justify-start")}
-                        >
-                          <Icon aria-hidden="true" className="size-4 shrink-0" />
-                          <span className="hidden min-w-0 flex-1 truncate md:inline">{moduleLabels[key]}</span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </PanelList>
-              </PanelSection>
-            </PanelBody>
-          </aside>
+        {showNav ? (
+          <CompanyUsageSidebar
+            groups={groups}
+            selectedKey={activeKey}
+            onSelect={selectWorkspace}
+          />
         ) : null}
         <div className={cn("@container/overview min-h-0 flex-1 space-y-5 overflow-y-auto pt-4 pb-6", PAGE_GUTTER)}>
-          {allowed ? (
-            <div className="flex flex-wrap items-center justify-end gap-3">
+          {showNav ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <WorkspacePicker
+                groups={groups}
+                selectedKey={activeKey}
+                onSelect={selectWorkspace}
+              />
               <div className="flex shrink-0 items-center gap-1">
                 <Segmented
                   label={t(($) => $.period_label)}
@@ -258,6 +235,115 @@ export function CompanyUsagePage() {
         </div>
       </div>
     </div>
+  );
+}
+
+function CompanyUsageSidebar({
+  groups,
+  selectedKey,
+  onSelect,
+}: {
+  groups: readonly CompanyWorkspaceGroup<CompanyUsageWorkspace>[];
+  selectedKey: string;
+  onSelect: (key: string) => void;
+}) {
+  const { t } = useCompanyUsageT();
+  const companyLabel = useCompanyLabel();
+  const homeActive = selectedKey === "";
+  return (
+    <aside data-slot="company-usage-sidebar" className="hidden w-60 shrink-0 flex-col border-r border-border md:flex">
+      <PanelHeader title={t(($) => $.title)} />
+      <PanelBody>
+        <PanelSection label={t(($) => $.sidebar_home_label)}>
+          <PanelList>
+            <li>
+              <button
+                type="button"
+                aria-current={homeActive ? "page" : undefined}
+                onClick={() => onSelect("")}
+                {...panelRowAnchor(homeActive)}
+                className={cn(PANEL_ROW_CLASS, panelRowStateClass(homeActive))}
+              >
+                <LayoutDashboard aria-hidden="true" className="size-4 shrink-0" />
+                <span className="min-w-0 flex-1 truncate">{t(($) => $.sidebar_home)}</span>
+              </button>
+            </li>
+          </PanelList>
+        </PanelSection>
+        {groups.map((group) => (
+          <PanelSection
+            key={group.domain || "unknown"}
+            data-section="workspace-group"
+            data-company={group.domain || "unknown"}
+            label={companyLabel(group)}
+            action={
+              <span className="pe-2 text-caption tabular-nums text-muted-foreground">
+                {group.workspaces.length}
+              </span>
+            }
+          >
+            <PanelList>
+              {group.workspaces.map((row) => {
+                const key = workspaceKey(row);
+                const active = key === selectedKey;
+                const name = row.name || row.slug;
+                return (
+                  <li key={row.id}>
+                    <button
+                      type="button"
+                      aria-current={active ? "page" : undefined}
+                      onClick={() => onSelect(key)}
+                      title={name}
+                      {...panelRowAnchor(active)}
+                      className={cn(PANEL_ROW_CLASS, panelRowStateClass(active))}
+                    >
+                      <span className="flex size-5 shrink-0 items-center justify-center rounded-md bg-muted text-caption font-medium">
+                        {name.slice(0, 1).toUpperCase()}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate">{name}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </PanelList>
+          </PanelSection>
+        ))}
+      </PanelBody>
+    </aside>
+  );
+}
+
+function WorkspacePicker({
+  groups,
+  selectedKey,
+  onSelect,
+}: {
+  groups: readonly CompanyWorkspaceGroup<CompanyUsageWorkspace>[];
+  selectedKey: string;
+  onSelect: (key: string) => void;
+}) {
+  const { t } = useCompanyUsageT();
+  const companyLabel = useCompanyLabel();
+  return (
+    <label className="flex min-w-0 items-center gap-2 md:hidden">
+      <span className="sr-only">{t(($) => $.sidebar_workspace_select)}</span>
+      <select
+        value={selectedKey}
+        onChange={(event) => onSelect(event.target.value)}
+        className="h-8 min-w-0 max-w-full rounded-md border border-input bg-surface px-2 text-body outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+      >
+        <option value="">{t(($) => $.sidebar_home)}</option>
+        {groups.map((group) => (
+          <optgroup key={group.domain || "unknown"} label={companyLabel(group)}>
+            {group.workspaces.map((row) => (
+              <option key={row.id} value={workspaceKey(row)}>
+                {row.name || row.slug}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+    </label>
   );
 }
 
@@ -652,157 +738,5 @@ function ModelTokenChart({
         <Bar dataKey="tokens" fill="var(--color-tokens)" radius={[0, 3, 3, 0]} />
       </BarChart>
     </ChartContainer>
-  );
-}
-
-function CompanyWorkspaceTable({
-  rows,
-  adminWorkspaceID,
-}: {
-  rows: readonly CompanyUsageWorkspace[];
-  adminWorkspaceID: string;
-}) {
-  const { t } = useCompanyUsageT();
-  const locale = useLocale();
-  const groups = useMemo(() => groupWorkspacesByCompany(rows), [rows]);
-  const groupHead = "border-l px-3 py-2 text-center text-caption font-medium text-muted-foreground";
-  const colHead = "whitespace-nowrap px-3 py-2 text-right text-caption font-medium text-muted-foreground";
-  const leftHead = "whitespace-nowrap px-3 py-2 text-left text-caption font-medium text-muted-foreground";
-  const cell = "whitespace-nowrap px-3 py-2 text-right tabular-nums";
-  const stickyHead =
-    "sticky left-0 z-20 border-r bg-card px-4 py-2 text-left align-bottom text-caption font-medium text-muted-foreground";
-  const stickyCell = "sticky left-0 z-10 border-r bg-card px-4 py-2";
-  return (
-    <div className="overflow-x-auto">
-      <table data-table="detail" className="w-full min-w-max border-collapse text-body">
-        <thead>
-          <tr className="border-b">
-            <th rowSpan={2} scope="col" className={stickyHead}>{t(($) => $.table.workspace)}</th>
-            <th colSpan={7} scope="colgroup" className={groupHead}>{t(($) => $.table.groups.activity)}</th>
-            <th colSpan={6} scope="colgroup" className={groupHead}>{t(($) => $.table.groups.agents)}</th>
-            <th colSpan={5} scope="colgroup" className={groupHead}>{t(($) => $.table.groups.tasks)}</th>
-            <th colSpan={3} scope="colgroup" className={groupHead}>{t(($) => $.table.groups.models)}</th>
-            <th colSpan={4} scope="colgroup" className={groupHead}>{t(($) => $.table.groups.code)}</th>
-          </tr>
-          <tr className="border-b">
-            <th scope="col" className={colHead}>{t(($) => $.table.members)}</th>
-            <th scope="col" className={colHead}>{t(($) => $.table.active_members)}</th>
-            <th scope="col" className={colHead}>{t(($) => $.table.chats_started)}</th>
-            <th scope="col" className={colHead}>{t(($) => $.table.messages_sent)}</th>
-            <th scope="col" className={colHead}>{t(($) => $.table.issues_created)}</th>
-            <th scope="col" className={colHead}>{t(($) => $.table.comments)}</th>
-            <th scope="col" className={leftHead}>{t(($) => $.table.last_active)}</th>
-            <th scope="col" className={colHead}>{t(($) => $.agents.table.agents)}</th>
-            <th scope="col" className={colHead}>{t(($) => $.agents.table.runs)}</th>
-            <th scope="col" className={colHead}>{t(($) => $.agents.table.succeeded)}</th>
-            <th scope="col" className={colHead}>{t(($) => $.agents.table.failed)}</th>
-            <th scope="col" className={colHead}>{t(($) => $.agents.table.cancelled)}</th>
-            <th scope="col" className={colHead}>{t(($) => $.agents.table.success_rate)}</th>
-            <th scope="col" className={colHead}>{t(($) => $.tasks.table.created)}</th>
-            <th scope="col" className={colHead}>{t(($) => $.tasks.table.done)}</th>
-            <th scope="col" className={colHead}>{t(($) => $.tasks.table.closed)}</th>
-            <th scope="col" className={colHead}>{t(($) => $.tasks.table.completed)}</th>
-            <th scope="col" className={colHead}>{t(($) => $.tasks.table.completion_rate)}</th>
-            <th scope="col" className={colHead}>{t(($) => $.models.table.count)}</th>
-            <th scope="col" className={colHead}>{t(($) => $.models.table.tokens)}</th>
-            <th scope="col" className={colHead}>{t(($) => $.models.table.cost)}</th>
-            <th scope="col" className={colHead}>{t(($) => $.code.table.repositories)}</th>
-            <th scope="col" className={colHead}>{t(($) => $.code.table.commits)}</th>
-            <th scope="col" className={colHead}>{t(($) => $.code.table.additions)}</th>
-            <th scope="col" className={colHead}>{t(($) => $.code.table.deletions)}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {groups.map((group) => (
-            <Fragment key={group.domain || "unknown"}>
-              <tr data-company-group={group.domain || "unknown"} className="border-b bg-muted/60">
-                <th colSpan={26} scope="colgroup" className="sticky left-0 px-4 py-1.5 text-left text-caption font-medium text-muted-foreground">
-                  {group.company === "hustcad"
-                    ? t(($) => $.companies.hustcad)
-                    : group.company === "poissonsoft"
-                      ? t(($) => $.companies.poissonsoft)
-                      : group.domain || t(($) => $.companies.unknown)}
-                  <span className="ms-2 font-normal">{t(($) => $.company_workspaces, { count: group.workspaces.length })}</span>
-                </th>
-              </tr>
-              {group.workspaces.map((row) => (
-                <CompanyWorkspaceRow
-                  key={row.id}
-                  row={row}
-                  locale={locale}
-                  isAdminWorkspace={row.id === adminWorkspaceID}
-                  stickyCell={stickyCell}
-                  cell={cell}
-                />
-              ))}
-            </Fragment>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function CompanyWorkspaceRow({
-  row,
-  locale,
-  isAdminWorkspace,
-  stickyCell,
-  cell,
-}: {
-  row: CompanyUsageWorkspace;
-  locale: string;
-  isAdminWorkspace: boolean;
-  stickyCell: string;
-  cell: string;
-}) {
-  const { t } = useCompanyUsageT();
-  const models = workspaceModelSummary(row.models);
-  return (
-    <tr data-workspace={row.slug} className="border-b last:border-b-0">
-      <td className={stickyCell}>
-        <WorkspaceName row={row} isAdminWorkspace={isAdminWorkspace} />
-      </td>
-      <td className={cell}>{row.members.toLocaleString(locale)}</td>
-      <td className={cell}><CountValue value={row.active_members} locale={locale} /></td>
-      <td className={cell}><CountValue value={row.chats_started} locale={locale} /></td>
-      <td className={cell}><CountValue value={row.messages_sent} locale={locale} /></td>
-      <td className={cell}><CountValue value={row.issues_created} locale={locale} /></td>
-      <td className={cell}><CountValue value={row.comments} locale={locale} /></td>
-      <td className="whitespace-nowrap px-3 py-2 text-left text-muted-foreground">
-        {row.last_active_on ?? t(($) => $.table.none)}
-      </td>
-      <td className={cell}><CountValue value={row.agents.total} locale={locale} /></td>
-      <td className={cell}><CountValue value={row.agents.runs} locale={locale} /></td>
-      <td className={cell}><CountValue value={row.agents.runs_succeeded} locale={locale} /></td>
-      <td className={cell}><CountValue value={row.agents.runs_failed} locale={locale} /></td>
-      <td className={cell}><CountValue value={row.agents.runs_cancelled} locale={locale} /></td>
-      <td className={cell}>
-        <RateValue
-          numerator={row.agents.runs_succeeded}
-          denominator={successDenominator(row.agents.runs_succeeded, row.agents.runs_failed)}
-        />
-      </td>
-      <td className={cell}><CountValue value={row.tasks.created} locale={locale} /></td>
-      <td className={cell}><CountValue value={row.tasks.done} locale={locale} /></td>
-      <td className={cell}><CountValue value={row.tasks.closed} locale={locale} /></td>
-      <td className={cell}><CountValue value={row.tasks.completed} locale={locale} /></td>
-      <td className={cell}>
-        <RateValue numerator={row.tasks.done} denominator={row.tasks.created} />
-      </td>
-      <td className={cell} data-col="models_count">
-        {models === null ? <Unavailable /> : models.count.toLocaleString(locale)}
-      </td>
-      <td className={cell} data-col="models_tokens">
-        {models === null ? <Unavailable /> : formatTokenCount(models.tokens)}
-      </td>
-      <td className={cell} data-col="models_cost">
-        {models === null ? <Unavailable /> : formatUsd(models.cost)}
-      </td>
-      <td className={cell}><CountValue value={row.code.repositories} locale={locale} /></td>
-      <td className={cell}><CountValue value={row.code.commits} locale={locale} /></td>
-      <td className={cell}><CountValue value={row.code.additions} locale={locale} /></td>
-      <td className={cell}><CountValue value={row.code.deletions} locale={locale} /></td>
-    </tr>
   );
 }
