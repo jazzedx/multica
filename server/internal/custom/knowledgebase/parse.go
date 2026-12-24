@@ -114,6 +114,7 @@ type KnowledgeEntry struct {
 	ConstraintImpact    string         `json:"constraint_impact,omitempty"`
 	Arbitration         string         `json:"arbitration,omitempty"`
 	ArbitratedAt        string         `json:"arbitrated_at,omitempty"`
+	Conflict            string         `json:"conflict,omitempty"`
 	ConfirmedBy         string         `json:"confirmed_by,omitempty"`
 	ConfirmedAt         string         `json:"confirmed_at,omitempty"`
 	ConfirmedRevision   int64          `json:"confirmed_revision,omitempty"`
@@ -394,6 +395,14 @@ func finishKnowledgeEntry(entry *KnowledgeEntry, lines []string, expectedPrefix 
 	}
 	entry.Arbitration, _ = valueOrAlias("裁决")
 	entry.ArbitratedAt, _ = valueOrAlias("裁决时间")
+	if conflict, ok := valueOrAlias("冲突"); ok {
+		trimmed := strings.TrimSpace(conflict)
+		if utf8.RuneCountInString(trimmed) > MaxConflictRunes {
+			trimmed = truncateRunes(trimmed, MaxConflictRunes)
+			entry.Issues = append(entry.Issues, "冲突说明超过 200 字，已截断")
+		}
+		entry.Conflict = trimmed
+	}
 	entry.ConfirmedBy, _ = valueOrAlias("确认人")
 	entry.ConfirmedAt, _ = valueOrAlias("确认时间")
 	if raw, ok := valueOrAlias("确认版本"); ok {

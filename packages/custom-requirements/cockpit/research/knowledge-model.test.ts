@@ -125,6 +125,19 @@ describe("pageState", () => {
       pageState(entry({ status: "待确认", arbitration: "采用新规则" }), change({ change: "conflict" })),
     ).toBe("待核实");
   });
+
+  it("keeps 有冲突 while the arbitration is deferred to the customer", () => {
+    expect(
+      pageState(entry({ status: "待确认", arbitration: "待客户确认" }), change({ conflict: true })),
+    ).toBe("有冲突");
+    expect(
+      pageState(entry({ status: "已确认", arbitration: "待客户确认" }), change({ conflict: true })),
+    ).toBe("有冲突");
+    // Without the server conflict signal a deferred arbitration is just the
+    // underlying status.
+    expect(pageState(entry({ status: "已确认", arbitration: "待客户确认" }))).toBe("已确认");
+    expect(pageState(entry({ status: "待确认", arbitration: "待客户确认" }))).toBe("待核实");
+  });
 });
 
 describe("secondary type and flow stage validation", () => {

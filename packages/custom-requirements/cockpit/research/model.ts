@@ -152,6 +152,8 @@ export interface KnowledgeBaseEntry {
   constraintImpact: string;
   arbitration: string;
   arbitratedAt: string;
+  /** Optional conflict note (set by mark_conflict); absent when unset. */
+  conflict?: string;
   confirmedBy: string;
   confirmedAt: string;
   confirmedRevision: number;
@@ -196,7 +198,7 @@ export interface KnowledgeBaseChanges {
   entries: Readonly<Record<string, EntryChangeInfo>>;
 }
 
-export type KnowledgeEntryAction = "upsert" | "confirm" | "unconfirm" | "deprecate" | "arbitrate";
+export type KnowledgeEntryAction = "upsert" | "confirm" | "unconfirm" | "deprecate" | "arbitrate" | "mark_conflict";
 
 export interface ConfirmationSheetResult {
   docId: string;
@@ -353,6 +355,7 @@ function parseEntry(value: unknown): KnowledgeBaseEntry | null {
     constraintImpact: asString(record.constraint_impact),
     arbitration: asString(record.arbitration),
     arbitratedAt: asString(record.arbitrated_at),
+    conflict: asString(record.conflict),
     confirmedBy: asString(record.confirmed_by),
     confirmedAt: asString(record.confirmed_at),
     confirmedRevision: asNumber(record.confirmed_revision),
@@ -880,6 +883,7 @@ export interface KnowledgeEntryDraft {
   constraintImpact?: string;
   arbitration?: string;
   arbitratedAt?: string;
+  conflict?: string;
   confirmedBy?: string;
   confirmedAt?: string;
   confirmedRevision?: number;
@@ -931,6 +935,7 @@ export function renderKnowledgeEntry(entry: KnowledgeEntryDraft): string {
     ["影响", entry.constraintImpact],
     ["裁决", entry.arbitration],
     ["裁决时间", entry.arbitratedAt],
+    ["冲突", entry.conflict?.trim().slice(0, 200)],
     ["确认人", entry.confirmedBy],
     ["确认时间", entry.confirmedAt],
   ];
@@ -2070,11 +2075,18 @@ export const KNOWLEDGE_DRAFT_CATEGORY_KEYS = [
 ] as const;
 export type KnowledgeDraftCategoryKey = (typeof KNOWLEDGE_DRAFT_CATEGORY_KEYS)[number];
 
+export type ReviewConfidence = "高" | "中" | "低";
+
 export interface KnowledgeDraft {
   category: KnowledgeDraftCategoryKey;
   title: string;
   content: string;
   source: string;
+  /** Verbatim excerpt of the source material (server-validated, ≤ 200 chars). */
+  quote?: string;
+  confidence?: ReviewConfidence;
+  secondaryType?: string;
+  flowStage?: string;
   /** Existing entry id this draft conflicts with (server-validated). */
   conflictWith?: string;
   conflictReason?: string;
@@ -2113,6 +2125,15 @@ export function parseKnowledgeDraftReply(raw: unknown): KnowledgeDraftReply | nu
         content,
         source: asString(item.source).trim(),
       };
+      const quote = asString(item.quote).trim().slice(0, 200);
+      if (quote) draft.quote = quote;
+      const rawConfidence = asString(item.confidence).trim();
+      draft.confidence =
+        rawConfidence === "高" || rawConfidence === "中" || rawConfidence === "低" ? rawConfidence : "中";
+      const secondaryType = asString(item.secondaryType).trim();
+      if (secondaryType) draft.secondaryType = secondaryType;
+      const flowStage = asString(item.flowStage).trim();
+      if (flowStage) draft.flowStage = flowStage;
       const conflictWith = asString(item.conflictWith).trim();
       if (conflictWith) {
         draft.conflictWith = conflictWith;

@@ -30,6 +30,8 @@ type EntryChange struct {
 	VersionNumber   int32           `json:"version_number"`
 	PreviousVersion int32           `json:"previous_version"`
 	ChangedFields   []string        `json:"changed_fields"`
+	Conflict        bool            `json:"conflict,omitempty"`
+	ConflictReason  string          `json:"conflict_reason,omitempty"`
 	Previous        *KnowledgeEntry `json:"previous,omitempty"`
 }
 
@@ -108,6 +110,10 @@ func LoadChanges(ctx context.Context, store ChangeStore, workspaceID pgtype.UUID
 						record.Previous = &snapshot
 					}
 				}
+				if strings.TrimSpace(entry.Conflict) != "" && entry.Status != EntryStatusDeprecated {
+					record.Conflict = true
+					record.ConflictReason = entry.Conflict
+				}
 				changes.Entries[entry.ID] = record
 			}
 		}
@@ -155,6 +161,9 @@ func entryChangedFields(previous, current KnowledgeEntry) []string {
 	}
 	if strings.TrimSpace(previous.Status) != strings.TrimSpace(current.Status) {
 		fields = append(fields, "status")
+	}
+	if strings.TrimSpace(previous.Conflict) != strings.TrimSpace(current.Conflict) {
+		fields = append(fields, "conflict")
 	}
 	return fields
 }

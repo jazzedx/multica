@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/custom/knowledgebase"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
@@ -512,5 +513,89 @@ func TestExtractDraftsReportsOutdatedWhenRuntimeAndModelCannotServe(t *testing.T
 	}
 	if len(runner.enqueued) != 0 {
 		t.Fatalf("enqueued = %d, want none for an outdated runtime", len(runner.enqueued))
+	}
+}
+
+func TestExtractDraftsValidatesQuoteConfidenceAndExtras(t *testing.T) {
+	store := projectWorkbenchStore(t)
+	model := &fakeModel{
+		enabled: true,
+		raw: `{"entries":[
+			{"category":"business_rule","title":"渠道查询","content":"客户希望微信渠道也能查询订单","source":"MAT-001","quote":"客户希望微信渠道也能查询订单。","confidence":"高","secondaryType":"系统","flowStage":"AS-IS"},
+			{"category":"business_rule","title":"改写引文","content":"客户需要微信查单","source":"MAT-001","quote":"客户需要在微信上查询订单","confidence":"高"},
+			{"category":"business_process","title":"订单查询流程","content":"客户在微信渠道查询订单","source":"MAT-001","quote":"客户希望微信渠道也能查询订单。","confidence":"很高","secondaryType":"系统","flowStage":"as-is"},
+			{"category":"pain_goal","title":"渠道痛点","content":"现有渠道覆盖不足","source":"MAT-001","secondaryType":"数据对象","flowStage":"TO-BE"}
+		]}`,
+	}
+
+	var out draftsAvailableReply
+	callDrafts(t, Endpoint{Store: store, Runner: model}, draftQuestion()).Want(http.StatusOK).JSON(&out)
+
+	if !out.Available || len(out.Entries) != 4 {
+		t.Fatalf("response = %+v, want 4 entries", out)
+	}
+
+	verbatim := out.Entries[0]
+	if verbatim.Quote != "客户希望微信渠道也能查询订单。" {
+		t.Fatalf("verbatim quote = %q, want the source excerpt", verbatim.Quote)
+	}
+	if verbatim.Confidence != "高" {
+		t.Fatalf("verbatim confidence = %q, want 高", verbatim.Confidence)
+	}
+	if verbatim.SecondaryType != "" || verbatim.FlowStage != "" {
+		t.Fatalf("business_rule extras = %q/%q, want both cleared", verbatim.SecondaryType, verbatim.FlowStage)
+	}
+
+	paraphrase := out.Entries[1]
+	if paraphrase.Quote != "" {
+		t.Fatalf("paraphrase quote = %q, want cleared", paraphrase.Quote)
+	}
+	if paraphrase.Confidence != "低" {
+		t.Fatalf("paraphrase confidence = %q, want 低", paraphrase.Confidence)
+	}
+
+	process := out.Entries[2]
+	if process.Quote != "客户希望微信渠道也能查询订单。" {
+		t.Fatalf("process quote = %q", process.Quote)
+	}
+	if process.Confidence != "中" {
+		t.Fatalf("unknown confidence = %q, want 中", process.Confidence)
+	}
+	if process.SecondaryType != "系统" || process.FlowStage != "AS-IS" {
+		t.Fatalf("business_process extras = %q/%q, want 系统/AS-IS", process.SecondaryType, process.FlowStage)
+	}
+
+	pain := out.Entries[3]
+	if pain.Quote != "" || pain.Confidence != "低" {
+		t.Fatalf("no-quote entry = %q/%q, want empty quote and 低", pain.Quote, pain.Confidence)
+	}
+	if pain.SecondaryType != "" || pain.FlowStage != "" {
+		t.Fatalf("pain_goal extras = %q/%q, want 数据对象/TO-BE rejected", pain.SecondaryType, pain.FlowStage)
+	}
+}
+
+func TestValidateDraftExtrasFoldsWhitespaceWhenMatchingQuotes(t *testing.T) {
+	prep := draftPrep{usable: []knowledgebase.MaterialDoc{{
+		MaterialID:     "MAT-001",
+		SearchableText: "客户希望\n微信渠道也能查询订单。",
+	}}}
+	drafts := []draftItem{
+		{Category: "business_rule", Quote: "客户希望 微信渠道也能查询订单。", Confidence: "高"},
+		{Category: "business_rule", Quote: "客户希望\u3000微信渠道也能查询订单。", Confidence: "高"},
+		{Category: "business_rule", Quote: "微信渠道也能下单。", Confidence: "高"},
+	}
+	prep.validateDraftExtras(drafts)
+
+	if drafts[0].Quote == "" || drafts[0].Confidence != "高" {
+		t.Fatalf("folded quote = %q/%q, want kept", drafts[0].Quote, drafts[0].Confidence)
+	}
+	if drafts[1].Quote == "" || drafts[1].Confidence != "高" {
+		t.Fatalf("full-width space quote = %q/%q, want kept", drafts[1].Quote, drafts[1].Confidence)
+	}
+	if drafts[2].Quote != "" || drafts[2].Confidence != "低" {
+		t.Fatalf("partial quote = %q/%q, want cleared and 低", drafts[2].Quote, drafts[2].Confidence)
+	}
+	if got := collapseDraftWhitespace(" a\n b\u3000c "); got != "a b c" {
+		t.Fatalf("collapseDraftWhitespace = %q", got)
 	}
 }

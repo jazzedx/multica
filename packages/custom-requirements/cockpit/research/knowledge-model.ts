@@ -129,7 +129,9 @@ export function pageState(
 ): KnowledgePageState {
   if ((entry.status ?? "").trim() === "已废弃") return "已废弃";
   const conflict = change?.conflict === true || change?.change === "conflict";
-  if (conflict && !(entry.arbitration ?? "").trim()) return "有冲突";
+  const arbitration = (entry.arbitration ?? "").trim();
+  const deferred = arbitration === "待客户确认";
+  if (conflict && (!arbitration || deferred)) return "有冲突";
   if ((entry.status ?? "").trim() === "已确认") return "已确认";
   return "待核实";
 }
