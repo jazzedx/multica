@@ -232,7 +232,7 @@ describe("ViewsSection active row weight", () => {
     const allIssues = screen.getByRole("link", { name: "All issues" });
     // The row really is the selected one: it carries the selected fill.
     expect(allIssues.parentElement).toHaveClass("bg-nav-item-active");
-    expect(allIssues.querySelector("span.truncate")).not.toHaveClass("font-medium");
+    expect(allIssues.querySelector("span.truncate")).not.toHaveClass("font-semibold");
   });
 
   it("keeps a selected saved view's label at normal weight", () => {
@@ -244,6 +244,6 @@ describe("ViewsSection active row weight", () => {
     renderSection();
     const saved = screen.getByRole("link", { name: "Not done" });
     expect(saved.parentElement).toHaveClass("bg-nav-item-active");
-    expect(saved.querySelector("span.truncate")).not.toHaveClass("font-medium");
+    expect(saved.querySelector("span.truncate")).not.toHaveClass("font-semibold");
   });
 });

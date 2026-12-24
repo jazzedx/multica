@@ -1593,9 +1593,9 @@ Seams in upstream files:
 
 ## 工作区侧边栏选中项目名称加重（VTX-344）
 
-侧边栏里项目被选中打开后，只给该项目的名称文字用中等字重；「全部任务」「我的工作」等视图行、无项目行、项目文件夹与任务子行保持原字重。共用的选中态样式 `panelRowStateClass` 不改，只在共用行组件上加一个默认关闭的开关，由项目行打开。
+侧边栏里项目被选中打开后，只给该项目的名称文字用半粗字重（600）；「全部任务」「我的工作」等视图行、无项目行、项目文件夹与任务子行保持原字重。共用的选中态样式 `panelRowStateClass` 不改，只在共用行组件上加一个默认关闭的开关，由项目行打开。
 
 | File | Change | Risk |
 | --- | --- | --- |
-| `packages/views/layout/panels/sidebar-tree.tsx` | `TreeRow` 新增可选属性 `emphasizeActiveLabel`（默认关闭）：选中且打开时只给名称文字加 `font-medium` | Low. 默认不生效，视图行等其它调用方不受影响；合并上游时保留该可选属性与名称文字上的一处条件类名即可。 |
+| `packages/views/layout/panels/sidebar-tree.tsx` | `TreeRow` 新增可选属性 `emphasizeActiveLabel`（默认关闭）：选中且打开时只给名称文字加 `font-semibold` | Low. 默认不生效，视图行等其它调用方不受影响；合并上游时保留该可选属性与名称文字上的一处条件类名即可。 |
 | `packages/views/layout/panels/work-tree.tsx` | `ProjectTreeItem` 的 `TreeRow` 打开 `emphasizeActiveLabel` | Low. 仅项目行传参，一行接缝。 |

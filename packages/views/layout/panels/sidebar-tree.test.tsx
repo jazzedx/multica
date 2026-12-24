@@ -382,25 +382,25 @@ describe("TreeRow active label emphasis", () => {
 
   it("keeps the label at normal weight while active unless the row opts in", () => {
     renderWithI18n(<TreeRow href="/acme/projects/p1" label="Desktop" icon={<span />} active />);
-    expect(labelSpan("Desktop")).not.toHaveClass("font-medium");
-    expect(screen.getByRole("link", { name: "Desktop" }).parentElement).not.toHaveClass("font-medium");
+    expect(labelSpan("Desktop")).not.toHaveClass("font-semibold");
+    expect(screen.getByRole("link", { name: "Desktop" }).parentElement).not.toHaveClass("font-semibold");
   });
 
   it("bolds only the label while active when the row opts in", () => {
     renderWithI18n(
       <TreeRow href="/acme/projects/p1" label="Desktop" icon={<span data-testid="row-icon" />} active emphasizeActiveLabel />,
     );
-    expect(labelSpan("Desktop")).toHaveClass("font-medium");
+    expect(labelSpan("Desktop")).toHaveClass("font-semibold");
     const row = screen.getByRole("link", { name: "Desktop" }).parentElement!;
-    expect(row).not.toHaveClass("font-medium");
-    expect(screen.getByTestId("row-icon").parentElement).not.toHaveClass("font-medium");
+    expect(row).not.toHaveClass("font-semibold");
+    expect(screen.getByTestId("row-icon").parentElement).not.toHaveClass("font-semibold");
   });
 
   it("does not bold the label of an opted-in row that is not active", () => {
     renderWithI18n(
       <TreeRow href="/acme/projects/p1" label="Desktop" icon={<span />} active={false} emphasizeActiveLabel />,
     );
-    expect(labelSpan("Desktop")).not.toHaveClass("font-medium");
+    expect(labelSpan("Desktop")).not.toHaveClass("font-semibold");
   });
 
   it("leaves the shared selected-row style free of any font weight", () => {
