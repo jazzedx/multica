@@ -11,6 +11,9 @@ services:
       MULTICA_SSH_ACTIVITY_DIR: /run/multica/ssh-activity
       MULTICA_SSH_SAMPLER_CONFIG: /run/secrets/multica-ssh-samplers
       MULTICA_REVIEW_REMINDER_WORKSPACE_ID: "${MULTICA_REVIEW_REMINDER_WORKSPACE_ID:-}"
+      # Platform roots (VTX-345): comma-separated registered emails. Empty means
+      # no root, so every platform-admin management endpoint answers 403.
+      MULTICA_PLATFORM_ROOT_EMAILS: "${MULTICA_PLATFORM_ROOT_EMAILS:-}"
       SMTP_FROM_EMAIL: "vertex-ai@vertex-harness.poissonsoft.com"
       SMTP_USERNAME: ""
       SMTP_PASSWORD: ""
