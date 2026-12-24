@@ -681,6 +681,39 @@ function parseDraftChild(raw: unknown): SplitDraftChild | null {
   };
 }
 
+const CONFIRMED_DETAIL_KEYS = ["分组", "范围", "受影响质量属性", "来源", "技术分层", "Invest"] as const;
+const CONFIRMED_DETAIL_KEY = new RegExp(
+  `^(?:${CONFIRMED_DETAIL_KEYS.join("|")})：`,
+);
+const CONFIRMED_DETAIL_SPLIT = new RegExp(
+  `；(?=(?:${CONFIRMED_DETAIL_KEYS.join("|")})：)`,
+);
+
+/**
+ * Splits one rendered `- title（key：value；…）` line into its title and detail
+ * segments. The detail block starts at the first full-width parenthesis that is
+ * followed by a known key prefix, and segments only break on `；` that precedes
+ * another known key — so nested full-width parentheses and full-width
+ * semicolons inside a value (e.g. a scope like `导出列表（含筛选）；仅当前项目`)
+ * stay intact.
+ */
+function splitConfirmedSplitItem(item: string): { title: string; details: string[] } {
+  let detailStart = -1;
+  for (let index = 0; index < item.length; index += 1) {
+    if (item[index] !== "（") continue;
+    if (CONFIRMED_DETAIL_KEY.test(item.slice(index + 1))) {
+      detailStart = index;
+      break;
+    }
+  }
+  if (detailStart < 0) return { title: item, details: [] };
+  const title = item.slice(0, detailStart).trim();
+  let body = item.slice(detailStart + 1);
+  if (body.endsWith("）")) body = body.slice(0, -1);
+  const details = body.split(CONFIRMED_DETAIL_SPLIT);
+  return { title, details };
+}
+
 function splitListValues(value: string): string[] {
   return value
     .split(/[、,，]/)
@@ -713,13 +746,7 @@ function parseConfirmedSplitComment(content: string): {
       } else {
         const item = (match[1] ?? "").trim();
         if (!item) continue;
-        let title = item;
-        let details = "";
-        const detailMatch = /^(.*?)（([^（）]*)）$/.exec(item);
-        if (detailMatch) {
-          title = (detailMatch[1] ?? "").trim();
-          details = detailMatch[2] ?? "";
-        }
+        const { title, details } = splitConfirmedSplitItem(item);
         if (!title) continue;
         const child: SplitDraftChild = {
           title,
@@ -730,7 +757,7 @@ function parseConfirmedSplitComment(content: string): {
           independentAcceptance: false,
           independentDelivery: false,
         };
-        for (const part of details.split("；")) {
+        for (const part of details) {
           const piece = part.trim();
           if (piece.startsWith("分组：")) {
             const feature = piece.slice("分组：".length).trim();

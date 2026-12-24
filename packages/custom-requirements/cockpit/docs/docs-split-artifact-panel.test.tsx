@@ -435,4 +435,32 @@ describe("VTX-341 split suggestion artifact panel", () => {
     expect(create.disabled).toBe(true);
     expect(create.textContent).toContain("创建 0 个 L1 子 Issue");
   });
+
+  it("recovers title, group, scope and sources when a confirmed record contains full-width parentheses and semicolons", async () => {
+    const content = [
+      "/note",
+      "<!-- analysis:split requirement=REQ-0241 confirmed=true -->",
+      "",
+      "L0→L1 拆分清单已由人工确认：",
+      "",
+      "- 范围：待补充",
+      "- 排除项：无",
+      "- L1 子项：",
+      "  - 阶段进度入口（分组：工作过程可视化；范围：导出列表（含筛选）；仅当前项目；来源：M-001、BIZ-001）",
+    ].join("\n");
+    mocks.timeline = [{ type: "comment", content, created_at: "2026-12-24T13:00:00Z" }];
+    const { container } = renderPanel({ suggestion: null, catalog: CATALOG_WITH_KNOWLEDGE });
+    await waitFor(() =>
+      expect(container.querySelectorAll("[data-split-story]").length).toBe(1),
+    );
+    expect(container.querySelector('[data-split-story="S1"]')?.textContent).toContain("阶段进度入口");
+    expect(container.querySelector("[data-split-feature]")?.textContent).toContain("工作过程可视化");
+    expect(container.querySelector("[data-split-precheck-state]")?.getAttribute("data-split-precheck-state")).toBe("passed");
+    fireEvent.click(container.querySelector('[data-split-story-select="S1"]') as HTMLElement);
+    const detail = container.querySelector('[data-split-story-detail="S1"]') as HTMLElement;
+    expect(detail.querySelector("[data-split-story-scope]")?.textContent).toContain(
+      "导出列表（含筛选）；仅当前项目",
+    );
+    expect(detail.querySelector("[data-split-story-sources]")?.textContent).toContain("BIZ-001");
+  });
 });
