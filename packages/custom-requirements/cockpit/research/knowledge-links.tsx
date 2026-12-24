@@ -58,6 +58,7 @@ export function KnowledgeLinksText({
           )}
         >
           {link.title}
+          <span className="ml-1 text-caption">{RESEARCH_COPY.knowledge.linksUnresolved}</span>
         </button>,
       );
     }

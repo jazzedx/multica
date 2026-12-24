@@ -650,6 +650,22 @@ export function ResearchWorkbench({
   const [previewMaterialId, setPreviewMaterialId] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [editing, setEditing] = useState<{ category: KnowledgeBaseCategory; entry?: KnowledgeBaseEntry } | null>(null);
+  // Quality-panel jumps land keyboard focus on a concrete control: the evidence
+  // refs field of the editor, or the arbitration group of a conflicted page.
+  const [editorFocusField, setEditorFocusField] = useState<string | null>(null);
+  const [focusArbitrateTick, setFocusArbitrateTick] = useState(0);
+  useEffect(() => {
+    if (!editing || !editorFocusField) return;
+    const field = document.getElementById(editorFocusField);
+    if (!(field instanceof HTMLElement)) return;
+    field.focus();
+    setEditorFocusField(null);
+  }, [editing, editorFocusField]);
+  useEffect(() => {
+    if (focusArbitrateTick === 0) return;
+    const target = document.querySelector("[data-arbitrate-group] button");
+    if (target instanceof HTMLElement) target.focus();
+  }, [focusArbitrateTick]);
   const [notice, setNotice] = useState<string | null>(null);
   const [noticeSheetDoc, setNoticeSheetDoc] = useState<{
     notice: string;
@@ -2011,8 +2027,12 @@ export function ResearchWorkbench({
                   onFocusEvidence={(entryId) => {
                     const page = knowledgePages.find((item) => item.id === entryId);
                     const category = catalog?.knowledge.find((item) => item.key === page?.categoryKey);
-                    if (page && category) setEditing({ category, entry: page.entry });
+                    if (page && category) {
+                      setEditing({ category, entry: page.entry });
+                      setEditorFocusField("research-entry-evidence-refs");
+                    }
                   }}
+                  onFocusConflict={() => setFocusArbitrateTick((tick) => tick + 1)}
                 />
               )}
             </div>
@@ -2126,7 +2146,11 @@ export function ResearchWorkbench({
                     backlinks={knowledgeBacklinks.get(selectedKnowledgePage.id) ?? []}
                     change={entryChanges[selectedKnowledgePage.id] ?? null}
                     aiSuggestions={pendingDrafts
-                      .filter((draft) => draft.id === selectedKnowledgePage.id)
+                      .filter(
+                        (draft) =>
+                          draft.id.toUpperCase() === selectedKnowledgePage.id.toUpperCase() ||
+                          draft.conflictWith?.trim().toUpperCase() === selectedKnowledgePage.id.toUpperCase(),
+                      )
                       .map((draft) => ({ id: draft.id, title: draft.title, content: draft.content }))}
                     busy={busy}
                     onSelectPage={selectKnowledgePage}

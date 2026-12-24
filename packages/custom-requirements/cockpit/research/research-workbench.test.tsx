@@ -6481,6 +6481,46 @@ describe("ResearchWorkbench knowledge layer (LLM wiki)", () => {
     expect(directory.querySelector('[data-directory-page="BP-003"]')).toBeTruthy();
   });
 
+  it("lists pending AI drafts that point at the page as read-only suggestions", async () => {
+    const storageKey = researchDraftStorageKey("ws-1", "p1");
+    localStorage.setItem(
+      storageKey,
+      serializeDraftEntries([
+        {
+          categoryKey: "business_rule",
+          id: "BR-002",
+          title: "退款新口径",
+          content: "14 天内可退款",
+          source: "MAT-001",
+          relatedRequirements: [],
+          status: "待确认",
+          conflictWith: "BR-001",
+        },
+      ]),
+    );
+    mocks.search = "?project=p1&zone=knowledge&page=BR-001";
+    mocks.catalog = wikiCatalog();
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-knowledge-page="BR-001"]')).toBeTruthy());
+    const article = document.querySelector('[data-knowledge-page="BR-001"]') as HTMLElement;
+    const suggestions = within(article).getByRole("region", {
+      name: RESEARCH_COPY.knowledge.aiSuggestionsTitle,
+    });
+    expect(suggestions.textContent).toContain("退款新口径");
+    expect(suggestions.textContent).toContain("14 天内可退款");
+    expect(suggestions.textContent).not.toContain(RESEARCH_COPY.knowledge.aiSuggestionsEmpty);
+    expect(suggestions.querySelectorAll("button")).toHaveLength(0);
+
+    // A page with no linked draft keeps the empty copy.
+    fireEvent.click(document.querySelector('[data-directory-page="BP-003"]') as HTMLElement);
+    await waitFor(() => expect(document.querySelector('[data-knowledge-page="BP-003"]')).toBeTruthy());
+    const other = document.querySelector('[data-knowledge-page="BP-003"]') as HTMLElement;
+    expect(
+      within(other).getByRole("region", { name: RESEARCH_COPY.knowledge.aiSuggestionsTitle }).textContent,
+    ).toContain(RESEARCH_COPY.knowledge.aiSuggestionsEmpty);
+  });
+
   it("shows a notice instead of a fabricated page when ?page= points at a missing entry", async () => {
     mocks.search = "?project=p1&zone=knowledge&page=BP-999";
     mocks.catalog = wikiCatalog();
@@ -6509,6 +6549,46 @@ describe("ResearchWorkbench knowledge layer (LLM wiki)", () => {
       expect(mocks.push).toHaveBeenLastCalledWith(expect.not.stringContaining("knowledgeView=lint"));
     }
     expect(props.wsId).toBe("ws-1");
+  });
+
+  it("moves focus to the arbitration buttons or the evidence field from the quality view", async () => {
+    mocks.search = "?project=p1&zone=knowledge&knowledgeView=lint";
+    const base = wikiCatalog();
+    mocks.catalog = {
+      ...base,
+      knowledge: base.knowledge.map((category: Record<string, unknown>) =>
+        category.key === "open_question"
+          ? {
+              ...category,
+              entries: (category.entries as Record<string, unknown>[]).map((item) => ({ ...item, source: "" })),
+            }
+          : category,
+      ),
+    };
+    mocks.changesEntries = {
+      "BR-001": {
+        change: "conflict",
+        doc_id: "doc-br",
+        revision: 2,
+        version_number: 2,
+        previous_version: 1,
+        changed_fields: ["content"],
+      },
+    };
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-lint-group="conflict"]')).toBeTruthy());
+    const conflict = document.querySelector('[data-lint-group="conflict"]') as HTMLElement;
+    fireEvent.click(conflict.querySelector("button") as HTMLElement);
+    await waitFor(() => expect(document.querySelector("[data-arbitrate-group]")).toBeTruthy());
+    expect(document.activeElement).toBe(document.querySelector("[data-arbitrate-group] button"));
+
+    fireEvent.click(document.querySelector('[data-knowledge-view="lint"]') as HTMLElement);
+    await waitFor(() => expect(document.querySelector('[data-lint-group="noEvidence"]')).toBeTruthy());
+    const noEvidence = document.querySelector('[data-lint-group="noEvidence"]') as HTMLElement;
+    fireEvent.click(noEvidence.querySelector("button") as HTMLElement);
+    await waitFor(() => expect(document.querySelector("#research-entry-evidence-refs")).toBeTruthy());
+    expect(document.activeElement).toBe(document.querySelector("#research-entry-evidence-refs"));
   });
 
   it("writes the wiki fields from the entry editor and confirms pages as a human", async () => {

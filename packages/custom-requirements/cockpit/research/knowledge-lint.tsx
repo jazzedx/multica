@@ -27,18 +27,21 @@ export function KnowledgeLint({
   now,
   onSelectPage,
   onFocusEvidence,
+  onFocusConflict,
 }: {
   catalog: ProjectKnowledgeBase;
   changes: KnowledgeBaseChanges | null;
   now?: Date;
   onSelectPage: (entryId: string) => void;
   onFocusEvidence?: (entryId: string) => void;
+  onFocusConflict?: (entryId: string) => void;
 }) {
   const result = computeKnowledgeLint(catalog, changes, now ?? new Date());
   const total = GROUP_ORDER.reduce((count, group) => count + result[group].length, 0);
   const handleClick = (group: KnowledgeLintGroup, item: LintItem) => {
     onSelectPage(item.entryId);
     if (group === "noEvidence") onFocusEvidence?.(item.entryId);
+    if (group === "conflict") onFocusConflict?.(item.entryId);
   };
   const detailFor = (group: KnowledgeLintGroup, item: LintItem) => {
     if (group === "stale" && typeof item.days === "number") {

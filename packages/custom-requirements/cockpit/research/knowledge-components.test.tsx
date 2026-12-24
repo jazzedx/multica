@@ -163,7 +163,9 @@ describe("KnowledgePage", () => {
     // Resolved wiki link jumps to the target page; unresolved shows「未创建」.
     fireEvent.click(article.querySelector('[data-wiki-link="BR-001"]') as HTMLElement);
     expect(onSelectPage).toHaveBeenCalledWith("BR-001");
-    fireEvent.click(article.querySelector('[data-unresolved="true"]') as HTMLElement);
+    const unresolved = article.querySelector('[data-unresolved="true"]') as HTMLElement;
+    expect(unresolved.textContent).toContain(RESEARCH_COPY.knowledge.linksUnresolved);
+    fireEvent.click(unresolved);
     expect(onCreateHint).toHaveBeenCalledWith("缺失页");
 
     // AI suggestions stay read-only.
@@ -365,6 +367,39 @@ describe("KnowledgeLint", () => {
     expect(onFocusEvidence).toHaveBeenCalledWith("BP-001");
     const stale = document.querySelector('[data-lint-group="stale"]') as HTMLElement;
     expect(stale).toBeTruthy();
+  });
+
+  it("asks the caller to focus the arbitration entry for a conflict lint item", () => {
+    const model = catalog([category("business_rule", "业务规则", [rule])]);
+    const changes: KnowledgeBaseChanges = {
+      projectId: "p1",
+      entries: {
+        "BR-001": {
+          change: "conflict",
+          docId: "doc-br",
+          revision: 2,
+          versionNumber: 2,
+          previousVersion: 1,
+          changedFields: ["content"],
+        },
+      },
+    };
+    const onSelectPage = vi.fn();
+    const onFocusConflict = vi.fn();
+    render(
+      <KnowledgeLint
+        catalog={model}
+        changes={changes}
+        now={new Date("2026-12-24T00:00:00Z")}
+        onSelectPage={onSelectPage}
+        onFocusConflict={onFocusConflict}
+      />,
+    );
+    const conflict = document.querySelector('[data-lint-group="conflict"]') as HTMLElement;
+    expect(conflict.textContent).toContain("1");
+    fireEvent.click(conflict.querySelector("button") as HTMLElement);
+    expect(onSelectPage).toHaveBeenCalledWith("BR-001");
+    expect(onFocusConflict).toHaveBeenCalledWith("BR-001");
   });
 
   it("shows the empty quality copy when nothing is flagged", () => {
