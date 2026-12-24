@@ -131,6 +131,14 @@ export interface KnowledgeBaseMaterial {
   originalSource?: string;
 }
 
+/** One line of a knowledge page's 变更记录. */
+export interface KnowledgeChangeRecord {
+  at: string;
+  actor: string;
+  action: string;
+  summary: string;
+}
+
 export interface KnowledgeBaseEntry {
   id: string;
   title: string;
@@ -147,6 +155,16 @@ export interface KnowledgeBaseEntry {
   confirmedBy: string;
   confirmedAt: string;
   confirmedRevision: number;
+  /** 二级类型 (系统 / 数据对象 on 业务流程, 风险 on 痛点与目标); "" when unset. */
+  secondaryType: string;
+  /** 流程阶段 (AS-IS / TO-BE) on business-process pages; "" when unset. */
+  flowStage: string;
+  keyPoints: readonly string[];
+  details: string;
+  evidenceRefs: readonly string[];
+  owner: string;
+  updatedAt: string;
+  changeLog: readonly KnowledgeChangeRecord[];
   source: string;
   relatedRequirements: readonly string[];
   status: string;
@@ -338,6 +356,14 @@ function parseEntry(value: unknown): KnowledgeBaseEntry | null {
     confirmedBy: asString(record.confirmed_by),
     confirmedAt: asString(record.confirmed_at),
     confirmedRevision: asNumber(record.confirmed_revision),
+    secondaryType: asString(record.secondary_type),
+    flowStage: asString(record.flow_stage),
+    keyPoints: asStringArray(record.key_points),
+    details: asString(record.details),
+    evidenceRefs: asStringArray(record.evidence_refs),
+    owner: asString(record.owner),
+    updatedAt: asString(record.updated_at),
+    changeLog: parseKnowledgeChangeLog(record.change_log),
     source: asString(record.source),
     relatedRequirements: asStringArray(record.related_requirements),
     status: asString(record.status),
@@ -346,6 +372,23 @@ function parseEntry(value: unknown): KnowledgeBaseEntry | null {
     line: asNumber(record.line),
     issues: asStringArray(record.issues),
   };
+}
+
+/** Reads a `change_log` list, skipping malformed records. */
+function parseKnowledgeChangeLog(value: unknown): KnowledgeChangeRecord[] {
+  if (!Array.isArray(value)) return [];
+  const records: KnowledgeChangeRecord[] = [];
+  for (const item of value) {
+    const record = asRecord(item);
+    if (!record) continue;
+    const at = asString(record.at).trim();
+    const actor = asString(record.actor).trim();
+    const action = asString(record.action).trim();
+    const summary = asString(record.summary).trim();
+    if (!at && !actor && !action && !summary) continue;
+    records.push({ at, actor, action, summary });
+  }
+  return records;
 }
 
 export function parseKnowledgeBaseChanges(raw: unknown): KnowledgeBaseChanges | null {
@@ -840,6 +883,14 @@ export interface KnowledgeEntryDraft {
   confirmedBy?: string;
   confirmedAt?: string;
   confirmedRevision?: number;
+  secondaryType?: string;
+  flowStage?: string;
+  keyPoints?: readonly string[];
+  details?: string;
+  evidenceRefs?: readonly string[];
+  owner?: string;
+  updatedAt?: string;
+  changeLog?: readonly KnowledgeChangeRecord[];
   source: string;
   relatedRequirements: readonly string[];
   status: string;
@@ -851,6 +902,25 @@ export function renderKnowledgeEntry(entry: KnowledgeEntryDraft): string {
     `- 标题：${entry.title.trim()}`,
     `- 内容：${entry.content.trim()}`,
   ];
+  const secondaryType = entry.secondaryType?.trim();
+  if (secondaryType) lines.push(`- 二级类型：${secondaryType}`);
+  const flowStage = entry.flowStage?.trim();
+  if (flowStage) lines.push(`- 流程阶段：${flowStage.toUpperCase()}`);
+  const keyPoints = (entry.keyPoints ?? []).map((point) => point.trim()).filter(Boolean);
+  if (keyPoints.length > 0) lines.push(`- 要点：${keyPoints.join("；")}`);
+  const details = entry.details?.trim();
+  if (details) {
+    details.split(/\r?\n/).forEach((line, index) => {
+      if (index === 0) lines.push(`- 详细说明：${line}`);
+      else lines.push(line === "" ? "  " : `  ${line}`);
+    });
+  }
+  const evidenceRefs = (entry.evidenceRefs ?? []).map((ref) => ref.trim()).filter(Boolean);
+  if (evidenceRefs.length > 0) lines.push(`- 证据引用：${evidenceRefs.join("；")}`);
+  const owner = entry.owner?.trim();
+  if (owner) lines.push(`- 负责人：${owner}`);
+  const updatedAt = entry.updatedAt?.trim();
+  if (updatedAt) lines.push(`- 更新时间：${updatedAt}`);
   const optional: [string, string | undefined][] = [
     ["条件", entry.condition],
     ["动作", entry.action],
@@ -876,6 +946,15 @@ export function renderKnowledgeEntry(entry: KnowledgeEntryDraft): string {
     `- 关联需求：${joinIdField(entry.relatedRequirements)}`,
     `- 状态：${entry.status.trim() || "待确认"}`,
   );
+  const changeLog = (entry.changeLog ?? []).filter(
+    (record) => record.at.trim() || record.actor.trim() || record.action.trim() || record.summary.trim(),
+  );
+  if (changeLog.length > 0) {
+    lines.push("- 变更记录：");
+    for (const record of changeLog) {
+      lines.push(`  - ${record.at.trim()} · ${record.actor.trim()} · ${record.action.trim()} · ${record.summary.trim()}`);
+    }
+  }
   return lines.join("\n");
 }
 
