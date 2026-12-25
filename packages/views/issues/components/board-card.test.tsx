@@ -254,14 +254,32 @@ describe("BoardCardContent condensed layout", () => {
 
     const pill = container.querySelector('[data-slot="board-card-project"]')!;
     expect(pill.textContent).toContain("Multica 体验优化");
-    // Folder icon + name in the muted rounded pill, matching the pre-VTX-326 card.
-    expect(pill.querySelector('[aria-hidden="true"]')?.textContent).toBe("📁");
+    // No custom icon: the pill falls back to the outlined FolderKanban icon,
+    // the same glyph the sidebar project row uses (not the 📁 emoji).
+    const icon = pill.querySelector("svg")!;
+    expect(icon).not.toBeNull();
+    expect(icon.getAttribute("class")).toContain("size-3.5");
+    expect(icon.getAttribute("class")).toContain("text-muted-foreground");
+    expect(pill.textContent).not.toContain("📁");
     expect(pill.className).toContain("rounded-full");
     expect(pill.className).toContain("bg-muted/60");
     // Hover info uses the shared tooltip + aria-label instead of a native title.
     expect(pill.getAttribute("title")).toBeNull();
     expect(pill.getAttribute("aria-label")).toBe("Project: Multica 体验优化");
     expect(pill.getAttribute("tabindex")).toBe("0");
+  });
+
+  it("keeps a project's custom emoji icon in the pill", () => {
+    const { container } = renderWithI18n(
+      <NavigationProvider value={navigation}>
+        <BoardCardContent issue={makeIssue()} project={{ ...project, icon: "🚀" }} />
+      </NavigationProvider>,
+    );
+
+    const pill = container.querySelector('[data-slot="board-card-project"]')!;
+    expect(pill.textContent).toContain("🚀");
+    expect(pill.textContent).toContain("Multica 体验优化");
+    expect(pill.querySelector("svg")).toBeNull();
   });
 
   it("renders the project pill even when the issue has no labels", () => {

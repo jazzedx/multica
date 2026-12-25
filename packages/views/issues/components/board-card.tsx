@@ -13,7 +13,7 @@ import { ActorAvatar } from "../../common/actor-avatar";
 import { CardControl } from "../../common/card-control";
 import { useWorkspacePaths, issueRouteRef } from "@multica/core/paths";
 import { useActorName } from "@multica/core/workspace/hooks";
-import { Clock } from "@multica/ui/icons";
+import { Clock, FolderKanban } from "@multica/ui/icons";
 import { useLocale, useT, useTimeAgo } from "../../i18n";
 import { DeferredTooltip } from "../../common/deferred-tooltip";
 import { useMinuteNow } from "../../common/use-now";
@@ -250,7 +250,14 @@ export const BoardCardContent = memo(function BoardCardContent({
                   aria-label={projectTooltip ?? project!.title}
                   className="inline-flex min-w-0 items-center gap-1 rounded-full bg-muted/60 px-1.5 py-0.5 text-micro text-muted-foreground max-w-40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 >
-                  <ProjectIcon project={project} size="sm" />
+                  {project!.icon ? (
+                    <ProjectIcon project={project} size="sm" />
+                  ) : (
+                    <FolderKanban
+                      className="size-3.5 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                  )}
                   <span className="truncate">{project!.title}</span>
                 </span>
               }
