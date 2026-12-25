@@ -57,6 +57,8 @@ export interface DocsScenario {
   defaultAgentName: string;
   /** 产物形态 */
   artifact: string;
+  /** 产物短名：只用于产物区「生成中」标题 */
+  artifactName: string;
   /** 对应的既有工作台助手能力 */
   capability: DocsScenarioCapability;
 }
@@ -70,6 +72,7 @@ export const DOCS_SCENARIOS: readonly DocsScenario[] = [
       "把「智能体任务工作区可视化」的客户反馈整理成 PRD，重点写方案对比和工作过程可视化。",
     defaultAgentName: "Mika",
     artifact: "PRD 文档（目标与范围、验收标准、风险）",
+    artifactName: "PRD 文档",
     capability: {
       kind: "research_question",
       stageId: "docs.spec",
@@ -85,6 +88,7 @@ export const DOCS_SCENARIOS: readonly DocsScenario[] = [
     starter: "为方案对比与工作过程可视化补一份接口契约和数据模型。",
     defaultAgentName: "Mika",
     artifact: "规格与契约（接口、字段、数据模型）",
+    artifactName: "规格与契约",
     capability: {
       kind: "research_question",
       stageId: "docs.spec",
@@ -99,6 +103,7 @@ export const DOCS_SCENARIOS: readonly DocsScenario[] = [
     starter: "把 Q3 客户反馈素材整理成调研纪要，列出结论和待确认项。",
     defaultAgentName: "Mika",
     artifact: "调研纪要（结论与待确认项）",
+    artifactName: "调研纪要",
     capability: {
       kind: "research_report",
       stageId: "research.report",
@@ -113,6 +118,7 @@ export const DOCS_SCENARIOS: readonly DocsScenario[] = [
     starter: "把今天的评审会整理成会议纪要，输出结论、待办和负责人。",
     defaultAgentName: "Mika",
     artifact: "会议纪要（结论、待办与负责人）",
+    artifactName: "会议纪要",
     capability: {
       kind: "research_meeting",
       stageId: "research.meeting",
@@ -127,6 +133,7 @@ export const DOCS_SCENARIOS: readonly DocsScenario[] = [
     starter: "把这份 PRD 拆成 Feature / Story，并说明每一刀的拆分依据。",
     defaultAgentName: "Mika",
     artifact: "需求拆分建议（Feature / Story 与拆分依据）",
+    artifactName: "需求拆分建议",
     capability: {
       kind: "requirement_analysis",
       stageId: "docs.analysis",

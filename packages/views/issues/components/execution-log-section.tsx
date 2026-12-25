@@ -24,6 +24,7 @@ import { AgentAvatarStack } from "../../agents/components/agent-avatar-stack";
 import { formatDuration } from "../../agents/components/agent-activity-hover-content";
 import { TranscriptButton } from "../../common/task-transcript";
 import { cancellationActorLabel, cancelReasonLabel, failureReasonLabel } from "../../agents/components/tabs/task-failure";
+import { useTaskFailureTarget } from "../../agents/components/tabs/task-failure-target";
 import { IssueSidebarCollapsible, IssueSidebarSectionHeader } from "./issue-sidebar-section";
 import { useT } from "../../i18n";
 import { compareActiveIssueTasks } from "./active-task-order";
@@ -464,9 +465,10 @@ function PastRow({ task, issueId, showIssue = false }: { task: AgentTask; issueI
           name: getActorName("agent", task.reassigned_to_agent_id),
         })
       : null;
+  const failureTarget = useTaskFailureTarget(task);
   const failureLabel =
     task.status === "failed"
-      ? failureReasonLabel(task.failure_reason, tAgents)
+      ? failureReasonLabel(task.failure_reason, tAgents, failureTarget)
       : reassignedLabel ?? cancelReasonLabel(task, tAgents);
   const cancellationLabel = reassignedLabel ? null : cancellationActorLabel(task, tAgents);
   // Hovering the status mark reveals the localized reason, never the raw

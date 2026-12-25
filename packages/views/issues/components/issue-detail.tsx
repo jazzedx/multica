@@ -4629,6 +4629,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
           <IssueStandbyBanner issue={issue} guest={guest} />
           {!guest && (
             <IssueWorkflowBar
+              issueId={id}
               projectId={issue.project_id}
               currentStatus={issue.status}
               timeline={timeline}

@@ -22,6 +22,7 @@ function overviewModel(overrides: Partial<ResearchOverviewModel> = {}): Research
     categoryCount: 6,
     categoryCoverage: [],
     pendingCount: 2,
+    pendingReviewCount: 2,
     conflictCount: 1,
     lastUpdatedAt: "2026-12-05T10:00:00Z",
     ...overrides,
@@ -84,7 +85,7 @@ describe("ResearchOverview", () => {
     expect(onSelectZone).toHaveBeenLastCalledWith("knowledge");
 
     fireEvent.click(document.querySelector('[data-overview-stat="pending"]') as HTMLElement);
-    expect(onSelectZone).toHaveBeenLastCalledWith("knowledge", { filter: "pending" });
+    expect(onSelectZone).toHaveBeenLastCalledWith("knowledge", { knowledgeView: "review" });
 
     fireEvent.click(document.querySelector('[data-overview-stat="conflict"]') as HTMLElement);
     expect(onSelectZone).toHaveBeenLastCalledWith("knowledge", { filter: "conflict" });

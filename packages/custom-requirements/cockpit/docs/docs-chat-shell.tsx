@@ -2,13 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Project } from "@multica/core/types";
-import { Search, FileText, Plus } from "@multica/ui/icons";
+import { Search, FileText, LoaderCircle, Plus } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
 import { ChatSessionsRail, ChatSurface } from "../../pipeline-console/chat-surface";
 import { useChatController } from "@multica/views/chat/components/use-chat-controller";
 import { AssistantPickerView } from "../assistant-picker";
-import { findMikaAgent } from "../assistant-picker-model";
+import { assistantInitial, findMikaAgent } from "../assistant-picker-model";
 import { DOCS_COPY } from "./copy";
 import {
   DOCS_DEFAULT_SCENARIO_ID,
@@ -90,7 +90,68 @@ export interface DocsChatShellProps {
   onOpenNewCandidate: () => void;
 }
 
-function ArtifactBody({ content }: { content?: ReactNode }) {
+function AssistantInitialsAvatar({ name }: { name: string }) {
+  return (
+    <span
+      data-docs-empty-avatar
+      aria-hidden="true"
+      className="flex size-11 shrink-0 items-center justify-center rounded-full bg-brand text-base font-medium text-brand-foreground"
+    >
+      {assistantInitial(name)}
+    </span>
+  );
+}
+
+function ArtifactBody({
+  content,
+  generating,
+}: {
+  content?: ReactNode;
+  generating?: { artifactName: string } | null;
+}) {
+  if (generating) {
+    const title = DOCS_COPY.shell.artifactGeneratingTitle(generating.artifactName);
+    if (content) {
+      return (
+        <>
+          <div
+            data-artifact-generating
+            role="status"
+            aria-live="polite"
+            className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-2 text-caption text-muted-foreground"
+          >
+            <LoaderCircle
+              className="size-3 shrink-0 animate-spin motion-reduce:animate-none"
+              aria-hidden="true"
+            />
+            <span className="min-w-0 truncate">{title}</span>
+          </div>
+          <div data-artifact-body className="min-h-0 flex-1 overflow-y-auto p-3">
+            {content}
+          </div>
+        </>
+      );
+    }
+    return (
+      <div
+        data-artifact-generating
+        role="status"
+        aria-live="polite"
+        className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 py-10 text-center"
+      >
+        <span className="inline-flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
+          <LoaderCircle
+            className="size-5 animate-spin motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+        </span>
+        <p className="text-body font-medium text-foreground">{title}</p>
+        <p className="max-w-xs text-caption text-muted-foreground">
+          {DOCS_COPY.shell.artifactGeneratingHint}
+        </p>
+      </div>
+    );
+  }
   if (content) {
     return (
       <div data-artifact-body className="min-h-0 flex-1 overflow-y-auto p-3">
@@ -205,6 +266,10 @@ export function DocsChatShell({
         })
       : null;
   const activeArtifactContent = scenarioArtifact ?? artifactContent;
+  const generating =
+    scenarioChat.sending || !!controller.pendingTaskId
+      ? { artifactName: scenario.artifactName }
+      : null;
 
   // An open shared chat session keeps the agent it was created with; show that
   // agent in the header instead of the scenario's next-chat preference.
@@ -791,6 +856,7 @@ export function DocsChatShell({
               data-docs-empty-state
               className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 py-8 text-center"
             >
+              <AssistantInitialsAvatar name={scenarioAgent.choice.name} />
               <h3 className="text-title-sm font-medium text-foreground">
                 {SCENARIO_COPY.emptyTitle(scenarioAgent.choice.name)}
               </h3>
@@ -845,7 +911,7 @@ export function DocsChatShell({
         <div className="flex h-12 shrink-0 items-center border-b border-border px-4">
           <p className="text-body font-medium">{DOCS_COPY.shell.artifactPanelTitle}</p>
         </div>
-        <ArtifactBody content={activeArtifactContent} />
+        <ArtifactBody content={activeArtifactContent} generating={generating} />
       </aside>
 
       {artifactDrawerOpen ? (
@@ -875,7 +941,7 @@ export function DocsChatShell({
                 {DOCS_COPY.shell.artifactClose}
               </Button>
             </div>
-            <ArtifactBody content={activeArtifactContent} />
+            <ArtifactBody content={activeArtifactContent} generating={generating} />
           </aside>
         </>
       ) : null}

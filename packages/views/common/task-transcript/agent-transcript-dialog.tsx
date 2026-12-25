@@ -70,6 +70,7 @@ import { ActorAvatar } from "../actor-avatar";
 import { AttributionBadge } from "../../issues/components/attribution-badge";
 import { plainTriggerSummary, useFormatSpend } from "../../issues/components/task-run-labels";
 import { cancellationActorLabel, cancelReasonLabel, failureReasonLabel } from "../../agents/components/tabs/task-failure";
+import { useTaskFailureTarget } from "../../agents/components/tabs/task-failure-target";
 import { RichContent } from "../../rich-content";
 import { api } from "@multica/core/api";
 import {
@@ -1024,9 +1025,10 @@ export function AgentTranscriptDialog({
   //     find "which worktree holds my preserved work" and "which machine
   //     needs upgrading") but labelled as a technical detail rather than
   //     presented as the reason, and never merged into the localized text.
+  const failureTarget = useTaskFailureTarget(task);
   const reasonLabel =
     task.status === "failed"
-      ? failureReasonLabel(task.failure_reason, t)
+      ? failureReasonLabel(task.failure_reason, t, failureTarget)
       : cancelReasonLabel(task, t);
   const hasRunDetails =
     !!runtimeInfo ||

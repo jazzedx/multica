@@ -1053,6 +1053,7 @@
   "task_failure": {
     "cancelled_by_system": "Annulée par le système",
     "cancelled_by_actor": "Annulée par {{name}}",
+    "reason_with_target": "{{reason}} ({{target}})",
     "reasons": {
       "queued_expired": "Délai d'attente dans la file expiré",
       "runtime_offline": "Daemon hors ligne",

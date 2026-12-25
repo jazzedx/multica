@@ -22,6 +22,8 @@ export interface ResearchOverviewInput {
   candidates?: readonly { updatedAt?: string | null }[];
   /** `updatedAt` by doc id, from the workspace doc tree. Missing ids are ignored. */
   docUpdatedAt?: Readonly<Record<string, string>>;
+  /** Pending change proposals in the local review store (`pendingProposalCount`). */
+  pendingReviewCount?: number;
 }
 
 export interface ResearchOverviewCategoryCoverage {
@@ -47,6 +49,8 @@ export interface ResearchOverviewModel {
   categoryCoverage: readonly ResearchOverviewCategoryCoverage[];
   /** Entries still waiting for a human: pending / added / revised (never conflicts). */
   pendingCount: number;
+  /** AI change proposals waiting for review (`pendingProposalCount` of the review store). */
+  pendingReviewCount: number;
   conflictCount: number;
   /** Materials ready to be read / cited / extracted (已解析). */
   readyMaterialCount: number;
@@ -170,6 +174,7 @@ export function buildResearchOverview(input: ResearchOverviewInput): ResearchOve
     categoryCount: categoryCountTotal,
     categoryCoverage,
     pendingCount,
+    pendingReviewCount: input.pendingReviewCount ?? 0,
     conflictCount,
     readyMaterialCount,
     parsingMaterialCount,
