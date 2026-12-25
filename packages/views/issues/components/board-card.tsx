@@ -142,6 +142,15 @@ export const BoardCardContent = memo(function BoardCardContent({
   const fullUpdated = shortUpdated
     ? `${t(($) => $.card.updated_ago, { time: timeAgo(issue.updated_at) })} · ${formatExactTime(issue.updated_at, locale, timeZone)}`
     : null;
+  const projectTooltip = project
+    ? t(($) => $.card.project_tooltip, { title: project.title })
+    : null;
+  const childProgressTooltip = childProgress
+    ? t(($) => $.card.child_progress_tooltip, {
+        done: childProgress.done,
+        total: childProgress.total,
+      })
+    : null;
   const showLabels = storeProperties.labels && labels.length > 0;
   // Keeps the label row from rendering an empty flex container when the status
   // chip is the only thing in it and it decides to render nothing.
@@ -231,15 +240,23 @@ export const BoardCardContent = memo(function BoardCardContent({
         {assigneeNode}
         <span className="ml-auto flex shrink-0 items-center gap-1.5">
           {showChildProgress && (
-            <span
-              data-slot="board-card-child-progress"
-              className="inline-flex shrink-0 items-center gap-1"
-            >
-              <ProgressRing done={childProgress!.done} total={childProgress!.total} size={14} />
-              <span className="text-micro text-muted-foreground tabular-nums font-medium">
-                {childProgress!.done}/{childProgress!.total}
-              </span>
-            </span>
+            <DeferredTooltip
+              openOnFocus
+              content={childProgressTooltip}
+              trigger={
+                <span
+                  data-slot="board-card-child-progress"
+                  tabIndex={0}
+                  aria-label={childProgressTooltip ?? undefined}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  <ProgressRing done={childProgress!.done} total={childProgress!.total} size={14} />
+                  <span className="text-micro text-muted-foreground tabular-nums font-medium">
+                    {childProgress!.done}/{childProgress!.total}
+                  </span>
+                </span>
+              }
+            />
           )}
           {shortUpdated && (
             <DeferredTooltip
@@ -272,14 +289,21 @@ export const BoardCardContent = memo(function BoardCardContent({
         >
           <CustomStatusChip status={issue.status} />
           {showProject && (
-            <span
-              data-slot="board-card-project"
-              className="inline-flex min-w-0 items-center gap-1 rounded-full bg-muted/60 px-1.5 py-0.5 text-micro text-muted-foreground max-w-40"
-              title={project!.title}
-            >
-              <ProjectIcon project={project} size="sm" />
-              <span className="truncate">{project!.title}</span>
-            </span>
+            <DeferredTooltip
+              openOnFocus
+              content={projectTooltip}
+              trigger={
+                <span
+                  data-slot="board-card-project"
+                  tabIndex={0}
+                  aria-label={projectTooltip ?? project!.title}
+                  className="inline-flex min-w-0 items-center gap-1 rounded-full bg-muted/60 px-1.5 py-0.5 text-micro text-muted-foreground max-w-40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  <ProjectIcon project={project} size="sm" />
+                  <span className="truncate">{project!.title}</span>
+                </span>
+              }
+            />
           )}
           {showLabels && labels.slice(0, 2).map((label) => (
             <LabelChip

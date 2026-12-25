@@ -1503,7 +1503,9 @@
   },
   "card": {
     "update_failed": "No se ha podido actualizar la tarea",
-    "updated_ago": "Actualizada {{time}}"
+    "updated_ago": "Actualizada {{time}}",
+    "project_tooltip": "Proyecto: {{title}}",
+    "child_progress_tooltip": "Progreso de subtareas: {{done}}/{{total}} completadas"
   },
   "actions": {
     "status": "Estado",

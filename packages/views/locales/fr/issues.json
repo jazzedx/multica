@@ -1592,7 +1592,9 @@
   },
   "card": {
     "update_failed": "Échec de la mise à jour de la tâche",
-    "updated_ago": "Mis à jour {{time}}"
+    "updated_ago": "Mis à jour {{time}}",
+    "project_tooltip": "Projet : {{title}}",
+    "child_progress_tooltip": "Avancement des sous-tâches : {{done}}/{{total}} terminées"
   },
   "actions": {
     "rename_issue": "Renommer la tâche",

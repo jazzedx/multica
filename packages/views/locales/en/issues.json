@@ -1592,7 +1592,9 @@
   },
   "card": {
     "update_failed": "Failed to update issue",
-    "updated_ago": "Updated {{time}}"
+    "updated_ago": "Updated {{time}}",
+    "project_tooltip": "Project: {{title}}",
+    "child_progress_tooltip": "Sub-issue progress: {{done}}/{{total}} completed"
   },
   "actions": {
     "rename_issue": "Rename issue",

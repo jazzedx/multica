@@ -1592,7 +1592,9 @@
   },
   "card": {
     "update_failed": "Falha ao atualizar a tarefa",
-    "updated_ago": "Atualizada {{time}}"
+    "updated_ago": "Atualizada {{time}}",
+    "project_tooltip": "Projeto: {{title}}",
+    "child_progress_tooltip": "Progresso das subtarefas: {{done}}/{{total}} concluídas"
   },
   "actions": {
     "rename_issue": "Renomear tarefa",

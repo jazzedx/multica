@@ -1532,7 +1532,9 @@
   },
   "card": {
     "update_failed": "태스크를 업데이트하지 못했습니다",
-    "updated_ago": "{{time}} 수정됨"
+    "updated_ago": "{{time}} 수정됨",
+    "project_tooltip": "프로젝트: {{title}}",
+    "child_progress_tooltip": "하위 태스크 진행률: {{done}}/{{total}} 완료"
   },
   "actions": {
     "rename_issue": "태스크 이름 변경",
