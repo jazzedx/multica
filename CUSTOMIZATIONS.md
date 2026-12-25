@@ -1425,9 +1425,9 @@ move when the issue's project is bound to a non-default workflow.
 | `packages/views/workflows/workflow-editor-page.tsx` | Draft `Handoff` type, `draftFrom`, `hasHandoff` and full-save payload carry the flags | Low. Additive field passthrough. |
 | `packages/views/locales/*/issues.json` (all 9 locales) | `workflows.handoff.{confirm_before_advance,confirm_before_advance_hint,skippable,skippable_hint}` copy | Low. Additive i18n keys. |
 | `packages/custom-requirements/collab/workflow.ts` | Treat `flow_*` stage keys like legacy `stage_*` keys so person-handled pipeline stages render as stage cards; the workspace's first non-default workflow is the fallback flow | Low. Own custom package; Default is never used as a fallback. |
-| `packages/custom-requirements/linear-flow/{model,model.test,linear-flow-panel,copy,index}.ts(x)` | New custom files: stage plan model, confirm/skip bar with Chinese copy constants, tests | Low. Own custom package. |
-| `packages/custom-requirements/package.json` | Export `./linear-flow` | Low. Registry line. |
-| `apps/web/app/[workspaceSlug]/(dashboard)/issues/[id]/page.tsx` | Mount `<LinearFlowBar issueId={id} />` next to `RequirementCoveragePanel` | Low. Thin mount point; the bar renders nothing outside a custom workflow. |
+| `packages/custom-requirements/linear-flow/{model,model.test,linear-flow-panel,copy,index}.ts(x)` | New custom files: stage plan model, confirm/skip bar with Chinese copy constants, tests. **Removed 2026-12-25 (VTX-315):** the stage bar was merged into the shared workflow bar (`packages/views/workflows/issue-workflow-bar.tsx`), whose stage plan lives in `packages/core/issue-workflows/stage-plan.ts`. `pipeline-nodes.ts` stays. | Low. Own custom package. |
+| `packages/custom-requirements/package.json` | Export `./linear-flow` — removed 2026-12-25 (VTX-315) with the stage bar. | Low. Registry line. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/issues/[id]/page.tsx` | Mount `<LinearFlowBar issueId={id} />` next to `RequirementCoveragePanel` — mount removed 2026-12-25 (VTX-315); the workflow bar inside `IssueDetail` now shows the stage action. | Low. Thin mount point; the bar renders nothing outside a custom workflow. |
 
 ## 工作流无 `todo` 时的起始状态兜底（自定义流水线）
 

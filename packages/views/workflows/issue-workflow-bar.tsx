@@ -5,7 +5,9 @@ import { ChevronDown, Workflow } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
-import { useProjectWithWorkflow } from "@multica/core/issue-workflows";
+import { planWorkflowStage, useProjectWithWorkflow } from "@multica/core/issue-workflows";
+import { useUpdateIssue } from "@multica/core/issues/mutations";
+import { Button } from "@multica/ui/components/ui/button";
 import type { IssueStatusCategory, IssueWorkflowStep, TimelineEntry } from "@multica/core/types";
 import { StatusIcon } from "../issues/components/status-icon";
 import { useStatusLabel } from "../issues/utils/status-label";
@@ -140,11 +142,13 @@ function formatDuration(
 }
 
 export function IssueWorkflowBar({
+  issueId,
   projectId,
   currentStatus,
   timeline,
   runningSince,
 }: {
+  issueId: string;
   projectId: string | null;
   currentStatus: string;
   timeline: readonly TimelineEntry[];
@@ -155,7 +159,10 @@ export function IssueWorkflowBar({
   const catalog = useIssueStatuses(wsId);
   const labelOf = useStatusLabel(wsId);
   const { project, workflow } = useProjectWithWorkflow(wsId, projectId);
+  const updateIssue = useUpdateIssue();
   const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const bodyId = useId();
   const stripRef = useRef<HTMLOListElement>(null);
 
@@ -178,13 +185,65 @@ export function IssueWorkflowBar({
     return buildWorkflowBarModel(workflow.steps, currentStatus, timeline, catalog.categoryOf, Date.now());
   }, [workflow, currentStatus, timeline, catalog]);
 
+  // The manual move this step waits for (confirm / approve / start, plus a
+  // skippable next stage). Only a named workflow asks for one; Default
+  // advances on its own. This is what the old standalone stage bar offered.
+  const stagePlan = useMemo(() => {
+    if (!workflow || workflow.is_default) return null;
+    return planWorkflowStage(workflow, currentStatus, catalog.categoryOf);
+  }, [workflow, currentStatus, catalog]);
+
   if (!workflow || !project || !model) return null;
 
   const statusLabel = labelOf(currentStatus);
+  const disabled = busy !== null || updateIssue.isPending;
+  const move = (to: string) => {
+    setBusy(to);
+    setError(null);
+    updateIssue.mutateAsync({ id: issueId, status: to }).then(
+      () => setBusy(null),
+      (err: unknown) => {
+        setBusy(null);
+        setError(err instanceof Error ? err.message : String(err));
+      },
+    );
+  };
+  const actionLabel = stagePlan
+    ? stagePlan.advance.kind === "start"
+      ? t(($) => $.workflows.bar.action.start, { next: labelOf(stagePlan.nextKey) })
+      : stagePlan.advance.kind === "approve"
+        ? t(($) => $.workflows.bar.action.approve, { next: labelOf(stagePlan.nextKey) })
+        : t(($) => $.workflows.bar.action.confirm, { next: labelOf(stagePlan.nextKey) })
+    : "";
+  const stageSummary = stagePlan
+    ? stagePlan.advance.kind === "start"
+      ? t(($) => $.workflows.bar.action.summary_start, {
+          current: labelOf(stagePlan.currentKey),
+          next: labelOf(stagePlan.nextKey),
+        })
+      : stagePlan.advance.kind === "approve"
+        ? t(($) => $.workflows.bar.action.summary_approve, {
+            current: labelOf(stagePlan.currentKey),
+            next: labelOf(stagePlan.nextKey),
+          })
+        : t(($) => $.workflows.bar.action.summary_confirm, {
+            current: labelOf(stagePlan.currentKey),
+            next: labelOf(stagePlan.nextKey),
+          })
+    : "";
+  const skipLabel = stagePlan?.skip
+    ? t(($) => $.workflows.bar.action.skip, {
+        next: labelOf(stagePlan.skip!.skippedKey),
+        after: labelOf(stagePlan.skip!.to),
+      })
+    : "";
+  const skipHint = stagePlan?.skip
+    ? t(($) => $.workflows.bar.action.skip_hint, { stage: labelOf(stagePlan.skip.skippedKey) })
+    : "";
 
   return (
     <div data-testid="issue-workflow-bar" className="border-b border-border/70">
-      <div className="flex min-h-9 items-center gap-2">
+      <div className="flex min-h-9 flex-wrap items-center gap-x-2 gap-y-1">
         <button
           type="button"
           data-testid="issue-workflow-bar-toggle"
@@ -221,8 +280,36 @@ export function IssueWorkflowBar({
           <span className="shrink-0 tabular-nums">{model.percent}%</span>
           <span className="shrink-0">{open ? t(($) => $.workflows.bar.collapse) : t(($) => $.workflows.bar.expand)}</span>
         </button>
+        {stagePlan ? (
+          <div className="flex shrink-0 items-center gap-1">
+            <Button
+              size="sm"
+              data-testid="issue-workflow-bar-action"
+              disabled={disabled}
+              onClick={() => move(stagePlan.advance.to)}
+            >
+              {busy === stagePlan.advance.to ? t(($) => $.workflows.bar.action.working) : actionLabel}
+            </Button>
+            {stagePlan.skip ? (
+              <Button
+                size="sm"
+                variant="outline"
+                data-testid="issue-workflow-bar-skip"
+                disabled={disabled}
+                onClick={() => move(stagePlan.skip!.to)}
+              >
+                {busy === stagePlan.skip.to ? t(($) => $.workflows.bar.action.working) : skipLabel}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
         {runningSince ? <RunningClock since={runningSince} /> : null}
       </div>
+      {error ? (
+        <p data-testid="issue-workflow-bar-error" className="pb-1 text-caption text-destructive">
+          {error}
+        </p>
+      ) : null}
 
       {open && (
         <div id={bodyId} className="pb-2">
@@ -303,6 +390,12 @@ export function IssueWorkflowBar({
             </span>
             <span className="shrink-0 tabular-nums">{model.percent}%</span>
           </div>
+          {stagePlan ? (
+            <p data-testid="issue-workflow-bar-stage-hint" className="pt-1 text-caption text-muted-foreground">
+              {stageSummary}
+              {stagePlan.skip ? ` ${skipHint}` : ""}
+            </p>
+          ) : null}
         </div>
       )}
     </div>

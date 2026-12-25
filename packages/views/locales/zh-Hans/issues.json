@@ -2102,7 +2102,18 @@
       "running": "运行中 {{time}}",
       "done": "已完成",
       "current": "当前步骤",
-      "pending": "待开始"
+      "pending": "待开始",
+      "action": {
+        "start": "开始「{{next}}」",
+        "confirm": "确认，进入「{{next}}」",
+        "approve": "通过，进入「{{next}}」",
+        "skip": "跳过「{{next}}」，进入「{{after}}」",
+        "working": "处理中…",
+        "skip_hint": "「{{stage}}」已设置为可跳过。",
+        "summary_start": "当前处于「{{current}}」，确认后开始「{{next}}」环节。",
+        "summary_approve": "当前处于人工环节「{{current}}」，通过后进入「{{next}}」。",
+        "summary_confirm": "「{{current}}」环节完成后保持当前状态，确认后进入「{{next}}」。"
+      }
     },
     "default_name": "默认",
     "default_summary": "全部状态，不自动交接",
