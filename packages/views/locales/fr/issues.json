@@ -2164,6 +2164,8 @@
   "workflows": {
     "bar": {
       "label": "Flux de travail",
+      "current_stage": "Étape actuelle : {{status}}",
+      "flow": "Flux complet",
       "summary": "{{done}} / {{total}} étapes · {{status}}",
       "expand": "Développer",
       "collapse": "Réduire",

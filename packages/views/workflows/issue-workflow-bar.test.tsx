@@ -124,17 +124,21 @@ describe("buildWorkflowBarModel", () => {
 });
 
 describe("IssueWorkflowBar", () => {
-  it("starts as one collapsed line with progress and percentage", () => {
+  it("starts as a collapsed card header with the workflow name, stage and progress", () => {
     state.workflow = workflow(["todo", "in_progress", "in_review", "done"]);
     const { container } = renderBar();
 
+    expect(screen.getByTestId("issue-workflow-bar").getAttribute("data-size")).toBe("sm");
+    expect(screen.getByText("Delivery")).toBeTruthy();
+    expect(screen.getByTestId("issue-workflow-bar-current").textContent).toBe("Current stage: In Review");
     expect(screen.getByTestId("issue-workflow-bar-summary").textContent).toBe("2 / 4 steps · In Review");
     expect(screen.getByTestId("issue-workflow-bar-toggle").getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByTestId("issue-workflow-bar-body")).toBeNull();
     expect(screen.queryByTestId("issue-workflow-bar-steps")).toBeNull();
     expect(container.textContent).toContain("50%");
   });
 
-  it("opens the step strip with per-step states and durations", () => {
+  it("expands to the full-flow preview with per-step states and durations, and collapses again", () => {
     vi.useFakeTimers({ now: new Date(NOW) });
     state.workflow = workflow(["todo", "in_progress", "in_review", "done"]);
     renderBar();
@@ -142,6 +146,7 @@ describe("IssueWorkflowBar", () => {
     fireEvent.click(screen.getByTestId("issue-workflow-bar-toggle"));
 
     expect(screen.getByTestId("issue-workflow-bar-toggle").getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByTestId("issue-workflow-bar-body").textContent).toContain("Full flow");
     const steps = screen.getByTestId("issue-workflow-bar-steps");
     expect(steps.textContent).toContain("In Progress");
     expect(steps.textContent).toContain("Done · 5 min");
@@ -153,6 +158,10 @@ describe("IssueWorkflowBar", () => {
     expect(current?.getAttribute("data-state")).toBe("current");
     expect(current?.className).toContain("bg-brand/7");
     expect(current?.textContent).toContain("In Review");
+
+    fireEvent.click(screen.getByTestId("issue-workflow-bar-toggle"));
+    expect(screen.queryByTestId("issue-workflow-bar-body")).toBeNull();
+    expect(screen.getByTestId("issue-workflow-bar-toggle").getAttribute("aria-expanded")).toBe("false");
   });
 
   it("shows a ticking running clock while an agent is working", () => {
@@ -175,16 +184,18 @@ describe("IssueWorkflowBar", () => {
     };
     renderBar({ currentStatus: "todo" });
 
+    expect(screen.queryByTestId("issue-workflow-bar-action")).toBeNull();
+    fireEvent.click(screen.getByTestId("issue-workflow-bar-toggle"));
+
     const action = screen.getByTestId("issue-workflow-bar-action");
     expect(action.textContent).toBe("Start In Progress");
     const skip = screen.getByTestId("issue-workflow-bar-skip");
     expect(skip.textContent).toBe("Skip In Progress, go to In Review");
+    expect(screen.getByTestId("issue-workflow-bar-body").textContent).toContain("Currently at Todo");
+    expect(screen.getByTestId("issue-workflow-bar-body").textContent).toContain("In Progress is marked skippable.");
 
     fireEvent.click(action);
     await vi.waitFor(() => expect(updateIssue.mutateAsync).toHaveBeenCalledWith({ id: "issue-1", status: "in_progress" }));
-
-    fireEvent.click(screen.getByTestId("issue-workflow-bar-toggle"));
-    expect(screen.getByTestId("issue-workflow-bar-stage-hint").textContent).toContain("Currently at Todo");
   });
 
   it("offers no stage action on a workflow that advances on its own", () => {
@@ -197,6 +208,7 @@ describe("IssueWorkflowBar", () => {
       ],
     };
     renderBar({ currentStatus: "in_progress" });
+    fireEvent.click(screen.getByTestId("issue-workflow-bar-toggle"));
     expect(screen.queryByTestId("issue-workflow-bar-action")).toBeNull();
     expect(screen.queryByTestId("issue-workflow-bar-skip")).toBeNull();
   });
