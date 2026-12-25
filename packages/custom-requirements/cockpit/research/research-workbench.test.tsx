@@ -40,6 +40,8 @@ const mocks = vi.hoisted(() => {
     listDocTree: vi.fn(),
     createDocComment: vi.fn(),
     createIssue: vi.fn(),
+    updateIssue: vi.fn(),
+    batchUpdateIssues: vi.fn(),
     push: vi.fn(),
     search: "project=p1",
     labels: [
@@ -127,6 +129,7 @@ vi.mock("@multica/core/api", () => ({
     listDocComments: (...args: unknown[]) => mocks.listDocComments(...args),
     createDocComment: (...args: unknown[]) => mocks.createDocComment(...args),
     createIssue: (...args: unknown[]) => mocks.createIssue(...args),
+    batchUpdateIssues: (...args: unknown[]) => mocks.batchUpdateIssues(...args),
   },
 }));
 
@@ -146,6 +149,7 @@ vi.mock("@multica/core/docs", () => ({
 
 vi.mock("@multica/core/issues", () => ({
   useCreateIssue: () => ({ mutateAsync: mocks.createIssue }),
+  useUpdateIssue: () => ({ mutateAsync: mocks.updateIssue }),
   issueTimelineOptions: (issueId: string) => ({
     queryKey: ["test-timeline", issueId],
     queryFn: async () => [],
@@ -258,6 +262,7 @@ function catalogFixture(overrides: Record<string, unknown> = {}) {
           related_requirements: [],
           status: "已确认",
           source_material_ids: ["MAT-001"],
+          evidence_refs: ["MAT-001#p-01"],
           line: 3,
           issues: [],
         },
@@ -326,6 +331,9 @@ const CANDIDATE: WorkbenchRequirement = {
   lifecycleLabel: "候选",
   workbenchSlices: ["research", "docs"],
   origin: "pool",
+  description:
+    "门店报表导出需求\n\n## 来源追溯\n\n- 来源：客户\n- 素材：MAT-001#p-01、MAT-001\n- 知识条目：BR-001",
+  properties: { "prop-req-state": "opt-state-candidate" },
   sourceTrace: {
     present: true,
     source: "客户",
@@ -354,6 +362,8 @@ function resetFixtures() {
   mocks.listDocTree.mockResolvedValue({ folders: [], docs: [] });
   mocks.createDocComment.mockReset();
   mocks.createIssue.mockReset();
+  mocks.updateIssue.mockReset();
+  mocks.batchUpdateIssues.mockReset();
   mocks.push.mockReset();
   mocks.docs.clear();
   mocks.docs.set("doc-mat-1", {
@@ -516,6 +526,8 @@ function resetFixtures() {
     return comment;
   });
   mocks.createIssue.mockResolvedValue({ id: "issue-new", identifier: "MULT-102", title: "导出门店报表" });
+  mocks.updateIssue.mockResolvedValue({ id: "issue-1" });
+  mocks.batchUpdateIssues.mockResolvedValue({ updated: 1, results: [] });
 }
 
 function renderWorkbench(overrides: Partial<React.ComponentProps<typeof ResearchWorkbench>> = {}) {
@@ -544,7 +556,15 @@ function renderWorkbench(overrides: Partial<React.ComponentProps<typeof Research
       <ResearchWorkbench {...props} />
     </QueryClientProvider>,
   );
-  return { ...view, props, onSelectRequirement, onChanged, onOpenWorkbench };
+  const rerenderWith = (next: Partial<React.ComponentProps<typeof ResearchWorkbench>> = {}) => {
+    Object.assign(props, next);
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <ResearchWorkbench {...props} />
+      </QueryClientProvider>,
+    );
+  };
+  return { ...view, props, onSelectRequirement, onChanged, onOpenWorkbench, rerenderWith };
 }
 
 async function openZoneFromRail(zone: string) {
@@ -1828,7 +1848,7 @@ describe("ResearchWorkbench rail width constraints", () => {
 });
 
 describe("ResearchWorkbench output zone", () => {
-  it("lists the candidate slice, shows source trace and jumps to the docs analysis", async () => {
+  it("lists the candidate slice, shows requirement detail and jumps to the docs analysis", async () => {
     renderWorkbench();
     await waitForCatalog();
     clickDomain("output");
@@ -1839,12 +1859,14 @@ describe("ResearchWorkbench output zone", () => {
       return node as HTMLElement;
     });
     fireEvent.click(row);
-    const tracePanel = screen.getByRole("region", { name: RESEARCH_COPY.candidateTraceTitle });
-    expect(tracePanel.textContent).toContain("MAT-001");
-    expect(tracePanel.textContent).toContain("BR-001");
-    fireEvent.click(within(tracePanel).getByRole("button", { name: RESEARCH_COPY.candidateAnalyze }));
+    const detail = document.querySelector('[data-requirement-detail="MULT-101"]') as HTMLElement;
+    expect(detail).toBeTruthy();
+    expect(detail.textContent).toContain("MAT-001#p-01");
+    expect(detail.textContent).toContain("BR-001");
+    fireEvent.click(
+      within(detail.parentElement as HTMLElement).getByRole("button", { name: RESEARCH_COPY.candidateAnalyze }),
+    );
     expect(mocks.push).toHaveBeenCalledWith("/acme/cockpit/docs?project=p1&req=MULT-101");
-    expect(screen.getByTestId("requirement-detail").getAttribute("data-req")).toBe("MULT-101");
   });
 
   it("creates a candidate requirement with 需求 label, project ownership and source trace", async () => {
@@ -1895,6 +1917,237 @@ describe("ResearchWorkbench output zone", () => {
     expect(created.description).toContain("- 外部反馈：客户群反馈");
     expect(onChanged).toHaveBeenCalled();
     expect(await screen.findByText("已创建 Epic MULT-102")).toBeTruthy();
+  });
+});
+
+describe("ResearchWorkbench requirement layer", () => {
+  function requirementRow(overrides: Partial<WorkbenchRequirement> = {}): WorkbenchRequirement {
+    return { ...CANDIDATE, ...overrides } as WorkbenchRequirement;
+  }
+
+  it("switches between list and board and mirrors reqView onto the URL", async () => {
+    mocks.search = "project=p1&zone=requirements";
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector("[data-candidate-table]")).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.requirementViewBoard }));
+    await waitFor(() => expect(document.querySelector("[data-requirement-board]")).toBeTruthy());
+    expect(mocks.push).toHaveBeenLastCalledWith(
+      "/acme/cockpit/research?project=p1&req=MULT-101&zone=requirements&reqView=board",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.requirementViewList }));
+    await waitFor(() => expect(document.querySelector("[data-candidate-table]")).toBeTruthy());
+    expect(mocks.push).toHaveBeenLastCalledWith(
+      "/acme/cockpit/research?project=p1&req=MULT-101&zone=requirements",
+    );
+  });
+
+  it("restores the board view and selected requirement from the deep link", async () => {
+    mocks.search = "project=p1&zone=requirements&reqView=board&req=MULT-101";
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector("[data-requirement-board]")).toBeTruthy());
+    expect(document.querySelector('[data-board-card="MULT-101"]')?.getAttribute("data-selected")).toBe(
+      "true",
+    );
+    expect(document.querySelector('[data-requirement-detail="MULT-101"]')).toBeTruthy();
+  });
+
+  it("filters by state, priority and confirmer and resets when the project changes", async () => {
+    mocks.search = "project=p1&zone=requirements";
+    const other = requirementRow({
+      id: "MULT-102",
+      title: "退货规则",
+      priority: "必达",
+      properties: {
+        "prop-req-state": "opt-state-confirmed",
+        "prop-confirmer": "opt-confirmer-customer",
+      },
+    });
+    const { rerenderWith } = renderWorkbench({ candidates: [CANDIDATE, other], selected: null });
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelectorAll("[data-requirement]")).toHaveLength(2));
+
+    const stateSelect = screen.getByLabelText(RESEARCH_COPY.requirementFilterState) as HTMLSelectElement;
+    fireEvent.change(stateSelect, { target: { value: "已确认" } });
+    await waitFor(() => expect(document.querySelectorAll("[data-requirement]")).toHaveLength(1));
+    expect(document.querySelector('[data-requirement="MULT-102"]')).toBeTruthy();
+
+    fireEvent.change(stateSelect, { target: { value: "all" } });
+    const prioritySelect = screen.getByLabelText(RESEARCH_COPY.requirementFilterPriority) as HTMLSelectElement;
+    fireEvent.change(prioritySelect, { target: { value: "必达" } });
+    await waitFor(() => expect(document.querySelectorAll("[data-requirement]")).toHaveLength(1));
+    expect(document.querySelector('[data-requirement="MULT-102"]')).toBeTruthy();
+
+    fireEvent.change(prioritySelect, { target: { value: "all" } });
+    const confirmerSelect = screen.getByLabelText(RESEARCH_COPY.requirementFilterConfirmer) as HTMLSelectElement;
+    fireEvent.change(confirmerSelect, { target: { value: "客户" } });
+    await waitFor(() => expect(document.querySelectorAll("[data-requirement]")).toHaveLength(1));
+    expect(document.querySelector('[data-requirement="MULT-102"]')).toBeTruthy();
+
+    rerenderWith({ project: { ...PROJECT, id: "p2", title: "项目二" } });
+    await waitFor(() =>
+      expect(
+        (screen.getByLabelText(RESEARCH_COPY.requirementFilterConfirmer) as HTMLSelectElement).value,
+      ).toBe("all"),
+    );
+  });
+
+  it("writes a state transition through the detail panel and refreshes", async () => {
+    mocks.search = "project=p1&zone=requirements";
+    const { onChanged } = renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(await screen.findByRole("button", { name: RESEARCH_COPY.requirementTransitionTo("待确认") }));
+    await waitFor(() => expect(mocks.updateIssue).toHaveBeenCalledTimes(1));
+
+    const payload = mocks.updateIssue.mock.calls[0]![0] as {
+      id: string;
+      description: string;
+      description_base: string;
+    };
+    expect(payload.id).toBe("issue-1");
+    expect(payload.description_base).toBe(CANDIDATE.description);
+    expect(payload.description).toContain("## 需求变更记录");
+    expect(payload.description).toContain("状态：候选 → 待确认");
+    await waitFor(() => expect(mocks.batchUpdateIssues).toHaveBeenCalledTimes(1));
+    expect(mocks.batchUpdateIssues.mock.calls[0]).toEqual([
+      ["issue-1"],
+      {},
+      { properties: { set: { "prop-req-state": "opt-state-pending" } } },
+    ]);
+    expect(onChanged).toHaveBeenCalled();
+    expect(await screen.findByText(RESEARCH_COPY.requirementTransitionDone("待确认"))).toBeTruthy();
+  });
+
+  it("requires a confirmer name and writes the confirmation record plus confirmer property", async () => {
+    mocks.search = "project=p1&zone=requirements";
+    const pending = requirementRow({ properties: { "prop-req-state": "opt-state-pending" } });
+    renderWorkbench({ candidates: [pending], selected: pending });
+    await waitForCatalog();
+    fireEvent.click(await screen.findByRole("button", { name: RESEARCH_COPY.requirementTransitionTo("已确认") }));
+    const form = await screen.findByRole("form", { name: RESEARCH_COPY.requirementConfirmTitle });
+    const submit = within(form).getByRole("button", { name: RESEARCH_COPY.requirementConfirmSubmit });
+    expect((submit as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.change(within(form).getByLabelText(RESEARCH_COPY.requirementConfirmName), {
+      target: { value: "李四" },
+    });
+    fireEvent.change(within(form).getByLabelText(RESEARCH_COPY.requirementConfirmNote), {
+      target: { value: "口径已核对" },
+    });
+    expect((submit as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(submit);
+    await waitFor(() => expect(mocks.updateIssue).toHaveBeenCalledTimes(1));
+
+    const payload = mocks.updateIssue.mock.calls[0]![0] as { description: string };
+    expect(payload.description).toContain("## 确认记录");
+    expect(payload.description).toContain("· 客户 · 李四 · 口径已核对");
+    expect(payload.description).toContain("状态：待确认 → 已确认");
+    await waitFor(() => expect(mocks.batchUpdateIssues).toHaveBeenCalledTimes(1));
+    expect(mocks.batchUpdateIssues.mock.calls[0]).toEqual([
+      ["issue-1"],
+      {},
+      {
+        properties: {
+          set: {
+            "prop-req-state": "opt-state-confirmed",
+            "prop-confirmer": "opt-confirmer-customer",
+          },
+        },
+      },
+    ]);
+  });
+
+  it("edits the AS-IS section and writes the fixed section plus change log", async () => {
+    mocks.search = "project=p1&zone=requirements";
+    renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: RESEARCH_COPY.requirementEditLabel("现状（AS-IS）"),
+      }),
+    );
+    const textarea = screen.getByLabelText("现状（AS-IS）", { selector: "textarea" });
+    fireEvent.change(textarea, { target: { value: "每月手工盘点" } });
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.requirementSaveSection }));
+    await waitFor(() => expect(mocks.updateIssue).toHaveBeenCalledTimes(1));
+
+    const payload = mocks.updateIssue.mock.calls[0]![0] as { description: string };
+    expect(payload.description).toContain("## 现状（AS-IS）\n\n每月手工盘点");
+    expect(payload.description).toContain("修改了 现状（AS-IS）");
+    expect(mocks.batchUpdateIssues).not.toHaveBeenCalled();
+  });
+
+  it("follows evidence back links and linked knowledge pages from the requirement detail", async () => {
+    mocks.search = "project=p1&zone=requirements";
+    renderWorkbench();
+    await waitForCatalog();
+    const detail = await waitFor(() => {
+      const node = document.querySelector('[data-requirement-detail="MULT-101"]');
+      if (!node) throw new Error("detail missing");
+      return node as HTMLElement;
+    });
+
+    fireEvent.click(detail.querySelector('[data-evidence-ref="MAT-001#p-01"]') as HTMLElement);
+    expect(mocks.push).toHaveBeenCalledWith(
+      "/acme/cockpit/research?project=p1&zone=materials&material=MAT-001&anchor=p-01",
+    );
+    fireEvent.click(within(detail).getByRole("button", { name: /BR-001/ }));
+    expect(mocks.push).toHaveBeenCalledWith(
+      "/acme/cockpit/research?project=p1&req=MULT-101&zone=knowledge&page=BR-001",
+    );
+  });
+
+  it("lists linked requirements on the knowledge page and opens one in the requirement zone", async () => {
+    mocks.search = "project=p1&zone=knowledge&page=BR-001&filter=all";
+    renderWorkbench();
+    await waitForCatalog();
+    const section = await waitFor(() => {
+      const node = document.querySelector("[data-knowledge-linked-requirements]");
+      if (!node) throw new Error("linked requirements section missing");
+      return node as HTMLElement;
+    });
+    expect(section.textContent).toContain("MULT-101");
+    fireEvent.click(
+      within(section).getByRole("button", { name: RESEARCH_COPY.requirementLinkedOpen("MULT-101") }),
+    );
+    expect(mocks.push).toHaveBeenCalledWith(
+      "/acme/cockpit/research?project=p1&req=MULT-101&zone=requirements",
+    );
+  });
+
+  it("surfaces a description conflict and refreshes on 409", async () => {
+    mocks.search = "project=p1&zone=requirements";
+    mocks.updateIssue.mockRejectedValue(Object.assign(new Error("conflict"), { status: 409 }));
+    const { onChanged } = renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(await screen.findByRole("button", { name: RESEARCH_COPY.requirementTransitionTo("待确认") }));
+    expect(
+      await screen.findByText(
+        `${RESEARCH_COPY.requirementWriteFailed}${RESEARCH_COPY.requirementWriteConflict}`,
+      ),
+    ).toBeTruthy();
+    expect(onChanged).toHaveBeenCalled();
+    expect(mocks.batchUpdateIssues).not.toHaveBeenCalled();
+  });
+
+  it("prefills paragraph evidence refs when promoting a knowledge entry to a requirement", async () => {
+    mocks.search = "project=p1&zone=knowledge&filter=all";
+    renderWorkbench({ selected: null });
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+    fireEvent.click(
+      screen.getByRole("button", { name: `${RESEARCH_COPY.cardCreateCandidate} BR-001` }),
+    );
+    const createForm = await screen.findByRole("form", { name: RESEARCH_COPY.newCandidate });
+    const paragraphOption = createForm.querySelector(
+      '[data-evidence-option="MAT-001#p-01"]',
+    ) as HTMLElement;
+    expect(paragraphOption).toBeTruthy();
+    expect((paragraphOption.querySelector("input") as HTMLInputElement).checked).toBe(true);
+    expect(createForm.textContent).toContain("MAT-001#p-01");
   });
 });
 
@@ -5663,8 +5916,9 @@ describe("ResearchWorkbench layout density (MULT-176)", () => {
     });
     fireEvent.click(row);
 
-    const trace = screen.getByRole("region", { name: RESEARCH_COPY.candidateTraceTitle });
-    const pane = trace.parentElement as HTMLElement;
+    const detail = document.querySelector('[data-requirement-detail="MULT-101"]') as HTMLElement;
+    expect(detail).toBeTruthy();
+    const pane = detail.parentElement as HTMLElement;
     expect(pane.className).toContain("@4xl:w-[380px]");
     expect(pane.className).toContain("min-w-0");
     expect(document.querySelector("[data-candidate-select-hint]")).toBeNull();

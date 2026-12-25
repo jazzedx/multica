@@ -279,6 +279,14 @@ describe("requirement description sections", () => {
     expect(description).toContain("背景说明");
   });
 
+  it("keeps blank-line runs in untouched sections verbatim", () => {
+    const original = "第一段\n\n\n第二段\n\n## 现状（AS-IS）\n\n旧内容";
+    const next = withRequirementSection(original, REQUIREMENT_SECTION_HEADINGS.asIs, "新内容");
+    expect(next).toContain("第一段\n\n\n第二段");
+    expect(next).toContain("## 现状（AS-IS）\n\n新内容");
+    expect(next).not.toContain("旧内容");
+  });
+
   it("reads empty sections from a legacy description", () => {
     const sections = parseRequirementSections("PRD：[x](mention://doc/1)");
     expect(sections.summary).toBe("PRD：[x](mention://doc/1)");

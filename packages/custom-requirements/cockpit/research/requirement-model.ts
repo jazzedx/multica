@@ -240,7 +240,8 @@ export function withRequirementSection(
   // Keep exactly one blank line between the replaced section and the next one.
   if (after.length > 0) replacement.push("");
   const merged = [...before, ...replacement, ...after].join("\n");
-  return merged.replace(/\n{3,}/g, "\n\n").trim();
+  // Only trim the ends: blank-line runs inside untouched sections stay verbatim.
+  return merged.trim();
 }
 
 /** Appends one record line to a fixed section, keeping the latest 50 lines. */
@@ -467,6 +468,14 @@ export interface RequirementFilter {
   priority: RequirementPriority | "all";
   confirmer: ConfirmerRole | "all";
 }
+
+/** Requirement-layer priority options (the requirement pool's own values). */
+export const REQUIREMENT_PRIORITIES: readonly RequirementPriority[] = [
+  "必达",
+  "期望",
+  "可选",
+  "未设置",
+];
 
 const PRIORITY_ORDER: Readonly<Record<RequirementPriority, number>> = {
   必达: 0,

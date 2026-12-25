@@ -10,6 +10,7 @@ import {
   allowedTransitions,
   confirmerOf,
   groupByState,
+  hasRequirementProperties,
   requirementStateOf,
   REQUIREMENT_STATES,
   type RequirementState,
@@ -40,13 +41,20 @@ export function RequirementBoard({
   onRequestConfirm: (requirement: WorkbenchRequirement) => void;
 }) {
   const groups = groupByState(requirements, definitions);
+  const propertiesReady = hasRequirementProperties(definitions);
   return (
     <div
       data-requirement-board
       role="group"
       aria-label={RESEARCH_COPY.requirementBoardTitle}
-      className="min-w-0 overflow-x-auto rounded-xl border bg-card p-2"
+      className="grid min-w-0 gap-2 rounded-xl border bg-card p-2"
     >
+      {!propertiesReady ? (
+        <p role="status" data-requirement-props-missing className="min-w-0 break-words text-caption text-muted-foreground">
+          {RESEARCH_COPY.requirementPropsMissing}
+        </p>
+      ) : null}
+      <div className="min-w-0 overflow-x-auto">
       <div className="grid auto-cols-[minmax(220px,1fr)] grid-flow-col gap-2">
         {REQUIREMENT_STATES.map((state) => {
           const rows = groups[state];
@@ -111,7 +119,7 @@ export function RequirementBoard({
                                   type="button"
                                   size="xs"
                                   variant="outline"
-                                  disabled={busy}
+                                  disabled={busy || !propertiesReady}
                                   onClick={() =>
                                     to === "已确认"
                                       ? onRequestConfirm(row)
@@ -132,6 +140,7 @@ export function RequirementBoard({
             </section>
           );
         })}
+      </div>
       </div>
     </div>
   );
