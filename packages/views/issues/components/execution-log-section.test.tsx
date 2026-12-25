@@ -3,6 +3,9 @@
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentTask } from "@multica/core/types";
+import { WorkspaceSlugProvider } from "@multica/core/paths";
+import { runtimeKeys } from "@multica/core/runtimes/queries";
+import { workspaceKeys } from "@multica/core/workspace/queries";
 import { renderWithI18n } from "../../test/i18n";
 
 const mockState = vi.hoisted(() => ({
@@ -489,6 +492,37 @@ describe("execution log failure reasons", () => {
 
     expect(screen.queryByTitle(/provider returned 402/)).not.toBeInTheDocument();
     expect(screen.getByTitle("提供方额度已用尽")).toBeInTheDocument();
+  });
+
+  it("names the provider and model next to a provider-side failure", () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    });
+    queryClient.setQueryData(workspaceKeys.list(), [{ id: "ws-1", slug: "acme" }]);
+    queryClient.setQueryData(runtimeKeys.list("ws-1"), [{ id: "runtime-1", provider: "claude" }]);
+    queryClient.setQueryData(workspaceKeys.agents("ws-1"), [
+      { id: "agent-1", model: "auto/claude-opus-5-5" },
+    ]);
+    queryClient.setQueryData(issueKeys.tasks("issue-1"), [
+      makeTask({
+        status: "failed",
+        completed_at: "2026-06-08T08:04:00Z",
+        failure_reason: "agent_error.provider_capacity_or_rate_limit",
+      }),
+    ]);
+
+    renderWithI18n(
+      <QueryClientProvider client={queryClient}>
+        <WorkspaceSlugProvider slug="acme">
+          <ExecutionLogSection issueId="issue-1" />
+        </WorkspaceSlugProvider>
+      </QueryClientProvider>,
+      { locale: "zh-Hans" },
+    );
+
+    expect(
+      screen.getByTitle("提供方限流或容量不足（Claude · auto/claude-opus-5-5）"),
+    ).toBeInTheDocument();
   });
 });
 
