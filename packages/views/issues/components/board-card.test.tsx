@@ -175,16 +175,20 @@ function makeIssue(overrides: Partial<Issue> = {}): Issue {
   };
 }
 
-function renderCard(issue: Issue, withProject = true) {
+function renderCard(issue: Issue, withProject = true, childProgress?: { done: number; total: number }) {
   return renderWithI18n(
     <NavigationProvider value={navigation}>
-      <BoardCardContent issue={issue} project={withProject ? project : undefined} />
+      <BoardCardContent
+        issue={issue}
+        project={withProject ? project : undefined}
+        childProgress={childProgress}
+      />
     </NavigationProvider>,
   );
 }
 
 describe("BoardCardContent condensed layout", () => {
-  it("lays the card out as identifier → title → one metadata line", () => {
+  it("lays the card out as identifier → title → one metadata line → chip line", () => {
     const { container } = renderCard(makeIssue());
 
     const card = container.querySelector('[data-mc="board-card"]')!;
@@ -194,18 +198,55 @@ describe("BoardCardContent condensed layout", () => {
     );
     expect(card.querySelector('[data-slot="board-card-title"]')?.className).toContain("line-clamp-2");
     expect(card.querySelectorAll('[data-slot="board-card-meta"]')).toHaveLength(1);
-    expect(card.querySelector('[data-slot="board-card-labels"]')).toBeNull();
+    expect(card.querySelector('[data-slot="board-card-labels"] [data-slot="board-card-project"]')).not.toBeNull();
   });
 
-  it("folds assignee, project and updated time into the single metadata line", () => {
+  it("keeps assignee and updated time in the metadata line and moves the project to a pill", () => {
     const { container } = renderCard(makeIssue());
 
     const meta = container.querySelector('[data-slot="board-card-meta"]')!;
-    // avatar + name, separator, project, updated hint
+    // avatar + name and updated hint only; the project no longer shares this line.
     expect(meta.querySelector('[data-slot="avatar"]')).not.toBeNull();
     expect(meta.textContent).toContain("Assigned member");
-    expect(meta.textContent).toContain("Multica 体验优化");
     expect(meta.textContent).toContain("Translated");
+    expect(meta.textContent).not.toContain("Multica 体验优化");
+
+    const pill = container.querySelector('[data-slot="board-card-project"]')!;
+    expect(pill.textContent).toContain("Multica 体验优化");
+    // Folder icon + name in the muted rounded pill, matching the pre-VTX-326 card.
+    expect(pill.querySelector('[aria-hidden="true"]')?.textContent).toBe("📁");
+    expect(pill.className).toContain("rounded-full");
+    expect(pill.className).toContain("bg-muted/60");
+    expect(pill.getAttribute("title")).toBe("Multica 体验优化");
+  });
+
+  it("renders the project pill even when the issue has no labels", () => {
+    const { container } = renderCard(makeIssue({ labels: [] }));
+
+    const row = container.querySelector('[data-slot="board-card-labels"]')!;
+    expect(row.querySelector('[data-slot="board-card-project"]')?.textContent).toContain(
+      "Multica 体验优化",
+    );
+    expect(row.querySelectorAll('[data-mc="label-chip"]')).toHaveLength(0);
+  });
+
+  it("hides the project pill when the card is grouped by project or the project property is off", () => {
+    viewState.grouping = "project";
+    try {
+      const grouped = renderCard(makeIssue());
+      expect(grouped.container.querySelector('[data-slot="board-card-project"]')).toBeNull();
+      expect(grouped.container.querySelector('[data-slot="board-card-labels"]')).toBeNull();
+    } finally {
+      viewState.grouping = "status";
+    }
+
+    viewState.cardProperties.project = false;
+    try {
+      const off = renderCard(makeIssue());
+      expect(off.container.querySelector('[data-slot="board-card-project"]')).toBeNull();
+    } finally {
+      viewState.cardProperties.project = true;
+    }
   });
 
   it("drops the description preview and the priority glyph even when display options ask for them", () => {
@@ -215,13 +256,37 @@ describe("BoardCardContent condensed layout", () => {
     expect(container.querySelector('[data-mc="board-card"] svg')).toBeNull();
   });
 
-  it("drops dates, child progress and PR chips from the card surface", () => {
+  it("drops dates and PR chips from the card surface", () => {
     const { container } = renderCard(
       makeIssue({ start_date: "2026-08-12", due_date: "2026-08-13" }),
     );
 
     // No date-only formatter output ("Aug 12") leaks onto the card.
     expect(container.textContent).not.toMatch(/Aug 1[23]/);
+  });
+
+  it("shows child progress as a ring and done/total beside the updated time", () => {
+    const { container } = renderCard(makeIssue(), true, { done: 3, total: 4 });
+
+    const meta = container.querySelector('[data-slot="board-card-meta"]')!;
+    const progress = meta.querySelector('[data-slot="board-card-child-progress"]')!;
+    expect(progress.querySelector('[data-slot="progress-ring"]')).not.toBeNull();
+    expect(progress.querySelector('[data-slot="progress-ring"]')?.getAttribute("width")).toBe("14");
+    expect(progress.textContent).toBe("3/4");
+    expect(meta.textContent).toContain("Translated");
+  });
+
+  it("hides child progress when the card property is off or the issue has no children", () => {
+    viewState.cardProperties.childProgress = false;
+    try {
+      const off = renderCard(makeIssue(), true, { done: 3, total: 4 });
+      expect(off.container.querySelector('[data-slot="board-card-child-progress"]')).toBeNull();
+    } finally {
+      viewState.cardProperties.childProgress = true;
+    }
+
+    const none = renderCard(makeIssue());
+    expect(none.container.querySelector('[data-slot="board-card-child-progress"]')).toBeNull();
   });
 });
 
@@ -238,8 +303,8 @@ describe("BoardCardContent label row", () => {
     expect(row.textContent).toContain("+1");
   });
 
-  it("does not render the label row when the issue has no labels", () => {
-    const { container } = renderCard(makeIssue({ labels: [] }));
+  it("does not render the chip row when the issue has no labels and no project", () => {
+    const { container } = renderCard(makeIssue({ labels: [] }), false);
 
     expect(container.querySelector('[data-slot="board-card-labels"]')).toBeNull();
   });
