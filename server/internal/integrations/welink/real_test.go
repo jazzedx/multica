@@ -22,6 +22,7 @@ type fakeWelink struct {
 	oauthToken    string
 	userInfoID    string
 	contactStatus int
+	lastEmployee  atomic.Value
 }
 
 func newFakeWelink(t *testing.T) *fakeWelink {
@@ -58,20 +59,33 @@ func newFakeWelink(t *testing.T) *fakeWelink {
 			_, _ = w.Write([]byte(`{"code":"40002","message":"bad code"}`))
 			return
 		}
-		_, _ = w.Write([]byte(`{"code":"0","access_token":"` + f.oauthToken + `","expires_in":7200}`))
+		_, _ = w.Write([]byte(`{"code":"60001","message":"success","access_token":"` + f.oauthToken + `","expires_in":7200}`))
 	})
-	mux.HandleFunc("/api/auth/v2/userinfo", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/auth/v1/userid", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("x-wlk-Authorization") != f.oauthToken {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		_, _ = w.Write([]byte(`{"code":"0","data":{"userId":"` + f.userInfoID + `"}}`))
+		_, _ = w.Write([]byte(`{"code":"0","message":"ok","userId":"` + f.userInfoID + `"}`))
 	})
-	mux.HandleFunc("/api/contact/v2/user/userid", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/contact/v1/users/accounts", func(w http.ResponseWriter, r *http.Request) {
 		if f.contactStatus != 0 {
 			w.WriteHeader(f.contactStatus)
 		}
-		_, _ = w.Write([]byte(`{"code":"0","data":{"userId":"` + f.employeeID + `"}}`))
+		if r.Method != http.MethodPost || r.Header.Get("x-wlk-Authorization") != "app-ticket" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		var body struct {
+			CorpUserID []string `json:"corpUserId"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		emp := ""
+		if len(body.CorpUserID) > 0 {
+			emp = body.CorpUserID[0]
+		}
+		f.lastEmployee.Store(emp)
+		_, _ = w.Write([]byte(`{"code":"0","message":"OK","userInfo":[{"userId":"` + f.employeeID + `","corpUserId":"` + emp + `"}]}`))
 	})
 	f.server = httptest.NewServer(mux)
 	t.Cleanup(f.server.Close)
@@ -193,16 +207,20 @@ func TestRealUpstream_OAuthExchangeAndEmployeeLookup(t *testing.T) {
 	if empID != "wl-emp-1" {
 		t.Fatalf("employee userId = %q, want wl-emp-1", empID)
 	}
+	if got := f.lastEmployee.Load(); got != "E001" {
+		t.Errorf("contact lookup corpUserId = %v, want E001", got)
+	}
 }
 
 func TestRealUpstream_AuthorizeURL(t *testing.T) {
 	up := NewRealUpstream(RealConfig{BaseURL: "https://open.example.test", Credentials: func(context.Context) (string, string, error) { return "a", "b", nil }})
 	url := up.AuthorizeURL("app-1", "https://app.example.test/api/welink/bind/callback", "state-1")
 	for _, want := range []string{
-		"https://open.example.test/oauth2/v1/authorize?",
+		"https://login.welink.huaweicloud.com/sso/oauth2/authorize?",
 		"client_id=app-1",
 		"response_type=code",
 		"redirect_uri=https%3A%2F%2Fapp.example.test%2Fapi%2Fwelink%2Fbind%2Fcallback",
+		"scope=backendlogin",
 		"state=state-1",
 	} {
 		if !strings.Contains(url, want) {

@@ -17,18 +17,28 @@ import (
 // DefaultOpenAPIBaseURL is the WeLink open-platform origin (02-evidence).
 const DefaultOpenAPIBaseURL = "https://open.welink.huaweicloud.com"
 
+// DefaultOAuthAuthorizeBaseURL is the WeLink OAuth2.0 authorization origin.
+// It is a different host from the open-platform API (DefaultOpenAPIBaseURL).
+const DefaultOAuthAuthorizeBaseURL = "https://login.welink.huaweicloud.com"
+
 // Open-platform paths used by the real upstream. The notification-center and
 // webhook contracts come from 02-evidence; the OAuth and contact paths follow
-// the open-platform v2 documentation and are only exercised against a real
-// tenant in the VTX-410 e2e.
+// the WeLink open-platform documentation (OAuth2.0 接入步骤 / 通过access_token
+// 获取userId / 通过员工工号获取userId).
 const (
-	pathAuthTickets    = "/api/auth/v2/tickets"
-	pathMessagesSend   = "/api/messages/v2/send"
-	pathWebhookSend    = "/api/werobot/v1/webhook/send"
-	pathOAuthAuthorize = "/oauth2/v1/authorize"
-	pathOAuthToken     = "/api/oauth2/v1/token"
-	pathUserInfo       = "/api/auth/v2/userinfo"
-	pathContactUserID  = "/api/contact/v2/user/userid"
+	pathAuthTickets  = "/api/auth/v2/tickets"
+	pathMessagesSend = "/api/messages/v2/send"
+	pathWebhookSend  = "/api/werobot/v1/webhook/send"
+	// The OAuth2.0 authorization page lives on the login host, not the
+	// open-platform API host: https://login.welink.huaweicloud.com/sso/oauth2/authorize
+	pathOAuthAuthorize     = "/sso/oauth2/authorize"
+	pathOAuthToken         = "/api/oauth2/v1/token"
+	pathUserInfo           = "/api/auth/v1/userid"
+	pathContactAccounts    = "/api/contact/v1/users/accounts"
+	oauthScopeBackendLogin = "backendlogin"
+	// oauthCodeSuccess is the OAuth2.0 token endpoint's success code (60001
+	// success; 60002.. are errors) — distinct from the API success code "0".
+	oauthCodeSuccess = "60001"
 
 	// defaultTokenTTL is used when the ticket response omits an expiry.
 	defaultTokenTTL = 2 * time.Hour
@@ -40,8 +50,11 @@ const (
 type RealConfig struct {
 	// BaseURL overrides the open-platform origin; tests point it at an
 	// httptest server. Empty uses DefaultOpenAPIBaseURL.
-	BaseURL    string
-	HTTPClient *http.Client
+	BaseURL string
+	// OAuthBaseURL overrides the OAuth2.0 authorization origin; tests point it
+	// at an httptest server. Empty uses DefaultOAuthAuthorizeBaseURL.
+	OAuthBaseURL string
+	HTTPClient   *http.Client
 	// Credentials returns the instance-wide app_id / app_secret. Required.
 	Credentials func(ctx context.Context) (appID, appSecret string, err error)
 	// Now overrides the clock; nil uses time.Now.
@@ -67,6 +80,10 @@ func NewRealUpstream(cfg RealConfig) *RealUpstream {
 		cfg.BaseURL = DefaultOpenAPIBaseURL
 	}
 	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
+	if strings.TrimSpace(cfg.OAuthBaseURL) == "" {
+		cfg.OAuthBaseURL = DefaultOAuthAuthorizeBaseURL
+	}
+	cfg.OAuthBaseURL = strings.TrimRight(cfg.OAuthBaseURL, "/")
 	if cfg.HTTPClient == nil {
 		cfg.HTTPClient = &http.Client{Timeout: 15 * time.Second}
 	}
@@ -195,8 +212,9 @@ func (r *RealUpstream) AuthorizeURL(appID, redirectURI, state string) string {
 	query.Set("client_id", appID)
 	query.Set("response_type", "code")
 	query.Set("redirect_uri", redirectURI)
+	query.Set("scope", oauthScopeBackendLogin)
 	query.Set("state", state)
-	return r.baseURL() + pathOAuthAuthorize + "?" + query.Encode()
+	return r.cfg.OAuthBaseURL + pathOAuthAuthorize + "?" + query.Encode()
 }
 
 // ExchangeCode trades an OAuth authorization code for the user's WeLink
@@ -226,7 +244,7 @@ func (r *RealUpstream) ExchangeCode(ctx context.Context, code, redirectURI strin
 	if err != nil {
 		return "", err
 	}
-	if resp.Code != "" && resp.Code != CodeSuccess {
+	if resp.Code != "" && resp.Code != CodeSuccess && resp.Code != oauthCodeSuccess {
 		return "", fmt.Errorf("weLink oauth token failed: code %s: %s", resp.Code, resp.ErrorMessage())
 	}
 	userToken, _ := extractToken(raw)
@@ -243,19 +261,22 @@ func (r *RealUpstream) ExchangeCode(ctx context.Context, code, redirectURI strin
 }
 
 // LookupEmployeeNo resolves an employee number to a WeLink userId through the
-// read-only contact API (the fallback binding path).
+// read-only contact API (the fallback binding path). WeLink's endpoint is
+// POST /api/contact/v1/users/accounts with {"corpUserId": [...]}.
 func (r *RealUpstream) LookupEmployeeNo(ctx context.Context, employeeCode string) (string, error) {
 	employeeCode = strings.TrimSpace(employeeCode)
 	if employeeCode == "" {
 		return "", errors.New("weLink employee number is empty")
 	}
+	body, err := json.Marshal(map[string][]string{"corpUserId": {employeeCode}})
+	if err != nil {
+		return "", err
+	}
 	token, err := r.accessToken(ctx, false)
 	if err != nil {
 		return "", err
 	}
-	query := url.Values{}
-	query.Set("employeeCode", employeeCode)
-	raw, status, err := r.do(ctx, http.MethodGet, pathContactUserID, query, nil, map[string]string{
+	raw, status, err := r.do(ctx, http.MethodPost, pathContactAccounts, nil, body, map[string]string{
 		"x-wlk-Authorization": token,
 	})
 	if err != nil {
@@ -265,7 +286,7 @@ func (r *RealUpstream) LookupEmployeeNo(ctx context.Context, employeeCode string
 		if token, err = r.accessToken(ctx, true); err != nil {
 			return "", err
 		}
-		if raw, _, err = r.do(ctx, http.MethodGet, pathContactUserID, query, nil, map[string]string{
+		if raw, _, err = r.do(ctx, http.MethodPost, pathContactAccounts, nil, body, map[string]string{
 			"x-wlk-Authorization": token,
 		}); err != nil {
 			return "", err
@@ -278,7 +299,7 @@ func (r *RealUpstream) LookupEmployeeNo(ctx context.Context, employeeCode string
 	if resp.Code != CodeSuccess {
 		return "", fmt.Errorf("weLink employee lookup failed: code %s: %s", resp.Code, resp.ErrorMessage())
 	}
-	return extractUserID(raw)
+	return extractContactUserID(raw, employeeCode)
 }
 
 func (r *RealUpstream) do(ctx context.Context, method, path string, query url.Values, body []byte, headers map[string]string) ([]byte, int, error) {
@@ -409,6 +430,31 @@ func extractUserID(raw []byte) (string, error) {
 					}
 				}
 			}
+		}
+	}
+	return "", ErrExchangeInvalid
+}
+
+// extractContactUserID reads the userId from the contact accounts lookup
+// response: {"code":"0","userInfo":[{"userId":"...","corpUserId":"..."}]}.
+func extractContactUserID(raw []byte, employeeCode string) (string, error) {
+	var fields struct {
+		UserInfo []struct {
+			UserID     string `json:"userId"`
+			CorpUserID string `json:"corpUserId"`
+		} `json:"userInfo"`
+	}
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return "", fmt.Errorf("weLink contact response is not JSON: %w", err)
+	}
+	for _, u := range fields.UserInfo {
+		if strings.TrimSpace(u.CorpUserID) == employeeCode && strings.TrimSpace(u.UserID) != "" {
+			return strings.TrimSpace(u.UserID), nil
+		}
+	}
+	for _, u := range fields.UserInfo {
+		if id := strings.TrimSpace(u.UserID); id != "" {
+			return id, nil
 		}
 	}
 	return "", ErrExchangeInvalid
