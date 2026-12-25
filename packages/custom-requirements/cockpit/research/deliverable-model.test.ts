@@ -16,12 +16,17 @@ import {
   extractDeliverableWritebackSuggestions,
   parseDeliverableDocMeta,
   replaceDeliverableBody,
+  requirementSpecDocs,
   researchDeliverableDocs,
+  REQUIREMENT_SPEC_CATEGORY,
+  buildRequirementSpecSummary,
   resolveDeliverableWritebackTarget,
   setDeliverableStatus,
   validateDeliverableParams,
 } from "./deliverable-model";
+import type { IssueProperty } from "@multica/core/types";
 import type { ProjectKnowledgeBase } from "./model";
+import type { WorkbenchRequirement } from "../workbench-model";
 
 function catalog(overrides: Partial<ProjectKnowledgeBase> = {}): ProjectKnowledgeBase {
   return {
@@ -493,5 +498,137 @@ describe("MULT-108 knowledge writeback confirmation", () => {
     const docs = researchDeliverableDocs(catalog());
     expect(docs.map((doc) => doc.docId)).toEqual(["doc-report", "doc-meeting"]);
     expect(researchDeliverableDocs(null)).toEqual([]);
+  });
+});
+
+
+describe("buildRequirementSpecSummary / requirementSpecDocs", () => {
+  const stateProp: IssueProperty = {
+    id: "prop-state",
+    workspace_id: "ws-1",
+    name: "需求状态",
+    type: "select",
+    config: {
+      options: [
+        { id: "opt-confirmed", name: "已确认", color: "" },
+        { id: "opt-scheduled", name: "已排期", color: "" },
+        { id: "opt-pending", name: "待确认", color: "" },
+      ],
+    },
+    position: 1,
+    archived: false,
+    created_at: "",
+    updated_at: "",
+  };
+
+  const confirmerProp: IssueProperty = {
+    id: "prop-confirmer",
+    workspace_id: "ws-1",
+    name: "确认人",
+    type: "select",
+    config: { options: [{ id: "opt-customer", name: "客户", color: "" }] },
+    position: 2,
+    archived: false,
+    created_at: "",
+    updated_at: "",
+  };
+
+  function req(
+    id: string,
+    state?: string,
+    overrides: Partial<WorkbenchRequirement> = {},
+  ): WorkbenchRequirement {
+    return {
+      id,
+      issueId: `issue-${id}`,
+      projectId: "p1",
+      title: id,
+      group: "human",
+      status: "需求调研",
+      priority: "期望",
+      specStatus: "clarifying",
+      openQuestions: 0,
+      slices: { done: 0, total: 0 },
+      todos: [],
+      updatedAt: `2026-12-${id.slice(-2).padStart(2, "0")}T00:00:00Z`,
+      ...(state ? { properties: { "prop-state": state } } : {}),
+      ...overrides,
+    } as WorkbenchRequirement;
+  }
+
+  it("counts confirmed and scheduled requirements and pending ones", () => {
+    const summary = buildRequirementSpecSummary({
+      requirements: [
+        req("MULT-101", "opt-confirmed"),
+        req("MULT-102", "opt-scheduled"),
+        req("MULT-103", "opt-pending"),
+        req("MULT-104"),
+      ],
+      definitions: [stateProp, confirmerProp],
+      catalog: catalog(),
+    });
+    expect(summary.propertiesReady).toBe(true);
+    expect(summary.total).toBe(4);
+    expect(summary.confirmed.map((row) => row.id)).toEqual(["MULT-102", "MULT-101"]);
+    expect(summary.pendingCount).toBe(1);
+    expect(summary.knowledge.total).toBeGreaterThan(0);
+    expect(summary.knowledge.confirmed).toBeGreaterThanOrEqual(0);
+    expect(summary.knowledge.byCategory.map((row) => row.key)).toContain("business_rule");
+    expect(summary.coverage.total).toBe(21);
+  });
+
+  it("degrades when the requirement state property is not initialised", () => {
+    const summary = buildRequirementSpecSummary({
+      requirements: [req("MULT-101", "opt-confirmed")],
+      definitions: [],
+      catalog: catalog(),
+    });
+    expect(summary.propertiesReady).toBe(false);
+    expect(summary.confirmed).toEqual([]);
+    expect(summary.pendingCount).toBe(0);
+  });
+
+  it("lists only PRD stage docs, newest revision first", () => {
+    const base = catalog();
+    const withPrds: ProjectKnowledgeBase = {
+      ...base,
+      stageDocs: [
+        ...base.stageDocs,
+        {
+          docId: "doc-prd-1",
+          docTitle: "PRD - 一",
+          revision: 2,
+          category: REQUIREMENT_SPEC_CATEGORY,
+          project: "项目一",
+          relatedRequirements: ["MULT-101"],
+          versionNote: "待审 · v2",
+          sourceKnowledgeIds: [],
+          issues: [],
+        },
+        {
+          docId: "doc-prd-2",
+          docTitle: "PRD - 二",
+          revision: 5,
+          category: "PRD",
+          project: "项目一",
+          relatedRequirements: [],
+          versionNote: "待审 · v5",
+          sourceKnowledgeIds: [],
+          issues: [],
+        },
+      ],
+    };
+    expect(requirementSpecDocs(withPrds).map((doc) => doc.docId)).toEqual([
+      "doc-prd-2",
+      "doc-prd",
+      "doc-prd-1",
+    ]);
+    expect(requirementSpecDocs(null)).toEqual([]);
+    const summary = buildRequirementSpecSummary({
+      requirements: [],
+      definitions: [stateProp, confirmerProp],
+      catalog: withPrds,
+    });
+    expect(summary.docs).toHaveLength(3);
   });
 });

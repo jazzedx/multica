@@ -12,7 +12,7 @@ import { issueWorkflowListOptions, workflowMiddleKeys } from "@multica/core/issu
 import { labelListOptions } from "@multica/core/labels/queries";
 import { propertyListOptions } from "@multica/core/properties/queries";
 import { projectDetailOptions } from "@multica/core/projects/queries";
-import type { CreateDocRequest, IssuePriority, Project } from "@multica/core/types";
+import type { CreateDocRequest, IssuePriority, IssueProperty, Project } from "@multica/core/types";
 import {
   AlertCircle,
   AlertTriangle,
@@ -60,6 +60,7 @@ import {
   type RequirementSource,
 } from "../../model";
 import { RequirementDetail } from "../requirement-detail";
+import { requirementStateOf } from "./requirement-model";
 import type { RequirementPrdSource } from "../requirement-context";
 import {
   requirementOriginLabel,
@@ -172,12 +173,13 @@ import {
   type WorkbenchAssistantResult,
 } from "./model";
 import { useKnowledgeBaseChanges, useProjectKnowledgeBase } from "./use-knowledge-base";
-import { researchDeliverableDocs } from "./deliverable-model";
+import { requirementSpecDocs, researchDeliverableDocs } from "./deliverable-model";
 import { ResearchDeliverablePanel } from "./research-deliverable";
 import { ImportProjectResourcesDialog } from "./import-resources-dialog";
 import { buildResearchOverview } from "./overview-model";
 import { ResearchOverview, type ResearchOverviewZoneOptions } from "./research-overview";
-import { ResearchZonePlaceholder } from "./research-placeholder";
+import { GapPanel } from "./gap-panel";
+import { RequirementSpecPanel } from "./research-deliverable-spec";
 import { ResearchZoneRail } from "./research-zone-rail";
 import { KnowledgeDirectory, KnowledgeViewSwitch, type KnowledgeViewKey } from "./knowledge-directory";
 import { KnowledgeIndex } from "./knowledge-index";
@@ -635,6 +637,8 @@ export interface ResearchWorkbenchProps {
   slug: string;
   project: Project;
   candidates: readonly WorkbenchRequirement[];
+  /** Full project requirement pool; falls back to `candidates` when omitted. */
+  projectRequirements?: readonly WorkbenchRequirement[];
   selected: WorkbenchRequirement | null;
   contracts: readonly ContractRecord[];
   prd: RequirementPrdSource | null;
@@ -650,6 +654,7 @@ export function ResearchWorkbench({
   slug,
   project,
   candidates,
+  projectRequirements,
   selected,
   contracts,
   prd,
@@ -991,6 +996,12 @@ export function ResearchWorkbench({
   }, [catalog]);
 
   const stats = useMemo(() => researchStats(catalog, entryChanges), [catalog, entryChanges]);
+  const propertyDefinitionsQuery = useQuery(propertyListOptions(wsId));
+  const propertyDefinitions = useMemo(
+    () => (propertyDefinitionsQuery.data ?? []) as IssueProperty[],
+    [propertyDefinitionsQuery.data],
+  );
+  const fullProjectRequirements = projectRequirements ?? candidates;
 
   // One extra doc-tree read feeds the overview's "最近更新"; it stays off the
   // network unless the overview is on screen.
@@ -1014,7 +1025,8 @@ export function ResearchWorkbench({
       materials: catalog?.materials.length ?? 0,
       knowledge: overview.knowledgeCount,
       requirements: candidates.length,
-      deliverables: researchDeliverableDocs(catalog).length,
+      deliverables:
+        requirementSpecDocs(catalog).length + researchDeliverableDocs(catalog).length,
     }),
     [catalog, overview.knowledgeCount, candidates.length],
   );
@@ -1444,6 +1456,41 @@ export function ResearchWorkbench({
     setFocusMaterialId(null);
     setFilter("all");
     setSelectedEntryId(null);
+  };
+
+  const confirmedRequirementIds = useMemo(
+    () =>
+      fullProjectRequirements
+        .filter((requirement) => {
+          const state = requirementStateOf(requirement, propertyDefinitions);
+          return state === "已确认" || state === "已排期";
+        })
+        .map((requirement) => requirement.id.trim())
+        .filter(Boolean),
+    [fullProjectRequirements, propertyDefinitions],
+  );
+
+  const openDocsForRequirementSpec = (requirementIds: readonly string[]) => {
+    if (!navigation || requirementIds.length === 0) return;
+    navigation.push(
+      workbenchUrl(slug, "docs", {
+        project: project.id,
+        req: requirementIds[0] ?? null,
+        scenario: "prd",
+        reqs: requirementIds.join(","),
+      }),
+    );
+  };
+
+  const openRequirementDoc = (firstRequirementId: string | null) => {
+    if (!navigation) return;
+    navigation.push(
+      workbenchUrl(slug, "docs", {
+        project: project.id,
+        req: firstRequirementId,
+        scenario: "prd",
+      }),
+    );
   };
 
   const selectMaterial = (material: KnowledgeBaseMaterial) => {
@@ -2377,7 +2424,11 @@ export function ResearchWorkbench({
                 onSelectConflicts={selectConflicts}
                 onSelectOutput={selectOutput}
                 onSelectDeliverable={selectDeliverable}
-                deliverableCount={catalog ? researchDeliverableDocs(catalog).length : 0}
+                deliverableCount={
+                  catalog
+                    ? requirementSpecDocs(catalog).length + researchDeliverableDocs(catalog).length
+                    : 0
+                }
                 onToggleMaterialSelection={toggleMaterialSelected}
                 onSelectMaterials={selectMaterials}
                 candidateCount={candidates.length}
@@ -2402,16 +2453,35 @@ export function ResearchWorkbench({
               onAddMaterial={(trigger) => openDeliver("text", trigger)}
             />
           ) : zone === "gaps" ? (
-            <ResearchZonePlaceholder
-              title={RESEARCH_COPY.gapsPlaceholder.title}
-              hint={RESEARCH_COPY.gapsPlaceholder.hint}
-              pending={RESEARCH_COPY.gapsPlaceholder.pending}
-              onBack={() => selectZone("overview")}
-              backLabel={RESEARCH_COPY.gapsPlaceholder.backToOverview}
-            />
+            <div className="grid min-h-0 min-w-0 grid-cols-1 content-start gap-3 overflow-y-auto pr-0.5">
+              <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">{topActions()}</div>
+              <GapPanel
+                project={project}
+                catalog={catalog}
+                changes={entryChanges}
+                refreshKnowledgeBase={knowledgeBase.refresh}
+                confirmedRequirements={confirmedRequirementIds}
+                actor={reviewActor}
+                onOpenEntry={selectKnowledgePage}
+                onOpenMaterial={(materialId) => {
+                  const material = catalog?.materials.find(
+                    (item) => item.materialId === materialId,
+                  );
+                  if (material) selectMaterial(material);
+                }}
+              />
+            </div>
           ) : zone === "deliverables" ? (
             <div className="grid min-h-0 min-w-0 grid-cols-1 gap-3 overflow-y-auto pr-0.5">
               <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">{topActions()}</div>
+              <RequirementSpecPanel
+                requirements={fullProjectRequirements}
+                definitions={propertyDefinitions}
+                catalog={catalog}
+                onOpenRequirementSpec={openDocsForRequirementSpec}
+                onOpenRequirementDoc={openRequirementDoc}
+                onGoRequirements={() => selectZone("requirements")}
+              />
               <ResearchDeliverablePanel
                 project={project}
                 catalog={catalog!}

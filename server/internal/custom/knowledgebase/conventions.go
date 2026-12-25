@@ -169,7 +169,10 @@ const (
 	// workbench can cite them; only the research workbench generates them.
 	StageCategoryResearchReport = "调研成稿"
 	StageCategoryMeetingNotes   = "会议纪要"
-	StageCategoryOther          = "其他"
+	// StageCategoryFollowUp stores the research workbench's next-round
+	// interview follow-up lists alongside the other stage documents.
+	StageCategoryFollowUp = "追问清单"
+	StageCategoryOther    = "其他"
 )
 
 // StageCategories lists every accepted value of a stage doc's `文档类型` field.
@@ -183,6 +186,7 @@ var StageCategories = []string{
 	StageCategoryDeliveryTraining,
 	StageCategoryResearchReport,
 	StageCategoryMeetingNotes,
+	StageCategoryFollowUp,
 	StageCategoryOther,
 }
 

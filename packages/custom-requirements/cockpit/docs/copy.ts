@@ -81,6 +81,10 @@ export const DOCS_COPY = {
     timelineExpand: "展开完整内容",
     timelineCollapse: "折叠为时间线摘要",
     removeReference: (label: string) => `移除引用 ${label}`,
+    deliverableContextTitle: (count: number, ids: readonly string[]) =>
+      `来自调研交付：已确认需求 ${count} 条（${ids.join("、")}）`,
+    deliverableContextDismiss: "关闭已确认需求上下文",
+    deliverableContextRef: (ids: readonly string[]) => `参考已确认需求：${ids.join("、")}。`,
     dropHint: "也可以把素材拖到这里引用",
     composerShortcutHint: "Enter 发送 · Shift+Enter 换行",
     attachmentChip: (label: string) => `已引用：${label}`,

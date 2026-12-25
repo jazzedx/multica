@@ -20,6 +20,7 @@ import { ANALYSIS_GATE_SEQUENCE, ANALYSIS_GATE_TITLES, type AnalysisGateId } fro
 import { CategoryIndexView } from "./artifact-index";
 import { GlobalSearchDialog } from "./global-search";
 import { DocsChatShell } from "./docs-chat-shell";
+import type { DocsScenarioId } from "./scenario-model";
 import { DocsArtifactPanel } from "./docs-artifact-panel";
 import { DocsSplitArtifactPanel } from "./docs-split-artifact-panel";
 import type { RequirementPrdSource } from "../requirement-context";
@@ -282,6 +283,10 @@ export interface DocsWorkbenchProps {
   requirements: readonly WorkbenchRequirement[];
   /** Optional full project requirement pool for delivery/training docs. */
   projectRequirements?: readonly WorkbenchRequirement[];
+  /** Optional URL-provided scenario (research delivery jumps with `scenario=prd`). */
+  initialScenario?: DocsScenarioId | null;
+  /** Optional confirmed requirement identifiers carried from the research delivery. */
+  deliverableRequirementIds?: readonly string[];
   /** Optional dev-workbench contracts cited by delivery/acceptance docs. */
   contracts?: readonly ContractRecord[];
   selected: WorkbenchRequirement | null;
@@ -418,6 +423,8 @@ export function DocsWorkbench({
   project,
   requirements,
   projectRequirements,
+  initialScenario,
+  deliverableRequirementIds,
   contracts,
   selected,
   prd,
@@ -2897,6 +2904,8 @@ export function DocsWorkbench({
           project={project}
           requirementId={selectedRowId}
           requirementIssueId={selectedRow?.issueId ?? null}
+          initialScenario={initialScenario}
+          deliverableRequirementIds={deliverableRequirementIds}
           historyCount={categoryCountsById.all}
           knowledgeCount={categoryCountsById.knowledge}
           pendingCount={pendingCounts.total}
