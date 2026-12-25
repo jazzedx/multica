@@ -69,6 +69,12 @@ func relayVCSInstanceURL(provider, raw string, relayed bool) bool {
 	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" && u.User == nil && u.Fragment == "" && u.RawQuery == "" && !u.ForceQuery && !strings.ContainsAny(raw, "\\\r\n")
 }
 
+// vcsRelayHTTPS reports whether a code host instance address can be reached
+// through a relay station, which requires an HTTPS URL.
+func vcsRelayHTTPS(raw string) bool {
+	return relayHTTPS(strings.TrimRight(strings.TrimSpace(raw), "/"))
+}
+
 func checkRelayMCPConfig(w http.ResponseWriter, config json.RawMessage, id pgtype.UUID, personal bool) bool {
 	transport := mcpTransportOf(config)
 	if !id.Valid {

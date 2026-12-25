@@ -385,3 +385,134 @@ func TestConnectVCSUnresolvedInstanceHostIsUnreachable(t *testing.T) {
 		t.Fatalf("error = %q", resp.Error)
 	}
 }
+
+// An http instance address cannot use a relay station, which reaches code
+// hosts only over HTTPS. Connecting one with the adaptive mode the settings
+// page sends must therefore store a direct connection instead of failing with
+// "relay is unavailable in this workspace".
+func TestConnectVCSHTTPInstanceConnectsDirect(t *testing.T) {
+	withVCSBox(t)
+	t.Cleanup(func() { cleanupVCS(context.Background(), "") })
+	const instance = "http://gitea-http.test:3300"
+	connect := func(body map[string]any) *testutil.Response {
+		t.Helper()
+		return testutil.Call(t, testHandler.ConnectVCS, vcsHandlerRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/vcs/connections", body, ""))
+	}
+
+	var created VCSConnectResponse
+	connect(map[string]any{
+		"provider":        "gitea",
+		"instance_url":    instance,
+		"auth_mode":       "personal",
+		"connection_mode": "adaptive",
+	}).Want(http.StatusOK).JSON(&created)
+	if created.ConnectionMode != "direct" {
+		t.Fatalf("connection_mode = %q, want direct", created.ConnectionMode)
+	}
+	var mode string
+	var relay bool
+	if err := testPool.QueryRow(context.Background(),
+		`SELECT connection_mode, relay_id IS NOT NULL FROM vcs_connection WHERE id=$1`, created.ID,
+	).Scan(&mode, &relay); err != nil {
+		t.Fatal(err)
+	}
+	if mode != "direct" || relay {
+		t.Fatalf("stored connection_mode=%s relay=%t, want direct without relay", mode, relay)
+	}
+
+	// An explicit relay binding cannot reach an http instance.
+	connect(map[string]any{
+		"provider":        "gitea",
+		"instance_url":    "http://gitea-http-relay.test:3300",
+		"auth_mode":       "personal",
+		"connection_mode": "relay",
+	}).Want(http.StatusBadRequest)
+	connect(map[string]any{
+		"provider":        "gitea",
+		"instance_url":    "http://gitea-http-relay-id.test:3300",
+		"auth_mode":       "personal",
+		"connection_mode": "adaptive",
+		"relay_id":        "11111111-1111-4111-8111-111111111111",
+	}).Want(http.StatusBadRequest)
+
+	var count int
+	if err := testPool.QueryRow(context.Background(),
+		`SELECT count(*) FROM vcs_connection WHERE workspace_id=$1 AND instance_url LIKE 'http://gitea-http-relay%'`, testWorkspaceID,
+	).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("refused http relay connects must not store a connection, got %d rows", count)
+	}
+}
+
+// A fixed-token connect to an http instance with the adaptive mode validates
+// the token directly against the instance and stores a direct connection.
+func TestConnectVCSHTTPInstanceAdaptiveFixedToken(t *testing.T) {
+	t.Cleanup(allowLoopbackVCSInstances(t))
+	var validationCalls atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		validationCalls.Add(1)
+		if r.URL.Path != "/api/v1/user" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"login":"http-user"}`))
+	}))
+	defer provider.Close()
+
+	withVCSBox(t)
+	t.Cleanup(func() { cleanupVCS(context.Background(), "") })
+	req := vcsHandlerRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/vcs/connections", map[string]any{
+		"provider":        "gitea",
+		"instance_url":    provider.URL,
+		"access_token":    "test-token",
+		"connection_mode": "adaptive",
+	}, "")
+	var created VCSConnectResponse
+	testutil.Call(t, testHandler.ConnectVCS, req).Want(http.StatusOK).JSON(&created)
+	if created.ConnectionMode != "direct" {
+		t.Fatalf("connection_mode = %q, want direct", created.ConnectionMode)
+	}
+	if got := validationCalls.Load(); got != 1 {
+		t.Fatalf("expected one direct token validation, got %d", got)
+	}
+	var relay bool
+	if err := testPool.QueryRow(context.Background(),
+		`SELECT relay_id IS NOT NULL FROM vcs_connection WHERE id=$1`, created.ID,
+	).Scan(&relay); err != nil {
+		t.Fatal(err)
+	}
+	if relay {
+		t.Fatal("http connection must not be bound to a relay")
+	}
+}
+
+// Updating the access settings of an http connection cannot bind a relay:
+// adaptive resolves to direct and relay is refused with a clear message.
+func TestUpdateVCSHTTPConnectionStaysDirect(t *testing.T) {
+	ctx := context.Background()
+	box := withVCSBox(t)
+	t.Cleanup(func() { cleanupVCS(ctx, "") })
+	const instance = "http://gitea-update-http.test:3300"
+	connID := seedVCSConnection(t, ctx, box, "gitea", instance)
+
+	update := func(body map[string]any) *testutil.Response {
+		t.Helper()
+		return testutil.Call(t, testHandler.UpdateVCSRelay, vcsHandlerRequest(http.MethodPatch, "/api/workspaces/"+testWorkspaceID+"/vcs/connections/"+connID, body, connID))
+	}
+	update(map[string]any{"connection_mode": "relay", "auth_mode": "personal"}).Want(http.StatusBadRequest)
+	update(map[string]any{"connection_mode": "adaptive", "auth_mode": "personal"}).Want(http.StatusNoContent)
+
+	var mode string
+	var relay bool
+	if err := testPool.QueryRow(ctx,
+		`SELECT connection_mode, relay_id IS NOT NULL FROM vcs_connection WHERE id=$1`, connID,
+	).Scan(&mode, &relay); err != nil {
+		t.Fatal(err)
+	}
+	if mode != "direct" || relay {
+		t.Fatalf("stored connection_mode=%s relay=%t, want direct without relay", mode, relay)
+	}
+}

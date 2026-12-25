@@ -1593,6 +1593,7 @@
     "webhook_done": "Я сохранил его",
     "access_title": "Access settings",
     "access_description": "How this code host is reached and which identity it acts with.",
+    "http_direct_only": "This instance uses an HTTP address, so it connects directly without a relay station.",
     "access_save": "Save",
     "access_saved": "Access settings saved",
     "access_save_failed": "Could not save access settings",

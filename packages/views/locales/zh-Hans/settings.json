@@ -1560,6 +1560,7 @@
     "webhook_done": "我已保存",
     "access_title": "访问设置",
     "access_description": "配置如何连接此代码托管，以及使用哪个身份访问。",
+    "http_direct_only": "该实例使用 HTTP 地址，只能直连，无法通过中转站访问。",
     "access_save": "保存",
     "access_saved": "访问设置已保存",
     "access_save_failed": "保存访问设置失败",
