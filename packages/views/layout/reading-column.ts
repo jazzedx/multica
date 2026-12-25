@@ -49,6 +49,17 @@ export const ISSUE_READING_GUTTER =
   "@4xl:px-[max(var(--issue-minimap-clearance,0px),var(--reading-gutter-desktop,max(3.5rem,var(--space-xl,2rem))),min(3.5rem,calc(var(--reading-gutter-desktop,max(3.5rem,var(--space-xl,2rem)))+var(--issue-sb-comp,0px))))]";
 
 /**
+ * The same side gutters as `ISSUE_READING_GUTTER`, as negative margins. Pair
+ * it with `ISSUE_READING_GUTTER` (padding + bleed on one box) so a sticky or
+ * full-bleed band spans the whole reading column — including the gutters — and
+ * nothing scrolls past beside its content.
+ */
+export const ISSUE_READING_GUTTER_BLEED =
+  "-mx-[var(--space-sm,0.75rem)] " +
+  "@xl:-mx-[max(var(--issue-minimap-clearance,0px),var(--reading-gutter-compact,2.25rem),min(calc(2.25rem+var(--issue-sb-comp,0px)),calc(var(--reading-gutter-compact,2.25rem)+var(--issue-compact-wide-bump,0.375rem)+var(--issue-sb-comp,0px))))] " +
+  "@4xl:-mx-[max(var(--issue-minimap-clearance,0px),var(--reading-gutter-desktop,max(3.5rem,var(--space-xl,2rem))),min(3.5rem,calc(var(--reading-gutter-desktop,max(3.5rem,var(--space-xl,2rem)))+var(--issue-sb-comp,0px))))]";
+
+/**
  * Container-responsive side gutters for document pages. Narrow panes tighten
  * across Standard / Wide / Full via `--reading-gutter-compact`; wide panes
  * keep 64px (`4rem`) in Standard width for block handles and tighten via
