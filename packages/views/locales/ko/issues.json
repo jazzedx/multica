@@ -2095,6 +2095,8 @@
   "workflows": {
     "bar": {
       "label": "워크플로",
+      "current_stage": "현재 단계: {{status}}",
+      "flow": "전체 흐름",
       "summary": "{{done}} / {{total}} 단계 · {{status}}",
       "expand": "펼치기",
       "collapse": "접기",

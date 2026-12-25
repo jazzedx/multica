@@ -1,27 +1,31 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { ChevronDown, Workflow } from "@multica/ui/icons";
+import { ChevronDown } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { planWorkflowStage, useProjectWithWorkflow } from "@multica/core/issue-workflows";
 import { useUpdateIssue } from "@multica/core/issues/mutations";
+import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
 import type { IssueStatusCategory, IssueWorkflowStep, TimelineEntry } from "@multica/core/types";
 import { StatusIcon } from "../issues/components/status-icon";
 import { useStatusLabel } from "../issues/utils/status-label";
 import { useT } from "../i18n";
 
 /**
- * The issue's place in its project workflow, as one quiet line at the top of
- * the reading column (VTX-315). Collapsed by default: workflow name, step
- * count, current status, a hairline progress bar and a percentage. Opening it
- * shows the steps and the time each one has taken.
+ * The issue's stage card at the top of the reading column (VTX-315): the
+ * linear-pipeline stage bar's card look, now backed by the project workflow.
+ * The header carries the workflow name, the current stage badge, step count,
+ * a hairline progress bar and the running clock; expanding the card shows the
+ * stage summary, the manual action the stage waits for, and the full workflow
+ * chain with the current step highlighted.
  *
- * Side statuses (blocked / cancelled / closed) never take a slot in the strip:
- * they are not stages of the path. An issue sitting on one is not on the path,
- * so the bar hides itself instead of pointing at a step it is not on.
+ * Side statuses (blocked / cancelled / closed) never take a slot in the
+ * chain: they are not stages of the path. An issue sitting on one is not on
+ * the path, so the card hides itself instead of pointing at a step it is not on.
  */
 export interface WorkflowBarStepInfo {
   statusKey: string;
@@ -242,162 +246,159 @@ export function IssueWorkflowBar({
     : "";
 
   return (
-    <div data-testid="issue-workflow-bar" className="border-b border-border/70">
-      <div className="flex min-h-9 flex-wrap items-center gap-x-2 gap-y-1">
-        <button
-          type="button"
-          data-testid="issue-workflow-bar-toggle"
-          aria-expanded={open}
-          aria-controls={bodyId}
-          onClick={() => setOpen(!open)}
-          className="group flex min-w-0 flex-1 items-center gap-2 rounded-md py-1 text-left text-caption text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          <ChevronDown
-            aria-hidden="true"
-            className={cn(
-              "size-3.5 shrink-0 transition-transform motion-reduce:transition-none",
-              open && "rotate-180",
-            )}
-          />
-          <Workflow aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="shrink-0">{t(($) => $.workflows.bar.label)}</span>
-          <b data-testid="issue-workflow-bar-summary" className="min-w-0 truncate font-medium text-foreground tabular-nums">
+    <Card data-testid="issue-workflow-bar" size="sm" className="mb-3 shadow-none">
+      <CardHeader>
+        <div className="flex items-center gap-2">
+          <CardTitle className="min-w-0 flex-1 truncate">{workflow.name}</CardTitle>
+          <button
+            type="button"
+            data-testid="issue-workflow-bar-toggle"
+            aria-expanded={open}
+            aria-controls={bodyId}
+            onClick={() => setOpen(!open)}
+            className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-caption text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            {open ? t(($) => $.workflows.bar.collapse) : t(($) => $.workflows.bar.expand)}
+            <ChevronDown
+              aria-hidden="true"
+              className={cn(
+                "size-3.5 shrink-0 transition-transform motion-reduce:transition-none",
+                open && "rotate-180",
+              )}
+            />
+          </button>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <Badge
+            variant={stagePlan?.waiting ? "default" : "outline"}
+            data-testid="issue-workflow-bar-current"
+          >
+            {t(($) => $.workflows.bar.current_stage, { status: statusLabel })}
+          </Badge>
+          <span
+            data-testid="issue-workflow-bar-summary"
+            className="text-caption text-muted-foreground tabular-nums"
+          >
             {t(($) => $.workflows.bar.summary, {
               done: model.done,
               total: model.total,
               status: statusLabel,
             })}
-          </b>
-          <span
-            aria-hidden="true"
-            className="h-0.5 min-w-10 max-w-56 flex-1 overflow-hidden rounded-full bg-muted"
-          >
-            <i
-              className="block h-full rounded-full bg-brand/60"
-              style={{ width: `${model.percent}%` }}
-            />
           </span>
-          <span className="shrink-0 tabular-nums">{model.percent}%</span>
-          <span className="shrink-0">{open ? t(($) => $.workflows.bar.collapse) : t(($) => $.workflows.bar.expand)}</span>
-        </button>
-        {stagePlan ? (
-          <div className="flex shrink-0 items-center gap-1">
-            <Button
-              size="sm"
-              data-testid="issue-workflow-bar-action"
-              disabled={disabled}
-              onClick={() => move(stagePlan.advance.to)}
-            >
-              {busy === stagePlan.advance.to ? t(($) => $.workflows.bar.action.working) : actionLabel}
-            </Button>
-            {stagePlan.skip ? (
+          <span
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={model.total}
+            aria-valuenow={model.done}
+            aria-label={t(($) => $.workflows.bar.progress)}
+            className="h-0.5 min-w-10 max-w-40 flex-1 overflow-hidden rounded-full bg-muted"
+          >
+            <i className="block h-full rounded-full bg-brand/60" style={{ width: `${model.percent}%` }} />
+          </span>
+          <span className="text-caption tabular-nums text-muted-foreground">{model.percent}%</span>
+          {runningSince ? <RunningClock since={runningSince} /> : null}
+        </div>
+      </CardHeader>
+
+      {open ? (
+        <CardContent id={bodyId} data-testid="issue-workflow-bar-body" className="flex flex-col gap-3">
+          {stagePlan ? (
+            <p className="text-body">{stageSummary}</p>
+          ) : null}
+          {stagePlan ? (
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 size="sm"
-                variant="outline"
-                data-testid="issue-workflow-bar-skip"
+                data-testid="issue-workflow-bar-action"
                 disabled={disabled}
-                onClick={() => move(stagePlan.skip!.to)}
+                onClick={() => move(stagePlan.advance.to)}
               >
-                {busy === stagePlan.skip.to ? t(($) => $.workflows.bar.action.working) : skipLabel}
+                {busy === stagePlan.advance.to ? t(($) => $.workflows.bar.action.working) : actionLabel}
               </Button>
-            ) : null}
-          </div>
-        ) : null}
-        {runningSince ? <RunningClock since={runningSince} /> : null}
-      </div>
-      {error ? (
-        <p data-testid="issue-workflow-bar-error" className="pb-1 text-caption text-destructive">
-          {error}
-        </p>
-      ) : null}
-
-      {open && (
-        <div id={bodyId} className="pb-2">
-          <ol
-            ref={stripRef}
-            data-testid="issue-workflow-bar-steps"
-            aria-label={t(($) => $.workflows.bar.label)}
-            className="relative flex items-stretch gap-1 overflow-x-auto pb-1"
-          >
-            {model.steps.map((step) => {
-              const current = step.isCurrent;
-              return (
-                <li
-                  key={step.statusKey}
-                  data-state={step.state}
-                  aria-current={current ? "step" : undefined}
-                  className={cn(
-                    "flex min-w-24 flex-none items-center gap-2 rounded-md px-2 py-1.5",
-                    current && "bg-brand/7 ring-1 ring-brand/30 dark:bg-brand/12",
-                  )}
+              {stagePlan.skip ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  data-testid="issue-workflow-bar-skip"
+                  disabled={disabled}
+                  onClick={() => move(stagePlan.skip!.to)}
                 >
-                  <span
-                    className={cn(
-                      "grid size-5 shrink-0 place-items-center rounded-full",
-                      current && "bg-brand/10 ring-2 ring-brand/30",
-                    )}
-                  >
-                    <StatusIcon
-                      status={step.statusKey}
-                      category={catalog.categoryOf(step.statusKey)}
-                      color={catalog.colorOf(step.statusKey)}
-                      icon={catalog.iconOf(step.statusKey)}
-                      className="h-3.5 w-3.5"
-                    />
-                  </span>
-                  <span className="flex min-w-0 flex-col leading-tight">
-                    <b
-                      className={cn(
-                        "truncate text-caption",
-                        current ? "font-semibold text-foreground" : "font-medium",
-                        step.state === "pending" ? "text-muted-foreground" : "text-foreground",
-                      )}
-                    >
-                      {labelOf(step.statusKey)}
-                    </b>
-                    <small
-                      className={cn(
-                        "whitespace-nowrap text-caption",
-                        current ? "font-medium text-brand" : "text-muted-foreground",
-                      )}
-                    >
-                      {t(($) => $.workflows.bar[step.state])}
-                      {step.durationMs !== null ? ` · ${formatDuration(step.durationMs, t)}` : ""}
-                    </small>
-                  </span>
-                </li>
-              );
-            })}
-          </ol>
-          <div className="flex items-center gap-2 pt-1 text-caption text-muted-foreground">
-            <span className="shrink-0">{t(($) => $.workflows.bar.progress)}</span>
-            <span className="min-w-0 truncate font-medium text-foreground tabular-nums">
-              {t(($) => $.workflows.bar.summary, {
-                done: model.done,
-                total: model.total,
-                status: statusLabel,
-              })}
-            </span>
-            <span
-              role="progressbar"
-              aria-valuemin={0}
-              aria-valuemax={model.total}
-              aria-valuenow={model.done}
-              aria-label={t(($) => $.workflows.bar.progress)}
-              className="h-0.5 min-w-10 flex-1 overflow-hidden rounded-full bg-muted"
-            >
-              <i className="block h-full rounded-full bg-brand/60" style={{ width: `${model.percent}%` }} />
-            </span>
-            <span className="shrink-0 tabular-nums">{model.percent}%</span>
-          </div>
-          {stagePlan ? (
-            <p data-testid="issue-workflow-bar-stage-hint" className="pt-1 text-caption text-muted-foreground">
-              {stageSummary}
-              {stagePlan.skip ? ` ${skipHint}` : ""}
+                  {busy === stagePlan.skip.to ? t(($) => $.workflows.bar.action.working) : skipLabel}
+                </Button>
+              ) : null}
+              {stagePlan.skip ? (
+                <span className="text-caption text-muted-foreground">{skipHint}</span>
+              ) : null}
+            </div>
+          ) : null}
+          {error ? (
+            <p data-testid="issue-workflow-bar-error" className="text-caption text-destructive">
+              {error}
             </p>
           ) : null}
-        </div>
-      )}
-    </div>
+          <div className="flex flex-col gap-1">
+            <span className="text-caption text-muted-foreground">
+              {t(($) => $.workflows.bar.flow)}
+            </span>
+            <ol
+              ref={stripRef}
+              data-testid="issue-workflow-bar-steps"
+              aria-label={t(($) => $.workflows.bar.flow)}
+              className="relative flex items-stretch gap-1 overflow-x-auto pb-1"
+            >
+              {model.steps.map((step) => {
+                const current = step.isCurrent;
+                return (
+                  <li
+                    key={step.statusKey}
+                    data-state={step.state}
+                    aria-current={current ? "step" : undefined}
+                    className={cn(
+                      "flex min-w-24 flex-none items-center gap-2 rounded-md px-2 py-1.5",
+                      current && "bg-brand/7 ring-1 ring-brand/30 dark:bg-brand/12",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "grid size-5 shrink-0 place-items-center rounded-full",
+                        current && "bg-brand/10 ring-2 ring-brand/30",
+                      )}
+                    >
+                      <StatusIcon
+                        status={step.statusKey}
+                        category={catalog.categoryOf(step.statusKey)}
+                        color={catalog.colorOf(step.statusKey)}
+                        icon={catalog.iconOf(step.statusKey)}
+                        className="h-3.5 w-3.5"
+                      />
+                    </span>
+                    <span className="flex min-w-0 flex-col leading-tight">
+                      <b
+                        className={cn(
+                          "truncate text-caption",
+                          current ? "font-semibold text-foreground" : "font-medium",
+                          step.state === "pending" ? "text-muted-foreground" : "text-foreground",
+                        )}
+                      >
+                        {labelOf(step.statusKey)}
+                      </b>
+                      <small
+                        className={cn(
+                          "whitespace-nowrap text-caption",
+                          current ? "font-medium text-brand" : "text-muted-foreground",
+                        )}
+                      >
+                        {t(($) => $.workflows.bar[step.state])}
+                        {step.durationMs !== null ? ` · ${formatDuration(step.durationMs, t)}` : ""}
+                      </small>
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+        </CardContent>
+      ) : null}
+    </Card>
   );
 }
