@@ -106,12 +106,18 @@ func (f *welinkInstallFixture) serve(w http.ResponseWriter, r *http.Request) {
 	case "/api/oauth2/v1/token":
 		_ = r.ParseForm()
 		f.lastCode = r.Form.Get("code")
-		_, _ = w.Write([]byte(`{"code":"0","access_token":"user-token","expires_in":7200}`))
-	case "/api/auth/v2/userinfo":
-		_, _ = w.Write([]byte(`{"code":"0","data":{"userId":"wl-user-42"}}`))
-	case "/api/contact/v2/user/userid":
-		f.lastEmployee = r.URL.Query().Get("employeeCode")
-		_, _ = w.Write([]byte(`{"code":"0","data":{"userId":"wl-emp-7"}}`))
+		_, _ = w.Write([]byte(`{"code":"60001","message":"success","access_token":"user-token","expires_in":7200}`))
+	case "/api/auth/v1/userid":
+		_, _ = w.Write([]byte(`{"code":"0","message":"ok","userId":"wl-user-42"}`))
+	case "/api/contact/v1/users/accounts":
+		var body struct {
+			CorpUserID []string `json:"corpUserId"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if len(body.CorpUserID) > 0 {
+			f.lastEmployee = body.CorpUserID[0]
+		}
+		_, _ = w.Write([]byte(`{"code":"0","message":"OK","userInfo":[{"userId":"wl-emp-7","corpUserId":"` + f.lastEmployee + `"}]}`))
 	default:
 		http.NotFound(w, r)
 	}
@@ -329,10 +335,10 @@ func TestWelinkBinding_OAuthCallbackAndEmployeeFallback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("authorize URL: %v", err)
 	}
-	if authURL.Path != "/oauth2/v1/authorize" {
+	if authURL.Host != "login.welink.huaweicloud.com" || authURL.Path != "/sso/oauth2/authorize" {
 		t.Errorf("authorize URL = %s", beginResp.AuthorizeURL)
 	}
-	if authURL.Query().Get("client_id") != "app-1" || authURL.Query().Get("response_type") != "code" {
+	if authURL.Query().Get("client_id") != "app-1" || authURL.Query().Get("response_type") != "code" || authURL.Query().Get("scope") != "backendlogin" {
 		t.Errorf("authorize query = %v", authURL.Query())
 	}
 	if authURL.Query().Get("redirect_uri") != "https://app.example.test/api/welink/bind/callback" {
