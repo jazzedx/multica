@@ -1023,6 +1023,7 @@
   "task_failure": {
     "cancelled_by_system": "已由系統取消",
     "cancelled_by_actor": "已由 {{name}} 取消",
+    "reason_with_target": "{{reason}}（{{target}}）",
     "reasons": {
       "queued_expired": "排隊已過期",
       "runtime_offline": "守護程序離線",

@@ -35,6 +35,7 @@ import { useLocale, useT, useTimeAgo } from "../../i18n";
 import { formatDuration } from "../../agents/components/agent-activity-hover-content";
 import { RunWaitSuffix } from "../../run-timing/run-stage-timing-strip";
 import { failureNeedsAction, isCancelledOutcome, runOutcomeLabel } from "../../agents/components/tabs/task-failure";
+import { useTaskFailureTarget } from "../../agents/components/tabs/task-failure-target";
 import { TerminateTaskConfirmDialog } from "./terminate-task-confirm-dialog";
 import { SwitchQueuedAgentPicker } from "./switch-queued-agent-picker";
 import { countActiveRuntimeTasks, deriveQueuedWaitKind } from "./queued-agent-switch";
@@ -228,7 +229,8 @@ function InlineCommentRunBody({ run, className, viewState, showIdentity = false,
   const cancelled = isCancelledOutcome(task);
   // One label says how the run ended (MUL-7692). The raw error stays
   // reachable: on hover, or in view when someone has to fix a setting.
-  const statusText = (ended ? runOutcomeLabel(task, tAgents) : null) ?? status;
+  const failureTarget = useTaskFailureTarget(task);
+  const statusText = (ended ? runOutcomeLabel(task, tAgents, failureTarget) : null) ?? status;
   const rawError = ended && task.error?.trim() ? redactSecrets(task.error.trim()) : "";
   const needsAction = failureNeedsAction(task);
   // Without a reply, how the run ended is the block's content, not metadata.
