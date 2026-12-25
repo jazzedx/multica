@@ -304,11 +304,23 @@ export function workspaceUsageMembers(workspace: Pick<CompanyUsageWorkspace, "me
   return people.size;
 }
 
+/** One person's share of one provider/model row. */
+export interface PersonModelUsage {
+  key: string;
+  provider: string;
+  model: string;
+  tokens: number;
+  /** Share of this person's total tokens (0..1). */
+  share: number;
+}
+
 export interface PersonUsageRow {
   key: string;
   userId: string;
   name: string;
   models: string[];
+  /** The person's provider/model rows, largest token share first. */
+  modelUsage: PersonModelUsage[];
   runs: number | null;
   tokens: number;
   cost: number;
@@ -318,7 +330,9 @@ export interface PersonUsageRow {
 /**
  * One workspace's usage folded per accountable member: tokens and cost from
  * member_models, runs from member_stats. Runs with no accountable person are
- * one separate "Unattributed" row.
+ * one separate "Unattributed" row. Each row also carries the person's own
+ * provider/model split so the per-person view can show which models they used
+ * and how much of their usage each model took.
  */
 export function personUsageRows(workspace: Pick<CompanyUsageWorkspace, "member_models" | "member_stats">): PersonUsageRow[] {
   const models = workspace.member_models;
@@ -327,7 +341,7 @@ export function personUsageRows(workspace: Pick<CompanyUsageWorkspace, "member_m
   for (const stat of workspace.member_stats ?? []) {
     runsByUser.set(stat.user_id, (runsByUser.get(stat.user_id) ?? 0) + stat.runs);
   }
-  const rows = new Map<string, PersonUsageRow>();
+  const rows = new Map<string, PersonUsageRow & { modelTokens: Map<string, PersonModelUsage> }>();
   for (const model of models) {
     const key = model.user_id || "__unattributed__";
     let row = rows.get(key);
@@ -337,6 +351,8 @@ export function personUsageRows(workspace: Pick<CompanyUsageWorkspace, "member_m
         userId: model.user_id,
         name: model.user_name || model.user_id,
         models: [],
+        modelUsage: [],
+        modelTokens: new Map(),
         runs: model.user_id ? runsByUser.get(model.user_id) ?? null : null,
         tokens: 0,
         cost: 0,
@@ -346,10 +362,30 @@ export function personUsageRows(workspace: Pick<CompanyUsageWorkspace, "member_m
     }
     const name = model.model || model.provider || "—";
     if (!row.models.includes(name)) row.models.push(name);
-    row.tokens += modelTotalTokens(model);
+    const tokens = modelTotalTokens(model);
+    row.tokens += tokens;
     row.cost += modelCost(model);
+    const modelKey = `${model.provider}\u0000${model.model}`;
+    const entry = row.modelTokens.get(modelKey);
+    if (entry) entry.tokens += tokens;
+    else {
+      row.modelTokens.set(modelKey, {
+        key: modelKey,
+        provider: model.provider,
+        model: model.model,
+        tokens,
+        share: 0,
+      });
+    }
   }
-  return [...rows.values()].sort((a, b) => b.tokens - a.tokens || a.name.localeCompare(b.name));
+  return [...rows.values()]
+    .map(({ modelTokens, ...row }) => {
+      const usage = [...modelTokens.values()]
+        .map((entry) => ({ ...entry, share: row.tokens > 0 ? entry.tokens / row.tokens : 0 }))
+        .sort((a, b) => b.tokens - a.tokens || a.model.localeCompare(b.model));
+      return { ...row, modelUsage: usage };
+    })
+    .sort((a, b) => b.tokens - a.tokens || a.name.localeCompare(b.name));
 }
 
 export interface ProjectSummary {

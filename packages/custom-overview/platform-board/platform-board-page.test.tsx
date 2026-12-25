@@ -122,6 +122,7 @@ function workspace(index: number, overrides: Record<string, unknown> = {}) {
     member_models: index === 1
       ? [
           { ...model("claude-opus-5-5", 600), user_id: "u-1", user_name: "Alice" },
+          { ...model("glm-5.3-flash", 200), user_id: "u-1", user_name: "Alice" },
           { ...model("glm-5.3-flash", 200), user_id: "u-2", user_name: "Bob" },
           { ...model("qwen3-coder", 50), user_id: "", user_name: "" },
         ]
@@ -559,17 +560,51 @@ it("shows the project progress accordion with risk-sorted rows", async () => {
   expect(within(section).getAllByText("projects.risk.overdue").length).toBeGreaterThan(0);
 });
 
-it("shows the model accordion with a per-person table for the selected workspace", async () => {
+it("merges workspace and per-person tables into the models usage tabs", async () => {
   answer();
   render(page(<PlatformBoardPage />) as never);
   await waitFor(() => expect(screen.getByTestId("section-models")).toBeTruthy());
   fireEvent.click(screen.getByTestId("section-toggle-models"));
   await waitFor(() => expect(screen.getByTestId("model-ws-ws-1")).toBeTruthy());
   expect(screen.getByTestId("model-ws-ws-1").getAttribute("data-selected")).toBe("true");
-  expect(screen.getByText("Alice")).toBeTruthy();
-  expect(screen.getByText("models.person.unattributed")).toBeTruthy();
+  // The four usage views share one tab panel; only the active tab renders its table.
+  expect(screen.getByTestId("usage-mode-workspace").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByTestId("usage-mode-person")).toBeTruthy();
+  expect(screen.getByTestId("usage-mode-agent")).toBeTruthy();
+  expect(screen.getByTestId("usage-mode-project")).toBeTruthy();
+  expect(screen.queryByText("Alice")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("usage-mode-person"));
+  await waitFor(() => expect(screen.getByTestId("person-row-u-1")).toBeTruthy());
+  expect(screen.getByTestId("person-row-u-1").textContent).toContain("Alice");
+  expect(screen.getByTestId("person-row-u-2").textContent).toContain("Bob");
+  expect(screen.getByTestId("person-row-__unattributed__").textContent).toContain("models.person.unattributed");
+
+  fireEvent.click(screen.getByTestId("usage-mode-workspace"));
+  await waitFor(() => expect(screen.getByTestId("model-ws-ws-2")).toBeTruthy());
   fireEvent.click(screen.getByTestId("model-ws-ws-2"));
   await waitFor(() => expect(screen.getByTestId("model-ws-ws-2").getAttribute("data-selected")).toBe("true"));
+});
+
+it("shows each person's model usage shares in the per-person tab", async () => {
+  answer();
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("section-models")).toBeTruthy());
+  fireEvent.click(screen.getByTestId("section-toggle-models"));
+  fireEvent.click(screen.getByTestId("usage-mode-person"));
+  await waitFor(() => expect(screen.getByTestId("person-row-u-1")).toBeTruthy());
+  const row = screen.getByTestId("person-row-u-1");
+  const mix = within(row).getByTestId("person-model-distribution");
+  const opus = within(mix).getByTestId("person-model-claude\u0000claude-opus-5-5");
+  const glm = within(mix).getByTestId("person-model-claude\u0000glm-5.3-flash");
+  expect(opus.textContent).toContain("claude-opus-5-5");
+  expect(opus.textContent).toContain("600");
+  expect(opus.getAttribute("data-share")).toBe("75");
+  expect(glm.getAttribute("data-share")).toBe("25");
+  const bar = opus.querySelector("[aria-hidden='true'] > span") as HTMLElement;
+  expect(bar.style.width).toBe("75%");
+  const glmBar = glm.querySelector("[aria-hidden='true'] > span") as HTMLElement;
+  expect(glmBar.style.width).toBe("25%");
 });
 
 it("shows the code accordion with agent commit share rows", async () => {
@@ -650,7 +685,7 @@ it("shows the agents accordion with the daily runs chart and per-workspace agent
   expect(row.textContent).toContain("90%");
 });
 
-it("shows the models accordion with token composition, model detail and workspace usage", async () => {
+it("shows the models accordion with token composition, model detail and usage tabs", async () => {
   answer();
   render(page(<PlatformBoardPage />) as never);
   await waitFor(() => expect(screen.getByTestId("section-models")).toBeTruthy());
@@ -658,7 +693,8 @@ it("shows the models accordion with token composition, model detail and workspac
   await waitFor(() => expect(screen.getByTestId("model-detail-claude\u0000claude-opus-5-5")).toBeTruthy());
   expect(screen.getByText("models.composition_title")).toBeTruthy();
   expect(screen.getByTestId("usage-trend-chart")).toBeTruthy();
-  expect(screen.getByTestId("usage-row-a-1").textContent).toContain("Builder");
+  fireEvent.click(screen.getByTestId("usage-mode-agent"));
+  await waitFor(() => expect(screen.getByTestId("usage-row-a-1").textContent).toContain("Builder"));
   expect(screen.getByTestId("usage-row-other").textContent).toContain("models.usage.unnamed_agent");
   fireEvent.click(screen.getByTestId("usage-mode-project"));
   await waitFor(() => expect(screen.getByTestId("usage-row-p-1").textContent).toContain("Platform"));

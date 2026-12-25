@@ -85,6 +85,7 @@ import {
   workspaceMatchesCompany,
   workspaceTaskOutcome,
   workspaceUsageMembers,
+  type PersonModelUsage,
   type PlatformBoardParams,
   type PlatformBoardPeriod,
   type TaskOutcomeMix,
@@ -101,6 +102,10 @@ import { platformBoardOptions } from "./queries";
 import { usePlatformBoardAccess } from "./use-platform-board-access";
 
 type SectionId = "activity" | "members" | "agents" | "tasks" | "projects" | "models" | "code";
+
+/** The model accordion's usage panel: by workspace, by person, by agent, by project. */
+type UsageTab = "workspace" | "person" | "agent" | "project";
+const USAGE_TABS: readonly UsageTab[] = ["workspace", "person", "agent", "project"];
 
 const DEFAULT_PARAMS: PlatformBoardParams = { days: 30, company: "all", scope: SCOPE_ALL };
 
@@ -1902,9 +1907,15 @@ function ModelsBody({
     ? projectUsageRows(selectedRow.usage_projects, t(($) => $.models.usage.no_project))
     : [];
   const usageTotalTokens = (selectedRow ? workspaceModelUsage(selectedRow).tokens : null) ?? 0;
-  const [usageMode, setUsageMode] = useState<"agent" | "project">("agent");
-  const usageRows = usageMode === "agent" ? agentRows : projectRows;
+  const [usageTab, setUsageTab] = useState<UsageTab>("workspace");
+  const usageRows = usageTab === "agent" ? agentRows : usageTab === "project" ? projectRows : [];
   const usageEmpty = t(($) => $.models.usage.empty);
+  const usageTabLabels: Record<UsageTab, string> = {
+    workspace: t(($) => $.models.usage.by_workspace),
+    person: t(($) => $.models.usage.by_person),
+    agent: t(($) => $.models.usage.by_agent),
+    project: t(($) => $.models.usage.by_project),
+  };
 
   return (
     <>
@@ -2053,86 +2064,6 @@ function ModelsBody({
           </DataTable>
         </div>
       )}
-      <SubTitle>{t(($) => $.models.by_workspace)}</SubTitle>
-      <DataTable>
-        <thead>
-          <tr>
-            <Th>{t(($) => $.models.table.workspace)}</Th>
-            <Th numeric>{t(($) => $.models.table.runs)}</Th>
-            <Th numeric>{t(($) => $.models.table.tokens)}</Th>
-            <Th numeric>{t(($) => $.models.table.cost)}</Th>
-            <Th numeric>{t(($) => $.models.table.users)}</Th>
-          </tr>
-        </thead>
-        <tbody>
-          {top.map((row) => {
-            const usage = workspaceModelUsage(row);
-            const users = workspaceUsageMembers(row);
-            const active = selectedRow?.id === row.id;
-            return (
-              <tr
-                key={row.id}
-                onClick={() => onSelect(row.id)}
-                className={cn("cursor-pointer transition-colors", active ? "bg-surface-selected" : "hover:bg-muted")}
-                data-testid={`model-ws-${row.id}`}
-                data-selected={active}
-              >
-                <Td><WorkspaceCell row={row} /></Td>
-                <Td numeric>{format(row.agents.runs)}</Td>
-                <Td numeric>{usage.tokens === null ? t(($) => $.unavailable) : formatTokenCount(usage.tokens)}</Td>
-                <Td numeric>{usage.cost === null ? t(($) => $.unavailable) : formatUsd(usage.cost)}</Td>
-                <Td numeric>{users === null ? t(($) => $.unavailable) : t(($) => $.models.users_count, { n: users.toLocaleString(locale) })}</Td>
-              </tr>
-            );
-          })}
-          {rest.length > 0 ? (
-            <tr>
-              <Td muted>
-                {t(($) => $.models.other, {
-                  n: rest.length.toLocaleString(locale),
-                  runs: restRuns === null ? t(($) => $.unavailable) : restRuns.toLocaleString(locale),
-                  tokens: restTokens === null ? t(($) => $.unavailable) : formatTokenCount(restTokens),
-                  cost: restCost === null ? t(($) => $.unavailable) : formatUsd(restCost),
-                  uncosted: t(($) => $.no_rate),
-                })}
-              </Td>
-              <Td />
-              <Td />
-              <Td />
-              <Td />
-            </tr>
-          ) : null}
-        </tbody>
-      </DataTable>
-      <SubTitle>
-        {t(($) => $.models.by_person, { workspace: selectedRow ? selectedRow.name || selectedRow.slug : "—" })}
-      </SubTitle>
-      {selectedRow === null ? null : people.length === 0 ? (
-        <p className="text-caption text-muted-foreground">{t(($) => $.models.person.empty)}</p>
-      ) : (
-        <DataTable>
-          <thead>
-            <tr>
-              <Th>{t(($) => $.models.person.member)}</Th>
-              <Th>{t(($) => $.models.person.model)}</Th>
-              <Th numeric>{t(($) => $.models.person.runs)}</Th>
-              <Th numeric>{t(($) => $.models.person.tokens)}</Th>
-              <Th numeric>{t(($) => $.models.person.cost)}</Th>
-            </tr>
-          </thead>
-          <tbody>
-            {people.map((person) => (
-              <tr key={person.key}>
-                <Td>{person.unattributed ? t(($) => $.models.person.unattributed) : person.name || person.userId}</Td>
-                <Td muted>{person.models.join(", ")}</Td>
-                <Td numeric>{person.runs === null ? "—" : person.runs.toLocaleString(locale)}</Td>
-                <Td numeric>{formatTokenCount(person.tokens)}</Td>
-                <Td numeric>{formatUsd(person.cost)}</Td>
-              </tr>
-            ))}
-          </tbody>
-        </DataTable>
-      )}
       <SubTitle>
         {t(($) => $.models.usage_title, { workspace: selectedRow ? selectedRow.name || selectedRow.slug : "—" })}
       </SubTitle>
@@ -2150,30 +2081,121 @@ function ModelsBody({
               aria-label={t(($) => $.models.usage_title, { workspace: selectedRow.name || selectedRow.slug })}
               className="inline-flex rounded-md bg-muted p-0.5"
             >
-              {(["agent", "project"] as const).map((mode) => (
+              {USAGE_TABS.map((tab) => (
                 <button
-                  key={mode}
+                  key={tab}
                   type="button"
-                  aria-pressed={usageMode === mode}
-                  data-testid={`usage-mode-${mode}`}
-                  onClick={() => setUsageMode(mode)}
+                  aria-pressed={usageTab === tab}
+                  data-testid={`usage-mode-${tab}`}
+                  onClick={() => setUsageTab(tab)}
                   className={cn(
                     "h-6 rounded-sm px-2.5 text-caption transition-colors outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
-                    usageMode === mode
+                    usageTab === tab
                       ? "bg-card font-medium text-foreground shadow-surface"
                       : "text-muted-foreground",
                   )}
                 >
-                  {mode === "agent" ? t(($) => $.models.usage.by_agent) : t(($) => $.models.usage.by_project)}
+                  {usageTabLabels[tab]}
                 </button>
               ))}
             </div>
+            <span className="text-caption text-muted-foreground">
+              {usageTab === "workspace"
+                ? t(($) => $.models.usage.workspace_hint)
+                : t(($) => $.models.by_person, { workspace: selectedRow.name || selectedRow.slug })}
+            </span>
           </div>
-          {usageRows.length === 0 ? (
+          {usageTab === "workspace" ? (
+            <div className="overflow-x-auto">
+              <DataTable>
+                <thead>
+                  <tr>
+                    <Th>{t(($) => $.models.table.workspace)}</Th>
+                    <Th numeric>{t(($) => $.models.table.runs)}</Th>
+                    <Th numeric>{t(($) => $.models.table.tokens)}</Th>
+                    <Th numeric>{t(($) => $.models.table.cost)}</Th>
+                    <Th numeric>{t(($) => $.models.table.users)}</Th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {top.map((row) => {
+                    const usage = workspaceModelUsage(row);
+                    const users = workspaceUsageMembers(row);
+                    const active = selectedRow.id === row.id;
+                    return (
+                      <tr
+                        key={row.id}
+                        onClick={() => onSelect(row.id)}
+                        className={cn("cursor-pointer transition-colors", active ? "bg-surface-selected" : "hover:bg-muted")}
+                        data-testid={`model-ws-${row.id}`}
+                        data-selected={active}
+                      >
+                        <Td><WorkspaceCell row={row} /></Td>
+                        <Td numeric>{format(row.agents.runs)}</Td>
+                        <Td numeric>{usage.tokens === null ? t(($) => $.unavailable) : formatTokenCount(usage.tokens)}</Td>
+                        <Td numeric>{usage.cost === null ? t(($) => $.unavailable) : formatUsd(usage.cost)}</Td>
+                        <Td numeric>{users === null ? t(($) => $.unavailable) : t(($) => $.models.users_count, { n: users.toLocaleString(locale) })}</Td>
+                      </tr>
+                    );
+                  })}
+                  {rest.length > 0 ? (
+                    <tr>
+                      <Td muted>
+                        {t(($) => $.models.other, {
+                          n: rest.length.toLocaleString(locale),
+                          runs: restRuns === null ? t(($) => $.unavailable) : restRuns.toLocaleString(locale),
+                          tokens: restTokens === null ? t(($) => $.unavailable) : formatTokenCount(restTokens),
+                          cost: restCost === null ? t(($) => $.unavailable) : formatUsd(restCost),
+                          uncosted: t(($) => $.no_rate),
+                        })}
+                      </Td>
+                      <Td />
+                      <Td />
+                      <Td />
+                      <Td />
+                    </tr>
+                  ) : null}
+                </tbody>
+              </DataTable>
+            </div>
+          ) : usageTab === "person" ? (
+            people.length === 0 ? (
+              <p className="px-1.5 text-caption text-muted-foreground">{t(($) => $.models.person.empty)}</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <DataTable>
+                  <thead>
+                    <tr>
+                      <Th>{t(($) => $.models.person.member)}</Th>
+                      <Th>{t(($) => $.models.person.model_distribution)}</Th>
+                      <Th numeric>{t(($) => $.models.person.runs)}</Th>
+                      <Th numeric>{t(($) => $.models.person.tokens)}</Th>
+                      <Th numeric>{t(($) => $.models.person.cost)}</Th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {people.map((person) => (
+                      <tr key={person.key} data-testid={`person-row-${person.key}`}>
+                        <Td>
+                          {person.unattributed ? t(($) => $.models.person.unattributed) : person.name || person.userId}
+                        </Td>
+                        <Td>
+                          <PersonModelDistribution models={person.modelUsage} />
+                        </Td>
+                        <Td numeric>{person.runs === null ? "—" : person.runs.toLocaleString(locale)}</Td>
+                        <Td numeric>{formatTokenCount(person.tokens)}</Td>
+                        <Td numeric>{formatUsd(person.cost)}</Td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </DataTable>
+              </div>
+            )
+          ) : usageRows.length === 0 ? (
             <p className="px-1.5 text-caption text-muted-foreground">
-              {usageMode === "agent" && selectedRow.usage_agents === null
+              {usageTab === "agent" && selectedRow.usage_agents === null
                 ? t(($) => $.unavailable)
-                : usageMode === "project" && selectedRow.usage_projects === null
+                : usageTab === "project" && selectedRow.usage_projects === null
                   ? t(($) => $.unavailable)
                   : usageEmpty}
             </p>
@@ -2208,6 +2230,38 @@ function ModelsBody({
         </>
       )}
     </>
+  );
+}
+
+function PersonModelDistribution({ models }: { models: readonly PersonModelUsage[] }) {
+  if (models.length === 0) return <span className="text-muted-foreground">—</span>;
+  return (
+    <div
+      className="flex max-w-3xl flex-wrap gap-x-4 gap-y-2 whitespace-normal"
+      data-testid="person-model-distribution"
+    >
+      {models.map((model) => {
+        const label = model.model || model.provider || "—";
+        return (
+          <div
+            key={model.key}
+            className="grid max-w-64 min-w-0 grid-cols-[minmax(0,auto)_auto] items-baseline gap-x-1.5 gap-y-0.5"
+            title={`${model.provider ? `${model.provider} · ` : ""}${label} · ${formatTokenCount(model.tokens)}`}
+            data-testid={`person-model-${model.key}`}
+            data-share={Math.round(model.share * 100)}
+          >
+            <span className="truncate text-foreground">{label}</span>
+            <span className="tabular-nums text-muted-foreground">{formatTokenCount(model.tokens)}</span>
+            <span aria-hidden="true" className="col-span-2 block h-1 overflow-hidden rounded-sm bg-muted">
+              <span
+                className="block h-full rounded-sm bg-info"
+                style={{ width: `${Math.round(model.share * 100)}%` }}
+              />
+            </span>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
