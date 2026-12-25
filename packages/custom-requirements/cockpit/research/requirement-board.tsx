@@ -42,6 +42,20 @@ export function RequirementBoard({
 }) {
   const groups = groupByState(requirements, definitions);
   const propertiesReady = hasRequirementProperties(definitions);
+  const columns: { key: string; label: string; rows: readonly WorkbenchRequirement[] }[] =
+    propertiesReady
+      ? REQUIREMENT_STATES.map((state) => ({
+          key: state,
+          label: state,
+          rows: groups[state],
+        }))
+      : [
+          {
+            key: RESEARCH_COPY.requirementStateUnset,
+            label: RESEARCH_COPY.requirementStateUnset,
+            rows: requirements,
+          },
+        ];
   return (
     <div
       data-requirement-board
@@ -55,92 +69,99 @@ export function RequirementBoard({
         </p>
       ) : null}
       <div className="min-w-0 overflow-x-auto">
-      <div className="grid auto-cols-[minmax(220px,1fr)] grid-flow-col gap-2">
-        {REQUIREMENT_STATES.map((state) => {
-          const rows = groups[state];
-          return (
-            <section
-              key={state}
-              data-board-column={state}
-              aria-label={RESEARCH_COPY.requirementBoardColumn(state, rows.length)}
-              className="grid min-w-0 content-start gap-2 rounded-lg border border-surface-border bg-surface p-2"
-            >
-              <header className="flex min-w-0 items-center gap-1.5">
-                <h3 className="min-w-0 truncate text-label font-semibold text-foreground">{state}</h3>
-                <Badge variant="outline" className="shrink-0 tabular-nums">
-                  {rows.length}
-                </Badge>
-              </header>
-              {rows.length === 0 ? (
-                <p className="text-caption text-muted-foreground">{RESEARCH_COPY.requirementBoardEmpty}</p>
-              ) : (
-                <ul className="grid min-w-0 gap-1.5">
-                  {rows.map((row) => {
-                    const confirmer = confirmerOf(row, definitions);
-                    const transitions = allowedTransitions(requirementStateOf(row, definitions));
-                    const selected = row.id === selectedId;
-                    return (
-                      <li key={row.id} className="min-w-0">
-                        <div
-                          data-board-card={row.id}
-                          data-selected={selected}
-                          className={cn(
-                            "grid min-w-0 gap-1 rounded-lg border bg-card p-2",
-                            selected && "border-primary/70 ring-1 ring-primary/25",
-                          )}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => onSelect(row.id)}
-                            aria-label={`${RESEARCH_COPY.requirementBoardOpen} ${row.id}`}
+        <div className="grid auto-cols-[minmax(220px,1fr)] grid-flow-col gap-2">
+          {columns.map((column) => {
+            const { key, label, rows } = column;
+            return (
+              <section
+                key={key}
+                data-board-column={key}
+                aria-label={RESEARCH_COPY.requirementBoardColumn(label, rows.length)}
+                className="grid min-w-0 content-start gap-2 rounded-lg border border-surface-border bg-surface p-2"
+              >
+                <header className="flex min-w-0 items-center gap-1.5">
+                  <h3 className="min-w-0 truncate text-label font-semibold text-foreground">{label}</h3>
+                  <Badge variant="outline" className="shrink-0 tabular-nums">
+                    {rows.length}
+                  </Badge>
+                </header>
+                {rows.length === 0 ? (
+                  <p className="text-caption text-muted-foreground">{RESEARCH_COPY.requirementBoardEmpty}</p>
+                ) : (
+                  <ul className="grid min-w-0 gap-1.5">
+                    {rows.map((row) => {
+                      const confirmer = propertiesReady ? confirmerOf(row, definitions) : null;
+                      const transitions = propertiesReady
+                        ? allowedTransitions(requirementStateOf(row, definitions))
+                        : [];
+                      const selected = row.id === selectedId;
+                      return (
+                        <li key={row.id} className="min-w-0">
+                          <div
+                            data-board-card={row.id}
+                            data-selected={selected}
                             className={cn(
-                              "grid min-w-0 gap-0.5 rounded-sm text-left",
-                              focusRing,
+                              "grid min-w-0 gap-1 rounded-lg border bg-card p-2",
+                              selected && "border-primary/70 ring-1 ring-primary/25",
                             )}
                           >
-                            <span className="min-w-0 break-words text-label font-medium text-foreground">
-                              {row.title}
-                            </span>
-                            <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-caption text-muted-foreground">
-                              <span className="font-mono">{row.id}</span>
-                              <span>{`${RESEARCH_COPY.colPriority}：${row.priority}`}</span>
-                              {confirmer ? (
-                                <span data-board-confirmer={confirmer}>
-                                  {`${RESEARCH_COPY.requirementConfirmerLabel}：${confirmer}`}
-                                </span>
-                              ) : null}
-                            </span>
-                          </button>
-                          {transitions.length > 0 ? (
-                            <div className="flex min-w-0 flex-wrap gap-1">
-                              {transitions.map((to) => (
-                                <Button
-                                  key={to}
-                                  type="button"
-                                  size="xs"
-                                  variant="outline"
-                                  disabled={busy || !propertiesReady}
-                                  onClick={() =>
-                                    to === "已确认"
-                                      ? onRequestConfirm(row)
-                                      : onTransition(row, to)
-                                  }
-                                >
-                                  {RESEARCH_COPY.requirementTransitionTo(to)}
-                                </Button>
-                              ))}
-                            </div>
-                          ) : null}
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </section>
-          );
-        })}
-      </div>
+                            <button
+                              type="button"
+                              onClick={() => onSelect(row.id)}
+                              aria-label={`${RESEARCH_COPY.requirementBoardOpen} ${row.id}`}
+                              className={cn(
+                                "grid min-w-0 gap-0.5 rounded-sm text-left",
+                                focusRing,
+                              )}
+                            >
+                              <span className="min-w-0 break-words text-label font-medium text-foreground">
+                                {row.title}
+                              </span>
+                              <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-caption text-muted-foreground">
+                                <span className="font-mono">{row.id}</span>
+                                <span>{`${RESEARCH_COPY.colPriority}：${row.priority}`}</span>
+                                {confirmer ? (
+                                  <span data-board-confirmer={confirmer}>
+                                    {`${RESEARCH_COPY.requirementConfirmerLabel}：${confirmer}`}
+                                  </span>
+                                ) : null}
+                                {!propertiesReady ? (
+                                  <span data-board-state-unset>
+                                    {`${RESEARCH_COPY.requirementFilterState}：${RESEARCH_COPY.requirementStateUnset}`}
+                                  </span>
+                                ) : null}
+                              </span>
+                            </button>
+                            {transitions.length > 0 ? (
+                              <div className="flex min-w-0 flex-wrap gap-1">
+                                {transitions.map((to) => (
+                                  <Button
+                                    key={to}
+                                    type="button"
+                                    size="xs"
+                                    variant="outline"
+                                    disabled={busy || !propertiesReady}
+                                    onClick={() =>
+                                      to === "已确认"
+                                        ? onRequestConfirm(row)
+                                        : onTransition(row, to)
+                                    }
+                                  >
+                                    {RESEARCH_COPY.requirementTransitionTo(to)}
+                                  </Button>
+                                ))}
+                              </div>
+                            ) : null}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

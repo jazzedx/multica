@@ -240,7 +240,7 @@ describe("RequirementBoard", () => {
     expect(within(implementedCard).queryAllByRole("button")).toHaveLength(1);
   });
 
-  it("degrades when the requirement properties are not seeded", () => {
+  it("degrades to a single 未设置 column when the requirement properties are not seeded", () => {
     render(
       <RequirementBoard
         requirements={rows}
@@ -252,12 +252,18 @@ describe("RequirementBoard", () => {
       />,
     );
     expect(document.querySelector("[data-requirement-props-missing]")).toBeTruthy();
-    const candidateCard = document.querySelector('[data-board-card="MULT-101"]') as HTMLElement;
-    expect(
-      (within(candidateCard).getByRole("button", {
-        name: RESEARCH_COPY.requirementTransitionTo("待确认"),
-      }) as HTMLButtonElement).disabled,
-    ).toBe(true);
+    expect(document.querySelector('[data-board-column="候选"]')).toBeNull();
+    const columns = document.querySelectorAll("[data-board-column]");
+    expect(columns).toHaveLength(1);
+    const unsetColumn = document.querySelector('[data-board-column="未设置"]') as HTMLElement;
+    expect(unsetColumn).toBeTruthy();
+    expect(unsetColumn.getAttribute("aria-label")).toBe(
+      RESEARCH_COPY.requirementBoardColumn(RESEARCH_COPY.requirementStateUnset, 3),
+    );
+    const card = unsetColumn.querySelector('[data-board-card="MULT-101"]') as HTMLElement;
+    expect(card).toBeTruthy();
+    expect(within(card).getByText(RESEARCH_COPY.requirementStateUnset, { exact: false })).toBeTruthy();
+    expect(within(card).queryAllByRole("button")).toHaveLength(1);
   });
 });
 
@@ -325,6 +331,8 @@ describe("RequirementDetailPanel", () => {
   it("renders fields, evidence back links, linked knowledge and records", () => {
     const handlers = renderPanel();
     const panel = document.querySelector('[data-requirement-detail="MULT-101"]') as HTMLElement;
+    expect(panel.textContent).toContain("门店报表导出需求");
+    expect(panel.querySelector("[data-requirement-summary]")?.textContent).toBe("门店报表导出需求");
     expect(panel.textContent).toContain("每月手工盘点");
     expect(panel.textContent).toContain("自动对账");
     expect(panel.textContent).toContain("差异可追溯");
@@ -381,6 +389,25 @@ describe("RequirementDetailPanel", () => {
       note: undefined,
       confirmation: { role: "客户", name: "李四", note: "口径已核对" },
     });
+  });
+
+  it("edits the free description and reports the saved value", () => {
+    const handlers = renderPanel();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: RESEARCH_COPY.requirementEditLabel(RESEARCH_COPY.requirementDetailDescription),
+      }),
+    );
+    const textarea = screen.getByLabelText(RESEARCH_COPY.requirementDetailDescription, {
+      selector: "textarea",
+    }) as HTMLTextAreaElement;
+    expect(textarea.value).toBe("门店报表导出需求");
+    fireEvent.change(textarea, { target: { value: "门店报表导出需求，含多门店汇总" } });
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.requirementSaveSection }));
+    expect(handlers.onSaveSection).toHaveBeenCalledWith(
+      "summary",
+      "门店报表导出需求，含多门店汇总",
+    );
   });
 
   it("edits AS-IS in place and reports the saved value", () => {

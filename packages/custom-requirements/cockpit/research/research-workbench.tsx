@@ -8527,7 +8527,15 @@ function RequirementsZone({
         description_base: requirement.description ?? "",
       });
       if (propertySet && Object.keys(propertySet).length > 0) {
-        await api.batchUpdateIssues([issueId], {}, { properties: { set: propertySet } });
+        try {
+          await api.batchUpdateIssues([issueId], {}, { properties: { set: propertySet } });
+        } catch (propertyError) {
+          // The description already landed; refresh so the UI shows the change
+          // record and ask the user to retry the property write.
+          onChanged();
+          setWriteError(`${RESEARCH_COPY.requirementPropertyWriteFailed}${errorText(propertyError)}`);
+          return false;
+        }
       }
       onChanged();
       return true;

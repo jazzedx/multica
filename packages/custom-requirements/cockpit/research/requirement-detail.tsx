@@ -232,6 +232,51 @@ export function RequirementDetailPanel({
         ) : null}
       </section>
 
+      <section
+        aria-label={RESEARCH_COPY.requirementDetailDescription}
+        data-requirement-section="summary"
+        className="grid min-w-0 gap-1.5 rounded-xl border bg-card p-4"
+      >
+        <div className="flex min-w-0 items-center gap-1.5">
+          <h3 className="text-caption font-medium text-muted-foreground">
+            {RESEARCH_COPY.requirementDetailDescription}
+          </h3>
+          {editing !== "summary" ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              className="ml-auto"
+              disabled={busy}
+              onClick={() => setEditing("summary")}
+            >
+              {RESEARCH_COPY.requirementEditLabel(RESEARCH_COPY.requirementDetailDescription)}
+            </Button>
+          ) : null}
+        </div>
+        {editing === "summary" ? (
+          <RequirementSectionEditor
+            field="summary"
+            value={sections.summary}
+            busy={busy}
+            onSave={(next) => {
+              onSaveSection("summary", next);
+              setEditing(null);
+            }}
+            onCancel={() => setEditing(null)}
+          />
+        ) : sections.summary ? (
+          <p
+            data-requirement-summary
+            className="min-w-0 whitespace-pre-wrap break-words text-label"
+          >
+            {sections.summary}
+          </p>
+        ) : (
+          <p className="text-caption text-muted-foreground">{RESEARCH_COPY.requirementSectionEmpty}</p>
+        )}
+      </section>
+
       {(["asIs", "toBe", "acceptance"] as const).map((field) => {
         const label =
           field === "asIs"

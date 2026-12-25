@@ -26,6 +26,7 @@ import {
   sectionEditPatch,
   transitionPatch,
   withRequirementSection,
+  withRequirementSummary,
   type RequirementLike,
 } from "./requirement-model";
 
@@ -303,6 +304,37 @@ describe("requirement description sections", () => {
     expect(next).toContain("## 现状（AS-IS）\n\n新内容");
     expect(next).toContain("## 目标（TO-BE）\n\n目标内容");
     expect(next).not.toContain("旧内容");
+  });
+
+  it("replaces the free description while keeping fixed sections verbatim", () => {
+    const original =
+      "旧描述正文\n\n## 来源追溯\n\n- 来源：客户\n- 素材：MAT-001#p-01\n\n## 现状（AS-IS）\n\n每月手工盘点";
+    const next = withRequirementSummary(original, "新描述正文");
+    const sections = parseRequirementSections(next);
+    expect(sections.summary).toBe("新描述正文");
+    expect(sections.asIs).toBe("每月手工盘点");
+    expect(next).toContain("## 来源追溯\n\n- 来源：客户\n- 素材：MAT-001#p-01");
+    expect(next).not.toContain("旧描述正文");
+  });
+
+  it("records a description edit in the change log", () => {
+    const result = sectionEditPatch({
+      description: "旧描述\n\n## 目标（TO-BE）\n\n自动对账",
+      field: "summary",
+      value: "新描述",
+      actor: "张三",
+      at: new Date(2026, 11, 25, 8, 30),
+    });
+    expect(result.change).toEqual({
+      at: "2026-12-25 08:30",
+      actor: "张三",
+      kind: "field",
+      to: "描述",
+    });
+    const sections = parseRequirementSections(result.description);
+    expect(sections.summary).toContain("新描述");
+    expect(sections.toBe).toBe("自动对账");
+    expect(sections.changes.at(-1)).toMatchObject({ kind: "field", to: "描述" });
   });
 
   it("records a field edit in the change log", () => {

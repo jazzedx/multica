@@ -2080,6 +2080,51 @@ describe("ResearchWorkbench requirement layer", () => {
     expect(mocks.batchUpdateIssues).not.toHaveBeenCalled();
   });
 
+  it("shows the free description in the detail panel and edits it with a change log row", async () => {
+    mocks.search = "project=p1&zone=requirements";
+    renderWorkbench();
+    await waitForCatalog();
+    const summary = await waitFor(() => {
+      const node = document.querySelector("[data-requirement-summary]");
+      if (!node) throw new Error("summary missing");
+      return node as HTMLElement;
+    });
+    expect(summary.textContent).toBe("门店报表导出需求");
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: RESEARCH_COPY.requirementEditLabel(RESEARCH_COPY.requirementDetailDescription),
+      }),
+    );
+    const textarea = screen.getByLabelText(RESEARCH_COPY.requirementDetailDescription, {
+      selector: "textarea",
+    });
+    fireEvent.change(textarea, { target: { value: "门店报表导出需求，含多门店汇总" } });
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.requirementSaveSection }));
+    await waitFor(() => expect(mocks.updateIssue).toHaveBeenCalledTimes(1));
+
+    const payload = mocks.updateIssue.mock.calls[0]![0] as { description: string };
+    expect(payload.description).toContain("门店报表导出需求，含多门店汇总");
+    expect(payload.description).toContain("## 来源追溯");
+    expect(payload.description).toContain("修改了 描述");
+    expect(mocks.batchUpdateIssues).not.toHaveBeenCalled();
+  });
+
+  it("refreshes and asks to retry when the state property write fails after the description lands", async () => {
+    mocks.search = "project=p1&zone=requirements";
+    mocks.batchUpdateIssues.mockRejectedValue(new Error("属性接口失败"));
+    const { onChanged } = renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(await screen.findByRole("button", { name: RESEARCH_COPY.requirementTransitionTo("待确认") }));
+    expect(
+      await screen.findByText(
+        `${RESEARCH_COPY.requirementPropertyWriteFailed}属性接口失败`,
+      ),
+    ).toBeTruthy();
+    expect(mocks.updateIssue).toHaveBeenCalledTimes(1);
+    expect(onChanged).toHaveBeenCalled();
+  });
+
   it("follows evidence back links and linked knowledge pages from the requirement detail", async () => {
     mocks.search = "project=p1&zone=requirements";
     renderWorkbench();
