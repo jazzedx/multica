@@ -1043,7 +1043,7 @@
     "sync_at": "Updated {{time}}",
     "sync_pending": "Waiting for the first sync",
     "sync_refreshing": "Refreshing…",
-    "sync_auto_hint": "Refreshes about every {{minutes}} minutes. Click to update your workbench.",
+    "sync_auto_hint": "Refreshes platform data about every {{minutes}} minutes; click to refresh now",
     "all_issues": "All project tasks",
     "collaboration": "Agent collaboration analysis",
     "inbox": "Open mentions and messages",
@@ -1066,6 +1066,6 @@
     "sync_at": "Updated {{time}}",
     "sync_pending": "Waiting for the first sync",
     "sync_refreshing": "Refreshing…",
-    "sync_auto_hint": "Refreshes about every {{minutes}} minutes. Click to update your workbench."
+    "sync_auto_hint": "Refreshes platform data about every {{minutes}} minutes; click to refresh now"
   }
 }

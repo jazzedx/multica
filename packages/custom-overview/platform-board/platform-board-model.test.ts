@@ -13,6 +13,7 @@ import {
   modelShares,
   niceAxis,
   niceStep,
+  PLATFORM_BOARD_AUTO_REFRESH_MS,
   personUsageRows,
   projectProgress,
   projectSummary,
@@ -274,5 +275,11 @@ describe("task outcomes and projects", () => {
     expect(daysUntil("2026-12-28", "2026-12-24")).toBe(4);
     expect(daysUntil("2026-12-20", "2026-12-24")).toBe(-4);
     expect(daysUntil(null, "2026-12-24")).toBeNull();
+  });
+});
+
+describe("platform board refresh cadence", () => {
+  it("refreshes every three minutes by default", () => {
+    expect(PLATFORM_BOARD_AUTO_REFRESH_MS).toBe(180_000);
   });
 });

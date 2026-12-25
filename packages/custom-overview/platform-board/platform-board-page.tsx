@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Bot,
@@ -9,14 +9,19 @@ import {
   ChevronDown,
   CircleHelp,
   Coins,
-  RefreshCw,
   Shield,
   TriangleAlert,
   Users,
 } from "@multica/ui/icons";
-import { IconButton } from "@multica/ui/components/common/icon-button";
 import { Button } from "@multica/ui/components/ui/button";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@multica/ui/components/ui/select";
 import { ApiError } from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
@@ -29,6 +34,7 @@ import {
   type CompanyUsageProjectRow,
   type CompanyUsageWorkspace,
 } from "@multica/core/company-usage";
+import { BoardLiveSync } from "@multica/views/boards/board-live-sync";
 import { useLocale } from "@multica/views/i18n";
 import { CollectionPageState } from "@multica/views/layout/collection-page";
 import { PageHeader } from "@multica/views/layout/page-header";
@@ -41,6 +47,7 @@ import { usePlatformBoardT } from "./i18n";
 import {
   COMPANY_FILTER_OPTIONS,
   MODEL_LIMIT,
+  PLATFORM_BOARD_AUTO_REFRESH_MS,
   PLATFORM_BOARD_PERIODS,
   RANK_LIMIT,
   SECTION_LIMIT,
@@ -74,7 +81,7 @@ import {
   type TaskOutcomeMix,
   type TrendKey,
 } from "./platform-board-model";
-import { TaskCompletionChart, TrendChart } from "./platform-board-charts";
+import { TREND_COLORS, TaskCompletionChart, TrendChart } from "./platform-board-charts";
 import { platformBoardOptions } from "./queries";
 import { usePlatformBoardAccess } from "./use-platform-board-access";
 
@@ -134,17 +141,34 @@ export function PlatformBoardPage() {
     return sortWorkspacesByMembers(rows);
   }, [data, params.company]);
 
+  const { refetch } = query;
+  const refresh = useCallback(() => {
+    void refetch();
+  }, [refetch]);
+
   const header = (
     <PageHeader>
-      <h1 className="flex min-w-0 items-center gap-2 text-body font-medium">
-        <Shield aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-        <span className="truncate">{t(($) => $.title)}</span>
-      </h1>
-      {data ? (
-        <span className="truncate text-caption text-muted-foreground" data-testid="scope-line">
-          {t(($) => $.scope_line, { n: data.totals.workspaces })}
-        </span>
-      ) : null}
+      <div className="flex min-w-0 flex-1 items-center gap-2 self-stretch">
+        <h1 className="flex min-w-0 items-center gap-2 text-body font-medium">
+          <Shield aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          <span className="truncate">{t(($) => $.title)}</span>
+        </h1>
+        {data ? (
+          <span className="truncate text-caption text-muted-foreground" data-testid="scope-line">
+            {t(($) => $.scope_line, { n: data.totals.workspaces })}
+          </span>
+        ) : null}
+        {access.allowed && data ? (
+          <BoardLiveSync
+            variant="platform"
+            layout="title"
+            updatedAt={query.dataUpdatedAt}
+            syncing={query.isFetching}
+            onRefresh={refresh}
+            intervalMs={PLATFORM_BOARD_AUTO_REFRESH_MS}
+          />
+        ) : null}
+      </div>
     </PageHeader>
   );
 
@@ -158,18 +182,6 @@ export function PlatformBoardPage() {
       </div>
     );
   }
-
-  const refresh = (
-    <IconButton
-      label={t(($) => $.refresh)}
-      tooltipSide="bottom"
-      className="text-muted-foreground"
-      onClick={() => void query.refetch()}
-      disabled={query.isFetching}
-    >
-      <RefreshCw aria-hidden="true" className={query.isFetching ? "animate-spin motion-reduce:animate-none" : undefined} />
-    </IconButton>
-  );
 
   let body: ReactNode;
   if (query.isPending) {
@@ -255,7 +267,6 @@ export function PlatformBoardPage() {
                 value={params.days}
                 onChange={(days) => setParams({ ...params, days })}
               />
-              <div className="ml-auto">{refresh}</div>
             </div>
           ) : null}
           {body}
@@ -285,25 +296,42 @@ function CompanyControl({
   onChange: (company: CompanyFilter) => void;
 }) {
   const { t } = usePlatformBoardT();
+  const items = COMPANY_FILTER_OPTIONS.map((option) => ({
+    value: option,
+    label: t(($) => $.companies[option]),
+  }));
   return (
-    <label className="inline-flex h-8 items-center gap-2 rounded-md border border-input bg-card px-2.5 text-caption text-muted-foreground focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/50">
-      <Building2 aria-hidden="true" className="size-3.5 shrink-0" />
-      <span>{t(($) => $.controls.company_label)}</span>
-      <select
+    <Select
+      value={value}
+      onValueChange={(next) => {
+        if (next) onChange(next);
+      }}
+      items={items}
+    >
+      <SelectTrigger
+        size="sm"
+        className="h-8 min-w-0 gap-1.5"
         aria-label={t(($) => $.controls.company_label)}
         data-testid="company-select"
-        value={value}
-        onChange={(event) => onChange(event.target.value as CompanyFilter)}
-        className="h-7 cursor-pointer appearance-none bg-transparent text-caption font-medium text-foreground outline-none"
       >
-        {COMPANY_FILTER_OPTIONS.map((option) => (
-          <option key={option} value={option}>
-            {t(($) => $.companies[option])}
-          </option>
+        <Building2 aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+        <span className="text-muted-foreground">{t(($) => $.controls.company_label)}</span>
+        <SelectValue>
+          {(selected) => (
+            <span className="font-medium text-foreground">
+              {items.find((item) => item.value === selected)?.label ?? ""}
+            </span>
+          )}
+        </SelectValue>
+      </SelectTrigger>
+      <SelectContent align="start" alignItemWithTrigger={false} side="bottom" width="content">
+        {items.map((item) => (
+          <SelectItem key={item.value} value={item.value}>
+            {item.label}
+          </SelectItem>
         ))}
-      </select>
-      <ChevronDown aria-hidden="true" className="size-3.5 shrink-0" />
-    </label>
+      </SelectContent>
+    </Select>
   );
 }
 
@@ -317,26 +345,50 @@ function ScopeControl({
   onChange: (scope: string) => void;
 }) {
   const { t } = usePlatformBoardT();
+  const items = [
+    { value: SCOPE_ALL, label: t(($) => $.controls.scope_all) },
+    { value: SCOPE_MINE, label: t(($) => $.controls.scope_mine) },
+    ...workspaces.map((workspace) => ({
+      value: workspace.id,
+      label: workspace.name || workspace.slug,
+    })),
+  ];
   return (
-    <label className="inline-flex h-8 items-center gap-2 rounded-md border border-input bg-card px-2.5 text-caption text-muted-foreground focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/50">
-      <span>{t(($) => $.controls.scope_label)}</span>
-      <select
+    <Select
+      value={value}
+      onValueChange={(next) => {
+        if (next) onChange(next);
+      }}
+      items={items}
+    >
+      <SelectTrigger
+        size="sm"
+        className="h-8 min-w-0 max-w-72 gap-1.5"
         aria-label={t(($) => $.controls.scope_label)}
         data-testid="scope-select"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className="h-7 max-w-56 cursor-pointer appearance-none bg-transparent text-caption font-medium text-foreground outline-none"
       >
-        <option value={SCOPE_ALL}>{t(($) => $.controls.scope_all)}</option>
-        <option value={SCOPE_MINE}>{t(($) => $.controls.scope_mine)}</option>
-        {workspaces.map((workspace) => (
-          <option key={workspace.id} value={workspace.id}>
-            {workspace.name || workspace.slug}
-          </option>
+        <span className="shrink-0 text-muted-foreground">{t(($) => $.controls.scope_label)}</span>
+        <SelectValue className="min-w-0">
+          {(selected) => {
+            const label = items.find((item) => item.value === selected)?.label ?? "";
+            return (
+              <span className="min-w-0 truncate font-medium text-foreground" title={label}>
+                {label}
+              </span>
+            );
+          }}
+        </SelectValue>
+      </SelectTrigger>
+      <SelectContent align="start" alignItemWithTrigger={false} side="bottom" width="content">
+        {items.map((item) => (
+          <SelectItem key={item.value} value={item.value}>
+            <span className="min-w-0 truncate" title={item.label}>
+              {item.label}
+            </span>
+          </SelectItem>
         ))}
-      </select>
-      <ChevronDown aria-hidden="true" className="size-3.5 shrink-0" />
-    </label>
+      </SelectContent>
+    </Select>
   );
 }
 
@@ -557,7 +609,7 @@ function PlatformBoardReport({
                 <span
                   aria-hidden="true"
                   className={cn("size-2 rounded-full", !on && "opacity-35")}
-                  style={{ background: trendColor(key) }}
+                  style={{ background: TREND_COLORS[key] }}
                 />
                 {t(($) => $.trend.dimensions[key])}
               </button>
@@ -678,19 +730,6 @@ function PlatformBoardReport({
 
     </>
   );
-}
-
-function trendColor(key: TrendKey): string {
-  switch (key) {
-    case "members":
-      return "var(--chart-1)";
-    case "created":
-      return "var(--chart-3)";
-    case "completed":
-      return "var(--success)";
-    case "commits":
-      return "var(--chart-2)";
-  }
 }
 
 function KpiCell({
@@ -853,7 +892,7 @@ function CompanyTag({ row, isViewerMember = true }: { row: Pick<CompanyUsageWork
   return (
     <span
       className={cn(
-        "ml-1.5 inline-flex h-5 items-center rounded-sm px-1.5 text-caption font-medium",
+        "ml-1.5 inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-sm px-1.5 text-caption font-medium",
         company === "poisson" || company === "hustcad"
           ? "bg-info/10 text-info"
           : "bg-muted text-muted-foreground",
@@ -869,16 +908,19 @@ function CompanyTag({ row, isViewerMember = true }: { row: Pick<CompanyUsageWork
 function YouTag() {
   const { t } = usePlatformBoardT();
   return (
-    <span className="ml-1.5 inline-flex h-5 items-center rounded-sm bg-info/10 px-1.5 text-caption font-medium text-info">
+    <span className="ml-1.5 inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-sm bg-info/10 px-1.5 text-caption font-medium text-info">
       {t(($) => $.you_are_in)}
     </span>
   );
 }
 
 function WorkspaceCell({ row }: { row: CompanyUsageWorkspace }) {
+  const name = row.name || row.slug;
   return (
     <span className="flex min-w-0 items-center">
-      <span className="truncate font-medium">{row.name || row.slug}</span>
+      <span className="min-w-0 flex-1 truncate font-medium" title={name}>
+        {name}
+      </span>
       <CompanyTag row={row} />
       {row.viewer_role !== null ? <YouTag /> : null}
     </span>
@@ -981,11 +1023,13 @@ function ActivityRanking({
                 aria-expanded={open}
                 data-testid={`ws-row-${row.id}`}
                 onClick={() => onOpenRow(row.id)}
-                className="grid w-full grid-cols-[20px_minmax(120px,180px)_1fr_auto_16px] items-center gap-2.5 rounded-md px-1.5 py-2 text-left text-caption transition-colors outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+                className="grid w-full grid-cols-[20px_minmax(0,1fr)_minmax(0,2fr)_auto_16px] items-center gap-2.5 rounded-md px-1.5 py-2 text-left text-caption transition-colors outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
               >
                 <span className="tabular-nums text-muted-foreground">{index + 1}</span>
                 <span className="flex min-w-0 items-center">
-                  <span className="truncate font-medium">{name}</span>
+                  <span className="min-w-0 flex-1 truncate font-medium" title={name}>
+                    {name}
+                  </span>
                   <CompanyTag row={row} />
                   {row.viewer_role !== null ? <YouTag /> : null}
                 </span>

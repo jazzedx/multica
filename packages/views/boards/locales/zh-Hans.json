@@ -1043,7 +1043,7 @@
     "sync_at": "{{time}} 更新",
     "sync_pending": "等待首次同步",
     "sync_refreshing": "正在刷新…",
-    "sync_auto_hint": "约每 {{minutes}} 分钟刷新，点击立即更新工作台",
+    "sync_auto_hint": "约每 {{minutes}} 分钟自动刷新平台数据；点按可立即刷新",
     "all_issues": "全部项目任务",
     "collaboration": "智能体协作分析",
     "inbox": "去收件箱看提及和消息",
@@ -1066,6 +1066,6 @@
     "sync_at": "{{time}} 更新",
     "sync_pending": "等待首次同步",
     "sync_refreshing": "正在刷新…",
-    "sync_auto_hint": "约每 {{minutes}} 分钟刷新，点击立即更新工作台"
+    "sync_auto_hint": "约每 {{minutes}} 分钟自动刷新平台数据；点按可立即刷新"
   }
 }

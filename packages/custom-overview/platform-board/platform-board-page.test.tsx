@@ -316,6 +316,27 @@ it("switches the trend between multi-line and single-line states from the legend
   await waitFor(() => expect(screen.getByTestId("trend-chart").getAttribute("data-state")).toBe("multi"));
 });
 
+it("renders the company and scope filters as accessible select comboboxes", async () => {
+  answer();
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("company-select")).toBeTruthy());
+  const company = screen.getByTestId("company-select");
+  const scope = screen.getByTestId("scope-select");
+  expect(company.tagName).toBe("BUTTON");
+  expect(scope.tagName).toBe("BUTTON");
+  expect(company.getAttribute("role")).toBe("combobox");
+  expect(scope.getAttribute("role")).toBe("combobox");
+  expect(company.getAttribute("aria-label")).toBe("controls.company_label");
+  expect(company.textContent).toContain("companies.all");
+  expect(scope.textContent).toContain("controls.scope_all");
+  expect(document.querySelector("select")).toBeNull();
+
+  fireEvent.mouseDown(company);
+  await screen.findByRole("listbox");
+  expect(screen.getAllByRole("option")).toHaveLength(4);
+  fireEvent.keyDown(company, { key: "Escape" });
+});
+
 it("sends company, scope and period as request parameters", async () => {
   answer();
   render(page(<PlatformBoardPage />) as never);
@@ -325,16 +346,114 @@ it("sends company, scope and period as request parameters", async () => {
   expect(initial).toContain("company=all");
   expect(initial).toContain("scope=all");
 
-  fireEvent.change(screen.getByTestId("company-select"), { target: { value: "hustcad" } });
+  fireEvent.mouseDown(screen.getByTestId("company-select"));
+  const hustcad = await screen.findByRole("option", { name: "companies.hustcad" });
+  fireEvent.mouseMove(hustcad);
+  fireEvent.click(hustcad);
   await waitFor(() => {
     const paths = state.request.mock.calls.map(([path]) => String(path));
     expect(paths.some((path) => path.includes("company=hustcad"))).toBe(true);
   });
+  expect(screen.getByTestId("company-select").textContent).toContain("companies.hustcad");
+
+  fireEvent.mouseDown(screen.getByTestId("scope-select"));
+  const workspace03 = await screen.findByRole("option", { name: "Workspace 03" });
+  fireEvent.mouseMove(workspace03);
+  fireEvent.click(workspace03);
+  await waitFor(() => {
+    const paths = state.request.mock.calls.map(([path]) => String(path));
+    expect(paths.some((path) => path.includes("scope=ws-3"))).toBe(true);
+  });
+
   fireEvent.click(screen.getByTestId("period-7"));
   await waitFor(() => {
     const paths = state.request.mock.calls.map(([path]) => String(path));
     expect(paths.some((path) => path.includes("days=7") && path.includes("company=hustcad"))).toBe(true);
   });
+});
+
+it("opens the company filter from the keyboard", async () => {
+  answer();
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("company-select")).toBeTruthy());
+  const trigger = screen.getByTestId("company-select");
+  expect(trigger.tabIndex).toBe(0);
+  trigger.focus();
+  fireEvent.keyDown(trigger, { key: "ArrowDown" });
+  await screen.findByRole("listbox");
+  expect(screen.getAllByRole("option")).toHaveLength(4);
+  fireEvent.keyDown(trigger, { key: "Escape" });
+});
+
+it("shows the board live-sync control in the header and drops the refresh icon button", async () => {
+  answer();
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("scope-line")).toBeTruthy());
+
+  const header = document.querySelector('[data-mc="page-header"]') as HTMLElement;
+  const sync = within(header).getByRole("button");
+  expect(sync.getAttribute("title")).toBe("platform.sync_auto_hint");
+  expect(sync.getAttribute("aria-live")).toBe("polite");
+  expect(sync.querySelector("svg")).not.toBeNull();
+  expect(sync.querySelector("span")).not.toBeNull();
+
+  const controls = screen.getByTestId("board-controls");
+  expect(within(controls).queryByRole("button", { name: /refresh/i })).toBeNull();
+  expect(within(controls).getAllByRole("button")).toHaveLength(2);
+
+  const before = state.request.mock.calls.length;
+  fireEvent.click(sync);
+  await waitFor(() => expect(state.request.mock.calls.length).toBeGreaterThan(before));
+});
+
+it("uses the prototype's categorical colors for the four trend dimensions", async () => {
+  answer();
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("trend-line-members")).toBeTruthy());
+  expect(screen.getByTestId("trend-line-members").getAttribute("stroke")).toBe("var(--chart-cat-1)");
+  expect(screen.getByTestId("trend-line-created").getAttribute("stroke")).toBe("var(--chart-cat-3)");
+  expect(screen.getByTestId("trend-line-completed").getAttribute("stroke")).toBe("var(--chart-cat-6)");
+  expect(screen.getByTestId("trend-line-commits").getAttribute("stroke")).toBe("var(--chart-cat-2)");
+
+  const swatch = (key: string) =>
+    screen.getByTestId(`trend-legend-${key}`).querySelector("span")?.getAttribute("style") ?? "";
+  expect(swatch("members")).toContain("var(--chart-cat-1)");
+  expect(swatch("created")).toContain("var(--chart-cat-3)");
+  expect(swatch("completed")).toContain("var(--chart-cat-6)");
+  expect(swatch("commits")).toContain("var(--chart-cat-2)");
+
+  fireEvent.click(screen.getByTestId("trend-legend-completed"));
+  await waitFor(() => expect(screen.getByTestId("trend-current").getAttribute("stroke")).toBe("var(--chart-cat-6)"));
+});
+
+it("keeps the company tag on one line and truncates long workspace names", async () => {
+  const longName = `A-very-long-workspace-name-${"x".repeat(120)}`;
+  const data = report();
+  data.workspaces[0] = { ...data.workspaces[0]!, name: longName };
+  answer(data);
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("ws-row-ws-1")).toBeTruthy());
+
+  const row = screen.getByTestId("ws-row-ws-1");
+  const tag = row.querySelector("[data-company]");
+  expect(tag).not.toBeNull();
+  expect(tag!.classList.contains("whitespace-nowrap")).toBe(true);
+  expect(tag!.classList.contains("shrink-0")).toBe(true);
+  expect(row.className).not.toContain("minmax(120px,180px)");
+
+  const name = within(row).getByText(longName);
+  expect(name.classList.contains("min-w-0")).toBe(true);
+  expect(name.classList.contains("flex-1")).toBe(true);
+  expect(name.classList.contains("truncate")).toBe(true);
+  expect(name.getAttribute("title")).toBe(longName);
+
+  fireEvent.click(screen.getByTestId("section-toggle-agents"));
+  await waitFor(() => expect(screen.getByTestId("section-agents").getAttribute("data-open")).toBe("true"));
+  const cellName = within(screen.getByTestId("section-agents")).getByText(longName);
+  expect(cellName.classList.contains("min-w-0")).toBe(true);
+  expect(cellName.classList.contains("flex-1")).toBe(true);
+  expect(cellName.classList.contains("truncate")).toBe(true);
+  expect(cellName.getAttribute("title")).toBe(longName);
 });
 
 it("shows the project progress accordion with risk-sorted rows", async () => {
