@@ -22,6 +22,9 @@ export const TARGET_VERSION_PROPERTY_NAME = "目标版本";
 export const REQUIREMENT_TYPE_PROPERTY_NAME = "需求类型";
 export const START_PHASE_PROPERTY_NAME = "起始阶段";
 export const REQUIREMENT_LEVEL_PROPERTY_NAME = "需求层级";
+/** VTX-351: requirement-layer state and confirmer, seeded on the requirement pool. */
+export const REQUIREMENT_STATE_PROPERTY_NAME = "需求状态";
+export const CONFIRMER_PROPERTY_NAME = "确认人";
 export const REQUIREMENT_TYPE_OPTION_NAME = "需求";
 /** A requirement waits in the backlog until it is planned. */
 export const POOL_STATUS = "backlog";
