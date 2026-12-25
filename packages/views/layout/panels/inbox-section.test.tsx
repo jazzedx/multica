@@ -78,6 +78,8 @@ vi.mock("@multica/core/inbox/mutations", () => ({
   undoUnsubscribeArchiveInbox: vi.fn(),
   useSnoozeInbox: () => ({ mutateAsync: state.snooze }),
   useUnsnoozeInbox: () => ({ mutateAsync: state.unsnooze }),
+  useBatchInbox: () => ({ mutateAsync: vi.fn(async () => ({ count: 0, items: [], failed: [] })) }),
+  undoArchiveInboxBatch: vi.fn(async () => {}),
   cachedInboxSnoozedUntil: () => null,
 }));
 vi.mock("@multica/core/hooks", async (importOriginal) => ({

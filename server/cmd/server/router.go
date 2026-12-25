@@ -3481,6 +3481,10 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				r.Post("/archive-all", h.ArchiveAllInbox)
 				r.Post("/archive-all-read", h.ArchiveAllReadInbox)
 				r.Post("/archive-completed", h.ArchiveCompletedInbox)
+				// Explicit-set batch actions for the Inbox / Snoozed / Archived
+				// lists (VTX-436). Each item keeps its single-item endpoint's
+				// semantics and permissions; partial failures are reported per id.
+				r.Post("/batch", h.BatchInboxItems)
 				// The caller's snoozed issues, for the Snoozed view (MUL-9333).
 				r.Get("/snoozed", h.ListSnoozedInbox)
 				// Every unread notification on one issue, for reading the issue

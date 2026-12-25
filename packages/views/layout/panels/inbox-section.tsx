@@ -82,6 +82,14 @@ import {
   useRestoreInbox,
 } from "../../inbox/components/use-leave-inbox-row";
 import { useKeptInboxRowText } from "../../inbox/components/inbox-kept-actions";
+import {
+  InboxBatchBar,
+  InboxSelectAllCheckbox,
+  useInboxBatchSelection,
+  type InboxBatchTarget,
+} from "../../inbox/components/inbox-batch";
+import type { InboxBatchAction, InboxBatchResult } from "@multica/core/types";
+import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import { StatusIcon } from "../../issues/components";
 import { useStatusLabel } from "../../issues/utils/status-label";
 import {
@@ -231,6 +239,61 @@ export function InboxSection({
   const snoozed = useSnoozedInboxRows(wsId);
   const archived = useArchivedInboxRows(wsId, tab === "archived" && !collapsed);
   const prefetchTab = useInboxTabPrefetch(wsId, archived);
+  // Multi-select for the section's three lists. The rows behind "Show more"
+  // count too, so "select all" covers the whole filtered list.
+  const batchKeys = useMemo(() => {
+    if (tab === "snoozed") return snoozed.rows.map((entry) => entry.issue_id);
+    if (tab === "archived") return archived.items.map((item) => inboxRowKey(item));
+    return all.map((item) => inboxRowKey(item));
+  }, [tab, snoozed.rows, archived.items, all]);
+  const batchSelection = useInboxBatchSelection(batchKeys, tab);
+  const batchTargets = useMemo<InboxBatchTarget[]>(() => {
+    if (tab === "snoozed") {
+      return snoozed.rows
+        .filter((entry) => batchSelection.selected.has(entry.issue_id))
+        .map((entry) => ({ id: entry.item_id, key: entry.issue_id, issueId: entry.issue_id }));
+    }
+    const source = tab === "archived" ? archived.items : all;
+    return source
+      .filter((item) => batchSelection.selected.has(inboxRowKey(item)))
+      .map((item) => ({
+        id: item.id,
+        key: inboxRowKey(item),
+        issueId: item.issue_id,
+        read: item.read === true,
+      }));
+  }, [tab, snoozed.rows, archived.items, all, batchSelection.selected]);
+  const handleBatchDone = (action: InboxBatchAction, _result: InboxBatchResult) => {
+    if (tab === "inbox") {
+      const removes = action === "archive" || action === "snooze" || action === "delete";
+      if (!removes || !openRowKey || !batchSelection.selected.has(openRowKey)) return;
+      const next = all.find(
+        (item) => !batchSelection.selected.has(inboxRowKey(item)),
+      );
+      leave(openRowKey, next ?? null);
+    } else if (tab === "archived") {
+      const removes = action === "unarchive" || action === "delete";
+      if (!removes || !archivedOpenKey || !batchSelection.selected.has(archivedOpenKey)) return;
+      const next = archived.items.find(
+        (item) => !batchSelection.selected.has(inboxRowKey(item)),
+      );
+      leaveRow(wsId, archivedOpenKey);
+      const nextKey = next ? inboxRowKey(next) : "";
+      recordTransition(wsId, nextKey, "next");
+      replace(inboxTabHref(p, "archived", nextKey || null));
+    } else {
+      const removes = action === "unsnooze" || action === "delete";
+      const snoozedOpenKey = pageTab === "snoozed" ? pageKey : null;
+      if (!removes || !snoozedOpenKey || !batchSelection.selected.has(snoozedOpenKey)) return;
+      const next = snoozed.rows.find(
+        (entry) => !batchSelection.selected.has(entry.issue_id),
+      );
+      leaveRow(wsId, snoozedOpenKey);
+      const nextKey = next?.issue_id ?? "";
+      recordTransition(wsId, nextKey, "next");
+      replace(inboxTabHref(p, "snoozed", nextKey || null));
+    }
+  };
   const leaveIfOpen = (item: InboxItem, cleared: LastInboxCleared) => {
     const key = inboxRowKey(item);
     if (key === openRowKey) leave(key, nextInboxRow(all, key), cleared);
@@ -297,6 +360,7 @@ export function InboxSection({
   const contextView: InboxView = tab === "archived" ? "archived" : "inbox";
   const latest = {
     prefetch: (item: InboxItem) => void prefetchRow(item),
+    toggleSelect: (item: InboxItem, range: boolean) => batchSelection.toggle(inboxRowKey(item), range),
     markRead: (item: InboxItem) => markItemRead(item.id),
     markUnread: (item: InboxItem) => markItemUnread(item),
     archive: (item: InboxItem) => {
@@ -409,6 +473,7 @@ export function InboxSection({
   });
   const handlers = useMemo<InboxRowHandlers>(() => ({
     prefetch: (item) => latestRef.current.prefetch(item),
+    toggleSelect: (item, range) => latestRef.current.toggleSelect(item, range),
     markRead: (item) => latestRef.current.markRead(item),
     markUnread: (item) => latestRef.current.markUnread(item),
     archive: (item) => latestRef.current.archive(item),
@@ -433,6 +498,7 @@ export function InboxSection({
     () => deduplicateInboxItems(list.notifications).length,
     [list.notifications],
   );
+  const batchSelectionEnabled = tab === "inbox";
   const renderRow = (item: InboxItem, measure?: RowMeasure) => (
     <InboxRow
       key={item.id}
@@ -452,6 +518,8 @@ export function InboxSection({
       settled={list.kept?.item.id === item.id && list.kept.reason !== "filtered"}
       updatesWhileSnoozed={item.issue_id ? (updatesWhileSnoozed.get(item.issue_id) ?? 0) : 0}
       unsubscribable={!!item.issue_id && unsubscribable(item)}
+      selectable={batchSelectionEnabled}
+      selected={batchSelection.selected.has(inboxRowKey(item))}
       handlers={handlers}
     />
   );
@@ -481,6 +549,17 @@ export function InboxSection({
       onCollapsedChange={setCollapsed}
       action={
         <div className="relative flex items-center gap-1">
+          {batchKeys.length > 0 && (
+            <InboxSelectAllCheckbox
+              allSelected={batchSelection.allSelected}
+              someSelected={batchSelection.someSelected}
+              count={batchKeys.length}
+              onToggle={() =>
+                batchSelection.allSelected ? batchSelection.clear() : batchSelection.selectAll()
+              }
+              className={batchSelection.someSelected ? undefined : SECTION_SETTINGS_REVEAL_CLASS}
+            />
+          )}
           {tab !== "snoozed" && (
             <InboxFilterMenu
               wsId={wsId}
@@ -525,6 +604,10 @@ export function InboxSection({
             limit={limit}
             openKey={pageTab === "snoozed" ? pageKey : null}
             openIssueId={openIssueId}
+            selection={{
+              selectedKeys: batchSelection.selected,
+              onToggle: (issueId, range) => batchSelection.toggle(issueId, range),
+            }}
           />
         ) : tab === "archived" ? (
           <ArchivedSectionList
@@ -533,6 +616,10 @@ export function InboxSection({
             limit={limit}
             openKey={archivedOpenKey}
             openIssueId={openIssueId}
+            selection={{
+              selectedKeys: batchSelection.selected,
+              onToggle: (item, range) => batchSelection.toggle(inboxRowKey(item), range),
+            }}
           />
         ) : displayed.length > 0 ? (
           displayed.length > VIRTUALIZE_AFTER && scrollRef ? (
@@ -619,6 +706,13 @@ export function InboxSection({
               : t(($) => $.sidebar.show_more_pins, { count: all.length - limit })}
           </button>
         )}
+        <InboxBatchBar
+          tab={tab}
+          targets={batchTargets}
+          onClear={batchSelection.clear}
+          onDone={handleBatchDone}
+          placement="fixed"
+        />
         {/* The sidebar sits behind a drawer on a phone, so the full list keeps its page there. */}
         {isCompact && (
           <PanelList>
@@ -986,6 +1080,8 @@ function InboxSectionActions({
 interface InboxRowHandlers {
   /** Warms the issue a row opens, so the click renders from cache. */
   prefetch: (item: InboxItem) => void;
+  /** Batch selection toggle; Shift extends from the anchor row. */
+  toggleSelect: (item: InboxItem, range: boolean) => void;
   markRead: (item: InboxItem) => void;
   markUnread: (item: InboxItem) => void;
   archive: (item: InboxItem) => void;
@@ -1006,6 +1102,8 @@ const InboxRow = memo(function InboxRow({
   settled,
   updatesWhileSnoozed,
   unsubscribable,
+  selectable,
+  selected,
   handlers,
 }: {
   item: InboxItem;
@@ -1026,6 +1124,10 @@ const InboxRow = memo(function InboxRow({
   updatesWhileSnoozed: number;
   /** Offers Unsubscribe & archive; only for issues that are not the viewer's own. */
   unsubscribable: boolean;
+  /** Shows the batch selection checkbox. */
+  selectable: boolean;
+  /** The row is in the batch selection. */
+  selected: boolean;
   handlers: InboxRowHandlers;
 }) {
   const onPrefetch = () => handlers.prefetch(item);
@@ -1183,6 +1285,23 @@ const InboxRow = memo(function InboxRow({
                 <InboxActorAvatar item={item} size="xs" />
               </span>
             ))}
+          {selectable && (
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={selected}
+              aria-label={t(($) => $.batch.select_item, { title })}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                handlers.toggleSelect(item, event.shiftKey);
+              }}
+              className="-m-1 flex shrink-0 items-center p-1"
+            >
+              <Checkbox aria-hidden checked={selected} tabIndex={-1} className="pointer-events-none" />
+            </button>
+          )}
           <TruncatedMarqueeTooltip content={title}>
             <AppLink
               href={href}
@@ -1418,12 +1537,17 @@ function SnoozedSectionList({
   limit,
   openKey,
   openIssueId,
+  selection,
 }: {
   wsId: string;
   list: ReturnType<typeof useSnoozedInboxRows>;
   limit: number;
   openKey: string | null;
   openIssueId: string | null;
+  selection?: {
+    selectedKeys: ReadonlySet<string>;
+    onToggle: (issueId: string, range: boolean) => void;
+  };
 }) {
   const { t } = useT("inbox");
   const { unsnooze } = useInboxSnooze();
@@ -1451,6 +1575,9 @@ function SnoozedSectionList({
               active={entry.issue_id === openKey}
               emphasized={entry.issue_id === openKey || entry.issue_id === openIssueId}
               onUnsnooze={() => unsnooze(entry.item_id, entry.issue_id)}
+              selectable={!!selection}
+              selected={selection?.selectedKeys.has(entry.issue_id) ?? false}
+              onToggleSelect={(range) => selection?.onToggle(entry.issue_id, range)}
             />
           ))}
         </AnimatePresence>
@@ -1466,6 +1593,9 @@ function SnoozedSectionRow({
   active,
   emphasized = active,
   onUnsnooze,
+  selectable = false,
+  selected = false,
+  onToggleSelect,
 }: {
   wsId: string;
   entry: SnoozedInboxIssue;
@@ -1473,6 +1603,9 @@ function SnoozedSectionRow({
   /** The issue is open in the workspace: its title stays bold. */
   emphasized?: boolean;
   onUnsnooze: () => void;
+  selectable?: boolean;
+  selected?: boolean;
+  onToggleSelect?: (range: boolean) => void;
 }) {
   const { t } = useT("inbox");
   const locale = useLocale();
@@ -1507,6 +1640,23 @@ function SnoozedSectionRow({
         {...panelRowAnchor(active)}
         className={cn(PANEL_ROW_CLASS, panelRowStateClass(active), "relative", agents && "pr-2")}
       >
+        {selectable && (
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={selected}
+            aria-label={t(($) => $.batch.select_item, { title })}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              onToggleSelect?.(event.shiftKey);
+            }}
+            className="-m-1 flex shrink-0 items-center p-1"
+          >
+            <Checkbox aria-hidden checked={selected} tabIndex={-1} className="pointer-events-none" />
+          </button>
+        )}
         <span aria-hidden className="flex size-3.5 shrink-0">
           {status && (
             <StatusIcon
@@ -1571,12 +1721,17 @@ function ArchivedSectionList({
   limit,
   openKey,
   openIssueId,
+  selection,
 }: {
   wsId: string;
   archived: ReturnType<typeof useArchivedInboxRows>;
   limit: number;
   openKey: string | null;
   openIssueId: string | null;
+  selection?: {
+    selectedKeys: ReadonlySet<string>;
+    onToggle: (item: InboxItem, range: boolean) => void;
+  };
 }) {
   const { t } = useT("inbox");
   const p = useWorkspacePaths();
@@ -1639,6 +1794,9 @@ function ArchivedSectionList({
                 inboxRowKey(item) === openKey || (!!item.issue_id && item.issue_id === openIssueId)
               }
               onRestore={() => restore(item)}
+              selectable={!!selection}
+              selected={selection?.selectedKeys.has(inboxRowKey(item)) ?? false}
+              onToggleSelect={(range) => selection?.onToggle(item, range)}
             />
           ))}
         </AnimatePresence>
@@ -1667,12 +1825,18 @@ function ArchivedSectionRow({
   active,
   emphasized = active,
   onRestore,
+  selectable = false,
+  selected = false,
+  onToggleSelect,
 }: {
   item: InboxItem;
   active: boolean;
   /** The issue is open in the workspace: its title stays bold. */
   emphasized?: boolean;
   onRestore: () => void;
+  selectable?: boolean;
+  selected?: boolean;
+  onToggleSelect?: (range: boolean) => void;
 }) {
   const { t } = useT("inbox");
   const p = useWorkspacePaths();
@@ -1714,6 +1878,23 @@ function ArchivedSectionRow({
           agents && "pr-2",
         )}
       >
+        {selectable && (
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={selected}
+            aria-label={t(($) => $.batch.select_item, { title })}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              onToggleSelect?.(event.shiftKey);
+            }}
+            className="-m-1 flex shrink-0 items-center p-1"
+          >
+            <Checkbox aria-hidden checked={selected} tabIndex={-1} className="pointer-events-none" />
+          </button>
+        )}
         {status ? (
           <span aria-hidden className="flex shrink-0">
             <StatusIcon

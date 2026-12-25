@@ -55,7 +55,7 @@ import type { IssueWakeup, IssueWakeupInput, IssueWakeupSummaryRow, PausedWakeup
 import type { WorkspaceWakeupPage, WorkspaceWakeupFilters } from "../types/issue-wakeup";
 import { WorkspaceWakeupPageSchema, IssueWakeupSchema, IssueWakeupSummaryRowSchema, PausedWakeupSchema, SystemWakeupSchema, WakeupRunSchema, WorkspaceSystemWakeupSchema, PinProjectIssueResponseSchema, MoveProjectIssueResponseSchema } from "./schemas";
 import { archivedInboxQuery, type ArchivedInboxFilters } from "../inbox/filters";
-import type { ArchivedInboxPage, ArchivedInboxFacets } from "../types/inbox";
+import type { ArchivedInboxPage, ArchivedInboxFacets, InboxBatchAction, InboxBatchResult } from "../types/inbox";
 import { parseQoderConnection, parseQoderCatalog, type QoderInput } from "../runtimes/qoder-schema";
 import { configStore } from "../config";
 import type {
@@ -674,6 +674,8 @@ import {
   InvolvedSquadIdsSchema,
   IssueInboxReadSchema,
   InboxDeleteSchema,
+  InboxBatchResultSchema,
+  EMPTY_INBOX_BATCH_RESULT,
   InboxItemListSchema,
   InboxDecisionListSchema,
   type InboxDecision,
@@ -4698,6 +4700,30 @@ export class ApiClient {
 
   async markAllInboxRead(): Promise<{ count: number }> {
     return this.fetch("/api/inbox/mark-all-read", { method: "POST" });
+  }
+
+  /**
+   * Apply one action to an explicit set of the caller's notifications. Each
+   * item keeps its single-item endpoint's semantics; partial failures come
+   * back in `failed` with a stable error code.
+   */
+  async batchInboxItems(
+    action: InboxBatchAction,
+    itemIds: string[],
+    options: { until?: string } = {},
+  ): Promise<InboxBatchResult> {
+    const body: { action: InboxBatchAction; item_ids: string[]; until?: string } = {
+      action,
+      item_ids: itemIds,
+    };
+    if (options.until) body.until = options.until;
+    const raw = await this.fetch<unknown>("/api/inbox/batch", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    return parseWithFallback(raw, InboxBatchResultSchema, EMPTY_INBOX_BATCH_RESULT, {
+      endpoint: "POST /api/inbox/batch",
+    });
   }
 
   /**

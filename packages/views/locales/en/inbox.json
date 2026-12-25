@@ -303,5 +303,33 @@
     "clear_and_continue": "Clear filters and continue",
     "undo_item": "Undo {{label}}",
     "just_done_archived": "Completed and archived {{label}}"
+  },
+  "batch": {
+    "delete_description": "This permanently deletes the selected notifications in this view. Related issues and runs are kept.",
+    "delete_title_one": "Delete {{count}} notification?",
+    "delete_title_other": "Delete {{count}} notifications?",
+    "mark_read": "Mark as read",
+    "mark_unread": "Mark as unread",
+    "select_all": "Select all",
+    "select_item": "Select {{title}}",
+    "snooze": "Snooze",
+    "toast_archived_one": "{{count}} notification archived",
+    "toast_archived_other": "{{count}} notifications archived",
+    "toast_deleted_one": "{{count}} notification deleted",
+    "toast_deleted_other": "{{count}} notifications deleted",
+    "toast_failed": "{{failed}} failed",
+    "toast_partial": "{{succeeded}} done, {{failed}} failed",
+    "toast_read_one": "{{count}} notification marked as read",
+    "toast_read_other": "{{count}} notifications marked as read",
+    "toast_snoozed_one": "{{count}} notification snoozed",
+    "toast_snoozed_other": "{{count}} notifications snoozed",
+    "toast_unarchived_one": "{{count}} notification moved back to Inbox",
+    "toast_unarchived_other": "{{count}} notifications moved back to Inbox",
+    "toast_unread_one": "{{count}} notification marked as unread",
+    "toast_unread_other": "{{count}} notifications marked as unread",
+    "toast_unsnoozed_one": "{{count}} notification brought back",
+    "toast_unsnoozed_other": "{{count}} notifications brought back",
+    "unarchive": "Move back to Inbox",
+    "unsnooze": "Bring back now"
   }
 }

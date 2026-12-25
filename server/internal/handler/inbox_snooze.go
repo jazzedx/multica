@@ -94,7 +94,13 @@ func parseSnoozeUntil(w http.ResponseWriter, r *http.Request) (time.Time, bool) 
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return time.Time{}, false
 	}
-	until, err := time.Parse(time.RFC3339, req.Until)
+	return parseSnoozeUntilValue(w, req.Until)
+}
+
+// parseSnoozeUntilValue applies the snooze window to a raw RFC 3339 time. It is
+// shared by the single-item and batch endpoints so both reject the same times.
+func parseSnoozeUntilValue(w http.ResponseWriter, raw string) (time.Time, bool) {
+	until, err := time.Parse(time.RFC3339, raw)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "until must be an RFC 3339 time")
 		return time.Time{}, false

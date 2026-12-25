@@ -303,5 +303,33 @@
     "clear_and_continue": "Effacer les filtres et continuer",
     "undo_item": "Annuler {{label}}",
     "just_done_archived": "Terminé et archivé : {{label}}"
+  },
+  "batch": {
+    "delete_description": "Cela supprime définitivement les notifications sélectionnées dans cette vue. Les tâches et exécutions associées sont conservées.",
+    "delete_title_one": "Supprimer {{count}} notification ?",
+    "delete_title_other": "Supprimer {{count}} notifications ?",
+    "mark_read": "Marquer comme lu",
+    "mark_unread": "Marquer comme non lu",
+    "select_all": "Tout sélectionner",
+    "select_item": "Sélectionner {{title}}",
+    "snooze": "Reporter",
+    "toast_archived_one": "{{count}} notification archivée",
+    "toast_archived_other": "{{count}} notifications archivées",
+    "toast_deleted_one": "{{count}} notification supprimée",
+    "toast_deleted_other": "{{count}} notifications supprimées",
+    "toast_failed": "{{failed}} échouées",
+    "toast_partial": "{{succeeded}} réussies, {{failed}} échouées",
+    "toast_read_one": "{{count}} notification marquée comme lue",
+    "toast_read_other": "{{count}} notifications marquées comme lues",
+    "toast_snoozed_one": "{{count}} notification reportée",
+    "toast_snoozed_other": "{{count}} notifications reportées",
+    "toast_unarchived_one": "{{count}} notification remise dans la boîte de réception",
+    "toast_unarchived_other": "{{count}} notifications remises dans la boîte de réception",
+    "toast_unread_one": "{{count}} notification marquée comme non lue",
+    "toast_unread_other": "{{count}} notifications marquées comme non lues",
+    "toast_unsnoozed_one": "{{count}} notification revenue",
+    "toast_unsnoozed_other": "{{count}} notifications revenues",
+    "unarchive": "Remettre dans la boîte de réception",
+    "unsnooze": "Faire revenir maintenant"
   }
 }

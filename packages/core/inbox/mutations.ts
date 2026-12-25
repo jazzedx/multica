@@ -30,6 +30,7 @@ import { refreshSubscribedIssues } from "../issues/subscribed";
 import { issueChangedDims } from "../issues/surface/membership";
 import { revertSingleIssue } from "../issues/undo";
 import type {
+  InboxBatchAction,
   InboxItem,
   InboxWorkspaceUnread,
   Issue,
@@ -943,6 +944,169 @@ export function cachedInboxSnoozedUntil(qc: QueryClient, wsId: string, id: strin
   const issueId = cachedInboxIssueId(qc, wsId, id) ?? snoozed?.find((entry) => entry.item_id === id)?.issue_id;
   if (!issueId) return null;
   return cachedIssueSnoozedUntil(qc, wsId, issueId);
+}
+
+export interface BatchInboxInput {
+  action: InboxBatchAction;
+  /** Inbox item ids; a snoozed row passes its entry's `item_id`. */
+  ids: string[];
+  /** Required for `snooze`: the new time the selected issues come back. */
+  until?: Date;
+}
+
+/**
+ * Apply one action to an explicit set of notifications (VTX-436). Mirrors the
+ * single-item mutations' optimistic patches and rollback, then reconciles with
+ * the server on settle; per-item failures come back in the result and are the
+ * caller's to report. Deletion is not optimistic, like {@link useDeleteInbox}.
+ */
+export function useBatchInbox() {
+  const qc = useQueryClient();
+  const wsId = useWorkspaceId();
+  return useMutation({
+    mutationFn: ({ action, ids, until }: BatchInboxInput) =>
+      api.batchInboxItems(action, ids, until ? { until: until.toISOString() } : {}),
+    onMutate: async ({ action, ids, until }) => {
+      if (ids.length === 0) return {};
+      const readOnly = action === "read" || action === "unread";
+      await qc.cancelQueries(
+        readOnly ? inboxQueriesExceptSnoozed(wsId) : { queryKey: inboxKeys.all(wsId) },
+      );
+      const prev = qc.getQueryData<InboxItem[]>(inboxKeys.list(wsId));
+      const prevSnoozed = qc.getQueryData<SnoozedInboxIssue[]>(inboxKeys.snoozed(wsId));
+      const prevSummary = qc.getQueryData<InboxWorkspaceUnread[]>(inboxKeys.unreadSummary());
+
+      // Resolve each selected id to its issue from whichever cache holds it.
+      const issueById = new Map<string, string>();
+      for (const item of prev ?? []) if (item.issue_id) issueById.set(item.id, item.issue_id);
+      for (const [, data] of qc.getQueriesData<ArchivedInboxCache>({ queryKey: inboxKeys.archived(wsId) })) {
+        if (!data) continue;
+        mapArchivedInboxCache(data, (items) => {
+          for (const item of items) if (item.issue_id) issueById.set(item.id, item.issue_id);
+          return items;
+        });
+      }
+      for (const entry of prevSnoozed ?? []) {
+        if (entry.item_id) issueById.set(entry.item_id, entry.issue_id);
+      }
+      const idSet = new Set(ids);
+      const issueIds = new Set<string>();
+      for (const id of ids) {
+        const issue = issueById.get(id);
+        if (issue) issueIds.add(issue);
+      }
+      const matchesId = (item: InboxItem) => idSet.has(item.id);
+      const matchesIssue = (item: InboxItem) => !!item.issue_id && issueIds.has(item.issue_id);
+      // Read and archive act on the selected item plus its active issue group;
+      // unread and unarchive only on the selected row (unarchive restores the
+      // group on the server, so the whole archived group is patched below).
+      const matchesActiveGroup = (item: InboxItem) => matchesId(item) || (!item.archived && matchesIssue(item));
+
+      let prevArchived: ReturnType<typeof patchArchivedInboxCaches> | undefined;
+      let nextList: InboxItem[] | undefined;
+      const patchList = (patch: (item: InboxItem) => InboxItem) => {
+        if (prev === undefined) return;
+        nextList = prev.map(patch);
+        qc.setQueryData<InboxItem[]>(inboxKeys.list(wsId), nextList);
+      };
+
+      switch (action) {
+        case "read":
+          patchList((item) => (matchesActiveGroup(item) ? { ...item, read: true } : item));
+          prevArchived = patchArchivedInboxCaches(qc, wsId, (items) =>
+            items.map((item) => (matchesActiveGroup(item) ? { ...item, read: true } : item)),
+          );
+          break;
+        case "unread":
+          patchList((item) => (matchesId(item) ? { ...item, read: false } : item));
+          prevArchived = patchArchivedInboxCaches(qc, wsId, (items) =>
+            items.map((item) => (matchesId(item) ? { ...item, read: false } : item)),
+          );
+          break;
+        case "archive":
+          patchList((item) =>
+            matchesActiveGroup(item)
+              ? { ...item, archived: true, snoozed_until: null, snoozed_at: null }
+              : item,
+          );
+          if (prevSnoozed !== undefined && issueIds.size > 0) {
+            qc.setQueryData<SnoozedInboxIssue[]>(
+              inboxKeys.snoozed(wsId),
+              prevSnoozed.filter((entry) => !issueIds.has(entry.issue_id)),
+            );
+          }
+          break;
+        case "unarchive":
+          prevArchived = patchArchivedInboxCaches(qc, wsId, (items) =>
+            items.map((item) => (matchesId(item) || (item.archived && matchesIssue(item)) ? { ...item, archived: false } : item)),
+          );
+          break;
+        case "snooze": {
+          if (!until) break;
+          const snoozedUntil = until.toISOString();
+          patchList((item) =>
+            !item.archived && matchesIssue(item) ? { ...item, snoozed_until: snoozedUntil } : item,
+          );
+          if (prevSnoozed !== undefined) {
+            let nextSnoozed = [...prevSnoozed];
+            for (const issueId of issueIds) {
+              const existing = nextSnoozed.find((entry) => entry.issue_id === issueId);
+              const item = prev?.find((row) => row.issue_id === issueId && !row.archived);
+              const itemId = ids.find((id) => issueById.get(id) === issueId) ?? item?.id ?? issueId;
+              const entry: SnoozedInboxIssue = existing
+                ? { ...existing, snoozed_until: snoozedUntil }
+                : {
+                    issue_id: issueId,
+                    issue_identifier: item?.issue_identifier ?? null,
+                    issue_title: item?.issue_title ?? item?.title ?? null,
+                    issue_status: item?.issue_status ?? null,
+                    item_id: itemId,
+                    snoozed_until: snoozedUntil,
+                    snoozed_at: new Date().toISOString(),
+                    updates: 0,
+                  };
+              nextSnoozed = [...nextSnoozed.filter((other) => other.issue_id !== issueId), entry];
+            }
+            qc.setQueryData<SnoozedInboxIssue[]>(
+              inboxKeys.snoozed(wsId),
+              nextSnoozed.sort((a, b) => new Date(a.snoozed_until).getTime() - new Date(b.snoozed_until).getTime()),
+            );
+          }
+          break;
+        }
+        case "unsnooze":
+          patchList((item) =>
+            !item.archived && matchesIssue(item) ? { ...item, snoozed_until: null } : item,
+          );
+          if (prevSnoozed !== undefined && issueIds.size > 0) {
+            qc.setQueryData<SnoozedInboxIssue[]>(
+              inboxKeys.snoozed(wsId),
+              prevSnoozed.filter((entry) => !issueIds.has(entry.issue_id)),
+            );
+          }
+          break;
+        case "delete":
+          // Not optimistic: keep the rows until the server confirms.
+          break;
+      }
+
+      patchUnreadSummaryByDelta(qc, wsId, computeUnreadDelta(prev, nextList));
+      return { prev, prevArchived, prevSnoozed, prevSummary };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.prev !== undefined) qc.setQueryData(inboxKeys.list(wsId), ctx.prev);
+      for (const [key, data] of ctx?.prevArchived ?? []) qc.setQueryData(key, data);
+      if (ctx?.prevSnoozed !== undefined) qc.setQueryData(inboxKeys.snoozed(wsId), ctx.prevSnoozed);
+      restoreUnreadSummary(qc, ctx?.prevSummary);
+    },
+    onSettled: (_data, _err, vars) => {
+      if (vars.action === "read" || vars.action === "unread") {
+        refreshInboxAfterRead(qc, wsId);
+      } else {
+        refreshInboxAfterWrite(qc, wsId);
+      }
+    },
+  });
 }
 
 export interface SnoozeInboxInput {

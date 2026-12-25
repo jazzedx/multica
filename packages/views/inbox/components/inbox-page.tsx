@@ -72,7 +72,7 @@ import {
   ListChecks,
   AlarmClock,
 } from "@multica/ui/icons";
-import type { InboxItem } from "@multica/core/types";
+import type { InboxBatchAction, InboxBatchResult, InboxItem } from "@multica/core/types";
 import { Button } from "@multica/ui/components/ui/button";
 import { IconButton } from "@multica/ui/components/common/icon-button";
 import {
@@ -109,6 +109,12 @@ import { InboxDecisions } from "./inbox-decisions";
 import { InboxTabs } from "./inbox-tabs";
 import { InboxArchivedBar } from "./inbox-bar";
 import { SnoozedInboxList } from "./snoozed-inbox-list";
+import {
+  InboxBatchBar,
+  InboxSelectAllCheckbox,
+  useInboxBatchSelection,
+  type InboxBatchTarget,
+} from "./inbox-batch";
 import { useArchivedInboxRows, useInboxTabPrefetch, useSnoozedInboxRows } from "./use-inbox-tab-rows";
 import { useTypeLabels } from "./inbox-detail-label";
 import {
@@ -345,6 +351,32 @@ export function InboxPage() {
   ]);
   const visibleItems =
     isArchivedView && pinnedKey ? selectionItems : isArchivedView || opensAnyLiveRow ? filteredItems : pageList.rows;
+  // Multi-select for the compact list (the desktop list is the Work panel's
+  // Inbox section). Each tab selects its own row keys; switching tabs or
+  // leaving the list drops the selection.
+  const batchKeys = useMemo(
+    () =>
+      isSnoozedView
+        ? snoozed.rows.map((entry) => entry.issue_id)
+        : visibleItems.map((item) => inboxRowKey(item)),
+    [isSnoozedView, snoozed.rows, visibleItems],
+  );
+  const batchSelection = useInboxBatchSelection(batchKeys, tab);
+  const batchTargets = useMemo<InboxBatchTarget[]>(() => {
+    if (isSnoozedView) {
+      return snoozed.rows
+        .filter((entry) => batchSelection.selected.has(entry.issue_id))
+        .map((entry) => ({ id: entry.item_id, key: entry.issue_id, issueId: entry.issue_id }));
+    }
+    return visibleItems
+      .filter((item) => batchSelection.selected.has(inboxRowKey(item)))
+      .map((item) => ({
+        id: item.id,
+        key: inboxRowKey(item),
+        issueId: item.issue_id,
+        read: item.read === true,
+      }));
+  }, [isSnoozedView, snoozed.rows, visibleItems, batchSelection.selected]);
 
   // Inbox zero: the bleeding m rises once, at the moment the last notification
   // leaves; opening an already-empty inbox shows it at rest. Archived and
@@ -600,6 +632,7 @@ export function InboxPage() {
     setHighlightRequestToken((token) => token + 1);
   }
   const handleSelect = (item: InboxItem) => {
+    batchSelection.clear();
     const nextKey = item.issue_id ?? item.id;
     // Every click on a notification row is a fresh deep-link intent: clear
     // the "highlight already landed" memento entry so the comment jump runs
@@ -844,6 +877,22 @@ export function InboxPage() {
   useInboxShortcut("nextInboxItem", navigationTargets.length > 0 ? () => stepSelection("next") : null);
   useInboxShortcut("prevInboxItem", navigationTargets.length > 0 ? () => stepSelection("prev") : null);
 
+  // A batch that takes the open row off this list moves on to the first row
+  // the batch left, like the single-row actions do.
+  const handleBatchDone = (action: InboxBatchAction, _result: InboxBatchResult) => {
+    const removes =
+      (tab === "inbox" && (action === "archive" || action === "snooze" || action === "delete")) ||
+      (tab === "snoozed" && (action === "unsnooze" || action === "delete")) ||
+      (tab === "archived" && (action === "unarchive" || action === "delete"));
+    if (!removes || !selectedKey || !batchSelection.selected.has(selectedKey)) return;
+    const next = navigationTargets.find(
+      (entry) => entry.key !== selectedKey && !batchSelection.selected.has(entry.key),
+    );
+    leaveRow(wsId, selectedKey);
+    recordTransition(wsId, next?.key ?? "", "next");
+    setSelectedKey(next?.key ?? "");
+  };
+
   // Batch operations
   const handleMarkAllRead = () => {
     markAllReadMutation.mutate(undefined, {
@@ -938,6 +987,16 @@ export function InboxPage() {
       }
       leading={<CollapsedNavTrigger />}
     >
+      {batchKeys.length > 0 && (
+        <InboxSelectAllCheckbox
+          allSelected={batchSelection.allSelected}
+          someSelected={batchSelection.someSelected}
+          count={batchKeys.length}
+          onToggle={() =>
+            batchSelection.allSelected ? batchSelection.clear() : batchSelection.selectAll()
+          }
+        />
+      )}
       {!isSnoozedView && (
         <InboxFilterMenu
           wsId={wsId}
@@ -1010,7 +1069,16 @@ export function InboxPage() {
         />
       </div>
     ) : (
-      <SnoozedInboxList wsId={wsId} rows={snoozed.rows} selectedKey={selectedKey} onSelect={openFromList} />
+      <SnoozedInboxList
+        wsId={wsId}
+        rows={snoozed.rows}
+        selectedKey={selectedKey}
+        onSelect={openFromList}
+        selection={{
+          selectedKeys: batchSelection.selected,
+          onToggle: (issueId, range) => batchSelection.toggle(issueId, range),
+        }}
+      />
     )
   ) : isArchivedView && archivedError ? (
     <div className="flex-1 min-h-0 overflow-y-auto">
@@ -1047,6 +1115,10 @@ export function InboxPage() {
         loadMoreError={archiveQuery.isFetchNextPageError}
         onSelect={handleSelect}
         onAction={isArchivedView ? handleUnarchive : handleArchive}
+        selection={{
+          selectedKeys: batchSelection.selected,
+          onToggle: (item, range) => batchSelection.toggle(inboxRowKey(item), range),
+        }}
         emptyLabel={
           hasActiveFilters && visibleItems.length === 0
             ? t(($) => $.filters.empty)
@@ -1521,8 +1593,14 @@ export function InboxPage() {
 
     // Compact: full-screen list
     return (
-      <div className="flex flex-1 flex-col min-h-0">
+      <div className="relative flex flex-1 flex-col min-h-0">
         {listPanel}
+        <InboxBatchBar
+          tab={tab}
+          targets={batchTargets}
+          onClear={batchSelection.clear}
+          onDone={handleBatchDone}
+        />
         <InboxArchiveAllDialog
           open={archiveAllConfirmOpen}
           count={items.length}

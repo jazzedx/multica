@@ -80,6 +80,7 @@ import type {
   IssuePullRequestsResponse,
   IssueEnvironmentsResponse,
   IssuePullRequestSummariesResponse,
+  InboxBatchResult,
   InboxItem,
   SnoozedInboxIssue,
   InboxWorkspaceUnread,
@@ -4263,6 +4264,35 @@ export const UnsnoozeInboxIssueSchema = z
     discarded: z.number().int().nonnegative(),
   })
   .loose();
+
+// Explicit-set inbox batch actions (POST /api/inbox/batch, VTX-436). Older
+// servers do not have the endpoint, and a malformed response falls back to an
+// empty result so a partial or unknown shape never reports a false success.
+export const EMPTY_INBOX_BATCH_RESULT: InboxBatchResult = { count: 0, items: [], failed: [] };
+
+export const InboxBatchResultSchema = z
+  .object({
+    count: z.number().int().nonnegative(),
+    items: z.array(
+      z.object({
+        id: z.string().min(1),
+        count: z.number().int().nonnegative(),
+        issue_id: z.string().nullable().optional(),
+      }),
+    ),
+    failed: z.array(
+      z.object({
+        id: z.string(),
+        error: z.string(),
+      }),
+    ),
+  })
+  .loose()
+  .transform((result) => ({
+    count: result.count,
+    items: result.items,
+    failed: result.failed,
+  }));
 
 // Billing schemas (cloud-billing proxy surface)
 //

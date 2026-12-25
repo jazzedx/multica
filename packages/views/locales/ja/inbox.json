@@ -294,5 +294,25 @@
     "clear_and_continue": "フィルターを解除して続ける",
     "undo_item": "{{label}} を元に戻す",
     "just_done_archived": "{{label}} を完了・アーカイブしました"
+  },
+  "batch": {
+    "delete_description": "この表示で選択した通知を完全に削除します。関連するタスクと実行記録は残ります。",
+    "delete_title_other": "{{count}} 件の通知を削除しますか？",
+    "mark_read": "既読にする",
+    "mark_unread": "未読にする",
+    "select_all": "すべて選択",
+    "select_item": "{{title}} を選択",
+    "snooze": "スヌーズ",
+    "toast_archived_other": "{{count}} 件の通知をアーカイブしました",
+    "toast_deleted_other": "{{count}} 件の通知を削除しました",
+    "toast_failed": "{{failed}} 件失敗",
+    "toast_partial": "{{succeeded}} 件成功、{{failed}} 件失敗",
+    "toast_read_other": "{{count}} 件の通知を既読にしました",
+    "toast_snoozed_other": "{{count}} 件の通知をスヌーズしました",
+    "toast_unarchived_other": "{{count}} 件の通知をインボックスに戻しました",
+    "toast_unread_other": "{{count}} 件の通知を未読にしました",
+    "toast_unsnoozed_other": "{{count}} 件の通知を戻しました",
+    "unarchive": "インボックスに戻す",
+    "unsnooze": "今すぐ戻す"
   }
 }
