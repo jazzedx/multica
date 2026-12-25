@@ -2164,6 +2164,8 @@
   "workflows": {
     "bar": {
       "label": "Workflow",
+      "current_stage": "Current stage: {{status}}",
+      "flow": "Full flow",
       "summary": "{{done}} / {{total}} steps · {{status}}",
       "expand": "Expand",
       "collapse": "Collapse",
@@ -2171,7 +2173,18 @@
       "running": "Running {{time}}",
       "done": "Done",
       "current": "Current step",
-      "pending": "Not started"
+      "pending": "Not started",
+      "action": {
+        "start": "Start {{next}}",
+        "confirm": "Confirm and move to {{next}}",
+        "approve": "Approve and move to {{next}}",
+        "skip": "Skip {{next}}, go to {{after}}",
+        "working": "Working…",
+        "skip_hint": "{{stage}} is marked skippable.",
+        "summary_start": "Currently at {{current}}; confirm to start {{next}}.",
+        "summary_approve": "At the manual stage {{current}}; approve to move to {{next}}.",
+        "summary_confirm": "{{current}} is done and stays in place until you confirm and move to {{next}}."
+      }
     },
     "default_name": "Default",
     "default_summary": "Every status, no handoffs",

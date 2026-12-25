@@ -45,11 +45,13 @@ function sumReported(values: (number | null)[]) {
   return sum;
 }
 
-function dailyMetric(data: RepositoryActivity, date: string, key: Metric) {
+export function dailyMetric(data: RepositoryActivity, date: string, key: Metric) {
   const bucket = data.buckets.find((b) => b.date === date);
   if (bucket) return bucket[key];
-  if (data.partial || (!data.buckets.length && data.summary[key] !== 0))
-    return null;
+  // A window that reports day buckets simply had no activity on this day.
+  // Returning null for a partial window made the trend line break on those
+  // days while bucket days still plotted zero, leaving disconnected segments.
+  if (!data.buckets.length && data.summary[key] !== 0) return null;
   return 0;
 }
 
@@ -110,13 +112,38 @@ export function ActivityMetrics({
     (rows.length > 0 &&
       repositoryCount !== undefined &&
       rows.length < repositoryCount);
+  const refreshedAt = useMemo(() => {
+    let latest = 0;
+    for (const { data } of rows) {
+      const at = data.refreshed_at ? Date.parse(data.refreshed_at) : NaN;
+      if (Number.isFinite(at) && at > latest) latest = at;
+    }
+    return latest || null;
+  }, [rows]);
+  const refreshedLabel =
+    refreshedAt === null
+      ? null
+      : new Date(refreshedAt).toLocaleString(locale, {
+          timeZone: viewTZ,
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+        });
   return (
     <section aria-label={t("activity")} className="min-w-0 space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-5 gap-y-1">
         <h2 className="text-title-sm font-medium">{t("activity")}</h2>
-        <span className="text-caption text-muted-foreground">
-          {t("activity_coverage")} · {rows.length} / {repositoryCount ?? "—"}
-        </span>
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 text-caption text-muted-foreground">
+          <span>
+            {t("activity_coverage")} · {rows.length} / {repositoryCount ?? "—"}
+          </span>
+          {refreshedLabel && (
+            <span>
+              {t("refreshed_at")} {refreshedLabel}
+            </span>
+          )}
+        </div>
       </div>
       <dl
         aria-label={t("activity")}

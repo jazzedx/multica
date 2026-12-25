@@ -45,6 +45,7 @@ import {
 } from "../../../layout/object-page";
 import { taskStatusConfig } from "../../config";
 import { cancellationActorLabel, cancelReasonLabel, failureReasonLabel } from "./task-failure";
+import { useTaskFailureTarget } from "./task-failure-target";
 import { Sparkline } from "../sparkline";
 import { useT, useTimeAgo } from "../../../i18n";
 
@@ -556,9 +557,10 @@ function useTaskRowModel(task: AgentTask) {
   // so there is no enum to cast to. Cancelled rows get a label only when the
   // SERVER cancelled them for a persisted reason (worktree claim gate,
   // preserved-work delivery); a user's own cancel stays a plain "Cancelled".
+  const failureTarget = useTaskFailureTarget(task);
   const failureLabel =
     task.status === "failed"
-      ? failureReasonLabel(task.failure_reason, t)
+      ? failureReasonLabel(task.failure_reason, t, failureTarget)
       : cancelReasonLabel(task, t);
   const statusLabel = cancellationActorLabel(task, t) ?? taskStatusLabel(task.status, t);
   const issuePath = paths.issueDetail(issueRouteRef({ id: task.issue_id, identifier: issue?.identifier || task.issue_identifier }));

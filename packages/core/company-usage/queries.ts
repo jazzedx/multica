@@ -41,7 +41,7 @@ const EMPTY_AGENTS = {
   runs_cancelled: null,
 };
 const EMPTY_TASKS = { created: null, done: null, closed: null, completed: null, blocked: null };
-const EMPTY_CODE = { repositories: null, commits: null, additions: null, deletions: null };
+const EMPTY_CODE = { repositories: null, commits: null, additions: null, deletions: null, refreshed_at: null };
 const EMPTY_PROJECTS = { total: null, active: null, completed: null, issues: null, done_issues: null };
 
 const WorkspaceAgentsSchema = z
@@ -70,7 +70,7 @@ const WorkspaceTasksSchema = z
   .catch({ ...EMPTY_TASKS, daily: [] });
 
 const WorkspaceCodeSchema = z
-  .object({ repositories: count, commits: count, additions: count, deletions: count })
+  .object({ repositories: count, commits: count, additions: count, deletions: count, refreshed_at: z.string().nullable().catch(null) })
   .loose()
   .catch(EMPTY_CODE);
 
@@ -125,7 +125,7 @@ const CompanyTasksSchema = z
   .catch({ ...EMPTY_TASKS, daily: [] });
 
 const CompanyCodeSchema = z
-  .object({ repositories: count, commits: count, additions: count, deletions: count })
+  .object({ repositories: count, commits: count, additions: count, deletions: count, refreshed_at: z.string().nullable().catch(null) })
   .loose()
   .catch(EMPTY_CODE);
 

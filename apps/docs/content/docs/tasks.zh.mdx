@@ -97,7 +97,7 @@ import { RunLifecycleDemo } from "@/components/demos/run-lifecycle-demo";
 
 ## 失败原因参考
 
-执行日志和[统计](/analytics#错误页签)里的失败原因分两类：不带前缀的原因码由平台记录，`agent_error.*` 由 AI 编程工具的报错归类而来。
+执行日志和[统计](/analytics#错误页签)里的失败原因分两类：不带前缀的原因码由平台记录，`agent_error.*` 由 AI 编程工具的报错归类而来。提供方侧的原因还会显示该次运行使用的提供方与模型，例如「提供方限流或容量不足（Claude · 模型）」。
 
 <Tabs items={["平台侧", "工具侧（agent_error.*）"]}>
 <Tab value="平台侧" id="platform-reasons">

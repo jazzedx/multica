@@ -237,6 +237,8 @@ export const activitySchema = z.object({
   has_more_merges: z.boolean().default(false),
   open_merges: list(merge).default([]),
   partial: z.boolean().default(false),
+  refreshed_at: optionalText,
+  observed_at: optionalText,
 });
 const file = z.object({
   id: z.string(),

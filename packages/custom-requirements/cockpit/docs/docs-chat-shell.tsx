@@ -69,6 +69,10 @@ export interface DocsChatShellProps {
   progressRows: readonly DocsChatProgressRow[];
   workshopRows: readonly DocsChatWorkshopRow[];
   materials: readonly DocsChatMaterial[];
+  /** Preselect a docs scenario from the URL (`scenario=prd` from research delivery). */
+  initialScenario?: DocsScenarioId | null;
+  /** Confirmed requirement identifiers carried from the research delivery zone. */
+  deliverableRequirementIds?: readonly string[];
   /** Located artifact (search / index target) rendered in the artifact area. */
   artifactContent?: ReactNode;
   /**
@@ -195,6 +199,8 @@ export function DocsChatShell({
   progressRows,
   workshopRows,
   materials,
+  initialScenario,
+  deliverableRequirementIds = [],
   artifactContent,
   renderScenarioArtifact,
   onSelectRequirement,
@@ -212,7 +218,13 @@ export function DocsChatShell({
   const [collapseChat, setCollapseChat] = useState(false);
   const [references, setReferences] = useState<string[]>([]);
   const [sourcePickerOpen, setSourcePickerOpen] = useState(false);
-  const [scenarioId, setScenarioId] = useState<DocsScenarioId>(DOCS_DEFAULT_SCENARIO_ID);
+  const [scenarioId, setScenarioId] = useState<DocsScenarioId>(
+    () => initialScenario ?? DOCS_DEFAULT_SCENARIO_ID,
+  );
+  const [deliverableContextOpen, setDeliverableContextOpen] = useState(
+    () => deliverableRequirementIds.length > 0,
+  );
+  const [deliverableContextSent, setDeliverableContextSent] = useState(false);
   const [scenarioMenuOpen, setScenarioMenuOpen] = useState(false);
   const [pendingSwitch, setPendingSwitch] = useState<PendingSwitch | null>(null);
   const [switchMode, setSwitchMode] = useState<ScenarioSwitchMode>("new");
@@ -251,6 +263,10 @@ export function DocsChatShell({
     }),
     agentAvailable: scenarioAgent.choice.available,
     references,
+    deliverableContextRefs:
+      deliverableContextOpen && !deliverableContextSent && deliverableRequirementIds.length > 0
+        ? [DOCS_COPY.shell.deliverableContextRef(deliverableRequirementIds)]
+        : [],
   });
 
   const scenarioArtifact =
@@ -309,11 +325,25 @@ export function DocsChatShell({
 
   const collapsed = onlyArtifacts || collapseChat;
 
-  // Restore the persisted scenario for this workspace + project (+ requirement).
+  // Restore the scenario: a URL-provided scenario (research delivery) wins over
+  // the persisted selection, which stays the fallback for normal visits.
   useEffect(() => {
+    if (initialScenario) {
+      setScenarioId(initialScenario);
+      writeStoredDocsScenario(scenarioStorageKey, initialScenario);
+      return;
+    }
     const stored = readStoredDocsScenario(scenarioStorageKey);
     setScenarioId(stored ?? DOCS_DEFAULT_SCENARIO_ID);
-  }, [scenarioStorageKey]);
+  }, [scenarioStorageKey, initialScenario]);
+
+  // Deliverable context resets when the carried requirement set changes.
+  const deliverableKey = deliverableRequirementIds.join(",");
+  useEffect(() => {
+    setDeliverableContextOpen(deliverableRequirementIds.length > 0);
+    setDeliverableContextSent(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deliverableKey, project.id]);
 
   // Keep the scenario bound to the open shared chat session: a thread keeps
   // the scenario it was started for, and selecting another thread restores it.
@@ -441,6 +471,28 @@ export function DocsChatShell({
 
   const beforeInput = (
     <div data-composer-extras className="mx-auto grid w-full max-w-3xl gap-2 px-4 pb-2 sm:px-6">
+      {deliverableRequirementIds.length > 0 && deliverableContextOpen ? (
+        <div
+          data-deliverable-context
+          className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-caption"
+        >
+          <span data-deliverable-context-text className="min-w-0 break-words">
+            {DOCS_COPY.shell.deliverableContextTitle(
+              deliverableRequirementIds.length,
+              deliverableRequirementIds,
+            )}
+          </span>
+          <button
+            type="button"
+            data-deliverable-context-dismiss
+            aria-label={DOCS_COPY.shell.deliverableContextDismiss}
+            onClick={() => setDeliverableContextOpen(false)}
+            className={cn("ml-auto rounded-md px-1 text-muted-foreground", focusRing())}
+          >
+            ×
+          </button>
+        </div>
+      ) : null}
       {references.length > 0 ? (
         <div aria-label={DOCS_COPY.shell.referencesLabel} className="flex flex-wrap gap-1.5">
           {references.map((label) => (
@@ -846,7 +898,11 @@ export function DocsChatShell({
 
         <ChatSurface
           controller={controller}
-          sendOverride={scenarioChat.send}
+          sendOverride={async (content: string) => {
+            const sent = await scenarioChat.send(content);
+            if (sent && deliverableRequirementIds.length > 0) setDeliverableContextSent(true);
+            return sent;
+          }}
           sendPending={scenarioChat.sending}
           onStopOverride={scenarioChat.stop}
           disableUpload

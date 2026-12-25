@@ -24,6 +24,13 @@ export {
 } from "./queries";
 export { useIssueWorkflows, useProjectWorkflow, useProjectWithWorkflow } from "./hooks";
 export {
+  planWorkflowStage,
+  type WorkflowStageAction,
+  type WorkflowStageActionKind,
+  type WorkflowStagePlan,
+  type WorkflowStageSkip,
+} from "./stage-plan";
+export {
   useCreateIssueWorkflow,
   useUpdateIssueWorkflow,
   useDeleteIssueWorkflow,

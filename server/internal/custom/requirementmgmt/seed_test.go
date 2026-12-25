@@ -286,7 +286,8 @@ func TestEnsureSeedsEveryDefaultOnAnEmptyWorkspace(t *testing.T) {
 	wantProperties := map[string]string{
 		"类型": "select", "来源": "select", "目标版本": "text",
 		RequirementLevelPropertyName: "select",
-		RequirementTypePropertyName: "select", StartPhasePropertyName: "select",
+		RequirementTypePropertyName:  "select", StartPhasePropertyName: "select",
+		RequirementStatePropertyName: "select", ConfirmerPropertyName: "select",
 	}
 	if len(f.properties) != len(wantProperties) {
 		t.Fatalf("seeded %d properties, want %d", len(f.properties), len(wantProperties))
@@ -431,6 +432,62 @@ func TestEnsureSeedsEveryDefaultOnAnEmptyWorkspace(t *testing.T) {
 	}
 	if display.ViewMode != "table" {
 		t.Errorf("view mode = %q, want table", display.ViewMode)
+	}
+}
+
+func TestEnsureSeedsRequirementStateAndConfirmerProperties(t *testing.T) {
+	f := &fakeStore{}
+	wsID, ownerID := newUUID(), newUUID()
+
+	if err := Ensure(context.Background(), f, wsID, ownerID); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+
+	type option struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	decode := func(name string) []option {
+		var config struct {
+			Options []option `json:"options"`
+		}
+		raw := propertyByName(t, f, name).Config
+		if err := json.Unmarshal(raw, &config); err != nil {
+			t.Fatalf("decode %s config %s: %v", name, raw, err)
+		}
+		return config.Options
+	}
+
+	wantStates := []option{
+		{OptionStateCandidate, "候选"},
+		{OptionStatePending, "待确认"},
+		{OptionStateConfirmed, "已确认"},
+		{OptionStateScheduled, "已排期"},
+		{OptionStateImplemented, "已实现"},
+		{OptionStateRejected, "已拒绝"},
+	}
+	gotStates := decode(RequirementStatePropertyName)
+	if len(gotStates) != len(wantStates) {
+		t.Fatalf("%s has %d options, want %d: %+v", RequirementStatePropertyName, len(gotStates), len(wantStates), gotStates)
+	}
+	for i, want := range wantStates {
+		if gotStates[i] != want {
+			t.Errorf("%s option %d = %+v, want %+v", RequirementStatePropertyName, i, gotStates[i], want)
+		}
+	}
+
+	wantConfirmers := []option{
+		{OptionConfirmerCustomer, "客户"},
+		{OptionConfirmerInternal, "内部"},
+	}
+	gotConfirmers := decode(ConfirmerPropertyName)
+	if len(gotConfirmers) != len(wantConfirmers) {
+		t.Fatalf("%s has %d options, want %d: %+v", ConfirmerPropertyName, len(gotConfirmers), len(wantConfirmers), gotConfirmers)
+	}
+	for i, want := range wantConfirmers {
+		if gotConfirmers[i] != want {
+			t.Errorf("%s option %d = %+v, want %+v", ConfirmerPropertyName, i, gotConfirmers[i], want)
+		}
 	}
 }
 

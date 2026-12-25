@@ -1053,6 +1053,7 @@
   "task_failure": {
     "cancelled_by_system": "Cancelada pelo sistema",
     "cancelled_by_actor": "Cancelada por {{name}}",
+    "reason_with_target": "{{reason}} ({{target}})",
     "reasons": {
       "queued_expired": "Expirou na fila",
       "runtime_offline": "Daemon offline",

@@ -2157,6 +2157,8 @@
   "workflows": {
     "bar": {
       "label": "Flujo de trabajo",
+      "current_stage": "Etapa actual: {{status}}",
+      "flow": "Flujo completo",
       "summary": "{{done}} / {{total}} pasos · {{status}}",
       "expand": "Expandir",
       "collapse": "Contraer",
@@ -2164,7 +2166,18 @@
       "running": "En curso {{time}}",
       "done": "Completado",
       "current": "Paso actual",
-      "pending": "Sin empezar"
+      "pending": "Sin empezar",
+      "action": {
+        "start": "Iniciar {{next}}",
+        "confirm": "Confirmar e ir a {{next}}",
+        "approve": "Aprobar e ir a {{next}}",
+        "skip": "Saltar {{next}}, ir a {{after}}",
+        "working": "Procesando…",
+        "skip_hint": "{{stage}} está marcado como omitible.",
+        "summary_start": "Estás en {{current}}; confirma para iniciar {{next}}.",
+        "summary_approve": "Estás en la etapa manual {{current}}; aprueba para pasar a {{next}}.",
+        "summary_confirm": "{{current}} ha terminado; confirma para pasar a {{next}}."
+      }
     },
     "default_name": "Predeterminado",
     "default_summary": "Todos los estados, sin traspasos",

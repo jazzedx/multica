@@ -168,6 +168,10 @@ describe("label and property resolution", () => {
       startPhaseOptionIds: undefined,
       levelPropertyId: undefined,
       levelOptionIds: undefined,
+      requirementStatePropertyId: undefined,
+      requirementStateOptionIds: undefined,
+      confirmerPropertyId: undefined,
+      confirmerOptionIds: undefined,
     });
   });
 
@@ -184,6 +188,10 @@ describe("label and property resolution", () => {
       startPhaseOptionIds: undefined,
       levelPropertyId: undefined,
       levelOptionIds: undefined,
+      requirementStatePropertyId: undefined,
+      requirementStateOptionIds: undefined,
+      confirmerPropertyId: undefined,
+      confirmerOptionIds: undefined,
     });
   });
 
@@ -225,6 +233,52 @@ describe("label and property resolution", () => {
     expect(ids.levelOptionIds).toEqual({ L0: "o-l0", L1: "o-l1", L2: "o-l2" });
     expect(requirementPropertyValues(ids, "", { level: "L0" })).toEqual({ "p-level": "o-l0" });
     expect(requirementPropertyValues(resolveRequirementProperties([], "客户"), "", { level: "L0" })).toEqual({});
+  });
+
+  const requirementLayerDefinitions: IssueProperty[] = [
+    property({
+      id: "p-state",
+      name: "需求状态",
+      type: "select",
+      config: {
+        options: [
+          { id: "o-candidate", name: "候选", color: "#3b82f6" },
+          { id: "o-pending", name: "待确认", color: "#6b7280" },
+          { id: "o-confirmed", name: "已确认", color: "#6b7280" },
+        ],
+      },
+    }),
+    property({
+      id: "p-confirmer",
+      name: "确认人",
+      type: "select",
+      config: {
+        options: [
+          { id: "o-customer", name: "客户", color: "#6b7280" },
+          { id: "o-internal", name: "内部", color: "#6b7280" },
+        ],
+      },
+    }),
+  ];
+
+  it("resolves 需求状态 / 确认人 options and writes 候选 by default", () => {
+    const ids = resolveRequirementProperties(requirementLayerDefinitions, "客户");
+    expect(ids.requirementStatePropertyId).toBe("p-state");
+    expect(ids.requirementStateOptionIds).toEqual({
+      候选: "o-candidate",
+      待确认: "o-pending",
+      已确认: "o-confirmed",
+    });
+    expect(ids.confirmerPropertyId).toBe("p-confirmer");
+    expect(ids.confirmerOptionIds).toEqual({ 客户: "o-customer", 内部: "o-internal" });
+    expect(requirementPropertyValues(ids, "")).toEqual({ "p-state": "o-candidate" });
+    expect(
+      requirementPropertyValues(ids, "", { requirementState: "已确认", confirmer: "内部" }),
+    ).toEqual({ "p-state": "o-confirmed", "p-confirmer": "o-internal" });
+  });
+
+  it("skips 需求状态 / 确认人 when the workspace has no such properties", () => {
+    expect(requirementPropertyValues(resolveRequirementProperties([], "客户"), "")).toEqual({});
   });
 
   it("reads the stored requirement level and reports when it is absent", () => {

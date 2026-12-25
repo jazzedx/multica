@@ -273,6 +273,57 @@ describe("failureReasonLabel", () => {
   });
 });
 
+describe("failureReasonLabel with a provider target", () => {
+  const target = { provider: "Claude", model: "auto/claude-opus-5-5" };
+
+  it("appends provider and model to provider-side reasons", () => {
+    expect(
+      failureReasonLabel("agent_error.provider_capacity_or_rate_limit", enT, target),
+    ).toBe("Rate limited by provider (Claude · auto/claude-opus-5-5)");
+    expect(
+      failureReasonLabel("agent_error.provider_capacity_or_rate_limit", fixedT("zh-Hans"), target),
+    ).toBe("提供方限流或容量不足（Claude · auto/claude-opus-5-5）");
+  });
+
+  it("appends only the parts that are known", () => {
+    expect(
+      failureReasonLabel("agent_error.provider_capacity_or_rate_limit", enT, { provider: "Claude" }),
+    ).toBe("Rate limited by provider (Claude)");
+    expect(
+      failureReasonLabel("agent_error.provider_capacity_or_rate_limit", enT, { model: "m" }),
+    ).toBe("Rate limited by provider (m)");
+    expect(
+      failureReasonLabel("agent_error.provider_capacity_or_rate_limit", enT, { provider: " ", model: "" }),
+    ).toBe("Rate limited by provider");
+    expect(failureReasonLabel("agent_error.provider_capacity_or_rate_limit", enT, null))
+      .toBe("Rate limited by provider");
+  });
+
+  it("leaves non-provider reasons unchanged even when a target is known", () => {
+    expect(failureReasonLabel("timeout", enT, target)).toBe("Run timed out");
+  });
+
+  it("threads the target through runOutcomeLabel for failed runs", () => {
+    expect(runOutcomeLabel(
+      { status: "failed", failure_reason: "agent_error.provider_capacity_or_rate_limit" },
+      enT,
+      target,
+    )).toBe("Rate limited by provider (Claude · auto/claude-opus-5-5)");
+    expect(runOutcomeLabel(
+      { status: "cancelled", failure_reason: "queued_expired" },
+      enT,
+      target,
+    )).toBe("Expired in queue");
+  });
+
+  it("defines reason_with_target in every supported locale", () => {
+    for (const locale of Object.keys(AGENT_RESOURCES) as SupportedLocale[]) {
+      expect(AGENT_RESOURCES[locale].task_failure.reason_with_target).toContain("{{reason}}");
+      expect(AGENT_RESOURCES[locale].task_failure.reason_with_target).toContain("{{target}}");
+    }
+  });
+});
+
 describe("run outcome", () => {
   it("reads a failed row with a cancellation reason as cancelled", () => {
     expect(isCancelledOutcome({ status: "failed", failure_reason: "cancelled" })).toBe(true);

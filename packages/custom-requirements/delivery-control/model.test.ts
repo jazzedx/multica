@@ -84,6 +84,8 @@ describe("delivery control model", () => {
       id: "REQ-0241",
       issueId: "issue-1",
       title: "跨端消息已读同步",
+      description: null,
+      properties: {},
       group: "ai",
       statusKey: "station_1",
       status: "需求调研",

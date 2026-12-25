@@ -1113,6 +1113,7 @@
   "task_failure": {
     "cancelled_by_system": "Отменено системой",
     "cancelled_by_actor": "Отменено пользователем {{name}}",
+    "reason_with_target": "{{reason}} ({{target}})",
     "reasons": {
       "queued_expired": "Истёк срок ожидания в очереди",
       "runtime_offline": "Демон не в сети",

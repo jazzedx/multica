@@ -180,6 +180,14 @@ export function usePipelineActivity(filters: PipelineFilterState) {
     [openQuery?.data, openQuery?.dataUpdatedAt, openRepo, prefix],
   );
 
+  const refreshedAt = useMemo(() => {
+    let latest = 0;
+    for (const data of datasets) {
+      const at = data.refreshed_at ? Date.parse(data.refreshed_at) : NaN;
+      if (Number.isFinite(at) && at > latest) latest = at;
+    }
+    return latest;
+  }, [datasets]);
   const failedRepos = useMemo(
     () => unreadableRepositories(scopedRepos, activity),
     [activity, scopedRepos],
@@ -242,6 +250,7 @@ export function usePipelineActivity(filters: PipelineFilterState) {
     openSectionLoading: openQuery ? openQuery.isPending : false,
     refetch,
     dataUpdatedAt: Math.max(...activity.dataUpdatedAt, 0),
+    refreshedAt,
     openRows,
     openCount: openRows.length,
   };

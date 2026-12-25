@@ -286,11 +286,21 @@ export interface WorkbenchUrlParams {
   page?: string | null;
   /** Knowledge deep-link: knowledge zone view (`index` or `lint`). */
   knowledgeView?: string | null;
+  /** Requirement deep-link: requirement zone view (`list` or `board`). */
+  reqView?: string | null;
+  /** Docs workbench deep-link: preselect one scenario (`prd` etc.). */
+  scenario?: string | null;
+  /** Docs workbench deep-link: confirmed requirement identifiers (`MULT-101,MULT-102`). */
+  reqs?: string | null;
 }
 
 export const MATERIAL_URL_RE = /^MAT-\d{3,}$/;
 export const KNOWLEDGE_PAGE_URL_RE = /^(BP|BR|TM|RL|PN|OQ)-\d{3,}$/;
 export const KNOWLEDGE_VIEW_PARAMS = ["index", "lint", "review", "conflict"] as const;
+export const REQUIREMENT_VIEW_PARAMS = ["list", "board"] as const;
+export const DOCS_SCENARIO_URL_PARAMS = ["prd", "spec", "research", "meeting", "split"] as const;
+export const REQUIREMENT_ID_LIST_RE = /^[A-Z][A-Z0-9]*-\d+(?:,[A-Z][A-Z0-9]*-\d+)*$/;
+export type RequirementViewKey = (typeof REQUIREMENT_VIEW_PARAMS)[number];
 export const ANCHOR_URL_RE = /^p-\d{2,}$/;
 export const MATERIAL_STATUS_PARAMS = ["all", "failed", "parsing", "importing", "ready"] as const;
 
@@ -318,6 +328,9 @@ export function workbenchUrl(
   const materialStatus = params.materialStatus?.trim().toLowerCase();
   const page = params.page?.trim().toUpperCase();
   const knowledgeView = params.knowledgeView?.trim().toLowerCase();
+  const reqView = params.reqView?.trim().toLowerCase();
+  const scenario = params.scenario?.trim().toLowerCase();
+  const reqs = params.reqs?.replace(/\s+/g, "").toUpperCase();
   if (project) search.set("project", project);
   if (req) search.set("req", req);
   if (entry) search.set("entry", entry);
@@ -334,6 +347,15 @@ export function workbenchUrl(
   if (page && KNOWLEDGE_PAGE_URL_RE.test(page)) search.set("page", page);
   if (knowledgeView && (KNOWLEDGE_VIEW_PARAMS as readonly string[]).includes(knowledgeView)) {
     search.set("knowledgeView", knowledgeView);
+  }
+  if (reqView && (REQUIREMENT_VIEW_PARAMS as readonly string[]).includes(reqView)) {
+    search.set("reqView", reqView);
+  }
+  if (scenario && (DOCS_SCENARIO_URL_PARAMS as readonly string[]).includes(scenario)) {
+    search.set("scenario", scenario);
+  }
+  if (reqs && REQUIREMENT_ID_LIST_RE.test(reqs)) {
+    search.set("reqs", reqs);
   }
   const qs = search.toString();
   return qs ? `${base}?${qs}` : base;

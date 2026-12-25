@@ -68,20 +68,60 @@ export const FAILURE_REASON_I18N_KEYS = {
 type KnownFailureReason = keyof typeof FAILURE_REASON_I18N_KEYS;
 
 /**
+ * The provider and model a run used, shown next to provider-side failure
+ * reasons so the reader can tell which provider/model to act on.
+ */
+export type FailureTarget = {
+  provider?: string | null;
+  model?: string | null;
+};
+
+// Failures whose cause is tied to the provider or model the run used. The
+// localized label alone ("Rate limited by provider") cannot say which
+// provider or model to switch away from, so these carry the run's target when
+// the caller knows it.
+export const PROVIDER_FAILURE_REASONS: ReadonlySet<string> = new Set([
+  "api_invalid_request",
+  "agent_error.provider_auth_or_access",
+  "agent_error.provider_quota_limit",
+  "agent_error.provider_capacity_or_rate_limit",
+  "agent_error.provider_server_error",
+  "agent_error.provider_network",
+  "agent_error.provider_content_filter",
+  "agent_error.model_not_found_or_unavailable",
+  "agent_error.context_overflow",
+]);
+
+/** "Provider · model" for the failure target suffix; "" when neither is known. */
+export function failureTargetLabel(target: FailureTarget | null | undefined): string {
+  const parts = [target?.provider, target?.model]
+    .map((part) => part?.trim() ?? "")
+    .filter(Boolean);
+  return parts.join(" · ");
+}
+
+/**
  * Localized label for a `failure_reason`, or `null` when there is nothing to
  * show. Unknown values remain raw so an older installed client degrades
  * truthfully when a newer backend adds a reason.
+ *
+ * Provider-side reasons append the run's provider and model (`target`) when
+ * known, e.g. "Rate limited by provider (Claude · model)".
  */
 export function failureReasonLabel(
   reason: string | null | undefined,
   t: AgentsT,
+  target?: FailureTarget | null,
 ): string | null {
   if (!reason) return null;
-  if (!Object.prototype.hasOwnProperty.call(FAILURE_REASON_I18N_KEYS, reason)) {
-    return reason;
-  }
-  const key = FAILURE_REASON_I18N_KEYS[reason as KnownFailureReason];
-  return t(($) => $.task_failure.reasons[key]);
+  const label = Object.prototype.hasOwnProperty.call(FAILURE_REASON_I18N_KEYS, reason)
+    ? t(($) => $.task_failure.reasons[FAILURE_REASON_I18N_KEYS[reason as KnownFailureReason]])
+    : reason;
+  if (!PROVIDER_FAILURE_REASONS.has(reason)) return label;
+  const detail = failureTargetLabel(target);
+  return detail
+    ? t(($) => $.task_failure.reason_with_target, { reason: label, target: detail })
+    : label;
 }
 
 /**
@@ -172,7 +212,11 @@ export function failureNeedsAction(task: TaskOutcome): boolean {
  * The one label for how a failed or cancelled run ended: its recorded reason,
  * else who cancelled it. Null when only the plain status is known.
  */
-export function runOutcomeLabel(task: TaskOutcome, t: AgentsT): string | null {
-  if (task.status === "failed") return failureReasonLabel(task.failure_reason, t);
+export function runOutcomeLabel(
+  task: TaskOutcome,
+  t: AgentsT,
+  target?: FailureTarget | null,
+): string | null {
+  if (task.status === "failed") return failureReasonLabel(task.failure_reason, t, target);
   return cancelReasonLabel(task, t) ?? cancellationActorLabel(task, t);
 }

@@ -406,6 +406,18 @@ function CompanyUsageReport({
               hint={t(($) => $.code.commits_hint)}
             />
           </VizKpis>
+          {code.refreshed_at && (
+            <p className="viz-note">
+              {t(($) => $.code.refreshed_at)}{" "}
+              {new Date(code.refreshed_at).toLocaleString(locale, {
+                timeZone: timezone,
+                month: "2-digit",
+                day: "2-digit",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </p>
+          )}
         </SectionFrame>
       </section>
 

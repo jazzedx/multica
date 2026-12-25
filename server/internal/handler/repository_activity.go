@@ -244,7 +244,6 @@ func (h *Handler) activityView(ctx context.Context, ws pgtype.UUID, member db.Me
 	if h.DB != nil && member.UserID.Valid {
 		c.Archive = archive
 	}
-	cacheID := c.CacheID(repoID)
 	loadHistory := func(ctx context.Context) (repoactivity.History, error) {
 		hist, err := c.History(ctx, a.since, a.until)
 		if err != nil {
@@ -278,7 +277,7 @@ func (h *Handler) activityView(ctx context.Context, ws pgtype.UUID, member db.Me
 		return hist, nil
 	}
 	if a.openOnly {
-		open, err := h.cachedActivity(ctx, ws, member, cacheID, a, "open", func() (repoactivity.History, error) {
+		open, err := h.cachedRepositoryActivity(ctx, ws, member, repoID, c.CacheScope, a, "open", func() (repoactivity.History, error) {
 			return loadOpen(ctx)
 		})
 		if err != nil {
@@ -290,7 +289,7 @@ func (h *Handler) activityView(ctx context.Context, ws pgtype.UUID, member db.Me
 		// The prior-window comparison reads merge timings only, so it skips the
 		// commit sweep and the provenance query; the merges still carry their
 		// origin, from the landing hash alone.
-		hist, err := h.cachedActivity(ctx, ws, member, cacheID, a, "merges", func() (repoactivity.History, error) {
+		hist, err := h.cachedRepositoryActivity(ctx, ws, member, repoID, c.CacheScope, a, "merges", func() (repoactivity.History, error) {
 			merges, partial, err := c.MergedPulls(ctx, a.since, a.until)
 			hist := repoactivity.History{Merges: merges, Partial: partial}
 			if err != nil {
@@ -320,19 +319,19 @@ func (h *Handler) activityView(ctx context.Context, ws pgtype.UUID, member db.Me
 		reads.Add(2)
 		go func() {
 			defer reads.Done()
-			hist, err = h.cachedActivity(ctx, ws, member, cacheID, a, "history", func() (repoactivity.History, error) {
+			hist, err = h.cachedRepositoryActivity(ctx, ws, member, repoID, c.CacheScope, a, "history", func() (repoactivity.History, error) {
 				return loadHistory(ctx)
 			})
 		}()
 		go func() {
 			defer reads.Done()
-			open, openErr = h.cachedActivity(ctx, ws, member, cacheID, a, "open", func() (repoactivity.History, error) {
+			open, openErr = h.cachedRepositoryActivity(ctx, ws, member, repoID, c.CacheScope, a, "open", func() (repoactivity.History, error) {
 				return loadOpen(ctx)
 			})
 		}()
 		reads.Wait()
 	} else {
-		hist, err = h.cachedActivity(ctx, ws, member, cacheID, a, "history", func() (repoactivity.History, error) {
+		hist, err = h.cachedRepositoryActivity(ctx, ws, member, repoID, c.CacheScope, a, "history", func() (repoactivity.History, error) {
 			return loadHistory(ctx)
 		})
 	}
@@ -543,7 +542,14 @@ func activityOverview(hist repoactivity.History, a activityQuery) map[string]any
 	sort.Slice(buckets, func(i, j int) bool { return buckets[i].Date < buckets[j].Date })
 	commits, more := activityPage(hist.Commits, a)
 	merges, moreM := activityPage(hist.Merges, a)
-	return map[string]any{"summary": summary, "origin": origins, "contributors": sortedContributors(contributors), "authors": sortedContributors(authors), "buckets": buckets, "commits": commits, "merges": merges, "page": a.page, "per_page": a.size, "has_more": more, "has_more_merges": moreM, "partial": hist.Partial}
+	view := map[string]any{"summary": summary, "origin": origins, "contributors": sortedContributors(contributors), "authors": sortedContributors(authors), "buckets": buckets, "commits": commits, "merges": merges, "page": a.page, "per_page": a.size, "has_more": more, "has_more_merges": moreM, "partial": hist.Partial}
+	if !hist.RefreshedAt.IsZero() {
+		view["refreshed_at"] = hist.RefreshedAt.UTC().Format(time.RFC3339)
+	}
+	if !hist.ObservedAt.IsZero() {
+		view["observed_at"] = hist.ObservedAt.UTC().Format(time.RFC3339)
+	}
+	return view
 }
 
 // The daemon persists the branch it delivered. Only a task-specific branch carrying

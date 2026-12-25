@@ -68,7 +68,28 @@ func TestGitlabProjectIDCache(t *testing.T) {
 	if id, ok := cache.get("k", now); !ok || id != 42 {
 		t.Fatalf("cached id = %d %v", id, ok)
 	}
+	if cache.requiresNumeric("k", now) {
+		t.Fatal("numeric-only set before any path failure")
+	}
+	cache.setNumericOnly("k", now)
+	if !cache.requiresNumeric("k", now) {
+		t.Fatal("numeric-only not remembered")
+	}
+	if cache.requiresNumeric("k", now.Add(gitlabProjectIDTTL+time.Second)) {
+		t.Fatal("numeric-only outlived its TTL")
+	}
 	if id, ok := cache.get("k", now.Add(gitlabProjectIDTTL+time.Second)); ok || id != 0 {
 		t.Fatalf("expired id returned %d %v", id, ok)
+	}
+}
+
+func TestActivityRelayProviderRateLimited(t *testing.T) {
+	json := activityAPIResponse(pullrequest.APIResult{Status: 429, Body: []byte(`{"message":"Retry later"}`)})
+	if !activityRelayProviderRateLimited(json) {
+		t.Fatal("code host 429 JSON treated as a busy station")
+	}
+	busy := &http.Response{StatusCode: 429, Header: http.Header{"Content-Type": []string{"application/octet-stream"}}}
+	if activityRelayProviderRateLimited(busy) {
+		t.Fatal("busy station 429 treated as a code host limit")
 	}
 }

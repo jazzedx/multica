@@ -30,6 +30,10 @@ export type KnowledgeEntryStatus = (typeof KNOWLEDGE_ENTRY_STATUSES)[number];
 
 export const OPEN_QUESTION_PREFIX = "OQ";
 
+/** Stage-doc category and title prefix of the research follow-up list (VTX-352). */
+export const FOLLOW_UP_DOC_CATEGORY = "追问清单";
+export const FOLLOW_UP_DOC_TITLE_PREFIX = "追问清单 - ";
+
 export interface KnowledgeFolderRef {
   id: string | null;
   title: string;

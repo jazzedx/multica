@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math/rand/v2"
 	"mime"
 	"net/http"
 	"net/url"
@@ -50,8 +51,9 @@ type gitlabProjectIDCacheEntry struct {
 // in front of the instance may answer an encoded slash with 404. The numeric
 // id reaches the same endpoints without one.
 type gitlabProjectIDCache struct {
-	mu      sync.Mutex
-	entries map[string]gitlabProjectIDCacheEntry
+	mu          sync.Mutex
+	entries     map[string]gitlabProjectIDCacheEntry
+	numericOnly map[string]time.Time
 }
 
 func (c *gitlabProjectIDCache) get(key string, now time.Time) (int, bool) {
@@ -75,6 +77,33 @@ func (c *gitlabProjectIDCache) put(key string, id int, now time.Time) {
 		c.entries = map[string]gitlabProjectIDCacheEntry{}
 	}
 	c.entries[key] = gitlabProjectIDCacheEntry{id: id, expiresAt: now.Add(gitlabProjectIDTTL)}
+}
+
+// requiresNumeric reports whether this connection and credential already
+// proved the path form answers 404. Trying it for every repository in a large
+// workspace would spend a relay round trip per repository on a request that
+// can only fail.
+func (c *gitlabProjectIDCache) requiresNumeric(key string, now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	expires, ok := c.numericOnly[key]
+	if !ok {
+		return false
+	}
+	if !now.Before(expires) {
+		delete(c.numericOnly, key)
+		return false
+	}
+	return true
+}
+
+func (c *gitlabProjectIDCache) setNumericOnly(key string, now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.numericOnly == nil {
+		c.numericOnly = map[string]time.Time{}
+	}
+	c.numericOnly[key] = now.Add(gitlabProjectIDTTL)
 }
 
 // gitlabProjectIDCacheInit guards lazy initialization for Handler literals
@@ -145,9 +174,18 @@ func (h *Handler) activityRelayClient(ctx context.Context, source repositorySour
 	}
 	call := gitRelayCall{user: source.relayMember, readOnly: true, boardToken: source.boardToken != ""}
 	c.ReadProject = func(ctx context.Context, path string) (*http.Response, error) {
+		cache := h.gitlabProjectIDCache()
+		key := gitlabProjectIDCacheKey(*conn, source, auth)
 		// A project id resolved earlier addresses the project without an
 		// encoded slash in the URL.
-		if id, ok := h.gitlabProjectID(*conn, source, auth); ok {
+		if id, ok := cache.get(key, time.Now()); ok {
+			return h.gitlabRelayActivity(ctx, *conn, auth, call, id, path)
+		}
+		if cache.requiresNumeric(key, time.Now()) {
+			id, ok := h.resolveGitlabRelayProjectID(ctx, *conn, source, auth, call)
+			if !ok {
+				return &http.Response{StatusCode: http.StatusNotFound, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"message":"404 Project Not Found"}`))}, nil
+			}
 			return h.gitlabRelayActivity(ctx, *conn, auth, call, id, path)
 		}
 		res, err := h.gitlabRelayActivityPath(ctx, *conn, source, auth, call, path)
@@ -163,6 +201,9 @@ func (h *Handler) activityRelayClient(ctx context.Context, source repositorySour
 		if !ok {
 			return &http.Response{StatusCode: http.StatusNotFound, Header: header, Body: http.NoBody}, nil
 		}
+		// Remember that this connection refuses the encoded path so the other
+		// repositories in the workspace skip the round trip that can only 404.
+		cache.setNumericOnly(key, time.Now())
 		return h.gitlabRelayActivity(ctx, *conn, auth, call, id, path)
 	}
 	return c, nil
@@ -176,7 +217,7 @@ func (h *Handler) gitlabProjectID(conn db.VcsConnection, source repositorySource
 // Stations validate and paginate this operation themselves.
 func (h *Handler) gitlabRelayActivityPath(ctx context.Context, conn db.VcsConnection, source repositorySource, auth relay.Auth, call gitRelayCall, path string) (*http.Response, error) {
 	req := relay.Request{Operation: "repository_activity", Repository: source.Name, ActivityPath: path, Auth: auth}
-	res, err := h.dispatchGitRelay(ctx, conn, req, call)
+	res, err := h.dispatchActivityRelay(ctx, conn, req, call)
 	if err != nil {
 		return nil, activityRelayDispatchError(ctx, err)
 	}
@@ -185,6 +226,69 @@ func (h *Handler) gitlabRelayActivityPath(ctx context.Context, conn db.VcsConnec
 		return nil, err
 	}
 	return res, nil
+}
+
+// Activity reads fan out across every connected repository in a workspace.
+// The relay station runs a small bounded set of calls at once and answers any
+// extra invocation with 429; a workspace with dozens of repositories would
+// otherwise lose most of its reads. This gate keeps the server inside the
+// station's budget per connection, and a busy or throttled answer is retried
+// with a short backoff instead of being handed to the page as a failure.
+const (
+	activityRelayConcurrency = 4
+	activityRelayAttempts    = 4
+	activityRelayBusyBackoff = 200 * time.Millisecond
+)
+
+var activityRelayGates sync.Map // connection id -> chan struct{}
+
+func activityRelayGate(connID string) chan struct{} {
+	if gate, ok := activityRelayGates.Load(connID); ok {
+		return gate.(chan struct{})
+	}
+	created := make(chan struct{}, activityRelayConcurrency)
+	gate, _ := activityRelayGates.LoadOrStore(connID, created)
+	return gate.(chan struct{})
+}
+
+func (h *Handler) dispatchActivityRelay(ctx context.Context, conn db.VcsConnection, request relay.Request, call gitRelayCall) (*http.Response, error) {
+	gate := activityRelayGate(conn.ID.String())
+	for attempt := 0; ; attempt++ {
+		if attempt > 0 {
+			delay := activityRelayBusyBackoff << (attempt - 1)
+			delay += time.Duration(rand.Int64N(int64(delay/2 + 1)))
+			timer := time.NewTimer(delay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return nil, ctx.Err()
+			case <-timer.C:
+			}
+		}
+		select {
+		case gate <- struct{}{}:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		res, err := h.dispatchGitRelay(ctx, conn, request, call)
+		<-gate
+		if err != nil {
+			return nil, err
+		}
+		if res.StatusCode != http.StatusTooManyRequests || attempt+1 >= activityRelayAttempts || activityRelayProviderRateLimited(res) {
+			return res, nil
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
+		res.Body.Close()
+	}
+}
+
+// activityRelayProviderRateLimited tells a code host's own 429 (a JSON
+// response, which retrying would only deepen) from the station refusing a
+// call because its concurrency limit is full (an empty answer).
+func activityRelayProviderRateLimited(res *http.Response) bool {
+	media, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type"))
+	return media == "application/json"
 }
 
 func activityRelayDispatchError(ctx context.Context, err error) error {
@@ -299,7 +403,7 @@ func (h *Handler) gitlabRelayAPI(ctx context.Context, conn db.VcsConnection, aut
 	call.payload = payload
 	call.readOnly = in.Method == http.MethodGet
 	req := relay.Request{Operation: "api", ContentLength: int64(len(payload)), Auth: auth}
-	res, err := h.dispatchGitRelay(ctx, conn, req, call)
+	res, err := h.dispatchActivityRelay(ctx, conn, req, call)
 	if err != nil {
 		return pullrequest.APIResult{}, activityRelayDispatchError(ctx, err)
 	}

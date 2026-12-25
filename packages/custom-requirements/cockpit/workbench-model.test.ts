@@ -136,6 +136,26 @@ describe("workbench URLs and legacy redirects", () => {
     ).toBe("/acme/cockpit/research?project=p1");
   });
 
+  it("passes the requirement view param through and drops invalid values", () => {
+    expect(
+      workbenchUrl("acme", "research", { project: "p1", zone: "requirements", reqView: "Board" }),
+    ).toBe("/acme/cockpit/research?project=p1&zone=requirements&reqView=board");
+    expect(
+      workbenchUrl("acme", "research", {
+        project: "p1",
+        zone: "requirements",
+        req: "REQ-1",
+        reqView: "board",
+      }),
+    ).toBe("/acme/cockpit/research?project=p1&req=REQ-1&zone=requirements&reqView=board");
+    expect(
+      workbenchUrl("acme", "research", { project: "p1", zone: "requirements", reqView: "gallery" }),
+    ).toBe("/acme/cockpit/research?project=p1&zone=requirements");
+    expect(
+      workbenchUrl("acme", "research", { project: "p1", reqView: " ", }),
+    ).toBe("/acme/cockpit/research?project=p1");
+  });
+
   it("maps /cockpit default and view params to the canonical workbench", () => {
     expect(legacyCockpitRedirectTarget("acme", "cockpit")).toBe("/acme/cockpit/research");
     expect(legacyCockpitRedirectTarget("acme", "cockpit", "view=business")).toBe(
@@ -393,5 +413,35 @@ describe("workbench requirement slices and labels", () => {
     expect(workbenchSliceLabel("dev", rows[3]!)).toBe("复盘完成");
     expect(requirementOriginLabel(rows[2]!)).toBe("分析通过");
     expect(requirementOriginLabel(candidate)).toBe("需求池");
+  });
+});
+
+describe("docs workbench deep-link params", () => {
+  it("serialises scenario and reqs and drops invalid values", () => {
+    expect(
+      workbenchUrl("acme", "docs", {
+        project: "p1",
+        scenario: "PRD",
+        reqs: " MULT-101, MULT-102 ",
+      }),
+    ).toBe("/acme/cockpit/docs?project=p1&scenario=prd&reqs=MULT-101%2CMULT-102");
+    expect(
+      workbenchUrl("acme", "docs", {
+        project: "p1",
+        req: "MULT-101",
+        scenario: "prd",
+        reqs: "MULT-101",
+      }),
+    ).toBe("/acme/cockpit/docs?project=p1&req=MULT-101&scenario=prd&reqs=MULT-101");
+    expect(
+      workbenchUrl("acme", "docs", {
+        project: "p1",
+        scenario: "unknown",
+        reqs: "not-a-requirement",
+      }),
+    ).toBe("/acme/cockpit/docs?project=p1");
+    expect(
+      workbenchUrl("acme", "docs", { project: "p1", scenario: null, reqs: "" }),
+    ).toBe("/acme/cockpit/docs?project=p1");
   });
 });
