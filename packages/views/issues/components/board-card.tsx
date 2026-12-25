@@ -230,9 +230,51 @@ export const BoardCardContent = memo(function BoardCardContent({
         {issue.title}
       </p>
 
-      {/* Row 3: one metadata line — assignee · updated. The project moves to
-          the chip row as a pill so the project name is not squeezed by the
-          assignee and the timestamp. */}
+      {/* Row 3: at most one chip line — project pill + at most two labels + N.
+          The status chip renders only for a CUSTOM status — the column header
+          already names the category. (MUL-6243) */}
+      {(showCustomStatus || showProject || showLabels) && (
+        <div
+          data-slot="board-card-labels"
+          className="mt-1.5 flex min-w-0 items-center gap-1.5"
+        >
+          <CustomStatusChip status={issue.status} />
+          {showProject && (
+            <DeferredTooltip
+              openOnFocus
+              content={projectTooltip}
+              trigger={
+                <span
+                  data-slot="board-card-project"
+                  tabIndex={0}
+                  aria-label={projectTooltip ?? project!.title}
+                  className="inline-flex min-w-0 items-center gap-1 rounded-full bg-muted/60 px-1.5 py-0.5 text-micro text-muted-foreground max-w-40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  <ProjectIcon project={project} size="sm" />
+                  <span className="truncate">{project!.title}</span>
+                </span>
+              }
+            />
+          )}
+          {showLabels && labels.slice(0, 2).map((label) => (
+            <LabelChip
+              key={label.id}
+              label={label}
+              tone={labelToneOf(label.name)}
+              className="min-w-0"
+            />
+          ))}
+          {showLabels && labels.length > 2 && (
+            <span className="shrink-0 text-caption text-muted-foreground">
+              +{labels.length - 2}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Row 4: bottom metadata line — assignee · child progress · updated.
+          The project pill sits above in the chip row so the project name is
+          not squeezed by the assignee and the timestamp. */}
       <div
         data-slot="board-card-meta"
         className="mt-1.5 flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground"
@@ -278,48 +320,6 @@ export const BoardCardContent = memo(function BoardCardContent({
           )}
         </span>
       </div>
-
-      {/* Row 4: at most one chip line — project pill + at most two labels + N.
-          The status chip renders only for a CUSTOM status — the column header
-          already names the category. (MUL-6243) */}
-      {(showCustomStatus || showProject || showLabels) && (
-        <div
-          data-slot="board-card-labels"
-          className="mt-1.5 flex min-w-0 items-center gap-1.5"
-        >
-          <CustomStatusChip status={issue.status} />
-          {showProject && (
-            <DeferredTooltip
-              openOnFocus
-              content={projectTooltip}
-              trigger={
-                <span
-                  data-slot="board-card-project"
-                  tabIndex={0}
-                  aria-label={projectTooltip ?? project!.title}
-                  className="inline-flex min-w-0 items-center gap-1 rounded-full bg-muted/60 px-1.5 py-0.5 text-micro text-muted-foreground max-w-40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                >
-                  <ProjectIcon project={project} size="sm" />
-                  <span className="truncate">{project!.title}</span>
-                </span>
-              }
-            />
-          )}
-          {showLabels && labels.slice(0, 2).map((label) => (
-            <LabelChip
-              key={label.id}
-              label={label}
-              tone={labelToneOf(label.name)}
-              className="min-w-0"
-            />
-          ))}
-          {showLabels && labels.length > 2 && (
-            <span className="shrink-0 text-caption text-muted-foreground">
-              +{labels.length - 2}
-            </span>
-          )}
-        </div>
-      )}
     </div>
   );
 });
