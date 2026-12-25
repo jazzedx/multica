@@ -54,6 +54,7 @@ export function InboxList({
   loadMoreError = false,
   onSelect,
   onAction,
+  selection,
   emptyLabel,
   emptyAction,
   scrollRestoration = true,
@@ -66,6 +67,11 @@ export function InboxList({
   loadMoreError?: boolean;
   onSelect: (item: InboxItem) => void;
   onAction: (id: string) => void;
+  /** Batch selection: row keys checked, and the toggle (Shift extends a range). */
+  selection?: {
+    selectedKeys: ReadonlySet<string>;
+    onToggle: (item: InboxItem, range: boolean) => void;
+  };
   emptyLabel?: string;
   emptyAction?: ReactNode;
   /**
@@ -203,6 +209,8 @@ export function InboxList({
       isSelected={(item.issue_id ?? item.id) === selectedKey}
       onClick={() => selectItem(item)}
       onAction={() => onAction(item.id)}
+      selected={selection?.selectedKeys.has(item.issue_id ?? item.id) ?? false}
+      onToggleSelect={selection ? (range) => selection.onToggle(item, range) : undefined}
     />
   );
 

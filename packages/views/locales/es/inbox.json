@@ -303,5 +303,33 @@
     "clear_and_continue": "Limpiar filtros y continuar",
     "undo_item": "Deshacer {{label}}",
     "just_done_archived": "Completado y archivado: {{label}}"
+  },
+  "batch": {
+    "delete_description": "Esto elimina permanentemente las notificaciones seleccionadas en esta vista. Las tareas y ejecuciones relacionadas se conservan.",
+    "delete_title_one": "¿Eliminar {{count}} notificación?",
+    "delete_title_other": "¿Eliminar {{count}} notificaciones?",
+    "mark_read": "Marcar como leído",
+    "mark_unread": "Marcar como no leído",
+    "select_all": "Seleccionar todo",
+    "select_item": "Seleccionar {{title}}",
+    "snooze": "Posponer",
+    "toast_archived_one": "{{count}} notificación archivada",
+    "toast_archived_other": "{{count}} notificaciones archivadas",
+    "toast_deleted_one": "{{count}} notificación eliminada",
+    "toast_deleted_other": "{{count}} notificaciones eliminadas",
+    "toast_failed": "{{failed}} fallidas",
+    "toast_partial": "{{succeeded}} hechas, {{failed}} fallidas",
+    "toast_read_one": "{{count}} notificación marcada como leída",
+    "toast_read_other": "{{count}} notificaciones marcadas como leídas",
+    "toast_snoozed_one": "{{count}} notificación pospuesta",
+    "toast_snoozed_other": "{{count}} notificaciones pospuestas",
+    "toast_unarchived_one": "{{count}} notificación devuelta a la bandeja",
+    "toast_unarchived_other": "{{count}} notificaciones devueltas a la bandeja",
+    "toast_unread_one": "{{count}} notificación marcada como no leída",
+    "toast_unread_other": "{{count}} notificaciones marcadas como no leídas",
+    "toast_unsnoozed_one": "{{count}} notificación recuperada",
+    "toast_unsnoozed_other": "{{count}} notificaciones recuperadas",
+    "unarchive": "Mover de vuelta a la bandeja",
+    "unsnooze": "Recuperar ahora"
   }
 }

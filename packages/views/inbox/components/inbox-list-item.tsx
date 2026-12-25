@@ -22,6 +22,7 @@ import {
 import { useInboxContextMenu } from "./inbox-context-menu";
 import { useStatusLabel } from "../../issues/utils/status-label";
 import { InboxRowMenu } from "./inbox-row-menu";
+import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import { handleRowActivationKey } from "../../common/row-actions-menu";
 import { useT } from "../../i18n";
 import { paths, useWorkspaceSlug } from "@multica/core/paths";
@@ -50,6 +51,8 @@ export function InboxListItem({
   isSelected,
   onClick,
   onAction,
+  selected = false,
+  onToggleSelect,
 }: {
   item: InboxItem;
   view: InboxView;
@@ -58,6 +61,9 @@ export function InboxListItem({
   // Archive in the main list, unarchive in the archived one — the row action is
   // always the reversal of the current view, so the two lists share this row.
   onAction: () => void;
+  /** Batch selection: checked state and the toggle, Shift extending a range. */
+  selected?: boolean;
+  onToggleSelect?: (range: boolean) => void;
 }) {
   const { t } = useT("inbox");
   const reduceMotion = useReducedMotion();
@@ -140,6 +146,23 @@ export function InboxListItem({
           : "hover:bg-accent/50 data-[popup-open]:bg-accent/50"
       }`}
     >
+      {onToggleSelect && (
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={selected}
+          aria-label={t(($) => $.batch.select_item, { title: displayTitle })}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleSelect(e.shiftKey);
+          }}
+          onAuxClick={(e) => e.stopPropagation()}
+          className="-m-1 flex shrink-0 items-center p-1"
+        >
+          <Checkbox aria-hidden checked={selected} tabIndex={-1} className="pointer-events-none" />
+        </button>
+      )}
       <ActorAvatar
         actorType={actorType}
         actorId={item.actor_id ?? item.recipient_id}

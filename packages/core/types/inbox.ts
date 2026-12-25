@@ -143,6 +143,35 @@ export interface SnoozedInboxIssue {
 }
 
 
+/** Explicit-set batch actions over the caller's notifications (VTX-436). */
+export type InboxBatchAction =
+  | "read"
+  | "unread"
+  | "archive"
+  | "unarchive"
+  | "snooze"
+  | "unsnooze"
+  | "delete";
+
+/** What one selected notification changed; `count` is 0 when already in the target state. */
+export interface InboxBatchItemResult {
+  id: string;
+  count: number;
+  issue_id?: string | null;
+}
+
+/** One selected notification the batch could not apply, with a stable error code. */
+export interface InboxBatchFailure {
+  id: string;
+  error: string;
+}
+
+export interface InboxBatchResult {
+  count: number;
+  items: InboxBatchItemResult[];
+  failed: InboxBatchFailure[];
+}
+
 export interface ArchivedInboxPage {
   items: InboxItem[];
   nextCursor: string | null;
