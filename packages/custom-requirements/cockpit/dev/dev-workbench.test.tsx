@@ -735,6 +735,39 @@ describe("DevWorkbench Feature/Story dev issue creation", () => {
     expect(screen.getByText(ISSUE_COPY.fieldWorkflowHint)).toBeTruthy();
   });
 
+  it("uses a two-column container-query layout and a narrow-container queue drawer", async () => {
+    mocks.childrenByParent = new Map([["issue-104", [issueFixture()]]]);
+    renderIssues({ selected: featureRequirement() });
+
+    const panel = document.querySelector("[data-issue-panel]") as HTMLElement;
+    expect(panel.className).toContain("@container/wb");
+    const grid = panel.querySelector(".grid") as HTMLElement;
+    expect(grid.className).toContain("@min-[812px]/wb:grid-cols-[240px_minmax(0,1fr)]");
+    expect(grid.className).not.toContain("xl:grid-cols-[320px_minmax(0,1fr)]");
+    expect(grid.className).not.toContain("xl:grid-cols-[320px_minmax(0,1fr)_340px]");
+    expect(panel.querySelector('[role="tablist"]')).toBeNull();
+    expect(panel.querySelector('aside[aria-label="已关联研发 Issue 与流水线"]')).toBeNull();
+
+    const queue = panel.querySelector("section[aria-label]") as HTMLElement;
+    expect(queue.className).toContain("@min-[812px]/wb:flex");
+    expect(queue.className).toContain("hidden");
+
+    await waitFor(() =>
+      expect(document.querySelector('[data-linked-issue="MULT-301"]')).not.toBeNull(),
+    );
+    expect(document.querySelectorAll('[data-linked-issue="MULT-301"]')).toHaveLength(1);
+
+    fireEvent.click(document.querySelector("[data-queue-toggle]") as HTMLElement);
+    const dialog = await screen.findByRole("dialog", { name: ISSUE_COPY.queueSheetTitle });
+    expect(within(dialog).getByText(ISSUE_COPY.queueTitle)).toBeTruthy();
+    expect(dialog.querySelector('[data-issue-state-filter]')).not.toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: ISSUE_COPY.queueSheetTitle })).toBeNull(),
+    );
+    expect(document.querySelector('[data-linked-issue="MULT-301"]')).not.toBeNull();
+  });
+
   it("keeps the form open with an alert and does not notify when creation fails", async () => {
     mocks.createIssue.mockRejectedValue(new Error("boom"));
     const onChanged = vi.fn();

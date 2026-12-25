@@ -239,6 +239,8 @@ export const DEV_COPY = {
     createAnother: "再创建一个研发 Issue",
     cancelCreate: "取消",
     linkedTitle: "已关联研发 Issue 与流水线",
+    queueToggle: (count: number) => `队列 (${count})`,
+    queueSheetTitle: "Feature / Story 队列",
     stageTrackLabel: (id: string) => `${id} 流水线阶段`,
     projectFallback: "未归属项目",
     workflowFallback: "未绑定工作流",
