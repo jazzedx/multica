@@ -415,3 +415,33 @@ describe("workbench requirement slices and labels", () => {
     expect(requirementOriginLabel(candidate)).toBe("需求池");
   });
 });
+
+describe("docs workbench deep-link params", () => {
+  it("serialises scenario and reqs and drops invalid values", () => {
+    expect(
+      workbenchUrl("acme", "docs", {
+        project: "p1",
+        scenario: "PRD",
+        reqs: " MULT-101, MULT-102 ",
+      }),
+    ).toBe("/acme/cockpit/docs?project=p1&scenario=prd&reqs=MULT-101%2CMULT-102");
+    expect(
+      workbenchUrl("acme", "docs", {
+        project: "p1",
+        req: "MULT-101",
+        scenario: "prd",
+        reqs: "MULT-101",
+      }),
+    ).toBe("/acme/cockpit/docs?project=p1&req=MULT-101&scenario=prd&reqs=MULT-101");
+    expect(
+      workbenchUrl("acme", "docs", {
+        project: "p1",
+        scenario: "unknown",
+        reqs: "not-a-requirement",
+      }),
+    ).toBe("/acme/cockpit/docs?project=p1");
+    expect(
+      workbenchUrl("acme", "docs", { project: "p1", scenario: null, reqs: "" }),
+    ).toBe("/acme/cockpit/docs?project=p1");
+  });
+});

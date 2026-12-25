@@ -30,6 +30,8 @@ import { RequirementDetail } from "./requirement-detail";
 import { ResearchWorkbench } from "./research/research-workbench";
 import { useRequirementContext } from "./use-requirement-context";
 import {
+  DOCS_SCENARIO_URL_PARAMS,
+  REQUIREMENT_ID_LIST_RE,
   WORKBENCH_IDS,
   isRetroRequirement,
   projectRequirements,
@@ -68,6 +70,12 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
   const searchParams = navigation?.searchParams ?? new URLSearchParams();
   const projectParam = searchParams.get("project")?.trim() || null;
   const reqParam = searchParams.get("req")?.trim() || null;
+  const scenarioRaw = searchParams.get("scenario")?.trim().toLowerCase() ?? "";
+  const docsScenarioParam = (DOCS_SCENARIO_URL_PARAMS as readonly string[]).includes(scenarioRaw)
+    ? (scenarioRaw as (typeof DOCS_SCENARIO_URL_PARAMS)[number])
+    : null;
+  const reqsRaw = searchParams.get("reqs")?.replace(/\s+/g, "").toUpperCase() ?? "";
+  const docsRequirementIds = REQUIREMENT_ID_LIST_RE.test(reqsRaw) ? reqsRaw.split(",") : [];
   const devIssuesOpen =
     workbench === "dev" && (searchParams.get("zone")?.trim() || null) === "issues";
 
@@ -365,6 +373,8 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
                 project={projectState.project}
                 requirements={sliceRows}
                 projectRequirements={projectRows}
+                initialScenario={docsScenarioParam}
+                deliverableRequirementIds={docsRequirementIds}
                 contracts={omac.state.contracts}
                 selected={selected}
                 prd={prd}
@@ -384,6 +394,7 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
                 slug={slug}
                 project={projectState.project}
                 candidates={sliceRows}
+                projectRequirements={projectRows}
                 selected={selected}
                 contracts={omac.state.contracts}
                 prd={prd}

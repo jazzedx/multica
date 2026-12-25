@@ -6,6 +6,10 @@ import type {
   ResearchStageDoc,
 } from "./model";
 import { isOpenQuestion, materialDisplayName, nextKnowledgeId, openQuestions, splitIdField } from "./model";
+import type { IssueProperty } from "@multica/core/types";
+import type { WorkbenchRequirement } from "../workbench-model";
+import { buildOutlineCoverage, type OutlineCoverage } from "./gap-model";
+import { hasRequirementProperties, requirementStateOf } from "./requirement-model";
 
 /**
  * MULT-108 pure model for the research workbench's 调研成稿 / 会议纪要 generation.
@@ -1056,4 +1060,79 @@ export function researchDeliverableDocs(catalog: ProjectKnowledgeBase | null): R
   return catalog.stageDocs
     .filter((doc) => isDeliverableDocCategory(doc.category))
     .sort((left, right) => (right.revision ?? 0) - (left.revision ?? 0));
+}
+
+
+/** Stage-doc category of requirement-spec (PRD) documents owned by the docs workbench. */
+export const REQUIREMENT_SPEC_CATEGORY = "PRD";
+
+/** Requirement-spec (PRD) stage docs of the project, newest revision first. */
+export function requirementSpecDocs(catalog: ProjectKnowledgeBase | null): ResearchStageDoc[] {
+  if (!catalog) return [];
+  return catalog.stageDocs
+    .filter((doc) => doc.category.trim() === REQUIREMENT_SPEC_CATEGORY)
+    .sort((left, right) => (right.revision ?? 0) - (left.revision ?? 0));
+}
+
+export interface RequirementSpecKnowledgeStats {
+  total: number;
+  confirmed: number;
+  byCategory: readonly { key: string; title: string; count: number }[];
+}
+
+export interface RequirementSpecSummary {
+  total: number;
+  /** Requirements in 已确认 / 已排期; empty when the state property is not ready. */
+  confirmed: readonly WorkbenchRequirement[];
+  pendingCount: number;
+  propertiesReady: boolean;
+  coverage: OutlineCoverage;
+  knowledge: RequirementSpecKnowledgeStats;
+  docs: readonly ResearchStageDoc[];
+}
+
+/**
+ * Delivery-zone summary: confirmed requirements (需求状态 ∈ {已确认, 已排期}),
+ * pending count, outline coverage, knowledge stats and PRD docs.
+ */
+export function buildRequirementSpecSummary(input: {
+  requirements: readonly WorkbenchRequirement[];
+  definitions: readonly IssueProperty[];
+  catalog: ProjectKnowledgeBase | null;
+}): RequirementSpecSummary {
+  const propertiesReady = hasRequirementProperties(input.definitions);
+  const states = input.requirements.map((requirement) => ({
+    requirement,
+    state: requirementStateOf(requirement, input.definitions),
+  }));
+  const confirmed = propertiesReady
+    ? states
+        .filter(({ state }) => state === "已确认" || state === "已排期")
+        .map(({ requirement }) => requirement)
+        .sort((left, right) => (right.updatedAt ?? "").localeCompare(left.updatedAt ?? ""))
+    : [];
+  const pendingCount = propertiesReady
+    ? states.filter(({ state }) => state === "待确认").length
+    : 0;
+
+  const catalogCategories = input.catalog?.knowledge ?? [];
+  let total = 0;
+  let confirmedEntries = 0;
+  const byCategory: { key: string; title: string; count: number }[] = [];
+  for (const category of catalogCategories) {
+    const live = category.entries.filter((entry) => entry.status !== "已废弃");
+    total += live.length;
+    confirmedEntries += live.filter((entry) => entry.status === "已确认").length;
+    byCategory.push({ key: category.key, title: category.title, count: live.length });
+  }
+
+  return {
+    total: input.requirements.length,
+    confirmed,
+    pendingCount,
+    propertiesReady,
+    coverage: buildOutlineCoverage(input.catalog),
+    knowledge: { total, confirmed: confirmedEntries, byCategory },
+    docs: requirementSpecDocs(input.catalog),
+  };
 }

@@ -22,6 +22,8 @@ export {
   ENTRY_BODY_COLLAPSE_THRESHOLD,
   GAP_QUESTION_PRIORITIES,
   GAP_QUESTION_TYPES,
+  FOLLOW_UP_DOC_CATEGORY,
+  FOLLOW_UP_DOC_TITLE_PREFIX,
   KNOWLEDGE_ENTRY_STATUSES,
   MATERIAL_STATUSES,
   MATERIAL_TYPES,
@@ -172,4 +174,45 @@ export {
   type DeliverableWritebackTarget,
 } from "./deliverable-model";
 export { ResearchDeliverablePanel, type ResearchDeliverablePanelProps } from "./research-deliverable";
+export { GapPanel, latestFollowUpDoc, type GapPanelProps } from "./gap-panel";
+export {
+  RequirementSpecPanel,
+  type RequirementSpecPanelProps,
+} from "./research-deliverable-spec";
+export {
+  GAP_KIND_LABELS,
+  OUTLINE_GROUP_IDS,
+  OUTLINE_GROUP_TITLES,
+  STANDARD_OUTLINE,
+  buildFollowUpDocContent,
+  buildFollowUpExport,
+  buildFollowUpItems,
+  buildOutlineCoverage,
+  deriveGaps,
+  followUpDocTitle,
+  markFollowUpAnswered,
+  matchFollowUpMaterials,
+  parseFollowUpDoc,
+  type DerivedGaps,
+  type FollowUpClosureRecord,
+  type FollowUpDocMeta,
+  type FollowUpItem,
+  type FollowUpKind,
+  type FollowUpMatch,
+  type FollowUpStatus,
+  type GapItem,
+  type GapKind,
+  type OutlineCoverage,
+  type OutlineGroupCoverage,
+  type OutlineGroupId,
+  type OutlineItem,
+  type OutlineItemCoverage,
+} from "./gap-model";
+export {
+  REQUIREMENT_SPEC_CATEGORY,
+  buildRequirementSpecSummary,
+  requirementSpecDocs,
+  type RequirementSpecKnowledgeStats,
+  type RequirementSpecSummary,
+} from "./deliverable-model";
 export { knowledgeBaseKeys, useKnowledgeBaseChanges, useProjectKnowledgeBase } from "./use-knowledge-base";

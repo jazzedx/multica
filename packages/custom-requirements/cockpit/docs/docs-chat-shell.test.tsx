@@ -153,6 +153,8 @@ function renderShell(
     requirementIssueId?: string | null;
     artifactContent?: ReactNode;
     renderScenarioArtifact?: Parameters<typeof DocsChatShell>[0]["renderScenarioArtifact"];
+    initialScenario?: Parameters<typeof DocsChatShell>[0]["initialScenario"];
+    deliverableRequirementIds?: readonly string[];
   } = {},
 ) {
   return render(
@@ -167,6 +169,8 @@ function renderShell(
       progressRows={[]}
       workshopRows={[]}
       materials={[]}
+      initialScenario={props.initialScenario}
+      deliverableRequirementIds={props.deliverableRequirementIds}
       artifactContent={props.artifactContent}
       renderScenarioArtifact={props.renderScenarioArtifact}
       onSelectRequirement={vi.fn()}
@@ -884,5 +888,48 @@ describe("VTX-392 docs workbench presentation gaps", () => {
       view.unmount();
       window.localStorage.clear();
     }
+  });
+});
+
+
+describe("VTX-352 research delivery handoff", () => {
+  it("preselects the scenario from the URL over the stored scenario", async () => {
+    window.localStorage.setItem(docsScenarioStorageKey("ws-1", "p1", ""), "meeting");
+    const { container } = renderShell(PROJECT, { initialScenario: "prd" });
+    await waitFor(() => expect(scenarioLabel(container)).toBe("写需求文档"));
+    expect(readStoredDocsScenario(docsScenarioStorageKey("ws-1", "p1", ""))).toBe("prd");
+  });
+
+  it("shows the confirmed requirement context bar and carries it on the first send only", async () => {
+    const { container } = renderShell(PROJECT, {
+      initialScenario: "prd",
+      deliverableRequirementIds: ["MULT-101", "MULT-102"],
+    });
+    const contextBar = await waitFor(() => {
+      const node = container.querySelector("[data-deliverable-context]") as HTMLElement | null;
+      if (!node) throw new Error("context bar missing");
+      return node;
+    });
+    expect(contextBar.textContent).toContain("来自调研交付：已确认需求 2 条");
+    expect(contextBar.textContent).toContain("MULT-101、MULT-102");
+
+    const firstBody = await send(container);
+    expect(String(firstBody.message)).toContain("参考已确认需求：MULT-101、MULT-102。");
+
+    const secondBody = await send(container);
+    expect(String(secondBody.message)).not.toContain("参考已确认需求");
+  });
+
+  it("lets the reviewer dismiss the context bar before sending", async () => {
+    const { container } = renderShell(PROJECT, {
+      deliverableRequirementIds: ["MULT-101"],
+    });
+    await waitFor(() =>
+      expect(container.querySelector("[data-deliverable-context]")).toBeTruthy(),
+    );
+    fireEvent.click(container.querySelector("[data-deliverable-context-dismiss]") as HTMLElement);
+    expect(container.querySelector("[data-deliverable-context]")).toBeNull();
+    const body = await send(container);
+    expect(String(body.message)).not.toContain("参考已确认需求");
   });
 });
