@@ -136,6 +136,26 @@ describe("workbench URLs and legacy redirects", () => {
     ).toBe("/acme/cockpit/research?project=p1");
   });
 
+  it("passes the requirement view param through and drops invalid values", () => {
+    expect(
+      workbenchUrl("acme", "research", { project: "p1", zone: "requirements", reqView: "Board" }),
+    ).toBe("/acme/cockpit/research?project=p1&zone=requirements&reqView=board");
+    expect(
+      workbenchUrl("acme", "research", {
+        project: "p1",
+        zone: "requirements",
+        req: "REQ-1",
+        reqView: "board",
+      }),
+    ).toBe("/acme/cockpit/research?project=p1&req=REQ-1&zone=requirements&reqView=board");
+    expect(
+      workbenchUrl("acme", "research", { project: "p1", zone: "requirements", reqView: "gallery" }),
+    ).toBe("/acme/cockpit/research?project=p1&zone=requirements");
+    expect(
+      workbenchUrl("acme", "research", { project: "p1", reqView: " ", }),
+    ).toBe("/acme/cockpit/research?project=p1");
+  });
+
   it("maps /cockpit default and view params to the canonical workbench", () => {
     expect(legacyCockpitRedirectTarget("acme", "cockpit")).toBe("/acme/cockpit/research");
     expect(legacyCockpitRedirectTarget("acme", "cockpit", "view=business")).toBe(

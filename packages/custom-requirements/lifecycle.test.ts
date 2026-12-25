@@ -224,6 +224,11 @@ describe("source trace and requirement properties", () => {
     expect(parseSourceTrace("没有小节").present).toBe(false);
   });
 
+  it("keeps paragraph anchors (MAT-NNN#p-NN) in the 素材 list verbatim", () => {
+    const parsed = parseSourceTrace("## 来源追溯\n\n- 素材：MAT-001#p-03、MAT-002");
+    expect(parsed.materials).toEqual(["MAT-001#p-03", "MAT-002"]);
+  });
+
   it("normalizes engineer direct input to 内部 with default 轻量 and 研发", () => {
     const input = normalizeDirectInput({ title: "修复导出", description: "用户反馈导出失败", operatorName: "alice" });
     expect(input.requirementType).toBe("轻量");

@@ -13,6 +13,8 @@ import {
   appendRecord,
   canTransition,
   confirmerOf,
+  confirmerOptionId,
+  requirementStateOptionId,
   filterRequirements,
   formatRecordTime,
   groupByState,
@@ -239,6 +241,13 @@ describe("requirement properties", () => {
     ).toBe("候选");
     expect(hasRequirementProperties(definitions)).toBe(true);
     expect(hasRequirementProperties([definitions[0]!])).toBe(false);
+  });
+
+  it("resolves the option id to write from the workspace definitions, else the fixed seed id", () => {
+    expect(requirementStateOptionId(definitions, "已排期")).toBe(REQUIREMENT_STATE_OPTION_IDS.已排期);
+    expect(confirmerOptionId(definitions, "内部")).toBe(CONFIRMER_OPTION_IDS.内部);
+    expect(requirementStateOptionId([], "待确认")).toBe(REQUIREMENT_STATE_OPTION_IDS.待确认);
+    expect(confirmerOptionId([], "客户")).toBe(CONFIRMER_OPTION_IDS.客户);
   });
 
   it("tolerates a workspace-rebuilt property whose option ids differ", () => {

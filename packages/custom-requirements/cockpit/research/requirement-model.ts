@@ -7,20 +7,24 @@
 import type { IssueProperty, IssuePropertyValues } from "@multica/core/types";
 import {
   CONFIRMER_PROPERTY_NAME,
+  CONFIRMER_ROLES,
   REQUIREMENT_STATE_PROPERTY_NAME,
+  REQUIREMENT_STATES,
   parseSourceTrace,
+  type ConfirmerRole,
+  type RequirementState,
 } from "../../model";
 import type { RequirementPriority } from "../../delivery-control/model";
 import type { RequirementSourceTrace } from "../../model";
 import { parseEvidenceRef, type EvidenceRef } from "./evidence-references";
 
-export { CONFIRMER_PROPERTY_NAME, REQUIREMENT_STATE_PROPERTY_NAME };
-
-export const REQUIREMENT_STATES = ["候选", "待确认", "已确认", "已排期", "已实现", "已拒绝"] as const;
-export type RequirementState = (typeof REQUIREMENT_STATES)[number];
-
-export const CONFIRMER_ROLES = ["客户", "内部"] as const;
-export type ConfirmerRole = (typeof CONFIRMER_ROLES)[number];
+export {
+  CONFIRMER_PROPERTY_NAME,
+  CONFIRMER_ROLES,
+  REQUIREMENT_STATE_PROPERTY_NAME,
+  REQUIREMENT_STATES,
+};
+export type { ConfirmerRole, RequirementState };
 
 /** Fixed option ids shared with the server seed (`requirementmgmt/seed.go`). */
 export const REQUIREMENT_STATE_OPTION_IDS: Readonly<Record<RequirementState, string>> = {
@@ -248,7 +252,7 @@ export function appendRecord(
   const text = normalizeText(description);
   const lines = text.split("\n");
   const start = lines.findIndex((row) => row.trim() === heading);
-  let existing: string[] = [];
+  const existing: string[] = [];
   if (start >= 0) {
     for (let index = start + 1; index < lines.length; index += 1) {
       const trimmed = lines[index]!.trim();
@@ -312,6 +316,26 @@ export function confirmerOf(
   return name && (CONFIRMER_ROLES as readonly string[]).includes(name)
     ? (name as ConfirmerRole)
     : null;
+}
+
+/** Option id to write for a state: the workspace's own option when renamed/rebuilt, else the fixed seed id. */
+export function requirementStateOptionId(
+  definitions: readonly IssueProperty[],
+  state: RequirementState,
+): string {
+  const definition = propertyDefinition(definitions, REQUIREMENT_STATE_PROPERTY_NAME);
+  const option = definition?.config?.options?.find((candidate) => candidate.name === state);
+  return option?.id ?? REQUIREMENT_STATE_OPTION_IDS[state];
+}
+
+/** Option id to write for a confirmer role, resolved like the state option. */
+export function confirmerOptionId(
+  definitions: readonly IssueProperty[],
+  role: ConfirmerRole,
+): string {
+  const definition = propertyDefinition(definitions, CONFIRMER_PROPERTY_NAME);
+  const option = definition?.config?.options?.find((candidate) => candidate.name === role);
+  return option?.id ?? CONFIRMER_OPTION_IDS[role];
 }
 
 /** Whether the workspace has both requirement-layer property definitions seeded. */

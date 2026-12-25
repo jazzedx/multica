@@ -25,6 +25,14 @@ export const REQUIREMENT_LEVEL_PROPERTY_NAME = "需求层级";
 /** VTX-351: requirement-layer state and confirmer, seeded on the requirement pool. */
 export const REQUIREMENT_STATE_PROPERTY_NAME = "需求状态";
 export const CONFIRMER_PROPERTY_NAME = "确认人";
+
+/** VTX-351: the requirement-layer state machine (independent of the workflow status). */
+export const REQUIREMENT_STATES = ["候选", "待确认", "已确认", "已排期", "已实现", "已拒绝"] as const;
+export type RequirementState = (typeof REQUIREMENT_STATES)[number];
+export const CONFIRMER_ROLES = ["客户", "内部"] as const;
+export type ConfirmerRole = (typeof CONFIRMER_ROLES)[number];
+/** A requirement without a stored state is a candidate. */
+export const DEFAULT_REQUIREMENT_STATE: RequirementState = "候选";
 export const REQUIREMENT_TYPE_OPTION_NAME = "需求";
 /** A requirement waits in the backlog until it is planned. */
 export const POOL_STATUS = "backlog";
@@ -343,6 +351,10 @@ export interface RequirementPropertyIds {
   startPhaseOptionIds?: Partial<Record<RequirementStartPhase, string>>;
   levelPropertyId?: string;
   levelOptionIds?: Partial<Record<RequirementLevel, string>>;
+  requirementStatePropertyId?: string;
+  requirementStateOptionIds?: Partial<Record<RequirementState, string>>;
+  confirmerPropertyId?: string;
+  confirmerOptionIds?: Partial<Record<ConfirmerRole, string>>;
 }
 
 function optionIdOf(definition: IssueProperty | undefined, optionName: string): string | undefined {
@@ -385,6 +397,8 @@ export function resolveRequirementProperties(
   const requirementType = definitions.find((d) => d.name === REQUIREMENT_TYPE_PROPERTY_NAME);
   const startPhase = definitions.find((d) => d.name === START_PHASE_PROPERTY_NAME);
   const level = definitions.find((d) => d.name === REQUIREMENT_LEVEL_PROPERTY_NAME);
+  const requirementState = definitions.find((d) => d.name === REQUIREMENT_STATE_PROPERTY_NAME);
+  const confirmer = definitions.find((d) => d.name === CONFIRMER_PROPERTY_NAME);
   return {
     typePropertyId: type?.id,
     typeOptionId: optionIdOf(type, REQUIREMENT_TYPE_OPTION_NAME),
@@ -397,6 +411,10 @@ export function resolveRequirementProperties(
     startPhaseOptionIds: optionIdsOf(startPhase, REQUIREMENT_START_PHASES),
     levelPropertyId: level?.id,
     levelOptionIds: levelOptionIdsOf(level),
+    requirementStatePropertyId: requirementState?.id,
+    requirementStateOptionIds: optionIdsOf(requirementState, REQUIREMENT_STATES),
+    confirmerPropertyId: confirmer?.id,
+    confirmerOptionIds: optionIdsOf(confirmer, CONFIRMER_ROLES),
   };
 }
 
@@ -404,6 +422,10 @@ export interface RequirementPropertyValueOptions {
   requirementType?: RequirementType;
   startPhase?: RequirementStartPhase;
   level?: RequirementLevel;
+  /** Requirement-layer state; defaults to 候选 when the workspace seeded it. */
+  requirementState?: RequirementState;
+  /** Confirmer role; omitted unless chosen. */
+  confirmer?: ConfirmerRole;
 }
 
 /**
@@ -435,6 +457,17 @@ export function requirementPropertyValues(
   const levelOption = options.level ? ids.levelOptionIds?.[options.level] : undefined;
   if (ids.levelPropertyId && levelOption) {
     values[ids.levelPropertyId] = levelOption;
+  }
+  const requirementState = options.requirementState ?? DEFAULT_REQUIREMENT_STATE;
+  const stateOption = ids.requirementStateOptionIds?.[requirementState];
+  if (ids.requirementStatePropertyId && stateOption) {
+    values[ids.requirementStatePropertyId] = stateOption;
+  }
+  const confirmerOption = options.confirmer
+    ? ids.confirmerOptionIds?.[options.confirmer]
+    : undefined;
+  if (ids.confirmerPropertyId && confirmerOption) {
+    values[ids.confirmerPropertyId] = confirmerOption;
   }
   return values;
 }
