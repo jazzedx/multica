@@ -163,7 +163,7 @@ run_apply() {
 
   echo "sync-vertex: merging $count commit(s) into $branch_now (conflicts -> vertex) ..."
   git merge --no-edit -X theirs \
-    -m "merge: 以 vertex-dev $sha 内容更新本仓库" \
+    -m "PHP-11 chore: 以 vertex-dev $sha 内容更新本仓库" \
     "$incoming"
   echo "sync-vertex: merged; $(git log -1 --oneline)"
 
