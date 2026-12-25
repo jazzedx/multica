@@ -217,17 +217,29 @@ function renderCard(issue: Issue, withProject = true, childProgress?: { done: nu
 }
 
 describe("BoardCardContent condensed layout", () => {
-  it("lays the card out as identifier → title → one metadata line → chip line", () => {
+  it("lays the card out as identifier → title → chip line → bottom metadata line", () => {
     const { container } = renderCard(makeIssue());
 
     const card = container.querySelector('[data-mc="board-card"]')!;
-    expect(card.querySelector('[data-slot="board-card-identifier"]')?.textContent).toBe("MUL-6082");
-    expect(card.querySelector('[data-slot="board-card-title"]')?.textContent).toBe(
-      "Fix Board assignee interaction",
-    );
-    expect(card.querySelector('[data-slot="board-card-title"]')?.className).toContain("line-clamp-2");
+    const identifier = card.querySelector('[data-slot="board-card-identifier"]')!;
+    const title = card.querySelector('[data-slot="board-card-title"]')!;
+    const labels = card.querySelector('[data-slot="board-card-labels"]')!;
+    const meta = card.querySelector('[data-slot="board-card-meta"]')!;
+    expect(identifier.textContent).toBe("MUL-6082");
+    expect(title.textContent).toBe("Fix Board assignee interaction");
+    expect(title.className).toContain("line-clamp-2");
     expect(card.querySelectorAll('[data-slot="board-card-meta"]')).toHaveLength(1);
-    expect(card.querySelector('[data-slot="board-card-labels"] [data-slot="board-card-project"]')).not.toBeNull();
+    expect(labels.querySelector('[data-slot="board-card-project"]')).not.toBeNull();
+
+    // Document order: identifier → title → chip row (project pill) → metadata row.
+    const precedes = (a: Element, b: Element) =>
+      !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(precedes(identifier, title)).toBe(true);
+    expect(precedes(title, labels)).toBe(true);
+    expect(precedes(labels, meta)).toBe(true);
+    // The assignee, child progress and updated time stay on the bottom row.
+    expect(meta.textContent).toContain("Assigned member");
+    expect(meta.querySelector('[data-slot="board-card-updated"]')).not.toBeNull();
   });
 
   it("keeps assignee and updated time in the metadata line and moves the project to a pill", () => {
