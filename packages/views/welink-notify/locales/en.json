@@ -31,7 +31,7 @@
   "binding": {
     "bound": "Bound",
     "unbound": "Not bound",
-    "needs_follow": "Delivery failed before"
+    "needs_follow": "Not followed / delivery failed"
   },
   "unbound_warning": "Not bound to WeLink yet: {{names}}",
   "save": "Save",
@@ -39,5 +39,19 @@
   "saved": "Saved",
   "save_failed": "Could not save the policies",
   "deliveries_title": "Delivery log",
-  "deliveries_empty": "No deliveries yet"
+  "deliveries_empty": "No deliveries yet",
+  "connected_badge": "Connected",
+  "mock_sender_notice": "Mock upstream: the delivery records below are simulated and are never sent to the real WeLink.",
+  "real_sender_notice": "Real upstream: delivery records come from the WeLink notification center.",
+  "delivery_status": {
+    "sent": "Delivered",
+    "retrying": "Backoff retry",
+    "failed": "Failed",
+    "expired": "Expired"
+  },
+  "delivery_attempts": "Attempt {{count}}",
+  "delivery_next_attempt": "Next attempt: {{time}}",
+  "delivery_code": "Code {{code}}",
+  "delivery_expired_hint": "TTL expired; not resent",
+  "needs_follow_warning": "These recipients have not followed the WeLink app (last delivery failed): {{names}}"
 }

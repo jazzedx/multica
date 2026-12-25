@@ -698,6 +698,8 @@ func (h *Handler) collectServerSample(ctx context.Context, s savedServer) (serve
 		}
 		return result, pgx.ErrNoRows
 	}
+	// VTX-409 A-2: ops alert hook — a stored sample may produce WeLink alerts.
+	h.welinkNotifyOpsSample(ctx, s, result)
 	return result, nil
 }
 

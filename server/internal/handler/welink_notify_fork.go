@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -64,10 +65,13 @@ type WelinkNotifyWorkspaceRef struct {
 	Slug string `json:"slug"`
 }
 
-// WelinkNotifyInstallation is the instance-wide WeLink app state. A-1 only
-// ever reports not_connected: no credentials are stored yet.
+// WelinkNotifyInstallation is the instance-wide WeLink app state. Status comes
+// from welink_installation (A-1 never sets active; VTX-410 B does after real
+// credentials and a connection test pass). Sender is the explicit upstream
+// gate in effect: "mock" (the inert A-2 default), "real" or "disabled".
 type WelinkNotifyInstallation struct {
 	Status string `json:"status"`
+	Sender string `json:"sender"`
 }
 
 // WelinkNotifyPolicy is one event's policy in a workspace.
@@ -87,15 +91,22 @@ type WelinkNotifyMember struct {
 	BindingStatus string `json:"binding_status"`
 }
 
-// WelinkNotifyDelivery is one row of the delivery log. A-1 has no sender, so
-// the list is always empty.
+// WelinkNotifyDelivery is one row of the per-recipient delivery log: a
+// delivery, a scheduled backoff, an expiry or a permanent failure. A-2 fills
+// it from welink_delivery_log (mock upstream deliveries are real rows).
 type WelinkNotifyDelivery struct {
-	ID          string  `json:"id"`
-	Event       string  `json:"event"`
-	RecipientID string  `json:"recipient_id"`
-	Status      string  `json:"status"`
-	Message     *string `json:"message"`
-	DeliveredAt *string `json:"delivered_at"`
+	ID            string  `json:"id"`
+	QueueID       string  `json:"queue_id"`
+	Event         string  `json:"event"`
+	RecipientID   string  `json:"recipient_id"`
+	RecipientName string  `json:"recipient_name"`
+	Status        string  `json:"status"`
+	Code          string  `json:"code"`
+	Message       *string `json:"message"`
+	Attempts      int     `json:"attempts"`
+	NextAttemptAt *string `json:"next_attempt_at"`
+	DeliveredAt   *string `json:"delivered_at"`
+	CreatedAt     string  `json:"created_at"`
 }
 
 // WelinkNotifyConfigResponse is GET /api/welink/notify/config.
@@ -245,6 +256,7 @@ func (h *Handler) GetWelinkNotifyConfig(w http.ResponseWriter, r *http.Request) 
 	} else if status != "" {
 		resp.Installation.Status = status
 	}
+	resp.Installation.Sender = h.welinkSenderMode()
 
 	if access.CanWrite {
 		workspaces, err := h.listWelinkNotifyWorkspaces(ctx)
@@ -286,7 +298,58 @@ func (h *Handler) GetWelinkNotifyConfig(w http.ResponseWriter, r *http.Request) 
 	}
 	resp.Members = members
 
+	deliveries, err := h.welinkNotifyDeliveries(ctx, workspaceID)
+	if err != nil {
+		if writeQueryCancellation(w, r, err) {
+			return
+		}
+		slog.Warn("welink notify delivery log unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load weLink delivery log")
+		return
+	}
+	resp.Deliveries = deliveries
+
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// welinkNotifyDeliveries reads the newest per-recipient delivery rows for a
+// workspace. Retrying rows carry the next attempt time so the page can show
+// the backoff truthfully; expired and failed rows are shown as such.
+func (h *Handler) welinkNotifyDeliveries(ctx context.Context, workspaceID string) ([]WelinkNotifyDelivery, error) {
+	rows, err := h.DB.Query(ctx, `
+		SELECT l.id::text, l.queue_id::text, l.event, l.recipient_id, COALESCE(u.name, ''),
+		       l.status, COALESCE(l.code, ''), l.err_msg, l.attempts,
+		       l.next_attempt_at, l.delivered_at, l.created_at
+		FROM welink_delivery_log l
+		LEFT JOIN "user" u ON u.id::text = l.recipient_id
+		WHERE l.workspace_id = $1
+		ORDER BY l.created_at DESC, l.id DESC
+		LIMIT 50`, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	deliveries := []WelinkNotifyDelivery{}
+	for rows.Next() {
+		var item WelinkNotifyDelivery
+		var nextAt, deliveredAt *time.Time
+		var createdAt time.Time
+		if err := rows.Scan(&item.ID, &item.QueueID, &item.Event, &item.RecipientID, &item.RecipientName,
+			&item.Status, &item.Code, &item.Message, &item.Attempts, &nextAt, &deliveredAt, &createdAt); err != nil {
+			return nil, err
+		}
+		if nextAt != nil {
+			s := nextAt.UTC().Format(time.RFC3339)
+			item.NextAttemptAt = &s
+		}
+		if deliveredAt != nil {
+			s := deliveredAt.UTC().Format(time.RFC3339)
+			item.DeliveredAt = &s
+		}
+		item.CreatedAt = createdAt.UTC().Format(time.RFC3339)
+		deliveries = append(deliveries, item)
+	}
+	return deliveries, rows.Err()
 }
 
 func (h *Handler) welinkInstallationStatus(ctx context.Context) (string, error) {
@@ -548,12 +611,17 @@ func (h *Handler) SaveWelinkNotifyPolicies(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, map[string]any{"policies": policies})
 }
 
-// deleteWelinkNotifyWorkspaceData removes the workspace's WeLink notification
-// policies during workspace teardown. welink_notify_policy is the only
-// workspace-owned WeLink table (workspaceDeletionManifest); global_admin,
-// welink_installation and welink_user_binding are instance- or user-scoped
-// and stay.
+// deleteWelinkNotifyWorkspaceData removes the workspace-owned WeLink rows
+// during workspace teardown: the policies and, from A-2, the push queue and
+// delivery log (workspaceDeletionManifest). global_admin, welink_installation
+// and welink_user_binding are instance- or user-scoped and stay.
 func deleteWelinkNotifyWorkspaceData(ctx context.Context, tx pgx.Tx, workspaceID pgtype.UUID) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM welink_delivery_log WHERE workspace_id = $1`, workspaceID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM welink_push_queue WHERE workspace_id = $1`, workspaceID); err != nil {
+		return err
+	}
 	_, err := tx.Exec(ctx, `DELETE FROM welink_notify_policy WHERE workspace_id = $1`, workspaceID)
 	return err
 }

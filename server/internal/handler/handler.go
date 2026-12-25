@@ -28,6 +28,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/dbreader"
 	"github.com/multica-ai/multica/server/internal/entitlement"
 	"github.com/multica-ai/multica/server/internal/events"
+	"github.com/multica-ai/multica/server/internal/integrations/welink"
 	"github.com/multica-ai/multica/server/internal/inbox"
 	"github.com/multica-ai/multica/server/internal/inboxread"
 	"github.com/multica-ai/multica/server/internal/integrations/channel/engine"
@@ -372,6 +373,9 @@ type Handler struct {
 	// values select the production defaults (10 consecutive failures → 15m).
 	VerificationLockoutThreshold int
 	VerificationLockoutDuration  time.Duration
+	// WelinkConfig is the WeLink push sender configuration (VTX-409 A-2).
+	// The zero value is the inert mock gate with the default TTLs.
+	WelinkConfig welink.Config
 	// Lark integration. All three are nil when the Lark master key
 	// (MULTICA_LARK_SECRET_KEY) is unset; the corresponding HTTP
 	// handlers return 403 in that case so a misconfigured self-host

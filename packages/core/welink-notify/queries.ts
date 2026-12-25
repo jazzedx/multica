@@ -49,11 +49,17 @@ const MemberSchema = z
 const DeliverySchema = z
   .object({
     id: z.string(),
+    queue_id: z.string().catch(""),
     event: z.string().catch(""),
     recipient_id: z.string().catch(""),
+    recipient_name: z.string().catch(""),
     status: z.string().catch(""),
+    code: z.string().catch(""),
     message: z.string().nullable().catch(null),
+    attempts: z.number().catch(0),
+    next_attempt_at: z.string().nullable().catch(null),
     delivered_at: z.string().nullable().catch(null),
+    created_at: z.string().catch(""),
   })
   .loose();
 
@@ -63,9 +69,13 @@ const WelinkNotifyConfigSchema = z
     is_global_admin: z.boolean().catch(false),
     can_manage_global_admins: z.boolean().catch(false),
     installation: z
-      .object({ status: z.enum(["not_connected", "active"]).catch("not_connected") })
+      .object({
+        status: z.enum(["not_connected", "active"]).catch("not_connected"),
+        // A-2 explicit sender gate: mock (inert, default), real, disabled.
+        sender: z.enum(["mock", "real", "disabled"]).catch("disabled"),
+      })
       .loose()
-      .catch({ status: "not_connected" as const }),
+      .catch({ status: "not_connected" as const, sender: "disabled" as const }),
     workspaces: z.array(WorkspaceRefSchema).catch([]),
     policies: z.array(PolicySchema).catch([]),
     members: z.array(MemberSchema).catch([]),
@@ -76,6 +86,7 @@ const WelinkNotifyConfigSchema = z
 export type WelinkNotifyConfig = z.infer<typeof WelinkNotifyConfigSchema>;
 export type WelinkNotifyPolicy = z.infer<typeof PolicySchema>;
 export type WelinkNotifyMember = z.infer<typeof MemberSchema>;
+export type WelinkNotifyDelivery = z.infer<typeof DeliverySchema>;
 export type WelinkNotifyWorkspaceRef = z.infer<typeof WorkspaceRefSchema>;
 
 export interface WelinkNotifyPolicyInput {

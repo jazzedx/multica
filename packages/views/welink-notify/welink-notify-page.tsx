@@ -23,6 +23,7 @@ import {
   welinkNotifyConfigOptions,
   type WelinkAlertLevel,
   type WelinkNotifyConfig,
+  type WelinkNotifyDelivery,
   type WelinkNotifyEvent,
   type WelinkNotifyMember,
   type WelinkNotifyPolicyInput,
@@ -33,6 +34,31 @@ import { useWelinkNotifyT } from "./i18n";
 type Draft = Record<WelinkNotifyEvent, WelinkNotifyPolicyInput>;
 
 const DEFAULT_LEVEL: WelinkAlertLevel = "warning";
+
+const DELIVERY_STATUS_TONE: Record<string, string> = {
+  sent: "text-success",
+  retrying: "text-warning",
+  failed: "text-destructive",
+  expired: "text-muted-foreground",
+};
+
+function formatDeliveryTime(value: string | null | undefined): string {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+}
+
+type DeliveryStatusKey = "sent" | "retrying" | "failed" | "expired";
+
+function deliveryStatusKey(status: string): DeliveryStatusKey {
+  return status === "sent" || status === "retrying" || status === "failed" || status === "expired"
+    ? status
+    : "failed";
+}
+
+function deliveryTone(status: string): string {
+  return DELIVERY_STATUS_TONE[deliveryStatusKey(status)] ?? "text-muted-foreground";
+}
 
 function buildDraft(config: WelinkNotifyConfig): Draft {
   const draft: Draft = {
@@ -50,10 +76,12 @@ function buildDraft(config: WelinkNotifyConfig): Draft {
 }
 
 /**
- * WeLink notification settings (VTX-329 A-1): the per-workspace notification
- * policy for a platform administrator (write), a workspace administrator (read
- * only) or nobody (no entry). The WeLink app is not connected yet, so the page
- * says so and never shows a delivery.
+ * WeLink notification settings (VTX-329 A-1 + VTX-409 A-2): the per-workspace
+ * notification policy for a platform administrator (write), a workspace
+ * administrator (read only) or nobody (no entry), and the per-recipient
+ * delivery log. A-2's sender gate reports either the inert mock upstream
+ * (connected state, simulated deliveries labeled as such) or the not-connected
+ * state; the real upstream's active state belongs to VTX-410 B.
  */
 export function WelinkNotifyPage() {
   const { t } = useWelinkNotifyT();
@@ -102,7 +130,12 @@ export function WelinkNotifyPage() {
     );
   }
 
-  const notConnected = data.installation.status !== "active";
+  // VTX-409 A-2: the sender gate flips the page to the connected state. The
+  // mock upstream is inert — its deliveries are simulated, and the page says
+  // so rather than claiming a real WeLink delivery.
+  const sender = data.installation.sender ?? "disabled";
+  const mockSender = sender === "mock";
+  const connected = data.installation.status === "active" || mockSender;
 
   const setRecipients = (event: WelinkNotifyEvent, recipientIds: string[]) =>
     setDraft((current) => (current ? { ...current, [event]: { ...current[event], recipient_ids: recipientIds } } : current));
@@ -119,6 +152,13 @@ export function WelinkNotifyPage() {
       .map((id) => membersById.get(id))
       .filter((member): member is WelinkNotifyMember => !!member && member.binding_status === "unbound")
       .map((member) => member.name || member.email);
+  const needsFollowNames = (recipientIds: string[]) =>
+    recipientIds
+      .map((id) => membersById.get(id))
+      .filter((member): member is WelinkNotifyMember => !!member && member.binding_status === "needs_follow")
+      .map((member) => member.name || member.email);
+  const recipientName = (delivery: WelinkNotifyDelivery) =>
+    delivery.recipient_name || delivery.recipient_id;
 
   const handleSave = () => {
     if (!draft) return;
@@ -132,12 +172,22 @@ export function WelinkNotifyPage() {
         <p className="text-label text-muted-foreground">{t(($) => $.description)}</p>
       </div>
 
-      {notConnected ? (
+      {connected ? (
+        <div
+          className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-4 py-3"
+          data-testid="welink-notify-connected"
+        >
+          <Badge variant="outline">{t(($) => $.connected_badge)}</Badge>
+          <span className="text-label text-muted-foreground">
+            {mockSender ? t(($) => $.mock_sender_notice) : t(($) => $.real_sender_notice)}
+          </span>
+        </div>
+      ) : (
         <Alert data-testid="welink-notify-not-connected">
           <AlertTitle>{t(($) => $.not_connected_title)}</AlertTitle>
           <AlertDescription>{t(($) => $.not_connected_description)}</AlertDescription>
         </Alert>
-      ) : null}
+      )}
 
       {!canWrite ? (
         <p className="text-label text-muted-foreground" data-testid="welink-notify-read-only">
@@ -175,6 +225,7 @@ export function WelinkNotifyPage() {
             const policy = draft[event];
             const available = data.members.filter((member) => !policy.recipient_ids.includes(member.user_id));
             const unbound = unboundNames(policy.recipient_ids);
+            const needsFollow = needsFollowNames(policy.recipient_ids);
             return (
               <section key={event} className="space-y-3 rounded-lg border border-border bg-card p-4" data-testid={`welink-event-${event}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -229,8 +280,8 @@ export function WelinkNotifyPage() {
                         >
                           <span>{name}</span>
                           <Badge
-                            variant={binding === "unbound" ? "secondary" : "outline"}
-                            className={cn(binding === "unbound" && "text-warning")}
+                            variant={binding === "bound" ? "outline" : "secondary"}
+                            className={cn(binding !== "bound" && "text-warning")}
                           >
                             {t(($) => $.binding[binding])}
                           </Badge>
@@ -276,6 +327,11 @@ export function WelinkNotifyPage() {
                       {t(($) => $.unbound_warning, { names: unbound.join(", ") })}
                     </p>
                   ) : null}
+                  {needsFollow.length > 0 ? (
+                    <p className="text-label text-warning" data-testid={`welink-event-${event}-needs-follow-warning`}>
+                      {t(($) => $.needs_follow_warning, { names: needsFollow.join(", ") })}
+                    </p>
+                  ) : null}
                 </div>
               </section>
             );
@@ -297,7 +353,51 @@ export function WelinkNotifyPage() {
           <p className="text-label text-muted-foreground" data-testid="welink-deliveries-empty">
             {t(($) => $.deliveries_empty)}
           </p>
-        ) : null}
+        ) : (
+          <div className="rounded-lg border border-border bg-card">
+            {data.deliveries.map((delivery) => {
+              const status = deliveryStatusKey(delivery.status);
+              const name = recipientName(delivery);
+              return (
+                <div
+                  key={delivery.id}
+                  className="space-y-1 border-b border-border px-4 py-3 last:border-b-0"
+                  data-testid={`welink-delivery-${delivery.id}`}
+                  data-status={status}
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-body font-medium">{name}</span>
+                    <Badge variant="outline">
+                      {t(($) => $.events[delivery.event as WelinkNotifyEvent]?.label ?? delivery.event)}
+                    </Badge>
+                    <span
+                      className={cn("text-label font-medium", deliveryTone(delivery.status))}
+                      data-testid={`welink-delivery-status-${delivery.id}`}
+                    >
+                      {t(($) => $.delivery_status[status])}
+                    </span>
+                  </div>
+                  {delivery.message ? (
+                    <p className="text-label text-muted-foreground">{delivery.message}</p>
+                  ) : null}
+                  <div className="flex flex-wrap items-center gap-3 text-caption text-muted-foreground">
+                    {delivery.attempts > 0 ? (
+                      <span>{t(($) => $.delivery_attempts, { count: delivery.attempts })}</span>
+                    ) : null}
+                    {status === "retrying" && delivery.next_attempt_at ? (
+                      <span>{t(($) => $.delivery_next_attempt, { time: formatDeliveryTime(delivery.next_attempt_at) })}</span>
+                    ) : null}
+                    {status === "sent" && delivery.delivered_at ? (
+                      <span>{formatDeliveryTime(delivery.delivered_at)}</span>
+                    ) : null}
+                    {status === "expired" ? <span>{t(($) => $.delivery_expired_hint)}</span> : null}
+                    {delivery.code ? <span>{t(($) => $.delivery_code, { code: delivery.code })}</span> : null}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
     </div>
   );

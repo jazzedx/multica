@@ -17,6 +17,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/handler"
 	"github.com/multica-ai/multica/server/internal/inbox"
 	"github.com/multica-ai/multica/server/internal/integrations/channel"
+	"github.com/multica-ai/multica/server/internal/integrations/welink"
 	"github.com/multica-ai/multica/server/internal/issuestatus"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/service"
@@ -30,8 +31,23 @@ type blockedNotifier struct {
 	appURL string
 	email  func(context.Context, string, service.BlockedIssueNotice) error
 	lark   func(context.Context, pgtype.UUID, pgtype.UUID, string, string) error
+	// welink is the third channel of VTX-409 A-2: it writes the workspace's
+	// blocked_task WeLink queue rows (one per policy recipient). Nil leaves
+	// the channel off.
+	welink func(context.Context, welinkBlockedJob) error
 	// retryDelay separates the two attempts of a failed channel.
 	retryDelay time.Duration
+}
+
+// welinkBlockedJob carries what the WeLink hook needs to enqueue a blocked
+// task notification for a workspace's policy recipients.
+type welinkBlockedJob struct {
+	workspaceID string
+	issueID     string
+	title       string
+	content     string
+	link        string
+	allow       func(context.Context, string) (bool, error)
 }
 
 func startBlockedNotices(ctx context.Context, bus *events.Bus, q *db.Queries, h *handler.Handler) {
@@ -42,6 +58,14 @@ func startBlockedNotices(ctx context.Context, bus *events.Bus, q *db.Queries, h 
 	if h.LarkInstallations != nil && h.LarkAPIClient != nil {
 		n.lark = func(ctx context.Context, ws, user pgtype.UUID, text, id string) error {
 			return h.LarkInstallations.SendMemberNotice(ctx, h.LarkAPIClient, ws, user, text, id)
+		}
+	}
+	if h.WelinkConfig.UpstreamMode != "disabled" {
+		cfg := h.WelinkConfig
+		pool := h.DB
+		n.welink = func(ctx context.Context, job welinkBlockedJob) error {
+			_, err := welink.EnqueueBlockedTask(ctx, pool, cfg, job.workspaceID, job.issueID, job.title, job.content, job.link, job.allow, time.Now())
+			return err
 		}
 	}
 	jobs := subscribeBlockedNotices(bus)
@@ -122,6 +146,7 @@ const (
 func (n blockedNotifier) deliver(ctx context.Context, job db.GetInboxItemInWorkspaceParams) error {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
+	n.queueWelink(ctx, job)
 	started := time.Now()
 	email, lark := true, true
 	var failed noticeErrors
@@ -150,6 +175,64 @@ func (n blockedNotifier) deliver(ctx context.Context, job db.GetInboxItemInWorks
 }
 
 type noticeErrors struct{ email, lark error }
+
+// queueWelink is the WeLink third channel behind email and Lark (VTX-409
+// A-2): it writes the workspace's blocked_task queue rows (one per policy
+// recipient that can see the issue). It does not depend on the recipient's
+// email/Lark preferences — the policy names the recipients. The several inbox
+// items of one blocked transition are deduped by EnqueueBlockedTask.
+func (n blockedNotifier) queueWelink(ctx context.Context, job db.GetInboxItemInWorkspaceParams) {
+	if n.welink == nil {
+		return
+	}
+	item, err := n.q.GetInboxItemInWorkspace(ctx, job)
+	if err != nil || item.Type != "status_changed" || item.RecipientType != "member" || !item.IssueID.Valid || !enteredBlocked(item.Details) {
+		return
+	}
+	issue, err := n.q.GetIssueInWorkspaceWithoutDescription(ctx, db.GetIssueInWorkspaceWithoutDescriptionParams{WorkspaceID: item.WorkspaceID, ID: item.IssueID})
+	if err != nil || issue.Status != issuestatus.Blocked {
+		return
+	}
+	workspace, err := n.q.GetWorkspace(ctx, item.WorkspaceID)
+	if err != nil {
+		return
+	}
+	identifier := service.IssueIdentifier(handler.IssuePrefixForWorkspace(workspace), issue.Number)
+	link := ""
+	if base, err := url.Parse(n.appURL); err == nil && base.Scheme == "https" && base.Hostname() != "" && base.User == nil && base.RawQuery == "" && base.Fragment == "" {
+		link = channel.IssueWebLink(n.appURL, workspace.Slug, identifier)
+	}
+	ws, projectID := item.WorkspaceID, issue.ProjectID
+	allow := func(ctx context.Context, userID string) (bool, error) {
+		uid, err := util.ParseUUID(userID)
+		if err != nil {
+			return false, nil
+		}
+		member, err := n.q.GetMemberByUserAndWorkspace(ctx, db.GetMemberByUserAndWorkspaceParams{WorkspaceID: ws, UserID: uid})
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return false, nil
+			}
+			return false, err
+		}
+		hidden, err := projectaccess.ForMember(ctx, n.q, member)
+		if err != nil {
+			return false, err
+		}
+		return hidden.CanSeeProject(projectID), nil
+	}
+	content := identifier + " · 任务被阻塞"
+	if err := n.welink(ctx, welinkBlockedJob{
+		workspaceID: util.UUIDToString(item.WorkspaceID),
+		issueID:     util.UUIDToString(issue.ID),
+		title:       issue.Title,
+		content:     content,
+		link:        link,
+		allow:       allow,
+	}); err != nil {
+		slog.Warn("blocked notice WeLink enqueue failed", "item_id", util.UUIDToString(item.ID), "error", err)
+	}
+}
 
 // attempt sends to the wanted channels the recipient still allows. Every check
 // runs again each time, since preferences and access can change in between. The

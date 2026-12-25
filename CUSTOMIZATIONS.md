@@ -1591,6 +1591,23 @@ Seams in upstream files:
 | `packages/views/feature-map/registry.ts`、`registry.test.ts`、`packages/views/locales/*/feature-map.json` | 功能地图登记 `settings_welink_notify` 设置项与 9 个 locale 的用途/关键词文案 | Low. 仅新增一条注册项与文案。 |
 | `packages/views/settings/components/settings-page.test.tsx` | 集成区页签清单补上「WeLink notifications」一条 | Low. 既有用例的期望列表随新页签更新一行。 |
 
+## WeLink 通知推送队列与 sender 骨架（VTX-409 A-2）
+
+在 A-1 配置面之上接上「事件 → 队列 → sender（mock 上游）→ 投递日志」全链路：`welink_push_queue` 逐收件人一行、`welink_delivery_log` 追加每次结果（已投递 / 退避重试中 / 失败 / 已过期）；sender 包 `server/internal/integrations/welink/` 按 02-evidence 契约复刻 51019（标记绑定 `needs_follow`，不重试）、48503/网络（指数退避 + 可配配额）、TTL 过期不补发，并带显式闸门 `MULTICA_WELINK_UPSTREAM`（默认 `mock`，保持 inert；`real` 未接线时关闭而非隐式兜底）。事件钩子两处：服务器采样器存样后评估运维告警写队列（`collectServerSample` 一行 seam）、`blocked_notifications.go` 在 email/Lark 之后写阻塞任务队列。绑定 OAuth/扫码 state 机骨架（HMAC 签名、过期、一次性 nonce、mock 回调换 userId）在 sender 包内，B 只接真实回调。配置页在 mock 闸门下显示「已接入（模拟上游）」与 mock 投递日志；`active` 的业务判定仍归 B。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/integrations/welink/*.go` | 新 fork-owned 包：发送契约/错误映射/退避/配额、mock 上游、dm 通知中心与可选 webhook 通道、绑定 state 机、ops 告警评估、队列读写与消费 worker 及单测 | Low. 新包，不依赖 handler / cmd。 |
+| `server/migrations/20261225072608_welink_push_queue{.up,.down}.sql`、`20261225073015_welink_push_queue_due_idx`、`20261225073023_welink_delivery_log_workspace_idx` | 新增 `welink_push_queue`、`welink_delivery_log` 表与两个 `CONCURRENTLY` 索引 | Low. 新表，无外键。 |
+| `server/internal/handler/welink_notify_fork.go`、`welink_notify_fork_test.go` | 配置响应 `installation.sender` 与真实投递日志查询；工作区删除同时清掉队列与日志 | Low. Fork-owned handler file。 |
+| `server/internal/handler/welink_ops_fork.go`、`welink_push_fork_test.go` | 发送闸门状态读取与 ops 告警入队钩子 | Low. Fork-owned handler file。 |
+| `server/internal/handler/handler.go` | `Handler.WelinkConfig welink.Config` 字段与 import | Low. 仅配置字段。 |
+| `server/internal/handler/workspace_server.go` | `collectServerSample` 存储样本后一行调用 `welinkNotifyOpsSample` | Medium. 上游函数体内一行 seam（无分支逻辑），CUSTOMIZATIONS 登记。 |
+| `server/internal/handler/workspace_delete_manifest_test.go` | 删除清单登记 `welink_push_queue` / `welink_delivery_log` 为随工作区删除 | Low. 仅清单登记。 |
+| `server/cmd/server/welink_push.go`、`welink_push_test.go`、`blocked_notifications.go`、`main.go` | 启动消费循环（按 env 闸门）；`blocked_notifications.go` 加 email/Lark 之后第三通道写队列（策略收件人 + 私有项目可见性过滤） | Low. 新增文件；blocked_notifications 仅新增一个可选字段与一次调用。 |
+| `packages/core/welink-notify/queries.ts` | `installation.sender` 与投递日志字段（queue_id / recipient_name / code / attempts / next_attempt_at / created_at） | Low. 追加字段。 |
+| `packages/views/welink-notify/*` | 已接入态（含 mock 上游提示）、投递日志行（已投递/退避重试中/失败/已过期）与 `needs_follow` 警示、i18n（en + zh-Hans） | Low. Own namespace `welink-notify`。 |
+
 ## 工作区侧边栏选中任务名称加重与悬停轮播（VTX-344）
 
 整个工作区侧边栏里，当前打开的任务无论从哪个列表（收件箱、固定、视图列表、项目树、无项目）进入，其任务名称在所有出现的位置都用中等字重（500）加粗；项目行、视图行、项目文件夹与未打开的任务行保持原字重。加粗与「点亮」高亮分开：高亮仍只落在点击进入的那一个列表（`litSource`），加粗按 `openIssueId` 贯穿全部列表。共用的选中态样式 `panelRowStateClass` 不改。
