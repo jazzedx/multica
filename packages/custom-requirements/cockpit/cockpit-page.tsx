@@ -316,7 +316,7 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
           <Button
             type="button"
             size="xs"
-            variant="outline"
+            variant="link"
             onClick={() => navigation.push(paths.workspace(slug).cockpitRequirements())}
           >
             {COCKPIT_COPY.requirementsManagement}

@@ -19,7 +19,8 @@
     "settings": "設定",
     "views": "ビュー",
     "docs": "ドキュメント",
-    "cockpit": "FDE 工作台"
+    "cockpit": "FDE 工作台",
+    "requirements": "需求管理"
   },
   "tab": {
     "issue": "タスク",

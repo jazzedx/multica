@@ -24,6 +24,7 @@ export type RouteIconName =
   | "MessageSquare"
   | "CircleUser"
   | "ListTodo"
+  | "ListChecks"
   | "FolderKanban"
   | "Layers"
   | "Zap"
@@ -167,7 +168,9 @@ export const DEFAULT_ROUTE_ICON_NAME: RouteIconName = "ListTodo";
  */
 export function resolveRouteIconName(path: string): RouteIconName {
   const pathname = path.split(/[?#]/)[0] ?? "";
-  const segment = pathname.split("/").filter(Boolean)[1] ?? "";
+  const segments = pathname.split("/").filter(Boolean);
+  if (segments[1] === "cockpit" && segments[2] === "requirements") return "ListChecks";
+  const segment = segments[1] ?? "";
   if (Object.hasOwn(STANDALONE_PAGE_ICONS, segment)) {
     return STANDALONE_PAGE_ICONS[segment as keyof typeof STANDALONE_PAGE_ICONS];
   }

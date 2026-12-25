@@ -302,21 +302,6 @@ export function RequirementManagementPage() {
         <Button type="button" size="sm" onClick={() => openWorkbench("research", null, "output")}>
           {COPY.createEpic}
         </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() =>
-            openWorkbench(
-              "docs",
-              state.selectedEpic?.requirement.id ?? null,
-              null,
-              state.selectedEpic?.requirement.projectId ?? (query.project || null),
-            )
-          }
-        >
-          {COPY.openDocsWorkbench}
-        </Button>
       </div>
     </header>
   );
