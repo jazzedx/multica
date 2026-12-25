@@ -12,6 +12,9 @@ import { estimateCost } from "@multica/views/runtimes/utils";
 // Pure rules of the platform management board (VTX-380). Everything the
 // server computes stays as sent: the board only groups, sorts and formats.
 
+/** The platform board refreshes itself every three minutes in the header. */
+export const PLATFORM_BOARD_AUTO_REFRESH_MS = 3 * 60_000;
+
 export const PLATFORM_BOARD_PERIODS = [7, 30] as const;
 export type PlatformBoardPeriod = (typeof PLATFORM_BOARD_PERIODS)[number];
 

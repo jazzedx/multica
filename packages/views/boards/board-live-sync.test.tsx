@@ -70,3 +70,14 @@ it("pauses while hidden and catches up once when visible", () => {
   unmount();
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it("honors a custom refresh interval", () => {
+  const refresh = vi.fn();
+  render(<BoardLiveSync variant="platform" updatedAt={start} syncing={false} onRefresh={refresh} intervalMs={180_000} />);
+  advance(60_000);
+  expect(refresh).not.toHaveBeenCalled();
+  advance(119_000);
+  expect(refresh).not.toHaveBeenCalled();
+  advance(1_000);
+  expect(refresh).toHaveBeenCalledTimes(1);
+});

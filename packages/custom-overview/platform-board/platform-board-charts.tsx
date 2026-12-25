@@ -15,11 +15,14 @@ const TREND_HEIGHT = 186;
 const TREND_TOP = 16;
 const TREND_BASE = TREND_HEIGHT - 18;
 
-const TREND_COLORS: Record<TrendKey, string> = {
-  members: "var(--chart-1)",
-  created: "var(--chart-3)",
-  completed: "var(--success)",
-  commits: "var(--chart-2)",
+// The prototype's categorical palette: four distinct hues so the four
+// dimensions read apart in the multi-line state (the sequential chart ramp
+// sits too close on one hue).
+export const TREND_COLORS: Record<TrendKey, string> = {
+  members: "var(--chart-cat-1)",
+  created: "var(--chart-cat-3)",
+  completed: "var(--chart-cat-6)",
+  commits: "var(--chart-cat-2)",
 };
 
 function linePath(

@@ -22,6 +22,8 @@ export type BoardLiveSyncProps = {
   syncing: boolean;
   onRefresh: () => void;
   autoRefresh?: boolean;
+  /** Auto-refresh cycle in milliseconds; defaults to the shared board interval. */
+  intervalMs?: number;
 };
 
 const TICK_MS = 1_000;
@@ -33,13 +35,14 @@ export function BoardLiveSync({
   syncing,
   onRefresh,
   autoRefresh = true,
+  intervalMs = BOARD_AUTO_REFRESH_MS,
 }: BoardLiveSyncProps) {
   const { t } = useBoardsT();
   const clock = useBoardClock();
   const reduceMotion = useReducedMotion();
   const [now, setNow] = useState(() => Date.now());
   const lastAttempt = useRef(0);
-  const intervalMinutes = String(Math.round(BOARD_AUTO_REFRESH_MS / 60_000));
+  const intervalMinutes = String(Math.round(intervalMs / 60_000));
 
   useEffect(() => {
     let timer: number | undefined;
@@ -66,10 +69,10 @@ export function BoardLiveSync({
     if (!autoRefresh || syncing || document.hidden || updatedAt <= 0) return;
     // A failed refresh leaves updatedAt unchanged. Retry on the next interval,
     // never on every tick, and do not replay missed intervals after sleep.
-    if (!autoRefreshDue(Math.max(updatedAt, lastAttempt.current), now, BOARD_AUTO_REFRESH_MS)) return;
+    if (!autoRefreshDue(Math.max(updatedAt, lastAttempt.current), now, intervalMs)) return;
     lastAttempt.current = now;
     onRefresh();
-  }, [autoRefresh, now, onRefresh, syncing, updatedAt, variant]);
+  }, [autoRefresh, intervalMs, now, onRefresh, syncing, updatedAt, variant]);
 
   // Every board's copy lives under its own key, so a new board names itself in
   // the bundle instead of borrowing another board's wording.
@@ -130,7 +133,7 @@ export function BoardLiveSync({
       />
       <span className={cn(titleLayout && "hidden sm:inline")}>{label}</span>
       {updatedAt > 0 ? (
-        <SyncHourglass durationMs={BOARD_AUTO_REFRESH_MS} syncing={syncing} updatedAt={updatedAt} />
+        <SyncHourglass durationMs={intervalMs} syncing={syncing} updatedAt={updatedAt} />
       ) : null}
     </button>
   );
