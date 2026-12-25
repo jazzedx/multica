@@ -198,7 +198,6 @@
     },
     "by_model": "Models · by token share",
     "other_models": "{{n}} more models",
-    "by_workspace": "By workspace · select a row for per-person usage",
     "table": {
       "workspace": "Workspace",
       "runs": "Runs",
@@ -211,12 +210,12 @@
     "by_person": "Per person · {{workspace}}",
     "person": {
       "member": "Member",
-      "model": "Model",
       "runs": "Runs",
       "tokens": "Tokens",
       "cost": "Cost",
       "unattributed": "Unattributed",
-      "empty": "No attributable usage in this workspace."
+      "empty": "No attributable usage in this workspace.",
+      "model_distribution": "Model mix"
     },
     "composition_title": "Token composition",
     "composition": {
@@ -250,7 +249,10 @@
       "models": "Models used",
       "unnamed_agent": "Deleted agent",
       "no_project": "No project",
-      "empty": "No usage in this period."
+      "empty": "No usage in this period.",
+      "by_workspace": "By workspace",
+      "by_person": "By person",
+      "workspace_hint": "Select a workspace row, then switch to another tab for its breakdown"
     }
   },
   "code": {

@@ -198,7 +198,6 @@
     },
     "by_model": "模型构成 · 按 Token 占比",
     "other_models": "其他 {{n}} 个模型",
-    "by_workspace": "按工作区 · 点行看按人使用",
     "table": {
       "workspace": "工作区",
       "runs": "运行",
@@ -211,12 +210,12 @@
     "by_person": "按人使用 · {{workspace}}",
     "person": {
       "member": "成员",
-      "model": "模型",
       "runs": "运行",
       "tokens": "Token",
       "cost": "费用",
       "unattributed": "未归属",
-      "empty": "该工作区没有可归属的使用记录。"
+      "empty": "该工作区没有可归属的使用记录。",
+      "model_distribution": "模型分布"
     },
     "composition_title": "Token 构成",
     "composition": {
@@ -250,7 +249,10 @@
       "models": "使用模型",
       "unnamed_agent": "已删除的智能体",
       "no_project": "未归属项目",
-      "empty": "本周期内没有产生用量。"
+      "empty": "本周期内没有产生用量。",
+      "by_workspace": "按工作区",
+      "by_person": "按人",
+      "workspace_hint": "点行选择工作区，切换其他页签查看该工作区明细"
     }
   },
   "code": {

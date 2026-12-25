@@ -240,6 +240,28 @@ describe("models and people", () => {
     expect(rows[1]).toMatchObject({ unattributed: true, tokens: 50, runs: null });
   });
 
+  it("keeps each person's own provider/model shares, largest first", () => {
+    const rows = personUsageRows(
+      workspace({
+        member_models: [
+          { ...model({ model: "a", input_tokens: 100, output_tokens: 0, uncosted_input_tokens: 100, uncosted_output_tokens: 0 }), user_id: "u1", user_name: "Alice" },
+          { ...model({ model: "b", input_tokens: 200, output_tokens: 0, uncosted_input_tokens: 200, uncosted_output_tokens: 0 }), user_id: "u1", user_name: "Alice" },
+          { ...model({ model: "b", input_tokens: 50, output_tokens: 0, uncosted_input_tokens: 50, uncosted_output_tokens: 0 }), user_id: "u1", user_name: "Alice" },
+          { ...model({ model: "c", input_tokens: 50, output_tokens: 0, uncosted_input_tokens: 50, uncosted_output_tokens: 0 }), user_id: "u2", user_name: "Bob" },
+        ],
+      }),
+    );
+    const alice = rows.find((row) => row.userId === "u1")!;
+    expect(alice.modelUsage.map((entry) => entry.model)).toEqual(["b", "a"]);
+    expect(alice.modelUsage.map((entry) => entry.tokens)).toEqual([250, 100]);
+    expect(alice.modelUsage[0]!.share).toBeCloseTo(250 / 350);
+    expect(alice.modelUsage[1]!.share).toBeCloseTo(100 / 350);
+    const bob = rows.find((row) => row.userId === "u2")!;
+    expect(bob.modelUsage).toEqual([
+      { key: "claude\u0000c", provider: "claude", model: "c", tokens: 50, share: 1 },
+    ]);
+  });
+
   it("counts distinct usage members", () => {
     expect(
       workspaceUsageMembers(

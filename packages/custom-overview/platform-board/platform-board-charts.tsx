@@ -4,6 +4,7 @@ import { useState } from "react";
 import { curveMonotoneX, line as d3Line } from "d3-shape";
 import type { TrendKey, TrendPoint } from "./platform-board-model";
 import { dateTickIndexes, niceAxis, shortDate, trendValues } from "./platform-board-model";
+import { formatTokenCount } from "@multica/views/common/format-token-count";
 import { usePlatformBoardT } from "./i18n";
 
 // The board's charts are drawn in the same SVG grammar as the mock and the
@@ -603,7 +604,7 @@ export function UsageTrendChart({ points }: UsageTrendChartProps) {
             strokeDasharray={value === 0 ? undefined : "2 4"}
           />
           <text x={USAGE_LEFT - 6} y={y(value) + 3} textAnchor="end" fill="var(--muted-foreground)" fontSize={10}>
-            {value.toLocaleString()}
+            {formatTokenCount(value)}
           </text>
         </g>
       ))}
