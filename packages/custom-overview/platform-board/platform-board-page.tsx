@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Bot,
@@ -161,6 +161,32 @@ export function PlatformBoardPage() {
     void refetch();
   }, [refetch]);
 
+  // Toggling a section in a single-open accordion can close another section
+  // above the clicked header, which would make the whole page jump. Record the
+  // clicked header's viewport offset and restore it after the layout changes,
+  // before the browser paints.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const pendingAnchorRef = useRef<{ id: SectionId; top: number } | null>(null);
+  const toggleSection = useCallback((id: SectionId) => {
+    const container = scrollRef.current;
+    if (container) {
+      const trigger = container.querySelector<HTMLElement>(`[data-testid="section-toggle-${id}"]`);
+      if (trigger) pendingAnchorRef.current = { id, top: trigger.getBoundingClientRect().top };
+    }
+    setOpenSection((current) => (current === id ? null : id));
+  }, []);
+  useLayoutEffect(() => {
+    const anchor = pendingAnchorRef.current;
+    pendingAnchorRef.current = null;
+    if (!anchor) return;
+    const container = scrollRef.current;
+    if (!container) return;
+    const trigger = container.querySelector<HTMLElement>(`[data-testid="section-toggle-${anchor.id}"]`);
+    if (!trigger) return;
+    const delta = trigger.getBoundingClientRect().top - anchor.top;
+    if (delta !== 0) container.scrollTop += delta;
+  }, [openSection]);
+
   const header = (
     <PageHeader>
       <div className="flex min-w-0 flex-1 items-center gap-2 self-stretch">
@@ -242,7 +268,7 @@ export function PlatformBoardPage() {
         solo={solo}
         onSolo={setSolo}
         openSection={openSection}
-        onToggleSection={(id) => setOpenSection((current) => (current === id ? null : id))}
+        onToggleSection={toggleSection}
         expandedRank={expandedRank}
         onExpandedRank={setExpandedRank}
         openRowId={openRowId}
@@ -256,8 +282,8 @@ export function PlatformBoardPage() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       {header}
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-[1240px] flex-col gap-3 px-6 pb-8 pt-3.5">
+      <div ref={scrollRef} data-testid="board-scroll" className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+        <div data-testid="board-content" className="mx-auto flex w-full max-w-400 flex-col gap-3 p-5">
           {!query.isPending && data ? (
             <div className="flex flex-wrap items-center gap-2" data-testid="board-controls">
               <CompanyControl
@@ -716,6 +742,7 @@ function PlatformBoardReport({
         })}
         open={openSection === "agents"}
         onToggle={() => onToggleSection("agents")}
+        hideHighlightWhenOpen
       >
         <AgentsBody data={data} rows={rows} locale={locale} />
       </AccordionSection>
@@ -731,6 +758,7 @@ function PlatformBoardReport({
         })}
         open={openSection === "tasks"}
         onToggle={() => onToggleSection("tasks")}
+        hideHighlightWhenOpen
       >
         <TasksBody data={data} rows={rows} trend={trend} locale={locale} />
       </AccordionSection>
@@ -745,6 +773,7 @@ function PlatformBoardReport({
         })}
         open={openSection === "projects"}
         onToggle={() => onToggleSection("projects")}
+        hideHighlightWhenOpen
       >
         <ProjectsBody data={data} summary={summary} locale={locale} />
       </AccordionSection>
@@ -759,6 +788,7 @@ function PlatformBoardReport({
         })}
         open={openSection === "models"}
         onToggle={() => onToggleSection("models")}
+        hideHighlightWhenOpen
       >
         <ModelsBody
           data={data}
@@ -780,6 +810,7 @@ function PlatformBoardReport({
         })}
         open={openSection === "code"}
         onToggle={() => onToggleSection("code")}
+        hideHighlightWhenOpen
       >
         <CodeBody data={data} rows={rows} locale={locale} />
       </AccordionSection>
@@ -834,6 +865,7 @@ function AccordionSection({
   highlight,
   open,
   onToggle,
+  hideHighlightWhenOpen = false,
   children,
 }: {
   id: SectionId;
@@ -841,6 +873,9 @@ function AccordionSection({
   highlight: string;
   open: boolean;
   onToggle: () => void;
+  /** Sections with a KPI panel drop the header summary once open; the panel
+   * already carries those numbers. The spacer stays so nothing shifts. */
+  hideHighlightWhenOpen?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -857,7 +892,9 @@ function AccordionSection({
         className="flex w-full items-center gap-2.5 px-4 py-3 text-left transition-colors outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
       >
         <span className="text-body font-medium">{title}</span>
-        <span className="flex-1 truncate text-caption tabular-nums text-muted-foreground">{highlight}</span>
+        <span className="flex-1 truncate text-caption tabular-nums text-muted-foreground">
+          {open && hideHighlightWhenOpen ? null : highlight}
+        </span>
         <ChevronDown
           aria-hidden="true"
           className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")}
@@ -1071,7 +1108,7 @@ function ActivityRanking({
         </span>
         <HelpTip text={t(($) => $.activity.help)} />
       </div>
-      <div className="flex max-h-[520px] flex-col overflow-y-auto" role="list" aria-label={t(($) => $.activity.rank_label)}>
+      <div className="flex max-h-[520px] flex-col overflow-y-auto [scrollbar-gutter:stable]" role="list" aria-label={t(($) => $.activity.rank_label)}>
         {visible.map((row, index) => {
           const open = openRowId === row.id;
           const percent = activePercent(row.active_members, row.members);
