@@ -21,7 +21,8 @@
     "scope_workspace": "Workspace",
     "period_label": "Period",
     "period_7": "Last 7 days",
-    "period_30": "Last 30 days"
+    "period_30": "Last 30 days",
+    "period_90": "Last 90 days"
   },
   "companies": {
     "all": "All companies",
@@ -109,9 +110,12 @@
       "workspace": "Workspace",
       "runs": "Runs",
       "failed": "Failed",
-      "success_rate": "Success rate"
+      "success_rate": "Success rate",
+      "agents": "Agents"
     },
-    "other": "{{n}} more workspaces · {{runs}} runs · {{failed}} failed"
+    "other": "{{n}} more workspaces · {{runs}} runs · {{failed}} failed",
+    "daily_title": "Daily runs",
+    "daily_chart_label": "Daily agent runs"
   },
   "tasks": {
     "title": "Task completion",
@@ -122,7 +126,8 @@
       "rate": "Completion rate",
       "rate_help": "Tasks created in the period that are done now ÷ tasks created in the period.",
       "blocked": "Blocked",
-      "blocked_help": "Tasks created in the period that are blocked now."
+      "blocked_help": "Tasks created in the period that are blocked now.",
+      "completed": "Completed in period"
     },
     "legend_created": "Created",
     "legend_completed": "Completed",
@@ -140,7 +145,8 @@
       "done": "Completed",
       "blocked": "Blocked",
       "mix": "Outcome mix",
-      "rate": "Completion rate"
+      "rate": "Completion rate",
+      "completed": "Completed in period"
     },
     "other": "{{n}} more workspaces · created {{created}} · completed {{done}} · blocked {{blocked}}",
     "note": "Outcome mix is the current status of the tasks created in the period (completed / in progress / blocked / closed); completion rate = completed ÷ created."
@@ -211,6 +217,40 @@
       "cost": "Cost",
       "unattributed": "Unattributed",
       "empty": "No attributable usage in this workspace."
+    },
+    "composition_title": "Token composition",
+    "composition": {
+      "input": "Input",
+      "output": "Output",
+      "cache_read": "Cache read",
+      "cache_write": "Cache write"
+    },
+    "detail_title": "Models · token detail",
+    "detail": {
+      "model": "Model",
+      "provider": "Provider",
+      "input": "Input",
+      "output": "Output",
+      "cache_read": "Cache read",
+      "cache_write": "Cache write",
+      "tokens": "Tokens",
+      "cost": "Cost",
+      "other": "{{n}} more models",
+      "share": "Share"
+    },
+    "usage_title": "Workspace usage · {{workspace}}",
+    "usage_trend": "Daily token usage",
+    "usage": {
+      "by_agent": "By agent",
+      "by_project": "By project",
+      "name": "Name",
+      "tokens": "Tokens",
+      "share": "Share",
+      "cost": "Cost",
+      "models": "Models used",
+      "unnamed_agent": "Deleted agent",
+      "no_project": "No project",
+      "empty": "No usage in this period."
     }
   },
   "code": {
@@ -221,14 +261,51 @@
       "share": "Agent commit share",
       "share_help": "Commits produced by Multica agents (confirmed plus inferred push evidence) ÷ all commits in the period; same definition as the code pipeline board's agent commit share.",
       "additions": "Lines added",
-      "deletions": "Lines deleted"
+      "deletions": "Lines deleted",
+      "repositories": "Repositories"
     },
     "by_workspace": "By workspace · Multica agent commit share",
     "legend_agent": "Multica agent commits",
     "legend_non_agent": "Other (human / external AI)",
     "other": "{{n}} more workspaces",
     "commits_count": "{{n}} commits",
-    "note": "Line counts come from the cached repository commit history; uncached repositories are not counted. The agent commit share follows the code pipeline board."
+    "note": "Line counts come from the cached repository commit history; uncached repositories are not counted. The agent commit share follows the code pipeline board.",
+    "repo_count": "{{n}} repos"
   },
-  "as_of": "Data as of {{time}} · day boundary {{timezone}}"
+  "as_of": "Data as of {{time}} · day boundary {{timezone}}",
+  "members": {
+    "title": "Member detail",
+    "highlight": "{{members}} members · pick a workspace for task, usage and code detail",
+    "workspace_label": "Workspace",
+    "kpi": {
+      "members": "Members",
+      "active": "Active members"
+    },
+    "by_workspace": "By workspace · select a row for member detail",
+    "table": {
+      "workspace": "Workspace",
+      "member": "Member",
+      "created": "Tasks created",
+      "completed": "Tasks completed",
+      "done": "Created & done",
+      "priority_score": "Contribution",
+      "priority_score_completed": "Contribution done",
+      "completion": "Completion rate",
+      "comments": "Comments",
+      "runs": "Agent runs",
+      "tokens": "Tokens",
+      "cost": "Cost",
+      "commits": "Commits",
+      "additions": "Added",
+      "deletions": "Deleted",
+      "repositories": "Repos",
+      "models": "Models used"
+    },
+    "success_short": "{{pct}}% ok",
+    "unattributed": "Unattributed",
+    "nameless": "Unnamed member",
+    "empty": "No member activity in this period.",
+    "note": "A member combines task, contribution, comment, run, usage and code figures from the same period; each side is unavailable when its read failed.",
+    "other": "{{n}} more workspaces"
+  }
 }

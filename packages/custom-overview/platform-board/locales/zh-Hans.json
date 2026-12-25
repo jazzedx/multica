@@ -21,7 +21,8 @@
     "scope_workspace": "具体工作区",
     "period_label": "周期",
     "period_7": "近 7 天",
-    "period_30": "近 30 天"
+    "period_30": "近 30 天",
+    "period_90": "近 90 天"
   },
   "companies": {
     "all": "全部公司",
@@ -109,9 +110,12 @@
       "workspace": "工作区",
       "runs": "运行",
       "failed": "失败",
-      "success_rate": "成功率"
+      "success_rate": "成功率",
+      "agents": "智能体"
     },
-    "other": "其他 {{n}} 个工作区 · {{runs}} 次运行 · 失败 {{failed}}"
+    "other": "其他 {{n}} 个工作区 · {{runs}} 次运行 · 失败 {{failed}}",
+    "daily_title": "每日运行",
+    "daily_chart_label": "每日智能体运行"
   },
   "tasks": {
     "title": "任务完成",
@@ -122,7 +126,8 @@
       "rate": "完成率",
       "rate_help": "周期内创建且当前已完成 ÷ 周期内创建。",
       "blocked": "阻塞",
-      "blocked_help": "周期内创建、当前处于阻塞的任务。"
+      "blocked_help": "周期内创建、当前处于阻塞的任务。",
+      "completed": "周期内完成"
     },
     "legend_created": "新建",
     "legend_completed": "完成",
@@ -140,7 +145,8 @@
       "done": "完成",
       "blocked": "阻塞",
       "mix": "结果构成",
-      "rate": "完成率"
+      "rate": "完成率",
+      "completed": "周期内完成"
     },
     "other": "其他 {{n}} 个工作区 · 新建 {{created}} · 完成 {{done}} · 阻塞 {{blocked}}",
     "note": "结果构成 = 该工作区周期内新建任务的当前状态分布（已完成 / 进行中 / 阻塞 / 已关闭）；完成率 = 完成 ÷ 新建。"
@@ -211,6 +217,40 @@
       "cost": "费用",
       "unattributed": "未归属",
       "empty": "该工作区没有可归属的使用记录。"
+    },
+    "composition_title": "Token 构成",
+    "composition": {
+      "input": "输入",
+      "output": "输出",
+      "cache_read": "缓存读",
+      "cache_write": "缓存写"
+    },
+    "detail_title": "模型明细 · Token 占比",
+    "detail": {
+      "model": "模型",
+      "provider": "服务商",
+      "input": "输入",
+      "output": "输出",
+      "cache_read": "缓存读",
+      "cache_write": "缓存写",
+      "tokens": "Token",
+      "cost": "费用",
+      "other": "其他 {{n}} 个模型",
+      "share": "占比"
+    },
+    "usage_title": "工作区用量明细 · {{workspace}}",
+    "usage_trend": "每日 Token 消耗",
+    "usage": {
+      "by_agent": "按智能体",
+      "by_project": "按项目",
+      "name": "名称",
+      "tokens": "Token",
+      "share": "占比",
+      "cost": "费用",
+      "models": "使用模型",
+      "unnamed_agent": "已删除的智能体",
+      "no_project": "未归属项目",
+      "empty": "本周期内没有产生用量。"
     }
   },
   "code": {
@@ -221,14 +261,51 @@
       "share": "智能体提交占比",
       "share_help": "Multica 智能体产生的提交（确认 + 推断的推送证据）÷ 周期内全部提交；口径与代码流水线看板的「Multica 智能体提交占比」一致。",
       "additions": "新增行数",
-      "deletions": "删除行数"
+      "deletions": "删除行数",
+      "repositories": "代码仓数量"
     },
     "by_workspace": "按工作区 · Multica 智能体提交占比",
     "legend_agent": "Multica 智能体提交",
     "legend_non_agent": "其他（人工 / 外部 AI）",
     "other": "其他 {{n}} 个工作区",
     "commits_count": "{{n}} 次",
-    "note": "行数来自已缓存的仓库提交记录，未缓存的仓库不计入；智能体提交占比口径与代码流水线看板一致。"
+    "note": "行数来自已缓存的仓库提交记录，未缓存的仓库不计入；智能体提交占比口径与代码流水线看板一致。",
+    "repo_count": "{{n}} 个仓库"
   },
-  "as_of": "数据截至 {{time}} · 切日时区 {{timezone}}"
+  "as_of": "数据截至 {{time}} · 切日时区 {{timezone}}",
+  "members": {
+    "title": "成员明细",
+    "highlight": "{{members}} 名成员 · 选择工作区查看任务、用量与代码明细",
+    "workspace_label": "工作区",
+    "kpi": {
+      "members": "成员总数",
+      "active": "活跃成员"
+    },
+    "by_workspace": "按工作区 · 点行看成员明细",
+    "table": {
+      "workspace": "工作区",
+      "member": "成员",
+      "created": "新建任务",
+      "completed": "完成任务",
+      "done": "新建中已完成",
+      "priority_score": "贡献分",
+      "priority_score_completed": "本期完成贡献分",
+      "completion": "新建任务完成率",
+      "comments": "评论",
+      "runs": "智能体运行次数",
+      "tokens": "Token 用量",
+      "cost": "参考费用",
+      "commits": "提交",
+      "additions": "新增行数",
+      "deletions": "删除行数",
+      "repositories": "参与仓库",
+      "models": "使用模型"
+    },
+    "success_short": "成功 {{pct}}%",
+    "unattributed": "未归属",
+    "nameless": "未命名成员",
+    "empty": "本周期内没有成员活动。",
+    "note": "成员数据合并同一周期内的任务、贡献分、评论、运行、用量与代码数据；读取失败的项显示「无法获取」。",
+    "other": "其他 {{n}} 个工作区"
+  }
 }
