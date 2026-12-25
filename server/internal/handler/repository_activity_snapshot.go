@@ -18,10 +18,10 @@ import (
 // repository window through here. A snapshot row holds the attributed history
 // the API last returned, so reopening a page costs one indexed row read
 // instead of another sweep of every repository. A background observer checks
-// each snapshot's newest commit every ten minutes and only re-reads the code
+// each snapshot's newest commit every hour and only re-reads the code
 // host when that commit changed; pages show the timestamp of the last refresh.
 const (
-	activitySnapshotObserveInterval = 10 * time.Minute
+	activitySnapshotObserveInterval = time.Hour
 	activitySnapshotObserveTimeout  = 90 * time.Second
 	activitySnapshotFanout          = 4
 	activitySnapshotSweepBatch      = 200
@@ -389,9 +389,9 @@ func (h *Handler) snapshotObserverSource(ctx context.Context, snap activitySnaps
 }
 
 // RunActivitySnapshots wakes periodically and observes snapshots whose last
-// check is over ten minutes old. The observer only reads the newest commit per
+// check is over an hour old. The observer only reads the newest commit per
 // repository unless it changed, so a large workspace costs one page per
-// repository every ten minutes instead of a full sweep on every page open.
+// repository every hour instead of a full sweep on every page open.
 func (h *Handler) RunActivitySnapshots(ctx context.Context) {
 	ticker := time.NewTicker(2 * time.Minute)
 	defer ticker.Stop()
