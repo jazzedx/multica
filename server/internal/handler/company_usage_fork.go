@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -353,24 +352,25 @@ type companyActivityMeasures struct {
 // overview. Each is independent: one that fails leaves its section nil
 // (unavailable) and the rest of the report standing.
 type companyStatsMeasures struct {
-	agentCounts      companyStatsMeasure[[]companyAgentCount]
-	agentRuns        companyStatsMeasure[[]companyAgentRun]
-	issueOutcomes    companyStatsMeasure[[]companyIssueOutcome]
-	issueCompletions companyStatsMeasure[[]companyIssueCompletion]
-	models           companyStatsMeasure[[]companyModelUsage]
-	workspaceModels  companyStatsMeasure[[]companyWorkspaceModelUsage]
-	memberModels     companyStatsMeasure[[]companyWorkspaceMemberModelUsage]
-	projects         companyStatsMeasure[[]companyWorkspaceProject]
-	projectDetails   companyStatsMeasure[[]companyWorkspaceProjectDetail]
-	usageDaily       companyStatsMeasure[[]companyWorkspaceUsageDay]
-	usageAgents      companyStatsMeasure[[]companyWorkspaceAgentUsage]
-	usageProjects    companyStatsMeasure[[]companyWorkspaceProjectUsage]
-	repositories     companyStatsMeasure[[]companyRepositoryCount]
-	code             companyStatsMeasure[[]companyCodeStat]
-	codeRefreshed    companyStatsMeasure[[]companyCodeRefreshed]
-	memberTasks      companyStatsMeasure[[]companyWorkspaceMemberTask]
-	memberIdentities companyStatsMeasure[[]companyMemberIdentity]
-	memberCode       companyStatsMeasure[[]companyWorkspaceMemberCodeRow]
+	agentCounts        companyStatsMeasure[[]companyAgentCount]
+	agentRuns          companyStatsMeasure[[]companyAgentRun]
+	issueOutcomes      companyStatsMeasure[[]companyIssueOutcome]
+	issueCompletions   companyStatsMeasure[[]companyIssueCompletion]
+	models             companyStatsMeasure[[]companyModelUsage]
+	workspaceModels    companyStatsMeasure[[]companyWorkspaceModelUsage]
+	memberModels       companyStatsMeasure[[]companyWorkspaceMemberModelUsage]
+	projects           companyStatsMeasure[[]companyWorkspaceProject]
+	projectDetails     companyStatsMeasure[[]companyWorkspaceProjectDetail]
+	usageDaily         companyStatsMeasure[[]companyWorkspaceUsageDay]
+	usageAgents        companyStatsMeasure[[]companyWorkspaceAgentUsage]
+	usageProjects      companyStatsMeasure[[]companyWorkspaceProjectUsage]
+	repositories       companyStatsMeasure[[]companyRepositoryCount]
+	code               companyStatsMeasure[[]companyCodeStat]
+	codeRefreshed      companyStatsMeasure[[]companyCodeRefreshed]
+	memberTasks        companyStatsMeasure[[]companyWorkspaceMemberTask]
+	memberIdentities   companyStatsMeasure[[]companyMemberIdentity]
+	memberCode         companyStatsMeasure[[]companyWorkspaceMemberCodeRow]
+	codeAuthorBindings companyStatsMeasure[[]companyCodeAuthorBinding]
 }
 
 type companyStatsMeasure[T any] struct {
@@ -1124,6 +1124,9 @@ func (h *Handler) loadCompanyStatsMeasures(
 	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.memberCode, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyWorkspaceMemberCodeRow, error) {
 		return listCompanyWorkspaceMemberCode(ctx, tx, workspaceIDs, since, until)
 	})
+	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.codeAuthorBindings, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyCodeAuthorBinding, error) {
+		return listCompanyCodeAuthorBindings(ctx, tx, workspaceIDs)
+	})
 	wg.Wait()
 	return out
 }
@@ -1489,24 +1492,26 @@ func foldCompanyStats(
 		}
 	}
 	if stats.memberCode.err == nil && stats.memberIdentities.err == nil {
-		// Match each git author to a workspace member the same way the delivery
-		// board does: by name, email or the email's local part, dropping keys
-		// shared by two members.
-		ownersByWorkspace := map[string]map[string]string{}
-		ambiguousByWorkspace := map[string]map[string]struct{}{}
+		// Match each git author to a workspace member through the shared
+		// identity resolver: exact email/local/name keys, pinyin shorthand of
+		// Chinese display names, and an admin's manual binding.
+		resolvers := map[string]*codeAuthorResolver{}
 		for _, row := range stats.memberIdentities.rows {
-			owners := ownersByWorkspace[row.workspaceID]
-			if owners == nil {
-				owners = map[string]string{}
-				ownersByWorkspace[row.workspaceID] = owners
-				ambiguousByWorkspace[row.workspaceID] = map[string]struct{}{}
+			resolver := resolvers[row.workspaceID]
+			if resolver == nil {
+				resolver = newCodeAuthorResolver()
+				resolvers[row.workspaceID] = resolver
 			}
-			for _, key := range memberIdentityKeys(row) {
-				if previous, exists := owners[key]; exists && previous != row.userID {
-					ambiguousByWorkspace[row.workspaceID][key] = struct{}{}
-					continue
+			resolver.addMember(codeAuthorMember{
+				UserID: row.userID, Name: row.name, Email: row.email,
+				GitName: row.gitName, GitEmail: row.gitEmail, GitHubLogin: row.githubLogin,
+			})
+		}
+		if stats.codeAuthorBindings.err == nil {
+			for _, row := range stats.codeAuthorBindings.rows {
+				if resolver := resolvers[row.workspaceID]; resolver != nil {
+					resolver.addBinding(row.authorKey, row.userID)
 				}
-				owners[key] = row.userID
 			}
 		}
 		type codeAccumulator struct {
@@ -1515,12 +1520,11 @@ func foldCompanyStats(
 		}
 		byWorkspace := map[string]map[string]*codeAccumulator{}
 		for _, row := range stats.memberCode.rows {
-			owners := ownersByWorkspace[row.workspaceID]
-			ambiguous := ambiguousByWorkspace[row.workspaceID]
-			userID, ok := matchCodeAuthor(owners, ambiguous, row.author, row.authorEmail)
+			match, ok := resolvers[row.workspaceID].resolve(row.author, row.authorEmail)
 			if !ok {
 				continue
 			}
+			userID := match.UserID
 			byUser := byWorkspace[row.workspaceID]
 			if byUser == nil {
 				byUser = map[string]*codeAccumulator{}
@@ -1684,68 +1688,4 @@ func foldCompanyStats(
 			resp.Code.RefreshedAt = &v
 		}
 	}
-}
-
-// memberIdentityKeys lists every identity a member's git commits may carry:
-// the account name and email, an explicit git identity, and a linked GitHub
-// login.
-func memberIdentityKeys(row companyMemberIdentity) []string {
-	keys := make([]string, 0, 8)
-	seen := map[string]bool{}
-	add := func(values ...string) {
-		for _, value := range values {
-			key := normalizeCodeAuthor(value)
-			if key == "" || seen[key] {
-				continue
-			}
-			seen[key] = true
-			keys = append(keys, key)
-		}
-	}
-	add(codeAuthorKeys(row.name, row.email)...)
-	add(codeAuthorKeys(row.gitName, row.gitEmail)...)
-	add(row.githubLogin)
-	return keys
-}
-
-// matchCodeAuthor resolves a commit's author name or email to a workspace
-// member. Git authors in this workspace often use a Chinese display name while
-// the account login is the email local part (for example 王 林海 commits with
-// wanglh@hustcad.com), so the email is tried before the display name.
-func matchCodeAuthor(owners map[string]string, ambiguous map[string]struct{}, author, email string) (string, bool) {
-	local := ""
-	if cut, _, found := strings.Cut(email, "@"); found {
-		local = normalizeCodeAuthor(cut)
-	}
-	keys := []string{normalizeCodeAuthor(email), normalizeCodeAuthor(author), local}
-	for _, key := range keys {
-		if key == "" {
-			continue
-		}
-		if _, bad := ambiguous[key]; bad {
-			continue
-		}
-		if userID, ok := owners[key]; ok {
-			return userID, true
-		}
-	}
-	// Some git identities abbreviate the account name (yangj for yangjing).
-	// Accept a unique prefix so that one member still gets their commits,
-	// while a prefix shared by two members stays unmatched.
-	if len(local) >= 3 {
-		matched := ""
-		for key, userID := range owners {
-			if _, bad := ambiguous[key]; bad || !strings.HasPrefix(key, local) {
-				continue
-			}
-			if matched != "" && matched != userID {
-				return "", false
-			}
-			matched = userID
-		}
-		if matched != "" {
-			return matched, true
-		}
-	}
-	return "", false
 }
