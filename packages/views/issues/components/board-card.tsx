@@ -13,7 +13,12 @@ import { ActorAvatar } from "../../common/actor-avatar";
 import { CardControl } from "../../common/card-control";
 import { useWorkspacePaths, issueRouteRef } from "@multica/core/paths";
 import { useActorName } from "@multica/core/workspace/hooks";
-import { useT, useTimeAgo } from "../../i18n";
+import { Clock } from "@multica/ui/icons";
+import { useLocale, useT, useTimeAgo } from "../../i18n";
+import { DeferredTooltip } from "../../common/deferred-tooltip";
+import { useMinuteNow } from "../../common/use-now";
+import { useViewingTimezone } from "../../common/use-viewing-timezone";
+import { formattableTimeZone, formatExactTime } from "../../common/relative-time";
 import { AssigneePicker } from "./pickers";
 import { useViewStore } from "@multica/core/issues/stores/view-store-context";
 import { IssueActionsContextMenu } from "../actions";
@@ -44,6 +49,29 @@ function labelToneOf(name: string): LabelChipTone {
   return URGENT_LABEL_NAMES.has(name.trim().toLowerCase()) ? "destructive" : "neutral";
 }
 
+const MINUTE_MS = 60_000;
+
+/**
+ * The condensed update hint on a board card: "just now" under a minute, then
+ * `5m` / `3h` / `12d`. Returns null for a missing or unparsable timestamp so
+ * the caller can omit the hint entirely.
+ */
+export function formatShortUpdated(
+  iso: string,
+  nowMs: number,
+  justNow: string,
+): string | null {
+  if (!iso) return null;
+  const at = new Date(iso).getTime();
+  if (Number.isNaN(at)) return null;
+  const minutes = Math.floor((nowMs - at) / MINUTE_MS);
+  if (minutes < 1) return justNow;
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
+}
+
 // The board card is a three-layer read: title first, one metadata line, at
 // most one chip line (project pill + labels). The identifier sits above the
 // title as its own micro row so it stays copyable and never truncates;
@@ -62,7 +90,11 @@ export const BoardCardContent = memo(function BoardCardContent({
   project?: Project;
 }) {
   const { t } = useT("issues");
+  const { t: tCommon } = useT("common");
   const timeAgo = useTimeAgo();
+  const locale = useLocale();
+  const now = useMinuteNow();
+  const timeZone = formattableTimeZone(useViewingTimezone());
   const storeProperties = useViewStore((s) => s.cardProperties);
   const viewMode = useViewStore((s) => s.viewMode);
   const grouping = useViewStore((s) => s.grouping);
@@ -102,6 +134,14 @@ export const BoardCardContent = memo(function BoardCardContent({
   const showProject =
     storeProperties.project && cardGrouping !== "project" && !!project;
   const showChildProgress = storeProperties.childProgress && !!childProgress;
+  const shortUpdated = formatShortUpdated(
+    issue.updated_at,
+    now,
+    tCommon(($) => $.time.just_now),
+  );
+  const fullUpdated = shortUpdated
+    ? `${t(($) => $.card.updated_ago, { time: timeAgo(issue.updated_at) })} · ${formatExactTime(issue.updated_at, locale, timeZone)}`
+    : null;
   const showLabels = storeProperties.labels && labels.length > 0;
   // Keeps the label row from rendering an empty flex container when the status
   // chip is the only thing in it and it decides to render nothing.
@@ -201,9 +241,24 @@ export const BoardCardContent = memo(function BoardCardContent({
               </span>
             </span>
           )}
-          <span className="shrink-0 whitespace-nowrap">
-            {t(($) => $.card.updated_ago, { time: timeAgo(issue.updated_at) })}
-          </span>
+          {shortUpdated && (
+            <DeferredTooltip
+              openOnFocus
+              content={fullUpdated}
+              trigger={
+                <time
+                  data-slot="board-card-updated"
+                  dateTime={issue.updated_at}
+                  tabIndex={0}
+                  aria-label={fullUpdated ?? undefined}
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-sm text-caption text-muted-foreground tabular-nums focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  <Clock className="size-3 text-faint-foreground" aria-hidden="true" />
+                  <span>{shortUpdated}</span>
+                </time>
+              }
+            />
+          )}
         </span>
       </div>
 
