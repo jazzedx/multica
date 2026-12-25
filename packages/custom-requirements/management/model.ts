@@ -545,6 +545,16 @@ function selfOrDescendants(
   return node.children.some((child) => selfOrDescendants(child, predicate));
 }
 
+export function isBlockedNode(node: ManagedRequirementNode): boolean {
+  return selfOrDescendants(
+    node,
+    (candidate) =>
+      candidate.devState === "blocked" ||
+      candidate.requirement.blocked === true ||
+      candidate.requirement.group === "abnormal",
+  );
+}
+
 function matchesNonPhase(node: ManagedRequirementNode, query: ManagementQuery): boolean {
   if (query.source !== "all") {
     if (!selfOrDescendants(node, (candidate) => candidate.sourceWorkbench === query.source)) {
@@ -567,19 +577,7 @@ function matchesNonPhase(node: ManagedRequirementNode, query: ManagementQuery): 
       return false;
     }
   }
-  if (query.blocked) {
-    if (
-      !selfOrDescendants(
-        node,
-        (candidate) =>
-          candidate.devState === "blocked" ||
-          candidate.requirement.blocked === true ||
-          candidate.requirement.group === "abnormal",
-      )
-    ) {
-      return false;
-    }
-  }
+  if (query.blocked && !isBlockedNode(node)) return false;
   const needle = query.q.trim().toLowerCase();
   if (needle && !matchesText(node, needle)) return false;
   return true;
@@ -653,12 +651,8 @@ export function managementMetrics(nodes: readonly ManagedRequirementNode[]): Man
       if (feature.devIssues.length === 0 && feature.devState === "no_issue") {
         featuresWithoutIssue += 1;
       }
-      if (feature.devState === "blocked") blocked += 1;
     }
-    const epicBlocked =
-      epic.children.every((child) => child.devState !== "blocked") &&
-      (epic.requirement.blocked === true || epic.requirement.group === "abnormal");
-    if (epicBlocked) blocked += 1;
+    if (isBlockedNode(epic)) blocked += 1;
   }
   return {
     epics: nodes.length,

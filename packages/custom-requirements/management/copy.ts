@@ -50,20 +50,13 @@ export const MANAGEMENT_COPY = {
   noMatch: "没有符合条件的需求",
   clearFilters: "清空筛选",
   hiddenNotice: "该需求已被当前筛选隐藏，详情仍然保留。",
-  summary: (count: number) => `当前筛选共 ${count} 个 Epic`,
   pageTruncated: (shown: number, total: number) => `已加载 ${shown} 条需求，服务端共 ${total} 条`,
-
-  metrics: {
-    epics: "Epic",
-    epicsBreakdown: (research: number, manual: number, other: number) =>
-      `调研工作台 ${research} · 手工输入 ${manual} · 其他 ${other}`,
-    features: "Feature/Story",
-    featuresBreakdown: (pending: number) => `待创建 Issue ${pending}`,
+  statsLabel: "需求统计",
+  stats: {
+    pending: "待创建 Issue",
     devIssues: "研发 Issue",
-    devIssuesBreakdown: (progress: number, done: number) =>
-      `进行中 ${progress} · 已完成 ${done}`,
-    blocked: "需关注",
-    blockedBreakdown: (count: number) => `阻塞 ${count}`,
+    devBreakdown: (progress: number, done: number) => `（进行中 ${progress} · 已完成 ${done}）`,
+    blocked: "阻塞",
   },
 
   tabs: {
