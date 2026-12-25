@@ -158,3 +158,31 @@ WHERE m.workspace_id = ANY($1::uuid[]) AND u.kind = 'human'`, workspaceIDs)
 	}
 	return items, rows.Err()
 }
+
+// companyCodeAuthorBinding is one admin override that pins a git author name
+// to a workspace member across every board (VTX-438).
+type companyCodeAuthorBinding struct {
+	workspaceID string
+	authorKey   string
+	userID      string
+}
+
+func listCompanyCodeAuthorBindings(ctx context.Context, tx pgx.Tx, workspaceIDs []pgtype.UUID) ([]companyCodeAuthorBinding, error) {
+	rows, err := tx.Query(ctx, `
+SELECT workspace_id::text, author_key, user_id::text
+FROM repository_code_author_binding
+WHERE workspace_id = ANY($1::uuid[])`, workspaceIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []companyCodeAuthorBinding
+	for rows.Next() {
+		var item companyCodeAuthorBinding
+		if err := rows.Scan(&item.workspaceID, &item.authorKey, &item.userID); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
