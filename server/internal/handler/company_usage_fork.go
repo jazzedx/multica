@@ -199,6 +199,9 @@ type CompanyMemberActivityWorkspace struct {
 	// OwnerEmail is the earliest workspace owner's email; empty when there is
 	// no owner row. The page groups workspaces into companies by its domain.
 	OwnerEmail string `json:"owner_email"`
+	// OwnerName is the earliest workspace owner's display name; empty when
+	// there is no owner row or the owner has no name.
+	OwnerName string `json:"owner_name"`
 	// ViewerRole is the viewer's role in this workspace, nil when the viewer
 	// is not a member; the page only links into workspaces the viewer can open.
 	ViewerRole *string                `json:"viewer_role"`
@@ -1186,7 +1189,8 @@ func buildCompanyMemberActivity(
 		id := uuidToString(ws.ID)
 		index[id] = i
 		row := CompanyMemberActivityWorkspace{
-			ID: id, Name: ws.Name, Slug: ws.Slug, Members: ws.Members, OwnerEmail: ws.OwnerEmail,
+			ID: id, Name: ws.Name, Slug: ws.Slug, Members: ws.Members,
+			OwnerEmail: ws.OwnerEmail, OwnerName: ws.OwnerName,
 		}
 		if role, ok := viewerRoles[id]; ok {
 			row.ViewerRole = &role

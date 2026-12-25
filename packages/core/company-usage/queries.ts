@@ -318,6 +318,7 @@ export const CompanyMemberActivitySchema = z
             last_active_on: z.string().nullable().catch(null),
             viewer_role: z.string().nullable().catch(null),
             owner_email: z.string().catch(""),
+            owner_name: z.string().catch(""),
             agents: WorkspaceAgentsSchema,
             tasks: WorkspaceTasksSchema,
             models: z.array(CompanyModelUsageSchema).nullable().catch(null),

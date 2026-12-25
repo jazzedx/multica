@@ -12,7 +12,7 @@
   "empty_description": "当前公司和工作区范围下没有可展示的工作区。",
   "partial_note": "读取失败的项目显示为「无法获取」，不会显示为 0。",
   "you_are_in": "你所在",
-  "owner_tag": "所有者",
+  "owner_tag": "所有者：{{name}}",
   "controls": {
     "company_label": "公司",
     "company_all": "全部公司",

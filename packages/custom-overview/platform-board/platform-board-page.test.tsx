@@ -96,6 +96,7 @@ function workspace(index: number, overrides: Record<string, unknown> = {}) {
   const members = 20 - index;
   const ownerEmail =
     index === 12 ? "" : index % 2 === 0 ? `owner${index}@poissonsoft.com` : `owner${index}@hustcad.com`;
+  const ownerName = index === 12 ? "" : `Owner ${String(index).padStart(2, "0")}`;
   return {
     id: `ws-${index}`,
     name: `Workspace ${String(index).padStart(2, "0")}`,
@@ -109,6 +110,7 @@ function workspace(index: number, overrides: Record<string, unknown> = {}) {
     last_active_on: "2026-12-24",
     viewer_role: index === 1 ? "owner" : null,
     owner_email: ownerEmail,
+    owner_name: ownerName,
     agents: { total: 2, runs: 30 - index, runs_succeeded: 27 - index, runs_failed: 3, runs_cancelled: 1 },
     tasks: {
       created: 12 - index,
@@ -518,22 +520,32 @@ it("uses the prototype's categorical colors for the four trend dimensions", asyn
   await waitFor(() => expect(screen.getByTestId("trend-current").getAttribute("stroke")).toBe("var(--chart-cat-6)"));
 });
 
-it("marks a workspace the viewer owns with the owner tag", async () => {
-  const data = report();
-  data.workspaces[1] = { ...data.workspaces[1]!, viewer_role: "member" };
-  answer(data);
+it("shows the workspace owner's name on the ranking row", async () => {
+  answer();
   render(page(<PlatformBoardPage />) as never);
   await waitFor(() => expect(screen.getByTestId("ws-row-ws-1")).toBeTruthy());
 
   const owned = screen.getByTestId("ws-row-ws-1");
-  const ownerTag = within(owned).getByText("owner_tag");
-  expect(ownerTag.classList.contains("whitespace-nowrap")).toBe(true);
-  expect(ownerTag.classList.contains("shrink-0")).toBe(true);
-  expect(within(owned).queryByText("you_are_in")).toBeNull();
+  const ownerTag = owned.querySelector("[data-testid='owner-tag']");
+  expect(ownerTag).not.toBeNull();
+  expect(ownerTag!.getAttribute("title")).toBe("Owner 01");
+  expect(ownerTag!.classList.contains("whitespace-nowrap")).toBe(true);
+  expect(ownerTag!.classList.contains("shrink-0")).toBe(true);
+  // The viewer's own membership tag is independent of who owns the workspace.
+  expect(within(owned).getByText("you_are_in")).toBeTruthy();
 
-  const member = screen.getByTestId("ws-row-ws-2");
-  expect(within(member).getByText("you_are_in")).toBeTruthy();
-  expect(within(member).queryByText("owner_tag")).toBeNull();
+  const other = screen.getByTestId("ws-row-ws-2");
+  expect(other.querySelector("[data-testid='owner-tag']")?.getAttribute("title")).toBe("Owner 02");
+  expect(within(other).queryByText("you_are_in")).toBeNull();
+});
+
+it("omits the owner tag when the workspace has no owner name", async () => {
+  const data = report();
+  data.workspaces[0] = { ...data.workspaces[0]!, owner_name: "" };
+  answer(data);
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("ws-row-ws-1")).toBeTruthy());
+  expect(screen.getByTestId("ws-row-ws-1").querySelector("[data-testid='owner-tag']")).toBeNull();
 });
 
 it("stacks the ranking row below the container breakpoint so tags stay in their column", async () => {
