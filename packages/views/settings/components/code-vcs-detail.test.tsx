@@ -127,7 +127,7 @@ describe("VCSConnectionDetail", () => {
     renderDetail();
     await user.click(screen.getByRole("radio", { name: "Member mode" }));
     await user.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(mockUpdateRouting).toHaveBeenCalledWith("ws-1", "vcs-1", { relay_id: null, auth_mode: "personal" }));
+    await waitFor(() => expect(mockUpdateRouting).toHaveBeenCalledWith("ws-1", "vcs-1", { connection_mode: "direct", auth_mode: "personal" }));
   });
 
   it("refuses fixed-token mode without a team account", async () => {
@@ -246,7 +246,7 @@ describe("VCSConnectionDetail", () => {
     };
     renderDetail({ relay_id: "relay-uuid-1" }, false);
     const mode = screen.getByRole("combobox");
-    expect(mode).toHaveTextContent("Workshop · Online");
+    expect(mode).toHaveTextContent("Relay");
     expect(mode).toBeDisabled();
     expect(screen.queryByText("relay-uuid-1")).toBeNull();
     expect(screen.queryByText(/Could not load relay information/)).toBeNull();
@@ -258,12 +258,30 @@ describe("VCSConnectionDetail", () => {
   it("shows members the direct connection mode when the host is not routed through a relay", () => {
     renderDetail({ relay_id: null }, false);
     const mode = screen.getByRole("combobox");
-    expect(mode).toHaveTextContent("Direct connection");
+    expect(mode).toHaveTextContent("Direct");
     expect(mode).toBeDisabled();
   });
 
   it("lets admins change the relay", () => {
     renderDetail({ relay_id: null }, true);
     expect(screen.getByRole("combobox")).toBeEnabled();
+  });
+
+  it("keeps an HTTP instance direct and disables relay modes", async () => {
+    mockUpdateRouting.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    renderDetail({ instance_url: "http://git.acme.dev:3300", relay_id: null, connection_mode: "adaptive" });
+
+    expect(screen.getByText(/connects directly without a relay station/)).toBeInTheDocument();
+    const mode = screen.getByRole("combobox");
+    expect(mode).toHaveTextContent("Direct");
+
+    await user.click(mode);
+    expect(await screen.findByRole("option", { name: "Adaptive" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("option", { name: "Relay" })).toHaveAttribute("aria-disabled", "true");
+    await user.keyboard("{Escape}");
+
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mockUpdateRouting).toHaveBeenCalledWith("ws-1", "vcs-1", { connection_mode: "direct", auth_mode: "personal" }));
   });
 });

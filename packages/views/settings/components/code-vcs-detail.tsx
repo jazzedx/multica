@@ -51,6 +51,15 @@ function errorMessage(error: unknown, fallback: string): string {
   return error instanceof ApiError && error.message ? error.message : fallback;
 }
 
+/** Relay stations reach code hosts only over HTTPS. */
+function relaySupported(instanceUrl: string): boolean {
+  try {
+    return new URL(instanceUrl).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 /**
  * One code host's detail page: how it connects and acts (访问设置), the two
  * accounts it can act with (账号: the workspace team account and the viewer's
@@ -78,9 +87,10 @@ export function VCSConnectionDetail({
   const teamConfigured = connection.board_token_set === true;
 
   // ── 访问设置 ───────────────────────────────────────────────────────────
-  const [relayId, setRelayId] = useState<string | null>(connection.relay_id ?? null);
+  const canRelay = relaySupported(connection.instance_url);
+  const [relayId, setRelayId] = useState<string | null>(canRelay ? (connection.relay_id ?? null) : null);
   const [connectionMode, setConnectionMode] = useState<"adaptive" | "relay" | "direct">(
-    connection.connection_mode ?? (connection.relay_id ? "relay" : "direct"),
+    canRelay ? (connection.connection_mode ?? (connection.relay_id ? "relay" : "direct")) : "direct",
   );
   const [personal, setPersonal] = useState(connection.auth_mode !== "fixed");
   const [savingAccess, setSavingAccess] = useState(false);
@@ -370,6 +380,7 @@ export function VCSConnectionDetail({
                 if (draft.connectionMode) setConnectionMode(draft.connectionMode);
               }}
               disabled={!canManage || savingAccess}
+              relayDisabled={!canRelay}
               labels={{
                 route: t(($) => $.vcs.connection_mode_label),
                 identity: t(($) => $.vcs.identity_mode_label),
@@ -377,6 +388,9 @@ export function VCSConnectionDetail({
                 fixed: t(($) => $.vcs.mode_fixed),
               }}
             />
+            {!canRelay ? (
+              <p className="text-caption text-muted-foreground">{t(($) => $.vcs.http_direct_only)}</p>
+            ) : null}
             {!personal && !teamConfigured ? (
               <p className="text-caption text-muted-foreground">{t(($) => $.vcs.mode_fixed_requires_team)}</p>
             ) : null}

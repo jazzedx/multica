@@ -67,6 +67,10 @@ func (h *Handler) directVCSLogin(w http.ResponseWriter, r *http.Request, id, ws 
 	} else if len(rawRelay) > 0 {
 		relayed = string(rawRelay) != "null"
 	}
+	// A plain HTTP instance cannot be relayed; it is validated directly.
+	if relayed && !vcsRelayHTTPS(conn.InstanceUrl) {
+		relayed = false
+	}
 	if relayed || mode == nil && conn.AuthMode != "fixed" {
 		return pgtype.Text{}, true
 	}
@@ -208,6 +212,19 @@ func (h *Handler) UpdateVCSRelay(w http.ResponseWriter, r *http.Request) {
 			connectionMode = connectionModeDirect
 		} else {
 			connectionMode = connectionModeRelay
+		}
+	}
+	if usesRelay(connectionMode) {
+		// Relay stations reach code hosts only over HTTPS. An http instance
+		// resolves an adaptive connection to direct and refuses an explicit
+		// relay binding.
+		if !vcsRelayHTTPS(conn.InstanceUrl) {
+			if connectionMode == connectionModeRelay || len(req.RelayID) > 0 && string(req.RelayID) != "null" {
+				writeError(w, 400, "relay requires an HTTPS instance URL")
+				return
+			}
+			connectionMode = connectionModeDirect
+			relayID = pgtype.UUID{}
 		}
 	}
 	if usesRelay(connectionMode) {

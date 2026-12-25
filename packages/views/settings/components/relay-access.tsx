@@ -154,6 +154,7 @@ export function RelayRouteField({
   relayId,
   disabled,
   requireRelay,
+  relayDisabled,
   onChange,
   label,
   mode,
@@ -163,6 +164,8 @@ export function RelayRouteField({
   relayId: string | null;
   disabled?: boolean;
   requireRelay?: boolean;
+  /** The target cannot be reached through a relay station (e.g. a plain HTTP code host). */
+  relayDisabled?: boolean;
   onChange: (relayId: string | null) => void;
   label?: string;
   mode?: AccessConnectionMode;
@@ -197,8 +200,8 @@ export function RelayRouteField({
   }
   if (mode !== undefined && onModeChange) {
     const modeItems = [
-      { value: "adaptive", label: t(($) => $.relays.mode_adaptive), disabled: !!requireRelay },
-      { value: "relay", label: t(($) => $.relays.mode_relay), disabled: false },
+      { value: "adaptive", label: t(($) => $.relays.mode_adaptive), disabled: !!requireRelay || !!relayDisabled },
+      { value: "relay", label: t(($) => $.relays.mode_relay), disabled: !!relayDisabled },
       { value: "direct", label: t(($) => $.relays.mode_direct), disabled: !!requireRelay },
     ];
     return (
@@ -287,12 +290,15 @@ export function RelayAccessFields({
   onChange,
   disabled,
   requireRelay,
+  relayDisabled,
   labels,
 }: AccessProps & {
   draft: AccessDraft;
   onChange: (draft: AccessDraft) => void;
   disabled?: boolean;
   requireRelay?: boolean;
+  /** The target cannot be reached through a relay station (e.g. a plain HTTP code host). */
+  relayDisabled?: boolean;
   /** Overrides the shared access labels, e.g. 连接模式 / 访问身份模式 on code hosts. */
   labels?: { route?: string; identity?: string; personal?: string; fixed?: string };
 }) {
@@ -310,6 +316,7 @@ export function RelayAccessFields({
           relayId={draft.relayId}
           disabled={disabled}
           requireRelay={requireRelay}
+          relayDisabled={relayDisabled}
           label={labels?.route}
           mode={draft.connectionMode ?? (draft.relayId ? "relay" : "direct")}
           onModeChange={(connectionMode) =>
