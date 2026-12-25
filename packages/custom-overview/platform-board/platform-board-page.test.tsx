@@ -518,6 +518,37 @@ it("uses the prototype's categorical colors for the four trend dimensions", asyn
   await waitFor(() => expect(screen.getByTestId("trend-current").getAttribute("stroke")).toBe("var(--chart-cat-6)"));
 });
 
+it("marks a workspace the viewer owns with the owner tag", async () => {
+  const data = report();
+  data.workspaces[1] = { ...data.workspaces[1]!, viewer_role: "member" };
+  answer(data);
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("ws-row-ws-1")).toBeTruthy());
+
+  const owned = screen.getByTestId("ws-row-ws-1");
+  const ownerTag = within(owned).getByText("owner_tag");
+  expect(ownerTag.classList.contains("whitespace-nowrap")).toBe(true);
+  expect(ownerTag.classList.contains("shrink-0")).toBe(true);
+  expect(within(owned).queryByText("you_are_in")).toBeNull();
+
+  const member = screen.getByTestId("ws-row-ws-2");
+  expect(within(member).getByText("you_are_in")).toBeTruthy();
+  expect(within(member).queryByText("owner_tag")).toBeNull();
+});
+
+it("stacks the ranking row below the container breakpoint so tags stay in their column", async () => {
+  answer();
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("ws-row-ws-1")).toBeTruthy());
+
+  expect(screen.getByTestId("activity-ranking").className).toContain("@container");
+  const row = screen.getByTestId("ws-row-ws-1");
+  expect(row.className).toContain("grid-cols-[20px_minmax(0,1fr)_auto_16px]");
+  expect(row.className).toContain("@xl:grid-cols-[20px_minmax(0,1fr)_minmax(0,2fr)_auto_16px]");
+  expect(row.className).toContain("@xl:grid-rows-[auto]");
+  expect(row.querySelector("[data-testid='rank-bar']")?.className).toContain("@xl:col-start-3");
+});
+
 it("keeps the company tag on one line and truncates long workspace names", async () => {
   const longName = `A-very-long-workspace-name-${"x".repeat(120)}`;
   const data = report();
