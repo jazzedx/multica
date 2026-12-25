@@ -3167,7 +3167,8 @@
     "relay_host_untrusted": "릴레이 운영자에게 호스트와 포트를 확인하고 검증된 호스트 키를 릴레이 실행 계정의 ~/.ssh/known_hosts에 등록해 달라고 요청하세요.",
     "invalid_connection": "호스트, 인증 방식 및 허용 디렉터리를 확인하세요.",
     "test_connection": "연결 테스트",
-    "save": "연결 저장"
+    "save": "연결 저장",
+    "refreshed_at": "업데이트 시각"
   },
   "identity": {
     "title": "Connected accounts",

@@ -191,7 +191,8 @@
       "commits": "提交次数",
       "additions": "新增行数",
       "deletions": "删除行数"
-    }
+    },
+    "refreshed_at": "代码数据刷新于"
   },
   "companies": {
     "hustcad": "天喻软件",

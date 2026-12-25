@@ -102,6 +102,7 @@ describe("workspace resource details", () => {
         page: 1,
         per_page: 30,
         has_more: false,
+        refreshed_at: "2026-12-25T02:00:00Z",
       };
     });
     renderWithI18n(
@@ -120,6 +121,7 @@ describe("workspace resource details", () => {
       const card = screen.getByText(label, { selector: "dt" }).parentElement;
       expect(card?.querySelector("dd")).toHaveTextContent(value);
     }
+    expect(screen.getByText(/Refreshed at/)).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "Activity trend" }),
     ).toBeInTheDocument();

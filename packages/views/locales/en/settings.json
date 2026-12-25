@@ -3190,7 +3190,8 @@
     "relay_host_untrusted": "Ask the relay operator to verify the host and port and record the verified host key in the relay account’s ~/.ssh/known_hosts.",
     "invalid_connection": "Check the host, authentication and authorized directory.",
     "test_connection": "Test connection",
-    "save": "Save connection"
+    "save": "Save connection",
+    "refreshed_at": "Refreshed at"
   },
   "identity": {
     "title": "Connected accounts",

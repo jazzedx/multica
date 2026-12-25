@@ -3167,7 +3167,8 @@
     "relay_host_untrusted": "リレーの管理者に、ホストとポートを確認し、検証済みのホスト鍵をリレーの実行アカウントの ~/.ssh/known_hosts に登録するよう依頼してください。",
     "invalid_connection": "ホスト、認証方式、許可ディレクトリを確認してください。",
     "test_connection": "接続テスト",
-    "save": "接続を保存"
+    "save": "接続を保存",
+    "refreshed_at": "更新日時"
   },
   "identity": {
     "title": "Connected accounts",

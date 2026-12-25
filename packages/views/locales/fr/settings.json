@@ -3190,7 +3190,8 @@
     "thirty_days": "30 derniers jours",
     "period_custom": "Personnalisé",
     "range_start": "Date de début",
-    "range_end": "Date de fin"
+    "range_end": "Date de fin",
+    "refreshed_at": "Actualisé le"
   },
   "identity": {
     "title": "Connected accounts",

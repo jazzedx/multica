@@ -3167,7 +3167,8 @@
     "relay_host_untrusted": "请联系中转站操作员核对主机和端口，并将已核实的主机公钥写入中转站运行账号的 ~/.ssh/known_hosts。",
     "invalid_connection": "请检查主机、认证方式和授权目录。",
     "test_connection": "测试连接",
-    "save": "保存连接"
+    "save": "保存连接",
+    "refreshed_at": "数据刷新于"
   },
   "identity": {
     "title": "账号绑定",

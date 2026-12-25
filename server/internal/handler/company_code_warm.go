@@ -80,8 +80,7 @@ func (h *Handler) warmWorkspaceCode(ctx context.Context, wsID pgtype.UUID, since
 		return
 	}
 	member := db.Member{UserID: userID, WorkspaceID: wsID}
-	codeSince, codeUntil := workloadCodeWindow(since, until)
-	window := activityQuery{since: codeSince, until: codeUntil, page: 1, size: 100}
+	window := activityQuery{since: since, until: until, page: 1, size: 100}
 	sem := make(chan struct{}, companyCodeWarmFanout)
 	var group sync.WaitGroup
 	for i := range sources {
@@ -106,10 +105,8 @@ func (h *Handler) warmWorkspaceCode(ctx context.Context, wsID pgtype.UUID, since
 				return
 			}
 			defer done()
-			client.Stats = activityStatsStore{h: h, repoID: source.ID}
-			client.Archive = activityArchive{db: h.DB, ws: wsID, member: userID, repo: source.ID}
-			_, _ = h.cachedActivity(ctx, wsID, member, client.CacheID(source.ID), window, "workload", func() (repoactivity.History, error) {
-				return client.History(ctx, window.since, window.until)
+			_, _ = h.cachedRepositoryActivity(ctx, wsID, member, source.ID, client.CacheScope, window, "history", func() (repoactivity.History, error) {
+				return h.refreshActivitySnapshotHistory(ctx, wsID, member, source.ID, client, "history", window.since, window.until)
 			})
 		}()
 	}
