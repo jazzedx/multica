@@ -1522,6 +1522,10 @@ Seams in upstream files:
 
 `packages/custom-requirements/management/` 的首屏布局收口：去掉 4 张指标卡与底部常驻的「当前筛选共 N 个 Epic」，`Epic` 总数只保留「全部」阶段页签计数；「待创建 Issue / 研发 Issue（进行中 · 已完成）/ 阻塞」收进阶段页签行右侧的紧凑统计（`CompactStats`，取 `managementMetrics(visible)`，随阶段页签与筛选同步）。阻塞口径统一为 `isBlockedNode(node)`，供「仅看阻塞」筛选与 `managementMetrics.blocked` 共用（数 Epic 行数），勾选「仅看阻塞」后统计阻塞数等于列表行数。筛选栏宽屏单行（`sm:flex-nowrap`，下拉限宽 160px），页头职责说明单行省略（不改按钮层级与入口，仍归 VTX-434）；表格行内纵向内边距 `py-2.5` → `py-2`（不改列与 372px 详情占位，仍归 VTX-430）；底部仅在服务端分页截断时提示。不改接口 / 表 / 迁移 / URL 参数 / 依赖。
 
+## 需求管理表格收列与详情按需抽屉（VTX-430）
+
+`packages/custom-requirements/management/` 的层级表格由 7 列收为 4 列（需求 / 层级、当前进展、研发 Issue、更新 / 操作；展开/收起按钮并入「需求 / 层级」列编号前，去掉「展开」「来源」「文档 / 拆分」列，来源与文档信息只保留在详情中）。表格改为 `table-fixed`、`min-w-[600px]`，列宽 自适应 / 136 / 284 / 136px，去掉原 `min-w-[1120px]`；标题与副信息 `truncate` + `title`，Issue chips 不换行并收紧内边距（`px-1.5`，284px 列内两两并排，Epic 行高 129px → 81px，1280×800 首屏可见 ≥ 8 行），Epic 阶段说明改为徽标 `title`，Feature 行不再重复首个研发 Issue 编号；选中行底色改为 `bg-surface-selected`。右侧常驻 372px 详情面板与未选中空占位删除，详情改为按需右侧 `Sheet`（新增 `requirement-sheet.tsx`，480px、小屏占满，标题「需求详情」），复用现有 `RequirementDetailPanel` 区块（去掉其 `aside` 外壳，标题层级改为 h3/h4）；关闭（Esc / 关闭按钮 / 遮罩）清除 `?req=` 并把焦点还给触发行，触发行被筛选隐藏时聚焦表格容器（`data-requirement-table`、`tabIndex=-1`）。不改接口 / 表 / 迁移 / URL 参数 / 依赖；`model.ts` 与 `use-management-requirements.ts` 不变。
+
 ## 流水线控制台（原生数据只读投影）
 
 流水线控制台（`/cockpit/pipeline`）不再读取独立的 `pipeline/state` git 分支，也不新增任何表或迁移：Go 只读聚合接口 `GET /api/pipeline-console/snapshot` 直接读取原生 `issue` / `issue_status` / `issue_workflow` / `project` / `agent_task_queue` / `issue_dependency` / `issue_blocker` / `comment` 与成员/Agent/小队名称，投影为控制台快照；人工决策与后续操作改为写回原生 API（Issue 评论/状态、任务取消、`PATCH /api/issue-workflows/{id}`）。设置页、证据库、追溯链已整体删除；`mode=demo` 保留前端演示 fixture。控制台支持需求树（根 Issue 及其子 Issue）与单 Issue 两种维度，不要求必须存在父需求 Issue。
