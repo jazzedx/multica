@@ -87,6 +87,23 @@ const mocks = vi.hoisted(() => {
           ],
         },
       },
+      {
+        id: "prop-req-state",
+        name: "需求状态",
+        config: {
+          options: [
+            { id: "opt-state-candidate", name: "候选" },
+            { id: "opt-state-pending", name: "待确认" },
+            { id: "opt-state-confirmed", name: "已确认" },
+            { id: "opt-state-scheduled", name: "已排期" },
+          ],
+        },
+      },
+      {
+        id: "prop-confirmer",
+        name: "确认人",
+        config: { options: [{ id: "opt-confirmer-customer", name: "客户" }] },
+      },
     ],
     workflows: [
       {
@@ -129,6 +146,10 @@ vi.mock("@multica/core/docs", () => ({
 
 vi.mock("@multica/core/issues", () => ({
   useCreateIssue: () => ({ mutateAsync: mocks.createIssue }),
+  issueTimelineOptions: (issueId: string) => ({
+    queryKey: ["test-timeline", issueId],
+    queryFn: async () => [],
+  }),
 }));
 
 vi.mock("@multica/core/labels/queries", () => ({
@@ -6306,13 +6327,14 @@ describe("ResearchWorkbench six research zones", () => {
     expect(document.querySelector('nav[aria-label="调研工作台区域"]')).toBeTruthy();
 
     fireEvent.click(document.querySelector('[data-zone="gaps"]') as HTMLElement);
-    await waitFor(() => expect(document.querySelector("[data-zone-placeholder]")).toBeTruthy());
+    await waitFor(() => expect(document.querySelector("[data-gap-panel]")).toBeTruthy());
     expect(mocks.push).toHaveBeenLastCalledWith(
       "/acme/cockpit/research?project=p1&req=MULT-101&zone=gaps",
     );
 
     fireEvent.click(document.querySelector('[data-zone="deliverables"]') as HTMLElement);
-    await waitFor(() => expect(document.querySelector("[data-research-deliverable]")).toBeTruthy());
+    await waitFor(() => expect(document.querySelector("[data-research-deliverable-spec]")).toBeTruthy());
+    expect(document.querySelector("[data-research-deliverable]")).toBeTruthy();
 
     fireEvent.click(document.querySelector('[data-zone="requirements"]') as HTMLElement);
     await waitFor(() => expect(document.querySelector("[data-output-zone]")).toBeTruthy());
@@ -7010,4 +7032,142 @@ describe("ResearchWorkbench review queue wiring (slice B/C)", () => {
     expect(stored.proposals[0]).toMatchObject({ id: "CP-001", status: "待审核" });
   });
 
+});
+
+
+describe("VTX-352 gaps and requirement spec wiring", () => {
+  function confirmedCandidate(
+    id: string,
+    state: string,
+    overrides: Partial<WorkbenchRequirement> = {},
+  ): WorkbenchRequirement {
+    return {
+      ...CANDIDATE,
+      id,
+      issueId: `issue-${id}`,
+      properties: { "prop-req-state": state },
+      ...overrides,
+    } as WorkbenchRequirement;
+  }
+
+  it("renders the gap panel with derived gaps in the gaps zone", async () => {
+    mocks.search = "project=p1&zone=gaps";
+    mocks.changesEntries = {
+      "OQ-001": {
+        change: "conflict",
+        doc_id: "doc-oq",
+        revision: 2,
+        version_number: 2,
+        previous_version: 1,
+        changed_fields: [],
+        conflict: true,
+        conflict_reason: "两种口径不一致",
+      },
+    };
+    renderWorkbench();
+    await waitForCatalog();
+
+    expect(document.querySelector("[data-gap-panel]")).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        (document.querySelector('[data-gap-section="conflict"]') as HTMLElement).textContent,
+      ).toContain("发票规则"),
+    );
+    const conflict = document.querySelector('[data-gap-section="conflict"]') as HTMLElement;
+    expect(conflict.textContent).toContain("两种口径不一致");
+    const customer = document.querySelector('[data-gap-section="customer"]') as HTMLElement;
+    expect(customer.textContent).toContain("发票规则");
+    expect(document.querySelector('[data-gap-section="missing"]')).toBeTruthy();
+    expect(document.querySelector("[data-zone-placeholder]")).toBeNull();
+  });
+
+  it("summarises confirmed requirements and jumps to the docs PRD scenario", async () => {
+    mocks.search = "project=p1&zone=deliverables";
+    renderWorkbench({
+      projectRequirements: [
+        confirmedCandidate("MULT-101", "opt-state-confirmed"),
+        confirmedCandidate("MULT-102", "opt-state-scheduled", { title: "门店调拨" }),
+        confirmedCandidate("MULT-103", "opt-state-pending"),
+      ],
+    });
+    await waitForCatalog();
+
+    expect(document.querySelector("[data-research-deliverable-spec]")).toBeTruthy();
+    expect(document.querySelector("[data-spec-confirmed-count]")?.textContent).toContain(
+      "已确认 2 条 / 项目需求 3 条",
+    );
+    const generate = document.querySelector("[data-spec-generate]") as HTMLButtonElement;
+    expect(generate.disabled).toBe(false);
+    fireEvent.click(generate);
+    expect(mocks.push).toHaveBeenLastCalledWith(
+      "/acme/cockpit/docs?project=p1&req=MULT-101&scenario=prd&reqs=MULT-101%2CMULT-102",
+    );
+  });
+
+  it("counts PRD docs alongside research deliverables in the deliverables badge", async () => {
+    mocks.search = "project=p1";
+    mocks.catalog = catalogFixture({
+      stage_docs: [
+        {
+          doc_id: "doc-prd-1",
+          doc_title: "PRD - 支持门店退换货",
+          revision: 2,
+          category: "PRD",
+          project: "项目一",
+          related_requirements: ["MULT-101"],
+          version_note: "待审 · v2",
+          source_knowledge_ids: [],
+          issues: [],
+        },
+        {
+          doc_id: "doc-report-1",
+          doc_title: "调研成稿 - 项目一",
+          revision: 1,
+          category: "调研成稿",
+          project: "项目一",
+          related_requirements: [],
+          version_note: "AI 草稿 · v1",
+          source_knowledge_ids: [],
+          issues: [],
+        },
+      ],
+    });
+    renderWorkbench();
+    await waitForCatalog();
+
+    const rail = document.querySelector('nav[aria-label="调研区域"]') as HTMLElement;
+    const deliverables = rail.querySelector('[data-zone="deliverables"]') as HTMLElement;
+    expect(deliverables.textContent).toContain("交付物2");
+  });
+
+  it("clears the gap selection when switching Multica projects", async () => {
+    mocks.search = "project=p1&zone=gaps";
+    const view = renderWorkbench();
+    await waitForCatalog();
+
+    const checkbox = document.querySelector('[data-gap-check="GAP-Q-OQ-001"]') as HTMLElement;
+    fireEvent.click(checkbox);
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-gap-check="GAP-Q-OQ-001"]')?.getAttribute("aria-checked"),
+      ).toBe("true"),
+    );
+
+    view.rerender(
+      <QueryClientProvider
+        client={
+          new QueryClient({
+            defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
+          })
+        }
+      >
+        <ResearchWorkbench {...view.props} project={{ ...PROJECT, id: "p2", title: "项目二" }} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-gap-check="GAP-Q-OQ-001"]')?.getAttribute("aria-checked"),
+      ).not.toBe("true"),
+    );
+  });
 });

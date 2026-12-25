@@ -32,6 +32,8 @@ export interface ScenarioChatInput {
   newSessionAgentId: string | null;
   agentAvailable: boolean;
   references: readonly string[];
+  /** One-shot context refs carried by the first send (e.g. confirmed requirements). */
+  deliverableContextRefs?: readonly string[];
 }
 
 export interface ScenarioChatSuggestions {
@@ -68,6 +70,10 @@ export function useScenarioChat(input: ScenarioChatInput): ScenarioChatState {
   const abortRef = useRef<AbortController | null>(null);
   const referencesRef = useRef<readonly string[]>(input.references);
   referencesRef.current = input.references;
+  const deliverableContextRefsRef = useRef<readonly string[]>(
+    input.deliverableContextRefs ?? [],
+  );
+  deliverableContextRefsRef.current = input.deliverableContextRefs ?? [];
 
   const stop = useCallback(() => {
     abortRef.current?.abort();
@@ -134,7 +140,7 @@ export function useScenarioChat(input: ScenarioChatInput): ScenarioChatState {
           // session carries an explicit choice.
           agentId: existingSessionId ? null : sessionAgentId,
           chatSessionId: sessionId,
-          contextRefs: referencesRef.current,
+          contextRefs: [...referencesRef.current, ...deliverableContextRefsRef.current],
         });
         const rawReply = await requestWorkbenchEndpoint(
           "/api/workbench/assistant",

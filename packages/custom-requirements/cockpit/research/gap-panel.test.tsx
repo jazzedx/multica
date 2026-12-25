@@ -1,0 +1,410 @@
+// @vitest-environment jsdom
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { Project } from "@multica/core/types";
+
+const mocks = vi.hoisted(() => {
+  const m = {
+    catalogRaw: null as unknown,
+    docs: new Map<string, { id: string; title: string; content: string; revision: number }>(),
+    getDoc: vi.fn(),
+    createDoc: vi.fn(),
+    updateDoc: vi.fn(),
+  };
+  return m;
+});
+
+vi.mock("@multica/core/api", () => ({
+  api: {
+    getDoc: (id: string) => mocks.getDoc(id),
+  },
+}));
+
+vi.mock("@multica/core/docs", () => ({
+  useCreateDoc: () => ({ mutateAsync: mocks.createDoc }),
+  useUpdateDoc: () => ({ mutateAsync: mocks.updateDoc }),
+}));
+
+import { RESEARCH_COPY } from "./copy";
+import { parseKnowledgeBase } from "./model";
+import { GapPanel } from "./gap-panel";
+
+const PROJECT: Project = {
+  id: "p1",
+  workspace_id: "ws-1",
+  title: "项目一",
+  visibility: "workspace",
+  description: null,
+  icon: null,
+  status: "planned",
+  priority: "none",
+  lead_type: null,
+  lead_id: null,
+  workflow_id: "wf-1",
+  start_date: null,
+  due_date: null,
+  created_at: "2026-12-15T00:00:00Z",
+  updated_at: "2026-12-15T00:00:00Z",
+  issue_count: 0,
+  done_count: 0,
+  resource_count: 0,
+};
+
+function catalogRaw(overrides: Record<string, unknown> = {}) {
+  const folder = (id: string, title: string) => ({ id, title, exists: true });
+  const category = (key: string, title: string, prefix: string, entries: unknown[] = []) => ({
+    key,
+    title,
+    prefix,
+    documents: [{ id: `doc-${key}`, title, revision: 1 }],
+    entries,
+  });
+  return {
+    project_id: "p1",
+    project_name: "华东仓储 WMS 升级",
+    root_folder_title: "项目知识库",
+    exists: true,
+    tree: {
+      root_folder: folder("f-root", "项目知识库"),
+      project_folder: folder("f-project", "华东仓储 WMS 升级 (p1)"),
+      folders: {
+        materials: folder("f-mat", "01 原始素材"),
+        knowledge: folder("f-know", "02 业务知识"),
+        stages: folder("f-stage", "03 阶段文档"),
+        archive: folder("f-arch", "04 复盘归档"),
+      },
+      index_doc: { id: "doc-index", title: "00 项目知识索引", revision: 1 },
+    },
+    materials: [
+      {
+        doc_id: "doc-mat-1",
+        doc_title: "MAT-001 门店访谈",
+        revision: 1,
+        material_id: "MAT-001",
+        name: "门店访谈",
+        material_type: "访谈纪要",
+        source: "客户现场",
+        collected_at: "2026-12-01",
+        related_requirements: [],
+        status: "已处理",
+        searchable_text: "门店访谈旧材料",
+        issues: [],
+        extracted: true,
+        extracted_entry_ids: [],
+      },
+    ],
+    knowledge: [
+      category("business_process", "业务流程", "BP", []),
+      category("business_rule", "业务规则", "BR", [
+        {
+          id: "BR-001",
+          title: "先进先出口径",
+          content: "两种说法不一致",
+          source: "MAT-001",
+          related_requirements: [],
+          status: "待确认",
+          conflict: "两种说法不一致",
+          source_material_ids: ["MAT-001"],
+          line: 3,
+          issues: [],
+        },
+      ]),
+      category("business_term", "业务术语", "TM", []),
+      category("role_responsibility", "角色与职责", "RL", []),
+      category("pain_goal", "业务痛点与目标", "PN", []),
+      category("open_question", "待确认问题", "OQ", [
+        {
+          id: "OQ-001",
+          title: "发票类型",
+          content: "电子发票还是纸质发票？",
+          source: "MAT-001",
+          related_requirements: [],
+          status: "待确认",
+          line: 3,
+          issues: [],
+        },
+        {
+          id: "OQ-002",
+          title: "待客户确认：超期特批",
+          content: "待客户确认",
+          status: "待确认",
+          line: 5,
+          issues: [],
+        },
+      ]),
+    ],
+    stage_docs: [],
+    archive_docs: [],
+    validation_issues: [],
+    ...overrides,
+  };
+}
+
+function resetFixtures(raw: Record<string, unknown> = catalogRaw()) {
+  mocks.catalogRaw = raw;
+  mocks.docs.clear();
+  mocks.getDoc.mockReset();
+  mocks.createDoc.mockReset();
+  mocks.updateDoc.mockReset();
+  mocks.getDoc.mockImplementation(async (id: string) => {
+    const doc = mocks.docs.get(id);
+    if (!doc) throw new Error(`doc not found: ${id}`);
+    return { ...doc };
+  });
+  mocks.createDoc.mockImplementation(async (payload: Record<string, unknown>) => {
+    const doc = {
+      id: "doc-followup-1",
+      title: String(payload.title ?? ""),
+      content: String(payload.content ?? ""),
+      revision: 1,
+    };
+    mocks.docs.set(doc.id, doc);
+    return { ...doc };
+  });
+  mocks.updateDoc.mockImplementation(
+    async (id: string, payload: Record<string, unknown>) => {
+      const current = mocks.docs.get(id) ?? {
+        id,
+        title: "",
+        content: "",
+        revision: 0,
+      };
+      const next = {
+        ...current,
+        content: String(payload.content ?? current.content),
+        revision: current.revision + 1,
+      };
+      mocks.docs.set(id, next);
+      return { ...next };
+    },
+  );
+}
+
+function renderPanel(overrides: Partial<React.ComponentProps<typeof GapPanel>> = {}) {
+  const refreshKnowledgeBase = vi.fn();
+  const onOpenEntry = vi.fn();
+  const onOpenMaterial = vi.fn();
+  const catalog = parseKnowledgeBase(mocks.catalogRaw);
+  const view = render(
+    <GapPanel
+      project={PROJECT}
+      catalog={catalog}
+      changes={{
+        "BR-001": {
+          change: "conflict",
+          docId: "doc-br",
+          revision: 2,
+          versionNumber: 2,
+          previousVersion: 1,
+          changedFields: [],
+          conflict: true,
+        },
+      }}
+      refreshKnowledgeBase={refreshKnowledgeBase}
+      confirmedRequirements={["MULT-101"]}
+      actor="张敏"
+      onOpenEntry={onOpenEntry}
+      onOpenMaterial={onOpenMaterial}
+      {...overrides}
+    />,
+  );
+  return { ...view, refreshKnowledgeBase, onOpenEntry, onOpenMaterial };
+}
+
+beforeEach(() => {
+  resetFixtures();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe("GapPanel", () => {
+  it("lists the three gap sections with coverage, basis and source", () => {
+    renderPanel();
+
+    expect(document.querySelector("[data-gap-panel]")).toBeTruthy();
+    const coverage = document.querySelector("[data-gap-coverage]") as HTMLElement;
+    expect(coverage.textContent).toContain(RESEARCH_COPY.gap.coverageTitle);
+    expect(coverage.textContent).toContain("/ 21");
+
+    const missing = document.querySelector('[data-gap-section="missing"]') as HTMLElement;
+    expect(missing.querySelectorAll("[data-gap-item]").length).toBeGreaterThan(10);
+    const conflict = document.querySelector('[data-gap-section="conflict"]') as HTMLElement;
+    expect(conflict.querySelector("[data-gap-item]")?.textContent).toContain("先进先出口径");
+    expect(conflict.textContent).toContain(RESEARCH_COPY.gap.basisLabel);
+    expect(conflict.textContent).toContain(RESEARCH_COPY.gap.sourceLabel);
+
+    const customer = document.querySelector('[data-gap-section="customer"]') as HTMLElement;
+    expect(customer.querySelector('[data-gap-item="GAP-Q-OQ-001"]')?.textContent).toContain("发票类型");
+    // The conflict-deferred OQ is not listed as a second gap.
+    expect(customer.querySelector('[data-gap-item="GAP-Q-OQ-002"]')).toBeNull();
+
+  });
+
+  it("selects gaps, generates follow-up items, saves as a new doc and exports", async () => {
+    const onOpenEntry = vi.fn();
+    const refresh = vi.fn();
+    renderPanel({ onOpenEntry, refreshKnowledgeBase: refresh });
+
+    fireEvent.click(document.querySelector('[data-gap-check="GAP-C-BR-001"]') as HTMLElement);
+    await waitFor(() =>
+      expect((document.querySelector("[data-gap-generate]") as HTMLButtonElement).disabled).toBe(false),
+    );
+    fireEvent.click(document.querySelector("[data-gap-generate]") as HTMLElement);
+    (fireEvent.click as unknown as (el: HTMLElement) => void)(
+      document.querySelector('[data-gap-check="GAP-C-BR-001"]') as HTMLElement,
+    );
+
+    await waitFor(() => expect(document.querySelector('[data-follow-up-item="P-01"]')).toBeTruthy());
+    expect(document.querySelector('[data-follow-up-item="P-01"]')?.textContent).toContain("冲突项");
+
+    fireEvent.click(document.querySelector("[data-gap-save]") as HTMLElement);
+    await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
+    const payload = mocks.createDoc.mock.calls[0]![0] as Record<string, unknown>;
+    expect(payload.title).toBe("追问清单 - 华东仓储 WMS 升级");
+    expect(payload.folderId).toBe("f-stage");
+    expect(String(payload.content)).toContain("- 文档类型：追问清单");
+    expect(String(payload.content)).toContain("- 关联需求：MULT-101");
+    expect(String(payload.content)).toContain("- [ ] P-01 · 冲突项 ·");
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+
+    // Saving again updates the existing document with its latest revision.
+    fireEvent.click(document.querySelector("[data-gap-save]") as HTMLElement);
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(1));
+    const updatePayload = mocks.updateDoc.mock.calls[0]![0] as Record<string, unknown>;
+    expect(updatePayload.id).toBe("doc-followup-1");
+    expect(updatePayload.baseRevision).toBe(1);
+    expect(String(updatePayload.content)).toContain("文档类型：追问清单");
+
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const createObjectURL = vi.fn(() => "blob:followup");
+    const revokeObjectURL = vi.fn();
+    (URL as unknown as { createObjectURL: typeof createObjectURL }).createObjectURL = createObjectURL;
+    (URL as unknown as { revokeObjectURL: typeof revokeObjectURL }).revokeObjectURL = revokeObjectURL;
+    fireEvent.click(document.querySelector("[data-gap-export]") as HTMLElement);
+    expect(clickSpy).toHaveBeenCalled();
+    const link = clickSpy.mock.instances[0] as unknown as HTMLAnchorElement;
+    expect(link.download).toMatch(/^追问清单-华东仓储-WMS-升级-\d{8}\.md$/);
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:followup");
+  });
+
+  it("opens a knowledge page from the source ref", () => {
+    const onOpenEntry = vi.fn();
+    renderPanel({ onOpenEntry });
+    const conflict = document.querySelector('[data-gap-section="conflict"]') as HTMLElement;
+    fireEvent.click(conflict.querySelector('[data-gap-ref="BR-001"]') as HTMLElement);
+    expect(onOpenEntry).toHaveBeenCalledWith("BR-001");
+  });
+
+  it("restores an existing follow-up doc and closes the loop with a new material", async () => {
+    const existingContent = [
+      "- 项目：华东仓储 WMS 升级",
+      "- 关联需求：MULT-101",
+      "- 文档类型：追问清单",
+      "- 状态/版本说明：v1 · 未回答 1 / 已回答 0",
+      "- 来源知识条目：BR-001",
+      "- 生成日期：2026-12-25",
+      "- 生成时素材：MAT-001",
+      "",
+      "## 正文",
+      "",
+      "## 追问清单",
+      "",
+      "- [ ] P-01 · 冲突项 · 关于「先进先出口径」：实际以哪个为准？（来源：BR-001）",
+      "",
+      "## 闭环记录",
+      "",
+      "- 暂无闭环记录",
+      "",
+    ].join("\n");
+    const raw = catalogRaw({
+      materials: [
+        ...(catalogRaw().materials as unknown[]),
+        {
+          doc_id: "doc-mat-2",
+          doc_title: "MAT-004 补充访谈",
+          revision: 1,
+          material_id: "MAT-004",
+          name: "补充访谈",
+          material_type: "访谈纪要",
+          source: "客户现场",
+          collected_at: "2026-12-26",
+          related_requirements: [],
+          status: "已处理",
+          searchable_text: "补充访谈：先进先出口径以入库批次为准。",
+          issues: [],
+          extracted: true,
+          extracted_entry_ids: [],
+        },
+      ],
+      stage_docs: [
+        {
+          doc_id: "doc-followup-existing",
+          doc_title: "追问清单 - 华东仓储 WMS 升级",
+          revision: 3,
+          category: "追问清单",
+          project: "华东仓储 WMS 升级",
+          related_requirements: ["MULT-101"],
+          version_note: "v1 · 未回答 1 / 已回答 0",
+          source_knowledge_ids: ["BR-001"],
+          issues: [],
+        },
+      ],
+    });
+    resetFixtures(raw);
+    mocks.docs.set("doc-followup-existing", {
+      id: "doc-followup-existing",
+      title: "追问清单 - 华东仓储 WMS 升级",
+      content: existingContent,
+      revision: 3,
+    });
+    renderPanel();
+
+    await waitFor(() =>
+      expect(document.querySelector('[data-follow-up-item="P-01"]')).toBeTruthy(),
+    );
+    const match = await waitFor(() =>
+      document.querySelector('[data-follow-up-match="P-01"]') as HTMLElement,
+    );
+    expect(match.textContent).toContain("疑似已回答：MAT-004");
+
+    fireEvent.click(document.querySelector('[data-follow-up-mark-answered="P-01"]') as HTMLElement);
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(1));
+    const payload = mocks.updateDoc.mock.calls[0]![0] as Record<string, unknown>;
+    expect(payload.id).toBe("doc-followup-existing");
+    expect(payload.baseRevision).toBe(3);
+    expect(String(payload.content)).toContain("- [x] P-01 · 冲突项");
+    expect(String(payload.content)).toContain("（已回答：MAT-004 ·");
+    expect(String(payload.content)).toContain("已在 MAT-004 找到回答");
+    expect(String(payload.content)).toContain("张敏");
+  });
+
+  it("reports the missing stages folder when saving", async () => {
+    const raw = catalogRaw({
+      tree: {
+        ...(catalogRaw().tree as Record<string, unknown>),
+        folders: {
+          materials: { id: "f-mat", title: "01 原始素材", exists: true },
+          knowledge: { id: "f-know", title: "02 业务知识", exists: true },
+          stages: { id: null, title: "03 阶段文档", exists: false },
+          archive: { id: "f-arch", title: "04 复盘归档", exists: true },
+        },
+      },
+    });
+    resetFixtures(raw);
+    renderPanel();
+    const customer = document.querySelector('[data-gap-section="customer"]') as HTMLElement;
+    fireEvent.click(customer.querySelector('[data-gap-check="GAP-Q-OQ-001"]') as HTMLElement);
+    fireEvent.click(document.querySelector("[data-gap-generate]") as HTMLElement);
+    await waitFor(() => expect(document.querySelector('[data-follow-up-item="P-01"]')).toBeTruthy());
+    fireEvent.click(document.querySelector("[data-gap-save]") as HTMLElement);
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        RESEARCH_COPY.gap.noStagesFolder,
+      ),
+    );
+  });
+});
