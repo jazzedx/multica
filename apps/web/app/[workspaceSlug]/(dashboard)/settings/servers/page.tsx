@@ -1,1 +1,1 @@
-export { SettingsPage as default } from "@multica/views/settings";
+export { default } from "../settings-route-page";

@@ -905,7 +905,8 @@
       "workflows": "工作流",
       "voice_input": "语音输入",
       "multica_mcp": "Multica MCP",
-      "welink_notify": "WeLink 通知"
+      "welink_notify": "WeLink 通知",
+      "platform_admins": "平台管理员"
     },
     "groups": {
       "integrations": "集成",
@@ -914,7 +915,8 @@
       "workspace": "工作区",
       "issues": "任务与工作流",
       "connections": "连接与扩展",
-      "device": "本设备"
+      "device": "本设备",
+      "platform": "平台"
     },
     "navigate": "前往设置页面",
     "search": "搜索设置",

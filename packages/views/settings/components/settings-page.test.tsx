@@ -67,16 +67,21 @@ vi.mock("./self-hosted-tab", stub("SelfHostedTab"));
 vi.mock("./mcp-tab", stub("McpTab"));
 vi.mock("./multica-mcp-tab", stub("MulticaMcpTab"));
 vi.mock("./billing-tab", stub("BillingTab"));
-// The search index reads cached notification preferences; the shell has none.
-vi.mock("@tanstack/react-query", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@tanstack/react-query")>()),
-  useQuery: () => ({ data: undefined }),
-}));
-
 const shell = vi.hoisted(() => ({
   appsAvailable: false,
   role: "owner" as "owner" | "admin" | "member" | "guest" | null,
   roleLoading: false,
+  platformAdmin: false,
+}));
+
+// The search index reads cached notification preferences; the shell has none.
+// The platform-admin lookup is the one query the shell itself reads.
+vi.mock("@tanstack/react-query", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-query")>()),
+  useQuery: (options?: { queryKey?: readonly unknown[] }) =>
+    options?.queryKey?.[0] === "global-admins"
+      ? { data: { is_platform_admin: shell.platformAdmin } }
+      : { data: undefined },
 }));
 vi.mock("../../common/use-composio-available", () => ({
   useComposioAvailable: () => shell.appsAvailable,
@@ -150,6 +155,7 @@ beforeEach(() => {
   shell.appsAvailable = false;
   shell.role = "owner";
   shell.roleLoading = false;
+  shell.platformAdmin = false;
   tabs.channelDetail = false;
   configStore.setState({ passwordAuth: false });
   configStore.getState().setFeatureFlags({});
@@ -573,6 +579,54 @@ describe("SettingsPage information architecture", () => {
     expect(within(labels).queryByLabelText(/Only owners/)).toBeNull();
     const multicaMcp = screen.getByRole("link", { name: "Multica MCP" });
     expect(within(multicaMcp).queryByLabelText(/Only owners/)).toBeNull();
+  });
+
+  it("shows the Platform group only to platform administrators and mounts its tab", () => {
+    const platformTabs = [
+      {
+        value: "platform-admins",
+        label: "Platform admins",
+        icon: () => null,
+        content: <div>PlatformAdminsTab</div>,
+      },
+    ];
+
+    shell.platformAdmin = false;
+    shell.role = "owner";
+    const hidden = renderWithI18n(<SettingsPage extraPlatformTabs={platformTabs} />);
+    expect(within(nav()).queryByRole("region", { name: "Platform" })).toBeNull();
+    expect(screen.queryByText("PlatformAdminsTab")).toBeNull();
+    hidden.unmount();
+
+    shell.platformAdmin = true;
+    shell.role = "member";
+    navigationState.search = "tab=platform-admins";
+    renderWithI18n(<SettingsPage extraPlatformTabs={platformTabs} />);
+    const platform = within(nav()).getByRole("region", { name: "Platform" });
+    expect(within(platform).getByRole("link", { name: "Platform admins" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.getByText("PlatformAdminsTab")).toBeInTheDocument();
+  });
+
+  it("falls back from the platform tab when the viewer is not a platform administrator", () => {
+    shell.platformAdmin = false;
+    navigationState.search = "tab=platform-admins";
+    renderWithI18n(
+      <SettingsPage
+        extraPlatformTabs={[
+          {
+            value: "platform-admins",
+            label: "Platform admins",
+            icon: () => null,
+            content: <div>PlatformAdminsTab</div>,
+          },
+        ]}
+      />,
+    );
+    expect(screen.queryByText("PlatformAdminsTab")).toBeNull();
+    expect(screen.getByText("AccountTab")).toBeInTheDocument();
   });
 
   it("places platform settings in a device group", () => {

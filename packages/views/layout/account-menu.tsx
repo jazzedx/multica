@@ -7,11 +7,8 @@ import {
   History,
   LogOut,
   Settings2,
-  Shield,
 } from "@multica/ui/icons";
-import { useQuery } from "@tanstack/react-query";
 import { useAuthStore } from "@multica/core/auth";
-import { globalAdminsOptions } from "@multica/core/welink-notify";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { resolvePublicFileUrl } from "@multica/core/workspace/avatar-url";
 import { ActorAvatar } from "@multica/ui/components/common/actor-avatar";
@@ -52,10 +49,6 @@ export function AccountMenu() {
   const p = useWorkspacePaths();
   const logout = useLogout();
   const name = user?.name ?? "";
-  // Platform administrators (VTX-345) open their page from here. The entry
-  // stays hidden until the identity lookup says yes, so a failure or a plain
-  // member sees nothing.
-  const isPlatformAdmin = useQuery(globalAdminsOptions()).data?.is_platform_admin === true;
   const avatar = (size: "md" | "lg") => (
     <ActorAvatar
       name={name}
@@ -91,12 +84,6 @@ export function AccountMenu() {
             <Settings2 />
             {t(($) => $.account.personal_settings)}
           </DropdownMenuItem>
-          {isPlatformAdmin ? (
-            <DropdownMenuItem render={<AppLink href={p.platformAdmins()} />}>
-              <Shield />
-              {t(($) => $.account.platform_admins)}
-            </DropdownMenuItem>
-          ) : null}
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>

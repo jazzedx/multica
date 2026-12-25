@@ -912,7 +912,8 @@
       "workflows": "Flujos de trabajo",
       "voice_input": "Entrada de voz",
       "multica_mcp": "Multica MCP",
-      "welink_notify": "Notificaciones de WeLink"
+      "welink_notify": "Notificaciones de WeLink",
+      "platform_admins": "Administradores de la plataforma"
     },
     "groups": {
       "integrations": "Integrations",
@@ -921,7 +922,8 @@
       "workspace": "Espacio de trabajo",
       "issues": "Configuración de tareas",
       "connections": "Conexiones y extensiones",
-      "device": "Aplicación de escritorio"
+      "device": "Aplicación de escritorio",
+      "platform": "Plataforma"
     },
     "navigate": "Ir a la página de configuración",
     "admin_only": "Solo los propietarios y administradores pueden cambiar esto",

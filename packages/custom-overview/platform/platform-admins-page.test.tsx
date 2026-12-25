@@ -156,3 +156,12 @@ it("searches any instance user and appoints one", async () => {
     expect(request).toHaveBeenCalledWith("/api/global-admins/u-3", { method: "PUT" }),
   );
 });
+
+it("drops its own page header and scroll chrome when embedded as a settings tab", async () => {
+  answer({ admins: [root, appointed], can_manage: true, is_platform_admin: true });
+  render(page(<PlatformAdminsPage embedded />) as never);
+
+  await waitFor(() => expect(screen.getByTestId("platform-admins-list")).toBeTruthy());
+  expect(screen.queryByRole("banner")).toBeNull();
+  expect(screen.getByTestId("platform-admins-subtitle")).toBeTruthy();
+});

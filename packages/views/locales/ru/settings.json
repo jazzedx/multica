@@ -926,7 +926,8 @@
       "workflows": "Рабочие процессы",
       "voice_input": "Голосовой ввод",
       "multica_mcp": "Multica MCP",
-      "welink_notify": "Уведомления WeLink"
+      "welink_notify": "Уведомления WeLink",
+      "platform_admins": "Администраторы платформы"
     },
     "groups": {
       "integrations": "Integrations",
@@ -935,7 +936,8 @@
       "workspace": "Рабочее пространство",
       "issues": "Задачи и процессы",
       "connections": "Подключения и расширения",
-      "device": "Это устройство"
+      "device": "Это устройство",
+      "platform": "Платформа"
     },
     "navigate": "Перейти на страницу настроек",
     "search": "Поиск настроек",
