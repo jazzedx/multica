@@ -1509,6 +1509,12 @@ move when the issue's project is bound to a non-default workflow.
 - `packages/custom-requirements/cockpit/dev/`：新增「研发 Issue」分区（`dev-issue-panel.tsx`），Feature/Story 队列、创建表单（目标项目/工作流与初始阶段预览/优先级）、关联 Issue 与阶段轨道；`cockpit-page.tsx` 传入 `projectRequirements` 并支持 `?zone=issues` 深链与头部「需求管理」入口。
 - `packages/custom-requirements/management/`：新增「手工录入」Epic 弹窗（`manual-requirement-dialog.tsx`），在需求管理页直接创建带「需求」标签、需求层级 L0、项目归属与「## 来源追溯」的 Epic，无需跳转调研工作台。
 
+口径对齐（2026-12-25 设计评审，唯一口径见 `docs/requirement-management-design.md`「已确认口径」）：
+
+- **保留入口**：需求管理页保留「手工录入 Epic」（`manual-requirement-dialog.tsx`），与调研工作台新建 Epic 并存；研发工作台保留「工程师直接输入」轻量需求（`origin = direct_input`，来源显示「研发直接输入」），不强制全部经 Feature/Story。
+- **推送研发 = 纯推导**：不新增推送状态字段，也不写评论 / 属性标记；Feature/Story 的 `docState.prd` 与 `docState.ued` 均为 `confirmed` 时 `devState` 由 `needs_docs` 变为 `no_issue`，自动出现在研发工作台队列并可创建研发 Issue（`canCreateDevIssue`），取消确认即退出。
+- **研发 Issue 判定**：Feature/Story（L1、带「需求」标签）的子 Issue 中**不带「需求」标签**的条目即研发 Issue（`devIssuesOf` 过滤带「需求」标签的子 Issue）；工程师后续在 Multica 直接新建、挂在 Feature/Story 下且不带「需求」标签的普通子 Issue 同样计入，当前不引入显式标记。
+
 Seams in upstream files:
 
 | File | Change | Risk |
