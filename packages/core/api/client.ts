@@ -1099,6 +1099,19 @@ function workspaceHeader(
   return scope ? { "X-Workspace-Slug": scope } : undefined;
 }
 
+/** Extracts the filename from a Content-Disposition header, when present. */
+function parseContentDispositionFilename(header: string | null): string | null {
+  if (!header) return null;
+  const match = /filename\*?=(?:UTF-8''|")?([^";]+)/i.exec(header);
+  if (!match?.[1]) return null;
+  const raw = match[1].trim().replace(/"$/, "");
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
 function dingTalkGroupSearch(params: ListDingTalkGroupsParams): string {
   const search = new URLSearchParams();
   if (params.activity) search.set("activity", params.activity);
@@ -2852,6 +2865,26 @@ export class ApiClient {
     return parseWithFallback(raw, TimelineEntriesSchema, EMPTY_TIMELINE_ENTRIES, {
       endpoint: "GET /api/issues/:id/timeline",
     });
+  }
+
+  /**
+   * Download the issue's full task context as a Markdown handoff document
+   * (issue, description, project, workflow step, sub-issues, comments, recent
+   * runs), for continuing the task in another Agent CLI. Returns the document
+   * text and the filename the server suggests via Content-Disposition.
+   */
+  async exportIssueContext(
+    issueId: string,
+    options?: { signal?: AbortSignal; workspace?: WorkspaceScope },
+  ): Promise<{ content: string; filename: string }> {
+    const res = await this.fetchRaw(
+      `/api/issues/${encodeURIComponent(issueId)}/context/export?format=markdown`,
+      { signal: options?.signal, headers: workspaceHeader(options?.workspace) },
+    );
+    return {
+      content: await res.text(),
+      filename: parseContentDispositionFilename(res.headers.get("Content-Disposition")) ?? `${issueId}-context.md`,
+    };
   }
 
   /**

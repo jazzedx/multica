@@ -1668,3 +1668,20 @@ Seams in upstream files:
 | `server/internal/handler/company_usage_platform_fork.go` | thin adapter over `platformusage`: previous-period comparison, per-workspace commit origins, project rows, per-workspace blocked tasks | Low, new file |
 | `server/migrations/20261225015508_platform_admin_backfill.{up,down}.sql` | one-time seed of the admin workspace's owners/admins into `global_admin` (`appointed_by` = migration source marker) | Low, idempotent |
 | `server/internal/handler/company_usage_fork_test.go` | fixture seeds the admin workspace's owner/admin into `global_admin`, matching the migration; access tests follow the gate semantics | Low, test only |
+
+## 任务上下文一键导出（VTX-411）
+
+任务详情页可一键导出任务的完整上下文，便于切换到其他 Agent CLI 继续执行。导出文档为 Markdown，包含任务字段与完整描述、项目与说明、当前工作流步骤及其指令、父子任务、完整评论串（含回复、置顶/已解决/已删除标记，作者与时间）以及最近 20 条执行记录。渲染逻辑（线程树、Markdown 排版、文件名清洗）全部放在 `server/internal/custom/issueexport/`，处理器与 CLI 只是薄适配。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/custom/issueexport/{export.go,export_test.go}` | 导出文档结构、评论线程树、Markdown 渲染、文件名清洗与格式解析（纯函数，无数据库依赖） | Low. Own custom package. |
+| `server/internal/handler/issue_context_export.go`、`issue_context_export_test.go` | 薄适配：`loadIssueForUser` 鉴权，复用既有查询（标签、子任务、项目/工作流、评论列表、任务列表）组装文档，返回 `text/markdown` 附件；`GET /api/issues/{id}/context/export?format=markdown` | Low. 新文件，复用既有权限与查询。 |
+| `server/cmd/server/router.go` | 在 `/api/issues/{id}` 组的 `/context` 旁增一行 `r.Get("/context/export", h.ExportIssueContext)` | Low. 仅路由登记。 |
+| `server/cmd/multica/cmd_issue_export.go`、`cmd_issue_export_test.go` | 新 CLI 子命令 `multica issue export <id> [-o <path>] [--format markdown]`，通过 `GetBytes` 下载导出文档，不传 `-o` 时输出到 stdout | Low. Own CLI file，独立 `init()` 注册。 |
+| `packages/core/api/client.ts` | `exportIssueContext(issueId)`：带 workspace 头请求导出接口，解析 `Content-Disposition` 文件名并返回文本 | Low. 新增方法，不改既有方法。 |
+| `packages/views/issues/actions/issue-context-export.ts`、`issue-context-export.test.ts`、`use-issue-actions.ts` | 下载工具与 `exportContext` action（成功/失败 toast） | Low. 新增 action 字段与文件。 |
+| `packages/views/issues/actions/issue-actions-menu-items.tsx` | 完整菜单（非侧边栏）在复制操作下方新增「导出上下文」项 | Low. 单个菜单项。 |
+| `packages/views/issues/components/issue-detail.tsx` | 标题栏「⋯」菜单左侧新增下载图标按钮，一次点击即导出 | Low. 单个图标按钮。 |
+| `packages/views/locales/*/issues.json` | 9 个 locale 的 `actions.export_context` / `export_context_success` / `export_context_failed` 文案 | Low. Copy only. |
+| `apps/docs/content/docs/{issues,cli}*.mdx` | 7 个语言版本的「导出上下文」与 `multica issue export` 说明 | Low. Docs only. |

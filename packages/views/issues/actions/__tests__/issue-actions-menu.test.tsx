@@ -443,6 +443,7 @@ describe("IssueActionsDropdown", () => {
       "Copy link",
       "Copy link with title",
       "Copy issue ID",
+      "Export context",
     ]);
     expect(listTasksByIssueMock).not.toHaveBeenCalled();
     expect(apiMocks.listQuickActions).not.toHaveBeenCalled();

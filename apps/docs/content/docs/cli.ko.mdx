@@ -154,7 +154,10 @@ multica issue comment update <comment-id> --expected-revision 2 --content "회�
 multica issue comment pin <comment-id>
 multica issue comment unpin <comment-id>
 multica issue runs MUL-123
+multica issue export MUL-123 -o MUL-123-context.md
 ```
+
+`multica issue export MUL-123`는 다른 Agent CLI에서 이어서 진행할 수 있도록 태스크 컨텍스트를 Markdown 파일로 출력합니다. 태스크 항목과 설명, 프로젝트, 워크플로 단계 지침, 하위 태스크, 댓글 스레드, 최근 실행 기록이 포함됩니다. `-o <경로>`로 파일에 저장하거나 생략하면 표준 출력으로 보냅니다.
 
 긴 설명이나 댓글은 stdin에서 읽어 줄바꿈과 따옴표 처리를 피할 수 있습니다.
 

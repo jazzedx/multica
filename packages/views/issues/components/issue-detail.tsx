@@ -31,6 +31,7 @@ import {
   CalendarDays,
   ChevronDown,
   ChevronLeft,
+  Download,
   FileQuestion,
   Loader2,
   LocateFixed,
@@ -4531,6 +4532,16 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                 onJumpToBottom={jumpToLatest.jump}
                 tailPending={timelineTailPending}
               />
+            )}
+            {!guest && (
+              <IconButton
+                label={t(($) => $.actions.export_context)}
+                tooltipSide="bottom"
+                className="text-muted-foreground"
+                onClick={() => void actions.exportContext()}
+              >
+                <Download />
+              </IconButton>
             )}
             {!guest ? (
               <IssueDetailActionsDropdown
