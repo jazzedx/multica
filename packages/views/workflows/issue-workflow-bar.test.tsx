@@ -128,18 +128,78 @@ describe("buildWorkflowBarModel", () => {
 });
 
 describe("IssueWorkflowBar", () => {
-  it("starts as a collapsed card header with the workflow name, stage and progress", () => {
+  it("starts as a collapsed card header with the stage and progress, without a visible workflow title", () => {
     state.workflow = workflow(["todo", "in_progress", "in_review", "done"]);
     const { container } = renderBar();
 
-    expect(screen.getByTestId("issue-workflow-bar").getAttribute("data-size")).toBe("sm");
-    expect(screen.getByText("Delivery")).toBeTruthy();
+    const card = screen.getByTestId("issue-workflow-bar");
+    expect(card.getAttribute("data-size")).toBe("sm");
+    // The workflow name is only the card's accessible name, not a visible title.
+    expect(card.getAttribute("aria-label")).toBe("Delivery");
+    expect(screen.queryByText("Delivery")).toBeNull();
     expect(screen.getByTestId("issue-workflow-bar-current").textContent).toBe("Current stage: In Review");
     expect(screen.getByTestId("issue-workflow-bar-summary").textContent).toBe("2 / 4 steps · In Review");
     expect(screen.getByTestId("issue-workflow-bar-toggle").getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByTestId("issue-workflow-bar-body")).toBeNull();
     expect(screen.queryByTestId("issue-workflow-bar-steps")).toBeNull();
     expect(container.textContent).toContain("50%");
+  });
+
+  it("pins the card to the top of the reading column, bleeding across the column gutters", () => {
+    state.workflow = workflow(["todo", "in_progress", "in_review", "done"]);
+    renderBar();
+
+    const sticky = screen.getByTestId("issue-workflow-bar-sticky");
+    expect(sticky.className).toContain("sticky");
+    expect(sticky.className).toContain("top-0");
+    expect(sticky.className).toContain("z-30");
+    expect(sticky.className).toContain("bg-background");
+    expect(sticky.className).toContain("-mx-[var(--space-sm,0.75rem)]");
+    expect(sticky.contains(screen.getByTestId("issue-workflow-bar"))).toBe(true);
+    expect(sticky.getAttribute("data-stuck")).toBeNull();
+
+    // The toggle sits in the same row as the stage badge and summary.
+    const toggle = screen.getByTestId("issue-workflow-bar-toggle");
+    expect(toggle.parentElement?.contains(screen.getByTestId("issue-workflow-bar-summary"))).toBe(true);
+    // Narrow screens keep only the badge, progress bar, clock and toggle.
+    expect(screen.getByTestId("issue-workflow-bar-summary").className).toContain("hidden");
+    expect(screen.getByTestId("issue-workflow-bar-summary").className).toContain("sm:inline");
+  });
+
+  it("highlights the current-stage badge in brand colours, keeping the waiting style solid", () => {
+    state.workflow = workflow(["todo", "in_progress", "in_review", "done"]);
+    renderBar();
+
+    const badge = screen.getByTestId("issue-workflow-bar-current");
+    expect(badge.className).toContain("border-brand/30");
+    expect(badge.className).toContain("bg-brand/10");
+    expect(badge.className).toContain("text-brand");
+
+    cleanup();
+    // A stage waiting for the reader's confirmation keeps the solid badge.
+    state.workflow = {
+      ...workflow(["todo", "in_progress", "in_review", "done"]),
+      steps: [
+        { status_key: "todo", handler: { type: "none" }, instructions: "", next_status_key: "in_progress" },
+        { status_key: "in_progress", handler: { type: "none" }, instructions: "", confirm_before_advance: true, next_status_key: "in_review" },
+        { status_key: "in_review", handler: { type: "none" }, instructions: "", next_status_key: "done" },
+        { status_key: "done", handler: { type: "none" }, instructions: "" },
+      ],
+    };
+    renderBar({ currentStatus: "in_progress" });
+    const waiting = screen.getByTestId("issue-workflow-bar-current");
+    expect(waiting.className).toContain("bg-primary");
+    expect(waiting.className).not.toContain("bg-brand/10");
+  });
+
+  it("caps the expanded panel's height so the pinned card never covers the whole canvas", () => {
+    state.workflow = workflow(["todo", "in_progress", "in_review", "done"]);
+    renderBar();
+
+    fireEvent.click(screen.getByTestId("issue-workflow-bar-toggle"));
+    const body = screen.getByTestId("issue-workflow-bar-body");
+    expect(body.className).toContain("max-h-[min(60vh,24rem)]");
+    expect(body.className).toContain("overflow-y-auto");
   });
 
   it("expands to the full-flow preview with per-step states and durations, and collapses again", () => {

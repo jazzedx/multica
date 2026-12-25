@@ -119,10 +119,13 @@ export function scrollToTimelineComment({
     const thread = el.closest<HTMLElement>("[data-item-index]") ?? el.parentElement?.closest<HTMLElement>('[id^="comment-"]');
     const stickyBar = thread?.querySelector<HTMLElement>("[data-thread-sticky-bar]");
     const headerHeight = stickyBar && !el.contains(stickyBar) ? stickyBar.offsetHeight : 0;
+    // The workflow card pinned at the top of the reading column (VTX-407):
+    // whatever is pinned above the timeline pushes the visible top down.
+    const pinnedHeight = container.querySelector<HTMLElement>('[data-testid="issue-workflow-bar-sticky"]')?.offsetHeight ?? 0;
     // Keep a tall comment's beginning visible below its enclosing sticky bar.
     // Centering its full height would put its header above the viewport.
-    const centeredOffset = Math.max(16 + headerHeight, (container.clientHeight - e.height) / 2);
-    const viewportOffset = reveal || offset === undefined ? centeredOffset : offset;
+    const centeredOffset = Math.max(16 + headerHeight + pinnedHeight, (container.clientHeight - e.height) / 2);
+    const viewportOffset = reveal || offset === undefined ? centeredOffset : offset + pinnedHeight;
     const target = Math.max(0, container.scrollTop + e.top - c.top - viewportOffset);
     const row = virtualizer ? el.closest<HTMLElement>("[data-item-index]") : null;
     if (row) {
