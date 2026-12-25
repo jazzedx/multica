@@ -1709,11 +1709,11 @@ func memberIdentityKeys(row companyMemberIdentity) []string {
 // the account login is the email local part (for example 王 林海 commits with
 // wanglh@hustcad.com), so the email is tried before the display name.
 func matchCodeAuthor(owners map[string]string, ambiguous map[string]struct{}, author, email string) (string, bool) {
-	var keys []string
-	if local, _, found := strings.Cut(email, "@"); found {
-		keys = append(keys, normalizeCodeAuthor(local))
+	local := ""
+	if cut, _, found := strings.Cut(email, "@"); found {
+		local = normalizeCodeAuthor(cut)
 	}
-	keys = append(keys, normalizeCodeAuthor(email), normalizeCodeAuthor(author))
+	keys := []string{normalizeCodeAuthor(email), normalizeCodeAuthor(author), local}
 	for _, key := range keys {
 		if key == "" {
 			continue
@@ -1723,6 +1723,24 @@ func matchCodeAuthor(owners map[string]string, ambiguous map[string]struct{}, au
 		}
 		if userID, ok := owners[key]; ok {
 			return userID, true
+		}
+	}
+	// Some git identities abbreviate the account name (yangj for yangjing).
+	// Accept a unique prefix so that one member still gets their commits,
+	// while a prefix shared by two members stays unmatched.
+	if len(local) >= 3 {
+		matched := ""
+		for key, userID := range owners {
+			if _, bad := ambiguous[key]; bad || !strings.HasPrefix(key, local) {
+				continue
+			}
+			if matched != "" && matched != userID {
+				return "", false
+			}
+			matched = userID
+		}
+		if matched != "" {
+			return matched, true
 		}
 	}
 	return "", false
