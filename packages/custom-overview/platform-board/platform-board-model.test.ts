@@ -10,7 +10,14 @@ import {
   completionRate,
   dateTickIndexes,
   daysUntil,
+  agentUsageRows,
+  memberDetailRows,
+  modelDetailRows,
   modelShares,
+  PLATFORM_BOARD_PERIODS,
+  projectUsageRows,
+  tokenComposition,
+  usageDailyRows,
   niceAxis,
   niceStep,
   PLATFORM_BOARD_AUTO_REFRESH_MS,
@@ -281,5 +288,96 @@ describe("task outcomes and projects", () => {
 describe("platform board refresh cadence", () => {
   it("refreshes every three minutes by default", () => {
     expect(PLATFORM_BOARD_AUTO_REFRESH_MS).toBe(180_000);
+  });
+});
+
+describe("retired overview measures (VTX-416)", () => {
+  it("offers 7, 30 and 90 days like the retired overview", () => {
+    expect([...PLATFORM_BOARD_PERIODS]).toEqual([7, 30, 90]);
+  });
+
+  it("sums the four token kinds", () => {
+    const composition = tokenComposition([
+      model({ input_tokens: 100, output_tokens: 10, cache_read_tokens: 40, cache_write_tokens: 5, uncosted_input_tokens: 0, uncosted_output_tokens: 0 }),
+      model({ input_tokens: 50, output_tokens: 5, cache_read_tokens: 0, cache_write_tokens: 0, uncosted_input_tokens: 50, uncosted_output_tokens: 5 }),
+    ]);
+    expect(composition).toEqual({ input: 150, output: 15, cacheRead: 40, cacheWrite: 5, total: 210 });
+  });
+
+  it("lists per-model token detail largest first", () => {
+    const rows = modelDetailRows([
+      model({ model: "small", input_tokens: 100, output_tokens: 10, uncosted_input_tokens: 100, uncosted_output_tokens: 10 }),
+      model({ model: "big", input_tokens: 300, output_tokens: 30, cache_read_tokens: 70, uncosted_input_tokens: 300, uncosted_output_tokens: 30 }),
+    ]);
+    expect(rows.map((row) => row.model)).toEqual(["big", "small"]);
+    expect(rows[0]).toMatchObject({ input: 300, output: 30, cacheRead: 70, cacheWrite: 0, tokens: 400 });
+    expect(rows[0]!.share).toBeCloseTo(400 / 510);
+    expect(rows[1]!.tokens).toBe(110);
+  });
+
+  it("folds every member's stats, code and usage into one row", () => {
+    const rows = memberDetailRows(
+      workspace({
+        member_stats: [
+          { user_id: "u1", user_name: "Alice", issues_created: 3, issues_done: 2, issues_completed: 2, priority_score: 1, priority_score_completed: 1, comments: 1, runs: 12, runs_succeeded: 11, runs_failed: 1 },
+          { user_id: "u2", user_name: "Bob", issues_created: 1, issues_done: 1, issues_completed: 1, priority_score: 1, priority_score_completed: 1, comments: 0, runs: 5, runs_succeeded: 5, runs_failed: 0 },
+        ],
+        member_code: [
+          { user_id: "u1", commits: 4, additions: 100, deletions: 10, repositories: 2 },
+        ],
+        member_models: [
+          { ...model({ model: "a", input_tokens: 100, output_tokens: 0, uncosted_input_tokens: 100, uncosted_output_tokens: 0 }), user_id: "u1", user_name: "Alice" },
+          { ...model({ model: "b", input_tokens: 50, output_tokens: 0, uncosted_input_tokens: 50, uncosted_output_tokens: 0 }), user_id: "", user_name: "" },
+        ],
+      }),
+    );
+    expect(rows.map((row) => row.userId)).toEqual(["u1", "u2", ""]);
+    expect(rows[0]).toMatchObject({ name: "Alice", tokens: 100, models: ["a"] });
+    expect(rows[0]!.stat?.issues_created).toBe(3);
+    expect(rows[0]!.code).toMatchObject({ commits: 4, additions: 100, repositories: 2 });
+    expect(rows[1]).toMatchObject({ name: "Bob", tokens: 0 });
+    expect(rows[1]!.code).toBeNull();
+    expect(rows[2]).toMatchObject({ name: "", tokens: 50, models: ["b"] });
+  });
+
+  it("folds daily usage onto the report date axis", () => {
+    const rows = usageDailyRows(
+      [
+        { date: "2026-12-02", ...model({ input_tokens: 10, output_tokens: 0, uncosted_input_tokens: 10, uncosted_output_tokens: 0 }) },
+        { date: "2026-12-02", ...model({ input_tokens: 5, output_tokens: 0, uncosted_input_tokens: 5, uncosted_output_tokens: 0 }) },
+      ],
+      ["2026-12-01", "2026-12-02", "2026-12-03"],
+    );
+    expect(rows).toEqual([
+      { date: "2026-12-01", tokens: 0 },
+      { date: "2026-12-02", tokens: 15 },
+      { date: "2026-12-03", tokens: 0 },
+    ]);
+    expect(usageDailyRows(null, ["2026-12-01"])).toBeNull();
+  });
+
+  it("folds consumption by agent and by project", () => {
+    const agents = agentUsageRows(
+      [
+        { ...model({ model: "a", input_tokens: 100, output_tokens: 0, uncosted_input_tokens: 100, uncosted_output_tokens: 0 }), agent_id: "a1", agent_name: "Builder" },
+        { ...model({ model: "a", input_tokens: 40, output_tokens: 0, uncosted_input_tokens: 40, uncosted_output_tokens: 0 }), agent_id: "a1", agent_name: "Builder" },
+        { ...model({ model: "b", input_tokens: 10, output_tokens: 0, uncosted_input_tokens: 10, uncosted_output_tokens: 0 }), agent_id: "", agent_name: "" },
+      ],
+      "Deleted agent",
+    );
+    expect(agents.map((row) => row.key)).toEqual(["a1", ""]);
+    expect(agents[0]).toMatchObject({ name: "Builder", tokens: 140, models: ["a"] });
+    expect(agents[1]).toMatchObject({ name: "Deleted agent", tokens: 10 });
+
+    const projects = projectUsageRows(
+      [{ ...model({ input_tokens: 20, output_tokens: 0, uncosted_input_tokens: 20, uncosted_output_tokens: 0 }), project_id: "p1", project_title: "Platform" }],
+      "No project",
+    );
+    expect(projects).toHaveLength(1);
+    expect(projects[0]).toMatchObject({ key: "p1", name: "Platform", tokens: 20 });
+    expect(projectUsageRows([{ ...model(), project_id: "", project_title: "" }], "No project")[0]).toMatchObject({
+      key: "",
+      name: "No project",
+    });
   });
 });

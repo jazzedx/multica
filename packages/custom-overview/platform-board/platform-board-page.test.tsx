@@ -132,13 +132,30 @@ function workspace(index: number, overrides: Record<string, unknown> = {}) {
           { user_id: "u-2", user_name: "Bob", issues_created: 1, issues_done: 1, issues_completed: 1, priority_score: 1, priority_score_completed: 1, comments: 0, runs: 5, runs_succeeded: 5, runs_failed: 0 },
         ]
       : [],
-    member_code: null,
+    member_code: index === 1
+      ? [
+          { user_id: "u-1", commits: 12, additions: 300, deletions: 40, repositories: 2 },
+          { user_id: "u-2", commits: 3, additions: 50, deletions: 10, repositories: 1 },
+        ]
+      : null,
     projects: { total: 1, active: 1, completed: 0, issues: 4, done_issues: 2 },
     code: { repositories: 2, commits: 20 - index, additions: 1000 - index, deletions: 200 - index },
     project_details: null,
-    usage_daily: null,
-    usage_agents: null,
-    usage_projects: null,
+    usage_daily: index === 1
+      ? days.map((date, i) => ({ date, ...model("claude-opus-5-5", 1000 * (i + 1)) }))
+      : null,
+    usage_agents: index === 1
+      ? [
+          { ...model("claude-opus-5-5", 600), agent_id: "a-1", agent_name: "Builder" },
+          { ...model("glm-5.3-flash", 100), agent_id: "", agent_name: "" },
+        ]
+      : null,
+    usage_projects: index === 1
+      ? [
+          { ...model("claude-opus-5-5", 500), project_id: "p-1", project_title: "Platform" },
+          { ...model("glm-5.3-flash", 50), project_id: "", project_title: "" },
+        ]
+      : null,
     origin: {
       total: 20,
       multica: 12,
@@ -182,7 +199,20 @@ function report(overrides: Record<string, unknown> = {}) {
       commits: 20 + i,
     })),
     workspaces,
-    agents: { total: 24, runs: 200, runs_succeeded: 180, runs_failed: 15, runs_cancelled: 5, daily: [] },
+    agents: {
+      total: 24,
+      runs: 200,
+      runs_succeeded: 180,
+      runs_failed: 15,
+      runs_cancelled: 5,
+      daily: days.map((date, i) => ({
+        date,
+        runs: 20 + i,
+        runs_succeeded: 18 + i,
+        runs_failed: 1,
+        runs_cancelled: 1,
+      })),
+    },
     tasks: {
       created: 90,
       done: 72,
@@ -357,7 +387,7 @@ it("sends company, scope and period as request parameters", async () => {
   expect(screen.getByTestId("company-select").textContent).toContain("companies.hustcad");
 
   fireEvent.mouseDown(screen.getByTestId("scope-select"));
-  const workspace03 = await screen.findByRole("option", { name: "Workspace 03" });
+  const workspace03 = await screen.findByRole("option", { name: /Workspace 03/ });
   fireEvent.mouseMove(workspace03);
   fireEvent.click(workspace03);
   await waitFor(() => {
@@ -399,7 +429,7 @@ it("shows the board live-sync control in the header and drops the refresh icon b
 
   const controls = screen.getByTestId("board-controls");
   expect(within(controls).queryByRole("button", { name: /refresh/i })).toBeNull();
-  expect(within(controls).getAllByRole("button")).toHaveLength(2);
+  expect(within(controls).getAllByRole("button")).toHaveLength(3);
 
   const before = state.request.mock.calls.length;
   fireEvent.click(sync);
@@ -533,4 +563,69 @@ it("lets a platform administrator stay when the gate is on", async () => {
   render(page(<PlatformBoardPage />) as never);
   await waitFor(() => expect(screen.getByTestId("kpi-band")).toBeTruthy());
   expect(state.replace).not.toHaveBeenCalled();
+});
+
+it("offers the 90-day period the retired overview offered", async () => {
+  answer();
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("period-90")).toBeTruthy());
+  fireEvent.click(screen.getByTestId("period-90"));
+  await waitFor(() => {
+    const paths = state.request.mock.calls.map(([path]) => String(path));
+    expect(paths.some((path) => path.includes("days=90"))).toBe(true);
+  });
+});
+
+it("shows the agents accordion with the daily runs chart and per-workspace agent counts", async () => {
+  answer();
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("section-agents")).toBeTruthy());
+  fireEvent.click(screen.getByTestId("section-toggle-agents"));
+  await waitFor(() => expect(screen.getByTestId("section-agents").getAttribute("data-open")).toBe("true"));
+  const section = screen.getByTestId("section-agents");
+  expect(within(section).getByTestId("agent-runs-chart")).toBeTruthy();
+  const row = within(section).getByText("Workspace 01").closest("tr")!;
+  expect(row.querySelectorAll("td")).toHaveLength(5);
+  expect(row.textContent).toContain("90%");
+});
+
+it("shows the models accordion with token composition, model detail and workspace usage", async () => {
+  answer();
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("section-models")).toBeTruthy());
+  fireEvent.click(screen.getByTestId("section-toggle-models"));
+  await waitFor(() => expect(screen.getByTestId("model-detail-claude\u0000claude-opus-5-5")).toBeTruthy());
+  expect(screen.getByText("models.composition_title")).toBeTruthy();
+  expect(screen.getByTestId("usage-trend-chart")).toBeTruthy();
+  expect(screen.getByTestId("usage-row-a-1").textContent).toContain("Builder");
+  expect(screen.getByTestId("usage-row-other").textContent).toContain("models.usage.unnamed_agent");
+  fireEvent.click(screen.getByTestId("usage-mode-project"));
+  await waitFor(() => expect(screen.getByTestId("usage-row-p-1").textContent).toContain("Platform"));
+  expect(screen.getByTestId("usage-row-other").textContent).toContain("models.usage.no_project");
+});
+
+it("shows the member detail accordion for the selected workspace", async () => {
+  answer();
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("section-members")).toBeTruthy());
+  fireEvent.click(screen.getByTestId("section-toggle-members"));
+  await waitFor(() => expect(screen.getByTestId("section-members").getAttribute("data-open")).toBe("true"));
+  const section = screen.getByTestId("section-members");
+  expect(screen.getByTestId("member-ws-ws-1").getAttribute("data-selected")).toBe("true");
+  expect(screen.getByTestId("member-row-u-1").textContent).toContain("Alice");
+  expect(screen.getByTestId("member-row-u-1").textContent).toContain("12");
+  expect(screen.getByTestId("member-row-u-2").textContent).toContain("Bob");
+  fireEvent.click(screen.getByTestId("member-ws-ws-2"));
+  await waitFor(() => expect(screen.getByTestId("member-ws-ws-2").getAttribute("data-selected")).toBe("true"));
+  expect(within(section).getByText("members.empty")).toBeTruthy();
+});
+
+it("shows the code accordion with the repository count", async () => {
+  answer();
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("section-code")).toBeTruthy());
+  fireEvent.click(screen.getByTestId("section-toggle-code"));
+  await waitFor(() => expect(screen.getByTestId("code-row-ws-1")).toBeTruthy());
+  expect(screen.getByTestId("section-code").textContent).toContain("code.kpi.repositories");
+  expect(screen.getByTestId("code-row-ws-1").textContent).toContain("code.repo_count");
 });

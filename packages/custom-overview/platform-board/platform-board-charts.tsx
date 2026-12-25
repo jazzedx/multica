@@ -450,3 +450,189 @@ export function TaskCompletionChart({ points }: TaskCompletionChartProps) {
     </svg>
   );
 }
+
+const AGENT_WIDTH = 1160;
+const AGENT_HEIGHT = 200;
+const AGENT_TOP = 24;
+const AGENT_LEFT = 34;
+const AGENT_RIGHT = 8;
+const AGENT_BOTTOM = 22;
+
+export interface AgentRunsChartProps {
+  daily: readonly {
+    date: string;
+    runs: number | null;
+    runs_succeeded: number | null;
+    runs_failed: number | null;
+    runs_cancelled: number | null;
+  }[];
+}
+
+/** Daily agent runs as stacked bars: succeeded, failed and cancelled. */
+export function AgentRunsChart({ daily }: AgentRunsChartProps) {
+  const { t } = usePlatformBoardT();
+  const days = daily.length;
+  if (days === 0) return null;
+  const totalOf = (row: AgentRunsChartProps["daily"][number]) =>
+    (row.runs_succeeded ?? 0) + (row.runs_failed ?? 0) + (row.runs_cancelled ?? 0);
+  const rawMax = Math.max(0, ...daily.map(totalOf));
+  const axis = niceAxis(rawMax);
+  const base = AGENT_HEIGHT - AGENT_BOTTOM;
+  const plotHeight = base - AGENT_TOP;
+  const step = (AGENT_WIDTH - AGENT_LEFT - AGENT_RIGHT) / days;
+  const barWidth = Math.max(step * 0.52, 2);
+  const cx = (index: number) => AGENT_LEFT + index * step + step / 2;
+  const y = (value: number) => base - (value / axis.max) * plotHeight;
+  const dateTicks = dateTickIndexes(days);
+  const parts = [
+    { key: "succeeded", value: (row: AgentRunsChartProps["daily"][number]) => row.runs_succeeded ?? 0, color: "var(--success)" },
+    { key: "failed", value: (row: AgentRunsChartProps["daily"][number]) => row.runs_failed ?? 0, color: "var(--warning)" },
+    { key: "cancelled", value: (row: AgentRunsChartProps["daily"][number]) => row.runs_cancelled ?? 0, color: "var(--muted-foreground)" },
+  ];
+
+  return (
+    <svg
+      role="img"
+      aria-label={t(($) => $.agents.daily_chart_label)}
+      data-testid="agent-runs-chart"
+      width="100%"
+      height={AGENT_HEIGHT}
+      viewBox={`0 0 ${AGENT_WIDTH} ${AGENT_HEIGHT}`}
+      preserveAspectRatio="none"
+    >
+      {axis.ticks.map((value) => (
+        <g key={`ay-${value}`}>
+          <line
+            x1={AGENT_LEFT}
+            x2={AGENT_WIDTH - AGENT_RIGHT}
+            y1={y(value)}
+            y2={y(value)}
+            stroke="var(--border)"
+            strokeDasharray={value === 0 ? undefined : "2 4"}
+          />
+          <text x={AGENT_LEFT - 6} y={y(value) + 3} textAnchor="end" fill="var(--muted-foreground)" fontSize={10}>
+            {value.toLocaleString()}
+          </text>
+        </g>
+      ))}
+      {daily.map((row, index) => {
+        let offset = 0;
+        return (
+          <g key={`ab-${row.date}`}>
+            {parts.map((part) => {
+              const value = part.value(row);
+              if (value <= 0) return null;
+              const height = (value / axis.max) * plotHeight;
+              const top = base - ((offset + value) / axis.max) * plotHeight;
+              offset += value;
+              return (
+                <rect
+                  key={`ab-${row.date}-${part.key}`}
+                  x={cx(index) - barWidth / 2}
+                  y={top}
+                  width={barWidth}
+                  height={height}
+                  fill={part.color}
+                  fillOpacity={0.85}
+                />
+              );
+            })}
+          </g>
+        );
+      })}
+      {dateTicks.map((index) => (
+        <text
+          key={`ax-${index}`}
+          x={cx(index)}
+          y={AGENT_HEIGHT - 5}
+          textAnchor={index === 0 ? "start" : index === days - 1 ? "end" : "middle"}
+          fill="var(--muted-foreground)"
+          fontSize={10}
+        >
+          {shortDate(daily[index]!.date)}
+        </text>
+      ))}
+    </svg>
+  );
+}
+
+const USAGE_WIDTH = 1160;
+const USAGE_HEIGHT = 160;
+const USAGE_TOP = 20;
+const USAGE_LEFT = 52;
+const USAGE_RIGHT = 8;
+const USAGE_BOTTOM = 22;
+
+export interface UsageTrendChartProps {
+  points: readonly { date: string; tokens: number }[];
+}
+
+/** A workspace's daily token consumption as bars. */
+export function UsageTrendChart({ points }: UsageTrendChartProps) {
+  const { t } = usePlatformBoardT();
+  const days = points.length;
+  if (days === 0) return null;
+  const rawMax = Math.max(0, ...points.map((point) => point.tokens));
+  const axis = niceAxis(rawMax);
+  const base = USAGE_HEIGHT - USAGE_BOTTOM;
+  const plotHeight = base - USAGE_TOP;
+  const step = (USAGE_WIDTH - USAGE_LEFT - USAGE_RIGHT) / days;
+  const barWidth = Math.max(step * 0.52, 2);
+  const cx = (index: number) => USAGE_LEFT + index * step + step / 2;
+  const y = (value: number) => base - (value / axis.max) * plotHeight;
+  const dateTicks = dateTickIndexes(days);
+
+  return (
+    <svg
+      role="img"
+      aria-label={t(($) => $.models.usage_trend)}
+      data-testid="usage-trend-chart"
+      width="100%"
+      height={USAGE_HEIGHT}
+      viewBox={`0 0 ${USAGE_WIDTH} ${USAGE_HEIGHT}`}
+      preserveAspectRatio="none"
+    >
+      {axis.ticks.map((value) => (
+        <g key={`uy-${value}`}>
+          <line
+            x1={USAGE_LEFT}
+            x2={USAGE_WIDTH - USAGE_RIGHT}
+            y1={y(value)}
+            y2={y(value)}
+            stroke="var(--border)"
+            strokeDasharray={value === 0 ? undefined : "2 4"}
+          />
+          <text x={USAGE_LEFT - 6} y={y(value) + 3} textAnchor="end" fill="var(--muted-foreground)" fontSize={10}>
+            {value.toLocaleString()}
+          </text>
+        </g>
+      ))}
+      {points.map((point, index) =>
+        point.tokens > 0 ? (
+          <rect
+            key={`ub-${point.date}`}
+            x={cx(index) - barWidth / 2}
+            y={y(point.tokens)}
+            width={barWidth}
+            height={base - y(point.tokens)}
+            rx={1.5}
+            fill="var(--info)"
+            fillOpacity={0.75}
+          />
+        ) : null,
+      )}
+      {dateTicks.map((index) => (
+        <text
+          key={`ux-${index}`}
+          x={cx(index)}
+          y={USAGE_HEIGHT - 5}
+          textAnchor={index === 0 ? "start" : index === days - 1 ? "end" : "middle"}
+          fill="var(--muted-foreground)"
+          fontSize={10}
+        >
+          {shortDate(points[index]!.date)}
+        </text>
+      ))}
+    </svg>
+  );
+}

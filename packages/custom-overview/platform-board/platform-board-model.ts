@@ -1,11 +1,16 @@
 import type {
   CompanyFilter,
   CompanyMemberActivity,
+  CompanyUsageAgentUsage,
   CompanyUsageAgents,
+  CompanyUsageDay,
   CompanyUsageModel,
   CompanyUsageProjectRow,
+  CompanyUsageProjectUsage,
   CompanyUsageTasks,
   CompanyUsageWorkspace,
+  CompanyWorkspaceMemberCode,
+  CompanyWorkspaceMemberStat,
 } from "@multica/core/company-usage";
 import { estimateCost } from "@multica/views/runtimes/utils";
 
@@ -15,7 +20,8 @@ import { estimateCost } from "@multica/views/runtimes/utils";
 /** The platform board refreshes itself every three minutes in the header. */
 export const PLATFORM_BOARD_AUTO_REFRESH_MS = 3 * 60_000;
 
-export const PLATFORM_BOARD_PERIODS = [7, 30] as const;
+/** Periods offered by the board; the old overview also offered 90 days. */
+export const PLATFORM_BOARD_PERIODS = [7, 30, 90] as const;
 export type PlatformBoardPeriod = (typeof PLATFORM_BOARD_PERIODS)[number];
 
 export interface PlatformBoardParams {
@@ -398,4 +404,207 @@ export function daysUntil(dueDate: string | null, today: string): number | null 
 export function shortDate(value: string): string {
   const match = /^\d{4}-(\d{2})-(\d{2})$/.exec(value);
   return match ? `${match[1]}-${match[2]}` : value;
+}
+
+/** The four token kinds summed over a model list. */
+export interface TokenComposition {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  total: number;
+}
+
+/** Sums input, output and both cache directions over provider/model rows. */
+export function tokenComposition(models: readonly CompanyUsageModel[]): TokenComposition {
+  const sum: TokenComposition = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
+  for (const model of models) {
+    sum.input += model.input_tokens;
+    sum.output += model.output_tokens;
+    sum.cacheRead += model.cache_read_tokens;
+    sum.cacheWrite += model.cache_write_tokens;
+    sum.total += modelTotalTokens(model);
+  }
+  return sum;
+}
+
+/** One provider/model line of the model detail table. */
+export interface ModelDetailRow {
+  key: string;
+  provider: string;
+  model: string;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  tokens: number;
+  share: number;
+  cost: number;
+}
+
+/** Per-model rows with the four token kinds, share and cost, largest first. */
+export function modelDetailRows(models: readonly CompanyUsageModel[]): ModelDetailRow[] {
+  const total = models.reduce((sum, model) => sum + modelTotalTokens(model), 0);
+  return models
+    .map((model) => {
+      const tokens = modelTotalTokens(model);
+      return {
+        key: `${model.provider}\u0000${model.model}`,
+        provider: model.provider,
+        model: model.model,
+        input: model.input_tokens,
+        output: model.output_tokens,
+        cacheRead: model.cache_read_tokens,
+        cacheWrite: model.cache_write_tokens,
+        tokens,
+        share: total > 0 ? tokens / total : 0,
+        cost: modelCost(model),
+      };
+    })
+    .sort((a, b) => b.tokens - a.tokens || a.model.localeCompare(b.model));
+}
+
+/** One member's row in the member detail table. */
+export interface MemberDetailRow {
+  /** Accountable member id; "" when the usage had no accountable person. */
+  userId: string;
+  name: string;
+  stat: CompanyWorkspaceMemberStat | null;
+  code: CompanyWorkspaceMemberCode | null;
+  models: string[];
+  tokens: number;
+  cost: number;
+}
+
+/**
+ * One workspace's member detail: every person who shows up in the member
+ * stats, code or model usage, with their task, code and usage figures folded
+ * into one row. Rows without a person go last.
+ */
+export function memberDetailRows(
+  workspace: Pick<CompanyUsageWorkspace, "member_stats" | "member_code" | "member_models">,
+): MemberDetailRow[] {
+  const stats = workspace.member_stats ?? [];
+  const code = workspace.member_code ?? [];
+  const models = workspace.member_models ?? [];
+  const rows = new Map<string, MemberDetailRow & { userName: string }>();
+  const ensure = (userId: string): MemberDetailRow & { userName: string } => {
+    let row = rows.get(userId);
+    if (!row) {
+      row = {
+        userId,
+        name: "",
+        userName: "",
+        stat: null,
+        code: null,
+        models: [],
+        tokens: 0,
+        cost: 0,
+      };
+      rows.set(userId, row);
+    }
+    return row;
+  };
+  for (const stat of stats) {
+    const row = ensure(stat.user_id);
+    row.stat = stat;
+    row.userName = row.userName || stat.user_name;
+  }
+  for (const entry of code) {
+    const row = ensure(entry.user_id);
+    row.code = entry;
+  }
+  for (const model of models) {
+    const row = ensure(model.user_id);
+    row.userName = row.userName || model.user_name;
+    row.tokens += modelTotalTokens(model);
+    row.cost += modelCost(model);
+    const name = model.model || model.provider || "—";
+    if (!row.models.includes(name)) row.models.push(name);
+  }
+  const list = [...rows.values()].map((row) => ({ ...row, name: row.userName }));
+  list.sort((a, b) => {
+    if (a.userId === "" && b.userId !== "") return 1;
+    if (b.userId === "" && a.userId !== "") return -1;
+    return (
+      (b.stat?.issues_created ?? -1) - (a.stat?.issues_created ?? -1) ||
+      b.tokens - a.tokens ||
+      a.name.localeCompare(b.name)
+    );
+  });
+  return list;
+}
+
+/** One day of a workspace's token usage on the report's date axis. */
+export interface UsageDayPoint {
+  date: string;
+  tokens: number;
+}
+
+/** Folds per-day provider/model rows onto the report dates; null when unread. */
+export function usageDailyRows(
+  rows: readonly CompanyUsageDay[] | null | undefined,
+  dates: readonly string[],
+): UsageDayPoint[] | null {
+  if (rows === null || rows === undefined) return null;
+  const byDate = new Map<string, number>();
+  for (const row of rows) {
+    byDate.set(row.date, (byDate.get(row.date) ?? 0) + modelTotalTokens(row));
+  }
+  return dates.map((date) => ({ date, tokens: byDate.get(date) ?? 0 }));
+}
+
+/** One agent's or project's folded usage for the consumption table. */
+export interface UsageOwnerRow {
+  key: string;
+  name: string;
+  models: string[];
+  tokens: number;
+  cost: number;
+}
+
+function foldUsageByOwner<T extends CompanyUsageModel>(
+  rows: readonly T[] | null | undefined,
+  owner: (row: T) => { key: string; name: string },
+): UsageOwnerRow[] {
+  if (!rows) return [];
+  const byKey = new Map<string, UsageOwnerRow>();
+  for (const row of rows) {
+    const { key, name } = owner(row);
+    let entry = byKey.get(key);
+    if (!entry) {
+      entry = { key, name, models: [], tokens: 0, cost: 0 };
+      byKey.set(key, entry);
+    } else if (!entry.name && name) {
+      entry.name = name;
+    }
+    entry.tokens += modelTotalTokens(row);
+    entry.cost += modelCost(row);
+    const label = row.model || row.provider || "—";
+    if (!entry.models.includes(label)) entry.models.push(label);
+  }
+  return [...byKey.values()].sort((a, b) => b.tokens - a.tokens || a.name.localeCompare(b.name));
+}
+
+/** Consumption rows per agent; `unnamed` labels an agent that no longer exists. */
+export function agentUsageRows(
+  rows: readonly CompanyUsageAgentUsage[] | null | undefined,
+  unnamed: string,
+): UsageOwnerRow[] {
+  return foldUsageByOwner(rows, (row) => ({
+    key: row.agent_id || "",
+    name: row.agent_name || unnamed,
+  }));
+}
+
+/** Consumption rows per project; usage outside any project folds under "". */
+export function projectUsageRows(
+  rows: readonly CompanyUsageProjectUsage[] | null | undefined,
+  noProject: string,
+): UsageOwnerRow[] {
+  return foldUsageByOwner(rows, (row) =>
+    row.project_id
+      ? { key: row.project_id, name: row.project_title || row.project_id }
+      : { key: "", name: noProject },
+  );
 }
