@@ -672,7 +672,8 @@ requirement.
 
 `/cockpit/docs` 的默认分区新增「规格工作室」（`cockpit/docs/spec-studio.tsx` +
 `cockpit/docs/studio-model.ts`），原有四 Zone（概览 / 需求分析 / 阶段文档 / 知识引用）
-全部保留。工作台三栏：左栏把 `02 业务知识` 的 BP/BR/TM/RL/PN 条目归并为
+全部保留。工作台两栏（左队列 240px + 主区，容器查询断点 812px；见「工作台两栏布局与容器宽度适配（VTX-431）」）：
+左栏把 `02 业务知识` 的 BP/BR/TM/RL/PN 条目归并为
 MOD/FLOW/RULE/CONST 只读引用资产（`[+ 引用]` 挂载为 Copilot 上下文）并列出
 `03 阶段文档` 的 PRD/UED/契约文档；中栏在双屏联动 / 纯 PRD / 纯 UED / 覆盖率体检之间切换，
 PRD 按结构化 REQ 块解析字段表、交互规则与验收标准，UED 依据字段控件与 `IF … -> …`
@@ -1748,3 +1749,13 @@ Seams in upstream files:
 | `packages/views/issues/components/issue-detail.tsx` | 标题栏「⋯」菜单左侧新增下载图标按钮，一次点击即导出 | Low. 单个图标按钮。 |
 | `packages/views/locales/*/issues.json` | 9 个 locale 的 `actions.export_context` / `export_context_success` / `export_context_failed` 文案 | Low. Copy only. |
 | `apps/docs/content/docs/{issues,cli}*.mdx` | 7 个语言版本的「导出上下文」与 `multica issue export` 说明 | Low. Docs only. |
+
+## 工作台两栏布局与容器宽度适配（VTX-431）
+
+文档工作台「规格工作室」与研发工作台「研发 Issue」分区由三栏固定宽度改为「左队列 + 右侧主区」两栏，断点从视口 `xl`（1280px）改为容器查询，第三栏内容收进主区（文档为页签；研发工作台在 VTX-432 去重后关联 Issue 已并入主区详情，无独立第三栏）。不新增接口、表、迁移、配置或依赖。
+
+- `packages/custom-requirements/cockpit/docs/spec-studio.tsx`：外层 `@container/wb`，内层网格 `grid-cols-1 @min-[812px]/wb:grid-cols-[240px_minmax(0,1fr)]`（812 = 左队列 240 + 间距 12 + 主区最小 560；容器查询不能作用于容器自身，故外层容器 + 内层网格）；左栏 `aside` 在窄容器隐藏，顶部出现「素材与归档 (N)」按钮（`data-queue-toggle`），点击以左侧 `Sheet` 打开同一内容；原右栏 Copilot 改为主区「Copilot 文档产物」页签（`data-studio-tab="copilot"`），与「PRD / UED 画布」页签（默认）切换，`applyDraft` 成功后自动回到画布页签；主区 `@container/main`，双屏联动 `@min-[960px]/main:grid-cols-2`，不足时上下堆叠。
+- `packages/custom-requirements/cockpit/dev/dev-issue-panel.tsx`：外层 `@container/wb` 与相同的内层两栏网格（`data-issue-panel`）；左队列在窄容器隐藏，顶部出现「队列 (N)」按钮（`data-queue-toggle`）以左侧 `Sheet` 打开同一队列；与 VTX-432 的单队列（研发进度筛选 + 搜索）与详情内关联 Issue / 阶段轨道合并，不改队列语义、表单字段与内容去重口径。
+- 保持 `?zone=issues`、`?req=` 等 URL 深链与选中态；页签与队列抽屉开关不改选中态与 URL。
+- `packages/custom-requirements/cockpit/docs/copy.ts`、`cockpit/dev/copy.ts`：新增主区页签、队列按钮与抽屉标题文案。
+- 测试：`cockpit/docs/docs-workbench.test.tsx`、`cockpit/dev/dev-workbench.test.tsx` 同步更新布局、页签切换、窄容器队列抽屉与深链回归用例。

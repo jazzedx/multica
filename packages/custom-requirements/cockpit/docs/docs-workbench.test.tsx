@@ -2295,6 +2295,57 @@ describe("Spec & UED Studio", () => {
     expect(container.querySelector('[data-ued-viewport="mobile"]')).toBeTruthy();
   });
 
+  it("uses a two-column container-query layout, main tabs and a narrow-container queue drawer", async () => {
+    mocks.catalogRaw = studioCatalogRaw();
+    mocks.docs = studioDocs();
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
+    openManualStudio();
+
+    await waitFor(() =>
+      expect(container.querySelector("[data-spec-studio]")).toBeTruthy(),
+    );
+    const root = container.querySelector("[data-spec-studio]") as HTMLElement;
+    expect(root.className).toContain("@container/wb");
+    const grid = root.querySelector(".grid") as HTMLElement;
+    expect(grid.className).toContain("@min-[812px]/wb:grid-cols-[240px_minmax(0,1fr)]");
+    expect(grid.className).not.toContain("xl:grid-cols-[260px_minmax(0,1fr)_340px]");
+    expect(
+      root.querySelector('aside[aria-label="AI 生成与归档 Copilot 对话流"]'),
+    ).toBeNull();
+
+    const canvasTab = container.querySelector('[data-studio-tab="canvas"]') as HTMLElement;
+    const copilotTab = container.querySelector('[data-studio-tab="copilot"]') as HTMLElement;
+    expect(canvasTab.getAttribute("aria-selected")).toBe("true");
+    expect(copilotTab.getAttribute("aria-selected")).toBe("false");
+    const canvasPanel = document.getElementById(canvasTab.getAttribute("aria-controls")!)!;
+    const copilotPanel = document.getElementById(copilotTab.getAttribute("aria-controls")!)!;
+    expect(canvasPanel.hidden).toBe(false);
+    expect(copilotPanel.hidden).toBe(true);
+
+    fireEvent.click(copilotTab);
+    expect(copilotTab.getAttribute("aria-selected")).toBe("true");
+    expect(copilotPanel.hidden).toBe(false);
+    expect(canvasPanel.hidden).toBe(true);
+    expect(copilotPanel.querySelector("[data-copilot-context]")).not.toBeNull();
+
+    fireEvent.keyDown(copilotTab, { key: "ArrowLeft" });
+    expect(canvasTab.getAttribute("aria-selected")).toBe("true");
+    expect(canvasPanel.hidden).toBe(false);
+
+    fireEvent.click(container.querySelector("[data-queue-toggle]") as HTMLElement);
+    const dialog = await screen.findByRole("dialog", { name: "调研知识底座与交付物归档" });
+    expect(within(dialog).getByText("调研知识底座")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "调研知识底座与交付物归档" }),
+      ).toBeNull(),
+    );
+    expect(canvasTab.getAttribute("aria-selected")).toBe("true");
+  });
+
   it("edits thresholds, generates drafts, derives acceptance, sends Copilot commands and syncs docs", async () => {
     mocks.catalogRaw = studioCatalogRaw();
     mocks.docs = studioDocs();
@@ -2329,6 +2380,7 @@ describe("Spec & UED Studio", () => {
     expect(await screen.findByText("PRD 已保存")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "引用 BR-004" }));
+    fireEvent.click(container.querySelector('[data-studio-tab="copilot"]') as HTMLElement);
     fireEvent.click(screen.getByRole("button", { name: "生成 PRD 规格" }));
     await waitFor(() =>
       expect(container.querySelector('[data-archive-card="prd"]')).toBeTruthy(),
@@ -2342,7 +2394,11 @@ describe("Spec & UED Studio", () => {
     );
     expect(container.querySelector('[data-req="REQ-002"]')?.textContent).toContain("金额");
     expect(await screen.findByText("已应用到 PRD 画布")).toBeTruthy();
+    expect(
+      container.querySelector('[data-studio-tab="canvas"]')?.getAttribute("aria-selected"),
+    ).toBe("true");
 
+    fireEvent.click(container.querySelector('[data-studio-tab="copilot"]') as HTMLElement);
     const input = screen.getByLabelText("Copilot 指令输入") as HTMLTextAreaElement;
     fireEvent.change(input, {
       target: { value: "在 UED 补充超期 >30 天彻底禁用的逻辑" },
@@ -2354,6 +2410,7 @@ describe("Spec & UED Studio", () => {
       expect.objectContaining({ method: "POST" }),
     );
 
+    fireEvent.click(container.querySelector('[data-studio-tab="canvas"]') as HTMLElement);
     fireEvent.click(screen.getByRole("button", { name: "一键同步至 Multica 知识库" }));
     await waitFor(() =>
       expect(

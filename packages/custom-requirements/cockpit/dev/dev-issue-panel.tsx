@@ -1,6 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+} from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { issueStatusListOptions } from "@multica/core/issue-statuses";
 import { issueWorkflowListOptions, resolveProjectWorkflow } from "@multica/core/issue-workflows";
@@ -9,6 +14,7 @@ import { projectListOptions } from "@multica/core/projects/queries";
 import type { Issue, IssuePriority, IssueWorkflow, Project } from "@multica/core/types";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@multica/ui/components/ui/sheet";
 import { cn } from "@multica/ui/lib/utils";
 import {
   buildRequirementHierarchy,
@@ -218,6 +224,7 @@ export function DevIssuePanel({
   const activeFeatureId = activeFeature?.requirement.id ?? "";
 
   const [filter, setFilter] = useState<"all" | FeatureDevState>("all");
+  const [queueOpen, setQueueOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [title, setTitle] = useState("");
@@ -339,10 +346,26 @@ export function DevIssuePanel({
         <p className="mt-1 text-caption text-muted-foreground">{COPY.hint}</p>
       </div>
 
-      <div className="grid min-h-0 min-w-0 gap-3 xl:grid-cols-[320px_minmax(0,1fr)]">
+      <div
+        className="@container/wb flex min-h-0 min-w-0 flex-1 flex-col"
+        data-issue-panel
+      >
+        <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-3 @min-[812px]/wb:grid-cols-[240px_minmax(0,1fr)]">
+        <div className="col-span-full @min-[812px]/wb:hidden">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            data-queue-toggle
+            onClick={() => setQueueOpen(true)}
+          >
+            {COPY.queueToggle(entries.length)}
+          </Button>
+        </div>
+
         <section
           aria-label={COPY.queueTitle}
-          className="flex min-h-0 min-w-0 flex-col gap-2 rounded-xl border bg-card p-3"
+          className="hidden min-h-0 min-w-0 flex-col gap-2 rounded-xl border bg-card p-3 @min-[812px]/wb:flex"
         >
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
             <h3 className="text-label font-semibold">{COPY.queueTitle}</h3>
@@ -444,6 +467,115 @@ export function DevIssuePanel({
             </ul>
           )}
         </section>
+
+        <Sheet open={queueOpen} onOpenChange={setQueueOpen}>
+          <SheetContent side="left" className="w-[min(320px,85vw)] overflow-y-auto">
+            <SheetHeader>
+              <SheetTitle>{COPY.queueSheetTitle}</SheetTitle>
+            </SheetHeader>
+            <div className="flex min-h-0 min-w-0 flex-col gap-2 overflow-y-auto px-4 pb-4">
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                <h3 className="text-label font-semibold">{COPY.queueTitle}</h3>
+                <span className="text-caption tabular-nums text-muted-foreground">
+                  {`${filteredEntries.length} / ${entries.length}`}
+                </span>
+              </div>
+              <label className="block">
+                <span className="sr-only">{COPY.stateFilterLabel}</span>
+                <select
+                  aria-label={COPY.stateFilterLabel}
+                  data-issue-state-filter
+                  value={filter}
+                  onChange={(event) => setFilter(event.target.value as "all" | FeatureDevState)}
+                  className={inputClass}
+                >
+                  {DEV_STATE_FILTERS.map((key) => (
+                    <option key={key} value={key}>
+                      {`${key === "all" ? COPY.filterAll : COPY.devStates[key]}（${stateCounts[key]}）`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="sr-only">{COPY.searchLabel}</span>
+                <input
+                  type="search"
+                  aria-label={COPY.searchLabel}
+                  placeholder={COPY.searchPlaceholder}
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  className={inputClass}
+                />
+              </label>
+              {entries.length === 0 ? (
+                <div className="grid gap-2 rounded-lg border border-dashed p-3 text-caption text-muted-foreground">
+                  <p>{COPY.queueEmpty}</p>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    className="self-start"
+                    onClick={() => onOpenWorkbench(docsHref)}
+                  >
+                    {COPY.goDocs}
+                  </Button>
+                </div>
+              ) : filteredEntries.length === 0 ? (
+                <p className="text-caption text-muted-foreground">{COPY.noMatch}</p>
+              ) : (
+                <ul className="grid min-h-0 gap-1.5 overflow-y-auto">
+                  {filteredEntries.map((entry) => {
+                    const feature = entry.feature;
+                    const row = feature.requirement;
+                    const isActive = activeFeatureId === row.id;
+                    const linked = feature.devIssues;
+                    return (
+                      <li key={row.id}>
+                        <button
+                          type="button"
+                          data-feature={row.id}
+                          aria-pressed={isActive}
+                          onClick={() => onSelectRequirement(row.id)}
+                          className={cn(
+                            "w-full min-w-0 rounded-lg border p-2 text-left transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none",
+                            isActive ? "border-primary bg-primary/5" : "bg-background",
+                          )}
+                        >
+                          <div className="flex min-w-0 flex-wrap items-center gap-1">
+                            <Badge variant="outline">{COPY.levelBadge[row.level]}</Badge>
+                            <span className="font-mono text-caption text-muted-foreground">{row.id}</span>
+                            <span className="min-w-0 break-words text-label font-medium">{row.title}</span>
+                          </div>
+                          <div className="mt-1 truncate text-caption text-muted-foreground">
+                            {`${COPY.parentEpic}: ${entry.epic.requirement.id} ${entry.epic.requirement.title}`}
+                          </div>
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            <Badge
+                              variant={
+                                feature.devState === "blocked"
+                                  ? "destructive"
+                                  : feature.devState === "in_dev" || feature.devState === "done"
+                                    ? "secondary"
+                                    : "outline"
+                              }
+                            >
+                              {COPY.devStates[feature.devState]}
+                            </Badge>
+                            {linked.length > 0 ? (
+                              <Badge variant="secondary">
+                                {COPY.linkedIssueCount(linked.length)}
+                              </Badge>
+                            ) : null}
+                          </div>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </SheetContent>
+        </Sheet>
 
         <section
           aria-label={COPY.createTitle}
@@ -631,6 +763,7 @@ export function DevIssuePanel({
             </p>
           )}
         </section>
+        </div>
       </div>
     </div>
   );
