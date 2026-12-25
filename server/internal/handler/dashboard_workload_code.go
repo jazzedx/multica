@@ -181,7 +181,7 @@ func (h *Handler) loadRepositoryCode(
 
 	out := map[string]*workloadCodeTotals{}
 	row := func(author string) *workloadCodeTotals {
-		userID, ok := owners[normalizeCodeAuthor(author)]
+		userID, ok := matchWorkloadOwner(owners, author)
 		if !ok {
 			return nil
 		}
@@ -204,11 +204,6 @@ func (h *Handler) loadRepositoryCode(
 		target := row(commit.Author)
 		if target == nil && commit.AuthorEmail != "" {
 			target = row(commit.AuthorEmail)
-		}
-		if target == nil && commit.AuthorEmail != "" {
-			if local, _, found := strings.Cut(commit.AuthorEmail, "@"); found {
-				target = row(local)
-			}
 		}
 		if target == nil {
 			continue
@@ -298,6 +293,39 @@ func (h *Handler) workloadCodeOwners(ctx context.Context, wsID pgtype.UUID) (map
 		delete(owners, key)
 	}
 	return owners, nil
+}
+
+// matchWorkloadOwner resolves a git author to a member key, trying the full
+// email, the name and the email local part, then a unique local-part prefix.
+func matchWorkloadOwner(owners map[string]string, value string) (string, bool) {
+	key := normalizeCodeAuthor(value)
+	if key == "" {
+		return "", false
+	}
+	if userID, ok := owners[key]; ok {
+		return userID, true
+	}
+	local := key
+	if cut, _, found := strings.Cut(key, "@"); found {
+		local = cut
+		if userID, ok := owners[local]; ok {
+			return userID, true
+		}
+	}
+	if len(local) < 3 {
+		return "", false
+	}
+	matched := ""
+	for candidate, userID := range owners {
+		if !strings.HasPrefix(candidate, local) {
+			continue
+		}
+		if matched != "" && matched != userID {
+			return "", false
+		}
+		matched = userID
+	}
+	return matched, matched != ""
 }
 
 // codeAuthorKeys lists the normalized identities one member answers to.
