@@ -11,7 +11,6 @@ import { isEditableShortcutTarget } from "@multica/core/shortcuts";
 import { isImeComposing } from "@multica/core/utils";
 import { AlarmClock, Archive, ArchiveRestore, CheckCheck, CircleDot, Trash2, Undo2 } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
-import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -21,7 +20,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@multica/ui/components/ui/alert-dialog";
-import { cn } from "@multica/ui/lib/utils";
 import { CollectionBatchBar } from "../../layout/collection-list";
 import { useT } from "../../i18n";
 import { beginInboxUndoAction, toastInboxUndo } from "./inbox-undo-toast";
@@ -123,44 +121,6 @@ export interface InboxBatchTarget {
 }
 
 /**
- * Header checkbox for selecting every row in the current list (or the current
- * filter result). Rendered by the list header of each surface.
- */
-export function InboxSelectAllCheckbox({
-  allSelected,
-  someSelected,
-  count,
-  onToggle,
-  className,
-}: {
-  allSelected: boolean;
-  someSelected: boolean;
-  count: number;
-  onToggle: () => void;
-  className?: string;
-}) {
-  const { t } = useT("inbox");
-  return (
-    <button
-      type="button"
-      role="checkbox"
-      aria-label={t(($) => $.batch.select_all)}
-      aria-checked={allSelected ? true : someSelected ? "mixed" : false}
-      disabled={count === 0}
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={onToggle}
-      className={cn(
-        "-m-1 flex items-center p-1 disabled:cursor-not-allowed disabled:opacity-50",
-        !allSelected && !someSelected && "opacity-60 transition-opacity hover:opacity-100 focus-visible:opacity-100",
-        className,
-      )}
-    >
-      <Checkbox aria-hidden checked={allSelected} indeterminate={someSelected && !allSelected} tabIndex={-1} className="pointer-events-none" />
-    </button>
-  );
-}
-
-/**
  * Floating batch bar for the Inbox, Snoozed and Archived lists. Each tab
  * offers the actions that make sense for its rows; every action goes through
  * the server's explicit-set batch endpoint so partial failures are reported
@@ -171,6 +131,7 @@ export function InboxBatchBar({
   targets,
   onClear,
   onDone,
+  deleteSignal,
   placement = "absolute",
 }: {
   tab: InboxTab;
@@ -178,6 +139,8 @@ export function InboxBatchBar({
   onClear: () => void;
   /** Called after the server answers, before the selection is cleared. */
   onDone?: (action: InboxBatchAction, result: InboxBatchResult) => void;
+  /** Bumped by the ⋯ menu's "Delete selected…" to open the confirmation. */
+  deleteSignal?: number;
   placement?: "absolute" | "fixed" | "inline";
 }) {
   const { t } = useT("inbox");
@@ -187,6 +150,12 @@ export function InboxBatchBar({
   const [busy, setBusy] = useState(false);
   const [snoozeOpen, setSnoozeOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const seenDeleteSignal = useRef(deleteSignal ?? 0);
+  useEffect(() => {
+    if (!deleteSignal || deleteSignal === seenDeleteSignal.current) return;
+    seenDeleteSignal.current = deleteSignal;
+    if (targets.length > 0) setDeleteOpen(true);
+  }, [deleteSignal, targets.length]);
 
   const anyUnread = targets.some((target) => target.read !== true);
   const anyRead = targets.some((target) => target.read === true);

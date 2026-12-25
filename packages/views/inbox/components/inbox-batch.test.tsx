@@ -106,6 +106,27 @@ describe("InboxBatchBar", () => {
     await waitFor(() => expect(mutateAsync).toHaveBeenCalledWith({ action: "unarchive", ids: ["i1"], until: undefined }));
   });
 
+  it("opens the delete confirmation when the actions menu asks for it", () => {
+    const { rerender } = renderWithI18n(
+      <InboxBatchBar
+        tab="inbox"
+        targets={[{ id: "i1", key: "issue-1", issueId: "issue-1", read: false }]}
+        onClear={() => {}}
+        deleteSignal={0}
+      />,
+    );
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    rerender(
+      <InboxBatchBar
+        tab="inbox"
+        targets={[{ id: "i1", key: "issue-1", issueId: "issue-1", read: false }]}
+        onClear={() => {}}
+        deleteSignal={1}
+      />,
+    );
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
   it("offers bring back and change time on the snoozed tab", () => {
     renderWithI18n(
       <InboxBatchBar

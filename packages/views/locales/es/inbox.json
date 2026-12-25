@@ -305,7 +305,9 @@
     "just_done_archived": "Completado y archivado: {{label}}"
   },
   "batch": {
+    "clear_selection": "Quitar selección",
     "delete_description": "Esto elimina permanentemente las notificaciones seleccionadas en esta vista. Las tareas y ejecuciones relacionadas se conservan.",
+    "delete_selected": "Eliminar seleccionadas...",
     "delete_title_one": "¿Eliminar {{count}} notificación?",
     "delete_title_other": "¿Eliminar {{count}} notificaciones?",
     "mark_read": "Marcar como leído",

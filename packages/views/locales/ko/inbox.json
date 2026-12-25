@@ -296,7 +296,9 @@
     "just_done_archived": "{{label}} 완료 및 보관됨"
   },
   "batch": {
+    "clear_selection": "선택 해제",
     "delete_description": "이 보기에서 선택한 알림을 영구적으로 삭제합니다. 관련 작업과 실행 기록은 유지됩니다.",
+    "delete_selected": "선택한 알림 삭제…",
     "delete_title_other": "알림 {{count}}개를 삭제할까요?",
     "mark_read": "읽음으로 표시",
     "mark_unread": "읽지 않음으로 표시",

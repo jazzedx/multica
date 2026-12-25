@@ -305,7 +305,9 @@
     "just_done_archived": "Concluído e arquivado: {{label}}"
   },
   "batch": {
+    "clear_selection": "Limpar seleção",
     "delete_description": "Isso exclui permanentemente as notificações selecionadas nesta visualização. As tarefas e execuções relacionadas são mantidas.",
+    "delete_selected": "Excluir selecionadas...",
     "delete_title_one": "Excluir {{count}} notificação?",
     "delete_title_other": "Excluir {{count}} notificações?",
     "mark_read": "Marcar como lida",

@@ -305,7 +305,9 @@
     "just_done_archived": "Terminé et archivé : {{label}}"
   },
   "batch": {
+    "clear_selection": "Effacer la sélection",
     "delete_description": "Cela supprime définitivement les notifications sélectionnées dans cette vue. Les tâches et exécutions associées sont conservées.",
+    "delete_selected": "Supprimer la sélection...",
     "delete_title_one": "Supprimer {{count}} notification ?",
     "delete_title_other": "Supprimer {{count}} notifications ?",
     "mark_read": "Marquer comme lu",
