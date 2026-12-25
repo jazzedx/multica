@@ -37,6 +37,7 @@ import {
   type CompanyUsageProjectRow,
   type CompanyUsageWorkspace,
 } from "@multica/core/company-usage";
+import { BoardAccordionSection } from "@multica/views/boards/board-accordion-section";
 import { BoardLiveSync } from "@multica/views/boards/board-live-sync";
 import { useLocale } from "@multica/views/i18n";
 import { CollectionPageState } from "@multica/views/layout/collection-page";
@@ -692,8 +693,8 @@ function PlatformBoardReport({
         </div>
       </section>
 
-      <AccordionSection
-        id="activity"
+      <BoardAccordionSection
+        testId="activity"
         title={t(($) => $.activity.title)}
         highlight={t(($) => $.activity.highlight, {
           chats: formatNumber(data.totals.chats_started),
@@ -702,7 +703,8 @@ function PlatformBoardReport({
           comments: formatNumber(data.totals.comments),
         })}
         open={openSection === "activity"}
-        onToggle={() => onToggleSection("activity")}
+        onOpenChange={() => onToggleSection("activity")}
+        contentClassName="px-4 pb-4 pt-3"
       >
         <ActivityRanking
           data={data}
@@ -718,14 +720,15 @@ function PlatformBoardReport({
           {" · "}
           {t(($) => $.partial_note)}
         </p>
-      </AccordionSection>
+      </BoardAccordionSection>
 
-      <AccordionSection
-        id="members"
+      <BoardAccordionSection
+        testId="members"
         title={t(($) => $.members.title)}
         highlight={t(($) => $.members.highlight, { members: formatNumber(data.totals.members) })}
         open={openSection === "members"}
-        onToggle={() => onToggleSection("members")}
+        onOpenChange={() => onToggleSection("members")}
+        contentClassName="px-4 pb-4 pt-3"
       >
         <MembersBody
           data={data}
@@ -734,10 +737,10 @@ function PlatformBoardReport({
           selected={selectedModelWorkspace}
           onSelect={onSelectModelWorkspace}
         />
-      </AccordionSection>
+      </BoardAccordionSection>
 
-      <AccordionSection
-        id="agents"
+      <BoardAccordionSection
+        testId="agents"
         title={t(($) => $.agents.title)}
         highlight={t(($) => $.agents.highlight, {
           agents: formatNumber(data.agents.total),
@@ -746,14 +749,15 @@ function PlatformBoardReport({
           failed: formatNumber(data.agents.runs_failed),
         })}
         open={openSection === "agents"}
-        onToggle={() => onToggleSection("agents")}
+        onOpenChange={() => onToggleSection("agents")}
+        contentClassName="px-4 pb-4 pt-3"
         hideHighlightWhenOpen
       >
         <AgentsBody data={data} rows={rows} locale={locale} />
-      </AccordionSection>
+      </BoardAccordionSection>
 
-      <AccordionSection
-        id="tasks"
+      <BoardAccordionSection
+        testId="tasks"
         title={t(($) => $.tasks.title)}
         highlight={t(($) => $.tasks.highlight, {
           created: formatNumber(data.tasks.created),
@@ -762,14 +766,15 @@ function PlatformBoardReport({
           blocked: formatNumber(blocked),
         })}
         open={openSection === "tasks"}
-        onToggle={() => onToggleSection("tasks")}
+        onOpenChange={() => onToggleSection("tasks")}
+        contentClassName="px-4 pb-4 pt-3"
         hideHighlightWhenOpen
       >
         <TasksBody data={data} rows={rows} trend={trend} locale={locale} />
-      </AccordionSection>
+      </BoardAccordionSection>
 
-      <AccordionSection
-        id="projects"
+      <BoardAccordionSection
+        testId="projects"
         title={t(($) => $.projects.title)}
         highlight={t(($) => $.projects.highlight, {
           total: summary.total.toLocaleString(locale),
@@ -777,14 +782,15 @@ function PlatformBoardReport({
           completed: summary.completed.toLocaleString(locale),
         })}
         open={openSection === "projects"}
-        onToggle={() => onToggleSection("projects")}
+        onOpenChange={() => onToggleSection("projects")}
+        contentClassName="px-4 pb-4 pt-3"
         hideHighlightWhenOpen
       >
         <ProjectsBody data={data} summary={summary} locale={locale} />
-      </AccordionSection>
+      </BoardAccordionSection>
 
-      <AccordionSection
-        id="models"
+      <BoardAccordionSection
+        testId="models"
         title={t(($) => $.models.title)}
         highlight={t(($) => $.models.highlight, {
           models: data.models === null ? t(($) => $.unavailable) : modelCounts(data.models).models.toLocaleString(locale),
@@ -792,7 +798,8 @@ function PlatformBoardReport({
           cost: cost === null ? t(($) => $.unavailable) : formatUsd(cost),
         })}
         open={openSection === "models"}
-        onToggle={() => onToggleSection("models")}
+        onOpenChange={() => onToggleSection("models")}
+        contentClassName="px-4 pb-4 pt-3"
         hideHighlightWhenOpen
       >
         <ModelsBody
@@ -802,10 +809,10 @@ function PlatformBoardReport({
           selected={selectedModelWorkspace}
           onSelect={onSelectModelWorkspace}
         />
-      </AccordionSection>
+      </BoardAccordionSection>
 
-      <AccordionSection
-        id="code"
+      <BoardAccordionSection
+        testId="code"
         title={t(($) => $.code.title)}
         highlight={t(($) => $.code.highlight, {
           commits: formatNumber(data.code.commits),
@@ -814,11 +821,12 @@ function PlatformBoardReport({
           deletions: data.code.deletions === null ? t(($) => $.unavailable) : data.code.deletions.toLocaleString(locale),
         })}
         open={openSection === "code"}
-        onToggle={() => onToggleSection("code")}
+        onOpenChange={() => onToggleSection("code")}
+        contentClassName="px-4 pb-4 pt-3"
         hideHighlightWhenOpen
       >
         <CodeBody data={data} rows={rows} locale={locale} />
-      </AccordionSection>
+      </BoardAccordionSection>
 
     </>
   );
@@ -861,52 +869,6 @@ function KpiCell({
       {sub ? <span className="text-caption text-muted-foreground">{sub}</span> : null}
       {extra ? <span className="text-caption text-muted-foreground">{extra}</span> : null}
     </div>
-  );
-}
-
-function AccordionSection({
-  id,
-  title,
-  highlight,
-  open,
-  onToggle,
-  hideHighlightWhenOpen = false,
-  children,
-}: {
-  id: SectionId;
-  title: string;
-  highlight: string;
-  open: boolean;
-  onToggle: () => void;
-  /** Sections with a KPI panel drop the header summary once open; the panel
-   * already carries those numbers. The spacer stays so nothing shifts. */
-  hideHighlightWhenOpen?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <section
-      className="overflow-hidden rounded-lg border border-border bg-card"
-      data-testid={`section-${id}`}
-      data-open={open}
-    >
-      <button
-        type="button"
-        aria-expanded={open}
-        data-testid={`section-toggle-${id}`}
-        onClick={onToggle}
-        className="flex w-full items-center gap-2.5 px-4 py-3 text-left transition-colors outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
-      >
-        <span className="text-body font-medium">{title}</span>
-        <span className="flex-1 truncate text-caption tabular-nums text-muted-foreground">
-          {open && hideHighlightWhenOpen ? null : highlight}
-        </span>
-        <ChevronDown
-          aria-hidden="true"
-          className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")}
-        />
-      </button>
-      {open ? <div className="border-t border-border px-4 pb-4 pt-3">{children}</div> : null}
-    </section>
   );
 }
 

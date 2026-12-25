@@ -64,6 +64,7 @@
     "./boards/use-board-day": "./boards/use-board-day.ts",
     "./boards/i18n": "./boards/i18n.ts",
     "./boards/board-live-sync": "./boards/board-live-sync.tsx",
+    "./boards/board-accordion-section": "./boards/board-accordion-section.tsx",
     "./boards": "./boards/index.ts",
     "./explain": "./explain/index.ts",
     "./dashboard": "./dashboard/index.ts",

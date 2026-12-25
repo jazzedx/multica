@@ -208,7 +208,11 @@ export function BoardsPage({ platformView }: { platformView?: ReactNode } = {}) 
       </PageHeader>
       <PageIntro feature={boardViewFeature(boardView)} />
 
-      <div ref={restoreScrollRef} data-tab-scroll-root="boards" className="flex-1 overflow-y-auto">
+      <div
+        ref={restoreScrollRef}
+        data-tab-scroll-root="boards"
+        className="flex-1 overflow-y-auto [scrollbar-gutter:stable]"
+      >
         {boardView === "pipeline" ? (
           <div className="@container/board mx-auto max-w-400 p-5">
             <PipelineBoardView onHeaderSync={onHeaderSync} />
