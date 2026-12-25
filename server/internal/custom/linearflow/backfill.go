@@ -83,12 +83,16 @@ SELECT w.id,
 // that already has the current pipeline is left untouched, so a second pass
 // writes nothing.
 func Backfill(ctx context.Context, pool *pgxpool.Pool) (BackfillResult, error) {
+	cfg, err := FromEnv()
+	if err != nil {
+		return BackfillResult{}, err
+	}
 	targets, err := listTargets(ctx, pool)
 	if err != nil {
 		return BackfillResult{}, err
 	}
 	return seedTargets(ctx, targets, func(ctx context.Context, t target) error {
-		return seedWorkspace(ctx, pool, t)
+		return seedWorkspace(ctx, pool, t, cfg)
 	})
 }
 
@@ -131,14 +135,14 @@ func seedTargets(ctx context.Context, targets []target, seed func(context.Contex
 	return result, nil
 }
 
-func seedWorkspace(ctx context.Context, pool *pgxpool.Pool, t target) error {
+func seedWorkspace(ctx context.Context, pool *pgxpool.Pool, t target, cfg Config) error {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)
 	}
 	defer tx.Rollback(ctx)
 
-	if err := Upgrade(ctx, backfillStore{Queries: db.New(tx), tx: tx}, t.WorkspaceID, t.OwnerID); err != nil {
+	if err := upgradeWithConfig(ctx, backfillStore{Queries: db.New(tx), tx: tx}, t.WorkspaceID, t.OwnerID, cfg); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
