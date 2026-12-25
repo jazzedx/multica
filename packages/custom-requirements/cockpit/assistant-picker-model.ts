@@ -274,3 +274,12 @@ export function agentOptionStatusLabel(agent: AssistantAgentOption): string {
   }
   return "运行时不可用";
 }
+
+/**
+ * Single-character avatar label for an assistant: the first character of its
+ * display name, uppercased, falling back to "M" for an empty name. Shared by
+ * the compact picker avatar and the docs empty state so the two never drift.
+ */
+export function assistantInitial(name: string): string {
+  return name.trim().charAt(0).toUpperCase() || "M";
+}
