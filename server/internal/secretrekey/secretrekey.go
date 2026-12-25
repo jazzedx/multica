@@ -103,6 +103,9 @@ var Targets = []Target{
 	// Telegram
 	channelConfig("MULTICA_TELEGRAM_SECRET_KEY", "telegram", "bot_token_encrypted"),
 
+	// WeLink (VTX-410 B): the instance-wide app secret.
+	{KeyEnv: "MULTICA_WELINK_SECRET_KEY", Table: "welink_installation", KeyColumns: []string{"id"}, Column: "app_secret_encrypted", Encoding: Raw, Optional: true},
+
 	// Connected Apps
 	{KeyEnv: "MULTICA_APPS_SECRET_KEY", Table: "remote_app_oauth_client", KeyColumns: []string{"id"}, Column: "client_secret", Encoding: Raw},
 	{KeyEnv: "MULTICA_APPS_SECRET_KEY", Table: "remote_app_connection", KeyColumns: []string{"id"}, Column: "access_token", Encoding: Raw},
@@ -133,6 +136,7 @@ var Integrations = map[string]string{
 	"wecom":    "MULTICA_WECOM_SECRET_KEY",
 	"weixin":   "MULTICA_WEIXIN_SECRET_KEY",
 	"telegram": "MULTICA_TELEGRAM_SECRET_KEY",
+	"welink":   "MULTICA_WELINK_SECRET_KEY",
 	"apps":     "MULTICA_APPS_SECRET_KEY",
 	"vcs":      "MULTICA_VCS_SECRET_KEY",
 }

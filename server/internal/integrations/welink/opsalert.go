@@ -14,6 +14,28 @@ import (
 // the board's rules change the two must stay in step (or the board should own
 // the rule and this file only translate it).
 
+// OpsAlertMessage builds the notification-center card for one ops alert.
+// VTX-410 B strong-reminder decision: while the Xiaowei strong reminder
+// permission is not granted (StrongReminder false), a critical alert falls
+// back to the notification center with a heavier title prefix and a line that
+// explains the weaker channel. StrongReminder flips this off once the Xiaowei
+// channel is approved.
+func OpsAlertMessage(cfg Config, alert OpsAlert, urlPath string) Message {
+	msg := Message{
+		Title:   alert.Title,
+		Content: alert.Content,
+		URLPath: urlPath,
+	}
+	if alert.Level == LevelCritical && !cfg.StrongReminder {
+		msg.Title = criticalTitlePrefix + msg.Title
+		if msg.Content != "" {
+			msg.Content += "\n"
+		}
+		msg.Content += criticalFallbackNote
+	}
+	return msg
+}
+
 // OpsAlert is one alert produced from a server sample.
 type OpsAlert struct {
 	Key     string // stable identity within the server, used for dedupe

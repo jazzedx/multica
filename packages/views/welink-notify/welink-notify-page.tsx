@@ -6,6 +6,7 @@ import { BellRing, Trash2 } from "@multica/ui/icons";
 import { Alert, AlertDescription, AlertTitle } from "@multica/ui/components/ui/alert";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
+import { Input } from "@multica/ui/components/ui/input";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import {
   Select,
@@ -19,7 +20,9 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import {
   WELINK_ALERT_LEVELS,
   WELINK_NOTIFY_EVENTS,
+  saveWelinkInstallation,
   saveWelinkNotifyPolicies,
+  testWelinkInstallation,
   welinkNotifyConfigOptions,
   type WelinkAlertLevel,
   type WelinkNotifyConfig,
@@ -29,6 +32,7 @@ import {
   type WelinkNotifyPolicyInput,
 } from "@multica/core/welink-notify";
 import { cn } from "@multica/ui/lib/utils";
+import { AppLink } from "../navigation";
 import { useWelinkNotifyT } from "./i18n";
 
 type Draft = Record<WelinkNotifyEvent, WelinkNotifyPolicyInput>;
@@ -58,6 +62,19 @@ function deliveryStatusKey(status: string): DeliveryStatusKey {
 
 function deliveryTone(status: string): string {
   return DELIVERY_STATUS_TONE[deliveryStatusKey(status)] ?? "text-muted-foreground";
+}
+
+/** The API error sentence for a credential save/test failure, with a translated fallback. */
+function installationErrorText(error: unknown, fallback: string): string {
+  const body = typeof error === "object" && error !== null && "body" in error
+    ? (error as { body?: unknown }).body
+    : undefined;
+  if (typeof body === "object" && body !== null && "error" in body) {
+    const message = (body as { error?: unknown }).error;
+    if (typeof message === "string" && message.trim()) return message;
+  }
+  if (error instanceof Error && error.message) return error.message;
+  return fallback;
 }
 
 function buildDraft(config: WelinkNotifyConfig): Draft {
@@ -102,6 +119,36 @@ export function WelinkNotifyPage() {
   }, [data]);
 
   const canWrite = data?.access === "write";
+  const [appIdInput, setAppIdInput] = useState("");
+  const [appSecretInput, setAppSecretInput] = useState("");
+  const [appAccessNotice, setAppAccessNotice] = useState<"saved" | "rotated" | null>(null);
+  const [testFailure, setTestFailure] = useState<string | null>(null);
+
+  const saveApp = useMutation({
+    mutationFn: () => saveWelinkInstallation({ appId: appIdInput.trim(), appSecret: appSecretInput.trim() }),
+    onSuccess: (result) => {
+      setAppAccessNotice(result.rotated ? "rotated" : "saved");
+      setAppSecretInput("");
+      setTestFailure(null);
+      toast.success(t(($) => $.app_access.saved));
+      void queryClient.invalidateQueries({ queryKey: ["welink-notify", "config", workspaceId] });
+    },
+    onError: (error: unknown) => toast.error(installationErrorText(error, t(($) => $.app_access.save_failed))),
+  });
+  const testApp = useMutation({
+    mutationFn: () => testWelinkInstallation(),
+    onSuccess: () => {
+      setTestFailure(null);
+      setAppAccessNotice(null);
+      toast.success(t(($) => $.app_access.test_success));
+      void queryClient.invalidateQueries({ queryKey: ["welink-notify", "config", workspaceId] });
+    },
+    onError: (error: unknown) => {
+      const message = installationErrorText(error, t(($) => $.app_access.test_failed));
+      setTestFailure(message);
+      void queryClient.invalidateQueries({ queryKey: ["welink-notify", "config", workspaceId] });
+    },
+  });
   const membersById = useMemo(() => {
     const map = new Map<string, WelinkNotifyMember>();
     for (const member of data?.members ?? []) map.set(member.user_id, member);
@@ -136,6 +183,8 @@ export function WelinkNotifyPage() {
   const sender = data.installation.sender ?? "disabled";
   const mockSender = sender === "mock";
   const connected = data.installation.status === "active" || mockSender;
+  const workspaceSlug = data.workspaces.find((workspace) => workspace.id === workspaceId)?.slug ?? data.workspaces[0]?.slug ?? "";
+  const bindHref = workspaceSlug ? `/${workspaceSlug}/apps` : "/apps";
 
   const setRecipients = (event: WelinkNotifyEvent, recipientIds: string[]) =>
     setDraft((current) => (current ? { ...current, [event]: { ...current[event], recipient_ids: recipientIds } } : current));
@@ -171,6 +220,107 @@ export function WelinkNotifyPage() {
         <h2 className="text-title-sm font-medium">{t(($) => $.title)}</h2>
         <p className="text-label text-muted-foreground">{t(($) => $.description)}</p>
       </div>
+
+      <section className="space-y-3 rounded-lg border border-border bg-card p-4" data-testid="welink-app-access">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="space-y-0.5">
+            <h3 className="text-body font-medium">{t(($) => $.app_access.title)}</h3>
+            <p className="text-caption text-muted-foreground">{t(($) => $.app_access.scope)}</p>
+          </div>
+          <Badge variant="outline" data-testid="welink-app-access-status">
+            {data.installation.has_secret
+              ? data.installation.status === "active"
+                ? t(($) => $.connected_badge)
+                : t(($) => $.app_access.status_pending_test)
+              : t(($) => $.app_access.status_not_configured)}
+          </Badge>
+        </div>
+
+        {canWrite ? (
+          <form
+            className="flex flex-wrap items-end gap-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (appIdInput.trim() && appSecretInput.trim()) saveApp.mutate();
+            }}
+          >
+            <div className="space-y-1">
+              <label className="text-label text-muted-foreground" htmlFor="welink-app-id">
+                {t(($) => $.app_access.app_id_label)}
+              </label>
+              <Input
+                id="welink-app-id"
+                className="w-56"
+                value={appIdInput}
+                onChange={(event) => setAppIdInput(event.target.value)}
+                placeholder={data.installation.app_id || t(($) => $.app_access.app_id_placeholder)}
+                autoComplete="off"
+                data-testid="welink-app-id-input"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-label text-muted-foreground" htmlFor="welink-app-secret">
+                {t(($) => $.app_access.app_secret_label)}
+              </label>
+              <Input
+                id="welink-app-secret"
+                type="password"
+                className="w-56"
+                value={appSecretInput}
+                onChange={(event) => setAppSecretInput(event.target.value)}
+                placeholder={data.installation.has_secret ? "••••••••" : t(($) => $.app_access.app_secret_placeholder)}
+                autoComplete="new-password"
+                data-testid="welink-app-secret-input"
+              />
+            </div>
+            <Button
+              type="submit"
+              disabled={!appIdInput.trim() || !appSecretInput.trim() || saveApp.isPending}
+              data-testid="welink-app-save"
+            >
+              {saveApp.isPending ? t(($) => $.saving) : t(($) => $.app_access.save)}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!data.installation.has_secret || testApp.isPending}
+              onClick={() => testApp.mutate()}
+              data-testid="welink-app-test"
+            >
+              {testApp.isPending ? t(($) => $.app_access.testing) : t(($) => $.app_access.test)}
+            </Button>
+          </form>
+        ) : (
+          <p className="text-label text-muted-foreground" data-testid="welink-app-access-read-only">
+            {data.installation.has_secret
+              ? t(($) => $.app_access.read_only_configured)
+              : t(($) => $.app_access.read_only_unconfigured)}
+          </p>
+        )}
+
+        {appAccessNotice ? (
+          <p className="text-label text-muted-foreground" data-testid="welink-app-access-notice">
+            {appAccessNotice === "rotated"
+              ? t(($) => $.app_access.rotated_notice)
+              : t(($) => $.app_access.saved_notice)}
+          </p>
+        ) : null}
+        {testFailure ? (
+          <p className="text-label text-destructive" data-testid="welink-app-access-test-error">
+            {testFailure}
+          </p>
+        ) : null}
+        {canWrite ? (
+          <p className="text-caption text-muted-foreground">
+            {t(($) => $.app_access.rotation_hint)}
+          </p>
+        ) : null}
+        <p className="text-label">
+          <AppLink href={bindHref} className="text-primary hover:underline" data-testid="welink-app-bind-link">
+            {t(($) => $.app_access.bind_link)}
+          </AppLink>
+        </p>
+      </section>
 
       {connected ? (
         <div

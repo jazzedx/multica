@@ -40,6 +40,11 @@ services:
       OPEN_CONNECTOR_RUNTIME_TOKEN: "${OPEN_CONNECTOR_RUNTIME_TOKEN:-}"
       FF_COMPOSIO_MCP_APPS: "${FF_COMPOSIO_MCP_APPS:-}"
       MULTICA_APPS_SECRET_KEY: "${MULTICA_APPS_SECRET_KEY:-}"
+      # WeLink notifications (VTX-410 B). The master key seals the instance-wide
+      # app secret and signs binding state; the upstream gate stays inert (mock)
+      # unless explicitly set to real.
+      MULTICA_WELINK_SECRET_KEY: "${MULTICA_WELINK_SECRET_KEY:-}"
+      MULTICA_WELINK_UPSTREAM: "${MULTICA_WELINK_UPSTREAM:-}"
     volumes:
       - type: bind
         source: ${MULTICA_SSH_ACTIVITY_DIR:-/etc/multica/ssh-activity}

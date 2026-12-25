@@ -1887,6 +1887,9 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 
 	// Public API
 	r.Get("/api/config", h.GetConfig)
+	// WeLink binding OAuth callback (VTX-410 B): the signed state identifies
+	// the member, so the redirect does not need a session.
+	r.Get("/api/welink/bind/callback", h.WelinkBindCallback)
 	relayAuthLimit := authRateLimiter(envPositiveInt("RATE_LIMIT_RELAY_AUTH", 120), time.Minute)
 	r.With(relayAuthLimit).Post("/api/relay/enroll", h.EnrollWorkspaceRelay)
 	r.With(relayAuthLimit).Get("/api/relay/connect", h.RelaySocket)
@@ -3270,6 +3273,20 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				r.Use(handler.RequireHumanActor)
 				r.Get("/config", h.GetWelinkNotifyConfig)
 				r.Put("/policies", h.SaveWelinkNotifyPolicies)
+				// VTX-410 B: instance-wide app credentials and connection test.
+				r.Put("/installation", h.SaveWelinkInstallation)
+				r.Post("/installation/test", h.TestWelinkInstallation)
+			})
+			// VTX-410 B: a member's own WeLink identity binding (OAuth/scan
+			// with an employee-number fallback). The callback is registered in
+			// the public API block because the browser redirect carries the
+			// signed state rather than a session.
+			r.Route("/api/welink/bind", func(r chi.Router) {
+				r.Use(handler.RequireHumanActor)
+				r.Get("/status", h.GetWelinkBinding)
+				r.Post("/begin", h.BeginWelinkBinding)
+				r.Post("/employee-no", h.BindWelinkEmployeeNo)
+				r.Delete("/", h.UnbindWelink)
 			})
 
 			// Runtimes

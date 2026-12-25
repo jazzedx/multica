@@ -10,6 +10,7 @@ import { renderWithI18n } from "../../test/i18n";
 import { AppsPage } from "./apps-page";
 
 vi.mock("@multica/core/api", () => ({ api: {
+  request: vi.fn(),
   getAppsOverview: vi.fn(), listAppCatalog: vi.fn(), listAgents: vi.fn(), listMembers: vi.fn(),
   updateAppSettings: vi.fn(), requestTeamApp: vi.fn(), connectApp: vi.fn(), listAppRequests: vi.fn(),
   getPersonalAppImpact: vi.fn(), getTeamAppImpact: vi.fn(), deleteComposioConnection: vi.fn(), dismissTeamAppRequests: vi.fn(),
@@ -59,6 +60,7 @@ beforeEach(() => {
     ],
   };
   vi.mocked(api.getAppsOverview).mockImplementation(async () => overview);
+  vi.mocked(api.request).mockResolvedValue({ status: "unbound", welink_user_id: "", source: "", bound_at: null, available: false });
   vi.mocked(api.listAppCatalog).mockResolvedValue({ catalog_mode: "all", apps: [
     { slug: "gmail", name: "Gmail", curated: true },
     { slug: "notion", name: "Notion", curated: true },
