@@ -25,6 +25,7 @@ const (
 	activitySnapshotObserveTimeout  = 90 * time.Second
 	activitySnapshotFanout          = 4
 	activitySnapshotSweepBatch      = 200
+	activityIdentityVersion         = 1
 )
 
 type activitySnapshot struct {
@@ -161,7 +162,7 @@ func (h *Handler) cachedRepositoryActivity(
 	row := activitySnapshot{workspace: ws, repository: repoID, scope: scope, kind: kind, since: a.since, until: a.until}
 	run := func() (repoactivity.History, error) {
 		if snap, ok, err := h.loadActivitySnapshot(ctx, row); err == nil && ok {
-			if time.Since(snap.observedAt) >= activitySnapshotObserveInterval {
+			if time.Since(snap.observedAt) >= activitySnapshotObserveInterval || snapshotNeedsIdentity(snap) {
 				due := snap
 				due.history = repoactivity.History{}
 				h.triggerActivitySnapshotObserve(due)
@@ -177,6 +178,7 @@ func (h *Handler) cachedRepositoryActivity(
 		}
 		now := time.Now().UTC()
 		hist.RefreshedAt, hist.ObservedAt = now, now
+		hist.IdentityVersion = activityIdentityVersion
 		saved := row
 		saved.history = hist
 		saved.headSHA = historyHeadSHA(hist)
@@ -190,6 +192,13 @@ func (h *Handler) cachedRepositoryActivity(
 		return run()
 	}
 	return h.ActivityHistoryCache.History(ctx, "snapshot|"+row.key(), run)
+}
+
+// snapshotNeedsIdentity reports an older snapshot whose archived commits do
+// not carry the author email the member code match needs. It is refreshed once
+// after the version bump, then the stored version suppresses further reloads.
+func snapshotNeedsIdentity(snap activitySnapshot) bool {
+	return snap.kind == "history" && len(snap.history.Commits) > 0 && snap.history.IdentityVersion < activityIdentityVersion
 }
 
 func historyHeadSHA(hist repoactivity.History) string {
@@ -256,7 +265,7 @@ func (h *Handler) observeActivitySnapshot(ctx context.Context, snap activitySnap
 	if hasHead {
 		headSHA = head.SHA
 	}
-	if headSHA == current.headSHA {
+	if headSHA == current.headSHA && !snapshotNeedsIdentity(current) {
 		h.touchSnapshot(ctx, current, now)
 		return true
 	}
@@ -266,6 +275,7 @@ func (h *Handler) observeActivitySnapshot(ctx context.Context, snap activitySnap
 		return false
 	}
 	hist.RefreshedAt, hist.ObservedAt = now, now
+	hist.IdentityVersion = activityIdentityVersion
 	if stamped := historyHeadSHA(hist); stamped != "" {
 		headSHA = stamped
 	}
@@ -395,6 +405,9 @@ func (h *Handler) snapshotObserverSource(ctx context.Context, snap activitySnaps
 func (h *Handler) RunActivitySnapshots(ctx context.Context) {
 	ticker := time.NewTicker(2 * time.Minute)
 	defer ticker.Stop()
+	// Catch up immediately after a restart (and after an identity-version
+	// bump) instead of waiting for the first tick.
+	h.sweepActivitySnapshots(ctx)
 	for {
 		select {
 		case <-ctx.Done():
@@ -412,6 +425,9 @@ func (h *Handler) sweepActivitySnapshots(ctx context.Context) {
 	rows, err := h.DB.Query(ctx, `SELECT workspace_id, repository_id, cache_scope, window_kind, since_at, until_at
 		FROM repository_activity_snapshots
 		WHERE observed_at <= now() - $1::interval
+		   OR (window_kind = 'history'
+		       AND COALESCE((history->>'IdentityVersion')::int, 0) < 1
+		       AND jsonb_array_length(COALESCE(history->'Commits', '[]'::jsonb)) > 0)
 		ORDER BY observed_at
 		LIMIT $2`, activitySnapshotObserveInterval, activitySnapshotSweepBatch)
 	if err != nil {

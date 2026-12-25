@@ -910,3 +910,36 @@ func TestCompanyMemberActivity_AgentTaskModelCodeQueries(t *testing.T) {
 	}
 	_ = recent
 }
+
+func TestCompanyMemberActivity_CodeUsesSnapshotCacheAndGitEmail(t *testing.T) {
+	f := newCompanyUsageFixture(t, "code-cache")
+	dbfx.Cleanup(t, `DELETE FROM repository_activity_snapshots WHERE workspace_id=$1`, f.adminID)
+	var ownerEmail string
+	dbfx.QueryRow(t, `SELECT email FROM "user" WHERE id=$1`, f.owner).Scan(&ownerEmail)
+	recentAt := f.now.Add(-time.Hour)
+	history := fmt.Sprintf(
+		`{"Commits":[{"sha":"snap1","author":"王 林海","author_email":%q,"additions":50,"deletions":5,"committed_at":%q}],"IdentityVersion":1}`,
+		ownerEmail, recentAt.UTC().Format(time.RFC3339),
+	)
+	f.adminFx.InsertNoID(t, "repository_activity_snapshots", testutil.Cols{
+		"workspace_id": f.adminID, "repository_id": "snapshot-repo", "cache_scope": "ws",
+		"window_kind": "history", "since_at": f.now.Add(-48 * time.Hour), "until_at": f.now,
+		"history": testutil.Raw(`'` + history + `'::jsonb`),
+	}, "workspace_id = $1 AND repository_id = 'snapshot-repo'", f.adminID)
+
+	resp := f.activity(t, f.owner, f.adminID, "days=7&tz=UTC")
+	row := companyWorkspaceOf(t, resp, f.adminID)
+	if row.Code.Commits == nil || *row.Code.Commits != 1 || row.Code.Additions == nil || *row.Code.Additions != 50 ||
+		row.Code.Deletions == nil || *row.Code.Deletions != 5 {
+		t.Fatalf("workspace code from snapshot = %+v", row.Code)
+	}
+	var code *CompanyWorkspaceMemberCode
+	for i := range row.MemberCode {
+		if row.MemberCode[i].UserID == f.owner {
+			code = &row.MemberCode[i]
+		}
+	}
+	if code == nil || code.Commits != 1 || code.Additions != 50 || code.Deletions != 5 || code.Repositories != 1 {
+		t.Fatalf("member code matched by git email = %+v (all %+v)", code, row.MemberCode)
+	}
+}

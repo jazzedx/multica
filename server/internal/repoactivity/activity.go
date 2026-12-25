@@ -43,6 +43,7 @@ type Commit struct {
 	SHA         string    `json:"sha"`
 	Subject     string    `json:"subject"`
 	Author      string    `json:"author"`
+	AuthorEmail string    `json:"author_email,omitempty"`
 	CommittedAt time.Time `json:"committed_at"`
 	Additions   *int      `json:"additions"`
 	Deletions   *int      `json:"deletions"`
@@ -105,6 +106,9 @@ type History struct {
 	// unchanged. Both are filled by the server-side snapshot cache.
 	RefreshedAt time.Time
 	ObservedAt  time.Time
+	// IdentityVersion marks that the archived rows carry the author email used
+	// to match git authors to workspace members.
+	IdentityVersion int
 }
 
 // LineCount is a commit's added and removed lines.

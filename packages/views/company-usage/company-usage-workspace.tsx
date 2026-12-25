@@ -141,6 +141,20 @@ function ProjectOverviewSection({ workspace, timezone }: { workspace: CompanyUsa
       title={t(($) => $.workspace_detail.overview)}
       icon={<FolderKanban aria-hidden="true" />}
       description={t(($) => $.workspace_detail.overview_hint)}
+      tools={
+        workspace.code.refreshed_at ? (
+          <span className="viz-note whitespace-nowrap">
+            {t(($) => $.code.refreshed_at)}{" "}
+            {new Date(workspace.code.refreshed_at).toLocaleString(locale, {
+              timeZone: timezone,
+              month: "2-digit",
+              day: "2-digit",
+              hour: "2-digit",
+              minute: "2-digit",
+            })}
+          </span>
+        ) : undefined
+      }
     >
       <VizKpis columns={4}>
         <VizKpi
@@ -239,18 +253,6 @@ function ProjectOverviewSection({ workspace, timezone }: { workspace: CompanyUsa
           value={<CountValue value={workspace.code.deletions} locale={locale} />}
         />
       </VizKpis>
-      {workspace.code.refreshed_at && (
-        <p className="viz-note">
-          {t(($) => $.code.refreshed_at)}{" "}
-          {new Date(workspace.code.refreshed_at).toLocaleString(locale, {
-            timeZone: timezone,
-            month: "2-digit",
-            day: "2-digit",
-            hour: "2-digit",
-            minute: "2-digit",
-          })}
-        </p>
-      )}
     </SectionFrame>
   );
 }
