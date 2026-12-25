@@ -56,7 +56,11 @@ vi.mock("@multica/core/issues/stores/view-store-context", () => ({
 const i18nDict = {
   common: { time: { just_now: "just now" } },
   issues: {
-    card: { updated_ago: "Updated {{time}}" },
+    card: {
+      updated_ago: "Updated {{time}}",
+      project_tooltip: "Project: {{title}}",
+      child_progress_tooltip: "Sub-issue progress: {{done}}/{{total}} completed",
+    },
     pickers: { assignee: { trigger_unassigned: "Unassigned" } },
   },
 };
@@ -242,7 +246,10 @@ describe("BoardCardContent condensed layout", () => {
     expect(pill.querySelector('[aria-hidden="true"]')?.textContent).toBe("📁");
     expect(pill.className).toContain("rounded-full");
     expect(pill.className).toContain("bg-muted/60");
-    expect(pill.getAttribute("title")).toBe("Multica 体验优化");
+    // Hover info uses the shared tooltip + aria-label instead of a native title.
+    expect(pill.getAttribute("title")).toBeNull();
+    expect(pill.getAttribute("aria-label")).toBe("Project: Multica 体验优化");
+    expect(pill.getAttribute("tabindex")).toBe("0");
   });
 
   it("renders the project pill even when the issue has no labels", () => {
@@ -298,7 +305,29 @@ describe("BoardCardContent condensed layout", () => {
     expect(progress.querySelector('[data-slot="progress-ring"]')).not.toBeNull();
     expect(progress.querySelector('[data-slot="progress-ring"]')?.getAttribute("width")).toBe("14");
     expect(progress.textContent).toBe("3/4");
+    expect(progress.getAttribute("aria-label")).toBe("Sub-issue progress: 3/4 completed");
+    expect(progress.getAttribute("tabindex")).toBe("0");
     expect(meta.querySelector('[data-slot="board-card-updated"]')).not.toBeNull();
+  });
+
+  it("opens the project pill tooltip with the full project name on keyboard focus", async () => {
+    const { container } = renderCard(makeIssue());
+
+    const pill = container.querySelector<HTMLElement>('[data-slot="board-card-project"]')!;
+    pill.focus();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(document.body.textContent).toContain("Project: Multica 体验优化");
+  });
+
+  it("opens the child progress tooltip on keyboard focus", async () => {
+    const { container } = renderCard(makeIssue(), true, { done: 1, total: 3 });
+
+    const progress = container.querySelector<HTMLElement>(
+      '[data-slot="board-card-child-progress"]',
+    )!;
+    progress.focus();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(document.body.textContent).toContain("Sub-issue progress: 1/3 completed");
   });
 
   it("hides child progress when the card property is off or the issue has no children", () => {

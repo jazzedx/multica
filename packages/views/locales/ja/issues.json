@@ -1532,7 +1532,9 @@
   },
   "card": {
     "update_failed": "タスクを更新できませんでした",
-    "updated_ago": "{{time}} に更新"
+    "updated_ago": "{{time}} に更新",
+    "project_tooltip": "プロジェクト：{{title}}",
+    "child_progress_tooltip": "サブタスクの進捗：{{done}}/{{total}} 完了"
   },
   "actions": {
     "rename_issue": "タスク名を変更",

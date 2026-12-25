@@ -1532,7 +1532,9 @@
   },
   "card": {
     "update_failed": "更新任务失败",
-    "updated_ago": "更新于 {{time}}"
+    "updated_ago": "更新于 {{time}}",
+    "project_tooltip": "项目：{{title}}",
+    "child_progress_tooltip": "子任务进度：{{done}}/{{total}} 已完成"
   },
   "actions": {
     "rename_issue": "重命名任务",

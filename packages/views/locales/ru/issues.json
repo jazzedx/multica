@@ -1711,7 +1711,9 @@
   },
   "card": {
     "update_failed": "Не удалось обновить задачу",
-    "updated_ago": "Обновлено {{time}}"
+    "updated_ago": "Обновлено {{time}}",
+    "project_tooltip": "Проект: {{title}}",
+    "child_progress_tooltip": "Прогресс подзадач: выполнено {{done}}/{{total}}"
   },
   "actions": {
     "rename_issue": "Переименовать задачу",
