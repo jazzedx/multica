@@ -23,3 +23,18 @@ func TestOriginCountsAgentShare(t *testing.T) {
 		t.Errorf("AgentShare = %v, want 0.55", counts.AgentShare)
 	}
 }
+
+func TestOriginCountsAddClass(t *testing.T) {
+	counts := OriginCounts{}
+	counts.AddClass("multica", 3)
+	counts.AddClass("multica_inferred", 2)
+	counts.AddClass("ai_outside", 1)
+	counts.AddClass("other", 4)
+	counts.Finish()
+	if counts.Total != 10 || counts.Multica != 3 || counts.MulticaInferred != 2 || counts.AiOutside != 1 || counts.Other != 4 {
+		t.Fatalf("counts = %+v", counts)
+	}
+	if counts.AgentShare == nil || *counts.AgentShare != 0.5 {
+		t.Errorf("AgentShare = %v, want 0.5", counts.AgentShare)
+	}
+}

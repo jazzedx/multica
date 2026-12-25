@@ -1,5 +1,7 @@
 package platformusage
 
+import "github.com/multica-ai/multica/server/internal/repoactivity"
+
 // OriginCounts is one workspace's commits of the period split by how they
 // were produced, using the same four origins the code pipeline board's
 // evidence chain classifies (server/internal/repoactivity/origin.go).
@@ -18,6 +20,23 @@ type OriginCounts struct {
 // plus inferred push evidence.
 func (o OriginCounts) AgentCommits() int64 {
 	return o.Multica + o.MulticaInferred
+}
+
+// AddClass folds one origin class's commit count into the totals. An origin
+// outside the four named classes counts as other, the same fallback the
+// classification uses.
+func (o *OriginCounts) AddClass(origin string, count int64) {
+	o.Total += count
+	switch origin {
+	case repoactivity.OriginMultica:
+		o.Multica += count
+	case repoactivity.OriginMulticaInferred:
+		o.MulticaInferred += count
+	case repoactivity.OriginAiOutside:
+		o.AiOutside += count
+	default:
+		o.Other += count
+	}
 }
 
 // Add folds another origin count into this one.

@@ -32,11 +32,14 @@ WITH rows AS (
            rows.workspace_id,
            COALESCE((rows.r->>'additions')::bigint, s.additions, 0) AS additions,
            COALESCE((rows.r->>'deletions')::bigint, s.deletions, 0) AS deletions,
-           NULLIF(rows.r->>'committed_at', '')::timestamptz AS committed_at
+           NULLIF(rows.r->>'committed_at', '')::timestamptz AS committed_at,
+           COALESCE(rows.r->>'origin', '')::text AS origin,
+           COALESCE((rows.r->>'upstream')::boolean, false) AS upstream
     FROM rows
     LEFT JOIN repository_commit_stats s
       ON s.repository_id = rows.repository_id AND s.sha = rows.r->>'sha'
     ORDER BY rows.workspace_id, rows.repository_id, rows.r->>'sha',
+             (COALESCE(rows.r->>'origin', '') <> '') DESC,
              (COALESCE(rows.r->>'author_email', '') <> '') DESC, rows.stamp DESC
 )
 `
@@ -56,6 +59,42 @@ FROM commits GROUP BY 1`, workspaceIDs, since, until)
 	for rows.Next() {
 		var item companyCodeStat
 		if err := rows.Scan(&item.workspaceID, &item.commits, &item.additions, &item.deletions); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
+// companyOriginCount is one workspace's commits of the period in one origin
+// class, read from the cached repository history.
+type companyOriginCount struct {
+	workspaceID string
+	origin      string
+	total       int64
+}
+
+// listCompanyWorkspaceOriginCounts reads the origin classes the cached
+// repository history recorded for the period. The classification is the code
+// pipeline board's evidence chain, saved on the snapshot's commit rows; a
+// commit outside it (an upstream row, or one only the raw member archive
+// holds) carries no origin and is left out.
+func listCompanyWorkspaceOriginCounts(ctx context.Context, tx pgx.Tx, workspaceIDs []pgtype.UUID, since, until pgtype.Timestamptz) ([]companyOriginCount, error) {
+	rows, err := tx.Query(ctx, companyCodeRowsSQL+`
+SELECT workspace_id::text, origin, count(*)::bigint
+FROM commits
+WHERE committed_at >= $2::timestamptz AND committed_at < $3::timestamptz
+  AND NOT upstream
+  AND origin <> ''
+GROUP BY 1, 2`, workspaceIDs, since, until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []companyOriginCount
+	for rows.Next() {
+		var item companyOriginCount
+		if err := rows.Scan(&item.workspaceID, &item.origin, &item.total); err != nil {
 			return nil, err
 		}
 		items = append(items, item)
