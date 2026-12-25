@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -483,12 +484,16 @@ type companyMemberIdentity struct {
 	userID      string
 	name        string
 	email       string
+	gitName     string
+	gitEmail    string
+	githubLogin string
 }
 
 type companyWorkspaceMemberCodeRow struct {
 	workspaceID  string
 	repositoryID string
 	author       string
+	authorEmail  string
 	commits      int64
 	additions    int64
 	deletions    int64
@@ -979,20 +984,7 @@ func (h *Handler) loadCompanyStatsMeasures(
 		return items, nil
 	})
 	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.code, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyCodeStat, error) {
-		rows, err := h.Queries.WithTx(tx).ListCompanyRepositoryCodeStats(ctx, db.ListCompanyRepositoryCodeStatsParams{
-			WorkspaceIds: workspaceIDs, Since: since, Until: until,
-		})
-		if err != nil {
-			return nil, err
-		}
-		items := make([]companyCodeStat, len(rows))
-		for i, row := range rows {
-			items[i] = companyCodeStat{
-				workspaceID: uuidToString(row.WorkspaceID),
-				commits:     row.Commits, additions: row.Additions, deletions: row.Deletions,
-			}
-		}
-		return items, nil
+		return listCompanyRepositoryCodeStats(ctx, tx, workspaceIDs, since, until)
 	})
 	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.codeRefreshed, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyCodeRefreshed, error) {
 		rows, err := tx.Query(ctx, `SELECT workspace_id::text, max(refreshed_at)::timestamptz FROM (
@@ -1033,33 +1025,10 @@ func (h *Handler) loadCompanyStatsMeasures(
 		return items, nil
 	})
 	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.memberIdentities, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyMemberIdentity, error) {
-		rows, err := h.Queries.WithTx(tx).ListCompanyMemberIdentities(ctx, workspaceIDs)
-		if err != nil {
-			return nil, err
-		}
-		items := make([]companyMemberIdentity, len(rows))
-		for i, row := range rows {
-			items[i] = companyMemberIdentity{
-				workspaceID: uuidToString(row.WorkspaceID), userID: row.UserID, name: row.Name, email: row.Email,
-			}
-		}
-		return items, nil
+		return listCompanyMemberIdentities(ctx, tx, workspaceIDs)
 	})
 	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.memberCode, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyWorkspaceMemberCodeRow, error) {
-		rows, err := h.Queries.WithTx(tx).ListCompanyWorkspaceMemberCode(ctx, db.ListCompanyWorkspaceMemberCodeParams{
-			WorkspaceIds: workspaceIDs, Since: since, Until: until,
-		})
-		if err != nil {
-			return nil, err
-		}
-		items := make([]companyWorkspaceMemberCodeRow, len(rows))
-		for i, row := range rows {
-			items[i] = companyWorkspaceMemberCodeRow{
-				workspaceID: uuidToString(row.WorkspaceID), repositoryID: row.RepositoryID, author: row.Author,
-				commits: row.Commits, additions: row.Additions, deletions: row.Deletions,
-			}
-		}
-		return items, nil
+		return listCompanyWorkspaceMemberCode(ctx, tx, workspaceIDs, since, until)
 	})
 	wg.Wait()
 	return out
@@ -1437,7 +1406,7 @@ func foldCompanyStats(
 				ownersByWorkspace[row.workspaceID] = owners
 				ambiguousByWorkspace[row.workspaceID] = map[string]struct{}{}
 			}
-			for _, key := range codeAuthorKeys(row.name, row.email) {
+			for _, key := range memberIdentityKeys(row) {
 				if previous, exists := owners[key]; exists && previous != row.userID {
 					ambiguousByWorkspace[row.workspaceID][key] = struct{}{}
 					continue
@@ -1453,12 +1422,8 @@ func foldCompanyStats(
 		for _, row := range stats.memberCode.rows {
 			owners := ownersByWorkspace[row.workspaceID]
 			ambiguous := ambiguousByWorkspace[row.workspaceID]
-			key := normalizeCodeAuthor(row.author)
-			userID, ok := owners[key]
-			if key == "" || !ok {
-				continue
-			}
-			if _, bad := ambiguous[key]; bad {
+			userID, ok := matchCodeAuthor(owners, ambiguous, row.author, row.authorEmail)
+			if !ok {
 				continue
 			}
 			byUser := byWorkspace[row.workspaceID]
@@ -1624,4 +1589,50 @@ func foldCompanyStats(
 			resp.Code.RefreshedAt = &v
 		}
 	}
+}
+
+// memberIdentityKeys lists every identity a member's git commits may carry:
+// the account name and email, an explicit git identity, and a linked GitHub
+// login.
+func memberIdentityKeys(row companyMemberIdentity) []string {
+	keys := make([]string, 0, 8)
+	seen := map[string]bool{}
+	add := func(values ...string) {
+		for _, value := range values {
+			key := normalizeCodeAuthor(value)
+			if key == "" || seen[key] {
+				continue
+			}
+			seen[key] = true
+			keys = append(keys, key)
+		}
+	}
+	add(codeAuthorKeys(row.name, row.email)...)
+	add(codeAuthorKeys(row.gitName, row.gitEmail)...)
+	add(row.githubLogin)
+	return keys
+}
+
+// matchCodeAuthor resolves a commit's author name or email to a workspace
+// member. Git authors in this workspace often use a Chinese display name while
+// the account login is the email local part (for example 王 林海 commits with
+// wanglh@hustcad.com), so the email is tried before the display name.
+func matchCodeAuthor(owners map[string]string, ambiguous map[string]struct{}, author, email string) (string, bool) {
+	var keys []string
+	if local, _, found := strings.Cut(email, "@"); found {
+		keys = append(keys, normalizeCodeAuthor(local))
+	}
+	keys = append(keys, normalizeCodeAuthor(email), normalizeCodeAuthor(author))
+	for _, key := range keys {
+		if key == "" {
+			continue
+		}
+		if _, bad := ambiguous[key]; bad {
+			continue
+		}
+		if userID, ok := owners[key]; ok {
+			return userID, true
+		}
+	}
+	return "", false
 }

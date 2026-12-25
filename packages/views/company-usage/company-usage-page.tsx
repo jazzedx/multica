@@ -375,6 +375,20 @@ function CompanyUsageReport({
           title={t(($) => $.sections.groups.code)}
           icon={<Code aria-hidden="true" />}
           className="@4xl/overview:col-span-2"
+          tools={
+            code.refreshed_at ? (
+              <span className="viz-note whitespace-nowrap">
+                {t(($) => $.code.refreshed_at)}{" "}
+                {new Date(code.refreshed_at).toLocaleString(locale, {
+                  timeZone: timezone,
+                  month: "2-digit",
+                  day: "2-digit",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </span>
+            ) : undefined
+          }
         >
           <VizKpis columns={4}>
             <VizKpi
@@ -406,18 +420,6 @@ function CompanyUsageReport({
               hint={t(($) => $.code.commits_hint)}
             />
           </VizKpis>
-          {code.refreshed_at && (
-            <p className="viz-note">
-              {t(($) => $.code.refreshed_at)}{" "}
-              {new Date(code.refreshed_at).toLocaleString(locale, {
-                timeZone: timezone,
-                month: "2-digit",
-                day: "2-digit",
-                hour: "2-digit",
-                minute: "2-digit",
-              })}
-            </p>
-          )}
         </SectionFrame>
       </section>
 

@@ -94,3 +94,20 @@ func TestRepositoryActivitySnapshotSkipsWhenScopeEmpty(t *testing.T) {
 	}
 	_ = testutil.Cols{}
 }
+
+func TestSnapshotNeedsIdentity(t *testing.T) {
+	withCommit := repoactivity.History{Commits: []repoactivity.Commit{{SHA: "a"}}}
+	if !snapshotNeedsIdentity(activitySnapshot{kind: "history", history: withCommit}) {
+		t.Fatal("older snapshot with commits must refresh identities once")
+	}
+	withCommit.IdentityVersion = activityIdentityVersion
+	if snapshotNeedsIdentity(activitySnapshot{kind: "history", history: withCommit}) {
+		t.Fatal("current snapshot must not refresh identities again")
+	}
+	if snapshotNeedsIdentity(activitySnapshot{kind: "merges", history: withCommit}) {
+		t.Fatal("merges snapshot has no commit identities")
+	}
+	if snapshotNeedsIdentity(activitySnapshot{kind: "history", history: repoactivity.History{}}) {
+		t.Fatal("empty window needs no identity refresh")
+	}
+}

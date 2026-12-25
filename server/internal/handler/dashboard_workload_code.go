@@ -202,6 +202,14 @@ func (h *Handler) loadRepositoryCode(
 		commit := &history.Commits[index]
 		counted[commit.SHA] = struct{}{}
 		target := row(commit.Author)
+		if target == nil && commit.AuthorEmail != "" {
+			target = row(commit.AuthorEmail)
+		}
+		if target == nil && commit.AuthorEmail != "" {
+			if local, _, found := strings.Cut(commit.AuthorEmail, "@"); found {
+				target = row(local)
+			}
+		}
 		if target == nil {
 			continue
 		}
@@ -253,7 +261,8 @@ func workloadCodeWindow(since, until time.Time) (time.Time, time.Time) {
 // rather than pinned on whichever row was read last.
 func (h *Handler) workloadCodeOwners(ctx context.Context, wsID pgtype.UUID) (map[string]string, error) {
 	rows, err := h.DB.Query(ctx, `
-		SELECT m.user_id::text, u.name, u.email
+		SELECT m.user_id::text, u.name, u.email,
+		       COALESCE(u.git_name, ''), COALESCE(u.git_email, ''), COALESCE(u.github_login, '')
 		FROM member m
 		JOIN "user" u ON u.id = m.user_id
 		WHERE m.workspace_id = $1::uuid
@@ -266,11 +275,15 @@ func (h *Handler) workloadCodeOwners(ctx context.Context, wsID pgtype.UUID) (map
 	owners := map[string]string{}
 	ambiguous := map[string]struct{}{}
 	for rows.Next() {
-		var userID, name, email string
-		if err := rows.Scan(&userID, &name, &email); err != nil {
+		var userID, name, email, gitName, gitEmail, githubLogin string
+		if err := rows.Scan(&userID, &name, &email, &gitName, &gitEmail, &githubLogin); err != nil {
 			return nil, err
 		}
-		for _, key := range codeAuthorKeys(name, email) {
+		keys := append(codeAuthorKeys(name, email), codeAuthorKeys(gitName, gitEmail)...)
+		if login := normalizeCodeAuthor(githubLogin); login != "" {
+			keys = append(keys, login)
+		}
+		for _, key := range keys {
 			if previous, exists := owners[key]; exists && previous != userID {
 				ambiguous[key] = struct{}{}
 				continue
