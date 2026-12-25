@@ -348,6 +348,10 @@ export function IssueWorkflowBar({
             >
               {model.steps.map((step) => {
                 const current = step.isCurrent;
+                // Completed steps all read as the same check, whatever status
+                // icon they started from; the current step keeps its own icon
+                // and highlight so the stage the issue sits on stays clear.
+                const completed = step.state === "done" && !current;
                 return (
                   <li
                     key={step.statusKey}
@@ -359,18 +363,23 @@ export function IssueWorkflowBar({
                     )}
                   >
                     <span
+                      data-icon={completed ? "check" : undefined}
                       className={cn(
                         "grid size-5 shrink-0 place-items-center rounded-full",
                         current && "bg-brand/10 ring-2 ring-brand/30",
                       )}
                     >
-                      <StatusIcon
-                        status={step.statusKey}
-                        category={catalog.categoryOf(step.statusKey)}
-                        color={catalog.colorOf(step.statusKey)}
-                        icon={catalog.iconOf(step.statusKey)}
-                        className="h-3.5 w-3.5"
-                      />
+                      {completed ? (
+                        <StatusIcon status="done" className="h-3.5 w-3.5" />
+                      ) : (
+                        <StatusIcon
+                          status={step.statusKey}
+                          category={catalog.categoryOf(step.statusKey)}
+                          color={catalog.colorOf(step.statusKey)}
+                          icon={catalog.iconOf(step.statusKey)}
+                          className="h-3.5 w-3.5"
+                        />
+                      )}
                     </span>
                     <span className="flex min-w-0 flex-col leading-tight">
                       <b

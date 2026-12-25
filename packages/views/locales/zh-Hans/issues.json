@@ -2109,7 +2109,7 @@
       "running": "运行中 {{time}}",
       "done": "已完成",
       "current": "当前步骤",
-      "pending": "待开始",
+      "pending": "未开始",
       "action": {
         "start": "开始「{{next}}」",
         "confirm": "确认，进入「{{next}}」",
