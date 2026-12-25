@@ -979,20 +979,22 @@ function YouTag() {
   );
 }
 
-function OwnerTag() {
+function OwnerTag({ name }: { name: string }) {
   const { t } = usePlatformBoardT();
   return (
-    <span className="ml-1.5 inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-sm bg-success/10 px-1.5 text-caption font-medium text-success">
-      {t(($) => $.owner_tag)}
+    <span
+      className="ml-1.5 inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-sm bg-muted px-1.5 text-caption font-medium text-muted-foreground"
+      data-testid="owner-tag"
+      title={name}
+    >
+      {t(($) => $.owner_tag, { name })}
     </span>
   );
 }
 
-/** The viewer's role in the workspace: owners get an explicit owner tag,
- * other members keep the generic "you're in" tag. */
-function ViewerRoleTag({ role }: { role: string | null }) {
-  if (role === null) return null;
-  return role === "owner" ? <OwnerTag /> : <YouTag />;
+/** The workspace owner's name, when the server could read one. */
+function OwnerNameTag({ name }: { name: string }) {
+  return name ? <OwnerTag name={name} /> : null;
 }
 
 function WorkspaceCell({ row }: { row: CompanyUsageWorkspace }) {
@@ -1003,7 +1005,8 @@ function WorkspaceCell({ row }: { row: CompanyUsageWorkspace }) {
         {name}
       </span>
       <CompanyTag row={row} />
-      <ViewerRoleTag role={row.viewer_role} />
+      <OwnerNameTag name={row.owner_name} />
+      {row.viewer_role !== null ? <YouTag /> : null}
     </span>
   );
 }
@@ -1112,7 +1115,8 @@ function ActivityRanking({
                     {name}
                   </span>
                   <CompanyTag row={row} />
-                  <ViewerRoleTag role={row.viewer_role} />
+                  <OwnerNameTag name={row.owner_name} />
+                  {row.viewer_role !== null ? <YouTag /> : null}
                 </span>
                 <span
                   data-testid="rank-bar"

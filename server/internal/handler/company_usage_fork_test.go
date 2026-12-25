@@ -363,8 +363,8 @@ func TestCompanyMemberActivity_FoldsStats(t *testing.T) {
 	wsA := parseUUID("11111111-1111-4111-8111-111111111111")
 	wsB := parseUUID("22222222-2222-4222-8222-222222222222")
 	workspaces := []db.ListCompanyWorkspacesRow{
-		{ID: wsA, Name: "A", Slug: "a", Members: 2, OwnerEmail: "owner@hustcad.com"},
-		{ID: wsB, Name: "B", Slug: "b", Members: 2, OwnerEmail: "owner@poissonsoft.com"},
+		{ID: wsA, Name: "A", Slug: "a", Members: 2, OwnerEmail: "owner@hustcad.com", OwnerName: "Owner A"},
+		{ID: wsB, Name: "B", Slug: "b", Members: 2, OwnerEmail: "owner@poissonsoft.com", OwnerName: "Owner B"},
 	}
 	dates := []string{"2026-03-17", "2026-03-18"}
 	idA, idB := uuidToString(wsA), uuidToString(wsB)
@@ -506,6 +506,9 @@ func TestCompanyMemberActivity_FoldsStats(t *testing.T) {
 
 	if resp.Workspaces[0].OwnerEmail != "owner@hustcad.com" || resp.Workspaces[1].OwnerEmail != "owner@poissonsoft.com" {
 		t.Errorf("owner emails = %q, %q", resp.Workspaces[0].OwnerEmail, resp.Workspaces[1].OwnerEmail)
+	}
+	if resp.Workspaces[0].OwnerName != "Owner A" || resp.Workspaces[1].OwnerName != "Owner B" {
+		t.Errorf("owner names = %q, %q", resp.Workspaces[0].OwnerName, resp.Workspaces[1].OwnerName)
 	}
 	if len(resp.Workspaces[0].MemberModels) != 1 || resp.Workspaces[0].MemberModels[0].UserID != "u1" ||
 		resp.Workspaces[0].MemberModels[0].UserName != "Owner A" || resp.Workspaces[0].MemberModels[0].InputTokens != 10 {
@@ -901,9 +904,12 @@ func TestCompanyMemberActivity_AgentTaskModelCodeQueries(t *testing.T) {
 		t.Errorf("unattributed member model row = %+v", looseRow)
 	}
 
-	// Owner email comes from the earliest owner member.
+	// Owner email and name come from the earliest owner member.
 	if !strings.HasPrefix(adminRow.OwnerEmail, "company-owner-") || !strings.HasSuffix(adminRow.OwnerEmail, "@company-usage.test") {
 		t.Errorf("admin owner email = %q, want the fixture owner's", adminRow.OwnerEmail)
+	}
+	if adminRow.OwnerName != "Company owner" {
+		t.Errorf("admin owner name = %q, want the fixture owner's", adminRow.OwnerName)
 	}
 	if companyWorkspaceOf(t, final, f.otherID).OwnerEmail == "" {
 		t.Error("other workspace owner email is empty")

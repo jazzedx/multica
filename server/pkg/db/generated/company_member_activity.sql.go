@@ -1598,6 +1598,11 @@ SELECT w.id, w.name, w.slug,
         WHERE m.workspace_id = w.id AND m.role = 'owner'
         ORDER BY m.created_at, m.id
         LIMIT 1), '')::text AS owner_email,
+       COALESCE((SELECT u.name::text
+        FROM member m JOIN "user" u ON u.id = m.user_id
+        WHERE m.workspace_id = w.id AND m.role = 'owner'
+        ORDER BY m.created_at, m.id
+        LIMIT 1), '')::text AS owner_name,
        w.created_at
 FROM workspace w
 ORDER BY w.created_at, w.id
@@ -1609,6 +1614,7 @@ type ListCompanyWorkspacesRow struct {
 	Slug       string             `json:"slug"`
 	Members    int64              `json:"members"`
 	OwnerEmail string             `json:"owner_email"`
+	OwnerName  string             `json:"owner_name"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
@@ -1617,9 +1623,9 @@ type ListCompanyWorkspacesRow struct {
 // dashboard_member_activity.sql, with "workspace = one" widened to "workspace
 // in the set", grouped per workspace so the handler can fold them. No
 // hidden_project_ids: the company view counts every project, counts only.
-// The owner email is the earliest owner member's, so the page can group the
-// workspaces by company from the email domain; empty when a workspace has no
-// owner row.
+// The owner email and name are the earliest owner member's, so the page can
+// group the workspaces by company from the email domain and show who owns
+// the workspace; empty when a workspace has no owner row.
 func (q *Queries) ListCompanyWorkspaces(ctx context.Context) ([]ListCompanyWorkspacesRow, error) {
 	rows, err := q.db.Query(ctx, listCompanyWorkspaces)
 	if err != nil {
@@ -1635,6 +1641,7 @@ func (q *Queries) ListCompanyWorkspaces(ctx context.Context) ([]ListCompanyWorks
 			&i.Slug,
 			&i.Members,
 			&i.OwnerEmail,
+			&i.OwnerName,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
