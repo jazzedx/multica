@@ -63,7 +63,10 @@ const timeline = [
   statusChange("in_review", "2026-12-24T10:05:00Z"),
 ];
 
-function renderBar(props: Partial<React.ComponentProps<typeof IssueWorkflowBar>> = {}) {
+function renderBar(
+  props: Partial<React.ComponentProps<typeof IssueWorkflowBar>> = {},
+  locale: "en" | "zh-Hans" = "en",
+) {
   return renderWithI18n(
     <IssueWorkflowBar
       issueId="issue-1"
@@ -72,6 +75,7 @@ function renderBar(props: Partial<React.ComponentProps<typeof IssueWorkflowBar>>
       timeline={timeline}
       {...props}
     />,
+    { locale },
   );
 }
 
@@ -162,6 +166,46 @@ describe("IssueWorkflowBar", () => {
     fireEvent.click(screen.getByTestId("issue-workflow-bar-toggle"));
     expect(screen.queryByTestId("issue-workflow-bar-body")).toBeNull();
     expect(screen.getByTestId("issue-workflow-bar-toggle").getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("renders completed steps with a check and pending steps as 未开始, leaving the current step as it was", () => {
+    vi.useFakeTimers({ now: new Date(NOW) });
+    state.workflow = workflow(["todo", "in_progress", "in_review", "done"]);
+    renderBar({}, "zh-Hans");
+
+    fireEvent.click(screen.getByTestId("issue-workflow-bar-toggle"));
+    const steps = screen.getByTestId("issue-workflow-bar-steps");
+
+    const doneSteps = steps.querySelectorAll('[data-state="done"]');
+    expect(doneSteps).toHaveLength(2);
+    doneSteps.forEach((step) => {
+      const icon = step.querySelector('[data-icon="check"] svg');
+      expect(icon).toBeTruthy();
+      expect(icon?.getAttribute("class")).toContain("text-status-done");
+      expect(step.textContent).toContain("已完成");
+    });
+
+    const current = steps.querySelector('[aria-current="step"]');
+    expect(current?.getAttribute("data-state")).toBe("current");
+    expect(current?.querySelector('[data-icon="check"]')).toBeNull();
+    expect(current?.textContent).toContain("当前步骤");
+
+    const pending = steps.querySelector('[data-state="pending"]');
+    expect(pending?.querySelector('[data-icon="check"]')).toBeNull();
+    expect(pending?.textContent).toContain("未开始");
+    expect(pending?.textContent).not.toContain("待开始");
+  });
+
+  it("leaves the current step its own icon when the issue is already done", () => {
+    state.workflow = workflow(["todo", "in_progress", "done"]);
+    renderBar({ currentStatus: "done" });
+    fireEvent.click(screen.getByTestId("issue-workflow-bar-toggle"));
+    const steps = screen.getByTestId("issue-workflow-bar-steps");
+
+    const current = steps.querySelector('[aria-current="step"]');
+    expect(current?.getAttribute("data-state")).toBe("done");
+    expect(current?.querySelector('[data-icon="check"]')).toBeNull();
+    expect(steps.querySelectorAll('[data-icon="check"]')).toHaveLength(2);
   });
 
   it("shows a ticking running clock while an agent is working", () => {
