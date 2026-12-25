@@ -5,6 +5,7 @@ import { paths } from "@multica/core/paths";
 import {
   BILLING_WORKSPACE_SUBSCRIPTIONS_FLAG,
   EXPERIENCE_FEEDBACK_V1_FLAG,
+  PLATFORM_ADMIN_GATE_FLAG,
   PLUGINS_V1_FLAG,
 } from "@multica/core/feature-flags";
 import type { MemberRole } from "@multica/core/types";
@@ -22,6 +23,7 @@ import {
   featureHref,
   isAdminFeature,
   isFeatureActive,
+  isFeatureVisible,
   visibleFeatures,
   type FeatureCapability,
   type FeatureId,
@@ -193,6 +195,7 @@ describe("feature registry", () => {
       FEATURE_ENTRIES.filter((item) => item.space === "boards").map((item) => [item.id, featureHref(item, ws)]),
     );
     expect(hrefs).toEqual({
+      boards_platform_admin: "/acme/boards?view=platform",
       boards_overview: "/acme/overview",
       boards_workbench: "/acme/boards?view=workbench",
       boards_delivery: "/acme/boards?view=delivery",
@@ -216,7 +219,8 @@ describe("feature registry", () => {
       resolve("zh-Hans", item.label),
     ]);
     expect(rows).toEqual([
-      ["boards_overview", "Overview", "总览"],
+      ["boards_platform_admin", "Platform admin", "平台管理"],
+      ["boards_overview", "Workspace overview", "工作区总览"],
       ["boards_workbench", "My workbench", "个人工作台"],
       ["boards_delivery", "Project delivery", "项目交付"],
       ["boards_efficiency", "Delivery efficiency", "交付效率"],
@@ -235,6 +239,7 @@ describe("feature registry", () => {
       resolve("zh-Hans", section.label),
     ]);
     expect(sections).toEqual([
+      ["Platform", "平台"],
       ["Overview", "概览"],
       ["Delivery", "交付"],
       ["Collaboration", "协作"],
@@ -249,6 +254,7 @@ describe("feature registry", () => {
       ids(featureEntriesInSection(section.id)),
     ]);
     expect(boards).toEqual([
+      ["boards_platform", ["boards_platform_admin"]],
       ["boards_overview", ["boards_overview", "boards_workbench"]],
       ["boards_delivery", ["boards_delivery", "boards_efficiency", "boards_missions"]],
       ["boards_collaboration", ["boards_agents", "boards_squads", "boards_tasks"]],
@@ -336,6 +342,18 @@ describe("visibleFeatures", () => {
     expect(visible).not.toContain("settings_plugins");
     expect(visible).not.toContain("settings_billing");
     expect(visible).toContain("settings_mcp");
+  });
+
+  it("shows the platform board to everyone while the gate is off and to platform administrators only while it is on", () => {
+    const entry = featureEntry("boards_platform_admin");
+    expect(isFeatureVisible(entry, viewer("member"))).toBe(true);
+    expect(isFeatureVisible(entry, viewer("member", { flags: { [PLATFORM_ADMIN_GATE_FLAG]: true } }))).toBe(false);
+    expect(
+      isFeatureVisible(
+        entry,
+        viewer("member", { flags: { [PLATFORM_ADMIN_GATE_FLAG]: true }, platformAdmin: true }),
+      ),
+    ).toBe(true);
   });
 
   it("hides entries whose platform capability is missing", () => {

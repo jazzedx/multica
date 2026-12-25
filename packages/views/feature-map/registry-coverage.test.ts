@@ -20,6 +20,12 @@ const UNLISTED_DASHBOARD_ROUTES: Record<string, string> = {
   members: "only member detail pages (/members/<id>), reached from the members list in Settings",
   platform:
     "instance-wide platform administrators page (/platform/admins, VTX-345); reached from the account menu, not a workspace feature",
+  cockpit: "legacy FDE workbench entry that redirects into the research workbench (VTX-330)",
+  delivery: "retired delivery console that redirects into the research workbench (VTX-330)",
+  omac: "retired OMAC entry that redirects into the research workbench (VTX-330)",
+  requirements: "requirement detail routes reached from the research workbench (VTX-330)",
+  "company-usage":
+    "retired company usage page that redirects to /boards?view=platform (VTX-380)",
 };
 
 /**

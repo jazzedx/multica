@@ -1632,3 +1632,39 @@ Seams in upstream files:
 | --- | --- | --- |
 | `packages/custom-overview/platform/zero-workspace-notice.tsx` | 提示条组件（`data-testid="platform-admin-zero-workspace"`），样式与文案自包含 | Low. Own custom package。 |
 | `apps/web/app/(auth)/workspaces/new/page.tsx` | 在 `<OnboardingFlow />` 前挂一行 `<ZeroWorkspaceNotice hasWorkspaces={wsList.length > 0} />` | Low. 一行 seam，不改引导流程。 |
+
+## packages/custom-overview/platform-board (VTX-380, platform management board)
+
+Owns the instance-wide platform management board: `platform-board-page.tsx`,
+`platform-board-model.ts`, `platform-board-charts.tsx`, `queries.ts`,
+`use-platform-board-access.ts` and its own `platform-board` i18n namespace. The
+Go side lives in `server/internal/custom/platformusage/` (company mapping,
+scope parsing, project risk, origin folding) plus the thin handler adapter
+`server/internal/handler/company_usage_platform_fork.go`.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/core/feature-flags/keys.ts`, `index.ts` | `PLATFORM_ADMIN_GATE_FLAG = "platform_admin_gate"` export | Low, additive |
+| `packages/core/company-usage/queries.ts` | `company` / `scope` params on `getCompanyMemberActivity` / `companyMemberActivityOptions`; response schema gains `company`, `scope`, `comparison`, `project_rows`, workspace `origin`, task `blocked`, daily `commits`; `platformAdminAccessOptions()` | Low, additive |
+| `packages/views/boards/board-views.ts` | `"platform"` added to `BOARD_VIEWS` | Low, registry shape |
+| `packages/views/boards/board-view-icon.tsx` | `platform` icon (Shield) | Low |
+| `packages/views/boards/boards-page.tsx` | optional `platformView` prop and a `boardView === "platform"` branch that renders it; keeps `views` free of custom imports | Low, additive |
+| `packages/views/boards/locales/*.json` | `platform.title` / `nav.platform` and sync strings (board header types read the view block) | Low, additive |
+| `packages/views/feature-map/registry.ts` | `boards_platform` section (first in Boards) and `boards_platform_admin` entry; `platformAdmin` on `FeatureEntry` / `FeatureViewer`; `isFeatureVisible` hides it only while `platform_admin_gate` is on and the viewer is not a platform administrator | Low, registry shape |
+| `packages/views/feature-map/use-feature-entries.ts` | `useFeatureViewer` reads `is_platform_admin` only while the gate is on (no request when off) | Low |
+| `packages/views/feature-map/registry-coverage.test.ts` | unlisted redirect routes (`cockpit`, `delivery`, `omac`, `requirements`, `company-usage`) recorded | Low, test only |
+| `packages/views/locales/*/feature-map.json` | `boards_platform` section, `boards_platform_admin` purpose/keywords, and the renamed overview name in `boards_overview` keywords | Low |
+| `packages/views/locales/{en,zh-Hans,zh-Hant}/overview.json` | `nav_overview`: Workspace overview / 工作区总览 / 工作區總覽 | Low |
+| `packages/views/layout/app-rail.tsx` | removes the old `CompanyUsageRailEntry` mount | Low |
+| `packages/views/company-usage/company-usage-rail.tsx`, `index.ts` | old rail entry removed (file + its test deleted; export dropped) | Low |
+| `packages/views/package.json` | exports `./common/use-viewing-timezone` for the custom board | Low |
+| `apps/web/app/[workspaceSlug]/(dashboard)/boards/page.tsx` | thin route adapter: renders `BoardsPage` with `platformView={<PlatformBoardPage />}` | Low |
+| `apps/web/app/[workspaceSlug]/(dashboard)/company-usage/page.tsx` | redirects to `/{slug}/boards?view=platform` (kept for one release) | Low |
+| `server/internal/featureflags/keys.go` | `PlatformAdminGate = "platform_admin_gate"` + `PlatformAdminGateEnabled`, published in `EvaluateFrontendPublicFlags` | Low, additive |
+| `server/internal/handler/company_admin_workspace.go` | `platformAdminViewer(r)`: gate off = any signed-in user; gate on = `IsPlatformAdmin` only (no legacy union) | Low, new function |
+| `server/internal/handler/company_usage_fork.go` | handlers use `platformAdminViewer`; parse `company` / `scope`; response gains `company`, `scope`, `comparison`, `project_rows`, workspace `origin` and `blocked` | Medium, existing handlers |
+| `server/internal/handler/company_usage_platform_fork.go` | thin adapter over `platformusage`: previous-period comparison, per-workspace commit origins, project rows, per-workspace blocked tasks | Low, new file |
+| `server/migrations/20261225015508_platform_admin_backfill.{up,down}.sql` | one-time seed of the admin workspace's owners/admins into `global_admin` (`appointed_by` = migration source marker) | Low, idempotent |
+| `server/internal/handler/company_usage_fork_test.go` | fixture seeds the admin workspace's owner/admin into `global_admin`, matching the migration; access tests follow the gate semantics | Low, test only |

@@ -117,6 +117,7 @@ describe("FeatureMapDialog", () => {
     const boards = dialog.querySelector<HTMLElement>('section[data-space="boards"]')!;
     expect(within(boards).getByRole("heading", { level: 3 })).toHaveTextContent("Boards");
     expect(within(boards).getAllByRole("heading", { level: 4 }).map((node) => node.textContent)).toEqual([
+      "Platform",
       "Overview",
       "Delivery",
       "Collaboration",

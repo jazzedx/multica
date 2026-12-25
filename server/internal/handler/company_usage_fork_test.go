@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/multica-ai/multica/server/internal/featureflags"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
@@ -60,6 +61,15 @@ func newCompanyUsageFixture(t *testing.T, name string) companyUsageFixture {
 	prevSlug := testHandler.cfg.CompanyAdminWorkspaceSlug
 	testHandler.cfg.CompanyAdminWorkspaceSlug = adminSlug
 	t.Cleanup(func() { testHandler.cfg.CompanyAdminWorkspaceSlug = prevSlug })
+	// These tests exercise the gated board. The seed migration writes the
+	// admin workspace's owners and admins into global_admin, so the fixture
+	// does the same: the owner and admin are platform administrators. The
+	// gate-off state has its own tests in company_usage_platform_fork_test.go.
+	for _, id := range []string{f.owner, f.admin} {
+		dbfx.Exec(t, `INSERT INTO global_admin (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`, id)
+		dbfx.Cleanup(t, `DELETE FROM global_admin WHERE user_id = $1`, id)
+	}
+	withFeatureFlag(t, testHandler, featureflags.PlatformAdminGate, true)
 	// 04:00 UTC is noon in Shanghai: both zones read 18 March.
 	f.now = pinDayWindowClock(t, time.Date(2026, 3, 18, 4, 0, 0, 0, time.UTC))
 	return f
@@ -111,20 +121,21 @@ func companyWorkspaceOf(t *testing.T, resp CompanyMemberActivityResponse, id str
 	return CompanyMemberActivityWorkspace{}
 }
 
-func TestCompanyAccess_OnlyAdminWorkspace(t *testing.T) {
+func TestCompanyAccess_OnlyPlatformAdmins(t *testing.T) {
 	f := newCompanyUsageFixture(t, "access-ws")
 	if !f.access(t, f.owner, f.adminID) {
-		t.Error("owner of the admin workspace must see the entry")
+		t.Error("a platform administrator must see the entry")
 	}
 	if !f.access(t, f.admin, f.adminID) {
-		t.Error("admin of the admin workspace must see the entry")
+		t.Error("an appointed platform administrator must see the entry")
+	}
+	// Platform administrators are instance-wide: the workspace header does
+	// not narrow them.
+	if !f.access(t, f.owner, f.otherID) {
+		t.Error("a platform administrator outside the admin workspace must see the entry")
 	}
 	if f.access(t, f.otherMember, f.otherID) {
 		t.Error("the other workspace must not show the entry")
-	}
-	// The owner is not a member of the other workspace at all.
-	if f.access(t, f.owner, f.otherID) {
-		t.Error("the admin workspace owner outside the admin workspace must not see the entry")
 	}
 	if f.access(t, f.outsider, f.otherID) {
 		t.Error("a member of the other workspace must not see the entry")
@@ -147,7 +158,7 @@ func TestCompanyAccess_OnlyOwnerOrAdmin(t *testing.T) {
 	}
 }
 
-func TestCompanyMemberActivity_ForbiddenOutsideAdminWorkspace(t *testing.T) {
+func TestCompanyMemberActivity_ForbiddenForNonAdmins(t *testing.T) {
 	f := newCompanyUsageFixture(t, "forbidden")
 	for name, tc := range map[string]struct {
 		user, workspace string
@@ -161,10 +172,16 @@ func TestCompanyMemberActivity_ForbiddenOutsideAdminWorkspace(t *testing.T) {
 			t.Errorf("%s: status = %d, want 403: %s", name, w.Code, w.Body.String())
 		}
 	}
-	for _, user := range []string{f.owner, f.admin} {
-		w := f.request(t, testHandler.GetCompanyMemberActivity, user, f.adminID, "member-activity?days=7&tz=UTC")
+	for _, tc := range map[string]struct {
+		user, workspace string
+	}{
+		"admin ws owner":  {f.owner, f.adminID},
+		"admin ws admin":  {f.admin, f.adminID},
+		"owner elsewhere": {f.owner, f.otherID},
+	} {
+		w := f.request(t, testHandler.GetCompanyMemberActivity, tc.user, tc.workspace, "member-activity?days=7&tz=UTC")
 		if w.Code != http.StatusOK {
-			t.Errorf("owner/admin status = %d, want 200: %s", w.Code, w.Body.String())
+			t.Errorf("%s status = %d, want 200: %s", tc.user, w.Code, w.Body.String())
 		}
 	}
 }

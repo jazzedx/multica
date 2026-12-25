@@ -6,7 +6,8 @@
     "pipeline": "Code pipeline",
     "ops": "Ops board",
     "delivery": "Project delivery",
-    "workbench": "My workbench"
+    "workbench": "My workbench",
+    "platform": "Platform admin"
   },
   "sidebar": {
     "issue_sort_scope": "Projects use their own shared order. This setting applies to built-in views and No project."
@@ -1057,5 +1058,14 @@
     "inspect": "View tasks",
     "late_date": "Overdue · {{day}}",
     "near_date": "Due soon · {{day}}"
+  },
+  "platform": {
+    "title": "Platform admin",
+    "sync_just_now": "Updated just now",
+    "sync_ago": "Updated {{time}} min ago",
+    "sync_at": "Updated {{time}}",
+    "sync_pending": "Waiting for the first sync",
+    "sync_refreshing": "Refreshing…",
+    "sync_auto_hint": "Refreshes about every {{minutes}} minutes. Click to update your workbench."
   }
 }

@@ -15,6 +15,14 @@ export const COMPANY_USAGE_MEASURES = [
 ] as const;
 export type CompanyUsageMeasure = (typeof COMPANY_USAGE_MEASURES)[number];
 
+/** Company filter of the platform management board (VTX-380). */
+export const COMPANY_FILTERS = ["all", "poisson", "hustcad", "other"] as const;
+export type CompanyFilter = (typeof COMPANY_FILTERS)[number];
+
+/** Workspace scope: every workspace, the viewer's, or one workspace id. */
+export const SCOPE_ALL = "all";
+export const SCOPE_MINE = "mine";
+
 // Null is "could not be read". A count that is missing or malformed reads the
 // same way: a number nobody sent must not show up as zero.
 const count = z.number().nullable().catch(null);
@@ -32,7 +40,7 @@ const EMPTY_AGENTS = {
   runs_failed: null,
   runs_cancelled: null,
 };
-const EMPTY_TASKS = { created: null, done: null, closed: null, completed: null };
+const EMPTY_TASKS = { created: null, done: null, closed: null, completed: null, blocked: null };
 const EMPTY_CODE = { repositories: null, commits: null, additions: null, deletions: null };
 const EMPTY_PROJECTS = { total: null, active: null, completed: null, issues: null, done_issues: null };
 
@@ -53,6 +61,7 @@ const WorkspaceTasksSchema = z
     done: count,
     closed: count,
     completed: count,
+    blocked: count,
     daily: z
       .array(z.object({ date: z.string(), created: count, completed: count }).loose())
       .catch([]),
@@ -107,6 +116,7 @@ const CompanyTasksSchema = z
     done: count,
     closed: count,
     completed: count,
+    blocked: count,
     daily: z
       .array(z.object({ date: z.string(), created: count, completed: count }).loose())
       .catch([]),
@@ -194,6 +204,58 @@ const CompanyWorkspaceProjectUsageSchema = CompanyModelUsageSchema.extend({
   project_title: z.string().catch(""),
 }).loose();
 
+const CompanyOriginSchema = z
+  .object({
+    total: z.number().catch(0),
+    multica: z.number().catch(0),
+    multica_inferred: z.number().catch(0),
+    ai_outside: z.number().catch(0),
+    other: z.number().catch(0),
+    agent_share: z.number().nullable().catch(null),
+  })
+  .loose();
+
+const CompanyComparisonDailySchema = z
+  .object({
+    date: z.string(),
+    active_members: count,
+    issues_created: count,
+    issues_completed: count,
+    commits: count,
+  })
+  .loose();
+
+const CompanyComparisonSchema = z
+  .object({
+    from: z.string().catch(""),
+    to: z.string().catch(""),
+    active_members: count,
+    tasks_created: count,
+    tasks_completed: count,
+    runs: count,
+    runs_succeeded: count,
+    cost_usd_ticks: count,
+    attention_projects: count,
+    blocked_tasks: count,
+    daily: z.array(CompanyComparisonDailySchema).catch([]),
+  })
+  .loose();
+
+const CompanyProjectRowSchema = z
+  .object({
+    workspace_id: z.string().catch(""),
+    workspace_name: z.string().catch(""),
+    project_id: z.string().catch(""),
+    project_name: z.string().catch(""),
+    owner_name: z.string().catch(""),
+    status: z.string().catch(""),
+    due_date: z.string().nullable().catch(null),
+    issues_total: z.number().catch(0),
+    issues_done: z.number().catch(0),
+    risk: z.enum(["overdue", "blocked_or_failed", "started_without_task", "none"]).catch("none"),
+  })
+  .loose();
+
 export const CompanyAccessSchema = z
   .object({ available: z.boolean().catch(false) })
   .loose();
@@ -207,6 +269,8 @@ export const CompanyMemberActivitySchema = z
     from: z.string().catch(""),
     to: z.string().catch(""),
     generated_at: z.string().catch(""),
+    company: z.string().catch("all"),
+    scope: z.string().catch("all"),
     admin_workspace: z
       .object({
         id: z.string().catch(""),
@@ -237,7 +301,7 @@ export const CompanyMemberActivitySchema = z
     daily: z
       .array(
         z
-          .object({ date: z.string(), active_members: count, ...counts })
+          .object({ date: z.string(), active_members: count, commits: count, ...counts })
           .loose(),
       )
       .catch([]),
@@ -266,6 +330,7 @@ export const CompanyMemberActivitySchema = z
             usage_daily: z.array(CompanyWorkspaceUsageDaySchema).nullable().catch(null),
             usage_agents: z.array(CompanyWorkspaceAgentUsageSchema).nullable().catch(null),
             usage_projects: z.array(CompanyWorkspaceProjectUsageSchema).nullable().catch(null),
+            origin: CompanyOriginSchema.nullable().catch(null),
           })
           .loose(),
       )
@@ -274,6 +339,8 @@ export const CompanyMemberActivitySchema = z
     tasks: CompanyTasksSchema,
     models: z.array(CompanyModelUsageSchema).nullable().catch(null),
     code: CompanyCodeSchema,
+    comparison: CompanyComparisonSchema.nullable().catch(null),
+    project_rows: z.array(CompanyProjectRowSchema).catch([]),
   })
   .loose();
 
@@ -295,6 +362,10 @@ export type CompanyUsageProjectUsage = CompanyUsageProjectUsages[number];
 export type CompanyUsageAgents = CompanyMemberActivity["agents"];
 export type CompanyUsageTasks = CompanyMemberActivity["tasks"];
 export type CompanyUsageCode = CompanyMemberActivity["code"];
+export type CompanyUsageComparison = NonNullable<CompanyMemberActivity["comparison"]>;
+export type CompanyUsageComparisonDay = CompanyUsageComparison["daily"][number];
+export type CompanyUsageProjectRow = CompanyMemberActivity["project_rows"][number];
+export type CompanyUsageOrigin = NonNullable<CompanyUsageWorkspace["origin"]>;
 
 export async function getCompanyAccess(): Promise<CompanyAccess> {
   const data = parseWithFallback<CompanyAccess>(
@@ -309,8 +380,10 @@ export async function getCompanyAccess(): Promise<CompanyAccess> {
 export async function getCompanyMemberActivity(
   days: CompanyUsagePeriod,
   tz: string,
+  company: CompanyFilter = "all",
+  scope: string = SCOPE_ALL,
 ): Promise<CompanyMemberActivity> {
-  const search = new URLSearchParams({ days: String(days), tz });
+  const search = new URLSearchParams({ days: String(days), tz, company, scope });
   const data = parseWithFallback<CompanyMemberActivity | null>(
     await api.request(`/api/company/member-activity?${search}`),
     CompanyMemberActivitySchema,
@@ -344,12 +417,40 @@ export function companyMemberActivityOptions(
   wsId: string,
   days: CompanyUsagePeriod,
   tz: string,
+  company: CompanyFilter = "all",
+  scope: string = SCOPE_ALL,
 ) {
   return queryOptions({
-    queryKey: ["company-usage", "member-activity", wsId, days, tz] as const,
-    queryFn: () => getCompanyMemberActivity(days, tz),
+    queryKey: ["company-usage", "member-activity", wsId, days, tz, company, scope] as const,
+    queryFn: () => getCompanyMemberActivity(days, tz, company, scope),
     enabled: !!wsId,
     staleTime: 5 * 60_000,
+    retry: false,
+  });
+}
+
+const PlatformAdminAccessSchema = z
+  .object({ is_platform_admin: z.boolean().catch(false) })
+  .loose();
+
+export type PlatformAdminAccess = z.infer<typeof PlatformAdminAccessSchema>;
+
+/**
+ * Whether the signed-in person is a platform administrator (VTX-345), read
+ * from the instance-wide endpoint every signed-in user may call. Not retried:
+ * a refusal is the ordinary answer for a non-administrator.
+ */
+export function platformAdminAccessOptions() {
+  return queryOptions({
+    queryKey: ["company-usage", "platform-admin"] as const,
+    queryFn: async (): Promise<PlatformAdminAccess> =>
+      parseWithFallback<PlatformAdminAccess>(
+        await api.request("/api/global-admins"),
+        PlatformAdminAccessSchema,
+        { is_platform_admin: false },
+        { endpoint: "GET /api/global-admins" },
+      ),
+    staleTime: 60_000,
     retry: false,
   });
 }

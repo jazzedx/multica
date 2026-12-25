@@ -15,6 +15,7 @@ describe("page intro features", () => {
       ops: "boards_ops",
       delivery: "boards_delivery",
       workbench: "boards_workbench",
+      platform: "boards_platform_admin",
     });
   });
 
