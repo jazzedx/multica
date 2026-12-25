@@ -42,6 +42,19 @@ describe("ProjectBoard scroll restoration", () => {
     expect(strip.scrollTop).toBe(0);
   });
 
+  it("restores vertical positions independently for each column", () => {
+    const { container } = renderWithI18n(
+      <ScrollRestorationProvider adapter={{
+        get: (key) => key === "project-board:1" ? { top: 175, height: 920 } : undefined,
+      }}>
+        {board()}
+      </ScrollRestorationProvider>,
+    );
+    const roots = container.querySelectorAll<HTMLElement>("[data-mc=board-column] [data-tab-scroll-root]");
+    expect(roots).toHaveLength(columns.length);
+    expect(Array.from(roots, (root) => root.scrollTop)).toEqual([0, 175, 0, 0, 0, 0]);
+  });
+
   it("starts at the left edge when this route has no saved entry", () => {
     const { container } = renderWithI18n(
       <ScrollRestorationProvider

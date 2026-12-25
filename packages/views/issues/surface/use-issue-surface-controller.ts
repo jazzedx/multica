@@ -40,6 +40,7 @@ import {
 import {
   assigneeTypesForActorKind,
   type IssueScope,
+  type WorkspaceIssueActorKind,
 } from "@multica/core/issues/surface/scope";
 import {
   combineFilterDependencies,
@@ -86,6 +87,7 @@ import {
   useIssueGroupBranches,
   type IssueGroupBranches,
 } from "./use-issue-group-branches";
+import { useDebouncedIssueSearch, useRestoredIssueSearch } from "./use-restored-issue-search";
 
 /** Which filter's data failed, for the error state's copy. */
 export type FilterDependencyKind = "status" | "working" | "unread" | "relation";
@@ -100,6 +102,9 @@ interface UseIssueSurfaceControllerInput {
   modes: IssueSurfaceMode[];
   createDefaults?: IssueCreateDefaults;
   search?: string;
+  /** Which of the scope's views is open. With it the search text survives
+   *  leaving the surface; a transient surface passes none. */
+  searchViewKey?: string;
 }
 
 export interface IssueSurfaceController {
@@ -144,7 +149,7 @@ export interface IssueSurfaceController {
     projectMap: Map<string, Project>;
     childProgressMap: Map<string, ChildProgress>;
   }>;
-  tableSearch: string;
+  issueSearch: string;
   /** Canonical server-owned Table membership. */
   tableQuerySpec: IssueTableQuerySpec;
   /** Exact disjunctive counts for the active server-backed filter submenu. */
@@ -153,7 +158,7 @@ export interface IssueSurfaceController {
   facetCountsExact: boolean;
   /** Load one server facet when its filter submenu is opened. */
   setActiveTableFacet: (facet: IssueTableFacetSpec | null) => void;
-  setTableSearch: (query: string) => void;
+  setIssueSearch: (query: string) => void;
   exportTableIssues: () => Promise<Issue[]>;
   isLoading: boolean;
   /** See IssueSurfaceData.isRefreshing — placeholder-backed revalidation. */
@@ -178,20 +183,6 @@ function issueDateFilterToApiParams(filter: IssueDateFilter | null, today: strin
     date_start: range.start,
     date_end: range.end,
   };
-}
-
-function useDebouncedTableSearch(value: string, delayMs = 250) {
-  const [debouncedValue, setDebouncedValue] = useState(value.trim());
-
-  useEffect(() => {
-    const timer = window.setTimeout(
-      () => setDebouncedValue(value.trim()),
-      delayMs,
-    );
-    return () => window.clearTimeout(timer);
-  }, [delayMs, value]);
-
-  return debouncedValue;
 }
 
 /** One shared reference for every un-settled list default in this hook.
@@ -230,13 +221,29 @@ export function useIssueSurfaceController({
   scope,
   modes,
   createDefaults,
-  search = "",
+  search,
+  searchViewKey,
 }: UseIssueSurfaceControllerInput): IssueSurfaceController {
   const wsId = useWorkspaceId();
-  const queryPlan = useMemo<IssueSurfaceQueryPlan>(
-    () => buildIssueSurfaceQueryPlan(scope),
-    [scope],
-  );
+  const storedAssigneeTypeFilter = useViewStore((s) => s.assigneeTypeFilter);
+  const canFilterAssigneeType = scope.type === "workspace" || scope.type === "project";
+  const assigneeTypeFilter: WorkspaceIssueActorKind = canFilterAssigneeType
+    ? storedAssigneeTypeFilter
+    : "all";
+  const effectiveActorKind: WorkspaceIssueActorKind = canFilterAssigneeType
+    ? scope.actorKind && scope.actorKind !== "all"
+      ? scope.actorKind
+      : assigneeTypeFilter
+    : "all";
+  const queryPlan = useMemo<IssueSurfaceQueryPlan>(() => {
+    const base = buildIssueSurfaceQueryPlan(scope);
+    const assigneeTypes = assigneeTypesForActorKind(effectiveActorKind);
+    if (!assigneeTypes || base.queryFilter.assignee_types) return base;
+    return {
+      ...base,
+      queryFilter: { ...base.queryFilter, assignee_types: assigneeTypes },
+    };
+  }, [effectiveActorKind, scope]);
   const scopeKey = queryPlan.scopeKey;
   const projectId = scope.type === "project" ? scope.projectId : undefined;
 
@@ -273,7 +280,12 @@ export function useIssueSurfaceController({
   const hiddenStatusKeys = useViewStore((s) => s.hiddenStatuses);
   const catalog = useIssueStatuses(wsId);
   const statusNegated = negatedFilters.includes("status");
-  const [tableSearch, setTableSearch] = useState("");
+  // A host that passes `search` owns the text and its lifetime.
+  const searchEntryKey =
+    searchViewKey && search === undefined
+      ? `issue-search:${wsId}:${scopeKey}:${searchViewKey}`
+      : null;
+  const [issueSearch, setIssueSearch] = useRestoredIssueSearch(searchEntryKey);
   // A "my issues" surface already scopes by relation; the menu hides the
   // dimension there, and a persisted value must not silently narrow it.
   const relationFilters = scope.type === "my" ? EMPTY_LIST : storedRelationFilters;
@@ -444,8 +456,8 @@ export function useIssueSurfaceController({
       : grouping;
   const usesGantt = effectiveViewMode === "gantt" && !!projectId;
   const usesTable = effectiveViewMode === "table";
-  const activeSearch = usesTable ? tableSearch : search;
-  const debouncedActiveSearch = useDebouncedTableSearch(activeSearch);
+  const activeSearch = usesGantt ? "" : (search ?? issueSearch);
+  const debouncedActiveSearch = useDebouncedIssueSearch(activeSearch, searchEntryKey);
   const usesServerStatusSurface =
     effectiveViewMode === "list" ||
     (effectiveViewMode === "board" && effectiveGrouping === "status");
@@ -519,6 +531,7 @@ export function useIssueSurfaceController({
   // out: they have their own affordances and clearing filters would not undo
   // them.
   const hasActiveFilters =
+    assigneeTypeFilter !== "all" ||
     statusFilters.length > 0 ||
     priorityFilters.length > 0 ||
     assigneeFilters.length > 0 ||
@@ -597,7 +610,7 @@ export function useIssueSurfaceController({
     let queryScope: IssueTableQuerySpec["scope"];
     switch (scope.type) {
       case "workspace": {
-        const assigneeTypes = assigneeTypesForActorKind(scope.actorKind);
+        const assigneeTypes = assigneeTypesForActorKind(effectiveActorKind);
         queryScope = {
           kind: "workspace",
           ...(assigneeTypes ? { assignee_types: assigneeTypes } : {}),
@@ -605,7 +618,7 @@ export function useIssueSurfaceController({
         break;
       }
       case "project": {
-        const assigneeTypes = assigneeTypesForActorKind(scope.actorKind);
+        const assigneeTypes = assigneeTypesForActorKind(effectiveActorKind);
         queryScope = {
           kind: "project",
           project_id: scope.projectId,
@@ -699,6 +712,7 @@ export function useIssueSurfaceController({
     dateParams,
     debouncedActiveSearch,
     dueDateFilters,
+    effectiveActorKind,
     effectivePropertyFilters,
     includeNoAssignee,
     labelFilters,
@@ -888,6 +902,7 @@ export function useIssueSurfaceController({
   const membershipKey = useMemo(
     () =>
       JSON.stringify([
+        effectiveActorKind,
         statusFilters,
         priorityFilters,
         assigneeFilters,
@@ -920,6 +935,7 @@ export function useIssueSurfaceController({
       dateParams,
       debouncedActiveSearch,
       dueDateFilters,
+      effectiveActorKind,
       effectivePropertyFilters,
       includeNoAssignee,
       labelFilters,
@@ -948,6 +964,7 @@ export function useIssueSurfaceController({
     serverStatusBranches,
     serverGroupBranches,
     ganttShowCompleted,
+    assigneeTypeFilter: effectiveActorKind,
     statusFilters,
     hiddenStatusKeys,
     statusDependency,
@@ -1105,14 +1122,14 @@ export function useIssueSurfaceController({
       !membershipUnresolved &&
       data.isEmpty &&
       !data.isRefreshing &&
-      !(usesTable && (tableSearch.trim() || debouncedActiveSearch)),
+      !(usesTable && (issueSearch.trim() || debouncedActiveSearch)),
     filterDependencyError: failedDependency
       ? { kind: failedDependency[0], retry: failedDependency[1].retry }
       : null,
     sort,
     actions,
     selection,
-    tableSearch,
+    issueSearch,
     tableQuerySpec,
     tableFacetCounts:
       usesServerStatusSurface ||
@@ -1122,7 +1139,7 @@ export function useIssueSurfaceController({
     facetCountsExact:
       !usesTable && !usesServerStatusSurface && !usesServerGroupSurface,
     setActiveTableFacet: requestActiveTableFacet,
-    setTableSearch,
+    setIssueSearch,
     openCreateIssue,
     moveIssue,
     exportTableIssues,

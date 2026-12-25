@@ -1,4 +1,23 @@
 {
+  "watch": {
+    "diff": "View changes",
+    "title": "Change alerts",
+    "owners": "Repository owners",
+    "mine": "Notify me",
+    "auto": "When I’m an owner",
+    "on": "Follow",
+    "off": "Mute",
+    "branches": "Branches (separate with commas, * for all)",
+    "hint": "Confirmed agent pushes and merges appear in your inbox. Also send alerts to",
+    "email": "Registered email",
+    "lark": "Feishu",
+    "unavailable": "Workspace read access is unavailable. You can still mute alerts.",
+    "error": "Check the branch names and reopen if the owners changed."
+  },
+  "decisions": {
+    "title": "Needs my attention",
+    "empty": "Nothing needs your attention."
+  },
   "page": {
     "title": "Inbox"
   },
@@ -42,7 +61,8 @@
     "unarchive": "Unarchive",
     "open_in_new_tab": "Open in new tab",
     "delete": "Delete",
-    "unsubscribe_archive": "Unsubscribe & archive"
+    "unsubscribe_archive": "Unsubscribe & archive",
+    "mark_done_archive": "Mark as done & archive"
   },
   "list": {
     "loading_selection": "Loading notification...",
@@ -70,6 +90,10 @@
     "original_input": "Original input",
     "retry_with_context": "Retry with context",
     "edit_advanced": "Open full form",
+    "quick_create_failed_title": "Couldn't create the issue",
+    "quick_create_failed_body": "The agent didn't create the issue this time. Your text is saved below, so you can submit it again.",
+    "technical_details": "Technical details",
+    "resubmit": "Submit again",
     "autopilot_quota_exceeded_body": "This workspace has reached its limit of {{limit}} autopilot runs for the current period. Further autopilot runs will not start until the allowance resets {{resetAt}}, or until the workspace upgrades or buys more runs.",
     "app_tool_calls_quota_exceeded_body": "This workspace has used its {{limit}} app calls for this month. Agents can't run app tools until the allowance resets {{resetAt}}, or until the workspace upgrades or adds seats.",
     "app_tool_calls_quota_action": "Manage billing",
@@ -80,6 +104,7 @@
     "archive": "Archive",
     "unarchive": "Unarchive",
     "open_doc": "Open doc",
+    "open_feedback": "Open feedback",
     "autopilot_quota_upgrade_action": "Upgrade",
     "autopilot_quota_addon_action": "Buy more runs",
     "autopilot_quota_portal_action": "Manage billing",
@@ -101,6 +126,7 @@
     "mentioned": "Mentioned",
     "review_requested": "Review requested",
     "task_completed": "Run completed",
+    "repository_changed": "Repository updated",
     "task_failed": "Run failed",
     "agent_blocked": "Agent blocked",
     "agent_completed": "Agent completed",
@@ -114,12 +140,14 @@
     "autopilot_quota_exceeded": "Autopilot run limit reached",
     "app_tool_calls_quota_exceeded": "App call limit reached",
     "app_action_requested": "Needs your confirmation",
+    "agent_question": "Waiting for your answer",
     "app_action_reminder": "Confirmation expiring soon",
     "app_connect_requested": "Connect an app",
     "app_action_result": "App action result",
     "doc_comment": "New comment on a doc",
     "doc_mentioned": "Mentioned in a doc",
-    "blockers_done": "Waiting tasks ended"
+    "blockers_done": "Waiting tasks ended",
+    "issue_snoozed": "Snooze reminder"
   },
   "labels": {
     "set_status_to": "Set status to",
@@ -133,7 +161,6 @@
     "reacted_to_comment": "Reacted {{emoji}} to your comment",
     "commented": "Commented",
     "created_with_agent": "Created with agent: {{identifier}}",
-    "failed_with_detail": "Failed: {{detail}}",
     "autopilot_quota_blocked": "Run blocked because the limit was reached",
     "app_tool_calls_quota_blocked": "Agents can no longer run app tools this month",
     "children_done_stage": "Stage {{stage}}'s sub-issues finished"
@@ -146,9 +173,9 @@
     "unarchived": "Notification restored",
     "deleted": "Notification deleted",
     "unsubscribed_archived": "Unsubscribed and archived",
-    "unsubscribed_archived_subtree": "Unsubscribed from this issue and its sub-issues",
-    "unsubscribed_hint": "Its updates won't reach your inbox. @mentions still will.",
-    "undo": "Undo"
+    "unsubscribed_archived_subtree": "Unsubscribed with sub-issues",
+    "undo": "Undo",
+    "done_archived": "Done and archived"
   },
   "kept": {
     "archived": "Archived",
@@ -182,7 +209,12 @@
     "filters_load_failed": "Could not load filters",
     "delete_failed": "Failed to delete notification. Try again.",
     "unsubscribe_archive_failed": "Failed to unsubscribe",
-    "undo_unsubscribe_failed": "Failed to undo"
+    "undo_unsubscribe_failed": "Failed to undo",
+    "quick_create_recovery_failed": "Could not restore the original attachments. Try again.",
+    "done_archive_failed": "Failed to mark as done",
+    "undo_done_archive_failed": "Failed to undo",
+    "undo_done_conflict": "This issue changed elsewhere — refreshed to the latest state",
+    "done_archived_partial": "Done, but couldn't archive"
   },
   "delete_dialog": {
     "title": "Delete notification?",
@@ -211,14 +243,20 @@
     "menu_title": "Snooze until...",
     "unsnooze": "Bring back now",
     "change_time": "Change time",
-    "hours_1": "1 hour",
-    "hours_3": "3 hours",
-    "days_1": "1 day",
-    "days_3": "3 days",
-    "weeks_1": "1 week",
-    "pick_time": "Pick a date and time...",
-    "picker_title": "Pick a date and time",
-    "picker_back": "Back",
+    "hours_1": "An hour from now",
+    "hours_3": "In 3 hours",
+    "today": "In the morning",
+    "evening": "This evening",
+    "tomorrow": "Tomorrow",
+    "next_week": "Next week",
+    "next_month": "A month from now",
+    "input_placeholder": "Try 4 pm, 2 days, in 5 weeks...",
+    "input_invalid": "Enter a time or duration within a year.",
+    "pick_time": "Custom...",
+    "picker_title": "Snooze notification until",
+    "previous_month_button": "Previous month",
+    "next_month_button": "Next month",
+    "apply": "Apply",
     "picker_time": "Time",
     "picker_hour": "Hour",
     "picker_minute": "Minute",
@@ -235,7 +273,9 @@
     "failed": "Failed to snooze",
     "unsnooze_failed": "Failed to bring back",
     "view_empty": "Nothing snoozed",
-    "view_empty_description": "Snooze an issue from your inbox and it waits here until it's time to come back."
+    "view_empty_description": "Snooze an issue from your inbox and it waits here until it's time to come back.",
+    "cancel": "Cancel snooze",
+    "toast_cancelled": "Snooze cancelled"
   },
   "auto_archive_prompt": {
     "title": "Archive notifications once you've handled them",
@@ -261,6 +301,7 @@
     "filtered_remaining_one": "{{count}} other notification in your inbox",
     "filtered_remaining_other": "{{count}} other notifications in your inbox",
     "clear_and_continue": "Clear filters and continue",
-    "undo_item": "Undo {{label}}"
+    "undo_item": "Undo {{label}}",
+    "just_done_archived": "Completed and archived {{label}}"
   }
 }

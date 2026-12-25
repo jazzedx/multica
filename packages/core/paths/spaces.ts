@@ -37,6 +37,7 @@ const SPACE_BY_SEGMENT: Record<string, AppSpaceId> = {
   issues: "work",
   projects: "work",
   views: "work",
+  boards: "boards",
   // The `requirements` segment owns the collaboration workbench and the
   // requirement start page.
   requirements: "work",
@@ -57,6 +58,11 @@ const SPACE_BY_SEGMENT: Record<string, AppSpaceId> = {
   usage: "team",
   chat: "chat",
   autopilots: "autopilots",
+  // Code activity and servers are rows of the Boards panel, so their pages
+  // keep it on screen.
+  repositories: "boards",
+  servers: "boards",
+  // Feedback is a full-width hub (no Work panel); rail entry is separate from spaces.
   settings: "settings",
 };
 

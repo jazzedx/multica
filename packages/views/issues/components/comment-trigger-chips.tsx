@@ -28,7 +28,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { AgentStatusDot } from "../../common/actor-avatar";
 import { useT } from "../../i18n";
 import { useEditorOverlayOwner } from "../../editor/overlay-owner";
-import { blockedReasonLabel, blockedShortReasonLabel } from "../blocked-trigger-copy";
+import { useBlockedOutcomeCopy } from "../shared-agent-outcome/use-blocked-outcome-copy";
 import type { RecipientEntry } from "../hooks/use-recipient-actions";
 
 // Each recipient's chip says what Send will do to it, and its menu offers only
@@ -200,7 +200,8 @@ function BlockedTriggerChip({
   label?: string;
   t: IssuesT;
 }) {
-  const shortReason = blockedShortReasonLabel(outcome.reason_code, t);
+  const copy = useBlockedOutcomeCopy(t);
+  const shortReason = copy.short(outcome, label !== undefined);
   return (
     <Tooltip>
       <TooltipTrigger
@@ -227,7 +228,7 @@ function BlockedTriggerChip({
         }
       />
       <TooltipContent side="top" className="max-w-72 text-caption">
-        {blockedReasonLabel(outcome.reason_code, t)}
+        {copy.full(outcome, label !== undefined)}
       </TooltipContent>
     </Tooltip>
   );

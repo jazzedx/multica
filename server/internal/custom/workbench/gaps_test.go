@@ -374,8 +374,8 @@ func TestGapQuestionsReportModelTimeoutAsStructuredUnavailable(t *testing.T) {
 	if out.Available {
 		t.Fatalf("response = %+v, want unavailable on model timeout", out)
 	}
-	if out.Reason != reasonModelTimeout {
-		t.Fatalf("reason = %q, want %q", out.Reason, reasonModelTimeout)
+	if out.Reason != ReasonAssistantSubmitTimeout {
+		t.Fatalf("reason = %q, want %q", out.Reason, ReasonAssistantSubmitTimeout)
 	}
 	if !out.Retryable {
 		t.Fatal("retryable = false, want true so the page can offer a retry")

@@ -25,17 +25,36 @@ const server = (over: Record<string, unknown>) => ({
 
 const data = vi.hoisted(() => ({
   servers: [] as Array<Record<string, unknown>>,
+  tools: {} as Record<string, Array<{ name: string; description: string }>>,
+  toolsError: false,
   isLoading: false,
   role: "owner" as "owner" | "admin" | "member",
 }));
 
 vi.mock("@tanstack/react-query", () => ({
   queryOptions: <T,>(options: T) => options,
-  useQuery: () => ({ data: data.servers, isLoading: data.isLoading }),
+  useQuery: (options: { queryKey: string[] }) => {
+    const last = options.queryKey.at(-1);
+    if (last === "tools") {
+      const serverId = options.queryKey.at(-2) ?? "";
+      return {
+        data: data.toolsError ? undefined : (data.tools[serverId] ?? []),
+        isError: data.toolsError,
+        isFetching: false,
+        refetch: () => Promise.resolve({ data: data.tools[serverId] ?? [] }),
+        isLoading: false,
+      };
+    }
+    if (last === "relays" || last === "choices") return { data: { relays: [{ id: "r1", name: "Workshop", status: "online" }] }, refetch: () => Promise.resolve({ data: { relays: [{ id: "r1", name: "Workshop", status: "online" }] } }), isLoading: data.isLoading };
+    return { data: data.servers, refetch: () => Promise.resolve({ data: data.servers }), isLoading: data.isLoading };
+  },
 }));
 
 vi.mock("@multica/core/workspace/queries", () => ({
+  workspaceRelaysOptions: () => ({ queryKey: ["workspaces", "workspace-1", "relays"] }),
+  workspaceRelayChoicesOptions: () => ({ queryKey: ["workspaces", "workspace-1", "relays", "choices"] }),
   workspaceMcpServersOptions: () => ({ queryKey: ["workspaces", "workspace-1", "mcp-servers"] }),
+  workspaceMcpToolsOptions: (_wsId: string, serverId: string) => ({ queryKey: ["workspaces", "workspace-1", "mcp-servers", serverId, "tools"] }),
   memberListOptions: () => ({ queryKey: ["workspaces", "workspace-1", "members"] }),
 }));
 
@@ -74,6 +93,8 @@ describe("McpTab", () => {
     vi.clearAllMocks();
     data.role = "owner";
     data.isLoading = false;
+    data.toolsError = false;
+    data.tools = {};
     data.servers = [
       server({ id: "srv-1", name: "linear", transport: "http" }),
       server({ id: "srv-2", name: "local-tool", transport: "stdio" }),
@@ -81,6 +102,39 @@ describe("McpTab", () => {
     mockCreate.mockResolvedValue({});
     mockUpdate.mockResolvedValue({});
     mockDelete.mockResolvedValue({});
+  });
+
+  it("shows each server's live tool count and opens the tool list on click", async () => {
+    const user = userEvent.setup();
+    data.servers = [server({ id: "srv-1", name: "confluence", transport: "relay-adapter", adapter: "confluence" })];
+    data.tools = {
+      "srv-1": [
+        { name: "confluence_get_page", description: "Read one page" },
+        { name: "confluence_search", description: "Search pages" },
+      ],
+    };
+    render(<McpTab />, { wrapper: Wrapper });
+
+    const badge = screen.getByRole("button", { name: "View tools for confluence (2)" });
+    expect(badge).toHaveTextContent("2 tools");
+    await user.click(badge);
+
+    expect(await screen.findByText("confluence_get_page")).toBeInTheDocument();
+    expect(screen.getByText("Read one page")).toBeInTheDocument();
+    expect(screen.getByText("confluence_search")).toBeInTheDocument();
+
+    await user.type(screen.getByRole("textbox", { name: "Search tools" }), "search");
+    expect(screen.queryByText("confluence_get_page")).toBeNull();
+    expect(screen.getByText("confluence_search")).toBeInTheDocument();
+  });
+
+  it("shows an unknown tool count instead of zero when the server cannot be probed", async () => {
+    data.servers = [server({ id: "srv-1", name: "confluence", transport: "relay-adapter", adapter: "confluence" })];
+    data.toolsError = true;
+    render(<McpTab />, { wrapper: Wrapper });
+
+    const badge = screen.getByRole("button", { name: "View tools for confluence (0)" });
+    expect(badge).toHaveTextContent("Tool count unknown");
   });
 
   it("shows each transport as visible text beside its labeled icon", async () => {
@@ -116,6 +170,49 @@ describe("McpTab", () => {
 
     expect(screen.getByLabelText(label)).toHaveValue("");
     expect(screen.getByLabelText(label)).toHaveAttribute("placeholder", example);
+  });
+
+  it("no longer offers the preinstalled adapter transport when adding a server", async () => {
+    const user = userEvent.setup();
+    render(<McpTab />, { wrapper: Wrapper });
+    await user.click(screen.getByRole("button", { name: /Add server/ }));
+    expect(screen.getByRole("button", { name: /^STDIO/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Streamable HTTP/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Installed adapter" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Installed adapter" })).toBeNull();
+  });
+
+  it("preserves the write-only config during a route edit", async () => {
+    const user = userEvent.setup();
+    render(<McpTab />, { wrapper: Wrapper });
+    await user.click(screen.getByRole("button", { name: "Access settings linear" }));
+    await user.click(screen.getByRole("combobox", { name: "Relay" }));
+    await user.click(await screen.findByRole("option", { name: /Workshop/ }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(mockUpdate).toHaveBeenCalledWith({ serverId: "srv-1", relay_id: "r1", personal_auth: false });
+  });
+
+  it("lets admins copy a relay-bound workspace server ID alongside direct servers", async () => {
+    const id = "59a111f3-90e8-41eb-9b48-f261eb3ba475";
+    data.servers.push(server({ id, name: "wiki", relay_id: "r1", transport: "relay-adapter" }));
+    data.role = "admin";
+    const user = userEvent.setup();
+    render(<McpTab />, { wrapper: Wrapper });
+    expect(screen.getAllByRole("button", { name: /Copy resource ID/ })).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Copy resource ID for wiki" }));
+    expect(await navigator.clipboard.readText()).toBe(id);
+  });
+
+  it("keeps member tools visible with the relay name but without relay controls", () => {
+    data.role = "member";
+    data.servers = [server({ id: "resource", name: "wiki", relay_id: "r1", transport: "relay-adapter" })];
+    render(<McpTab />, { wrapper: Wrapper });
+    expect(screen.getByText("wiki")).toBeVisible();
+    // The description names the direction: tools for agents, not clients.
+    expect(screen.getByText(/^Tools your agents can use/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Copy resource ID/ })).toBeNull();
+    expect(screen.getByText(/Workshop · Online/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Access settings/ })).toBeNull();
   });
 
   it("adds a server to the library", async () => {

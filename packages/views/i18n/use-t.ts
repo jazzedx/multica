@@ -48,10 +48,13 @@ function storeFor(i18n: I18n): LanguageStore {
     store.revision += 1;
     // Reads delegate to the live instance; only the identity is new.
     store.view = Object.create(i18n) as I18n;
+    stores.set(store.view, store);
     store.fixedT.clear();
     for (const listener of store.listeners) listener();
   });
   stores.set(i18n, store);
+  // Namespace registration receives the shared view returned by useT.
+  stores.set(store.view, store);
   return store;
 }
 
@@ -150,3 +153,12 @@ function useTranslationShared(ns?: string) {
 }
 
 export const useT = useTranslationShared as unknown as typeof useTranslation;
+
+/** Drop memoized `t` for a namespace after its resource bundle is merged in place (e.g. boards HMR). */
+export function invalidateTranslationNamespace(i18n: I18n, namespace: string) {
+  const store = stores.get(i18n);
+  if (!store) return;
+  store.fixedT.delete(namespace);
+  store.revision += 1;
+  for (const listener of store.listeners) listener();
+}

@@ -16,6 +16,7 @@ import { ActorAvatar } from "../../../common/actor-avatar";
 import { useT } from "../../../i18n";
 import { matchesPinyin } from "../../../editor/extensions/pinyin-match";
 import { PropertyPicker, PickerItem, PickerSection, PickerEmpty } from "./property-picker";
+import { humanMembers } from "@multica/core/workspace/members";
 
 /**
  * Toggles one reference inside a `multi_actor` value and returns the next
@@ -85,7 +86,7 @@ export function ActorPropertyPicker({
 
   const query = filter.trim().toLowerCase();
   const matches = (name: string) => name.toLowerCase().includes(query) || matchesPinyin(name, query);
-  const filteredMembers = members.filter((m) => matches(m.name));
+  const filteredMembers = humanMembers(members).filter((m) => matches(m.name));
 
   const commit = (kind: "member", id: string) => {
     const key = formatActorRef(kind, id);

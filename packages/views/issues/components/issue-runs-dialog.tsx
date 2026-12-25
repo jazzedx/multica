@@ -269,7 +269,7 @@ function RunStats({ timeline }: { timeline: RunTimeline }) {
       <Stat label={t(($) => $.runs_timeline.stat_spent)}>
         {/* Proportional figures: a standalone hero number set in tabular
             digits reads loose. "—" when nothing reported usage — never $0. */}
-        <span className="text-display-sm font-semibold">
+        <span className="text-display-sm font-medium">
           {priced ? formatSpend({ cost: timeline.totalCost, credits: timeline.totalCredits }) : "—"}
         </span>
       </Stat>
@@ -402,11 +402,11 @@ function RunActivityChart({
     let others = false;
     for (const [agentId, swatch] of agentSwatch) {
       if (swatch === OTHERS_SWATCH) others = true;
-      else list.push({ key: agentId, label: getActorName("agent", agentId), swatch });
+      else list.push({ key: agentId, label: timeline.agentNames.get(agentId) ?? getActorName("agent", agentId), swatch });
     }
     if (others) list.push({ key: OTHERS_KEY, label: t(($) => $.runs_timeline.others), swatch: OTHERS_SWATCH });
     return list;
-  }, [metric, agentSwatch, getActorName, partLabel, t]);
+  }, [metric, agentSwatch, timeline.agentNames, getActorName, partLabel, t]);
 
   const valueOf = (run: TimelineRun) =>
     metric === "cost" ? (run.usage?.cost ?? 0) : metric === "tokens" ? (run.usage?.tokens ?? 0) : (run.durationMs ?? 0);
@@ -556,7 +556,7 @@ function RunActivityChart({
                       className={cn(
                         "w-[70%] max-w-10 min-w-px rounded-t-xs transition-opacity",
                         run.active
-                          ? "bg-info animate-pulse"
+                          ? "bg-info animate-pulse motion-reduce:animate-none"
                           : "border border-b-0 border-dashed border-faint-foreground",
                         dimmed && "opacity-35",
                       )}
@@ -588,7 +588,7 @@ function RunActivityChart({
             <div
               aria-hidden
               data-hover-card
-              className="pointer-events-none absolute top-0 z-20 w-max max-w-72 rounded-lg border bg-popover px-2.5 py-1.5 text-caption text-popover-foreground shadow-[var(--menu-shadow)]"
+              className="pointer-events-none absolute top-0 z-20 w-max max-w-72 rounded-lg border bg-popover px-2.5 py-1.5 text-caption text-popover-foreground shadow-menu"
               style={{
                 left: `${((cardOnLeft ? hover.index : hover.index + 1) / n) * 100}%`,
                 transform: cardOnLeft ? "translateX(calc(-100% - 8px))" : "translateX(8px)",
@@ -665,8 +665,8 @@ function RunHoverCard({ run, parts }: { run: TimelineRun; parts: boolean }) {
         {(label) => <span className="truncate font-medium">{label}</span>}
       </RunTriggerLabel>
       <span className="flex min-w-0 items-center gap-1.5 text-micro text-muted-foreground">
-        <ActorAvatar actorType="agent" actorId={run.task.agent_id} size="xs" />
-        <span className="truncate">{[getActorName("agent", run.task.agent_id), ...facts].join(" · ")}</span>
+        <ActorAvatar actorType="agent" actorId={run.task.agent_id} name={run.task.agent_name} profileRequiresDirectoryEntry size="xs" />
+        <span className="truncate">{[run.task.agent_name || getActorName("agent", run.task.agent_id), ...facts].join(" · ")}</span>
       </span>
       <span className="text-micro tabular-nums">
         {run.usage ? (
@@ -709,7 +709,7 @@ function CostSplit({ timeline }: { timeline: RunTimeline }) {
         title={t(($) => $.runs_timeline.by_agent)}
         shares={timeline.costByAgent}
         total={timeline.totalCost}
-        label={(key) => getActorName("agent", key)}
+        label={(key) => timeline.agentNames.get(key) ?? getActorName("agent", key)}
       />
       <ShareBand
         title={t(($) => $.runs_timeline.by_model)}
@@ -900,7 +900,7 @@ function RunListRow({ run, issueId, showIssue, costWidth }: { run: TimelineRun; 
   // (assignment, autopilot, retry labels) read as plain labels, and so do
   // wakeup runs, whose comment id points at the thread the rule lives in.
   const quoted = !task.wakeup_id && !!task.trigger_summary && !!task.trigger_comment_id;
-  const agentName = getActorName("agent", task.agent_id);
+  const agentName = task.agent_name || getActorName("agent", task.agent_id);
   const label = quoted ? t(($) => $.runs_timeline.quoted, { text: trigger }) : trigger;
   const model = run.usage?.models[0];
   const detailsId = `run-details-${task.id}`;
@@ -937,7 +937,7 @@ function RunListRow({ run, issueId, showIssue, costWidth }: { run: TimelineRun; 
         </RunTriggerLabel>
         <ArrowRight aria-hidden className={cn(COL.arrow, "size-3 text-faint-foreground")} />
         <span className={cn(COL.agent, "flex items-center gap-1.5")}>
-          <ActorAvatar actorType="agent" actorId={task.agent_id} size="xs" enableHoverCard />
+          <ActorAvatar actorType="agent" actorId={task.agent_id} name={agentName} profileRequiresDirectoryEntry size="xs" enableHoverCard />
           <span className="truncate">{agentName}</span>
         </span>
         <span className={cn(COL.model, "min-w-0")}>
@@ -1014,7 +1014,7 @@ function RunListRow({ run, issueId, showIssue, costWidth }: { run: TimelineRun; 
                 onClick={() => setExpanded((v) => !v)}
                 className="flex size-6 items-center justify-center rounded-xs text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
               >
-                <ChevronRight aria-hidden className={cn("size-3.5 transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none", expanded && "rotate-90")} />
+                <ChevronRight aria-hidden className={cn("size-3.5 transition-transform duration-150 ease-ui-out motion-reduce:transition-none", expanded && "rotate-90")} />
               </button>
             }
           />
@@ -1072,7 +1072,7 @@ function RunDetails({ id, run, reason }: { id: string; run: TimelineRun; reason:
         : undefined;
 
   return (
-    <div id={id} className="grid grid-cols-1 gap-x-8 gap-y-4 px-3 pt-2 pb-4 pl-[4.5rem] text-caption md:grid-cols-[minmax(0,1fr)_16rem]">
+    <div id={id} className="grid grid-cols-1 gap-x-8 gap-y-4 px-3 pt-2 pb-4 pl-18 text-caption md:grid-cols-[minmax(0,1fr)_16rem]">
       {usage && breakdown ? (
         <div className="min-w-0">
           <div className="mb-2 text-micro font-medium uppercase tracking-wider text-muted-foreground">
@@ -1103,7 +1103,7 @@ function RunDetails({ id, run, reason }: { id: string; run: TimelineRun; reason:
             <span />
             <span className="font-medium">{t(($) => $.runs_timeline.detail_total)}</span>
             <span className="text-right font-medium">{hasTokenFigure(usage) ? formatTokens(usage.tokens) : "—"}</span>
-            <span className="min-w-14 max-w-64 break-words text-right font-semibold">{formatSpend(usage)}</span>
+            <span className="min-w-14 max-w-64 break-words text-right font-medium">{formatSpend(usage)}</span>
             <span />
           </div>
         </div>

@@ -1,5 +1,27 @@
 {
+  "binding": {
+    "from": "De {{author}}",
+    "shared": "Shared agent",
+    "my_copy": "Minha cópia “{{name}}”",
+    "bound": "Meu computador vinculado",
+    "offline": "Meu computador vinculado (offline)",
+    "unbound": "Vincular no primeiro uso",
+    "conflict": "Check my copies"
+  },
+  "setup": {
+    "title": "Escolha seu computador",
+    "description": "These shared agents will use your computer. Your copy is created automatically where it is missing.",
+    "empty": "Inicie a Multica CLI no seu computador, entre neste espaço de trabalho e tente novamente.",
+    "offline": "Aguardando reconexão",
+    "remember": "Lembrar deste computador para este squad neste dispositivo",
+    "cancel": "Cancelar",
+    "confirm": "Confirmar e atribuir",
+    "changed": "O squad mudou. Tente novamente.",
+    "restore": "O vínculo atual será atualizado e as tarefas na fila serão movidas para este computador."
+  },
+  "personal_runtime": "Shared agent · Requester’s computer",
   "page": {
+    "template_button": "Start from a template",
     "title": "Squads",
     "new_button": "Novo squad",
     "empty_no_match": "Nenhum squad corresponde aos seus filtros.",

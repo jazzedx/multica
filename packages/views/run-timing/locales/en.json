@@ -1,0 +1,19 @@
+{
+  "title": "Time per stage",
+  "stage": {
+    "queued": "Queued",
+    "preparing": "Preparing",
+    "first_reply": "Waiting for first reply",
+    "working": "Working"
+  },
+  "total": "Total",
+  "total_created": "Submit to created",
+  "not_recorded": "not recorded",
+  "waited": "waited {{duration}}",
+  "duration": {
+    "under_second": "<1s",
+    "seconds": "{{seconds}}s",
+    "minutes": "{{minutes}}m {{seconds}}s",
+    "hours": "{{hours}}h {{minutes}}m"
+  }
+}

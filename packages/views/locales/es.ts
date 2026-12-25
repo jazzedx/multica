@@ -27,8 +27,13 @@ import esSquads from "./es/squads.json";
 import esOverview from "./es/overview.json";
 import esRequirements from "./es/requirements.json";
 import esBilling from "./es/billing.json";
+import esFeatureMap from "./es/feature-map.json";
+import esNotifications from "./es/notifications.json";
 
 const resources: LocaleResources = {
+  overview: esOverview,
+  "feature-map": esFeatureMap,
+  notifications: esNotifications,
   docs: esDocs,
   common: esCommon,
   auth: esAuth,
@@ -54,7 +59,6 @@ const resources: LocaleResources = {
   usage: esUsage,
   ui: esUi,
   squads: esSquads,
-  overview: esOverview,
   requirements: esRequirements,
   billing: esBilling,
 };

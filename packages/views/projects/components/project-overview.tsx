@@ -5,7 +5,6 @@ import { Bot, ChevronDown } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@multica/ui/components/ui/tabs";
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
-import { cn } from "@multica/ui/lib/utils";
 import { EmojiPicker } from "@multica/ui/components/common/emoji-picker";
 import { Popover, PopoverContent, PopoverTrigger } from "@multica/ui/components/ui/popover";
 import {
@@ -83,19 +82,22 @@ export function ProjectTabs({
 /** Header for the Overview and Activity tabs: the same project menu as the Issues tab, without view controls. */
 export function ProjectOverviewHeader({
   project,
+  beforeTitle,
   tabs,
   menu,
   badge,
   trailing,
 }: {
   project: Project;
+  beforeTitle: ReactNode;
   tabs: ReactNode;
   menu: ReactNode;
   badge?: ReactNode;
   trailing: ReactNode;
 }) {
   return (
-    <PageHeader>
+    <PageHeader className="@container/project-header">
+      {beforeTitle}
       <div className="flex min-w-0 flex-1 items-center gap-1 self-stretch">
         <DropdownMenu>
           <h1 className="flex min-w-20">
@@ -132,10 +134,15 @@ export function ProjectOverviewHeader({
 export function ProjectOverviewBody({
   project,
   onUpdate,
+  titleDraft,
+  onTitleDraftChange,
   readOnly = false,
 }: {
   project: Project;
   onUpdate: (data: UpdateProjectRequest) => void;
+  /** In-progress Overview title, lifted so a layout remount cannot drop it. */
+  titleDraft?: string;
+  onTitleDraftChange?: (value: string | undefined) => void;
   /** A guest's view: the project as written, with nothing to edit. */
   readOnly?: boolean;
 }) {
@@ -144,13 +151,13 @@ export function ProjectOverviewBody({
 
   if (readOnly) {
     return (
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className={cn(OBJECT_PAGE_BODY, "space-y-8")}>
+      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]">
+        <div className={OBJECT_PAGE_BODY}>
           <div className="flex items-center gap-3">
             <div className="flex size-12 shrink-0 items-center justify-center rounded-xl border bg-muted/50 text-2xl">
               {project.icon || "📁"}
             </div>
-            <h2 className="min-w-0 flex-1 text-title font-semibold">{project.title}</h2>
+            <h2 className="min-w-0 flex-1 text-title font-medium">{project.title}</h2>
           </div>
 
           {project.description?.trim() && (
@@ -166,8 +173,8 @@ export function ProjectOverviewBody({
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className={cn(OBJECT_PAGE_BODY, "space-y-8")}>
+    <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]">
+      <div className={OBJECT_PAGE_BODY}>
         <div className="flex items-center gap-3">
           <Popover open={iconPickerOpen} onOpenChange={setIconPickerOpen}>
             <TooltipHint label={t(($) => $.detail.icon_tooltip)}>
@@ -194,12 +201,16 @@ export function ProjectOverviewBody({
           </Popover>
           <TitleEditor
             key={`title-${project.id}`}
-            defaultValue={project.title}
+            defaultValue={titleDraft ?? project.title}
             placeholder={t(($) => $.detail.title_placeholder)}
-            className="min-w-0 flex-1 text-title font-semibold"
+            className="min-w-0 flex-1 text-title font-medium"
+            onChange={onTitleDraftChange}
             onBlur={(value) => {
               const trimmed = value.trim();
+              // A save keeps the draft until the new title reaches the project,
+              // so the editor does not flash the old title in between.
               if (trimmed && trimmed !== project.title) onUpdate({ title: trimmed });
+              else onTitleDraftChange?.(undefined);
             }}
           />
         </div>
@@ -220,6 +231,9 @@ export function ProjectOverviewBody({
             key={project.id}
             value={project.description || ""}
             placeholder={t(($) => $.detail.description_placeholder)}
+            enableSlashCommands
+            slashCommandMode="blocks"
+            showBlockHandles
             onUpdate={(md) => onUpdate({ description: md || null })}
             debounceMs={1500}
             // Switching tabs or leaving the page within the debounce must keep

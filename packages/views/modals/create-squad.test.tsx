@@ -10,9 +10,10 @@ import enCommon from "../locales/en/common.json";
 import enModals from "../locales/en/modals.json";
 import enAgents from "../locales/en/agents.json";
 import enIssues from "../locales/en/issues.json";
+import enSquads from "../locales/en/squads.json";
 
 const TEST_RESOURCES = {
-  en: { common: enCommon, modals: enModals, agents: enAgents, issues: enIssues },
+  en: { common: enCommon, modals: enModals, agents: enAgents, issues: enIssues, squads: enSquads },
 };
 
 const ME = "user-me";
@@ -32,6 +33,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@tanstack/react-query", () => ({
+  queryOptions: <T,>(options: T) => options,
   useQuery: (opts: { queryKey?: unknown[] }) => {
     const key = opts.queryKey ?? [];
     if (Array.isArray(key) && key.includes("agents")) {
@@ -39,6 +41,9 @@ vi.mock("@tanstack/react-query", () => ({
     }
     if (Array.isArray(key) && key.includes("members")) {
       return { data: mocks.members };
+    }
+    if (key.includes("runtimes")) {
+      return { data: [{ workspace_id: "ws-1", id: "rt-1", name: "Desktop", owner_id: ME, status: "online" }], isSuccess: true };
     }
     return { data: [] };
   },
@@ -264,14 +269,72 @@ function renderModal() {
 
 const myAgent = makeAgent({ id: "agent-mine-1", name: "MineAgentOne", owner_id: ME });
 const myAgent2 = makeAgent({ id: "agent-mine-2", name: "MineAgentTwo", owner_id: ME });
-const otherAgent = makeAgent({ id: "agent-other-1", name: "OtherAgentOne", owner_id: OTHER });
+const otherAgent = makeAgent({
+  id: "agent-other-1", name: "OtherAgentOne", owner_id: OTHER,
+  permission_mode: "public_to", invocation_targets: [{ target_type: "workspace", target_id: null }],
+});
 const wsMember = makeMember(OTHER, "Workspace Pal");
 
 describe("CreateSquadModal", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.agents = [otherAgent, myAgent, myAgent2];
-    mocks.members = [wsMember];
+    mocks.members = [makeMember(ME, "Myself"), wsMember];
+  });
+
+  it("offers a shared role in both pickers and hides private agents", () => {
+    mocks.agents.push(
+      { ...otherAgent, id: "source", name: "Shared definition", share_definition: true },
+      { ...otherAgent, id: "private", name: "Private agent", permission_mode: "private" },
+    );
+    renderModal();
+    expect(screen.getAllByText("Shared definition")).toHaveLength(2);
+    expect(screen.queryByText("Private agent")).toBeNull();
+    expect(screen.getAllByText("OtherAgentOne")).toHaveLength(2);
+  });
+
+  it("saves the shared role as leader even when searching by personal copy name", async () => {
+    mocks.agents.push(
+      { ...otherAgent, id: "source", name: "Review", share_definition: true },
+      { ...myAgent, id: "copy", name: "Personal reviewer", definition_source_id: "source" },
+      { ...otherAgent, owner_id: ME, id: "mine-shared", name: "My shared role", share_definition: true },
+    );
+    mocks.createSquad.mockResolvedValueOnce(makeSquad());
+    renderModal();
+    expect(screen.getAllByText("My shared role")).toHaveLength(2);
+    fireEvent.change(screen.getAllByRole("textbox").find((input) =>
+      input.getAttribute("placeholder") === enModals.create_squad.picker_search_placeholder,
+    )!, { target: { value: "Personal reviewer" } });
+    fireEvent.click(firstMatch("Review"));
+    fireEvent.change(screen.getByPlaceholderText(/e\.g\. Frontend Team/i), { target: { value: "Squad" } });
+    fireEvent.click(getSubmitButton());
+    await waitFor(() => expect(mocks.createSquad).toHaveBeenCalledWith(expect.objectContaining({ leader_id: "source" })));
+    expect(mocks.addSquadMember).not.toHaveBeenCalled();
+  });
+
+  it("recognizes a personal copy in one shared slot and never adds the leader twice", async () => {
+    mocks.agents.push(
+      { ...otherAgent, id: "source", name: "Review", share_definition: true },
+      { ...myAgent, id: "copy", name: "Personal reviewer", definition_source_id: "source" },
+    );
+    mocks.createSquad.mockResolvedValueOnce(makeSquad());
+    mocks.addSquadMember.mockResolvedValueOnce({});
+    renderModal();
+    const label = /My copy "Personal reviewer" · My computer linked · Desktop/;
+    expect(screen.getAllByText(label)).toHaveLength(2);
+    fireEvent.click(screen.getAllByText(label)[1]!);
+    expect(screen.getByRole("combobox")).toHaveTextContent(label);
+    fireEvent.click(firstMatch("Review"));
+    expect(screen.queryByRole("button", { name: "Remove Review" })).toBeNull();
+    fireEvent.click(firstMatch("MineAgentOne"));
+    expect(screen.queryByRole("button", { name: "Remove Review" })).toBeNull();
+    fireEvent.click(screen.getAllByText(label)[1]!);
+    fireEvent.change(screen.getByPlaceholderText(/e\.g\. Frontend Team/i), { target: { value: "Squad" } });
+    fireEvent.click(getSubmitButton());
+    await waitFor(() => expect(mocks.addSquadMember).toHaveBeenCalledTimes(1));
+    expect(mocks.addSquadMember).toHaveBeenCalledWith("sq-new", {
+      member_type: "agent", member_id: "source", use_personal_runtime: true,
+    });
   });
 
   it("supports the non-native members trigger without button warnings", () => {

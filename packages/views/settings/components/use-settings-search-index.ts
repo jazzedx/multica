@@ -7,7 +7,7 @@ import { notificationPreferenceOptions } from "@multica/core/notification-prefer
 import { notificationPreferenceValue } from "@multica/core/notification-preferences/patch";
 import { useT } from "../../i18n";
 import type { SettingsSearchEntry } from "./settings-search";
-import { CHANNEL_INTEGRATIONS } from "./settings-navigation";
+import { offeredChannels } from "./settings-navigation";
 import { browserNotificationSettingAvailable } from "./browser-notification-setting";
 
 const NOTIFICATION_GROUPS = [
@@ -24,6 +24,8 @@ const NOTIFICATION_GROUPS = [
 export interface SettingsSearchPage {
   value: string;
   label: string;
+  /** Hidden search terms for the page (old names, common words). */
+  keywords?: readonly string[];
 }
 
 export type SettingsSearchIndexEntry = SettingsSearchEntry;
@@ -58,6 +60,12 @@ export function useSettingsSearchIndex(
         anchor: "about",
         title: t(($) => $.account.profile_description_label),
         description: t(($) => $.account.profile_description_hint),
+      },
+      {
+        tab: "profile",
+        anchor: "git-identity",
+        title: t(($) => $.account.git_identity.section_title),
+        description: t(($) => $.account.git_identity.section_description),
       },
       {
         tab: "profile",
@@ -134,6 +142,12 @@ export function useSettingsSearchIndex(
       },
       {
         tab: "appearance",
+        anchor: "content-width",
+        title: t(($) => $.appearance.content_width.title),
+        description: t(($) => $.appearance.content_width.description),
+      },
+      {
+        tab: "appearance",
         anchor: "density",
         title: t(($) => $.appearance.density.title),
         description: t(($) => $.appearance.density.description),
@@ -196,12 +210,6 @@ export function useSettingsSearchIndex(
       },
       {
         tab: "preferences",
-        anchor: "inbox-bar",
-        title: t(($) => $.preferences.inbox_bar.title),
-        description: t(($) => $.preferences.inbox_bar.hint),
-      },
-      {
-        tab: "preferences",
         anchor: "issue",
         title: t(($) => $.preferences.issue_fields_title),
         description: t(($) => $.issue.description),
@@ -212,6 +220,15 @@ export function useSettingsSearchIndex(
         title: t(($) => $.notifications.groups[group].label),
         description: t(($) => $.notifications.groups[group].description),
       })),
+      {
+        tab: "notifications",
+        anchor: "blocked_alerts",
+        title: t(($) => $.notifications.blocked_alerts.label),
+        description: [
+          t(($) => $.notifications.blocked_alerts.blocked_email),
+          t(($) => $.notifications.blocked_alerts.blocked_lark),
+        ].join(" · "),
+      },
       // The row is hidden while comments are off; Comments is the closest spot.
       {
         tab: "notifications",
@@ -372,6 +389,12 @@ export function useSettingsSearchIndex(
       { tab: "code", anchor: "vcs", title: t(($) => $.vcs.section_title) },
       {
         tab: "code",
+        anchor: "agent-git-identity",
+        title: t(($) => $.code.agent_git_identity.section_title),
+        description: t(($) => $.code.agent_git_identity.section_description),
+      },
+      {
+        tab: "code",
         anchor: "repositories",
         title: t(($) => $.repositories.section_title),
         description: t(($) => $.repositories.description),
@@ -402,7 +425,7 @@ export function useSettingsSearchIndex(
         title: t(($) => $.pr_merge_status.label),
         description: t(($) => $.pr_merge_status.description),
       },
-      ...CHANNEL_INTEGRATIONS.map((channel) => ({
+      ...offeredChannels().map((channel) => ({
         tab: "channels",
         integration: channel,
         title: t(($) => $[channel].section_title),
@@ -411,7 +434,12 @@ export function useSettingsSearchIndex(
       {
         tab: "mcp",
         title: t(($) => $.page.tabs.mcp),
-        description: t(($) => $.mcp.description),
+        description: t(($) => $.mcp.direction_description),
+      },
+      {
+        tab: "multica-mcp",
+        title: t(($) => $.page.tabs.multica_mcp),
+        description: t(($) => $.multica_mcp.direction_description),
       },
     ];
     // Rows without an anchor describe a whole page: fold their copy into the
@@ -425,6 +453,7 @@ export function useSettingsSearchIndex(
       tab: page.value,
       title: page.label,
       description: pageDescriptions.get(page.value),
+      keywords: page.keywords,
     }));
     return [
       ...pageEntries,

@@ -39,7 +39,7 @@ export function WorkflowPill({
         render={
           <PillButton>
             <Workflow className="size-3" />
-            <span className="max-w-[10rem] truncate">{current?.name ?? defaultName}</span>
+            <span className="max-w-40 truncate">{current?.name ?? defaultName}</span>
           </PillButton>
         }
       />

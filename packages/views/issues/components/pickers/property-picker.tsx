@@ -49,6 +49,8 @@ export function PropertyPicker({
   side = "bottom",
   searchable = false,
   searchPlaceholder,
+  searchInputMode,
+  listMaxHeight,
   onSearchChange,
   header,
   tooltip,
@@ -66,6 +68,8 @@ export function PropertyPicker({
   side?: React.ComponentProps<typeof PopoverContent>["side"];
   searchable?: boolean;
   searchPlaceholder?: string | undefined;
+  searchInputMode?: React.ComponentProps<"input">["inputMode"];
+  listMaxHeight?: string;
   onSearchChange?: (query: string) => void;
   /** Custom sticky header rendered above the scrollable list. Use for
    *  filter toggles, search inputs, or any UI that must stay visible while
@@ -111,11 +115,21 @@ export function PropertyPicker({
       ) : (
         popoverTrigger
       )}
-      <PopoverContent align={align} side={side} className={`${width} gap-0 p-0`}>
+      <PopoverContent
+        align={align}
+        side={side}
+        className={`${width} gap-0 p-0`}
+        // The popup is a React portal, so its clicks still bubble through the
+        // component tree to clickable rows/cells that host the trigger. Keep
+        // picking a value from also opening the host row's detail view.
+        onClick={(event) => event.stopPropagation()}
+      >
         <PickerPanel
           open={open}
           searchable={searchable}
           searchPlaceholder={searchPlaceholder}
+          searchInputMode={searchInputMode}
+          listMaxHeight={listMaxHeight}
           onSearchChange={onSearchChange}
           header={header}
           footer={footer}
@@ -134,6 +148,8 @@ export function PickerPanel({
   open = true,
   searchable = false,
   searchPlaceholder,
+  searchInputMode,
+  listMaxHeight,
   onSearchChange,
   autoFocusSearch = false,
   header,
@@ -144,6 +160,8 @@ export function PickerPanel({
   open?: boolean;
   searchable?: boolean;
   searchPlaceholder?: string | undefined;
+  searchInputMode?: React.ComponentProps<"input">["inputMode"];
+  listMaxHeight?: string;
   onSearchChange?: (query: string) => void;
   /** Focus the search box on mount. A popover moves focus in by itself; a
    *  submenu does not. */
@@ -244,6 +262,7 @@ export function PickerPanel({
         <div className="px-2 py-1.5 border-b">
           <input
             type="text"
+            inputMode={searchInputMode}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -259,7 +278,7 @@ export function PickerPanel({
         </div>
       )}
       {header && <div className="border-b">{header}</div>}
-      <div ref={listRef} className="p-1 max-h-72 overflow-y-auto">{children}</div>
+      <div ref={listRef} className={`p-1 ${listMaxHeight ?? "max-h-72"} overflow-y-auto`}>{children}</div>
       {footer && <div className="border-t p-1">{footer}</div>}
     </>
   );

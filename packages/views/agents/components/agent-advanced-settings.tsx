@@ -88,6 +88,7 @@ interface AgentAdvancedSettingsProps {
   onUpdate: (id: string, data: Record<string, unknown>) => Promise<void>;
   currentUserId: string | null;
   canEdit: boolean;
+  canEditContent?: boolean;
   /** The open section, or `null` when the dialog is closed. */
   section: AdvancedSection | null;
   onSectionChange: (section: AdvancedSection | null) => void;
@@ -108,6 +109,7 @@ export function AgentAdvancedSettings({
   onUpdate,
   currentUserId,
   canEdit,
+  canEditContent = canEdit,
   section,
   onSectionChange,
   lifecycle,
@@ -128,6 +130,7 @@ export function AgentAdvancedSettings({
   const settingsSections = useMemo(
     () =>
       SETTINGS_SECTIONS.filter((item) => {
+        if (!canEdit && (item.id === "custom_args" || item.id === "runtime_config")) return false;
         if (qoderRuntime) return item.id !== "env" && item.id !== "custom_args";
         // Env is the only section backed by a secret-bearing endpoint.
         // GET/PUT /api/agents/{id}/env admits the agent owner or a workspace
@@ -262,12 +265,16 @@ export function AgentAdvancedSettings({
                 <div className="mt-6">
                   {active.id === "general" && (
                     <AgentDetailInspector
+                      // One form per user and agent: its pending edits and
+                      // save queue stay bound to who made them, and where.
+                      key={`${currentUserId}:${agent.id}`}
                       agent={agent}
                       runtime={runtime}
                       runtimes={runtimes}
                       members={members}
                       currentUserId={currentUserId}
                       canEdit={canEdit}
+                      canEditContent={canEditContent}
                       onUpdate={onUpdate}
                       footer={
                         lifecycle ? (
@@ -285,7 +292,7 @@ export function AgentAdvancedSettings({
                       agent={agent}
                       members={members}
                       currentUserId={currentUserId}
-                      canEdit={canEdit}
+                      canEdit={canEdit && !agent.definition_source_id}
                       onDirtyChange={setDirty}
                       onUpdate={onUpdate}
                     />
@@ -322,7 +329,8 @@ export function AgentAdvancedSettings({
                       agent={agent}
                       runtime={runtime}
                       currentUserId={currentUserId}
-                      canEdit={canEdit}
+                      canEdit={canEditContent && !agent.definition_source_id}
+                      canEditRuntime={canEdit && !agent.definition_source_id}
                     />
                   )}
                   {active.id === "mcp_config" && (

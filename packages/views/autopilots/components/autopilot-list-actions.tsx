@@ -28,6 +28,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from "@multica/ui/components/ui/dropdown-menu";
+import { useSharedSaveError } from "../../agents/shared/save-error";
 import { useT } from "../../i18n";
 import { useIntentNavigate } from "../../navigation";
 import {
@@ -109,7 +110,7 @@ export function DeleteAutopilotsDialog({
           >
             {deleting ? (
               <>
-                <Loader2 className="mr-1 size-3.5 animate-spin" />
+                <Loader2 className="mr-1 size-3.5 animate-spin motion-reduce:animate-none" />
                 {t(($) => $.actions.delete_dialog.deleting)}
               </>
             ) : (
@@ -126,6 +127,7 @@ export function DeleteAutopilotsDialog({
 
 function useSetStatus() {
   const updateAutopilot = useUpdateAutopilot();
+  const sharedSaveError = useSharedSaveError();
   return async (rows: Autopilot[], status: "active" | "paused") => {
     try {
       for (const row of rows) {
@@ -133,7 +135,7 @@ function useSetStatus() {
         await updateAutopilot.mutateAsync({ id: row.id, status });
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
+      toast.error(sharedSaveError(err) ?? (err instanceof Error ? err.message : String(err)));
     }
   };
 }

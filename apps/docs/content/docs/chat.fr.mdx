@@ -1,6 +1,6 @@
 ---
 title: "Discuter avec des agents"
-description: "Conversation en tête-à-tête avec un agent, visible de vous seul. L'agent démarre sans contexte de tâche et ne crée pas de tâches de lui-même ; quand vous le lui demandez explicitement, il agit avec vos accès à l'espace de travail."
+description: Échangez avec un agent et sélectionnez des messages à partager en lecture seule ou à enregistrer sous forme d’image.
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
@@ -9,7 +9,7 @@ import { ChatDemo } from "@/components/demos/chat-demo";
 
 Discussion convient aux sujets qui n'ont pas encore pris la forme d'une tâche claire : clarifier des idées, faire le point sur l'espace de travail, discuter d'une approche, poser une question qui ne relève d'aucune tâche, ou confier d'abord un petit travail à un agent.
 
-Une discussion est une conversation en tête-à-tête entre vous et un [agent](/agents), en dehors du tableau des [tâches](/issues). Elle est **entièrement privée** : personne d'autre dans l'[espace de travail](/workspaces), pas même les administrateurs, ne peut la voir.
+Une discussion est une conversation en tête-à-tête avec un [agent](/agents), en dehors du tableau des [tâches](/issues). Vous seul pouvez ouvrir le lien personnel. Les propriétaires et administrateurs de l’[espace de travail](/workspaces) disposent d’un historique des discussions des membres distinct.
 
 Une discussion n'est **liée à aucune tâche**. L'agent ne regarde pas votre tableau, ne reçoit pas automatiquement la description et les commentaires d'une tâche, et ne transforme pas la conversation en tâches de lui-même. Il peut toujours utiliser le CLI Multica pour consulter les espaces de travail, projets, tâches et skills dans la limite de ses autorisations, et quand vous le lui demandez explicitement, il agit avec vos accès à l'espace de travail, par exemple pour créer une tâche.
 
@@ -30,7 +30,7 @@ Cliquez sur Nouvelle discussion et choisissez un agent que vous avez la permissi
 </Step>
 <Step>
 
-Saisissez un message ; vous pouvez aussi joindre des images ou des fichiers.
+Saisissez un message ; vous pouvez aussi joindre des images ou des fichiers. Sur le web et sur ordinateur, tapez `$` et choisissez un [skill](/skills) à utiliser pour cette exécution.
 
 </Step>
 <Step>
@@ -71,6 +71,8 @@ Si vous ne voulez pas de la fenêtre flottante, désactivez **Fenêtre de discus
 
 ## Discussion ou tâches
 
+Dans une discussion, sélectionnez **Tâches** en haut à droite pour voir les tâches créées depuis cette discussion et les tâches de suivi créées par les agents pendant leur travail. Sélectionnez une ligne pour ouvrir la tâche. La liste exclut les tâches simplement mentionnées et celles auxquelles vous n’avez pas accès.
+
 | Besoin | Le plus adapté |
 |---|---|
 | Questions rapides, exploration d'une approche ou brouillons privés | **Discussion** |
@@ -78,7 +80,13 @@ Si vous ne voulez pas de la fenêtre flottante, désactivez **Fenêtre de discus
 | Permettre à vos coéquipiers de voir le contexte et de poursuivre la discussion | **Tâche** |
 | Un coup d'œil rapide aux informations de l'espace de travail, sans besoin de garder une trace du travail | **Discussion** |
 
-Seul leur créateur peut lire les discussions directes créées dans Multica ; les autres membres et les administrateurs ne le peuvent pas. Consignez les conclusions que l'équipe doit voir dans une tâche, une description de projet ou un skill.
+## Partager un extrait [#share-chat]
+
+Dans la discussion, choisissez Partager. Chargez les messages précédents si nécessaire, puis sélectionnez tout ou jusqu’à 100 messages. Vérifiez dans Aperçu que le texte ne contient pas d’informations sensibles. Les pièces jointes, les URL détectées et les messages ultérieurs sont exclus. Les titres, listes, tableaux et blocs de code sont mis en forme dans l’aperçu et la vue en lecture seule. Les liens dans le texte sont inactifs.
+
+Choisissez Créer et copier le lien. Seuls les membres connectés ayant accès à l’agent et au projet associé peuvent lire l’extrait. Le lien ne permet pas de poursuivre la discussion. Il est valide 7 jours par défaut, ou 1 ou 30 jours au choix. Révoquez-le dans Partager → Gérer les liens.
+
+Pour transmettre l’extrait dans une autre application, choisissez Enregistrer l’image ou Copier le texte. Les copies enregistrées ne peuvent pas être révoquées.
 
 ## Contexte sur plusieurs tours
 
@@ -96,11 +104,11 @@ Si l'agent n'avait encore rien produit, le message que vous venez d'envoyer est 
 
 ## Envoyer des messages pendant une réponse
 
-Vous pouvez écrire pendant que l’agent répond. Si le runtime le permet, **Envoyer** ajoute un message texte sans lien de skill à la réponse en cours sans arrêter l’exécution. L’agent le lit au prochain moment approprié et poursuit la tâche initiale. Mettez votre daemon à jour pour activer cette fonction.
+Vous pouvez écrire pendant que l’agent répond. Si le runtime le permet, **Envoyer** ajoute à la réponse en cours un message sans lien de skill — pièces jointes comprises — sans arrêter l’exécution. L’agent le lit au prochain moment approprié et poursuit la tâche initiale. Mettez votre daemon à jour pour activer cette fonction.
 
-Sur le web et sur ordinateur, **Ajouter à l'exécution en cours** au-dessus du brouillon indique que votre texte rejoindra la réponse en cours. **Démarrer après cette exécution** indique que le message sera mis en file, par exemple s'il contient des pièces jointes ou un lien de skill, ou si l'exécution ne prend pas en charge cette fonction.
+Sur le web et sur ordinateur, **Ajouter à l'exécution en cours** au-dessus du brouillon indique que votre message rejoindra la réponse en cours. **Démarrer après cette exécution** indique que le message sera mis en file, par exemple s'il contient un lien de skill, ou si l'exécution ne prend pas en charge cette fonction.
 
-Les messages avec pièces jointes ou liens de skill, envoyés avant le début de la réponse ou à un runtime incompatible sont automatiquement mis en file. Un message non transmis avant la fin de la réponse rejoint automatiquement la file ; inutile de le renvoyer. Si vous arrêtez pendant la transmission, Chat attend son résultat avant de mettre les messages non transmis en file. En cas de nouvelle tentative automatique, les instructions supplémentaires restent associées à la demande initiale pour être traitées ensemble. Lors de la reprise de la même session, les instructions déjà transmises ne sont pas renvoyées.
+Les messages avec liens de skill, envoyés avant le début de la réponse ou à un runtime incompatible sont automatiquement mis en file. Un message non transmis avant la fin de la réponse rejoint automatiquement la file ; inutile de le renvoyer. Si vous arrêtez pendant la transmission, Chat attend son résultat avant de mettre les messages non transmis en file. En cas de nouvelle tentative automatique, les instructions supplémentaires restent associées à la demande initiale pour être traitées ensemble. Lors de la reprise de la même session, les instructions déjà transmises ne sont pas renvoyées.
 
 La file apparaît au-dessus du champ de saisie et suit l’ordre des messages. Vous pouvez supprimer un message, le modifier via **⋯**, ou vider la file. **Envoyer maintenant (arrête la réponse)** place le message en tête et arrête la réponse en cours. Cette action nécessite une réponse démarrée et le droit d’exécuter l’agent.
 
@@ -120,6 +128,7 @@ Pour un calendrier durable, comme un rapport quotidien, utilisez une [automatisa
 
 Les conversations peuvent être renommées, épinglées, archivées et supprimées :
 
+- **Renommer la discussion** est accessible dans le menu de chaque discussion non archivée. Sur le web et sur ordinateur, vous pouvez aussi double-cliquer sur son titre dans la barre latérale. Appuyez sur `Entrée` pour enregistrer ou sur `Échap` pour annuler.
 - **Épingler** maintient les conversations fréquemment utilisées en haut de la liste ;
 - **Archiver** déplace une conversation dans Archivées et la passe en lecture seule ;
 - **Désarchiver** vous permet d'envoyer à nouveau des messages ;

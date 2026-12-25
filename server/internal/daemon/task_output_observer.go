@@ -5,7 +5,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/multica-ai/multica/server/pkg/agent"
 	"github.com/multica-ai/multica/server/pkg/awakeclock"
+	"github.com/multica-ai/multica/server/pkg/taskfailure"
 )
 
 // silentResumeRetireThreshold is how long a RESUMED run must have gone without
@@ -40,10 +42,11 @@ type taskOutputObserver struct {
 	// inject a fake to simulate host suspend.
 	clock func() time.Duration
 
-	mu       sync.Mutex
-	started  time.Duration
-	begun    bool
-	observed bool
+	mu           sync.Mutex
+	started      time.Duration
+	begun        bool
+	observed     bool
+	messageCount int
 }
 
 func (o *taskOutputObserver) now() time.Duration {
@@ -65,16 +68,31 @@ func (o *taskOutputObserver) begin() {
 	o.started = now
 	o.begun = true
 	o.observed = false
+	o.messageCount = 0
 	o.mu.Unlock()
 }
 
+// markOutput records one message that counts as output (see
+// isTaskOutputReceived). The count is per execution, reset by begin, so the
+// classifier always sees the run whose result it is judging.
 func (o *taskOutputObserver) markOutput() {
 	if o == nil {
 		return
 	}
 	o.mu.Lock()
 	o.observed = true
+	o.messageCount++
 	o.mu.Unlock()
+}
+
+// messages reports how many output messages the current execution produced.
+func (o *taskOutputObserver) messages() int {
+	if o == nil {
+		return 0
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.messageCount
 }
 
 // silentFor reports how much AWAKE time the current execution has run
@@ -126,4 +144,23 @@ func shouldRetireSilentResume(status, priorSessionID string, silent time.Duratio
 		return false
 	}
 	return silent >= silentResumeRetireThreshold
+}
+
+// resumeNoOutputFailure reports whether a completed result is the VTX-340
+// shape: a resumed session that answered with nothing at all — no task
+// message, no tool call, an empty output, and at most one output token.
+//
+// The only thing that may happen here is a failure, never a replay: a
+// saturated session cannot be cured by re-running the same task, and the
+// session retired with it makes the next trigger start fresh. A completed run
+// that did its work through tool calls has tool messages and output tokens and
+// returns false, keeping the empty-output success path intact.
+func resumeNoOutputFailure(result agent.Result, priorSessionID string, messages int, tools int32) (string, bool) {
+	if result.Status != "completed" {
+		return "", false
+	}
+	if !taskfailure.ResumeNoOutputCompletion(priorSessionID != "", messages, int(tools), result.Output, totalOutputTokens(result.Usage)) {
+		return "", false
+	}
+	return taskfailure.ResumeNoOutputMessage, true
 }

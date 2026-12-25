@@ -1,0 +1,106 @@
+---
+title: Painéis
+description: O painel Quadros agrupa todos os painéis, além de Code activity e Servidores, em cinco seções; a página Painéis reúne cinco visões sobre as mesmas tarefas.
+---
+
+Na barra lateral, clique em **Quad.** para abrir o painel **Quadros**, organizado em cinco seções (os nomes das seções e dos painéis aparecem, por enquanto, em inglês):
+
+| Seção | Itens |
+| --- | --- |
+| Overview | Overview, My workbench |
+| Delivery | Project delivery, Delivery efficiency, Task breakdown |
+| Collaboration | Agent collaboration, Squad activity, Task timeline (veja [Squads](/squads#quadros-de-colaboração)) |
+| Engineering & ops | Code pipeline, Code activity, Ops board, Servidores |
+| Usage | Usage & cost |
+
+**Code activity** (`/repositories`) e **Servidores** (`/servers`) não têm mais entrada própria na barra lateral: ficam na seção **Engineering & ops**, no mesmo endereço.
+
+A página **Painéis** reúne cinco visões do mesmo espaço de trabalho.
+
+- **My workbench** — a sua própria fila: as tarefas que esperam por você e o que os seus agentes estão fazendo.
+- **Project delivery** — uma linha por projeto, para revisar uma entrega inteira em vez de uma única tarefa.
+- **Delivery efficiency** (antigo painel de tarefas) — as tarefas do espaço de trabalho em colunas por status, com a fila, uma visão em lista e as estatísticas de execução. As estatísticas mostram os indicadores de entrega, a tendência diária de execuções e o tempo por etapa (visão resumida e de uma tarefa) com a divisão etapa × motivo para o fluxo e o período escolhidos (7 dias, 30 dias ou todo o histórico).
+- **Code pipeline** (antigo painel de pipeline) — a atividade dos repositórios vinculados: commits, merges, quanto tempo uma mudança espera por revisão e as solicitações de merge abertas.
+- **Ops board** — a saúde dos servidores conectados: alcançabilidade, picos de CPU, memória e disco, e os alertas que pedem atenção (os servidores são conectados em **Configurações → Server connections**).
+
+Cada visão tem seu próprio endereço, então um link enviado abre a mesma: `/boards?view=delivery`. Trocar de visão não mexe no resto da query string, e `/boards` sem `view` abre **Delivery efficiency**. Cada painel se atualiza por conta própria — o painel de entrega consulta o servidor cerca de uma vez por minuto — e a linha de sincronização no cabeçalho atualiza na hora quando você clica nela.
+
+## Entrega de projetos
+
+Uma linha é um projeto, não uma tarefa. A tabela mostra os projetos que você pode ver, na ordem em que a lista de projetos os devolve, e mantém um projeto na lista mesmo antes de alguém preencher seus campos de entrega. Esses três campos são a única coisa guardada para este painel; um projeto sem nenhum deles mostra `—`.
+
+Nove colunas, da esquerda para a direita:
+
+| Coluna | O que mostra |
+| --- | --- |
+| Expandir | Abre as tarefas do projeto embaixo da linha |
+| Projeto | O título do projeto |
+| Responsável | O líder do projeto |
+| Datas planejadas | As datas de início e de conclusão do projeto |
+| Entregável | Preenchido à mão: o que está sendo entregue |
+| Entregue a | Preenchido à mão: quem recebe |
+| Grupo | Preenchido à mão: Pipeline, Product, Delivery, Toolkit ou Ungrouped |
+| Progresso | Até onde chegaram as tarefas do projeto; a barra pulsa enquanto há trabalho em andamento e fica verde e parada quando tudo terminou |
+| Ações | Editar os três campos preenchidos à mão |
+
+As cinco células acima da tabela contam as **linhas que sobram depois do filtro**, e não o espaço de trabalho inteiro:
+
+| Célula | Conta |
+| --- | --- |
+| Linhas de entrega | Os projetos visíveis |
+| Precisa de atenção | Projetos cuja data de início passou sem nenhuma tarefa iniciada, cuja data de conclusão passou sem o trabalho terminar, ou que têm uma tarefa bloqueada ou com falha |
+| Bloqueado ou com falha | Projetos iniciados, inacabados, com uma tarefa bloqueada ou com falha |
+| Sem tarefas | Projetos sem tarefas, ou com todas as tarefas canceladas |
+| Atrasado | Projetos cuja data de conclusão passou e que não terminaram; um projeto sem data de conclusão nunca conta |
+
+Onde ficam os filtros: o filtro de grupo restringe a tabela a um grupo, e a caixa de busca restringe por título.
+
+## As tarefas de um projeto
+
+Expandir uma linha lista as tarefas do projeto a partir da própria lista de tarefas, da atividade mais recente para a mais antiga, com o status de cada tarefa e em que ponto do seu fluxo ela está. Clicar em uma tarefa abre a gaveta da tarefa na mesma página.
+
+Um projeto pode ter mais tarefas do que uma requisição devolve, então a expansão diz quantas são — **Mostrando 50 de 137 tarefas** — e **Carregar mais** traz o resto. As cinco células acima da tabela continuam contando projetos, com a linha expandida ou não.
+
+## Editar os campos de entrega de um projeto
+
+**Editar**, em uma linha, abre os três campos no lugar. Salvar grava tudo em uma única requisição: o primeiro salvamento cria o registro do projeto e os seguintes o atualizam, então recarregar a página ainda mostra o que você salvou.
+
+Você pode editar um projeto que lidera, e um proprietário ou administrador do espaço de trabalho pode editar qualquer projeto. Um projeto sem líder é editável apenas por proprietários e administradores — isso é proposital: um projeto sem ninguém não deve ser legível e gravável por quem por acaso abrir a página. Os demais veem o botão acinzentado com o motivo ao lado, e o servidor recusa a gravação mesmo que a requisição seja feita diretamente.
+
+## Riscos e bloqueios, carga de trabalho e comparação
+
+O painel **Entrega de projetos** funde o painel de entrega com o antigo painel de carga de trabalho, de cima para baixo:
+
+- **Riscos e bloqueios** — fixado no topo: tarefas abertas bloqueadas, atrasadas ou com prazo em até três dias, com identificador, projeto, responsável, prazo, prioridade e tipo de risco; clicar abre a tarefa (`GET /api/workspaces/{id}/delivery-risks`). Uma tarefa conta como bloqueada quando seu status é explicitamente bloqueado, ou quando já foi iniciada e ainda é segurada por um bloqueio ou dependência aberto; tarefas não iniciadas, como a fazer, não são contadas mesmo com um vínculo de bloqueio.
+- **Linhas de projeto** — a tabela uma linha por projeto e a edição dos campos de entrega.
+- **Carga de trabalho** — atribuída a quem conduziu a tarefa (primeiro o solicitante, senão a pessoa por trás da primeira execução do agente ou da tarefa de origem, senão o membro criador), com o intervalo **Diário** ao lado de 7 / 30 / 90 dias: tarefas criadas, concluídas, reabertas, novos bloqueios, em aberto e pontuação ponderada por dia.
+- **Contribuição e valor das tarefas** — ponderação por prioridade (urgente 5, alta 4, média 3, baixa 2, nenhuma 1); ranking de membros por pontuação de contribuição e pontuação concluída, e lista das tarefas de maior valor.
+- **Comparar** — o botão **Comparar** da barra de ferramentas ativa o modo de tela dividida: cada painel escolhe seu intervalo de tempo, carrega os dados e lista automaticamente as diferenças de dados, as diferenças por membro e as mudanças de tarefas, com atalhos para hoje/ontem, esta semana/semana passada e este mês/mês passado.
+- **Exportar dados** — **Exportar dados** baixa o que a página exibe no momento em um arquivo HTML autônomo, seguindo o intervalo selecionado (Diário / 7 / 30 / 90 dias); no modo de comparação, a visão lado a lado é exportada como aparece.
+
+O painel de carga de trabalho mostra as tarefas e tendências enquanto carrega as contribuições de código. A exportação fica disponível ao fim da consulta.
+
+## Contribuições no repositório
+
+Cada commit do período selecionado conta uma vez. As solicitações de mesclagem aparecem separadamente. Quando um administrador registra o histórico upstream, a tabela por autor distingue os commits da equipe dos commits upstream pelo identificador. O total inclui ambos.
+
+Em um repositório SSH independente, um administrador pode compartilhar estatísticas de commits em modo somente leitura com os membros do espaço de trabalho. Se o relatório estiver ausente ou tiver mais de 15 minutos, o quadro indica cobertura incompleta. O relatório não inclui detalhes das alterações nos arquivos nem pull requests.
+
+## Builds e implantações de CI/CD
+
+O bloco de CI/CD do pipeline de código lista cada build reportado pelo processo de implantação. As implantações funcionam como um ônibus: uma implantação se registra primeiro como **Na fila**, espera o build em execução terminar, para em uma janela de mesclagem (5 minutos por padrão, configurável com `DEPLOY_BATCH_WINDOW`) e então constrói o commit mais recente do `vertex-dev`, em vez de apenas o commit que a disparou — todo commit que chegou durante a janela segue nesse mesmo build.
+
+Uma implantação na fila cujo commit um build mais recente já colocou no ar é marcada como **Mesclada**, com um link para o build que a levou, e nunca constrói. O mesmo commit não é construído duas vezes enquanto um build dele está em execução ou teve sucesso. Uma mensagem de commit com 【加急】 ou um trailer `Deploy-Express: true` pula a janela; um embarque expresso por autor de commit a cada 30 minutos, e os seguintes entram na fila normalmente, com a linha indicando a redução. Um build que carrega vários commits mostra **+N commits** com cada commit carregado ao passar o mouse.
+
+A tabela mostra 10 builds por página (pede até 100 registros ao servidor). Todas as ajudas do painel — os ícones `?`, o selo **Express** e **+N commits** — abrem ao passar o mouse uma dica escura, com título em negrito e uma marca por regra.
+
+A carta de versão do resumo fala da implantação do Multica: mostra **Versão atual do Vertex Multica** quando todos os repositórios estão selecionados e o espaço de trabalho contém o repositório multica, ou quando só o repositório multica está selecionado. Selecionar outro repositório sozinho oculta a carta e deixa duas. Sem builds reportados, o bloco CI/CD explica que o script de implantação reporta builds e, para um administrador, oferece o botão **Copiar ID do espaço de trabalho** cujo hover informa que o script precisa do ID do espaço de trabalho, da URL do servidor e de `MULTICA_BUILD_REPORT_TOKEN`; os membros veem apenas a nota de que um administrador configura isso.
+
+Nomes de repositório, assuntos de commit e títulos de solicitação de mesclagem longos terminam em reticências no menu ou na célula da tabela, com o texto completo ao passar o mouse; menus que listam conteúdo do usuário têm largura máxima de 20rem para que um nome longo não os alargue.
+
+As linhas mostram o estado (construindo com pulsação, na fila, mesclado, falhou), um selo **Express** explicando como o build expresso foi acionado, e uma linha de ônibus ao lado do título: quantas implantações esperam, o que o build em execução carrega ou — sem nada em andamento — uma dica de que 【加急】 existe para correções urgentes. As figuras de duração contam apenas builds bem-sucedidos e indicam quantas amostras vieram pela via expressa. O painel nunca dispara uma implantação; ele apenas mostra o que o processo de implantação reporta.
+
+## Relacionado
+
+- [Projetos](/projects) — o projeto que uma linha representa, e suas tarefas.
+- [Estatísticas](/analytics) — custo, tokens e falhas dos agentes, que o painel de entrega não mostra.

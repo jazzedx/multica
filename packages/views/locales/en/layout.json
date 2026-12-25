@@ -1,6 +1,8 @@
 {
   "nav": {
     "overview": "Overview",
+    "repositories": "Code activity",
+    "servers": "Servers",
     "inbox": "Inbox",
     "chat": "Chat",
     "my_issues": "My issues",
@@ -10,13 +12,14 @@
     "agents": "Agents",
     "squads": "Squads",
     "usage": "Analytics",
+    "boards": "Delivery efficiency",
     "runtimes": "Runtimes",
     "skills": "Skills",
     "apps": "Apps",
     "settings": "Settings",
     "views": "Views",
-    "cockpit": "FDE 工作台",
-    "docs": "Docs"
+    "docs": "Docs",
+    "cockpit": "FDE 工作台"
   },
   "tab": {
     "issue": "Issue",
@@ -37,12 +40,15 @@
     "docFolder": "Folder"
   },
   "help": {
+    "feature_map": "Feature map",
+    "feedback_hub": "Send to Feedback hub",
     "trigger": "Help",
     "download_desktop": "Desktop app",
     "docs": "Documentation",
     "changelog": "Changelog",
     "discord": "Discord",
     "star_on_github": "Star on GitHub",
+    "starred_on_github": "Starred on GitHub",
     "feedback": "Feedback",
     "server_version": "Server version {{version}}"
   },
@@ -74,7 +80,17 @@
     "star": "Star",
     "star_label": "Star Multica on GitHub",
     "later": "Not now",
-    "close": "Close"
+    "close": "Close",
+    "title_agents_one": "Your agents have completed {{count}} task",
+    "title_agents_other": "Your agents have completed {{count}} tasks",
+    "body_direct": "If Multica has been useful, one click stars it on GitHub and helps other teams find it.",
+    "body_fallback": "Local gh could not complete the star. You can open GitHub directly instead.",
+    "starring": "Starring...",
+    "open_github": "Open GitHub",
+    "dont_ask_again": "Don't ask again",
+    "starred_title": "Thanks for starring Multica",
+    "starred_body": "Starred on GitHub via local gh CLI.",
+    "dismiss_failed": "Could not save your preference. Please try again."
   },
   "workspace_loader": {
     "loading_workspace": "Loading workspace...",
@@ -99,15 +115,21 @@
     "show_fewer_pins": "Show fewer"
   },
   "spaces": {
-    "work": "Work",
     "boards": "Boards",
+    "work": "Work",
     "team": "Team"
   },
   "rail": {
+    "boards": "Boards",
     "label": "App navigation",
+    "resize_width": "Resize navigation rail",
+    "width_menu": "Navigation width",
+    "width_compact": "Compact",
+    "width_standard": "Standard",
+    "width_wide": "Wide",
+    "width_reset": "Restore default width",
     "sheet_description": "Switch views and workspaces.",
     "work": "Work",
-    "boards": "Boards",
     "team": "Team",
     "chat": "Chat",
     "autopilots": "Auto",
@@ -133,7 +155,10 @@
   "bottom_bar": {
     "label": "Status bar",
     "working_one": "{{count}} agent working",
-    "working_other": "{{count}} agents working"
+    "working_other": "{{count}} agents working",
+    "realtime_paused": "Live updates paused",
+    "realtime_reconnect": "Reconnect",
+    "realtime_paused_hint": "Realtime connection lost. Refreshing periodically — click to reconnect and refresh now."
   },
   "panels": {
     "work": {
@@ -149,6 +174,19 @@
       "project_issues_empty": "No issues",
       "project_issues_error": "Couldn't load issues",
       "project_issues_retry": "Retry",
+      "issue_move_title": "Move {{issue}} to “{{project}}”?",
+      "issue_move_title_no_project": "Remove {{issue}} from its project?",
+      "issue_move_description": "Project changes from “{{from}}” to “{{to}}”.",
+      "issue_move_description_no_project": "It will no longer belong to “{{from}}”.",
+      "issue_move_confirm": "Move to {{project}}",
+      "issue_move_confirm_no_project": "Remove from project",
+      "issue_drag_blocked": "Can't drop here",
+      "issue_move_failed": "Couldn't move the issue. Try again.",
+      "issue_pin_project": "Pin in project",
+      "issue_unpin_project": "Unpin from project",
+      "issue_pinned_project": "Pinned in project",
+      "issue_order_failed": "Couldn't change the project order. Try again.",
+      "issue_reorder": "Reorder",
       "project_issues_settings": "Issues in projects",
       "settings_status": "Status",
       "settings_assignee": "Assignee",
@@ -231,17 +269,10 @@
   },
   "account": {
     "trigger": "Account",
-    "profile": "Profile",
+    "personal_settings": "Personal settings",
+    "platform_admins": "Platform admins",
     "theme": "Theme",
-    "themes": {
-      "light": "Light",
-      "dark": "Dark",
-      "system": "System"
-    },
-    "mode": "Mode",
-    "appearance_settings": "Appearance settings",
-    "language": "Language",
-    "shortcuts": "Keyboard shortcuts"
+    "mode": "Mode"
   },
   "collection": {
     "filter": "Filter",

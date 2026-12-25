@@ -154,6 +154,31 @@ func TestShellSafetyKeepsGitRulesOutOfTheCommandReference(t *testing.T) {
 	}
 }
 
+// TestManagedGitIdentityOverridesShellSafetyGitRule pins which Git identity
+// rule wins in Managed Bot mode. Shell Safety lets an agent override the
+// identity on request; the per-turn Managed Git Identity block forbids it. The
+// brief must name that block as the override, and the block must still forbid
+// the change when asked: the managed include sets author.* and committer.*,
+// which outrank a later `git config --worktree user.name`, so following Shell
+// Safety there would silently leave the bot author in place.
+func TestManagedGitIdentityOverridesShellSafetyGitRule(t *testing.T) {
+	t.Parallel()
+	block := BuildGitIdentityBlock("bot", "Eve", "Alice", "alice", "MUL-1", "")
+	heading := "## Managed Git Identity"
+	if !strings.HasPrefix(block, heading+"\n") {
+		t.Fatalf("per-turn block no longer starts with %q:\n%s", heading, block)
+	}
+	if !strings.Contains(block, "even when asked") {
+		t.Errorf("per-turn block lost the even-when-asked prohibition:\n%s", block)
+	}
+	for kind, ctx := range availableCommandsKinds {
+		brief := buildMetaSkillContent("claude", ctx)
+		if !strings.Contains(brief, "A `"+heading+"` block in the per-turn message overrides this rule.") {
+			t.Errorf("%s brief does not name %q as overriding the Git identity rule", kind, heading)
+		}
+	}
+}
+
 // TestShellDisciplineStatesPerCallCost pins the per-call cost rules to the
 // Shell Safety section of every kind that renders it. They are the brief's only
 // statement that a tool call is a round trip, so a run that loses them

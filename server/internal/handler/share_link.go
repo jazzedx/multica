@@ -306,7 +306,7 @@ func (h *Handler) JoinByShareLink(w http.ResponseWriter, r *http.Request) {
 	holdsInvitation := false
 	if h.Entitlements != nil {
 		pending, pendingErr := h.Queries.GetPendingInvitationByEmail(r.Context(), db.GetPendingInvitationByEmailParams{
-			WorkspaceID: linkPreview.WorkspaceID, InviteeEmail: strings.ToLower(user.Email),
+			WorkspaceID: linkPreview.WorkspaceID, InviteeEmail: invitationEmail(user.Email),
 		})
 		if pendingErr != nil && !errors.Is(pendingErr, pgx.ErrNoRows) {
 			writeError(w, http.StatusInternalServerError, "failed to join workspace")
@@ -379,7 +379,7 @@ func (h *Handler) JoinByShareLink(w http.ResponseWriter, r *http.Request) {
 	var settledInvitationID pgtype.UUID
 	pendingInv, pendingErr := qtx.GetPendingInvitationByEmail(r.Context(), db.GetPendingInvitationByEmailParams{
 		WorkspaceID:  link.WorkspaceID,
-		InviteeEmail: strings.ToLower(user.Email),
+		InviteeEmail: invitationEmail(user.Email),
 	})
 	switch {
 	case pendingErr == nil:

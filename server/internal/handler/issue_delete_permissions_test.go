@@ -18,6 +18,11 @@ func TestIssueDeletionPermissions(t *testing.T) {
 		{"member denied others", "member", "member", "other", false},
 		{"member deletes own agent issue", "member", "member", "owned-agent", true},
 		{"member denied other agent issue", "member", "member", "other-agent", false},
+		{"requester deletes shared agent issue", "member", "member", "requested", true},
+		{"assignee denied other requester issue", "member", "member", "assigned", false},
+		{"guest denied requested issue", "guest", "member", "requested", false},
+		{"machine cannot inherit requester rights", "member", "mcp", "requested", false},
+		{"agent cannot inherit requester rights", "member", "agent", "requested", false},
 		{"owner deletes others", "owner", "member", "other", true},
 		{"admin deletes others", "admin", "member", "other", true},
 		{"agent deletes own", "member", "agent", "owned-agent", true},
@@ -39,12 +44,27 @@ func TestIssueDeletionPermissions(t *testing.T) {
 					creatorID = other
 				case "owned-agent":
 					creatorType, creatorID = "agent", agent
-				case "other-agent":
+				case "other-agent", "requested", "assigned":
 					creatorType, creatorID = "agent", otherAgent
 				case "missing-agent":
 					creatorType, creatorID = "agent", "00000000-0000-4000-8000-000000000001"
 				}
-				id := dbfx.Issue(t, "delete target", testutil.Cols{"workspace_id": ws, "creator_type": creatorType, "creator_id": creatorID})
+				cols := testutil.Cols{"workspace_id": ws, "creator_type": creatorType, "creator_id": creatorID}
+				switch tc.creator {
+				case "requested":
+					cols["requester_user_id"] = testUserID
+				case "assigned":
+					cols["requester_user_id"] = other
+					cols["assignee_type"], cols["assignee_id"] = "member", testUserID
+				}
+				if tc.role == "guest" {
+					project := dbfx.Project(t, "shared", testutil.Cols{"workspace_id": ws})
+					dbfx.InsertNoID(t, "project_member", testutil.Cols{
+						"workspace_id": ws, "project_id": project, "user_id": testUserID,
+					}, "project_id = $1 AND user_id = $2", project, testUserID)
+					cols["project_id"] = project
+				}
+				id := dbfx.Issue(t, "delete target", cols)
 				req := withURLParam(newRequest(http.MethodDelete, "/api/issues/"+id, nil), "id", id)
 				req.Header.Set("X-Workspace-ID", ws)
 				if tc.actor == "agent" {
@@ -60,6 +80,9 @@ func TestIssueDeletionPermissions(t *testing.T) {
 						req.Header.Set("X-Agent-ID", agent)
 					}
 					handler = testHandler.BatchDeleteIssues
+				}
+				if tc.actor == "mcp" {
+					req.Header.Set("X-Actor-Source", "mcp")
 				}
 				want := http.StatusForbidden
 				if tc.allowed {
@@ -83,14 +106,18 @@ func TestIssueDeletionBatchRejectsBeforeCancellingRuns(t *testing.T) {
 	dbfx.Member(t, ws, testUserID, "member")
 	other := dbfx.User(t, "Other", "delete-"+uuid.NewString()+"@example.test")
 	owned := dbfx.Issue(t, "owned", testutil.Cols{"workspace_id": ws})
+	shared := dbfx.Agent(t, "shared", "", testutil.Cols{"workspace_id": ws, "owner_id": other})
+	requested := dbfx.Issue(t, "requested", testutil.Cols{
+		"workspace_id": ws, "creator_type": "agent", "creator_id": shared, "requester_user_id": testUserID,
+	})
 	denied := dbfx.Issue(t, "denied", testutil.Cols{"workspace_id": ws, "creator_id": other})
 	runtime := dbfx.Runtime(t, "batch runtime", testutil.Cols{"workspace_id": ws})
 	agent := dbfx.Agent(t, "batch agent", runtime, testutil.Cols{"workspace_id": ws})
 	task := dbfx.Task(t, agent, testutil.Cols{"issue_id": owned, "runtime_id": runtime})
-	req := newRequest(http.MethodPost, "/api/issues/batch-delete", map[string]any{"issue_ids": []string{owned, denied}})
+	req := newRequest(http.MethodPost, "/api/issues/batch-delete", map[string]any{"issue_ids": []string{owned, requested, denied}})
 	req.Header.Set("X-Workspace-ID", ws)
 	testutil.Call(t, testHandler.BatchDeleteIssues, req).Want(http.StatusForbidden)
-	if n := dbfx.Count(t, "SELECT count(*) FROM issue WHERE id = ANY($1::uuid[])", []string{owned, denied}); n != 2 {
+	if n := dbfx.Count(t, "SELECT count(*) FROM issue WHERE id = ANY($1::uuid[])", []string{owned, requested, denied}); n != 3 {
 		t.Fatalf("remaining issues = %d", n)
 	}
 	var status string
@@ -99,7 +126,7 @@ func TestIssueDeletionBatchRejectsBeforeCancellingRuns(t *testing.T) {
 		t.Fatalf("denied batch changed run to %s", status)
 	}
 	// Once the unauthorized entry is removed, the same endpoint remains usable.
-	req = newRequest(http.MethodPost, "/api/issues/batch-delete", map[string]any{"issue_ids": []string{owned}})
+	req = newRequest(http.MethodPost, "/api/issues/batch-delete", map[string]any{"issue_ids": []string{owned, requested}})
 	req.Header.Set("X-Workspace-ID", ws)
 	testutil.Call(t, testHandler.BatchDeleteIssues, req).Want(http.StatusOK)
 }

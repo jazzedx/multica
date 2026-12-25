@@ -7,6 +7,7 @@ import { useDevPromptStore, useSessionPromptStore } from "@multica/core/session-
 import { configureShortcutPlatform } from "@multica/core/shortcuts";
 import type { User } from "@multica/core/types";
 import { WHATS_NEW_RELEASES } from "../whats-new/releases";
+import { withoutWithdrawnHighlights } from "../whats-new/releases-fork";
 import { deckCards } from "../whats-new/whats-new-deck";
 import { ActionsPanel, DevActions } from "./actions-panel";
 
@@ -74,7 +75,7 @@ describe("ActionsPanel", () => {
     });
     expect(stores.auth.getState().user?.whats_new_seen_version).toBe(previous!.version);
     expect(row("What's new deck", "Unread")).toHaveTextContent(latest!.version);
-    expect(row("What's new deck", "Cards to deal")).toHaveTextContent(String(deckCards([latest!]).length));
+    expect(row("What's new deck", "Cards to deal")).toHaveTextContent(String(deckCards(withoutWithdrawnHighlights([latest!])).length));
     expect(status("What's new deck")).toHaveTextContent("deals at the next check");
 
     act(() => useSessionPromptStore.setState({ surveyPending: true }));

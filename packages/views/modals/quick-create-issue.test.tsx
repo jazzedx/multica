@@ -179,6 +179,8 @@ vi.mock("@tanstack/react-query", () => ({
         return { data: [] };
     }
   },
+  // The squad setup hook reads cached rosters and runtimes; nothing is cached.
+  useQueryClient: () => ({ getQueryState: () => undefined, fetchQuery: async () => [] }),
 }));
 
 const { ApiError } = vi.hoisted(() => {
@@ -201,6 +203,7 @@ vi.mock("@multica/core/api", () => ({
   api: {
     createCommentSubIssue: mockCreateCommentSubIssue,
     quickCreateIssue: mockQuickCreateIssue,
+    getSquadPersonalSetup: async () => ({ user_id: "user-1", workspace_id: "ws-test", missing: [] }),
     uploadFile: mockApiUploadFile,
   },
   ApiError,
@@ -221,6 +224,7 @@ vi.mock("@multica/core/paths", () => ({
 // real component and its click contract is what the test exercises.
 vi.mock("../navigation/context", () => ({
   useNavigation: () => ({ push: mockNavigationPush }),
+  useOptionalNavigation: () => ({ push: mockNavigationPush }),
 }));
 
 vi.mock("@multica/core/workspace/queries", () => ({
@@ -229,6 +233,9 @@ vi.mock("@multica/core/workspace/queries", () => ({
   squadListOptions: (wsId: string) => ({
     queryKey: ["workspaces", wsId, "squads"],
   }),
+  workspaceKeys: {
+    squadMembers: (wsId: string, squadId: string) => ["workspaces", wsId, "squads", squadId, "members"],
+  },
 }));
 
 vi.mock("@multica/core/projects/queries", () => ({
@@ -261,8 +268,11 @@ vi.mock("@multica/core/issues/stores/create-mode-store", () => ({
 }));
 
 vi.mock("@multica/core/auth", () => ({
-  useAuthStore: (selector?: (state: { user: { id: string } }) => unknown) =>
-    (selector ? selector({ user: { id: "user-1" } }) : { user: { id: "user-1" } }),
+  useAuthStore: Object.assign(
+    (selector?: (state: { user: { id: string } }) => unknown) =>
+      (selector ? selector({ user: { id: "user-1" } }) : { user: { id: "user-1" } }),
+    { getState: () => ({ user: { id: "user-1" } }) },
+  ),
 }));
 
 // Use the REAL version-check helpers (not stubs): the fix hinges on how the
@@ -529,6 +539,40 @@ function renderPanel(props: React.ComponentProps<typeof AgentCreatePanel>) {
 }
 
 describe("AgentCreatePanel", () => {
+  it.each([
+    "[@Alice](mention://member/alice) review",
+    "![shot](https://example.com/shot.png)\nMore details",
+    "a".repeat(201),
+    "- [ ] Follow up",
+  ])("preserves rich or long input in the manual description (%#)", async (prompt) => {
+    const user = userEvent.setup();
+    renderPanel({ onClose: vi.fn(), onSwitchMode: vi.fn(), isExpanded: false, setIsExpanded: vi.fn(), data: { prompt } });
+    await user.click(screen.getByRole("button", { name: /Switch to Manual/i }));
+    expect(mockIssueDraftStore.draft.manual).toMatchObject({ title: "", description: prompt });
+    expect(mockQuickCreateIssue).not.toHaveBeenCalled();
+  });
+
+  it("prevents switching into a second create while the first submission is pending", async () => {
+    const user = userEvent.setup();
+    let finish!: () => void;
+    mockQuickCreateIssue.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const onSwitchMode = vi.fn();
+    renderPanel({ onClose: vi.fn(), onSwitchMode, isExpanded: false, setIsExpanded: vi.fn() });
+    await user.click(screen.getByRole("button", { name: /^Create$/i }));
+    expect(screen.getByRole("button", { name: /Switch to Manual/i })).toBeDisabled();
+    expect(onSwitchMode).not.toHaveBeenCalled();
+    finish();
+    await waitFor(() => expect(mockClearDraft).toHaveBeenCalled());
+  });
+
+  it("does not turn the default filing agent into an assignment", async () => {
+    const user = userEvent.setup();
+    renderPanel({ onClose: vi.fn(), onSwitchMode: vi.fn(), isExpanded: false, setIsExpanded: vi.fn() });
+    await user.click(screen.getByRole("button", { name: /Switch to Manual/i }));
+    expect(mockIssueDraftStore.draft.manual.assigneeId).toBeUndefined();
+    expect(mockIssueDraftStore.draft.manual.title).toBe("Persisted draft prompt");
+  });
+
   it("does not replace an explicitly cleared manual assignee with the filing agent", async () => {
     const user = userEvent.setup();
     renderPanel({ onClose: vi.fn(), onSwitchMode: vi.fn(), isExpanded: false, setIsExpanded: vi.fn(), data: { manual_assignee_cleared: true } });
@@ -1147,7 +1191,7 @@ describe("AgentCreatePanel", () => {
     ).parentElement;
     const sourceContext = document.querySelector<HTMLElement>('[data-slot="source-context-preview"]');
 
-    expect(prompt).toHaveClass("flex-1", "min-h-[140px]", "overflow-y-auto");
+    expect(prompt).toHaveClass("flex-1", "min-h-35", "overflow-y-auto");
     expect(sourceContext).toHaveClass("shrink-0");
     expect(prompt?.parentElement).toBe(sourceContext?.parentElement);
     expect(prompt?.nextElementSibling).toBe(sourceContext);

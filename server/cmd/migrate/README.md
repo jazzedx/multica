@@ -1,5 +1,90 @@
 # Migration runner operations
 
+## Renamed migrations
+
+Some migrations were deployed under one number and have another now.
+`renamed_migrations_fork.go` lists them, old name to current name. The runner
+knows a migration by its file name, so it records each of these in
+`schema_migrations` under both names:
+
+- On a database an older build migrated, `migrate up` first adds the missing
+  name with the `applied_at` of the existing one, then skips the migration.
+- A renamed migration that is still pending runs once and is recorded under
+  both names.
+
+Nothing needs to be done by hand. `schema_migrations` therefore has more rows
+than there are migration files; do not delete the names without a file. An
+older build started on the same database finds its own names and does not run
+these migrations again.
+
+Run `migrate down` with the current build only. It removes both names. An older
+build removes only the name it knows, and the next `migrate up` of the current
+build restores that record from the other name: the migration counts as applied,
+its SQL does not run again, and the run reports success on a schema that lacks
+what was rolled back.
+
+## Prebuild the per-agent active task index
+
+Migration 789 builds `idx_agent_task_queue_agent_active`, a partial index on
+the in-flight task statuses. The index itself is small, but a concurrent build
+still scans the whole `agent_task_queue` heap twice and waits for every
+transaction that started before it. Migration 790 then raises the `status`
+column's statistics target to 1000 and runs `ANALYZE agent_task_queue`, which
+reads a sample of up to 300k rows.
+
+Both run during backend startup, whose Helm startup probe allows ten minutes.
+On a large production table, check for long-running transactions and run the
+steps in a low-traffic window before deploying. Run each statement by itself
+and outside a transaction:
+
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_agent_task_queue_agent_active
+    ON agent_task_queue (agent_id) INCLUDE (status)
+    WHERE status IN ('dispatched', 'running', 'waiting_local_directory');
+```
+
+```sql
+ALTER TABLE agent_task_queue ALTER COLUMN status SET STATISTICS 1000;
+```
+
+```sql
+ANALYZE agent_task_queue;
+```
+
+Confirm the index is usable and the planner sees rows in both active-status
+partial indexes. `reltuples` should be close to the current number of
+in-flight tasks; a value of `0` means the sample missed them and the planner
+cannot tell the two indexes apart:
+
+```sql
+SELECT c.relname, c.reltuples, i.indisvalid, i.indisready, i.indislive
+FROM pg_class c
+JOIN pg_index i ON i.indexrelid = c.oid
+WHERE c.oid IN (
+    to_regclass('idx_agent_task_queue_agent_active'),
+    to_regclass('idx_agent_task_queue_runtime_active')
+);
+```
+
+A per-agent lookup should then use the new index with `agent_id` in its index
+condition:
+
+```sql
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT count(*) FROM agent_task_queue
+WHERE agent_id = '<agent-id>'
+  AND status IN ('dispatched', 'running', 'waiting_local_directory');
+```
+
+Migration 789 then becomes a fast no-op, and 790 repeats the idempotent
+`ALTER` and one more `ANALYZE`. If an interrupted manual build leaves the index
+invalid, drop it with `DROP INDEX CONCURRENTLY` and retry the standalone build
+before deploying; the migration runner also registers invalid-index cleanup
+for an interrupted startup build.
+
+Application rollback is compatible with the extra index and the statistics
+target, so leave both in place.
+
 ## Prebuild the chat-session delete lookup index
 
 Migration 472 builds `idx_agent_task_queue_chat_session`, which keeps the

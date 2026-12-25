@@ -5,9 +5,15 @@ import { resolve } from "node:path";
 import {
   radiusScaleViolations,
   radiusViolations,
+  roots,
 } from "./check-ui-radius-tokens.mjs";
 
 const probe = resolve("packages/views/zz-radius-probe.tsx");
+
+test("covers the overview package beside the shared views", () => {
+  assert.ok(roots.includes("packages/views"));
+  assert.ok(roots.includes("packages/custom-overview"));
+});
 
 test("rejects bare radius utilities, including directions, variants, and templates", () => {
   const source = `

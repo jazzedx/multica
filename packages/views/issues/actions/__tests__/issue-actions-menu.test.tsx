@@ -5,10 +5,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { AgentTask, Issue, QuickAction } from "@multica/core/types";
 import { I18nProvider } from "@multica/core/i18n/react";
 import enCommon from "../../../locales/en/common.json";
+import enInbox from "../../../locales/en/inbox.json";
 import enIssues from "../../../locales/en/issues.json";
 import { useAssigneePicksStore } from "@multica/core/issues/stores/assignee-picks-store";
 
-const TEST_RESOURCES = { en: { common: enCommon, issues: enIssues } };
+const TEST_RESOURCES = { en: { common: enCommon, inbox: enInbox, issues: enIssues } };
 
 // ---------------------------------------------------------------------------
 // Mocks — same pattern as the issue-detail test suite.
@@ -79,14 +80,18 @@ vi.mock("@multica/core/pins", () => ({
   useDeletePin: () => ({ mutate: vi.fn() }),
 }));
 
-const { cancelRunMock, updateIssueMock } = vi.hoisted(() => ({
+const { cancelRunMock, updateIssueMock, pinProjectMock, unpinProjectMock } = vi.hoisted(() => ({
   cancelRunMock: vi.fn(),
   updateIssueMock: vi.fn(),
+  pinProjectMock: vi.fn(),
+  unpinProjectMock: vi.fn(),
 }));
 
 vi.mock("@multica/core/issues/mutations", () => ({
   useUpdateIssue: () => ({ mutate: updateIssueMock, mutateAsync: updateIssueMock }),
   useCancelIssueRun: () => ({ mutateAsync: cancelRunMock }),
+  usePinProjectIssue: () => ({ mutateAsync: pinProjectMock }),
+  useUnpinProjectIssue: () => ({ mutateAsync: unpinProjectMock }),
 }));
 
 vi.mock("@multica/core/paths", async () => {
@@ -251,6 +256,10 @@ beforeEach(() => {
   cancelRunMock.mockReset();
   cancelRunMock.mockResolvedValue(undefined);
   updateIssueMock.mockReset().mockResolvedValue(mockIssue);
+  pinProjectMock.mockReset();
+  pinProjectMock.mockResolvedValue({ pinned_rank: 1 });
+  unpinProjectMock.mockReset();
+  unpinProjectMock.mockResolvedValue(undefined);
 });
 
 describe("IssueActionsDropdown", () => {
@@ -430,6 +439,7 @@ describe("IssueActionsDropdown", () => {
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent?.trim())).toEqual([
       "Open in new tab",
       "Pin to sidebar",
+      "Snooze",
       "Copy link",
       "Copy link with title",
       "Copy issue ID",
@@ -868,11 +878,13 @@ describe("Sidebar variant (MUL-8425)", () => {
     expect(await screen.findByText("TES-1")).toBeInTheDocument();
     expect(screen.getByText("Example")).toBeInTheDocument();
     expect(menuLabels()).toEqual([
+      "Rename issue",
       "StatusTodo",
       "PriorityMedium",
       "AssigneeTest User",
       "Open in new tab",
       "Pin to sidebar",
+      "Snooze",
       "Mark as unread",
       "Copy link",
       "Copy link with title",
@@ -881,6 +893,23 @@ describe("Sidebar variant (MUL-8425)", () => {
     expect(screen.getByTestId("row")).toHaveAttribute("data-popup-open");
     // No workdir entry, so the menu has no reason to fetch the task list.
     expect(listTasksByIssueMock).not.toHaveBeenCalled();
+  });
+
+  it("renames the right-clicked project issue without opening its page", async () => {
+    openSidebarMenu({ ...mockIssue, project_id: "p-1", title: "Project task" } as Issue);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Rename issue" }));
+    expect(mockOpenModal).toHaveBeenCalledWith("issue-rename", {
+      issueId: "issue-1",
+      identifier: "TES-1",
+      title: "Project task",
+    });
+  });
+
+  it("does not offer rename to guests in the project sidebar", async () => {
+    viewer.role = "guest";
+    openSidebarMenu({ ...mockIssue, project_id: "p-1" } as Issue);
+    await screen.findByRole("menuitem", { name: "Copy issue ID" });
+    await waitFor(() => expect(screen.queryByText("Rename issue")).not.toBeInTheDocument());
   });
 
   it("marks an unread issue as read", async () => {
@@ -977,5 +1006,42 @@ describe("Status in a workflow project (MUL-7420)", () => {
       identifier: "TES-1",
       status: "in_progress",
     });
+  });
+});
+
+describe("Project pin in the sidebar menu", () => {
+  function openSidebarMenu(issue: Issue) {
+    render(
+      wrap(
+        <IssueContextMenuProvider variant="sidebar">
+          <IssueActionsContextMenu issue={issue}>
+            <div data-testid="row">Row</div>
+          </IssueActionsContextMenu>
+        </IssueContextMenuProvider>,
+      ),
+    );
+    fireEvent.contextMenu(screen.getByTestId("row"));
+  }
+
+  it("pins a project's task inside its project", async () => {
+    openSidebarMenu({ ...mockIssue, project_id: "p-1" } as Issue);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Pin in project" }));
+    await waitFor(() =>
+      expect(pinProjectMock).toHaveBeenCalledWith({ projectId: "p-1", issueId: "issue-1" }),
+    );
+  });
+
+  it("unpins a task that is already pinned in its project", async () => {
+    openSidebarMenu({ ...mockIssue, project_id: "p-1", pinned_rank: 1 } as Issue);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Unpin in project" }));
+    await waitFor(() =>
+      expect(unpinProjectMock).toHaveBeenCalledWith({ projectId: "p-1", issueId: "issue-1" }),
+    );
+  });
+
+  it("offers no project pin for a task outside every project", async () => {
+    openSidebarMenu(mockIssue);
+    await screen.findByRole("menu");
+    expect(screen.queryByRole("menuitem", { name: /in project/ })).not.toBeInTheDocument();
   });
 });

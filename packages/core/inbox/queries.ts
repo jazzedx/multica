@@ -16,6 +16,8 @@ export const inboxKeys = {
   lookup: (wsId: string) => [...inboxKeys.archived(wsId), "lookup"] as const,
   facets: (wsId: string) => [...inboxKeys.all(wsId), "archived-facets"] as const,
   snoozed: (wsId: string) => [...inboxKeys.all(wsId), "snoozed"] as const,
+  /** What waits on the viewer: open questions, reviews and app approvals. */
+  decisions: (wsId: string) => [...inboxKeys.all(wsId), "decisions"] as const,
   // Account-level (not workspace-scoped): a single shared cache entry that
   // holds unread counts for every workspace the user belongs to.
   unreadSummary: () => ["inbox", "unread-summary"] as const,
@@ -29,8 +31,9 @@ export function inboxListOptions(wsId: string) {
 }
 
 /**
- * The viewer's snoozed issues, soonest back first. Under `inboxKeys.all`, so
- * every inbox event refreshes it with the lists.
+ * The viewer's snoozed issues, soonest back first. Under `inboxKeys.all`, but
+ * reads and most new notifications leave it alone; see
+ * `inboxQueriesExceptSnoozed` in ws-updaters.
  */
 export function snoozedInboxOptions(wsId: string) {
   return queryOptions({

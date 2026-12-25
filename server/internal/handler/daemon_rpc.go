@@ -51,11 +51,37 @@ func (h *Handler) DaemonRPCHandler(ctx context.Context, identity daemonws.Client
 	}
 }
 
+// secureDaemonClaimKey carries the upgrade's verified transport through a synthetic
+// tasks.claim request. Only the in-process RPC dispatcher can supply it.
+type secureDaemonClaimKey struct{}
+
+// attachHTTPSClaimIdentity lets the HTTP /tasks/claim fallbacks mint relay MCP/Git
+// on TLS-terminated daemon auth when WS RPC is unavailable. Poisson-services still
+// requires PersonalVerified from the WebSocket host-key handshake.
+func (h *Handler) attachHTTPSClaimIdentity(r *http.Request, runtimeIDs []string) *http.Request {
+	if _, ok := r.Context().Value(secureDaemonClaimKey{}).(daemonws.ClientIdentity); ok {
+		return r
+	}
+	if !h.PoissonRequestHTTPS(r) {
+		return r
+	}
+	return r.WithContext(context.WithValue(r.Context(), secureDaemonClaimKey{}, daemonws.ClientIdentity{
+		SecureTransport: true,
+		DaemonID:        middleware.DaemonIDFromContext(r.Context()),
+		RuntimeIDs:      runtimeIDs,
+	}))
+}
+
 func (h *Handler) rpcClaimTasks(ctx context.Context, identity daemonws.ClientIdentity, body json.RawMessage) (int, json.RawMessage, error) {
 	if len(body) == 0 {
 		body = json.RawMessage("{}")
 	}
 	reqCtx := ctx
+	// Relay MCP/Git and other claim-time minting need a TLS-proved daemon socket.
+	// Personal host-key verification is required only for poisson-services overlay.
+	if identity.SecureTransport {
+		reqCtx = context.WithValue(reqCtx, secureDaemonClaimKey{}, identity)
+	}
 	// A daemon-token connection is workspace-scoped: pin the daemon context so
 	// the reused handler's daemon_id + workspace checks behave exactly like the
 	// HTTP path. A PAT/cloud connection (no daemon id) authorizes per-workspace
@@ -68,6 +94,18 @@ func (h *Handler) rpcClaimTasks(ctx context.Context, identity daemonws.ClientIde
 		// (Qoder) validate the real token instead of an empty header.
 		reqCtx = middleware.WithDaemonTokenHash(reqCtx, identity.DaemonTokenHash)
 		reqCtx = middleware.WithDaemonTokenOwnerID(reqCtx, identity.DaemonTokenOwnerID)
+	}
+	// A PAT connection replays its token metadata, so the reused handler sees
+	// a workspace-bound PAT's binding exactly as DaemonAuth set it on the
+	// HTTP path (MUL-10994). Without it, the claim would authorize every
+	// workspace the user belongs to.
+	if pat := identity.PersonalAccessToken; pat != nil {
+		reqCtx = middleware.WithPersonalAccessToken(reqCtx, middleware.PATAuth{
+			UserID:      identity.UserID,
+			TokenPrefix: pat.TokenPrefix,
+			Scopes:      pat.Scopes,
+			WorkspaceID: pat.WorkspaceID,
+		})
 	}
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, "/api/daemon/tasks/claim", bytes.NewReader(body))
 	if err != nil {

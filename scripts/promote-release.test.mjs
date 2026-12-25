@@ -122,7 +122,7 @@ test("promotion is serialized across tags and both upload paths use the gate", (
   const gate = workflow.jobs.promote;
   assert.equal(gate.concurrency["cancel-in-progress"], false);
   assert.doesNotMatch(gate.concurrency.group, /\$\{\{/);
-  assert.ok(gate.steps.some((s) => s.uses?.startsWith("actions/checkout@") && s.with.ref === "main"));
+  assert.ok(gate.steps.some((s) => s.uses?.startsWith("actions/checkout@") && s.with.ref === "vertex-dev"));
   assert.equal(gate["continue-on-error"], undefined);
   const release = parse(readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8"));
   assert.ok(release.jobs.promote.needs.includes("desktop"));

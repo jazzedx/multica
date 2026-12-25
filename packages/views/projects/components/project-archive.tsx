@@ -43,10 +43,10 @@ interface ArchiveRequestOptions {
 }
 
 /**
- * Archive flow shared by every surface that offers it. A project with no open
- * issues and no active autopilots archives immediately behind an undo toast;
- * otherwise a dialog first says what stays and what pauses. Render `dialog`
- * once next to the trigger.
+ * Archive flow shared by every surface that offers it. A dialog always asks
+ * first and names where the project can afterwards be found and restored;
+ * `immediate` skips it only for a caller that already asked (the delete
+ * dialog). Render `dialog` once next to the trigger.
  */
 export function useArchiveProjects(): {
   requestArchive: (rows: Project[], options?: ArchiveRequestOptions) => void;
@@ -83,12 +83,20 @@ export function useArchiveProjects(): {
         archived.length === 1
           ? t(($) => $.archive.toast_archived, { name: archived[0]!.title })
           : t(($) => $.archive.toast_archived_count, { count: archived.length });
+      const description = [
+        t(($) => $.archive.toast_archived_hint),
+        paused > 0 ? t(($) => $.archive.toast_paused, { count: paused }) : null,
+      ]
+        .filter(Boolean)
+        .join(t(($) => $.archive.toast_separator));
       toast.success(title, {
-        description: paused > 0 ? t(($) => $.archive.toast_paused, { count: paused }) : undefined,
+        description,
         action: {
           label: t(($) => $.archive.undo),
           onClick: () => {
-            for (const project of archived) restoreProject.mutate(project.id);
+            for (const project of archived) {
+              void restoreProject.mutateAsync(project.id).catch((err) => toast.error(errorMessage(err)));
+            }
           },
         },
       });
@@ -113,12 +121,8 @@ export function useArchiveProjects(): {
             (a) => a.status === "active" && !!a.project_id && ids.has(a.project_id),
           ).length;
         } catch {
-          // The count only decides whether to confirm; the server pauses
-          // whatever is active regardless.
-        }
-        if (openIssueCount(targets) === 0 && autopilotCount === 0) {
-          await archive(targets, options?.onArchived);
-          return;
+          // The count only decides which lines the confirmation lists; the
+          // server pauses whatever is active regardless.
         }
         setPending({ rows: targets, autopilotCount, onArchived: options?.onArchived });
       })();
@@ -196,6 +200,7 @@ export function useOfferArchiveOnComplete() {
     (project: Project, nextStatus: ProjectStatus) => {
       if (nextStatus !== "completed" || project.status === "completed" || project.archived_at) return;
       toast.success(t(($) => $.archive.toast_completed, { name: project.title }), {
+        description: t(($) => $.archive.toast_completed_hint),
         action: {
           label: t(($) => $.page.archive),
           onClick: () => requestArchive([{ ...project, status: nextStatus }], { immediate: true }),
@@ -212,10 +217,10 @@ export function useRestoreProjects() {
   const restoreProject = useRestoreProject();
   return useCallback(
     (project: Project) => {
-      restoreProject.mutate(project.id, {
-        onSuccess: () => toast.success(t(($) => $.archive.toast_restored, { name: project.title })),
-        onError: (err) => toast.error(errorMessage(err)),
-      });
+      void restoreProject.mutateAsync(project.id).then(
+        () => toast.success(t(($) => $.archive.toast_restored, { name: project.title })),
+        (err) => toast.error(errorMessage(err)),
+      );
     },
     [restoreProject, t],
   );

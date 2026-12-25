@@ -30,12 +30,42 @@ type RemoteApp struct {
 	Name     string
 	Endpoint string
 	Category string
+	// Resource is the OAuth resource identifier sent on authorization and
+	// token requests. It defaults to Endpoint; some servers (MasterGo)
+	// advertise a base resource path that covers a deeper MCP endpoint.
+	Resource string
+	// Scopes overrides the scopes requested during authorization. Empty uses
+	// the protected resource metadata's scopes_supported.
+	Scopes []string
 }
 
 // BuiltinRemoteApps are the remote MCP apps every deployment offers when
 // remote apps are configured.
 var BuiltinRemoteApps = []RemoteApp{
 	{Slug: "mobbin", Name: "Mobbin", Endpoint: "https://api.mobbin.com/mcp", Category: "design"},
+	// MasterGo's MCP server lives at /mcp/xf/sse but its protected resource
+	// metadata advertises https://mastergo.com/mcp as the OAuth resource.
+	// offline_access is requested so the team connection can refresh its tokens.
+	{
+		Slug: "mastergo", Name: "MasterGo", Endpoint: "https://mastergo.com/mcp/xf/sse", Category: "design",
+		Resource: "https://mastergo.com/mcp", Scopes: []string{"mcp:connect", "offline_access"},
+	},
+}
+
+// resourceEndpoint is the OAuth resource identifier for app.
+func (a RemoteApp) resourceEndpoint() string {
+	if strings.TrimSpace(a.Resource) != "" {
+		return a.Resource
+	}
+	return a.Endpoint
+}
+
+// oauthScopes returns the scopes to request at authorization.
+func (a RemoteApp) oauthScopes(discovered []string) []string {
+	if len(a.Scopes) > 0 {
+		return a.Scopes
+	}
+	return discovered
 }
 
 // RemoteProvider tags a remote MCP app in a run's connected-app metadata. Its
@@ -215,6 +245,8 @@ type remoteState struct {
 	Client   string `json:"c"`
 	Verifier string `json:"v"`
 	ReturnTo string `json:"r,omitempty"`
+	// Desktop is true when the connect flow started from the Desktop app.
+	Desktop bool `json:"d,omitempty"`
 	// Workspace is the workspace the account belongs to.
 	Workspace string `json:"w,omitempty"`
 	Exp       int64  `json:"e"`
@@ -228,13 +260,14 @@ type RemoteConnectResult struct {
 	Actor     pgtype.UUID
 	Workspace pgtype.UUID
 	ReturnTo  string
+	Desktop   bool
 }
 
 // BeginRemoteConnect returns the authorization URL that connects an account
 // for a remote app in workspaceID. owner is the workspace for a team account
 // and the actor for a personal one; the caller has already checked the actor
 // may do this.
-func (s *Service) BeginRemoteConnect(ctx context.Context, slug, scope string, workspaceID, owner, actor pgtype.UUID, returnTo string) (string, error) {
+func (s *Service) BeginRemoteConnect(ctx context.Context, slug, scope string, workspaceID, owner, actor pgtype.UUID, returnTo string, desktop bool) (string, error) {
 	app, ok := s.RemoteApp(slug)
 	if !ok {
 		return "", composiointeg.ErrToolkitNotSupported
@@ -255,14 +288,14 @@ func (s *Service) BeginRemoteConnect(ctx context.Context, slug, scope string, wo
 	}
 	state, err := s.sealState(remoteState{
 		App: app.Slug, Scope: scope, Owner: util.UUIDToString(owner), Actor: util.UUIDToString(actor),
-		Client: util.UUIDToString(client.ID), Verifier: verifier, ReturnTo: returnTo,
+		Client: util.UUIDToString(client.ID), Verifier: verifier, ReturnTo: returnTo, Desktop: desktop,
 		Workspace: util.UUIDToString(workspaceID), Exp: s.now().Add(remoteStateTTL).Unix(),
 	})
 	if err != nil {
 		return "", err
 	}
 	return remotemcp.BuildAuthorizationURL(
-		remotemcp.OAuthMetadata{ResourceEndpoint: app.Endpoint, AuthorizationEndpoint: client.AuthorizationEndpoint},
+		remotemcp.OAuthMetadata{ResourceEndpoint: app.resourceEndpoint(), AuthorizationEndpoint: client.AuthorizationEndpoint},
 		remotemcp.OAuthClientRegistration{ClientID: client.ClientID},
 		s.remote.redirectURI, state, verifier, client.Scope,
 	)
@@ -294,7 +327,7 @@ func (s *Service) CompleteRemoteConnect(ctx context.Context, rawState, code, oau
 			return RemoteConnectResult{}, ErrRemoteState
 		}
 	}
-	result := RemoteConnectResult{Slug: app.Slug, Scope: st.Scope, Owner: owner, Actor: actor, Workspace: workspace, ReturnTo: st.ReturnTo}
+	result := RemoteConnectResult{Slug: app.Slug, Scope: st.Scope, Owner: owner, Actor: actor, Workspace: workspace, ReturnTo: st.ReturnTo, Desktop: st.Desktop}
 	if oauthError != "" || code == "" {
 		return result, fmt.Errorf("connectedapps: authorization not granted")
 	}
@@ -306,7 +339,7 @@ func (s *Service) CompleteRemoteConnect(ctx context.Context, rawState, code, oau
 	if err != nil {
 		return result, err
 	}
-	tokens, err := s.remote.upstream.Exchange(ctx, client.TokenEndpoint, app.Endpoint, code, s.remote.redirectURI, st.Verifier, registration)
+	tokens, err := s.remote.upstream.Exchange(ctx, client.TokenEndpoint, app.resourceEndpoint(), code, s.remote.redirectURI, st.Verifier, registration)
 	if err != nil {
 		var oauthErr *remotemcp.OAuthError
 		if errors.As(err, &oauthErr) && oauthErr.Code == "invalid_client" {
@@ -391,7 +424,7 @@ func (s *Service) remoteOAuthClient(ctx context.Context, app RemoteApp) (db.Remo
 	row, err = s.q.InsertRemoteAppOAuthClient(ctx, db.InsertRemoteAppOAuthClientParams{
 		AppSlug: app.Slug, RedirectUri: s.remote.redirectURI,
 		AuthorizationEndpoint: metadata.AuthorizationEndpoint, TokenEndpoint: metadata.TokenEndpoint,
-		Scope: strings.Join(metadata.Scopes, " "), ClientID: registration.ClientID, ClientSecret: secret,
+		Scope: strings.Join(app.oauthScopes(metadata.Scopes), " "), ClientID: registration.ClientID, ClientSecret: secret,
 		TokenEndpointAuthMethod: registration.TokenEndpointAuthMethod,
 	})
 	if isNoRows(err) {
@@ -478,7 +511,7 @@ func (s *Service) refreshRemote(ctx context.Context, id pgtype.UUID, stale strin
 	// must be saved even if the caller has gone away.
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), remoteRefreshTimeout)
 	defer cancel()
-	tokens, err := s.remote.upstream.Refresh(saveCtx, client.TokenEndpoint, app.Endpoint, refresh, registration)
+	tokens, err := s.remote.upstream.Refresh(saveCtx, client.TokenEndpoint, app.resourceEndpoint(), refresh, registration)
 	if err != nil {
 		var oauthErr *remotemcp.OAuthError
 		if errors.As(err, &oauthErr) && oauthErr.Rejected() {

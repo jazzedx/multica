@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Globe, Info, Lock } from "@multica/ui/icons";
 import { toast } from "sonner";
 import { useWorkspaceId } from "@multica/core/hooks";
@@ -14,6 +14,7 @@ import { Textarea } from "@multica/ui/components/ui/textarea";
 import { Label as FieldLabel } from "@multica/ui/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@multica/ui/components/ui/dialog";
 import { cn } from "@multica/ui/lib/utils";
+import { useSharedSaveError } from "../../agents/shared/save-error";
 import { AgentPicker } from "../../autopilots/components/pickers/agent-picker";
 import { useT } from "../../i18n";
 
@@ -59,13 +60,34 @@ export function QuickActionDialog({
 }) {
   const { t } = useT("settings");
   const { role } = useCurrentMember(useWorkspaceId());
+  const sharedSaveError = useSharedSaveError();
   const canPublish = role === "owner" || role === "admin";
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  // Each opening of the editor is a session; a save only closes or unlocks
+  // the session that submitted it, so a slow earlier save cannot close a
+  // newer draft.
+  const sessionCounter = useRef(0);
+  const dialogSession = useRef(0);
+  // An edit whose save is still in flight. Reopening that same action joins
+  // the pending session instead of starting a fresh one: the reopened form
+  // holds the pre-save snapshot, so saving it again would write those old
+  // values back over the earlier save.
+  const pendingEdit = useRef<{ actionId: string; session: number } | null>(null);
+  const startSession = () => { dialogSession.current = ++sessionCounter.current; };
 
   useEffect(() => {
     if (!open) return;
+    const pending = pendingEdit.current;
+    if (action && pending?.actionId === action.id) {
+      dialogSession.current = pending.session;
+      setSaving(true);
+    } else {
+      startSession();
+      setSaving(false);
+    }
     setForm(action ? toFormState(action) : EMPTY_FORM);
+    return startSession;
   }, [open, action]);
 
   // Mirror the server's rejection inline so the author sees it while typing
@@ -80,14 +102,17 @@ export function QuickActionDialog({
 
   const handleSubmit = async () => {
     if (!canSave) return;
+    const session = dialogSession.current;
+    if (action) pendingEdit.current = { actionId: action.id, session };
     setSaving(true);
     try {
       await onSubmit(form);
-      onOpenChange(false);
+      if (session === dialogSession.current) onOpenChange(false);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error));
+      toast.error(sharedSaveError(error) ?? (error instanceof Error ? error.message : String(error)));
     } finally {
-      setSaving(false);
+      if (pendingEdit.current?.session === session) pendingEdit.current = null;
+      if (session === dialogSession.current) setSaving(false);
     }
   };
 
@@ -162,6 +187,7 @@ export function QuickActionDialog({
               {t(($) => $.quick_actions.field_target)}
             </FieldLabel>
             <AgentPicker
+              use="quick_action"
               assignee={form.assigneeId ? { type: form.assigneeType, id: form.assigneeId } : null}
               onChange={(next) =>
                 setForm((f) => ({ ...f, assigneeType: next.type, assigneeId: next.id }))

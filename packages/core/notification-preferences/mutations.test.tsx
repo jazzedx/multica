@@ -13,7 +13,7 @@ import type {
   NotificationPreferences,
 } from "../types";
 import { issueKeys } from "../issues/queries";
-import { useUpdateNotificationPreferences } from "./mutations";
+import { useResolveAutoArchivePrompt, useUpdateNotificationPreferences } from "./mutations";
 import { notificationPreferenceKeys } from "./queries";
 
 vi.mock("../hooks", () => ({
@@ -46,7 +46,7 @@ function createWrapper(queryClient: QueryClient) {
   };
 }
 
-describe("useUpdateNotificationPreferences", () => {
+describe("notification preference mutations", () => {
   let queryClient: QueryClient;
   let updateNotificationPreferences: ReturnType<
     typeof vi.fn<
@@ -72,6 +72,22 @@ describe("useUpdateNotificationPreferences", () => {
   afterEach(() => {
     queryClient.clear();
     vi.restoreAllMocks();
+  });
+
+  it("keeps a prompt reply's blocked alerts in the workspace that answered it", async () => {
+    const reply = { workspace_id: "workspace-2", preferences: { blocked_lark: "all" } };
+    setApiInstance({ resolveAutoArchivePrompt: async () => reply } as unknown as ApiClient);
+    const { result } = renderHook(
+      () => useResolveAutoArchivePrompt(),
+      { wrapper: createWrapper(queryClient) },
+    );
+
+    await act(async () => {
+      await result.current.mutateAsync({ auto_archive_completed: "all" });
+    });
+
+    expect(queryClient.getQueryData(notificationPreferenceKeys.all(WORKSPACE_ID))).toBeUndefined();
+    expect(queryClient.getQueryData(notificationPreferenceKeys.all("workspace-2"))).toEqual(reply);
   });
 
   it("preserves an existing status mute when another group changes", async () => {

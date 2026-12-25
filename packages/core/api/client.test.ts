@@ -5,11 +5,214 @@ import { configStore } from "../config";
 import type { StorageAdapter, User } from "../types";
 import { ApiClient, ApiError, CHAT_DRAFT_RESTORE_CAPABILITY, WORKSPACE_GUESTS_CAPABILITY, clientErrorMessage } from "./client";
 import { setApiRequestObserver } from "./request-observer";
-import { EMPTY_PLUGIN_PACKAGE_LIST, EMPTY_PLUGIN_PREVIEW, EMPTY_PLUGIN_SURFACE_LAUNCH } from "./schemas";
+import { EMPTY_COMMENT, EMPTY_PLUGIN_PACKAGE_LIST, EMPTY_PLUGIN_PREVIEW, EMPTY_PLUGIN_SURFACE_LAUNCH } from "./schemas";
 
 afterEach(() => {
   configStore.getState().setAgentConversationStartersSupported(false);
   vi.unstubAllGlobals();
+});
+
+it("only opts out of MCP client options when requested", async () => {
+  const fetchMock = vi.fn(async (_url: string) =>
+    Response.json({ logs: [], clients: [], has_more: false }),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  const client = new ApiClient("https://api.example.test");
+  await client.listMcpCallLogs({ before: "cursor" });
+  await client.listMcpCallLogs({ before: "cursor", include_clients: false });
+  const params = fetchMock.mock.calls.map(([url]) => new URL(url).searchParams);
+  expect(params[0]!.has("include_clients")).toBe(false);
+  expect(params[1]!.get("include_clients")).toBe("false");
+  expect(params[1]!.get("before")).toBe("cursor");
+});
+
+describe("ApiClient agent avatar suggestion", () => {
+  it("uses the server path and lets old or malformed servers default on create", async () => {
+    const url = "/api/agent-avatars/v1/25.png";
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(Response.json({ avatar_url: url }))
+      .mockResolvedValueOnce(Response.json({ avatar_url: 123 }))
+      .mockResolvedValueOnce(Response.json({ avatar_url: "/api/agent-avatars/invalid" }))
+      .mockResolvedValueOnce(new Response("", { status: 404 })));
+    const client = new ApiClient("https://api.example.test");
+    expect(await client.suggestAgentAvatar()).toBe(url);
+    expect(await client.suggestAgentAvatar()).toBeNull();
+    expect(await client.suggestAgentAvatar()).toBeNull();
+    expect(await client.suggestAgentAvatar()).toBeNull();
+  });
+});
+
+it("sends server credentials to the endpoint and redacts the recording", async () => {
+  const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));
+  vi.stubGlobal("fetch", fetchMock);
+  const observer = { onStart: vi.fn(), onEnd: vi.fn() };
+  setApiRequestObserver(observer);
+  try {
+    const body = JSON.stringify({ secret: "test credential" });
+    const path = "/api/workspaces/workspace/servers/test";
+    await new ApiClient("https://api.example.test").request(path, { method: "POST", body, sensitiveBody: true });
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({body});
+    expect(fetchMock.mock.calls[0]?.[1]).not.toHaveProperty("sensitiveBody");
+    expect(observer.onStart).toHaveBeenCalledWith(expect.objectContaining({path, body: null}));
+  } finally {
+    setApiRequestObserver(null);
+  }
+});
+
+describe("workspace relay contract", () => {
+  const client = new ApiClient("https://api.example.test");
+
+  it("isolates unsupported relay routes and tolerates unknown health reports", async () => {
+    const route = { kind: "mcp", resource_id: "a", name: "Search", relay_id: "one", revision: "v1" };
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(Response.json({ resources: [
+        { ...route, last_switch: { at: "invalid" }, health: [{ relay_id: "one", status: "future", latency_ms: -1 }] },
+        { ...route, kind: "future" }, { ...route, revision: null }, { ...route, fallback_ids: [42] },
+      ] }))
+      .mockResolvedValueOnce(Response.json({ resources: {} })));
+    expect((await client.getWorkspaceRelayRouting("ws-1")).resources).toEqual([{
+      kind: "mcp", name: "Search", relayId: "one", resourceId: "a", revision: "v1", fallbackIds: [],
+      health: [{ relayId: "one", status: "unknown", inFlight: 0, latencyMs: 0 }],
+    }]);
+    await expect(client.getWorkspaceRelayRouting("ws-1")).rejects.toThrow("Invalid relay routing response");
+  });
+
+  it("parses recent relay use independently of switch history and ignores malformed fields", async () => {
+    const route = { kind: "server", resource_id: "a", name: "Search", relay_id: "two", revision: "v1" };
+    const at = "2026-03-09T08:30:00Z";
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(Response.json({ resources: [
+        { ...route, last_used: { relay_id: "one", at }, bound_relay_id: "one", health: [{ relay_id: "one", status: "paused" }] },
+        { ...route, last_used: { relay_id: "one", at: "bad" }, bound_relay_id: 7 },
+      ] }))
+      .mockResolvedValueOnce(Response.json({ relays: [
+        { id: "one", name: "Original", status: "online", paused: true },
+        { id: "two", name: "Secondary", status: "online", paused: "no" },
+      ] })));
+    const [first, second] = (await client.getWorkspaceRelayRouting("ws")).resources;
+    expect(first).toMatchObject({ lastUsed: { relayId: "one", at }, boundRelayId: "one", health: [{ status: "paused" }] });
+    expect(second?.lastUsed).toBeUndefined();
+    expect(second?.boundRelayId).toBeUndefined();
+    expect((await client.listWorkspaceRelays("ws")).relays.map((r) => r.paused)).toEqual([true, undefined]);
+  });
+
+  it("sends only the reviewed backup when promoting and validates relay pause responses", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ ok: true }))
+      .mockResolvedValueOnce(Response.json({ ok: true }))
+      .mockResolvedValueOnce(Response.json({ ok: 1 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await client.updateWorkspaceRelayRouting("ws", {
+      kind: "server", resourceId: "a", relayId: "primary", fallbackIds: ["backup"], revision: "v1", promoteId: "backup",
+    }, "unused");
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body)).toEqual({
+      kind: "server", revision: "v1", resource_id: "a", relay_id: "primary", fallback_ids: ["backup"], promote_id: "backup",
+    });
+    await client.setWorkspaceRelayPaused("ws/1", "r/1", true);
+    expect(fetchMock).toHaveBeenCalledWith("https://api.example.test/api/workspaces/ws%2F1/relays/r%2F1/pause", expect.objectContaining({
+      method: "PUT", body: JSON.stringify({ paused: true }),
+    }));
+    await expect(client.setWorkspaceRelayPaused("ws", "one", false)).rejects.toThrow("Invalid relay pause confirmation");
+  });
+
+  it("saves only approved relay IDs with the reviewed revision and checks the confirmation", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ ok: true }))
+      .mockResolvedValueOnce(Response.json({ ok: "yes" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const update = { kind: "vcs" as const, resourceId: "a", relayId: "primary", fallbackIds: ["backup"], revision: "v1" };
+    await client.updateWorkspaceRelayRouting("ws/1", update);
+    expect(fetchMock).toHaveBeenCalledWith("https://api.example.test/api/workspaces/ws%2F1/relay-routing", expect.objectContaining({
+      method: "PUT",
+      body: JSON.stringify({ kind: "vcs", revision: "v1", resource_id: "a", relay_id: "primary", fallback_ids: ["backup"] }),
+    }));
+    await expect(client.updateWorkspaceRelayRouting("ws-1", update)).rejects.toThrow("Invalid relay routing confirmation");
+  });
+
+  it("keeps the re-entered server credential out of the request recording", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ ok: true }));
+    vi.stubGlobal("fetch", fetchMock);
+    const observer = { onStart: vi.fn(), onEnd: vi.fn() };
+    setApiRequestObserver(observer);
+    try {
+      await client.updateWorkspaceRelayRouting("ws-1", {
+        kind: "server", resourceId: "a", relayId: "primary", fallbackIds: ["backup"], revision: "v1",
+      }, "test credential");
+      expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body)).toMatchObject({ server_credential: "test credential" });
+      expect(observer.onStart).toHaveBeenCalledWith(expect.objectContaining({ body: null }));
+    } finally {
+      setApiRequestObserver(null);
+    }
+  });
+
+  it("preserves a relay with an unfamiliar status and defaults missing permissions to read-only", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ relays: [
+      { id: "relay-1", name: "Lab", status: "upgrading", enrollment_token: "private" },
+    ] })));
+    expect(await client.listWorkspaceRelays("ws-1")).toEqual({
+      can_manage: false,
+      relays: [{ id: "relay-1", name: "Lab", status: "unknown", platform: null, last_seen_at: null }],
+    });
+  });
+
+  it("keeps upgrade reports isolated from malformed records and older servers", async () => {
+    const report = { status: "outdated", running_version: "1.0.0", goos: "windows", goarch: "amd64", target_release: "1.1.0" };
+    const row = { id: "station", name: "Station", status: "online" };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ relays: [
+      { ...row, upgrade: report }, { ...row }, { ...row, upgrade: null },
+      { ...row, upgrade: { status: "future", running_version: 123, target_release: "1.1.0" } },
+    ] })));
+    const result = await client.listWorkspaceRelays("ws-1");
+    expect(result.relays.map((relay) => relay.upgrade)).toEqual([
+      report, undefined, undefined, { status: "unknown", target_release: "1.1.0" },
+    ]);
+  });
+
+  it("lists the relay choices a member may select without management details", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ relays: [
+      { id: "one", name: "Lab", status: "online", paused: false, upgrade: { status: "outdated" } },
+      { id: "two", name: "Old", status: "gone", paused: "no" },
+    ] }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await client.listWorkspaceRelayChoices("ws/1")).toEqual({ relays: [
+      { id: "one", name: "Lab", status: "online", paused: false },
+      { id: "two", name: "Old", status: "unknown", paused: false },
+    ] });
+    expect(fetchMock).toHaveBeenCalledWith("https://api.example.test/api/workspaces/ws%2F1/relay-choices", expect.anything());
+  });
+
+  it("deletes only the revoked record through its dedicated endpoint", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await client.deleteWorkspaceRelay("ws-1", "record/2");
+    expect(fetchMock).toHaveBeenCalledWith("https://api.example.test/api/workspaces/ws-1/relays/record%2F2/record", expect.objectContaining({ method: "DELETE" }));
+  });
+
+  it("lists GitLab projects for a connection and encodes the search term", async () => {
+    const project = { id: 19, path_with_namespace: "engineering/tools" };
+    const fetchMock = vi.fn().mockResolvedValue(Response.json([{ ...project, extra: "ignored" }]));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await client.listGitLabProjects("ws-1", "conn/2", "C++ & Go")).toEqual([project]);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "https://api.example.test/api/workspaces/ws-1/vcs/connections/conn%2F2/projects?query=C%2B%2B+%26+Go",
+    );
+  });
+
+  it("distinguishes empty GitLab access from an invalid project list", async () => {
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(Response.json([{ id: 8, path_with_namespace: 42 }])));
+    expect(await client.listGitLabProjects("ws-1", "conn")).toEqual([]);
+    await expect(client.listGitLabProjects("ws-1", "conn")).rejects.toThrow("Invalid GitLab repository list");
+  });
+
+  it("rejects incomplete registration results without showing a made-up code", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ enrollment_token: "private" }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(client.registerWorkspaceRelay("ws-1", "Lab")).rejects.toThrow();
+    expect(fetchMock.mock.calls[0]?.[0]).toContain("/api/workspaces/ws-1/relays");
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body)).toEqual({ name: "Lab" });
+  });
 });
 
 describe("ApiClient status reorder", () => {
@@ -24,6 +227,59 @@ describe("ApiClient status reorder", () => {
       category: "started", ids: ["review", "qa", "progress"], include_system: true,
     });
     expect(result.statuses).toEqual([]);
+  });
+});
+
+describe("ApiClient agent question dismissal", () => {
+  const dismissed = {
+    id: "q-1",
+    issue_id: "issue-1",
+    author_type: "agent",
+    author_id: "agent-1",
+    content: "markdown copy",
+    type: "comment",
+    parent_id: null,
+    created_at: "2026-12-16T08:00:00Z",
+    updated_at: "2026-12-16T08:01:00Z",
+    question: { questions: [{ id: "scope", title: "Which?", options: [{ id: "a", label: "A" }, { id: "b", label: "B" }] }] },
+    question_answered_at: "2026-12-16T08:01:00Z",
+    question_dismissed: true,
+  };
+  const json = (body: unknown) => new Response(JSON.stringify(body), {
+    status: 200, headers: { "Content-Type": "application/json" },
+  });
+
+  it("posts to the dismiss endpoint and reads the closed question", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(json(dismissed));
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await new ApiClient("https://api.example.test").dismissCommentQuestion("q-1");
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://api.example.test/api/comments/q-1/question-dismiss");
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe("POST");
+    expect(result).toMatchObject({ id: "q-1", question_answered_at: "2026-12-16T08:01:00Z", question_dismissed: true });
+  });
+
+  it("drops only a wrong-typed question field", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json({
+      ...dismissed,
+      question_dismissed: "yes",
+      question_answer_comment_id: 42,
+    })));
+    const result = await new ApiClient("https://api.example.test").dismissCommentQuestion("q-1");
+    expect(result.id).toBe("q-1");
+    expect(result.question_answered_at).toBe("2026-12-16T08:01:00Z");
+    expect(result.question_dismissed).toBeUndefined();
+    expect(result.question_answer_comment_id).toBeUndefined();
+  });
+
+  it("falls back to an empty comment when the whole response is unreadable", async () => {
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(json({ ...dismissed, id: 7 }))
+      .mockResolvedValueOnce(json(null))
+      .mockResolvedValueOnce(json(["not", "a", "comment"])));
+    const client = new ApiClient("https://api.example.test");
+    for (let i = 0; i < 3; i++) {
+      expect(await client.dismissCommentQuestion("q-1")).toEqual(EMPTY_COMMENT);
+    }
   });
 });
 
@@ -240,7 +496,7 @@ describe("ApiClient pull-request response schema", () => {
 
     await expect(
       new ApiClient("https://api.example.test").listIssuePullRequests("issue-1"),
-    ).resolves.toEqual({ pull_requests: [], auto_complete: null });
+    ).resolves.toEqual({ pull_requests: [], auto_complete: null, auto_link: null });
   });
 
   function stubPullRequests(body: unknown) {
@@ -275,6 +531,34 @@ describe("ApiClient pull-request response schema", () => {
     stubPullRequests({ pull_requests: [validPR] });
     const result = await new ApiClient("https://api.example.test").listIssuePullRequests("issue-1");
     expect(result.auto_complete).toBeNull();
+    expect(result.pull_requests).toHaveLength(1);
+  });
+
+  it("parses the auto-link status", async () => {
+    stubPullRequests({
+      pull_requests: [],
+      auto_complete: { state: "none", pull_request_ids: [], issue_disabled: false, workspace_enabled: true },
+      auto_link: { active: false, reason: "no_integration" },
+    });
+    const result = await new ApiClient("https://api.example.test").listIssuePullRequests("issue-1");
+    expect(result.auto_link).toEqual({ active: false, reason: "no_integration" });
+  });
+
+  it("treats a missing auto-link block (older backend) as null", async () => {
+    stubPullRequests({ pull_requests: [validPR] });
+    const result = await new ApiClient("https://api.example.test").listIssuePullRequests("issue-1");
+    expect(result.auto_link).toBeNull();
+  });
+
+  it("keeps the PR list and auto-complete when only the auto-link block is malformed", async () => {
+    stubPullRequests({
+      pull_requests: [validPR],
+      auto_complete: { state: "none", pull_request_ids: [], issue_disabled: false, workspace_enabled: true },
+      auto_link: { active: "maybe" },
+    });
+    const result = await new ApiClient("https://api.example.test").listIssuePullRequests("issue-1");
+    expect(result.auto_link).toBeNull();
+    expect(result.auto_complete?.state).toBe("none");
     expect(result.pull_requests).toHaveLength(1);
   });
 
@@ -899,6 +1183,63 @@ describe("ApiClient label response schemas", () => {
   });
 });
 
+describe("ApiClient chat excerpts", () => {
+  it("sends only the selection in the current workspace and rejects unexpected roles", async () => {
+    const messages = [{ role: "assistant", content: "Selected reply" }];
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ messages, fingerprint: "digest" })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        messages: [{ role: "tool", content: "internal" }], created_at: "today", expires_at: "tomorrow",
+      })));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new ApiClient("https://api.example.test");
+    await expect(client.previewChatShare("ws", "s", ["a"])).resolves.toEqual({ messages, fingerprint: "digest" });
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(JSON.stringify({ message_ids: ["a"] }));
+    await expect(client.readChatShare("ws", "id")).rejects.toThrow("Invalid chat share response");
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await client.revokeChatShare("ws", "s", "id");
+    expect(fetchMock.mock.calls[2]?.[1]?.method).toBe("DELETE");
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(new Headers(init?.headers).get("X-Workspace-ID")).toBe("ws");
+    }
+  });
+});
+
+describe("ApiClient agent editors", () => {
+  it("scopes the roster to the workspace and distinguishes malformed data from no grants", async () => {
+    const editors = [{ agent_id: "a", user_id: "member" }];
+    const fetchRoster = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ editors })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ editors: [] })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ editors: [{ agent_id: "a" }] })));
+    vi.stubGlobal("fetch", fetchRoster);
+    const client = new ApiClient("https://api.example.test");
+    await expect(client.listOwnedAgentEditors("w")).resolves.toEqual(editors);
+    await expect(client.listOwnedAgentEditors("w")).resolves.toEqual([]);
+    await expect(client.listOwnedAgentEditors("w")).rejects.toThrow("Invalid agent editor roster");
+    for (const [url, init] of fetchRoster.mock.calls) {
+      expect(url).toBe("https://api.example.test/api/agents/editor-roster");
+      expect(new Headers(init?.headers).get("X-Workspace-ID")).toBe("w");
+    }
+  });
+
+  it("fails closed for malformed permissions and accepts a member-only response", async () => {
+    const fetchEditors = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ can_edit: "true" })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ can_edit: true })));
+    vi.stubGlobal("fetch", fetchEditors);
+    const client = new ApiClient("https://api.example.test");
+    await expect(client.getAgentEditors("a", "w")).resolves.toEqual({ can_edit: false, editor_ids: [], history: [] });
+    await expect(client.getAgentEditors("a", "w")).resolves.toEqual({ can_edit: true, editor_ids: [], history: [] });
+    expect(fetchEditors).toHaveBeenCalledTimes(2);
+    for (const [, init] of fetchEditors.mock.calls) {
+      const headers = new Headers(init?.headers);
+      expect(headers.get("X-Workspace-ID")).toBe("w");
+      expect(headers.get("X-Workspace-Slug")).toBe("");
+    }
+  });
+});
+
 describe("ApiClient agent builder runtime switch", () => {
   it("PATCHes the session runtime endpoint and returns the runtime the server bound", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
@@ -958,6 +1299,30 @@ describe("ApiClient agent builder runtime switch", () => {
 });
 
 describe("ApiClient notification preferences", () => {
+  it("keeps blocked alert channels opt-in across older and malformed preference responses", async () => {
+    const fetchMock = vi.fn();
+    for (const preferences of [
+      { status_changes: "all" },
+      { status_changes: "all", blocked_email: true, blocked_lark: "unknown" },
+      { status_changes: "all", blocked_email: "all", blocked_lark: "muted" },
+    ]) {
+      fetchMock.mockResolvedValueOnce(Response.json({ workspace_id: "ws-a", preferences }));
+    }
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new ApiClient("https://api.example.test");
+    expect((await client.getNotificationPreferences()).preferences).toEqual({ status_changes: "all" });
+    expect((await client.getNotificationPreferences()).preferences).toEqual({
+      status_changes: "all", blocked_email: "muted", blocked_lark: "muted",
+    });
+    expect((await client.updateNotificationPreferences({ blocked_email: "all" }, "acme")).preferences)
+      .toEqual({ status_changes: "all", blocked_email: "all", blocked_lark: "muted" });
+    expect(fetchMock.mock.calls[2]?.[1]).toMatchObject({
+      method: "PATCH",
+      headers: { "X-Workspace-Slug": "acme" },
+      body: JSON.stringify({ preferences: { blocked_email: "all" } }),
+    });
+  });
+
   it("sends atomic preference updates with PATCH", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(
@@ -1301,8 +1666,31 @@ describe("ApiClient", () => {
     expect(nextCursor).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      "https://api.example.test/api/agents/agent-1/tasks?limit=200",
+      "https://api.example.test/api/agents/agent-1/tasks?limit=50",
     );
+  });
+
+  it("asks for each run's usage when the caller will show it", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify([
+          {
+            id: "task-1",
+            status: "completed",
+            usage: [{ provider: "anthropic", model: "claude-opus-5", input_tokens: 1200, output_tokens: 300 }],
+          },
+        ]),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const client = new ApiClient("https://api.example.test");
+    const { tasks } = await client.listAgentTasksPage("agent-1", { includeUsage: true });
+
+    const request = new URL(fetchMock.mock.calls[0]![0]);
+    expect(request.searchParams.get("include_usage")).toBe("true");
+    expect(tasks[0]?.usage?.[0]?.input_tokens).toBe(1200);
   });
 
   it("reads a lossless task cursor and passes it to the next bounded request", async () => {
@@ -1571,6 +1959,24 @@ describe("ApiClient", () => {
       )
       .mockResolvedValueOnce(
         new Response(JSON.stringify({
+          id: "comment-2",
+          issue_id: "issue-1",
+          author_type: "member",
+          author_id: "user-1",
+          content: "hello again",
+          type: "comment",
+          parent_id: null,
+          reactions: [],
+          attachments: [],
+          created_at: "2026-06-05T00:00:30Z",
+          updated_at: "2026-06-05T00:00:30Z",
+        }), {
+          status: 201,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({
           id: "comment-1",
           issue_id: "issue-1",
           author_type: "member",
@@ -1599,12 +2005,23 @@ describe("ApiClient", () => {
       ["attachment-1"],
       ["agent-1"],
     );
+    await client.createComment(
+      "issue-1",
+      "hello again",
+      "comment",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "comment-idem-1",
+    );
     await client.updateComment("comment-1", "updated", ["attachment-1"], ["agent-1"]);
 
     expect(fetchMock.mock.calls.map(([url, init]) => ({
       url,
       method: init?.method,
       body: init?.body,
+      idempotencyKey: (init?.headers as Record<string, string> | undefined)?.["Idempotency-Key"],
     }))).toMatchObject([
       {
         url: "https://api.example.test/api/issues/issue-1/comments/trigger-preview",
@@ -1621,6 +2038,15 @@ describe("ApiClient", () => {
           attachment_ids: ["attachment-1"],
           suppress_agent_ids: ["agent-1"],
         }),
+      },
+      {
+        url: "https://api.example.test/api/issues/issue-1/comments",
+        method: "POST",
+        body: JSON.stringify({
+          content: "hello again",
+          type: "comment",
+        }),
+        idempotencyKey: "comment-idem-1",
       },
       {
         url: "https://api.example.test/api/comments/comment-1",
@@ -2091,6 +2517,26 @@ describe("ApiClient", () => {
       );
     });
 
+    it("forwards X-Workspace-ID when cancelling a task from another workspace", async () => {
+      const fetchMock = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify(taskResponse), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+
+      const client = new ApiClient("https://api.example.test");
+      await client.cancelTaskById("task-cross-ws", {
+        workspace: { workspaceId: "ws-other" },
+      });
+
+      const init = fetchMock.mock.calls[0]?.[1] as { headers: Record<string, string> };
+      expect(init.headers["X-Workspace-ID"]).toBe("ws-other");
+      expect(init.headers["X-Workspace-Slug"]).toBe("");
+      expect(init.headers["X-Client-Capabilities"]).toBe(CHAT_DRAFT_RESTORE_CAPABILITY);
+    });
+
     it("treats a null cancelled chat message as absent", async () => {
       vi.stubGlobal(
         "fetch",
@@ -2287,6 +2733,21 @@ describe("ApiClient", () => {
       expect(JSON.parse(fetchMock.mock.calls[1]![1]?.body as string)).toEqual({ content: "again", steer: true });
     });
 
+    it("sendChatMessage serialises the viewing timezone when provided", async () => {
+      const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+        message_id: "m1", task_id: "t1", created_at: "2026-08-01T00:00:00Z",
+      }), { status: 201 }));
+      vi.stubGlobal("fetch", fetchMock);
+      await new ApiClient("https://api.example.test").sendChatMessage("session-1", "hello", undefined, {
+        timezone: "Asia/Shanghai",
+      });
+      expect(JSON.parse(fetchMock.mock.calls[0]![1]?.body as string)).toEqual({
+        content: "hello",
+        steer: true,
+        timezone: "Asia/Shanghai",
+      });
+    });
+
     it("sendChatMessage explicitly opts out of steering for Queue message", async () => {
       const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
         message_id: "m1", task_id: "t1", created_at: "2026-08-01T00:00:00Z",
@@ -2356,6 +2817,29 @@ describe("ApiClient explicit workspace targeting", () => {
     return (init.headers as Record<string, string>)["X-Workspace-Slug"];
   }
 
+  it.each(["agent", "squad"] as const)("targets the settings workspace for %s updates when the ambient workspace differs", async (entity) => {
+    const client = new ApiClient("https://api.example.test");
+    const scope = { workspaceId: "original-id" };
+    setCurrentWorkspace("other-workspace", "other-id");
+    try {
+      const fetchMock = stubOk({ id: "item-1" });
+      if (entity === "agent") {
+        await client.updateAgent("item-1", { permission_mode: "public_to", invocation_targets: [{ target_type: "workspace" }] }, scope);
+      } else {
+        await client.updateSquad("item-1", { handoff_mode: "direct" }, scope);
+      }
+      expect(fetchMock).toHaveBeenCalledWith(
+        `https://api.example.test/api/${entity}s/item-1`,
+        expect.objectContaining({
+          method: "PUT",
+          headers: expect.objectContaining({ "X-Workspace-ID": "original-id", "X-Workspace-Slug": "" }),
+        }),
+      );
+    } finally {
+      setCurrentWorkspace(null, null);
+    }
+  });
+
   it("sends the given slug on Mika creation", async () => {
     const fetchMock = stubOk({ id: "agent-1" });
     await new ApiClient("https://api.example.test").createMikaAgent(
@@ -2372,6 +2856,80 @@ describe("ApiClient explicit workspace targeting", () => {
       "proxima-centauri",
     );
     expect(slugHeaderOf(fetchMock)).toBe("proxima-centauri");
+  });
+
+  // A chat send that started in one workspace must land there even if the
+  // user switches workspaces while the request is in flight.
+  it("binds chat session creation and sends to the given workspace id", async () => {
+    const createMock = stubOk({ id: "session-1" });
+    await new ApiClient("https://api.example.test").createChatSession(
+      { agent_id: "agent-1" },
+      { workspaceId: "ws-source" },
+    );
+    const createHeaders = createMock.mock.calls[0]?.[1]?.headers as Record<string, string>;
+    expect(createHeaders["X-Workspace-ID"]).toBe("ws-source");
+    expect(createHeaders["X-Workspace-Slug"]).toBe("");
+
+    const sendMock = stubOk({ message_id: "m1", task_id: "t1", created_at: "2026-08-01T00:00:00Z" });
+    await new ApiClient("https://api.example.test").sendChatMessage("session-1", "hello", undefined, {
+      queue: true,
+      workspace: { workspaceId: "ws-source" },
+    });
+    const [, sendInit] = sendMock.mock.calls[0]!;
+    const sendHeaders = sendInit?.headers as Record<string, string>;
+    expect(sendHeaders["X-Workspace-ID"]).toBe("ws-source");
+    expect(sendHeaders["X-Workspace-Slug"]).toBe("");
+    expect(JSON.parse(sendInit?.body as string)).toEqual({ content: "hello", steer: false });
+  });
+
+  // Detail caches are keyed by workspace; a read (or its retry) that goes out
+  // after a workspace switch must still ask the workspace that owns the key.
+  it("binds issue and project detail reads to the given workspace id", async () => {
+    setCurrentWorkspace("workspace-b", "ws-b");
+    try {
+      const issueMock = stubOk({
+        id: "issue-1", workspace_id: "ws-a", number: 1, identifier: "MUL-1", title: "Issue",
+        description: null, status: "todo", priority: "none", assignee_type: null, assignee_id: null,
+        creator_type: "member", creator_id: "user-1", parent_issue_id: null, project_id: null,
+        position: 0, start_date: null, due_date: null,
+        created_at: "2026-08-16T00:00:00Z", updated_at: "2026-08-16T00:00:00Z",
+      });
+      await new ApiClient("https://api.example.test").getIssue("issue-1", { workspace: { workspaceId: "ws-a" } });
+      const issueHeaders = issueMock.mock.calls[0]?.[1]?.headers as Record<string, string>;
+      expect(issueHeaders["X-Workspace-ID"]).toBe("ws-a");
+      expect(issueHeaders["X-Workspace-Slug"]).toBe("");
+
+      const projectMock = stubOk({ id: "project-1", title: "Roadmap" });
+      await new ApiClient("https://api.example.test").getProject("project-1", { workspaceId: "ws-a" });
+      const projectHeaders = projectMock.mock.calls[0]?.[1]?.headers as Record<string, string>;
+      expect(projectHeaders["X-Workspace-ID"]).toBe("ws-a");
+      expect(projectHeaders["X-Workspace-Slug"]).toBe("");
+    } finally {
+      setCurrentWorkspace(null, null);
+    }
+  });
+
+  // The server counts a request against the workspace's rate limit by its id
+  // (MUL-11336), so the ambient workspace sends both, and a per-call slug that
+  // names another workspace does not carry the ambient id along.
+  it("sends the ambient workspace id with its slug, and drops it for another slug", async () => {
+    setCurrentWorkspace("workspace-a", "ws-a");
+    try {
+      const fetchMock = vi.fn().mockImplementation(
+        async () => new Response("[]", { status: 200, headers: { "Content-Type": "application/json" } }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      const client = new ApiClient("https://api.example.test");
+      await client.listRuntimes({ workspace_id: "ws-a" });
+      await client.listRuntimes({ workspace_id: "ws-b" }, "workspace-b");
+      const [ambient, other] = fetchMock.mock.calls.map((call) => call[1]?.headers as Record<string, string>);
+      expect(ambient?.["X-Workspace-Slug"]).toBe("workspace-a");
+      expect(ambient?.["X-Workspace-ID"]).toBe("ws-a");
+      expect(other?.["X-Workspace-Slug"]).toBe("workspace-b");
+      expect(other).not.toHaveProperty("X-Workspace-ID");
+    } finally {
+      setCurrentWorkspace(null, null);
+    }
   });
 
   it("omits the header when no slug is given, leaving the ambient one", async () => {
@@ -3641,5 +4199,103 @@ describe("workspace guest lists", () => {
 
     const init = fetchMock.mock.calls[0]?.[1] as { headers: Record<string, string> };
     expect(init.headers["X-Client-Capabilities"]).toBe(WORKSPACE_GUESTS_CAPABILITY);
+  });
+});
+
+describe("ApiClient workspace machine update", () => {
+  it("sends the patch to the machine and parses the response leniently", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ daemon_id: "host a", kind: "self_hosted", kind_source: "override", labels: ["ci"] }))
+      .mockResolvedValueOnce(Response.json({ daemon_id: "host a", kind: "datacenter", labels: null }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new ApiClient("https://api.example.test");
+
+    await expect(client.updateWorkspaceMachine("ws-1", "host a", { kind: "self_hosted" })).resolves.toEqual({
+      daemon_id: "host a",
+      kind: "self_hosted",
+      kind_source: "override",
+      labels: ["ci"],
+    });
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://api.example.test/api/workspaces/ws-1/machines/host%20a");
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ method: "PUT", body: JSON.stringify({ kind: "self_hosted" }) });
+
+    await expect(client.updateWorkspaceMachine("ws-1", "host a", { labels: [] })).resolves.toEqual({
+      daemon_id: "host a",
+      kind: "personal",
+      kind_source: "default",
+      labels: [],
+    });
+  });
+});
+
+describe("ApiClient workspace service account", () => {
+  it("confirms a disable and degrades malformed responses", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ enabled: true, account: null, impact: null }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(Response.json([{ id: "c1", daemon_id: "d", profile: "p", device_name: "m", created_at: "t", last_used_at: null }]))
+      .mockResolvedValueOnce(Response.json({ expires_at: "t" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new ApiClient("https://api.example.test");
+
+    await expect(client.getWorkspaceServiceAccount("ws-1")).resolves.toEqual({ enabled: true, account: null, impact: null });
+    await client.disableWorkspaceServiceAccount("ws-1");
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("https://api.example.test/api/workspaces/ws-1/service-account");
+    expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({ method: "DELETE", body: JSON.stringify({ confirm: true }) });
+    await expect(client.listServiceAccountDaemonCredentials("ws-1")).resolves.toHaveLength(1);
+    // A token response without a token is unusable.
+    await expect(client.issueServiceAccountBootstrapToken("ws-1")).rejects.toThrow();
+  });
+});
+
+describe("GitHub star daemon relay client validation", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("rejects non-boolean ok values like string 'false' via Zod parseWithFallback", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: "false" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const client = new ApiClient("https://api.example.test");
+    const res = await client.starGithubRepoViaDaemon("probe-tok-1");
+    expect(res).toEqual({ ok: false });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://api.example.test/api/me/star-prompt/github-star/star",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ probe_token: "probe-tok-1" }),
+      }),
+    );
+  });
+
+  it("parses check probe_token and falls back to unavailable on malformed status", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ status: "not_starred", probe_token: "tok-abc" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ status: "bogus" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const client = new ApiClient("https://api.example.test");
+    expect(await client.checkGithubStarViaDaemon()).toEqual({
+      status: "not_starred",
+      probe_token: "tok-abc",
+    });
+    expect(await client.checkGithubStarViaDaemon()).toEqual({
+      status: "unavailable",
+    });
   });
 });

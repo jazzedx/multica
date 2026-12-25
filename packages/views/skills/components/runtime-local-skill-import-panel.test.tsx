@@ -834,4 +834,62 @@ describe("RuntimeLocalSkillImportPanel", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/user-gone/)).not.toBeInTheDocument();
   });
+
+  describe("self-hosted machines", () => {
+    const SELF_HOSTED_RUNTIME = {
+      ...MOCK_RUNTIME,
+      id: "runtime-svc",
+      daemon_id: "daemon-svc",
+      owner_id: "svc-user",
+      visibility: "public",
+      machine: { kind: "self_hosted", kind_source: "service_account", labels: [] },
+    };
+
+    beforeEach(() => {
+      mockRuntimeListOptions.mockReturnValue({
+        queryKey: ["runtimes", "ws-1", "list"],
+        queryFn: () => Promise.resolve([SELF_HOSTED_RUNTIME]),
+      });
+    });
+
+    it("offers a self-hosted machine to workspace admins", async () => {
+      mockListMembers.mockResolvedValue([
+        { user_id: "user-1", name: "Alice", email: "alice@example.com", role: "admin" },
+      ]);
+      renderPanel();
+      expect(
+        await screen.findByText("Review Helper", {}, { timeout: 5000 }),
+      ).toBeInTheDocument();
+      expect(mockRuntimeLocalSkillsOptions).toHaveBeenCalledWith("runtime-svc");
+    });
+
+    it("keeps a private self-hosted machine away from admins it is not shared with", async () => {
+      mockRuntimeListOptions.mockReturnValue({
+        queryKey: ["runtimes", "ws-1", "list"],
+        queryFn: () =>
+          Promise.resolve([{ ...SELF_HOSTED_RUNTIME, visibility: "private", shared_with: [] }]),
+      });
+      mockListMembers.mockResolvedValue([
+        { user_id: "user-1", name: "Alice", email: "alice@example.com", role: "admin" },
+      ]);
+      renderPanel();
+      await waitFor(() => expect(mockListMembers).toHaveBeenCalled());
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.getByText("No local runtimes available")).toBeInTheDocument();
+      expect(mockRuntimeLocalSkillsOptions).not.toHaveBeenCalledWith("runtime-svc");
+    });
+
+    it("keeps a self-hosted machine away from plain members", async () => {
+      mockListMembers.mockResolvedValue([
+        { user_id: "user-1", name: "Alice", email: "alice@example.com", role: "member" },
+      ]);
+      renderPanel();
+      // Both queries have settled once members are in and the list is empty.
+      await waitFor(() => expect(mockListMembers).toHaveBeenCalled());
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.getByText("No local runtimes available")).toBeInTheDocument();
+      expect(mockRuntimeLocalSkillsOptions).not.toHaveBeenCalledWith("runtime-svc");
+      expect(screen.queryByText("Review Helper")).not.toBeInTheDocument();
+    });
+  });
 });

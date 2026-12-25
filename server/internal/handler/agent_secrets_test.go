@@ -14,6 +14,7 @@ import (
 
 	"github.com/multica-ai/multica/server/internal/agentsecret"
 	"github.com/multica-ai/multica/server/internal/util"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 // enableAgentSecretsForTest loads a data key into the shared test handler
@@ -189,6 +190,41 @@ func TestAgentSecrets_EnvEndpointsSealAndReveal(t *testing.T) {
 	testHandler.GetAgentEnv(w, withURLParam(newRequest(http.MethodGet, "/api/agents/"+agentID+"/env", nil), "id", agentID))
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), secret) {
 		t.Fatalf("GetAgentEnv: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestAgentSecrets_PublicMcpLabels(t *testing.T) {
+	codec, err := agentsecret.NewStaticCodec(map[uint32][]byte{1: bytes.Repeat([]byte{9}, 32)}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &Handler{AgentSecrets: codec}
+	ws := util.MustParseUUID("82829c68-42c0-47a0-adcd-57940c683208")
+	sealed, err := codec.Seal(agentsecret.FieldWorkspaceMcpServerConfig, ws,
+		[]byte(`{"type":"relay-adapter","adapter":"ones","token":"fixture-private"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name               string
+		blob               []byte
+		transport, adapter string
+	}{
+		{"sealed", sealed, "relay-adapter", "ones"},
+		{"missing", nil, "unknown", ""},
+		{"corrupt", sealed[:3], "unknown", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			response := h.workspaceMcpServerToResponse(db.WorkspaceMcpServer{WorkspaceID: ws, ConfigSealed: tc.blob})
+			raw, err := json.Marshal(response)
+			if err != nil || bytes.Contains(raw, []byte("fixture-private")) || bytes.Contains(raw, []byte("config")) {
+				t.Fatal("workspace response must contain public metadata only")
+			}
+			transport, adapter := h.agentMcpServerLabels(db.ListAgentMcpServersRow{WorkspaceID: ws, ConfigSealed: tc.blob})
+			if response.Transport != tc.transport || response.Adapter != tc.adapter || transport != tc.transport || adapter != tc.adapter {
+				t.Errorf("unexpected labels: workspace (%q, %q), agent (%q, %q)", response.Transport, response.Adapter, transport, adapter)
+			}
+		})
 	}
 }
 

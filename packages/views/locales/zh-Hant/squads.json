@@ -1,5 +1,27 @@
 {
+  "binding": {
+    "from": "來自 {{author}}",
+    "shared": "Shared agent",
+    "my_copy": "我的副本 \"{{name}}\"",
+    "bound": "已綁定我的電腦",
+    "offline": "已綁定我的電腦（離線）",
+    "unbound": "首次使用時綁定",
+    "conflict": "Check my copies"
+  },
+  "setup": {
+    "title": "選擇執行任務的電腦",
+    "description": "These shared agents will use your computer. Your copy is created automatically where it is missing.",
+    "empty": "請在自己的電腦上啟動 Multica CLI，登入目前的工作區後重試。",
+    "offline": "離線，等待上線",
+    "remember": "在此裝置為這個小隊記住預設電腦",
+    "cancel": "取消",
+    "confirm": "確認並分派",
+    "changed": "小隊成員已變更，請重新分派。",
+    "restore": "現有的綁定將更新，排隊中的任務也會移到這台電腦。"
+  },
+  "personal_runtime": "Shared agent · Requester’s computer",
   "page": {
+    "template_button": "從範本建立",
     "title": "小隊",
     "new_button": "新建小隊",
     "empty_no_match": "沒有匹配篩選條件的小隊。",

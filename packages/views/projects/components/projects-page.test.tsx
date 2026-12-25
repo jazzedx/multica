@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import type { Project } from "@multica/core/types";
 import { renderWithI18n } from "../../test/i18n";
 import { NavigationProvider, type NavigationAdapter } from "../../navigation";
+import { ScrollRestorationProvider } from "../../platform/scroll-restoration";
 import { ProjectsPage } from "./projects-page";
 
 const mocks = vi.hoisted(() => ({
@@ -22,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
   savePrefs: vi.fn(),
+  showsProjectActivity: vi.fn(),
   projectViewState: {
     layout: "table",
     groupBy: "none",
@@ -89,6 +91,7 @@ vi.mock("@multica/core/projects", () => ({
   boardGroupBy: (groupBy: string) => (groupBy === "none" ? "status" : groupBy),
   projectLastActivityAt: (p: Project) => p.last_activity_at || p.updated_at,
   useProjectsPagePrefsSync: () => mocks.savePrefs,
+  useShowsProjectActivity: mocks.showsProjectActivity,
 }));
 
 vi.mock("@multica/core/pins", () => ({
@@ -428,6 +431,13 @@ describe("ProjectsPage sharing", () => {
   });
 });
 
+describe("ProjectsPage recent activity", () => {
+  it("keeps projects' recent activity current while open", () => {
+    renderProjects();
+    expect(mocks.showsProjectActivity).toHaveBeenCalledWith("workspace-1");
+  });
+});
+
 describe("ProjectsPage table row navigation", () => {
   it("renders the project name as text, not a title link", () => {
     renderProjects();
@@ -572,6 +582,105 @@ describe("ProjectsPage header", () => {
     expect(screen.getByText("Shelved Launch")).toBeInTheDocument();
     expect(screen.queryByText("Old Roadmap")).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Restore" }).length).toBeGreaterThan(0);
+  });
+
+  it("restores the project scope in the originating tab and clears it when returning to Active", async () => {
+    const user = userEvent.setup();
+    const saved = new Map<string, string>();
+    const mount = (state: Map<string, string>) => renderWithI18n(
+      <NavigationProvider value={makeAdapter()}>
+        <ScrollRestorationProvider adapter={{
+          get: () => undefined,
+          getViewState: (key) => state.get(key),
+          setViewState: (key, value) => {
+            if (value === undefined) state.delete(key);
+            else state.set(key, value);
+          },
+        }}>
+          <ProjectsPage />
+        </ScrollRestorationProvider>
+      </NavigationProvider>,
+    );
+    mocks.projects = [PROJECT, { ...CLOSED, id: "old", title: "Old Launch", archived_at: "2026-01-02T00:00:00Z" }];
+    const first = mount(saved);
+    await user.click(screen.getByRole("tab", { name: /^Archived/ }));
+    expect(screen.getByText("Old Launch")).toBeVisible();
+    first.unmount();
+    const other = mount(new Map());
+    expect(screen.queryByText("Old Launch")).not.toBeInTheDocument();
+    other.unmount();
+    const returned = mount(saved);
+    expect(screen.getByRole("tab", { name: /^Archived/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("Old Launch")).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: /^Active/ }));
+    returned.unmount();
+    const all = mount(saved);
+    expect(screen.getByRole("heading", { name: "All projects" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /^Active projects/ }));
+    all.unmount();
+    mount(saved);
+    expect(screen.getByRole("heading", { name: "Active projects" })).toBeVisible();
+    expect(mocks.savePrefs).not.toHaveBeenCalled();
+  });
+
+  it("switches between active and archived from the visible scope tabs", async () => {
+    const user = userEvent.setup();
+    const ARCHIVED: Project = {
+      ...CLOSED,
+      id: "project-archived",
+      title: "Shelved Launch",
+      archived_at: "2026-01-02T00:00:00Z",
+      archived_by_type: "member",
+      archived_by_id: "user-1",
+    };
+    mocks.projects = [PROJECT, CLOSED, ARCHIVED];
+    renderProjects();
+
+    const activeTab = screen.getByRole("tab", { name: /^Active/ });
+    const archivedTab = screen.getByRole("tab", { name: /^Archived/ });
+    expect(activeTab).toHaveAttribute("aria-selected", "true");
+    expect(activeTab).toHaveTextContent("2");
+    expect(archivedTab).toHaveAttribute("aria-selected", "false");
+    expect(archivedTab).toHaveTextContent("1");
+    expect(screen.queryByText("Shelved Launch")).not.toBeInTheDocument();
+
+    await user.click(archivedTab);
+    expect(screen.getByRole("tab", { name: /^Archived/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("Shelved Launch")).toBeInTheDocument();
+    expect(screen.queryByText(PROJECT.title)).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Restore" }).length).toBeGreaterThan(0);
+
+    await user.click(screen.getByRole("tab", { name: /^Active/ }));
+    expect(screen.getByRole("tab", { name: /^Active/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText(PROJECT.title)).toBeInTheDocument();
+    expect(screen.queryByText("Shelved Launch")).not.toBeInTheDocument();
+  });
+
+  it("keeps completed-unarchived projects in the default list and filters by completed status", () => {
+    const ARCHIVED: Project = {
+      ...CLOSED,
+      id: "project-archived",
+      title: "Shelved Launch",
+      archived_at: "2026-01-02T00:00:00Z",
+    };
+    mocks.projects = [PROJECT, CLOSED, ARCHIVED];
+    mocks.projectViewState.filters = { statuses: ["completed"], priorities: [], leads: [] };
+    renderProjects();
+
+    expect(screen.getByText("Old Roadmap")).toBeInTheDocument();
+    expect(screen.queryByText(PROJECT.title)).not.toBeInTheDocument();
+    expect(screen.queryByText("Shelved Launch")).not.toBeInTheDocument();
+  });
+
+  it("explains an empty archived scope", async () => {
+    const user = userEvent.setup();
+    renderProjects();
+
+    await user.click(screen.getByRole("tab", { name: /^Archived/ }));
+    expect(screen.getByText("No archived projects")).toBeInTheDocument();
+    expect(
+      screen.getByText("Projects you archive show up here and can be restored at any time."),
+    ).toBeInTheDocument();
   });
 
   it("offers search, and Reset only while a filter or search narrows the list", () => {

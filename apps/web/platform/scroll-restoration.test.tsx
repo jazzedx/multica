@@ -1,11 +1,23 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import {
   useRestoredScrollEntry,
   useRestoredScrollOffset,
+  useRestoredViewState,
+  useViewStateWriter,
 } from "@multica/views/platform";
 import { WebScrollRestorationProvider } from "./scroll-restoration";
+
+const router = vi.hoisted(() => ({ pathname: "/" }));
+vi.mock("next/navigation", () => ({ usePathname: () => router.pathname }));
+afterEach(() => { router.pathname = "/"; });
+
+function ScopeProbe() {
+  const write = useViewStateWriter();
+  const scope = useRestoredViewState("project-scope");
+  return <button onClick={() => write("project-scope", "archived")}>{scope ?? "all"}</button>;
+}
 
 function ScrollProbe({ containerKey }: { containerKey: string }) {
   const restored = useRestoredScrollOffset(containerKey);
@@ -30,6 +42,28 @@ function scrollContainer(el: HTMLElement, top: number) {
 }
 
 describe("WebScrollRestorationProvider", () => {
+  it("reads the destination's scope and scroll before the address bar catches up", () => {
+    const renderRoute = (pathname: string) => {
+      router.pathname = pathname;
+      return (
+        <WebScrollRestorationProvider>
+          <div data-tab-scroll-root="projects" data-testid="container" />
+          <ScopeProbe />
+          <ScrollProbe containerKey="projects" />
+        </WebScrollRestorationProvider>
+      );
+    };
+    const view = render(renderRoute("/team/projects"));
+    screen.getByRole("button").click();
+    scrollContainer(screen.getByTestId("container"), 360);
+    view.rerender(renderRoute("/team/projects/one"));
+    expect(screen.getByRole("button").textContent).toBe("all");
+    expect(screen.getByTestId("restored").textContent).toBe("none");
+    view.rerender(renderRoute("/team/projects"));
+    expect(screen.getByRole("button").textContent).toBe("archived");
+    expect(screen.getByTestId("restored").textContent).toBe("360");
+  });
+
   it("serves a captured container offset back for the same pathname", () => {
     const view = render(
       <WebScrollRestorationProvider>
@@ -116,6 +150,26 @@ describe("WebScrollRestorationProvider", () => {
     expect(screen.getByTestId("entry").textContent).toBe(
       JSON.stringify({ top: 0, height: 2000, left: 640 }),
     );
+  });
+
+  it("keeps the last scroll when a full-size virtual list reads offsets between scrolls", () => {
+    const list = () => (
+      <WebScrollRestorationProvider>
+        <div data-tab-scroll-root="virtual" data-testid="container" />
+        <ScrollProbe containerKey="virtual" />
+      </WebScrollRestorationProvider>
+    );
+    const view = render(list());
+    const container = screen.getByTestId("container");
+    Object.defineProperty(container, "clientHeight", { value: 400 });
+    scrollContainer(container, 1425);
+    view.rerender(list());
+    scrollContainer(container, 1296);
+    view.rerender(list());
+    expect(screen.getByTestId("restored").textContent).toBe("1296");
+    scrollContainer(container, 0);
+    view.rerender(list());
+    expect(screen.getByTestId("restored").textContent).toBe("none");
   });
 
   it("ignores scrolls from unmarked elements", () => {

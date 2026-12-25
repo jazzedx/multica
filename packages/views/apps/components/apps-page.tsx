@@ -17,6 +17,7 @@ import {
   useRestoreAppAccess,
 } from "@multica/core/connected-apps";
 import type { AppAccountScope } from "@multica/core/types";
+import { isImeComposing } from "@multica/core/utils";
 import { ConnectAppDialog } from "../../common/connect-app-dialog";
 import { SavedAppRestriction } from "../../common/saved-app-restriction";
 import { useComposioAvailable } from "../../common/use-composio-available";
@@ -35,6 +36,7 @@ import { groupAppsByCategory } from "../lib/categories";
 import { buildAppDirectory, matchesAppSearch, type DirectoryApp } from "../lib/directory";
 import { AccountsList, useAccountRows } from "./accounts-list";
 import { AppCardSkeleton } from "./app-card";
+import { PartialCatalogNotice } from "./partial-catalog-notice";
 import { DirectoryCard, SetUpCard, type DirectoryCardHandlers } from "./directory-card";
 
 const TABS = ["in_use", "attention", "accounts", "all"] as const;
@@ -350,14 +352,14 @@ function AppsDirectory() {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Escape" && query && !event.nativeEvent.isComposing) {
+              if (event.key === "Escape" && query && !isImeComposing(event)) {
                 event.preventDefault();
                 setQuery("");
               }
             }}
             placeholder={t(($) => $.connected_apps.hub.search)}
             aria-label={t(($) => $.connected_apps.hub.search)}
-            className="h-8 w-full rounded-lg border border-input bg-transparent pl-[37px] pr-8 text-body outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30 [&::-webkit-search-cancel-button]:hidden"
+            className="h-8 w-full rounded-lg border border-input bg-transparent pl-9 pr-8 text-body outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30 [&::-webkit-search-cancel-button]:hidden"
           />
           {query ? (
             <button
@@ -415,10 +417,13 @@ function AppsDirectory() {
                 {t(($) => $.connected_apps.hub.description, { workspace: workspaceName })}
               </p>
             )}
+            {tab === "all" && catalog.data?.partial && (
+              <PartialCatalogNotice retrying={catalog.isFetching} onRetry={() => catalog.refetch()} />
+            )}
             {content}
             {showPopular && (catalogPending || loaded.directory.popular.length > 0) && (
               <section className="space-y-3">
-                <h3 className="text-body font-semibold">
+                <h3 className="text-body font-medium">
                   {t(($) => $.connected_apps.hub.popular, { workspace: workspaceName })}
                 </h3>
                 {catalogPending ? (

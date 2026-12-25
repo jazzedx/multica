@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import {
   applyNotificationPreferencePatch,
@@ -56,6 +57,39 @@ describe("notification preference patches", () => {
     expect(
       rollbackNotificationPreferencePatch({ status_changes: "all" }, { status_changes: "all" }, {}),
     ).toEqual({});
+  });
+
+  it("treats a missing squad_handoffs as muted, so opting into intermediate updates is stored", () => {
+    expect(notificationPreferenceValue({}, "squad_handoffs")).toBe("muted");
+    expect(
+      deriveNotificationPreferencePatch({}, { squad_handoffs: "all" }),
+    ).toEqual({ squad_handoffs: "all" });
+    expect(
+      deriveNotificationPreferencePatch({ squad_handoffs: "muted" }, { squad_handoffs: "all" }),
+    ).toEqual({ squad_handoffs: "all" });
+    expect(
+      deriveNotificationPreferencePatch({ squad_handoffs: "all" }, {}),
+    ).toEqual({ squad_handoffs: "muted" });
+    expect(
+      applyNotificationPreferencePatch({}, { squad_handoffs: "all" }),
+    ).toEqual({ squad_handoffs: "all" });
+    expect(
+      applyNotificationPreferencePatch({ squad_handoffs: "all" }, { squad_handoffs: "muted" }),
+    ).toEqual({});
+  });
+
+  it.each(["blocked_email", "blocked_lark"] as const)("requires an explicit opt-in for %s", (channel) => {
+    const old = { status_changes: "all" } as const;
+    const on = { ...old, [channel]: "all" } as const;
+    const optIn = deriveNotificationPreferencePatch(old, on);
+    expect(notificationPreferenceValue(old, channel)).toBe("muted");
+    expect(optIn).toEqual({ [channel]: "all" });
+    expect(applyNotificationPreferencePatch(old, optIn)).toEqual(on);
+    expect(rollbackNotificationPreferencePatch(on, optIn, old)).toEqual(old);
+    expect(deriveNotificationPreferencePatch(on, old)).toEqual({ [channel]: "muted" });
+    expect(deriveNotificationPreferencePatch(on, { ...on, status_changes: "muted" })).toEqual({
+      status_changes: "muted",
+    });
   });
 
   it("merges optimistic patches without dropping unrelated preferences", () => {

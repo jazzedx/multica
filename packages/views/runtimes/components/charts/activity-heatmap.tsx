@@ -271,7 +271,7 @@ export function ActivityHeatmap({
           {[0, 1, 2, 3, 4].map((level) => (
             <div
               key={level}
-              className="h-[10px] w-[10px] rounded-[2px]"
+              className="h-2.5 w-2.5 rounded-[2px]"
               style={{ backgroundColor: getHeatmapColor(level) }}
             />
           ))}

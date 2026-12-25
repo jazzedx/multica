@@ -591,15 +591,15 @@ and dark differ, both defaults are given.
 
 | Variable | Default (light / dark) | Use |
 | --- | --- | --- |
-| `--app-shell` | `oklch(0.964435 0.001327 286.375)` / `oklch(0.155 0.005 285.823)` | The frame around the page: rail, bottom bar, desktop toolbar and tab bar. |
-| `--page-canvas` | `oklch(0.988087 0 0)` / `oklch(0.18 0.005 285.823)` | The page that lists, boards and conversations sit on. |
-| `--surface` | `oklch(1 0 0)` / `oklch(0.21 0.006 285.885)` | Bounded content groups: cards, board cards, panels. |
+| `--app-shell` | `oklch(0.964435 0.001327 286.375)` / `oklch(0.148 0.005 285.823)` | The frame around the page: rail, bottom bar, desktop toolbar and tab bar. |
+| `--page-canvas` | `oklch(0.988087 0 0)` / `oklch(0.175 0.005 285.823)` | The page that lists, boards and conversations sit on. |
+| `--surface` | `oklch(1 0 0)` / `oklch(0.205 0.006 285.885)` | Bounded content groups: cards, board cards, panels. |
 | `--surface-foreground` | `oklch(0.141 0.005 285.823)` / `oklch(0.985 0 0)` | Text on a surface. |
-| `--surface-raised` | `oklch(1 0 0)` / `oklch(0.235 0.007 285.885)` | Menus, popovers and dialogs. |
-| `--surface-hover` | `oklch(0.967 0.001 286.375)` / `oklch(0.274 0.006 286.033)` | Row and card hover. |
-| `--surface-selected` | `oklch(0.95 0.002 286.375)` / `oklch(0.3 0.006 286.033)` | Selected rows and the active nav item. |
+| `--surface-raised` | `oklch(1 0 0)` / `oklch(0.248 0.007 285.885)` | Menus, popovers and dialogs. |
+| `--surface-hover` | `oklch(0.967 0.001 286.375)` / `oklch(0.286 0.006 286.033)` | Row and card hover. |
+| `--surface-selected` | `oklch(0.95 0.002 286.375)` / `oklch(0.308 0.006 286.033)` | Selected rows and the active nav item. |
 | `--surface-selected-foreground` | `oklch(0.141 0.005 285.823)` / `oklch(0.985 0 0)` | Text on a selected row. |
-| `--surface-border` | `oklch(0.92 0.004 286.32)` / `oklch(1 0 0 / 10%)` | Hairline around surfaces and the page. |
+| `--surface-border` | `oklch(0.92 0.004 286.32)` / `oklch(1 0 0 / 9%)` | Hairline around surfaces and the page. |
 | `--background` | `var(--page-canvas)` | Shadcn alias; follows `page-canvas` unless set. |
 | `--foreground` | `oklch(0.141 0.005 285.823)` / `oklch(0.985 0 0)` | Body text. |
 | `--card` | `var(--surface)` | Shadcn alias; follows `surface` unless set. |
@@ -608,44 +608,60 @@ and dark differ, both defaults are given.
 | `--popover-foreground` | `oklch(0.141 0.005 285.823)` / `oklch(0.985 0 0)` | Text in menus and popovers. |
 | `--primary` | `oklch(0.21 0.006 285.885)` / `oklch(0.92 0.004 286.32)` | Primary buttons and strong marks; also used as text. Fills switches that are on unless `switch-checked-background` is set. |
 | `--primary-foreground` | `oklch(0.985 0 0)` / `oklch(0.21 0.006 285.885)` | Text on primary. |
-| `--secondary` | `oklch(0.967 0.001 286.375)` / `oklch(0.274 0.006 286.033)` | Secondary buttons. |
+| `--secondary` | `oklch(0.967 0.001 286.375)` / `oklch(0.286 0.006 286.033)` | Secondary buttons. |
 | `--secondary-foreground` | `oklch(0.21 0.006 285.885)` / `oklch(0.985 0 0)` | Text on secondary. |
-| `--muted` | `oklch(0.967 0.001 286.375)` / `oklch(0.274 0.006 286.033)` | Quiet fills: group headers, code blocks, skeletons. |
+| `--muted` | `oklch(0.967 0.001 286.375)` / `oklch(0.286 0.006 286.033)` | Quiet fills: group headers, code blocks, skeletons. |
 | `--muted-foreground` | `oklch(0.505 0.016 285.938)` / `oklch(0.705 0.015 286.067)` | Secondary text. Must clear 4.5:1 on every surface. |
 | `--faint-foreground` | `oklch(0.606 0.016 285.938)` / `oklch(0.60 0.015 286.067)` | Marks that are not text: chevrons, separators, empty-state icons. |
-| `--accent` | `oklch(0.967 0.001 286.375)` / `oklch(0.274 0.006 286.033)` | Hover fill in menus and lists. |
+| `--accent` | `oklch(0.967 0.001 286.375)` / `oklch(0.286 0.006 286.033)` | Hover fill in menus and lists. |
 | `--accent-foreground` | `oklch(0.21 0.006 285.885)` / `oklch(0.985 0 0)` | Text on accent. |
 | `--border` | `oklch(0.945 0.003 286.32)` / `oklch(1 0 0 / 6%)` | Dividers and table borders. |
 | `--input` | `oklch(0.92 0.004 286.32)` / `oklch(1 0 0 / 15%)` | Input borders. Also fills pressed display chips and switches that are off, unless `display-chip-pressed-background` and `switch-unchecked-background` are set. |
-| `--ring` | `oklch(0.705 0.015 286.067)` / `oklch(0.552 0.016 285.938)` | Focus ring. |
-| `--sidebar` | `oklch(0.964435 0.001327 286.375)` / `oklch(0.21 0.006 285.885)` | Sidebar background (shadcn sidebar). |
+| `--ring` | `oklch(0.54 0.165 256)` / `oklch(0.68 0.155 256)` | Focus ring. |
+| `--sidebar` | `oklch(0.964435 0.001327 286.375)` / `oklch(0.205 0.006 285.885)` | Sidebar background (shadcn sidebar). |
 | `--sidebar-foreground` | `oklch(0.141 0.005 285.823)` / `oklch(0.985 0 0)` | Sidebar text. |
 | `--sidebar-primary` | `oklch(0.21 0.006 285.885)` / `oklch(0.488 0.243 264.376)` | Sidebar primary marks. |
 | `--sidebar-primary-foreground` | `oklch(0.985 0 0)` | Text on sidebar primary. |
-| `--sidebar-accent` | `oklch(0.935 0.003 286.375)` / `oklch(0.274 0.006 286.033)` | Rail hover and active fill. |
+| `--sidebar-accent` | `oklch(0.935 0.003 286.375)` / `oklch(0.286 0.006 286.033)` | Rail hover and active fill. |
 | `--sidebar-accent-foreground` | `oklch(0.21 0.006 285.885)` / `oklch(0.985 0 0)` | Text on sidebar accent. |
 | `--sidebar-border` | `oklch(0.92 0.004 286.32)` / `oklch(1 0 0 / 10%)` | Sidebar borders. |
-| `--sidebar-ring` | `oklch(0.705 0.015 286.067)` / `oklch(0.552 0.016 285.938)` | Sidebar focus ring. |
+| `--sidebar-ring` | `oklch(0.54 0.165 256)` / `oklch(0.68 0.155 256)` | Sidebar focus ring. |
 | `--brand` | `oklch(0.56079497 0.19449888 256.41258418)` / `oklch(0.65 0.16 255)` | Product colour: links, checkboxes, selection highlights. |
 | `--brand-foreground` | `oklch(0.985 0 0)` | Text on brand. |
 | `--button-primary` | `--primary` | Primary button fill when it should differ from `primary`. |
 | `--button-primary-foreground` | `--primary-foreground` | Primary button text. |
 | `--button-primary-border` | `--button-primary` | Primary button border. |
-| `--destructive` | `oklch(0.577 0.245 27.325)` / `oklch(0.704 0.191 22.216)` | Errors and destructive actions. |
-| `--success` | `oklch(0.55 0.16 145)` / `oklch(0.65 0.15 145)` | Success states. |
-| `--warning` | `oklch(0.75 0.16 85)` / `oklch(0.70 0.16 85)` | Warnings. |
-| `--info` | `oklch(0.55 0.18 250)` / `oklch(0.65 0.18 250)` | Informational marks. |
+| `--destructive` | `oklch(0.515 0.22 27.325)` / `oklch(0.73 0.18 22.216)` | Errors and destructive actions. |
+| `--destructive-soft` | `color-mix(in oklab, var(--destructive) 11%, transparent)` / `color-mix(in oklab, var(--destructive) 17%, transparent)` | Soft tint fill behind error badges and notices. |
+| `--success` | `oklch(0.485 0.15 145)` / `oklch(0.72 0.15 145)` | Success states. |
+| `--success-soft` | `color-mix(in oklab, var(--success) 11%, transparent)` / `color-mix(in oklab, var(--success) 16%, transparent)` | Soft tint fill behind success badges and notices. |
+| `--warning` | `oklch(0.495 0.145 72)` / `oklch(0.79 0.145 78)` | Warnings. Must clear 4.5:1 on reading surfaces. |
+| `--warning-soft` | `color-mix(in oklab, var(--warning) 12%, transparent)` / `color-mix(in oklab, var(--warning) 17%, transparent)` | Soft tint fill behind warning badges and notices. |
+| `--info` | `oklch(0.485 0.18 250)` / `oklch(0.74 0.16 250)` | Informational marks. |
+| `--info-soft` | `color-mix(in oklab, var(--info) 11%, transparent)` / `color-mix(in oklab, var(--info) 17%, transparent)` | Soft tint fill behind informational badges and notices. |
+| `--category` | `oklch(0.485 0.22 293)` / `oklch(0.76 0.17 293)` | Categorical badge accent (e.g. beta or experiment tags). |
+| `--category-soft` | `color-mix(in oklab, var(--category) 11%, transparent)` / `color-mix(in oklab, var(--category) 17%, transparent)` | Soft tint fill behind categorical badges. |
 | `--chart-1` | `oklch(0.55 0.16 255)` / `oklch(0.72 0.16 255)` | First chart series. |
 | `--chart-2` | `oklch(0.66 0.13 255)` / `oklch(0.62 0.13 255)` | Second chart series. |
 | `--chart-3` | `oklch(0.76 0.10 255)` / `oklch(0.52 0.10 255)` | Third chart series. |
 | `--chart-4` | `oklch(0.85 0.06 255)` / `oklch(0.42 0.06 255)` | Fourth chart series. |
 | `--chart-5` | `oklch(0.92 0.03 255)` / `oklch(0.32 0.03 255)` | Fifth chart series. |
+| `--chart-cat-1` | `var(--brand)` | Categorical chart slot 1 (blue). |
+| `--chart-cat-2` | `oklch(0.68 0.18 50)` / `oklch(0.68 0.17 50)` | Categorical chart slot 2 (orange). |
+| `--chart-cat-3` | `oklch(0.62 0.12 190)` / `oklch(0.66 0.12 190)` | Categorical chart slot 3 (teal). |
+| `--chart-cat-4` | `oklch(0.64 0.13 85)` / `oklch(0.68 0.13 85)` | Categorical chart slot 4 (amber). |
+| `--chart-cat-5` | `oklch(0.62 0.19 345)` / `oklch(0.64 0.18 345)` | Categorical chart slot 5 (magenta). |
+| `--chart-cat-6` | `var(--success)` | Categorical chart slot 6 (green). |
+| `--chart-cat-7` | `oklch(0.55 0.18 295)` / `oklch(0.64 0.17 295)` | Categorical chart slot 7 (purple). |
+| `--chart-cat-8` | `oklch(0.60 0.20 25)` / `oklch(0.66 0.18 25)` | Categorical chart slot 8 (red). |
+| `--value-above-fg` | `color-mix(in srgb, var(--warning) 85%, var(--foreground))` / `color-mix(in srgb, var(--warning) 45%, var(--foreground))` | Text above a column average (higher / needs attention). |
+| `--value-below-fg` | `var(--success)` | Text below a column average (lower / favourable). |
 | `--find-match` | `oklch(0.92 0.15 100)` / `oklch(0.82 0.16 100)` | In-page find match. |
 | `--find-match-active` | `oklch(0.82 0.17 62)` / `oklch(0.76 0.18 60)` | The current find match. |
 | `--find-match-foreground` | `oklch(0.22 0.03 92)` / `oklch(0.18 0.02 92)` | Text on a find match. |
 | `--scrollbar-track` | `transparent` | Scrollbar track. |
-| `--scrollbar-thumb` | `oklch(0 0 0 / 10%)` / `oklch(1 0 0 / 8%)` | Scrollbar thumb. |
-| `--scrollbar-thumb-hover` | `oklch(0 0 0 / 18%)` / `oklch(1 0 0 / 18%)` | Scrollbar thumb on hover. |
+| `--scrollbar-thumb` | `oklch(0 0 0 / 16%)` / `oklch(1 0 0 / 17%)` | Scrollbar thumb. |
+| `--scrollbar-thumb-hover` | `oklch(0 0 0 / 34%)` / `oklch(1 0 0 / 35%)` | Scrollbar thumb on hover. |
 
 ### Status and priority
 
@@ -688,9 +704,9 @@ and dark differ, both defaults are given.
 | Variable | Default (light / dark) | Use |
 | --- | --- | --- |
 | `--radius` | `0.5rem` | Base corner radius. Every `rounded-*` step and component radius below derives from it. |
-| `--surface-shadow` | `0 1px 2px rgb(15 23 42 / 0.04), 0 1px 1px rgb(15 23 42 / 0.03)` / `0 1px 2px rgb(0 0 0 / 0.2), 0 1px 1px rgb(0 0 0 / 0.16)` | Resting shadow of cards and the page. |
-| `--floating-shadow` | `0 16px 40px rgb(15 23 42 / 0.14), 0 3px 10px rgb(15 23 42 / 0.08)` / `0 20px 48px rgb(0 0 0 / 0.46), 0 4px 12px rgb(0 0 0 / 0.28)` | Dialogs and sheets. |
-| `--menu-shadow` | `0 8px 24px rgb(15 23 42 / 0.08), 0 2px 6px rgb(15 23 42 / 0.05)` / `0 10px 28px rgb(0 0 0 / 0.3), 0 2px 8px rgb(0 0 0 / 0.18)` | Menus, selects and popovers. |
+| `--surface-shadow` | `0 1px 2px rgb(15 23 42 / 0.04), 0 1px 1px rgb(15 23 42 / 0.03)` / `0 1px 2px rgb(0 0 0 / 0.26)` | Resting shadow of cards and the page. |
+| `--floating-shadow` | `0 20px 50px -12px rgb(15 23 42 / 0.14), 0 4px 14px -2px rgb(15 23 42 / 0.06)` / `inset 0 1px 0 0 oklch(1 0 0 / 8%), 0 28px 64px -10px rgb(0 0 0 / 0.72), 0 8px 22px -4px rgb(0 0 0 / 0.44)` | Dialogs and sheets. |
+| `--menu-shadow` | `0 8px 24px rgb(15 23 42 / 0.08), 0 2px 6px rgb(15 23 42 / 0.05)` / `0 12px 32px -4px rgb(0 0 0 / 0.54), 0 4px 10px -2px rgb(0 0 0 / 0.32)` | Menus, selects and popovers. |
 | `--tooltip` | `oklch(0.21 0.006 285.885)` / `oklch(0.3 0.006 286.033)` | Tooltip fill (dark in both modes). |
 | `--tooltip-foreground` | `var(--foreground)` | Tooltip text. Unset, it is the app's dark-mode `--foreground` in both modes, whatever the theme sets on `.theme-dark`. |
 | `--tooltip-shadow` | `0 4px 12px rgb(15 23 42 / 0.16), 0 1px 3px rgb(15 23 42 / 0.12)` / `0 0 0 1px oklch(1 0 0 / 10%), 0 8px 24px rgb(0 0 0 / 0.4)` | Tooltip shadow. |
@@ -809,8 +825,16 @@ and dark differ, both defaults are given.
 | `--space-xl` | `2rem` | Spacing step: an object page's top padding, the issue page's padding. |
 | `--page-padding-x` | `var(--space-md, 1rem)` | Side padding of page headers, the toolbars under them and full-width lists. |
 | `--sidebar-panel-width` | `280px` | Starting width of the navigation panel, kept between 200px and 320px. Once the person drags its edge, their width wins. |
-| `--content-max-width` | `clamp(56rem, 70cqi, 70rem)` | Widest the reading column gets on an issue page and in chat. |
+| `--content-max-width` | `clamp(56rem, 70cqi, 70rem)` | Widest the reading column gets on an issue page, document, and in chat. |
 | `--object-page-max-width` | `760px` | Widest the body of a project, agent, squad, runtime or other object page gets. |
+| `--reading-gutter-compact` | `2.25rem` on issues (`@xl`), `2rem` on docs (`@xl`) and chat (`@2xl`), `var(--space-lg, 1.5rem)` on narrow docs and object pages | Side padding of reading columns on narrow/split panes (issue, document, chat, and object pages). |
+| `--reading-gutter-desktop` | `max(3.5rem, var(--space-xl, 2rem))` on issues, `4rem` on docs, `3rem` on chat | Side padding of reading columns on wide panes (`@4xl`: issue, document, and chat). |
+| `--detail-page-padding-y` | `var(--space-xl, 2rem)` | Top and bottom padding of issue, document, and object detail pages. |
+| `--detail-section-gap` | `2rem` | Vertical gap between major sections on detail pages. |
+| `--chat-message-padding-y` | `0.5rem` | Top and bottom padding of each message row in chat. |
+| `--comment-card-padding-x` | `1rem` | Side padding inside comment cards. |
+| `--comment-card-padding-y` | `0.75rem` | Top and bottom padding inside comment cards. |
+| `--comment-body-indent` | `2rem` | Left indent of comment bodies under the author avatar on wide panes. |
 
 ### Issues
 
@@ -1046,6 +1070,16 @@ set when the host defines it; `--background`, colours and fonts follow the
 | `--chart-3` | colour | Chart series 3. |
 | `--chart-4` | colour | Chart series 4. |
 | `--chart-5` | colour | Chart series 5. |
+| `--chart-cat-1` | colour | Categorical chart slot 1. |
+| `--chart-cat-2` | colour | Categorical chart slot 2. |
+| `--chart-cat-3` | colour | Categorical chart slot 3. |
+| `--chart-cat-4` | colour | Categorical chart slot 4. |
+| `--chart-cat-5` | colour | Categorical chart slot 5. |
+| `--chart-cat-6` | colour | Categorical chart slot 6. |
+| `--chart-cat-7` | colour | Categorical chart slot 7. |
+| `--chart-cat-8` | colour | Categorical chart slot 8. |
+| `--value-above-fg` | colour | Text above a column average. |
+| `--value-below-fg` | colour | Text below a column average. |
 
 ### Code highlighting
 

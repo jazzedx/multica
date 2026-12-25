@@ -98,7 +98,7 @@ func DiscoverOAuth(ctx context.Context, rawEndpoint string, allowedHosts []strin
 	if err := getOAuthJSON(ctx, resourceURL, &resource); err != nil {
 		return OAuthMetadata{}, fmt.Errorf("load protected resource metadata: %w", err)
 	}
-	if resource.Resource != "" && resource.Resource != endpoint.String() {
+	if resource.Resource != "" && !protectedResourceMatchesEndpoint(resource.Resource, endpoint) {
 		return OAuthMetadata{}, errors.New("protected resource metadata does not match the MCP endpoint")
 	}
 	if len(resource.AuthorizationServers) == 0 {
@@ -133,8 +133,12 @@ func DiscoverOAuth(ctx context.Context, rawEndpoint string, allowedHosts []strin
 	if len(server.CodeChallengeMethodsSupported) > 0 && !containsString(server.CodeChallengeMethodsSupported, "S256") {
 		return OAuthMetadata{}, errors.New("authorization server does not support PKCE S256")
 	}
+	resourceEndpoint := endpoint.String()
+	if resource.Resource != "" {
+		resourceEndpoint = resource.Resource
+	}
 	metadata := OAuthMetadata{
-		ResourceEndpoint:      endpoint.String(),
+		ResourceEndpoint:      resourceEndpoint,
 		AuthorizationEndpoint: server.AuthorizationEndpoint,
 		TokenEndpoint:         server.TokenEndpoint,
 		RegistrationEndpoint:  server.RegistrationEndpoint,
@@ -145,6 +149,30 @@ func DiscoverOAuth(ctx context.Context, rawEndpoint string, allowedHosts []strin
 		return OAuthMetadata{}, fmt.Errorf("authorization server endpoint: %w", err)
 	}
 	return metadata, nil
+}
+
+// protectedResourceMatchesEndpoint reports whether an advertised OAuth
+// resource identifies endpoint. Servers may advertise a base resource path
+// (e.g. https://example.com/mcp) that covers a deeper MCP endpoint
+// (https://example.com/mcp/xf/sse), so the advertised resource may be an
+// ancestor path on the same origin as the endpoint.
+func protectedResourceMatchesEndpoint(resource string, endpoint *url.URL) bool {
+	parsed, err := url.Parse(strings.TrimSpace(resource))
+	if err != nil || parsed.Scheme != endpoint.Scheme || !strings.EqualFold(parsed.Hostname(), endpoint.Hostname()) || parsed.Port() != endpoint.Port() {
+		return false
+	}
+	if parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return false
+	}
+	if parsed.String() == endpoint.String() {
+		return true
+	}
+	resourcePath := strings.TrimSuffix(parsed.EscapedPath(), "/")
+	endpointPath := strings.TrimSuffix(endpoint.EscapedPath(), "/")
+	if resourcePath == "" {
+		return endpointPath == ""
+	}
+	return strings.HasPrefix(endpointPath, resourcePath+"/")
 }
 
 func probeResourceMetadataURL(ctx context.Context, endpoint *url.URL) string {

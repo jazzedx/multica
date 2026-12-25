@@ -1,6 +1,7 @@
 import { onlineManager, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
 import { projectKeys } from "./queries";
+import { deliveryKeys } from "../delivery/queries";
 import { issueKeys } from "../issues/queries";
 import { autopilotKeys } from "../autopilots/queries";
 import { useWorkspaceId } from "../hooks";
@@ -25,6 +26,7 @@ export function useCreateProject() {
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: projectKeys.list(wsId) });
+      qc.invalidateQueries({ queryKey: deliveryKeys.list(wsId) });
     },
   });
 }
@@ -55,6 +57,7 @@ export function useUpdateProject() {
     onSettled: (_data, _err, vars) => {
       qc.invalidateQueries({ queryKey: projectKeys.detail(wsId, vars.id) });
       qc.invalidateQueries({ queryKey: projectKeys.list(wsId) });
+      qc.invalidateQueries({ queryKey: deliveryKeys.list(wsId) });
       // A project's status is a filter dimension of the issue table, so
       // changing it moves issues in and out of a filtered window. Nothing
       // in the issue payload changes, so only this invalidation can
@@ -98,6 +101,7 @@ export function useDeleteProject() {
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: projectKeys.list(wsId) });
+      qc.invalidateQueries({ queryKey: deliveryKeys.list(wsId) });
       // Deleting a project removes its status from the workspace, so a table
       // window filtered on that status still holds its issues. The realtime
       // event invalidates too, but a delivery gap must not leave the window
@@ -130,6 +134,7 @@ export function useArchiveProject() {
     onSettled: (_data, _err, id) => {
       qc.invalidateQueries({ queryKey: projectKeys.detail(wsId, id) });
       qc.invalidateQueries({ queryKey: projectKeys.list(wsId) });
+      qc.invalidateQueries({ queryKey: deliveryKeys.list(wsId) });
       // Archiving pauses the autopilots that file into the project.
       qc.invalidateQueries({ queryKey: autopilotKeys.all(wsId) });
     },
@@ -146,6 +151,7 @@ export function useRestoreProject() {
     onSettled: (_data, _err, id) => {
       qc.invalidateQueries({ queryKey: projectKeys.detail(wsId, id) });
       qc.invalidateQueries({ queryKey: projectKeys.list(wsId) });
+      qc.invalidateQueries({ queryKey: deliveryKeys.list(wsId) });
     },
   });
 }

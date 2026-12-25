@@ -75,7 +75,9 @@ func CodexShellEnvAllowlist(inherited []string, explicit map[string]string, auth
 			if !isExplicit {
 				return
 			}
-			if _, ok := authorized[upper]; !ok {
+			// Git config names pair with GIT_CONFIG_VALUE_<n> and GIT_CONFIG_COUNT,
+			// which Codex keeps; dropping only the name makes every git command fail.
+			if _, ok := authorized[upper]; !ok && !gitConfigKeyName(upper) {
 				return
 			}
 		}
@@ -107,6 +109,19 @@ func codexDefaultExcludesEnvKey(upperKey string) bool {
 	return strings.Contains(upperKey, "KEY") ||
 		strings.Contains(upperKey, "SECRET") ||
 		strings.Contains(upperKey, "TOKEN")
+}
+
+func gitConfigKeyName(upperKey string) bool {
+	index, ok := strings.CutPrefix(upperKey, "GIT_CONFIG_KEY_")
+	if !ok || index == "" {
+		return false
+	}
+	for _, c := range index {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func renderMulticaShellEnvBlock(includeOnly []string) (string, error) {

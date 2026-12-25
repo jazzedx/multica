@@ -69,10 +69,16 @@ func TestCheckReportsTypesRequiredFieldsAndEnums(t *testing.T) {
 	body := composiotest.Example(t, "GET /connected_accounts", nil)
 	account := body["items"].([]any)[0].(map[string]any)
 	delete(account, "user_id")
+	if err := composiotest.Check("GET /connected_accounts", 200, body); err != nil {
+		t.Fatalf("user_id is optional on a listed account: %v", err)
+	}
+	delete(account, "id")
+	account["user_id"] = false
 	account["status"] = "CONNECTED"
 	account["is_disabled"] = "no"
 	err := composiotest.Check("GET /connected_accounts", 200, body)
-	wantProblem(t, err, "$.items[0]: misses required field user_id")
+	wantProblem(t, err, "$.items[0]: misses required field id")
+	wantProblem(t, err, "$.items[0].user_id: is boolean, the spec says string")
 	wantProblem(t, err, `$.items[0].status: "CONNECTED" is not one of`)
 	wantProblem(t, err, "$.items[0].is_disabled: is string, the spec says boolean")
 }

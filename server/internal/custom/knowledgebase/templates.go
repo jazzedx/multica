@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // MaterialInput is everything needed to render a new `01 原始素材` doc.
@@ -65,24 +66,33 @@ func BuildMaterialDoc(input MaterialInput) (string, string, error) {
 
 // KnowledgeEntryInput is everything needed to render one knowledge entry.
 type KnowledgeEntryInput struct {
-	ID                  string   `json:"id"`
-	Title               string   `json:"title"`
-	Content             string   `json:"content"`
-	Condition           string   `json:"condition,omitempty"`
-	Action              string   `json:"action,omitempty"`
-	Exception           string   `json:"exception,omitempty"`
-	FlowSteps           string   `json:"flowSteps,omitempty"`
-	FlowException       string   `json:"flowException,omitempty"`
-	ConstraintCategory  string   `json:"constraintCategory,omitempty"`
-	ConstraintImpact    string   `json:"constraintImpact,omitempty"`
-	Arbitration         string   `json:"arbitration,omitempty"`
-	ArbitratedAt        string   `json:"arbitratedAt,omitempty"`
-	ConfirmedBy         string   `json:"confirmedBy,omitempty"`
-	ConfirmedAt         string   `json:"confirmedAt,omitempty"`
-	ConfirmedRevision   int64    `json:"confirmedRevision,omitempty"`
-	Source              string   `json:"source"`
-	RelatedRequirements []string `json:"relatedRequirements"`
-	Status              string   `json:"status"`
+	ID                  string         `json:"id"`
+	Title               string         `json:"title"`
+	Content             string         `json:"content"`
+	Condition           string         `json:"condition,omitempty"`
+	Action              string         `json:"action,omitempty"`
+	Exception           string         `json:"exception,omitempty"`
+	FlowSteps           string         `json:"flowSteps,omitempty"`
+	FlowException       string         `json:"flowException,omitempty"`
+	ConstraintCategory  string         `json:"constraintCategory,omitempty"`
+	ConstraintImpact    string         `json:"constraintImpact,omitempty"`
+	Arbitration         string         `json:"arbitration,omitempty"`
+	ArbitratedAt        string         `json:"arbitratedAt,omitempty"`
+	Conflict            string         `json:"conflict,omitempty"`
+	ConfirmedBy         string         `json:"confirmedBy,omitempty"`
+	ConfirmedAt         string         `json:"confirmedAt,omitempty"`
+	ConfirmedRevision   int64          `json:"confirmedRevision,omitempty"`
+	SecondaryType       string         `json:"secondaryType,omitempty"`
+	FlowStage           string         `json:"flowStage,omitempty"`
+	KeyPoints           []string       `json:"keyPoints,omitempty"`
+	Details             string         `json:"details,omitempty"`
+	EvidenceRefs        []string       `json:"evidenceRefs,omitempty"`
+	Owner               string         `json:"owner,omitempty"`
+	UpdatedAt           string         `json:"updatedAt,omitempty"`
+	ChangeLog           []ChangeRecord `json:"changeLog,omitempty"`
+	Source              string         `json:"source"`
+	RelatedRequirements []string       `json:"relatedRequirements"`
+	Status              string         `json:"status"`
 }
 
 // RenderKnowledgeEntry renders one `### <ID> <标题>` entry with its required
@@ -125,11 +135,62 @@ func RenderKnowledgeEntry(input KnowledgeEntryInput) (string, error) {
 	if constraintImpact != "" && !ValidConstraintImpact(constraintImpact) {
 		return "", fmt.Errorf("knowledge entry constraint impact must be one of %s, got %q", strings.Join(ConstraintImpacts, "/"), constraintImpact)
 	}
+	secondaryType := strings.TrimSpace(input.SecondaryType)
+	if !ValidSecondaryType(secondaryType) {
+		return "", fmt.Errorf("knowledge entry secondary type must be one of %s, got %q", strings.Join(SecondaryTypes, "/"), secondaryType)
+	}
+	flowStage := NormalizeFlowStage(input.FlowStage)
+	if !ValidFlowStageValue(flowStage) {
+		return "", fmt.Errorf("knowledge entry flow stage must be one of %s, got %q", strings.Join(FlowStages, "/"), flowStage)
+	}
+	keyPoints := cleanKeyPoints(input.KeyPoints)
+	details := strings.TrimSpace(input.Details)
+	if utf8.RuneCountInString(details) > maxEntryDetailsChars {
+		details = string([]rune(details)[:maxEntryDetailsChars])
+	}
+	evidenceRefs := cleanEvidenceRefs(input.EvidenceRefs)
+	owner := strings.TrimSpace(input.Owner)
+	if utf8.RuneCountInString(owner) > maxEntryOwnerChars {
+		owner = string([]rune(owner)[:maxEntryOwnerChars])
+	}
+	updatedAt := strings.TrimSpace(input.UpdatedAt)
+	changeLog := make([]ChangeRecord, 0, len(input.ChangeLog))
+	for _, record := range input.ChangeLog {
+		if strings.TrimSpace(record.At) == "" && strings.TrimSpace(record.Action) == "" && strings.TrimSpace(record.Summary) == "" {
+			continue
+		}
+		record.Summary = truncateRunes(strings.TrimSpace(record.Summary), maxChangeRecordSummaryLen)
+		changeLog = append(changeLog, record)
+	}
+	if len(changeLog) > maxChangeLogRecords {
+		changeLog = changeLog[len(changeLog)-maxChangeLogRecords:]
+	}
 
 	var builder strings.Builder
 	builder.WriteString("### " + id + " " + title + "\n")
 	builder.WriteString("- 标题：" + title + "\n")
 	builder.WriteString("- 内容：" + content + "\n")
+	if secondaryType != "" {
+		builder.WriteString("- 二级类型：" + secondaryType + "\n")
+	}
+	if flowStage != "" {
+		builder.WriteString("- 流程阶段：" + flowStage + "\n")
+	}
+	if len(keyPoints) > 0 {
+		builder.WriteString("- 要点：" + strings.Join(keyPoints, "；") + "\n")
+	}
+	if details != "" {
+		writeBlockField(&builder, "详细说明", details)
+	}
+	if len(evidenceRefs) > 0 {
+		builder.WriteString("- 证据引用：" + strings.Join(evidenceRefs, "；") + "\n")
+	}
+	if owner != "" {
+		builder.WriteString("- 负责人：" + owner + "\n")
+	}
+	if updatedAt != "" {
+		builder.WriteString("- 更新时间：" + updatedAt + "\n")
+	}
 	writeOptionalField := func(label, value string) {
 		if trimmed := strings.TrimSpace(value); trimmed != "" {
 			builder.WriteString("- " + label + "：" + trimmed + "\n")
@@ -144,6 +205,7 @@ func RenderKnowledgeEntry(input KnowledgeEntryInput) (string, error) {
 	writeOptionalField("影响", constraintImpact)
 	writeOptionalField("裁决", input.Arbitration)
 	writeOptionalField("裁决时间", input.ArbitratedAt)
+	writeOptionalField("冲突", truncateRunes(strings.TrimSpace(input.Conflict), MaxConflictRunes))
 	writeOptionalField("确认人", input.ConfirmedBy)
 	writeOptionalField("确认时间", input.ConfirmedAt)
 	if input.ConfirmedRevision > 0 {
@@ -152,7 +214,71 @@ func RenderKnowledgeEntry(input KnowledgeEntryInput) (string, error) {
 	builder.WriteString("- 来源：" + source + "\n")
 	builder.WriteString("- 关联需求：" + joinIDList(input.RelatedRequirements) + "\n")
 	builder.WriteString("- 状态：" + status + "\n")
+	if len(changeLog) > 0 {
+		builder.WriteString("- 变更记录：\n")
+		for _, record := range changeLog {
+			builder.WriteString("  - " + strings.TrimSpace(record.At) + " · " + strings.TrimSpace(record.Actor) + " · " + strings.TrimSpace(record.Action) + " · " + strings.TrimSpace(record.Summary) + "\n")
+		}
+	}
 	return builder.String(), nil
+}
+
+// writeBlockField renders a multi-line field whose continuation lines are
+// indented by two spaces; blank lines inside the value stay as indented blanks.
+func writeBlockField(builder *strings.Builder, label, value string) {
+	lines := splitLines(value)
+	for index, line := range lines {
+		if index == 0 {
+			builder.WriteString("- " + label + "：" + line + "\n")
+			continue
+		}
+		if line == "" {
+			builder.WriteString("  \n")
+			continue
+		}
+		builder.WriteString("  " + line + "\n")
+	}
+}
+
+// cleanKeyPoints trims, drops blanks, caps at 20 items and 200 characters each.
+func cleanKeyPoints(values []string) []string {
+	points := []string{}
+	for _, raw := range values {
+		value := strings.TrimSpace(raw)
+		if value == "" {
+			continue
+		}
+		value = truncateRunes(value, maxKeyPointChars)
+		if len(points) >= maxEntryKeyPoints {
+			break
+		}
+		points = append(points, value)
+	}
+	return points
+}
+
+// cleanEvidenceRefs normalizes and dedupes evidence references, dropping
+// entries that are not `MAT-NNN#p-NN`.
+func cleanEvidenceRefs(values []string) []string {
+	refs := []string{}
+	seen := map[string]bool{}
+	for _, raw := range values {
+		normalized := NormalizeEvidenceRef(raw)
+		if normalized == "" || seen[normalized] {
+			continue
+		}
+		seen[normalized] = true
+		refs = append(refs, normalized)
+	}
+	return refs
+}
+
+func truncateRunes(value string, limit int) string {
+	runes := []rune(value)
+	if len(runes) <= limit {
+		return value
+	}
+	return string(runes[:limit])
 }
 
 // KnowledgeEntryInputFromEntry converts a parsed entry back into render input.
@@ -170,9 +296,18 @@ func KnowledgeEntryInputFromEntry(entry KnowledgeEntry) KnowledgeEntryInput {
 		ConstraintImpact:    entry.ConstraintImpact,
 		Arbitration:         entry.Arbitration,
 		ArbitratedAt:        entry.ArbitratedAt,
+		Conflict:            entry.Conflict,
 		ConfirmedBy:         entry.ConfirmedBy,
 		ConfirmedAt:         entry.ConfirmedAt,
 		ConfirmedRevision:   entry.ConfirmedRevision,
+		SecondaryType:       entry.SecondaryType,
+		FlowStage:           entry.FlowStage,
+		KeyPoints:           append([]string(nil), entry.KeyPoints...),
+		Details:             entry.Details,
+		EvidenceRefs:        append([]string(nil), entry.EvidenceRefs...),
+		Owner:               entry.Owner,
+		UpdatedAt:           entry.UpdatedAt,
+		ChangeLog:           append([]ChangeRecord(nil), entry.ChangeLog...),
 		Source:              entry.Source,
 		RelatedRequirements: entry.RelatedRequirements,
 		Status:              entry.Status,

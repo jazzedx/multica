@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import {
   agentBuilderSessionKeys,
+  restrictedSkillsLeftOut,
   toStoredAgentDraft,
 } from "@multica/core/agents";
 import { useWorkspaceId } from "@multica/core/hooks";
@@ -20,6 +21,7 @@ import { useBackOrReplace, useNavigation } from "../../navigation";
 import { useT } from "../../i18n";
 import { ProviderLogo } from "../../runtimes/components/provider-logo";
 import { splitRuntimeName } from "../../runtimes/components/runtime-machines";
+import { SharedDuplicateNotice } from "../shared/shared-duplicate-notice";
 import { AgentConfigurationPanel } from "./agent-configuration-panel";
 import { CreateAgentFooter } from "./create-agent-footer";
 import { AgentCreateChip, AgentCreateShell } from "./create-shell";
@@ -94,7 +96,7 @@ export function ManualCreateAgentPage() {
     runtimes: form.runtimes,
     currentUserId: form.currentUserId,
     fallbackRuntimeId: form.usableRuntimes[0]?.id ?? "",
-    nameSuffix: t(($) => $.create_dialog.duplicate_copy_suffix),
+    nameSuffix: t(($) => $.create_dialog.duplicate_name_suffix),
     canAddInvocationMembers: invocationMembers.isPending ? null : invocationMembers.canAdd,
     onSeed: (duplicated, runtimeReset) => {
       // Only the forced fallback gets the notice; a later manual runtime switch
@@ -216,14 +218,22 @@ export function ManualCreateAgentPage() {
               {t(($) => $.creation_studio.duplicate_env_notice)}
             </div>
           )}
+          <SharedDuplicateNotice agent={duplicateAgent} />
+          {duplicateAgent && restrictedSkillsLeftOut(duplicateAgent) > 0 && (
+            <div className="mb-5 rounded-lg border border-warning/30 bg-warning/5 px-4 py-3 text-body">
+              {t(($) => $.creation_studio.duplicate_restricted_skills_notice, {
+                count: restrictedSkillsLeftOut(duplicateAgent),
+              })}
+            </div>
+          )}
           {duplicateRuntimeReset && (
             <div className="mb-5 rounded-lg border border-warning/30 bg-warning/5 px-4 py-3 text-body">
-              {t(($) => $.creation_studio.duplicate_runtime_reset_notice)}
+              {t(($) => $.creation_studio.duplicate_runtime_notice)}
             </div>
           )}
           {!duplicateId ? (
             <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-              <h2 className="min-w-0 text-title font-semibold tracking-tight">
+              <h2 className="min-w-0 text-title font-medium tracking-tight">
                 {t(($) => $.creation_studio.configure_title)}
               </h2>
               {canAskAi ? (
@@ -234,7 +244,7 @@ export function ManualCreateAgentPage() {
                     onClick={() => void askAi()}
                   >
                     {startingAi ? (
-                      <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+                      <Loader2 aria-hidden="true" className="size-3.5 animate-spin motion-reduce:animate-none" />
                     ) : (
                       <Sparkles aria-hidden="true" className="size-3.5" />
                     )}

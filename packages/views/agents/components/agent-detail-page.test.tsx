@@ -16,7 +16,9 @@ import { COMPOSIO_MCP_APPS_FLAG } from "@multica/core/feature-flags";
 import type { Agent } from "@multica/core/types";
 import { I18nProvider } from "@multica/core/i18n/react";
 import { RESOURCES } from "../../locales";
+import enAgents from "../../locales/en/agents.json";
 import enBilling from "../../locales/en/billing.json";
+import enShared from "../shared/locales/en.json";
 import {
   NavigationProvider,
   type NavigationAdapter,
@@ -65,7 +67,9 @@ vi.mock("./tabs/activity-tab", () => ({
   ),
 }));
 vi.mock("./agent-instructions-section", () => ({
-  AgentInstructionsSection: () => <div>instructions-section</div>,
+  AgentInstructionsSection: ({ canEdit }: { canEdit: boolean }) => (
+    <div data-editable={canEdit}>instructions-section</div>
+  ),
 }));
 vi.mock("./agent-channels-section", () => ({
   AgentChannelLinks: () => <div>channel-links</div>,
@@ -148,6 +152,7 @@ const mockToastError = vi.hoisted(() => vi.fn());
 const mockToastSuccess = vi.hoisted(() => vi.fn());
 const mockModalOpen = vi.hoisted(() => vi.fn());
 const mockGetAgent = vi.hoisted(() => vi.fn());
+const mockEditors = vi.hoisted(() => vi.fn());
 const mockUpdateAgent = vi.hoisted(() => vi.fn());
 const mockArchiveAgent = vi.hoisted(() => vi.fn());
 const mockCancelAgentTasks = vi.hoisted(() => vi.fn());
@@ -156,7 +161,8 @@ const mockCopyText = vi.hoisted(() => vi.fn());
 vi.mock("@multica/core/hooks", () => ({
   useWorkspaceId: () => "ws-1",
 }));
-vi.mock("@multica/core/agents", () => ({
+vi.mock("@multica/core/agents", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@multica/core/agents")>(),
   isAgentRuntimeBound: (agent: { runtime_id: string; runtime_bound?: boolean }) =>
     agent.runtime_bound !== false && agent.runtime_id.length > 0,
   useWorkspacePresenceMap: () => ({ byAgent: presenceRef.current }),
@@ -171,6 +177,11 @@ vi.mock("@multica/core/workspace/queries", () => ({
     queryFn: () => mockGetAgent(agentId),
     enabled: !!wsId && !!agentId,
     retry: false,
+  }),
+  agentEditorsOptions: (wsId: string, agentId: string, viewerId: string) => ({
+    queryKey: ["agents", wsId, "detail", agentId, "editors", viewerId],
+    queryFn: () => mockEditors(agentId, viewerId),
+    enabled: !!viewerId,
   }),
   cacheAgentResponse: (
     queryClient: QueryClient,
@@ -211,6 +222,12 @@ vi.mock("@multica/core/runtimes", () => ({
     queryKey: ["runtimes", wsId],
     queryFn: () => Promise.resolve(runtimesRef.current),
   }),
+  isRuntimeUsableForUser: () => true,
+}));
+vi.mock("./inspector/runtime-picker", () => ({
+  RuntimePicker: ({ runtimes }: { runtimes: { id: string }[] }) => (
+    <div>computers:{runtimes.map((item) => item.id).join(",")}</div>
+  ),
 }));
 vi.mock("@multica/core/auth", () => {
   type AuthState = { user: { id: string } | null };
@@ -233,6 +250,7 @@ vi.mock("@multica/core/paths", () => ({
     agentDetail: (id: string) => `/acme/agents/${id}`,
     newAgentManual: () => "/acme/agents/new/manual",
     chat: () => "/acme/chat",
+    runtimes: () => "/acme/runtimes",
   }),
 }));
 vi.mock("@multica/core/api", () => {
@@ -254,6 +272,8 @@ vi.mock("@multica/core/api", () => {
       cancelAgentTasks: mockCancelAgentTasks,
     },
     ApiError,
+    errorCode: (err: unknown) =>
+      err instanceof ApiError ? (err.body as { code?: string } | undefined)?.code : undefined,
   };
 });
 vi.mock("@multica/ui/lib/clipboard", () => ({
@@ -264,6 +284,7 @@ vi.mock("sonner", () => ({
 }));
 
 import { AgentDetailPage } from "./agent-detail-page";
+import { ApiError as CoreApiError } from "@multica/core/api/errors";
 
 const baseAgent: Agent = {
   id: "agent-1",
@@ -330,6 +351,7 @@ beforeEach(() => {
   presenceRef.current = new Map();
   runtimesRef.current = [];
   agentsRef.current = [baseAgent];
+  mockEditors.mockResolvedValue({ can_edit: false });
   mockGetAgent.mockRejectedValue(new ApiError("not found", 404, "Not Found"));
   mockUpdateAgent.mockResolvedValue({ ...baseAgent, model: "new-model" });
   mockArchiveAgent.mockResolvedValue(undefined);
@@ -339,6 +361,15 @@ beforeEach(() => {
 });
 
 describe("AgentDetailPage direct-detail fallback", () => {
+  it("lets a named editor update instructions but not archive the agent", async () => {
+    mockEditors.mockResolvedValue({ can_edit: true });
+    renderPage();
+    await waitFor(() => expect(screen.getByText("instructions-section")).toHaveAttribute("data-editable", "true"));
+    expect(mockEditors).toHaveBeenCalledWith("agent-1", "user-1");
+    const menu = openMoreActions();
+    expect(within(menu).queryByRole("menuitem", { name: "Archive agent" })).not.toBeInTheDocument();
+  });
+
   it("does not fetch detail when the workspace list already has the agent", async () => {
     renderPage();
 
@@ -513,6 +544,38 @@ describe("AgentDetailPage direct-detail fallback", () => {
     expect(await screen.findByText("model:")).toBeInTheDocument();
   });
 
+  it("explains an admin's refused access change on an agent with its owner's connected apps", async () => {
+    mockUpdateAgent.mockRejectedValue(
+      new ApiError("owner only", 403, "Forbidden", { code: "agent_access_composio_owner_only" }),
+    );
+    renderPage();
+    await screen.findByRole("button", { name: "Assign work" });
+
+    fireEvent.click(screen.getByRole("button", { name: "update model" }));
+
+    await waitFor(() =>
+      expect(mockToastError).toHaveBeenCalledWith(enAgents.access.composio_owner_only_readonly),
+    );
+  });
+
+  it("names the squads and workflows that block sharing the definition", async () => {
+    // The real error class: the shared-definition parser lives in core.
+    mockUpdateAgent.mockRejectedValue(
+      new CoreApiError("in use", 409, "Conflict", {
+        code: "agent_definition_in_use",
+        usages: [{ kind: "squad_leader", id: "sq-1", name: "Review squad" }, { kind: "workflow", id: "wf-1", name: "Release" }, { kind: "channel", id: "ch-1", name: "slack" }],
+      }),
+    );
+    renderPage();
+    await screen.findByRole("button", { name: "Assign work" });
+
+    fireEvent.click(screen.getByRole("button", { name: "update model" }));
+
+    await waitFor(() =>
+      expect(mockToastError).toHaveBeenCalledWith(enAgents.definition.in_use.replace("{{names}}", "Review squad, Release, Slack bot")),
+    );
+  });
+
   it("optimistically updates a detail-only cache entry", async () => {
     agentsRef.current = [];
     mockGetAgent.mockResolvedValue(baseAgent);
@@ -523,6 +586,7 @@ describe("AgentDetailPage direct-detail fallback", () => {
     fireEvent.click(screen.getByRole("button", { name: "update model" }));
 
     expect(await screen.findByText("model:new-model")).toBeInTheDocument();
+    expect(mockUpdateAgent).toHaveBeenCalledWith("agent-1", { model: "new-model" }, { workspaceId: "ws-1" });
     expect(
       queryClient.getQueryData<Agent>([
         "agents",
@@ -909,5 +973,133 @@ describe("AgentDetailPage more actions", () => {
     expect(
       within(openMoreActions()).queryByRole("menuitem", { name: /Cancel all/ }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("AgentDetailPage shared agents", () => {
+  const source = { ...baseAgent, share_definition: true };
+  const copy = {
+    ...baseAgent,
+    id: "copy-1",
+    name: "Lambda · Me",
+    owner_id: "user-1",
+    permission_mode: "private",
+    invocation_targets: [],
+    definition_source_id: "agent-1",
+  };
+  const own = { ...baseAgent, owner_id: "user-1", permission_mode: "private", invocation_targets: [] };
+
+  it("sends chat and assignment to the member's own copy", async () => {
+    // The author's computer has no bearing on the member's copy.
+    agentsRef.current = [{ ...source, runtime_id: "" }, copy];
+    const { push } = renderPage();
+    const dm = await screen.findByRole("button", { name: "DM" });
+    await waitFor(() => expect(dm).toHaveAttribute("href", "/acme/chat?agent=copy-1"));
+    fireEvent.click(dm);
+    expect(push).toHaveBeenCalledWith("/acme/chat?agent=copy-1");
+    fireEvent.click(screen.getByRole("button", { name: "Assign work" }));
+    expect(mockModalOpen).toHaveBeenCalledWith("quick-create-issue", { agent_id: "copy-1" });
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["has no copy", [source], enAgents.definition.choose],
+    ["has a copy without a computer", [source, { ...copy, runtime_id: "" }], enAgents.definition.choose_runtime],
+  ])("asks for a computer when the member %s", async (_case, agents, message) => {
+    agentsRef.current = agents;
+    const { push } = renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Assign work" }));
+    fireEvent.click(screen.getByRole("button", { name: "DM" }));
+    expect(mockToastError.mock.calls).toEqual([[message], [message]]);
+    expect(mockModalOpen).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("offers only the member's own computers, or a way to connect one", async () => {
+    agentsRef.current = [source];
+    runtimesRef.current = [{ id: "mine", owner_id: "user-1" }, { id: "theirs", owner_id: "user-2" }];
+    const view = renderPage();
+    expect(await screen.findByText("computers:mine")).toBeInTheDocument();
+    view.unmount();
+
+    runtimesRef.current = [{ id: "theirs", owner_id: "user-2" }];
+    renderPage();
+    expect(await screen.findByRole("link", { name: enShared.own_computer.connect })).toHaveAttribute("href", "/acme/runtimes");
+    expect(screen.queryByText(/^computers:/)).toBeNull();
+  });
+
+  it.each([
+    ["is not on the list", { invocation_targets: [{ target_type: "member", target_id: "someone" }] }],
+    ["is an admin and Access is Only me", { permission_mode: "private", invocation_targets: [] }],
+  ])("does not offer a copy to someone who %s", async (_case, access) => {
+    membersRef.current = [{ user_id: "user-1", role: "admin" }];
+    runtimesRef.current = [{ id: "mine", owner_id: "user-1" }];
+    agentsRef.current = [{ ...source, ...access }];
+    renderPage();
+    expect(await screen.findByText(enAgents.definition.revoked)).toBeInTheDocument();
+    expect(screen.queryByText(/^computers:/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Assign work" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "DM" }));
+    expect(mockToastError).toHaveBeenCalledWith("You don't have access to chat with this agent.");
+  });
+
+  it("opens Access after sharing a private agent and says nobody can use it yet", async () => {
+    agentsRef.current = [own];
+    mockUpdateAgent.mockImplementation(async (_id: string, data: object) => {
+      agentsRef.current = [{ ...own, ...data }];
+      return agentsRef.current[0];
+    });
+    renderPage();
+    const share = await screen.findByRole("button", { name: enAgents.definition.share });
+    expect(screen.queryByText(enShared.access.nobody)).toBeNull();
+    fireEvent.click(share);
+    expect(await screen.findByTestId("advanced-settings")).toHaveTextContent("advanced:access");
+    expect(mockUpdateAgent).toHaveBeenCalledWith("agent-1", { share_definition: true }, { workspaceId: "ws-1" });
+    expect(screen.getByText(enShared.access.nobody)).toBeInTheDocument();
+  });
+
+  it("leaves Access closed when sharing fails or the agent already has an audience", async () => {
+    agentsRef.current = [own];
+    mockUpdateAgent.mockRejectedValue(new ApiError("no", 500, "Error"));
+    const view = renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: enAgents.definition.share }));
+    await waitFor(() => expect(mockToastError).toHaveBeenCalled());
+    expect(screen.queryByTestId("advanced-settings")).toBeNull();
+    view.unmount();
+
+    const open = { ...baseAgent, owner_id: "user-1" };
+    agentsRef.current = [open];
+    mockUpdateAgent.mockImplementation(async (_id: string, data: object) => ({ ...open, ...data }));
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: enAgents.definition.share }));
+    await waitFor(() => expect(mockToastSuccess).toHaveBeenCalled());
+    expect(screen.queryByTestId("advanced-settings")).toBeNull();
+    expect(screen.queryByText(enShared.access.nobody)).toBeNull();
+  });
+
+  it("stops sharing only after confirmation", async () => {
+    const shared = { ...source, owner_id: "user-1" };
+    agentsRef.current = [shared];
+    mockUpdateAgent.mockImplementation(async (_id: string, data: object) => ({ ...shared, ...data }));
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: enAgents.definition.stop }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(enShared.stop.description);
+    expect(mockUpdateAgent).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: enAgents.definition.stop }));
+    await waitFor(() => expect(mockUpdateAgent).toHaveBeenCalledWith(
+      "agent-1",
+      { share_definition: false, permission_mode: "private", invocation_targets: [] },
+      { workspaceId: "ws-1" },
+    ));
+  });
+
+  it.each([true, false])("mentions members' copies when archiving only if shared: %s", async (shared) => {
+    agentsRef.current = [{ ...baseAgent, owner_id: "user-1", share_definition: shared }];
+    renderPage();
+    await screen.findByRole("button", { name: "Assign work" });
+    fireEvent.click(within(openMoreActions()).getByRole("menuitem", { name: "Archive agent" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent?.includes(enShared.archive.note)).toBe(shared);
   });
 });

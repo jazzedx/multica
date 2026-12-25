@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { useAuthStore } from "@multica/core/auth";
+import { matchesSquadAgent, representsSquadAgent, useSquadMemberAgents, type SquadMemberAgent } from "../member-agents";
 import { useCurrentWorkspace, useWorkspacePaths, issueRouteRef } from "@multica/core/paths";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useModalStore } from "@multica/core/modals";
@@ -22,6 +23,7 @@ import {
   ObjectProperty,
   ObjectSection,
   ObjectSectionAction,
+  ObjectSectionLink,
   ObjectSectionCard,
   ObjectSectionEmpty,
 } from "../../layout/object-page";
@@ -42,6 +44,7 @@ import {
   Trash2,
   UserPlus,
   Users,
+  Workflow,
 } from "@multica/ui/icons";
 import { Button, buttonVariants } from "@multica/ui/components/ui/button";
 import { IconButton } from "@multica/ui/components/common/icon-button";
@@ -86,7 +89,7 @@ import { copyText } from "@multica/ui/lib/clipboard";
 import { cn } from "@multica/ui/lib/utils";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { AvatarUploadControl } from "../../common/avatar-upload-control";
-import { ContentEditor } from "../../editor/content-editor";
+import { ContentEditor, type ContentEditorRef } from "../../editor/content-editor";
 import { TitleEditor } from "../../editor/title-editor";
 import { ReadonlyContent } from "../../editor/readonly-content";
 import { StatusIcon } from "../../issues/components/status-icon";
@@ -100,6 +103,8 @@ import { toast } from "sonner";
 import type { Issue, Squad, SquadHandoffMode, SquadMember, SquadMemberStatus, Agent, MemberWithUser } from "@multica/core/types";
 import { matchesPinyin } from "../../editor/extensions/pinyin-match";
 import { SquadBriefsSection, SquadHandoffSection } from "./squad-handoff-sections";
+import { isDesktopShell } from "../../platform/local-directory";
+import { humanMembers } from "@multica/core/workspace/members";
 
 const RECENT_WORK_LIMIT = 5;
 
@@ -122,7 +127,7 @@ export function SquadDetailPage() {
   });
 
   const { data: members = [], refetch: refetchMembers } = useQuery<SquadMember[]>({
-    queryKey: [...workspaceKeys.squads(wsId), squadId, "members"],
+    queryKey: workspaceKeys.squadMembers(wsId, squadId),
     queryFn: () => api.listSquadMembers(squadId),
     enabled: !!workspace?.id && !!squadId,
   });
@@ -171,6 +176,10 @@ export function SquadDetailPage() {
     isWorkspaceAdmin || (!!currentUser && squad?.creator_id === currentUser.id);
 
   const [showAddMember, setShowAddMember] = useState(false);
+  const memberAgents = useSquadMemberAgents(
+    agents, wsId, currentUser?.id ?? null, myRole,
+    showAddMember || members.some((m) => m.use_personal_runtime),
+  );
   const [confirmArchive, setConfirmArchive] = useState(false);
   // TitleEditor takes its text at mount, so remounting is how a rejected or
   // emptied name goes back to the saved one.
@@ -184,7 +193,7 @@ export function SquadDetailPage() {
     queryClient.invalidateQueries({ queryKey: workspaceKeys.squadBriefs(wsId, squadId) });
 
   const updateSquadMut = useMutation({
-    mutationFn: (data: { name?: string; description?: string; instructions?: string; avatar_url?: string; leader_id?: string; handoff_mode?: SquadHandoffMode }) => api.updateSquad(squadId, data),
+    mutationFn: (data: { name?: string; description?: string; instructions?: string; avatar_url?: string; leader_id?: string; handoff_mode?: SquadHandoffMode }) => api.updateSquad(squadId, data, { workspaceId: wsId }),
     onSuccess: (updated) => {
       queryClient.setQueryData([...workspaceKeys.squads(wsId), squadId], updated);
       refetchSquad();
@@ -196,10 +205,11 @@ export function SquadDetailPage() {
   });
 
   const addMemberMut = useMutation({
-    mutationFn: (input: { type: "agent" | "member"; id: string; role?: string }) =>
+    mutationFn: (input: { type: "agent" | "member"; id: string; definition?: boolean; role?: string }) =>
       api.addSquadMember(squadId, {
         member_type: input.type,
         member_id: input.id,
+        ...(input.definition && { use_personal_runtime: true }),
         role: input.role?.trim() || undefined,
       }),
     onSuccess: () => { refetchMembers(); refreshBriefs(); toast.success(t(($) => $.toasts.member_added)); },
@@ -227,7 +237,7 @@ export function SquadDetailPage() {
   });
 
   const setLeaderMut = useMutation({
-    mutationFn: (agentId: string) => api.updateSquad(squadId, { leader_id: agentId }),
+    mutationFn: (agentId: string) => api.updateSquad(squadId, { leader_id: agentId }, { workspaceId: wsId }),
     onSuccess: () => {
       refetchSquad();
       refetchMembers();
@@ -295,11 +305,17 @@ export function SquadDetailPage() {
     );
   }
 
-  const availableAgents = agents.filter((a: Agent) => !a.archived_at && !members.some((m) => m.member_type === "agent" && m.member_id === a.id));
-  const availableMembers = wsMembers.filter((m) => !members.some((sm) => sm.member_type === "member" && sm.member_id === m.user_id));
+  const availableAgents = memberAgents.filter((agent) =>
+    !members.some((m) => m.member_type === "agent" && representsSquadAgent(agent, m.member_id)),
+  );
+  const availableMembers = humanMembers(wsMembers).filter((m) => !members.some((sm) => sm.member_type === "member" && sm.member_id === m.user_id));
   const isLeader = (m: SquadMember) => m.member_type === "agent" && squad.leader_id === m.member_id;
-  const isArchived = (m: SquadMember) =>
-    m.member_type === "agent" && !!agents.find((a: Agent) => a.id === m.member_id)?.archived_at;
+  const canLead = (m: SquadMember) => {
+    if (m.member_type !== "agent") return false;
+    const agent = agents.find((a: Agent) => a.id === m.member_id);
+    if (agent?.share_definition) return memberAgents.some((a) => a.id === m.member_id);
+    return !m.use_personal_runtime && !agent?.archived_at;
+  };
   const archived = !!squad.archived_at;
   const createAgentHref = `${p.newAgent()}?squad=${encodeURIComponent(squadId)}`;
 
@@ -387,7 +403,7 @@ export function SquadDetailPage() {
             squad={squad}
             members={members}
             canManage={canManage && !archived}
-            isArchived={isArchived}
+            canLead={canLead}
             getEntityName={getEntityName}
             onSetLeader={(id) => setLeaderMut.mutate(id)}
             setLeaderPending={setLeaderMut.isPending}
@@ -395,7 +411,7 @@ export function SquadDetailPage() {
         </ObjectPanelSection>
       }
     >
-      <div className={cn(OBJECT_PAGE_BODY, "space-y-8")}>
+      <div className={OBJECT_PAGE_BODY}>
         <ObjectIdentity
           media={
             canManage ? (
@@ -451,10 +467,12 @@ export function SquadDetailPage() {
 
         <SquadMembersSection
           members={members}
+          memberAgents={memberAgents}
           memberStatusById={memberStatusById}
+          runGraphHref={isDesktopShell() ? null : `${p.overview()}?board=squads&squad=${encodeURIComponent(squad.id)}`}
           canManage={canManage && !archived}
           isLeader={isLeader}
-          isArchived={isArchived}
+          canLead={canLead}
           getEntityName={getEntityName}
           onAddMemberClick={() => setShowAddMember(true)}
           onSetLeader={(id) => setLeaderMut.mutate(id)}
@@ -513,7 +531,7 @@ export function SquadDetailPage() {
               <AlertDialogAction
                 onClick={() => deleteMut.mutate()}
                 disabled={deleteMut.isPending}
-                className="bg-destructive text-white hover:bg-destructive/90"
+                className="bg-destructive text-background hover:bg-destructive/90"
               >
                 {deleteMut.isPending
                   ? t(($) => $.archive_dialog.archiving)
@@ -529,7 +547,7 @@ export function SquadDetailPage() {
 
 function SquadBodySkeleton() {
   return (
-    <div className={cn(OBJECT_PAGE_BODY, "space-y-8")}>
+    <div className={OBJECT_PAGE_BODY}>
       <div className="flex items-center gap-3">
         <Skeleton className="size-12 rounded-full" />
         <div className="space-y-2">
@@ -592,10 +610,12 @@ const SQUAD_STATUS_LABEL_KEYS = {
 
 function SquadMembersSection({
   members,
+  memberAgents,
   memberStatusById,
+  runGraphHref,
   canManage,
   isLeader,
-  isArchived,
+  canLead,
   getEntityName,
   onAddMemberClick,
   onSetLeader,
@@ -604,13 +624,16 @@ function SquadMembersSection({
   setLeaderPending,
 }: {
   members: SquadMember[];
+  memberAgents: SquadMemberAgent[];
   memberStatusById: Map<string, SquadMemberStatus>;
+  /** The squads board with this squad's run graph open. */
+  runGraphHref: string | null;
   // When false, add/leader/remove controls and role editing are hidden; the
   // roster stays visible and read-only. See canManageSquad in
   // server/internal/handler/squad.go.
   canManage: boolean;
   isLeader: (m: SquadMember) => boolean;
-  isArchived: (m: SquadMember) => boolean;
+  canLead: (m: SquadMember) => boolean;
   getEntityName: (type: string, id: string) => string;
   onAddMemberClick: () => void;
   onSetLeader: (agentId: string) => void;
@@ -619,6 +642,7 @@ function SquadMembersSection({
   setLeaderPending: boolean;
 }) {
   const { t } = useT("squads");
+  const { t: tOverview } = useT("overview");
   const timeAgo = useTimeAgo();
   const p = useWorkspacePaths();
   const { push } = useNavigation();
@@ -628,17 +652,27 @@ function SquadMembersSection({
       title={t(($) => $.members_tab.section_title)}
       count={members.length}
       action={
-        canManage ? (
-          <ObjectSectionAction icon={UserPlus} onClick={onAddMemberClick}>
-            {t(($) => $.members_tab.add_member_button)}
-          </ObjectSectionAction>
-        ) : null
+        <>
+          {runGraphHref && (
+            <ObjectSectionLink icon={Workflow} href={runGraphHref}>
+              {tOverview(($) => $.graph_squad_link)}
+            </ObjectSectionLink>
+          )}
+          {canManage ? (
+            <ObjectSectionAction icon={UserPlus} onClick={onAddMemberClick}>
+              {t(($) => $.members_tab.add_member_button)}
+            </ObjectSectionAction>
+          ) : null}
+        </>
       }
     >
       {members.length > 0 ? (
         <ObjectSectionCard>
           {members.map((m) => {
             const name = getEntityName(m.member_type, m.member_id);
+            const bindingLabel = m.use_personal_runtime
+              ? memberAgents.find((a) => a.id === m.member_id)?.bindingLabel ?? t(($) => $.personal_runtime)
+              : null;
             const leader = isLeader(m);
             const status = memberStatusById.get(m.member_id);
             const statusValue = status?.status ?? null;
@@ -649,7 +683,7 @@ function SquadMembersSection({
             const activeIssues = status?.active_issues ?? [];
             const primaryIssue = activeIssues[0];
             const extraIssueCount = Math.max(0, activeIssues.length - 1);
-            const canMakeLeader = canManage && m.member_type === "agent" && !leader && !isArchived(m);
+            const canMakeLeader = canManage && !leader && canLead(m);
             const canRemove = canManage && !leader;
             const hasMenu = m.member_type === "agent" || canMakeLeader || canRemove;
             return (
@@ -658,21 +692,28 @@ function SquadMembersSection({
                   actorType={m.member_type}
                   actorId={m.member_id}
                   size="md"
-                  showStatusDot
+                  showStatusDot={!m.use_personal_runtime}
                   enableHoverCard={m.member_type === "agent"}
                   hoverCardVariant="live"
                 />
                 <div className="flex min-w-0 flex-1 items-center gap-2">
-                  <span className="truncate font-medium">{name}</span>
+                  {bindingLabel ? (
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium">{name}</span>
+                      <span className="block text-caption text-muted-foreground whitespace-normal wrap-anywhere">{bindingLabel}</span>
+                    </span>
+                  ) : (
+                    <span className="truncate font-medium">{name}</span>
+                  )}
                   {leader && (
                     <span className="inline-flex shrink-0 items-center gap-0.5 rounded-sm border px-1 text-caption text-muted-foreground">
                       <Crown className="size-3" />
                       {t(($) => $.members_tab.leader_chip)}
                     </span>
                   )}
-                  <span className="shrink-0 text-caption text-muted-foreground">
-                    {t(($) => $.member_type[m.member_type])}
-                  </span>
+                  {!bindingLabel && (
+                    <span className="shrink-0 text-caption text-muted-foreground">{t(($) => $.member_type[m.member_type])}</span>
+                  )}
                   {canManage ? (
                     <RoleEditor
                       value={m.role ?? ""}
@@ -682,7 +723,7 @@ function SquadMembersSection({
                     <span className="min-w-0 truncate text-caption text-muted-foreground">· {m.role}</span>
                   ) : null}
                 </div>
-                {m.member_type === "agent" && (
+                {m.member_type === "agent" && !m.use_personal_runtime && (
                   <div className="flex min-w-0 max-w-[45%] shrink-0 items-center gap-1 text-caption text-muted-foreground">
                     {statusValue === "working" && primaryIssue ? (
                       <>
@@ -790,6 +831,7 @@ function SquadInstructionsSection({
   onSave: (instructions: string) => Promise<void>;
 }) {
   const { t } = useT("squads");
+  const editorRef = useRef<ContentEditorRef>(null);
   const saved = squad.instructions ?? "";
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(saved);
@@ -801,9 +843,12 @@ function SquadInstructionsSection({
   }, [saved, editing]);
 
   const handleSave = async () => {
+    // A paste or deletion can still be inside the editor debounce.
+    const pending = editorRef.current?.flushPendingUpdate();
+    if (pending != null) setValue(pending);
     setSaving(true);
     try {
-      await onSave(value);
+      await onSave(pending ?? value);
       setEditing(false);
     } catch {
       // toast handled by parent
@@ -830,6 +875,7 @@ function SquadInstructionsSection({
           </p>
           <div className="rounded-lg border bg-card px-3 py-2.5 transition-colors focus-within:border-input">
             <ContentEditor
+              ref={editorRef}
               key={squad.id}
               value={value}
               onUpdate={setValue}
@@ -856,7 +902,7 @@ function SquadInstructionsSection({
             </Button>
             <Button size="sm" onClick={() => void handleSave()} disabled={!isDirty || saving}>
               {saving ? (
-                <Loader2 className="size-3.5 animate-spin" />
+                <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
               ) : (
                 <Save className="size-3.5" />
               )}
@@ -929,7 +975,7 @@ function SquadProperties({
   squad,
   members,
   canManage,
-  isArchived,
+  canLead,
   getEntityName,
   onSetLeader,
   setLeaderPending,
@@ -937,7 +983,7 @@ function SquadProperties({
   squad: Squad;
   members: SquadMember[];
   canManage: boolean;
-  isArchived: (m: SquadMember) => boolean;
+  canLead: (m: SquadMember) => boolean;
   getEntityName: (type: string, id: string) => string;
   onSetLeader: (agentId: string) => void;
   setLeaderPending: boolean;
@@ -946,7 +992,7 @@ function SquadProperties({
   const locale = useLocale();
   const timeAgo = useTimeAgo();
   const leaderName = getEntityName("agent", squad.leader_id);
-  const leaderCandidates = members.filter((m) => m.member_type === "agent" && !isArchived(m));
+  const leaderCandidates = members.filter(canLead);
   const leaderValue = (
     <>
       <ActorAvatar actorType="agent" actorId={squad.leader_id} size="xs" />
@@ -1041,12 +1087,16 @@ function AddMemberDialog({
   onSubmit,
 }: {
   availableMembers: MemberWithUser[];
-  availableAgents: Agent[];
+  availableAgents: SquadMemberAgent[];
   onClose: () => void;
-  onSubmit: (input: { type: "agent" | "member"; id: string; role?: string }) => Promise<void>;
+  onSubmit: (input: { type: "agent" | "member"; id: string; definition?: boolean; role?: string }) => Promise<void>;
 }) {
   const { t } = useT("squads");
-  const [target, setTarget] = useState<{ type: "agent" | "member"; id: string; name: string } | null>(null);
+  const [selection, setSelection] = useState<{ type: "agent" | "member"; id: string; definition?: boolean; name: string } | null>(null);
+  // A permissions refresh can remove the selection while the dialog is open.
+  const target = selection?.type === "agent" && !availableAgents.some((a) => a.id === selection.id && !!a.share_definition === !!selection.definition)
+    ? null
+    : selection;
   const [role, setRole] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerFilter, setPickerFilter] = useState("");
@@ -1054,7 +1104,7 @@ function AddMemberDialog({
 
   const query = pickerFilter.trim().toLowerCase();
   const filteredMembers = availableMembers.filter((m) => m.name.toLowerCase().includes(query) || matchesPinyin(m.name, query));
-  const filteredAgents = availableAgents.filter((a) => a.name.toLowerCase().includes(query) || matchesPinyin(a.name, query));
+  const filteredAgents = availableAgents.filter((a) => matchesSquadAgent(a, query));
 
   const canSubmit = !!target && !submitting;
 
@@ -1062,7 +1112,7 @@ function AddMemberDialog({
     if (!target) return;
     setSubmitting(true);
     try {
-      await onSubmit({ type: target.type, id: target.id, role });
+      await onSubmit({ type: target.type, id: target.id, definition: target.definition, role });
       onClose();
     } catch {
       setSubmitting(false);
@@ -1092,8 +1142,8 @@ function AddMemberDialog({
                     {target?.name ?? t(($) => $.add_member_dialog.select_target)}
                   </div>
                   {target && (
-                    <div className="truncate text-caption text-muted-foreground">
-                      {t(($) => $.member_type[target.type])}
+                    <div className="text-caption text-muted-foreground whitespace-normal wrap-anywhere">
+                      {target.definition ? availableAgents.find((a) => a.id === target.id)?.bindingLabel : t(($) => $.member_type[target.type])}
                     </div>
                   )}
                 </div>
@@ -1118,7 +1168,7 @@ function AddMemberDialog({
                           key={m.user_id}
                           selected={target?.type === "member" && target.id === m.user_id}
                           onClick={() => {
-                            setTarget({ type: "member", id: m.user_id, name: m.name });
+                            setSelection({ type: "member", id: m.user_id, name: m.name });
                             setPickerOpen(false);
                             setPickerFilter("");
                           }}
@@ -1136,13 +1186,16 @@ function AddMemberDialog({
                           key={a.id}
                           selected={target?.type === "agent" && target.id === a.id}
                           onClick={() => {
-                            setTarget({ type: "agent", id: a.id, name: a.name });
+                            setSelection({ type: "agent", id: a.id, name: a.name, definition: a.share_definition });
                             setPickerOpen(false);
                             setPickerFilter("");
                           }}
                         >
-                          <ActorAvatar actorType="agent" actorId={a.id} size="sm" showStatusDot />
-                          <span>{a.name}</span>
+                          <ActorAvatar actorType="agent" actorId={a.id} size="sm" showStatusDot={!a.share_definition} />
+                          <span className="min-w-0 text-left">
+                            <span className="block truncate">{a.name}</span>
+                            {a.bindingLabel && <span className="block text-caption text-muted-foreground whitespace-normal wrap-anywhere">{a.bindingLabel}</span>}
+                          </span>
                         </PickerItem>
                       ))}
                     </PickerSection>
@@ -1175,7 +1228,7 @@ function AddMemberDialog({
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>{t(($) => $.add_member_dialog.cancel)}</Button>
           <Button onClick={() => void handleSubmit()} disabled={!canSubmit}>
-            {submitting ? <Loader2 className="size-3.5 animate-spin" /> : t(($) => $.add_member_dialog.add)}
+            {submitting ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" /> : t(($) => $.add_member_dialog.add)}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1304,12 +1357,13 @@ function SquadDescriptionEditor({
         }}
         onBlur={finish}
         onKeyDown={(e) => {
+          if (isImeComposing(e)) return;
           if (e.key === "Escape") {
             discardRef.current = true;
             e.currentTarget.blur();
             return;
           }
-          if (e.defaultPrevented || e.repeat || isImeComposing(e)) return;
+          if (e.defaultPrevented || e.repeat) return;
           if (shortcutMatchesEvent(getShortcut("send"), e.nativeEvent)) {
             e.preventDefault();
             e.currentTarget.blur();

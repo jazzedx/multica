@@ -20,6 +20,20 @@ describe("resolveRailOrder", () => {
     ).toEqual(["work", "boards", "docs", "team", "chat", "autopilots", "cockpit"]);
   });
 
+
+  it("preserves a custom board position and migrates pre-board layouts", () => {
+    const order = ["team", "boards", "chat", "work", "docs", "autopilots", "cockpit"];
+    expect(resolveRailOrder(order)).toEqual(order);
+    expect(resolveRailOrder(["chat", "docs", "work", "team", "autopilots"]))
+      .toEqual(["chat", "docs", "work", "boards", "team", "autopilots", "cockpit"]);
+  });
+
+  it("drops the retired Repositories and Servers spaces from a saved order", () => {
+    expect(
+      resolveRailOrder(["servers", "chat", "work", "boards", "repositories", "docs", "team", "autopilots"]),
+    ).toEqual(["chat", "work", "boards", "docs", "team", "autopilots", "cockpit"]);
+  });
+
   it("keeps a saved order", () => {
     const saved = ["chat", "work", "boards", "docs", "team", "autopilots", "cockpit"];
     expect(resolveRailOrder(saved)).toEqual(saved);

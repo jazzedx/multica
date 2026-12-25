@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider } from "@multica/core/i18n/react";
@@ -9,7 +9,7 @@ import enLayout from "../../locales/en/layout.json";
 
 const apiMock = vi.hoisted(() => ({ listDocTree: vi.fn(), createDoc: vi.fn() }));
 const push = vi.hoisted(() => vi.fn());
-vi.mock("@multica/core/api", () => ({ api: apiMock }));
+vi.mock("@multica/core/api", async (original) => ({ ...await original<object>(), api: apiMock }));
 vi.mock("@multica/core/hooks", async (original) => ({
   ...await original<object>(), useWorkspaceId: () => "ws",
 }));
@@ -76,7 +76,7 @@ it("offers to fill an empty folder instead of saying there are no docs", async (
 
   expect(screen.getByRole("heading", { level: 1, name: "Specs" })).toBeTruthy();
   expect(screen.getByRole("heading", { level: 2, name: "This folder is empty" })).toBeTruthy();
-  expect(screen.getByText(/Create a doc in "Specs"/)).toBeTruthy();
+  expect(screen.getByText(/Create a doc in "Specs", or upload .md and .txt files/)).toBeTruthy();
   expect(screen.queryByText("No docs yet")).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: "New folder" }));
@@ -109,4 +109,68 @@ it("explains a failed load and retries it", async () => {
   apiMock.listDocTree.mockResolvedValueOnce({ folders: [], docs: [doc("a", "Runbook")] });
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(await screen.findByRole("link", { name: "Runbook" })).toBeTruthy();
+});
+
+const specs = { id: "specs", title: "Specs", parentId: null };
+const file = (name: string) => new File(["# Hi"], name);
+/** Stands in for the native picker, which jsdom does not open. */
+function pickFiles(button: HTMLElement, files: File[]) {
+  const input = screen.getByTestId<HTMLInputElement>("doc-upload-input");
+  const opened = vi.spyOn(input, "click").mockImplementation(() => undefined);
+  fireEvent.click(button);
+  expect(opened).toHaveBeenCalledTimes(1);
+  fireEvent.change(input, { target: { files } });
+}
+
+it.each([
+  ["empty home", { folders: [], docs: [] }, undefined, 2],
+  ["home with docs", { folders: [], docs: [doc("a", "Runbook")] }, undefined, 1],
+  ["empty folder", { folders: [specs], docs: [] }, "specs", 2],
+  ["folder with docs", { folders: [specs], docs: [doc("a", "Runbook", "specs")] }, "specs", 1],
+])("offers uploading on the %s", (_name, tree, folderId, buttons) => {
+  qc.setQueryData(docKeys.tree("ws"), tree);
+  mount(folderId);
+  expect(screen.getAllByRole("button", { name: "Upload documents" })).toHaveLength(buttons);
+});
+
+it("does not offer uploading into a folder that is gone", () => {
+  qc.setQueryData(docKeys.tree("ws"), { folders: [], docs: [] });
+  mount("deleted");
+  expect(screen.queryByRole("button", { name: "Upload documents" })).toBeNull();
+});
+
+it("uploads picked files to the top level and lists what was created and skipped", async () => {
+  qc.setQueryData(docKeys.tree("ws"), { folders: [], docs: [doc("a", "Runbook")] });
+  apiMock.createDoc.mockResolvedValue(doc("new", "Guide"));
+  mount();
+  pickFiles(screen.getByRole("button", { name: "Upload documents" }), [file("Guide.md"), file("photo.png")]);
+
+  const dialog = await screen.findByRole("dialog", { name: "Upload finished" });
+  expect(apiMock.createDoc).toHaveBeenCalledTimes(1);
+  expect(apiMock.createDoc).toHaveBeenCalledWith({
+    title: "Guide", content: "# Hi", folderId: null, visibility: "workspace",
+  });
+  expect(within(dialog).getByText("Upload to: Workspace (top level)")).toBeTruthy();
+  expect(within(dialog).getByRole("link", { name: "Guide" }).getAttribute("href")).toBe("/docs/new");
+  expect(within(dialog).getByText("photo.png")).toBeTruthy();
+  expect(within(dialog).getByText("Only .md, .markdown and .txt files can be uploaded.")).toBeTruthy();
+});
+
+it("takes files dropped on a folder page and names the destination", async () => {
+  qc.setQueryData(docKeys.tree("ws"), { folders: [specs], docs: [] });
+  apiMock.createDoc.mockResolvedValue(doc("new", "Guide", "specs"));
+  mount("specs");
+  const area = screen.getByTestId("doc-drop-area");
+
+  // Something dragged inside the browser is not a file from the computer.
+  fireEvent.dragEnter(area, { dataTransfer: { types: ["text/plain"], files: [] } });
+  expect(screen.queryByRole("status")).toBeNull();
+
+  const dataTransfer = { types: ["Files"], files: [file("Guide.md")] };
+  fireEvent.dragEnter(area, { dataTransfer });
+  expect(screen.getByRole("status").textContent).toBe("Drop to upload to: Specs");
+  fireEvent.drop(area, { dataTransfer });
+  expect(screen.queryByRole("status")).toBeNull();
+  await screen.findByRole("dialog", { name: "Upload finished" });
+  expect(apiMock.createDoc).toHaveBeenCalledWith({ title: "Guide", content: "# Hi", folderId: "specs" });
 });

@@ -29,6 +29,7 @@ const (
 	DaemonAuthPathDaemonToken = "daemon_token"
 	DaemonAuthPathPAT         = "pat"
 	DaemonAuthPathJWT         = "jwt"
+	DaemonAuthPathCredential  = "daemon_credential"
 )
 
 // DaemonWorkspaceIDFromContext returns the workspace ID set by DaemonAuth middleware.
@@ -221,16 +222,59 @@ func DaemonAuth(queries *db.Queries, patCache *auth.PATCache, daemonCache *auth.
 				return
 			}
 
+			// Daemon login credential: "mdc_" prefix. Acts as its owner on the
+			// daemon routes only.
+			if strings.HasPrefix(tokenString, auth.DaemonCredentialPrefix) {
+				hash := auth.HashToken(tokenString)
+				userID, ok := patCache.Get(r.Context(), hash)
+				if !ok {
+					if queries == nil {
+						writeError(w, http.StatusUnauthorized, "invalid daemon credential")
+						return
+					}
+					cred, err := queries.GetDaemonCredentialByHash(r.Context(), hash)
+					if err != nil {
+						if r.Context().Err() == context.Canceled && errors.Is(err, context.Canceled) {
+							w.WriteHeader(StatusClientClosedRequest)
+							return
+						}
+						slog.Warn("daemon_auth: invalid daemon credential", "path", r.URL.Path, "error", err)
+						writeError(w, http.StatusUnauthorized, "invalid daemon credential")
+						return
+					}
+					userID = uuidToString(cred.UserID)
+					patCache.Set(r.Context(), hash, userID, auth.TTLForExpiry(time.Now(), time.Time{}))
+					go queries.UpdateDaemonCredentialLastUsed(context.Background(), cred.ID)
+				}
+				if rejectDeniedUser(w, r, userID, "", DaemonAuthPathCredential) {
+					return
+				}
+				r.Header.Set("X-User-ID", userID)
+				ctx := context.WithValue(r.Context(), ctxKeyDaemonAuthPath, DaemonAuthPathCredential)
+				next.ServeHTTP(w, r.WithContext(ctx))
+				return
+			}
+
 			// Fallback: PAT tokens ("mul_" prefix).
 			if strings.HasPrefix(tokenString, "mul_") {
 				hash := auth.HashToken(tokenString)
 
-				if userID, ok := patCache.Get(r.Context(), hash); ok {
-					if rejectDeniedUser(w, r, userID, "", DaemonAuthPathPAT) {
+				if entry, ok := patCache.GetEntry(r.Context(), hash); ok {
+					if rejectDeniedUser(w, r, entry.UserID, "", DaemonAuthPathPAT) {
 						return
 					}
-					r.Header.Set("X-User-ID", userID)
+					if !auth.PATAllowsREST(entry.Scopes) {
+						writeError(w, http.StatusForbidden, "token scope does not allow daemon access")
+						return
+					}
+					r.Header.Set("X-User-ID", entry.UserID)
 					ctx := context.WithValue(r.Context(), ctxKeyDaemonAuthPath, DaemonAuthPathPAT)
+					ctx = WithPersonalAccessToken(ctx, PATAuth{
+						UserID:      entry.UserID,
+						TokenPrefix: entry.TokenPrefix,
+						Scopes:      entry.Scopes,
+						WorkspaceID: entry.WorkspaceID,
+					})
 					next.ServeHTTP(w, r.WithContext(ctx))
 					return
 				}
@@ -254,19 +298,39 @@ func DaemonAuth(queries *db.Queries, patCache *auth.PATCache, daemonCache *auth.
 				if rejectDeniedUser(w, r, userID, "", DaemonAuthPathPAT) {
 					return
 				}
-				r.Header.Set("X-User-ID", userID)
-
+				wsID := ""
+				if pat.WorkspaceID.Valid {
+					wsID = uuidToString(pat.WorkspaceID)
+				}
+				entry := auth.CachedPAT{
+					UserID:      userID,
+					TokenPrefix: pat.TokenPrefix,
+					Scopes:      pat.Scopes,
+					WorkspaceID: wsID,
+				}
 				var expiresAt time.Time
 				if pat.ExpiresAt.Valid {
 					expiresAt = pat.ExpiresAt.Time
 				}
-				patCache.Set(r.Context(), hash, userID, auth.TTLForExpiry(time.Now(), expiresAt))
+				patCache.SetEntry(r.Context(), hash, entry, auth.TTLForExpiry(time.Now(), expiresAt))
+
+				if !auth.PATAllowsREST(pat.Scopes) {
+					writeError(w, http.StatusForbidden, "token scope does not allow daemon access")
+					return
+				}
+				r.Header.Set("X-User-ID", userID)
 
 				// Cache miss = first request in this TTL window. Refresh
 				// last_used_at; subsequent hits skip the write entirely.
 				go queries.UpdatePersonalAccessTokenLastUsed(context.Background(), pat.ID)
 
 				ctx := context.WithValue(r.Context(), ctxKeyDaemonAuthPath, DaemonAuthPathPAT)
+				ctx = WithPersonalAccessToken(ctx, PATAuth{
+					UserID:      userID,
+					TokenPrefix: pat.TokenPrefix,
+					Scopes:      pat.Scopes,
+					WorkspaceID: wsID,
+				})
 				next.ServeHTTP(w, r.WithContext(ctx))
 				return
 			}
@@ -292,6 +356,10 @@ func DaemonAuth(queries *db.Queries, patCache *auth.PATCache, daemonCache *auth.
 			sub, ok := claims["sub"].(string)
 			if !ok || strings.TrimSpace(sub) == "" {
 				writeError(w, http.StatusUnauthorized, "invalid claims")
+				return
+			}
+			if !auth.PasswordSessionValid(r.Context(), queries, claims) {
+				writeError(w, 401, "session expired")
 				return
 			}
 			email, _ := claims["email"].(string)

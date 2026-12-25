@@ -94,13 +94,13 @@ func (h *Handler) directSquadHandoffAuthor(ctx context.Context, issue db.Issue, 
 	if err != nil || !task.AgentID.Valid || uuidToString(task.AgentID) != actorID || task.IssueID != issue.ID {
 		return nil
 	}
-	if task.AgentID == squad.LeaderID {
-		if !task.IsLeaderTask || task.SquadID != squad.ID {
+	if task.IsLeaderTask {
+		if !h.currentSquadLeaderTask(ctx, task, squad) {
 			return nil
 		}
 		return &squadHandoffAuthor{squad: squad, agentID: task.AgentID, isLeader: true}
 	}
-	if task.IsLeaderTask || !h.isSquadAgentMember(ctx, squad, task.AgentID) {
+	if !h.isSquadAgentMember(ctx, squad, task.AgentID) {
 		return nil
 	}
 	return &squadHandoffAuthor{squad: squad, agentID: task.AgentID}
@@ -110,7 +110,7 @@ func (h *Handler) isSquadAgentMember(ctx context.Context, squad db.Squad, agentI
 	if agentID == squad.LeaderID {
 		return false
 	}
-	ok, err := h.Queries.IsSquadMember(ctx, db.IsSquadMemberParams{SquadID: squad.ID, MemberType: "agent", MemberID: agentID})
+	ok, err := h.Queries.IsSquadWorker(ctx, db.IsSquadWorkerParams{SquadID: squad.ID, AgentID: agentID})
 	return err == nil && ok
 }
 
@@ -142,6 +142,7 @@ func (h *Handler) applyDirectSquadHandoff(ctx context.Context, issue db.Issue, a
 		}
 		if !historyLoaded {
 			history, _ = h.Queries.ListRecentSquadHandoffs(ctx, db.ListRecentSquadHandoffsParams{IssueID: issue.ID, RowLimit: squadHandoffHistoryLimit})
+			history = withoutCommentHandoffs(history, opts.ExcludeTriggerCommentID)
 			historyLoaded = true
 		}
 		round := squadHandoffRound(history, author.agentID, trigger.Agent.ID)
@@ -151,8 +152,9 @@ func (h *Handler) applyDirectSquadHandoff(ctx context.Context, issue db.Issue, a
 		} else {
 			if memberHandoffsToday < 0 {
 				memberHandoffsToday, _ = h.Queries.CountSquadMemberHandoffsSince(ctx, db.CountSquadMemberHandoffsSinceParams{
-					IssueID: issue.ID,
-					Since:   pgtype.Timestamptz{Time: time.Now().Add(-24 * time.Hour), Valid: true},
+					IssueID:          issue.ID,
+					Since:            pgtype.Timestamptz{Time: time.Now().Add(-24 * time.Hour), Valid: true},
+					ExcludeCommentID: pgtype.Text{String: uuidToString(opts.ExcludeTriggerCommentID), Valid: opts.ExcludeTriggerCommentID.Valid},
 				})
 			}
 			if memberHandoffsToday >= service.SquadHandoffDailyLimit {
@@ -177,27 +179,44 @@ func (h *Handler) applyDirectSquadHandoff(ctx context.Context, issue db.Issue, a
 			}
 		}
 	}
-	if redirect == "" {
-		for _, trigger := range kept {
-			if trigger.Source == commentTriggerSourceMentionAgent && trigger.Agent.ID == author.squad.LeaderID {
-				plan.add(squadHandoffRecord{kind: squadHandoffKindLeader, toType: "agent", toID: author.squad.LeaderID, agentID: author.squad.LeaderID})
-				break
-			}
-		}
-		return kept, targets
-	}
+	// Both a mention of the leader and a mention of the squad can resolve
+	// to the same personal executor. Record the actual recipient once.
 	for _, trigger := range kept {
-		if trigger.Agent.ID == author.squad.LeaderID {
-			plan.add(squadHandoffRecord{kind: squadHandoffKindLeader, toType: "agent", toID: author.squad.LeaderID, reason: redirect, agentID: author.squad.LeaderID})
+		if trigger.Agent.ID == author.squad.LeaderID || (trigger.Squad != nil && trigger.Squad.ID == author.squad.ID) {
+			plan.add(squadHandoffRecord{kind: squadHandoffKindLeader, toType: "agent", toID: trigger.Agent.ID, reason: redirect, agentID: trigger.Agent.ID})
 			return kept, targets
 		}
+	}
+	if redirect == "" {
+		return kept, targets
 	}
 	if leader, ok := h.routeAssignedSquadLeaderFallback(ctx, issue, "agent", uuidToString(author.agentID), opts); ok {
 		leader.NonLeaderAgentReply = true
 		kept = append(kept, leader)
-		plan.add(squadHandoffRecord{kind: squadHandoffKindLeader, toType: "agent", toID: author.squad.LeaderID, reason: redirect, agentID: author.squad.LeaderID})
+		plan.add(squadHandoffRecord{kind: squadHandoffKindLeader, toType: "agent", toID: leader.Agent.ID, reason: redirect, agentID: leader.Agent.ID})
 	}
 	return kept, targets
+}
+
+// withoutCommentHandoffs drops the records a comment wrote on its first
+// routing, so replaying an accepted comment does not count its own handoff
+// against the round and daily limits.
+func withoutCommentHandoffs(history []db.ActivityLog, commentID pgtype.UUID) []db.ActivityLog {
+	if !commentID.Valid {
+		return history
+	}
+	id := uuidToString(commentID)
+	kept := history[:0:0]
+	for _, row := range history {
+		var d struct {
+			CommentID string `json:"comment_id"`
+		}
+		if json.Unmarshal(row.Details, &d) == nil && d.CommentID == id {
+			continue
+		}
+		kept = append(kept, row)
+	}
+	return kept
 }
 
 // squadHandoffRound is the round a new from→to member handoff would start:

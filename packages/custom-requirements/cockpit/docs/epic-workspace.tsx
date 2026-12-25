@@ -110,7 +110,6 @@ export function EpicNextStrip({ nextGate }: { nextGate: AnalysisGateId | null })
 
 export interface EpicOutputPanelProps {
   epic: RequirementSplitNode;
-  nextGate: AnalysisGateId | null;
   childrenLoadState?: SplitChildrenLoadState;
   onSelect: (requirementId: string) => void;
   onOpenDoc: (docId: string, category: "PRD" | "UED") => void;
@@ -121,7 +120,6 @@ export interface EpicOutputPanelProps {
 /** Feature / Story (L1) output of the selected Epic, beside the studio cards. */
 export function EpicOutputPanel({
   epic,
-  nextGate,
   childrenLoadState,
   onSelect,
   onOpenDoc,
@@ -150,18 +148,6 @@ export function EpicOutputPanel({
                 ? COPY.outputChildrenError
                 : COPY.outputEmpty}
           </p>
-          {nextGate === "gate_2" ? (
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              data-epic-output-locate-g2
-              className="justify-self-start"
-              onClick={() => locateGateCard("gate_2")}
-            >
-              {COPY.outputLocateG2}
-            </Button>
-          ) : null}
         </div>
       ) : (
         <ul className="grid min-w-0 gap-2">

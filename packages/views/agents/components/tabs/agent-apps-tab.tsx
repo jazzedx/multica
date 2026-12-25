@@ -28,6 +28,7 @@ import type {
 import { appAccountStatus } from "../../../common/app-status";
 import { ComposioToolkitLogo } from "../../../common/composio-toolkit-logo";
 import { ConnectAppDialog } from "../../../common/connect-app-dialog";
+import { isCLIApp } from "../../../common/native-app";
 import { SavedAppRestriction } from "../../../common/saved-app-restriction";
 import { AppLink } from "../../../navigation";
 import { PaidFeatureNotice, usePaidFeatureErrorMessage } from "../../../billing";
@@ -38,8 +39,7 @@ import { useAppStatusLabel } from "../use-agent-apps";
 
 const SCOPES: readonly AppAccountScope[] = ["team", "personal"];
 
-/** Apps this agent can use and whose account each acts as.
- * Team account changes require a workspace admin. */
+/** Apps this agent can use and whose account each acts as. */
 export function AgentAppsTab({ agent }: { agent: Agent }) {
   const { t } = useT("agents");
   const { t: ts } = useT("settings");
@@ -75,8 +75,11 @@ export function AgentAppsTab({ agent }: { agent: Agent }) {
     hasExistingConfig: apps.some((a) => a.account_scope === "team"),
   });
   const canAddTeam = teamAccess.canAdd;
+  // The workspace's accounts set the row order, then any saved app without an
+  // active account. Switching an app on or off only changes its grant, so
+  // rows never jump position.
   const visibleSlugs = useMemo(() => {
-    const slugs = new Set(apps.map((app) => app.toolkit_slug));
+    const slugs = new Set<string>();
     for (const scope of SCOPES) {
       for (const connection of overview.data?.[scope] ?? []) {
         if (connection.status === "active") {
@@ -84,6 +87,7 @@ export function AgentAppsTab({ agent }: { agent: Agent }) {
         }
       }
     }
+    for (const app of apps) slugs.add(app.toolkit_slug);
     return [...slugs];
   }, [apps, overview.data]);
 
@@ -135,7 +139,7 @@ export function AgentAppsTab({ agent }: { agent: Agent }) {
 
       {canManageTeam && (teamAccess.state === "read_only" || teamAccess.state === "unavailable") &&
         (overview.data?.team ?? []).some((c) => c.status === "active") ? (
-        <PaidFeatureNotice state={teamAccess.state} />
+        <PaidFeatureNotice state={teamAccess.state} feature="team_app_accounts" workspaceId={wsId} />
       ) : null}
 
       {visibleSlugs.length === 0 ? (
@@ -146,15 +150,15 @@ export function AgentAppsTab({ agent }: { agent: Agent }) {
             const app = apps.find((item) => item.toolkit_slug === slug);
             const entry = appBySlug.get(slug);
             const name = entry?.name || slug;
-            const hasTeam = connected.has(`team:${slug}`);
+            const isCLI = isCLIApp(slug, entry, overview.data);
+            const hasTeam = !isCLI && connected.has(`team:${slug}`);
             const hasPersonal = connected.has(`personal:${slug}`);
-            const availableScopes = SCOPES.filter((scope) => connected.has(`${scope}:${slug}`));
-            const canUseTeam = canManageTeam && (canAddTeam || app?.account_scope === "team");
-            const defaultScope = scopeForNewApp(overview.data, slug, entry?.recommended_scope, canAddTeam);
+            const availableScopes = SCOPES.filter((scope) => (scope !== "team" || !isCLI) && connected.has(`${scope}:${slug}`));
+            const canUseTeam = !isCLI && (canAddTeam || app?.account_scope === "team");
+            const defaultScope = scopeForNewApp(overview.data, slug, entry?.recommended_scope, canAddTeam && !isCLI);
             const scope = app?.account_scope ?? defaultScope;
             const accountStatus = appAccountStatus(overview.data, scope, slug);
             const isConnected = accountStatus === "connected";
-            const lockedTeam = scope === "team" && !canManageTeam;
             const canEnable = catalog.isSuccess && !!entry && entry.allowed !== false;
             const canRaiseLevel = scope !== "team" || canAddTeam;
             const canConnect = !!app && !isConnected && (scope === "personal" || (canManageTeam && (canAddTeam || accountStatus === "needs_reconnecting")));
@@ -165,7 +169,7 @@ export function AgentAppsTab({ agent }: { agent: Agent }) {
                   {entry ? (
                     <ComposioToolkitLogo slug={slug} name={name} fallbackLogo={entry.logo} className={app ? undefined : "grayscale"} />
                   ) : (
-                    <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-xs bg-muted text-caption font-semibold text-muted-foreground">
+                    <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-xs bg-muted text-caption font-medium text-muted-foreground">
                       {name.charAt(0).toUpperCase()}
                     </span>
                   )}
@@ -204,23 +208,22 @@ export function AgentAppsTab({ agent }: { agent: Agent }) {
                   )}
                   {app && hasTeam && hasPersonal && (
                     <RadioGroup
-                      className="inline-flex h-7 shrink-0 items-center rounded-lg bg-muted p-[3px]"
+                      className="inline-flex h-7 shrink-0 items-center rounded-lg bg-muted p-1"
                       aria-label={t(($) => $.tab_body.connected_apps.account_for, { app: name })}
                       value={scope}
-                      disabled={update.isPending || lockedTeam || entry?.allowed === false}
+                      disabled={update.isPending || entry?.allowed === false}
                       onValueChange={(value) => {
-                        if ((value === "team" || value === "personal") && value !== scope && canManageTeam && (value !== "team" || canUseTeam) && entry?.allowed !== false && !update.isPending) patch(slug, { account_scope: value });
+                        if ((value === "team" || value === "personal") && value !== scope && (value !== "team" || canUseTeam) && entry?.allowed !== false && !update.isPending) patch(slug, { account_scope: value });
                       }}
                     >
                       {SCOPES.map((value) => (
                         <Radio.Root
                           key={value}
                           value={value}
-                          className="inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-1.5 rounded-[calc(var(--radius)-3px)] border border-transparent px-1.5 py-0.5 text-caption font-medium whitespace-nowrap text-muted-foreground transition-[color,background-color,border-color,box-shadow] hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1 focus-visible:outline-ring data-disabled:pointer-events-none data-disabled:opacity-50 data-checked:bg-background data-checked:text-foreground data-checked:shadow-sm dark:data-checked:bg-input/60"
+                          className="inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-1.5 rounded-[calc(var(--radius)-3px)] border border-transparent px-1.5 py-0.5 text-caption font-medium whitespace-nowrap text-muted-foreground transition-[color,background-color,border-color,box-shadow] hover:text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-1 focus-visible:outline-ring data-disabled:pointer-events-none data-disabled:opacity-50 data-checked:bg-background data-checked:text-foreground data-checked:shadow-surface dark:data-checked:bg-input/60"
                           disabled={value === "team" && !canUseTeam}
-                          title={!canManageTeam && value === "team" ? t(($) => $.tab_body.connected_apps.team_admin_only) : undefined}
                         >
-                          {value === "team" && !canManageTeam && <Lock className="size-3" />}
+                          {value === "team" && !canUseTeam && <Lock className="size-3" />}
                           {scopeLabel(value)}
                         </Radio.Root>
                       ))}
@@ -228,12 +231,11 @@ export function AgentAppsTab({ agent }: { agent: Agent }) {
                   )}
                   <Switch
                     checked={!!app}
-                    disabled={update.isPending || (app ? lockedTeam : !canEnable)}
+                    disabled={update.isPending || (!app && !canEnable)}
                     aria-label={t(($) => $.tab_body.connected_apps.enable, { app: name })}
-                    title={lockedTeam ? t(($) => $.tab_body.connected_apps.team_admin_only) : undefined}
                     onCheckedChange={(checked) => {
                       if (checked && canEnable) save([...apps, { agent_id: agent.id, toolkit_slug: slug, account_scope: defaultScope, level: "write" }]);
-                      else if (!checked && app && !lockedTeam) save(apps.filter((item) => item.toolkit_slug !== slug));
+                      else if (!checked && app) save(apps.filter((item) => item.toolkit_slug !== slug));
                     }}
                   />
                 </div>
@@ -241,8 +243,8 @@ export function AgentAppsTab({ agent }: { agent: Agent }) {
                   <div className="w-full">
                     <SavedAppRestriction
                       kind="agent"
-                      restoreUnavailable={!lockedTeam && !canRaiseLevel ? <PaidFeatureNotice state="read_only" /> : undefined}
-                      onRestore={lockedTeam || !canRaiseLevel ? undefined : () => update.mutateAsync({
+                      restoreUnavailable={!canRaiseLevel ? <PaidFeatureNotice state="read_only" feature="team_app_accounts" workspaceId={wsId} /> : undefined}
+                      onRestore={!canRaiseLevel ? undefined : () => update.mutateAsync({
                         apps: apps.map((a) => ({
                           toolkit_slug: a.toolkit_slug,
                           account_scope: a.account_scope,
@@ -290,7 +292,7 @@ export function AgentAppsTab({ agent }: { agent: Agent }) {
 
       {update.isPending && (
         <p className="flex items-center gap-1.5 text-caption text-muted-foreground">
-          <Loader2 className="size-3 animate-spin" />
+          <Loader2 className="size-3 animate-spin motion-reduce:animate-none" />
         </p>
       )}
     </div>

@@ -1,14 +1,19 @@
 "use client";
 
 import { Check } from "@multica/ui/icons";
+import type { AppsOverview } from "@multica/core/types";
+import { nativeAppKind } from "../../common/native-app";
 import { useT } from "../../i18n";
+import { useForkAppsT } from "../i18n";
 import { ObjectPanelSection } from "../../layout/object-page";
 
 const CLASSES = ["read", "write", "send", "delete", "share"] as const;
 
 /** The kinds of action an agent with this app can take. */
-export function AppCapabilitiesCard() {
+export function AppCapabilitiesCard({ slug, overview }: { slug?: string; overview?: AppsOverview }) {
   const { t } = useT("settings");
+  const { t: tf } = useForkAppsT();
+  const nativeKind = nativeAppKind(slug, overview);
   return (
     <ObjectPanelSection title={t(($) => $.connected_apps.app_page.capabilities_title)}>
       <ul className="space-y-1.5">
@@ -23,7 +28,13 @@ export function AppCapabilitiesCard() {
         ))}
       </ul>
       <p className="pt-2 text-caption text-muted-foreground">
-        {t(($) => $.connected_apps.app_page.capabilities_note)}
+        {nativeKind === "lark"
+          ? t(($) => $.connected_apps.lark_connect.capabilities_note)
+          : nativeKind === "dingtalk"
+            ? t(($) => $.connected_apps.dingtalk_connect.capabilities_note)
+            : nativeKind === "site"
+              ? tf(($) => $.site.capabilities_note, { app: slug ?? "" })
+              : t(($) => $.connected_apps.app_page.capabilities_note)}
       </p>
     </ObjectPanelSection>
   );

@@ -241,6 +241,19 @@ it("reads conditions, caps and pauses, and drops shapes it does not know", async
   expect(blocked!.condition).toEqual({ type: "other_issue", issue_id: "y", state: "blocked", identifier: "MUL-3" });
 });
 
+it("reads why a rule waits, and treats an older or newer server as not waiting", async () => {
+  const base = {
+    id: "w", issue_id: "i", agent_id: "a", agent_name: "Emacs", instruction: "go", kind: "at", mode: "once",
+    event_types: [], filter_agent_id: null, filter_task_id: null, interval_seconds: null,
+    cron_expression: null, timezone: "UTC", next_fire_at: null, enabled: true, disabled_at: null,
+    last_task_id: null, last_error: null,
+  };
+  const rows = [{ ...base, hold_reason: "shared_agent_unavailable" }, base, { ...base, hold_reason: "someday" }, { ...base, hold_reason: 7 }];
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(rows))));
+  const listed = await client.listIssueWakeups("i");
+  expect(listed.map((wakeup) => wakeup.hold_reason ?? null)).toEqual(["shared_agent_unavailable", null, null, null]);
+});
+
 it("reads system rule rows in the workspace list", async () => {
   const page = {
     items: [{

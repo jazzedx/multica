@@ -41,6 +41,10 @@ describe("bucketDiagnosticPath", () => {
     expect(bucketDiagnosticPath("/acme/autopilots/ap-7")).toBe("/:slug/autopilots/:id");
     expect(bucketDiagnosticPath("/acme/agents/agt_9")).toBe("/:slug/agents/:id");
     expect(bucketDiagnosticPath("/acme/members/m-3")).toBe("/:slug/members/:id");
+    expect(bucketDiagnosticPath("/acme/repositories/private/activity/commit-1")).toBe(
+      "/:slug/repositories/:id/activity/:activityId",
+    );
+    expect(bucketDiagnosticPath("/acme/servers/build-02")).toBe("/:slug/servers/:id");
     expect(bucketDiagnosticPath("/acme/squads/sq.4")).toBe("/:slug/squads/:id");
     expect(bucketDiagnosticPath("/acme/runtimes/machine-1")).toBe("/:slug/runtimes/:id");
     expect(bucketDiagnosticPath("/acme/skills/skl_123")).toBe("/:slug/skills/:id");

@@ -1,0 +1,1 @@
+DROP INDEX IF EXISTS idx_experience_feedback_workspace_status;

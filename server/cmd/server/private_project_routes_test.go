@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -37,6 +38,8 @@ type privateRouteResolver func(f *privateRouteFixture, caller string) string
 // caller's own, like a notification. Every route declaring one of these is
 // probed by TestEveryRouteByProjectObjectIDHidesPrivateProjects.
 var projectScopedRouteParams = map[string]privateRouteResolver{
+	"shares/{shareId}":                 func(f *privateRouteFixture, _ string) string { return f.chatShare() },
+	"delivery-packages/{projectId}":    func(f *privateRouteFixture, _ string) string { return f.projectID },
 	"projects/{id}":                    func(f *privateRouteFixture, _ string) string { return f.projectID },
 	"resources/{resourceId}":           func(f *privateRouteFixture, _ string) string { return f.projectResource() },
 	"issue-views/{id}":                 func(f *privateRouteFixture, _ string) string { return f.projectView() },
@@ -71,31 +74,46 @@ type outsideProjectParam struct {
 // it cannot name a private project's object. A route declaring only these is
 // not probed.
 var routeParamsOutsideProjects = map[string]outsideProjectParam{
-	"workspaces/{id}":                {why: "the workspace itself"},
+	"workspaces/{id}":                {why: "the workspace itself", value: func(f *privateRouteFixture) string { return f.fx.WorkspaceID }},
+	"workspaces/{workspaceId}":       {why: "the workspace itself on build report routes", value: func(f *privateRouteFixture) string { return f.fx.WorkspaceID }},
+	"daemon-credentials/{id}":        {why: "the caller's own daemon credential"},
+	"daemon-credentials/{credId}":    {why: "a daemon credential of the workspace service account"},
+	"build-deployments/{id}":         {why: "a workspace build report, scoped by workspace and deployment ID"},
+	"commits/{sha}":                  {why: "a commit in a workspace repository"},
+	"repository-activity/{repoId}":   {why: "a workspace repository key, independent of project ids"},
 	"members/{memberId}":             {why: "a workspace membership"},
 	"invitations/{id}":               {why: "the caller's own workspace invitation"},
 	"invitations/{invitationId}":     {why: "a workspace invitation"},
 	"share-links/{code}":             {why: "a workspace join link"},
 	"share-links/{linkId}":           {why: "a workspace join link"},
 	"tokens/{id}":                    {why: "the caller's own access token"},
+	"grants/{id}":                    {why: "the caller's own MCP OAuth grant"},
 	"checkout-sessions/{sessionId}":  {why: "a billing checkout"},
 	"themes/{themeId}":               {why: "a theme store entry"},
 	"screenshots/{mode}":             {why: "a theme screenshot variant"},
 	"avatars/{sig}":                  {why: "a signed avatar URL"},
+	"v1/{robotPNG}":                  {why: "an index into a fixed set of public pixel robots"},
 	"plugin-surfaces/{token}":        {why: "a signed plugin surface URL"},
 	"runtimes/{runtimeId}":           {why: "a workspace runtime; its runs are listed, not fetched through it"},
 	"update/{updateId}":              {why: "a runtime update request"},
 	"models/{requestId}":             {why: "a runtime model-list request"},
 	"local-skills/{requestId}":       {why: "a runtime local-skill request"},
 	"import/{requestId}":             {why: "a runtime local-skill import request"},
+	"cli-tools/{tool}":               {why: "a fixed runtime-supported CLI tool name, not an object inside a project"},
 	"runtime-profiles/{profileId}":   {why: "a workspace runtime profile"},
 	"agents/{id}":                    {why: "a workspace agent; its runs are listed, not fetched through it"},
+	"editors/{userID}":               {why: "a workspace member whose permission to edit an agent is being changed"},
+	"editor-history/{revisionID}":    {why: "a revision of the agent definition scoped to its workspace, agent and owner"},
 	"pinned-agents/{agentId}":        {why: "the caller's pinned agent"},
 	"skills/{id}":                    {why: "a workspace skill"},
 	"skills/{skillId}":               {why: "a workspace skill"},
-	"files/{fileId}":                 {why: "a skill file"},
+	"files/{fileId}":                 {why: "a skill file or a file in a workspace repository commit"},
 	"versions/{version}":             {why: "a skill version"},
+	"servers/{serverId}":             {why: "a workspace-owned server connection shared with all agents in the workspace"},
+	"experience-feedback/{ref}":      {why: "a workspace feedback entry, independent of any issue linked to it"},
 	"mcp-servers/{serverId}":         {why: "a workspace MCP server"},
+	"relays/{relayID}":               {why: "a workspace relay station"},
+	"machines/{daemonId}":            {why: "a workspace machine, keyed by its daemon id"},
 	"squads/{id}":                    {why: "a workspace squad"},
 	"labels/{id}":                    {why: "a workspace label"},
 	"labels/{labelId}":               {why: "a workspace label", value: func(f *privateRouteFixture) string { return f.shared.labelID }},
@@ -115,7 +133,7 @@ var routeParamsOutsideProjects = map[string]outsideProjectParam{
 	"system-wakeups/{rule}":          {why: "a system wakeup rule name", value: func(*privateRouteFixture) string { return "child_done" }},
 	"members/{userId}":               {why: "a user", value: func(f *privateRouteFixture) string { return f.fx.UserID }},
 	"collaborators/{userId}":         {why: "a user", value: func(f *privateRouteFixture) string { return f.fx.UserID }},
-	"sessions/{sessionId}":           {why: "a chat or agent-builder session, which only its creator reaches; a hidden project drops out of its runs' context instead"},
+	"sessions/{sessionId}":           {why: "a chat or agent-builder session, which only its creator reaches; a hidden project drops out of its runs' context instead", value: func(f *privateRouteFixture) string { return f.chatSession() }},
 	"queued-tasks/{taskId}":          {why: "a run of the caller's own chat session"},
 	"draft-restores/{restoreId}":     {why: "a draft of the caller's own chat session"},
 	"wakeups/{wakeupId}":             {why: "a wakeup of the caller's own chat session"},
@@ -133,12 +151,16 @@ var routeParamsOutsideProjects = map[string]outsideProjectParam{
 	"groups/{conversationId}":        {why: "a DingTalk group"},
 	"install/{sessionId}":            {why: "an integration install session"},
 	"logins/{loginId}":               {why: "a Weixin login session"},
+	"w/{slug}":                       {why: "a workspace slug for the public MCP gateway"},
 }
 
 // routePrefixesNotProbed are route trees a member session cannot probe, each
 // with the reason.
 var routePrefixesNotProbed = map[string]string{
 	"/api/daemon/":           "daemon credentials: a runtime reaches the runs it executes, scoped by runtime ownership",
+	"/api/relay/git/":        "task-scoped Git bearer credentials, covered by TestWorkspaceRelayGitTaskScope",
+	"/api/relay/mcp/":        "task-scoped MCP bearer credentials, covered by TestRelayMCPPrivateClaim",
+	"/api/relay/calls/":      "a station opens a data socket using the credential of its active control session",
 	"/v1/":                   "Plugin API: plugin installation tokens only",
 	"/api/plugin-bridge/v1/": "plugin actions need an installed plugin, and the plugin API applies no project visibility yet (left as a decision in #10316)",
 	"/api/webhooks/":         "inbound webhooks, authenticated by their own token or signature",
@@ -160,6 +182,9 @@ type privateRouteRequest struct {
 }
 
 var privateProjectRouteRequests = map[string]privateRouteRequest{
+	"POST /api/inbox/issues/{issueId}/snooze": {body: func(*privateRouteFixture, string) string {
+		return fmt.Sprintf(`{"until":%q}`, time.Now().Add(time.Hour).UTC().Format(time.RFC3339))
+	}},
 	"POST /api/issues/{id}/labels": {body: func(f *privateRouteFixture, _ string) string {
 		return fmt.Sprintf(`{"label_id":%q}`, f.shared.labelID)
 	}},
@@ -176,6 +201,7 @@ var privateProjectRouteRequests = map[string]privateRouteRequest{
 }
 
 type privateRouteShared struct {
+	postAsInsider                      func(path, body string) routeAnswer
 	insiderID                          string
 	agentID, runtimeID                 string
 	labelID, propertyID, quickActionID string
@@ -206,6 +232,36 @@ func (f *privateRouteFixture) once(key string, create func() string) string {
 func (f *privateRouteFixture) issue() string {
 	return f.once("issue", func() string {
 		return f.fx.Issue(f.t, "Private route probe issue", dbfx.Cols{"project_id": f.projectID})
+	})
+}
+
+func (f *privateRouteFixture) chatSession() string {
+	return f.once("chatSession", func() string {
+		return f.fx.ChatSession(f.t, f.shared.agentID, dbfx.Cols{
+			"creator_id": f.shared.insiderID, "project_id": f.projectID,
+		})
+	})
+}
+
+func (f *privateRouteFixture) chatShare() string {
+	return f.once("chatShare", func() string {
+		session := f.chatSession()
+		message := f.fx.Insert(f.t, "chat_message", dbfx.Cols{
+			"chat_session_id": session, "role": "assistant", "content": "Project excerpt",
+		})
+		path := "/api/chat/sessions/" + session + "/shares"
+		preview := f.shared.postAsInsider(path+"/preview", fmt.Sprintf(`{"message_ids":[%q]}`, message))
+		var selection struct{ Fingerprint string }
+		if preview.status != http.StatusOK || json.Unmarshal([]byte(preview.body), &selection) != nil || selection.Fingerprint == "" {
+			f.t.Fatalf("preview project excerpt: %v", preview)
+		}
+		f.fx.Cleanup(f.t, "DELETE FROM chat_share WHERE workspace_id=$1 AND chat_session_id=$2", f.fx.WorkspaceID, session)
+		created := f.shared.postAsInsider(path, fmt.Sprintf(`{"message_ids":[%q],"fingerprint":%q,"days":1}`, message, selection.Fingerprint))
+		var link struct{ ID string }
+		if created.status != http.StatusCreated || json.Unmarshal([]byte(created.body), &link) != nil || link.ID == "" {
+			f.t.Fatalf("share project excerpt: %v", created)
+		}
+		return link.ID
 	})
 }
 
@@ -512,6 +568,9 @@ func TestEveryRouteByProjectObjectIDHidesPrivateProjects(t *testing.T) {
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)
 		return routeAnswer{rec.Code, rec.Body.String()}
+	}
+	shared.postAsInsider = func(path, body string) routeAnswer {
+		return call(insiderToken, http.MethodPost, path, body)
 	}
 
 	probe := func(t *testing.T, method, pattern string, params []routeParamRef, shape privateRouteRequest) {

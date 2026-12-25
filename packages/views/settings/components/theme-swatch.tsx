@@ -72,9 +72,9 @@ const THEME_SWATCH_BASE: Record<PreviewMode, SwatchTokens> = {
     foreground: "oklch(0.141 0.005 286)",
     "muted-foreground": "oklch(0.505 0.016 286)",
     brand: "oklch(0.561 0.194 256.4)",
-    warning: "oklch(0.75 0.16 85)",
-    success: "oklch(0.55 0.16 145)",
-    info: "oklch(0.55 0.18 250)",
+    warning: "oklch(0.495 0.145 72)",
+    success: "oklch(0.485 0.15 145)",
+    info: "oklch(0.485 0.18 250)",
   },
   dark: {
     "app-shell": "oklch(0.155 0.005 286)",
@@ -85,9 +85,9 @@ const THEME_SWATCH_BASE: Record<PreviewMode, SwatchTokens> = {
     foreground: "oklch(0.985 0 0)",
     "muted-foreground": "oklch(0.705 0.015 286)",
     brand: "oklch(0.65 0.16 255)",
-    warning: "oklch(0.7 0.16 85)",
-    success: "oklch(0.65 0.15 145)",
-    info: "oklch(0.65 0.18 250)",
+    warning: "oklch(0.79 0.145 78)",
+    success: "oklch(0.72 0.15 145)",
+    info: "oklch(0.74 0.16 250)",
   },
 };
 
@@ -128,15 +128,15 @@ export function ThemeSwatch({ theme, mode }: { theme: Theme; mode: PreviewMode }
       aria-hidden="true"
       data-theme-swatch={theme.id}
       data-swatch-mode={mode}
-      className="flex h-4 w-6 shrink-0 items-end overflow-hidden rounded-xs p-[2px] ring-1 ring-foreground/10"
+      className="flex h-4 w-6 shrink-0 items-end overflow-hidden rounded-xs p-0.5 ring-1 ring-foreground/10"
       style={{ background: tokens["app-shell"] }}
     >
       <span
-        className="flex size-full flex-col justify-center gap-[2px] rounded-[calc(var(--radius-xs)/2)] px-[2px]"
+        className="flex size-full flex-col justify-center gap-0.5 rounded-[calc(var(--radius-xs)/2)] px-0.5"
         style={{ background: tokens["page-canvas"], boxShadow: `inset 0 0 0 0.5px ${tokens["surface-border"]}` }}
       >
-        <span className="h-[2px] w-3/5 rounded-full" style={{ background: tokens.foreground }} />
-        <span className="h-[2px] w-2/5 rounded-full" style={{ background: tokens.brand }} />
+        <span className="h-0.5 w-3/5 rounded-full" style={{ background: tokens.foreground }} />
+        <span className="h-0.5 w-2/5 rounded-full" style={{ background: tokens.brand }} />
       </span>
     </span>
   );

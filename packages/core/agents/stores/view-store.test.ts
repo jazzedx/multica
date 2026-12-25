@@ -238,7 +238,6 @@ describe("useAgentsViewStore", () => {
       await flush();
 
       expect(useAgentsViewStore.getState().hiddenColumns).toEqual([
-        "owner",
         "access",
         "created",
       ]);
@@ -255,6 +254,69 @@ describe("useAgentsViewStore", () => {
       await flush();
 
       expect(useAgentsViewStore.getState().hiddenColumns).toEqual(["created", "runs"]);
+    });
+  });
+
+  describe("owner column default (VTX-66)", () => {
+    it("shows the owner column by default", async () => {
+      setCurrentWorkspace("acme", "ws_a");
+      await flush();
+      await flush();
+      expect(useAgentsViewStore.getState().hiddenColumns).not.toContain("owner");
+    });
+
+    it("moves a v2 payload still on the v2 default to showing owner", async () => {
+      localStorage.setItem(
+        "multica_agents_view:acme",
+        JSON.stringify({
+          state: {
+            scope: "all",
+            hiddenColumns: ["owner", "access", "created"],
+          },
+          version: 2,
+        }),
+      );
+
+      setCurrentWorkspace("acme", "ws_a");
+      await flush();
+      await flush();
+
+      const state = useAgentsViewStore.getState();
+      expect(state.hiddenColumns).toEqual(["access", "created"]);
+      expect(state.scope).toBe("all");
+    });
+
+    it("keeps a v2 payload that hides owner explicitly", async () => {
+      localStorage.setItem(
+        "multica_agents_view:acme",
+        JSON.stringify({
+          state: { hiddenColumns: ["owner", "created"] },
+          version: 2,
+        }),
+      );
+
+      setCurrentWorkspace("acme", "ws_a");
+      await flush();
+      await flush();
+
+      expect(useAgentsViewStore.getState().hiddenColumns).toEqual([
+        "owner",
+        "created",
+      ]);
+    });
+
+    it("lets the user hide owner again after the default changed", async () => {
+      setCurrentWorkspace("acme", "ws_a");
+      await flush();
+      await flush();
+
+      useAgentsViewStore.getState().toggleColumn("owner");
+      await flush();
+
+      expect(useAgentsViewStore.getState().hiddenColumns).toContain("owner");
+      const raw = localStorage.getItem("multica_agents_view:acme");
+      expect(raw).not.toBeNull();
+      expect(JSON.parse(raw as string).state.hiddenColumns).toContain("owner");
     });
   });
 

@@ -208,7 +208,7 @@ function ConfigForm({
       ))}
       <div className="flex justify-end">
         <Button size="sm" disabled={!canManage || configureMutation.isPending} onClick={submit}>
-          {configureMutation.isPending ? <Loader2 className="animate-spin" /> : null}
+          {configureMutation.isPending ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : null}
           {t(($) => $.plugins.config.save)}
         </Button>
       </div>
@@ -398,7 +398,7 @@ function PublishAndInstall({ wsId, canManage }: { wsId: string; canManage: boole
             disabled={!canManage || publishMutation.isPending}
             onClick={() => fileRef.current?.click()}
           >
-            {publishMutation.isPending ? <Loader2 className="animate-spin" /> : <Upload />}
+            {publishMutation.isPending ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : <Upload />}
             {t(($) => $.plugins.publish.upload)}
           </Button>
         </div>
@@ -430,7 +430,7 @@ function PublishAndInstall({ wsId, canManage }: { wsId: string; canManage: boole
         {preview ? (
           <div className="space-y-4 border-t border-surface-border px-4 py-4">
             <div>
-              <div className="text-body font-semibold">{preview.manifest.name}</div>
+              <div className="text-body font-medium">{preview.manifest.name}</div>
               <p className="text-caption text-muted-foreground">
                 {t(($) => $.plugins.byline, {
                   author: preview.manifest.author.name,
@@ -469,7 +469,7 @@ function PublishAndInstall({ wsId, canManage }: { wsId: string; canManage: boole
                 {t(($) => $.plugins.consent.cancel)}
               </Button>
               <Button disabled={!canManage || installMutation.isPending} onClick={confirmInstall}>
-                {installMutation.isPending ? <Loader2 className="animate-spin" /> : null}
+                {installMutation.isPending ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : null}
                 {preview.installed
                   ? t(($) => $.plugins.consent.confirm_upgrade)
                   : t(($) => $.plugins.consent.confirm)}
@@ -588,7 +588,7 @@ function InstalledPlugin({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="text-body font-semibold">{installation.name}</span>
+              <span className="text-body font-medium">{installation.name}</span>
               <Badge variant="secondary">{t(($) => $.plugins.version, { version: installation.version })}</Badge>
               {!installation.enabled ? (
                 <Badge variant="outline">{t(($) => $.plugins.states.disabled)}</Badge>
@@ -620,7 +620,7 @@ function InstalledPlugin({
                 .then(() => toast.success(t(($) => $.plugins.uninstalled)))
                 .catch(reportError)}
             >
-              {uninstallMutation.isPending ? <Loader2 className="animate-spin" /> : <Trash2 />}
+              {uninstallMutation.isPending ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : <Trash2 />}
             </IconButton>
           </div>
         </div>

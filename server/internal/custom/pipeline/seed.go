@@ -52,7 +52,7 @@ type Store interface {
 	CreateAgent(ctx context.Context, arg db.CreateAgentParams) (db.Agent, error)
 	ListSquads(ctx context.Context, workspaceID pgtype.UUID) ([]db.Squad, error)
 	CreateSquad(ctx context.Context, arg db.CreateSquadParams) (db.Squad, error)
-	ListSquadMembers(ctx context.Context, squadID pgtype.UUID) ([]db.SquadMember, error)
+	ListSquadMembers(ctx context.Context, squadID pgtype.UUID) ([]db.ListSquadMembersRow, error)
 	AddSquadMember(ctx context.Context, arg db.AddSquadMemberParams) (db.SquadMember, error)
 	UpdateSquadMemberRole(ctx context.Context, arg db.UpdateSquadMemberRoleParams) (db.SquadMember, error)
 	ListIssueWorkflows(ctx context.Context, workspaceID pgtype.UUID) ([]db.IssueWorkflow, error)

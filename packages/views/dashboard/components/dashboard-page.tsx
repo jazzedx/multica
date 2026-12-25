@@ -84,7 +84,11 @@ import {
 import { ProjectFilter, SquadFilter, TimeRangeFilter } from "./dashboard-filters";
 import { UsageTrendCard } from "./usage-trend-card";
 import { Leaderboard, type LeaderboardGroupBy } from "./leaderboard";
+import { UsageBySource } from "./usage-by-source";
+import { useAgentVisibilityRefresh } from "../use-agent-visibility-refresh";
 import { ErrorsTab } from "./errors-tab";
+import { MemberActivityTab } from "../member-activity/member-activity-tab";
+import { MEMBER_ACTIVITY_TAB, useMemberActivityTab } from "../member-activity/use-member-activity-tab";
 import {
   earliestReadableDay,
   effectiveRange,
@@ -110,7 +114,7 @@ const EMPTY_FAILURE_BY_SQUAD: import("@multica/core/types").DashboardFailureBySq
 const EMPTY_AGENTS: Agent[] = [];
 const EMPTY_SQUADS: Squad[] = [];
 
-type DashboardTab = "usage" | "errors";
+type DashboardTab = "usage" | "errors" | typeof MEMBER_ACTIVITY_TAB;
 const TAB_QUERY_KEY = "tab";
 const DEFAULT_TAB: DashboardTab = "usage";
 
@@ -193,7 +197,8 @@ export function DashboardPage() {
   const historyLimit = history.ready ? history.maxDays : undefined;
   const billingEnabled = useFeatureEnabled(BILLING_WORKSPACE_SUBSCRIPTIONS_FLAG, false);
   const workspacePaths = useWorkspacePaths();
-  const viewPlans = () => navigation.push(`${workspacePaths.settings()}?tab=billing`);
+  const viewPlans = () =>
+    navigation.push(`${workspacePaths.settings()}?tab=billing&from=dashboard_history_days`);
   // Plan labels on locked ranges come from the limits Cloud enforces; prices
   // are read only once a range is actually locked.
   const hasLockedRange = ranges.some((r) => !isRangeAllowed(r.days, history.maxDays));
@@ -237,7 +242,11 @@ export function DashboardPage() {
   // flipping tabs does not stack up history entries. An unknown ?tab= value
   // falls back to Usage rather than rendering nothing.
   const tabFromUrl = navigation.searchParams.get(TAB_QUERY_KEY);
-  const tab: DashboardTab = tabFromUrl === "errors" ? "errors" : DEFAULT_TAB;
+  const memberActivityTab = useMemberActivityTab(wsId);
+  const showMemberActivity = memberActivityTab.visible && tabFromUrl === MEMBER_ACTIVITY_TAB;
+  const tab: DashboardTab = showMemberActivity
+    ? MEMBER_ACTIVITY_TAB
+    : tabFromUrl === "errors" ? "errors" : DEFAULT_TAB;
   const handleTabChange = (next: string) => {
     const params = new URLSearchParams(navigation.searchParams);
     if (next === DEFAULT_TAB) params.delete(TAB_QUERY_KEY);
@@ -255,6 +264,7 @@ export function DashboardPage() {
   const agents = agentsQuery.data ?? EMPTY_AGENTS;
   const squadsQuery = useQuery(squadListOptions(wsId));
   const squads = squadsQuery.data ?? EMPTY_SQUADS;
+  useAgentVisibilityRefresh(wsId, agentsQuery.data?.map((agent) => agent.id));
 
   const projectId = useMemo(() => {
     if (projectValue === ALL_PROJECTS) return null;
@@ -662,9 +672,15 @@ export function DashboardPage() {
             >
               {t(($) => $.errors.title)}
             </TabsTrigger>
+            {memberActivityTab.visible ? (
+              <TabsTrigger value={MEMBER_ACTIVITY_TAB} className="h-full rounded-none px-2.5">
+                {memberActivityTab.label}
+              </TabsTrigger>
+            ) : null}
           </TabsList>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        {/* These filters scope agent usage; Member activity has its own period. */}
+        <div className={showMemberActivity ? "hidden" : "flex shrink-0 items-center gap-1"}>
           {tzLabel ? (
             <span className="mr-1 hidden text-caption text-muted-foreground lg:inline">
               {updatedLabel
@@ -702,7 +718,7 @@ export function DashboardPage() {
             onClick={handleRefresh}
             disabled={isRefreshing}
           >
-            <RefreshCw className={isRefreshing ? "animate-spin" : undefined} />
+            <RefreshCw className={isRefreshing ? "animate-spin motion-reduce:animate-none" : undefined} />
           </IconButton>
         </div>
       </PageHeader>
@@ -710,7 +726,7 @@ export function DashboardPage() {
       <div
         ref={restoreScrollRef}
         data-tab-scroll-root="dashboard"
-        className="flex-1 overflow-y-auto"
+        className="flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]"
       >
         <div className="mx-auto max-w-6xl p-6">
           <TabsContent value="usage" className="space-y-5">
@@ -803,6 +819,16 @@ export function DashboardPage() {
                   lessThanMinuteLabel={lessThanMinuteLabel}
                 />
 
+                {/* The breakdown has no squad dimension, so a squad filter hides it. */}
+                {squadFilterParam === null && (
+                  <UsageBySource
+                    days={days}
+                    projectId={projectId}
+                    tz={viewTZ}
+                    historyLimit={historyLimit}
+                  />
+                )}
+
                 <Leaderboard
                   rows={visibleAgentRows}
                   agents={agents}
@@ -843,6 +869,12 @@ export function DashboardPage() {
               />
             )}
           </TabsContent>
+
+          {memberActivityTab.visible ? (
+            <TabsContent value={MEMBER_ACTIVITY_TAB}>
+              <MemberActivityTab wsId={wsId} timezone={viewTZ} />
+            </TabsContent>
+          ) : null}
         </div>
       </div>
     </Tabs>

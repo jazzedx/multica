@@ -11,6 +11,7 @@ import { describe, it, expect, vi, beforeEach, onTestFinished } from "vitest";
 import { act, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useModalStore } from "@multica/core/modals";
 import type { Issue } from "@multica/core/types";
 import { issueWorkflowKeys } from "@multica/core/issue-workflows";
 import { projectKeys } from "@multica/core/projects/queries";
@@ -19,6 +20,8 @@ import enCommon from "../locales/en/common.json";
 import enModals from "../locales/en/modals.json";
 import enEditor from "../locales/en/editor.json";
 import enIssues from "../locales/en/issues.json";
+import { EMPTY_LIST_LABELS_RESPONSE } from "@multica/core/api/schemas";
+import { issueStatusListOptions } from "@multica/core/issue-statuses/queries";
 
 const TEST_RESOURCES = {
   // `editor` carries the shared upload-gate copy ("Uploading...").
@@ -45,10 +48,12 @@ function I18nWrapper({ children }: { children: ReactNode }) {
 const mockParentIssue = vi.hoisted(() => ({ value: null as Issue | null }));
 const mockPush = vi.hoisted(() => vi.fn());
 const mockCreateIssue = vi.hoisted(() => vi.fn());
+const mockUpdateIssue = vi.hoisted(() => vi.fn());
 const mockRecordAssigneePick = vi.hoisted(() => vi.fn());
 const assigneePickerProps = vi.hoisted(() => ({ recordPicks: undefined as boolean | undefined }));
 type VoiceOptions = { insert: (text: string) => boolean; submit?: () => void };
 const voiceOptions = vi.hoisted(() => ({ last: null as VoiceOptions | null }));
+const contentEditorRenders = vi.hoisted(() => ({ count: 0 }));
 
 // Voice input has its own tests; here only its wiring to the editor matters.
 vi.mock("../voice", () => ({
@@ -60,8 +65,10 @@ vi.mock("../voice", () => ({
   VoiceMicButton: () => null,
 }));
 const mockCreateCommentSubIssue = vi.hoisted(() => vi.fn());
+const mockListLabels = vi.hoisted(() => vi.fn());
 const mockAttachLabel = vi.hoisted(() => vi.fn());
 const mockListProperties = vi.hoisted(() => vi.fn());
+const mockListProjects = vi.hoisted(() => vi.fn());
 const mockSetIssueProperty = vi.hoisted(() => vi.fn());
 const mockSetShared = vi.hoisted(() => vi.fn());
 const mockSetManual = vi.hoisted(() => vi.fn());
@@ -235,8 +242,14 @@ let mockUploadIdSeq = 0;
 
 // Mocked at the context module rather than the barrel so <AppLink> stays the
 // real component and its click contract is what the test exercises.
+const mockSquadPrepare = vi.hoisted(() => vi.fn(async () => true));
+vi.mock("../squads/use-squad-setup", () => ({
+  useSquadSetup: () => ({ prepare: mockSquadPrepare, dialog: null }),
+}));
+
 vi.mock("../navigation/context", () => ({
   useNavigation: () => ({ push: mockPush }),
+  useOptionalNavigation: () => ({ push: mockPush }),
 }));
 
 vi.mock("@multica/core/paths", () => ({
@@ -312,7 +325,7 @@ vi.mock("@multica/core/issues/mutations", () => ({
       data: unknown;
     }) => mockCreateCommentSubIssue(anchorCommentId, data),
   }),
-  useUpdateIssue: () => ({ mutate: vi.fn() }),
+  useUpdateIssue: () => ({ mutate: mockUpdateIssue }),
 }));
 
 vi.mock("@multica/core/labels", () => ({
@@ -369,7 +382,9 @@ vi.mock("@multica/core/api", async () => {
   return {
     api: {
       createCommentSubIssue: mockCreateCommentSubIssue,
+      listLabels: mockListLabels,
       listProperties: mockListProperties,
+      listProjects: mockListProjects,
       setIssueProperty: mockSetIssueProperty,
       uploadFile: mockApiUploadFile,
     },
@@ -389,6 +404,7 @@ vi.mock("../editor", async () => {
     "../editor/use-composer-submit",
   );
   const ContentEditor = forwardRef(({ defaultValue, onUpdate, onSubmit, onUploadFile, onUploadingChange, placeholder, attachments }: any, ref: any) => {
+    contentEditorRenders.count += 1;
     const valueRef = useRef(defaultValue || "");
     const [value, setValue] = useState(defaultValue || "");
     // Mirrors the real editor's `uploading` node attrs: the placeholder is in
@@ -682,11 +698,17 @@ import {
   ManualCreatePanel,
 } from "./create-issue";
 
-function renderModal(element: React.ReactElement, seed?: (qc: QueryClient) => void) {
-  const qc = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  seed?.(qc);
+function renderModal(
+  element: React.ReactElement,
+  qcOrSeed?: QueryClient | ((qc: QueryClient) => void),
+) {
+  let qc: QueryClient;
+  if (typeof qcOrSeed === "function") {
+    qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qcOrSeed(qc);
+  } else {
+    qc = qcOrSeed ?? new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  }
   return render(
     <I18nWrapper>
       <QueryClientProvider client={qc}>{element}</QueryClientProvider>
@@ -697,6 +719,8 @@ function renderModal(element: React.ReactElement, seed?: (qc: QueryClient) => vo
 describe("CreateIssueModal", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockListLabels.mockReset();
+    mockListProjects.mockReset();
     mockParentIssue.value = null;
     mockQuickCreateStore.keepOpen = false;
     mockCreateSettingsStore.manualCreateFields = DEFAULT_MANUAL_FIELDS;
@@ -954,6 +978,23 @@ describe("CreateIssueModal", () => {
     expect(mockToastDismiss).toHaveBeenCalledWith("toast-1");
   });
 
+  // MUL-10485: every title input event (IME composition updates included)
+  // used to re-render the whole form, which made typing lag on slower
+  // machines. Only the empty/non-empty flip may re-render it.
+  it("does not re-render the form on each title keystroke", async () => {
+    const user = userEvent.setup();
+    renderModal(<CreateIssueModal onClose={vi.fn()} />);
+    const title = screen.getByPlaceholderText("Issue title");
+
+    await user.type(title, "S");
+    const afterFirstKey = contentEditorRenders.count;
+    await user.type(title, "hip the fix");
+
+    expect(contentEditorRenders.count).toBe(afterFirstKey);
+    expect(mockSetManual).toHaveBeenLastCalledWith({ title: "Ship the fix" });
+    expect(screen.getByRole("button", { name: "Create issue" })).not.toHaveAttribute("aria-disabled");
+  });
+
   it("records only the assignee picked by hand and finally submitted", async () => {
     const user = userEvent.setup();
     renderModal(<CreateIssueModal onClose={vi.fn()} />);
@@ -1107,6 +1148,102 @@ describe("CreateIssueModal", () => {
     await waitFor(() => expect(mockCreateIssue).toHaveBeenCalledWith(
       expect.objectContaining({ status: "todo", parent_issue_id: "parent-1", stage: undefined }),
     ));
+  });
+
+  it.each(["ordinary", "comment-source"])(
+    "repairs a rejected %s draft without dropping its other labels or resubmitting",
+    async (path) => {
+      const user = userEvent.setup();
+      const onClose = vi.fn();
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const valid = { id: "bug", workspace_id: "ws-test", resource_type: "issue" };
+      const stale = { ...valid, id: "deleted" };
+      qc.setQueryData(["labels", "ws-test", "list", "issue"], { labels: [valid, stale], total: 2 });
+      mockListLabels.mockResolvedValue({ labels: [valid], total: 1 });
+      const create = path === "ordinary" ? mockCreateIssue : mockCreateCommentSubIssue;
+      create.mockRejectedValueOnce(
+        new ApiError("Label missing", 400, "Bad Request", { code: "invalid_issue_label" }),
+      );
+      mockDraftStore.draft.manual.title = "Preserve this title";
+      mockDraftStore.draft.manual.description = "Keep this body";
+      mockDraftStore.draft.manual.labelIds = ["deleted", "bug", "other-workspace"];
+      renderModal(
+        <ManualCreatePanel
+          data={path === "comment-source" ? sourceContextPanelData() : undefined}
+          onClose={onClose}
+          isExpanded={false}
+          setIsExpanded={vi.fn()}
+        />,
+        qc,
+      );
+      await user.click(screen.getByRole("button", { name: "Create issue" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("unavailable labels");
+      expect(mockListLabels).toHaveBeenCalledWith("issue");
+      expect(mockDraftStore.draft.manual.labelIds).toEqual(["bug"]);
+      expect(mockClearDraft).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(create).toHaveBeenCalledTimes(1);
+      await user.click(screen.getByRole("button", { name: "Create issue" }));
+      await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+      const sent = path === "ordinary" ? create.mock.calls[1]?.[0] : create.mock.calls[1]?.[1].issue;
+      expect(sent).toMatchObject({
+        title: "Preserve this title", description: "Keep this body", label_ids: ["bug"],
+      });
+    },
+  );
+
+  it.each([
+    ["a failed request", null],
+    ["a malformed response", EMPTY_LIST_LABELS_RESPONSE],
+    ["an incomplete list", { labels: [], total: 1 }],
+    ["another workspace", { labels: [{ id: "a", workspace_id: "ws-other" }], total: 1 }],
+  ] as const)("preserves labels after a refresh with %s", async (_, catalog) => {
+    const user = userEvent.setup();
+    mockDraftStore.draft.manual.title = "Keep this draft";
+    mockDraftStore.draft.manual.labelIds = ["bug"];
+    mockCreateIssue.mockRejectedValueOnce(
+      new ApiError("Label missing", 400, "Bad Request", { code: "invalid_issue_label" }),
+    );
+    if (catalog) mockListLabels.mockResolvedValueOnce(catalog);
+    else mockListLabels.mockRejectedValueOnce(new Error("Network unavailable"));
+    renderModal(<CreateIssueModal onClose={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Create issue" }));
+    await waitFor(() => expect(mockToastError).toHaveBeenCalled());
+    expect(mockDraftStore.draft.manual.labelIds).toEqual(["bug"]);
+    expect(mockClearDraft).not.toHaveBeenCalled();
+  });
+
+  it("does not read a label rejection out of the error text", async () => {
+    const user = userEvent.setup();
+    mockDraftStore.draft.manual.title = "Keep this draft";
+    mockDraftStore.draft.manual.labelIds = ["bug"];
+    mockCreateIssue.mockRejectedValueOnce(
+      new ApiError("one or more labels not found in this workspace", 400, "Bad Request"),
+    );
+    renderModal(<CreateIssueModal onClose={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Create issue" }));
+    await waitFor(() => expect(mockToastError).toHaveBeenCalled());
+    expect(mockListLabels).not.toHaveBeenCalled();
+    expect(mockDraftStore.draft.manual.labelIds).toEqual(["bug"]);
+    expect(mockClearDraft).not.toHaveBeenCalled();
+  });
+
+  it("keeps new edits made during a label refresh", async () => {
+    const user = userEvent.setup();
+    mockDraftStore.draft.manual.title = "Keep this draft";
+    mockDraftStore.draft.manual.labelIds = ["deleted"];
+    mockCreateIssue.mockRejectedValueOnce(
+      new ApiError("Label missing", 400, "Bad Request", { code: "invalid_issue_label" }),
+    );
+    let resolve!: (value: unknown) => void;
+    mockListLabels.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+    renderModal(<CreateIssueModal onClose={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Create issue" }));
+    await waitFor(() => expect(mockListLabels).toHaveBeenCalled());
+    mockSetManual({ labelIds: ["deleted", "new"] });
+    await act(async () => { resolve({ labels: [], total: 0 }); });
+    expect(await screen.findByRole("alert")).toHaveTextContent("unavailable labels");
+    expect(mockDraftStore.draft.manual.labelIds).toEqual(["new"]);
   });
 
   it("forwards selected labels in the create payload so they attach in the same transaction", async () => {
@@ -1879,6 +2016,43 @@ describe("CreateIssueModal", () => {
     expect(mockSetAgent).toHaveBeenCalledWith({ prompt: "Refactor auth" });
   });
 
+  // A project deleted or archived since it was picked (e.g. a failed Quick
+  // Create recovered from the inbox, #12639) takes no new issues. Once the
+  // project list loads it is cleared, from the draft too, so the picker and
+  // the create agree instead of the server rejecting the create.
+  it("clears a drafted project that no longer exists once the projects list loads", async () => {
+    mockDraftStore.draft.shared.projectId = "proj-gone";
+    mockListProjects.mockResolvedValue({ projects: [] });
+
+    renderModal(<CreateIssueModal onClose={vi.fn()} />);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("project-picker")).toHaveAttribute("data-project-id", "none"),
+    );
+    expect(mockSetShared).toHaveBeenCalledWith({ projectId: undefined });
+  });
+
+  it("clears an archived project passed in by the opener, and keeps a live one", async () => {
+    mockListProjects.mockResolvedValue({
+      projects: [
+        { id: "proj-archived", title: "Old", archived_at: "2026-12-01T00:00:00Z" },
+        { id: "proj-live", title: "Web", archived_at: null },
+      ],
+    });
+
+    const archived = renderModal(<CreateIssueModal onClose={vi.fn()} data={{ project_id: "proj-archived" }} />);
+    await waitFor(() =>
+      expect(screen.getByTestId("project-picker")).toHaveAttribute("data-project-id", "none"),
+    );
+    archived.unmount();
+
+    renderModal(<CreateIssueModal onClose={vi.fn()} data={{ project_id: "proj-live" }} />);
+    await waitFor(() => expect(mockListProjects).toHaveBeenCalledTimes(2));
+    // Let the list settle and the sweep run before checking it kept the project.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.getByTestId("project-picker")).toHaveAttribute("data-project-id", "proj-live");
+  });
+
   it("opens without a project when asked for none, over an unfinished draft's project", async () => {
     const user = userEvent.setup();
     const firstOpen = renderModal(<CreateIssueModal onClose={vi.fn()} />);
@@ -2517,6 +2691,160 @@ describe("CreateIssueModal", () => {
       expect(footer?.className).toContain("sm:flex");
       expect(create.parentElement).toBe(footer);
       expect(create.className).toContain("justify-self-end");
+    });
+  });
+
+  describe("parked creation & handoff-safe toast (MUL-11419)", () => {
+    it("passes suppress_run when creating in a parked status and routes toast quick-start through workflow handoff confirmation", async () => {
+      const user = userEvent.setup();
+      mockUpdateIssue.mockReset();
+      const openSpy = vi.spyOn(useModalStore.getState(), "open").mockImplementation(() => {});
+      mockDraftStore.draft.manual.status = "backlog";
+      mockDraftStore.draft.manual.assigneeType = "agent";
+      mockDraftStore.draft.manual.assigneeId = "bot";
+      mockCreateIssue.mockResolvedValueOnce({
+        id: "issue-parked-1",
+        identifier: "MUL-99",
+        title: "Parked task",
+        status: "backlog",
+        project_id: "proj-1",
+        assignee_type: "agent",
+        assignee_id: "bot",
+        run_outcome: {
+          target_type: "agent",
+          target_id: "bot",
+          status: "deferred",
+          reason_code: "deferred",
+        },
+      });
+
+      renderModal(<CreateIssueModal onClose={vi.fn()} />);
+      await user.type(screen.getByPlaceholderText("Issue title"), "Parked task");
+      await user.click(screen.getByRole("button", { name: "Create & park" }));
+
+      await waitFor(() =>
+        expect(mockCreateIssue).toHaveBeenCalledWith(
+          expect.objectContaining({
+            status: "backlog",
+            assignee_type: "agent",
+            assignee_id: "bot",
+            suppress_run: true,
+          }),
+        ),
+      );
+
+      // Render the custom toast produced by onSubmit and click "Move to Todo & start".
+      const renderToast = mockToastCustom.mock.lastCall?.[0] as ((id: string) => ReactElement) | undefined;
+      expect(renderToast).toBeTypeOf("function");
+      const toastView = render(<I18nWrapper>{renderToast!("toast-1")}</I18nWrapper>);
+      expect(toastView.getByText("Issue created (paused in Backlog)")).toBeInTheDocument();
+      await user.click(toastView.getByRole("button", { name: "Move to Todo & start" }));
+
+      expect(openSpy).toHaveBeenCalledWith("issue-workflow-handoff", {
+        issueId: "issue-parked-1",
+        identifier: "MUL-99",
+        status: "todo",
+      });
+      expect(mockUpdateIssue).not.toHaveBeenCalled();
+      openSpy.mockRestore();
+    });
+
+    it("skips squad setup only where the workspace parks agents", async () => {
+      const user = userEvent.setup();
+      mockDraftStore.draft.manual.status = "backlog";
+      mockDraftStore.draft.manual.assigneeType = "squad";
+      mockDraftStore.draft.manual.assigneeId = "squad-1";
+      mockCreateIssue.mockResolvedValue({ id: "issue-squad-1", identifier: "MUL-7", title: "Squad task", status: "backlog" });
+
+      // Default catalog: Backlog parks, so nothing starts and nothing needs setup.
+      const first = renderModal(<CreateIssueModal onClose={vi.fn()} />);
+      await user.type(screen.getByPlaceholderText("Issue title"), "Squad task");
+      await user.click(screen.getByRole("button", { name: "Create & park" }));
+      await waitFor(() => expect(mockCreateIssue).toHaveBeenCalledWith(expect.objectContaining({ suppress_run: true })));
+      expect(mockSquadPrepare).not.toHaveBeenCalled();
+      first.unmount();
+
+      // A workspace where Backlog auto-starts: the squad runs, so set it up first.
+      mockCreateIssue.mockClear();
+      mockDraftStore.draft.manual.status = "backlog";
+      mockDraftStore.draft.manual.assigneeType = "squad";
+      mockDraftStore.draft.manual.assigneeId = "squad-1";
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      qc.setQueryData(issueStatusListOptions("ws-test").queryKey, {
+        statuses: [{
+          id: "st-backlog", workspace_id: "ws-test", key: "backlog", name: "Backlog", description: "", category: "backlog",
+          color: "#888888", is_system: true, parks_agent: false, position: 0, archived_at: null, created_at: "", updated_at: "",
+        }],
+        categories: [], total: 1,
+      } as never);
+      renderModal(<CreateIssueModal onClose={vi.fn()} />, qc);
+      await user.type(screen.getByPlaceholderText("Issue title"), "Squad task");
+      await user.click(screen.getByRole("button", { name: /^Create/ }));
+      await waitFor(() => expect(mockSquadPrepare).toHaveBeenCalledWith("squad-1"));
+      await waitFor(() => expect(mockCreateIssue).toHaveBeenCalledWith(expect.objectContaining({ status: "backlog", assignee_id: "squad-1" })));
+      expect(mockCreateIssue).toHaveBeenCalledWith(expect.not.objectContaining({ suppress_run: true }));
+    });
+
+    it("surfaces run_suppressed as not started without offering Move to Todo & start", async () => {
+      const user = userEvent.setup();
+      mockDraftStore.draft.manual.status = "backlog";
+      mockDraftStore.draft.manual.assigneeType = "agent";
+      mockDraftStore.draft.manual.assigneeId = "bot";
+      mockCreateIssue.mockResolvedValueOnce({
+        id: "issue-suppressed-1",
+        identifier: "MUL-101",
+        title: "Suppressed after concurrent toggle",
+        status: "backlog",
+        assignee_type: "agent",
+        assignee_id: "bot",
+        run_outcome: {
+          target_type: "agent",
+          target_id: "bot",
+          status: "deferred",
+          reason_code: "run_suppressed",
+        },
+      });
+
+      renderModal(<CreateIssueModal onClose={vi.fn()} />);
+      await user.type(screen.getByPlaceholderText("Issue title"), "Suppressed after concurrent toggle");
+      await user.click(screen.getByRole("button", { name: "Create & park" }));
+
+      await waitFor(() => expect(mockToastCustom).toHaveBeenCalled());
+      const renderToast = mockToastCustom.mock.lastCall?.[0] as ((id: string) => ReactElement) | undefined;
+      const toastView = render(<I18nWrapper>{renderToast!("toast-suppressed")}</I18nWrapper>);
+      expect(toastView.getByText("Issue created (not started)")).toBeInTheDocument();
+      expect(toastView.queryByRole("button", { name: "Move to Todo & start" })).not.toBeInTheDocument();
+    });
+
+    it("trusts server run_outcome over a stale local parked cache in the post-create toast", async () => {
+      const user = userEvent.setup();
+      mockDraftStore.draft.manual.status = "backlog";
+      mockDraftStore.draft.manual.assigneeType = "agent";
+      mockDraftStore.draft.manual.assigneeId = "bot";
+      mockCreateIssue.mockResolvedValueOnce({
+        id: "issue-started-1",
+        identifier: "MUL-100",
+        title: "Already started",
+        status: "backlog",
+        assignee_type: "agent",
+        assignee_id: "bot",
+        run_outcome: {
+          target_type: "agent",
+          target_id: "bot",
+          status: "queued",
+          reason_code: "queued",
+        },
+      });
+
+      renderModal(<CreateIssueModal onClose={vi.fn()} />);
+      await user.type(screen.getByPlaceholderText("Issue title"), "Already started");
+      await user.click(screen.getByRole("button", { name: "Create & park" }));
+
+      await waitFor(() => expect(mockToastCustom).toHaveBeenCalled());
+      const renderToast = mockToastCustom.mock.lastCall?.[0] as ((id: string) => ReactElement) | undefined;
+      const toastView = render(<I18nWrapper>{renderToast!("toast-2")}</I18nWrapper>);
+      expect(toastView.getByText("Issue created")).toBeInTheDocument();
+      expect(toastView.queryByRole("button", { name: "Move to Todo & start" })).not.toBeInTheDocument();
     });
   });
 });

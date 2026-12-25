@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
 // Store-backed lifecycle tests cover mode switches and parent-before-child
 // layout cleanup without mocking the draft store.
-import { forwardRef, useImperativeHandle, useRef, useState, type ReactNode } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 type VoiceOptions = { insert: (text: string) => boolean; submit?: () => void };
 const voiceOptions = vi.hoisted(() => ({ last: null as VoiceOptions | null }));
+// While `hold` is on, description typing stays inside the editor's debounce
+// window: nothing reaches `onUpdate` until the host flushes it.
+const editorDebounce = vi.hoisted(() => ({ hold: false }));
 
 // Voice input has its own tests; here only its wiring to the editor matters.
 vi.mock("../voice", () => ({
@@ -61,6 +64,7 @@ const { SOURCE_CONTEXT_PREVIEW } = vi.hoisted(() => ({ SOURCE_CONTEXT_PREVIEW: {
   },
 } }));
 
+const mockQuickCreateIssue = vi.hoisted(() => vi.fn());
 const mockCreateIssue = vi.hoisted(() => vi.fn());
 const mockCreateCommentSubIssue = vi.hoisted(() => vi.fn());
 const mockListProperties = vi.hoisted(() => vi.fn());
@@ -86,6 +90,7 @@ const { ApiError } = vi.hoisted(() => {
 
 vi.mock("../navigation/context", () => ({
   useNavigation: () => ({ push: vi.fn() }),
+  useOptionalNavigation: () => ({ push: vi.fn() }),
 }));
 
 vi.mock("@multica/core/paths", () => ({
@@ -167,6 +172,7 @@ vi.mock("@multica/core/api", async () => {
   >("@multica/core/api/schemas");
   return {
     api: {
+      quickCreateIssue: mockQuickCreateIssue,
       listProperties: mockListProperties,
       listAgents: async () => [
         { id: "agent-default", name: "Default Agent", owner_id: "user-1", runtime_id: "runtime-1", archived_at: null },
@@ -192,9 +198,18 @@ vi.mock("../editor", async () => {
     "../editor/use-composer-submit",
   );
 
-  const ContentEditor = forwardRef(({ defaultValue, onUpdate, placeholder }: any, ref: any) => {
+  const ContentEditor = forwardRef(({ defaultValue, onUpdate, placeholder, flushPendingOnUnmount }: any, ref: any) => {
     const valueRef = useRef(defaultValue || "");
     const [value, setValue] = useState(defaultValue || "");
+    const latestRef = useRef({ onUpdate, flushPendingOnUnmount });
+    latestRef.current = { onUpdate, flushPendingOnUnmount };
+    // Mirrors the real editor's passive unmount flush, which runs after every
+    // layout cleanup of the closing tree.
+    useEffect(() => () => {
+      if (!pendingRef.current || !latestRef.current.flushPendingOnUnmount) return;
+      pendingRef.current = false;
+      latestRef.current.onUpdate?.(valueRef.current);
+    }, []);
     // Mirrors the real editor's debounce: `flushPendingUpdate` reports a value
     // only when an update is still unflushed, and `null`/`undefined` otherwise
     // (the create flow treats "nothing pending" as "no edit to re-snapshot").
@@ -224,7 +239,7 @@ vi.mock("../editor", async () => {
           pendingRef.current = true;
           valueRef.current = e.target.value;
           setValue(e.target.value);
-          onUpdate?.(e.target.value);
+          if (!editorDebounce.hold) onUpdate?.(e.target.value);
         }}
       />
     );
@@ -436,6 +451,7 @@ const draftState = () => useIssueDraftStore.getState();
 
 beforeEach(() => {
   vi.clearAllMocks();
+  editorDebounce.hold = false;
   useIssueDraftStore.setState({
     draft: emptyDraft(),
     isolatedDraftBackup: undefined,
@@ -484,6 +500,52 @@ async function submitAndKeepOpen(user: ReturnType<typeof userEvent.setup>) {
   await waitFor(() => expect(draftState().batchContinuationBaseline).toBeDefined());
   expect(screen.getByPlaceholderText("Issue title")).toHaveValue("");
 }
+
+describe("direct create from the agent draft", () => {
+  it("reviews a title and details before sending a single ordinary create to the chosen member", async () => {
+    const user = userEvent.setup();
+    const attachmentId = "019ec09d-6222-722b-bdfa-427b105d80be";
+    const description = `Keep the ![example](/api/attachments/${attachmentId}/download) intact.`;
+    const prompt = `Review payment callback\n\n${description}`;
+    renderUi(<CreateIssueDialog onClose={vi.fn()} initialMode="agent" data={{
+      prompt, assignee_type: "member", assignee_id: "alice", priority: "high", due_date: "2031-08-02",
+      isolated_draft: true,
+      initial_attachments: [{
+        clientUploadId: attachmentId, status: "uploaded", filename: "example.png", size: 88,
+        attachment: { id: attachmentId, url: "https://example.com/example.png", filename: "example.png" },
+      }],
+    }} />);
+    await screen.findByRole("button", { name: "Default Agent", pressed: true });
+    await user.click(screen.getByRole("button", { name: /Switch to Manual/i }));
+    expect(screen.getByPlaceholderText("Issue title")).toHaveValue("Review payment callback");
+    expect(screen.getByPlaceholderText("Add description...")).toHaveValue(description);
+    expect(screen.getByTestId("assignee-picker")).toHaveAttribute("data-assignee-id", "alice");
+    expect(mockCreateIssue).not.toHaveBeenCalled();
+    expect(draftState().draft.agent.prompt).toBe(prompt);
+    await user.click(screen.getByRole("button", { name: "Create issue" }));
+    await waitFor(() => expect(mockCreateIssue).toHaveBeenCalledTimes(1));
+    expect(mockCreateIssue).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Review payment callback", description, attachment_ids: [attachmentId],
+      assignee_type: "member", assignee_id: "alice", priority: "high", due_date: "2031-08-02",
+    }));
+    expect(mockQuickCreateIssue).not.toHaveBeenCalled();
+  });
+
+  it("keeps a one-line title out of the description on repeated switches", async () => {
+    const user = userEvent.setup();
+    const prompt = "Review payment callback";
+    renderUi(<CreateIssueDialog onClose={vi.fn()} initialMode="agent" data={{ prompt }} />);
+    for (let i = 0; i < 2; i++) {
+      expect(await screen.findByDisplayValue(prompt)).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: /Switch to Manual/i }));
+      expect(screen.getByPlaceholderText("Issue title")).toHaveValue(prompt);
+      expect(screen.getByPlaceholderText("Add description...")).toHaveValue("");
+      await user.click(screen.getByRole("button", { name: "Switch to Agent" }));
+    }
+    expect(mockQuickCreateIssue).not.toHaveBeenCalled();
+    expect(mockCreateIssue).not.toHaveBeenCalled();
+  });
+});
 
 describe("assignee across create-mode switches", () => {
   it("prefills the selected agent when manual create started without an assignee", async () => {
@@ -673,5 +735,64 @@ describe("keep-open continuation cleanup", () => {
         expect.objectContaining({ status: "backlog", priority: "high" }),
       ),
     );
+  });
+});
+
+describe("description edits still inside the debounce window on close", () => {
+  it("keeps the last description when the dialog is dismissed right after typing", async () => {
+    const user = userEvent.setup();
+    useIssueDraftStore.setState({
+      draft: { ...emptyDraft(), manual: { ...emptyDraft().manual, title: "Kept title", description: "Old body" } },
+    });
+    const modal = renderUi(<CreateIssueDialog onClose={vi.fn()} initialMode="manual" />);
+    editorDebounce.hold = true;
+    const body = screen.getByPlaceholderText("Add description...");
+    await user.clear(body);
+    await user.type(body, "New body");
+    expect(draftState().draft.manual.description).toBe("Old body");
+
+    modal.unmount();
+
+    expect(draftState().draft.manual.title).toBe("Kept title");
+    expect(draftState().draft.manual.description).toBe("New body");
+  });
+
+  it("drops an isolated session's late edit instead of writing it into the ordinary draft", async () => {
+    const user = userEvent.setup();
+    useIssueDraftStore.setState({
+      draft: { ...emptyDraft(), manual: { ...emptyDraft().manual, title: "Ordinary", description: "Ordinary body" } },
+    });
+    const modal = renderUi(
+      <CreateIssueDialog
+        onClose={vi.fn()}
+        initialMode="manual"
+        data={{ isolated_draft: true, initial_title: "Selection", initial_description: "Quoted" }}
+      />,
+    );
+    editorDebounce.hold = true;
+    const body = await screen.findByPlaceholderText("Add description...");
+    await user.type(body, " edited");
+
+    modal.unmount();
+
+    expect(draftState().isolatedDraftBackup).toBeUndefined();
+    expect(draftState().draft.manual.title).toBe("Ordinary");
+    expect(draftState().draft.manual.description).toBe("Ordinary body");
+  });
+
+  it("counts a pending description as an edit of the keep-open continuation", async () => {
+    const user = userEvent.setup();
+    useQuickCreateStore.setState({ keepOpen: true });
+
+    const modal = renderUi(<ModeSwitchHarness data={{ status: "in_progress" }} />);
+    await submitAndKeepOpen(user);
+    editorDebounce.hold = true;
+    await user.type(screen.getByPlaceholderText("Add description..."), "Second body");
+
+    modal.unmount();
+
+    expect(draftState().draft.manual.description).toBe("Second body");
+    expect(draftState().draft.manual.status).toBe("in_progress");
+    expect(draftState().batchContinuationBaseline).toBeUndefined();
   });
 });

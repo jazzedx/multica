@@ -19,11 +19,14 @@ const AGENTS = [
   { id: "agent-theirs", name: "Theirs", owner_id: "user-2", permission_mode: "private", invocation_targets: [], runtime_id: "rt-1", archived_at: null, visibility: "private" },
   // Granted to this user alone: pickable.
   { id: "agent-granted", name: "Granted", owner_id: "user-2", permission_mode: "public_to", invocation_targets: MEMBER_GRANT, runtime_id: "rt-1", archived_at: null, visibility: "private" },
+  // Personal setup is offered only through the squad.
+  { id: "role", name: "Lead role", owner_id: "user-2", permission_mode: "public_to", invocation_targets: MEMBER_GRANT, runtime_id: null, archived_at: null, visibility: "workspace", share_definition: true },
   // Shared but no runtime: hidden.
   { id: "agent-unbound", name: "Unbound", owner_id: "user-2", permission_mode: "public_to", invocation_targets: WORKSPACE_GRANT, runtime_id: null, archived_at: null, visibility: "workspace" },
 ];
 const SQUADS = [
   { id: "squad-ok", name: "Runnable Squad", archived_at: null, leader_id: "agent-shared" },
+  { id: "squad-role", name: "Shared Leader Squad", archived_at: null, leader_id: "role" },
   { id: "squad-stuck", name: "Stuck Squad", archived_at: null, leader_id: "agent-unbound" },
   // Leader has a runtime but is someone else's private agent: the server
   // rejects the pick, so it's hidden too.
@@ -104,7 +107,8 @@ describe("AssigneePicker unpickable actors", () => {
 
     await screen.findByText("Agents");
     expect(rowsIn("Agents")).toEqual(["Shared", "Mine", "Granted"]);
-    expect(rowsIn("Squads")).toEqual(["Runnable Squad"]);
+    expect(rowsIn("Squads")).toEqual(["Runnable Squad", "Shared Leader Squad"]);
+    expect(screen.queryByText("Lead role")).toBeNull();
     expect(rowsIn("Recent")).toEqual(["Shared"]);
     expect(screen.queryByText("Theirs")).toBeNull();
     expect(screen.queryByText("Unbound")).toBeNull();

@@ -58,6 +58,9 @@ function machine(runtimes: AgentRuntime[]): RuntimeMachine {
     launchedBy: launchedBy ?? null,
     mode: "local",
     section: "remote",
+    kind: "personal",
+    kindSource: "default",
+    labels: [],
     isCurrent: false,
     health: "online",
     runtimes,
@@ -161,6 +164,53 @@ describe("MachineCliSection", () => {
       isOnline: true,
       launchedBy: null,
     });
+  });
+
+  it("updates through a self-hosted runtime shared with an admin", () => {
+    const selfHosted = runtime({
+      id: "self-hosted",
+      owner_id: "service-account",
+      shared_with: ["user-1"],
+      machine: { kind: "self_hosted", kind_source: "service_account", labels: [] },
+    });
+
+    render(
+      <MachineCliSection
+        machine={machine([selfHosted])}
+        currentUserId="user-1"
+        canManagePublicRuntimes
+      />,
+    );
+
+    expect(screen.getAllByRole("button", { name: "Update" })).toHaveLength(1);
+    expect(mockUpdateSection).toHaveBeenCalledWith(
+      expect.objectContaining({ runtimeId: "self-hosted" }),
+    );
+  });
+
+  it("does not update through a private self-hosted runtime an admin is left out of", () => {
+    // The server's usage gate answers 404 before the admin rule applies.
+    const selfHosted = runtime({
+      id: "self-hosted",
+      owner_id: "service-account",
+      shared_with: [],
+      machine: { kind: "self_hosted", kind_source: "service_account", labels: [] },
+    });
+
+    render(
+      <MachineCliSection
+        machine={machine([selfHosted])}
+        currentUserId="user-1"
+        canManagePublicRuntimes
+      />,
+    );
+
+    expect(
+      screen.queryByRole("button", { name: "Update" }),
+    ).not.toBeInTheDocument();
+    expect(mockUpdateSection).toHaveBeenCalledWith(
+      expect.objectContaining({ runtimeId: null }),
+    );
   });
 
   it("does not update through a public teammate-owned runtime for a member", () => {

@@ -34,7 +34,10 @@ describe("scopeForNewApp", () => {
     { name: "admin, team account, own account expired", admin: true, team: "active", personal: "expired", recommended: undefined, scope: "team" },
     { name: "admin, expired team account", admin: true, team: "expired", personal: undefined, recommended: "team", scope: "personal" },
     { name: "admin, no team account", admin: true, team: undefined, personal: undefined, recommended: "team", scope: "personal" },
-    { name: "member, team account, usually team", admin: false, team: "active", personal: undefined, recommended: "team", scope: "personal" },
+    { name: "member, team account, usually team", admin: false, team: "active", personal: undefined, recommended: "team", scope: "team" },
+    { name: "member, team account, own account, not usually team", admin: false, team: "active", personal: "active", recommended: undefined, scope: "personal" },
+    { name: "member, team account, no account of their own", admin: false, team: "active", personal: undefined, recommended: undefined, scope: "team" },
+    { name: "member, expired team account", admin: false, team: "expired", personal: undefined, recommended: "team", scope: "personal" },
   ] as const)("$name → $scope", ({ admin, team, personal, recommended, scope }) => {
     expect(scopeForNewApp(overview({ admin, team, personal }), "slack", recommended, true)).toBe(scope);
   });
@@ -45,6 +48,7 @@ describe("scopeForNewApp", () => {
 
   it("keeps new apps off the team account while the plan lacks team accounts", () => {
     expect(scopeForNewApp(overview({ admin: true, team: "active" }), "slack", "team", false)).toBe("personal");
+    expect(scopeForNewApp(overview({ admin: false, team: "active" }), "slack", "team", false)).toBe("personal");
   });
 });
 

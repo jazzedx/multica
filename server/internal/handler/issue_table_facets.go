@@ -426,9 +426,17 @@ func (h *Handler) issueTableWorkingAgentIDs(
 		writeIssueTableQueryFailure(w, r, "failed to resolve agent access")
 		return nil, false
 	}
+	// The facet counts only runs on issues in the surface's own scope, so a
+	// colleague's personal copy shows in it, as it does in the idle filter.
+	copies, err := h.personalCopyIDs(r.Context(), workspaceID, member.Role)
+	if err != nil {
+		writeIssueTableQueryFailure(w, r, "failed to resolve agent access")
+		return nil, false
+	}
 	ids := make([]pgtype.UUID, 0, len(agents))
 	for _, agent := range agents {
-		if actorType == "member" && !memberAllowedToViewAgent(agent, targetsByAgent[uuidToString(agent.ID)], actorID, member.Role) {
+		_, personal := copies[uuidToString(agent.ID)]
+		if actorType == "member" && !personal && !memberAllowedToViewAgent(agent, targetsByAgent[uuidToString(agent.ID)], actorID, member.Role) {
 			continue
 		}
 		ids = append(ids, agent.ID)

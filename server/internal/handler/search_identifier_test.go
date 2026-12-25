@@ -106,15 +106,21 @@ func TestIssueSearch_OutOfRangeNumbers(t *testing.T) {
 			})
 
 			t.Run("list", func(t *testing.T) {
-				req := newRequest(http.MethodGet, "/api/issues?q="+url.QueryEscape(query)+"&status=todo&limit=1", nil)
-				req.Header.Set("X-Workspace-ID", workspaceID)
-				var response struct {
-					Issues []IssueResponse `json:"issues"`
-					Total  int64           `json:"total"`
-				}
-				testutil.Call(t, testHandler.ListIssues, req).Want(http.StatusOK).JSON(&response)
-				if response.Total != 1 || len(response.Issues) != 1 || response.Issues[0].ID != titleID {
-					t.Fatalf("list search: got %+v, want only title match %s", response, titleID)
+				// List search matches titles and descriptions, but not comments.
+				// Sort by title so both one-row pages have a deterministic order.
+				want := []string{descriptionID, titleID}
+				for offset, wantID := range want {
+					path := fmt.Sprintf("/api/issues?q=%s&status=todo&sort=title&direction=asc&limit=1&offset=%d", url.QueryEscape(query), offset)
+					req := newRequest(http.MethodGet, path, nil)
+					req.Header.Set("X-Workspace-ID", workspaceID)
+					var response struct {
+						Issues []IssueResponse `json:"issues"`
+						Total  int64           `json:"total"`
+					}
+					testutil.Call(t, testHandler.ListIssues, req).Want(http.StatusOK).JSON(&response)
+					if response.Total != int64(len(want)) || len(response.Issues) != 1 || response.Issues[0].ID != wantID {
+						t.Fatalf("list offset %d: got %+v, want issue %s and total %d", offset, response, wantID, len(want))
+					}
 				}
 			})
 		})

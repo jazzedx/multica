@@ -188,11 +188,31 @@ export interface IssueBlocker extends IssueDuplicateOf {
  closed: boolean;
 }
 
+export type AutopilotTriggerSource = "schedule" | "manual" | "webhook" | "api" | (string & {});
+
+/** Lightweight detail-only origin metadata for issues created by an autopilot. */
+export interface IssueAutopilotOrigin {
+  autopilot_id?: string;
+  autopilot_title?: string;
+  trigger_source?: AutopilotTriggerSource;
+  triggered_at?: string;
+  webhook_event?: string;
+}
+
+export interface IssueRunOutcome {
+  target_type: "agent" | "squad" | (string & {});
+  target_id: string;
+  status: "queued" | "coalesced" | "deferred" | "blocked" | (string & {});
+  reason_code: string;
+}
+
 export interface Issue {
  blocked_by?: IssueBlocker[];
  blocked_count?: number;
  /** The issues waiting on this one. Only the detail read carries it. */
  blocking?: IssueBlocker[];
+ /** Caller-only run dispatch outcome on create/update responses. */
+ run_outcome?: IssueRunOutcome;
   id: string;
   workspace_id: string;
   number: number;
@@ -234,6 +254,10 @@ export interface Issue {
   // parent assignee is woken when a stage closes while a later one waits;
   // see server/internal/service/issue_wakeup_system.go.
   stage: number | null;
+  /** Project-scoped order ranks, present only on rows returned by a
+   *  `project_order` sort. `pinned_rank` non-null means pinned in its project. */
+  pinned_rank?: number | null;
+  manual_rank?: number | null;
   // Calendar days as date-only "YYYY-MM-DD" (no time, no timezone). Use the
   // helpers in @multica/core/issues/date to format/compare — never `new Date()`
   // + local formatting, which shifts the day by the viewer's offset.
@@ -259,4 +283,6 @@ export interface Issue {
   last_activity_at?: string | null;
   /** Present only on issue detail responses for issues created from a comment. */
   source_context?: IssueSourceContext;
+  /** Present only on issue detail responses for issues created by an autopilot. */
+  autopilot_origin?: IssueAutopilotOrigin;
 }

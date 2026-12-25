@@ -1,6 +1,6 @@
 ---
 title: Conversar com agentes
-description: Uma conversa individual com um agente que só você consegue ver. O agente começa sem contexto de tarefa e não cria tarefas por conta própria; quando você pede explicitamente, ele age com o seu acesso ao espaço de trabalho.
+description: Converse com um agente e selecione mensagens para compartilhar por um link somente leitura ou salvar como imagem.
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
@@ -9,7 +9,7 @@ import { ChatDemo } from "@/components/demos/chat-demo";
 
 O Chat combina com trabalhos que ainda não viraram uma tarefa clara: organizar ideias, consultar o espaço de trabalho, discutir uma abordagem, fazer uma pergunta que não pertence a nenhuma tarefa ou pedir a um agente para concluir algo pequeno primeiro.
 
-O Chat é uma conversa individual entre você e um [agente](/agents), fora do quadro de [tarefas](/issues). Toda a conversa é **totalmente privada**: ninguém mais no [espaço de trabalho](/workspaces), nem mesmo administradores, consegue vê-la.
+O Chat é uma conversa individual com um [agente](/agents), fora do quadro de [tarefas](/issues). Só você pode abrir o link pessoal. Proprietários e administradores do [espaço de trabalho](/workspaces) têm uma tela separada para o histórico de chats dos membros.
 
 Um chat **não está vinculado a nenhuma tarefa**. O agente não fica observando o seu quadro, não recebe automaticamente a descrição e os comentários de uma tarefa e não transforma a conversa em tarefas por conta própria. Ele ainda pode usar a CLI do Multica para consultar espaços de trabalho, projetos, tarefas e skills dentro das suas permissões e, quando você pede explicitamente, age com o seu acesso ao espaço de trabalho — por exemplo, para criar uma tarefa.
 
@@ -30,7 +30,7 @@ Clique em novo e escolha um agente que você tem permissão para executar.
 </Step>
 <Step>
 
-Digite uma mensagem; você também pode anexar imagens ou arquivos.
+Digite uma mensagem; você também pode anexar imagens ou arquivos. Na web e no desktop, digite `$` e escolha uma [skill](/skills) para solicitar seu uso nesta execução.
 
 </Step>
 <Step>
@@ -71,6 +71,8 @@ Se você não quiser a janela flutuante, desative **Janela de chat flutuante** e
 
 ## Chat vs. tarefas
 
+Na página de chat, abra uma conversa e selecione **Tarefas** no canto superior direito. A lista inclui as tarefas criadas a partir da conversa e as que os agentes criaram ao executá-las. Selecione uma linha para abrir a tarefa. Tarefas apenas mencionadas ou sem permissão de acesso ficam de fora.
+
 | Necessidade | Melhor opção |
 |---|---|
 | Perguntas rápidas, explorar uma abordagem ou rascunhos privados | **Chat** |
@@ -78,7 +80,13 @@ Se você não quiser a janela flutuante, desative **Janela de chat flutuante** e
 | Permitir que colegas vejam o contexto e continuem a discussão | **Tarefa** |
 | Uma olhada rápida em informações do espaço de trabalho sem precisar de registro de trabalho | **Chat** |
 
-Chats diretos criados no Multica podem ser lidos apenas por quem os criou, não por outros membros nem por administradores. Coloque conclusões que a equipe precisa ver em uma tarefa, na descrição de um projeto ou em uma skill.
+## Compartilhar um trecho [#share-chat]
+
+No chat, escolha Compartilhar. Carregue mensagens anteriores se necessário e selecione tudo ou até 100 mensagens. Em Prévia, confira se há informações confidenciais. Anexos, URLs detectadas e mensagens posteriores ficam de fora. A prévia e a página de leitura exibem títulos, listas, tabelas e código com formatação. Os links no texto ficam inativos.
+
+Escolha Criar e copiar link. Somente membros conectados com acesso ao agente e ao projeto vinculado podem ler o trecho. O link não permite continuar a conversa. A validade padrão é de 7 dias e você também pode escolher 1 ou 30 dias. Revogue o acesso em Compartilhar → Gerenciar links.
+
+Para enviar o trecho por outro aplicativo, use Salvar imagem ou Copiar texto. Não é possível revogar as cópias já salvas.
 
 ## Contexto em múltiplos turnos
 
@@ -96,11 +104,11 @@ Se o agente ainda não tiver produzido nada, a mensagem que você acabou de envi
 
 ## Enviar mensagens enquanto uma resposta está em andamento [#send-messages-while-a-reply-is-in-progress]
 
-Você pode continuar digitando enquanto o agente está respondendo. **Enviar** adiciona uma mensagem de texto simples sem link de skill à resposta atual sem interrompê-la, quando o runtime suporta direcionamento. O agente a lê no próximo ponto seguro e continua a tarefa original. Atualize seu daemon para habilitar este recurso.
+Você pode continuar digitando enquanto o agente está respondendo. **Enviar** adiciona à resposta atual uma mensagem sem link de skill — anexos incluídos — sem interrompê-la, quando o runtime suporta direcionamento. O agente a lê no próximo ponto seguro e continua a tarefa original. Atualize seu daemon para habilitar este recurso.
 
-Na web e no desktop, **Adicionar à execução atual** acima do rascunho significa que seu texto se juntará à resposta em andamento. **Iniciar após esta execução** significa que a mensagem entrará na fila, por exemplo quando tiver arquivos ou um link de skill, ou quando a execução atual não suportar direcionamento.
+Na web e no desktop, **Adicionar à execução atual** acima do rascunho significa que sua mensagem se juntará à resposta em andamento. **Iniciar após esta execução** significa que a mensagem entrará na fila, por exemplo quando tiver um link de skill, ou quando a execução atual não suportar direcionamento.
 
-Mensagens com anexos ou links de skill, e mensagens enviadas antes de uma resposta começar ou para um runtime sem suporte a direcionamento, entram na fila. Se uma orientação não for entregue antes de a resposta terminar, ela automaticamente se torna uma mensagem na fila; você não precisa reenviar. Se você parar enquanto a entrega está em andamento, o Chat aguarda o resultado dela antes de enfileirar orientações não entregues. Se a resposta for tentada novamente de forma automática, a orientação permanece com a solicitação original para que ambas sejam processadas juntas. Ao retomar a mesma sessão, orientações já entregues ali não são enviadas novamente.
+Mensagens com links de skill, e mensagens enviadas antes de uma resposta começar ou para um runtime sem suporte a direcionamento, entram na fila. Se uma orientação não for entregue antes de a resposta terminar, ela automaticamente se torna uma mensagem na fila; você não precisa reenviar. Se você parar enquanto a entrega está em andamento, o Chat aguarda o resultado dela antes de enfileirar orientações não entregues. Se a resposta for tentada novamente de forma automática, a orientação permanece com a solicitação original para que ambas sejam processadas juntas. Ao retomar a mesma sessão, orientações já entregues ali não são enviadas novamente.
 
 Mensagens na fila aparecem acima do campo de entrada e são executadas em ordem. Você pode removê-las, usar **⋯ → Editar mensagem na fila** para restaurá-las no campo de entrada ou **⋯ → Limpar tudo** para retirá-las. **Enviar agora (para a resposta atual)** move uma mensagem da fila para a frente e interrompe a resposta atual. Isso exige uma resposta ativa e permissão para executar o agente.
 
@@ -120,6 +128,7 @@ Para programações contínuas como um relatório diário, use uma [automação]
 
 Conversas podem ser renomeadas, fixadas, arquivadas e excluídas:
 
+- **Renomear chat** fica no menu da linha de cada conversa não arquivada. Na web e no desktop, você também pode clicar duas vezes no título na barra lateral. Pressione `Enter` para salvar ou `Esc` para cancelar.
 - **Fixar** mantém conversas usadas com frequência no topo da lista;
 - **Arquivar** move uma conversa para Arquivadas e a torna somente leitura;
 - **Desarquivar** permite enviar mensagens novamente;

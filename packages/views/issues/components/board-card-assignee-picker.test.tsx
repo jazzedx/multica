@@ -32,6 +32,7 @@ vi.mock("@multica/core/auth", () => ({
 }));
 
 vi.mock("@multica/core/agents", () => ({
+  agentTaskSnapshotOptions: () => ({ queryKey: ["agent-tasks"] }),
   isAgentRuntimeBound: () => true,
   useAgentPresenceDetail: () => ({ availability: "offline", workload: null }),
 }));
@@ -219,7 +220,12 @@ describe("BoardCardContent assignee picker", () => {
     );
 
     expect(container.querySelector("svg")).toBeNull();
-    expect(screen.queryByText("Translated")).not.toBeInTheDocument();
+    // With no assignee and no project the meta row falls back to the bare
+    // updated-time hint — no placeholder, no empty assignee slot.
+    expect(container.querySelector('[data-slot="avatar"]')).toBeNull();
+    const meta = container.querySelector('[data-slot="board-card-meta"]')!;
+    expect(meta.children).toHaveLength(1);
+    expect(meta.textContent).toBe("Translated");
     viewState.cardProperties.priority = false;
   });
 });

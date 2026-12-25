@@ -1,0 +1,270 @@
+{
+  "dialog": {
+    "title": "功能地图",
+    "description": "每个页面在哪里、用来做什么。点击即可前往。",
+    "filter_label": "筛选功能",
+    "filter_placeholder": "按名称、用途或旧名称搜索",
+    "admin_tag": "管理员",
+    "close": "关闭功能地图",
+    "categories": "功能分类",
+    "entries": "功能条目",
+    "all": "全部",
+    "sections": "{{name}}的二级分类",
+    "clear_search": "清除搜索",
+    "first_use": {
+      "label": "开始使用",
+      "title": "三步上手 Vertex AI",
+      "collapse": "收起",
+      "expand": "展开",
+      "connect_title": "连接一台机器",
+      "connect_body": "在运行时页面接入你的电脑或一台云端机器，智能体在上面执行任务。",
+      "agent_title": "创建智能体",
+      "agent_body": "选择运行时，再给智能体起名并写好指令。",
+      "issue_title": "给它分配任务",
+      "issue_body": "新建任务并把负责人设为该智能体，它会立即开始处理。"
+    },
+    "search_summary": "找到 {{count}} 个功能",
+    "no_results": {
+      "title": "没有找到匹配的功能",
+      "description": "没有与\"{{query}}\"匹配的结果，试试名称、用途或旧名称。"
+    },
+    "loading": "正在加载...",
+    "load_error": {
+      "title": "功能地图加载失败",
+      "description": "无法读取功能目录，请检查网络后重试。"
+    },
+    "retry": "重试",
+    "empty_category": {
+      "title": "该分类暂无功能",
+      "description": "这个分类下暂时没有可前往的页面。"
+    },
+    "view_all": "查看全部功能",
+    "unavailable_toast": "不可前往：{{reason}}",
+    "footer": {
+      "select": "选择",
+      "go": "前往",
+      "close": "关闭"
+    }
+  },
+  "sections": {
+    "boards_overview": "概览",
+    "boards_delivery": "交付",
+    "boards_collaboration": "协作",
+    "boards_engineering": "研发与运维",
+    "boards_usage": "用量"
+  },
+  "entries": {
+    "work_inbox": {
+      "purpose": "查看你关注的任务有什么新动态，逐条处理。",
+      "keywords": "收件箱, 通知, 提及, 动态"
+    },
+    "work_my_issues": {
+      "purpose": "列出指派给你或你的智能体的任务。",
+      "keywords": "我的任务, 指派给我, 我的工作"
+    },
+    "work_issues": {
+      "purpose": "浏览工作区里的全部任务，按需要筛选。",
+      "keywords": "任务, 全部任务, 任务列表"
+    },
+    "work_views": {
+      "purpose": "打开或新建保存好的任务筛选视图。",
+      "keywords": "视图, 保存的视图, 筛选"
+    },
+    "work_projects": {
+      "purpose": "把任务归到项目里，跟踪每个项目的进展。",
+      "keywords": "项目"
+    },
+    "boards_overview": {
+      "purpose": "一页看清智能体和成员现在在做什么。",
+      "keywords": "总览, 概况, 仪表盘"
+    },
+    "boards_workbench": {
+      "purpose": "你自己的待办：等你处理的任务，以及你的智能体正在做的事。",
+      "keywords": "个人工作台, 工作台, 我的待办"
+    },
+    "boards_delivery": {
+      "purpose": "看每个项目离交付还有多远，有哪些风险和阻塞。",
+      "keywords": "项目交付, 交付, 工作量, 进度"
+    },
+    "boards_efficiency": {
+      "purpose": "看任务卡在哪一步、等了多久、哪些需要人来审核。",
+      "keywords": "交付效率, 任务看板, 协作看板"
+    },
+    "boards_missions": {
+      "purpose": "查看每个主任务拆成了哪些子任务、按什么顺序执行、由哪些智能体在做。",
+      "keywords": "任务拆解, 主任务, 子任务"
+    },
+    "boards_agents": {
+      "purpose": "看哪些智能体之间在互相交接工作，交接得有多频繁。",
+      "keywords": "智能体协作, 智能体关系协同, 交接"
+    },
+    "boards_squads": {
+      "purpose": "按运行记录查看每个小队最近在做什么。",
+      "keywords": "小队动态, 小队视角, 小队"
+    },
+    "boards_tasks": {
+      "purpose": "按时间线查看任务的运行，知道什么时候发生了什么。",
+      "keywords": "任务时间线, 任务视角, 时间线"
+    },
+    "boards_pipeline": {
+      "purpose": "查看提交记录、构建部署信息。",
+      "keywords": "代码流水线, 流水线看板, 流水线, 构建, 合并请求"
+    },
+    "boards_code_activity": {
+      "purpose": "每个代码仓库的提交量、贡献者和每日活跃度。代码仓库在\"设置 → 代码仓库\"里连接。",
+      "keywords": "代码活动, 代码仓, 代码仓库, 提交, 合并"
+    },
+    "boards_ops": {
+      "purpose": "哪些服务器或服务出了问题、需要先处理什么：告警与健康评分。",
+      "keywords": "运维看板, 运维, 监控, 健康"
+    },
+    "boards_servers": {
+      "purpose": "逐台看服务器的 CPU、内存、磁盘和服务明细。服务器在\"设置 → 服务器连接\"里接入。",
+      "keywords": "服务器, 主机"
+    },
+    "boards_usage": {
+      "purpose": "智能体用了多少 token、花了多少钱，可按智能体和时间查看。",
+      "keywords": "用量与成本, Token 消耗, Token, 成本, 费用"
+    },
+    "docs": {
+      "purpose": "编写和查找工作区共享的文档。",
+      "keywords": "知识库, 文档, 上传文档, 导入文件"
+    },
+    "chat": {
+      "purpose": "不用建任务，直接和智能体对话。",
+      "keywords": "聊天, 消息, 对话"
+    },
+    "chat_history": {
+      "purpose": "查看所有成员和智能体的对话，可按成员、时间或关键词筛选。",
+      "keywords": "成员聊天记录, 全部聊天记录, 聊天记录, 对话记录, 审计"
+    },
+    "autopilots": {
+      "purpose": "让智能体按时间表运行，或在外部事件到来时自动运行。",
+      "keywords": "自动化, 定时, 触发, 计划任务"
+    },
+    "feedback": {
+      "purpose": "提交使用中遇到的问题或建议，并跟进处理进度。",
+      "keywords": "体验反馈, 反馈, 问题, 建议"
+    },
+    "team_agents": {
+      "purpose": "创建和共享智能体，查看它们在做什么，调整它们的工作方式。",
+      "keywords": "智能体, 全部智能体, 我的智能体, 共享智能体, 个人副本"
+    },
+    "team_squads": {
+      "purpose": "把智能体和成员编成小队，一起承接工作。",
+      "keywords": "小队, 团队"
+    },
+    "team_skills": {
+      "purpose": "可以交给智能体反复使用的说明和工具。",
+      "keywords": "Skills, skill, 说明, 工具"
+    },
+    "team_apps": {
+      "purpose": "连接外部应用和账号，让智能体可以在里面操作。",
+      "keywords": "应用, 已连接应用"
+    },
+    "team_runtimes": {
+      "purpose": "智能体运行在哪些电脑和云端机器上，它们是否在线。",
+      "keywords": "运行时, 机器, 电脑"
+    },
+    "team_usage": {
+      "purpose": "整个工作区的运行次数、token 和错误统计图。所有者和管理员还能查看成员活跃情况。",
+      "keywords": "统计, 分析, 用量, 错误, 成员活跃, 活跃成员, 公司使用情况, 使用情况, 访问量"
+    },
+    "settings_profile": {
+      "purpose": "修改你的名字和头像。",
+      "keywords": "个人资料, 账号, 头像, 名字"
+    },
+    "settings_preferences": {
+      "purpose": "选择语言，以及列表和聊天的默认行为。",
+      "keywords": "偏好设置, 语言"
+    },
+    "settings_appearance": {
+      "purpose": "选择主题和界面的疏密程度。",
+      "keywords": "外观, 主题, 深色模式, 密度"
+    },
+    "settings_notifications": {
+      "purpose": "决定哪些事情要通知你，以及用什么方式通知。",
+      "keywords": "通知, 邮件"
+    },
+    "settings_shortcuts": {
+      "purpose": "查看和修改键盘快捷键。",
+      "keywords": "快捷键, 键盘, 发送, 回车, 换行"
+    },
+    "settings_voice_input": {
+      "purpose": "设置这台电脑上的语音输入。",
+      "keywords": "语音输入, 听写, 麦克风"
+    },
+    "settings_change_password": {
+      "purpose": "修改登录密码。",
+      "keywords": "修改密码, 密码"
+    },
+    "settings_tokens": {
+      "purpose": "为脚本和命令行工具创建 API Token。",
+      "keywords": "API Token, 令牌, 命令行"
+    },
+    "settings_workspace": {
+      "purpose": "修改工作区名称和对所有人生效的选项。",
+      "keywords": "常规, 工作区设置, 重命名"
+    },
+    "settings_members": {
+      "purpose": "邀请成员，调整角色或移除成员。",
+      "keywords": "成员, 邀请, 角色"
+    },
+    "settings_billing": {
+      "purpose": "查看套餐和付款信息。",
+      "keywords": "账单与套餐, 账单, 套餐, 订阅"
+    },
+    "settings_workflows": {
+      "purpose": "定义任务要经过的步骤，并在项目里复用。",
+      "keywords": "工作流, 任务状态, 状态"
+    },
+    "settings_labels": {
+      "purpose": "创建和编辑任务上的标签。",
+      "keywords": "标签"
+    },
+    "settings_properties": {
+      "purpose": "给任务添加自定义字段。",
+      "keywords": "属性, 自定义字段"
+    },
+    "settings_quick_actions": {
+      "purpose": "预设智能体和提示词，在任务侧栏一键让智能体开始处理。",
+      "keywords": "快捷操作"
+    },
+    "settings_self_hosted": {
+      "purpose": "接入工作区自己的云端机器，并设置智能体运行时使用的服务账号。",
+      "keywords": "自托管云端, 服务账号, 守护进程, 机器"
+    },
+    "settings_relays": {
+      "purpose": "注册中转站：装在内网机器上的小程序，工作区通过它访问 GitLab、服务器和 MCP。",
+      "keywords": "中转站, 中转, 代理, 内网, relay"
+    },
+    "settings_code": {
+      "purpose": "连接代码托管和代码仓库，让智能体可以改代码并关联合并请求。",
+      "keywords": "代码仓库, 代码, 代码仓, 代码托管, GitHub, GitLab"
+    },
+    "settings_servers": {
+      "purpose": "添加智能体登录服务器用的 SSH 连接，运行状况显示在运维看板和服务器页。",
+      "keywords": "服务器连接, 服务器, SSH, 运维"
+    },
+    "settings_channels": {
+      "purpose": "连接聊天工具，让智能体在里面收发消息。",
+      "keywords": "消息渠道, 渠道"
+    },
+    "settings_welink_notify": {
+      "purpose": "选择哪些事件发送 WeLink 通知，以及由哪些人在通知中心接收。",
+      "keywords": "WeLink 通知, WeLink, 通知策略, 通知设置"
+    },
+    "settings_mcp": {
+      "purpose": "添加 MCP 服务器，让智能体可以使用它们提供的工具。",
+      "keywords": "MCP 服务器, MCP, 工具, 智能体工具"
+    },
+    "settings_multica_mcp": {
+      "purpose": "让外部 AI 客户端通过 MCP 连接到 Multica。",
+      "keywords": "Multica MCP, MCP 客户端, AI 客户端, 外部客户端"
+    },
+    "settings_plugins": {
+      "purpose": "为工作区安装和管理插件。",
+      "keywords": "插件, 扩展"
+    }
+  }
+}

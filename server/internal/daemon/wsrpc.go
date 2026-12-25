@@ -89,7 +89,10 @@ type wsRPCClient struct {
 	// clears it before exposing a replacement sender so a claim that races a
 	// reconnect can never carry negotiation state across connections.
 	rpcV1Supported bool
-	generation     uint64
+	// taskTerminalHints records that the attached connection's server pushes
+	// daemon:task_terminal hints. Reset by attach, exactly like rpcV1Supported.
+	taskTerminalHints bool
+	generation        uint64
 	// grace is added to a call's server-side timeout budget to get how long the
 	// daemon waits for the response, so a claim that committed just before the
 	// server deadline still reports back before the daemon gives up (MUL-4257).
@@ -112,6 +115,7 @@ func (c *wsRPCClient) attach(sendFrame func([]byte) (*wsOutbound, error)) uint64
 	c.mu.Lock()
 	c.generation++
 	c.rpcV1Supported = false
+	c.taskTerminalHints = false
 	c.sendFrame = sendFrame
 	for id, ch := range c.pending {
 		close(ch)
@@ -134,6 +138,42 @@ func (c *wsRPCClient) markRPCV1Supported(generation uint64) {
 		c.rpcV1Supported = true
 	}
 	c.mu.Unlock()
+}
+
+// markTaskTerminalHintsSupported records, for the connection identified by
+// generation, that its server advertised protocol.DaemonCapabilityTaskTerminalHintV1.
+func (c *wsRPCClient) markTaskTerminalHintsSupported(generation uint64) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	if c.sendFrame != nil && c.generation == generation {
+		c.taskTerminalHints = true
+	}
+	c.mu.Unlock()
+}
+
+// supportsTaskTerminalHints reports whether a live connection is attached and
+// its server pushes daemon:task_terminal. Cancellation watchers use it to pick
+// their safety-poll interval; it authorizes nothing else.
+func (c *wsRPCClient) supportsTaskTerminalHints() bool {
+	if c == nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.sendFrame != nil && c.taskTerminalHints
+}
+
+// connected reports whether a WebSocket connection is currently attached, so
+// server hints such as daemon:task_supplement_available can reach this daemon.
+func (c *wsRPCClient) connected() bool {
+	if c == nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.sendFrame != nil
 }
 
 func (c *wsRPCClient) currentGeneration() uint64 {
@@ -336,15 +376,24 @@ func (d *Daemon) ClaimTasksWSFirst(ctx context.Context, daemonID string, runtime
 	return result.Tasks, result.ForceRecheckedRuntimeIDs, err
 }
 
+func (d *Daemon) pollLegacyClaims(ctx context.Context, runtimeIDs []string, maxTasks int) (claimTasksResult, error) {
+	generation, ok := d.authRetry.begin(time.Now())
+	if !ok {
+		return claimTasksResult{ForceRecheckedRuntimeIDs: ackNone()}, nil
+	}
+	tasks, err := d.client.claimTasksLegacy(ctx, runtimeIDs, maxTasks)
+	d.authRetry.finish(generation, err, time.Now())
+	// The legacy route cannot honour the hint, so report ABSENT (nil): the
+	// caller drops it instead of re-forcing a server that will never ack.
+	return claimTasksResult{Tasks: tasks}, err
+}
+
 func (d *Daemon) claimTasksWSFirst(ctx context.Context, daemonID string, runtimeIDs []string, maxTasks int, forceRecheckIDs ...string) (claimTasksResult, error) {
 	// Un-upgraded server without the batch route: a prior poll already learned
 	// this (via a 404), so go straight to the legacy per-runtime claim and skip
 	// the WS + batch attempts each cycle.
 	if d.batchClaimUnsupported.Load() {
-		tasks, err := d.client.claimTasksLegacy(ctx, runtimeIDs, maxTasks)
-		// The legacy route cannot honour the hint, so report ABSENT (nil): the
-		// caller drops it instead of re-forcing a server that will never ack.
-		return claimTasksResult{Tasks: tasks}, err
+		return d.pollLegacyClaims(ctx, runtimeIDs, maxTasks)
 	}
 	bypassWSOnce := false
 	if retryAfterNanos := d.wsClaimHTTPFallbackAfter.Load(); retryAfterNanos > 0 {
@@ -417,7 +466,13 @@ func (d *Daemon) claimTasksWSFirst(ctx context.Context, daemonID string, runtime
 		}
 		d.logger.Debug("ws claim failed; falling back to http", "error", err)
 	}
+	// Nothing sent while cooling down: keep all forced checks queued.
+	generation, ok := d.authRetry.begin(time.Now())
+	if !ok {
+		return claimTasksResult{ForceRecheckedRuntimeIDs: ackNone()}, nil
+	}
 	result, err := d.client.claimTasksWithBody(ctx, buildBody())
+	d.authRetry.finish(generation, err, time.Now())
 	if err == nil {
 		if sentRecovery {
 			d.finishClaimRecovery()
@@ -433,11 +488,7 @@ func (d *Daemon) claimTasksWSFirst(ctx context.Context, daemonID string, runtime
 	if isBatchClaimUnsupported(err) {
 		d.batchClaimUnsupported.Store(true)
 		d.logger.Info("batch claim route unsupported by server; using legacy per-runtime claim")
-		tasks, legacyErr := d.client.claimTasksLegacy(ctx, runtimeIDs, maxTasks)
-		// An old server without the batch route can never acknowledge the hint,
-		// so report ABSENT (nil) and let the caller drop it (pre-#7452 behaviour)
-		// rather than re-force it forever.
-		return claimTasksResult{Tasks: tasks}, legacyErr
+		return d.pollLegacyClaims(ctx, runtimeIDs, maxTasks)
 	}
 	if ctx.Err() == nil {
 		// A timeout or dropped connection can follow the server's commit.

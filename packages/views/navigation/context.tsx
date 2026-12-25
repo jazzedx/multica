@@ -42,13 +42,36 @@ export function NavigationProvider({
   const report = useCallback<PendingReporter>((delta) => {
     setReportedPending((n) => Math.max(0, n + delta));
   }, []);
+  // Publish the new filters to links in the same input event. The platform's
+  // location snapshot can follow a render later (notably Next's App Router).
+  const currentLocation = `${value.pathname}?${value.searchParams}`;
+  const [draft, setDraft] = useState<{
+    from: string;
+    params: URLSearchParams;
+  } | null>(null);
+  if (draft && draft.from !== currentLocation) setDraft(null);
   const wrapped = useMemo<NavigationAdapter>(
     () => ({
       ...value,
+      searchParams:
+        draft?.from === currentLocation ? draft.params : value.searchParams,
+      replaceSearch(params) {
+        setDraft({
+          from: currentLocation,
+          params: new URLSearchParams(params),
+        });
+        if (value.replaceSearch) value.replaceSearch(params);
+        else {
+          const search = params.toString();
+          value.replace(
+            `${value.pathname}${search ? `?${search}` : ""}${value.hash}`,
+          );
+        }
+      },
       push: (path: string) => startTransition(() => value.push(path)),
       replace: (path: string) => startTransition(() => value.replace(path)),
     }),
-    [value],
+    [value, draft, currentLocation],
   );
   return (
     <NavigationContext.Provider value={wrapped}>

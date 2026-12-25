@@ -149,7 +149,7 @@ beforeEach(() => {
 
 describe("AgentBatchToolbar — action order", () => {
   it("renders Archive last, after the other batch actions", () => {
-    // One archived + one active owned row surfaces all three actions at once.
+    // One archived + one active owned row surfaces every action at once.
     renderToolbar([
       makeRow("a", "user-1", { archived_at: "2026-01-01T00:00:00Z" }),
       makeRow("b", "user-1"),
@@ -161,7 +161,16 @@ describe("AgentBatchToolbar — action order", () => {
       .map((b) => b.textContent?.trim())
       .filter((text): text is string => !!text);
 
-    expect(actions).toEqual(["Restore", "Set access scope", "Archive"]);
+    expect(actions).toEqual(["Restore", "Set access scope", "Environment variables", "Archive"]);
+  });
+});
+
+describe("AgentBatchToolbar — archiving shared agents", () => {
+  it.each([true, false])("says members' copies stop only when one is shared: %s", async (shared) => {
+    renderToolbar([makeRow("a", "user-1"), makeRow("b", "user-1", { share_definition: shared })]);
+    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(/personal copies of a shared agent stop working/.test(dialog.textContent ?? "")).toBe(shared);
   });
 });
 
@@ -335,7 +344,7 @@ describe("AgentBatchToolbar — plan without member access (MUL-9491)", () => {
       MEMBERS,
     );
     fireEvent.click(screen.getByRole("button", { name: "Set access scope" }));
-    await screen.findByText("Read-only. Upgrade to edit.");
+    await screen.findByText("You can still remove, but adding needs an upgrade.");
     const members = screen.getByRole("radio", { name: /^Specific people/ });
     expect(members).toBeEnabled();
     fireEvent.click(members);
@@ -351,7 +360,7 @@ describe("AgentBatchToolbar — plan without member access (MUL-9491)", () => {
       expect(updateAgentSpy).toHaveBeenCalledWith(id, {
         permission_mode: "public_to",
         invocation_targets: [{ target_type: "member", target_id: "u-a" }],
-      });
+      }, { workspaceId: "ws-1" });
     }
   });
 
@@ -362,7 +371,7 @@ describe("AgentBatchToolbar — plan without member access (MUL-9491)", () => {
       MEMBERS,
     );
     fireEvent.click(screen.getByRole("button", { name: "Set access scope" }));
-    await screen.findByText("Read-only. Upgrade to edit.");
+    await screen.findByText("You can still remove, but adding needs an upgrade.");
     const members = screen.getByRole("radio", { name: /^Specific people/ });
     expect(members).toBeEnabled();
     fireEvent.click(members);

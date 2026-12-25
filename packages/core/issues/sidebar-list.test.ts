@@ -29,13 +29,20 @@ const STATUSES = [
 ] as const;
 
 describe("projectSidebarRequest", () => {
-  it("leaves out finished statuses and sorts by update time by default", () => {
+  it("leaves out finished statuses and always reads the project order", () => {
+    // The project's rows use the shared project order (pinned, manual, then
+    // recently updated), not the sidebar's per-view sort setting.
     expect(projectSidebarRequest("p1", DEFAULT_SIDEBAR_ISSUE_SETTINGS, STATUSES, "u1")).toEqual({
       table: {
         scope: { kind: "project", project_id: "p1" },
         filters: { statuses: ["backlog", "todo", "in_progress", "merged"], include_sub_issues: true },
-        sort: { field: "updated_at", direction: "desc" },
+        sort: { field: "project_order", direction: "asc" },
       },
+    });
+    const byDue = { ...DEFAULT_SIDEBAR_ISSUE_SETTINGS, sortBy: "due_date" as const, sortDirection: "desc" as const };
+    expect(projectSidebarRequest("p1", byDue, STATUSES, "u1")?.table.sort).toEqual({
+      field: "project_order",
+      direction: "asc",
     });
   });
 
@@ -237,6 +244,28 @@ describe("builtinSidebarRequest", () => {
     }
     const none = { ...DEFAULT_SIDEBAR_ISSUE_SETTINGS, hiddenStatuses: STATUSES.map((s) => s.key) };
     expect(builtinSidebarRequest("all_issues", none, STATUSES)).toBeNull();
+  });
+
+  it("keeps Working unfiltered by sidebar hidden statuses and sub-issue preference, while preserving sort", () => {
+    const defaultHidden = builtinSidebarRequest("working", DEFAULT_SIDEBAR_ISSUE_SETTINGS, STATUSES, ["i2", "i1"]);
+    expect(defaultHidden?.table).toEqual({
+      scope: { kind: "workspace" },
+      filters: { working_issue_ids: ["i1", "i2"], include_sub_issues: true },
+      sort: { field: "updated_at", direction: "desc" },
+    });
+
+    const restricted: SidebarIssueSettings = {
+      sortBy: "priority",
+      sortDirection: "asc",
+      hiddenStatuses: STATUSES.map((s) => s.key),
+      assignee: "me",
+      showSubIssues: false,
+    };
+    expect(builtinSidebarRequest("working", restricted, STATUSES, ["i1"])?.table).toEqual({
+      scope: { kind: "workspace" },
+      filters: { working_issue_ids: ["i1"], include_sub_issues: true },
+      sort: { field: "priority", direction: "asc" },
+    });
   });
 });
 

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/dbreader"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/dbid"
@@ -130,6 +131,49 @@ func TestWakeupTickDrainsBothLanesInOnePass(t *testing.T) {
 	}
 	if n := f.Count(t, "SELECT count(*) FROM issue_wakeup WHERE workspace_id=$1 AND instruction='never' AND next_fire_at<=now()", f.WorkspaceID); n != 0 {
 		t.Fatalf("%d due checks were crowded out", n)
+	}
+}
+
+// MUL-11136: a pass reads the due lane once, however many batches it
+// dispatches; scanning again for every batch repeated the whole due scan
+// several times per pass. Due rules that the input lane took first are not
+// visited again from that list.
+func TestWakeupTickReadsDueLaneOncePerPass(t *testing.T) {
+	f, s, _, agent := conditionFixture(t)
+	ws := parseTestUUID(t, f.WorkspaceID)
+	const dueRules = 2*wakeupTickBatch + 30
+	idleConditionRules(t, f, s, agent, dueRules)
+	// The last due rules in scan order also have a pending hint, so both
+	// lanes list them and the input lane reaches them first.
+	f.Exec(t, `INSERT INTO issue_wakeup_receipt(id,wakeup_id,revision,event_key,event_type,payload)
+		SELECT gen_random_uuid(),id,revision,'k','issue.status_changed','{}' FROM issue_wakeup
+		WHERE workspace_id=$1 AND instruction='never' ORDER BY updated_at DESC,id DESC LIMIT 60`, f.WorkspaceID)
+	replica := &queryCountingPool{Pool: f.Pool}
+	s.Tasks.ReadSelector = dbreader.New(s.Tasks.Queries, replica, nil)
+
+	visits := map[pgtype.UUID]int{}
+	err := s.tickWith(context.Background(), []pgtype.UUID{ws}, tickLimits{budget: 5 * time.Minute, inputBudget: 5 * time.Minute,
+		beforeDispatch: func(w db.IssueWakeup) {
+			if w.Instruction == "never" {
+				visits[w.ID]++
+			}
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := replica.queries.Load(); n != 1 {
+		t.Fatalf("due scans in one pass = %d, want 1", n)
+	}
+	if len(visits) != dueRules {
+		t.Fatalf("visited %d of %d due rules", len(visits), dueRules)
+	}
+	for id, n := range visits {
+		if n != 1 {
+			t.Fatalf("rule %v visited %d times in one pass", id, n)
+		}
+	}
+	if n := f.Count(t, "SELECT count(*) FROM issue_wakeup WHERE workspace_id=$1 AND instruction='never' AND next_fire_at<=now()", f.WorkspaceID); n != 0 {
+		t.Fatalf("%d due checks were left for a later pass", n)
 	}
 }
 
@@ -349,5 +393,42 @@ func TestPendingWakeupInputsReportsAnIncompleteScan(t *testing.T) {
 	cancel()
 	if _, err := s.pendingInputs(ctx, []pgtype.UUID{parseTestUUID(t, f.WorkspaceID)}, wakeupPendingScanPage); err == nil {
 		t.Fatal("a scan whose context ended reported a complete result")
+	}
+}
+
+// Reproduce legacy rows left behind by writers that bypassed the normal
+// workspace and issue teardown paths.
+func TestWakeupTickDeletedOwners(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		deleteWorkspace bool
+		system          bool
+	}{
+		{"workspace", true, true},
+		{"issue", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, s, issue, agent := wakeFixture(t)
+			ws := parseTestUUID(t, f.WorkspaceID)
+			var id pgtype.UUID
+			if tc.system {
+				id = dbid.NewV7()
+				f.Exec(t, `INSERT INTO issue_wakeup (id,workspace_id,issue_id,instruction,kind,mode,event_types,timezone,condition,system_rule,next_fire_at)
+    VALUES ($1,$2,$3,'','event','continuous',ARRAY['issue.status_changed'],'UTC','{"type":"blockers_done"}','blockers_done',now())`, id, ws, issue)
+			} else {
+				id = wakeCreate(t, f, s, issue, WakeupInput{AgentID: agent, Kind: "event", Instruction: "Review", Condition: condition(t, map[string]any{"type": "issue_field", "field": "status", "value": "blocked"})}).ID
+				f.Exec(t, "UPDATE issue_wakeup SET next_fire_at=now() WHERE id=$1", id)
+			}
+			f.Exec(t, "DELETE FROM issue WHERE id=$1", issue)
+			if tc.deleteWorkspace {
+				f.Exec(t, "DELETE FROM workspace WHERE id=$1", ws)
+			}
+			if err := s.TickWorkspaces(t.Context(), ws); err != nil {
+				t.Fatal(err)
+			}
+			if f.Count(t, "SELECT count(*) FROM issue_wakeup WHERE id=$1", id) != 0 {
+				t.Fatal("deleted owner still scheduled")
+			}
+		})
 	}
 }

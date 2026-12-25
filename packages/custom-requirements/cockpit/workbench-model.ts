@@ -276,7 +276,23 @@ export interface WorkbenchUrlParams {
   category?: string | null;
   /** Research workbench deep-link: open one canvas zone (e.g. "output" for new candidates). */
   zone?: string | null;
+  /** Evidence deep-link: focus one material (`MAT-NNN`) in the materials zone. */
+  material?: string | null;
+  /** Evidence deep-link: highlight one paragraph anchor (`p-NN`). */
+  anchor?: string | null;
+  /** Evidence deep-link: materials parse-state filter (`failed` etc.). */
+  materialStatus?: string | null;
+  /** Knowledge deep-link: focus one knowledge page (`BP-003` etc.). */
+  page?: string | null;
+  /** Knowledge deep-link: knowledge zone view (`index` or `lint`). */
+  knowledgeView?: string | null;
 }
+
+export const MATERIAL_URL_RE = /^MAT-\d{3,}$/;
+export const KNOWLEDGE_PAGE_URL_RE = /^(BP|BR|TM|RL|PN|OQ)-\d{3,}$/;
+export const KNOWLEDGE_VIEW_PARAMS = ["index", "lint", "review", "conflict"] as const;
+export const ANCHOR_URL_RE = /^p-\d{2,}$/;
+export const MATERIAL_STATUS_PARAMS = ["all", "failed", "parsing", "importing", "ready"] as const;
 
 export interface ResearchWorkbenchTarget {
   entryId?: string | null;
@@ -297,11 +313,28 @@ export function workbenchUrl(
   const entry = params.entry?.trim();
   const category = params.category?.trim();
   const zone = params.zone?.trim();
+  const material = params.material?.trim().toUpperCase();
+  const anchor = params.anchor?.trim().toLowerCase();
+  const materialStatus = params.materialStatus?.trim().toLowerCase();
+  const page = params.page?.trim().toUpperCase();
+  const knowledgeView = params.knowledgeView?.trim().toLowerCase();
   if (project) search.set("project", project);
   if (req) search.set("req", req);
   if (entry) search.set("entry", entry);
   if (category) search.set("category", category);
   if (zone) search.set("zone", zone);
+  if (material && MATERIAL_URL_RE.test(material)) search.set("material", material);
+  if (anchor && ANCHOR_URL_RE.test(anchor)) search.set("anchor", anchor);
+  if (
+    materialStatus &&
+    (MATERIAL_STATUS_PARAMS as readonly string[]).includes(materialStatus)
+  ) {
+    search.set("materialStatus", materialStatus);
+  }
+  if (page && KNOWLEDGE_PAGE_URL_RE.test(page)) search.set("page", page);
+  if (knowledgeView && (KNOWLEDGE_VIEW_PARAMS as readonly string[]).includes(knowledgeView)) {
+    search.set("knowledgeView", knowledgeView);
+  }
   const qs = search.toString();
   return qs ? `${base}?${qs}` : base;
 }

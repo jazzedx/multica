@@ -107,7 +107,16 @@ WHERE sm.squad_id = s.id
   AND sm.member_id = sqlc.arg(user_id);
 
 -- name: ListSquadMembers :many
-SELECT * FROM squad_member WHERE squad_id = $1 ORDER BY created_at ASC;
+-- A shared leader also needs personal setup. An explicit worker flag on
+-- a promoted member only applies again after stepping down.
+SELECT sm.id, sm.squad_id, sm.member_type, sm.member_id, sm.role, sm.created_at,
+       ((sm.use_personal_runtime AND sm.member_id <> s.leader_id) OR a.id IS NOT NULL)::boolean AS use_personal_runtime
+FROM squad_member sm
+JOIN squad s ON s.id = sm.squad_id
+LEFT JOIN agent a ON sm.member_type = 'agent' AND a.id = sm.member_id
+    AND a.workspace_id = s.workspace_id
+    AND a.share_definition AND a.definition_source_id IS NULL
+WHERE sm.squad_id = $1 ORDER BY sm.created_at ASC;
 
 -- name: UpdateSquadMemberRole :one
 UPDATE squad_member SET role = $4
@@ -161,15 +170,78 @@ SELECT
     i.title            AS issue_title,
     i.status           AS issue_status
 FROM squad_member sm
+JOIN squad s ON s.id = sm.squad_id
 LEFT JOIN agent a
-       ON sm.member_type = 'agent' AND a.id = sm.member_id
+       ON sm.member_type = 'agent' AND a.id = sm.member_id AND a.workspace_id = s.workspace_id
+-- The author's own activity is not the activity of a shared role.
 LEFT JOIN agent_runtime ar
-       ON ar.id = a.runtime_id
+       ON ar.id = a.runtime_id AND NOT sm.use_personal_runtime AND NOT a.share_definition
 LEFT JOIN agent_task_queue atq
-       ON sm.member_type = 'agent'
-      AND atq.agent_id = sm.member_id
+       ON atq.agent_id = a.id AND NOT sm.use_personal_runtime AND NOT a.share_definition
       AND atq.status IN ('dispatched', 'running', 'waiting_local_directory')
 LEFT JOIN issue i
        ON i.id = atq.issue_id
 WHERE sm.squad_id = $1
 ORDER BY sm.created_at ASC, atq.dispatched_at DESC NULLS LAST;
+
+-- name: ListSquadsByMember :many
+-- Find all squads a given entity belongs to in a workspace.
+SELECT s.* FROM squad s
+JOIN squad_member sm ON sm.squad_id = s.id
+WHERE s.workspace_id = $1 AND sm.member_type = $2 AND sm.member_id = $3
+ORDER BY s.created_at ASC;
+
+-- name: AddSquadDefinition :one
+-- Do not silently convert a stale selection into an ordinary agent.
+INSERT INTO squad_member (squad_id, member_type, member_id, role, use_personal_runtime)
+SELECT s.id, 'agent', a.id, sqlc.arg(role), true
+FROM squad s JOIN agent a ON a.workspace_id = s.workspace_id
+WHERE s.id = sqlc.arg(squad_id) AND a.id = sqlc.arg(member_id)
+  AND s.archived_at IS NULL AND s.leader_id <> a.id
+  AND a.share_definition AND a.definition_source_id IS NULL
+  AND a.archived_at IS NULL AND a.permission_mode = 'public_to'
+RETURNING squad_member.*;
+
+-- name: HasSquadAutopilot :one
+-- Scheduled work has no interactive requester to choose a personal leader.
+SELECT EXISTS (
+    SELECT 1 FROM autopilot
+    WHERE workspace_id = sqlc.arg(workspace_id) AND status <> 'archived'
+      AND assignee_type = 'squad' AND assignee_id = sqlc.arg(squad_id)
+)::boolean;
+
+-- name: HasSquadDefinition :one
+-- Explicit slots stay personal even if the source is revoked. The caller
+-- checks the live grant, copy and runtime separately on dispatch and claim.
+SELECT EXISTS (
+    SELECT 1 FROM squad_member sm
+    JOIN squad s ON s.id = sm.squad_id
+    WHERE sm.squad_id = sqlc.arg(squad_id) AND s.workspace_id = sqlc.arg(workspace_id)
+      AND sm.member_id = sqlc.arg(member_id) AND sm.member_type = 'agent'
+      AND sm.member_id <> s.leader_id
+      AND (sm.use_personal_runtime OR EXISTS (
+          SELECT 1 FROM agent a WHERE a.id = sm.member_id AND a.workspace_id = s.workspace_id
+            AND a.share_definition AND a.definition_source_id IS NULL
+      ))
+)::boolean;
+
+-- name: ListSquadPersonalExecutors :many
+-- Never pick an arbitrary computer when multiple personal copies exist.
+SELECT a.* FROM agent a
+WHERE a.workspace_id = sqlc.arg(workspace_id) AND a.kind = 'user'
+  AND a.owner_id = sqlc.arg(owner_id) AND a.archived_at IS NULL
+  AND a.definition_source_id = sqlc.arg(source_id)
+LIMIT 2;
+
+-- name: IsSquadWorker :one
+-- Routing only. Never use indirect membership for management permissions.
+SELECT EXISTS (
+    SELECT 1 FROM squad_member sm
+    JOIN squad s ON s.id = sm.squad_id
+    JOIN agent a ON a.workspace_id = s.workspace_id AND a.id = sqlc.arg(agent_id)
+    LEFT JOIN agent src ON src.id = a.definition_source_id AND src.workspace_id = s.workspace_id
+        AND src.id <> s.leader_id AND src.share_definition AND src.definition_source_id IS NULL
+    WHERE sm.squad_id = sqlc.arg(squad_id) AND sm.member_type = 'agent'
+      AND (sm.member_id = a.id OR (sm.member_id <> s.leader_id AND sm.member_id = a.definition_source_id
+          AND (sm.use_personal_runtime OR src.id IS NOT NULL)))
+)::boolean;

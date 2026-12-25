@@ -79,8 +79,8 @@ WHERE w.workspace_id = @workspace_id
 ORDER BY (w.status = 'active') DESC, w.created_at DESC
 LIMIT 100;
 
--- name: ListDueChatWakeupIDs :many
-SELECT id FROM chat_wakeup
+-- name: ListDueChatWakeups :many
+SELECT id, updated_at FROM chat_wakeup
 WHERE status = 'active' AND next_eval_at <= now()
 ORDER BY next_eval_at ASC
 LIMIT @row_limit;
@@ -98,7 +98,7 @@ UPDATE chat_wakeup
 SET next_eval_at = @next_eval_at,
     last_error = sqlc.narg(last_error),
     updated_at = now()
-WHERE id = @id AND status = 'active';
+WHERE id = @id AND status = 'active' AND updated_at = @expected_updated_at;
 
 -- name: RecordChatWakeupFire :one
 -- One turn was started for this wakeup. A one-shot wakeup ends here; a check
@@ -137,6 +137,18 @@ SET status = @status,
 WHERE id = @id AND status = 'active'
 RETURNING *;
 
+-- name: FailChatWakeup :one
+-- A decision can fail after the row lock is released. Only end the version
+-- that was evaluated, even if a newer version is still active.
+UPDATE chat_wakeup
+SET status = 'failed',
+    end_reason = @end_reason,
+    ended_at = now(),
+    last_error = @last_error,
+    updated_at = now()
+WHERE id = @id AND status = 'active' AND updated_at = @updated_at
+RETURNING *;
+
 -- name: UpdateChatWakeupConfig :one
 UPDATE chat_wakeup
 SET title = @title,
@@ -158,7 +170,8 @@ SET last_check_note = @note,
     last_checked_at = now(),
     last_checkin_task_id = @task_id,
     updated_at = now()
-WHERE id = @id AND kind = 'check'
+WHERE id = @id AND kind = 'check' AND status = 'active'
+  AND last_task_id = @expected_last_task_id
 RETURNING *;
 
 -- name: EndActiveChatWakeupsForSession :many

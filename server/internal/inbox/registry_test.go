@@ -86,32 +86,43 @@ func TestStatusChangesMutedByDefault(t *testing.T) {
 // The preferences API reports the default-muted groups so a client that
 // predates the default renders their switches off.
 func TestWithDefaults(t *testing.T) {
-	if got := WithDefaults(nil); len(got) != 1 || got["status_changes"] != "muted" {
-		t.Fatalf("WithDefaults(nil) = %v, want only status_changes muted", got)
+	defaults := WithDefaults(nil)
+	for _, key := range []string{GroupStatusChanges, SquadHandoffsPref, BlockedEmailPref, BlockedLarkPref} {
+		if defaults[key] != "muted" {
+			t.Errorf("WithDefaults(nil)[%q] = %q, want muted", key, defaults[key])
+		}
 	}
-	stored := map[string]string{"status_changes": "all", "comments": "muted"}
+	stored := map[string]string{"status_changes": "all", SquadHandoffsPref: "all", "comments": "muted", BlockedEmailPref: "all"}
 	got := WithDefaults(stored)
-	if got["status_changes"] != "all" || got["comments"] != "muted" || len(got) != 2 {
-		t.Fatalf("WithDefaults(%v) = %v, stored values must win", stored, got)
+	for key, value := range stored {
+		if got[key] != value {
+			t.Errorf("WithDefaults(%v)[%q] = %q, want %q", stored, key, got[key], value)
+		}
 	}
-	if len(stored) != 2 {
+	if got[BlockedLarkPref] != "muted" {
+		t.Fatalf("WithDefaults(%v) = %v, expected Lark muted", stored, got)
+	}
+	if len(stored) != 4 {
 		t.Fatalf("WithDefaults modified its argument: %v", stored)
 	}
 }
 
-// The replace-all write path keeps an omitted default-muted group on, as the
-// clients that use it mean, and leaves explicit values alone.
+// Replace-all keeps the historical defaults without enabling new channels.
 func TestWithLegacyDefaults(t *testing.T) {
-	if got := WithLegacyDefaults(map[string]string{}); len(got) != 1 || got["status_changes"] != "all" {
-		t.Fatalf("WithLegacyDefaults({}) = %v, want status_changes all", got)
+	if got := WithLegacyDefaults(map[string]string{}); len(got) != 2 || got["status_changes"] != "all" || got[SquadHandoffsPref] != "all" {
+		t.Fatalf("WithLegacyDefaults({}) = %v, want status_changes and squad_handoffs all", got)
 	}
-	sent := map[string]string{"status_changes": "muted", "comments": "muted"}
+	sent := map[string]string{"status_changes": "muted", SquadHandoffsPref: "muted", "comments": "muted"}
 	got := WithLegacyDefaults(sent)
-	if got["status_changes"] != "muted" || got["comments"] != "muted" || len(got) != 2 {
+	if got["status_changes"] != "muted" || got[SquadHandoffsPref] != "muted" || got["comments"] != "muted" || len(got) != 3 {
 		t.Fatalf("WithLegacyDefaults(%v) = %v, sent values must win", sent, got)
 	}
-	if len(sent) != 2 {
+	if len(sent) != 3 {
 		t.Fatalf("WithLegacyDefaults modified its argument: %v", sent)
+	}
+	got = WithDefaults(WithLegacyDefaults(map[string]string{BlockedLarkPref: "all"}))
+	if got[BlockedLarkPref] != "all" || got[BlockedEmailPref] != "muted" {
+		t.Fatalf("legacy write must only opt in to an explicit channel: %v", got)
 	}
 }
 
@@ -288,14 +299,17 @@ func frontendTypeMismatches(frontend []string) []string {
 	return problems
 }
 
-// TestMutedSquadHandoff pins that squad_handoffs only ever drops a marked
-// new_comment row, and only for a member who muted it (MUL-10008), and that a
-// squad result reaches only those members (MUL-10054).
+// TestMutedSquadHandoff pins that squad_handoffs defaults to muted (MUL-10815):
+// marked intermediate handoff comments and delegated-recovery failures are
+// dropped unless the member explicitly opted into "all", while settled result
+// rows reach default/muted members and are dropped for opt-in "all" members.
 func TestMutedSquadHandoff(t *testing.T) {
 	marked := []byte(`{"comment_id":"c","squad_handoff":"true"}`)
+	markedFailed := []byte(`{"task_id":"t","squad_handoff":"true"}`)
 	plain := []byte(`{"comment_id":"c"}`)
 	result := []byte(`{"comment_id":"c","squad_result":"true"}`)
 	muted := map[string]string{SquadHandoffsPref: "muted"}
+	all := map[string]string{SquadHandoffsPref: "all"}
 	cases := []struct {
 		name      string
 		prefs     map[string]string
@@ -304,14 +318,18 @@ func TestMutedSquadHandoff(t *testing.T) {
 		want      bool
 	}{
 		{"muted drops a marked comment", muted, "new_comment", marked, true},
+		{"default drops a marked comment", map[string]string{}, "new_comment", marked, true},
+		{"nil prefs drops a marked comment", nil, "new_comment", marked, true},
+		{"explicit all keeps a marked comment", all, "new_comment", marked, false},
+		{"muted drops a marked delegated-recovery failure", muted, "task_failed", markedFailed, true},
+		{"default drops a marked delegated-recovery failure", map[string]string{}, "task_failed", markedFailed, true},
+		{"explicit all keeps a marked delegated-recovery failure", all, "task_failed", markedFailed, false},
 		{"muted keeps an unmarked comment", muted, "new_comment", plain, false},
 		{"muted keeps a marked mention", muted, "mentioned", marked, false},
-		{"default keeps a marked comment", map[string]string{}, "new_comment", marked, false},
-		{"explicit all keeps a marked comment", map[string]string{SquadHandoffsPref: "all"}, "new_comment", marked, false},
 		{"unreadable details are delivered", muted, "new_comment", []byte(`not json`), false},
-		{"muted keeps a squad result", muted, "new_comment", result, false},
-		{"default drops a squad result", map[string]string{}, "new_comment", result, true},
-		{"explicit all drops a squad result", map[string]string{SquadHandoffsPref: "all"}, "new_comment", result, true},
+		{"muted keeps a settled result", muted, "new_comment", result, false},
+		{"default keeps a settled result", map[string]string{}, "new_comment", result, false},
+		{"explicit all drops a settled result", all, "new_comment", result, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

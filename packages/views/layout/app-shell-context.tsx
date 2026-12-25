@@ -78,7 +78,9 @@ export function AppShellProvider({
   // The desktop shell keeps the overview boards hidden, so it gets no panel
   // for the boards space even when a boards route is open.
   const hasPanel =
-    space !== null && PANEL_SPACES.has(space) && !(space === "boards" && isDesktopShell());
+    space !== null &&
+    PANEL_SPACES.has(space) &&
+    !(space === "boards" && isDesktopShell());
   const [listCollapsed, setListCollapsed] = useState(false);
   const [peekSpace, setPeekSpace] = useState<AppSpaceId | null>(null);
   const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);

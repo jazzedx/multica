@@ -99,6 +99,9 @@ func (h *Handler) ListWorkspaceWakeups(w http.ResponseWriter, r *http.Request) {
 		WorkspaceID: parseUUID(workspaceID), AgentIds: ids, MemberID: managerID, IsAdmin: isAdmin, HiddenProjectIds: hidden.Param(),
 		Scope: scope, Kind: kind, Source: source, AgentID: agentID, Search: search, PageLimit: int32(limit), PageOffset: int32(page),
 	})
+	if err == nil {
+		result, err = h.withWorkspaceWakeupHolds(r.Context(), parseUUID(workspaceID), result)
+	}
 	if err != nil {
 		wakeupError(w, err)
 		return
@@ -157,10 +160,12 @@ func (h *Handler) ListIssueWakeups(w http.ResponseWriter, r *http.Request) {
 		wakeupError(w, err)
 		return
 	}
-	if rows == nil {
-		rows = []db.ListIssueWakeupsRow{}
+	items, err := h.withWakeupHolds(r.Context(), issue.WorkspaceID, rows)
+	if err != nil {
+		wakeupError(w, err)
+		return
 	}
-	writeJSON(w, 200, rows)
+	writeJSON(w, 200, items)
 }
 
 func (h *Handler) ListWorkspaceWakeupSummaries(w http.ResponseWriter, r *http.Request) {

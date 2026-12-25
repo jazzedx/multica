@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS idx_experience_feedback_idempotency_feedback;

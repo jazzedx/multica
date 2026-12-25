@@ -27,6 +27,19 @@ func captureStdout(t *testing.T, fn func()) string {
 	return buf.String()
 }
 
+func TestPasswordResetCodeRequiresMailDelivery(t *testing.T) {
+	t.Setenv("RESEND_API_KEY", "")
+	t.Setenv("SMTP_HOST", "")
+	const code = "739204"
+	var err error
+	out := captureStdout(t, func() {
+		err = NewEmailService().SendPasswordResetCode("member@example.test", code)
+	})
+	if err == nil || strings.Contains(out, code) || strings.Contains(err.Error(), code) {
+		t.Fatal("password reset requires actual delivery and must not expose the code")
+	}
+}
+
 // TestSendVerificationCodePreservesSelfHostLogFallback ensures that when
 // neither SMTP nor Resend is configured (documented Docker/Helm self-host
 // first-login path, where APP_ENV defaults to production), generated codes are

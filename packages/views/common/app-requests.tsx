@@ -100,11 +100,13 @@ export function IssueAppRequests({
 
 /** Pending app confirmations of a chat, shown above its input. */
 export function ChatAppRequests({ sessionId }: { sessionId: string | null | undefined }) {
+  const { hash } = useNavigation();
+  const highlightId = /^#app-request-([a-zA-Z0-9_-]+)$/.exec(hash ?? "")?.[1];
   const wsId = useWorkspaceId();
   const enabled = useFeatureEnabled(COMPOSIO_MCP_APPS_FLAG, false) && !!sessionId;
   const { data } = useQuery({ ...chatAppRequestsOptions(wsId, sessionId ?? ""), enabled });
   useConnectReturn();
-  return <AppRequestList requests={data ?? []} />;
+  return <AppRequestList requests={data ?? []} highlightId={highlightId} />;
 }
 
 /** One request, looked up from its chat or the caller's pending list (Inbox). */
@@ -337,6 +339,11 @@ function AppRequestCard({
   const entry = catalog.data?.apps.find((a) => a.slug === request.toolkit_slug);
   const app = entry?.name || request.toolkit_slug;
   const hasAccount = appAccountStatus(overview.data, "personal", request.toolkit_slug) === "connected";
+  const requestedScopes =
+    isConnect && Array.isArray(request.arguments?.scopes)
+      ? request.arguments.scopes.filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+      : [];
+  const isIncrementalScopes = requestedScopes.length > 0 && request.toolkit_slug.trim().toLowerCase() === "feishu";
 
   const approve = () => {
     let args: Record<string, unknown> | undefined;
@@ -392,7 +399,7 @@ function AppRequestCard({
       ref={ref}
       data-app-request={request.id}
       className={cn(
-        "rounded-lg border border-brand/40 bg-brand/5 p-3 transition-shadow duration-300",
+        "rounded-lg border border-brand/40 bg-brand/5 p-3 transition-shadow duration-150 ease-ui-out",
         highlighted && "ring-2 ring-brand/60",
       )}
     >
@@ -504,7 +511,7 @@ function AppRequestCard({
             {addsApp ? (
               hasAccount ? (
                 <Button size="xs" disabled={decide.isPending} onClick={approve}>
-                  {decide.isPending && <Loader2 className="animate-spin" />}
+                  {decide.isPending && <Loader2 className="animate-spin motion-reduce:animate-none" />}
                   {ta(($) => $.app_requests.add_to_agent, { app, agent })}
                 </Button>
               ) : (
@@ -517,7 +524,9 @@ function AppRequestCard({
               <>
                 <Button size="xs" variant="outline" onClick={() => setConnectOpen(true)}>
                   <Plug />
-                  {t(($) => $.connected_apps.request.connect, { app })}
+                  {isIncrementalScopes
+                    ? t(($) => $.connected_apps.lark_connect.grant_scopes_cta)
+                    : t(($) => $.connected_apps.request.connect, { app })}
                 </Button>
                 <Button size="xs" disabled={decide.isPending} onClick={approve}>
                   {t(($) => $.connected_apps.request.connected_continue)}
@@ -526,7 +535,7 @@ function AppRequestCard({
             ) : (
               !rejecting && (
                 <Button size="xs" disabled={decide.isPending} onClick={approve}>
-                  {decide.isPending && <Loader2 className="animate-spin" />}
+                  {decide.isPending && <Loader2 className="animate-spin motion-reduce:animate-none" />}
                   {t(($) => $.connected_apps.request.approve)}
                 </Button>
               )
@@ -542,6 +551,8 @@ function AppRequestCard({
           slug={request.toolkit_slug}
           name={app}
           logo={entry?.logo}
+          initialStep={isIncrementalScopes ? "auth" : "disclosure"}
+          requestedScopes={isIncrementalScopes ? requestedScopes : undefined}
         />
       )}
     </div>

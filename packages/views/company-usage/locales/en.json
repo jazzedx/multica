@@ -1,0 +1,312 @@
+{
+  "title": "Overview",
+  "rail_entry": "Overview",
+  "period_label": "Period",
+  "period": "{{days}} days",
+  "refresh": "Refresh",
+  "unavailable": "Unavailable",
+  "partial_note": "Totals leave out the measures that could not be read; they show as unavailable, never as zero.",
+  "error_title": "Overview could not be loaded",
+  "retry": "Try again",
+  "forbidden_title": "Admins only",
+  "forbidden_description": "The overview is available in the admin workspace to its owners and admins only.",
+  "empty_title": "No workspaces to show",
+  "empty_description": "This instance has no workspace with usage to count yet.",
+  "measures": {
+    "active_members": {
+      "name": "Active members",
+      "definition": "People with at least one counted action in the period, each once across workspaces."
+    },
+    "chats_started": {
+      "name": "Chats started",
+      "definition": "Chats a member created that hold at least one message written by a person."
+    },
+    "messages_sent": {
+      "name": "Messages sent",
+      "definition": "Chat messages members wrote. Agents, wakeups and group channel messages do not count."
+    },
+    "issues_created": {
+      "name": "Issues created",
+      "definition": "Issues created by members. Issues created by agents do not count."
+    },
+    "comments": {
+      "name": "Comments",
+      "definition": "Issue comments by members. Deleted comments do not count."
+    },
+    "members_total": {
+      "name": "Total members",
+      "definition": "People with a membership in any workspace, each person counted once across workspaces."
+    }
+  },
+  "of_members": "{{count}} members in all",
+  "trend": {
+    "title": "Daily trend",
+    "definition": "Days follow {{timezone}}. Active members are counted once per day across workspaces.",
+    "active_members": "Active members",
+    "chats_started": "Chats started"
+  },
+  "table": {
+    "title": "By workspace",
+    "workspace": "Workspace",
+    "members": "Members",
+    "active_members": "Active members",
+    "chats_started": "Chats",
+    "messages_sent": "Messages",
+    "issues_created": "Issues",
+    "comments": "Comments",
+    "last_active": "Last active",
+    "none": "None in this period",
+    "open_hint": "Workspaces you belong to open on click",
+    "admin_tag": "Admin workspace",
+    "roles": {
+      "owner": "Owner",
+      "admin": "Admin",
+      "member": "Member",
+      "guest": "Guest"
+    },
+    "groups": {
+      "activity": "Member activity",
+      "agents": "Agents",
+      "tasks": "Task completion",
+      "models": "Models",
+      "code": "Code volume"
+    },
+    "sort_column": "Sort by {{column}}",
+    "filter_column": "Filter {{column}}",
+    "filter_placeholder": "Filter…",
+    "clear_filters": "Clear filters",
+    "filtered_empty": "No workspace matches the filters.",
+    "filters_active": "{{count}} active",
+    "remove_filter": "Remove {{column}} filter",
+    "clear_filter": "Clear",
+    "load_more": "Load more",
+    "load_more_progress": "Showing {{shown}} of {{total}} workspaces"
+  },
+  "no_rate": "—",
+  "agents": {
+    "title": "Agents",
+    "description": "Counted by finish time. Success rate = completed ÷ (completed + failed); cancelled excluded.",
+    "total": "Agents",
+    "total_hint": "Live custom agents; built-in system agents are excluded.",
+    "runs": "Runs",
+    "runs_hint": "Runs finished in the period, including completed, failed and cancelled.",
+    "success_rate": "Success rate",
+    "success_rate_hint": "Completed ÷ (completed + failed).",
+    "failed": "Failed runs",
+    "failed_hint": "Agent runs that ended in failure in the period.",
+    "chart": {
+      "title": "Daily runs",
+      "succeeded": "Completed",
+      "failed": "Failed",
+      "cancelled": "Cancelled"
+    },
+    "table": {
+      "title": "Agent usage detail",
+      "workspace": "Workspace",
+      "agents": "Agents",
+      "runs": "Runs",
+      "succeeded": "Completed",
+      "failed": "Failed",
+      "cancelled": "Cancelled",
+      "success_rate": "Success rate"
+    }
+  },
+  "tasks": {
+    "title": "Task completion",
+    "description": "Completed is counted by completion time; completion rate = created in period and done now ÷ created in period.",
+    "created": "Tasks created (all)",
+    "created_hint": "Every task created in the period, including tasks agents created.",
+    "completed": "Tasks completed",
+    "completed_hint": "Tasks that entered a done status in the period, counted by completion time, including tasks created earlier.",
+    "completion_rate": "Completion rate",
+    "completion_rate_hint": "Tasks created in the period that are done now ÷ tasks created in the period.",
+    "closed": "Cancelled / closed",
+    "closed_hint": "Tasks created in the period that are now cancelled or closed.",
+    "chart": {
+      "title": "Daily created and completed",
+      "created": "Created",
+      "completed": "Completed"
+    },
+    "table": {
+      "title": "Task completion detail",
+      "workspace": "Workspace",
+      "created": "All tasks",
+      "done": "Done",
+      "closed": "Cancelled / closed",
+      "completed": "Completed in period",
+      "completion_rate": "Completion rate"
+    }
+  },
+  "models": {
+    "title": "Models and cost",
+    "description": "Provider-reported cost is used first; unpriced tokens are estimated from the model rate table.",
+    "model_count": "Models used",
+    "model_count_hint": "Provider and model pairs with usage in the period.",
+    "tokens": "Tokens",
+    "tokens_hint": "Input, output, cache read and cache write tokens combined.",
+    "cost": "Estimated cost",
+    "cost_hint": "Provider-reported cost plus rate-table estimates; custom rates apply after the next refresh.",
+    "unavailable": "Model usage could not be loaded.",
+    "chart": {
+      "title": "Token share by model"
+    },
+    "table": {
+      "title": "Model detail",
+      "model": "Model",
+      "provider": "Provider",
+      "input": "Input tokens",
+      "output": "Output tokens",
+      "cache_read": "Cache read",
+      "cache_write": "Cache write",
+      "total": "Total tokens",
+      "cost": "Estimated cost",
+      "share": "Token share",
+      "count": "Models",
+      "tokens": "Tokens"
+    },
+    "providers": "Providers",
+    "providers_hint": "Providers with usage in the period.",
+    "empty": "No model usage in this period."
+  },
+  "code": {
+    "title": "Code volume",
+    "description": "Lines come from cached repository commit history and are counted by commit time; repositories not committed to or not cached are not included in the line counts.",
+    "repositories": "Repositories",
+    "repositories_hint": "Connected repositories across all workspaces.",
+    "additions": "Lines added",
+    "additions_hint": "Lines added by commits in the period.",
+    "deletions": "Lines deleted",
+    "deletions_hint": "Lines deleted by commits in the period.",
+    "commits": "Commits",
+    "commits_hint": "Cached repository commits in the period, deduplicated by commit.",
+    "chart": {
+      "title": "Lines added and deleted by workspace",
+      "additions": "Added",
+      "deletions": "Deleted"
+    },
+    "table": {
+      "title": "Code volume detail",
+      "workspace": "Workspace",
+      "repositories": "Repositories",
+      "commits": "Commits",
+      "additions": "Lines added",
+      "deletions": "Lines deleted"
+    }
+  },
+  "companies": {
+    "hustcad": "Tianyu Software",
+    "poissonsoft": "Poisson Software",
+    "unknown": "Other companies"
+  },
+  "company_workspaces": "{{count}} workspaces",
+  "projects_module": {
+    "members": "Total members",
+    "active_members": "Active",
+    "agent_count": "Agents",
+    "runs": "Runs",
+    "success_rate": "Success rate",
+    "project_count": "Projects",
+    "project_active": "In progress",
+    "project_completed": "Completed",
+    "project_issues": "Tasks done"
+  },
+  "models_module": {
+    "model_count": "Models",
+    "providers": "Providers",
+    "tokens": "Tokens",
+    "cost": "Estimated cost",
+    "used_models": "Models used",
+    "member": "Member",
+    "unattributed": "Unattributed",
+    "nameless": "Unnamed member",
+    "empty": "No model usage in this period."
+  },
+  "workspace_detail": {
+    "period": "Last {{days}} days · {{timezone}}",
+    "overview": "Project overview",
+    "overview_hint": "Project progress, members and agent use at a glance.",
+    "projects_detail": "Project & task details",
+    "projects_detail_hint": "Lead, due date, task progress and risk of each project in this workspace.",
+    "trend": "Task trend",
+    "trend_hint": "Tasks created and completed each day.",
+    "usage": "Usage & cost details",
+    "usage_hint": "Usage trend, token composition, model distribution and consumption details of this workspace.",
+    "members": "Member details",
+    "members_hint": "Tasks, contribution, comments, agent runs, token cost and code activity by member.",
+    "code_lines": "Lines changed"
+  },
+  "project_detail": {
+    "project": "Project",
+    "status": "Status",
+    "lead": "Lead",
+    "due_date": "Due date",
+    "progress": "Task progress",
+    "blocked": "Blocked",
+    "overdue": "Overdue",
+    "unnamed": "Unnamed project",
+    "unassigned": "Unassigned",
+    "no_due": "No due date",
+    "done_count": "{{done}}/{{total}} done",
+    "empty": "This workspace has no projects.",
+    "statuses": {
+      "planned": "Planned",
+      "in_progress": "In progress",
+      "paused": "Paused",
+      "completed": "Completed",
+      "cancelled": "Cancelled"
+    }
+  },
+  "usage_detail": {
+    "composition": "Token composition",
+    "input": "Input",
+    "output": "Output",
+    "cache_read": "Cache read",
+    "cache_write": "Cache write",
+    "trend": "Usage trend",
+    "trend_hint": "Tokens consumed each day, cut in {{timezone}}.",
+    "model_table": "Model usage detail",
+    "model": "Model",
+    "provider": "Provider",
+    "total_tokens": "Tokens",
+    "share": "Share",
+    "cost": "Reference cost",
+    "consumption": "Consumption detail",
+    "by_agent": "By agent",
+    "by_project": "By project",
+    "name": "Name",
+    "models_used": "Models used",
+    "unnamed_agent": "Deleted agent",
+    "no_project": "No project",
+    "empty": "No usage in this period."
+  },
+  "sections": {
+    "cards": "Summary cards",
+    "visuals": "Visualizations",
+    "details": "Detail table",
+    "groups": {
+      "activity": "Member activity",
+      "agents": "Agent usage",
+      "tasks": "Task usage",
+      "models": "Model usage",
+      "code": "Code activity"
+    }
+  },
+  "member_detail": {
+    "created": "New tasks",
+    "completed": "Completed tasks",
+    "done": "New and done",
+    "priority_score": "Contribution",
+    "priority_score_completed": "Completed contribution",
+    "completion": "New-task completion",
+    "comments": "Comments",
+    "runs": "Agent runs",
+    "tokens": "Tokens",
+    "cost": "Reference cost",
+    "commits": "Commits",
+    "code": "Code",
+    "code_repos": "Repositories",
+    "success_short": "{{pct}}% ok",
+    "empty": "No member activity in this period."
+  },
+  "back": "Back"
+}

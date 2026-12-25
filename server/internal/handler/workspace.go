@@ -22,7 +22,9 @@ import (
 	"github.com/multica-ai/multica/server/internal/issuestatus"
 	"github.com/multica-ai/multica/server/internal/logger"
 	obsmetrics "github.com/multica-ai/multica/server/internal/metrics"
+	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
+	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
@@ -210,6 +212,8 @@ func (h *Handler) ListWorkspaces(w http.ResponseWriter, r *http.Request) {
 	boundWorkspaceID := ""
 	if r.Header.Get("X-Actor-Source") == "task_token" {
 		boundWorkspaceID = r.Header.Get("X-Workspace-ID")
+	} else if pat, ok := middleware.PersonalAccessTokenFromContext(r.Context()); ok && pat.WorkspaceID != "" {
+		boundWorkspaceID = pat.WorkspaceID
 	}
 
 	resp := make([]WorkspaceResponse, 0, len(workspaces))
@@ -392,6 +396,18 @@ func (h *Handler) CreateWorkspace(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to create workspace")
 		return
 	}
+	// New workspaces default to Managed Bot Git identity; existing workspaces
+	// without this key retain host compatibility mode until opted in (MUL-10855).
+	updatedWS, err := qtx.UpdateWorkspace(r.Context(), db.UpdateWorkspaceParams{
+		ID:       ws.ID,
+		Settings: []byte(`{"agent_git_identity_mode":"bot"}`),
+	})
+	if err != nil {
+		slog.Warn("initialize workspace default settings failed", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to create workspace")
+		return
+	}
+	ws = updatedWS
 
 	_, err = qtx.CreateMember(r.Context(), db.CreateMemberParams{
 		WorkspaceID: ws.ID,
@@ -406,8 +422,8 @@ func (h *Handler) CreateWorkspace(w http.ResponseWriter, r *http.Request) {
 
 	// Seed the 7 built-in issue statuses inside the same transaction, so a
 	// workspace is never visible without its status catalog — an issue cannot
-	// be created before its status can be resolved. (MUL-6243)
-	if err := issuestatus.Ensure(r.Context(), qtx, ws.ID); err != nil {
+	// be created before its status can be resolved. (MUL-6243, MUL-11419)
+	if err := issuestatus.EnsureNewWorkspace(r.Context(), qtx, ws.ID); err != nil {
 		slog.Warn("seed issue statuses failed", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to seed issue statuses")
 		return
@@ -460,8 +476,9 @@ type UpdateWorkspaceRequest struct {
 }
 
 type workspaceRepoRef struct {
-	URL         string `json:"url"`
-	Description string `json:"description,omitempty"`
+	URL         string   `json:"url"`
+	Description string   `json:"description,omitempty"`
+	SparsePaths []string `json:"sparse_paths,omitempty"`
 }
 
 func validateAndNormalizeWorkspaceRepos(value any) ([]byte, error) {
@@ -486,6 +503,11 @@ func validateAndNormalizeWorkspaceRepos(value any) ([]byte, error) {
 		if !isValidGitRepoURL(repo.URL) {
 			return nil, fmt.Errorf("repos[%d]: url must be a valid http(s) or ssh git URL", i)
 		}
+		sparsePaths, err := util.NormalizeSparsePaths(repo.SparsePaths)
+		if err != nil {
+			return nil, fmt.Errorf("repos[%d]: %w", i, err)
+		}
+		repo.SparsePaths = sparsePaths
 		if _, ok := seen[repo.URL]; ok {
 			continue
 		}
@@ -532,6 +554,10 @@ func (h *Handler) UpdateWorkspace(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Settings != nil {
 		if incoming, ok := req.Settings.(map[string]any); ok {
+			if err := validateAgentGitIdentityModeSetting(incoming); err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
 			// Only an old client's flip of the retired PR switch needs the
 			// stored value; see reconcilePRMergeSettings.
 			var stored map[string]any
@@ -635,6 +661,8 @@ type MemberWithUserResponse struct {
 	Name        string  `json:"name"`
 	Email       string  `json:"email"`
 	AvatarURL   *string `json:"avatar_url"`
+	// Kind is "human" or "service" (the workspace service account).
+	Kind string `json:"kind"`
 	// ProjectIDs lists a guest's projects. Omitted for other roles, and for
 	// guests when a guest is asking.
 	ProjectIDs []string `json:"project_ids,omitempty"`
@@ -710,6 +738,7 @@ func (h *Handler) ListMembersWithUser(w http.ResponseWriter, r *http.Request) {
 			Name:        m.UserName,
 			Email:       m.UserEmail,
 			AvatarURL:   h.resolveAvatarURLPtr(textToPtr(m.UserAvatarUrl)),
+			Kind:        m.UserKind,
 		}
 		if guest && !requesterIsGuest {
 			item.ProjectIDs = visibleProjectIDs(requesterHidden, guestProjects[m.UserID.Bytes])
@@ -737,6 +766,7 @@ func (h *Handler) memberWithUserResponse(member db.Member, user db.User) MemberW
 		Name:        user.Name,
 		Email:       user.Email,
 		AvatarURL:   h.resolveAvatarURLPtr(textToPtr(user.AvatarUrl)),
+		Kind:        user.Kind,
 	}
 }
 
@@ -782,6 +812,9 @@ func (h *Handler) UpdateMember(w http.ResponseWriter, r *http.Request) {
 	target, err := h.Queries.GetMember(r.Context(), memberUUID)
 	if err != nil || uuidToString(target.WorkspaceID) != uuidToString(requester.WorkspaceID) {
 		writeError(w, http.StatusNotFound, "member not found")
+		return
+	}
+	if !h.requireNotServiceAccountMember(w, r, target.UserID) {
 		return
 	}
 
@@ -916,6 +949,9 @@ func (h *Handler) DeleteMember(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "member not found")
 		return
 	}
+	if !h.requireNotServiceAccountMember(w, r, target.UserID) {
+		return
+	}
 
 	if target.Role == "owner" && requester.Role != "owner" {
 		writeError(w, http.StatusForbidden, "insufficient permissions")
@@ -969,6 +1005,9 @@ func (h *Handler) LeaveWorkspace(w http.ResponseWriter, r *http.Request) {
 	workspaceID := workspaceIDFromURL(r, "id")
 	member, ok := h.workspaceMember(w, r, workspaceID)
 	if !ok {
+		return
+	}
+	if !h.requireNotServiceAccountMember(w, r, member.UserID) {
 		return
 	}
 
@@ -1116,7 +1155,8 @@ const workspaceDeleteVerifyPasses = 3
 //
 // Shape, and why:
 //
-//   - One owner key per query. agent_task_queue has no workspace_id and all three
+//   - One owner key per task page or index probe. agent_task_queue has no
+//     workspace_id and all three
 //     ownership paths must stay (nothing enforces that a task's agent, runtime and
 //     issue share a workspace), but combining them in one statement — as the
 //     previous three-way OR, as a UNION of joins, or as `= ANY(array)` over a
@@ -1146,7 +1186,17 @@ func deleteWorkspaceTasks(ctx context.Context, qtx *db.Queries, workspaceID pgty
 			return fmt.Errorf("list workspace %ss: %w", kind.label, err)
 		}
 		for len(owners) > 0 {
-			for _, ownerID := range owners {
+			candidates := owners
+			if kind.label == "issue" {
+				// Workspaces can have many issues with no tasks, especially
+				// after the agent-path bulk purge. Screen those owners in
+				// one bounded database round trip rather than one per issue.
+				candidates, err = qtx.ListIssueOwnersWithTasks(ctx, owners)
+				if err != nil {
+					return fmt.Errorf("list issues with tasks: %w", err)
+				}
+			}
+			for _, ownerID := range candidates {
 				taskFirstPage := func(ctx context.Context, owner pgtype.UUID, limit int32) ([]pgtype.UUID, error) {
 					return kind.taskFirstPage(ctx, qtx, owner, limit)
 				}
@@ -1657,6 +1707,7 @@ func (h *Handler) deleteWorkspaceDataTimed(ctx context.Context, wsID pgtype.UUID
 	qtx := h.Queries.WithTx(tx)
 	var sourceContextAttachmentURLs []string
 	var sourceContextIntentURLs []string
+	var feedbackAttachmentURLs []string
 
 	// SET LOCAL is transaction-scoped, so pgxpool hands this connection back
 	// out with the default (unbounded) lock_timeout after COMMIT / ROLLBACK.
@@ -1692,6 +1743,8 @@ func (h *Handler) deleteWorkspaceDataTimed(ctx context.Context, wsID pgtype.UUID
 	// Keep the relationship graph in the application layer. Each step is a
 	// set-based delete scoped by workspace_id; the legacy cascades remain only
 	// as an expand-phase safety net until a later schema contract.
+	var deletedPATHashes []string
+	var retiredServiceAccounts []retiredServiceAccount
 	deleteSteps := []struct {
 		name string
 		run  func() error
@@ -1759,6 +1812,10 @@ func (h *Handler) deleteWorkspaceDataTimed(ctx context.Context, wsID pgtype.UUID
 		{
 			name: "delete leaf data",
 			run:  func() error { return qtx.DeleteWorkspaceLeafData(ctx, wsID) },
+		},
+		{
+			name: "delete WeLink notification policies",
+			run:  func() error { return deleteWelinkNotifyWorkspaceData(ctx, tx, wsID) },
 		},
 		{
 			name: "delete autopilot runs",
@@ -1866,6 +1923,26 @@ func (h *Handler) deleteWorkspaceDataTimed(ctx context.Context, wsID pgtype.UUID
 			run:  func() error { return qtx.DeleteWorkspacePullRequests(ctx, wsID) },
 		},
 		{
+			name: "delete workspace relays",
+			run: func() error {
+				if err := qtx.DeleteWorkspaceRelayPool(ctx, wsID); err != nil {
+					return err
+				}
+				return qtx.DeleteWorkspaceRelays(ctx, wsID)
+			},
+		},
+		{
+			name: "delete machine settings",
+			run:  func() error { return qtx.DeleteWorkspaceMachines(ctx, wsID) },
+		},
+		{
+			name: "retire service account",
+			run: func() (err error) {
+				retiredServiceAccounts, err = retireWorkspaceServiceAccounts(ctx, qtx, wsID)
+				return err
+			},
+		},
+		{
 			name: "delete integrations",
 			run:  func() error { return qtx.DeleteWorkspaceConnections(ctx, wsID) },
 		},
@@ -1882,12 +1959,41 @@ func (h *Handler) deleteWorkspaceDataTimed(ctx context.Context, wsID pgtype.UUID
 			run:  func() error { return qtx.DeleteWorkspaceAgents(ctx, wsID) },
 		},
 		{
+			// Before the feedback rows go: attachments bound to them may
+			// live in other (source) workspaces.
+			name: "delete experience feedback attachments",
+			run: func() error {
+				urls, err := qtx.DeleteAttachmentsOfWorkspaceFeedback(ctx, wsID)
+				feedbackAttachmentURLs = urls
+				return err
+			},
+		},
+		{
 			name: "delete runtimes and projects",
 			run:  func() error { return qtx.DeleteWorkspaceRuntimesAndProjects(ctx, wsID) },
 		},
 		{
 			name: "delete administration data",
 			run:  func() error { return qtx.DeleteWorkspaceAdministration(ctx, wsID) },
+		},
+		{
+			name: "delete workspace-bound personal access tokens",
+			run: func() error {
+				hashes, err := qtx.DeleteWorkspacePersonalAccessTokens(ctx, wsID)
+				if err != nil {
+					return err
+				}
+				deletedPATHashes = hashes
+				return nil
+			},
+		},
+		{
+			name: "delete workspace MCP OAuth grants and tokens",
+			run:  func() error { return qtx.DeleteWorkspaceMCPOAuthData(ctx, wsID) },
+		},
+		{
+			name: "delete workspace MCP call logs",
+			run:  func() error { return qtx.DeleteWorkspaceMCPCallLogs(ctx, wsID) },
 		},
 		{
 			// Never waits on the usage rollup, which holds its rows for a whole
@@ -1923,11 +2029,17 @@ func (h *Handler) deleteWorkspaceDataTimed(ctx context.Context, wsID pgtype.UUID
 	if err := tx.Commit(ctx); err != nil {
 		return timings, workspaceDeleteStepError{step: "commit", err: err}
 	}
+	for _, hash := range deletedPATHashes {
+		h.PATCache.Invalidate(ctx, hash)
+	}
+	for _, retired := range retiredServiceAccounts {
+		h.afterServiceAccountRetired(ctx, retired)
+	}
 	timings.Teardown = time.Since(teardownStart)
 	for _, runtimeID := range runtimeIDs {
 		h.NotifyRuntimeGone(uuidToString(runtimeID))
 	}
-	h.deleteS3Objects(ctx, append(sourceContextAttachmentURLs, sourceContextIntentURLs...))
+	h.deleteS3Objects(ctx, append(append(sourceContextAttachmentURLs, sourceContextIntentURLs...), feedbackAttachmentURLs...))
 	if h.WorkspaceObjectPurger != nil {
 		purgeCtx, cancel := context.WithTimeout(ctx, workspaceDeletePurgeBudget)
 		h.WorkspaceObjectPurger.PurgeNow(purgeCtx, wsID)

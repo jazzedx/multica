@@ -13,7 +13,9 @@ import { cn } from "@multica/ui/lib/utils";
 import { useIsCompact } from "@multica/ui/hooks/use-mobile";
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
 import { ShimmerText } from "@multica/ui/components/common/shimmer-text";
+import { TruncatedMarqueeTooltip } from "@multica/ui/components/common/marquee-tooltip";
 import { buttonVariants } from "@multica/ui/components/ui/button";
+import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@multica/ui/components/ui/hover-card";
 import {
   DropdownMenu,
@@ -45,6 +47,7 @@ import { useLocale, useT } from "../../i18n";
 import { INBOX_TYPE_ICONS } from "../../inbox/components/inbox-filter-options";
 import { getInboxDisplayTitle, inboxRowHref, isAutopilotQuotaNotice } from "../../inbox/components/inbox-display";
 import { inboxTabFromParam, inboxTabHref, type InboxTab, type InboxView } from "../../inbox/components/inbox-view";
+import { InboxDecisions } from "../../inbox/components/inbox-decisions";
 import { InboxTabs } from "../../inbox/components/inbox-tabs";
 import { InboxArchiveAllDialog } from "../../inbox/components/inbox-archive-all-dialog";
 import { InboxContextMenuProvider, useInboxContextMenu } from "../../inbox/components/inbox-context-menu";
@@ -64,6 +67,11 @@ import { useInboxSnooze } from "../../inbox/components/use-inbox-snooze";
 import { useFilteredInboxRows } from "../../inbox/components/use-filtered-inbox-rows";
 import { useInboxIssuePrefetch } from "../../inbox/components/use-inbox-issue-prefetch";
 import { useTimeAgo } from "../../inbox/components/inbox-list-item";
+import {
+  resolveInboxIssueStatus,
+  useInboxMarkDoneEligible,
+  useMarkDoneArchive,
+} from "../../inbox/components/use-mark-done-archive";
 import { useInboxUnsubscribable, useUnsubscribeArchive } from "../../inbox/components/use-unsubscribe-archive";
 import {
   clearedLabelForItem,
@@ -142,10 +150,13 @@ export function InboxSection({
   wsId,
   rows,
   pathname,
+  openIssueId = null,
 }: {
   wsId: string;
   rows: InboxSectionRows;
   pathname: string;
+  /** The issue open in the workspace, wherever it was opened from: its rows stay bold. */
+  openIssueId?: string | null;
 }) {
   const { t } = useT("layout");
   const { t: tInbox } = useT("inbox");
@@ -154,6 +165,7 @@ export function InboxSection({
   const setCollapsed = useSidebarTreeStore((s) => s.setInboxCollapsed);
   const showCount = useSidebarTreeStore((s) => s.inboxSettings.showCount);
   const compact = useSidebarTreeStore((s) => s.inboxSettings.compact);
+  const qc = useQueryClient();
   const unread = useInboxUnreadCount(wsId);
   const archive = useArchiveInboxWithUndo();
   const restoreInbox = useRestoreInbox();
@@ -162,6 +174,8 @@ export function InboxSection({
   const leave = useLeaveInboxRow();
   const leaveRow = useInboxSelectionStore((s) => s.leaveRow);
   const recordTransition = useInboxSelectionStore((s) => s.recordTransition);
+  const canMarkDone = useInboxMarkDoneEligible(wsId);
+  const markDoneArchive = useMarkDoneArchive();
   const unsubscribable = useInboxUnsubscribable(wsId);
   const unsubscribeArchive = useUnsubscribeArchive();
   const { snooze } = useInboxSnooze();
@@ -297,6 +311,32 @@ export function InboxSection({
         clearedAt: Date.now(),
       });
     },
+    markDone: (item: InboxItem) => {
+      if (!item.issue_id || !canMarkDone(item)) return;
+      const prevStatus = resolveInboxIssueStatus(qc, wsId, item);
+      if (!prevStatus) return;
+      const key = inboxRowKey(item);
+      const label = clearedLabelForItem(item);
+      const href = inboxRowHref(p, item);
+      const wasOpen = key === openRowKey;
+      const actionId = markDoneArchive({
+        id: item.id,
+        issueId: item.issue_id,
+        prevStatus,
+        returnHref: wasOpen ? href : undefined,
+      });
+      leaveIfOpen(item, {
+        kind: "done_archived",
+        actionId,
+        itemId: item.id,
+        issueId: item.issue_id,
+        prevStatus,
+        key,
+        label,
+        href,
+        clearedAt: Date.now(),
+      });
+    },
     unsubscribe: (item: InboxItem) => {
       const key = inboxRowKey(item);
       unsubscribeArchive({ id: item.id, issueId: item.issue_id! });
@@ -352,6 +392,11 @@ export function InboxSection({
       const target = source.find((item) => item.id === id);
       if (target) setDeleteTarget({ item: target, view: contextView });
     },
+    contextMarkDone: (id: string) => {
+      const target = all.find((item) => item.id === id);
+      if (target) latestRef.current.markDone(target);
+    },
+    canMarkDone,
     contextUnsubscribeArchive: (id: string) => {
       const target = all.find((item) => item.id === id);
       if (target?.issue_id) latestRef.current.unsubscribe(target);
@@ -376,6 +421,8 @@ export function InboxSection({
     onMarkRead: (id) => latestRef.current.contextMarkRead(id),
     onMarkUnread: (id) => latestRef.current.contextMarkUnread(id),
     onAction: (id) => latestRef.current.contextAction(id),
+    onMarkDone: (id) => latestRef.current.contextMarkDone(id),
+    canMarkDone: (item) => latestRef.current.canMarkDone(item),
     onDelete: (id) => latestRef.current.contextDelete(id),
     onUnsubscribeArchive: (id) => latestRef.current.contextUnsubscribeArchive(id),
     canUnsubscribe: (item) => latestRef.current.canUnsubscribe(item),
@@ -396,6 +443,10 @@ export function InboxSection({
       measureRef={measure?.ref}
       href={inboxRowHref(p, item)}
       active={!!openRowKey && inboxRowKey(item) === openRowKey}
+      emphasized={
+        (!!openRowKey && inboxRowKey(item) === openRowKey) ||
+        (!!item.issue_id && item.issue_id === openIssueId)
+      }
       compact={compact}
       kept={list.kept?.item.id === item.id ? keptText.line(list.kept, keptAgents) : null}
       settled={list.kept?.item.id === item.id && list.kept.reason !== "filtered"}
@@ -464,7 +515,8 @@ export function InboxSection({
         </div>
       }
     >
-      <InboxTabBody tab={tab} loading={tabLoading}>
+      {tab === "inbox" && !collapsed && <InboxDecisions wsId={wsId} />}
+      <InboxTabBody tab={tab} loading={tabLoading} compact={compact}>
         <InboxContextMenuProvider view={contextView} actions={contextMenuActions}>
         {tab === "snoozed" ? (
           <SnoozedSectionList
@@ -472,6 +524,7 @@ export function InboxSection({
             list={snoozed}
             limit={limit}
             openKey={pageTab === "snoozed" ? pageKey : null}
+            openIssueId={openIssueId}
           />
         ) : tab === "archived" ? (
           <ArchivedSectionList
@@ -479,6 +532,7 @@ export function InboxSection({
             archived={archived}
             limit={limit}
             openKey={archivedOpenKey}
+            openIssueId={openIssueId}
           />
         ) : displayed.length > 0 ? (
           displayed.length > VIRTUALIZE_AFTER && scrollRef ? (
@@ -493,7 +547,7 @@ export function InboxSection({
         ) : list.load === "failed" ? (
           // A list that never loaded is not an empty Inbox: say so and offer
           // another try rather than "No notifications".
-          <div role="alert" className={cn(PANEL_ROW_CLASS, "pl-[2.375rem] text-caption text-faint-foreground")}>
+          <div role="alert" className={cn(PANEL_ROW_CLASS, "pl-9.5 text-caption text-faint-foreground")}>
             <span className="min-w-0 flex-1 truncate">{tInbox(($) => $.errors.load_failed)}</span>
             <button
               type="button"
@@ -505,7 +559,7 @@ export function InboxSection({
             </button>
           </div>
         ) : list.filtered ? (
-          <div className={cn(PANEL_ROW_CLASS, "pl-[2.375rem] text-caption text-faint-foreground")}>
+          <div className={cn(PANEL_ROW_CLASS, "pl-9.5 text-caption text-faint-foreground")}>
             <span className="min-w-0 flex-1 truncate">{tInbox(($) => $.filters.empty)}</span>
             <button
               type="button"
@@ -516,7 +570,7 @@ export function InboxSection({
             </button>
           </div>
         ) : list.load === "loaded" ? (
-          <p className={cn(PANEL_ROW_CLASS, "pl-[2.375rem] text-caption text-faint-foreground")}>
+          <p className={cn(PANEL_ROW_CLASS, "pl-9.5 text-caption text-faint-foreground")}>
             {t(($) => $.panels.work.inbox_empty)}
           </p>
         ) : null}
@@ -557,7 +611,7 @@ export function InboxSection({
           <button
             type="button"
             aria-expanded={expanded}
-            className={cn(PANEL_ROW_CLASS, panelRowStateClass(false), "pl-[2.375rem] text-caption")}
+            className={cn(PANEL_ROW_CLASS, panelRowStateClass(false), "pl-9.5 text-caption")}
             onClick={() => setExpanded(!expanded)}
           >
             {expanded
@@ -587,7 +641,17 @@ export function InboxSection({
  * while the next tab loads the list keeps the height it had, then eases to
  * the new one, so the sections below it do not jump.
  */
-function InboxTabBody({ tab, loading, children }: { tab: InboxTab; loading: boolean; children: ReactNode }) {
+function InboxTabBody({
+  tab,
+  loading,
+  compact,
+  children,
+}: {
+  tab: InboxTab;
+  loading: boolean;
+  compact: boolean;
+  children: ReactNode;
+}) {
   const reduceMotion = useReducedMotion();
   const ref = useRef<HTMLDivElement>(null);
   // The height the list keeps from the switch until the next tab's rows are in.
@@ -605,8 +669,37 @@ function InboxTabBody({ tab, loading, children }: { tab: InboxTab; loading: bool
     setHeld(ref.current.offsetHeight);
   }, [tab, reduceMotion]);
 
-  if (reduceMotion) return <>{children}</>;
+  const coldSkeleton = (
+    <div data-slot="inbox-section-skeleton" className={compact ? "space-y-px" : "space-y-0.5"}>
+      {[0, 1, 2].map((i) =>
+        compact ? (
+          <div key={i} className="flex h-8 items-center gap-2 px-2">
+            <Skeleton className="size-4 shrink-0 rounded-full" />
+            <Skeleton className="h-3.5 flex-1" />
+            <Skeleton className="h-3 w-8 shrink-0" />
+          </div>
+        ) : (
+          <div key={i} className="flex h-12.5 items-center gap-2.5 px-2">
+            <Skeleton className="size-6 shrink-0 rounded-full" />
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <Skeleton className="h-3.5 w-4/5" />
+              <Skeleton className="h-3 w-3/5" />
+            </div>
+          </div>
+        ),
+      )}
+    </div>
+  );
+
+  if (reduceMotion) return <>{loading ? coldSkeleton : children}</>;
   const holding = held !== null && (shown !== tab || loading);
+  if (loading && held === null) {
+    return (
+      <div ref={ref} data-inbox-body>
+        {coldSkeleton}
+      </div>
+    );
+  }
   return (
     <motion.div
       ref={ref}
@@ -907,6 +1000,7 @@ const InboxRow = memo(function InboxRow({
   measureRef,
   href,
   active,
+  emphasized = active,
   compact,
   kept,
   settled,
@@ -920,6 +1014,8 @@ const InboxRow = memo(function InboxRow({
   measureRef?: Ref<HTMLLIElement>;
   href: string;
   active: boolean;
+  /** The row is the open issue in the workspace: its title stays bold. */
+  emphasized?: boolean;
   /** One line (status, title, agents, dot or time) instead of the actor line under the title. */
   compact: boolean;
   /** Why the open row is kept in place (`keepOpenInboxRow`), in place of its actor line. */
@@ -1010,7 +1106,7 @@ const InboxRow = memo(function InboxRow({
   // Leads the row like a Pinned or tree issue row. Display only: the link
   // covers the row, and the hover card already names the status.
   const statusIcon = status && (
-    <span data-inbox-status={status} aria-hidden className={cn("flex shrink-0", !compact && "mt-[3px]")}>
+    <span data-inbox-status={status} aria-hidden className={cn("flex shrink-0", !compact && "mt-1")}>
       <StatusIcon
         status={status}
         category={categoryOf(status)}
@@ -1024,9 +1120,11 @@ const InboxRow = memo(function InboxRow({
   const titleText = (
     <ShimmerText
       active={running}
+      data-marquee-title=""
       className={cn(
         "min-w-0 flex-1 truncate",
         SIDEBAR_SHIMMER_CLASS,
+        emphasized && "font-medium",
         unread && "font-medium",
         unread && !running && "text-foreground",
         kept && !running && "text-muted-foreground",
@@ -1085,21 +1183,22 @@ const InboxRow = memo(function InboxRow({
                 <InboxActorAvatar item={item} size="xs" />
               </span>
             ))}
-          <AppLink
-            href={href}
-            newTabTitle={title}
-            data-issue-id={item.issue_id ?? undefined}
-            draggable={false}
-            aria-current={active ? "page" : undefined}
-            onNavigateInPlace={land}
-            className={cn(
-              ISSUE_ROW_LINK_CLASS,
-              compact ? "gap-2.5" : "flex-col items-stretch gap-0",
-              // Room for the snooze button beside the archive one.
-              item.issue_id && !settled && "group-focus-within/inbox:pr-5 group-hover/inbox:pr-5",
-              snoozeOpen && "pr-5",
-            )}
-          >
+          <TruncatedMarqueeTooltip content={title}>
+            <AppLink
+              href={href}
+              newTabTitle={title}
+              data-issue-id={item.issue_id ?? undefined}
+              draggable={false}
+              aria-current={active ? "page" : undefined}
+              onNavigateInPlace={land}
+              className={cn(
+                ISSUE_ROW_LINK_CLASS,
+                compact ? "gap-2.5" : "flex-col items-stretch gap-0",
+                // Room for the snooze button beside the archive one.
+                item.issue_id && !settled && "group-focus-within/inbox:pr-5 group-hover/inbox:pr-5",
+                snoozeOpen && "pr-5",
+              )}
+            >
             {compact ? (
               <>
                 {titleText}
@@ -1147,14 +1246,15 @@ const InboxRow = memo(function InboxRow({
                 </span>
               </>
             )}
-          </AppLink>
+            </AppLink>
+          </TruncatedMarqueeTooltip>
         </HoverCardTrigger>
         <HoverCardContent
           side="right"
           align="start"
           sideOffset={12}
           alignOffset={-8}
-          className={cn("w-72 p-3", cardDismissed && "data-closed:animation-duration-0")}
+          className={cn("w-72 p-3", cardDismissed && "data-ending-style:duration-0 data-closed:duration-0")}
         >
           <InboxRowCard
             item={item}
@@ -1284,7 +1384,7 @@ function SectionMoreButton({ expanded, hidden, onToggle }: { expanded: boolean; 
     <button
       type="button"
       aria-expanded={expanded}
-      className={cn(PANEL_ROW_CLASS, panelRowStateClass(false), "pl-[2.375rem] text-caption")}
+      className={cn(PANEL_ROW_CLASS, panelRowStateClass(false), "pl-9.5 text-caption")}
       onClick={onToggle}
     >
       {expanded ? t(($) => $.sidebar.show_fewer_pins) : t(($) => $.sidebar.show_more_pins, { count: hidden })}
@@ -1295,7 +1395,7 @@ function SectionMoreButton({ expanded, hidden, onToggle }: { expanded: boolean; 
 /** A quiet line in place of a tab's rows: empty, or failed with another try. */
 function SectionNote({ children, retry }: { children: ReactNode; retry?: { label: string; busy: boolean; run: () => void } }) {
   return (
-    <div role={retry ? "alert" : undefined} className={cn(PANEL_ROW_CLASS, "pl-[2.375rem] text-caption text-faint-foreground")}>
+    <div role={retry ? "alert" : undefined} className={cn(PANEL_ROW_CLASS, "pl-9.5 text-caption text-faint-foreground")}>
       <span className="min-w-0 flex-1 truncate">{children}</span>
       {retry && (
         <button
@@ -1317,11 +1417,13 @@ function SnoozedSectionList({
   list,
   limit,
   openKey,
+  openIssueId,
 }: {
   wsId: string;
   list: ReturnType<typeof useSnoozedInboxRows>;
   limit: number;
   openKey: string | null;
+  openIssueId: string | null;
 }) {
   const { t } = useT("inbox");
   const { unsnooze } = useInboxSnooze();
@@ -1347,6 +1449,7 @@ function SnoozedSectionList({
               wsId={wsId}
               entry={entry}
               active={entry.issue_id === openKey}
+              emphasized={entry.issue_id === openKey || entry.issue_id === openIssueId}
               onUnsnooze={() => unsnooze(entry.item_id, entry.issue_id)}
             />
           ))}
@@ -1361,11 +1464,14 @@ function SnoozedSectionRow({
   wsId,
   entry,
   active,
+  emphasized = active,
   onUnsnooze,
 }: {
   wsId: string;
   entry: SnoozedInboxIssue;
   active: boolean;
+  /** The issue is open in the workspace: its title stays bold. */
+  emphasized?: boolean;
   onUnsnooze: () => void;
 }) {
   const { t } = useT("inbox");
@@ -1377,6 +1483,8 @@ function SnoozedSectionRow({
   const backAt = formatSnoozeTime(new Date(entry.snoozed_until), new Date(), locale);
   const title = issue?.title ?? entry.issue_title ?? entry.issue_identifier ?? "";
   const status = issue?.status ?? entry.issue_status;
+  const agents = useIssueAgentState(wsId, entry.issue_id);
+  const running = !!agents?.running;
   const unsnoozeLabel = t(($) => $.snooze.unsnooze);
   const isPresent = useIsPresent();
   const reduceMotion = useReducedMotion();
@@ -1395,7 +1503,10 @@ function SnoozedSectionRow({
       }}
       className={cn("group/inbox relative", !isPresent && "pointer-events-none")}
     >
-      <div {...panelRowAnchor(active)} className={cn(PANEL_ROW_CLASS, panelRowStateClass(active), "relative")}>
+      <div
+        {...panelRowAnchor(active)}
+        className={cn(PANEL_ROW_CLASS, panelRowStateClass(active), "relative", agents && "pr-2")}
+      >
         <span aria-hidden className="flex size-3.5 shrink-0">
           {status && (
             <StatusIcon
@@ -1407,22 +1518,33 @@ function SnoozedSectionRow({
             />
           )}
         </span>
-        <AppLink
-          href={inboxTabHref(p, "snoozed", entry.issue_id)}
-          newTabTitle={title}
-          data-issue-id={entry.issue_id}
-          draggable={false}
-          aria-current={active ? "page" : undefined}
-          className={cn(ISSUE_ROW_LINK_CLASS, "gap-2.5 group-focus-within/inbox:pr-5 group-hover/inbox:pr-5")}
-        >
-          <span className="min-w-0 flex-1 truncate">{title}</span>
-          <span
-            title={t(($) => $.snooze.back_at, { time: backAt })}
-            className="shrink-0 text-caption tabular-nums text-faint-foreground group-hover/inbox:invisible group-focus-within/inbox:invisible"
+        <TruncatedMarqueeTooltip content={title}>
+          <AppLink
+            href={inboxTabHref(p, "snoozed", entry.issue_id)}
+            newTabTitle={title}
+            data-issue-id={entry.issue_id}
+            draggable={false}
+            aria-current={active ? "page" : undefined}
+            className={cn(ISSUE_ROW_LINK_CLASS, "gap-2.5 group-focus-within/inbox:pr-5 group-hover/inbox:pr-5")}
           >
-            {backAt}
-          </span>
-        </AppLink>
+            <ShimmerText
+              active={running}
+              data-marquee-title=""
+              className={cn("min-w-0 flex-1 truncate", SIDEBAR_SHIMMER_CLASS, emphasized && "font-medium")}
+            >
+              {title}
+            </ShimmerText>
+            <span className="flex shrink-0 items-center gap-1.5 group-hover/inbox:invisible group-focus-within/inbox:invisible">
+              <span
+                title={t(($) => $.snooze.back_at, { time: backAt })}
+                className="text-caption tabular-nums text-faint-foreground"
+              >
+                {backAt}
+              </span>
+              {agents && <IssueAgentBadge agents={agents} />}
+            </span>
+          </AppLink>
+        </TruncatedMarqueeTooltip>
       </div>
       <TooltipHint label={unsnoozeLabel}>
         <button
@@ -1448,11 +1570,13 @@ function ArchivedSectionList({
   archived,
   limit,
   openKey,
+  openIssueId,
 }: {
   wsId: string;
   archived: ReturnType<typeof useArchivedInboxRows>;
   limit: number;
   openKey: string | null;
+  openIssueId: string | null;
 }) {
   const { t } = useT("inbox");
   const p = useWorkspacePaths();
@@ -1488,7 +1612,7 @@ function ArchivedSectionList({
     }
     if (filtered && query.isSuccess) {
       return (
-        <div className={cn(PANEL_ROW_CLASS, "pl-[2.375rem] text-caption text-faint-foreground")}>
+        <div className={cn(PANEL_ROW_CLASS, "pl-9.5 text-caption text-faint-foreground")}>
           <span className="min-w-0 flex-1 truncate">{t(($) => $.filters.empty)}</span>
           <button
             type="button"
@@ -1511,6 +1635,9 @@ function ArchivedSectionList({
               key={item.id}
               item={item}
               active={inboxRowKey(item) === openKey}
+              emphasized={
+                inboxRowKey(item) === openKey || (!!item.issue_id && item.issue_id === openIssueId)
+              }
               onRestore={() => restore(item)}
             />
           ))}
@@ -1521,7 +1648,7 @@ function ArchivedSectionList({
         <button
           type="button"
           disabled={query.isFetchingNextPage}
-          className={cn(PANEL_ROW_CLASS, panelRowStateClass(false), "pl-[2.375rem] text-caption disabled:opacity-50")}
+          className={cn(PANEL_ROW_CLASS, panelRowStateClass(false), "pl-9.5 text-caption disabled:opacity-50")}
           onClick={() => void query.fetchNextPage()}
         >
           {query.isFetchingNextPage
@@ -1538,10 +1665,13 @@ function ArchivedSectionList({
 function ArchivedSectionRow({
   item,
   active,
+  emphasized = active,
   onRestore,
 }: {
   item: InboxItem;
   active: boolean;
+  /** The issue is open in the workspace: its title stays bold. */
+  emphasized?: boolean;
   onRestore: () => void;
 }) {
   const { t } = useT("inbox");
@@ -1552,6 +1682,8 @@ function ArchivedSectionRow({
   const Icon = INBOX_TYPE_ICONS[inboxTypeGroup(item.type)];
   const title = inboxRowTitle(item, typeLabels);
   const status = item.issue_status;
+  const agents = useIssueAgentState(item.workspace_id, item.issue_id ?? "");
+  const running = !!agents?.running;
   const restoreLabel = t(($) => $.detail.restore);
   const requestLanding = useInboxSelectionStore((s) => s.requestLanding);
   const openContextMenu = useInboxContextMenu();
@@ -1575,7 +1707,12 @@ function ArchivedSectionRow({
       <div
         {...panelRowAnchor(active)}
         onContextMenu={openContextMenu ? (event) => openContextMenu(item, event) : undefined}
-        className={cn(PANEL_ROW_CLASS, panelRowStateClass(active), "relative select-none data-[popup-open]:bg-surface-hover")}
+        className={cn(
+          PANEL_ROW_CLASS,
+          panelRowStateClass(active),
+          "relative select-none data-[popup-open]:bg-surface-hover",
+          agents && "pr-2",
+        )}
       >
         {status ? (
           <span aria-hidden className="flex shrink-0">
@@ -1592,22 +1729,38 @@ function ArchivedSectionRow({
             <Icon aria-hidden className="size-4" />
           </span>
         )}
-        <AppLink
-          href={inboxRowHref(p, item, "archived")}
-          newTabTitle={title}
-          data-issue-id={item.issue_id ?? undefined}
-          draggable={false}
-          onNavigateInPlace={() => {
-            if (item.issue_id) requestLanding(item.issue_id);
-          }}
-          aria-current={active ? "page" : undefined}
-          className={cn(ISSUE_ROW_LINK_CLASS, "gap-2.5 group-focus-within/inbox:pr-5 group-hover/inbox:pr-5")}
-        >
-          <span className="min-w-0 flex-1 truncate text-muted-foreground">{title}</span>
-          <span className="shrink-0 text-caption tabular-nums text-faint-foreground group-hover/inbox:invisible group-focus-within/inbox:invisible">
-            {timeAgo(new Date(inboxRowTime(item)).toISOString())}
-          </span>
-        </AppLink>
+        <TruncatedMarqueeTooltip content={title}>
+          <AppLink
+            href={inboxRowHref(p, item, "archived")}
+            newTabTitle={title}
+            data-issue-id={item.issue_id ?? undefined}
+            draggable={false}
+            onNavigateInPlace={() => {
+              if (item.issue_id) requestLanding(item.issue_id);
+            }}
+            aria-current={active ? "page" : undefined}
+            className={cn(ISSUE_ROW_LINK_CLASS, "gap-2.5 group-focus-within/inbox:pr-5 group-hover/inbox:pr-5")}
+          >
+            <ShimmerText
+              active={running}
+              data-marquee-title=""
+              className={cn(
+                "min-w-0 flex-1 truncate",
+                SIDEBAR_SHIMMER_CLASS,
+                emphasized && "font-medium",
+                !running && "text-muted-foreground",
+              )}
+            >
+              {title}
+            </ShimmerText>
+            <span className="flex shrink-0 items-center gap-1.5 group-hover/inbox:invisible group-focus-within/inbox:invisible">
+              <span className="text-caption tabular-nums text-faint-foreground">
+                {timeAgo(new Date(inboxRowTime(item)).toISOString())}
+              </span>
+              {agents && <IssueAgentBadge agents={agents} />}
+            </span>
+          </AppLink>
+        </TruncatedMarqueeTooltip>
       </div>
       <TooltipHint label={restoreLabel}>
         <button

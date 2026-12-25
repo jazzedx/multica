@@ -421,7 +421,7 @@ describe("useDeliveryRequirements", () => {
           id: "issue-7",
           identifier: "REQ-7",
           project_id: "proj-1",
-          status: "station_7",
+          status: "station_6",
         }),
       ],
       total: 1,

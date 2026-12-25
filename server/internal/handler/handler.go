@@ -35,6 +35,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/integrations/dingtalk"
 	"github.com/multica-ai/multica/server/internal/integrations/ghsnapshot"
 	"github.com/multica-ai/multica/server/internal/integrations/lark"
+	"github.com/multica-ai/multica/server/internal/integrations/openconnector"
 	"github.com/multica-ai/multica/server/internal/integrations/slack"
 	"github.com/multica-ai/multica/server/internal/integrations/telegram"
 	"github.com/multica-ai/multica/server/internal/integrations/wecom"
@@ -42,8 +43,10 @@ import (
 	"github.com/multica-ai/multica/server/internal/issuestatus"
 	obsmetrics "github.com/multica-ai/multica/server/internal/metrics"
 	"github.com/multica-ai/multica/server/internal/middleware"
+	"github.com/multica-ai/multica/server/internal/poissonaccount"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/realtime"
+	"github.com/multica-ai/multica/server/internal/relay"
 	"github.com/multica-ai/multica/server/internal/seatcapacity"
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/storage"
@@ -53,6 +56,7 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/featureflag"
 	"github.com/multica-ai/multica/server/pkg/llm"
+	wire "github.com/multica-ai/multica/server/pkg/relayprotocol"
 )
 
 // randomID returns a random 16-byte hex string used as a request ID for
@@ -77,6 +81,7 @@ type Config struct {
 	AllowSignup         bool
 	AllowedEmails       []string
 	AllowedEmailDomains []string
+	MemberCodeDomains   []string
 	// DisableWorkspaceCreation, when true, makes POST /api/workspaces return
 	// 403 for every caller. There is no role/owner exception because the repo
 	// has no platform-admin concept; operators bootstrap the workspace with
@@ -101,6 +106,22 @@ type Config struct {
 	// "missing key" message a cloud user cannot act on. Populated from
 	// MULTICA_VCS_INTEGRATION_ENABLED; the self-host compose defaults it on.
 	VCSIntegrationEnabled bool
+	// ExperienceFeedbackHubSlug is the workspace slug that stores every
+	// experience feedback (the hub). Empty falls back to "vertex-ai"; when the
+	// slug does not resolve, feedback behaves workspace-scoped as before.
+	// Populated from EXPERIENCE_FEEDBACK_HUB_WORKSPACE_SLUG.
+	ExperienceFeedbackHubSlug string
+	// CompanyAdminWorkspaceSlug is the workspace slug whose owners and admins
+	// are the company admins (VTX-310): they see the company usage entry and
+	// the counts of every workspace in the instance. Empty falls back to
+	// "vertex-ai"; when the slug does not resolve, the entry stays hidden.
+	// Populated from COMPANY_ADMIN_WORKSPACE_SLUG.
+	CompanyAdminWorkspaceSlug string
+	// PlatformRootEmails are the platform roots (VTX-345): the accounts that
+	// are platform administrators and the only people who may appoint or
+	// remove other platform administrators. Populated from
+	// MULTICA_PLATFORM_ROOT_EMAILS; empty disables platform admin management.
+	PlatformRootEmails []string
 	// PublicURL is the absolute base URL the API is reachable at from the
 	// public internet, with no trailing slash (e.g. "https://multica.ai").
 	// Used to build webhook_url responses and the fixed Remote MCP OAuth
@@ -127,7 +148,10 @@ type Config struct {
 	// CloudURL enables the SaaS-only multica-cloud connection when set. Empty
 	// keeps self-hosted deployments explicit: Cloud endpoints return 403 instead
 	// of attempting to dial a hard-coded private service.
-	CloudURL                 string
+	CloudURL string
+	// CloudServiceToken is the shared secret Cloud requires on every request
+	// from Multica. Every Cloud client sends it as a Bearer token.
+	CloudServiceToken        string
 	CloudTimeout             time.Duration
 	AttachmentDownloadMode   string
 	AttachmentDownloadURLTTL time.Duration
@@ -230,6 +254,15 @@ type RuntimeRecoveryNotifier interface {
 }
 
 type Handler struct {
+	relayMonitor *relayMonitor
+	// gitlabProjectIDs caches numeric GitLab project ids resolved through a
+	// relay station for repository activity reads.
+	gitlabProjectIDs   *gitlabProjectIDCache
+	RelaySessions      *relay.Sessions
+	RelayUpgradeStatus func(wire.RuntimeReport) (status, target string)
+	// RelayUpgradeArchive returns the server's CLI archive for a platform.
+	RelayUpgradeArchive    func(goos, goarch string) (archive []byte, sha256, version string, err error)
+	PoissonAccounts        *poissonaccount.Store
 	InboxReads             *inboxread.Guard
 	InboxTrimmer           *inbox.Trimmer // nil leaves inboxes untrimmed
 	Queries                *db.Queries
@@ -262,6 +295,8 @@ type Handler struct {
 	ModelListStore        ModelListStore
 	LocalSkillListStore   LocalSkillListStore
 	LocalSkillImportStore LocalSkillImportStore
+	RuntimeDirectoryStore RuntimeDirectoryStore
+	GithubStarRelayStore  GithubStarRelayStore
 	FeatureFlags          *featureflag.Service
 	// Collab is the live co-editing service for docs. Nil turns live editing
 	// off: docs save through the REST autosave path.
@@ -278,6 +313,7 @@ type Handler struct {
 	IssueStatusCatalog issuestatus.Querier
 	LivenessStore      LivenessStore
 	HeartbeatScheduler HeartbeatScheduler
+	poissonQuery       *poissonQueryGateway
 	Storage            storage.Storage
 	CFSigner           *auth.CloudFrontSigner
 	Analytics          analytics.Client
@@ -287,11 +323,26 @@ type Handler struct {
 	// correct delivery scope for a single-node deployment.
 	DaemonPendingWork    DaemonPendingWorkNotifier
 	DaemonTaskSupplement DaemonTaskSupplementNotifier
+	// TaskSupplementClaimGate answers idle supplement polls without a
+	// database read (MUL-10995). Nil (no Redis) sends every poll to the
+	// database.
+	TaskSupplementClaimGate TaskSupplementClaimGate
+	// TaskTranscriptWatch records which running tasks someone is reading, so
+	// a transcript report can tell the daemon how often to report (MUL-11279).
+	// Nil (no Redis) leaves every daemon at its own default interval.
+	TaskTranscriptWatch TaskTranscriptWatch
+	// TaskMessageSlowFlushInterval is the report interval sent for runs nobody
+	// is reading. Zero means DefaultTaskMessageSlowFlushInterval.
+	TaskMessageSlowFlushInterval time.Duration
 	// ModelCatalogCache serves the last known good model list for a runtime so
 	// the picker can render without waiting for a daemon round trip
 	// (stale-while-revalidate, MUL-5444). Nil-safe: every call site treats a nil
 	// cache as a permanent miss and falls back to the full discovery flow.
 	ModelCatalogCache ModelCatalogCache
+	// ActivityHistoryCache reuses an attributed repository-activity window for a
+	// short TTL. Nil leaves every board request reading the code host directly.
+	ActivityHistoryCache *ActivityHistoryCache
+	SSHActivityDir       string
 	// Metrics is the shared business-metrics collector built by main.go.
 	// May be nil in tests / self-hosted with the metrics listener disabled;
 	// every Record* method is nil-safe and obsmetrics.RecordEvent treats a
@@ -309,6 +360,8 @@ type Handler struct {
 	CloudClient                  cloudProxy
 	// Test-only HTTP override; nil uses the default client in production.
 	googleOAuthHTTPClient *http.Client
+	// Test-only override; zero selects the attempt recorder's default timeout.
+	featureAttemptRecordTimeout time.Duration
 	// Optional overrides for per-email verification code lockout policy. Zero
 	// values select the production defaults (10 consecutive failures → 15m).
 	VerificationLockoutThreshold int
@@ -339,6 +392,9 @@ type Handler struct {
 	// the composio HTTP handlers return 403 in that case. Wired in
 	// cmd/server/router.go after handler.New.
 	Composio *composio.Service
+	// OpenConnector is the self-hosted connector backend used instead of
+	// Composio when OPEN_CONNECTOR_URL is configured. Nil otherwise.
+	OpenConnector *openconnector.Client
 	// ConnectedApps serves agents' app calls through the MCP gateway (MUL-8516).
 	// Wired together with Composio; nil when Composio is.
 	ConnectedApps *connectedapps.Service
@@ -471,6 +527,7 @@ type Handler struct {
 	// error rather than silently storing plaintext. Wired in
 	// cmd/server/router.go after New.
 	VCSSecretBox *secretbox.Box
+	sshSamplers  map[string]sshSampler
 	// AgentSecrets seals agent custom_env / custom_args / mcp_config and
 	// workspace MCP server configs at rest. Nil when no key is configured,
 	// which keeps plaintext storage (see internal/agentsecret). Wired in
@@ -487,6 +544,16 @@ type Handler struct {
 	// Wired in cmd/server/router.go after New.
 	PRRefresh *ghsnapshot.Manager
 	cfg       Config
+	// feedbackHub caches the resolved experience-feedback hub workspace.
+	// Nil looks the hub up on every request.
+	feedbackHub *feedbackHubCache
+	// companyAdmin caches the resolved company admin workspace. Nil looks it
+	// up on every request.
+	companyAdmin *companyAdminWorkspaceCache
+	// platformRoots holds the user ids the platform root emails resolved to.
+	// Resolved once at startup (VTX-345); the pointer holds the lock so a
+	// copied Handler value never carries a lock.
+	platformRoots *platformRootsState
 }
 
 func New(queries *db.Queries, txStarter txStarter, hub *realtime.Hub, bus *events.Bus, emailService *service.EmailService, store storage.Storage, cfSigner *auth.CloudFrontSigner, analyticsClient analytics.Client, cfg Config, daemonHubs ...*daemonws.Hub) *Handler {
@@ -548,6 +615,9 @@ func New(queries *db.Queries, txStarter txStarter, hub *realtime.Hub, bus *event
 	)
 
 	taskSvc := service.NewTaskService(queries, txStarter, hub, bus, daemonHub)
+	if daemonHub != nil {
+		taskSvc.TerminalWakeup = daemonHub
+	}
 	taskSvc.Analytics = analyticsClient
 	taskSvc.SourceContextStorage = store
 	// Chat follow-up suggestions run through the same internal LLM layer that
@@ -555,6 +625,10 @@ func New(queries *db.Queries, txStarter txStarter, hub *realtime.Hub, bus *event
 	// a disabled client, which turns the feature off rather than failing.
 	taskSvc.QuickActions = llmClient
 	h := &Handler{
+		relayMonitor:                 &relayMonitor{},
+		gitlabProjectIDs:             &gitlabProjectIDCache{},
+		feedbackHub:                  &feedbackHubCache{},
+		companyAdmin:                 &companyAdminWorkspaceCache{},
 		Queries:                      queries,
 		ReadSelector:                 dbreader.NewPrimaryOnly(queries),
 		DB:                           executor,
@@ -576,6 +650,8 @@ func New(queries *db.Queries, txStarter txStarter, hub *realtime.Hub, bus *event
 		ModelCatalogCache:            NewInMemoryModelCatalogCache(),
 		LocalSkillListStore:          NewInMemoryLocalSkillListStore(),
 		LocalSkillImportStore:        NewInMemoryLocalSkillImportStore(),
+		RuntimeDirectoryStore:        NewInMemoryRuntimeDirectoryStore(),
+		GithubStarRelayStore:         NewInMemoryGithubStarRelayStore(),
 		LivenessStore:                NewNoopLivenessStore(),
 		HeartbeatScheduler:           NewPassthroughHeartbeatScheduler(queries),
 		Storage:                      store,
@@ -587,12 +663,16 @@ func New(queries *db.Queries, txStarter txStarter, hub *realtime.Hub, bus *event
 		WebhookAbsoluteIPRateLimiter: NewMemoryWebhookAbsoluteIPRateLimiter(DefaultWebhookAbsoluteIPRateLimit()),
 		InvitationRateLimiters:       NewMemoryInvitationRateLimiters(DefaultInvitationRateLimits()),
 		CloudClient: cloudclient.NewClient(cloudclient.Config{
-			BaseURL: cfg.CloudURL,
-			Timeout: cfg.CloudTimeout,
+			BaseURL:      cfg.CloudURL,
+			ServiceToken: cfg.CloudServiceToken,
+			Timeout:      cfg.CloudTimeout,
 		}),
 		LLM: llmClient,
 		cfg: cfg,
 	}
+	// Assigned after construction: the Handler that dispatches is itself built
+	// from this TaskService.
+	taskSvc.CommentTriggers = h
 	h.WebhookDeliveryWorker = NewWebhookDeliveryWorker(h)
 	// The default passthrough scheduler reports sweeper-race recoveries so the
 	// daemon:register refresh fires even without the production batched wiring.
@@ -1082,9 +1162,30 @@ func (h *Handler) getWorkspaceMember(ctx context.Context, userID, workspaceID st
 	return middleware.CapMachineRole(ctx, h.Queries, member)
 }
 
+// patBoundToOtherWorkspace reports whether r was authenticated by a
+// workspace-bound personal access token whose workspace is not workspaceID
+// (MUL-10994). Such a token acts only in its own workspace, whatever other
+// workspaces its user belongs to. WorkspaceMiddleware enforces this for
+// workspace-scoped routes; handlers that resolve the workspace themselves
+// (daemon, attachment, upload, and plugin routes) must check it here. An
+// unparseable workspaceID counts as a different workspace.
+func patBoundToOtherWorkspace(r *http.Request, workspaceID string) bool {
+	pat, ok := middleware.PersonalAccessTokenFromContext(r.Context())
+	if !ok || pat.WorkspaceID == "" {
+		return false
+	}
+	boundUUID, boundErr := util.ParseUUID(pat.WorkspaceID)
+	wsUUID, wsErr := util.ParseUUID(workspaceID)
+	return boundErr != nil || wsErr != nil || boundUUID != wsUUID
+}
+
 func (h *Handler) requireWorkspaceMember(w http.ResponseWriter, r *http.Request, workspaceID, notFoundMsg string) (db.Member, bool) {
 	if workspaceID == "" {
 		writeError(w, http.StatusBadRequest, "workspace_id is required")
+		return db.Member{}, false
+	}
+	if patBoundToOtherWorkspace(r, workspaceID) {
+		writeError(w, http.StatusNotFound, notFoundMsg)
 		return db.Member{}, false
 	}
 
@@ -1160,6 +1261,14 @@ func (h *Handler) isWorkspaceEntity(ctx context.Context, userType, userID, works
 }
 
 func (h *Handler) loadIssueForUser(w http.ResponseWriter, r *http.Request, issueID string) (db.Issue, bool) {
+	return h.loadIssueForUserWithDescription(w, r, issueID, true)
+}
+
+// loadIssueForUserWithDescription is loadIssueForUser for callers that
+// project description out: includeDescription=false reads the row through a
+// query that selects NULL for the (up to 64k-char) description column, so the
+// large value is never read from storage.
+func (h *Handler) loadIssueForUserWithDescription(w http.ResponseWriter, r *http.Request, issueID string, includeDescription bool) (db.Issue, bool) {
 	if _, ok := requireUserID(w, r); !ok {
 		return db.Issue{}, false
 	}
@@ -1170,10 +1279,19 @@ func (h *Handler) loadIssueForUser(w http.ResponseWriter, r *http.Request, issue
 		return db.Issue{}, false
 	}
 
+	return h.loadIssueForUserInWorkspaceWithDescription(w, r, issueID, workspaceID, includeDescription)
+}
+
+// loadIssueForUserInWorkspace uses the workspace already authorized by the caller.
+func (h *Handler) loadIssueForUserInWorkspace(w http.ResponseWriter, r *http.Request, issueID, workspaceID string) (db.Issue, bool) {
+	return h.loadIssueForUserInWorkspaceWithDescription(w, r, issueID, workspaceID, true)
+}
+
+func (h *Handler) loadIssueForUserInWorkspaceWithDescription(w http.ResponseWriter, r *http.Request, issueID, workspaceID string, includeDescription bool) (db.Issue, bool) {
 	// Try identifier format first (e.g., "JIA-42"). resolveIssueByIdentifier
 	// silently returns false for non-identifier strings, falling through to
 	// the UUID path below.
-	issue, found, err := h.resolveIssueByIdentifier(r.Context(), issueID, workspaceID)
+	issue, found, err := h.resolveIssueByIdentifierWithDescription(r.Context(), issueID, workspaceID, includeDescription)
 	if writeQueryCancellation(w, r, err) {
 		return db.Issue{}, false
 	}
@@ -1196,10 +1314,21 @@ func (h *Handler) loadIssueForUser(w http.ResponseWriter, r *http.Request, issue
 		writeError(w, http.StatusBadRequest, "invalid workspace_id")
 		return db.Issue{}, false
 	}
-	issue, err = h.Queries.GetIssueInWorkspace(r.Context(), db.GetIssueInWorkspaceParams{
-		ID:          issueUUID,
-		WorkspaceID: wsUUID,
-	})
+	if includeDescription {
+		issue, err = h.Queries.GetIssueInWorkspace(r.Context(), db.GetIssueInWorkspaceParams{
+			ID:          issueUUID,
+			WorkspaceID: wsUUID,
+		})
+	} else {
+		var row db.GetIssueInWorkspaceWithoutDescriptionRow
+		row, err = h.Queries.GetIssueInWorkspaceWithoutDescription(r.Context(), db.GetIssueInWorkspaceWithoutDescriptionParams{
+			ID:          issueUUID,
+			WorkspaceID: wsUUID,
+		})
+		if err == nil {
+			issue = issueFromWorkspaceWithoutDescriptionRow(row)
+		}
+	}
 	if err != nil {
 		if writeQueryCancellation(w, r, err) {
 			return db.Issue{}, false
@@ -1223,6 +1352,10 @@ func (h *Handler) loadIssueForUser(w http.ResponseWriter, r *http.Request, issue
 // interchangeable — which makes the identifier URL `/{ws}/issues/{key}`
 // unusable as a canonical link.
 func (h *Handler) resolveIssueByIdentifier(ctx context.Context, id, workspaceID string) (db.Issue, bool, error) {
+	return h.resolveIssueByIdentifierWithDescription(ctx, id, workspaceID, true)
+}
+
+func (h *Handler) resolveIssueByIdentifierWithDescription(ctx context.Context, id, workspaceID string, includeDescription bool) (db.Issue, bool, error) {
 	parts := splitIdentifier(id)
 	if parts == nil {
 		return db.Issue{}, false, nil
@@ -1235,13 +1368,23 @@ func (h *Handler) resolveIssueByIdentifier(ctx context.Context, id, workspaceID 
 		return db.Issue{}, false, nil
 	}
 	// Case-insensitive: a hand-typed `trs-134` should open `TRS-134`.
-	workspace, err := h.Queries.GetWorkspace(ctx, wsUUID)
+	workspace, err := h.getWorkspace(ctx, wsUUID)
 	if err != nil {
 		return db.Issue{}, false, err
 	}
-	prefix := issuePrefixForWorkspace(workspace)
+	prefix := IssuePrefixForWorkspace(workspace)
 	if prefix == "" || !strings.EqualFold(parts.prefix, prefix) {
 		return db.Issue{}, false, nil
+	}
+	if !includeDescription {
+		row, err := h.Queries.GetIssueByNumberWithoutDescription(ctx, db.GetIssueByNumberWithoutDescriptionParams{
+			WorkspaceID: wsUUID,
+			Number:      parts.number,
+		})
+		if err != nil {
+			return db.Issue{}, false, err
+		}
+		return issueFromByNumberWithoutDescriptionRow(row), true, nil
 	}
 	issue, err := h.Queries.GetIssueByNumber(ctx, db.GetIssueByNumberParams{
 		WorkspaceID: wsUUID,
@@ -1251,6 +1394,41 @@ func (h *Handler) resolveIssueByIdentifier(ctx context.Context, id, workspaceID 
 		return db.Issue{}, false, err
 	}
 	return issue, true, nil
+}
+
+// issueFromWorkspaceWithoutDescriptionRow converts the lean
+// GetIssueInWorkspaceWithoutDescription row back into the db.Issue shape
+// handlers use. Description stays invalid/NULL and the caller projects it out.
+func issueFromWorkspaceWithoutDescriptionRow(r db.GetIssueInWorkspaceWithoutDescriptionRow) db.Issue {
+	return db.Issue{
+		ID: r.ID, WorkspaceID: r.WorkspaceID, Title: r.Title, Description: r.Description,
+		Status: r.Status, Priority: r.Priority, AssigneeType: r.AssigneeType, AssigneeID: r.AssigneeID,
+		CreatorType: r.CreatorType, CreatorID: r.CreatorID, ParentIssueID: r.ParentIssueID,
+		AcceptanceCriteria: r.AcceptanceCriteria, ContextRefs: r.ContextRefs, Position: r.Position,
+		DueDate: r.DueDate, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Number: r.Number,
+		ProjectID: r.ProjectID, OriginType: r.OriginType, OriginID: r.OriginID,
+		FirstExecutedAt: r.FirstExecutedAt, StartDate: r.StartDate, Metadata: r.Metadata,
+		Stage: r.Stage, Properties: r.Properties, Revision: r.Revision, LastActivityAt: r.LastActivityAt,
+		TriageState: r.TriageState, DuplicateOfIssueID: r.DuplicateOfIssueID,
+		RequesterUserID: r.RequesterUserID, DescriptionRevision: r.DescriptionRevision,
+	}
+}
+
+// issueFromByNumberWithoutDescriptionRow is
+// issueFromWorkspaceWithoutDescriptionRow for the identifier lookup.
+func issueFromByNumberWithoutDescriptionRow(r db.GetIssueByNumberWithoutDescriptionRow) db.Issue {
+	return db.Issue{
+		ID: r.ID, WorkspaceID: r.WorkspaceID, Title: r.Title, Description: r.Description,
+		Status: r.Status, Priority: r.Priority, AssigneeType: r.AssigneeType, AssigneeID: r.AssigneeID,
+		CreatorType: r.CreatorType, CreatorID: r.CreatorID, ParentIssueID: r.ParentIssueID,
+		AcceptanceCriteria: r.AcceptanceCriteria, ContextRefs: r.ContextRefs, Position: r.Position,
+		DueDate: r.DueDate, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Number: r.Number,
+		ProjectID: r.ProjectID, OriginType: r.OriginType, OriginID: r.OriginID,
+		FirstExecutedAt: r.FirstExecutedAt, StartDate: r.StartDate, Metadata: r.Metadata,
+		Stage: r.Stage, Properties: r.Properties, Revision: r.Revision, LastActivityAt: r.LastActivityAt,
+		TriageState: r.TriageState, DuplicateOfIssueID: r.DuplicateOfIssueID,
+		RequesterUserID: r.RequesterUserID, DescriptionRevision: r.DescriptionRevision,
+	}
 }
 
 type identifierParts struct {
@@ -1270,12 +1448,12 @@ func splitIdentifier(id string) *identifierParts {
 		return nil
 	}
 	numStr := id[idx+1:]
-	num := 0
+	var num int64
 	for _, c := range numStr {
 		if c < '0' || c > '9' {
 			return nil
 		}
-		num = num*10 + int(c-'0')
+		num = num*10 + int64(c-'0')
 		// Guard the int32 conversion below: a UUID whose last group happens to
 		// be all digits ("…-421234567890") reaches here and would otherwise be
 		// truncated into a plausible-looking issue number.
@@ -1289,7 +1467,7 @@ func splitIdentifier(id string) *identifierParts {
 	return &identifierParts{prefix: id[:idx], number: int32(num)}
 }
 
-// issuePrefixForWorkspace resolves a workspace row's effective issue prefix:
+// IssuePrefixForWorkspace resolves a workspace row's effective issue prefix:
 // the configured value, or one generated from the workspace name when the
 // stored prefix is empty (e.g. workspaces created before the prefix was
 // introduced). Split out from getIssuePrefix so callers that already hold the
@@ -1301,7 +1479,7 @@ func splitIdentifier(id string) *identifierParts {
 // read time, so switching this path would rewrite the identifier of every
 // issue in those legacy workspaces. New workspaces always persist a prefix at
 // creation, so they never reach this branch.
-func issuePrefixForWorkspace(ws db.Workspace) string {
+func IssuePrefixForWorkspace(ws db.Workspace) string {
 	if ws.IssuePrefix != "" {
 		return ws.IssuePrefix
 	}
@@ -1311,11 +1489,11 @@ func issuePrefixForWorkspace(ws db.Workspace) string {
 // getIssuePrefix fetches the effective issue_prefix for a workspace, and
 // returns "" when the workspace row cannot be loaded.
 func (h *Handler) getIssuePrefix(ctx context.Context, workspaceID pgtype.UUID) string {
-	ws, err := h.Queries.GetWorkspace(ctx, workspaceID)
+	ws, err := h.getWorkspace(ctx, workspaceID)
 	if err != nil {
 		return ""
 	}
-	return issuePrefixForWorkspace(ws)
+	return IssuePrefixForWorkspace(ws)
 }
 
 func (h *Handler) loadAgentForUser(w http.ResponseWriter, r *http.Request, agentID string) (db.Agent, bool) {

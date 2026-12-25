@@ -16,6 +16,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/multica-ai/multica/server/internal/daemon/worktreemat"
+	"github.com/multica-ai/multica/server/internal/gitenv"
 )
 
 // Local worktree mode gives every task on a local_directory resource its own
@@ -170,6 +173,11 @@ type LocalWorktree struct {
 	// agent commits in this worktree's private index. Exported so it survives
 	// environment serialization and can always be restored during teardown.
 	RuntimeConfigSkipWorktree string `json:"runtime_config_skip_worktree,omitempty"`
+	// TrashPath returns a fresh path, in a directory the daemon sweeps, for
+	// Finalize to move the worktree to before deleting it. Like aborted it is
+	// set by the daemon after Prepare returns, so it does not cross the helper
+	// boundary. Nil removes the worktree in place, under the repository lock.
+	TrashPath func(worktreePath string) (string, error) `json:"-"`
 	// Branch is the branch created for this task, in the user's repo.
 	Branch string
 	// BaseCommit is the commit the worktree started from — this turn's baseline
@@ -527,6 +535,25 @@ func PrepareLocalWorktree(params LocalWorktreeParams, logger *slog.Logger) (*Loc
 	// time the daemon commits. ProtectRuntimeConfig separately hides tracked
 	// instruction files from commits the agent makes while the brief is present.
 
+	// Materialize configured gitignored dependencies/caches (`.multica/worktree.toml`
+	// or `.worktreeinclude`) from the user's gitRoot using CoW or controlled
+	// shared links. Runs after the baseline commit so only gitignored paths are
+	// populated and git status stays clean.
+	if matRes, matErr := worktreemat.Materialize(context.Background(), worktreemat.MaterializeOptions{
+		WorktreeDir:     worktreePath,
+		CowSourceDir:    gitRoot,
+		SharedSourceDir: gitRoot,
+		Logger:          logger,
+	}); matErr == nil && logger != nil && (len(matRes.Cloned) > 0 || len(matRes.Copied) > 0 || len(matRes.Linked) > 0 || len(matRes.BudgetExceeded) > 0) {
+		logger.Info("execenv: materialized worktree paths",
+			"path", worktreePath,
+			"cloned", len(matRes.Cloned),
+			"copied", len(matRes.Copied),
+			"linked", len(matRes.Linked),
+			"budget_exceeded", len(matRes.BudgetExceeded),
+		)
+	}
+
 	if logger != nil {
 		logger.Info("execenv: local worktree ready",
 			"git_root", gitRoot,
@@ -579,6 +606,11 @@ func (w *LocalWorktree) Finalize(logger *slog.Logger) (LocalWorktreeOutcome, err
 		return outcome, fmt.Errorf("%w; the work is preserved in the worktree at %s (listed by `git worktree list` in %s)",
 			err, w.Path, w.GitRoot)
 	}
+
+	// Deferred before unlock so that it runs after it: the detached worktree
+	// is deleted once sibling tasks can have the repository again.
+	var detached string
+	defer func() { deleteDetachedWorktree(detached, logger) }()
 
 	unlock, err := lockGitRoot(w.GitRoot, logger)
 	if err != nil {
@@ -753,7 +785,8 @@ func (w *LocalWorktree) Finalize(logger *slog.Logger) (LocalWorktreeOutcome, err
 		}
 	}
 
-	if removeErr := removeLocalWorktreeDir(w.GitRoot, w.Path, logger); removeErr != nil {
+	var removeErr error
+	if detached, removeErr = w.detachDir(logger); removeErr != nil {
 		outcome.PreservedPath = w.Path
 		return outcome, fmt.Errorf(
 			"could not remove finalized worktree for branch %s: %w; the task worktree remains at %s",
@@ -1101,7 +1134,17 @@ func removeLocalWorktreeDir(gitRoot, worktreePath string, logger *slog.Logger) e
 // also have their own timeout.
 const worktreeRemoveMaxAttempts = 5
 
+// unlinkSharedLinks safely unlinks any materialized shared symlinks/junctions
+// before the worktree is removed or moved away, so link targets in the user's
+// repository are never touched.
+func unlinkSharedLinks(worktreePath string, logger *slog.Logger) {
+	if _, err := worktreemat.UnlinkMaterializedLinks(worktreePath); err != nil && logger != nil {
+		logger.Warn("execenv: unlink materialized worktree links failed", "path", worktreePath, "error", err)
+	}
+}
+
 func removeLocalWorktreeDirOnce(gitRoot, worktreePath string, logger *slog.Logger) error {
+	unlinkSharedLinks(worktreePath, logger)
 	out, gitErr := runGit(gitRoot, "worktree", "remove", "--force", worktreePath)
 	if gitErr == nil {
 		// Git for Windows can unregister a worktree and exit successfully
@@ -1141,6 +1184,100 @@ func removeLocalWorktreeDirOnce(gitRoot, worktreePath string, logger *slog.Logge
 		return fmt.Errorf("worktree directory still exists after removal fallback: %w", removeErr)
 	}
 	return errors.New("worktree directory still exists after removal fallback")
+}
+
+// Swapped by tests to observe or fail the steps around the repository lock.
+var (
+	renameDetachedWorktree = os.Rename
+	removeDetachedWorktree = os.RemoveAll
+)
+
+// detachDir unregisters the worktree like removeLocalWorktreeDir, but leaves
+// the deletion to the caller, to run after the repository lock is released.
+// Deleting takes as long as whatever the agent left in the worktree (an
+// installed node_modules takes tens of seconds), and sibling tasks would wait
+// on the lock for all of it (#11829). Moving it to the daemon's trash directory
+// is constant time, and once prune drops the registration nothing in the user's
+// repository refers to the moved directory.
+//
+// It returns the directory to delete, or "" when it fell back to
+// removeLocalWorktreeDir: there is no trash directory, the platform refused the
+// rename (a handle still open on Windows, another filesystem), or the
+// registration survived the prune.
+func (w *LocalWorktree) detachDir(logger *slog.Logger) (string, error) {
+	if w.TrashPath == nil {
+		return "", removeLocalWorktreeDir(w.GitRoot, w.Path, logger)
+	}
+	adminDir, err := runGitTrimmed(w.Path, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return "", removeLocalWorktreeDir(w.GitRoot, w.Path, logger)
+	}
+	adminDir = filepath.Clean(filepath.FromSlash(adminDir))
+	// Before the move, not before the deletion: the list of shared links lives
+	// in the worktree's admin dir, which prune deletes.
+	unlinkSharedLinks(w.Path, logger)
+	moved, err := w.TrashPath(w.Path)
+	if err == nil {
+		err = renameDetachedWorktree(w.Path, moved)
+	}
+	if err != nil {
+		if logger != nil {
+			logger.Info("execenv: could not move the worktree to the trash directory; removing it under the repository lock",
+				"path", w.Path, "error", err)
+		}
+		return "", removeLocalWorktreeDir(w.GitRoot, w.Path, logger)
+	}
+	out, pruneErr := runGit(w.GitRoot, "worktree", "prune")
+	if _, statErr := os.Lstat(adminDir); errors.Is(statErr, os.ErrNotExist) {
+		return moved, nil
+	}
+	if logger != nil {
+		logger.Warn("execenv: worktree registration survived prune; removing the worktree under the repository lock",
+			"path", w.Path, "admin_dir", adminDir, "output", out, "error", pruneErr)
+	}
+	if err := os.Rename(moved, w.Path); err != nil {
+		// The worktree path is already free. The registration prune kept
+		// (a locked worktree, say) stays behind, as it would have if the
+		// in-place removal had failed; it needs `git worktree unlock` and
+		// a prune, by hand, before it goes.
+		if logger != nil {
+			logger.Warn("execenv: could not move the worktree back for removal", "path", w.Path, "error", err)
+		}
+		return moved, nil
+	}
+	return "", removeLocalWorktreeDir(w.GitRoot, w.Path, logger)
+}
+
+// deleteDetachedWorktree deletes a directory detachDir moved to the trash. It
+// runs after the repository lock is released, so its retries on Windows (a
+// handle an indexer or antivirus opened after the rename) hold up only this
+// task. A failure does not fail the task: the branch already holds the work and
+// the worktree path is free. The daemon sweeps the trash directory when it
+// starts and whenever GC adds to it, so what is left there — by a failure, or
+// by a daemon that exits partway — is deleted then.
+func deleteDetachedWorktree(dir string, logger *slog.Logger) {
+	if dir == "" {
+		return
+	}
+	for attempt := 0; ; attempt++ {
+		err := removeDetachedWorktree(dir)
+		if err == nil {
+			return
+		}
+		if runtime.GOOS != "windows" || attempt >= worktreeRemoveMaxAttempts-1 {
+			if logger != nil {
+				logger.Warn("execenv: could not delete the finalized worktree; it stays in the trash directory for the daemon's next sweep",
+					"path", dir, "error", err)
+			}
+			return
+		}
+		backoff := time.Duration(250*(1<<attempt)) * time.Millisecond
+		if logger != nil {
+			logger.Info("execenv: detached worktree deletion blocked (transient lock?); retrying",
+				"path", dir, "attempt", attempt+1, "backoff", backoff.String(), "error", err)
+		}
+		time.Sleep(backoff)
+	}
 }
 
 // deleteBranch drops a task branch that carries nothing worth keeping — an
@@ -2542,12 +2679,24 @@ func runGitEnv(dir string, extraEnv []string, args ...string) (string, error) {
 
 	full := append([]string{"-C", dir}, args...)
 	cmd := exec.CommandContext(ctx, "git", full...)
-	if len(extraEnv) > 0 {
-		cmd.Env = append(os.Environ(), extraEnv...)
-	}
+	cmd.Env = gitPromptSuppressedEnv(extraEnv)
 	cmd.WaitDelay = 5 * time.Second
 	out, err := cmd.CombinedOutput()
 	return string(out), err
+}
+
+// gitPromptSuppressedEnv returns the daemon environment with git's interactive
+// credential prompts disabled. These commands are local-only, but a checkout
+// here can live inside a task worktree whose origin is a relay URL, and git
+// consults the credential helper on any 401; on Windows that is the Git
+// Credential Manager popup (VTX-108). Appended last so nothing inherited from
+// the machine can re-enable prompting.
+func gitPromptSuppressedEnv(extraEnv []string) []string {
+	base := gitenv.SanitizedEnv(os.Environ())
+	env := make([]string, 0, len(base)+len(extraEnv)+2)
+	env = append(env, base...)
+	env = append(env, extraEnv...)
+	return append(env, "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never")
 }
 
 // runGitTrimmed runs git for its stdout value, discarding stderr so a
@@ -2580,6 +2729,7 @@ func runGitStdout(dir string, args ...string) (string, error) {
 
 	full := append([]string{"-C", dir}, args...)
 	cmd := exec.CommandContext(ctx, "git", full...)
+	cmd.Env = gitPromptSuppressedEnv(nil)
 	cmd.WaitDelay = 5 * time.Second
 	out, err := cmd.Output()
 	if err != nil {

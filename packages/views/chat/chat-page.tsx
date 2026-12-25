@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Bot, MessageSquare, Plus } from "@multica/ui/icons";
+import { ArrowLeft, Bot, History, MessageSquare, Plus } from "@multica/ui/icons";
 import { toast } from "sonner";
 import { Button } from "@multica/ui/components/ui/button";
 import { IconButton } from "@multica/ui/components/common/icon-button";
@@ -11,6 +11,7 @@ import { useReducedMotion } from "@multica/core/appearance";
 import { useRequiredWorkspaceSlug, useWorkspacePaths } from "@multica/core/paths";
 import { getCurrentSlug } from "@multica/core/platform";
 import { useChatStore } from "@multica/core/chat";
+import { isWorkspaceOversightRole, useCurrentMember } from "@multica/core/permissions";
 import { chatQuickActionsPendingOptions } from "@multica/core/chat/queries";
 import { useRegenerateChatQuickActions } from "@multica/core/chat/mutations";
 import { useQuickActionsPendingTimeout } from "@multica/core/chat/use-quick-actions-pending-timeout";
@@ -34,6 +35,9 @@ import { ChatQueue } from "./components/chat-queue";
 import { ChatWakeupStrip, useChatWakeups } from "./components/chat-wakeups";
 import { ChatThreadList } from "./components/chat-thread-list";
 import { ChatSessionHeader } from "./components/chat-session-header";
+import { ChatSessionUsage } from "./components/chat-session-usage";
+import { ChatShareButton, SharedChatPage } from "./components/chat-share";
+import { ChatCreatedIssues } from "./components/chat-created-issues";
 import { EmptyState } from "./components/chat-empty-state";
 import { NewChatButton } from "./components/new-chat-button";
 import { useChatController } from "./components/use-chat-controller";
@@ -70,6 +74,11 @@ import { ChatPeekScope } from "./components/chat-peek-scope";
  * style).
  */
 export function ChatPage() {
+  const share = useNavigation().searchParams.get("shared");
+  return share !== null ? <SharedChatPage key={share} shareId={share} /> : <PersonalChatPage />;
+}
+
+function PersonalChatPage() {
   const { t } = useT("chat");
   const { t: tIssues } = useT("issues");
   const { pathname, searchParams, push, replace } = useNavigation();
@@ -86,6 +95,11 @@ export function ChatPage() {
   const c = useChatController({
     isActive: isSurfaceActive,
   });
+  // The oversight entry is for owners/admins only (VTX-94). The role comes
+  // from the shared current-member helper the history page also gates on, so
+  // the entry and the page cannot disagree about who may open it.
+  const { role } = useCurrentMember(c.wsId);
+  const isAdmin = role !== null && isWorkspaceOversightRole(role);
   const prefetchSession = useChatSessionPrefetch({
     wsId: c.wsId,
     sessions: c.sessions,
@@ -316,6 +330,21 @@ export function ChatPage() {
 
   const listHeader = (
     <PanelHeader as="h1" title={t(($) => $.page.title)} leading={<CollapsedNavTrigger />}>
+      {isAdmin && (
+        // Oversight entry (VTX-94): every member's conversations with the
+        // user / time / keyword filters live on their own route, so the chat
+        // surface itself stays single-owner. Labelled, not icon-only, so an
+        // admin can tell it apart from their own chat history.
+        <Button
+          variant="ghost"
+          size="sm"
+          className="shrink-0 gap-1.5 px-2 text-muted-foreground"
+          onClick={() => push(wsPaths.chatHistory())}
+        >
+          <History aria-hidden="true" className="size-4" />
+          {t(($) => $.history.open)}
+        </Button>
+      )}
       {newChatButton}
     </PanelHeader>
   );
@@ -408,6 +437,21 @@ export function ChatPage() {
           session={c.currentSession}
           agent={c.activeAgent}
           onArchive={handleArchive}
+          trailing={
+            <>
+              <ChatShareButton
+                key={c.currentSession.id}
+                wsId={c.wsId}
+                sessionId={c.currentSession.id}
+                messages={c.messages}
+                hasOlder={c.hasOlderMessages}
+                loadingOlder={c.isFetchingOlderMessages}
+                loadOlder={c.fetchOlderMessages}
+              />
+              <ChatCreatedIssues sessionId={c.currentSession.id} />
+              <ChatSessionUsage sessionId={c.currentSession.id} />
+            </>
+          }
         />
       ) : !isCompact && !listCollapsed && c.activeSessionId ? (
         // Keep the 48px header band reserved while the active session row
@@ -514,6 +558,7 @@ export function ChatPage() {
         agentAccessRevoked={c.isAgentAccessRevoked}
         agentRuntimeRequired={!c.isAgentRuntimeBound}
         agentName={c.activeAgent?.name}
+        slashSkills={c.slashSkills}
         projects={c.projects}
         projectId={c.activeProjectId}
         projectContextUnsupported={c.projectContextUnsupported}

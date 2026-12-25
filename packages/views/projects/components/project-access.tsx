@@ -20,6 +20,7 @@ import { ActorAvatar } from "../../common/actor-avatar";
 import { PillButton } from "../../common/pill-button";
 import { PaidFeatureNotice, usePaidFeatureErrorMessage } from "../../billing";
 import { useT } from "../../i18n";
+import { humanMembers } from "@multica/core/workspace/members";
 
 const EMPTY_IDS: string[] = [];
 
@@ -70,12 +71,12 @@ function AccessFields({ visibility, onVisibilityChange, members, selected, leadI
           {canAdd ? (
             <Popover open={adding} onOpenChange={setAdding}>
               <PopoverTrigger render={<Button type="button" variant="outline" disabled={disabled} className="w-full justify-start text-muted-foreground"><UserPlus />{t(($) => $.access.add)}</Button>} />
-              <PopoverContent align="start" className="w-80 p-0">
+              <PopoverContent align="start" className="w-80 overflow-hidden rounded-menu p-0">
                 <Command>
                   <CommandInput placeholder={t(($) => $.access.search)} aria-label={t(($) => $.access.search)} />
                   <CommandList>
                     <CommandEmpty>{t(($) => $.access.no_members)}</CommandEmpty>
-                    {members.filter((member) => !selected.includes(member.user_id)).map((member) => (
+                    {humanMembers(members).filter((member) => !selected.includes(member.user_id)).map((member) => (
                       <CommandItem key={member.user_id} value={`${member.name} ${member.email}`} disabled={disabled}
                         onSelect={async () => { if (await onAdd(member.user_id) !== false) setAdding(false); }}>
                         <ActorAvatar actorType="member" actorId={member.user_id} size="sm" />
@@ -190,7 +191,7 @@ function ProjectAccessEditor({ project, onClose, changeAccess }: { project: Proj
             disabled={pending} canChangeScope={canManage} canUsePrivate={isPrivate || privateProjects.canAdd}
             canAdd={canManage && privateProjects.canAdd}
             notice={privateProjects.state === "read_only" || privateProjects.state === "unavailable"
-              ? <PaidFeatureNotice state={privateProjects.state} /> : null}
+              ? <PaidFeatureNotice state={privateProjects.state} feature="private_projects" workspaceId={wsId} /> : null}
             canRemove={(id) => canManage && id !== leadId && (isPrivate || id !== userId)}
             onAdd={async (id) => { if (isPrivate) return run({ type: "add", userId: id }); setDraftIds([...selected, id]); return true; }}
             onRemove={async (id) => {
@@ -248,7 +249,7 @@ export function ProjectAccessDraftPicker({ visibility, memberIds, leadId, member
       <PopoverContent side="top" align="end" className="max-h-[70dvh] w-96 max-w-[calc(100vw-2rem)] overflow-y-auto">
         <AccessFields visibility={visibility} onVisibilityChange={(value) => onChange(value, selected)} members={members} selected={selected} leadId={leadId} managerId={managerId} userId={userId}
           disabled={false} canChangeScope canUsePrivate={privateProjects.canAdd} canAdd={privateProjects.canAdd}
-          notice={privateProjects.state === "unavailable" ? <PaidFeatureNotice state="unavailable" /> : null}
+          notice={privateProjects.state === "unavailable" ? <PaidFeatureNotice state="unavailable" feature="private_projects" workspaceId={wsId} /> : null}
           canRemove={(id) => !fixed.includes(id)}
           onAdd={(id) => onChange(visibility, [...selected, id])}
           onRemove={(id) => onChange(visibility, selected.filter((value) => value !== id))} />

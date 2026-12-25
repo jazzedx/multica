@@ -5,7 +5,8 @@ import { useModalStore } from "@multica/core/modals";
 import { CreateIssueDialog } from "./create-issue-dialog";
 import { CreateProjectModal } from "./create-project";
 import { CreateSquadModal } from "./create-squad";
-import { FeedbackModal } from "./feedback";
+import { SquadTemplatesModal } from "./squad-templates";
+import { FeedbackEntryModal } from "./feedback-entry";
 import { KeyboardShortcutsModal } from "./keyboard-shortcuts";
 import { SetParentIssueModal } from "./set-parent-issue";
 import { MarkDuplicateIssueModal } from "./mark-duplicate-issue";
@@ -17,6 +18,7 @@ import { RenameProjectModal } from "./rename-project";
 import { getProjectFoldersExtension } from "../extensions";
 import { DeleteIssueConfirmModal } from "./delete-issue-confirm";
 import { RunConfirmModal } from "./run-confirm";
+import { InboxSnoozeDialog } from "../inbox/components/inbox-snooze-dialog";
 import { WorkflowHandoffModal } from "./workflow-handoff";
 import { LimitRecoveryDialog } from "./limit-recovery-dialog";
 
@@ -131,9 +133,19 @@ export function ModalRegistry() {
           />
         );
         break;
+      case "squad-templates":
+        activeModal = (
+          <SquadTemplatesModal
+            key={sessionKey}
+            open={isOpen}
+            onClose={close}
+            onOpenChangeComplete={handleOpenChangeComplete}
+          />
+        );
+        break;
       case "feedback":
         activeModal = (
-          <FeedbackModal
+          <FeedbackEntryModal
             key={sessionKey}
             open={isOpen}
             onClose={close}
@@ -250,6 +262,17 @@ export function ModalRegistry() {
             onClose={close}
             onOpenChangeComplete={handleOpenChangeComplete}
             data={currentData}
+          />
+        );
+        break;
+      case "inbox-snooze":
+        activeModal = (
+          <InboxSnoozeDialog
+            key={sessionKey}
+            open={isOpen}
+            onClose={close}
+            onOpenChangeComplete={handleOpenChangeComplete}
+            onSnooze={currentData?.onSnooze as (until: Date) => void}
           />
         );
         break;

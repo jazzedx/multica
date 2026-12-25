@@ -58,6 +58,7 @@ export function deckBlocker(): DeckBlocker | null {
   const session = useSessionPromptStore.getState();
   if (session.deckDealt) return "dealt";
   if (session.surveyPending) return "survey";
+  if (session.updatePending) return "corner";
   if (session.corner !== null && session.corner !== "whats-new") return "corner";
   if (useChatStore.getState().isOpen) return "chat";
   if (!isQuietMoment()) return "busy";
@@ -253,7 +254,7 @@ function Deck({
       onKeyDown={onKeyDown}
       className={cn(
         "absolute right-[var(--chat-launcher-inset)] z-50 w-[min(23.75rem,calc(100%-2*var(--chat-launcher-inset)))]",
-        "animate-in fade-in-0 slide-in-from-bottom-3 duration-300 motion-reduce:animate-none motion-reduce:!transition-none",
+        "animate-in fade-in-0 slide-in-from-bottom-3 duration-200 ease-ui-out motion-reduce:animate-none motion-reduce:!transition-none",
         className,
       )}
       style={{
@@ -268,7 +269,7 @@ function Deck({
         return (
           <div
             key={`${card.release.version}:${card.highlight.id}`}
-            className="absolute right-0 bottom-0 w-full origin-top overflow-hidden rounded-xl bg-surface-raised text-popover-foreground shadow-[var(--floating-shadow)] ring-1 ring-floating-border motion-reduce:!transition-none"
+            className="absolute right-0 bottom-0 w-full origin-top overflow-hidden rounded-xl bg-surface-raised text-popover-foreground shadow-floating ring-1 ring-floating-border motion-reduce:!transition-none"
             style={{
               ...deckStyle(offset, offset === 0 ? heights[i] || undefined : frontHeight),
               transition: MOVE,
@@ -292,7 +293,7 @@ function Deck({
                 aria-hidden="true"
                 onClick={offset === 1 ? () => go(i) : undefined}
                 className={cn(
-                  "absolute inset-0 bg-surface-raised transition-opacity duration-300 motion-reduce:transition-none",
+                  "absolute inset-0 bg-surface-raised transition-opacity duration-150 ease-ui-out motion-reduce:transition-none",
                   offset === 1 && "cursor-pointer",
                 )}
                 style={{ opacity: Math.min(offset, 2) * 0.28 }}
@@ -341,21 +342,21 @@ function UpdateCard({
           size="icon-xs"
           aria-label={t(($) => $.whats_new.panel.close)}
           onClick={onFinish}
-          className="absolute top-2.5 right-2.5 bg-surface-raised/90 text-muted-foreground shadow-sm hover:bg-surface-raised"
+          className="absolute top-2.5 right-2.5 bg-surface-raised/90 text-muted-foreground shadow-surface hover:bg-surface-raised"
         >
           <X />
         </Button>
       </div>
       <div className="px-5 pt-4 pb-4">
         <div className="flex items-center gap-2 text-micro">
-          <span className="inline-flex h-[18px] items-center rounded-xs bg-brand/10 px-1.5 font-medium text-brand">
+          <span className="inline-flex h-4.5 items-center rounded-xs bg-brand/10 px-1.5 font-medium text-brand">
             {t(($) => $.whats_new.deck.tag)}
           </span>
           <span className="text-muted-foreground tabular-nums">
             {versionLabel(release.version)} · {formatReleaseDate(release.date, i18n.language)}
           </span>
         </div>
-        <h2 id={titleId} className="mt-2 text-body-lg font-semibold [overflow-wrap:anywhere]">
+        <h2 id={titleId} className="mt-2 text-body-lg font-medium [overflow-wrap:anywhere]">
           {copy.title}
         </h2>
         <p className="mt-1 text-label text-muted-foreground">{copy.body}</p>

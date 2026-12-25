@@ -1,11 +1,13 @@
 import type {
   AgentTask,
+  DashboardAgentRunTime,
   DashboardUsageByAgent,
   DashboardUsageDaily,
   IssueUsageSummary,
   TaskUsage,
 } from "@multica/core/types";
 import type { Project } from "@multica/core/types";
+import { estimateCost, isModelPriced } from "@multica/views/runtimes/utils";
 
 /**
  * Token statistics for the overview usage board.
@@ -77,25 +79,117 @@ export function dailyTrend(rows: readonly DashboardUsageDaily[]): DailyPoint[] {
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
-export interface AgentUsageRow extends TokenBreakdown {
-  agentId: string;
+export type CostCoverage = "reported" | "estimated" | "partial" | "unknown";
+
+export interface UsageFacts extends TokenBreakdown {
+  models: string[];
+  providers: string[];
   bucketTaskCount: number;
+  /** Provider-reported cost plus a rate-table estimate for unpriced tokens. */
+  costUsd: number;
+  costCoverage: CostCoverage;
+}
+
+export function emptyFacts(): UsageFacts {
+  return { ...emptyBreakdown(), models: [], providers: [], bucketTaskCount: 0, costUsd: 0, costCoverage: "unknown" };
+}
+
+type PricedUsageRow = {
+  provider?: string;
+  model?: string;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  cost_usd_ticks?: number;
+  uncosted_input_tokens?: number;
+  uncosted_output_tokens?: number;
+  uncosted_cache_read_tokens?: number;
+  uncosted_cache_write_tokens?: number;
+  task_count?: number;
+};
+
+/** Folds per-(provider, model) rows into one set of totals, models, and cost. */
+export function summarizeUsageRows(rows: readonly PricedUsageRow[]): UsageFacts {
+  const facts = emptyFacts();
+  const models = new Set<string>();
+  const providers = new Set<string>();
+  let reported = false;
+  let estimated = false;
+  let missing = false;
+  for (const row of rows) {
+    addTokens(facts, row.input_tokens, row.output_tokens, row.cache_read_tokens, row.cache_write_tokens);
+    facts.bucketTaskCount += row.task_count ?? 0;
+    const tokens = row.input_tokens + row.output_tokens + row.cache_read_tokens + row.cache_write_tokens;
+    // Individual runs carry an optional price, including an explicit zero.
+    // Rollups split out the unpriced tokens and may contain both kinds.
+    const unpriced = row.uncosted_input_tokens === undefined
+      ? (row.cost_usd_ticks === undefined ? tokens : 0)
+      : row.uncosted_input_tokens + (row.uncosted_output_tokens ?? 0) +
+        (row.uncosted_cache_read_tokens ?? 0) + (row.uncosted_cache_write_tokens ?? 0);
+    if ((row.cost_usd_ticks ?? 0) > 0 || (row.cost_usd_ticks !== undefined && tokens > unpriced)) {
+      reported = true;
+    }
+    const model = row.model ?? "";
+    if (unpriced > 0) {
+      if (isModelPriced(model, row.provider)) estimated = true;
+      else missing = true;
+    }
+    // For a zero-priced individual run estimateCost's legacy fallback would
+    // otherwise re-price the full token count at today's catalog rates.
+    if (unpriced > 0 || row.cost_usd_ticks) facts.costUsd += estimateCost({ ...row, model });
+    if (row.model) models.add(row.model);
+    if (row.provider) providers.add(row.provider);
+  }
+  if (reported || estimated) {
+    facts.costCoverage = missing ? "partial" : estimated ? "estimated" : "reported";
+  }
+  facts.models = [...models].sort();
+  facts.providers = [...providers].sort();
+  return facts;
+}
+
+/**
+ * Agent id the server uses for the bucket of agents it will not name to this
+ * viewer (private agents, hidden system carriers). Mirrors
+ * `restrictedAgentsRowID` in server/internal/handler/dashboard.go; the two
+ * strings must stay in sync.
+ */
+export const RESTRICTED_AGENTS_ROW_ID = "__restricted_agents__";
+
+export interface AgentLabels {
+  /** The server's bucket of agents it will not name. */
+  other: string;
+  /** An id that matches no listed agent: deleted, or not visible to the viewer. */
+  unavailable: string;
+}
+
+/** Display name for an agent id; never the raw id. */
+export function agentLabel(
+  id: string,
+  names: ReadonlyMap<string, string>,
+  labels: AgentLabels,
+): string {
+  const name = names.get(id);
+  if (name) return name;
+  return id === RESTRICTED_AGENTS_ROW_ID ? labels.other : labels.unavailable;
+}
+
+export interface AgentUsageRow extends UsageFacts {
+  agentId: string;
 }
 
 /** Folds per-(agent, provider, model) rows into one row per agent. */
 export function foldUsageByAgent(rows: readonly DashboardUsageByAgent[]): AgentUsageRow[] {
-  const byAgent = new Map<string, AgentUsageRow>();
+  const byAgent = new Map<string, DashboardUsageByAgent[]>();
   for (const row of rows) {
-    const entry = byAgent.get(row.agent_id) ?? {
-      agentId: row.agent_id,
-      ...emptyBreakdown(),
-      bucketTaskCount: 0,
-    };
-    addTokens(entry, row.input_tokens, row.output_tokens, row.cache_read_tokens, row.cache_write_tokens);
-    entry.bucketTaskCount += row.task_count;
-    byAgent.set(row.agent_id, entry);
+    const list = byAgent.get(row.agent_id) ?? [];
+    list.push(row);
+    byAgent.set(row.agent_id, list);
   }
-  return [...byAgent.values()].sort((a, b) => b.tokens - a.tokens);
+  return [...byAgent.entries()]
+    .map(([agentId, agentRows]) => ({ agentId, ...summarizeUsageRows(agentRows) }))
+    .sort((a, b) => b.tokens - a.tokens);
 }
 
 /** Totals from GET /api/issues/:id/usage — the un-rolled-up task_usage table. */
@@ -209,38 +303,182 @@ export function withRoleModels(
   }));
 }
 
-export function formatTokenCount(value: number): string {
-  if (!Number.isFinite(value)) return "—";
-  const abs = Math.abs(value);
-  if (abs < 1_000) return String(value);
-  if (abs < 1_000_000) return `${trimDecimal(value / 1_000)}k`;
-  if (abs < 1_000_000_000) return `${trimDecimal(value / 1_000_000)}M`;
-  return `${trimDecimal(value / 1_000_000_000)}B`;
+export { formatTokenCount } from "@multica/views/common/format-token-count";
+
+/** One project's slice of GET /api/dashboard/usage/by-project. */
+export interface ProjectUsageInput {
+  project_id: string;
+  models: readonly PricedUsageRow[];
+  total_seconds: number;
+  task_count: number;
+  failed_count: number;
+  cancelled_count: number;
 }
 
-function trimDecimal(value: number): string {
-  return value.toFixed(1).replace(/\.0$/, "");
-}
+/** Key of the row holding usage outside any listed project. */
+export const OTHER_PROJECTS_KEY = "";
 
-/** Projects that actually have usage rows, sorted by total tokens desc. */
-export interface ProjectUsageRow extends TokenBreakdown {
-  project: Project | null;
-  projectId: string;
-  bucketTaskCount: number;
-}
-
-export function buildProjectUsage(
-  projects: readonly Project[],
-  usageByProject: ReadonlyMap<string, TokenBreakdown>,
-): ProjectUsageRow[] {
-  const rows = projects.map((project) => {
-    const totals = usageByProject.get(project.id) ?? emptyBreakdown();
+/**
+ * Detail-table rows for the by-project breakdown: one row per listed project
+ * (empty ones included) plus one row for everything else — usage outside any
+ * project, in projects the viewer may not see, or in projects the list does
+ * not return. The rows cover the whole workspace, so their shares are shares
+ * of the workspace total.
+ */
+export function buildProjectDetailRows(
+  projects: readonly Pick<Project, "id" | "title">[],
+  rows: readonly ProjectUsageInput[],
+  otherLabel: string,
+): UsageTableRow[] {
+  const listed = new Set(projects.map((project) => project.id));
+  const byId = new Map<string, ProjectUsageInput[]>();
+  for (const row of rows) {
+    const key = listed.has(row.project_id) ? row.project_id : OTHER_PROJECTS_KEY;
+    byId.set(key, [...(byId.get(key) ?? []), row]);
+  }
+  const build = (key: string, label: string): UsageTableRow => {
+    const parts = byId.get(key) ?? [];
+    const facts = summarizeUsageRows(parts.flatMap((part) => part.models));
+    const runs = parts.reduce((sum, part) => sum + part.task_count, 0);
+    const seconds = parts.reduce((sum, part) => sum + part.total_seconds, 0);
     return {
-      project,
-      projectId: project.id,
-      ...totals,
-      bucketTaskCount: 0,
+      key,
+      label,
+      models: facts.models,
+      providers: facts.providers,
+      runs,
+      failed: parts.reduce((sum, part) => sum + part.failed_count, 0),
+      cancelled: parts.reduce((sum, part) => sum + part.cancelled_count, 0),
+      input: facts.input,
+      output: facts.output,
+      cacheRead: facts.cacheRead,
+      cacheWrite: facts.cacheWrite,
+      tokens: facts.tokens,
+      avgSeconds: runs > 0 ? seconds / runs : null,
+      costUsd: facts.costUsd,
+      costCoverage: facts.costCoverage,
+    };
+  };
+  const out = projects.map((project) => build(project.id, project.title));
+  const other = build(OTHER_PROJECTS_KEY, otherLabel);
+  if (other.tokens > 0 || (other.runs ?? 0) > 0 || other.costUsd > 0) out.push(other);
+  return out.sort((a, b) => b.tokens - a.tokens);
+}
+
+export interface UsageTableRow {
+  key: string;
+  label: string;
+  models: string[];
+  providers: string[];
+  /** Distinct finished runs from the run-time rollup; null when it has none. */
+  runs: number | null;
+  failed: number;
+  cancelled: number;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  tokens: number;
+  avgSeconds: number | null;
+  costUsd: number;
+  costCoverage: CostCoverage;
+}
+
+/**
+ * One detail-table row per agent that consumed tokens or finished a run in
+ * the window. Run counts come only from the run-time rollup: the hourly
+ * usage buckets count a long run once per hour and model, so they are never
+ * shown as runs. Agents whose runs all ended before reporting usage still get
+ * a row, so their failed and cancelled runs stay visible.
+ */
+export function buildAgentDetailRows(
+  usage: readonly AgentUsageRow[],
+  runtime: readonly DashboardAgentRunTime[],
+  label: (agentId: string) => string,
+): UsageTableRow[] {
+  const times = new Map(runtime.map((row) => [row.agent_id, row]));
+  const ids = [...usage.map((row) => row.agentId)];
+  const facts = new Map(usage.map((row) => [row.agentId, row as UsageFacts]));
+  for (const row of runtime) if (!facts.has(row.agent_id)) ids.push(row.agent_id);
+  return ids.map((agentId) => {
+    const row = facts.get(agentId) ?? emptyFacts();
+    const time = times.get(agentId);
+    return {
+      key: agentId,
+      label: label(agentId),
+      models: row.models,
+      providers: row.providers,
+      runs: time ? time.task_count : null,
+      failed: time?.failed_count ?? 0,
+      cancelled: time?.cancelled_count ?? 0,
+      input: row.input,
+      output: row.output,
+      cacheRead: row.cacheRead,
+      cacheWrite: row.cacheWrite,
+      tokens: row.tokens,
+      avgSeconds: time && time.task_count > 0 ? time.total_seconds / time.task_count : null,
+      costUsd: row.costUsd,
+      costCoverage: row.costCoverage,
     };
   });
-  return rows.sort((a, b) => b.tokens - a.tokens);
+}
+
+/** Distinct finished runs per agent from the run-time rollup. */
+export function runCountsByAgent(runtime: readonly DashboardAgentRunTime[]): Map<string, number> {
+  return new Map(runtime.map((row) => [row.agent_id, row.task_count]));
+}
+
+export type UsageTableSortKey =
+  | "label"
+  | "runs"
+  | "failed"
+  | "cancelled"
+  | "input"
+  | "output"
+  | "cacheRead"
+  | "cacheWrite"
+  | "avgSeconds"
+  | "costUsd"
+  | "tokens";
+
+export type UsagePresence = "all" | "with" | "without";
+
+export function usageTableModels(rows: readonly UsageTableRow[]): string[] {
+  return [...new Set(rows.flatMap((row) => row.models))].sort((a, b) => a.localeCompare(b));
+}
+
+export function filterUsageTable(
+  rows: readonly UsageTableRow[],
+  query: { search: string; model: string; usage: UsagePresence },
+): UsageTableRow[] {
+  const needle = query.search.trim().toLowerCase();
+  return rows.filter((row) => {
+    if (query.model && !row.models.includes(query.model)) return false;
+    // "With usage" means token consumption. Runs that reported no tokens
+    // (for example ones that failed before reporting) land in "without".
+    const active = row.tokens > 0 || row.costUsd > 0;
+    if (query.usage === "with" && !active) return false;
+    if (query.usage === "without" && active) return false;
+    if (!needle) return true;
+    const haystack = [row.label, ...row.models, ...row.providers].join("\n").toLowerCase();
+    return haystack.includes(needle);
+  });
+}
+
+export function sortUsageTable(
+  rows: readonly UsageTableRow[],
+  key: UsageTableSortKey,
+  direction: "asc" | "desc",
+): UsageTableRow[] {
+  const sign = direction === "asc" ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    if (key === "label") return a.label.localeCompare(b.label) * sign;
+    if (key === "costUsd" && a.costCoverage !== b.costCoverage) {
+      if (a.costCoverage === "unknown") return 1;
+      if (b.costCoverage === "unknown") return -1;
+    }
+    const left = a[key] ?? -1;
+    const right = b[key] ?? -1;
+    return (left - right) * sign;
+  });
 }

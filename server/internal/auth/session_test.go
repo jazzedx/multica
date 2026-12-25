@@ -204,6 +204,7 @@ func TestRenewSessionToken_CarriesIdentityForward(t *testing.T) {
 	resetAuthTokenTTLForTest(t)
 
 	old := sessionClaims(t, time.Now().Add(24*time.Hour), "session-abc")
+	old[VerifiedLoginClaim] = true
 	token, expiresAt, err := RenewSessionToken(old)
 	if err != nil {
 		t.Fatalf("RenewSessionToken: %v", err)
@@ -213,7 +214,7 @@ func TestRenewSessionToken_CarriesIdentityForward(t *testing.T) {
 	if err != nil {
 		t.Fatalf("renewed token does not parse: %v", err)
 	}
-	for _, claim := range []string{"sub", "email", "name", "sid"} {
+	for _, claim := range []string{"sub", "email", "name", "sid", VerifiedLoginClaim} {
 		if next[claim] != old[claim] {
 			t.Errorf("claim %q = %v, want %v", claim, next[claim], old[claim])
 		}

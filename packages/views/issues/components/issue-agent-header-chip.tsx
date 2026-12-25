@@ -176,7 +176,7 @@ function ActiveChip({
     ? t(
         ($) =>
           anyRunning ? $.agent_live.is_working : $.agent_live.is_queued,
-        { name: getActorName(singleActor.type, singleActor.id) },
+        { name: (singleActor.type === "agent" && singleActor.tasks[0]?.agent_name) || getActorName(singleActor.type, singleActor.id) },
       )
     : null;
   // A member re-handed the issue by its squad shows which round it is on.
@@ -226,9 +226,11 @@ function ActiveChip({
             type="button"
             aria-label={label}
             className={cn(
-              "flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-md px-2 text-muted-foreground outline-none transition-colors hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring md:h-7 md:min-w-0 md:justify-start md:px-1.5",
-              round !== null ? "max-w-[14rem]" : "max-w-[11rem]",
-              anyRunning && "relative bg-brand/5",
+              "flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-md px-2 text-muted-foreground outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring md:h-7 md:min-w-0 md:justify-start md:px-1.5",
+              round !== null ? "max-w-56" : "max-w-44",
+              anyRunning
+                ? "relative bg-brand/4 hover:bg-brand/8 aria-expanded:bg-brand/8 dark:bg-brand/8 dark:hover:bg-brand/14 dark:aria-expanded:bg-brand/14"
+                : "hover:bg-accent/60 aria-expanded:bg-accent/60",
             )}
           />
         }
@@ -243,12 +245,12 @@ function ActiveChip({
         <span
           className={cn(
             "hidden min-w-0 truncate text-caption md:inline",
-            anyRunning ? "text-info" : "text-muted-foreground",
+            anyRunning ? "text-brand" : "text-muted-foreground",
           )}
         >
           {label}
         </span>
-        {anyRunning && <BorderBeam />}
+        {anyRunning && <BorderBeam variant="brand" />}
       </PopoverTrigger>
       <PopoverContent align="end" keepMounted className="w-80">
         <div className="text-caption font-medium text-muted-foreground">
@@ -280,7 +282,7 @@ function ActiveChip({
                       isSquad
                       size="sm"
                     />
-                    <span className="min-w-0 flex-1 truncate text-caption font-semibold text-foreground">
+                    <span className="min-w-0 flex-1 truncate text-caption font-medium text-foreground">
                       {getActorName("squad", group.id)}
                     </span>
                     <span className="shrink-0 text-micro tabular-nums text-muted-foreground">

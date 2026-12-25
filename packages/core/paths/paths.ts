@@ -61,8 +61,20 @@ function workspaceScoped(slug: string) {
   const ws = `/${encode(slug)}`;
   return {
     root: () => `${ws}/issues`,
-    overview: () => `${ws}/overview`,
+    repositories: () => `${ws}/repositories`,
+    repositoryDetail: (repositoryId: string) => `${ws}/repositories/${encode(repositoryId)}`,
+    repositoryActivity: (repositoryId: string, activityId: string) =>
+      `${ws}/repositories/${encode(repositoryId)}/activity/${encode(activityId)}`,
+    servers: () => `${ws}/servers`,
+    serverDetail: (connectionId: string) => `${ws}/servers/${encode(connectionId)}`,
+    feedback: () => `${ws}/feedback`,
+    // Company-wide usage (VTX-310): every workspace's member activity, shown
+    // only inside the admin workspace.
+    companyUsage: () => `${ws}/company-usage`,
     usage: () => `${ws}/usage`,
+    // The workspace's collaboration boards; `?view=` picks one.
+    boards: () => `${ws}/boards`,
+    overview: () => `${ws}/overview`,
     issues: () => `${ws}/issues`,
     issueDetail: (ref: IssueRouteRef) => `${ws}/issues/${encode(ref)}`,
     // Opens the newest upload of the deliverable named `filename` on this
@@ -97,6 +109,10 @@ function workspaceScoped(slug: string) {
     squadDetail: (id: string) => `${ws}/squads/${encode(id)}`,
     inbox: () => `${ws}/inbox`,
     chat: () => `${ws}/chat`,
+    // Admin chat history (VTX-94): every member's conversations, with
+    // user / time-range / keyword filters. A real route rather than a query
+    // param on /chat so a filtered view can be linked and kept in a tab.
+    chatHistory: () => `${ws}/chat/history`,
     chatWithAgent: (agentId: string) =>
       `${ws}/chat?agent=${encode(agentId)}`,
     chatSession: (sessionId: string) =>
@@ -136,6 +152,10 @@ function workspaceScoped(slug: string) {
     apps: () => `${ws}/apps`,
     appDetail: (toolkitSlug: string) => `${ws}/apps/${encode(toolkitSlug)}`,
     settings: () => `${ws}/settings`,
+    // Platform administrators (VTX-345): the instance-wide role's list and
+    // appointment page. Lives under the workspace shell; the content is the
+    // same in every workspace.
+    platformAdmins: () => `${ws}/platform/admins`,
     attachmentPreview: (id: string) => `${ws}/attachments/${encode(id)}/preview`,
   };
 }

@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/integrations/vcs"
 	"github.com/multica-ai/multica/server/internal/middleware"
@@ -27,14 +28,22 @@ import (
 // Secrets are never included; the webhook secret is returned exactly once at
 // create time via VCSConnectResponse.
 type VCSConnectionResponse struct {
-	ID           string `json:"id"`
-	WorkspaceID  string `json:"workspace_id"`
-	Provider     string `json:"provider"`
-	InstanceURL  string `json:"instance_url"`
-	AccountLogin string `json:"account_login"`
-	WebhookURL   string `json:"webhook_url"`
-	WebhookPath  string `json:"webhook_path"`
-	CreatedAt    string `json:"created_at"`
+	RelayID        pgtype.UUID `json:"relay_id"`
+	ConnectionMode string      `json:"connection_mode"`
+	AuthMode       string      `json:"auth_mode"`
+	ID           string      `json:"id"`
+	WorkspaceID  string      `json:"workspace_id"`
+	Provider     string      `json:"provider"`
+	InstanceURL  string      `json:"instance_url"`
+	AccountLogin string      `json:"account_login"`
+	// BoardTokenSet reports whether a board service token is stored, and
+	// BoardAccountLogin is the account it authenticates as. The token itself is
+	// never returned: the board reads use it, the client only shows its state.
+	BoardTokenSet     bool   `json:"board_token_set"`
+	BoardAccountLogin string `json:"board_account_login"`
+	WebhookURL        string `json:"webhook_url"`
+	WebhookPath       string `json:"webhook_path"`
+	CreatedAt         string `json:"created_at"`
 }
 
 // VCSConnectResponse embeds the stored connection plus the one-time plaintext
@@ -69,14 +78,19 @@ func (h *Handler) vcsWebhookURL(connID string) string {
 func (h *Handler) vcsConnectionToResponse(c db.VcsConnection) VCSConnectionResponse {
 	id := uuidToString(c.ID)
 	return VCSConnectionResponse{
-		ID:           id,
-		WorkspaceID:  uuidToString(c.WorkspaceID),
-		Provider:     c.Provider,
+		ID:          id,
+		WorkspaceID: uuidToString(c.WorkspaceID),
+		Provider:    c.Provider,
+		RelayID:     c.RelayID, ConnectionMode: connectionModeOrDefault(c.ConnectionMode), AuthMode: c.AuthMode,
 		InstanceURL:  c.InstanceUrl,
 		AccountLogin: c.AccountLogin,
-		WebhookURL:   h.vcsWebhookURL(id),
-		WebhookPath:  h.vcsWebhookPath(id),
-		CreatedAt:    timestampToString(c.CreatedAt),
+		// The board token is write-only: the client learns whether it exists
+		// and which account it belongs to, never the secret.
+		BoardTokenSet:     c.BoardTokenEncrypted != "",
+		BoardAccountLogin: c.BoardAccountLogin,
+		WebhookURL:        h.vcsWebhookURL(id),
+		WebhookPath:       h.vcsWebhookPath(id),
+		CreatedAt:         timestampToString(c.CreatedAt),
 	}
 }
 
@@ -101,6 +115,30 @@ func (h *Handler) openVCSSecret(enc string) (string, error) {
 		return "", err
 	}
 	return string(plaintext), nil
+}
+
+// vcsTeamCredential returns the login and token of the workspace team
+// account stored on conn. The team account is the admin-configured credential
+// shared by every member: it backs the board service reads and the fixed-token
+// access identity mode. Newer connections store it as the board service token;
+// a connection whose token only lives in the fixed access-token column keeps
+// working through the fallback.
+func (h *Handler) vcsTeamCredential(conn db.VcsConnection) (login, token string, ok bool) {
+	if conn.BoardTokenEncrypted != "" {
+		if token, err := h.openVCSSecret(conn.BoardTokenEncrypted); err == nil && strings.TrimSpace(token) != "" {
+			login = strings.TrimSpace(conn.BoardAccountLogin)
+			if login == "" {
+				login = conn.AccountLogin
+			}
+			return login, strings.TrimSpace(token), true
+		}
+	}
+	if conn.AccessTokenEncrypted != "" {
+		if token, err := h.openVCSSecret(conn.AccessTokenEncrypted); err == nil && strings.TrimSpace(token) != "" {
+			return conn.AccountLogin, strings.TrimSpace(token), true
+		}
+	}
+	return "", "", false
 }
 
 // ── Handlers ────────────────────────────────────────────────────────────────
@@ -148,9 +186,12 @@ func (h *Handler) ListVCSConnections(w http.ResponseWriter, r *http.Request) {
 }
 
 type connectVCSRequest struct {
-	Provider    string `json:"provider"`
-	InstanceURL string `json:"instance_url"`
-	AccessToken string `json:"access_token"`
+	RelayID        json.RawMessage `json:"relay_id"`
+	ConnectionMode string          `json:"connection_mode"`
+	AuthMode       string          `json:"auth_mode"`
+	Provider    string          `json:"provider"`
+	InstanceURL string          `json:"instance_url"`
+	AccessToken string          `json:"access_token"`
 }
 
 // ConnectVCS (POST /workspaces/{id}/vcs/connections) validates the supplied
@@ -177,6 +218,47 @@ func (h *Handler) ConnectVCS(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	relayID, ok := resourceRelayID(w, req.RelayID, pgtype.UUID{})
+	if !ok {
+		return
+	}
+	mode := strings.TrimSpace(req.ConnectionMode)
+	if mode == "" {
+		if relayID.Valid {
+			mode = connectionModeRelay
+		} else {
+			mode = connectionModeDirect
+		}
+	}
+	if !validConnectionMode(mode) {
+		writeError(w, http.StatusBadRequest, "invalid connection_mode")
+		return
+	}
+	if usesRelay(mode) {
+		if !relayID.Valid {
+			primary, err := h.relayPoolBinding(r.Context(), wsUUID)
+			if err != nil {
+				writeError(w, http.StatusServiceUnavailable, "relay configuration unavailable")
+				return
+			}
+			if !primary.Valid {
+				writeError(w, http.StatusBadRequest, "relay is unavailable in this workspace")
+				return
+			}
+			relayID = primary
+		}
+		h.createRelayVCS(w, r, wsUUID, req, relayID, mode)
+		return
+	}
+	switch req.AuthMode {
+	case "", "fixed":
+	case "personal":
+		h.createDirectPersonalVCS(w, r, wsUUID, req)
+		return
+	default:
+		writeError(w, http.StatusBadRequest, "invalid auth_mode")
+		return
+	}
 	provider, ok := vcs.For(req.Provider)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "unsupported provider")
@@ -193,11 +275,31 @@ func (h *Handler) ConnectVCS(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "instance_url must be an absolute http(s) URL")
 		return
 	}
+	if err := vcs.ValidateInstanceURL(r.Context(), instanceURL, nil); err != nil {
+		if errors.Is(err, vcs.ErrForbiddenInstance) {
+			writeError(w, http.StatusBadRequest, "instance_url is not a permitted provider address")
+			return
+		}
+		// The host did not resolve. Report it the way the token check reports
+		// an instance it cannot reach, instead of as a rejected address.
+		slog.Warn("vcs: connect instance host lookup failed",
+			"workspace_id", workspaceID,
+			"provider", provider.Kind(),
+			"host", parsed.Host,
+			"err", err)
+		writeError(w, http.StatusBadGateway, vcsValidationFailureMessage(err))
+		return
+	}
 
 	account, err := provider.ValidateToken(r.Context(), instanceURL, token)
 	if err != nil {
 		if errors.Is(err, vcs.ErrUnauthorized) {
 			writeError(w, http.StatusBadRequest, "the provider rejected the access token")
+			return
+		}
+		// The instance redirected to, or re-resolved to, a refused address.
+		if errors.Is(err, vcs.ErrForbiddenInstance) {
+			writeError(w, http.StatusBadRequest, "instance_url is not a permitted provider address")
 			return
 		}
 		slog.Warn("vcs: connect validation failed",
@@ -250,6 +352,58 @@ func (h *Handler) ConnectVCS(w http.ResponseWriter, r *http.Request) {
 		VCSConnectionResponse: resp,
 		WebhookSecret:         webhookSecret,
 	})
+}
+
+// createDirectPersonalVCS connects an instance the server reaches itself that
+// acts as each requesting member, so it stores no token: there is nothing to
+// validate until a member binds their own under identity settings.
+func (h *Handler) createDirectPersonalVCS(w http.ResponseWriter, r *http.Request, workspace pgtype.UUID, req connectVCSRequest) {
+	provider, ok := vcs.For(req.Provider)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "unsupported provider")
+		return
+	}
+	if strings.TrimSpace(req.AccessToken) != "" {
+		writeError(w, http.StatusBadRequest, "personal mode uses the initiating member's credential")
+		return
+	}
+	instanceURL := vcs.NormalizeInstanceURL(req.InstanceURL)
+	if !relayVCSInstanceURL(string(provider.Kind()), instanceURL, false) {
+		writeError(w, http.StatusBadRequest, "instance_url must be an absolute http(s) URL")
+		return
+	}
+	webhookSecret, err := newVCSWebhookSecret()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to mint webhook secret")
+		return
+	}
+	secretEnc, err := h.sealVCSSecret(webhookSecret)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to encrypt webhook secret")
+		return
+	}
+	var connectedBy pgtype.UUID
+	if member, ok := middleware.MemberFromContext(r.Context()); ok {
+		connectedBy = member.UserID
+	}
+	conn, err := h.Queries.UpsertPersonalVCSConnection(r.Context(), db.UpsertPersonalVCSConnectionParams{
+		WorkspaceID:            workspace,
+		Provider:               string(provider.Kind()),
+		InstanceUrl:            instanceURL,
+		WebhookSecretEncrypted: secretEnc,
+		ConnectedByID:          connectedBy,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusConflict, "this instance is connected through a relay; change its access settings instead")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to save connection")
+		return
+	}
+	resp := h.vcsConnectionToResponse(conn)
+	h.publish(protocol.EventVCSConnectionCreated, workspace.String(), "system", "", map[string]any{"id": resp.ID})
+	writeJSON(w, http.StatusOK, VCSConnectResponse{VCSConnectionResponse: resp, WebhookSecret: webhookSecret})
 }
 
 // vcsValidationFailureMessage explains a ValidateToken failure other than a

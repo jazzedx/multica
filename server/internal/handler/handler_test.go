@@ -3,6 +3,7 @@ package handler
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/multica-ai/multica/server/internal/analytics"
@@ -67,6 +69,13 @@ const (
 )
 
 func TestMain(m *testing.M) {
+	// JWTSecret caches its first value for the life of the handler test process.
+	if os.Getenv("JWT_SECRET") == "" {
+		if err := os.Setenv("JWT_SECRET", rand.Text()); err != nil {
+			fmt.Fprintln(os.Stderr, "Failed to initialize the handler test signing key")
+			os.Exit(1)
+		}
+	}
 	ctx := context.Background()
 	dbURL := os.Getenv("DATABASE_URL")
 	dbConfigured := dbURL != ""
@@ -74,7 +83,7 @@ func TestMain(m *testing.M) {
 		dbURL = "postgres://multica:multica@localhost:5432/multica?sslmode=disable"
 	}
 
-	pool, err := pgxpool.New(ctx, dbURL)
+	admin, err := pgxpool.New(ctx, dbURL)
 	if err != nil {
 		if dbConfigured {
 			fmt.Fprintln(os.Stderr, "Failed to configure handler test database from DATABASE_URL")
@@ -83,8 +92,8 @@ func TestMain(m *testing.M) {
 		fmt.Printf("Skipping tests: could not connect to database: %v\n", err)
 		os.Exit(0)
 	}
-	if err := pool.Ping(ctx); err != nil {
-		pool.Close()
+	if err := admin.Ping(ctx); err != nil {
+		admin.Close()
 		if dbConfigured {
 			fmt.Fprintln(os.Stderr, "Failed to connect to handler test database configured by DATABASE_URL")
 			os.Exit(1)
@@ -93,6 +102,34 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 
+	// Even a misdirected DATABASE_URL must never receive handler fixtures.
+	// Drop the entire isolated database so cross-workspace records and their
+	// history cannot survive a partial fixture cleanup.
+	pool, drop, err := testutil.OpenIsolatedDB(admin)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Handler database isolation failed:", err)
+		admin.Close()
+		os.Exit(1)
+	}
+	code := runHandlerTests(m, pool)
+	if err := drop(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		code = 1
+	}
+	admin.Close()
+	os.Exit(code)
+}
+
+// isolatedDatabaseURL is the connection string of the temporary database the
+// handler fixtures live in. A test that opens its own pool or starts a helper
+// process uses it instead of DATABASE_URL, which names the parent database.
+func isolatedDatabaseURL() string {
+	return testPool.Config().ConnString()
+}
+
+func runHandlerTests(m *testing.M, pool *pgxpool.Pool) int {
+	ctx := context.Background()
+	var err error
 	queries := db.New(pool)
 	hub := realtime.NewHub()
 	go hub.Run()
@@ -120,27 +157,14 @@ func TestMain(m *testing.M) {
 	testUserID, testWorkspaceID, err = setupHandlerTestFixture(ctx, pool)
 	if err != nil {
 		fmt.Printf("Failed to set up handler test fixture: %v\n", err)
-		pool.Close()
-		os.Exit(1)
+		return 1
 	}
 	dbfx = testutil.New(pool, testWorkspaceID, testUserID)
 
-	code := m.Run()
-	if err := cleanupHandlerTestFixture(context.Background(), pool); err != nil {
-		fmt.Printf("Failed to clean up handler test fixture: %v\n", err)
-		if code == 0 {
-			code = 1
-		}
-	}
-	pool.Close()
-	os.Exit(code)
+	return m.Run()
 }
 
 func setupHandlerTestFixture(ctx context.Context, pool *pgxpool.Pool) (string, string, error) {
-	if err := cleanupHandlerTestFixture(ctx, pool); err != nil {
-		return "", "", err
-	}
-
 	var userID string
 	if err := pool.QueryRow(ctx, `
 		INSERT INTO "user" (name, email)
@@ -202,25 +226,6 @@ func setupHandlerTestFixture(ctx context.Context, pool *pgxpool.Pool) (string, s
 	return userID, workspaceID, nil
 }
 
-func cleanupHandlerTestFixture(ctx context.Context, pool *pgxpool.Pool) error {
-	var hasClientUsageTable bool
-	if err := pool.QueryRow(ctx, `SELECT to_regclass('client_usage_daily') IS NOT NULL`).Scan(&hasClientUsageTable); err != nil {
-		return err
-	}
-	if hasClientUsageTable {
-		if _, err := pool.Exec(ctx, `DELETE FROM client_usage_daily WHERE user_id IN (SELECT id FROM "user" WHERE email = $1)`, handlerTestEmail); err != nil {
-			return err
-		}
-	}
-	if _, err := pool.Exec(ctx, `DELETE FROM workspace WHERE slug = $1`, handlerTestWorkspaceSlug); err != nil {
-		return err
-	}
-	if _, err := pool.Exec(ctx, `DELETE FROM "user" WHERE email = $1`, handlerTestEmail); err != nil {
-		return err
-	}
-	return nil
-}
-
 func newRequest(method, path string, body any) *http.Request {
 	var buf bytes.Buffer
 	if body != nil {
@@ -248,6 +253,13 @@ func setWorkspaceIssuePrefixForTest(t *testing.T, prefix string) {
 	t.Cleanup(func() {
 		testPool.Exec(context.Background(), `UPDATE workspace SET issue_prefix = $1 WHERE id = $2`, previous, testWorkspaceID)
 	})
+}
+
+// Refresh the fixture just before claiming. The suite-wide runtime's initial
+// heartbeat can expire before tests reach the claim path.
+func refreshClaimFixtureHeartbeat(t *testing.T, runtimeID string) {
+	t.Helper()
+	dbfx.Exec(t, `UPDATE agent_runtime SET last_seen_at = now() WHERE id = $1`, runtimeID)
 }
 
 func handlerTestRuntimeID(t *testing.T) string {
@@ -1942,6 +1954,37 @@ func TestBatchIssueGCCheckRejectsInvalidRequests(t *testing.T) {
 	}
 }
 
+func TestBatchWorkspaceGCCheckRejectsInvalidRequests(t *testing.T) {
+	h := &Handler{}
+	workspaceID := "00000000-0000-0000-0000-000000000001"
+	validID := "00000000-0000-0000-0000-000000000002"
+	tooMany := make([]string, maxWorkspaceGCBatchSize+1)
+	for i := range tooMany {
+		tooMany[i] = validID
+	}
+
+	tests := []struct {
+		name        string
+		workspaceID string
+		body        any
+	}{
+		{name: "malformed workspace", workspaceID: "not-a-uuid", body: map[string]any{}},
+		{name: "malformed chat session", workspaceID: workspaceID, body: map[string]any{"chat_session_ids": []string{validID, "not-a-uuid"}}},
+		{name: "malformed autopilot run", workspaceID: workspaceID, body: map[string]any{"autopilot_run_ids": []string{"not-a-uuid"}}},
+		{name: "malformed task", workspaceID: workspaceID, body: map[string]any{"task_ids": []string{"not-a-uuid"}}},
+		{name: "too many tasks", workspaceID: workspaceID, body: map[string]any{"task_ids": tooMany}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := newDaemonTokenRequest("POST", "/api/daemon/workspaces/"+tt.workspaceID+"/gc-check", tt.body,
+				tt.workspaceID, "test-daemon")
+			req = withURLParam(req, "workspaceId", tt.workspaceID)
+			testutil.Call(t, h.BatchWorkspaceGCCheck, req).Want(http.StatusBadRequest)
+		})
+	}
+}
+
 func TestSetAgentSkillsRejectsMalformedSkillID(t *testing.T) {
 	agentID := createHandlerTestAgent(t, "Handler Malformed Skill Assignment", nil)
 
@@ -1950,6 +1993,59 @@ func TestSetAgentSkillsRejectsMalformedSkillID(t *testing.T) {
 	})
 	req = withURLParam(req, "id", agentID)
 	testutil.Call(t, testHandler.SetAgentSkills, req).Want(http.StatusBadRequest)
+}
+
+// A full replace must not re-enable a skill that stays in the set (MUL-11421).
+func TestSetAgentSkillsKeepsDisabledStateOfRetainedSkills(t *testing.T) {
+	agentID := createHandlerTestAgent(t, "Handler Set Skills Keeps Disabled", nil)
+	skillA := insertHandlerTestSkill(t, "set-keep-disabled-a", "a body")
+	skillB := insertHandlerTestSkill(t, "set-keep-disabled-b", "b body")
+	skillC := insertHandlerTestSkill(t, "set-keep-disabled-c", "c body")
+
+	dbfx.Exec(t,
+		`INSERT INTO agent_skill (agent_id, skill_id, enabled) VALUES ($1, $2, FALSE), ($1, $3, TRUE)`,
+		agentID, skillA, skillB,
+	)
+
+	req := newRequest("PUT", "/api/agents/"+agentID+"/skills", map[string]any{
+		"skill_ids": []string{skillA, skillC},
+	})
+	req = withURLParam(req, "id", agentID)
+	testutil.Call(t, testHandler.SetAgentSkills, req).Want(http.StatusOK)
+
+	rows, err := testHandler.Queries.ListAgentSkillSummaries(context.Background(), parseUUID(agentID))
+	if err != nil {
+		t.Fatalf("list agent skills: %v", err)
+	}
+	got := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		got[uuidToString(row.ID)] = row.Enabled
+	}
+	if len(got) != 2 {
+		t.Fatalf("expected exactly skills A and C bound, got %+v", got)
+	}
+	if enabled, ok := got[skillA]; !ok || enabled {
+		t.Fatalf("skill A: want bound and disabled, got bound=%v enabled=%v", ok, enabled)
+	}
+	if _, ok := got[skillB]; ok {
+		t.Fatalf("skill B: want removed, still bound")
+	}
+	if enabled, ok := got[skillC]; !ok || !enabled {
+		t.Fatalf("skill C: want bound and enabled, got bound=%v enabled=%v", ok, enabled)
+	}
+}
+
+func TestSetAgentSkillsWithEmptyListRemovesAll(t *testing.T) {
+	agentID := createHandlerTestAgent(t, "Handler Set Skills Empty", nil)
+	skillID := insertHandlerTestSkill(t, "set-empty", "body")
+	dbfx.Exec(t, `INSERT INTO agent_skill (agent_id, skill_id) VALUES ($1, $2)`, agentID, skillID)
+
+	req := newRequest("PUT", "/api/agents/"+agentID+"/skills", map[string]any{
+		"skill_ids": []string{},
+	})
+	req = withURLParam(req, "id", agentID)
+	testutil.Call(t, testHandler.SetAgentSkills, req).Want(http.StatusOK)
+	assertAgentSkillRowCount(t, agentID, 0)
 }
 
 func TestAddAgentSkillsPreservesExistingAssignments(t *testing.T) {
@@ -2418,11 +2514,14 @@ func TestVerifyCodeRejectsDevCodeUnlessExplicitlyConfigured(t *testing.T) {
 	t.Setenv(devVerificationCodeEnv, "")
 	t.Setenv("APP_ENV", "")
 
-	const email = "dev-code-disabled-test@multica.ai"
+	email := fmt.Sprintf("dev-code-disabled-test-%s@multica.ai", uuid.NewString())
 	ctx := context.Background()
 
 	t.Cleanup(func() {
 		testPool.Exec(ctx, `DELETE FROM verification_code WHERE email = $1`, email)
+		if err := testHandler.Queries.ResetVerificationCodeLockout(ctx, email); err != nil {
+			t.Errorf("cleanup verification code lockout: %v", err)
+		}
 	})
 
 	createVerificationCodeForTest(t, email, "123456")
@@ -2467,11 +2566,14 @@ func TestVerifyCodeRejectsConfiguredDevCodeInProduction(t *testing.T) {
 	t.Setenv(devVerificationCodeEnv, "888888")
 	t.Setenv("APP_ENV", "production")
 
-	const email = "dev-code-production-test@multica.ai"
+	email := fmt.Sprintf("dev-code-production-test-%s@multica.ai", uuid.NewString())
 	ctx := context.Background()
 
 	t.Cleanup(func() {
 		testPool.Exec(ctx, `DELETE FROM verification_code WHERE email = $1`, email)
+		if err := testHandler.Queries.ResetVerificationCodeLockout(ctx, email); err != nil {
+			t.Errorf("cleanup verification code lockout: %v", err)
+		}
 	})
 
 	createVerificationCodeForTest(t, email, "123456")
@@ -2490,11 +2592,14 @@ func TestVerifyCodeRejectsConfiguredDevCodeInProduction(t *testing.T) {
 func TestVerifyCodeWrongCode(t *testing.T) {
 	t.Setenv(devVerificationCodeEnv, "")
 
-	const email = "wrong-code-test@multica.ai"
+	email := fmt.Sprintf("wrong-code-test-%s@multica.ai", uuid.NewString())
 	ctx := context.Background()
 
 	t.Cleanup(func() {
 		testPool.Exec(ctx, `DELETE FROM verification_code WHERE email = $1`, email)
+		if err := testHandler.Queries.ResetVerificationCodeLockout(ctx, email); err != nil {
+			t.Errorf("cleanup verification code lockout: %v", err)
+		}
 	})
 
 	// Send code

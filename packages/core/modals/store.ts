@@ -7,6 +7,7 @@ type ModalType =
   | "quick-create-issue"
   | "create-project"
   | "create-squad"
+  | "squad-templates"
   | "feedback"
   | "issue-set-parent"
   | "issue-mark-duplicate"
@@ -18,6 +19,7 @@ type ModalType =
   | "issue-rename"
   | "issue-delete-confirm"
   | "issue-run-confirm"
+  | "inbox-snooze"
   | "issue-workflow-handoff"
   | "keyboard-shortcuts"
   | null;

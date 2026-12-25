@@ -55,9 +55,13 @@ Every agent has one owner and an Access setting. Access decides who can run the 
 | **Entire workspace** | Members with the `owner`, `admin`, or `member` role. |
 | **Specific people** | The agent owner and the selected members. |
 
-New agents default to **Only me**. The demo below starts at Only me, switches to the other two options in turn, and shows what each member then gets in the assignee picker and the @-mention menu.
+New agents default to **Only me**. On Multica Cloud, **Specific people** requires the Business plan; without it, existing lists keep working and can be shortened, but you can't choose **Specific people** or add people to a list. See [Plans and billing](/billing#business-features).
+
+The demo below starts at Only me, switches to the other two options in turn, and shows what each member then gets in the assignee picker and the @-mention menu.
 
 <AgentAccessDemo />
+
+Only the agent owner can open the **Editors** column in the agent list for that agent. It shows individual grants at a glance. Select a name or **No individual grants** to see the owner, workspace admins, and individually granted editors in separate groups. On a narrow screen, select the people icon beside the agent name. **Manage access** opens the agent’s access settings.
 
 <Callout type="info">
 Workspace `owner`s and `admin`s can see and manage every agent, but cannot bypass Access to run someone else's "Only me" agent.
@@ -69,6 +73,7 @@ Everything other than running it is split like this:
 |---|---|
 | See it in the agent list and pickers | The agent owner, workspace `owner`s and `admin`s, and members Access grants |
 | Edit its configuration | The agent owner and workspace `owner`s and `admin`s |
+| Edit the name, description, instructions and assigned workspace skills | The same managers and members selected by the agent owner |
 | Change Access | Only the agent owner |
 | Change **Restrict tool details** | The agent owner and workspace `owner`s and `admin`s (human members only) |
 
@@ -94,6 +99,8 @@ Archiving cancels all of the agent's unfinished runs, including queued and runni
 </Callout>
 
 The agent owner and workspace `owner`s and `admin`s can archive or restore an agent.
+
+Archiving frees the agent's name, so a new agent can reuse it. If an active agent has taken the name by the time you restore, rename one of them first.
 
 ## Next steps
 

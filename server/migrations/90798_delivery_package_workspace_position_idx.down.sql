@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS idx_delivery_package_workspace_position;

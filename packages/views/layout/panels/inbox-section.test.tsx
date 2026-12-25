@@ -49,6 +49,7 @@ vi.mock("@multica/core/paths", async (importOriginal) => {
 vi.mock("@multica/core/permissions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@multica/core/permissions")>()),
   useIsGuest: () => false,
+  useCurrentMember: () => ({ role: "member" }),
 }));
 vi.mock("@multica/core/inbox/queries", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@multica/core/inbox/queries")>()),
@@ -70,6 +71,9 @@ vi.mock("@multica/core/inbox/mutations", () => ({
   useMarkInboxRead: () => ({ mutate: state.markRead }),
   useMarkInboxUnread: () => ({ mutate: state.markUnread }),
   useDeleteInbox: () => ({ mutateAsync: state.deleteInbox, isPending: false }),
+  MarkDoneUndoUnarchiveError: class MarkDoneUndoUnarchiveError extends Error {},
+  useMarkDoneArchiveInbox: () => ({ mutate: vi.fn() }),
+  undoMarkDoneArchiveInbox: vi.fn(),
   useUnsubscribeArchiveInbox: () => ({ mutate: state.unsubscribeArchive }),
   undoUnsubscribeArchiveInbox: vi.fn(),
   useSnoozeInbox: () => ({ mutateAsync: state.snooze }),
@@ -144,9 +148,17 @@ function adapter(url: string): NavigationAdapter {
   };
 }
 
-function Harness({ pathname, openKey }: { pathname: string; openKey: string | null }) {
+function Harness({
+  pathname,
+  openKey,
+  openIssueId,
+}: {
+  pathname: string;
+  openKey: string | null;
+  openIssueId?: string | null;
+}) {
   const rows = useInboxSectionRows("ws-1", openKey);
-  return <InboxSection wsId="ws-1" rows={rows} pathname={pathname} />;
+  return <InboxSection wsId="ws-1" rows={rows} pathname={pathname} openIssueId={openIssueId} />;
 }
 
 /** `openIssueId`: the notification the Inbox page has open, beside the section. */
@@ -157,6 +169,8 @@ function renderSection(
   tasks: Partial<AgentTask>[] = [],
   snoozed: SnoozedInboxIssue[] = [],
   agents: Pick<Agent, "id" | "owner_id">[] = [],
+  /** The issue open in the workspace when it is not the Inbox page's notification. */
+  workspaceOpenIssueId: string | null = openIssueId,
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(["inbox", "ws-1", "list"], items);
@@ -169,7 +183,7 @@ function renderSection(
   const result = renderWithI18n(
     <QueryClientProvider client={client}>
       <NavigationProvider value={nav}>
-        <Harness pathname={nav.pathname} openKey={openKey} />
+        <Harness pathname={nav.pathname} openKey={openKey} openIssueId={workspaceOpenIssueId} />
       </NavigationProvider>
     </QueryClientProvider>,
   );
@@ -410,7 +424,9 @@ describe("InboxSection", () => {
     fireEvent.mouseEnter(rows()[0]!.firstElementChild!);
     const theirs = await screen.findByText("Their comment", { selector: "[data-inbox-card] p" }, { timeout: 2000 });
     fireEvent.click(within(theirs.closest<HTMLElement>("[data-inbox-card]")!).getByRole("button", { name: label }));
-    expect(state.unsubscribeArchive).toHaveBeenCalledWith({ id: "n1", issueId: "issue-a", scope: "issue" });
+    expect(state.unsubscribeArchive).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "n1", issueId: "issue-a", scope: "issue" }),
+    );
   });
 
   it("closes the card when the row is pressed, and keeps a pending hover from reopening it", async () => {
@@ -497,13 +513,34 @@ describe("InboxSection", () => {
   it("lights only the row of the issue the Inbox page has open", () => {
     renderSection(
       [
-        item({ id: "n1", issue_id: "issue-a", title: "Open one" }),
-        item({ id: "n2", issue_id: "issue-b", title: "Other one", created_at: "2026-11-09T08:00:00Z" }),
+        item({ id: "n1", issue_id: "issue-a", title: "Open one", read: true }),
+        item({ id: "n2", issue_id: "issue-b", title: "Other one", read: true, created_at: "2026-11-09T08:00:00Z" }),
       ],
       "issue-a",
     );
     expect(screen.getByRole("link", { name: /^Open one/ })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: /^Other one/ })).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("link", { name: /^Open one/ }).querySelector("span.truncate")).toHaveClass("font-medium");
+    expect(screen.getByRole("link", { name: /^Other one/ }).querySelector("span.truncate")).not.toHaveClass("font-medium");
+  });
+
+  it("keeps the open issue's row bold while another page is open", () => {
+    renderSection(
+      [
+        item({ id: "n1", issue_id: "issue-a", title: "First one", read: true }),
+        item({ id: "n2", issue_id: "issue-b", title: "Open elsewhere", read: true, created_at: "2026-11-09T08:00:00Z" }),
+      ],
+      null,
+      "/acme/issues/MUL-b",
+      [],
+      [],
+      [],
+      "issue-b",
+    );
+    const open = screen.getByRole("link", { name: /^Open elsewhere/ });
+    expect(open.querySelector("span.truncate")).toHaveClass("font-medium");
+    expect(open).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("link", { name: /^First one/ }).querySelector("span.truncate")).not.toHaveClass("font-medium");
   });
 
   it("shows the unread count beside the label unless turned off", () => {
@@ -806,7 +843,7 @@ describe("InboxSection", () => {
   it("snoozes a row from its hover button", async () => {
     renderSection([item({ id: "n1", issue_id: "issue-a" })]);
     fireEvent.click(screen.getByRole("button", { name: "Snooze" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: /^1 day/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /^(Tomorrow|Today)/ }));
     expect(state.snooze).toHaveBeenCalledWith({ id: "n1", until: expect.any(Date) });
   });
 
@@ -1083,6 +1120,95 @@ describe("InboxSection", () => {
     expect(await screen.findByText("No notifications match your filters")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(useInboxFilterStore.getState().filtersByWorkspace["ws-1"]).toBeUndefined();
+  });
+
+  it("marks archived rows an agent is working on or queued for while keeping the timestamp beside the avatar", async () => {
+    const fiveMinAgo = new Date(Date.now() - 5 * 60_000).toISOString();
+    const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60_000).toISOString();
+    const oneDayAgo = new Date(Date.now() - 24 * 60 * 60_000).toISOString();
+    apiMock.listArchivedInboxPage.mockResolvedValue({
+      items: [
+        item({ id: "a1", issue_id: "issue-a", title: "Archived working", archived: true, created_at: fiveMinAgo }),
+        item({ id: "a2", issue_id: "issue-b", title: "Archived queued", archived: true, created_at: twoHoursAgo }),
+        item({ id: "a3", issue_id: "issue-c", title: "Archived idle", archived: true, created_at: oneDayAgo }),
+      ],
+      nextCursor: null,
+      hasMore: false,
+    });
+    renderSection([], null, "/acme/inbox?view=archived", [
+      { id: "t1", issue_id: "issue-a", agent_id: "a1", status: "running" },
+      { id: "t2", issue_id: "issue-b", agent_id: "a2", status: "queued" },
+    ]);
+
+    const working = await screen.findByRole("link", { name: /^Archived working/ });
+    expect(working).toHaveTextContent("Working");
+    expect(working.querySelector(".shimmer-text")).not.toBeNull();
+    const workingTime = working.querySelector(".tabular-nums")!;
+    const workingAgents = working.querySelector("[data-testid=agents]")!;
+    expect(workingTime).toHaveTextContent("5m");
+    expect(workingAgents).not.toBeNull();
+    expect(workingTime.compareDocumentPosition(workingAgents) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(working.parentElement).toHaveClass("pr-2");
+
+    const queued = screen.getByRole("link", { name: /^Archived queued/ });
+    expect(queued).toHaveTextContent("Queued");
+    expect(queued.querySelector(".shimmer-text")).toBeNull();
+    const queuedTime = queued.querySelector(".tabular-nums")!;
+    const queuedAgents = queued.querySelector("[data-testid=agents]")!;
+    expect(queuedTime).toHaveTextContent("2h");
+    expect(queuedAgents).not.toBeNull();
+    expect(queuedTime.compareDocumentPosition(queuedAgents) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(queued.parentElement).toHaveClass("pr-2");
+
+    const idle = screen.getByRole("link", { name: /^Archived idle/ });
+    expect(idle.querySelector(".shimmer-text")).toBeNull();
+    expect(idle.querySelector(".tabular-nums")).toHaveTextContent("1d");
+    expect(idle.querySelector("[data-testid=agents]")).toBeNull();
+    expect(idle.parentElement).not.toHaveClass("pr-2");
+  });
+
+  it("marks snoozed rows an agent is working on or queued for while keeping the return time beside the avatar", async () => {
+    const until = "2099-01-01T09:00:00Z";
+    renderSection(
+      [],
+      null,
+      "/acme/inbox?view=snoozed",
+      [
+        { id: "t1", issue_id: "issue-a", agent_id: "a1", status: "running" },
+        { id: "t2", issue_id: "issue-b", agent_id: "a2", status: "queued" },
+      ],
+      [
+        { issue_id: "issue-a", issue_identifier: "MUL-1", issue_title: "Snoozed working", issue_status: "in_progress", item_id: "z1", snoozed_until: until, snoozed_at: "2026-11-10T09:00:00Z", updates: 0 },
+        { issue_id: "issue-b", issue_identifier: "MUL-2", issue_title: "Snoozed queued", issue_status: "todo", item_id: "z2", snoozed_until: until, snoozed_at: "2026-11-10T09:00:00Z", updates: 0 },
+        { issue_id: "issue-c", issue_identifier: "MUL-3", issue_title: "Snoozed idle", issue_status: "todo", item_id: "z3", snoozed_until: until, snoozed_at: "2026-11-10T09:00:00Z", updates: 0 },
+      ],
+    );
+
+    const working = await screen.findByRole("link", { name: /^Snoozed working/ });
+    expect(working).toHaveTextContent("Working");
+    expect(working.querySelector(".shimmer-text")).not.toBeNull();
+    const workingTime = working.querySelector(".tabular-nums")!;
+    const workingAgents = working.querySelector("[data-testid=agents]")!;
+    expect(workingTime.textContent?.trim().length).toBeGreaterThan(0);
+    expect(workingAgents).not.toBeNull();
+    expect(workingTime.compareDocumentPosition(workingAgents) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(working.parentElement).toHaveClass("pr-2");
+
+    const queued = screen.getByRole("link", { name: /^Snoozed queued/ });
+    expect(queued).toHaveTextContent("Queued");
+    expect(queued.querySelector(".shimmer-text")).toBeNull();
+    const queuedTime = queued.querySelector(".tabular-nums")!;
+    const queuedAgents = queued.querySelector("[data-testid=agents]")!;
+    expect(queuedTime.textContent?.trim().length).toBeGreaterThan(0);
+    expect(queuedAgents).not.toBeNull();
+    expect(queuedTime.compareDocumentPosition(queuedAgents) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(queued.parentElement).toHaveClass("pr-2");
+
+    const idle = screen.getByRole("link", { name: /^Snoozed idle/ });
+    expect(idle.querySelector(".shimmer-text")).toBeNull();
+    expect(idle.querySelector(".tabular-nums")?.textContent?.trim().length).toBeGreaterThan(0);
+    expect(idle.querySelector("[data-testid=agents]")).toBeNull();
+    expect(idle.parentElement).not.toHaveClass("pr-2");
   });
 });
 

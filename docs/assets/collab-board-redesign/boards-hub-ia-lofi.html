@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>VERT-33041 · 协作看板入口 · 低保真 v1</title>
+  <style>
+    :root {
+      --bg: #f4f4f5;
+      --surface: #fff;
+      --border: #e4e4e7;
+      --muted: #71717a;
+      --text: #18181b;
+      --accent: #2563eb;
+      --accent-soft: #eff6ff;
+      --warn: #b45309;
+      --warn-bg: #fffbeb;
+      --rail: #fafafa;
+      --active: #e0e7ff;
+      --font: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+  * { box-sizing: border-box; }
+    body { margin: 0; font-family: var(--font); font-size: 14px; color: var(--text); background: var(--bg); }
+    .banner {
+      background: #1e293b; color: #f8fafc; padding: 10px 16px; font-size: 13px;
+      display: flex; gap: 16px; flex-wrap: wrap; align-items: center;
+    }
+    .banner strong { color: #93c5fd; }
+    .banner .tag { background: #334155; padding: 2px 8px; border-radius: 4px; font-size: 12px; }
+    .app { display: flex; height: calc(100vh - 44px); min-height: 640px; }
+    .rail {
+      width: 56px; background: var(--rail); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; align-items: center; padding: 8px 0; gap: 4px;
+    }
+    .rail button {
+      width: 48px; border: none; background: transparent; border-radius: 8px;
+      padding: 6px 4px; cursor: pointer; font-size: 10px; color: var(--muted);
+    }
+    .rail button .ico { font-size: 18px; display: block; margin-bottom: 2px; }
+    .rail button.on { background: var(--active); color: var(--accent); font-weight: 600; }
+    .rail button.dim { opacity: 0.35; cursor: not-allowed; }
+    .panel {
+      width: 240px; background: var(--surface); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; overflow: auto;
+    }
+    .panel-h { padding: 14px 16px 10px; font-weight: 600; font-size: 15px; border-bottom: 1px solid var(--border); }
+    .section { padding: 8px 0 12px; }
+    .section-label {
+      padding: 4px 16px; font-size: 11px; font-weight: 600; color: var(--muted);
+      text-transform: uppercase; letter-spacing: 0.02em;
+    }
+    .nav-item {
+      display: flex; align-items: center; gap: 8px; width: 100%;
+      border: none; background: transparent; text-align: left;
+      padding: 8px 16px; font-size: 13px; cursor: pointer; color: var(--text);
+    }
+    .nav-item:hover { background: #f4f4f5; }
+    .nav-item.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+    .nav-item .badge {
+      margin-left: auto; font-size: 10px; padding: 1px 6px; border-radius: 999px;
+      background: var(--warn-bg); color: var(--warn); font-weight: 500;
+    }
+    .nav-item.old { color: var(--muted); text-decoration: line-through; opacity: 0.55; }
+    .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    .main-h {
+      height: 48px; border-bottom: 1px solid var(--border); background: var(--surface);
+      display: flex; align-items: center; padding: 0 20px; gap: 12px;
+    }
+    .main-h h1 { margin: 0; font-size: 15px; font-weight: 600; }
+    .main-h .sub { color: var(--muted); font-size: 12px; }
+    .content { flex: 1; padding: 20px; overflow: auto; }
+    .wire {
+      border: 2px dashed var(--border); border-radius: 12px; background: var(--surface);
+      padding: 20px; min-height: 360px;
+    }
+    .wire h2 { margin: 0 0 8px; font-size: 16px; }
+    .wire p { margin: 0 0 16px; color: var(--muted); line-height: 1.5; max-width: 56em; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+    .card {
+      border: 1px solid var(--border); border-radius: 8px; padding: 14px; background: #fafafa;
+    }
+    .card h3 { margin: 0 0 6px; font-size: 13px; }
+    .card .ph { height: 48px; background: #e4e4e7; border-radius: 4px; margin-top: 8px; }
+    .cols { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-top: 12px; }
+    .col { border: 1px solid var(--border); border-radius: 6px; padding: 8px; min-height: 120px; background: #fff; font-size: 11px; color: var(--muted); }
+    .summary { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+    .pill { border: 1px solid var(--border); padding: 6px 12px; border-radius: 6px; font-size: 12px; background: #fff; }
+    .pill strong { color: var(--accent); }
+    .note {
+      margin-top: 16px; padding: 12px 14px; background: #f0fdf4; border: 1px solid #bbf7d0;
+      border-radius: 8px; font-size: 12px; color: #166534; line-height: 1.5;
+    }
+    .compare {
+      margin-top: 20px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--border); padding-top: 12px;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="banner">
+    <span><strong>VERT-33041</strong> 协作看板入口 · 低保真 v1（仅信息架构，非产品代码）</span>
+    <span class="tag">入口：工作 → 协作看板</span>
+    <span class="tag">总入口 = 这条路径，不是单独一页</span>
+    <span class="tag">不采用：左侧「代码仓」「服务器」独立 Space</span>
+  </div>
+  <div class="app">
+    <nav class="rail" aria-label="主导航">
+      <button type="button" class="on" title="工作"><span class="ico">◇</span>工作</button>
+      <button type="button" class="dim" title="本需求不扩展"><span class="ico">⎇</span>代码仓</button>
+      <button type="button" class="dim" title="本需求不扩展"><span class="ico">▣</span>服务器</button>
+      <button type="button" class="dim"><span class="ico">◆</span>团队</button>
+      <button type="button" class="dim"><span class="ico">○</span>聊天</button>
+    </nav>
+    <aside class="panel">
+      <div class="panel-h">工作</div>
+      <div class="section">
+        <div class="section-label">收件箱 / 视图 / 项目</div>
+        <button type="button" class="nav-item" disabled style="opacity:.5">…（略）</button>
+      </div>
+      <div class="section">
+        <div class="section-label">协作看板</div>
+        <button type="button" class="nav-item on" data-view="relay">任务看板</button>
+        <button type="button" class="nav-item" data-view="pipeline">流水线看板</button>
+        <button type="button" class="nav-item" data-view="ops">运维看板</button>
+        <button type="button" class="nav-item" data-view="vgk">内核能力 VGK</button>
+        <div class="section-label" style="margin-top:8px; opacity:.7">将替换（现网 jzd/上游）</div>
+        <button type="button" class="nav-item old" disabled>智能体协作</button>
+        <button type="button" class="nav-item old" disabled>小队协作</button>
+        <button type="button" class="nav-item old" disabled>任务进展</button>
+      </div>
+    </aside>
+    <div class="main">
+      <header class="main-h">
+        <h1 id="page-title">任务看板</h1>
+        <span class="sub" id="page-route">/{workspace}/boards</span>
+      </header>
+      <div class="content">
+        <div class="wire" id="view-relay">
+          <h2>任务看板（B110 主验收 · 默认落点）</h2>
+          <p>打开 /boards 就是这里。顶部汇总条承载任务摘要与合并请求占位，不另做一屏摘要门户。工序列就是任务状态，由 33046 配置的工作流驱动。页内 Tab：主面板 | 列表 | 统计（原智能体/小队桑基图视图不保留）。</p>
+          <div class="summary">
+            <span class="pill">需人处理 <strong>11</strong></span>
+            <span class="pill">机器在运转 <strong>8</strong></span>
+            <span class="pill">最久已等 <strong>4d 1h</strong></span>
+          </div>
+          <div class="cols">
+            <div class="col">待受理</div>
+            <div class="col">需求·方案</div>
+            <div class="col">开发</div>
+            <div class="col">审计·验收</div>
+            <div class="col">待人确认</div>
+            <div class="col">合入·同步</div>
+          </div>
+          <p class="compare">交互细则见 <a href="../../collab-board-redesign.zh.md">collab-board-redesign.zh.md</a> 与同目录 <a href="prototype.html">prototype.html</a>。</p>
+        </div>
+        <div class="wire" id="view-pipeline" hidden>
+          <h2>流水线看板</h2>
+          <p>VERT-33047～33050 交付专页，本阶段占位。数据以 Gitea 为准，不复用「代码仓」Rail 页的六指标大盘为主入口。</p>
+          <div class="card" style="max-width:420px"><h3>提交 / 合并 / 门禁趋势（线框）</h3><div class="ph" style="height:120px"></div></div>
+        </div>
+        <div class="wire" id="view-ops" hidden>
+          <h2>运维看板</h2>
+          <p>VERT-33053～33057，本阶段占位。数据源待定：优先评估公司现有的 Zabbix Server，不采用 SSH 拨号采样的「服务器」Space。</p>
+          <div class="grid">
+            <div class="card"><h3>服务健康</h3><div class="ph"></div></div>
+            <div class="card"><h3>负载</h3><div class="ph"></div></div>
+            <div class="card"><h3>告警</h3><div class="ph"></div></div>
+          </div>
+        </div>
+        <div class="wire" id="view-vgk" hidden>
+          <h2>内核能力（VGK）</h2>
+          <p>VERT-33058～33061，本阶段占位。真页在外部 Web 应用；这个侧栏项在专题未上前显示「建设中」。</p>
+          <div class="card" style="border-style:dashed; max-width:480px">
+            <h3>建设中</h3>
+            <p style="margin:8px 0 0; color:var(--muted)">能力地图与验证页将在此链接至 ps-vertex-webs。</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+    const titles = {
+    relay: ["任务看板", "/{workspace}/boards"],
+      pipeline: ["流水线看板", "/{workspace}/boards?view=pipeline"],
+      ops: ["运维看板", "/{workspace}/boards?view=ops"],
+      vgk: ["内核能力（VGK）", "/{workspace}/boards?view=vgk"],
+    };
+    document.querySelectorAll(".nav-item[data-view]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const v = btn.dataset.view;
+        document.querySelectorAll(".nav-item[data-view]").forEach((b) => b.classList.toggle("on", b === btn));
+        Object.keys(titles).forEach((k) => {
+          document.getElementById("view-" + k).hidden = k !== v;
+        });
+        document.getElementById("page-title").textContent = titles[v][0];
+        document.getElementById("page-route").textContent = titles[v][1];
+      });
+    });
+  </script>
+</body>
+</html>

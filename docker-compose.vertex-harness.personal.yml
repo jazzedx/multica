@@ -1,0 +1,11 @@
+# The enrolled host key is separate from the key that encrypts member accounts.
+# Only the backend receives it. A missing source must never become a directory.
+services:
+  backend:
+    volumes:
+      - type: bind
+        source: ${MULTICA_POISSON_RUNTIME_KEY_SOURCE:?set the protected runtime key source path}
+        target: /run/secrets/multica-poisson-runtime-key
+        read_only: true
+        bind:
+          create_host_path: false

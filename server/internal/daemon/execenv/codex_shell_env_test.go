@@ -120,6 +120,37 @@ func TestCodexShellEnvAllowlistOnlyAuthorizesExplicitCustomSecrets(t *testing.T)
 	}
 }
 
+func TestCodexShellEnvAllowlistKeepsTaskGitConfigNames(t *testing.T) {
+	t.Parallel()
+
+	inherited := []string{"PATH=/usr/bin", "GIT_CONFIG_KEY_9=daemon.only"}
+	explicit := map[string]string{
+		"GIT_CONFIG_COUNT":   "3",
+		"GIT_CONFIG_KEY_0":   "http.https://relay.example/r/.extraHeader",
+		"GIT_CONFIG_VALUE_0": "Authorization: Bearer relay-token",
+		"GIT_CONFIG_KEY_1":   "http.https://relay.example/r/.followRedirects",
+		"GIT_CONFIG_VALUE_1": "false",
+		"GIT_CONFIG_KEY_2":   "core.excludesFile",
+		"GIT_CONFIG_VALUE_2": "/tmp/excludes",
+		"GIT_CONFIG_KEY_X":   "not-indexed",
+	}
+
+	got := CodexShellEnvAllowlist(inherited, explicit, nil)
+	want := []string{
+		"GIT_CONFIG_COUNT",
+		"GIT_CONFIG_KEY_0",
+		"GIT_CONFIG_KEY_1",
+		"GIT_CONFIG_KEY_2",
+		"GIT_CONFIG_VALUE_0",
+		"GIT_CONFIG_VALUE_1",
+		"GIT_CONFIG_VALUE_2",
+		"PATH",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("CodexShellEnvAllowlist() = %#v, want %#v", got, want)
+	}
+}
+
 func TestEnsureCodexShellEnvPolicyConfigReplacesAllLegalPolicyForms(t *testing.T) {
 	t.Parallel()
 

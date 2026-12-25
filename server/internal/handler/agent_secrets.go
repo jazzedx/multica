@@ -21,6 +21,15 @@ var (
 	agentArgsPlaceholder = []byte("[]")
 )
 
+// Workflow copies start with empty credentials even when the original
+// agent has sealed settings.
+func withoutAgentSecrets(params db.CreateAgentParams) db.CreateAgentParams {
+	params.CustomEnv, params.CustomEnvSealed = agentEnvPlaceholder, nil
+	params.CustomArgs, params.CustomArgsSealed = agentArgsPlaceholder, nil
+	params.McpConfig, params.McpConfigSealed = nil, nil
+	return params
+}
+
 func logAgentSecretReadFailure(field agentsecret.Field, rowID pgtype.UUID, err error) {
 	// err is one of the agentsecret sentinels and never carries row bytes.
 	slog.Error("agent secret: cannot open sealed value", "field", string(field), "row_id", uuidToString(rowID), "error", err)
@@ -91,22 +100,25 @@ func (h *Handler) workspaceMcpServerConfig(workspaceID, serverID pgtype.UUID, pl
 	return json.RawMessage(raw), nil
 }
 
-// mcpServerTransport opens a stored entry just far enough to name its
-// transport; an entry that cannot be opened reports "unknown".
-func (h *Handler) mcpServerTransport(workspaceID, serverID pgtype.UUID, plain, sealed []byte) string {
+func (h *Handler) storedWorkspaceMcpConfig(server db.WorkspaceMcpServer) (json.RawMessage, error) {
+	return h.workspaceMcpServerConfig(server.WorkspaceID, server.ID, server.Config, server.ConfigSealed)
+}
+
+// Read each stored entry once. Callers only receive the two public labels.
+func (h *Handler) mcpServerLabels(workspaceID, serverID pgtype.UUID, plain, sealed []byte) (transport, adapter string) {
 	config, err := h.workspaceMcpServerConfig(workspaceID, serverID, plain, sealed)
 	if err != nil {
-		return "unknown"
+		return "unknown", ""
 	}
-	return mcpTransportOf(config)
+	return mcpLabelsOf(config)
 }
 
-func (h *Handler) workspaceMcpServerTransport(server db.WorkspaceMcpServer) string {
-	return h.mcpServerTransport(server.WorkspaceID, server.ID, server.Config, server.ConfigSealed)
+func (h *Handler) workspaceMcpServerLabels(server db.WorkspaceMcpServer) (transport, adapter string) {
+	return h.mcpServerLabels(server.WorkspaceID, server.ID, server.Config, server.ConfigSealed)
 }
 
-func (h *Handler) agentMcpServerTransport(row db.ListAgentMcpServersRow) string {
-	return h.mcpServerTransport(row.WorkspaceID, row.ID, row.Config, row.ConfigSealed)
+func (h *Handler) agentMcpServerLabels(row db.ListAgentMcpServersRow) (transport, adapter string) {
+	return h.mcpServerLabels(row.WorkspaceID, row.ID, row.Config, row.ConfigSealed)
 }
 
 // boundMcpServerConfig returns the entry of a workspace MCP server bound to

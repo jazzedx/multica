@@ -19,6 +19,20 @@ export type AppActionPolicy = "allow" | "confirm" | "block";
  * `custom` only the apps an admin listed. */
 export type AppCatalogMode = "all" | "curated" | "custom";
 
+export interface AppConnectionMetadata {
+  brand?: "feishu" | "lark" | "dingtalk" | string;
+  app_id?: string;
+  account_name?: string;
+  granted_domains?: string[];
+  granted_scopes?: string[];
+  auth_mode?: "mcp_cli" | "manual_app" | string;
+  corp_name?: string;
+  /** Site address and relay binding of a native site app (Ones / Confluence / SonarQube). */
+  site_url?: string;
+  relay_id?: string;
+  connection_mode?: "adaptive" | "relay" | "direct";
+}
+
 export interface AppConnection {
   id: string;
   toolkit_slug: string;
@@ -28,6 +42,8 @@ export interface AppConnection {
   last_used_at: string | null;
   /** Saved account rules still block one or more action classes. */
   actions_blocked?: boolean;
+  /** Non-secret metadata for CLI apps such as Feishu / Lark. */
+  metadata?: AppConnectionMetadata;
 }
 
 export interface AgentApp {
@@ -61,6 +77,8 @@ export interface AppsOverview {
   agent_apps: AgentApp[];
   /** Open requests for team accounts the workspace has not connected. */
   team_requests?: AppTeamRequest[];
+  /** Apps this server connects itself; absent on servers that do not say. */
+  native_apps?: string[];
 }
 
 /** What disconnecting one of the caller's accounts stops in its workspace. */
@@ -87,6 +105,118 @@ export interface AppCatalogEntry {
   allowed?: boolean;
   /** "key" when connecting asks the member for an API key or token. */
   connect_method?: "oauth" | "key";
+  /** Non-Composio app backend ("multica_remote" | "multica_cli"). */
+  provider?: string;
+}
+
+export interface LarkDomainPreset {
+  key: string;
+  recommended: boolean;
+  scopes: string[];
+}
+
+export interface LarkExistingAppInfo {
+  app_id: string;
+  brand: "feishu" | "lark" | string;
+  status: string;
+  account_name?: string;
+  granted_domains?: string[];
+  granted_scopes?: string[];
+}
+
+export interface LarkDomainsResponse {
+  domains: LarkDomainPreset[];
+  existing_app?: LarkExistingAppInfo | null;
+}
+
+export interface LarkRegisterBeginResponse {
+  session_token: string;
+  verification_url: string;
+  user_code: string;
+  expires_in: number;
+  interval: number;
+  brand: "feishu" | "lark" | string;
+}
+
+export interface LarkRegisterPollResponse {
+  status: "pending" | "ready" | "expired" | "denied" | "error";
+  session_token?: string;
+  brand?: "feishu" | "lark" | string;
+  app_id?: string;
+  interval?: number;
+  message?: string;
+}
+
+export interface LarkAuthBeginResponse {
+  session_token: string;
+  verification_url: string;
+  user_code: string;
+  expires_in: number;
+  interval: number;
+  brand: "feishu" | "lark" | string;
+  app_id: string;
+  scopes: string[];
+  domains: string[];
+}
+
+export interface LarkAuthPollResponse {
+  status: "pending" | "connected" | "expired" | "denied" | "error";
+  interval?: number;
+  message?: string;
+  connection?: AppConnection;
+}
+
+export interface DingTalkExistingAppInfo {
+  app_id: string;
+  auth_mode: "mcp_cli" | "manual_app" | string;
+  status: string;
+  account_name?: string;
+  corp_name?: string;
+}
+
+export interface SiteAppPersonalAccount {
+  configured: boolean;
+  username?: string;
+}
+
+export interface SiteAppInfoResponse {
+  slug: string;
+  name: string;
+  default_site: string;
+  existing?: AppConnection | null;
+  personal_account?: SiteAppPersonalAccount | null;
+}
+
+export interface SiteAppConnectRequest {
+  site_url: string;
+  username: string;
+  password: string;
+  use_personal_account?: boolean;
+  ones_mcp_token?: string;
+  use_relay?: boolean;
+  relay_id?: string;
+  connection_mode?: "adaptive" | "relay" | "direct";
+}
+
+export interface DingTalkAppInfoResponse {
+  existing_app?: DingTalkExistingAppInfo | null;
+}
+
+export interface DingTalkAuthBeginResponse {
+  session_token: string;
+  verification_url: string;
+  user_code: string;
+  expires_in: number;
+  interval: number;
+  auth_mode: "mcp_cli" | "manual_app" | string;
+  client_id: string;
+}
+
+export interface DingTalkAuthPollResponse {
+  status: "pending" | "connected" | "expired" | "denied" | "error";
+  interval?: number;
+  message?: string;
+  connection?: AppConnection;
 }
 
 export type AppCallOutcome =
@@ -119,6 +249,8 @@ export interface IssueAppCall {
 export interface AppCatalogResponse {
   catalog_mode: AppCatalogMode;
   apps: AppCatalogEntry[];
+  /** Some apps are missing because the app backend did not answer. */
+  partial?: boolean;
 }
 
 export interface AppRule {

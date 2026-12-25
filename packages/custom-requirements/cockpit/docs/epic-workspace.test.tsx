@@ -109,7 +109,6 @@ describe("EpicOutputPanel", () => {
     render(
       <EpicOutputPanel
         epic={TREES[0]!}
-        nextGate="gate_3"
         onSelect={onSelect}
         onOpenDoc={onOpenDoc}
         onRequestArtifact={onRequestArtifact}
@@ -124,11 +123,10 @@ describe("EpicOutputPanel", () => {
     expect(child.querySelector('[data-split-action="studio"]')).toBeTruthy();
   });
 
-  it("没有子项时展示空态，并在 G2 阶段提供去范围确认入口", () => {
+  it("没有子项时展示空态，不再重复提供去范围确认入口", () => {
     render(
       <EpicOutputPanel
         epic={TREES[1]!}
-        nextGate="gate_2"
         onSelect={() => undefined}
         onOpenDoc={() => undefined}
         onRequestArtifact={() => undefined}
@@ -138,6 +136,6 @@ describe("EpicOutputPanel", () => {
     const panel = screen.getByRole("region", { name: "Feature / Story 产出" });
     expect(panel.querySelector("[data-epic-output-count]")?.textContent).toBe("已产出 0 条");
     expect(panel.querySelector("[data-epic-output-empty]")?.textContent).toContain("尚未产出");
-    expect(panel.querySelector("[data-epic-output-locate-g2]")).toBeTruthy();
+    expect(panel.querySelector("[data-epic-output-locate-g2]")).toBeNull();
   });
 });

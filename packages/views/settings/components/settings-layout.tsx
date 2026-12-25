@@ -190,7 +190,7 @@ export function SettingsTab({
         <div className="flex min-w-0 items-start gap-4">
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-              <h2 className="text-title-lg font-semibold tracking-tight">{title}</h2>
+              <h2 className="text-title-lg font-medium tracking-tight">{title}</h2>
               {scope ? <SettingsScopeBadge scope={scope} /> : null}
             </div>
             {description ? (
@@ -237,7 +237,7 @@ export function SettingsSection({
           <div className="min-w-0">
             {title ? (
               <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                <h3 id={headingId} className="text-body font-semibold">
+                <h3 id={headingId} className="text-body font-medium">
                   {title}
                 </h3>
                 {scope ? <SettingsScopeBadge scope={scope} /> : null}
@@ -318,7 +318,7 @@ export function SettingsRow({
     <div
       {...(anchor ? { [SETTINGS_ANCHOR_ATTR]: anchor } : {})}
       className={cn(
-        "flex min-h-16 scroll-mt-6 gap-4 px-4 py-3.5 transition-colors duration-700 data-[flash=true]:bg-surface-selected sm:justify-between sm:gap-8",
+        "flex min-h-16 scroll-mt-6 gap-4 px-4 py-3.5 transition-colors duration-150 ease-ui-out data-[flash=true]:bg-surface-selected sm:justify-between sm:gap-8",
         size ? "flex-col sm:flex-row" : "flex-row justify-between",
         align === "center"
           ? size
@@ -372,7 +372,7 @@ export function SettingsViewTabs<T extends string>({
     <div
       role="tablist"
       aria-label={label}
-      className="inline-flex w-fit items-center gap-0.5 rounded-lg bg-muted p-0.5"
+      className="inline-flex w-fit max-w-full items-center gap-0.5 overflow-x-auto rounded-lg bg-muted p-0.5"
     >
       {items.map((item) => {
         const active = value === item.value;
@@ -384,7 +384,7 @@ export function SettingsViewTabs<T extends string>({
             aria-selected={active}
             onClick={() => onChange(item.value)}
             className={cn(
-              "relative inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-label font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+              "relative inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-label font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring",
               active
                 ? "text-foreground"
                 : "text-muted-foreground hover:text-foreground",
@@ -396,7 +396,7 @@ export function SettingsViewTabs<T extends string>({
                 transition={transition}
                 aria-hidden="true"
                 data-slot="settings-view-tabs-indicator"
-                className="pointer-events-none absolute inset-0 rounded-md bg-background shadow-sm"
+                className="pointer-events-none absolute inset-0 rounded-md bg-background shadow-surface"
               />
             )}
             <span className="relative z-10 inline-flex items-center gap-1.5">

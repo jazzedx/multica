@@ -209,12 +209,115 @@ export interface ListProjectsResponse {
   total: number;
 }
 
+/**
+ * DeliveryBoardCategory is the v4 prototype's fixed group list. "" means the
+ * row has not been grouped; the server stores the same five values.
+ */
+export type DeliveryBoardCategory = "" | "pipeline" | "product" | "delivery" | "toolkit";
+
+/**
+ * DeliveryFields are the three things a person fills in on the delivery board.
+ * Everything else on a row (owner, plan dates, progress) is read from the
+ * project itself, so it cannot drift from the project page.
+ */
+export interface DeliveryFields {
+  category_id: string;
+  delivery_artifact: string;
+  delivery_target: string;
+  position: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * DeliveryHealth is how many of a project's issues are blocked or ended in a
+ * failed run. The server computes it: the collaboration snapshot the client
+ * holds carries no project_id, so it cannot be derived per row without one
+ * request per project.
+ */
+export interface DeliveryAction {
+  id: string;
+  title: string;
+  kind: "mine" | "blocked" | "failed" | "review" | "follow";
+  assignee_type: "member" | "agent" | "squad" | null;
+  assignee_id: string | null;
+}
+
+export interface DeliveryHealth {
+  unavailable?: boolean;
+  awaiting_me?: number;
+  next?: DeliveryAction;
+  failed_issues: number;
+  blocked_issues: number;
+}
+
+export interface DeliveryRow {
+  project: Project;
+  /** null when the project has no delivery fields yet. */
+  delivery: DeliveryFields | null;
+  health: DeliveryHealth;
+  can_edit: boolean;
+}
+
+export interface DeliveryRowsResponse {
+  items: DeliveryRow[];
+  total: number;
+}
+
+export type DeliveryRiskKind = "blocked" | "overdue" | "due_soon";
+
+/** One task in the delivery board's risk and blocker section. */
+export interface DeliveryRiskItem {
+  id: string;
+  identifier: string;
+  title: string;
+  status: string;
+  status_category: string;
+  priority: string;
+  priority_weight: number;
+  due_date: string | null;
+  project_id: string | null;
+  project_title: string;
+  assignee_type: string | null;
+  assignee_id: string | null;
+  kinds: DeliveryRiskKind[];
+  days_overdue: number;
+  days_left: number;
+}
+
+/** Risk task counts of one project; `project_id` null is the no-project group. */
+export interface DeliveryRiskProjectCount {
+  project_id: string | null;
+  blocked: number;
+  overdue: number;
+  due_soon: number;
+  total: number;
+}
+
+export interface DeliveryRisksResponse {
+  items: DeliveryRiskItem[];
+  /** Every risk task, including those past the `items` cap. */
+  total: number;
+  /** True when `items` lists fewer tasks than `total`. */
+  truncated: boolean;
+  /** Exact per-project counts; absent from servers that predate them. */
+  project_counts?: DeliveryRiskProjectCount[];
+  today: string;
+  due_soon_days: number;
+}
+
+export interface UpdateDeliveryFieldsRequest {
+  category_id: DeliveryBoardCategory | string;
+  delivery_artifact: string;
+  delivery_target: string;
+}
+
 // ProjectResource is a typed pointer from a project to an external resource.
 // The resource_ref shape depends on resource_type. New types add a case in
 // validateAndNormalizeResourceRef on the server and a renderer in the UI.
 //
 // Known types (UI must default-case unknown server-side additions):
-//   - github_repo: cloud-side git checkout, ref = { url, ref?, default_branch_hint? }
+//   - github_repo: cloud-side git checkout, ref = { url, ref?, default_branch_hint?, sparse_paths? }
 //   - local_directory: agent execution on a specific daemon,
 //     ref = { local_path, daemon_id, label?, execution_mode? }
 export type ProjectResourceType = "github_repo" | "local_directory";
@@ -223,6 +326,7 @@ export interface GithubRepoResourceRef {
   url: string;
   ref?: string;
   default_branch_hint?: string;
+  sparse_paths?: string[];
 }
 
 /**

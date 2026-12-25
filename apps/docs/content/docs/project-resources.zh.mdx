@@ -18,6 +18,10 @@ import { LocalDirModeDemo } from "@/components/demos/local-dir-mode-demo";
 | **GitHub 仓库** | 团队共享的代码库，希望由运行时管理 checkout | 运行时管理的工作目录 |
 | **本地目录** | 已经存在的 checkout、很大的仓库，或需要直接查看本地改动 | 指定电脑上的原文件夹或独立 worktree |
 
+在代码仓详情的 **变更通知** 中，管理员可以指定多位负责人。你可以主动关注或关闭通知，填写分支名（全部分支填 `*`），也可加选飞书和注册邮箱。工作区有读取权限、能确认智能体推送或合并并关联到任务时，收件箱会提供任务与改动入口，仍按你的权限显示。
+
+通知涵盖任务运行中对已有分支的推送（含强制推送），以及任务分支的合并。以下情况不会通知：新分支的首次推送；没有关联任务的聊天中的推送；同一条命令输出约 8 KB 之后才出现的推送结果；下次检查前已被删除的分支。经中转站或 SSH 报告读取的仓库只核对默认历史。中断较久后恢复时，最多补发最近 24 小时的变更。在**设置 → 通知**中关闭**智能体活动**后，变更通知也会停止，包括邮件和飞书。
+
 ## 资源进入执行的方式
 
 当智能体处理项目内的任务时，Multica 会把项目名称、项目描述和资源列表加入执行上下文，并在工作目录中写入 `.multica/project/resources.json`。
@@ -26,13 +30,25 @@ import { LocalDirModeDemo } from "@/components/demos/local-dir-mode-demo";
 
 本地目录只对绑定它的守护进程有效。执行所在的守护进程有匹配的本地目录时，智能体按 `in_place` 模式在原目录工作，或按 `worktree` 模式在其独立 worktree 中工作；其他电脑仍使用项目中的 GitHub 仓库或工作区仓库。
 
+## 导入 GitLab 群组
+
+在**设置 → 代码仓库 → 代码仓库 → 添加仓库**或项目的**资源 → 添加**中选择 **GitLab 群组**。输入工作区已连接的 HTTPS 群组地址（包括端口），选择是否包含子群组，点击**查看仓库**。使用个人身份的连接需要在**设置 → 代码仓库 → 代码托管**中配置自己的访问权限。
+
+按名称或路径搜索，逐个勾选或全选当前结果。项目可统一指定分支，也可为单个仓库指定分支。可以仅添加仓库，也可以选择有管理权限的在线电脑，填写已有可写目录的完整路径，再点击**添加并拉取代码**。同名仓库按群组路径分开保存。再次查看可发现新仓库，已有仓库不会重复添加。本地有改动或分支不同时会跳过。失败后可逐个重试。
+
+也可以在目标目录使用命令行。私有群组需要设置 `GITLAB_HOST` 和有读取权限的 `GITLAB_TOKEN`。
+
+```bash
+multica repo gitlab-group https://gitlab.example.com/team --project "$PROJECT_ID" --dir . --subgroups --filter api --branch main --interactive
+```
+
 ## 添加 GitHub 仓库
 
-打开项目，在 **资源** 中点击 **添加**，选择 **GitHub 仓库**。搜索已关联到工作区的仓库，或粘贴 Git URL。工作区仓库在 **设置 → 代码** 中维护；连接 GitHub 后，可在同一页面通过 **从 GitHub 选择** 导入 App 已授权的仓库。
+打开项目，在 **资源** 中点击 **添加**，选择 **GitHub 仓库**。搜索已关联到工作区的仓库，或粘贴 Git URL。工作区仓库在 **设置 → 代码仓库** 中维护；连接 GitHub 后，可在同一页面通过 **从 GitHub 选择** 导入 App 已授权的仓库。
 
 粘贴 GitHub 分支页面的 URL（`https://github.com/owner/repo/tree/branch`）时，仓库地址和起始分支会分别填入。经过 URL 编码的分支名会还原，查询参数和页面锚点不会算入分支名。添加仓库前请检查起始分支。修改仓库地址时，原来的起始分支会清空；如果新地址包含分支，则改用该分支。
 
-仓库不限于 GitHub：任何运行时能访问的 Git URL 都可以作为仓库资源。自部署的 Multica 还可以在 **设置 → 代码** 连接自托管的 Forgejo、Gitea 或 GitLab，见[自托管 Git 代码托管](/vcs-integration)。
+仓库不限于 GitHub：任何运行时能访问的 Git URL 都可以作为仓库资源。自部署的 Multica 还可以在 **设置 → 代码仓库** 连接自托管的 Forgejo、Gitea 或 GitLab，见[自托管 Git 代码托管](/vcs-integration)。
 
 创建项目时，也可以直接在 **Repos** 中选择仓库。一个项目可以关联多个 GitHub 仓库。
 
@@ -40,11 +56,15 @@ import { LocalDirModeDemo } from "@/components/demos/local-dir-mode-demo";
 
 对于托管仓库，智能体从任务工作目录启动。`multica repo checkout` 通常会为仓库创建子目录并输出其路径。需要仓库根目录的命令应在该路径下运行。如果智能体进程本身必须从根目录启动，且你能管理运行时所在的计算机，请将已有的 checkout 添加为本地目录。`in_place` 和 `worktree` 模式都从仓库根目录启动智能体；git 仓库建议使用 `worktree`，让各次运行相互隔离并可并行。详见[运行如何共享这个目录](#运行如何共享这个目录)。
 
+任务继续执行时，Multica 会重新检查权限。仓库和授权范围都一致时，可以在原目录再次检出，默认保留本地修改。旧版检出目录如果无法核实授权范围，请保留原目录，改用新的子目录。
+
 如果目标子目录中已有其他仓库或残留文件，导致检出时报告路径冲突，请在同一任务工作目录内换一个目录运行 `multica repo checkout`。确认原目录中是否有需要保留的工作成果之前，请保留原目录。
+
+对于大型 monorepo，可以可选配置 Git cone 模式稀疏检出（`sparse_paths`），让 worktree 只检出指定的仓库内相对目录（及根目录文件）。通过 `multica repo add <url> --sparse-paths <dir1,dir2>`（`--clear-sparse-paths` 清空）设置工作区默认值，通过 `multica project resource add/update --sparse-paths <dir1,dir2>`（`update --clear-sparse-paths` 清空）设置项目级覆盖，或在单次检出时使用 `multica repo checkout <url> --sparse-paths <dir1,dir2>` 或 `--no-sparse`。优先级为：`--no-sparse` > CLI `--sparse-paths` > 项目 `github_repo.sparse_paths` > 工作区 `repos[].sparse_paths` > 全量检出。`--no-sparse` 仅对全新检出生效（例如任务中首次检出，或配合会丢弃未提交改动的 `--fresh`）；复用保留的检出目录时会维持其当前稀疏范围。智能体可在不丢弃改动的前提下按需运行 `git -C <path> sparse-checkout add <dir>` 扩展目录，或运行 `git -C <path> sparse-checkout disable` 展开完整仓库。
 
 ## 添加本地目录
 
-添加本地目录的界面只在 Desktop 中提供，因为浏览器不能选择电脑上的文件夹。
+在 Desktop 中可以直接选择本机的文件夹。在网页上不能选择文件夹，但可以为任意一台已连接的电脑填写路径，见[为其他电脑添加](#为其他电脑添加)。
 
 <Callout type="warning">
 **这是特殊情况下的选项，不要因为方便就选它。** `local_directory` 是给那些"不得不这么开发"的人准备的，典型是一个 checkout 就几十 GB 的游戏项目，不可能每来一次运行就重新 clone 一份。
@@ -88,6 +108,14 @@ import { LocalDirModeDemo } from "@/components/demos/local-dir-mode-demo";
 <span id="task-如何共享这个目录" />
 <span id="任务如何共享这个目录" />
 
+### 为其他电脑添加
+
+没有桌面环境的服务器无法用 Desktop 选择文件夹。在网页上打开 **资源**，点击 **添加其他电脑上的文件夹...**，选择电脑后填写文件夹的绝对路径。
+
+输入时，那台电脑的守护进程会列出当前层级下的文件夹供补全：按 Tab 采用第一项，用方向键选择后按 Enter 采用所选项。它同时检查路径是否存在、是否是 git 仓库；点击 **添加文件夹** 时再检查能否写入。只有能在那台电脑上运行智能体的成员可以这样查看它的文件夹，返回的只有文件夹名称。
+
+如果那台电脑没有应答，路径仍然可以直接填写后添加，守护进程会在任务开始时检查它。补全需要那台电脑上的 Multica CLI 是包含这项功能的版本。
+
 ## 运行如何共享这个目录
 
 本地目录有两种执行模式，按资源逐个设置。在资源面板里可以直接切换，CLI 用 `--execution-mode`。Desktop 里这两种模式显示为 **直接修改** 和 **并行运行**；API、CLI 和本页其余部分都使用标识符。
@@ -108,7 +136,7 @@ import { LocalDirModeDemo } from "@/components/demos/local-dir-mode-demo";
 </Tab>
 <Tab value="worktree（并行运行）" id="worktree">
 
-每次运行拿到你仓库的一个独立 [git worktree](https://git-scm.com/docs/git-worktree)，建在运行时自己的工作区目录里。同一目录上的运行并发执行，谁都不用排队，也都不会写你的工作副本。
+每次运行拿到你仓库的一个独立 [git worktree](https://git-scm.com/docs/git-worktree)，建在运行时自己的工作区目录里。worktree 运行并发执行，都不会写你的工作副本。如果同一目录上正有 `in_place` 运行，获取快照时会进入 `waiting_local_directory` 等待，等待期间释放守护进程执行槽位，待目录和执行容量都可用后继续。
 
 这个目录必须是至少有一次提交的 git 仓库；不满足时运行会明确报错，不会悄悄退回串行。
 
@@ -126,7 +154,7 @@ import { LocalDirModeDemo } from "@/components/demos/local-dir-mode-demo";
 </Accordion>
 <Accordion title="结果是你仓库里的一个分支" id="result-is-a-branch">
 
-分支按任务而不是按每次执行来分：`agent/<agent>/<issue>`（chat 则是 `agent/<agent>/chat-<session>`）。本次运行的**详情**面板里会显示分支名（可直接复制），也可以用 `git branch` 找到它。用 `git log` / `git diff` review，然后自己决定 merge 还是 cherry-pick，Multica 不会替你合并。
+分支按会话而不是按每次运行来分：任务指派运行为 `agent/<agent>/<issue>`，任务下每个评论线程各自为 `agent/<agent>/<issue>-<thread>`，聊天为 `agent/<agent>/chat-<session>`，文档讨论为 `agent/<agent>/doc-<doc>`。本次运行的**详情**面板里会显示分支名（可直接复制），也可以用 `git branch` 找到它。用 `git log` / `git diff` review，然后自己决定 merge 还是 cherry-pick，Multica 不会替你合并。
 
 `<agent>` 由智能体名字得来：转成小写后只保留英文字母和数字，其余字符换成 `-`，最长 30 个字符；名字里没有英文字母和数字时写作 `agent`。所以"运营助手"处理 OPS-21 时，分支是 `agent/agent/ops-21`。`<issue>` 是小写的任务编号。
 
@@ -135,9 +163,9 @@ import { LocalDirModeDemo } from "@/components/demos/local-dir-mode-demo";
 </Accordion>
 <Accordion title="后续对话接着上一轮继续" id="follow-ups-continue-the-branch">
 
-同一个任务的下一条评论会重新 check out 这个分支，智能体站在自己刚交付的成果上继续做，不会从 `HEAD` 重新开始、把上一轮的改动落在另一个分支上。只有你在上一轮之后改动的部分会被重放上去，其余部分分支里已经有了。把分支 merge 掉之后，下一轮又会从你的 `HEAD` 重新开始。
+同一评论线程（或任务指派通道）的下一轮会重新 check out 对应分支，智能体站在自己刚交付的成果上继续做，不会从 `HEAD` 重新开始、把上一轮的改动落在另一个分支上；同一任务下的不同评论线程各自使用独立的 `agent/<agent>/<issue>-<thread>` 分支，因此可以并发运行而不冲突；新开的评论线程会像首次运行一样从你的 `HEAD` 开始，不会接着其他线程或任务指派运行的分支。只有你在上一轮之后改动的部分会被重放上去，其余部分分支里已经有了。把分支 merge 掉之后，下一轮又会从你的 `HEAD` 重新开始。
 
-同一个任务上有两次执行重叠时，后一个会从前一个的成果分叉到 `agent/<agent>/<issue>-<task>`，因为 git 规定一个分支只能有一棵 worktree。
+同一会话上有两次运行重叠时，后一个会从前一个的成果分叉到 `<branch>-<task>`，因为 git 规定一个分支只能有一棵 worktree。
 
 </Accordion>
 <Accordion title="提交到本地 HEAD 的改动和未提交的改动分开处理" id="committed-head-changes-stay-separate">

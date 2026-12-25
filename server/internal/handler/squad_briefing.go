@@ -94,7 +94,10 @@ Your responsibilities, in order:
    ` + "`" + `squad activity` + "`" + ` call IS the record; a comment on top of
    it is noise. That prohibition holds only while the call succeeds — if
    it errors, responsibility 3 applies and the turn leaves one short
-   comment instead.`
+   comment instead. Silent does not mean an empty final reply: still end
+   the turn with one short line of text (e.g. "no_action: <reason>").
+   Once ` + "`" + `no_action` + "`" + ` is recorded the server never posts that line,
+   and some runtimes fail a turn that ends with no text at all.`
 
 // squadParentStatusOwned is responsibility 6 for the case where the issue this
 // leader was woken on is assigned to THIS squad. Only then does the leader own
@@ -390,7 +393,7 @@ func buildSquadRoster(ctx context.Context, q *db.Queries, squad db.Squad) string
 	return sb.String()
 }
 
-func loadSquadMemberSkillNames(ctx context.Context, q *db.Queries, members []db.SquadMember, leaderID string) (map[string][]string, bool) {
+func loadSquadMemberSkillNames(ctx context.Context, q *db.Queries, members []db.ListSquadMembersRow, leaderID string) (map[string][]string, bool) {
 	agentIDs := make([]pgtype.UUID, 0)
 	seen := make(map[string]struct{}, len(members))
 	for _, m := range members {
@@ -424,7 +427,7 @@ func loadSquadMemberSkillNames(ctx context.Context, q *db.Queries, members []db.
 
 // renderMemberRow renders a single roster row, returning "" if the member
 // can't be resolved or should be skipped (e.g. archived agent).
-func renderMemberRow(ctx context.Context, q *db.Queries, m db.SquadMember, skillNamesByAgentID map[string][]string, skillsLoaded bool) string {
+func renderMemberRow(ctx context.Context, q *db.Queries, m db.ListSquadMembersRow, skillNamesByAgentID map[string][]string, skillsLoaded bool) string {
 	id := util.UUIDToString(m.MemberID)
 	role := strings.TrimSpace(m.Role)
 	switch m.MemberType {
@@ -435,6 +438,12 @@ func renderMemberRow(ctx context.Context, q *db.Queries, m db.SquadMember, skill
 		}
 		if ag.ArchivedAt.Valid {
 			return ""
+		}
+		if m.UsePersonalRuntime {
+			if !ag.ShareDefinition || ag.PermissionMode != "public_to" {
+				return ""
+			}
+			role = strings.TrimSpace(role + " (shared agent; mention this ID to run on the original requester's computer)")
 		}
 		// Agents carry skills; surfacing them lets the leader delegate by
 		// capability instead of guessing from the free-text role label.
@@ -587,7 +596,7 @@ func buildSquadMemberBriefing(ctx context.Context, q *db.Queries, squad db.Squad
 // buildSquadMemberRoster is buildSquadRoster from a member's seat: the leader
 // row, then every other non-archived member. The member itself is left out so
 // it cannot pick itself as the next owner.
-func buildSquadMemberRoster(ctx context.Context, q *db.Queries, squad db.Squad, leaderName string, members []db.SquadMember, selfID string) string {
+func buildSquadMemberRoster(ctx context.Context, q *db.Queries, squad db.Squad, leaderName string, members []db.ListSquadMembersRow, selfID string) string {
 	var sb strings.Builder
 	sb.WriteString("## Your Squad\n\nLeader:\n- ")
 	sb.WriteString(leaderName)
@@ -628,6 +637,15 @@ func squadMemberBriefingForClaim(ctx context.Context, q *db.Queries, issue db.Is
 	squad, err := q.GetSquadInWorkspace(ctx, db.GetSquadInWorkspaceParams{ID: issue.AssigneeID, WorkspaceID: issue.WorkspaceID})
 	if err != nil || squad.ArchivedAt.Valid || squad.LeaderID == agent.ID {
 		return ""
+	}
+	if agent.DefinitionSourceID.Valid {
+		shared, err := q.HasSquadDefinition(ctx, db.HasSquadDefinitionParams{SquadID: squad.ID, WorkspaceID: issue.WorkspaceID, MemberID: agent.DefinitionSourceID})
+		if err == nil && shared {
+			agent, err = q.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: agent.DefinitionSourceID, WorkspaceID: issue.WorkspaceID})
+			if err != nil || !agent.ShareDefinition || agent.ArchivedAt.Valid {
+				return ""
+			}
+		}
 	}
 	isMember, err := q.IsSquadMember(ctx, db.IsSquadMemberParams{SquadID: squad.ID, MemberType: "agent", MemberID: agent.ID})
 	if err != nil || !isMember {

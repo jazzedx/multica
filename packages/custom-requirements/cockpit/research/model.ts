@@ -120,6 +120,23 @@ export interface KnowledgeBaseMaterial {
   /** Server-derived extraction flag; null when an older server omits it. */
   extracted: boolean | null;
   extractedEntryIds: readonly string[];
+  /** Evidence-layer parse state (导入中 / 解析中 / 已解析 / 解析失败); "" means legacy parsed. */
+  parseStatus?: string;
+  parseProgress?: number;
+  parseError?: string;
+  parseMethod?: string;
+  parseUpdatedAt?: string;
+  topics?: readonly string[];
+  speaker?: string;
+  originalSource?: string;
+}
+
+/** One line of a knowledge page's 变更记录. */
+export interface KnowledgeChangeRecord {
+  at: string;
+  actor: string;
+  action: string;
+  summary: string;
 }
 
 export interface KnowledgeBaseEntry {
@@ -135,9 +152,21 @@ export interface KnowledgeBaseEntry {
   constraintImpact: string;
   arbitration: string;
   arbitratedAt: string;
+  /** Optional conflict note (set by mark_conflict); absent when unset. */
+  conflict?: string;
   confirmedBy: string;
   confirmedAt: string;
   confirmedRevision: number;
+  /** 二级类型 (系统 / 数据对象 on 业务流程, 风险 on 痛点与目标); "" when unset. */
+  secondaryType: string;
+  /** 流程阶段 (AS-IS / TO-BE) on business-process pages; "" when unset. */
+  flowStage: string;
+  keyPoints: readonly string[];
+  details: string;
+  evidenceRefs: readonly string[];
+  owner: string;
+  updatedAt: string;
+  changeLog: readonly KnowledgeChangeRecord[];
   source: string;
   relatedRequirements: readonly string[];
   status: string;
@@ -169,7 +198,7 @@ export interface KnowledgeBaseChanges {
   entries: Readonly<Record<string, EntryChangeInfo>>;
 }
 
-export type KnowledgeEntryAction = "upsert" | "confirm" | "unconfirm" | "deprecate" | "arbitrate";
+export type KnowledgeEntryAction = "upsert" | "confirm" | "unconfirm" | "deprecate" | "arbitrate" | "mark_conflict";
 
 export interface ConfirmationSheetResult {
   docId: string;
@@ -297,6 +326,14 @@ function parseMaterial(value: unknown): KnowledgeBaseMaterial | null {
     issues: asStringArray(record.issues),
     extracted: typeof record.extracted === "boolean" ? record.extracted : null,
     extractedEntryIds: asStringArray(record.extracted_entry_ids),
+    parseStatus: asString(record.parse_status),
+    parseProgress: asNumber(record.parse_progress),
+    parseError: asString(record.parse_error),
+    parseMethod: asString(record.parse_method),
+    parseUpdatedAt: asString(record.parse_updated_at),
+    topics: asStringArray(record.topics),
+    speaker: asString(record.speaker),
+    originalSource: asString(record.original_source),
   };
 }
 
@@ -318,9 +355,18 @@ function parseEntry(value: unknown): KnowledgeBaseEntry | null {
     constraintImpact: asString(record.constraint_impact),
     arbitration: asString(record.arbitration),
     arbitratedAt: asString(record.arbitrated_at),
+    conflict: asString(record.conflict),
     confirmedBy: asString(record.confirmed_by),
     confirmedAt: asString(record.confirmed_at),
     confirmedRevision: asNumber(record.confirmed_revision),
+    secondaryType: asString(record.secondary_type),
+    flowStage: asString(record.flow_stage),
+    keyPoints: asStringArray(record.key_points),
+    details: asString(record.details),
+    evidenceRefs: asStringArray(record.evidence_refs),
+    owner: asString(record.owner),
+    updatedAt: asString(record.updated_at),
+    changeLog: parseKnowledgeChangeLog(record.change_log),
     source: asString(record.source),
     relatedRequirements: asStringArray(record.related_requirements),
     status: asString(record.status),
@@ -329,6 +375,23 @@ function parseEntry(value: unknown): KnowledgeBaseEntry | null {
     line: asNumber(record.line),
     issues: asStringArray(record.issues),
   };
+}
+
+/** Reads a `change_log` list, skipping malformed records. */
+function parseKnowledgeChangeLog(value: unknown): KnowledgeChangeRecord[] {
+  if (!Array.isArray(value)) return [];
+  const records: KnowledgeChangeRecord[] = [];
+  for (const item of value) {
+    const record = asRecord(item);
+    if (!record) continue;
+    const at = asString(record.at).trim();
+    const actor = asString(record.actor).trim();
+    const action = asString(record.action).trim();
+    const summary = asString(record.summary).trim();
+    if (!at && !actor && !action && !summary) continue;
+    records.push({ at, actor, action, summary });
+  }
+  return records;
 }
 
 export function parseKnowledgeBaseChanges(raw: unknown): KnowledgeBaseChanges | null {
@@ -664,6 +727,14 @@ export interface MaterialDocInput {
   relatedRequirements: readonly string[];
   status: string;
   searchableText: string;
+  parseStatus?: string;
+  parseProgress?: number;
+  parseError?: string;
+  parseMethod?: string;
+  parseUpdatedAt?: string;
+  topics?: readonly string[];
+  speaker?: string;
+  originalSource?: string;
 }
 
 export function renderMaterialDoc(input: MaterialDocInput): string {
@@ -675,12 +746,128 @@ export function renderMaterialDoc(input: MaterialDocInput): string {
     `- 采集时间：${input.collectedAt.trim()}`,
     `- 关联需求：${joinIdField(input.relatedRequirements)}`,
     `- 处理状态：${status}`,
+  ];
+  const evidence = materialMetaLines({
+    parseStatus: input.parseStatus,
+    parseProgress: input.parseProgress,
+    parseError: input.parseError,
+    parseMethod: input.parseMethod,
+    parseUpdatedAt: input.parseUpdatedAt,
+    topics: input.topics,
+    speaker: input.speaker,
+    originalSource: input.originalSource,
+  });
+  lines.push(
+    ...evidence,
     "",
     "## 可检索文本",
     "",
     text || "<!-- 补充人或智能体提炼的可检索文本（摘要、转写、表格文本等）；原始文件作为附件上传 -->",
-  ];
+  );
   return `${lines.join("\n")}\n`;
+}
+
+export interface MaterialMetaPatch {
+  parseStatus?: string;
+  parseProgress?: number;
+  parseError?: string;
+  parseMethod?: string;
+  parseUpdatedAt?: string;
+  topics?: readonly string[];
+  speaker?: string;
+  originalSource?: string;
+}
+
+const MATERIAL_META_KEYS: readonly [keyof MaterialMetaPatch, string][] = [
+  ["parseStatus", "解析状态"],
+  ["parseProgress", "解析进度"],
+  ["parseError", "解析错误"],
+  ["parseMethod", "解析方式"],
+  ["parseUpdatedAt", "解析更新于"],
+  ["topics", "主题"],
+  ["speaker", "发言人"],
+  ["originalSource", "原文来源"],
+];
+
+function materialMetaValue(key: keyof MaterialMetaPatch, patch: MaterialMetaPatch): string | null {
+  const value = patch[key];
+  if (value === undefined) return null;
+  if (key === "topics") return Array.isArray(value) ? value.join("、") : "";
+  if (key === "parseProgress") return typeof value === "number" && Number.isFinite(value) ? String(value) : "";
+  return typeof value === "string" ? value.trim() : "";
+}
+
+/** Render the evidence-layer front-matter lines that are present in the patch. */
+export function materialMetaLines(patch: MaterialMetaPatch): string[] {
+  const lines: string[] = [];
+  for (const [key, label] of MATERIAL_META_KEYS) {
+    if (patch[key] === undefined) continue;
+    const rendered = materialMetaValue(key, patch);
+    if (rendered === null) continue;
+    if (key === "parseProgress") {
+      if (rendered !== "") lines.push(`- ${label}：${rendered}`);
+      continue;
+    }
+    if (key === "parseError" || key === "topics" || key === "speaker") {
+      // Optional keys: an empty value removes the line instead of blanking it.
+      if (rendered !== "") lines.push(`- ${label}：${rendered}`);
+      continue;
+    }
+    if (rendered !== "") lines.push(`- ${label}：${rendered}`);
+  }
+  return lines;
+}
+
+/**
+ * Patch the evidence-layer front-matter keys of a material doc without touching
+ * the body below the first `## ` heading. Unknown keys are ignored.
+ */
+export function applyMaterialMeta(content: string, patch: MaterialMetaPatch): string {
+  const normalized = content.replace(/\r\n?/g, "\n");
+  const lines = normalized.split("\n");
+  let bodyStart = lines.findIndex((line) => /^##\s+/.test(line.trim()));
+  if (bodyStart < 0) bodyStart = lines.length;
+  const header = lines.slice(0, bodyStart);
+  const body = lines.slice(bodyStart);
+  const wanted = new Map<string, string | null>();
+  for (const [key, label] of MATERIAL_META_KEYS) {
+    if (patch[key] === undefined) continue;
+    const rendered = materialMetaValue(key, patch);
+    wanted.set(label, rendered ? rendered : key === "parseProgress" || key === "parseStatus" ? null : null);
+  }
+  const seen = new Set<string>();
+  const nextHeader: string[] = [];
+  for (const line of header) {
+    const match = /^(?:[-*]\s+)([^：:]{1,24}?)\s*[：:]\s*(.*)$/.exec(line.trim());
+    const label = match?.[1]?.trim();
+    if (label && wanted.has(label)) {
+      seen.add(label);
+      const value = wanted.get(label);
+      if (value !== null && value !== undefined) nextHeader.push(`- ${label}：${value}`);
+      continue;
+    }
+    nextHeader.push(line);
+  }
+  const appended: string[] = [];
+  for (const [label, value] of wanted.entries()) {
+    if (seen.has(label)) continue;
+    if (value !== null && value !== undefined) appended.push(`- ${label}：${value}`);
+  }
+  if (appended.length > 0) {
+    // Insert after the last header field line so the header block stays contiguous.
+    let insertAt = nextHeader.length;
+    for (let index = nextHeader.length - 1; index >= 0; index -= 1) {
+      const trimmed = nextHeader[index]!.trim();
+      if (trimmed && !/^[-*]\s+/.test(trimmed)) break;
+      if (/^[-*]\s+/.test(trimmed)) {
+        insertAt = index + 1;
+        break;
+      }
+      insertAt = index;
+    }
+    nextHeader.splice(insertAt, 0, ...appended);
+  }
+  return [...nextHeader, ...body].join("\n");
 }
 
 export interface KnowledgeEntryDraft {
@@ -696,9 +883,18 @@ export interface KnowledgeEntryDraft {
   constraintImpact?: string;
   arbitration?: string;
   arbitratedAt?: string;
+  conflict?: string;
   confirmedBy?: string;
   confirmedAt?: string;
   confirmedRevision?: number;
+  secondaryType?: string;
+  flowStage?: string;
+  keyPoints?: readonly string[];
+  details?: string;
+  evidenceRefs?: readonly string[];
+  owner?: string;
+  updatedAt?: string;
+  changeLog?: readonly KnowledgeChangeRecord[];
   source: string;
   relatedRequirements: readonly string[];
   status: string;
@@ -710,6 +906,25 @@ export function renderKnowledgeEntry(entry: KnowledgeEntryDraft): string {
     `- 标题：${entry.title.trim()}`,
     `- 内容：${entry.content.trim()}`,
   ];
+  const secondaryType = entry.secondaryType?.trim();
+  if (secondaryType) lines.push(`- 二级类型：${secondaryType}`);
+  const flowStage = entry.flowStage?.trim();
+  if (flowStage) lines.push(`- 流程阶段：${flowStage.toUpperCase()}`);
+  const keyPoints = (entry.keyPoints ?? []).map((point) => point.trim()).filter(Boolean);
+  if (keyPoints.length > 0) lines.push(`- 要点：${keyPoints.join("；")}`);
+  const details = entry.details?.trim();
+  if (details) {
+    details.split(/\r?\n/).forEach((line, index) => {
+      if (index === 0) lines.push(`- 详细说明：${line}`);
+      else lines.push(line === "" ? "  " : `  ${line}`);
+    });
+  }
+  const evidenceRefs = (entry.evidenceRefs ?? []).map((ref) => ref.trim()).filter(Boolean);
+  if (evidenceRefs.length > 0) lines.push(`- 证据引用：${evidenceRefs.join("；")}`);
+  const owner = entry.owner?.trim();
+  if (owner) lines.push(`- 负责人：${owner}`);
+  const updatedAt = entry.updatedAt?.trim();
+  if (updatedAt) lines.push(`- 更新时间：${updatedAt}`);
   const optional: [string, string | undefined][] = [
     ["条件", entry.condition],
     ["动作", entry.action],
@@ -720,6 +935,7 @@ export function renderKnowledgeEntry(entry: KnowledgeEntryDraft): string {
     ["影响", entry.constraintImpact],
     ["裁决", entry.arbitration],
     ["裁决时间", entry.arbitratedAt],
+    ["冲突", entry.conflict?.trim().slice(0, 200)],
     ["确认人", entry.confirmedBy],
     ["确认时间", entry.confirmedAt],
   ];
@@ -735,6 +951,15 @@ export function renderKnowledgeEntry(entry: KnowledgeEntryDraft): string {
     `- 关联需求：${joinIdField(entry.relatedRequirements)}`,
     `- 状态：${entry.status.trim() || "待确认"}`,
   );
+  const changeLog = (entry.changeLog ?? []).filter(
+    (record) => record.at.trim() || record.actor.trim() || record.action.trim() || record.summary.trim(),
+  );
+  if (changeLog.length > 0) {
+    lines.push("- 变更记录：");
+    for (const record of changeLog) {
+      lines.push(`  - ${record.at.trim()} · ${record.actor.trim()} · ${record.action.trim()} · ${record.summary.trim()}`);
+    }
+  }
   return lines.join("\n");
 }
 
@@ -1265,7 +1490,14 @@ export function filterResearchMaterials(
       return false;
     }
     if (!needle) return true;
-    return [material.materialId, material.name, material.materialType, material.source]
+    return [
+      material.materialId,
+      material.name,
+      material.materialType,
+      material.source,
+      material.speaker,
+      ...(material.topics ?? []),
+    ]
       .join(" ")
       .toLowerCase()
       .includes(needle);
@@ -1843,11 +2075,18 @@ export const KNOWLEDGE_DRAFT_CATEGORY_KEYS = [
 ] as const;
 export type KnowledgeDraftCategoryKey = (typeof KNOWLEDGE_DRAFT_CATEGORY_KEYS)[number];
 
+export type ReviewConfidence = "高" | "中" | "低";
+
 export interface KnowledgeDraft {
   category: KnowledgeDraftCategoryKey;
   title: string;
   content: string;
   source: string;
+  /** Verbatim excerpt of the source material (server-validated, ≤ 200 chars). */
+  quote?: string;
+  confidence?: ReviewConfidence;
+  secondaryType?: string;
+  flowStage?: string;
   /** Existing entry id this draft conflicts with (server-validated). */
   conflictWith?: string;
   conflictReason?: string;
@@ -1886,6 +2125,15 @@ export function parseKnowledgeDraftReply(raw: unknown): KnowledgeDraftReply | nu
         content,
         source: asString(item.source).trim(),
       };
+      const quote = asString(item.quote).trim().slice(0, 200);
+      if (quote) draft.quote = quote;
+      const rawConfidence = asString(item.confidence).trim();
+      draft.confidence =
+        rawConfidence === "高" || rawConfidence === "中" || rawConfidence === "低" ? rawConfidence : "中";
+      const secondaryType = asString(item.secondaryType).trim();
+      if (secondaryType) draft.secondaryType = secondaryType;
+      const flowStage = asString(item.flowStage).trim();
+      if (flowStage) draft.flowStage = flowStage;
       const conflictWith = asString(item.conflictWith).trim();
       if (conflictWith) {
         draft.conflictWith = conflictWith;

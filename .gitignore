@@ -53,6 +53,9 @@ server/multica
 # Test artifacts
 test-results/
 apps/web/test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
 
 # context (agent workspace)
 .context
@@ -63,6 +66,8 @@ apps/web/test-results/
 # local settings
 .claude/
 .tool-versions
+.vscode/
+.cursor/
 # Assistant scratch: browser-debug dumps, local memory, one-off scripts.
 .playwright-cli/
 .workbuddy-ai/
@@ -73,6 +78,7 @@ _features/
 
 # runtime
 *.pid
+.eslintcache
 
 # platform specific
 *.dmg
@@ -87,5 +93,7 @@ data/
 __pycache__/
 *.pyc
 perf-report/
+.venv/
+venv/
 # The production example is a tracked template; `.env*` above would hide it.
 !apps/mobile/.env.production.example

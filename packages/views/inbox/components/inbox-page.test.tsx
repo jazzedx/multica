@@ -8,6 +8,7 @@ import { CollapsedNavTrigger } from "../../layout/page-header";
 import { useInboxFilterStore } from "@multica/core/inbox/filter-store";
 import { useInboxSelectionStore } from "@multica/core/inbox/selection-store";
 import { useCommandBarContextStore } from "@multica/core/command-bar";
+import { InboxDecisions } from "./inbox-decisions";
 import { InboxPage } from "./inbox-page";
 
 vi.mock("sonner", () => ({
@@ -24,6 +25,7 @@ const listData: { active: InboxItem[]; archived: InboxItem[]; lookup?: InboxItem
   tasks: [],
 };
 
+let viewerRole: string | null = "member";
 const NO_SNOOZED: never[] = [];
 const queryCalls: Array<{ queryKey: readonly unknown[]; enabled?: boolean }> = [];
 const lookupState = { isLoading: false, isError: false, refetch: vi.fn() };
@@ -40,6 +42,7 @@ vi.mock("@tanstack/react-query", () => ({
     data: options.queryKey.includes("archived")
       ? { items: listData.lookup ?? listData.archived, hasMore: false, nextCursor: null }
       : options.queryKey.includes("agent-task-snapshot") ? listData.tasks
+      : options.queryKey.includes("decisions") ? []
       : options.queryKey.includes("working-agents") ? []
       : options.queryKey.includes("snoozed") ? NO_SNOOZED : listData.active,
     isLoading: false,
@@ -68,6 +71,7 @@ vi.mock("@multica/core/hooks", () => ({
 
 vi.mock("@multica/core/permissions", () => ({
   useIsGuest: () => false,
+  useCurrentMember: () => ({ role: viewerRole }),
 }));
 
 vi.mock("@multica/core/paths", () => ({
@@ -92,6 +96,7 @@ vi.mock("@multica/core/issues/stores/draft-store", () => ({
 }));
 
 vi.mock("@multica/core/inbox/queries", () => ({
+  inboxKeys: { all: (ws: string) => ["inbox", ws], decisions: (ws: string) => ["inbox", ws, "decisions"] },
   inboxListOptions: () => ({ queryKey: ["inbox", "workspace-1", "list"] }),
   archivedInboxPagesOptions: () => ({ queryKey: ["inbox", "workspace-1", "archived", "pages"] }),
   archivedInboxLookupOptions: () => ({ queryKey: ["inbox", "workspace-1", "archived", "lookup"] }),
@@ -133,6 +138,9 @@ vi.mock("@multica/core/inbox/mutations", () => {
     useArchiveAllInbox: mutation,
     useArchiveAllReadInbox: mutation,
     useArchiveCompletedInbox: mutation,
+    MarkDoneUndoUnarchiveError: class MarkDoneUndoUnarchiveError extends Error {},
+    useMarkDoneArchiveInbox: mutation,
+    undoMarkDoneArchiveInbox: vi.fn(),
     useUnsubscribeArchiveInbox: mutation,
     undoUnsubscribeArchiveInbox: vi.fn(),
     useRetrySourceContextQuickCreate: () => ({
@@ -293,6 +301,7 @@ function item(overrides: Partial<InboxItem> = {}): InboxItem {
 function reset() {
   useInboxSelectionStore.setState({
     lastResolvedKeyByWorkspace: {},
+    transitionByWorkspace: {},
     heldRows: {},
     leftRowKeyByWorkspace: {},
     lastClearedByWorkspace: {},
@@ -335,6 +344,25 @@ function inboxCommands() {
   if (entry?.context.kind !== "inbox") throw new Error("the Inbox registered no command bar context");
   return entry.context;
 }
+
+it("waits for confirmed membership before requesting decisions and skips guests", () => {
+  const enabled = () => queryCalls.filter((q) => q.queryKey.includes("decisions")).at(-1)?.enabled;
+  viewerRole = null;
+  try {
+    const { rerender, container } = render(<InboxDecisions wsId="workspace-1" />);
+    expect(enabled()).toBe(false);
+    viewerRole = "guest";
+    rerender(<InboxDecisions wsId="workspace-1" />);
+    expect(enabled()).toBe(false);
+    expect(container.querySelector("button")).toBeNull();
+    viewerRole = "member";
+    rerender(<InboxDecisions wsId="workspace-1" />);
+    expect(enabled()).toBe(true);
+    expect(container.querySelector("button")).not.toBeNull();
+  } finally {
+    viewerRole = "member";
+  }
+});
 
 describe("InboxPage", () => {
   it("chooses a fresh anchor after returning to the list and reopening the same issue", () => {
@@ -421,7 +449,9 @@ describe("InboxPage", () => {
     useInboxFilterStore.getState().toggleFilterValue("workspace-1", "type", "mentions");
     render(<InboxPage />);
     expect(replace).not.toHaveBeenCalledWith("/acme/inbox");
-    expect(screen.getByText("Review quick-create failure")).toBeInTheDocument();
+    // A failed quick-create's heading is fixed copy, so its
+    // own recovery action is what shows this notification's detail is open.
+    expect(screen.getByTestId("quick-create-resubmit")).toBeInTheDocument();
   });
 
   it("replays the comment landing, and holds the detail's memento off, until the issue lands", () => {
@@ -987,6 +1017,57 @@ describe("InboxPage", () => {
     expect(toast.success).toHaveBeenCalledTimes(1);
   });
 
+  // A plain failure is resubmitted through the dialog; one with
+  // a source context keeps the in-place retry instead of losing that context.
+  it("offers resubmit for a plain failed quick-create, filling the prompt back in", () => {
+    reset();
+    modalState.open.mockReset();
+    const prompt = "Login page is blank on Safari 18 ".repeat(10).trim();
+    listData.active = [
+      item({
+        id: "plain-failure",
+        issue_id: null,
+        type: "quick_create_failed",
+        body: "codex app-server no progress timeout after 1m0s; codex stderr: ERROR codex_app_server: boom",
+        details: { task_id: "task-1", agent_id: "agent-1", original_prompt: prompt, source_context_id: "" },
+      }),
+    ];
+
+    render(<InboxPage />);
+    fireEvent.click(screen.getByTestId("row"));
+
+    expect(screen.queryByTestId("retry-source-context")).toBeNull();
+    // The heading is fixed copy, not the prompt.
+    expect(screen.getByRole("heading", { level: 2 }).textContent).not.toContain("Safari");
+    // The raw error is folded away, not printed as the body.
+    expect(screen.queryByText(/no progress timeout/)).toBeNull();
+
+    fireEvent.click(screen.getByTestId("quick-create-resubmit"));
+    expect(modalState.open).toHaveBeenCalledWith("quick-create-issue", {
+      isolated_draft: true,
+      prompt,
+      agent_id: "agent-1",
+    });
+  });
+
+  it("keeps only the in-place retry for a failure with a source context", () => {
+    reset();
+    listData.active = [
+      item({
+        id: "source-context-failure",
+        issue_id: null,
+        type: "quick_create_failed",
+        details: { task_id: "task-1", source_context_id: "context-1", original_prompt: "make a child" },
+      }),
+    ];
+
+    render(<InboxPage />);
+    fireEvent.click(screen.getByTestId("row"));
+
+    expect(screen.getByTestId("retry-source-context")).toBeTruthy();
+    expect(screen.queryByTestId("quick-create-resubmit")).toBeNull();
+  });
+
   it("opens quota-specific recovery from an autopilot quota notice", () => {
     reset();
     listData.active = [
@@ -1400,14 +1481,15 @@ describe("InboxPage", () => {
     fireEvent.keyDown(document, { key: "j", code: "KeyJ" });
     expect(replace).toHaveBeenLastCalledWith("/acme/inbox?issue=issue-a");
 
-    // J advances to the next row; K moves back to the previous row.
+    // J advances to the next row; K moves back to the previous row — instant,
+    // without queuing directional slide transitions (motion.md).
     fireEvent.keyDown(document, { key: "j", code: "KeyJ" });
     expect(replace).toHaveBeenLastCalledWith("/acme/inbox?issue=issue-b");
-    expect(useInboxSelectionStore.getState().transitionByWorkspace["workspace-1"]?.direction).toBe("next");
+    expect(useInboxSelectionStore.getState().transitionByWorkspace["workspace-1"]).toBeUndefined();
 
     fireEvent.keyDown(document, { key: "k", code: "KeyK" });
     expect(replace).toHaveBeenLastCalledWith("/acme/inbox?issue=issue-a");
-    expect(useInboxSelectionStore.getState().transitionByWorkspace["workspace-1"]?.direction).toBe("prev");
+    expect(useInboxSelectionStore.getState().transitionByWorkspace["workspace-1"]).toBeUndefined();
 
     // Clamps at the start of the list.
     replace.mockClear();

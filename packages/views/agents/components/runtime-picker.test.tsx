@@ -113,6 +113,48 @@ describe("RuntimePicker (creation studio)", () => {
   // Switching the Mine/All tab re-selects the first usable runtime in the new
   // list, so it is a second path into onSelect. Leaving it live while disabled
   // would let a locked picker start a switch the server then has to refuse.
+  it("auto-selects my own runtime before a self-hosted one in Mine", () => {
+    const { onSelect } = renderPicker({
+      selectedRuntimeId: "",
+      runtimes: [
+        makeRuntime({
+          id: "rt-hosted",
+          daemon_id: "daemon-hosted",
+          name: "Claude (runner)",
+          owner_id: "user-other",
+          visibility: "public",
+          machine: { kind: "self_hosted", kind_source: "override", labels: [] },
+        }),
+        makeRuntime({ id: "rt-mine", name: "Claude (mine.local)" }),
+      ],
+    });
+    expect(onSelect).toHaveBeenCalledWith("rt-mine");
+  });
+
+  it("selects a usable self-hosted runtime when I have none of my own", () => {
+    const { onSelect } = renderPicker({
+      selectedRuntimeId: "",
+      runtimes: [
+        makeRuntime({
+          id: "rt-hosted",
+          daemon_id: "daemon-hosted",
+          name: "Claude (runner)",
+          owner_id: "user-other",
+          visibility: "public",
+          machine: { kind: "self_hosted", kind_source: "override", labels: [] },
+        }),
+        makeRuntime({
+          id: "rt-teammate",
+          daemon_id: "daemon-teammate",
+          name: "Claude (teammate.local)",
+          owner_id: "user-other",
+          visibility: "public",
+        }),
+      ],
+    });
+    expect(onSelect).toHaveBeenCalledWith("rt-hosted");
+  });
+
   it("does not select through the Mine/All filter while disabled", () => {
     const { container, onSelect } = renderPicker({
       runtimes: [

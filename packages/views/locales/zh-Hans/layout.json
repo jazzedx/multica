@@ -1,6 +1,8 @@
 {
   "nav": {
     "overview": "总览",
+    "repositories": "代码活动",
+    "servers": "服务器",
     "inbox": "收件箱",
     "chat": "聊天",
     "my_issues": "我的任务",
@@ -10,13 +12,14 @@
     "agents": "智能体",
     "squads": "小队",
     "usage": "统计",
+    "boards": "交付效率",
     "runtimes": "运行时",
     "skills": "Skills",
     "apps": "应用",
     "settings": "设置",
     "views": "视图",
-    "cockpit": "FDE 工作台",
-    "docs": "知识库"
+    "docs": "知识库",
+    "cockpit": "FDE 工作台"
   },
   "tab": {
     "issue": "任务",
@@ -37,12 +40,15 @@
     "docFolder": "文件夹"
   },
   "help": {
+    "feature_map": "功能地图",
+    "feedback_hub": "提交体验反馈",
     "trigger": "帮助",
     "download_desktop": "桌面端",
     "docs": "帮助文档",
     "changelog": "更新日志",
     "discord": "Discord",
     "star_on_github": "在 GitHub 上 Star",
+    "starred_on_github": "已在 GitHub 上 Star",
     "feedback": "反馈",
     "server_version": "服务器版本 {{version}}"
   },
@@ -73,7 +79,16 @@
     "star": "Star",
     "star_label": "在 GitHub 上给 Multica 点 Star",
     "later": "以后再说",
-    "close": "关闭"
+    "close": "关闭",
+    "title_agents_other": "你的智能体已完成 {{count}} 个任务",
+    "body_direct": "如果 Multica 帮上了忙，点一下即可在 GitHub 上为项目加星，让更多团队发现它。",
+    "body_fallback": "本机 gh 未能完成加星，可前往 GitHub 手动点星。",
+    "starring": "加星中...",
+    "open_github": "前往 GitHub",
+    "dont_ask_again": "不再提示",
+    "starred_title": "感谢支持，已为 Multica 点星",
+    "starred_body": "已通过本机 gh CLI 完成加星，无需跳转浏览器。",
+    "dismiss_failed": "保存设置失败，请重试。"
   },
   "workspace_loader": {
     "loading_workspace": "正在加载工作区...",
@@ -98,15 +113,21 @@
     "show_fewer_pins": "收起"
   },
   "spaces": {
-    "work": "工作",
     "boards": "看板",
+    "work": "工作",
     "team": "团队"
   },
   "rail": {
+    "boards": "看板",
     "label": "应用导航",
+    "resize_width": "调整导航栏宽度",
+    "width_menu": "导航宽度",
+    "width_compact": "紧凑",
+    "width_standard": "标准",
+    "width_wide": "宽松",
+    "width_reset": "恢复默认宽度",
     "sheet_description": "切换视图和工作区。",
     "work": "工作",
-    "boards": "看板",
     "team": "团队",
     "chat": "聊天",
     "autopilots": "自动化",
@@ -130,7 +151,10 @@
   },
   "bottom_bar": {
     "label": "状态栏",
-    "working_other": "{{count}} 个智能体正在工作"
+    "working_other": "{{count}} 个智能体正在工作",
+    "realtime_paused": "实时更新已暂停",
+    "realtime_reconnect": "重连",
+    "realtime_paused_hint": "实时连接已断开，当前正在后台定时刷新，点击立即重连并刷新。"
   },
   "panels": {
     "work": {
@@ -145,6 +169,19 @@
       "project_issues_empty": "没有任务",
       "project_issues_error": "无法加载任务",
       "project_issues_retry": "重试",
+      "issue_move_title": "将 {{issue}} 移到\"{{project}}\"？",
+      "issue_move_title_no_project": "将 {{issue}} 移出项目？",
+      "issue_move_description": "所属项目将从\"{{from}}\"改为\"{{to}}\"",
+      "issue_move_description_no_project": "它将不再属于\"{{from}}\"",
+      "issue_move_confirm": "移到 {{project}}",
+      "issue_move_confirm_no_project": "移出项目",
+      "issue_drag_blocked": "不能放在这里",
+      "issue_move_failed": "移动失败，请重试",
+      "issue_pin_project": "在项目内置顶",
+      "issue_unpin_project": "取消置顶",
+      "issue_pinned_project": "已置顶（项目内）",
+      "issue_order_failed": "项目顺序调整失败，请重试",
+      "issue_reorder": "调整顺序",
       "project_issues_settings": "项目中的任务",
       "settings_status": "状态",
       "settings_assignee": "负责人",
@@ -223,17 +260,10 @@
   },
   "account": {
     "trigger": "账号",
-    "profile": "个人资料",
+    "personal_settings": "个人设置",
+    "platform_admins": "平台管理员",
     "theme": "主题",
-    "themes": {
-      "light": "浅色",
-      "dark": "深色",
-      "system": "跟随系统"
-    },
-    "mode": "模式",
-    "appearance_settings": "外观设置",
-    "language": "语言",
-    "shortcuts": "快捷键"
+    "mode": "模式"
   },
   "collection": {
     "filter": "筛选",

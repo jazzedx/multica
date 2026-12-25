@@ -1,5 +1,7 @@
 "use client";
 
+import { sharedSquadRoleIds } from "../squads/shared-roles";
+import { useSquadSetup } from "../squads/use-squad-setup";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeftRight,
@@ -65,6 +67,7 @@ import { DeferredTooltip } from "../common/deferred-tooltip";
 import {
   contentReferencesAttachment,
   type Agent,
+  type Attachment,
   type IssuePriority,
   type SourceContextPreview,
   type Squad,
@@ -96,12 +99,31 @@ import { useIssueCreateUploads } from "./use-issue-create-uploads";
 import { FileUploadButton } from "@multica/ui/components/common/file-upload-button";
 import { useT } from "../i18n";
 import { StorageLimitNotice, storageLimitRefusal, type StorageLimitRefusal } from "../billing/storage-limit-notice";
+import { MAX_INLINE_ISSUE_TITLE_LENGTH } from "../editor/inline-create-issue-utils";
 import { matchesPinyin } from "../editor/extensions/pinyin-match";
 import { SourceContextPreviewCard, useSourceContextFailureMessage } from "./source-context-preview";
 
 type ActorSelection =
   | { type: "agent"; id: string }
   | { type: "squad"; id: string };
+
+// Only promote a short plain first line. Rich content (in particular
+// mentions and attachment links) must stay in the description where the
+// normal create flow resolves its references. Never truncate the request.
+function manualFieldsFromPrompt(prompt: string, attachments: Attachment[]) {
+  const end = prompt.indexOf("\n");
+  const first = end < 0 ? prompt : prompt.slice(0, end);
+  const title = first.trim();
+  if (
+    !title ||
+    title.length > MAX_INLINE_ISSUE_TITLE_LENGTH ||
+    /^(?:\s|[-+]\s|#{1,6}\s|\d+[.)]\s)|[`*~|<>[\]\\]|:\/\//.test(first) ||
+    attachments.some((attachment) => contentReferencesAttachment(first, attachment))
+  ) {
+    return { description: prompt };
+  }
+  return { title, description: end < 0 ? "" : prompt.slice(end + 1).replace(/^[\r\n]+/, "") };
+}
 
 const sameActor = (a: ActorSelection | null, b: ActorSelection | null) =>
   !!a && !!b && a.type === b.type && a.id === b.id;
@@ -175,10 +197,6 @@ export function AgentCreatePanel({
     [members, userId],
   );
 
-  // Visible = not archived AND assignable by this user. Squads inherit
-  // their leader agent's reachability: the backend always routes a squad
-  // pick to the leader, so hiding squads whose leader isn't visible keeps
-  // the picker honest with what the server would actually accept.
   const visibleAgents = useMemo(
     () =>
       agents.filter(
@@ -193,15 +211,10 @@ export function AgentCreatePanel({
     () => new Set(visibleAgents.map((a) => a.id)),
     [visibleAgents],
   );
-  const visibleSquads = useMemo(
-    () =>
-      squads.filter(
-        (s) =>
-          !s.archived_at &&
-          visibleAgentIds.has(s.leader_id),
-      ),
-    [squads, visibleAgentIds],
-  );
+  const visibleSquads = useMemo(() => {
+    const shared = sharedSquadRoleIds(agents, userId, memberRole);
+    return squads.filter((s) => !s.archived_at && (visibleAgentIds.has(s.leader_id) || shared.has(s.leader_id)));
+  }, [agents, memberRole, squads, userId, visibleAgentIds]);
 
   const lastActorType = useQuickCreateStore((s) => s.lastActorType);
   const lastActorId = useQuickCreateStore((s) => s.lastActorId);
@@ -285,8 +298,9 @@ export function AgentCreatePanel({
     if (actor.type === "agent") return visibleAgents.find((a) => a.id === actor.id);
     const squad = visibleSquads.find((s) => s.id === actor.id);
     if (!squad) return undefined;
-    return visibleAgents.find((a) => a.id === squad.leader_id);
-  }, [actor, visibleAgents, visibleSquads]);
+    return visibleAgents.find((a) => a.id === squad.leader_id) ??
+      visibleAgents.find((a) => a.definition_source_id === squad.leader_id && a.owner_id === userId);
+  }, [actor, userId, visibleAgents, visibleSquads]);
 
   const selectedSquad = useMemo<Squad | undefined>(() => {
     if (actor?.type !== "squad") return undefined;
@@ -365,6 +379,8 @@ export function AgentCreatePanel({
   // Identifier is best-effort display context only — the UUID is the
   // authoritative reference the backend/agent uses for `--parent <uuid>`.
   const parentIssueId = (data?.parent_issue_id as string | undefined) ?? undefined;
+  // The draft does not keep the parent.
+  const squadSetup = useSquadSetup(wsId, { keepFormOpen: !!parentIssueId });
   const parentIssueIdentifier =
     (data?.parent_issue_identifier as string | undefined) ?? undefined;
 
@@ -525,6 +541,7 @@ export function AgentCreatePanel({
         .map((a) => a.id);
       setError(null);
       try {
+        if (actor.type === "squad" && !(await squadSetup.prepare(actor.id))) return false;
         if (anchorCommentId && sourcePreview) {
           await api.createCommentSubIssue(anchorCommentId, {
             mode: "agent",
@@ -674,22 +691,30 @@ export function AgentCreatePanel({
   // slot (prompt + actor) is left untouched so a later manual→agent flip
   // restores it verbatim. Project / priority / due date already live in the
   // shared slot and carry across for free. Two one-time assist-inits run only
-  // when the manual slot is still empty: seed the description from the prompt
+  // when the manual slot is still empty: seed the text from the prompt
   // and the assignee from the picked actor. The parent-issue context is not
   // persisted (a per-invocation intent) so it rides the carry channel.
   const switchToManual = () => {
     // The prompt is copied into the manual description on assist-init; mid-upload
     // that body has already lost the pending image (see switchToAgent).
-    if (gate.isBlocked()) return;
+    if (submitting || gate.isBlocked()) return;
+    const pending = editorRef.current?.flushPendingUpdate?.();
+    if (pending != null) setAgent({ prompt: pending });
     // Commit the shared fields to the draft so the manual panel reads them from
     // there — local state can hold a value seeded from `data` that was never
     // written through a picker.
     setShared({ projectId: projectId ?? undefined, priority, dueDate });
-    if (!draft.manual.description.trim()) {
-      const md = editorRef.current?.getMarkdown() ?? "";
-      if (md) setManual({ description: md });
+    if (!draft.manual.title.trim() && !draft.manual.description.trim()) {
+      const md = pending ?? editorRef.current?.getMarkdown() ?? "";
+      if (md) setManual(manualFieldsFromPrompt(md, pendingAttachments));
     }
-    if (data?.manual_assignee_cleared !== true && !draft.manual.assigneeId && actor) {
+    // A default filing agent (first visible or last used) is not an
+    // instruction to start work. Carry only a deliberate pick or opener seed.
+    const actorChosen = actor && (
+      (draft.agent.actorType === actor.type && draft.agent.actorId === actor.id) ||
+      (actor.type === "agent" ? data?.agent_id : data?.squad_id) === actor.id
+    );
+    if (data?.manual_assignee_cleared !== true && !draft.manual.assigneeId && actorChosen) {
       setManual({ assigneeType: actor.type, assigneeId: actor.id });
     }
     setLastMode("manual");
@@ -726,7 +751,7 @@ export function AgentCreatePanel({
       className={cn(
         "justify-self-end min-w-28",
         versionBlocked && "aria-disabled:cursor-not-allowed aria-disabled:opacity-50",
-        justSent && "!bg-emerald-600 !text-white",
+        justSent && "!bg-success !text-background",
       )}
     >
       {submitting ? t(($) => $.create_issue.agent.sending) : gate.uploading ? t(($) => $.create_issue.agent.uploading) : justSent ? (
@@ -751,6 +776,7 @@ export function AgentCreatePanel({
 
   return (
     <>
+        {squadSetup.dialog}
         <DialogTitle className="sr-only">{t(($) => $.create_issue.sr_agent)}</DialogTitle>
 
         {/* Header */}
@@ -773,7 +799,7 @@ export function AgentCreatePanel({
                   type="button"
                   onClick={() => setIsExpanded(!isExpanded)}
                   aria-label={isExpanded ? t(($) => $.common.collapse_tooltip) : t(($) => $.common.expand_tooltip)}
-                  className="rounded-sm p-1.5 opacity-70 hover:opacity-100 hover:bg-accent/60 transition-all cursor-pointer"
+                  className="rounded-sm p-1.5 text-muted-foreground hover:text-foreground hover:bg-accent/60 transition-colors cursor-pointer"
                 >
                   {isExpanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
                 </button>
@@ -787,7 +813,7 @@ export function AgentCreatePanel({
                   type="button"
                   onClick={onClose}
                   aria-label={t(($) => $.common.close)}
-                  className="rounded-sm p-1.5 opacity-70 hover:opacity-100 hover:bg-accent/60 transition-all cursor-pointer"
+                  className="rounded-sm p-1.5 text-muted-foreground hover:text-foreground hover:bg-accent/60 transition-colors cursor-pointer"
                 >
                   <XIcon className="size-4" />
                 </button>
@@ -814,7 +840,7 @@ export function AgentCreatePanel({
         </div>
 
         {selectedAgent && versionBlocked && (
-          <div className="mx-5 mb-2 shrink-0 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-caption text-amber-700 dark:text-amber-300">
+          <div className="mx-5 mb-2 shrink-0 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-caption text-foreground">
             {versionCheck.state === "missing"
               ? t(($) => $.create_issue.agent.version_missing, { min: versionCheck.min })
               : t(($) => $.create_issue.agent.version_below, {
@@ -825,7 +851,7 @@ export function AgentCreatePanel({
         )}
 
         {selectedAgent && qoderAttachmentBlocked && (
-          <div className="mx-5 mb-2 shrink-0 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-caption text-amber-700 dark:text-amber-300">
+          <div className="mx-5 mb-2 shrink-0 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-caption text-foreground">
             {t(($) => $.create_issue.agent.qoder_attachments_unsupported)}
           </div>
         )}
@@ -841,7 +867,7 @@ export function AgentCreatePanel({
           {...dropZoneProps}
           ref={voice.rootRef}
           onFocusCapture={voice.onFocusCapture}
-          className="relative px-5 pb-3 flex flex-1 min-h-[140px] overflow-y-auto"
+          className="relative px-5 pb-3 flex flex-1 min-h-35 overflow-y-auto"
         >
           <ContentEditor
             ref={editorRef}
@@ -1034,7 +1060,7 @@ export function AgentCreatePanel({
               />
               <VoiceMicButton voice={voice} />
               {keepOpen && sentCount > 0 && (
-                <span className="text-caption text-emerald-600 dark:text-emerald-400">
+                <span className="text-caption text-success">
                   {t(($) => $.create_issue.agent.sent_count, { count: sentCount })}
                 </span>
               )}
@@ -1043,9 +1069,9 @@ export function AgentCreatePanel({
               <button
                 type="button"
                 onClick={switchToManual}
-                disabled={gate.uploading}
-                aria-disabled={gate.uploading || undefined}
-                aria-busy={gate.uploading || undefined}
+                disabled={gate.uploading || submitting}
+                aria-disabled={gate.uploading || submitting || undefined}
+                aria-busy={gate.uploading || submitting || undefined}
                 className="flex shrink-0 items-center gap-1.5 justify-self-end text-caption px-2 py-1 rounded-sm text-muted-foreground hover:text-foreground hover:bg-accent/60 transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <ArrowLeftRight className="size-3.5" />

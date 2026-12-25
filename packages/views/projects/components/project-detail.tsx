@@ -3,7 +3,7 @@
 import { useMemo, useState, useCallback, useRef, useEffect, type ReactNode } from "react";
 import { useRegisterCommandBarContext } from "../../search/register-context";
 import { useDefaultLayout, usePanelRef } from "react-resizable-panels";
-import { Archive, ArchiveRestore, BellOff, BellRing, FileQuestion, Link2, PanelRight, Pencil, Pin, PinOff, Trash2, Type } from "@multica/ui/icons";
+import { Archive, ArchiveRestore, ArrowLeft, BellOff, BellRing, FileQuestion, Link2, PanelRight, Pencil, Pin, PinOff, Trash2, Type } from "@multica/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "@multica/ui/lib/utils";
 import { copyText, copyTextAndHtml } from "@multica/ui/lib/clipboard";
@@ -20,14 +20,13 @@ import { useCreatePin, useDeletePin } from "@multica/core/pins";
 import { useModalStore } from "@multica/core/modals";
 import { memberListOptions, agentListOptions } from "@multica/core/workspace/queries";
 import { useWorkspaceId } from "@multica/core/hooks";
-import { useIssuesScope } from "@multica/core/issues/stores";
 import { useRecentContextStore } from "@multica/core/chat";
 import { useWorkspacePaths } from "@multica/core/paths";
 import type { BreakdownFilter } from "./project-progress-section";
 import { ProjectInsights } from "./project-insights";
 import { ProjectPropertiesPanel } from "./project-properties";
 import { ProjectActivityPage } from "./project-activity";
-import { getIssueSurfaceViewStore, useIssuesScopeStore } from "@multica/core/issues/stores";
+import { getIssueSurfaceViewStore } from "@multica/core/issues/stores";
 import { issueScopeKey } from "@multica/core/issues/surface/scope";
 import { ProjectOverviewBody, ProjectOverviewHeader, ProjectTabs } from "./project-overview";
 import {
@@ -44,7 +43,7 @@ import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { Button, buttonVariants } from "@multica/ui/components/ui/button";
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@multica/ui/components/ui/resizable";
 import { Sheet, SheetContent } from "@multica/ui/components/ui/sheet";
-import { useIsMobile } from "@multica/ui/hooks/use-mobile";
+import { useMobileBreakpoint } from "@multica/ui/hooks/use-mobile";
 import {
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -73,6 +72,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@multica/ui/components/ui/alert-dialog";
+import { useSharedSaveError } from "../../agents/shared/save-error";
 import { useT } from "../../i18n";
 import { titleLinkPayload } from "../../common/title-link";
 import {
@@ -102,10 +102,10 @@ export function ProjectDetailSkeleton({
   sidebar?: boolean;
   layoutId?: string;
 } = {}) {
-  const isMobile = useIsMobile();
+  const isMobileViewport = useMobileBreakpoint();
   const { defaultLayout } = useDefaultLayout({ id: layoutId });
   const sidebarOpen =
-    sidebar && !isMobile && getAnimatedRightSidebarInitialOpen(true, defaultLayout);
+    sidebar && isMobileViewport !== true && getAnimatedRightSidebarInitialOpen(true, defaultLayout);
   const restoredSidebarPercent =
     typeof defaultLayout?.sidebar === "number" && defaultLayout.sidebar > 0
       ? defaultLayout.sidebar
@@ -145,8 +145,8 @@ export function ProjectDetailSkeleton({
             <Skeleton className="size-7 rounded-md" />
           </div>
         </PageHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className={cn(OBJECT_PAGE_BODY, "space-y-8")}>
+        <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]">
+          <div className={OBJECT_PAGE_BODY}>
             <div className="flex items-center gap-3">
               <Skeleton className="size-12 shrink-0 rounded-xl" />
               <Skeleton className="h-7 w-56" />
@@ -177,7 +177,7 @@ export function ProjectDetailSkeleton({
             "hidden shrink-0 overflow-hidden border-l p-4 [scrollbar-gutter:stable] md:block",
             restoredSidebarPercent === undefined
               ? "w-80"
-              : "min-w-[260px] max-w-[420px]",
+              : "min-w-65 max-w-105",
           )}
           style={
             restoredSidebarPercent !== undefined
@@ -269,14 +269,14 @@ export function ProjectDetail({
       });
     }
   }, [project?.id, project?.title, project?.description, project?.icon, project?.status, recordRecentContext, wsId]);
-  const issueTab = useIssuesScope(`project:${projectId}`);
   const issueScope = useMemo(
-    () => ({ type: "project" as const, projectId, actorKind: issueTab }),
-    [projectId, issueTab],
+    () => ({ type: "project" as const, projectId }),
+    [projectId],
   );
   const { data: members = [] } = useQuery(memberListOptions(wsId));
   const { data: agents = [] } = useQuery(agentListOptions(wsId));
   const updateProject = useUpdateProject();
+  const sharedSaveError = useSharedSaveError();
   const paidFeatureError = usePaidFeatureErrorMessage();
   const deleting = deleteProject.isPending;
   const { data: pinnedItems = [] } = useQuery({
@@ -307,8 +307,18 @@ export function ProjectDetail({
       },
     );
   };
-  const isMobile = useIsMobile();
+  const isMobileViewport = useMobileBreakpoint();
+  const breakpointReady = isMobileViewport !== undefined;
+  const isMobile = isMobileViewport === true;
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  // An Overview title edit that has not been saved yet, lifted here so a
+  // layout switch that remounts the page body keeps it. Once the title is
+  // saved (or changed elsewhere) the project's own title is the source again.
+  const [titleDraft, setTitleDraft] = useState<string | undefined>(undefined);
+  const projectTitle = project?.title;
+  useEffect(() => {
+    setTitleDraft(undefined);
+  }, [projectId, projectTitle]);
 
   // Overview / Issues. An explicit ?tab= wins and is remembered; otherwise the
   // project opens on the tab this person last left it on.
@@ -353,7 +363,7 @@ export function ProjectDetail({
     handleResize: handleDesktopSidebarResize,
   } = useAnimatedRightSidebarState(desktopSidebarInitialOpen);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const sidebarOpen = isMobile ? mobileSidebarOpen : desktopSidebarOpen;
+  const sidebarOpen = !breakpointReady ? false : isMobile ? mobileSidebarOpen : desktopSidebarOpen;
   const [workflowSheetOpen, setWorkflowSheetOpen] = useState(false);
   // The flow panel is its own modal sheet; it can't stack over the mobile sidebar sheet.
   const openWorkflowSheet = useCallback(() => {
@@ -368,6 +378,7 @@ export function ProjectDetail({
   }, [isMobile]);
 
   const handleToggleSidebar = useCallback(() => {
+    if (!breakpointReady) return;
     if (isMobile) {
       setMobileSidebarOpen((open) => !open);
       return;
@@ -381,7 +392,7 @@ export function ProjectDetail({
       if (nextOpen) panel.expand();
       else panel.collapse();
     });
-  }, [beginDesktopSidebarToggle, isMobile, sidebarRef]);
+  }, [beginDesktopSidebarToggle, breakpointReady, isMobile, sidebarRef]);
 
   useRightSidebarShortcut(rightSidebarShortcutTargetRef, handleToggleSidebar);
 
@@ -391,12 +402,14 @@ export function ProjectDetail({
     (data: Parameters<typeof updateProject.mutate>[0] extends { id: string } & infer R ? R : never) => {
       if (!project) return;
       // Field edits roll back silently; a plan refusal (a lead who would join
-      // a private project) needs saying why.
+      // a private project) and a personal copy as lead need saying why.
       updateProject.mutateAsync({ id: project.id, ...data }).catch((err: unknown) => {
-        if (isFeatureLockedError(err)) toast.error(paidFeatureError(err, ""));
+        const shared = sharedSaveError(err);
+        if (shared) toast.error(shared);
+        else if (isFeatureLockedError(err)) toast.error(paidFeatureError(err, ""));
       });
     },
-    [project, updateProject, paidFeatureError],
+    [project, updateProject, paidFeatureError, sharedSaveError],
   );
 
   const handleStatusChange = useCallback(
@@ -411,10 +424,7 @@ export function ProjectDetail({
   // A breakdown row opens the Issues tab showing just that slice.
   const showFilteredIssues = useCallback(
     (filter: BreakdownFilter) => {
-      // Any slice lands on the All tab: Members or Agents would hide half of
-      // them, and each tab keeps its own filters.
-      useIssuesScopeStore.getState().setScope(`project:${projectId}`, "all");
-      const store = getIssueSurfaceViewStore(issueScopeKey({ type: "project", projectId, actorKind: "all" }));
+      const store = getIssueSurfaceViewStore(issueScopeKey({ type: "project", projectId }));
       store.getState().clearFilters();
       if (filter.kind === "assignee") {
         store.setState({ assigneeFilters: [{ type: filter.type, id: filter.id }] });
@@ -598,29 +608,72 @@ export function ProjectDetail({
     </Tooltip>
   );
 
+  const projectListLink = (
+    <AppLink
+      href={wsPaths.projects()}
+      aria-label={t(($) => $.archive.back_to_list)}
+      title={t(($) => $.archive.back_to_list)}
+      className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "h-7 shrink-0 gap-1 px-1.5 text-muted-foreground")}
+    >
+      <ArrowLeft className="size-4" aria-hidden="true" />
+      <span className="hidden @2xl/project-header:inline @2xl/issue-header:inline">
+        {t(($) => $.detail.back_to_list)}
+      </span>
+    </AppLink>
+  );
   const projectTabs = (
     <ProjectTabs tab={tab} onTabChange={handleTabChange} issueCount={project.issue_count} />
   );
 
-  return (
-    <>
-    <ResizablePanelGroup
-      data-mc="object-page"
-      data-type="project"
-      orientation="horizontal"
-      className="flex-1 min-h-0"
-      defaultLayout={defaultLayout}
-      onLayoutChanged={onLayoutChanged}
-    >
-      <ResizablePanel id="content" minSize="50%">
-        <div ref={rightSidebarShortcutTargetRef} className="flex h-full flex-col">
-          {tab !== "issues" ? (
+  const detailContent = (
+    <div ref={rightSidebarShortcutTargetRef} className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+      {tab !== "issues" ? (
+        <>
+          <ProjectOverviewHeader
+            project={project}
+            beforeTitle={projectListLink}
+            tabs={projectTabs}
+            menu={projectMenu}
+            badge={archived ? <ArchivedProjectTag /> : undefined}
+            trailing={
+                  <>
+                    {headerAction}
+                    {sidebarToggle}
+                  </>
+                }
+          />
+          {archived && (
+            <div className={cn("shrink-0 pt-2", PAGE_GUTTER)}>
+              <ArchivedProjectNotice project={project} readOnly={guest} />
+            </div>
+          )}
+          {tab === "overview" ? (
+            <ProjectOverviewBody
+              project={project}
+              onUpdate={handleUpdateField}
+              titleDraft={titleDraft}
+              onTitleDraftChange={setTitleDraft}
+              readOnly={guest}
+            />
+          ) : (
+            <ProjectActivityPage projectId={project.id} />
+          )}
+        </>
+      ) : (
+        <IssueSurface
+          scope={issueScope}
+          modes={["board", "list", "table", "swimlane", "gantt"]}
+          allowCreate={!archived}
+          renderHeader={({ controller }) => (
             <>
-              <ProjectOverviewHeader
-                project={project}
-                tabs={projectTabs}
-                menu={projectMenu}
-                badge={archived ? <ArchivedProjectTag /> : undefined}
+              <IssueViewHeader
+                controller={controller}
+                base={{ kind: "project", project }}
+                beforeTitle={projectListLink}
+                baseBadge={archived ? <ArchivedProjectTag /> : undefined}
+                hideCreate={archived}
+                afterTitle={projectTabs}
+                baseMenu={projectMenu}
                 trailing={
                   <>
                     {headerAction}
@@ -633,71 +686,71 @@ export function ProjectDetail({
                   <ArchivedProjectNotice project={project} readOnly={guest} />
                 </div>
               )}
-              {tab === "overview" ? (
-                <ProjectOverviewBody project={project} onUpdate={handleUpdateField} readOnly={guest} />
-              ) : (
-                <ProjectActivityPage projectId={project.id} />
-              )}
             </>
-          ) : (
-            <IssueSurface
-              scope={issueScope}
-              modes={["board", "list", "table", "swimlane", "gantt"]}
-              allowCreate={!archived}
-              renderHeader={({ controller }) => (
-                <>
-                  <IssueViewHeader
-                    controller={controller}
-                    base={{ kind: "project", project }}
-                    baseBadge={archived ? <ArchivedProjectTag /> : undefined}
-                    hideCreate={archived}
-                    afterTitle={projectTabs}
-                    baseMenu={projectMenu}
-                    trailing={
-                      <>
-                        {headerAction}
-                        {sidebarToggle}
-                      </>
-                    }
-                  />
-                  {archived && (
-                    <div className={cn("shrink-0 pt-2", PAGE_GUTTER)}>
-                      <ArchivedProjectNotice project={project} readOnly={guest} />
-                    </div>
-                  )}
-                </>
-              )}
-            />
           )}
-          </div>
-        </ResizablePanel>
-        {!isMobile && <ResizableHandle />}
-        {!isMobile && (
-        <ResizablePanel
-          id="sidebar"
-          {...rightSidebarPanelMotionProps}
-          data-right-sidebar-motion={desktopSidebarMotionEnabled ? "enabled" : undefined}
-          defaultSize={desktopSidebarOpen ? 320 : 0}
-          minSize={260}
-          maxSize={420}
-          collapsible
-          groupResizeBehavior="preserve-pixel-size"
-          panelRef={sidebarRef}
-          onResize={handleDesktopSidebarResize}
-        >
-          <AnimatedRightSidebar open={desktopSidebarVisualOpen} motionEnabled={desktopSidebarMotionEnabled}>
-            {sidebarContent}
-          </AnimatedRightSidebar>
-        </ResizablePanel>
-        )}
-        {isMobile && (
-          <Sheet open={mobileSidebarOpen} onOpenChange={setMobileSidebarOpen}>
-            <SheetContent side="right" showCloseButton={false} className="w-[320px] overflow-y-auto p-4">
-              {sidebarContent}
-            </SheetContent>
-          </Sheet>
-        )}
-      </ResizablePanelGroup>
+        />
+      )}
+    </div>
+  );
+
+  const mobileSidebar = (
+    <Sheet open={mobileSidebarOpen} onOpenChange={setMobileSidebarOpen}>
+      <SheetContent side="right" showCloseButton={false} className="w-80 overflow-y-auto p-4">
+        {sidebarContent}
+      </SheetContent>
+    </Sheet>
+  );
+
+  // Match IssueDetail: a narrow viewport gets a plain flex container and a
+  // Sheet sidebar. Keeping ResizablePanelGroup mounted (even with the handle
+  // hidden) still intercepts touch scrolling on mobile.
+  // Until the breakpoint is known, skip the desktop group so it cannot flash
+  // or rewrite the saved split at a narrow width. The first render must also
+  // match SSR, so we do not read window here.
+  const projectPage = !breakpointReady ? (
+    <div data-mc="object-page" data-type="project" data-testid="project-layout-pending" className="flex min-h-0 min-w-0 flex-1">
+      {detailContent}
+    </div>
+  ) : isMobile ? (
+    <div data-mc="object-page" data-type="project" data-testid="project-mobile-page" className="flex min-h-0 min-w-0 flex-1">
+      {detailContent}
+      {mobileSidebar}
+    </div>
+  ) : (
+    <ResizablePanelGroup
+      data-mc="object-page"
+      data-type="project"
+      orientation="horizontal"
+      className="flex-1 min-h-0"
+      defaultLayout={defaultLayout}
+      onLayoutChanged={onLayoutChanged}
+    >
+      <ResizablePanel id="content" minSize="50%">
+        {detailContent}
+      </ResizablePanel>
+      <ResizableHandle />
+      <ResizablePanel
+        id="sidebar"
+        {...rightSidebarPanelMotionProps}
+        data-right-sidebar-motion={desktopSidebarMotionEnabled ? "enabled" : undefined}
+        defaultSize={desktopSidebarOpen ? 320 : 0}
+        minSize={260}
+        maxSize={420}
+        collapsible
+        groupResizeBehavior="preserve-pixel-size"
+        panelRef={sidebarRef}
+        onResize={handleDesktopSidebarResize}
+      >
+        <AnimatedRightSidebar open={desktopSidebarVisualOpen} motionEnabled={desktopSidebarMotionEnabled}>
+          {sidebarContent}
+        </AnimatedRightSidebar>
+      </ResizablePanel>
+    </ResizablePanelGroup>
+  );
+
+  return (
+    <>
+    {projectPage}
 
       <ProjectWorkflowSheet project={project} open={workflowSheetOpen} onOpenChange={setWorkflowSheetOpen} />
       {archiveDialog}
@@ -747,7 +800,7 @@ export function ProjectDetail({
                 disabled={deleting}
                 aria-busy={deleting}
                 onClick={handleDelete}
-                className="bg-destructive text-white hover:bg-destructive/90"
+                className="bg-destructive text-background hover:bg-destructive/90"
               >
                 {deleting && <Spinner className="size-3.5" aria-hidden="true" />}
                 {t(($) => $.delete_dialog.confirm)}

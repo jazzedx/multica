@@ -27,9 +27,11 @@ When the scope is clear, assign directly to the matching [agent](/agents).
 
 Creating a squad requires a name and a leader. The squad leader automatically becomes a member; you can then add more members and fill in role descriptions and squad instructions.
 
+Choose a shared agent as leader when creating a squad, or turn on sharing for its current leader without removing it. Each requester uses their own copy and computer. Replies continue the same way: whoever replies in a thread runs their own copy, even when somebody else’s copy started the thread. A requester with no usable copy is asked to choose their computer first. To remove the current leader, first make another agent the leader.
+
 ## Execution flow after assignment
 
-When a non-Backlog issue is assigned to a squad, Multica immediately enqueues a run for the **leader agent** (not for every member). The flow then looks like this:
+Assigning an issue to a squad queues one run for the **leader agent** when the status allows auto-start and there are no unfinished [blockers](/issues#relations).
 
 1. **Leader claims the run.** The agent runtime picks up the run on its next poll, same as any other agent assignment.
 2. **Leader is briefed.** On claim, Multica appends three sections to the leader's system prompt — see [What the leader sees on every turn](#what-the-leader-sees-on-every-turn) below.
@@ -38,7 +40,7 @@ When a non-Backlog issue is assigned to a squad, Multica immediately enqueues a 
 5. **The dispatch turn leaves the parent `in_progress`.** Same agent-managed status contract as a direct agent assignment — coordinating the squad is working the parent's ask, so the parent moves from `todo` to `in_progress`, and dispatching members is not delivery, so it stays there while the squad works.
 6. **Leader stops.** The leader does not do the implementation itself. When the delegated member posts back — or when a sub-issue / stage barrier closes — the leader is re-triggered (unless the squad lets [members hand off directly](#collaboration-mode)) to read the update and either delegate the next step, escalate, move the parent to `in_review` once the overall goal is met, or stay silent. `done` is left to a human reviewer or existing integrations (for example a PR with close intent that merges).
 
-If the issue is in **Backlog**, the leader is not triggered: Backlog is a parking lot, same rule as for direct agent assignment.
+As with [direct assignment](/assigning-issues), assigning a squad in a parked or terminal status does not start a run. Backlog is parked only when auto-start is off for that status.
 
 The clip below opens **Platform Team** (leader: Engineer; members: Reviewer and Docs) and assigns an issue to the squad so the leader plans and coordinates the handoff.
 
@@ -76,6 +78,8 @@ With **Members hand off directly**, the issue goes back to the leader when:
 
 These limits are fixed. Each handoff appears on the issue timeline, with its round and, when the issue went back to the leader, the reason.
 
+In both modes, a member's first failed run wakes the leader, who can retry it or pick someone else. Automatic recovery stops when the leader hands the work back to the same member and that member fails again after its provider refused an earlier run over quota or access, or fails 3 times for any other reason. With **Members hand off directly**, it also stops when a shared agent leads the squad and the person the work is for no longer has a usable copy of it. In both modes, it stops when the squad's leader is no longer shared with that person. A notice on the issue says why. Fix the cause and retry manually, or choose another member.
+
 ## Leader re-trigger rules
 
 After the first dispatch, the leader is woken up automatically by **most subsequent comments** on the issue. The exact rules:
@@ -106,9 +110,69 @@ A human member's `@member` / `@all` comment only notifies people. A worker agent
 
 @-mentioning a specific member directly hands the work to that member.
 
+## Collaboration boards
+
+The **Collaboration** section of the **Boards** panel shows the whole workspace's recent work, drawn three ways from one snapshot. The boards are read-only, and update as runs start, hand off and finish. The same six numbers sit above every board: runs in progress, queued runs, issues that need attention, handoffs, agents with runs, and runs outside issues.
+
+| Board | What it shows |
+|---|---|
+| **Agent collaboration** | Who asked for the work, which agents did it, and where it ended up. Agents are grouped under the squad each run was for; work outside any squad sits under **No squad**. A line between two agents is a handoff, with how many there were. Point at a node to light its path; select it to list what is behind it. |
+| **Squad activity** | The same picture with each squad folded into one node, so only the handoffs between squads remain. A squad's node says how much is running and how many of its issues need attention. Select a squad to see its agents, its issues and the handoffs inside it, and to open its [run graph](#run-graph) under the board. The squad's name in **Selection** links to its page. |
+| **Task timeline** | Every top-level issue with a run in the time window, plus the open issues assigned to an agent or a squad with no run in the window. Issues that need attention come first, then those in review, then what is running. Each row has its sub-issues done, the agents involved, runs, run time and handoffs. Select an issue to see its runs on a timeline: one lane per agent, one bar per run as wide as the run took, a thin line for the wait in the queue before it, and a line for each handoff. Select a bar to see that run. |
+
+- **Time window**: **1 hour**, **24 hours** (the default) or **7 days**, shared by the three boards and the run graph. The header says the moment the picture was taken.
+- **What is drawn**: runs on issues. Chats, autopilot runs that file no issue, quick creates and runs on doc comments are counted under **Runs outside issues**, with how many of them failed, and not drawn.
+- **Needs attention**: an open issue whose latest run failed, or that is blocked. It is the same set under the number at the top, in the **Needs attention** outcome and on the issue rows; on the agent and squad boards, select the number to list the issues; on **Task timeline** they are the first rows. A failed run that a later run made good no longer counts.
+- **Requested by**: the requester recorded on the issue, or else the person behind its first run, whatever the time window; when neither names anyone, the member who created the issue. A sub-issue an agent created belongs to whoever asked for the issue above it.
+- **Access**: issues in a [private project](/projects#private-projects) you can't see are left out, and their runs still count for the agent that ran them. Agents you can't see are left out along with their runs.
+
+On a busy workspace the boards cover the 500 most recent runs (a run still in progress is never dropped for a finished one) and the 100 most recently updated assigned issues with no run in the window, and show **Showing recent activity only.** when something was left out.
+
+### Run graph
+
+A squad's **Run graph** shows that squad's recent work as one live picture. It is read-only, and updates as runs start, hand off and finish. It opens on the **Squad activity** board, under the board's own picture, and there are two ways to open it:
+
+- **From the board**: select the squad's node on **Squad activity**. Selecting another squad shows that squad's graph instead.
+- **From the squad's page**: select **Run graph** beside the **Members** heading. It opens the board with that squad's graph open, even when the squad has no node on the board in the current time window.
+
+**Close run graph** closes it, and so does selecting the squad's node again, or a node that has no run graph (a requester, an outcome, **No squad**). The squad's name at the top of the graph links to the squad's page. The page address names the open squad, so the link can be shared.
+
+Work moves from left to right across four columns:
+
+| Column | What it shows |
+|---|---|
+| **Issues** | The squad's open issues: those a run for the squad touched in the time window, and those assigned to the squad that no run touched. |
+| **Leader** | The leader agent, with its current run and how many runs wait behind it. |
+| **Members** | Every member. Agents show their current run and queue the same way. An agent that ran for the squad without being a member (one that has left it, or one a member handed work to) comes after them. |
+| **Outcomes** | Where issues ended up: **In review**, **Done**, or **Needs attention** (an open issue whose latest run failed, or that is blocked; a failed run that a later run made good no longer counts). An issue that needs attention also stays under **Issues**. |
+
+A line runs from an issue to the agent that picked it up, from one agent to the next when work is handed off, and from there to the outcome. A number on a line between two agents is how many handoffs there were. An issue that waits for another is joined to its blocker.
+
+- **Time window**: the one in the page header, shared with the boards. The run graph has no time window of its own.
+- **Follow one issue**: select an issue to highlight its whole chain; pointing at it previews the highlight. **Selection**, beside the graph or under it in a narrow window, lists its runs, with a link to each run's transcript and, for runs in progress, the number of tool calls. Select an agent to list its runs.
+- **Requested by**: when the window holds work from more than one person, pick a person to dim everyone else's work. An issue's requester is the same person as on the boards: the requester recorded on the issue, or else the person behind its first run, whatever the time window; when neither names anyone, the member who created the issue. A sub-issue an agent created belongs to whoever asked for the issue above it. Work that no person started is marked **Automation**.
+- **Many issues**: when the squad has more than 14 issues to draw, the **Issues** column ends with **N more**. Select it to draw them all in place; **Show fewer issues** under the graph folds them back.
+- **Private projects**: runs on issues in a [private project](/projects#private-projects) you can't see stay in the picture as one **Restricted issues** node. The issues, their titles, the people involved and the transcripts are not shown.
+
+On a busy squad the graph covers the squad's 500 most recent runs (a run still in progress is never dropped for a finished one) and the 100 most recently updated open issues assigned to it with no run in the window, and shows **Showing recent activity only.** when something was left out.
+
+The run graph and the boards read the same data by the same rules; the run graph takes only the runs that were for this squad. An issue's requester, state and outcome therefore agree between the two. The exception is an issue that also has runs that were not for this squad: those runs are not on this graph.
+
 ## Squads and Access
 
 Adding an agent to a squad does not bypass its [Access](/agents#permissions-and-access). When regular members create or manage squads, they can only pick agents they are allowed to run.
+
+When a scheduled check resumes a member-created issue assigned to a squad, the original creator keeps the credit. This gives the run no personal Git access. To request a push, comment on the issue yourself.
+
+If you set a one-time wakeup for the assigned squad leader, the leader and subsequent handoffs on that issue can read project repositories while your access remains valid. The wakeup does not authorize pushes.
+
+When a worker finishes a task the leader assigned and a one-time watch wakes the leader, the squad can keep reading the project repositories across handoffs. Multica checks that replies from different workers refer to the same dispatch.
+
+When adding members, search by the shared name or your personal copy’s name. Both lead to the same entry. The picker and squad roster show your own copy, linked computer and offline status. Each requester runs the agent on their own linked computer.
+
+Add each shared agent once as a member. The first time you assign work to the squad, choose your computer and confirm. Multica creates your missing copies and continues the assignment. Cancel to keep your draft. You can remember the computer for this squad on this device. Shared agents added later then use it automatically. Existing bindings stay in place. You need a computer only when work starts: assigning without starting a run, or while the issue is in a parked status, does not ask for one. If the issue is started later and you still have no usable copy, no run starts, and a notice on the issue says that a computer has to be chosen.
+
+If the requester’s computer is offline, assigning an issue to the squad, creating one for it or mentioning it queues the run, which waits for that computer to reconnect. It does not wait forever: if the computer stays offline past the reconnect grace (3 hours by default), the run fails, is not retried automatically and has to be [rerun](/tasks#manual-retry); see [State and timeout quick reference](/tasks#state-and-timeout-quick-reference). A run that wakes the leader because sub-issues finished or blocking issues closed waits without a time limit. If the issue leaves the squad before the run starts, the waiting run is cancelled, except one started by a comment or by a wakeup somebody scheduled. Workflow steps do not wait: an issue cannot enter a step handled by a shared agent, or by a squad one leads, until the requester’s computer is online.
 
 Whether a member can assign or @-mention a squad also depends on whether they can run the squad's leader. If the leader is archived, or the current member isn't allowed to run it, the squad can't be assigned or @-mentioned.
 
@@ -118,11 +182,21 @@ Any workspace member can create a squad. Creators can modify and archive their o
 
 Squad names don't have to be unique within the workspace. When changing the leader, the new leader joins the squad automatically; the current leader can't be removed directly — designate another leader first.
 
+## Start from a template
+
+A self-hosted server can offer squad templates: its operator points it at a directory of templates (`MULTICA_SQUAD_TEMPLATES_DIR`), and an update to that directory shows up without a restart. Without one the list is empty. Workspace owners and admins see **Start from a template** on the Squads page; it lists the server's templates and previews the one you pick against this workspace: what would be created, what is already there and reused, and what an existing agent or squad still lacks.
+
+Setting one up creates the squad, its agents and the skills they use. It asks for a runtime only when an agent has to be created; agents that already exist keep theirs. The agents it creates belong to whoever set it up; once that person has left the workspace, setting the template up again is refused and names those agents. Invite the person back, or rename the agents so that new ones are created.
+
+**Uninstall...** in the same dialog takes a template out again: its squad and agents are archived and its skills deleted. Archived agents can be restored on the Agents page; deleted skills cannot. Anything changed after it was set up is kept unless you choose to remove that too. A squad that still has unfinished issues is kept while its leader is archived, because archiving the squad would hand those issues to its leader.
+
 ## Archiving a squad
 
 Once archived, a squad disappears from lists, assignee pickers, and the @-menu, and cannot be restored.
 
 To keep existing work owned, issues, automations, and workflow steps currently assigned to the squad transfer to the former leader agent. Historical comments and activity records remain. If you need the same routing later, create a new squad.
+
+If the leader is a shared agent, each issue goes to the personal copy of the person the squad was last working for on it, or of the issue's requester or creator if the squad has not started. The author's issues go to the shared agent itself. If that person has no single usable copy, or can no longer see the issue's project, the issue becomes unassigned.
 
 <Callout type="warning">
 Archiving cannot be undone.

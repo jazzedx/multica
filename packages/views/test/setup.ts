@@ -1,5 +1,16 @@
-import "@testing-library/jest-dom/vitest";
+// The type-only import keeps jest-dom's matcher types for every suite; the
+// runtime module is loaded only where there is a DOM for it to assert on.
+import type {} from "@testing-library/jest-dom/vitest";
+import { configure } from "@testing-library/react";
 import "@multica/vitest-setup/web-storage";
+
+if (typeof window !== "undefined") {
+  await import("@testing-library/jest-dom/vitest");
+  // Large browser-like suites can briefly yield while a component finishes
+  // loading under parallel workers. Keep async DOM assertions from timing out
+  // during that scheduling window while Vitest still bounds each test.
+  configure({ asyncUtilTimeout: 5_000 });
+}
 
 // Everything below patches gaps in jsdom. Pure-logic suites opt out of jsdom
 // with `// @vitest-environment node` and share this file, so there is no DOM to

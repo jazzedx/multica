@@ -15,3 +15,12 @@ export {
   CollectionNameCell,
   CollectionTag,
 } from "./collection-cells";
+export {
+  CollectionDataTable,
+  CollectionDataTableEmptyRow,
+  CollectionDataTableHeaderCell,
+  type CollectionDataTableColumn,
+  type CollectionDataTableProps,
+  type CollectionDataTableSort,
+  type CollectionDataTableSortDirection,
+} from "./collection-data-table";

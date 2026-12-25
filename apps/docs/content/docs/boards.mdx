@@ -1,0 +1,115 @@
+---
+title: Boards
+description: The Boards panel groups every board, plus Code activity and Servers, into five sections; the Boards page holds five views over the same issues.
+---
+
+**Boards** in the rail opens a panel with five sections:
+
+| Section | Rows |
+| --- | --- |
+| Overview | Overview, My workbench |
+| Delivery | Project delivery, Delivery efficiency, Task breakdown |
+| Collaboration | Agent collaboration, Squad activity, Task timeline (see [Squads](/squads#collaboration-boards)) |
+| Engineering & ops | Code pipeline, Code activity, Ops board, Servers |
+| Usage | Usage & cost |
+
+**Code activity** (`/repositories`) and **Servers** (`/servers`) no longer have their own rail entries; they live in the **Engineering & ops** section, at the same addresses.
+
+The **Boards** page holds five views over the same workspace:
+
+- **My workbench** — your own queue: issues waiting on you and what your agents are doing.
+- **Project delivery** — one row per project with its risks and blockers, for reviewing a whole delivery rather than one task. Below the projects it shows the team's workload: tasks created and completed, agent runs, tokens and reference cost, code, priority-weighted contribution, and split-screen comparison.
+- **Delivery efficiency** (formerly the task board) — the workspace's issues as columns by status, with the queue, a list view, and run statistics. Its stats show delivery KPIs, a daily run trend, and time per stage (summary and single-task views) with a stage-by-reason split for the selected workflow and period (7 days, 30 days, or all time). With all time, the run trend still draws the last 30 days. **Completed tasks** and **Avg delivery cycle** count a task when it was completed inside the period, and cover only tasks with agent activity in that period. In the stage-by-reason split, each cell is a share of the stage's whole duration: overlapping runs count once, a run comes before waiting for review, and **Other / idle** is the time that neither explains, including runs from before the period.
+- **Code pipeline** (formerly the pipeline board) — activity on the linked repositories: a top strip with the current deployed version and the share of commits produced through Multica agents, CI/CD build and deployment records, daily commits by source, the commit list (filter by source and member, roll up by member), and merged and waiting merge requests. It opens as soon as one repository has answered and says how many are loaded; the figures keep growing until the rest arrive.
+- **Ops board** — health of the connected servers: reachability, peak CPU, memory and disk, and the alerts that need attention (servers are connected in **Settings → Server connections**).
+
+Each view has its own address, so a link you send opens the same one: `/boards?view=delivery`. Switching views leaves the rest of the query string alone, and `/boards` with no `view` opens **Delivery efficiency**. Each board refreshes on its own — the delivery board polls about once a minute — and the sync line in the header refreshes immediately when you click it.
+
+## Project delivery
+
+A row is a project, not a task. The table shows the projects you can see, those at risk first and then by due date, and it keeps a project in the list even before anyone has filled in its delivery fields. Those three fields are the only thing stored for this board; a project with none shows `—`.
+
+Five columns, left to right:
+
+| Column | What it shows |
+| --- | --- |
+| Project | The project's title and what needs attention: days late, due today or tomorrow, blocked or failed tasks, your reviews, or no tasks yet |
+| Risks & blockers | How many of the project's tasks are blocked, overdue, or due within three days; click to list them |
+| Owner / due date | The project's lead and its due date |
+| Tasks completed | Completed tasks out of the tasks in scope, with a progress bar; cancelled tasks are out of scope |
+| Next step | The task to deal with next and who has it; click to open it |
+
+Expanding a row shows the deliverable, who it is delivered to, the group and the planned dates, with the **Edit** button, above the project's tasks. Tasks that belong to no project share one **No project** row at the end of the table; filtering or searching hides it.
+
+**Filter projects** narrows the table, and each option shows its count:
+
+| Option | Projects it keeps |
+| --- | --- |
+| All projects | Every project you can see |
+| My reviews | Unfinished projects with a task waiting for your review |
+| Project past due | Unfinished projects with tasks whose due date has passed; a project with no due date never counts |
+| Blocked | Unfinished projects with a blocked task |
+
+The group filter keeps one group. The search box matches the project title, the deliverable, who it is delivered to, and the next task. The counts follow the group and the search.
+
+## Tasks under a project
+
+Expanding a row lists the project's tasks from the task list itself, newest activity first, with each task's status and how far through its workflow it sits. Clicking a task opens the task drawer on the same page.
+
+A project can have more tasks than one request returns, so the drill-down says how many it has — **Showing 50 of 137 tasks** — and **Load more** brings in the rest.
+
+## Editing a project's delivery fields
+
+**Edit** on a row opens the three fields in place. Saving writes them in one request: the first save creates the project's record, and later ones update it, so a refresh still shows what you saved.
+
+You can edit a project you created or lead, and a workspace owner or admin can edit any project. Guests cannot edit these fields. Everyone else sees the button greyed out, with the reason when they hover over it, and the server rejects the write even if the request is made directly.
+
+## Risks, workload, and comparison
+
+The **Project delivery** board merges the delivery board with the former workload board:
+
+- **Risks and blockers** — a column of the project table, not a section of its own. Clicking a project's counts opens a panel with its open tasks that are blocked, past their due date, or due within three days, each with identifier, owner, due date, priority and risk kind; clicking a task opens it. A task counts as blocked when its status is explicitly blocked, or when it has started and an open blocker or dependency still holds it; unstarted tasks such as todo are not counted even with a blocker link. Backed by `GET /api/workspaces/{id}/delivery-risks`.
+- **Project rows** — the one-row-per-project table and inline delivery fields come before the figures about people, in compare mode too. The time range and the workload scope in the toolbar do not filter them.
+- **Workload** — attributed to the person who drove the task (requester first, else the human behind the task's first agent run or origin task, else its member creator). The range is **Daily** (today, by hour) or 7 / 30 / 90 days.
+- **Created and completed by day** — next to the backlog trend, newest first: how many tasks were created and how many completions happened on each day, or in each hour with **Daily**. It counts every move to done, so a task that is reopened and completed again counts twice here and once in **Tasks completed**, and a task created as done appears only in **Tasks completed**.
+- **Contribution and task value** — tasks are weighted by priority (urgent 5, high 4, medium 3, low 2, none 1); the member table shows each member's contribution score and completed score and ranks members by the completed score. Expanding a member lists the latest tasks created in the range with their weights.
+- **Compare** — the **Compare** button in the toolbar switches to split-screen mode: left and right panes each pick a time range, load its data, and automatically list data differences, member differences and the tasks created in each range (shown with their current status, not as changes between the ranges), with quick presets for today vs yesterday, this week so far vs the same days last week, and this month so far vs the same days last month. The current week and month are still running, so the baseline runs to the same weekday of last week or the same day of last month; when last month is shorter it stops at that month's last day, so at a month's end the two sides can differ by a few days.
+- **Export data** — **Export data** downloads what the page currently renders as one standalone HTML file, following the selected range (Daily / 7 / 30 / 90 days); in compare mode the split-screen comparison is exported as shown.
+
+Every headline card and every column of the member table explains itself when you hover over it or reach it with the keyboard. The figures that are easiest to confuse:
+
+| Figure | Unit | Counted by |
+| --- | --- | --- |
+| Tasks created | Tasks | Creation date; tasks cancelled later stay in |
+| Tasks completed | Tasks | The date they moved to done, whenever they were created; each task once, even if reopened or cancelled afterwards |
+| New and done | Tasks | Created in the period and done at the cutoff |
+| New task completion | Percent | New and done ÷ tasks created; cancelled tasks stay in the denominator |
+| Agent runs | Runs, not tasks | The run's creation date; one task can have many |
+| Tokens and reference cost | Tokens, US dollars | The date the usage was reported |
+
+The workload board shows tasks and trends while it loads code contributions. Export becomes available when that first request finishes. An automatic refresh keeps the previous code figures on screen until the new ones arrive.
+
+## Repository contributions
+
+The **Code activity** page counts each commit once within the selected dates. Pull requests are listed separately. When an administrator registers upstream history, the author table separates team and upstream commits by revision ID. Both count toward the total.
+
+For a standalone SSH repository, an administrator can share read-only commit statistics with workspace members. If the report is missing or more than 15 minutes old, the board marks coverage as incomplete. These reports omit file changes and pull requests.
+
+## CI/CD builds and deployments
+
+The Code pipeline's CI/CD block lists the latest 100 builds the deploy process reported; the current version is shown even when it is older than those. Deploys run as a bus: a deploy registers as **Queued** first, waits for the running build to finish, docks a merge window (default 5 minutes, configurable with `DEPLOY_BATCH_WINDOW`; departs early once `vertex-dev` has been quiet for about 30 seconds), and then builds `vertex-dev`'s latest commit instead of only the commit that triggered it — every commit that landed during the window ships in that one build.
+
+A queued deploy whose commit a later build already carried live is marked **Merged**, with a link to the build that carried it, and never builds. One that stops while it is still waiting is marked **Failed** and shows no duration, because it never built. One that is interrupted while it builds or switches over is marked **Failed** too, and its commit can be deployed again. A build that is still running does not count as live: a deploy it might carry stays queued, and builds itself if that build fails. The same commit never builds twice while a build of it is running or has succeeded; a build that has run for more than two hours without reporting a result no longer blocks its commit. A commit message with 【加急】 or a `Deploy-Express: true` trailer skips the window; one express ride per commit author per 30 minutes, and a throttled one queues normally with the row noting the downgrade. A build that carries several commits shows **+N commits** with each carried commit on hover (the first seven characters of the SHA, subject and author; the newest 200 when there are more). Hovering the failed badge of a failed row explains why it failed, e.g. a stalled build.
+
+The build table pages at 10 builds per page. Every help trigger on the panel — the `?` icons, the **Express** chip and **+N commits** — opens a dark tooltip on hover with a bold heading and one bullet per rule.
+
+The overview's version card names the Multica deployment: it reads **Current Vertex Multica version** when all repositories are selected and the workspace contains the multica repository, or when the multica repository alone is selected. Selecting any other repository alone hides the card, leaving two cards. With no build reported, the CI/CD block says the deploy script reports builds and, for an admin, offers a **Copy workspace ID** button whose hover names the workspace ID, the server URL and `MULTICA_BUILD_REPORT_TOKEN`; members see only the note that an admin sets it up.
+
+Long repository names, commit subjects and merge request titles end in an ellipsis inside their select menu or table cell, with the full text on hover; menus that list user content are capped at 20rem so a long name cannot widen them.
+
+The rows show the state (building with a pulse, queued, merged, failed), an **Express** chip explaining how an express build was triggered, and a bus line beside the title: how many deploys are waiting, what the running build carries, or — when nothing is in flight — a hint that 【加急】 exists for urgent fixes. The duration figures cover all history, count successful builds only and note how many samples came through the express lane. The panel never triggers a deploy; it only shows what the deploy process reports.
+
+## Related
+
+- [Projects](/projects) — the project a row stands for, and its tasks.
+- [Analytics](/analytics) — cost, tokens and failures by agent. The delivery board shows tokens and reference cost by member only.

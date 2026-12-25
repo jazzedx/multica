@@ -1,7 +1,7 @@
 "use client";
 
+import { deploymentOffers } from "@multica/core/deployment";
 import {
-  useCallback,
   useEffect,
   useMemo,
   useState,
@@ -12,13 +12,14 @@ import {
   Check,
   Download,
   ExternalLink,
+  KeyRound,
   Laptop,
   Loader2,
   Plus,
   Server,
   SquareTerminal,
 } from "@multica/ui/icons";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useAuthStore } from "@multica/core/auth";
 import { useWorkspaceId } from "@multica/core/hooks";
@@ -34,11 +35,7 @@ import {
 import { agentTaskSnapshotOptions } from "@multica/core/agents";
 import { chatSessionsOptions } from "@multica/core/chat/queries";
 import { runtimeProfileListOptions } from "@multica/core/runtimes";
-import {
-  runtimeListOptions,
-  runtimeKeys,
-} from "@multica/core/runtimes/queries";
-import { useWSEvent } from "@multica/core/realtime";
+import { runtimeListOptions } from "@multica/core/runtimes/queries";
 import {
   agentListOptions,
   memberListOptions,
@@ -63,6 +60,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@multica/ui/components/ui/dropdown-menu";
+import {
+  SelfHostedSettingsLink,
+  useSelfHostedSettingsHref,
+} from "./self-hosted-settings-link";
 import {
   MikaRuntimeChoice,
   type MikaRuntimeSelection,
@@ -103,9 +104,11 @@ import {
 } from "./pending-runtime";
 import {
   buildRuntimeMachines,
+  partitionMachinesByKind,
   runtimeRowLabel,
   type RuntimeMachine,
 } from "./runtime-machines";
+import { MachineKindBadge, MachineLabelChips } from "./machine-kind";
 import {
   HealthIcon,
   ProviderIconStack,
@@ -113,6 +116,7 @@ import {
   useHealthLabel,
 } from "./shared";
 import { useT, useTimeAgo } from "../../i18n";
+import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
 
 export interface RuntimesPageProps {
   /** Desktop-only daemon id used to identify this device. */
@@ -191,9 +195,12 @@ export function RuntimesPage({
   const isAuthLoading = useAuthStore((state) => state.isLoading);
   const currentUserId = useAuthStore((state) => state.user?.id);
   const wsId = useWorkspaceId();
-  const qc = useQueryClient();
   const paths = useWorkspacePaths();
-  const { data: qoderConnection, isLoading: qoderLoading } = useQuery(qoderOptions(wsId));
+  const offers = deploymentOffers();
+  const { data: qoderConnection, isLoading: qoderLoading } = useQuery({
+    ...qoderOptions(wsId),
+    enabled: offers.hostedRuntimes,
+  });
   const navigation = useNavigation();
   const [qoderDialogOpen, setQoderDialogOpen] = useState(false);
   const [showConnectDialog, setShowConnectDialog] = useState(false);
@@ -218,11 +225,6 @@ export function RuntimesPage({
     chatSessionsOptions(wsId),
   );
 
-  const handleDaemonEvent = useCallback(() => {
-    qc.invalidateQueries({ queryKey: runtimeKeys.all(wsId) });
-  }, [qc, wsId]);
-  useWSEvent("daemon:register", handleDaemonEvent);
-
   const workloadIndex = useMemo(
     () => buildWorkloadIndex(agents, snapshot),
     [agents, snapshot],
@@ -230,7 +232,7 @@ export function RuntimesPage({
   const agentCountByRuntime = useMemo(() => {
     const counts = new Map<string, number>();
     for (const agent of agents) {
-      if (!agent.runtime_id) continue;
+      if (!agent.runtime_id || agent.archived_at) continue;
       counts.set(agent.runtime_id, (counts.get(agent.runtime_id) ?? 0) + 1);
     }
     return counts;
@@ -285,11 +287,13 @@ export function RuntimesPage({
         machine.runtimes.every((runtime) => runtime.provider === "qoder_cloud")
       ),
   );
-  const qoderAgentCount = agents.filter((agent) =>
-    runtimes.some(
-      (runtime) =>
-        runtime.id === agent.runtime_id && runtime.provider === "qoder_cloud",
-    ),
+  const qoderAgentCount = agents.filter(
+    (agent) =>
+      !agent.archived_at &&
+      runtimes.some(
+        (runtime) =>
+          runtime.id === agent.runtime_id && runtime.provider === "qoder_cloud",
+      ),
   ).length;
   const localMachine = machineList.find((machine) => machine.isCurrent);
 
@@ -305,9 +309,10 @@ export function RuntimesPage({
     qoder !== null &&
     (statusFilter === "all" ||
       (qoderConfigured && matchesStatus(qoderIsOnline(qoder))));
-  const visibleComingSoon = statusFilter === "all" ? COMING_SOON_SERVICES : [];
+  const visibleComingSoon =
+    offers.hostedRuntimes && statusFilter === "all" ? COMING_SOON_SERVICES : [];
   const showThisComputerRow =
-    !filtering && !isDesktop && machineList.length === 0;
+    deploymentOffers().desktopApp && !filtering && !isDesktop && machineList.length === 0;
   const showAddMachineRow = !filtering && machineList.length === 0;
   const showIntro =
     !listLoading &&
@@ -376,6 +381,12 @@ export function RuntimesPage({
           ) : null,
       },
       {
+        key: "cli_version",
+        header: t(($) => $.page.columns.cli_version),
+        width: 112,
+        cell: (row) => <RuntimeCliVersionCell row={row} />,
+      },
+      {
         key: "agents",
         header: t(($) => $.page.columns.agents),
         width: 56,
@@ -405,7 +416,7 @@ export function RuntimesPage({
     [t, currentUserId, members, bootstrapping],
   );
 
-  const machineRows: RuntimeRow[] = visibleMachines.map((machine) => ({
+  const toMachineRow = (machine: RuntimeMachine): RuntimeRow => ({
     kind: "machine",
     id: machine.id,
     machine,
@@ -413,7 +424,18 @@ export function RuntimesPage({
       (sum, runtime) => sum + (agentCountByRuntime.get(runtime.id) ?? 0),
       0,
     ),
-  }));
+  });
+  // Self-hosted cloud machines get their own group; the rest keep the
+  // machines group. It is called "Personal computers" only when self-hosted
+  // machines exist and it holds no vendor-hosted machine.
+  const machinesByKind = partitionMachinesByKind(machineList);
+  const selfHostedCount = machinesByKind.selfHosted.length;
+  const machinesAreAllPersonal = machinesByKind.personal.every(
+    (machine) => machine.section !== "cloud",
+  );
+  const visibleByKind = partitionMachinesByKind(visibleMachines);
+  const selfHostedRows = visibleByKind.selfHosted.map(toMachineRow);
+  const machineRows: RuntimeRow[] = visibleByKind.personal.map(toMachineRow);
   if (showThisComputerRow) {
     machineRows.push({
       kind: "action",
@@ -463,10 +485,24 @@ export function RuntimesPage({
   const groups: CollectionGroup<RuntimeRow>[] = nothingMatches
     ? []
     : [
+        ...(selfHostedRows.length > 0
+          ? [
+              {
+                key: "self_hosted",
+                label: t(($) => $.machine_kind.group_self_hosted),
+                count: selfHostedCount,
+                actions: <SelfHostedSettingsLink />,
+                rows: selfHostedRows,
+              },
+            ]
+          : []),
         {
           key: "machines",
-          label: t(($) => $.page.groups.machines.title),
-          count: machineList.length,
+          label:
+            selfHostedCount > 0 && machinesAreAllPersonal
+              ? t(($) => $.machine_kind.group_personal)
+              : t(($) => $.page.groups.machines.title),
+          count: machineList.length - selfHostedCount,
           rows: machineRows,
         },
         {
@@ -475,7 +511,15 @@ export function RuntimesPage({
           count: configuredCloudCount,
           rows: cloudRows,
         },
-      ];
+      ].filter((group) => offers.hostedRuntimes || group.key !== "cloud")
+        // The self-hosted group already lists machines; skip an empty
+        // machines header beneath it.
+        .filter(
+          (group) =>
+            group.key !== "machines" ||
+            selfHostedRows.length === 0 ||
+            group.rows.length > 0,
+        );
   const rowHref = (row: RuntimeRow) =>
     row.kind === "machine"
       ? paths.runtimeDetail(row.machine.id)
@@ -605,6 +649,7 @@ function AddRuntimeMenu({
   align?: "start" | "end";
 }) {
   const { t } = useT("runtimes");
+  const selfHostedSettingsHref = useSelfHostedSettingsHref();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -627,7 +672,7 @@ function AddRuntimeMenu({
               trailing={<Check className="size-4 text-muted-foreground" />}
               disabled
             />
-          ) : (
+          ) : !deploymentOffers().desktopApp ? null : (
             <AddMenuItem
               icon={<Laptop className="size-4 text-muted-foreground" />}
               title={t(($) => $.page.add_menu.this_computer)}
@@ -641,7 +686,17 @@ function AddRuntimeMenu({
             description={t(($) => $.page.add_menu.other_machine_hint)}
             onClick={onAddMachine}
           />
+          {selfHostedSettingsHref && (
+            <AddMenuItem
+              icon={<KeyRound className="size-4 text-muted-foreground" />}
+              title={t(($) => $.machine_kind.settings_link)}
+              description={t(($) => $.machine_kind.settings_link_hint)}
+              render={<AppLink href={selfHostedSettingsHref} />}
+            />
+          )}
         </DropdownMenuGroup>
+        {deploymentOffers().hostedRuntimes && (
+          <>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
           <DropdownMenuLabel>{t(($) => $.page.add_menu.cloud_services)}</DropdownMenuLabel>
@@ -679,6 +734,8 @@ function AddRuntimeMenu({
             />
           ))}
         </DropdownMenuGroup>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -745,8 +802,16 @@ function RuntimeNameCell({
           icon={<Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />}
           title={machine.title}
           badges={
-            machine.isCurrent ? (
-              <CollectionTag>{t(($) => $.machine.this_machine)}</CollectionTag>
+            machine.isCurrent ||
+            machine.kind === "self_hosted" ||
+            machine.labels.length > 0 ? (
+              <>
+                {machine.isCurrent ? (
+                  <CollectionTag>{t(($) => $.machine.this_machine)}</CollectionTag>
+                ) : null}
+                <MachineKindBadge machine={machine} />
+                <MachineLabelChips labels={machine.labels} max={3} />
+              </>
             ) : undefined
           }
           description={description}
@@ -888,6 +953,21 @@ function WorkloadText({
   );
 }
 
+// The daemon CLI version a machine reports — one value per machine, since
+// every runtime on it runs the same bundled `multica` CLI. The machine's
+// detail header already shows it; this column lets a whole workspace compare
+// versions at a glance and spot machines stuck on an old CLI.
+function RuntimeCliVersionCell({ row }: { row: RuntimeRow }) {
+  if (row.kind !== "machine") return null;
+  const version = row.machine.cliVersion;
+  if (!version) return <CollectionEmptyValue />;
+  return (
+    <TruncatedTooltip content={version}>
+      <span className="truncate font-mono">{version}</span>
+    </TruncatedTooltip>
+  );
+}
+
 function RuntimeWorkloadCell({ row }: { row: RuntimeRow }) {
   if (row.kind === "machine") {
     return row.machine.health === "online" ? (
@@ -922,7 +1002,7 @@ function RuntimeStatusCell({
       if (machine.isCurrent && bootstrapping && machine.runtimes.length === 0) {
         return (
           <>
-            <Loader2 aria-hidden="true" className="size-3 shrink-0 animate-spin" />
+            <Loader2 aria-hidden="true" className="size-3 shrink-0 animate-spin motion-reduce:animate-none" />
             <span className="truncate">{t(($) => $.page.bootstrapping.title)}</span>
           </>
         );
@@ -1043,7 +1123,7 @@ function MikaSetupCard({
           {MIKA_PLACEHOLDER_EMOJI}
         </span>
         <div className="min-w-0 flex-1">
-          <h2 className="text-body font-semibold">
+          <h2 className="text-body font-medium">
             {t(($) => $.mika_setup.title)}
           </h2>
           <p className="mt-1 text-body leading-relaxed text-muted-foreground">
@@ -1056,7 +1136,7 @@ function MikaSetupCard({
       </div>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-[480px]">
+        <DialogContent className="sm:max-w-120">
           <DialogHeader>
             <DialogTitle>{t(($) => $.mika_setup.dialog_title)}</DialogTitle>
           </DialogHeader>
@@ -1083,7 +1163,7 @@ function MikaSetupCard({
               disabled={!runtimeId || bootstrapMika.isPending}
             >
               {bootstrapMika.isPending && (
-                <Loader2 aria-hidden className="size-4 animate-spin" />
+                <Loader2 aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
               )}
               {t(($) => $.mika_setup.action)}
             </Button>
@@ -1105,7 +1185,7 @@ function OrphanRuntimeProfiles({
   return (
     <section>
       <div className="mb-3">
-        <h2 className="text-body font-semibold">
+        <h2 className="text-body font-medium">
           {t(($) => $.profiles.unassigned_title)}
         </h2>
         <p className="mt-1 text-caption text-muted-foreground">

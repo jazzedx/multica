@@ -1,0 +1,1 @@
+export { FeedbackHubPage as default } from "@multica/views/experience-feedback";

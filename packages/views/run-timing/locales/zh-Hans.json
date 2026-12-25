@@ -1,0 +1,19 @@
+{
+  "title": "各阶段耗时",
+  "stage": {
+    "queued": "排队",
+    "preparing": "准备",
+    "first_reply": "等待首次回复",
+    "working": "执行"
+  },
+  "total": "总计",
+  "total_created": "从提交到创建完成",
+  "not_recorded": "未记录",
+  "waited": "等待 {{duration}}",
+  "duration": {
+    "under_second": "不到 1 秒",
+    "seconds": "{{seconds}} 秒",
+    "minutes": "{{minutes}} 分 {{seconds}} 秒",
+    "hours": "{{hours}} 小时 {{minutes}} 分"
+  }
+}

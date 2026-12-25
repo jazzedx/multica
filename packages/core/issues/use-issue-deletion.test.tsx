@@ -33,12 +33,15 @@ function setup(role: string | null, agents: unknown[] = []) {
 const issue = (type: "member" | "agent", id: string) => ({ creator_type: type, creator_id: id } as Issue);
 
 describe("useIssueDeletion", () => {
-  it("lets members delete only their own and their agents' issues", () => {
+  it("lets members delete their own, requested and owned agents' issues", () => {
     const { result } = setup("member", [
       { id: "agent", owner_id: "me", archived_at: "2026-01-01" },
     ]);
     expect(result.current.canDelete(issue("member", "me"))).toBe(true);
     expect(result.current.canDelete(issue("agent", "agent"))).toBe(true);
+    expect(
+      result.current.canDelete({ ...issue("agent", "shared"), requester_id: "me" }),
+    ).toBe(true);
     expect(result.current.canDelete(issue("member", "someone"))).toBe(false);
     expect(result.current.canDelete(issue("agent", "missing"))).toBe(false);
   });

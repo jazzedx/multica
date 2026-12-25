@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, ChevronDown, ChevronRight, TriangleAlert } from "@multica/ui/icons";
+import { errorCode } from "@multica/core/api/errors";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { workflowHandoffPreviewOptions } from "@multica/core/issue-workflows";
@@ -23,6 +24,7 @@ import { StatusIcon } from "../issues/components/status-icon";
 import { useStatusLabel } from "../issues/utils/status-label";
 import { useT } from "../i18n";
 import { BriefBlock } from "./handoff-form";
+import { WorkflowSetupHint } from "./workflow-setup-hint";
 
 const FROM = "⁣from⁣";
 const TO = "⁣to⁣";
@@ -76,7 +78,8 @@ export function WorkflowHandoffConfirmDialog({
   toStatus: string;
   toProject?: { id: string; title: string } | null;
   onCancel: () => void;
-  onConfirm: (options: { stopPreviousRuns: boolean }) => void;
+  /** `handoff` is false when nothing was asked, because the move hands off to nobody. */
+  onConfirm: (options: { stopPreviousRuns: boolean; handoff: boolean }) => void;
   onOpenChangeComplete?: (open: boolean) => void;
 }) {
   const { t } = useT("issues");
@@ -88,10 +91,26 @@ export function WorkflowHandoffConfirmDialog({
   const [stop, setStop] = useState(true);
   const [briefOpen, setBriefOpen] = useState(false);
   const open = (openProp ?? true) && issue !== null;
-  const { data: preview, isPending, isError } = useQuery({
+  const { data: preview, isPending, isFetching, isError, error } = useQuery({
     ...workflowHandoffPreviewOptions(wsId, issue?.id ?? "", toProject ? "" : toStatus, toProject?.id),
     enabled: open,
+    retry: (attempt, err) => !/^workflow_(squad|agent)_/.test(errorCode(err) ?? "") && attempt < 2,
   });
+  const checking = isPending || isFetching;
+  const skipConfirmation = !checking && !isError && preview?.handoff === false;
+  const errorHint = () => {
+    switch (errorCode(error)) {
+      case "workflow_agent_setup": return t(($) => $.workflows.confirm.agent_setup);
+      case "workflow_agent_offline": return t(($) => $.workflows.confirm.agent_offline);
+      case "workflow_agent_forbidden": return t(($) => $.workflows.confirm.agent_forbidden);
+      case "workflow_squad_setup": return t(($) => $.workflows.confirm.squad_setup);
+      case "workflow_squad_offline": return t(($) => $.workflows.confirm.squad_offline);
+      case "workflow_squad_forbidden": return t(($) => $.workflows.confirm.squad_forbidden);
+      default: return t(($) => $.workflows.confirm.error);
+    }
+  };
+  // A project move lands on a status only the preview knows, so it names nobody.
+  const needsSetup = !toProject && /^workflow_(squad|agent)_setup$/.test(errorCode(error) ?? "");
   const target = toProject ? (preview?.to_status ?? "") : toStatus;
 
   useEffect(() => {
@@ -103,9 +122,9 @@ export function WorkflowHandoffConfirmDialog({
 
   // Nothing to confirm: apply as an ordinary status change.
   useEffect(() => {
-    if (open && preview && !preview.handoff) onConfirm({ stopPreviousRuns: false });
+    if (open && skipConfirmation) onConfirm({ stopPreviousRuns: false, handoff: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, preview]);
+  }, [open, skipConfirmation]);
 
   const status = (key: string) => (
     <span className="inline-flex items-center gap-1">
@@ -160,7 +179,7 @@ export function WorkflowHandoffConfirmDialog({
 
   return (
     <Dialog
-      open={open && !(preview && !preview.handoff)}
+      open={open && !skipConfirmation}
       onOpenChange={(v) => !v && onCancel()}
       onOpenChangeComplete={onOpenChangeComplete}
     >
@@ -184,12 +203,16 @@ export function WorkflowHandoffConfirmDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {isPending ? (
+        {checking ? (
           <div className="flex justify-center py-6">
             <Spinner className="size-4" />
           </div>
         ) : isError ? (
-          <p className="text-body text-destructive">{t(($) => $.workflows.confirm.error)}</p>
+          <p role="alert" className="text-body text-destructive">
+            {needsSetup && issue ? (
+              <WorkflowSetupHint wsId={wsId} issueId={issue.id} toStatus={toStatus} fallback={errorHint()} onNavigate={onCancel} />
+            ) : errorHint()}
+          </p>
         ) : (
           <div className="space-y-4">
             {sentence && <div className="text-body leading-7">{sentence}</div>}
@@ -240,8 +263,8 @@ export function WorkflowHandoffConfirmDialog({
             {t(($) => $.workflows.confirm.cancel)}
           </Button>
           <Button
-            disabled={isPending || isError}
-            onClick={() => onConfirm({ stopPreviousRuns: stop && runs.length > 0 && !sameHandler })}
+            disabled={checking || isError}
+            onClick={() => onConfirm({ stopPreviousRuns: stop && runs.length > 0 && !sameHandler, handoff: true })}
           >
             {toProject
               ? t(($) => $.workflows.confirm.project_confirm, { project: toProject.title })

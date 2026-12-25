@@ -288,10 +288,14 @@
         "my-issues",
         "views",
         "usage",
+        "boards",
+        "feedback",
+        "company-usage",
         "runtimes",
         "skills",
         "apps",
         "settings",
+        "platform",
         "workspaces",
         "teams"
       ]

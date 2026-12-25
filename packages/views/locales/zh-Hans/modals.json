@@ -1,4 +1,63 @@
 {
+  "squad_templates": {
+    "title": "从模板创建小队",
+    "description": "一次建好小队、智能体和它们用到的 skill。工作区里已有的同名内容会直接复用。",
+    "recommended": "推荐",
+    "counts": "{{agents}} 个智能体 · {{skills}} 个 skill",
+    "empty": "这台服务器还没有配置小队模板，需要运维配置模板目录。",
+    "list_failed": "无法加载小队模板。",
+    "plan_failed": "无法确定这个模板会创建哪些内容。",
+    "retry": "重试",
+    "runtime_hint": "新建的智能体在这里运行，已存在的智能体保持原有运行时。",
+    "already_set_up": "这个模板已经在当前工作区建好了。",
+    "section_squad": "小队",
+    "section_agents": "智能体",
+    "section_skills": "Skills",
+    "add_members": "待加入成员：{{n}}",
+    "add_skills": "待关联 skill：{{n}}",
+    "overwrite_label": "同时替换在这个工作区里改过的 skill",
+    "action": {
+      "create": "新建",
+      "update": "更新",
+      "restore": "恢复",
+      "unchanged": "已是最新",
+      "exists": "已存在",
+      "keep": "本地改过，保留"
+    },
+    "cancel": "取消",
+    "install": "创建小队",
+    "installing": "创建中...",
+    "open_squad": "打开小队",
+    "toast_installed": "小队已建好",
+    "toast_failed": "创建小队失败",
+    "uninstall": {
+      "open": "卸载...",
+      "title": "卸载\"{{name}}\"",
+      "description": "归档这个模板的小队和智能体，删除它的 skill。归档的智能体可以在智能体页恢复，删除的 skill 无法恢复。",
+      "plan_failed": "无法确定卸载会移除哪些内容。",
+      "nothing": "这个模板没有可以移除的内容。",
+      "remove_modified_label": "同时移除安装后改过的内容",
+      "kept_because": "保留：{{reason}}",
+      "action": {
+        "archive": "归档",
+        "delete": "删除",
+        "absent": "不存在",
+        "keep": "保留"
+      },
+      "reason": {
+        "modified": "安装后改过",
+        "in_squad": "仍在小队中",
+        "open_issues": "有未完成的任务",
+        "in_use": "仍有智能体在用",
+        "not_installed": "不是模板安装的"
+      },
+      "back": "返回",
+      "confirm": "卸载",
+      "confirming": "卸载中...",
+      "toast_done": "模板已卸载",
+      "toast_failed": "卸载模板失败"
+    }
+  },
   "common": {
     "back": "返回",
     "close": "关闭",
@@ -88,7 +147,19 @@
     "toast_failed": "操作失败",
     "create_will_start": "创建后 {{name}} 会立即开始工作。",
     "create_will_start_squad": "创建后 {{name}} 的队长会评估并开始安排任务。",
-    "create_parked": "已指派——在\"待规划\"状态下不会开始工作。"
+    "create_parked": "已指派——在\"待规划\"状态下不会开始工作。",
+    "title_assign_parked": "任务仍在 {{status}} 中",
+    "assign_parked_single": "将这个任务指派给 {{name}}。处于 {{status}} 时智能体不会自动开始。",
+    "keep_parked": "仅指派，留在{{status}}",
+    "move_todo_and_start": "移至待办并开始",
+    "title_assign_batch_parked": "所选任务均在暂存状态中",
+    "assign_batch_all_parked": "选中的 {{count}} 个任务均处于暂存状态。指派给 {{name}} 后默认不会自动开始。",
+    "keep_batch_parked": "仅指派，保持暂存",
+    "assign_batch_mixed": "将 {{count}} 个任务指派给 {{name}}。其中 {{parkedCount}} 个处于暂存状态，默认不会自动开始。",
+    "promote_batch_parked_checkbox": "同时将这 {{parkedCount}} 个暂存任务移至待办并开始",
+    "confirm_assign_and_move": "指派并移至待办",
+    "create_parked_status": "已指派给 {{name}}，但 {{status}} 为暂存状态，不会自动开始。",
+    "switch_to_todo": "改为待办"
   },
   "create_squad": {
     "title": "创建小队",
@@ -196,17 +267,21 @@
       "addon_description": "加购执行次数可在本月恢复自动化执行，也可以等待额度重置。",
       "contact_addon_description": "请联系工作区所有者或管理员加购执行次数，或等待额度重置。",
       "contact_addon_or_upgrade_description": "请联系工作区所有者或管理员加购执行次数或升级套餐，或等待额度重置。",
+      "trial_description": "订阅后本月额度会重新计算，自动化执行立即恢复；也可以等待额度重置。",
+      "contact_trial_description": "请联系工作区所有者或管理员订阅套餐，订阅后本月额度会重新计算；也可以等待额度重置。",
       "addon_action": "加购执行次数",
       "upgrade_business_action": "升级到 Business"
     },
     "toast_link_subissues_all_failed": "关联子任务失败",
     "toast_link_subissues_partial": "{{total}} 个子任务中有 {{failed}} 个关联失败",
     "toast_link_labels_failed": "关联标签失败",
+    "unavailable_labels_removed": "已从草稿中移除失效标签。请确认标签后重新提交。",
+    "labels_refresh_failed": "无法核实所选标签，请检查后重试。",
     "unavailable_property_removed": "一个已不可用的自定义属性已从草稿移除，请确认后重新提交。",
     "switch_to_agent": "切换到智能体",
     "switch_to_agent_tooltip": "切换到通过智能体创建，用一句话描述即可自动创建任务",
-    "switch_to_manual": "切换到手动",
-    "switch_to_manual_tooltip": "切换到手动创建，自行填写任务字段",
+    "switch_to_manual": "改用手动创建",
+    "switch_to_manual_tooltip": "核对标题和负责人后直接创建，无需智能体整理。",
     "create_another": "继续创建",
     "remove_parent_aria": "移除父级",
     "remove_subissue_aria": "移除子任务 {{identifier}}",
@@ -263,7 +338,11 @@
       "error_daemon_version": "该智能体的守护进程 CLI（{{current}}）低于要求的 {{min}}。请升级守护进程后再使用通过智能体创建。",
       "error_unknown": "提交失败，请重试。",
       "sub_issue_of": "作为 {{identifier}} 的子任务"
-    }
+    },
+    "submit_parked": "创建并暂存",
+    "toast_created_parked": "已创建任务（暂存于{{status}}）",
+    "toast_move_todo_and_start": "移至待办并开始",
+    "toast_created_suppressed": "已创建任务（未启动执行）"
   },
   "mark_duplicate": {
     "title": "标记为重复",

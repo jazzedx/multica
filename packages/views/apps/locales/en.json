@@ -1,0 +1,46 @@
+{
+  "site": {
+    "ones_description": "Sign in with your domain account or a personal ONES MCP token. Multica encrypts your credentials on the server and deletes them when you disconnect.",
+    "ones_token_mode": "Use a personal ONES MCP token",
+    "ones_token_label": "ONES MCP token",
+    "ones_token_hint": "Get a token from Personal center › Authorized MCP clients in ONES. The account email must match your Multica email. Only official ONES tools will be available.",
+    "ones_relay_hint": "The selected relay station receives your token. Choose a station you trust.",
+    "description": "Sign in with your domain account. Multica saves the account and password encrypted on the server, together with any token {{app}} issues, and signs in with them when an agent uses the app. Disconnecting deletes them from the server.",
+    "relay_hint": "Use this when the server cannot reach the site itself. Your domain password is sent to the relay station you choose when it signs in for you, so choose one you trust.",
+    "visibility": "Only runs you start in this workspace use this account.",
+    "capabilities_note": "Agents use {{app}} through Multica with your own account and its permissions. Every call is recorded.",
+    "loading": "Loading your connection…",
+    "load_failed": "Couldn't load your current connection.",
+    "retry": "Try again",
+    "relay_gone": "The relay station this account used is no longer available. Choose another one, or turn forwarding off.",
+    "relay_placeholder": "Choose a relay station",
+    "relay_saved": "The saved relay station",
+    "relay_status": {
+      "online": "Online",
+      "offline": "Offline",
+      "paused": "Paused",
+      "unknown": "Status unknown"
+    },
+    "errors": {
+      "ones_captcha_required": "ONES requires a verification code for this sign-in. You can use a personal ONES MCP token above.",
+      "ones_token_invalid": "Enter a valid ONES MCP token belonging to your Multica email address.",
+      "ones_browser_required": "Sign in to Multica in a browser to connect your personal ONES token.",
+      "site_address_invalid": "{{app}} only connects to {{site}}. Enter that address.",
+      "username_invalid": "Enter your domain username, without a colon.",
+      "password_invalid": "Enter your domain password.",
+      "relay_required": "Select a relay station.",
+      "relay_unavailable": "This relay station is no longer available in the workspace. Choose another one.",
+      "relay_not_allowed": "This relay station is not allowed to forward {{app}} requests. Choose another one or ask an admin.",
+      "relay_offline": "The relay station is offline. Start it, choose another one, or turn forwarding off.",
+      "relay_failed": "The relay station did not complete the request. Try again, or choose another one.",
+      "connect_failed": "The sign-in to {{app}} did not complete. Usual causes: a wrong account or password, the site asking for a verification code, or the site being unreachable from the server or relay station. An admin can find the reason in the server log.",
+      "membership_required": "You are no longer a full member of this workspace, so the {{app}} account was not saved. Ask an admin if you still need access.",
+      "personal_account_missing": "No personal account is saved. Save one in Apps › Accounts, or enter the domain account manually.",
+      "personal_account_unavailable": "The personal account service is unavailable. Enter the domain account manually or ask an administrator."
+    }
+  },
+  "catalog": {
+    "partial": "Some apps could not be loaded. The apps below still work.",
+    "retry": "Try again"
+  }
+}

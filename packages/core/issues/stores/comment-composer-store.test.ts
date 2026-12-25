@@ -27,7 +27,7 @@ describe("comment composer store", () => {
       sticky: true,
       runningAgentReply: "steer",
       imageLayout: "thumbnails",
-      autoFoldLongComments: false,
+      autoFoldLongComments: true,
     });
   });
 
@@ -53,7 +53,7 @@ describe("comment composer store", () => {
       sticky: false,
       runningAgentReply: "steer",
       imageLayout: "thumbnails",
-      autoFoldLongComments: false,
+      autoFoldLongComments: true,
     });
   });
 
@@ -64,10 +64,10 @@ describe("comment composer store", () => {
     expect(JSON.parse(localStorage.getItem("multica_comment_composer")!).state.imageLayout).toBe("full");
   });
 
-  it("keeps auto-folding long comments off by default and persists enabling it", () => {
-    expect(useCommentComposerStore.getState().autoFoldLongComments).toBe(false);
-    useCommentComposerStore.getState().setAutoFoldLongComments(true);
+  it("auto-folds long comments by default and persists turning it off", () => {
     expect(useCommentComposerStore.getState().autoFoldLongComments).toBe(true);
-    expect(JSON.parse(localStorage.getItem("multica_comment_composer")!).state.autoFoldLongComments).toBe(true);
+    useCommentComposerStore.getState().setAutoFoldLongComments(false);
+    expect(useCommentComposerStore.getState().autoFoldLongComments).toBe(false);
+    expect(JSON.parse(localStorage.getItem("multica_comment_composer")!).state.autoFoldLongComments).toBe(false);
   });
 });

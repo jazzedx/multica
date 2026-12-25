@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -320,13 +321,18 @@ func skillMdWithName(name, desc string) string {
 	return "---\nname: " + name + "\ndescription: " + desc + "\n---\n\n# " + name + "\n\nBody.\n"
 }
 
-func newSkillArchiveImportRequest(userID string, archive []byte, filename, onConflict string) *http.Request {
+func newSkillArchiveImportRequest(userID string, archive []byte, filename, onConflict string, fields ...map[string]string) *http.Request {
 	var buf bytes.Buffer
 	writer := multipart.NewWriter(&buf)
 	part, _ := writer.CreateFormFile("file", filename)
 	_, _ = part.Write(archive)
 	if onConflict != "" {
 		_ = writer.WriteField("on_conflict", onConflict)
+	}
+	for _, extra := range fields {
+		for k, v := range extra {
+			_ = writer.WriteField(k, v)
+		}
 	}
 	_ = writer.Close()
 
@@ -404,6 +410,48 @@ func TestImportSkill_ArchiveUploadConflictSkip(t *testing.T) {
 	if body.ExistingSkill == nil || body.ExistingSkill.ID != existingID {
 		t.Fatalf("existing_skill = %#v", body.ExistingSkill)
 	}
+}
+
+func TestImportSkill_ArchiveUploadPinAndRename(t *testing.T) {
+	if testHandler == nil || testPool == nil {
+		t.Skip("requires isolated database")
+	}
+	name := "pin-" + t.Name()
+	id := insertHandlerTestSkill(t, "pin", "# Original")
+	data := buildTestZip(t, map[string]string{"SKILL.md": skillMdWithName(name, "Updated")})
+	submit := func(action string, fields map[string]string, want int) SkillImportResult {
+		t.Helper()
+		w := httptest.NewRecorder()
+		testHandler.ImportSkill(w, newSkillArchiveImportRequest(testUserID, data, "bundle.zip", action, fields))
+		if w.Code != want {
+			t.Fatalf("got %d want %d: %s", w.Code, want, w.Body.String())
+		}
+		var body SkillImportResult
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		return body
+	}
+	conflict := submit("fail", nil, 409).ExistingSkill
+	if conflict == nil || !conflict.CanOverwrite || conflict.ID != id || conflict.Revision < 1 {
+		t.Fatalf("bad conflict %#v", conflict)
+	}
+	fields := map[string]string{"target_skill_id": testWorkspaceID, "base_revision": strconv.FormatInt(conflict.Revision, 10)}
+	submit("overwrite", fields, 409)
+	fields["target_skill_id"] = id
+	updated := submit("overwrite", fields, 200)
+	if updated.Skill == nil || updated.Skill.ID != id || updated.Status != "updated" {
+		t.Fatalf("bad update %#v", updated)
+	}
+	submit("overwrite", fields, 409)
+	submit("fail", map[string]string{"rename_to": "../invalid"}, 400)
+	copied := submit("fail", map[string]string{"rename_to": name + "-copy"}, 201)
+	if copied.Skill == nil || copied.Skill.ID == id || copied.Skill.Name != name+"-copy" {
+		t.Fatalf("bad copy %#v", copied)
+	}
+	t.Cleanup(func() {
+		_, _ = testPool.Exec(context.Background(), "DELETE FROM skill WHERE workspace_id=$1 AND id=$2", testWorkspaceID, copied.Skill.ID)
+	})
 }
 
 func TestImportSkill_ArchiveUploadRejectsNonZip(t *testing.T) {

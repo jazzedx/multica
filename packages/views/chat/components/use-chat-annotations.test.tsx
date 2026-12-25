@@ -7,6 +7,12 @@ import { useCommentDraftStore } from "@multica/core/issues/stores";
 import type { ChatMessage, ChatMessagesPage } from "@multica/core/types";
 import { toast } from "sonner";
 import { renderWithI18n } from "../../test/i18n";
+// The footer formats reply times in the viewer's timezone; these tests do
+// not mount the auth store, so pin the zone.
+vi.mock("../../common/use-viewing-timezone", () => ({
+  useViewingTimezone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+}));
+
 import { ChatMessageList } from "./chat-message-list";
 import { useChatAnnotations } from "./use-chat-annotations";
 

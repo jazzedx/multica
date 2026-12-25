@@ -64,13 +64,13 @@ function DesktopNotFoundPage() {
   return (
     <div
       role="alert"
-      className="flex h-full min-h-[20rem] flex-col items-center justify-center gap-4 p-8 text-center"
+      className="flex h-full min-h-80 flex-col items-center justify-center gap-4 p-8 text-center"
     >
       <div className="rounded-full bg-muted p-3 text-muted-foreground">
         <Compass className="h-6 w-6" aria-hidden="true" />
       </div>
       <div className="space-y-2">
-        <h2 className="text-title font-semibold">
+        <h2 className="text-title font-medium">
           {t(($) => $.desktop.errors.not_found_title)}
         </h2>
         <p className="max-w-lg text-body text-muted-foreground">
@@ -128,13 +128,13 @@ function DesktopUnexpectedErrorPage({ error }: { error: unknown }) {
   return (
     <div
       role="alert"
-      className="flex h-full min-h-[20rem] flex-col items-center justify-center gap-4 p-8 text-center"
+      className="flex h-full min-h-80 flex-col items-center justify-center gap-4 p-8 text-center"
     >
       <div className="rounded-full bg-destructive/10 p-3 text-destructive">
         <AlertTriangle className="h-6 w-6" aria-hidden="true" />
       </div>
       <div className="space-y-2">
-        <h2 className="text-title font-semibold">
+        <h2 className="text-title font-medium">
           {t(($) => $.desktop.errors.tab_error_title)}
         </h2>
         <p className="max-w-lg text-body text-muted-foreground">

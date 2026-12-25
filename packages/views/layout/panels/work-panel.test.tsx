@@ -20,6 +20,7 @@ import {
 } from "@multica/core/issues/stores/sidebar-tree-store";
 import { spaceForPath } from "@multica/core/paths";
 import { pinListOptions } from "@multica/core/pins/queries";
+import { isProjectActivityShown } from "@multica/core/projects";
 import { projectListOptions } from "@multica/core/projects/queries";
 import type {
   InboxItem,
@@ -56,8 +57,12 @@ vi.mock("../../issues/components/status-icon", () => ({ StatusIcon: () => <span 
 vi.mock("../../common/actor-avatar", () => ({ ActorAvatar: () => null }));
 vi.mock("@dnd-kit/core", () => ({
   DndContext: ({ children }: { children: ReactNode }) => <>{children}</>,
+  DragOverlay: ({ children }: { children: ReactNode }) => <>{children}</>,
   PointerSensor: vi.fn(),
   closestCenter: vi.fn(),
+  pointerWithin: vi.fn(),
+  useDroppable: () => ({ setNodeRef: vi.fn(), isOver: false }),
+  useDraggable: () => ({ listeners: {}, setNodeRef: vi.fn(), isDragging: false }),
   useSensor: vi.fn(),
   useSensors: vi.fn(),
 }));
@@ -304,7 +309,7 @@ describe("WorkPanel sections", () => {
   const sections = () => Array.from(document.querySelectorAll<HTMLElement>("[data-mc='panel-section']"));
   const labels = () => sections().map((section) => section.querySelector("h3")?.textContent);
 
-  it("orders Pinned, Inbox, Views, Projects", () => {
+  it("keeps Pinned, Inbox, Views and Projects together after boards moved to their own space", () => {
     renderPanel("/acme/my-issues", [PIN], [PROJECT]);
     expect(labels()).toEqual(["Pinned", "Inbox", "Views", "Projects"]);
   });
@@ -318,6 +323,24 @@ describe("WorkPanel sections", () => {
     renderPanel("/acme/my-issues", [], [PROJECT]);
     expect(labels()[0]).toBe("Inbox");
     expect(sections()[0]!.parentElement!.firstElementChild).toBe(sections()[0]);
+  });
+});
+
+describe("WorkPanel and project activity", () => {
+  it("shows projects' recent activity only while its open Projects section is ordered by it", () => {
+    let qc = renderPanel("/acme/my-issues", [], [PROJECT]);
+    expect(isProjectActivityShown(qc, "ws-1")).toBe(false);
+    cleanup();
+
+    useSidebarTreeStore.setState({ projectSettings: { ...DEFAULT_SIDEBAR_PROJECT_SETTINGS, ordering: "updated" } });
+    qc = renderPanel("/acme/my-issues", [], [PROJECT]);
+    expect(isProjectActivityShown(qc, "ws-1")).toBe(true);
+    act(() => useSidebarTreeStore.setState({ projectsCollapsed: true }));
+    expect(isProjectActivityShown(qc, "ws-1")).toBe(false);
+    act(() => useSidebarTreeStore.setState({ projectsCollapsed: false }));
+    expect(isProjectActivityShown(qc, "ws-1")).toBe(true);
+    cleanup();
+    expect(isProjectActivityShown(qc, "ws-1")).toBe(false);
   });
 });
 
@@ -815,6 +838,63 @@ describe("WorkPanel and the open issue's project", () => {
     });
     expect(litIssueRows()).toEqual([within(list).getByRole("link", { name: ISSUE.title })]);
     await waitFor(() => expect(useSidebarTreeStore.getState().locate).toBeNull());
+  });
+
+  it("locates the issue in its project from a surface off the issue route", async () => {
+    const qc = renderPanel(`/acme/inbox?issue=${ISSUE.id}`, [], [PROJECT], [], [inboxItem(IN_PROJECT)]);
+    act(() => {
+      qc.setQueryData(issueDetailOptions("ws-1", ISSUE.id).queryKey, IN_PROJECT);
+    });
+
+    act(() => {
+      useSidebarTreeStore.getState().requestLocate({ issueId: ISSUE.id, source: PROJECT_SOURCE });
+    });
+
+    expect(useSidebarTreeStore.getState().expanded).toContain(PROJECT_SOURCE);
+    const list = await waitFor(() => {
+      const element = document.querySelector(`[data-sidebar-list="${PROJECT_SOURCE}"]`) as HTMLElement;
+      expect(within(element).getByRole("link", { name: ISSUE.title })).toBeInTheDocument();
+      return element;
+    });
+    await waitFor(() => expect(useSidebarTreeStore.getState().locate).toBeNull());
+    // The located row stays listed after the request settles instead of
+    // vanishing when the first page does not contain it, and stays marked: the
+    // Inbox row is the current page, so this one is not.
+    const link = within(list).getByRole("link", { name: ISSUE.title });
+    expect(link.closest("[data-located]")).not.toBeNull();
+    expect(link).not.toHaveAttribute("aria-current");
+    expect(projectLocated()).toBe(false);
+
+    // Closing the project moves the mark to its row.
+    act(() => useSidebarTreeStore.getState().setExpanded(PROJECT_SOURCE, false));
+    expect(projectLocated()).toBe(true);
+    act(() => useSidebarTreeStore.getState().setExpanded(PROJECT_SOURCE, true));
+    expect(projectLocated()).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Open archived issue" }));
+    await settle();
+    expect(document.querySelector("[data-located]")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Return to issue" }));
+    await settle();
+    expect(document.querySelector(`[data-sidebar-list="${PROJECT_SOURCE}"] [data-located]`)).toBeNull();
+  });
+
+  it("marks a located issue without a project under No project", async () => {
+    const qc = renderPanel("/acme/inbox", [], [PROJECT]);
+    act(() => {
+      qc.setQueryData(issueDetailOptions("ws-1", ISSUE.id).queryKey, ISSUE);
+    });
+    act(() => {
+      useSidebarTreeStore.getState().requestLocate({ issueId: ISSUE.id, source: NO_PROJECT_SIDEBAR_SOURCE });
+    });
+    await waitFor(() => expect(useSidebarTreeStore.getState().locate).toBeNull());
+    const row = document.querySelector(`[data-sidebar-list="${NO_PROJECT_SIDEBAR_SOURCE}"] [data-located]`) as HTMLElement;
+    expect(within(row).getByRole("link", { name: ISSUE.title })).not.toHaveAttribute("aria-current");
+
+    // Another page ends the mark, and coming back does not restore it.
+    fireEvent.click(screen.getByRole("button", { name: "Open archived issue" }));
+    await settle();
+    expect(document.querySelector("[data-located]")).toBeNull();
   });
 
   it("scrolls to the issue only once its project has finished opening", async () => {

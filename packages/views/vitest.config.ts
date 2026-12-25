@@ -7,6 +7,10 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     globals: true,
+    // The full DOM suite runs many browser-like tests in parallel. On a busy
+    // developer machine the same work can exceed five seconds, just as it can
+    // on shared CI runners.
+    testTimeout: 20_000,
     setupFiles: ["./test/setup.ts"],
     include: ["**/*.test.{ts,tsx}"],
     sequence: { sequencer: BalancedSequencer },
@@ -15,6 +19,5 @@ export default defineConfig({
     // in ~5s on an idle machine cross the default as soon as the run is
     // CPU-saturated. A per-case timeout is the ceiling for a hung test, not a
     // performance budget, so it is set once here rather than per file.
-    testTimeout: 20_000,
   },
 });

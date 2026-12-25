@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Loader2, RotateCcw } from "@multica/ui/icons";
 import { toast } from "sonner";
 import { api, dispatchReasonCode } from "@multica/core/api";
+import { isWithdrawnWakeupRun } from "@multica/core/issues/run-cancellation-fork";
 import type { AgentTask } from "@multica/core/types";
 import {
   Tooltip,
@@ -11,16 +12,18 @@ import {
   TooltipTrigger,
 } from "@multica/ui/components/ui/tooltip";
 import { useT } from "../../i18n";
+import { useSharedAgentOutcomeT } from "../shared-agent-outcome/i18n";
 
-/** Retry only makes sense for terminal-but-not-success runs that weren't switched away. */
+/** Retry only makes sense for terminal-but-not-success runs that weren't switched away or withdrawn. */
 export function canRetryRun(task: AgentTask): boolean {
-  return (task.status === "failed" || task.status === "cancelled") && !task.reassigned_to_task_id;
+  return (task.status === "failed" || task.status === "cancelled") && !task.reassigned_to_task_id && !isWithdrawnWakeupRun(task);
 }
 
 // Re-runs one specific past run. Shared by the execution log's rows and the
 // Runs dialog so a failed run retries the same way wherever it is listed.
 export function RetryRunButton({ task, issueId }: { task: AgentTask; issueId: string }) {
   const { t } = useT("issues");
+  const { t: tShared } = useSharedAgentOutcomeT();
   const [retrying, setRetrying] = useState(false);
 
   const handleRetry = async () => {
@@ -36,9 +39,12 @@ export function RetryRunButton({ task, issueId }: { task: AgentTask; issueId: st
       // A rerun is re-gated on the operator's invoke permission (MUL-4525): a
       // structured 403 means the agent can't be triggered, not a transient
       // failure — localize it instead of echoing the server's generic message.
+      const reason = dispatchReasonCode(e);
       toast.error(
-        dispatchReasonCode(e) === "invocation_not_allowed"
+        reason === "invocation_not_allowed"
           ? t(($) => $.execution_log.retry_blocked)
+          : reason === "shared_agent_unavailable"
+          ? tShared(($) => $.unavailable)
           : e instanceof Error
             ? e.message
             : t(($) => $.execution_log.retry_failed),
@@ -65,7 +71,7 @@ export function RetryRunButton({ task, issueId }: { task: AgentTask; issueId: st
         className="flex items-center justify-center rounded-xs p-1 text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
       >
         {retrying ? (
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
         ) : (
           <RotateCcw className="h-3.5 w-3.5" />
         )}

@@ -65,6 +65,7 @@ import {
 } from "./runtime-profile-catalog";
 import { useT } from "../../i18n";
 import { customRuntimeDocsHref } from "./runtime-docs";
+import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
 
 // The dialog runs in two surfaces that swap inside one Popup:
 //   - "browse": custom-first master list + adaptive detail
@@ -292,7 +293,7 @@ function CatalogList({
       </div>
       {loading ? (
         <div className="flex h-40 items-center justify-center">
-          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+          <Loader2 className="h-5 w-5 animate-spin motion-reduce:animate-none text-muted-foreground" />
         </div>
       ) : (
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
@@ -502,12 +503,12 @@ function DetailPanel({
 
   if (!entry) {
     return (
-      <div className="flex min-h-[12rem] flex-1 items-center justify-center p-6">
+      <div className="flex min-h-48 flex-1 items-center justify-center p-6">
         <div className="max-w-sm text-center">
           <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-md border bg-background">
             <Server className="h-5 w-5 text-muted-foreground" />
           </span>
-          <h3 className="mt-4 text-title-sm font-semibold">
+          <h3 className="mt-4 text-title-sm font-medium">
             {t(($) => $.profiles.detail.default_title)}
           </h3>
           <p className="mt-2 text-body leading-relaxed text-muted-foreground">
@@ -526,7 +527,7 @@ function DetailPanel({
             <ProviderLogo provider={entry.protocolFamily} className="h-5 w-5" />
           </span>
           <div className="min-w-0">
-            <h3 className="truncate text-title-sm font-semibold capitalize">
+            <h3 className="truncate text-title-sm font-medium capitalize">
               {runtimeTypeLabel(entry.protocolFamily)}
             </h3>
             <span className="text-caption text-muted-foreground">
@@ -561,7 +562,7 @@ function DetailPanel({
               />
             </span>
             <div className="min-w-0">
-              <h3 className="truncate text-title-sm font-semibold">
+              <h3 className="truncate text-title-sm font-medium">
                 {profile.display_name}
               </h3>
               <span className="text-caption capitalize text-muted-foreground">
@@ -934,10 +935,12 @@ function ProfileDetailsForm({
               >
                 <SelectValue placeholder={t(($) => $.profiles.form.machine_placeholder)} />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className="max-w-[20rem]">
                 {machineOptions.map((machine) => (
                   <SelectItem key={machine.value} value={machine.value}>
-                    {machine.label}
+                    <TruncatedTooltip content={machine.label}>
+                      <span className="block min-w-0 truncate">{machine.label}</span>
+                    </TruncatedTooltip>
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -1101,7 +1104,7 @@ function ProfileDetailsForm({
           </Button>
           <Button type="submit" size="sm" form={formId} disabled={submitting}>
             {submitting && (
-              <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+              <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
             )}
             {mode === "create"
               ? submitting

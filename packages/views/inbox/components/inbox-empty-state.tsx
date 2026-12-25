@@ -35,6 +35,7 @@ import { formatSnoozeTime } from "./inbox-snooze-time";
 import { useInboxUndoShortcut } from "./use-inbox-shortcut";
 import { useSnoozedInboxRows } from "./use-inbox-tab-rows";
 import { useRestoreInbox } from "./use-leave-inbox-row";
+import { executeMarkDoneUndo } from "./use-mark-done-archive";
 
 /**
  * The empty detail canvas of `/inbox`:
@@ -87,7 +88,9 @@ export function InboxEmptyState({
   const [undoing, setUndoing] = useState(false);
 
   /** Resolves whether the undo went through; a failure is toasted. */
-  const requestUndo = (entry: LastInboxCleared): Promise<boolean> => {
+  const requestUndo = (
+    entry: Exclude<LastInboxCleared, { kind: "done_archived" }>,
+  ): Promise<boolean> => {
     const failed = (fallback: string) => (err: unknown) => {
       toast.error(err instanceof Error && err.message ? err.message : fallback);
       return false;
@@ -124,6 +127,28 @@ export function InboxEmptyState({
 
   const handleUndoCleared = async (entry: LastInboxCleared) => {
     if (undoing || !canUndoCleared(entry)) return;
+    if (entry.kind === "done_archived") {
+      setUndoing(true);
+      try {
+        await executeMarkDoneUndo({
+          qc,
+          wsId,
+          actionId: entry.actionId,
+          itemId: entry.itemId,
+          issueId: entry.issueId,
+          prevStatus: entry.prevStatus,
+          doneRevision: entry.doneRevision,
+          returnHref: entry.href,
+          push,
+          conflictMessage: t(($) => $.errors.undo_done_conflict),
+          fallbackErrorMessage: t(($) => $.errors.undo_done_archive_failed),
+          retryLabel: t(($) => $.list.retry),
+        });
+      } finally {
+        setUndoing(false);
+      }
+      return;
+    }
     setUndoing(true);
     const undone = await requestUndo(entry);
     if (undone) await refreshInboxList();
@@ -144,6 +169,7 @@ export function InboxEmptyState({
 
   const clearedSummary = (entry: LastInboxCleared): string => {
     if (entry.kind === "archived") return t(($) => $.zero.just_archived, { label: entry.label });
+    if (entry.kind === "done_archived") return t(($) => $.zero.just_done_archived, { label: entry.label });
     if (entry.kind === "snoozed") {
       return t(($) => $.zero.just_snoozed, {
         label: entry.label,
@@ -202,7 +228,7 @@ export function InboxEmptyState({
           <div className="mb-4 flex size-11 items-center justify-center rounded-xl bg-muted text-muted-foreground">
             <Filter className="size-5" />
           </div>
-          <h2 className="text-title font-semibold text-foreground">{t(($) => $.zero.filtered_title)}</h2>
+          <h2 className="text-title font-medium text-foreground">{t(($) => $.zero.filtered_title)}</h2>
           <p className="mt-1.5 text-label text-muted-foreground">
             {t(($) => $.zero.filtered_remaining, { count: totalActiveCount })}
           </p>
@@ -247,11 +273,11 @@ export function InboxEmptyState({
       >
         <div
           aria-hidden
-          className="mb-4 flex size-11 items-center justify-center rounded-xl border border-surface-border bg-surface text-success shadow-[var(--surface-shadow)]"
+          className="mb-4 flex size-11 items-center justify-center rounded-xl border border-surface-border bg-surface text-success shadow-surface"
         >
           <Check className="size-5" />
         </div>
-        <h2 className="text-title font-semibold text-foreground">{t(($) => $.zero.cleared_title)}</h2>
+        <h2 className="text-title font-medium text-foreground">{t(($) => $.zero.cleared_title)}</h2>
         {lastCleared && (
           <p className="mt-1.5 flex flex-wrap items-center justify-center gap-1.5 text-label text-muted-foreground">
             <span>{clearedSummary(lastCleared)}</span>

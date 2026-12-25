@@ -12,13 +12,20 @@ vi.mock("@multica/core/api", () => ({ api: { listAutopilotDeliveries: vi.fn(), g
 
 function renderDelivery(delivery: WebhookDelivery) {
   vi.mocked(api.listAutopilotDeliveries).mockResolvedValue({ deliveries: [delivery], total: 1 });
-  vi.mocked(api.getAutopilotDelivery).mockResolvedValue(delivery);
+  // The dialog initially renders the list row. Wait for the separate detail
+  // response before assertions so React has finished applying the update.
+  vi.mocked(api.getAutopilotDelivery).mockResolvedValue({ ...delivery, raw_body: "detail payload" });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return renderWithI18n(
     <QueryClientProvider client={client}>
       <WebhookDeliveriesSection autopilotId="ap" hasWebhookTrigger />
     </QueryClientProvider>,
   );
+}
+
+async function openDelivery(name: RegExp) {
+  fireEvent.click(await screen.findByRole("button", { name }));
+  await screen.findByText("detail payload");
 }
 
 describe("WebhookDeliveriesSection", () => {
@@ -31,7 +38,7 @@ describe("WebhookDeliveriesSection", () => {
         actual_values: ['"dev"'], missing: false, truncated: false,
       },
     });
-    fireEvent.click(await screen.findByRole("button", { name: /Payload conditions not met · pull_request.base.ref/ }));
+    await openDelivery(/Payload conditions not met · pull_request.base.ref/);
     const reason = await screen.findByRole("region", { name: "Ignore reason" });
     expect(reason).toHaveTextContent('pull_request.base.ref is "main"');
     expect(reason).toHaveTextContent('Actual value"dev"');
@@ -40,13 +47,13 @@ describe("WebhookDeliveriesSection", () => {
 
   it("supports an older server's event-filtered reason without a condition snapshot", async () => {
     renderDelivery({ ...EMPTY_WEBHOOK_DELIVERY, id: "old", status: "ignored", error: "event_filtered" });
-    fireEvent.click(await screen.findByRole("button", { name: /Event or action did not match/ }));
+    await openDelivery(/Event or action did not match/);
     expect(await screen.findByRole("region", { name: "Ignore reason" })).toHaveTextContent("Event or action did not match");
   });
 
   it("keeps real failures in the error section", async () => {
     renderDelivery({ ...EMPTY_WEBHOOK_DELIVERY, id: "failed", status: "failed", error: "dispatch failed" });
-    fireEvent.click(await screen.findByRole("button", { name: /Failed/ }));
+    await openDelivery(/Failed/);
     expect(await screen.findByText("dispatch failed")).toBeInTheDocument();
     expect(within(screen.getByRole("dialog")).getByText("Error", { exact: true })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Ignore reason" })).not.toBeInTheDocument();

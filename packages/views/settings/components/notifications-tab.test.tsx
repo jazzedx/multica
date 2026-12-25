@@ -33,10 +33,10 @@ afterEach(() => {
   resolve.mockReset();
 });
 
-function renderTab(preferences: Record<string, string> = {}, { prompt = false } = {}) {
+function renderTab(preferences: Record<string, string> = {}, { prompt = false, workspace = "ws-a" } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   qc.setQueryData(notificationPreferenceKeys.all("ws-a"), {
-    workspace_id: "ws-a",
+    workspace_id: workspace,
     preferences,
     auto_archive_prompt: prompt,
   });
@@ -55,7 +55,7 @@ describe("Inbox notification settings", () => {
     renderTab({ updates: "muted" });
     const inbox = screen.getByRole("region", { name: "Inbox" });
     const lines = Array.from(
-      inbox.querySelectorAll("[data-settings-anchor] .font-medium, .text-caption.font-medium"),
+      inbox.querySelectorAll("[data-settings-anchor] .font-medium:not(h3), .text-caption.font-medium"),
       (el) => el.textContent,
     );
     expect(lines).toEqual([
@@ -66,6 +66,7 @@ describe("Inbox notification settings", () => {
       "Issues you subscribe to",
       "Other people's issues",
       "Status changes",
+      "Notify me only when an issue changes to Blocked",
       "Comments",
       "Include squad handoffs",
       "Priority & due date",
@@ -90,16 +91,68 @@ describe("Inbox notification settings", () => {
     expect(mutate).toHaveBeenCalledWith({ status_changes: "all" }, expect.anything());
   });
 
-  it("keeps squad handoffs on under Comments until you turn them off", async () => {
+  it("requires status changes before either blocked alert can be enabled", async () => {
+    const user = userEvent.setup();
+    renderTab();
+    const group = screen.getByRole("group", { name: "Notify me only when an issue changes to Blocked" });
+    expect(group).toHaveAccessibleDescription(/Turn on Status changes first.*mail service.*linked in this workspace/);
+    for (const name of ["My registered email", "Lark direct message"]) {
+      const box = within(group).getByRole("checkbox", { name });
+      expect(box).not.toBeChecked();
+      expect(box).toHaveAttribute("data-disabled");
+      await user.click(box);
+    }
+    expect(mutate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["My registered email", "blocked_email"],
+    ["Lark direct message", "blocked_lark"],
+  ])("opts into %s independently of other alerts", async (name, key) => {
+    const user = userEvent.setup();
+    renderTab({ status_changes: "all" });
+    const box = screen.getByRole("checkbox", { name });
+    expect(box).not.toBeChecked();
+    await user.click(box);
+    expect(mutate).toHaveBeenCalledWith({ status_changes: "all", [key]: "all" }, expect.anything());
+  });
+
+  it("disables one channel without changing the other", async () => {
+    const user = userEvent.setup();
+    const prefs = { status_changes: "all", blocked_email: "all", blocked_lark: "all" };
+    renderTab(prefs);
+    expect(screen.getByRole("checkbox", { name: "Lark direct message" })).toBeChecked();
+    const email = screen.getByRole("checkbox", { name: "My registered email" });
+    expect(email).toBeChecked();
+    await user.click(email);
+    expect(mutate).toHaveBeenCalledWith({ ...prefs, blocked_email: "muted" }, expect.anything());
+  });
+
+  it("keeps the selected channels visible but inactive while status changes are off", () => {
+    renderTab({ status_changes: "muted", blocked_lark: "all" });
+    const lark = screen.getByRole("checkbox", { name: "Lark direct message" });
+    expect(lark).toBeChecked();
+    expect(lark).toHaveAttribute("data-disabled");
+  });
+
+  it("never inherits forwarding choices from a different workspace", () => {
+    renderTab({ status_changes: "all", blocked_email: "all", blocked_lark: "all" }, { workspace: "ws-b" });
+    for (const box of screen.getAllByRole("checkbox")) {
+      expect(box).not.toBeChecked();
+      expect(box).toHaveAttribute("data-disabled");
+    }
+  });
+
+  it("leaves squad handoffs off under Comments until you turn them on", async () => {
     const user = userEvent.setup();
     renderTab();
     const handoffs = within(screen.getByRole("region", { name: "Inbox" })).getByRole("switch", {
       name: "Include squad handoffs",
     });
-    expect(handoffs).toBeChecked();
+    expect(handoffs).not.toBeChecked();
 
     await user.click(handoffs);
-    expect(mutate).toHaveBeenCalledWith({ squad_handoffs: "muted" }, expect.anything());
+    expect(mutate).toHaveBeenCalledWith({ squad_handoffs: "all" }, expect.anything());
   });
 
   it("hides squad handoffs while comments are off", () => {

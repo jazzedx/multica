@@ -48,7 +48,7 @@ export function NewChatPreview({
           className="ring-1 ring-inset ring-border"
         />
         <div className="min-w-0 space-y-0.5">
-          <p className="text-body font-semibold break-words">
+          <p className="text-body font-medium break-words">
             {tChat(($) => $.empty_state.chat_with_named, { name })}
           </p>
           {trimmedDescription ? (

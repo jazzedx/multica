@@ -120,11 +120,14 @@ func (f *fakeStore) CreateSquad(_ context.Context, arg db.CreateSquadParams) (db
 	return created, nil
 }
 
-func (f *fakeStore) ListSquadMembers(_ context.Context, squadID pgtype.UUID) ([]db.SquadMember, error) {
-	members := []db.SquadMember{}
+func (f *fakeStore) ListSquadMembers(_ context.Context, squadID pgtype.UUID) ([]db.ListSquadMembersRow, error) {
+	members := []db.ListSquadMembersRow{}
 	for _, row := range f.squadMembers {
 		if row.SquadID == squadID {
-			members = append(members, row)
+			members = append(members, db.ListSquadMembersRow{
+				ID: row.ID, SquadID: row.SquadID, MemberType: row.MemberType, MemberID: row.MemberID,
+				Role: row.Role, CreatedAt: row.CreatedAt, UsePersonalRuntime: row.UsePersonalRuntime,
+			})
 		}
 	}
 	return members, nil

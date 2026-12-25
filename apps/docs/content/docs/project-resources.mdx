@@ -18,6 +18,10 @@ Two resource types are supported today:
 | **GitHub repository** | Code shared by the team, with checkouts managed by the runtime | A runtime-managed working directory |
 | **Local directory** | An existing checkout, a very large repository, or when you want to inspect local changes directly | The original folder or an isolated worktree on a specific computer |
 
+From a repository’s **Change alerts**, admins can select owners. You can follow or mute it, choose exact branches (or `*` for all), and opt into Feishu or registered email. The inbox links confirmed agent pushes and merges to the task and changes you may view. This requires shared read access and a verified task link.
+
+Alerts cover pushes from task runs that update an existing branch, including force pushes, and merges of task branches. They do not cover the first push of a new branch, pushes from chats that have no issue, a push printed after about 8 KB of output from the same command, or a branch deleted before the next check. For repositories read through a relay or an SSH report, only the default history is checked. After a long interruption, alerts catch up on the last 24 hours at most. Muting **Agent activity** under **Settings → Notifications** stops change alerts too, email and Feishu included.
+
 ## How resources enter a run
 
 When an agent works an issue inside the project, Multica adds the project name, project description, and resource list to the run's context, and writes `.multica/project/resources.json` into the working directory.
@@ -26,13 +30,25 @@ The workspace's linked repository list is always included in the run context. Re
 
 A local directory only applies to the daemon it is bound to. When the daemon executing a run has a matching local directory, the agent uses it in `in_place` mode or an isolated worktree of it in `worktree` mode; other computers keep using the project's GitHub repositories or the workspace repositories.
 
+## Import a GitLab group
+
+Choose **GitLab group** under **Settings → Code repositories → Repositories → Add repository** or **Resources → Add** in a project. Enter the HTTPS group URL on a connected GitLab instance, including its port. Choose whether to include subgroups and list repositories. For personal connections, set up your own access in **Settings → Code repositories → Code hosting**.
+
+Search by name or path and select individual repositories or all visible results. For projects, choose a common branch or override individual branches. Add repositories only, or select an online computer you manage and enter the absolute path of a writable folder to also download code. Group paths keep names distinct. List again to find new repositories. Existing links are skipped, local changes and different branches are preserved, and failed rows can be retried individually.
+
+The CLI is optional. For private groups set `GITLAB_HOST` and a read-only `GITLAB_TOKEN` in the local environment.
+
+```bash
+multica repo gitlab-group https://gitlab.example.com/team --project "$PROJECT_ID" --dir . --subgroups --filter api --branch main --interactive
+```
+
 ## Add a GitHub repository
 
-Open the project, click **Add** in **Resources**, and choose **GitHub repository**. Search for a repository already linked to the workspace, or paste a Git URL. Workspace repositories are managed in **Settings → Code**; once GitHub is connected, the same page offers **Pick from GitHub** to import repositories the App is authorized for.
+Open the project, click **Add** in **Resources**, and choose **GitHub repository**. Search for a repository already linked to the workspace, or paste a Git URL. Workspace repositories are managed in **Settings → Code repositories**; once GitHub is connected, the same page offers **Pick from GitHub** to import repositories the App is authorized for.
 
 Pasting a GitHub branch URL (`https://github.com/owner/repo/tree/branch`) fills in the repository URL and starting branch separately. URL-encoded branch names are decoded; query parameters and page anchors are excluded. Check the starting branch before adding the repository. Changing the repository URL clears the previous starting branch unless the new URL specifies one.
 
-Repositories are not limited to GitHub: any Git URL the runtime can reach works as a repository resource. Self-hosted Multica can also connect self-hosted Forgejo, Gitea, or GitLab under **Settings → Code**; see [Self-hosted Git hosting](/vcs-integration).
+Repositories are not limited to GitHub: any Git URL the runtime can reach works as a repository resource. Self-hosted Multica can also connect self-hosted Forgejo, Gitea, or GitLab under **Settings → Code repositories**; see [Self-hosted Git hosting](/vcs-integration).
 
 When creating a project, you can also pick repositories directly under **Repos**. One project can link multiple GitHub repositories.
 
@@ -40,11 +56,15 @@ A resource's `ref` sets the branch, tag, or commit that later checkouts use by d
 
 For a managed repository, the agent starts in the task working directory. `multica repo checkout` normally creates a subdirectory for the repository and prints its path. Run commands that need the repository root from that path. If the agent process itself must start at the root and you control the runtime computer, attach an existing checkout as a local directory. Both `in_place` and `worktree` start the agent at a repository root; prefer `worktree` for git repositories to keep runs isolated and parallel. See [How runs share the directory](#how-runs-share-the-directory).
 
+When a task resumes, Multica checks access again before reusing a checkout in the same directory. The repository and access scope must match. By default, local edits are preserved. If an older checkout has no verifiable scope, use a new subdirectory and keep the original.
+
 If the repository's target subdirectory already contains another repository or leftover files and checkout reports a path conflict, run `multica repo checkout` from a different directory inside the same task working directory. Keep the original directory until you've checked whether it contains work you need.
+
+For large monorepos, you can configure optional Git cone-mode sparse checkout (`sparse_paths`) so worktrees materialize only the listed repository-relative directories (plus root files). Set workspace defaults with `multica repo add <url> --sparse-paths <dir1,dir2>` (`--clear-sparse-paths` clears them), project overrides with `multica project resource add/update --sparse-paths <dir1,dir2>` (`update --clear-sparse-paths` clears them), or per-checkout overrides with `multica repo checkout <url> --sparse-paths <dir1,dir2>` or `--no-sparse`. Precedence is `--no-sparse` > CLI `--sparse-paths` > project `github_repo.sparse_paths` > workspace `repos[].sparse_paths` > full checkout. `--no-sparse` only applies to a fresh checkout (such as the first checkout in a task, or with `--fresh`, which discards uncommitted changes); kept checkouts preserve their current sparse directories. An agent can expand an existing checkout on demand without discarding work using `git -C <path> sparse-checkout add <dir>` or `git -C <path> sparse-checkout disable` (to expand it fully).
 
 ## Add a local directory
 
-The UI for adding a local directory is Desktop-only, because browsers cannot pick folders on your computer.
+Desktop can pick a folder on the computer it runs on. The web app cannot pick folders, but it can take a typed path for any connected computer; see [Add a folder on another computer](#add-a-folder-on-another-computer).
 
 <Callout type="warning">
 **This is for special cases; do not pick it just because it is convenient.** `local_directory` exists for people who have no other option — the canonical case is a game project whose checkout is tens of gigabytes, where re-cloning per run is simply not viable.
@@ -87,6 +107,14 @@ In the default `in_place` mode a local directory is not an isolated environment:
 
 <span id="how-tasks-share-the-directory" />
 
+### Add a folder on another computer
+
+A server without a desktop environment has no Desktop to pick a folder with. On the web, open **Resources**, click **Add a folder on another computer...**, choose the computer, and type the folder's absolute path.
+
+As you type, the daemon on that computer lists the folders at the current level for completion: Tab takes the first one, and the arrow keys followed by Enter take the one you select. It also checks that the path exists and whether it is a git repository; clicking **Add folder** then checks that it can be written to. Only members who can run agents on that computer can look at its folders this way, and only folder names are returned.
+
+If the computer does not answer, the path can still be typed and added, and the daemon checks it when a task starts. Completion needs a Multica CLI on that computer that includes this feature.
+
 ## How runs share the directory
 
 A local directory has two execution modes, set per resource with `execution_mode`. Desktop shows them as **Edit directly** and **Run in parallel** when you add a folder, and as **Direct** and **Parallel** on the folder's mode label; the API, the CLI and the rest of this page use the identifiers.
@@ -107,7 +135,7 @@ A plain non-git directory can only use this mode: worktree mode covers git repos
 </Tab>
 <Tab value="worktree (Parallel)" id="worktree">
 
-Each run gets its own [git worktree](https://git-scm.com/docs/git-worktree) of your repo, created inside the runtime's own workspace directory. Runs on the same directory run concurrently without waiting, and none of them write to your working copy.
+Each run gets its own [git worktree](https://git-scm.com/docs/git-worktree) of your repo, created inside the runtime's own workspace directory. Worktree runs execute concurrently and never write to your working copy. If an `in_place` run is currently using the same directory, a new worktree run waits in `waiting_local_directory` before taking its snapshot, releases its daemon execution slot while waiting, and resumes once the directory and execution capacity are available.
 
 The directory must be a git repository with at least one commit; if it is not, runs fail with an explicit error rather than quietly falling back to serial execution.
 
@@ -125,7 +153,7 @@ If that state cannot be reproduced faithfully, including when there is more untr
 </Accordion>
 <Accordion title="The result is a branch in your repo" id="result-is-a-branch">
 
-There is one branch per issue rather than one per run: `agent/<agent>/<issue>` (a chat gets `agent/<agent>/chat-<session>`). The run's **Run details** panel shows the branch name (and lets you copy it); you can also find it with `git branch`. Review it with `git log` / `git diff`, and merge or cherry-pick it yourself. Multica never merges it for you.
+There is one branch per conversation rather than one per run: `agent/<agent>/<issue>` for issue assignment runs, `agent/<agent>/<issue>-<thread>` for each comment thread on an issue, `agent/<agent>/chat-<session>` for chats, and `agent/<agent>/doc-<doc>` for doc discussions. The run's **Run details** panel shows the branch name (and lets you copy it); you can also find it with `git branch`. Review it with `git log` / `git diff`, and merge or cherry-pick it yourself. Multica never merges it for you.
 
 `<agent>` comes from the agent's name: lowercased, with everything other than a–z and 0–9 turned into `-`, up to 30 characters. A name with no Latin letters or digits becomes `agent`. So Ops helper working on OPS-21 gets `agent/ops-helper/ops-21`, while an agent named 运营助手 gets `agent/agent/ops-21`. `<issue>` is the issue identifier in lowercase.
 
@@ -134,9 +162,9 @@ A run that failed partway still reports its branch: the agent's commits are on i
 </Accordion>
 <Accordion title="A follow-up continues where the last run stopped" id="follow-ups-continue-the-branch">
 
-The next comment on the same issue checks that branch out again, so the agent is standing on the work it just delivered instead of starting from `HEAD` with its own changes stranded on another branch. Only what you changed in your own directory since the last run is replayed on top; the branch already carries the rest. Merge the branch and the next run starts from your `HEAD` again.
+The next turn in the same thread (or assignment lane) checks that branch out again, so the agent is standing on the work it just delivered instead of starting from `HEAD` with its own changes stranded on another branch. Separate comment threads on the same issue get their own `agent/<agent>/<issue>-<thread>` branches so they can run concurrently without colliding; a new thread starts from your `HEAD` like a first run, not from another thread's or the assignment run's branch. Only what you changed in your own directory since the last run is replayed on top; the branch already carries the rest. Merge the branch and the next run starts from your `HEAD` again.
 
-If two runs on one issue overlap, the second one forks from the first's work onto `agent/<agent>/<issue>-<task>`, because git allows one worktree per branch.
+If two runs on the same conversation overlap, the second one forks from the first's work onto `<branch>-<task>`, because git allows one worktree per branch.
 
 </Accordion>
 <Accordion title="Commits to your local HEAD stay separate from uncommitted edits" id="committed-head-changes-stay-separate">

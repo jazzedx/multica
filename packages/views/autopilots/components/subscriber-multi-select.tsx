@@ -15,6 +15,7 @@ import {
 } from "../../issues/components/pickers/property-picker";
 import { matchesPinyin } from "../../editor/extensions/pinyin-match";
 import { useT } from "../../i18n";
+import { humanMembers } from "@multica/core/workspace/members";
 
 // Fully controlled — parent owns the selection state and ships it to the
 // create/update mutation. Members-only on purpose (per RFC, MUL-2533).
@@ -38,7 +39,7 @@ export function SubscriberMultiSelect({
   const query = filter.trim().toLowerCase();
   const filteredMembers = useMemo(
     () =>
-      members.filter(
+      humanMembers(members).filter(
         (m) =>
           query === "" ||
           m.name.toLowerCase().includes(query) ||
@@ -72,7 +73,7 @@ export function SubscriberMultiSelect({
           className="inline-flex items-center gap-1 rounded-md border bg-background px-2 py-0.5 text-caption"
         >
           <ActorAvatar actorType="member" actorId={m.user_id} size="xs" />
-          <span className="max-w-[10rem] truncate">{m.name}</span>
+          <span className="max-w-40 truncate">{m.name}</span>
           <TooltipHint label={t(($) => $.dialog.subscribers_remove_tooltip)}>
             <button
               type="button"

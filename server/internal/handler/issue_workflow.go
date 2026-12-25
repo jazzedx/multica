@@ -64,13 +64,21 @@ type IssueWorkflowHandlerPayload struct {
 // IssueWorkflowStepPayload is one status of a workflow, in board order, with
 // what happens when an issue enters it.
 type IssueWorkflowStepPayload struct {
-	StatusKey            string                      `json:"status_key"`
-	Handler              IssueWorkflowHandlerPayload `json:"handler"`
-	Instructions         string                      `json:"instructions"`
-	ConfirmBeforeAdvance bool                        `json:"confirm_before_advance,omitempty"`
-	Skippable            bool                        `json:"skippable,omitempty"`
-	NextStatusKey        string                      `json:"next_status_key,omitempty"`
-	BackStatusKey        string                      `json:"back_status_key,omitempty"`
+	StatusKey     string                      `json:"status_key"`
+	Handler       IssueWorkflowHandlerPayload `json:"handler"`
+	Instructions  string                      `json:"instructions"`
+	ConfirmBeforeAdvance bool               `json:"confirm_before_advance,omitempty"`
+	Skippable            bool               `json:"skippable,omitempty"`
+	NextStatusKey string                      `json:"next_status_key,omitempty"`
+	BackStatusKey string                      `json:"back_status_key,omitempty"`
+	// RouteByInstructions leaves where the issue goes next to the handler's
+	// reading of the instructions, with no next or send-back status. A write
+	// that omits it keeps what the step had: a client that predates the field
+	// sends whole steps without it (MUL-11131).
+	RouteByInstructions *bool `json:"route_by_instructions,omitempty"`
+	// Strict and MaxReturns are the step's rules for runs (issueworkflow/rules.go).
+	Strict     bool `json:"strict,omitempty"`
+	MaxReturns int  `json:"max_returns,omitempty"`
 }
 
 type IssueWorkflowResponse struct {
@@ -111,26 +119,62 @@ type workflowMappingPlan struct {
 
 func stepToPayload(s issueworkflow.Step) IssueWorkflowStepPayload {
 	return IssueWorkflowStepPayload{
-		StatusKey:            s.StatusKey,
-		Handler:              IssueWorkflowHandlerPayload{Type: s.Handler.Type, ID: s.Handler.ID},
-		Instructions:         s.Instructions,
+		StatusKey:           s.StatusKey,
+		Handler:             IssueWorkflowHandlerPayload{Type: s.Handler.Type, ID: s.Handler.ID},
+		Instructions:        s.Instructions,
 		ConfirmBeforeAdvance: s.ConfirmBeforeAdvance,
-		Skippable:            s.Skippable,
-		NextStatusKey:        s.NextStatusKey,
-		BackStatusKey:        s.BackStatusKey,
+		Skippable:           s.Skippable,
+		NextStatusKey:       s.NextStatusKey,
+		BackStatusKey:       s.BackStatusKey,
+		RouteByInstructions: routeFlag(s.RouteByInstructions),
+		Strict:              s.Strict,
+		MaxReturns:          s.MaxReturns,
 	}
 }
 
-func payloadToStep(statusKey string, in IssueWorkflowStepPayload) issueworkflow.Step {
-	return issueworkflow.Step{
-		StatusKey:            statusKey,
-		Handler:              issueworkflow.Handler{Type: in.Handler.Type, ID: in.Handler.ID},
-		Instructions:         in.Instructions,
-		ConfirmBeforeAdvance: in.ConfirmBeforeAdvance,
-		Skippable:            in.Skippable,
-		NextStatusKey:        in.NextStatusKey,
-		BackStatusKey:        in.BackStatusKey,
+func routeFlag(v bool) *bool {
+	if !v {
+		return nil
 	}
+	return &v
+}
+
+// payloadToStep turns a written step into a workflow step. prev is the
+// workflow's steps before the write, for a step that omits
+// route_by_instructions.
+func payloadToStep(statusKey string, in IssueWorkflowStepPayload, prev []issueworkflow.Step) issueworkflow.Step {
+	s := issueworkflow.Step{
+		StatusKey:     statusKey,
+		Handler:       issueworkflow.Handler{Type: in.Handler.Type, ID: in.Handler.ID},
+		Instructions:  in.Instructions,
+		ConfirmBeforeAdvance: in.ConfirmBeforeAdvance,
+		Skippable:     in.Skippable,
+		NextStatusKey: in.NextStatusKey,
+		BackStatusKey: in.BackStatusKey,
+		Strict:        in.Strict,
+		MaxReturns:    in.MaxReturns,
+	}
+	s.RouteByInstructions = routesByInstructions(s, in.RouteByInstructions, prev)
+	return s
+}
+
+// routesByInstructions is a written step's route_by_instructions: the value
+// sent, or when omitted, the step's stored value. A client that predates the
+// field resends a routed step with no next or back status, so it stays
+// routed; naming one asks for set routes.
+func routesByInstructions(s issueworkflow.Step, sent *bool, prev []issueworkflow.Step) bool {
+	if sent != nil {
+		return *sent
+	}
+	if strings.TrimSpace(s.NextStatusKey) != "" || strings.TrimSpace(s.BackStatusKey) != "" {
+		return false
+	}
+	for _, p := range prev {
+		if p.StatusKey == strings.TrimSpace(s.StatusKey) {
+			return p.RouteByInstructions
+		}
+	}
+	return false
 }
 
 func issueWorkflowToResponse(row db.IssueWorkflow, def issueworkflow.Definition, projectIDs []string) IssueWorkflowResponse {
@@ -206,10 +250,11 @@ func (h *Handler) workflowStatusCatalog(ctx context.Context, q *db.Queries, wsUU
 		// in_progress onto in_review because both are "started".
 		category, _ := issuestatus.ParseCategory(row.Category)
 		out[row.Key] = issueworkflow.CatalogEntry{
-			Key:      row.Key,
-			Name:     row.Name,
-			Category: category,
-			Archived: row.ArchivedAt.Valid,
+			Key:        row.Key,
+			Name:       row.Name,
+			Category:   category,
+			Archived:   row.ArchivedAt.Valid,
+			ParksAgent: issuestatus.ParksAgent(row),
 		}
 	}
 	return out, nil
@@ -321,14 +366,19 @@ type NewWorkflowStatus struct {
 // status to create, with its handoff. Next and back statuses must name
 // existing statuses.
 type IssueWorkflowStepInput struct {
-	StatusKey            string                       `json:"status_key,omitempty"`
-	NewStatus            *NewWorkflowStatus           `json:"new_status,omitempty"`
-	Handler              *IssueWorkflowHandlerPayload `json:"handler,omitempty"`
-	Instructions         string                       `json:"instructions,omitempty"`
-	ConfirmBeforeAdvance bool                         `json:"confirm_before_advance,omitempty"`
-	Skippable            bool                         `json:"skippable,omitempty"`
-	NextStatusKey        string                       `json:"next_status_key,omitempty"`
-	BackStatusKey        string                       `json:"back_status_key,omitempty"`
+	StatusKey     string                       `json:"status_key,omitempty"`
+	NewStatus     *NewWorkflowStatus           `json:"new_status,omitempty"`
+	Handler       *IssueWorkflowHandlerPayload `json:"handler,omitempty"`
+	Instructions  string                       `json:"instructions,omitempty"`
+	ConfirmBeforeAdvance bool                  `json:"confirm_before_advance,omitempty"`
+	Skippable            bool                  `json:"skippable,omitempty"`
+	NextStatusKey string                       `json:"next_status_key,omitempty"`
+	BackStatusKey string                       `json:"back_status_key,omitempty"`
+	// RouteByInstructions omitted keeps the step's stored value.
+	RouteByInstructions *bool `json:"route_by_instructions,omitempty"`
+	// Strict and MaxReturns are the step's rules for runs (issueworkflow/rules.go).
+	Strict     bool `json:"strict,omitempty"`
+	MaxReturns int  `json:"max_returns,omitempty"`
 }
 
 type IssueWorkflowWriteRequest struct {
@@ -366,17 +416,19 @@ var errStatusCreateForbidden = errors.New("only workspace admins can create stat
 // the new statuses they name. allowCreate is false for callers who may not
 // add statuses; a step naming one that does not exist yet then fails with
 // errStatusCreateForbidden.
-func resolveStepInputs(ctx context.Context, qtx *db.Queries, wsUUID pgtype.UUID, inputs []IssueWorkflowStepInput, allowCreate bool) ([]issueworkflow.Step, []db.IssueStatus, string, error) {
+func resolveStepInputs(ctx context.Context, qtx *db.Queries, wsUUID pgtype.UUID, inputs []IssueWorkflowStepInput, allowCreate bool, prev []issueworkflow.Step) ([]issueworkflow.Step, []db.IssueStatus, string, error) {
 	steps := make([]issueworkflow.Step, 0, len(inputs))
 	var created []db.IssueStatus
 	for _, in := range inputs {
 		step := issueworkflow.Step{
-			StatusKey:            in.StatusKey,
-			Instructions:         in.Instructions,
+			StatusKey:     in.StatusKey,
+			Instructions:  in.Instructions,
 			ConfirmBeforeAdvance: in.ConfirmBeforeAdvance,
-			Skippable:            in.Skippable,
-			NextStatusKey:        in.NextStatusKey,
-			BackStatusKey:        in.BackStatusKey,
+			Skippable:     in.Skippable,
+			NextStatusKey: in.NextStatusKey,
+			BackStatusKey: in.BackStatusKey,
+			Strict:        in.Strict,
+			MaxReturns:    in.MaxReturns,
 		}
 		if in.Handler != nil {
 			step.Handler = issueworkflow.Handler{Type: in.Handler.Type, ID: in.Handler.ID}
@@ -391,6 +443,7 @@ func resolveStepInputs(ctx context.Context, qtx *db.Queries, wsUUID pgtype.UUID,
 			}
 			step.StatusKey = entry.Key
 		}
+		step.RouteByInstructions = routesByInstructions(step, in.RouteByInstructions, prev)
 		steps = append(steps, step)
 	}
 	return steps, created, "", nil
@@ -446,8 +499,9 @@ func createWorkflowStatus(ctx context.Context, qtx *db.Queries, wsUUID pgtype.UU
 // validateHandoffHandlers checks that each concrete handler exists in the
 // workspace and that the caller may hand work to it — the same gate an
 // assignment passes. Only changed handlers are checked, so an edit never
-// fails on a handler someone else picked.
-func (h *Handler) validateHandoffHandlers(ctx context.Context, r *http.Request, workspaceID string, steps, previous []issueworkflow.Step) (int, string) {
+// fails on a handler someone else picked. Agent handlers are locked through
+// q, so pass the caller's transaction when the steps are about to be saved.
+func (h *Handler) validateHandoffHandlers(ctx context.Context, r *http.Request, q *db.Queries, workspaceID string, steps, previous []issueworkflow.Step) (int, string) {
 	before := map[issueworkflow.Handler]bool{}
 	for _, s := range previous {
 		before[s.Handler] = true
@@ -456,7 +510,7 @@ func (h *Handler) validateHandoffHandlers(ctx context.Context, r *http.Request, 
 		if before[s.Handler] {
 			continue
 		}
-		if status, msg := h.validateHandoffHandler(ctx, r, workspaceID, s); status != 0 {
+		if status, msg := h.validateHandoffHandler(ctx, r, q, workspaceID, s); status != 0 {
 			return status, msg
 		}
 	}
@@ -465,12 +519,39 @@ func (h *Handler) validateHandoffHandlers(ctx context.Context, r *http.Request, 
 
 // validateHandoffHandler checks one step's handler like
 // validateHandoffHandlers.
-func (h *Handler) validateHandoffHandler(ctx context.Context, r *http.Request, workspaceID string, s issueworkflow.Step) (int, string) {
+func (h *Handler) validateHandoffHandler(ctx context.Context, r *http.Request, q *db.Queries, workspaceID string, s issueworkflow.Step) (int, string) {
 	switch s.Handler.Type {
 	case issueworkflow.HandlerAgent, issueworkflow.HandlerSquad, issueworkflow.HandlerMember:
 		id, err := parseUUIDString(s.Handler.ID)
 		if err != nil {
 			return http.StatusBadRequest, "invalid handler id"
+		}
+		wsUUID, err := parseUUIDString(workspaceID)
+		if err != nil {
+			return http.StatusBadRequest, "invalid workspace_id"
+		}
+		var source db.Agent
+		switch s.Handler.Type {
+		case issueworkflow.HandlerAgent:
+			// Serialize changes to sharing with saves of a concrete step.
+			source, err = q.LockAgentForAutopilotAssignment(ctx, db.LockAgentForAutopilotAssignmentParams{ID: id, WorkspaceID: wsUUID})
+			if err != nil {
+				return http.StatusBadRequest, "assignee_id does not refer to an agent of this workspace"
+			}
+		case issueworkflow.HandlerSquad:
+			source, err = h.workflowSquadLeader(ctx, wsUUID, id)
+			if err != nil || !source.ID.Valid {
+				return http.StatusBadRequest, "squad leader unavailable"
+			}
+		}
+		if source.ShareDefinition {
+			// Store the role, never an editor's computer. Each requester
+			// must have their own valid binding when the step is entered.
+			user := parseUUIDOrInvalid(requestUserID(r))
+			if isMachineCredentialActor(r) || !h.requestIsUser(r, user) || !h.canUseSquadDefinition(ctx, source, user) {
+				return http.StatusForbidden, "you do not have permission to use this shared agent"
+			}
+			return 0, ""
 		}
 		return h.validateAssigneePair(ctx, r, workspaceID, pgtype.Text{String: s.Handler.Type, Valid: true}, id)
 	}
@@ -530,7 +611,7 @@ func (h *Handler) CreateIssueWorkflow(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to save workflow")
 		return
 	}
-	steps, createdStatuses, msg, err := resolveStepInputs(ctx, qtx, wsUUID, inputs, isWorkspaceAdmin(member))
+	steps, createdStatuses, msg, err := resolveStepInputs(ctx, qtx, wsUUID, inputs, isWorkspaceAdmin(member), nil)
 	if msg != "" {
 		writeErrorCode(w, http.StatusBadRequest, "invalid_workflow", msg)
 		return
@@ -554,7 +635,10 @@ func (h *Handler) CreateIssueWorkflow(w http.ResponseWriter, r *http.Request) {
 		writeErrorCode(w, http.StatusBadRequest, "invalid_workflow", err.Error())
 		return
 	}
-	if status, msg := h.validateHandoffHandlers(ctx, r, workspaceID, steps, nil); status != 0 {
+	if h.refuseCopyHandlers(ctx, w, qtx, wsUUID, steps, nil) {
+		return
+	}
+	if status, msg := h.validateHandoffHandlers(ctx, r, qtx, workspaceID, steps, nil); status != 0 {
 		writeErrorCode(w, status, "invalid_handoff", msg)
 		return
 	}
@@ -733,7 +817,7 @@ func (h *Handler) UpdateIssueWorkflow(w http.ResponseWriter, r *http.Request) {
 	var createdStatuses []db.IssueStatus
 	if req.Steps != nil {
 		var msg string
-		steps, createdStatuses, msg, err = resolveStepInputs(ctx, qtx, wsUUID, *req.Steps, isWorkspaceAdmin(member))
+		steps, createdStatuses, msg, err = resolveStepInputs(ctx, qtx, wsUUID, *req.Steps, isWorkspaceAdmin(member), currentSteps)
 		if msg != "" {
 			writeErrorCode(w, http.StatusBadRequest, "invalid_workflow", msg)
 			return
@@ -754,11 +838,14 @@ func (h *Handler) UpdateIssueWorkflow(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load issue statuses")
 		return
 	}
-	if err := issueworkflow.Validate(name, description, steps, current.IsDefault, catalog); err != nil {
+	if err := issueworkflow.ValidateUpdate(name, description, steps, currentSteps, current.IsDefault, catalog); err != nil {
 		writeErrorCode(w, http.StatusBadRequest, "invalid_workflow", err.Error())
 		return
 	}
-	if status, msg := h.validateHandoffHandlers(ctx, r, workspaceID, steps, currentSteps); status != 0 {
+	if h.refuseCopyHandlers(ctx, w, qtx, wsUUID, steps, currentSteps) {
+		return
+	}
+	if status, msg := h.validateHandoffHandlers(ctx, r, qtx, workspaceID, steps, currentSteps); status != 0 {
 		writeErrorCode(w, status, "invalid_handoff", msg)
 		return
 	}
@@ -1122,7 +1209,6 @@ func (h *Handler) SetIssueWorkflowHandoff(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	step := issueworkflow.NormalizeHandoff(payloadToStep(chi.URLParam(r, "status"), req.IssueWorkflowStepPayload))
 	var copyFor pgtype.UUID
 	if req.CopyForProjectID != "" {
 		copyFor, ok = parseUUIDOrBadRequest(w, req.CopyForProjectID, "copy_for_project_id")
@@ -1156,11 +1242,20 @@ func (h *Handler) SetIssueWorkflowHandoff(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusInternalServerError, "failed to read workflow")
 		return
 	}
-	if err := issueworkflow.ValidateHandoff(step, def); err != nil {
+	catalog, err := h.workflowStatusCatalog(ctx, qtx, wsUUID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load issue statuses")
+		return
+	}
+	step := issueworkflow.NormalizeHandoff(payloadToStep(chi.URLParam(r, "status"), req.IssueWorkflowStepPayload, def.Steps))
+	if err := issueworkflow.ValidateHandoffWithCatalog(step, def, catalog); err != nil {
 		writeErrorCode(w, http.StatusBadRequest, "invalid_handoff", err.Error())
 		return
 	}
-	if status, msg := h.validateHandoffHandlers(ctx, r, workspaceID, []issueworkflow.Step{step}, def.Steps); status != 0 {
+	if h.refuseCopyHandlers(ctx, w, qtx, wsUUID, []issueworkflow.Step{step}, def.Steps) {
+		return
+	}
+	if status, msg := h.validateHandoffHandlers(ctx, r, qtx, workspaceID, []issueworkflow.Step{step}, def.Steps); status != 0 {
 		writeErrorCode(w, status, "invalid_handoff", msg)
 		return
 	}
@@ -1286,6 +1381,10 @@ func projectCopyName(workflow, project string, taken map[string]bool) string {
 type PreviewIssueWorkflowBriefRequest struct {
 	IssueWorkflowStepPayload
 	ProjectID string `json:"project_id,omitempty"`
+	// Steps, when set, is the editor's unsaved workflow: its existing
+	// statuses with their handoffs, so the preview's map matches the draft —
+	// a column the draft removed is gone from it (MUL-11131).
+	Steps []IssueWorkflowStepPayload `json:"steps,omitempty"`
 }
 
 // PreviewIssueWorkflowBrief renders the brief a column's handler would
@@ -1332,14 +1431,26 @@ func (h *Handler) PreviewIssueWorkflowBrief(w http.ResponseWriter, r *http.Reque
 			}
 		}
 	}
-	step := issueworkflow.NormalizeHandoff(payloadToStep(req.StatusKey, req.IssueWorkflowStepPayload))
+	if len(req.Steps) > 0 {
+		draft := make([]issueworkflow.Step, 0, len(req.Steps))
+		for _, s := range req.Steps {
+			draft = append(draft, issueworkflow.NormalizeHandoff(payloadToStep(s.StatusKey, s, def.Steps)))
+		}
+		// The brief names every step's handler; check them as for the step.
+		if status, msg := h.validateHandoffHandlers(ctx, r, h.Queries, workspaceID, draft, def.Steps); status != 0 {
+			writeError(w, status, msg)
+			return
+		}
+		def.Steps = issueworkflow.Arrange(draft)
+	}
+	step := issueworkflow.NormalizeHandoff(payloadToStep(req.StatusKey, req.IssueWorkflowStepPayload, def.Steps))
 	if !def.Has(step.StatusKey) {
 		writeError(w, http.StatusBadRequest, "status_key is not a column of this workflow")
 		return
 	}
 	// The brief names the draft's handler, so an unchecked id would let the
 	// caller read the name of a user outside this workspace.
-	if status, msg := h.validateHandoffHandlers(ctx, r, workspaceID, []issueworkflow.Step{step}, def.Steps); status != 0 {
+	if status, msg := h.validateHandoffHandlers(ctx, r, h.Queries, workspaceID, []issueworkflow.Step{step}, def.Steps); status != 0 {
 		writeError(w, status, msg)
 		return
 	}
@@ -1376,6 +1487,8 @@ func (h *Handler) PreviewIssueWorkflowBrief(w http.ResponseWriter, r *http.Reque
 				return h.actorDisplayName(ctx, wsUUID, s.Handler.Type, id)
 			case issueworkflow.HandlerProjectLead:
 				return "the project lead"
+			case issueworkflow.HandlerInitiator:
+				return "the issue initiator, or the project lead if unavailable"
 			case issueworkflow.HandlerCreator:
 				return "the issue creator"
 			}
@@ -1448,7 +1561,8 @@ func (h *Handler) PreviewWorkflowHandoff(w http.ResponseWriter, r *http.Request)
 		params.ProjectID = projectID
 		enterOnMove = true
 	}
-	hand, err := h.applyIssueWorkflow(r.Context(), issue, &params, status != "", false, enterOnMove, nil)
+	callerType, _ := h.resolveActor(r, requestUserID(r), uuidToString(issue.WorkspaceID))
+	hand, err := h.applyIssueWorkflow(r, issue, &params, status != "", false, enterOnMove, h.agentRunOnIssue(r, callerType, issue))
 	if err != nil {
 		if writeIssueWorkflowError(w, err) {
 			return
@@ -1471,6 +1585,16 @@ func (h *Handler) PreviewWorkflowHandoff(w http.ResponseWriter, r *http.Request)
 	if hand == nil {
 		writeJSON(w, http.StatusOK, resp)
 		return
+	}
+	if params.AssigneeType.String == "squad" {
+		kind, id := hand.executionTarget(params)
+		if status, msg := h.validateAssigneePair(r.Context(), r, uuidToString(issue.WorkspaceID), kind, id); status != 0 {
+			writeErrorCode(w, status, "workflow_squad_forbidden", msg)
+			return
+		}
+		if !h.requireAssigneeCanAccessProject(w, r, issue.WorkspaceID, kind, id, params.ProjectID) {
+			return
+		}
 	}
 	resp.WorkflowName = hand.def.Name
 	resp.Handoff = true

@@ -1,13 +1,13 @@
-import type { CommentAuthorType, CommentSupplementReceipt, Reaction } from "./comment";
+import type { AgentQuestionFields, CommentAuthorType, CommentSupplementReceipt, Reaction } from "./comment";
 import type { Attachment } from "./attachment";
 
-export interface TimelineEntry {
+export interface TimelineEntry extends AgentQuestionFields {
   type: "activity" | "comment";
   id: string;
   actor_type: string;
   actor_id: string;
   created_at: string;
-  /** Display identity hydrated from the actor's global user row when available. */
+  /** Display identity for members and shared copies, independent of profile access. */
   actor_name?: string;
   actor_avatar_url?: string;
   // Activity fields
@@ -21,6 +21,9 @@ export interface TimelineEntry {
   comment_type?: string;
   /** Set only on comments a quick action produced (MUL-5465). Unforgeable. */
   quick_action_id?: string | null;
+  /** Server-stamped external write source (e.g. "mcp") and client name snapshot (MUL-10961). */
+  actor_source?: string | null;
+  actor_source_label?: string | null;
   reactions?: Reaction[];
   attachments?: Attachment[];
   resolved_at?: string | null;
@@ -45,4 +48,8 @@ export interface TimelineEntry {
   deleted_at?: string | null;
   /** Set by frontend coalescing when consecutive identical activities are merged. */
   coalesced_count?: number;
+  /** Client-only optimistic delivery state for newly submitted comments. */
+  optimistic_status?: "pending" | "failed";
+  /** Optional error text shown when `optimistic_status === "failed"`. */
+  optimistic_error?: string;
 }

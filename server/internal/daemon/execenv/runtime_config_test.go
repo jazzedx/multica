@@ -1,6 +1,7 @@
 package execenv
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -357,9 +358,10 @@ func TestCommentHintsCarryNoModality(t *testing.T) {
 	t.Parallel()
 	const issueID = "55555555-6666-7777-8888-999999999999"
 	hints := map[string]string{
-		"cold":    BuildColdCommentsHint(issueID, "trigger-1", "thread-root-1"),
-		"warm":    BuildNewCommentsHint(issueID, "trigger-1", "thread-root-1", "2026-05-28T11:00:00Z", 4),
-		"resumed": BuildResumedCommentsHint(issueID, "trigger-1", "thread-root-1"),
+		"cold":            BuildColdCommentsHint(issueID, "trigger-1", "thread-root-1"),
+		"warm":            BuildNewCommentsHint(issueID, "trigger-1", "thread-root-1", "2026-05-28T11:00:00Z", 4),
+		"resumed":         BuildResumedCommentsHint(issueID, "trigger-1", "thread-root-1"),
+		"resumed-unknown": BuildResumedUnknownDeltaCommentsHint(issueID, "trigger-1", "thread-root-1"),
 	}
 	for name, hint := range hints {
 		if hint == "" {
@@ -389,8 +391,29 @@ func TestCommentHintsCarryNoModality(t *testing.T) {
 	if strings.Contains(hints["warm"], "--roots-only --summary") {
 		t.Errorf("warm hint must not also hand over the scan the delta read answers:\n%s", hints["warm"])
 	}
-	if !strings.Contains(hints["resumed"], "issue-wide delta is empty") {
-		t.Errorf("resumed hint must report the empty delta as the scan's answer:\n%s", hints["resumed"])
+	for _, want := range []string{
+		"Server check complete.",
+		"No other new comments on this issue since your last run",
+		"which answers the scan workflow step 2 requires",
+	} {
+		if !strings.Contains(hints["resumed"], want) {
+			t.Errorf("resumed hint must report the server-checked empty delta as the scan's answer (missing %q):\n%s", want, hints["resumed"])
+		}
+	}
+	if strings.Contains(hints["resumed"], "--roots-only --summary") {
+		t.Errorf("resumed hint must not also hand over the scan the empty delta answers:\n%s", hints["resumed"])
+	}
+	if !strings.Contains(hints["resumed-unknown"], "--roots-only --summary") {
+		t.Errorf("resumed-unknown hint must hand over the scan step 2 requires:\n%s", hints["resumed-unknown"])
+	}
+	for _, banned := range []string{
+		"Server check complete.",
+		"No other new comments on this issue since your last run",
+		"which answers the scan workflow step 2 requires",
+	} {
+		if strings.Contains(hints["resumed-unknown"], banned) {
+			t.Errorf("resumed-unknown hint must not waive the scan (%q):\n%s", banned, hints["resumed-unknown"])
+		}
 	}
 }
 
@@ -419,9 +442,10 @@ func TestResumedCommentsHintSkipsDefaultThreadRead(t *testing.T) {
 
 	for _, want := range []string{
 		"triggering comment is already included above",
+		"Server check complete.",
 		"No other new comments on this issue since your last run",
-		"issue-wide delta is empty",
-		"if resumed memory is not enough",
+		"which answers the scan workflow step 2 requires",
+		"For the triggering thread, if resumed memory is not enough",
 		"multica issue comment list " + issueID + " --thread thread-root-1 --tail 30 --compact --output json",
 	} {
 		if !strings.Contains(hint, want) {
@@ -681,6 +705,16 @@ func TestOutputForbidsMidRunProgressComments(t *testing.T) {
 	wantPhrases := []string{
 		"Post only your final result, before this turn exits",
 		"one reply per thread when the per-turn message lists several threads",
+		// MUL-11229: fixing a wrong mention link without editing a shared
+		// comment needs one narrow follow-up. A blocked target is not a wrong
+		// link: re-mentioning it retries nothing and, when every mention is
+		// blocked, wakes the squad leader fallback again.
+		"if a mention link in your comment was wrong",
+		"post one follow-up in the same thread with only the corrected mention",
+		// MUL-11391: the edit-in-place path matches the mentions reference,
+		// which says how to tell that nobody else received the comment.
+		"or edit the comment in place only when it provably reached no other agent",
+		"a blocked target is reported with its `reason_code`, never mentioned again",
 		"Do NOT post progress updates",
 	}
 	issueCtxs := map[string]TaskContextForEnv{
@@ -779,13 +813,6 @@ func TestWorkspaceContextRenderedAcrossTaskKinds(t *testing.T) {
 			ctx: TaskContextForEnv{
 				ChatSessionID:    "chat-1",
 				WorkspaceContext: wsContext,
-			},
-		},
-		{
-			name: "quick-create",
-			ctx: TaskContextForEnv{
-				QuickCreatePrompt: "create me an issue",
-				WorkspaceContext:  wsContext,
 			},
 		},
 		{
@@ -896,7 +923,7 @@ func TestConnectedAppsBlockRemoteAppUsesItsOwnServer(t *testing.T) {
 	for _, want := range []string{
 		"- Mobbin (`mobbin`) via MCP server `mobbin` — account of the person who triggered this run, read only, not connected",
 		"Call the tools of an app on its own MCP server directly.",
-		"call `apps_request_connection` on `multica_apps`",
+		"If the task needs a `not connected` account, call `apps_request_connection` on `multica_apps` and end your turn.",
 	} {
 		if !strings.Contains(block, want) {
 			t.Errorf("missing %q in\n%s", want, block)
@@ -907,6 +934,223 @@ func TestConnectedAppsBlockRemoteAppUsesItsOwnServer(t *testing.T) {
 	}
 }
 
+func TestConnectedAppsBlockCLIAppUsesShellSidecar(t *testing.T) {
+	t.Parallel()
+	block := BuildConnectedAppsBlock([]runtimeapps.ConnectedApp{{
+		Provider: "multica_cli", ServerName: "lark-cli", ToolkitSlug: "feishu", ToolkitName: "Feishu / Lark",
+		AccountScope: "personal", Level: "write", AccountStatus: "connected",
+		CLIBrand: "feishu", CLIAppID: "cli_abc",
+	}})
+	for _, want := range []string{
+		"- Feishu / Lark (`feishu`) via CLI `lark-cli` — account of the person who triggered this run, can write",
+		larkCLICommand() + " skills list",
+		"Do not run `lark-cli config`, `lark-cli auth`, or `lark-cli event +subscribe`.",
+		"apps_request_connection",
+	} {
+		if !strings.Contains(block, want) {
+			t.Errorf("missing %q in\n%s", want, block)
+		}
+	}
+	if strings.Contains(block, "${LARK_CLI_PATH:-lark-cli}") {
+		t.Errorf("must not fall back to unverified PATH lark-cli:\n%s", block)
+	}
+	if strings.Contains(block, "was not detected and could not be downloaded") {
+		t.Errorf("unexpected missing-binary note when binary is present:\n%s", block)
+	}
+	if !strings.Contains(block, "LARK_CLI_PATH") {
+		t.Errorf("expected LARK_CLI_PATH guidance in\n%s", block)
+	}
+
+	missingBlock := BuildConnectedAppsBlock([]runtimeapps.ConnectedApp{{
+		Provider: "multica_cli", ServerName: "lark-cli", ToolkitSlug: "feishu", ToolkitName: "Feishu / Lark",
+		AccountScope: "personal", Level: "write", AccountStatus: "connected",
+		CLIBrand: "feishu", CLIAppID: "cli_abc", CLIBinaryMissing: true,
+	}})
+	if !strings.Contains(missingBlock, "multica daemon ensure-lark-cli") || !strings.Contains(missingBlock, "MULTICA_LARK_CLI_PATH") {
+		t.Errorf("missing binary guidance absent:\n%s", missingBlock)
+	}
+	if !strings.Contains(missingBlock, "Do NOT invoke an unverified `lark-cli` from `PATH`") {
+		t.Errorf("missing binary guidance must forbid unverified PATH fallback:\n%s", missingBlock)
+	}
+	if strings.Contains(missingBlock, "LARK_CLI_PATH\" skills") {
+		t.Errorf("missing binary block must not instruct invoking $LARK_CLI_PATH:\n%s", missingBlock)
+	}
+}
+
+// Each app line names its own channel, so the MCP instruction must not read
+// as a blanket rule when a CLI app is listed next to MCP apps (MUL-11232).
+func TestConnectedAppsBlockScopesChannelInstructionPerApp(t *testing.T) {
+	t.Parallel()
+	gmail := runtimeapps.ConnectedApp{Provider: "multica", ServerName: "multica_apps", ToolkitSlug: "gmail"}
+	notion := runtimeapps.ConnectedApp{Provider: "composio", ServerName: "composio", ToolkitSlug: "notion"}
+	feishu := runtimeapps.ConnectedApp{Provider: "multica_cli", ServerName: "lark-cli", ToolkitSlug: "feishu"}
+	const (
+		blanket = "Use the listed MCP server when the task asks to read or act in one of these apps."
+		scoped  = "For an app listed via MCP server, use that server when the task asks to read or act in it. For an app listed via CLI, follow the CLI instructions below."
+	)
+	cliHint := larkCLICommand() + " skills list"
+	cases := []struct {
+		name     string
+		apps     []runtimeapps.ConnectedApp
+		want     []string
+		mustSkip []string
+	}{
+		{"cli only", []runtimeapps.ConnectedApp{feishu}, []string{cliHint}, []string{blanket, scoped}},
+		{"mcp only", []runtimeapps.ConnectedApp{gmail}, []string{blanket}, []string{scoped, cliHint}},
+		{"gateway and cli", []runtimeapps.ConnectedApp{gmail, feishu}, []string{scoped, cliHint, "apps_run_tool"}, []string{blanket}},
+		{"plain mcp and cli", []runtimeapps.ConnectedApp{notion, feishu}, []string{scoped, cliHint}, []string{blanket}},
+	}
+	for _, tc := range cases {
+		block := BuildConnectedAppsBlock(tc.apps)
+		for _, want := range tc.want {
+			if !strings.Contains(block, want) {
+				t.Errorf("%s: missing %q in\n%s", tc.name, want, block)
+			}
+		}
+		for _, skip := range tc.mustSkip {
+			if strings.Contains(block, skip) {
+				t.Errorf("%s: unexpected %q in\n%s", tc.name, skip, block)
+			}
+		}
+	}
+}
+
+// Only a ready CLI app gets an invocation; not connected, proxy unavailable
+// and binary missing each say why the CLI is unusable, never fall back to
+// PATH, and keep the config/auth/subscribe ban (MUL-11230). The apps list
+// comes from the agent's bindings, not the task, so each unusable state
+// escalates only when the task requires Feishu / Lark (MUL-11390).
+func TestConnectedAppsBlockCLIAppStates(t *testing.T) {
+	t.Parallel()
+	invoke := larkCLICommand() + " skills list"
+	base := runtimeapps.ConnectedApp{
+		Provider: "multica_cli", ServerName: "lark-cli", ToolkitSlug: "feishu", ToolkitName: "Feishu / Lark",
+		AccountScope: "personal", Level: "write", AccountStatus: "connected", CLIBrand: "feishu", CLIAppID: "cli_abc",
+	}
+	notConnected := base
+	notConnected.AccountStatus, notConnected.CLIAppID = "not_connected", ""
+	proxyDown := base
+	proxyDown.CLIProxyUnavailable = true
+	missing := base
+	missing.CLIBinaryMissing = true
+	cases := []struct {
+		name string
+		app  runtimeapps.ConnectedApp
+		want string
+	}{
+		{"ready", base, invoke},
+		{"not connected", notConnected, "If this task requires Feishu / Lark, call `apps_request_connection` on `multica_apps` and end your turn; otherwise continue the task."},
+		{"proxy unavailable", proxyDown, "Multica could not start its authentication proxy"},
+		{"binary missing", missing, "multica daemon ensure-lark-cli"},
+	}
+	for _, tc := range cases {
+		block := BuildConnectedAppsBlock([]runtimeapps.ConnectedApp{tc.app})
+		for _, want := range []string{tc.want, "Do not run `lark-cli config`, `lark-cli auth`, or `lark-cli event +subscribe`."} {
+			if !strings.Contains(block, want) {
+				t.Errorf("%s: missing %q in\n%s", tc.name, want, block)
+			}
+		}
+		if tc.name != "ready" && strings.Contains(block, "LARK_CLI_PATH\" skills") {
+			t.Errorf("%s: must not print an invocation when the CLI is not ready:\n%s", tc.name, block)
+		}
+		if tc.name != "ready" && !strings.Contains(block, "If this task requires Feishu / Lark, ") {
+			t.Errorf("%s: an unusable CLI must escalate only when the task requires it:\n%s", tc.name, block)
+		}
+		if strings.Contains(block, "pre-configures proxy authentication") != (tc.name == "ready") {
+			t.Errorf("%s: proxy-ready claim must appear only when ready:\n%s", tc.name, block)
+		}
+	}
+}
+
+// A runtime that cannot load Multica's MCP servers gets neither the gateway nor
+// any app server, so the block names the MCP apps as unavailable and never
+// points the agent at `multica_apps`, while a CLI app stays usable (MUL-11297).
+func TestConnectedAppsBlockWithoutManagedMCP(t *testing.T) {
+	t.Parallel()
+	gmail := runtimeapps.ConnectedApp{Provider: "multica", ServerName: "multica_apps", ToolkitSlug: "gmail", ToolkitName: "Gmail", MCPUnavailable: true}
+	linear := runtimeapps.ConnectedApp{Provider: "multica_remote", ServerName: "linear", ToolkitSlug: "linear", ToolkitName: "Linear", MCPUnavailable: true}
+	feishu := runtimeapps.ConnectedApp{
+		Provider: "multica_cli", ServerName: "lark-cli", ToolkitSlug: "feishu", ToolkitName: "Feishu / Lark",
+		AccountStatus: "connected", MCPUnavailable: true,
+	}
+	notConnected := feishu
+	notConnected.AccountStatus = "not_connected"
+	cases := []struct {
+		name string
+		apps []runtimeapps.ConnectedApp
+		want []string
+	}{
+		{"mcp apps only", []runtimeapps.ConnectedApp{gmail, linear}, []string{
+			"- Gmail (`gmail`): not available in this run\n",
+			"- Linear (`linear`): not available in this run\n",
+			"say so in your reply instead of trying to reach it",
+		}},
+		{"mcp and ready cli", []runtimeapps.ConnectedApp{gmail, feishu}, []string{
+			"- Gmail (`gmail`): not available in this run\n",
+			"via CLI `lark-cli`",
+			larkCLICommand() + " skills list",
+			"needs to be reconnected in Multica",
+		}},
+		{"cli not connected", []runtimeapps.ConnectedApp{notConnected}, []string{
+			"If this task requires Feishu / Lark, tell the person who triggered this run",
+			"needs to be connected in Multica, and end your turn; otherwise continue the task.",
+		}},
+	}
+	for _, tc := range cases {
+		block := BuildConnectedAppsBlock(tc.apps)
+		for _, want := range tc.want {
+			if !strings.Contains(block, want) {
+				t.Errorf("%s: missing %q in\n%s", tc.name, want, block)
+			}
+		}
+		for _, skip := range []string{"multica_apps", "apps_request_connection", "apps_run_tool", "via MCP server"} {
+			if strings.Contains(block, skip) {
+				t.Errorf("%s: unexpected %q in\n%s", tc.name, skip, block)
+			}
+		}
+	}
+}
+
+// Not parallel: mutates the package-level runtimeGOOS. Pins each host's full
+// invocation so a POSIX-only command cannot pass on Windows or vice versa.
+func TestConnectedAppsBlockCLIAppInvocationPerShell(t *testing.T) {
+	saved := runtimeGOOS
+	t.Cleanup(func() { runtimeGOOS = saved })
+	ready := runtimeapps.ConnectedApp{
+		Provider: "multica_cli", ServerName: "lark-cli", ToolkitSlug: "feishu",
+		AccountStatus: "connected", CLIAppID: "cli_abc",
+	}
+	cases := []struct {
+		goos     string
+		want     []string
+		mustSkip []string
+	}{
+		{"windows", []string{
+			"`& \"$env:LARK_CLI_PATH\" skills list`",
+			"`& \"$env:LARK_CLI_PATH\" skills read <skill>`",
+			"in Git Bash, use `\"$LARK_CLI_PATH\"` with the same arguments",
+		}, []string{"`\"$LARK_CLI_PATH\" skills list`"}},
+		{"linux", []string{
+			"`\"$LARK_CLI_PATH\" skills list`",
+			"`\"$LARK_CLI_PATH\" skills read <skill>`",
+		}, []string{"$env:LARK_CLI_PATH", "Git Bash"}},
+	}
+	for _, tc := range cases {
+		runtimeGOOS = tc.goos
+		block := BuildConnectedAppsBlock([]runtimeapps.ConnectedApp{ready})
+		for _, want := range tc.want {
+			if !strings.Contains(block, want) {
+				t.Errorf("%s: missing %q in\n%s", tc.goos, want, block)
+			}
+		}
+		for _, skip := range tc.mustSkip {
+			if strings.Contains(block, skip) {
+				t.Errorf("%s: unexpected %q in\n%s", tc.goos, skip, block)
+			}
+		}
+	}
+}
+
 func TestConnectedAppsBlockRunsDirectly(t *testing.T) {
 	t.Parallel()
 	for _, level := range []string{"write", "confirm_writes"} {
@@ -914,7 +1158,7 @@ func TestConnectedAppsBlockRunsDirectly(t *testing.T) {
 			Provider: "multica", ServerName: "multica_apps", ToolkitSlug: "gmail",
 			AccountScope: "personal", Level: level, AccountStatus: "not_connected",
 		}})
-		for _, want := range []string{"can write", "Allowed calls run immediately", "apps_request_connection", "not connected"} {
+		for _, want := range []string{"can write", "Allowed calls run immediately", "If the task needs a `not connected` account, call `apps_request_connection` and end your turn."} {
 			if !strings.Contains(block, want) {
 				t.Errorf("level %s: missing %q in %s", level, want, block)
 			}
@@ -2009,8 +2253,10 @@ func TestMultiThreadReplyInstructionsFanOut(t *testing.T) {
 
 	for _, want := range []string{
 		"3 DISTINCT threads",
-		"Post ONE reply per thread",
-		"OVERRIDES",
+		"Post ONE reply per thread — 3 in total.",
+		"Do NOT merge separate threads into one comment or post twice in the same thread",
+		// The one-per-thread cap keeps the corrected-mention exception (MUL-11229).
+		"except the one corrected-mention follow-up `## Output` allows",
 		"--parent c1", "--parent c2", "--parent c3",
 		"OLDEST thread first",
 		// MUL-5825: the posting mechanism is a pointer at the brief's
@@ -2046,6 +2292,18 @@ func TestMultiThreadReplyInstructionsFanOut(t *testing.T) {
 	} {
 		if strings.Contains(out, banned) {
 			t.Errorf("fan-out block re-grew retired cookbook text %q (mechanism lives in ## Comment Formatting — MUL-5825), got:\n%s", banned, out)
+		}
+	}
+
+	// MUL-11245: the brief retired the "post exactly one comment per run" cap
+	// in MUL-9092, so the obsolete override sentence must not return.
+	for _, retired := range []string{
+		"OVERRIDES",
+		"post exactly one comment per run",
+		"multiple replies are required and correct",
+	} {
+		if strings.Contains(out, retired) {
+			t.Errorf("fan-out block re-grew retired override text %q (MUL-11245), got:\n%s", retired, out)
 		}
 	}
 }
@@ -2396,6 +2654,136 @@ func TestBriefByteIdenticalAcrossRunsForEveryKind(t *testing.T) {
 	}
 }
 
+func decodeClaudeSkillRoot(t *testing.T, body string) (root, skills string) {
+	t.Helper()
+	_, skills, _ = strings.Cut(body, "## Skills\n\n")
+	skills, _, _ = strings.Cut(skills, "\n## ")
+	_, after, found := strings.Cut(skills, "Decode the skill root JSON string `")
+	encoded, _, closed := strings.Cut(after, "`")
+	if !found || !closed || strings.Count(body, encoded) != 1 || strings.ContainsAny(encoded, "$<\r\n") {
+		t.Fatalf("expected one safely encoded skill root under Skills, got %q", skills)
+	}
+	if err := json.Unmarshal([]byte(encoded), &root); err != nil {
+		t.Fatalf("invalid skill root JSON %q: %v", encoded, err)
+	}
+	if !strings.Contains(skills, "literal filesystem path") || !strings.Contains(skills, "Do not paste the JSON into a shell") {
+		t.Errorf("missing path handling instructions in %q", skills)
+	}
+	return root, skills
+}
+
+func TestInjectRuntimeConfigClaudeSkillRoot(t *testing.T) {
+	for _, mode := range []string{"managed", "local collision"} {
+		t.Run(mode, func(t *testing.T) {
+			const script = "scripts/review.py"
+			task := TaskContextForEnv{IssueID: "issue", AgentSkills: []SkillContextForEnv{
+				{
+					ID: "review", Name: "PR Review", Content: "Review changes.",
+					Files: []SkillFileContextForEnv{{Path: script, Content: "print(42)"}},
+				},
+				{ID: "hidden", Name: "Manual", Content: "---\ndisable-model-invocation: true\n---\nManual only."},
+				{ID: "other", Name: "Lint", Content: "Check formatting."},
+			}}
+			params := PrepareParams{
+				WorkspacesRoot: t.TempDir(), WorkspaceID: "workspace", TaskID: "task",
+				Provider: "claude", Task: task,
+			}
+			if mode == "local collision" {
+				params.LocalWorkDir = filepath.Join(t.TempDir(), "local project$1")
+				if err := os.MkdirAll(filepath.Join(params.LocalWorkDir, ".claude", "skills", "pr-review"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			env, err := Prepare(params, testLogger())
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := env.SkillDirectories["review"]
+			if mode == "local collision" && filepath.Base(dir) == "pr-review" {
+				t.Fatal("expected a collision with the local skill")
+			}
+			task = ApplyPreparedSkillNames(task, env.PreparedSkillNames)
+			brief, err := InjectRuntimeConfig(env.WorkDir, "claude", task)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(filepath.Join(env.WorkDir, "CLAUDE.md"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for source, body := range map[string]string{"brief": brief, "CLAUDE.md": string(data)} {
+				root, skills := decodeClaudeSkillRoot(t, body)
+				if root != filepath.Dir(dir) {
+					t.Errorf("%s root = %q, want %q", source, root, filepath.Dir(dir))
+				}
+				content, err := os.ReadFile(filepath.Join(root, filepath.Base(dir), script))
+				if err != nil || string(content) != "print(42)" {
+					t.Errorf("%s resolved script = %q, %v", source, content, err)
+				}
+				if !strings.Contains(skills, "<root>/<listed skill name>/<skill-relative path>") {
+					t.Errorf("%s does not explain how to resolve skill resources", source)
+				}
+				if !strings.Contains(skills, "- **"+filepath.Base(dir)+"**\n- **lint**\n") ||
+					strings.Contains(body, "**manual**") || strings.Contains(body, script) {
+					t.Errorf("%s should list only visible allocated names, got %q", source, skills)
+				}
+			}
+		})
+	}
+}
+
+func TestInjectRuntimeConfigSkillRootIsolation(t *testing.T) {
+	visible := SkillContextForEnv{Name: "Review"}
+	hidden := SkillContextForEnv{Name: "Manual", Content: "---\ndisable-model-invocation: true\n---\n"}
+	for _, tc := range []struct {
+		provider string
+		skill    SkillContextForEnv
+	}{
+		{"claude", hidden}, {"claude", SkillContextForEnv{Name: "Deploy", Ephemeral: true}},
+		{"codebuddy", visible}, {"codex", visible}, {"traecli", visible},
+	} {
+		t.Run(tc.provider, func(t *testing.T) {
+			task := TaskContextForEnv{IssueID: "issue", AgentSkills: []SkillContextForEnv{tc.skill}}
+			brief, err := InjectRuntimeConfig(t.TempDir(), tc.provider, task)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := buildMetaSkillContent(tc.provider, task); brief != want {
+				t.Error(firstBriefDiff(want, brief))
+			}
+		})
+	}
+}
+
+func TestClaudeSkillRootQuoting(t *testing.T) {
+	if os.PathSeparator == '\\' {
+		t.Skip("Windows does not allow these characters in directory names")
+	}
+	dir := filepath.Join(t.TempDir(), "project \"\x60\x60\x60$(example)\a\n## Extra\n"+runtimeMarkerEnd)
+	want := filepath.Join(dir, ".claude", "skills")
+	if err := os.MkdirAll(filepath.Join(want, "review", "references"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(want, "review", "references", "guide.md"), []byte("guide"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	task := TaskContextForEnv{AgentSkills: []SkillContextForEnv{{Name: "Review"}}}
+	brief, err := InjectRuntimeConfig(dir, "claude", task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(brief, "\n## Extra") || strings.Contains(brief, runtimeMarkerEnd) || strings.Contains(brief, "$(example)") {
+		t.Fatal("skill root introduced a heading, runtime marker or shell substitution")
+	}
+	root, _ := decodeClaudeSkillRoot(t, brief)
+	if root != want {
+		t.Fatalf("decoded skill root = %q, want %q", root, want)
+	}
+	if data, err := os.ReadFile(filepath.Join(root, "review", "references", "guide.md")); err != nil || string(data) != "guide" {
+		t.Errorf("resolved reference = %q, %v", data, err)
+	}
+}
+
 // TestBriefSkillsListIsNamesOnly pins the native-discovery Skills section
 // byte-for-byte. TRAE's file-loading index has separate coverage.
 func TestBriefSkillsListIsNamesOnly(t *testing.T) {
@@ -2434,8 +2822,8 @@ func TestBriefSkillsListIsNamesOnly(t *testing.T) {
 
 // TestBriefCarriesTheWhenToSplitRule pins the two halves of MUL-8441 that live
 // in the cached brief: the default against splitting a feature into sub-issues,
-// and the step-1 hook that makes reading a sub-issue's parent part of reading
-// the issue. Both must hold without the platform skill installed.
+// and the step-1 hook that delegates parent reads to the per-turn block.
+// Both must hold without the platform skill installed.
 func TestBriefCarriesTheWhenToSplitRule(t *testing.T) {
 	t.Parallel()
 
@@ -2444,7 +2832,7 @@ func TestBriefCarriesTheWhenToSplitRule(t *testing.T) {
 		"Default to one issue, one PR.",
 		"slice by user-visible behavior, never by layer",
 		"A PR that is large to review is not a reason to split",
-		"When the per-turn message carries a `[Parent issue]` block, this issue is a sub-issue",
+		"For sub-issues, follow the `[Parent issue]` block for parent reads.",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("brief lost %q:\n%s", want, out)
@@ -2696,7 +3084,9 @@ func TestDocCommentBriefDeliversIntoDiscussion(t *testing.T) {
 			t.Fatalf("doc brief missing %q:\n%s", want, brief)
 		}
 	}
-	for _, unwanted := range []string{"Final results MUST be delivered via `multica issue comment add`", "## Sub-issue Creation", "## Comment Formatting"} {
+	// "Read the doc and the whole discussion" lives only in the per-turn
+	// message, whose read steps carry the doc and discussion IDs.
+	for _, unwanted := range []string{"Final results MUST be delivered via `multica issue comment add`", "## Sub-issue Creation", "## Comment Formatting", "Read the doc and the whole discussion", "thread reply alone does not restart"} {
 		if strings.Contains(brief, unwanted) {
 			t.Fatalf("doc brief must not contain %q", unwanted)
 		}

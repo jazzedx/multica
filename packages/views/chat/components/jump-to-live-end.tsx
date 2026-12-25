@@ -13,10 +13,12 @@ import { useT } from "../../i18n";
 
 // "Jump to latest" for the chat list (MUL-8951).
 //
-// The button shows once the reader is more than a screen above the live end,
-// and stays until they are back within half a screen of it, so it does not
-// flicker at the threshold. A jump only has to reach the live end: arriving
-// within its edge zone
+// The button shows once the reader is more than a screen above the live end
+// AND the follow is paused, and stays until they are back within half a
+// screen of it, so it does not flicker at the threshold. While following, the
+// list catches up on its own, so a transient gap (content growing before the
+// virtual list has measured it) never flashes the button.
+// A jump only has to reach the live end: arriving within its edge zone
 // re-engages the stick-to-bottom follow, which keeps the list pinned from
 // there as the reply streams on.
 
@@ -47,7 +49,8 @@ export function useJumpToLiveEnd(
     enabled,
     tailKey,
     tailIsReply,
-  }: { enabled: boolean; tailKey: string | null; tailIsReply: boolean },
+    paused,
+  }: { enabled: boolean; tailKey: string | null; tailIsReply: boolean; paused: boolean },
 ): JumpToLiveEnd {
   const [visible, setVisible] = useState(false);
   const [hasNewReply, setHasNewReply] = useState(false);
@@ -64,6 +67,11 @@ export function useJumpToLiveEnd(
     let shown = false;
     const measure = () => {
       frame = 0;
+      if (!paused) {
+        shown = false;
+        setVisible(false);
+        return;
+      }
       const threshold = shown ? scrollEl.clientHeight * RETURN_WITHIN_SCREENS : scrollEl.clientHeight;
       shown = distanceFromBottom(scrollEl) > threshold;
       setVisible(shown);
@@ -82,7 +90,7 @@ export function useJumpToLiveEnd(
       observer?.disconnect();
       if (frame !== 0) cancelAnimationFrame(frame);
     };
-  }, [enabled, scrollEl]);
+  }, [enabled, scrollEl, paused]);
 
   const lastTailKeyRef = useRef(tailKey);
   useEffect(() => {
@@ -130,7 +138,7 @@ export function useJumpToLiveEnd(
   return { visible, hasNewReply, jump };
 }
 
-const FLOATING = "rounded-full bg-background shadow-md dark:bg-background dark:hover:bg-muted";
+const FLOATING = "rounded-full bg-background shadow-menu dark:bg-background dark:hover:bg-muted";
 
 export function JumpToLiveEndButton({
   hasNewReply,
@@ -156,7 +164,7 @@ export function JumpToLiveEndButton({
       onClick={onClick}
       className={cn(
         FLOATING,
-        "pointer-events-auto gap-0 transition-[padding] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
+        "pointer-events-auto gap-0 transition-[padding] duration-150 ease-ui-out motion-reduce:transition-none",
         hasNewReply ? "h-8 px-3" : "size-8 px-0",
       )}
     >

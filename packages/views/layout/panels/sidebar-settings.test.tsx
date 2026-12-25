@@ -69,13 +69,14 @@ beforeEach(() => {
   qc.setQueryData(issueViewPreferenceOptions("ws-1", SIDEBAR_PROJECTS_SCOPE).queryKey, server.doc);
 });
 
-function openSettings() {
+function openSettings(locale: "en" | "zh-Hans" = "en", button = "Project display") {
   renderWithI18n(
     <QueryClientProvider client={qc}>
       <ProjectsSectionSettings wsId="ws-1" />
     </QueryClientProvider>,
+    { locale },
   );
-  fireEvent.click(screen.getByRole("button", { name: "Project display" }));
+  fireEvent.click(screen.getByRole("button", { name: button }));
 }
 
 const chip = (name: string) => screen.getByRole("button", { name });
@@ -87,6 +88,17 @@ describe("ProjectsSectionSettings", () => {
 
     expect(screen.getByRole("heading", { name: "Projects" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Issues in projects" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["en", "Project display", "Ordering", /^Projects use their own shared order\. .*built-in views and No project/],
+    ["zh-Hans", "项目显示", "排序", /^项目使用成员共用的顺序，.*内置视图和"无项目"/],
+  ] as const)("says beside the sort control what it applies to (%s)", (locale, button, sort, caption) => {
+    openSettings(locale, button);
+
+    // The project list's own ordering and the issue sort.
+    expect(screen.getAllByRole("combobox", { name: sort })).toHaveLength(2);
+    expect(screen.getByText(caption)).toBeInTheDocument();
   });
 
   it("saves issue statuses toggled from their chips for every device", async () => {

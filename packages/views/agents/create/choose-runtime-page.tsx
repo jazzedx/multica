@@ -1,5 +1,6 @@
 "use client";
 
+import { deploymentOffers } from "@multica/core/deployment";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Search } from "@multica/ui/icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -9,8 +10,8 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { qoderOptions } from "@multica/core/runtimes/qoder";
 import { runtimeKeys, runtimeListOptions } from "@multica/core/runtimes/queries";
-import { useWSEvent } from "@multica/core/realtime";
 import { memberListOptions } from "@multica/core/workspace/queries";
+import { isImeComposing } from "@multica/core/utils";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
 import { Kbd } from "@multica/ui/components/ui/kbd";
@@ -20,6 +21,7 @@ import { ConnectRemoteDialog } from "../../runtimes/components/connect-remote-di
 import { RemoteRuntimeDialog } from "../../runtimes/components/remote-runtime-dialog";
 import { QODER_RUNTIME_LOCATOR } from "../../runtimes/components/qoder-detail-page";
 import { buildRuntimeMachines } from "../../runtimes/components/runtime-machines";
+import { QuickSetup } from "./quick-setup";
 import { CreateFlowFooter } from "./create-agent-footer";
 import { AgentCreateShell } from "./create-shell";
 import { buildRuntimeChoiceGroups, type HarnessOption } from "./runtime-choice";
@@ -67,12 +69,11 @@ export function ChooseRuntimePage({
     runtimeListOptions(wsId),
   );
   const { data: members = [] } = useQuery(memberListOptions(wsId));
-  const { data: qoderConnection } = useQuery(qoderOptions(wsId));
-  const { data: sessions = [] } = useQuery(agentBuilderSessionListOptions(wsId));
-
-  useWSEvent("daemon:register", () => {
-    void qc.invalidateQueries({ queryKey: runtimeKeys.all(wsId) });
+  const { data: qoderConnection } = useQuery({
+    ...qoderOptions(wsId),
+    enabled: deploymentOffers().hostedRuntimes,
   });
+  const { data: sessions = [] } = useQuery(agentBuilderSessionListOptions(wsId));
 
   const groups = useMemo(() => {
     const machines = buildRuntimeMachines(runtimes, {
@@ -105,7 +106,11 @@ export function ChooseRuntimePage({
 
   const options = useMemo(() => {
     const byId = new Map<string, { option: HarnessOption; where: string }>();
-    for (const device of [...(groups.local ? [groups.local] : []), ...groups.remotes]) {
+    for (const device of [
+      ...(groups.local ? [groups.local] : []),
+      ...groups.remotes,
+      ...groups.selfHosted,
+    ]) {
       for (const option of device.harnesses) {
         byId.set(option.runtime.id, { option, where: device.machine.title });
       }
@@ -206,8 +211,18 @@ export function ChooseRuntimePage({
     >
       <main className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-3xl px-5 py-8 sm:px-8">
+          {!squadId && currentUserId && !runtimesLoading && selection?.kind !== "qoder" && (
+            <QuickSetup
+              key={wsId}
+              options={options}
+              currentUserId={currentUserId}
+              selectedId={nextRuntimeId}
+              ownerName={ownerName}
+              onConnect={() => setShowConnectRemote(true)}
+            />
+          )}
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <h2 className="min-w-0 text-balance text-title font-semibold tracking-tight">
+            <h2 className="min-w-0 text-balance text-title font-medium tracking-tight">
               {t(($) => $.creation_studio.runtime_step.title)}
             </h2>
             <div className="relative w-full sm:w-60">
@@ -221,6 +236,7 @@ export function ChooseRuntimePage({
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={(event) => {
+                  if (isImeComposing(event)) return;
                   if (event.key === "Escape") setQuery("");
                 }}
                 placeholder={t(($) => $.creation_studio.runtime_step.search_placeholder)}
@@ -245,6 +261,7 @@ export function ChooseRuntimePage({
               localAvailable={hasLocalMachine}
               localStarting={bootstrapping}
               remotes={groups.remotes}
+              selfHosted={groups.selfHosted}
               hiddenRemoteCount={groups.hiddenRemoteCount}
               cloud={groups.cloud}
               qoder={qoder}

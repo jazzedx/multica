@@ -1,4 +1,29 @@
 {
+  "machine_kind": {
+    "connected_by_label": "Connected with",
+    "connected_by": "{{name}}'s login",
+    "service_account_required": "Marked as self-hosted cloud. Turn on the service account in Settings → Self-hosted cloud to move this machine's runtimes to the workspace.",
+    "shared_definition_agents_one": "{{count}} shared agent on this machine only runs on its requester's own computer and stops claiming tasks here.",
+    "shared_definition_agents_other": "{{count}} shared agents on this machine only run on their requester's own computer and stop claiming tasks here.",
+    "settings_link": "Service account & daemon login",
+    "settings_link_hint": "Managed in Settings → Self-hosted cloud",
+    "kind_label": "Kind",
+    "labels_label": "Labels",
+    "personal": "Personal computer",
+    "self_hosted": "Self-hosted cloud",
+    "group_personal": "Personal computers",
+    "group_self_hosted": "Self-hosted cloud",
+    "automatic": "Automatic ({{kind}})",
+    "source_override": "Set by an admin",
+    "source_service_account": "Signed in with the service account",
+    "no_labels": "No labels",
+    "add_label": "Add label",
+    "label_placeholder": "Label, then Enter",
+    "remove_label": "Remove label {{label}}",
+    "too_many_labels": "A machine can have at most {{max}} labels",
+    "label_too_long": "A label can be at most {{max}} characters",
+    "update_failed": "Couldn't update the machine"
+  },
   "page": {
     "title": "Runtimes",
     "scope_mine": "Mine",
@@ -32,6 +57,7 @@
     "columns": {
       "name": "Name",
       "harness": "CLI",
+      "cli_version": "CLI version",
       "agents": "Agents",
       "workload": "Workload",
       "status": "Status"
@@ -643,10 +669,10 @@
   },
   "rate_limits": {
     "title": "Limits",
-    "caption": "Reported by the CLI while tasks run",
+    "caption": "Collected from the CLI on runs and periodic checks",
     "updated": "Updated {{ago}}",
     "empty_title": "No limit data yet",
-    "empty_hint": "Recorded the next time this runtime runs a task. API-key accounts have no plan limits.",
+    "empty_hint": "Recorded automatically when this runtime reports plan limits. API-key accounts have no plan limits.",
     "window_session": "Session",
     "window_session_hours": "{{hours}}-hour session",
     "window_weekly": "Weekly",
@@ -672,6 +698,21 @@
     "credits_none": "None",
     "duration_minutes": "{{minutes}}m",
     "duration_hours": "{{hours}}h {{minutes}}m",
-    "duration_days": "{{days}}d {{hours}}h"
+    "duration_days": "{{days}}d {{hours}}h",
+    "window_monthly": "Monthly",
+    "short_monthly": "Month",
+    "remaining": "{{pct}}% left",
+    "remaining_short": "{{pct}}% left",
+    "reset_short": "Reset",
+    "bar_trigger": "Quota",
+    "bar_aria": "Runtime remaining quota",
+    "bar_provider_remaining": "{{provider}} {{pct}}% left",
+    "bar_provider_limited": "{{provider}} limit",
+    "tab_my_online": "My online",
+    "tab_others": "Others",
+    "group_my_offline": "My offline runtimes",
+    "group_shared": "Shared with workspace",
+    "empty_my_online": "No online personal runtimes",
+    "manage_runtimes": "Manage runtimes"
   }
 }

@@ -117,7 +117,7 @@ export function IssueSidebarSections({
         }
       />
       {/* The first header to render shares its row with the settings button. */}
-      <IssueSidebarStack className="[&>:nth-child(1_of_:not(:empty))>*>[data-slot=issue-sidebar-section-header]]:pr-[38px]">
+      <IssueSidebarStack className="[&>:nth-child(1_of_:not(:empty))>*>[data-slot=issue-sidebar-section-header]]:pr-9.5">
         {visible.map((id) => (
           <div key={id} data-issue-sidebar-section={id} className={cn("empty:hidden", SECTION_DIVIDER)}>
             {sections[id]}
@@ -266,7 +266,7 @@ function SectionRow({
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={cn(
         "flex h-8 shrink-0 items-center gap-1.5 rounded-md pr-3 pl-1 text-label",
-        isDragging ? "relative z-10 bg-popover shadow-[var(--menu-shadow)] ring-1 ring-surface-border" : "hover:bg-accent/50",
+        isDragging ? "relative z-10 bg-popover shadow-menu ring-1 ring-surface-border" : "hover:bg-accent/50",
       )}
     >
       <button

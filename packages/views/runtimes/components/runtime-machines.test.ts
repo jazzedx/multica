@@ -6,6 +6,7 @@ import {
   buildRuntimeMachines,
   countRuntimeMachines,
   filterRuntimeMachines,
+  partitionMachinesByKind,
   runtimeMachineCounts,
   runtimeRowLabel,
   sharedCustomName,
@@ -485,5 +486,86 @@ describe("runtimeRowLabel", () => {
         "Dev Box",
       ),
     ).toBe("just this one");
+  });
+});
+
+describe("machine kind and labels", () => {
+  const selfHosted = {
+    kind: "self_hosted",
+    kind_source: "override",
+    labels: ["ci", "linux"],
+  } as const;
+
+  it("derives kind and labels from the server-resolved machine info", () => {
+    const [machine] = buildRuntimeMachines(
+      [
+        makeRuntime({ id: "rt-claude", machine: { ...selfHosted, labels: ["ci", "linux"] } }),
+        makeRuntime({ id: "rt-codex", provider: "codex", machine: { ...selfHosted, labels: ["ci", "linux"] } }),
+      ],
+      { now: NOW },
+    );
+    expect(machine).toMatchObject({
+      kind: "self_hosted",
+      kindSource: "override",
+      labels: ["ci", "linux"],
+    });
+  });
+
+  it("reads a runtime without machine info (older server) as a personal computer", () => {
+    const [machine] = buildRuntimeMachines([makeRuntime()], { now: NOW });
+    expect(machine).toMatchObject({ kind: "personal", kindSource: "default", labels: [] });
+  });
+
+  it("never marks a vendor-hosted cloud worker as self-hosted", () => {
+    const [machine] = buildRuntimeMachines(
+      [
+        makeRuntime({
+          daemon_id: null,
+          runtime_mode: "cloud",
+          machine: { ...selfHosted, labels: [] },
+        }),
+      ],
+      { now: NOW },
+    );
+    expect(machine).toMatchObject({ section: "cloud", kind: "personal" });
+  });
+
+  it("orders self-hosted machines after personal ones and partitions them", () => {
+    const machines = buildRuntimeMachines(
+      [
+        makeRuntime({
+          id: "rt-a",
+          daemon_id: "daemon-a",
+          name: "Claude (aaa-server)",
+          device_info: "aaa-server",
+          machine: { ...selfHosted, labels: [] },
+        }),
+        makeRuntime({
+          id: "rt-z",
+          daemon_id: "daemon-z",
+          name: "Claude (zzz-laptop)",
+          device_info: "zzz-laptop",
+        }),
+      ],
+      { now: NOW },
+    );
+    expect(machines.map((machine) => machine.title)).toEqual(["zzz-laptop", "aaa-server"]);
+
+    const { selfHosted: hosted, personal } = partitionMachinesByKind(machines);
+    expect(hosted.map((machine) => machine.title)).toEqual(["aaa-server"]);
+    expect(personal.map((machine) => machine.title)).toEqual(["zzz-laptop"]);
+  });
+
+  it("matches machines by label when searching", () => {
+    const machines = buildRuntimeMachines(
+      [
+        makeRuntime({ id: "rt-a", daemon_id: "daemon-a", machine: { ...selfHosted, labels: ["gpu"] } }),
+        makeRuntime({ id: "rt-b", daemon_id: "daemon-b" }),
+      ],
+      { now: NOW },
+    );
+    expect(filterRuntimeMachines(machines, "GPU", "all").map((machine) => machine.daemonId)).toEqual([
+      "daemon-a",
+    ]);
   });
 });

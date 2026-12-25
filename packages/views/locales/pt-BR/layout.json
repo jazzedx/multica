@@ -1,5 +1,8 @@
 {
   "nav": {
+    "overview": "Visão geral",
+    "repositories": "Code activity",
+    "servers": "Servidores",
     "inbox": "Caixa de entrada",
     "chat": "Chat",
     "my_issues": "Minhas tarefas",
@@ -9,13 +12,14 @@
     "agents": "Agentes",
     "squads": "Squads",
     "usage": "Análises",
+    "boards": "Delivery efficiency",
     "runtimes": "Runtimes",
     "skills": "Skills",
     "apps": "Apps",
     "settings": "Configurações",
     "views": "Visualizações",
-    "cockpit": "FDE 工作台",
-    "docs": "Documentos"
+    "docs": "Documentos",
+    "cockpit": "FDE 工作台"
   },
   "tab": {
     "issue": "Tarefa",
@@ -36,12 +40,15 @@
     "docFolder": "Pasta"
   },
   "help": {
+    "feature_map": "Feature map",
+    "feedback_hub": "Send to Feedback hub",
     "trigger": "Ajuda",
     "download_desktop": "App para desktop",
     "docs": "Documentação",
     "changelog": "Registro de alterações",
     "discord": "Discord",
     "star_on_github": "Dar estrela no GitHub",
+    "starred_on_github": "Com estrela no GitHub",
     "feedback": "Feedback",
     "server_version": "Versão do servidor {{version}}"
   },
@@ -73,7 +80,17 @@
     "star": "Dar estrela",
     "star_label": "Dar estrela ao Multica no GitHub",
     "later": "Agora não",
-    "close": "Fechar"
+    "close": "Fechar",
+    "title_agents_one": "Seus agentes concluíram {{count}} tarefa",
+    "title_agents_other": "Seus agentes concluíram {{count}} tarefas",
+    "body_direct": "Se o Multica tem sido útil, um clique dá uma estrela no GitHub e ajuda outras equipes a encontrá-lo.",
+    "body_fallback": "Não foi possível dar estrela pelo gh local. Você pode abrir o GitHub diretamente.",
+    "starring": "Adicionando...",
+    "open_github": "Abrir GitHub",
+    "dont_ask_again": "Não perguntar novamente",
+    "starred_title": "Obrigado por dar estrela ao Multica",
+    "starred_body": "Estrela adicionada no GitHub pelo gh CLI local.",
+    "dismiss_failed": "Não foi possível salvar sua preferência. Tente novamente."
   },
   "workspace_loader": {
     "loading_workspace": "Carregando espaço de trabalho...",
@@ -98,11 +115,19 @@
     "show_fewer_pins": "Mostrar menos"
   },
   "spaces": {
+    "boards": "Quadros",
     "work": "Trabalho",
     "team": "Equipe"
   },
   "rail": {
+    "boards": "Quad.",
     "label": "Navegação do app",
+    "resize_width": "Redimensionar a barra de navegação",
+    "width_menu": "Largura da barra de navegação",
+    "width_compact": "Compacta",
+    "width_standard": "Padrão",
+    "width_wide": "Ampla",
+    "width_reset": "Restaurar largura padrão",
     "sheet_description": "Alterne entre visualizações e espaços de trabalho.",
     "work": "Tarefas",
     "team": "Equipe",
@@ -130,7 +155,10 @@
   "bottom_bar": {
     "label": "Barra de status",
     "working_one": "{{count}} agente trabalhando",
-    "working_other": "{{count}} agentes trabalhando"
+    "working_other": "{{count}} agentes trabalhando",
+    "realtime_paused": "Atualizações ao vivo pausadas",
+    "realtime_reconnect": "Reconectar",
+    "realtime_paused_hint": "Conexão em tempo real perdida. Atualizando periodicamente — clique para reconectar e atualizar agora."
   },
   "panels": {
     "work": {
@@ -146,6 +174,19 @@
       "project_issues_empty": "Nenhuma tarefa",
       "project_issues_error": "Não foi possível carregar as tarefas",
       "project_issues_retry": "Tentar novamente",
+      "issue_move_title": "Mover {{issue}} para {{project}}?",
+      "issue_move_title_no_project": "Remover {{issue}} do projeto?",
+      "issue_move_description": "O projeto muda de {{from}} para {{to}}.",
+      "issue_move_description_no_project": "Ele não pertencerá mais a {{from}}.",
+      "issue_move_confirm": "Mover para {{project}}",
+      "issue_move_confirm_no_project": "Remover do projeto",
+      "issue_drag_blocked": "Não é possível soltar aqui",
+      "issue_move_failed": "Não foi possível mover a tarefa. Tente novamente.",
+      "issue_pin_project": "Fixar no projeto",
+      "issue_unpin_project": "Desafixar do projeto",
+      "issue_pinned_project": "Fixado no projeto",
+      "issue_order_failed": "Não foi possível alterar a ordem do projeto. Tente novamente.",
+      "issue_reorder": "Reordenar",
       "project_issues_settings": "Tarefas em projetos",
       "settings_status": "Status",
       "settings_assignee": "Responsável",
@@ -228,17 +269,10 @@
   },
   "account": {
     "trigger": "Conta",
-    "profile": "Perfil",
+    "personal_settings": "Configurações pessoais",
+    "platform_admins": "Platform admins",
     "theme": "Tema",
-    "themes": {
-      "light": "Claro",
-      "dark": "Escuro",
-      "system": "Sistema"
-    },
-    "mode": "Modo",
-    "appearance_settings": "Configurações de aparência",
-    "language": "Idioma",
-    "shortcuts": "Atalhos de teclado"
+    "mode": "Modo"
   },
   "collection": {
     "filter": "Filtrar",

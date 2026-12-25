@@ -8,10 +8,25 @@ import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
 import { useT } from "../i18n";
 import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
 
+/**
+ * How a chip paints. `color` (default) is the label's own palette color;
+ * `neutral` and the two semantic tones drop the palette so the chip does not
+ * compete with the surrounding hierarchy — board cards use them.
+ */
+export type LabelChipTone = "color" | "neutral" | "destructive" | "warning";
+
+const TONE_CLASS: Record<Exclude<LabelChipTone, "color">, string> = {
+  neutral: "bg-muted text-muted-foreground",
+  destructive: "bg-destructive-soft text-destructive",
+  warning: "bg-warning-soft text-warning",
+};
+
 interface LabelChipProps {
   label: Label;
   onRemove?: () => void;
   className?: string;
+  /** @default "color" */
+  tone?: LabelChipTone;
   /**
    * When true, show the full label name without truncation. Use this in
    * management/edit surfaces where users need to see or verify the exact
@@ -35,28 +50,35 @@ interface LabelChipProps {
  * loosens (named colors, `url(...)`, etc.) this becomes an injection vector
  * into every rule that uses the variable.
  */
-export function LabelChip({ label, onRemove, className, fullName }: LabelChipProps) {
+export function LabelChip({ label, onRemove, className, fullName, tone = "color" }: LabelChipProps) {
   const { t } = useT("labels");
-  const textColor = labelTextColor(label.color);
-  const nameClass = fullName ? "break-all" : "truncate max-w-[12rem]";
+  const usesPalette = tone === "color";
+  const textColor = usesPalette ? labelTextColor(label.color) : null;
+  const nameClass = fullName ? "break-all" : "truncate max-w-48";
+  const paintClass = usesPalette
+    ? "bg-(--label-color) text-(--label-foreground)"
+    : TONE_CLASS[tone];
   return (
     <span
       data-slot="label-chip"
       data-mc="label-chip"
-      data-color={label.color}
-      data-palette={paletteSlot(label.color) ?? undefined}
+      data-tone={tone}
+      data-color={usesPalette ? label.color : undefined}
+      data-palette={usesPalette ? (paletteSlot(label.color) ?? undefined) : undefined}
       // `min-w-0` lets the chip shrink when it is a flex item in a width-capped
       // container (the create toolbar's label pill). Without it the chip keeps
       // its content width and the parent clips it mid-shape; with it the inner
       // name truncates and the chip keeps its rounded ends.
       // Custom properties rather than inline colors, so a theme can restyle the
       // chip from `var(--label-color)` without `!important`.
-      className={`inline-flex min-w-0 items-center gap-1 rounded-label bg-(--label-color) px-2 py-0.5 text-caption font-medium text-(--label-foreground) ${className ?? ""}`}
+      className={`inline-flex min-w-0 items-center gap-1 rounded-label px-2 py-0.5 text-caption font-medium ${paintClass} ${className ?? ""}`}
       style={
-        {
-          "--label-color": paletteColor(label.color),
-          "--label-foreground": `var(--label-chip-color, ${textColor})`,
-        } as CSSProperties
+        usesPalette
+          ? ({
+              "--label-color": paletteColor(label.color),
+              "--label-foreground": `var(--label-chip-color, ${textColor})`,
+            } as CSSProperties)
+          : undefined
       }
       // aria-label exposes the full name to screen readers when the span
       // visually truncates; sighted users get it from the hover tooltip,

@@ -1,6 +1,8 @@
 {
   "nav": {
     "overview": "概要",
+    "repositories": "Code activity",
+    "servers": "サーバー",
     "inbox": "インボックス",
     "chat": "チャット",
     "my_issues": "マイタスク",
@@ -10,13 +12,14 @@
     "agents": "エージェント",
     "squads": "スクワッド",
     "usage": "分析",
+    "boards": "Delivery efficiency",
     "runtimes": "ランタイム",
     "skills": "スキル",
     "apps": "アプリ",
     "settings": "設定",
     "views": "ビュー",
-    "cockpit": "FDE 工作台",
-    "docs": "ドキュメント"
+    "docs": "ドキュメント",
+    "cockpit": "FDE 工作台"
   },
   "tab": {
     "issue": "タスク",
@@ -37,12 +40,15 @@
     "docFolder": "フォルダー"
   },
   "help": {
+    "feature_map": "Feature map",
+    "feedback_hub": "Send to Feedback hub",
     "trigger": "ヘルプ",
     "download_desktop": "デスクトップ版",
     "docs": "ドキュメント",
     "changelog": "変更ログ",
     "discord": "Discord",
     "star_on_github": "GitHub でスターする",
+    "starred_on_github": "GitHub でスター済み",
     "feedback": "フィードバック",
     "server_version": "サーバーバージョン {{version}}"
   },
@@ -73,7 +79,16 @@
     "star": "Star",
     "star_label": "GitHub で Multica にスターする",
     "later": "あとで",
-    "close": "閉じる"
+    "close": "閉じる",
+    "title_agents_other": "エージェントがタスクを {{count}} 件完了しました",
+    "body_direct": "Multica がお役に立っていたら、ワンクリックで GitHub にスターを付けられます。",
+    "body_fallback": "ローカルの gh でスターを付けられませんでした。GitHub を直接開けます。",
+    "starring": "スター中...",
+    "open_github": "GitHub を開く",
+    "dont_ask_again": "今後表示しない",
+    "starred_title": "Multica へのスターありがとうございます",
+    "starred_body": "ローカルの gh CLI から GitHub にスターを付けました。",
+    "dismiss_failed": "設定を保存できませんでした。もう一度お試しください。"
   },
   "workspace_loader": {
     "loading_workspace": "ワークスペースを読み込み中…",
@@ -98,15 +113,21 @@
     "show_fewer_pins": "表示を減らす"
   },
   "spaces": {
-    "work": "作業",
     "boards": "ボード",
+    "work": "作業",
     "team": "チーム"
   },
   "rail": {
+    "boards": "ボード",
     "label": "アプリナビゲーション",
+    "resize_width": "ナビゲーションバーの幅を調整",
+    "width_menu": "ナビゲーションバーの幅",
+    "width_compact": "コンパクト",
+    "width_standard": "標準",
+    "width_wide": "ゆったり",
+    "width_reset": "デフォルトの幅に戻す",
     "sheet_description": "ビューとワークスペースを切り替えます。",
     "work": "作業",
-    "boards": "ボード",
     "team": "チーム",
     "chat": "チャット",
     "autopilots": "自動化",
@@ -130,7 +151,10 @@
   },
   "bottom_bar": {
     "label": "ステータスバー",
-    "working_other": "{{count}} 体のエージェントが作業中"
+    "working_other": "{{count}} 体のエージェントが作業中",
+    "realtime_paused": "リアルタイム更新を一時停止中",
+    "realtime_reconnect": "再接続",
+    "realtime_paused_hint": "リアルタイム接続が切れました。定期的に自動更新しています。クリックして今すぐ再接続・更新します。"
   },
   "panels": {
     "work": {
@@ -145,6 +169,19 @@
       "project_issues_empty": "タスクはありません",
       "project_issues_error": "タスクを読み込めませんでした",
       "project_issues_retry": "再試行",
+      "issue_move_title": "{{issue}} を「{{project}}」に移動しますか？",
+      "issue_move_title_no_project": "{{issue}} をプロジェクトから外しますか？",
+      "issue_move_description": "所属プロジェクトが「{{from}}」から「{{to}}」に変わります。",
+      "issue_move_description_no_project": "「{{from}}」に属さなくなります。",
+      "issue_move_confirm": "{{project}} に移動",
+      "issue_move_confirm_no_project": "プロジェクトから外す",
+      "issue_drag_blocked": "ここにはドロップできません",
+      "issue_move_failed": "タスクを移動できませんでした。もう一度お試しください。",
+      "issue_pin_project": "プロジェクト内でピン留め",
+      "issue_unpin_project": "ピン留めを解除",
+      "issue_pinned_project": "プロジェクト内でピン留め済み",
+      "issue_order_failed": "プロジェクトの並び順を変更できませんでした。もう一度お試しください。",
+      "issue_reorder": "並び替え",
       "project_issues_settings": "プロジェクトのタスク",
       "settings_status": "ステータス",
       "settings_assignee": "担当者",
@@ -223,17 +260,10 @@
   },
   "account": {
     "trigger": "アカウント",
-    "profile": "プロフィール",
+    "personal_settings": "個人設定",
+    "platform_admins": "Platform admins",
     "theme": "テーマ",
-    "themes": {
-      "light": "ライト",
-      "dark": "ダーク",
-      "system": "システム"
-    },
-    "mode": "モード",
-    "appearance_settings": "外観の設定",
-    "language": "言語",
-    "shortcuts": "キーボードショートカット"
+    "mode": "モード"
   },
   "collection": {
     "filter": "フィルター",

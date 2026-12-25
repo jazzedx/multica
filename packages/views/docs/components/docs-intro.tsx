@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { Check, FileText, Folder, History, Plus } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { ActorAvatar } from "@multica/ui/components/common/actor-avatar";
@@ -19,9 +20,12 @@ const AGENT = { name: "Turing", initials: "T", avatarUrl: formatAvatarEmoji("ðŸ§
 export function DocsIntro({
   onCreate,
   creating = false,
+  upload,
 }: {
   onCreate: () => void;
   creating?: boolean;
+  /** Sits beside New doc, ahead of the docs link. */
+  upload?: ReactNode;
 }) {
   const { t } = useT("docs");
 
@@ -34,10 +38,13 @@ export function DocsIntro({
       docs="workspace-docs"
       columns={[t(($) => $.editor.title_label)]}
       action={
-        <Button onClick={onCreate} disabled={creating}>
-          <Plus aria-hidden="true" />
-          {t(($) => $.actions.new_doc)}
-        </Button>
+        <>
+          <Button onClick={onCreate} disabled={creating}>
+            <Plus aria-hidden="true" />
+            {t(($) => $.actions.new_doc)}
+          </Button>
+          {upload}
+        </>
       }
     >
       <FeatureIntroCarousel
@@ -80,7 +87,7 @@ function LibraryArt() {
         <Folder className="size-3.5 shrink-0" />
         <span className="truncate">{t(($) => $.intro.art.folder)}</span>
       </div>
-      <div className="mt-2 truncate text-body font-semibold">{t(($) => $.intro.art.doc_title)}</div>
+      <div className="mt-2 truncate text-body font-medium">{t(($) => $.intro.art.doc_title)}</div>
       <div className="mt-1 truncate text-muted-foreground">{t(($) => $.intro.art.doc_meta)}</div>
       <div className="mt-3 font-medium">{t(($) => $.intro.art.heading)}</div>
       <div className="mt-1">

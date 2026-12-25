@@ -19,7 +19,13 @@ vi.mock("@multica/ui/components/ui/sidebar", () => ({
     setOpenMobile: state.setOpenMobile,
   }),
 }));
-vi.mock("./app-rail", () => ({ AppRail: () => <nav data-testid="rail" /> }));
+vi.mock("./app-rail", () => ({
+  AppRail: ({ footerSlot, resizable }: { footerSlot?: React.ReactNode; resizable?: boolean }) => (
+    <nav data-testid="rail" data-resizable={String(resizable)}>
+      {footerSlot}
+    </nav>
+  ),
+}));
 vi.mock("./space-panel", async () => {
   const { useContext } = await import("react");
   const { PanelScrollFadeContext } = await import("./panel-nav");
@@ -70,7 +76,17 @@ describe("CompactNavSheet content", () => {
     state.openMobile = true;
     const { getByTestId } = renderWithI18n(<CompactNavSheet />);
     expect(getByTestId("rail")).toBeInTheDocument();
+    // The drawer has no space for a wider rail: its rail keeps the fixed width.
+    expect(getByTestId("rail")).toHaveAttribute("data-resizable", "false");
     expect(getByTestId("panel-work")).toBeInTheDocument();
+  });
+
+  it("forwards railFooterSlot into the embedded AppRail", () => {
+    state.openMobile = true;
+    const { getByTestId } = renderWithI18n(
+      <CompactNavSheet railFooterSlot={<button type="button" data-testid="drawer-footer-slot" />} />,
+    );
+    expect(getByTestId("drawer-footer-slot")).toBeInTheDocument();
   });
 
   it("renders nothing above the compact breakpoint and drops an open sheet", () => {

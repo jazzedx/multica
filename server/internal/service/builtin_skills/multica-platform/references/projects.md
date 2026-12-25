@@ -20,11 +20,7 @@ display metadata; it is context later injected into task briefs and
 Projects are durable context containers. Resources attached to a project can
 affect future agent tasks.
 
-```bash
-multica project list --output json
-multica project get <project-id> --output json
-multica project resource list <project-id> --output json
-```
+For inspection commands, see **CLI** below.
 
 Project progress counts issues: `scope` leaves out cancelled issues, `completed`
 is the done category, and `started` issues are tracked separately without adding
@@ -92,6 +88,25 @@ shortcuts. `project resource update` merges shortcut edits with the existing
 `--start-date` / `--due-date` are optional calendar days (`YYYY-MM-DD`, like
 issue dates). On `project update`, pass an empty string (`--start-date ""`) to
 clear a date; an unset flag leaves it untouched.
+
+### Adding a local_directory for a machine
+
+`--daemon-id` names the machine, not a runtime: every runtime that machine
+registers shares the folder. Read it from the runtimes:
+
+```bash
+multica runtime list --output json   # each row carries daemon_id
+```
+
+A project takes one `local_directory` per daemon; a second add for the same
+daemon is refused with a conflict, so update or remove the existing one. Add one
+resource per machine that should work in a folder; machines without one keep
+checking out the project's repositories.
+
+The add checks only that the path is absolute. Whether it exists, is writable
+and (for `worktree`) is a git repository is checked by the daemon when the first
+task starts there, and a wrong path fails that task. You can inspect only the
+machine your own run is on, so take paths on other machines from the user.
 
 ## local_directory execution modes
 
@@ -260,11 +275,16 @@ issue inside a workflow needs none of them.
   `multica project workflow get <project-id>`, which returns the effective
   workflow with `uses_default: true` when the project has none set.
 - One step: `multica workflow handoff set <workflow> <status-key>` with
-  `--handler` (`none`, `project_lead`, `creator`, or a member/agent/squad),
-  `--instructions` / `--instructions-file`, `--next`, `--back`. Flags you do
-  not pass keep their current value. The change applies to every project on
-  that workflow; `--copy-for-project <project-id>` saves it on a copy only that
-  project uses.
+  `--handler` (`none`, `project_lead`, `initiator`, or a member/agent/squad),
+  `--instructions` / `--instructions-file`, `--next`, `--back`, or
+  `--route-by-instructions`. Flags you do not pass keep their current value,
+  except for routing. `--route-by-instructions` lets the handler pick the
+  next status from the instructions, which reference a status as
+  `{{status:<key>}}`. Only agent and squad handlers support it; a step saved
+  with any other handler loses it. Turning it on clears next and back;
+  passing `--next` or `--back` without it switches the step back to fixed
+  routes. The change applies to every project on that workflow;
+  `--copy-for-project <project-id>` saves it on a copy only that project uses.
 - Whole workflow: `multica workflow create|update --steps-file <json>`
   replaces all steps; `multica workflow delete` is refused for Default and for
   a workflow a project still uses.

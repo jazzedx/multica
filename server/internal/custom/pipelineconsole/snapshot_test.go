@@ -195,7 +195,7 @@ func TestBuildBlockedStatusProjectsBlockedStuckItem(t *testing.T) {
 	if stuck.Reason != "集成冲突排查：需先决定分支集成顺序" {
 		t.Fatalf("stuck reason = %q, want latest comment excerpt", stuck.Reason)
 	}
-	if stuck.LatestTaskRun == nil || stuck.LatestTaskRun.TaskID != "task-1" {
+	if stuck.LatestTaskRun == nil || stuck.LatestTaskRun.TaskID == nil || *stuck.LatestTaskRun.TaskID != "task-1" {
 		t.Fatalf("latest task run = %+v, want task-1", stuck.LatestTaskRun)
 	}
 	if stuck.Followup != nil {

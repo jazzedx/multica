@@ -13,6 +13,11 @@ export interface SettingsSearchEntry {
   integration?: string;
   title: string;
   description?: string;
+  /**
+   * Other words that should find the entry but are not shown: old names and
+   * common terms (for a page, from the feature registry).
+   */
+  keywords?: readonly string[];
 }
 
 export interface SettingsSearchResult extends SettingsSearchEntry {
@@ -39,9 +44,10 @@ export function descriptionSnippet(description: string, needle: string): string 
 }
 
 /**
- * Rank entries whose title or description contains the query: title matches
- * first (page-level before in-page), then description-only matches, each in
- * index order so results read in the same order as the navigation.
+ * Rank entries whose title, keywords or description contain the query: title
+ * matches first (page-level before in-page), then keyword matches, then
+ * description-only matches, each in index order so results read in the same
+ * order as the navigation.
  */
 export function searchSettings(
   entries: readonly SettingsSearchEntry[],
@@ -50,16 +56,20 @@ export function searchSettings(
   const needle = normalizeSettingsQuery(query);
   if (!needle) return [];
   const titleHits: SettingsSearchResult[] = [];
+  const keywordHits: SettingsSearchResult[] = [];
   const descriptionHits: SettingsSearchResult[] = [];
   const seen = new Set<string>();
   for (const entry of entries) {
     const key = `${entry.tab}#${entry.anchor ?? ""}#${entry.integration ?? ""}`;
     if (seen.has(key)) continue;
     const inTitle = entry.title.toLocaleLowerCase().includes(needle);
+    const inKeywords =
+      !inTitle &&
+      !!entry.keywords?.some((keyword) => keyword.toLocaleLowerCase().includes(needle));
     const inDescription =
       !!entry.description &&
       entry.description.toLocaleLowerCase().includes(needle);
-    if (!inTitle && !inDescription) continue;
+    if (!inTitle && !inKeywords && !inDescription) continue;
     seen.add(key);
     const result: SettingsSearchResult = {
       ...entry,
@@ -69,7 +79,7 @@ export function searchSettings(
           : entry.description
         : undefined,
     };
-    (inTitle ? titleHits : descriptionHits).push(result);
+    (inTitle ? titleHits : inKeywords ? keywordHits : descriptionHits).push(result);
   }
-  return [...titleHits, ...descriptionHits];
+  return [...titleHits, ...keywordHits, ...descriptionHits];
 }

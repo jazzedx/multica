@@ -1,6 +1,6 @@
 {
   "name": "@multica/web",
-  "version": "0.14.1",
+  "version": "0.17.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -16,12 +16,9 @@
   },
   "dependencies": {
     "@multica/core": "workspace:*",
-    "@multica/custom-omac": "workspace:*",
-    "@multica/custom-overview": "workspace:*",
-    "@multica/custom-requirements": "workspace:*",
-    "@multica/ee": "workspace:*",
     "@multica/ui": "workspace:*",
     "@multica/views": "workspace:*",
+    "@multica/custom-overview": "workspace:*",
     "@tanstack/react-query": "catalog:",
     "dotenv": "^17.4.1",
     "fumadocs-core": "catalog:",
@@ -30,7 +27,9 @@
     "react": "catalog:",
     "react-dom": "catalog:",
     "tw-animate-css": "catalog:",
-    "zod": "catalog:"
+    "zod": "catalog:",
+    "@multica/custom-omac": "workspace:*",
+    "@multica/custom-requirements": "workspace:*"
   },
   "devDependencies": {
     "@multica/eslint-config": "workspace:*",

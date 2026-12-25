@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestHandlerTestMainRejectsConfiguredDatabaseFailure(t *testing.T) {
@@ -81,5 +83,21 @@ func TestHandlerTestMainRejectsConfiguredDatabaseFailure(t *testing.T) {
 				t.Error("database failure diagnostic exposed the password")
 			}
 		})
+	}
+}
+
+func TestHandlerFixturesUseAnIsolatedDatabase(t *testing.T) {
+	var actual string
+	if err := testPool.QueryRow(t.Context(), "SELECT current_database()").Scan(&actual); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(actual, "multica_test_") {
+		t.Fatal("handler fixtures must run in a temporary database")
+	}
+	if dsn := os.Getenv("DATABASE_URL"); dsn != "" {
+		parent, err := pgxpool.ParseConfig(dsn)
+		if err != nil || actual == parent.ConnConfig.Database {
+			t.Fatal("handler fixtures must not use the configured database")
+		}
 	}
 }

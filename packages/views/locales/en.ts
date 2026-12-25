@@ -27,8 +27,13 @@ import enSquads from "./en/squads.json";
 import enOverview from "./en/overview.json";
 import enRequirements from "./en/requirements.json";
 import enBilling from "./en/billing.json";
+import enFeatureMap from "./en/feature-map.json";
+import enNotifications from "./en/notifications.json";
 
 const resources: LocaleResources = {
+  overview: enOverview,
+  "feature-map": enFeatureMap,
+  notifications: enNotifications,
   docs: enDocs,
   common: enCommon,
   auth: enAuth,
@@ -54,7 +59,6 @@ const resources: LocaleResources = {
   usage: enUsage,
   ui: enUi,
   squads: enSquads,
-  overview: enOverview,
   requirements: enRequirements,
   billing: enBilling,
 };

@@ -42,10 +42,10 @@ function makeProductionEditor(): Editor {
  * chain — clipboard parse against the editor schema, then the handlePaste
  * props — rather than a reimplementation of it.
  *
- * The path exercised here is the native one: markdownPaste classifies semantic
- * rich HTML (`<u>`, styled spans) as "native" and declines it, so ProseMirror
- * parses the HTML against the schema, which is exactly where a mark that no
- * registered extension claims gets dropped.
+ * The path exercised here is the production plain-text paste: external rich
+ * HTML (`<u>`, styled spans, `<strong>`) is flattened to its text/plain
+ * content before any schema parsing, so the underline mark — and every other
+ * source format — never reaches the document.
  *
  * `bubbles: false` keeps ProseMirror's eventBelongsToView check trivially
  * satisfied; it does not affect its own listener on view.dom.
@@ -101,7 +101,7 @@ describe("pasting underlined rich text", () => {
     expect(editor.getMarkdown()).not.toContain("++");
   });
 
-  it("preserves sibling formatting when dropping the underline mark", () => {
+  it("pastes sibling rich formatting as plain text too", () => {
     editor = makeProductionEditor();
 
     paste(
@@ -111,8 +111,8 @@ describe("pasting underlined rich text", () => {
     );
 
     const markdown = editor.getMarkdown();
-    expect(markdown).toContain("**bold**");
-    expect(markdown).toContain("underlined");
+    expect(markdown.trim()).toBe("bold underlined");
+    expect(markdown).not.toContain("**");
     expect(markdown).not.toContain("++");
   });
 });

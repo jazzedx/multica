@@ -118,7 +118,7 @@ function ServiceTierPicker({
     <PropertyPicker
       open={open}
       onOpenChange={setOpen}
-      width="w-[var(--anchor-width)] min-w-[14rem] max-w-md"
+      width="w-[var(--anchor-width)] min-w-56 max-w-md"
       align="start"
       tooltip={triggerTitle}
       triggerRender={

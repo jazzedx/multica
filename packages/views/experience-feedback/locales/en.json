@@ -1,0 +1,19 @@
+{
+  "timeline": {
+    "issue_unavailable": "a task you can't view",
+    "issue_change_to": "Linked task changed to \"{{to}}\"",
+    "issue_unlinked": "Linked task removed",
+    "sync_source": "Linked task: {{issue}}",
+    "body_edited": "Details edited",
+    "before": "Before",
+    "after": "After",
+    "initial_field": "{{label}}: {{value}}",
+    "attachment_removed": "{{actor}} removed an attachment"
+  },
+  "status_since": {
+    "under_a_day": "Less than a day in this status",
+    "days_one": "{{count}} day in this status",
+    "days_other": "{{count}} days in this status",
+    "entered_at": "In this status since {{time}}"
+  }
+}

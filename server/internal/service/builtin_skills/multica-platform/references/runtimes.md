@@ -52,14 +52,27 @@ actual charges. This correction applies to new runs, not historical usage rows.
 limited to its owner or a workspace owner/admin; the original initiator may keep
 polling that specific in-flight request if their admin role changes.
 
-`runtime delete` removes a runtime registration; if active agents are still
-bound, it refuses unless the user explicitly passes `--cascade`, which unbinds
-those agents and cancels their queued/running tasks before deleting the runtime.
+`runtime delete` removes a runtime registration. When the runtime does not
+belong to an existing custom runtime profile, it refuses while active agents
+are bound unless the user explicitly passes `--cascade`, which unbinds those
+agents and cancels their queued/running tasks before deleting the runtime.
 Unbinding keeps the agents and everything they own — instructions, skills,
 chats, labels, channel installations, autopilots and task history — and only
 clears the agent's runtime binding; an unbound agent cannot run until it is
 bound again (`multica agent update <id> --runtime-id <runtime-id>`), and every
 trigger path refuses it with `agent_runtime_required`.
+
+Only a human workspace owner or admin can retire an instance of an existing
+custom runtime profile. It must be offline with no active agents or unfinished
+runs. Omit `--cascade`. Retiring that single instance keeps the profile and its
+other instances, and keeps unfinished Agent Builder conversations on it for
+their creators to move to another runtime.
+
+For a legacy profile with no machine selected, the profile creator's instance
+cannot be retired this way. Edit the profile to choose the machine that should
+keep it: saving removes copies on other machines and deletes their unfinished
+Agent Builder conversations, so creators should move those conversations to
+another runtime first.
 
 `repo checkout` creates a dedicated branch in the task working directory. Most
 runtimes use a linked worktree; Linux and Windows Codex use task-local Git
@@ -102,6 +115,56 @@ absent, you are not in the normal agent checkout path. When a project
 `github_repo` resource has `resource_ref.ref`, `repo checkout <url>` uses that
 ref by default for the current task; an explicit
 `repo checkout <url> --ref <branch-or-sha>` overrides it.
+
+## Code hosts: Git and pull requests
+
+Repositories on a code host configured under Settings → Code repositories
+(Gitea, Forgejo or GitLab) work in issue tasks and chats alike. When the runtime cannot reach
+the host, or the host is behind a relay, the task receives the repository as a
+`<server>/api/relay/git/...` URL with a short-lived credential already set for
+Git. Treat that URL as the repository: `git fetch`, `git pull`, `git push`,
+branches, tags and rebases all work through it, and `repo checkout` accepts
+either form. Never replace the remote with a URL that embeds a password or
+token, and never ask the user for one.
+
+Pull requests (Gitea, Forgejo) and merge requests (GitLab) use the same
+credential:
+
+```bash
+multica repo pr list [--state open|closed|merged|all]
+multica repo pr view <number>
+multica repo pr create --base main --title "..." [--head <branch>] [--body-file notes.md] [--delete-branch]
+multica repo pr merge <number> [--method merge|squash|rebase] [--delete-branch]
+```
+
+Run them inside the checkout, or pass `--repo <url>`. `--head` defaults to the
+current branch, so push it first. In a task only the repositories of the task's
+project are allowed. Output is JSON; an error carries the code host's own
+reason, such as a merge conflict or a missing approval. `rebase` merges exist
+on Gitea and Forgejo only; GitLab applies the project's merge method.
+
+Everything else on the code host goes through its REST API, called with the
+same identity (the requester's own account when the connection uses personal
+sign-in) and, for a relay-bound GitLab, through the relay:
+
+```bash
+multica repo api GET "projects?membership=true&simple=true&per_page=100" --paginate   # GitLab: every project you can access
+multica repo api GET "user/repos?limit=50" --paginate --host 115.120.248.11:3300      # Gitea: your repositories
+multica repo api GET "projects/group%2Fapp/issues?state=opened"
+multica repo api POST "projects/group%2Fapp/repository/branches" --data '{"branch":"fix","ref":"main"}'
+multica repo api PUT "repos/team/app/issues/3" --data '{"state":"closed"}'
+```
+
+Paths are relative to `/api/v4` (GitLab) or `/api/v1` (Gitea/Forgejo); URL-encode
+GitLab project paths. The host defaults to the one serving `origin` in the
+current directory, or the only configured host; otherwise pass `--host`
+(host[:port], instance URL or connection ID) or `--repo`. The result is
+`{"status","headers","body"}` with the code host's own status; `--paginate`
+merges every page of a GET into one array and reports `count`. Endpoints that
+create or read tokens, keys, CI variables or secrets are refused. On a host
+that uses a shared token, a task may only call paths under its project's
+repositories. Do not borrow Git credentials stored on a server reached with
+`multica server exec` to act on a code host: those are not the requester's.
 
 ## Task CLI boundary
 

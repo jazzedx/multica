@@ -153,6 +153,18 @@ ORDER BY id
 LIMIT $3
 FOR UPDATE;
 
+-- name: ListIssueOwnersWithTasks :many
+-- Screen a bounded, already-fenced owner page on the server. The lateral
+-- limit keeps each probe a single issue_id lookup instead of estimating a
+-- join over all tasks. This is a hint only: the sweep still rechecks and locks
+-- tasks before deletion, so a task that moved away is never deleted here.
+SELECT owner.id::uuid AS id
+FROM unnest(@issue_ids::uuid[]) AS owner(id)
+CROSS JOIN LATERAL (
+    SELECT 1 FROM agent_task_queue WHERE issue_id = owner.id LIMIT 1
+) AS task
+ORDER BY owner.id;
+
 -- name: ListTaskIDsByIssueFirstPage :many
 -- First page of the same walk; see ListWorkspaceAgentIDFirstPage for why this is
 -- a separate query rather than a zero-uuid cursor, and ListTaskIDsByAgentPage for
@@ -391,6 +403,9 @@ deleted_lark_outbound_cards AS (
     DELETE FROM lark_outbound_card_message
     WHERE chat_session_id IN (SELECT id FROM ws_sessions)
 ),
+deleted_chat_shares AS (
+    DELETE FROM chat_share WHERE workspace_id = $1
+),
 deleted_chat_submission_receipts AS (
     DELETE FROM chat_submission_receipt WHERE chat_submission_receipt.workspace_id = $1
 ),
@@ -412,6 +427,9 @@ deleted_comment_reactions AS (
 ),
 deleted_comment_idempotency_receipts AS (
     DELETE FROM comment_idempotency_receipt WHERE comment_idempotency_receipt.workspace_id = $1
+),
+deleted_comment_delivery_obligations AS (
+    DELETE FROM comment_delivery_obligation WHERE workspace_id = $1
 ),
 deleted_issue_reactions AS (
     DELETE FROM issue_reaction WHERE workspace_id = $1
@@ -465,6 +483,12 @@ deleted_issue_pr_automation AS (
 deleted_issue_pr_exclusions AS (
     DELETE FROM issue_pull_request_exclusion WHERE workspace_id = $1
 ),
+deleted_agent_editors AS (
+    DELETE FROM agent_editor WHERE workspace_id = $1
+),
+deleted_agent_editor_revisions AS (
+    DELETE FROM agent_editor_revision WHERE workspace_id = $1
+),
 deleted_agent_invocation_targets AS (
     DELETE FROM agent_invocation_target
     WHERE agent_id IN (SELECT id FROM ws_agents)
@@ -485,6 +509,15 @@ deleted_daemon_connections AS (
 deleted_squad_members AS (
     DELETE FROM squad_member
     WHERE squad_id IN (SELECT id FROM ws_squads)
+),
+deleted_repository_watches AS (
+    DELETE FROM repository_watch WHERE workspace_id = $1
+),
+deleted_repository_history AS (
+    DELETE FROM repository_activity_history WHERE workspace_id = $1
+),
+deleted_repository_upstream AS (
+    DELETE FROM repository_upstream WHERE workspace_id = $1
 ),
 deleted_project_resources AS (
     DELETE FROM project_resource WHERE workspace_id = $1
@@ -568,6 +601,18 @@ deleted_workspace_composio_connections AS (
 ),
 deleted_remote_app_connections AS (
     DELETE FROM remote_app_connection
+    WHERE (scope = 'team' AND owner_id = $1) OR workspace_id = $1
+),
+deleted_lark_app_connections AS (
+    DELETE FROM lark_app_connection
+    WHERE (scope = 'team' AND owner_id = $1) OR workspace_id = $1
+),
+deleted_dingtalk_app_connections AS (
+    DELETE FROM dingtalk_app_connection
+    WHERE (scope = 'team' AND owner_id = $1) OR workspace_id = $1
+),
+deleted_site_app_connections AS (
+    DELETE FROM site_app_connection
     WHERE (scope = 'team' AND owner_id = $1) OR workspace_id = $1
 ),
 deleted_personal_composio_connections AS (
@@ -671,6 +716,9 @@ deleted_child_events AS (
 ),
 deleted_unread AS (
  DELETE FROM issue_unread WHERE workspace_id=$1
+),
+deleted_notify_cursors AS (
+ DELETE FROM issue_notify_cursor WHERE workspace_id=$1
 ),
 deleted_description_collab_state AS (
  DELETE FROM issue_description_collab_state WHERE workspace_id=$1
@@ -837,6 +885,33 @@ deleted_project_subscribers AS (
 ),
 deleted_project_folders AS (
     DELETE FROM project_folder WHERE project_folder.workspace_id = $1
+),
+deleted_workflow_reuse AS (
+    DELETE FROM workflow_reuse WHERE workflow_reuse.workspace_id = $1
+),
+deleted_project_issue_orders AS (
+    DELETE FROM project_issue_order WHERE project_issue_order.workspace_id = $1
+),
+deleted_experience_feedback_comments AS (
+    DELETE FROM experience_feedback_comment WHERE experience_feedback_comment.workspace_id = $1
+),
+deleted_experience_feedback_events AS (
+    DELETE FROM experience_feedback_event WHERE experience_feedback_event.workspace_id = $1
+),
+deleted_experience_feedback_rows AS (
+    DELETE FROM experience_feedback WHERE experience_feedback.workspace_id = $1
+),
+deleted_experience_feedback_counters AS (
+    DELETE FROM experience_feedback_counter WHERE experience_feedback_counter.workspace_id = $1
+),
+deleted_experience_feedback_idempotency AS (
+    DELETE FROM experience_feedback_idempotency WHERE experience_feedback_idempotency.workspace_id = $1
+),
+deleted_delivery_packages AS (
+    -- The delivery board's extension table has no foreign key to project
+    -- (project delete cleans it up in the handler), so teardown removes it
+    -- here, before the projects it describes.
+    DELETE FROM delivery_package WHERE delivery_package.workspace_id = $1
 )
 DELETE FROM project WHERE project.workspace_id = $1;
 
@@ -871,3 +946,28 @@ deleted_share_links AS (
 )
 DELETE FROM workspace_invitation
 WHERE workspace_invitation.workspace_id = $1;
+
+-- name: DeleteWorkspacePersonalAccessTokens :many
+-- Delete PATs pinned to the deleted workspace (leaving global PATs with
+-- workspace_id IS NULL untouched) and return their hashes for cache eviction.
+DELETE FROM personal_access_token
+WHERE workspace_id = $1
+RETURNING token_hash;
+
+-- name: DeleteWorkspaceMCPOAuthData :exec
+-- Delete workspace-bound MCP OAuth auth codes, tokens, and grants.
+WITH
+    deleted_codes AS (
+        DELETE FROM mcp_oauth_auth_code
+        WHERE mcp_oauth_auth_code.workspace_id = $1
+    ),
+    deleted_tokens AS (
+        DELETE FROM mcp_oauth_token
+        WHERE mcp_oauth_token.workspace_id = $1
+    )
+DELETE FROM mcp_oauth_grant
+WHERE mcp_oauth_grant.workspace_id = $1;
+
+-- name: DeleteWorkspaceMCPCallLogs :exec
+DELETE FROM mcp_call_log
+WHERE workspace_id = $1;

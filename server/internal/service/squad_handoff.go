@@ -54,11 +54,13 @@ func squadDirectHandoffLeader(ctx context.Context, q *db.Queries, issue db.Issue
 		return nil
 	}
 	squad, err := q.GetSquadInWorkspace(ctx, db.GetSquadInWorkspaceParams{ID: issue.AssigneeID, WorkspaceID: issue.WorkspaceID})
-	if err != nil || squad.ArchivedAt.Valid || squad.HandoffMode != SquadHandoffModeDirect ||
-		squad.LeaderID == source.AgentID || squad.LeaderID == failed.AgentID {
+	if err != nil || squad.ArchivedAt.Valid || squad.HandoffMode != SquadHandoffModeDirect {
 		return nil
 	}
-	isMember, err := q.IsSquadMember(ctx, db.IsSquadMemberParams{SquadID: squad.ID, MemberType: "agent", MemberID: source.AgentID})
+	if leads, err := anyLeadsSquad(ctx, q, squad, source.AgentID, failed.AgentID); err != nil || leads {
+		return nil
+	}
+	isMember, err := q.IsSquadWorker(ctx, db.IsSquadWorkerParams{SquadID: squad.ID, AgentID: source.AgentID})
 	if err != nil || !isMember {
 		return nil
 	}
@@ -73,7 +75,7 @@ func createSquadFailureHandoff(ctx context.Context, qtx *db.Queries, target *del
 		"comment_id": util.UUIDToString(target.comment.ID),
 		"kind":       "leader",
 		"to_type":    "agent",
-		"to_id":      util.UUIDToString(target.leaderSquad.LeaderID),
+		"to_id":      util.UUIDToString(target.agent.ID),
 		"reason":     "run_failed",
 	})
 	row, err := qtx.CreateActivity(ctx, db.CreateActivityParams{

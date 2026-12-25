@@ -22,10 +22,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Agent, UpdateAgentRequest } from "@multica/core/types";
 import {
   type AgentPresenceDetail,
+  createPersonalCopy,
+  definitionInUseUsages,
   isAgentRuntimeBound,
   useWorkspacePresenceMap,
 } from "@multica/core/agents";
-import { api, ApiError } from "@multica/core/api";
+import { api, ApiError, errorCode } from "@multica/core/api";
 import { useAuthStore } from "@multica/core/auth";
 import { useFeatureEnabled } from "@multica/core/config";
 import { COMPOSIO_MCP_APPS_FLAG } from "@multica/core/feature-flags";
@@ -36,12 +38,15 @@ import { useWorkspacePaths } from "@multica/core/paths";
 import { isArchivableAgent, isMikaAgent } from "@multica/core/onboarding";
 import {
   agentDetailOptions,
+  agentEditorsOptions,
   agentListOptions,
   cacheAgentResponse,
   memberListOptions,
   workspaceKeys,
 } from "@multica/core/workspace/queries";
+import { useDefinitionUsageLabel } from "../shared-agent-use";
 import { runtimeListOptions } from "@multica/core/runtimes";
+import { AGENT_ACCESS_COMPOSIO_OWNER_ONLY_CODE } from "@multica/core/runtimes/management";
 import { useAgentPermissions } from "@multica/core/permissions";
 import { Button } from "@multica/ui/components/ui/button";
 import { IconButton } from "@multica/ui/components/common/icon-button";
@@ -90,6 +95,10 @@ import {
   isAdvancedSection,
   type AdvancedSection,
 } from "./agent-advanced-settings";
+import { SharedAgentMemberSetup } from "../shared/shared-agent-member-setup";
+import { SharedAgentOwnerControls } from "../shared/shared-agent-owner-controls";
+import { sharedAgentEntry } from "../shared/shared-agent-state";
+import { SharedArchiveNote } from "../shared/shared-archive-note";
 import { AgentAppsSection } from "./agent-apps-section";
 import { AgentInstructionsSection } from "./agent-instructions-section";
 import { AgentPropertiesPanel } from "./agent-properties-panel";
@@ -127,6 +136,8 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
   const navigation = useNavigation();
   const qc = useQueryClient();
   const paidFeatureError = usePaidFeatureErrorMessage();
+  const usageLabel = useDefinitionUsageLabel();
+  const [binding, setBinding] = useState(false);
   const currentUser = useAuthStore((s) => s.user);
   const composioAppsEnabled = useFeatureEnabled(COMPOSIO_MCP_APPS_FLAG, false);
 
@@ -136,7 +147,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
     error: agentsError,
     refetch: refetchAgents,
   } = useQuery(agentListOptions(wsId));
-  const { data: runtimes = [] } = useQuery(runtimeListOptions(wsId));
+  const { data: runtimes = [], isSuccess: runtimesLoaded } = useQuery(runtimeListOptions(wsId));
   const { data: members = [] } = useQuery(memberListOptions(wsId));
 
   // Single workspace-level presence pass; this page just reads its slot.
@@ -170,13 +181,18 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
     useMemo(() => (agent ? { kind: "agent", agent } : null), [agent]),
   );
 
-  // Backend gates archive and restore identically to edit, so a single
-  // `canEdit` covers them all.
+  // Management and delegated content editing are separate capabilities.
   const {
     canAssign,
     canEdit,
     isLoading: permissionsLoading,
   } = useAgentPermissions(agent, wsId);
+
+  const checkEditor = !!agent && !canEdit.allowed && !permissionsLoading &&
+    !agent.archived_at && !agent.system_key && !agent.definition_source_id &&
+    agent.permission_mode === "public_to" && !!currentUser?.id;
+  const editor = useQuery(agentEditorsOptions(wsId, agentId, checkEditor ? currentUser.id : ""));
+  const canEditContent = canEdit.allowed || (checkEditor && editor.isSuccess && editor.data.can_edit);
 
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [confirmCancelRuns, setConfirmCancelRuns] = useState(false);
@@ -278,6 +294,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
         const updatedAgent = await api.updateAgent(
           id,
           data as UpdateAgentRequest,
+          { workspaceId: wsId },
         );
         cacheAgentResponse(qc, wsId, updatedAgent, { insertIntoList: false });
         void qc.invalidateQueries({ queryKey });
@@ -297,11 +314,18 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
         }
         void qc.invalidateQueries({ queryKey });
         refreshFeaturesOnLockedError(qc, wsId, e);
-        toast.error(paidFeatureError(e, e instanceof Error ? e.message : t(($) => $.detail.update_failed_toast)));
+        const usages = definitionInUseUsages(e);
+        toast.error(
+          errorCode(e) === AGENT_ACCESS_COMPOSIO_OWNER_ONLY_CODE
+            ? t(($) => $.access.composio_owner_only_readonly)
+            : usages
+              ? t(($) => $.definition.in_use, { names: usages.map(usageLabel).filter(Boolean).join(", ") })
+              : paidFeatureError(e, e instanceof Error ? e.message : t(($) => $.detail.update_failed_toast)),
+        );
         throw e;
       }
     },
-    [paidFeatureError, qc, t, wsId],
+    [paidFeatureError, qc, t, usageLabel, wsId],
   );
 
   const handleArchive = async (id: string) => {
@@ -447,6 +471,31 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
     ? members.find((m) => m.user_id === agent.owner_id) ?? null
     : null;
   const currentUserId = currentUser?.id ?? null;
+  const personal = agents.find((item) => item.definition_source_id === agent.id && item.owner_id === currentUserId && !item.archived_at);
+  const currentRole = members.find((m) => m.user_id === currentUserId)?.role;
+  // A shared agent someone else wrote is chatted with and assigned through the
+  // viewer's own copy.
+  const sharedEntry = sharedAgentEntry(agent, personal, currentUserId, currentRole);
+  const runAgentId = sharedEntry?.kind === "copy" ? sharedEntry.id : agent.id;
+  const sharedSetup = sharedEntry?.kind === "create"
+    ? t(($) => $.definition.choose)
+    : sharedEntry?.kind === "bind" ? t(($) => $.definition.choose_runtime) : null;
+  const bindDefinition = async (runtimeId: string) => {
+    if (!agent || !currentUserId || binding || !runtimeId) return;
+    setBinding(true);
+    try {
+      const created = await createPersonalCopy(qc, wsId, {
+        source: agent,
+        user: { id: currentUserId, name: currentUser?.name },
+        runtimeId,
+      });
+      navigation.push(paths.agentDetail(created.id));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t(($) => $.detail.update_failed_toast));
+    } finally {
+      setBinding(false);
+    }
+  };
   const runningCount = presence?.runningCount ?? 0;
   const queuedCount = presence?.queuedCount ?? 0;
   const hasActiveWork = runningCount + queuedCount > 0;
@@ -466,6 +515,12 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
       e.preventDefault();
       return;
     }
+    if (sharedEntry?.kind === "copy") return;
+    if (sharedSetup) {
+      e.preventDefault();
+      toast.error(sharedSetup);
+      return;
+    }
     if (!canAssign.allowed) {
       e.preventDefault();
       toast.error(t(($) => $.detail.dm_no_permission_toast));
@@ -477,13 +532,17 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
     }
   };
   const handleAssign = () => {
-    if (!runtimeBound) {
+    if (sharedSetup) {
+      toast.error(sharedSetup);
+      return;
+    }
+    if (sharedEntry?.kind !== "copy" && !runtimeBound) {
       toast.error(t(($) => $.detail.runtime_required_toast));
       return;
     }
     useModalStore
       .getState()
-      .open("quick-create-issue", { agent_id: agent.id });
+      .open("quick-create-issue", { agent_id: runAgentId });
   };
   const handleCopy = (text: string, toastText: string) => {
     void copyText(text).then((ok) => {
@@ -500,7 +559,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
           className="text-muted-foreground data-disabled:pointer-events-none data-disabled:opacity-50"
           disabled={permissionsLoading}
           render={
-            <AppLink href={`${paths.chat()}?agent=${agent.id}`} onClick={handleDm} />
+            <AppLink href={`${paths.chat()}?agent=${runAgentId}`} onClick={handleDm} />
           }
           nativeButton={false}
         >
@@ -515,7 +574,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
       >
         <Settings2 />
       </IconButton>
-      {!isArchived && canAssign.allowed && (
+      {!isArchived && (canAssign.allowed || sharedSetup || sharedEntry?.kind === "copy") && (
         <Button type="button" size="sm" onClick={handleAssign}>
           <Plus />
           {t(($) => $.detail.assign_work)}
@@ -596,7 +655,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
   );
 
   const notices = [
-    !canEdit.allowed && (
+    !canEditContent && (
       <CapabilityBanner
         key="capability"
         reason={canEdit.reason}
@@ -680,7 +739,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
           />
         }
       >
-        <div className={cn(OBJECT_PAGE_BODY, "space-y-8")}>
+        <div className={OBJECT_PAGE_BODY}>
           <div className="space-y-4">
             <ObjectIdentity
               media={<AgentMark agent={agent} presence={presence} />}
@@ -694,6 +753,31 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
                 ) : null
               }
             />
+            {!isArchived && currentUserId && !agent.system_key && (
+              agent.definition_source_id ? (
+                <p className="text-body text-muted-foreground">
+                  {agent.definition_unavailable ? t(($) => $.definition.revoked) : (
+                    <AppLink className="underline" href={paths.agentDetail(agent.definition_source_id)}>
+                      {t(($) => $.definition.source)}
+                    </AppLink>
+                  )}
+                  {!agent.runtime_id && ` ${t(($) => $.definition.choose_runtime)}`}
+                </p>
+              ) : agent.owner_id === currentUserId ? (
+                <SharedAgentOwnerControls key={agent.id} agent={agent} onUpdate={handleUpdate}
+                  onOpenAccess={() => openAdvanced("access")} />
+              ) : agent.share_definition ? (
+                personal ? (
+                  <Button variant="outline" size="sm" onClick={() => navigation.push(paths.agentDetail(personal.id))}>
+                    {t(($) => $.definition.open)}
+                  </Button>
+                ) : permissionsLoading ? null : (
+                  <SharedAgentMemberSetup allowed={sharedEntry?.kind === "create"} currentUserId={currentUserId}
+                    members={members} runtimes={runtimes} runtimesLoaded={runtimesLoaded}
+                    busy={binding} onChoose={bindDefinition} />
+                )
+              ) : null
+            )}
             <AgentChannelLinks agent={agent} />
             {notices.length > 0 && <div className="space-y-2">{notices}</div>}
           </div>
@@ -708,8 +792,9 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
           <AgentChannelsSection agent={agent} />
 
           <AgentInstructionsSection
+            key={`${agent.id}:${canEditContent}`}
             agent={agent}
-            canEdit={canEdit.allowed}
+            canEdit={canEditContent && !agent.definition_source_id}
             onUpdate={handleUpdate}
           />
 
@@ -725,7 +810,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
               )}
               <AgentSkillsSection
                 agent={agent}
-                canEdit={canEdit.allowed}
+                canEdit={canEditContent && !agent.definition_source_id}
                 onManage={() => openAdvanced("skills")}
               />
             </>
@@ -741,6 +826,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
         onUpdate={handleUpdate}
         currentUserId={currentUserId}
         canEdit={canEdit.allowed}
+        canEditContent={canEditContent}
         section={advancedSection}
         onSectionChange={openAdvanced}
         lifecycle={
@@ -802,12 +888,13 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
                 <AlertCircle className="h-5 w-5 text-destructive" />
               </div>
               <DialogHeader className="flex-1 gap-1">
-                <DialogTitle className="text-body font-semibold">
+                <DialogTitle className="text-body font-medium">
                   {t(($) => $.detail.archive_dialog_title)}
                 </DialogTitle>
                 <DialogDescription className="text-caption">
                   {t(($) => $.detail.archive_dialog_description, { name: agent.name })}
                   {isMikaAgent(agent) && t(($) => $.row_actions.archive_dialog_mika_note)}
+                  <SharedArchiveNote agents={[agent]} />
                 </DialogDescription>
               </DialogHeader>
             </div>
@@ -900,7 +987,7 @@ function Notice({
 
 function DetailLoadingSkeleton() {
   return (
-    <div className={cn(OBJECT_PAGE_BODY, "space-y-8")}>
+    <div className={OBJECT_PAGE_BODY}>
       <div className="flex items-center gap-3">
         <Skeleton className="size-12 rounded-full" />
         <div className="flex-1 space-y-2">

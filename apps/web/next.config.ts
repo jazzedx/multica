@@ -43,7 +43,7 @@ const nextConfig: NextConfig = {
   // Otherwise `next dev` writes a generic apps/web/AGENTS.md; agent guidance
   // lives in the root AGENTS.md.
   agentRules: false,
-  transpilePackages: ["@multica/core", "@multica/custom-omac", "@multica/custom-overview", "@multica/custom-requirements", "@multica/ui", "@multica/views", "@multica/ee"],
+  transpilePackages: ["@multica/core", "@multica/custom-omac", "@multica/custom-overview", "@multica/custom-requirements", "@multica/ui", "@multica/views"],
   experimental: {
     // Workbench assistant replies call a reasoning-capable model that can take
     // 30–100s. Next's rewrite proxy defaults to 30s and turns a slower upstream
@@ -106,6 +106,42 @@ const nextConfig: NextConfig = {
             {
               source: "/health",
               destination: `${remoteApiUrl}/health`,
+            },
+            {
+              source: "/mcp",
+              destination: `${remoteApiUrl}/mcp`,
+            },
+            {
+              source: "/w/:slug/mcp",
+              destination: `${remoteApiUrl}/w/:slug/mcp`,
+            },
+            {
+              source: "/.well-known/oauth-protected-resource",
+              destination: `${remoteApiUrl}/.well-known/oauth-protected-resource`,
+            },
+            {
+              source: "/.well-known/oauth-protected-resource/:path*",
+              destination: `${remoteApiUrl}/.well-known/oauth-protected-resource/:path*`,
+            },
+            {
+              source: "/.well-known/oauth-authorization-server",
+              destination: `${remoteApiUrl}/.well-known/oauth-authorization-server`,
+            },
+            {
+              source: "/.well-known/openid-configuration",
+              destination: `${remoteApiUrl}/.well-known/openid-configuration`,
+            },
+            {
+              source: "/oauth/register",
+              destination: `${remoteApiUrl}/oauth/register`,
+            },
+            {
+              source: "/oauth/token",
+              destination: `${remoteApiUrl}/oauth/token`,
+            },
+            {
+              source: "/oauth/revoke",
+              destination: `${remoteApiUrl}/oauth/revoke`,
             },
             {
               source: "/auth/:path*",

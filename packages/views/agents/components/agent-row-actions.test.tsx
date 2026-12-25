@@ -22,13 +22,13 @@ import { AgentRowActions } from "./agent-row-actions";
 
 const agent = { id: "agent-1", name: "Lambda", archived_at: null } as Agent;
 
-function openMenu() {
+function openMenu(over: Partial<Agent> = {}, canManage = false) {
   renderWithI18n(
     <QueryClientProvider client={new QueryClient()}>
       <AgentRowActions
-        agent={agent}
+        agent={{ ...agent, ...over }}
         presence={null}
-        canManage={false}
+        canManage={canManage}
         duplicateHref="/acme/agents/new?duplicate=agent-1"
       />
     </QueryClientProvider>,
@@ -48,5 +48,12 @@ describe("AgentRowActions", () => {
       "/acme/agents/agent-1?view=general",
       "push",
     );
+  });
+
+  it.each([true, false])("says members' copies stop only when archiving a shared agent: %s", (shared) => {
+    openMenu({ share_definition: shared }, true);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Archive" }));
+    const dialog = screen.getByRole("alertdialog");
+    expect(/personal copies of a shared agent stop working/.test(dialog.textContent ?? "")).toBe(shared);
   });
 });

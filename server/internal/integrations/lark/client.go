@@ -308,7 +308,10 @@ type PatchCardParams struct {
 type SendTextParams struct {
 	InstallationID InstallationCredentials
 	ChatID         ChatID
-	Text           string
+	// OpenID addresses a single bound user, mutually exclusive with chat sends.
+	OpenID OpenID
+	UUID   string
+	Text   string
 	// ReplyTarget threads the text reply back into a Lark topic; see
 	// ReplyTarget. Empty keeps the chat-level send.
 	ReplyTarget ReplyTarget

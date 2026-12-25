@@ -11,6 +11,59 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const createRelayVCSConnection = `-- name: CreateRelayVCSConnection :one
+INSERT INTO vcs_connection (workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, relay_id, auth_mode, connection_mode)
+VALUES ($1, $2, $3, '', $4, $5, $6, $7::uuid, $8, $9)
+RETURNING id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at, relay_id, auth_mode, board_token_encrypted, board_account_login, relay_fallback_ids, preferred_relay_id, connection_mode
+`
+
+type CreateRelayVCSConnectionParams struct {
+	WorkspaceID            pgtype.UUID `json:"workspace_id"`
+	Provider               string      `json:"provider"`
+	InstanceUrl            string      `json:"instance_url"`
+	AccessTokenEncrypted   string      `json:"access_token_encrypted"`
+	WebhookSecretEncrypted string      `json:"webhook_secret_encrypted"`
+	ConnectedByID          pgtype.UUID `json:"connected_by_id"`
+	RelayID                pgtype.UUID `json:"relay_id"`
+	AuthMode               string      `json:"auth_mode"`
+	ConnectionMode         string      `json:"connection_mode"`
+}
+
+func (q *Queries) CreateRelayVCSConnection(ctx context.Context, arg CreateRelayVCSConnectionParams) (VcsConnection, error) {
+	row := q.db.QueryRow(ctx, createRelayVCSConnection,
+		arg.WorkspaceID,
+		arg.Provider,
+		arg.InstanceUrl,
+		arg.AccessTokenEncrypted,
+		arg.WebhookSecretEncrypted,
+		arg.ConnectedByID,
+		arg.RelayID,
+		arg.AuthMode,
+		arg.ConnectionMode,
+	)
+	var i VcsConnection
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Provider,
+		&i.InstanceUrl,
+		&i.AccountLogin,
+		&i.AccessTokenEncrypted,
+		&i.WebhookSecretEncrypted,
+		&i.ConnectedByID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RelayID,
+		&i.AuthMode,
+		&i.BoardTokenEncrypted,
+		&i.BoardAccountLogin,
+		&i.RelayFallbackIds,
+		&i.PreferredRelayID,
+		&i.ConnectionMode,
+	)
+	return i, err
+}
+
 const deleteVCSConnection = `-- name: DeleteVCSConnection :exec
 WITH target AS (
     SELECT vcs_connection.id FROM vcs_connection WHERE vcs_connection.id = $1 AND vcs_connection.workspace_id = $2
@@ -92,7 +145,7 @@ func (q *Queries) FindVCSPullRequestByURL(ctx context.Context, arg FindVCSPullRe
 }
 
 const getVCSConnectionByID = `-- name: GetVCSConnectionByID :one
-SELECT id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at FROM vcs_connection
+SELECT id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at, relay_id, auth_mode, board_token_encrypted, board_account_login, relay_fallback_ids, preferred_relay_id, connection_mode FROM vcs_connection
 WHERE id = $1
 `
 
@@ -110,6 +163,13 @@ func (q *Queries) GetVCSConnectionByID(ctx context.Context, id pgtype.UUID) (Vcs
 		&i.ConnectedByID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RelayID,
+		&i.AuthMode,
+		&i.BoardTokenEncrypted,
+		&i.BoardAccountLogin,
+		&i.RelayFallbackIds,
+		&i.PreferredRelayID,
+		&i.ConnectionMode,
 	)
 	return i, err
 }
@@ -201,6 +261,40 @@ func (q *Queries) GetVCSPullRequestInWorkspace(ctx context.Context, arg GetVCSPu
 		&i.ChangedFiles,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getWorkspaceVCSConnectionForUpdate = `-- name: GetWorkspaceVCSConnectionForUpdate :one
+SELECT id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at, relay_id, auth_mode, board_token_encrypted, board_account_login, relay_fallback_ids, preferred_relay_id, connection_mode FROM vcs_connection WHERE id = $1 AND workspace_id = $2 FOR UPDATE
+`
+
+type GetWorkspaceVCSConnectionForUpdateParams struct {
+	ID          pgtype.UUID `json:"id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+}
+
+func (q *Queries) GetWorkspaceVCSConnectionForUpdate(ctx context.Context, arg GetWorkspaceVCSConnectionForUpdateParams) (VcsConnection, error) {
+	row := q.db.QueryRow(ctx, getWorkspaceVCSConnectionForUpdate, arg.ID, arg.WorkspaceID)
+	var i VcsConnection
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Provider,
+		&i.InstanceUrl,
+		&i.AccountLogin,
+		&i.AccessTokenEncrypted,
+		&i.WebhookSecretEncrypted,
+		&i.ConnectedByID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RelayID,
+		&i.AuthMode,
+		&i.BoardTokenEncrypted,
+		&i.BoardAccountLogin,
+		&i.RelayFallbackIds,
+		&i.PreferredRelayID,
+		&i.ConnectionMode,
 	)
 	return i, err
 }
@@ -345,7 +439,7 @@ func (q *Queries) ListIssueIDsForVCSPullRequest(ctx context.Context, pullRequest
 
 const listVCSConnectionsByWorkspace = `-- name: ListVCSConnectionsByWorkspace :many
 
-SELECT id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at FROM vcs_connection
+SELECT id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at, relay_id, auth_mode, board_token_encrypted, board_account_login, relay_fallback_ids, preferred_relay_id, connection_mode FROM vcs_connection
 WHERE workspace_id = $1
 ORDER BY created_at ASC
 `
@@ -373,6 +467,13 @@ func (q *Queries) ListVCSConnectionsByWorkspace(ctx context.Context, workspaceID
 			&i.ConnectedByID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.RelayID,
+			&i.AuthMode,
+			&i.BoardTokenEncrypted,
+			&i.BoardAccountLogin,
+			&i.RelayFallbackIds,
+			&i.PreferredRelayID,
+			&i.ConnectionMode,
 		); err != nil {
 			return nil, err
 		}
@@ -505,7 +606,7 @@ UPDATE vcs_connection
 SET webhook_secret_encrypted = $3,
     updated_at = now()
 WHERE id = $1 AND workspace_id = $2
-RETURNING id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at
+RETURNING id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at, relay_id, auth_mode, board_token_encrypted, board_account_login, relay_fallback_ids, preferred_relay_id, connection_mode
 `
 
 type RotateVCSConnectionWebhookSecretParams struct {
@@ -528,8 +629,93 @@ func (q *Queries) RotateVCSConnectionWebhookSecret(ctx context.Context, arg Rota
 		&i.ConnectedByID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RelayID,
+		&i.AuthMode,
+		&i.BoardTokenEncrypted,
+		&i.BoardAccountLogin,
+		&i.RelayFallbackIds,
+		&i.PreferredRelayID,
+		&i.ConnectionMode,
 	)
 	return i, err
+}
+
+const setVCSBoardToken = `-- name: SetVCSBoardToken :one
+UPDATE vcs_connection
+SET relay_fallback_ids = '{}', preferred_relay_id = NULL, board_token_encrypted = $1,
+    board_account_login   = $2,
+    updated_at            = now()
+WHERE id = $3 AND workspace_id = $4
+RETURNING id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at, relay_id, auth_mode, board_token_encrypted, board_account_login, relay_fallback_ids, preferred_relay_id, connection_mode
+`
+
+type SetVCSBoardTokenParams struct {
+	BoardTokenEncrypted string      `json:"board_token_encrypted"`
+	BoardAccountLogin   string      `json:"board_account_login"`
+	ID                  pgtype.UUID `json:"id"`
+	WorkspaceID         pgtype.UUID `json:"workspace_id"`
+}
+
+// The board service token is a fixed read credential: repository and board
+// reads act as it, while pushes and pull requests keep acting as each member.
+// An empty board_token_encrypted clears it.
+func (q *Queries) SetVCSBoardToken(ctx context.Context, arg SetVCSBoardTokenParams) (VcsConnection, error) {
+	row := q.db.QueryRow(ctx, setVCSBoardToken,
+		arg.BoardTokenEncrypted,
+		arg.BoardAccountLogin,
+		arg.ID,
+		arg.WorkspaceID,
+	)
+	var i VcsConnection
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Provider,
+		&i.InstanceUrl,
+		&i.AccountLogin,
+		&i.AccessTokenEncrypted,
+		&i.WebhookSecretEncrypted,
+		&i.ConnectedByID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RelayID,
+		&i.AuthMode,
+		&i.BoardTokenEncrypted,
+		&i.BoardAccountLogin,
+		&i.RelayFallbackIds,
+		&i.PreferredRelayID,
+		&i.ConnectionMode,
+	)
+	return i, err
+}
+
+const setWorkspaceVCSRelay = `-- name: SetWorkspaceVCSRelay :exec
+UPDATE vcs_connection SET relay_fallback_ids = '{}', preferred_relay_id = NULL, relay_id = $1::uuid, auth_mode = $2, access_token_encrypted = $3,
+  account_login = COALESCE($4::text, account_login), connection_mode = $5, updated_at = now()
+WHERE id = $6 AND workspace_id = $7
+`
+
+type SetWorkspaceVCSRelayParams struct {
+	RelayID              pgtype.UUID `json:"relay_id"`
+	AuthMode             string      `json:"auth_mode"`
+	AccessTokenEncrypted string      `json:"access_token_encrypted"`
+	AccountLogin         pgtype.Text `json:"account_login"`
+	ConnectionMode       string      `json:"connection_mode"`
+	ID                   pgtype.UUID `json:"id"`
+	WorkspaceID          pgtype.UUID `json:"workspace_id"`
+}
+
+func (q *Queries) SetWorkspaceVCSRelay(ctx context.Context, arg SetWorkspaceVCSRelayParams) error {
+	_, err := q.db.Exec(ctx, setWorkspaceVCSRelay,
+		arg.RelayID,
+		arg.AuthMode,
+		arg.AccessTokenEncrypted,
+		arg.AccountLogin,
+		arg.ConnectionMode,
+		arg.ID,
+		arg.WorkspaceID,
+	)
+	return err
 }
 
 const unlinkIssueFromVCSPullRequest = `-- name: UnlinkIssueFromVCSPullRequest :execrows
@@ -548,6 +734,66 @@ func (q *Queries) UnlinkIssueFromVCSPullRequest(ctx context.Context, arg UnlinkI
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const upsertPersonalVCSConnection = `-- name: UpsertPersonalVCSConnection :one
+INSERT INTO vcs_connection (
+    workspace_id, provider, instance_url, account_login,
+    access_token_encrypted, webhook_secret_encrypted, connected_by_id, auth_mode
+) VALUES (
+    $1, $2, $3, '', '', $4, $5, 'personal'
+)
+ON CONFLICT (workspace_id, instance_url) DO UPDATE SET
+    provider                 = EXCLUDED.provider,
+    account_login            = '',
+    access_token_encrypted   = '',
+    webhook_secret_encrypted = EXCLUDED.webhook_secret_encrypted,
+    connected_by_id          = EXCLUDED.connected_by_id,
+    auth_mode                = 'personal',
+    updated_at               = now()
+WHERE vcs_connection.relay_id IS NULL
+RETURNING id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at, relay_id, auth_mode, board_token_encrypted, board_account_login, relay_fallback_ids, preferred_relay_id, connection_mode
+`
+
+type UpsertPersonalVCSConnectionParams struct {
+	WorkspaceID            pgtype.UUID `json:"workspace_id"`
+	Provider               string      `json:"provider"`
+	InstanceUrl            string      `json:"instance_url"`
+	WebhookSecretEncrypted string      `json:"webhook_secret_encrypted"`
+	ConnectedByID          pgtype.UUID `json:"connected_by_id"`
+}
+
+// A direct connection that acts as each requesting member holds no token of
+// its own; members bind theirs under identity settings.
+func (q *Queries) UpsertPersonalVCSConnection(ctx context.Context, arg UpsertPersonalVCSConnectionParams) (VcsConnection, error) {
+	row := q.db.QueryRow(ctx, upsertPersonalVCSConnection,
+		arg.WorkspaceID,
+		arg.Provider,
+		arg.InstanceUrl,
+		arg.WebhookSecretEncrypted,
+		arg.ConnectedByID,
+	)
+	var i VcsConnection
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Provider,
+		&i.InstanceUrl,
+		&i.AccountLogin,
+		&i.AccessTokenEncrypted,
+		&i.WebhookSecretEncrypted,
+		&i.ConnectedByID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.RelayID,
+		&i.AuthMode,
+		&i.BoardTokenEncrypted,
+		&i.BoardAccountLogin,
+		&i.RelayFallbackIds,
+		&i.PreferredRelayID,
+		&i.ConnectionMode,
+	)
+	return i, err
 }
 
 const upsertVCSCommitStatus = `-- name: UpsertVCSCommitStatus :exec
@@ -607,8 +853,10 @@ ON CONFLICT (workspace_id, instance_url) DO UPDATE SET
     access_token_encrypted   = EXCLUDED.access_token_encrypted,
     webhook_secret_encrypted = EXCLUDED.webhook_secret_encrypted,
     connected_by_id          = EXCLUDED.connected_by_id,
+    auth_mode                = 'fixed',
     updated_at               = now()
-RETURNING id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at
+WHERE vcs_connection.relay_id IS NULL
+RETURNING id, workspace_id, provider, instance_url, account_login, access_token_encrypted, webhook_secret_encrypted, connected_by_id, created_at, updated_at, relay_id, auth_mode, board_token_encrypted, board_account_login, relay_fallback_ids, preferred_relay_id, connection_mode
 `
 
 type UpsertVCSConnectionParams struct {
@@ -645,6 +893,13 @@ func (q *Queries) UpsertVCSConnection(ctx context.Context, arg UpsertVCSConnecti
 		&i.ConnectedByID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RelayID,
+		&i.AuthMode,
+		&i.BoardTokenEncrypted,
+		&i.BoardAccountLogin,
+		&i.RelayFallbackIds,
+		&i.PreferredRelayID,
+		&i.ConnectionMode,
 	)
 	return i, err
 }
@@ -663,22 +918,40 @@ INSERT INTO vcs_pull_request (
     $12, $13, $14, $15
 )
 ON CONFLICT (connection_id, repo_owner, repo_name, pr_number) DO UPDATE SET
-    workspace_id      = CASE WHEN EXCLUDED.pr_updated_at >= vcs_pull_request.pr_updated_at THEN EXCLUDED.workspace_id      ELSE vcs_pull_request.workspace_id      END,
-    provider          = CASE WHEN EXCLUDED.pr_updated_at >= vcs_pull_request.pr_updated_at THEN EXCLUDED.provider          ELSE vcs_pull_request.provider          END,
-    title             = CASE WHEN EXCLUDED.pr_updated_at >= vcs_pull_request.pr_updated_at THEN EXCLUDED.title             ELSE vcs_pull_request.title             END,
-    state             = CASE WHEN EXCLUDED.pr_updated_at >= vcs_pull_request.pr_updated_at THEN EXCLUDED.state             ELSE vcs_pull_request.state             END,
-    html_url          = CASE WHEN EXCLUDED.pr_updated_at >= vcs_pull_request.pr_updated_at THEN EXCLUDED.html_url          ELSE vcs_pull_request.html_url          END,
-    branch            = CASE WHEN EXCLUDED.pr_updated_at >= vcs_pull_request.pr_updated_at THEN EXCLUDED.branch            ELSE vcs_pull_request.branch            END,
-    author_login      = CASE WHEN EXCLUDED.pr_updated_at >= vcs_pull_request.pr_updated_at THEN EXCLUDED.author_login      ELSE vcs_pull_request.author_login      END,
-    author_avatar_url = CASE WHEN EXCLUDED.pr_updated_at >= vcs_pull_request.pr_updated_at THEN EXCLUDED.author_avatar_url ELSE vcs_pull_request.author_avatar_url END,
-    merged_at         = CASE WHEN EXCLUDED.pr_updated_at >= vcs_pull_request.pr_updated_at THEN EXCLUDED.merged_at         ELSE vcs_pull_request.merged_at         END,
-    closed_at         = CASE WHEN EXCLUDED.pr_updated_at >= vcs_pull_request.pr_updated_at THEN EXCLUDED.closed_at         ELSE vcs_pull_request.closed_at         END,
-    pr_updated_at     = CASE WHEN EXCLUDED.pr_updated_at >= vcs_pull_request.pr_updated_at THEN EXCLUDED.pr_updated_at     ELSE vcs_pull_request.pr_updated_at     END,
-    additions         = CASE WHEN EXCLUDED.pr_updated_at >= vcs_pull_request.pr_updated_at THEN EXCLUDED.additions         ELSE vcs_pull_request.additions         END,
-    deletions         = CASE WHEN EXCLUDED.pr_updated_at >= vcs_pull_request.pr_updated_at THEN EXCLUDED.deletions         ELSE vcs_pull_request.deletions         END,
-    changed_files     = CASE WHEN EXCLUDED.pr_updated_at >= vcs_pull_request.pr_updated_at THEN EXCLUDED.changed_files     ELSE vcs_pull_request.changed_files     END,
-    head_sha          = CASE WHEN EXCLUDED.pr_updated_at >= vcs_pull_request.pr_updated_at THEN EXCLUDED.head_sha          ELSE vcs_pull_request.head_sha          END,
+    workspace_id      = EXCLUDED.workspace_id,
+    provider          = EXCLUDED.provider,
+    title             = EXCLUDED.title,
+    state             = EXCLUDED.state,
+    html_url          = EXCLUDED.html_url,
+    branch            = EXCLUDED.branch,
+    author_login      = EXCLUDED.author_login,
+    author_avatar_url = EXCLUDED.author_avatar_url,
+    merged_at         = EXCLUDED.merged_at,
+    closed_at         = EXCLUDED.closed_at,
+    pr_updated_at     = EXCLUDED.pr_updated_at,
+    additions         = CASE
+        WHEN (EXCLUDED.additions = 0 AND EXCLUDED.deletions = 0 AND EXCLUDED.changed_files = 0
+              AND EXCLUDED.provider = 'gitlab' AND EXCLUDED.head_sha <> ''
+              AND EXCLUDED.head_sha = vcs_pull_request.head_sha) THEN vcs_pull_request.additions
+        ELSE EXCLUDED.additions
+    END,
+    deletions         = CASE
+        WHEN (EXCLUDED.additions = 0 AND EXCLUDED.deletions = 0 AND EXCLUDED.changed_files = 0
+              AND EXCLUDED.provider = 'gitlab' AND EXCLUDED.head_sha <> ''
+              AND EXCLUDED.head_sha = vcs_pull_request.head_sha) THEN vcs_pull_request.deletions
+        ELSE EXCLUDED.deletions
+    END,
+    changed_files     = CASE
+        WHEN (EXCLUDED.additions = 0 AND EXCLUDED.deletions = 0 AND EXCLUDED.changed_files = 0
+              AND EXCLUDED.provider = 'gitlab' AND EXCLUDED.head_sha <> ''
+              AND EXCLUDED.head_sha = vcs_pull_request.head_sha) THEN vcs_pull_request.changed_files
+        ELSE EXCLUDED.changed_files
+    END,
+    head_sha          = EXCLUDED.head_sha,
     updated_at        = now()
+WHERE EXCLUDED.pr_updated_at > vcs_pull_request.pr_updated_at
+   OR (EXCLUDED.pr_updated_at = vcs_pull_request.pr_updated_at
+       AND (vcs_pull_request.state <> 'merged' OR EXCLUDED.state = 'merged'))
 RETURNING id, workspace_id, connection_id, provider, repo_owner, repo_name, pr_number, title, state, html_url, branch, head_sha, author_login, author_avatar_url, merged_at, closed_at, pr_created_at, pr_updated_at, additions, deletions, changed_files, created_at, updated_at
 `
 
@@ -708,12 +981,15 @@ type UpsertVCSPullRequestParams struct {
 // =====================
 // VCS Pull Request
 // =====================
-// pr_updated_at guards against an out-of-order webhook redelivery regressing
-// the PR state, mirroring the updated_at guard on UpsertVCSCommitStatus. Each
-// mutable column is applied only when the incoming event is at least as new as
-// the stored row; a stale event keeps the existing values. The row is still
-// touched (and thus RETURNED) either way, so callers always get the current PR
-// — the webhook needs pr.id to link the issue even on a stale redelivery.
+// Older deliveries return no row, so the webhook skips link and event updates.
+// At equal provider timestamps, accept edits and state changes unless they
+// would replace a merged PR with an unmerged one.
+// For GitLab, an all-zero diff summary for the same non-empty head_sha keeps
+// the stored counts: GitLab's webhook carries no counts, the handler looks
+// them up and sends zeros when the lookup fails, and a failed lookup must not
+// erase counts we already have. A new or unknown head_sha takes the zeros,
+// since the old counts may no longer describe it. Providers whose payload
+// carries the counts (Forgejo/Gitea) always take the payload's values.
 func (q *Queries) UpsertVCSPullRequest(ctx context.Context, arg UpsertVCSPullRequestParams) (VcsPullRequest, error) {
 	row := q.db.QueryRow(ctx, upsertVCSPullRequest,
 		arg.WorkspaceID,

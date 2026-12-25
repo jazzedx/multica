@@ -2,6 +2,7 @@ import {
   Cloud,
   Laptop,
   Monitor,
+  Server,
   Wifi,
   WifiHigh,
   WifiOff,
@@ -14,10 +15,12 @@ import type { RuntimeMachine } from "./runtime-machines";
 import { useT } from "../../i18n";
 
 export function machineIcon(
-  machine: Pick<RuntimeMachine, "isCurrent" | "section">,
+  machine: Pick<RuntimeMachine, "isCurrent" | "section" | "kind">,
 ): IconComponent {
   if (machine.isCurrent) return Laptop;
-  return machine.section === "cloud" ? Cloud : Monitor;
+  if (machine.section === "cloud") return Cloud;
+  // Cloud stays with vendor-hosted workers; a self-hosted machine is a server.
+  return machine.kind === "self_hosted" ? Server : Monitor;
 }
 
 export function shortDaemonId(id: string | null): string | null {
@@ -189,7 +192,7 @@ export function KpiCard({
       <div className="text-micro font-medium uppercase tracking-wider text-muted-foreground">
         {label}
       </div>
-      <div className={`text-display font-semibold leading-none tabular-nums ${valueClass}`}>
+      <div className={`text-display font-medium leading-none tabular-nums ${valueClass}`}>
         {value}
       </div>
       {hint != null && (

@@ -1,13 +1,14 @@
 "use client";
+import { workbenchKeys } from "../workbench/keys";
 import { docKeys } from "../docs/queries";
-import { applyDocUpdated } from "../docs/realtime";
+import { applyDocFolderUpdated, applyDocUpdated } from "../docs/realtime";
 
 import { weixinKeys } from "../weixin/queries";
 
 
 import { useEffect, useRef } from "react";
 import { forgetLocalSearchIndex } from "../search-index/instance";
-import { focusManager, useQueryClient, type InfiniteData, type QueryClient, type QueryFilters } from "@tanstack/react-query";
+import { focusManager, useQueryClient, type InfiniteData, type Query, type QueryClient, type QueryFilters } from "@tanstack/react-query";
 import type { WSClient } from "../api/ws-client";
 import {
   holdSyncCauses,
@@ -22,11 +23,16 @@ import { createLogger } from "../logger";
 import { clearWorkspaceStorage } from "../platform/storage-cleanup";
 import { defaultStorage } from "../platform/storage";
 import { getCurrentWsId, getCurrentSlug } from "../platform/workspace-storage";
-import { issueKeys } from "../issues/queries";
+import { experienceFeedbackKeys } from "../experience-feedback/queries";
+import { issueDetailOptions, issueKeys } from "../issues/queries";
+import { findCachedIssue } from "../issues/undo";
 import type { SidebarIssuesRequest } from "../issues/sidebar-list";
 import { refreshIssueUnread } from "../issues/unread";
 import { refreshSubscribedIssues, subscribedIssueKeys } from "../issues/subscribed";
+import { deliveryKeys } from "../delivery/queries";
+import { refreshProjectActivity } from "../projects/activity-refresh";
 import { projectKeys } from "../projects/queries";
+import { projectResourceKeys } from "../projects/resource-queries";
 import { pinKeys } from "../pins/queries";
 import { autopilotKeys } from "../autopilots/queries";
 import { runtimeKeys } from "../runtimes/queries";
@@ -42,6 +48,7 @@ import {
   agentActivityKeys,
   agentRunCountsKeys,
   agentTasksKeys,
+  taskUsageKeys,
 } from "../agents/queries";
 import { githubKeys } from "../github/queries";
 import { useGitHubConnectionStore } from "../github/connection-store";
@@ -59,6 +66,7 @@ import {
   onIssuePropertiesChanged,
   onIssueMetadataChanged,
   onIssueAuxiliaryRevision,
+  onIssueCommentRevision,
   onIssueReactionAdded,
   onIssueReactionRemoved,
   invalidateIssueOwnerProjections,
@@ -68,19 +76,40 @@ import {
   invalidateLastActivitySortedIssueLists,
   invalidateUpdatedAtSortedIssueLists,
 } from "../issues/cache-coordinator";
-import { refreshIssueQueries } from "../issues/projection-refresh";
+import {
+  refreshRelationsAfterIssueCreated,
+  refreshRelationsAfterIssueDeleted,
+  refreshRelationsAfterIssueUpdated,
+} from "../issues/relation-refresh";
+import { issueSystemWakeupsOptions, issueWakeupsOptions } from "../issues/wakeups";
 import {
   discardCoalescedRefreshes,
   markForCoalescedRefresh,
   onCoalescedRefreshFocusChange,
 } from "./coalesced-refresh";
-import { onInboxNew, onInboxInvalidate, onInboxIssueStatusChanged, onInboxIssueDeleted, onInboxSummaryInvalidate } from "../inbox/ws-updaters";
+import { refreshAfterCatalogChange } from "./catalog-refresh";
+import {
+  refreshInboxDecisions,
+  refreshInboxDecisionsForComment,
+  refreshInboxDecisionsForDeletedComment,
+} from "../inbox/decisions-refresh";
+import {
+  inboxEventChangesSnoozed,
+  onInboxNew,
+  onInboxInvalidate,
+  onInboxIssueStatusChanged,
+  onInboxIssueDeleted,
+  onInboxListsInvalidate,
+  onInboxSnoozedInvalidate,
+  onInboxSummaryInvalidate,
+} from "../inbox/ws-updaters";
 import { noteInboxAutoArchive } from "../inbox/auto-archive";
 import {
   notificationPreferenceOptions,
   notificationPreferenceKeys,
 } from "../notification-preferences/queries";
 import { workspaceKeys, workspaceListOptions } from "../workspace/queries";
+import { invalidateCollaborationQueries } from "../collaboration/keys";
 import { memberLimitKeys } from "../billing/member-limit";
 import { guestLimitKeys } from "../billing/guest-limit";
 import { isWorkspaceDeletePending } from "../workspace/pending-delete";
@@ -90,7 +119,8 @@ import {
   type SystemNotificationPayload,
 } from "../platform/system-notification";
 import type { Workspace } from "../types/workspace";
-import type { AgentTask } from "../types/agent";
+import type { AgentRuntime, AgentTask } from "../types/agent";
+import { useStarPromptStore } from "../star-prompt";
 import {
   chatKeys,
   isTaskMessageTimelineHeld,
@@ -99,13 +129,22 @@ import {
   QUICK_ACTIONS_PENDING_TIMEOUT_MS,
 } from "../chat/queries";
 import { useChatStore } from "../chat";
+import { refetchChatSessionsAfterCommit } from "../chat/session-list";
 import { connectedAppsKeys } from "../connected-apps/queries";
 import { upsertChatMessageToCaches } from "../chat/message-cache";
 import {
   promotePendingChatTask,
   removePendingChatTask,
 } from "../chat/pending";
-import { resolvePostAuthDestination, useHasOnboarded } from "../paths";
+import { issueRouteRef, paths, resolvePostAuthDestination, useHasOnboarded } from "../paths";
+import { inAppNoticeKind } from "../notifications/eligibility";
+import {
+  enqueueInAppNotice,
+  resolveInAppNoticeIssue,
+  type InAppNotice,
+} from "../notifications/in-app-notice-store";
+import { isAppForeground } from "../platform/app-foreground";
+import { useProjectIssueOrderSync } from "./use-project-issue-order-sync";
 import type {
   IssueTableFacetsRequest,
   IssueTableQuerySpec,
@@ -119,6 +158,7 @@ import type {
   IssueAttachmentsChangedPayload,
   IssueLabelsChangedPayload,
   IssueUnreadChangedPayload,
+  IssueWakeupSummaryRow,
   IssueMetadataChangedPayload,
   IssuePropertiesChangedPayload,
   InboxNewPayload,
@@ -160,6 +200,8 @@ import type {
   ChatSession,
   ChatSessionCreatedPayload,
   InvitationCreatedPayload,
+  Issue,
+  IssuePullRequestsResponse,
 } from "../types";
 
 const chatWsLogger = createLogger("chat.ws");
@@ -174,6 +216,18 @@ const chatWsLogger = createLogger("chat.ws");
  * one additional merge/render per window instead of one per frame.
  */
 const TASK_MESSAGE_FLUSH_MS = 100;
+
+/**
+ * Window over which `task:usage` reports refresh an issue's runs and usage at
+ * most once (MUL-11005). The daemon reports a running run's usage every 30s;
+ * only its displayed cost moves, so it may lag by up to this window.
+ */
+export const TASK_USAGE_REFRESH_WINDOW_MS = 60_000;
+
+function listsAnyTask(data: unknown, taskIds: ReadonlySet<string>): boolean {
+  return Array.isArray(data) && data.some((task: { id?: unknown } | null) =>
+    typeof task?.id === "string" && taskIds.has(task.id));
+}
 
 const logger = createLogger("realtime-sync");
 
@@ -422,7 +476,7 @@ export function applyChatSessionUpdatedToCache(
             ...("project_id" in payload ? { project_id: payload.project_id } : {}),
             pinned: payload.pinned ?? s.pinned,
             status: payload.status ?? s.status,
-            updated_at: payload.updated_at ?? s.updated_at,
+            updated_at: payload.updated_at || s.updated_at,
             ...(payload.status === "archived"
               ? { unread_count: 0, has_unread: false }
               : {}),
@@ -589,6 +643,72 @@ export async function resolveInboxSourceSlug(
   }
 }
 
+const COMMENT_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
+
+function buildInAppNotice(
+  item: InboxItem,
+  kind: InAppNotice["kind"],
+  slug: string,
+): InAppNotice | null {
+  if (!item.issue_id) return null;
+  const rawCommentId = item.details?.comment_id;
+  const commentId =
+    rawCommentId && COMMENT_ID_PATTERN.test(rawCommentId) ? rawCommentId : null;
+  const base = paths
+    .workspace(slug)
+    .issueDetail(
+      issueRouteRef({ id: item.issue_id, identifier: item.issue_identifier ?? null }),
+    );
+  return {
+    id: item.id,
+    workspaceId: item.workspace_id,
+    workspaceSlug: slug,
+    issueId: item.issue_id,
+    issueIdentifier: item.issue_identifier ?? null,
+    issueTitle: item.issue_title ?? item.title,
+    kind,
+    actorType: item.actor_type,
+    actorId: item.actor_id,
+    body: item.body ?? "",
+    commentId,
+    href: commentId ? `${base}#comment-${commentId}` : base,
+    receivedAt: Date.now(),
+    updates: 1,
+    sticky: kind === "task_failed" || kind === "agent_question",
+  };
+}
+
+/**
+ * Fills in the identifier of a notice whose realtime payload carried none.
+ * `inbox:new` omits `issue_identifier` (only the HTTP inbox list adds it), so
+ * the panel starts on the UUID link and upgrades to the identifier link once
+ * the issue is read from cache or the API. Any failure leaves the UUID link.
+ */
+async function resolveNoticeIssue(
+  qc: QueryClient,
+  notice: InAppNotice,
+): Promise<void> {
+  if (notice.issueIdentifier) return;
+  try {
+    const cached = qc.getQueryData<Issue>(
+      issueKeys.detail(notice.workspaceId, notice.issueId),
+    );
+    const issue =
+      cached?.identifier
+        ? cached
+        : await qc.fetchQuery({
+            ...issueDetailOptions(notice.workspaceId, notice.issueId),
+            retry: false,
+            staleTime: 30_000,
+          });
+    if (issue?.identifier) {
+      resolveInAppNoticeIssue(notice.issueId, issue.identifier, issue.title);
+    }
+  } catch {
+    // Keep the UUID link; the notice already carries the title.
+  }
+}
+
 /**
  * Handles an `inbox:new` event end-to-end: inbox cache invalidation, the
  * focus / mute checks, and the native OS banner. Exported so the handler
@@ -613,11 +733,6 @@ export async function handleInboxNew(
   // up), the same exception the server's delegated-handoff rule makes. The
   // row still lands in the inbox; it just doesn't interrupt with a banner.
   if (item.type === "status_changed" && item.details?.to === "in_progress") return;
-  // Fire a native OS notification only when the app isn't focused. When
-  // the user is already looking at Multica, the inbox sidebar's unread
-  // styling is enough — no need to interrupt with a banner. `desktopAPI`
-  // is injected by the preload script; its absence (web app) skips silently.
-  if (systemNotificationSuppressedByFocus()) return;
   // Resolve the source workspace's slug once: it pins BOTH the mute check
   // and the deep link to the workspace the inbox item BELONGS to, never the
   // currently active one. Reading `getCurrentSlug()` here was the source of
@@ -634,6 +749,8 @@ export async function handleInboxNew(
   // (populated earlier with the correct workspace context) rather than fetch
   // with the wrong one; on network failure we fall through to the default
   // ("all") rather than swallow the banner.
+  // The check runs before the focus split: both the in-app panel and the OS
+  // banner honor the same mute setting.
   if (sourceWsId) {
     try {
       const prefData = slug
@@ -647,6 +764,21 @@ export async function handleInboxNew(
     } catch {
       // Fall through with default behavior.
     }
+  }
+  // In the foreground the inbox panel replaces the native banner: only
+  // interrupt-worthy events (agent reply, mention, failure, question) enter
+  // the panel. When the app isn't focused the existing OS notification path
+  // runs unchanged. `desktopAPI` is injected by the preload script; its
+  // absence (web app) reads the document instead.
+  if (await isAppForeground()) {
+    if (!slug) return;
+    const kind = inAppNoticeKind(item);
+    if (!kind) return;
+    const notice = buildInAppNotice(item, kind, slug);
+    if (!notice) return;
+    enqueueInAppNotice(notice);
+    if (!notice.issueIdentifier) void resolveNoticeIssue(qc, notice);
+    return;
   }
   // `issueKey` matches the inbox page's URL selector (issue id when the
   // item is attached to an issue, otherwise the inbox item id). `itemId`
@@ -698,6 +830,28 @@ export function createChatReplyNotifier(
 }
 
 /**
+ * No data yet and a request still open — fetching, or paused before a retry
+ * (a hidden page pauses retries): a caller may be awaiting it.
+ */
+function isFirstLoad(query: Query): boolean {
+  return query.state.data === undefined && query.state.fetchStatus !== "idle";
+}
+
+/**
+ * A cron preview that a reconnect has no reason to touch. Its answer depends
+ * only on its expression and timezone, so no event missed while disconnected
+ * can change a settled answer, and a save validates through a request in
+ * flight, which must not be cancelled. A preview whose last request failed
+ * (the server was restarting) is refreshed like any other query.
+ */
+function isSettledOrPendingCronPreview(query: Query): boolean {
+  const [scope, , kind] = query.queryKey;
+  const [previewScope, , previewKind] = autopilotKeys.cronPreview("", "", "");
+  if (scope !== previewScope || kind !== previewKind) return false;
+  return query.state.status === "success" || query.state.fetchStatus !== "idle";
+}
+
+/**
  * Invalidates workspace and account caches. Used after reconnect and when a
  * new WSClient instance is detected (workspace switch) to recover events
  * missed while disconnected.
@@ -712,14 +866,57 @@ function invalidateWorkspaceScopedQueries(qc: QueryClient): void {
     // can land during the list's first load, and a plain invalidate would be
     // answered by the request already on the wire (see refreshInboxQuery).
     void onInboxInvalidate(qc, wsId);
-    qc.invalidateQueries({ queryKey: workspaceKeys.agents(wsId) });
-    qc.invalidateQueries({ queryKey: workspaceKeys.members(wsId) });
-    qc.invalidateQueries({ queryKey: workspaceKeys.squads(wsId) });
-    qc.invalidateQueries({ queryKey: workspaceKeys.skills(wsId) });
-    qc.invalidateQueries({ queryKey: workspaceKeys.invitations(wsId) });
-    qc.invalidateQueries({ queryKey: projectKeys.all(wsId) });
-    qc.invalidateQueries({ queryKey: runtimeKeys.all(wsId) });
-    qc.invalidateQueries({ queryKey: autopilotKeys.all(wsId) });
+    // Workspace catalog, list, and aggregate queries: every open tab
+    // reconnects at once, so they go through the coalesced refresh (at most
+    // one refetch per window while shown, none while hidden, one when shown
+    // again) instead of all refetching in every background tab (#12821).
+    const catalogFilters: QueryFilters[] = [
+      { queryKey: workspaceKeys.members(wsId) },
+      { queryKey: workspaceKeys.squads(wsId) },
+      { queryKey: workspaceKeys.skills(wsId) },
+      { queryKey: workspaceKeys.invitations(wsId) },
+      { queryKey: projectKeys.all(wsId) },
+      { queryKey: autopilotKeys.all(wsId) },
+      { queryKey: agentActivityKeys.all(wsId) },
+      { queryKey: agentRunCountsKeys.all(wsId) },
+      { queryKey: labelKeys.all(wsId) },
+      { queryKey: propertyKeys.all(wsId) },
+      // A catalog edit missed while disconnected would otherwise sit behind the
+      // 5-minute staleTime — long enough to offer a status the server already
+      // archived, or to keep painting its old name.
+      { queryKey: issueStatusKeys.all(wsId) },
+      { queryKey: issueWorkflowKeys.all(wsId) },
+      { queryKey: issueViewKeys.all(wsId) },
+      { queryKey: issueViewPrefKeys.all(wsId) },
+      { queryKey: docKeys.all(wsId) },
+    ];
+    // A coalesced refresh cancels a request that began before its mark. On a
+    // query that is still on its first load, that request is what a caller
+    // awaiting fetchQuery holds (a CSV export reading members and properties,
+    // a save validating its schedule), and cancelling it rejects that caller.
+    // A plain invalidate joins the request instead, as it did before these
+    // queries moved to the coalesced refresh.
+    const firstLoads = new Set(
+      catalogFilters.flatMap((filter) => qc.getQueryCache().findAll({ ...filter, predicate: isFirstLoad })),
+    );
+    if (firstLoads.size > 0) qc.invalidateQueries({ predicate: (query) => firstLoads.has(query) });
+    markForCoalescedRefresh(
+      qc,
+      wsId,
+      [
+        ...catalogFilters.map((filter) => ({
+          ...filter,
+          predicate: (query: Query) => !isFirstLoad(query) && !isSettledOrPendingCronPreview(query),
+        })),
+        // Always coalesced, first load included (#12821): these stay fresh
+        // forever and do not refetch on focus, so a first response read before
+        // the reconnect must be followed by a refetch, not joined.
+        { queryKey: workspaceKeys.agents(wsId) },
+        { queryKey: runtimeKeys.all(wsId) },
+        { queryKey: ["issue-wakeup-summaries", wsId] },
+        { queryKey: experienceFeedbackKeys.all(wsId) },
+      ],
+    );
     // Every open tab reconnects, and these two stay mounted for the whole
     // workspace session. A hidden page only marks them; both refetch on window
     // focus once it is shown, and neither refetches on `online` while hidden.
@@ -729,19 +926,7 @@ function invalidateWorkspaceScopedQueries(qc: QueryClient): void {
     ];
     if (focusManager.isFocused()) presenceFilters.forEach((filter) => qc.invalidateQueries(filter));
     else void markStaleWhileHidden(qc, presenceFilters);
-    qc.invalidateQueries({ queryKey: agentActivityKeys.all(wsId) });
-    qc.invalidateQueries({ queryKey: agentRunCountsKeys.all(wsId) });
     qc.invalidateQueries({ queryKey: chatKeys.all(wsId) });
-    qc.invalidateQueries({ queryKey: labelKeys.all(wsId) });
-    qc.invalidateQueries({ queryKey: propertyKeys.all(wsId) });
-    // A catalog edit missed while disconnected would otherwise sit behind the
-    // 5-minute staleTime — long enough to offer a status the server already
-    // archived, or to keep painting its old name.
-    qc.invalidateQueries({ queryKey: issueStatusKeys.all(wsId) });
-    qc.invalidateQueries({ queryKey: issueWorkflowKeys.all(wsId) });
-    qc.invalidateQueries({ queryKey: issueViewKeys.all(wsId) });
-    qc.invalidateQueries({ queryKey: issueViewPrefKeys.all(wsId) });
-    qc.invalidateQueries({ queryKey: docKeys.all(wsId) });
   }
   // Cross-workspace, so outside the wsId guard: a reconnect may have missed
   // inbox events from any workspace, so re-pull the switcher-dot summary.
@@ -869,18 +1054,28 @@ function replayableSubscriptions(ws: WSClient) {
   };
 }
 
-function invalidateSquadMemberStatusQueries(qc: QueryClient, wsId: string): void {
-  qc.invalidateQueries({
-    predicate: (query) => {
-      const key = query.queryKey;
-      return (
-        key[0] === "workspaces" &&
-        key[1] === wsId &&
-        key[2] === "squads" &&
-        key[4] === "members-status"
-      );
-    },
-  });
+// task:dispatch stays a run-count trigger: quick-create and autopilot run_only
+// enqueue without broadcasting task:queued, so the claim is the first event
+// that tells this client a new task exists.
+const NON_RUN_COUNT_TASK_EVENTS = new Set([
+  "task:running",
+  "task:waiting_local_directory",
+  "task:coalesced",
+]);
+
+const NON_ACTIVITY_TASK_EVENTS = new Set([
+  "task:queued",
+  "task:dispatch",
+  "task:running",
+  "task:waiting_local_directory",
+  "task:coalesced",
+]);
+
+function squadMemberStatusQueryFilter(wsId: string): QueryFilters {
+  return {
+    queryKey: workspaceKeys.squads(wsId),
+    predicate: (query) => query.queryKey[4] === "members-status",
+  };
 }
 
 export interface RealtimeSyncStores {
@@ -897,7 +1092,7 @@ export interface RealtimeSyncStores {
  *
  * Per-issue events (comments, activity, reactions, subscribers) are handled
  * both here (invalidation fallback) and by per-page useWSEvent hooks (granular
- * updates). Daemon register events invalidate runtimes globally; heartbeats
+ * updates). Daemon register events refresh runtimes globally; heartbeats
  * are skipped to avoid excessive refetches.
  *
  * @param client - WebSocket client instance (null when not yet connected)
@@ -919,6 +1114,8 @@ export function useRealtimeSync(
   const hasOnboardedRef = useRef(hasOnboarded);
   hasOnboardedRef.current = hasOnboarded;
 
+  useProjectIssueOrderSync(client);
+
   // Main sync: onAny -> refreshMap with debounce
   useEffect(() => {
     if (!client) return;
@@ -928,10 +1125,21 @@ export function useRealtimeSync(
       drop: () => client.drop(),
     });
 
+    // A newly matching row may be absent from the viewer's filtered page.
+    // Refresh the active views together, including counters and suggestions.
+    // The rail badge keeps the summary mounted in every tab, and a change to a
+    // linked issue sends this event too, so it takes the coalesced refresh.
+    const refreshFeedback = () => {
+      const wsId = getCurrentWsId();
+      if (wsId) markForCoalescedRefresh(qc, wsId, [{ queryKey: experienceFeedbackKeys.all(wsId) }]);
+    };
     const refreshMap: Record<string, () => void> = {
+      feedback: refreshFeedback,
       inbox: () => {
         const wsId = getCurrentWsId();
-        if (wsId) void onInboxInvalidate(qc, wsId);
+        // The snoozed list has its own refresh in onAny, for only the events
+        // that can change it (inboxEventChangesSnoozed).
+        if (wsId) void onInboxListsInvalidate(qc, wsId);
         // inbox:read / inbox:archived / inbox:unarchived / batch events arrive
         // here. They can originate from a workspace other than the active one
         // (personal events fan out to all the user's connections), so always
@@ -940,17 +1148,8 @@ export function useRealtimeSync(
         // item is restored from the archive.
         void onInboxSummaryInvalidate(qc);
       },
-      agent: () => {
-        const wsId = getCurrentWsId();
-        if (wsId) {
-          qc.invalidateQueries({ queryKey: workspaceKeys.agents(wsId) });
-          // Squad members status is derived per agent, so any agent
-          // change (status flip, archive, runtime swap) needs to refresh the
-          // per-squad members-status cache without refetching the static squad
-          // list summary.
-          invalidateSquadMemberStatusQueries(qc, wsId);
-        }
-      },
+      // Agent and squad members-status queries refresh through the coalesced
+      // refresh in onAny.
       member: () => {
         const wsId = getCurrentWsId();
         if (wsId) qc.invalidateQueries({ queryKey: workspaceKeys.members(wsId) });
@@ -967,7 +1166,10 @@ export function useRealtimeSync(
       // authorized list endpoints.
       app_request: () => {
         const wsId = getCurrentWsId();
-        if (wsId) qc.invalidateQueries({ queryKey: connectedAppsKeys.requests(wsId) });
+        if (wsId) {
+          qc.invalidateQueries({ queryKey: connectedAppsKeys.requests(wsId) });
+          refreshInboxDecisions(qc, wsId);
+        }
       },
       app_call: () => {
         const wsId = getCurrentWsId();
@@ -980,26 +1182,30 @@ export function useRealtimeSync(
       project: () => {
         const wsId = getCurrentWsId();
         if (wsId) {
-          qc.invalidateQueries({ queryKey: projectKeys.all(wsId) });
-          // Workflow responses include the projects using them. Creating,
-          // deleting or changing a project also changes that usage list.
-          qc.invalidateQueries({ queryKey: issueWorkflowKeys.all(wsId) });
-          // The issue table can filter on a project's status, so a
-          // project create/update/delete changes which issues a filtered
-          // window holds. The payload carries no previous status to compare
-          // against, and project writes are rare, so refresh the table
-          // queries unconditionally rather than guess.
-          qc.invalidateQueries({ queryKey: issueKeys.tableAll(wsId) });
-          // Deleting a project deletes the saved views scoped to it.
-          qc.invalidateQueries({ queryKey: issueViewKeys.all(wsId) });
+          refreshAfterCatalogChange(qc, wsId, [
+            { queryKey: projectKeys.all(wsId) },
+            // Workflow responses include the projects using them. Creating,
+            // deleting or changing a project also changes that usage list.
+            { queryKey: issueWorkflowKeys.all(wsId) },
+            // The issue table can filter on a project's status, so a
+            // project create/update/delete changes which issues a filtered
+            // window holds. The payload carries no previous status to compare
+            // against, and project writes are rare, so refresh the table
+            // queries unconditionally rather than guess.
+            { queryKey: issueKeys.tableAll(wsId) },
+            // Deleting a project deletes the saved views scoped to it.
+            { queryKey: issueViewKeys.all(wsId) },
+          ]);
         }
       },
       squad: () => {
         const wsId = getCurrentWsId();
         if (wsId) {
-          qc.invalidateQueries({ queryKey: workspaceKeys.squads(wsId) });
-          // squad:deleted triggers assignee transfer — refresh issues too.
-          qc.invalidateQueries({ queryKey: issueKeys.all(wsId) });
+          refreshAfterCatalogChange(qc, wsId, [
+            { queryKey: workspaceKeys.squads(wsId) },
+            // squad:deleted triggers assignee transfer — refresh issues too.
+            { queryKey: issueKeys.all(wsId) },
+          ]);
         }
       },
       label: () => {
@@ -1010,11 +1216,13 @@ export function useRealtimeSync(
         // cache plus the shared label query tree.
         const wsId = getCurrentWsId();
         if (wsId) {
-          qc.invalidateQueries({ queryKey: ["labels", wsId] });
-          qc.invalidateQueries({ queryKey: issueKeys.all(wsId) });
+          refreshAfterCatalogChange(qc, wsId, [
+            { queryKey: ["labels", wsId] },
+            { queryKey: issueKeys.all(wsId) },
+            { queryKey: workspaceKeys.skills(wsId) },
+          ]);
           invalidateProjectProgress(qc, wsId);
-          qc.invalidateQueries({ queryKey: workspaceKeys.agents(wsId) });
-          qc.invalidateQueries({ queryKey: workspaceKeys.skills(wsId) });
+          markForCoalescedRefresh(qc, wsId, [{ queryKey: workspaceKeys.agents(wsId) }]);
         }
       },
       // The issue status catalog (MUL-6243). An admin edits it in the settings
@@ -1072,20 +1280,8 @@ export function useRealtimeSync(
           predicate: (query) => qc.isMutating({ mutationKey: query.queryKey, exact: true }) === 0,
         });
       },
-      daemon: () => {
-        const wsId = getCurrentWsId();
-        if (wsId) {
-          qc.invalidateQueries({ queryKey: runtimeKeys.all(wsId) });
-          // Shared agents may carry a redacted runtime liveness projection;
-          // refetch it when a daemon changes state even if its private runtime
-          // is absent from this member's runtime list.
-          qc.invalidateQueries({ queryKey: workspaceKeys.agents(wsId) });
-          // Runtime online/offline transitions move the derived status
-          // for every agent that hosts on this runtime, which shifts the
-          // working/idle/offline pill on the squad page.
-          invalidateSquadMemberStatusQueries(qc, wsId);
-        }
-      },
+      // Runtime, agent, and squad members-status queries refresh through the
+      // coalesced refresh in onAny.
       autopilot: () => {
         const wsId = getCurrentWsId();
         if (wsId) qc.invalidateQueries({ queryKey: autopilotKeys.all(wsId) });
@@ -1122,44 +1318,27 @@ export function useRealtimeSync(
         const wsId = getCurrentWsId();
         if (wsId) qc.invalidateQueries({ queryKey: telegramKeys.installations(wsId) });
       },
-      pull_request: () => {
-        // PR list is keyed by issue id, not workspace, so we invalidate all
-        // PR queries — the open issue detail page will refetch its own list.
-        qc.invalidateQueries({ queryKey: ["github", "pull-requests"] });
-      },
-      environment: () => {
-        const wsId = getCurrentWsId();
-        if (wsId) qc.invalidateQueries({ queryKey: issueKeys.environmentsAll(wsId) });
-      },
-      // Task history and aggregates follow lifecycle changes. Activity
-      // membership, including the presence snapshot, uses the bounded
-      // refresh below so it cancels a pre-event first load without repeatedly
-      // cancelling its own slow refreshes. task:message stays in specificEvents.
+      // Task aggregates follow lifecycle changes. Activity membership,
+      // including the presence snapshot, uses the bounded refresh below so it
+      // cancels a pre-event first load without repeatedly cancelling its own
+      // slow refreshes. task:message and task:progress stay in specificEvents.
       task: () => {
         const wsId = getCurrentWsId();
         if (!wsId) return;
-        // 30d activity series shares the same lifecycle signal — any task
-        // completion / failure shifts the histogram. (Dispatch alone
-        // doesn't change a completed_at-anchored series, but invalidating
-        // here keeps the WS-handler shape uniform; the resulting refetch
-        // is cheap.) Both the list (trailing 7d slice) and the detail
-        // panel read off this single cache.
-        qc.invalidateQueries({ queryKey: agentActivityKeys.last30d(wsId) });
-        // 30-day run count likewise increments per task lifecycle event.
-        qc.invalidateQueries({ queryKey: agentRunCountsKeys.last30d(wsId) });
-        // Per-agent task list (Activity tab "Recent work"). Prefix match
-        // catches every agent's list — the per-agent detail key sits
-        // under agentTasks/<wsId>/<agentId>.
-        qc.invalidateQueries({ queryKey: agentTasksKeys.all(wsId) });
-        // Squad members-status reads the same task lifecycle to flip
-        // working ↔ idle for each agent member.
-        invalidateSquadMemberStatusQueries(qc, wsId);
-        // Comment trigger previews answer "who would a send wake right
-        // now" — the pending-task dedup guard makes that answer
-        // queue-dependent, so any task lifecycle change must refresh an
-        // open composer's chips (e.g. an agent finishing its run becomes
-        // triggerable again mid-typing).
-        qc.invalidateQueries({ queryKey: issueKeys.commentTriggerPreviewAll() });
+        // 30d activity series and 30d run counts refresh in onAny via
+        // markForCoalescedRefresh, narrowed to mutating task events.
+        // Per-agent run history is refreshed in onAny, scoped to the run's agent.
+        // Squad members-status refreshes through the coalesced refresh in onAny.
+        // The workspace boards and each squad's run graph draw every run on
+        // an issue.
+        invalidateCollaborationQueries(qc, wsId);
+        // The latest run may have failed or recovered without an issue status change.
+        markForCoalescedRefresh(qc, wsId, [
+          { queryKey: deliveryKeys.list(wsId) },
+          { queryKey: workbenchKeys.all(wsId) },
+        ]);
+        // Comment trigger previews are refreshed in onAny, scoped to the task's
+        // issue and coalesced through markForCoalescedRefresh.
         // Issue-trigger previews (assign/status/create/batch) are deliberately
         // NOT invalidated here. Unlike comment triggers, the assign source
         // (create / assignee change) cancels existing tasks before enqueuing, so
@@ -1183,18 +1362,9 @@ export function useRealtimeSync(
       onCoalescedRefreshFocusChange(qc, focused);
     });
 
-    // A project's last_activity_at is the newest activity among its issues,
-    // so every event that advances an issue's activity can move it. Refresh
-    // at most once a second, one second after the first event: agents comment
-    // and edit in bursts, and the list recomputes stats for every project.
-    const projectActivityTimers = new Map<string, ReturnType<typeof setTimeout>>();
-    const scheduleProjectActivityRefresh = (wsId: string) => {
-      if (projectActivityTimers.has(wsId)) return;
-      projectActivityTimers.set(wsId, setTimeout(() => {
-        projectActivityTimers.delete(wsId);
-        qc.invalidateQueries({ queryKey: projectKeys.list(wsId) });
-      }, 1_000));
-    };
+    // Every event that advances an issue's activity can move its project's
+    // last_activity_at; see refreshProjectActivity for who refreshes it.
+    const scheduleProjectActivityRefresh = (wsId: string) => refreshProjectActivity(qc, wsId);
 
     const timers = new Map<string, ReturnType<typeof setTimeout>>();
     const timerCauses = new Map<string, SyncCauses>();
@@ -1213,10 +1383,101 @@ export function useRealtimeSync(
       );
     };
 
+    // An issue's wakeup lists poll slowly (issues/wakeups.ts); these keep an
+    // open issue's lists current. Only mounted queries refetch.
+    const refreshSystemWakeups = (wsId: string, issueId: string | null | undefined) => {
+      if (!issueId) return;
+      debouncedRefresh(`issue-system-wakeups:${issueId}`, () => {
+        qc.invalidateQueries({ queryKey: issueSystemWakeupsOptions(wsId, issueId).queryKey });
+      });
+    };
+    const refreshIssueWakeups = (wsId: string, issueId: string) => {
+      debouncedRefresh(`issue-wakeups:${issueId}`, () => {
+        qc.invalidateQueries({ queryKey: issueWakeupsOptions(wsId, issueId).queryKey });
+      });
+      refreshSystemWakeups(wsId, issueId);
+    };
+
+    // An issue's runs and usage. Events do not carry the ancestor chain, so a
+    // subtree projection (a parent's log including sub-issues) refetches only
+    // when it already lists a changed run. A queued run can be new to any of
+    // them (a promoted deferred run is queued again), so it, like an event
+    // without a task id, still refetches them all (null). A request in flight
+    // may have started before the run was queued and land without its new
+    // status, so a lifecycle change restarts it too; usage only moves a cost.
+    const subtreeChanges = new Map<string, { taskIds: Set<string>; lifecycle: boolean } | null>();
+    const noteRunChange = (issueId: string, taskId: string | null, type: string) => {
+      const changed = subtreeChanges.get(issueId);
+      if (changed === null) return;
+      if (!taskId || type === "task:queued") {
+        subtreeChanges.set(issueId, null);
+        return;
+      }
+      const next = changed ?? { taskIds: new Set<string>(), lifecycle: false };
+      next.taskIds.add(taskId);
+      next.lifecycle ||= type !== "task:usage";
+      subtreeChanges.set(issueId, next);
+    };
+    const refreshIssueRuns = (issueId: string | null) => {
+      debouncedRefresh(`issue-task:${issueId ?? "all"}`, () => {
+        qc.invalidateQueries({ queryKey: issueId ? issueKeys.tasks(issueId) : issueKeys.tasksAll() });
+        if (issueId) {
+          const changed = subtreeChanges.get(issueId);
+          subtreeChanges.delete(issueId);
+          qc.invalidateQueries({
+            queryKey: issueKeys.tasksAll(),
+            predicate: (q) => q.queryKey[3] === "subtree" && (
+              !changed ||
+              listsAnyTask(q.state.data, changed.taskIds) ||
+              (changed.lifecycle && q.state.fetchStatus === "fetching")
+            ),
+          });
+        }
+        qc.invalidateQueries({ queryKey: issueId ? issueKeys.usage(issueId) : issueKeys.usageAll() });
+      });
+    };
+
+    // task:usage repeats for as long as a run lasts. Per issue, the first
+    // report refreshes at once and later ones together when the window ends.
+    // A lifecycle event refreshes anyway and closes the window, so a final
+    // report right after a run ends (e.g. a cancel) still shows at once.
+    const usageWindows = new Map<string, { timer: ReturnType<typeof setTimeout>; due: boolean; causes: SyncCauses }>();
+    const openUsageWindow = (issueId: string | null) => {
+      const key = issueId ?? "all";
+      const close = () => {
+        const pending = usageWindows.get(key);
+        if (!pending?.due) {
+          usageWindows.delete(key);
+          return;
+        }
+        usageWindows.set(key, { timer: setTimeout(close, TASK_USAGE_REFRESH_WINDOW_MS), due: false, causes: [] });
+        runWithSyncCauses(pending.causes, () => refreshIssueRuns(issueId));
+      };
+      usageWindows.set(key, { timer: setTimeout(close, TASK_USAGE_REFRESH_WINDOW_MS), due: false, causes: [] });
+    };
+    const refreshIssueRunsForUsage = (issueId: string | null) => {
+      const pending = usageWindows.get(issueId ?? "all");
+      if (pending) {
+        pending.due = true;
+        pending.causes = holdSyncCauses(pending.causes);
+        return;
+      }
+      openUsageWindow(issueId);
+      refreshIssueRuns(issueId);
+    };
+    const closeUsageWindow = (issueId: string | null) => {
+      const key = issueId ?? "all";
+      const pending = usageWindows.get(key);
+      if (pending) clearTimeout(pending.timer);
+      usageWindows.delete(key);
+    };
+
     // Event types handled by specific handlers below -- skip generic refresh
     const specificEvents = new Set([
       "workspace:updated",
       "issue:updated", "issue:created", "issue:deleted", "issue_attachments:changed", "issue_labels:changed", "issue_unread:changed", "issue_metadata:changed", "issue_properties:changed", "property:created", "property:updated", "inbox:new",
+      "environment:changed",
+      "pull_request:linked", "pull_request:updated", "pull_request:unlinked",
       "comment:created", "comment:updated", "comment:deleted",
       "comment:resolved", "comment:unresolved",
       "activity:created",
@@ -1232,6 +1493,14 @@ export function useRealtimeSync(
       // every message would flood the network. Specific chat handlers below
       // still receive it via ws.on() (a separate subscription channel).
       "task:message",
+      // task:progress only carries a run's summary text. It changes no task
+      // state, so it refreshes neither run history nor any aggregate. No web
+      // or desktop surface subscribes to it.
+      "task:progress",
+      // task:owner_completed is a member-private attribution signal handled
+      // explicitly via ws.on("task:owner_completed"); task:completed already
+      // owns the task-prefix cache invalidation.
+      "task:owner_completed",
       // task:completed / task:failed deliberately NOT here. They reach both
       // onAny (task-prefix invalidation and bounded activity refresh) and the
       // chat-specific ws.on() handlers below through independent subscriptions.
@@ -1240,28 +1509,91 @@ export function useRealtimeSync(
     const unsubAny = ws.onAny((msg) => {
       if (specificEvents.has(msg.type)) return;
       const prefix = msg.type.split(":")[0] ?? "";
-      if (prefix === "task" && msg.type !== "task:progress") {
-        const payload = msg.payload as { issue_id?: unknown; doc_id?: unknown };
+      if (prefix === "task") {
+        const payload = msg.payload as {
+          task_id?: unknown;
+          agent_id?: unknown;
+          issue_id?: unknown;
+          doc_id?: unknown;
+          chat_session_id?: unknown;
+          issue_revision?: unknown;
+        };
+        const taskId = typeof payload?.task_id === "string" && payload.task_id ? payload.task_id : null;
+        const agentId = typeof payload?.agent_id === "string" && payload.agent_id ? payload.agent_id : null;
         const issueId = typeof payload?.issue_id === "string" && payload.issue_id ? payload.issue_id : null;
         const docId = typeof payload?.doc_id === "string" && payload.doc_id ? payload.doc_id : null;
+        const chatSessionId = typeof payload?.chat_session_id === "string" && payload.chat_session_id ? payload.chat_session_id : null;
         const wsId = getCurrentWsId();
+        // Per-agent run history (Activity tab "Recent work") follows the run's
+        // lifecycle. It shows no usage, so task:usage skips it, and a run only
+        // changes its own agent's history. An event without an agent id still
+        // refreshes every agent's.
+        if (wsId && msg.type !== "task:usage") {
+          debouncedRefresh(`agent-tasks:${agentId ?? "all"}`, () => {
+            qc.invalidateQueries({
+              queryKey: agentId ? agentTasksKeys.detail(wsId, agentId) : agentTasksKeys.all(wsId),
+            });
+          });
+        }
         // A doc discussion run only changes that doc's run status.
         if (docId) {
           if (wsId) debouncedRefresh(`doc-task:${docId}`, () => {
             qc.invalidateQueries({ queryKey: docKeys.tasks(wsId, docId) });
           });
-        } else {
+        } else if (issueId || !chatSessionId) {
+          // A chat run belongs to no issue; only an unscoped event refreshes them all.
           const isTerminalTaskEvent =
             msg.type === "task:completed" ||
             msg.type === "task:failed" ||
             msg.type === "task:cancelled";
-          debouncedRefresh(`issue-task:${issueId ?? "all"}`, () => {
-            qc.invalidateQueries({ queryKey: issueId ? issueKeys.tasks(issueId) : issueKeys.tasksAll() });
-            // Events don't carry the ancestor chain needed to scope subtree projections.
-            if (issueId) qc.invalidateQueries({ queryKey: issueKeys.tasksAll(), predicate: (q) => q.queryKey[3] === "subtree" });
-            qc.invalidateQueries({ queryKey: issueId ? issueKeys.usage(issueId) : issueKeys.usageAll() });
-          });
+          if (issueId) noteRunChange(issueId, taskId, msg.type);
+          if (msg.type === "task:usage") {
+            refreshIssueRunsForUsage(issueId);
+          } else {
+            closeUsageWindow(issueId);
+            refreshIssueRuns(issueId);
+            // Comment trigger previews answer "who would a send wake right
+            // now" — pending/active task checks are scoped to a single issue,
+            // so coalesce refreshes per issue (falling back to all previews
+            // when a non-chat task event omits issue_id).
+            if (wsId) {
+              markForCoalescedRefresh(qc, wsId, [
+                {
+                  queryKey: issueId
+                    ? issueKeys.commentTriggerPreview(issueId)
+                    : issueKeys.commentTriggerPreviewAll(),
+                },
+              ]);
+            }
+          }
           if (isTerminalTaskEvent && issueId) {
+            if (msg.type === "task:completed" && wsId && taskId) {
+              const myUserId = authStore.getState().user?.id;
+              if (myUserId) {
+                // Fallback for older servers that do not emit member-private
+                // `task:owner_completed` events: inspect only issues the user
+                // already loaded from authorized caches.
+                const cachedIssue = findCachedIssue(qc, wsId, issueId);
+                const ownsIssue = Boolean(
+                  cachedIssue &&
+                    ((cachedIssue.creator_type !== "agent" &&
+                      cachedIssue.creator_id === myUserId) ||
+                      cachedIssue.requester_id === myUserId),
+                );
+                if (ownsIssue) {
+                  useStarPromptStore.getState().reportTaskCompleted({
+                    wsId,
+                    taskId,
+                    agentId: agentId ?? undefined,
+                    issueId,
+                  });
+                }
+              }
+            }
+            const terminalIssueRevision =
+              typeof payload.issue_revision === "number" && payload.issue_revision > 0
+                ? payload.issue_revision
+                : undefined;
             // Reconcile the issue timeline and detail when a run terminates.
             // Task lifecycle events use workspace fanout, while comment:created
             // and activity:created can be dropped or delayed independently
@@ -1271,34 +1603,124 @@ export function useRealtimeSync(
             debouncedRefresh(`issue-task-terminal:${issueId}`, () => {
               qc.invalidateQueries({ queryKey: issueKeys.timeline(issueId) });
               if (wsId) {
-                qc.invalidateQueries({ queryKey: issueKeys.detail(wsId, issueId) });
+                // The event names the issue revision after the run's last
+                // write. A detail already there saw every comment event, so
+                // only a lagging one (or an older server's event, which has no
+                // revision) is refetched (MUL-11004).
+                const detailKey = issueKeys.detail(wsId, issueId);
+                const cachedRevision = qc.getQueryData<Issue>(detailKey)?.revision;
+                if (
+                  terminalIssueRevision === undefined ||
+                  cachedRevision === undefined ||
+                  cachedRevision < terminalIssueRevision
+                ) {
+                  qc.invalidateQueries({ queryKey: detailKey });
+                }
               }
             });
+            // Workspace-wide wakeup summaries coalesce across issues and defer
+            // while hidden instead of refetching once per finishing issue.
+            if (wsId) {
+              markForCoalescedRefresh(qc, wsId, [{ queryKey: ["issue-wakeup-summaries", wsId] }]);
+              // A rule shows how the run it started ended (last_task_status).
+              refreshIssueWakeups(wsId, issueId);
+            }
           }
         }
       }
       // task:usage reports a live run's token totals again on a timer for as
       // long as the run lasts. It changes usage numbers, not which tasks exist
-      // or their state, so it skips working-agent membership and the lifecycle
-      // aggregates and only refreshes per-agent run history beside the issue
-      // runs and usage above.
+      // or their state, so it skips working-agent membership, run history and
+      // the lifecycle aggregates; only the issue runs and usage above and the
+      // reporting run's transcript usage refresh.
       if (msg.type === "task:usage") {
         const wsId = getCurrentWsId();
-        if (wsId) debouncedRefresh("task-usage", () => {
-          qc.invalidateQueries({ queryKey: agentTasksKeys.all(wsId) });
-        });
+        // The transcript dialog fetches usage per run; the key is per task, so
+        // only a dialog open on this run refetches.
+        const taskId = (msg.payload as { task_id?: unknown } | undefined)?.task_id;
+        if (wsId && typeof taskId === "string" && taskId) {
+          qc.invalidateQueries({ queryKey: taskUsageKeys.detail(wsId, taskId) });
+        }
         return;
       }
-      if (prefix === "agent" || (prefix === "task" && msg.type !== "task:progress")) {
+      if (prefix === "agent" || prefix === "daemon" || prefix === "task") {
+        const wsId = getCurrentWsId();
+        if (wsId) {
+          // Squad members-status derives each agent's working/idle/offline
+          // pill from agent, runtime, and task lifecycle transitions. Share a
+          // single workspace coalesced batch across all three prefixes without
+          // refetching the static squad list summary.
+          markForCoalescedRefresh(qc, wsId, [squadMemberStatusQueryFilter(wsId)]);
+        }
+      }
+      if (prefix === "task") {
+        const wsId = getCurrentWsId();
+        if (wsId) {
+          // GetWorkspaceAgentActivity30d filters on `completed_at IS NOT NULL`,
+          // so only terminal transitions shift it. GetWorkspaceAgentRunCounts
+          // counts tasks created in the trailing 30d, so it shifts on
+          // task:queued, or task:dispatch for paths that never send queued
+          // (plus terminal fallback if both were missed).
+          const aggregateFilters: QueryFilters[] = [];
+          if (!NON_ACTIVITY_TASK_EVENTS.has(msg.type)) {
+            aggregateFilters.push({ queryKey: agentActivityKeys.last30d(wsId) });
+          }
+          if (!NON_RUN_COUNT_TASK_EVENTS.has(msg.type)) {
+            aggregateFilters.push({ queryKey: agentRunCountsKeys.last30d(wsId) });
+          }
+          if (aggregateFilters.length > 0) {
+            markForCoalescedRefresh(qc, wsId, aggregateFilters);
+          }
+        }
+      }
+      if (prefix === "agent" || prefix === "task") {
         const wsId = getCurrentWsId();
         if (wsId) scheduleWorkingAgentRefresh(wsId);
       }
-      if (msg.type === "skill:deleted") {
+      // The agent list (with the agent details under it) and the runtime
+      // lists also stay mounted in every tab, and every runtime that goes
+      // offline or comes back sends daemon:register to the whole workspace,
+      // so they take the same coalesced refresh. agent:* includes the
+      // agent:status sent whenever a run starts or ends.
+      if (
+        prefix === "agent" ||
+        prefix === "daemon" ||
+        msg.type === "skill:updated" ||
+        msg.type === "skill:deleted"
+      ) {
         const wsId = getCurrentWsId();
         if (wsId) {
-          // Agent lists and details embed skill summaries used by duplication.
-          debouncedRefresh("skill:deleted", () => {
-            qc.invalidateQueries({ queryKey: workspaceKeys.agents(wsId) });
+          // daemon:*: shared agents may carry a redacted runtime liveness
+          // projection, so the agent list refreshes even when the private
+          // runtime is absent from this member's runtime list.
+          // skill:updated / skill:deleted: agent lists and details embed
+          // skill summaries (description, restricted flag) used by the skills
+          // tab and duplication; an edit or a visibility change rewrites them.
+          const filters: QueryFilters[] = [{ queryKey: workspaceKeys.agents(wsId) }];
+          if (prefix === "daemon") filters.push({ queryKey: runtimeKeys.all(wsId) });
+          // Comment trigger previews also depend on whether the mentioned
+          // agent is archived or has a runtime. Archiving or a runtime
+          // teardown cancels its tasks, but those events are scoped to chat
+          // sessions or other issues, so the per-issue task-event refresh
+          // cannot catch it. Ordinary agent:status (every run start/end) is
+          // excluded; only an explicit runtime_bound=false counts as unbound.
+          const agentPayload = (msg.payload as { agent?: { runtime_bound?: unknown } } | undefined)?.agent;
+          if (
+            msg.type === "agent:archived" ||
+            msg.type === "agent:restored" ||
+            (msg.type === "agent:status" && agentPayload?.runtime_bound === false)
+          ) {
+            filters.push({ queryKey: issueKeys.commentTriggerPreviewAll() });
+          }
+          markForCoalescedRefresh(qc, wsId, filters);
+        }
+      }
+      if (prefix === "inbox") {
+        const wsId = getCurrentWsId();
+        if (wsId && inboxEventChangesSnoozed(qc, wsId, msg.type, msg.payload)) {
+          debouncedRefresh("inbox-snoozed", () => {
+            const currentWsId = getCurrentWsId();
+            if (currentWsId) void onInboxSnoozedInvalidate(qc, currentWsId);
           });
         }
       }
@@ -1311,18 +1733,45 @@ export function useRealtimeSync(
     // Filtering by actor_id would block other tabs of the same user.
     // Instead, both mutations and WS handlers use dedup checks to be idempotent.
 
+    // Resource changes made by another client (CLI, another tab, another
+    // member) only reach an open project through these events; the local
+    // mutations refresh their own client via onSettled.
+    const refreshProjectResources = (payload: unknown) => {
+      const wsId = getCurrentWsId();
+      const projectId = (payload as { project_id?: unknown } | null)?.project_id;
+      if (wsId && typeof projectId === "string" && projectId) {
+        markForCoalescedRefresh(qc, wsId, [{ queryKey: projectResourceKeys.list(wsId, projectId) }]);
+      }
+    };
+    const unsubProjectResourceEvents = (
+      ["project_resource:created", "project_resource:updated", "project_resource:deleted"] as const
+    ).map((type) => ws.on(type, refreshProjectResources));
+
     const unsubGitHubInstallationCreated = ws.on("github_installation:created", (payload) => {
       useGitHubConnectionStore.getState().complete(payload);
+    });
+
+    const unsubRuntimeRateLimitsUpdated = ws.on("runtime:rate_limits_updated", (payload) => {
+      const wsId = getCurrentWsId();
+      if (!wsId) return;
+      const runtimeId = (payload as { runtime_id?: unknown } | null)?.runtime_id;
+      const filters: QueryFilters[] = [{ queryKey: runtimeKeys.rateLimitsAll(wsId) }];
+      if (typeof runtimeId === "string" && runtimeId) {
+        const cachedRuntimes = qc.getQueryData<AgentRuntime[]>(runtimeKeys.list(wsId));
+        if (cachedRuntimes && !cachedRuntimes.some((rt) => rt.id === runtimeId)) {
+          return;
+        }
+        filters.push({ queryKey: runtimeKeys.rateLimits(runtimeId) });
+      }
+      markForCoalescedRefresh(qc, wsId, filters);
     });
 
     const unsubIssueUpdated = ws.on("issue:updated", (p) => {
       const payload = p as IssueUpdatedPayload;
       const { issue } = payload;
-      if (payload.status_changed || payload.parent_changed || payload.stage_changed || payload.blockers_changed) {
-        const wsId = getCurrentWsId();
-        if (wsId) refreshIssueQueries(qc, wsId);
-      }
       if (!issue?.id) return;
+      // Feedback that follows this issue is refreshed by the feedback:changed
+      // event the server sends when the change touched a linked issue.
       const subtreeFilter = {
         queryKey: issueKeys.tasksAll(),
         predicate: (q: { queryKey: readonly unknown[] }) => q.queryKey[3] === "subtree",
@@ -1341,10 +1790,41 @@ export function useRealtimeSync(
       }
       const wsId = getCurrentWsId();
       if (wsId) {
+        // The sub-issue rule counts the parent's open sub-issues and names its
+        // assignee; neither change writes wakeup activity.
+        if (payload.status_changed || payload.stage_changed || payload.parent_changed) {
+          refreshSystemWakeups(wsId, issue.parent_issue_id);
+          if (payload.parent_changed) refreshSystemWakeups(wsId, payload.prev_parent_issue_id);
+        }
+        if (payload.status_changed || payload.assignee_changed) refreshSystemWakeups(wsId, issue.id);
+        // Closing an issue disables its rules without wakeup activity, so the
+        // summary refreshes when an issue it lists changes status.
+        const summariesKey = ["issue-wakeup-summaries", wsId];
+        if (
+          payload.status_changed &&
+          qc.getQueryData<IssueWakeupSummaryRow[]>(summariesKey)?.some((row) => row.issue_id === issue.id)
+        ) {
+          markForCoalescedRefresh(qc, wsId, [{ queryKey: summariesKey }]);
+        }
+        refreshRelationsAfterIssueUpdated(qc, wsId, payload);
         onIssueUpdated(qc, wsId, issue, {
           assigneeChanged: payload.assignee_changed,
           statusChanged: payload.status_changed,
           projectChanged: payload.project_changed,
+          parentChanged: payload.parent_changed,
+          prevParentIssueId: payload.prev_parent_issue_id,
+          titleChanged: payload.title_changed,
+          priorityChanged: payload.priority_changed,
+          startDateChanged: payload.start_date_changed,
+          dueDateChanged: payload.due_date_changed,
+          stageChanged: payload.stage_changed,
+          blockersChanged: payload.blockers_changed,
+          // Known only when the server sent both ends of the mark.
+          duplicateMarkChanged:
+            payload.duplicate_of_issue_id === undefined ||
+            payload.prev_duplicate_of_issue_id === undefined
+              ? undefined
+              : payload.duplicate_of_issue_id !== payload.prev_duplicate_of_issue_id,
         });
         onIssueDuplicateMarkChanged(
           qc,
@@ -1364,9 +1844,9 @@ export function useRealtimeSync(
       if (!issue) return;
       const wsId = getCurrentWsId();
       if (wsId) {
+        refreshRelationsAfterIssueCreated(qc, wsId, issue);
         onIssueCreated(qc, wsId, issue);
-        // A new issue created waiting on others shows up under their `blocking`.
-        if ((issue.parent_issue_id && issue.stage != null) || issue.blocked_by?.some((b) => b.via === "manual")) refreshIssueQueries(qc, wsId);
+        refreshSystemWakeups(wsId, issue.parent_issue_id);
       }
     });
 
@@ -1376,8 +1856,8 @@ export function useRealtimeSync(
       qc.invalidateQueries({ queryKey: issueKeys.tasksAll(), predicate: (q) => q.queryKey[3] === "subtree" });
       const wsId = getCurrentWsId();
       if (wsId) {
+        refreshRelationsAfterIssueDeleted(qc, wsId, issue_id);
         onIssueDeleted(qc, wsId, issue_id);
-        refreshIssueQueries(qc, wsId);
         void onInboxIssueDeleted(qc, wsId, issue_id);
       }
     });
@@ -1395,7 +1875,12 @@ export function useRealtimeSync(
     // Personal; may belong to a workspace other than the open one.
     const unsubIssueUnreadChanged = ws.on("issue_unread:changed", (p) => {
       const { workspace_id } = p as IssueUnreadChangedPayload;
-      if (workspace_id) void refreshIssueUnread(qc, workspace_id);
+      if (workspace_id) {
+        void refreshIssueUnread(qc, workspace_id);
+        markForCoalescedRefresh(qc, workspace_id, [
+          { queryKey: ["issue-wakeup-summaries", workspace_id] },
+        ]);
+      }
     });
 
     const unsubIssueAttachmentsChanged = ws.on("issue_attachments:changed", (p) => {
@@ -1405,6 +1890,68 @@ export function useRealtimeSync(
       const wsId = getCurrentWsId();
       if (wsId) onIssueAuxiliaryRevision(qc, wsId, issue_id, issue_revision);
     });
+
+    // The event names its issue, so only that issue's environments refetch,
+    // not every issue page open in the workspace.
+    const unsubEnvironmentChanged = ws.on("environment:changed", (p) => {
+      const issueId = (p as { issue_id?: unknown } | null)?.issue_id;
+      const wsId = getCurrentWsId();
+      if (!wsId || typeof issueId !== "string" || !issueId) return;
+      debouncedRefresh(`environment:${issueId}`, () => {
+        qc.invalidateQueries({ queryKey: issueKeys.environments(wsId, issueId) });
+      });
+    });
+
+    // A PR event names the issues whose PR list it changed: `linked_issue_ids`
+    // and/or `issue_id`. Those lists refetch, and so does every cached list
+    // that shows the PR: `linked_issue_ids` leaves out manual links, and an
+    // issue the PR was just unlinked from is named nowhere. An event naming no
+    // issue (older server) refetches every list. Events within one debounce
+    // window refetch each list once.
+    let pendingPullRequests = { all: false, issueIds: new Set<string>(), prIds: new Set<string>() };
+    const refreshPullRequests = () => {
+      const { all, issueIds, prIds } = pendingPullRequests;
+      pendingPullRequests = { all: false, issueIds: new Set(), prIds: new Set() };
+      if (all) {
+        qc.invalidateQueries({ queryKey: ["github", "pull-requests"] });
+        return;
+      }
+      qc.invalidateQueries({
+        queryKey: ["github", "pull-requests"],
+        predicate: (query) => {
+          const issueId = query.queryKey[2];
+          // The workspace summaries share this prefix with a longer key.
+          if (query.queryKey.length !== 3 || typeof issueId !== "string") return false;
+          if (issueIds.has(issueId)) return true;
+          const prs = (query.state.data as Partial<IssuePullRequestsResponse> | undefined)?.pull_requests;
+          return Array.isArray(prs) && prs.some((pr) => prIds.has(pr.id));
+        },
+      });
+      const wsId = getCurrentWsId();
+      if (wsId) qc.invalidateQueries({ queryKey: githubKeys.pullRequestSummaries(wsId) });
+    };
+    const onPullRequestEvent = (p: unknown) => {
+      const payload = p as {
+        issue_id?: unknown;
+        linked_issue_ids?: unknown;
+        pull_request?: { id?: unknown } | null;
+      } | null;
+      const linked = Array.isArray(payload?.linked_issue_ids) ? payload.linked_issue_ids : null;
+      const issueId = payload?.issue_id;
+      if (!linked && (typeof issueId !== "string" || !issueId)) {
+        pendingPullRequests.all = true;
+      } else {
+        for (const id of [...(linked ?? []), issueId]) {
+          if (typeof id === "string" && id) pendingPullRequests.issueIds.add(id);
+        }
+        const prId = payload?.pull_request?.id;
+        if (typeof prId === "string" && prId) pendingPullRequests.prIds.add(prId);
+      }
+      debouncedRefresh("pull_request", refreshPullRequests);
+    };
+    const unsubPullRequestEvents = (
+      ["pull_request:linked", "pull_request:updated", "pull_request:unlinked"] as const
+    ).map((type) => ws.on(type, onPullRequestEvent));
 
     const unsubIssueMetadataChanged = ws.on("issue_metadata:changed", (p) => {
       const { issue_id, metadata, issue_revision } = p as IssueMetadataChangedPayload;
@@ -1485,12 +2032,23 @@ export function useRealtimeSync(
     };
 
     // Only the tree lists docs and folders; an open doc's body and comments
-    // are not touched by these.
+    // are not touched by these. A recursive folder delete emits one event per
+    // removed doc and folder, so tree refetches are coalesced instead of each
+    // event cancelling the in-flight fetch and starting another.
+    const refreshDocTree = (wsId: string) => {
+      debouncedRefresh(`doc-tree:${wsId}`, () => {
+        void qc.invalidateQueries({ queryKey: docKeys.tree(wsId) });
+      });
+    };
     const docUnsubs = ([
-      "doc:created", "doc_folder:created", "doc_folder:updated", "doc_folder:deleted",
+      "doc:created", "doc_folder:created", "doc_folder:deleted",
     ] as const).map((event) => ws.on(event, () => {
       const wsId = getCurrentWsId();
-      if (wsId) void qc.invalidateQueries({ queryKey: docKeys.tree(wsId) });
+      if (wsId) refreshDocTree(wsId);
+    }));
+    docUnsubs.push(ws.on("doc_folder:updated", (p) => {
+      const wsId = getCurrentWsId();
+      if (wsId) applyDocFolderUpdated(qc, wsId, p);
     }));
     docUnsubs.push(ws.on("doc:updated", (p) => {
       const wsId = getCurrentWsId();
@@ -1499,7 +2057,7 @@ export function useRealtimeSync(
     docUnsubs.push(ws.on("doc:deleted", (p) => {
       const wsId = getCurrentWsId();
       if (!wsId) return;
-      void qc.invalidateQueries({ queryKey: docKeys.tree(wsId) });
+      refreshDocTree(wsId);
       const docId = (p as { doc_id?: string } | undefined)?.doc_id;
       if (docId) void qc.invalidateQueries({ queryKey: docKeys.detail(wsId, docId) });
     }));
@@ -1510,7 +2068,8 @@ export function useRealtimeSync(
       if (wsId && docId) void qc.invalidateQueries({ queryKey: docKeys.comments(wsId, docId) });
     }));
     const unsubCommentCreated = ws.on("comment:created", (p) => {
-      const { comment, issue_revision: issueRevision } = p as CommentCreatedPayload;
+      const payload = p as CommentCreatedPayload;
+      const { comment, issue_revision: issueRevision } = payload;
       if (!comment?.issue_id) return;
       invalidateTimeline(comment.issue_id);
       invalidateCommentFiles(comment.issue_id);
@@ -1524,11 +2083,11 @@ export function useRealtimeSync(
         invalidateUpdatedAtSortedIssueLists(qc, wsId);
         invalidateLastActivitySortedIssueLists(qc, wsId);
         scheduleProjectActivityRefresh(wsId);
-        // A comment carries only the aggregate owner revision, not a full
-        // Issue snapshot. Mark stale projections for an authoritative fetch
-        // without making a later full snapshot look older than the cache.
+        // A comment carries the owner revision and the two timestamps it
+        // moved, not a full Issue snapshot: snapshots one revision behind are
+        // advanced in place, the rest are marked for an authoritative fetch.
         if (issueRevision) {
-          onIssueAuxiliaryRevision(qc, wsId, comment.issue_id, issueRevision);
+          onIssueCommentRevision(qc, wsId, comment.issue_id, issueRevision, payload);
         } else {
           invalidateIssueOwnerProjections(qc, wsId, comment.issue_id);
         }
@@ -1536,16 +2095,18 @@ export function useRealtimeSync(
     });
 
     const unsubCommentUpdated = ws.on("comment:updated", (p) => {
-      const { comment, issue_revision } = p as CommentUpdatedPayload;
+      const payload = p as CommentUpdatedPayload;
+      const { comment, issue_revision } = payload;
       if (!comment?.issue_id) return;
       invalidateTimeline(comment.issue_id);
       invalidateCommentFiles(comment.issue_id);
       const wsId = getCurrentWsId();
       if (wsId) {
+        refreshInboxDecisionsForComment(qc, wsId, comment);
         invalidateLastActivitySortedIssueLists(qc, wsId);
         scheduleProjectActivityRefresh(wsId);
         if (issue_revision) {
-          onIssueAuxiliaryRevision(qc, wsId, comment.issue_id, issue_revision);
+          onIssueCommentRevision(qc, wsId, comment.issue_id, issue_revision, payload);
         } else {
           invalidateIssueOwnerProjections(qc, wsId, comment.issue_id);
         }
@@ -1553,16 +2114,18 @@ export function useRealtimeSync(
     });
 
     const unsubCommentDeleted = ws.on("comment:deleted", (p) => {
-      const { issue_id, issue_revision } = p as CommentDeletedPayload;
+      const payload = p as CommentDeletedPayload;
+      const { issue_id, issue_revision } = payload;
       if (!issue_id) return;
       invalidateTimeline(issue_id);
       invalidateCommentFiles(issue_id);
       const wsId = getCurrentWsId();
       if (wsId) {
+        refreshInboxDecisionsForDeletedComment(qc, wsId, payload.comment_id);
         invalidateLastActivitySortedIssueLists(qc, wsId);
         scheduleProjectActivityRefresh(wsId);
         if (issue_revision) {
-          onIssueAuxiliaryRevision(qc, wsId, issue_id, issue_revision);
+          onIssueCommentRevision(qc, wsId, issue_id, issue_revision, payload);
         } else {
           invalidateIssueOwnerProjections(qc, wsId, issue_id);
         }
@@ -1580,8 +2143,15 @@ export function useRealtimeSync(
     });
 
     const unsubActivityCreated = ws.on("activity:created", (p) => {
-      const { issue_id } = p as ActivityCreatedPayload;
+      const { issue_id, entry } = p as ActivityCreatedPayload & { entry?: { action?: string } };
       if (issue_id) invalidateTimeline(issue_id);
+      if (entry?.action?.startsWith("wakeup_")) {
+        const wsId = getCurrentWsId();
+        if (wsId) {
+          markForCoalescedRefresh(qc, wsId, [{ queryKey: ["issue-wakeup-summaries", wsId] }]);
+          if (issue_id) refreshIssueWakeups(wsId, issue_id);
+        }
+      }
     });
 
     const unsubReactionAdded = ws.on("reaction:added", (p) => {
@@ -1771,10 +2341,11 @@ export function useRealtimeSync(
     // task:completed / task:failed invalidate messages + pending-task so the
     // DB remains authoritative.
 
-    // Two guards stand between the workspace-wide message firehose and the
-    // renderer (MUL-6396). `task:message` is broadcast to EVERY client for
-    // EVERY run in the workspace, but only the handful of runs a user actually
-    // opens is ever rendered:
+    // Two guards stand between the message stream and the renderer
+    // (MUL-6396). The server sends this client an issue run's `task:message`
+    // only while a view subscribes to that run (MUL-11279), but older servers
+    // still broadcast every run in the workspace, and only the handful of runs
+    // a user actually opens is ever rendered:
     //
     // 1. Frames are kept only for a task this client already holds a timeline
     //    entry for — opened at some point, and not yet garbage-collected. The
@@ -1932,6 +2503,18 @@ export function useRealtimeSync(
       // the aggregate on every turn (MUL-4159).
       // Assistant message just landed → has_unread may have flipped to true.
       invalidateSessionLists();
+      // `chat:done` is creator-private (routed exclusively to ChatSessionOwnerID),
+      // unlike workspace-wide `task:completed`. Count only real completed replies.
+      const chatWsId = payload.notification?.workspace_id ?? getCurrentWsId();
+      const isMeaningfulReply =
+        payload.message_kind !== "no_response" && payload.message_kind !== "onboarding_kickoff";
+      if (chatWsId && payload.task_id && isMeaningfulReply) {
+        useStarPromptStore.getState().reportTaskCompleted({
+          wsId: chatWsId,
+          taskId: payload.task_id,
+          chatSessionId: payload.chat_session_id,
+        });
+      }
     });
 
     // Late quick-actions supplement from the daemon's background suggestion
@@ -2090,6 +2673,21 @@ export function useRealtimeSync(
       invalidateSessionLists();
     });
 
+    const unsubTaskOwnerCompleted = ws.on("task:owner_completed", (p) => {
+      const payload = p as { task_id?: unknown; agent_id?: unknown; issue_id?: unknown };
+      const wsId = getCurrentWsId();
+      const taskId = typeof payload?.task_id === "string" && payload.task_id ? payload.task_id : null;
+      const issueId = typeof payload?.issue_id === "string" && payload.issue_id ? payload.issue_id : null;
+      const agentId = typeof payload?.agent_id === "string" && payload.agent_id ? payload.agent_id : null;
+      if (!wsId || !taskId || !issueId) return;
+      useStarPromptStore.getState().reportTaskCompleted({
+        wsId,
+        taskId,
+        agentId: agentId ?? undefined,
+        issueId,
+      });
+    });
+
     const unsubTaskCompleted = ws.on("task:completed", (p) => {
       const payload = p as TaskCompletedPayload;
       if (!payload.chat_session_id) return; // issue tasks handled elsewhere
@@ -2150,7 +2748,11 @@ export function useRealtimeSync(
       const payload = p as ChatSessionCreatedPayload;
       chatWsLogger.info("chat:session_created (global)", payload);
       if (payload.workspace_id !== getCurrentWsId()) return;
-      invalidateSessionLists();
+      // A bare invalidate joins a sessions-list request that is already in
+      // flight. If that request started before this session was committed,
+      // its stale response wins and staleTime: Infinity keeps the new row
+      // hidden. Cancel first so the refetch starts after the commit.
+      void refetchChatSessionsAfterCommit(qc, chatKeys.sessions(payload.workspace_id));
     });
 
     // chat:session_updated fires after the creator renames, pins, or archives
@@ -2193,11 +2795,15 @@ export function useRealtimeSync(
       releaseSyncTarget();
       unsubAny();
       unsubChatWakeupChanged();
+      for (const unsub of unsubProjectResourceEvents) unsub();
       unsubGitHubInstallationCreated();
+      unsubRuntimeRateLimitsUpdated();
       unsubIssueUpdated();
       unsubIssueCreated();
       unsubIssueDeleted();
       unsubIssueAttachmentsChanged();
+      unsubEnvironmentChanged();
+      for (const unsub of unsubPullRequestEvents) unsub();
       unsubIssueLabelsChanged();
       unsubIssueUnreadChanged();
       unsubIssueMetadataChanged();
@@ -2237,6 +2843,7 @@ export function useRealtimeSync(
       unsubTaskRunning();
       unsubTaskWaitingLocalDir();
       unsubTaskCancelled();
+      unsubTaskOwnerCompleted();
       unsubTaskCompleted();
       unsubTaskFailed();
       unsubChatSessionRead();
@@ -2247,10 +2854,10 @@ export function useRealtimeSync(
       if (aggregateRefreshTimer) clearTimeout(aggregateRefreshTimer);
       timers.forEach(clearTimeout);
       timers.clear();
+      usageWindows.forEach((pending) => clearTimeout(pending.timer));
+      usageWindows.clear();
       unsubCoalescedRefreshFocus();
       discardCoalescedRefreshes(qc);
-      projectActivityTimers.forEach(clearTimeout);
-      projectActivityTimers.clear();
     };
   }, [client, qc, authStore, onToast]);
 

@@ -15,6 +15,7 @@ import {
 } from "./lib/landing-locale-path";
 import { runtimeRewriteDestination } from "./config/runtime-urls";
 import { isOfficialMarketingHost } from "./lib/public-host";
+import { redirectHiddenLanding } from "./lib/hidden-landing";
 
 // Old workspace-scoped route segments that existed before the URL refactor
 // (pre-#1131). Any URL with these as the FIRST segment is a legacy URL that
@@ -171,6 +172,9 @@ function routeRequest(req: NextRequest): NextResponse {
     return NextResponse.redirect(url);
   }
 
+  const hiddenLanding = redirectHiddenLanding(req, hasSession, lastSlug);
+  if (hiddenLanding) return hiddenLanding;
+
   // --- Root path: redirect logged-in users to their last workspace ---
   // The official cloud host also serves the public marketing site. Visiting
   // https://multica.ai/ must remain a public-site navigation even when a local
@@ -209,6 +213,15 @@ export const config = {
     "/docs/:path*",
     "/ws",
     "/collab",
+    "/mcp",
+    "/w/:slug/mcp",
+    "/.well-known/oauth-protected-resource",
+    "/.well-known/oauth-protected-resource/:path*",
+    "/.well-known/oauth-authorization-server",
+    "/.well-known/openid-configuration",
+    "/oauth/register",
+    "/oauth/token",
+    "/oauth/revoke",
     "/llms.txt",
     "/robots.txt",
     "/((?!api|v1|_next/static|_next/image|favicon.ico|.*\\.).*)",

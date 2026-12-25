@@ -129,6 +129,10 @@ func TestAccountDeletionEndToEnd(t *testing.T) {
 	dbfx.Insert(t, "pinned_item", testutil.Cols{
 		"workspace_id": shared, "user_id": userID, "item_type": "issue", "item_id": sharedIssue, "position": 1,
 	})
+	dbfx.Insert(t, "daemon_credential", testutil.Cols{
+		"user_id": userID, "daemon_id": uuid.NewString(), "token_hash": auth.HashToken(uuid.NewString()),
+	})
+	dbfx.InsertNoID(t, "user_poisson_account", testutil.Cols{"user_id": userID, "sealed_account": []byte("fixture")}, "user_id=$1", userID)
 	pat := "mul_" + uuid.NewString()
 	dbfx.Insert(t, "personal_access_token", testutil.Cols{
 		"user_id": userID, "name": "deletion test", "token_hash": auth.HashToken(pat), "token_prefix": pat[:12],
@@ -220,6 +224,12 @@ func TestAccountDeletionEndToEnd(t *testing.T) {
 	})).Want(http.StatusOK)
 
 	// The commit: tombstone, credentials gone, audit row.
+	if n := dbfx.Count(t, `SELECT count(*) FROM daemon_credential WHERE user_id = $1`, userID); n != 0 {
+		t.Fatalf("daemon credentials left = %d", n)
+	}
+	if n := dbfx.Count(t, `SELECT count(*) FROM user_poisson_account WHERE user_id = $1`, userID); n != 0 {
+		t.Fatalf("linked accounts left = %d", n)
+	}
 	user, err := testHandler.Queries.GetUser(ctx, parseUUID(userID))
 	if err != nil {
 		t.Fatal(err)
@@ -357,6 +367,10 @@ func TestAccountDeletionWrongCodeCountsTowardLockout(t *testing.T) {
 
 func TestAccountDeletionRequiresASession(t *testing.T) {
 	userID, email := newDeletionTestUser(t, "")
+	dbfx.Insert(t, "daemon_credential", testutil.Cols{
+		"user_id": userID, "daemon_id": uuid.NewString(), "token_hash": auth.HashToken(uuid.NewString()),
+	})
+	dbfx.InsertNoID(t, "user_poisson_account", testutil.Cols{"user_id": userID, "sealed_account": []byte("fixture")}, "user_id=$1", userID)
 	pat := "mul_" + uuid.NewString()
 	dbfx.Insert(t, "personal_access_token", testutil.Cols{
 		"user_id": userID, "name": "deletion pat", "token_hash": auth.HashToken(pat), "token_prefix": pat[:12],

@@ -18,8 +18,9 @@ type issueRunOutcome struct {
 
 // issueRunOutcomeNote says why an issue write started no new run, or returns
 // "" when there is nothing to say: a run started or the server sent no
-// outcome. An agent that assigned or promoted an issue reads this instead of
-// assuming its run started.
+// outcome. A run that waits for an offline computer is reported too. An agent
+// that assigned or promoted an issue reads this instead of assuming its run
+// started.
 //
 // Under --no-start it reports only a run the flag actually held back. A caller
 // that moves an issue into a handoff step with --no-start may not know that
@@ -38,6 +39,9 @@ func issueRunOutcomeNote(o *issueRunOutcome, noStart bool) string {
 	}
 	switch o.Status {
 	case "", "queued":
+		if o.ReasonCode == "runtime_offline" {
+			return "the run is queued and waits for the computer it is bound to; if that computer stays offline past the reconnect grace (3 hours by default) the run fails and must be rerun"
+		}
 		return ""
 	case "coalesced":
 		return "no new run started: a pending run on this issue already covers it"
@@ -45,7 +49,7 @@ func issueRunOutcomeNote(o *issueRunOutcome, noStart bool) string {
 		if o.ReasonCode == "already_active" {
 			return "no new run started: the assignee's active run on this issue covers it"
 		}
-		return "no run started: the issue is in backlog and runs once it moves to an active status"
+		return "no run started: the issue is in a parked status and runs once it moves to an active status"
 	}
 	return "no run started: " + blockedRunReason(o.ReasonCode)
 }
@@ -62,6 +66,9 @@ func blockedRunReason(code string) string {
 		"invocation_not_allowed":  "you may not invoke the assignee",
 		"attribution_blocked":     "no responsible person could be resolved for the run",
 		"project_access_blocked":  "the run's people cannot access the issue's project",
+
+		"shared_agent_setup_required": "the person the run is for has no single personal copy of the squad's shared agent on their own computer; they must choose a computer for it first",
+		"shared_agent_unavailable":    "the shared agent is not, or no longer, available to the person the run is for",
 	}[code]
 	if text == "" {
 		return code

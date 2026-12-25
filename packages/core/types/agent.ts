@@ -102,6 +102,39 @@ export interface RuntimeDevice {
   last_seen_at: string | null;
   created_at: string;
   updated_at: string;
+  /**
+   * The hosting machine's kind and labels, resolved by the server. Only
+   * runtime list rows are decorated, so only they carry a meaningful value:
+   * the response schema fills a personal computer with no labels whenever
+   * the field is missing (single-runtime responses, older backends), and
+   * hand-built objects may omit it (see runtimeMachineInfo).
+   */
+  machine?: RuntimeMachineInfo;
+}
+
+/**
+ * `personal` is a member's own computer; `self_hosted` is a workspace-managed
+ * machine. Only an owner/admin override or service-account ownership makes a
+ * machine self-hosted — a daemon cannot declare it.
+ */
+export type MachineKind = "personal" | "self_hosted";
+/** Why a machine has its kind: an admin override, service-account ownership, or neither. */
+export type MachineKindSource = "override" | "service_account" | "default";
+
+export interface RuntimeMachineInfo {
+  kind: MachineKind;
+  kind_source: MachineKindSource;
+  labels: string[];
+  /** Member whose own credential runs a self-hosted machine. */
+  connected_by?: string;
+}
+
+export interface WorkspaceMachine extends RuntimeMachineInfo {
+  daemon_id: string;
+  /** Marked self-hosted, but the workspace has no service account yet. */
+  service_account_required?: boolean;
+  /** Shared squad-definition agents that stop running on this machine. */
+  shared_definition_agents?: number;
 }
 
 export type AgentRuntime = RuntimeDevice;
@@ -326,7 +359,11 @@ export interface AgentTask {
   issue_title?: string;
   wakeup_id?: string;
   id: string;
+  /** The workspace the run belongs to; absent from servers that predate it. */
+  workspace_id?: string;
   agent_id: string;
+  /** Display only. A shared copy can be absent from the viewer's agent directory. */
+  agent_name?: string;
   runtime_id: string;
   // Empty string ("") when the task has no linked issue — either chat- or
   // autopilot-spawned. Check chat_session_id / autopilot_run_id to tell
@@ -491,61 +528,12 @@ export interface AgentTask {
    * reporting was not free, we just don't know what it cost.
    */
   usage?: TaskUsage[];
-  /**
-   * This run's measured activity breakdown (prepare / waiting / reasoning /
-   * tool / finalize) — the phases that partition its wall time, so the board can
-   * say WHERE a run's minutes went instead of restating the run total.
-   *
-   * `undefined` means the run never reported phases: it predates phase
-   * collection, or its daemon is older. That is NOT an empty breakdown — render
-   * it as "not reported", never as zeros.
-   */
+  /** Per-phase timing entries reported by the harness runtime (activity phases, marks, totals). */
   phase_timings?: TaskPhaseTiming[];
-  /**
-   * One-shot lifecycle boundaries the daemon records (claimed,
-   * prepare_started, ..., finished). `phase_elapsed_ms` on a mark is the time
-   * since the previous mark, not the duration of the named phase.
-   */
+  /** Runner-emitted phase marks with elapsed times. */
   phase_marks?: TaskPhaseTiming[];
-  /**
-   * This run's per-phase token consumption, one entry per
-   * (phase, provider, model). The counters are deltas attributed to the phase
-   * that was open when the backend's cumulative counters advanced, so summing
-   * every row reconstructs the run's own usage total.
-   */
+  /** Per-phase token usage deltas reported by the harness runtime. */
   phase_usage?: TaskPhaseUsage[];
-}
-
-/**
- * One measured phase of a run's wall time.
- *
- * `kind` discriminates the two grains so a reader never has to guess which one
- * it holds: `"activity"` rows partition the run's time (`phase_elapsed_ms` is
- * the accumulated time in that phase), while `"mark"` rows are one-shot
- * lifecycle boundaries (`phase_elapsed_ms` is the time since the previous mark).
- */
-export interface TaskPhaseTiming {
-  kind: "activity" | "mark" | (string & {});
-  phase: string;
-  phase_elapsed_ms: number;
-  total_elapsed_ms: number;
-}
-
-/**
- * One (phase, provider, model) slice of a run's token consumption.
- *
- * `cost_usd_ticks` is absent when the provider reported no price for this
- * phase, which keeps "unpriced" distinct from "free".
- */
-export interface TaskPhaseUsage {
-  phase: string;
-  provider?: string;
-  model: string;
-  input_tokens: number;
-  output_tokens: number;
-  cache_read_tokens: number;
-  cache_write_tokens: number;
-  cost_usd_ticks?: number;
 }
 
 /**
@@ -566,6 +554,24 @@ export interface TaskPhaseUsage {
  * instead of exposing tokens (Qoder Cloud Agents), in millionths of a credit.
  * It has no USD rate and is shown beside the cost, never folded into it.
  */
+export interface TaskPhaseTiming {
+  kind: "activity" | "mark" | (string & {});
+  phase: string;
+  phase_elapsed_ms: number;
+  total_elapsed_ms: number;
+}
+
+export interface TaskPhaseUsage {
+  phase: string;
+  provider?: string;
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  cost_usd_ticks?: number;
+}
+
 export interface TaskUsage {
   provider?: string;
   model: string;
@@ -649,6 +655,9 @@ export interface MikaBootstrapResponse extends Agent {
 }
 
 export interface Agent {
+  share_definition?: boolean;
+  definition_source_id?: string;
+  definition_unavailable?: boolean;
   id: string;
   workspace_id: string;
   /**
@@ -831,9 +840,16 @@ export interface AgentSkillSummary {
   description: string;
 	/** Older servers omit this field; consumers must treat that as enabled. */
 	enabled?: boolean;
+	/**
+	 * The viewer can't open this skill: only its id and name are sent. The
+	 * agent still uses it; whoever manages the agent can toggle or remove it.
+	 */
+	restricted?: boolean;
 }
 
 export interface CreateAgentRequest {
+  definition_squad_id?: string;
+  definition_source_id?: string;
   name: string;
   description?: string;
   instructions?: string;
@@ -887,6 +903,7 @@ export type AgentPermissionScope = "private" | "workspace" | "members";
  * over edits the user made after it.
  */
 export interface StoredAgentDraft {
+  default_avatar_url?: string;
   qoder_agent_id?: string;
   name: string;
   description: string;
@@ -933,6 +950,8 @@ export interface AgentBuilderRuntimeSwitch {
 }
 
 export interface UpdateAgentRequest {
+  definition_squad_id?: string;
+  share_definition?: boolean;
   name?: string;
   description?: string;
   instructions?: string;
@@ -1026,6 +1045,42 @@ export interface UpdateAgentEnvRequest {
   custom_env: Record<string, string>;
 }
 
+/**
+ * Body for `POST /api/agents/env/batch`: set or remove the same keys on many
+ * agents at once. A merge — keys not named here are left alone. With
+ * `dry_run` the server only reports what it would do.
+ */
+export interface BatchUpdateAgentEnvRequest {
+  agent_ids: string[];
+  set?: Record<string, string>;
+  unset?: string[];
+  dry_run?: boolean;
+}
+
+export type BatchAgentEnvStatus = "updated" | "unchanged" | "skipped" | "failed";
+
+/**
+ * What a batch env request does to one agent, by key name only — values are
+ * never returned. A key the agent already has is `overwritten` whether or
+ * not the new value matches.
+ */
+export interface BatchAgentEnvResult {
+  agent_id: string;
+  status: BatchAgentEnvStatus;
+  /** Set on `skipped` / `failed`: not_found, forbidden, unsupported_runtime, error. */
+  reason?: string;
+  added: string[];
+  overwritten: string[];
+  removed: string[];
+}
+
+export interface BatchUpdateAgentEnvResponse {
+  dry_run: boolean;
+  results: BatchAgentEnvResult[];
+  /** The response could not be read, so which agents changed is unknown. */
+  unconfirmed?: boolean;
+}
+
 // Skills
 
 /**
@@ -1049,7 +1104,19 @@ export interface SkillSummary {
   enabled?: boolean;
   /** Present on workspace skill lists after a backend that bulk-attaches labels. */
   labels?: Label[];
+  /**
+   * Who can view the skill. The API schema defaults it to "workspace", and
+   * maps unknown values there too; optional only for hand-built values.
+   */
+  visibility?: SkillVisibility;
+  /**
+   * Members picked when `visibility` is "members". Never includes the
+   * creator; workspace owners and admins can view it regardless.
+   */
+  visible_to?: string[];
 }
+
+export type SkillVisibility = "workspace" | "members";
 
 export interface Skill extends SkillSummary {
   content: string;
@@ -1097,6 +1164,8 @@ export interface CreateSkillRequest {
   content?: string;
   config?: Record<string, unknown>;
   files?: { path: string; content: string }[];
+  visibility?: SkillVisibility;
+  visible_to?: string[];
 }
 
 /** Structured body of POST /api/skills/import when uploading an archive. */
@@ -1105,6 +1174,7 @@ export interface SkillImportResult {
   reason?: string;
   skill?: Skill;
   existing_skill?: {
+    revision?: number;
     id: string;
     name: string;
     created_by?: string;
@@ -1118,6 +1188,9 @@ export interface UpdateSkillRequest {
   content?: string;
   config?: Record<string, unknown>;
   files?: { path: string; content: string }[];
+  /** "workspace" clears `visible_to`. */
+  visibility?: SkillVisibility;
+  visible_to?: string[];
 }
 
 export interface SetAgentSkillsRequest {
@@ -1180,12 +1253,15 @@ export type RuntimeRateLimitWindowKind =
   | "weekly"
   | "weekly_opus"
   | "weekly_sonnet"
+  | "monthly"
   | "other";
 
 export type RuntimeRateLimitStatus = "allowed" | "warning" | "rejected" | "";
 
 export interface RuntimeRateLimitWindow {
   kind: RuntimeRateLimitWindowKind;
+  /** Optional provider-supplied bucket label (e.g. Antigravity pool or Copilot Premium). */
+  label?: string;
   /** 0-100; can run slightly past 100. Absent when the CLI did not say. */
   used_percent?: number;
   /** 0 when unknown. */
@@ -1206,6 +1282,10 @@ export interface RuntimeRateLimitsResponse {
   rate_limits: RuntimeRateLimits | null;
 }
 
+export interface WorkspaceRuntimeRateLimitsResponse {
+  rate_limits: Record<string, RuntimeRateLimits>;
+}
+
 // One (agent, provider, model) row of the "Cost by agent" tab on the runtime
 // detail page. provider + model stay on the wire because cost is computed
 // client-side from a per-model pricing table (provider disambiguates bare
@@ -1214,24 +1294,6 @@ export interface RuntimeRateLimitsResponse {
 export interface RuntimeUsageByAgent {
   agent_id: string;
   provider: string;
-  model: string;
-  input_tokens: number;
-  output_tokens: number;
-  cache_read_tokens: number;
-  cache_write_tokens: number;
-  cost_usd_ticks?: number;
-  uncosted_input_tokens?: number;
-  uncosted_output_tokens?: number;
-  uncosted_cache_read_tokens?: number;
-  uncosted_cache_write_tokens?: number;
-  task_count: number;
-}
-
-// One (hour, model) row for the "By hour" tab; hour ∈ 0..23. Hours with
-// zero activity are omitted by the server; the client fills the gap to
-// render a continuous axis. Model preserved for client-side cost math.
-export interface RuntimeUsageByHour {
-  hour: number;
   model: string;
   input_tokens: number;
   output_tokens: number;
@@ -1307,6 +1369,28 @@ export interface DashboardFailureBySquad {
   task_count: number;
 }
 
+// One (source, agent, provider, model) row for the workspace dashboard's usage
+// by source. `source` is "chat", "issue", "autopilot" or "other"; a string
+// because a newer server may add one. The rest is DashboardUsageByAgent's
+// shape, so the client prices both the same way, and `agent_id` may be the
+// same restricted-agents sentinel.
+export interface DashboardUsageBySource {
+  source: string;
+  agent_id: string;
+  provider: string;
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  cost_usd_ticks?: number;
+  uncosted_input_tokens?: number;
+  uncosted_output_tokens?: number;
+  uncosted_cache_read_tokens?: number;
+  uncosted_cache_write_tokens?: number;
+  task_count: number;
+}
+
 // Per-agent total terminal-task run-time + counts. Powers the workspace
 // dashboard's "time by agent" list. failed_count is a subset of
 // task_count (failed tasks still contribute to total_seconds because
@@ -1364,6 +1448,198 @@ export interface DashboardFailureByAgent {
   agent_id: string;
   failure_reason: string;
   task_count: number;
+}
+
+/** Spend is the provider-reported share only. Absent coverage means unknown. */
+export interface DashboardWorkloadCost {
+  tokens: number;
+  cost_usd_ticks: number;
+  priced_records?: number;
+  unpriced_records?: number;
+  unpriced_tokens?: number;
+  failed_tokens?: number;
+  failed_priced_records?: number;
+  failed_cost_usd_ticks?: number;
+}
+
+export interface DashboardWorkloadProject extends DashboardWorkloadCost {
+  project_id: string | null;
+  name: string;
+}
+
+/**
+ * One (member, project, provider, model, failed) usage bucket behind the
+ * workload board. Provider + model and the priced/uncosted split keep the
+ * client's estimateCost (the usage board's 参考费用) applicable: the server
+ * reports provider-charged cost plus the tokens that still need a rate-table
+ * estimate per model.
+ */
+export interface DashboardWorkloadUsage {
+  /** Member user id; empty for the unattributed bucket. */
+  user_id: string;
+  /** Project id; null for usage outside any project. */
+  project_id: string | null;
+  provider: string;
+  model: string;
+  /** Only failed runs' usage. */
+  failed: boolean;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  cost_usd_ticks: number;
+  uncosted_input_tokens: number;
+  uncosted_output_tokens: number;
+  uncosted_cache_read_tokens: number;
+  uncosted_cache_write_tokens: number;
+  /** Rows in this bucket; absent on older servers. */
+  records?: number;
+  /** Rows in this bucket with no provider-reported cost; absent on older servers. */
+  uncosted_records?: number;
+}
+
+export interface DashboardWorkloadMeasures extends DashboardWorkloadCost {
+  /** Newly requested tasks and their state at the cutoff. */
+  issues_created: number;
+  issues_done: number;
+  issues_active: number;
+  /** Distinct deliveries, including older tasks and tasks later reopened. */
+  issues_completed?: number;
+  issues_carried?: number;
+  issues_reopened?: number;
+  review_returns?: number;
+  issues_assigned: number;
+  comments: number;
+  runs: number;
+  runs_failed: number;
+  runs_succeeded?: number;
+  runs_cancelled?: number;
+  runs_queued?: number;
+  runs_running?: number;
+  runs_timed?: number;
+  runs_unreported?: number;
+  run_seconds: number;
+  prs_merged: number;
+  additions: number;
+  deletions: number;
+}
+
+/** One task behind a member's counts, as the board's work-item list shows it. */
+export interface DashboardWorkloadIssue {
+  id: string;
+  identifier: string;
+  title: string;
+  status: string;
+  /** Custom pipeline statuses folded into the built-in categories. */
+  status_category: string;
+  /** Task priority and the score weight it contributes. */
+  priority?: string;
+  priority_weight?: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/** One day of a member's open backlog, counted at the end of that day. */
+export interface DashboardWorkloadTrendPoint {
+  date: string;
+  remaining: number;
+}
+
+/**
+ * One day (or hour) of workspace output. `completed`, `reopened` and `blocked`
+ * count status changes, so one task can add more than one.
+ */
+export interface DashboardWorkloadDailyPoint {
+  date: string;
+  created: number;
+  completed: number;
+  reopened: number;
+  blocked: number;
+  remaining: number;
+  priority_score_created: number;
+  priority_score_completed: number;
+}
+
+/** Requester, or direct human creator if no requester was recorded. */
+export interface DashboardWorkloadPerson extends DashboardWorkloadMeasures {
+  member_id: string;
+  user_id: string;
+  name: string;
+  avatar_url: string | null;
+  role: string;
+  agents: number;
+  /**
+   * Code the member authored in the workspace's connected repositories.
+   * Independent of `additions` / `deletions`, which only count merges already
+   * linked to one of their tasks.
+   */
+  commits?: number;
+  code_merges?: number;
+  code_additions?: number;
+  code_deletions?: number;
+  code_repos?: number;
+  /** Most recently updated tasks in the window, newest first. */
+  recent_issues?: DashboardWorkloadIssue[];
+  /** One point per window day, oldest first. */
+  remaining_trend?: DashboardWorkloadTrendPoint[];
+  /** Priority-weighted contribution scores: created, done at cutoff, completed. */
+  priority_score?: number;
+  priority_score_done?: number;
+  priority_score_completed?: number;
+}
+
+/** One project's remaining open tasks per day across the window. */
+export interface DashboardWorkloadProjectTrend {
+  project_id: string | null;
+  name: string;
+  /** One point per window day, oldest first. */
+  remaining_trend?: DashboardWorkloadTrendPoint[];
+}
+
+/** Team totals include unattributed usage and count shared changes only once. */
+export interface DashboardWorkloadTotals extends DashboardWorkloadMeasures {
+  members: number;
+  commits?: number;
+  code_merges?: number;
+  code_additions?: number;
+  code_deletions?: number;
+  priority_score?: number;
+  priority_score_done?: number;
+  priority_score_completed?: number;
+}
+
+/** How the code block was filled, so the board can show "—" instead of zero. */
+export type DashboardWorkloadCodeStatus = "pending" | "ok" | "partial" | "unavailable" | "none";
+
+/**
+ * Time bucket of the workload trend series: one calendar day in the viewer's
+ * zone, or one hour for the single-day ("daily") range, where a daily bucket
+ * would leave a single point and no trend.
+ */
+export type DashboardWorkloadGranularity = "day" | "hour";
+
+/** The server returns the actual half-open window, clipped to generation time. */
+export interface DashboardWorkload {
+  from: string;
+  to: string;
+  generated_at?: string;
+  days: number;
+  people: DashboardWorkloadPerson[];
+  unattributed?: DashboardWorkloadMeasures;
+  projects?: DashboardWorkloadProject[];
+  totals?: DashboardWorkloadTotals;
+  code_status?: DashboardWorkloadCodeStatus;
+  /** Connected repositories, and how many of them the board could read. */
+  code_repos_connected?: number;
+  code_repos_read?: number;
+  /** Workspace series across the window, oldest first; hourly when granularity is "hour". */
+  daily?: DashboardWorkloadDailyPoint[];
+  /** Remaining open tasks per project per bucket, matching daily's dates. */
+  project_trends?: DashboardWorkloadProjectTrend[];
+  /** Bucket size of daily / project_trends / remaining_trend; absent means "day". */
+  granularity?: DashboardWorkloadGranularity;
+  /** Per-model token usage behind the roster and project costs, for pricing. */
+  usage_by_model?: DashboardWorkloadUsage[];
 }
 
 export type RuntimeUpdateStatus =

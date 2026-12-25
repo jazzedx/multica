@@ -1,5 +1,6 @@
 "use client";
 
+import { deploymentOffers } from "@multica/core/deployment";
 import { Suspense, useEffect, useSyncExternalStore } from "react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { PrefetchKind } from "next/dist/client/components/router-reducer/router-reducer-types";
@@ -79,6 +80,12 @@ function NavigationProviderInner({
   const adapter: NavigationAdapter = {
     push: router.push,
     replace: router.replace,
+    replaceSearch(params) {
+      const url = new URL(window.location.href);
+      url.search = params.toString();
+      // Next patches the native History API to keep useSearchParams in sync.
+      window.history.replaceState(null, "", url);
+    },
     back: router.back,
     forward: router.forward,
     canGoBack: canGoBackInApp,
@@ -87,7 +94,7 @@ function NavigationProviderInner({
     hash,
     getShareableUrl: (path: string) =>
       typeof window === "undefined" ? path : window.location.origin + path,
-    openInDesktop: (path: string) => {
+    openInDesktop: !deploymentOffers().desktopApp ? undefined : (path: string) => {
       const url = window.location.origin + path;
       window.location.href = `multica://open/issue?url=${encodeURIComponent(url)}`;
     },

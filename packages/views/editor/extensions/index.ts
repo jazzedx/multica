@@ -29,7 +29,6 @@ import TableRow from "@tiptap/extension-table-row";
 import TableHeader from "@tiptap/extension-table-header";
 import TableCell from "@tiptap/extension-table-cell";
 import { Table } from "@tiptap/extension-table";
-import { TaskList } from "@tiptap/extension-list";
 import { Markdown } from "@tiptap/markdown";
 import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
@@ -47,6 +46,7 @@ import {
 import { ReactNodeViewRenderer } from "@tiptap/react";
 import type { AnyExtension } from "@tiptap/core";
 import type { UploadResult } from "@multica/core/hooks/use-file-upload";
+import type { AgentSkillSummary } from "@multica/core/types";
 import { shouldAutoLink } from "@multica/ui/markdown/linkify";
 import { BaseMentionExtension } from "./mention-extension";
 import { createMentionSuggestion, type MentionItem } from "./mention-suggestion";
@@ -55,16 +55,18 @@ import {
   type IssueIdentifierResolver,
 } from "./issue-identifier-autolink";
 import { SlashCommandExtension } from "./slash-command-extension";
-import { createSlashCommandSuggestion, createBuiltinCommandSuggestion } from "./slash-command-suggestion";
+import { createBuiltinCommandSuggestion } from "./slash-command-suggestion";
 import type { BuiltinCommandSuggestionOptions } from "./slash-command-suggestion";
+import { createSkillSuggestionExtension, type SkillPickerMode } from "./skill-suggestion";
 import { createBlockInsertSuggestion } from "./block-insert-suggestion";
 import { SuggestionTriggerArmingExtension } from "./suggestion-trigger-arming";
 import { CodeBlockView } from "./code-block-view";
 import { TableView } from "./table-view";
 import { RICH_TABLE_CHROME_ATTRIBUTE } from "../../rich-content/rich-table";
 import { focusTableActions } from "./table-edit-controls";
-import { PatchedListItem, PatchedOrderedList, PatchedTaskItem } from "./list-item";
+import { PatchedListItem, PatchedOrderedList, PatchedTaskItem, PatchedTaskList } from "./list-item";
 import { createMarkdownPasteExtension } from "./markdown-paste";
+import { createPlainPasteExtension } from "./plain-paste";
 import { createMarkdownCopyExtension } from "./markdown-copy";
 import { createBlurShortcutExtension } from "./blur-shortcut";
 import { createSubmitShortcutExtension } from "./submit-shortcut";
@@ -73,6 +75,15 @@ import { FileCardExtension } from "./file-card";
 import { ImageView } from "./image-view";
 import { BlockMathExtension, InlineMathExtension } from "./math";
 import { HighlightExtension } from "./highlight";
+import { CalloutExtension } from "./callout";
+import {
+  ToggleContentExtension,
+  ToggleExtension,
+  ToggleSummaryExtension,
+} from "./toggle";
+import { MoveBlockExtension } from "./move-block";
+import { TaskPrefixChipExtension } from "./task-prefix-chip";
+import { createIssueHashMentionExtension } from "./issue-mention-suggestion";
 import { codeLowlight } from "../syntax-highlight";
 
 const LinkExtension = Link.extend({ inclusive: false }).configure({
@@ -85,7 +96,14 @@ const LinkExtension = Link.extend({ inclusive: false }).configure({
 
 export const ImageExtension = ImageSchema.extend({
   addNodeView() {
-    return ReactNodeViewRenderer(ImageView);
+    return ReactNodeViewRenderer(ImageView, {
+      // Keep native input events (paste, copy, cut, drop, text selection)
+      // inside the inline caption field so ProseMirror / markdownPaste never
+      // intercepts a paste and replaces the selected image node.
+      stopEvent: ({ event }) =>
+        event.target instanceof Element &&
+        event.target.closest(".image-caption-wrap, input, textarea") !== null,
+    });
   },
 });
 
@@ -131,15 +149,21 @@ export interface EditorExtensionsOptions {
   getMentionContextItems?: () => MentionItem[];
   mentionHideGuests?: boolean;
   mentionHideSquads?: boolean;
-  /** When true, attach the `/` picker. Default false. */
+  mentionMembersOnly?: boolean;
+  /** When true, attach the `/` picker. Default false. Requires `slashCommandMode`. */
   enableSlashCommands?: boolean;
   /**
-   * Which `/` menu to attach when enableSlashCommands is true:
-   * - "skill" (default) — the chat picker listing the active agent's skills.
-   * - "command" — Issue quick actions, skills matching a nonempty query, and /note.
-   * - "blocks" — the document block menu: headings, lists, code, tables, uploads.
+   * Which `/` menu to attach when `enableSlashCommands` is true:
+   * - `"command"` — Issue quick actions and built-ins such as `/note`.
+   * - `"blocks"` — the document block menu: headings, lists, code, tables, uploads.
    */
-  slashCommandMode?: "skill" | "command" | "blocks";
+  slashCommandMode?: "command" | "blocks";
+  /** Disable the `$` skill picker (e.g. external feedback modal or squad instructions). */
+  disableSkills?: boolean;
+  /** "execute" for Chat & Issue comments; "reference" for descriptions, docs, and autopilots. */
+  skillPickerMode?: SkillPickerMode;
+  /** Target agent's enabled skills pinned above workspace skills in the `$` picker. */
+  getSlashSkills?: () => AgentSkillSummary[];
   /**
    * Quick actions and Issue target-agent skills offered in the "command" `/`
    * menu, plus the resolver that turns a quick-action pick into draft text.
@@ -181,7 +205,7 @@ export function createEditorExtensions(
     // and a checkbox NodeView. The taskList tokenizer is consulted before
     // marked's built-in list tokenizer, so `- [ ]` becomes a task while a plain
     // `- ` still falls through to PatchedListItem's bullet list.
-    TaskList,
+    PatchedTaskList,
     PatchedTaskItem,
     CodeBlockExtension.extend({
       addNodeView() {
@@ -224,6 +248,12 @@ export function createEditorExtensions(
     BlockMathExtension,
     InlineMathExtension,
     HighlightExtension,
+    CalloutExtension,
+    ToggleExtension,
+    ToggleSummaryExtension,
+    ToggleContentExtension,
+    MoveBlockExtension,
+    TaskPrefixChipExtension,
     Markdown.configure({ ...MARKDOWN_OPTIONS, marked: createMarkedInstance() }),
     // Make Cmd+C / Cmd+X / drag write Markdown source to clipboard text/plain
     // so users can copy rich content out as the original Markdown.
@@ -237,9 +267,14 @@ export function createEditorExtensions(
       ...(options.disableMentions
         ? { suggestion: { allow: () => false } }
         : options.queryClient
-          ? { suggestion: createMentionSuggestion(options.queryClient, { mode: options.mentionMode, getContextItems: options.getMentionContextItems, hideGuests: options.mentionHideGuests, hideSquads: options.mentionHideSquads }) }
+          ? { suggestion: createMentionSuggestion(options.queryClient, { mode: options.mentionMode, getContextItems: options.getMentionContextItems, hideGuests: options.mentionHideGuests, hideSquads: options.mentionHideSquads, membersOnly: options.mentionMembersOnly }) }
           : {}),
     }),
+    // `#` Issue quick mention — uses the same trigger-arming & local index
+    // pipeline as `@`, while yielding cleanly to `# ` / `##` Markdown headings.
+    ...(!options.disableMentions && options.queryClient && !options.mentionMembersOnly
+      ? [createIssueHashMentionExtension(options.queryClient)]
+      : []),
     // Linear-style bare identifier → issue mention. Attached only when a
     // resolver is provided AND mention creation is enabled (an editor that
     // suppresses new mentions should not synthesise them from identifiers).
@@ -258,13 +293,33 @@ export function createEditorExtensions(
           ? createBlockInsertSuggestion(options.onUploadFileRef)
           : options.slashCommandMode === "command"
             ? createBuiltinCommandSuggestion(options.quickActionMenu)
-            : options.queryClient
-              ? createSlashCommandSuggestion(options.queryClient)
-              : { char: "/", allow: () => false },
+            : { char: "/", allow: () => false },
     }),
+    // `$` Skill picker — orthogonal to `/`, offering target-agent enabled
+    // skills first followed by all viewer-accessible workspace skills mounted
+    // ephemerally on demand (MUL-11460).
+    ...(!options.disableMentions && !options.disableSkills && (options.queryClient || options.getSlashSkills || options.quickActionMenu?.getSkills)
+      ? [
+          createSkillSuggestionExtension({
+            queryClient: options.queryClient,
+            mode: options.skillPickerMode ?? "reference",
+            getTargetSkills: (editor) => {
+              const direct = options.getSlashSkills?.() ?? [];
+              if (direct.length > 0) return direct;
+              return options.quickActionMenu?.getSkills?.(editor) ?? [];
+            },
+            subscribeTargetSkills: options.quickActionMenu?.subscribeQuickActions,
+          }),
+        ]
+      : []),
     Typography,
     Placeholder.configure({ placeholder: placeholderText }),
     createMarkdownPasteExtension(),
+    // Fork: external text pastes enter as plain input text. Keep this before
+    // fileUpload in the array (fileUpload is consulted first, so files and
+    // paste-as-file still win) and after markdownPaste (this one claims plain
+    // text before the Markdown parser sees it).
+    createPlainPasteExtension(),
     createSubmitShortcutExtension(() => {
       const fn = options.onSubmitRef?.current;
       if (!fn) return false;

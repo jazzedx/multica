@@ -225,8 +225,8 @@ func TestClaimTasksForRuntimes_AnyDueRuntimeChecksTheCompleteSet(t *testing.T) {
 
 // TestClaimTasksForRuntimes_EmptyReclaimDefersHintForRetry covers the recovery
 // hole where the task hint was previously made inert after one empty UPDATE.
-// A temporarily stale runtime heartbeat is intentionally correlated with a
-// lost claim response: the task remains dispatched, and its hint must become
+// A temporarily offline runtime is intentionally correlated with a lost claim
+// response: the task remains dispatched, and its hint must become
 // due again after the short retry rather than waiting for the 90-second
 // backstop.
 func TestClaimTasksForRuntimes_EmptyReclaimDefersHintForRetry(t *testing.T) {
@@ -257,7 +257,7 @@ func TestClaimTasksForRuntimes_EmptyReclaimDefersHintForRetry(t *testing.T) {
 	}
 	if _, err := pool.Exec(ctx, `
 		UPDATE agent_runtime
-		SET status = 'online', last_seen_at = now() - interval '10 minutes'
+		SET status = 'offline'
 		WHERE id = $1
 	`, rt1); err != nil {
 		t.Fatalf("make runtime temporarily ineligible: %v", err)
@@ -270,11 +270,15 @@ func TestClaimTasksForRuntimes_EmptyReclaimDefersHintForRetry(t *testing.T) {
 		t.Fatalf("precondition due runtimes = %v, want [%s]", due, rt1)
 	}
 
+	// MarkChecked stores Unix milliseconds. Bound the retry by the claim
+	// call itself at that precision, even if it completes in one millisecond.
+	earliestRetry := time.Now().Add(ReclaimCheckRetryInterval).Truncate(time.Millisecond)
 	if claimed, _, err := svc.ClaimTasksForRuntimes(ctx, []pgtype.UUID{runtimeID}, 5); err != nil {
 		t.Fatalf("batch claim: %v", err)
 	} else if len(claimed) != 0 {
-		t.Fatalf("claimed tasks with stale runtime heartbeat: %v", claimed)
+		t.Fatalf("claimed tasks with offline runtime: %v", claimed)
 	}
+	latestRetry := time.Now().Add(ReclaimCheckRetryInterval).Truncate(time.Millisecond)
 	var status string
 	if err := pool.QueryRow(ctx, `SELECT status FROM agent_task_queue WHERE id = $1`, taskID).Scan(&status); err != nil {
 		t.Fatalf("read task after empty reclaim: %v", err)
@@ -288,8 +292,8 @@ func TestClaimTasksForRuntimes_EmptyReclaimDefersHintForRetry(t *testing.T) {
 		t.Fatalf("read deferred hint: %v", err)
 	}
 	retryAt := time.UnixMilli(int64(score))
-	if retryAt.Before(now.Add(ReclaimCheckRetryInterval)) || retryAt.After(time.Now().Add(ReclaimCheckRetryInterval+time.Second)) {
-		t.Fatalf("retry hint = %v, want approximately one retry interval after the check", retryAt)
+	if retryAt.Before(earliestRetry) || retryAt.After(latestRetry) {
+		t.Fatalf("retry hint = %v, want between %v and %v", retryAt, earliestRetry, latestRetry)
 	}
 	if due := svc.ReclaimCheck.DueRuntimeIDs(ctx, []string{rt1}, retryAt.Add(-time.Millisecond)); len(due) != 0 {
 		t.Fatalf("hint retriggered before retry deadline: %v", due)

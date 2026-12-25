@@ -25,9 +25,15 @@ import ptBRUsage from "./pt-BR/usage.json";
 import ptBRUi from "./pt-BR/ui.json";
 import ptBRSquads from "./pt-BR/squads.json";
 import ptBRBilling from "./pt-BR/billing.json";
+import ptBROverview from "./pt-BR/overview.json";
+import ptBRFeatureMap from "./pt-BR/feature-map.json";
+import ptBRNotifications from "./pt-BR/notifications.json";
 import ptBRRequirements from "./pt-BR/requirements.json";
 
 const resources: LocaleResources = {
+  overview: ptBROverview,
+  "feature-map": ptBRFeatureMap,
+  notifications: ptBRNotifications,
   docs: ptBRDocs,
   common: ptBRCommon,
   auth: ptBRAuth,

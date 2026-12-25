@@ -74,7 +74,7 @@ export function DeleteIssueConfirmModal({
           <AlertDialogAction
             onClick={handleDelete}
             disabled={deleting}
-            className="bg-destructive text-white hover:bg-destructive/90"
+            className="bg-destructive text-background hover:bg-destructive/90"
           >
             {deleting ? t(($) => $.delete_issue.deleting) : t(($) => $.delete_issue.confirm)}
           </AlertDialogAction>

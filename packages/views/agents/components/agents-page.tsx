@@ -33,9 +33,11 @@ import {
 import { useAuthStore } from "@multica/core/auth";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
+import { humanMembers, isServiceAccountMember } from "@multica/core/workspace/members";
 import {
   agentListOptions,
   memberListOptions,
+  ownedAgentEditorsOptions,
 } from "@multica/core/workspace/queries";
 import { runtimeDisplayLabel, runtimeListOptions } from "@multica/core/runtimes";
 import { Button } from "@multica/ui/components/ui/button";
@@ -66,8 +68,13 @@ import {
   type CollectionColumn,
   type CollectionSort,
 } from "../../layout/collection-list";
+import { definitionBindings } from "../definition-bindings";
+import { useBindingLabel } from "../use-binding-label";
+import { SharedStatus } from "../shared/shared-status";
+import { isStatusFromSharing, sharedAgentsToSetUp, shownPresence } from "../shared/shared-agent-state";
 import { availabilityConfig } from "../presence";
 import { AgentRowActions } from "./agent-row-actions";
+import { AgentEditorCell } from "./agent-editor-cell";
 import { AgentSetupChecklist } from "./agent-setup-checklist";
 import {
   AgentListFilterMenu,
@@ -78,6 +85,11 @@ import { matchesPinyin } from "../../editor/extensions/pinyin-match";
 
 export interface AgentListRow {
   agent: Agent;
+  source?: Agent;
+  /** Shared with the viewer, who has no personal copy yet. */
+  needsComputer?: boolean;
+  author?: string;
+  runtimesLoaded?: boolean;
   runtime: AgentRuntime | null;
   presence: AgentPresenceDetail | null;
   activity: AgentActivity | null;
@@ -110,6 +122,8 @@ export function matchesAgentSearch(row: AgentListRow, search: string): boolean {
   if (!query) return true;
   const { name, description } = row.agent;
   return (
+    row.source?.name.toLowerCase().includes(query) ||
+    (!!row.source && matchesPinyin(row.source.name, query)) ||
     name.toLowerCase().includes(query) ||
     matchesPinyin(name, query) ||
     (!!description &&
@@ -129,9 +143,10 @@ export function rowMatchesFilters(
   row: AgentListRow,
   filters: AgentListFilters,
 ): boolean {
+  const presence = shownPresence(row);
   if (
     filters.availability.length > 0 &&
-    (!row.presence || !filters.availability.includes(row.presence.availability))
+    (!presence || !filters.availability.includes(presence.availability))
   ) {
     return false;
   }
@@ -222,37 +237,71 @@ function ListError({
 function NameCell({ row }: { row: AgentListRow }) {
   const { t } = useT("agents");
   const { agent, isOwnedByMe } = row;
+  const bindingLabel = useBindingLabel();
+  const { t: squadT } = useT("squads");
   const isArchived = !!agent.archived_at;
   const isPrivate = agent.visibility === "private";
+  const icon = (
+    <ActorAvatar
+      actorType="agent"
+      actorId={agent.id}
+      size="sm"
+      className={`shrink-0 ${isArchived ? "opacity-50 grayscale" : ""}`}
+      showStatusDot={!isStatusFromSharing(row)}
+    />
+  );
+  const badges = (
+    <>
+      {isPrivate && !isArchived && (
+        <Tooltip>
+          <TooltipTrigger render={<Lock className="h-3 w-3 shrink-0 text-faint-foreground" />} />
+          <TooltipContent>{VISIBILITY_TOOLTIP.private}</TooltipContent>
+        </Tooltip>
+      )}
+      {/* A private copy of a shared agent carries its source id; the tag
+          tells it apart from the original, which may share its name. */}
+      {agent.definition_source_id ? (
+        <CollectionTag>{t(($) => $.row.copy)}</CollectionTag>
+      ) : row.needsComputer ? (
+        <CollectionTag>{squadT(($) => $.binding.shared)}</CollectionTag>
+      ) : (
+        isOwnedByMe && <CollectionTag>{t(($) => $.row.you)}</CollectionTag>
+      )}
+    </>
+  );
+  if (row.source && row.author) {
+    const from = squadT(($) => $.binding.from, { author: row.author });
+    const { status } = bindingLabel(agent, row.runtime ?? undefined, row.runtimesLoaded ?? false);
+    const binding = [from, status].filter(Boolean).join(" · ");
+    return (
+      <span className="flex min-w-0 flex-1 items-center gap-2" title={`${row.source.name} · ${binding}`}>
+        {icon}
+        <span className="min-w-0">
+          <span className="flex items-center gap-1 leading-4">
+            <span className="truncate font-medium">{row.source.name}</span>
+            {badges}
+          </span>
+          <span className="flex text-caption leading-4 text-muted-foreground">
+            <span className="truncate">{from}</span>
+            {status && <span className="max-w-full shrink-0 truncate whitespace-pre">{` · ${status}`}</span>}
+          </span>
+        </span>
+      </span>
+    );
+  }
   return (
     <CollectionNameCell
-      icon={
-        <ActorAvatar
-          actorType="agent"
-          actorId={agent.id}
-          size="sm"
-          className={`shrink-0 ${isArchived ? "opacity-50 grayscale" : ""}`}
-          showStatusDot
-        />
-      }
+      icon={icon}
       title={agent.name}
       muted={isArchived}
-      badges={
-        <>
-          {isPrivate && !isArchived && (
-            <Tooltip>
-              <TooltipTrigger
-                render={<Lock className="h-3 w-3 shrink-0 text-faint-foreground" />}
-              />
-              <TooltipContent>{VISIBILITY_TOOLTIP.private}</TooltipContent>
-            </Tooltip>
-          )}
-          {isOwnedByMe && <CollectionTag>{t(($) => $.row.you)}</CollectionTag>}
-        </>
-      }
+      badges={badges}
       description={agent.description || undefined}
     />
   );
+}
+
+function rowName(row: AgentListRow) {
+  return row.source?.name ?? row.agent.name;
 }
 
 // Availability dot + label, with the workload folded in as a suffix
@@ -261,11 +310,13 @@ function StatusCell({ row }: { row: AgentListRow }) {
   const { t } = useT("agents");
   const { agent, presence } = row;
   if (agent.archived_at) return <span>{t(($) => $.row.archived)}</span>;
+  if (agent.definition_unavailable) return <SharedStatus state="unavailable" />;
+  if (row.needsComputer) return <SharedStatus state="choose_computer" />;
   if (!isAgentRuntimeBound(agent)) {
     return (
       <>
-        <AlertCircle className="size-3.5 shrink-0 text-amber-500" />
-        <span className="truncate text-amber-600 dark:text-amber-400">
+        <AlertCircle className="size-3.5 shrink-0 text-warning" />
+        <span className="truncate text-warning">
           {t(($) => $.row.needs_runtime)}
         </span>
       </>
@@ -333,7 +384,7 @@ function RuntimeCell({ row }: { row: AgentListRow }) {
   const { t } = useT("agents");
   if (!isAgentRuntimeBound(row.agent)) {
     return (
-      <span className="truncate text-amber-600 dark:text-amber-400">
+      <span className="truncate text-warning">
         {t(($) => $.row.needs_runtime)}
       </span>
     );
@@ -369,6 +420,11 @@ function LastActiveCell({ row }: { row: AgentListRow }) {
   );
 }
 
+function ownsOriginal({ agent, isOwnedByMe }: AgentListRow, wsId: string) {
+  return isOwnedByMe && agent.workspace_id === wsId && !agent.archived_at &&
+    !agent.system_key && !agent.definition_source_id;
+}
+
 // Page
 
 export function AgentsPage(_props: AgentsPageProps = {}) {
@@ -380,15 +436,20 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
   const currentUser = useAuthStore((s) => s.user);
 
   const {
-    data: agents = [],
+    data: allAgents = [],
     isLoading,
     error: listError,
     refetch: refetchList,
   } = useQuery(agentListOptions(wsId));
+  const { rows: agents, sourceByWorker, workers } = useMemo(
+    () => definitionBindings(allAgents, wsId, currentUser?.id ?? null),
+    [allAgents, wsId, currentUser?.id],
+  );
   const { data: runtimes = [], isSuccess: runtimesLoaded } = useQuery(
     runtimeListOptions(wsId),
   );
-  const { data: members = [] } = useQuery(memberListOptions(wsId));
+  const { data: members = [], isError: membersFailed, isPending: membersPending, refetch: retryMembers } =
+    useQuery(memberListOptions(wsId));
   const { data: runCountsRaw = [], isPending: runCountsPending } = useQuery(
     agentRunCounts30dOptions(wsId),
   );
@@ -441,6 +502,13 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
     return me?.role === "owner" || me?.role === "admin";
   }, [members, currentUser]);
 
+  const toSetUp = useMemo(
+    () => sharedAgentsToSetUp(
+      allAgents, workers, currentUser?.id, members.find((m) => m.user_id === currentUser?.id)?.role,
+    ),
+    [allAgents, workers, currentUser?.id, members],
+  );
+
   // Scope counts come from the FULL set (filters never affect them).
   // Archived ignores the ownership lens (see the view store comment).
   const scopeCounts = useMemo<Record<AgentsScope, number>>(() => {
@@ -473,9 +541,15 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
     return inScope.map((agent) => {
       const isOwner = !!currentUser?.id && agent.owner_id === currentUser.id;
       const activity = activityMap.get(agent.id) ?? null;
+      const source = sourceByWorker.get(agent.id);
+      const author = source?.owner_id ? membersById.get(source.owner_id)?.name || source.owner_id.slice(0, 8) : undefined;
       return {
         agent,
+        source,
+        author,
+        runtimesLoaded,
         runtime: runtimesById.get(agent.runtime_id) ?? null,
+        needsComputer: toSetUp.has(agent.id),
         presence: presenceMap.get(agent.id) ?? null,
         activity,
         runCount: runCountsById.get(agent.id) ?? 0,
@@ -490,12 +564,56 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
     scope,
     currentUser,
     runtimesById,
+    runtimesLoaded,
+    sourceByWorker,
+    toSetUp,
     membersById,
     presenceMap,
     activityMap,
     runCountsById,
     isWorkspaceAdmin,
   ]);
+
+  const hasOriginals = scopeRows.some((row) => ownsOriginal(row, wsId));
+  const showEditors = hasOriginals && !hiddenColumns.includes("editors");
+  const { data: grants, isError: rosterFailed, refetch: retryRoster } = useQuery(
+    ownedAgentEditorsOptions(wsId, showEditors ? currentUser?.id ?? "" : ""),
+  );
+  const managers = useMemo(() => humanMembers(members).filter(
+    (member) => member.role === "owner" || member.role === "admin",
+  ), [members]);
+  const editorsByAgent = useMemo(() => {
+    const grouped = new Map<string, MemberWithUser[] | null>();
+    for (const grant of grants ?? []) {
+      const member = membersById.get(grant.user_id);
+      const list = grouped.get(grant.agent_id);
+      // A missing member can mean the two requests straddled a membership
+      // change. Do not present a partial roster as a complete one.
+      if (!member || member.role !== "member" || isServiceAccountMember(member)) {
+        grouped.set(grant.agent_id, null);
+      } else if (list === undefined) {
+        grouped.set(grant.agent_id, [member]);
+      } else {
+        list?.push(member);
+      }
+    }
+    return grouped;
+  }, [grants, membersById]);
+  const renderEditors = useCallback((row: AgentListRow, compact = false) => {
+    if (!showEditors || !ownsOriginal(row, wsId)) return compact ? null : <CollectionEmptyValue />;
+    const editors = editorsByAgent.get(row.agent.id);
+    const failed = rosterFailed || membersFailed || (!membersPending && (!row.owner || editors === null));
+    return (
+      <AgentEditorCell
+        agent={row.agent}
+        owner={row.owner}
+        managers={managers}
+        editors={grants && !membersPending ? editors ?? [] : undefined}
+        compact={compact}
+        retry={failed ? () => { void retryMembers(); void retryRoster(); } : undefined}
+      />
+    );
+  }, [showEditors, wsId, rosterFailed, membersFailed, membersPending, managers, grants, editorsByAgent, retryMembers, retryRoster]);
 
   // Visible rows: search and filters, then sort.
   const rows = useMemo<AgentListRow[]>(() => {
@@ -506,11 +624,11 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
     const dir = sortDirection === "asc" ? 1 : -1;
     filtered.sort((a, b) => {
       if (sortField === "name") {
-        return a.agent.name.localeCompare(b.agent.name) * dir;
+        return rowName(a).localeCompare(rowName(b)) * dir;
       }
       if (sortField === "runs") {
         return (a.runCount - b.runCount) * dir ||
-          a.agent.name.localeCompare(b.agent.name);
+          rowName(a).localeCompare(rowName(b));
       }
       if (sortField === "created") {
         return (
@@ -526,7 +644,7 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
       const byDays = sortDirection === "desc" ? av - bv : bv - av;
       return (
         byDays || b.runCount - a.runCount ||
-        a.agent.name.localeCompare(b.agent.name)
+        rowName(a).localeCompare(rowName(b))
       );
     });
     return filtered;
@@ -565,14 +683,20 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
       {
         key: "name",
         header: t(($) => $.columns.agent),
+        width: showEditors ? 144 : undefined,
         sortKey: "name",
-        cell: (row) => <NameCell row={row} />,
+        cell: (row) => (
+          <>
+            <NameCell row={row} />
+            <span className="shrink-0 @2xl:hidden">{renderEditors(row, true)}</span>
+          </>
+        ),
       },
       {
         key: "status",
-        // Sized for the worst case "Online · 2 tasks".
+        // Leave room for the editor roster alongside the default columns.
         header: t(($) => $.columns.status),
-        width: 132,
+        width: showEditors ? 92 : 132,
         core: true,
         hideable: true,
         cell: (row) => <StatusCell row={row} />,
@@ -580,10 +704,18 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
       {
         key: "owner",
         header: t(($) => $.columns.owner),
-        width: 132,
+        width: showEditors ? 84 : 132,
         hideable: true,
         cell: (row) => <OwnerCell row={row} />,
       },
+      ...(hasOriginals ? [{
+        key: "editors",
+        header: t(($) => $.editor_roster.title),
+        width: 96,
+        hideable: true,
+        interactive: true,
+        cell: (row: AgentListRow) => renderEditors(row),
+      }] : []),
       {
         key: "access",
         header: t(($) => $.columns.access),
@@ -594,14 +726,14 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
       {
         key: "runtime",
         header: t(($) => $.columns.runtime),
-        width: 152,
+        width: showEditors ? 92 : 152,
         hideable: true,
         cell: (row) => <RuntimeCell row={row} />,
       },
       {
         key: "model",
         header: t(($) => $.columns.model),
-        width: 140,
+        width: showEditors ? 84 : 140,
         hideable: true,
         cell: (row) => (
           <TruncatedTooltip content={row.agent.model || undefined}>
@@ -612,7 +744,7 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
       {
         key: "lastActive",
         header: t(($) => $.columns.last_active),
-        width: 104,
+        width: showEditors ? 88 : 104,
         sortKey: "lastActive",
         hideable: true,
         cell: (row) => <LastActiveCell row={row} />,
@@ -640,7 +772,7 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
         ),
       },
     ],
-    [t, locale],
+    [t, locale, hasOriginals, showEditors, renderEditors],
   );
 
   const sort: CollectionSort = {
@@ -759,7 +891,7 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
           loading={isLoading || !listReady}
           getRowId={(row) => row.agent.id}
           getRowHref={(row) => paths.agentDetail(row.agent.id)}
-          getRowTitle={(row) => row.agent.name}
+          getRowTitle={rowName}
           rowMenu={(row) => (
             <AgentRowActions
               agent={row.agent}

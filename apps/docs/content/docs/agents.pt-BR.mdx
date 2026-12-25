@@ -55,9 +55,13 @@ Todo agente tem um proprietário e uma configuração de **Acesso**. O **Acesso*
 | **Todo o espaço de trabalho** | Membros com a função `owner`, `admin` ou `member`. |
 | **Pessoas específicas** | O proprietário do agente e os membros selecionados. |
 
-Novos agentes começam como **Somente eu** por padrão. A demonstração abaixo inicia em Somente eu, alterna para as outras duas opções em sequência e mostra o que cada membro passa a ver no seletor de responsável e no menu de menção com `@`.
+Novos agentes começam como **Somente eu** por padrão. No Multica Cloud, **Pessoas específicas** exige o plano Business; sem ele, as listas existentes continuam funcionando e podem ser reduzidas, mas você não pode escolher **Pessoas específicas** nem adicionar pessoas a uma lista. Veja [Planos e faturamento](/billing#business-features).
+
+A demonstração abaixo inicia em Somente eu, alterna para as outras duas opções em sequência e mostra o que cada membro passa a ver no seletor de responsável e no menu de menção com `@`.
 
 <AgentAccessDemo />
+
+Na lista de agentes, só o proprietário pode consultar os **Editores** do seu agente. A coluna mostra as permissões individuais. Selecione um nome ou **Sem permissões individuais** para ver o proprietário, os administradores do espaço de trabalho e os editores individuais em grupos separados. Em telas estreitas, selecione o ícone de pessoas ao lado do nome do agente. **Gerenciar acesso** abre as configurações de acesso.
 
 <Callout type="info">
 Usuários `owner` e `admin` do espaço de trabalho podem ver e gerenciar todos os agentes, mas não podem ignorar a configuração de Acesso para executar um agente "Somente eu" de outra pessoa.
@@ -69,6 +73,7 @@ Tudo que vai além de executar o agente é dividido assim:
 |---|---|
 | Ver na lista de agentes e nos seletores | O proprietário do agente, `owner` e `admin` do espaço de trabalho e membros autorizados pelo Acesso |
 | Editar a configuração | O proprietário do agente e `owner` e `admin` do espaço de trabalho |
+| Editar nome, descrição, instruções e habilidades atribuídas | Os mesmos responsáveis e os membros escolhidos pelo proprietário do agente |
 | Alterar o Acesso | Apenas o proprietário do agente |
 | Alterar **Restringir detalhes de ferramentas** | O proprietário do agente e `owner` e `admin` do espaço de trabalho (apenas membros humanos) |
 
@@ -94,6 +99,8 @@ Arquivar cancela todas as execuções não concluídas do agente, incluindo as q
 </Callout>
 
 O proprietário do agente e os `owner` e `admin` do espaço de trabalho podem arquivar ou restaurar um agente.
+
+Arquivar libera o nome do agente, então um novo agente pode reutilizá-lo. Se um agente não arquivado estiver usando esse nome quando você restaurar, renomeie um dos dois primeiro.
 
 ## Próximos passos
 

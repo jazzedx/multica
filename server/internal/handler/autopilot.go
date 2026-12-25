@@ -352,15 +352,22 @@ func runToResponse(r db.AutopilotRun) AutopilotRunResponse {
 	}
 }
 
-// runToResponseSlim mirrors runToResponse but omits TriggerPayload, intended
-// for list endpoints where echoing the full webhook envelope (up to
-// 256 KiB × N rows) would dominate response size. Clients fetch the full
-// payload via GET /api/autopilots/{id}/runs/{runId} when the user opens
-// the run detail dialog.
-func runToResponseSlim(r db.AutopilotRun) AutopilotRunResponse {
-	resp := runToResponse(r)
-	resp.TriggerPayload = nil
-	return resp
+func runToResponseSlim(r db.ListAutopilotRunsRow) AutopilotRunResponse {
+	return runToResponse(db.AutopilotRun{
+		ID:            r.ID,
+		AutopilotID:   r.AutopilotID,
+		TriggerID:     r.TriggerID,
+		Source:        r.Source,
+		Status:        r.Status,
+		IssueID:       r.IssueID,
+		TaskID:        r.TaskID,
+		TriggeredAt:   r.TriggeredAt,
+		CompletedAt:   r.CompletedAt,
+		FailureReason: r.FailureReason,
+		ReasonCode:    r.ReasonCode,
+		Result:        r.Result,
+		CreatedAt:     r.CreatedAt,
+	})
 }
 
 // ── Request types ───────────────────────────────────────────────────────────
@@ -901,10 +908,6 @@ func (h *Handler) CreateAutopilot(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if h.projectIsArchived(r.Context(), h.Queries, projectID, wsUUID) {
-		writeProjectArchived(w)
-		return
-	}
 
 	// Parse before insert so a malformed payload doesn't open a transaction.
 	subscribers, ok := parseAutopilotSubscribers(w, req.Subscribers)
@@ -926,6 +929,10 @@ func (h *Handler) CreateAutopilot(w http.ResponseWriter, r *http.Request) {
 	// either this save commits first and revocation prunes it, or revocation
 	// commits first and this save rejects the departed subscriber.
 	if !h.lockAndValidateAutopilotSubscribers(w, r, qtx, subscribers, wsUUID) {
+		return
+	}
+
+	if !lockAutopilotProject(w, r, qtx, projectID, wsUUID) {
 		return
 	}
 
@@ -1237,8 +1244,7 @@ func (h *Handler) UpdateAutopilot(w http.ResponseWriter, r *http.Request) {
 	// paused autopilot in place stays allowed.
 	projectChanged := params.ProjectID != prev.ProjectID
 	resuming := nextStatus == "active" && prev.Status != "active"
-	if (projectChanged || resuming) && h.projectIsArchived(r.Context(), qtx, params.ProjectID, prev.WorkspaceID) {
-		writeProjectArchived(w)
+	if (projectChanged || resuming) && !lockAutopilotProject(w, r, qtx, params.ProjectID, prev.WorkspaceID) {
 		return
 	}
 	validateAssignee := typeSent || idSent || (req.Status != nil && *req.Status == "active")
@@ -1915,6 +1921,13 @@ func (h *Handler) validateAutopilotAssigneeForSave(
 			writeError(w, http.StatusUnprocessableEntity, "assignee agent is archived; pick a different agent")
 			return false
 		}
+		// A shared definition only runs for its owner, so the Autopilot's
+		// issues would fail for everyone else. The FOR SHARE lock above
+		// serializes this with UpdateAgent turning sharing on.
+		if agent.ShareDefinition {
+			writeErrorCode(w, http.StatusBadRequest, codeAutopilotSharedAgent, "a shared agent cannot be an Autopilot assignee")
+			return false
+		}
 		if requireRuntime && !agent.RuntimeID.Valid {
 			writeError(w, http.StatusUnprocessableEntity, "assignee agent needs a runtime before this autopilot can be active")
 			return false
@@ -1949,6 +1962,10 @@ func (h *Handler) validateAutopilotAssigneeForSave(
 		}
 		if leader.ArchivedAt.Valid {
 			writeError(w, http.StatusUnprocessableEntity, "squad leader is archived; pick a different squad or rotate the leader before assigning autopilot")
+			return false
+		}
+		if leader.ShareDefinition {
+			writeErrorCode(w, http.StatusBadRequest, codeAutopilotSharedSquad, "choose a squad without a shared leader for this autopilot")
 			return false
 		}
 		if requireRuntime && !leader.RuntimeID.Valid {
@@ -1988,15 +2005,31 @@ func (h *Handler) UpdateAutopilotTrigger(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	prev, err := h.Queries.GetAutopilotTrigger(r.Context(), triggerUUID)
-	if err != nil || uuidToString(prev.AutopilotID) != uuidToString(ap.ID) {
-		writeError(w, http.StatusNotFound, "trigger not found")
-		return
-	}
-
 	var req UpdateAutopilotTriggerRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	tx, err := h.TxStarter.Begin(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to update trigger")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	qtx := h.Queries.WithTx(tx)
+
+	// Merge omitted fields and decide whether to republish against the same
+	// locked row. A concurrent edit may have committed while we waited.
+	prev, err := qtx.LockAutopilotTriggerForUpdate(r.Context(), db.LockAutopilotTriggerForUpdateParams{
+		ID: triggerUUID, AutopilotID: ap.ID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "trigger not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to update trigger")
 		return
 	}
 
@@ -2089,14 +2122,6 @@ func (h *Handler) UpdateAutopilotTrigger(w http.ResponseWriter, r *http.Request)
 	}
 
 	userID := uuidToString(actor.UserID)
-
-	tx, err := h.TxStarter.Begin(r.Context())
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to update trigger")
-		return
-	}
-	defer tx.Rollback(r.Context())
-	qtx := h.Queries.WithTx(tx)
 
 	trigger, err := qtx.UpdateAutopilotTrigger(r.Context(), params)
 	if err != nil {
@@ -2393,10 +2418,6 @@ func (h *Handler) ListAutopilotRuns(w http.ResponseWriter, r *http.Request) {
 
 	resp := make([]AutopilotRunResponse, len(runs))
 	for i, run := range runs {
-		// Omit trigger_payload in the list response — a webhook envelope
-		// can be up to 256 KiB and `limit` defaults to 20, so the full
-		// list would be a ~5 MB worst case. Detail dialog fetches the
-		// full payload from GetAutopilotRun.
 		resp[i] = runToResponseSlim(run)
 	}
 	total, err := h.Queries.CountAutopilotRuns(r.Context(), autopilot.ID)

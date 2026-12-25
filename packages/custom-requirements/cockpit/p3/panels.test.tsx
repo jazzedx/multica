@@ -3,6 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { GatePrecheckPanel } from "./gate-precheck-panel";
 import { IntakePanel } from "./intake-panel";
+import {
+  artifactGateCards,
+  artifactGateItemsFromPrecheck,
+  locateTargetForItem,
+} from "../docs/docs-artifact-panel-model";
 
 const mocks = vi.hoisted(() => ({
   clarifyIntakeDraft: vi.fn(),
@@ -334,5 +339,76 @@ describe("MULT-239 G2 precheck per-item locate and clarify", () => {
     expect(document.activeElement).toBe(input);
     expect(mocks.requestGatePrecheck).toHaveBeenCalledTimes(1);
     expect(await screen.findByText(/请填写「排除项明确」的补充内容后再澄清/)).toBeTruthy();
+  });
+});
+
+describe("VTX-340 gate precheck items feeding the artifact gate cards", () => {
+  const blockedReport = {
+    available: true,
+    degraded: false,
+    reason: "",
+    retryable: false,
+    gateId: "gate_3",
+    gateTitle: "PRD 确认",
+    requirementType: "标准",
+    conclusion: "blocked" as const,
+    passed: 0,
+    missing: 1,
+    risks: 0,
+    disputed: 1,
+    items: [
+      {
+        id: "gate_3-risk",
+        key: "risks",
+        checklist: "风险等级与应对",
+        category: "acceptance",
+        status: "missing" as const,
+        detail: "§4.3 缺风险等级与应对措施",
+        evidence: [],
+        requiresConfirmation: true,
+      },
+      {
+        id: "gate_3-mobile",
+        key: "scope",
+        checklist: "范围是否包含移动端窄屏？",
+        category: "acceptance",
+        status: "disputed" as const,
+        detail: "PRD 只写了 1440 桌面端",
+        evidence: [],
+        requiresConfirmation: true,
+      },
+    ],
+    signoffItems: [],
+    evidence: [],
+  };
+
+  it("separates 待补全 from 待确认 items and derives the § locate target", () => {
+    const rows = artifactGateItemsFromPrecheck(blockedReport);
+    expect(rows.map((row) => [row.id, row.kind, row.target])).toEqual([
+      ["gate_3-risk", "supplement", "4.3"],
+      ["gate_3-mobile", "confirm", null],
+    ]);
+    expect(locateTargetForItem(blockedReport.items[0]!)).toBe("4.3");
+  });
+
+  it("keeps signing blocked until the missing item is completed", () => {
+    const blocked = artifactGateCards({
+      approvedGates: ["gate_2"],
+      records: {},
+      precheck: blockedReport,
+    });
+    expect(blocked[1]?.canSign).toBe(false);
+    const resolved = artifactGateCards({
+      approvedGates: ["gate_2"],
+      records: {},
+      precheck: {
+        ...blockedReport,
+        conclusion: "attention",
+        missing: 0,
+        items: [blockedReport.items[1]!],
+      },
+      resolvedConfirms: new Set(["gate_3:gate_3-mobile"]),
+    });
+    expect(resolved[1]?.canSign).toBe(true);
   });
 });

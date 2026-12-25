@@ -1,4 +1,4 @@
-import type React from "react";
+import { useImperativeHandle, type Ref } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -10,7 +10,10 @@ import { SquadDetailPage } from "./squad-detail-page";
 type QueryResult = { data?: unknown; isError?: boolean; isPending?: boolean };
 
 const mocks = vi.hoisted(() => ({
+  flushInstructions: vi.fn<() => string | null>(() => null),
   queries: {} as Record<string, QueryResult>,
+  // Every query the page mounted, by key.
+  asked: new Set<string>(),
   userId: "creator",
   openModal: vi.fn(),
   copyText: vi.fn(),
@@ -18,16 +21,17 @@ const mocks = vi.hoisted(() => ({
     updateSquad: vi.fn(),
     deleteSquad: vi.fn(),
     removeSquadMember: vi.fn(),
+    addSquadMember: vi.fn(),
   },
 }));
 
 vi.mock("@tanstack/react-query", () => ({
-  useQuery: (options: { queryKey?: readonly unknown[] }) => ({
-    isError: false,
-    isPending: false,
-    refetch: vi.fn(),
-    ...mocks.queries[(options.queryKey ?? []).join("/")],
-  }),
+  queryOptions: <T,>(options: T) => options,
+  useQuery: (options: { queryKey?: readonly unknown[] }) => {
+    const key = (options.queryKey ?? []).join("/");
+    mocks.asked.add(key);
+    return { isError: false, isPending: false, refetch: vi.fn(), ...mocks.queries[key] };
+  },
   useQueryClient: () => ({ invalidateQueries: vi.fn(), setQueryData: vi.fn() }),
   useMutation: ({ mutationFn }: { mutationFn: (input?: unknown) => Promise<unknown> }) => ({
     mutate: (input?: unknown) => void mutationFn(input),
@@ -40,7 +44,11 @@ vi.mock("@multica/core/workspace/queries", () => ({
   memberListOptions: () => ({ queryKey: ["members"] }),
   squadMemberStatusOptions: () => ({ queryKey: ["member-status"] }),
   squadBriefsOptions: () => ({ queryKey: ["briefs"] }),
-  workspaceKeys: { squads: () => ["squads"], squadBriefs: () => ["briefs"] },
+  workspaceKeys: {
+    squads: () => ["squads"],
+    squadMembers: (_wsId: string, squadId: string) => ["squads", squadId, "members"],
+    squadBriefs: () => ["briefs"],
+  },
 }));
 vi.mock("@multica/core/api", () => ({ api: mocks.api }));
 vi.mock("@multica/core/auth", () => ({
@@ -52,6 +60,7 @@ vi.mock("@multica/core/paths", () => ({
   useCurrentWorkspace: () => ({ id: "ws-1", slug: "acme" }),
   useWorkspacePaths: () => ({
     squads: () => "/acme/squads",
+    overview: () => "/acme/overview",
     newAgent: () => "/acme/agents/new",
     agentDetail: (id: string) => `/acme/agents/${id}`,
     issueDetail: (id: string) => `/acme/issues/${id}`,
@@ -75,13 +84,20 @@ vi.mock("../../editor/readonly-content", () => ({
   ReadonlyContent: ({ content }: { content: string }) => <div>{content}</div>,
 }));
 vi.mock("../../editor/content-editor", () => ({
-  ContentEditor: ({ value, onUpdate }: { value: string; onUpdate: (v: string) => void }) => (
-    <textarea
-      aria-label="Instructions editor"
-      value={value}
-      onChange={(event: React.ChangeEvent<HTMLTextAreaElement>) => onUpdate(event.target.value)}
-    />
-  ),
+  ContentEditor: function Instructions({ ref, value, onUpdate }: {
+    ref: Ref<{ flushPendingUpdate: () => string | null }>;
+    value: string;
+    onUpdate: (v: string) => void;
+  }) {
+    useImperativeHandle(ref, () => ({ flushPendingUpdate: mocks.flushInstructions }));
+    return (
+      <textarea
+        aria-label="Instructions editor"
+        value={value}
+        onChange={(event) => onUpdate(event.target.value)}
+      />
+    );
+  },
 }));
 vi.mock("../../editor/title-editor", () => ({
   TitleEditor: ({
@@ -199,12 +215,13 @@ function renderPage(search = "") {
     hash: "",
     getShareableUrl: (path) => `https://multica.test${path}`,
   };
-  renderWithI18n(
+  const page = () => (
     <NavigationProvider value={adapter}>
       <SquadDetailPage />
-    </NavigationProvider>,
+    </NavigationProvider>
   );
-  return adapter;
+  const { rerender } = renderWithI18n(page());
+  return { ...adapter, refresh: () => rerender(page()) };
 }
 
 function section(name: string) {
@@ -213,15 +230,36 @@ function section(name: string) {
 
 beforeEach(() => {
   seed();
+  mocks.asked.clear();
   mocks.userId = "creator";
   mocks.openModal.mockReset();
   mocks.copyText.mockReset().mockResolvedValue(true);
   mocks.api.updateSquad.mockReset().mockResolvedValue(SQUAD);
   mocks.api.deleteSquad.mockReset().mockResolvedValue(undefined);
+  mocks.api.addSquadMember.mockReset().mockResolvedValue(undefined);
   mocks.api.removeSquadMember.mockReset().mockResolvedValue(undefined);
 });
 
 describe("SquadDetailPage", () => {
+  // The run graph lives on the squads board; the page's part of it is the way there.
+  it("links to the squad's run graph on the squads board, and draws none of its own", () => {
+    renderPage();
+    const link = within(section("Members")).getByRole("link", { name: "Run graph" });
+    expect(link).toHaveAttribute("href", "/acme/overview?board=squads&squad=sq-1");
+    expect(screen.getAllByRole("link", { name: "Run graph" })).toHaveLength(1);
+    expect(screen.queryByRole("heading", { name: "Run graph" })).toBeNull();
+    // The page reads its roster and no collaboration snapshot: the board draws the graph.
+    expect(mocks.asked).toContain("squads/sq-1/members");
+    expect([...mocks.asked].filter((key) => key.includes("collaboration"))).toEqual([]);
+  });
+
+  it("offers the run graph to someone who cannot manage the squad", () => {
+    mocks.userId = "viewer";
+    renderPage();
+    expect(within(section("Members")).getByRole("link", { name: "Run graph" })).toBeInTheDocument();
+    expect(within(section("Members")).queryByRole("button", { name: "Add member" })).toBeNull();
+  });
+
   it("puts the squads list in the breadcrumb and the squad in the leaf", () => {
     renderPage();
     const header = screen.getByRole("banner");
@@ -280,13 +318,106 @@ describe("SquadDetailPage", () => {
     expect(within(recent).getByRole("link", { name: /Fix login/ })).toHaveAttribute("href", "/acme/issues/ARIE-2");
   });
 
+  it.each(["member", "admin"])("offers one shared definition and authorized agents for a %s", async (role) => {
+    const user = userEvent.setup();
+    const shared = {
+      workspace_id: "ws-1",
+      owner_id: "viewer",
+      permission_mode: "public_to",
+      invocation_targets: [{ target_type: "workspace" }],
+    };
+    seed(SQUAD, {
+      agents: { data: [
+        { ...shared, id: "team", name: "Workspace helper" },
+        { ...shared, id: "source", name: "Definition only", share_definition: true },
+        { ...shared, id: "mine", runtime_id: "mine-rt", name: "My personal copy", owner_id: "creator", definition_source_id: "source", permission_mode: "private" },
+        { ...shared, id: "revoked", name: "Revoked copy", owner_id: "creator", definition_unavailable: true },
+        { ...shared, id: "invited", name: "Explicit grant", invocation_targets: [{ target_type: "member", target_id: "creator" }] },
+        { ...shared, id: "restricted", name: "Restricted", invocation_targets: [{ target_type: "member", target_id: "viewer" }] },
+        { ...shared, id: "private", name: "Someone else's agent", permission_mode: "private" },
+        { ...shared, id: "archived", name: "Retired", archived_at: SQUAD.created_at },
+        { ...shared, id: "agent-2", name: "Already added" },
+      ] },
+      members: { data: [{ user_id: "creator", name: "Creator", role }, { user_id: "viewer", name: "Viewer", role: "member" }] },
+    });
+    mocks.queries["runtimes/ws-1/list"] = { data: [
+      { id: "mine-rt", workspace_id: "ws-1", owner_id: "creator", name: "Laptop", status: "offline" },
+    ] };
+    renderPage();
+    await user.click(within(section("Members")).getByRole("button", { name: "Add member" }));
+    await user.click(await screen.findByText("Select a member or agent"));
+    const search = await screen.findByPlaceholderText("Search members or agents...");
+    const picker = within(search.closest<HTMLElement>('[data-slot="popover-content"]')!);
+    for (const name of ["Workspace helper", "Definition only", "Explicit grant", "Viewer"]) {
+      expect(picker.getByText(name)).toBeInTheDocument();
+    }
+    for (const name of ["My personal copy", "Revoked copy", "Restricted", "Someone else's agent", "Retired", "Already added"]) {
+      expect(picker.queryByText(name)).toBeNull();
+    }
+    const binding = 'Shared agent · Requester’s computer · My copy "My personal copy" · My computer linked (offline) · Laptop';
+    expect(picker.getByText(binding)).toBeInTheDocument();
+    await user.type(search, "personal copy");
+    expect(picker.getAllByText("Definition only")).toHaveLength(1);
+    await user.click(picker.getByText(binding));
+    expect(screen.getByRole("button", { name: /Definition only.*My personal copy.*Laptop/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    expect(mocks.api.addSquadMember).toHaveBeenCalledWith("sq-1", { member_type: "agent", member_id: "source", use_personal_runtime: true, role: undefined });
+  });
+
+  it("shows the viewer's copy on the roster without exposing another person's copy or computer", () => {
+    const source = {
+      id: "source", workspace_id: "ws-1", name: "Reviewer", owner_id: "author", share_definition: true,
+      permission_mode: "public_to", invocation_targets: [{ target_type: "workspace" }],
+    };
+    const copy = {
+      ...source, share_definition: false, definition_source_id: source.id,
+      permission_mode: "private", owner_id: "viewer", name: "Review locally", id: "copy", runtime_id: "rt",
+    };
+    seed(SQUAD, {
+      agents: { data: [source, copy, { ...copy, name: "Other copy", id: "other", owner_id: "other" }] },
+      "squads/sq-1/members": { data: [{ ...member("source", "agent"), use_personal_runtime: true }] },
+      "runtimes/ws-1/list": { data: [
+        { id: "rt", workspace_id: "ws-1", owner_id: "viewer", status: "online", name: "Workstation" },
+      ] },
+    });
+    mocks.userId = "viewer";
+    const { refresh } = renderPage();
+    const roster = within(section("Members"));
+    expect(roster.getByText(/My copy "Review locally" · My computer linked · Workstation/)).toBeInTheDocument();
+    expect(roster.queryByText(/Other copy/)).toBeNull();
+    expect(roster.queryByRole("button", { name: "Add member" })).toBeNull();
+    mocks.userId = "creator";
+    refresh();
+    expect(roster.queryByText(/Review locally|Workstation|Other copy/)).toBeNull();
+    expect(roster.getByText(/Requester’s computer · Link on first use/)).toBeInTheDocument();
+    mocks.queries.agents = { data: [source, { ...copy, owner_id: "creator" }] };
+    refresh();
+    expect(roster.queryByText(/Workstation/)).toBeNull();
+    expect(roster.getByText(/My copy "Review locally" · Link on first use/)).toBeInTheDocument();
+  });
+
+  it("discards a selected agent when its run permission is revoked", async () => {
+    const user = userEvent.setup();
+    const agent = { id: "helper", name: "Helper", owner_id: "viewer", permission_mode: "public_to", invocation_targets: [{ target_type: "workspace" }] };
+    seed(SQUAD, { agents: { data: [agent] } });
+    const { refresh } = renderPage();
+    await user.click(within(section("Members")).getByRole("button", { name: "Add member" }));
+    await user.click(await screen.findByText("Select a member or agent"));
+    await user.click(await screen.findByText("Helper"));
+    expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
+    mocks.queries.agents = { data: [{ ...agent, share_definition: true }] };
+    refresh();
+    expect(screen.queryByText("Helper")).toBeNull();
+    expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+  });
+
   it("keeps per-member actions in the row menu", async () => {
     const user = userEvent.setup();
     const { push } = renderPage();
 
     await user.click(screen.getByRole("button", { name: "Actions for Kappa" }));
     await user.click(await screen.findByRole("menuitem", { name: "Make squad leader" }));
-    expect(mocks.api.updateSquad).toHaveBeenCalledWith("sq-1", { leader_id: "agent-2" });
+    expect(mocks.api.updateSquad).toHaveBeenCalledWith("sq-1", { leader_id: "agent-2" }, { workspaceId: "ws-1" });
 
     await user.click(screen.getByRole("button", { name: "Actions for Kappa" }));
     await user.click(await screen.findByRole("menuitem", { name: "Open agent detail" }));
@@ -300,6 +431,19 @@ describe("SquadDetailPage", () => {
     });
   });
 
+  it("can promote an accessible shared definition to squad leader", async () => {
+    const user = userEvent.setup();
+    mocks.queries.agents = { data: [
+      { id: "agent-lead", name: "Lambda", archived_at: null },
+      { id: "agent-2", name: "Kappa", archived_at: null, share_definition: true, permission_mode: "public_to", invocation_targets: [{ target_type: "workspace", target_id: null }] },
+    ] };
+    renderPage();
+
+    await user.click(screen.getByRole("button", { name: "Actions for Kappa" }));
+    expect(await screen.findByRole("menuitem", { name: "Open agent detail" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Make squad leader" })).toBeInTheDocument();
+  });
+
   it("switches how members hand off and previews what they receive", async () => {
     const user = userEvent.setup();
     renderPage();
@@ -308,7 +452,7 @@ describe("SquadDetailPage", () => {
     expect(within(collaboration).getByRole("radio", { name: /Leader assigns/ })).toHaveAttribute("aria-checked", "true");
     expect(within(collaboration).queryByText(/up to 3 rounds/)).toBeNull();
     await user.click(within(collaboration).getByRole("radio", { name: /Members hand off directly/ }));
-    expect(mocks.api.updateSquad).toHaveBeenCalledWith("sq-1", { handoff_mode: "direct" });
+    expect(mocks.api.updateSquad).toHaveBeenCalledWith("sq-1", { handoff_mode: "direct" }, { workspaceId: "ws-1" });
 
     const preview = section("What members receive");
     expect(within(preview).getByRole("tab", { name: "Kappa" })).toHaveAttribute("aria-selected", "true");
@@ -327,6 +471,31 @@ describe("SquadDetailPage", () => {
     expect(within(collaboration).getByText("Run failed → back to leader")).toBeInTheDocument();
   });
 
+  it.each(["Review only", ""])("saves pending instructions (%j) over an earlier edit", async (text) => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(within(section("Instructions")).getByRole("button", { name: "Edit" }));
+    const editor = screen.getByRole("textbox", { name: "Instructions editor" });
+    await user.clear(editor);
+    if (!text) await user.type(editor, "Earlier");
+    mocks.flushInstructions.mockReturnValueOnce(text);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(mocks.api.updateSquad).toHaveBeenCalledWith("sq-1", { instructions: text }, { workspaceId: "ws-1" });
+  });
+
+  it("keeps flushed instructions available for retry", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(within(section("Instructions")).getByRole("button", { name: "Edit" }));
+    await user.clear(screen.getByRole("textbox", { name: "Instructions editor" }));
+    mocks.api.updateSquad.mockRejectedValueOnce(new Error("offline"));
+    mocks.flushInstructions.mockReturnValueOnce("Review only");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByRole("textbox", { name: "Instructions editor" })).toHaveValue("Review only");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(mocks.api.updateSquad).toHaveBeenNthCalledWith(2, "sq-1", { instructions: "Review only" }, { workspaceId: "ws-1" });
+  });
+
   it("edits instructions in place", async () => {
     const user = userEvent.setup();
     renderPage();
@@ -336,7 +505,7 @@ describe("SquadDetailPage", () => {
     await user.clear(editor);
     await user.type(editor, "Ship small.");
     await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(mocks.api.updateSquad).toHaveBeenCalledWith("sq-1", { instructions: "Ship small." });
+    expect(mocks.api.updateSquad).toHaveBeenCalledWith("sq-1", { instructions: "Ship small." }, { workspaceId: "ws-1" });
   });
 
   it("renames the squad in place and keeps the name when it is cleared", async () => {
@@ -347,7 +516,7 @@ describe("SquadDetailPage", () => {
     await user.clear(name);
     await user.type(name, "  Night Shift ");
     await user.tab();
-    expect(mocks.api.updateSquad).toHaveBeenCalledWith("sq-1", { name: "Night Shift" });
+    expect(mocks.api.updateSquad).toHaveBeenCalledWith("sq-1", { name: "Night Shift" }, { workspaceId: "ws-1" });
 
     mocks.api.updateSquad.mockClear();
     await user.clear(screen.getByRole("textbox", { name: "Squad name" }));
@@ -379,7 +548,7 @@ describe("SquadDetailPage", () => {
     await user.tab();
     expect(mocks.api.updateSquad).toHaveBeenCalledWith("sq-1", {
       description: "Ships the risky stuff carefully",
-    });
+    }, { workspaceId: "ws-1" });
 
     mocks.api.updateSquad.mockClear();
     await user.click(screen.getByRole("button", { name: /Ships the risky stuff/ }));
@@ -408,7 +577,7 @@ describe("SquadDetailPage", () => {
     expect(mocks.api.updateSquad).toHaveBeenCalledTimes(2);
     expect(mocks.api.updateSquad).toHaveBeenLastCalledWith("sq-1", {
       description: "Ships the risky stuff carefully",
-    });
+    }, { workspaceId: "ws-1" });
   });
 
   it("lists the squad's properties in the panel", () => {

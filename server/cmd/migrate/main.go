@@ -139,7 +139,53 @@ var pgBigmOperatorClass = extensionOperatorClass{
 // migrations costs one to_regclass lookup each, and only on a database where
 // they are still pending: a fresh self-hosted install, which is exactly where an
 // interrupted build would otherwise leave a permanently unusable index.
-var concurrentIndexCleanups = map[string]string{
+var concurrentIndexCleanups = withForkIndexCleanups(map[string]string{
+	"857_comment_delivery_obligation_agent_idx":                 "idx_comment_delivery_obligation_agent",
+	"856_comment_delivery_obligation_workspace_issue_idx":       "idx_comment_delivery_obligation_workspace_issue",
+	"851_runtime_rate_limit_workspace_idx":                      "idx_runtime_rate_limit_workspace_id",
+	"850_comment_delivery_obligation_due_idx":                   "idx_comment_delivery_obligation_due",
+	"849_comment_delivery_obligation_unique_idx":                "uq_comment_delivery_obligation_target",
+	"847_autopilot_run_triggered_at_idx":                        "idx_autopilot_run_triggered_at",
+	"840_comment_delegated_failure_unsettled_task_idx":          "idx_comment_delegated_failure_unsettled_task",
+	"838_task_usage_task_covering_idx":                          "idx_task_usage_task_covering",
+	"837_issue_child_event_parent_idx":                          "idx_issue_child_event_parent",
+	"836_issue_child_event_child_idx":                           "idx_issue_child_event_child",
+	"835_issue_unread_issue_idx":                                "idx_issue_unread_issue",
+	"834_task_supplement_issue_idx":                             "idx_task_supplement_issue",
+	"833_task_supplement_capability_issue_idx":                  "idx_task_supplement_capability_issue",
+	"832_activity_log_status_changed_idx":                       "idx_activity_log_status_changed",
+	"831_cli_login_code_consumed_idx":                           "idx_cli_login_code_consumed",
+	"830_cli_login_code_unredeemed_expires_idx":                 "idx_cli_login_code_unredeemed_expires",
+	"829_cli_login_code_user_idx":                               "idx_cli_login_code_user",
+	"828_cli_login_code_challenge_idx":                          "idx_cli_login_code_challenge",
+	"824_agent_active_name_unique_idx":                          "agent_workspace_active_name_unique",
+	"823_github_pr_check_run_incomplete_idx":                    "idx_github_pull_request_check_run_incomplete",
+	"822_github_pr_open_draft_idx":                              "idx_github_pull_request_open_draft",
+	"820_issue_wakeup_pr_conflicts_index":                       "idx_issue_wakeup_pr_conflicts_issue",
+	"817_lark_app_connection_workspace_idx":                     "idx_lark_app_connection_workspace",
+	"816_channel_chat_session_binding_chat_idx":                 "idx_channel_chat_session_binding_chat",
+	"815_lark_app_connection_owner_ws_idx":                      "uq_lark_app_connection_owner_ws",
+	"813_mcp_call_log_user_idx":                                 "idx_mcp_call_log_user",
+	"812_mcp_oauth_grant_user_id_idx":                           "idx_mcp_oauth_grant_user_id",
+	"811_mcp_oauth_token_user_idx":                              "idx_mcp_oauth_token_user",
+	"810_mcp_oauth_auth_code_user_idx":                          "idx_mcp_oauth_auth_code_user",
+	"809_mcp_oauth_auth_code_workspace_idx":                     "idx_mcp_oauth_auth_code_workspace",
+	"808_personal_access_token_workspace_idx":                   "idx_personal_access_token_workspace",
+	"807_mcp_call_log_ws_created_idx":                           "idx_mcp_call_log_ws_created",
+	"806_mcp_call_log_created_at_idx":                           "idx_mcp_call_log_created_at",
+	"805_mcp_call_log_ws_user_created_idx":                      "idx_mcp_call_log_ws_user_created",
+	"802_mcp_oauth_auth_code_expires_idx":                       "idx_mcp_oauth_auth_code_expires",
+	"801_mcp_oauth_token_workspace_idx":                         "idx_mcp_oauth_token_workspace",
+	"800_mcp_oauth_grant_workspace_idx":                         "idx_mcp_oauth_grant_workspace",
+	"799_mcp_oauth_grant_user_idx":                              "idx_mcp_oauth_grant_user",
+	"798_mcp_oauth_token_grant_idx":                             "idx_mcp_oauth_token_grant",
+	"797_mcp_oauth_token_hash_idx":                              "uq_mcp_oauth_token_hash",
+	"793_doc_folder_owner_idx":                                  "doc_folder_owner_private_idx",
+	"792_doc_owner_idx":                                         "doc_owner_private_idx",
+	"789_agent_task_queue_agent_active_index":                   "idx_agent_task_queue_agent_active",
+	"788_issue_notify_cursor_workspace_idx":                     "idx_issue_notify_cursor_workspace_id",
+	"787_issue_notify_cursor_pending_idx":                       "idx_issue_notify_cursor_pending_since",
+	"784_project_folder_parent_name_idx":                        "uq_project_folder_parent_name",
 	"787_task_phase_usage_issue_idx":                            "idx_task_phase_usage_issue",
 	"786_task_phase_timing_issue_idx":                           "idx_task_phase_timing_issue",
 	"785_task_phase_usage_workspace_idx":                        "idx_task_phase_usage_workspace",
@@ -453,7 +499,7 @@ var concurrentIndexCleanups = map[string]string{
 	"482_agent_task_queue_telemetry_started_index":              "idx_agent_task_queue_telemetry_started",
 	"484_issue_triage_state_index":                              "idx_issue_triage_state",
 	"537_issue_duplicate_of_index":                              "idx_issue_duplicate_of",
-}
+})
 
 // concurrentDownIndexCleanups covers every migration whose down direction
 // rebuilds an index with CREATE INDEX CONCURRENTLY. An interrupted rollback
@@ -461,6 +507,8 @@ var concurrentIndexCleanups = map[string]string{
 // the retry, while a bare CREATE would stay wedged on "already exists"; both
 // cases need direction-specific cleanup before the rollback can retry safely.
 var concurrentDownIndexCleanups = map[string]string{
+	"826_agent_name_unique_rollback_idx":                    "agent_workspace_name_unique",
+	"785_project_folder_drop_workspace_name_idx":            "uq_project_folder_workspace_name",
 	"740_task_usage_hourly_drop_legacy_key":                 "uq_task_usage_hourly_key",
 	"741_task_usage_hourly_dirty_drop_legacy_key":           "uq_task_usage_hourly_dirty_key",
 	"730_drop_remote_app_connection_owner_idx":              "uq_remote_app_connection_owner",
@@ -1080,9 +1128,13 @@ func runMigrations(ctx context.Context, pool *pgxpool.Pool, opts runOptions) err
 		return fmt.Errorf("create migrations table: %w", err)
 	}
 
+	if err := syncRenamedMigrations(ctx, conn, tableIdent); err != nil {
+		return err
+	}
+
 	existsSQL := fmt.Sprintf("SELECT EXISTS(SELECT 1 FROM %s WHERE version = $1)", tableIdent)
-	insertSQL := fmt.Sprintf("INSERT INTO %s (version) VALUES ($1)", tableIdent)
-	deleteSQL := fmt.Sprintf("DELETE FROM %s WHERE version = $1", tableIdent)
+	insertSQL := recordMigrationSQL(tableIdent)
+	deleteSQL := forgetMigrationSQL(tableIdent)
 
 	for _, file := range opts.Files {
 		version := migrations.ExtractVersion(file)
@@ -1138,9 +1190,9 @@ func runMigrations(ctx context.Context, pool *pgxpool.Pool, opts runOptions) err
 		}
 
 		if opts.Direction == "up" {
-			_, err = conn.Exec(ctx, insertSQL, version)
+			_, err = conn.Exec(ctx, insertSQL, recordedNames(version))
 		} else {
-			_, err = conn.Exec(ctx, deleteSQL, version)
+			_, err = conn.Exec(ctx, deleteSQL, recordedNames(version))
 		}
 		if err != nil {
 			return fmt.Errorf("record migration %q: %w", version, err)

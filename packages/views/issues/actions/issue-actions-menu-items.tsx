@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import {
   AppWindow,
   ArrowDown,
+  ArrowRightToLine,
   ArrowUp,
   Calendar,
   CalendarClock,
@@ -31,6 +32,7 @@ import {
   UserMinus,
   Zap,
 } from "@multica/ui/icons";
+import { usePinProjectIssue, useUnpinProjectIssue } from "@multica/core/issues/mutations";
 import { useIssueDeletion } from "@multica/core/issues/use-issue-deletion";
 import { useIsGuest } from "@multica/core/permissions";
 import type { AgentTask, Issue } from "@multica/core/types";
@@ -51,6 +53,7 @@ import { useModalStore } from "@multica/core/modals";
 import { useIssueStatusOptions } from "../utils/status-options";
 import { useStatusLabel } from "../utils/status-label";
 import { issueTasksOptions } from "@multica/core/issues/queries";
+import { isImeComposing } from "@multica/core/utils";
 import { StatusIcon } from "../components/status-icon";
 import { PriorityIcon } from "../components/priority-icon";
 import { selectIssueTasks } from "../surface/activity";
@@ -64,6 +67,7 @@ import {
 } from "../../common/menu-primitives";
 import type { UseIssueActionsResult } from "./use-issue-actions";
 import { InboxRestoreMenuItem } from "./inbox-restore";
+import { IssueSnoozeMenuItem } from "./issue-snooze-menu";
 import { PluginHookMenuItems, PluginModalMenuItems } from "../../plugins";
 import { useLocale, useT } from "../../i18n";
 
@@ -106,6 +110,7 @@ export function IssueActionsMenuItems({
   onShowInSidebar,
 }: IssueActionsMenuItemsProps) {
   const { t } = useT("issues");
+  const { t: tLayout } = useT("layout");
   const locale = useLocale();
   const formatDate = (date: string) => formatDateOnly(date, { month: "short", day: "numeric" }, locale);
   const wsId = useWorkspaceId();
@@ -130,6 +135,16 @@ export function IssueActionsMenuItems({
   const unread = useIssueUnread(wsId, sidebar ? issue.id : "");
   const { mutate: markRead } = useMarkIssueRead(wsId);
   const { mutate: markUnread } = useMarkIssueUnread(wsId);
+  const { mutateAsync: pinInProject } = usePinProjectIssue();
+  const { mutateAsync: unpinInProject } = useUnpinProjectIssue();
+  const pinnedInProject = issue.pinned_rank != null;
+  const toggleProjectPin = () => {
+    if (!issue.project_id) return;
+    const request = pinnedInProject
+      ? unpinInProject({ projectId: issue.project_id, issueId: issue.id })
+      : pinInProject({ projectId: issue.project_id, issueId: issue.id });
+    void request.catch(() => toast.error(tLayout(($) => $.panels.work.issue_order_failed)));
+  };
   const {
     isPinned,
     updateField,
@@ -206,7 +221,7 @@ export function IssueActionsMenuItems({
 
   return (
     <>
-      {sidebar ? (
+      {sidebar && (
         <>
           <div className="px-2 pt-1 pb-1.5">
             <div className="text-caption text-muted-foreground">{issue.identifier}</div>
@@ -216,15 +231,15 @@ export function IssueActionsMenuItems({
           </div>
           <P.Separator />
         </>
-      ) : guest ? null : (
+      )}
+      {!guest && (
+        <P.Item onClick={openRename}>
+          <Pencil className="h-3.5 w-3.5" />
+          {t(($) => $.actions.rename_issue)}
+        </P.Item>
+      )}
+      {!sidebar && !guest && (
         <>
-          {/* Rename leads the menu: it is the only entry that changes what the
-              issue *is* rather than a property of it, and on list/board rows
-              it is the only way to reach the title at all. */}
-          <P.Item onClick={openRename}>
-            <Pencil className="h-3.5 w-3.5" />
-            {t(($) => $.actions.rename_issue)}
-          </P.Item>
           {/* Top level rather than under Relations: on a long issue the
               sub-issues section's own "+" is scrolled far out of reach, and
               this menu is pinned in the header. */}
@@ -425,6 +440,13 @@ export function IssueActionsMenuItems({
         )}
         {isPinned ? t(($) => $.actions.unpin_from_sidebar) : t(($) => $.actions.pin_to_sidebar)}
       </P.Item>
+      {sidebar && issue.project_id && (
+        <P.Item onClick={toggleProjectPin} disabled={guest}>
+          <ArrowRightToLine className="h-3.5 w-3.5 -rotate-90" />
+          {pinnedInProject ? t(($) => $.actions.unpin_in_project) : t(($) => $.actions.pin_in_project)}
+        </P.Item>
+      )}
+      <IssueSnoozeMenuItem issue={issue} primitives={P} onClose={onClose} />
       {onShowInSidebar && (
         <P.Item onClick={onShowInSidebar}>
           <LocateFixed className="h-3.5 w-3.5" />
@@ -574,7 +596,7 @@ export function SubmenuPanel({ children }: { children: ReactNode }) {
         // search box while the user types in it.
         const el = ref.current;
         if (el && !el.style.minHeight) el.style.minHeight = `${el.offsetHeight}px`;
-        if (e.key !== "Escape" && e.key !== "Tab") e.stopPropagation();
+        if (isImeComposing(e) || (e.key !== "Escape" && e.key !== "Tab")) e.stopPropagation();
       }}
     >
       {children}

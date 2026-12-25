@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { QuickAction } from "@multica/core/types";
+import { SHARED_AGENT_USE_BUNDLES } from "../../agents/shared-agent-use";
 import { renderWithI18n } from "../../test/i18n";
 import { QuickActionsMenu, QuickActionsSection } from "./quick-actions-section";
 
@@ -202,6 +203,19 @@ describe("QuickActionsSection", () => {
     expect(screen.getByText(/can’t run this quick action/i)).toBeInTheDocument();
     // A refusal is explained, not toasted as a transient failure.
     expect(toastCalls).toHaveLength(0);
+  });
+
+  it("tells a member who has no copy of the squad's shared agent to set one up", async () => {
+    reasonCode = "agent_runtime_required";
+    runMock.mockRejectedValue(new Error("the target needs a runtime"));
+    renderWithI18n(<QuickActionsSection issueId="i-1" />);
+
+    fireEvent.click(screen.getByText("Code Review"));
+
+    await waitFor(() => expect(toastCalls).toEqual([
+      { kind: "error", message: SHARED_AGENT_USE_BUNDLES.en.quick_action_setup.replace("{{name}}", "Code Review") },
+    ]));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   it("toasts a non-permission failure instead of opening the dialog", async () => {

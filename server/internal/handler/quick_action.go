@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/fieldlimit"
 	"github.com/multica-ai/multica/server/internal/logger"
+	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/dbid"
@@ -350,7 +351,7 @@ func (c quickActionCatalog) resolve(qa db.QuickAction) (quickActionTarget, bool)
 		return quickActionTarget{}, false
 	}
 	return quickActionTarget{Agent: agent, Name: agent.Name, Found: true},
-		c.publicAgents[uuidToString(agent.ID)] && agent.PermissionMode == "public_to"
+		c.publicAgents[uuidToString(agent.ID)] && agent.PermissionMode == "public_to" && !agent.ShareDefinition
 }
 
 // quickActionToResponseFrom builds a row's response off the batched catalog.
@@ -395,7 +396,7 @@ func (h *Handler) quickActionToResponse(ctx context.Context, qa db.QuickAction) 
 	resp.TargetMissing = !target.Found
 	if target.Found {
 		resp.TargetName = target.Name
-		resp.TargetPublic = qa.AssigneeType == "" || h.agentInvocableByEveryone(ctx, target.Agent)
+		resp.TargetPublic = qa.AssigneeType == "" || h.quickActionTargetPublic(ctx, target)
 	}
 	return resp
 }
@@ -692,7 +693,7 @@ func (h *Handler) UpdateQuickAction(w http.ResponseWriter, r *http.Request) {
 		params.AssigneeType = pgtype.Text{String: newType, Valid: true}
 		params.AssigneeID = newUUID
 	}
-	if !h.validateQuickActionBinding(w, r, newType, newUUID, wsUUID, visibility) {
+	if check, as := quickActionBindingCheck(existing, newType, newUUID, visibility, req.Status); check && !h.validateQuickActionBinding(w, r, newType, newUUID, wsUUID, as) {
 		return
 	}
 
@@ -791,8 +792,8 @@ func (h *Handler) validateQuickActionBinding(w http.ResponseWriter, r *http.Requ
 	// A public action promises "everyone can run this". Binding a target the
 	// team cannot invoke would make that promise false on the first click, so
 	// it is refused at write time instead.
-	if visibility == "public" && !h.agentInvocableByEveryone(r.Context(), target.Agent) {
-		writeError(w, http.StatusBadRequest, "a public quick action must use an agent every workspace member can trigger; make the agent public or set this action to private")
+	if visibility == "public" && !h.quickActionTargetPublic(r.Context(), target) {
+		writeQuickActionNotPublic(w, target)
 		return false
 	}
 	return true
@@ -830,8 +831,7 @@ func (h *Handler) RenderQuickAction(w http.ResponseWriter, r *http.Request) {
 	actorType, actorID := h.resolveActor(r, userID, workspaceID)
 	// Same gate as the run path: the preview would otherwise hand a user the
 	// exact text needed to trigger an agent they may not invoke.
-	if qa.AssigneeType != "" && !h.canInvokeAgent(r.Context(), target.Agent, actorType, actorID, h.invokeOriginatorFromRequest(r, actorType, actorID), workspaceID) {
-		h.writeDispatchBlocked(w, http.StatusForbidden, ReasonInvocationNotAllowed)
+	if !h.allowQuickAction(w, r, qa, target, actorType, actorID, h.invokeOriginatorFromRequest(r, actorType, actorID), workspaceID) {
 		return
 	}
 
@@ -898,8 +898,7 @@ func (h *Handler) RunQuickAction(w http.ResponseWriter, r *http.Request) {
 	originatorUserID := h.invokeOriginatorFromRequest(r, actorType, actorID)
 	// The single permission gate. Issue visibility never implies the right to
 	// trigger someone's private agent.
-	if qa.AssigneeType != "" && !h.canInvokeAgent(r.Context(), target.Agent, actorType, actorID, originatorUserID, workspaceID) {
-		h.writeDispatchBlocked(w, http.StatusForbidden, ReasonInvocationNotAllowed)
+	if !h.allowQuickAction(w, r, qa, target, actorType, actorID, originatorUserID, workspaceID) {
 		return
 	}
 
@@ -933,16 +932,18 @@ func (h *Handler) RunQuickAction(w http.ResponseWriter, r *http.Request) {
 
 	resp := commentToResponse(comment, nil, nil)
 	resp.IssueRevision = created.IssueRevision
-	h.publish(protocol.EventCommentCreated, workspaceID, actorType, actorID, map[string]any{
+	payload := map[string]any{
 		"comment":             resp,
 		"issue_title":         issue.Title,
 		"issue_assignee_type": textToPtr(issue.AssigneeType),
 		"issue_assignee_id":   uuidToPtr(issue.AssigneeID),
 		"issue_status":        issue.Status,
 		"issue_revision":      created.IssueRevision,
-	})
+	}
+	service.AddCommentIssueTouch(payload, created.IssueUpdatedAt, created.IssueLastActivityAt)
+	h.publish(protocol.EventCommentCreated, workspaceID, actorType, actorID, payload)
 
-	resp.TriggerOutcomes = h.triggerTasksForComment(r.Context(), issue, comment, nil, actorType, actorID, originatorUserID, nil, commentSteerRequest{})
+	resp.TriggerOutcomes, _ = h.triggerTasksForComment(r.Context(), issue, comment, nil, actorType, actorID, originatorUserID, nil, commentSteerRequest{})
 
 	// Usage telemetry is best-effort and deliberately outside the run's
 	// success path: a failed counter must never cost the user the run.

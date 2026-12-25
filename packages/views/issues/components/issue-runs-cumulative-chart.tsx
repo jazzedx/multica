@@ -42,7 +42,7 @@ const HOVER_CARD_ROOM_PX = 298;
 const TIME_TAG_HALF_PX = 48;
 
 function laneTone(run: TimelineRun, isPeak: boolean): string {
-  if (run.active) return "bg-info animate-pulse";
+  if (run.active) return "bg-info animate-pulse motion-reduce:animate-none";
   if (run.task.status === "failed") return "bg-destructive";
   if (run.task.status === "cancelled") return "bg-faint-foreground";
   return isPeak ? "bg-chart-1" : "bg-chart-2";
@@ -192,12 +192,12 @@ export function RunCumulativeChart({
         {/* Lane labels, aligned with the lanes in the plot column. */}
         <div className="w-24 shrink-0" aria-hidden>
           <div style={{ height: plotHeight }} />
-          <div className={cn(plotHeight > 0 && "mt-[9px]")}>
+          <div className={cn(plotHeight > 0 && "mt-2")}>
             {timeline.lanes.map((lane) => (
               <div key={lane.agentId} className="flex h-5 min-w-0 items-center gap-1.5">
-                <ActorAvatar actorType="agent" actorId={lane.agentId} size="xs" />
+                <ActorAvatar actorType="agent" actorId={lane.agentId} name={timeline.agentNames.get(lane.agentId)} profileRequiresDirectoryEntry size="xs" />
                 <span className="truncate text-micro text-muted-foreground">
-                  {getActorName("agent", lane.agentId)}
+                  {timeline.agentNames.get(lane.agentId) ?? getActorName("agent", lane.agentId)}
                 </span>
               </div>
             ))}
@@ -273,15 +273,15 @@ export function RunCumulativeChart({
           {/* Rows, not tracks, carry `data-lane`, and they touch: moving from one
               lane to the next never crosses a gap that belongs to no lane, which
               would briefly hand the hover to every agent's runs. */}
-          <div className={cn(plotHeight > 0 && "mt-[9px]")}>
+          <div className={cn(plotHeight > 0 && "mt-2")}>
             {timeline.lanes.map((lane) => (
-              <div key={lane.agentId} data-lane={lane.agentId} className="py-[3px]">
+              <div key={lane.agentId} data-lane={lane.agentId} className="py-1">
                 <div className="relative h-3.5 rounded-xs bg-muted/60">
                   {lane.runs.map((run) => (
                     <span
                       key={run.task.id}
                       className={cn(
-                        "absolute inset-y-0.5 min-w-[3px] rounded-xs transition-opacity",
+                        "absolute inset-y-0.5 min-w-1 rounded-xs transition-opacity",
                         laneTone(run, run === peak),
                         hovered && run !== hovered && "opacity-35",
                       )}
@@ -307,7 +307,7 @@ export function RunCumulativeChart({
               <div
                 aria-hidden
                 data-hover-card
-                className="pointer-events-none absolute z-20 w-max max-w-72 rounded-lg border bg-popover px-2.5 py-1.5 text-caption text-popover-foreground shadow-[var(--menu-shadow)]"
+                className="pointer-events-none absolute z-20 w-max max-w-72 rounded-lg border bg-popover px-2.5 py-1.5 text-caption text-popover-foreground shadow-menu"
                 style={{
                   left: `${hoverX}%`,
                   top: cardTop,
@@ -433,8 +433,8 @@ function CumulativeRunCard({ run }: { run: TimelineRun }) {
         {(label) => <span className="truncate font-medium">{[run.task.issue_identifier, label].filter(Boolean).join(" · ")}</span>}
       </RunTriggerLabel>
       <span className="flex min-w-0 items-center gap-1.5 text-micro text-muted-foreground">
-        <ActorAvatar actorType="agent" actorId={run.task.agent_id} size="xs" />
-        <span className="truncate">{[getActorName("agent", run.task.agent_id), ...facts].join(" · ")}</span>
+        <ActorAvatar actorType="agent" actorId={run.task.agent_id} name={run.task.agent_name} profileRequiresDirectoryEntry size="xs" />
+        <span className="truncate">{[run.task.agent_name || getActorName("agent", run.task.agent_id), ...facts].join(" · ")}</span>
       </span>
       <span className="text-micro tabular-nums">
         <span className="font-medium">

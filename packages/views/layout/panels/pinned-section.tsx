@@ -15,6 +15,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { Archive, Folder, X } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
+import { TruncatedMarqueeTooltip } from "@multica/ui/components/common/marquee-tooltip";
 import { ShimmerText } from "@multica/ui/components/common/shimmer-text";
 import { ApiError } from "@multica/core/api";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
@@ -38,12 +39,14 @@ import {
   ISSUE_ROW_LINK_CLASS,
   IssueAgentBadge,
   IssueUnreadDot,
+  IssueWaitingBadge,
   PrivateProjectLock,
   SIDEBAR_SHIMMER_CLASS,
   SidebarIssueStatus,
   issueRowMenuOpenClass,
   unreadIssueHref,
   useIssueAgentState,
+  useIssueWaitingWakeup,
 } from "./sidebar-tree";
 
 // Stable empty default: an inline `= []` on useQuery is a new reference every
@@ -117,7 +120,16 @@ export function usePanelPins(
 
 type PanelPins = ReturnType<typeof usePanelPins>;
 
-export function PinnedSection({ pins, wsId }: { pins: PanelPins; wsId: string }) {
+export function PinnedSection({
+  pins,
+  wsId,
+  openIssueId = null,
+}: {
+  pins: PanelPins;
+  wsId: string;
+  /** The issue open in the workspace, wherever it was opened from: its pin stays bold. */
+  openIssueId?: string | null;
+}) {
   const { t } = useT("layout");
   const deletePin = useDeletePin();
   const reorderPins = useReorderPins();
@@ -177,6 +189,7 @@ export function PinnedSection({ pins, wsId }: { pins: PanelPins; wsId: string })
                 active={isPinActive(pin)}
                 onUnpin={() => deletePin.mutate({ itemType: pin.item_type, itemId: pin.item_id })}
                 wsId={wsId}
+                openIssueId={openIssueId}
               />
             ))}
           </PanelList>
@@ -186,7 +199,7 @@ export function PinnedSection({ pins, wsId }: { pins: PanelPins; wsId: string })
         <button
           type="button"
           aria-expanded={expanded}
-          className={cn(PANEL_ROW_CLASS, panelRowStateClass(false), "pl-[2.375rem] text-caption")}
+          className={cn(PANEL_ROW_CLASS, panelRowStateClass(false), "pl-9.5 text-caption")}
           onClick={() => setExpanded(!expanded)}
         >
           {expanded
@@ -205,6 +218,7 @@ function SortablePinItem({
   label,
   iconNode,
   active,
+  emphasized = active,
   running = false,
   unread = false,
   labelSuffix,
@@ -217,6 +231,8 @@ function SortablePinItem({
   label: string;
   iconNode: React.ReactNode;
   active: boolean;
+  /** A pinned issue that is open in the workspace keeps its title bold. */
+  emphasized?: boolean;
   /** Shimmers the label while an agent works on the pinned issue. */
   running?: boolean;
   /** Brightens the label while the issue has an unread agent result. */
@@ -229,6 +245,40 @@ function SortablePinItem({
 }) {
   const { t } = useT("layout");
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: pin.id });
+
+  const pinLink = (
+    <AppLink
+      href={href}
+      newTabTitle={label}
+      data-issue-id={issue?.id}
+      draggable={false}
+      aria-current={active ? "page" : undefined}
+      className={cn(ISSUE_ROW_LINK_CLASS, "gap-2.5")}
+    >
+      <span className="flex min-w-0 flex-1 items-center gap-1.5">
+        <ShimmerText
+          active={running}
+          data-marquee-title={issue ? "" : undefined}
+          className={cn(
+            "min-w-0 truncate",
+            SIDEBAR_SHIMMER_CLASS,
+            emphasized && issue && "font-medium",
+            unread && "font-medium text-foreground",
+          )}
+        >
+          {label}
+        </ShimmerText>
+        {labelSuffix}
+      </span>
+      {/* Holds the same right-edge slot as a tree row's avatars, and yields
+          it to the unpin button on hover. */}
+      {trailing && (
+        <span className="flex shrink-0 items-center transition-opacity duration-150 motion-reduce:transition-none group-hover/pin:opacity-0 group-focus-within/pin:opacity-0">
+          {trailing}
+        </span>
+      )}
+    </AppLink>
+  );
 
   const row = (
     <div
@@ -243,31 +293,13 @@ function SortablePinItem({
       )}
     >
       {iconNode}
-      <AppLink
-        href={href}
-        newTabTitle={label}
-        data-issue-id={issue?.id}
-        draggable={false}
-        aria-current={active ? "page" : undefined}
-        className={cn(ISSUE_ROW_LINK_CLASS, "gap-2.5")}
-      >
-        <span className="flex min-w-0 flex-1 items-center gap-1.5">
-          <ShimmerText
-            active={running}
-            className={cn("min-w-0 truncate", SIDEBAR_SHIMMER_CLASS, unread && "text-foreground")}
-          >
-            {label}
-          </ShimmerText>
-          {labelSuffix}
-        </span>
-        {/* Holds the same right-edge slot as a tree row's avatars, and yields
-            it to the unpin button on hover. */}
-        {trailing && (
-          <span className="flex shrink-0 items-center transition-opacity duration-150 motion-reduce:transition-none group-hover/pin:opacity-0 group-focus-within/pin:opacity-0">
-            {trailing}
-          </span>
-        )}
-      </AppLink>
+      {issue ? (
+        <TruncatedMarqueeTooltip content={label}>
+          {pinLink}
+        </TruncatedMarqueeTooltip>
+      ) : (
+        pinLink
+      )}
     </div>
   );
 
@@ -275,7 +307,7 @@ function SortablePinItem({
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={cn("group/pin relative transition-opacity duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none", isDragging && "opacity-30")}
+      className={cn("group/pin relative transition-opacity duration-150 ease-ui-out motion-reduce:transition-none", isDragging && "opacity-30")}
       {...attributes}
       {...listeners}
     >
@@ -313,17 +345,21 @@ function PinRow({
   active,
   onUnpin,
   wsId,
+  openIssueId,
 }: {
   pin: PinnedItem;
   active: boolean;
   onUnpin: () => void;
   wsId: string;
+  openIssueId: string | null;
 }) {
   const { t: tProjects } = useT("projects");
   const p = useWorkspacePaths();
   const isIssue = pin.item_type === "issue";
   const agents = useIssueAgentState(wsId, isIssue ? pin.item_id : "");
+  const waitingWakeup = useIssueWaitingWakeup(wsId, isIssue && !agents ? pin.item_id : "");
   const unread = useIssueUnread(wsId, isIssue ? pin.item_id : "");
+  const inFlight = Boolean(agents || waitingWakeup);
   const statusCatalog = useIssueStatuses(wsId);
   const statusLabel = useStatusLabel(wsId);
   const issueQuery = useQuery({ ...issueDetailOptions(wsId, pin.item_id), enabled: isIssue });
@@ -352,9 +388,18 @@ function PinRow({
         onUnpin={onUnpin}
         label={issue.title}
         active={active}
+        emphasized={active || pin.item_id === openIssueId}
         running={!!agents?.running}
-        unread={!agents && !!unread}
-        trailing={agents ? <IssueAgentBadge agents={agents} /> : unread && <IssueUnreadDot unread={unread} />}
+        unread={!inFlight && !!unread}
+        trailing={
+          agents ? (
+            <IssueAgentBadge agents={agents} />
+          ) : waitingWakeup ? (
+            <IssueWaitingBadge wsId={wsId} wakeup={waitingWakeup} />
+          ) : (
+            unread && <IssueUnreadDot unread={unread} />
+          )
+        }
         issue={issue}
         iconNode={
           <SidebarIssueStatus
@@ -379,6 +424,7 @@ function PinRow({
       onUnpin={onUnpin}
       label={project.title}
       active={active}
+      emphasized={false}
       labelSuffix={project.visibility === "private" && <PrivateProjectLock />}
       trailing={
         project.archived_at ? (

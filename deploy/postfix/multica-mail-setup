@@ -1,0 +1,98 @@
+#!/usr/bin/python3
+import getpass
+import os
+import re
+import smtplib
+import ssl
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+CONFIG = Path("/etc/postfix/multica")
+HOST = "smtp.qiye.163.com"
+RELAY = f"[{HOST}]:465"
+UNIT = "postfix@-.service"
+
+
+def approved_sender():
+    lines = (CONFIG / "senders").read_text().splitlines()
+    rules = [line.split() for line in lines if line.strip() and not line.lstrip().startswith("#")]
+    if len(rules) != 1 or len(rules[0]) != 2 or rules[0][1].upper() != "OK":
+        sys.exit("请先在 senders 中设置一个专用发件邮箱。")
+    sender = rules[0][0]
+    if not re.fullmatch(r"[\w.+%-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", sender, flags=re.ASCII):
+        sys.exit("请在 senders 中使用完整邮箱地址。")
+    return sender
+
+
+def status(sender):
+    credentials = CONFIG / "sasl_passwd"
+    if credentials.is_file() and credentials.stat().st_size:
+        result = subprocess.run(["postmap", "-q", RELAY, f"hash:{credentials}"], capture_output=True)
+        account, _, secret = result.stdout.rstrip(b"\n").partition(b":")
+        if result.returncode or account != sender.encode() or not secret:
+            return f"当前发信授权与 {sender} 不符，请重新配置。"
+        if subprocess.run(["systemctl", "is-active", "--quiet", UNIT]).returncode == 0:
+            return f"{sender} 已配置发信授权，邮件服务正在运行。"
+        return f"{sender} 已配置发信授权，邮件服务尚未启动。"
+    return f"{sender} 等待网易授权。"
+
+
+def main():
+    if os.geteuid() != 0:
+        sys.exit("请使用管理员账号运行。")
+    if sys.argv[1:] not in ([], ["--status"]):
+        sys.exit("用法：multica-mail-setup [--status]")
+    sender = approved_sender()
+    relay = subprocess.check_output(["postconf", "-h", "relayhost"], text=True).strip()
+    if not relay:
+        mailbox = subprocess.run(
+            ["postmap", "-q", sender, f"hash:{CONFIG / 'mailboxes'}"],
+            stdout=subprocess.DEVNULL,
+        )
+        if mailbox.returncode:
+            sys.exit(f"未找到 {sender} 的本机邮箱。")
+        for service in (UNIT, "opendkim.service"):
+            if subprocess.run(["systemctl", "is-active", "--quiet", service]).returncode:
+                sys.exit(f"{sender} 使用本机发信，{service} 尚未启动。")
+        print(f"{sender} 使用本机发信，邮件和签名服务正在运行。")
+        return
+    if relay != RELAY:
+        sys.exit("当前发信服务使用其他中继，请检查 relayhost 设置。")
+    if sys.argv[1:] == ["--status"]:
+        print(status(sender))
+        return
+    if not sys.stdin.isatty():
+        sys.exit("请在交互终端运行 multica-mail-setup。")
+
+    print(f"专用发件邮箱为 {sender}。")
+    secret = getpass.getpass("请输入该邮箱的网易客户端授权码（输入时隐藏）：")
+    if not secret or any(char.isspace() for char in secret):
+        sys.exit("授权码不能为空或包含空白字符。")
+    try:
+        with smtplib.SMTP_SSL(HOST, 465, timeout=12, context=ssl.create_default_context()) as client:
+            client.login(sender, secret)
+            code, _ = client.mail(sender)
+            if code != 250:
+                sys.exit(f"网易未接受该发件地址（{code}）。")
+            client.rset()
+    except (OSError, smtplib.SMTPException):
+        sys.exit("网易未确认专用邮箱授权。请核对该邮箱的授权码和发信权限。")
+
+    os.umask(0o077)
+    with tempfile.TemporaryDirectory(dir=CONFIG) as private:
+        staged = Path(private) / "sasl_passwd"
+        staged.write_text(f"{RELAY} {sender}:{secret}\n")
+        subprocess.run(["postmap", f"hash:{staged}"], check=True)
+        # Install the lookup table before the text file satisfies the systemd condition.
+        os.replace(staged.with_suffix(".db"), CONFIG / "sasl_passwd.db")
+        os.replace(staged, CONFIG / "sasl_passwd")
+    subprocess.run(["systemctl", "reload-or-restart", UNIT], check=True)
+    subprocess.run(["systemctl", "is-active", "--quiet", UNIT], check=True)
+    print(f"网易已确认 {sender} 的授权，邮件服务已启用。")
+
+
+if __name__ == "__main__":
+    main()

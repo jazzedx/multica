@@ -22,11 +22,18 @@ import (
 // `Enabled` is only meaningful on the agent-scoped list, where it reflects the
 // binding's toggle; it is omitted on the workspace library listing.
 type WorkspaceMcpServerResponse struct {
-	ID          string `json:"id"`
-	WorkspaceID string `json:"workspace_id"`
-	Name        string `json:"name"`
-	Transport   string `json:"transport"`
-	Enabled     *bool  `json:"enabled,omitempty"`
+	RelayID      pgtype.UUID `json:"relay_id"`
+	PersonalAuth bool        `json:"personal_auth"`
+	ID           string      `json:"id"`
+	WorkspaceID  string      `json:"workspace_id"`
+	Name         string      `json:"name"`
+	Transport    string      `json:"transport"`
+	// Adapter names the built-in relay adapter a `relay-adapter` entry runs
+	// (ones, ones-wiki, confluence, sonarqube). It is a routing label, not a
+	// credential — the client needs it to match an entry to a feature, which
+	// it cannot infer from the write-only config.
+	Adapter string `json:"adapter,omitempty"`
+	Enabled *bool  `json:"enabled,omitempty"`
 	// AgentCount is how many live agents the entry is assigned to. Only the
 	// workspace library listing reports it; per-agent responses omit it.
 	AgentCount *int64 `json:"agent_count,omitempty"`
@@ -45,42 +52,61 @@ type WorkspaceMcpServerResponse struct {
 // protocol. Only an entry with NO explicit type is inferred from command / url,
 // which is lossless because the form writes that same shape back.
 func mcpTransportOf(entry json.RawMessage) string {
+	transport, _ := mcpLabelsOf(entry)
+	return transport
+}
+
+// Only a known relay adapter is a public routing label. A bad adapter must
+// not prevent the client from recognizing an explicit transport.
+func mcpLabelsOf(entry json.RawMessage) (transport, adapter string) {
 	var e struct {
 		Type    string          `json:"type"`
+		Adapter json.RawMessage `json:"adapter"`
 		Command json.RawMessage `json:"command"`
 		URL     json.RawMessage `json:"url"`
 	}
 	if err := json.Unmarshal(entry, &e); err != nil {
-		return "unknown"
+		return "unknown", ""
 	}
 	if declared := strings.ToLower(strings.TrimSpace(e.Type)); declared != "" {
 		switch declared {
+		case "relay-adapter":
+			if json.Unmarshal(e.Adapter, &adapter) == nil {
+				switch adapter {
+				case "ones", "ones-wiki", "confluence", "sonarqube", "devops", "rbt", "nexus":
+					return declared, adapter
+				}
+			}
+			return declared, ""
 		case "local", "stdio":
-			return "stdio"
+			return "stdio", ""
 		case "remote", "http", "streamable-http":
-			return "http"
+			return "http", ""
 		}
 		// `sse` and anything a newer client invents land here unchanged. The
 		// response schema keeps transport a free string for exactly this.
-		return declared
+		return declared, ""
 	}
 	if len(e.Command) > 0 {
-		return "stdio"
+		return "stdio", ""
 	}
 	if len(e.URL) > 0 {
-		return "http"
+		return "http", ""
 	}
-	return "unknown"
+	return "unknown", ""
 }
 
 func (h *Handler) workspaceMcpServerToResponse(server db.WorkspaceMcpServer) WorkspaceMcpServerResponse {
+	transport, adapter := h.workspaceMcpServerLabels(server)
 	return WorkspaceMcpServerResponse{
 		ID:          uuidToString(server.ID),
 		WorkspaceID: uuidToString(server.WorkspaceID),
 		Name:        server.Name,
-		Transport:   h.workspaceMcpServerTransport(server),
-		CreatedAt:   timestampToString(server.CreatedAt),
-		UpdatedAt:   timestampToString(server.UpdatedAt),
+		Transport:   transport,
+		Adapter:     adapter,
+		RelayID:     server.RelayID, PersonalAuth: server.PersonalAuth,
+		CreatedAt: timestampToString(server.CreatedAt),
+		UpdatedAt: timestampToString(server.UpdatedAt),
 	}
 }
 
@@ -143,8 +169,10 @@ func (h *Handler) requireWorkspaceMcpWriter(w http.ResponseWriter, r *http.Reque
 // WorkspaceMcpServerRequest carries one server entry. `config` is the object
 // that sits under a name in `mcpServers`; it is write-only and never returned.
 type WorkspaceMcpServerRequest struct {
-	Name   string          `json:"name"`
-	Config json.RawMessage `json:"config"`
+	RelayID      json.RawMessage `json:"relay_id"`
+	PersonalAuth *bool           `json:"personal_auth"`
+	Name         string          `json:"name"`
+	Config       json.RawMessage `json:"config"`
 }
 
 // CreateWorkspaceMcpServer adds a server to the workspace library. It is bound
@@ -196,7 +224,16 @@ func (h *Handler) CreateWorkspaceMcpServer(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusInternalServerError, "failed to create the MCP server")
 		return
 	}
+	relayID, ok := resourceRelayID(w, req.RelayID, pgtype.UUID{})
+	if !ok {
+		return
+	}
+	personal := req.PersonalAuth != nil && *req.PersonalAuth
+	if !checkRelayMCPConfig(w, req.Config, relayID, personal) || !checkRelayBinding(w, r.Context(), qtx, idUUID, relayID) {
+		return
+	}
 	server, err := qtx.CreateWorkspaceMcpServer(r.Context(), db.CreateWorkspaceMcpServerParams{
+		RelayID: relayID, PersonalAuth: personal,
 		WorkspaceID:  idUUID,
 		Name:         name,
 		Config:       config,
@@ -266,13 +303,56 @@ func (h *Handler) UpdateWorkspaceMcpServer(w http.ResponseWriter, r *http.Reques
 		params.Config, params.ConfigSealed = config, configSealed
 	}
 
-	server, err := h.Queries.UpdateWorkspaceMcpServer(r.Context(), params)
+	ctx := r.Context()
+	tx, err := h.TxStarter.Begin(ctx)
+	if err != nil {
+		writeError(w, 503, "MCP settings unavailable")
+		return
+	}
+	defer tx.Rollback(ctx)
+	q := h.Queries.WithTx(tx)
+	if _, err := q.LockWorkspaceMcpServerForUpdate(ctx, db.LockWorkspaceMcpServerForUpdateParams{ID: serverUUID, WorkspaceID: idUUID}); err != nil {
+		writeError(w, 404, "MCP server not found")
+		return
+	}
+	current, err := q.GetWorkspaceMcpServer(ctx, db.GetWorkspaceMcpServerParams{ID: serverUUID, WorkspaceID: idUUID})
+	if err != nil {
+		writeError(w, 500, "MCP settings unavailable")
+		return
+	}
+	relayID, ok := resourceRelayID(w, req.RelayID, current.RelayID)
+	if !ok {
+		return
+	}
+	personal := current.PersonalAuth
+	if req.PersonalAuth != nil {
+		personal = *req.PersonalAuth
+	}
+	entry := req.Config
+	if (relayID.Valid || current.RelayID.Valid) && len(entry) == 0 {
+		entry, err = h.storedWorkspaceMcpConfig(current)
+		if err != nil {
+			writeError(w, 503, "MCP configuration unavailable")
+			return
+		}
+	}
+	if !checkRelayMCPConfig(w, entry, relayID, personal) || !checkRelayBinding(w, ctx, q, idUUID, relayID) {
+		return
+	}
+	params.SetRelay = true
+	params.RelayID = relayID
+	params.PersonalAuth = pgtype.Bool{Valid: true, Bool: personal}
+	server, err := q.UpdateWorkspaceMcpServer(ctx, params)
 	if err != nil {
 		if isUniqueViolation(err) {
 			writeError(w, http.StatusConflict, "an MCP server with this name already exists in the workspace")
 			return
 		}
 		writeError(w, http.StatusNotFound, "MCP server not found")
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		writeError(w, 500, "failed to save MCP settings")
 		return
 	}
 	slog.Info("workspace mcp server updated", append(logger.RequestAttrs(r),
@@ -352,25 +432,7 @@ func (h *Handler) ListAgentMcpServers(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rows, err := h.Queries.ListAgentMcpServers(r.Context(), agent.ID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to list the agent's MCP servers")
-		return
-	}
-	resp := make([]WorkspaceMcpServerResponse, 0, len(rows))
-	for _, row := range rows {
-		enabled := row.Enabled
-		resp = append(resp, WorkspaceMcpServerResponse{
-			ID:          uuidToString(row.ID),
-			WorkspaceID: uuidToString(row.WorkspaceID),
-			Name:        row.Name,
-			Transport:   h.agentMcpServerTransport(row),
-			Enabled:     &enabled,
-			CreatedAt:   timestampToString(row.CreatedAt),
-			UpdatedAt:   timestampToString(row.UpdatedAt),
-		})
-	}
-	writeJSON(w, http.StatusOK, resp)
+	h.writeAgentMcpServers(w, r, agent.ID)
 }
 
 // requireAgentMcpWriter resolves the agent and enforces who may change its
@@ -532,8 +594,7 @@ func (h *Handler) RemoveAgentMcpServer(w http.ResponseWriter, r *http.Request) {
 	h.writeAgentMcpServers(w, r, agent.ID)
 }
 
-// writeAgentMcpServers returns the agent's binding list after a mutation, so
-// the client never has to guess the resulting state.
+// writeAgentMcpServers returns the current bindings for both reads and mutations.
 func (h *Handler) writeAgentMcpServers(w http.ResponseWriter, r *http.Request, agentID pgtype.UUID) {
 	rows, err := h.Queries.ListAgentMcpServers(r.Context(), agentID)
 	if err != nil {
@@ -542,15 +603,18 @@ func (h *Handler) writeAgentMcpServers(w http.ResponseWriter, r *http.Request, a
 	}
 	resp := make([]WorkspaceMcpServerResponse, 0, len(rows))
 	for _, row := range rows {
+		transport, adapter := h.agentMcpServerLabels(row)
 		enabled := row.Enabled
 		resp = append(resp, WorkspaceMcpServerResponse{
 			ID:          uuidToString(row.ID),
 			WorkspaceID: uuidToString(row.WorkspaceID),
 			Name:        row.Name,
-			Transport:   h.agentMcpServerTransport(row),
-			Enabled:     &enabled,
-			CreatedAt:   timestampToString(row.CreatedAt),
-			UpdatedAt:   timestampToString(row.UpdatedAt),
+			Transport:   transport,
+			Adapter:     adapter,
+			RelayID:     row.RelayID, PersonalAuth: row.PersonalAuth,
+			Enabled:   &enabled,
+			CreatedAt: timestampToString(row.CreatedAt),
+			UpdatedAt: timestampToString(row.UpdatedAt),
 		})
 	}
 	writeJSON(w, http.StatusOK, resp)

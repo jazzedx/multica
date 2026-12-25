@@ -9,7 +9,7 @@ import { chatSessionsOptions } from "@multica/core/chat/queries";
 import { runtimeProfileListOptions } from "@multica/core/runtimes";
 import { qoderOptions, type QoderConnection } from "@multica/core/runtimes/qoder";
 import { runtimeListOptions } from "@multica/core/runtimes/queries";
-import type { AgentRuntime } from "@multica/core/types";
+import type { Agent, AgentRuntime, MemberWithUser } from "@multica/core/types";
 import {
   agentListOptions,
   memberListOptions,
@@ -24,6 +24,8 @@ const TEST_RESOURCES = {
 };
 const WS = "ws-test";
 
+const { useWSEventMock } = vi.hoisted(() => ({ useWSEventMock: vi.fn() }));
+
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-test" }));
 vi.mock("@multica/core/auth", () => ({
   useAuthStore: (select: (state: unknown) => unknown) =>
@@ -31,13 +33,14 @@ vi.mock("@multica/core/auth", () => ({
 }));
 vi.mock("@multica/core/paths", () => ({
   useWorkspacePaths: () => ({
+    settings: () => "/settings",
     runtimeDetail: (id: string) => `/runtimes/${id}`,
     runtimeSettings: (machineId: string, id: string) =>
       `/runtimes/${machineId}/runtime/${id}`,
   }),
   useRequiredWorkspaceSlug: () => "workspace-test",
 }));
-vi.mock("@multica/core/realtime", () => ({ useWSEvent: () => {} }));
+vi.mock("@multica/core/realtime", () => ({ useWSEvent: useWSEventMock }));
 vi.mock("@multica/core/onboarding", () => ({
   memberNeedsMikaSetup: () => false,
   useBootstrapMika: () => ({ isPending: false, mutateAsync: vi.fn() }),
@@ -81,6 +84,34 @@ function makeRuntime(overrides: Partial<AgentRuntime> = {}): AgentRuntime {
   };
 }
 
+function makeAgent(overrides: Partial<Agent> = {}): Agent {
+  return {
+    id: "agent-1",
+    workspace_id: WS,
+    runtime_id: "rt-claude",
+    name: "Agent",
+    description: "",
+    instructions: "",
+    avatar_url: null,
+    runtime_mode: "local",
+    runtime_config: {},
+    custom_args: [],
+    visibility: "private",
+    permission_mode: "private",
+    invocation_targets: [],
+    status: "idle",
+    max_concurrent_tasks: 1,
+    model: "",
+    owner_id: "user-1",
+    skills: [],
+    created_at: new Date(NOW - 60_000).toISOString(),
+    updated_at: new Date(NOW - 60_000).toISOString(),
+    archived_at: null,
+    archived_by: null,
+    ...overrides,
+  };
+}
+
 function qoder(overrides: Partial<QoderConnection> = {}): QoderConnection {
   return {
     configured: false,
@@ -103,21 +134,29 @@ function qoder(overrides: Partial<QoderConnection> = {}): QoderConnection {
 
 function renderPage({
   runtimes = [makeRuntime()],
+  agents = [],
   connection = qoder(),
   desktop = false,
+  role = null,
 }: {
   /** `null` leaves the runtime list unseeded, so the page renders loading. */
   runtimes?: AgentRuntime[] | null;
+  agents?: Agent[];
   connection?: QoderConnection;
   desktop?: boolean;
+  /** The current user's workspace role; `null` leaves them out of the member list. */
+  role?: MemberWithUser["role"] | null;
 } = {}) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   if (runtimes) qc.setQueryData(runtimeListOptions(WS).queryKey, runtimes);
   qc.setQueryData(runtimeProfileListOptions(WS).queryKey, []);
-  qc.setQueryData(agentListOptions(WS).queryKey, []);
-  qc.setQueryData(memberListOptions(WS).queryKey, []);
+  qc.setQueryData(agentListOptions(WS).queryKey, agents);
+  qc.setQueryData(
+    memberListOptions(WS).queryKey,
+    role ? [{ user_id: "user-1", role } as MemberWithUser] : [],
+  );
   qc.setQueryData(agentTaskSnapshotOptions(WS).queryKey, []);
   qc.setQueryData(chatSessionsOptions(WS).queryKey, []);
   qc.setQueryData(qoderOptions(WS).queryKey, connection);
@@ -161,6 +200,14 @@ describe("RuntimesPage", () => {
     ]);
   });
 
+  // Realtime sync refreshes the runtime list on daemon:register through the
+  // coalesced refresh; a page listener would refetch it again at once, even
+  // while the page is hidden.
+  it("leaves daemon:register to realtime sync", () => {
+    renderPage();
+    expect(useWSEventMock).not.toHaveBeenCalledWith("daemon:register", expect.anything());
+  });
+
   it("leaves right-click alone on rows without a menu", () => {
     renderPage();
     const qoderRow = screen
@@ -181,6 +228,150 @@ describe("RuntimesPage", () => {
     expect(screen.getByRole("button", { name: "Connect" })).toBeInTheDocument();
     expect(screen.getByText("Cursor Cloud Agents")).toBeInTheDocument();
     expect(screen.getByText("Claude Managed Agents")).toBeInTheDocument();
+  });
+
+  it("groups self-hosted cloud machines apart from personal computers", () => {
+    renderPage({
+      runtimes: [
+        makeRuntime(),
+        makeRuntime({
+          id: "rt-hosted",
+          daemon_id: "daemon-hosted",
+          name: "Claude (ci-runner)",
+          device_info: "ci-runner",
+          owner_id: "user-2",
+          visibility: "public",
+          machine: { kind: "self_hosted", kind_source: "override", labels: ["gpu"] },
+        }),
+      ],
+    });
+
+    expect(screen.queryByText("Machines")).toBeNull();
+    const personal = screen.getByText("Personal computers");
+    // Group header plus the row badge.
+    const selfHosted = screen.getAllByText("Self-hosted cloud");
+    expect(selfHosted).toHaveLength(2);
+    const hosted = screen.getByText("ci-runner");
+    const laptop = screen.getByText("dev-machine.local");
+    const follows = (a: Node, b: Node) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(selfHosted[0]!, hosted)).toBe(true);
+    expect(follows(hosted, personal)).toBe(true);
+    expect(follows(personal, laptop)).toBe(true);
+    expect(screen.getByText("gpu")).toBeInTheDocument();
+  });
+
+  describe("link to Settings → Self-hosted cloud", () => {
+    const selfHostedRuntime = () =>
+      makeRuntime({
+        id: "rt-hosted",
+        daemon_id: "daemon-hosted",
+        name: "Claude (ci-runner)",
+        device_info: "ci-runner",
+        visibility: "public",
+        machine: { kind: "self_hosted", kind_source: "override", labels: [] },
+      });
+
+    it.each(["owner", "admin"] as const)(
+      "gives an %s the link from the group header and the add menu",
+      async (role) => {
+        renderPage({ runtimes: [makeRuntime(), selfHostedRuntime()], role });
+        const link = screen.getByRole("link", { name: /Service account & daemon login/ });
+        expect(link).toHaveAttribute("href", "/settings?tab=self-hosted&section=service-account");
+
+        await userEvent.setup().click(screen.getByRole("button", { name: "Add runtime" }));
+        const menu = await screen.findByRole("menu");
+        const item = within(menu)
+          .getAllByRole("menuitem")
+          .find((el) => el.textContent?.includes("Service account & daemon login"));
+        expect(item).toHaveAttribute("href", "/settings?tab=self-hosted&section=service-account");
+        expect(item).toHaveTextContent("Managed in Settings → Self-hosted cloud");
+      },
+    );
+
+    it("keeps the add menu entry before any self-hosted machine exists", async () => {
+      renderPage({ role: "admin" });
+      expect(screen.queryByRole("link", { name: /Service account/ })).toBeNull();
+      await userEvent.setup().click(screen.getByRole("button", { name: "Add runtime" }));
+      const menu = await screen.findByRole("menu");
+      expect(within(menu).getByText("Service account & daemon login")).toBeInTheDocument();
+    });
+
+    it("shows a member neither link", async () => {
+      renderPage({ runtimes: [makeRuntime(), selfHostedRuntime()], role: "member" });
+      expect(screen.getAllByText("Self-hosted cloud").length).toBeGreaterThan(0);
+      expect(screen.queryByText("Service account & daemon login")).toBeNull();
+      await userEvent.setup().click(screen.getByRole("button", { name: "Add runtime" }));
+      const menu = await screen.findByRole("menu");
+      expect(within(menu).queryByText("Service account & daemon login")).toBeNull();
+    });
+  });
+
+  it("keeps the generic machines title while it holds vendor-hosted machines", () => {
+    renderPage({
+      runtimes: [
+        makeRuntime(),
+        makeRuntime({
+          id: "rt-vendor",
+          daemon_id: "daemon-vendor",
+          runtime_mode: "cloud",
+          name: "Vendor agent",
+          device_info: "vendor-host",
+        }),
+        makeRuntime({
+          id: "rt-hosted",
+          daemon_id: "daemon-hosted",
+          name: "Claude (ci-runner)",
+          device_info: "ci-runner",
+          visibility: "public",
+          machine: { kind: "self_hosted", kind_source: "override", labels: [] },
+        }),
+      ],
+    });
+
+    expect(screen.getByText("Machines")).toBeInTheDocument();
+    expect(screen.queryByText("Personal computers")).toBeNull();
+  });
+
+  it("drops the empty machines group when every machine is self-hosted", () => {
+    renderPage({
+      runtimes: [
+        makeRuntime({
+          machine: { kind: "self_hosted", kind_source: "override", labels: [] },
+        }),
+      ],
+    });
+
+    expect(screen.getAllByText("Self-hosted cloud").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Personal computers")).toBeNull();
+    expect(screen.queryByText("Machines")).toBeNull();
+  });
+
+  it("shows each machine's daemon CLI version", () => {
+    renderPage({
+      runtimes: [
+        makeRuntime({ metadata: { cli_version: "v0.4.28" } }),
+        makeRuntime({
+          id: "rt-codex",
+          daemon_id: "daemon-2",
+          name: "Codex (build-server)",
+          provider: "codex",
+          device_info: "build-server · codex 0.5.0",
+          metadata: {},
+        }),
+      ],
+    });
+
+    expect(
+      screen.getByRole("columnheader", { name: "CLI version" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("v0.4.28")).toBeInTheDocument();
+    // A machine that never reported a version stays blank rather than
+    // borrowing another machine's number.
+    const rows = screen.getAllByRole("row");
+    const buildServer = rows.find((row) => within(row).queryByText("build-server"));
+    expect(buildServer).toBeDefined();
+    expect(within(buildServer!).queryByText(/^v?\d+\.\d+/)).not.toBeInTheDocument();
   });
 
   it("keeps the header and column headers up while the list loads", () => {
@@ -356,5 +547,34 @@ describe("RuntimesPage", () => {
       ).toHaveTextContent(connection.configured ? "2" : "1");
       unmount();
     }
+  });
+
+  it("leaves archived agents out of the agent counts", () => {
+    const qoderRuntime = makeRuntime({
+      id: "rt-qoder",
+      daemon_id: "qoder-managed-ws-test",
+      name: "Qoder Cloud Agents",
+      provider: "qoder_cloud",
+      runtime_mode: "cloud",
+      device_info: "",
+    });
+    const archived = { archived_at: new Date(NOW).toISOString(), archived_by: "user-1" };
+    renderPage({
+      runtimes: [makeRuntime(), qoderRuntime],
+      agents: [
+        makeAgent({ id: "a-active" }),
+        makeAgent({ id: "a-archived", ...archived }),
+        makeAgent({ id: "q-active", runtime_id: "rt-qoder" }),
+        makeAgent({ id: "q-archived", runtime_id: "rt-qoder", ...archived }),
+      ],
+      connection: qoder({ configured: true, enabled: true, status: "online" }),
+    });
+
+    const agentColumn = screen.getAllByRole("columnheader").indexOf(screen.getByRole("columnheader", { name: "Agents" }));
+    expect(agentColumn).toBeGreaterThanOrEqual(0);
+    const machineRow = screen.getByRole("row", { name: /dev-machine\.local/ });
+    expect(within(machineRow).getAllByRole("gridcell")[agentColumn]).toHaveTextContent(/^1$/);
+    const qoderRow = screen.getByRole("row", { name: /Qoder Cloud Agents/ });
+    expect(within(qoderRow).getAllByRole("gridcell")[agentColumn]).toHaveTextContent(/^1$/);
   });
 });

@@ -1,4 +1,4 @@
-export type { Issue, IssueStatus, BuiltInIssueStatus, IssuePriority, IssueAssigneeType, IssueMetadata, IssueMetadataValue, IssueReaction, SourceContextAttachment, SourceContextAuthor, SourceContextIssueSnapshot, SourceContextCommentSnapshot, SourceContextSnapshot, SourceContextLimitUsage, SourceContextPreview, SourceContextAuthorState, IssueSourceContext,
+export type { Issue, IssueStatus, BuiltInIssueStatus, IssuePriority, IssueAssigneeType, IssueMetadata, IssueMetadataValue, IssueReaction, IssueRunOutcome, SourceContextAttachment, SourceContextAuthor, SourceContextIssueSnapshot, SourceContextCommentSnapshot, SourceContextSnapshot, SourceContextLimitUsage, SourceContextPreview, SourceContextAuthorState, IssueSourceContext, AutopilotTriggerSource, IssueAutopilotOrigin,
   IssueDuplicateOf,
   IssueBlocker,
   IssueUnread,
@@ -61,6 +61,10 @@ export type {
   TaskFailureReason,
   AgentRuntime,
   RuntimeDevice,
+  MachineKind,
+  MachineKindSource,
+  RuntimeMachineInfo,
+  WorkspaceMachine,
   RuntimeProfile,
   RuntimeProtocolFamily,
   RuntimeProfileType,
@@ -76,8 +80,13 @@ export type {
   UpdateAgentRequest,
   AgentEnvResponse,
   UpdateAgentEnvRequest,
+  BatchUpdateAgentEnvRequest,
+  BatchAgentEnvStatus,
+  BatchAgentEnvResult,
+  BatchUpdateAgentEnvResponse,
   Skill,
   SkillSummary,
+  SkillVisibility,
   AgentSkillSummary,
   DisabledRuntimeSkill,
   SetAgentRuntimeSkillEnabledRequest,
@@ -95,11 +104,12 @@ export type {
   RuntimeRateLimitWindow,
   RuntimeRateLimits,
   RuntimeRateLimitsResponse,
+  WorkspaceRuntimeRateLimitsResponse,
   RuntimeUsageByAgent,
-  RuntimeUsageByHour,
   DashboardUsageDaily,
   DashboardUsageByAgent,
   DashboardUsageBySquad,
+  DashboardUsageBySource,
   DashboardAgentRunTime,
   DashboardSquadRunTime,
   DashboardRunTimeDaily,
@@ -128,9 +138,22 @@ export type {
   RuntimeLocalSkillImportResult,
   IssueUsageSummary,
   MikaBootstrapResponse,
+  DashboardWorkload,
+  DashboardWorkloadCodeStatus,
+  DashboardWorkloadCost,
+  DashboardWorkloadDailyPoint,
+  DashboardWorkloadGranularity,
+  DashboardWorkloadIssue,
+  DashboardWorkloadProject,
+  DashboardWorkloadProjectTrend,
+  DashboardWorkloadMeasures,
+  DashboardWorkloadPerson,
+  DashboardWorkloadTotals,
+  DashboardWorkloadTrendPoint,
+  DashboardWorkloadUsage,
 } from "./agent";
 export { RUNTIME_PROFILE_PROTOCOL_FAMILIES, RUNTIME_PROFILE_RUNTIME_TYPES } from "./agent";
-export type { Workspace, WorkspaceRepo, WorkspaceMcpServer, Member, MemberRole, User, MemberWithUser, Invitation, ShareLink, ShareLinkInfo } from "./workspace";
+export type { Workspace, WorkspaceRepo, WorkspaceMcpServer, WorkspaceMcpTool, Member, MemberRole, User, MemberWithUser, Invitation, ShareLink, ShareLinkInfo } from "./workspace";
 export type {
   AccountDeletionWorkspace,
   AccountDeletionBlockerKind,
@@ -160,11 +183,10 @@ export type {
   PluginHookResult,
   PluginInvocation,
   PluginMCPTool,
-  PluginTokenIssue,
 } from "./plugin";
 export type { InboxItem, InboxSeverity, InboxItemType, InboxWorkspaceUnread, ArchivedInboxPage, ArchivedInboxFacets, SnoozedInboxIssue } from "./inbox";
 export type { AutoArchiveKey, NotificationGroupKey, NotificationGroupValue, NotificationPreferences, NotificationPreferenceResponse, OthersIssuesValue } from "./notification-preference";
-export type { Comment, CommentType, CommentAuthorType, CommentSupplementReceipt, CommentSupplementStatus, CommentTriggerPreview, CommentTriggerPreviewAgent, CommentTriggerSource, CommentTriggerOutcome, CommentTriggerStatus, Reaction } from "./comment";
+export type { AgentQuestion, AgentQuestionAnswer, AgentQuestionAnswerItem, AgentQuestionFields, AgentQuestionItem, AgentQuestionOption, Comment, CommentType, CommentAuthorType, CommentSupplementReceipt, CommentSupplementStatus, CommentTriggerPreview, CommentTriggerPreviewAgent, CommentTriggerSource, CommentTriggerOutcome, CommentTriggerStatus, Reaction } from "./comment";
 export type { Label, LabelResourceType, CreateLabelRequest, UpdateLabelRequest, ListLabelsResponse, IssueLabelsResponse, ResourceLabelsResponse } from "./label";
 export type { IssueProperty, IssuePropertyType, ScalarIssuePropertyType, ListIssuePropertyType, IssuePropertyOption, IssuePropertyConfig, IssuePropertyValue, IssuePropertyValues, CreatePropertyRequest, UpdatePropertyRequest, ListPropertiesResponse, IssuePropertiesResponse, IssuePropertyActorKind, IssuePropertyActorRef, PropertyFilterOp, PropertyOperatorFilter, PropertyFilterValue } from "./property";
 export { ISSUE_PROPERTY_TYPES, isKnownPropertyType, ISSUE_PROPERTY_ACTOR_KINDS, MAX_ISSUE_PROPERTY_ACTOR_VALUES, MAX_ISSUE_PROPERTY_SELECT_VALUES, MAX_ISSUE_PROPERTY_SELECT_OPTIONS, MAX_ISSUE_PROPERTY_FILTER_VALUES, isActorPropertyType, isFilterablePropertyType, isScalarPropertyType, isListPropertyType, formatActorRef, parseActorRef, actorRefsFromValue, actorRefValuesFromValue, hasUnknownActorRef, isPropertyOperatorFilter, isKnownPropertyFilterOp, propertyFilterValueKey, PROPERTY_FILTER_OP_SYMBOLS, PROPERTY_FILTER_OPS_BY_TYPE } from "./property";
@@ -218,6 +240,11 @@ export type {
   ChatDraftRestore,
   ChatDraftRestoresResponse,
   ChatWakeup,
+  AdminChatSession,
+  AdminChatSessionListResponse,
+  AdminChatTranscript,
+  AdminChatFilters,
+  AdminChatUserScope,
   ChatWakeupKind,
   ChatWakeupTiming,
   ChatWakeupStatus,
@@ -243,6 +270,17 @@ export type {
   CreateProjectRequest,
   UpdateProjectRequest,
   ListProjectsResponse,
+  DeliveryAction,
+  DeliveryBoardCategory,
+  DeliveryFields,
+  DeliveryHealth,
+  DeliveryRow,
+  DeliveryRowsResponse,
+  DeliveryRiskKind,
+  DeliveryRiskItem,
+  DeliveryRisksResponse,
+  DeliveryRiskProjectCount,
+  UpdateDeliveryFieldsRequest,
   ArchiveProjectResponse,
   ProjectResource,
   ProjectResourceType,
@@ -269,6 +307,8 @@ export type {
   IssuePullRequestSummariesResponse,
   PRAutoComplete,
   PRAutoCompleteState,
+  PRAutoLink,
+  PRAutoLinkReason,
   PullRequestLinkSource,
   ListGitHubInstallationsResponse,
   GitHubRepository,
@@ -295,6 +335,8 @@ export type {
   ListVCSConnectionsResponse,
   ConnectVCSRequest,
   ConnectVCSResponse,
+  CodeHostIdentity,
+  VCSRepository,
 } from "./vcs";
 export type {
   LarkInstallation,
@@ -305,7 +347,6 @@ export type {
 } from "./lark";
 export type {
   ComposioToolkit,
-  ComposioConnection,
   ComposioConnectInitResponse,
 } from "./composio";
 export type {
@@ -315,6 +356,20 @@ export type {
   AppActionPolicy,
   AppCatalogMode,
   AppConnection,
+  AppConnectionMetadata,
+  LarkDomainPreset,
+  LarkExistingAppInfo,
+  LarkDomainsResponse,
+  LarkRegisterBeginResponse,
+  LarkRegisterPollResponse,
+  LarkAuthBeginResponse,
+  LarkAuthPollResponse,
+  DingTalkExistingAppInfo,
+  DingTalkAppInfoResponse,
+  DingTalkAuthBeginResponse,
+  DingTalkAuthPollResponse,
+  SiteAppInfoResponse,
+  SiteAppConnectRequest,
   AgentApp,
   AppsOverview,
   AppCatalogEntry,
@@ -414,6 +469,16 @@ export type {
   SquadHandoffMode,
   SquadBrief,
   SquadBriefsResponse,
+  SquadTemplateText,
+  SquadTemplateAgent,
+  SquadTemplate,
+  SquadTemplateAction,
+  SquadTemplateSkillPlan,
+  SquadTemplateAgentPlan,
+  SquadTemplateSquadPlan,
+  SquadTemplatePlan,
+  SquadTemplateRemoval,
+  SquadTemplateRemovalPlan,
 } from "./squad";
 export { SQUAD_HANDOFF_ROUND_LIMIT, SQUAD_HANDOFF_DAILY_LIMIT } from "./squad";
 export type {
@@ -486,3 +551,10 @@ export type { WorkspaceWakeup, WorkspaceWakeupPage, WorkspaceWakeupFilters, Wake
 export type { WeixinInstallation, ListWeixinInstallationsResponse, WeixinLogin } from "./weixin";
 
 export * from "./doc";
+export type { IssueDeliveryOverview } from "./issue-delivery";
+export type {
+  RuntimeDirectoryListing,
+  RuntimeDirectoryProblem,
+  RuntimeDirectoryRequest,
+  RuntimeDirectoryStatus,
+} from "./runtime-directory";

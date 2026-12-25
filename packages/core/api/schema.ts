@@ -14,6 +14,8 @@ export interface ParseOptions {
   /** Endpoint identifier used in the warning log so we can grep for which
    *  contract drifted in production telemetry. */
   endpoint: string;
+  /** Omit response and issue details for credentials and write-only configurations. */
+  sensitive?: boolean;
 }
 
 /**
@@ -32,8 +34,6 @@ export interface ParseOptions {
  * call site. The caller asserts compatibility by typing the fallback to the
  * expected `T`; downstream code is already responsible for handling unknown
  * enum values via `default`-bearing switches and optional chaining.
- *
- * See CLAUDE.md "API Response Compatibility" for when to reach for this.
  */
 export function parseWithFallback<T>(
   data: unknown,
@@ -47,8 +47,7 @@ export function parseWithFallback<T>(
     `API response failed schema validation: ${opts.endpoint}`,
     {
       endpoint: opts.endpoint,
-      issues: result.error.issues,
-      received: data,
+      ...(opts.sensitive ? {} : { issues: result.error.issues, received: data }),
     },
   );
   return fallback;

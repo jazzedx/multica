@@ -1,0 +1,1 @@
+DROP TABLE user_poisson_service_token;

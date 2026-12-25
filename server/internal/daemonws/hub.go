@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/multica-ai/multica/server/internal/auth"
+	"github.com/multica-ai/multica/server/internal/personalroute"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
@@ -21,7 +23,11 @@ const (
 
 // ClientIdentity captures the already-authenticated daemon connection scope.
 type ClientIdentity struct {
-	DaemonID string
+	// SecureTransport records the server's TLS assessment at the WebSocket upgrade.
+	SecureTransport  bool              `json:"-"`
+	PersonalVerified bool              `json:"-"`
+	SessionGuard     auth.SessionGuard `json:"-"`
+	DaemonID         string
 	// DaemonTokenHash is the hash of the mdt_ token that authenticated the
 	// connection (empty for user credentials). RPCs replay requests without
 	// an Authorization header, so credential-specific checks such as Qoder
@@ -38,6 +44,8 @@ type ClientIdentity struct {
 	WorkspaceID  string
 	WorkspaceIDs []string
 	RuntimeIDs   []string
+	// Subscribed checks the live connection scope when handling a proved claim.
+	Subscribed func(string) bool `json:"-"`
 	// RuntimeLeases is populated from the connection-time batch authorization
 	// query. Entries are retained for the lifetime of the connection to avoid
 	// concurrent map writes; they are not an authorization source. client.runtimes
@@ -48,6 +56,20 @@ type ClientIdentity struct {
 	// Capabilities is the raw X-Client-Capabilities header captured at connect,
 	// so RPC handlers can honor the same capability gating as the HTTP path.
 	Capabilities string
+	// PersonalAccessToken is set when a mul_ personal access token
+	// authenticated the connection (nil for daemon tokens and sessions).
+	// RPCs replay it into each synthetic request, so a workspace-bound PAT
+	// stays bound to its workspace over WS as it is over HTTP (MUL-10994).
+	PersonalAccessToken *PersonalAccessToken
+}
+
+// PersonalAccessToken is the PAT metadata a connection keeps for its RPCs.
+type PersonalAccessToken struct {
+	TokenPrefix string
+	Scopes      []string
+	// WorkspaceID is the workspace the token is bound to; empty for a token
+	// that may reach every workspace its user belongs to.
+	WorkspaceID string
 }
 
 // RuntimeLease is the connection-scoped liveness state for one already
@@ -208,6 +230,13 @@ type client struct {
 
 	// rpcSem bounds concurrent RPC handlers for this connection.
 	rpcSem chan struct{}
+
+	// hb holds heartbeats waiting for the connection's heartbeat worker;
+	// guarded by hbMu. See heartbeat_queue.go.
+	hbMu            sync.Mutex
+	hb              heartbeatQueue
+	personalMu      sync.Mutex
+	personalPending map[string]chan []byte
 }
 
 // trySend delivers frame to the write pump without blocking and without ever
@@ -319,7 +348,9 @@ func (h *Hub) forgetRuntimeGoneSeen(eventID string) {
 // HeartbeatHandler processes a daemon:heartbeat frame. It must verify that
 // runtimeID is one of identity.RuntimeIDs (the connection's authenticated
 // scope) and return the ack payload to send back. Returning an error skips
-// the ack and is logged at debug level.
+// the ack and is logged at debug level. The hub calls it from the
+// connection's heartbeat worker, one beat at a time per connection, never
+// from the read pump.
 type HeartbeatHandler func(ctx context.Context, identity ClientIdentity, runtimeID string, req protocol.DaemonHeartbeatRequestPayload) (*protocol.DaemonHeartbeatAckPayload, error)
 
 // RPCHandler processes a generic daemon:rpc_request (MUL-4257). It dispatches
@@ -345,7 +376,8 @@ type MessageKindRecorder interface {
 // Hub keeps daemon WebSocket connections indexed by runtime ID. Messages are
 // best-effort wakeup hints; the daemon still uses HTTP claim for correctness.
 type Hub struct {
-	upgrader websocket.Upgrader
+	personalRoute *personalroute.Route
+	upgrader      websocket.Upgrader
 
 	mu          sync.RWMutex
 	clients     map[*client]bool
@@ -365,6 +397,11 @@ type Hub struct {
 
 	kindMu       sync.RWMutex
 	kindRecorder MessageKindRecorder
+
+	// taskWatchers are in-process task_available listeners keyed by runtime
+	// ID; see WatchTaskAvailable.
+	watchMu      sync.Mutex
+	taskWatchers map[string]map[chan struct{}]struct{}
 }
 
 func NewHub() *Hub {
@@ -382,6 +419,42 @@ func NewHub() *Hub {
 		byWorkspace:        make(map[string]map[*client]bool),
 		byUser:             make(map[string]map[*client]bool),
 		runtimeGoneSeenIDs: make(map[string]struct{}, runtimeGoneDedupCapacity),
+		taskWatchers:       make(map[string]map[chan struct{}]struct{}),
+	}
+}
+
+// WatchTaskAvailable lets an in-process runtime (the server's Qoder Cloud
+// bridge) receive the task_available hints a daemon would get over its
+// WebSocket, whether raised on this node or relayed from another one. Hints
+// coalesce: the channel holds at most one pending signal. Like every hint it
+// is best-effort, so the watcher still needs a fallback claim. stop
+// unsubscribes and may be called more than once.
+func (h *Hub) WatchTaskAvailable(runtimeID string) (signals <-chan struct{}, stop func()) {
+	ch := make(chan struct{}, 1)
+	h.watchMu.Lock()
+	if h.taskWatchers[runtimeID] == nil {
+		h.taskWatchers[runtimeID] = make(map[chan struct{}]struct{})
+	}
+	h.taskWatchers[runtimeID][ch] = struct{}{}
+	h.watchMu.Unlock()
+	return ch, func() {
+		h.watchMu.Lock()
+		defer h.watchMu.Unlock()
+		delete(h.taskWatchers[runtimeID], ch)
+		if len(h.taskWatchers[runtimeID]) == 0 {
+			delete(h.taskWatchers, runtimeID)
+		}
+	}
+}
+
+func (h *Hub) signalTaskWatchers(runtimeID string) {
+	h.watchMu.Lock()
+	defer h.watchMu.Unlock()
+	for ch := range h.taskWatchers[runtimeID] {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
 	}
 }
 
@@ -450,12 +523,16 @@ func (h *Hub) HandleWebSocket(w http.ResponseWriter, r *http.Request, identity C
 		return
 	}
 
-	conn, err := h.upgrader.Upgrade(w, r, nil)
+	responseHeaders := h.personalChallenge(identity)
+	conn, err := h.upgrader.Upgrade(w, r, responseHeaders)
 	if err != nil {
 		slog.Error("daemon websocket upgrade failed", "error", err)
 		return
 	}
 
+	if challenge := responseHeaders.Get(personalroute.ChallengeHeader); challenge != "" {
+		identity.PersonalVerified = h.verifyPersonalPeer(conn, challenge)
+	}
 	runtimes := make(map[string]struct{}, len(identity.RuntimeIDs))
 	for _, runtimeID := range identity.RuntimeIDs {
 		if runtimeID != "" {
@@ -489,6 +566,13 @@ func (h *Hub) NotifyTaskSupplementAvailable(runtimeID, taskID string) {
 	h.notifyTask(protocol.EventDaemonTaskSupplementAvailable, runtimeID, taskID, "")
 }
 
+// NotifyTaskTerminal tells the daemon that owns runtimeID that taskID reached a
+// terminal state, so its cancellation watcher re-checks now instead of on its
+// next safety poll.
+func (h *Hub) NotifyTaskTerminal(runtimeID, taskID string) {
+	h.notifyTask(protocol.EventDaemonTaskTerminal, runtimeID, taskID, "")
+}
+
 // NotifyRuntimeProfilesChanged asks connected daemons in workspaceID to pull
 // runtime profiles after a create, update, disable, or delete.
 func (h *Hub) NotifyRuntimeProfilesChanged(workspaceID, profileID string) {
@@ -518,12 +602,15 @@ func (h *Hub) NotifyRuntimeGone(runtimeID string) {
 }
 
 func (h *Hub) notifyTask(eventType, runtimeID, taskID, eventID string) {
-	if h == nil || runtimeID == "" || (eventType == protocol.EventDaemonTaskSupplementAvailable && taskID == "") {
+	if h == nil || runtimeID == "" || (taskWakeupNeedsTaskID(eventType) && taskID == "") {
 		return
 	}
 	data, err := taskWakeupFrame(eventType, runtimeID, taskID)
 	if err != nil {
 		return
+	}
+	if eventType == protocol.EventDaemonTaskAvailable {
+		h.signalTaskWatchers(runtimeID)
 	}
 	delivered, deduped := h.notifyFrame(runtimeID, data, eventID)
 	if delivered {
@@ -650,12 +737,15 @@ func (h *Hub) DeliverDaemonRuntime(scopeID string, frame []byte, eventID string)
 		M.WakeupReceivedTotal.Add(1)
 	}
 	switch msg.Type {
-	case protocol.EventDaemonTaskAvailable, protocol.EventDaemonTaskSupplementAvailable:
+	case protocol.EventDaemonTaskAvailable, protocol.EventDaemonTaskSupplementAvailable, protocol.EventDaemonTaskTerminal:
 		var payload protocol.TaskAvailablePayload
-		if err := json.Unmarshal(msg.Payload, &payload); err != nil || payload.RuntimeID == "" || (msg.Type == protocol.EventDaemonTaskSupplementAvailable && payload.TaskID == "") {
+		if err := json.Unmarshal(msg.Payload, &payload); err != nil || payload.RuntimeID == "" || (taskWakeupNeedsTaskID(msg.Type) && payload.TaskID == "") {
 			slog.Debug("daemon websocket relay: invalid task wakeup payload", "type", msg.Type, "error", err, "scope_id", scopeID, "event_id", eventID)
 			M.WakeupDeliveredMiss.Add(1)
 			return
+		}
+		if msg.Type == protocol.EventDaemonTaskAvailable {
+			h.signalTaskWatchers(payload.RuntimeID)
 		}
 		delivered, deduped := h.notifyFrame(payload.RuntimeID, frame, eventID)
 		if delivered {
@@ -797,6 +887,13 @@ func (h *Hub) notifyUserFrame(userID string, data []byte, eventID string) (deliv
 		M.SlowEvictionsTotal.Add(int64(len(slow)))
 	}
 	return delivered, deduped
+}
+
+// taskWakeupNeedsTaskID reports whether a task-scoped hint is meaningless
+// without its task ID. Only daemon:task_available may omit it (a runtime-wide
+// "work may be claimable" nudge).
+func taskWakeupNeedsTaskID(eventType string) bool {
+	return eventType == protocol.EventDaemonTaskSupplementAvailable || eventType == protocol.EventDaemonTaskTerminal
 }
 
 func taskWakeupFrame(eventType, runtimeID, taskID string) ([]byte, error) {
@@ -983,7 +1080,11 @@ func (c *client) readPump() {
 
 	// Read limit sized for daemon:rpc_request frames carrying a machine's full
 	// runtime_id set (MUL-4257), well above the tiny heartbeat/wakeup frames.
-	c.conn.SetReadLimit(64 * 1024)
+	if c.acceptsPersonal() {
+		c.conn.SetReadLimit(personalroute.MaxFrame)
+	} else {
+		c.conn.SetReadLimit(64 * 1024)
+	}
 	c.conn.SetReadDeadline(time.Now().Add(pongWait))
 	c.conn.SetPongHandler(func(string) error {
 		c.conn.SetReadDeadline(time.Now().Add(pongWait))
@@ -996,6 +1097,9 @@ func (c *client) readPump() {
 			if websocket.IsUnexpectedCloseError(err, websocket.CloseGoingAway, websocket.CloseNormalClosure) {
 				slog.Debug("daemon websocket read error", "error", err, "daemon_id", c.identity.DaemonID)
 			}
+			return
+		}
+		if !c.identity.SessionGuard.Valid() {
 			return
 		}
 		c.handleFrame(raw)
@@ -1011,6 +1115,9 @@ func (c *client) handleFrame(raw []byte) {
 		}
 		return
 	}
+	if msg.Type != personalroute.Response && len(raw) > 64*1024 {
+		return
+	}
 	kind := strings.TrimPrefix(msg.Type, "daemon:")
 	if kind == "" {
 		kind = "unknown"
@@ -1019,6 +1126,8 @@ func (c *client) handleFrame(raw []byte) {
 		rec.RecordDaemonWSMessageReceived(kind)
 	}
 	switch msg.Type {
+	case personalroute.Response:
+		c.acceptPersonalResult(msg.Payload)
 	case protocol.EventDaemonHeartbeat:
 		c.handleHeartbeatFrame(msg.Payload)
 	case protocol.EventDaemonRPCRequest:
@@ -1074,7 +1183,12 @@ func (c *client) handleRPCFrame(raw json.RawMessage) {
 		completion := &rpcCompletion{}
 		hctx = context.WithValue(hctx, rpcCompletionKey{}, completion)
 		defer completion.run()
-		status, body, err := handler(hctx, c.identity, req.Method, req.Body)
+		identity := c.identity
+		// Runtime-gone events remove subscriptions while a proved socket stays open.
+		if identity.PersonalVerified && req.Method == "tasks.claim" {
+			identity.Subscribed = c.allowsRuntime
+		}
+		status, body, err := handler(hctx, identity, req.Method, req.Body)
 		if err != nil {
 			if status < 400 {
 				status = http.StatusInternalServerError
@@ -1110,11 +1224,12 @@ func (c *client) sendRPCResponse(requestID string, status int, body json.RawMess
 	}
 }
 
-// handleHeartbeatFrame processes an inbound daemon:heartbeat from the daemon,
-// invokes the hub's handler, and writes back a daemon:heartbeat_ack.
+// handleHeartbeatFrame validates an inbound daemon:heartbeat and hands it to
+// the connection's heartbeat worker. The read pump never waits on the
+// heartbeat handler: its store round trips would otherwise hold up every
+// later frame on this connection, including tasks.claim RPCs.
 func (c *client) handleHeartbeatFrame(raw json.RawMessage) {
-	handler := c.hub.heartbeatHandler()
-	if handler == nil {
+	if c.hub.heartbeatHandler() == nil {
 		// Server doesn't have a heartbeat handler wired — daemon will time
 		// out waiting for an ack and fall back to HTTP heartbeat.
 		return
@@ -1137,39 +1252,7 @@ func (c *client) handleHeartbeatFrame(raw json.RawMessage) {
 			"runtime_id", payload.RuntimeID)
 		return
 	}
-
-	// Intentionally do NOT wrap this ctx with WithTimeout. The handler
-	// reaches LocalSkill{List,Import}Store.PopPending, whose Redis Lua
-	// claim script has side effects (ZREM + SET-running) that cannot be
-	// safely un-run if the client cancels mid-script — the same invariant
-	// that keeps the HTTP heartbeat from putting a per-call timeout on
-	// PopPending. The natural bound is the read pump's lifetime (the conn
-	// closes if the daemon goes away) plus Redis's own server-side limits.
-	ack, err := handler(context.Background(), c.identity, payload.RuntimeID, payload)
-	if err != nil {
-		slog.Warn("daemon websocket heartbeat handler failed",
-			"error", err,
-			"daemon_id", c.identity.DaemonID,
-			"runtime_id", payload.RuntimeID)
-		return
-	}
-	if ack == nil {
-		return
-	}
-	frame, err := json.Marshal(protocol.Message{
-		Type:    protocol.EventDaemonHeartbeatAck,
-		Payload: mustMarshalRaw(ack),
-	})
-	if err != nil {
-		slog.Debug("daemon websocket heartbeat ack marshal failed", "error", err)
-		return
-	}
-	if !c.trySend(frame) {
-		// Send buffer full or connection closing — drop; HTTP heartbeat resumes.
-		slog.Debug("daemon websocket heartbeat ack dropped",
-			"daemon_id", c.identity.DaemonID,
-			"runtime_id", payload.RuntimeID)
-	}
+	c.enqueueHeartbeat(payload)
 }
 
 func (c *client) writePump() {
@@ -1187,11 +1270,17 @@ func (c *client) writePump() {
 				c.conn.WriteMessage(websocket.CloseMessage, []byte{})
 				return
 			}
+			if !c.identity.SessionGuard.Valid() {
+				return
+			}
 			if err := c.conn.WriteMessage(websocket.TextMessage, message); err != nil {
 				slog.Debug("daemon websocket write error", "error", err, "daemon_id", c.identity.DaemonID)
 				return
 			}
 		case <-ticker.C:
+			if !c.identity.SessionGuard.Valid() {
+				return
+			}
 			c.conn.SetWriteDeadline(time.Now().Add(writeWait))
 			if err := c.conn.WriteMessage(websocket.PingMessage, nil); err != nil {
 				return

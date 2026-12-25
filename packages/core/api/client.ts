@@ -1,3 +1,13 @@
+import {
+  type GitLabGroupPage, GitLabGroupPageSchema, type GitLabProjects, GitLabProjectsSchema,
+  WorkspaceRelaysSchema, WorkspaceRelayChoicesSchema, RelayRegistrationSchema, VcsConnectionSchema, VcsConnectionListSchema, VcsRepositoriesSchema,
+  VcsWebhookSchema, type WorkspaceRelays, type WorkspaceRelayChoices, type RelayRegistration, RelayRoutingSchema,
+  RelayRoutingSavedSchema, type RelayRouting, type RelayRoutingUpdate,
+  RelayPoolSchema, RelayPoolSavedSchema, type RelayPool,
+} from "../workspace/relay-schemas";
+import { PersonalCopiesSchema, type PersonalCopyIdentity } from "../workspace/personal-copy-schema";
+import type { McpRouting } from "../types/workspace";
+import type { CodeHostIdentity, VCSConnection, VCSRepository, VcsRoutingUpdate } from "../types/vcs";
 import type { ListWeixinInstallationsResponse, WeixinLogin } from "../types/weixin";
 import type { AccountDeletionPreflight } from "../types/account-deletion";
 import { ListWeixinInstallationsSchema, WeixinLoginSchema, EMPTY_WEIXIN_INSTALLATIONS, INVALID_WEIXIN_LOGIN } from "../weixin/schema";
@@ -31,14 +41,26 @@ import type {
 } from "../types/doc";
 import type { ZodType } from "zod";
 import { AgentRuntimeSchema, EMPTY_RUNTIME } from "../runtimes/schema";
+import { WorkspaceMachineSchema } from "../runtimes/machine-schema";
+import {
+  DISABLED_SERVICE_ACCOUNT,
+  ServiceAccountBootstrapTokenSchema,
+  ServiceAccountDaemonCredentialsSchema,
+  WorkspaceServiceAccountSchema,
+  type ServiceAccountBootstrapToken,
+  type ServiceAccountDaemonCredential,
+  type WorkspaceServiceAccount,
+} from "../service-account/schema";
 import type { IssueWakeup, IssueWakeupInput, IssueWakeupSummaryRow, PausedWakeup, SystemWakeup, WakeupRun, WorkspaceSystemWakeup } from "../types/issue-wakeup";
 import type { WorkspaceWakeupPage, WorkspaceWakeupFilters } from "../types/issue-wakeup";
-import { WorkspaceWakeupPageSchema, IssueWakeupSchema, IssueWakeupSummaryRowSchema, PausedWakeupSchema, SystemWakeupSchema, WakeupRunSchema, WorkspaceSystemWakeupSchema } from "./schemas";
+import { WorkspaceWakeupPageSchema, IssueWakeupSchema, IssueWakeupSummaryRowSchema, PausedWakeupSchema, SystemWakeupSchema, WakeupRunSchema, WorkspaceSystemWakeupSchema, PinProjectIssueResponseSchema, MoveProjectIssueResponseSchema } from "./schemas";
 import { archivedInboxQuery, type ArchivedInboxFilters } from "../inbox/filters";
 import type { ArchivedInboxPage, ArchivedInboxFacets } from "../types/inbox";
 import { parseQoderConnection, parseQoderCatalog, type QoderInput } from "../runtimes/qoder-schema";
 import { configStore } from "../config";
 import type {
+  MachineKind,
+  WorkspaceMachine,
   Issue,
   IssuePriority,
   CreateIssueRequest,
@@ -47,6 +69,8 @@ import type {
   BatchIssueLabelOps,
   BatchIssuePropertyOps,
   BatchUpdateIssuesResponse,
+  IssueDeliveryOverview,
+  RuntimeDirectoryRequest,
   IssueDuplicates,
   ListIssuesResponse,
   SearchIssuesResponse,
@@ -74,6 +98,8 @@ import type {
   UpdateAgentRequest,
   AgentEnvResponse,
   UpdateAgentEnvRequest,
+  BatchUpdateAgentEnvRequest,
+  BatchUpdateAgentEnvResponse,
   AgentTask,
   ReassignTaskResponse,
   AgentActivityBucket,
@@ -90,6 +116,7 @@ import type {
   SnoozedInboxIssue,
   IssueSubscriber,
   IssueUnread,
+  AgentQuestionAnswerItem,
   Comment,
   CommentTriggerPreview,
   IssueTriggerPreview,
@@ -99,6 +126,7 @@ import type {
   Workspace,
   WorkspaceRepo,
   WorkspaceMcpServer,
+  WorkspaceMcpTool,
   MemberWithUser,
   User,
   Skill,
@@ -112,19 +140,26 @@ import type {
   PersonalAccessToken,
   CreatePersonalAccessTokenRequest,
   CreatePersonalAccessTokenResponse,
+  McpOAuthClientInfo,
+  AuthorizeMcpOAuthRequest,
+  AuthorizeMcpOAuthResponse,
+  ListMcpCallLogsParams,
+  ListMcpCallLogsResponse,
+  McpOAuthGrant,
+  DaemonCredential,
   RuntimeUsage,
-  IssueUsageSummary,
   RuntimeUsageByAgent,
-  RuntimeUsageByHour,
   DashboardUsageDaily,
   DashboardUsageByAgent,
   DashboardUsageBySquad,
+  DashboardUsageBySource,
   DashboardAgentRunTime,
   DashboardSquadRunTime,
   DashboardRunTimeDaily,
   DashboardFailureDaily,
   DashboardFailureByAgent,
   DashboardFailureBySquad,
+  DashboardWorkload,
   RuntimeUpdate,
   RuntimeModelListRequest,
   RuntimeLocalSkillListRequest,
@@ -133,8 +168,11 @@ import type {
   TimelineEntry,
   TaskMessagePayload,
   TaskContextReceiptResponse,
+  IssueUsageSummary,
+  TaskUsage,
   TaskTranscriptPurge,
   RuntimeRateLimitsResponse,
+  WorkspaceRuntimeRateLimitsResponse,
   Attachment,
   ChatSession,
   ChatPinnedAgent,
@@ -157,6 +195,10 @@ import type {
   CreateProjectRequest,
   UpdateProjectRequest,
   ListProjectsResponse,
+  DeliveryRow,
+  DeliveryRowsResponse,
+  DeliveryRisksResponse,
+  UpdateDeliveryFieldsRequest,
   ListProjectMembersResponse,
   ListPrivateProjectsResponse,
   ProjectResource,
@@ -225,7 +267,6 @@ import type {
   PluginInvocation,
   PluginMCPTool,
   PluginPreview,
-  PluginTokenIssue,
   PluginPreviewRequest,
   PluginInstallRequest,
   PluginConfigRequest,
@@ -246,9 +287,19 @@ import type {
   LarkInstallStatusResponse,
   RedeemLarkBindingTokenResponse,
   ComposioToolkit,
-  ComposioConnection,
   ComposioConnectInitResponse,
   AppsOverview,
+  LarkDomainsResponse,
+  LarkRegisterBeginResponse,
+  LarkRegisterPollResponse,
+  LarkAuthBeginResponse,
+  LarkAuthPollResponse,
+  DingTalkAppInfoResponse,
+  DingTalkAuthBeginResponse,
+  DingTalkAuthPollResponse,
+  SiteAppInfoResponse,
+  SiteAppConnectRequest,
+  AppConnection,
   AppCatalogResponse,
   AppRule,
   AppToolCall,
@@ -288,6 +339,9 @@ import type {
   SquadMemberStatusListResponse,
   SquadBriefsResponse,
   SquadHandoffMode,
+  SquadTemplate,
+  SquadTemplatePlan,
+  SquadTemplateRemovalPlan,
   BillingBalance,
   BillingTransactionsPage,
   BillingBatchesPage,
@@ -323,6 +377,9 @@ import type {
   CreateCommentSubIssueManualRequest,
   CreateCommentSubIssueAgentRequest,
   CreateCommentSubIssueRequest,
+  AdminChatFilters,
+  AdminChatSessionListResponse,
+  AdminChatTranscript,
 } from "../types";
 import type { OnboardingCompletionPath } from "../onboarding/types";
 import type {
@@ -332,9 +389,38 @@ import type {
 } from "../feedback/types";
 import { type Logger, noopLogger } from "../logger";
 import { createRequestId, createSafeId } from "../utils";
-import { getCurrentSlug } from "../platform/workspace-storage";
+import { getCurrentSlug, getCurrentWsId } from "../platform/workspace-storage";
 import { parseWithFallback } from "./schema";
+import { DashboardUsageByProjectListSchema, type DashboardUsageByProject } from "./dashboard-usage-by-project";
+import {
+  parseExperienceFeedbackComments,
+  parseExperienceFeedbackDetail,
+  parseExperienceFeedbackList,
+  parseExperienceFeedbackListItem,
+  parseExperienceFeedbackReporters,
+  parseExperienceFeedbackSummary,
+  parseFeedbackMatches,
+} from "../experience-feedback/schema";
+import {
+  ExperienceFeedbackAttachmentSchema,
+  ExperienceFeedbackCommentSchema,
+} from "../experience-feedback/types";
+import { z } from "zod";
+
+const codeHostIdentitiesSchema = z.object({
+  identities: z.array(z.object({
+    connection_id: z.string().optional(),
+    provider: z.enum(["forgejo", "gitea", "gitlab"]),
+    instance_url: z.string(),
+    relay_id: z.string().optional(),
+    bound: z.boolean(),
+    login: z.string().optional(),
+    updated_at: z.string().optional(),
+  }).strip()),
+});
 import { getApiRequestObserver } from "./request-observer";
+import { SiteAppConnectResponseSchema, SiteAppInfoSchema } from "../connected-apps/site-app-schemas";
+import { ApiError, errorCode } from "./errors";
 import {
   RuntimeProfileSchema,
   RuntimeProfileListSchema,
@@ -348,21 +434,32 @@ import {
   ChatWakeupListSchema,
   ChatMessageListSchema,
   ChatMessagesPageSchema,
+  ChatShareLinkSchema,
+  ChatSharePreviewSchema,
+  SharedChatSchema,
   ChatPendingTaskSchema,
+  AdminChatSessionListSchema,
+  AdminChatTranscriptSchema,
   ChatSessionListSchema,
-  ChatSessionSchema,
+  ChatCreatedIssuesSchema,
+  type ChatCreatedIssue,
   PrioritizeQueuedChatTaskResponseSchema,
   SendChatMessageResponseSchema,
   StartMikaOnboardingResponseSchema,
   ChildIssuesResponseSchema,
+  IssueDeliveryOverviewSchema,
+  RuntimeDirectoryRequestSchema,
   IssueDuplicatesResponseSchema,
   ChildIssueProgressResponseSchema,
   CommentsListSchema,
   CommentTriggerPreviewSchema,
   IssueTriggerPreviewSchema,
   AgentBuilderRuntimeSwitchSchema,
+  AgentEditorsSchema,
+  OwnedAgentEditorsSchema,
   AgentBuilderSessionSchema,
   AgentBuilderSessionListSchema,
+  AgentAvatarSuggestionSchema,
   EMPTY_AGENT_BUILDER_SESSION_LIST,
   agentBuilderRuntimeSwitchFallback,
   DashboardAgentRunTimeListSchema,
@@ -371,15 +468,19 @@ import {
   DashboardFailureDailyListSchema,
   DashboardFailureByAgentListSchema,
   DashboardFailureBySquadListSchema,
+  DashboardWorkloadSchema,
   DashboardUsageByAgentListSchema,
   DashboardUsageBySquadListSchema,
+  DashboardUsageBySourceListSchema,
   DashboardUsageDailyListSchema,
   EMPTY_APP_CONFIG,
   EMPTY_ATTACHMENT,
   EMPTY_CHAT_MESSAGE_LIST,
   EMPTY_CHAT_PENDING_TASK,
-  EMPTY_CHAT_SESSION,
+  EMPTY_ADMIN_CHAT_SESSION_LIST,
   EMPTY_CHAT_SESSION_LIST,
+  EMPTY_CHAT_SESSION,
+  ChatSessionSchema,
   EMPTY_PRIORITIZE_QUEUED_CHAT_TASK_RESPONSE,
   EMPTY_AGENT_BUILDER_SESSION,
   EMPTY_ISSUE_TABLE_FACETS_RESPONSE,
@@ -406,6 +507,9 @@ import {
   type RefreshSessionResponse,
   RefreshSessionResponseSchema,
   EMPTY_REFRESH_SESSION_RESPONSE,
+  type CliLoginCodeResponse,
+  CliLoginCodeResponseSchema,
+  EMPTY_CLI_LOGIN_CODE_RESPONSE,
   IssueTableFacetsResponseSchema,
   IssueTableGroupsResponseSchema,
   IssueTableRowsResponseSchema,
@@ -425,9 +529,9 @@ import {
   CommentSubIssueTaskResponseSchema,
   ListWebhookDeliveriesResponseSchema,
   RuntimeUsageByAgentListSchema,
-  RuntimeUsageByHourListSchema,
   RuntimeUsageListSchema,
   RuntimeRateLimitsResponseSchema,
+  WorkspaceRuntimeRateLimitsResponseSchema,
   RuntimeUpdateSchema,
   ActiveRuntimeUpdateResponseSchema,
   SearchIssuesResponseSchema,
@@ -443,6 +547,10 @@ import {
   ListProjectsResponseSchema,
   EMPTY_PROJECT,
   EMPTY_LIST_PROJECTS_RESPONSE,
+  DeliveryRowSchema,
+  DeliveryRowsResponseSchema,
+  DeliveryRisksResponseSchema,
+  EMPTY_DELIVERY_ROWS,
   SearchProjectsResponseSchema,
   SearchIndexManifestSchema,
   SearchIndexSnapshotPageSchema,
@@ -452,9 +560,13 @@ import {
   SquadMemberStatusListResponseSchema,
   SquadBriefsResponseSchema,
   EMPTY_SQUAD_BRIEFS,
+  SquadTemplateListSchema,
+  SquadTemplatePlanSchema,
+  SquadTemplateRemovalPlanSchema,
   SubscribersListSchema,
   TaskMessageListSchema,
   TaskContextReceiptResponseSchema,
+  TaskUsageResponseSchema,
   TaskTranscriptPurgeSchema,
   EMPTY_TASK_TRANSCRIPT_PURGE,
   TimelineEntriesSchema,
@@ -471,6 +583,8 @@ import {
   WorkspaceSubscriptionSummarySchema,
   BatchUpdateIssuesResponseSchema,
   UNCONFIRMED_BATCH_UPDATE,
+  BatchUpdateAgentEnvResponseSchema,
+  UNCONFIRMED_BATCH_AGENT_ENV,
   WorkspaceSubscriptionPricesSchema,
   CreateWorkspaceAutopilotAddonCheckoutResponseSchema,
   WorkspaceAutopilotAddonCheckoutSchema,
@@ -532,6 +646,18 @@ import {
   AppActivityResponseSchema,
   AppCatalogResponseSchema,
   AppConnectInitSchema,
+  EMPTY_LARK_DOMAINS_RESPONSE,
+  LarkAuthBeginResponseSchema,
+  LarkAuthPollResponseSchema,
+  LarkDomainsResponseSchema,
+  LarkManualAppResponseSchema,
+  LarkRegisterBeginResponseSchema,
+  LarkRegisterPollResponseSchema,
+  DingTalkAppInfoResponseSchema,
+  EMPTY_DINGTALK_APP_INFO,
+  DingTalkManualAppResponseSchema,
+  DingTalkAuthBeginResponseSchema,
+  DingTalkAuthPollResponseSchema,
   AppRequestListSchema,
   AppRequestSchema,
   AppRulesResponseSchema,
@@ -549,7 +675,12 @@ import {
   IssueInboxReadSchema,
   InboxDeleteSchema,
   InboxItemListSchema,
+  InboxDecisionListSchema,
+  type InboxDecision,
   SnoozedInboxListSchema,
+  SnoozeInboxIssueSchema,
+  UnsnoozeInboxItemSchema,
+  UnsnoozeInboxIssueSchema,
   ArchivedInboxPageSchema,
   ArchivedInboxFacetsSchema,
   EMPTY_INBOX_ITEMS,
@@ -576,7 +707,9 @@ import {
   ListQuickActionsResponseSchema,
   EMPTY_QUICK_ACTION,
   EMPTY_LIST_QUICK_ACTIONS_RESPONSE,
+  AnswerCommentQuestionResponseSchema,
   CommentSchema,
+  EMPTY_ANSWER_COMMENT_QUESTION_RESPONSE,
   EMPTY_COMMENT,
   EMPTY_ISSUE_PROPERTY,
   EMPTY_LIST_PROPERTIES_RESPONSE,
@@ -630,11 +763,11 @@ import {
   PluginSurfaceLaunchSchema,
   PluginInvocationListSchema,
   PluginMCPToolListSchema,
-  PluginTokenIssueSchema,
   PluginInstallationSchema,
   PluginPreviewSchema,
   WorkspaceMcpServerListSchema,
   WorkspaceMcpServerSchema,
+  WorkspaceMcpToolsSchema,
   ShareLinkSchema,
   ShareLinkListResponseSchema,
   ShareLinkInfoSchema,
@@ -644,6 +777,10 @@ import {
   EMPTY_JOIN_SHARE_LINK_RESPONSE,
   WorkspaceListItemSchema,
   WorkspacePinnedSchema,
+  ListMcpCallLogsResponseSchema,
+  McpOAuthGrantListSchema,
+  GithubStarCheckResponseSchema,
+  GithubStarActionResponseSchema,
   type IssueView,
   type IssueViewPreference,
   type CreateIssueViewRequest,
@@ -743,26 +880,7 @@ function parseRuntimeUpdate(raw: unknown, endpoint: string): RuntimeUpdate {
   return parsed;
 }
 
-export class ApiError extends Error {
-  readonly status: number;
-  readonly statusText: string;
-  // Raw decoded JSON body (when the server returned one). Carries structured
-  // error fields like `code` so callers can branch on machine-readable
-  // identifiers instead of pattern-matching the human-readable message.
-  readonly body?: unknown;
-  // How long the server asked the client to wait before trying again, from a
-  // `Retry-After` header (seconds or an HTTP date). Absent when not sent.
-  readonly retryAfterMs?: number;
-
-  constructor(message: string, status: number, statusText: string, body?: unknown, retryAfterMs?: number) {
-    super(message);
-    this.name = "ApiError";
-    this.status = status;
-    this.statusText = statusText;
-    this.body = body;
-    if (retryAfterMs !== undefined) this.retryAfterMs = retryAfterMs;
-  }
-}
+export { ApiError, errorCode } from "./errors";
 
 /** A `Retry-After` value in milliseconds, or undefined when absent or unreadable. */
 export function parseRetryAfter(value: string | null, now = Date.now()): number | undefined {
@@ -818,12 +936,6 @@ function assertIssueCreatePropertiesSnapshot(
   }
 }
 
-// errorCode extracts the stable `code` a handler attaches to a failure
-// (writeErrorCode), so a caller can render its own localized sentence instead
-// of toasting the server's English one. Returns undefined for a non-ApiError,
-// or a server that did not send one — the caller then falls back to
-// err.message, which is what every endpoint that has not adopted this yet
-// produces.
 /** The server predates batch label / property operations and ignored them. */
 export class BatchOpsUnsupportedError extends Error {
   constructor() {
@@ -841,13 +953,6 @@ export function isAccessNotAllowedError(err: unknown): boolean {
   return err instanceof ApiError && err.status === 403 && errorCode(err) === ACCESS_NOT_ALLOWED_CODE;
 }
 
-export function errorCode(err: unknown): string | undefined {
-  if (err instanceof ApiError && err.body && typeof err.body === "object") {
-    const code = (err.body as { code?: unknown }).code;
-    if (typeof code === "string" && code.length > 0) return code;
-  }
-  return undefined;
-}
 
 // dispatchReasonCode extracts the stable, machine-readable admission reason
 // (MUL-4525) from a blocked-trigger error's structured body, when present. UI
@@ -930,6 +1035,16 @@ function skillFromImportResult(raw: unknown, endpoint: string): Skill {
 }
 
 /**
+ * A single skill has no safe empty shape: an id-less skill would render as an
+ * editable page whose Save targets no skill. Fail the call instead.
+ */
+function requireSkill(raw: unknown, endpoint: string): Skill {
+  const skill = parseWithFallback<Skill | null>(raw, SkillSchema, null, { endpoint });
+  if (!skill) throw new Error(`${endpoint} returned a malformed skill`);
+  return skill;
+}
+
+/**
  * Advertised in X-Client-Capabilities so the server knows this client can
  * recover a cancelled prompt from the durable draft-restore row (#5219).
  * Must stay in sync with protocol.AppCapabilityChatDraftRestoreV1.
@@ -972,7 +1087,7 @@ function subscriberTarget(
 type WorkspaceScope = string | { workspaceId: string };
 
 /** `readOnly` marks a POST that changes nothing on the server. */
-type ApiRequestInit = RequestInit & { readOnly?: boolean };
+type ApiRequestInit = RequestInit & { readOnly?: boolean; sensitiveBody?: boolean };
 
 function workspaceHeader(
   scope?: WorkspaceScope,
@@ -1017,6 +1132,10 @@ function isReplayableBody(body: BodyInit | null | undefined): boolean {
   if (typeof URLSearchParams !== "undefined" && body instanceof URLSearchParams)
     return true;
   return false;
+}
+
+function identityLogin(raw: unknown): string {
+  return typeof raw === "object" && raw !== null && "login" in raw && typeof raw.login === "string" ? raw.login : "";
 }
 
 export class ApiClient {
@@ -1078,10 +1197,17 @@ export class ApiClient {
       "PATCH /api/docs/{id}",
     );
   }
-  async moveDoc(id: string, folderId: string | null): Promise<DocSummary> {
+  async moveDoc(
+    id: string,
+    folderId: string | null,
+    visibility?: "workspace" | "private",
+  ): Promise<DocSummary> {
     const raw = await this.fetch<unknown>(`/api/docs/${id}/move`, {
       method: "POST",
-      body: JSON.stringify({ folder_id: folderId }),
+      body: JSON.stringify({
+        folder_id: folderId,
+        ...(visibility ? { visibility } : {}),
+      }),
     });
     const doc = parseWithFallback<DocSummary | null>(
       raw,
@@ -1190,18 +1316,24 @@ export class ApiClient {
     if (!folder) throw new Error("Malformed folder response");
     return folder;
   }
-  createDocFolder({ parentId, title }: CreateDocFolderRequest) {
+  createDocFolder({ parentId, title, visibility }: CreateDocFolderRequest) {
     return this.writeDocFolder("/api/doc-folders", "POST", {
       parent_id: parentId,
       title,
+      ...(visibility ? { visibility } : {}),
     });
   }
   renameDocFolder(id: string, title: string) {
     return this.writeDocFolder(`/api/doc-folders/${id}`, "PATCH", { title });
   }
-  moveDocFolder(id: string, parentId: string | null) {
+  moveDocFolder(
+    id: string,
+    parentId: string | null,
+    visibility?: "workspace" | "private",
+  ) {
     return this.writeDocFolder(`/api/doc-folders/${id}/move`, "POST", {
       parent_id: parentId,
+      ...(visibility ? { visibility } : {}),
     });
   }
   async deleteDocFolder(id: string): Promise<void> {
@@ -1210,10 +1342,12 @@ export class ApiClient {
   async reorderDocTree({
     kind,
     parentId,
+    visibility,
     orderedIds,
   }: {
     kind: "folder" | "doc";
     parentId: string | null;
+    visibility?: "workspace" | "private";
     orderedIds: string[];
   }): Promise<void> {
     await this.fetch("/api/docs/reorder", {
@@ -1221,11 +1355,13 @@ export class ApiClient {
       body: JSON.stringify({
         kind,
         parent_id: parentId,
+        ...(visibility ? { visibility } : {}),
         ordered_ids: orderedIds,
       }),
     });
   }
   private baseUrl: string;
+  private passwordHttpAllowed = false;
   private token: string | null = null;
   private logger: Logger;
   private options: ApiClientOptions;
@@ -1297,7 +1433,13 @@ export class ApiClient {
     const token = this.getToken();
     if (token) headers["Authorization"] = `Bearer ${token}`;
     const slug = getCurrentSlug();
-    if (slug) headers["X-Workspace-Slug"] = slug;
+    if (slug) {
+      headers["X-Workspace-Slug"] = slug;
+      // The server counts a request against a workspace's rate limit by this
+      // id; the slug still decides which workspace the request acts on.
+      const wsId = getCurrentWsId();
+      if (wsId) headers["X-Workspace-ID"] = wsId;
+    }
     const csrf = this.readCsrfValue();
     if (csrf) headers[CSRF_HEADER] = csrf;
     const id = this.options.identity;
@@ -1379,12 +1521,23 @@ export class ApiClient {
     // Rebuilt per attempt rather than captured once: authHeaders() reads the
     // CSRF cookie at call time, and the retry below exists precisely because
     // that cookie may have just been replaced.
-    const buildHeaders = (): Record<string, string> => ({
-      "X-Request-ID": rid,
-      ...this.authHeaders(),
-      ...(init?.extraHeaders ?? {}),
-      ...((init?.headers as Record<string, string>) ?? {}),
-    });
+    const buildHeaders = (): Record<string, string> => {
+      const callHeaders: Record<string, string> = {
+        ...(init?.extraHeaders ?? {}),
+        ...((init?.headers as Record<string, string>) ?? {}),
+      };
+      const headers: Record<string, string> = {
+        "X-Request-ID": rid,
+        ...this.authHeaders(),
+        ...callHeaders,
+      };
+      // A per-call slug names another workspace: drop the ambient id rather
+      // than send one that contradicts it.
+      if ("X-Workspace-Slug" in callHeaders && !("X-Workspace-ID" in callHeaders)) {
+        delete headers["X-Workspace-ID"];
+      }
+      return headers;
+    };
 
     // Captured before the request so a late 401 can be matched against the
     // credential it actually used, not whatever is current when it lands.
@@ -1396,10 +1549,10 @@ export class ApiClient {
       requestId: rid,
       method,
       path,
-      body: typeof init?.body === "string" ? init.body : null,
+      body: !init?.sensitiveBody && typeof init?.body === "string" ? init.body : null,
     });
 
-    const { readOnly: _readOnly, ...requestInit } = init ?? {};
+    const { readOnly: _readOnly, sensitiveBody: _sensitiveBody, ...requestInit } = init ?? {};
     const send = async () => {
       try {
         return await fetch(`${this.baseUrl}${path}`, {
@@ -1478,7 +1631,7 @@ export class ApiClient {
    * same auth, workspace scoping and errors. For packages that own their
    * endpoints (packages/ee); parse the result before using it.
    */
-  request(path: string, init?: RequestInit): Promise<unknown> {
+  request(path: string, init?: ApiRequestInit): Promise<unknown> {
     return this.fetch<unknown>(path, init);
   }
 
@@ -1513,6 +1666,23 @@ export class ApiClient {
   }
 
   /**
+   * Mint the one-time code `multica login --remote` asks the user to paste,
+   * bound to the CLI's PKCE S256 challenge.
+   */
+  async createCliLoginCode(codeChallenge: string): Promise<CliLoginCodeResponse> {
+    const raw = await this.fetch<unknown>("/api/cli-login-code", {
+      method: "POST",
+      body: JSON.stringify({ code_challenge: codeChallenge }),
+    });
+    return parseWithFallback<CliLoginCodeResponse>(
+      raw,
+      CliLoginCodeResponseSchema,
+      EMPTY_CLI_LOGIN_CODE_RESPONSE,
+      { endpoint: "POST /api/cli-login-code" },
+    );
+  }
+
+  /**
    * Ask the server to extend this session if it has entered its renewal
    * window. The server owns that decision — no client reads `exp` or
    * compares it against a local clock, which is what keeps clock skew out of
@@ -1531,6 +1701,218 @@ export class ApiClient {
       EMPTY_REFRESH_SESSION_RESPONSE,
       { endpoint: "POST /api/auth/refresh" },
     );
+  }
+
+  passwordTransportAvailable(): boolean {
+    if (typeof window === "undefined") return false;
+    const page = window.location;
+    const destination = new URL(`${this.baseUrl}/auth/password/login`, page.href);
+    if (destination.origin !== page.origin || destination.username || destination.password) return false;
+    return (page.protocol === "https:" && window.isSecureContext) ||
+      (page.protocol === "http:" && this.passwordHttpAllowed);
+  }
+
+  private async passwordRequest(
+    path: "/auth/password/login" | "/auth/password/send-code" | "/auth/password/verify-code" | "/auth/password/start" | "/auth/password/first-change" | "/auth/password/activate" | "/auth/password/reset/request" | "/auth/password/reset/confirm" | "/api/me/password",
+    body: Record<string, string>,
+  ) {
+    if (!this.passwordTransportAvailable()) throw new Error("Protected browser connection required");
+    if (getApiRequestObserver()?.refuse?.({ method: "POST", path, readOnly: false })) {
+      throw new Error("Request unavailable");
+    }
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (path === "/api/me/password") {
+      const csrf = this.readCsrfValue();
+      if (!csrf || this.getToken()) throw new Error("Browser session required");
+      headers[CSRF_HEADER] = csrf;
+    }
+    // The generic request path records bodies and can replay a request on CSRF failure.
+    // WebKit sends Origin: null with no-referrer on same-origin POSTs. Keep the
+    // origin required for sign-in without disclosing the page path or query.
+    const response = await fetch(new URL(`${this.baseUrl}${path}`, window.location.href), {
+      method: "POST", credentials: "same-origin", mode: "same-origin", cache: "no-store",
+      redirect: "error", referrerPolicy: "strict-origin", headers, body: JSON.stringify(body),
+    });
+    const noContent = path === "/api/me/password" || path === "/auth/password/activate" || path.startsWith("/auth/password/reset/");
+    if (!response.ok || (noContent && response.status !== 204)) {
+      throw new ApiError("Account request failed", response.status, response.statusText, "");
+    }
+    return response;
+  }
+
+  async sendMemberCode(email: string): Promise<void> {
+    await this.passwordRequest("/auth/password/send-code", { email });
+  }
+
+  async requestPasswordReset(email: string): Promise<void> {
+    await this.passwordRequest("/auth/password/reset/request", { email });
+  }
+
+  async confirmPasswordReset(email: string, code: string, newPassword: string): Promise<void> {
+    await this.passwordRequest("/auth/password/reset/confirm", { email, code, new_password: newPassword });
+  }
+
+  async verifyMemberCode(email: string, code: string, newPassword?: string): Promise<{ user: User; mustChangePassword: boolean; temporary?: string }> {
+    const response = await this.passwordRequest("/auth/password/verify-code", newPassword ? { email, code, new_password: newPassword } : { email, code });
+    const raw: unknown = await response.json();
+    const flags = z.object({ must_change_password: z.boolean(), temporary_password: z.string().min(1).optional() }).parse(raw);
+    return { user: this.passwordUser(raw), mustChangePassword: flags.must_change_password, temporary: flags.temporary_password };
+  }
+
+  async startPasswordLogin(identifier: string): Promise<
+    | { kind: "existing" }
+    | { kind: "registered"; user: User; temporary: string }
+    | { kind: "first-change"; temporary: string }
+  > {
+    const response = await this.passwordRequest("/auth/password/start", { identifier });
+    const raw: unknown = await response.json();
+    if (response.status === 200 && z.object({ must_change_password: z.literal(false) }).safeParse(raw).success) {
+      return { kind: "existing" };
+    }
+    const created = z.object({ temporary_password: z.string().min(1) }).safeParse(raw);
+    if (response.status !== 201 || !created.success) throw new Error("Invalid first-login response");
+    const temporary = created.data.temporary_password;
+    // Older servers reserve the handle until first-change succeeds.
+    if (z.object({ user: z.undefined(), must_change_password: z.literal(true) }).safeParse(raw).success) {
+      return { kind: "first-change", temporary };
+    }
+    return { kind: "registered", user: this.passwordUser(raw), temporary };
+  }
+
+  async loginWithPassword(identifier: string, password: string): Promise<{ user: User; mustChangePassword: boolean } | null> {
+    const response = await this.passwordRequest("/auth/password/login", { identifier, password });
+    const raw: unknown = await response.json();
+    const flags = z.object({ must_change_password: z.boolean().optional() }).safeParse(raw);
+    if (!flags.success) throw new Error("Invalid sign-in response");
+    const mustChangePassword = flags.data.must_change_password === true;
+    // Older servers require first-change before issuing a session.
+    if (mustChangePassword && z.object({ user: z.undefined() }).safeParse(raw).success) return null;
+    return { user: this.passwordUser(raw), mustChangePassword };
+  }
+
+  async finishFirstPassword(identifier: string, currentPassword: string, newPassword: string): Promise<User> {
+    const response = await this.passwordRequest("/auth/password/first-change", {
+      identifier, current_password: currentPassword, new_password: newPassword,
+    });
+    return this.passwordUser(await response.json());
+  }
+
+  private passwordUser(raw: unknown): User {
+    const result = z.object({ user: UserSchema.strip() }).safeParse(raw);
+    if (!result.success || !result.data.user.id) throw new Error("Invalid sign-in response");
+    return result.data.user;
+  }
+
+  async activatePassword(identifier: string, activation: string, newPassword: string): Promise<void> {
+    await this.passwordRequest("/auth/password/activate", { identifier, activation, new_password: newPassword });
+  }
+
+  async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+    await this.passwordRequest("/api/me/password", { current_password: currentPassword, new_password: newPassword });
+  }
+
+  private async personalSecretRequest(method: "GET" | "PUT" | "POST" | "DELETE", path: string, body?: object) {
+    const browserRequired = () => new ApiError("Secure browser session required", 0, "", { code: "secure_browser_required" });
+    if (typeof window === "undefined" || window.location.protocol !== "https:") throw browserRequired();
+    const url = new URL(`${this.baseUrl}${path}`, window.location.href);
+    if (url.protocol !== "https:" || this.getToken()) throw browserRequired();
+    if (getApiRequestObserver()?.refuse?.({ method, path, readOnly: method === "GET" })) throw new Error("Request unavailable");
+    const csrf = this.readCsrfValue();
+    if (method !== "GET" && !csrf) throw browserRequired();
+    const response = await fetch(url, {
+      method, credentials: "include", cache: "no-store", redirect: "error",
+      headers: { "Content-Type": "application/json", ...(csrf ? { [CSRF_HEADER]: csrf } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (!response.ok) {
+      let message = "Personal account unavailable";
+      if (response.status === 400 || response.status === 409 || response.status === 502) {
+        const raw: unknown = await response.json().catch(() => null);
+        if (typeof raw === "object" && raw !== null && "error" in raw && typeof raw.error === "string") message = raw.error;
+      }
+      throw new ApiError(message, response.status, "");
+    }
+    return response;
+  }
+
+  // The member's saved domain account, reused when connecting site apps that
+  // sign in with the same account and password. The password travels only in
+  // the write request and is never returned.
+  async personalAccountStatus(): Promise<{ configured: boolean; username: string }> {
+    const endpoint = "GET /api/me/poisson-account";
+    const raw: unknown = await (await this.personalSecretRequest("GET", "/api/me/poisson-account")).json();
+    // The schema logger includes its input. Project the status flag before validation.
+    const status = typeof raw === "object" && raw !== null
+      ? {
+          configured: "configured" in raw && typeof raw.configured === "boolean" ? raw.configured : undefined,
+          username: "username" in raw && typeof raw.username === "string" ? raw.username : undefined,
+        }
+      : raw;
+    const schema = z.object({ configured: z.boolean(), username: z.string().optional() });
+    const parsed = parseWithFallback<{ configured: boolean; username?: string } | null>(status, schema, null, { endpoint });
+    if (!parsed) throw new Error("Personal account status unavailable");
+    return { configured: parsed.configured, username: parsed.configured ? (parsed.username ?? "") : "" };
+  }
+
+  async savePersonalAccount(username: string, password: string): Promise<void> {
+    await this.personalSecretRequest("PUT", "/api/me/poisson-account", { username, password });
+  }
+
+  async removePersonalAccount(): Promise<void> {
+    await this.personalSecretRequest("DELETE", "/api/me/poisson-account");
+  }
+
+  async listCodeHostIdentities(wsId: string): Promise<CodeHostIdentity[]> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/vcs/identities`;
+    const raw: unknown = await (await this.personalSecretRequest("GET", endpoint)).json();
+    const parsed = parseWithFallback<{ identities: CodeHostIdentity[] } | null>(raw, codeHostIdentitiesSchema, null, { endpoint, sensitive: true });
+    if (!parsed) throw new Error("Code host identities unavailable");
+    return parsed.identities;
+  }
+
+  // The token travels only in this request body and is never returned.
+  async bindCodeHostIdentity(wsId: string, connectionId: string, token: string): Promise<string> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/vcs/connections/${encodeURIComponent(connectionId)}/identity`;
+    const raw: unknown = await (await this.personalSecretRequest("PUT", endpoint, { token })).json();
+    return typeof raw === "object" && raw !== null && "login" in raw && typeof raw.login === "string" ? raw.login : "";
+  }
+
+  async unbindCodeHostIdentity(wsId: string, connectionId: string): Promise<void> {
+    await this.personalSecretRequest("DELETE", `/api/workspaces/${encodeURIComponent(wsId)}/vcs/connections/${encodeURIComponent(connectionId)}/identity`);
+  }
+
+  async removeCodeHostIdentity(instanceUrl: string): Promise<void> {
+    await this.personalSecretRequest("DELETE", `/api/me/code-host-identities?${new URLSearchParams({ instance_url: instanceUrl })}`);
+  }
+
+  // Re-runs the code host's own identity check against the stored token.
+  async testCodeHostIdentity(wsId: string, connectionId: string): Promise<string> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/vcs/connections/${encodeURIComponent(connectionId)}/identity/test`;
+    return identityLogin(await (await this.personalSecretRequest("POST", endpoint)).json());
+  }
+
+  async testStandaloneCodeHostIdentity(instanceUrl: string): Promise<string> {
+    const endpoint = `/api/me/code-host-identities/test?${new URLSearchParams({ instance_url: instanceUrl })}`;
+    return identityLogin(await (await this.personalSecretRequest("POST", endpoint)).json());
+  }
+
+  async personalOnesAuthorization(
+    wsId: string,
+    serverId: string,
+    relayId: string,
+    method: "GET" | "POST" | "PUT" | "DELETE",
+    token?: string,
+  ): Promise<boolean> {
+    const path = `/api/workspaces/${encodeURIComponent(wsId)}/mcp-servers/${encodeURIComponent(serverId)}/ones-authorization?relay_id=${encodeURIComponent(relayId)}`;
+    const response = await this.personalSecretRequest(method, path, method === "PUT" ? { token } : undefined);
+    if (method === "PUT" || method === "DELETE") return method === "PUT";
+    const raw: unknown = await response.json();
+    const schema = z.object({ configured: z.boolean().optional(), detail_verified: z.boolean().optional() });
+    const status = parseWithFallback<z.infer<typeof schema> | null>(raw, schema, null,
+      { endpoint: "personal ONES authorization", sensitive: true });
+    const flag = method === "GET" ? status?.configured : status?.detail_verified;
+    if (flag === undefined) throw new Error("Personal ONES authorization unavailable");
+    return flag;
   }
 
   async getMe(): Promise<User> {
@@ -1639,6 +2021,41 @@ export class ApiClient {
     });
   }
 
+  async dismissStarPrompt(): Promise<User> {
+    const raw = await this.fetch<unknown>("/api/me/star-prompt/dismiss", { method: "POST" });
+    return parseWithFallback(raw, UserSchema, EMPTY_USER, {
+      endpoint: "POST /api/me/star-prompt/dismiss",
+    });
+  }
+
+  async checkGithubStarViaDaemon(): Promise<{
+    status: "starred" | "not_starred" | "unavailable";
+    probe_token?: string;
+  }> {
+    const raw = await this.fetch<unknown>("/api/me/star-prompt/github-star/check", {
+      method: "POST",
+    });
+    return parseWithFallback(
+      raw,
+      GithubStarCheckResponseSchema,
+      { status: "unavailable" },
+      { endpoint: "POST /api/me/star-prompt/github-star/check" },
+    );
+  }
+
+  async starGithubRepoViaDaemon(probeToken: string): Promise<{ ok: boolean }> {
+    const raw = await this.fetch<unknown>("/api/me/star-prompt/github-star/star", {
+      method: "POST",
+      body: JSON.stringify({ probe_token: probeToken }),
+    });
+    return parseWithFallback(
+      raw,
+      GithubStarActionResponseSchema,
+      { ok: false },
+      { endpoint: "POST /api/me/star-prompt/github-star/star" },
+    );
+  }
+
   // Account deletion (MUL-10578). Session-only on the server: a personal
   // access token or an agent task token is refused with 403.
 
@@ -1688,6 +2105,23 @@ export class ApiClient {
     });
     return parseWithFallback(raw, UserSchema, EMPTY_USER, {
       endpoint: "PATCH /api/me",
+    });
+  }
+
+  async getMyGitHubConnectURL(options?: { desktop?: boolean }): Promise<GitHubConnectResponse> {
+    const query = options?.desktop ? "?desktop=1" : "";
+    const raw = await this.fetch<unknown>(`/api/me/github/connect${query}`);
+    return parseWithFallback(raw, GitHubConnectResponseSchema, { configured: false }, {
+      endpoint: "GET /api/me/github/connect",
+    });
+  }
+
+  async disconnectMyGitHub(): Promise<User> {
+    const raw = await this.fetch<unknown>("/api/me/github", {
+      method: "DELETE",
+    });
+    return parseWithFallback(raw, UserSchema, EMPTY_USER, {
+      endpoint: "DELETE /api/me/github",
     });
   }
 
@@ -1981,11 +2415,17 @@ export class ApiClient {
     await this.fetch(`/api/issues/${encodeURIComponent(issueId)}/wakeups/${encodeURIComponent(wakeupId)}/disable`, { method: "POST" });
   }
 
-  async getIssue(id: string, options?: { signal?: AbortSignal }): Promise<Issue> {
-    const raw = await this.fetch<unknown>(
-      `/api/issues/${encodeURIComponent(id)}`,
-      options?.signal ? { signal: options.signal } : undefined,
-    );
+  // `workspace` pins the read to the workspace its cache entry belongs to, so a
+  // request issued or retried after a workspace switch cannot be answered by
+  // another workspace.
+  async getIssue(
+    id: string,
+    options?: { signal?: AbortSignal; workspace?: WorkspaceScope },
+  ): Promise<Issue> {
+    const raw = await this.fetch<unknown>(`/api/issues/${encodeURIComponent(id)}`, {
+      signal: options?.signal,
+      headers: workspaceHeader(options?.workspace),
+    });
     const issue = parseWithFallback<Issue | null>(raw, IssueSchema, null, {
       endpoint: "GET /api/issues/:id",
     });
@@ -2154,6 +2594,35 @@ export class ApiClient {
     });
   }
 
+  // Project-scoped task order. Pin/unpin return the new pinned rank (null
+  // when unpinned); move returns the issue's new manual rank.
+  async pinProjectIssue(projectId: string, issueId: string): Promise<{ pinned_rank: number | null }> {
+    const raw = await this.fetch<unknown>(`/api/projects/${projectId}/issues/${issueId}/pin`, {
+      method: "POST",
+    });
+    return parseWithFallback(raw, PinProjectIssueResponseSchema, { pinned_rank: null }, {
+      endpoint: "POST /api/projects/:id/issues/:issueId/pin",
+    });
+  }
+
+  async unpinProjectIssue(projectId: string, issueId: string): Promise<void> {
+    await this.fetch(`/api/projects/${projectId}/issues/${issueId}/pin`, { method: "DELETE" });
+  }
+
+  async moveProjectIssue(
+    projectId: string,
+    issueId: string,
+    anchor: { before_issue_id?: string; after_issue_id?: string },
+  ): Promise<{ manual_rank: number | null }> {
+    const raw = await this.fetch<unknown>(`/api/projects/${projectId}/issues/${issueId}/move`, {
+      method: "POST",
+      body: JSON.stringify(anchor),
+    });
+    return parseWithFallback(raw, MoveProjectIssueResponseSchema, { manual_rank: null }, {
+      endpoint: "POST /api/projects/:id/issues/:issueId/move",
+    });
+  }
+
   async listIssueDuplicates(id: string): Promise<IssueDuplicates> {
     const raw = await this.fetch<unknown>(`/api/issues/${id}/duplicates`);
     return parseWithFallback(
@@ -2161,6 +2630,76 @@ export class ApiClient {
       IssueDuplicatesResponseSchema,
       { duplicate_of: null, duplicates: [] },
       { endpoint: "GET /api/issues/:id/duplicates" },
+    );
+  }
+
+  /** What it took to deliver an issue and everything under it. */
+  async getIssueDeliveryOverview(id: string): Promise<IssueDeliveryOverview> {
+    const raw = await this.fetch<unknown>(`/api/issues/${id}/delivery-overview`);
+    return parseWithFallback(
+      raw,
+      IssueDeliveryOverviewSchema,
+      {
+        sub_issues: { total: 0, done: 0, cancelled: 0 },
+        runs: { total: 0, failed: 0, active: 0 },
+        rework_rounds: 0,
+        human_actions: 0,
+        pull_requests_merged: 0,
+        started_at: "",
+        finished_at: null,
+      },
+      { endpoint: "GET /api/issues/:id/delivery-overview" },
+    );
+  }
+
+  /**
+   * Asks a runtime's machine what is at a path. The server holds the call
+   * open briefly for the answer; a request that comes back unanswered is read
+   * again with `getRuntimeDirectoryRequest`.
+   */
+  async listRuntimeDirectory(
+    runtimeId: string,
+    path: string,
+    options: { probeWrite?: boolean; signal?: AbortSignal } = {},
+  ): Promise<RuntimeDirectoryRequest> {
+    const raw = await this.fetch<unknown>(`/api/runtimes/${runtimeId}/directories`, {
+      method: "POST",
+      body: JSON.stringify({ path, probe_write: options.probeWrite === true }),
+      signal: options.signal,
+    });
+    return parseWithFallback<RuntimeDirectoryRequest>(
+      raw,
+      RuntimeDirectoryRequestSchema,
+      { id: "", runtime_id: runtimeId, status: "failed", path, listing: null, error: "" },
+      { endpoint: "POST /api/runtimes/:id/directories" },
+    );
+  }
+
+  async startRepositoryCheckout(
+    runtimeId: string,
+    input: { connection_id: string; repository: string; path: string; branch: string },
+  ): Promise<RuntimeDirectoryRequest> {
+    const endpoint = `/api/runtimes/${encodeURIComponent(runtimeId)}/checkout`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "POST", body: JSON.stringify(input) });
+    return parseWithFallback<RuntimeDirectoryRequest>(raw, RuntimeDirectoryRequestSchema,
+      { id: "", runtime_id: runtimeId, status: "failed", path: input.path, listing: null, error: "" },
+      { endpoint, sensitive: true });
+  }
+
+  async getRuntimeDirectoryRequest(
+    runtimeId: string,
+    requestId: string,
+    signal?: AbortSignal,
+  ): Promise<RuntimeDirectoryRequest> {
+    const raw = await this.fetch<unknown>(
+      `/api/runtimes/${runtimeId}/directories/${requestId}`,
+      { signal },
+    );
+    return parseWithFallback<RuntimeDirectoryRequest>(
+      raw,
+      RuntimeDirectoryRequestSchema,
+      { id: requestId, runtime_id: runtimeId, status: "failed", path: "", listing: null, error: "" },
+      { endpoint: "GET /api/runtimes/:id/directories/:requestId" },
     );
   }
 
@@ -2245,9 +2784,19 @@ export class ApiClient {
     attachmentIds?: string[],
     suppressAgentIds?: string[],
     steerTaskIds?: string[],
+    /**
+     * Optional Idempotency-Key (GH #12953 / #8221). Reused on retry so a
+     * timed-out POST that already committed cannot create a duplicate.
+     */
+    idempotencyKey?: string,
   ): Promise<Comment> {
     return this.fetch(`/api/issues/${issueId}/comments`, {
       method: "POST",
+      // Passed via headers (not extraHeaders): this.fetch overwrites
+      // extraHeaders with Content-Type only.
+      ...(idempotencyKey
+        ? { headers: { "Idempotency-Key": idempotencyKey } }
+        : {}),
       body: JSON.stringify({
         content,
         type: type ?? "comment",
@@ -2295,12 +2844,43 @@ export class ApiClient {
     });
   }
 
-  async listTimeline(issueId: string): Promise<TimelineEntry[]> {
+  async listTimeline(issueId: string, options?: { signal?: AbortSignal }): Promise<TimelineEntry[]> {
     const raw = await this.fetch<unknown>(
       `/api/issues/${issueId}/timeline`,
+      options,
     );
     return parseWithFallback(raw, TimelineEntriesSchema, EMPTY_TIMELINE_ENTRIES, {
       endpoint: "GET /api/issues/:id/timeline",
+    });
+  }
+
+  /**
+   * Answer an agent question card (MUL-7067). The server records the first
+   * valid answer and posts it as the member's reply under the question; a
+   * question that was already answered rejects with 409.
+   */
+  async answerCommentQuestion(
+    commentId: string,
+    answers: AgentQuestionAnswerItem[],
+  ): Promise<{ question: Comment; answer: Comment; agent_started: boolean }> {
+    const raw = await this.fetch<unknown>(`/api/comments/${commentId}/question-answer`, {
+      method: "POST",
+      body: JSON.stringify({ answers }),
+    });
+    return parseWithFallback(raw, AnswerCommentQuestionResponseSchema, EMPTY_ANSWER_COMMENT_QUESTION_RESPONSE, {
+      endpoint: "POST /api/comments/:id/question-answer",
+    });
+  }
+
+  /**
+   * Dismiss an agent question card without answering it (MUL-11760). The
+   * server answers with the question, now closed; nothing is posted and no
+   * agent starts. A question that already closed rejects with 409.
+   */
+  async dismissCommentQuestion(commentId: string): Promise<Comment> {
+    const raw = await this.fetch<unknown>(`/api/comments/${commentId}/question-dismiss`, { method: "POST" });
+    return parseWithFallback(raw, CommentSchema, EMPTY_COMMENT, {
+      endpoint: "POST /api/comments/:id/question-dismiss",
     });
   }
 
@@ -2447,6 +3027,23 @@ export class ApiClient {
     return this.fetch(`/api/agents/${id}`);
   }
 
+  async suggestAgentAvatar(): Promise<string | null> {
+    const path = "/api/agent-avatars/suggestion";
+    try {
+      const raw = await this.fetch<unknown>(path);
+      return parseWithFallback<{ avatar_url: string } | null>(
+        raw,
+        AgentAvatarSuggestionSchema,
+        null,
+        { endpoint: path },
+      )?.avatar_url ?? null;
+    } catch (err) {
+      // Older servers still assign their own default on create.
+      if (err instanceof ApiError && err.status === 404) return null;
+      throw err;
+    }
+  }
+
   async createAgent(data: CreateAgentRequest): Promise<Agent> {
     assertAgentConversationStartersWriteSupported(data);
     return this.fetch("/api/agents", {
@@ -2563,11 +3160,53 @@ export class ApiClient {
     );
   }
 
-  async updateAgent(id: string, data: UpdateAgentRequest): Promise<Agent> {
+  async updateAgent(id: string, data: UpdateAgentRequest, workspace?: WorkspaceScope): Promise<Agent> {
     assertAgentConversationStartersWriteSupported(data);
     return this.fetch(`/api/agents/${id}`, {
       method: "PUT",
+      headers: workspaceHeader(workspace),
       body: JSON.stringify(data),
+    });
+  }
+
+  /** Display identities of the workspace's personal copies of shared agents. */
+  async listPersonalCopies(workspaceId: string): Promise<PersonalCopyIdentity[]> {
+    const path = "/api/agents/personal-copies";
+    const raw = await this.fetch<unknown>(path, { headers: workspaceHeader({ workspaceId }) });
+    return parseWithFallback<PersonalCopyIdentity[]>(raw, PersonalCopiesSchema, [], { endpoint: `GET ${path}` });
+  }
+
+  async listOwnedAgentEditors(workspaceId: string) {
+    const raw = await this.fetch<unknown>("/api/agents/editor-roster", {
+      headers: workspaceHeader({ workspaceId }),
+    });
+    const data = parseWithFallback<z.infer<typeof OwnedAgentEditorsSchema> | null>(
+      raw, OwnedAgentEditorsSchema, null,
+      { endpoint: "GET /api/agents/editor-roster", sensitive: true },
+    );
+    if (!data) throw new Error("Invalid agent editor roster");
+    return data.editors;
+  }
+
+  async getAgentEditors(id: string, workspaceId: string) {
+    const raw = await this.fetch<unknown>(`/api/agents/${id}/editors`, {
+      headers: workspaceHeader({ workspaceId }),
+    });
+    return parseWithFallback<z.infer<typeof AgentEditorsSchema>>(
+      raw, AgentEditorsSchema, { can_edit: false, editor_ids: [], history: [] },
+      { endpoint: "GET /api/agents/{id}/editors", sensitive: true },
+    );
+  }
+
+  async setAgentEditor(id: string, userId: string, enabled: boolean, workspaceId: string): Promise<void> {
+    return this.fetch(`/api/agents/${id}/editors/${encodeURIComponent(userId)}`, {
+      method: "PUT", headers: workspaceHeader({ workspaceId }), body: JSON.stringify({ enabled }),
+    });
+  }
+
+  async restoreAgentEdit(id: string, revisionId: string, workspaceId: string): Promise<void> {
+    return this.fetch(`/api/agents/${id}/editor-history/${encodeURIComponent(revisionId)}/restore`, {
+      method: "POST", headers: workspaceHeader({ workspaceId }),
     });
   }
 
@@ -2597,6 +3236,21 @@ export class ApiClient {
     return this.fetch(`/api/agents/${id}/env`, {
       method: "PUT",
       body: JSON.stringify(data),
+    });
+  }
+
+  /**
+   * Sets or removes the same env keys on many agents (MUL-7653). The server
+   * merges per agent, skips agents the caller cannot manage, and never
+   * returns values; `dry_run` reports the outcome without writing.
+   */
+  async batchUpdateAgentEnv(data: BatchUpdateAgentEnvRequest): Promise<BatchUpdateAgentEnvResponse> {
+    const raw = await this.fetch<unknown>("/api/agents/env/batch", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+    return parseWithFallback(raw, BatchUpdateAgentEnvResponseSchema, UNCONFIRMED_BATCH_AGENT_ENV, {
+      endpoint: "POST /api/agents/env/batch",
     });
   }
 
@@ -2888,6 +3542,9 @@ export class ApiClient {
           ...(data.additionalSeats
             ? { additional_seats: data.additionalSeats }
             : {}),
+          ...(data.triggerSource
+            ? { trigger_source: data.triggerSource }
+            : {}),
         }),
         extraHeaders: {
           "Content-Type": "application/json",
@@ -3062,6 +3719,9 @@ export class ApiClient {
           expected_unit_amount: data.expectedUnitAmount,
           currency: data.currency,
           idempotency_key: data.idempotencyKey,
+          ...(data.triggerSource
+            ? { trigger_source: data.triggerSource }
+            : {}),
         }),
         extraHeaders: {
           "Content-Type": "application/json",
@@ -3147,6 +3807,67 @@ export class ApiClient {
       body: JSON.stringify(patch),
     });
     return parseWithFallback(raw, AgentRuntimeSchema, EMPTY_RUNTIME, { endpoint: "updateRuntime" });
+  }
+
+  /**
+   * Sets a machine's kind (owner/admin only) and/or labels. Omit a field to
+   * leave it unchanged; `kind: null` clears the admin override.
+   */
+  async updateWorkspaceMachine(
+    wsId: string,
+    daemonId: string,
+    patch: { kind?: MachineKind | null; labels?: string[] },
+  ): Promise<WorkspaceMachine> {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${encodeURIComponent(wsId)}/machines/${encodeURIComponent(daemonId)}`,
+      { method: "PUT", body: JSON.stringify(patch) },
+    );
+    return parseWithFallback(
+      raw,
+      WorkspaceMachineSchema,
+      { daemon_id: daemonId, kind: "personal", kind_source: "default", labels: [] },
+      { endpoint: "updateWorkspaceMachine" },
+    );
+  }
+
+  // Workspace service account (self-hosted cloud). Owner/admin only.
+  async getWorkspaceServiceAccount(wsId: string): Promise<WorkspaceServiceAccount> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/service-account`;
+    return parseWithFallback(await this.fetch<unknown>(endpoint), WorkspaceServiceAccountSchema, DISABLED_SERVICE_ACCOUNT, { endpoint });
+  }
+
+  async enableWorkspaceServiceAccount(wsId: string): Promise<WorkspaceServiceAccount> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/service-account`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "PUT" });
+    return parseWithFallback(raw, WorkspaceServiceAccountSchema, DISABLED_SERVICE_ACCOUNT, { endpoint });
+  }
+
+  /** Turns the service account off; the caller has shown the impact. */
+  async disableWorkspaceServiceAccount(wsId: string): Promise<void> {
+    await this.fetch(`/api/workspaces/${encodeURIComponent(wsId)}/service-account`, {
+      method: "DELETE",
+      body: JSON.stringify({ confirm: true }),
+    });
+  }
+
+  async issueServiceAccountBootstrapToken(wsId: string): Promise<ServiceAccountBootstrapToken> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/service-account/bootstrap-token`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "POST" });
+    const result = parseWithFallback<ServiceAccountBootstrapToken | null>(raw, ServiceAccountBootstrapTokenSchema, null, { endpoint, sensitive: true });
+    if (!result) throw new Error("Invalid bootstrap token response");
+    return result;
+  }
+
+  async listServiceAccountDaemonCredentials(wsId: string): Promise<ServiceAccountDaemonCredential[]> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/service-account/daemon-credentials`;
+    return parseWithFallback(await this.fetch<unknown>(endpoint), ServiceAccountDaemonCredentialsSchema, [], { endpoint });
+  }
+
+  async revokeServiceAccountDaemonCredential(wsId: string, credentialId: string): Promise<void> {
+    await this.fetch(
+      `/api/workspaces/${encodeURIComponent(wsId)}/service-account/daemon-credentials/${encodeURIComponent(credentialId)}`,
+      { method: "DELETE" },
+    );
   }
 
   // Confirmed counterpart to a runtime access restriction PATCH. The PATCH
@@ -3237,6 +3958,16 @@ export class ApiClient {
     );
   }
 
+  async listRuntimeRateLimits(): Promise<WorkspaceRuntimeRateLimitsResponse> {
+    const raw = await this.fetch<unknown>("/api/runtimes/rate-limits");
+    return parseWithFallback<WorkspaceRuntimeRateLimitsResponse>(
+      raw,
+      WorkspaceRuntimeRateLimitsResponseSchema,
+      { rate_limits: {} },
+      { endpoint: "GET /api/runtimes/rate-limits" },
+    );
+  }
+
   async getRuntimeUsage(
     runtimeId: string,
     params?: { days?: number; tz?: string },
@@ -3270,24 +4001,6 @@ export class ApiClient {
       RuntimeUsageByAgentListSchema,
       [],
       { endpoint: "GET /api/runtimes/:id/usage/by-agent" },
-    );
-  }
-
-  async getRuntimeUsageByHour(
-    runtimeId: string,
-    params?: { days?: number; tz?: string },
-  ): Promise<RuntimeUsageByHour[]> {
-    const search = new URLSearchParams();
-    if (params?.days) search.set("days", String(params.days));
-    if (params?.tz) search.set("tz", params.tz);
-    const raw = await this.fetch<unknown>(
-      `/api/runtimes/${runtimeId}/usage/by-hour?${search}`,
-    );
-    return parseWithFallback<RuntimeUsageByHour[]>(
-      raw,
-      RuntimeUsageByHourListSchema,
-      [],
-      { endpoint: "GET /api/runtimes/:id/usage/by-hour" },
     );
   }
 
@@ -3339,12 +4052,66 @@ export class ApiClient {
     );
   }
 
+  async getDashboardUsageBySource(params: DashboardRequestParams): Promise<DashboardUsageBySource[]> {
+    return this.fetchDashboardRows(
+      "/api/dashboard/usage/by-source",
+      params,
+      DashboardUsageBySourceListSchema,
+      "GET /api/dashboard/usage/by-source",
+    );
+  }
+
+  async getDashboardUsageByProject(params: DashboardRequestParams): Promise<DashboardUsageByProject[]> {
+    return this.fetchDashboardRows(
+      "/api/dashboard/usage/by-project",
+      params,
+      DashboardUsageByProjectListSchema,
+      "GET /api/dashboard/usage/by-project",
+    );
+  }
+
   async getDashboardAgentRunTime(params: DashboardRequestParams): Promise<DashboardAgentRunTime[]> {
     return this.fetchDashboardRows(
       "/api/dashboard/agent-runtime",
       params,
       DashboardAgentRunTimeListSchema,
       "GET /api/dashboard/agent-runtime",
+    );
+  }
+
+  /**
+   * Per-member output roster for the workload board and the weekly report.
+   *
+   * `days` opens an exact-N-day window ending today (viewer's zone); an
+   * explicit from/to pair overrides it so a report can ask for one custom
+   * range. Both bounds come back on the response — label with those, not with
+   * the values passed in.
+   */
+  async getDashboardWorkload(params: {
+    deferCode?: boolean;
+    project_id?: string;
+    days?: number;
+    tz?: string;
+    from?: string;
+    to?: string;
+    granularity?: "day" | "hour";
+  }): Promise<DashboardWorkload> {
+    const search = new URLSearchParams();
+    if (params.days) search.set("days", String(params.days));
+    if (params.tz) search.set("tz", params.tz);
+    if (params.from) search.set("from", params.from);
+    if (params.to) search.set("to", params.to);
+    if (params.project_id) search.set("project_id", params.project_id);
+    if (params.granularity) search.set("granularity", params.granularity);
+    if (params.deferCode) search.set("code", "defer");
+    const res = await this.fetchRaw(`/api/dashboard/workload?${search}`, {
+      extraHeaders: { "Content-Type": "application/json" },
+    });
+    return parseWithFallback<DashboardWorkload>(
+      await res.json(),
+      DashboardWorkloadSchema,
+      { from: "", to: "", days: 0, people: [] },
+      { endpoint: "GET /api/dashboard/workload" },
     );
   }
 
@@ -3413,6 +4180,16 @@ export class ApiClient {
       body: JSON.stringify({ target_version: targetVersion, queue_when_busy: true }),
     });
     return parseRuntimeUpdate(raw, "POST /api/runtimes/:id/update");
+  }
+
+  async ensureRuntimeCLITool(
+    runtimeId: string,
+    tool: string = "lark-cli",
+  ): Promise<{ status: string }> {
+    return this.fetch<{ status: string }>(
+      `/api/runtimes/${encodeURIComponent(runtimeId)}/cli-tools/${encodeURIComponent(tool)}/ensure`,
+      { method: "POST" },
+    );
   }
 
   async getUpdateResult(
@@ -3519,10 +4296,17 @@ export class ApiClient {
 
   async listAgentTasksPage(
     agentId: string,
-    options: { limit?: number; before?: string; signal?: AbortSignal } = {},
+    options: {
+      limit?: number;
+      before?: string;
+      signal?: AbortSignal;
+      /** Also load what each run used and cost; one more query per page on the server. */
+      includeUsage?: boolean;
+    } = {},
   ): Promise<{ tasks: AgentTask[]; nextCursor: string | null }> {
-    const search = new URLSearchParams({ limit: String(options.limit ?? 200) });
+    const search = new URLSearchParams({ limit: String(options.limit ?? 50) });
     if (options.before) search.set("before", options.before);
+    if (options.includeUsage) search.set("include_usage", "true");
     const response = await this.fetchRaw(`/api/agents/${agentId}/tasks?${search}`, {
       signal: options.signal,
     });
@@ -3610,6 +4394,16 @@ export class ApiClient {
     );
   }
 
+  async getTaskUsage(taskId: string): Promise<TaskUsage[]> {
+    const raw = await this.fetch<unknown>(`/api/tasks/${taskId}/usage`);
+    return parseWithFallback<{ usage: TaskUsage[] }>(
+      raw,
+      TaskUsageResponseSchema,
+      { usage: [] },
+      { endpoint: "GET /api/tasks/:id/usage" },
+    ).usage;
+  }
+
   async listTasksByIssue(issueId: string, includeDescendants = false, options?: { view: "timeline" }): Promise<AgentTask[]> {
     const search = new URLSearchParams();
     if (includeDescendants) search.set("scope", "subtree");
@@ -3618,6 +4412,21 @@ export class ApiClient {
     const raw = await this.fetch<unknown>(`/api/issues/${issueId}/task-runs${query}`);
     return parseWithFallback<AgentTask[]>(raw, AgentTaskListSchema, [], {
       endpoint: "GET /api/issues/:id/task-runs",
+    });
+  }
+
+  async listChatCreatedIssues(sessionId: string): Promise<ChatCreatedIssue[]> {
+    const raw = await this.fetch<unknown>(`/api/chat/sessions/${encodeURIComponent(sessionId)}/issues`);
+    return parseWithFallback<ChatCreatedIssue[]>(raw, ChatCreatedIssuesSchema, [], {
+      endpoint: "GET /api/chat/sessions/:id/issues",
+    });
+  }
+
+  /** Every run a chat produced, newest first, each with the usage it reported. */
+  async listChatSessionTaskRuns(sessionId: string): Promise<AgentTask[]> {
+    const raw = await this.fetch<unknown>(`/api/chat/sessions/${sessionId}/task-runs`);
+    return parseWithFallback<AgentTask[]>(raw, AgentTaskListSchema, [], {
+      endpoint: "GET /api/chat/sessions/:id/task-runs",
     });
   }
 
@@ -3706,6 +4515,12 @@ export class ApiClient {
   }
 
   // Inbox
+  async listInboxDecisions(signal?: AbortSignal): Promise<InboxDecision[]> {
+    const endpoint = "/api/inbox/decisions";
+    const raw = await this.fetch<unknown>(endpoint, { signal });
+    return parseWithFallback<InboxDecision[]>(raw, InboxDecisionListSchema, [], { endpoint });
+  }
+
   async listInbox(signal?: AbortSignal): Promise<InboxItem[]> {
     const raw = await this.fetch<unknown>("/api/inbox", { signal });
     return parseWithFallback(raw, InboxItemListSchema, EMPTY_INBOX_ITEMS, {
@@ -3778,10 +4593,63 @@ export class ApiClient {
     return this.fetch(`/api/inbox/${id}/snooze`, { method: "POST", body: JSON.stringify({ until }) });
   }
 
-  // End the snooze on the item's issue. `read` restores it as read: undoing a
-  // snooze puts back the state it had.
-  async unsnoozeInbox(id: string, options: { read?: boolean } = {}): Promise<{ issue_id: string }> {
-    return this.fetch(`/api/inbox/${id}/unsnooze`, { method: "POST", body: JSON.stringify({ read: options.read ?? false }) });
+  // End the snooze on the item's issue. `read` restores it as read; `discard`
+  // removes a standalone snooze reminder without moving it into the inbox.
+  async unsnoozeInbox(
+    id: string,
+    options: { read?: boolean; discard?: boolean } = {},
+  ): Promise<{ issue_id: string; count?: number; discarded?: number }> {
+    const body: { read: boolean; discard?: boolean } = { read: options.read ?? false };
+    if (options.discard) body.discard = true;
+    const raw = await this.fetch<unknown>(`/api/inbox/${id}/unsnooze`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    return parseWithFallback(
+      raw,
+      UnsnoozeInboxItemSchema,
+      { issue_id: "", count: 0, discarded: 0 },
+      { endpoint: "POST /api/inbox/{id}/unsnooze" },
+    );
+  }
+
+  // Snooze any visible issue until `until` (an ISO time), even when the caller
+  // has no active inbox notification on it (MUL-11141).
+  async snoozeInboxIssue(
+    issueId: string,
+    until: string,
+  ): Promise<{ issue_id: string; item_id: string; snoozed_until: string; count: number; created: boolean }> {
+    const raw = await this.fetch<unknown>(`/api/inbox/issues/${issueId}/snooze`, {
+      method: "POST",
+      body: JSON.stringify({ until }),
+    });
+    return parseWithFallback(
+      raw,
+      SnoozeInboxIssueSchema,
+      { issue_id: issueId, item_id: "", snoozed_until: until, count: 0, created: false },
+      { endpoint: "POST /api/inbox/issues/{issueId}/snooze" },
+    );
+  }
+
+  // End or discard the caller's snooze on an issue by issue ID (MUL-11141).
+  async unsnoozeInboxIssue(
+    issueId: string,
+    options: { read?: boolean; readItemId?: string; discard?: boolean } = {},
+  ): Promise<{ issue_id: string; count: number; discarded: number }> {
+    const body: { read?: boolean; read_item_id?: string; discard?: boolean } = {};
+    if (options.read) body.read = true;
+    if (options.readItemId) body.read_item_id = options.readItemId;
+    if (options.discard) body.discard = true;
+    const raw = await this.fetch<unknown>(`/api/inbox/issues/${issueId}/unsnooze`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    return parseWithFallback(
+      raw,
+      UnsnoozeInboxIssueSchema,
+      { issue_id: issueId, count: 0, discarded: 0 },
+      { endpoint: "POST /api/inbox/issues/{issueId}/unsnooze" },
+    );
   }
 
   // Cross-workspace unread summary: one entry per workspace the user belongs
@@ -3882,9 +4750,16 @@ export class ApiClient {
   // App Config
   async getConfig(): Promise<AppConfigResponse> {
     const raw = await this.fetch<unknown>("/api/config");
-    return parseWithFallback<AppConfigResponse>(raw, AppConfigSchema, EMPTY_APP_CONFIG, {
+    const config = parseWithFallback<AppConfigResponse>(raw, AppConfigSchema, EMPTY_APP_CONFIG, {
       endpoint: "GET /api/config",
     });
+    this.passwordHttpAllowed =
+      config.password_auth === true &&
+      (config.password_http_allowed === true ||
+        (typeof window !== "undefined" &&
+          window.location.protocol === "http:" &&
+          window.location.hostname === "localhost"));
+    return config;
   }
 
   // Theme store
@@ -3970,6 +4845,7 @@ export class ApiClient {
     const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/mcp-servers`);
     return parseWithFallback(raw, WorkspaceMcpServerListSchema, [] as WorkspaceMcpServer[], {
       endpoint: "GET /api/workspaces/{id}/mcp-servers",
+      sensitive: true,
     });
   }
 
@@ -3981,13 +4857,15 @@ export class ApiClient {
     workspaceId: string,
     name: string,
     config: Record<string, unknown>,
+    routing?: McpRouting,
   ): Promise<WorkspaceMcpServer> {
     const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/mcp-servers`, {
       method: "POST",
-      body: JSON.stringify({ name, config }),
+      body: JSON.stringify({ name, config, ...routing }),
     });
     return parseWithFallback(raw, WorkspaceMcpServerSchema, EMPTY_WORKSPACE_MCP_SERVER, {
       endpoint: "POST /api/workspaces/{id}/mcp-servers",
+      sensitive: true,
     });
   }
 
@@ -3998,7 +4876,7 @@ export class ApiClient {
   async updateWorkspaceMcpServer(
     workspaceId: string,
     serverId: string,
-    update: { name?: string; config?: Record<string, unknown> },
+    update: McpRouting & { name?: string; config?: Record<string, unknown> },
   ): Promise<WorkspaceMcpServer> {
     const raw = await this.fetch<unknown>(
       `/api/workspaces/${workspaceId}/mcp-servers/${encodeURIComponent(serverId)}`,
@@ -4006,6 +4884,7 @@ export class ApiClient {
     );
     return parseWithFallback(raw, WorkspaceMcpServerSchema, EMPTY_WORKSPACE_MCP_SERVER, {
       endpoint: "PUT /api/workspaces/{id}/mcp-servers/{serverId}",
+      sensitive: true,
     });
   }
 
@@ -4015,6 +4894,30 @@ export class ApiClient {
       `/api/workspaces/${workspaceId}/mcp-servers/${encodeURIComponent(serverId)}`,
       { method: "DELETE" },
     );
+  }
+
+  /** Runs one MCP handshake against the stored entry; returns the protocol version. */
+  async testWorkspaceMcpServer(workspaceId: string, serverId: string): Promise<string> {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/mcp-servers/${encodeURIComponent(serverId)}/test`,
+      { method: "POST" },
+    );
+    return typeof raw === "object" && raw !== null && "protocol_version" in raw && typeof raw.protocol_version === "string"
+      ? raw.protocol_version
+      : "";
+  }
+
+  /**
+   * The live tools/list of one workspace MCP server. A failure throws so the
+   * settings page can show the count as unknown instead of zero.
+   */
+  async listWorkspaceMcpTools(workspaceId: string, serverId: string): Promise<WorkspaceMcpTool[]> {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/mcp-servers/${encodeURIComponent(serverId)}/tools`,
+    );
+    return parseWithFallback(raw, WorkspaceMcpToolsSchema, { tools: [] }, {
+      endpoint: "GET /api/workspaces/{id}/mcp-servers/{serverId}/tools",
+    }).tools;
   }
 
   /** The workspace MCP servers assigned to this agent, with their toggles. */
@@ -4097,21 +5000,6 @@ export class ApiClient {
     const raw = (await res.json()) as unknown;
     return parseWithFallback(raw, PluginPackageSchema, EMPTY_PLUGIN_PACKAGE, {
       endpoint: "POST /api/workspaces/{id}/plugins/packages",
-    });
-  }
-
-  /**
-   * Publishes from a directory the operator hosts (MULTICA_PLUGIN_DIR) — the
-   * development channel, so iterating on a surface does not mean zipping and
-   * uploading after every edit. It still produces an immutable version.
-   */
-  async publishLocalPluginPackage(workspaceId: string, name: string): Promise<PluginPackage> {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/plugins/packages/local`, {
-      method: "POST",
-      body: JSON.stringify({ name }),
-    });
-    return parseWithFallback(raw, PluginPackageSchema, EMPTY_PLUGIN_PACKAGE, {
-      endpoint: "POST /api/workspaces/{id}/plugins/packages/local",
     });
   }
 
@@ -4229,19 +5117,6 @@ export class ApiClient {
     return parseWithFallback(raw, PluginInvocationListSchema, { invocations: [] }, {
       endpoint: "GET /api/workspaces/{id}/plugins/{installationId}/invocations",
     }).invocations;
-  }
-
-  async rotatePluginToken(workspaceId: string, installationId: string): Promise<PluginTokenIssue> {
-    const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/plugins/${installationId}/token`, {
-      method: "POST",
-    });
-    return parseWithFallback(raw, PluginTokenIssueSchema, { token: "", signing_secret: "" }, {
-      endpoint: "POST /api/workspaces/{id}/plugins/{installationId}/token",
-    });
-  }
-
-  async revokePluginToken(workspaceId: string, installationId: string): Promise<void> {
-    await this.fetch(`/api/workspaces/${workspaceId}/plugins/${installationId}/token`, { method: "DELETE" });
   }
 
   /**
@@ -4428,7 +5303,8 @@ export class ApiClient {
   }
 
   async getSkill(id: string): Promise<Skill> {
-    return this.fetch(`/api/skills/${id}`);
+    const raw = await this.fetch<unknown>(`/api/skills/${id}`);
+    return requireSkill(raw, "GET /api/skills/:id");
   }
 
   async createSkill(data: CreateSkillRequest): Promise<Skill> {
@@ -4439,10 +5315,11 @@ export class ApiClient {
   }
 
   async updateSkill(id: string, data: UpdateSkillRequest): Promise<Skill> {
-    return this.fetch(`/api/skills/${id}`, {
+    const raw = await this.fetch<unknown>(`/api/skills/${id}`, {
       method: "PUT",
       body: JSON.stringify(data),
     });
+    return requireSkill(raw, "PUT /api/skills/:id");
   }
 
   async deleteSkill(id: string): Promise<void> {
@@ -4467,11 +5344,16 @@ export class ApiClient {
   async importSkillArchive(
     file: File,
     onConflict?: "fail" | "overwrite" | "rename" | "skip",
-    options?: { workspaceSlug: string },
+    options?: { workspaceSlug: string; target?: { id: string; revision: number }; renameTo?: string },
   ): Promise<Skill> {
     const formData = new FormData();
     formData.append("file", file, file.name || "skill.zip");
     if (onConflict) formData.append("on_conflict", onConflict);
+    if (options?.target) {
+      formData.append("target_skill_id", options.target.id);
+      formData.append("base_revision", String(options.target.revision));
+    }
+    if (options?.renameTo) formData.append("rename_to", options.renameTo);
 
     let res: Response;
     try {
@@ -4590,10 +5472,77 @@ export class ApiClient {
     await this.fetch(`/api/tokens/${id}`, { method: "DELETE" });
   }
 
+  // Public MCP OAuth 2.1
+  async getMcpOAuthClientInfo(params: {
+    client_id: string;
+    redirect_uri: string;
+    resource?: string;
+    scope?: string;
+  }): Promise<McpOAuthClientInfo> {
+    const query = new URLSearchParams({
+      client_id: params.client_id,
+      redirect_uri: params.redirect_uri,
+    });
+    if (params.resource) query.set("resource", params.resource);
+    if (params.scope) query.set("scope", params.scope);
+    return this.fetch(`/api/oauth/mcp/client?${query.toString()}`);
+  }
+
+  async authorizeMcpOAuth(
+    data: AuthorizeMcpOAuthRequest,
+  ): Promise<AuthorizeMcpOAuthResponse> {
+    return this.fetch("/api/oauth/mcp/authorize", {
+      method: "POST",
+      body: JSON.stringify(data),
+    });
+  }
+
+  async listMcpOAuthGrants(): Promise<McpOAuthGrant[]> {
+    const raw = await this.fetch<unknown>("/api/oauth/mcp/grants");
+    return parseWithFallback(raw, McpOAuthGrantListSchema, [], {
+      endpoint: "GET /api/oauth/mcp/grants",
+    }) as McpOAuthGrant[];
+  }
+
+  async revokeMcpOAuthGrant(id: string): Promise<void> {
+    await this.fetch(`/api/oauth/mcp/grants/${id}`, { method: "DELETE" });
+  }
+
+  async listMcpCallLogs(
+    params?: ListMcpCallLogsParams,
+  ): Promise<ListMcpCallLogsResponse> {
+    const query = new URLSearchParams();
+    if (params?.scope) query.set("scope", params.scope);
+    if (params?.action && params.action !== "all") query.set("action", params.action);
+    if (params?.status && params.status !== "all") query.set("status", params.status);
+    if (params?.client) query.set("client", params.client);
+    if (params?.comment_id) query.set("comment_id", params.comment_id);
+    if (params?.before) query.set("before", params.before);
+    if (params?.include_clients === false) query.set("include_clients", "false");
+    if (params?.limit) query.set("limit", String(params.limit));
+    const qs = query.toString();
+    const path = qs ? `/api/mcp/logs?${qs}` : "/api/mcp/logs";
+    const raw = await this.fetch<unknown>(path);
+    return parseWithFallback(
+      raw,
+      ListMcpCallLogsResponseSchema,
+      { logs: [], clients: [], has_more: false },
+      { endpoint: "GET /api/mcp/logs" },
+    ) as ListMcpCallLogsResponse;
+  }
+
+  async listDaemonCredentials(): Promise<DaemonCredential[]> {
+    return this.fetch("/api/tokens/daemon-credentials");
+  }
+
+  async revokeDaemonCredential(id: string): Promise<void> {
+    await this.fetch(`/api/tokens/daemon-credentials/${id}`, { method: "DELETE" });
+  }
+
   // File Upload & Attachments
   async uploadFile(
     file: File,
-    opts?: { issueId?: string; commentId?: string; chatSessionId?: string },
+    opts?: { workspaceId?: string; issueId?: string; commentId?: string; chatSessionId?: string },
     // Optional abort signal so a module-level upload coordinator (MUL-5181)
     // can cancel an in-flight upload on logout. When aborted, `fetch` rejects
     // with an AbortError, which the coordinator distinguishes from a real
@@ -4613,7 +5562,10 @@ export class ApiClient {
     const credentialUsed = this.getToken();
     const res = await fetch(`${this.baseUrl}/api/upload-file`, {
       method: "POST",
-      headers: this.authHeaders(),
+      headers: {
+        ...this.authHeaders(),
+        ...(opts?.workspaceId && workspaceHeader({ workspaceId: opts.workspaceId })),
+      },
       body: formData,
       credentials: "include",
       signal,
@@ -4635,6 +5587,49 @@ export class ApiClient {
     });
   }
 
+  private async fetchChatShare<T>(
+    workspaceId: string, path: string, schema: ZodType<T>, body?: unknown,
+  ): Promise<T> {
+    const raw = await this.fetch<unknown>(path, {
+      method: body ? "POST" : "GET",
+      headers: workspaceHeader({ workspaceId }),
+      body: body ? JSON.stringify(body) : undefined,
+      sensitiveBody: true,
+      cache: "no-store",
+    });
+    const parsed = parseWithFallback<T | null>(raw, schema, null, {
+      endpoint: "chat share", sensitive: true,
+    });
+    if (parsed === null) throw new Error("Invalid chat share response");
+    return parsed;
+  }
+
+  previewChatShare(ws: string, sessionId: string, messageIds: string[]) {
+    return this.fetchChatShare(ws, `/api/chat/sessions/${sessionId}/shares/preview`, ChatSharePreviewSchema, {
+      message_ids: messageIds,
+    });
+  }
+
+  createChatShare(ws: string, sessionId: string, messageIds: string[], fingerprint: string, days: number) {
+    return this.fetchChatShare(ws, `/api/chat/sessions/${sessionId}/shares`, ChatShareLinkSchema, {
+      message_ids: messageIds, fingerprint, days,
+    });
+  }
+
+  listChatShares(ws: string, sessionId: string) {
+    return this.fetchChatShare(ws, `/api/chat/sessions/${sessionId}/shares`, z.array(ChatShareLinkSchema));
+  }
+
+  revokeChatShare(workspaceId: string, sessionId: string, id: string): Promise<void> {
+    return this.fetch(`/api/chat/sessions/${sessionId}/shares/${encodeURIComponent(id)}`, {
+      method: "DELETE", headers: workspaceHeader({ workspaceId }),
+    });
+  }
+
+  readChatShare(ws: string, id: string) {
+    return this.fetchChatShare(ws, `/api/chat/shares/${encodeURIComponent(id)}`, SharedChatSchema);
+  }
+
   // Chat Sessions
   async listChatSessions(
     params?: { status?: string },
@@ -4647,6 +5642,82 @@ export class ApiClient {
     return parseWithFallback(raw, ChatSessionListSchema, EMPTY_CHAT_SESSION_LIST, {
       endpoint: "GET /api/chat/sessions",
     });
+  }
+
+  /**
+   * Admin chat history (VTX-94): every member's conversations in the
+   * workspace. The caller must be an owner/admin; the server refuses anyone
+   * else (and refuses task tokens) with 403.
+   */
+  async listAdminChatSessions(
+    filters: AdminChatFilters = {},
+    workspace?: WorkspaceScope,
+  ): Promise<AdminChatSessionListResponse> {
+    const query = new URLSearchParams();
+    const user = filters.user ?? "all";
+    query.set("user", typeof user === "string" ? user : user.userId);
+    if (filters.from) query.set("from", filters.from);
+    if (filters.to) query.set("to", filters.to);
+    if (filters.q?.trim()) query.set("q", filters.q.trim());
+    if (filters.limit) query.set("limit", String(filters.limit));
+    if (filters.offset) query.set("offset", String(filters.offset));
+    const raw: unknown = await this.fetch(`/api/chat/admin/sessions?${query.toString()}`, {
+      headers: workspaceHeader(workspace),
+    });
+    return parseWithFallback(
+      raw,
+      AdminChatSessionListSchema,
+      EMPTY_ADMIN_CHAT_SESSION_LIST,
+      { endpoint: "GET /api/chat/admin/sessions" },
+    );
+  }
+
+  /**
+   * One conversation's transcript as an admin reader sees it, oldest message
+   * first. Page backwards with the response's `next_cursor` (`created_at` +
+   * `id`) to load earlier messages.
+   */
+  async getAdminChatTranscript(
+    sessionId: string,
+    params?: { limit?: number; beforeCreatedAt?: string; beforeId?: string },
+    workspace?: WorkspaceScope,
+  ): Promise<AdminChatTranscript> {
+    const query = new URLSearchParams();
+    if (params?.limit) query.set("limit", String(params.limit));
+    if (params?.beforeCreatedAt) query.set("before_created_at", params.beforeCreatedAt);
+    if (params?.beforeId) query.set("before_id", params.beforeId);
+    const suffix = query.size > 0 ? `?${query.toString()}` : "";
+    const raw: unknown = await this.fetch(
+      `/api/chat/admin/sessions/${sessionId}/messages${suffix}`,
+      { headers: workspaceHeader(workspace) },
+    );
+    return parseWithFallback(
+      raw,
+      AdminChatTranscriptSchema,
+      {
+        session: {
+          id: sessionId,
+          workspace_id: "",
+          agent_id: "",
+          agent_name: "",
+          creator_id: "",
+          creator_name: "",
+          creator_email: "",
+          project_id: null,
+          title: "",
+          status: "active",
+          message_count: 0,
+          last_message: null,
+          last_activity_at: "",
+          created_at: "",
+          updated_at: "",
+        },
+        messages: [],
+        total: 0,
+        has_more: false,
+      },
+      { endpoint: "GET /api/chat/admin/sessions/:id/messages" },
+    );
   }
 
   async getChatSession(id: string): Promise<ChatSession> {
@@ -4662,11 +5733,11 @@ export class ApiClient {
       title?: string;
       project_id?: string | null;
     },
-    workspaceSlug?: string,
+    workspace?: WorkspaceScope,
   ): Promise<ChatSession> {
     return this.fetch("/api/chat/sessions", {
       method: "POST",
-      headers: workspaceHeader(workspaceSlug),
+      headers: workspaceHeader(workspace),
       body: JSON.stringify(data),
     });
   }
@@ -4785,18 +5856,25 @@ export class ApiClient {
     sessionId: string,
     content: string,
     attachmentIds?: string[],
-    options?: { queue?: boolean },
+    options?: { queue?: boolean; timezone?: string; workspace?: WorkspaceScope },
   ): Promise<SendChatMessageResponse> {
     const body: {
       content: string;
       steer: boolean;
       attachment_ids?: string[];
+      timezone?: string;
     } = { content, steer: options?.queue !== true };
     if (attachmentIds && attachmentIds.length > 0) {
       body.attachment_ids = attachmentIds;
     }
+    // The sender's viewing timezone rides with the message so the chat prompt
+    // and the chat footer format wall-clock times in one zone (VTX-141).
+    if (options?.timezone) {
+      body.timezone = options.timezone;
+    }
     const raw = await this.fetch<unknown>(`/api/chat/sessions/${sessionId}/messages`, {
       method: "POST",
+      headers: workspaceHeader(options?.workspace),
       body: JSON.stringify(body),
     });
     const response = parseWithFallback<SendChatMessageResponse | null>(
@@ -4949,7 +6027,11 @@ export class ApiClient {
   // it we would be treated as a pre-#5219 client and get the legacy behaviour.
   async cancelTaskById(
     taskId: string,
-    options?: { queuedAction?: "edit" | "remove"; sessionId?: string },
+    options?: {
+      queuedAction?: "edit" | "remove";
+      sessionId?: string;
+      workspace?: WorkspaceScope;
+    },
   ): Promise<CancelTaskResponse> {
     const params = new URLSearchParams();
     if (options?.queuedAction) {
@@ -4961,7 +6043,10 @@ export class ApiClient {
     const query = params.size > 0 ? `?${params}` : "";
     const raw = await this.fetch<unknown>(`/api/tasks/${taskId}/cancel${query}`, {
       method: "POST",
-      headers: { "X-Client-Capabilities": CHAT_DRAFT_RESTORE_CAPABILITY },
+      headers: {
+        ...workspaceHeader(options?.workspace),
+        "X-Client-Capabilities": CHAT_DRAFT_RESTORE_CAPABILITY,
+      },
     });
     return parseWithFallback(raw, CancelTaskResponseSchema, EMPTY_CANCEL_TASK_RESPONSE, {
       endpoint: "POST /api/tasks/{taskId}/cancel",
@@ -4972,6 +6057,16 @@ export class ApiClient {
     const raw = await this.fetch<unknown>(`/api/issues/${issueId}/attachments`);
     return parseWithFallback<Attachment[]>(raw, AttachmentListSchema, [], {
       endpoint: "GET /api/issues/:id/attachments",
+    });
+  }
+
+  // Deletes an attachment the caller uploaded (or a workspace admin may
+  // remove). Used to drop an unbound upload when a draft is abandoned, and to
+  // remove a file from a feedback item.
+  async deleteAttachment(id: string, workspace?: WorkspaceScope): Promise<void> {
+    await this.fetch(`/api/attachments/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      headers: workspaceHeader(workspace),
     });
   }
 
@@ -4999,7 +6094,8 @@ export class ApiClient {
     });
   }
 
-  // Fetches the raw bytes of a text-previewable attachment.
+  // Fetches the text of a text-previewable attachment. The server converts
+  // UTF-16 files with a byte order mark to UTF-8 and sends other bytes as is.
   //
   // The endpoint sidesteps CloudFront CORS (not configured on the CDN) and
   // bypasses Content-Disposition: attachment for the `text/*` family, both
@@ -5030,6 +6126,32 @@ export class ApiClient {
     }
     return {
       text: await res.text(),
+      originalContentType: res.headers.get("X-Original-Content-Type") ?? "",
+    };
+  }
+
+  // Fetches the raw bytes of an allowlisted client-parsed binary attachment
+  // (XLSX, DOCX, ZIP, TAR/TGZ/TAR.GZ) through the authenticated binary-preview
+  // proxy. Mirrors getAttachmentTextContent so 413 / 415 translate to the same
+  // typed Preview*Error fallbacks.
+  async getAttachmentBinaryContent(
+    id: string,
+    workspace?: WorkspaceScope,
+  ): Promise<{ data: ArrayBuffer; originalContentType: string }> {
+    let res: Response;
+    try {
+      res = await this.fetchRaw(`/api/attachments/${id}/preview-binary`, {
+        headers: workspaceHeader(workspace),
+      });
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.status === 413) throw new PreviewTooLargeError();
+        if (err.status === 415) throw new PreviewUnsupportedError();
+      }
+      throw err;
+    }
+    return {
+      data: await res.arrayBuffer(),
       originalContentType: res.headers.get("X-Original-Content-Type") ?? "",
     };
   }
@@ -5083,8 +6205,10 @@ export class ApiClient {
     });
   }
 
-  async getProject(id: string): Promise<Project> {
-    const raw = await this.fetch<unknown>(`/api/projects/${id}`);
+  async getProject(id: string, workspace?: WorkspaceScope): Promise<Project> {
+    const raw = await this.fetch<unknown>(`/api/projects/${id}`, {
+      headers: workspaceHeader(workspace),
+    });
     return parseWithFallback(raw, ProjectSchema, EMPTY_PROJECT, { endpoint: "GET /api/projects/:id" });
   }
 
@@ -5127,6 +6251,239 @@ export class ApiClient {
 
   async deleteProject(id: string): Promise<void> {
     await this.fetch(`/api/projects/${id}`, { method: "DELETE" });
+  }
+
+  async getExperienceFeedbackSummary(workspaceId: string) {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/experience-feedback/summary`,
+    );
+    return parseExperienceFeedbackSummary(raw);
+  }
+
+  async listExperienceFeedbackReporters(workspaceId: string) {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/experience-feedback/reporters`,
+    );
+    return parseExperienceFeedbackReporters(raw);
+  }
+
+  async listExperienceFeedback(
+    workspaceId: string,
+    params: {
+      page?: number;
+      page_size?: number;
+      view?: string;
+      bucket?: string;
+      statuses?: string;
+      type_key?: string;
+      source_workspace_id?: string;
+      linked_issue_statuses?: string;
+      linked_issue_id?: string;
+      type_keys?: string;
+      submitter_ids?: string;
+      assignee_ids?: string;
+      created_from?: string;
+      created_to?: string;
+      q?: string;
+      sort?: string;
+      order?: string;
+    } = {},
+  ) {
+    const q = new URLSearchParams();
+    if (params.page) q.set("page", String(params.page));
+    if (params.page_size) q.set("page_size", String(params.page_size));
+    if (params.view) q.set("view", params.view);
+    if (params.bucket) q.set("bucket", params.bucket);
+    if (params.statuses) q.set("statuses", params.statuses);
+    if (params.type_key) q.set("type_key", params.type_key);
+    if (params.source_workspace_id) q.set("source_workspace_id", params.source_workspace_id);
+    if (params.linked_issue_statuses) q.set("linked_issue_statuses", params.linked_issue_statuses);
+    if (params.linked_issue_id) q.set("linked_issue_id", params.linked_issue_id);
+    if (params.type_keys) q.set("type_keys", params.type_keys);
+    if (params.submitter_ids) q.set("submitter_ids", params.submitter_ids);
+    if (params.assignee_ids) q.set("assignee_ids", params.assignee_ids);
+    if (params.created_from) q.set("created_from", params.created_from);
+    if (params.created_to) q.set("created_to", params.created_to);
+    if (params.q) q.set("q", params.q);
+    if (params.sort) q.set("sort", params.sort);
+    if (params.order) q.set("order", params.order);
+    const suffix = q.toString() ? `?${q.toString()}` : "";
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/experience-feedback${suffix}`,
+    );
+    return parseExperienceFeedbackList(raw);
+  }
+
+  async similarExperienceFeedback(workspaceId: string, title: string, scene: string) {
+    const params = new URLSearchParams({ similar_title: title, similar_scene: scene });
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/experience-feedback?${params}`,
+    );
+    return parseFeedbackMatches(raw);
+  }
+
+  async createExperienceFeedback(
+    workspaceId: string,
+    body: {
+      type_key: string;
+      title: string;
+      body?: string;
+      scene_key: string;
+      attachment_ids?: string[];
+    },
+    idempotencyKey: string,
+  ) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${workspaceId}/experience-feedback`, {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify(body),
+    });
+    return parseExperienceFeedbackListItem(raw, {
+      endpoint: "POST /api/workspaces/:id/experience-feedback",
+    });
+  }
+
+  async addExperienceFeedbackAttachment(workspaceId: string, ref: string, attachmentId: string) {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/experience-feedback/${encodeURIComponent(ref)}/attachments`,
+      {
+        method: "POST",
+        headers: workspaceHeader({ workspaceId }),
+        body: JSON.stringify({ attachment_id: attachmentId }),
+      },
+    );
+    return parseWithFallback(raw, ExperienceFeedbackAttachmentSchema, null, {
+      endpoint: "POST /api/workspaces/:id/experience-feedback/:ref/attachments",
+    });
+  }
+
+  async getExperienceFeedbackDetail(workspaceId: string, ref: string) {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/experience-feedback/${encodeURIComponent(ref)}`,
+    );
+    return parseExperienceFeedbackDetail(raw);
+  }
+
+  async listExperienceFeedbackComments(workspaceId: string, ref: string) {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/experience-feedback/${encodeURIComponent(ref)}/comments`,
+    );
+    return parseExperienceFeedbackComments(raw);
+  }
+
+  async createExperienceFeedbackComment(workspaceId: string, ref: string, content: string) {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/experience-feedback/${encodeURIComponent(ref)}/comments`,
+      { method: "POST", body: JSON.stringify({ content }) },
+    );
+    return parseWithFallback(raw, ExperienceFeedbackCommentSchema, null, {
+      endpoint: "POST /api/workspaces/:id/experience-feedback/:ref/comments",
+    });
+  }
+
+  async transitionExperienceFeedback(
+    workspaceId: string,
+    ref: string,
+    body: {
+      action: string;
+      to_status?: string;
+      note?: string;
+      handler_type?: string;
+      handler_id?: string;
+      issue_id?: string;
+    },
+  ) {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/experience-feedback/${encodeURIComponent(ref)}/transitions`,
+      { method: "POST", body: JSON.stringify(body) },
+    );
+    return parseExperienceFeedbackListItem(raw, {
+      endpoint: "POST /api/workspaces/:id/experience-feedback/:ref/transitions",
+    });
+  }
+
+  async updateExperienceFeedback(
+    workspaceId: string,
+    ref: string,
+    body: { title: string; body: string; scene_key: string; type_key?: string },
+  ) {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/experience-feedback/${encodeURIComponent(ref)}`,
+      { method: "PUT", body: JSON.stringify(body) },
+    );
+    return parseExperienceFeedbackListItem(raw, {
+      endpoint: "PUT /api/workspaces/:id/experience-feedback/:ref",
+    });
+  }
+
+  async deleteExperienceFeedback(workspaceId: string, ref: string): Promise<void> {
+    await this.fetch(`/api/workspaces/${workspaceId}/experience-feedback/${encodeURIComponent(ref)}`, {
+      method: "DELETE",
+    });
+  }
+
+  // The delivery board fetches every visible project once, with its hand-filled
+  // fields and task health attached. Rows are parsed one at a time: a single
+  // malformed row drops that row, whereas parsing the whole list would empty the
+  // board — the same degradation an older server (404) already produces.
+  async listDeliveryPackages(workspaceId: string): Promise<DeliveryRowsResponse> {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/delivery-packages`,
+    );
+    const envelope = parseWithFallback(raw, DeliveryRowsResponseSchema, EMPTY_DELIVERY_ROWS, {
+      endpoint: "GET /api/workspaces/:id/delivery-packages",
+    });
+    const items = envelope.items
+      .map((item) =>
+        parseWithFallback<DeliveryRow | null>(item, DeliveryRowSchema, null, {
+          endpoint: "GET /api/workspaces/:id/delivery-packages#row",
+        }),
+      )
+      .filter((row): row is DeliveryRow => row !== null);
+    return { items, total: items.length };
+  }
+
+  // Task-level risk and blocker list for the delivery board: open tasks that
+  // are blocked, past due, or due within `due_soon_days`.
+  async listDeliveryRisks(
+    workspaceId: string,
+    params?: { today?: string; due_soon_days?: number; tz?: string; project_id?: string; no_project?: boolean },
+  ): Promise<DeliveryRisksResponse> {
+    const search = new URLSearchParams();
+    if (params?.today) search.set("today", params.today);
+    if (params?.due_soon_days !== undefined) search.set("due_soon_days", String(params.due_soon_days));
+    if (params?.tz) search.set("tz", params.tz);
+    if (params?.project_id) search.set("project_id", params.project_id);
+    if (params?.no_project) search.set("no_project", "true");
+    const query = search.toString();
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/delivery-risks${query ? `?${query}` : ""}`,
+    );
+    return parseWithFallback(raw, DeliveryRisksResponseSchema, {
+      items: [],
+      total: 0,
+      truncated: false,
+      today: params?.today ?? "",
+      due_soon_days: params?.due_soon_days ?? 3,
+    }, {
+      endpoint: "GET /api/workspaces/:id/delivery-risks",
+    });
+  }
+
+  // Upsert: the first save on a project with no delivery record creates it, so
+  // the caller never has to send a create before the update.
+  async updateDeliveryPackage(
+    workspaceId: string,
+    projectId: string,
+    data: UpdateDeliveryFieldsRequest,
+  ): Promise<DeliveryRow | null> {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/delivery-packages/${projectId}`,
+      { method: "PATCH", body: JSON.stringify(data) },
+    );
+    return parseWithFallback<DeliveryRow | null>(raw, DeliveryRowSchema, null, {
+      endpoint: "PATCH /api/workspaces/:id/delivery-packages/:projectId",
+    });
   }
 
   async archiveProject(id: string): Promise<ArchiveProjectResponse> {
@@ -5315,7 +6672,12 @@ export class ApiClient {
    */
   async previewWorkflowBrief(
     workflowId: string,
-    data: SetWorkflowHandoffRequest & { status_key: string; project_id?: string },
+    data: SetWorkflowHandoffRequest & {
+      status_key: string;
+      project_id?: string;
+      /** The editor's unsaved steps, so the preview's map matches the draft. */
+      steps?: (SetWorkflowHandoffRequest & { status_key: string })[];
+    },
   ): Promise<string> {
     const raw = await this.fetch<unknown>(`/api/issue-workflows/${workflowId}/brief`, {
       method: "POST",
@@ -5795,8 +7157,12 @@ export class ApiClient {
     }) as Squad;
   }
 
-  async updateSquad(id: string, data: { name?: string; description?: string; instructions?: string; leader_id?: string; avatar_url?: string; handoff_mode?: SquadHandoffMode }): Promise<Squad> {
-    const raw = await this.fetch<unknown>(`/api/squads/${id}`, { method: "PUT", body: JSON.stringify(data) });
+  async updateSquad(id: string, data: { name?: string; description?: string; instructions?: string; leader_id?: string; avatar_url?: string; handoff_mode?: SquadHandoffMode }, workspace?: WorkspaceScope): Promise<Squad> {
+    const raw = await this.fetch<unknown>(`/api/squads/${id}`, {
+      method: "PUT",
+      headers: workspaceHeader(workspace),
+      body: JSON.stringify(data),
+    });
     return parseWithFallback(raw, SquadSchema, EMPTY_SQUAD, {
       endpoint: "PUT /api/squads/:id",
     }) as Squad;
@@ -5806,11 +7172,32 @@ export class ApiClient {
     await this.fetch(`/api/squads/${id}`, { method: "DELETE" });
   }
 
+  async getSquadPersonalSetup(squadId: string) {
+    const endpoint = "/api/squads/:id/personal-setup";
+    const raw = await this.fetch<unknown>(`/api/squads/${squadId}/personal-setup`);
+    const schema = z.object({
+      user_id: z.string().min(1),
+      workspace_id: z.string().min(1),
+      missing: z.array(z.object({
+        id: z.string().min(1),
+        name: z.string(),
+        existing_id: z.string().min(1).optional(),
+      })),
+      // Roles the viewer cannot use; the server skips them, so they never
+      // block an assignment. Older servers omit the field.
+      unavailable: z.array(z.object({ id: z.string(), name: z.string().catch("") })).catch([]),
+    });
+    // An empty fallback would incorrectly let dispatch proceed.
+    const result = parseWithFallback<z.infer<typeof schema> | null>(raw, schema, null, { endpoint });
+    if (!result) throw new Error("Malformed squad setup response");
+    return result;
+  }
+
   async listSquadMembers(squadId: string): Promise<SquadMember[]> {
     return this.fetch(`/api/squads/${squadId}/members`);
   }
 
-  async addSquadMember(squadId: string, data: { member_type: string; member_id: string; role?: string }): Promise<SquadMember> {
+  async addSquadMember(squadId: string, data: { use_personal_runtime?: boolean; member_type: string; member_id: string; role?: string }): Promise<SquadMember> {
     return this.fetch(`/api/squads/${squadId}/members`, { method: "POST", body: JSON.stringify(data) });
   }
 
@@ -5820,6 +7207,58 @@ export class ApiClient {
 
   async updateSquadMemberRole(squadId: string, data: { member_type: string; member_id: string; role: string }): Promise<SquadMember> {
     return this.fetch(`/api/squads/${squadId}/members/role`, { method: "PATCH", body: JSON.stringify(data) });
+  }
+
+  async listSquadTemplates(): Promise<SquadTemplate[]> {
+    const raw = await this.fetch<unknown>("/api/squad-templates");
+    return parseWithFallback<SquadTemplate[]>(raw, SquadTemplateListSchema, [], {
+      endpoint: "GET /api/squad-templates",
+    });
+  }
+
+  /** What installing the template would do in this workspace; changes nothing. */
+  async planSquadTemplate(key: string, options: { overwrite_modified_skills?: boolean } = {}): Promise<SquadTemplatePlan> {
+    return this.postSquadTemplate(key, { ...options, dry_run: true });
+  }
+
+  async installSquadTemplate(
+    key: string,
+    data: { runtime_id?: string; overwrite_modified_skills?: boolean },
+  ): Promise<SquadTemplatePlan> {
+    return this.postSquadTemplate(key, data);
+  }
+
+  private async postSquadTemplate(key: string, body: Record<string, unknown>): Promise<SquadTemplatePlan> {
+    const raw = await this.fetch<unknown>(`/api/squad-templates/${encodeURIComponent(key)}/install`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    const parsed = parseWithFallback<SquadTemplatePlan | null>(raw, SquadTemplatePlanSchema, null, {
+      endpoint: "POST /api/squad-templates/:key/install",
+    });
+    if (!parsed) throw new Error("POST /api/squad-templates/:key/install returned a malformed body");
+    return parsed;
+  }
+
+  /** What uninstalling the template would remove from this workspace; changes nothing. */
+  async planSquadTemplateRemoval(key: string, options: { remove_modified?: boolean } = {}): Promise<SquadTemplateRemovalPlan> {
+    return this.postSquadTemplateRemoval(key, { ...options, dry_run: true });
+  }
+
+  async uninstallSquadTemplate(key: string, data: { remove_modified?: boolean } = {}): Promise<SquadTemplateRemovalPlan> {
+    return this.postSquadTemplateRemoval(key, data);
+  }
+
+  private async postSquadTemplateRemoval(key: string, body: Record<string, unknown>): Promise<SquadTemplateRemovalPlan> {
+    const raw = await this.fetch<unknown>(`/api/squad-templates/${encodeURIComponent(key)}/uninstall`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    const parsed = parseWithFallback<SquadTemplateRemovalPlan | null>(raw, SquadTemplateRemovalPlanSchema, null, {
+      endpoint: "POST /api/squad-templates/:key/uninstall",
+    });
+    if (!parsed) throw new Error("POST /api/squad-templates/:key/uninstall returned a malformed body");
+    return parsed;
   }
 
   // Per-squad members status snapshot: one row per member with derived
@@ -6209,19 +7648,175 @@ export class ApiClient {
     );
   }
 
+  async listWorkspaceRelays(wsId: string): Promise<WorkspaceRelays> {
+    const endpoint = `/api/workspaces/${wsId}/relays`;
+    const result = parseWithFallback<WorkspaceRelays | null>(await this.fetch(endpoint), WorkspaceRelaysSchema, null, { endpoint, sensitive: true });
+    if (!result) throw new Error("Invalid relay list");
+    return result;
+  }
+
+  /** The relays a member may select for a connection; managing them stays admin-only. */
+  async listWorkspaceRelayChoices(wsId: string): Promise<WorkspaceRelayChoices> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/relay-choices`;
+    const result = parseWithFallback<WorkspaceRelayChoices | null>(
+      await this.fetch(endpoint), WorkspaceRelayChoicesSchema, null, { endpoint, sensitive: true },
+    );
+    if (!result) throw new Error("Invalid relay choices");
+    return result;
+  }
+
+  async getWorkspaceRelayRouting(wsId: string): Promise<RelayRouting> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/relay-routing`;
+    const result = parseWithFallback<RelayRouting | null>(
+      await this.fetch(endpoint), RelayRoutingSchema, null, { endpoint, sensitive: true },
+    );
+    if (!result) throw new Error("Invalid relay routing response");
+    return result;
+  }
+
+  async updateWorkspaceRelayRouting(wsId: string, route: RelayRoutingUpdate, serverCredential?: string): Promise<void> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/relay-routing`;
+    const raw = await this.fetch(endpoint, {
+      method: "PUT",
+      sensitiveBody: true,
+      body: JSON.stringify({
+        kind: route.kind,
+        revision: route.revision,
+        resource_id: route.resourceId,
+        relay_id: route.relayId,
+        fallback_ids: route.fallbackIds,
+        promote_id: route.promoteId,
+        ...(route.kind === "server" && !route.promoteId && serverCredential ? { server_credential: serverCredential } : {}),
+      }),
+    });
+    const result = parseWithFallback<{ ok: true } | null>(
+      raw, RelayRoutingSavedSchema, null, { endpoint, sensitive: true },
+    );
+    if (!result) throw new Error("Invalid relay routing confirmation");
+  }
+
+  async getWorkspaceRelayPool(wsId: string): Promise<RelayPool> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/relay-pool`;
+    const result = parseWithFallback<RelayPool | null>(
+      await this.fetch(endpoint), RelayPoolSchema, null, { endpoint, sensitive: true },
+    );
+    if (!result) throw new Error("Invalid relay pool response");
+    return result;
+  }
+
+  async updateWorkspaceRelayPool(wsId: string, primaryRelayId: string, backupRelayIds: string[]): Promise<void> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/relay-pool`;
+    const raw = await this.fetch(endpoint, {
+      method: "PUT",
+      body: JSON.stringify({ primary_relay_id: primaryRelayId, backup_relay_ids: backupRelayIds }),
+    });
+    const result = parseWithFallback<{ ok: true } | null>(
+      raw, RelayPoolSavedSchema, null, { endpoint, sensitive: true },
+    );
+    if (!result) throw new Error("Invalid relay pool confirmation");
+  }
+
+  async setWorkspaceRelayPaused(wsId: string, relayId: string, paused: boolean): Promise<void> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/relays/${encodeURIComponent(relayId)}/pause`;
+    const raw = await this.fetch(endpoint, { method: "PUT", body: JSON.stringify({ paused }) });
+    const result = parseWithFallback<{ ok: true } | null>(
+      raw, RelayRoutingSavedSchema, null, { endpoint, sensitive: true },
+    );
+    if (!result) throw new Error("Invalid relay pause confirmation");
+  }
+
+  async registerWorkspaceRelay(wsId: string, name: string): Promise<RelayRegistration> {
+    const endpoint = `/api/workspaces/${wsId}/relays`;
+    const raw = await this.fetch(endpoint, { method: "POST", body: JSON.stringify({ name }) });
+    const result = parseWithFallback<RelayRegistration | null>(raw, RelayRegistrationSchema, null, { endpoint, sensitive: true });
+    if (!result) throw new Error("Invalid relay registration response");
+    return result;
+  }
+
+  async revokeWorkspaceRelay(wsId: string, relayId: string): Promise<void> {
+    await this.fetch(`/api/workspaces/${wsId}/relays/${encodeURIComponent(relayId)}`, { method: "DELETE" });
+  }
+
+  async upgradeWorkspaceRelay(wsId: string, relayId: string): Promise<{ status: string; target_release?: string }> {
+    return this.fetch(`/api/workspaces/${encodeURIComponent(wsId)}/relays/${encodeURIComponent(relayId)}/upgrade`, { method: "POST" });
+  }
+
+  async deleteWorkspaceRelay(wsId: string, relayId: string): Promise<void> {
+    await this.fetch(`/api/workspaces/${encodeURIComponent(wsId)}/relays/${encodeURIComponent(relayId)}/record`, { method: "DELETE" });
+  }
+
+  private readVcsWebhook(raw: unknown, endpoint: string): ConnectVCSResponse {
+    const result = parseWithFallback<ConnectVCSResponse | null>(raw, VcsWebhookSchema, null, { endpoint, sensitive: true });
+    if (!result) throw new Error("Invalid webhook setup response");
+    return result;
+  }
+
+  async updateVCSRouting(wsId: string, id: string, update: VcsRoutingUpdate): Promise<void> {
+    await this.fetch(`/api/workspaces/${wsId}/vcs/connections/${encodeURIComponent(id)}`, {
+      method: "PUT", body: JSON.stringify(update),
+    });
+  }
+
   // VCS integration (Forgejo / Gitea / GitLab)
   async listVCSConnections(workspaceId: string): Promise<ListVCSConnectionsResponse> {
-    return this.fetch(`/api/workspaces/${workspaceId}/vcs/connections`);
+    const endpoint = `/api/workspaces/${workspaceId}/vcs/connections`;
+    return parseWithFallback(await this.fetch(endpoint), VcsConnectionListSchema, { connections: [] }, { endpoint, sensitive: true });
+  }
+
+  async gitLabGroupPage(wsId: string, connectionId: string, group: string, subgroups: boolean, page: number) {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/vcs/api`;
+    const query = new URLSearchParams({
+      include_subgroups: String(subgroups), with_shared: "false", per_page: "100", page: String(page),
+    });
+    const raw = await this.fetch<unknown>(endpoint, {
+      method: "POST",
+      body: JSON.stringify({
+        host: connectionId, method: "GET", path: `groups/${encodeURIComponent(group)}/projects?${query}`,
+      }),
+    });
+    const response = parseWithFallback<GitLabGroupPage>(raw, GitLabGroupPageSchema, { status: 502 }, { endpoint, sensitive: true });
+    if (response.status !== 200 || !response.body) {
+      throw new ApiError("GitLab group unavailable", response.status, "");
+    }
+    return { projects: response.body, next: response.headers?.["X-Next-Page"] };
+  }
+
+  // Repositories one account of a code host can reach: `team` reads with the
+  // workspace team account, `personal` with the caller's own bound token.
+  async listVCSRepositories(
+    wsId: string,
+    connectionId: string,
+    account: "team" | "personal",
+    query = "",
+  ): Promise<VCSRepository[]> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/vcs/connections/${encodeURIComponent(connectionId)}/repositories`;
+    const params = new URLSearchParams({ account });
+    if (query) params.set("query", query);
+    const path = `${endpoint}?${params.toString()}`;
+    const raw: unknown = account === "personal"
+      ? await (await this.personalSecretRequest("GET", path)).json()
+      : await this.fetch<unknown>(path);
+    const parsed = parseWithFallback<{ repositories: VCSRepository[] } | null>(raw, VcsRepositoriesSchema, null, { endpoint, sensitive: true });
+    if (!parsed) throw new Error("Invalid repository list");
+    return parsed.repositories;
+  }
+
+  async listGitLabProjects(wsId: string, connectionId: string, query = "") {
+    const endpoint = `/api/workspaces/${wsId}/vcs/connections/${encodeURIComponent(connectionId)}/projects`;
+    const params = query ? `?${new URLSearchParams({ query })}` : "";
+    const raw = await this.fetch<unknown>(endpoint + params);
+    const projects = parseWithFallback<GitLabProjects | null>(raw, GitLabProjectsSchema.nullable(), null, { endpoint, sensitive: true });
+    if (!projects) throw new Error("Invalid GitLab repository list");
+    return projects;
   }
 
   async connectVCS(
     workspaceId: string,
     body: ConnectVCSRequest,
   ): Promise<ConnectVCSResponse> {
-    return this.fetch(`/api/workspaces/${workspaceId}/vcs/connections`, {
-      method: "POST",
-      body: JSON.stringify(body),
-    });
+    const endpoint = `/api/workspaces/${workspaceId}/vcs/connections`;
+    const raw = await this.fetch(endpoint, { method: "POST", body: JSON.stringify(body) });
+    return this.readVcsWebhook(raw, endpoint);
   }
 
   async deleteVCSConnection(workspaceId: string, connectionId: string): Promise<void> {
@@ -6230,14 +7825,46 @@ export class ApiClient {
     });
   }
 
+  // The board service token is the fixed credential that repository and board
+  // reads act as, so a workspace whose members have not bound their own token
+  // still sees code data. Pushes and pull requests keep acting as the member.
+  async setVCSBoardToken(
+    workspaceId: string,
+    connectionId: string,
+    token: string,
+  ): Promise<VCSConnection> {
+    const endpoint = `/api/workspaces/${workspaceId}/vcs/connections/${encodeURIComponent(connectionId)}/board-token`;
+    const raw = await this.fetch(endpoint, { method: "PUT", body: JSON.stringify({ token }) });
+    const parsed = parseWithFallback<VCSConnection | null>(raw, VcsConnectionSchema.nullable(), null, { endpoint, sensitive: true });
+    if (!parsed) throw new Error("Invalid board token response");
+    return parsed;
+  }
+
+  async clearVCSBoardToken(workspaceId: string, connectionId: string): Promise<VCSConnection> {
+    const endpoint = `/api/workspaces/${workspaceId}/vcs/connections/${encodeURIComponent(connectionId)}/board-token`;
+    const raw = await this.fetch(endpoint, { method: "DELETE" });
+    const parsed = parseWithFallback<VCSConnection | null>(raw, VcsConnectionSchema.nullable(), null, { endpoint, sensitive: true });
+    if (!parsed) throw new Error("Invalid board token response");
+    return parsed;
+  }
+
   async rotateVCSWebhook(
     workspaceId: string,
     connectionId: string,
   ): Promise<ConnectVCSResponse> {
-    return this.fetch(
-      `/api/workspaces/${workspaceId}/vcs/connections/${connectionId}/rotate-webhook`,
-      { method: "POST" },
-    );
+    const endpoint = `/api/workspaces/${workspaceId}/vcs/connections/${connectionId}/rotate-webhook`;
+    return this.readVcsWebhook(await this.fetch(endpoint, { method: "POST" }), endpoint);
+  }
+
+  // Re-checks a stored code host connection with the credential it acts with
+  // (its saved token, or the calling member's bound token in personal mode)
+  // and returns the account that credential authenticates as.
+  async testVCSConnection(workspaceId: string, connectionId: string, account?: "team"): Promise<string> {
+    const endpoint = `/api/workspaces/${workspaceId}/vcs/connections/${encodeURIComponent(connectionId)}/test${account ? `?account=${account}` : ""}`;
+    const raw = await this.fetch<unknown>(endpoint, { method: "POST" });
+    return typeof raw === "object" && raw !== null && "login" in raw && typeof raw.login === "string"
+      ? raw.login
+      : "";
   }
 
   // Lark integration
@@ -6298,11 +7925,6 @@ export class ApiClient {
     return this.fetch(`/api/integrations/composio/toolkits`);
   }
 
-  /** The caller's active Composio connections. */
-  async listComposioConnections(): Promise<ComposioConnection[]> {
-    return this.fetch(`/api/integrations/composio/connections`);
-  }
-
   /** Disconnects a Composio connection the caller owns. */
   async deleteComposioConnection(connectionId: string): Promise<void> {
     await this.fetch(`/api/integrations/composio/connections/${connectionId}`, {
@@ -6326,11 +7948,21 @@ export class ApiClient {
   }
 
   /** Starts connecting an account; the browser is sent to the returned URL
-   * and comes back to `returnTo` (an app path) when given. */
-  async connectApp(scope: AppAccountScope, toolkitSlug: string, returnTo?: string): Promise<ComposioConnectInitResponse> {
+   * and comes back to `returnTo` (an app path) when given. When `options.desktop`
+   * is true, the callback hands off back to Desktop instead of the web app. */
+  async connectApp(
+    scope: AppAccountScope,
+    toolkitSlug: string,
+    returnTo?: string,
+    options?: { desktop?: boolean },
+  ): Promise<ComposioConnectInitResponse> {
     const raw = await this.fetch<unknown>(`/api/apps/${scope}/connect`, {
       method: "POST",
-      body: JSON.stringify({ toolkit_slug: toolkitSlug, ...(returnTo ? { return_to: returnTo } : {}) }),
+      body: JSON.stringify({
+        toolkit_slug: toolkitSlug,
+        ...(returnTo ? { return_to: returnTo } : {}),
+        ...(options?.desktop ? { desktop: true } : {}),
+      }),
     });
     const endpoint = `POST /api/apps/${scope}/connect`;
     const parsed = parseWithFallback<ComposioConnectInitResponse | null>(raw, AppConnectInitSchema, null, { endpoint });
@@ -6340,6 +7972,170 @@ export class ApiClient {
 
   async disconnectTeamApp(connectionId: string): Promise<void> {
     await this.fetch(`/api/apps/team/connections/${connectionId}`, { method: "DELETE" });
+  }
+
+  // Native Lark / Feishu CLI app connect flow (MUL-11014).
+  async getLarkAppDomains(): Promise<LarkDomainsResponse> {
+    const raw = await this.fetch<unknown>("/api/apps/lark/domains");
+    return parseWithFallback<LarkDomainsResponse>(raw, LarkDomainsResponseSchema, EMPTY_LARK_DOMAINS_RESPONSE, {
+      endpoint: "GET /api/apps/lark/domains",
+    });
+  }
+
+  async beginLarkAppRegister(
+    scope: AppAccountScope,
+    brand: "feishu" | "lark",
+  ): Promise<LarkRegisterBeginResponse> {
+    const raw = await this.fetch<unknown>("/api/apps/lark/register/begin", {
+      method: "POST",
+      body: JSON.stringify({ scope, brand }),
+    });
+    const endpoint = "POST /api/apps/lark/register/begin";
+    const parsed = parseWithFallback<LarkRegisterBeginResponse | null>(raw, LarkRegisterBeginResponseSchema, null, { endpoint });
+    if (!parsed) throw new Error(`Malformed response from ${endpoint}`);
+    return parsed;
+  }
+
+  async pollLarkAppRegister(
+    scope: AppAccountScope,
+    sessionToken: string,
+  ): Promise<LarkRegisterPollResponse> {
+    const raw = await this.fetch<unknown>("/api/apps/lark/register/poll", {
+      method: "POST",
+      body: JSON.stringify({ scope, session_token: sessionToken }),
+    });
+    const endpoint = "POST /api/apps/lark/register/poll";
+    const parsed = parseWithFallback<LarkRegisterPollResponse | null>(raw, LarkRegisterPollResponseSchema, null, { endpoint });
+    if (!parsed) throw new Error(`Malformed response from ${endpoint}`);
+    return parsed;
+  }
+
+  async saveLarkManualApp(
+    scope: AppAccountScope,
+    brand: "feishu" | "lark",
+    appId: string,
+    appSecret: string,
+  ): Promise<{ status: string; app_id: string; brand: string }> {
+    const raw = await this.fetch<unknown>("/api/apps/lark/manual-app", {
+      method: "POST",
+      body: JSON.stringify({ scope, brand, app_id: appId, app_secret: appSecret }),
+    });
+    const endpoint = "POST /api/apps/lark/manual-app";
+    const parsed = parseWithFallback<{ status: string; app_id: string; brand: string } | null>(raw, LarkManualAppResponseSchema, null, { endpoint });
+    if (!parsed) throw new Error(`Malformed response from ${endpoint}`);
+    return parsed;
+  }
+
+  async beginLarkAppAuth(
+    scope: AppAccountScope,
+    options?: { domains?: string[]; scopes?: string[]; replaceScopes?: boolean },
+  ): Promise<LarkAuthBeginResponse> {
+    const raw = await this.fetch<unknown>("/api/apps/lark/auth/begin", {
+      method: "POST",
+      body: JSON.stringify({
+        scope,
+        ...(options?.domains ? { domains: options.domains } : {}),
+        ...(options?.scopes ? { scopes: options.scopes } : {}),
+        ...(options?.replaceScopes ? { replace_scopes: true } : {}),
+      }),
+    });
+    const endpoint = "POST /api/apps/lark/auth/begin";
+    const parsed = parseWithFallback<LarkAuthBeginResponse | null>(raw, LarkAuthBeginResponseSchema, null, { endpoint });
+    if (!parsed) throw new Error(`Malformed response from ${endpoint}`);
+    return parsed;
+  }
+
+  async pollLarkAppAuth(
+    scope: AppAccountScope,
+    sessionToken: string,
+  ): Promise<LarkAuthPollResponse> {
+    const raw = await this.fetch<unknown>("/api/apps/lark/auth/poll", {
+      method: "POST",
+      body: JSON.stringify({ scope, session_token: sessionToken }),
+    });
+    const endpoint = "POST /api/apps/lark/auth/poll";
+    const parsed = parseWithFallback<LarkAuthPollResponse | null>(raw, LarkAuthPollResponseSchema, null, { endpoint });
+    if (!parsed) throw new Error(`Malformed response from ${endpoint}`);
+    return parsed;
+  }
+
+  // Native DingTalk app connect flow (VTX-255).
+  async getSiteAppInfo(slug: string): Promise<SiteAppInfoResponse> {
+    const endpoint = `/api/apps/site/${encodeURIComponent(slug)}/info`;
+    const raw = await this.fetch<unknown>(endpoint);
+    const parsed = parseWithFallback<SiteAppInfoResponse | null>(raw, SiteAppInfoSchema, null, { endpoint });
+    if (!parsed) throw new Error(`Malformed response from ${endpoint}`);
+    return parsed;
+  }
+
+  async connectSiteApp(
+    slug: string,
+    body: SiteAppConnectRequest,
+  ): Promise<{ connection: AppConnection }> {
+    const endpoint = `/api/apps/site/${encodeURIComponent(slug)}/connect`;
+    if (body.ones_mcp_token !== undefined && (
+      slug !== "ones" || typeof window === "undefined" || window.location.protocol !== "https:" ||
+      !this.passwordTransportAvailable() || this.getToken() || !this.readCsrfValue()
+    )) {
+      throw new ApiError("Secure browser session required", 0, "", { code: "ones_browser_required" });
+    }
+    const raw = await this.fetch<unknown>(endpoint, {
+      method: "POST",
+      sensitiveBody: true,
+      redirect: "error",
+      cache: "no-store",
+      body: JSON.stringify(body),
+    });
+    const parsed = parseWithFallback<{ connection: AppConnection } | null>(raw, SiteAppConnectResponseSchema, null, { endpoint });
+    if (!parsed) throw new Error(`Malformed response from ${endpoint}`);
+    return parsed;
+  }
+
+  async getDingTalkAppInfo(): Promise<DingTalkAppInfoResponse> {
+    const raw = await this.fetch<unknown>("/api/apps/dingtalk/info");
+    return parseWithFallback<DingTalkAppInfoResponse>(raw, DingTalkAppInfoResponseSchema, EMPTY_DINGTALK_APP_INFO, {
+      endpoint: "GET /api/apps/dingtalk/info",
+    });
+  }
+
+  async saveDingTalkManualApp(
+    scope: AppAccountScope,
+    clientId: string,
+    clientSecret: string,
+  ): Promise<{ status: string; app_id: string; auth_mode: string }> {
+    const raw = await this.fetch<unknown>("/api/apps/dingtalk/manual-app", {
+      method: "POST",
+      body: JSON.stringify({ scope, client_id: clientId, client_secret: clientSecret }),
+    });
+    const endpoint = "POST /api/apps/dingtalk/manual-app";
+    const parsed = parseWithFallback<{ status: string; app_id: string; auth_mode: string } | null>(raw, DingTalkManualAppResponseSchema, null, { endpoint });
+    if (!parsed) throw new Error(`Malformed response from ${endpoint}`);
+    return parsed;
+  }
+
+  async beginDingTalkAppAuth(scope: AppAccountScope): Promise<DingTalkAuthBeginResponse> {
+    const raw = await this.fetch<unknown>("/api/apps/dingtalk/auth/begin", {
+      method: "POST",
+      body: JSON.stringify({ scope }),
+    });
+    const endpoint = "POST /api/apps/dingtalk/auth/begin";
+    const parsed = parseWithFallback<DingTalkAuthBeginResponse | null>(raw, DingTalkAuthBeginResponseSchema, null, { endpoint });
+    if (!parsed) throw new Error(`Malformed response from ${endpoint}`);
+    return parsed;
+  }
+
+  async pollDingTalkAppAuth(
+    scope: AppAccountScope,
+    sessionToken: string,
+  ): Promise<DingTalkAuthPollResponse> {
+    const raw = await this.fetch<unknown>("/api/apps/dingtalk/auth/poll", {
+      method: "POST",
+      body: JSON.stringify({ scope, session_token: sessionToken }),
+    });
+    const endpoint = "POST /api/apps/dingtalk/auth/poll";
+    const parsed = parseWithFallback<DingTalkAuthPollResponse | null>(raw, DingTalkAuthPollResponseSchema, null, { endpoint });
+    if (!parsed) throw new Error(`Malformed response from ${endpoint}`);
+    return parsed;
   }
 
   async getTeamAppImpact(toolkitSlug: string): Promise<TeamAppImpact> {

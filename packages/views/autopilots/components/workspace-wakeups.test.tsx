@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { Toaster, toast } from "sonner";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -10,7 +11,7 @@ import type {
   WorkspaceWakeupFilters,
 } from "@multica/core/types";
 import { renderWithI18n } from "../../test/i18n";
-import { WorkspaceWakeupCreate, WorkspaceWakeups } from "./workspace-wakeups";
+import { WorkspaceWakeupCreate, WorkspaceWakeups, presentWakeup } from "./workspace-wakeups";
 
 vi.mock("../../issues/components/wakeup-condition-names", () => ({
   useConditionNames: () => ({ status: (key: string) => key, label: () => undefined, property: () => undefined, actor: (_type: string, id: string) => id }),
@@ -101,6 +102,7 @@ function mount() {
   );
 }
 beforeEach(() => {
+  toast.dismiss();
   queries = [];
   rowLinks.length = 0;
   rows = ["a", "b"].map((id) => ({
@@ -171,7 +173,10 @@ it("shows consumed running work separately from its off state and keeps transcri
   };
   mount();
   const row = await screen.findByRole("row", { name: /Issue a/ });
-  expect(within(row).getByText("Running")).toBeVisible();
+  // The pill reads "Running" (the active run outranks the off state) and the
+  // runs cell repeats it next to the count.
+  expect(row.querySelector('[data-state="running"]')).toHaveTextContent("Running");
+  expect(within(row).getByText("Running", { selector: "span.truncate" })).toBeVisible();
   expect(within(row).getByText("Triggered")).toBeVisible();
   expect(within(row).queryByText("Completed")).toBeNull();
   expect(within(row).getByRole("button", { name: "Transcript" })).toBeVisible();
@@ -315,6 +320,36 @@ it("lists the sub-issue system rule with its source and turns it off per issue",
   await waitFor(() => expect(updateSystem).toHaveBeenCalledWith("parent", "child_done", { enabled: false }));
 });
 
+it("shows a system rule save failure after leaving the wakeup list", async () => {
+  let rejectRequest!: (error: Error) => void;
+  updateSystem.mockReset().mockReturnValueOnce(new Promise((_, reject) => { rejectRequest = reject; }));
+  rows = [systemRow()];
+  renderWithI18n(<Toaster />);
+  const view = mount();
+  const row = await screen.findByRole("row", { name: /Parent issue/ });
+  fireEvent.click(within(row).getByRole("switch"));
+  await waitFor(() => expect(updateSystem).toHaveBeenCalled());
+  view.unmount();
+
+  await act(async () => { rejectRequest(new Error("offline")); });
+
+  expect(await screen.findByText("Could not save the system rule.")).toBeVisible();
+});
+
+it("shows a disable failure after leaving the wakeup list", async () => {
+  let rejectRequest!: (error: Error) => void;
+  disable.mockReturnValueOnce(new Promise((_, reject) => { rejectRequest = reject; }));
+  renderWithI18n(<Toaster />);
+  const view = mount();
+  fireEvent.click(await screen.findByRole("switch", { name: "Wakeup for Agent a" }));
+  await waitFor(() => expect(disable).toHaveBeenCalled());
+  view.unmount();
+
+  await act(async () => { rejectRequest(new Error("offline")); });
+
+  expect(await screen.findByText("Could not turn off wakeup")).toBeVisible();
+});
+
 it("shows who created a rule and how often it ran this week", async () => {
   rows[0] = { ...rows[0]!, source: "agent", source_agent_id: "a", source_agent_name: "Emacs", created_by_name: "Jiayuan", runs_7d: 4 };
   mount();
@@ -428,4 +463,109 @@ it("keeps the empty list when only the current scope has no wakeups", async () =
   mount();
   expect(await screen.findByText("No matching wakeups")).toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Bring agents back at the right moment" })).toBeNull();
+});
+
+it("derives a row's headline state by priority", () => {
+  const base = rows[0]!;
+  expect(presentWakeup(base)).toBe("waiting");
+  expect(presentWakeup({ ...base, issue_closed: true })).toBe("ended");
+  expect(presentWakeup({ ...base, timed_out_at: new Date().toISOString() })).toBe("ended");
+  expect(
+    presentWakeup({ ...base, enabled: false, last_task_id: "run" }),
+  ).toBe("ended");
+  expect(
+    presentWakeup({ ...base, enabled: false, disabled_at: new Date().toISOString(), last_task_id: "run" }),
+  ).toBe("disabled");
+  expect(presentWakeup({ ...base, last_error: "boom" })).toBe("attention");
+  expect(presentWakeup({ ...base, enabled: false, paused_reason: "rate" })).toBe("paused");
+  expect(presentWakeup({ ...base, enabled: false, disabled_at: new Date().toISOString() })).toBe("disabled");
+  expect(
+    presentWakeup({ ...base, enabled: false, last_error: "boom", paused_reason: "rate" }),
+  ).toBe("attention");
+});
+
+it("shows a wakeup held for sharing as waiting, not as a failed run", async () => {
+  const task = {
+    id: "run", agent_id: "a", issue_id: "issue-a", runtime_id: "runtime", status: "completed" as const, priority: 0,
+    created_at: new Date().toISOString(), started_at: null, dispatched_at: null, completed_at: null, result: null, error: null,
+  };
+  rows = [{ ...rows[0]!, hold_reason: "shared_agent_unavailable", last_error: "older failure", task }];
+  mount();
+  const held = await screen.findByRole("row", { name: /Issue a/ });
+  expect(held.querySelector('[data-state="waiting"]')).toBeInTheDocument();
+  expect(within(held).getByText("Waiting for the agent to be shared again")).toBeVisible();
+  expect(within(held).queryByText("Last run failed")).toBeNull();
+  // A rule that is off waits for nothing.
+  expect(presentWakeup({ ...rows[0]!, enabled: false })).toBe("attention");
+});
+
+it("renders column headers, state pills, and secondary state text", async () => {
+  rows = [
+    { ...rows[0]!, enabled: false, paused_reason: "rate" },
+    {
+      ...rows[1]!,
+      last_error: "boom",
+      runs_7d: 2,
+      task: {
+        id: "run",
+        agent_id: "b",
+        issue_id: "issue-b",
+        runtime_id: "runtime",
+        status: "failed",
+        priority: 0,
+        created_at: new Date().toISOString(),
+        started_at: null,
+        dispatched_at: null,
+        completed_at: null,
+        result: null,
+        error: null,
+      },
+    },
+  ];
+  mount();
+  const paused = await screen.findByRole("row", { name: /Issue a/ });
+  expect(paused.querySelector('[data-state="paused"]')).toHaveTextContent("Paused");
+  expect(within(paused).getByText("Paused", { selector: "span.truncate" })).toBeVisible();
+  expect(within(paused).getByText("more than 12 runs in an hour")).toBeVisible();
+  expect(within(paused).getByText("0 runs")).toBeVisible();
+
+  const attention = screen.getByRole("row", { name: /Issue b/ });
+  expect(attention.querySelector('[data-state="attention"]')).toHaveTextContent("Needs attention");
+  expect(within(attention).getByText("2 runs")).toBeVisible();
+  expect(within(attention).getAllByText("Last run failed").length).toBeGreaterThanOrEqual(2);
+
+  expect(screen.getByRole("columnheader", { name: "Wake agent" })).toBeInTheDocument();
+  expect(screen.getByRole("columnheader", { name: "Actions" })).toBeInTheDocument();
+  // One header row of column labels; the old band row is gone.
+  expect(screen.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual([
+    "",
+    "Issue",
+    "Wake agent",
+    "Source",
+    "Ends",
+    "Runs (7 days)",
+    "Actions",
+  ]);
+  // The trigger reads as plain text, with no decorative icon in front of it.
+  expect(paused.querySelector('[data-label="Issue"] svg')).toBeNull();
+});
+
+it("states the switch position in words and marks read-only rows", async () => {
+  rows[0]!.can_manage = false;
+  rows[1]!.source = "system";
+  rows[1]!.rule = "child_done";
+  rows[1]!.system_stage = 1;
+  rows[1]!.system_remaining = 1;
+  rows[1]!.event_types = [];
+  rows[1]!.revision = undefined;
+  rows[1]!.agent_id = "";
+  rows[1]!.agent_name = "";
+  mount();
+  const readonly = await screen.findByRole("row", { name: /Issue a/ });
+  expect(within(readonly).getByText("Read-only")).toBeVisible();
+  expect(within(readonly).queryByText("On")).toBeNull();
+  const system = screen.getByRole("row", { name: /Issue b/ });
+  expect(within(system).getByText("On")).toBeVisible();
+  expect(within(system).getByText("No agent assignee")).toBeVisible();
+  expect(system.querySelector('[data-state="waiting"]')).toHaveTextContent("Waiting");
 });

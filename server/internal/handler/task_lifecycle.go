@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/agentinvoke"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/service"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -39,6 +40,11 @@ func (h *Handler) RecoverOrphanedTasks(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "recover orphans failed")
 		return
 	}
+
+	// Detach only now: a recovery that outlived its daemon before this point
+	// could fail runs the daemon has claimed since.
+	r, cancel := detachTaskReport(r)
+	defer cancel()
 
 	// Funnel through the shared post-failure pipeline so we get the same
 	// task:failed events, agent reconcile, issue rollback, and auto-retry
@@ -251,9 +257,17 @@ func (h *Handler) rerunIssue(w http.ResponseWriter, r *http.Request, issue db.Is
 		return h.canInvokeAgent(r.Context(), agent, actorType, actorID, originatorUserID, workspaceID)
 	}
 
-	task, err := h.TaskService.RerunIssue(r.Context(), issue.ID, sourceTaskID, pgtype.UUID{}, actorUserID, fresh, canInvoke)
+	task, err := h.TaskService.RerunIssue(r.Context(), issue.ID, sourceTaskID, pgtype.UUID{}, actorUserID, fresh, canInvoke, h.rerunLeaderResolver(r))
+	if errors.Is(err, errWorkflowSquadSetup) {
+		writeErrorCode(w, errWorkflowSquadSetup.status, errWorkflowSquadSetup.code, errWorkflowSquadSetup.message)
+		return
+	}
 	if errors.Is(err, service.ErrRerunInvokeNotAllowed) {
-		h.writeDispatchBlocked(w, http.StatusForbidden, ReasonInvocationNotAllowed)
+		h.writeDispatchBlocked(w, http.StatusForbidden, h.rerunRefusalReason(r.Context(), issue, sourceTaskID, originatorUserID))
+		return
+	}
+	if errors.Is(err, agentinvoke.ErrDefinitionUnavailable) {
+		h.writeDispatchBlocked(w, http.StatusForbidden, ReasonSharedAgentUnavailable)
 		return
 	}
 	if errors.Is(err, service.ErrIssueInTriage) {
@@ -273,6 +287,15 @@ func (h *Handler) rerunIssue(w http.ResponseWriter, r *http.Request, issue db.Is
 		return
 	}
 	h.archiveActorInboxOnAgentTrigger(r.Context(), workspaceID, uuidToString(issue.ID), actorType, actorID)
+	freshStr := "false"
+	if fresh {
+		freshStr = "true"
+	}
+	h.recordIssueActivity(r.Context(), issue.WorkspaceID, issue.ID, actorType, actorID, "task_rerun", map[string]string{
+		"task_id":  uuidToString(task.ID),
+		"agent_id": uuidToString(task.AgentID),
+		"fresh":    freshStr,
+	})
 	resp := taskToResponse(*task, uuidToString(issue.WorkspaceID))
 	h.hydrateTaskAttributions(r.Context(), []*TaskAttribution{resp.Attribution})
 	writeJSON(w, http.StatusAccepted, resp)
@@ -491,11 +514,19 @@ func (h *Handler) ReassignTaskByUser(w http.ResponseWriter, r *http.Request) {
 			"duplicate_of_issue_id":      liveDuplicateMark(updated.Status, updated.DuplicateOfIssueID),
 			"prev_duplicate_of_issue_id": liveDuplicateMark(prev.Status, prev.DuplicateOfIssueID),
 		})
+	} else {
+		h.recordIssueActivity(r.Context(), issue.WorkspaceID, issue.ID, actorType, actorID, "task_reassigned", map[string]string{
+			"task_id":       uuidToString(res.Task.ID),
+			"from_agent_id": uuidToString(res.CancelledTask.AgentID),
+			"to_agent_id":   uuidToString(res.Task.AgentID),
+		})
 	}
 	h.archiveActorInboxOnAgentTrigger(r.Context(), workspaceIDStr, uuidToString(issue.ID), actorType, actorID)
 
 	cancelledResp := taskToResponse(res.CancelledTask, workspaceIDStr)
 	newResp := taskToResponse(res.Task, workspaceIDStr)
+	h.hideForeignWorkDir(r, res.CancelledTask, &cancelledResp)
+	h.hideForeignWorkDir(r, res.Task, &newResp)
 	h.hydrateTaskAttributions(r.Context(), []*TaskAttribution{cancelledResp.Attribution, newResp.Attribution})
 
 	writeJSON(w, http.StatusOK, ReassignTaskResponse{

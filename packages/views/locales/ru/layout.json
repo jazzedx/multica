@@ -1,6 +1,8 @@
 {
   "nav": {
     "overview": "Обзор",
+    "repositories": "Code activity",
+    "servers": "Серверы",
     "inbox": "Входящие",
     "chat": "Чат",
     "my_issues": "Мои задачи",
@@ -10,13 +12,14 @@
     "agents": "Агенты",
     "squads": "Команды",
     "usage": "Аналитика",
+    "boards": "Delivery efficiency",
     "runtimes": "Среды выполнения",
     "skills": "Навыки",
     "apps": "Приложения",
     "settings": "Настройки",
     "views": "Представления",
-    "cockpit": "FDE 工作台",
-    "docs": "Документы"
+    "docs": "Документы",
+    "cockpit": "FDE 工作台"
   },
   "tab": {
     "issue": "Задача",
@@ -37,12 +40,15 @@
     "docFolder": "Папка"
   },
   "help": {
+    "feature_map": "Feature map",
+    "feedback_hub": "Send to Feedback hub",
     "trigger": "Помощь",
     "download_desktop": "Приложение для рабочего стола",
     "docs": "Документация",
     "changelog": "Журнал изменений",
     "discord": "Discord",
     "star_on_github": "Поставить звезду на GitHub",
+    "starred_on_github": "Звезда на GitHub поставлена",
     "feedback": "Обратная связь",
     "server_version": "Версия сервера {{version}}"
   },
@@ -69,15 +75,21 @@
     "show_fewer_pins": "Показать меньше"
   },
   "spaces": {
-    "work": "Работа",
     "boards": "Доски",
+    "work": "Работа",
     "team": "Команда"
   },
   "rail": {
+    "boards": "Доски",
     "label": "Навигация по приложению",
+    "resize_width": "Изменить ширину панели навигации",
+    "width_menu": "Ширина панели навигации",
+    "width_compact": "Компактная",
+    "width_standard": "Стандартная",
+    "width_wide": "Широкая",
+    "width_reset": "Восстановить ширину по умолчанию",
     "sheet_description": "Переключайтесь между представлениями и рабочими пространствами.",
     "work": "Работа",
-    "boards": "Доски",
     "team": "Агенты",
     "chat": "Чат",
     "autopilots": "Авто",
@@ -107,7 +119,10 @@
     "working_one": "{{count}} агент работает",
     "working_few": "{{count}} агента работают",
     "working_many": "{{count}} агентов работают",
-    "working_other": "{{count}} агента работают"
+    "working_other": "{{count}} агента работают",
+    "realtime_paused": "Обновления в реальном времени приостановлены",
+    "realtime_reconnect": "Переподключить",
+    "realtime_paused_hint": "Соединение потеряно. Данные обновляются периодически — нажмите, чтобы переподключиться и обновить сейчас."
   },
   "panels": {
     "work": {
@@ -156,6 +171,19 @@
       "all_projects_few": "Всего {{count}} проекта",
       "all_projects_many": "Всего {{count}} проектов",
       "project_issues_retry": "Повторить",
+      "issue_move_title": "Переместить {{issue}} в {{project}}?",
+      "issue_move_title_no_project": "Убрать {{issue}} из проекта?",
+      "issue_move_description": "Проект изменится с {{from}} на {{to}}.",
+      "issue_move_description_no_project": "Задача больше не будет относиться к {{from}}.",
+      "issue_move_confirm": "Переместить в {{project}}",
+      "issue_move_confirm_no_project": "Убрать из проекта",
+      "issue_drag_blocked": "Сюда нельзя перетащить",
+      "issue_move_failed": "Не удалось переместить задачу. Попробуйте ещё раз.",
+      "issue_pin_project": "Закрепить в проекте",
+      "issue_unpin_project": "Открепить в проекте",
+      "issue_pinned_project": "Закреплено в проекте",
+      "issue_order_failed": "Не удалось изменить порядок проекта. Повторите попытку.",
+      "issue_reorder": "Изменить порядок",
       "new_issue_here": "Новая задача в этом проекте",
       "inbox_actions": "Действия со входящими",
       "inbox_empty": "Нет уведомлений",
@@ -215,17 +243,10 @@
   },
   "account": {
     "trigger": "Аккаунт",
-    "profile": "Профиль",
+    "personal_settings": "Личные настройки",
+    "platform_admins": "Platform admins",
     "theme": "Тема",
-    "themes": {
-      "light": "Светлая",
-      "dark": "Тёмная",
-      "system": "Системная"
-    },
-    "mode": "Режим",
-    "appearance_settings": "Настройки внешнего вида",
-    "language": "Язык",
-    "shortcuts": "Сочетания клавиш"
+    "mode": "Режим"
   },
   "collection": {
     "filter": "Фильтр",
@@ -297,7 +318,19 @@
     "star": "Star",
     "star_label": "Поставить звезду Multica на GitHub",
     "later": "Не сейчас",
-    "close": "Закрыть"
+    "close": "Закрыть",
+    "title_agents_one": "Ваши агенты выполнили {{count}} задачу",
+    "title_agents_few": "Ваши агенты выполнили {{count}} задачи",
+    "title_agents_many": "Ваши агенты выполнили {{count}} задач",
+    "title_agents_other": "Ваши агенты выполнили задач: {{count}}",
+    "body_direct": "Если Multica оказалась полезной, поставьте звезду на GitHub в один клик — так её найдут другие команды.",
+    "body_fallback": "Не удалось поставить звезду через локальный gh. Можно открыть GitHub напрямую.",
+    "starring": "Ставим звезду...",
+    "open_github": "Открыть GitHub",
+    "dont_ask_again": "Больше не показывать",
+    "starred_title": "Спасибо за звезду Multica",
+    "starred_body": "Звезда на GitHub поставлена через локальный gh CLI.",
+    "dismiss_failed": "Не удалось сохранить настройку. Попробуйте ещё раз."
   },
   "context_menu": {
     "cut": "Вырезать",

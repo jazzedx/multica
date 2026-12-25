@@ -11,10 +11,43 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const addSquadDefinition = `-- name: AddSquadDefinition :one
+INSERT INTO squad_member (squad_id, member_type, member_id, role, use_personal_runtime)
+SELECT s.id, 'agent', a.id, $1, true
+FROM squad s JOIN agent a ON a.workspace_id = s.workspace_id
+WHERE s.id = $2 AND a.id = $3
+  AND s.archived_at IS NULL AND s.leader_id <> a.id
+  AND a.share_definition AND a.definition_source_id IS NULL
+  AND a.archived_at IS NULL AND a.permission_mode = 'public_to'
+RETURNING squad_member.id, squad_member.squad_id, squad_member.member_type, squad_member.member_id, squad_member.role, squad_member.created_at, squad_member.use_personal_runtime
+`
+
+type AddSquadDefinitionParams struct {
+	Role     string      `json:"role"`
+	SquadID  pgtype.UUID `json:"squad_id"`
+	MemberID pgtype.UUID `json:"member_id"`
+}
+
+// Do not silently convert a stale selection into an ordinary agent.
+func (q *Queries) AddSquadDefinition(ctx context.Context, arg AddSquadDefinitionParams) (SquadMember, error) {
+	row := q.db.QueryRow(ctx, addSquadDefinition, arg.Role, arg.SquadID, arg.MemberID)
+	var i SquadMember
+	err := row.Scan(
+		&i.ID,
+		&i.SquadID,
+		&i.MemberType,
+		&i.MemberID,
+		&i.Role,
+		&i.CreatedAt,
+		&i.UsePersonalRuntime,
+	)
+	return i, err
+}
+
 const addSquadMember = `-- name: AddSquadMember :one
 INSERT INTO squad_member (squad_id, member_type, member_id, role)
 VALUES ($1, $2, $3, $4)
-RETURNING id, squad_id, member_type, member_id, role, created_at
+RETURNING id, squad_id, member_type, member_id, role, created_at, use_personal_runtime
 `
 
 type AddSquadMemberParams struct {
@@ -39,6 +72,7 @@ func (q *Queries) AddSquadMember(ctx context.Context, arg AddSquadMemberParams) 
 		&i.MemberID,
 		&i.Role,
 		&i.CreatedAt,
+		&i.UsePersonalRuntime,
 	)
 	return i, err
 }
@@ -195,6 +229,56 @@ func (q *Queries) GetSquadInWorkspace(ctx context.Context, arg GetSquadInWorkspa
 	return i, err
 }
 
+const hasSquadAutopilot = `-- name: HasSquadAutopilot :one
+SELECT EXISTS (
+    SELECT 1 FROM autopilot
+    WHERE workspace_id = $1 AND status <> 'archived'
+      AND assignee_type = 'squad' AND assignee_id = $2
+)::boolean
+`
+
+type HasSquadAutopilotParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	SquadID     pgtype.UUID `json:"squad_id"`
+}
+
+// Scheduled work has no interactive requester to choose a personal leader.
+func (q *Queries) HasSquadAutopilot(ctx context.Context, arg HasSquadAutopilotParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasSquadAutopilot, arg.WorkspaceID, arg.SquadID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const hasSquadDefinition = `-- name: HasSquadDefinition :one
+SELECT EXISTS (
+    SELECT 1 FROM squad_member sm
+    JOIN squad s ON s.id = sm.squad_id
+    WHERE sm.squad_id = $1 AND s.workspace_id = $2
+      AND sm.member_id = $3 AND sm.member_type = 'agent'
+      AND sm.member_id <> s.leader_id
+      AND (sm.use_personal_runtime OR EXISTS (
+          SELECT 1 FROM agent a WHERE a.id = sm.member_id AND a.workspace_id = s.workspace_id
+            AND a.share_definition AND a.definition_source_id IS NULL
+      ))
+)::boolean
+`
+
+type HasSquadDefinitionParams struct {
+	SquadID     pgtype.UUID `json:"squad_id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	MemberID    pgtype.UUID `json:"member_id"`
+}
+
+// Explicit slots stay personal even if the source is revoked. The caller
+// checks the live grant, copy and runtime separately on dispatch and claim.
+func (q *Queries) HasSquadDefinition(ctx context.Context, arg HasSquadDefinitionParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasSquadDefinition, arg.SquadID, arg.WorkspaceID, arg.MemberID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const isSquadMember = `-- name: IsSquadMember :one
 SELECT EXISTS(
     SELECT 1 FROM squad_member
@@ -213,6 +297,32 @@ func (q *Queries) IsSquadMember(ctx context.Context, arg IsSquadMemberParams) (b
 	var is_member bool
 	err := row.Scan(&is_member)
 	return is_member, err
+}
+
+const isSquadWorker = `-- name: IsSquadWorker :one
+SELECT EXISTS (
+    SELECT 1 FROM squad_member sm
+    JOIN squad s ON s.id = sm.squad_id
+    JOIN agent a ON a.workspace_id = s.workspace_id AND a.id = $1
+    LEFT JOIN agent src ON src.id = a.definition_source_id AND src.workspace_id = s.workspace_id
+        AND src.id <> s.leader_id AND src.share_definition AND src.definition_source_id IS NULL
+    WHERE sm.squad_id = $2 AND sm.member_type = 'agent'
+      AND (sm.member_id = a.id OR (sm.member_id <> s.leader_id AND sm.member_id = a.definition_source_id
+          AND (sm.use_personal_runtime OR src.id IS NOT NULL)))
+)::boolean
+`
+
+type IsSquadWorkerParams struct {
+	AgentID pgtype.UUID `json:"agent_id"`
+	SquadID pgtype.UUID `json:"squad_id"`
+}
+
+// Routing only. Never use indirect membership for management permissions.
+func (q *Queries) IsSquadWorker(ctx context.Context, arg IsSquadWorkerParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isSquadWorker, arg.AgentID, arg.SquadID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const listInvolvedSquadIDs = `-- name: ListInvolvedSquadIDs :many
@@ -363,13 +473,13 @@ SELECT
     i.title            AS issue_title,
     i.status           AS issue_status
 FROM squad_member sm
+JOIN squad s ON s.id = sm.squad_id
 LEFT JOIN agent a
-       ON sm.member_type = 'agent' AND a.id = sm.member_id
+       ON sm.member_type = 'agent' AND a.id = sm.member_id AND a.workspace_id = s.workspace_id
 LEFT JOIN agent_runtime ar
-       ON ar.id = a.runtime_id
+       ON ar.id = a.runtime_id AND NOT sm.use_personal_runtime AND NOT a.share_definition
 LEFT JOIN agent_task_queue atq
-       ON sm.member_type = 'agent'
-      AND atq.agent_id = sm.member_id
+       ON atq.agent_id = a.id AND NOT sm.use_personal_runtime AND NOT a.share_definition
       AND atq.status IN ('dispatched', 'running', 'waiting_local_directory')
 LEFT JOIN issue i
        ON i.id = atq.issue_id
@@ -400,6 +510,7 @@ type ListSquadMemberStatusRowsRow struct {
 // waiting_local_directory stays in the row set so its issue remains visible,
 // but the handler only treats dispatched/running rows as working because the
 // squad status vocabulary has no queued bucket.
+// The author's own activity is not the activity of a shared role.
 func (q *Queries) ListSquadMemberStatusRows(ctx context.Context, squadID pgtype.UUID) ([]ListSquadMemberStatusRowsRow, error) {
 	rows, err := q.db.Query(ctx, listSquadMemberStatusRows, squadID)
 	if err != nil {
@@ -435,18 +546,37 @@ func (q *Queries) ListSquadMemberStatusRows(ctx context.Context, squadID pgtype.
 }
 
 const listSquadMembers = `-- name: ListSquadMembers :many
-SELECT id, squad_id, member_type, member_id, role, created_at FROM squad_member WHERE squad_id = $1 ORDER BY created_at ASC
+SELECT sm.id, sm.squad_id, sm.member_type, sm.member_id, sm.role, sm.created_at,
+       ((sm.use_personal_runtime AND sm.member_id <> s.leader_id) OR a.id IS NOT NULL)::boolean AS use_personal_runtime
+FROM squad_member sm
+JOIN squad s ON s.id = sm.squad_id
+LEFT JOIN agent a ON sm.member_type = 'agent' AND a.id = sm.member_id
+    AND a.workspace_id = s.workspace_id
+    AND a.share_definition AND a.definition_source_id IS NULL
+WHERE sm.squad_id = $1 ORDER BY sm.created_at ASC
 `
 
-func (q *Queries) ListSquadMembers(ctx context.Context, squadID pgtype.UUID) ([]SquadMember, error) {
+type ListSquadMembersRow struct {
+	ID                 pgtype.UUID        `json:"id"`
+	SquadID            pgtype.UUID        `json:"squad_id"`
+	MemberType         string             `json:"member_type"`
+	MemberID           pgtype.UUID        `json:"member_id"`
+	Role               string             `json:"role"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UsePersonalRuntime bool               `json:"use_personal_runtime"`
+}
+
+// A shared leader also needs personal setup. An explicit worker flag on
+// a promoted member only applies again after stepping down.
+func (q *Queries) ListSquadMembers(ctx context.Context, squadID pgtype.UUID) ([]ListSquadMembersRow, error) {
 	rows, err := q.db.Query(ctx, listSquadMembers, squadID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []SquadMember{}
+	items := []ListSquadMembersRow{}
 	for rows.Next() {
-		var i SquadMember
+		var i ListSquadMembersRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.SquadID,
@@ -454,6 +584,78 @@ func (q *Queries) ListSquadMembers(ctx context.Context, squadID pgtype.UUID) ([]
 			&i.MemberID,
 			&i.Role,
 			&i.CreatedAt,
+			&i.UsePersonalRuntime,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSquadPersonalExecutors = `-- name: ListSquadPersonalExecutors :many
+SELECT a.id, a.workspace_id, a.name, a.avatar_url, a.runtime_mode, a.runtime_config, a.visibility, a.status, a.max_concurrent_tasks, a.owner_id, a.created_at, a.updated_at, a.description, a.runtime_id, a.instructions, a.archived_at, a.archived_by, a.custom_env, a.custom_args, a.mcp_config, a.model, a.thinking_level, a.composio_toolkit_allowlist, a.permission_mode, a.kind, a.system_key, a.disabled_runtime_skills, a.service_tier, a.conversation_starters, a.custom_env_sealed, a.custom_args_sealed, a.mcp_config_sealed, a.tool_details_visibility, a.share_definition, a.definition_source_id FROM agent a
+WHERE a.workspace_id = $1 AND a.kind = 'user'
+  AND a.owner_id = $2 AND a.archived_at IS NULL
+  AND a.definition_source_id = $3
+LIMIT 2
+`
+
+type ListSquadPersonalExecutorsParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	OwnerID     pgtype.UUID `json:"owner_id"`
+	SourceID    pgtype.UUID `json:"source_id"`
+}
+
+// Never pick an arbitrary computer when multiple personal copies exist.
+func (q *Queries) ListSquadPersonalExecutors(ctx context.Context, arg ListSquadPersonalExecutorsParams) ([]Agent, error) {
+	rows, err := q.db.Query(ctx, listSquadPersonalExecutors, arg.WorkspaceID, arg.OwnerID, arg.SourceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Agent{}
+	for rows.Next() {
+		var i Agent
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.Name,
+			&i.AvatarUrl,
+			&i.RuntimeMode,
+			&i.RuntimeConfig,
+			&i.Visibility,
+			&i.Status,
+			&i.MaxConcurrentTasks,
+			&i.OwnerID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Description,
+			&i.RuntimeID,
+			&i.Instructions,
+			&i.ArchivedAt,
+			&i.ArchivedBy,
+			&i.CustomEnv,
+			&i.CustomArgs,
+			&i.McpConfig,
+			&i.Model,
+			&i.ThinkingLevel,
+			&i.ComposioToolkitAllowlist,
+			&i.PermissionMode,
+			&i.Kind,
+			&i.SystemKey,
+			&i.DisabledRuntimeSkills,
+			&i.ServiceTier,
+			&i.ConversationStarters,
+			&i.CustomEnvSealed,
+			&i.CustomArgsSealed,
+			&i.McpConfigSealed,
+			&i.ToolDetailsVisibility,
+			&i.ShareDefinition,
+			&i.DefinitionSourceID,
 		); err != nil {
 			return nil, err
 		}
@@ -471,6 +673,54 @@ SELECT id, workspace_id, name, description, leader_id, creator_id, created_at, u
 
 func (q *Queries) ListSquads(ctx context.Context, workspaceID pgtype.UUID) ([]Squad, error) {
 	rows, err := q.db.Query(ctx, listSquads, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Squad{}
+	for rows.Next() {
+		var i Squad
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.Name,
+			&i.Description,
+			&i.LeaderID,
+			&i.CreatorID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ArchivedAt,
+			&i.ArchivedBy,
+			&i.AvatarUrl,
+			&i.Instructions,
+			&i.HandoffMode,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSquadsByMember = `-- name: ListSquadsByMember :many
+SELECT s.id, s.workspace_id, s.name, s.description, s.leader_id, s.creator_id, s.created_at, s.updated_at, s.archived_at, s.archived_by, s.avatar_url, s.instructions, s.handoff_mode FROM squad s
+JOIN squad_member sm ON sm.squad_id = s.id
+WHERE s.workspace_id = $1 AND sm.member_type = $2 AND sm.member_id = $3
+ORDER BY s.created_at ASC
+`
+
+type ListSquadsByMemberParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	MemberType  string      `json:"member_type"`
+	MemberID    pgtype.UUID `json:"member_id"`
+}
+
+// Find all squads a given entity belongs to in a workspace.
+func (q *Queries) ListSquadsByMember(ctx context.Context, arg ListSquadsByMemberParams) ([]Squad, error) {
+	rows, err := q.db.Query(ctx, listSquadsByMember, arg.WorkspaceID, arg.MemberType, arg.MemberID)
 	if err != nil {
 		return nil, err
 	}
@@ -688,7 +938,7 @@ func (q *Queries) UpdateSquad(ctx context.Context, arg UpdateSquadParams) (Squad
 const updateSquadMemberRole = `-- name: UpdateSquadMemberRole :one
 UPDATE squad_member SET role = $4
 WHERE squad_id = $1 AND member_type = $2 AND member_id = $3
-RETURNING id, squad_id, member_type, member_id, role, created_at
+RETURNING id, squad_id, member_type, member_id, role, created_at, use_personal_runtime
 `
 
 type UpdateSquadMemberRoleParams struct {
@@ -713,6 +963,7 @@ func (q *Queries) UpdateSquadMemberRole(ctx context.Context, arg UpdateSquadMemb
 		&i.MemberID,
 		&i.Role,
 		&i.CreatedAt,
+		&i.UsePersonalRuntime,
 	)
 	return i, err
 }

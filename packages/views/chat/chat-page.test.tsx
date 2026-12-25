@@ -5,8 +5,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useAppearanceStore } from "@multica/core/appearance";
+import { api } from "@multica/core/api";
 import type { Agent } from "@multica/core/types";
 import { I18nProvider } from "@multica/core/i18n/react";
+import { memberListOptions } from "@multica/core/workspace/queries";
 import enCommon from "../locales/en/common.json";
 import enChat from "../locales/en/chat.json";
 import {
@@ -15,6 +17,11 @@ import {
 } from "../navigation";
 
 const TEST_RESOURCES = { en: { common: enCommon, chat: enChat } };
+
+vi.mock("@multica/core/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@multica/core/api")>()),
+  api: { readChatShare: vi.fn() },
+}));
 
 const lastMessageListProps = vi.hoisted(() => ({
   current: null as null | { revealKey?: string | null; enterTransition?: string | null },
@@ -153,6 +160,10 @@ vi.mock("@multica/ui/hooks/use-mobile", () => ({
   useIsMobile: () => layout.width < 768,
   useIsCompact: () => layout.width < 768,
 }));
+vi.mock("@multica/core/hooks", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@multica/core/hooks")>()),
+  useWorkspaceId: () => "ws-1",
+}));
 vi.mock("@multica/core/paths", () => ({
   useRequiredWorkspaceSlug: () => "acme",
   useWorkspacePaths: () => ({ chat: () => "/acme/chat" }),
@@ -190,6 +201,14 @@ const subscribeToStore = vi.hoisted(() => (cb: () => void) => {
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: mockToastError },
+}));
+
+// The oversight entry reads the caller's role through useCurrentMember, which
+// takes the user id from the auth store.
+vi.mock("@multica/core/auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@multica/core/auth")>()),
+  useAuthStore: (select: (s: { user: { id: string } }) => unknown) =>
+    select({ user: { id: "user-1" } }),
 }));
 
 vi.mock("@multica/core/chat", () => ({
@@ -277,7 +296,13 @@ const agent: Agent = {
 
 const NO_ACCESS_MSG = "You don't have access to chat with this agent.";
 
-function renderPage(search: string, { strict = false } = {}) {
+function renderPage(
+  search: string,
+  {
+    strict = false,
+    members,
+  }: { strict?: boolean; members?: { user_id: string; role: string }[] } = {},
+) {
   const replace = vi.fn();
   let navigation: NavigationAdapter = {
     push: vi.fn(),
@@ -293,6 +318,10 @@ function renderPage(search: string, { strict = false } = {}) {
   // ChatPage reads the client-only quick-actions pending marker via useQuery,
   // so the page needs a QueryClient like it has in the real app shell.
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (members) {
+    qc.setQueryData(memberListOptions("ws-1").queryKey, members as never);
+    qc.setQueryDefaults(memberListOptions("ws-1").queryKey, { staleTime: Infinity });
+  }
   const makeUi = () => {
     const page = (
       <QueryClientProvider client={qc}>
@@ -337,6 +366,28 @@ beforeEach(() => {
 });
 
 describe("ChatPage URL synchronization", () => {
+  it("never opens a personal session when following a share, including a broken link", async () => {
+    const id = "e079ebe6-74ea-4f12-a405-0146b18545b1";
+    const read = vi.mocked(api.readChatShare).mockResolvedValue({
+      created_at: new Date().toISOString(),
+      expires_at: new Date(Date.now() + 60000).toISOString(),
+      messages: [{ role: "assistant", content: "Selected text" }],
+    });
+    try {
+      const { replace, rerender } = renderPage("session=private&shared=" + id);
+      expect(await screen.findByText("Selected text")).toBeInTheDocument();
+      expect(read).toHaveBeenCalledWith("ws-1", id);
+      rerender({ search: "session=private&shared=invalid" });
+      expect(screen.getByRole("alert")).toHaveTextContent(enChat.share.unavailable);
+      expect(screen.queryByText("Selected text")).toBeNull();
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(mockSetActiveSession).not.toHaveBeenCalled();
+      expect(replace).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   it.each(["/globex/issues", "/acme/issues"])(
     "does not redirect back to chat when the retained page observes %s",
     (pathname) => {
@@ -691,5 +742,21 @@ describe("ChatPage archive and session transitions", () => {
     expect(mockArchiveSession).toHaveBeenCalledWith("session-1");
     expect(mockAdvanceSelectionAfterArchive).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "select-thread" })).toBeInTheDocument();
+  });
+});
+
+describe("ChatPage oversight entry", () => {
+  const HISTORY = "Member chats";
+
+  it.each(["owner", "admin"])("shows a labelled member chats entry to a workspace %s", (role) => {
+    renderPage("", { members: [{ user_id: "user-1", role }] });
+    const button = screen.getByRole("button", { name: HISTORY });
+    // The label is visible text, not only an accessible name on an icon.
+    expect(button).toHaveTextContent(HISTORY);
+  });
+
+  it("hides the chat history entry from a plain member", () => {
+    renderPage("", { members: [{ user_id: "user-1", role: "member" }] });
+    expect(screen.queryByRole("button", { name: HISTORY })).not.toBeInTheDocument();
   });
 });

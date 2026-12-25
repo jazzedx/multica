@@ -39,7 +39,9 @@ import {
   runtimeListOptions,
 } from "@multica/core/runtimes";
 import { useConfigStore } from "@multica/core/config";
+import { isImeComposing } from "@multica/core/utils";
 import { Button } from "@multica/ui/components/ui/button";
+import { GitLabGroupDialog } from "./gitlab-group-dialog";
 import { Spinner } from "@multica/ui/components/ui/spinner";
 import {
   Dialog,
@@ -88,6 +90,7 @@ import {
   buildRuntimeMachines,
   type RuntimeMachine,
 } from "../../runtimes/components/runtime-machines";
+import { RemoteDirectoryAdder } from "./remote-directory-adder";
 import { useT } from "../../i18n";
 import { repoShortLabel } from "../../common/github-url";
 import {
@@ -235,7 +238,7 @@ export function ProjectResourcesSection({
           <AddResourceMenu
             wsId={wsId}
             projectId={projectId}
-            attachedUrls={new Set(repos.map((r) => r.resource_ref.url))}
+            attachedRepos={repos.map((r) => r.resource_ref)}
             workspaceRepos={workspace?.repos ?? []}
             canAddFolder={canAddFolder}
             hasCurrentFolder={hasCurrentFolder}
@@ -284,6 +287,11 @@ export function ProjectResourcesSection({
           ))}
         </ObjectSectionCard>
       )}
+      {/* The Add menu picks folders on this computer, which only the desktop
+          app can; a path on any connected computer can be typed from anywhere. */}
+      {!readOnly && (
+        <RemoteDirectoryAdder wsId={wsId} projectId={projectId} folders={folders} />
+      )}
     </ObjectSection>
   );
 }
@@ -309,7 +317,7 @@ type PendingFolder = {
 function AddResourceMenu({
   wsId,
   projectId,
-  attachedUrls,
+  attachedRepos,
   workspaceRepos,
   canAddFolder,
   hasCurrentFolder,
@@ -319,7 +327,7 @@ function AddResourceMenu({
 }: {
   wsId: string;
   projectId: string;
-  attachedUrls: Set<string>;
+  attachedRepos: GithubRepoResourceRef[];
   workspaceRepos: { url: string; description?: string | null }[];
   canAddFolder: boolean;
   hasCurrentFolder: boolean;
@@ -330,6 +338,7 @@ function AddResourceMenu({
   const { t } = useT("projects");
   const createResource = useCreateProjectResource(wsId, projectId);
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const [groupOpen, setGroupOpen] = useState(false);
   const [repoOpen, setRepoOpen] = useState(false);
   // The menu hands focus back to its trigger as it closes, which would pull
   // focus out of the repository popover opening in its place.
@@ -468,6 +477,14 @@ function AddResourceMenu({
             }}
           />
           <AddMenuItem
+            icon={<GitBranch />}
+            title={t(($) => $.resources.gitlab_title)}
+            hint={t(($) => $.resources.gitlab_hint)}
+            onClick={() => {
+              setGroupOpen(true);
+            }}
+          />
+          <AddMenuItem
             icon={<FolderOpen />}
             title={t(($) => $.resources.add_local)}
             hint={folderBlocker ?? t(($) => $.resources.add_local_hint)}
@@ -476,11 +493,33 @@ function AddResourceMenu({
           />
         </DropdownMenuContent>
       </DropdownMenu>
+      {groupOpen && (
+        <GitLabGroupDialog
+          wsId={wsId}
+          existing={attachedRepos}
+          onClose={() => setGroupOpen(false)}
+          onImport={async (rows) => {
+            const added = new Set<string>();
+            for (const { url, branch } of rows) {
+              try {
+                await createResource.mutateAsync({
+                  resource_type: "github_repo",
+                  resource_ref: branch ? { url, ref: branch } : { url },
+                });
+                added.add(url);
+              } catch {
+                // The dialog marks individual failures and offers a retry.
+              }
+            }
+            return added;
+          }}
+        />
+      )}
       <Popover open={repoOpen} onOpenChange={setRepoOpen}>
         <PopoverContent anchor={anchor} align="end" className="w-72 p-2">
           <AddRepositoryPanel
             workspaceRepos={workspaceRepos}
-            attachedUrls={attachedUrls}
+            attachedUrls={new Set(attachedRepos.map((r) => r.url))}
             busy={createResource.isPending}
             onAttach={attachRepo}
           />
@@ -926,6 +965,7 @@ function AddRepositoryPanel({
           autoFocus
           onChange={(e) => handleQueryChange(e.target.value)}
           onKeyDown={(e) => {
+            if (isImeComposing(e)) return;
             if (e.key === "Enter" && isUrl) {
               e.preventDefault();
               void submitUrl();

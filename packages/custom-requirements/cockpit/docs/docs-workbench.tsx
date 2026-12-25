@@ -19,6 +19,9 @@ import { cn } from "@multica/ui/lib/utils";
 import { ANALYSIS_GATE_SEQUENCE, ANALYSIS_GATE_TITLES, type AnalysisGateId } from "../../lifecycle";
 import { CategoryIndexView } from "./artifact-index";
 import { GlobalSearchDialog } from "./global-search";
+import { DocsChatShell } from "./docs-chat-shell";
+import { DocsArtifactPanel } from "./docs-artifact-panel";
+import { DocsSplitArtifactPanel } from "./docs-split-artifact-panel";
 import type { RequirementPrdSource } from "../requirement-context";
 import { workbenchSliceLabel, type ResearchWorkbenchTarget, type WorkbenchRequirement } from "../workbench-model";
 import { DOCS_COPY } from "./copy";
@@ -28,14 +31,11 @@ import {
   CockpitHomeTeaching,
   ContextualComposer,
   GuideOverlay,
-  StepProgress,
   TourReplayButton,
   useTourAutoStart,
 } from "./guidance";
 import {
-  classifyEmptyState,
   contextualExamples,
-  deriveGuidanceState,
   derivePrimaryAction,
   starterCards,
 } from "./guidance-model";
@@ -70,7 +70,7 @@ import {
 import { RequirementAnalysis } from "./requirement-analysis";
 import { SpecStudio } from "./spec-studio";
 import { EpicPickerDialog, EpicSelector } from "./epic-selector";
-import { EpicGateStrip, EpicNextStrip, EpicOutputPanel } from "./epic-workspace";
+import { EpicOutputPanel } from "./epic-workspace";
 import { SplitTreeSection, type SplitChildrenLoadState } from "./split-tree";
 import {
   buildSplitTrees,
@@ -979,45 +979,6 @@ export function DocsWorkbench({
     });
   }, [lastSession, selected, projectRequirements, requirements, catalog, workshopItems]);
 
-  // MULT-226：进度、下一步与空态全部来自真实状态，不造计数、不造完成态。
-  // 任务进度以当前选中/自动推进的需求为准。
-  const guidanceHasArtifacts = useMemo(() => {
-    if (!autoAdvanceRequirement) return false;
-    const id = autoAdvanceRequirement.id;
-    const hasStageDoc = (catalog?.stageDocs ?? []).some((doc) =>
-      stageDocMatchesRequirement(doc, id),
-    );
-    return hasStageDoc || (selected?.id === id && Boolean(prd?.id));
-  }, [autoAdvanceRequirement, catalog, prd, selected]);
-  const guidanceHasPending = useMemo(() => {
-    if (!autoAdvanceRequirement) return pendingCounts.total > 0;
-    const id = autoAdvanceRequirement.id.toUpperCase();
-    return pendingDecisions.some((decision) => {
-      if (decision.kind === "gate") return decision.requirementId.toUpperCase() === id;
-      if (decision.kind === "oq" && decision.relatedRequirementId?.toUpperCase() === id) return true;
-      return decision.relatedRequirements.some((related) => related.toUpperCase() === id);
-    });
-  }, [autoAdvanceRequirement, pendingDecisions, pendingCounts.total]);
-  const guidanceEmptyKind = useMemo(
-    () =>
-      classifyEmptyState({
-        hasRequirement: Boolean(autoAdvanceRequirement),
-        hasArtifacts: guidanceHasArtifacts,
-        hasPending: guidanceHasPending,
-      }),
-    [autoAdvanceRequirement, guidanceHasArtifacts, guidanceHasPending],
-  );
-  const guidanceState = useMemo(
-    () =>
-      deriveGuidanceState({
-        currentGate: autoAdvanceRequirement
-          ? nextGateForStatus(autoAdvanceRequirement.statusKey)
-          : null,
-        approvedGates: autoAdvanceApprovedGates as AnalysisGateId[],
-        empty: guidanceEmptyKind,
-      }),
-    [autoAdvanceRequirement, autoAdvanceApprovedGates, guidanceEmptyKind],
-  );
   const guidanceStarterCards = useMemo(
     () =>
       starterCards({
@@ -1046,27 +1007,6 @@ export function DocsWorkbench({
     setComposerText("");
     composerRef.current?.focus();
   };
-  const runGuidanceAction = (actionId: string) => {
-    if (actionId === "sign-gate") {
-      openPendingFromAutoAdvance();
-      return;
-    }
-    if (actionId === "select-requirement") {
-      openNewCandidate();
-      return;
-    }
-    if (actionId === "review-artifact") {
-      openStageWork("全部", "stage-docs");
-      return;
-    }
-    if (actionId === "generate-prd") {
-      setComposerText(contextualExamples(selectedRow?.title ?? null)[0] ?? "");
-      composerRef.current?.focus();
-      return;
-    }
-    composerRef.current?.focus();
-  };
-
   const shellViewOutsideReview = (): DocsShellView =>
     view === "studio" || view === "workshop" || view === "library" ? "home" : view;
 
@@ -2890,6 +2830,142 @@ export function DocsWorkbench({
     </>
   );
 
+  const locatedArtifactNode =
+    locatedArtifact && catalog ? (
+      <section
+        data-conversation-locate={locatedArtifact.ref.key}
+        aria-label={DOCS_COPY.shell.searchLocatedTitle(locatedArtifact.ref.title)}
+        className="grid w-full gap-2 rounded-xl border bg-background p-3"
+      >
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <p className="min-w-0 break-words text-label font-medium text-foreground">
+            {DOCS_COPY.shell.searchLocatedTitle(locatedArtifact.ref.title)}
+          </p>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            data-conversation-locate-close
+            onClick={() => setLocatedArtifact(null)}
+          >
+            {DOCS_COPY.shell.searchLocatedClose}
+          </Button>
+        </div>
+        {locatedArtifact.locateId ? (
+          <p data-conversation-locate-target className="text-caption text-muted-foreground">
+            {DOCS_COPY.shell.searchLocateHint(locatedArtifact.locateId)}
+          </p>
+        ) : null}
+        <InlineArtifactPreview
+          key={`${locatedArtifact.ref.key}:${locatedArtifact.nonce}`}
+          wsId={wsId}
+          projectId={project.id}
+          catalog={catalog}
+          ref={locatedArtifact.ref}
+          requirements={allRequirements}
+          locateId={locatedArtifact.locateId}
+          onChanged={onChanged}
+          onRefreshCatalog={knowledgeBase.refresh}
+          onFocusReview={openArtifactFocusReview}
+        />
+      </section>
+    ) : null;
+
+  if (view === "home" && !focusReview) {
+    const chatProgressRows = recentEpicRows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      slice: workbenchSliceLabel("docs", row),
+      progress: epicProgressMeta(row),
+    }));
+    const chatWorkshopRows = workshopItems.map((doc) => ({
+      docId: doc.docId,
+      title: doc.title,
+      meta: DOCS_COPY.workshopProgressMeta(doc.status, doc.revision),
+    }));
+    const chatMaterials = (catalog?.materials ?? []).map((material) => ({
+      key: material.materialId || material.docId || material.name,
+      label: `${material.materialId} ${material.name}`.trim(),
+    }));
+    return (
+      <div
+        data-docs-workbench
+        className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card text-foreground"
+      >
+        <DocsChatShell
+          wsId={wsId}
+          project={project}
+          requirementId={selectedRowId}
+          requirementIssueId={selectedRow?.issueId ?? null}
+          historyCount={categoryCountsById.all}
+          knowledgeCount={categoryCountsById.knowledge}
+          pendingCount={pendingCounts.total}
+          progressRows={chatProgressRows}
+          workshopRows={chatWorkshopRows}
+          materials={chatMaterials}
+          renderScenarioArtifact={({ scenarioId, suggestions }) =>
+            scenarioId === "split" && selectedRow && !locatedArtifact ? (
+              <DocsSplitArtifactPanel
+                wsId={wsId}
+                requirement={selectedRow}
+                catalog={catalog}
+                suggestions={suggestions}
+                onChanged={onChanged}
+              />
+            ) : null
+          }
+          artifactContent={
+            locatedArtifactNode ??
+            (selectedRow ? (
+              <DocsArtifactPanel
+                wsId={wsId}
+                requirement={selectedRow}
+                catalog={catalog}
+                pendingCount={pendingCounts.total}
+                onOpenPending={() => selectCategory("pending")}
+                onChanged={onChanged}
+                onRefreshCatalog={knowledgeBase.refresh}
+              />
+            ) : undefined)
+          }
+          onSelectRequirement={selectRequirementForStudio}
+          onOpenHistory={() => selectCategory("all")}
+          onOpenKnowledge={() => openKnowledgeWork(null, "knowledge")}
+          onOpenPending={() => selectCategory("pending")}
+          onOpenWorkshop={openWorkshopWork}
+          onOpenSearch={() => setSearchOpen(true)}
+          onReplayTour={openTour}
+          onOpenNewCandidate={openNewCandidate}
+        />
+        <GlobalSearchDialog
+          open={searchOpen}
+          index={searchIndex}
+          catalogLoading={catalogLoading}
+          catalogError={knowledgeBase.isError}
+          catalogErrorText={catalogErrorText}
+          onRetryCatalog={knowledgeBase.refresh}
+          detailsLoading={docDetailsLoading}
+          detailsFailedCount={docErrors.length}
+          onRetryDetails={() => setDocDetailsReload((value) => value + 1)}
+          onClose={() => setSearchOpen(false)}
+          onOpenResult={openSearchResult}
+        />
+        <EpicPickerDialog
+          open={epicPickerOpen}
+          trees={splitTrees}
+          selectedId={selectedRowId}
+          onSelect={(requirementId) => selectRequirementForStudio(requirementId)}
+          onClose={() => setEpicPickerOpen(false)}
+        />
+        <GuideOverlay
+          open={tourOpen}
+          onClose={closeTour}
+          storage={typeof window === "undefined" ? null : window.localStorage}
+        />
+      </div>
+    );
+  }
+
   return (
     <div
       data-docs-workbench
@@ -3030,64 +3106,12 @@ export function DocsWorkbench({
           >
             {focusReview ? (
               <div data-focus-review-content className="mx-auto grid w-full max-w-7xl gap-4">
-                {focusSelectedRow ? (
-                  <StepProgress
-                    state={guidanceState}
-                    onPrimaryAction={() => runGuidanceAction(guidanceState.nextAction.id)}
-                  />
-                ) : null}
                 {renderReviewWorkspaces()}
               </div>
             ) : (
             <>
             {locatedArtifact && catalog ? (
-              <section
-                data-conversation-locate={locatedArtifact.ref.key}
-                aria-label={DOCS_COPY.shell.searchLocatedTitle(locatedArtifact.ref.title)}
-                className="mx-auto mb-4 grid w-full max-w-3xl gap-2 rounded-xl border bg-background p-3"
-              >
-                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-                  <p className="min-w-0 break-words text-label font-medium text-foreground">
-                    {DOCS_COPY.shell.searchLocatedTitle(locatedArtifact.ref.title)}
-                  </p>
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="outline"
-                    data-conversation-locate-close
-                    onClick={() => setLocatedArtifact(null)}
-                  >
-                    {DOCS_COPY.shell.searchLocatedClose}
-                  </Button>
-                </div>
-                {locatedArtifact.locateId ? (
-                  <p
-                    data-conversation-locate-target
-                    className="text-caption text-muted-foreground"
-                  >
-                    {DOCS_COPY.shell.searchLocateHint(locatedArtifact.locateId)}
-                  </p>
-                ) : null}
-                <InlineArtifactPreview
-                  key={`${locatedArtifact.ref.key}:${locatedArtifact.nonce}`}
-                  wsId={wsId}
-                  projectId={project.id}
-                  catalog={catalog}
-                  ref={locatedArtifact.ref}
-                  requirements={allRequirements}
-                  locateId={locatedArtifact.locateId}
-                  onChanged={onChanged}
-                  onRefreshCatalog={knowledgeBase.refresh}
-                  onFocusReview={openArtifactFocusReview}
-                />
-              </section>
-            ) : null}
-
-            {selectedRow ? (
-              <StepProgress
-                state={guidanceState}
-                onPrimaryAction={() => runGuidanceAction(guidanceState.nextAction.id)}
-              />
+              <div className="mx-auto mb-4 w-full max-w-3xl">{locatedArtifactNode}</div>
             ) : null}
 
             {turns.length > 0 ? (
@@ -3381,6 +3405,10 @@ function DocsCategorySidebar({
     () => scopeSplitTrees(splitTrees, selectedRequirementId),
     [splitTrees, selectedRequirementId],
   );
+  const selectorTrees = useMemo(() => {
+    const shownRootIds = new Set(scopedSplitTrees.map((tree) => tree.requirement.id));
+    return splitTrees.filter((tree) => !shownRootIds.has(tree.requirement.id));
+  }, [splitTrees, scopedSplitTrees]);
   return (
     <aside
       aria-label={DOCS_COPY.shell.sidebarLabel}
@@ -3422,7 +3450,7 @@ function DocsCategorySidebar({
           {DOCS_COPY.shell.quickSearchShortcut}
         </span>
       </Button>
-      <nav aria-label={DOCS_COPY.shell.categoryNavLabel} className="grid gap-1">
+      <nav aria-label={DOCS_COPY.shell.categoryNavLabel} className="grid gap-0.5">
         {DOCS_CATEGORY_ENTRIES.map((entry) => {
           const active = activeCategory === entry.id;
           const count = counts[entry.id];
@@ -3435,7 +3463,7 @@ function DocsCategorySidebar({
               aria-label={`${entry.label} ${count}`}
               onClick={() => onSelectCategory(entry.id)}
               className={cn(
-                "flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-label transition-colors duration-150",
+                "flex min-w-0 items-center gap-2 rounded-md border px-2 py-1.5 text-left text-label transition-colors duration-150",
                 "hover:bg-muted/40",
                 focusRing(),
                 "motion-reduce:transition-none",
@@ -3458,12 +3486,14 @@ function DocsCategorySidebar({
           );
         })}
       </nav>
-      <EpicSelector
-        trees={splitTrees}
-        selectedId={selectedRequirementId}
-        onSelect={onSelectRequirement}
-        onOpenAll={onOpenEpicPicker}
-      />
+      {selectorTrees.length > 0 || scopedSplitTrees.length === 0 ? (
+        <EpicSelector
+          trees={selectorTrees}
+          selectedId={selectedRequirementId}
+          onSelect={onSelectRequirement}
+          onOpenAll={onOpenEpicPicker}
+        />
+      ) : null}
       <SplitTreeSection
         trees={scopedSplitTrees}
         selectedId={selectedRequirementId}
@@ -3553,7 +3583,6 @@ function StudioWorkspace({
   onOpenSplitTrace,
 }: StudioWorkspaceProps) {
   const epicSelected = Boolean(selectedRow && epicNode);
-  const nextGate = selectedRow ? nextGateForStatus(selectedRow.statusKey) : null;
   const emptyState = (
     <div
       data-studio-empty
@@ -3686,19 +3715,11 @@ function StudioWorkspace({
         </div>
       </header>
 
-      {epicSelected ? (
-        <>
-          <EpicGateStrip nextGate={nextGate} />
-          <EpicNextStrip nextGate={nextGate} />
-        </>
-      ) : null}
-
       {epicSelected && epicNode ? (
         <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
           <div className="min-w-0">{body}</div>
           <EpicOutputPanel
             epic={epicNode}
-            nextGate={nextGate}
             childrenLoadState={epicChildrenLoadState}
             onSelect={onSelectRequirement}
             onOpenDoc={onOpenSplitDoc}

@@ -4,13 +4,13 @@ import { useMemo, useState } from "react";
 import {
   AlertTriangle,
   ExternalLink,
-  Loader2,
   Pencil,
   Trash2,
 } from "@multica/ui/icons";
 import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
 import { CurrencyNumberFlow } from "@multica/ui/components/ui/number-flow";
+import { Spinner } from "@multica/ui/components/ui/spinner";
 import type {
   Agent,
   AgentRuntime,
@@ -30,7 +30,9 @@ import {
   isRuntimeUsableForUser,
   runtimeProfileListOptions,
   runtimeUsageOptions,
+  workspaceRuntimeRateLimitsOptions,
 } from "@multica/core/runtimes";
+import { canManageRuntimeAsOwner } from "@multica/core/runtimes/management";
 import { useWorkspacePaths } from "@multica/core/paths";
 import {
   DropdownMenuItem,
@@ -136,7 +138,7 @@ function RuntimeNameCell({
   canEditVisibility,
 }: {
   runtime: AgentRuntime;
-  /** Owner-only, the same rule as the detail page. */
+  /** Owner, or an admin on a self-hosted machine — the detail page's rule. */
   canEditVisibility: boolean;
   /**
    * The containing machine's title. Lets a per-runtime alias surface here
@@ -242,7 +244,7 @@ function HealthCell({
         {warning ? (
           <AlertTriangle className="size-3.5 shrink-0 text-warning" />
         ) : (
-          <Loader2 className="size-3.5 shrink-0 animate-spin text-info" />
+          <Spinner aria-hidden className="size-3.5 text-info" />
         )}
         <span className="min-w-0 truncate text-foreground">
           {warning
@@ -541,6 +543,7 @@ export function RuntimeList({
   const { data: members = [] } = useQuery(memberListOptions(wsId));
   const { data: snapshot = [] } = useQuery(agentTaskSnapshotOptions(wsId));
   const { data: profiles = [] } = useQuery(runtimeProfileListOptions(wsId));
+  const { data: workspaceRateLimits } = useQuery(workspaceRuntimeRateLimitsOptions(wsId));
 
   const currentMember = user
     ? members.find((m) => m.user_id === user.id)
@@ -610,8 +613,7 @@ export function RuntimeList({
           // Pending custom runtimes are client-side placeholders the server
           // cannot patch yet.
           canEditVisibility={
-            !!user &&
-            row.runtime.owner_id === user.id &&
+            canManageRuntimeAsOwner({ runtime: row.runtime, userId: user?.id, isAdmin }) &&
             !isPendingCustomRuntime(row.runtime)
           }
         />
@@ -662,6 +664,7 @@ export function RuntimeList({
           <RateLimitCell
             runtime={row.runtime}
             enabled={canReadRuntimeUsage(row.runtime, user?.id ?? null)}
+            rateLimits={workspaceRateLimits?.rate_limits[row.runtime.id] ?? null}
           />
         ),
     },

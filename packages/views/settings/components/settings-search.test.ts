@@ -48,6 +48,17 @@ describe("searchSettings", () => {
     );
     expect(results.map((r) => r.title)).toEqual(["Profile"]);
   });
+
+  it("finds an entry by a hidden keyword, between title and description matches", () => {
+    const withKeywords: SettingsSearchEntry[] = [
+      { tab: "servers", title: "Server connections", keywords: ["servers", "SSH"] },
+      { tab: "relays", title: "Relays", description: "Reach internal servers through a relay." },
+      { tab: "mcp", title: "MCP servers" },
+    ];
+    expect(searchSettings(withKeywords, "ssh").map((r) => r.tab)).toEqual(["servers"]);
+    // "servers": title match, then the keyword match, then the description match.
+    expect(searchSettings(withKeywords, "servers").map((r) => r.tab)).toEqual(["mcp", "servers", "relays"]);
+  });
 });
 
 describe("descriptionSnippet", () => {

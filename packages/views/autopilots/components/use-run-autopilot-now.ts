@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { clientErrorMessage, dispatchReasonCode } from "@multica/core/api";
 import { useTriggerAutopilot } from "@multica/core/autopilots/mutations";
 import { useT } from "../../i18n";
+import { useSharedAgentOutcomeT } from "../../issues/shared-agent-outcome/i18n";
 import { runNowBlockedKey, runNowToastKind } from "./run-now-toast";
 
 /**
@@ -13,6 +14,7 @@ import { runNowBlockedKey, runNowToastKind } from "./run-now-toast";
  */
 export function useRunAutopilotNow() {
   const { t } = useT("autopilots");
+  const { t: tShared } = useSharedAgentOutcomeT();
   const triggerAutopilot = useTriggerAutopilot();
 
   const runNow = useCallback(
@@ -30,7 +32,10 @@ export function useRunAutopilotNow() {
         }
         // reason_code is the stable, typed cause the server decided at admission
         // time; an unknown/absent code degrades to a generic "not triggered".
-        const message = t(($) => $.detail[runNowBlockedKey(run?.reason_code)]);
+        const message =
+          run?.reason_code === "shared_agent_unavailable"
+            ? tShared(($) => $.autopilot_unavailable)
+            : t(($) => $.detail[runNowBlockedKey(run?.reason_code)]);
         if (kind === "warning") {
           toast.warning(message);
         } else {
@@ -48,7 +53,7 @@ export function useRunAutopilotNow() {
         toast.error(clientErrorMessage(e) || t(($) => $.detail.toast_trigger_failed));
       }
     },
-    [triggerAutopilot, t],
+    [triggerAutopilot, t, tShared],
   );
 
   return { runNow, isPending: triggerAutopilot.isPending };

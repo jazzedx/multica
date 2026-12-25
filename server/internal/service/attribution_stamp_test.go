@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/multica-ai/multica/server/internal/attribution"
@@ -87,6 +88,10 @@ func TestEnqueueTaskForIssueStampsDirectHumanAttribution(t *testing.T) {
 		t.Fatalf("EnqueueTaskForIssue: %v", err)
 	}
 
+	if task.InitiatorUserID.Valid {
+		t.Fatal("an implicit assignment must have no initiating member")
+	}
+
 	// Read the stored row so we assert what actually persisted, not just the
 	// returned struct.
 	var source pgtype.Text
@@ -114,6 +119,38 @@ func TestEnqueueTaskForIssueStampsDirectHumanAttribution(t *testing.T) {
 	}
 	if !evidenceRef.Valid || evidenceRef.Bytes != util.MustParseUUID(issueID).Bytes {
 		t.Errorf("trigger_evidence_ref_id = %s, want issue %s", util.UUIDToString(evidenceRef), issueID)
+	}
+}
+
+// TestEnqueueTaskForWorkflowHandoffInitiatesAsOriginator pins that a workflow
+// handoff with no acting member names the direct_human originator as its
+// initiator. Claim-time personal Git/MCP authorization requires the initiator
+// to equal the originator; an implicit assignment keeps no initiator.
+func TestEnqueueTaskForWorkflowHandoffInitiatesAsOriginator(t *testing.T) {
+	pool := newResolveOriginatorPool(t)
+	ctx := context.Background()
+	_, userID, _, issueID := seedAttributionFixture(t, pool)
+	svc := &TaskService{Queries: db.New(pool), TxStarter: pool, Bus: events.New()}
+	// A handoff carries the issue row as its status write left it; the enqueue
+	// refuses one that a newer write overtook.
+	issue, err := svc.Queries.GetIssue(ctx, util.MustParseUUID(issueID))
+	if err != nil {
+		t.Fatalf("load seeded issue: %v", err)
+	}
+
+	task, err := svc.EnqueueTaskForWorkflowHandoff(ctx, issue, "next step", pgtype.UUID{})
+	if err != nil {
+		t.Fatalf("EnqueueTaskForWorkflowHandoff: %v", err)
+	}
+	var initiator, originator pgtype.UUID
+	if err := pool.QueryRow(ctx, `SELECT initiator_user_id, originator_user_id FROM agent_task_queue WHERE id = $1`, task.ID).Scan(&initiator, &originator); err != nil {
+		t.Fatalf("read stored initiator: %v", err)
+	}
+	if !initiator.Valid || initiator.Bytes != util.MustParseUUID(userID).Bytes {
+		t.Errorf("initiator_user_id = %s, want the issue creator %s", util.UUIDToString(initiator), userID)
+	}
+	if !originator.Valid || originator.Bytes != initiator.Bytes {
+		t.Errorf("originator_user_id = %s, want == initiator %s", util.UUIDToString(originator), util.UUIDToString(initiator))
 	}
 }
 
@@ -153,6 +190,9 @@ func TestEnqueueTaskForIssueByActorAttributesToActor(t *testing.T) {
 	}, util.MustParseUUID(actorID))
 	if err != nil {
 		t.Fatalf("EnqueueTaskForIssueByActor: %v", err)
+	}
+	if task.InitiatorUserID != util.MustParseUUID(actorID) {
+		t.Fatal("explicit assignment must record the assigning member as initiator")
 	}
 
 	var source pgtype.Text
@@ -286,11 +326,20 @@ func TestAttributionForMergedComment_HonorsFailClosedPolicy(t *testing.T) {
 		t.Fatalf("seed comment: %v", err)
 	}
 
+	issue, err := q.GetIssue(ctx, util.MustParseUUID(issueID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	comment, err := q.GetComment(ctx, util.MustParseUUID(commentID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepted := db.CommentDeliveryObligation{WorkspaceID: issue.WorkspaceID, IssueID: issue.ID, AgentID: agent.ID, CommentID: comment.ID, ActorType: comment.AuthorType, ActorID: comment.AuthorID, InputUpdatedAt: comment.CreatedAt}
 	// Fail-CLOSED: the merge must be refused, not degraded.
 	if _, err := pool.Exec(ctx, `UPDATE workspace SET attribution_fail_closed = true WHERE id = $1`, workspaceID); err != nil {
 		t.Fatalf("set fail-closed: %v", err)
 	}
-	if _, err := svc.AttributionForMergedComment(ctx, util.MustParseUUID(workspaceID), util.MustParseUUID(commentID), false, agent); !errors.Is(err, ErrAttributionFailClosed) {
+	if _, err := svc.AttributionForMergedComment(ctx, issue, accepted, false, agent); !errors.Is(err, ErrAttributionFailClosed) {
 		t.Fatalf("fail-closed merge must return ErrAttributionFailClosed, got %v", err)
 	}
 
@@ -298,7 +347,7 @@ func TestAttributionForMergedComment_HonorsFailClosedPolicy(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE workspace SET attribution_fail_closed = false WHERE id = $1`, workspaceID); err != nil {
 		t.Fatalf("clear fail-closed: %v", err)
 	}
-	attr, err := svc.AttributionForMergedComment(ctx, util.MustParseUUID(workspaceID), util.MustParseUUID(commentID), false, agent)
+	attr, err := svc.AttributionForMergedComment(ctx, issue, accepted, false, agent)
 	if err != nil {
 		t.Fatalf("fail-open merge must not error, got %v", err)
 	}
@@ -1151,6 +1200,9 @@ func TestApplyAttributionFallbackRefusesOnMissingOwner(t *testing.T) {
 	if !errors.Is(err, ErrAttributionFailClosed) {
 		t.Fatalf("missing owner: err = %v, want ErrAttributionFailClosed", err)
 	}
+	if errors.Is(err, ErrAttributionPolicyRead) {
+		t.Fatal("confirmed missing owner was classified as a policy read failure")
+	}
 }
 
 // TestApplyAttributionFallbackRefusesOnPolicyReadFailure: if the workspace policy
@@ -1168,6 +1220,9 @@ func TestApplyAttributionFallbackRefusesOnPolicyReadFailure(t *testing.T) {
 	_, err := svc.applyAttributionFallback(ctx, unattr, db.Agent{WorkspaceID: missingWs, OwnerID: util.MustParseUUID(ownerID)})
 	if !errors.Is(err, ErrAttributionFailClosed) {
 		t.Fatalf("policy read failure: err = %v, want ErrAttributionFailClosed", err)
+	}
+	if !errors.Is(err, ErrAttributionPolicyRead) || !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("policy read failure must remain distinguishable and preserve its cause: %v", err)
 	}
 }
 

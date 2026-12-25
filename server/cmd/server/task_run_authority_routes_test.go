@@ -534,6 +534,10 @@ func TestEveryAgentConfigurationRouteRefusesMachineCredentials(t *testing.T) {
 		"GET /api/workspaces/{id}/vcs/connections":              "connection state shown to every member",
 		"GET /api/workspaces/{id}/qoder":                        "connection state shown to every member",
 		"GET /api/workspaces/{id}/qoder/agents":                 "agents members pick through the saved connection",
+		// Uses a saved connection without changing it; runs are held to their project's repositories.
+		"POST /api/workspaces/{id}/vcs/pull-requests": "pull requests on the task's project repositories",
+	// Personal connections act as the requester; shared tokens are held to the project's repositories.
+	"POST /api/workspaces/{id}/vcs/api": "code host REST API with the connection's identity",
 	}
 	configRoute := func(pattern string) bool {
 		if pattern == "/api/workspaces/{id}/" {

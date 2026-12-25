@@ -313,6 +313,7 @@ func TestMcpTransportOf(t *testing.T) {
 		{name: "explicit http", entry: `{"type":"http","url":"https://x"}`, want: "http"},
 		{name: "explicit streamable-http", entry: `{"type":"streamable-http","url":"https://x"}`, want: "http"},
 		{name: "explicit sse", entry: `{"type":"sse","url":"https://x"}`, want: "sse"},
+		{name: "invalid adapter preserves transport", entry: `{"type":"relay-adapter","adapter":42}`, want: "relay-adapter"},
 		// The regression: an unknown type with a url must NOT become http.
 		{name: "unknown type with url", entry: `{"type":"websocket","url":"wss://x"}`, want: "websocket"},
 		{name: "unknown type with command", entry: `{"type":"grpc","command":"x"}`, want: "grpc"},

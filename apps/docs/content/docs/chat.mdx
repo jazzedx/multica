@@ -1,6 +1,6 @@
 ---
 title: Chat with agents
-description: A one-to-one conversation with an agent that only you can see. The agent starts with no issue context and doesn't create issues on its own; when you explicitly ask, it acts with your workspace access.
+description: A personal conversation with an agent. Select messages to share a read-only excerpt or save an image.
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
@@ -9,7 +9,7 @@ import { ChatDemo } from "@/components/demos/chat-demo";
 
 Chat fits work that hasn't become a clear issue yet: sorting out ideas, checking on the workspace, discussing an approach, asking a question that doesn't belong to any issue, or having an agent finish a small task first.
 
-Chat is a one-to-one conversation between you and an [agent](/agents), off the [issue](/issues) board. The whole conversation is **fully private**: nobody else in the [workspace](/workspaces), admins included, can see it.
+Chat is a one-to-one conversation between you and an [agent](/agents), off the [issue](/issues) board. Personal links open only for you. [Workspace](/workspaces) owners and admins have a separate member chat history view.
 
 A chat is **not bound to any issue**. The agent isn't watching your board, doesn't automatically receive an issue's description and comments, and won't turn the conversation into issues on its own. It can still use the Multica CLI to query workspaces, projects, issues, and skills within its permissions, and when you explicitly ask, it acts with your workspace access, for example to create an issue.
 
@@ -30,7 +30,7 @@ Click new and pick an agent you have permission to run.
 </Step>
 <Step>
 
-Type a message; you can also attach images or files.
+Type a message; you can also attach images or files. On web and desktop, type `$` and choose a [skill](/skills) to request it for this run.
 
 </Step>
 <Step>
@@ -71,6 +71,8 @@ If you don't want the floating window, turn off **Floating chat window** under *
 
 ## Chat vs. issues
 
+Open a conversation on the Chat page and select **Issues** at the top right. The list shows issues created from this conversation, including follow-up issues created by agents working on them. Select a row to open the issue. Only issues you can access appear. A mention alone does not add an issue to the list.
+
 | Need | Better fit |
 |---|---|
 | Quick questions, exploring an approach, or private drafts | **Chat** |
@@ -78,7 +80,13 @@ If you don't want the floating window, turn off **Floating chat window** under *
 | Letting teammates see the background and continue the discussion | **Issue** |
 | A quick look at workspace information with no work record needed | **Chat** |
 
-Direct chats created in Multica can be read only by their creator, not by other members or admins. Put conclusions the team needs to see into an issue, a project description, or a skill.
+## Share an excerpt [#share-chat]
+
+Open the chat and choose Share. Select all or select up to 100 messages, load earlier messages if needed, then choose Preview. Check the text for sensitive information. Attachments, detected URLs and later messages are excluded. Text written directly after a URL without a space may be hidden with it. Previews and read-only links display formatted headings, lists, tables and code. Links in messages are inactive.
+
+Create and copy link lets signed-in members with access to the agent and any linked project read the selection. They cannot continue the conversation through the link. Links last 7 days by default. You can choose 1 or 30 days or revoke a link under Share → Manage links.
+
+To forward the excerpt in another app, use Save image or Copy text. You cannot revoke copies that have already been saved.
 
 ## Multi-turn context
 
@@ -94,13 +102,15 @@ To interrupt, click the stop button next to the input (shown while the input is 
 
 If the agent hadn't produced anything yet, the message you just sent is taken back out of the conversation and returned to the input, attachments included, so you can edit and resend it. Stopping sometimes takes a moment to finish; refreshing the page or closing the window in the meantime doesn't lose the message, and it comes back to the input the next time you open that conversation. If the input already holds another draft, the message waits until you clear it.
 
+**View transcript** on a reply opens the full transcript of the run that produced it. The conversation also shows what it has cost so far; open that figure for its tokens, runs and run time.
+
 ## Send messages while a reply is in progress
 
-You can keep typing while the agent is replying. **Send** adds a plain text message without a skill link to the current reply without stopping it, when the runtime supports steering. The agent reads it at its next safe boundary and continues the original task. Upgrade your daemon to enable this.
+You can keep typing while the agent is replying. **Send** adds a message without a skill link — attachments included — to the current reply without stopping it, when the runtime supports steering. The agent reads it at its next safe boundary and continues the original task. Upgrade your daemon to enable this.
 
-On web and desktop, **Add to current run** above your draft means your text will join the running reply. **Start after this run** means the message will be queued, for example when it has files or a skill link, or the current run doesn't support steering.
+On web and desktop, **Add to current run** above your draft means your message will join the running reply. **Start after this run** means the message will be queued, for example when it has a skill link, or the current run doesn't support steering.
 
-Messages with attachments or skill links, and messages sent before a reply starts or to a runtime without steering support, enter the queue. If guidance is not delivered before the reply ends, it automatically becomes a queued message; you do not need to resend it. If you stop while delivery is in progress, Chat waits for its result before queuing undelivered guidance. If the reply is retried automatically, guidance stays with the original request so both are processed together. When resuming the same session, guidance already delivered there is not sent again.
+Messages with skill links, and messages sent before a reply starts or to a runtime without steering support, enter the queue. If guidance is not delivered before the reply ends, it automatically becomes a queued message; you do not need to resend it. If you stop while delivery is in progress, Chat waits for its result before queuing undelivered guidance. If the reply is retried automatically, guidance stays with the original request so both are processed together. When resuming the same session, guidance already delivered there is not sent again.
 
 Queued messages appear above the input and run in order. You can remove them, use **⋯ → Edit queued message** to restore them to the input, or **⋯ → Clear all** to withdraw them. **Send now (stops current reply)** moves a queued message to the front and stops the current reply. It requires an active reply and permission to run the agent.
 
@@ -120,6 +130,7 @@ For ongoing schedules such as a daily report, use an [autopilot](/autopilots). A
 
 Conversations can be renamed, pinned, archived, and deleted:
 
+- **Rename chat** is available from the row menu for unarchived chats. On web and desktop, you can also double-click the title in the sidebar. Press `Enter` to save or `Esc` to cancel.
 - **Pin** keeps frequently used conversations at the top of the list;
 - **Archive** moves a conversation to Archived and makes it read-only;
 - **Unarchive** lets you send messages again;

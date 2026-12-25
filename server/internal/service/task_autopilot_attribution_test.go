@@ -118,3 +118,46 @@ func TestAutopilotIssueAttributionUsesLatestMatchingRun(t *testing.T) {
 		t.Fatalf("unlinked issue lookup = %v, want no rows", err)
 	}
 }
+
+func TestScheduledCommentOnMemberSquadIssuePreservesRequesterWithoutAuthority(t *testing.T) {
+	f, owner := newPrincipalFixture(t)
+	requester := f.member(t, "requester")
+	monitor := f.privateAgentOwnedBy(t, owner, "monitor")
+	leader := f.privateAgentOwnedBy(t, owner, "leader")
+	worker := f.privateAgentOwnedBy(t, owner, "worker")
+	squad := f.Squad(t, "review", leader)
+	id := f.Issue(t, "member request", testutil.Cols{"creator_id": requester, "assignee_type": "squad", "assignee_id": squad})
+	ctx := t.Context()
+	issue, err := f.q.GetIssue(ctx, util.MustParseUUID(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rule, trigger := f.autopilotWithTrigger(t, monitor, owner, owner)
+	run := f.Insert(t, "autopilot_run", testutil.Cols{"autopilot_id": rule, "trigger_id": trigger, "source": "schedule", "status": "running"})
+	monitorAgent, err := f.q.GetAgent(ctx, util.MustParseUUID(monitor))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := f.Task(t, monitor, testutil.Cols{"runtime_id": monitorAgent.RuntimeID, "status": "completed", "autopilot_run_id": run, "originator_source": "trigger_owner", "originator_user_id": owner, "accountable_user_id": owner, "trigger_evidence_kind": "autopilot_run", "trigger_evidence_ref_id": run})
+	comment := f.Comment(t, id, "resume", testutil.Cols{"author_type": "agent", "author_id": monitor, "source_task_id": parent})
+	s := f.svc.TaskSvc
+	check := func(task db.AgentTaskQueue, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Cleanup(t, "DELETE FROM agent_task_queue WHERE id=$1", task.ID)
+		if task.OriginatorUserID.Valid || task.InitiatorUserID.Valid || task.AccountableUserID != util.MustParseUUID(requester) || task.OriginatorSource.String != "delegation" {
+			t.Fatalf("expected requester credit only, got originator %v accountable %v source %s", task.OriginatorUserID, task.AccountableUserID, task.OriginatorSource.String)
+		}
+	}
+	first, err := s.EnqueueTaskForSquadLeader(ctx, issue, util.MustParseUUID(leader), util.MustParseUUID(squad), util.MustParseUUID(comment), OriginNamed)
+	check(first, err)
+	next := f.Comment(t, id, "delegate", testutil.Cols{"author_type": "agent", "author_id": leader, "source_task_id": first.ID})
+	check(s.EnqueueTaskForMention(ctx, issue, util.MustParseUUID(worker), util.MustParseUUID(next), OriginNamed))
+	human := f.Comment(t, id, "my request")
+	attr := s.attributionFromTriggerComment(ctx, issue.WorkspaceID, util.MustParseUUID(human), attribution.SourceDelegation)
+	if attr.UserID != util.MustParseUUID(owner) || !attr.HumanAction {
+		t.Fatal("member action must keep its own identity")
+	}
+}

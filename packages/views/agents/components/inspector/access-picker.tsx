@@ -10,6 +10,7 @@ import type {
   MemberWithUser,
 } from "@multica/core/types";
 import { effectiveAccessScope } from "@multica/core/agents";
+import { humanMembers } from "@multica/core/workspace/members";
 import type { PaidFeatureAccess } from "@multica/core/billing";
 import { Button } from "@multica/ui/components/ui/button";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
@@ -48,6 +49,7 @@ export function AccessPicker({
   members,
   ownerId,
   canEdit = true,
+  readOnlyReason,
   hasComposioAllowlist = false,
   onDirtyChange,
   onReadyChange,
@@ -55,6 +57,7 @@ export function AccessPicker({
   hideFooter = false,
   membersAccess,
   lockedMemberPool,
+  workspaceId,
 }: {
   permissionMode: AgentPermissionMode;
   invocationTargets: AgentInvocationTarget[] | undefined;
@@ -62,6 +65,8 @@ export function AccessPicker({
   members: MemberWithUser[];
   ownerId?: string | null;
   canEdit?: boolean;
+  /** Replaces the default owner-only explanation when canEdit is false. */
+  readOnlyReason?: string;
   hasComposioAllowlist?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
   /** Notified when the draft becomes committable / non-committable.
@@ -80,6 +85,7 @@ export function AccessPicker({
    *  agent's own list. Bulk edit passes the people every selected agent
    *  already has, so any subset is a reduction for each of them. */
   lockedMemberPool?: string[];
+  workspaceId?: string;
 }) {
   const { t } = useT("agents");
   const { t: tc } = useT("common");
@@ -146,7 +152,7 @@ export function AccessPicker({
   const membersChoiceDisabled =
     !canAddMembers &&
     (lockedMemberPool ? lockedMemberPool.length === 0 : persistedScope !== "members");
-  const editableMembers = (ownerId
+  const editableMembers = humanMembers(ownerId
     ? members.filter((member) => member.user_id !== ownerId)
     : members
   ).filter((member) => canAddMembers || lockedPool.includes(member.user_id));
@@ -234,11 +240,12 @@ export function AccessPicker({
             })
           : t(($) => $.access.trigger_members_empty);
     const ScopeIcon = persistedPrivate ? Lock : persistedWorkspace ? Globe : Users;
+    const readOnlyText = readOnlyReason ?? t(($) => $.access.owner_only_readonly);
 
     return (
       <div
         className="flex items-start gap-3 px-4 py-4"
-        aria-label={t(($) => $.access.owner_only_readonly)}
+        aria-label={readOnlyText}
         data-testid="access-readonly"
       >
         <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
@@ -247,7 +254,7 @@ export function AccessPicker({
         <div className="min-w-0">
           <p className="text-body font-medium">{summaryLabel}</p>
           <p className="mt-0.5 text-caption leading-5 text-muted-foreground">
-            {t(($) => $.access.owner_only_readonly)}
+            {readOnlyText}
           </p>
         </div>
       </div>
@@ -296,7 +303,11 @@ export function AccessPicker({
 
       {paidState === "read_only" || paidState === "unavailable" ? (
         <div className="border-t border-surface-border px-4 py-3 sm:px-6">
-          <PaidFeatureNotice state={paidState} />
+          <PaidFeatureNotice
+            state={paidState}
+            feature="agent_invocation_members"
+            workspaceId={workspaceId}
+          />
         </div>
       ) : null}
 

@@ -22,6 +22,7 @@ import {
 import { matchesPinyin } from "../../editor/extensions/pinyin-match";
 import { useT } from "../../i18n";
 import { ObjectSectionEmpty } from "../../layout/object-page";
+import { humanMembers } from "@multica/core/workspace/members";
 
 // Grant / revoke explicit write access to an autopilot. Members-only, mirroring
 // the subscriber picker. Creators and workspace admins always have access and
@@ -53,7 +54,7 @@ export function AutopilotAccessManager({
   const query = filter.trim().toLowerCase();
   const candidates = useMemo(
     () =>
-      members.filter(
+      humanMembers(members).filter(
         (m) =>
           !grantedIds.has(m.user_id) &&
           (query === "" ||

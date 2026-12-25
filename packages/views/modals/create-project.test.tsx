@@ -1,6 +1,6 @@
 import React from "react";
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithI18n } from "../test/i18n";
 
@@ -18,14 +18,21 @@ vi.mock("@multica/core/auth", () => ({
   ),
 }));
 
+const agentRows = vi.hoisted(() => [
+  { id: "source", name: "Reviewer", archived_at: null, share_definition: true },
+  { id: "copy", name: "Reviewer · Ada", archived_at: null, definition_source_id: "source" },
+]);
+
 vi.mock("@tanstack/react-query", () => ({
-  useQuery: () => ({ data: [] }),
+  useQuery: ({ queryKey }: { queryKey?: unknown[] }) => ({ data: queryKey?.[0] === "agents" ? agentRows : [] }),
   // The modal now reads the runtime list to gate worktree mode, and
   // runtimeListOptions builds its descriptor with queryOptions.
   queryOptions: (options: unknown) => options,
 }));
 
 const createProjectMock = vi.hoisted(() => vi.fn().mockResolvedValue({ id: "p1" }));
+const setProjectDraftMock = vi.hoisted(() => vi.fn());
+const contentEditorRenders = vi.hoisted(() => ({ count: 0 }));
 
 // The access picker needs the signed-in creator when deriving draft members.
 vi.mock("@multica/core/auth", () => ({
@@ -37,22 +44,27 @@ vi.mock("@multica/core/projects/mutations", () => ({
   useCreateProject: () => ({ mutateAsync: createProjectMock }),
 }));
 
-vi.mock("@multica/core/projects", () => ({
-  useProjectDraftStore: (selector: (state: unknown) => unknown) =>
-    selector({
-      draft: {
-        title: "",
-        description: "",
-        status: "planned",
-        priority: "medium",
-        leadType: undefined,
-        leadId: undefined,
-        icon: undefined,
-      },
-      setDraft: vi.fn(),
-      clearDraft: vi.fn(),
-    }),
-}));
+vi.mock("@multica/core/projects", () => {
+  const state = {
+    draft: {
+      title: "",
+      description: "",
+      status: "planned",
+      priority: "medium",
+      leadType: undefined,
+      leadId: undefined,
+      icon: undefined,
+    },
+    setDraft: setProjectDraftMock,
+    clearDraft: vi.fn(),
+  };
+  return {
+    useProjectDraftStore: Object.assign(
+      (selector: (s: typeof state) => unknown) => selector(state),
+      { getState: () => state },
+    ),
+  };
+});
 
 vi.mock("@multica/core/hooks", () => ({
   useWorkspaceId: () => "workspace-1",
@@ -105,6 +117,7 @@ vi.mock("../editor", () => {
     { getMarkdown: () => string },
     { placeholder?: string }
   >(({ placeholder }, ref) => {
+    contentEditorRenders.count += 1;
     const inner = React.useRef<HTMLTextAreaElement>(null);
     React.useImperativeHandle(ref, () => ({
       getMarkdown: () => inner.current?.value ?? "",
@@ -233,9 +246,30 @@ vi.mock("sonner", () => ({
   },
 }));
 
+import { ApiError } from "@multica/core/api";
+import { toast } from "sonner";
 import { CreateProjectModal } from "./create-project";
 
 describe("CreateProjectModal", () => {
+  it("offers a shared agent as lead but not its personal copies", () => {
+    renderWithI18n(<CreateProjectModal onClose={vi.fn()} />);
+    expect(screen.getByText("Reviewer")).toBeInTheDocument();
+    expect(screen.queryByText("Reviewer · Ada")).toBeNull();
+  });
+
+  it("words the refusal of a personal copy as lead", async () => {
+    createProjectMock.mockRejectedValueOnce(
+      new ApiError("server text", 400, "Bad Request", { code: "project_lead_personal_copy" }),
+    );
+    const user = userEvent.setup();
+    renderWithI18n(<CreateProjectModal onClose={vi.fn()} />);
+    await user.type(screen.getByPlaceholderText(/project title/i), "Led by a copy");
+    await user.click(screen.getByRole("button", { name: /^create project$/i }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/can't lead a project\. Choose the shared agent/)),
+    );
+  });
+
   it("exposes full repository URLs in the repository picker", () => {
     render(<CreateProjectModal onClose={vi.fn()} />);
 
@@ -367,6 +401,24 @@ describe("CreateProjectModal", () => {
     expect(create.disabled).toBe(true);
     await user.click(create);
     expect(createProjectMock).not.toHaveBeenCalled();
+  });
+
+  // MUL-10485: every title input event (IME composition updates included)
+  // used to re-render the whole form, which made typing lag on slower
+  // machines. Only the empty/non-empty flip may re-render it.
+  it("does not re-render the form on each title keystroke", async () => {
+    const user = userEvent.setup();
+    renderWithI18n(<CreateProjectModal onClose={vi.fn()} />);
+    const title = screen.getByPlaceholderText(/project title/i);
+
+    await user.type(title, "G");
+    const afterFirstKey = contentEditorRenders.count;
+    await user.type(title, "ame Client");
+
+    expect(contentEditorRenders.count).toBe(afterFirstKey);
+    expect(setProjectDraftMock).toHaveBeenLastCalledWith({ title: "Game Client" });
+    const create = screen.getByRole("button", { name: /^create project$/i }) as HTMLButtonElement;
+    expect(create.disabled).toBe(false);
   });
 
   // The same gate has to hold for the keyboard path — TitleEditor's onSubmit

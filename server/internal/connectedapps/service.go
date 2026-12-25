@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/events"
 	composiointeg "github.com/multica-ai/multica/server/internal/integrations/composio"
+	"github.com/multica-ai/multica/server/internal/relay"
 	"github.com/multica-ai/multica/server/internal/runtimeapps"
 	"github.com/multica-ai/multica/server/internal/util"
 	sdk "github.com/multica-ai/multica/server/pkg/composio"
@@ -108,10 +109,22 @@ type Config struct {
 	// CallQuota meters the calls sent to Composio against the workspace's
 	// monthly allowance. Nil, as without Multica Cloud, meters nothing.
 	CallQuota CallQuota
-	// RemoteApps overrides BuiltinRemoteApps; RemoteUpstream overrides the
-	// network client. Both are for tests.
-	RemoteApps     []RemoteApp
-	RemoteUpstream RemoteUpstream
+	// RemoteApps overrides BuiltinRemoteApps; RemoteUpstream and LarkUpstream
+	// override the network clients. All are for tests.
+	RemoteApps       []RemoteApp
+	RemoteUpstream   RemoteUpstream
+	LarkUpstream     LarkUpstream
+	DingTalkUpstream DingTalkUpstream
+	DingTalkServers  []DingTalkServer
+	// RelaySessions forwards native site app (Ones / Confluence / SonarQube)
+	// requests through a workspace relay station.
+	RelaySessions *relay.Sessions
+	// SiteAdapterRunner overrides the local adapter runner in tests.
+	SiteAdapterRunner SiteAdapterRunner
+	// RelayPool returns the workspace's effective relay pool stations in
+	// order; bound is the connection's station, used as the single-station
+	// pool's primary while the workspace pool is unsaved.
+	RelayPool func(ctx context.Context, workspaceID, bound pgtype.UUID) ([]string, error)
 }
 
 // Service is the connected-apps runtime: overlay, gateway, and confirmations.
@@ -127,6 +140,9 @@ type Service struct {
 	perMinute  int
 	quota      CallQuota
 	remote     *remoteSupport
+	lark       *larkSupport
+	dingtalk   *dingtalkSupport
+	site       *siteAppSupport
 }
 
 // New returns a Service, or an error when a required dependency is missing.
@@ -160,6 +176,9 @@ func New(cfg Config) (*Service, error) {
 		perMinute:  perMinute,
 		quota:      cfg.CallQuota,
 		remote:     newRemoteSupport(cfg, base),
+		lark:       newLarkSupport(cfg, base),
+		dingtalk:   newDingTalkSupport(cfg, base),
+		site:       newSiteAppSupport(cfg),
 	}, nil
 }
 
@@ -277,6 +296,7 @@ func (s *Service) BuildTaskOverlay(ctx context.Context, originatorUserID pgtype.
 		slug := NormalizeSlug(app.ToolkitSlug)
 		provider, serverName, name := Provider, GatewayServerName, runtimeapps.DisplayNameForToolkitSlug(slug)
 		status := "not_connected"
+		var cliBrand, cliAppID, cliProxyURL string
 		if remote, ok := s.RemoteApp(slug); ok {
 			// A remote app is mounted as its own MCP server named after
 			// the app, so its tools keep their names and schemas. The
@@ -285,6 +305,24 @@ func (s *Service) BuildTaskOverlay(ctx context.Context, originatorUserID pgtype.
 			provider, serverName, name = RemoteProvider, remote.Slug, remote.Name
 			servers[remote.Slug] = gatewayServer{Type: "http", URL: s.remoteGatewayURL(remote.Slug)}
 			if _, err := s.resolveRemoteAccount(ctx, agent.WorkspaceID, originatorUserID, slug, app.AccountScope); err == nil {
+				status = "connected"
+			}
+		} else if s.IsCLIApp(slug) {
+			provider, serverName, name = CLIProvider, "lark-cli", LarkAppName
+			cliProxyURL = s.larkProxyURL()
+			if _, conn, err := s.resolveLarkAccount(ctx, agent.WorkspaceID, originatorUserID, app.AccountScope); err == nil {
+				status = "connected"
+				cliBrand = conn.Brand
+				cliAppID = conn.AppID
+			}
+		} else if s.IsDingTalkApp(slug) {
+			name = DingTalkAppName
+			if _, _, err := s.resolveDingTalkAccount(ctx, agent.WorkspaceID, originatorUserID, app.AccountScope); err == nil {
+				status = "connected"
+			}
+		} else if s.IsSiteApp(slug) {
+			name = s.SiteAppName(slug)
+			if _, _, err := s.resolveSiteAppConnection(ctx, agent.WorkspaceID, originatorUserID, slug, app.AccountScope); err == nil {
 				status = "connected"
 			}
 		} else if app.AccountScope == ScopeTeam {
@@ -306,6 +344,9 @@ func (s *Service) BuildTaskOverlay(ctx context.Context, originatorUserID pgtype.
 			AccountScope:  app.AccountScope,
 			Level:         level,
 			AccountStatus: status,
+			CLIBrand:      cliBrand,
+			CLIAppID:      cliAppID,
+			CLIProxyURL:   cliProxyURL,
 		})
 	}
 	if len(meta) == 0 && !originatorUserID.Valid {
@@ -359,6 +400,12 @@ func (s *Service) AuthorizeOverlay(overlay []byte, taskID pgtype.UUID) ([]byte, 
 	return json.Marshal(map[string]any{"mcpServers": parsed.MCPServers})
 }
 
+// MintTaskToken signs a task-scoped apps gateway token for daemon-managed
+// brokers (such as the local Lark auth sidecar).
+func (s *Service) MintTaskToken(taskID pgtype.UUID) (string, error) {
+	return SignTaskToken(s.secret, util.UUIDToString(taskID), s.now().Add(tokenTTL))
+}
+
 func (s *Service) activeTeamAccounts(ctx context.Context, workspaceID pgtype.UUID) (map[string]db.WorkspaceComposioConnection, error) {
 	rows, err := s.q.ListWorkspaceComposioConnections(ctx, workspaceID)
 	if err != nil {
@@ -403,6 +450,12 @@ type account struct {
 	// remote marks a remote MCP app account; connectionID is then a
 	// remote_app_connection row.
 	remote bool
+	// cli marks a native CLI app account (e.g. lark_app_connection).
+	cli bool
+	// dingtalk marks a native DingTalk account (dingtalk_app_connection).
+	dingtalk bool
+	// site marks a native site app account (site_app_connection).
+	site bool
 }
 
 // resolveAccount finds the account an app acts as for a run: the workspace's
@@ -410,6 +463,18 @@ type account struct {
 func (s *Service) resolveAccount(ctx context.Context, workspaceID, triggeredBy pgtype.UUID, slug, scope string) (account, error) {
 	if _, ok := s.RemoteApp(slug); ok {
 		return s.resolveRemoteAccount(ctx, workspaceID, triggeredBy, NormalizeSlug(slug), scope)
+	}
+	if s.IsCLIApp(slug) {
+		acct, _, err := s.resolveLarkAccount(ctx, workspaceID, triggeredBy, scope)
+		return acct, err
+	}
+	if s.IsDingTalkApp(slug) {
+		acct, _, err := s.resolveDingTalkAccount(ctx, workspaceID, triggeredBy, scope)
+		return acct, err
+	}
+	if s.IsSiteApp(slug) {
+		acct, _, err := s.resolveSiteAppConnection(ctx, workspaceID, triggeredBy, NormalizeSlug(slug), scope)
+		return acct, err
 	}
 	if scope == ScopeTeam {
 		team, err := s.activeTeamAccounts(ctx, workspaceID)
@@ -457,6 +522,18 @@ func (s *Service) accountRule(ctx context.Context, workspaceID pgtype.UUID, slug
 func (s *Service) touch(ctx context.Context, workspaceID pgtype.UUID, acct account) {
 	if acct.remote {
 		_ = s.q.TouchRemoteAppConnection(ctx, acct.connectionID)
+		return
+	}
+	if acct.cli {
+		_ = s.q.TouchLarkAppConnection(ctx, acct.connectionID)
+		return
+	}
+	if acct.dingtalk {
+		_ = s.q.TouchDingTalkAppConnection(ctx, acct.connectionID)
+		return
+	}
+	if acct.site {
+		_ = s.q.TouchSiteAppConnection(ctx, acct.connectionID)
 		return
 	}
 	if acct.scope == ScopeTeam {

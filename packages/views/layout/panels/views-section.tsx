@@ -85,6 +85,8 @@ interface ViewsSectionProps {
   /** No other row marks the open issue and it has no project, so "All issues" lights for it. */
   issueInAllIssues: boolean;
   activeIssueId: string | null;
+  /** The issue open in the workspace, wherever it was opened from: its row stays bold in every list. */
+  openIssueId?: string | null;
   /** The one list that lights the open issue. */
   litSource: string | null;
   actions: IssueViewActions;
@@ -105,6 +107,7 @@ export function ViewsSection({
   plainRowsLit,
   issueInAllIssues,
   activeIssueId,
+  openIssueId = activeIssueId,
   litSource,
   actions,
 }: ViewsSectionProps) {
@@ -181,6 +184,7 @@ export function ViewsSection({
                       pathname={pathname}
                       plainRowsLit={plainRowsLit}
                       activeIssueId={litSource === sidebarViewItemSource(item) ? activeIssueId : null}
+                      openIssueId={openIssueId}
                       actions={actions}
                       onDelete={setDeleteTarget}
                       drag={drag}
@@ -193,6 +197,7 @@ export function ViewsSection({
                       plainRowsLit={plainRowsLit}
                       issueInAllIssues={issueInAllIssues}
                       activeIssueId={litSource === sidebarViewItemSource(item) ? activeIssueId : null}
+                      openIssueId={openIssueId}
                       actions={actions}
                       drag={drag}
                     />
@@ -255,7 +260,7 @@ function SortableViewRow({ id, children }: { id: string; children: (drag: DragBi
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={cn(
-        isDragging && "relative z-20 rounded-lg bg-surface-raised shadow-[var(--menu-shadow)] ring-1 ring-surface-border",
+        isDragging && "relative z-20 rounded-lg bg-surface-raised shadow-menu ring-1 ring-surface-border",
       )}
     >
       {children({
@@ -312,6 +317,7 @@ function BuiltinViewRow({
   plainRowsLit,
   issueInAllIssues,
   activeIssueId,
+  openIssueId,
   actions,
   drag,
 }: {
@@ -321,6 +327,7 @@ function BuiltinViewRow({
   plainRowsLit: boolean;
   issueInAllIssues: boolean;
   activeIssueId: string | null;
+  openIssueId: string | null;
   actions: IssueViewActions;
   drag: DragBindings;
 }) {
@@ -356,8 +363,7 @@ function BuiltinViewRow({
     select: workingIssueIds,
   });
   const dependency = filterDependencyState(true, [
-    statusCatalogSource(statusCatalog),
-    ...(builtin === "working" ? [working] : []),
+    ...(builtin === "working" ? [working] : [statusCatalogSource(statusCatalog)]),
   ]);
   const request = dependency.unresolved
     ? undefined
@@ -416,6 +422,7 @@ function BuiltinViewRow({
           paramsError={dependency.error}
           onRetry={dependency.retry}
           activeIssueId={activeIssueId}
+          openIssueId={openIssueId}
           onCollapse={() => {
             setExpanded(source, false);
             linkRef.current?.focus();
@@ -436,6 +443,7 @@ function SavedViewRow({
   pathname,
   plainRowsLit,
   activeIssueId,
+  openIssueId,
   actions,
   onDelete,
   drag,
@@ -445,6 +453,7 @@ function SavedViewRow({
   pathname: string;
   plainRowsLit: boolean;
   activeIssueId: string | null;
+  openIssueId: string | null;
   actions: IssueViewActions;
   onDelete: (view: IssueView) => void;
   drag: DragBindings;
@@ -568,6 +577,7 @@ function SavedViewRow({
           paramsError={unreadDependency.error}
           onRetry={unreadDependency.retry}
           activeIssueId={activeIssueId}
+          openIssueId={openIssueId}
           onCollapse={() => {
             setExpanded(source, false);
             linkRef.current?.focus();

@@ -197,6 +197,41 @@ describe("RuntimePicker (agent settings)", () => {
     ).toBeTruthy();
   });
 
+  it("lists usable self-hosted machines in Mine after my own machines", () => {
+    const selfHosted = { kind: "self_hosted", kind_source: "override", labels: [] } as const;
+    renderPicker({
+      runtimes: [
+        ...ALL_RUNTIMES,
+        makeRuntime({
+          id: "rt-hosted",
+          daemon_id: "daemon-hosted",
+          name: "Claude (aaa-runner)",
+          owner_id: OTHER,
+          visibility: "public",
+          machine: { ...selfHosted, labels: [] },
+        }),
+        makeRuntime({
+          id: "rt-hosted-private",
+          daemon_id: "daemon-hosted-private",
+          name: "Claude (gpu-box)",
+          owner_id: OTHER,
+          visibility: "private",
+          machine: { ...selfHosted, labels: [] },
+        }),
+      ],
+    });
+    openPicker();
+    fireEvent.click(screen.getByRole("button", { name: "Back to machines" }));
+
+    const names = screen
+      .getAllByRole("button")
+      .map((button) => button.textContent ?? "")
+      .filter((text) => /^(Jiayuan's MacBook Pro|aaa-runner|gpu-box|other\.local)/.test(text));
+    expect(names).toHaveLength(2);
+    expect(names[0]).toMatch(/^Jiayuan's MacBook Pro/);
+    expect(names[1]).toMatch(/^aaa-runner/);
+  });
+
   it("keeps other members' private runtimes locked", () => {
     const { onChange } = renderPicker();
     openPicker();

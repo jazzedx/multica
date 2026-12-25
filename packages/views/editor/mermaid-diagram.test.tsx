@@ -278,6 +278,48 @@ describe("MermaidDiagram rendering config", () => {
       expect.objectContaining({ securityLevel: "strict" }),
     );
   });
+
+  it("repairs unquoted parentheses in flowchart labels before rendering", async () => {
+    const broken = [
+      "flowchart TD",
+      "  P --> Q[生成文档 + 生成报告(JSON/HTML)]",
+    ].join("\n");
+    render(<MermaidDiagram chart={broken} />);
+
+    await waitFor(() => {
+      expect(mermaidRenderMock).toHaveBeenCalledWith(
+        expect.any(String),
+        [
+          "flowchart TD",
+          '  P --> Q["生成文档 + 生成报告(JSON/HTML)"]',
+        ].join("\n"),
+      );
+    });
+  });
+
+  it("moves a leading xychart title behind the diagram keyword before rendering", async () => {
+    const broken = [
+      'title="本周截至各主要项目提交量与完成量"',
+      "xychart-beta",
+      '  x-axis ["a", "b"]',
+      '  y-axis "任务数" 0 --> 22',
+      '  bar "提交" [20, 16]',
+    ].join("\n");
+    render(<MermaidDiagram chart={broken} />);
+
+    await waitFor(() => {
+      expect(mermaidRenderMock).toHaveBeenCalledWith(
+        expect.any(String),
+        [
+          "xychart-beta",
+          '  title "本周截至各主要项目提交量与完成量"',
+          '  x-axis ["a", "b"]',
+          '  y-axis "任务数" 0 --> 22',
+          '  bar "提交" [20, 16]',
+        ].join("\n"),
+      );
+    });
+  });
 });
 
 describe("MermaidDiagram inline presentation", () => {
@@ -312,6 +354,28 @@ describe("MermaidDiagram inline presentation", () => {
     // collapse threshold and always shows the whole diagram.
     expect(frame.style.width).toBe("100px");
     expect(frame.style.height).toBe("448px");
+  });
+
+  it("fits a framed diagram and its zoom row inside the 480px collapse point", async () => {
+    mermaidRenderMock.mockResolvedValue({
+      svg: '<svg viewBox="0 0 400 1800"><g><text>tall</text></g></svg>',
+    });
+    stubColumnWidth(800);
+    render(
+      <MermaidDiagram
+        chart={CHART}
+        frame={{
+          viewerOpen: false,
+          onViewerOpenChange: vi.fn(),
+          onErrorChange: vi.fn(),
+          finalFocusRef: { current: null },
+        }}
+      />,
+    );
+
+    const frame = await findFrame();
+    expect(frame.style.height).toBe("420px");
+    expect(frame.parentElement?.style.maxHeight).toBe("420px");
   });
 
   it("never upscales a diagram that already fits", async () => {

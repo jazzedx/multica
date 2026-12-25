@@ -8,7 +8,17 @@
 
 export type VCSProvider = "forgejo" | "gitea" | "gitlab";
 
+export interface VcsRoutingUpdate {
+  relay_id?: string | null;
+  connection_mode?: "adaptive" | "relay" | "direct";
+  auth_mode: "personal" | "fixed";
+  access_token?: string;
+}
+
 export interface VCSConnection {
+  relay_id?: string | null;
+  connection_mode?: "adaptive" | "relay" | "direct";
+  auth_mode?: string;
   id: string;
   workspace_id: string;
   provider: VCSProvider;
@@ -16,6 +26,12 @@ export interface VCSConnection {
   instance_url: string;
   /** Login (user or org) the stored access token authenticates as. */
   account_login: string;
+  /** Whether a board service token is stored: one fixed credential the
+   * repository and board reads act as, independent of each member's own
+   * token. The token itself is never returned. */
+  board_token_set?: boolean;
+  /** Account the board service token authenticates as. */
+  board_account_login?: string;
   /** Absolute webhook endpoint to register on the provider. Empty when the server
    * has no public URL configured; the UI then prefixes `webhook_path`. */
   webhook_url: string;
@@ -41,7 +57,29 @@ export interface ListVCSConnectionsResponse {
 export interface ConnectVCSRequest {
   provider: VCSProvider;
   instance_url: string;
-  access_token: string;
+  access_token?: string;
+  relay_id?: string | null;
+  connection_mode?: "adaptive" | "relay" | "direct";
+  auth_mode?: "fixed" | "personal";
+}
+
+/** A code host the member acts on as themselves, with their own bound token.
+ * `connection_id` is absent for a token bound through another workspace. */
+export interface CodeHostIdentity {
+  connection_id?: string;
+  provider: VCSProvider;
+  instance_url: string;
+  relay_id?: string;
+  bound: boolean;
+  login?: string;
+  updated_at?: string;
+}
+
+/** One repository a code host account can reach (team or personal). */
+export interface VCSRepository {
+  id?: string;
+  path_with_namespace: string;
+  web_url?: string;
 }
 
 export interface ConnectVCSResponse extends VCSConnection {

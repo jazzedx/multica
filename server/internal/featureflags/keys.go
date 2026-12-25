@@ -43,6 +43,9 @@ const (
 	// as off, so a newer client never offers 365 days to a server that would
 	// read days=371 as the default 30.
 	DashboardHistory365d = "dashboard_history_365d"
+	// ExperienceFeedbackV1 gates the workspace Feedback Hub (list, workflow,
+	// rail entry). Off by default until Vertex dogfoods the slice.
+	ExperienceFeedbackV1 = "experience_feedback_v1"
 	// agentBuilderCompat is no longer a release flag. Keep publishing the key
 	// as enabled so installed desktop clients that still gate the AI creation
 	// entry on this config decision receive the permanently enabled behavior.
@@ -98,12 +101,17 @@ func DashboardHistory365dEnabled(ctx context.Context, flags *featureflag.Service
 	return flags.IsEnabled(ctx, DashboardHistory365d, true)
 }
 
+func ExperienceFeedbackV1Enabled(ctx context.Context, flags *featureflag.Service) bool {
+	return flags.IsEnabled(ctx, ExperienceFeedbackV1, false)
+}
+
 func EvaluateFrontendPublicFlags(ctx context.Context, flags *featureflag.Service) map[string]bool {
 	out := make(map[string]bool, len(frontendPublicFlags)+6)
 	for _, key := range frontendPublicFlags {
 		out[key] = flags.IsEnabled(ctx, key, false)
 	}
 	out[DashboardHistory365d] = DashboardHistory365dEnabled(ctx, flags)
+	out[ExperienceFeedbackV1] = ExperienceFeedbackV1Enabled(ctx, flags)
 	out[agentBuilderCompat] = true
 	out[agentSkillTogglesCompat] = true
 	out[resourceLabelsCompat] = true

@@ -116,7 +116,7 @@ func (h *Handler) RefreshSession(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if fromCookie {
-		if err := auth.SetAuthCookies(w, newToken); err != nil {
+		if err := auth.SetRequestAuthCookies(w, r, newToken); err != nil {
 			slog.Warn("session refresh: failed to set auth cookies",
 				append(logger.RequestAttrs(r), "error", err)...)
 			writeJSON(w, http.StatusOK, RefreshSessionResponse{

@@ -13,6 +13,7 @@ import {
   SelectItem,
 } from "@multica/ui/components/ui/select";
 import { useT } from "../../i18n";
+import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
 
 export function QoderAgentSelect({
   value,
@@ -44,10 +45,12 @@ export function QoderAgentSelect({
         <SelectTrigger className="w-full" aria-labelledby={labelId}>
           <SelectValue placeholder={t(($) => $.qoder.select_agent)} />
         </SelectTrigger>
-        <SelectContent alignItemWithTrigger={false}>
+        <SelectContent alignItemWithTrigger={false} className="max-w-[20rem]">
           {items.map((item) => (
             <SelectItem key={item.id} value={item.id}>
-              {item.name}
+              <TruncatedTooltip content={item.name}>
+                <span className="block min-w-0 truncate">{item.name}</span>
+              </TruncatedTooltip>
             </SelectItem>
           ))}
         </SelectContent>

@@ -1,4 +1,63 @@
 {
+  "squad_templates": {
+    "title": "Start from a template",
+    "description": "Sets up a squad, its agents and the skills they use. Anything this workspace already has under the same name is reused.",
+    "recommended": "Recommended",
+    "counts": "{{agents}} agents · {{skills}} skills",
+    "empty": "No squad templates are set up on this server. Its operator can add a template directory.",
+    "list_failed": "Could not load the squad templates.",
+    "plan_failed": "Could not work out what this template would set up.",
+    "retry": "Try again",
+    "runtime_hint": "New agents run here. Agents that already exist keep their runtime.",
+    "already_set_up": "This template is already set up in this workspace.",
+    "section_squad": "Squad",
+    "section_agents": "Agents",
+    "section_skills": "Skills",
+    "add_members": "Members to add: {{n}}",
+    "add_skills": "Skills to add: {{n}}",
+    "overwrite_label": "Also replace skills that were edited in this workspace",
+    "action": {
+      "create": "New",
+      "update": "Update",
+      "restore": "Restore",
+      "unchanged": "Up to date",
+      "exists": "Already here",
+      "keep": "Edited here, kept"
+    },
+    "cancel": "Cancel",
+    "install": "Set up squad",
+    "installing": "Setting up...",
+    "open_squad": "Open squad",
+    "toast_installed": "Squad set up",
+    "toast_failed": "Could not set up the squad",
+    "uninstall": {
+      "open": "Uninstall...",
+      "title": "Uninstall {{name}}",
+      "description": "Archives this template's squad and agents and deletes its skills. Archived agents can be restored on the Agents page; deleted skills cannot.",
+      "plan_failed": "Could not work out what uninstalling would remove.",
+      "nothing": "Nothing of this template can be removed.",
+      "remove_modified_label": "Also remove what was changed after it was set up",
+      "kept_because": "Kept: {{reason}}",
+      "action": {
+        "archive": "Archive",
+        "delete": "Delete",
+        "absent": "Not here",
+        "keep": "Kept"
+      },
+      "reason": {
+        "modified": "changed here",
+        "in_squad": "still in a squad",
+        "open_issues": "has unfinished issues",
+        "in_use": "an agent still uses it",
+        "not_installed": "not set up by a template"
+      },
+      "back": "Back",
+      "confirm": "Uninstall",
+      "confirming": "Uninstalling...",
+      "toast_done": "Template uninstalled",
+      "toast_failed": "Could not uninstall the template"
+    }
+  },
   "common": {
     "back": "Retour",
     "close": "Fermer",
@@ -88,7 +147,19 @@
     "toast_failed": "Échec de l'action",
     "create_will_start": "{{name}} commencera à travailler juste après la création.",
     "create_will_start_squad": "Le chef de {{name}} l'examinera et commencera à répartir le travail juste après la création.",
-    "create_parked": "Assigné — ne démarrera pas tant que la tâche est dans À planifier."
+    "create_parked": "Assigné — ne démarrera pas tant que la tâche est dans À planifier.",
+    "title_assign_parked": "La tâche est dans {{status}}",
+    "assign_parked_single": "Assigner cette tâche à {{name}}. Les agents restent en pause tant qu’elle est dans {{status}}.",
+    "keep_parked": "Assigner dans {{status}}",
+    "move_todo_and_start": "Passer à Faire et démarrer",
+    "title_assign_batch_parked": "Les tâches sont dans un statut en attente",
+    "assign_batch_all_parked": "Les {{count}} tâches sélectionnées sont en attente. Assigner {{name}} ne les démarrera pas automatiquement.",
+    "keep_batch_parked": "Assigner sans démarrer",
+    "assign_batch_mixed": "Assigner {{count}} tâches à {{name}}. {{parkedCount}} sont en attente et ne démarreront pas automatiquement.",
+    "promote_batch_parked_checkbox": "Déplacer aussi ces {{parkedCount}} tâches vers À faire et démarrer",
+    "confirm_assign_and_move": "Assigner et passer à Faire",
+    "create_parked_status": "Assigné à {{name}}, mais {{status}} est en attente et ne démarrera pas automatiquement.",
+    "switch_to_todo": "Passer à Faire"
   },
   "create_squad": {
     "title": "Créer un squad",
@@ -197,17 +268,21 @@
       "addon_description": "Achetez des exécutions pour reprendre les exécutions d'autopilot ce mois-ci, ou attendez la réinitialisation de l'allocation.",
       "contact_addon_description": "Demandez à un propriétaire ou administrateur de l'espace de travail d'acheter des exécutions, ou attendez la réinitialisation de l'allocation.",
       "contact_addon_or_upgrade_description": "Demandez à un propriétaire ou administrateur de l'espace de travail d'acheter des exécutions ou de changer de forfait, ou attendez la réinitialisation de l'allocation.",
+      "trial_description": "S'abonner remet à zéro l'allocation de ce mois, et les exécutions d'autopilot reprennent aussitôt. Vous pouvez aussi attendre la réinitialisation de l'allocation.",
+      "contact_trial_description": "Demandez à un propriétaire ou administrateur de l'espace de travail de s'abonner : l'allocation de ce mois repartira de zéro. Vous pouvez aussi attendre sa réinitialisation.",
       "addon_action": "Acheter des exécutions",
       "upgrade_business_action": "Passer à Business"
     },
     "toast_link_subissues_all_failed": "Échec de la liaison des sous-tâches",
     "toast_link_subissues_partial": "Échec de la liaison de {{failed}} sous-tâches sur {{total}}",
     "toast_link_labels_failed": "Échec du rattachement des étiquettes",
+    "unavailable_labels_removed": "Les étiquettes indisponibles ont été retirées du brouillon. Vérifiez les étiquettes et renvoyez le formulaire.",
+    "labels_refresh_failed": "Impossible de vérifier les étiquettes sélectionnées. Vérifiez-les et réessayez.",
     "unavailable_property_removed": "Une propriété personnalisée qui n’est plus disponible a été retirée du brouillon. Vérifiez-le avant de le soumettre à nouveau.",
     "switch_to_agent": "Passer en mode agent",
     "switch_to_agent_tooltip": "Passer à la création avec un agent — décrivez en une ligne et laissez l'agent rédiger la tâche",
-    "switch_to_manual": "Passer en mode manuel",
-    "switch_to_manual_tooltip": "Passer à la création manuelle — remplissez les champs vous-même",
+    "switch_to_manual": "Créer manuellement",
+    "switch_to_manual_tooltip": "Vérifiez le titre et le responsable, puis créez la tâche sans rédaction par IA.",
     "create_another": "En créer un autre",
     "remove_parent_aria": "Retirer le parent",
     "remove_subissue_aria": "Retirer la sous-tâche {{identifier}}",
@@ -264,7 +339,11 @@
       "error_daemon_version": "Le CLI du daemon de cet agent ({{current}}) est inférieur au minimum requis {{min}}. Mettez le daemon à jour pour utiliser la création avec un agent.",
       "error_unknown": "Échec de l'envoi. Réessayez.",
       "sub_issue_of": "Sous-tâche de {{identifier}}"
-    }
+    },
+    "submit_parked": "Créer en attente",
+    "toast_created_parked": "Tâche créée (en pause dans {{status}})",
+    "toast_move_todo_and_start": "Passer à Faire et démarrer",
+    "toast_created_suppressed": "Tâche créée (non démarrée)"
   },
   "mark_duplicate": {
     "title": "Marquer comme doublon",

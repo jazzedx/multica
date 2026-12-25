@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS uq_build_deployments_workspace_version;

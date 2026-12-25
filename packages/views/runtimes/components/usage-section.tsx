@@ -5,6 +5,11 @@ import { BarChart3, ChevronRight, AlertCircle } from "@multica/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { Button } from "@multica/ui/components/ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@multica/ui/components/ui/collapsible";
 import { cn } from "@multica/ui/lib/utils";
 import {
   CompactNumberFlow,
@@ -291,7 +296,7 @@ function WhenChart({
     <div className="rounded-lg border bg-card p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <h4 className="text-body font-semibold">{t(($) => $.usage.when_title)}</h4>
+          <h4 className="text-body font-medium">{t(($) => $.usage.when_title)}</h4>
           {/* Metric and grain toggles — the heatmap has neither, so both
               hide while it is on. */}
           {metricToggleVisible && (
@@ -340,7 +345,7 @@ function WhenChart({
         </p>
       )}
 
-      <div className="min-h-[260px]">
+      <div className="min-h-65">
         {showHeatmap ? (
           <ActivityHeatmap usage={usage} tz={tz} />
         ) : effectiveDim === "daily" ? (
@@ -607,7 +612,7 @@ function CostByBlock({
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
         <div className="flex items-center gap-3">
-          <h4 className="text-body font-semibold">
+          <h4 className="text-body font-medium">
             {tab === "agent"
               ? t(($) => $.usage.cost_by_title_agent)
               : t(($) => $.usage.cost_by_title_model)}
@@ -691,7 +696,7 @@ function CostByList({
             <div className="min-w-0">{renderKey(row.key)}</div>
             <div className="relative h-2 overflow-hidden rounded-full bg-muted">
               <div
-                className="h-full rounded-full bg-chart-1"
+                className="h-full rounded-full bg-chart-1 transition-[width] duration-200 ease-ui-out motion-reduce:transition-none"
                 style={{ width: `${pct}%` }}
               />
             </div>
@@ -716,23 +721,23 @@ function FoldedRow({ usage }: { usage: RuntimeUsage[] }) {
   const { t } = useT("runtimes");
   const [open, setOpen] = useState(false);
   return (
-    <div className="border-t pt-3">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="inline-flex items-center gap-1 text-caption text-muted-foreground transition-colors hover:text-foreground"
-      >
+    <Collapsible open={open} onOpenChange={setOpen} className="border-t pt-3">
+      <CollapsibleTrigger className="inline-flex cursor-pointer items-center gap-1 rounded-xs text-caption text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <ChevronRight
-          className={`h-3 w-3 transition-transform ${open ? "rotate-90" : ""}`}
+          className={cn(
+            "h-3 w-3 transition-transform duration-150 ease-ui-out motion-reduce:transition-none",
+            open && "rotate-90",
+          )}
+          aria-hidden="true"
         />
         {t(($) => $.usage.daily_breakdown_toggle)}
-      </button>
-      {open && (
+      </CollapsibleTrigger>
+      <CollapsibleContent>
         <div className="mt-3 rounded-md border p-4">
           <DailyBreakdownTable usage={usage} />
         </div>
-      )}
-    </div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 

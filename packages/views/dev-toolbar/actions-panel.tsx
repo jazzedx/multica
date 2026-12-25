@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { useAuthStore } from "@multica/core/auth";
 import { useDevActionsStore } from "@multica/core/dev-actions";
 import { createShortcutChord, shortcutMatchesEvent } from "@multica/core/shortcuts";
+import { isImeComposing } from "@multica/core/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@multica/ui/components/ui/popover";
 import { History, Pin, Play, Search, Zap } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
@@ -276,6 +277,7 @@ export function ActionsPanel({ wsId, onClose }: { wsId: string | null; onClose: 
     onClose();
   };
   const onSearchKey = (e: ReactKeyboardEvent) => {
+    if (isImeComposing(e)) return;
     if (results.length === 0) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
@@ -419,7 +421,7 @@ export function DevActions({ wsId }: { wsId: string | null }) {
           <span>Actions</span>
           <span className="tabular-nums text-foreground">{ACTION_COUNT}</span>
         </PopoverTrigger>
-        <PopoverContent side="top" align="end" sideOffset={6} className="h-[520px] w-[720px] gap-0 overflow-hidden p-0 text-caption">
+        <PopoverContent side="top" align="end" sideOffset={6} className="h-130 w-180 gap-0 overflow-hidden p-0 text-caption">
           <ActionsPanel wsId={wsId} onClose={() => setOpen(false)} />
         </PopoverContent>
       </Popover>

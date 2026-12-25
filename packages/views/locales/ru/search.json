@@ -5,6 +5,7 @@
   "page_placeholder": "Фильтр...",
   "breadcrumb_aria": "Текущее меню",
   "groups": {
+    "goto": "Go to",
     "pages": "Страницы",
     "views": "Представления",
     "commands": "Команды",
@@ -37,6 +38,8 @@
     "selected_issues_many": "{{count}} выбранных задач"
   },
   "commands": {
+    "feature_map": "Feature map",
+    "send_hub_feedback": "Send to Feedback hub",
     "current_theme_aria": "Текущая тема",
     "current_mode_aria": "Текущий режим",
     "new_issue": "Новая задача",
@@ -44,6 +47,7 @@
     "new_autopilot": "Новый автопилот",
     "chat_with_agent": "Чат с агентом",
     "change_theme": "Сменить тему...",
+    "cycle_page_width": "Переключить ширину страницы",
     "send_feedback": "Отправить отзыв",
     "copy_issue_link": "Скопировать ссылку на задачу",
     "copy_identifier": "Скопировать идентификатор ({{identifier}})",
@@ -98,7 +102,8 @@
     "archive": "В архив",
     "mark_unread": "Отметить как непрочитанное",
     "mark_all_read": "Отметить все входящие как прочитанные",
-    "archive_all_read": "Переместить все прочитанные входящие в архив"
+    "archive_all_read": "Переместить все прочитанные входящие в архив",
+    "mark_done_archive": "Отметить выполненной и архивировать"
   },
   "chat": {
     "link_project": "Связать с проектом...",
@@ -157,7 +162,10 @@
     "agent": "Агент",
     "autopilot": "Автопилот",
     "squad": "Отряд",
-    "member": "Участник"
+    "member": "Участник",
+    "doc": "Документ",
+    "chat": "Чат",
+    "view": "Представление"
   },
   "footer": {
     "navigate": "Навигация",

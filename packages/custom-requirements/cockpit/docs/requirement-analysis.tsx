@@ -6,11 +6,10 @@ import { api } from "@multica/core/api";
 import { docDetailOptions, docVersionOptions, useCreateDoc, useUpdateDoc } from "@multica/core/docs";
 import { issueDetailOptions, issueTimelineOptions, useCreateComment, useUpdateIssue } from "@multica/core/issues";
 import type { IssueStatus, Project } from "@multica/core/types";
-import { AlertCircle, Check, FileText, LoaderCircle } from "@multica/ui/icons";
+import { AlertCircle, FileText, LoaderCircle } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { Textarea } from "@multica/ui/components/ui/textarea";
-import { cn } from "@multica/ui/lib/utils";
 import { isWorkbenchTransportError } from "../../workbench-async";
 import { parseSpecItems } from "../../collab/analysis-brief";
 import { readRootMarkers } from "../../dispatch/markers";
@@ -37,6 +36,7 @@ import {
 import { describeDocsActionError } from "./actionable-error";
 import type { DocumentCitation, MaterialUsage } from "./material-model";
 import { AnalysisSessionPanel, G2ConfirmationCard } from "./analysis-session";
+import { EpicGateStrip, EpicNextStrip } from "./epic-workspace";
 import { useAssistantAgent } from "../assistant-picker";
 import {
   askAnalysisAssistant,
@@ -107,7 +107,6 @@ import {
 import { StageDocEditor, inputClass } from "./stage-doc-editor";
 import {
   buildStudioContextCapsules,
-  buildStudioSteps,
   formatG3RiskNote,
   readG3RiskRecord,
 } from "./spec-workspace-model";
@@ -2764,20 +2763,6 @@ export function RequirementAnalysis({
     }
   };
   const g3RiskRecord = useMemo(() => readG3RiskRecord(comments), [comments]);
-  const studioSteps = useMemo(
-    () =>
-      buildStudioSteps({
-        approvedGates,
-        nextGate,
-        artifactReady: {
-          gate_2: true,
-          gate_3: Boolean(prdDocId),
-          gate_4: Boolean(uedDocId),
-          gate_5: Boolean(contractDocId) && Boolean(archDocId),
-        },
-      }),
-    [approvedGates, archDocId, contractDocId, nextGate, prdDocId, uedDocId],
-  );
   const studioCapsules = useMemo(
     () => buildStudioContextCapsules(analysisPackage),
     [analysisPackage],
@@ -2828,38 +2813,8 @@ export function RequirementAnalysis({
           {DOCS_COPY.studioTimelineLoading}
         </div>
       ) : null}
-      <section aria-label={DOCS_COPY.studioStepsLabel} data-studio-steps className="grid gap-2">
-        <ol className="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-4">
-          {studioSteps.map((step) => (
-            <li
-              key={step.gateId}
-              data-studio-step={step.gateId}
-              data-step-state={step.state}
-              aria-current={step.state === "now" ? "step" : undefined}
-              className={cn(
-                "flex min-w-0 flex-col gap-0.5 rounded-lg border px-3 py-2",
-                step.state === "done" && "border-primary/30 bg-primary/5",
-                step.state === "now" && "border-primary bg-background",
-                step.state === "pending" && "border-dashed bg-background",
-              )}
-            >
-              <span className="flex min-w-0 items-center gap-1.5 text-label font-medium">
-                {step.state === "done" ? (
-                  <Check className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-                ) : null}
-                <span className="min-w-0 break-words">{DOCS_COPY.studioStepLabels[step.gateId]}</span>
-              </span>
-              <span className="text-caption text-muted-foreground">
-                {step.state === "done"
-                  ? DOCS_COPY.studioStepStates.done
-                  : step.state === "now" && step.hint
-                    ? DOCS_COPY.studioStepHints[step.hint]
-                    : DOCS_COPY.studioStepStates.pending}
-              </span>
-            </li>
-          ))}
-        </ol>
-      </section>
+      <EpicGateStrip nextGate={nextGate} />
+      <EpicNextStrip nextGate={nextGate} />
 
       <div
         role="group"
@@ -2972,10 +2927,7 @@ export function RequirementAnalysis({
         className="grid gap-2 rounded-xl border bg-card p-3"
       >
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <h4 className="text-label font-semibold">{DOCS_COPY.gateProgressTitle}</h4>
-            <p className="mt-0.5 text-caption text-muted-foreground">{DOCS_COPY.gateNextHint}</p>
-          </div>
+          <h4 className="text-label font-semibold">{DOCS_COPY.gateProgressTitle}</h4>
         </div>
         {g3RiskRecord ? (
           <section

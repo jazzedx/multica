@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -662,6 +663,84 @@ func TestSetWorkflowHandoffValidatesAndClears(t *testing.T) {
 	}
 }
 
+// A client that predates route_by_instructions resends whole steps without
+// it; the step keeps routing by its instructions until a write turns it off
+// or names a next or send-back status (MUL-11131).
+func TestWorkflowWritesKeepRoutingAnOlderClientOmits(t *testing.T) {
+	seedTestCatalog(t)
+	agentID := seededReadyAgentID(t)
+	wf := createTestWorkflow(t, "Routing compat "+workflowTestSuffix(), "in_progress", "in_review")
+	routed := func(resp IssueWorkflowResponse) bool {
+		for _, s := range resp.Steps {
+			if s.StatusKey == "in_review" {
+				return s.RouteByInstructions != nil && *s.RouteByInstructions
+			}
+		}
+		t.Fatalf("in_review missing from %+v", resp.Steps)
+		return false
+	}
+	var saved IssueWorkflowResponse
+	// Decoding into the last response would keep a field the next one omits.
+	fresh := func(v *IssueWorkflowResponse) *IssueWorkflowResponse {
+		*v = IssueWorkflowResponse{}
+		return v
+	}
+	setWorkflowHandoff(t, wf.ID, "in_review", map[string]any{
+		"handler": map[string]any{"type": "agent", "id": agentID}, "instructions": "Back to {{status:in_progress}}.",
+		"route_by_instructions": true,
+	}).Want(http.StatusOK).JSON(fresh(&saved))
+	if !routed(saved) {
+		t.Fatalf("route_by_instructions not saved: %+v", saved.Steps)
+	}
+
+	// An older editor renames the workflow and resends every step as it read them.
+	steps := make([]map[string]any, 0, len(saved.Steps))
+	for _, s := range saved.Steps {
+		steps = append(steps, map[string]any{"status_key": s.StatusKey, "handler": s.Handler, "instructions": s.Instructions})
+	}
+	update := func(body map[string]any) *testutil.Response {
+		return testutil.Call(t, testHandler.UpdateIssueWorkflow, withURLParam(workflowRequest("PUT", "/api/issue-workflows/"+wf.ID, body), "id", wf.ID))
+	}
+	update(map[string]any{"name": "Routing compat renamed " + workflowTestSuffix(), "steps": steps}).Want(http.StatusOK).JSON(fresh(&saved))
+	if !routed(saved) {
+		t.Fatalf("an omitted route_by_instructions turned routing off: %+v", saved.Steps)
+	}
+	// The older handoff form resends the step without the field too.
+	setWorkflowHandoff(t, wf.ID, "in_review", map[string]any{
+		"handler": map[string]any{"type": "agent", "id": agentID}, "instructions": "Back to {{status:in_progress}}.",
+	}).Want(http.StatusOK).JSON(fresh(&saved))
+	if !routed(saved) {
+		t.Fatalf("an omitted route_by_instructions turned routing off: %+v", saved.Steps)
+	}
+	// Naming a next status asks for set routes.
+	setWorkflowHandoff(t, wf.ID, "in_review", map[string]any{
+		"handler": map[string]any{"type": "agent", "id": agentID}, "next_status_key": "done",
+	}).Want(http.StatusOK).JSON(fresh(&saved))
+	if routed(saved) {
+		t.Fatalf("a set next status kept routing by instructions: %+v", saved.Steps)
+	}
+	// So does an explicit false.
+	setWorkflowHandoff(t, wf.ID, "in_review", map[string]any{
+		"handler": map[string]any{"type": "agent", "id": agentID}, "route_by_instructions": true,
+	}).Want(http.StatusOK)
+	setWorkflowHandoff(t, wf.ID, "in_review", map[string]any{
+		"handler": map[string]any{"type": "agent", "id": agentID}, "route_by_instructions": false,
+	}).Want(http.StatusOK).JSON(fresh(&saved))
+	if routed(saved) {
+		t.Fatalf("an explicit false kept routing by instructions: %+v", saved.Steps)
+	}
+
+	// Removing a step other instructions still reference is refused.
+	setWorkflowHandoff(t, wf.ID, "in_review", map[string]any{
+		"handler": map[string]any{"type": "agent", "id": agentID}, "instructions": "Back to {{status:in_progress}}.",
+	}).Want(http.StatusOK)
+	update(map[string]any{"steps": []map[string]any{
+		{"status_key": "todo"},
+		{"status_key": "in_review", "handler": map[string]any{"type": "agent", "id": agentID}, "instructions": "Back to {{status:in_progress}}."},
+		{"status_key": "done"}, {"status_key": "cancelled"},
+	}}).Want(http.StatusBadRequest)
+}
+
 // addWorkflowTestMember adds a plain member to the test workspace and returns
 // its user id with a request decorator acting as that member.
 func addWorkflowTestMember(t *testing.T, label string) (string, func(*http.Request) *http.Request) {
@@ -1092,7 +1171,30 @@ func TestWorkflowBriefOmitsMovesAtCustomTerminalStatuses(t *testing.T) {
 			draft := map[string]any{}
 			if tc.instructions != "" {
 				draft = handToAgent(agentID, tc.instructions)
-				setWorkflowHandoff(t, workflow.ID, status.Key, draft).Want(http.StatusOK)
+				// New handoffs on custom terminal statuses are rejected by PUT;
+				// seed the legacy step directly to verify claim/preview briefs
+				// for pre-existing workflows still omit move commands.
+				var rawSteps []byte
+				if err := testPool.QueryRow(context.Background(), `SELECT steps FROM issue_workflow WHERE id = $1`, parseUUID(workflow.ID)).Scan(&rawSteps); err != nil {
+					t.Fatalf("load workflow steps: %v", err)
+				}
+				var steps []map[string]any
+				if err := json.Unmarshal(rawSteps, &steps); err != nil {
+					t.Fatalf("decode workflow steps: %v", err)
+				}
+				for i, st := range steps {
+					if st["status_key"] == status.Key {
+						steps[i]["handler"] = draft["handler"]
+						steps[i]["instructions"] = tc.instructions
+					}
+				}
+				updatedSteps, err := json.Marshal(steps)
+				if err != nil {
+					t.Fatalf("encode workflow steps: %v", err)
+				}
+				if _, err := testPool.Exec(context.Background(), `UPDATE issue_workflow SET steps = $2 WHERE id = $1`, parseUUID(workflow.ID), updatedSteps); err != nil {
+					t.Fatalf("seed legacy terminal handoff: %v", err)
+				}
 			}
 			draft["status_key"] = status.Key
 			projectID := createWorkflowTestProject(t, "Custom terminal status project")
@@ -1259,6 +1361,17 @@ func TestPreviewIssueWorkflowBriefUsesTheDraft(t *testing.T) {
 		}
 	}
 	preview(map[string]any{"status_key": "no_such_column"}).Want(http.StatusBadRequest)
+
+	// With the editor's draft steps, the map is the draft's: a column it
+	// removed is gone, and a reference to it is marked (MUL-11131).
+	preview(map[string]any{
+		"status_key": "in_progress", "handler": map[string]any{"type": "agent", "id": agentID},
+		"instructions": "Then {{status:in_review}}.", "route_by_instructions": true,
+		"steps": []map[string]any{{"status_key": "todo"}, {"status_key": "in_progress"}, {"status_key": "done"}, {"status_key": "cancelled"}},
+	}).Want(http.StatusOK).JSON(&got)
+	if strings.Contains(got.Brief, "- `in_review`") || !strings.Contains(got.Brief, "`in_review` (not in this workflow, unavailable)") {
+		t.Fatalf("draft brief still lists the removed column:\n%s", got.Brief)
+	}
 }
 
 func TestPreviewIssueWorkflowBriefRejectsMemberOutsideWorkspace(t *testing.T) {
@@ -1456,6 +1569,58 @@ func TestHandoffStopsPreviousSquadRuns(t *testing.T) {
 	}
 }
 
+// An agent moving the issue into the next workflow step stops the one-off
+// agent assigned to the issue alongside it: the handoff replaced the owner,
+// so that run's work is stale. The handoff agent's own run keeps going —
+// it is the run making the write.
+func TestAgentHandoffStopsPreviousAssigneeRuns(t *testing.T) {
+	seedTestCatalog(t)
+	agentID := seededReadyAgentID(t)
+	reviewerID := dbfx.Agent(t, "Workflow handoff reviewer "+workflowTestSuffix(), handlerTestRuntimeID(t), testutil.Cols{
+		"permission_mode": "public_to", "visibility": "workspace",
+	})
+	outsiderID := dbfx.Agent(t, "Workflow handoff side worker "+workflowTestSuffix(), handlerTestRuntimeID(t), testutil.Cols{
+		"permission_mode": "public_to", "visibility": "workspace",
+	})
+	dbfx.Insert(t, "agent_invocation_target", testutil.Cols{"agent_id": reviewerID, "target_type": "workspace", "target_id": testWorkspaceID})
+	dbfx.Insert(t, "agent_invocation_target", testutil.Cols{"agent_id": outsiderID, "target_type": "workspace", "target_id": testWorkspaceID})
+	projectID := createWorkflowTestProject(t, "Workflow agent handoff stop project")
+	setColumnHandoff(t, projectID, "in_progress", handToAgent(agentID, "Implement it.")).Want(http.StatusOK)
+	setColumnHandoff(t, projectID, "in_review", handToAgent(reviewerID, "Review it.")).Want(http.StatusOK)
+	issueID := dbfx.Issue(t, "agent handoff stops side worker", testutil.Cols{
+		"project_id": projectID, "status": "in_progress", "assignee_type": "agent", "assignee_id": agentID,
+	})
+	runtimeID := handlerTestRuntimeID(t)
+	worker := dbfx.Task(t, agentID, testutil.Cols{
+		"issue_id": issueID, "runtime_id": runtimeID, "status": "running",
+		"started_at": time.Now(), "workflow_step": "in_progress",
+	})
+	// A reassignment does not interrupt the step's run. The side worker
+	// assigned to the issue gets its own run while the step's agent works.
+	updateIssueForTest(t, issueID, map[string]any{"assignee_type": "agent", "assignee_id": outsiderID}).Want(http.StatusOK)
+	var sideTask string
+	dbfx.QueryRow(t, `SELECT id::text FROM agent_task_queue
+		WHERE issue_id = $1 AND agent_id = $2 AND status IN ('queued', 'dispatched', 'running')
+		ORDER BY created_at DESC LIMIT 1`, issueID, outsiderID).Scan(&sideTask)
+	dbfx.Exec(t, `UPDATE agent_task_queue SET status = 'running', started_at = now() WHERE id = $1`, sideTask)
+
+	agentUpdateIssue(t, issueID, agentID, worker, map[string]any{"status": "in_review"}).Want(http.StatusOK)
+
+	var sideStatus, workerStatus, assigneeType, assigneeID string
+	dbfx.QueryRow(t, `SELECT status FROM agent_task_queue WHERE id = $1`, sideTask).Scan(&sideStatus)
+	dbfx.QueryRow(t, `SELECT status FROM agent_task_queue WHERE id = $1`, worker).Scan(&workerStatus)
+	dbfx.QueryRow(t, `SELECT assignee_type, assignee_id::text FROM issue WHERE id = $1`, issueID).Scan(&assigneeType, &assigneeID)
+	if sideStatus != "cancelled" {
+		t.Errorf("stale assignee run = %q, want cancelled: the handoff took the issue from it", sideStatus)
+	}
+	if workerStatus != "running" {
+		t.Errorf("handoff agent's own run = %q, want running: it is the one making the write", workerStatus)
+	}
+	if assigneeType != "agent" || assigneeID != reviewerID {
+		t.Errorf("assignee = %s/%s, want the step's handler %s", assigneeType, assigneeID, reviewerID)
+	}
+}
+
 // Remapping an issue into a done status on a workflow switch ends its wakeups,
 // as any status write into done does.
 func TestWorkflowSwitchIntoDoneEndsWakeups(t *testing.T) {
@@ -1601,6 +1766,94 @@ func TestDescriptionUpdatePreservesWorkflowHandoff(t *testing.T) {
 	}
 }
 
+func TestWorkflowHandoffUsesPersonalCopyForSharedDefinition(t *testing.T) {
+	seedTestCatalog(t)
+	var sharedOwner string
+	dbfx.QueryRow(t, `
+		INSERT INTO "user" (name, email)
+		VALUES ('Workflow shared definition owner', 'workflow-shared-definition-owner@multica.test')
+		RETURNING id
+	`).Scan(&sharedOwner)
+	dbfx.Member(t, testWorkspaceID, sharedOwner, "member")
+	t.Cleanup(func() {
+		testPool.Exec(context.Background(), `DELETE FROM "user" WHERE id = $1`, sharedOwner)
+	})
+	ownerRuntime := dbfx.Runtime(t, "shared definition owner runtime", testutil.Cols{"owner_id": sharedOwner})
+	shared := dbfx.Agent(t, "shared workflow role", ownerRuntime, testutil.Cols{
+		"owner_id":         sharedOwner,
+		"visibility":       "workspace",
+		"permission_mode":  "public_to",
+		"share_definition": false,
+	})
+	dbfx.Insert(t, "agent_invocation_target", testutil.Cols{
+		"agent_id":    shared,
+		"target_type": "member",
+		"target_id":   testUserID,
+	})
+	statusName := "Shared handoff " + workflowTestSuffix()[10:]
+	wf := createTestWorkflowSteps(t, "Shared definition handoff "+workflowTestSuffix(), []map[string]any{
+		{"status_key": "backlog"},
+		{"new_status": map[string]any{"name": statusName, "category": "started"}},
+		{"status_key": "blocked"},
+	})
+	statusKey := ""
+	for _, step := range wf.Steps {
+		if lookupStatusName(t, step.StatusKey) == statusName {
+			statusKey = step.StatusKey
+			break
+		}
+	}
+	if statusKey == "" {
+		t.Fatalf("workflow steps %+v lack the new status %q", wf.Steps, statusName)
+	}
+	projectID := createWorkflowTestProject(t, "Shared definition handoff project")
+	setProjectWorkflow(t, projectID, map[string]any{"workflow_id": wf.ID}).Want(http.StatusOK)
+	setColumnHandoff(t, projectID, statusKey, handToAgent(shared, "Run the shared role.")).Want(http.StatusOK)
+
+	// This is the legacy state reported by VERT-BUG-91: the workflow was saved
+	// first and the agent was made a shared definition afterwards.
+	dbfx.Exec(t, `UPDATE agent SET share_definition = true WHERE id = $1`, shared)
+	personalRuntime := dbfx.Runtime(t, "requester's runtime")
+	personal := dbfx.Agent(t, "shared workflow role · requester", personalRuntime, testutil.Cols{
+		"owner_id":             testUserID,
+		"permission_mode":      "private",
+		"definition_source_id": shared,
+	})
+	issueID := dbfx.Issue(t, "shared definition workflow handoff", testutil.Cols{
+		"project_id": projectID,
+		"status":     "todo",
+		"creator_id": testUserID,
+	})
+
+	var preview WorkflowHandoffPreviewResponse
+	previewReq := withURLParam(newRequest("GET", "/api/issues/"+issueID+"/workflow-handoff?status="+statusKey, nil), "id", issueID)
+	testutil.Call(t, testHandler.PreviewWorkflowHandoff, previewReq).Want(http.StatusOK).JSON(&preview)
+	if !preview.Handoff || preview.HandlerType != "agent" || preview.HandlerID != personal {
+		t.Fatalf("workflow preview = %+v, want the requester's personal copy %s", preview, personal)
+	}
+
+	updateIssueForTest(t, issueID, map[string]any{"status": statusKey}).Want(http.StatusOK)
+	status, assigneeType, assigneeID := issueStatusAndAssignee(t, issueID)
+	if status != statusKey || assigneeType != "agent" || assigneeID != personal {
+		t.Fatalf("workflow handoff = %s %s/%s, want the requester's personal copy %s", status, assigneeType, assigneeID, personal)
+	}
+	if n := taskCountFor(t, issueID, personal); n != 1 {
+		t.Fatalf("personal copy tasks = %d, want one", n)
+	}
+	if n := taskCountFor(t, issueID, shared); n != 0 {
+		t.Fatalf("shared source tasks = %d, want none", n)
+	}
+
+	// A different requester cannot borrow this member's binding.
+	other := dbfx.User(t, "Workflow no-copy requester", "workflow-no-copy-"+workflowTestSuffix()+"@example.com")
+	dbfx.Member(t, testWorkspaceID, other, "member")
+	otherIssue := dbfx.Issue(t, "Someone else's issue", testutil.Cols{"project_id": projectID, "status": "todo", "creator_id": other})
+	updateIssueForTest(t, otherIssue, map[string]any{"status": statusKey}).Want(http.StatusForbidden)
+	if taskCountFor(t, otherIssue, personal) != 0 || taskCountFor(t, otherIssue, shared) != 0 {
+		t.Fatal("another requester borrowed an agent")
+	}
+}
+
 func TestBatchDescriptionUpdatePreservesWorkflowHandoff(t *testing.T) {
 	seedTestCatalog(t)
 	targetAgent := seededReadyAgentID(t)
@@ -1631,5 +1884,23 @@ func TestDescriptionHandoffExplicitMemberOverride(t *testing.T) {
 	_, kind, id := issueStatusAndAssignee(t, issueID)
 	if kind != "member" || id != testUserID || taskCountFor(t, issueID, targetAgent) != 0 {
 		t.Fatalf("explicit member overridden: assignee=%s/%s", kind, id)
+	}
+}
+
+func TestWorkflowBriefInputResolvesEachHandlerOnce(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	agent := dbfx.Agent(t, "brief handler", testRuntimeID)
+	issue := db.Issue{WorkspaceID: parseUUID(testWorkspaceID)}
+	input := testHandler.workflowBriefInput(t.Context(), issue, issueworkflow.Definition{}, db.Project{WorkspaceID: issue.WorkspaceID})
+	step := issueworkflow.Step{StatusKey: "todo", Handler: issueworkflow.Handler{Type: issueworkflow.HandlerAgent, ID: agent}}
+	if got := input.HandlerName(step); got != "brief handler" {
+		t.Fatalf("first name %q", got)
+	}
+	dbfx.Exec(t, "UPDATE agent SET name='renamed brief handler' WHERE id=$1", agent)
+	step.StatusKey = "in_progress"
+	if got := input.HandlerName(step); got != "brief handler" {
+		t.Fatalf("handler resolved again: %q", got)
 	}
 }

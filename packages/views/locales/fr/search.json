@@ -5,6 +5,7 @@
   "page_placeholder": "Filtrer...",
   "breadcrumb_aria": "Menu actuel",
   "groups": {
+    "goto": "Go to",
     "pages": "Pages",
     "views": "Vues",
     "commands": "Commandes",
@@ -35,6 +36,8 @@
     "current_chat": "Discussion actuelle"
   },
   "commands": {
+    "feature_map": "Feature map",
+    "send_hub_feedback": "Send to Feedback hub",
     "current_theme_aria": "Thème actuel",
     "current_mode_aria": "Mode actuel",
     "new_issue": "Nouvelle tâche",
@@ -42,6 +45,7 @@
     "new_autopilot": "Nouvelle automatisation",
     "chat_with_agent": "Discuter avec un agent",
     "change_theme": "Changer de thème...",
+    "cycle_page_width": "Changer la largeur de page",
     "send_feedback": "Envoyer un retour",
     "copy_issue_link": "Copier le lien de la tâche",
     "copy_identifier": "Copier l'identifiant ({{identifier}})",
@@ -92,7 +96,8 @@
     "archive": "Archiver",
     "mark_unread": "Marquer comme non lu",
     "mark_all_read": "Tout marquer comme lu dans la boîte de réception",
-    "archive_all_read": "Archiver tous les éléments lus"
+    "archive_all_read": "Archiver tous les éléments lus",
+    "mark_done_archive": "Marquer comme terminé et archiver"
   },
   "chat": {
     "link_project": "Associer à un projet...",
@@ -151,7 +156,10 @@
     "agent": "Agent",
     "autopilot": "Automatisation",
     "squad": "Squad",
-    "member": "Membre"
+    "member": "Membre",
+    "doc": "Document",
+    "chat": "Discussion",
+    "view": "Vue"
   },
   "footer": {
     "navigate": "Naviguer",

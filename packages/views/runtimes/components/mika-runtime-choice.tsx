@@ -65,7 +65,7 @@ export function MikaRuntimeChoice({
       {layout === "list" ? (
         // Capped at ~4 rows so the install commands above stay reachable when
         // a member has many machines registered.
-        <div className="flex max-h-[240px] flex-col gap-2 overflow-y-auto">
+        <div className="flex max-h-60 flex-col gap-2 overflow-y-auto">
           {runtimes.map((rt) => (
             <CompactRuntimeRow
               key={rt.id}

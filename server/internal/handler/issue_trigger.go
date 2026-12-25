@@ -18,6 +18,16 @@ import (
 // selection cannot fan out into thousands of readiness probes.
 const maxPreviewTriggerIssues = 500
 
+func (h *Handler) issueLeaderResolver(r *http.Request, issue db.Issue, kind, actor string) func(db.Agent) (db.Agent, DispatchReasonCode) {
+	return func(source db.Agent) (db.Agent, DispatchReasonCode) {
+		if source.ShareDefinition && kind == "agent" && !h.callingRunForPerson(r, issue.WorkspaceID, actor) {
+			return db.Agent{}, ReasonInvocationNotAllowed
+		}
+		leader, err := h.directSquadLeader(r, source)
+		return leader, sharedLeaderRefusal(err)
+	}
+}
+
 // issueTriggerWriteProbe builds the probe the write paths feed to
 // WillEnqueueRun. It enforces the same canInvokeAgent gate as preview and
 // validateAssigneePair so promoting an issue out of backlog cannot start a
@@ -26,6 +36,7 @@ const maxPreviewTriggerIssues = 500
 func (h *Handler) issueTriggerWriteProbe(r *http.Request, actorType, actorID, workspaceID string, issue db.Issue) service.IssueTriggerProbe {
 	originatorUserID := h.invokeOriginatorFromRequest(r, actorType, actorID)
 	return service.IssueTriggerProbe{
+		ResolveSharedLeader: h.issueLeaderResolver(r, issue, actorType, actorID),
 		CanAccessAgent: func(agent db.Agent) bool {
 			return h.canInvokeAgent(r.Context(), agent, actorType, actorID, originatorUserID, workspaceID)
 		},
@@ -52,6 +63,7 @@ func (h *Handler) issueTriggerWriteProbe(r *http.Request, actorType, actorID, wo
 func (h *Handler) issueTriggerPreviewProbe(r *http.Request, actorType, actorID, workspaceID string, issue db.Issue) service.IssueTriggerProbe {
 	originatorUserID := h.invokeOriginatorFromRequest(r, actorType, actorID)
 	return service.IssueTriggerProbe{
+		ResolveSharedLeader: h.issueLeaderResolver(r, issue, actorType, actorID),
 		CanAccessAgent: func(agent db.Agent) bool {
 			return h.canInvokeAgent(r.Context(), agent, actorType, actorID, originatorUserID, workspaceID)
 		},
@@ -127,6 +139,12 @@ func (h *Handler) resolveIssueRun(r *http.Request, issue db.Issue, trigger servi
 	if issue.AssigneeType.String != "agent" && issue.AssigneeType.String != "squad" {
 		return nil
 	}
+	if outcome := h.squadSetupLaterOutcome(r, issue, trigger, suppressRun); outcome != nil {
+		return outcome
+	}
+	if outcome := h.sharedLeaderRefusedOutcome(r, issue, trigger, suppressRun, actorType, actorID); outcome != nil {
+		return outcome
+	}
 	var status DispatchStatus
 	var reason DispatchReasonCode
 	switch {
@@ -157,7 +175,7 @@ func (h *Handler) resolveIssueRun(r *http.Request, issue db.Issue, trigger servi
 	if reason == ReasonInvocationNotAllowed && !suppressRun {
 		h.noteTriggerFailure(r.Context(), issue, issueRunInvocationDeniedNotice, pgtype.UUID{})
 	}
-	if !h.callerCanInvokeIssueAssignee(r, issue, actorType, actorID, workspaceID) {
+	if !h.callerCanInvokeIssueAssignee(r, issue, actorType, actorID, workspaceID, trigger) {
 		status, reason = DispatchBlocked, ReasonInvocationNotAllowed
 	}
 	return &IssueRunOutcome{
@@ -188,14 +206,20 @@ func declinedRunStatus(reason DispatchReasonCode) DispatchStatus {
 // callerCanInvokeIssueAssignee applies the preview probe's gate to the agent
 // that runs: the assignee, or a squad's leader. A target that no longer
 // resolves has no readiness to expose.
-func (h *Handler) callerCanInvokeIssueAssignee(r *http.Request, issue db.Issue, actorType, actorID, workspaceID string) bool {
+func (h *Handler) callerCanInvokeIssueAssignee(r *http.Request, issue db.Issue, actorType, actorID, workspaceID string, trigger service.IssueRunTrigger) bool {
 	agentID := issue.AssigneeID
-	if issue.AssigneeType.String == "squad" {
+	if trigger.AgentID.Valid && trigger.AssigneeType == "squad" {
+		agentID = trigger.AgentID
+	} else if issue.AssigneeType.String == "squad" {
 		squad, err := h.Queries.GetSquadInWorkspace(r.Context(), db.GetSquadInWorkspaceParams{ID: issue.AssigneeID, WorkspaceID: issue.WorkspaceID})
 		if err != nil {
 			return true
 		}
-		agentID = squad.LeaderID
+		executor, ok := h.squadExecutorID(r, squad)
+		if !ok {
+			return h.leaderSharingEnded(r, squad)
+		}
+		agentID = executor
 	}
 	agent, err := h.Queries.GetAgent(r.Context(), agentID)
 	if err != nil {
@@ -215,13 +239,18 @@ func (h *Handler) dispatchIssueRun(ctx context.Context, issue db.Issue, trigger 
 		// The member who performed this assign/promote is the accountable human
 		// for the run (MUL-4302 §4). An agent actor is not a human, so only a
 		// member actor is threaded; otherwise attribution falls back to the chain.
-		_, err := h.TaskService.EnqueueTaskForIssueWithHandoff(ctx, issue, handoffNote, memberActorUserID(actorType, actorID))
+		var err error
+		if trigger.WorkflowHandoff {
+			_, err = h.TaskService.EnqueueTaskForWorkflowHandoff(ctx, issue, handoffNote, memberActorUserID(actorType, actorID))
+		} else {
+			_, err = h.TaskService.EnqueueTaskForIssueWithHandoff(ctx, issue, handoffNote, memberActorUserID(actorType, actorID))
+		}
 		if err == nil {
 			return DispatchQueued, ReasonQueued
 		}
 		return issueEnqueueFailure(issue, issue.AssigneeID, err)
 	case "squad":
-		return h.enqueueSquadLeaderTask(ctx, issue, actorType, actorID, handoffNote, trigger.WorkflowHandoff)
+		return h.enqueueSquadLeaderTask(ctx, issue, actorType, actorID, handoffNote, trigger)
 	}
 	return DispatchBlocked, ReasonTargetUnavailable
 }
@@ -381,7 +410,15 @@ func (h *Handler) PreviewIssueTrigger(w http.ResponseWriter, r *http.Request) {
 			if projectUUID, err := util.ParseUUID(*req.ProjectID); err == nil && hidden.CanSeeProject(projectUUID) {
 				if def, project, err := issueworkflow.ForProject(r.Context(), h.Queries, wsUUID, projectUUID); err == nil && def != nil {
 					if step, ok := def.Step(candidate.Status); ok && step.HandsOff() && !hasNewAssignee {
-						if t, id, ok := issueworkflow.ResolveHandler(step, project, actorType, parseUUID(actorID)); ok {
+						candidate.CreatorType = actorType
+						candidate.CreatorID = parseUUID(actorID)
+						if actorType == "agent" {
+							if origin, err := util.ParseUUID(r.Header.Get("X-Task-ID")); err == nil {
+								candidate.OriginType = pgtype.Text{String: "agent_create", Valid: true}
+								candidate.OriginID = origin
+							}
+						}
+						if t, id, ok, err := h.resolveWorkflowExecution(r, step, project, candidate, nil); err == nil && ok && !h.handoffTargetRetired(r.Context(), wsUUID, t, id) {
 							candidate.AssigneeType = pgtype.Text{String: t, Valid: true}
 							candidate.AssigneeID = id
 						}
@@ -428,11 +465,16 @@ func (h *Handler) PreviewIssueTrigger(w http.ResponseWriter, r *http.Request) {
 					AssigneeType: loaded.AssigneeType,
 					AssigneeID:   loaded.AssigneeID,
 				}
-				if hand, err := h.applyIssueWorkflow(r.Context(), loaded, &params, true, false, false, nil); err == nil && hand != nil {
+				hand, err := h.applyIssueWorkflow(r, loaded, &params, true, false, false, h.agentRunOnIssue(r, actorType, loaded))
+				if err != nil {
+					continue
+				}
+				if hand != nil {
 					post.AssigneeType = params.AssigneeType
 					post.AssigneeID = params.AssigneeID
 					in.AssigneeChanged = true
 					in.EnteredHandoffStep = true
+					in.WorkflowSquadExecutor = hand.leaderCopy()
 				}
 			}
 		}

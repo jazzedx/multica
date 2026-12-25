@@ -12,8 +12,10 @@ type PreferenceValues = Record<PreferenceKey, string | undefined>;
 const PREFERENCE_DEFAULTS: { [K in PreferenceKey]-?: NonNullable<NotificationPreferences[K]> } = {
   assignments: "all",
   status_changes: "muted",
+  blocked_email: "muted",
+  blocked_lark: "muted",
   comments: "all",
-  squad_handoffs: "all",
+  squad_handoffs: "muted",
   chat_replies: "all",
   mentions: "all",
   reactions: "all",

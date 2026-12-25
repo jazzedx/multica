@@ -20,3 +20,4 @@ export {
   useRequestTeamApp,
   useDismissTeamAppRequests,
 } from "./mutations";
+export { siteAppInfoOptions } from "./site-apps";

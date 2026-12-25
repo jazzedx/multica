@@ -36,6 +36,7 @@ import {
 import { useT } from "../../i18n";
 import { AppLink, useIntentNavigate } from "../../navigation";
 import { CollectionRowMenu } from "../../layout/collection-list";
+import { SharedArchiveNote } from "../shared/shared-archive-note";
 
 interface AgentRowActionsProps {
   agent: Agent;
@@ -256,6 +257,7 @@ export function AgentRowActions({
                   <AlertDialogDescription>
                     {t(($) => $.row_actions.archive_dialog_description)}
                     {isMikaAgent(agent) && t(($) => $.row_actions.archive_dialog_mika_note)}
+                    <SharedArchiveNote agents={[agent]} />
                   </AlertDialogDescription>
                 </div>
               </div>

@@ -1397,9 +1397,7 @@ keeping a role a person already set. Existing workspaces get it through `go run 
 backfill upgrades a legacy-six-stage `线性研发流水线` workflow in place when it
 lacks current stage keys (same workflow id), or when its steps still carry the
 earlier short work summaries as handoff instructions instead of the dedicated
-stage briefs, moves seeded `Flow*` agents still carrying an earlier generated
-template prompt to the declared squad prompt while leaving a member-edited
-prompt alone, and — because `RestoreArchivedStatuses` is set — reactivates
+stage briefs, and — because `RestoreArchivedStatuses` is set — reactivates
 archived statuses that still own the pipeline's keys (`flow_design`,
 `flow_design_review`, `stage_4`, …) under the declared name, description,
 category and color. `RefreshStatusDescriptions` also refreshes the description
@@ -1410,7 +1408,7 @@ move when the issue's project is bound to a non-default workflow.
 
 | File | Change | Risk |
 | --- | --- | --- |
-| `server/internal/custom/linearflow/{seed,backfill,command}.go` | New custom package: declaration (`ReuseNamedStatuses`, `RestoreArchivedStatuses`, one `线性研发小队` squad of the five agents), `Ensure`, `Upgrade` (rewrite legacy stage set in place and refresh legacy generated squad agent prompts), per-workspace backfill with archived-status restore, `RunBackfillCommand` | Low. Own custom package; seeds only missing rows and validates before writing. |
+| `server/internal/custom/linearflow/{seed,backfill,command}.go` | New custom package: declaration (`ReuseNamedStatuses`, `RestoreArchivedStatuses`, one `线性研发小队` squad of the five agents), `Ensure`, `Upgrade` (rewrite legacy stage set in place), per-workspace backfill with archived-status restore, `RunBackfillCommand` | Low. Own custom package; seeds only missing rows and validates before writing. |
 | `server/cmd/backfill_linear_pipeline/main.go` | New command entry over `linearflow.RunBackfillCommand` | Low. Own command; nothing upstream imports it. |
 | `Dockerfile` | Add `./cmd/backfill_linear_pipeline` to the Go build list and copy the binary into the runtime image | Low. Build list/COPY lines only; re-apply on merges touching the Dockerfile binary list. |
 | `server/internal/custom/pipeline/declaration.go` | `ExecutorNone` constant; `Column.ConfirmBeforeAdvance` / `Skippable` fields; `Agent.Role` squad role label; `Declaration.ReuseNamedStatuses` / `RestoreArchivedStatuses` / `Squads`; project seeding fields removed | Low. Additive fields on the custom pipeline declaration. |
@@ -1575,3 +1573,62 @@ Seams in upstream files:
 | --- | --- | --- |
 | `server/internal/custom/pipelineconsole/snapshot.go`、`snapshot_test.go` | 识别阻塞状态（`blocked` / `flow_blocked` / 状态名含「阻塞」「需介入」），投影节点为 `blocked` 并生成 `kind: "blocked"` 的卡住项（不进入 escalation） | Low. Own custom package. |
 | `packages/custom-requirements/pipeline-console/{model.ts,normalize.ts,inbox-model.ts,copy.ts,inbox-view.tsx,inbox-model.test.ts,stage2-views.test.tsx}` | 解析 `blocked` 类型、按工位 `next_status_key` / `back_status_key` 生成路由目标、阻塞处理面板与确认/等待/冲突提示 | Low. Own custom package. |
+
+## WeLink 通知配置（VTX-329 A-1）
+
+实例级「全局管理员」与设置 › 集成 › WeLink 通知配置页：全局管理员（及管理租户工作区所有者）可为各工作区保存通知策略，工作区管理员只读本工作区，普通成员无入口；WeLink 应用尚未接入，页面如实显示「未接入」与空投递日志（发送、队列与事件钩子属于 A-2）。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/welink_notify_fork.go`、`welink_notify_fork_test.go` | 全局管理员任命/移除、WeLink 通知配置读写与访问判定 | Low. Fork-owned handler file; 路由只登记一次。 |
+| `server/cmd/server/router.go` | 注册 `/api/welink/notify/*` 与 `/api/global-admins/*`（`RequireHumanActor`） | Low. 仅路由登记。 |
+| `server/migrations/20261224014445_welink_notify{.up,.down}.sql` | `global_admin`、`welink_installation`、`welink_user_binding`、`welink_notify_policy` 表 | Low. 新表，无外键。 |
+| `packages/core/welink-notify/*`、`packages/core/package.json` | 配置与全局管理员接口的 Query/Zod schema | Low. Own module; 仅 export map 一行。 |
+| `packages/views/welink-notify/*` | 配置页四态（可写/只读/无入口/未接入横幅）、工作区选择器、事件行与接收人 chips、空投递日志、i18n（en + zh-Hans，其余语言回退英文） | Low. Own namespace `welink-notify`。 |
+| `packages/views/settings/components/settings-page.tsx`、`members-tab.tsx` | 设置页入口（有访问权才显示）与成员页全局管理员卡片/徽标 | Low. 入口与徽标为薄适配，逻辑在 `welink-notify` 与接口里。 |
+| `packages/views/locales/*/settings.json` | `page.tabs.welink_notify` 与 `members.global_admin_*` 文案（9 个 locale） | Low. Copy only. |
+| `server/internal/handler/workspace.go`、`workspace_delete_manifest_test.go` | 工作区删除图调用 `deleteWelinkNotifyWorkspaceData` 清掉 `welink_notify_policy`；删除清单登记 4 张 WeLink 表（策略随工作区删除，其余 3 张实例级/用户级保留） | Low. 删除图一行调用 + 清单登记；新工作区级表必须同时登记两处。 |
+| `packages/views/feature-map/registry.ts`、`registry.test.ts`、`packages/views/locales/*/feature-map.json` | 功能地图登记 `settings_welink_notify` 设置项与 9 个 locale 的用途/关键词文案 | Low. 仅新增一条注册项与文案。 |
+| `packages/views/settings/components/settings-page.test.tsx` | 集成区页签清单补上「WeLink notifications」一条 | Low. 既有用例的期望列表随新页签更新一行。 |
+
+## 工作区侧边栏选中任务名称加重与悬停轮播（VTX-344）
+
+整个工作区侧边栏里，当前打开的任务无论从哪个列表（收件箱、固定、视图列表、项目树、无项目）进入，其任务名称在所有出现的位置都用中等字重（500）加粗；项目行、视图行、项目文件夹与未打开的任务行保持原字重。加粗与「点亮」高亮分开：高亮仍只落在点击进入的那一个列表（`litSource`），加粗按 `openIssueId` 贯穿全部列表。共用的选中态样式 `panelRowStateClass` 不改。
+
+任务名称过长被省略时，鼠标悬停（或键盘聚焦）会弹出气泡展示全名；全名仍超出气泡宽度时横向来回轮播，两端停顿，完整展示任务名。`prefers-reduced-motion` 下停止轮播并改为在气泡内换行显示全名。视图名/项目名沿用原有的 `TruncatedTooltip`。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/views/layout/panels/sidebar-tree.tsx` | `SidebarIssueList` 把 `activeIssueId \|\| openIssueId` 作为 `emphasized` 传给行；`SidebarIssueRow` 按 `emphasized` 加 `font-medium`，标题加 `data-marquee-title` 并包 `TruncatedMarqueeTooltip` | Low. 仅标题文字条件类名与悬停气泡；行容器、图标、角标不变。 |
+| `packages/views/layout/panels/pinned-section.tsx` | `PinnedSection` 接收 `openIssueId`；固定任务行按 `active \|\| pin.item_id === openIssueId` 加粗，固定项目不加；任务标题包 `TruncatedMarqueeTooltip` | Low. 仅标题文字条件类名。 |
+| `packages/views/layout/panels/inbox-section.tsx` | `InboxSection` 接收 `openIssueId` 并传到收件箱、已延后、已归档列表；各行的 `emphasized` 覆盖「收件箱页打开」与「工作区打开的任务」两种情况，标题包 `TruncatedMarqueeTooltip` | Low. 仅标题文字条件类名与悬停气泡。 |
+| `packages/views/layout/panels/views-section.tsx`、`work-panel.tsx`、`guest-work-panel.tsx` | 把工作区当前打开任务 `openIssueId` 贯穿到视图列表、固定、收件箱与项目树 | Low. 仅新增一个 prop 透传，不改高亮判定。 |
+| `packages/ui/components/common/marquee-tooltip.tsx` | 新增 `MarqueeText` 与 `TruncatedMarqueeTooltip`：只对截断标题打开，测量标题文本宽度（忽略运行中 shimmer 装饰副本），超宽时按溢出距离轮播 | Low. Own new file，复用既有 `DeferredTooltip` 与 tooltip 样式。 |
+| `packages/ui/styles/base.css` | 新增 `marquee-reveal` 关键帧与 `.marquee-track`，并在 `prefers-reduced-motion: reduce` 中停止动画、允许换行 | Low. 新动画类已配 reduced-motion 规则，通过样式审计测试。 |
+
+## 平台管理员（VTX-345）
+
+实例级「平台管理员」与工作区解耦：根由部署配置 `MULTICA_PLATFORM_ROOT_EMAILS` 指定，根在 `/{slug}/platform/admins` 任命/移除任意实例用户；名单与任命权不再挂靠管理租户工作区的所有者。判定只有两个函数 `isPlatformAdmin`（env 根 ∨ `global_admin` 表）与 `canManagePlatformAdmins`（仅 env 根），表结构不变、无迁移。界面词汇统一为「平台管理员」，`/api/global-admins*` 的字段名保持不变。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/custom/platformadmin/{roots.go,service.go,roots_test.go}` | env 根解析（未注册邮箱 warn 并跳过）、名单合并、任命/移除、用户搜索转义与数量夹取 | Low. Own custom package；只读写既有 `global_admin` 表。 |
+| `server/internal/handler/platform_admin_fork.go`、`platform_admin_fork_test.go` | 薄适配：`ResolvePlatformAdmins`、`/api/platform/admins`、`/api/platform/users` 与既有 `/api/global-admins*` 委托 | Low. Fork-owned handler file；路由只登记一次。 |
+| `server/internal/handler/welink_notify_fork.go`、`welink_notify_fork_test.go` | 访问判定改走 `IsPlatformAdmin` / `CanManage`，删除对管理租户工作区所有者与 `global_admin` 表的直接依赖 | Low. Fork-owned handler file。 |
+| `server/cmd/server/router.go`、`handler.go` | 注册 `/api/platform/*`，`/api/global-admins*` 移出工作区成员组；读取 `MULTICA_PLATFORM_ROOT_EMAILS` 并启动时解析根 | Low. 仅路由与配置登记。 |
+| `packages/custom-overview/platform/*` | 平台管理员页面（名单、搜索任命、四态、移除二次确认）、零工作区提示条、namespace `platform` 的 i18n（en + zh-Hans，其余语言回退英文） | Low. Own custom package；`package.json` 仅 export map 一行。 |
+| `apps/web/app/[workspaceSlug]/(dashboard)/platform/admins/page.tsx` | 一行再导出 `PlatformAdminsPage` | Low. 仅路由登记。 |
+| `packages/core/welink-notify/queries.ts`、`packages/core/paths/paths.ts` | `GlobalAdminsSchema` 增 `is_platform_admin`，删任命/移除请求；新增 `platformAdmins()` 路径 | Low. 字段名不变，仅增一个可选字段。 |
+| `packages/views/layout/account-menu.tsx`、`packages/views/settings/components/{members-tab,settings-page}.tsx` | 账户菜单入口、成员页只读徽标；删除成员页任命卡片 | Low. 薄适配，逻辑在 `custom-overview/platform` 与接口里。 |
+| `packages/views/locales/*/{settings,layout}.json`、`packages/views/welink-notify/locales/*.json` | 9 个 locale 的「平台管理员」文案与账户菜单入口 | Low. Copy only. |
+| `server/internal/handler/reserved_slugs.json`、`packages/core/paths/reserved-slugs.ts` | 保留 `platform` 工作区 slug，防止与 `/{slug}/platform/admins` 视觉冲突 | Low. 生成文件由 `pnpm generate:reserved-slugs` 同步。 |
+| `packages/views/feature-map/registry-coverage.test.ts` | `platform` 路由列入「无注册项但已说明原因」的清单（实例级页面，不从工作区功能进入） | Low. 仅测试清单。 |
+
+## 零工作区平台管理员提示条（VTX-345）
+
+平台管理员若尚未加入任何工作区，没有 `/{slug}` 可以打开平台管理员页面（无 slug 的 `/platform` 壳属第二步）。已登录用户的落地页 `apps/web/app/(auth)/workspaces/new/page.tsx` 顶部按需显示一条 `role="status"` 提示条，指向完成工作区创建后从账户菜单进入；判断复用 `GET /api/global-admins` 的 `is_platform_admin`（30s 缓存），查询中或失败不显示，不阻塞创建流程。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/custom-overview/platform/zero-workspace-notice.tsx` | 提示条组件（`data-testid="platform-admin-zero-workspace"`），样式与文案自包含 | Low. Own custom package。 |
+| `apps/web/app/(auth)/workspaces/new/page.tsx` | 在 `<OnboardingFlow />` 前挂一行 `<ZeroWorkspaceNotice hasWorkspaces={wsList.length > 0} />` | Low. 一行 seam，不改引导流程。 |

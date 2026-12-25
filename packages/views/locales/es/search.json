@@ -3,6 +3,7 @@
   "description": "Busca, ejecuta comandos o encarga trabajo a un agente",
   "placeholder": "Busca o escribe lo que necesitas hacer...",
   "groups": {
+    "goto": "Go to",
     "pages": "Páginas",
     "views": "Vistas",
     "commands": "Comandos",
@@ -23,6 +24,8 @@
     "actions": "Acciones"
   },
   "commands": {
+    "feature_map": "Feature map",
+    "send_hub_feedback": "Send to Feedback hub",
     "current_theme_aria": "Tema actual",
     "current_mode_aria": "Modo actual",
     "new_issue": "Nueva tarea",
@@ -34,6 +37,7 @@
     "new_autopilot": "Nueva automatización",
     "chat_with_agent": "Conversar con un agente",
     "change_theme": "Cambiar tema...",
+    "cycle_page_width": "Cambiar ancho de página",
     "send_feedback": "Enviar comentarios"
   },
   "toast": {
@@ -113,7 +117,8 @@
     "archive": "Archivar",
     "mark_unread": "Marcar como no leído",
     "mark_all_read": "Marcar toda la bandeja de entrada como leída",
-    "archive_all_read": "Archivar todos los elementos leídos de la bandeja de entrada"
+    "archive_all_read": "Archivar todos los elementos leídos de la bandeja de entrada",
+    "mark_done_archive": "Marcar como completado y archivar"
   },
   "chat": {
     "link_project": "Vincular a proyecto...",
@@ -154,7 +159,10 @@
     "agent": "Agente",
     "autopilot": "Automatización",
     "squad": "Squad",
-    "member": "Miembro"
+    "member": "Miembro",
+    "doc": "Documento",
+    "chat": "Chat",
+    "view": "Vista"
   },
   "footer": {
     "navigate": "Navegar",

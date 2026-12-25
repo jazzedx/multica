@@ -1,4 +1,63 @@
 {
+  "squad_templates": {
+    "title": "從範本建立小隊",
+    "description": "一次建好小隊、智能體和它們用到的 skill。工作區裡已有的同名內容會直接沿用。",
+    "recommended": "推薦",
+    "counts": "{{agents}} 個智能體 · {{skills}} 個 skill",
+    "empty": "這台伺服器還沒有設定小隊範本，需要維運人員設定範本目錄。",
+    "list_failed": "Could not load the squad templates.",
+    "plan_failed": "無法確定這個範本會建立哪些內容。",
+    "retry": "重試",
+    "runtime_hint": "新建的智能體在這裡執行，已存在的智能體保持原有執行環境。",
+    "already_set_up": "這個範本已經在目前工作區建好了。",
+    "section_squad": "小隊",
+    "section_agents": "智能體",
+    "section_skills": "Skills",
+    "add_members": "待加入成員：{{n}}",
+    "add_skills": "待關聯 skill：{{n}}",
+    "overwrite_label": "同時取代在這個工作區裡改過的 skill",
+    "action": {
+      "create": "新建",
+      "update": "更新",
+      "restore": "還原",
+      "unchanged": "已是最新",
+      "exists": "已存在",
+      "keep": "本地改過，保留"
+    },
+    "cancel": "取消",
+    "install": "建立小隊",
+    "installing": "建立中...",
+    "open_squad": "開啟小隊",
+    "toast_installed": "小隊已建好",
+    "toast_failed": "建立小隊失敗",
+    "uninstall": {
+      "open": "解除安裝…",
+      "title": "解除安裝「{{name}}」",
+      "description": "封存這個範本的小隊和智能體，刪除它的 skill。封存的智能體可以在智能體頁還原，刪除的 skill 無法還原。",
+      "plan_failed": "無法確定解除安裝會移除哪些內容。",
+      "nothing": "這個範本沒有可以移除的內容。",
+      "remove_modified_label": "同時移除安裝後改過的內容",
+      "kept_because": "保留：{{reason}}",
+      "action": {
+        "archive": "封存",
+        "delete": "刪除",
+        "absent": "不存在",
+        "keep": "保留"
+      },
+      "reason": {
+        "modified": "安裝後改過",
+        "in_squad": "仍在小隊中",
+        "open_issues": "有未完成的任務",
+        "in_use": "仍有智能體在用",
+        "not_installed": "不是範本安裝的"
+      },
+      "back": "返回",
+      "confirm": "解除安裝",
+      "confirming": "解除安裝中...",
+      "toast_done": "範本已解除安裝",
+      "toast_failed": "解除安裝範本失敗"
+    }
+  },
   "common": {
     "back": "返回",
     "close": "關閉",
@@ -88,7 +147,19 @@
     "toast_failed": "操作失敗",
     "create_will_start": "建立後 {{name}} 會立即開始工作。",
     "create_will_start_squad": "建立後 {{name}} 的隊長會評估並開始安排任務。",
-    "create_parked": "已指派——在待規劃中不會開始工作。"
+    "create_parked": "已指派——在待規劃中不會開始工作。",
+    "title_assign_parked": "任務仍在「{{status}}」中",
+    "assign_parked_single": "將這個任務指派給 {{name}}。處於「{{status}}」時智能體不會自動開始。",
+    "keep_parked": "僅指派，留在{{status}}",
+    "move_todo_and_start": "移至待辦並開始",
+    "title_assign_batch_parked": "所選任務均在暫存狀態中",
+    "assign_batch_all_parked": "選中的 {{count}} 個任務均處於暫存狀態。指派給 {{name}} 後預設不會自動開始。",
+    "keep_batch_parked": "僅指派，保持暫存",
+    "assign_batch_mixed": "將 {{count}} 個任務指派給 {{name}}。其中 {{parkedCount}} 個處於暫存狀態，預設不會自動開始。",
+    "promote_batch_parked_checkbox": "同時將這 {{parkedCount}} 個暫存任務移至「待辦」並開始",
+    "confirm_assign_and_move": "指派並移至待辦",
+    "create_parked_status": "已指派給 {{name}}，但「{{status}}」為暫存狀態，不會自動開始。",
+    "switch_to_todo": "改為待辦"
   },
   "create_squad": {
     "title": "建立小隊",
@@ -196,17 +267,21 @@
       "addon_description": "加購執行次數可在本月恢復自動化執行，也可以等待額度重置。",
       "contact_addon_description": "請聯絡工作區所有者或管理員加購執行次數，或等待額度重置。",
       "contact_addon_or_upgrade_description": "請聯絡工作區所有者或管理員加購執行次數或升級方案，或等待額度重置。",
+      "trial_description": "訂閱後本月額度會重新計算，自動化執行立即恢復；也可以等待額度重置。",
+      "contact_trial_description": "請聯絡工作區所有者或管理員訂閱方案，訂閱後本月額度會重新計算；也可以等待額度重置。",
       "addon_action": "加購執行次數",
       "upgrade_business_action": "升級到 Business"
     },
     "toast_link_subissues_all_failed": "關聯子任務失敗",
     "toast_link_subissues_partial": "{{total}} 個子任務中有 {{failed}} 個關聯失敗",
     "toast_link_labels_failed": "關聯標籤失敗",
+    "unavailable_labels_removed": "已從草稿中移除失效標籤。請確認標籤後重新送出。",
+    "labels_refresh_failed": "無法確認所選標籤，請檢查後再試一次。",
     "unavailable_property_removed": "一個已不可用的自定義屬性已從草稿移除，請確認後重新提交。",
     "switch_to_agent": "切換到 AI 代理",
     "switch_to_agent_tooltip": "切換到透過 AI 代理建立——一句話描述，讓它替你建",
-    "switch_to_manual": "切換到手動",
-    "switch_to_manual_tooltip": "切換到手動建立——自己填欄位",
+    "switch_to_manual": "改用手動建立",
+    "switch_to_manual_tooltip": "確認標題和負責人後直接建立，無需 AI 代理整理。",
     "create_another": "繼續建立",
     "remove_parent_aria": "移除父級",
     "remove_subissue_aria": "移除子任務 {{identifier}}",
@@ -263,7 +338,11 @@
       "error_daemon_version": "該 AI 代理的守護程序 CLI（{{current}}）低於要求的 {{min}}。請升級守護程序後再使用透過 AI 代理建立。",
       "error_unknown": "提交失敗，請重試。",
       "sub_issue_of": "作為 {{identifier}} 的子任務"
-    }
+    },
+    "submit_parked": "建立並暫存",
+    "toast_created_parked": "已建立任務（暫存於{{status}}）",
+    "toast_move_todo_and_start": "移至待辦並開始",
+    "toast_created_suppressed": "已建立任務（未啟動執行）"
   },
   "mark_duplicate": {
     "title": "標記為重複",

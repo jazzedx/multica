@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  type ReactNode,
   useEffect,
   useId,
   useMemo,
@@ -215,7 +216,9 @@ export function McpServerDialog({
   hideNameWhenEditing = false,
   onOpenChange,
   onSave,
+  additionalFields,
 }: {
+  additionalFields?: (config: Record<string, unknown>, saving: boolean) => ReactNode;
   open: boolean;
   server: ManagedMcpServer | null;
   existingNames: Set<string>;
@@ -241,9 +244,11 @@ export function McpServerDialog({
 }) {
   const { t } = useT("agents");
   const [name, setName] = useState("");
+  const { t: ts } = useT("settings");
   const [mode, setMode] = useState<EditorMode>("form");
   const [form, setForm] = useState<McpFormState>(emptyForm);
   const [jsonText, setJsonText] = useState("{}");
+  const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveAttempted, setSaveAttempted] = useState(false);
   const fieldId = useId();
@@ -258,6 +263,7 @@ export function McpServerDialog({
     if (!open) return;
     const config = replacementMode ? {} : (server?.config ?? {});
     setName(server?.name ?? "");
+    setSaveError("");
     // A caller on an older backend may have only the safe transport summary.
     // Seeding from `formFromConfig({})` there would open an HTTP form for a
     // known stdio server, so take the transport from the summary.
@@ -298,7 +304,7 @@ export function McpServerDialog({
       ? form.command.trim() === ""
         ? "command"
         : null
-      : form.url.trim() === ""
+      : form.transport === "http" && form.url.trim() === ""
         ? "url"
         : null;
   const visibleNameError = saveAttempted ? nameError : null;
@@ -365,9 +371,12 @@ export function McpServerDialog({
     else if (jsonResult.ok) config = jsonResult.value;
     else return;
     setSaving(true);
+    setSaveError("");
     try {
       await onSave(submittedName, config);
       onOpenChange(false);
+    } catch (ex) {
+      setSaveError(ex instanceof Error ? ex.message : ts(($) => $.relays.save_error));
     } finally {
       setSaving(false);
     }
@@ -468,7 +477,7 @@ export function McpServerDialog({
                           {t(($) => $.tab_body.mcp_config.dialog_type_label)}
                         </legend>
                         <div className="grid gap-3 sm:grid-cols-2">
-                          {(["stdio", "http"] as const).map((transport) => {
+                          {(["stdio", "http"] as FormTransport[]).map((transport) => {
                             const selected = form.transport === transport;
                             const Icon = transport === "stdio" ? SquareTerminal : Globe2;
                             return (
@@ -652,7 +661,9 @@ export function McpServerDialog({
                     </TabsContent>
                   </Tabs>
                 </FieldGroup>
-            </form>
+              {saveError && <p role="alert" className="text-body text-destructive">{saveError}</p>}
+              {additionalFields?.(mode === "form" ? configFromForm(form) : jsonResult.ok ? jsonResult.value : {}, saving)}
+              </form>
 
               <div
                 data-slot="mcp-dialog-footer"

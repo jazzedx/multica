@@ -2,10 +2,10 @@ import type { AppAccountScope, AppsOverview } from "@multica/core/types";
 import { appAccountStatus, type AppAccountStatus } from "../../common/app-status";
 
 /**
- * The account a newly added app uses. Only an admin can give an agent the
- * team account, only one the workspace has connected, and only while the plan
- * includes team accounts (`canAddTeam`); it wins when the app is usually a
- * team app or the admin has no account of their own.
+ * The account a newly added app uses. The agent may use the team account when
+ * the workspace has connected one and the plan includes team accounts
+ * (`canAddTeam`); it wins when the app is usually a team app or the viewer has
+ * no account of their own.
  */
 export function scopeForNewApp(
   overview: AppsOverview | undefined,
@@ -13,7 +13,7 @@ export function scopeForNewApp(
   recommended: AppAccountScope | undefined,
   canAddTeam: boolean,
 ): AppAccountScope {
-  if (!overview?.can_manage || !canAddTeam) return "personal";
+  if (!canAddTeam) return "personal";
   if (appAccountStatus(overview, "team", slug) !== "connected") return "personal";
   if (recommended === "team") return "team";
   return appAccountStatus(overview, "personal", slug) === "connected" ? "personal" : "team";

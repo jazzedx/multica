@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider } from "@multica/core/i18n/react";
 import { useAppearanceStore } from "@multica/core/appearance";
 import { chatKeys } from "@multica/core/chat/queries";
-import type { TaskMessagePayload } from "@multica/core/types";
+import type { ChatMessage, ChatPendingTask, TaskMessagePayload } from "@multica/core/types";
 import type { ReactElement } from "react";
 import enChat from "../../locales/en/chat.json";
 import { ChatMessageList, type ChatMessageEnterTransition } from "./chat-message-list";
@@ -67,6 +67,12 @@ vi.mock("react-virtuoso", () => ({
       </div>
     );
   },
+}));
+
+// The footer formats reply times in the viewer's timezone; these tests do
+// not mount the auth store, so pin the zone (as chat-message-list.test.tsx does).
+vi.mock("../../common/use-viewing-timezone", () => ({
+  useViewingTimezone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
 }));
 
 const TEST_RESOURCES = { en: { chat: enChat } };
@@ -357,19 +363,47 @@ function taskMsg(seq: number, content: string): TaskMessagePayload {
   return { task_id: TASK_ID, seq, type: "text", content } as TaskMessagePayload;
 }
 
+function userMsg(id: string): ChatMessage {
+  return {
+    id,
+    chat_session_id: "s1",
+    role: "user",
+    content: "next",
+    task_id: null,
+    created_at: "2026-12-23T00:00:00Z",
+  };
+}
+
+function assistantMsg(id: string): ChatMessage {
+  return {
+    id,
+    chat_session_id: "s1",
+    role: "assistant",
+    content: "done",
+    task_id: TASK_ID,
+    created_at: "2026-12-23T00:00:00Z",
+  };
+}
+
 function renderStreamingChat({
   contentHeight = 2000,
   revealKey,
   enterTransition,
   onRevealed,
+  messages: initialMessages = [],
+  pendingTask: initialPendingTask = { task_id: TASK_ID, status: "running" },
 }: {
   contentHeight?: number;
   revealKey?: string;
   enterTransition?: ChatMessageEnterTransition | null;
   onRevealed?: () => void;
+  messages?: ChatMessage[];
+  pendingTask?: ChatPendingTask | null;
 } = {}) {
   const qc = new QueryClient();
   qc.setQueryData(chatKeys.taskMessages(TASK_ID), [taskMsg(0, "Looking into it. ")]);
+  let currentMessages = initialMessages;
+  let currentPendingTask = initialPendingTask;
 
   const content = (active: boolean) => (
     <I18nProvider locale="en" resources={TEST_RESOURCES}>
@@ -379,8 +413,8 @@ function renderStreamingChat({
           revealKey={revealKey}
           enterTransition={enterTransition}
           onRevealed={onRevealed}
-          messages={[]}
-          pendingTask={{ task_id: TASK_ID, status: "running" }}
+          messages={currentMessages}
+          pendingTask={currentPendingTask}
           availability={undefined}
         />
       </QueryClientProvider>
@@ -395,6 +429,14 @@ function renderStreamingChat({
     qc,
     view,
     setActive: (active: boolean) => view.rerender(content(active)),
+    setMessages: (next: ChatMessage[]) => {
+      currentMessages = next;
+      view.rerender(content(true));
+    },
+    setPendingTask: (task: ChatPendingTask | null) => {
+      currentPendingTask = task;
+      view.rerender(content(true));
+    },
     scroll: scroller(el, contentHeight),
     rowCount: () => view.container.querySelectorAll("[data-row-key]").length,
     followsAtBottom: () =>
@@ -881,6 +923,20 @@ describe("ChatMessageList auto-scroll", () => {
     expect(scroll.distanceFromBottom()).toBe(0);
   });
 
+  // #13195: a wheel step that crosses into the 120px follow zone is the
+  // reader's own movement; it must not be pinned to the bottom.
+  it("does not snap to the bottom when a wheel step enters the follow zone", () => {
+    const { scroll } = renderStreamingChat();
+
+    scroll.readerScrollsTo(240);
+    const pinsBefore = scroll.pinCalls().length;
+    scroll.readerScrollsTo(121);
+    scroll.readerScrollsTo(120);
+
+    expect(scroll.distanceFromBottom()).toBe(120);
+    expect(scroll.pinCalls().length).toBe(pinsBefore);
+  });
+
   // `followOutput` is `atBottom && isFollowing()`: a released follow must turn
   // it off even while Virtuoso still reports the reader at the bottom.
   it("turns followOutput off while released, even when Virtuoso reports atBottom", () => {
@@ -900,6 +956,84 @@ describe("ChatMessageList auto-scroll", () => {
     view.unmount();
 
     expect(observedTargets()).toHaveLength(0);
+  });
+
+  // A new reader message means a new turn: the list returns to the live end
+  // and re-engages the follow so the reply is not left off screen.
+  describe("resuming the follow for a new reader message", () => {
+    it("returns to the live end and re-engages follow when a new reader message appears", () => {
+      const { scroll, setMessages, followsAtBottom, streamChunk } = renderStreamingChat({
+        pendingTask: null,
+      });
+
+      scroll.readerScrollsUp(240);
+      expect(followsAtBottom()).toBe("false");
+      const pinsBefore = scroll.pinCalls().length;
+
+      setMessages([userMsg("m-user-1")]);
+
+      expect(scroll.pinCalls()).toHaveLength(pinsBefore + 1);
+      expect(scroll.distanceFromBottom()).toBe(0);
+      expect(followsAtBottom()).toBe("auto");
+
+      streamChunk(1);
+      scroll.grow(180);
+      expect(scroll.distanceFromBottom()).toBe(0);
+    });
+
+    it("keeps the follow paused when only an assistant message arrives", () => {
+      const { scroll, setMessages, followsAtBottom } = renderStreamingChat({ pendingTask: null });
+
+      scroll.readerScrollsUp(240);
+      const pinsBefore = scroll.pinCalls().length;
+
+      setMessages([assistantMsg("m-a-1")]);
+
+      expect(scroll.pinCalls()).toHaveLength(pinsBefore);
+      expect(followsAtBottom()).toBe("false");
+    });
+
+    it("does not re-trigger when the same reader tail renders again", () => {
+      const { scroll, setMessages } = renderStreamingChat({
+        pendingTask: null,
+        messages: [userMsg("m-user-1")],
+      });
+
+      scroll.readerScrollsUp(240);
+      const pinsBefore = scroll.pinCalls().length;
+
+      setMessages([userMsg("m-user-1")]);
+
+      expect(scroll.pinCalls()).toHaveLength(pinsBefore);
+    });
+
+    it("pauses again when the reader scrolls up after the follow resumed", () => {
+      const { scroll, setMessages, followsAtBottom } = renderStreamingChat({ pendingTask: null });
+
+      scroll.readerScrollsUp(240);
+      setMessages([userMsg("m-user-1")]);
+      expect(followsAtBottom()).toBe("auto");
+      const pinsAfterResume = scroll.pinCalls().length;
+
+      scroll.readerScrollsUp(240);
+
+      expect(followsAtBottom()).toBe("false");
+      scroll.grow(120);
+      expect(scroll.pinCalls()).toHaveLength(pinsAfterResume);
+    });
+
+    it("does not resume when the reply lands", () => {
+      const { scroll, setMessages, setPendingTask, followsAtBottom } = renderStreamingChat();
+
+      scroll.readerScrollsUp(240);
+      const pinsBefore = scroll.pinCalls().length;
+
+      setPendingTask(null);
+      setMessages([assistantMsg("m-a-1")]);
+
+      expect(scroll.pinCalls()).toHaveLength(pinsBefore);
+      expect(followsAtBottom()).toBe("false");
+    });
   });
 
   it("defers the directional enter transition until the list reaches its live end, and skips it under reduced motion", () => {

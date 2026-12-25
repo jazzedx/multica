@@ -10,9 +10,9 @@ The **Analytics** page in the sidebar rolls up agent usage across the whole work
 
 ## Page layout
 
-The page has two tabs, **Usage** and **Errors**, which share the filters at the top right:
+The page has two tabs, **Usage** and **Errors**, which share the filters at the top right. Workspace owners and admins also get a third tab, [**Member activity**](#member-activity-tab), which has its own period and ignores these filters.
 
-- **Time range**: `1d`, `7d`, `30d` (default), `90d`, `180d`, `365d`. `1d` means today, starting at midnight in your time zone, not the last 24 hours.
+- **Time range**: `1d`, `7d`, `30d` (default), `90d`, `180d`, `365d`. `1d` means today, starting at midnight in your time zone, not the last 24 hours. On Multica Cloud, the ranges offered depend on the plan; see [Plans and billing](/billing#analytics-history).
 - **Project**: **All projects** by default. With a project selected, only runs on that project's issues count; runs that belong to no issue, such as chat runs, drop out.
 - **Attribution** (shown once the workspace has squads): **All attribution** by default. Choose **Standalone agents only** to inspect runs not triggered through any squad, or pick a specific squad to scope every chart, KPI, and list on both tabs to that squad — including its leader's runs, delegated member runs, and runs on squad-created sub-issues.
 
@@ -49,6 +49,8 @@ In the clip below, a workspace with three agents (Engineer, Reviewer, and Docs) 
 
 <UsageDemo />
 
+**By source** splits the same usage by what started the run: **Chat**, **Issues**, **Autopilots** and **Other** (runs that belong to none of the three, such as creating an issue with an agent, or an agent's work on a doc comment). Each source expands into the agents that spent it, with their share of that source. It reads runs directly rather than the periodic rollup, so it can be a few minutes ahead of the figures above. The card has no squad breakdown and is hidden while a squad is selected.
+
 ## Errors tab
 
 At the top are **Failed runs**, **Failure rate**, and **Agents affected**. The rate is taken over every run that finished in the range, and the card spells out both numbers underneath.
@@ -73,6 +75,69 @@ Failure reason codes fall into seven classes:
 
 For what each code means and how to handle it, see [Runs · Failure reason reference](/tasks#failure-reason-reference).
 
+## Member activity tab
+
+This tab answers how many people use Multica and how much. Only workspace owners and admins get it; the direct link is `?tab=members`. Members and guests do not see the tab and the server refuses their requests, and an agent run cannot read it on an owner's behalf.
+
+**Page views are not recorded; these numbers count actions.** Someone who only opens pages is not counted as active.
+
+Choose a period of 7, 30 (default) or 90 days; 90 is the maximum. Days are cut in your time zone.
+
+| Figure | What it counts |
+| --- | --- |
+| **Active members** | People who did any of the four actions below at least once in the period (in the trend, on that day). Each person counts once |
+| **Chats started** | Chats a member created that hold at least one message written by a person |
+| **Messages sent** | Chat messages members wrote. Wakeups, the onboarding opener, channel commands, messages sent by agents and group channel messages do not count |
+| **Issues created** | Issues created by members, not by agents |
+| **Comments** | Issue comments by members, without deleted ones |
+| **Group channel messages** | Messages that came in from group channels, as one separate total. The sender is not recorded, so no member is credited with them |
+
+Below them are the daily trend of active members and a table with one row per member: name, last active day and the four counts. The table starts in name order; select a column header to sort by it.
+
+Keep in mind:
+
+- Only the current workspace is counted. For all workspaces of the company together, see [Overview](#overview).
+- Only current members are counted. People who have left and the workspace service account are not.
+- Issues, comments and chats in private projects you do not belong to are left out, so two admins can see different numbers.
+- Deleted chats and issues disappear from the figures.
+- After someone approves or rejects an app action in a chat, Multica posts a note there in their name; it counts as a message sent.
+- Agent runs and changes to issue fields are not counted here. The [project delivery board](/boards) shows how many runs each person drove.
+- A figure that could not be read shows **Unavailable**, never 0; active members cannot be worked out either in that case.
+
+## Overview
+
+The app rail has an **Overview** entry below the spaces (under Automation). It opens one page with the usage of every workspace in the instance. The entry shows only in the **admin workspace** — by default the workspace with slug `vertex-ai`, which a deployment can change with `COMPANY_ADMIN_WORKSPACE_SLUG` — and only its **owners and admins** see the entry and may call the API; other workspaces and members do not.
+
+Overview uses the same definitions as the [member activity tab](#member-activity-tab) (chats started, messages sent, issues created, comments and active members), but covers **every workspace and every project in the instance**. The top of the page holds only the period switch (7/30/90 days) and refresh. Where it differs from member activity:
+
+- **Active members** and **members** are distinct people across workspaces: someone active in two workspaces counts once in the total, and once in each workspace's own row.
+- Only counts are returned — no issue titles, projects or member names. Private projects are counted too.
+- In the detail table, workspaces you belong to open their own analytics page on click; the others show numbers only.
+- As in member activity, these are actions members took; page views are not recorded. A measure that could not be read shows **Unavailable**, never 0, and totals leave it out.
+
+Workspaces are grouped by the suffix of their owner's email: `@hustcad.com` is **Tianyu Software**, `@poissonsoft.com` is **Poisson Software**; any other suffix is its own group under the domain name, and workspaces with no owner email fall under **Other companies**.
+
+The **Dashboard** is the home page and shows the company-wide overview in three regions from top to bottom:
+
+1. **Summary cards**: card frames like the overview board, aligned in paired rows — member activity (total members, active members), model usage (tokens, estimated cost), agent usage (agents, runs, success rate), task usage (all tasks, completed, completion rate) and code activity (repositories, lines added, lines deleted, commits).
+2. **Visualizations**: daily trend, agents, task completion and model cost panels in a compact 2×2 grid.
+3. **Detail table**: one flat table with a single header row, grouped by company. Each company row shows that company's rollup of the columns (members, active members, agents, runs, success rate, tasks, completion rate, models, tokens, estimated cost, repositories, lines added and deleted) and can be collapsed or expanded to show or hide the workspaces under it. Workspaces start sorted by **member count, largest first**; every column header sorts on click (click again to reverse) and has a filter popover (the active filters show as chips above the table), and a company with no matching rows is hidden.
+
+Selecting a workspace in the detail table opens that workspace's detail in place on the overview — the page stays where it is — and the back button left of the workspace title returns to the Dashboard; the period switch sits beside the title. The detail page follows the delivery board and has five parts:
+
+- **Project overview**: projects, in progress, completed and task progress, then members, active members, agents, runs and success rate, then all tasks, completed tasks and completion rate, then repositories, commits, lines added and lines deleted.
+- **Project & task details**: each non-archived project's name, status, lead, due date and task progress (done ÷ total), plus blocked and overdue task counts.
+- **Task trend**: tasks created and completed each day in the selected period for this workspace.
+- **Usage & cost details**: token consumption and estimated cost in this workspace, the token composition (input, output, cache read, cache write), a daily usage trend, the model distribution, and consumption details by model, by agent and by project.
+- **Member details**: the delivery board's member detail columns by accountable member — new tasks, completed tasks, new-and-done, contribution score, completed contribution score, new-task completion rate, comments, agent runs with success rate, token usage, reference cost, commits, code lines added/deleted, repositories and models used. Usage with no accountable person shows as **Unattributed**.
+
+Definitions:
+
+- **Agents**: live custom agents, finished runs in the period, success rate (completed ÷ (completed + failed), cancelled excluded) and failed runs, with a daily run chart.
+- **Task completion**: tasks completed by completion time, all tasks created, cancelled/closed tasks and the completion rate (created in the period and done now ÷ created in the period), with a daily created/completed chart.
+- **Models and cost**: tokens (input, output, cache read, cache write) and estimated cost per provider and model, with a token share chart; the cost estimate follows [How cost is calculated](#how-cost-is-calculated) below.
+- **Code volume**: connected repositories, commits, lines added and lines deleted. Line counts come from cached repository commit history; repositories not committed to or not cached are not included.
+
 ## How cost is calculated
 
 Every cost in Analytics is an estimate in USD, not a bill from the AI coding tool or the model provider:
@@ -83,6 +148,8 @@ Every cost in Analytics is an estimate in USD, not a bill from the AI coding too
 - Some models charge a higher rate once a prompt passes a certain length. The rolled-up data cannot tell how long each request was, so everything is priced at the standard rate, and such runs may be underestimated.
 
 Tokens are reported by the AI coding tool. When a tool reports none, the run still counts toward run time and runs, but adds no tokens or cost. The current GitHub Copilot CLI, for example, does not include token counts in its output, so agents using it show `≥` and the unreported count on the leaderboard.
+
+When the daemon confirms that a provider rejected the first Codex or Antigravity request because of a quota limit before any model work began, it reports zero usage. Runs with uncertain usage stay unreported. This does not change past runs.
 
 ## Runtime usage
 

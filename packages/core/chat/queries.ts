@@ -1,15 +1,22 @@
 import {
   infiniteQueryOptions,
+  keepPreviousData,
   queryOptions,
   useQuery,
+  useQueryClient,
   type InfiniteData,
   type QueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { api } from "../api";
+import { useOptionalWS, type WSStatus } from "../realtime/context";
+import { useTaskMessageSubscription } from "../realtime/task-message-subscription";
 import type { TaskMessagePayload } from "../types/events";
 import type {
+  AdminChatFilters,
+  AdminChatSessionListResponse,
   ChatMessagesPage,
+  ChatPendingTask,
   ChatQuickActionsFailureState,
   ChatQuickActionsPendingState,
   ChatSession,
@@ -39,13 +46,18 @@ export const chatKeys = {
   all: (wsId: string) => ["chat", wsId] as const,
   /** Full sessions list (active + archived); the dropdown splits locally. */
   sessions: (wsId: string) => [...chatKeys.all(wsId), "sessions"] as const,
-  session: (wsId: string, id: string) => [...chatKeys.all(wsId), "session", id] as const,
   messagesAll: () => ["chat", "messages"] as const,
   messages: (sessionId: string) => [...chatKeys.messagesAll(), sessionId] as const,
   messagesPageAll: () => ["chat", "messages-page"] as const,
   messagesPage: (sessionId: string) => [...chatKeys.messagesPageAll(), sessionId] as const,
   pendingTaskAll: () => ["chat", "pending-task"] as const,
   pendingTask: (sessionId: string) => [...chatKeys.pendingTaskAll(), sessionId] as const,
+  /**
+   * A session's run history. Nested under its pending-task key on purpose:
+   * that key is invalidated whenever a run of the session starts or ends,
+   * which is exactly when this history changes.
+   */
+  taskRuns: (sessionId: string) => [...chatKeys.pendingTask(sessionId), "runs"] as const,
   /** Client-only marker: this session's last turn awaits a quick-actions supplement. */
   quickActionsPendingAll: () => ["chat", "quick-actions-pending"] as const,
   quickActionsPending: (sessionId: string) =>
@@ -73,6 +85,12 @@ export const chatKeys = {
    */
   pendingTasksHasAny: (wsId: string) =>
     [...chatKeys.all(wsId), "pending-tasks", "has-any"] as const,
+  /** Admin chat-history browser (VTX-94): every member's conversations. */
+  adminSessions: (wsId: string, filterKey: string) =>
+    [...chatKeys.all(wsId), "admin-sessions", filterKey] as const,
+  /** One admin-readable transcript; paged backwards with a cursor. */
+  adminTranscript: (wsId: string, sessionId: string, cursor: string) =>
+    [...chatKeys.all(wsId), "admin-transcript", sessionId, cursor] as const,
   /** Per-task execution messages — shared with issue agent cards. */
   taskMessagesAll: () => ["task-messages"] as const,
   taskMessages: (taskId: string) => [...chatKeys.taskMessagesAll(), taskId] as const,
@@ -83,6 +101,101 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 export function isTaskMessageTaskId(taskId: string | null | undefined): taskId is string {
   return typeof taskId === "string" && UUID_PATTERN.test(taskId);
 }
+
+/**
+ * Stable cache key for an admin chat filter. Only the values that change the
+ * result set belong in it, so opening the transcript and coming back does not
+ * refetch the list.
+ */
+export function adminChatFilterKey(filters: AdminChatFilters): string {
+  const user = filters.user ?? "all";
+  return JSON.stringify({
+    user: typeof user === "string" ? user : user.userId,
+    from: filters.from ?? "",
+    to: filters.to ?? "",
+    q: filters.q?.trim() ?? "",
+    limit: filters.limit ?? 0,
+    offset: filters.offset ?? 0,
+  });
+}
+
+/** Conversations fetched per admin chat-history list page. */
+export const ADMIN_CHAT_SESSIONS_PAGE = 50;
+
+/**
+ * Every member's conversations, as an owner/admin sees them, paged with
+ * offset = rows already loaded until the first page's total is reached. The
+ * total and the per-user facet are read from the first page. Kept
+ * short-stale: the browser is a review surface, so returning to it should
+ * show what is there now rather than an indefinitely cached page.
+ */
+export function adminChatSessionsInfiniteOptions(
+  wsId: string,
+  filters: AdminChatFilters,
+  enabled = true,
+) {
+  const limit = filters.limit ?? ADMIN_CHAT_SESSIONS_PAGE;
+  return infiniteQueryOptions({
+    queryKey: chatKeys.adminSessions(
+      wsId,
+      adminChatFilterKey({ ...filters, limit, offset: undefined }),
+    ),
+    queryFn: ({ pageParam }) =>
+      api.listAdminChatSessions(
+        { ...filters, limit, offset: pageParam },
+        { workspaceId: wsId },
+      ),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => {
+      const loaded = pages.reduce((count, page) => count + page.sessions.length, 0);
+      const total = pages[0]?.total ?? 0;
+      if (last.sessions.length === 0 || loaded >= total) return undefined;
+      return loaded;
+    },
+    enabled: enabled && wsId.length > 0,
+    staleTime: 15_000,
+    placeholderData: keepPreviousData as (
+      previous: InfiniteData<AdminChatSessionListResponse, number> | undefined,
+    ) => InfiniteData<AdminChatSessionListResponse, number> | undefined,
+  });
+}
+
+/**
+ * A conversation's transcript in the admin reader, paged backwards. Each page
+ * is oldest-first and pages arrive newest-first. The page param is "" for the
+ * newest page and then the previous page's `next_cursor` as `created_at|id`:
+ * the server's cursor carries the boundary row's full timestamp, while a
+ * message's created_at is whole seconds and would skip rows that share it.
+ */
+export function adminChatTranscriptInfiniteOptions(
+  wsId: string,
+  sessionId: string,
+  enabled = true,
+) {
+  return infiniteQueryOptions({
+    queryKey: chatKeys.adminTranscript(wsId, sessionId, "pages"),
+    queryFn: ({ pageParam }) => {
+      const [beforeCreatedAt, beforeId] = pageParam.split("|");
+      return api.getAdminChatTranscript(
+        sessionId,
+        pageParam
+          ? { beforeCreatedAt, beforeId, limit: ADMIN_CHAT_TRANSCRIPT_PAGE }
+          : { limit: ADMIN_CHAT_TRANSCRIPT_PAGE },
+        { workspaceId: wsId },
+      );
+    },
+    initialPageParam: "",
+    getNextPageParam: (last) => {
+      const cursor = last.next_cursor;
+      if (!last.has_more || !cursor) return undefined;
+      return `${cursor.created_at}|${cursor.id}`;
+    },
+    enabled: enabled && sessionId.length > 0 && wsId.length > 0,
+  });
+}
+
+/** Messages fetched per transcript page. */
+export const ADMIN_CHAT_TRANSCRIPT_PAGE = 200;
 
 export function chatSessionsOptions(wsId: string) {
   return queryOptions({
@@ -140,15 +253,6 @@ export function chatPinnedAgentsOptions(wsId: string) {
   });
 }
 
-export function chatSessionOptions(wsId: string, id: string) {
-  return queryOptions({
-    queryKey: chatKeys.session(wsId, id),
-    queryFn: () => api.getChatSession(id),
-    enabled: !!id,
-    staleTime: Infinity,
-  });
-}
-
 export function chatMessagesOptions(sessionId: string) {
   return queryOptions({
     queryKey: chatKeys.messages(sessionId),
@@ -174,7 +278,8 @@ export function chatMessagesPageOptions(sessionId: string, limit = 50) {
 /**
  * Pending task for a chat session — the "is something still running?" signal.
  * Refetched via WS invalidation in useRealtimeSync when chat:message / chat:done
- * / task:completed / task:failed arrive.
+ * / task:completed / task:failed arrive, and by usePendingChatTurnPolling while
+ * the socket is not connected.
  */
 export function pendingChatTaskOptions(sessionId: string) {
   return queryOptions({
@@ -183,6 +288,109 @@ export function pendingChatTaskOptions(sessionId: string) {
     enabled: !!sessionId,
     staleTime: Infinity,
   });
+}
+
+/** Every run of a chat with its usage; see `chatKeys.taskRuns` for freshness. */
+export function chatSessionTaskRunsOptions(sessionId: string) {
+  return queryOptions({
+    queryKey: chatKeys.taskRuns(sessionId),
+    queryFn: () => api.listChatSessionTaskRuns(sessionId),
+    enabled: !!sessionId,
+    staleTime: Infinity,
+  });
+}
+
+/** How often an open conversation re-reads its running turn while realtime is down. */
+export const PENDING_TURN_POLL_MS = 5_000;
+
+const subscribeNone = () => () => {};
+const offline = (): WSStatus => "offline";
+
+/**
+ * One poll of a running turn. While the server still has it in flight, take
+ * the server's view of it (status, queue order) and refresh its transcript.
+ * Once it has left, load the saved reply before dropping the turn — the order
+ * chat:done uses, so the live row hands over to the reply in place — then
+ * refresh what task:completed would: the session list and the running
+ * indicators. If the history fails to load the turn stays, and the next poll
+ * retries.
+ */
+async function pollPendingChatTurn(
+  qc: QueryClient,
+  wsId: string | null | undefined,
+  sessionId: string,
+  taskId: string,
+): Promise<void> {
+  const pendingKey = chatKeys.pendingTask(sessionId);
+  const before = qc.getQueryData<ChatPendingTask>(pendingKey);
+  const pending = await api.getPendingChatTask(sessionId).catch(() => null);
+  if (!pending) return;
+  if (
+    pending.task_id === taskId ||
+    pending.queued_tasks?.some((queued) => queued.task_id === taskId)
+  ) {
+    // A send or another write during the request is newer than this snapshot.
+    if (qc.getQueryData(pendingKey) === before) qc.setQueryData(pendingKey, pending);
+    void qc.invalidateQueries({ queryKey: chatKeys.taskMessages(pending.task_id ?? taskId) });
+    return;
+  }
+  try {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: chatKeys.messages(sessionId) }, { throwOnError: true }),
+      qc.invalidateQueries({ queryKey: chatKeys.messagesPage(sessionId) }, { throwOnError: true }),
+    ]);
+  } catch {
+    return;
+  }
+  void qc.invalidateQueries({ queryKey: chatKeys.taskMessages(taskId) });
+  await qc.invalidateQueries({ queryKey: pendingKey });
+  if (wsId) {
+    void qc.invalidateQueries({ queryKey: chatKeys.sessions(wsId) });
+    void qc.invalidateQueries({ queryKey: chatKeys.pendingTasks(wsId) });
+  }
+}
+
+/**
+ * A running turn moves only on realtime events: its transcript streams as
+ * task:message, and chat:done / task:completed end it. These caches never go
+ * stale on their own, and the reconnect refetch runs only once a socket
+ * authenticates, so a socket that never connects — a self-hosted proxy that
+ * does not forward `/ws`, a `wsUrl` nothing answers — left the turn running
+ * with no output until something else refetched it, such as Stop (#11627).
+ * Poll the turn while the socket is not connected; a connected one costs
+ * nothing.
+ */
+export function usePendingChatTurnPolling(
+  wsId: string | null | undefined,
+  sessionId: string,
+  taskId: string | null | undefined,
+) {
+  const qc = useQueryClient();
+  const ws = useOptionalWS();
+  const status = useSyncExternalStore(
+    ws?.subscribeStatus ?? subscribeNone,
+    ws?.getStatus ?? offline,
+    offline,
+  );
+  const pollTaskId = ws && status !== "connected" && sessionId && isTaskMessageTaskId(taskId)
+    ? taskId
+    : null;
+  useEffect(() => {
+    if (!pollTaskId) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    // Chained rather than an interval, so a slow server never has two polls
+    // cancelling each other's refetch.
+    const poll = async () => {
+      await pollPendingChatTurn(qc, wsId, sessionId, pollTaskId);
+      if (!stopped) timer = setTimeout(poll, PENDING_TURN_POLL_MS);
+    };
+    timer = setTimeout(poll, PENDING_TURN_POLL_MS);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [qc, wsId, sessionId, pollTaskId]);
 }
 
 /**
@@ -291,7 +499,12 @@ export function taskMessagesOptions(taskId: string) {
   });
 }
 
-/** A visible run follows WS updates and backfills on mount and completion. */
+/**
+ * A visible run follows WS updates and backfills on mount and completion. A
+ * live run is subscribed to, since the server sends its frames only to the
+ * clients that subscribed; each confirmed subscription refetches, which covers
+ * frames written between the first fetch and the subscription.
+ */
 export function useTaskMessages(taskId: string, isLive: boolean, enabled = true) {
   const query = useQuery({
     ...taskMessagesOptions(taskId),
@@ -301,6 +514,10 @@ export function useTaskMessages(taskId: string, isLive: boolean, enabled = true)
   });
   const previous = useRef({ isLive, enabled });
   const { refetch } = query;
+  useTaskMessageSubscription(
+    enabled && isLive && isTaskMessageTaskId(taskId) ? taskId : null,
+    () => void refetch(),
+  );
   useEffect(() => {
     if (enabled && isTaskMessageTaskId(taskId)
       && (!previous.current.enabled || (previous.current.isLive && !isLive))) {

@@ -1,0 +1,49 @@
+{
+  "tab": "成员活跃",
+  "note": "页面访问量没有记录，这里统计的是实际操作。",
+  "scope": "只统计当前工作区的现有成员，不含你未加入的私有项目。",
+  "period_label": "统计周期",
+  "period": "{{days}} 天",
+  "refresh": "刷新",
+  "unavailable": "无法获取",
+  "error_title": "成员活跃数据加载失败",
+  "retry": "重试",
+  "of_members_other": "共 {{count}} 名成员。",
+  "measures": {
+    "active_members": {
+      "name": "活跃成员",
+      "definition": "周期内至少发起过一次聊天、发送过一条消息、新建过一条任务或发表过一条评论的人，每人只计一次。"
+    },
+    "chats_started": {
+      "name": "发起聊天",
+      "definition": "成员创建、且至少有一条由人发送的消息的聊天。"
+    },
+    "messages_sent": {
+      "name": "发送消息",
+      "definition": "成员在聊天里发送的消息，不含唤醒、新手引导开场、渠道命令和群聊渠道消息。"
+    },
+    "issues_created": {
+      "name": "新建任务",
+      "definition": "由成员创建的任务，不含智能体创建的任务。"
+    },
+    "comments": {
+      "name": "评论",
+      "definition": "成员在任务下发表的评论，不含已删除的评论。"
+    },
+    "group_channel_messages": {
+      "name": "群聊渠道消息",
+      "definition": "从群聊渠道进入的消息。系统没有记录发送人，因此不计入任何成员。"
+    }
+  },
+  "trend": {
+    "title": "每日活跃成员",
+    "definition": "当天至少有一次计入统计的操作的人数，日期按 {{timezone}} 时区划分。"
+  },
+  "table": {
+    "title": "按成员",
+    "name": "成员",
+    "last_active": "最近活跃日期",
+    "never": "周期内无操作",
+    "empty": "这个工作区没有可显示的成员。"
+  }
+}

@@ -1,9 +1,13 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { motion } from "motion/react";
 import {
+  ArrowLeftRight,
   Bell,
+  BellRing,
   Blocks,
+  Cloud,
   CreditCard,
   FolderGit2,
   Keyboard,
@@ -13,38 +17,50 @@ import {
   MessagesSquare,
   Mic,
   Palette,
+  PlugZap,
   Search,
-  Server,
   Settings,
   SlidersHorizontal,
+  SquareTerminal,
   Tags,
   User,
   Users,
+  Wrench,
   X,
   Workflow,
   Zap,
 } from "@multica/ui/icons";
-import { prefersReducedMotion } from "@multica/core/appearance";
+import { prefersReducedMotion, useReducedMotion } from "@multica/core/appearance";
 import { useCurrentWorkspace, useWorkspacePaths } from "@multica/core/paths";
-import { useFeatureEnabled } from "@multica/core/config";
+import { useConfigStore, useFeatureEnabled } from "@multica/core/config";
 import { useCurrentMember } from "@multica/core/permissions";
+import { useQuery } from "@tanstack/react-query";
+import { welinkNotifyConfigOptions } from "@multica/core/welink-notify";
+import { isImeComposing } from "@multica/core/utils";
 import {
   BILLING_WORKSPACE_SUBSCRIPTIONS_FLAG,
   PLUGINS_V1_FLAG,
 } from "@multica/core/feature-flags";
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
+import { UI_EASE_OUT, UI_MOTION_DURATION } from "@multica/ui/lib/motion";
 import { cn } from "@multica/ui/lib/utils";
+import { useIsMobile } from "@multica/ui/hooks/use-mobile";
 import { movedAppsHref, resolveSettingsLocation, settingsHref } from "./settings-navigation";
 import { AppLink, useNavigation } from "../../navigation";
 import { useRestoredScrollRef } from "../../platform/scroll-restoration";
+import { ChangePasswordTab } from "./change-password-tab";
 import { AccountTab } from "./account-tab";
 import { PreferencesTab } from "./preferences-tab";
 import { AppearanceTab } from "./appearance-tab";
 import { TokensTab } from "./tokens-tab";
 import { WorkspaceTab } from "./workspace-tab";
 import { MembersTab } from "./members-tab";
+import { ServersSettingsTab } from "./servers-settings-tab";
+import { RelaysTab } from "./relays-tab";
+import { SelfHostedTab } from "./self-hosted-tab";
 import { CodeTab } from "./code-tab";
 import { ChannelsTab } from "./channels-tab";
+import { WelinkNotifyPage } from "../../welink-notify/welink-notify-page";
 import { NotificationsTab } from "./notifications-tab";
 import { LabelsTab } from "./labels-tab";
 import { WorkflowsTab } from "../../workflows/workflows-tab";
@@ -55,6 +71,7 @@ import { localVoiceAPI } from "../../platform/local-voice";
 import { VoiceInputTab } from "./voice-input-tab";
 import { PluginsTab } from "./plugins-tab";
 import { McpTab } from "./mcp-tab";
+import { MulticaMcpTab } from "./multica-mcp-tab";
 import { BillingTab } from "./billing-tab";
 import {
   SETTINGS_ANCHOR_ATTR,
@@ -64,6 +81,7 @@ import {
 import { searchSettings } from "./settings-search";
 import { HighlightText } from "../../search/highlight-text";
 import { useSettingsSearchIndex } from "./use-settings-search-index";
+import { useSettingsPageKeywords } from "./use-settings-page-keywords";
 import { wakeupsHref } from "../../autopilots/components/wakeups-tab";
 import { CollapsedNavTrigger, PageHeader } from "../../layout/page-header";
 import { PanelHeader } from "../../layout/panel-nav";
@@ -126,6 +144,9 @@ const ANCHOR_WAIT_MS = 1500;
 
 export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
   const { t } = useT("settings");
+  const reduceMotion = useReducedMotion();
+  const { t: authText } = useT("auth");
+  const passwordAuth = useConfigStore((state) => state.passwordAuth);
   const workspace = useCurrentWorkspace();
   const workspaceName = workspace?.name ?? t(($) => $.page.workspace_fallback);
   const { role, isLoading: roleLoading } = useCurrentMember(workspace?.id ?? "");
@@ -141,6 +162,16 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
     false,
   );
   const voiceInputAvailable = localVoiceAPI() !== undefined;
+  // WeLink notification settings (VTX-329): workspace owners and admins read
+  // their workspace's policy, and the server grants platform administrators
+  // (who may be plain members) access to every workspace. Everyone else gets
+  // no entry.
+  const welinkConfig = useQuery({
+    ...welinkNotifyConfigOptions(workspace?.id ?? ""),
+    enabled: !!workspace?.id && !isGuest,
+  });
+  const showWelinkNotify =
+    !isGuest && (role === "owner" || role === "admin" || (welinkConfig.isSuccess && welinkConfig.data != null));
   const entry = (
     value: string,
     label: string,
@@ -185,6 +216,7 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
             ...(voiceInputAvailable
               ? [entry("voice-input", t(($) => $.page.tabs.voice_input), Mic, <VoiceInputTab />)]
               : []),
+            ...(passwordAuth ? [entry("change-password", authText(($) => $.member.change), Lock, <ChangePasswordTab />)] : []),
             entry("tokens", t(($) => $.page.tabs.tokens), KeyRound, <TokensTab />),
           ],
         },
@@ -244,7 +276,7 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
         },
         {
           key: "connections",
-          label: t(($) => $.page.groups.connections),
+          label: t(($) => $.page.groups.integrations),
           entries: [
             entry("code", t(($) => $.page.tabs.code), FolderGit2, <CodeTab />, {
               adminOnly: true,
@@ -255,9 +287,26 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
               MessagesSquare,
               <ChannelsTab />,
             ),
-            entry("mcp", t(($) => $.page.tabs.mcp), Server, <McpTab />, {
+            ...(showWelinkNotify
+              ? [
+                  entry(
+                    "welink-notify",
+                    t(($) => $.page.tabs.welink_notify),
+                    BellRing,
+                    <WelinkNotifyPage />,
+                    { wide: true },
+                  ),
+                ]
+              : []),
+            entry("mcp", t(($) => $.page.tabs.mcp), Wrench, <McpTab />, {
               adminOnly: true,
             }),
+            entry(
+              "multica-mcp",
+              t(($) => $.page.tabs.multica_mcp),
+              PlugZap,
+              <MulticaMcpTab />,
+            ),
             ...(pluginsEnabled
               ? [
                   entry("plugins", t(($) => $.page.tabs.plugins), Blocks, <PluginsTab />, {
@@ -265,6 +314,19 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
                   }),
                 ]
               : []),
+          ],
+        },
+        {
+          key: "infrastructure",
+          label: t(($) => $.page.groups.infrastructure),
+          entries: [
+            entry("self-hosted", t(($) => $.self_hosted.title), Cloud, <SelfHostedTab />, {
+              adminOnly: true,
+            }),
+            entry("relays", t(($) => $.relays.title), ArrowLeftRight, <RelaysTab />, { adminOnly: true }),
+            entry("servers", t(($) => $.page.tabs.servers), SquareTerminal, <ServersSettingsTab />, {
+              adminOnly: true,
+            }),
           ],
         },
       ],
@@ -287,7 +349,7 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
   const allEntries = groups.flatMap((group) =>
     group.subgroups.flatMap((subgroup) => subgroup.entries),
   );
-  const location = resolveSettingsLocation(navigation.searchParams);
+  const location = resolveSettingsLocation(navigation.searchParams, navigation.pathname);
   // Wakeup defaults moved to the issue wakeups list; old links land there.
   const wakeupsMoved = location.tab === "wakeups";
   const wakeupsTarget = wakeupsHref(paths.autopilots());
@@ -331,12 +393,21 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
 
   // --- search ---------------------------------------------------------------
   const [query, setQuery] = useState("");
+  // Below md the results stack over the page, so they close once one is
+  // chosen; wider layouts keep the list beside the page.
+  const isMobile = useIsMobile();
   const [activeResult, setActiveResult] = useState(0);
+  const pageKeywords = useSettingsPageKeywords();
   const searchPages = useMemo(
-    () => allEntries.map((item) => ({ value: item.value, label: item.label })),
+    () =>
+      allEntries.map((item) => ({
+        value: item.value,
+        label: item.label,
+        keywords: pageKeywords(item.value),
+      })),
     // Labels are derived from i18n and flags; the value list is the identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [allEntries.map((item) => `${item.value}:${item.label}`).join("|")],
+    [allEntries.map((item) => `${item.value}:${item.label}`).join("|"), pageKeywords],
   );
   const index = useSettingsSearchIndex(searchPages);
   const results = useMemo(() => searchSettings(index, query), [index, query]);
@@ -350,6 +421,7 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
         integration: result.integration,
       }),
     );
+    if (isMobile) setQuery("");
   };
 
   // --- anchors --------------------------------------------------------------
@@ -479,7 +551,7 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
         innerClassName="border-surface-border max-md:h-auto max-md:w-full max-md:border-r-0 max-md:border-b"
       >
         <PanelHeader as="h1" title={t(($) => $.page.title)} leading={<CollapsedNavTrigger />} />
-        <div className="px-4 pb-4 md:hidden">
+        <div className={cn("px-4 pb-4 md:hidden", query && "hidden")}>
           <label className="sr-only" htmlFor="settings-navigation">
             {t(($) => $.page.navigate)}
           </label>
@@ -507,7 +579,8 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
         </div>
         {/* Same insets as a nav row: the border on the row highlight's edge,
             the glyph on the icon column, the text on the label column. */}
-        <div className="relative mx-2 mb-3 hidden shrink-0 md:block">
+        {/* Below md the search sits under the select and its results replace it. */}
+        <div className="relative mx-4 mb-3 shrink-0 md:mx-2">
           <Search
             aria-hidden="true"
             className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
@@ -520,7 +593,7 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
               setActiveResult(0);
             }}
             onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return;
+              if (isImeComposing(event)) return;
               if (event.key === "ArrowDown") {
                 event.preventDefault();
                 setActiveResult((current) =>
@@ -540,7 +613,7 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
             placeholder={t(($) => $.page.search)}
             aria-label={t(($) => $.page.search)}
             aria-controls={query ? "settings-search-results" : undefined}
-            className="h-8 w-full rounded-lg border border-input bg-transparent pl-[37px] pr-8 text-body outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30 [&::-webkit-search-cancel-button]:hidden"
+            className="h-8 w-full rounded-lg border border-input bg-transparent pl-9 pr-8 text-body outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30 [&::-webkit-search-cancel-button]:hidden"
           />
           {query ? (
             <TooltipHint label={t(($) => $.page.search_clear)}>
@@ -557,7 +630,10 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
         </div>
         <nav
           aria-label={t(($) => $.page.title)}
-          className="hidden min-h-0 overflow-y-auto px-2 pb-6 md:block"
+          className={cn(
+            "min-h-0 overflow-x-hidden overflow-y-auto scrollbar-gutter-panel pb-6 md:block",
+            query ? "max-md:max-h-[50vh]" : "hidden",
+          )}
         >
           {query ? (
             searchResults
@@ -615,17 +691,31 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
           </div>
         </PageHeader>
         <SettingsHeaderContext.Provider value={headerSlots}>
+          {/* scrollbar-gutter both-edges: keeps the centered column's width and
+              horizontal centre steady when content toggles between overflowing
+              and fitting (e.g. Storage All vs Cleanable), and keeps it aligned
+              with SETTINGS_HEADER_RAIL on wide windows under classic scrollbars;
+              overlay scrollbars reserve nothing and render unchanged. */}
           <div
             ref={attachContent}
             key={contentKey}
             data-tab-scroll-root={`settings:${contentKey}`}
-            className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain"
+            className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable_both-edges]"
           >
-            <div className="mx-auto w-full max-w-(--settings-column) px-4 py-6 sm:px-6 md:px-10 md:py-8">
+            <motion.div
+              initial={reduceMotion ? false : { opacity: 0, y: 3 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={
+                reduceMotion
+                  ? { duration: 0 }
+                  : { duration: UI_MOTION_DURATION.fast, ease: UI_EASE_OUT }
+              }
+              className="mx-auto w-full max-w-(--settings-column) px-4 py-6 sm:px-6 md:px-10 md:py-8"
+            >
               {roleLoading && scopeOf(active.value)?.key === "workspace"
                 ? null
                 : active.content}
-            </div>
+            </motion.div>
           </div>
         </SettingsHeaderContext.Provider>
       </div>

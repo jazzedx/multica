@@ -142,6 +142,12 @@ func (a *AccessAllowlist) checkUser(ctx context.Context, userID, email string) e
 		}
 		return ErrAccessNotAllowed
 	}
+	if exempt, err := accessExempt(ctx, userID); err != nil {
+		return fmt.Errorf("resolve access exemption: %w", err)
+	} else if exempt {
+		a.decisions.Store(userID, true)
+		return nil
+	}
 	if a.lookup == nil {
 		return ErrAccessNotAllowed
 	}
@@ -164,6 +170,9 @@ var activeAccessAllowlist atomic.Pointer[AccessAllowlist]
 func SetAccessAllowlist(a *AccessAllowlist) {
 	activeAccessAllowlist.Store(a)
 }
+
+// AccessAllowlistConfigured reports whether authentication requires an allowed mailbox.
+func AccessAllowlistConfigured() bool { return activeAccessAllowlist.Load() != nil }
 
 // IsEmailAccessAllowed reports whether an email may sign in or use the API.
 func IsEmailAccessAllowed(email string) bool {

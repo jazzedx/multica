@@ -6,11 +6,13 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/issuestatus"
 	"github.com/multica-ai/multica/server/internal/issueworkflow"
+	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -38,6 +40,35 @@ type workflowHandoff struct {
 	def     issueworkflow.Definition
 	step    issueworkflow.Step
 	project db.Project
+	// Only set for a shared squad leader. The issue always keeps the squad ID.
+	personalLeader pgtype.UUID
+}
+
+func (hand *workflowHandoff) leaderCopy() pgtype.UUID {
+	if hand == nil {
+		return pgtype.UUID{}
+	}
+	return hand.personalLeader
+}
+
+// Check invocation and project access against the agent that will actually run.
+func (hand *workflowHandoff) executionTarget(params db.UpdateIssueParams) (pgtype.Text, pgtype.UUID) {
+	if id := hand.leaderCopy(); id.Valid {
+		return pgtype.Text{String: "agent", Valid: true}, id
+	}
+	return params.AssigneeType, params.AssigneeID
+}
+
+// Once the step and assignee have committed, a client disconnect must not
+// interrupt the handoff between checking the handler and queuing its run.
+// Keep the caller's identity and headers, but give only this handoff its own
+// deadline. The next write in a batch still uses the original request.
+func committedHandoffRequest(r *http.Request, handoff *workflowHandoff) (*http.Request, context.CancelFunc) {
+	if handoff == nil {
+		return r, func() {}
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Minute)
+	return r.WithContext(ctx), cancel
 }
 
 // applyIssueWorkflow enforces prev's (possibly new) project workflow on one
@@ -47,7 +78,8 @@ type workflowHandoff struct {
 // run is the calling agent's run on this issue (nil for members): it may only
 // move the issue from the step it works on. It returns the handoff that write
 // triggers, or nil.
-func (h *Handler) applyIssueWorkflow(ctx context.Context, prev db.Issue, params *db.UpdateIssueParams, statusExplicit, assigneeTouched, enterOnMove bool, run *db.AgentTaskQueue) (*workflowHandoff, error) {
+func (h *Handler) applyIssueWorkflow(r *http.Request, prev db.Issue, params *db.UpdateIssueParams, statusExplicit, assigneeTouched, enterOnMove bool, run *db.AgentTaskQueue) (*workflowHandoff, error) {
+	ctx := r.Context()
 	def, project, err := issueworkflow.ForProject(ctx, h.Queries, prev.WorkspaceID, params.ProjectID)
 	if err != nil {
 		return nil, err
@@ -87,6 +119,9 @@ func (h *Handler) applyIssueWorkflow(ctx context.Context, prev db.Issue, params 
 		statusExplicit && params.Status.Valid && params.Status.String != prev.Status {
 		return nil, h.stepMovedError(ctx, prev, run.WorkflowStep.String)
 	}
+	if err := h.checkWorkflowStepRules(ctx, def, prev, params, statusExplicit, run); err != nil {
+		return nil, err
+	}
 	if assigneeTouched || prev.TriageState.Valid {
 		return nil, nil
 	}
@@ -108,13 +143,136 @@ func (h *Handler) applyIssueWorkflow(ctx context.Context, prev db.Issue, params 
 	if !ok || !step.HandsOff() {
 		return nil, nil
 	}
-	assigneeType, assigneeID, ok := issueworkflow.ResolveHandler(step, project, prev.CreatorType, prev.CreatorID)
-	if !ok || h.handoffTargetRetired(ctx, prev.WorkspaceID, assigneeType, assigneeID) {
+	assigneeType, assigneeID, ok, err := h.resolveWorkflowExecution(r, step, project, prev, run)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, nil
+	}
+	hand := &workflowHandoff{def: *def, step: step, project: project}
+	if assigneeType == "squad" {
+		leader, err := h.workflowSquadLeader(ctx, prev.WorkspaceID, assigneeID)
+		if err != nil || !leader.ID.Valid {
+			return nil, err
+		}
+		hand.personalLeader, err = h.workflowLeaderCopy(r, prev, leader, run)
+		if err != nil {
+			return nil, err
+		}
+	} else if h.handoffTargetRetired(ctx, prev.WorkspaceID, assigneeType, assigneeID) {
 		return nil, nil
 	}
 	params.AssigneeType = pgtype.Text{String: assigneeType, Valid: true}
 	params.AssigneeID = assigneeID
-	return &workflowHandoff{def: *def, step: step, project: project}, nil
+	return hand, nil
+}
+
+// resolveWorkflowHandler keeps the human requester distinct from the agent
+// that created the issue. Only a new issue needs its origin resolved here;
+// existing issues use their recorded requester, even if the run is gone.
+func (h *Handler) resolveWorkflowHandler(ctx context.Context, step issueworkflow.Step, project db.Project, issue db.Issue) (string, pgtype.UUID, bool, error) {
+	if step.Handler.Type == issueworkflow.HandlerInitiator {
+		var userID pgtype.UUID
+		switch issue.CreatorType {
+		case "member":
+			userID = issue.CreatorID
+		case "agent":
+			userID = issue.RequesterUserID
+			if !issue.ID.Valid && issue.OriginID.Valid && issue.OriginType.Valid {
+				id, err := h.Queries.ResolveIssueRequester(ctx, db.ResolveIssueRequesterParams{
+					WorkspaceID: project.WorkspaceID, CreatorID: issue.CreatorID, OriginID: issue.OriginID, OriginType: issue.OriginType.String,
+				})
+				if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+					return "", pgtype.UUID{}, false, err
+				}
+				userID = id
+			}
+		}
+		if userID.Valid {
+			eligible, err := h.workflowMemberEligible(ctx, project, userID)
+			if err != nil {
+				return "", pgtype.UUID{}, false, err
+			}
+			if eligible {
+				return "member", userID, true, nil
+			}
+		}
+		if project.LeadType.String == "member" && project.LeadID.Valid {
+			eligible, err := h.workflowMemberEligible(ctx, project, project.LeadID)
+			if err != nil || !eligible {
+				return "", pgtype.UUID{}, false, err
+			}
+		}
+		step.Handler.Type = issueworkflow.HandlerProjectLead
+	}
+	kind, id, ok := issueworkflow.ResolveHandler(step, project, issue.CreatorType, issue.CreatorID)
+	return kind, id, ok, nil
+}
+
+// workflowRequester is the human on whose behalf a workflow is running. A
+// member-created issue has its creator as the requester. Agent-created issues
+// carry the human requester separately so an agent cannot select another
+// person's personal copy.
+func workflowRequester(issue db.Issue) pgtype.UUID {
+	if issue.RequesterUserID.Valid {
+		return issue.RequesterUserID
+	}
+	if issue.CreatorType == "member" {
+		return issue.CreatorID
+	}
+	return pgtype.UUID{}
+}
+
+// Only resolve an executor for an actual handoff or an authorized preview.
+// Briefs continue to describe the saved role without exposing a private copy.
+func (h *Handler) resolveWorkflowExecution(r *http.Request, step issueworkflow.Step, project db.Project, issue db.Issue, run *db.AgentTaskQueue) (string, pgtype.UUID, bool, error) {
+	kind, id, ok, err := h.resolveWorkflowHandler(r.Context(), step, project, issue)
+	if err != nil || !ok || kind != "agent" {
+		return kind, id, ok, err
+	}
+	source, err := h.Queries.GetAgentInWorkspace(r.Context(), db.GetAgentInWorkspaceParams{ID: id, WorkspaceID: project.WorkspaceID})
+	if errors.Is(err, pgx.ErrNoRows) || source.ArchivedAt.Valid {
+		return kind, id, false, nil
+	}
+	if err != nil || !source.ShareDefinition {
+		return kind, id, ok, err
+	}
+	issue.WorkspaceID = project.WorkspaceID
+	executor, err := h.workflowLeaderCopy(r, issue, source, run)
+	switch {
+	case errors.Is(err, errWorkflowSquadAccess):
+		err = errWorkflowAgentAccess
+	case errors.Is(err, errWorkflowSquadSetup):
+		err = errWorkflowAgentSetup
+	case errors.Is(err, errWorkflowSquadOffline):
+		err = errWorkflowAgentOffline
+	}
+	if executor.Valid {
+		id = executor
+	}
+	return kind, id, err == nil, err
+}
+
+func (h *Handler) workflowMemberEligible(ctx context.Context, project db.Project, userID pgtype.UUID) (bool, error) {
+	member, err := h.Queries.GetMemberByUserAndWorkspace(ctx, db.GetMemberByUserAndWorkspaceParams{WorkspaceID: project.WorkspaceID, UserID: userID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if serviceAccount, err := h.Queries.IsServiceAccountUser(ctx, userID); err != nil || serviceAccount {
+		return false, err
+	}
+	if project.Visibility != projectaccess.VisibilityPrivate && !projectaccess.IsGuestRole(member.Role) {
+		return true, nil
+	}
+	hidden, err := projectaccess.ForMember(ctx, h.Queries, member)
+	if err != nil {
+		return false, err
+	}
+	return hidden.CanSeeProject(project.ID), nil
 }
 
 // handoffTargetRetired reports whether a resolved handler can no longer take
@@ -127,15 +285,8 @@ func (h *Handler) handoffTargetRetired(ctx context.Context, workspaceID pgtype.U
 		agent, err := h.Queries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: assigneeID, WorkspaceID: workspaceID})
 		return errors.Is(err, pgx.ErrNoRows) || (err == nil && agent.ArchivedAt.Valid)
 	case "squad":
-		squad, err := h.Queries.GetSquadInWorkspace(ctx, db.GetSquadInWorkspaceParams{ID: assigneeID, WorkspaceID: workspaceID})
-		if err != nil {
-			return errors.Is(err, pgx.ErrNoRows)
-		}
-		if squad.ArchivedAt.Valid {
-			return true
-		}
-		leader, err := h.Queries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: squad.LeaderID, WorkspaceID: workspaceID})
-		return errors.Is(err, pgx.ErrNoRows) || (err == nil && leader.ArchivedAt.Valid)
+		leader, err := h.workflowSquadLeader(ctx, workspaceID, assigneeID)
+		return err == nil && !leader.ID.Valid
 	case "member":
 		_, err := h.Queries.GetMemberByUserAndWorkspace(ctx, db.GetMemberByUserAndWorkspaceParams{UserID: assigneeID, WorkspaceID: workspaceID})
 		return errors.Is(err, pgx.ErrNoRows)
@@ -169,6 +320,11 @@ func workflowHandoffPayload(issue db.Issue, hand *workflowHandoff, note string, 
 // writeIssueWorkflowError answers a workflow rejection. It reports false when
 // err is not one, so the caller can fall through to its generic 500.
 func writeIssueWorkflowError(w http.ResponseWriter, err error) bool {
+	var rejection *workflowLeaderError
+	if errors.As(err, &rejection) {
+		writeErrorCode(w, rejection.status, rejection.code, rejection.message)
+		return true
+	}
 	var notIn *issueworkflow.NotInWorkflowError
 	if errors.As(err, &notIn) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
@@ -189,6 +345,24 @@ func writeIssueWorkflowError(w http.ResponseWriter, err error) bool {
 		})
 		return true
 	}
+	var notAllowed *issueworkflow.MoveNotAllowedError
+	if errors.As(err, &notAllowed) {
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error":            notAllowed.Error(),
+			"code":             "workflow_move_not_allowed",
+			"allowed_statuses": notAllowed.Allowed,
+		})
+		return true
+	}
+	var limit *issueworkflow.ReturnLimitError
+	if errors.As(err, &limit) {
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error": limit.Error(),
+			"code":  "workflow_return_limit",
+			"limit": limit.Limit,
+		})
+		return true
+	}
 	return false
 }
 
@@ -203,7 +377,7 @@ func (h *Handler) agentRunOnIssue(r *http.Request, actorType string, issue db.Is
 	if err != nil {
 		return nil
 	}
-	task, err := h.Queries.GetAgentTask(r.Context(), taskID)
+	task, err := h.Queries.GetAgentTaskInWorkspace(r.Context(), db.GetAgentTaskInWorkspaceParams{ID: taskID, WorkspaceID: issue.WorkspaceID})
 	if err != nil || task.IssueID != issue.ID {
 		return nil
 	}
@@ -214,11 +388,14 @@ func (h *Handler) agentRunOnIssue(r *http.Request, actorType string, issue db.Is
 // assignee, the leader of its new squad assignee, or a workflow step's
 // handler even when that handler already owned the issue. Empty when the
 // write leaves the issue with whoever had it.
-func (h *Handler) handedToAgent(ctx context.Context, prev db.Issue, params db.UpdateIssueParams, handoff bool) string {
+func (h *Handler) handedToAgent(ctx context.Context, prev db.Issue, params db.UpdateIssueParams, handoff *workflowHandoff) string {
 	if !params.AssigneeID.Valid {
 		return ""
 	}
-	if !handoff && params.AssigneeType == prev.AssigneeType && params.AssigneeID == prev.AssigneeID {
+	if copyID := handoff.leaderCopy(); copyID.Valid {
+		return uuidToString(copyID)
+	}
+	if handoff == nil && params.AssigneeType == prev.AssigneeType && params.AssigneeID == prev.AssigneeID {
 		return ""
 	}
 	switch params.AssigneeType.String {
@@ -288,6 +465,10 @@ func (h *Handler) workflowHandoffBrief(ctx context.Context, issue db.Issue, hand
 // project's workflow, for the assignee's brief.
 func (h *Handler) workflowBriefInput(ctx context.Context, issue db.Issue, def issueworkflow.Definition, project db.Project) issueworkflow.BriefInput {
 	resolver := issuestatus.NewResolver(issue.WorkspaceID)
+	// A brief names the same handler once per step that hands off to it. The
+	// issue and project are fixed for this input, so one lookup per handler
+	// (initiator resolution costs several queries) serves every step.
+	handlerNames := map[issueworkflow.Handler]string{}
 	return issueworkflow.BriefInput{
 		Workflow:        def,
 		ProjectName:     project.Title,
@@ -309,7 +490,12 @@ func (h *Handler) workflowBriefInput(ctx context.Context, issue db.Issue, def is
 			if !step.HandsOff() {
 				return ""
 			}
-			return h.stepHandlerName(ctx, issue, project, step)
+			if name, ok := handlerNames[step.Handler]; ok {
+				return name
+			}
+			name := h.stepHandlerName(ctx, issue, project, step)
+			handlerNames[step.Handler] = name
+			return name
 		},
 	}
 }
@@ -336,8 +522,9 @@ func (h *Handler) actorDisplayName(ctx context.Context, wsUUID pgtype.UUID, acto
 
 // stopPreviousAssigneeRuns cancels the active runs of whoever a handoff took
 // the issue from — an agent's runs, or every run made on a squad's behalf —
-// when the caller asked for it. A handoff back to the same handler keeps its
-// run, and the agent making the handoff keeps its own: that run is the one
+// when the caller asked for it or the handoff is made by an agent (which has
+// no confirmation dialog to opt in). A handoff back to the same handler keeps
+// its run, and the agent making the handoff keeps its own: that run is the one
 // making this write.
 func (h *Handler) stopPreviousAssigneeRuns(ctx context.Context, prev, issue db.Issue, actorType, actorID string) {
 	if issue.AssigneeType == prev.AssigneeType && issue.AssigneeID == prev.AssigneeID {
@@ -442,11 +629,13 @@ func taskRunsForAssignee(issue db.Issue, task *db.AgentTaskQueue) bool {
 
 // stepHandlerName describes who a step hands the issue to, for briefs.
 func (h *Handler) stepHandlerName(ctx context.Context, issue db.Issue, project db.Project, step issueworkflow.Step) string {
-	t, id, ok := issueworkflow.ResolveHandler(step, project, issue.CreatorType, issue.CreatorID)
-	if !ok {
+	t, id, ok, err := h.resolveWorkflowHandler(ctx, step, project, issue)
+	if !ok || err != nil {
 		switch step.Handler.Type {
 		case issueworkflow.HandlerProjectLead:
 			return "the project lead (none set)"
+		case issueworkflow.HandlerInitiator:
+			return "the issue initiator or project lead (none available)"
 		case issueworkflow.HandlerCreator:
 			return "the issue creator"
 		}
@@ -456,6 +645,8 @@ func (h *Handler) stepHandlerName(ctx context.Context, issue db.Issue, project d
 	switch step.Handler.Type {
 	case issueworkflow.HandlerProjectLead:
 		return name + " (project lead)"
+	case issueworkflow.HandlerInitiator:
+		return name
 	case issueworkflow.HandlerCreator:
 		return name + " (issue creator)"
 	}

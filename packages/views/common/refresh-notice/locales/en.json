@@ -1,0 +1,5 @@
+{
+  "stale": "Couldn't refresh. This is the last version that loaded.",
+  "failed": "Couldn't load this. Check your connection and try again.",
+  "retry": "Try again"
+}

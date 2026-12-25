@@ -13,6 +13,7 @@ export const workspaceKeys = {
   agent: (wsId: string, agentId: string) =>
     ["workspaces", wsId, "agents", "detail", agentId] as const,
   squads: (wsId: string) => ["workspaces", wsId, "squads"] as const,
+  squadMembers: (wsId: string, squadId: string) => ["workspaces", wsId, "squads", squadId, "members"] as const,
   /** Under `squads` so membership changes refetch it. */
   involvedSquads: (wsId: string) => ["workspaces", wsId, "squads", "involved"] as const,
   // Per-squad member status. Lives under the workspace key tree so
@@ -23,8 +24,47 @@ export const workspaceKeys = {
   squadBriefs: (wsId: string, squadId: string) =>
     ["workspaces", wsId, "squads", squadId, "briefs"] as const,
   skills: (wsId: string) => ["workspaces", wsId, "skills"] as const,
+  relays: (wsId: string) => ["workspaces", wsId, "relays"] as const,
+  relayRouting: (wsId: string) => [...workspaceKeys.relays(wsId), "routing"] as const,
+  relayPool: (wsId: string) => [...workspaceKeys.relays(wsId), "pool"] as const,
   mcpServers: (wsId: string) => ["workspaces", wsId, "mcp-servers"] as const,
+  mcpTools: (wsId: string, serverId: string) =>
+    ["workspaces", wsId, "mcp-servers", serverId, "tools"] as const,
 };
+
+export function workspaceRelaysOptions(wsId: string) {
+  return queryOptions({
+    queryKey: workspaceKeys.relays(wsId),
+    queryFn: () => api.listWorkspaceRelays(wsId),
+    enabled: !!wsId,
+  });
+}
+
+export function workspaceRelayChoicesOptions(wsId: string) {
+  return queryOptions({
+    queryKey: [...workspaceKeys.relays(wsId), "choices"] as const,
+    queryFn: () => api.listWorkspaceRelayChoices(wsId),
+    enabled: !!wsId,
+  });
+}
+
+export function workspaceRelayPoolOptions(wsId: string) {
+  return queryOptions({
+    queryKey: workspaceKeys.relayPool(wsId),
+    queryFn: () => api.getWorkspaceRelayPool(wsId),
+    enabled: !!wsId,
+    refetchInterval: 15_000,
+  });
+}
+
+export function workspaceRelayRoutingOptions(wsId: string) {
+  return queryOptions({
+    queryKey: workspaceKeys.relayRouting(wsId),
+    queryFn: () => api.getWorkspaceRelayRouting(wsId),
+    enabled: !!wsId,
+    refetchInterval: 15_000,
+  });
+}
 
 export function workspaceListOptions() {
   return queryOptions({
@@ -64,6 +104,24 @@ export function agentListOptions(wsId: string) {
       )
         ? 30_000
         : false,
+  });
+}
+
+export function ownedAgentEditorsOptions(wsId: string, viewerId: string) {
+  return queryOptions({
+    queryKey: [...workspaceKeys.agents(wsId), "editor-roster", viewerId] as const,
+    queryFn: () => api.listOwnedAgentEditors(wsId),
+    enabled: !!wsId && !!viewerId,
+    retry: false,
+  });
+}
+
+export function agentEditorsOptions(wsId: string, agentId: string, viewerId: string) {
+  return queryOptions({
+    queryKey: [...workspaceKeys.agent(wsId, agentId), "editors", viewerId] as const,
+    queryFn: () => api.getAgentEditors(agentId, wsId),
+    enabled: !!wsId && !!agentId && !!viewerId,
+    retry: false,
   });
 }
 
@@ -244,6 +302,21 @@ export function workspaceMcpServersOptions(wsId: string) {
     queryKey: workspaceKeys.mcpServers(wsId),
     queryFn: () => api.listWorkspaceMcpServers(wsId),
     enabled: wsId !== "",
+  });
+}
+
+/**
+ * One workspace MCP server's live tool listing. Cached for five minutes so
+ * the count badge does not probe every server on every settings visit, and
+ * never retried automatically: an unreachable server shows "unknown".
+ */
+export function workspaceMcpToolsOptions(wsId: string, serverId: string) {
+  return queryOptions({
+    queryKey: workspaceKeys.mcpTools(wsId, serverId),
+    queryFn: () => api.listWorkspaceMcpTools(wsId, serverId),
+    enabled: wsId !== "" && serverId !== "",
+    staleTime: 5 * 60 * 1000,
+    retry: false,
   });
 }
 

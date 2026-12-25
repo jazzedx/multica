@@ -224,3 +224,26 @@ describe("ViewsSection", () => {
     });
   });
 });
+
+describe("ViewsSection active row weight", () => {
+  it("keeps the selected All issues row's label at normal weight", () => {
+    actions.sidebar.items = [{ id: "builtin:all_issues", kind: "builtin", key: "all_issues" }];
+    renderSection();
+    const allIssues = screen.getByRole("link", { name: "All issues" });
+    // The row really is the selected one: it carries the selected fill.
+    expect(allIssues.parentElement).toHaveClass("bg-nav-item-active");
+    expect(allIssues.querySelector("span.truncate")).not.toHaveClass("font-medium");
+  });
+
+  it("keeps a selected saved view's label at normal weight", () => {
+    actions.sidebar.items = [
+      { id: "builtin:all_issues", kind: "builtin", key: "all_issues" },
+      { id: "view:v1", kind: "view", view: SAVED_VIEW },
+    ];
+    useActiveIssueViewStore.setState({ active: { [WORKSPACE_KEY]: "v1" } });
+    renderSection();
+    const saved = screen.getByRole("link", { name: "Not done" });
+    expect(saved.parentElement).toHaveClass("bg-nav-item-active");
+    expect(saved.querySelector("span.truncate")).not.toHaveClass("font-medium");
+  });
+});

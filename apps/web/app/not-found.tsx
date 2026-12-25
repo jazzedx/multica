@@ -9,7 +9,7 @@ export default function NotFound() {
   return (
     <main className="flex min-h-screen flex-col items-center justify-center gap-6 px-6 py-24 text-center">
       <p className="text-body font-medium text-muted-foreground">404</p>
-      <h1 className="text-display-sm font-semibold tracking-tight">
+      <h1 className="text-display-sm font-medium tracking-tight">
         {t(($) => $.not_found.title)}
       </h1>
       <p className="max-w-md text-body text-muted-foreground">

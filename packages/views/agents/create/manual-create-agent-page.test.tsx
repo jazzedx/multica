@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 
 import type { ReactNode } from "react";
-import { cleanup } from "@testing-library/react";
+import { cleanup, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EMPTY_AGENT_DRAFT } from "@multica/core/agents";
 import { renderWithI18n } from "../../test/i18n";
 import { ManualCreateAgentPage } from "./manual-create-agent-page";
 
+const agentList = vi.hoisted(() => ({ current: [] as unknown[] }));
 const nav = vi.hoisted(() => ({
   pathname: "/acme/agents/new/manual",
   searchParams: new URLSearchParams(),
@@ -24,7 +25,7 @@ vi.mock("@multica/core/paths", () => ({
   }),
 }));
 vi.mock("@multica/core/workspace/queries", () => ({
-  agentListOptions: () => ({ queryKey: ["agents"], queryFn: () => [] }),
+  agentListOptions: () => ({ queryKey: ["agents"], queryFn: () => agentList.current }),
 }));
 vi.mock("../../navigation", () => ({
   useNavigation: () => nav,
@@ -104,5 +105,27 @@ describe("ManualCreateAgentPage runtime guard", () => {
     nav.searchParams = new URLSearchParams();
     view.refresh();
     expect(nav.replace).not.toHaveBeenCalled();
+  });
+});
+
+describe("ManualCreateAgentPage duplicating a shared agent", () => {
+  beforeEach(() => {
+    nav.pathname = "/acme/agents/new/manual";
+    nav.searchParams = new URLSearchParams("duplicate=source");
+  });
+  afterEach(() => {
+    cleanup();
+    agentList.current = [];
+  });
+
+  it.each([
+    ["a shared agent", { share_definition: true }, true],
+    ["a personal copy", { definition_source_id: "other" }, true],
+    ["an ordinary agent", {}, false],
+  ])("explains that a duplicate of %s stays independent", async (_case, fields, shown) => {
+    agentList.current = [{ id: "source", name: "Reviewer", skills: [], ...fields }];
+    mount();
+    expect(await screen.findByText(/Environment variable|environment variable|secret/i)).toBeInTheDocument();
+    expect(screen.queryByText(/creates an independent agent/) !== null).toBe(shown);
   });
 });

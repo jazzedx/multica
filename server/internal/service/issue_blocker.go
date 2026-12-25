@@ -27,12 +27,21 @@ func (s *TaskService) createIssueTaskWithBlockerRelease(ctx context.Context, ori
 		if err != nil {
 			return err
 		}
-		if err = q.AcknowledgeIssueBlockerRelease(ctx, task.ID); err != nil {
-			return fmt.Errorf("acknowledge blocker release: %w", err)
-		}
-		return nil
+		return acknowledgeIssueBlockerRelease(ctx, q, origin, task.ID)
 	})
 	return task, err
+}
+
+// acknowledgeIssueBlockerRelease consumes the release inside a caller-owned
+// insert transaction, such as an accepted comment write.
+func acknowledgeIssueBlockerRelease(ctx context.Context, q *db.Queries, origin RunOrigin, taskID pgtype.UUID) error {
+	if origin == OriginNamed {
+		return nil
+	}
+	if err := q.AcknowledgeIssueBlockerRelease(ctx, taskID); err != nil {
+		return fmt.Errorf("acknowledge blocker release: %w", err)
+	}
+	return nil
 }
 
 func systemWakeupInstruction(w db.IssueWakeup, settings []byte) string {
@@ -87,7 +96,8 @@ func (s *IssueWakeupService) backfillBlockerRules(ctx context.Context) error {
  WHERE i.parent_issue_id IS NOT NULL AND i.stage IS NOT NULL
  AND i.status NOT IN ('done','cancelled')
  AND NOT EXISTS(SELECT 1 FROM issue_wakeup w WHERE w.issue_id=i.id AND w.system_rule='blockers_done')
- AND issue_has_open_blockers(i.workspace_id,i.id) LIMIT 100`)
+ AND EXISTS (SELECT 1 FROM workspace ws WHERE ws.id=i.workspace_id)
+ AND issue_has_open_blockers(i.workspace_id,i.id) LIMIT 100 FOR KEY SHARE OF i`)
 	if err != nil {
 		return err
 	}

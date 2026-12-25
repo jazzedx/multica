@@ -70,6 +70,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { openExternal } from "../../platform";
 import { useT } from "../../i18n";
 import { regionOf, RegionToggle } from "./qoder-connect-form";
+import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
 
 /**
  * The saved connection as a save payload. A blank token and omitted
@@ -136,7 +137,7 @@ export function QoderSection({
   return (
     <section className={cn("rounded-lg border bg-card", className)}>
       <div className="flex min-h-10 items-center gap-2 border-b py-1.5 pl-4 pr-2">
-        <h2 className={cn("text-caption font-semibold", titleClassName)}>
+        <h2 className={cn("text-caption font-medium", titleClassName)}>
           {title}
         </h2>
         {count !== undefined && (
@@ -227,7 +228,7 @@ export function QoderConnectionCard({
               onClick={test}
             >
               {check.isPending && (
-                <Loader2 aria-hidden="true" className="animate-spin" />
+                <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
               )}
               {t(($) => $.qoder.check)}
             </Button>
@@ -477,10 +478,12 @@ function EditConnectionDialog({
                     placeholder={t(($) => $.qoder.select_environment)}
                   />
                 </SelectTrigger>
-                <SelectContent alignItemWithTrigger={false}>
+                <SelectContent alignItemWithTrigger={false} className="max-w-[20rem]">
                   {environments.data?.map((item) => (
                     <SelectItem key={item.id} value={item.id}>
-                      {item.name}
+                      <TruncatedTooltip content={item.name}>
+                        <span className="block min-w-0 truncate">{item.name}</span>
+                      </TruncatedTooltip>
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -495,7 +498,7 @@ function EditConnectionDialog({
               >
                 <RefreshCw
                   aria-hidden="true"
-                  className={cn(environments.isPending && "animate-spin")}
+                  className={cn(environments.isPending && "animate-spin motion-reduce:animate-none")}
                 />
               </IconButton>
             </div>
@@ -528,7 +531,7 @@ function EditConnectionDialog({
               {t(($) => $.qoder.cancel)}
             </Button>
             <Button type="submit" disabled={!canSubmit} aria-busy={busy}>
-              {busy && <Loader2 aria-hidden="true" className="animate-spin" />}
+              {busy && <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}
               {busy
                 ? t(($) => $.qoder.checking)
                 : t(($) => $.qoder.page.test_and_save)}
@@ -780,7 +783,7 @@ function RepositoryDialog({
               aria-busy={save.isPending}
             >
               {save.isPending && (
-                <Loader2 aria-hidden="true" className="animate-spin" />
+                <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
               )}
               {t(($) => $.qoder.page.save)}
             </Button>
@@ -1017,7 +1020,7 @@ function LimitsDialog({
               aria-busy={save.isPending}
             >
               {save.isPending && (
-                <Loader2 aria-hidden="true" className="animate-spin" />
+                <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
               )}
               {t(($) => $.qoder.page.save)}
             </Button>

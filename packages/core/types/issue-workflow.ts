@@ -18,6 +18,7 @@ export type IssueWorkflowHandlerType =
   | "squad"
   | "member"
   | "project_lead"
+  | "initiator"
   | "creator";
 
 export interface IssueWorkflowHandler {
@@ -39,6 +40,19 @@ export interface IssueWorkflowStep {
   next_status_key?: string;
   /** Status to send the issue back to when it needs changes. */
   back_status_key?: string;
+  /**
+   * The handler picks where the issue goes next from the instructions, which
+   * may reference statuses as `{{status:<key>}}`; no next or back status is
+   * set and nothing defaults to the next column. Agent and squad steps only.
+   */
+  route_by_instructions?: boolean;
+  /**
+   * The run working an issue at this step may only move it to the next status,
+   * the back status or blocked. People are not bound.
+   */
+  strict?: boolean;
+  /** How many times a run may send one issue to the back status; unset is no limit. */
+  max_returns?: number;
 }
 
 export interface IssueWorkflow {
@@ -156,4 +170,7 @@ export interface SetWorkflowHandoffRequest {
   skippable?: boolean;
   next_status_key?: string;
   back_status_key?: string;
+  route_by_instructions?: boolean;
+  strict?: boolean;
+  max_returns?: number;
 }

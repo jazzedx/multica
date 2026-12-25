@@ -1,6 +1,9 @@
 "use client";
 
 import { useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { motion } from "motion/react";
+import { useReducedMotion } from "@multica/core/appearance";
+import { UI_INDICATOR_SPRING } from "@multica/ui/lib/motion";
 import { useQuery } from "@tanstack/react-query";
 import {
   Bot,
@@ -26,6 +29,7 @@ import { isAgentRuntimeBound } from "@multica/core/agents";
 import { canAssignAgentToIssue, useCurrentMember } from "@multica/core/permissions";
 import { ApiError } from "@multica/core/api";
 import { agentListOptions, memberListOptions, squadListOptions } from "@multica/core/workspace/queries";
+import { humanMembers } from "@multica/core/workspace/members";
 import { shortcutMatchesEvent, useShortcut } from "@multica/core/shortcuts";
 import { Button } from "@multica/ui/components/ui/button";
 import { IconButton } from "@multica/ui/components/common/icon-button";
@@ -127,7 +131,7 @@ export function WakeupCreate({
         side="left"
         align="start"
         sideOffset={12}
-        className="w-[420px] max-w-[calc(100vw-2rem)] gap-0 p-4"
+        className="w-105 max-w-[calc(100vw-2rem)] gap-0 p-4"
       >
         {open && (
           <WakeupCreateForm
@@ -240,7 +244,7 @@ export function WakeupCreateForm({
         }
       }}
     >
-      <Title id={`${id}-title`} className="text-title-sm font-semibold">
+      <Title id={`${id}-title`} className="text-title-sm font-medium">
         {t(($) => $.wakeups.create.title)}
       </Title>
       <div className="mt-3.5 grid grid-cols-[2.5rem_minmax(0,1fr)] items-center gap-y-2.5">
@@ -620,23 +624,37 @@ function Segmented<T extends string>({
   options: { value: T; label: string }[];
   onChange: (value: T) => void;
 }) {
+  const indicatorId = useId();
+  const reduceMotion = useReducedMotion();
   return (
     <div role="radiogroup" aria-label={label} className="inline-flex w-fit gap-0.5 rounded-lg bg-muted p-0.5">
-      {options.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          role="radio"
-          aria-checked={value === option.value}
-          onClick={() => onChange(option.value)}
-          className={cn(
-            "h-6 rounded-md px-2.5 text-caption text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
-            value === option.value && "bg-surface font-medium text-foreground shadow-[var(--surface-shadow)]",
-          )}
-        >
-          {option.label}
-        </button>
-      ))}
+      {options.map((option) => {
+        const active = value === option.value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            onClick={() => onChange(option.value)}
+            className={cn(
+              "relative h-6 rounded-md px-2.5 text-caption transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+              active ? "font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {active && (
+              <motion.span
+                layoutId={indicatorId}
+                transition={reduceMotion ? { duration: 0 } : UI_INDICATOR_SPRING}
+                aria-hidden="true"
+                data-slot="segmented-indicator"
+                className="pointer-events-none absolute inset-0 rounded-md bg-surface shadow-surface"
+              />
+            )}
+            <span className="relative z-10">{option.label}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -789,7 +807,7 @@ function ActorChoice({
       </PickerItem>
       {section(
         t(($) => $.wakeups.create.members),
-        members
+        humanMembers(members)
           .filter((m) => matches(m.name))
           .map((m) => (
             <PickerItem
@@ -1044,7 +1062,7 @@ function AssigneeChoice({
     >
       {section(
         t(($) => $.wakeups.create.members),
-        members
+        humanMembers(members)
           .filter((m) => matches(m.name))
           .map((m) => (
             <PickerItem

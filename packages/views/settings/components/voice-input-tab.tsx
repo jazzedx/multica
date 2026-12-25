@@ -13,6 +13,7 @@ import {
 import { Switch } from "@multica/ui/components/ui/switch";
 import { cn } from "@multica/ui/lib/utils";
 import { useShortcut } from "@multica/core/shortcuts";
+import { isImeComposing } from "@multica/core/utils";
 import {
   MAX_VOCABULARY_WORDS,
   pickVoiceModel,
@@ -299,7 +300,7 @@ function VocabularyRow() {
               if (draft.trim()) add();
             }}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+              if (event.key === "Enter" && !isImeComposing(event)) {
                 event.preventDefault();
                 add();
               } else if (event.key === "Backspace" && !draft && vocabulary.length > 0) {
@@ -460,7 +461,7 @@ function MicrophoneRows() {
         size="select-wide"
       >
         <div className="flex items-center gap-3">
-          <div className="flex h-3 flex-1 items-center gap-[3px]" aria-hidden>
+          <div className="flex h-3 flex-1 items-center gap-1" aria-hidden>
             {Array.from({ length: METER_SEGMENTS }, (_, index) => (
               <span
                 key={index}

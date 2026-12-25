@@ -1,5 +1,6 @@
 "use client";
 
+import { deploymentOffers } from "@multica/core/deployment";
 import { statusCategoryOfKey } from "@multica/core/issues";
 import { useState } from "react";
 import { ArrowRight, Download, Loader2 } from "@multica/ui/icons";
@@ -73,16 +74,16 @@ export function StepWelcome({
   };
 
   return (
-    <div className="animate-onboarding-enter flex h-full min-h-[640px] flex-col lg:flex-row">
+    <div className="animate-onboarding-enter flex h-full min-h-160 flex-col lg:flex-row">
       {/* Left — prose + CTA */}
       <div className="flex flex-col lg:flex-1">
         <DragStrip />
         <div className="flex flex-1 flex-col justify-center px-6 pb-12 sm:px-10 md:px-20 lg:px-20 xl:px-24">
-          <div className="flex w-full max-w-[540px] flex-col gap-8">
+          <div className="flex w-full max-w-135 flex-col gap-8">
             <MulticaWordmark
               writeDelayMs={200}
               title={t(($) => $.welcome.wordmark)}
-              className="h-[35px] self-start text-foreground"
+              className="h-9 self-start text-foreground"
             />
 
             <h1 className="text-balance font-serif text-5xl font-medium leading-[1.04] tracking-tight sm:text-6xl">
@@ -104,7 +105,7 @@ export function StepWelcome({
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              {isWeb ? (
+              {isWeb && deploymentOffers().desktopApp ? (
                 <>
                   {/* `<a>` rather than `<Button onClick={window.open}>`
                       so middle-click / cmd-click / "Copy link" all
@@ -129,7 +130,7 @@ export function StepWelcome({
                     disabled={pending !== null}
                   >
                     {pending === "next" && (
-                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
                     )}
                     {t(($) => $.welcome.continue_on_web)}
                     <ArrowRight className="h-4 w-4" />
@@ -142,7 +143,7 @@ export function StepWelcome({
                   disabled={pending !== null}
                 >
                   {pending === "next" && (
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
                   )}
                   {t(($) => $.welcome.start_exploring)}
                   <ArrowRight className="h-4 w-4" />
@@ -156,7 +157,7 @@ export function StepWelcome({
                   disabled={pending !== null}
                 >
                   {pending === "skip" && (
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
                   )}
                   {t(($) => $.welcome.skip_existing)}
                 </Button>
@@ -200,7 +201,7 @@ export function StepWelcome({
 function WelcomeIllustration() {
   const { t } = useT("onboarding");
   return (
-    <div className="flex w-full max-w-[460px] flex-col gap-3">
+    <div className="flex w-full max-w-115 flex-col gap-3">
       <MockActivityCard
         actor={{
           kind: "user",
@@ -308,12 +309,12 @@ function MockActivityCard({
   return (
     <div
       className={cn(
-        "rounded-lg border bg-card px-4 py-3.5 shadow-sm",
+        "rounded-lg border bg-card px-4 py-3.5 shadow-surface",
         // Decorative hover: lift, straighten, deeper shadow. Cards aren't
         // clickable — this is ambient polish so the illustration feels like
         // real app UI rather than a flat screenshot.
         "transition-all duration-200 ease-out will-change-transform",
-        "hover:-translate-y-0.5 hover:rotate-0 hover:shadow-md",
+        "hover:-translate-y-0.5 hover:rotate-0 hover:shadow-menu",
         className,
       )}
     >
@@ -343,7 +344,7 @@ function MockAvatar({ actor }: { actor: ActivityActor }) {
     return (
       <div
         aria-hidden
-        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-foreground text-micro font-semibold text-background"
+        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-foreground text-micro font-medium text-background"
       >
         {actor.initial}
       </div>
@@ -382,7 +383,7 @@ function StatusFooter({
           status={status}
           className={cn(
             "h-3.5 w-3.5",
-            status === "in_progress" && "animate-pulse",
+            status === "in_progress" && "animate-pulse motion-reduce:animate-none",
           )}
         />
         {t(($) => $.status[status])}

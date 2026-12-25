@@ -86,7 +86,7 @@ export interface KnowledgeEntryWritePayload {
   entries?: readonly KnowledgeEntryDraft[];
   entryId?: string;
   decision?: string;
-  decisionCode?: "adopt_new" | "keep_existing" | "merge_branch";
+  decisionCode?: "adopt_new" | "keep_existing" | "merge_branch" | "defer_customer";
   confirmOverwrite?: boolean;
   message?: string;
 }

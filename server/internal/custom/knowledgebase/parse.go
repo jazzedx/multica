@@ -23,16 +23,29 @@ var (
 	anyHeadingAfterH1       = regexp.MustCompile(`^#{2,6}\s+`)
 	attachmentLinePattern   = regexp.MustCompile(`^[-*]\s+\[([^\]]+)\]\(([^)\s]+)\)\s*$`)
 	htmlCommentPattern      = regexp.MustCompile(`(?s)<!--.*?-->`)
+	evidenceRefPattern      = regexp.MustCompile(`(?i)^MAT-\d{3,}#p-\d{2,}$`)
+)
+
+// Limits for the knowledge-page fields added by the LLM-wiki knowledge layer.
+const (
+	maxEntryKeyPoints         = 20
+	maxKeyPointChars          = 200
+	maxEntryDetailsChars      = 4000
+	maxEntryOwnerChars        = 60
+	maxChangeLogRecords       = 20
+	maxChangeRecordSummaryLen = 80
 )
 
 var nonRequirementPrefixes = map[string]bool{
 	"MAT": true, "BP": true, "BR": true, "TM": true, "RL": true, "PN": true, "OQ": true,
-	"REQ": true, "API": true, "ADR": true, "PRD": true, "UED": true, "DOC": true,
+	"API": true, "ADR": true, "PRD": true, "UED": true, "DOC": true,
 }
 
 var materialHeaderFields = map[string]bool{
 	"素材类型": true, "来源": true, "来源/提供人": true,
 	"采集时间": true, "关联需求": true, "处理状态": true,
+	"解析状态": true, "解析进度": true, "解析错误": true, "解析方式": true,
+	"解析更新于": true, "主题": true, "发言人": true, "原文来源": true,
 }
 
 // DocRef is one workspace doc mentioned by a stable id or mention link.
@@ -65,6 +78,23 @@ type MaterialDoc struct {
 	Extracted           bool                 `json:"extracted"`
 	ExtractedEntryIDs   []string             `json:"extracted_entry_ids,omitempty"`
 	Issues              []string             `json:"issues,omitempty"`
+	ParseStatus         string               `json:"parse_status,omitempty"`
+	ParseProgress       int                  `json:"parse_progress,omitempty"`
+	ParseError          string               `json:"parse_error,omitempty"`
+	ParseMethod         string               `json:"parse_method,omitempty"`
+	ParseUpdatedAt      string               `json:"parse_updated_at,omitempty"`
+	Topics              []string             `json:"topics,omitempty"`
+	Speaker             string               `json:"speaker,omitempty"`
+	OriginalSource      string               `json:"original_source,omitempty"`
+}
+
+// ChangeRecord is one line of a knowledge entry's 变更记录: who changed which
+// fields when.
+type ChangeRecord struct {
+	At      string `json:"at"`
+	Actor   string `json:"actor"`
+	Action  string `json:"action"`
+	Summary string `json:"summary"`
 }
 
 // KnowledgeEntry is one `### <ID> <标题>` item inside a `02 业务知识` doc.
@@ -72,28 +102,37 @@ type MaterialDoc struct {
 // optional and persisted in the document body, so clients read them instead of
 // guessing rule/flow/constraint shapes from prose.
 type KnowledgeEntry struct {
-	ID                  string   `json:"id"`
-	Title               string   `json:"title"`
-	Content             string   `json:"content"`
-	Condition           string   `json:"condition,omitempty"`
-	Action              string   `json:"action,omitempty"`
-	Exception           string   `json:"exception,omitempty"`
-	FlowSteps           string   `json:"flow_steps,omitempty"`
-	FlowException       string   `json:"flow_exception,omitempty"`
-	ConstraintCategory  string   `json:"constraint_category,omitempty"`
-	ConstraintImpact    string   `json:"constraint_impact,omitempty"`
-	Arbitration         string   `json:"arbitration,omitempty"`
-	ArbitratedAt        string   `json:"arbitrated_at,omitempty"`
-	ConfirmedBy         string   `json:"confirmed_by,omitempty"`
-	ConfirmedAt         string   `json:"confirmed_at,omitempty"`
-	ConfirmedRevision   int64    `json:"confirmed_revision,omitempty"`
-	Source              string   `json:"source"`
-	RelatedRequirements []string `json:"related_requirements"`
-	Status              string   `json:"status"`
-	SourceDocIDs        []string `json:"source_doc_ids,omitempty"`
-	SourceMaterialIDs   []string `json:"source_material_ids,omitempty"`
-	Line                int      `json:"line"`
-	Issues              []string `json:"issues,omitempty"`
+	ID                  string         `json:"id"`
+	Title               string         `json:"title"`
+	Content             string         `json:"content"`
+	Condition           string         `json:"condition,omitempty"`
+	Action              string         `json:"action,omitempty"`
+	Exception           string         `json:"exception,omitempty"`
+	FlowSteps           string         `json:"flow_steps,omitempty"`
+	FlowException       string         `json:"flow_exception,omitempty"`
+	ConstraintCategory  string         `json:"constraint_category,omitempty"`
+	ConstraintImpact    string         `json:"constraint_impact,omitempty"`
+	Arbitration         string         `json:"arbitration,omitempty"`
+	ArbitratedAt        string         `json:"arbitrated_at,omitempty"`
+	Conflict            string         `json:"conflict,omitempty"`
+	ConfirmedBy         string         `json:"confirmed_by,omitempty"`
+	ConfirmedAt         string         `json:"confirmed_at,omitempty"`
+	ConfirmedRevision   int64          `json:"confirmed_revision,omitempty"`
+	SecondaryType       string         `json:"secondary_type,omitempty"`
+	FlowStage           string         `json:"flow_stage,omitempty"`
+	KeyPoints           []string       `json:"key_points,omitempty"`
+	Details             string         `json:"details,omitempty"`
+	EvidenceRefs        []string       `json:"evidence_refs,omitempty"`
+	Owner               string         `json:"owner,omitempty"`
+	UpdatedAt           string         `json:"updated_at,omitempty"`
+	ChangeLog           []ChangeRecord `json:"change_log,omitempty"`
+	Source              string         `json:"source"`
+	RelatedRequirements []string       `json:"related_requirements"`
+	Status              string         `json:"status"`
+	SourceDocIDs        []string       `json:"source_doc_ids,omitempty"`
+	SourceMaterialIDs   []string       `json:"source_material_ids,omitempty"`
+	Line                int            `json:"line"`
+	Issues              []string       `json:"issues,omitempty"`
 }
 
 // ParsedKnowledgeDoc is one `02 业务知识` document and its parsed entries.
@@ -180,6 +219,34 @@ func ParseMaterialDoc(docTitle, content string) MaterialDoc {
 		doc.Issues = append(doc.Issues, "缺少字段：处理状态")
 	}
 
+	if raw, ok := valueOrAlias("解析状态"); ok {
+		doc.ParseStatus = raw
+	}
+	if raw, ok := valueOrAlias("解析进度"); ok {
+		if n, err := strconv.Atoi(strings.TrimSuffix(raw, "%")); err == nil && n >= 0 && n <= 100 {
+			doc.ParseProgress = n
+		} else {
+			doc.Issues = append(doc.Issues, "解析进度需为 0-100 的整数")
+		}
+	}
+	if raw, ok := valueOrAlias("解析错误"); ok {
+		doc.ParseError = raw
+	}
+	if raw, ok := valueOrAlias("解析方式"); ok {
+		doc.ParseMethod = raw
+	}
+	if raw, ok := valueOrAlias("解析更新于"); ok {
+		doc.ParseUpdatedAt = raw
+	}
+	if raw, ok := valueOrAlias("主题"); ok {
+		doc.Topics = splitMaterialTopics(raw)
+	}
+	if raw, ok := valueOrAlias("发言人"); ok {
+		doc.Speaker = raw
+	}
+	if raw, ok := valueOrAlias("原文来源"); ok {
+		doc.OriginalSource = raw
+	}
 	doc.SourceDocIDs = uniqueStrings(extractDocMentionIDs(doc.Source))
 	doc.SearchableText = searchableText(content)
 	doc.Attachments = extractMaterialAttachments(content)
@@ -190,6 +257,29 @@ func ParseMaterialDoc(docTitle, content string) MaterialDoc {
 		doc.Issues = append(doc.Issues, "正文超过 65,536 字符，请按主题拆篇")
 	}
 	return doc
+}
+
+const maxMaterialTopics = 12
+
+// splitMaterialTopics splits the `主题` front-matter value on Chinese/ASCII
+// commas and ideographic commas, dropping blanks, deduping and capping at 12.
+func splitMaterialTopics(raw string) []string {
+	topics := []string{}
+	seen := map[string]bool{}
+	for _, part := range strings.FieldsFunc(raw, func(r rune) bool {
+		return r == '、' || r == ',' || r == '，'
+	}) {
+		value := strings.TrimSpace(part)
+		if value == "" || seen[value] {
+			continue
+		}
+		seen[value] = true
+		topics = append(topics, value)
+		if len(topics) >= maxMaterialTopics {
+			break
+		}
+	}
+	return topics
 }
 
 // ParseKnowledgeDoc parses one business-knowledge document for its category.
@@ -305,6 +395,14 @@ func finishKnowledgeEntry(entry *KnowledgeEntry, lines []string, expectedPrefix 
 	}
 	entry.Arbitration, _ = valueOrAlias("裁决")
 	entry.ArbitratedAt, _ = valueOrAlias("裁决时间")
+	if conflict, ok := valueOrAlias("冲突"); ok {
+		trimmed := strings.TrimSpace(conflict)
+		if utf8.RuneCountInString(trimmed) > MaxConflictRunes {
+			trimmed = truncateRunes(trimmed, MaxConflictRunes)
+			entry.Issues = append(entry.Issues, "冲突说明超过 200 字，已截断")
+		}
+		entry.Conflict = trimmed
+	}
 	entry.ConfirmedBy, _ = valueOrAlias("确认人")
 	entry.ConfirmedAt, _ = valueOrAlias("确认时间")
 	if raw, ok := valueOrAlias("确认版本"); ok {
@@ -335,6 +433,224 @@ func finishKnowledgeEntry(entry *KnowledgeEntry, lines []string, expectedPrefix 
 	} else {
 		entry.Issues = append(entry.Issues, "缺少字段：状态")
 	}
+
+	categoryKey := expectedPrefixCategoryKey(expectedPrefix, entry.ID)
+	if secondary, ok := valueOrAlias("二级类型"); ok {
+		entry.SecondaryType = strings.TrimSpace(secondary)
+		if !ValidSecondaryType(entry.SecondaryType) {
+			entry.Issues = append(entry.Issues, "二级类型需为 "+strings.Join(SecondaryTypes, "/")+"："+entry.SecondaryType)
+		} else if !SecondaryTypeAllowedForCategory(categoryKey, entry.SecondaryType) {
+			entry.Issues = append(entry.Issues, "二级类型与当前类别不匹配："+entry.SecondaryType)
+		}
+	}
+	if stage, ok := valueOrAlias("流程阶段"); ok {
+		entry.FlowStage = NormalizeFlowStage(stage)
+		if !ValidFlowStage(categoryKey, entry.FlowStage) {
+			entry.Issues = append(entry.Issues, "流程阶段需为 "+strings.Join(FlowStages, "/")+"（仅业务流程）："+stage)
+		}
+	}
+	if raw, ok := valueOrAlias("要点"); ok {
+		points, truncated := splitKeyPoints(raw)
+		entry.KeyPoints = points
+		if truncated {
+			entry.Issues = append(entry.Issues, "要点超过 20 项或单项超过 200 字，已截断")
+		}
+	}
+	if details, ok := parseBlockField(lines, "详细说明"); ok {
+		if utf8.RuneCountInString(details) > maxEntryDetailsChars {
+			details = string([]rune(details)[:maxEntryDetailsChars])
+			entry.Issues = append(entry.Issues, "详细说明超过 4000 字，已截断")
+		}
+		entry.Details = details
+	}
+	if raw, ok := valueOrAlias("证据引用"); ok {
+		refs, invalid := splitEvidenceRefs(raw)
+		entry.EvidenceRefs = refs
+		if len(invalid) > 0 {
+			entry.Issues = append(entry.Issues, "证据引用格式需为 MAT-NNN#p-NN："+strings.Join(invalid, "、"))
+		}
+	}
+	if owner, ok := valueOrAlias("负责人"); ok {
+		if utf8.RuneCountInString(owner) > maxEntryOwnerChars {
+			owner = string([]rune(owner)[:maxEntryOwnerChars])
+			entry.Issues = append(entry.Issues, "负责人超过 60 字，已截断")
+		}
+		entry.Owner = owner
+	}
+	if updated, ok := valueOrAlias("更新时间"); ok {
+		entry.UpdatedAt = updated
+	}
+	records, changeIssues := parseChangeLog(lines)
+	entry.ChangeLog = records
+	entry.Issues = append(entry.Issues, changeIssues...)
+}
+
+// expectedPrefixCategoryKey resolves the category key for a knowledge entry
+// from the document's expected prefix, falling back to the entry ID prefix.
+func expectedPrefixCategoryKey(expectedPrefix, entryID string) string {
+	if category, ok := KnowledgeCategoryByPrefix(strings.TrimSpace(expectedPrefix)); ok {
+		return category.Key
+	}
+	dash := strings.LastIndex(entryID, "-")
+	if dash > 0 {
+		if category, ok := KnowledgeCategoryByPrefix(entryID[:dash]); ok {
+			return category.Key
+		}
+	}
+	return ""
+}
+
+// parseBlockField reads a multi-line field such as 详细说明: the value on the
+// field line plus following continuation lines that are blank or start with two
+// spaces (or a tab). Trailing blank lines are dropped. It stops at the next
+// field or any non-indented, non-empty line.
+func parseBlockField(lines []string, name string) (string, bool) {
+	prefixZh := "- " + name + "："
+	prefixEn := "- " + name + ":"
+	for index, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		var first string
+		switch {
+		case strings.HasPrefix(trimmed, prefixZh):
+			first = strings.TrimSpace(strings.TrimPrefix(trimmed, prefixZh))
+		case strings.HasPrefix(trimmed, prefixEn):
+			first = strings.TrimSpace(strings.TrimPrefix(trimmed, prefixEn))
+		default:
+			continue
+		}
+		collected := []string{first}
+		for next := index + 1; next < len(lines); next++ {
+			candidate := lines[next]
+			if strings.TrimSpace(candidate) == "" {
+				collected = append(collected, "")
+				continue
+			}
+			if strings.HasPrefix(candidate, "  ") {
+				collected = append(collected, candidate[2:])
+				continue
+			}
+			if strings.HasPrefix(candidate, "\t") {
+				collected = append(collected, strings.TrimPrefix(candidate, "\t"))
+				continue
+			}
+			break
+		}
+		for len(collected) > 0 && strings.TrimSpace(collected[len(collected)-1]) == "" {
+			collected = collected[:len(collected)-1]
+		}
+		return strings.Join(collected, "\n"), true
+	}
+	return "", false
+}
+
+// parseChangeLog reads the `- 变更记录：` block: following lines shaped
+// `  - <at> · <actor> · <action> · <summary>`. Malformed lines are skipped and
+// reported. Only the last 20 records are kept.
+func parseChangeLog(lines []string) ([]ChangeRecord, []string) {
+	records := []ChangeRecord{}
+	var issues []string
+	for index, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "- 变更记录：") && !strings.HasPrefix(trimmed, "- 变更记录:") {
+			continue
+		}
+		for next := index + 1; next < len(lines); next++ {
+			candidate := lines[next]
+			if !strings.HasPrefix(candidate, "  ") {
+				break
+			}
+			if strings.TrimSpace(candidate) == "" {
+				break
+			}
+			item := strings.TrimSpace(candidate)
+			if !strings.HasPrefix(item, "- ") {
+				issues = append(issues, "变更记录行格式不对："+item)
+				continue
+			}
+			body := strings.TrimSpace(strings.TrimPrefix(item, "- "))
+			parts := strings.SplitN(body, " · ", 4)
+			if len(parts) < 4 || strings.TrimSpace(parts[0]) == "" || strings.TrimSpace(parts[2]) == "" {
+				issues = append(issues, "变更记录行格式不对："+body)
+				continue
+			}
+			records = append(records, ChangeRecord{
+				At:      strings.TrimSpace(parts[0]),
+				Actor:   strings.TrimSpace(parts[1]),
+				Action:  strings.TrimSpace(parts[2]),
+				Summary: strings.TrimSpace(parts[3]),
+			})
+		}
+		break
+	}
+	if len(records) > maxChangeLogRecords {
+		records = records[len(records)-maxChangeLogRecords:]
+	}
+	return records, issues
+}
+
+// splitKeyPoints splits a 要点 value on `；` / `;`, trims and drops blanks,
+// caps at 20 items and 200 characters per item.
+func splitKeyPoints(raw string) ([]string, bool) {
+	points := []string{}
+	truncated := false
+	for _, part := range strings.FieldsFunc(raw, func(r rune) bool {
+		return r == '；' || r == ';'
+	}) {
+		value := strings.TrimSpace(part)
+		if value == "" {
+			continue
+		}
+		if utf8.RuneCountInString(value) > maxKeyPointChars {
+			value = string([]rune(value)[:maxKeyPointChars])
+			truncated = true
+		}
+		if len(points) >= maxEntryKeyPoints {
+			truncated = true
+			break
+		}
+		points = append(points, value)
+	}
+	return points, truncated
+}
+
+// splitEvidenceRefs splits a 证据引用 value on `；` / `;`, normalizes the
+// full-width `＃`, validates each ref and drops invalid entries, returning
+// them for the caller to report.
+func splitEvidenceRefs(raw string) ([]string, []string) {
+	refs := []string{}
+	invalid := []string{}
+	seen := map[string]bool{}
+	for _, part := range strings.FieldsFunc(raw, func(r rune) bool {
+		return r == '；' || r == ';'
+	}) {
+		value := strings.TrimSpace(strings.ReplaceAll(part, "＃", "#"))
+		if value == "" {
+			continue
+		}
+		if !evidenceRefPattern.MatchString(value) {
+			invalid = append(invalid, value)
+			continue
+		}
+		hash := strings.Index(value, "#")
+		normalized := strings.ToUpper(value[:hash]) + "#" + strings.ToLower(value[hash+1:])
+		if seen[normalized] {
+			continue
+		}
+		seen[normalized] = true
+		refs = append(refs, normalized)
+	}
+	return refs, invalid
+}
+
+// NormalizeEvidenceRef canonicalizes an evidence ref or returns "" when it is
+// not a `MAT-NNN#p-NN` reference.
+func NormalizeEvidenceRef(value string) string {
+	trimmed := strings.TrimSpace(strings.ReplaceAll(value, "＃", "#"))
+	if !evidenceRefPattern.MatchString(trimmed) {
+		return ""
+	}
+	hash := strings.Index(trimmed, "#")
+	return strings.ToUpper(trimmed[:hash]) + "#" + strings.ToLower(trimmed[hash+1:])
 }
 
 // ParseStageDoc parses the metadata header of a `03 阶段文档` document.

@@ -70,7 +70,7 @@ function LaneLabel({ label, total, title }: { label: string; total: string; titl
   return (
     <div
       title={title}
-      className="flex h-[15px] items-baseline gap-1.5 pr-2.5 text-micro text-muted-foreground"
+      className="flex h-4 items-baseline gap-1.5 pr-2.5 text-micro text-muted-foreground"
     >
       <span className="truncate">{label}</span>
       <span className="ml-auto shrink-0 tabular-nums text-faint-foreground">{total}</span>
@@ -90,7 +90,7 @@ function LaneTrack({
   onSeek: (ms: number) => void;
 }) {
   return (
-    <div className="relative h-[15px] rounded-sm bg-muted/55">
+    <div className="relative h-4 rounded-sm bg-muted/55">
       {segments.map((segment) => (
         <DeferredTooltip
           key={`${segment.kind}:${segment.startMs}`}
@@ -246,7 +246,7 @@ export function RunTimeline({
                 aria-hidden
                 // Ends on the lanes, not below them: the track clips its own
                 // vertical overflow now, so an overhang would only be cropped.
-                className="pointer-events-none absolute bottom-0 top-2.5 w-0.5 rounded-full bg-brand transition-[left] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
+                className="pointer-events-none absolute bottom-0 top-2.5 w-0.5 rounded-full bg-brand transition-[left] duration-150 ease-ui-out motion-reduce:transition-none"
                 style={{
                   left: `${
                     (Math.min(Math.max(selectedOffsetMs, 0), lanes.totalMs) / lanes.totalMs) * 100
@@ -263,7 +263,7 @@ export function RunTimeline({
           visible once zoomed so the way back is never hidden. */}
       <div
         className={cn(
-          "absolute right-3 top-1 flex items-center gap-0.5 rounded-md border bg-surface/95 p-0.5 shadow-sm transition-opacity",
+          "absolute right-3 top-1 flex items-center gap-0.5 rounded-md border bg-surface/95 p-0.5 shadow-surface transition-opacity",
           zoom > 1 ? "opacity-100" : "opacity-0 focus-within:opacity-100 group-hover/timeline:opacity-100",
         )}
       >
@@ -278,7 +278,7 @@ export function RunTimeline({
             <Minus className="h-3 w-3" />
           </button>
         </TooltipHint>
-        <span className="min-w-[2rem] text-center text-micro tabular-nums text-muted-foreground">
+        <span className="min-w-8 text-center text-micro tabular-nums text-muted-foreground">
           {zoom}×
         </span>
         <TooltipHint label={t(($) => $.transcript.timeline_zoom_in)}>

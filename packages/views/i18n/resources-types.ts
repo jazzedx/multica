@@ -29,6 +29,8 @@ import type usage from "../locales/en/usage.json";
 import type squads from "../locales/en/squads.json";
 import type billing from "../locales/en/billing.json";
 import type overview from "../locales/en/overview.json";
+import type featureMap from "../locales/en/feature-map.json";
+import type notifications from "../locales/en/notifications.json";
 import type requirements from "../locales/en/requirements.json";
 
 // Module augmentation enables i18next v26 selector API across the monorepo:
@@ -73,6 +75,8 @@ declare global {
     squads: typeof squads;
     billing: typeof billing;
     overview: typeof overview;
+    "feature-map": typeof featureMap;
+    notifications: typeof notifications;
     requirements: typeof requirements;
   }
 }

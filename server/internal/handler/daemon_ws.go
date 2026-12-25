@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -27,6 +28,21 @@ func (h *Handler) DaemonWebSocket(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	switch middleware.DaemonAuthPathFromContext(r.Context()) {
+	case middleware.DaemonAuthPathPAT, middleware.DaemonAuthPathCredential:
+		raw, _ := sessionTokenFromRequest(r)
+		identity.SessionGuard = h.userTokenStillValid(raw)
+	case middleware.DaemonAuthPathJWT:
+		raw, _ := sessionTokenFromRequest(r)
+		claims, err := auth.ParseSessionToken(raw)
+		if err != nil {
+			writeError(w, 401, "invalid session")
+			return
+		}
+		if _, ok := claims[auth.PasswordVersionClaim]; ok || auth.PasswordMode() {
+			identity.SessionGuard = func(ctx context.Context) bool { return auth.PasswordSessionValid(ctx, h.Queries, claims) }
+		}
+	}
 	h.DaemonHub.HandleWebSocket(w, r, identity)
 }
 
@@ -36,6 +52,7 @@ func (h *Handler) DaemonWebSocket(w http.ResponseWriter, r *http.Request) {
 // this fixed scope without re-reading agent_runtime every 15 seconds.
 func (h *Handler) buildDaemonWebSocketIdentity(w http.ResponseWriter, r *http.Request, runtimeIDs []string, userID string) (daemonws.ClientIdentity, bool) {
 	identity := daemonws.ClientIdentity{
+		SecureTransport:    h.PoissonRequestHTTPS(r),
 		DaemonID:           middleware.DaemonIDFromContext(r.Context()),
 		DaemonTokenHash:    daemonTokenHashForRequest(r),
 		DaemonTokenOwnerID: middleware.DaemonTokenOwnerIDFromContext(r.Context()),
@@ -44,6 +61,13 @@ func (h *Handler) buildDaemonWebSocketIdentity(w http.ResponseWriter, r *http.Re
 		RuntimeLeases:      make(map[string]*daemonws.RuntimeLease, len(runtimeIDs)),
 		ClientVersion:      r.Header.Get("X-Client-Version"),
 		Capabilities:       r.Header.Get("X-Client-Capabilities"),
+	}
+	if pat, ok := middleware.PersonalAccessTokenFromContext(r.Context()); ok {
+		identity.PersonalAccessToken = &daemonws.PersonalAccessToken{
+			TokenPrefix: pat.TokenPrefix,
+			Scopes:      pat.Scopes,
+			WorkspaceID: pat.WorkspaceID,
+		}
 	}
 	if len(runtimeIDs) == 0 {
 		return identity, true
@@ -78,7 +102,7 @@ func (h *Handler) buildDaemonWebSocketIdentity(w http.ResponseWriter, r *http.Re
 		// must own the runtime. The leases seeded below authorize every later
 		// WS heartbeat for this runtime, so this is the only check they get.
 		workspaceID := uuidToString(rt.WorkspaceID)
-		if !h.requireDaemonRuntimeAuthorized(w, r, workspaceID, rt.DaemonID, rt.OwnerID, "runtime not found") {
+		if !h.requireDaemonRuntimeAuthorized(w, r, workspaceID, rt.DaemonID, rt.OwnerID, rt.TransportOwnerID, "runtime not found") {
 			return daemonws.ClientIdentity{}, false
 		}
 		if workspaceID != "" {

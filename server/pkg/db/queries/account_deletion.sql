@@ -91,14 +91,17 @@ WHERE id = sqlc.arg(id)
 
 -- name: ListAccountDeletionWorkspaces :many
 -- Every workspace the account belongs to, whatever the role, with the counts
--- the deletion checks need. member_count includes the account itself.
+-- the deletion checks need. member_count includes the account itself and
+-- counts people only: a workspace service account does not keep a workspace
+-- alive.
 SELECT
     m.id AS member_id,
     m.role,
     w.id AS workspace_id,
     w.name AS workspace_name,
     w.slug AS workspace_slug,
-    (SELECT count(*) FROM member AS m2 WHERE m2.workspace_id = m.workspace_id)::bigint AS member_count,
+    (SELECT count(*) FROM member AS m2 JOIN "user" AS u2 ON u2.id = m2.user_id
+      WHERE m2.workspace_id = m.workspace_id AND u2.kind = 'human')::bigint AS member_count,
     (SELECT count(*) FROM member AS m3 WHERE m3.workspace_id = m.workspace_id AND m3.role = 'owner')::bigint AS owner_count
 FROM member AS m
 JOIN workspace AS w ON w.id = m.workspace_id
@@ -106,23 +109,53 @@ WHERE m.user_id = $1
 ORDER BY w.created_at ASC, w.id ASC;
 
 -- name: CountWorkspaceMembers :one
-SELECT count(*)::bigint FROM member
-WHERE workspace_id = $1;
+-- People only, like ListAccountDeletionWorkspaces.member_count.
+SELECT count(*)::bigint FROM member m
+JOIN "user" u ON u.id = m.user_id
+WHERE m.workspace_id = $1 AND u.kind = 'human';
 
 -- name: ListOwnerSuccessorCandidates :many
 -- Who takes over a workspace whose only owner deleted their account while
 -- other members remained: the earliest admin, otherwise the earliest member.
--- Guests are never promoted.
-SELECT * FROM member
-WHERE workspace_id = sqlc.arg(workspace_id)
-  AND user_id <> sqlc.arg(user_id)
-  AND role IN ('admin', 'member')
-ORDER BY CASE role WHEN 'admin' THEN 0 ELSE 1 END, created_at ASC, id ASC;
+-- Guests and workspace service accounts are never promoted.
+SELECT m.* FROM member m
+JOIN "user" u ON u.id = m.user_id
+WHERE m.workspace_id = sqlc.arg(workspace_id)
+  AND m.user_id <> sqlc.arg(user_id)
+  AND m.role IN ('admin', 'member')
+  AND u.kind = 'human'
+ORDER BY CASE m.role WHEN 'admin' THEN 0 ELSE 1 END, m.created_at ASC, m.id ASC;
+
+-- name: DeleteAccountCredentials :exec
+WITH
+    service_tokens AS (DELETE FROM user_poisson_service_token WHERE user_poisson_service_token.user_id = $1),
+    code_tokens AS (DELETE FROM user_code_host_token WHERE user_code_host_token.user_id = $1),
+    accounts AS (DELETE FROM user_poisson_account WHERE user_poisson_account.user_id = $1),
+    handles AS (DELETE FROM password_handle WHERE password_handle.user_id = $1),
+    passwords AS (DELETE FROM user_password WHERE user_password.user_id = $1)
+DELETE FROM daemon_credential WHERE daemon_credential.user_id = $1;
 
 -- name: DeletePersonalAccessTokensByUser :many
 DELETE FROM personal_access_token
 WHERE user_id = $1
 RETURNING token_hash;
+
+-- name: DeleteMCPOAuthDataByUser :exec
+WITH
+    deleted_codes AS (
+        DELETE FROM mcp_oauth_auth_code
+        WHERE mcp_oauth_auth_code.user_id = $1
+    ),
+    deleted_tokens AS (
+        DELETE FROM mcp_oauth_token
+        WHERE mcp_oauth_token.user_id = $1
+    )
+DELETE FROM mcp_oauth_grant
+WHERE mcp_oauth_grant.user_id = $1;
+
+-- name: DeleteMCPCallLogsByUser :exec
+DELETE FROM mcp_call_log
+WHERE user_id = $1;
 
 -- name: DeleteTaskTokensByUser :exec
 DELETE FROM task_token
@@ -197,11 +230,41 @@ pinned_agents AS (
 remote_apps AS (
     DELETE FROM remote_app_connection WHERE scope = 'personal' AND owner_id = $1
 ),
+lark_apps AS (
+    DELETE FROM lark_app_connection WHERE scope = 'personal' AND owner_id = $1
+),
+dingtalk_apps AS (
+    DELETE FROM dingtalk_app_connection WHERE scope = 'personal' AND owner_id = $1
+),
+site_apps AS (
+    DELETE FROM site_app_connection WHERE scope = 'personal' AND owner_id = $1
+),
 composio AS (
     DELETE FROM user_composio_connection WHERE user_id = $1
 ),
 client_usage AS (
     DELETE FROM client_usage_daily WHERE user_id = $1
+),
+private_doc_ids AS (
+    SELECT id FROM doc WHERE owner_id = $1 AND visibility = 'private'
+),
+private_doc_versions AS (
+    DELETE FROM doc_version WHERE doc_id IN (SELECT id FROM private_doc_ids)
+),
+private_doc_comments AS (
+    DELETE FROM doc_comment WHERE doc_id IN (SELECT id FROM private_doc_ids)
+),
+private_doc_collab AS (
+    DELETE FROM doc_collab_state WHERE doc_id IN (SELECT id FROM private_doc_ids)
+),
+private_doc_revisions AS (
+    DELETE FROM doc_revision WHERE doc_id IN (SELECT id FROM private_doc_ids)
+),
+private_doc_folders AS (
+    DELETE FROM doc_folder WHERE owner_id = $1 AND visibility = 'private'
+),
+private_docs AS (
+    DELETE FROM doc WHERE owner_id = $1 AND visibility = 'private'
 )
 UPDATE agent_task_queue SET cancelled_by_name = NULL
 WHERE cancelled_by_id = $1

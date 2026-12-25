@@ -32,6 +32,7 @@ import {
 } from "@multica/ui/components/ui/select";
 import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../../i18n";
+import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
 
 const DEFAULT_NAME = "Qoder Cloud Agents";
 
@@ -72,7 +73,7 @@ export function RegionToggle({
           className={cn(
             "truncate rounded-md px-2 py-1.5 text-caption text-muted-foreground transition-colors",
             "hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            value === region && "bg-background font-medium text-foreground shadow-sm",
+            value === region && "bg-background font-medium text-foreground shadow-surface",
           )}
         >
           {region === "global"
@@ -259,7 +260,7 @@ export function QoderConnectForm({
             role="status"
             className="flex h-9 items-center gap-2 rounded-lg border bg-muted/30 px-3 text-caption text-muted-foreground"
           >
-            <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+            <Loader2 aria-hidden="true" className="size-3.5 animate-spin motion-reduce:animate-none" />
             {t(($) => $.qoder.connect.verifying)}
           </div>
         ) : environments.isSuccess && environments.data.length > 1 ? (
@@ -278,10 +279,12 @@ export function QoderConnectForm({
             >
               <SelectValue placeholder={t(($) => $.qoder.select_environment)} />
             </SelectTrigger>
-            <SelectContent alignItemWithTrigger={false}>
+            <SelectContent alignItemWithTrigger={false} className="max-w-[20rem]">
               {environments.data.map((item) => (
                 <SelectItem key={item.id} value={item.id}>
-                  {item.name}
+                  <TruncatedTooltip content={item.name}>
+                    <span className="block min-w-0 truncate">{item.name}</span>
+                  </TruncatedTooltip>
                 </SelectItem>
               ))}
             </SelectContent>
@@ -435,7 +438,7 @@ export function QoderConnectForm({
       <div className="mt-auto space-y-2">
         <Button type="submit" className="w-full" disabled={!canSubmit}>
           {save.isPending ? (
-            <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+            <Loader2 aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />
           ) : (
             <Plug aria-hidden="true" className="size-4" />
           )}

@@ -349,6 +349,18 @@ func (proxy *remoteMCPProxy) ServeHTTP(w http.ResponseWriter, request *http.Requ
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
+	} else if rpcRequest.Method == "initialize" {
+		responseBody, err = remotemcp.CapInitializeInstructions(responseBody)
+		if err != nil {
+			resultClass = "remote_error"
+			writeRemoteMCPError(w, rpcRequest.ID, -32000, "Remote MCP service returned an invalid response")
+			return
+		}
+		if decodedSSE {
+			w.Header().Set("Content-Type", "application/json")
+		} else if contentType := response.Header.Get("Content-Type"); contentType != "" {
+			w.Header().Set("Content-Type", contentType)
+		}
 	} else if decodedSSE {
 		w.Header().Set("Content-Type", "application/json")
 	} else if contentType := response.Header.Get("Content-Type"); contentType != "" {
@@ -436,6 +448,10 @@ func writeRemoteMCPError(w http.ResponseWriter, id json.RawMessage, code int, me
 	})
 }
 
+// mergeTaskRemoteMCPConfig adds the overlay's mcpServers to base. Every other
+// top-level key of base is kept as-is: an OpenCode agent may keep its own
+// servers in the provider-native `mcp` container, which the OpenCode adapter
+// reads alongside mcpServers.
 func mergeTaskRemoteMCPConfig(base, overlay json.RawMessage) (json.RawMessage, error) {
 	if len(overlay) == 0 {
 		return base, nil
@@ -446,20 +462,29 @@ func mergeTaskRemoteMCPConfig(base, overlay json.RawMessage) (json.RawMessage, e
 	if err := json.Unmarshal(overlay, &overlayDocument); err != nil {
 		return nil, err
 	}
-	baseDocument := struct {
-		MCPServers map[string]json.RawMessage `json:"mcpServers"`
-	}{MCPServers: map[string]json.RawMessage{}}
+	baseDocument := map[string]json.RawMessage{}
 	trimmed := bytes.TrimSpace(base)
 	if len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) {
 		if err := json.Unmarshal(trimmed, &baseDocument); err != nil {
 			return nil, err
 		}
-		if baseDocument.MCPServers == nil {
-			baseDocument.MCPServers = map[string]json.RawMessage{}
+		if baseDocument == nil {
+			baseDocument = map[string]json.RawMessage{}
+		}
+	}
+	servers := map[string]json.RawMessage{}
+	if raw, ok := baseDocument["mcpServers"]; ok && !bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		if err := json.Unmarshal(raw, &servers); err != nil {
+			return nil, err
 		}
 	}
 	for name, server := range overlayDocument.MCPServers {
-		baseDocument.MCPServers[name] = server
+		servers[name] = server
 	}
+	encoded, err := json.Marshal(servers)
+	if err != nil {
+		return nil, err
+	}
+	baseDocument["mcpServers"] = encoded
 	return json.Marshal(baseDocument)
 }

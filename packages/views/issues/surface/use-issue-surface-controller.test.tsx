@@ -24,6 +24,8 @@ import type {
   ListIssuesResponse,
   WorkspaceWorkingAgent,
 } from "@multica/core/types";
+import type { IssueScope } from "@multica/core/issues/surface/scope";
+import { ScrollRestorationProvider, type ScrollRestorationAdapter } from "../../platform";
 import { useIssueSurfaceController } from "./use-issue-surface-controller";
 import { IssueTableExportIntegrityError } from "../components/table-view-model";
 import { statusTableMethodsFromLegacy } from "./status-table-test-api";
@@ -56,7 +58,7 @@ function makeIssue(
   };
 }
 
-const updateIssueMutate = vi.hoisted(() => vi.fn());
+const updateIssueMutateAsync = vi.hoisted(() => vi.fn().mockResolvedValue({}));
 const batchUpdateMutateAsync = vi.hoisted(() => vi.fn());
 const batchDeleteMutateAsync = vi.hoisted(() => vi.fn());
 const openModal = vi.hoisted(() => vi.fn());
@@ -71,7 +73,11 @@ vi.mock("@multica/core/auth", () => ({
 }));
 
 vi.mock("@multica/core/issues/mutations", () => ({
-  useUpdateIssue: () => ({ mutate: updateIssueMutate, isPending: false }),
+  useUpdateIssue: () => ({
+    mutate: updateIssueMutateAsync,
+    mutateAsync: updateIssueMutateAsync,
+    isPending: false,
+  }),
   useBatchUpdateIssues: () => ({
     mutateAsync: batchUpdateMutateAsync,
     isPending: false,
@@ -214,7 +220,8 @@ describe("useIssueSurfaceController", () => {
       listSubscribedIssueIds,
     } as unknown as ApiClient);
     pruneIssueSurfaceViewStates([]);
-    updateIssueMutate.mockClear();
+    updateIssueMutateAsync.mockClear();
+    updateIssueMutateAsync.mockResolvedValue({});
     openModal.mockClear();
     batchUpdateMutateAsync.mockResolvedValue(undefined);
     batchDeleteMutateAsync.mockResolvedValue(undefined);
@@ -626,7 +633,7 @@ describe("useIssueSurfaceController", () => {
       );
     });
 
-    expect(updateIssueMutate).toHaveBeenCalledWith(
+    expect(updateIssueMutateAsync).toHaveBeenCalledWith(
       {
         id: "issue-1",
         status: "in_progress",
@@ -638,12 +645,11 @@ describe("useIssueSurfaceController", () => {
         },
       },
       expect.objectContaining({
-        onError: expect.any(Function),
         onSettled: expect.any(Function),
       }),
     );
 
-    const options = updateIssueMutate.mock.calls[0]?.[1] as
+    const options = updateIssueMutateAsync.mock.calls[0]?.[1] as
       | { onSettled?: () => void }
       | undefined;
     options?.onSettled?.();
@@ -709,31 +715,119 @@ describe("useIssueSurfaceController", () => {
     await waitFor(() => expect(result.current.isRefreshing).toBe(false));
   });
 
-  it("debounces table search into the canonical server query without fetching the legacy flat window", async () => {
+  it.each(["table", "board", "list", "swimlane"] as const)("debounces %s search into the server query", async (mode) => {
     const store = getIssueSurfaceViewStore("project:p1");
-    store.getState().setViewMode("table");
+    store.getState().setViewMode(mode);
     listIssues.mockResolvedValue({ issues: [], total: 0 });
 
     const { result } = renderHook(
       () =>
         useIssueSurfaceController({
           scope: { type: "project", projectId: "p1" },
-          modes: ["table"],
+          modes: [mode],
         }),
       { wrapper: makeWrapper(qc, "project:p1") },
     );
 
     listIssues.mockClear();
 
-    act(() => result.current.setTableSearch("  Release train  "));
+    act(() => result.current.setIssueSearch("  Release train  "));
 
-    expect(result.current.tableSearch).toBe("  Release train  ");
+    expect(result.current.issueSearch).toBe("  Release train  ");
     expect(result.current.tableQuerySpec.search).toBeUndefined();
     await waitFor(() =>
       expect(result.current.tableQuerySpec.search).toBe("Release train"),
     );
-    expect(listIssues).not.toHaveBeenCalled();
-    expect(result.current.isEmpty).toBe(false);
+    if (mode === "table") {
+      expect(listIssues).not.toHaveBeenCalled();
+      expect(result.current.isEmpty).toBe(false);
+    } else {
+      // The fixture adapts group and facet queries to one call per status.
+      await waitFor(() => expect(listIssues).toHaveBeenCalledWith(expect.objectContaining({ search: "Release train" })));
+    }
+    act(() => result.current.setIssueSearch(""));
+    await waitFor(() => expect(result.current.tableQuerySpec.search).toBeUndefined());
+  });
+
+  describe("search text across navigation", () => {
+    const entries = new Map<string, string>();
+    const adapter: ScrollRestorationAdapter = {
+      get: () => undefined,
+      getViewState: (key) => entries.get(key),
+      setViewState: (key, value) => {
+        if (value === undefined) entries.delete(key);
+        else entries.set(key, value);
+      },
+    };
+    const projectA: IssueScope = { type: "project", projectId: "p1" };
+    const projectB: IssueScope = { type: "project", projectId: "p2" };
+    const open = (initialProps: { scope: IssueScope; searchViewKey?: string; search?: string }) => {
+      const Inner = makeWrapper(qc, "project:p1");
+      return renderHook((props: typeof initialProps) => useIssueSurfaceController({ ...props, modes: ["list"] }), {
+        initialProps,
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <ScrollRestorationProvider adapter={adapter}>
+            <Inner>{children}</Inner>
+          </ScrollRestorationProvider>
+        ),
+      });
+    };
+    const requestedSearches = () =>
+      listIssueTableRows.mock.calls.map(([request]) => (request as { query: { search?: string } }).query.search);
+
+    beforeEach(() => {
+      entries.clear();
+      getIssueSurfaceViewStore("project:p1").getState().setViewMode("list");
+      listIssues.mockResolvedValue({ issues: [], total: 0 });
+    });
+
+    it("comes back with the text and sends it in the first request", async () => {
+      const first = open({ scope: projectA, searchViewKey: "default" });
+      act(() => first.result.current.setIssueSearch("release train"));
+      first.unmount();
+      qc.clear();
+      listIssueTableRows.mockClear();
+
+      const back = open({ scope: projectA, searchViewKey: "default" });
+      expect(back.result.current.issueSearch).toBe("release train");
+      await waitFor(() => expect(listIssueTableRows).toHaveBeenCalled());
+      expect(new Set(requestedSearches())).toEqual(new Set(["release train"]));
+
+      act(() => back.result.current.setIssueSearch(""));
+      expect(entries.size).toBe(0);
+      back.unmount();
+      expect(open({ scope: projectA, searchViewKey: "default" }).result.current.issueSearch).toBe("");
+    });
+
+    it("keeps each scope's and each view's text apart, also without a remount", () => {
+      const view = open({ scope: projectA, searchViewKey: "default" });
+      act(() => view.result.current.setIssueSearch("built-in text"));
+
+      view.rerender({ scope: projectA, searchViewKey: "view:v1" });
+      expect(view.result.current.issueSearch).toBe("");
+      expect(view.result.current.tableQuerySpec.search).toBeUndefined();
+      act(() => view.result.current.setIssueSearch("view text"));
+
+      view.rerender({ scope: projectB, searchViewKey: "default" });
+      expect(view.result.current.issueSearch).toBe("");
+
+      // The debounced value follows at once: no request with another list's text.
+      view.rerender({ scope: projectA, searchViewKey: "default" });
+      expect(view.result.current.issueSearch).toBe("built-in text");
+      expect(view.result.current.tableQuerySpec.search).toBe("built-in text");
+      view.rerender({ scope: projectA, searchViewKey: "view:v1" });
+      expect(view.result.current.tableQuerySpec.search).toBe("view text");
+    });
+
+    it("stores nothing for a transient surface or a host that owns the search", () => {
+      const transient = open({ scope: projectA });
+      act(() => transient.result.current.setIssueSearch("temporary"));
+      expect(transient.result.current.issueSearch).toBe("temporary");
+      const hosted = open({ scope: projectA, searchViewKey: "default", search: "host text" });
+      act(() => hosted.result.current.setIssueSearch("ignored"));
+      expect(hosted.result.current.tableQuerySpec.search).toBe("host text");
+      expect(entries.size).toBe(0);
+    });
   });
 
   it("loads only the Table facet whose filter submenu is active", async () => {

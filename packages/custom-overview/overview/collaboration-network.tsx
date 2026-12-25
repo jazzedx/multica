@@ -95,11 +95,11 @@ export function CollaborationNetwork({ agents, edges, squads, squadFilter, onlin
   }
 
   return (
-    <div className="grid min-w-0 xl:grid-cols-[minmax(0,1fr)_260px]">
-      <div className="min-w-0 overflow-x-auto border-b xl:border-r xl:border-b-0">
+    <div className="grid min-w-0 @4xl/network:grid-cols-[minmax(0,1fr)_260px]">
+      <div className="min-w-0 overflow-x-auto border-b @4xl/network:border-r @4xl/network:border-b-0">
         <svg
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-          className="h-auto min-w-[680px] w-full"
+          className="h-auto min-w-170 w-full"
           role="group"
           aria-label={t(($) => $.collaboration)}
         >
@@ -161,23 +161,33 @@ export function CollaborationNetwork({ agents, edges, squads, squadFilter, onlin
                 aria-pressed={isActive}
                 onClick={() => setSelectedId(item.agent.id)}
                 onKeyDown={(event) => selectOnKey(event, item.agent.id)}
-                className="cursor-pointer outline-none"
+                // Full opacity while focused, or the ring of a dimmed node
+                // would be dimmed with it.
+                className="group/node cursor-pointer outline-none focus-visible:opacity-100"
                 opacity={connected ? 1 : 0.3}
               >
+                <circle
+                  data-slot="focus-ring"
+                  r={radius + 4}
+                  fill="none"
+                  stroke="var(--ring)"
+                  strokeWidth="2"
+                  className="opacity-0 group-focus-visible/node:opacity-100"
+                />
                 {isActive && (
                   <circle r={radius + 9} fill="none" stroke="var(--info)" strokeWidth="1.5" strokeDasharray="3 4" />
                 )}
                 <circle
                   r={radius}
                   fill={isActive ? "var(--info)" : "var(--surface)"}
-                  stroke={isActive ? "var(--info)" : isLeader ? "var(--warning)" : "var(--border-strong,var(--border))"}
+                  stroke={isActive ? "var(--info)" : isLeader ? "var(--warning)" : "var(--border)"}
                   strokeWidth={isLeader ? 2.5 : 1.5}
                   className="transition-[fill,stroke] duration-150"
                 />
                 <text
                   textAnchor="middle"
                   dominantBaseline="central"
-                  fill={isActive ? "var(--info-foreground)" : "var(--foreground)"}
+                  fill={isActive ? "var(--background)" : "var(--foreground)"}
                   fontSize={Math.min(15, radius * 0.65)}
                   fontWeight="600"
                   pointerEvents="none"
@@ -234,9 +244,9 @@ export function CollaborationNetwork({ agents, edges, squads, squadFilter, onlin
           </div>
 
           <div className="grid grid-cols-3 divide-x rounded-lg border bg-muted/25 py-3 text-center">
-            <div><div className="text-title-sm font-semibold">{active.issueCount}</div><div className="text-caption text-muted-foreground">{t(($) => $.tasks)}</div></div>
-            <div><div className="text-title-sm font-semibold">{active.partnerCount}</div><div className="text-caption text-muted-foreground">{t(($) => $.partners)}</div></div>
-            <div><div className="text-title-sm font-semibold">{active.squadIds.length}</div><div className="text-caption text-muted-foreground">{t(($) => $.squads)}</div></div>
+            <div><div className="text-title-sm font-medium">{active.issueCount}</div><div className="text-caption text-muted-foreground">{t(($) => $.tasks)}</div></div>
+            <div><div className="text-title-sm font-medium">{active.partnerCount}</div><div className="text-caption text-muted-foreground">{t(($) => $.partners)}</div></div>
+            <div><div className="text-title-sm font-medium">{active.squadIds.length}</div><div className="text-caption text-muted-foreground">{t(($) => $.squads)}</div></div>
           </div>
 
           <div className="min-h-0 flex-1">

@@ -113,7 +113,7 @@ export function UsageTrendCard({
   return (
     <div className="rounded-lg border bg-card p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <h4 className="text-body font-semibold">{title}</h4>
+        <h4 className="text-body font-medium">{title}</h4>
         <div className="flex flex-wrap items-center gap-2">
           <Segmented
             label={t(($) => $.daily.metric_label)}
@@ -129,7 +129,7 @@ export function UsageTrendCard({
           <DimSegmented allowedDims={allowedDims} value={effectiveDim} onChange={setDim} />
         </div>
       </div>
-      <div className="min-h-[240px]">
+      <div className="min-h-60">
         {isEmpty ? (
           <div className="flex aspect-[3/1] flex-col items-center justify-center gap-2 rounded-md border border-dashed bg-muted/20 p-6 text-center">
             <BarChart3 className="h-5 w-5 text-faint-foreground" />

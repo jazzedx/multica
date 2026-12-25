@@ -6,6 +6,7 @@ import {
   buildRunStages,
   buildStageRows,
   collectStageAdvice,
+  isLiveRun,
   pairedToolLatencies,
   spanSeconds,
   type StageId,
@@ -207,5 +208,16 @@ describe("buildRunStages", () => {
     expect(rows.find((row) => row.taskId === "r1")?.issueLabel).toBe("MULT-1");
     expect(rows.find((row) => row.taskId === "r1")?.tokens).toBeNull();
     expect(rows.find((row) => row.taskId === "r2")?.tokens).toBe(5);
+  });
+});
+
+describe("isLiveRun", () => {
+  it("follows runs that can still write messages and stops at a final state", () => {
+    for (const status of ["queued", "dispatched", "waiting_local_directory", "running"] as const) {
+      expect(isLiveRun(task({ status }))).toBe(true);
+    }
+    for (const status of ["completed", "failed", "cancelled"] as const) {
+      expect(isLiveRun(task({ status }))).toBe(false);
+    }
   });
 });

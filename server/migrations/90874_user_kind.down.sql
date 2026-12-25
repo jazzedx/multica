@@ -1,0 +1,3 @@
+ALTER TABLE "user"
+    DROP CONSTRAINT IF EXISTS user_kind_known,
+    DROP COLUMN IF EXISTS kind;

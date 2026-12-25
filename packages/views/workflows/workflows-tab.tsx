@@ -242,7 +242,7 @@ function WorkflowRow({ workflow, projects, href }: { workflow: IssueWorkflow; pr
  * Controls on the row sit above it with `relative z-10`.
  */
 const ROW_LINK_CLASS =
-  "min-w-0 max-w-[40%] shrink-0 truncate text-body font-semibold outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring";
+  "min-w-0 max-w-[40%] shrink-0 truncate text-body font-medium outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring";
 
 function WorkflowRowLayout({
   name,
@@ -325,7 +325,7 @@ function WorkflowUsage({ name, projects, isDefault }: { name: string; projects: 
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 gap-0 p-0">
         <div className="flex min-w-0 items-baseline gap-1.5 px-3 pb-2 pt-3">
-          <PopoverTitle className="truncate text-label font-semibold">{name}</PopoverTitle>
+          <PopoverTitle className="truncate text-label font-medium">{name}</PopoverTitle>
           <PopoverDescription className="shrink-0 text-caption">
             {t(($) => $.workflows.settings.projects, { count: sorted.length })}
           </PopoverDescription>
@@ -398,7 +398,7 @@ function StepChain({ steps }: { steps: IssueWorkflowStep[] }) {
           <span key={step.status_key} className="inline-flex items-center gap-1">
             {index > 0 && <ArrowRight aria-hidden className="size-3 text-faint-foreground" />}
             <span
-              className={`inline-flex h-[22px] items-center gap-1.5 rounded-full border border-surface-border bg-card pl-2 text-caption ${handler ? "pr-0.5" : "pr-2"}`}
+              className={`inline-flex h-5.5 items-center gap-1.5 rounded-full border border-surface-border bg-card pl-2 text-caption ${handler ? "pr-0.5" : "pr-2"}`}
             >
               <StatusIcon
                 status={step.status_key}

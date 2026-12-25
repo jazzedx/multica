@@ -106,7 +106,7 @@ function Children({
   const remaining = entries.length - shown;
 
   return (
-    <ul className={cn(depth > 1 && "ml-[7px] border-l border-border pl-3")}>
+    <ul className={cn(depth > 1 && "ml-2 border-l border-border pl-3")}>
       {entries.slice(0, shown).map(([key, item]) => (
         <Node
           key={key}

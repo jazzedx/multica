@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, within, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SidebarProvider, useSidebar } from "@multica/ui/components/ui/sidebar";
@@ -7,7 +7,9 @@ import {
   BILLING_WORKSPACE_SUBSCRIPTIONS_FLAG,
   PLUGINS_V1_FLAG,
 } from "@multica/core/feature-flags";
+import { renderToStaticMarkup } from "react-dom/server";
 import { renderWithI18n } from "../../test/i18n";
+import { FEATURE_SECTIONS, useFeatureLabel, visibleFeatures } from "../../feature-map";
 import { ScrollRestorationProvider } from "../../platform";
 
 // This file tests the settings SHELL — the chrome around the tabs — so every
@@ -59,7 +61,11 @@ vi.mock("./properties-tab", stub("PropertiesTab"));
 vi.mock("./quick-actions-tab", stub("QuickActionsTab"));
 vi.mock("./keyboard-shortcuts-tab", stub("KeyboardShortcutsTab"));
 vi.mock("./plugins-tab", stub("PluginsTab"));
+vi.mock("./relays-tab", stub("RelaysTab"));
+vi.mock("./servers-settings-tab", stub("ServersSettingsTab"));
+vi.mock("./self-hosted-tab", stub("SelfHostedTab"));
 vi.mock("./mcp-tab", stub("McpTab"));
+vi.mock("./multica-mcp-tab", stub("MulticaMcpTab"));
 vi.mock("./billing-tab", stub("BillingTab"));
 // The search index reads cached notification preferences; the shell has none.
 vi.mock("@tanstack/react-query", async (importOriginal) => ({
@@ -86,8 +92,13 @@ vi.mock("@multica/core/workspace/avatar-url", () => ({
 vi.mock("@multica/core/permissions", () => ({
   useCurrentMember: () => ({ role: shell.role, isLoading: shell.roleLoading }),
 }));
+const memberAuth = vi.hoisted(() => ({ changePassword: vi.fn(), logout: vi.fn() }));
+vi.mock("@multica/core/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@multica/core/api")>()),
+  api: { passwordTransportAvailable: () => true, getToken: () => null, changePassword: memberAuth.changePassword },
+}));
 vi.mock("@multica/core/auth", () => {
-  const state = { user: { id: "user-1", name: "Ada Lovelace", avatar_url: null } };
+  const state = { logout: memberAuth.logout, user: { id: "user-1", name: "Ada Lovelace", avatar_url: null } };
   const useAuthStore = Object.assign(
     (selector?: (s: typeof state) => unknown) =>
       selector ? selector(state) : state,
@@ -140,6 +151,7 @@ beforeEach(() => {
   shell.role = "owner";
   shell.roleLoading = false;
   tabs.channelDetail = false;
+  configStore.setState({ passwordAuth: false });
   configStore.getState().setFeatureFlags({});
   replace.mockClear();
   push.mockClear();
@@ -176,6 +188,23 @@ describe("SettingsPage nav trigger", () => {
     expect(trigger().className).toContain("lg:hidden");
   });
 
+  it("offers settings search below md, with results in place of the page select", () => {
+    // jsdom applies no stylesheet, so the CSS gates are asserted by class.
+    renderWithI18n(<SettingsPage />);
+    const input = screen.getByRole("searchbox", { name: "Search settings" });
+    const select = screen.getByRole("combobox", { name: "Go to settings page" });
+    const hiddenAncestor = (node: HTMLElement) => node.closest(".hidden");
+    expect(hiddenAncestor(input)).toBeNull();
+    expect(hiddenAncestor(select)).toBeNull();
+
+    fireEvent.change(input, { target: { value: "members" } });
+
+    expect(hiddenAncestor(input)).toBeNull();
+    expect(hiddenAncestor(select)).not.toBeNull();
+    expect(nav().classList.contains("hidden")).toBe(false);
+    expect(within(nav()).getAllByRole("option").length).toBeGreaterThan(0);
+  });
+
   it("still renders standalone, without a sidebar around it", () => {
     // Desktop mounts settings inside its own shell; the trigger has to no-op
     // rather than throw when there is no SidebarProvider above it.
@@ -199,7 +228,10 @@ describe("SettingsPage header", () => {
     { search: "tab=shortcuts", label: "Shortcuts" },
     { search: "tab=members", label: "Members" },
     { search: "tab=channels", label: "Messaging" },
+    { search: "tab=relays", label: "Relays" },
+    { search: "tab=self-hosted", label: "Self-hosted cloud" },
     { search: "tab=mcp", label: "MCP servers" },
+    { search: "tab=multica-mcp", label: "Multica MCP" },
   ])("names the $label section in the page header", ({ search, label }) => {
     navigationState.search = search;
     renderWithI18n(<SettingsPage />);
@@ -261,6 +293,18 @@ describe("SettingsPage scroll restoration", () => {
     const labels = screen.getByText("LabelsTab").closest<HTMLElement>("[data-tab-scroll-root]")!;
     expect(labels.getAttribute("data-tab-scroll-root")).toBe("settings:labels:");
     expect(labels.scrollTop).toBe(0);
+  });
+
+  it("reserves symmetrical scrollbar gutters so switching between long and short tab views does not jump page width", () => {
+    renderWithI18n(<SettingsPage />);
+
+    const scrollRoot = screen
+      .getByText("AccountTab")
+      .closest<HTMLElement>("[data-tab-scroll-root]")!;
+    expect(scrollRoot.className).toContain("[scrollbar-gutter:stable_both-edges]");
+
+    const nav = screen.getByRole("navigation", { name: "Settings" });
+    expect(nav).toHaveClass("overflow-x-hidden", "overflow-y-auto", "scrollbar-gutter-panel");
   });
 });
 
@@ -361,6 +405,27 @@ describe("SettingsPage workspace subscription feature flag", () => {
 });
 
 describe("SettingsPage information architecture", () => {
+  it("changes an activated member's password through Personal settings and signs out after success", async () => {
+    configStore.setState({ passwordAuth: true });
+    navigationState.search = "tab=change-password";
+    renderWithI18n(<SettingsPage />);
+    const personal = within(nav()).getByRole("region", { name: "Personal" });
+    expect(within(personal).getByRole("link", { name: "Change password" })).toHaveAttribute("aria-current", "page");
+    const save = screen.getByRole("button", { name: "Change password" });
+    fireEvent.change(screen.getByLabelText("Current password"), { target: { value: "existing passphrase" } });
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "" } });
+    fireEvent.click(save);
+    expect(memberAuth.changePassword).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "replacement phrase" } });
+    memberAuth.changePassword.mockRejectedValueOnce(new Error("unavailable"));
+    fireEvent.click(save);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Check your details");
+    expect(memberAuth.logout).not.toHaveBeenCalled();
+    fireEvent.click(save);
+    await waitFor(() => expect(memberAuth.logout).toHaveBeenCalledOnce());
+    expect(memberAuth.changePassword).toHaveBeenLastCalledWith("existing passphrase", "replacement phrase");
+  });
+
   it("lists pages in flat sections under a single level of headings", () => {
     renderWithI18n(<SettingsPage />);
     const sections = within(nav()).getAllByRole("region");
@@ -368,20 +433,34 @@ describe("SettingsPage information architecture", () => {
       "Personal",
       "Workspace",
       "Issues & workflow",
-      "Connections & extensions",
+      "Integrations",
+      "Infrastructure",
     ]);
     const personal = within(nav()).getByRole("region", { name: "Personal" });
-    expect(within(personal).getByRole("link", { name: "Preferences" })).toBeInTheDocument();
+    expect(within(personal).queryByRole("link", { name: "Change password" })).toBeNull();
+    for (const name of ["Profile", "Preferences", "Appearance", "Shortcuts"]) {
+      expect(within(personal).getByRole("link", { name })).toBeInTheDocument();
+    }
     expect(within(personal).getByRole("link", { name: "API tokens" })).toBeInTheDocument();
 
     const workspace = within(nav()).getByRole("region", { name: "Workspace" });
     expect(within(workspace).getByRole("link", { name: "Members" })).toBeInTheDocument();
     const issues = within(nav()).getByRole("region", { name: "Issues & workflow" });
     expect(within(issues).getByRole("link", { name: "Workflows" })).toBeInTheDocument();
-    const connections = within(nav()).getByRole("region", { name: "Connections & extensions" });
-    for (const name of ["Code", "Messaging", "MCP servers"]) {
-      expect(within(connections).getByRole("link", { name })).toBeInTheDocument();
-    }
+    const integrations = within(nav()).getByRole("region", { name: "Integrations" });
+    expect(within(integrations).getAllByRole("link").map((link) => link.textContent)).toEqual([
+      "Code repositories",
+      "Messaging",
+      "WeLink notifications",
+      "MCP servers",
+      "Multica MCP",
+    ]);
+    const infrastructure = within(nav()).getByRole("region", { name: "Infrastructure" });
+    expect(within(infrastructure).getAllByRole("link").map((link) => link.textContent)).toEqual([
+      "Self-hosted cloud",
+      "Relays",
+      "Server connections",
+    ]);
   });
 
   it("keeps retired pages out of navigation", () => {
@@ -407,7 +486,7 @@ describe("SettingsPage information architecture", () => {
     navigationState.search = "tab=repositories&github_connected=1";
     renderWithI18n(<SettingsPage />);
     expect(screen.getByText("CodeTab")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Code" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Code repositories" })).toHaveAttribute(
       "aria-current",
       "page",
     );
@@ -447,6 +526,41 @@ describe("SettingsPage information architecture", () => {
     expect(replace).toHaveBeenLastCalledWith("/acme/apps?tab=accounts&connected=notion");
   });
 
+  // One small render per case: the full SettingsPage is heavy, and a single
+  // test rendering it a dozen times timed out under a parallel suite run.
+  const lockedTabs = [
+    { tab: "relays", content: "RelaysTab", name: "Relays" },
+    { tab: "servers", content: "ServersSettingsTab", name: "Server connections" },
+  ] as const;
+
+  it.each(lockedTabs)("waits for the role before mounting $tab, then shows it to a member", ({ tab, content }) => {
+    navigationState.search = `tab=${tab}`;
+    shell.role = null;
+    shell.roleLoading = true;
+    const { rerender } = renderWithI18n(<SettingsPage />);
+    expect(screen.queryByText(content)).toBeNull();
+    shell.roleLoading = false;
+    shell.role = "member";
+    rerender(<SettingsPage />);
+    expect(screen.getByText(content)).toBeInTheDocument();
+  });
+
+  it.each(
+    lockedTabs.flatMap((page) => (["member", "guest", "admin", "owner"] as const).map((role) => ({ ...page, role }))),
+  )("shows $tab to a $role locked like other admin-managed pages", ({ tab, content, name, role }) => {
+    navigationState.search = `tab=${tab}`;
+    shell.role = role;
+    renderWithI18n(<SettingsPage />);
+    const link = screen.queryByRole("link", { name: new RegExp(`^${name}`) });
+    // Guests see only their personal pages; everyone else gets the page,
+    // and members see the lock (the page itself shows the read-only notice).
+    expect(Boolean(link)).toBe(role !== "guest");
+    expect(Boolean(screen.queryByText(content))).toBe(role !== "guest");
+    if (link) {
+      expect(Boolean(within(link).queryByLabelText(/Only owners/))).toBe(role === "member");
+    }
+  });
+
   it("marks pages a member can only view", () => {
     shell.role = "member";
     renderWithI18n(<SettingsPage />);
@@ -454,9 +568,11 @@ describe("SettingsPage information architecture", () => {
     expect(
       within(general).getByLabelText("Only owners and admins can change this"),
     ).toBeInTheDocument();
-    // Labels stay editable for every member, so they carry no lock.
+    // Labels and Multica MCP stay available to every member, so they carry no lock.
     const labels = screen.getByRole("link", { name: "Labels" });
     expect(within(labels).queryByLabelText(/Only owners/)).toBeNull();
+    const multicaMcp = screen.getByRole("link", { name: "Multica MCP" });
+    expect(within(multicaMcp).queryByLabelText(/Only owners/)).toBeNull();
   });
 
   it("places platform settings in a device group", () => {
@@ -506,6 +622,35 @@ describe("SettingsPage search", () => {
     );
   });
 
+  it("closes the results below md once one is chosen", () => {
+    renderWithI18n(<SettingsPage />);
+    const input = screen.getByRole("searchbox", { name: "Search settings" });
+
+    fireEvent.change(input, { target: { value: "time zone" } });
+    const results = screen.getByRole("listbox", { name: "Search settings" });
+    fireEvent.click(within(results).getByRole("option", { name: /Time zone/ }));
+
+    expect(push).toHaveBeenCalledWith("/acme/settings?tab=preferences&section=timezone");
+    expect(input).toHaveValue("");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    const select = screen.getByRole("combobox", { name: "Go to settings page" });
+    expect(select.closest(".hidden")).toBeNull();
+  });
+
+  it("keeps the results beside the page from md up", () => {
+    layout.compact = false;
+    renderWithI18n(<SettingsPage />);
+    const input = screen.getByRole("searchbox", { name: "Search settings" });
+
+    fireEvent.change(input, { target: { value: "time zone" } });
+    const results = screen.getByRole("listbox", { name: "Search settings" });
+    fireEvent.click(within(results).getByRole("option", { name: /Time zone/ }));
+
+    expect(push).toHaveBeenCalledWith("/acme/settings?tab=preferences&section=timezone");
+    expect(input).toHaveValue("time zone");
+    expect(screen.getByRole("listbox", { name: "Search settings" })).toBeInTheDocument();
+  });
+
   it("opens the highlighted result from the keyboard and clears on Escape", () => {
     renderWithI18n(<SettingsPage />);
     const input = screen.getByRole("searchbox", { name: "Search settings" });
@@ -533,6 +678,36 @@ describe("SettingsPage search", () => {
     expect(push).toHaveBeenCalledWith(
       "/acme/settings?tab=preferences&section=issue-opening",
     );
+  });
+
+  // Renamed pages stay findable by their old names and by everyday words,
+  // read from the feature registry's keywords in English and Chinese.
+  it.each([
+    ["relay", "relays"],
+    ["中转", "relays"],
+    ["ssh", "servers"],
+    ["Servers", "servers"],
+    ["服务器", "servers"],
+    ["服务账号", "self-hosted"],
+    ["gitlab", "code"],
+    ["代码", "code"],
+    ["令牌", "tokens"],
+  ])("finds the page by the word %s", (query, tab) => {
+    // Opens every result in turn, so use the width that keeps the list open.
+    layout.compact = false;
+    renderWithI18n(<SettingsPage />);
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search settings" }), {
+      target: { value: query },
+    });
+    const results = screen.getByRole("listbox", { name: "Search settings" });
+    const opened = within(results)
+      .getAllByRole("option")
+      .map((option) => {
+        push.mockClear();
+        fireEvent.click(option);
+        return push.mock.calls[0]?.[0] as string | undefined;
+      });
+    expect(opened).toContain(`/acme/settings?tab=${tab}`);
   });
 
   it("does not offer pages hidden by feature flags", () => {
@@ -603,5 +778,81 @@ describe("SettingsPage search for the browser notifications row", () => {
     expect(
       within(results).getByRole("option", { name: /Show system notifications/ }),
     ).toBeInTheDocument();
+  });
+});
+
+// The feature map lists every Settings tab with its own copy of the tab's
+// icon, section and admin gating. Render the real page and hold the two in
+// step, so regrouping or re-iconing a tab fails here until the registry
+// follows.
+describe("SettingsPage matches the feature registry", () => {
+  type Resolved = { id: string; tab: string; name: string; section: string; adminManaged: boolean; icon: string };
+  const resolved: { entries: Resolved[] } = { entries: [] };
+
+  function RegistryProbe({ role }: { role: "owner" | "member" }) {
+    const resolveLabel = useFeatureLabel();
+    const viewer = {
+      role,
+      flags: { [PLUGINS_V1_FLAG]: true, [BILLING_WORKSPACE_SUBSCRIPTIONS_FLAG]: true },
+      capabilities: new Set(["password-auth"] as const),
+    };
+    resolved.entries = visibleFeatures(viewer)
+      .filter((entry) => entry.space === "settings")
+      .map((entry) => ({
+        id: entry.id,
+        tab: entry.target.kind === "settings" ? entry.target.tab : "",
+        name: resolveLabel(entry.label),
+        section: resolveLabel(FEATURE_SECTIONS.find((section) => section.id === entry.section)!.label),
+        adminManaged: entry.adminManaged === true,
+        icon: renderToStaticMarkup(<entry.icon className="size-4 shrink-0" aria-hidden="true" />),
+      }));
+    return null;
+  }
+
+  function renderBoth(role: "owner" | "member") {
+    shell.role = role;
+    configStore.setState({ passwordAuth: true });
+    configStore.getState().setFeatureFlags({ [PLUGINS_V1_FLAG]: true, [BILLING_WORKSPACE_SUBSCRIPTIONS_FLAG]: true });
+    renderWithI18n(
+      <>
+        <SettingsPage />
+        <RegistryProbe role={role} />
+      </>,
+    );
+    return within(nav())
+      .getAllByRole("region")
+      .flatMap((region) =>
+        within(region)
+          .getAllByRole("link")
+          .map((link) => ({
+            tab: new URL(link.getAttribute("href")!, "http://x").searchParams.get("tab"),
+            name: link.textContent,
+            section: within(region).getByRole("heading").textContent,
+            locked: link.querySelector("svg[aria-label]") !== null,
+            icon: link.querySelector("svg[aria-hidden]")!.outerHTML,
+          })),
+      );
+  }
+
+  it("lists the same tabs, in order, with the same names, sections and icons", () => {
+    const page = renderBoth("owner");
+    expect(page.map((item) => item.tab)).toEqual(resolved.entries.map((entry) => entry.tab));
+    for (const [index, entry] of resolved.entries.entries()) {
+      const item = page[index]!;
+      expect({ id: entry.id, name: item.name, section: item.section, icon: item.icon }).toEqual({
+        id: entry.id,
+        name: entry.name,
+        section: entry.section,
+        icon: entry.icon,
+      });
+    }
+  });
+
+  it("locks for a member exactly the tabs the registry marks admin-managed", () => {
+    const page = renderBoth("member");
+    expect(page.map((item) => item.tab)).toEqual(resolved.entries.map((entry) => entry.tab));
+    for (const [index, entry] of resolved.entries.entries()) {
+      expect({ id: entry.id, locked: page[index]!.locked }).toEqual({ id: entry.id, locked: entry.adminManaged });
+    }
   });
 });

@@ -1,0 +1,18 @@
+{
+  "url": "https://vertex-harness.poissonsoft.com",
+  "workspace": "vertex-ai",
+  "reference_agent": "yrf-test",
+  "reference_agent_id": "aaa0aca5-5271-47ff-ab0b-561f46da9bdb",
+  "squad": {
+    "name": "Vertex Harness",
+    "description": "Vertex 研发流水线，从需求分析和方案设计到开发、验收，以及向 Gitea / GitLab 的 PR/MR 合入。",
+    "leader": "Vertex Harness"
+  },
+  "development": {
+    "workspace_root": "/data/workspace",
+    "checkout": "/data/workspace",
+    "gitea": "http://115.120.248.11:3300",
+    "repository": "http://115.120.248.11:3300/Vertex-Harness/ps-vertex-solution.git",
+    "default_branch": "main"
+  }
+}

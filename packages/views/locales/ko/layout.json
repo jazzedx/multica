@@ -1,6 +1,8 @@
 {
   "nav": {
     "overview": "개요",
+    "repositories": "Code activity",
+    "servers": "서버",
     "inbox": "인박스",
     "chat": "채팅",
     "my_issues": "내 태스크",
@@ -10,13 +12,14 @@
     "agents": "에이전트",
     "squads": "스쿼드",
     "usage": "분석",
+    "boards": "Delivery efficiency",
     "runtimes": "런타임",
     "skills": "스킬",
     "apps": "앱",
     "settings": "설정",
     "views": "뷰",
-    "cockpit": "FDE 工作台",
-    "docs": "문서"
+    "docs": "문서",
+    "cockpit": "FDE 工作台"
   },
   "tab": {
     "issue": "태스크",
@@ -37,12 +40,15 @@
     "docFolder": "폴더"
   },
   "help": {
+    "feature_map": "Feature map",
+    "feedback_hub": "Send to Feedback hub",
     "trigger": "도움말",
     "download_desktop": "데스크톱 앱",
     "docs": "도움말 문서",
     "changelog": "변경 로그",
     "discord": "Discord",
     "star_on_github": "GitHub에서 Star 하기",
+    "starred_on_github": "GitHub에서 Star 완료",
     "feedback": "피드백",
     "server_version": "서버 버전 {{version}}"
   },
@@ -73,7 +79,16 @@
     "star": "Star",
     "star_label": "GitHub에서 Multica에 Star 하기",
     "later": "나중에",
-    "close": "닫기"
+    "close": "닫기",
+    "title_agents_other": "에이전트가 태스크 {{count}}개를 완료했습니다",
+    "body_direct": "Multica가 도움이 되었다면 클릭 한 번으로 GitHub에 Star를 남길 수 있습니다.",
+    "body_fallback": "로컬 gh로 Star를 완료하지 못했습니다. GitHub에서 직접 열 수 있습니다.",
+    "starring": "Star 처리 중...",
+    "open_github": "GitHub 열기",
+    "dont_ask_again": "다시 묻지 않기",
+    "starred_title": "Multica에 Star를 남겨 주셔서 감사합니다",
+    "starred_body": "로컬 gh CLI를 통해 GitHub에 Star를 완료했습니다.",
+    "dismiss_failed": "설정을 저장하지 못했습니다. 다시 시도해 주세요."
   },
   "workspace_loader": {
     "loading_workspace": "워크스페이스 로딩 중...",
@@ -98,15 +113,21 @@
     "show_fewer_pins": "접기"
   },
   "spaces": {
-    "work": "작업",
     "boards": "보드",
+    "work": "작업",
     "team": "팀"
   },
   "rail": {
+    "boards": "보드",
     "label": "앱 탐색",
+    "resize_width": "탐색 모음 너비 조정",
+    "width_menu": "탐색 모음 너비",
+    "width_compact": "컴팩트",
+    "width_standard": "표준",
+    "width_wide": "넓게",
+    "width_reset": "기본 너비로 복원",
     "sheet_description": "뷰와 워크스페이스를 전환합니다.",
     "work": "작업",
-    "boards": "보드",
     "team": "팀",
     "chat": "채팅",
     "autopilots": "자동화",
@@ -130,7 +151,10 @@
   },
   "bottom_bar": {
     "label": "상태 표시줄",
-    "working_other": "에이전트 {{count}}개 작업 중"
+    "working_other": "에이전트 {{count}}개 작업 중",
+    "realtime_paused": "실시간 업데이트 일시 중지됨",
+    "realtime_reconnect": "다시 연결",
+    "realtime_paused_hint": "실시간 연결이 끊어졌습니다. 주기적으로 새로고침하는 중이며, 클릭하면 지금 바로 다시 연결하고 새로고침합니다."
   },
   "panels": {
     "work": {
@@ -145,6 +169,19 @@
       "project_issues_empty": "태스크가 없습니다",
       "project_issues_error": "태스크를 불러오지 못했습니다",
       "project_issues_retry": "다시 시도",
+      "issue_move_title": "{{issue}}을(를) {{project}}(으)로 옮길까요?",
+      "issue_move_title_no_project": "{{issue}}을(를) 프로젝트에서 제거할까요?",
+      "issue_move_description": "프로젝트가 {{from}}에서 {{to}}(으)로 변경됩니다.",
+      "issue_move_description_no_project": "{{from}}에 더 이상 속하지 않게 됩니다.",
+      "issue_move_confirm": "{{project}}(으)로 이동",
+      "issue_move_confirm_no_project": "프로젝트에서 제거",
+      "issue_drag_blocked": "여기에 놓을 수 없습니다",
+      "issue_move_failed": "태스크를 옮기지 못했습니다. 다시 시도해 주세요.",
+      "issue_pin_project": "프로젝트에서 고정",
+      "issue_unpin_project": "프로젝트 고정 해제",
+      "issue_pinned_project": "프로젝트에서 고정됨",
+      "issue_order_failed": "프로젝트 순서를 변경하지 못했습니다. 다시 시도해 주세요.",
+      "issue_reorder": "순서 변경",
       "project_issues_settings": "프로젝트 태스크",
       "settings_status": "상태",
       "settings_assignee": "담당자",
@@ -223,17 +260,10 @@
   },
   "account": {
     "trigger": "계정",
-    "profile": "프로필",
+    "personal_settings": "개인 설정",
+    "platform_admins": "Platform admins",
     "theme": "테마",
-    "themes": {
-      "light": "라이트",
-      "dark": "다크",
-      "system": "시스템"
-    },
-    "mode": "모드",
-    "appearance_settings": "모양 설정",
-    "language": "언어",
-    "shortcuts": "키보드 단축키"
+    "mode": "모드"
   },
   "collection": {
     "filter": "필터",

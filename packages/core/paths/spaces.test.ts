@@ -31,6 +31,12 @@ describe("spaceForPath", () => {
     [ws.skills(), "team"],
     [ws.appDetail("gmail"), "team"],
     [ws.usage(), "team"],
+    [ws.boards(), "boards"],
+    [ws.overview(), "boards"],
+    [ws.repositories(), "boards"],
+    [ws.repositoryActivity("r1", "abc"), "boards"],
+    [ws.servers(), "boards"],
+    [ws.serverDetail("s1"), "boards"],
     [ws.chatSession("c-1"), "chat"],
     [ws.autopilotDetail("ap-1"), "autopilots"],
     [`${ws.settings()}?tab=members`, "settings"],
@@ -39,6 +45,7 @@ describe("spaceForPath", () => {
   });
 
   it("returns null outside every space", () => {
+    expect(spaceForPath(ws.feedback())).toBeNull();
     expect(spaceForPath(ws.attachmentPreview("f-1"))).toBeNull();
     expect(spaceForPath("/acme")).toBeNull();
     expect(spaceForPath("/")).toBeNull();

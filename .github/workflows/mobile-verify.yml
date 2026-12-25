@@ -22,7 +22,7 @@ name: Mobile Verify
 
 on:
   push:
-    branches: [main]
+    branches: [vertex-dev]
     paths:
       - "apps/mobile/**"
       - "packages/core/**"
@@ -33,7 +33,7 @@ on:
       - "turbo.json"
       - ".github/workflows/mobile-verify.yml"
   pull_request:
-    branches: [main]
+    branches: [vertex-dev]
     paths:
       - "apps/mobile/**"
       - "packages/core/**"
@@ -44,6 +44,10 @@ on:
       - "turbo.json"
       - ".github/workflows/mobile-verify.yml"
 
+# The job reads the repository and writes nothing with the job token.
+permissions:
+  contents: read
+
 # Same rule as ci.yml: the push path filter only sees the commits in that
 # push, so a cancelled main run would never be re-checked.
 concurrency:
@@ -52,22 +56,41 @@ concurrency:
 
 jobs:
   mobile:
-    runs-on: ubuntu-latest
+    runs-on: multica-07
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v6.1.0
+        with:
+          persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v4.3.0
 
+      # Mobile sources can be present without being part of the pnpm workspace.
+      - name: Check mobile workspace membership
+        id: workspace
+        shell: bash
+        run: |
+          pnpm list -r --depth=-1 --json | node -e '
+            const projects = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+            const mobile = projects.some(project => project.name === "@multica/mobile");
+            if (!mobile) console.error("Mobile is outside this workspace. Skipping mobile checks.");
+            console.log("mobile=" + mobile);
+          ' >> "$GITHUB_OUTPUT"
+
+      # setup-node also saves the pnpm store during cleanup. No install means
+      # no store to save on a fresh runner.
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        if: steps.workspace.outputs.mobile == 'true'
+        uses: actions/setup-node@v6.5.0
         with:
           node-version: 22
           cache: pnpm
 
       - name: Install dependencies
-        run: pnpm install
+        if: steps.workspace.outputs.mobile == 'true'
+        run: pnpm install --frozen-lockfile
 
       - name: Type check, lint, and test
+        if: steps.workspace.outputs.mobile == 'true'
         run: pnpm exec turbo typecheck lint test --filter=@multica/mobile

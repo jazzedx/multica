@@ -18,9 +18,12 @@ func TestIssueWakeupSquadLeaderAttribution(t *testing.T) {
 		archived   bool
 		rotated    bool
 		foreign    bool
+		shared     bool
 		wantLeader bool
 	}{
 		{name: "current squad leader", assignee: "squad", wantLeader: true},
+		{name: "personal copy of a shared leader", assignee: "squad", shared: true, wantLeader: true},
+		{name: "personal copy after the leader rotated", assignee: "squad", shared: true, rotated: true},
 		{name: "ordinary squad worker", assignee: "squad", otherLead: true},
 		{name: "individually assigned leader", assignee: "agent"},
 		{name: "archived squad", assignee: "squad", archived: true},
@@ -32,6 +35,13 @@ func TestIssueWakeupSquadLeaderAttribution(t *testing.T) {
 			leader := agent
 			if tc.otherLead {
 				leader = f.privateAgentOwnedBy(t, f.UserID, "other leader")
+			}
+			if tc.shared {
+				author := f.member(t, "author")
+				leader = f.privateAgentOwnedBy(t, author, "shared leader")
+				f.Exec(t, "UPDATE agent SET share_definition=true,permission_mode='public_to' WHERE id=$1", leader)
+				f.Insert(t, "agent_invocation_target", testutil.Cols{"agent_id": leader, "target_type": "workspace", "target_id": f.WorkspaceID})
+				f.Exec(t, "UPDATE agent SET definition_source_id=$2 WHERE id=$1", agent, leader)
 			}
 			squad := f.Squad(t, "Wakeup squad", leader)
 			f.SquadMember(t, squad, "agent", agent)
@@ -75,6 +85,13 @@ func TestIssueWakeupSquadLeaderAttribution(t *testing.T) {
 			}
 			if task.SquadID != wantSquad {
 				t.Fatalf("squad_id=%s, want %s", util.UUIDToString(task.SquadID), util.UUIDToString(wantSquad))
+			}
+			wantDefinition := pgtype.UUID{}
+			if tc.shared && tc.wantLeader {
+				wantDefinition = parseTestUUID(t, leader)
+			}
+			if got := SquadDefinitionSource(task); got != wantDefinition {
+				t.Fatalf("squad definition=%s, want %s", util.UUIDToString(got), util.UUIDToString(wantDefinition))
 			}
 		})
 	}

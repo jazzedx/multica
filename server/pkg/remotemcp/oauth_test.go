@@ -66,3 +66,22 @@ func TestValidateOAuthMetadataRejectsUnsafeAdvancedOverride(t *testing.T) {
 		t.Fatal("unsafe authorization endpoint was accepted")
 	}
 }
+
+func TestProtectedResourceMatchesEndpoint(t *testing.T) {
+	endpoint, _ := url.Parse("https://mastergo.com/mcp/xf/sse")
+	if !protectedResourceMatchesEndpoint("https://mastergo.com/mcp", endpoint) {
+		t.Error("base resource path should cover the MCP endpoint")
+	}
+	if !protectedResourceMatchesEndpoint("https://mastergo.com/mcp/xf/sse", endpoint) {
+		t.Error("the endpoint itself should match")
+	}
+	if protectedResourceMatchesEndpoint("https://evil.example/mcp", endpoint) {
+		t.Error("another origin must not match")
+	}
+	if protectedResourceMatchesEndpoint("https://mastergo.com/mcp/xf/sse/extra", endpoint) {
+		t.Error("a deeper resource path must not match")
+	}
+	if protectedResourceMatchesEndpoint("https://mastergo.com/mcpother", endpoint) {
+		t.Error("a path with only a textual prefix must not match")
+	}
+}

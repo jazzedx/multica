@@ -1,5 +1,27 @@
 {
+  "binding": {
+    "from": "От {{author}}",
+    "shared": "Shared agent",
+    "my_copy": "Моя копия «{{name}}»",
+    "bound": "Мой компьютер привязан",
+    "offline": "Мой компьютер привязан (не в сети)",
+    "unbound": "Привязать при первом запуске",
+    "conflict": "Check my copies"
+  },
+  "setup": {
+    "title": "Выберите свой компьютер",
+    "description": "These shared agents will use your computer. Your copy is created automatically where it is missing.",
+    "empty": "Запустите Multica CLI на компьютере, войдите в рабочее пространство и повторите попытку.",
+    "offline": "Ожидает подключения",
+    "remember": "Запомнить компьютер для этой группы на этом устройстве",
+    "cancel": "Отмена",
+    "confirm": "Подтвердить и назначить",
+    "changed": "Состав группы изменился. Повторите попытку.",
+    "restore": "Привязка обновится, а задачи из очереди будут перенесены на этот компьютер."
+  },
+  "personal_runtime": "Shared agent · Requester’s computer",
   "page": {
+    "template_button": "Start from a template",
     "title": "Команды",
     "new_button": "Новый отряд",
     "empty_no_match": "Нет команд, соответствующих фильтрам.",

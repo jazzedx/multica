@@ -3,6 +3,7 @@ package lark
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -13,6 +14,38 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
+var legacyReceiptPool *pgxpool.Pool
+
+func TestMain(m *testing.M) {
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		os.Exit(m.Run())
+	}
+	ctx := context.Background()
+	admin, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "open Lark test admin pool: %v\n", err)
+		os.Exit(1)
+	}
+	pool, drop, err := testutil.OpenIsolatedDB(admin)
+	if err != nil {
+		admin.Close()
+		fmt.Fprintf(os.Stderr, "create Lark isolated test database: %v\n", err)
+		os.Exit(1)
+	}
+	legacyReceiptPool = pool
+	code := m.Run()
+	pool.Close()
+	if err := drop(); err != nil {
+		fmt.Fprintf(os.Stderr, "drop Lark isolated test database: %v\n", err)
+		if code == 0 {
+			code = 1
+		}
+	}
+	admin.Close()
+	os.Exit(code)
+}
+
 func legacyReceiptFixture(t *testing.T) (*pgxpool.Pool, *testutil.Fixture) {
 	t.Helper()
 	if os.Getenv("DATABASE_URL") == "" {
@@ -20,7 +53,10 @@ func legacyReceiptFixture(t *testing.T) (*pgxpool.Pool, *testutil.Fixture) {
 	}
 	// The backfill intentionally scans every workspace. A workspace fixture
 	// on the shared test DB would also pick up other packages' active rows.
-	pool := testutil.IsolatedDB(t, os.Getenv("DATABASE_URL"))
+	if legacyReceiptPool == nil {
+		t.Fatal("Lark isolated test database is not initialized")
+	}
+	pool := legacyReceiptPool
 	return pool, testutil.New(pool, uuid.NewString(), uuid.NewString())
 }
 

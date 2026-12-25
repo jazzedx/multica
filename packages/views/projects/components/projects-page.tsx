@@ -1,6 +1,11 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
+import { motion } from "motion/react";
+import { useReducedMotion } from "@multica/core/appearance";
+import { NumberFlow } from "@multica/ui/components/ui/number-flow";
+import { ProgressRing as UIProgressRing } from "@multica/ui/components/ui/progress-ring";
+import { UI_INDICATOR_SPRING } from "@multica/ui/lib/motion";
 import {
   Archive,
   ArchiveRestore,
@@ -12,6 +17,7 @@ import {
   Rows3,
   Trash2,
 } from "@multica/ui/icons";
+import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
 import {
   boardGroupBy,
@@ -19,6 +25,7 @@ import {
   projectLastActivityAt,
   useProjectsPagePrefsSync,
   projectListOptions,
+  useShowsProjectActivity,
   useUpdateProject,
   useProjectViewStore,
   type ProjectColumnKey,
@@ -41,6 +48,7 @@ import {
   memberListOptions,
 } from "@multica/core/workspace/queries";
 import { canDeleteProject } from "@multica/core/projects/deletion-permissions";
+import { folderPathName } from "@multica/core/projects/folder-tree";
 import { useModalStore } from "@multica/core/modals";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { FILTER_ITEM_CLASS, HoverCheck } from "../../common/hover-check";
@@ -83,6 +91,7 @@ import {
 } from "../../layout/collection-list";
 import { ProjectIcon } from "./project-icon";
 import { ProjectsIntro } from "./projects-intro";
+import { useSharedSaveError } from "../../agents/shared/save-error";
 import { useT } from "../../i18n";
 import { DeleteProjectsDialog, ProjectRowActions } from "./project-row-actions";
 import { useArchiveProjects, useRestoreProjects } from "./project-archive";
@@ -91,6 +100,7 @@ import { useFormatRelativeDate } from "./labels";
 import { ProjectStatusBadge, ProjectPriorityBadge } from "./project-badge";
 import { ProjectLeadPicker } from "./project-lead-picker";
 import { ProjectBoard, ProjectBoardLoading, type ProjectBoardColumn } from "./project-board";
+import { useRestoredViewState, useViewStateWriter } from "../../platform/scroll-restoration";
 import { ProjectDate, projectDueState } from "./project-date";
 import {
   NO_FOLDER_KEY,
@@ -133,27 +143,20 @@ function leadFilterValue(p: Project): string | null {
 function ProgressRing({ project }: { project: Project }) {
   const progress = getProjectProgress(project);
   if (progress.scope === 0) return <CollectionEmptyValue />;
-  const pct = progress.percent;
   return (
     <span className="flex items-center gap-1.5">
-      <span className="relative h-3.5 w-3.5">
-        <svg className="h-3.5 w-3.5 -rotate-90" viewBox="0 0 16 16">
-          <circle className="text-muted" strokeWidth="2" stroke="currentColor" fill="none" r="6" cx="8" cy="8" />
-          <circle
-            className="text-info"
-            strokeWidth="2"
-            stroke="currentColor"
-            fill="none"
-            r="6"
-            cx="8"
-            cy="8"
-            strokeDasharray={`${pct * 0.377} 37.7`}
-            strokeLinecap="round"
-          />
-        </svg>
-      </span>
-      <span className="tabular-nums">
-        {progress.completed}/{progress.scope}
+      <UIProgressRing
+        done={progress.completed}
+        total={progress.scope}
+        size={14}
+        strokeWidth={2}
+        activeClassName="text-info"
+        completeClassName="text-info"
+      />
+      <span className="inline-flex items-baseline tabular-nums">
+        <NumberFlow value={progress.completed} format={{ maximumFractionDigits: 0 }} />
+        <span>/</span>
+        <NumberFlow value={progress.scope} format={{ maximumFractionDigits: 0 }} />
       </span>
     </span>
   );
@@ -348,9 +351,12 @@ export function ProjectsPage() {
   const setGroupBy = persisted(useProjectViewStore((s) => s.setGroupBy));
   const isTable = layout === "table";
   const formatRelativeDate = useFormatRelativeDate();
+  const sharedSaveError = useSharedSaveError();
   const updateProject = useUpdateProject();
 
   const { data: projects = [], isLoading } = useQuery(projectListOptions(wsId));
+  // Rows sort by and show each project's recent activity.
+  useShowsProjectActivity(wsId);
   const { data: members = [] } = useQuery(memberListOptions(wsId));
   const { data: agents = [] } = useQuery(agentListOptions(wsId));
   const { data: pins = [] } = useQuery({
@@ -369,7 +375,17 @@ export function ProjectsPage() {
     return s;
   }, [pins]);
 
-  const [scope, setScope] = useState<ProjectScope>("all");
+  // Restore the same rows before the table or board applies its scroll offsets.
+  const scopeKey = `project-scope:${wsId}:${currentUser?.id}`;
+  const savedScope = useRestoredViewState(scopeKey);
+  const writeViewState = useViewStateWriter();
+  const [scope, selectScope] = useState<ProjectScope>(
+    () => PROJECT_SCOPES.find((value) => value === savedScope) ?? "all",
+  );
+  const setScope = (next: ProjectScope) => {
+    selectScope(next);
+    writeViewState(scopeKey, next === "all" ? undefined : next);
+  };
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
 
   const activeFilterCount = countActiveFilters(filters);
@@ -526,7 +542,11 @@ export function ProjectsPage() {
       if (field === "folder") {
         const folder = folders.folders.find((f) => f.id === key);
         return folder
-          ? { label: folder.name, icon: <Folder className="size-4 shrink-0 text-muted-foreground" /> }
+          ? {
+              // Subfolders' names repeat across parents, so a group names the whole path.
+              label: folderPathName(folder.id, folders.folders),
+              icon: <Folder className="size-4 shrink-0 text-muted-foreground" />,
+            }
           : {
               label: folders.labels.noFolder,
               icon: <FolderMinus className="size-4 shrink-0 text-muted-foreground" />,
@@ -536,7 +556,7 @@ export function ProjectsPage() {
         return {
           label: t(($) => $.lead.no_lead),
           icon: (
-            <span className="inline-flex size-[18px] shrink-0 rounded-full border border-dashed border-muted-foreground/30" />
+            <span className="inline-flex size-4.5 shrink-0 rounded-full border border-dashed border-muted-foreground/30" />
           ),
         };
       }
@@ -589,7 +609,11 @@ export function ProjectsPage() {
       if (key === NO_FOLDER_KEY || folders.canFile) folders.moveProject(project.id, key === NO_FOLDER_KEY ? null : key);
       return;
     }
-    updateProject.mutate({ id: project.id, ...projectGroupUpdate(groupField, key) });
+    updateProject.mutate(
+      { id: project.id, ...projectGroupUpdate(groupField, key) },
+      // A group may be led by a copy that was saved before copies were refused.
+      { onError: (err) => { const shared = sharedSaveError(err); if (shared) toast.error(shared); } },
+    );
   };
 
   const changeLayout = (next: ProjectLayout) => {
@@ -679,7 +703,7 @@ export function ProjectsPage() {
                         enableHoverCard
                       />
                     ) : (
-                      <span className="inline-flex h-[18px] w-[18px] rounded-full border border-dashed border-muted-foreground/30" />
+                      <span className="inline-flex h-4.5 w-4.5 rounded-full border border-dashed border-muted-foreground/30" />
                     )}
                     <span className="min-w-0 truncate">{leadName ?? "—"}</span>
                   </button>
@@ -769,6 +793,8 @@ export function ProjectsPage() {
   };
 
   const showEmpty = !isLoading && projects.length === 0;
+  const viewToggleIndicatorId = useId();
+  const reduceMotion = useReducedMotion();
   const countBadge = (n: number) => (
     <span className="ml-auto pl-3 text-caption text-muted-foreground">{n}</span>
   );
@@ -778,19 +804,58 @@ export function ProjectsPage() {
     closed: t(($) => $.page.scope_closed),
     archived: t(($) => $.page.scope_archived),
   };
+  const archiveTab = scope === "archived" ? "archived" : "active";
+  const setArchiveTab = (next: "active" | "archived") => {
+    if (next === archiveTab) return;
+    setScope(next === "archived" ? "archived" : "all");
+  };
+  const archiveTabs = (
+    <div
+      role="tablist"
+      aria-label={t(($) => $.page.scope_tabs_label)}
+      className="mr-1 inline-flex shrink-0 items-center rounded-lg bg-muted p-0.5"
+    >
+      {(
+        [
+          { value: "active", label: t(($) => $.page.tab_active), count: scopeCounts.all },
+          { value: "archived", label: t(($) => $.page.tab_archived), count: scopeCounts.archived },
+        ] as const
+      ).map(({ value, label, count }) => {
+        const selected = value === archiveTab;
+        return (
+          <button
+            key={value}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            onClick={() => setArchiveTab(value)}
+            className={cn(
+              "inline-flex h-6 items-center gap-1 rounded-md px-2 text-caption font-medium transition-colors",
+              "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
+              selected
+                ? "bg-background text-foreground shadow-surface"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {value === "archived" && <Archive className="size-3.5" aria-hidden="true" />}
+            <span>{label}</span>
+            <span className="tabular-nums text-muted-foreground">{count}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
   const groupFieldLabels: Record<ProjectGroupField, string> = {
     status: t(($) => $.toolbar.section_status),
     priority: t(($) => $.toolbar.section_priority),
     lead: t(($) => $.toolbar.section_lead),
     folder: folders.labels.group,
   };
+  const archivedEmpty = scope === "archived" && !hasActiveFilters && !hasSearch;
   const noMatches = (
     <CollectionNoMatches
-      title={
-        scope === "archived" && !hasActiveFilters && !hasSearch
-          ? t(($) => $.page.no_archived)
-          : t(($) => $.page.no_matches)
-      }
+      title={archivedEmpty ? t(($) => $.page.no_archived) : t(($) => $.page.no_matches)}
+      description={archivedEmpty ? t(($) => $.page.no_archived_hint) : undefined}
       onReset={resetNarrowing}
       hasFilters={hasActiveFilters}
       hasSearch={hasSearch}
@@ -816,6 +881,7 @@ export function ProjectsPage() {
         }
         tools={
           <>
+            {archiveTabs}
             <DropdownMenu>
               <DropdownMenuTrigger render={<CollectionFilterButton count={activeFilterCount} />} />
               <DropdownMenuContent align="start" className="w-auto">
@@ -923,19 +989,31 @@ export function ProjectsPage() {
                   aria-label={t(($) => $.toolbar.view)}
                   className="grid grid-cols-2 gap-0.5 rounded-lg bg-muted p-0.5"
                 >
-                  {LAYOUTS.map(({ layout: option, Icon }) => (
-                    <Toggle
-                      key={option}
-                      pressed={layout === option}
-                      onPressedChange={() => changeLayout(option)}
-                      className="h-auto min-w-0 flex-col gap-1 rounded-md px-0.5 py-1.5 text-caption font-normal text-muted-foreground hover:bg-transparent hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm aria-pressed:hover:bg-background"
-                    >
-                      <Icon className="size-4" />
-                      <span className="max-w-full truncate">
-                        {option === "table" ? t(($) => $.page.view_table) : t(($) => $.page.view_board)}
-                      </span>
-                    </Toggle>
-                  ))}
+                  {LAYOUTS.map(({ layout: option, Icon }) => {
+                    const active = layout === option;
+                    return (
+                      <Toggle
+                        key={option}
+                        pressed={active}
+                        onPressedChange={() => changeLayout(option)}
+                        className="relative h-auto min-w-0 flex-col gap-1 rounded-md px-0.5 py-1.5 text-caption font-normal text-muted-foreground hover:bg-transparent hover:text-foreground aria-pressed:bg-transparent aria-pressed:text-foreground aria-pressed:hover:bg-transparent"
+                      >
+                        {active && (
+                          <motion.span
+                            layoutId={viewToggleIndicatorId}
+                            transition={reduceMotion ? { duration: 0 } : UI_INDICATOR_SPRING}
+                            aria-hidden="true"
+                            data-slot="view-toggle-indicator"
+                            className="pointer-events-none absolute inset-0 rounded-md bg-background shadow-surface"
+                          />
+                        )}
+                        <Icon className="relative z-10 size-4" />
+                        <span className="relative z-10 max-w-full truncate">
+                          {option === "table" ? t(($) => $.page.view_table) : t(($) => $.page.view_board)}
+                        </span>
+                      </Toggle>
+                    );
+                  })}
                 </div>
               }
             />

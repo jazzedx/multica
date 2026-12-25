@@ -1,0 +1,312 @@
+{
+  "title": "总览",
+  "rail_entry": "总览",
+  "period_label": "统计周期",
+  "period": "{{days}} 天",
+  "refresh": "刷新",
+  "unavailable": "无法获取",
+  "partial_note": "合计不含读取失败的项；该项显示「无法获取」，不显示为 0。",
+  "error_title": "总览数据加载失败",
+  "retry": "重试",
+  "forbidden_title": "仅管理员可查看",
+  "forbidden_description": "总览只在管理员工作区里、对该工作区的所有者和管理员开放。",
+  "empty_title": "暂无可统计的工作区",
+  "empty_description": "实例内还没有可统计使用情况的工作区。",
+  "measures": {
+    "active_members": {
+      "name": "活跃成员",
+      "definition": "周期内至少有过一次操作的人，跨工作区按人去重，每人只计一次。"
+    },
+    "chats_started": {
+      "name": "发起聊天",
+      "definition": "成员创建、且至少有一条由人发送的消息的聊天。"
+    },
+    "messages_sent": {
+      "name": "发送消息",
+      "definition": "成员在聊天里发送的消息，不含智能体、唤醒和群聊渠道消息。"
+    },
+    "issues_created": {
+      "name": "新建任务",
+      "definition": "由成员创建的任务，不含智能体创建的任务。"
+    },
+    "comments": {
+      "name": "评论",
+      "definition": "由成员发表的任务评论，不含已删除的评论。"
+    },
+    "members_total": {
+      "name": "成员总数",
+      "definition": "所有工作区的成员，跨工作区去重，每人只计一次。"
+    }
+  },
+  "of_members": "共 {{count}} 名成员",
+  "trend": {
+    "title": "每日趋势",
+    "definition": "日期按 {{timezone}} 切分；活跃成员跨工作区按人按日去重。",
+    "active_members": "活跃成员",
+    "chats_started": "发起聊天"
+  },
+  "table": {
+    "title": "按工作区明细",
+    "workspace": "工作区",
+    "members": "成员数",
+    "active_members": "活跃成员数",
+    "chats_started": "发起聊天",
+    "messages_sent": "发送消息",
+    "issues_created": "新建任务",
+    "comments": "评论",
+    "last_active": "最近活跃",
+    "none": "本周期内没有",
+    "open_hint": "你所在的工作区可点击进入",
+    "admin_tag": "管理员工作区",
+    "roles": {
+      "owner": "所有者",
+      "admin": "管理员",
+      "member": "成员",
+      "guest": "访客"
+    },
+    "groups": {
+      "activity": "成员活跃",
+      "agents": "智能体",
+      "tasks": "任务完成",
+      "models": "模型使用",
+      "code": "代码量"
+    },
+    "sort_column": "按 {{column}} 排序",
+    "filter_column": "筛选 {{column}}",
+    "filter_placeholder": "筛选…",
+    "clear_filters": "清除筛选",
+    "filtered_empty": "没有符合筛选条件的工作区。",
+    "filters_active": "{{count}} 个筛选",
+    "remove_filter": "移除 {{column}} 筛选",
+    "clear_filter": "清除",
+    "load_more": "加载更多",
+    "load_more_progress": "已显示 {{shown}} / {{total}} 个工作区"
+  },
+  "no_rate": "—",
+  "agents": {
+    "title": "智能体",
+    "description": "按运行结束时间统计；成功率 = 已完成 ÷（已完成 + 失败），不含已取消。",
+    "total": "智能体数量",
+    "total_hint": "未归档的自定义智能体，不含系统内置智能体。",
+    "runs": "运行次数",
+    "runs_hint": "周期内结束的运行，含完成、失败和已取消。",
+    "success_rate": "运行成功率",
+    "success_rate_hint": "已完成 ÷（已完成 + 失败）。",
+    "failed": "失败运行",
+    "failed_hint": "周期内以失败结束的智能体运行。",
+    "chart": {
+      "title": "每日运行",
+      "succeeded": "已完成",
+      "failed": "失败",
+      "cancelled": "已取消"
+    },
+    "table": {
+      "title": "智能体使用明细",
+      "workspace": "工作区",
+      "agents": "智能体数量",
+      "runs": "运行次数",
+      "succeeded": "已完成",
+      "failed": "失败",
+      "cancelled": "已取消",
+      "success_rate": "执行成功率"
+    }
+  },
+  "tasks": {
+    "title": "任务完成",
+    "description": "已完成按完成时间统计；完成率 = 周期内创建且已完成 ÷ 周期内创建。",
+    "created": "全部新建任务",
+    "created_hint": "周期内创建的全部任务，含智能体创建的任务。",
+    "completed": "已完成任务",
+    "completed_hint": "周期内进入已完成状态的任务，按完成时间统计，含周期前创建的任务。",
+    "completion_rate": "任务完成率",
+    "completion_rate_hint": "周期内创建且当前已完成 ÷ 周期内创建。",
+    "closed": "已取消/关闭任务",
+    "closed_hint": "周期内创建、当前处于已取消或关闭状态的任务。",
+    "chart": {
+      "title": "每日新建与完成",
+      "created": "新建任务",
+      "completed": "完成任务"
+    },
+    "table": {
+      "title": "任务完成明细",
+      "workspace": "工作区",
+      "created": "全部任务",
+      "done": "已完成",
+      "closed": "已取消/关闭",
+      "completed": "周期内完成",
+      "completion_rate": "完成率"
+    }
+  },
+  "models": {
+    "title": "模型使用与成本",
+    "description": "费用优先采用服务商上报金额，未上报 Token 按模型费率估算。",
+    "model_count": "使用模型数",
+    "model_count_hint": "周期内产生用量的服务商与模型组合数。",
+    "tokens": "Token 消耗",
+    "tokens_hint": "输入、输出、缓存读取与缓存写入之和。",
+    "cost": "费用估算",
+    "cost_hint": "服务商上报费用 + 费率表估算；自定义定价会在下次刷新后生效。",
+    "unavailable": "模型用量读取失败，暂无法展示。",
+    "chart": {
+      "title": "各模型 Token 占比"
+    },
+    "table": {
+      "title": "模型明细",
+      "model": "模型",
+      "provider": "服务商",
+      "input": "输入 Token",
+      "output": "输出 Token",
+      "cache_read": "缓存读取",
+      "cache_write": "缓存写入",
+      "total": "总 Token",
+      "cost": "费用估算",
+      "share": "Token 占比",
+      "count": "模型数量",
+      "tokens": "Token"
+    },
+    "providers": "服务商数量",
+    "providers_hint": "周期内产生用量的服务商数。",
+    "empty": "本周期内没有模型用量。"
+  },
+  "code": {
+    "title": "代码量",
+    "description": "代码行数来自已缓存的仓库提交记录，按提交时间统计；未提交或未缓存的仓库不在行数内。",
+    "repositories": "代码仓数量",
+    "repositories_hint": "全部工作区已配置的代码仓数量之和。",
+    "additions": "新增行数",
+    "additions_hint": "周期内提交的新增代码行数。",
+    "deletions": "删除行数",
+    "deletions_hint": "周期内提交的删除代码行数。",
+    "commits": "提交次数",
+    "commits_hint": "周期内缓存的仓库提交，按提交去重。",
+    "chart": {
+      "title": "按工作区代码增减",
+      "additions": "新增行数",
+      "deletions": "删除行数"
+    },
+    "table": {
+      "title": "代码量明细",
+      "workspace": "工作区",
+      "repositories": "代码仓数量",
+      "commits": "提交次数",
+      "additions": "新增行数",
+      "deletions": "删除行数"
+    }
+  },
+  "companies": {
+    "hustcad": "天喻软件",
+    "poissonsoft": "泊松软件",
+    "unknown": "其他公司"
+  },
+  "company_workspaces": "{{count}} 个工作区",
+  "projects_module": {
+    "members": "成员总数",
+    "active_members": "活跃",
+    "agent_count": "智能体",
+    "runs": "运行",
+    "success_rate": "成功率",
+    "project_count": "项目",
+    "project_active": "进行中",
+    "project_completed": "已完成",
+    "project_issues": "任务进度"
+  },
+  "models_module": {
+    "model_count": "模型数",
+    "providers": "服务商数",
+    "tokens": "Token 消耗",
+    "cost": "费用估算",
+    "used_models": "使用模型",
+    "member": "成员",
+    "unattributed": "未归属",
+    "nameless": "未命名成员",
+    "empty": "本周期内没有模型用量。"
+  },
+  "workspace_detail": {
+    "period": "近 {{days}} 天 · {{timezone}}",
+    "overview": "项目总览",
+    "overview_hint": "项目进展、成员与智能体使用概况。",
+    "projects_detail": "项目与任务明细",
+    "projects_detail_hint": "该工作区每个项目的负责人、截止日、任务进度与风险。",
+    "trend": "任务趋势统计",
+    "trend_hint": "每日新建与完成的任务数。",
+    "usage": "用量与成本明细",
+    "usage_hint": "该工作区的用量趋势、Token 构成、模型分布与消耗明细。",
+    "members": "成员明细",
+    "members_hint": "按成员统计任务、贡献分、评论、智能体运行、Token 费用与代码活动。",
+    "code_lines": "代码增减"
+  },
+  "project_detail": {
+    "project": "项目",
+    "status": "状态",
+    "lead": "负责人",
+    "due_date": "截止日",
+    "progress": "任务进度",
+    "blocked": "被阻塞",
+    "overdue": "已逾期",
+    "unnamed": "未命名项目",
+    "unassigned": "未指派",
+    "no_due": "未设截止日",
+    "done_count": "已完成 {{done}}/{{total}}",
+    "empty": "该工作区暂无项目。",
+    "statuses": {
+      "planned": "计划中",
+      "in_progress": "推进中",
+      "paused": "已暂停",
+      "completed": "已完成",
+      "cancelled": "已取消"
+    }
+  },
+  "usage_detail": {
+    "composition": "用量构成",
+    "input": "输入",
+    "output": "输出",
+    "cache_read": "缓存读",
+    "cache_write": "缓存写",
+    "trend": "用量趋势",
+    "trend_hint": "每日 Token 消耗，日期按 {{timezone}} 切分。",
+    "model_table": "模型用量明细",
+    "model": "模型",
+    "provider": "服务商",
+    "total_tokens": "Token",
+    "share": "占比",
+    "cost": "参考费用",
+    "consumption": "消耗明细",
+    "by_agent": "按智能体",
+    "by_project": "按项目",
+    "name": "名称",
+    "models_used": "使用模型",
+    "unnamed_agent": "已删除的智能体",
+    "no_project": "未归属项目",
+    "empty": "本周期内没有产生用量。"
+  },
+  "sections": {
+    "cards": "卡片数据区",
+    "visuals": "数据可视化面板区",
+    "details": "明细表格区",
+    "groups": {
+      "activity": "成员活动",
+      "agents": "智能体使用",
+      "tasks": "任务使用",
+      "models": "模型用量",
+      "code": "代码活动"
+    }
+  },
+  "member_detail": {
+    "created": "新建任务",
+    "completed": "完成任务",
+    "done": "新建中已完成",
+    "priority_score": "贡献分",
+    "priority_score_completed": "本期完成贡献分",
+    "completion": "新建任务完成率",
+    "comments": "评论",
+    "runs": "智能体运行次数",
+    "tokens": "Token 用量",
+    "cost": "参考费用",
+    "commits": "提交",
+    "code": "代码",
+    "code_repos": "参与仓库",
+    "success_short": "成功 {{pct}}%",
+    "empty": "本周期内没有成员活动。"
+  },
+  "back": "返回"
+}

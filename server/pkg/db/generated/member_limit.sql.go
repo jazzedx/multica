@@ -15,8 +15,10 @@ const countWorkspaceMemberSlots = `-- name: CountWorkspaceMemberSlots :one
 SELECT
     (SELECT count(*)
        FROM member m
+       JOIN "user" u ON u.id = m.user_id
       WHERE m.workspace_id = $1
-        AND m.role <> 'guest')::bigint AS members,
+        AND m.role <> 'guest'
+        AND u.kind = 'human')::bigint AS members,
     (SELECT count(*)
        FROM workspace_invitation wi
       WHERE wi.workspace_id = $1
@@ -44,7 +46,7 @@ type CountWorkspaceMemberSlotsRow struct {
 
 // Members and guests, each with the live pending invitations that take a
 // slot of their kind. A guest takes no member slot, and a member no guest
-// slot.
+// slot. A workspace service account is not a person and takes no slot.
 func (q *Queries) CountWorkspaceMemberSlots(ctx context.Context, workspaceID pgtype.UUID) (CountWorkspaceMemberSlotsRow, error) {
 	row := q.db.QueryRow(ctx, countWorkspaceMemberSlots, workspaceID)
 	var i CountWorkspaceMemberSlotsRow

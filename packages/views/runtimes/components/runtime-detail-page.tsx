@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   MoreHorizontal,
@@ -9,15 +9,14 @@ import {
   Server,
   Trash2,
 } from "@multica/ui/icons";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useAuthStore } from "@multica/core/auth";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { agentTaskSnapshotOptions } from "@multica/core/agents";
 import { runtimeProfileListOptions } from "@multica/core/runtimes";
-import { runtimeKeys, runtimeListOptions } from "@multica/core/runtimes/queries";
-import { useWSEvent } from "@multica/core/realtime";
+import { runtimeListOptions } from "@multica/core/runtimes/queries";
 import {
   agentListOptions,
   memberListOptions,
@@ -33,7 +32,6 @@ import {
   DropdownMenuTrigger,
 } from "@multica/ui/components/ui/dropdown-menu";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
-import { cn } from "@multica/ui/lib/utils";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { CollectionPageState } from "../../layout/collection-page";
 import {
@@ -66,6 +64,15 @@ import {
   machineUpdateRuntime,
 } from "./machine-cli-section";
 import { isQoderLocator, QoderDetailPage } from "./qoder-detail-page";
+import {
+  MachineConnectedByProperty,
+  MachineKindBadge,
+  MachineKindSelect,
+  MachineKindText,
+  MachineLabelsEditor,
+  MachineLabelsText,
+  machineEditPermissions,
+} from "./machine-kind";
 import {
   HealthIcon,
   ProviderIconStack,
@@ -136,7 +143,6 @@ export function RuntimeDetailPage({
   const { t } = useT("runtimes");
   const wsId = useWorkspaceId();
   const paths = useWorkspacePaths();
-  const qc = useQueryClient();
   const navigation = useNavigation();
   const healthLabel = useHealthLabel();
   const currentUserId = useAuthStore((state) => state.user?.id);
@@ -205,10 +211,6 @@ export function RuntimeDetailPage({
     });
   }, [baseMachine, profileRows]);
   const machine = baseMachine;
-  const handleDaemonEvent = useCallback(() => {
-    qc.invalidateQueries({ queryKey: runtimeKeys.all(wsId) });
-  }, [qc, wsId]);
-  useWSEvent("daemon:register", handleDaemonEvent);
 
   const currentMember = currentUserId
     ? members.find((member) => member.user_id === currentUserId)
@@ -339,9 +341,16 @@ export function RuntimeDetailPage({
             />
           ) : undefined
         }
-        panel={<MachineProperties machine={machine} members={members} />}
+        panel={
+          <MachineProperties
+            machine={machine}
+            members={members}
+            wsId={wsId}
+            {...machineEditPermissions(machine, { isAdmin, currentUserId })}
+          />
+        }
       >
-        <div className={cn(OBJECT_PAGE_BODY, "space-y-8")}>
+        <div className={OBJECT_PAGE_BODY}>
           <ObjectIdentity
             media={<ObjectIconMark icon={Icon} />}
             title={machine.title}
@@ -350,7 +359,9 @@ export function RuntimeDetailPage({
                 <span className="shrink-0 rounded-xs bg-foreground px-1.5 py-0.5 text-micro font-medium text-background">
                   {t(($) => $.machine.this_machine)}
                 </span>
-              ) : null
+              ) : (
+                <MachineKindBadge machine={machine} />
+              )
             }
             description={summary}
           />
@@ -495,9 +506,15 @@ function MachineActionsMenu({
 function MachineProperties({
   machine,
   members,
+  wsId,
+  canEditKind,
+  canEditLabels,
 }: {
   machine: RuntimeMachine;
   members: MemberWithUser[];
+  wsId: string;
+  canEditKind: boolean;
+  canEditLabels: boolean;
 }) {
   const { t } = useT("runtimes");
   const { t: tLayout } = useT("layout");
@@ -536,6 +553,25 @@ function MachineProperties({
           <span className="text-muted-foreground">—</span>
         )}
       </ObjectProperty>
+      <MachineConnectedByProperty machine={machine} members={members} />
+      {machine.section !== "cloud" && (
+        <>
+          <ObjectProperty label={t(($) => $.machine_kind.kind_label)}>
+            {canEditKind ? (
+              <MachineKindSelect wsId={wsId} machine={machine} />
+            ) : (
+              <MachineKindText machine={machine} />
+            )}
+          </ObjectProperty>
+          <ObjectProperty label={t(($) => $.machine_kind.labels_label)}>
+            {canEditLabels ? (
+              <MachineLabelsEditor wsId={wsId} machine={machine} />
+            ) : (
+              <MachineLabelsText labels={machine.labels} />
+            )}
+          </ObjectProperty>
+        </>
+      )}
       <ObjectProperty label={t(($) => $.detail.fact_device)}>
         <span className={machine.deviceSummary ? "truncate" : "text-muted-foreground"}>
           {machine.deviceSummary ?? "—"}
@@ -580,7 +616,7 @@ function PropertiesSkeleton() {
 
 function MachineBodySkeleton() {
   return (
-    <div className={cn(OBJECT_PAGE_BODY, "space-y-8")}>
+    <div className={OBJECT_PAGE_BODY}>
       <div className="flex items-center gap-3">
         <Skeleton className="size-12 rounded-xl" />
         <div className="flex-1 space-y-2">

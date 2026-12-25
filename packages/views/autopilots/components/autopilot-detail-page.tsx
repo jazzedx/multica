@@ -23,6 +23,7 @@ import { useIssueRouteRef } from "@multica/core/issues/canonical-id";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { useActorName } from "@multica/core/workspace/hooks";
 import { memberListOptions } from "@multica/core/workspace/queries";
+import { humanMembers } from "@multica/core/workspace/members";
 import { useNavigation, AppLink } from "../../navigation";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
@@ -104,6 +105,7 @@ import {
   ObjectSectionEmpty,
 } from "../../layout/object-page";
 import { CollectionPageState } from "../../layout/collection-page";
+import { useSharedSaveError } from "../../agents/shared/save-error";
 import { useT } from "../../i18n";
 
 const LAYOUT_ID = "multica_autopilot_detail_layout";
@@ -187,7 +189,7 @@ function StopRunButton({ taskId }: { taskId: string }) {
       aria-busy={stopping}
       label={t(($) => $.run.stop)}
     >
-      {stopping ? <Loader2 className="size-3.5 animate-spin" /> : <Square className="size-3 fill-current" />}
+      {stopping ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" /> : <Square className="size-3 fill-current" />}
     </IconButton>
   );
 }
@@ -237,7 +239,7 @@ function RunRow({
   const content = (
     <>
       <span className="flex shrink-0" title={statusLabel}>
-        <StatusIcon aria-hidden="true" className={cn("size-4", visual.color, visual.spin && "animate-spin")} />
+        <StatusIcon aria-hidden="true" className={cn("size-4", visual.color, visual.spin && "animate-spin motion-reduce:animate-none")} />
         <span className="sr-only">{statusLabel}</span>
       </span>
       <span className="w-28 shrink-0 text-caption tabular-nums text-muted-foreground">
@@ -542,7 +544,7 @@ export function TriggerRow({
                     label={t(($) => $.trigger_row.rotate_url)}
                     disabled={rotateToken.isPending}
                   >
-                    <RotateCw className={cn("h-3.5 w-3.5 text-muted-foreground", rotateToken.isPending && "animate-spin")} />
+                    <RotateCw className={cn("h-3.5 w-3.5 text-muted-foreground", rotateToken.isPending && "animate-spin motion-reduce:animate-none")} />
                   </IconButton>
                 )}
                 {editButton}
@@ -572,7 +574,7 @@ export function TriggerRow({
             <AlertDialogAction
               onClick={handleDelete}
               disabled={deleting}
-              className="bg-destructive text-white hover:bg-destructive/90"
+              className="bg-destructive text-background hover:bg-destructive/90"
             >
               {deleting
                 ? t(($) => $.trigger_row.delete_dialog.deleting)
@@ -813,7 +815,7 @@ function SubscribersProperty({ autopilot, canWrite }: { autopilot: Autopilot; ca
   if (!canWrite) return value;
 
   const query = filter.trim().toLowerCase();
-  const filtered = members.filter(
+  const filtered = humanMembers(members).filter(
     (m) => !query || m.name.toLowerCase().includes(query) || matchesPinyin(m.name, query),
   );
 
@@ -877,6 +879,7 @@ function AutopilotProperties({ autopilot, canWrite }: { autopilot: Autopilot; ca
   const wsPaths = useWorkspacePaths();
   const { getActorName } = useActorName();
   const updateAutopilot = useUpdateAutopilot();
+  const sharedSaveError = useSharedSaveError();
   const projectId = autopilot.project_id ?? null;
   const { data: project, isLoading: projectLoading } = useQuery({
     ...projectDetailOptions(wsId, projectId ?? ""),
@@ -886,7 +889,7 @@ function AutopilotProperties({ autopilot, canWrite }: { autopilot: Autopilot; ca
   const update = (fields: Omit<Parameters<typeof updateAutopilot.mutate>[0], "id">) =>
     updateAutopilot.mutate(
       { id: autopilot.id, ...fields },
-      { onError: () => toast.error(t(($) => $.dialog.toast_update_failed)) },
+      { onError: (err) => toast.error(sharedSaveError(err) ?? t(($) => $.dialog.toast_update_failed)) },
     );
 
   const mode = autopilot.execution_mode as AutopilotExecutionMode;
@@ -1102,7 +1105,7 @@ export function AutopilotDetailPage({ autopilotId }: { autopilotId: string }) {
   if (isLoading) {
     return shell(
       <Skeleton className="h-4 w-32" />,
-      <div className={cn(OBJECT_PAGE_BODY, "space-y-8")}>
+      <div className={OBJECT_PAGE_BODY}>
         <div className="flex items-center gap-3">
           <Skeleton className="size-12 rounded-xl" />
           <div className="space-y-1.5">
@@ -1194,7 +1197,7 @@ export function AutopilotDetailPage({ autopilotId }: { autopilotId: string }) {
               disabled={autopilot.status !== "active" || runNowPending}
             >
               {runNowPending ? (
-                <Loader2 className="size-3.5 animate-spin" />
+                <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
               ) : (
                 <Play className="size-3.5" />
               )}
@@ -1237,7 +1240,7 @@ export function AutopilotDetailPage({ autopilotId }: { autopilotId: string }) {
         </ObjectPanelSection>
       }
     >
-      <div className={cn(OBJECT_PAGE_BODY, "space-y-8")}>
+      <div className={OBJECT_PAGE_BODY}>
         {autopilot.pause_reason === "agent_runtime_required" && (
           <div
             role="status"
@@ -1400,7 +1403,7 @@ export function AutopilotDetailPage({ autopilotId }: { autopilotId: string }) {
             <AlertDialogAction
               onClick={handleDelete}
               disabled={deleting}
-              className="bg-destructive text-white hover:bg-destructive/90"
+              className="bg-destructive text-background hover:bg-destructive/90"
             >
               {deleting
                 ? t(($) => $.detail.delete_dialog.deleting)

@@ -9,8 +9,9 @@ import {
   type ReactNode,
 } from "react";
 import { useDefaultLayout, usePanelRef } from "react-resizable-panels";
+import { useReducedMotion } from "@multica/core/appearance";
 import { ChevronRight, PanelRight, type IconComponent } from "@multica/ui/icons";
-import { Button } from "@multica/ui/components/ui/button";
+import { Button, buttonVariants } from "@multica/ui/components/ui/button";
 import { IconButton } from "@multica/ui/components/common/icon-button";
 import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
 import {
@@ -23,6 +24,7 @@ import { useIsMobile } from "@multica/ui/hooks/use-mobile";
 import { cn } from "@multica/ui/lib/utils";
 import { ActionShortcutKeycaps } from "../common/shortcut-keycaps";
 import { useT } from "../i18n";
+import { AppLink } from "../navigation";
 import { useRestoredScrollRef } from "../platform/scroll-restoration";
 import {
   AnimatedRightSidebar,
@@ -36,7 +38,7 @@ import { PanelDisclosure } from "./panel-nav";
 
 /** The reading column of an object page; the header above it stays full width. */
 export const OBJECT_PAGE_BODY =
-  "mx-auto w-full max-w-[var(--object-page-max-width,760px)] px-[var(--space-lg,1.5rem)] py-[var(--space-xl,2rem)]";
+  "mx-auto w-full max-w-[var(--object-page-max-width,760px)] px-[var(--reading-gutter-compact,var(--space-lg,1.5rem))] py-[var(--detail-page-padding-y,var(--space-xl,2rem))] space-y-[var(--detail-section-gap,2rem)]";
 
 const OBJECT_PAGE_SCROLL_KEY = "object";
 
@@ -153,7 +155,7 @@ export function ObjectPage({ type, segments, leaf, actions, panel, layoutId, chi
     <div
       ref={attachBody}
       data-tab-scroll-root={OBJECT_PAGE_SCROLL_KEY}
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+      className="@container flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable_both-edges]"
     >
       {children}
     </div>
@@ -202,7 +204,7 @@ export function ObjectPage({ type, segments, leaf, actions, panel, layoutId, chi
       </ResizablePanelGroup>
       {isMobile && (
         <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-          <SheetContent side="right" showCloseButton={false} className="w-[300px] overflow-y-auto p-4">
+          <SheetContent side="right" showCloseButton={false} className="w-75 overflow-y-auto p-4">
             {panel}
           </SheetContent>
         </Sheet>
@@ -233,7 +235,7 @@ export function ObjectIdentity({
       <div className="shrink-0">{media}</div>
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-2">
-          <h1 className="min-w-0 truncate text-title font-semibold">{title}</h1>
+          <h1 className="min-w-0 truncate text-title font-medium">{title}</h1>
           {trailing}
         </div>
         {description ? (
@@ -282,6 +284,17 @@ export function ObjectSection({
 }) {
   const [stateOpen, setOpen] = useState(defaultOpen);
   const open = !collapsible || stateOpen;
+  // Clip only while closed or mid-transition so focus rings on interactive
+  // descendants (inputs, editors, buttons) stay whole at rest (motion.md).
+  const [settledOpen, setSettledOpen] = useState(open);
+  const reduceMotion = useReducedMotion();
+  const isSettledOpen = open && (reduceMotion || settledOpen);
+
+  const toggleOpen = () => {
+    const next = !stateOpen;
+    if (!next) setSettledOpen(false);
+    setOpen(next);
+  };
   return (
     <section className={cn(!collapsible && "space-y-2", className)}>
       <div className="flex h-7 items-center gap-2">
@@ -294,13 +307,13 @@ export function ObjectSection({
                 "-ml-1.5 flex items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors hover:bg-accent/70",
                 !open && "text-muted-foreground hover:text-foreground",
               )}
-              onClick={() => setOpen(!open)}
+              onClick={toggleOpen}
             >
               {title}
               <ChevronRight
                 aria-hidden="true"
                 className={cn(
-                  "!size-3 shrink-0 stroke-[2.5] text-muted-foreground transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
+                  "!size-3 shrink-0 stroke-[2.5] text-muted-foreground transition-transform duration-150 ease-ui-out motion-reduce:transition-none",
                   open && "rotate-90",
                 )}
               />
@@ -320,12 +333,20 @@ export function ObjectSection({
           aria-hidden={!open}
           inert={!open}
           style={{ visibility: open ? "visible" : "hidden" }}
+          onTransitionEnd={(event) => {
+            if (event.target === event.currentTarget && event.propertyName === "grid-template-rows" && open) {
+              setSettledOpen(true);
+            }
+          }}
           className={cn(
-            "grid transition-[grid-template-rows,opacity,visibility] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
+            "grid grid-cols-1 transition-[grid-template-rows,opacity,visibility] duration-150 ease-ui-out motion-reduce:transition-none",
             open ? "visible grid-rows-[1fr] opacity-100" : "invisible grid-rows-[0fr] opacity-0",
           )}
         >
-          <div className="overflow-hidden">
+          {/* Lock inline sizing (`grid-cols-1` + `min-w-0`) so dropping
+              `overflow-hidden` at rest never lets intrinsic child widths
+              expand the grid track past the reading column (MUL-11739). */}
+          <div className={cn("min-h-0 min-w-0", !isSettledOpen && "overflow-hidden")}>
             <div className="pt-2">{children}</div>
           </div>
         </div>
@@ -336,6 +357,8 @@ export function ObjectSection({
   );
 }
 
+const SECTION_ACTION = "h-7 gap-1.5 px-2 text-muted-foreground";
+
 /** A quiet text action for a section title: icon plus a short verb. */
 export function ObjectSectionAction({
   icon: Icon,
@@ -344,15 +367,25 @@ export function ObjectSectionAction({
   ...props
 }: Omit<ComponentProps<typeof Button>, "variant" | "size"> & { icon?: IconComponent }) {
   return (
-    <Button
-      variant="ghost"
-      size="sm"
-      className={cn("h-7 gap-1.5 px-2 text-muted-foreground", className)}
-      {...props}
-    >
+    <Button variant="ghost" size="sm" className={cn(SECTION_ACTION, className)} {...props}>
       {Icon ? <Icon className="size-3.5" /> : null}
       {children}
     </Button>
+  );
+}
+
+/** The same, for a destination: a link, so it can be opened in a new tab. */
+export function ObjectSectionLink({
+  icon: Icon,
+  children,
+  className,
+  ...props
+}: ComponentProps<typeof AppLink> & { icon?: IconComponent }) {
+  return (
+    <AppLink className={cn(buttonVariants({ variant: "ghost", size: "sm" }), SECTION_ACTION, className)} {...props}>
+      {Icon ? <Icon className="size-3.5" /> : null}
+      {children}
+    </AppLink>
   );
 }
 
@@ -431,7 +464,7 @@ export function ObjectPanelSection({
           {title}
           <ChevronRight
             className={cn(
-              "!size-3 shrink-0 stroke-[2.5] text-muted-foreground transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
+              "!size-3 shrink-0 stroke-[2.5] text-muted-foreground transition-transform duration-150 ease-ui-out motion-reduce:transition-none",
               open && "rotate-90",
             )}
           />

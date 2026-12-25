@@ -1,4 +1,5 @@
 import type { TaskMessagePayload } from "@multica/core/types/events";
+import { noteFirstStamp } from "../../run-timing/first-message-time";
 import { redactSecrets } from "./redact";
 
 /** A unified timeline entry: tool calls, thinking, text, and errors in chronological order. */
@@ -130,6 +131,7 @@ function buildRun(run: readonly TaskMessagePayload[]): TimelineItem {
   const cached = builtRuns.get(run[0]!);
   if (cached && sameMembers(cached.members, run)) return cached.item;
   const item = redactTimelineItems([mergeRun(run)])[0]!;
+  noteFirstStamp(item, run[0]!);
   builtRuns.set(run[0]!, { members: [...run], item });
   return item;
 }

@@ -2,17 +2,21 @@ import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DragEndEvent } from "@dnd-kit/core";
+import type { DragCancelEvent, DragEndEvent, DragOverEvent, DragStartEvent } from "@dnd-kit/core";
+import { agentTaskSnapshotOptions } from "@multica/core/agents";
 import type { IssueViewPreference } from "@multica/core/api/schemas";
 import { issueViewPreferenceOptions } from "@multica/core/issue-views/preferences";
-import { buildIssueStatusCatalog } from "@multica/core/issue-statuses/queries";
-import { issueTableFacetsOptions } from "@multica/core/issues/queries";
+import { issueTableFacetsOptions, sidebarIssuesOptions } from "@multica/core/issues/queries";
 import {
   NO_PROJECT_FACET_KEY,
   NO_PROJECT_ORDER_ID,
   NO_PROJECT_SIDEBAR_SOURCE,
   noProjectCountRequest,
+  noProjectSidebarRequest,
+  projectSidebarRequest,
+  projectSidebarSource,
 } from "@multica/core/issues/sidebar-list";
+import { issueUnreadOptions } from "@multica/core/issues/unread";
 import { SIDEBAR_PROJECTS_SCOPE } from "@multica/core/issues/sidebar-project-prefs";
 import {
   DEFAULT_SIDEBAR_ISSUE_SETTINGS,
@@ -21,13 +25,32 @@ import {
   type SidebarProjectSettings,
 } from "@multica/core/issues/stores/sidebar-tree-store";
 import type { SidebarFolder } from "@multica/core/projects/folder-tree";
-import type { Project } from "@multica/core/types";
+import type { Issue, IssueWorkflow, Project, WorkflowHandoffPreview } from "@multica/core/types";
 import { DropdownMenuItem } from "@multica/ui/components/ui/dropdown-menu";
 import { renderWithI18n } from "../../test/i18n";
 import { registerProjectFoldersExtension, type ProjectFolders } from "../../extensions";
 import { ProjectsSection } from "./work-tree";
+import { issueDragId } from "./issue-drag";
 
-const apiMock = vi.hoisted(() => ({ putIssueViewPreference: vi.fn() }));
+const apiMock = vi.hoisted(() => ({ putIssueViewPreference: vi.fn(), previewWorkflowHandoff: vi.fn() }));
+const updateIssue = vi.hoisted(() => vi.fn());
+const moveProjectIssue = vi.hoisted(() => vi.fn());
+const toastError = vi.hoisted(() => vi.fn());
+const workflowState = vi.hoisted(() => ({ workflows: [] as IssueWorkflow[] }));
+const TODO_STATUS = vi.hoisted(() => ({
+  id: "s-todo",
+  workspace_id: "ws-1",
+  key: "todo",
+  name: "Todo",
+  description: "",
+  category: "unstarted" as const,
+  color: "",
+  is_system: true,
+  position: 0,
+  archived_at: null,
+  created_at: "",
+  updated_at: "",
+}));
 vi.mock("@multica/core/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@multica/core/api")>()),
   api: apiMock,
@@ -38,21 +61,51 @@ vi.mock("@multica/core/issues/stores/create-mode-store", () => ({
   openCreateIssueWithPreference: openCreateIssue,
 }));
 
-const dnd = vi.hoisted(() => ({ onDragEnd: undefined as ((event: DragEndEvent) => void) | undefined }));
+const dnd = vi.hoisted(() => ({
+  onDragStart: undefined as ((event: DragStartEvent) => void) | undefined,
+  onDragOver: undefined as ((event: DragOverEvent) => void) | undefined,
+  onDragEnd: undefined as ((event: DragEndEvent) => void) | undefined,
+  onDragCancel: undefined as ((event: DragCancelEvent) => void) | undefined,
+}));
 
 vi.mock("@dnd-kit/core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@dnd-kit/core")>();
   return {
     ...actual,
     DndContext: (props: React.ComponentProps<typeof actual.DndContext>) => {
+      dnd.onDragStart = props.onDragStart;
+      dnd.onDragOver = props.onDragOver;
       dnd.onDragEnd = props.onDragEnd;
+      dnd.onDragCancel = props.onDragCancel;
       return <actual.DndContext {...props} />;
     },
+    // jsdom has no layout to anchor the floating overlay to; render its content.
+    DragOverlay: ({ children }: { children: ReactNode }) => <>{children}</>,
   };
 });
-vi.mock("@multica/core/issue-statuses/hooks", () => ({
-  useIssueStatuses: () => buildIssueStatusCatalog([]),
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: toastError } }));
+vi.mock("@multica/core/issues/mutations", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@multica/core/issues/mutations")>()),
+  useUpdateIssue: () => ({ mutateAsync: updateIssue }),
+  useMoveProjectIssue: () => ({ mutateAsync: moveProjectIssue }),
 }));
+vi.mock("@multica/core/issue-workflows", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@multica/core/issue-workflows")>()),
+  useIssueWorkflows: () => ({ workflows: workflowState.workflows, isLoaded: true }),
+}));
+vi.mock("../../issues/actions", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../issues/actions")>()),
+  IssueActionsContextMenu: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
+vi.mock("../../common/actor-avatar", () => ({ ActorAvatar: () => <span /> }));
+vi.mock("@multica/core/workspace/hooks", () => ({
+  useActorName: () => ({ getActorName: () => "Lambda" }),
+}));
+vi.mock("@multica/core/issue-statuses/hooks", async () => {
+  const { buildIssueStatusCatalog } = await import("@multica/core/issue-statuses/queries");
+  const catalog = buildIssueStatusCatalog([TODO_STATUS]);
+  return { useIssueStatuses: () => catalog };
+});
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));
 vi.mock("@multica/core/auth", () => {
   const state = { user: { id: "u1" } };
@@ -96,11 +149,17 @@ beforeEach(() => {
   apiMock.putIssueViewPreference
     .mockReset()
     .mockImplementation(async ({ prefs }: { prefs: Record<string, unknown> }) => savedPrefs(prefs));
+  apiMock.previewWorkflowHandoff.mockReset();
+  updateIssue.mockReset().mockResolvedValue(undefined);
+  moveProjectIssue.mockReset().mockResolvedValue(undefined);
+  toastError.mockReset();
+  workflowState.workflows = [];
 });
 
 afterEach(() => registerProjectFoldersExtension(null));
 
-const GROWTH: SidebarFolder = { id: "f1", name: "Growth" };
+const GROWTH: SidebarFolder = { id: "f1", name: "Growth", parent_id: null };
+const ADS: SidebarFolder = { id: "f2", name: "Ads", parent_id: "f1" };
 const moveProject = vi.fn();
 
 /** Registers folders the way packages/ee provides them. */
@@ -111,11 +170,11 @@ function provideFolders(folders: SidebarFolder[], folderOf: Record<string, strin
     folderOf: new Map(Object.entries(folderOf)),
     canFile,
     moveProject,
-    labels: { group: "Folder", noFolder: "No folder", empty: "No projects", newProjectIn: (name) => `New project in ${name}` },
+    labels: { group: "Folder", noFolder: "No folder", empty: "No projects", addTo: (name) => `Add to ${name}` },
   };
   registerProjectFoldersExtension({
     useProjectFolders: () => value,
-    AddMenuItems: () => <DropdownMenuItem>New folder</DropdownMenuItem>,
+    AddMenuItems: ({ parent }) => <DropdownMenuItem>{parent ? "New subfolder" : "New folder"}</DropdownMenuItem>,
     FolderMenu: () => null,
     ProjectMenuItems: () => null,
     CreateProjectField: () => null,
@@ -130,13 +189,44 @@ const savedPrefs = (prefs: Record<string, unknown>): IssueViewPreference => ({
   prefs: { hidden: [], order: [], ...prefs },
 });
 
+interface ListedIssues {
+  p1?: Issue[];
+  p2?: Issue[];
+  noProject?: Issue[];
+}
+
 function renderSection(
   projects = PROJECTS,
   projectSettings: Partial<SidebarProjectSettings> = {},
   order: string[] = ["p9"],
+  listed: ListedIssues = {},
+  pathname = "/acme/issues",
+  active: { issueId?: string | null; openIssueId?: string | null; litSource?: string | null } = {},
 ) {
-  const qc = new QueryClient({ defaultOptions: { queries: { enabled: false, retry: false } } });
-  qc.setQueryData(issueTableFacetsOptions("ws-1", noProjectCountRequest([])).queryKey, {
+  const qc = new QueryClient({ defaultOptions: { queries: { enabled: false, staleTime: Infinity, retry: false } } });
+  // Sidebar issue rows an expanded project lists: their own query cache entries,
+  // under the same request the row derives.
+  qc.setQueryData(agentTaskSnapshotOptions("ws-1").queryKey, []);
+  qc.setQueryData(issueUnreadOptions("ws-1").queryKey, []);
+  for (const [projectId, issues] of [
+    ["p1", listed.p1],
+    ["p2", listed.p2],
+  ] as const) {
+    if (!issues?.length) continue;
+    const params = projectSidebarRequest(projectId, DEFAULT_SIDEBAR_ISSUE_SETTINGS, [TODO_STATUS], "u1");
+    qc.setQueryData(sidebarIssuesOptions("ws-1", projectSidebarSource(projectId), params!, 5).queryKey, {
+      issues,
+      total: issues.length,
+    });
+  }
+  if (listed.noProject?.length) {
+    const params = noProjectSidebarRequest(DEFAULT_SIDEBAR_ISSUE_SETTINGS, [TODO_STATUS], "u1");
+    qc.setQueryData(sidebarIssuesOptions("ws-1", NO_PROJECT_SIDEBAR_SOURCE, params!, 5).queryKey, {
+      issues: listed.noProject,
+      total: listed.noProject.length,
+    });
+  }
+  qc.setQueryData(issueTableFacetsOptions("ws-1", noProjectCountRequest([TODO_STATUS])).queryKey, {
     query_fingerprint: "",
     total: 0,
     facets: [{ kind: "project", values: [{ key: "p1", count: 3 }, { key: NO_PROJECT_FACET_KEY, count: 7 }] }],
@@ -154,16 +244,18 @@ function renderSection(
       <ProjectsSection
         wsId="ws-1"
         userId="u1"
-        pathname="/acme/issues"
+        pathname={pathname}
         projects={projects}
         totalProjects={4}
         plainRowsLit
-        activeIssueId={null}
-        litSource={null}
+        activeIssueId={active.issueId ?? null}
+        openIssueId={active.openIssueId ?? active.issueId ?? null}
+        litSource={active.litSource ?? null}
         locatedSource={null}
       />
     </QueryClientProvider>,
   );
+  return qc;
 }
 
 const rowNames = () =>
@@ -238,7 +330,7 @@ describe("ProjectsSection", () => {
     renderSection(PROJECTS, {}, []);
     fireEvent.click(screen.getByRole("button", { name: "Growth" }));
     expect(screen.getByText("No projects")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "New project in Growth" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add to Growth" })).toBeInTheDocument();
   });
 
   it("hides a folder whose projects the settings hide", () => {
@@ -270,12 +362,44 @@ describe("ProjectsSection", () => {
     useSidebarTreeStore.setState({ expanded: ["folder:f1"] });
     provideFolders([GROWTH], { p2: "f1" }, false);
     renderSection(PROJECTS, {}, []);
-    expect(screen.queryByRole("button", { name: "New project in Growth" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add to Growth" })).toBeNull();
     act(() => dnd.onDragEnd?.({ active: { id: "p1" }, over: { id: "folder-drop:f1" } } as DragEndEvent));
     act(() => dnd.onDragEnd?.({ active: { id: "p3" }, over: { id: "p2" } } as DragEndEvent));
     expect(moveProject).not.toHaveBeenCalled();
     act(() => dnd.onDragEnd?.({ active: { id: "p2" }, over: { id: "p3" } } as DragEndEvent));
     expect(moveProject).toHaveBeenCalledWith("p2", null);
+  });
+
+  it("nests subfolders under their folder, before its projects", () => {
+    useSidebarTreeStore.setState({ expanded: ["folder:f1", "folder:f2"] });
+    provideFolders([ADS, GROWTH], { p1: "f2", p2: "f1" });
+    renderSection(PROJECTS, {}, []);
+    const ads = screen.getByRole("button", { name: "Ads" });
+    expect(ads.closest("ul")).toHaveAttribute("id", screen.getByRole("button", { name: "Growth" }).getAttribute("aria-controls"));
+    expect(screen.getByRole("link", { name: "Desktop" }).closest("ul")).toHaveAttribute("id", ads.getAttribute("aria-controls"));
+    expect(rowNames()).toEqual(["No project", "Desktop", "Mobile", "Web"]);
+  });
+
+  it("offers a project or a subfolder from a folder's add button", async () => {
+    provideFolders([GROWTH]);
+    renderSection(PROJECTS, {}, []);
+    fireEvent.click(screen.getByRole("button", { name: "Add to Growth" }));
+    const menu = await screen.findByRole("menu");
+    const items = Array.from(menu.querySelectorAll('[role="menuitem"]'), (el) => el.textContent?.trim());
+    expect(items).toEqual(["New project", "New subfolder"]);
+  });
+
+  it("files a project dropped on a subfolder, and sorts rows within one", async () => {
+    useSidebarTreeStore.setState({ expanded: ["folder:f1", "folder:f2"] });
+    provideFolders([GROWTH, ADS], { p1: "f2", p2: "f2" });
+    renderSection(PROJECTS, {}, []);
+    act(() => dnd.onDragEnd?.({ active: { id: "p3" }, over: { id: "folder-drop:f2" } } as DragEndEvent));
+    expect(moveProject).toHaveBeenCalledWith("p3", "f2");
+
+    act(() => dnd.onDragEnd?.({ active: { id: "p2" }, over: { id: "p1" } } as DragEndEvent));
+    await waitFor(() => expect(apiMock.putIssueViewPreference).toHaveBeenCalledTimes(1));
+    const { prefs } = apiMock.putIssueViewPreference.mock.calls[0]![0];
+    expect(prefs.order).toEqual([NO_PROJECT_ORDER_ID, "f1", "f2", "p2", "p1", "p3"]);
   });
 
   it("adds the extension's items to the section's add menu", async () => {
@@ -389,5 +513,301 @@ describe("ProjectsSection", () => {
     renderSection();
     fireEvent.click(screen.getByRole("button", { name: "Projects" }));
     expect(useSidebarTreeStore.getState().projectsCollapsed).toBe(true);
+  });
+});
+
+const TASK_X = { id: "issue-x", identifier: "MUL-10", title: "Task X", status: "todo", project_id: "p1" } as Issue;
+const TASK_Y = { id: "issue-y", identifier: "MUL-11", title: "Task Y", status: "todo", project_id: "p2" } as Issue;
+const TASK_N = { id: "issue-n", identifier: "MUL-12", title: "Task N", status: "todo", project_id: null } as Issue;
+
+const HANDOFF_WORKFLOW = {
+  id: "wf-default",
+  workspace_id: "ws-1",
+  name: "Default",
+  description: "",
+  is_default: true,
+  owner_id: null,
+  steps: [{ status_key: "todo", handler: { type: "agent", agent_id: "a1" }, instructions: "" }],
+  project_ids: [],
+  created_at: "",
+  updated_at: "",
+} as unknown as IssueWorkflow;
+
+const HANDOFF_PREVIEW: WorkflowHandoffPreview = {
+  handoff: true,
+  workflow_name: "Default",
+  from_status: "todo",
+  to_status: "todo",
+  handler_type: "agent",
+  handler_id: "a1",
+  previous_assignee_type: null,
+  previous_assignee_id: null,
+  previous_runs: [],
+  brief: "",
+};
+
+function startIssueDrag(issue: Issue) {
+  act(() =>
+    dnd.onDragStart?.({
+      active: { id: issueDragId(issue.id), data: { current: { issue } } },
+    } as unknown as DragStartEvent),
+  );
+}
+
+function dropIssue(issue: Issue, overId: string | null) {
+  act(() =>
+    dnd.onDragEnd?.({
+      active: { id: issueDragId(issue.id), data: { current: { issue } } },
+      over: overId === null ? null : { id: overId },
+    } as unknown as DragEndEvent),
+  );
+}
+
+describe("ProjectsSection dragging a task to another project", () => {
+  beforeEach(() => {
+    useSidebarTreeStore.setState({
+      expanded: [projectSidebarSource("p1"), projectSidebarSource("p2")],
+      projectsCollapsed: false,
+    });
+  });
+
+  it("asks to confirm a task dropped on another project, naming both projects", async () => {
+    renderSection(PROJECTS, {}, ["p9"], { p1: [TASK_X], p2: [TASK_Y] });
+    dropIssue(TASK_X, "p2");
+    const dialog = await screen.findByRole("alertdialog", { name: "Move MUL-10 to “Mobile”?" });
+    expect(dialog).toHaveTextContent("Project changes from “Desktop” to “Mobile”.");
+    expect(updateIssue).not.toHaveBeenCalled();
+  });
+
+  it("leaves the task where it is when the confirmation is cancelled", async () => {
+    renderSection(PROJECTS, {}, ["p9"], { p1: [TASK_X], p2: [TASK_Y] });
+    dropIssue(TASK_X, "p2");
+    await screen.findByRole("alertdialog");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(updateIssue).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() =>
+      expect(screen.getByRole("link", { name: "Task X" }).closest(`[data-sidebar-list="${projectSidebarSource("p1")}"]`)).not.toBeNull(),
+    );
+  });
+
+  it("leaves the task where it is when the confirmation is dismissed with Escape", async () => {
+    renderSection(PROJECTS, {}, ["p9"], { p1: [TASK_X], p2: [TASK_Y] });
+    dropIssue(TASK_X, "p2");
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(updateIssue).not.toHaveBeenCalled();
+  });
+
+  it("moves the task to the target project only after confirming", async () => {
+    renderSection(PROJECTS, {}, ["p9"], { p1: [TASK_X], p2: [TASK_Y] });
+    dropIssue(TASK_X, "p2");
+    await screen.findByRole("alertdialog");
+    fireEvent.click(screen.getByRole("button", { name: "Move to Mobile" }));
+    await waitFor(() => expect(updateIssue).toHaveBeenCalledWith({ id: TASK_X.id, project_id: "p2" }));
+  });
+
+  it("clears the project when a task is dropped on No project and confirmed", async () => {
+    renderSection(PROJECTS, {}, ["p9"], { p1: [TASK_X], noProject: [TASK_N] });
+    dropIssue(TASK_X, NO_PROJECT_ORDER_ID);
+    const dialog = await screen.findByRole("alertdialog", { name: "Remove MUL-10 from its project?" });
+    expect(dialog).toHaveTextContent("It will no longer belong to “Desktop”.");
+    fireEvent.click(screen.getByRole("button", { name: "Remove from project" }));
+    await waitFor(() => expect(updateIssue).toHaveBeenCalledWith({ id: TASK_X.id, project_id: null }));
+  });
+
+  it("does nothing when a task is dropped on the project it already belongs to", () => {
+    renderSection(PROJECTS, {}, ["p9"], { p1: [TASK_X], p2: [TASK_Y] });
+    dropIssue(TASK_X, "p1");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(updateIssue).not.toHaveBeenCalled();
+  });
+
+  it("confirms the workflow handoff before moving into a project whose workflow hands off", async () => {
+    workflowState.workflows = [HANDOFF_WORKFLOW];
+    apiMock.previewWorkflowHandoff.mockResolvedValue(HANDOFF_PREVIEW);
+    renderSection(PROJECTS, {}, ["p9"], { p1: [TASK_X], p2: [TASK_Y] });
+    dropIssue(TASK_X, "p2");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(await screen.findByText("Move MUL-10 to Mobile?")).toBeInTheDocument();
+    const confirm = await screen.findByRole("button", { name: "Move to Mobile" });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(updateIssue).toHaveBeenCalledWith({ id: TASK_X.id, project_id: "p2", enter_workflow_step: true }),
+    );
+  });
+
+  it("reports a failed move and leaves the task listed where it was", async () => {
+    updateIssue.mockRejectedValueOnce(new Error("nope"));
+    renderSection(PROJECTS, {}, ["p9"], { p1: [TASK_X], p2: [TASK_Y] });
+    dropIssue(TASK_X, "p2");
+    await screen.findByRole("alertdialog");
+    fireEvent.click(screen.getByRole("button", { name: "Move to Mobile" }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Couldn't move the issue. Try again."));
+    await waitFor(() =>
+      expect(screen.getByRole("link", { name: "Task X" }).closest(`[data-sidebar-list="${projectSidebarSource("p1")}"]`)).not.toBeNull(),
+    );
+  });
+
+  it("lifts the task, highlights the project under it and shows a blocked mark elsewhere", () => {
+    renderSection(PROJECTS, {}, ["p9"], { p1: [TASK_X], p2: [TASK_Y] });
+    startIssueDrag(TASK_X);
+    expect(screen.getAllByText("Task X")).toHaveLength(2);
+    act(() => dnd.onDragOver?.({ over: { id: "p2" } } as DragOverEvent));
+    expect(screen.getByText("Move to Mobile")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Mobile" }).parentElement?.className).toContain("ring-surface-border");
+    expect(screen.getByRole("link", { name: "Desktop" }).parentElement?.className).not.toContain("ring-surface-border");
+
+    act(() => dnd.onDragOver?.({ over: null } as DragOverEvent));
+    expect(screen.getByRole("img", { name: "Can't drop here" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Mobile" }).parentElement?.className).not.toContain("ring-surface-border");
+
+    act(() => dnd.onDragCancel?.({} as DragCancelEvent));
+    expect(screen.queryByRole("img", { name: "Can't drop here" })).toBeNull();
+    expect(screen.getAllByText("Task X")).toHaveLength(1);
+  });
+
+  // A drag releases with a click: the task row's link must not open then.
+  it("does not open the task released at the end of a drag", async () => {
+    renderSection(PROJECTS, {}, ["p9"], { p1: [TASK_X], p2: [TASK_Y] });
+    const link = screen.getByRole("link", { name: "Task X" });
+    const pointer = { isPrimary: true, button: 0, clientX: 30, clientY: 100 };
+    fireEvent.pointerDown(link, pointer);
+    fireEvent.pointerMove(document, { ...pointer, clientY: 110 });
+    fireEvent.pointerUp(document, { ...pointer, clientY: 110 });
+
+    expect(fireEvent.click(link)).toBe(false);
+
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(fireEvent.click(link)).toBe(true);
+  });
+});
+
+const TASK_Z = { id: "issue-z", identifier: "MUL-13", title: "Task Z", status: "todo", project_id: "p1" } as Issue;
+// A task pinned inside its project; its rank comes with the project order.
+const TASK_PINNED = { ...TASK_X, id: "issue-p", identifier: "MUL-14", title: "Task P", pinned_rank: 1 } as Issue;
+
+describe("ProjectsSection reordering tasks inside one project", () => {
+  beforeEach(() => {
+    useSidebarTreeStore.setState({
+      expanded: [projectSidebarSource("p1"), projectSidebarSource("p2")],
+      projectsCollapsed: false,
+    });
+  });
+
+  it("moves a task below the one it is dropped on, inside the same project", async () => {
+    renderSection(PROJECTS, {}, ["p9"], { p1: [TASK_X, TASK_Z], p2: [TASK_Y] });
+    dropIssue(TASK_X, issueDragId(TASK_Z.id));
+    await waitFor(() =>
+      expect(moveProjectIssue).toHaveBeenCalledWith({
+        projectId: "p1",
+        issueId: TASK_X.id,
+        after_issue_id: TASK_Z.id,
+      }),
+    );
+    expect(updateIssue).not.toHaveBeenCalled();
+  });
+
+  it("moves a task above the one it is dropped on when dragged up", async () => {
+    renderSection(PROJECTS, {}, ["p9"], { p1: [TASK_X, TASK_Z], p2: [TASK_Y] });
+    dropIssue(TASK_Z, issueDragId(TASK_X.id));
+    await waitFor(() =>
+      expect(moveProjectIssue).toHaveBeenCalledWith({
+        projectId: "p1",
+        issueId: TASK_Z.id,
+        before_issue_id: TASK_X.id,
+      }),
+    );
+  });
+
+  it("labels a task row over another task row as a reorder", () => {
+    renderSection(PROJECTS, {}, ["p9"], { p1: [TASK_X, TASK_Z], p2: [TASK_Y] });
+    startIssueDrag(TASK_X);
+    act(() => dnd.onDragOver?.({ over: { id: issueDragId(TASK_Z.id) } } as DragOverEvent));
+    expect(screen.getByText("Reorder")).toBeInTheDocument();
+  });
+
+  it("rolls the list back and reports a failed reorder", async () => {
+    moveProjectIssue.mockRejectedValueOnce(new Error("order_conflict"));
+    renderSection(PROJECTS, {}, ["p9"], { p1: [TASK_X, TASK_Z], p2: [TASK_Y] });
+    dropIssue(TASK_X, issueDragId(TASK_Z.id));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Couldn't change the project order. Try again."));
+    const links = screen.getAllByRole("link", { name: /^Task / });
+    expect(links.map((link) => link.textContent)).toEqual(["Task X", "Task Z", "Task Y"]);
+  });
+
+  it("does not reorder a pinned task or drop onto a pinned task", () => {
+    renderSection(PROJECTS, {}, ["p9"], { p1: [TASK_PINNED, TASK_X, TASK_Z], p2: [TASK_Y] });
+    dropIssue(TASK_PINNED, issueDragId(TASK_X.id));
+    dropIssue(TASK_X, issueDragId(TASK_PINNED.id));
+    expect(moveProjectIssue).not.toHaveBeenCalled();
+  });
+});
+
+describe("ProjectsSection active task title", () => {
+  const labelSpan = (name: string) =>
+    screen.getByRole("link", { name }).querySelector("span.truncate")!;
+
+  const TASK = { id: "issue-1", identifier: "MUL-1", title: "First", status: "todo", project_id: "p1" } as Issue;
+  const litP1 = { issueId: "issue-1", litSource: projectSidebarSource("p1") };
+
+  it("keeps the open project's name at normal weight", () => {
+    renderSection(PROJECTS, { showCount: true }, ["p9"], {}, "/acme/projects/p1");
+    expect(labelSpan("Desktop")).not.toHaveClass("font-medium");
+    expect(labelSpan("Mobile")).not.toHaveClass("font-medium");
+    expect(labelSpan("Web")).not.toHaveClass("font-medium");
+  });
+
+  it("bolds only the open task's name and nothing else on its row", () => {
+    renderSection(PROJECTS, { showCount: true }, ["p9"], { p1: [TASK] }, "/acme/issues/MUL-1", litP1);
+    fireEvent.click(screen.getByRole("button", { name: "Issues in Desktop" }));
+    expect(labelSpan("First")).toHaveClass("font-medium");
+    expect(labelSpan("Desktop")).not.toHaveClass("font-medium");
+    const link = screen.getByRole("link", { name: "First" });
+    expect(link).not.toHaveClass("font-medium");
+    expect(link.parentElement).not.toHaveClass("font-medium");
+    // The project's count and row action stay as they are.
+    expect(screen.getAllByText("3").every((count) => !count.className.includes("font-medium"))).toBe(true);
+    expect(screen.getByRole("button", { name: "Issues in Desktop" })).not.toHaveClass("font-medium");
+  });
+
+  it("bolds the open task in a project list even when another list lights it", () => {
+    renderSection(PROJECTS, {}, ["p9"], { p1: [TASK] }, "/acme/issues/MUL-1", {
+      issueId: "issue-1",
+      openIssueId: "issue-1",
+      litSource: "view:builtin:all_issues",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Issues in Desktop" }));
+    const link = screen.getByRole("link", { name: "First" });
+    expect(link.querySelector("span.truncate")).toHaveClass("font-medium");
+    expect(link).not.toHaveAttribute("aria-current");
+    expect(labelSpan("Desktop")).not.toHaveClass("font-medium");
+  });
+
+  it("leaves a task row at normal weight when another task or no task is open", () => {
+    renderSection(PROJECTS, {}, ["p9"], { p1: [TASK] }, "/acme/issues", { issueId: null, litSource: null });
+    fireEvent.click(screen.getByRole("button", { name: "Issues in Desktop" }));
+    expect(labelSpan("First")).not.toHaveClass("font-medium");
+  });
+
+  it("keeps the lock and row action at normal weight next to the bold task name", () => {
+    renderSection(
+      [{ ...project("p1", "Desktop"), visibility: "private" }, project("p2", "Mobile")],
+      { showCount: true },
+      ["p9"],
+      { p1: [TASK] },
+      "/acme/issues/MUL-1",
+      litP1,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Issues in Desktop" }));
+    const link = screen.getByRole("link", { name: "First" });
+    expect(link.querySelector("span.truncate")).toHaveClass("font-medium");
+    expect(link.querySelector("span.truncate")).not.toHaveClass("font-semibold");
+    const lock = screen.getByRole("img", { name: "Visible to project members only" });
+    expect(lock.parentElement).not.toHaveClass("font-medium");
+    expect(screen.getByRole("button", { name: "New issue in Desktop" }).className).toBe(
+      screen.getByRole("button", { name: "New issue in Mobile" }).className,
+    );
   });
 });

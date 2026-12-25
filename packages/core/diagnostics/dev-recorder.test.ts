@@ -25,6 +25,7 @@ describe("dev recorder", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     resetDevRecorder();
     consoleError.mockRestore();
     vi.useRealTimers();
@@ -43,7 +44,11 @@ describe("dev recorder", () => {
 
   it("keeps credentials a request sent out of the recording", async () => {
     const fake = "fake-credential-for-test";
-    const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));
+    const connection = {
+      id: "conn-1", provider: "gitlab", instance_url: "https://gitlab.example.test",
+      webhook_secret: "fake-response-secret",
+    };
+    const fetchMock = vi.fn().mockResolvedValue(Response.json(connection));
     vi.stubGlobal("fetch", fetchMock);
     installDevRecorder();
     await new ApiClient("http://localhost:18080").connectVCS("ws-1", {
@@ -56,7 +61,7 @@ describe("dev recorder", () => {
     const recorded = getDevRecording().requests[0]!;
     expect(recorded.body).not.toContain(fake);
     expect(JSON.parse(recorded.body!)).toMatchObject({ instance_url: "https://gitlab.example.test", access_token: "[redacted]" });
-    vi.unstubAllGlobals();
+    expect(JSON.stringify(getDevRecording())).not.toContain(connection.webhook_secret);
   });
 
   it("expires history that has aged out of the window while idle, except requests still in flight", () => {

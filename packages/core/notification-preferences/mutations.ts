@@ -74,12 +74,15 @@ function mapMutationOptions(
  */
 export function useResolveAutoArchivePrompt() {
   const qc = useQueryClient();
-  const wsId = useWorkspaceId();
 
   return useMutation<NotificationPreferenceResponse, Error, NotificationPreferences>({
     mutationFn: (preferences) => api.resolveAutoArchivePrompt(preferences),
     onSuccess: (data) => {
-      qc.setQueryData(notificationPreferenceKeys.all(wsId), data);
+      // The reply includes delivery choices for one workspace. The user
+      // may have switched to another workspace while answering the prompt.
+      if (data.workspace_id) {
+        qc.setQueryData(notificationPreferenceKeys.all(data.workspace_id), data);
+      }
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: notificationPreferenceKeys.root() });

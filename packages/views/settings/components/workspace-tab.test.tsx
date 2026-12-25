@@ -351,3 +351,15 @@ describe("WorkspaceTab — deleting the workspace", () => {
     );
   });
 });
+
+describe("WorkspaceTab — leaving with the service account on", () => {
+  it("tells the only person to delete the workspace, not to promote the service account", () => {
+    membersRef.current = [
+      { user_id: "user-1", role: "owner", name: "Ada" },
+      { user_id: "svc", role: "member", name: "Self-hosted cloud", kind: "service" } as (typeof membersRef.current)[number],
+    ];
+    render(<WorkspaceTab />, { wrapper: I18nWrapper });
+    expect(screen.getByText(enSettings.workspace.leave_sole_member)).toBeInTheDocument();
+    expect(screen.queryByText(enSettings.workspace.leave_sole_owner)).toBeNull();
+  });
+});

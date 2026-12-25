@@ -4,7 +4,9 @@ import { useMemo } from "react";
 import { toast } from "sonner";
 import {
   Archive,
+  ArrowLeftRight,
   CheckCheck,
+  Compass,
   FolderPlus,
   MessageCircleQuestion,
   MessageSquare,
@@ -12,6 +14,7 @@ import {
   SquarePen,
   Zap,
 } from "@multica/ui/icons";
+import { nextContentWidth, useAppearanceStore } from "@multica/core/appearance";
 import { useChatStore } from "@multica/core/chat";
 import type { CommandBarContext } from "@multica/core/command-bar";
 import { useArchiveAllReadInbox, useMarkAllInboxRead } from "@multica/core/inbox/mutations";
@@ -21,6 +24,7 @@ import { useCurrentWorkspace, useWorkspacePaths } from "@multica/core/paths";
 import { useIsGuest } from "@multica/core/permissions";
 import { useShortcut } from "@multica/core/shortcuts";
 import { isFloatingChatRouteSuppressed } from "../../chat/floating-chat-visibility";
+import { useFeedbackHubEntry } from "../../modals/feedback-hub-entry";
 import { useNavigation } from "../../navigation";
 import { useT } from "../../i18n";
 import { usePalette } from "../palette-context";
@@ -35,15 +39,20 @@ const MEMBER_ONLY_COMMAND_IDS = new Set(["new-issue", "chat-with-agent", "new-pr
 export function useGlobalCommands(contexts: readonly CommandBarContext[]): PaletteCommand[] {
   const { t } = useT("search");
   const { t: tInbox } = useT("inbox");
+  const { t: tSettings } = useT("settings");
   const palette = usePalette();
   const p = useWorkspacePaths();
   const navigation = useNavigation();
   const createIssueShortcut = useShortcut("createIssue");
   const toggleChatShortcut = useShortcut("toggleChat");
+  const cyclePageWidthShortcut = useShortcut("cyclePageWidth");
   const markAllRead = useMarkAllInboxRead();
   const archiveAllRead = useArchiveAllReadInbox();
   // A guest (MUL-9420) creates nothing and never chats with agents.
   const guest = useIsGuest(useCurrentWorkspace()?.id);
+  // With the feedback hub on, "feedback" opens the hub's create dialog (the
+  // modal registry routes it), so the command is named after the hub.
+  const feedbackHub = useFeedbackHubEntry();
 
   const projectContext = contexts.find((c) => c.kind === "project");
   const projectId = projectContext?.kind === "project" ? projectContext.project.id : null;
@@ -58,7 +67,7 @@ export function useGlobalCommands(contexts: readonly CommandBarContext[]): Palet
         id: "new-issue",
         label: t(($) => $.commands.new_issue),
         icon: SquarePen,
-        keywords: ["new", "issue", "create", "add", "新建", "任务"],
+        keywords: ["create issue", "new", "issue", "create", "add", "新建", "任务"],
         shortcut: createIssueShortcut,
         run: () => openCreateIssueWithPreference(projectId ? { project_id: projectId } : undefined),
         primary: true,
@@ -85,14 +94,14 @@ export function useGlobalCommands(contexts: readonly CommandBarContext[]): Palet
         id: "new-project",
         label: t(($) => $.commands.new_project),
         icon: FolderPlus,
-        keywords: ["new", "project", "create", "add", "新建", "项目"],
+        keywords: ["create project", "new", "project", "create", "add", "新建", "项目"],
         run: () => useModalStore.getState().open("create-project"),
       },
       {
         id: "new-autopilot",
         label: t(($) => $.commands.new_autopilot),
         icon: Zap,
-        keywords: ["new", "autopilot", "automation", "schedule", "create", "新建", "自动化"],
+        keywords: ["create autopilot", "new", "autopilot", "automation", "schedule", "create", "新建", "自动化"],
         run: () => palette.openHostDialog({ type: "new-autopilot" }),
       },
       {
@@ -141,17 +150,51 @@ export function useGlobalCommands(contexts: readonly CommandBarContext[]): Palet
         page: { type: "theme" },
       },
       {
+        id: "cycle-page-width",
+        label: t(($) => $.commands.cycle_page_width),
+        icon: ArrowLeftRight,
+        keywords: ["width", "page width", "wide", "full width", "margin", "compact", "页面宽度", "宽屏", "铺满", "留白", "边距"],
+        shortcut: cyclePageWidthShortcut,
+        run: () => {
+          const state = useAppearanceStore.getState();
+          const next = nextContentWidth(state.contentWidth);
+          state.set({ contentWidth: next });
+          toast(
+            tSettings(($) => $.appearance.content_width.switched_toast, {
+              width: tSettings(($) => $.appearance.content_width[next]),
+            }),
+            { id: "content-width-toast" },
+          );
+        },
+      },
+      {
         id: "feedback",
-        label: t(($) => $.commands.send_feedback),
+        label: feedbackHub ? t(($) => $.commands.send_hub_feedback) : t(($) => $.commands.send_feedback),
         icon: MessageCircleQuestion,
-        keywords: ["feedback", "bug", "report", "support", "反馈"],
+        keywords: [
+          "feedback",
+          "bug",
+          "report",
+          "support",
+          "反馈",
+          ...(feedbackHub ? ["feedback hub", "suggestion", "体验反馈", "建议"] : []),
+        ],
         run: () => useModalStore.getState().open("feedback"),
+      },
+      {
+        id: "feature-map",
+        label: t(($) => $.commands.feature_map),
+        icon: Compass,
+        keywords: ["feature map", "map", "where", "find", "features", "navigation", "功能地图", "功能", "在哪", "导航", "地图"],
+        run: () => palette.openHostDialog({ type: "feature-map" }),
       },
     ];
     return guest ? commands.filter((command) => !MEMBER_ONLY_COMMAND_IDS.has(command.id)) : commands;
   }, [
     archiveAllRead,
     createIssueShortcut,
+    cyclePageWidthShortcut,
+    feedbackHub,
     guest,
     inbox,
     markAllRead,
@@ -162,6 +205,7 @@ export function useGlobalCommands(contexts: readonly CommandBarContext[]): Palet
     projectId,
     t,
     tInbox,
+    tSettings,
     toggleChatShortcut,
   ]);
 }

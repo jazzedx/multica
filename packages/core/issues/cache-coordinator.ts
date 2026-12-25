@@ -13,6 +13,8 @@ import {
 } from "./queries";
 import { inboxKeys, type ArchivedInboxCache } from "../inbox/queries";
 import { patchInboxIssueProjection } from "../inbox/ws-updaters";
+import { markForCoalescedRefresh } from "../realtime/coalesced-refresh";
+import { workbenchKeys } from "../workbench/keys";
 import { projectKeys } from "../projects/queries";
 import {
   decrementBucketTotal,
@@ -631,11 +633,15 @@ export function invalidateIssueDerivatives(
     statusOrProjectChanged: boolean;
     /** False when the caller refreshes the sidebar lists it can target. */
     refreshSidebar?: boolean;
+    /** False when the change is one the workbench does not read. */
+    refreshWorkbench?: boolean;
   },
 ) {
   qc.invalidateQueries({ queryKey: issueKeys.projectGanttAll(wsId) });
   if (opts.statusOrProjectChanged) {
     qc.invalidateQueries({ queryKey: projectKeys.all(wsId) });
+  } else if (opts.refreshWorkbench ?? true) {
+    markForCoalescedRefresh(qc, wsId, [{ queryKey: workbenchKeys.all(wsId) }]);
   }
   if (opts.refreshSidebar ?? opts.statusOrProjectChanged) {
     refreshSidebarIssueQueries(qc, wsId);

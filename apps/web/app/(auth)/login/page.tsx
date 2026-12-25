@@ -4,6 +4,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { sanitizeNextUrl, useAuthStore } from "@multica/core/auth";
+import { deploymentOffers } from "@multica/core/deployment";
 import { useConfigStore } from "@multica/core/config";
 import {
   workspaceKeys,
@@ -202,12 +203,12 @@ function LoginPageContent() {
       : {}),
   };
 
-  if (awaitingPrivateCliConfig) {
+  if (!invalidCliCallback && (configStatus === "loading" || configStatus === "idle")) {
     return (
       <div className="flex min-h-screen items-center justify-center">
         <Card className="w-full max-w-sm">
           <CardContent className="flex justify-center py-8">
-            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+            <Loader2 className="h-6 w-6 animate-spin motion-reduce:animate-none text-muted-foreground" />
           </CardContent>
         </Card>
       </div>
@@ -261,7 +262,7 @@ function LoginPageContent() {
                 {t(($) => $.web.desktop_handoff.open_button)}
               </Button>
             ) : (
-              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+              <Loader2 className="h-6 w-6 animate-spin motion-reduce:animate-none text-muted-foreground" />
             )}
           </CardContent>
         </Card>
@@ -272,6 +273,7 @@ function LoginPageContent() {
   return (
     <LoginPage
       onSuccess={handleSuccess}
+      desktopHandoff={isDesktopHandoff}
       google={
         googleClientId
           ? {
@@ -287,7 +289,7 @@ function LoginPageContent() {
           : undefined
       }
       onTokenObtained={setLoggedInCookie}
-      extra={
+      extra={deploymentOffers().desktopApp && (
         <span className="text-caption text-muted-foreground">
           {t(($) => $.web.prefer_desktop)}{" "}
           <Link
@@ -297,7 +299,7 @@ function LoginPageContent() {
             {t(($) => $.web.download)}
           </Link>
         </span>
-      }
+      )}
     />
   );
 }

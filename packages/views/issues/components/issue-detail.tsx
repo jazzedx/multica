@@ -1,24 +1,29 @@
 "use client";
 
 import { subIssueCreateDefaults } from "@multica/core/issues";
+import { isIntentionalCancellation } from "@multica/core/issues/run-cancellation-fork";
 import {
   issueBehavesAs,
   issueBehavesAsAny,
   issueStatusCategory,
 } from "@multica/core/issues";
 import { IssueFlowCard } from "../../workflows/issue-flow-card";
+import { IssueWorkflowBar } from "../../workflows/issue-workflow-bar";
 import { IssueAppRequests } from "../../common/app-requests";
 import { useStatusLabel } from "../utils/status-label";
 import { latestSquadHandoffRound, type ActivityT } from "./activity-text";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
-import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, useId, Fragment, type ComponentProps, type ReactNode } from "react";
-import { AnimatePresence } from "motion/react";
-import { UI_MOTION_DURATION } from "@multica/ui/lib/motion";
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, useId, memo, Fragment, type ComponentProps, type ReactNode } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { UI_EASE_OUT, UI_MOTION_DURATION } from "@multica/ui/lib/motion";
 import { Virtuoso, type ListRange, type VirtuosoHandle } from "react-virtuoso";
 import { useDefaultLayout, usePanelRef } from "react-resizable-panels";
 import { AppLink, useBackOrReplace } from "../../navigation";
 import { IssueRelationsSection } from "./issue-blockers";
 import { IssueDuplicateBanner, isDuplicateIssue } from "./issue-duplicates";
+import { SubIssueGraph } from "./sub-issue-graph";
+import { DeliveryOverview } from "./delivery-overview";
+import { IssueStandbyBanner } from "./issue-standby-banner";
 import {
   AlertTriangle,
   CalendarClock,
@@ -28,6 +33,7 @@ import {
   ChevronLeft,
   FileQuestion,
   Loader2,
+  LocateFixed,
   Lock,
   Milestone,
   MoreHorizontal,
@@ -38,8 +44,10 @@ import {
   Unlink,
   Users,
   ArrowUpRight,
+  AtSign,
 } from "@multica/ui/icons";
 import { BreadcrumbHeader, type BreadcrumbSegment } from "../../layout/breadcrumb-header";
+import { Card } from "@multica/ui/components/ui/card";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { Button } from "@multica/ui/components/ui/button";
 import { IconButton } from "@multica/ui/components/common/icon-button";
@@ -69,19 +77,20 @@ import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, Command
 import { AvatarGroup, AvatarGroupCount } from "@multica/ui/components/ui/avatar";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { ActionShortcutKeycaps } from "../../common/shortcut-keycaps";
-import { COMPOSER_DOCK_GAP, ComposerDock, JumpToLatestButton } from "./composer-dock";
+import { ComposerDock, IssueTimelineIsland } from "./composer-dock";
 import { InboxIssueActions, IssueBarActions } from "./inbox-issue-actions";
 import { useInboxSelectionStore, type InboxTransitionDirection } from "@multica/core/inbox/selection-store";
 import { useReducedMotion } from "@multica/core/appearance";
 import { PropRow } from "../../common/prop-row";
 import { useIsGuest } from "@multica/core/permissions";
 import { PropertyIcon } from "../../common/property-icon";
-import type { Attachment, InboxItem, Issue, IssueProperty, IssueSubscriber, TimelineEntry, UpdateIssueRequest } from "@multica/core/types";
+import type { AgentTask, Attachment, InboxItem, Issue, IssueProperty, IssueSubscriber, TimelineEntry, UpdateIssueRequest } from "@multica/core/types";
 import { contentReferencesAttachment } from "@multica/core/types";
 import { commentLandingTarget, isDeletedComment } from "@multica/core/issues/comment-deletion";
-import { MAX_PINNED_COMMENTS, selectPinnedComments } from "@multica/core/issues/pinned-comments";
+import { selectPinnedComments } from "@multica/core/issues/pinned-comments";
+import { issueTimelineIndex, type IssueTimelineIndex } from "./issue-timeline-index";
 import { formatDateOnly, isPastDateOnly } from "@multica/core/issues/date";
-import { useUpdateIssue } from "@multica/core/issues/mutations";
+import { useRetryIssueRun, useUpdateIssue } from "@multica/core/issues/mutations";
 import { toast } from "sonner";
 import { errorCode } from "@multica/core/api";
 import { StatusIcon } from "./status-icon";
@@ -95,7 +104,13 @@ import { AssigneePicker } from "./pickers/assignee-picker";
 import { LabelPicker } from "./pickers/label-picker";
 import { CustomPropertyValueEditor, CustomPropertyValueDisplay } from "./pickers/custom-property-picker";
 import { Switch } from "@multica/ui/components/ui/switch";
-import { IssueActionsDropdown, useIssuePageMenu, useIssueActions, useArchivedInboxItemId, IssueActionsContextMenu, IssueContextMenuProvider } from "../actions";
+import { IssueActionsDropdown, IssueSnoozeBar, useIssuePageMenu, useIssueActions, useArchivedInboxItemId, IssueActionsContextMenu, IssueContextMenuProvider } from "../actions";
+import {
+  captureSingleIssueUndoSnapshot,
+  pushSingleIssueUndo,
+  useOptionalQueryClient,
+  type IssueUndoKind,
+} from "../actions/issue-undo";
 import { LabelChip } from "../../labels/label-chip";
 import { IssueAgentActivityIndicator } from "./issue-agent-activity-indicator";
 import { SubIssuesAgentWorkingChip } from "./sub-issues-agent-working-chip";
@@ -104,33 +119,48 @@ import { IssuePropertyPills } from "./issue-property-pills";
 import { LocalDirectoryHint } from "../../projects/components/local-directory-hint";
 import { revealElement, useNewRunIds } from "./use-run-comment-motion";
 import { AgentRunComment, CommentCard } from "./comment-card";
-import { useCommentBodyFoldStore } from "@multica/core/issues/stores";
-import { EMPTY_COMMENT_RUNS, buildCommentRunView, orderTimelineWithRuns, type CommentRun } from "./comment-runs";
-import { ActivityStreamBlock, ProcessActivityBlock } from "./process-activity-block";
+import { IssueQuestionHeaderChip } from "./agent-question-card";
+import { useCommentBodyFoldStore, useCommentDraftStore } from "@multica/core/issues/stores";
+import { isPendingCommentId, usePendingCommentsStore } from "@multica/core/issues/stores/pending-comments-store";
+import { EMPTY_COMMENT_RUNS, isActiveCommentRun, type CommentRun } from "./comment-runs";
+import { IssueWaitingFloat, type IssueWaitingFloatState } from "./issue-waiting-float";
+import { redactSecrets } from "../../common/task-transcript/redact";
+import { ActivityStreamItem, ProcessActivityBlock } from "./process-activity-block";
 import {
   buildActivityOnlyStream,
-  groupTimelineWithProcess,
   resolveProcessGroupDisplay,
-  sliceActivityStream,
   trailingProcessGroupId,
   type ActivityStreamRow,
   type ProcessEvent,
   type UnifiedTimelineGroup,
 } from "../utils/process-timeline";
-import { issueTasksOptions } from "@multica/core/issues/queries";
+import {
+  filterTimelineByType,
+  isAgentReportItem,
+  isSystemTimelineItem,
+  itemMentionsUser,
+  type TimelineFilter,
+} from "../utils/timeline-filter";
+import { contentMentionsUser } from "../utils/mention-filter";
+import {
+  issueTasksOptions,
+  useIssueRealtimeFallbackPolling,
+} from "@multica/core/issues/queries";
 import { SourceContextBadge } from "./source-context-viewer";
+import { AutopilotDescriptionBlock } from "./autopilot-description-block";
 import { RevisionConflictCompare } from "./revision-conflict-compare";
 import { CommentInput } from "./comment-input";
 import { useCommentAnnotations } from "./use-comment-annotations";
 import { CurrentIssueRenderContextProvider } from "../current-issue-render-context";
 import { ResolvedThreadBar } from "./resolved-thread-bar";
 import { PinnedComments } from "./pinned-comments";
-import { ThreadMinimap, type ThreadMinimapThread } from "./thread-minimap";
-import { collectThreadParticipants, collectThreadReplies, deriveThreadResolution } from "./thread-utils";
+import { ThreadMinimap, ThreadOutlineButton, type ThreadMinimapThread } from "./thread-minimap";
+import { collectThreadParticipants, deriveThreadResolution } from "./thread-utils";
 import { IssueAgentHeaderChip } from "./issue-agent-header-chip";
 import { IssuePresenceHeaderChip } from "./issue-presence-header-chip";
 import { ExecutionLogSection } from "./execution-log-section";
 import { WakeupsSection } from "./wakeups-section";
+import { useWakeupText } from "./wakeup-presentation";
 import { QuickActionsSection } from "./quick-actions-section";
 import { PluginPanelSection } from "../../plugins";
 import { PullRequestsSection } from "./pull-requests-section";
@@ -171,7 +201,7 @@ import { projectDetailOptions } from "@multica/core/projects/queries";
 import { ProjectIcon } from "../../projects/components/project-icon";
 import { issueLabelsOptions } from "@multica/core/labels";
 import { propertyListOptions } from "@multica/core/properties";
-import { memberListOptions, agentListOptions } from "@multica/core/workspace/queries";
+import { memberListOptions, agentListOptions, involvedSquadIdsOptions } from "@multica/core/workspace/queries";
 import {
   selectExpandedResolved,
   useCommentCollapseStore,
@@ -201,20 +231,24 @@ import { ReactionBar } from "@multica/ui/components/common/reaction-bar";
 import { useLocale, useTimeAgo } from "../../i18n";
 import {
   useRestoredScrollOffset,
+  isDesktopShell,
   useRestoredScrollRef,
   useRestoredViewState,
   useViewStateWriter,
 } from "../../platform";
 import { cn } from "@multica/ui/lib/utils";
+import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
 import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
 import { CollectionPageState } from "../../layout/collection-page";
 import { PAGE_GUTTER, usePageHeaderTitleBar } from "../../layout/page-header";
-import { READING_COLUMN } from "../../layout/reading-column";
+import { ISSUE_READING_GUTTER, READING_COLUMN } from "../../layout/reading-column";
 import { useShowInSidebar } from "../../layout/panels/show-in-sidebar";
 
 import { ProgressRing } from "./progress-ring";
 import { IssueSidebarAddRow, useIssueSidebarAddables, type IssueSidebarAddable } from "./issue-sidebar-add-row";
 import { IssueSidebarFooter } from "./issue-sidebar-footer";
+import { IssueLinkedFeedback } from "../../experience-feedback/issue-linked-feedback";
+import { IssueReviewSection } from "./issue-review-section";
 import { SystemWakeupChips } from "./system-wakeup-chip";
 import { matchesPinyin } from "../../editor/extensions/pinyin-match";
 import { MetadataSection } from "./metadata-section";
@@ -223,6 +257,11 @@ import { IssueSidebarSections, letSidebarSettingsDragKeysThrough } from "./issue
 import { useT } from "../../i18n";
 import { useIssueDetailScrollRestore } from "../hooks/use-issue-detail-scroll-restore";
 import { useIssueTimelineAnchor } from "../hooks/use-issue-timeline-anchor";
+import { useOpenUnreadMark } from "../hooks/use-open-unread-mark";
+import { useUnreadHighlight } from "../hooks/use-unread-highlight";
+import { chooseIssueLanding, hasUnreadContent, resolveUnreadLanding } from "../utils/unread-landing";
+import { UnreadDivider } from "./unread-highlight";
+import { captureCommentViewportAnchor, restoreCommentViewportAnchor, type CommentViewportAnchor } from "../utils/comment-viewport-anchor";
 import { revealTimelineList, scrollToTimelineComment } from "../utils/scroll-to-timeline-comment";
 import { buildTimelineFindUnits, type TimelineFindUnit } from "../utils/timeline-find-units";
 import { estimateTimelineItemHeights, timelineCharsPerLine } from "../utils/timeline-height-estimates";
@@ -238,6 +277,7 @@ import {
   useAnimatedRightSidebarState,
   useRightSidebarShortcut,
 } from "../../layout/animated-right-sidebar";
+import { humanMembers } from "@multica/core/workspace/members";
 
 /**
  * Memento entry recording that the comment-highlight deep link for this
@@ -314,7 +354,7 @@ function SubscriberPopoverContent({
     : activeAgents;
 
   return (
-    <PopoverContent align="end" className="w-64 p-0">
+    <PopoverContent align="end" className="w-64 overflow-hidden rounded-menu p-0">
       <Command shouldFilter={false}>
         <CommandInput
           placeholder={t(($) => $.detail.change_subscribers_placeholder)}
@@ -452,19 +492,6 @@ export function groupSubIssuesByStage(
   return groups;
 }
 
-// Shallow array equality by element identity. Used to reuse the previous
-// render's per-thread reply slice when nothing in *this* thread changed,
-// even if the surrounding `timeline` array was rebuilt by a WS event in
-// some unrelated thread.
-function shallowEqualEntries(a: TimelineEntry[], b: TimelineEntry[]): boolean {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    if (a[i] !== b[i]) return false;
-  }
-  return true;
-}
-
 const EMPTY_COLLAPSED_IDS: string[] = [];
 
 // Flat per-item shape consumed by <Virtuoso>. Virtuoso needs a flat array
@@ -472,20 +499,21 @@ const EMPTY_COLLAPSED_IDS: string[] = [];
 // `timelineView.groups` (consecutive same-actor activities still collapse
 // into one activity-group row) but project it into a discriminated union
 // the itemContent dispatcher can switch on.
-type TimelineFilter = "all" | "comments" | "activity";
-
 type TimelineItem =
   | { kind: "run"; id: string; run: CommentRun; entry?: TimelineEntry }
   | { kind: "comment"; id: string; entry: TimelineEntry }
   | { kind: "resolved-bar"; id: string; entry: TimelineEntry }
   | { kind: "activity-group"; id: string; events: ProcessEvent[] }
-  | { kind: "activity-stream"; id: string; rows: ActivityStreamRow[] };
+  | { kind: "activity-stream"; id: string; row: ActivityStreamRow };
+
+/** Rows before the activity-only projection — never an activity-stream row. */
+type BaseTimelineItem = Exclude<TimelineItem, { kind: "activity-stream" }>;
 
 function flattenGroups(
   groups: ReadonlyArray<UnifiedTimelineGroup>,
   expandedResolved: ReadonlySet<string>,
-): TimelineItem[] {
-  const out: TimelineItem[] = [];
+): BaseTimelineItem[] {
+  const out: BaseTimelineItem[] = [];
   for (const group of groups) {
     if (group.type === "run") {
       out.push({ kind: "run", id: group.entry?.id ?? group.run.task.id, run: group.run, entry: group.entry });
@@ -531,18 +559,21 @@ function ResolvedToggleReveal({
   return <div ref={ref} id={domId} className={className}>{children}</div>;
 }
 
-function TimelineSkeleton() {
+function TimelineSkeleton({ count = 2 }: { count?: number } = {}) {
   return (
-    <div className="mt-4 flex flex-col gap-3">
-      {[0, 1].map((i) => (
-        <div key={i} className="flex gap-3 p-4">
-          <Skeleton className="h-10 w-10 shrink-0 rounded-full" />
-          <div className="flex-1 space-y-2">
-            <Skeleton className="h-4 w-32" />
+    <div data-slot="timeline-skeleton" className="mt-4 flex flex-col gap-3">
+      {Array.from({ length: count }).map((_, i) => (
+        <Card key={i} className="!py-0 !gap-0 overflow-clip">
+          <div className="flex items-center gap-2.5 px-4 pt-3 pb-2 max-md:px-3">
+            <Skeleton className="size-6 shrink-0 rounded-full" />
+            <Skeleton className="h-4 w-24" />
+            <Skeleton className="h-3.5 w-14" />
+          </div>
+          <div className="space-y-2 px-4 pb-4 max-md:px-3">
             <Skeleton className="h-4 w-full" />
             <Skeleton className="h-4 w-4/5" />
           </div>
-        </div>
+        </Card>
       ))}
     </div>
   );
@@ -552,14 +583,16 @@ function TimelineSkeleton() {
 const TIMELINE_OVERSCAN = { top: 800, bottom: 800 };
 /** Upper bound on a deep link holding the overscan back (see landingOverscanStep). */
 const LANDING_OVERSCAN_HOLD_MAX_MS = 3000;
-/** Upper bound on a deep link holding the sidebar, composer and thread rail back. */
+/** Upper bound for masking a scroll correction and deferring secondary controls. */
 const LANDING_CHROME_HOLD_MAX_MS = 500;
 /** Overscan while a deep link lands, then on each idle step after it, before TIMELINE_OVERSCAN. */
 const LANDING_OVERSCAN_STEPS = [0, 200, 400];
+/** How long a resolve click waits for its optimistic update before giving up its scroll anchor. */
+const RESOLVE_ANCHOR_TTL_MS = 5000;
 
 // SubIssueRow — sub-issue list item with inline status & assignee editing
 
-function SubIssueRow({
+const SubIssueRow = memo(function SubIssueRow({
   child,
   childProgress,
   rowProps,
@@ -576,10 +609,12 @@ function SubIssueRow({
   const { t } = useT("issues");
   const locale = useLocale();
   const paths = useWorkspacePaths();
+  const qc = useOptionalQueryClient();
+  const wsId = useWorkspaceId();
   const updateIssue = useUpdateIssue();
   const { selectedIds, toggle: toggleSelected } = useIssueSurfaceSelection();
   const selected = selectedIds.has(child.id);
-  const childStatusCatalog = useIssueStatuses(useWorkspaceId());
+  const childStatusCatalog = useIssueStatuses(wsId);
   // Category, not key: a custom status in the done/cancelled categories is
   // finished work and has to strike through like any other. (MUL-6243)
   const isDone = issueBehavesAsAny(child, ["done", "closed"]);
@@ -590,22 +625,60 @@ function SubIssueRow({
 
   const handleUpdate = useCallback(
     (updates: Partial<UpdateIssueRequest>) => {
-      updateIssue.mutate(
-        {
+      const undoSnapshot = captureSingleIssueUndoSnapshot(
+        qc,
+        wsId,
+        child.id,
+        updates,
+        { fallbackIssue: child },
+      );
+      const undoMessageForKind = (kind: IssueUndoKind) => {
+        switch (kind) {
+          case "status":
+            return t(($) => $.undo.status_updated);
+          case "assignee":
+            return t(($) => $.undo.assignee_updated);
+          case "priority":
+            return t(($) => $.undo.priority_updated);
+          case "project":
+            return t(($) => $.undo.project_updated);
+          case "move":
+            return t(($) => $.undo.issue_moved);
+          default:
+            return t(($) => $.undo.issue_updated);
+        }
+      };
+      const undoMessage = undoSnapshot ? undoMessageForKind(undoSnapshot.kind) : null;
+      const undoLabel = t(($) => $.undo.action);
+      const undoFailed = t(($) => $.undo.failed);
+
+      void updateIssue
+        .mutateAsync({
           id: child.id,
           ...updates,
-        },
-        {
-          onError: (err) =>
+        })
+        .then(
+          () => {
+            if (qc && undoSnapshot && undoMessage) {
+              pushSingleIssueUndo({
+                qc,
+                wsId,
+                snapshot: undoSnapshot,
+                message: undoMessage,
+                undoLabel,
+                undoFailedMessage: undoFailed,
+              });
+            }
+          },
+          (err: unknown) =>
             toast.error(
               err instanceof Error && err.message
                 ? err.message
                 : t(($) => $.detail.update_failed),
             ),
-        },
-      );
+        );
     },
-    [child.id, updateIssue, t],
+    [child, qc, wsId, updateIssue, t],
   );
 
   // AppLink wraps only the title/identifier area. Pickers and checkbox are
@@ -621,10 +694,9 @@ function SubIssueRow({
           selected && "bg-accent/30",
         )}
       >
-        {/* Priority ⇄ checkbox slot, mirroring the main list rows: the
-            priority icon yields to the selection checkbox on hover/focus.
-            Opacity (not display) swap keeps the checkbox keyboard-tabbable. */}
-        <div className="relative flex h-4 w-4 shrink-0 items-center justify-center">
+        {/* Priority yields on row hover or checkbox keyboard focus.
+            Opacity (not display) keeps the checkbox keyboard-tabbable. */}
+        <div className="group/selection relative flex h-4 w-4 shrink-0 items-center justify-center">
           {rowProps.priority && (
             <PriorityIcon
               priority={child.priority}
@@ -632,19 +704,18 @@ function SubIssueRow({
                 "transition-opacity",
                 selected
                   ? "opacity-0"
-                  : "group-hover/row:opacity-0 group-focus-within/row:opacity-0",
+                  : "group-hover/row:opacity-0 group-has-[:focus-visible]/selection:opacity-0",
               )}
             />
           )}
-          <input
-            type="checkbox"
+          <Checkbox
             checked={selected}
-            onChange={() => toggleSelected(child.id)}
+            onCheckedChange={() => toggleSelected(child.id)}
             aria-label={t(($) => $.detail.select_sub_issue_aria, {
               identifier: child.identifier,
             })}
             className={cn(
-              "absolute inset-0 cursor-pointer accent-primary transition-opacity",
+              "absolute inset-0 cursor-pointer border-foreground/20 bg-background transition-[opacity,color,background-color,border-color] duration-100 motion-reduce:transition-none after:-inset-x-1.5 after:-inset-y-2 dark:border-input dark:bg-input/30",
               selected
                 ? "opacity-100"
                 : "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100",
@@ -663,7 +734,7 @@ function SubIssueRow({
               category={childStatusCatalog.categoryOf(child.status)}
               color={childStatusCatalog.colorOf(child.status)}
               icon={childStatusCatalog.iconOf(child.status)}
-              className="h-[15px] w-[15px] shrink-0"
+              className="h-4 w-4 shrink-0"
             />
           }
         />
@@ -687,7 +758,7 @@ function SubIssueRow({
               {child.title}
             </span>
             {labels.length > 0 && (
-              <span className="hidden max-w-[200px] shrink-0 items-center gap-1 overflow-hidden md:inline-flex">
+              <span className="hidden max-w-50 shrink-0 items-center gap-1 overflow-hidden md:inline-flex">
                 {labels.slice(0, 2).map((label) => (
                   <LabelChip key={label.id} label={label} />
                 ))}
@@ -699,11 +770,11 @@ function SubIssueRow({
               </span>
             )}
             {customPropsWithValue.length > 0 && (
-              <span className="hidden max-w-[260px] shrink-0 items-center gap-1 overflow-hidden md:inline-flex">
+              <span className="hidden max-w-65 shrink-0 items-center gap-1 overflow-hidden md:inline-flex">
                 {customPropsWithValue.slice(0, 3).map((property) => (
                   <span
                     key={property.id}
-                    className="inline-flex max-w-[120px] items-center gap-1 rounded-full bg-muted/60 px-1.5 py-0.5 text-micro text-muted-foreground"
+                    className="inline-flex max-w-30 items-center gap-1 rounded-full bg-muted/60 px-1.5 py-0.5 text-micro text-muted-foreground"
                   >
                     <PropertyIcon property={property} className="size-3 text-micro" />
                     <CustomPropertyValueDisplay
@@ -774,7 +845,7 @@ function SubIssueRow({
       </div>
     </IssueActionsContextMenu>
   );
-}
+});
 
 // SubIssueDisplayPopover — per-user "which properties do rows show" control
 
@@ -868,27 +939,31 @@ function SubIssueDisplayPopover({
 /** The Inbox page, hosting this detail for the notification it has open. */
 export interface IssueDetailInboxHost {
   /**
-   * The notification's group, floating over the end of the timeline, given
-   * the issue's own actions to keep in it.
+   * The notification's header actions (Snooze, Archive / Undo, Next /
+   * Restore), rendered inline in `BreadcrumbHeader`. Receives `openMoreMenu`
+   * so shortcuts needing a scope choice (`⇧E`) can open the header's unified
+   * `⋯` menu, and `guest` so guests' standalone menu owns `⇧E`.
    */
-  bar: (issueActions: ReactNode) => ReactNode;
-  /**
-   * Turned off in Settings: `bar` still mounts, unseen, for its shortcuts, so
-   * the header carries the issue's actions instead.
-   */
-  barHidden?: boolean;
+  bar: (controls?: { openMoreMenu?: () => void; guest?: boolean }) => ReactNode;
+  /** Notification items prepended to the header's unified `⋯` menu. */
+  menuItems?: () => ReactNode;
+  /** Standalone notification `⋯` menu for guests (who have no issue menu). */
+  guestMoreMenu?: () => ReactNode;
   /** The open notification, so a cold load shows its identifier at once. */
   item?: InboxItem;
 }
+
+/** Top gap left above the first unread content when an unread issue opens (VTX-242). */
+const UNREAD_LANDING_OFFSET = 56;
 
 interface IssueDetailProps {
   issueId: string;
   onDelete?: () => void;
   /**
    * Set on the Inbox page: the breadcrumb is the issue alone (the Inbox's
-   * list is beside it, or a phone's back control names it), the
-   * notification's group floats above the composer, and the header offers
-   * the issue's own page.
+   * list is beside it, or a phone's back control names it), the notification's
+   * actions live inline in the header, and the header offers the issue's own
+   * page.
    */
   inbox?: IssueDetailInboxHost;
   defaultSidebarOpen?: boolean;
@@ -1048,7 +1123,7 @@ export function IssueLoadError({
         actions={
           <>
             <Button size="sm" disabled={isRetrying} aria-busy={isRetrying} onClick={() => { void onRetry(); }}>
-              {isRetrying && <Loader2 aria-hidden="true" className="animate-spin" />}
+              {isRetrying && <Loader2 aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}
               {t(($) => $.detail.load_retry)}
             </Button>
             {showBackLink && (
@@ -1067,7 +1142,7 @@ export function IssueLoadError({
 // Loading skeleton
 
 const ISSUE_DETAIL_LAYOUT_ID = "multica_issue_detail_layout";
-const ISSUE_PAGE_TITLE_CLASS = "text-display-sm font-semibold";
+const ISSUE_PAGE_TITLE_CLASS = "text-display-sm font-medium";
 /**
  * Exported so `IssueDetailRoute` can show the identical frame while it resolves
  * an identifier URL to its issue — the two waits are indistinguishable to the
@@ -1108,9 +1183,13 @@ export function IssueDetailSkeleton({
 } = {}) {
   const { defaultLayout } = useDefaultLayout({ id: layoutId });
   const sidebarOpen = sidebar && getAnimatedRightSidebarInitialOpen(true, defaultLayout);
+  const savedSidebarPct =
+    typeof defaultLayout?.sidebar === "number" && defaultLayout.sidebar > 0
+      ? defaultLayout.sidebar
+      : null;
 
   return (
-    <div className="flex flex-1 min-h-0 flex-col">
+    <div className="relative flex flex-1 min-h-0 flex-col">
       {/* The host's leading control is real from the first frame, not once
           the issue lands: a host that gave up its own bar for `leadingAction`
           has nothing else to offer while this skeleton owns the screen. */}
@@ -1136,7 +1215,7 @@ export function IssueDetailSkeleton({
           {/* Width and gutters match the loaded column exactly (see its
               comment), so the skeleton doesn't reflow sideways when real
               content mounts. */}
-          <div className={cn(READING_COLUMN, "px-[var(--space-sm,0.75rem)] py-[var(--space-lg,1.5rem)] space-y-6 md:px-[var(--space-xl,2rem)] md:py-[var(--space-xl,2rem)]")}>
+          <div className={cn(READING_COLUMN, ISSUE_READING_GUTTER, "py-[var(--space-lg,1.5rem)] space-y-6 md:py-[var(--detail-page-padding-y,var(--space-xl,2rem))]")}>
             {inboxItem?.title ? (
               <div className={cn("w-full leading-snug text-foreground", ISSUE_PAGE_TITLE_CLASS)}>
                 {inboxItem.title}
@@ -1152,22 +1231,28 @@ export function IssueDetailSkeleton({
             <Skeleton className="h-px w-full" />
             <div className="space-y-3">
               <Skeleton className="h-4 w-20" />
-              <div className="flex items-start gap-3">
-                <Skeleton className="h-8 w-8 shrink-0 rounded-full" />
-                <div className="flex-1 space-y-2">
-                  <Skeleton className="h-4 w-32" />
-                  <Skeleton className="h-16 w-full rounded-lg" />
-                </div>
-              </div>
+              <TimelineSkeleton count={1} />
             </div>
           </div>
         </div>
         {sidebarOpen && (
-          <div className="hidden md:block w-80 border-l p-4">
+          <div
+            data-slot="issue-detail-skeleton-sidebar"
+            style={
+              savedSidebarPct !== null
+                ? { width: `${savedSidebarPct}%`, minWidth: "260px", maxWidth: "420px" }
+                : undefined
+            }
+            className="hidden shrink-0 md:block w-80 border-l p-4"
+          >
             <IssueSidebarSkeletonRows />
           </div>
         )}
       </div>
+      <IssueWaitingFloat
+        state={{ kind: "loading" }}
+        className="pointer-events-none absolute inset-x-0 bottom-6 z-20 px-4"
+      />
     </div>
   );
 }
@@ -1180,6 +1265,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   const { t: tCommon } = useT("common");
   const locale = useLocale();
   const timeAgo = useTimeAgo();
+  const wakeupText = useWakeupText();
   const id = issueId;
   const [deliverableJump, setDeliverableJump] = useState<{
     issueId: string;
@@ -1202,8 +1288,16 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
 
   // Issue navigation — read from TQ list cache
   const wsId = useWorkspaceId();
+  // VTX-242: the unread mark as it was when this issue opened. Viewing clears
+  // the mark right away, so the landing and its highlight read this snapshot.
+  const openUnread = useOpenUnreadMark(wsId, id);
+  const unreadEligible = hasUnreadContent(openUnread);
   const { data: members = [] } = useQuery(memberListOptions(wsId));
   const { data: agents = [] } = useQuery(agentListOptions(wsId));
+  // Squads the viewer belongs to (existing /api/squads/involved query) so an
+  // @squad mention counts as "related to me" in the timeline filter.
+  const { data: involvedSquadIds = [] } = useQuery(involvedSquadIdsOptions(wsId));
+  const involvedSquadIdSet = useMemo(() => new Set(involvedSquadIds), [involvedSquadIds]);
   // A guest (MUL-9420) reads and comments; it edits nothing and sees no runs.
   const guest = useIsGuest(wsId);
   // Workspace owners and admins moderate any comment authored by anyone
@@ -1267,7 +1361,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   // fields are already set; "+ Add property" adds an entry, clearing a
   // value does *not* remove one (avoids row-flicker on edit → clear).
   // Resets when the user navigates to a different issue.
-  const [visibleOptionalProps, setVisibleOptionalProps] = useState<Set<OptionalPropKey>>(
+  const [sessionOptionalProps, setSessionOptionalProps] = useState<Set<OptionalPropKey>>(
     () => new Set(),
   );
   // Same progressive-disclosure machinery for custom properties, keyed by
@@ -1291,6 +1385,49 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   // Read once when the container attaches, for the timeline's row height
   // estimates; 0 while it is not laid out (a hidden desktop tab).
   const [scrollContainerWidth, setScrollContainerWidth] = useState(0);
+  // Matches `@xl` (36rem) on the scroll container (`@container`) using the exact
+  // fractional content-box inline size — never rounded integer `clientWidth` —
+  // so sub-pixel widths like 575.64px stay consistent with CSS container queries
+  // and never mount the right-edge rail while the column is still in its narrow
+  // gutter tier. Unmeasured (`0`, e.g. SSR/jsdom) stays false until measured.
+  const [isNarrowDesktopPane, setIsNarrowDesktopPane] = useState(false);
+  useLayoutEffect(() => {
+    if (isMobile || isPeek || !scrollContainerEl) {
+      setIsNarrowDesktopPane(false);
+      return;
+    }
+    const readContentInlineWidth = (entry?: ResizeObserverEntry): number => {
+      const boxInline = entry?.contentBoxSize?.[0]?.inlineSize;
+      if (typeof boxInline === "number" && boxInline > 0) return boxInline;
+      const rectWidth = entry?.contentRect?.width;
+      if (typeof rectWidth === "number" && rectWidth > 0) return rectWidth;
+      const rect = scrollContainerEl.getBoundingClientRect();
+      if (rect.width > 0) {
+        const cs = getComputedStyle(scrollContainerEl);
+        const borderX = (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.borderRightWidth) || 0);
+        const scrollbarX = Math.max(
+          0,
+          scrollContainerEl.offsetWidth - scrollContainerEl.clientWidth - Math.round(borderX),
+        );
+        return Math.max(0, rect.width - borderX - scrollbarX);
+      }
+      return scrollContainerEl.clientWidth;
+    };
+    const measure = (entries?: ResizeObserverEntry[]) => {
+      const width = readContentInlineWidth(entries?.[0]);
+      if (width === 0) {
+        setIsNarrowDesktopPane(false);
+        return;
+      }
+      const rootFontSize = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      setIsNarrowDesktopPane(width < 36 * rootFontSize);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver((entries) => measure(entries));
+    ro.observe(scrollContainerEl);
+    return () => ro.disconnect();
+  }, [isMobile, isPeek, scrollContainerEl]);
   // Bottom comment composer. Measured when scrolling a freshly posted comment
   // into view so its bottom lands above the composer rather than behind it.
   const composerRef = useRef<HTMLDivElement | null>(null);
@@ -1330,6 +1467,18 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     !!highlightCommentId && !highlightRequestPending && consumedHighlightId === highlightCommentId;
   const highlightConsumedRef = useRef(highlightConsumed);
   highlightConsumedRef.current = highlightConsumed;
+  // A link that had already landed when this visit began (a desktop tab
+  // switched back to) is not a fresh request, so an unread run may take the
+  // landing. Asking for it again, which clears the entry, makes it one.
+  const revisitedLinkRef = useRef<{ issueId: string; commentId: string | undefined } | null>(null);
+  if (revisitedLinkRef.current?.issueId !== id) {
+    revisitedLinkRef.current = { issueId: id, commentId: highlightConsumed ? highlightCommentId : undefined };
+  } else if (!highlightConsumed || revisitedLinkRef.current.commentId !== highlightCommentId) {
+    revisitedLinkRef.current.commentId = undefined;
+  }
+  const landingLink = highlightCommentId
+    ? { id: highlightCommentId, jump: !!activeDeliverableJump, revisited: !!revisitedLinkRef.current.commentId }
+    : null;
   // While a deep link lands, the timeline mounts only the rows the viewport
   // shows; its overscan (800px each way, several comment bodies) waits until
   // the target is on screen, so the landing frame renders the target thread
@@ -1339,17 +1488,22 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   // is gone). `null`: the full overscan.
   //
   // An Inbox click marks its landing pending before the page mounts.
-  const landingAtMount = highlightRequestPending || (!!highlightCommentId && !highlightConsumed);
+  const landingAtMount = highlightRequestPending || (!!highlightCommentId && !highlightConsumed)
+    || chooseIssueLanding({ mark: openUnread, link: landingLink, unread: undefined }).source === "unread";
+  // A desktop tab also mounts from scratch when returning to a cached
+  // page. Give its visible rows the same head start as a notification.
+  // Only the initial mount may defer controls, never a live editor.
+  const desktopPage = !isPeek && isDesktopShell();
+  const stageFirstPaint = landingAtMount || desktopPage;
   const [landingOverscanStep, setLandingOverscanStep] = useState<number | null>(
-    () => (landingAtMount ? 0 : null),
+    () => (stageFirstPaint ? 0 : null),
   );
   const [landingSettled, setLandingSettled] = useState(false);
-  const [landingAligned, setLandingAligned] = useState(() => !landingAtMount);
+  const [landingAligned, setLandingAligned] = useState(false);
   const releaseLandingOverscan = useCallback(() => setLandingSettled(true), []);
-  // The landing frame also leaves out what is off the reading path: the
-  // properties sidebar, the composer and the thread rail. They mount once the
-  // target has painted, a frame or two after it.
-  const [landingChromeHeld, setLandingChromeHeld] = useState(() => landingAtMount);
+  // The desktop composer and open sidebar stay in the layout from the
+  // first frame. Only defer hidden controls and the thread minimap.
+  const [landingChromeHeld, setLandingChromeHeld] = useState(() => stageFirstPaint);
   const releaseLandingChrome = useCallback(() => setLandingChromeHeld(false), []);
   const reduceMotion = useReducedMotion();
   const pendingInboxTransition = useInboxSelectionStore((s) =>
@@ -1366,20 +1520,6 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
       : pendingInboxTransition?.targetKey === id
         ? pendingInboxTransition.direction
         : null;
-  const hideUnalignedLanding = landingAtMount && !landingAligned && landingChromeHeld;
-  // A landing request whose link names no comment has nothing to land on.
-  // The fragment is in by the next frame, so a hold still without a target
-  // then is let go.
-  const holdingWithoutTarget = (landingChromeHeld || landingOverscanStep !== null) && !landingSettled && !highlightCommentId;
-  useEffect(() => {
-    if (!holdingWithoutTarget) return;
-    const frame = requestAnimationFrame(() => {
-      setLandingAligned(true);
-      releaseLandingChrome();
-      releaseLandingOverscan();
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [holdingWithoutTarget, releaseLandingChrome, releaseLandingOverscan]);
   useEffect(() => {
     if (!landingChromeHeld) return;
     if (landingSettled) return releaseLandingChrome();
@@ -1411,12 +1551,30 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   const [pendingPostedCommentId, setPendingPostedCommentId] = useState<string | null>(null);
   const scrollToTimelineBottom = useCallback((commentId: string) => {
     // Posting a comment while filtered to Activity-only reveals it in All.
-    setTimelineFilter((prev) => (prev === "activity" ? "all" : prev));
+    setTimelineFilter((prev) => (prev === "activity" || prev === "system" ? "all" : prev));
+    setMentionsOnly(false);
     // Keep the user's freshly posted comment expanded for the current session.
     useCommentBodyFoldStore.getState().expand(commentId);
     setPendingPostedCommentId(commentId);
   }, []);
+  const handleOptimisticCommentAccepted = useCallback((commentId: string) => {
+    // Transfer expanded-body state from the optimistic bubble to the server id.
+    useCommentBodyFoldStore.getState().expand(commentId);
+    // Only retarget an in-flight scroll for the optimistic bubble (fast network);
+    // if the initial scroll already finished during a slow send, leave the
+    // user's current scroll position alone.
+    setPendingPostedCommentId((prev) =>
+      prev && isPendingCommentId(prev) ? commentId : prev,
+    );
+  }, []);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  // VTX-242: `unreadSettledKey` records that this visit's opening landing ran,
+  // on the unread run or on a link that won over it, so the unread landing
+  // never runs afterwards.
+  const [unreadSettledKey, setUnreadSettledKey] = useState<string | null>(null);
+  const unreadSettledKeyRef = useRef(unreadSettledKey);
+  unreadSettledKeyRef.current = unreadSettledKey;
+  const { highlight: unreadHighlight, show: showUnreadHighlight } = useUnreadHighlight(id, unreadEligible);
   // User preference: pin the bottom comment bar to the scroll viewport. Off
   // below `md` regardless of the preference — see the hook.
   const stickyComposer = useStickyComposer();
@@ -1455,8 +1613,8 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   const [expandedActivityIds, setExpandedActivityIds] = useState<Set<string>>(() => new Set());
   const [collapsedActivityIds, setCollapsedActivityIds] = useState<Set<string>>(() => new Set());
   const [showOlderActivityIds, setShowOlderActivityIds] = useState<Set<string>>(() => new Set());
-  const [showOlderActivityStream, setShowOlderActivityStream] = useState(false);
   const [timelineFilter, setTimelineFilter] = useState<TimelineFilter>("all");
+  const [mentionsOnly, setMentionsOnly] = useState(false);
   const cancelActiveLandingRef = useRef<(() => void) | null>(null);
   const handleTimelineFilterChange = useCallback((next: TimelineFilter) => {
     cancelActiveLandingRef.current?.();
@@ -1464,7 +1622,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   }, []);
   useEffect(() => {
     setTimelineFilter("all");
-    setShowOlderActivityStream(false);
+    setMentionsOnly(false);
   }, [id]);
   const expandActivityBlock = useCallback((groupId: string) => {
     setExpandedActivityIds((prev) => {
@@ -1522,12 +1680,21 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     });
   }, []);
   const didHighlightRef = useRef<string | null>(null);
+  // Every visit lands anew; the web route can reuse this page across issues.
+  useEffect(() => {
+    didHighlightRef.current = null;
+    setUnreadSettledKey(null);
+  }, [id]);
   // Highlight whose landing was cancelled after its anchor mounted but before
   // it finished aligning; the landing effect resumes it.
   const interruptedLandingRef = useRef<string | null>(null);
   // Last seen highlightRequestToken; a bump re-arms didHighlightRef so the
   // landing effect below replays on an already-mounted detail.
   const lastHighlightRequestTokenRef = useRef(highlightRequestToken);
+  // The host's own token, apart from the deliverable jump's: only the host
+  // asking again (its row clicked once more) replays an unread landing.
+  const lastLinkedRequestTokenRef = useRef(linkedRequestToken);
+  const replayUnreadLandingRef = useRef(false);
 
   // Issue data from TQ — uses detail query, seeded from list cache if available.
   // Only seed when description is present; the list API omits it, so a partial
@@ -1546,16 +1713,94 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     },
   });
   const { data: issue = null, isLoading: issueLoading, refetch: refetchIssue } = issueQuery;
+  // Available from any host showing the issue (inbox detail, issue page) so a
+  // mention opened here can always be found again in its project's list.
+  const showInSidebar = useShowInSidebar(issue);
+  const titleContainerRef = useRef<HTMLDivElement | null>(null);
+  const hasInbox = !!inbox;
+  const [inboxScrolledPastTitle, setInboxScrolledPastTitle] = useState(false);
+  useEffect(() => {
+    if (!hasInbox || !scrollContainerEl) {
+      setInboxScrolledPastTitle(false);
+      return;
+    }
+    const update = () => {
+      const titleEl = titleContainerRef.current;
+      if (titleEl) {
+        const titleRect = titleEl.getBoundingClientRect();
+        const containerRect = scrollContainerEl.getBoundingClientRect();
+        if (titleRect.height > 0 || containerRect.height > 0) {
+          const past = titleRect.bottom <= containerRect.top;
+          setInboxScrolledPastTitle((prev) => (prev === past ? prev : past));
+          return;
+        }
+      }
+      const past = scrollContainerEl.scrollTop > 48;
+      setInboxScrolledPastTitle((prev) => (prev === past ? prev : past));
+    };
+    update();
+    scrollContainerEl.addEventListener("scroll", update, { passive: true });
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(update);
+      ro.observe(scrollContainerEl);
+      if (titleContainerRef.current) ro.observe(titleContainerRef.current);
+    }
+    return () => {
+      scrollContainerEl.removeEventListener("scroll", update);
+      ro?.disconnect();
+    };
+  }, [hasInbox, scrollContainerEl, id, sidebarOpen, issue?.title]);
   const issueReadState = useIssueReadState(wsId, id, issueQuery);
   useMarkIssueReadWhileViewing(wsId, issue?.id ?? "");
   useMarkIssueInboxReadWhileViewing(wsId, issue?.id ?? "", readsInbox);
   const descriptionSourceId = `description:${id}`;
+  // Autopilot-generated issues default to a collapsed instruction block so the
+  // agent's timeline reply stays above the fold. Purely local UI state (never
+  // mutates Yjs/DB); resets when navigating between issues and auto-expands
+  // when a description annotation draft exists or Cmd+F / annotation click
+  // targets the description.
+  const [autopilotDescExpanded, setAutopilotDescExpanded] = useState(false);
+  const [autopilotDescInstantReveal, setAutopilotDescInstantReveal] = useState(false);
+  useEffect(() => {
+    setAutopilotDescExpanded(false);
+    setAutopilotDescInstantReveal(false);
+  }, [id]);
+  const revealAutopilotDescription = useCallback(() => {
+    setAutopilotDescInstantReveal(true);
+    setAutopilotDescExpanded(true);
+  }, []);
+  const handleAutopilotDescExpandedChange = useCallback((next: boolean) => {
+    setAutopilotDescInstantReveal(false);
+    setAutopilotDescExpanded(next);
+  }, []);
+  const hasDescriptionAnnotationDraft = useCommentDraftStore((s) => {
+    const draft = s.drafts[`new:${id}`];
+    if (!draft) return false;
+    if (draft.pendingAnnotation?.annotation.sourceCommentId === descriptionSourceId) {
+      return true;
+    }
+    return (draft.annotations ?? []).some(
+      (annotation) => annotation.sourceCommentId === descriptionSourceId,
+    );
+  });
+  useEffect(() => {
+    if (hasDescriptionAnnotationDraft && issue?.autopilot_origin) {
+      setAutopilotDescExpanded(true);
+    }
+  }, [hasDescriptionAnnotationDraft, issue?.autopilot_origin]);
+
   const descriptionAnnotations = useCommentAnnotations({
     issueId: id,
     draftKey: `new:${id}`,
     sources: [{ id: descriptionSourceId, name: "Description", revision: issue?.revision }],
     enabled: !!user && !!issue,
-    editable: true,
+    editable: !guest,
+    onRevealCollapsed: (sourceId) => {
+      if (sourceId === descriptionSourceId) {
+        revealAutopilotDescription();
+      }
+    },
   });
   const canAnnotateDescription = !!user;
   const descriptionSelectionAction = useMemo(() => canAnnotateDescription ? {
@@ -1623,24 +1868,132 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   // Custom hooks — encapsulate timeline, reactions, subscribers
   const {
     timeline, loading: timelineLoading, dataUpdatedAt: timelineUpdatedAt,
+    error: timelineError, refetch: refetchTimeline, fetching: timelineFetching,
     submitComment, submitReply,
+    retryPendingComment, editPendingComment, discardPendingComment,
     editComment, deleteComment, toggleResolveComment, togglePinComment, toggleReaction: handleToggleReaction,
   } = useIssueTimeline(id, user?.id, activeDeliverableJump?.commentId);
 
-  const { data: commentTasks, isLoading: commentTasksLoading } = useQuery({ ...issueTasksOptions(id), enabled: !guest });
+  const { data: fetchedTasks, isLoading: commentTasksLoading } = useQuery({ ...issueTasksOptions(id), enabled: !guest });
+  // Keep open issue views (full page, inbox detail, docked side preview)
+  // advancing when the realtime socket is unavailable; zero cost while connected.
+  useIssueRealtimeFallbackPolling(wsId, id, !guest && !!issue);
+  // A disabled observer can still return earlier member data from Query.
+  const commentTasks = guest ? undefined : fetchedTasks;
   const handoffRound = useMemo(() => latestSquadHandoffRound(timeline), [timeline]);
-  // Only a landing on data already in hand is worth holding the chrome for;
-  // while the timeline is still on its way, the chrome renders in the wait.
+  // Web needs the controls while the timeline loads. Desktop already has
+  // them, so a pending request shouldn't expose the top before a deep jump.
   useEffect(() => {
-    if (timelineLoading || commentTasksLoading) releaseLandingChrome();
-  }, [timelineLoading, commentTasksLoading, releaseLandingChrome]);
+    if (!desktopPage && (timelineLoading || commentTasksLoading)) releaseLandingChrome();
+  }, [desktopPage, timelineLoading, commentTasksLoading, releaseLandingChrome]);
   const enteringRunIds = useNewRunIds(id, commentTasks);
-  const previousCommentRuns = useRef(new Map<string, CommentRun[]>());
-  const { runs: commentRuns, timeline: displayTimeline, standaloneRuns } = useMemo(() => {
-    const next = buildCommentRunView(commentTasks ?? [], timeline, previousCommentRuns.current);
-    previousCommentRuns.current = next.runs;
-    return next;
-  }, [commentTasks, timeline]);
+  const previousIndex = useRef<IssueTimelineIndex | null>(null);
+  const { normalizedTimeline, commentRuns, earlierLogs, displayTimeline, timelineView } = useMemo(() => {
+    const index = issueTimelineIndex(timeline, commentTasks, previousIndex.current);
+    previousIndex.current = index;
+    return index;
+  }, [timeline, commentTasks]);
+  // Floating waiting hint: covers loading, active agent runs (queued,
+  // dispatched, running, waiting for directory), and a failure that ends a
+  // wait the reader was just looking at — its reason and retry replace the dots.
+  const activeWaitingTasks = useMemo(
+    () => (commentTasks ?? []).filter((task) => task.kind !== "quick_create" && isActiveCommentRun(task)),
+    [commentTasks],
+  );
+  // The workflow bar's live clock: the running task's start, falling back to
+  // dispatch and creation, the same anchors the header chip counts from.
+  const activeRunSince = useMemo(() => {
+    const task = activeWaitingTasks[0];
+    return task ? (task.started_at ?? task.dispatched_at ?? task.created_at) : null;
+  }, [activeWaitingTasks]);
+  const observedActiveTaskIdsRef = useRef<Set<string>>(new Set());
+  const [failedWaitingTaskIds, setFailedWaitingTaskIds] = useState<string[]>([]);
+  useEffect(() => {
+    setFailedWaitingTaskIds([]);
+    observedActiveTaskIdsRef.current = new Set();
+  }, [id]);
+  useEffect(() => {
+    if (!commentTasks) return;
+    const activeIds = new Set(activeWaitingTasks.map((task) => task.id));
+    const observed = observedActiveTaskIdsRef.current;
+    const newlyFailed = commentTasks.filter(
+      (task) =>
+        task.kind !== "quick_create" &&
+        observed.has(task.id) &&
+        !activeIds.has(task.id) &&
+        (task.status === "failed" ||
+          (task.status === "cancelled" && !isIntentionalCancellation(task))),
+    );
+    setFailedWaitingTaskIds((prev) => {
+      let next = prev.some((taskId) => activeIds.has(taskId))
+        ? prev.filter((taskId) => !activeIds.has(taskId))
+        : prev;
+      if (newlyFailed.length > 0) {
+        const merged = new Set(next);
+        for (const task of newlyFailed) merged.add(task.id);
+        next = [...merged];
+      }
+      return next;
+    });
+    observedActiveTaskIdsRef.current = activeIds;
+  }, [commentTasks, activeWaitingTasks]);
+  const latestFailedWaitingTask = useMemo<AgentTask | undefined>(() => {
+    if (!commentTasks || failedWaitingTaskIds.length === 0) return undefined;
+    // A failure is only worth surfacing until a newer run starts (a retry, a
+    // fresh mention): once that run exists, the old failure is history, even
+    // if the newer run finished before we ever saw it active.
+    let newestRunAt = 0;
+    for (const task of commentTasks) {
+      if (task.kind === "quick_create") continue;
+      newestRunAt = Math.max(newestRunAt, Date.parse(task.created_at) || 0);
+    }
+    let latest: AgentTask | undefined;
+    let latestAt = "";
+    for (const taskId of failedWaitingTaskIds) {
+      const task = commentTasks.find((candidate) => candidate.id === taskId);
+      if (!task) continue;
+      const at = task.completed_at ?? task.created_at;
+      if (newestRunAt > (Date.parse(at) || 0)) continue;
+      if (!latest || at > latestAt) {
+        latest = task;
+        latestAt = at;
+      }
+    }
+    return latest;
+  }, [commentTasks, failedWaitingTaskIds]);
+  const retryWaitingRun = useRetryIssueRun(id);
+  const timelineInitialLoading = timelineLoading && timelineView.groups.length === 0;
+  const waitingState = useMemo<IssueWaitingFloatState | null>(() => {
+    if (timelineError) {
+      return {
+        kind: "failed",
+        reason: t(($) => $.timeline.load_failed),
+        retrying: timelineFetching,
+        onRetry: () => { void refetchTimeline(); },
+      };
+    }
+    if (activeWaitingTasks.length > 0) return { kind: "processing" };
+    if (timelineInitialLoading || commentTasksLoading) return { kind: "loading" };
+    if (latestFailedWaitingTask) {
+      const reason = latestFailedWaitingTask.error?.trim()
+        ? redactSecrets(latestFailedWaitingTask.error.trim())
+        : t(($) => $.timeline.waiting_failed);
+      return {
+        kind: "failed",
+        reason,
+        // Only the request itself: a successful retry's new run supersedes
+        // this failure (see latestFailedWaitingTask), so the hint goes away
+        // instead of staying stuck on a disabled "Retrying…".
+        retrying: retryWaitingRun.isPending,
+        onRetry: () => {
+          retryWaitingRun.mutate(latestFailedWaitingTask.id, {
+            onError: () => toast.error(t(($) => $.execution_log.retry_failed)),
+          });
+        },
+      };
+    }
+    return null;
+  }, [timelineError, refetchTimeline, timelineFetching, activeWaitingTasks, timelineInitialLoading, commentTasksLoading, latestFailedWaitingTask, retryWaitingRun, t]);
   // Scope entering run IDs per thread and reuse unchanged Sets so a new run in
   // one thread never busts React.memo on sibling CommentCards.
   const prevThreadEnteringRef = useRef(new Map<string, ReadonlySet<string>>());
@@ -1672,6 +2025,12 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   // on every mounted CommentCard.
   const displayTimelineRef = useRef(displayTimeline);
   displayTimelineRef.current = displayTimeline;
+  // Resolving folds content around the clicked comment (earlier replies, or
+  // the whole thread into a bar) and unresolving unfolds it; neither moves
+  // scrollTop, so the comment would jump out of view. Record where it sat and
+  // restore that once the new resolve state renders. The optimistic update
+  // lands after an await, so this waits for the timeline rather than a frame.
+  const pendingResolveAnchorRef = useRef<(CommentViewportAnchor & { resolved: boolean; at: number }) | null>(null);
   const handleResolveToggle = useCallback(
     (commentId: string, resolved: boolean) => {
       // Fold the thread back on any resolve change: clear the thread ROOT's
@@ -1680,154 +2039,126 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
       const byId = new Map(displayTimelineRef.current.map((e) => [e.id, e]));
       let cur = byId.get(commentId);
       while (cur?.parent_id && byId.get(cur.parent_id)) cur = byId.get(cur.parent_id)!;
+      const anchor = scrollContainerEl ? captureCommentViewportAnchor(scrollContainerEl, commentId) : null;
+      pendingResolveAnchorRef.current = anchor ? { ...anchor, resolved, at: Date.now() } : null;
       clearResolvedExpand(cur?.id ?? commentId);
       toggleResolveComment(commentId, resolved);
     },
-    [clearResolvedExpand, toggleResolveComment],
+    [clearResolvedExpand, toggleResolveComment, scrollContainerEl],
   );
-  const pinnedComments = useMemo(() => selectPinnedComments(timeline), [timeline]);
-  const pinLimitReached = pinnedComments.length >= MAX_PINNED_COMMENTS;
+  // The page stays mounted when the Inbox switches issues; an anchor from
+  // the previous issue must not carry over.
+  useLayoutEffect(() => { pendingResolveAnchorRef.current = null; }, [id]);
+  useLayoutEffect(() => {
+    const pending = pendingResolveAnchorRef.current;
+    if (!pending || !scrollContainerEl) return;
+    // The optimistic update normally renders the new state within a frame or
+    // two. If it never lands (the comment was deleted meanwhile, say), drop
+    // the anchor rather than jump on some later, unrelated resolve change.
+    if (Date.now() - pending.at > RESOLVE_ANCHOR_TTL_MS) { pendingResolveAnchorRef.current = null; return; }
+    const entry = displayTimeline.find((e) => e.id === pending.commentId);
+    if (!entry || !!entry.resolved_at !== pending.resolved) return;
+    pendingResolveAnchorRef.current = null;
+    restoreCommentViewportAnchor(scrollContainerEl, pending);
+  }, [displayTimeline, scrollContainerEl]);
+  const pinnedComments = useMemo(() => selectPinnedComments(normalizedTimeline), [normalizedTimeline]);
   const handlePinToggle = guest ? undefined : togglePinComment;
 
-  // Memoized timeline grouping. Each render rebuilds the per-parent map from
-  // the latest timeline, then pre-flattens each thread's reply subtree into a
-  // dedicated `threadReplies` slice per root. Slices are stabilized against
-  // the previous render via `prevThreadRepliesRef`: if a thread's flat list
-  // is shallow-equal to the previous one, we reuse the previous array so
-  // React.memo on CommentCard / ResolvedThreadBar can short-circuit. Without
-  // this, every WS event (including reactions, edits, AI streaming on an
-  // unrelated thread) hands every card a brand-new prop reference and forces
-  // every thread subtree to re-render in lockstep.
-  const prevThreadRepliesRef = useRef<Map<string, TimelineEntry[]>>(new Map());
-  const timelineView = useMemo(() => {
-    // Group entries: top-level = activities + root comments; replies are
-    // bucketed under their parent's id and rendered nested inside CommentCard.
-    // No orphan rescue needed: the timeline is fetched in full, so every
-    // reply's parent is always in the same array.
-    const topLevel = displayTimeline.filter(
-      (e) => e.type === "activity" || !e.parent_id,
-    );
-    const repliesByParent = new Map<string, TimelineEntry[]>();
-    for (const e of displayTimeline) {
-      if (e.type === "comment" && e.parent_id) {
-        const list = repliesByParent.get(e.parent_id) ?? [];
-        list.push(e);
-        repliesByParent.set(e.parent_id, list);
-      }
-    }
-
-    // Pre-flatten each top-level comment's thread subtree (parent + every
-    // descendant in render order). Reuse the previous array reference when
-    // the thread is unchanged so unrelated CommentCards keep their memo.
-    const prevThreadReplies = prevThreadRepliesRef.current;
-    const threadReplies = new Map<string, TimelineEntry[]>();
-    for (const root of topLevel) {
-      if (root.type !== "comment") continue;
-      const fresh = collectThreadReplies(root.id, repliesByParent);
-      const previous = prevThreadReplies.get(root.id);
-      threadReplies.set(
-        root.id,
-        previous && shallowEqualEntries(previous, fresh) ? previous : fresh,
-      );
-    }
-    prevThreadRepliesRef.current = threadReplies;
-
-    // Coalesce consecutive activities from the same actor + action.
-    // - task_completed / task_failed: no time limit (these repeat across runs)
-    // - all other actions: within a 2-minute window
-    // - squad_leader_evaluated: never coalesce; outcome/reason are audit data
-    const COALESCE_MS = 2 * 60 * 1000;
-    const NO_TIME_LIMIT_ACTIONS = new Set(["task_completed", "task_failed", "wakeup_checkin"]);
-    // Duplicate marks name a different issue on every row.
-    const NEVER_COALESCE_ACTIONS = new Set([
-      "squad_leader_evaluated",
-      "squad_handoff",
-      "wakeup_created",
-      "wakeup_triggered",
-      "wakeup_timed_out",
-      "wakeup_paused",
-      "duplicate_marked",
-      "duplicate_unmarked",
-      "duplicate_added",
-      "duplicate_removed",
-    ]);
-    // Unanchored runs keep their enqueue-time slot while working, then use
-    // the published reply's time or the run's end time.
-    const entryById = new Map(displayTimeline.map((entry) => [entry.id, entry]));
-    const chronological = orderTimelineWithRuns(topLevel, standaloneRuns, entryById);
-    const coalesced: (TimelineEntry | CommentRun)[] = [];
-    for (const entry of chronological) {
-      if ("task" in entry) {
-        coalesced.push(entry);
-        continue;
-      }
-      if (entry.type === "activity") {
-        const prev = coalesced[coalesced.length - 1];
-        if (
-          !NEVER_COALESCE_ACTIONS.has(entry.action!) &&
-          prev && !("task" in prev) && prev.type === "activity" &&
-          prev.action === entry.action &&
-          prev.actor_type === entry.actor_type &&
-          prev.actor_id === entry.actor_id &&
-          (NO_TIME_LIMIT_ACTIONS.has(entry.action!) ||
-            Math.abs(new Date(entry.created_at).getTime() - new Date(prev.created_at).getTime()) <= COALESCE_MS)
-        ) {
-          coalesced[coalesced.length - 1] = { ...entry, coalesced_count: (prev.coalesced_count ?? 1) + 1 };
-          continue;
-        }
-      }
-      coalesced.push(entry);
-    }
-
-    return { threadReplies, groups: groupTimelineWithProcess(coalesced, entryById) };
-  }, [displayTimeline, standaloneRuns]);
-
-  // Map each quiet run's task ID to its containing process group so deep links
-  // and the header run chip can reveal and land on it.
-  const processGroupByTask = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const group of timelineView.groups) {
-      if (group.type !== "activities") continue;
-      for (const event of group.events) {
-        if (event.kind === "quiet-run") map.set(event.run.task.id, group.id);
-      }
-    }
-    return map;
-  }, [timelineView.groups]);
-
   // Flat array of all timeline items before applying the header filter.
-  const allItems = useMemo<TimelineItem[]>(
+  const allItems = useMemo<BaseTimelineItem[]>(
     () => flattenGroups(timelineView.groups, expandedResolved),
     [timelineView.groups, expandedResolved],
   );
-  const { discussionCount, processEventCount } = useMemo(() => {
-    let discussion = 0;
+  const activityCommentEntries = useMemo(
+    () =>
+      displayTimeline.filter(
+        (entry) => entry.type === "comment" && !isDeletedComment(entry) && entry.comment_type !== "system",
+      ),
+    [displayTimeline],
+  );
+  const timelineCounts = useMemo(() => {
+    let human = 0;
+    let agent = 0;
+    let system = 0;
     let processEvents = 0;
+    let mentions = 0;
     for (const item of allItems) {
-      if (item.kind === "activity-group") processEvents += item.events.length;
-      else discussion += 1;
+      if (item.kind === "activity-group") {
+        system += item.events.length;
+        processEvents += item.events.length;
+      } else if (isSystemTimelineItem(item)) {
+        system += 1;
+      } else if (isAgentReportItem(item)) {
+        agent += 1;
+      } else {
+        human += 1;
+      }
+      if (itemMentionsUser(item, timelineView.threadReplies, user?.id, involvedSquadIdSet)) mentions += 1;
     }
-    return { discussionCount: discussion, processEventCount: processEvents };
-  }, [allItems]);
-  const showTimelineFilter = discussionCount > 0 && processEventCount > 0;
+    return { human, agent, system, processEvents, mentions };
+  }, [allItems, timelineView.threadReplies, user?.id, involvedSquadIdSet]);
+  const { human, agent, system, processEvents, mentions } = timelineCounts;
+  // Every issue with timeline content gets the same type filter bar, so the
+  // way to tell human comments, agent reports and system events apart never
+  // changes from one issue to the next.
+  const showTimelineFilter = allItems.length > 0;
   const effectiveTimelineFilter: TimelineFilter =
     !showTimelineFilter ? "all" : timelineFilter;
-  const activityStreamRows = useMemo<ActivityStreamRow[]>(() => {
+  const effectiveMentionsOnly = showTimelineFilter && mentionsOnly;
+  const activityTabCount = processEvents + activityCommentEntries.length;
+  const items = useMemo<TimelineItem[]>(() => {
+    const scoped = effectiveMentionsOnly
+      ? allItems.filter((item) => itemMentionsUser(item, timelineView.threadReplies, user?.id, involvedSquadIdSet))
+      : allItems;
+    if (effectiveTimelineFilter === "all") return scoped;
+    if (effectiveTimelineFilter === "comments" || effectiveTimelineFilter === "agent" || effectiveTimelineFilter === "system") {
+      return filterTimelineByType(scoped, effectiveTimelineFilter);
+    }
+    // Give Virtuoso one item per compact row, so opening the full history
+    // mounts only the viewport and its overscan, even on long-lived issues.
     const events: ProcessEvent[] = [];
-    for (const item of allItems) {
+    for (const item of scoped) {
       if (item.kind === "activity-group") events.push(...item.events);
     }
-    return buildActivityOnlyStream(events);
-  }, [allItems]);
-  const items = useMemo<TimelineItem[]>(() => {
-    if (effectiveTimelineFilter === "all") return allItems;
-    if (effectiveTimelineFilter === "comments") {
-      return allItems.filter((item) => item.kind !== "activity-group");
+    const streamComments = effectiveMentionsOnly
+      ? activityCommentEntries.filter((entry) => contentMentionsUser(entry.content, user?.id, involvedSquadIdSet))
+      : activityCommentEntries;
+    return buildActivityOnlyStream(events, streamComments).map((row) => ({
+      kind: "activity-stream" as const, id: row.id, row,
+    }));
+  }, [allItems, effectiveTimelineFilter, effectiveMentionsOnly, activityCommentEntries, timelineView.threadReplies, user?.id, involvedSquadIdSet]);
+
+  const isTimelineItemVisible = useCallback(
+    (itemId: string) => items.some((it) => it.id === itemId),
+    [items],
+  );
+  // A full comment card (or thread) is not the compact Activity-stream row
+  // that shares its id: jumping to a comment from the stream must switch to All.
+  const isFullCommentVisible = useCallback(
+    (itemId: string) => items.some((it) => it.id === itemId && it.kind !== "activity-stream"),
+    [items],
+  );
+
+  // A quiet run can live in an All group, a single Activity row or a shared
+  // quiet stretch. From Comments, jumps switch to All before scrolling.
+  const processRowByTask = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of effectiveTimelineFilter === "activity" ? items : allItems) {
+      if (item.kind === "activity-group") {
+        for (const event of item.events) {
+          if (event.kind === "quiet-run") map.set(event.run.task.id, item.id);
+        }
+      } else if (item.kind === "activity-stream") {
+        const { row } = item;
+        if (row.kind === "quiet-stretch") {
+          for (const run of row.runs) map.set(run.task.id, item.id);
+        } else if (row.kind === "event" && row.event.kind === "quiet-run") {
+          map.set(row.event.run.task.id, item.id);
+        }
+      }
     }
-    return activityStreamRows.length > 0
-      ? [{ kind: "activity-stream", id: "activity-stream", rows: activityStreamRows }]
-      : [];
-  }, [allItems, effectiveTimelineFilter, activityStreamRows]);
+    return map;
+  }, [allItems, effectiveTimelineFilter, items]);
 
   // In-page find (Cmd/Ctrl+F). The timeline stays virtualized while the bar is
   // open: comments are counted from their Markdown, and stepping to one that
@@ -1847,14 +2178,17 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     setFindReveal(request);
     return () => setFindReveal((current) => (current === request ? null : current));
   }, []);
-  const readerOpen = useCommentBodyFoldStore((s) => s.activeReaderCommentId !== null);
   const revealCollapsedCommentBody = useCallback((commentId: string) => {
+    if (commentId === descriptionSourceId) {
+      revealAutopilotDescription();
+      return;
+    }
     useCommentBodyFoldStore.getState().expand(commentId, { instant: true });
-  }, []);
+  }, [descriptionSourceId, revealAutopilotDescription]);
   const find = useInPageFind({
     container: scrollContainerEl,
     contentKey: items.length,
-    enabled: !!issue && !readerOpen,
+    enabled: !!issue,
     onRevealCollapsed: revealCollapsedCommentBody,
     virtual: {
       root: () => virtualTimelineRef.current,
@@ -1868,11 +2202,6 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   useEffect(() => {
     closeFind();
   }, [id, closeFind]);
-  // Close the page FindBar when opening the comment reader so the reader's
-  // scoped Cmd/Ctrl+F does not overwrite or clear the page's shared highlights.
-  useEffect(() => {
-    if (readerOpen) closeFind();
-  }, [readerOpen, closeFind]);
 
   // ID of the trailing process block — ONLY when nothing (comment or active/
   // failed run) follows it.
@@ -1880,19 +2209,6 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     () => trailingProcessGroupId(timelineView.groups),
     [timelineView.groups],
   );
-
-  // Latest visible comment across the issue — exempt from auto-folding so
-  // opening an issue always shows the newest reply without an extra click.
-  const latestCommentId = useMemo(() => {
-    let latest: TimelineEntry | null = null;
-    for (const e of displayTimeline) {
-      if (e.type !== "comment" || isDeletedComment(e)) continue;
-      if (!latest || e.created_at >= latest.created_at) {
-        latest = e;
-      }
-    }
-    return latest?.id ?? null;
-  }, [displayTimeline]);
 
   // Map of reply-comment id → root-comment id, so a deep-link to a reply
   // (which lives inside a CommentCard, not in the flat items array) can fall
@@ -1908,28 +2224,54 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     return map;
   }, [timelineView.threadReplies]);
 
-  // Process group holding a deep-linked quiet run, if any. Expansion and filter
+  const timelineReady = !issueLoading && !timelineLoading && !commentTasksLoading;
+  // VTX-242: where an unread open lands. Resolved once the timeline is ready,
+  // from the mark captured when the issue opened: the earliest comment the
+  // unread run left, else its run block. Manual marks and marks without any
+  // timeline content produce no landing (the issue opens normally from top).
+  const unreadLanding = useMemo(
+    () => (unreadEligible && timelineReady ? resolveUnreadLanding(normalizedTimeline, openUnread) : undefined),
+    [unreadEligible, timelineReady, normalizedTimeline, openUnread],
+  );
+  const unreadTargetId = unreadLanding?.targetId ?? null;
+  // Only a deliverable jump loads the thread it points into; any other link's
+  // comment is either in the loaded timeline or gone.
+  const linkMissing = !!highlightCommentId && timelineReady
+    && !normalizedTimeline.some((entry) => entry.id === highlightCommentId)
+    && !commentTasks?.some((task) => task.id === highlightCommentId);
+  const landing = chooseIssueLanding({
+    mark: openUnread,
+    link: landingLink && { ...landingLink, missing: linkMissing },
+    unread: unreadLanding,
+  });
+  const landsOnUnread = landing.source === "unread";
+  const unreadPending = landsOnUnread && !landing.targetId;
+  const unreadKey = `unread:${id}`;
+  const unreadConsumed = unreadSettledKey === unreadKey;
+  const landingCommentId = landing.targetId ?? highlightCommentId;
+
+  // Timeline row holding a deep-linked quiet run, if any. Expansion and filter
   // reset happen inside the one-shot deep-link landing effect below so manual
   // filter toggles are never overwritten after the deep link has landed.
-  const highlightProcessGroupId = highlightCommentId ? processGroupByTask.get(highlightCommentId) : undefined;
+  const highlightProcessRowId = landingCommentId ? processRowByTask.get(landingCommentId) : undefined;
 
   // The anchor a deep-link target renders under. A failed run's notification
   // names its task, but a run that left a reply (its failure notice included)
   // renders under the reply's id, in a thread slot and at the top level alike.
   const highlightTargetId = useMemo(() => {
-    if (!highlightCommentId) return undefined;
-    const topLevel = allItems.find((it) => it.kind === "run" && it.run.task.id === highlightCommentId);
+    if (!landingCommentId) return undefined;
+    const topLevel = allItems.find((it) => it.kind === "run" && it.run.task.id === landingCommentId);
     if (topLevel) return topLevel.id;
     for (const runs of commentRuns.values()) {
-      const run = runs.find((candidate) => candidate.task.id === highlightCommentId);
+      const run = runs.find((candidate) => candidate.task.id === landingCommentId);
       if (!run) continue;
       const reply = run.hasReply && run.commentId
         ? displayTimeline.find((entry) => entry.id === run.commentId)
         : undefined;
       return reply && !isDeletedComment(reply) ? reply.id : run.task.id;
     }
-    return highlightCommentId;
-  }, [highlightCommentId, allItems, commentRuns, displayTimeline]);
+    return landingCommentId;
+  }, [landingCommentId, allItems, commentRuns, displayTimeline]);
 
   // Thread root of a deep-link target. A run sits in a slot inside the thread
   // it answers, so it unfolds and scrolls with that thread exactly like a
@@ -1939,10 +2281,10 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     const replyRoot = replyToRoot.get(highlightTargetId);
     if (replyRoot) return replyRoot;
     for (const [rootId, runs] of commentRuns) {
-      if (runs.some((run) => run.task.id === highlightCommentId)) return rootId;
+      if (runs.some((run) => run.task.id === landingCommentId)) return rootId;
     }
     return undefined;
-  }, [highlightTargetId, highlightCommentId, replyToRoot, commentRuns]);
+  }, [highlightTargetId, landingCommentId, replyToRoot, commentRuns]);
 
   // Deep-link target index in the flat items array. For root comments this is
   // a direct findIndex hit; for replies and threaded runs we look up the
@@ -1951,15 +2293,10 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     if (!highlightTargetId) return -1;
     const direct = items.findIndex((it) => it.id === highlightTargetId);
     if (direct >= 0) return direct;
-    if (highlightProcessGroupId) {
-      const groupIdx = items.findIndex((it) => it.id === highlightProcessGroupId);
-      if (groupIdx >= 0) return groupIdx;
-      const streamIdx = items.findIndex((it) => it.kind === "activity-stream");
-      if (streamIdx >= 0) return streamIdx;
-    }
+    if (highlightProcessRowId) return items.findIndex((it) => it.id === highlightProcessRowId);
     if (!highlightRootId) return -1;
     return items.findIndex((it) => it.id === highlightRootId);
-  }, [items, highlightTargetId, highlightProcessGroupId, highlightRootId]);
+  }, [items, highlightTargetId, highlightProcessRowId, highlightRootId]);
 
   // One entry per comment thread (folded resolved bars included), activity
   // groups skipped. Derived from the same flat `items` array Virtuoso renders
@@ -1970,7 +2307,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   // currently folded, so it would miss reply resolutions and would flip off
   // as soon as the user expanded a resolved thread.
   const minimapThreads = useMemo<ThreadMinimapThread[]>(
-    () =>
+    () => landingChromeHeld || isMobile || isPeek ? [] :
       items.flatMap((it) => {
         if (it.kind === "activity-group" || it.kind === "activity-stream" || !it.entry) return [];
         const replies = timelineView.threadReplies.get(it.id) ?? EMPTY_REPLIES;
@@ -1987,19 +2324,22 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
           },
         ];
       }),
-    [items, timelineView.threadReplies],
+    [items, timelineView.threadReplies, landingChromeHeld, isMobile, isPeek],
   );
 
+  // Compact rows and discussion cards have different heights at the same
+  // index. Do not reuse measurements when entering or leaving Activity.
+  const timelineKey = `${wsId}:${id}:${effectiveTimelineFilter === "activity" ? "activity" : "discussion"}`;
   const [measuredTimelineId, setMeasuredTimelineId] = useState<string | null>(null);
   const handleTimelineHeightChange = useCallback((height: number) => {
-    if (height > 0) setMeasuredTimelineId(id);
-  }, [id]);
+    if (height > 0) setMeasuredTimelineId(timelineKey);
+  }, [timelineKey]);
   // Row heights estimated from content, so Virtuoso's first layout of a long
   // history is roughly right: a deep link then lands on its target by mounting
   // only the rows around it (see estimateTimelineItemHeights). Virtuoso reads
   // estimates only until it has measured a row, so they stop being computed
   // once the list has a height.
-  const timelineMeasured = measuredTimelineId === id;
+  const timelineMeasured = measuredTimelineId === timelineKey;
   const timelineHeightEstimates = useMemo(() => {
     if (timelineMeasured || scrollContainerWidth <= 0) return undefined;
     const processGroups = new Map<string, readonly ProcessEvent[]>();
@@ -2012,13 +2352,6 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
       {
         charsPerLine: timelineCharsPerLine(scrollContainerWidth),
         activityLines: (itemId) => {
-          if (itemId === "activity-stream") {
-            const { visibleRows } = sliceActivityStream(activityStreamRows, showOlderActivityStream);
-            return visibleRows.reduce(
-              (sum, row) => sum + 1 + (row.kind === "quiet-stretch" && expandedActivityIds.has(row.id) ? row.runs.length : 0),
-              0,
-            );
-          }
           const events = processGroups.get(itemId);
           if (!events) return 0;
           const display = resolveProcessGroupDisplay({
@@ -2033,7 +2366,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
       },
     );
   }, [timelineMeasured, scrollContainerWidth, items, timelineView.threadReplies, commentRuns, expandedResolved,
-    collapsedThreadIds, expandedActivityIds, collapsedActivityIds, showOlderActivityIds, lastActivityGroupId, activityStreamRows, showOlderActivityStream]);
+    collapsedThreadIds, expandedActivityIds, collapsedActivityIds, showOlderActivityIds, lastActivityGroupId]);
   // Whether Virtuoso can place a row by index. Without estimates it needs one
   // measured row first: the timeline is scrolled into view to get it. With
   // estimates it already can, and that detour would mount the top of the
@@ -2050,37 +2383,120 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     const pending = range.endIndex < timelineItemCountRef.current - 1;
     setTimelineTail((prev) => (prev.issueId === id && prev.pending === pending ? prev : { issueId: id, pending }));
   }, [id]);
+  const timelineTailPending = timelineTail.issueId === id && timelineTail.pending;
   // Mobile shows it only near the top of the page, where it covers the text
   // column the least; desktop shows it whenever the latest entry is more than
   // a screen away.
   const jumpToLatest = useJumpToLatest(scrollContainerEl, {
     nearTopOnly: isMobile,
-    tailPending: timelineTail.issueId === id && timelineTail.pending,
+    tailPending: timelineTailPending,
   });
   // Keyed to `away`, not `visible`: mobile hides the button past the top of
   // the page, but the reader has not reached the new comments there.
-  const newComments = useNewCommentsWhileAway(timeline, {
+  const newComments = useNewCommentsWhileAway(normalizedTimeline, {
     ready: !timelineLoading,
     away: jumpToLatest.away,
     userId: user?.id,
     resetKey: id,
   });
-  const timelineReady = !issueLoading && !timelineLoading && !commentTasksLoading;
   // A target the loaded timeline lacks (its comment was deleted) has nothing
   // to land on, so the issue opens where the reader left off instead of at
   // the top. If it arrives later, the landing still runs.
   const highlightMissing = timelineReady && targetIdx < 0;
-  const pendingHighlight = !!highlightCommentId && !highlightConsumed && !highlightMissing;
+  const pendingHighlight = unreadPending
+    || (landsOnUnread && !unreadConsumed && !highlightMissing)
+    || (!!highlightCommentId && !landsOnUnread && !highlightConsumed && !highlightMissing);
+  // A running issue opens on its current work status instead of the reader's
+  // previous position: once the timeline and its runs load, land on the
+  // latest live run block (or the end of the timeline when that row is not
+  // rendered). A deep link to a comment still wins. The decision is taken
+  // once per issue open, so a run that starts or ends later never moves the
+  // reader.
+  const autoJumpRunTaskId = useMemo(() => {
+    if (pendingHighlight || activeWaitingTasks.length === 0) return null;
+    for (let index = items.length - 1; index >= 0; index--) {
+      const item = items[index]!;
+      if (item.kind === "run" && isActiveCommentRun(item.run.task)) return item.run.task.id;
+      if (item.kind === "comment") {
+        const active = commentRuns.get(item.id)?.findLast((run) => isActiveCommentRun(run.task));
+        if (active) return active.task.id;
+      }
+    }
+    const latest = [...activeWaitingTasks].sort(
+      (a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id),
+    ).at(-1);
+    return latest?.id ?? null;
+  }, [items, commentRuns, activeWaitingTasks, pendingHighlight]);
+  const autoJumpDecisionRef = useRef<{ issueId: string; taskId: string | null } | null>(null);
+  if (autoJumpDecisionRef.current?.issueId !== id) autoJumpDecisionRef.current = null;
+  if (!autoJumpDecisionRef.current && timelineReady) {
+    autoJumpDecisionRef.current = { issueId: id, taskId: autoJumpRunTaskId };
+  }
+  const autoJumpDecided = autoJumpDecisionRef.current?.issueId === id;
+  const autoJumpTaskId = autoJumpDecided ? autoJumpDecisionRef.current!.taskId : null;
+  const [autoJumpSettledIssueId, setAutoJumpSettledIssueId] = useState<string | null>(null);
+  const autoJumpPending = autoJumpDecided && !!autoJumpTaskId && autoJumpSettledIssueId !== id;
   const { pending: readingAnchor, complete: completeAnchorRestore } = useIssueTimelineAnchor({
     containerKey: scrollContainerKey,
     container: scrollContainerEl,
     ready: timelineReady,
-    skipRestore: isPeek || pendingHighlight,
+    skipRestore: isPeek || pendingHighlight || autoJumpPending,
   });
+  // On a plain tab open release after the first paint. Saved anchors
+  // instead wait for the virtual row, just like a fresh notification.
+  const holdingWithoutTarget = (landingChromeHeld || landingOverscanStep !== null)
+    && !landingSettled && !pendingHighlight && !readingAnchor;
+  useEffect(() => {
+    if (!holdingWithoutTarget) return;
+    let timer: number | undefined;
+    const frame = requestAnimationFrame(() => {
+      timer = window.setTimeout(() => {
+        setLandingAligned(true);
+        releaseLandingChrome();
+        releaseLandingOverscan();
+      }, 0);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, [holdingWithoutTarget, releaseLandingChrome, releaseLandingOverscan]);
+  // Capture the initial target. Consuming a highlight updates the memento
+  // synchronously, while its virtual row may still be settling.
+  const [opensOnComment] = useState(() => desktopPage && (landingAtMount || !!readingAnchor));
+  const hideUnalignedLanding = (landingAtMount || opensOnComment) && !landingAligned && landingChromeHeld;
+  // Virtuoso can spend a frame with no rows. If the timeline fits above
+  // the composer, show the column immediately. The normal landing still
+  // runs and corrects any late measurements (images, expanded replies).
+  useLayoutEffect(() => {
+    if (!desktopPage || !hideUnalignedLanding || !timelineReady || !scrollContainerEl) return;
+    const list = virtualTimelineRef.current;
+    const composer = composerRef.current;
+    if (!list || !composer || !scrollContainerEl.clientHeight) return;
+    if (scrollContainerEl.scrollHeight > scrollContainerEl.clientHeight) return;
+    if (!timelineMeasured) {
+      if (!timelineHeightEstimates) return;
+      const space = composer.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      if (timelineHeightEstimates.reduce((sum, height) => sum + height, 0) > space) return;
+    }
+    setLandingAligned(true);
+  }, [desktopPage, hideUnalignedLanding, timelineReady, scrollContainerEl, timelineMeasured, timelineHeightEstimates]);
+  const deferredChildrenRef = useRef<HTMLDivElement>(null);
+  // An Inbox target can be the only comment on a short page. The anchor
+  // alone says nothing about which controls the reader will see. If any
+  // deferred rows intersect the aligned viewport, commit them before paint.
+  useLayoutEffect(() => {
+    const rows = deferredChildrenRef.current;
+    if (!landingAligned || !rows || !scrollContainerEl) return;
+    const viewport = scrollContainerEl.getBoundingClientRect();
+    const box = rows.getBoundingClientRect();
+    if (box.bottom > viewport.top && box.top < viewport.bottom) releaseLandingChrome();
+  }, [landingAligned, scrollContainerEl, releaseLandingChrome]);
   // When a deep-link landing or semantic reading anchor owns scroll, disable
   // pixel scroll restoration so its settle-window hold cannot yank the scroll
   // container back to a stale pixel offset while virtualized rows measure.
-  const ownsTimelineScroll = isPeek || landingAtMount || pendingHighlight || !!readingAnchor;
+  const ownsTimelineScroll = isPeek || landingAtMount || pendingHighlight || !!readingAnchor
+    || !autoJumpDecided || autoJumpPending;
   const restoreScrollRef = useRestoredScrollRef(scrollContainerKey, {
     disabled: ownsTimelineScroll,
   });
@@ -2105,14 +2521,19 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     if (index < 0) { completeAnchorRestore(); return; }
     if (!timelineSized) {
       const list = virtualTimelineRef.current;
-      return list ? revealTimelineList(container, list) : undefined;
+      return list ? revealTimelineList(container, list, completeAnchorRestore) : undefined;
     }
     return scrollToTimelineComment({
       container, virtualizer: virtuosoRef.current, index,
       commentId: commentLandingTarget(readingAnchor.commentId, rootId, timelineView.threadReplies.get(rootId) ?? EMPTY_REPLIES),
-      offset: readingAnchor.offset, onComplete: completeAnchorRestore,
+      offset: readingAnchor.offset,
+      onMounted: () => {
+        setLandingAligned(true);
+        requestAnimationFrame(() => window.setTimeout(releaseLandingChrome, 0));
+      },
+      onComplete: completeAnchorRestore,
     });
-  }, [readingAnchor, scrollContainerEl, issueLoading, timelineLoading, commentTasksLoading, replyToRoot, commentRuns, items, timelineSized, timelineView.threadReplies, completeAnchorRestore]);
+  }, [readingAnchor, scrollContainerEl, issueLoading, timelineLoading, commentTasksLoading, replyToRoot, commentRuns, items, timelineSized, timelineView.threadReplies, completeAnchorRestore, releaseLandingChrome]);
   // Scroll a freshly posted comment into view, aligned so its bottom sits just
   // above the sticky composer (never behind it). A reply lives inside its root
   // CommentCard, so the containing top-level row is the scroll target.
@@ -2133,11 +2554,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     const scrollEnd = () => {
       if (cancelled) return;
       const composer = composerRef.current;
-      // The Inbox's group floats above the composer and covers the row too.
-      const group = composer?.parentElement?.querySelector("[data-inbox-bar]");
-      const offset =
-        (composer?.getBoundingClientRect().height ?? 0) +
-        (group ? group.getBoundingClientRect().height + COMPOSER_DOCK_GAP : 0);
+      const offset = composer?.getBoundingClientRect().height ?? 0;
       virtuosoRef.current?.scrollToIndex({ index, align: "end", offset });
     };
     const container = scrollContainerElRef.current;
@@ -2275,15 +2692,15 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
       replyToRoot.has(commentId) ? jumpToReply(commentId) : jumpToThread(commentId),
     [replyToRoot, jumpToReply, jumpToThread],
   );
-  // Deferred comment jump when switching off the Activity-only filter so
-  // `jumpToMinimapTarget` runs against the unfiltered `items` array.
+  // Deferred comment jump when switching to All so `jumpToMinimapTarget`
+  // runs against the unfiltered `items` array.
   const [pendingCommentJumpId, setPendingCommentJumpId] = useState<string | null>(null);
   useEffect(() => {
-    if (!pendingCommentJumpId || effectiveTimelineFilter === "activity") return;
+    if (!pendingCommentJumpId || effectiveTimelineFilter !== "all" || effectiveMentionsOnly) return;
     const target = pendingCommentJumpId;
     setPendingCommentJumpId(null);
     jumpToMinimapTarget(target);
-  }, [pendingCommentJumpId, effectiveTimelineFilter, jumpToMinimapTarget]);
+  }, [pendingCommentJumpId, effectiveTimelineFilter, effectiveMentionsOnly, jumpToMinimapTarget]);
 
   // A pinned root that is resolved shows as a folded bar, and one the reader
   // collapsed shows only its header; open it so the jump lands on the comment
@@ -2298,14 +2715,16 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
         const collapse = useCommentCollapseStore.getState();
         if (collapse.isCollapsed(id, commentId)) collapse.toggle(id, commentId);
       }
-      if (effectiveTimelineFilter === "activity") {
+      const rootId = replyToRoot.get(commentId) ?? commentId;
+      if (!isFullCommentVisible(rootId)) {
         setTimelineFilter("all");
+        setMentionsOnly(false);
         setPendingCommentJumpId(commentId);
         return;
       }
       jumpToMinimapTarget(commentId);
     },
-    [id, allItems, effectiveTimelineFilter, replyToRoot, expandedResolved, toggleResolvedExpand, jumpToMinimapTarget],
+    [id, allItems, isFullCommentVisible, replyToRoot, expandedResolved, toggleResolvedExpand, jumpToMinimapTarget],
   );
   // With comments that arrived while the reader was away, land on the first
   // of them so they read in order; otherwise go to the very end.
@@ -2315,8 +2734,10 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   const onJumpToLatest = useCallback(() => {
     if (firstNewCommentId) {
       clearNewComments();
-      if (effectiveTimelineFilter === "activity") {
+      const rootId = replyToRoot.get(firstNewCommentId) ?? firstNewCommentId;
+      if (!isFullCommentVisible(rootId)) {
         setTimelineFilter("all");
+        setMentionsOnly(false);
         setPendingCommentJumpId(firstNewCommentId);
         return;
       }
@@ -2324,10 +2745,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     } else {
       jumpLatest();
     }
-  }, [firstNewCommentId, clearNewComments, effectiveTimelineFilter, jumpToMinimapTarget, jumpLatest]);
-  const jumpToLatestLabel = newComments.ids.length > 0
-    ? t(($) => $.timeline.new_comments, { count: newComments.ids.length })
-    : t(($) => $.timeline.jump_to_latest);
+  }, [firstNewCommentId, clearNewComments, isFullCommentVisible, replyToRoot, jumpToMinimapTarget, jumpLatest]);
   // Header chip jump to a run's block. A run is either its own top-level row,
   // a quiet run inside a process group, or a slot inside the thread it answers,
   // so find that row in `allItems`, undo whatever hides or folds it, scroll the
@@ -2338,33 +2756,27 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     rootId: string;
     flashId: string;
     scrollItemId?: string;
+    /** Off for the opening jump, which lands on a live block rather than a comment. */
+    flash?: boolean;
   } | null>(null);
   const jumpToRun = useCallback(
-    (taskId: string) => {
-      const groupId = processGroupByTask.get(taskId);
+    (taskId: string, options?: { flash?: boolean }): boolean => {
+      const flash = options?.flash ?? true;
+      const groupId = processRowByTask.get(taskId);
       if (groupId) {
         expandActivityBlock(groupId);
-        if (effectiveTimelineFilter === "activity") {
-          setShowOlderActivityStream(true);
-          const stretch = activityStreamRows.find(
-            (row) => row.kind === "quiet-stretch" && row.runs.some((r) => r.task.id === taskId),
-          );
-          if (stretch) expandActivityBlock(stretch.id);
-          virtuosoRef.current?.scrollToIndex({ index: 0, align: "start", offset: -16 });
-          setPendingRunJump({ taskId, rootId: taskId, flashId: taskId });
-          return;
-        }
-        if (effectiveTimelineFilter === "comments") {
+        if (!isTimelineItemVisible(groupId)) {
           setTimelineFilter("all");
-          setPendingRunJump({ taskId, rootId: taskId, flashId: taskId, scrollItemId: groupId });
-          return;
+          setMentionsOnly(false);
+          setPendingRunJump({ taskId, rootId: taskId, flashId: taskId, scrollItemId: groupId, flash });
+          return true;
         }
         const groupIndex = items.findIndex((it) => it.id === groupId);
         if (groupIndex >= 0) {
           virtuosoRef.current?.scrollToIndex({ index: groupIndex, align: "start", offset: -16 });
         }
-        setPendingRunJump({ taskId, rootId: taskId, flashId: taskId });
-        return;
+        setPendingRunJump({ taskId, rootId: taskId, flashId: taskId, flash });
+        return true;
       }
 
       let rootItem = allItems.find((it) => it.kind === "run" && it.run.task.id === taskId);
@@ -2378,7 +2790,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
           }
         }
       }
-      if (!run || !rootItem) return;
+      if (!run || !rootItem) return false;
 
       const root = "entry" in rootItem ? rootItem.entry : undefined;
       const headsThread = run.hasReply && run.commentId === rootItem.id;
@@ -2393,25 +2805,27 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
         toggleResolvedExpand(root.id, true);
       }
       const flashId = run.hasReply && run.commentId ? run.commentId : taskId;
-      if (effectiveTimelineFilter === "activity") {
+      if (!isFullCommentVisible(rootItem.id)) {
         setTimelineFilter("all");
-        setPendingRunJump({ taskId, rootId: rootItem.id, flashId, scrollItemId: rootItem.id });
-        return;
+        setMentionsOnly(false);
+        setPendingRunJump({ taskId, rootId: rootItem.id, flashId, scrollItemId: rootItem.id, flash });
+        return true;
       }
       const index = items.findIndex((it) => it.id === rootItem.id);
       if (index >= 0) {
         virtuosoRef.current?.scrollToIndex({ index, align: "start", offset: -16 });
       }
-      setPendingRunJump({ taskId, rootId: rootItem.id, flashId });
+      setPendingRunJump({ taskId, rootId: rootItem.id, flashId, flash });
+      return true;
     },
-    [id, items, allItems, activityStreamRows, commentRuns, processGroupByTask, effectiveTimelineFilter, expandActivityBlock, expandedResolved, timelineView.threadReplies, toggleResolvedExpand],
+    [id, items, allItems, commentRuns, processRowByTask, isTimelineItemVisible, isFullCommentVisible, expandActivityBlock, expandedResolved, timelineView.threadReplies, toggleResolvedExpand],
   );
   // Same frame-by-frame landing as a reply jump. A run that has replied may
   // only show as a log button in its comment's header, so align that comment.
   useEffect(() => {
     const container = scrollContainerEl;
     if (!pendingRunJump || !container) return;
-    const { taskId, rootId, flashId, scrollItemId } = pendingRunJump;
+    const { taskId, rootId, flashId, scrollItemId, flash = true } = pendingRunJump;
     if (scrollItemId) {
       const idx = items.findIndex((it) => it.id === scrollItemId);
       if (idx < 0) return;
@@ -2420,6 +2834,19 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     let rafId = 0;
     let frames = 0;
     let last = -1;
+    let stopInput: (() => void) | undefined;
+    if (!flash) {
+      // The opening jump yields as soon as the reader scrolls themselves.
+      const doc = container.ownerDocument;
+      const cancel = () => setPendingRunJump(null);
+      const inputs = ["wheel", "touchstart", "pointerdown"] as const;
+      for (const type of inputs) container.addEventListener(type, cancel, { passive: true });
+      doc.addEventListener("keydown", cancel, { capture: true, passive: true });
+      stopInput = () => {
+        for (const type of inputs) container.removeEventListener(type, cancel);
+        doc.removeEventListener("keydown", cancel, true);
+      };
+    }
     const align = () => {
       const el = container.querySelector<HTMLElement>(`[data-run-slot-id="${taskId}"]`)
         ?? container.querySelector<HTMLElement>(`[data-run-id="${taskId}"]`)?.closest<HTMLElement>("[id^='comment-']");
@@ -2443,12 +2870,40 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
         rafId = requestAnimationFrame(align);
         return;
       }
-      flashJumpTarget(flashId);
+      if (flash) flashJumpTarget(flashId);
       setPendingRunJump(null);
     };
     rafId = requestAnimationFrame(align);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelAnimationFrame(rafId);
+      stopInput?.();
+    };
   }, [pendingRunJump, items, scrollContainerEl, flashJumpTarget]);
+
+  // The reader taking over before the opening jump lands cancels it, even
+  // while the timeline is still loading and the decision is not made yet.
+  const autoJumpArmed = autoJumpDecided ? autoJumpPending : autoJumpSettledIssueId !== id;
+  useEffect(() => {
+    const container = scrollContainerEl;
+    if (!autoJumpArmed || !container) return;
+    const cancel = () => setAutoJumpSettledIssueId(id);
+    const inputs = ["wheel", "touchstart", "pointerdown"] as const;
+    for (const type of inputs) container.addEventListener(type, cancel, { passive: true, once: true });
+    const doc = container.ownerDocument;
+    doc.addEventListener("keydown", cancel, { capture: true, passive: true, once: true });
+    return () => {
+      for (const type of inputs) container.removeEventListener(type, cancel);
+      doc.removeEventListener("keydown", cancel, true);
+    };
+  }, [autoJumpArmed, scrollContainerEl, id]);
+
+  // Opening a running issue lands on the current work status: the latest live
+  // run block, or the end of the timeline when that row is not rendered.
+  useEffect(() => {
+    if (!autoJumpPending || !timelineReady || !scrollContainerEl || !autoJumpTaskId) return;
+    setAutoJumpSettledIssueId(id);
+    if (!jumpToRun(autoJumpTaskId, { flash: false })) jumpLatest();
+  }, [autoJumpPending, autoJumpTaskId, timelineReady, scrollContainerEl, id, jumpToRun, jumpLatest]);
 
   const {
     reactions: issueReactions,
@@ -2468,7 +2923,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   // calling `/api/attachments/{id}`.
   // The same list is the issue's complete file inventory: it labels each
   // comment file with its comment, independent of the bounded timeline.
-  const { data: issueAttachments } = useQuery(issueAttachmentsOptions(id));
+  const { data: issueAttachments, isLoading: issueAttachmentsLoading } = useQuery(issueAttachmentsOptions(id));
   const deliverableInventory = useMemo(
     () => deliverableInventoryFromAttachments(issueAttachments ?? []),
     [issueAttachments],
@@ -2493,23 +2948,31 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     data: childIssues = [],
     isSuccess: childIssuesLoaded,
     isFetching: childIssuesFetching,
+    isStale: childIssuesOutdated,
   } = useQuery({
     ...childIssuesOptions(wsId, id),
     enabled: !!issue,
   });
   // Whether this issue has sub-issues, as opposed to "we have not looked yet".
-  // childIssuesOptions sets refetchOnMount: "always", so a cached snapshot is
-  // re-fetched on every mount and isSuccess alone still describes the previous
-  // visit. The unsubscribe control below picks a different server write from
-  // this answer, so a defaulted or stale empty array must not count as "no
-  // sub-issues" (MUL-5714).
-  const childCountKnown = childIssuesLoaded && !childIssuesFetching;
+  // childIssuesOptions refetches on its first active mount, so a cached
+  // snapshot is re-fetched when the issue is opened again and isSuccess alone
+  // still describes the previous visit. The unsubscribe control below picks a
+  // different server write from this answer, so a defaulted or stale empty
+  // array must not count as "no sub-issues" (MUL-5714). Nor may a list that a
+  // sub-issue created elsewhere marked stale while it waits for the coalesced
+  // refresh.
+  const childCountKnown = childIssuesLoaded && !childIssuesFetching && !childIssuesOutdated;
   // Parent's children — used to render the "x/y" progress next to the
   // "Sub-issue of …" breadcrumb under the title.
-  const { data: parentChildIssues = [] } = useQuery({
+  const {
+    data: parentChildIssues = [],
+    isSuccess: parentChildIssuesLoaded,
+    isFetching: parentChildIssuesFetching,
+  } = useQuery({
     ...childIssuesOptions(wsId, parentIssueId ?? ""),
     enabled: !!parentIssueId,
   });
+  const parentChildCountKnown = parentChildIssuesLoaded && !parentChildIssuesFetching;
   // Workspace-wide parent→(done/total) map; lets each sub-issue row show its
   // OWN nested progress ring without opening it. Same query the list
   // surfaces use, so it's usually already cached.
@@ -2606,7 +3069,10 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   // ref populates only on the post-loading render, so it's the signal that
   // the timeline (and the deep-link target id) has actually rendered.
   useEffect(() => {
-    if (!highlightCommentId || allItems.length === 0 || timelineLoading || commentTasksLoading) return;
+    if (!landingCommentId || allItems.length === 0 || timelineLoading || commentTasksLoading) return;
+    const unreadMode = landsOnUnread;
+    const landingKey = unreadMode ? unreadKey : highlightCommentId;
+    if (!landingKey) return;
     // An explicit replay request (re-click on the already-open notification
     // row): the host cleared the memento entry and bumped the token, so
     // re-arm the landing guard and fall through to the jump.
@@ -2614,49 +3080,43 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
       lastHighlightRequestTokenRef.current = highlightRequestToken;
       didHighlightRef.current = null;
     }
+    if (lastLinkedRequestTokenRef.current !== linkedRequestToken) {
+      lastLinkedRequestTokenRef.current = linkedRequestToken;
+      replayUnreadLandingRef.current = true;
+    }
     // A landing this effect's cleanup cut short resumes (see the cleanup).
-    const resuming = interruptedLandingRef.current === highlightCommentId;
-    if (!resuming && didHighlightRef.current === highlightCommentId) return;
+    const resuming = interruptedLandingRef.current === landingKey;
+    if (!resuming && didHighlightRef.current === landingKey) return;
     // The deep link already landed before this mount (memento entry — a tab
     // switch back or an in-tab return). The restored scroll offset is the
     // state the user left, and the jump must not fight it. A fresh selection
     // clears the entry, so this only ever suppresses a *repeat* landing.
-    if (!resuming && !activeDeliverableJump && highlightConsumedRef.current) {
-      didHighlightRef.current = highlightCommentId;
+    // An unread landing (VTX-242) has no memento: it runs once per visit,
+    // unless the host asks for it again.
+    if (unreadMode && !resuming && !replayUnreadLandingRef.current && unreadSettledKeyRef.current === unreadKey) {
+      didHighlightRef.current = landingKey;
+      return;
+    }
+    if (!unreadMode && !resuming && !activeDeliverableJump && highlightConsumedRef.current) {
+      didHighlightRef.current = landingKey;
       return;
     }
 
     // One-shot filter reset / process-group expansion for an unconsumed deep
     // link. Kept inside the landing guard so manual filter changes after
     // landing are never bounced back.
-    if (highlightProcessGroupId) {
-      if (effectiveTimelineFilter === "comments") {
+    if (highlightProcessRowId) {
+      if (targetIdx < 0 && (effectiveTimelineFilter !== "all" || effectiveMentionsOnly)) {
         setTimelineFilter("all");
+        setMentionsOnly(false);
         return;
       }
-      if (effectiveTimelineFilter === "activity") {
-        const { visibleRows } = sliceActivityStream(activityStreamRows, showOlderActivityStream);
-        const matchingRow = activityStreamRows.find(
-          (row) =>
-            (row.kind === "event" && row.event.kind === "quiet-run" && row.event.run.task.id === highlightCommentId) ||
-            (row.kind === "quiet-stretch" && row.runs.some((r) => r.task.id === highlightCommentId)),
-        );
-        if (matchingRow) {
-          if (!visibleRows.some((row) => row.id === matchingRow.id)) {
-            setShowOlderActivityStream(true);
-            return;
-          }
-          if (matchingRow.kind === "quiet-stretch" && !expandedActivityIds.has(matchingRow.id)) {
-            expandActivityBlock(matchingRow.id);
-            return;
-          }
-        }
+      const groupItem = items[targetIdx];
+      if (groupItem?.kind === "activity-stream" && groupItem.row.kind === "quiet-stretch" && !expandedActivityIds.has(groupItem.id)) {
+        expandActivityBlock(groupItem.id);
+        return;
       }
-      const groupItem = items.find(
-        (it): it is Extract<TimelineItem, { kind: "activity-group" }> =>
-          it.kind === "activity-group" && it.id === highlightProcessGroupId,
-      );
-      if (groupItem) {
+      if (groupItem?.kind === "activity-group") {
         const display = resolveProcessGroupDisplay({
           events: groupItem.events,
           isTrailing: groupItem.id === lastActivityGroupId,
@@ -2665,19 +3125,20 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
           showOlder: showOlderActivityIds.has(groupItem.id),
         });
         const visible = display.visibleEvents.some(
-          (ev) => ev.kind === "quiet-run" && ev.run.task.id === highlightCommentId,
+          (ev) => ev.kind === "quiet-run" && ev.run.task.id === landingCommentId,
         );
         if (!visible) {
-          expandActivityBlock(highlightProcessGroupId);
+          expandActivityBlock(groupItem.id);
           return;
         }
       }
-    } else if (effectiveTimelineFilter === "activity") {
+    } else if (targetIdx < 0 && (effectiveTimelineFilter !== "all" || effectiveMentionsOnly)) {
       setTimelineFilter("all");
+      setMentionsOnly(false);
       return;
     }
 
-    const targetId = highlightTargetId ?? highlightCommentId;
+    const targetId = highlightTargetId ?? landingCommentId;
     const rootId = highlightRootId ?? targetId;
     const collapse = useCommentCollapseStore.getState();
     if (collapse.isCollapsed(id, rootId)) collapse.toggle(id, rootId);
@@ -2719,8 +3180,10 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
       completed = true;
       cancelActiveLandingRef.current = null;
       interruptedLandingRef.current = null;
-      didHighlightRef.current = highlightCommentId;
-      writeViewState(issueHighlightMementoKey(id), highlightCommentId);
+      didHighlightRef.current = landingKey;
+      replayUnreadLandingRef.current = false;
+      setUnreadSettledKey(unreadKey);
+      if (!unreadMode) writeViewState(issueHighlightMementoKey(id), highlightCommentId);
       onHighlightLandedRef.current?.();
       setLandingAligned(true);
       releaseLandingChrome();
@@ -2747,16 +3210,26 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     const cancel = scrollToTimelineComment({
       container, virtualizer: virtuosoRef.current,
       index: targetIdx, commentId: landingId,
+      // Unread opens on the top edge of the first unread content (VTX-242),
+      // leaving room for its divider and any enclosing sticky thread header,
+      // instead of centering the target like a deep link.
+      ...(unreadMode ? { offset: UNREAD_LANDING_OFFSET } : {}),
       onMounted: () => {
         setLandingAligned(true);
         // After the frame that paints the target, not inside it.
         requestAnimationFrame(() => window.setTimeout(releaseLandingChrome, 0));
-        didHighlightRef.current = highlightCommentId;
-        writeViewState(issueHighlightMementoKey(id), highlightCommentId);
+        didHighlightRef.current = landingKey;
+        replayUnreadLandingRef.current = false;
+        setUnreadSettledKey(unreadKey);
+        // A link that wins the landing still leaves the unread run marked.
+        if (unreadLanding) showUnreadHighlight(unreadLanding.highlightIds);
+        if (!unreadMode) {
+          writeViewState(issueHighlightMementoKey(id), highlightCommentId);
+          // Timer owned outside this effect, so a re-run cannot leave the
+          // highlight on.
+          flashJumpTarget(landingId, 2500);
+        }
         onHighlightLandedRef.current?.();
-        // Timer owned outside this effect, so a re-run cannot leave the
-        // highlight on.
-        flashJumpTarget(landingId, 2500);
       },
       onComplete: () => {
         completed = true;
@@ -2775,11 +3248,11 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
       // count the landing as done, so mark it for the re-run to resume;
       // otherwise the viewport stays wherever the loop stopped, often the top
       // of the issue (MUL-9068).
-      if (!completed && didHighlightRef.current === highlightCommentId) {
-        interruptedLandingRef.current = highlightCommentId;
+      if (!completed && didHighlightRef.current === landingKey) {
+        interruptedLandingRef.current = landingKey;
       }
     };
-  }, [highlightCommentId, highlightTargetId, highlightProcessGroupId, highlightRequestToken, activeDeliverableJump, id, writeViewState, allItems, items, activityStreamRows, showOlderActivityStream, targetIdx, scrollContainerEl, highlightRootId, effectiveTimelineFilter, lastActivityGroupId, expandedActivityIds, collapsedActivityIds, showOlderActivityIds, expandActivityBlock, expandedResolved, timelineView, toggleResolvedExpand, timelineSized, timelineLoading, commentTasksLoading, flashJumpTarget, releaseLandingOverscan, releaseLandingChrome]);
+  }, [landingCommentId, landsOnUnread, unreadKey, unreadLanding, showUnreadHighlight, highlightCommentId, highlightTargetId, highlightProcessRowId, highlightRequestToken, linkedRequestToken, activeDeliverableJump, id, writeViewState, allItems, items, targetIdx, scrollContainerEl, highlightRootId, effectiveTimelineFilter, lastActivityGroupId, expandedActivityIds, collapsedActivityIds, showOlderActivityIds, expandActivityBlock, expandedResolved, timelineView, toggleResolvedExpand, timelineSized, timelineLoading, commentTasksLoading, flashJumpTarget, releaseLandingOverscan, releaseLandingChrome]);
 
   // Land on the comment in-page find stepped to, the way a deep link lands.
   useEffect(() => {
@@ -2809,11 +3282,12 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     baseMarkdown: string;
     attachmentIds: string[];
   } | null>(null);
-  // Keep the description editor mounted from the start. Unlike the empty
+  // Keep a visible description editor mounted from the start. Unlike the empty
   // composer shells, a long rendered description cannot swap between
   // react-markdown and ProseMirror without small per-block height differences
   // accumulating into a visible scroll/layout jump. The chunked Markdown path
-  // keeps this single eager editor affordable; title and composers stay lazy.
+  // keeps this single eager editor affordable. Even an empty description
+  // needs the editor's placeholder and spacing on the first Inbox frame.
   const titleEditorRef = useRef<TitleEditorRef>(null);
   const titleBaseRef = useRef<string | undefined>(issue?.title);
   const [titleConflictDraft, setTitleConflictDraft] = useState<string | null>(null);
@@ -3052,11 +3526,16 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     [subIssueRowPropertyIds, activeWorkspaceProperties],
   );
 
-  // Seed the visible-optional-props set:
-  //   - on issue switch, reset to whichever fields are currently set
-  //   - on the SAME issue, additively pick up fields the user just set
-  //     (so the row stays visible after they edit + clear in one session)
-  // Removal happens only on issue switch — never on clear.
+  // The collapsible measures its content on mount. Include populated
+  // fields in the first render, before it can measure a shorter grid.
+  const populatedOptionalProps = useMemo(
+    () => issue ? OPTIONAL_PROP_KEYS.filter((key) => isOptionalPropSet(issue, key, attachedLabelsCount)) : [],
+    [issue, attachedLabelsCount],
+  );
+  const visibleOptionalProps = new Set([...sessionOptionalProps, ...populatedOptionalProps]);
+
+  // Remember fields even after the reader clears their values. Only
+  // switching issues resets the rows added during the session.
   const seededIssueIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (!issue) return;
@@ -3064,24 +3543,13 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
       seededIssueIdRef.current = issue.id;
       setAutoOpenProp(null);
       setAutoOpenCustomProp(null);
-      const seed = new Set<OptionalPropKey>();
-      for (const k of OPTIONAL_PROP_KEYS) {
-        if (isOptionalPropSet(issue, k, attachedLabelsCount)) seed.add(k);
-      }
-      setVisibleOptionalProps(seed);
+      setSessionOptionalProps(new Set(populatedOptionalProps));
       setVisibleCustomProps(new Set(Object.keys(issue.properties ?? {})));
       return;
     }
-    setVisibleOptionalProps((prev) => {
-      let next = prev;
-      for (const k of OPTIONAL_PROP_KEYS) {
-        if (isOptionalPropSet(issue, k, attachedLabelsCount) && !next.has(k)) {
-          if (next === prev) next = new Set(prev);
-          next.add(k);
-        }
-      }
-      return next;
-    });
+    setSessionOptionalProps((prev) =>
+      populatedOptionalProps.every((key) => prev.has(key)) ? prev : new Set([...prev, ...populatedOptionalProps]),
+    );
     setVisibleCustomProps((prev) => {
       let next = prev;
       for (const propertyId of Object.keys(issue.properties ?? {})) {
@@ -3092,11 +3560,11 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
       }
       return next;
     });
-  }, [issue, attachedLabelsCount]);
+  }, [issue, populatedOptionalProps]);
 
   const addOptionalProp = useCallback(
     (key: OptionalPropKey) => {
-      setVisibleOptionalProps((prev) => {
+      setSessionOptionalProps((prev) => {
         if (prev.has(key)) return prev;
         const next = new Set(prev);
         next.add(key);
@@ -3155,12 +3623,15 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   useIssueDetailScrollRestore({
     restoreKey: `${wsId}:${id}`,
     scrollContainerEl,
-    ready: !!issue && !loading && !timelineLoading,
-    // Comment landings and semantic reading anchors own their scroll. Pixel
-    // restoration still covers positions outside the discussion (description,
-    // sub-issues) and adapters without a saved timeline anchor.
+    // Wait for the issue's runs too: whether this open lands on live work is
+    // decided from them, and restoring first would fight that landing.
+    ready: !!issue && !loading && !timelineLoading && !commentTasksLoading,
+    // Comment landings, semantic reading anchors and the opening jump of a
+    // running issue own their scroll. Pixel restoration still covers positions
+    // outside the discussion (description, sub-issues) and adapters without a
+    // saved timeline anchor.
     // A peek always opens at the top: it is a glance, not a place to return to.
-    disabled: isPeek || pendingHighlight || !!readingAnchor,
+    disabled: isPeek || pendingHighlight || !!readingAnchor || autoJumpPending,
     // The tab memento's offset, when the platform serves one. It must win
     // over this hook's module-level map — see the parameter doc.
     overrideTop: restoredScrollTop,
@@ -3186,6 +3657,23 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
         : null,
     [resolvedIssueId, resolvedIssueIdentifier],
   );
+
+  // The agent conversation is the primary action on a task page. Dock its
+  // composer at the bottom (where the less-used comment box used to sit) and
+  // move top-level commenting into the right sidebar on desktop. Multiple
+  // threads still keep their own inline reply boxes; only the latest agent
+  // thread takes the dock, so there is never more than one primary input.
+  const dockedAgentThread = useMemo(() => {
+    if (isPeek || isMobile) return null;
+    let latest: { rootId: string; runs: readonly CommentRun[]; at: number } | null = null;
+    for (const [rootId, runs] of commentRuns) {
+      if (runs.length === 0) continue;
+      if (!normalizedTimeline.some((entry) => entry.id === rootId && entry.type === "comment")) continue;
+      const at = runs.reduce((max, run) => Math.max(max, Date.parse(run.task.created_at) || 0), 0);
+      if (!latest || at > latest.at) latest = { rootId, runs, at };
+    }
+    return latest;
+  }, [commentRuns, isMobile, isPeek, normalizedTimeline]);
 
   if (issueReadState.loadFailed) {
     return (
@@ -3614,7 +4102,28 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     metadata: <MetadataSection metadata={issue.metadata ?? {}} />,
   };
 
-  const sidebarContent = landingChromeHeld ? (
+  const sidebarCommentComposer = dockedAgentThread && !guest ? (
+    <div data-sidebar-comment-composer="" className="mt-4 border-t border-border px-1 pt-3">
+      <div className="mb-2 px-2 text-label font-medium text-muted-foreground">
+        {t(($) => $.comment.sidebar_title)}
+      </div>
+      <CommentInput
+        key={`sidebar-comment:${id}`}
+        issueId={id}
+        onSubmit={submitComment}
+        optimistic
+        onOptimisticSend={() => {
+          const latest = usePendingCommentsStore.getState().byIssue[id]?.at(-1);
+          if (latest) scrollToTimelineBottom(latest.clientId);
+        }}
+        annotationComposer={descriptionAnnotations.composer}
+        onAccepted={handleOptimisticCommentAccepted}
+        onEditAnnotation={(annotationId) => descriptionAnnotations.editAnnotation(annotationId, true)}
+      />
+    </div>
+  ) : null;
+
+  const sidebarContent = landingChromeHeld && (!desktopPage || !sidebarOpen) ? (
     <IssueSidebarSkeletonRows className="p-2" />
   ) : (
     <IssueSidebarSections
@@ -3626,7 +4135,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
             : (section !== "pull_requests" || githubSettings.prSidebar) && (section !== "plugins" || pluginsEnabled),
       )}
       addRow={<IssueSidebarAddRow items={sidebarAddables.filter((item) => item !== sidebarReveal)} onPick={setSidebarReveal} issue={issue} />}
-      footer={guest ? undefined : <IssueSidebarFooter issue={issue} />}
+      footer={guest ? undefined : <>{sidebarCommentComposer}<IssueLinkedFeedback issueId={issue.id} /><IssueSidebarFooter issue={issue} /></>}
     />
   );
 
@@ -3637,36 +4146,51 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   const threadContainsComment = (rootId: string, replies: readonly TimelineEntry[], targetId: string | null | undefined) =>
     !!targetId && (targetId === rootId || replies.some((r) => r.id === targetId));
 
-  const renderItem = (_i: number, item: TimelineItem): React.ReactElement => {
+  // VTX-242: where the unread divider sits. A target that is its own timeline
+  // row (root comment, run block, process row) gets it above the row; a reply
+  // or thread run slot gets it inside its thread, right before the target.
+  // Resolved apart from the landing's row, which can belong to a link.
+  const unreadDividerItemId = unreadHighlight && unreadTargetId
+    ? (items.find((it) => it.id === unreadTargetId || (it.kind === "run" && it.run.task.id === unreadTargetId))?.id
+      ?? processRowByTask.get(unreadTargetId))
+    : undefined;
+  const unreadDividerCount = unreadLanding?.count ?? 1;
+  const unreadDividerBeforeId = unreadHighlight ? unreadTargetId : null;
+
+  const renderItem = (index: number, item: TimelineItem): React.ReactElement => {
     if (item.kind === "run") {
       const reply = item.entry;
       const runReplies = reply ? (timelineView.threadReplies.get(reply.id) ?? EMPTY_REPLIES) : EMPTY_REPLIES;
       return <div className="pb-3" id={`comment-${item.id}`}>
+        {unreadDividerItemId === item.id && <UnreadDivider count={unreadDividerCount} />}
         {reply?.resolved_at && !expandedResolved.has(reply.id) ? <ResolvedThreadBar
           entry={reply} replies={runReplies}
           onExpand={() => toggleResolvedExpand(reply.id, true)} /> : <AgentRunComment run={item.run} entering={enteringRunIds.has(item.run.task.id)} standalone
           highlightedId={highlightedId}
+          unreadHighlight={unreadHighlight}
           commentProps={reply ? {
             issueId: id, replyScrollParent: scrollContainerEl, entry: reply, replies: runReplies,
             currentUserId: user?.id, canModerate: canModerateComments, onReply: submitReply,
             onReplyAccepted: scrollToTimelineBottom, onEdit: editComment, onDelete: deleteComment,
             onToggleReaction: handleToggleReaction, onCreateSubIssue: guest ? undefined : openCommentSubIssue,
             onResolveToggle: handleResolveToggle,
-            onPinToggle: handlePinToggle, pinLimitReached,
+            onPinToggle: handlePinToggle,
             onCopyLink: actions.copyCommentLink, onJumpToComment: jumpToComment,
             onCollapseResolved: reply.resolved_at ? () => toggleResolvedExpand(reply.id, false) : undefined,
             expandedResolvedIds: expandedResolved, onResolvedExpandChange: toggleResolvedExpand,
             highlightedCommentId: highlightedId,
-            latestCommentId: threadContainsComment(reply.id, runReplies, latestCommentId) ? latestCommentId ?? undefined : undefined,
             deepLinkTargetId: threadContainsComment(reply.id, runReplies, highlightTargetId) ? highlightTargetId : undefined,
             runs: commentRuns.get(reply.id) ?? EMPTY_COMMENT_RUNS,
+            earlierLogs: earlierLogs.get(reply.id),
             enteringRunIds: enteringRunIdsByThread.get(reply.id),
+            hideReplyComposer: dockedAgentThread?.rootId === reply.id,
           } : undefined} />}
       </div>;
     }
     if (item.kind === "resolved-bar") {
       return (
         <ResolvedToggleReveal id={item.id} toggledRef={recentResolvedToggleRef} className="pb-3" domId={`comment-${item.id}`}>
+          {unreadDividerItemId === item.id && <UnreadDivider count={unreadDividerCount} />}
           <ResolvedThreadBar
             entry={item.entry}
             replies={timelineView.threadReplies.get(item.id) ?? EMPTY_REPLIES}
@@ -3680,10 +4204,12 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
       const cardReplies = timelineView.threadReplies.get(item.id) ?? EMPTY_REPLIES;
       return (
         <ResolvedToggleReveal id={item.id} toggledRef={recentResolvedToggleRef} className="pb-3" domId={`comment-${item.id}`}>
+          {unreadDividerItemId === item.id && <UnreadDivider count={unreadDividerCount} />}
           <CommentCard
             issueId={id}
             replyScrollParent={scrollContainerEl}
             runs={commentRuns.get(item.id) ?? EMPTY_COMMENT_RUNS}
+            earlierLogs={earlierLogs.get(item.id)}
             enteringRunIds={enteringRunIdsByThread.get(item.id)}
             entry={item.entry}
             replies={cardReplies}
@@ -3691,33 +4217,40 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
             canModerate={canModerateComments}
             onReply={submitReply}
             onReplyAccepted={scrollToTimelineBottom}
+            onRetryPendingComment={retryPendingComment}
+            onEditPendingComment={editPendingComment}
+            onDiscardPendingComment={discardPendingComment}
             onEdit={editComment}
             onDelete={deleteComment}
             onToggleReaction={handleToggleReaction}
             onCreateSubIssue={guest ? undefined : openCommentSubIssue}
             onResolveToggle={handleResolveToggle}
             onPinToggle={handlePinToggle}
-            pinLimitReached={pinLimitReached}
             onCopyLink={actions.copyCommentLink}
             onJumpToComment={jumpToComment}
             onCollapseResolved={isResolved ? () => toggleResolvedExpand(item.id, false) : undefined}
             expandedResolvedIds={expandedResolved}
             onResolvedExpandChange={toggleResolvedExpand}
             highlightedCommentId={highlightedId}
-            latestCommentId={threadContainsComment(item.id, cardReplies, latestCommentId) ? latestCommentId ?? undefined : undefined}
             deepLinkTargetId={threadContainsComment(item.id, cardReplies, highlightTargetId) ? highlightTargetId : undefined}
+            hideReplyComposer={dockedAgentThread?.rootId === item.id}
+            unreadHighlight={unreadHighlight}
+            unreadDividerBeforeId={unreadDividerBeforeId}
+            unreadDividerCount={unreadDividerCount}
           />
         </ResolvedToggleReveal>
       );
     }
     if (item.kind === "activity-stream") {
       return (
-        <ActivityStreamBlock
-          rows={item.rows}
-          showOlder={showOlderActivityStream}
-          onShowOlder={() => setShowOlderActivityStream(true)}
-          expandedQuietStretches={expandedActivityIds}
+        <ActivityStreamItem
+          wakeupText={wakeupText}
+          row={item.row}
+          first={index === 0}
+          last={index === items.length - 1}
+          expanded={expandedActivityIds.has(item.id)}
           onToggleQuietStretch={toggleActivityBlock}
+          onJumpToComment={jumpToPinnedComment}
           highlightedId={highlightedId}
           getActorName={getActorName}
           resolveStatusLabel={resolveStatusLabel}
@@ -3734,6 +4267,8 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     // activity-group (unified activities + quiet runs)
     return (
       <ProcessActivityBlock
+        unreadDivider={unreadDividerItemId === item.id ? <UnreadDivider count={unreadDividerCount} /> : undefined}
+        wakeupText={wakeupText}
         events={item.events}
         isTrailing={item.id === lastActivityGroupId}
         manuallyExpanded={expandedActivityIds.has(item.id)}
@@ -3782,31 +4317,61 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
           ]
         : [];
 
-  const titleSizeClass = isPeek ? "text-title-lg font-semibold" : ISSUE_PAGE_TITLE_CLASS;
+  const titleSizeClass = isPeek ? "text-title-lg font-medium" : ISSUE_PAGE_TITLE_CLASS;
 
   // What the header names the issue: the identifier only in a peek, where the
   // title is right below it; identifier and title on the page.
   const headerLeafLabel = isPeek ? issue.identifier : `${issue.identifier} ${issue.title}`;
-  const inboxIssueActions = guest ? undefined : (
-    <InboxIssueActions
-      issue={issue}
-      onUpdate={handleUpdateField}
-      onMarkDuplicate={actions.openMarkDuplicate}
-      isDuplicate={isDuplicateIssue(issue)}
-    />
-  );
-  const inboxBar = inbox?.bar(inbox.barHidden ? undefined : inboxIssueActions);
-  const inboxBarShown = !!inboxBar && !inbox?.barHidden;
-  const jumpToLatestButton = jumpToLatest.visible ? (
-    <JumpToLatestButton
-      key="jump-to-latest"
-      onClick={onJumpToLatest}
-      label={jumpToLatestLabel}
+  const openHeaderMoreMenu = () => pageMenu.rowMenu.setMenu({ open: true, point: null });
+  const inboxBar = inbox?.bar({ openMoreMenu: openHeaderMoreMenu, guest });
+  const jumpToBaseLabel = newComments.ids.length > 0
+    ? t(($) => $.timeline.new_comments, { count: newComments.ids.length })
+    : t(($) => $.timeline.jump_to_latest);
+  // The compact waiting hint ("Agent is working, please wait") rides the same
+  // centered island as the jump button so the two never read as separate
+  // floating pills. The failure card keeps its retry action inline instead.
+  const islandWaiting =
+    waitingState && waitingState.kind !== "failed" ? waitingState.kind : null;
+  const islandVisible = islandWaiting !== null || jumpToLatest.visible;
+  const jumpToLatestButton = islandVisible ? (
+    <IssueTimelineIsland
+      key="issue-island"
+      waiting={islandWaiting}
+      jumpVisible={jumpToLatest.visible}
+      onClick={jumpToLatest.atBottom ? jumpToLatest.jumpToTop : onJumpToLatest}
+      label={jumpToBaseLabel}
+      atBottomLabel={t(($) => $.timeline.back_to_top)}
+      atBottom={jumpToLatest.atBottom}
       count={newComments.ids.length}
+      unreadCount={unreadHighlight && !jumpToLatest.atBottom ? unreadDividerCount : 0}
+      animateEnter={jumpToLatest.animateEnter}
     />
   ) : null;
 
-  const showHeaderIssueActions = !guest && (!inbox || inbox.barHidden) && !isPeek && !isMobile && !sidebarOpen;
+  const showHeaderIssueActions = !inbox && !guest && !isPeek && !isMobile && !sidebarOpen;
+  const showInboxInlineMeta = !!inbox && !guest && !isPeek && !isMobile && !sidebarOpen;
+  const showDesktopOutline = !isMobile && !isPeek && !landingChromeHeld;
+  const minimapDescription = {
+    targetId: descriptionSectionId,
+    title: issue.title,
+    onJump: () => {
+      jumpToLatest.cancel();
+      if (scrollContainerEl) scrollContainerEl.scrollTop = 0;
+    },
+  };
+  const minimapSubIssues = childIssues.length > 0 ? {
+    targetId: subIssuesSectionId,
+    done: doneChildCount,
+    total: childIssues.length,
+    onJump: () => {
+      jumpToLatest.cancel();
+      jumpToSubIssues();
+    },
+  } : undefined;
+  const handleMinimapJump = (commentId: string) => {
+    jumpToLatest.cancel();
+    jumpToMinimapTarget(commentId);
+  };
 
   const detailContent = (
     <CurrentIssueRenderContextProvider value={currentIssueRenderContext}>
@@ -3823,15 +4388,15 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
             z-30: must beat every sticky affordance pinned at the timeline's
             top-0 (comment headers z-10, resolve collapse bars z-20) — at equal
             z the later-in-DOM sticky bar paints over the find bar and orphans
-            its close button (MUL-4414). On desktop it also steps inside the
-            thread rail's right-edge strip, so an open find bar can't cover
-            the topmost ticks. */}
+            its close button (MUL-4414). When the right-edge thread rail is
+            visible, step inside its strip so an open find bar never covers the
+            topmost ticks. */}
         <AnimatePresence initial={false}>
           {find.open && (
             <FindBar
               key="find-bar"
               find={find}
-              className={cn("absolute top-14 z-30", isMobile ? "right-4" : "right-10")}
+              className={cn("absolute top-14 z-30", isMobile || isNarrowDesktopPane ? "right-4" : "right-10")}
             />
           )}
         </AnimatePresence>
@@ -3840,19 +4405,63 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
           leading={leadingAction}
           segments={breadcrumbSegments}
           leaf={
-            // The header shares its line with the actions, so a long title is
-            // cut off; hover (or focus) reveals it for the whole header width.
-            // Below the trigger, since the header sits at the top of the page.
-            <TruncatedTooltip content={headerLeafLabel} side="bottom">
-              <AppLink
-                href={paths.issueDetail(issueRouteRef(issue))}
-                className="flex min-w-0 transition-opacity hover:opacity-80"
-              >
-                <span className="truncate font-medium text-foreground">
-                  {headerLeafLabel}
-                </span>
-              </AppLink>
-            </TruncatedTooltip>
+            inbox ? (
+              // On the Inbox page the H1 title sits directly below the header,
+              // so default to the compact identifier link (opening the full
+              // issue page) and fade the title in only once the H1 has
+              // scrolled completely out of the scroll container.
+              <TooltipHint label={t(($) => $.detail.open_issue_page)} side="bottom">
+                <AppLink
+                  href={paths.issueDetail(issueRouteRef(issue))}
+                  aria-label={t(($) => $.detail.open_issue_page)}
+                  className="group inline-flex min-w-0 max-w-full overflow-hidden items-center gap-1.5 rounded-md px-1.5 py-1 transition-colors hover:bg-accent @[28rem]/issue-header:-ml-1.5"
+                >
+                  <span
+                    className={cn(
+                      "min-w-0 truncate font-medium tabular-nums text-foreground",
+                      inboxScrolledPastTitle && "@[28rem]/issue-header:shrink-0",
+                    )}
+                  >
+                    {issue.identifier}
+                  </span>
+                  <AnimatePresence initial={false}>
+                    {inboxScrolledPastTitle && (
+                      <motion.span
+                        key="inbox-scrolled-title"
+                        initial={reduceMotion ? false : { opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={reduceMotion ? undefined : { opacity: 0 }}
+                        transition={{
+                          duration: reduceMotion ? 0 : UI_MOTION_DURATION.fast,
+                          ease: UI_EASE_OUT,
+                        }}
+                        className="min-w-0 truncate font-normal text-muted-foreground @max-[28rem]/issue-header:hidden"
+                      >
+                        {issue.title}
+                      </motion.span>
+                    )}
+                  </AnimatePresence>
+                  <ArrowUpRight
+                    aria-hidden="true"
+                    className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 @max-[28rem]/issue-header:hidden"
+                  />
+                </AppLink>
+              </TooltipHint>
+            ) : (
+              // The header shares its line with the actions, so a long title is
+              // cut off; hover (or focus) reveals it for the whole header width.
+              // Below the trigger, since the header sits at the top of the page.
+              <TruncatedTooltip content={headerLeafLabel} side="bottom">
+                <AppLink
+                  href={paths.issueDetail(issueRouteRef(issue))}
+                  className="flex min-w-0 transition-opacity hover:opacity-80"
+                >
+                  <span className="truncate font-medium text-foreground">
+                    {headerLeafLabel}
+                  </span>
+                </AppLink>
+              </TruncatedTooltip>
+            )
           }
           actions={
             <>
@@ -3861,7 +4470,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                 hides itself when there is nothing to say; the hairline before
                 the actions shows only while one of them does. */}
             {!guest && (
-              <div className="flex items-center gap-1 empty:hidden after:ml-1 after:h-4 after:w-px after:bg-border">
+              <div className="flex items-center gap-1 empty:hidden after:mx-1 after:h-4 after:w-px after:bg-border">
                 {descLive && (
                   <IssuePresenceHeaderChip
                     collaborators={descPresence}
@@ -3870,18 +4479,18 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                     onJump={jumpToCollaborator}
                   />
                 )}
+                <IssueQuestionHeaderChip timeline={timeline} onJump={jumpToPinnedComment} />
                 <IssueAgentHeaderChip issueId={id} onJumpToRun={jumpToRun} handoffRound={handoffRound} />
               </div>
             )}
-            {/* With the properties sidebar closed, its most used controls
-                move into the header so status, assignee and quick actions
-                stay one click away. The Inbox's floating group already
-                carries them unless Settings hides it, and the peek shows
-                them as pills under the title. */}
+            {/* On the standalone issue page, closing the properties sidebar
+                moves status, assignee and quick actions into the header. On
+                Inbox they live inline below the H1 title instead so the header
+                stays dedicated to triage actions. */}
             {showHeaderIssueActions && (
               <div
                 data-testid="issue-header-actions"
-                className="flex min-w-0 items-center gap-0.5 after:ml-1 after:h-4 after:w-px after:bg-border"
+                className="flex min-w-0 items-center gap-0.5 after:ml-1.5 after:mr-1 after:h-4 after:w-px after:bg-border"
               >
                 <IssueBarActions
                   issue={issue}
@@ -3893,37 +4502,61 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                 />
               </div>
             )}
-            {inbox && (
+            {inbox && showInSidebar && (
               <IconButton
-                label={t(($) => $.detail.open_issue_page)}
+                label={t(($) => $.actions.locate_in_sidebar)}
                 tooltipSide="bottom"
                 className="text-muted-foreground"
-                nativeButton={false}
-                render={<AppLink href={paths.issueDetail(issueRouteRef(issue))} />}
+                onClick={showInSidebar}
               >
-                <ArrowUpRight />
+                <LocateFixed />
               </IconButton>
             )}
-            {!guest && <IssueDetailActionsDropdown
-              issue={issue}
-              locateInSidebar={!isPeek}
-              align="end"
-              // When a parent passes `onDelete`, we detect deletion via effect
-              // above and skip navigation. Otherwise the modal takes us back
-              // to the list we came from, falling back to all issues.
-              onDeletedFallbackPath={onDelete ? undefined : paths.issues()}
-              archivedInboxItemId={archivedInboxItemId}
-              rowMenu={pageMenu.rowMenu}
-              trigger={
-                <IconButton
-                  label={tCommon(($) => $.more_actions)}
-                  tooltipSide="bottom"
-                  className="text-muted-foreground"
-                >
-                  <MoreHorizontal />
-                </IconButton>
-              }
-            />}
+            {inboxBar ? (
+              <div className="flex min-w-0 items-center gap-1 empty:hidden after:mx-1 after:h-4 after:w-px after:bg-border">
+                {inboxBar}
+              </div>
+            ) : (
+              <div className="flex min-w-0 items-center gap-1 empty:hidden after:mx-1 after:h-4 after:w-px after:bg-border">
+                <IssueSnoozeBar issue={issue} />
+              </div>
+            )}
+            {showDesktopOutline && isNarrowDesktopPane && (
+              <ThreadOutlineButton
+                threads={minimapThreads}
+                description={minimapDescription}
+                subIssues={minimapSubIssues}
+                scrollContainerEl={scrollContainerEl}
+                onJump={handleMinimapJump}
+                onJumpToBottom={jumpToLatest.jump}
+                tailPending={timelineTailPending}
+              />
+            )}
+            {!guest ? (
+              <IssueDetailActionsDropdown
+                issue={issue}
+                locateInSidebar={!isPeek}
+                align="end"
+                // When a parent passes `onDelete`, we detect deletion via effect
+                // above and skip navigation. Otherwise the modal takes us back
+                // to the list we came from, falling back to all issues.
+                onDeletedFallbackPath={onDelete ? undefined : paths.issues()}
+                archivedInboxItemId={archivedInboxItemId}
+                rowMenu={pageMenu.rowMenu}
+                leadingItems={inbox?.menuItems?.()}
+                trigger={
+                  <IconButton
+                    label={tCommon(($) => $.more_actions)}
+                    tooltipSide="bottom"
+                    className="text-muted-foreground"
+                  >
+                    <MoreHorizontal />
+                  </IconButton>
+                }
+              />
+            ) : (
+              inbox?.guestMoreMenu?.()
+            )}
             {isPeek ? (
               trailingActions
             ) : (
@@ -3966,12 +4599,16 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
             // and never reaches the chat launcher's corner (see IssuePeekHost).
             isPeek
               ? "mx-auto w-full px-6 py-5"
-              : cn(READING_COLUMN, "px-[var(--space-sm,0.75rem)] py-[var(--space-lg,1.5rem)] max-md:pb-chat-launcher md:px-[var(--space-xl,2rem)] md:py-[var(--space-xl,2rem)]"),
+              : cn(READING_COLUMN, ISSUE_READING_GUTTER, "py-[var(--space-lg,1.5rem)] max-md:pb-chat-launcher md:py-[var(--detail-page-padding-y,var(--space-xl,2rem))]"),
             // A sticky box only pins once the content overflows; on a short
             // issue the column fills the viewport so the composer still sits
             // at its bottom (see the spacer above the composer).
             stickyComposer && "flex min-h-full flex-col",
-            hideUnalignedLanding && "opacity-0",
+            // Deep links may still be scrolling. Keep the pinned composer
+            // visible while masking only the content that can move.
+            hideUnalignedLanding && (desktopPage && stickyComposer
+              ? "[&>:not([data-sticky-composer])]:opacity-0"
+              : "opacity-0"),
             !hideUnalignedLanding &&
               !reduceMotion &&
               activeInboxTransition &&
@@ -3989,8 +4626,17 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
               )
             }
           />
+          <IssueStandbyBanner issue={issue} guest={guest} />
+          {!guest && (
+            <IssueWorkflowBar
+              projectId={issue.project_id}
+              currentStatus={issue.status}
+              timeline={timeline}
+              runningSince={activeRunSince}
+            />
+          )}
           <div id={descriptionSectionId}>
-          <div data-mc="issue-title">
+          <div ref={titleContainerRef} data-mc="issue-title">
           {guest && <div className={cn("w-full leading-snug", titleSizeClass)}>{issue.title}</div>}
           {!guest && titleLazy.active && (
             <div className={titleLazy.ready ? undefined : "hidden"}>
@@ -4097,6 +4743,30 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
             />
           ) : null}
 
+          {showInboxInlineMeta && (
+            <div
+              data-testid="inbox-inline-meta"
+              className="-ml-2 mt-2 flex flex-wrap items-center gap-0.5"
+            >
+              <InboxIssueActions
+                issue={issue}
+                onUpdate={handleUpdateField}
+                onMarkDuplicate={actions.openMarkDuplicate}
+                isDuplicate={isDuplicateIssue(issue)}
+                container="inbox-inline"
+              />
+              {breadcrumbProject && (
+                <AppLink
+                  href={paths.projectDetail(breadcrumbProject.id)}
+                  className="inline-flex h-7 max-w-48 items-center gap-1.5 rounded-md px-2 text-caption text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                >
+                  <ProjectIcon project={breadcrumbProject} size="sm" />
+                  <span className="truncate">{breadcrumbProject.title}</span>
+                </AppLink>
+              )}
+            </div>
+          )}
+
           {parentIssue && !issue.source_context && (
             <AppLink
               href={paths.issueDetail(issueRouteRef(parentIssue))}
@@ -4118,7 +4788,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                 const done = parentChildIssues.filter((c) => issueBehavesAs(c, "done")).length;
                 return (
                   <span className="ml-1 inline-flex items-center gap-1 rounded-full bg-muted/60 px-1.5 py-0.5 shrink-0">
-                    <ProgressRing done={done} total={parentChildIssues.length} size={11} />
+                    <ProgressRing done={done} total={parentChildIssues.length} size={11} animated={parentChildCountKnown} />
                     <span className="tabular-nums text-micro font-medium">
                       {done}/{parentChildIssues.length}
                     </span>
@@ -4156,119 +4826,153 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
             />
           )}
 
-          <div
-            {...(guest ? {} : descDropZoneProps)}
-            {...descriptionAnnotations.captureProps}
-            ref={descriptionAnnotations.cardRef}
-            className="relative mt-5 rounded-lg"
-            onFocusCapture={() => {
-              if (!descriptionEditingRef.current) {
-                descriptionEditingRef.current = true;
-              }
-              if (!showLiveDesc) setDescSoloHeld(true);
-            }}
-            onBlurCapture={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget)) {
-                descriptionEditingRef.current = false;
-                setDescSoloHeld(false);
-              }
-            }}
-          >
-            {descriptionAnnotations.popup}
-            <div ref={descContentRef} data-comment-content={descriptionSourceId}>
-              {guest ? (
-                <ReadonlyContent content={issue.description ?? ""} attachments={descEditorAttachments} />
-              ) : (
-              <>
-              {descLive?.ready && (
-                <div hidden={!showLiveDesc}>
+          {(() => {
+            const descriptionBody = (
+              <div
+                {...(guest ? {} : descDropZoneProps)}
+                {...descriptionAnnotations.captureProps}
+                ref={descriptionAnnotations.cardRef}
+                className={cn("relative rounded-lg", !issue.autopilot_origin && "mt-5")}
+                onFocusCapture={() => {
+                  if (!descriptionEditingRef.current) {
+                    descriptionEditingRef.current = true;
+                  }
+                  if (!showLiveDesc) setDescSoloHeld(true);
+                }}
+                onBlurCapture={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget)) {
+                    descriptionEditingRef.current = false;
+                    setDescSoloHeld(false);
+                  }
+                }}
+              >
+                {descriptionAnnotations.popup}
+                <div ref={descContentRef} data-comment-content={descriptionSourceId}>
+                  {guest ? (
+                    <ReadonlyContent
+                      content={issue.description ?? ""}
+                      attachments={descEditorAttachments}
+                      attachmentsLoading={issueAttachmentsLoading}
+                    />
+                  ) : (
+                  <>
+                  {descLive?.ready && (
+                    <div hidden={!showLiveDesc}>
+                      <ContentEditor
+                        ref={showLiveDesc ? descEditorRef : undefined}
+                        key={`${id}:${descLive.generation}`}
+                        collaboration={descLive.collaboration}
+                        onReady={() => setDescLiveReadyFor(descLive.generation)}
+                        placeholder={t(($) => $.detail.desc_placeholder)}
+                        enableSlashCommands
+                        slashCommandMode="blocks"
+                        showBlockHandles={!isPeek}
+                        onUploadFile={handleDescriptionUpload}
+                        currentIssueId={id}
+                        selectionAction={descriptionSelectionAction}
+                        attachments={descEditorAttachments}
+                        attachmentsLoading={issueAttachmentsLoading}
+                      />
+                    </div>
+                  )}
+                  {!showLiveDesc && (
                   <ContentEditor
-                    ref={showLiveDesc ? descEditorRef : undefined}
-                    key={`${id}:${descLive.generation}`}
-                    collaboration={descLive.collaboration}
-                    onReady={() => setDescLiveReadyFor(descLive.generation)}
+                    ref={descEditorRef}
+                    key={id}
+                    value={issue.description ?? ""}
                     placeholder={t(($) => $.detail.desc_placeholder)}
+                    enableSlashCommands
+                    slashCommandMode="blocks"
+                    showBlockHandles={!isPeek}
+                    onUpdate={(md, baseMarkdown) => {
+                      // Bind any pending uploads still referenced in the markdown
+                      // so they appear in `issueAttachments` after refresh and the
+                      // editor's text/code preview keeps working past reload.
+                      //
+                      // Match with `contentReferencesAttachment`, NOT `md.includes(a.url)`:
+                      // the editor persists the durable `markdownLink`
+                      // (`/api/attachments/<id>/download` / `markdown_url`) into the
+                      // body, never the raw storage `a.url`. A bare `md.includes(a.url)`
+                      // therefore never matches, so the upload is never linked via
+                      // `attachment_ids`. After reload it's absent from
+                      // `issueAttachments`, the renderer can't resolve it to a
+                      // freshly-signed `download_url`, and the persisted auth-gated
+                      // download endpoint fails to load as a native <img> on clients
+                      // whose origin isn't the API host (Desktop/Electron, mobile
+                      // webview) — while still working on web via the cookie/proxy.
+                      // This mirrors the comment/reply/chat composers, which already
+                      // bind via `contentReferencesAttachment` (MUL-3130 / MUL-3192).
+                      const ids = descPendingAttachmentsRef.current
+                        .filter((a) => contentReferencesAttachment(md, a))
+                        .map((a) => a.id);
+                      queueDescriptionSave({
+                        markdown: md,
+                        baseMarkdown,
+                        attachmentIds: ids,
+                      });
+                    }}
                     onUploadFile={handleDescriptionUpload}
+                    debounceMs={1500}
+                    // Closing the issue modal must save what the user last saw —
+                    // without the flush, a paste followed by a quick close loses
+                    // the image markdown and its attachment_ids bind (MUL-3254).
+                    flushPendingOnUnmount
                     currentIssueId={id}
                     selectionAction={descriptionSelectionAction}
                     attachments={descEditorAttachments}
+                    attachmentsLoading={issueAttachmentsLoading}
                   />
+                  )}
+                  </>
+                  )}
                 </div>
-              )}
-              {!showLiveDesc && (
-              <ContentEditor
-                ref={descEditorRef}
-                key={id}
-                value={issue.description ?? ""}
-                placeholder={t(($) => $.detail.desc_placeholder)}
-                onUpdate={(md, baseMarkdown) => {
-                  // Bind any pending uploads still referenced in the markdown
-                  // so they appear in `issueAttachments` after refresh and the
-                  // editor's text/code preview keeps working past reload.
-                  //
-                  // Match with `contentReferencesAttachment`, NOT `md.includes(a.url)`:
-                  // the editor persists the durable `markdownLink`
-                  // (`/api/attachments/<id>/download` / `markdown_url`) into the
-                  // body, never the raw storage `a.url`. A bare `md.includes(a.url)`
-                  // therefore never matches, so the upload is never linked via
-                  // `attachment_ids`. After reload it's absent from
-                  // `issueAttachments`, the renderer can't resolve it to a
-                  // freshly-signed `download_url`, and the persisted auth-gated
-                  // download endpoint fails to load as a native <img> on clients
-                  // whose origin isn't the API host (Desktop/Electron, mobile
-                  // webview) — while still working on web via the cookie/proxy.
-                  // This mirrors the comment/reply/chat composers, which already
-                  // bind via `contentReferencesAttachment` (MUL-3130 / MUL-3192).
-                  const ids = descPendingAttachmentsRef.current
-                    .filter((a) => contentReferencesAttachment(md, a))
-                    .map((a) => a.id);
-                  queueDescriptionSave({
-                    markdown: md,
-                    baseMarkdown,
-                    attachmentIds: ids,
-                  });
-                }}
-                onUploadFile={handleDescriptionUpload}
-                debounceMs={1500}
-                // Closing the issue modal must save what the user last saw —
-                // without the flush, a paste followed by a quick close loses
-                // the image markdown and its attachment_ids bind (MUL-3254).
-                flushPendingOnUnmount
-                currentIssueId={id}
-                selectionAction={descriptionSelectionAction}
-                attachments={descEditorAttachments}
-              />
-              )}
-              </>
-              )}
-            </div>
-            {descStorageRefusal && (
-              <StorageLimitNotice
-                refusal={descStorageRefusal}
-                onDismiss={dismissDescStorageRefusal}
-                className="mt-2"
-              />
-            )}
+                {descStorageRefusal && (
+                  <StorageLimitNotice
+                    refusal={descStorageRefusal}
+                    onDismiss={dismissDescStorageRefusal}
+                    className="mt-2"
+                  />
+                )}
 
-            <div className="flex items-center gap-1 mt-3">
-              <ReactionBar
-                reactions={issueReactions}
-                currentUserId={user?.id}
-                onToggle={handleToggleIssueReaction}
-                getActorName={getActorName}
-              />
-              {!guest && (
-                <FileUploadButton
-                  size="sm"
-                  multiple
-                  onSelect={(file) => descEditorRef.current?.uploadFile(file)}
-                />
-              )}
-            </div>
-            {descDragOver && <FileDropOverlay />}
-          </div>
+                <div className="flex items-center gap-1 mt-3">
+                  <ReactionBar
+                    reactions={issueReactions}
+                    currentUserId={user?.id}
+                    onToggle={handleToggleIssueReaction}
+                    getActorName={getActorName}
+                  />
+                  {!guest && (
+                    <FileUploadButton
+                      size="sm"
+                      multiple
+                      onSelect={(file) => descEditorRef.current?.uploadFile(file)}
+                    />
+                  )}
+                </div>
+                {descDragOver && <FileDropOverlay />}
+              </div>
+            );
+
+            return issue.autopilot_origin ? (
+              <AutopilotDescriptionBlock
+                origin={issue.autopilot_origin}
+                description={issue.description}
+                expanded={autopilotDescExpanded}
+                instantReveal={autopilotDescInstantReveal}
+                onExpandedChange={handleAutopilotDescExpandedChange}
+                collapseRevealId={descriptionSourceId}
+                showAutopilotLink={!guest}
+              >
+                {descriptionBody}
+              </AutopilotDescriptionBlock>
+            ) : (
+              descriptionBody
+            );
+          })()}
 
           </div>
+
+          {!guest && <IssueReviewSection issue={issue} />}
 
           {/* Sub-issues — Linear-style */}
           {childIssues.length === 0 && !guest && (
@@ -4299,14 +5003,14 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                   >
                     <ChevronDown
                       className={cn(
-                        "h-3.5 w-3.5 text-muted-foreground transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
+                        "h-3.5 w-3.5 text-muted-foreground transition-transform duration-150 ease-ui-out motion-reduce:transition-none",
                         subIssuesCollapsed && "-rotate-90",
                       )}
                     />
                     <span>{t(($) => $.detail.sub_issues_label)}</span>
                   </button>
                   <div className="inline-flex items-center gap-1.5 rounded-full bg-muted/60 px-2 py-0.5">
-                    <ProgressRing done={doneChildCount} total={childIssues.length} size={11} />
+                    <ProgressRing done={doneChildCount} total={childIssues.length} size={11} animated={childCountKnown} />
                     <span className="text-micro text-muted-foreground tabular-nums font-medium">
                       {doneChildCount}/{childIssues.length}
                     </span>
@@ -4314,16 +5018,13 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                   {/* issue.id, not the route param — the endpoint takes a
                       UUID and the route may carry a human-readable id. */}
                   {!guest && <SubIssuesAgentWorkingChip parentIssueId={issue.id} />}
-                  {!guest && <input
-                    type="checkbox"
+                  {!guest && <Checkbox
                     checked={allChildrenSelected}
-                    ref={(el) => {
-                      if (el) el.indeterminate = someChildrenSelected && !allChildrenSelected;
-                    }}
-                    onChange={handleToggleSelectAllChildren}
+                    indeterminate={someChildrenSelected && !allChildrenSelected}
+                    onCheckedChange={handleToggleSelectAllChildren}
                     aria-label={t(($) => $.detail.select_all_sub_issues_aria)}
                     className={cn(
-                      "ml-1 cursor-pointer accent-primary transition-opacity",
+                      "ml-1 cursor-pointer transition-[opacity,color,background-color,border-color] duration-100 motion-reduce:transition-none",
                       someChildrenSelected
                         ? "opacity-100"
                         : "opacity-0 group-hover/sub-issues:opacity-100 focus-visible:opacity-100",
@@ -4331,7 +5032,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                   />}
                   {!guest && !issueClosed && (
                     <span className="ml-1 flex min-w-0 items-center gap-0.5 empty:hidden">
-                      <SystemWakeupChips workspaceId={wsId} issueId={issue.id} />
+                      <SystemWakeupChips workspaceId={wsId} issueId={issue.id} issueStatus={issue.status} />
                     </span>
                   )}
                   <div className="ml-auto flex items-center gap-0.5">
@@ -4362,14 +5063,30 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                   clearSelectionOnApply
                 />
 
+                {!guest && !subIssuesCollapsed && (
+                  <DeliveryOverview issueId={issue.id} revision={childIssues.map((c) => c.status).join(",")} />
+                )}
+                {!subIssuesCollapsed && <SubIssueGraph issues={childIssues} />}
+
                 {/* List */}
                 <IssueSidebarCollapsible open={!subIssuesCollapsed}>
                   {(() => {
                     const groups = groupSubIssuesByStage(childIssues);
                     const staged = childIssues.some((c) => c.stage != null);
+                    // Keep real interactive rows through at least one viewport.
+                    // On a pixel restore the first visible row can be anywhere.
+                    const deferRows = opensOnComment && landingChromeHeld;
+                    const firstScreen = deferRows
+                      ? 0
+                      : desktopPage && landingChromeHeld && !restoredScrollTop
+                        ? Math.ceil(window.innerHeight / 36)
+                        : Infinity;
                     return (
-                      <div className="overflow-hidden rounded-lg border bg-card/30 divide-y divide-border/60">
-                        {groups.map(({ stage: groupStage, items }) => (
+                      <div
+                        ref={deferRows ? deferredChildrenRef : undefined}
+                        className="overflow-hidden rounded-lg border bg-card/30 divide-y divide-border/60"
+                      >
+                        {groups.map(({ stage: groupStage, items }, groupIndex) => (
                           <Fragment key={groupStage ?? "unstaged"}>
                             {staged && (
                               <div className="bg-muted/40 px-3 py-1 text-micro font-medium uppercase tracking-wider text-muted-foreground">
@@ -4378,7 +5095,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                                   : t(($) => $.stage.value, { n: groupStage })}
                               </div>
                             )}
-                            {items.map((child) => (
+                            {items.slice(0, firstScreen).map((child) => (
                               <SubIssueRow
                                 key={child.id}
                                 child={child}
@@ -4387,6 +5104,13 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                                 customProperties={subIssueCustomProps}
                               />
                             ))}
+                            {items.length > firstScreen && (
+                              // Each 36px row has a divider except the last in the list.
+                              <div
+                                aria-hidden
+                                style={{ height: 37 * (items.length - firstScreen) - (groupIndex === groups.length - 1 ? 1 : 0) }}
+                              />
+                            )}
                           </Fragment>
                         ))}
                       </div>
@@ -4399,49 +5123,73 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
             );
           })()}
 
-          <div className="my-8 border-t" />
+          <div className="my-[var(--detail-section-gap,2rem)] border-t" />
 
           {/* Activity / Comments */}
           <div data-mc="issue-activity" data-comment-images={commentImageLayout}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2.5">
-                <h2 className="text-title-sm font-semibold">{t(($) => $.detail.activity_section)}</h2>
+                <h2 className="text-title-sm font-medium">{t(($) => $.detail.activity_section)}</h2>
                 {showTimelineFilter && (
-                  <div
-                    role="tablist"
-                    aria-label={t(($) => $.timeline.filter_label)}
-                    data-timeline-filter
-                    className="inline-flex items-center gap-0.5 rounded-md bg-muted p-0.5"
-                  >
-                    {(
-                      [
-                        { value: "all" as const, label: t(($) => $.timeline.filter_all), count: null },
-                        { value: "comments" as const, label: t(($) => $.timeline.filter_comments), count: discussionCount },
-                        { value: "activity" as const, label: t(($) => $.timeline.filter_activity), count: processEventCount },
-                      ] as const
-                    ).map((tab) => {
-                      const active = effectiveTimelineFilter === tab.value;
-                      return (
-                        <button
-                          key={tab.value}
-                          type="button"
-                          role="tab"
-                          aria-selected={active}
-                          onClick={() => handleTimelineFilterChange(tab.value)}
-                          className={cn(
-                            "inline-flex items-center gap-1 whitespace-nowrap rounded-sm px-2 py-0.5 text-caption font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                            active
-                              ? "bg-surface text-foreground shadow-[var(--surface-shadow)]"
-                              : "text-muted-foreground hover:text-foreground",
-                          )}
-                        >
-                          <span>{tab.label}</span>
-                          {tab.count !== null && (
-                            <span className="text-micro tabular-nums text-muted-foreground">{tab.count}</span>
-                          )}
-                        </button>
-                      );
-                    })}
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <div
+                      role="tablist"
+                      aria-label={t(($) => $.timeline.filter_label)}
+                      data-timeline-filter
+                      className="inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-md bg-muted p-0.5"
+                    >
+                      {(
+                        [
+                          { value: "all" as const, label: t(($) => $.timeline.filter_all), count: null },
+                          { value: "comments" as const, label: t(($) => $.timeline.filter_comments), count: human },
+                          { value: "agent" as const, label: t(($) => $.timeline.filter_agent), count: agent },
+                          { value: "system" as const, label: t(($) => $.timeline.filter_system), count: system },
+                          { value: "activity" as const, label: t(($) => $.timeline.filter_activity), count: activityTabCount },
+                        ] as const
+                      ).map((tab) => {
+                        const active = effectiveTimelineFilter === tab.value;
+                        return (
+                          <button
+                            key={tab.value}
+                            type="button"
+                            role="tab"
+                            aria-selected={active}
+                            onClick={() => handleTimelineFilterChange(tab.value)}
+                            className={cn(
+                              "inline-flex items-center gap-1 whitespace-nowrap rounded-sm px-2 py-0.5 text-caption font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                              active
+                                ? "bg-surface text-foreground shadow-surface"
+                                : "text-muted-foreground hover:text-foreground",
+                            )}
+                          >
+                            <span>{tab.label}</span>
+                            {tab.count !== null && (
+                              <span className="text-micro tabular-nums text-muted-foreground">
+                                {tab.count}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {user?.id && (human + agent > 0 || effectiveMentionsOnly) && (
+                      <button
+                        type="button"
+                        aria-pressed={effectiveMentionsOnly}
+                        onClick={() => setMentionsOnly((prev) => !prev)}
+                        data-mentions-only
+                        className={cn(
+                          "inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2 py-0.5 text-caption font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          effectiveMentionsOnly
+                            ? "border-brand/40 bg-brand/10 text-brand"
+                            : "border-surface-border bg-surface text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        <AtSign className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                        <span>{t(($) => $.timeline.filter_mention_me)}</span>
+                        <span className="text-micro tabular-nums text-muted-foreground">{mentions}</span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -4562,7 +5310,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                       )}
                     </PopoverTrigger>
                     <SubscriberPopoverContent
-                      members={members}
+                      members={humanMembers(members)}
                       agents={agents}
                       subscribers={subscribers}
                       toggleSubscriber={toggleSubscriber}
@@ -4601,6 +5349,20 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                 first commit. Without this null guard Virtuoso falls back to
                 its own scroller, grabs 0 height inside overflow-y-auto, and
                 miscomputes total-height on first paint. */}
+            {timelineError && (
+              <div role="alert" className="mt-4 flex items-center gap-2 text-body">
+                <span className="text-destructive">{t(($) => $.timeline.load_failed)}</span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={timelineFetching}
+                  aria-busy={timelineFetching}
+                  onClick={() => void refetchTimeline()}
+                >
+                  {t(($) => $.detail.load_retry)}
+                </Button>
+              </div>
+            )}
             {timelineLoading && timelineView.groups.length === 0 ? (
               <TimelineSkeleton />
             ) : (
@@ -4611,9 +5373,19 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                 <TimelineSkeleton />
               ) : (
                 <ImageThumbnailsProvider enabled={commentImageLayout === "thumbnails"}>
-                  <div ref={virtualTimelineRef} className="mt-4">
+                  <div ref={virtualTimelineRef} className="mt-4" data-activity-stream={effectiveTimelineFilter === "activity" || undefined}>
+                    {items.length === 0 ? (
+                      <div
+                        data-timeline-empty
+                        className="rounded-lg border border-dashed border-surface-border px-4 py-8 text-center text-label text-muted-foreground"
+                      >
+                        {effectiveMentionsOnly
+                          ? t(($) => $.timeline.filter_mentions_empty)
+                          : t(($) => $.timeline.filter_empty)}
+                      </div>
+                    ) : (
                     <Virtuoso
-                      key={`${wsId}:${id}`}
+                      key={timelineKey}
                       ref={virtuosoRef}
                       customScrollParent={scrollContainerEl}
                       data={items}
@@ -4631,6 +5403,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                       // tick — issue-detail is document-shaped, not chat.
                       itemContent={renderItem}
                     />
+                    )}
                   </div>
                 </ImageThumbnailsProvider>
               )
@@ -4654,32 +5427,30 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
               card at the end of the scroll too — any padding left under a
               sticky box lifts it off its pinned spot over the last stretch
               of scroll. */}
-          {/* The composer dock: the Inbox's group and "Jump to latest"
-              (MUL-8324, MUL-8951) float just above the composer's top edge.
-              With the sticky composer the dock rides the composer itself;
-              without it, it rides a zero-height sticky anchor just above the
-              composer, which holds it off the viewport bottom (clear of a
-              phone's chat launcher) until the composer scrolls in. Either way
-              the Inbox's group gets its own room at the end of the timeline
-              (the anchor's or the composer's margin), so it never covers the
-              last comment for good. */}
+          {/* The composer dock: "Jump to latest" (MUL-8324, MUL-8951) floats
+              at the right edge just above the composer's top edge. With the
+              sticky composer it rides the composer itself; without it, it rides
+              a zero-height sticky anchor just above the composer, clear of a
+              phone's chat launcher. */}
           <IssueAppRequests issueId={id} highlightId={highlightAppRequestId} highlightToken={highlightRequestToken} />
           {stickyComposer ? (
             <div aria-hidden className="grow" />
           ) : (
-            <div className={cn("sticky bottom-6 z-10 h-0 max-md:above-chat-launcher", inboxBarShown && "mt-14")}>
-              <ComposerDock className="bottom-0" inboxBar={inboxBar} jump={jumpToLatestButton} />
+            <div className="sticky bottom-6 z-10 h-0 max-md:above-chat-launcher">
+              <ComposerDock className="bottom-0" jump={jumpToLatestButton} />
             </div>
           )}
           <div
             ref={composerRef}
+            data-comment-composer=""
+            data-sticky-composer={stickyComposer || undefined}
             data-comment-images={commentImageLayout}
             className={cn(
-              !inboxBarShown ? "mt-4" : stickyComposer ? "mt-18" : "mt-3",
+              "relative mt-4",
               stickyComposer &&
                 "sticky bottom-0 z-10 bg-background pb-4 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-gradient-to-t before:from-background before:to-transparent",
               // Mirrors the column's bottom padding; the composer is never sticky below `md`.
-              stickyComposer && (isPeek ? "-mb-5" : "-mb-[var(--space-xl,2rem)]"),
+              stickyComposer && (isPeek ? "-mb-5" : "-mb-[var(--detail-page-padding-y,var(--space-xl,2rem))]"),
             )}
           >
             {/* key={id}: web's /issues/[id] route doesn't remount on
@@ -4688,50 +5459,71 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                 next keystroke would flush it into the new issue's
                 draft key. */}
             {stickyComposer && (
-              <ComposerDock className="bottom-full mb-3" inboxBar={inboxBar} jump={jumpToLatestButton} />
+              <ComposerDock className="bottom-full mb-3" jump={jumpToLatestButton} />
             )}
-            {!landingChromeHeld && (
+            {waitingState?.kind === "failed" && (
+              <IssueWaitingFloat
+                state={waitingState}
+                className="pointer-events-none relative z-20 mb-2 px-4"
+              />
+            )}
+            {(desktopPage || !landingChromeHeld) && (dockedAgentThread ? (
+              <div data-agent-reply-composer="" className="contents">
+                <CommentInput
+                  key={`agent-reply:${id}:${dockedAgentThread.rootId}`}
+                  issueId={id}
+                  draftKey={`reply:${id}:${dockedAgentThread.rootId}`}
+                  placeholder={t(($) => $.reply.agent_placeholder)}
+                  onSubmit={(content, attachmentIds, suppressAgentIds, steerTaskIds, attachments) =>
+                    submitReply(dockedAgentThread.rootId, content, attachmentIds, suppressAgentIds, steerTaskIds, attachments)}
+                  optimistic
+                  autoFocus={!highlightCommentId}
+                  prominent
+                  steerByDefault={(task) => dockedAgentThread.runs.some((run) => run.task.id === task.id)}
+                  onOptimisticSend={() => {
+                    const latest = usePendingCommentsStore.getState().byIssue[id]?.at(-1);
+                    if (latest) scrollToTimelineBottom(latest.clientId);
+                  }}
+                  onAccepted={handleOptimisticCommentAccepted}
+                />
+              </div>
+            ) : (
               <CommentInput
                 key={id}
                 issueId={id}
                 onSubmit={submitComment}
+                optimistic
+                onOptimisticSend={() => {
+                  const latest = usePendingCommentsStore.getState().byIssue[id]?.at(-1);
+                  if (latest) scrollToTimelineBottom(latest.clientId);
+                }}
                 annotationComposer={descriptionAnnotations.composer}
-                onAccepted={scrollToTimelineBottom}
+                onAccepted={handleOptimisticCommentAccepted}
                 onEditAnnotation={(annotationId) => descriptionAnnotations.editAnnotation(annotationId, true)}
               />
-            )}
+            ))}
           </div>
         </div>
         </div>
 
         {/* Thread quick-jump rail — rides the scroll container's right edge,
             next to the scrollbar, where the pointer already is while
-            scrolling (MUL-4522). right-3 is the inset that works in both
-            scrollbar modes: it clears a classic scrollbar's ~11px gutter,
-            and the rail's own 20px width lands it exactly on the content
-            column's px-8 padding when the gutter is 0 (overlay scrollbars),
-            so it covers neither the scrollbar nor body text. It also clears
-            the resize handle's 4px drag strip at the panel edge. Hover
-            opens the outline; clicking jumps to a section or comment. Hidden on mobile: no
-            hover, and the gutter is too tight. */}
-        {!isMobile && !isPeek && !landingChromeHeld && (
+            scrolling (MUL-4522). right-3 (12px) clears a classic scrollbar's
+            10px track on one side, and the 18px hit strip / peak wave stays
+            within 12–30px of the panel edge — leaving 10px resting and 4px
+            active clearance against the reading column's 34px symmetric visual
+            margin in both classic and overlay scrollbar modes. Below `@xl`
+            (576px) the rail hides and yields to `ThreadOutlineButton` in the
+            header so narrow split panes stay symmetrically compact. */}
+        {showDesktopOutline && !isNarrowDesktopPane && (
           <ThreadMinimap
             threads={minimapThreads}
-            description={{
-              targetId: descriptionSectionId,
-              title: issue.title,
-              onJump: () => {
-                if (scrollContainerEl) scrollContainerEl.scrollTop = 0;
-              },
-            }}
-            subIssues={childIssues.length > 0 ? {
-              targetId: subIssuesSectionId,
-              done: doneChildCount,
-              total: childIssues.length,
-              onJump: jumpToSubIssues,
-            } : undefined}
+            description={minimapDescription}
+            subIssues={minimapSubIssues}
             scrollContainerEl={scrollContainerEl}
-            onJump={jumpToMinimapTarget}
+            onJump={handleMinimapJump}
+            onJumpToBottom={jumpToLatest.jump}
+            tailPending={timelineTailPending}
             className="absolute bottom-0 right-3 top-12"
           />
         )}
@@ -4789,7 +5581,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
           <SheetContent
             side="right"
             showCloseButton={false}
-            className="w-[320px] overflow-y-auto [scrollbar-gutter:stable] px-2 py-4"
+            className="w-80 overflow-y-auto [scrollbar-gutter:stable] px-2 py-4"
             onKeyDown={letSidebarSettingsDragKeysThrough}
           >
             {sidebarContent}

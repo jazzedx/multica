@@ -1,4 +1,63 @@
 {
+  "squad_templates": {
+    "title": "Start from a template",
+    "description": "Sets up a squad, its agents and the skills they use. Anything this workspace already has under the same name is reused.",
+    "recommended": "Recommended",
+    "counts": "{{agents}} agents · {{skills}} skills",
+    "empty": "No squad templates are set up on this server. Its operator can add a template directory.",
+    "list_failed": "Could not load the squad templates.",
+    "plan_failed": "Could not work out what this template would set up.",
+    "retry": "Try again",
+    "runtime_hint": "New agents run here. Agents that already exist keep their runtime.",
+    "already_set_up": "This template is already set up in this workspace.",
+    "section_squad": "Squad",
+    "section_agents": "Agents",
+    "section_skills": "Skills",
+    "add_members": "Members to add: {{n}}",
+    "add_skills": "Skills to add: {{n}}",
+    "overwrite_label": "Also replace skills that were edited in this workspace",
+    "action": {
+      "create": "New",
+      "update": "Update",
+      "restore": "Restore",
+      "unchanged": "Up to date",
+      "exists": "Already here",
+      "keep": "Edited here, kept"
+    },
+    "cancel": "Cancel",
+    "install": "Set up squad",
+    "installing": "Setting up...",
+    "open_squad": "Open squad",
+    "toast_installed": "Squad set up",
+    "toast_failed": "Could not set up the squad",
+    "uninstall": {
+      "open": "Uninstall...",
+      "title": "Uninstall {{name}}",
+      "description": "Archives this template's squad and agents and deletes its skills. Archived agents can be restored on the Agents page; deleted skills cannot.",
+      "plan_failed": "Could not work out what uninstalling would remove.",
+      "nothing": "Nothing of this template can be removed.",
+      "remove_modified_label": "Also remove what was changed after it was set up",
+      "kept_because": "Kept: {{reason}}",
+      "action": {
+        "archive": "Archive",
+        "delete": "Delete",
+        "absent": "Not here",
+        "keep": "Kept"
+      },
+      "reason": {
+        "modified": "changed here",
+        "in_squad": "still in a squad",
+        "open_issues": "has unfinished issues",
+        "in_use": "an agent still uses it",
+        "not_installed": "not set up by a template"
+      },
+      "back": "Back",
+      "confirm": "Uninstall",
+      "confirming": "Uninstalling...",
+      "toast_done": "Template uninstalled",
+      "toast_failed": "Could not uninstall the template"
+    }
+  },
   "common": {
     "back": "Back",
     "close": "Close",
@@ -88,7 +147,19 @@
     "toast_failed": "Action failed",
     "create_will_start": "{{name}} will start working right after creation.",
     "create_will_start_squad": "{{name}}'s leader will review it and start assigning work right after creation.",
-    "create_parked": "Assigned — won't start working in Backlog."
+    "create_parked": "Assigned — won't start working in Backlog.",
+    "title_assign_parked": "Issue is in {{status}}",
+    "assign_parked_single": "Assign this issue to {{name}}. Agents stay paused while an issue is in {{status}}.",
+    "keep_parked": "Assign in {{status}}",
+    "move_todo_and_start": "Move to Todo & start",
+    "title_assign_batch_parked": "Issues are in parked statuses",
+    "assign_batch_all_parked": "All {{count}} selected issues are in parked statuses. Assigning {{name}} will not start them automatically.",
+    "keep_batch_parked": "Assign & keep parked",
+    "assign_batch_mixed": "Assign {{count}} issues to {{name}}. {{parkedCount}} of them are in parked statuses and will not start automatically.",
+    "promote_batch_parked_checkbox": "Also move those {{parkedCount}} parked issues to Todo & start",
+    "confirm_assign_and_move": "Assign & move to Todo",
+    "create_parked_status": "Assigned to {{name}}, but {{status}} is parked and will not auto-start.",
+    "switch_to_todo": "Switch to Todo"
   },
   "create_squad": {
     "title": "Create squad",
@@ -197,17 +268,21 @@
       "addon_description": "Buy more runs to restore autopilot runs this month, or wait for the allowance to reset.",
       "contact_addon_description": "Ask a workspace owner or admin to buy more runs, or wait for the allowance to reset.",
       "contact_addon_or_upgrade_description": "Ask a workspace owner or admin to buy more runs or upgrade the plan, or wait for the allowance to reset.",
+      "trial_description": "Subscribing restarts this month's allowance, so autopilot runs resume right away. Or wait for the allowance to reset.",
+      "contact_trial_description": "Ask a workspace owner or admin to subscribe — that restarts this month's allowance. Or wait for the allowance to reset.",
       "addon_action": "Buy more runs",
       "upgrade_business_action": "Upgrade to Business"
     },
     "toast_link_subissues_all_failed": "Failed to link sub-issues",
     "toast_link_subissues_partial": "Failed to link {{failed}} of {{total}} sub-issues",
     "toast_link_labels_failed": "Failed to attach labels",
+    "unavailable_labels_removed": "We removed unavailable labels from the draft. Review the labels and submit again.",
+    "labels_refresh_failed": "Could not verify the selected labels. Review them and try again.",
     "unavailable_property_removed": "An unavailable custom property was removed from the draft. Review it before submitting again.",
     "switch_to_agent": "Switch to Agent",
     "switch_to_agent_tooltip": "Switch to create with agent — describe in one line and let the agent file it",
     "switch_to_manual": "Switch to Manual",
-    "switch_to_manual_tooltip": "Switch to manual create — fill the fields yourself",
+    "switch_to_manual_tooltip": "Review the title and assignee, then create without AI drafting.",
     "create_another": "Create another",
     "remove_parent_aria": "Remove parent",
     "remove_subissue_aria": "Remove sub-issue {{identifier}}",
@@ -264,7 +339,11 @@
       "error_daemon_version": "This agent's daemon CLI ({{current}}) is below the required {{min}}. Upgrade the daemon to use Create with agent.",
       "error_unknown": "Failed to submit. Try again.",
       "sub_issue_of": "Sub-issue of {{identifier}}"
-    }
+    },
+    "submit_parked": "Create & park",
+    "toast_created_parked": "Issue created (paused in {{status}})",
+    "toast_move_todo_and_start": "Move to Todo & start",
+    "toast_created_suppressed": "Issue created (not started)"
   },
   "mark_duplicate": {
     "title": "Mark as duplicate",

@@ -12,6 +12,7 @@ import { useT } from "../../i18n";
 import { AccountOwner, AccountRow, type AccountRowHandlers } from "./account-row";
 import { AppAccountDialog } from "./app-account-dialog";
 import { DisconnectAccountDialog } from "./disconnect-account-dialog";
+import { PersonalAccountSection } from "./personal-account-section";
 
 type AppRef = { slug: string; name: string; logo?: string };
 
@@ -95,7 +96,7 @@ export function AccountsList({
     return (
       <section aria-label={title} className="space-y-3">
         <div className="space-y-0.5">
-          <h3 className="text-body font-semibold">{title}</h3>
+          <h3 className="text-body font-medium">{title}</h3>
           <p className="text-caption text-muted-foreground">{description}</p>
         </div>
         {list.length === 0 ? (
@@ -128,6 +129,7 @@ export function AccountsList({
 
   return (
     <div className="space-y-8">
+      <PersonalAccountSection />
       {group("team")}
       {group("personal")}
 

@@ -7,12 +7,17 @@ import (
 	"strings"
 
 	"github.com/multica-ai/multica/server/internal/analytics"
+	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/multica-ai/multica/server/internal/featureflags"
 	"github.com/multica-ai/multica/server/internal/storage"
 )
 
 type AppConfig struct {
-	CdnDomain string `json:"cdn_domain"`
+	PasswordFirstLogin  bool   `json:"password_first_login,omitempty"`
+	PasswordEmailCode   bool   `json:"password_email_code,omitempty"`
+	PasswordAuth        bool   `json:"password_auth,omitempty"`
+	PasswordHTTPAllowed bool   `json:"password_http_allowed,omitempty"`
+	CdnDomain           string `json:"cdn_domain"`
 	// The origin used for durable private-attachment Markdown links. Clients
 	// use it only to recognize links belonging to this deployment.
 	AttachmentPublicURL string `json:"attachment_public_url,omitempty"`
@@ -148,6 +153,14 @@ func (h *Handler) GetConfig(w http.ResponseWriter, r *http.Request) {
 		AllowPrivateCliCallback:            os.Getenv("ALLOW_PRIVATE_CLI_CALLBACK") == "true",
 		WorkspaceCreationDisabled:          os.Getenv("DISABLE_WORKSPACE_CREATION") == "true",
 	}
+	if auth.PasswordMode() {
+		config.PasswordAuth = true
+		config.PasswordEmailCode = auth.PasswordEmailMode()
+		config.PasswordFirstLogin = h.handleSignupEnabled()
+		config.PasswordHTTPAllowed = h.ordinaryPasswordHTTP(r)
+		config.AllowSignup = config.AllowSignup && config.PasswordEmailCode
+		config.GoogleClientID = ""
+	}
 	if h.Storage != nil {
 		config.CdnDomain = h.Storage.CdnDomain()
 	}
@@ -162,6 +175,7 @@ func (h *Handler) GetConfig(w http.ResponseWriter, r *http.Request) {
 	config.ThemeStoreEnabled = h.ThemeStore != nil
 	config.FeatureFlags = featureflags.EvaluateFrontendPublicFlags(r.Context(), h.FeatureFlags)
 	config.FeatureFlags[WorkspaceGuestsConfigKey] = h.guestsReleased(r.Context())
+	config.FeatureFlags[SkillMemberAccessConfigKey] = h.skillAccessReleased(r.Context())
 	// Only surface the build version on self-hosted deployments. The managed
 	// cloud is continuously deployed and its users can't choose the build, so
 	// the Help popover's version row would just be noise there (MUL-4108).

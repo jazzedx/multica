@@ -7,9 +7,11 @@ import { buildIssueStatusCatalog } from "@multica/core/issue-statuses/queries";
 import { issueKeys } from "@multica/core/issues/queries";
 import type { SidebarIssuesRequest } from "@multica/core/issues/sidebar-list";
 import { issueUnreadOptions } from "@multica/core/issues/unread";
-import type { AgentTask, Issue, IssueUnread } from "@multica/core/types";
+import { workspaceWakeupSummariesOptions } from "@multica/core/issues/wakeups";
+import type { AgentTask, Issue, IssueUnread, IssueWakeupSummaryRow } from "@multica/core/types";
 import { renderWithI18n } from "../../test/i18n";
 import { IssueContextMenuProvider } from "../../issues/actions";
+import { panelRowStateClass } from "../panel-nav";
 import { SidebarIssueList, TreeRow } from "./sidebar-tree";
 
 vi.mock("../../issues/actions/issue-actions-menu-items", () => ({
@@ -60,6 +62,9 @@ vi.mock("../../navigation", () => ({
   ),
 }));
 vi.mock("../../issues/components/status-icon", () => ({ StatusIcon: () => <span /> }));
+vi.mock("../../common/use-viewing-timezone", () => ({
+  useViewingTimezone: () => "UTC",
+}));
 vi.mock("@multica/core/workspace/hooks", () => ({
   useActorName: () => ({ getActorName: () => "Lambda" }),
 }));
@@ -87,22 +92,36 @@ function renderList({
   params = PARAMS,
   tasks = [],
   unread = [],
+  wakeups = [],
+  pinned = [],
+  activeIssueId = "issue-2",
+  openIssueId,
   onCollapse = vi.fn(),
 }: {
   total?: number;
   params?: SidebarIssuesRequest | null;
   tasks?: Partial<AgentTask>[];
   unread?: IssueUnread[];
+  wakeups?: Partial<IssueWakeupSummaryRow>[];
+  /** Issue ids the project order returns pinned. */
+  pinned?: string[];
+  /** The issue the page has open; lights its row. */
+  activeIssueId?: string | null;
+  /** The issue open in the workspace; stays bold wherever it is listed. */
+  openIssueId?: string | null;
   onCollapse?: () => void;
 } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const all = issues(total);
+  const all = issues(total).map((issue) =>
+    pinned.includes(issue.id) ? ({ ...issue, pinned_rank: 1 } as Issue) : issue,
+  );
   for (const limit of [5, 15, 25]) {
     qc.setQueryData(issueKeys.sidebar("ws-1", SOURCE, PARAMS, limit), { issues: all.slice(0, limit), total });
   }
   qc.setQueryData(agentTaskSnapshotOptions("ws-1").queryKey, tasks as AgentTask[]);
   qc.setQueryData(issueUnreadOptions("ws-1").queryKey, unread);
-  renderWithI18n(
+  qc.setQueryData(workspaceWakeupSummariesOptions("ws-1").queryKey, wakeups as IssueWakeupSummaryRow[]);
+  const view = renderWithI18n(
     <QueryClientProvider client={qc}>
       <IssueContextMenuProvider variant="sidebar">
         <SidebarIssueList
@@ -110,19 +129,20 @@ function renderList({
           wsId="ws-1"
           source={SOURCE}
           params={params}
-          activeIssueId="issue-2"
+          activeIssueId={activeIssueId}
+          openIssueId={openIssueId}
           onCollapse={onCollapse}
         />
       </IssueContextMenuProvider>
     </QueryClientProvider>,
   );
-  return { onCollapse };
+  return { onCollapse, unmount: view.unmount };
 }
 
 const rows = () => screen.getAllByRole("link");
 
 describe("SidebarIssueList", () => {
-  it("opens an unread issue on what its run left", () => {
+  it("links an unread issue plainly — the issue page lands on its first unread content", () => {
     const run = { outcome: "completed", agent_id: "agent-1", created_at: "2026-11-03T10:00:00Z" };
     renderList({
       unread: [
@@ -132,12 +152,30 @@ describe("SidebarIssueList", () => {
       ],
     });
     expect(rows().map((row) => row.getAttribute("href"))).toEqual([
-      "/acme/issues/MUL-1#comment-comment-1",
+      "/acme/issues/MUL-1",
       "/acme/issues/MUL-2",
-      "/acme/issues/MUL-3#comment-task-3",
+      "/acme/issues/MUL-3",
       "/acme/issues/MUL-4",
       "/acme/issues/MUL-5",
     ]);
+  });
+
+  it("marks an unread row with a bold title, a blue dot and a New tag", () => {
+    const past = new Date(Date.now() - 60 * 1000).toISOString();
+    renderList({
+      total: 3,
+      unread: [
+        { issue_id: "issue-1", outcome: "completed", agent_id: "a1", task_id: "t1", created_at: past, comment_id: null },
+      ],
+    });
+    const unreadRow = screen.getByRole("link", { name: /Issue 1/ });
+    expect(unreadRow.querySelector("[data-unread-tag]")).toHaveTextContent("New");
+    expect(unreadRow.querySelector(".bg-brand")).not.toBeNull();
+    expect(unreadRow.querySelector("span.font-medium")).not.toBeNull();
+    // Issue 2 is the open row here (see renderList); check a read row that is not open.
+    const readRow = screen.getByRole("link", { name: "Issue 3" });
+    expect(readRow.querySelector("[data-unread-tag]")).toBeNull();
+    expect(readRow.querySelector("span.font-medium")).toBeNull();
   });
 
   it("loads more in steps, then shows less", () => {
@@ -179,6 +217,92 @@ describe("SidebarIssueList", () => {
     expect(queued).toHaveTextContent("Queued");
     expect(queued.querySelector(".shimmer-text")).toBeNull();
     expect(screen.getByRole("link", { name: "Issue 2" }).querySelector("[data-testid=agents]")).toBeNull();
+  });
+
+  it("shows a waiting badge instead of the unread dot during an active one-shot wakeup", () => {
+    const future = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    const past = new Date(Date.now() - 60 * 1000).toISOString();
+    renderList({
+      total: 3,
+      unread: [
+        { issue_id: "issue-1", outcome: "completed", agent_id: "a1", task_id: "t1", created_at: past, comment_id: null },
+        { issue_id: "issue-3", outcome: "completed", agent_id: "a1", task_id: "t3", created_at: past, comment_id: null },
+      ],
+      wakeups: [
+        {
+          id: "w-1",
+          issue_id: "issue-1",
+          agent_id: "a1",
+          agent_name: "Agent A",
+          kind: "event",
+          mode: "once",
+          event_types: [],
+          expires_at: future,
+          condition: { type: "pull_request", event: "checks_finished" },
+          active_count: 1,
+          event_count: 1,
+        },
+        {
+          id: "w-3",
+          issue_id: "issue-3",
+          agent_id: "a1",
+          agent_name: "Agent A",
+          kind: "event",
+          mode: "continuous",
+          event_types: ["comment.created"],
+          expires_at: future,
+          active_count: 1,
+          event_count: 1,
+        },
+      ],
+    });
+
+    // issue-1 has an unexpired one-shot wakeup: shows waiting badge, hides unread dot & bright title.
+    const waitingRow = screen.getByRole("link", { name: /Issue 1/ });
+    expect(waitingRow.querySelector(".bg-brand")).toBeNull();
+    expect(waitingRow.querySelector("span.text-foreground")).toBeNull();
+    expect(waitingRow.querySelector("[role=img]")).not.toBeNull();
+
+    // issue-3 only has a continuous listener wakeup: keeps normal unread dot.
+    const unreadRow = screen.getByRole("link", { name: /Issue 3/ });
+    expect(unreadRow.querySelector(".bg-brand")).not.toBeNull();
+  });
+
+  it("clears the waiting badge automatically when its wakeup expires", () => {
+    vi.useFakeTimers();
+    try {
+      const expiresSoon = new Date(Date.now() + 5_000).toISOString();
+      const past = new Date(Date.now() - 60 * 1000).toISOString();
+      renderList({
+        total: 1,
+        unread: [{ issue_id: "issue-1", outcome: "completed", agent_id: "a1", task_id: "t1", created_at: past, comment_id: null }],
+        wakeups: [
+          {
+            id: "w-exp",
+            issue_id: "issue-1",
+            agent_id: "a1",
+            agent_name: "Agent A",
+            kind: "event",
+            mode: "once",
+            event_types: [],
+            expires_at: expiresSoon,
+            condition: { type: "pull_request", event: "checks_finished" },
+            active_count: 1,
+            event_count: 1,
+          },
+        ],
+      });
+
+      const row = screen.getByRole("link", { name: /Issue 1/ });
+      expect(row.querySelector(".bg-brand")).toBeNull();
+
+      act(() => {
+        vi.advanceTimersByTime(5_100);
+      });
+      expect(row.querySelector(".bg-brand")).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("collapses the row from the keyboard", () => {
@@ -235,7 +359,7 @@ describe("sidebar title disclosure", () => {
     await waitFor(() => expect(document.querySelector("[data-slot=tooltip-content]")).toBeNull());
   });
 
-  it("shows no tooltip on a clipped issue title", async () => {
+  it("reveals a clipped issue title in a marquee bubble", async () => {
     renderList();
     const link = screen.getByRole("link", { name: "Issue 1" });
     clipLabel(screen.getByText("Issue 1"));
@@ -246,7 +370,71 @@ describe("sidebar title disclosure", () => {
     } finally {
       vi.useRealTimers();
     }
-    expect(document.querySelector("[data-slot=tooltip-content]")).toBeNull();
+    const popup = document.querySelector("[data-slot=tooltip-content]");
+    expect(popup).toHaveTextContent("Issue 1");
+    expect(popup?.querySelector("[data-marquee-track]")).not.toBeNull();
     expect(link).toHaveAttribute("href", "/acme/issues/MUL-1");
+  });
+
+  it("shows no bubble when the issue title fits", async () => {
+    renderList();
+    const link = screen.getByRole("link", { name: "Issue 1" });
+    vi.useFakeTimers();
+    try {
+      fireEvent.pointerEnter(link, { pointerType: "mouse" });
+      await act(async () => { vi.advanceTimersByTime(550); });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(document.querySelector("[data-slot=tooltip-content]")).toBeNull();
+  });
+});
+
+describe("SidebarIssueList project pin", () => {
+  it("marks a task pinned in its project at the end of its row", () => {
+    renderList({ total: 3, pinned: ["issue-2"] });
+    const badge = screen.getByRole("img", { name: "Pinned in project" });
+    expect(badge.closest("a")).toBeNull();
+    expect(badge.parentElement).toContainElement(screen.getByRole("link", { name: "Issue 2" }));
+    expect(screen.getAllByRole("img", { name: "Pinned in project" })).toHaveLength(1);
+  });
+});
+
+describe("SidebarIssueRow active title emphasis", () => {
+  const titleSpan = (label: string) => screen.getByRole("link", { name: label }).querySelector("span.truncate")!;
+
+  it("bolds the open issue's title even in a list that does not light it", () => {
+    renderList({ total: 3, activeIssueId: null, openIssueId: "issue-2" });
+    expect(titleSpan("Issue 2")).toHaveClass("font-medium");
+    expect(titleSpan("Issue 1")).not.toHaveClass("font-medium");
+    const open = screen.getByRole("link", { name: "Issue 2" });
+    expect(open).not.toHaveAttribute("aria-current");
+    expect(open.parentElement).not.toHaveClass("bg-nav-item-active");
+  });
+
+  it("bolds the title of the open issue and leaves the other rows at normal weight", () => {
+    renderList({ total: 3 });
+    // Issue 2 is the open issue in renderList.
+    expect(screen.getByRole("link", { name: "Issue 2" })).toHaveAttribute("aria-current", "page");
+    expect(titleSpan("Issue 2")).toHaveClass("font-medium");
+    expect(titleSpan("Issue 1")).not.toHaveClass("font-medium");
+    expect(titleSpan("Issue 3")).not.toHaveClass("font-medium");
+    // Only the title text carries the weight: the row and its icon stay as they are.
+    const link = screen.getByRole("link", { name: "Issue 2" });
+    expect(link).not.toHaveClass("font-medium");
+    expect(link.parentElement).not.toHaveClass("font-medium");
+  });
+
+  it("bolds whichever issue is open, and only that one", () => {
+    renderList({ total: 3, activeIssueId: "issue-1" });
+    expect(titleSpan("Issue 1")).toHaveClass("font-medium");
+    expect(titleSpan("Issue 2")).not.toHaveClass("font-medium");
+    expect(titleSpan("Issue 3")).not.toHaveClass("font-medium");
+  });
+
+  it("leaves the shared selected-row style free of any font weight", () => {
+    for (const className of [panelRowStateClass(true), panelRowStateClass(false)]) {
+      expect(className).not.toMatch(/font-(thin|light|normal|medium|semibold|bold|extrabold|black)/);
+    }
   });
 });

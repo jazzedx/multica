@@ -24,7 +24,6 @@ export type RouteIconName =
   | "MessageSquare"
   | "CircleUser"
   | "ListTodo"
-  | "LayoutDashboard"
   | "FolderKanban"
   | "Layers"
   | "Zap"
@@ -32,8 +31,12 @@ export type RouteIconName =
   | "Bot"
   | "Users"
   | "BarChart3"
+  | "LayoutDashboard"
   | "Monitor"
+  | "FolderGit2"
   | "Server"
+  | "Megaphone"
+  | "Building2"
   | "BookOpenText"
   | "Plug"
   | "Settings"
@@ -52,14 +55,17 @@ export type NavLabelKey =
   | "chat"
   | "my_issues"
   | "issues"
-  | "overview"
   | "projects"
   | "views"
   | "cockpit"
+  | "repositories"
+  | "servers"
   | "autopilots"
   | "agents"
   | "squads"
   | "usage"
+  | "boards"
+  | "overview"
   | "runtimes"
   | "docs"
   | "skills"
@@ -72,14 +78,17 @@ export type WorkspacePageKey =
   | "chat"
   | "myIssues"
   | "issues"
-  | "overview"
   | "projects"
   | "views"
   | "cockpit"
+  | "repositories"
+  | "servers"
   | "autopilots"
   | "agents"
   | "squads"
   | "usage"
+  | "boards"
+  | "overview"
   | "runtimes"
   | "docs"
   | "skills"
@@ -104,14 +113,17 @@ export const WORKSPACE_PAGES: Record<WorkspacePageKey, WorkspacePage> = {
   chat: { segment: "chat", icon: "MessageSquare", navKey: "chat" },
   myIssues: { segment: "my-issues", icon: "CircleUser", navKey: "my_issues" },
   issues: { segment: "issues", icon: "ListTodo", navKey: "issues" },
-  overview: { segment: "overview", icon: "LayoutDashboard", navKey: "overview" },
   projects: { segment: "projects", icon: "FolderKanban", navKey: "projects" },
   views: { segment: "views", icon: "Layers", navKey: "views" },
   cockpit: { segment: "cockpit", icon: "Workflow", navKey: "cockpit" },
   autopilots: { segment: "autopilots", icon: "Zap", navKey: "autopilots" },
   agents: { segment: "agents", icon: "Bot", navKey: "agents" },
   squads: { segment: "squads", icon: "Users", navKey: "squads" },
+  repositories: { segment: "repositories", icon: "FolderGit2", navKey: "repositories" },
+  servers: { segment: "servers", icon: "Server", navKey: "servers" },
   usage: { segment: "usage", icon: "BarChart3", navKey: "usage" },
+  boards: { segment: "boards", icon: "LayoutDashboard", navKey: "boards" },
+  overview: { segment: "overview", icon: "LayoutDashboard", navKey: "overview" },
   runtimes: { segment: "runtimes", icon: "Monitor", navKey: "runtimes" },
   docs: { segment: "docs", icon: "FileText", navKey: "docs" },
   skills: { segment: "skills", icon: "BookOpenText", navKey: "skills" },
@@ -132,6 +144,13 @@ export function pageForSegment(segment: string): WorkspacePageKey | null {
   return PAGE_BY_SEGMENT[segment] ?? null;
 }
 
+// Full-width pages with their own rail entries stay out of the shared
+// space navigation and the unfiltered command palette.
+export const STANDALONE_PAGE_ICONS = {
+  feedback: "Megaphone",
+  "company-usage": "Building2",
+} as const satisfies Record<string, RouteIconName>;
+
 /** Fallback icon name used when a path's route segment has no explicit page. */
 export const DEFAULT_ROUTE_ICON_NAME: RouteIconName = "ListTodo";
 
@@ -149,6 +168,9 @@ export const DEFAULT_ROUTE_ICON_NAME: RouteIconName = "ListTodo";
 export function resolveRouteIconName(path: string): RouteIconName {
   const pathname = path.split(/[?#]/)[0] ?? "";
   const segment = pathname.split("/").filter(Boolean)[1] ?? "";
+  if (Object.hasOwn(STANDALONE_PAGE_ICONS, segment)) {
+    return STANDALONE_PAGE_ICONS[segment as keyof typeof STANDALONE_PAGE_ICONS];
+  }
   const page = pageForSegment(segment);
   return page ? WORKSPACE_PAGES[page].icon : DEFAULT_ROUTE_ICON_NAME;
 }

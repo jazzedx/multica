@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, type ReactNode } from "react";
+import { isImeComposing } from "@multica/core/utils";
 import {
   Check,
   Globe2,
@@ -121,6 +122,7 @@ export function McpServerRow({
   name,
   transport,
   status,
+  accessAction,
   meta,
   canManage,
   actionsDisabled = false,
@@ -133,6 +135,7 @@ export function McpServerRow({
   name: string;
   transport: string;
   status?: ReactNode;
+  accessAction?: ReactNode;
   /** Extra context after the transport, e.g. how many agents use it. */
   meta?: ReactNode;
   canManage: boolean;
@@ -166,6 +169,7 @@ export function McpServerRow({
                   value={rename.draft}
                   onChange={(event) => rename.onChange(event.target.value)}
                   onKeyDown={(event) => {
+                    if (isImeComposing(event)) return;
                     if (event.key === "Escape") {
                       event.preventDefault();
                       rename.onCancel();
@@ -223,6 +227,7 @@ export function McpServerRow({
         </p>
       </div>
 
+      {accessAction}
       {canManage && !rename ? (
         <div className="flex shrink-0 items-center gap-0.5 text-muted-foreground">
           <Tooltip>

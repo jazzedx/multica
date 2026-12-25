@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/analytics"
+	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/multica-ai/multica/server/internal/dbreader"
 	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/logger"
@@ -157,6 +158,19 @@ func (h *Handler) CreateChatSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to commit chat session create")
 		return
 	}
+
+	// The explicit session is already visible in the creator's chat list, but
+	// only the creating client refetches that list itself. Tell the creator's
+	// other tabs and devices so they refresh it now instead of waiting for a
+	// later chat:done (#12305). Same event the channel /new path publishes.
+	resolvedSessionID := uuidToString(session.ID)
+	h.publishChat(protocol.EventChatSessionCreated, workspaceID, "member", userID, resolvedSessionID, protocol.ChatSessionCreatedPayload{
+		WorkspaceID:   workspaceID,
+		ChatSessionID: resolvedSessionID,
+		AgentID:       uuidToString(session.AgentID),
+		CreatorID:     uuidToString(session.CreatorID),
+		Title:         session.Title,
+	})
 
 	writeJSON(w, http.StatusCreated, chatSessionToResponse(session))
 }
@@ -784,6 +798,9 @@ func (h *Handler) DeleteChatSession(w http.ResponseWriter, r *http.Request) {
 	// cancelled and returned before the delete, so they still carry its id, but
 	// the row they would be resolved through is gone by now.
 	h.TaskService.BroadcastCancelledTasks(r.Context(), workspaceID, cancelled, reactionTargets)
+	if h.ConnectedApps != nil {
+		h.ConnectedApps.RequestsCancelled(r.Context(), deleted.CancelledAppRequests...)
+	}
 
 	resolvedSessionID := uuidToString(session.ID)
 	h.publishChat(protocol.EventChatSessionDeleted, workspaceID, "member", userID, resolvedSessionID, protocol.ChatSessionDeletedPayload{
@@ -809,8 +826,9 @@ func (e chatDeleteStepError) Unwrap() error { return e.err }
 // chatSessionDeletion is what deleteChatSessionRows cancelled, for the
 // broadcasts that follow the commit.
 type chatSessionDeletion struct {
-	Cancelled       []db.AgentTaskQueue
-	ReactionTargets map[string]*events.ChannelReactionTarget
+	Cancelled            []db.AgentTaskQueue
+	ReactionTargets      map[string]*events.ChannelReactionTarget
+	CancelledAppRequests []db.AppActionRequest
 }
 
 // deleteChatSessionRows deletes a chat session and everything keyed by it in
@@ -891,6 +909,11 @@ func deleteChatSessionRows(ctx context.Context, qtx *db.Queries, session db.Chat
 	// draft-restore protocol: FinalizeDeferredCancelledChat takes the same
 	// chat_session lock before inserting a restore, so it cannot slip one past
 	// this sweep (see LockChatSessionForTask in chat.sql).
+	if err := qtx.DeleteChatSharesBySession(ctx, db.DeleteChatSharesBySessionParams{
+		WorkspaceID: session.WorkspaceID, ChatSessionID: session.ID,
+	}); err != nil {
+		return out, chatDeleteStepError{"failed to delete chat shares", err}
+	}
 	if err := qtx.DeleteChatSubmissionReceiptsBySession(ctx, session.ID); err != nil {
 		return out, chatDeleteStepError{"failed to delete chat submission receipts", err}
 	}
@@ -906,6 +929,15 @@ func deleteChatSessionRows(ctx context.Context, qtx *db.Queries, session db.Chat
 	if err := qtx.DeleteAgentBuilderDraft(ctx, session.ID); err != nil {
 		return out, chatDeleteStepError{"failed to delete agent builder draft", err}
 	}
+	// An app request outlives the run that made it, but not its chat:
+	// approving it later would run the call for a conversation that is gone.
+	cancelledAppRequests, err := qtx.CancelPendingAppActionRequestsForChatSession(ctx, db.CancelPendingAppActionRequestsForChatSessionParams{
+		WorkspaceID: session.WorkspaceID, ChatSessionID: session.ID,
+	})
+	if err != nil {
+		return out, chatDeleteStepError{"failed to cancel chat session app requests", err}
+	}
+	out.CancelledAppRequests = cancelledAppRequests
 
 	if err := qtx.DeleteChatSession(ctx, db.DeleteChatSessionParams{
 		ID:          session.ID,
@@ -932,6 +964,10 @@ type SendChatMessageRequest struct {
 	SubmissionID  *string  `json:"submission_id"`
 	Content       string   `json:"content"`
 	AttachmentIDs []string `json:"attachment_ids"`
+	// Timezone is the IANA name of the sender's viewing timezone (VTX-141).
+	// Optional: an invalid or missing value is ignored and the sender's saved
+	// user.timezone is used instead; neither present leaves the turn on UTC.
+	Timezone string `json:"timezone"`
 }
 
 type SendChatMessageResponse = service.ChatSubmissionResponse
@@ -1084,6 +1120,19 @@ func (h *Handler) SendChatMessage(w http.ResponseWriter, r *http.Request) {
 	// creator-only), so they are the task initiator and the run's originator —
 	// surfaced to the agent under `## On Behalf Of`. actorType/actorID were
 	// resolved above for the invoke gate.
+	// Personal tools share the session owner's verified browser sender stamp.
+	if actorType == "member" && h.secureBrowserRequest(r) && auth.ValidateCSRF(r) {
+		if uid, verified := poissonVerifiedBrowserUser(r); verified && uid == actorID && uid == userID {
+			r = r.WithContext(service.WithPrivateQuerySender(r.Context(), uid))
+		}
+	}
+	// The timezone travels with the message, not only in the user's saved
+	// preference: a viewer whose browser differs from their saved preference
+	// must get a prompt and a footer in the same zone (VTX-141). Invalid
+	// values are dropped here and the service falls back to user.timezone.
+	if tz := service.NormalizeRequesterTimezone(req.Timezone); tz != "" {
+		r = r.WithContext(service.WithRequesterTimezone(r.Context(), tz))
+	}
 	var sent *service.DirectChatSendResult
 	if submissionID.Valid {
 		sent, err = h.TaskService.SendDirectChatMessageWithSubmission(r.Context(), session, agent, parseUUID(userID), req.Content, attachmentIDs, actorType, parseUUID(actorID), submissionID, req.Steer)
@@ -1115,7 +1164,7 @@ func (h *Handler) SendChatMessage(w http.ResponseWriter, r *http.Request) {
 	msg := sent.Message
 	task := sent.Task
 	if sent.Steered {
-		h.notifyTaskSupplementAvailable(task)
+		h.notifyTaskSupplementAvailable(r.Context(), task)
 	}
 	currentTitle := session.Title
 	if sent.InitialTitle != "" {
@@ -2043,6 +2092,23 @@ func (h *Handler) CancelTaskByUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
+		// A run on a private doc belongs solely to its owner (or the task's
+		// originator if the doc was deleted): other members must not cancel it.
+		if task.DocID.Valid {
+			doc, err := h.Queries.GetDoc(r.Context(), db.GetDocParams{
+				ID:          task.DocID,
+				WorkspaceID: wsUUID,
+			})
+			if err != nil {
+				if !isNotFound(err) || !task.OriginatorUserID.Valid || uuidToString(task.OriginatorUserID) != userID {
+					writeError(w, http.StatusNotFound, "task not found")
+					return
+				}
+			} else if doc.Visibility == docVisibilityPrivate && (!doc.OwnerID.Valid || uuidToString(doc.OwnerID) != userID) {
+				writeError(w, http.StatusNotFound, "task not found")
+				return
+			}
+		}
 		// A run on a private project is listed as restricted to members
 		// outside the project (MUL-8472); its id alone must not let them
 		// stop it.
@@ -2083,9 +2149,17 @@ func (h *Handler) CancelTaskByUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if cancelled.Task.IssueID.Valid {
+		h.recordIssueActivity(r.Context(), wsUUID, cancelled.Task.IssueID, actorType, actorID, "task_cancelled", map[string]string{
+			"task_id":  uuidToString(cancelled.Task.ID),
+			"agent_id": uuidToString(cancelled.Task.AgentID),
+		})
+	}
+
 	resp := CancelTaskByUserResponse{
 		AgentTaskResponse: taskToResponse(cancelled.Task, workspaceID),
 	}
+	h.hideForeignWorkDir(r, cancelled.Task, &resp.AgentTaskResponse)
 	h.hydrateTaskAttributions(r.Context(), []*TaskAttribution{resp.AgentTaskResponse.Attribution})
 	if cancelled.CancelledChatMessage != nil {
 		attachments := make([]AttachmentResponse, 0, len(cancelled.CancelledChatMessage.Attachments))

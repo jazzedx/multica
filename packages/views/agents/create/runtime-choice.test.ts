@@ -77,6 +77,40 @@ describe("buildRuntimeChoiceGroups", () => {
     expect(result.cloud).toEqual([]);
   });
 
+  it("puts self-hosted cloud machines in their own group", () => {
+    const selfHosted = { kind: "self_hosted", kind_source: "override", labels: [] } as const;
+    const result = groups([
+      makeRuntime({ id: "local-claude" }),
+      makeRuntime({
+        id: "hosted-claude",
+        daemon_id: "daemon-hosted",
+        name: "Claude (ci-runner)",
+        owner_id: "teammate",
+        visibility: "public",
+        machine: { ...selfHosted, labels: [] },
+      }),
+      makeRuntime({
+        id: "hosted-private",
+        daemon_id: "daemon-hosted-private",
+        name: "Claude (gpu-box)",
+        owner_id: "teammate",
+        visibility: "private",
+        machine: { ...selfHosted, labels: [] },
+      }),
+      makeRuntime({
+        id: "server-claude",
+        daemon_id: "daemon-server",
+        name: "Claude (build-01)",
+        owner_id: "teammate",
+        visibility: "public",
+      }),
+    ]);
+
+    expect(result.selfHosted.map((d) => d.harnesses[0]?.runtime.id)).toEqual(["hosted-claude"]);
+    expect(result.remotes.map((d) => d.harnesses[0]?.runtime.id)).toEqual(["server-claude"]);
+    expect(result.hiddenRemoteCount).toBe(1);
+  });
+
   it("counts remote devices with nothing this member may use instead of listing them", () => {
     const result = groups([
       makeRuntime({

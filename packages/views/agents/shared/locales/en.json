@@ -1,0 +1,49 @@
+{
+  "list": {
+    "choose_computer": "Choose a computer",
+    "choose_computer_hint": "Choose a computer to use this shared agent",
+    "unavailable": "Sharing unavailable"
+  },
+  "own_computer": {
+    "required": "Shared agents run only on your own computer, not on a shared or self-hosted machine, and you have no computer connected to this workspace.",
+    "connect": "Connect a computer"
+  },
+  "access": {
+    "nobody": "Nobody else can use this shared agent yet. Choose who can in Access.",
+    "open": "Open Access"
+  },
+  "stop": {
+    "title": "Stop sharing {{name}}?",
+    "description": "Members' personal copies stop working until you share it with them again. The list of people who can use or edit it is cleared."
+  },
+  "archive": {
+    "note": "Members' personal copies of a shared agent stop working until it is restored."
+  },
+  "duplicate": {
+    "notice": "This creates an independent agent that won't follow later changes to the shared agent. For a personal copy that stays in sync, open the shared agent's page."
+  },
+  "target": {
+    "automation": "A shared agent can't be used for automation directly. Choose your own copy.",
+    "automation_author": "A shared agent can't be used for automation directly. Choose an agent that isn't shared.",
+    "quick_action": "A shared agent can't be used in a quick action directly. Choose your own copy.",
+    "squad": "A squad led by a shared agent can't be chosen here."
+  },
+  "handoff": {
+    "setup": "This step needs your personal copy of {{name}}. Keep one active copy and connect it to your own computer.",
+    "open": "Open {{name}}"
+  },
+  "save_error": {
+    "quick_action_shared_agent": "A shared agent runs directly only for its author, so a team quick action can't use it. Choose a squad it leads, or set it to Just me and choose your own copy.",
+    "quick_action_shared_squad": "The shared agent leading this squad isn't shared with the whole workspace, so a team quick action can't use the squad. Share the leader with the whole workspace, choose another squad, or set the action to Just me.",
+    "autopilot_shared_agent": "A shared agent can't be used for automation directly. Choose your own copy or an agent that isn't shared.",
+    "autopilot_shared_squad": "A squad led by a shared agent can't be used for automation. Choose another squad or an agent.",
+    "workflow_step_personal_copy": "A personal copy runs only for its owner, so it can't handle a workflow step. Choose the shared agent instead.",
+    "project_lead_personal_copy": "A personal copy runs only for its owner, so it can't lead a project. Choose the shared agent instead."
+  },
+  "wakeup": {
+    "shared_agent_unavailable": "Waiting for the agent to be shared again"
+  },
+  "standby": {
+    "colleagues_copy": "{{name}} is paused in {{status}}. It is a colleague's personal copy, so you can't start it."
+  }
+}

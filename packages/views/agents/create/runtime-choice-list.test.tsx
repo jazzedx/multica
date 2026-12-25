@@ -94,6 +94,7 @@ function mount(overrides: Partial<RuntimeChoiceListProps> = {}) {
     localAvailable: true,
     localStarting: false,
     remotes: groups.remotes,
+    selfHosted: groups.selfHosted,
     hiddenRemoteCount: 0,
     cloud: [],
     qoder: unconnectedQoder,
@@ -178,6 +179,42 @@ describe("RuntimeChoiceList", () => {
     expect(props.onSelectQoder).not.toHaveBeenCalled();
     expect(qoderChoiceState({ ...qoder, configured: true, enabled: true, status: "online" }, true))
       .toBe("not_configured");
+  });
+
+  const selfHostedGroups = (kindSource: "override" | "service_account") =>
+    buildRuntimeChoiceGroups(
+      buildRuntimeMachines(
+        [
+          ...runtimes,
+          makeRuntime({
+            id: "hosted-claude",
+            daemon_id: "daemon-hosted",
+            name: "Claude (ci-runner)",
+            device_info: "ci-runner",
+            owner_id: "teammate",
+            visibility: "public",
+            machine: { kind: "self_hosted", kind_source: kindSource, labels: ["ci"] },
+          }),
+        ],
+        { now: NOW, localDaemonId: "daemon-local", currentUserId: "me" },
+      ),
+      "me",
+    );
+
+  it("lists self-hosted cloud machines in their own group", () => {
+    mount({ ...selfHostedGroups("override"), selectedRuntimeId: "hosted-claude" });
+
+    expect(screen.getByRole("heading", { name: "Self-hosted cloud" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /ci-runner/ })).toHaveAttribute("aria-expanded", "true");
+    // A member still owns the machine, so its CLI logins and usage are theirs.
+    expect(screen.getByText(/Tasks run on Bohan's machine/)).toBeInTheDocument();
+  });
+
+  it("drops the teammate warning on a machine the service account owns", () => {
+    mount({ ...selfHostedGroups("service_account"), selectedRuntimeId: "hosted-claude" });
+
+    expect(screen.getByRole("heading", { name: "Self-hosted cloud" })).toBeInTheDocument();
+    expect(screen.queryByText(/Tasks run on Bohan's machine/)).toBeNull();
   });
 
   it("says so when nothing matches the search", () => {

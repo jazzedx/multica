@@ -19,7 +19,7 @@ import type {
 import { cn } from "@multica/ui/lib/utils";
 import { ActorAvatar } from "../common/actor-avatar";
 import { availabilityConfig } from "../agents/presence";
-import { StatusIcon } from "../issues/components";
+import { StatusIcon } from "../issues/components/status-icon";
 import { ProjectIcon } from "../projects/components/project-icon";
 import { ArchivedProjectTag } from "../projects/components/project-archive";
 import { useProjectStatusLabels } from "../projects/components/labels";
@@ -47,7 +47,7 @@ function IssueAssigneeAvatar({
   );
 }
 
-const SNIPPET_CLASS = "flex items-start gap-2 pl-[26px]";
+const SNIPPET_CLASS = "flex items-start gap-2 pl-6.5";
 
 export function ProjectResultRow({
   project,
@@ -123,6 +123,8 @@ export function IssueResultRow({
     <CommandPrimitive.Item
       data-mc="palette-item"
       data-type="issue"
+      data-prefetch-issue-id={issue.id}
+      data-prefetch-issue-identifier={issue.identifier}
       value={value ?? issue.id}
       disabled={disabled}
       onSelect={onSelect}
@@ -249,6 +251,7 @@ export function ObjectRow({
   typeLabel,
   onSelect,
   disabled,
+  prefetchDocId,
 }: {
   value: string;
   icon: ReactNode;
@@ -258,11 +261,14 @@ export function ObjectRow({
   typeLabel?: string;
   onSelect: () => void;
   disabled?: boolean;
+  /** Enables debounced doc prefetch while this row is highlighted in ⌘K. */
+  prefetchDocId?: string;
 }) {
   return (
     <CommandPrimitive.Item
       data-mc="palette-item"
       data-type="object"
+      data-prefetch-doc-id={prefetchDocId}
       value={value}
       disabled={disabled}
       onSelect={onSelect}

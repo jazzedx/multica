@@ -19,9 +19,11 @@ import { useCurrentWorkspace, useWorkspacePaths, issueRouteRef } from "@multica/
 import { runtimeListOptions } from "@multica/core/runtimes/queries";
 import { memberListOptions, skillListOptions, squadListOptions } from "@multica/core/workspace/queries";
 import { resolvePublicFileUrl } from "@multica/core/workspace/avatar-url";
+import { humanMembers } from "@multica/core/workspace/members";
 import type { Agent, AgentTask, Squad } from "@multica/core/types";
 import { useNavigation } from "../../navigation";
 import { isFloatingChatRouteSuppressed } from "../../chat/floating-chat-visibility";
+import { definitionBindings } from "../../agents/definition-bindings";
 import { AgentRowActions } from "../../agents/components/agent-row-actions";
 import { shouldOpenRowMenu, useRowMenu } from "../../common/point-menu";
 import { CollectionRowContext } from "../collection-list/row-context";
@@ -81,7 +83,7 @@ function AgentStatusSection({
           type="button"
           aria-expanded={expanded}
           aria-controls={listId}
-          className={cn(PANEL_ROW_CLASS, panelRowStateClass(false), "pl-[2.375rem] text-caption")}
+          className={cn(PANEL_ROW_CLASS, panelRowStateClass(false), "pl-9.5 text-caption")}
           onClick={() => setExpanded(!expanded)}
         >
           {expanded
@@ -416,8 +418,13 @@ export function TeamPanel() {
     return runtimeMachineCounts(machines);
   }, [runtimes]);
 
+  const allCount = useMemo(
+    () => definitionBindings(agents, wsId, userId ?? null).rows.length,
+    [agents, wsId, userId],
+  );
   const mineCount = userId ? agents.filter((agent) => agent.owner_id === userId).length : 0;
   const myRole = members.find((member) => member.user_id === userId)?.role;
+  const people = humanMembers(members);
   const isAdmin = myRole === "owner" || myRole === "admin";
   const canInvite = isAdmin;
   const canManageAgent = (agent: Agent) => isAdmin || (!!userId && agent.owner_id === userId);
@@ -548,7 +555,7 @@ export function TeamPanel() {
               icon={<Bot />}
               label={t(($) => $.panels.team.all_agents)}
               active={onAgents && agentsScope === "all"}
-              trailing={<PanelCount value={agents.length} />}
+              trailing={<PanelCount value={allCount} />}
               onNavigate={() => setAgentsScope("all")}
             />
             <PanelLink
@@ -573,11 +580,11 @@ export function TeamPanel() {
             />
             <PanelLink
               href={`${p.settings()}?tab=members`}
-              label={t(($) => $.panels.team.members, { count: members.length })}
+              label={t(($) => $.panels.team.members, { count: people.length })}
               active={isPathWithin(pathname, membersRoot)}
               icon={
                 <span className="flex -space-x-1">
-                  {members.slice(0, MEMBER_AVATAR_LIMIT).map((member) => (
+                  {people.slice(0, MEMBER_AVATAR_LIMIT).map((member) => (
                     <ActorAvatar
                       key={member.user_id}
                       name={member.name}

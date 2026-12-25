@@ -41,6 +41,11 @@ func (k Kind) Valid() bool {
 // failure distinct from transport/instance errors.
 var ErrUnauthorized = errors.New("vcs: token unauthorized")
 
+// ErrScopesUnavailable is returned by TokenScopes when the code host cannot
+// report a token's scopes: an older instance, or a token type without
+// introspection. Callers treat it as "unknown", never as a missing scope.
+var ErrScopesUnavailable = errors.New("vcs: token scopes unavailable")
+
 // EventKind is the normalized webhook event category. Anything a provider does
 // not model maps to EventOther and is acknowledged but ignored.
 type EventKind int
@@ -131,11 +136,33 @@ type Provider interface {
 	ValidateToken(ctx context.Context, instanceURL, token string) (Account, error)
 }
 
+// TokenScopeChecker is an optional Provider capability: it reports the scopes
+// a personal access token carries, so binding can tell the member when the
+// token cannot read repositories over Git before a checkout fails with 403.
+type TokenScopeChecker interface {
+	TokenScopes(ctx context.Context, instanceURL, token string) ([]string, error)
+}
+
 // RepositoryAccessChecker verifies that the connection token can read the
 // exact repository named by a GitLab system-hook event. Workspace registration
 // is an allowlist, not proof of provider access.
 type RepositoryAccessChecker interface {
 	RepositoryReadable(ctx context.Context, instanceURL, owner, name, token string) (bool, error)
+}
+
+// PullRequestStatsFetcher looks up a pull request's diff stats when the
+// webhook payload does not carry them. GitLab merge request hooks have no
+// additions/deletions/changed-files fields, so without a lookup every GitLab
+// row stores 0/0/0 and the UI hides the "+x -y" segment.
+type PullRequestStatsFetcher interface {
+	PullRequestStats(ctx context.Context, instanceURL, owner, name string, number int32, token string) (PullRequestStats, error)
+}
+
+// PullRequestStats is the diff summary returned by PullRequestStatsFetcher.
+type PullRequestStats struct {
+	Additions    int32
+	Deletions    int32
+	ChangedFiles int32
 }
 
 // registry maps a Kind to its Provider. Populated by package init in the

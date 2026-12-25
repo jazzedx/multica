@@ -73,9 +73,18 @@ WHERE workspace_id = sqlc.arg(workspace_id)
 ORDER BY created_at ASC, id ASC;
 
 -- name: ListAttachmentURLsByIssueOrComments :many
+-- Runs once per deleted issue while the delete transaction holds the
+-- workspace's issue-blocker graph lock. Written as two index lookups: an OR of
+-- the issue and its comments' subquery made the planner scan the whole
+-- attachment table (MUL-11359). The second branch skips rows the first already
+-- returned, so each attachment appears once, as before.
 SELECT a.url FROM attachment a
 WHERE a.issue_id = $1
-   OR a.comment_id IN (SELECT c.id FROM comment c WHERE c.issue_id = $1);
+UNION ALL
+SELECT a.url FROM attachment a
+JOIN comment c ON c.id = a.comment_id
+WHERE c.issue_id = $1
+  AND a.issue_id IS DISTINCT FROM $1;
 
 -- name: DeleteCommentAttachments :many
 -- Part of the comment delete transaction: removes the deleted comment's
@@ -101,6 +110,7 @@ WHERE workspace_id = sqlc.arg(workspace_id)
     AND uploader_id = sqlc.arg(uploader_id)
   ))
   AND comment_id IS NULL
+  AND feedback_id IS NULL
   AND source_context_id IS NULL
   AND id = ANY(sqlc.arg(attachment_ids)::uuid[]);
 
@@ -124,6 +134,7 @@ issue_id = CASE
   ELSE issue_id
 END
 WHERE issue_id = $2
+  AND feedback_id IS NULL
   AND source_context_id IS NULL
   AND (
     (comment_id = $1 AND NOT id = ANY(sqlc.arg(attachment_ids)::uuid[]))
@@ -144,6 +155,7 @@ WHERE workspace_id = sqlc.arg(workspace_id)
   AND chat_session_id IS NULL
   AND chat_message_id IS NULL
   AND task_id IS NULL
+  AND feedback_id IS NULL
   AND source_context_id IS NULL
   AND uploader_type = sqlc.arg(uploader_type)
   AND uploader_id = sqlc.arg(uploader_id);
@@ -156,6 +168,7 @@ WHERE workspace_id = sqlc.arg(workspace_id)
   AND issue_id IS NULL
   AND comment_id IS NULL
   AND chat_message_id IS NULL
+  AND feedback_id IS NULL
   AND source_context_id IS NULL
   AND (
     chat_session_id IS NULL
@@ -189,6 +202,7 @@ WHERE workspace_id = sqlc.arg(workspace_id)
   AND issue_id IS NULL
   AND comment_id IS NULL
   AND chat_message_id IS NULL
+  AND feedback_id IS NULL
   AND source_context_id IS NULL;
 
 -- name: BindChatAttachmentsToMessage :many
@@ -203,6 +217,7 @@ WHERE workspace_id = sqlc.arg(workspace_id)
   AND issue_id IS NULL
   AND comment_id IS NULL
   AND chat_message_id IS NULL
+  AND feedback_id IS NULL
   AND source_context_id IS NULL
 RETURNING id;
 
@@ -226,6 +241,7 @@ ORDER BY created_at ASC;
 SELECT id FROM attachment
 WHERE workspace_id = sqlc.arg(workspace_id)
   AND issue_id IS NULL
+  AND feedback_id IS NULL
   AND source_context_id IS NULL
   AND id = ANY(sqlc.arg(attachment_ids)::uuid[])
 ORDER BY id
@@ -243,6 +259,7 @@ WHERE workspace_id = sqlc.arg(workspace_id)
   AND chat_session_id IS NULL
   AND chat_message_id IS NULL
   AND task_id IS NULL
+  AND feedback_id IS NULL
   AND source_context_id IS NULL
   AND uploader_type = sqlc.arg(uploader_type)
   AND uploader_id = sqlc.arg(uploader_id)
@@ -270,6 +287,7 @@ SELECT id FROM attachment
 WHERE workspace_id = sqlc.arg(workspace_id)
   AND issue_id = sqlc.arg(issue_id)
   AND comment_id IS NULL
+  AND feedback_id IS NULL
   AND source_context_id IS NULL
   AND id = ANY(sqlc.arg(attachment_ids)::uuid[])
 ORDER BY id
@@ -290,6 +308,7 @@ WITH linked AS (
   SET issue_id = sqlc.arg(issue_id)
   WHERE attachment.workspace_id = sqlc.arg(workspace_id)
     AND attachment.issue_id IS NULL
+    AND attachment.feedback_id IS NULL
     AND attachment.source_context_id IS NULL
     AND attachment.id = ANY(sqlc.arg(attachment_ids)::uuid[])
   RETURNING attachment.issue_id
@@ -373,3 +392,41 @@ WHERE workspace_id = sqlc.arg(workspace_id)
 SELECT COALESCE(SUM(size_bytes), 0)::bigint AS used_bytes
 FROM attachment
 WHERE workspace_id = sqlc.arg(workspace_id);
+
+-- name: ListAttachmentsByComment :many
+SELECT * FROM attachment
+WHERE comment_id = $1 AND workspace_id = $2
+ORDER BY created_at ASC;
+
+
+-- name: ListFeedbackAttachments :many
+SELECT * FROM attachment
+WHERE feedback_id = $1
+ORDER BY created_at ASC;
+
+-- name: BindAttachmentToFeedback :one
+UPDATE attachment
+SET feedback_id = $3
+WHERE id = $1 AND workspace_id = $2 AND feedback_id IS NULL
+  AND uploader_type = $4 AND uploader_id = $5
+  AND issue_id IS NULL AND comment_id IS NULL
+  AND chat_session_id IS NULL AND chat_message_id IS NULL
+  AND task_id IS NULL AND source_context_id IS NULL
+RETURNING *;
+
+-- name: DeleteFeedbackAttachments :many
+-- Returns the storage URLs so the caller can delete the objects after commit.
+DELETE FROM attachment
+WHERE feedback_id = $1
+RETURNING url;
+
+-- name: DeleteAttachmentsOfWorkspaceFeedback :many
+-- Attachments live in the workspace that accepted the upload, which may differ
+-- from the hub that stores the feedback. Deleting the hub removes its feedback,
+-- so drop the attachments bound to it wherever they live and return their URLs.
+DELETE FROM attachment
+WHERE feedback_id IN (
+    SELECT experience_feedback.id FROM experience_feedback
+    WHERE experience_feedback.workspace_id = sqlc.arg(workspace_id)
+)
+RETURNING url;

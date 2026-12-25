@@ -17,7 +17,18 @@ ORDER BY m.pinned_at DESC NULLS LAST, w.created_at ASC;
 -- narrow so the periodic consistency check never reads UI-only JSON/text
 -- columns such as settings, repos, or context. A role this build does not
 -- know is no membership (see GetMemberByUserAndWorkspace).
-SELECT w.id, w.name
+--
+-- updated_at and runtime_profiles_version let a reconnecting daemon skip
+-- re-reading repos/settings and runtime profiles that have not changed
+-- (MUL-11124). Every write to settings or repos bumps updated_at, and every
+-- runtime profile write bumps its own updated_at. An empty profile set still
+-- has a version (the md5 of '').
+SELECT w.id, w.name, w.updated_at,
+       COALESCE((
+           SELECT md5(COALESCE(string_agg(p.id::text || '@' || extract(epoch FROM p.updated_at)::text, ',' ORDER BY p.id), ''))
+           FROM runtime_profile p
+           WHERE p.workspace_id = w.id
+       ), '')::text AS runtime_profiles_version
 FROM member m
 JOIN workspace w ON w.id = m.workspace_id
 WHERE m.user_id = $1
@@ -26,10 +37,16 @@ ORDER BY w.id ASC;
 
 -- name: GetDaemonWorkspace :one
 -- Workspace-scoped daemon tokens do not carry a user ID. This narrow lookup
--- lets them use the same endpoint without widening their token scope.
-SELECT id, name
-FROM workspace
-WHERE id = $1;
+-- lets them use the same endpoint without widening their token scope. Returns
+-- the same versions as ListDaemonWorkspaces.
+SELECT w.id, w.name, w.updated_at,
+       COALESCE((
+           SELECT md5(COALESCE(string_agg(p.id::text || '@' || extract(epoch FROM p.updated_at)::text, ',' ORDER BY p.id), ''))
+           FROM runtime_profile p
+           WHERE p.workspace_id = w.id
+       ), '')::text AS runtime_profiles_version
+FROM workspace w
+WHERE w.id = $1;
 
 -- name: GetWorkspace :one
 SELECT * FROM workspace
@@ -171,6 +188,9 @@ cleared_outbound_cards AS (
     DELETE FROM channel_outbound_card_message
     WHERE chat_session_id IN (SELECT chat_session_id FROM cleared_chat_sessions)
 ),
+cleared_chat_shares AS (
+    DELETE FROM chat_share WHERE workspace_id = $1
+),
 cleared_chat_submission_receipts AS (
     DELETE FROM chat_submission_receipt WHERE chat_submission_receipt.workspace_id = $1
 ),
@@ -234,6 +254,9 @@ cleared_agent_mcp_bindings AS (
     WHERE server_id IN (SELECT id FROM ws_mcp_servers)
        OR agent_id IN (SELECT id FROM ws_agents)
 ),
+cleared_workspace_servers AS (
+    DELETE FROM workspace_server WHERE workspace_id = $1
+),
 cleared_workspace_mcp_servers AS (
     DELETE FROM workspace_mcp_server WHERE workspace_id = $1
 ),
@@ -274,6 +297,9 @@ cleared_vcs_prs AS (
 cleared_vcs_connections AS (
     DELETE FROM vcs_connection WHERE workspace_id = $1
 ),
+cleared_build_deployments AS (
+    DELETE FROM build_deployments WHERE workspace_id = $1
+),
 cleared_client_usage_workspace AS (
     UPDATE client_usage_daily SET workspace_id = NULL WHERE workspace_id = $1
 )
@@ -284,3 +310,9 @@ UPDATE member
 SET pinned_at = CASE WHEN @pinned::bool THEN COALESCE(pinned_at, now()) ELSE NULL END
 WHERE workspace_id = @workspace_id AND user_id = @user_id
 RETURNING pinned_at;
+
+-- name: ListWorkspaceNamesByIDs :many
+-- Name and slug of several workspaces in one round trip, for list views that
+-- label rows by their source workspace.
+SELECT id, name, slug FROM workspace
+WHERE id = ANY(sqlc.arg(ids)::uuid[]);

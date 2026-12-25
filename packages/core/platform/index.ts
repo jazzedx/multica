@@ -18,3 +18,4 @@ export {
   type SystemNotificationPayload,
   type WebNotificationPermission,
 } from "./system-notification";
+export { isAppForeground } from "./app-foreground";

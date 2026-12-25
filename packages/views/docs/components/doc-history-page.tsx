@@ -132,7 +132,7 @@ export function DocHistoryPage({ docId }: { docId: string }) {
                 transition={{ duration: reduceMotion ? 0 : 0.12, ease: UI_EASE_OUT }}
               >
                 <div className="mb-6 flex items-start justify-between gap-3">
-                  <h1 className="min-w-0 flex-1 text-display-sm font-semibold leading-snug wrap-anywhere">
+                  <h1 className="min-w-0 flex-1 text-display-sm font-medium leading-snug wrap-anywhere">
                     {version.data.title || t(($) => $.untitled)}
                   </h1>
                   <Button

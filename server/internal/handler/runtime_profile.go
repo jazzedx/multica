@@ -746,7 +746,7 @@ func (h *Handler) DaemonListRuntimeProfiles(w http.ResponseWriter, r *http.Reque
 			return
 		}
 		for _, owner := range owners {
-			if !daemonRuntimeBindingAllowed(r, strToText(daemonID), owner.OwnerID) {
+			if !daemonRuntimeBindingAllowed(r, strToText(daemonID), owner.OwnerID, owner.TransportOwnerID) {
 				writeError(w, http.StatusNotFound, "machine not found")
 				return
 			}

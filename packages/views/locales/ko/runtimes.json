@@ -1,4 +1,28 @@
 {
+  "machine_kind": {
+    "connected_by_label": "Connected with",
+    "connected_by": "{{name}}'s login",
+    "service_account_required": "Marked as self-hosted cloud. Turn on the service account in Settings → Self-hosted cloud to move this machine's runtimes to the workspace.",
+    "shared_definition_agents_other": "{{count}} shared agents on this machine only run on their requester's own computer and stop claiming tasks here.",
+    "settings_link": "Service account & daemon login",
+    "settings_link_hint": "Managed in Settings → Self-hosted cloud",
+    "kind_label": "Kind",
+    "labels_label": "Labels",
+    "personal": "Personal computer",
+    "self_hosted": "Self-hosted cloud",
+    "group_personal": "Personal computers",
+    "group_self_hosted": "Self-hosted cloud",
+    "automatic": "Automatic ({{kind}})",
+    "source_override": "Set by an admin",
+    "source_service_account": "Signed in with the service account",
+    "no_labels": "No labels",
+    "add_label": "Add label",
+    "label_placeholder": "Label, then Enter",
+    "remove_label": "Remove label {{label}}",
+    "too_many_labels": "A machine can have at most {{max}} labels",
+    "label_too_long": "A label can be at most {{max}} characters",
+    "update_failed": "Couldn't update the machine"
+  },
   "page": {
     "title": "런타임",
     "scope_mine": "내 것",
@@ -32,6 +56,7 @@
     "columns": {
       "name": "이름",
       "harness": "CLI",
+      "cli_version": "CLI 버전",
       "agents": "에이전트",
       "workload": "작업량",
       "status": "상태"
@@ -626,10 +651,10 @@
   },
   "rate_limits": {
     "title": "한도",
-    "caption": "작업 실행 중 CLI가 보고",
+    "caption": "실행 중 및 주기적 확인 시 CLI에서 수집",
     "updated": "{{ago}} 업데이트",
     "empty_title": "아직 한도 데이터가 없습니다",
-    "empty_hint": "이 런타임이 다음에 작업을 실행할 때 기록됩니다. API 키 계정에는 요금제 한도가 없습니다.",
+    "empty_hint": "이 런타임이 요금제 한도를 보고하면 자동으로 표시됩니다. API 키 계정에는 요금제 한도가 없습니다.",
     "window_session": "세션",
     "window_session_hours": "{{hours}}시간 세션",
     "window_weekly": "주간",
@@ -655,6 +680,21 @@
     "credits_none": "없음",
     "duration_minutes": "{{minutes}}분",
     "duration_hours": "{{hours}}시간 {{minutes}}분",
-    "duration_days": "{{days}}일 {{hours}}시간"
+    "duration_days": "{{days}}일 {{hours}}시간",
+    "window_monthly": "월간",
+    "short_monthly": "월",
+    "remaining": "{{pct}}% 남음",
+    "remaining_short": "{{pct}}% 남음",
+    "reset_short": "초기화됨",
+    "bar_trigger": "잔여량",
+    "bar_aria": "런타임 잔여 사용량",
+    "bar_provider_remaining": "{{provider}} {{pct}}% 남음",
+    "bar_provider_limited": "{{provider}} 한도 도달",
+    "tab_my_online": "내 온라인",
+    "tab_others": "기타",
+    "group_my_offline": "내 오프라인 런타임",
+    "group_shared": "워크스페이스 공유",
+    "empty_my_online": "온라인 개인 런타임이 없습니다",
+    "manage_runtimes": "런타임 관리"
   }
 }

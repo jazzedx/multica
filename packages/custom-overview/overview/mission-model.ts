@@ -57,8 +57,8 @@ export function buildMissionOverview(issues: readonly Issue[]): MissionOverview 
     const nodeById = new Map<string, MissionNode>();
     const queue = [{ issue: root, depth: 0 }];
     const visited = new Set<string>();
-    while (queue.length > 0) {
-      const current = queue.shift();
+    for (let cursor = 0; cursor < queue.length; cursor++) {
+      const current = queue[cursor];
       if (!current || visited.has(current.issue.id)) continue;
       visited.add(current.issue.id);
       if (current.depth > 0) {
@@ -91,9 +91,9 @@ export function buildMissionOverview(issues: readonly Issue[]): MissionOverview 
     }
 
     const { waves, hasCycles } = buildWaves(nodes, edges);
-    edges.sort((left, right) =>
-      left.sourceId.localeCompare(right.sourceId) ||
-      left.targetId.localeCompare(right.targetId),
+    edges.sort(
+      (left, right) =>
+        left.sourceId.localeCompare(right.sourceId) || left.targetId.localeCompare(right.targetId),
     );
     const denominator = counts.total - counts.closed;
     missions.push({
@@ -111,7 +111,7 @@ export function buildMissionOverview(issues: readonly Issue[]): MissionOverview 
   missions.sort((left, right) => {
     const leftOpen = left.counts.total - left.counts.done - left.counts.closed;
     const rightOpen = right.counts.total - right.counts.done - right.counts.closed;
-    if ((leftOpen > 0) !== (rightOpen > 0)) return leftOpen > 0 ? -1 : 1;
+    if (leftOpen > 0 !== rightOpen > 0) return leftOpen > 0 ? -1 : 1;
     if (right.counts.blocked !== left.counts.blocked) {
       return right.counts.blocked - left.counts.blocked;
     }
@@ -153,48 +153,73 @@ function countIssues(issues: Issue[]) {
   return counts;
 }
 
-function buildWaves(nodes: MissionNode[], edges: MissionDependency[]) {
-  const remaining = new Set(nodes.map((node) => node.issue.id));
-  const incoming = new Map<string, Set<string>>();
-  for (const node of nodes) {
-    incoming.set(node.issue.id, new Set());
+// A binary heap of ready tasks avoids scanning the entire tree for each wave.
+// Depth and stage only break ties between tasks whose dependencies are met.
+function enqueue(queue: MissionNode[], node: MissionNode) {
+  let i = queue.length;
+  while (i > 0) {
+    const parent = (i - 1) >> 1;
+    if (compareNodes(queue[parent]!, node) <= 0) break;
+    queue[i] = queue[parent]!;
+    i = parent;
   }
-  for (const edge of edges) {
-    incoming.get(edge.targetId)?.add(edge.sourceId);
-  }
+  queue[i] = node;
+}
 
-  const waves: MissionNode[][] = [];
-  let hasCycles = false;
-  while (remaining.size > 0) {
-    let candidates = nodes.filter((node) => {
-      if (!remaining.has(node.issue.id)) return false;
-      for (const blocker of incoming.get(node.issue.id) ?? []) {
-        if (remaining.has(blocker)) return false;
-      }
-      return true;
-    });
-    const minimumDepth = Math.min(
-      ...nodes
-        .filter((node) => remaining.has(node.issue.id))
-        .map((node) => node.depth),
-    );
-    candidates = candidates.filter((node) => node.depth === minimumDepth);
-    const minimumStage = Math.min(
-      ...candidates.map((node) => node.issue.stage ?? 0),
-    );
-    candidates = candidates.filter((node) => (node.issue.stage ?? 0) === minimumStage);
-    if (candidates.length === 0) {
-      hasCycles = true;
-      candidates = nodes.filter(
-        (node) => remaining.has(node.issue.id) && node.depth === minimumDepth,
-      );
+function dequeue(queue: MissionNode[]) {
+  const first = queue[0]!;
+  const tail = queue.pop()!;
+  if (queue.length) {
+    let i = 0;
+    while (2 * i + 1 < queue.length) {
+      let child = 2 * i + 1;
+      if (child + 1 < queue.length && compareNodes(queue[child + 1]!, queue[child]!) < 0) child++;
+      if (compareNodes(tail, queue[child]!) <= 0) break;
+      queue[i] = queue[child]!;
+      i = child;
     }
-    const wave = candidates.sort(compareNodes);
-    waves.push(wave);
-    for (const node of wave) remaining.delete(node.issue.id);
+    queue[i] = tail;
   }
+  return first;
+}
 
-  return { waves, hasCycles };
+function buildWaves(nodes: MissionNode[], edges: MissionDependency[]) {
+  const remaining = new Map(nodes.map((node) => [node.issue.id, node]));
+  const outgoing = new Map<string, Set<string>>();
+  const incoming = new Map<string, number>();
+  for (const edge of edges) {
+    const targets = outgoing.get(edge.sourceId) ?? new Set<string>();
+    if (targets.has(edge.targetId)) continue;
+    targets.add(edge.targetId);
+    outgoing.set(edge.sourceId, targets);
+    incoming.set(edge.targetId, (incoming.get(edge.targetId) ?? 0) + 1);
+  }
+  const ready: MissionNode[] = [];
+  for (const node of nodes) if (!incoming.has(node.issue.id)) enqueue(ready, node);
+  const waves: MissionNode[][] = [];
+  while (ready.length) {
+    const first = ready[0]!;
+    const wave: MissionNode[] = [];
+    while (
+      ready.length &&
+      ready[0]!.depth === first.depth &&
+      (ready[0]!.issue.stage ?? 0) === (first.issue.stage ?? 0)
+    )
+      wave.push(dequeue(ready));
+    waves.push(wave);
+    // Do not release the next wave until the entire current wave is fixed.
+    for (const node of wave) {
+      remaining.delete(node.issue.id);
+      for (const id of outgoing.get(node.issue.id) ?? []) {
+        const count = incoming.get(id)! - 1;
+        incoming.set(id, count);
+        if (!count) enqueue(ready, remaining.get(id)!);
+      }
+    }
+  }
+  // The remaining subgraph consists of cycles and tasks that depend on them.
+  if (remaining.size) waves.push([...remaining.values()].sort(compareNodes));
+  return { waves, hasCycles: remaining.size > 0 };
 }
 
 function compareNodes(left: MissionNode, right: MissionNode) {

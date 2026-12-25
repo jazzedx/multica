@@ -27,9 +27,11 @@ Quando o escopo estiver claro, atribua diretamente ao [agente](/agents) correspo
 
 Criar um squad exige um nome e um líder. O líder do squad se torna membro automaticamente; depois você pode adicionar outros membros e preencher as descrições de papel e as instruções do squad.
 
+Ao criar o squad, escolha um agente compartilhado como líder ou ative o compartilhamento do líder atual sem removê-lo. Cada solicitante usa sua própria cópia e seu computador. Para remover o líder, primeiro escolha outro agente como líder.
+
 ## Fluxo de execução após a atribuição
 
-Quando uma tarefa fora de Backlog é atribuída a um squad, o Multica enfileira imediatamente uma execução para o **agente líder** (não para todos os membros). A partir daí, o fluxo segue assim:
+Ao atribuir uma tarefa a um squad, o Multica enfileira uma execução para o **agente líder** se o status permitir o início automático e não houver [bloqueios](/issues#relations) pendentes.
 
 1. **O líder assume a execução.** O runtime do agente coleta a execução na próxima verificação, assim como em qualquer outra atribuição direta a agente.
 2. **O líder recebe o briefing.** Ao assumir a execução, o Multica anexa três seções ao prompt de sistema do líder — veja [O que o líder vê a cada turno](#what-the-leader-sees-on-every-turn) abaixo.
@@ -38,7 +40,7 @@ Quando uma tarefa fora de Backlog é atribuída a um squad, o Multica enfileira 
 5. **O turno de despacho deixa a tarefa pai em `in_progress`.** Vale o mesmo contrato de status gerenciado por agentes de uma atribuição direta — coordenar o squad significa trabalhar na demanda da tarefa pai, então ela passa de `todo` para `in_progress`, e despachar membros ainda não é entrega, então ela permanece assim enquanto o squad trabalha.
 6. **O líder para.** O líder não faz a implementação por conta própria. Quando o membro delegado responde — ou quando uma subtarefa ou barreira de etapa se fecha — o líder é acionado novamente (a menos que o squad permita que os [membros passem o trabalho diretamente](#collaboration-mode)) para ler a atualização e delegar o próximo passo, escalar, mover a tarefa pai para `in_review` quando o objetivo geral for atingido ou permanecer em silêncio. O status `done` fica a cargo de um revisor humano ou de integrações existentes (por exemplo, um PR com intenção de fechamento que é mesclado).
 
-Se a tarefa estiver em **Backlog**, o líder não é acionado: o Backlog funciona como estacionamento, seguindo a mesma regra da atribuição direta a um agente.
+Como na [atribuição direta a um agente](/assigning-issues), atribuir uma tarefa a um squad em um status estacionado ou terminal não inicia uma execução. O Backlog só mantém a tarefa em espera quando o início automático está desativado para esse status.
 
 O clipe abaixo abre o **Platform Team** (líder: Engineer; membros: Reviewer e Docs) e atribui uma tarefa ao squad para que o líder planeje e coordene a passagem de trabalho.
 
@@ -76,6 +78,8 @@ Em **Membros passam diretamente**, a tarefa volta para o líder quando:
 
 Esses limites são fixos. Cada passagem aparece na linha do tempo da tarefa, com o número da rodada e, quando a tarefa volta para o líder, o motivo.
 
+Nos dois modos, a primeira falha de um membro acorda o líder, que pode tentar de novo ou escolher outra pessoa. A recuperação automática para quando o líder devolve o trabalho ao mesmo membro e ele falha de novo depois que o provedor recusou uma execução anterior por cota ou acesso, ou falha 3 vezes por qualquer outro motivo. Um aviso na tarefa informa o motivo. Corrija a causa e tente de novo manualmente, ou escolha outro membro.
+
 ## Regras de novo disparo do líder
 
 Após o primeiro despacho, o líder é acordado automaticamente pela **maioria dos comentários seguintes** na tarefa. As regras exatas são:
@@ -106,9 +110,67 @@ O comentário com `@member` ou `@all` de um membro humano apenas notifica pessoa
 
 Mencionar um membro específico diretamente com `@` entrega o trabalho àquele membro.
 
+## Quadros de colaboração
+
+A seção **Collaboration** do painel **Quadros** mostra o trabalho recente de todo o espaço de trabalho, desenhado de três formas a partir de um mesmo retrato. Os quadros são somente leitura e se atualizam quando execuções começam, são repassadas e terminam. Os mesmos seis números ficam acima de cada quadro: execuções em andamento, execuções na fila, tarefas que precisam de atenção, repasses, agentes com execuções e execuções fora de tarefas. Os rótulos desta seção aparecem, por enquanto, em inglês.
+
+| Quadro | O que mostra |
+|---|---|
+| **Agent collaboration** | Quem pediu o trabalho, quais agentes o fizeram e onde ele foi parar. Os agentes ficam agrupados sob o squad para o qual cada execução foi feita; o trabalho fora de qualquer squad fica em **No squad**. Uma linha entre dois agentes é um repasse, com a quantidade deles. Aponte para um nó para iluminar o caminho dele; selecione-o para listar o que há por trás. |
+| **Squad activity** | O mesmo retrato com cada squad recolhido em um único nó, de modo que só restam os repasses entre squads. O nó de um squad diz quanto está em execução e quantas de suas tarefas precisam de atenção. Selecione um squad para ver seus agentes, suas tarefas e os repasses internos, e para abrir o [grafo de execuções](#run-graph) dele abaixo do quadro. O nome do squad em **Selection** leva à página dele. |
+| **Task timeline** | Cada tarefa de nível superior com uma execução na janela de tempo, mais as tarefas abertas atribuídas a um agente ou a um squad sem execução na janela. As tarefas que precisam de atenção vêm primeiro, depois as que estão em revisão, depois o que está em execução. Cada linha traz as subtarefas concluídas, os agentes envolvidos, as execuções, o tempo de execução e os repasses. Selecione uma tarefa para ver suas execuções em uma linha do tempo: uma faixa por agente, uma barra por execução com a largura do tempo que ela levou, uma linha fina para a espera na fila antes dela e uma linha para cada repasse. Selecione uma barra para ver aquela execução. |
+
+- **Janela de tempo**: **1 hour**, **24 hours** (o padrão) ou **7 days**, compartilhada pelos três quadros e pelo grafo de execuções. O cabeçalho informa o momento em que o retrato foi tirado.
+- **O que é desenhado**: execuções em tarefas. Chats, execuções de automações que não criam tarefa, criações rápidas e execuções em comentários de documentos são contados em **Runs outside issues**, com quantos deles falharam, e não são desenhados.
+- **Needs attention**: uma tarefa aberta cuja execução mais recente falhou, ou que está bloqueada. É o mesmo conjunto sob o número no topo, no resultado **Needs attention** e nas linhas de tarefas; nos quadros **Agent collaboration** e **Squad activity**, selecione o número para listar as tarefas; em **Task timeline** elas são as primeiras linhas. Uma execução com falha que uma execução posterior corrigiu deixa de contar.
+- **Solicitante**: o solicitante registrado na tarefa ou, na falta dele, a pessoa por trás da primeira execução dela, seja qual for a janela de tempo; quando nenhum dos dois indica alguém, o membro que criou a tarefa. Uma subtarefa criada por um agente pertence a quem pediu a tarefa acima dela.
+- **Acesso**: as tarefas de um [projeto privado](/projects#private-projects) que você não pode ver ficam de fora, e as execuções delas ainda contam para o agente que as executou. Os agentes que você não pode ver ficam de fora junto com as execuções deles.
+
+Em um espaço de trabalho movimentado, os quadros cobrem as 500 execuções mais recentes (uma execução ainda em andamento nunca é descartada em favor de uma concluída) e as 100 tarefas atribuídas, sem execução na janela, atualizadas mais recentemente, e mostram **Showing recent activity only.** quando algo ficou de fora.
+
+### Grafo de execuções [#run-graph]
+
+O **Run graph** (grafo de execuções) de um squad mostra o trabalho recente desse squad em um único retrato ao vivo. Ele é somente leitura e se atualiza quando execuções começam, são repassadas e terminam. Ele abre no quadro **Squad activity**, abaixo do retrato do próprio quadro. Os rótulos desta seção aparecem, por enquanto, em inglês. Há duas formas de abri-lo:
+
+- **A partir do quadro**: selecione o nó do squad em **Squad activity**. Selecionar outro squad mostra o grafo desse outro squad.
+- **A partir da página do squad**: selecione **Run graph** ao lado do título **Membros**. O quadro abre com o grafo desse squad já aberto, mesmo quando o squad não tem nó no quadro na janela de tempo atual.
+
+**Close run graph** fecha o grafo, assim como selecionar de novo o nó do squad, ou um nó que não tem grafo de execuções (um solicitante, um resultado, **No squad**). O nome do squad no topo do grafo leva à página do squad. O endereço da página indica o squad aberto, então o link pode ser compartilhado.
+
+O trabalho avança da esquerda para a direita em quatro colunas:
+
+| Coluna | O que mostra |
+|---|---|
+| **Issues** | As tarefas abertas do squad: as que uma execução feita para o squad tocou na janela de tempo e as atribuídas ao squad que nenhuma execução tocou. |
+| **Leader** | O agente líder, com a execução atual dele e quantas execuções esperam atrás dela. |
+| **Members** | Todos os membros. Os agentes mostram a execução atual e a fila da mesma forma. Um agente que executou para o squad sem ser membro (um que saiu dele, ou um a quem um membro repassou trabalho) vem depois deles. |
+| **Outcomes** | Onde as tarefas foram parar: **In review**, **Done** ou **Needs attention** (uma tarefa aberta cuja execução mais recente falhou, ou que está bloqueada; uma execução com falha que uma execução posterior corrigiu deixa de contar). Uma tarefa que precisa de atenção também continua em **Issues**. |
+
+Uma linha vai de uma tarefa ao agente que a pegou, de um agente ao seguinte quando o trabalho é repassado e, dali, ao resultado. Um número em uma linha entre dois agentes é a quantidade de repasses. Uma tarefa que espera por outra fica ligada à que a bloqueia.
+
+- **Janela de tempo**: a do cabeçalho da página, compartilhada com os quadros. O grafo de execuções não tem janela de tempo própria.
+- **Seguir uma tarefa**: selecione uma tarefa para destacar toda a cadeia dela; apontar para ela mostra uma prévia do destaque. **Selection**, ao lado do grafo ou abaixo dele em uma janela estreita, lista as execuções dela, com um link para a transcrição de cada uma e, para as execuções em andamento, o número de chamadas de ferramentas. Selecione um agente para listar as execuções dele.
+- **Requested by**: quando a janela traz trabalho de mais de uma pessoa, escolha uma pessoa para esmaecer o trabalho das demais. O solicitante de uma tarefa é a mesma pessoa que nos quadros: o solicitante registrado na tarefa ou, na falta dele, a pessoa por trás da primeira execução dela, seja qual for a janela de tempo; quando nenhum dos dois indica alguém, o membro que criou a tarefa. Uma subtarefa criada por um agente pertence a quem pediu a tarefa acima dela. O trabalho que nenhuma pessoa iniciou é marcado como **Automation**.
+- **Muitas tarefas**: quando o squad tem mais de 14 tarefas para desenhar, a coluna **Issues** termina com **N more**. Selecione-o para desenhar todas no lugar; **Show fewer issues**, abaixo do grafo, as recolhe de novo.
+- **Projetos privados**: as execuções em tarefas de um [projeto privado](/projects#private-projects) que você não pode ver continuam no retrato como um único nó **Restricted issues**. As tarefas, os títulos delas, as pessoas envolvidas e as transcrições não são mostrados.
+
+Em um squad movimentado, o grafo cobre as 500 execuções mais recentes do squad (uma execução ainda em andamento nunca é descartada em favor de uma concluída) e as 100 tarefas abertas atribuídas a ele, sem execução na janela, atualizadas mais recentemente, e mostra **Showing recent activity only.** quando algo ficou de fora.
+
+O grafo de execuções e os quadros leem os mesmos dados pelas mesmas regras; o grafo de execuções pega apenas as execuções que foram feitas para este squad. O solicitante, o estado e o resultado de uma tarefa, portanto, coincidem entre os dois. A exceção é uma tarefa que também tem execuções que não foram para este squad: essas execuções não estão neste grafo.
+
 ## Squads e Acesso
 
 Adicionar um agente a um squad não ignora o [Acesso](/agents#permissions-and-access) dele. Quando membros comuns criam ou gerenciam squads, só podem escolher agentes que têm permissão para executar.
+
+Quando uma verificação agendada usa um comentário para retomar uma tarefa criada por um membro e atribuída a um squad, o crédito continua com o autor da tarefa. A verificação não recebe acesso pessoal ao Git. Para solicitar um push, comente pessoalmente na tarefa.
+
+Se você agendar uma única ativação do líder do squad responsável, o líder e quem assumir a mesma tarefa poderão ler os repositórios do projeto com as suas permissões. A ativação não autoriza push.
+
+Quando a conclusão do trabalho delegado ativa o líder uma única vez, o squad pode continuar lendo os repositórios do projeto ao longo das próximas delegações. Ao agrupar respostas de vários membros, o Multica verifica se todas se referem à mesma solicitação do líder.
+
+Ao adicionar um membro, pesquise pelo nome compartilhado ou pelo nome da sua cópia pessoal. Ambos levam à mesma opção. A lista de opções e a de membros mostram o nome da sua cópia, o computador vinculado e se ele está offline. O agente usa o computador vinculado por quem iniciou a tarefa.
+
+Adicione cada agente compartilhado uma vez como membro. Na primeira atribuição, escolha seu computador e confirme. O Multica cria as cópias que faltam e continua a atribuição. Cancelar mantém o rascunho. Você pode memorizar a escolha para este squad neste dispositivo. Agentes compartilhados adicionados depois usarão o mesmo computador. Os vínculos existentes permanecem. Se o computador do solicitante original estiver offline, a tarefa aguardará a reconexão.
 
 A possibilidade de um membro atribuir ou mencionar um squad com `@` também depende de ele poder executar o líder do squad. Se o líder estiver arquivado ou se o membro atual não tiver permissão para executá-lo, o squad não poderá ser atribuído nem mencionado com `@`.
 

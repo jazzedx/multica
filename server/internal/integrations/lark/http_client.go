@@ -382,7 +382,11 @@ func (c *httpAPIClient) SendInteractiveCard(ctx context.Context, p SendCardParam
 // content envelope Lark expects is a JSON-encoded `{"text": "..."}`
 // blob; we encode it here so callers pass raw text.
 func (c *httpAPIClient) SendTextMessage(ctx context.Context, p SendTextParams) (string, error) {
-	if p.ChatID == "" {
+	if p.OpenID != "" {
+		if p.ChatID != "" || p.ReplyTarget.IsSet() || !strings.HasPrefix(string(p.OpenID), "ou_") || p.UUID == "" {
+			return "", errors.New("lark http client: invalid direct text destination")
+		}
+	} else if p.ChatID == "" {
 		return "", errors.New("lark http client: missing chat_id")
 	}
 	if p.Text == "" {
@@ -394,6 +398,11 @@ func (c *httpAPIClient) SendTextMessage(ctx context.Context, p SendTextParams) (
 	contentBytes, err := json.Marshal(map[string]string{"text": p.Text})
 	if err != nil {
 		return "", fmt.Errorf("lark http client: encode text content: %w", err)
+	}
+	if p.OpenID != "" {
+		return c.sendMessageRequest(ctx, p.InstallationID, "/open-apis/im/v1/messages?receive_id_type=open_id", map[string]any{
+			"receive_id": string(p.OpenID), "msg_type": "text", "content": string(contentBytes),
+		}, p.UUID, "send direct text")
 	}
 	path, body := outboundMessageRequest(p.ChatID, "text", string(contentBytes), p.ReplyTarget)
 	var resp struct {
@@ -415,11 +424,19 @@ func (c *httpAPIClient) SendTextMessage(ctx context.Context, p SendTextParams) (
 	return resp.Data.MessageID, nil
 }
 
-func markdownCardContent(markdown, summary string) (string, error) {
-	return markdownCardJSON(markdownImageLinks(markdown), summary)
+// Fence excess tables before resolving images on both the initial send and
+// each patch. References inside fences cannot display an image, so the patch
+// must still append those attachments outside the code block.
+func markdownCardContent(markdown, summary string, images []uploadedCardImage) (string, error) {
+	markdown = downgradeExcessMarkdownTables(markdown)
+	if len(images) == 0 {
+		return markdownCardJSON(markdownImageLinks(markdown), summary)
+	}
+	return markdownCardJSON(mixedMediaMarkdown(markdown, images), summary)
 }
 
-// Only callers holding uploaded image keys may bypass URL-image degradation.
+// markdownCardJSON encodes prepared card content. Only uploaded image keys
+// may appear as image destinations.
 func markdownCardJSON(markdown, summary string) (string, error) {
 	card := map[string]any{
 		"schema": "2.0",
@@ -462,7 +479,7 @@ func (c *httpAPIClient) SendMarkdownCard(ctx context.Context, p SendMarkdownCard
 	if p.Markdown == "" {
 		return "", errors.New("lark http client: missing markdown body")
 	}
-	content, err := markdownCardContent(p.Markdown, p.Summary)
+	content, err := markdownCardContent(p.Markdown, p.Summary, nil)
 	if err != nil {
 		return "", err
 	}

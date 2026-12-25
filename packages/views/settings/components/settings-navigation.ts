@@ -1,3 +1,5 @@
+import { offersChannel } from "@multica/core/deployment";
+
 /** Messaging integrations that live under the Channels page. */
 export const CHANNEL_INTEGRATIONS = [
   "lark",
@@ -9,6 +11,11 @@ export const CHANNEL_INTEGRATIONS = [
 ] as const;
 
 export type ChannelIntegration = (typeof CHANNEL_INTEGRATIONS)[number];
+
+/** The channels this deployment lets a workspace connect. */
+export function offeredChannels(): ChannelIntegration[] {
+  return CHANNEL_INTEGRATIONS.filter((channel) => offersChannel(channel));
+}
 
 export function isChannelIntegration(
   value: string | null,
@@ -58,8 +65,9 @@ function isPersonalComposioCallback(params: URLSearchParams) {
  */
 export function resolveSettingsLocation(
   params: URLSearchParams,
+  pathname = "",
 ): SettingsLocation {
-  const tab = params.get("tab") ?? "profile";
+  const tab = params.get("tab") ?? (/\/settings\/servers\/?$/.test(pathname) ? "servers" : "profile");
   const section = params.get("section");
   const integration = params.get("integration");
   switch (tab) {
@@ -77,6 +85,10 @@ export function resolveSettingsLocation(
       return { tab: "workspace", section: null, integration: null };
     case "github":
       return { tab: "code", section, integration: null };
+    case "poisson-account":
+      // The account-binding page is gone: credential tokens now live on each
+      // code host detail page and Poisson domain accounts are no longer set up.
+      return { tab: "code", section: null, integration: null };
     case "repositories":
       return { tab: "code", section: section ?? "repositories", integration: null };
     case "channels":
@@ -121,16 +133,22 @@ export function settingsHref(
   pathname: string,
   searchParams: URLSearchParams,
   tab: string,
-  detail: { section?: string; integration?: string } = {},
+  detail: { section?: string; integration?: string; relay?: string; connection?: string } = {},
 ) {
   const params = new URLSearchParams(searchParams);
   params.set("tab", tab);
   params.delete("section");
   params.delete("integration");
   params.delete("scope");
+  params.delete("view");
+  params.delete("comment");
+  params.delete("relay");
+  params.delete("connection");
+  if (detail.relay) params.set("relay", detail.relay);
+  if (detail.connection) params.set("connection", detail.connection);
   if (detail.section) params.set("section", detail.section);
   if (detail.integration) params.set("integration", detail.integration);
-  return `${pathname}?${params.toString()}`;
+  return `${pathname.replace(/\/settings\/servers\/?$/, "/settings")}?${params.toString()}`;
 }
 
 /** The Apps page for a retired settings link, keeping the connect result. */

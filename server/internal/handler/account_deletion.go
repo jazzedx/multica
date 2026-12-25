@@ -573,7 +573,7 @@ func (h *Handler) DeleteAccount(w http.ResponseWriter, r *http.Request) {
 		slog.Warn("failed to send account deleted email", "user_id", userID, "error", err)
 	}
 
-	auth.ClearAuthCookies(w)
+	auth.ClearAuthCookies(w, r)
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 
 	// The rest runs in the background on its own deadline; the cleanup job
@@ -737,7 +737,19 @@ func (h *Handler) commitAccountDeletion(ctx context.Context, userID pgtype.UUID,
 		}
 		return out, err
 	}
+	if err := qtx.DeleteAccountCredentials(ctx, userID); err != nil {
+		return out, err
+	}
 	if out.patHashes, err = qtx.DeletePersonalAccessTokensByUser(ctx, userID); err != nil {
+		return out, err
+	}
+	if err := qtx.DeleteMCPOAuthDataByUser(ctx, userID); err != nil {
+		return out, err
+	}
+	if err := qtx.DeleteCLILoginCodesByUser(ctx, userID); err != nil {
+		return out, err
+	}
+	if err := qtx.DeleteMCPCallLogsByUser(ctx, userID); err != nil {
 		return out, err
 	}
 	if err := qtx.DeleteTaskTokensByUser(ctx, userID); err != nil {

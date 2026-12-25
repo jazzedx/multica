@@ -9,6 +9,8 @@ import { CreateAgentDemo } from "@/components/demos/create-agent-demo";
 
 Creating an agent requires a working [runtime](/daemon-runtimes) first. The runtime decides which computer and which AI coding tool the agent uses; the agent holds the long-lived identity, instructions, and capabilities.
 
+**Quick setup** on the first creation screen lets you name a private agent and optionally describe its job. Confirm the online machine and tool, or choose one if several are available. With no available machine, connect one or ask its owner for access. The agent uses the default model. After creating it, open a chat to try it. Use the regular flow below to choose skills, models or access before creation.
+
 ## Creation flow
 
 On the workspace **Agents** page, click **New agent**, then go through three steps:
@@ -23,10 +25,12 @@ On the workspace **Agents** page, click **New agent**, then go through three ste
 
 **Configure the agent.** Fill in the name, description, instructions, skills, model, and Access. To skip writing it all yourself, click **Let AI write it**: the current draft goes to the Agent Builder, which asks for the key details in a conversation and completes the configuration. The button appears only when the selected runtime is online and isn't a cloud runtime. While you talk to the Builder, you can edit the draft beside the conversation at any time.
 
+The pixel robot in the preview stays with your agent when you create or rename it. Click the avatar to upload an image or choose an emoji. Removing your choice before creation restores the original robot.
+
 </Step>
 <Step>
 
-**Click Create agent.** The done page shows which runtime the agent runs on and links to what comes next: assign its first task, mention it in an issue, or add it to a squad.
+**Click Create agent.** The done page shows which runtime the agent runs on and links to what comes next: assign its first task, chat with it, mention it in an issue, or add it to a squad.
 
 </Step>
 </Steps>
@@ -37,7 +41,7 @@ On the workspace **Agents** page, click **New agent**, then go through three ste
 
 Creating an agent requires only two things:
 
-- **Name** — must be unique within the workspace.
+- **Name** — must be unique among the workspace's active agents. Archived agents don't hold their names.
 - **Runtime** — the environment that actually executes runs.
 
 Every other field can start with its default and be adjusted after creation. By default, only the creator can run a new agent.
@@ -102,11 +106,13 @@ Access decides which members can run this agent (assign, @-mention, or chat):
 |---|---|
 | **Only me** | Only you can run it. The default. |
 | **Entire workspace** | Members with the `owner`, `admin`, or `member` role. |
-| **Specific people** | Only you and the selected members can run it. |
+| **Specific people** | Only you and the selected members can run it. On Multica Cloud, this requires the Business plan; see [Plans and billing](/billing#business-features). |
 
 ![Access settings: Only me, Entire workspace, Specific people](/images/docs/agent-access-settings.webp)
 
 Only the agent owner can change Access; workspace admins cannot. Workspace `owner`s and `admin`s can manage the rest of the configuration, but cannot use their admin role to run agents they aren't granted.
+
+In **Settings → Access**, save the audience first. The agent owner can then grant editing to individual regular members in that audience. Editors can change the name, description, instructions and assigned workspace skills for this agent only. Their changes affect future runs, including how connected apps are used. This grants no access to credentials, runtime settings, sharing or archiving. The owner can review the last 30 delegated edits and restores here and restore the fields affected by an entry.
 
 After creation, **Settings → Access → Run logs** also includes **Restrict tool details**, which the agent owner or a workspace `owner` or `admin` can turn on so only they see tool inputs and outputs in run logs while everyone else still sees tool names, durations, thinking, and replies. See [Permissions and Access](/agents#permissions-and-access).
 
@@ -138,6 +144,8 @@ Do not use production database admin passwords or other high-value long-lived cr
 
 Critical runtime variables such as `PATH`, `HOME`, and `MULTICA_*` cannot be overridden here.
 
+To change several agents at once, such as rotating an API key they share, select them in the agent list and choose **Environment variables**. You can set or remove the same variables on all of them; variables you don't list stay as they are. Before you apply, a preview shows for each agent which variables will be added, overwritten, or removed, and which agents will be skipped because you can't edit them. Values are never displayed, and each agent's change is audited like a single edit. Runs already in progress keep the old values.
+
 ## Custom arguments and MCP
 
 Custom arguments are passed to the AI coding tool as an array, item by item, without shell expansion. Whether an argument is valid is up to the tool; model configuration that already has a dedicated field doesn't need to be repeated here.
@@ -158,7 +166,7 @@ An agent's **MCP** tab lists the MCP servers it can use in three groups:
 | **From the workspace library** | Shared workspace servers assigned to this agent; see the next section. |
 | **Inherited from runtime** | The AI coding tool's own user configuration on the runtime's machine, read-only. It can be read only while a local runtime is online. |
 
-When names collide, the agent's own entry wins over an assigned workspace server, and both win over a runtime server with the same name. The entry that loses is marked **Overridden** or **Overridden by Multica**.
+When names collide, the agent's own entry wins over an assigned workspace server, and both win over a runtime server with the same name. The entry that loses is marked **Overridden** or **Overridden by Multica**. Antigravity is the exception: its own server wins over a Multica server with the same name, so the runtime server is marked **Name conflict** and the run fails before it starts; see [Local MCP configuration](/daemon-runtimes#local-mcp).
 
 ### Shared workspace MCP servers
 
@@ -222,6 +230,22 @@ multica agent copy <agent-id>
 ```
 
 By default the copy stays on the same runtime; add `--runtime-id` to move it to another runtime, which also requires `--model`. Environment variables, MCP configuration, and `runtime_config` are never copied; the runtime binding itself is kept. Full flags in [Using the CLI](/cli).
+
+## Share an agent
+
+On the agent page, choose **Make it a shared agent** and set Access to the intended members. If Access is still **Only me**, Multica opens it for you, and nobody else can use the agent until you choose who can. Each member chooses their own computer to create their personal copy, which runs only for them, and uses it for assignments and chats. New tasks use the shared agent's latest description, instructions and skills. Credentials and runtime settings stay separate. Sharing is refused while the agent still runs directly for other people: as an ordinary squad member, in an Autopilot, in a workflow, in a Team [quick action](/quick-actions), or through a connected [chat bot](/channels). Remove it there first. Only follow authors you trust. If runtime access is lost, choose another runtime on your copy.
+
+**Stop sharing and make private** asks for confirmation, then members' copies stop working and the list of people who can use or edit the agent is cleared. Sharing it with them again brings their copies back. Archiving a shared agent also stops the copies until you restore it. Meanwhile, the agents list shows **Sharing unavailable** on a copy. A member with a copy who then comments on an issue assigned to that copy, or to a squad the agent leads, or replies in a thread it worked in, sees that the shared agent is no longer available to them. If the agent stays a squad's leader, the author's agent does not take over for members who have, or had, a copy. Assigning an issue to the squad, creating one for it, starting a parked one, commenting, retrying one of its leader's runs, a wakeup they scheduled for the leader, an autopilot run for them or recovering a failed run starts nothing for them, and they are told that the shared agent is unavailable. Members who never had a copy start the author's agent only if they may use it.
+
+A shared agent you have not set up is tagged **Shared agent** in the agents list, with the status **Choose a computer**. Open it to create your copy. This needs a computer of your own connected to the workspace; shared and self-hosted machines can't be chosen. From then on, **DM** and **Assign work** on the shared agent's page use your copy, and so do the command bar's chat and assign commands there.
+
+Once you have a copy, All agents and My agents show one entry under the shared agent's name, tagged **Personal copy**. **Duplicate** is different: it creates an independent agent that does not follow the original. **Open my copy** manages your own settings and **View shared agent** opens the original. You can still search by the personal name.
+
+Everyone in the workspace except guests can see the name and avatar of a teammate’s copy, for example as the assignee on lists, boards, the inbox, and exports. A copy without its own avatar shows the shared agent’s. Its runs and replies on issues you can view also count on the boards, in the workload table, and in review. Seeing this gives you no additional access: the copy’s settings, chats, and runs outside an issue stay private.
+
+For any agent, a run’s details show its working directory only to the person the run was for and the owner of its computer. For everyone else, workspace admins included, that row is left out. The run log can still mention the path, for example in a command. With **Restrict tool details** on, only the agent’s owner and workspace owners and admins see tool inputs and outputs in the run log.
+
+A new copy starts with the shared agent’s current **Restrict tool details** setting. You can change it on your copy later; changing it on the shared agent does not update existing copies.
 
 ## Next steps
 

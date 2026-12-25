@@ -92,7 +92,7 @@ export function ProjectWorkflowSheet({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-[440px] overflow-y-auto p-5 sm:max-w-[440px]">
+      <SheetContent side="right" className="w-110 overflow-y-auto p-5 sm:max-w-110">
         <SheetHeader className="p-0">
           <SheetTitle>{t(($) => $.workflows.flow.title, { workflow: workflow.name })}</SheetTitle>
           <SheetDescription>
@@ -184,7 +184,7 @@ function FlowRow({
   const step = workflow.steps.find((s) => s.status_key === statusKey);
   const label = handlerLabel(step);
   const actor = stepHandlerActor(step, project);
-  const accepts = statusAcceptsHandoff(statusKey);
+  const accepts = statusAcceptsHandoff(statusKey, catalog);
 
   return (
     <li className={cn("rounded-lg border border-surface-border", expanded && "bg-card")}>

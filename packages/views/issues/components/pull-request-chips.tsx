@@ -153,7 +153,7 @@ export function IssuePullRequestChips({
   };
 
   const chipClass =
-    "inline-flex min-w-0 max-w-[140px] items-center gap-1 rounded-full bg-muted/60 px-1.5 py-0.5 text-micro text-muted-foreground tabular-nums";
+    "inline-flex min-w-0 max-w-35 items-center gap-1 rounded-full bg-muted/60 px-1.5 py-0.5 text-micro text-muted-foreground tabular-nums";
   const linkClass = cn(
     chipClass,
     // Inset: the chip row clips overflow, which would cut an outer ring.

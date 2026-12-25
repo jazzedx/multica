@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { ArrowRight, Blocks, Loader2, Plug, Plus, Server } from "@multica/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { api } from "@multica/core/api";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -28,9 +29,12 @@ import {
   useUpdateWorkspaceMcpServer,
 } from "@multica/core/workspace/mutations";
 import type { WorkspaceMcpServer } from "@multica/core/types";
+import { AccessSettingsDialog, RelayAccessFields, AccessSummary, directAccess, useValidateRelay } from "./relay-access";
 import { McpServerDialog } from "../../agents/components/tabs/mcp-server-dialog";
 import type { ManagedMcpServer } from "../../agents/components/tabs/mcp-config-model";
+import { SettingsCopyButton } from "./settings-copy-button";
 import { McpServerRow } from "../../common/mcp-server-row";
+import { McpToolCountButton, McpToolsDialog } from "./mcp-tools-dialog";
 import { useT } from "../../i18n";
 import {
   SettingsCard,
@@ -57,10 +61,15 @@ import { settingsHref } from "./settings-navigation";
  *    complete configuration again. Renaming stays separate and never touches
  *    the write-only entry.
  */
+function supportsRelay(config: Record<string, unknown>) {
+  return !config.command && typeof config.url === "string" && /^https:\/\//i.test(config.url);
+}
+
 export function McpTab() {
   const { t } = useT("settings");
   const workspace = useCurrentWorkspace();
   const wsId = workspace?.id ?? "";
+  const validateRelay = useValidateRelay(wsId);
   const currentMember = useCurrentMember(wsId);
   const canManage =
     currentMember.role === "owner" || currentMember.role === "admin";
@@ -76,6 +85,8 @@ export function McpTab() {
     [servers],
   );
 
+  const [access, setAccess] = useState(directAccess);
+  const [routingServer, setRoutingServer] = useState<WorkspaceMcpServer | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingServer, setEditingServer] = useState<WorkspaceMcpServer | null>(
     null,
@@ -88,6 +99,25 @@ export function McpTab() {
   const [deletingServer, setDeletingServer] = useState<WorkspaceMcpServer | null>(
     null,
   );
+  const [testingServer, setTestingServer] = useState<string | null>(null);
+  const [toolsServer, setToolsServer] = useState<WorkspaceMcpServer | null>(null);
+
+  const handleTest = async (server: WorkspaceMcpServer) => {
+    if (testingServer) return;
+    setTestingServer(server.id);
+    try {
+      await api.testWorkspaceMcpServer(wsId, server.id);
+      toast.success(t(($) => $.resources.connected));
+    } catch (error) {
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : t(($) => $.resources.test_error),
+      );
+    } finally {
+      setTestingServer(null);
+    }
+  };
 
   // The dialog is shared with the agent MCP tab, which hands it the saved
   // entry to prefill. Here there is nothing to prefill — an edit always
@@ -117,7 +147,13 @@ export function McpTab() {
       if (editingServer) {
         await updateServer.mutateAsync({ serverId: editingServer.id, config });
       } else {
-        await createServer.mutateAsync({ name, config });
+        const relayId = supportsRelay(config) ? access.relayId : null;
+        await validateRelay(relayId);
+        await createServer.mutateAsync({
+          name,
+          config,
+          ...(relayId ? { relay_id: relayId, personal_auth: access.personal } : {}),
+        });
       }
       toast.success(
         editingServer
@@ -205,7 +241,7 @@ export function McpTab() {
   return (
     <SettingsTab
       title={t(($) => $.page.tabs.mcp)}
-      description={t(($) => $.mcp.description)}
+      description={t(($) => $.mcp.direction_description)}
       scope="workspace"
     >
       {!canManage && !currentMember.isLoading ? (
@@ -223,6 +259,7 @@ export function McpTab() {
               onClick={() => {
                 cancelRename();
                 setEditingServer(null);
+                setAccess(directAccess);
                 setEditorOpen(true);
               }}
             >
@@ -235,7 +272,7 @@ export function McpTab() {
         <SettingsCard>
           {serversQuery.isLoading ? (
             <div className="flex items-center justify-center py-8 text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
             </div>
           ) : servers.length === 0 ? (
             <div className="px-4 py-8 text-center">
@@ -258,13 +295,42 @@ export function McpTab() {
                         ? t(($) => $.mcp_usage.agent_count, { count: server.agent_count })
                         : t(($) => $.mcp_usage.none)
                   }
-                  status={
-                    server.enabled === false ? (
+                  accessAction={<>
+                    {canManage && server.relay_id && (
+                      <SettingsCopyButton value={server.id} label={t(($) => $.relays.copy_resource_id, { name: server.name })} />
+                    )}
+                    {canManage && !renamePending && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={testingServer === server.id}
+                        aria-busy={testingServer === server.id || undefined}
+                        onClick={() => void handleTest(server)}
+                      >
+                        {t(($) => $.resources.test_connection)}
+                      </Button>
+                    )}
+                    {canManage && (server.relay_id || ["http", "sse"].includes(server.transport)) && (
+                      <Button type="button" size="sm" variant="ghost" disabled={renamePending} aria-label={`${t(($) => $.relays.edit)} ${server.name}`} onClick={() => setRoutingServer(server)}>
+                        {t(($) => $.relays.edit)}
+                      </Button>
+                    )}
+                  </>}
+                  status={<>
+                    <McpToolCountButton
+                      wsId={wsId}
+                      serverId={server.id}
+                      serverName={server.name}
+                      onOpen={() => setToolsServer(server)}
+                    />
+                    <AccessSummary wsId={wsId} service="mcp" canManage={canManage} relayId={server.relay_id} personal={server.personal_auth === true} />
+                    {server.enabled === false ? (
                       <Badge variant="secondary">
                         {t(($) => $.mcp.disabled_badge)}
                       </Badge>
-                    ) : undefined
-                  }
+                    ) : undefined}
+                  </>}
                   canManage={canManage}
                   actionsDisabled={renamePending}
                   rename={
@@ -309,8 +375,14 @@ export function McpTab() {
         </SettingsCard>
       </SettingsSection>
 
+      <McpToolsDialog wsId={wsId} server={toolsServer} onClose={() => setToolsServer(null)} />
+
+      {routingServer && canManage && <AccessSettingsDialog wsId={wsId} service="mcp" name={routingServer.name}
+        initial={{ relayId: routingServer.relay_id ?? null, personal: routingServer.personal_auth === true }} onClose={() => setRoutingServer(null)}
+        onSave={async (draft) => { await updateServer.mutateAsync({ serverId: routingServer.id, relay_id: draft.relayId, personal_auth: draft.personal }); }} />}
       <McpServerDialog
-        open={editorOpen}
+        additionalFields={!editingServer ? (config, saving) => supportsRelay(config) && <div className="mt-4"><RelayAccessFields wsId={wsId} service="mcp" draft={access} onChange={setAccess} disabled={saving} /></div> : undefined}
+        open={editorOpen && canManage}
         server={dialogServer}
         existingNames={existingNames}
         replacementMode={editingServer !== null}
@@ -343,7 +415,7 @@ export function McpTab() {
               disabled={deleteServer.isPending}
             >
               {deleteServer.isPending ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
               ) : null}
               {t(($) => $.mcp.delete_confirm)}
             </AlertDialogAction>

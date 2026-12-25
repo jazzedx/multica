@@ -4,7 +4,10 @@ export type InboxSeverity = "action_required" | "attention" | "info";
 
 export type InboxItemType =
   | "issue_assigned"
+  | "review_requested"
   | "issue_subscribed"
+  // Personal snooze reminder created from outside the inbox (MUL-11141).
+  | "issue_snoozed"
   // A new issue in a project the recipient subscribes to.
   | "issue_created"
   | "unassigned"
@@ -20,10 +23,10 @@ export type InboxItemType =
   | "doc_comment"
   | "doc_mentioned"
   | "task_failed"
+  | "repository_changed"
   | "reaction_added"
   // No longer written, but older servers wrote them and those rows remain;
   // keep their labels and filter groups so history still reads and filters.
-  | "review_requested"
   | "task_completed"
   | "agent_blocked"
   | "agent_completed"
@@ -50,6 +53,7 @@ export type InboxItemType =
   // Connected Apps (MUL-8516): an agent waits on the recipient to confirm an
   // app call, or to connect their account.
   | "app_action_requested"
+  | "agent_question"
   | "app_action_reminder"
   | "app_connect_requested"
   | "app_action_result";
@@ -134,6 +138,8 @@ export interface SnoozedInboxIssue {
   snoozed_at: string;
   /** Notifications that arrived on the issue while it was snoozed. */
   updates: number;
+  /** True when the snooze is a standalone reminder with no real inbox notifications. */
+  standalone?: boolean;
 }
 
 

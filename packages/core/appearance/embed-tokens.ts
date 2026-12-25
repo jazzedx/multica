@@ -137,6 +137,11 @@ export const EMBED_TOKENS: readonly EmbedToken[] = [
     }),
   ),
   ...rows("chart", "color", [1, 2, 3, 4, 5].map((n): Row => [`chart-${n}`, `Chart series ${n}.`])),
+  ...rows("chart", "color", [
+    ...[1, 2, 3, 4, 5, 6, 7, 8].map((n): Row => [`chart-cat-${n}`, `Categorical chart slot ${n}.`]),
+    ["value-above-fg", "Text above a column average."],
+    ["value-below-fg", "Text below a column average."],
+  ]),
   ...CODE_NAMES.map(([name, description]) => themed("code", "color", name, description)),
   { name: "--font-ui", kind: "font", group: "type", description: "Interface font stack.", source: "inherit" },
   { name: "--font-sans", kind: "font", group: "type", description: "The same as `--font-ui`.", source: "inherit" },

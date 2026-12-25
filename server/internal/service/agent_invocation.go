@@ -16,7 +16,7 @@ import (
 // triggers, failing closed: a lookup that did not answer reads as "no".
 //
 // That is the right default for a trigger that fires on its own schedule —
-// autopilot and issue wakeups can wait for the next tick. A caller that is
+// an autopilot can wait for the next tick. A caller that is
 // answering a person right now wants the error instead, so it can retry rather
 // than tell them they have no permission: use memberMayInvokeAgent.
 func CanMemberInvokeAgent(ctx context.Context, queries *db.Queries, agent db.Agent, memberUserID pgtype.UUID, workspaceID pgtype.UUID) bool {
@@ -54,6 +54,9 @@ func memberMayInvokeAgent(ctx context.Context, queries *db.Queries, agent db.Age
 		// Not a member. A fact, not a failure.
 	default:
 		return false, fmt.Errorf("load workspace member: %w", err)
+	}
+	if allowed, decided, err := memberMayInvokeSharedAgent(ctx, queries, agent, memberUserID); decided {
+		return allowed, err
 	}
 	if util.UUIDToString(agent.OwnerID) == userID {
 		return true, nil

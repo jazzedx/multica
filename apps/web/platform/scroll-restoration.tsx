@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import {
   ScrollRestorationProvider,
   type ScrollRestorationAdapter,
@@ -40,12 +41,12 @@ const savedOffsets = new Map<string, ScrollRestorationEntry>();
 const savedViewState = new Map<string, string>();
 
 /**
- * Keys recently served through `adapter.get` are write-suppressed briefly:
+ * Protect a recently served offset while the container cannot reach it:
  * the restoring container assigns `scrollTop` at attach time, and if its
  * content height isn't final yet the browser clamps the assignment and fires
  * a scroll event — without suppression that clamped value (or a clamp to 0)
- * would overwrite the very memento being restored. A real user scroll within
- * the window is lost, which is the cheap side of the trade.
+ * would overwrite the very memento being restored. Once the content fits,
+ * keep recording scrolls even if a virtual list reads the offset every frame.
  */
 const suppressedUntil = new Map<string, number>();
 const RESTORE_SUPPRESS_MS = 1000;
@@ -59,16 +60,26 @@ export function WebScrollRestorationProvider({
 }: {
   children: ReactNode;
 }) {
+  // During an in-app navigation the incoming view renders before Next updates
+  // window.location. Bind the whole adapter to the route being rendered.
+  const pathname = usePathname();
   useEffect(() => {
     const onScroll = (e: Event) => {
       const el = e.target;
       if (!(el instanceof HTMLElement)) return;
       const raw = el.getAttribute("data-tab-scroll-root");
       if (raw === null) return;
-      const key = mementoKey(window.location.pathname, raw || "main");
+      const key = mementoKey(pathname, raw || "main");
       const suppressed = suppressedUntil.get(key);
       if (suppressed !== undefined) {
-        if (performance.now() < suppressed) return;
+        const saved = savedOffsets.get(key);
+        if (
+          saved &&
+          performance.now() < suppressed &&
+          (el.clientHeight === 0 ||
+            saved.top > el.scrollHeight - el.clientHeight ||
+            (saved.left ?? 0) > el.scrollWidth - el.clientWidth)
+        ) return;
         suppressedUntil.delete(key);
       }
       const { scrollTop: top, scrollLeft: left } = el;
@@ -93,12 +104,12 @@ export function WebScrollRestorationProvider({
     });
     return () =>
       window.removeEventListener("scroll", onScroll, { capture: true });
-  }, []);
+  }, [pathname]);
 
   const adapter = useMemo<ScrollRestorationAdapter>(
     () => ({
       get(containerKey) {
-        const key = mementoKey(window.location.pathname, containerKey);
+        const key = mementoKey(pathname, containerKey);
         const saved = savedOffsets.get(key);
         if (saved) {
           // The caller is about to restore this offset — shield the memento
@@ -108,17 +119,15 @@ export function WebScrollRestorationProvider({
         return saved;
       },
       getViewState(entryKey) {
-        return savedViewState.get(
-          mementoKey(window.location.pathname, entryKey),
-        );
+        return savedViewState.get(mementoKey(pathname, entryKey));
       },
       setViewState(entryKey, value) {
-        const key = mementoKey(window.location.pathname, entryKey);
+        const key = mementoKey(pathname, entryKey);
         if (value === undefined) savedViewState.delete(key);
         else savedViewState.set(key, value);
       },
     }),
-    [],
+    [pathname],
   );
 
   return (

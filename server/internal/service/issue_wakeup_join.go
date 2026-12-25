@@ -312,7 +312,7 @@ func (s *IssueWakeupService) reserveForRun(ctx context.Context, q *db.Queries, i
 	if len(receipts) == 0 || !active || w.DisabledAt.Valid || w.IssueID != task.IssueID {
 		return release()
 	}
-	if _, err := q.FindPendingWakeupTask(ctx, util.UUIDToString(w.ID)); err == nil || !errors.Is(err, pgx.ErrNoRows) {
+	if _, err := pendingRuleRun(ctx, q, issue, w); err == nil || !errors.Is(err, pgx.ErrNoRows) {
 		// The rule's own run takes its inputs.
 		if err != nil {
 			return nil, nil, err
@@ -370,14 +370,14 @@ func (s *IssueWakeupService) mayJoin(ctx context.Context, q *db.Queries, issue d
 		}
 		return w.Instruction, true, nil
 	}
-	if !w.Enabled || issuestatus.Effective(ctx, q, issue.WorkspaceID, issue.Status) == "backlog" {
+	if !w.Enabled || issuestatus.IsParked(ctx, q, issue.WorkspaceID, issue.Status) {
 		return "", false, nil
 	}
 	target, err := resolveWakeTarget(ctx, q, issue)
 	if err != nil || target.Agent.ID != task.AgentID {
 		return "", false, err
 	}
-	runAs, err := s.childDoneRunAs(ctx, issue, agent)
+	runAs, err := s.wakeRunAs(ctx, issue, target)
 	if err != nil || runAs.UserID != task.OriginatorUserID {
 		return "", false, err
 	}

@@ -26,6 +26,20 @@ const state = vi.hoisted(() => ({
   desktop: false,
   markAllInboxRead: vi.fn(),
   markAllChatsRead: vi.fn(),
+  feedbackEnabled: false,
+  feedbackSummary: { needs_verify_for_reporter: 0, pending_for_admin: 0, can_manage: false },
+}));
+
+vi.mock("@multica/core/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@multica/core/config")>()),
+  useFeatureEnabled: (key: string) => key === "experience_feedback_v1" && state.feedbackEnabled,
+}));
+vi.mock("@multica/core/experience-feedback/queries", () => ({
+  experienceFeedbackSummaryOptions: (wsId: string) => ({
+    queryKey: ["experience-feedback", wsId, "summary"],
+    queryFn: async () => state.feedbackSummary,
+  }),
+  useExperienceFeedbackPolling: () => {},
 }));
 
 vi.mock("@multica/core/permissions", async (importOriginal) => ({
@@ -156,6 +170,8 @@ beforeEach(() => {
   state.desktop = false;
   state.markAllInboxRead.mockReset();
   state.markAllChatsRead.mockReset();
+  state.feedbackEnabled = false;
+  state.feedbackSummary = { needs_verify_for_reporter: 0, pending_for_admin: 0, can_manage: false };
   useRailOrderStore.setState({ order: null });
   useSidebarTreeStore.setState({ inboxSettings: DEFAULT_SIDEBAR_INBOX_SETTINGS });
   useAppearanceStore.setState({ ...DEFAULT_APPEARANCE });
@@ -178,8 +194,9 @@ describe("AppRail order", () => {
     expect(railOrder()).toEqual(["work", "boards", "docs", "team", "chat", "autopilots", "cockpit"]);
   });
 
-  it("follows the saved order, inserting a new space at its default slot", () => {
-    useRailOrderStore.getState().setOrder(["chat", "work", "docs", "team", "autopilots"]);
+  it("follows the saved order", () => {
+    const order = ["chat", "work", "boards", "docs", "team", "autopilots"] as const;
+    useRailOrderStore.getState().setOrder(order);
     renderRail();
     expect(railOrder()).toEqual(["chat", "work", "boards", "docs", "team", "autopilots", "cockpit"]);
   });
@@ -209,9 +226,18 @@ describe("AppRail spaces", () => {
     for (const href of ["/acme/issues", "/acme/overview", "/acme/agents", "/acme/chat", "/acme/autopilots", "/acme/cockpit"]) {
       expect(link(href)).not.toBeNull();
     }
+    // Code activity and servers are Boards rows, not spaces.
+    expect(link("/acme/repositories")).toBeNull();
+    expect(link("/acme/servers")).toBeNull();
     // Projects belong to the work space, which links to Issues.
     expect(link("/acme/issues")).toHaveAttribute("aria-current", "page");
     expect(link("/acme/agents")).not.toHaveAttribute("aria-current");
+  });
+
+  it.each(["/acme/overview", "/acme/boards", "/acme/repositories/r-1", "/acme/servers"])("highlights the same space on %s", (path) => {
+    state.pathname = path;
+    renderRail();
+    expect(document.querySelector('a[data-space="boards"]')).toHaveAttribute("aria-current", "page");
   });
 
   it("lights Cockpit on the cockpit route", () => {
@@ -251,6 +277,81 @@ describe("AppRail spaces", () => {
     state.pathname = "/acme/runtimes";
     renderRail();
     expect(link("/acme/agents")).toHaveAttribute("aria-current", "page");
+  });
+});
+
+describe("AppRail feedback entry", () => {
+  const footer = () => document.querySelector<HTMLElement>("[data-slot=app-rail-footer]")!;
+
+  it("stays out of the rail while the feature is off", () => {
+    renderRail();
+    expect(link("/acme/feedback")).toBeNull();
+  });
+
+  it("sits in the footer above Settings, apart from the spaces", () => {
+    state.feedbackEnabled = true;
+    renderRail();
+    const feedback = within(footer()).getByRole("link", { name: "Feedback hub" });
+    expect(feedback).toHaveAttribute("href", "/acme/feedback");
+    expect(railOrder()).not.toContain("feedback");
+    expect(within(footer()).getAllByRole("link")).toEqual([
+      feedback,
+      within(footer()).getByRole("link", { name: "Settings" }),
+    ]);
+  });
+
+  it("keeps the footer out of the scrolling part and paints no fill of its own", () => {
+    state.feedbackEnabled = true;
+    renderRail();
+    const scroller = document.querySelector<HTMLElement>("[data-slot=app-rail-scroll]")!;
+    expect(scroller).toHaveClass("overflow-y-auto");
+    expect(scroller).toContainElement(link("/acme/issues"));
+    expect(scroller).not.toContainElement(footer());
+    expect(footer()).toHaveClass("shrink-0");
+    expect(footer().className).not.toMatch(/\b(bg-|sticky)/);
+    expect(document.querySelector("[data-slot=app-rail]")).not.toHaveClass("overflow-y-auto");
+  });
+
+  it("keeps the workspace tile's overhanging unread dot inside the scroll area", () => {
+    renderRail();
+    // The dot sits 2px above the tile plus a 2px ring; the scroll container's
+    // top padding keeps overflow-y-auto from clipping it while the tile stays
+    // on the same centre line (rail inset + scroll padding unchanged).
+    const scroller = document.querySelector<HTMLElement>("[data-slot=app-rail-scroll]")!;
+    expect(scroller).toHaveClass("pt-1");
+    expect(document.querySelector("[data-slot=app-rail]")).toHaveClass("pt-3");
+  });
+
+  it("lights on the hub route only", () => {
+    state.feedbackEnabled = true;
+    state.pathname = "/acme/feedback";
+    const { visit } = renderRail();
+    expect(link("/acme/feedback")).toHaveAttribute("aria-current", "page");
+    // A path that merely contains the word is not the hub.
+    visit("/acme/docs/feedback-notes");
+    expect(link("/acme/feedback")).not.toHaveAttribute("aria-current");
+  });
+
+  it("shows the rail's count badge for feedback waiting on the viewer", async () => {
+    state.feedbackEnabled = true;
+    state.feedbackSummary = { needs_verify_for_reporter: 2, pending_for_admin: 3, can_manage: true };
+    renderRail();
+    // Away from the hub the entry opens the queue its badge counts.
+    const queue = "/acme/feedback?view=pending_admin";
+    await waitFor(() => expect(countBadge(queue)).not.toBeNull());
+    // The count is announced with the name, as on the space links.
+    const count = countBadge(queue)!.getAttribute("aria-label");
+    expect(count).toMatch(/^\d+$/);
+    const named = within(footer()).getByRole("link", { name: new RegExp(`^Feedback hub\\s*${count}$`) });
+    expect(named).toHaveAttribute("href", queue);
+  });
+
+  it("links to the plain hub when nothing waits on the viewer", async () => {
+    state.feedbackEnabled = true;
+    state.feedbackSummary = { needs_verify_for_reporter: 0, pending_for_admin: 0, can_manage: true };
+    renderRail();
+    await waitFor(() => expect(link("/acme/feedback")).not.toBeNull());
+    expect(countBadge("/acme/feedback")).toBeNull();
   });
 });
 
@@ -499,7 +600,210 @@ describe("AppRail panel peek", () => {
   });
 });
 
+describe("AppRail footerSlot", () => {
+  it("renders footerSlot before settings in the bottom utility stack", () => {
+    renderRail(null, <AppRail footerSlot={<button type="button" data-testid="rail-footer-slot">Update</button>} />);
+    const slot = screen.getByTestId("rail-footer-slot");
+    const settings = screen.getByRole("link", { name: "Settings" });
+    expect(slot.parentElement).toBe(settings.parentElement);
+    expect(slot.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
 function PeekReader({ onPeek }: { onPeek: (space: string | null) => void }) {
   onPeek(useAppShell()?.peekSpace ?? null);
   return null;
 }
+
+describe("AppRail resize handle", () => {
+  const handle = () => document.querySelector<HTMLElement>("[data-slot=rail-resize-handle]");
+  const rail = () => document.querySelector<HTMLElement>("[data-slot=app-rail]")!;
+
+  function setViewport(viewport: number) {
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: viewport,
+      writable: true,
+    });
+    act(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+  }
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    document.documentElement.removeAttribute("data-rail-resizing");
+    setViewport(1440);
+  });
+
+  afterEach(() => {
+    setViewport(1024);
+  });
+
+  it("exposes the rail width as a keyboard-focusable separator", async () => {
+    renderRail();
+    await waitFor(() => expect(handle()).not.toBeNull());
+    const el = handle()!;
+    expect(el).toHaveAttribute("role", "separator");
+    expect(el).toHaveAttribute("aria-orientation", "vertical");
+    expect(el).toHaveAttribute("aria-valuemin", "56");
+    expect(el).toHaveAttribute("aria-valuemax", "96");
+    expect(el).toHaveAttribute("aria-valuenow", "72");
+    expect(el).toHaveAttribute("tabindex", "0");
+    await waitFor(() => expect(rail().style.getPropertyValue("--rail-width")).toBe("72px"));
+  });
+
+  it("steps by 4px with the arrow keys, jumps with Home and End, and saves each change", async () => {
+    renderRail();
+    await waitFor(() => expect(handle()).not.toBeNull());
+
+    fireEvent.keyDown(handle()!, { key: "ArrowRight" });
+    await waitFor(() => expect(handle()!).toHaveAttribute("aria-valuenow", "76"));
+    expect(window.localStorage.getItem("app_rail_width")).toBe("76");
+
+    fireEvent.keyDown(handle()!, { key: "ArrowLeft" });
+    await waitFor(() => expect(handle()!).toHaveAttribute("aria-valuenow", "72"));
+
+    fireEvent.keyDown(handle()!, { key: "End" });
+    await waitFor(() => expect(handle()!).toHaveAttribute("aria-valuenow", "96"));
+
+    fireEvent.keyDown(handle()!, { key: "Home" });
+    await waitFor(() => expect(handle()!).toHaveAttribute("aria-valuenow", "56"));
+    expect(window.localStorage.getItem("app_rail_width")).toBe("56");
+  });
+
+  it("stays at the minimum when stepping left from the compact width", async () => {
+    window.localStorage.setItem("app_rail_width", "56");
+    renderRail();
+    await waitFor(() => expect(handle()!).toHaveAttribute("aria-valuenow", "56"));
+    fireEvent.keyDown(handle()!, { key: "ArrowLeft" });
+    await waitFor(() => expect(handle()!).toHaveAttribute("aria-valuenow", "56"));
+  });
+
+  it("previews the width while dragging and saves it only on release", async () => {
+    renderRail();
+    await waitFor(() => expect(handle()).not.toBeNull());
+
+    fireEvent.pointerDown(handle()!, {
+      button: 0,
+      clientX: 100,
+      isPrimary: true,
+      pointerId: 3,
+    });
+    expect(document.documentElement).toHaveAttribute("data-rail-resizing", "true");
+
+    fireEvent.pointerMove(document, { buttons: 1, clientX: 116, pointerId: 3 });
+    await waitFor(() => expect(rail().style.getPropertyValue("--rail-width")).toBe("88px"));
+    expect(window.localStorage.getItem("app_rail_width")).toBeNull();
+
+    fireEvent.pointerUp(document, { pointerId: 3 });
+    await waitFor(() => expect(window.localStorage.getItem("app_rail_width")).toBe("88"));
+    expect(document.documentElement).not.toHaveAttribute("data-rail-resizing");
+    expect(handle()!).toHaveAttribute("aria-valuenow", "88");
+  });
+
+  it("restores the viewport default on double-click and clears the saved width", async () => {
+    window.localStorage.setItem("app_rail_width", "88");
+    renderRail();
+    await waitFor(() => expect(handle()!).toHaveAttribute("aria-valuenow", "88"));
+
+    fireEvent.doubleClick(handle()!);
+    await waitFor(() => expect(handle()!).toHaveAttribute("aria-valuenow", "72"));
+    expect(window.localStorage.getItem("app_rail_width")).toBeNull();
+  });
+
+  it("hides the handle where the viewport fixes the rail at 56px", async () => {
+    setViewport(1023);
+    renderRail();
+    await waitFor(() => expect(handle()).toBeNull());
+    expect(rail().style.getPropertyValue("--rail-width")).toBe("56px");
+  });
+
+  it("keeps the rail at 56px without a handle in the compact nav sheet", async () => {
+    renderRail(null, <AppRail resizable={false} />);
+    await waitFor(() => expect(rail().style.getPropertyValue("--rail-width")).toBe("56px"));
+    expect(handle()).toBeNull();
+  });
+
+  it("draws no line at rest and spans the seam 4px on each side", async () => {
+    renderRail();
+    await waitFor(() => expect(handle()).not.toBeNull());
+    const el = handle()!;
+    // No hover or drag line: only the keyboard focus line remains.
+    expect(el.className).not.toContain("hover:after");
+    expect(el.className).not.toContain("after:bg-ring/");
+    expect(el.className).toContain("focus-visible:after:bg-ring");
+    // 8px wide, offset 4px past the rail edge so the seam is centred.
+    expect(el.className).toContain("w-2");
+    expect(el.className).toContain("-right-1");
+    // The nav must not clip the half that reaches into the canvas.
+    expect(rail().className).not.toContain("overflow-hidden");
+  });
+
+  it("drops the preview and keeps the saved width when a drag is cancelled", async () => {
+    renderRail();
+    await waitFor(() => expect(handle()).not.toBeNull());
+
+    fireEvent.pointerDown(handle()!, {
+      button: 0,
+      clientX: 100,
+      isPrimary: true,
+      pointerId: 5,
+    });
+    fireEvent.pointerMove(document, { buttons: 1, clientX: 116, pointerId: 5 });
+    await waitFor(() => expect(rail().style.getPropertyValue("--rail-width")).toBe("88px"));
+
+    fireEvent.pointerCancel(document, { pointerId: 5 });
+    await waitFor(() => expect(rail().style.getPropertyValue("--rail-width")).toBe("72px"));
+    expect(window.localStorage.getItem("app_rail_width")).toBeNull();
+    expect(document.documentElement).not.toHaveAttribute("data-rail-resizing");
+  });
+
+  it("offers the three width presets from the rail's right-click menu", async () => {
+    renderRail();
+    await waitFor(() => expect(handle()).not.toBeNull());
+
+    fireEvent.contextMenu(rail(), { clientX: 20, clientY: 200 });
+    const wide = await screen.findByRole("menuitemradio", { name: "Wide" });
+    expect(screen.getByRole("menuitemradio", { name: "Compact" })).toBeTruthy();
+    expect(screen.getByRole("menuitemradio", { name: "Standard" })).toBeTruthy();
+    expect(wide).not.toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(wide);
+    await waitFor(() => expect(rail().style.getPropertyValue("--rail-width")).toBe("96px"));
+    expect(window.localStorage.getItem("app_rail_width")).toBe("96");
+
+    fireEvent.contextMenu(rail(), { clientX: 20, clientY: 200 });
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Compact" }));
+    await waitFor(() => expect(rail().style.getPropertyValue("--rail-width")).toBe("56px"));
+    expect(window.localStorage.getItem("app_rail_width")).toBe("56");
+  });
+
+  it("disables a preset the viewport cannot fit and restores the default from the menu", async () => {
+    window.localStorage.setItem("app_rail_width", "96");
+    setViewport(1100);
+    renderRail();
+    await waitFor(() => expect(rail().style.getPropertyValue("--rail-width")).toBe("72px"));
+
+    fireEvent.contextMenu(rail(), { clientX: 20, clientY: 200 });
+    expect(await screen.findByRole("menuitemradio", { name: "Wide" })).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(screen.getByRole("menuitem", { name: /Restore default width/ }));
+    await waitFor(() => expect(window.localStorage.getItem("app_rail_width")).toBeNull());
+    expect(rail().style.getPropertyValue("--rail-width")).toBe("56px");
+  });
+
+  it("leaves the rail's own space links to their menu", async () => {
+    renderRail();
+    await waitFor(() => expect(handle()).not.toBeNull());
+    fireEvent.contextMenu(link("/acme/issues")!, { clientX: 20, clientY: 200 });
+    expect(screen.queryByRole("menuitemradio", { name: "Wide" })).toBeNull();
+  });
+
+  it("grows the labelled items with the rail but keeps their icon and active state", async () => {
+    renderRail();
+    await waitFor(() => expect(rail().style.getPropertyValue("--rail-width")).toBe("72px"));
+    const cockpit = document.querySelector<HTMLAnchorElement>('a[data-space="cockpit"]')!;
+    expect(cockpit).toHaveAttribute("href", "/acme/cockpit");
+    expect(cockpit.className).toContain("w-[calc(var(--rail-width)-8px)]");
+    expect(cockpit.querySelector("svg")).toHaveClass("size-5");
+  });
+});

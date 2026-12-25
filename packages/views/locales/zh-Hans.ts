@@ -27,8 +27,13 @@ import zhHansSquads from "./zh-Hans/squads.json";
 import zhHansOverview from "./zh-Hans/overview.json";
 import zhHansRequirements from "./zh-Hans/requirements.json";
 import zhHansBilling from "./zh-Hans/billing.json";
+import zhHansFeatureMap from "./zh-Hans/feature-map.json";
+import zhHansNotifications from "./zh-Hans/notifications.json";
 
 const resources: LocaleResources = {
+  overview: zhHansOverview,
+  "feature-map": zhHansFeatureMap,
+  notifications: zhHansNotifications,
   docs: zhHansDocs,
   common: zhHansCommon,
   auth: zhHansAuth,
@@ -54,7 +59,6 @@ const resources: LocaleResources = {
   usage: zhHansUsage,
   ui: zhHansUi,
   squads: zhHansSquads,
-  overview: zhHansOverview,
   requirements: zhHansRequirements,
   billing: zhHansBilling,
 };

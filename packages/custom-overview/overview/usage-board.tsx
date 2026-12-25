@@ -2,29 +2,39 @@
 
 import { useMemo, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { Activity, ArrowLeft, BarChart3, Users } from "@multica/ui/icons";
+import { Activity, ArrowLeft, BarChart3, ChevronRight, Users } from "@multica/ui/icons";
 import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { cn } from "@multica/ui/lib/utils";
+import { Button } from "@multica/ui/components/ui/button";
+import { Input } from "@multica/ui/components/ui/input";
+import { useBoardDay } from "@multica/views/boards/use-board-day";
+import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
 import { useT } from "@multica/views/i18n";
+import { BoardSelect } from "@multica/views/common/board-select";
+import { UsagePlot, formatUsageCost } from "./visual/usage-plot";
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
+import { issueDetailOptions } from "@multica/core/issues/queries";
 import { AppLink } from "@multica/views/navigation";
-import type { Agent, AgentTask, Issue, Squad } from "@multica/core/types";
+import type { Agent, AgentTask, Squad } from "@multica/core/types";
 import {
   dashboardRunTimeOptions,
   dashboardUsageByAgentOptions,
+  dashboardUsageByProjectOptions,
   dashboardUsageDailyOptions,
   issueRunsOptions,
   issueUsageOptions,
-  stageMessagesOptions,
   stageReceiptOptions,
   usageProjectListOptions,
-  viewerTimeZone,
+  usageProjectIssuesOptions,
+  useStageMessages,
+  USAGE_PAGE_SIZE,
 } from "../queries";
 import {
   buildRunStages,
   buildStageRows,
   collectStageAdvice,
+  isLiveRun,
   type StageAdviceId,
   type StageId,
   type StageRow,
@@ -34,25 +44,44 @@ import {
 } from "./stage-model";
 import {
   buildPhaseBreakdown,
-  phaseBreakdownReported,
   type PhaseBreakdownRow,
 } from "./phase-model";
 import {
-  buildProjectUsage,
-  dailyTrend,
+  agentLabel,
+  buildAgentDetailRows,
+  buildProjectDetailRows,
+  filterUsageTable,
   foldRunsByRole,
   foldUsageByAgent,
   formatTokenCount,
+  OTHER_PROJECTS_KEY,
+  runCountsByAgent,
   runUsage,
-  sumDailyUsage,
+  sortUsageTable,
   sumIssueUsage,
+  summarizeUsageRows,
+  usageTableModels,
   withRoleModels,
+  type AgentLabels,
   type TokenBreakdown,
+  type UsageFacts,
+  type UsagePresence,
+  type UsageTableRow,
+  type UsageTableSortKey,
 } from "./usage-model";
+import {
+  readUsageLocation,
+  usageBreakdownSearch,
+  usageDaysSearch,
+  usageLevelSearch,
+  useSearchState,
+  USAGE_RANGES,
+} from "./search-state";
 import {
   dailyRunTimeTrend,
   foldRunTimesByRole,
   formatDuration,
+  formatLatency,
   runTime,
   summarizeRunTimes,
   type DailyTimePoint,
@@ -61,11 +90,46 @@ import {
   type RunTimeSummary,
 } from "./time-model";
 
-const RANGES = [7, 30, 90] as const;
-/** Guard against a pathological number of issues/projects fanning out queries. */
-const MAX_SCOPED_ROWS = 100;
 /** Cross-task comparison is opt-in, so only a bounded sibling fan-out is paid. */
 const STAGE_CROSS_TASK_LIMIT = 6;
+
+/** Labels for agent ids the viewer cannot resolve to a name. */
+function useAgentLabels(): AgentLabels {
+  const { t } = useT("overview");
+  const other = t(($) => $.usage_other_agents);
+  const unavailable = t(($) => $.usage_deleted_agent);
+  return useMemo(() => ({ other, unavailable }), [other, unavailable]);
+}
+
+/**
+ * The 7/30/90-day toggle. A task's tiles, roles and runs come from all-time
+ * endpoints, so inside a task the toggle is replaced by a static "All time".
+ */
+export function UsageRangeControl({ allTime, days, onDays }: {
+  allTime: boolean;
+  days: number;
+  onDays: (days: number) => void;
+}) {
+  const { t } = useT("overview");
+  if (allTime) {
+    return (
+      <span className="flex items-center gap-2 text-caption text-muted-foreground" title={t(($) => $.usage_all_time_hint)}>
+        <span>{t(($) => $.usage_range)}</span>
+        <span className="rounded-md bg-muted px-2 py-1 font-medium text-foreground">{t(($) => $.usage_all_time)}</span>
+      </span>
+    );
+  }
+  return (
+    <SegmentedToggle
+      size="board"
+      label={t(($) => $.usage_range)}
+      aria-label={t(($) => $.usage_range)}
+      value={String(days)}
+      options={USAGE_RANGES.map((value) => [String(value), t(($) => $.usage_days, { count: value })] as const)}
+      onChange={(next) => onDays(Number(next))}
+    />
+  );
+}
 
 const STAGE_IDS: StageId[] = ["queue", "dispatch", "context", "execution"];
 
@@ -80,11 +144,15 @@ function TokenTiles({
   runs,
   runLabel,
   coverage,
+  cost,
+  avgSeconds,
 }: {
   totals: TokenBreakdown;
   runs: number | null;
   runLabel: string;
   coverage?: string;
+  cost: Pick<UsageFacts, "costUsd" | "costCoverage">;
+  avgSeconds: number | null;
 }) {
   const { t } = useT("overview");
   const tiles: Array<{ label: string; value: string; detail?: string; tone?: "info" | "warning" | "success" }> = [
@@ -102,23 +170,36 @@ function TokenTiles({
       detail: coverage,
       tone: "success",
     },
+    {
+      label: t(($) => $.usage_cost),
+      value: formatUsageCost(cost),
+      detail: {
+        reported: t(($) => $.wl_cost),
+        estimated: t(($) => $.usage_estimated),
+        partial: t(($) => $.usage_incomplete),
+        unknown: t(($) => $.usage_no_price),
+      }[cost.costCoverage],
+      tone: "warning",
+    },
+    { label: t(($) => $.usage_avg_latency), value: formatLatency(avgSeconds) },
   ];
   return (
-    <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" aria-label={t(($) => $.usage_total_tokens)}>
+    <section className="grid grid-cols-2 gap-2 @3xl/overview:grid-cols-4" aria-label={t(($) => $.usage_total_tokens)}>
       {tiles.map((tile) => (
-        <Card key={tile.label} size="sm" className="relative gap-2 overflow-hidden shadow-none">
+        <Card key={tile.label} size="sm" className="relative gap-1 overflow-hidden py-2 shadow-none">
           <div className={cn(
             "absolute inset-y-0 left-0 w-0.5",
             tile.tone === "info" && "bg-info",
             tile.tone === "success" && "bg-success",
+            tile.tone === "warning" && "bg-warning",
             !tile.tone && "bg-muted-foreground/40",
           )} />
-          <CardHeader className="pb-0">
-            <span className="text-label text-muted-foreground">{tile.label}</span>
+          <CardHeader className="px-3 pb-0">
+            <span className="text-caption text-muted-foreground">{tile.label}</span>
           </CardHeader>
-          <CardContent className="flex items-end justify-between gap-2">
-            <span className="font-heading text-2xl font-semibold tabular-nums">{tile.value}</span>
-            {tile.detail && <span className="pb-1 text-caption text-muted-foreground">{tile.detail}</span>}
+          <CardContent className="px-3">
+            <span className="block font-heading text-title-lg font-medium tabular-nums leading-none">{tile.value}</span>
+            {tile.detail && <span className="mt-1 block text-caption text-muted-foreground">{tile.detail}</span>}
           </CardContent>
         </Card>
       ))}
@@ -143,7 +224,7 @@ function TimeTiles({ summary, coverage }: { summary: RunTimeSummary; coverage: s
   ];
   return (
     <section className="space-y-1.5" aria-label={t(($) => $.usage_time_spent)}>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 @md/overview:grid-cols-2">
         {tiles.map((tile) => (
           <Card key={tile.label} size="sm" className="relative gap-2 overflow-hidden shadow-none">
             <div className={cn(
@@ -155,7 +236,7 @@ function TimeTiles({ summary, coverage }: { summary: RunTimeSummary; coverage: s
               <span className="text-label text-muted-foreground">{tile.label}</span>
             </CardHeader>
             <CardContent className="flex items-end justify-between gap-2">
-              <span className="font-heading text-2xl font-semibold tabular-nums">{tile.value}</span>
+              <span className="font-heading text-2xl font-medium tabular-nums">{tile.value}</span>
               {tile.detail && <span className="pb-1 text-caption text-muted-foreground">{tile.detail}</span>}
             </CardContent>
           </Card>
@@ -166,9 +247,75 @@ function TimeTiles({ summary, coverage }: { summary: RunTimeSummary; coverage: s
   );
 }
 
+const TREND_PLOT_HEIGHT = 148;
+
+function BarTrend({
+  label,
+  points,
+  color,
+  formatValue,
+}: {
+  label: string;
+  points: Array<{ date: string; value: number; title: string }>;
+  color: string;
+  formatValue: (value: number) => string;
+}) {
+  const max = Math.max(0, ...points.map((point) => point.value));
+  const levels = [1, 0.75, 0.5, 0.25, 0];
+  return (
+    <div role="img" aria-label={label}>
+      <div className="flex gap-2">
+        <div className="relative w-14 shrink-0" style={{ height: TREND_PLOT_HEIGHT }}>
+          {levels.map((level) => (
+            <span
+              key={level}
+              className={cn(
+                "absolute right-0 text-micro leading-none tabular-nums text-muted-foreground",
+                level === 1 && "top-0",
+                level === 0 && "bottom-0",
+                level !== 1 && level !== 0 && "-translate-y-1/2",
+              )}
+              style={level === 1 || level === 0 ? undefined : { top: `${(1 - level) * 100}%` }}
+            >
+              {formatValue(max * level)}
+            </span>
+          ))}
+        </div>
+        <div className="relative min-w-0 flex-1" style={{ height: TREND_PLOT_HEIGHT }}>
+          {levels.map((level) => (
+            <div
+              key={level}
+              className="pointer-events-none absolute inset-x-0 border-t border-border/70"
+              style={{ top: `${(1 - level) * 100}%` }}
+            />
+          ))}
+          <div className="absolute inset-0 flex items-end gap-1 px-0.5">
+            {points.map((point) => {
+              const height = max > 0 && point.value > 0
+                ? Math.max(3, Math.round((point.value / max) * TREND_PLOT_HEIGHT))
+                : 0;
+              return (
+                <div key={point.date} className="flex h-full min-w-0 flex-1 items-end" title={point.title}>
+                  <span className="block w-full rounded-t-sm" style={{ height, backgroundColor: color }} />
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+      <div className="mt-1 flex gap-1 pl-16">
+        {points.map((point) => (
+          <span key={point.date} className="min-w-0 flex-1 truncate text-center text-micro text-muted-foreground">
+            {point.date.slice(5)}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function TimeTrendCard({ points, noData }: { points: DailyTimePoint[]; noData: boolean }) {
   const { t } = useT("overview");
-  const max = Math.max(1, ...points.map((point) => point.seconds));
   return (
     <Card className="gap-2 shadow-none">
       <CardHeader className="flex flex-row items-center justify-between gap-3 pb-1">
@@ -184,20 +331,16 @@ function TimeTrendCard({ points, noData }: { points: DailyTimePoint[]; noData: b
             {t(($) => $.usage_time_no_data)}
           </div>
         ) : (
-          <div className="flex h-32 items-end gap-1" role="img" aria-label={t(($) => $.usage_time_trend)}>
-            {points.map((point) => (
-              <div key={point.date} className="group flex min-w-0 flex-1 flex-col items-center justify-end gap-1">
-                <span
-                  className="w-full rounded-t-sm bg-success/80 transition-colors group-hover:bg-success"
-                  style={{ height: `${Math.max(2, (point.seconds / max) * 100)}%` }}
-                  title={`${point.date}: ${formatDuration(point.seconds)} · ${point.runs}`}
-                />
-                <span className="w-full truncate text-center text-[9px] text-muted-foreground">
-                  {point.date.slice(5)}
-                </span>
-              </div>
-            ))}
-          </div>
+          <BarTrend
+            label={t(($) => $.usage_time_trend)}
+            color="var(--chart-2)"
+            formatValue={(value) => formatDuration(Math.round(value))}
+            points={points.map((point) => ({
+              date: point.date,
+              value: point.seconds,
+              title: `${point.date}: ${formatDuration(point.seconds)} · ${point.runs}`,
+            }))}
+          />
         )}
       </CardContent>
     </Card>
@@ -216,6 +359,7 @@ function AgentTimeCard({
   noData: string;
 }) {
   const { t } = useT("overview");
+  const agentLabels = useAgentLabels();
   const max = Math.max(1, ...rows.map((row) => row.seconds));
   return (
     <Card className="gap-2 shadow-none">
@@ -230,7 +374,7 @@ function AgentTimeCard({
           <div key={row.agentId} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
             <span className="min-w-0 flex-1">
               <span className="block truncate text-body font-medium">
-                {agentNames.get(row.agentId) ?? row.agentId}
+                {agentLabel(row.agentId, agentNames, agentLabels)}
               </span>
               <span className="mt-0.5 block truncate text-caption text-muted-foreground">
                 {t(($) => $.usage_run_count, { count: row.reportedRuns })}
@@ -253,7 +397,7 @@ function AgentTimeCard({
                 />
               </span>
             </span>
-            <span className="w-24 shrink-0 text-right text-body font-semibold tabular-nums">
+            <span className="w-24 shrink-0 text-right text-body font-medium tabular-nums">
               {row.reportedRuns > 0 ? formatDuration(row.seconds) : t(($) => $.usage_unreported)}
             </span>
           </div>
@@ -273,10 +417,11 @@ function stageSignalValue(signal: StageSignal, unreported: string): string {
 
 /**
  * The measured phase breakdown — the answer to "why did this run take 34
- * minutes". Every row is a daemon measurement; a run that never reported phases
- * shows the historical notice instead of a fabricated zero breakdown.
+ * minutes". Every row is a daemon measurement. The board leaves the card out
+ * for a run that reported no phases, which today is every run: no daemon sends
+ * them yet.
  */
-function PhaseBreakdownCard({ rows, reported }: { rows: PhaseBreakdownRow[]; reported: boolean }) {
+function PhaseBreakdownCard({ rows }: { rows: PhaseBreakdownRow[] }) {
   const { t } = useT("overview");
   const unreported = t(($) => $.usage_unreported);
   const phaseLabel = (phase: string): string => {
@@ -309,11 +454,7 @@ function PhaseBreakdownCard({ rows, reported }: { rows: PhaseBreakdownRow[]; rep
         <p className="text-caption text-muted-foreground">{t(($) => $.usage_phase_hint)}</p>
       </CardHeader>
       <CardContent className="space-y-2">
-        {!reported ? (
-          <p className="rounded-md border border-dashed p-3 text-caption text-muted-foreground" data-testid="phase-unreported">
-            {t(($) => $.usage_phase_historical)}
-          </p>
-        ) : rows.map((row) => (
+        {rows.map((row) => (
           <div key={row.phase} className="rounded-lg border p-3" data-testid={`phase-row-${row.phase}`}>
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
@@ -325,13 +466,13 @@ function PhaseBreakdownCard({ rows, reported }: { rows: PhaseBreakdownRow[]; rep
               <div className="flex shrink-0 gap-4 text-right">
                 <div>
                   <span className="block text-caption text-muted-foreground">{t(($) => $.usage_time_spent)}</span>
-                  <span className="font-semibold tabular-nums">
+                  <span className="font-medium tabular-nums">
                     {row.seconds === null ? unreported : formatDuration(row.seconds)}
                   </span>
                 </div>
                 <div>
                   <span className="block text-caption text-muted-foreground">{t(($) => $.usage_total_tokens)}</span>
-                  <span className="font-semibold tabular-nums">
+                  <span className="font-medium tabular-nums">
                     {row.tokens === null ? unreported : formatTokenCount(row.tokens.tokens)}
                   </span>
                   {row.tokenScope === "phase" && (
@@ -439,7 +580,7 @@ function StageBreakdownCard({
         <button
           type="button"
           onClick={onClose}
-          className="rounded-md border px-2.5 py-1 text-caption hover:bg-muted"
+          className="rounded-md border px-2.5 py-1 text-body hover:bg-muted"
         >
           {t(($) => $.usage_stage_close)}
         </button>
@@ -475,13 +616,13 @@ function StageBreakdownCard({
                 <div className="flex shrink-0 gap-4 text-right">
                   <div>
                     <span className="block text-caption text-muted-foreground">{t(($) => $.usage_time_spent)}</span>
-                    <span className="font-semibold tabular-nums">
+                    <span className="font-medium tabular-nums">
                       {row.seconds === null ? unreported : formatDuration(row.seconds)}
                     </span>
                   </div>
                   <div>
                     <span className="block text-caption text-muted-foreground">{t(($) => $.usage_total_tokens)}</span>
-                    <span className="font-semibold tabular-nums">
+                    <span className="font-medium tabular-nums">
                       {row.tokens === null ? unreported : formatTokenCount(row.tokens.tokens)}
                     </span>
                     {row.tokenScope === "run" && (
@@ -497,7 +638,7 @@ function StageBreakdownCard({
                   <span
                     key={signal.id}
                     className={cn(
-                      "rounded border px-1.5 py-0.5 text-caption",
+                      "rounded-sm border px-1.5 py-0.5 text-caption",
                       signal.reported ? "bg-muted/40" : "border-dashed text-muted-foreground",
                     )}
                   >
@@ -546,22 +687,16 @@ function StageComparisonCard({
           <CardTitle>{t(($) => $.usage_stage_compare)}</CardTitle>
           <p className="text-caption text-muted-foreground">{t(($) => $.usage_stage_compare_hint)}</p>
         </div>
-        <div className="flex items-center gap-1 rounded-lg border bg-surface p-1" role="group" aria-label={t(($) => $.usage_stage_compare)}>
-          {(["runs", "cross"] as const).map((value) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={scope === value}
-              onClick={() => onScope(value)}
-              className={cn(
-                "rounded-md px-2.5 py-1 text-caption transition-colors",
-                scope === value ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted",
-              )}
-            >
-              {value === "runs" ? t(($) => $.usage_stage_compare_same) : t(($) => $.usage_stage_compare_cross)}
-            </button>
-          ))}
-        </div>
+        <SegmentedToggle
+          size="board"
+          aria-label={t(($) => $.usage_stage_compare)}
+          value={scope}
+          options={[
+            ["runs", t(($) => $.usage_stage_compare_same)],
+            ["cross", t(($) => $.usage_stage_compare_cross)],
+          ]}
+          onChange={onScope}
+        />
       </CardHeader>
       <CardContent className="space-y-1">
         <div className="flex flex-wrap gap-2 border-b pb-1 text-caption text-muted-foreground">
@@ -603,44 +738,6 @@ function StageComparisonCard({
   );
 }
 
-function TrendCard({ points, noData }: { points: ReturnType<typeof dailyTrend>; noData: boolean }) {
-  const { t } = useT("overview");
-  const max = Math.max(1, ...points.map((point) => point.tokens));
-  return (
-    <Card className="gap-2 shadow-none">
-      <CardHeader className="flex flex-row items-center justify-between gap-3 pb-1">
-        <CardTitle className="flex items-center gap-2">
-          <BarChart3 className="size-4 text-muted-foreground" aria-hidden="true" />
-          {t(($) => $.usage_trend)}
-        </CardTitle>
-        <span className="text-caption text-muted-foreground">{t(($) => $.usage_source_rollup)}</span>
-      </CardHeader>
-      <CardContent>
-        {noData ? (
-          <div className="flex min-h-40 items-center justify-center text-body text-muted-foreground">
-            {t(($) => $.usage_no_data)}
-          </div>
-        ) : (
-          <div className="flex h-44 items-end gap-1" role="img" aria-label={t(($) => $.usage_trend)}>
-            {points.map((point) => (
-              <div key={point.date} className="group flex min-w-0 flex-1 flex-col items-center justify-end gap-1">
-                <span
-                  className="w-full rounded-t-sm bg-info/80 transition-colors group-hover:bg-info"
-                  style={{ height: `${Math.max(2, (point.tokens / max) * 100)}%` }}
-                  title={`${point.date}: ${formatTokenCount(point.tokens)}`}
-                />
-                <span className="w-full truncate text-center text-[9px] text-muted-foreground">
-                  {point.date.slice(5)}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
 function RankRow({
   label,
   detail,
@@ -668,7 +765,7 @@ function RankRow({
           <span className="block h-full rounded-full bg-info/70" style={{ width: `${share}%` }} />
         </span>
       </span>
-      <span className="w-20 shrink-0 text-right text-body font-semibold tabular-nums">{formatTokenCount(tokens)}</span>
+      <span className="w-20 shrink-0 text-right text-body font-medium tabular-nums">{formatTokenCount(tokens)}</span>
       <span className="w-10 shrink-0 text-right text-caption tabular-nums text-muted-foreground">{share}%</span>
     </>
   );
@@ -723,50 +820,238 @@ function RankCard({
   );
 }
 
-export function UsageBoard({ wsId, issues, agents, squads }: {
+function UsageDetailTable({
+  tab,
+  onTab,
+  pending,
+  rows,
+  onOpen,
+  canOpen,
+}: {
+  tab: "project" | "agent";
+  onTab: (tab: "project" | "agent") => void;
+  pending: boolean;
+  rows: UsageTableRow[];
+  onOpen?: (key: string) => void;
+  canOpen?: (key: string) => boolean;
+}) {
+  const { t } = useT("overview");
+  const [search, setSearch] = useState("");
+  const [model, setModel] = useState("");
+  const [usage, setUsage] = useState<UsagePresence>("all");
+  const [sort, setSort] = useState<{ key: UsageTableSortKey; dir: "asc" | "desc" }>({ key: "tokens", dir: "desc" });
+  const models = useMemo(() => usageTableModels(rows), [rows]);
+  const visible = useMemo(
+    () => sortUsageTable(filterUsageTable(rows, { search, model, usage }), sort.key, sort.dir),
+    [rows, search, model, usage, sort],
+  );
+  const totalTokens = rows.reduce((sum, row) => sum + row.tokens, 0);
+  const chooseSort = (key: UsageTableSortKey) => {
+    setSort((current) => current.key === key
+      ? { key, dir: current.dir === "desc" ? "asc" : "desc" }
+      : { key, dir: key === "label" ? "asc" : "desc" });
+  };
+  const header = (key: UsageTableSortKey, label: string) => {
+    const active = sort.key === key;
+    return (
+      <th className="px-2 py-1.5 text-right font-medium whitespace-nowrap" aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
+        <button type="button" onClick={() => chooseSort(key)} className="inline-flex items-center gap-1 hover:text-foreground">
+          {label}
+          {active && <span aria-hidden="true">{sort.dir === "asc" ? "↑" : "↓"}</span>}
+        </button>
+      </th>
+    );
+  };
+  const cell = "px-2 py-2 text-right tabular-nums whitespace-nowrap";
+  return (
+    <Card className="gap-2 shadow-none">
+      <CardHeader className="gap-2 pb-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CardTitle className="flex items-baseline gap-2">
+            {t(($) => $.usage_detail)}
+            <span className="text-caption font-normal text-muted-foreground">{t(($) => $.viz_period)}</span>
+          </CardTitle>
+          <SegmentedToggle
+            size="board"
+            aria-label={t(($) => $.usage_detail)}
+            value={tab}
+            options={[
+              ["agent", t(($) => $.usage_by_agent)],
+              ["project", t(($) => $.usage_by_project)],
+            ]}
+            onChange={onTab}
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder={t(($) => $.usage_search_placeholder)}
+            aria-label={t(($) => $.usage_search)}
+            className="h-7 min-w-40 flex-1 md:text-label"
+          />
+          <label className="flex items-center gap-1 text-caption text-muted-foreground">
+            <span>{t(($) => $.usage_filter_model)}</span>
+            <BoardSelect
+              ariaLabel={t(($) => $.usage_filter_model)}
+              className="w-40 text-foreground"
+              value={model}
+              onChange={setModel}
+              options={[
+                { value: "", label: t(($) => $.usage_filter_all_models) },
+                ...models.map((item) => ({ value: item, label: item })),
+              ]}
+            />
+          </label>
+          <label className="flex items-center gap-1 text-caption text-muted-foreground">
+            <span>{t(($) => $.usage_filter_usage)}</span>
+            <BoardSelect
+              ariaLabel={t(($) => $.usage_filter_usage)}
+              className="w-32 text-foreground"
+              value={usage}
+              onChange={(next) => setUsage(next as UsagePresence)}
+              options={[
+                { value: "all", label: t(($) => $.usage_filter_all) },
+                { value: "with", label: t(($) => $.usage_filter_with_usage) },
+                { value: "without", label: t(($) => $.usage_filter_without_usage) },
+              ]}
+            />
+          </label>
+        </div>
+      </CardHeader>
+      <CardContent className="overflow-x-auto px-2 pb-2">
+        {pending ? <Skeleton className="h-32" aria-label={t(($) => $.loading)} /> : rows.length === 0 ? (
+          <div className="flex min-h-32 items-center justify-center text-body text-muted-foreground">
+            {tab === "project" ? t(($) => $.usage_no_projects) : t(($) => $.usage_no_data)}
+          </div>
+        ) : visible.length === 0 ? (
+          <div className="flex min-h-32 items-center justify-center text-body text-muted-foreground">
+            {t(($) => $.usage_no_matches)}
+          </div>
+        ) : (
+          <table className="w-full min-w-288 border-collapse text-caption">
+            <thead className="text-muted-foreground">
+              <tr className="border-b">
+                <th className="px-2 py-1.5 text-left font-medium" aria-sort={sort.key === "label" ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
+                  <button type="button" onClick={() => chooseSort("label")} className="inline-flex items-center gap-1 hover:text-foreground">
+                    {t(($) => $.usage_col_name)}
+                    {sort.key === "label" && <span aria-hidden="true">{sort.dir === "asc" ? "↑" : "↓"}</span>}
+                  </button>
+                </th>
+                {header("tokens", t(($) => $.usage_col_tokens))}
+                <th className="px-2 py-1.5 text-right font-medium">{t(($) => $.usage_col_share)}</th>
+                {header("costUsd", t(($) => $.usage_cost))}
+                {header("runs", t(($) => $.usage_col_runs))}
+                {header("failed", t(($) => $.usage_col_failed))}
+                {header("cancelled", t(($) => $.usage_col_cancelled))}
+                <th className="px-2 py-1.5 text-left font-medium">{t(($) => $.usage_col_model)}</th>
+                <th className="px-2 py-1.5 text-left font-medium">{t(($) => $.usage_col_provider)}</th>
+                {header("input", t(($) => $.usage_input))}
+                {header("output", t(($) => $.usage_output))}
+                {header("cacheRead", t(($) => $.usage_cache_read))}
+                {header("cacheWrite", t(($) => $.usage_cache_write))}
+                {header("avgSeconds", t(($) => $.usage_col_latency))}
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((row) => {
+                const share = totalTokens > 0 ? Math.round((row.tokens / totalTokens) * 100) : 0;
+                const open = onOpen && (canOpen?.(row.key) ?? true) ? () => onOpen(row.key) : undefined;
+                return (
+                  <tr
+                    key={row.key}
+                    className={cn("border-b border-border/60", open && "cursor-pointer hover:bg-muted/45")}
+                    onClick={open}
+                  >
+                    <td className="max-w-48 px-2 py-2">
+                      {open ? (
+                        <button
+                          type="button"
+                          className="block max-w-full truncate text-left font-medium hover:underline"
+                          title={row.label}
+                          onClick={(event) => { event.stopPropagation(); open(); }}
+                        >
+                          {row.label}
+                        </button>
+                      ) : <span className="block truncate font-medium" title={row.label}>{row.label}</span>}
+                    </td>
+                    <td className={cn(cell, "font-medium")}>{formatTokenCount(row.tokens)}</td>
+                    <td className={cell}>{share}%</td>
+                    <td className={cell}>
+                      {formatUsageCost(row)}
+                      {row.costCoverage === "partial" && <span className="block text-caption text-warning">{t(($) => $.usage_incomplete)}</span>}
+                      {row.costCoverage === "estimated" && <span className="block text-caption text-muted-foreground">{t(($) => $.usage_estimated)}</span>}
+                    </td>
+                    <td className={cell}>{row.runs === null ? "—" : formatTokenCount(row.runs)}</td>
+                    <td className={cell}>{formatTokenCount(row.failed)}</td>
+                    <td className={cell}>{formatTokenCount(row.cancelled)}</td>
+                    <td className="max-w-40 px-2 py-2">
+                      <span className="block truncate" title={row.models.join(", ")}>{row.models.join(", ") || "—"}</span>
+                    </td>
+                    <td className="max-w-32 px-2 py-2">
+                      <span className="block truncate" title={row.providers.join(", ")}>{row.providers.join(", ") || "—"}</span>
+                    </td>
+                    <td className={cell}>{formatTokenCount(row.input)}</td>
+                    <td className={cell}>{formatTokenCount(row.output)}</td>
+                    <td className={cell}>{formatTokenCount(row.cacheRead)}</td>
+                    <td className={cell}>{formatTokenCount(row.cacheWrite)}</td>
+                    <td className={cell}>{formatLatency(row.avgSeconds)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+export function UsageBoard({ wsId, agents, squads }: {
   wsId: string;
-  issues: Issue[];
   agents: Agent[];
   squads: Squad[];
 }) {
   const { t } = useT("overview");
   const paths = useWorkspacePaths();
-  const [days, setDays] = useState<number>(30);
-  const [state, setState] = useState<UsageState>({ projectId: null, issueId: null, showRoles: false });
+  const day = useBoardDay();
+  const { timeZone } = day.calendar;
+  // The drill-down lives in the URL: each step is a history entry, so Back
+  // goes up one level, and reload or a shared link lands on the same view.
+  const search = useSearchState();
+  const location = readUsageLocation(search.params);
+  const { days, breakdown } = location;
+  const state: UsageState = { projectId: location.projectId, issueId: location.issueId, showRoles: location.showRoles };
+  const setState = (next: UsageState) => search.update(usageLevelSearch(next), "push");
+  const setDays = (next: number) => search.update(usageDaysSearch(next), "replace");
+  const setBreakdown = (next: "project" | "agent") => search.update(usageBreakdownSearch(next), "replace");
+  // The issue page belongs to the project it was picked in.
+  const [issuePaging, setIssuePaging] = useState<{ projectId: string | null; page: number }>({ projectId: null, page: 0 });
+  const issuePage = issuePaging.projectId === state.projectId ? issuePaging.page : 0;
+  const setIssuePage = (page: number) => setIssuePaging({ projectId: state.projectId, page });
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [stageScope, setStageScope] = useState<"runs" | "cross">("runs");
 
-  const stageMessagesQuery = useQuery(stageMessagesOptions(selectedRunId ?? ""));
   const stageReceiptQuery = useQuery(stageReceiptOptions(wsId, selectedRunId ?? ""));
 
-  const dailyQuery = useQuery(dashboardUsageDailyOptions(wsId, days, state.projectId));
-  const byAgentQuery = useQuery(dashboardUsageByAgentOptions(wsId, days, state.projectId));
-  const runTimeQuery = useQuery(dashboardRunTimeOptions(wsId, days, state.projectId));
-  const projectsQuery = useQuery(usageProjectListOptions(wsId));
+  const dailyQuery = useQuery(dashboardUsageDailyOptions(wsId, days, state.projectId, day));
+  const byAgentQuery = useQuery(dashboardUsageByAgentOptions(wsId, days, state.projectId, day));
+  const runTimeQuery = useQuery(dashboardRunTimeOptions(wsId, days, state.projectId, day));
+  const byProject = breakdown === "project";
+  const projectsQuery = useQuery({ ...usageProjectListOptions(wsId), enabled: !!wsId && byProject });
+  const scopedIssues = useQuery(usageProjectIssuesOptions(wsId, state.projectId, issuePage));
   const issueUsageQuery = useQuery(issueUsageOptions(state.issueId ?? ""));
   const issueRunsQuery = useQuery(issueRunsOptions(state.issueId ?? ""));
 
   const projects = useMemo(() => projectsQuery.data ?? [], [projectsQuery.data]);
-  const projectQueries = useQueries({
-    queries: state.projectId === null
-      ? projects.slice(0, MAX_SCOPED_ROWS).map((project) => dashboardUsageDailyOptions(wsId, days, project.id))
-      : [],
+  const byProjectQuery = useQuery({
+    ...dashboardUsageByProjectOptions(wsId, days, day),
+    enabled: !!wsId && byProject && state.projectId === null,
   });
 
-  const projectTotals = useMemo(() => {
-    const map = new Map<string, TokenBreakdown>();
-    if (state.projectId !== null) return map;
-    projects.slice(0, MAX_SCOPED_ROWS).forEach((project, index) => {
-      const rows = projectQueries[index]?.data;
-      if (rows?.length) map.set(project.id, sumDailyUsage(rows));
-    });
-    return map;
-  }, [projects, projectQueries, state.projectId]);
-
-  const projectIssues = useMemo(
-    () => issues.filter((issue) => issue.project_id === state.projectId).slice(0, MAX_SCOPED_ROWS),
-    [issues, state.projectId],
-  );
+  const projectIssues = useMemo(() => scopedIssues.data?.issues ?? [], [scopedIssues.data]);
+  const totalIssues = scopedIssues.data?.total ?? 0;
   const issueUsageQueries = useQueries({
     queries: state.issueId === null && state.projectId !== null
       ? projectIssues.map((issue) => issueUsageOptions(issue.id))
@@ -774,9 +1059,18 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
   });
 
   const agentNames = useMemo(() => new Map(agents.map((agent) => [agent.id, agent.name])), [agents]);
+  const agentLabels = useAgentLabels();
   const squadNames = useMemo(() => new Map(squads.map((squad) => [squad.id, squad.name])), [squads]);
   const projectName = projects.find((project) => project.id === state.projectId)?.title ?? "";
-  const selectedIssue = issues.find((issue) => issue.id === state.issueId) ?? null;
+  // The issue page is local state, so after a reload or from a shared link
+  // the selected issue may not be on the loaded page; read it by id then.
+  const pageIssue = projectIssues.find((issue) => issue.id === state.issueId) ?? null;
+  const issueDetailQuery = useQuery({
+    ...issueDetailOptions(wsId, state.issueId ?? ""),
+    enabled: !!wsId && !!state.issueId && !pageIssue,
+  });
+  const selectedIssue = pageIssue ?? (issueDetailQuery.data?.id === state.issueId ? issueDetailQuery.data : null);
+  const issueCrumb = selectedIssue?.identifier || t(($) => $.usage_task_crumb);
   const runTasks = useMemo(
     () => (issueRunsQuery.data ?? []) as AgentTask[],
     [issueRunsQuery.data],
@@ -787,6 +1081,10 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
   const selectedRun = useMemo(
     () => runTasks.find((task) => task.id === selectedRunId) ?? null,
     [runTasks, selectedRunId],
+  );
+  const stageMessagesQuery = useStageMessages(
+    selectedRunId ?? "",
+    !!selectedRun && isLiveRun(selectedRun),
   );
   const stageRows = useMemo(
     () => selectedRun
@@ -801,12 +1099,11 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
     () => (selectedRun ? buildPhaseBreakdown(selectedRun) : []),
     [selectedRun],
   );
-  const phaseReported = selectedRun ? phaseBreakdownReported(selectedRun) : false;
   const siblingIssues = useMemo(
-    () => issues
+    () => projectIssues
       .filter((issue) => issue.project_id === state.projectId && issue.id !== state.issueId)
       .slice(0, STAGE_CROSS_TASK_LIMIT),
-    [issues, state.projectId, state.issueId],
+    [projectIssues, state.projectId, state.issueId],
   );
   const siblingRunQueries = useQueries({
     queries: stageScope === "cross"
@@ -820,7 +1117,7 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
     }));
     if (stageScope !== "cross") return own;
     const others = siblingRunQueries.flatMap((query, index) =>
-      (query.data ?? []).map((task) => ({
+      (query.isSuccess ? query.data : []).map((task) => ({
         ...task,
         issue_identifier: siblingIssues[index]?.identifier ?? "",
       })),
@@ -828,6 +1125,7 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
     return [...own, ...others];
   }, [runTasks, selectedIssue, stageScope, siblingRunQueries, siblingIssues]);
   const comparisonRows = useMemo(() => buildRunStages(comparisonTasks), [comparisonTasks]);
+  const failedComparisons = siblingRunQueries.filter((query) => query.isError);
   const stageCrossLoading = stageScope === "cross" && siblingRunQueries.some((query) => query.isLoading);
 
   const roles = useMemo(
@@ -837,7 +1135,7 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
   const runTimes = useMemo<RunTimeRow[]>(() => runTasks.map(runTime), [runTasks]);
   const timeSummary = useMemo(() => summarizeRunTimes(runTimes), [runTimes]);
   const timeByAgent = useMemo(() => foldRunTimesByRole(runTimes), [runTimes]);
-  const timeTrend = useMemo(() => dailyRunTimeTrend(runTimes, viewerTimeZone()), [runTimes]);
+  const timeTrend = useMemo(() => dailyRunTimeTrend(runTimes, timeZone), [runTimes, timeZone]);
   const timeCoverage = t(($) => $.usage_time_coverage, {
     metered: timeSummary.reportedRuns,
     unreported: timeSummary.unreportedRuns,
@@ -845,12 +1143,29 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
   });
 
   const dailyRows = dailyQuery.data ?? [];
-  const totals = sumDailyUsage(dailyRows);
-  const trend = dailyTrend(dailyRows);
-  const agentRows = foldUsageByAgent(byAgentQuery.data ?? []);
+
+  const agentRows = useMemo(() => foldUsageByAgent(byAgentQuery.data ?? []), [byAgentQuery.data]);
+  const runCounts = useMemo(() => runCountsByAgent(runTimeQuery.data ?? []), [runTimeQuery.data]);
   const runCount = runTimeQuery.data
     ? runTimeQuery.data.reduce((sum, row) => sum + row.task_count, 0)
     : null;
+  const scopedSeconds = runTimeQuery.data?.reduce((sum, row) => sum + row.total_seconds, 0) ?? 0;
+  const scopedAvg = runCount ? scopedSeconds / runCount : null;
+  const issueCost = useMemo(
+    () => summarizeUsageRows(runTasks.flatMap((task) => task.usage ?? [])),
+    [runTasks],
+  );
+  const issueAvg = timeSummary.reportedRuns > 0 ? timeSummary.totalSeconds / timeSummary.reportedRuns : null;
+  const detailRows = useMemo(() => {
+    if (breakdown === "agent") {
+      return buildAgentDetailRows(
+        agentRows,
+        runTimeQuery.data ?? [],
+        (id) => agentLabel(id, agentNames, agentLabels),
+      );
+    }
+    return buildProjectDetailRows(projects, byProjectQuery.data ?? [], t(($) => $.usage_other_projects));
+  }, [agentLabels, agentNames, agentRows, breakdown, byProjectQuery.data, projects, runTimeQuery.data, t]);
   const issueTotals = sumIssueUsage(issueUsageQuery.data);
   const issueCoverage = issueUsageQuery.data
     ? t(($) => $.usage_coverage, {
@@ -859,8 +1174,14 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
       })
     : undefined;
 
-  const anyError = dailyQuery.isError || byAgentQuery.isError || projectsQuery.isError;
-  const loading = dailyQuery.isLoading || projectsQuery.isLoading;
+  const required: Array<{ isError: boolean; isLoading: boolean; refetch: () => Promise<unknown> }> = state.issueId
+    ? [issueUsageQuery, issueRunsQuery]
+    : [dailyQuery, byAgentQuery, runTimeQuery];
+  if (byProject) required.push(projectsQuery);
+  if (byProject && !state.projectId && !state.issueId) required.push(byProjectQuery);
+  if (state.projectId) required.push(scopedIssues);
+  const anyError = required.some((query) => query.isError);
+  const loading = required.some((query) => query.isLoading);
 
   const resetStageDrill = () => {
     setSelectedRunId(null);
@@ -870,63 +1191,49 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
   const goProject = () => { resetStageDrill(); setState({ projectId: state.projectId, issueId: null, showRoles: false }); };
   const goTask = () => { resetStageDrill(); setState({ projectId: state.projectId, issueId: state.issueId, showRoles: false }); };
 
-  const breadcrumb = (
-    <div className="flex flex-wrap items-center gap-1 text-label">
-      <button type="button" onClick={goGlobal} className={cn(
-        "rounded-md px-2 py-1",
-        state.projectId === null ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted",
-      )}>
+  // Drill-down path drawn as text: ancestors are muted links, the current
+  // level is plain foreground text. Hidden while only the root level exists.
+  const crumbLink = "max-w-48 truncate text-muted-foreground transition-colors hover:text-foreground";
+  const crumbHere = "max-w-48 truncate font-medium text-foreground";
+  const crumbSep = <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />;
+  const breadcrumb = state.projectId ? (
+    <nav aria-label={t(($) => $.usage_breadcrumb)} className="flex min-w-0 flex-wrap items-center gap-1.5 text-body">
+      <button type="button" onClick={goGlobal} className={crumbLink}>
         {t(($) => $.usage_level_global)}
       </button>
-      {state.projectId && (
-        <>
-          <span className="text-muted-foreground">/</span>
-          <button type="button" onClick={goProject} className={cn(
-            "max-w-48 truncate rounded-md px-2 py-1",
-            state.issueId === null ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted",
-          )}>
-            {projectName || state.projectId.slice(0, 8)}
-          </button>
-        </>
+      {crumbSep}
+      {state.issueId ? (
+        <button type="button" onClick={goProject} className={crumbLink}>
+          {projectName || state.projectId.slice(0, 8)}
+        </button>
+      ) : (
+        <span className={crumbHere} aria-current="page">{projectName || state.projectId.slice(0, 8)}</span>
       )}
       {state.issueId && (
         <>
-          <span className="text-muted-foreground">/</span>
-          <button type="button" onClick={goTask} className={cn(
-            "max-w-48 truncate rounded-md px-2 py-1",
-            !state.showRoles ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted",
-          )}>
-            {selectedIssue?.identifier ?? state.issueId.slice(0, 8)}
-          </button>
+          {crumbSep}
+          {state.showRoles ? (
+            <button type="button" onClick={goTask} className={crumbLink}>
+              {issueCrumb}
+            </button>
+          ) : (
+            <span className={crumbHere} aria-current="page">{issueCrumb}</span>
+          )}
         </>
       )}
       {state.showRoles && (
         <>
-          <span className="text-muted-foreground">/</span>
-          <span className="rounded-md bg-foreground px-2 py-1 text-background">{t(($) => $.usage_by_role)}</span>
+          {crumbSep}
+          <span className={crumbHere} aria-current="page">{t(($) => $.usage_by_role)}</span>
         </>
       )}
-    </div>
+    </nav>
+  ) : (
+    <span />
   );
 
   const rangePicker = (
-    <div className="flex items-center gap-1 rounded-lg border bg-surface p-1" role="group" aria-label={t(($) => $.usage_range)}>
-      <span className="px-2 text-caption text-muted-foreground">{t(($) => $.usage_range)}</span>
-      {RANGES.map((value) => (
-        <button
-          key={value}
-          type="button"
-          aria-pressed={days === value}
-          onClick={() => setDays(value)}
-          className={cn(
-            "rounded-md px-2.5 py-1 text-caption transition-colors",
-            days === value ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted hover:text-foreground",
-          )}
-        >
-          {t(($) => $.usage_days, { count: value })}
-        </button>
-      ))}
-    </div>
+    <UsageRangeControl allTime={!!state.issueId} days={days} onDays={setDays} />
   );
 
   return (
@@ -938,12 +1245,27 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
 
       {anyError ? (
         <Card className="shadow-none">
-          <CardContent className="p-5 text-body text-destructive">{t(($) => $.usage_load_error)}</CardContent>
+          <CardContent role="alert" className="flex items-center gap-2 p-5 text-body text-destructive">
+            {t(($) => $.usage_load_error)}
+            <Button variant="outline" size="sm" onClick={() => { for (const query of required) if (query.isError) void query.refetch(); }}>
+              {t(($) => $.retry)}
+            </Button>
+            {byProject && <Button variant="ghost" size="sm" onClick={() => {
+              resetStageDrill();
+              search.update({
+                ...usageLevelSearch({ projectId: null, issueId: null, showRoles: false }),
+                ...usageBreakdownSearch("agent"),
+              }, "replace");
+            }}>
+              {t(($) => $.usage_by_agent)}
+            </Button>}
+          </CardContent>
         </Card>
       ) : loading ? (
-        <div className="space-y-5" aria-label={t(($) => $.loading)}>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-            {[0, 1, 2, 3, 4].map((item) => <Skeleton key={item} className="h-24 rounded-lg" />)}
+        <div role="status" className="space-y-5">
+          <span className="sr-only">{t(($) => $.loading)}</span>
+          <div className="grid grid-cols-2 gap-2 @3xl/overview:grid-cols-4">
+            {[0, 1, 2, 3, 4, 5, 6].map((item) => <Skeleton key={item} className="h-16 rounded-lg" />)}
           </div>
           <Skeleton className="h-64 rounded-xl" />
         </div>
@@ -956,6 +1278,8 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
                 runs={issueUsageQuery.data?.task_count ?? null}
                 runLabel={t(($) => $.usage_runs)}
                 coverage={issueCoverage}
+                cost={issueCost}
+                avgSeconds={issueAvg}
               />
               <Card className="gap-2 shadow-none">
                 <CardHeader className="flex flex-row items-center justify-between gap-3 pb-1">
@@ -969,9 +1293,9 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
                   <button
                     type="button"
                     onClick={goTask}
-                    className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-caption hover:bg-muted"
+                    className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-body hover:bg-muted"
                   >
-                    <ArrowLeft className="size-3.5" aria-hidden="true" />
+                    <ArrowLeft className="size-4 shrink-0" aria-hidden="true" />
                     {t(($) => $.usage_back_task)}
                   </button>
                 </CardHeader>
@@ -982,12 +1306,12 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
                     </div>
                   ) : roles.map((role) => (
                     <div key={role.agentId} className="flex flex-wrap items-center gap-3 px-3 py-3">
-                      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-label font-semibold">
-                        {(agentNames.get(role.agentId) ?? role.agentId).slice(0, 1).toUpperCase()}
+                      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-label font-medium">
+                        {agentLabel(role.agentId, agentNames, agentLabels).slice(0, 1).toUpperCase()}
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-body font-medium">
-                          {agentNames.get(role.agentId) ?? role.agentId}
+                          {agentLabel(role.agentId, agentNames, agentLabels)}
                         </span>
                         <span className="mt-0.5 block truncate text-caption text-muted-foreground">
                           {t(($) => $.usage_run_count, { count: role.runCount })}
@@ -998,7 +1322,7 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
                         </span>
                       </span>
                       <span className="text-right">
-                        <span className="block text-body font-semibold tabular-nums">{formatTokenCount(role.tokens)}</span>
+                        <span className="block text-body font-medium tabular-nums">{formatTokenCount(role.tokens)}</span>
                         <span className="block text-caption text-muted-foreground">
                           {role.reportedRunCount < role.runCount
                             ? t(($) => $.usage_partial_report, {
@@ -1023,6 +1347,8 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
                 runs={issueUsageQuery.data?.task_count ?? null}
                 runLabel={t(($) => $.usage_runs)}
                 coverage={issueCoverage}
+                cost={issueCost}
+                avgSeconds={issueAvg}
               />
               <TimeTiles summary={timeSummary} coverage={timeCoverage} />
               <Card className="gap-2 shadow-none">
@@ -1038,16 +1364,16 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
                     <button
                       type="button"
                       onClick={goProject}
-                      className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-caption hover:bg-muted"
+                      className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-body hover:bg-muted"
                     >
-                      <ArrowLeft className="size-3.5" aria-hidden="true" />
+                      <ArrowLeft className="size-4 shrink-0" aria-hidden="true" />
                       {t(($) => $.usage_back_project)}
                     </button>
                     <button
                       type="button"
                       disabled={runTasks.length === 0}
                       onClick={() => setState({ ...state, showRoles: true })}
-                      className="rounded-md bg-foreground px-2.5 py-1 text-caption text-background disabled:opacity-40"
+                      className="rounded-md bg-foreground px-2.5 py-1 text-body text-background disabled:opacity-40"
                     >
                       {t(($) => $.usage_drill_role)}
                     </button>
@@ -1068,7 +1394,7 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
                       )}>
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-body font-medium">
-                            {agentNames.get(task.agent_id) ?? task.agent_id}
+                            {agentLabel(task.agent_id, agentNames, agentLabels)}
                           </span>
                           <span className="mt-0.5 block truncate text-caption text-muted-foreground">
                             {task.status} · {task.id.slice(0, 8)}
@@ -1076,7 +1402,7 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
                           </span>
                         </span>
                         <span className="w-20 shrink-0 text-right">
-                          <span className="block text-body font-semibold tabular-nums">
+                          <span className="block text-body font-medium tabular-nums">
                             {usage.reported ? formatTokenCount(usage.tokens) : t(($) => $.usage_unreported)}
                           </span>
                           <span className="block text-caption text-muted-foreground">
@@ -1084,7 +1410,7 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
                           </span>
                         </span>
                         <span className="w-24 shrink-0 text-right">
-                          <span className="block text-body font-semibold tabular-nums text-success">
+                          <span className="block text-body font-medium tabular-nums text-success">
                             {run.inFlight
                               ? t(($) => $.usage_time_in_flight)
                               : run.seconds === null
@@ -1113,7 +1439,7 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
               )}
               {selectedRun && (
                 <>
-                  <PhaseBreakdownCard rows={phaseRows} reported={phaseReported} />
+                  {phaseRows.length > 0 && <PhaseBreakdownCard rows={phaseRows} />}
                   <StageBreakdownCard
                     rows={stageRows}
                     messagesLoaded={!!stageMessagesQuery.data}
@@ -1124,13 +1450,21 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
                   />
                 </>
               )}
+              {failedComparisons.length > 0 && (
+                <div role="alert" className="flex items-center gap-2 text-label text-warning">
+                  {t(($) => $.usage_partial_rows, { total: failedComparisons.length })}
+                  <Button variant="outline" size="sm" onClick={() => {
+                    for (const query of failedComparisons) void query.refetch();
+                  }}>{t(($) => $.retry)}</Button>
+                </div>
+              )}
               <StageComparisonCard
                 rows={comparisonRows}
                 scope={stageScope}
                 onScope={setStageScope}
                 crossLoading={stageCrossLoading}
               />
-              <div className="grid items-start gap-5 xl:grid-cols-2">
+              <div className="grid items-start gap-5 @4xl/overview:grid-cols-2">
                 <TimeTrendCard points={timeTrend} noData={timeSummary.reportedRuns === 0} />
                 <AgentTimeCard
                   rows={timeByAgent}
@@ -1150,20 +1484,26 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
             </>
           ) : state.projectId ? (
             <>
-              <TokenTiles
-                totals={totals}
+              <UsagePlot
+                key={[state.projectId, day.today, days, timeZone].join("/")}
+                wsId={wsId}
+                projectId={state.projectId}
+                rows={dailyRows}
+                today={day.today}
+                days={days}
+                timeZone={timeZone}
                 runs={runCount}
-                runLabel={t(($) => $.usage_runs)}
-                coverage={t(($) => $.usage_bucket_hint)}
+                avgSeconds={scopedAvg}
               />
-              <TrendCard points={trend} noData={dailyRows.length === 0} />
-              <div className="grid items-start gap-5 xl:grid-cols-2">
+              <div className="grid items-start gap-5 @4xl/overview:grid-cols-2">
                 <RankCard
                   title={t(($) => $.usage_by_agent)}
                   rows={agentRows.map((row) => ({
                     key: row.agentId,
-                    label: agentNames.get(row.agentId) ?? row.agentId,
-                    detail: t(($) => $.usage_run_count, { count: row.bucketTaskCount }),
+                    label: agentLabel(row.agentId, agentNames, agentLabels),
+                    detail: runCounts.has(row.agentId)
+                      ? t(($) => $.usage_run_count, { count: runCounts.get(row.agentId) ?? 0 })
+                      : undefined,
                     tokens: row.tokens,
                   }))}
                   noData={t(($) => $.usage_no_data)}
@@ -1179,7 +1519,15 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
                         {t(($) => $.usage_no_issues)}
                       </div>
                     ) : projectIssues.map((issue, index) => {
-                      const summary = issueUsageQueries[index]?.data;
+                      const query = issueUsageQueries[index];
+                      if (query?.isError) return (
+                        <div key={issue.id} className="flex items-center gap-2 px-3 py-2 text-label">
+                          <span className="min-w-0 flex-1 truncate">{issue.title}</span>
+                          <span className="text-warning">{t(($) => $.usage_load_error)}</span>
+                          <Button variant="outline" size="sm" onClick={() => void query.refetch()}>{t(($) => $.retry)}</Button>
+                        </div>
+                      );
+                      const summary = query?.data;
                       const usage = sumIssueUsage(summary);
                       return (
                         <button
@@ -1198,8 +1546,8 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
                               {summary ? ` · ${t(($) => $.usage_metered_runs, { count: summary.metered_task_count ?? summary.task_count })}` : ""}
                             </span>
                           </span>
-                          <span className="w-20 shrink-0 text-right text-body font-semibold tabular-nums">
-                            {summary ? formatTokenCount(usage.tokens) : t(($) => $.usage_unreported)}
+                          <span className="w-20 shrink-0 text-right text-body font-medium tabular-nums">
+                            {query?.isPending ? "…" : summary ? formatTokenCount(usage.tokens) : t(($) => $.usage_unreported)}
                           </span>
                         </button>
                       );
@@ -1207,10 +1555,15 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
                   </CardContent>
                 </Card>
               </div>
-              {projectIssues.length === MAX_SCOPED_ROWS && (
-                <p className="text-caption text-muted-foreground">
-                  {t(($) => $.usage_truncated, { count: MAX_SCOPED_ROWS })}
-                </p>
+              {(totalIssues > USAGE_PAGE_SIZE || issuePage > 0) && (
+                <div className="flex items-center justify-end gap-2 text-caption text-muted-foreground">
+                  <Button variant="outline" size="sm" disabled={!issuePage} onClick={() => setIssuePage(issuePage - 1)}>
+                    {t(($) => $.usage_previous)}
+                  </Button>
+                  <span className="tabular-nums">{issuePage + 1} / {Math.max(1, Math.ceil(totalIssues / USAGE_PAGE_SIZE))}</span>
+                  <Button variant="outline" size="sm" disabled={(issuePage + 1) * USAGE_PAGE_SIZE >= totalIssues}
+                    onClick={() => setIssuePage(issuePage + 1)}>{t(($) => $.usage_next)}</Button>
+                </div>
               )}
               <button
                 type="button"
@@ -1223,41 +1576,28 @@ export function UsageBoard({ wsId, issues, agents, squads }: {
             </>
           ) : (
             <>
-              <TokenTiles
-                totals={totals}
+              <UsagePlot
+                key={[state.projectId, day.today, days, timeZone].join("/")}
+                wsId={wsId}
+                projectId={state.projectId}
+                rows={dailyRows}
+                today={day.today}
+                days={days}
+                timeZone={timeZone}
                 runs={runCount}
-                runLabel={t(($) => $.usage_runs)}
-                coverage={t(($) => $.usage_bucket_hint)}
+                avgSeconds={scopedAvg}
               />
-              <TrendCard points={trend} noData={dailyRows.length === 0} />
-              <div className="grid items-start gap-5 xl:grid-cols-2">
-                <RankCard
-                  title={t(($) => $.usage_by_project)}
-                  hint={t(($) => $.usage_by_project_hint)}
-                  rows={buildProjectUsage(projects, projectTotals).map((row) => ({
-                    key: row.projectId,
-                    label: row.project?.title ?? t(($) => $.usage_no_project),
-                    tokens: row.tokens,
-                  }))}
-                  noData={t(($) => $.usage_no_projects)}
-                  onRow={(projectId) => setState({ projectId, issueId: null, showRoles: false })}
-                />
-                <RankCard
-                  title={t(($) => $.usage_by_agent)}
-                  rows={agentRows.map((row) => ({
-                    key: row.agentId,
-                    label: agentNames.get(row.agentId) ?? row.agentId,
-                    detail: t(($) => $.usage_run_count, { count: row.bucketTaskCount }),
-                    tokens: row.tokens,
-                  }))}
-                  noData={t(($) => $.usage_no_data)}
-                />
-              </div>
-              {projects.length > MAX_SCOPED_ROWS && (
-                <p className="text-caption text-muted-foreground">
-                  {t(($) => $.usage_truncated, { count: MAX_SCOPED_ROWS })}
-                </p>
-              )}
+              <UsageDetailTable
+                key={breakdown}
+                tab={breakdown}
+                onTab={setBreakdown}
+                pending={byProject && byProjectQuery.isLoading}
+                rows={detailRows}
+                onOpen={breakdown === "project"
+                  ? (projectId) => setState({ projectId, issueId: null, showRoles: false })
+                  : undefined}
+                canOpen={(key) => key !== OTHER_PROJECTS_KEY}
+              />
             </>
           )}
         </>

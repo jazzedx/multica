@@ -34,7 +34,7 @@ WITH ranked AS (
  COALESCE(actor_agent.name,actor_user.name,'')::text AS filter_actor_name,
   (CASE WHEN EXISTS(SELECT 1 FROM agent_task_queue ft JOIN agent fa ON fa.id=ft.agent_id AND fa.workspace_id=w.workspace_id
    WHERE ft.id=w.filter_task_id AND ft.issue_id=w.issue_id AND fa.id=ANY(@agent_ids::uuid[])) THEN w.filter_task_id END)::uuid AS filter_task_id,
-  source.name AS filter_agent_name,w.interval_seconds,w.cron_expression,w.timezone,w.next_fire_at,w.condition,
+  source.name AS filter_agent_name,w.interval_seconds,w.cron_expression,w.timezone,w.next_fire_at,w.expires_at,w.condition,
   count(*) OVER(PARTITION BY w.issue_id) AS active_count,
   count(*) FILTER(WHERE w.kind='event') OVER(PARTITION BY w.issue_id) AS event_count,
   row_number() OVER(PARTITION BY w.issue_id ORDER BY w.next_fire_at NULLS LAST,w.created_at,w.id) AS rank
@@ -51,7 +51,7 @@ LEFT JOIN agent source ON source.id=w.filter_agent_id AND source.workspace_id=w.
   AND i.status NOT IN ('done','cancelled')
   AND NOT EXISTS(SELECT 1 FROM issue_status s WHERE s.workspace_id=i.workspace_id AND s.key=i.status AND s.category IN ('done','closed'))
 )
-SELECT issue_id,id,agent_id,agent_name,kind,mode,event_types,filter_actor_type,filter_actor_id,filter_actor_name,filter_task_id,filter_agent_name,interval_seconds,cron_expression,timezone,next_fire_at,condition,active_count,event_count
+SELECT issue_id,id,agent_id,agent_name,kind,mode,event_types,filter_actor_type,filter_actor_id,filter_actor_name,filter_task_id,filter_agent_name,interval_seconds,cron_expression,timezone,next_fire_at,expires_at,condition,active_count,event_count
 FROM ranked WHERE rank<=3 ORDER BY issue_id,rank;
 -- name: GetIssueWakeup :one
 SELECT * FROM issue_wakeup WHERE id= @id AND workspace_id= @workspace_id;
@@ -88,19 +88,21 @@ WHERE w.id IN (SELECT r.wakeup_id FROM issue_wakeup_receipt r WHERE r.processed_
   AND NOT (w.id = ANY(@skip_ids::uuid[]))
 ORDER BY w.updated_at,w.id LIMIT @row_limit;
 -- name: ListDueWakeups :many
--- Scheduler lane 2: schedules, deadlines and condition checks that are due.
--- Rules already visited in this pass are skipped.
-WITH candidates AS (
- SELECT id FROM issue_wakeup WHERE enabled AND kind<>'event' AND next_fire_at<=now()
- UNION
- SELECT id FROM issue_wakeup WHERE enabled AND expires_at<=now()
- UNION
- SELECT id FROM issue_wakeup WHERE enabled AND condition IS NOT NULL AND next_fire_at<=now()
+-- Scheduler lane 2: schedules, deadlines and condition checks that are due,
+-- oldest updated_at first (dispatch moves a rule to the back). A pass reads
+-- this once (MUL-11136). The order is picked from (updated_at, id) alone and
+-- only the picked rules are read in full, so the sort stays small however many
+-- rules are due. How the due rules are found is up to the planner: a bitmap
+-- scan of the due and expiry indexes when its estimate is close, but rules
+-- turned off long ago keep their past next_fire_at and expires_at, which can
+-- inflate the estimate into a scan of the whole due index or of the table.
+WITH due AS (
+ SELECT id, updated_at FROM issue_wakeup
+ WHERE enabled AND ((next_fire_at<=now() AND (kind<>'event' OR condition IS NOT NULL)) OR expires_at<=now())
+   AND (sqlc.narg('workspace_ids')::uuid[] IS NULL OR workspace_id = ANY(sqlc.narg('workspace_ids')::uuid[]))
+ ORDER BY updated_at,id LIMIT @row_limit
 )
-SELECT w.* FROM candidates c JOIN issue_wakeup w ON w.id=c.id
-WHERE (sqlc.narg('workspace_ids')::uuid[] IS NULL OR w.workspace_id = ANY(sqlc.narg('workspace_ids')::uuid[]))
-  AND NOT (w.id = ANY(@skip_ids::uuid[]))
-ORDER BY w.updated_at,w.id LIMIT @row_limit;
+SELECT w.* FROM due JOIN issue_wakeup w ON w.id=due.id ORDER BY due.updated_at,due.id;
 -- name: ListPendingWakeupInputGroups :many
 -- Scheduler observability over unprocessed inputs, grouped per rule and by
 -- whether a run still reserves them. Dispatch deliberately keeps some inputs
@@ -343,3 +345,41 @@ SELECT count(*) FROM agent_task_queue WHERE id=ANY(@ids::uuid[]) AND agent_id= @
 -- from the rule instead.
 UPDATE issue_wakeup SET parent_comment_id=NULL
 WHERE workspace_id= @workspace_id AND parent_comment_id=ANY(@comment_ids::uuid[]);
+
+-- name: LockSystemWakeupParent :one
+-- Workspace teardown and single-issue deletion both lock issues FOR UPDATE
+-- before sweeping their rules. A backfill must not recreate one afterwards.
+SELECT i.* FROM issue i JOIN workspace ws ON ws.id=i.workspace_id
+WHERE i.id = @issue_id FOR KEY SHARE OF i;
+
+-- name: SweepOrphanWakeups :one
+-- A disabled or event-only rule can outlive a deleted owner without ever
+-- becoming due. Walk bounded primary-key pages, including receipts whose
+-- rule already disappeared. Revisit busy rows on the next trip around.
+WITH rules AS MATERIALIZED (
+ SELECT w.id, w.workspace_id, w.issue_id FROM issue_wakeup w
+ WHERE w.id > @after_rule::uuid ORDER BY w.id LIMIT 512
+), stale AS MATERIALIZED (
+ SELECT w.id FROM rules p JOIN issue_wakeup w ON w.id=p.id
+ WHERE NOT EXISTS (SELECT 1 FROM workspace ws WHERE ws.id=p.workspace_id)
+    OR NOT EXISTS (SELECT 1 FROM issue i WHERE i.id=p.issue_id AND i.workspace_id=p.workspace_id)
+ FOR UPDATE OF w SKIP LOCKED
+), receipts AS MATERIALIZED (
+ SELECT r.id,r.wakeup_id FROM issue_wakeup_receipt r
+ WHERE r.id > @after_receipt::uuid ORDER BY r.id LIMIT 1024
+), lost AS MATERIALIZED (
+ SELECT r.id FROM receipts p JOIN issue_wakeup_receipt r ON r.id=p.id
+ WHERE NOT EXISTS (SELECT 1 FROM issue_wakeup w WHERE w.id=p.wakeup_id)
+ FOR UPDATE OF r SKIP LOCKED
+), removed_receipts AS (
+ DELETE FROM issue_wakeup_receipt r USING (
+   SELECT x.id FROM stale s JOIN issue_wakeup_receipt x ON x.wakeup_id=s.id
+   UNION ALL SELECT id FROM lost
+ ) victims WHERE r.id=victims.id RETURNING r.id
+), removed_rules AS (
+ DELETE FROM issue_wakeup w WHERE w.id IN (SELECT id FROM stale) RETURNING w.id
+)
+SELECT COALESCE((SELECT id FROM rules ORDER BY id OFFSET 511 LIMIT 1),'00000000-0000-0000-0000-000000000000')::uuid AS next_rule,
+       COALESCE((SELECT id FROM receipts ORDER BY id OFFSET 1023 LIMIT 1),'00000000-0000-0000-0000-000000000000')::uuid AS next_receipt,
+       (SELECT count(*) FROM removed_rules) AS rules_removed,
+       (SELECT count(*) FROM removed_receipts) AS receipts_removed;

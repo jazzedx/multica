@@ -56,7 +56,7 @@ import type {
   AutopilotTrigger,
   UpdateAutopilotRequest,
 } from "@multica/core/types";
-import { TitleEditor, ContentEditor, type TitleEditorRef } from "../../editor";
+import { TitleEditor, ContentEditor, type TitleEditorRef, type ContentEditorRef } from "../../editor";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { SegmentedToggle } from "../../common/segmented-toggle";
 import { ProjectPicker } from "../../projects/components/project-picker";
@@ -72,6 +72,7 @@ import { useScheduleSubmitGate } from "./schedule-editor/validate";
 import { WebhookEventFilterSummary } from "./webhook-event-filter-section";
 import { EditWebhookTriggerDialog } from "./edit-webhook-trigger-dialog";
 import { WebhookUrlField } from "./webhook-url-field";
+import { useSharedSaveError } from "../../agents/shared/save-error";
 import { useT } from "../../i18n";
 import { formatSchedulePartialFailureToast } from "./autopilot-dialog-toast";
 
@@ -139,6 +140,7 @@ export function AutopilotDialog(props: AutopilotDialogProps) {
   const openedRef = useRef(initial);
 
   const [title, setTitle] = useState(initial.title ?? "");
+  const runbookRef = useRef<ContentEditorRef>(null);
   const [description, setDescription] = useState(initial.description ?? "");
   const [projectId, setProjectId] = useState<string | null>(initial.project_id ?? null);
   const [assigneeType, setAssigneeType] = useState<AutopilotAssigneeType>(
@@ -255,6 +257,7 @@ export function AutopilotDialog(props: AutopilotDialogProps) {
   const createAutopilot = useCreateAutopilot();
   const createTrigger = useCreateAutopilotTrigger();
   const updateAutopilot = useUpdateAutopilot();
+  const sharedSaveError = useSharedSaveError();
   const updateTrigger = useUpdateAutopilotTrigger();
   const [submitting, setSubmitting] = useState(false);
 
@@ -302,6 +305,11 @@ export function AutopilotDialog(props: AutopilotDialogProps) {
       else assigneeTriggerRef.current?.focus();
       return;
     }
+    // Snapshot before schedule validation awaits. Flushing consumes the
+    // pending update, so keep it in state for a retry as well.
+    const pending = runbookRef.current?.flushPendingUpdate();
+    if (pending != null) setDescription(pending);
+    const runbook = pending ?? description;
     setSubmitting(true);
     try {
       if (scheduleWillBeWritten && !(await scheduleGate.ensureAccepted(schedule))) {
@@ -311,7 +319,7 @@ export function AutopilotDialog(props: AutopilotDialogProps) {
       if (isCreate) {
         const autopilot = await createAutopilot.mutateAsync({
           title: title.trim(),
-          description: description.trim() || undefined,
+          description: runbook.trim() || undefined,
           project_id: projectId,
           assignee_type: assigneeType,
           assignee_id: assigneeId,
@@ -363,7 +371,7 @@ export function AutopilotDialog(props: AutopilotDialogProps) {
         const opened = openedRef.current;
         const changes: UpdateAutopilotRequest = {};
         if (title !== opened.title) changes.title = title.trim();
-        if (description !== opened.description) changes.description = description.trim() || null;
+        if (runbook !== opened.description) changes.description = runbook.trim() || null;
         if (projectId !== opened.project_id) changes.project_id = projectId;
         if (assigneeType !== opened.assignee_type || assigneeId !== opened.assignee_id) {
           changes.assignee_type = assigneeType;
@@ -415,11 +423,12 @@ export function AutopilotDialog(props: AutopilotDialogProps) {
       }
     } catch (err) {
       toast.error(
-        err instanceof Error && err.message
-          ? err.message
-          : isCreate
-            ? t(($) => $.dialog.toast_create_failed)
-            : t(($) => $.dialog.toast_update_failed),
+        sharedSaveError(err) ??
+          (err instanceof Error && err.message
+            ? err.message
+            : isCreate
+              ? t(($) => $.dialog.toast_create_failed)
+              : t(($) => $.dialog.toast_update_failed)),
       );
     } finally {
       setSubmitting(false);
@@ -553,7 +562,7 @@ export function AutopilotDialog(props: AutopilotDialogProps) {
                 autoFocus={isCreate}
                 defaultValue={initial.title ?? ""}
                 placeholder={t(($) => $.dialog.title_placeholder)}
-                className="text-display-sm font-semibold tracking-tight"
+                className="text-display-sm font-medium tracking-tight"
                 onChange={setTitle}
                 onSubmit={handleSubmit}
               />
@@ -569,7 +578,7 @@ export function AutopilotDialog(props: AutopilotDialogProps) {
             </div>
 
             <div className="px-6 pb-2 shrink-0 flex items-baseline gap-2">
-              <span className="text-micro font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+              <span className="text-micro font-medium tracking-[0.08em] text-muted-foreground uppercase">
                 {t(($) => $.dialog.runbook_label)}
               </span>
               <span className="text-caption text-muted-foreground">
@@ -578,8 +587,9 @@ export function AutopilotDialog(props: AutopilotDialogProps) {
             </div>
 
             <div className="flex-1 min-h-0 px-6 pb-6 flex flex-col lg:h-full">
-              <div className="min-h-[200px] lg:min-h-0 lg:h-full overflow-y-auto rounded-lg border border-border bg-background transition-colors focus-within:border-input px-4 py-3">
+              <div className="min-h-50 lg:min-h-0 lg:h-full overflow-y-auto rounded-lg border border-border bg-background transition-colors focus-within:border-input px-4 py-3">
                 <ContentEditor
+                  ref={runbookRef}
                   defaultValue={initial.description ?? ""}
                   placeholder={t(($) => $.dialog.description_placeholder)}
                   onUpdate={setDescription}
@@ -591,7 +601,7 @@ export function AutopilotDialog(props: AutopilotDialogProps) {
           </div>
 
           {/* Right: Configuration */}
-          <aside className="w-full lg:w-[380px] shrink-0 overflow-visible lg:overflow-y-auto px-5 py-5 space-y-5 bg-muted/30">
+          <aside className="w-full lg:w-95 shrink-0 overflow-visible lg:overflow-y-auto px-5 py-5 space-y-5 bg-muted/30">
             <AgentSection
               ref={assigneeTriggerRef}
               selectedType={assigneeType}
@@ -676,7 +686,7 @@ export function AutopilotDialog(props: AutopilotDialogProps) {
           <div className="flex items-center gap-1.5 text-caption text-muted-foreground min-w-0">
             {!showScheduleEmptyState && (
               <>
-                <Zap className="size-3.5 text-amber-500 shrink-0" />
+                <Zap className="size-3.5 text-warning shrink-0" />
                 <span className="truncate">{t(($) => $.dialog.auto_run_hint)}</span>
               </>
             )}
@@ -727,7 +737,7 @@ function SectionLabel({
   required?: boolean;
 }) {
   return (
-    <div className="text-micro font-semibold tracking-[0.08em] text-muted-foreground uppercase mb-2">
+    <div className="text-micro font-medium tracking-[0.08em] text-muted-foreground uppercase mb-2">
       {children}
       {required === true && (
         <span aria-hidden className="ml-0.5 text-destructive">
@@ -1107,7 +1117,7 @@ function WebhookCreatedPanel({
             <span className="inline-flex size-9 items-center justify-center rounded-full bg-primary/15 text-primary">
               <Webhook className="size-4" />
             </span>
-            <h2 className="text-title font-semibold tracking-tight">
+            <h2 className="text-title font-medium tracking-tight">
               {t(($) => $.dialog.webhook_created_title)}
             </h2>
           </div>
@@ -1116,13 +1126,13 @@ function WebhookCreatedPanel({
           </p>
 
           <div>
-            <div className="text-micro font-semibold tracking-[0.08em] text-muted-foreground uppercase mb-2">
+            <div className="text-micro font-medium tracking-[0.08em] text-muted-foreground uppercase mb-2">
               {t(($) => $.trigger_row.webhook_url_label)}
             </div>
             <WebhookUrlField url={url} size="md" />
           </div>
 
-          <div className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-caption text-amber-700 dark:text-amber-400 leading-relaxed">
+          <div className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-caption text-foreground leading-relaxed">
             {t(($) => $.dialog.webhook_created_warning)}
           </div>
         </div>

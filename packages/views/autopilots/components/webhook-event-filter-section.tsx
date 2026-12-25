@@ -116,7 +116,7 @@ export function WebhookEventFilterSection({
 
   return (
     <div ref={rootRef} className="space-y-2">
-      <div className="flex items-center gap-1.5 text-micro font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+      <div className="flex items-center gap-1.5 text-micro font-medium tracking-[0.08em] text-muted-foreground uppercase">
         <Filter className="size-3" />
         {t(($) => $.dialog.event_filter_label)}
         <a

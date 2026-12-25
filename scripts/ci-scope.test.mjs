@@ -18,6 +18,7 @@ function filterFiles(files) {
 for (const [name, files, selected] of [
   ["readme only", ["README.md"], ["docs"]],
   ["translated readme", ["README.ja.md"], ["docs"]],
+  ["Portuguese readme", ["README.pt-BR.md"], ["docs"]],
   ["stable release promotion", [".github/workflows/promote-release.yml"], ["scripts"]],
   ["release orchestration", [".github/workflows/release.yml"], ["scripts"]],
   ["release creation", [".goreleaser.yml"], ["scripts"]],
@@ -33,46 +34,57 @@ for (const [name, files, selected] of [
   ["mobile UI", ["apps/mobile/app/index.tsx"], ["quality"]],
   ["collaboration service", ["apps/collab/src/documents.ts"], ["frontend", "quality"]],
   ["migration only", ["server/migrations/999_example.up.sql"], ["backend", "sqlc", "e2e"]],
-  ["agent process code", ["server/pkg/agent/cursor_background.go"], ["backend", "runtime", "e2e"]],
-  ["runtime env variables", ["server/internal/daemon/agents_probe.go"], ["backend", "runtime", "docs", "e2e"]],
-  ["built-in runtime registry", ["server/pkg/agent/builtin_runtimes.go"], ["backend", "runtime", "docs", "e2e"]],
-  ["daemon config", ["server/internal/daemon/config.go"], ["backend", "runtime", "docs", "e2e"]],
-  ["feature flag keys", ["server/internal/featureflags/keys.go"], ["backend", "runtime", "docs", "e2e"]],
-  ["runtime protocol families", ["server/pkg/agent/agent.go"], ["backend", "runtime", "docs", "e2e"]],
-  ["steering support", ["server/pkg/agent/version.go"], ["backend", "runtime", "docs", "e2e"]],
-  ["daemon dependency", ["server/internal/skill/service.go"], ["backend", "runtime", "e2e"]],
-  ["process-group control", ["server/internal/daemon/processtree/controller_unix.go"], ["backend", "runtime", "processtree", "e2e"]],
-  ["process-group caller", ["server/internal/daemon/gc.go"], ["backend", "runtime", "e2e"]],
-  ["native test compilation dependency", ["server/pkg/db/generated/issues.sql.go"], ["backend", "sqlc", "runtime", "e2e"]],
-  ["Go dependencies", ["server/go.mod", "server/go.sum"], ["backend", "runtime", "e2e"]],
+  ["Go CI privilege drop", ["scripts/ci-test-go.sh"], ["backend"]],
+  ["Go CI privilege regression test", ["scripts/ci-test-go.test.sh"], ["backend"]],
+  ["agent process code", ["server/pkg/agent/cursor_background.go"], ["backend", "e2e"]],
+  ["runtime env variables", ["server/internal/daemon/agents_probe.go"], ["backend", "docs", "e2e"]],
+  ["built-in runtime registry", ["server/pkg/agent/builtin_runtimes.go"], ["backend", "docs", "e2e"]],
+  ["daemon config", ["server/internal/daemon/config.go"], ["backend", "docs", "e2e"]],
+  ["feature flag keys", ["server/internal/featureflags/keys.go"], ["backend", "docs", "e2e"]],
+  ["runtime protocol families", ["server/pkg/agent/agent.go"], ["backend", "docs", "e2e"]],
+  ["steering support", ["server/pkg/agent/version.go"], ["backend", "docs", "e2e"]],
+  ["daemon dependency", ["server/internal/skill/service.go"], ["backend", "e2e"]],
+  ["process-group control", ["server/internal/daemon/processtree/controller_unix.go"], ["backend", "e2e"]],
+  ["process-group caller", ["server/internal/daemon/gc.go"], ["backend", "e2e"]],
+  ["native test compilation dependency", ["server/pkg/db/generated/issues.sql.go"], ["backend", "sqlc", "e2e"]],
+  ["Go dependencies", ["server/go.mod", "server/go.sum"], ["backend", "e2e"]],
   ["Helm only", ["deploy/helm/multica/templates/deployment.yaml"], ["scripts"]],
   ["container entrypoint", ["docker/entrypoint.sh"], ["scripts"]],
+  ["blue/green release switch", ["scripts/vertex-harness-switch.sh"], ["scripts"]],
+  ["release deployment test", ["scripts/vertex-harness-deploy.test.sh"], ["scripts"]],
+  ["build reporting", ["scripts/build-report.sh"], ["scripts"]],
+  ["Lark key persistence", ["scripts/persist-selfhost-lark-key.sh"], ["scripts"]],
+  ["self-host make recipe test", ["scripts/selfhost-make.test.sh"], ["scripts"]],
+  ["self-host upstream notice", ["scripts/selfhost-upstream-notice.sh"], ["scripts"]],
+  ["repository upstream lookup", ["scripts/repository-upstream.test.sh"], ["scripts"]],
+  ["release compose override", ["docker-compose.vertex-harness.green.yml"], ["scripts"]],
   ["selfhost config", [".env.example"], ["backend", "scripts", "installer"]],
   ["selfhost compose", ["docker-compose.selfhost.yml"], ["backend", "scripts", "installer"]],
   ["local environment config", [".multica/environments.toml"], ["backend", "scripts"]],
   ["plugin example", ["examples/plugins/hello-panel/multica.plugin.json"], ["backend"]],
   ["shell installer", ["scripts/install.sh"], ["scripts", "installer"]],
-  ["PowerShell installer", ["scripts/install.ps1.test.ps1"], ["installer"]],
+  ["PowerShell installer", ["scripts/install.ps1.test.ps1"], []],
   ["cleanup script", ["scripts/drop-database.sh"], ["scripts"]],
   ["check script regression tests", ["scripts/check.test.sh"], ["scripts"]],
   ["performance harness", ["scripts/perf-compare.test.sh"], ["scripts"]],
-  ["attachment preview source", ["server/internal/handler/attachment_text_preview.json"], ["backend", "runtime", "scripts", "e2e"]],
+  ["attachment preview source", ["server/internal/handler/attachment_text_preview.json"], ["backend", "scripts", "e2e"]],
   ["attachment preview output", ["packages/views/editor/utils/text-preview-whitelist.generated.ts"], ["frontend", "quality", "scripts", "e2e"]],
-  ["reserved slug source", ["server/internal/handler/reserved_slugs.json"], ["backend", "runtime", "scripts", "e2e"]],
+  ["reserved slug source", ["server/internal/handler/reserved_slugs.json"], ["backend", "scripts", "e2e"]],
   ["reserved slug output", ["packages/core/paths/reserved-slugs.ts"], ["frontend", "quality", "scripts", "e2e"]],
-  ["integration key gates", ["server/cmd/server/router.go"], ["backend", "runtime", "scripts", "e2e"]],
+  ["integration key gates", ["server/cmd/server/router.go"], ["backend", "scripts", "e2e"]],
   ["brand source", ["packages/ui/lib/multica-brand.ts"], ["frontend", "quality", "e2e"]],
-  ["CLI brand copy", ["server/cmd/multica/cmd_auth.go"], ["backend", "runtime", "quality", "e2e"]],
+  ["CLI brand copy", ["server/cmd/multica/cmd_auth.go"], ["backend", "quality", "e2e"]],
   ["mobile brand copy", ["apps/mobile/components/brand/multica-logo.tsx"], ["quality"]],
   ["README logo", ["docs/assets/logo-dark.svg"], ["quality"]],
   ["brand generator", ["scripts/brand/sync.mjs"], ["quality"]],
   ["motion checks", ["scripts/motion/checks.test.mjs"], ["quality"]],
   ["PR evidence uploader", ["scripts/pr-shots"], ["quality"]],
-  ["cross-module runtime contract", ["packages/core/runtimes/cli-version.ts"], ["frontend", "backend", "runtime", "quality", "e2e"]],
+  ["co-author trailer helper", ["scripts/co-author"], ["quality"]],
+  ["cross-module runtime contract", ["packages/core/runtimes/cli-version.ts"], ["frontend", "backend", "quality", "e2e"]],
   ["inbox type contract", ["packages/core/types/inbox.ts"], ["frontend", "backend", "quality", "e2e"]],
   ["theming reference generated by views tests", ["docs/theming.md"], ["frontend"]],
   ["app manifest checked by views tests", ["apps/mobile/package.json"], ["frontend", "quality"]],
-  ["shared quick action body contract", ["server/internal/handler/testdata/quick_action_bodies.json"], ["frontend", "backend", "runtime", "e2e"]],
+  ["shared quick action body contract", ["server/internal/handler/testdata/quick_action_bodies.json"], ["frontend", "backend", "e2e"]],
   ["lockfile", ["pnpm-lock.yaml"], ["frontend", "quality", "docs", "e2e"]],
   ["workspace catalog", ["pnpm-workspace.yaml"], ["frontend", "quality", "docs", "e2e"]],
   ["workspace package patch", ["patches/example.patch"], ["frontend", "quality", "docs", "e2e"]],
@@ -86,7 +98,7 @@ for (const [name, files, selected] of [
   ["dev fixtures", ["scripts/dev-fixtures.mjs"], ["quality", "e2e"]],
   ["fake Composio", ["scripts/fake-composio.mjs"], ["quality", "scripts"]],
   ["Composio spec tooling", ["scripts/composio-spec.mjs"], ["quality", "scripts"]],
-  ["Composio OpenAPI snapshot", ["server/pkg/composio/composiotest/openapi-v3.1.json"], ["backend", "runtime", "scripts", "e2e"]],
+  ["Composio OpenAPI snapshot", ["server/pkg/composio/composiotest/openapi-v3.1.json"], ["backend", "scripts", "e2e"]],
   ["CI configuration", [".github/ci-paths.json"], Object.keys(filters)],
 ]) {
   test(`PR and main select only affected scopes: ${name}`, () => {
@@ -141,6 +153,12 @@ function productionNeeds(gate, outputs) {
   }));
 }
 
+test("push filtering has the previous revision without retaining checkout credentials", () => {
+  const checkout = jobs.changes.split("      - name: Setup Node.js")[0];
+  assert.match(checkout, /^          fetch-depth: 0$/m);
+  assert.match(checkout, /^          persist-credentials: false$/m);
+});
+
 for (const gate of ["frontend", "backend"]) {
   test(`production ${gate} gate matches every dependency, condition and scope output`, () => {
     const mapping = productionMapping(gate);
@@ -167,7 +185,7 @@ for (const gate of ["frontend", "backend"]) {
     const mapping = productionMapping(gate);
     for (const job of Object.keys(mapping)) {
       // A docs-only run selects the standalone quality runner; a full run
-      // selects every other dependency, including the installer matrix.
+      // selects every other dependency, including the Linux installer.
       const outputs = job === "frontend-quality"
         ? decideScopes("pull_request", filterFiles(["apps/docs/content/guide.mdx"]))
         : decideScopes("workflow_dispatch", {});
@@ -460,4 +478,40 @@ test("the Go test scan follows relative paths, constants and repo-root helpers",
   const missing = uncoveredReads(root, reads, [".env.example", "examples/plugins/**", "scripts/*.sh"]);
   assert.equal(missingFilterMessage(missing).split("\n").at(-1),
     '  ".multica/environments.toml"  (read by server/pkg/a/a_test.go)');
+});
+
+test("web checks work with mobile excluded and mobile checks follow workspace membership", () => {
+  for (const job of ["frontend-build", "frontend-test"]) {
+    assert.doesNotMatch(jobs[job], /@multica\/mobile/);
+    assert.match(jobs[job], /--filter='!\.\/apps\/mobile'/);
+  }
+  const mobile = readFileSync(new URL("../.github/workflows/mobile-verify.yml", import.meta.url), "utf8");
+  const check = field(mobile, /pnpm list -r --depth=-1 --json \| node -e '([^']+)'/);
+  for (const enabled of [false, true]) {
+    const projects = [{ name: "@multica/web" }];
+    if (enabled) projects.push({ name: "@multica/mobile" });
+    const result = spawnSync(process.execPath, ["-e", check], {
+      input: JSON.stringify(projects), encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), `mobile=${enabled}`);
+  }
+  assert.match(mobile, /if: steps.workspace.outputs.mobile == 'true'\n        uses: actions\/setup-node@/);
+  assert.match(mobile, /if: steps.workspace.outputs.mobile == 'true'\n        run: pnpm install/);
+  assert.match(mobile, /if: steps.workspace.outputs.mobile == 'true'\n        run: pnpm exec turbo .*--filter=@multica\/mobile/);
+});
+
+test("both backend suites use the unprivileged CI entry point", () => {
+  assert.match(jobs["backend-tests"], /^        run: bash scripts\/ci-test-go\.sh regular$/m);
+  assert.match(jobs["backend-agent-tests"], /^        run: bash scripts\/ci-test-go\.sh agent$/m);
+});
+
+test("every shell script test runs in a workflow", () => {
+  const dir = new URL("../.github/workflows/", import.meta.url);
+  const workflows = readdirSync(dir).filter((name) => name.endsWith(".yml"))
+    .map((name) => readFileSync(new URL(name, dir), "utf8")).join("\n");
+  const tests = readdirSync(new URL(".", import.meta.url)).filter((name) => name.endsWith(".test.sh"));
+  assert.ok(tests.length > 0);
+  const unwired = tests.filter((name) => !new RegExp(`\\bbash scripts/${name.replaceAll(".", "\\.")}\\b`).test(workflows));
+  assert.deepEqual(unwired, [], "add a workflow step that runs each scripts/*.test.sh");
 });

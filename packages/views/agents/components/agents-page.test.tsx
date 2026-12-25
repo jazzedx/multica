@@ -20,6 +20,7 @@ import { AgentsPage } from "./agents-page";
 const mocks = vi.hoisted(() => ({
   agents: [] as Agent[],
   agentsLoading: false,
+  rosterFailed: false,
   runCounts: [] as Array<{ agent_id: string; run_count: number }>,
   runCountsPending: false,
   activity: {
@@ -34,7 +35,7 @@ const mocks = vi.hoisted(() => ({
     scope: "all",
     sortField: "lastActive" as string,
     sortDirection: "desc" as string,
-    hiddenColumns: ["created"] as string[],
+    hiddenColumns: ["access", "created"] as string[],
     filters: {
       availability: [] as string[],
       runtimes: [] as string[],
@@ -57,6 +58,21 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@tanstack/react-query", () => ({
   useQuery: (options: { queryKey?: readonly unknown[] }) => {
     const key = options.queryKey?.[0];
+    if (key === "members") {
+      return { data: [
+        { user_id: "user-1", name: "Alex", role: "owner" },
+        { user_id: "editor", name: "Taylor", role: "member" },
+        { user_id: "admin", name: "Casey", role: "admin" },
+        { user_id: "bot", name: "Bot account", role: "admin", kind: "service" },
+      ] };
+    }
+    if (key === "editor-roster") {
+      return {
+        data: [{ agent_id: "a-alpha", user_id: "editor" }],
+        isError: mocks.rosterFailed,
+        refetch: vi.fn(),
+      };
+    }
     if (key === "agents") {
       return {
         data: mocks.agents,
@@ -111,7 +127,7 @@ vi.mock("@multica/core/agents", () => ({
 vi.mock("@multica/core/agents/stores", () => ({
   useAgentsViewStore: (selector: (state: unknown) => unknown) =>
     selector(mocks.viewState),
-  AGENT_DEFAULT_HIDDEN_COLUMNS: ["created"],
+  AGENT_DEFAULT_HIDDEN_COLUMNS: ["access", "created"],
   AGENT_SCOPES: ["mine", "all", "archived"],
 }));
 
@@ -140,6 +156,7 @@ vi.mock("@multica/core/paths", () => ({
 vi.mock("@multica/core/workspace/queries", () => ({
   agentListOptions: () => ({ queryKey: ["agents"] }),
   memberListOptions: () => ({ queryKey: ["members"] }),
+  ownedAgentEditorsOptions: (ws: string, viewer: string) => ({ queryKey: ["editor-roster", ws, viewer] }),
   workspaceKeys: { agents: (wsId: string) => ["agents", wsId] },
 }));
 
@@ -150,14 +167,17 @@ vi.mock("@multica/core/runtimes", () => ({
 // View-layer children with heavy / portal deps — stub to keep the test focused
 // on the gate, not on avatars, row menus, the filter/display menus, or
 // tooltip portals.
-vi.mock("../../common/actor-avatar", () => ({ ActorAvatar: () => null }));
+vi.mock("../../common/actor-avatar", () => ({
+  ActorAvatar: ({ actorType, showStatusDot }: { actorType: string; showStatusDot?: boolean }) =>
+    actorType === "agent" && showStatusDot ? <i data-testid="status-dot" /> : null,
+}));
 vi.mock("./agent-row-actions", () => ({ AgentRowActions: () => null }));
 vi.mock("./agent-list-toolbar", () => ({
   AgentListFilterMenu: () => <div data-testid="agent-list-filter" />,
   countActiveFilterDimensions: (filters: Record<string, unknown[]>) =>
     Object.values(filters).filter((values) => values.length > 0).length,
 }));
-vi.mock("../presence", () => ({ availabilityConfig: {} }));
+vi.mock("../presence", () => ({ availabilityConfig: { online: { dotClass: "", textClass: "" } } }));
 vi.mock("@multica/ui/components/ui/skeleton", () => ({
   Skeleton: (props: Record<string, unknown>) => (
     <div data-testid="skeleton" {...props} />
@@ -250,6 +270,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.agents = [ALPHA, BETA];
   mocks.agentsLoading = false;
+  mocks.rosterFailed = false;
   mocks.runCounts = [];
   mocks.runCountsPending = false;
   mocks.activity = { byAgent: new Map(), loading: false };
@@ -482,5 +503,163 @@ describe("AgentsPage model column (GitHub #9500)", () => {
 
     expect(screen.getByText("Model")).toBeInTheDocument();
     expect(screen.getAllByText("claude").length).toBeGreaterThan(0);
+  });
+});
+
+describe("AgentsPage editor roster", () => {
+  it("separates individual grants from workspace managers and opens access for the right agent", async () => {
+    const adapter = renderPage();
+    expect(screen.getByText("No individual grants")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Taylor"));
+    const panel = within(await screen.findByRole("dialog"));
+    expect(panel.getByText("Agent owner")).toBeInTheDocument();
+    expect(panel.getByText("Workspace admins").parentElement).toHaveTextContent("Casey");
+    expect(panel.getByText("Individually granted").parentElement).toHaveTextContent("Taylor");
+    expect(panel.queryByText("Bot account")).toBeNull();
+    expect(adapter.push).not.toHaveBeenCalled();
+    fireEvent.click(panel.getByText("Manage access"));
+    expect(adapter.push).toHaveBeenCalledWith("/test-workspace/agents/a-alpha?view=access");
+  });
+
+  it.each([
+    { owner_id: "admin" }, { workspace_id: "elsewhere" },
+    { definition_source_id: "source" }, { system_key: "system" },
+  ])("hides grants on ineligible rows %o", (change) => {
+    mocks.agents = [{ ...ALPHA, ...change }, BETA];
+    renderPage();
+    expect(screen.queryByText("Taylor")).toBeNull();
+    expect(screen.queryByLabelText("Who can edit Alpha Agent")).toBeNull();
+    expect(screen.getByText("No individual grants")).toBeInTheDocument();
+  });
+
+  it("does not show stale names or claim no grants on error", () => {
+    mocks.rosterFailed = true;
+    renderPage();
+    expect(screen.queryByText("Taylor")).toBeNull();
+    expect(screen.queryByText("No individual grants")).toBeNull();
+    expect(screen.getAllByText("Retry").length).toBeGreaterThan(0);
+  });
+
+  it("respects the hidden column preference on narrow and wide screens", () => {
+    mocks.viewState.hiddenColumns.push("editors");
+    renderPage();
+    expect(screen.queryByText("Editors")).toBeNull();
+    expect(screen.queryByLabelText("Who can edit Alpha Agent")).toBeNull();
+  });
+});
+
+describe("AgentsPage owner column (VTX-66)", () => {
+  it("renders the owner column by default", () => {
+    mocks.viewState.sortField = "name";
+
+    renderPage();
+
+    expect(screen.getByText("Owner")).toBeInTheDocument();
+  });
+});
+
+it.each(["all", "mine"] as const)("shows the current shared name once and opens my own agent in %s", (scope) => {
+  mocks.viewState.scope = scope;
+  mocks.agents = [
+    makeAgent({ id: "source", name: "Current name", owner_id: "author", share_definition: true,
+      permission_mode: "public_to", invocation_targets: [{ target_type: "workspace", target_id: "workspace-1" }] }),
+    makeAgent({ id: "personal", name: "Old name · Me", definition_source_id: "source", runtime_id: "" }),
+  ];
+  renderPage();
+  const row = screen.getByText("Current name").closest('[role="row"]');
+  expect(row).toHaveAttribute("data-row-id", "personal");
+  expect(row).toHaveTextContent("From author · Link on first use");
+  expect(screen.queryByText("Old name · Me")).toBeNull();
+});
+
+it.each([
+  { owner_id: "another-member" },
+  { workspace_id: "other-workspace" },
+  { definition_unavailable: true },
+  { definition_source_id: undefined },
+])("keeps unrelated or unavailable agents separate %o", (overrides) => {
+  mocks.agents = [
+    makeAgent({ id: "shared", name: "Shared", owner_id: "author", share_definition: true, permission_mode: "public_to" }),
+    makeAgent({ id: "copy", name: "Personal", definition_source_id: "shared", ...overrides }),
+  ];
+  renderPage();
+  expect(screen.getByText("Shared")).toBeInTheDocument();
+  expect(screen.getByText("Personal")).toBeInTheDocument();
+});
+
+it.each([
+  ["folded under its shared agent", { owner_id: "author", share_definition: true, permission_mode: "public_to" as const }, "Current name"],
+  ["listed on its own", { owner_id: "another-member" }, "Personal"],
+])("tags my copy so it can be told from the shared agent when %s", (_case, source, copyName) => {
+  mocks.agents = [
+    makeAgent({ id: "source", name: "Current name", ...source }),
+    makeAgent({ id: "personal", name: "Personal", definition_source_id: "source" }),
+  ];
+  renderPage();
+  const copyRow = screen.getByText(copyName, { selector: "span" }).closest('[role="row"]') as HTMLElement;
+  expect(copyRow).toHaveAttribute("data-row-id", "personal");
+  expect(within(copyRow).getByText("Personal copy")).toBeInTheDocument();
+  expect(within(copyRow).queryByText("You")).toBeNull();
+  const sourceRow = document.querySelector('[role="row"][data-row-id="source"]');
+  if (sourceRow) expect(within(sourceRow as HTMLElement).queryByText("Personal copy")).toBeNull();
+});
+
+it("tags a copy 个人副本 in Chinese", () => {
+  mocks.agents = [makeAgent({ id: "personal", name: "Personal", definition_source_id: "gone" })];
+  renderPage("zh-Hans");
+  const row = screen.getByText("Personal").closest('[role="row"]') as HTMLElement;
+  expect(within(row).getByText("个人副本")).toBeInTheDocument();
+});
+
+describe("AgentsPage shared agents", () => {
+  const online = { availability: "online", runningCount: 0, queuedCount: 0 };
+  const shared = makeAgent({ id: "source", name: "Reviewer", owner_id: "author", share_definition: true,
+    permission_mode: "public_to", invocation_targets: [{ target_type: "workspace", target_id: null }] });
+  const row = (id: string) => document.querySelector(`[role="row"][data-row-id="${id}"]`) as HTMLElement;
+
+  beforeEach(() => {
+    mocks.presence.byAgent = new Map([["source", online], ["personal", online]]);
+  });
+
+  it("asks for a computer instead of showing the author's presence", () => {
+    mocks.agents = [shared];
+    renderPage();
+    expect(within(row("source")).getByText("Shared agent")).toBeInTheDocument();
+    expect(within(row("source")).getByText("Choose a computer")).toBeInTheDocument();
+    expect(within(row("source")).queryByText("Online")).toBeNull();
+    expect(within(row("source")).queryByTestId("status-dot")).toBeNull();
+  });
+
+  it("is written in Chinese too", () => {
+    mocks.agents = [shared];
+    renderPage("zh-Hans");
+    expect(within(row("source")).getByText("共享智能体")).toBeInTheDocument();
+    expect(within(row("source")).getByText("选择电脑后可用")).toBeInTheDocument();
+  });
+
+  it("keeps such a row out of the availability filter", () => {
+    mocks.agents = [shared];
+    mocks.viewState.filters.availability = ["online"];
+    renderPage();
+    expect(row("source")).toBeNull();
+  });
+
+  it.each([
+    ["the author", { owner_id: "user-1" }],
+    // Admins see every agent, including those not shared with them.
+    ["an admin who is not on the list", { invocation_targets: [{ target_type: "member" as const, target_id: "editor" }] }],
+  ])("keeps the ordinary status for %s", (_case, over) => {
+    mocks.agents = [{ ...shared, ...over }];
+    renderPage();
+    expect(within(row("source")).getByText("Online")).toBeInTheDocument();
+    expect(within(row("source")).queryByText("Choose a computer")).toBeNull();
+  });
+
+  it("says a copy's sharing is gone instead of showing its computer's presence", () => {
+    mocks.agents = [makeAgent({ id: "personal", name: "Personal", definition_source_id: "source", definition_unavailable: true })];
+    renderPage();
+    expect(within(row("personal")).getByText("Sharing unavailable")).toBeInTheDocument();
+    expect(within(row("personal")).queryByText("Online")).toBeNull();
+    expect(within(row("personal")).queryByTestId("status-dot")).toBeNull();
   });
 });

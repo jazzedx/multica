@@ -27,8 +27,13 @@ import koSquads from "./ko/squads.json";
 import koOverview from "./ko/overview.json";
 import koRequirements from "./ko/requirements.json";
 import koBilling from "./ko/billing.json";
+import koFeatureMap from "./ko/feature-map.json";
+import koNotifications from "./ko/notifications.json";
 
 const resources: LocaleResources = {
+  overview: koOverview,
+  "feature-map": koFeatureMap,
+  notifications: koNotifications,
   docs: koDocs,
   common: koCommon,
   auth: koAuth,
@@ -54,7 +59,6 @@ const resources: LocaleResources = {
   usage: koUsage,
   ui: koUi,
   squads: koSquads,
-  overview: koOverview,
   requirements: koRequirements,
   billing: koBilling,
 };

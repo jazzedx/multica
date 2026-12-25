@@ -25,6 +25,7 @@ import type { Agent, AppCatalogEntry } from "@multica/core/types";
 import { appAccountStatus } from "../../common/app-status";
 import { ComposioToolkitLogo } from "../../common/composio-toolkit-logo";
 import { useT } from "../../i18n";
+import { isCLIApp } from "../../common/native-app";
 import { useTeamAppAccess } from "../../common/use-team-app-access";
 import { scopeForNewApp } from "./agent-app-status";
 import { useAppCategoryLabel } from "../../apps/hooks/use-app-category-label";
@@ -97,7 +98,12 @@ export function AddAgentAppDialog({
           })),
           {
             toolkit_slug: app.slug,
-            account_scope: scopeForNewApp(overview.data, app.slug, app.recommended_scope, teamAccess.canAdd),
+            account_scope: scopeForNewApp(
+              overview.data,
+              app.slug,
+              app.recommended_scope,
+              teamAccess.canAdd && app.provider !== "multica_cli" && app.provider !== "multica_native" && !isCLIApp(app.slug, app, overview.data),
+            ),
             level: "write",
           },
         ],
@@ -114,7 +120,12 @@ export function AddAgentAppDialog({
   };
 
   const hint = (app: AppCatalogEntry) => {
-    const scope = scopeForNewApp(overview.data, app.slug, app.recommended_scope, teamAccess.canAdd);
+    const scope = scopeForNewApp(
+      overview.data,
+      app.slug,
+      app.recommended_scope,
+      teamAccess.canAdd && app.provider !== "multica_cli" && app.provider !== "multica_native" && !isCLIApp(app.slug, app, overview.data),
+    );
     const status = scope === "team"
       ? t(($) => $.add_app_dialog.team_connected)
       : statusLabel(appAccountStatus(overview.data, "personal", app.slug));
@@ -174,7 +185,7 @@ export function AddAgentAppDialog({
                     aria-label={t(($) => $.add_app_dialog.add_aria, { app: app.name || app.slug })}
                     onClick={() => add(app)}
                   >
-                    {adding === app.slug ? <Loader2 className="animate-spin" /> : <Plus />}
+                    {adding === app.slug ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : <Plus />}
                     {t(($) => $.add_app_dialog.add)}
                   </Button>
                 </li>

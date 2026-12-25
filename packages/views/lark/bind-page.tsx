@@ -65,7 +65,7 @@ export function LarkBindPage({ token }: { token: string | null }) {
     <div className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center p-6">
       <Card className="w-full">
         <CardContent className="space-y-4">
-          <h1 className="text-title font-semibold">{t(($) => $.lark_bind.page_title)}</h1>
+          <h1 className="text-title font-medium">{t(($) => $.lark_bind.page_title)}</h1>
           {state.kind === "idle" || state.kind === "redeeming" ? (
             <p className="text-body text-muted-foreground">{t(($) => $.lark_bind.redeeming)}</p>
           ) : state.kind === "needs-auth" ? (

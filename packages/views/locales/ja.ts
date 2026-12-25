@@ -27,8 +27,13 @@ import jaSquads from "./ja/squads.json";
 import jaOverview from "./ja/overview.json";
 import jaRequirements from "./ja/requirements.json";
 import jaBilling from "./ja/billing.json";
+import jaFeatureMap from "./ja/feature-map.json";
+import jaNotifications from "./ja/notifications.json";
 
 const resources: LocaleResources = {
+  overview: jaOverview,
+  "feature-map": jaFeatureMap,
+  notifications: jaNotifications,
   docs: jaDocs,
   common: jaCommon,
   auth: jaAuth,
@@ -54,7 +59,6 @@ const resources: LocaleResources = {
   usage: jaUsage,
   ui: jaUi,
   squads: jaSquads,
-  overview: jaOverview,
   requirements: jaRequirements,
   billing: jaBilling,
 };

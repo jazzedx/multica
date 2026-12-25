@@ -10,7 +10,8 @@ import { useInboxSelectionStore } from "@multica/core/inbox/selection-store";
 import { NO_PROJECT_SIDEBAR_SOURCE, projectSidebarSource, sidebarProjects } from "@multica/core/issues/sidebar-list";
 import { useSidebarProjectPrefs } from "@multica/core/issues/sidebar-project-prefs";
 import { useSidebarKeptStore } from "@multica/core/issues/stores/sidebar-kept-store";
-import { useSidebarTreeStore } from "@multica/core/issues/stores/sidebar-tree-store";
+import { useSidebarTreeStore, type SidebarLocateRequest } from "@multica/core/issues/stores/sidebar-tree-store";
+import { useShowsProjectActivity } from "@multica/core/projects";
 import { projectListOptions } from "@multica/core/projects/queries";
 import type { Project } from "@multica/core/types";
 import { resolveClickIntent, useHeldUntilArrival, useNavigation } from "../../navigation";
@@ -139,10 +140,16 @@ export function WorkPanel() {
     pathname === p.inbox() && inboxTabFromParam(searchParams.get("view")) === "inbox"
       ? searchParams.get("issue")
       : null;
+  const inboxOpenIssueId = inboxOpenKey && isIssueUuid(inboxOpenKey) ? inboxOpenKey : null;
   const inboxRows = useInboxSectionRows(wsId, inboxOpenKey);
   const treeClaimsIssue = clickedList !== undefined && clickedList !== PINS_LIST;
   const pins = usePanelPins(wsId, userId, pathname, treeClaimsIssue ? null : currentIssueId);
   const requestLocate = useSidebarTreeStore((s) => s.requestLocate);
+  // The row "Show in sidebar" last found, listed and marked until the page
+  // changes. Apart from the store's request, which ends once scrolled to.
+  const [located, setLocated] = useState<(SidebarLocateRequest & { page: string }) | null>(null);
+  const page = `${pathname}?${searchParams.get("issue") ?? ""}`;
+  if (located && located.page !== page) setLocated(null);
   const rememberClickedIssue = (event: React.MouseEvent) => {
     // A middle click opens a tab; other buttons open nothing.
     if (event.type === "auxclick" && event.button !== 1) return;
@@ -162,6 +169,7 @@ export function WorkPanel() {
     // page and its records where they are.
     if (resolveClickIntent(event) !== "push" || (event.shiftKey && !openInNewTab)) return;
     requestLocate(null);
+    setLocated(null);
     // An Inbox row opens the Inbox page, not an issue page.
     setClickedIssue(segment && list !== INBOX_LIST ? { segment, list } : null);
   };
@@ -179,6 +187,7 @@ export function WorkPanel() {
   // Opening an issue never opens its project: the tree changes only when the
   // user toggles a row or asks to show the issue there.
   const projectsCollapsed = useSidebarTreeStore((s) => s.projectsCollapsed);
+  useShowsProjectActivity(wsId, projectSettings.ordering === "updated" && !projectsCollapsed);
   const issueProjectId = currentIssue?.project_id ?? null;
   const showNoProject = !projectsCollapsed && projectSettings.showNoProject;
   // The Projects row the open issue belongs under: its project's, or "No project".
@@ -221,11 +230,15 @@ export function WorkPanel() {
   const setExpanded = useSidebarTreeStore((s) => s.setExpanded);
   const setProjectsCollapsed = useSidebarTreeStore((s) => s.setProjectsCollapsed);
   useEffect(() => {
-    if (!locate || locate.issueId !== currentIssueId) return;
+    if (!locate) return;
+    setLocated({ ...locate, page });
     setProjectsCollapsed(false);
     setExpanded(locate.source, true);
-    setClickedIssue({ segment: locate.issueId, list: locate.source });
-  }, [locate, currentIssueId, setExpanded, setProjectsCollapsed]);
+    if (locate.issueId === currentIssueId) {
+      setClickedIssue({ segment: locate.issueId, list: locate.source });
+    }
+  }, [locate, page, currentIssueId, setExpanded, setProjectsCollapsed]);
+  const openIssueId = currentIssueId ?? inboxOpenIssueId;
 
   return (
     <>
@@ -234,13 +247,14 @@ export function WorkPanel() {
           through the React tree, and must not reach rememberClickedIssue. */}
       <IssueContextMenuProvider variant="sidebar">
         <PanelBody onClickCapture={rememberClickedIssue} onAuxClickCapture={rememberClickedIssue}>
-          {wsId && <PinnedSection pins={pins} wsId={wsId} />}
+          {wsId && <PinnedSection pins={pins} wsId={wsId} openIssueId={openIssueId} />}
 
           {wsId && (
             <InboxSection
               wsId={wsId}
               rows={inboxRows}
               pathname={pathname}
+              openIssueId={openIssueId}
             />
           )}
           {wsId && <AutoArchivePromptDialog wsId={wsId} active={!!inboxOpenKey} />}
@@ -252,6 +266,7 @@ export function WorkPanel() {
               plainRowsLit={plainRowsLit}
               issueInAllIssues={issueInAllIssues}
               activeIssueId={currentIssueId}
+              openIssueId={openIssueId}
               litSource={litSource}
               actions={viewActions}
             />
@@ -266,8 +281,10 @@ export function WorkPanel() {
               totalProjects={activeProjectCount}
               plainRowsLit={plainRowsLit}
               activeIssueId={currentIssueId}
+              openIssueId={openIssueId}
               litSource={litSource}
               locatedSource={locatedSource}
+              located={located}
             />
           )}
         </PanelBody>

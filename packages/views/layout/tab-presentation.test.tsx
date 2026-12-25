@@ -30,11 +30,17 @@ vi.mock("@multica/core/paths", async (importOriginal) => ({
 vi.mock("../i18n", async () => {
   const layout = (await import("../locales/en/layout.json")).default;
   const chat = (await import("../locales/en/chat.json")).default;
-  const bundles: Record<string, unknown> = { layout, chat };
+  const overview = (await import("../locales/en/overview.json")).default;
+  const issues = (await import("../locales/en/issues.json")).default;
+  const boards = (await import("../boards/locales/en.json")).default;
+  const bundles: Record<string, unknown> = { layout, chat, overview, issues, boards };
   return {
     useT: (ns: string) => ({
       t: (select: (b: Record<string, unknown>) => string) =>
         select(bundles[ns] as Record<string, unknown>),
+      // No i18next instance: the boards bundle above stands in for its
+      // lazy registration.
+      i18n: {},
     }),
   };
 });
@@ -438,7 +444,7 @@ describe("useTabPresentation — restored issue tabs", () => {
     expect(result.current.titleResolved).toBe(true);
     expect(result.current.issueIdentity).toEqual({ id: issue.id, identifier: "MUL-7" });
     expect(qc.getQueryData(issueDetailOptions("ws1", issue.id).queryKey)).toEqual(issue);
-    expect(getIssue).toHaveBeenCalledExactlyOnceWith("MUL-7");
+    expect(getIssue).toHaveBeenCalledExactlyOnceWith("MUL-7", { workspace: { workspaceId: "ws1" } });
 
     act(() => onIssueUpdated(qc, "ws1", { ...issue, status: "done", status_category: "done", title: "Fixed" }));
     await waitFor(() => expect(result.current.visual).toMatchObject({ status: "done", category: "done" }));
@@ -452,7 +458,7 @@ describe("useTabPresentation — restored issue tabs", () => {
       useTabPresentation(`/acme/issues/${issue.id}`, undefined, { fetch: true }),
     ], { wrapper });
     await waitFor(() => expect(result.current.every((tab) => tab.title === "MUL-7: Restore tabs")).toBe(true));
-    expect(getIssue).toHaveBeenCalledExactlyOnceWith(issue.id);
+    expect(getIssue).toHaveBeenCalledExactlyOnceWith(issue.id, { workspace: { workspaceId: "ws1" } });
     expect(listIssueStatuses).toHaveBeenCalledExactlyOnceWith(true);
   });
 
@@ -514,7 +520,7 @@ describe("useTabPresentation — restored issue tabs", () => {
       () => useTabPresentation(`/acme/inbox?issue=${issue.id}`, "Saved", { fetch: true }), { wrapper },
     );
     await waitFor(() => expect(result.current.title).toBe("MUL-7: Restore tabs"));
-    expect(getIssue).toHaveBeenCalledExactlyOnceWith(issue.id);
+    expect(getIssue).toHaveBeenCalledExactlyOnceWith(issue.id, { workspace: { workspaceId: "ws1" } });
   });
 
   it.each(["n2", "unknown-notification"])("does not query an issue for the notification %s", async (key) => {
@@ -543,5 +549,30 @@ describe("useTabPresentation — restored issue tabs", () => {
     await act(() => qc.invalidateQueries({ queryKey: ["issues", "ws1"] }));
     await waitFor(() => expect(result.current.title).toBe("MUL-7: Changed while offline"));
     expect(result.current.visual).toMatchObject({ status: "done", category: "done" });
+  });
+});
+
+describe("registry-named surfaces", () => {
+  it.each([
+    ["/acme/boards", "Delivery efficiency"],
+    ["/acme/boards?view=delivery", "Project delivery"],
+    ["/acme/boards?view=ops", "Ops board"],
+    ["/acme/overview", "Overview"],
+    ["/acme/overview?board=agents", "Agent collaboration"],
+    ["/acme/overview?board=usage&scope=global", "Usage & cost"],
+  ])("titles %s after its board", (url, title) => {
+    expect(presentationOf(url).title).toBe(title);
+  });
+
+  it("names and draws the feedback hub instead of an unknown page", () => {
+    expect(presentationOf("/acme/feedback")).toEqual({
+      title: "Feedback hub",
+      visual: { kind: "icon", icon: "Megaphone" },
+    });
+  });
+
+  it("leaves other pages to the generic presentation", () => {
+    expect(presentationOf("/acme/issues").title).toBe("Issues");
+    expect(presentationOf("/acme/not-a-route").title).toBe("Unknown page");
   });
 });

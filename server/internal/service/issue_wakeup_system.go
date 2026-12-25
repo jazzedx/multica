@@ -49,7 +49,7 @@ var childDoneCondition = json.RawMessage(`{"type":"children_done","each_stage":t
 // neither the issue nor the workspace sets an instruction. The trigger facts
 // say which stage closed, which one is next and how many were cancelled.
 const ChildDoneDefaultInstruction = "Sub-issues of this issue have closed; the trigger facts list each stage and which one is next. " +
-	"If a later stage is waiting, check that its dependencies are met, then move its sub-issues out of backlog so they start. " +
+	"If a later stage is waiting, check that its dependencies are met, then promote its sub-issues (move them out of any parked status or assign them) so they start. " +
 	"If a sub-issue in the closed stages was cancelled rather than finished, decide whether its work is still needed before advancing. " +
 	"When every sub-issue is closed, bring their results together on this issue and move it forward, or mark it ready for review when nothing remains."
 
@@ -166,6 +166,11 @@ func (s *IssueWakeupService) processChildEvents(ctx context.Context, parentID pg
 	}
 	defer tx.Rollback(ctx)
 	q := s.Tasks.Queries.WithTx(tx)
+	// Take the parent before the events, in the same order as deletion.
+	parent, parentErr := q.LockSystemWakeupParent(ctx, parentID)
+	if parentErr != nil && !errors.Is(parentErr, pgx.ErrNoRows) {
+		return parentErr
+	}
 	events, err := q.ClaimChildEvents(ctx, parentID)
 	if err != nil || len(events) == 0 {
 		return err
@@ -196,12 +201,8 @@ func (s *IssueWakeupService) processChildEvents(ctx context.Context, parentID pg
 		}
 		return tx.Commit(ctx)
 	}
-	parent, err := q.GetIssue(ctx, parentID)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if errors.Is(parentErr, pgx.ErrNoRows) {
 		return finish()
-	}
-	if err != nil {
-		return err
 	}
 	active, err := wakeupIssueActive(ctx, q, parent)
 	if err != nil {
@@ -294,7 +295,15 @@ func (s *IssueWakeupService) ensureRule(ctx context.Context, parent db.Issue) er
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err = EnsureChildDoneRule(ctx, tx, s.Tasks.Queries.WithTx(tx), parent); err != nil {
+	q := s.Tasks.Queries.WithTx(tx)
+	current, err := q.LockSystemWakeupParent(ctx, parent.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err = EnsureChildDoneRule(ctx, tx, q, current); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -307,10 +316,11 @@ type wakeTarget struct {
 	ID      pgtype.UUID
 	Agent   db.Agent
 	SquadID pgtype.UUID
+	sharedWake
 }
 
 func (t wakeTarget) key() string {
-	return t.Type + ":" + util.UUIDToString(t.ID) + ":" + util.UUIDToString(t.Agent.ID) + ":" + util.UUIDToString(t.Agent.RuntimeID)
+	return t.Type + ":" + util.UUIDToString(t.ID) + ":" + util.UUIDToString(t.Agent.ID) + ":" + util.UUIDToString(t.Agent.RuntimeID) + ":" + util.UUIDToString(t.Person)
 }
 
 func resolveWakeTarget(ctx context.Context, q *db.Queries, issue db.Issue) (wakeTarget, error) {
@@ -326,6 +336,9 @@ func resolveWakeTarget(ctx context.Context, q *db.Queries, issue db.Issue) (wake
 		agent, err := q.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: issue.AssigneeID, WorkspaceID: issue.WorkspaceID})
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return target, err
+		}
+		if err == nil && (agent.ShareDefinition || agent.DefinitionSourceID.Valid) {
+			return target.resolveShared(ctx, q, issue, agent, nil)
 		}
 		if err == nil && usable(agent) {
 			target.Agent = agent
@@ -343,6 +356,9 @@ func resolveWakeTarget(ctx context.Context, q *db.Queries, issue db.Issue) (wake
 		leader, err := q.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: squad.LeaderID, WorkspaceID: issue.WorkspaceID})
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return target, err
+		}
+		if err == nil && !leader.DefinitionSourceID.Valid {
+			return target.resolveShared(ctx, q, issue, leader, &squad)
 		}
 		if err == nil && usable(leader) {
 			target.Agent = leader
@@ -420,26 +436,8 @@ func (s *IssueWakeupService) dispatchSystem(ctx context.Context, prev db.IssueWa
 		return err
 	}
 	q := s.Tasks.Queries.WithTx(tx)
-	if target.Agent.ID.Valid {
-		var fenced bool
-		if err = tx.QueryRow(ctx, "SELECT lock_task_owner_rows($1,$2,$3)", target.Agent.ID, prev.IssueID, target.Agent.RuntimeID).Scan(&fenced); err != nil {
-			return err
-		}
-		if !fenced {
-			return pgx.ErrNoRows
-		}
-	} else if _, err = q.LockWorkspaceForChatSessionCreate(ctx, prev.WorkspaceID); err != nil {
-		return err
-	}
-	issue, err := q.LockWakeupIssue(ctx, prev.IssueID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return qCleanupMissingWakeup(ctx, tx, prev.ID)
-	}
-	if err != nil {
-		return err
-	}
-	w, err := q.LockIssueWakeup(ctx, prev.ID)
-	if err != nil {
+	issue, w, err := lockWakeupDispatch(ctx, tx, q, prev, target.Agent)
+	if err != nil || !w.ID.Valid {
 		return err
 	}
 	if w.Revision != prev.Revision {
@@ -485,8 +483,23 @@ func (s *IssueWakeupService) dispatchSystem(ctx context.Context, prev db.IssueWa
 		return err
 	}
 	// A parked parent holds: nothing fires and nothing is marked as seen, so
-	// a stage that closed meanwhile wakes the assignee once it leaves backlog.
-	if issue.TriageState.Valid || issuestatus.Effective(ctx, q, issue.WorkspaceID, issue.Status) == "backlog" || blocked {
+	// a stage that closed meanwhile wakes the assignee once it leaves the parked status.
+	// For blockers_done, an unblock that happened before the status's parks_agent
+	// flag was disabled is treated as parked so toggling auto-start never
+	// retroactively starts issues for pre-toggle unblocks.
+	staleBlockerUnblock := false
+	if w.SystemRule.String == SystemRuleBlockersDone && w.ConditionState == "" && !blocked {
+		if !w.NextFireAt.Valid {
+			staleBlockerUnblock = true
+		} else {
+			allowed, err := issuestatus.CanDispatchRecoverySignal(ctx, q, issue.WorkspaceID, issue.Status, w.NextFireAt.Time)
+			if err != nil {
+				return err
+			}
+			staleBlockerUnblock = !allowed
+		}
+	}
+	if issue.TriageState.Valid || issuestatus.IsParked(ctx, q, issue.WorkspaceID, issue.Status) || blocked || staleBlockerUnblock {
 		if _, _, _, err = consumeConditionHints(ctx, tx, w.ID); err != nil {
 			return err
 		}
@@ -610,6 +623,9 @@ func (s *IssueWakeupService) dispatchSystem(ctx context.Context, prev db.IssueWa
 		if w.SystemRule.String == SystemRuleBlockersDone && current.Type != "member" {
 			facts["reason"] = "assignee_unavailable"
 		}
+		if reason := current.refusalReason(); reason != "" {
+			facts["reason"] = string(reason)
+		}
 		if current.Type == "member" {
 			facts["outcome"] = "notified"
 			details, _ := json.Marshal(facts)
@@ -637,7 +653,7 @@ func (s *IssueWakeupService) dispatchSystem(ctx context.Context, prev db.IssueWa
 		return commit()
 	}
 	agent := current.Agent
-	task, err := q.FindPendingWakeupTask(ctx, util.UUIDToString(w.ID))
+	task, err := pendingSystemRun(ctx, q, w, current)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
@@ -696,7 +712,7 @@ func (s *IssueWakeupService) dispatchSystem(ctx context.Context, prev db.IssueWa
 			return commit()
 		}
 	}
-	attr, err := s.childDoneRunAs(ctx, issue, agent)
+	attr, err := s.wakeRunAs(ctx, issue, current)
 	if err != nil {
 		return err
 	}
@@ -752,7 +768,7 @@ func (s *IssueWakeupService) dispatchSystem(ctx context.Context, prev db.IssueWa
 		// inheritance from that origin requires squad membership.
 		usageSquadID = resolveIssueOriginSquadID(ctx, q, issue, agent.ID)
 	}
-	contextJSON, _ := json.Marshal(map[string]any{"wakeup_id": util.UUIDToString(w.ID), "wakeup_revision": w.Revision, "wakeup_evidence": evidence, "wakeup_system": w.SystemRule.String})
+	contextJSON, _ := json.Marshal(stampSquadDefinition(map[string]any{"wakeup_id": util.UUIDToString(w.ID), "wakeup_revision": w.Revision, "wakeup_evidence": evidence, "wakeup_system": w.SystemRule.String}, current.DefinitionID))
 	task, err = q.CreateWakeupTask(ctx, db.CreateWakeupTaskParams{
 		ID: dbid.NewV7(), AgentID: agent.ID, RuntimeID: agent.RuntimeID, IssueID: issue.ID, Priority: priorityToInt(issue.Priority),
 		TriggerSummary: pgtype.Text{String: systemTriggerSummary(w), Valid: true}, HandoffNote: pgtype.Text{String: noteText, Valid: true},

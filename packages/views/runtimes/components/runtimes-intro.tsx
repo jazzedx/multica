@@ -1,5 +1,6 @@
 "use client";
 
+import { deploymentOffers } from "@multica/core/deployment";
 import type { ReactNode } from "react";
 import { Check, Download, Laptop, Server, SquareTerminal } from "@multica/ui/icons";
 import { buttonVariants } from "@multica/ui/components/ui/button";
@@ -19,7 +20,7 @@ const MACHINE = "studio-mbp";
 const REMOTE_MACHINE = "ci-runner-02";
 const DETECTED = ["claude", "codex", "cursor", "copilot"];
 const SETUP_COMMANDS = [
-  "curl -fsSL …/multica/main/scripts/n | bash",
+  "curl -fsSL …/api/cli/install.sh | bash",
   "multica setup",
 ];
 export function RuntimesIntro({
@@ -60,7 +61,7 @@ export function RuntimesIntro({
         t(($) => $.page.columns.status),
       ]}
       action={action}
-      secondaryAction={
+      secondaryAction={deploymentOffers().desktopApp && (
         <a
           href="/download"
           target="_blank"
@@ -70,7 +71,7 @@ export function RuntimesIntro({
           <Download aria-hidden="true" />
           {t(($) => $.page.rows.download_desktop)}
         </a>
-      }
+      )}
     >
       <FeatureIntroCarousel label={t(($) => $.intro.title)} slides={slides} />
     </FeatureIntro>

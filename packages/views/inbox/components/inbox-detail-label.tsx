@@ -19,6 +19,7 @@ export function useTypeLabels(): Record<InboxItemType, string> {
   return {
     issue_assigned: t(($) => $.types.issue_assigned),
     issue_subscribed: t(($) => $.types.issue_subscribed),
+    issue_snoozed: t(($) => $.types.issue_snoozed),
     issue_created: t(($) => $.types.issue_created),
     unassigned: t(($) => $.types.unassigned),
     assignee_changed: t(($) => $.types.assignee_changed),
@@ -32,6 +33,7 @@ export function useTypeLabels(): Record<InboxItemType, string> {
     doc_mentioned: t(($) => $.types.doc_mentioned),
     review_requested: t(($) => $.types.review_requested),
     task_completed: t(($) => $.types.task_completed),
+    repository_changed: t(($) => $.types.repository_changed),
     task_failed: t(($) => $.types.task_failed),
     agent_blocked: t(($) => $.types.agent_blocked),
     agent_completed: t(($) => $.types.agent_completed),
@@ -46,6 +48,7 @@ export function useTypeLabels(): Record<InboxItemType, string> {
     blockers_done: t(($) => $.types.blockers_done),
     project_owner_joined: t(($) => $.types.project_owner_joined),
     app_action_requested: t(($) => $.types.app_action_requested),
+    agent_question: t(($) => $.types.agent_question),
     app_action_reminder: t(($) => $.types.app_action_reminder),
     app_connect_requested: t(($) => $.types.app_connect_requested),
     app_action_result: t(($) => $.types.app_action_result),
@@ -140,14 +143,14 @@ export function InboxDetailLabel({ item }: { item: InboxItem }) {
       if (identifier) return <span>{t(($) => $.labels.created_with_agent, { identifier })}</span>;
       return <span>{typeLabels[item.type]}</span>;
     }
-    case "quick_create_failed": {
-      const detail = getQuickCreateOutcomeDetail(item);
-      if (detail) return <span>{t(($) => $.labels.failed_with_detail, { detail })}</span>;
+    // The stored detail is the runtime's raw error (stderr,
+    // colour codes, config warnings), which reads as noise in a row. The row
+    // says what happened; the detail pane keeps the error under "Technical details".
+    case "quick_create_failed":
       return <span>{typeLabels[item.type]}</span>;
-    }
     case "quick_create_unconfirmed": {
-      // Deliberately NOT the failed_with_detail label: the outcome is unknown,
-      // so the detail is shown as-is with no "Failed:" framing.
+      // Deliberately no "Failed:" framing: the outcome is unknown, so the
+      // detail is shown as-is.
       const detail = getQuickCreateOutcomeDetail(item);
       if (detail) return <span>{detail}</span>;
       return <span>{typeLabels[item.type]}</span>;
