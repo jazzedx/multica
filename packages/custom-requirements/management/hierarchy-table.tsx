@@ -134,7 +134,7 @@ export function HierarchyTable({
                     epicSelected ? "bg-primary/5" : undefined,
                   )}
                 >
-                  <td className="px-2 py-2.5">
+                  <td className="px-2 py-2">
                     {epic.children.length > 0 ? (
                       <button
                         type="button"
@@ -158,7 +158,7 @@ export function HierarchyTable({
                       </button>
                     ) : null}
                   </td>
-                  <td className="px-3 py-2.5">
+                  <td className="px-3 py-2">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-mono text-caption text-muted-foreground">
                         {epic.requirement.id}
@@ -177,7 +177,7 @@ export function HierarchyTable({
                       </span>
                     </div>
                   </td>
-                  <td className="px-3 py-2.5">
+                  <td className="px-3 py-2">
                     <div className="text-label">{COPY.sources[epic.sourceWorkbench]}</div>
                     {epic.requirement.sourceName ? (
                       <div className="text-caption text-muted-foreground">
@@ -190,7 +190,7 @@ export function HierarchyTable({
                       </div>
                     ) : null}
                   </td>
-                  <td className="px-3 py-2.5">
+                  <td className="px-3 py-2">
                     <Badge variant={epic.phase === "terminated" ? "outline" : "secondary"}>
                       {COPY.phases[epic.phase]}
                     </Badge>
@@ -201,7 +201,7 @@ export function HierarchyTable({
                       {COPY.childCount(epic.children.length)}
                     </div>
                   </td>
-                  <td className="px-3 py-2.5">
+                  <td className="px-3 py-2">
                     <div className="flex flex-wrap gap-1">{docChips(epic)}</div>
                     {epic.children.length === 0 ? (
                       <div className="mt-1 flex flex-wrap items-center gap-1 text-caption text-muted-foreground">
@@ -220,7 +220,7 @@ export function HierarchyTable({
                       </div>
                     ) : null}
                   </td>
-                  <td className="px-3 py-2.5">
+                  <td className="px-3 py-2">
                     {epicIssues.length > 0 ? (
                       <div className="flex flex-wrap gap-1">
                         {epicIssues.map((issue) => (
@@ -236,7 +236,7 @@ export function HierarchyTable({
                       </div>
                     ) : null}
                   </td>
-                  <td className="px-3 py-2.5">
+                  <td className="px-3 py-2">
                     <div className="text-caption text-muted-foreground">
                       {updated ? COPY.updatedAt(updated) : COPY.dash}
                     </div>
@@ -288,8 +288,8 @@ export function HierarchyTable({
                             featureSelected ? "bg-primary/5" : undefined,
                           )}
                         >
-                          <td className="px-2 py-2.5" />
-                          <td className="py-2.5 pr-3 pl-8">
+                          <td className="px-2 py-2" />
+                          <td className="py-2 pr-3 pl-8">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="font-mono text-caption text-muted-foreground">
                                 {feature.requirement.id}
@@ -309,10 +309,10 @@ export function HierarchyTable({
                               </span>
                             </div>
                           </td>
-                          <td className="px-3 py-2.5 text-label">
+                          <td className="px-3 py-2 text-label">
                             {COPY.sources[feature.sourceWorkbench]}
                           </td>
-                          <td className="px-3 py-2.5">
+                          <td className="px-3 py-2">
                             <Badge
                               variant={
                                 feature.devState === "blocked"
@@ -330,7 +330,7 @@ export function HierarchyTable({
                               </div>
                             ) : null}
                           </td>
-                          <td className="px-3 py-2.5">
+                          <td className="px-3 py-2">
                             <div className="flex flex-wrap gap-1">
                               <Badge
                                 variant={
@@ -348,7 +348,7 @@ export function HierarchyTable({
                               </Badge>
                             </div>
                           </td>
-                          <td className="px-3 py-2.5">
+                          <td className="px-3 py-2">
                             {feature.devIssues.length > 0 ? (
                               <div className="flex flex-wrap gap-1">
                                 {feature.devIssues.map((issue) => (
@@ -361,7 +361,7 @@ export function HierarchyTable({
                               </span>
                             )}
                           </td>
-                          <td className="px-3 py-2.5">
+                          <td className="px-3 py-2">
                             <div className="text-caption text-muted-foreground">
                               {featureUpdated ? COPY.updatedAt(featureUpdated) : COPY.dash}
                             </div>

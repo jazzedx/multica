@@ -372,7 +372,7 @@ afterEach(() => {
 });
 
 describe("RequirementManagementPage", () => {
-  it("renders the Epic ledger with metrics, tabs, child rows and chain detail", async () => {
+  it("renders the Epic ledger with compact stats, tabs, child rows and chain detail", async () => {
     renderPage();
     expect(await screen.findByText("订单导出与批量对账")).toBeTruthy();
     expect((await screen.findAllByText(/MULT-238/)).length).toBeGreaterThan(0);
@@ -382,6 +382,14 @@ describe("RequirementManagementPage", () => {
     expect(screen.getByRole("tab", { name: /全部/ }).textContent).toContain("2");
     expect(screen.getByRole("tab", { name: /研发中/ }).textContent).toContain("1");
     expect(screen.getByRole("tab", { name: /文档设计/ }).textContent).toContain("1");
+
+    const stats = screen.getByLabelText(COPY.statsLabel);
+    expect(stats.textContent).toContain("待创建 Issue 0");
+    expect(stats.textContent).toContain("研发 Issue 1");
+    expect(stats.textContent).toContain("进行中 1 · 已完成 0");
+    expect(stats.textContent).toContain("阻塞 0");
+    expect(screen.queryByText("需关注")).toBeNull();
+    expect(screen.queryByText(/当前筛选共/)).toBeNull();
 
     const epicRow = document.querySelector('[data-requirement="REQ-101"]');
     const childRow = document.querySelector('[data-requirement="REQ-104"]');
@@ -396,6 +404,62 @@ describe("RequirementManagementPage", () => {
     expect(within(detail).getByText("MULT-238")).toBeTruthy();
     expect(within(detail).getByText("实现订单导出接口")).toBeTruthy();
     expect(within(detail).getByText("线性研发流水线")).toBeTruthy();
+  });
+
+  it("keeps the compact stats in sync with phase tabs and filters", async () => {
+    renderPage();
+    await screen.findByText("订单导出与批量对账");
+    const stats = () => screen.getByLabelText(COPY.statsLabel).textContent ?? "";
+
+    fireEvent.change(screen.getByLabelText(COPY.searchLabel), { target: { value: "会员" } });
+    await waitFor(() => expect(mocks.navUrl).toContain("q="));
+    expect(await screen.findByText("会员积分互通")).toBeTruthy();
+    await waitFor(() => expect(stats()).toContain("研发 Issue 0"));
+    expect(stats()).toContain("待创建 Issue 0");
+    expect(stats()).toContain("阻塞 0");
+
+    fireEvent.click(screen.getByRole("button", { name: COPY.clearFilters }));
+    await waitFor(() => expect(mocks.navUrl).toBe("/acme/cockpit/requirements"));
+    expect(stats()).toContain("研发 Issue 1");
+
+    fireEvent.click(screen.getByRole("tab", { name: /已交付/ }));
+    await waitFor(() => expect(mocks.navUrl).toContain("phase=done"));
+    expect(await screen.findByText(COPY.noMatch)).toBeTruthy();
+    expect(stats()).toContain("研发 Issue 0");
+  });
+
+  it("uses the same blocked rule for the compact stat and the blocked filter", async () => {
+    mocks.childrenByParent = new Map([
+      [
+        "issue-104",
+        [
+          issue({
+            id: "dev-uuid-1",
+            number: 238,
+            identifier: "MULT-238",
+            title: "实现订单导出接口",
+            description: null,
+            status: "flow_blocked",
+            status_name: "阻塞/需介入",
+            parent_issue_id: "issue-104",
+            labels: [],
+            created_at: "2026-12-11T00:00:00Z",
+            updated_at: "2026-12-12T00:00:00Z",
+          }),
+        ],
+      ],
+    ]);
+    renderPage();
+    await screen.findByText("订单导出与批量对账");
+    await waitFor(() =>
+      expect(screen.getByLabelText(COPY.statsLabel).textContent).toContain("阻塞 1"),
+    );
+
+    fireEvent.click(screen.getByLabelText(COPY.blockedLabel));
+    await waitFor(() => expect(mocks.navUrl).toContain("blocked=1"));
+    await waitFor(() => expect(screen.getByLabelText(COPY.statsLabel).textContent).toContain("阻塞 1"));
+    expect(document.querySelector('[data-requirement="REQ-101"]')).toBeTruthy();
+    expect(document.querySelector('[data-requirement="REQ-098"]')).toBeNull();
   });
 
   it("collapses and expands an Epic's Feature/Story children", async () => {
