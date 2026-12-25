@@ -7,12 +7,12 @@ import { useAuthStore } from "@multica/core/auth";
 import { paths } from "@multica/core/paths";
 import { MAX_FILE_SIZE } from "@multica/core/constants/upload";
 import { docCommentsOptions, docTreeOptions, useCreateDoc, useUpdateDoc } from "@multica/core/docs";
-import { useCreateIssue } from "@multica/core/issues";
+import { useCreateIssue, useUpdateIssue } from "@multica/core/issues";
 import { issueWorkflowListOptions, workflowMiddleKeys } from "@multica/core/issue-workflows";
 import { labelListOptions } from "@multica/core/labels/queries";
 import { propertyListOptions } from "@multica/core/properties/queries";
 import { projectDetailOptions } from "@multica/core/projects/queries";
-import type { CreateDocRequest, IssuePriority, IssueProperty, Project } from "@multica/core/types";
+import type { CreateDocRequest, IssuePriority, IssueProperty, IssuePropertyValues, Project } from "@multica/core/types";
 import {
   AlertCircle,
   AlertTriangle,
@@ -59,13 +59,34 @@ import {
   resolveRequirementProperties,
   type RequirementSource,
 } from "../../model";
-import { RequirementDetail } from "../requirement-detail";
-import { requirementStateOf } from "./requirement-model";
+import { RequirementBoard } from "./requirement-board";
+import { RequirementDetailPanel, type RequirementConfirmationInput } from "./requirement-detail";
+import {
+  CONFIRMER_PROPERTY_NAME,
+  CONFIRMER_ROLES,
+  REQUIREMENT_STATE_PROPERTY_NAME,
+  REQUIREMENT_STATES,
+  REQUIREMENT_PRIORITIES,
+  confirmerOf,
+  confirmerOptionId,
+  filterRequirements,
+  hasRequirementProperties,
+  requirementStateOf,
+  requirementStateOptionId,
+  requirementsLinkedToEntry,
+  sectionEditPatch,
+  transitionPatch,
+  type RequirementFilter,
+  type RequirementSectionField,
+  type RequirementState,
+} from "./requirement-model";
 import type { RequirementPrdSource } from "../requirement-context";
 import {
+  REQUIREMENT_VIEW_PARAMS,
   requirementOriginLabel,
   workbenchSliceLabel,
   workbenchUrl,
+  type RequirementViewKey,
   type WorkbenchRequirement,
 } from "../workbench-model";
 import {
@@ -229,7 +250,7 @@ import {
   supplementMaterialBody,
   type MaterialPipelineIo,
 } from "./evidence-pipeline";
-import { evidenceHref, parseEvidenceParams, parseEvidenceRef, refFromCitation, resolveEvidenceRef, type EvidenceRef } from "./evidence-references";
+import { evidenceHref, formatEvidenceRef, parseEvidenceParams, parseEvidenceRef, refFromCitation, resolveEvidenceRef, type EvidenceRef } from "./evidence-references";
 import { EvidenceReferenceCard } from "./evidence-reference-card";
 import { MaterialParagraphs } from "./material-paragraphs";
 import {
@@ -377,6 +398,7 @@ interface CandidateSeed {
   title: string;
   description: string;
   materials: string[];
+  evidenceRefs?: string[];
   knowledge: string[];
 }
 
@@ -657,8 +679,6 @@ export function ResearchWorkbench({
   projectRequirements,
   selected,
   contracts,
-  prd,
-  requirementContext,
   onSelectRequirement,
   onChanged,
   onOpenWorkbench,
@@ -708,6 +728,12 @@ export function ResearchWorkbench({
   const [navQuery, setNavQuery] = useState("");
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
   const [knowledgeView, setKnowledgeView] = useState<KnowledgeViewKey>("pages");
+  const reqViewParam = navigation?.searchParams.get("reqView")?.trim().toLowerCase() || "";
+  const [reqView, setReqView] = useState<RequirementViewKey>(() =>
+    (REQUIREMENT_VIEW_PARAMS as readonly string[]).includes(reqViewParam)
+      ? (reqViewParam as RequirementViewKey)
+      : "list",
+  );
   const [previewMaterialId, setPreviewMaterialId] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [editing, setEditing] = useState<{ category: KnowledgeBaseCategory; entry?: KnowledgeBaseEntry } | null>(null);
@@ -1919,6 +1945,13 @@ export function ResearchWorkbench({
     }
   }, [knowledgeViewParam]);
   useEffect(() => {
+    if ((REQUIREMENT_VIEW_PARAMS as readonly string[]).includes(reqViewParam)) {
+      setReqView(reqViewParam as RequirementViewKey);
+    } else {
+      setReqView("list");
+    }
+  }, [reqViewParam]);
+  useEffect(() => {
     if (!catalog || !knowledgePageParam) return;
     const page = buildPageCatalog(catalog).find((item) => item.id === knowledgePageParam);
     if (!page) {
@@ -2107,6 +2140,7 @@ export function ResearchWorkbench({
     const nextMaterialStatus = next === "materials" ? options?.materialStatus ?? null : null;
     const nextKnowledgeView =
       next === "knowledge" && options?.knowledgeView === "review" ? "review" : null;
+    const nextReqView = next === "requirements" && reqView === "board" ? "board" : null;
     lastLocateRef.current = `||${param}|${nextFilter ?? ""}`;
     if (navigation) {
       const href = workbenchUrl(slug, "research", {
@@ -2117,8 +2151,37 @@ export function ResearchWorkbench({
         anchor: next === "materials" ? options?.anchor ?? null : null,
         materialStatus: nextMaterialStatus,
         knowledgeView: nextKnowledgeView,
+        reqView: nextReqView,
       });
       navigation.push(nextFilter ? `${href}&filter=${nextFilter}` : href);
+    }
+  };
+
+  const changeReqView = (next: RequirementViewKey) => {
+    setReqView(next);
+    if (!navigation) return;
+    navigation.push(
+      workbenchUrl(slug, "research", {
+        project: project.id,
+        req: selected?.id ?? null,
+        zone: "requirements",
+        reqView: next === "list" ? null : next,
+      }),
+    );
+  };
+
+  const openRequirement = (requirementId: string) => {
+    setZone("requirements");
+    setSelectedEntryId(null);
+    if (navigation) {
+      navigation.push(
+        workbenchUrl(slug, "research", {
+          project: project.id,
+          req: requirementId,
+          zone: "requirements",
+          reqView: reqView === "board" ? "board" : null,
+        }),
+      );
     }
   };
 
@@ -2182,10 +2245,15 @@ export function ResearchWorkbench({
 
   const createCandidateFromEntry = (row: CanvasEntry) => {
     const evidence = catalog ? evidenceForEntry(catalog, row.entry) : [];
+    const evidenceRefs = (row.entry.evidenceRefs ?? [])
+      .map((ref) => parseEvidenceRef(ref))
+      .filter((ref): ref is EvidenceRef => ref !== null)
+      .map((ref) => formatEvidenceRef(ref));
     setCandidateSeed({
       title: row.entry.title,
       description: row.entry.content,
       materials: evidence.map((material) => material.materialId).filter(Boolean),
+      evidenceRefs,
       knowledge: [row.entry.id],
     });
     setZone("requirements");
@@ -2490,17 +2558,19 @@ export function ResearchWorkbench({
             </div>
           ) : zone === "requirements" ? (
             <div className="grid min-h-0 min-w-0 grid-cols-1 gap-3 overflow-y-auto pr-0.5">
-              <OutputZone
+              <RequirementsZone
                 topActions={topActions()}
                 wsId={wsId}
                 project={project}
                 candidates={candidates}
                 selected={selected}
                 contracts={contracts}
-                prd={prd}
-                requirementContext={requirementContext}
                 catalog={catalog}
+                definitions={propertyDefinitions}
                 seed={candidateSeed}
+                view={reqView}
+                onViewChange={changeReqView}
+                actor={reviewActor}
                 onSeedConsumed={() => setCandidateSeed(null)}
                 onSelectRequirement={onSelectRequirement}
                 onChanged={onChanged}
@@ -2508,6 +2578,11 @@ export function ResearchWorkbench({
                 onGoDocsAnalysis={goDocsAnalysis}
                 onGoKnowledge={() => selectZone("knowledge")}
                 onAddMaterial={(trigger) => openDeliver("text", trigger)}
+                onOpenEvidence={(ref) => {
+                  if (navigation) navigation.push(evidenceHref(slug, project.id, ref));
+                }}
+                onOpenMaterial={(materialId) => selectZone("materials", { material: materialId })}
+                onOpenKnowledge={(entryId) => selectKnowledgePage(entryId)}
               />
             </div>
           ) : zone === "knowledge" && knowledgeView !== "pages" ? (
@@ -2686,6 +2761,14 @@ export function ResearchWorkbench({
                       }))}
                     onGoReview={() => switchKnowledgeView("review")}
                     busy={busy}
+                    linkedRequirements={requirementsLinkedToEntry(candidates, selectedKnowledgePage.id).map(
+                      (row) => ({
+                        id: row.id,
+                        title: row.title,
+                        state: requirementStateOf(row, propertyDefinitions),
+                      }),
+                    )}
+                    onOpenRequirement={openRequirement}
                     onSelectPage={selectKnowledgePage}
                     onCreateHint={(title) => setNotice(RESEARCH_COPY.knowledge.linksNotCreatedHint(title))}
                     onOpenEvidence={(ref) => {
@@ -8265,16 +8348,18 @@ function EntryEditor({
 // Output / candidate requirements (unchanged capability)
 // ---------------------------------------------------------------------------
 
-function OutputZone({
+function RequirementsZone({
   wsId,
   project,
   candidates,
   selected,
   contracts,
-  prd,
-  requirementContext,
   catalog,
+  definitions,
   seed,
+  view,
+  onViewChange,
+  actor,
   onSeedConsumed,
   onSelectRequirement,
   onChanged,
@@ -8282,6 +8367,9 @@ function OutputZone({
   onGoDocsAnalysis,
   onGoKnowledge,
   onAddMaterial,
+  onOpenEvidence,
+  onOpenMaterial,
+  onOpenKnowledge,
   topActions,
 }: {
   topActions: React.ReactNode;
@@ -8290,10 +8378,12 @@ function OutputZone({
   candidates: readonly WorkbenchRequirement[];
   selected: WorkbenchRequirement | null;
   contracts: readonly ContractRecord[];
-  prd: RequirementPrdSource | null;
-  requirementContext: OmacRequirementContext | null;
   catalog: ProjectKnowledgeBase | null;
+  definitions: readonly IssueProperty[];
   seed: CandidateSeed | null;
+  view: RequirementViewKey;
+  onViewChange: (view: RequirementViewKey) => void;
+  actor: string;
   onSeedConsumed: () => void;
   onSelectRequirement: (requirementId: string) => void;
   onChanged: () => void;
@@ -8301,8 +8391,12 @@ function OutputZone({
   onGoDocsAnalysis: (requirementId?: string | null) => void;
   onGoKnowledge: () => void;
   onAddMaterial: (trigger?: HTMLElement | null) => void;
+  onOpenEvidence: (ref: EvidenceRef) => void;
+  onOpenMaterial: (materialId: string) => void;
+  onOpenKnowledge: (entryId: string) => void;
 }) {
   const createIssue = useCreateIssue();
+  const updateIssue = useUpdateIssue();
   const labels = useQuery(labelListOptions(wsId));
   const properties = useQuery(propertyListOptions(wsId));
   const workflows = useQuery(issueWorkflowListOptions(wsId));
@@ -8320,6 +8414,15 @@ function OutputZone({
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [createdNotice, setCreatedNotice] = useState<string | null>(null);
+  const [filter, setFilter] = useState<RequirementFilter>({
+    state: "all",
+    priority: "all",
+    confirmer: "all",
+  });
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [writeError, setWriteError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const materialOptions = catalog?.materials ?? [];
   const knowledgeOptions = useMemo(
@@ -8327,13 +8430,27 @@ function OutputZone({
     [catalog],
   );
   const selectedCandidate = selected && candidates.some((row) => row.id === selected.id) ? selected : null;
-  const trace = selectedCandidate?.sourceTrace ?? null;
+  const filtered = useMemo(
+    () => filterRequirements(candidates, filter, definitions),
+    [candidates, filter, definitions],
+  );
+  const propertiesReady = hasRequirementProperties(definitions);
+  const stateDefinition = definitions.find((definition) => definition.name.trim() === REQUIREMENT_STATE_PROPERTY_NAME);
+  const confirmerDefinition = definitions.find((definition) => definition.name.trim() === CONFIRMER_PROPERTY_NAME);
+  const confirming = Boolean(selectedCandidate && confirmingId === selectedCandidate.id);
+
+  useEffect(() => {
+    setFilter({ state: "all", priority: "all", confirmer: "all" });
+    setConfirmingId(null);
+    setWriteError(null);
+    setNotice(null);
+  }, [project.id]);
 
   useEffect(() => {
     if (!seed) return;
     setTitle(seed.title);
     setDescription(seed.description);
-    setTraceMaterials(seed.materials);
+    setTraceMaterials(Array.from(new Set([...seed.materials, ...(seed.evidenceRefs ?? [])])));
     setTraceKnowledge(seed.knowledge);
     setFeedback("");
     setNote("");
@@ -8374,7 +8491,7 @@ function OutputZone({
         priority,
         project_id: project.id,
         label_ids: [labelIds.requirement, labelIds.source].filter((id): id is string => typeof id === "string"),
-        properties: requirementPropertyValues(propertyIds, targetVersion, { requirementType: "标准", startPhase: "调研", level: "L0" }),
+        properties: requirementPropertyValues(propertyIds, targetVersion, { requirementType: "标准", startPhase: "调研", level: "L0", requirementState: "候选" }),
       });
       const createdId = created.identifier || created.id;
       setTitle("");
@@ -8395,9 +8512,95 @@ function OutputZone({
     }
   };
 
+  const writeRequirement = async (
+    requirement: WorkbenchRequirement,
+    nextDescription: string,
+    propertySet?: IssuePropertyValues,
+  ): Promise<boolean> => {
+    const issueId = requirement.issueId ?? requirement.id;
+    setBusy(true);
+    setWriteError(null);
+    try {
+      await updateIssue.mutateAsync({
+        id: issueId,
+        description: nextDescription,
+        description_base: requirement.description ?? "",
+      });
+      if (propertySet && Object.keys(propertySet).length > 0) {
+        try {
+          await api.batchUpdateIssues([issueId], {}, { properties: { set: propertySet } });
+        } catch (propertyError) {
+          // The description already landed; refresh so the UI shows the change
+          // record and ask the user to retry the property write.
+          onChanged();
+          setWriteError(`${RESEARCH_COPY.requirementPropertyWriteFailed}${errorText(propertyError)}`);
+          return false;
+        }
+      }
+      onChanged();
+      return true;
+    } catch (error) {
+      const conflict = isRevisionConflict(error);
+      setWriteError(
+        `${RESEARCH_COPY.requirementWriteFailed}${conflict ? RESEARCH_COPY.requirementWriteConflict : errorText(error)}`,
+      );
+      if (conflict) onChanged();
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const transitionRequirement = async (
+    requirement: WorkbenchRequirement,
+    to: RequirementState,
+    options?: { note?: string; confirmation?: RequirementConfirmationInput },
+  ) => {
+    const from = requirementStateOf(requirement, definitions);
+    const result = transitionPatch({
+      description: requirement.description ?? "",
+      from,
+      to,
+      actor,
+      at: new Date(),
+      note: options?.note,
+      confirmation: options?.confirmation,
+    });
+    if (!result.ok) {
+      setWriteError(result.reason);
+      return;
+    }
+    const propertySet: IssuePropertyValues = {};
+    if (stateDefinition) {
+      propertySet[stateDefinition.id] = requirementStateOptionId(definitions, to);
+    }
+    if (to === "已确认" && options?.confirmation && confirmerDefinition) {
+      propertySet[confirmerDefinition.id] = confirmerOptionId(definitions, options.confirmation.role);
+    }
+    const ok = await writeRequirement(requirement, result.description, propertySet);
+    if (ok) {
+      setNotice(RESEARCH_COPY.requirementTransitionDone(to));
+      setConfirmingId(null);
+    }
+  };
+
+  const saveSection = async (field: RequirementSectionField, value: string | string[]) => {
+    if (!selectedCandidate) return;
+    const patch = sectionEditPatch({
+      description: selectedCandidate.description ?? "",
+      field,
+      value,
+      actor,
+      at: new Date(),
+    });
+    setNotice(null);
+    await writeRequirement(selectedCandidate, patch.description);
+  };
+
   return (
     <div
       data-output-zone
+      data-requirements-zone
       className="@container flex min-h-0 min-w-0 flex-1 flex-col gap-4"
     >
       <div className="flex min-w-0 flex-col gap-1.5">
@@ -8414,10 +8617,91 @@ function OutputZone({
           </div>
         </div>
         <p className="min-w-0 text-caption text-muted-foreground">{RESEARCH_COPY.outputHint}</p>
+        {!propertiesReady ? (
+          <p role="status" data-requirement-props-missing className="min-w-0 break-words text-caption text-muted-foreground">
+            {RESEARCH_COPY.requirementPropsMissing}
+          </p>
+        ) : null}
       </div>
+
+      {candidates.length > 0 ? (
+        <div data-requirement-toolbar className="flex min-w-0 flex-wrap items-center gap-2">
+          <div role="group" aria-label={RESEARCH_COPY.requirementViewLabel} className="flex items-center gap-1">
+            {(["list", "board"] as const).map((key) => (
+              <Button
+                key={key}
+                type="button"
+                size="xs"
+                variant={view === key ? "default" : "outline"}
+                aria-pressed={view === key}
+                data-requirement-view={key}
+                onClick={() => onViewChange(key)}
+              >
+                {key === "list" ? RESEARCH_COPY.requirementViewList : RESEARCH_COPY.requirementViewBoard}
+              </Button>
+            ))}
+          </div>
+          <label className="flex min-w-0 items-center gap-1 text-caption text-muted-foreground">
+            {RESEARCH_COPY.requirementFilterState}
+            <select
+              aria-label={RESEARCH_COPY.requirementFilterState}
+              value={filter.state}
+              onChange={(event) =>
+                setFilter((prev) => ({ ...prev, state: event.target.value as RequirementFilter["state"] }))
+              }
+              className={inputClass}
+            >
+              <option value="all">{RESEARCH_COPY.requirementFilterAll}</option>
+              {REQUIREMENT_STATES.map((state) => (
+                <option key={state} value={state}>{state}</option>
+              ))}
+            </select>
+          </label>
+          <label className="flex min-w-0 items-center gap-1 text-caption text-muted-foreground">
+            {RESEARCH_COPY.requirementFilterPriority}
+            <select
+              aria-label={RESEARCH_COPY.requirementFilterPriority}
+              value={filter.priority}
+              onChange={(event) =>
+                setFilter((prev) => ({ ...prev, priority: event.target.value as RequirementFilter["priority"] }))
+              }
+              className={inputClass}
+            >
+              <option value="all">{RESEARCH_COPY.requirementFilterAll}</option>
+              {REQUIREMENT_PRIORITIES.map((priorityValue) => (
+                <option key={priorityValue} value={priorityValue}>{priorityValue}</option>
+              ))}
+            </select>
+          </label>
+          <label className="flex min-w-0 items-center gap-1 text-caption text-muted-foreground">
+            {RESEARCH_COPY.requirementFilterConfirmer}
+            <select
+              aria-label={RESEARCH_COPY.requirementFilterConfirmer}
+              value={filter.confirmer}
+              onChange={(event) =>
+                setFilter((prev) => ({ ...prev, confirmer: event.target.value as RequirementFilter["confirmer"] }))
+              }
+              className={inputClass}
+            >
+              <option value="all">{RESEARCH_COPY.requirementFilterAll}</option>
+              {CONFIRMER_ROLES.map((role) => (
+                <option key={role} value={role}>{role}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+      ) : null}
 
       {createdNotice ? (
         <p role="status" className="min-w-0 break-words rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground">{createdNotice}</p>
+      ) : null}
+      {notice ? (
+        <p role="status" data-requirement-notice className="min-w-0 break-words rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground">{notice}</p>
+      ) : null}
+      {writeError ? (
+        <p role="alert" data-requirement-write-error className="min-w-0 break-words rounded-lg border px-3 py-2 text-caption">
+          <ErrorLine>{writeError}</ErrorLine>
+        </p>
       ) : null}
 
       {showCreate ? (
@@ -8448,17 +8732,46 @@ function OutputZone({
             {materialOptions.length === 0 ? (
               <p className="text-caption text-muted-foreground">{RESEARCH_COPY.materialEmpty}</p>
             ) : (
-              <div className="grid max-h-36 min-w-0 gap-1 overflow-y-auto sm:grid-cols-2">
-                {materialOptions.map((material) => (
-                  <label key={material.materialId || material.docId} className="flex min-w-0 items-center gap-2 text-label">
-                    <input type="checkbox" checked={traceMaterials.includes(material.materialId)} onChange={() => toggle(traceMaterials, material.materialId, setTraceMaterials)} />
-                    <span className="min-w-0 truncate">
-                      <span className="mr-1 font-mono text-caption text-muted-foreground">{material.materialId}</span>
-                      {materialDisplayName(material)}
-                    </span>
-                  </label>
-                ))}
-              </div>
+              <>
+                <p className="text-caption text-muted-foreground">{RESEARCH_COPY.candidateTraceMaterialsHint}</p>
+                {traceMaterials.length > 0 ? (
+                  <p data-trace-materials-selected className="min-w-0 break-words text-caption text-muted-foreground">
+                    {`${RESEARCH_COPY.candidateTraceMaterials}：${traceMaterials.join("、")}`}
+                  </p>
+                ) : null}
+                <div className="grid max-h-56 min-w-0 gap-2 overflow-y-auto sm:grid-cols-2">
+                  {materialOptions.map((material) => {
+                    const paragraphs = splitMaterialParagraphs(material.searchableText, material.speaker);
+                    return (
+                      <div key={material.materialId || material.docId} className="grid min-w-0 content-start gap-1 rounded-md border border-surface-border p-2">
+                        <label className="flex min-w-0 items-center gap-2 text-label">
+                          <input type="checkbox" checked={traceMaterials.includes(material.materialId)} onChange={() => toggle(traceMaterials, material.materialId, setTraceMaterials)} />
+                          <span className="min-w-0 truncate">
+                            <span className="mr-1 font-mono text-caption text-muted-foreground">{material.materialId}</span>
+                            {materialDisplayName(material)}
+                          </span>
+                        </label>
+                        {paragraphs.length > 0 ? (
+                          <div className="grid min-w-0 gap-0.5 pl-4">
+                            {paragraphs.map((paragraph) => {
+                              const ref = `${material.materialId}#${paragraph.anchor}`;
+                              return (
+                                <label key={paragraph.anchor} data-evidence-option={ref} className="flex min-w-0 items-center gap-2 text-caption text-muted-foreground">
+                                  <input type="checkbox" checked={traceMaterials.includes(ref)} onChange={() => toggle(traceMaterials, ref, setTraceMaterials)} />
+                                  <span className="min-w-0 truncate" title={paragraph.text}>
+                                    <span className="mr-1 font-mono">{RESEARCH_COPY.candidateTraceParagraph(paragraph.anchor)}</span>
+                                    {paragraph.text}
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
             )}
           </fieldset>
           <fieldset className="grid min-w-0 gap-1.5 rounded-lg border p-3 sm:col-span-2">
@@ -8526,16 +8839,35 @@ function OutputZone({
                 </div>
               </div>
             </div>
+          ) : view === "board" ? (
+            <RequirementBoard
+              requirements={filtered}
+              definitions={definitions}
+              selectedId={selectedCandidate?.id ?? null}
+              busy={busy}
+              onSelect={onSelectRequirement}
+              onTransition={(row, to) => void transitionRequirement(row, to)}
+              onRequestConfirm={(row) => {
+                onSelectRequirement(row.id);
+                setConfirmingId(row.id);
+              }}
+            />
           ) : (
             <CandidateTable
-              candidates={candidates}
+              candidates={filtered}
               contracts={contracts}
+              definitions={definitions}
               selectedId={selectedCandidate?.id ?? null}
               onSelect={onSelectRequirement}
               onGoDocsAnalysis={onGoDocsAnalysis}
               onOpenWorkbench={onOpenWorkbench}
             />
           )}
+          {candidates.length > 0 && filtered.length === 0 ? (
+            <p data-requirement-filter-empty className="min-w-0 text-caption text-muted-foreground">
+              {RESEARCH_COPY.requirementFilterEmpty}
+            </p>
+          ) : null}
           {candidates.length > 0 && !selectedCandidate ? (
             <div
               data-candidate-select-hint
@@ -8547,61 +8879,29 @@ function OutputZone({
         </div>
         {selectedCandidate ? (
           <div className="flex min-w-0 flex-col gap-3 @4xl:w-[380px] @4xl:shrink-0">
-            <section aria-label={RESEARCH_COPY.candidateTraceTitle} className="grid gap-2 rounded-xl border bg-card p-4">
-              <h3 className="text-label font-semibold">{RESEARCH_COPY.candidateTraceTitle}</h3>
-              {!trace?.present ? (
-                <p className="text-caption text-muted-foreground">{RESEARCH_COPY.candidateTraceEmpty}</p>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              {selectedCandidate.requirementType === "轻量" ? (
+                <p className="text-caption text-muted-foreground">{RESEARCH_COPY.candidateLightweightNote}</p>
               ) : (
-                <dl className="grid gap-1.5 text-caption">
-                  <div className="flex gap-1.5">
-                    <dt className="shrink-0 text-muted-foreground">{`${RESEARCH_COPY.candidateTraceSource}：`}</dt>
-                    <dd className="break-words">{trace.source ?? RESEARCH_COPY.materialNone}</dd>
-                  </div>
-                  {trace.materials.length > 0 ? (
-                    <div className="flex gap-1.5">
-                      <dt className="shrink-0 text-muted-foreground">{`${RESEARCH_COPY.candidateTraceMaterials}：`}</dt>
-                      <dd className="break-words">{trace.materials.join("、")}</dd>
-                    </div>
-                  ) : null}
-                  {trace.knowledge.length > 0 ? (
-                    <div className="flex gap-1.5">
-                      <dt className="shrink-0 text-muted-foreground">{`${RESEARCH_COPY.candidateTraceKnowledge}：`}</dt>
-                      <dd className="break-words">{trace.knowledge.join("、")}</dd>
-                    </div>
-                  ) : null}
-                  {trace.feedback ? (
-                    <div className="flex gap-1.5">
-                      <dt className="shrink-0 text-muted-foreground">{`${RESEARCH_COPY.candidateTraceFeedback}：`}</dt>
-                      <dd className="break-words">{trace.feedback}</dd>
-                    </div>
-                  ) : null}
-                  {trace.note ? (
-                    <div className="flex gap-1.5">
-                      <dt className="shrink-0 text-muted-foreground">{`${RESEARCH_COPY.candidateTraceNote}：`}</dt>
-                      <dd className="break-words">{trace.note}</dd>
-                    </div>
-                  ) : null}
-                </dl>
+                <Button type="button" size="xs" variant="outline" onClick={() => onGoDocsAnalysis(selectedCandidate.id)}>
+                  <ArrowRight aria-hidden="true" />
+                  {RESEARCH_COPY.candidateAnalyze}
+                </Button>
               )}
-              <div className="flex flex-wrap items-center gap-2">
-                {selectedCandidate.requirementType === "轻量" ? (
-                  <p className="text-caption text-muted-foreground">{RESEARCH_COPY.candidateLightweightNote}</p>
-                ) : (
-                  <Button type="button" size="xs" variant="outline" onClick={() => onGoDocsAnalysis(selectedCandidate.id)}>
-                    <ArrowRight aria-hidden="true" />
-                    {RESEARCH_COPY.candidateAnalyze}
-                  </Button>
-                )}
-              </div>
-            </section>
-            <RequirementDetail
+            </div>
+            <RequirementDetailPanel
               requirement={selectedCandidate}
-              contracts={contracts}
-              prd={prd}
-              requirementContext={requirementContext}
-              workbench="research"
-              onChanged={onChanged}
-              onOpenWorkbench={onOpenWorkbench}
+              definitions={definitions}
+              catalog={catalog}
+              projectId={project.id}
+              busy={busy}
+              confirming={confirming}
+              onConfirmingChange={(open) => setConfirmingId(open ? selectedCandidate.id : null)}
+              onTransition={(to, options) => void transitionRequirement(selectedCandidate, to, options)}
+              onSaveSection={(field, value) => void saveSection(field, value)}
+              onOpenEvidence={onOpenEvidence}
+              onOpenMaterial={onOpenMaterial}
+              onOpenKnowledge={onOpenKnowledge}
             />
           </div>
         ) : null}
@@ -8614,6 +8914,7 @@ function OutputZone({
 function CandidateTable({
   candidates,
   contracts,
+  definitions,
   selectedId,
   onSelect,
   onGoDocsAnalysis,
@@ -8621,11 +8922,13 @@ function CandidateTable({
 }: {
   candidates: readonly WorkbenchRequirement[];
   contracts: readonly ContractRecord[];
+  definitions: readonly IssueProperty[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   onGoDocsAnalysis: (id?: string | null) => void;
   onOpenWorkbench: (href: string | undefined) => void;
 }) {
+  const propertiesReady = hasRequirementProperties(definitions);
   return (
     <div
       data-candidate-table
@@ -8677,6 +8980,17 @@ function CandidateTable({
                 <td className="order-2 ml-auto flex min-w-0 items-center gap-1 whitespace-nowrap py-0 @3xl:table-cell @3xl:ml-0 @3xl:px-2.5 @3xl:py-2">
                   <span className="text-caption text-muted-foreground @3xl:hidden">{`${RESEARCH_COPY.colStatus}：`}</span>
                   <Badge variant="outline">{workbenchSliceLabel("research", row)}</Badge>
+                  <Badge
+                    variant="outline"
+                    data-requirement-state={propertiesReady ? requirementStateOf(row, definitions) : "未设置"}
+                  >
+                    {propertiesReady ? requirementStateOf(row, definitions) : RESEARCH_COPY.requirementStateUnset}
+                  </Badge>
+                  {confirmerOf(row, definitions) ? (
+                    <Badge variant="outline" data-requirement-confirmer={confirmerOf(row, definitions)}>
+                      {confirmerOf(row, definitions)}
+                    </Badge>
+                  ) : null}
                 </td>
                 <td className="order-4 whitespace-nowrap py-0 text-caption @3xl:table-cell @3xl:px-2.5 @3xl:py-2 @3xl:text-label">
                   <span className="text-muted-foreground @3xl:hidden">{`${RESEARCH_COPY.colOrigin}：`}</span>

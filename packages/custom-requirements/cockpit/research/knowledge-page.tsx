@@ -57,6 +57,8 @@ export function KnowledgePage({
   onEdit,
   onArbitrate,
   onGoReview,
+  linkedRequirements,
+  onOpenRequirement,
 }: {
   catalog: ProjectKnowledgeBase;
   page: PageRef;
@@ -74,6 +76,8 @@ export function KnowledgePage({
   onEdit: () => void;
   onArbitrate?: (decision: string, decisionCode?: "adopt_new" | "keep_existing") => void;
   onGoReview?: () => void;
+  linkedRequirements?: readonly { id: string; title: string; state: string }[];
+  onOpenRequirement?: (requirementId: string) => void;
 }) {
   const entry: KnowledgeBaseEntry = page.entry;
   const state = pageState(entry, change);
@@ -87,6 +91,7 @@ export function KnowledgePage({
     .map((link) => ({ link, target: resolveWikiLink(link, pages) }));
   const changeLog = entry.changeLog ?? [];
   const suggestions = aiSuggestions ?? [];
+  const linked = linkedRequirements ?? [];
 
   return (
     <article
@@ -240,6 +245,35 @@ export function KnowledgePage({
                 >
                   <span className="text-caption font-medium text-foreground">{item.sourceTitle}</span>
                   <span className="min-w-0 truncate text-caption text-muted-foreground">{item.snippet}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="grid min-w-0 gap-1.5" aria-label={RESEARCH_COPY.requirementLinkedTitle} data-knowledge-linked-requirements>
+        <h3 className="text-caption font-medium text-muted-foreground">{RESEARCH_COPY.requirementLinkedTitle}</h3>
+        {linked.length === 0 ? (
+          <p className="text-caption text-muted-foreground">{RESEARCH_COPY.requirementLinkedEmpty}</p>
+        ) : (
+          <ul className="grid gap-1">
+            {linked.map((row) => (
+              <li key={row.id} className="min-w-0">
+                <button
+                  type="button"
+                  aria-label={RESEARCH_COPY.requirementLinkedOpen(row.id)}
+                  onClick={() => onOpenRequirement?.(row.id)}
+                  className={cn(
+                    "flex w-full min-w-0 flex-wrap items-center gap-1.5 rounded-lg border border-surface-border bg-surface px-2.5 py-1.5 text-left transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40",
+                    focusRing,
+                  )}
+                >
+                  <span className="shrink-0 font-mono text-caption text-muted-foreground">{row.id}</span>
+                  <span className="min-w-0 break-words text-caption font-medium text-foreground">{row.title}</span>
+                  <Badge variant="outline" data-requirement-state={row.state} className="ml-auto shrink-0">
+                    {row.state}
+                  </Badge>
                 </button>
               </li>
             ))}
