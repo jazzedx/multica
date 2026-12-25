@@ -344,7 +344,7 @@ export function IssueWorkflowBar({
               ref={stripRef}
               data-testid="issue-workflow-bar-steps"
               aria-label={t(($) => $.workflows.bar.flow)}
-              className="relative flex items-stretch gap-1 overflow-x-auto pb-1"
+              className="relative flex items-stretch gap-1 overflow-x-auto p-1"
             >
               {model.steps.map((step) => {
                 const current = step.isCurrent;
