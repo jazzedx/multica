@@ -557,7 +557,7 @@ describe("registry-named surfaces", () => {
     ["/acme/boards", "Delivery efficiency"],
     ["/acme/boards?view=delivery", "Project delivery"],
     ["/acme/boards?view=ops", "Ops board"],
-    ["/acme/overview", "Overview"],
+    ["/acme/overview", "Workspace overview"],
     ["/acme/overview?board=agents", "Agent collaboration"],
     ["/acme/overview?board=usage&scope=global", "Usage & cost"],
   ])("titles %s after its board", (url, title) => {
