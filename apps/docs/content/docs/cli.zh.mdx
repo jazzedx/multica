@@ -154,7 +154,10 @@ multica issue comment update <comment-id> --expected-revision 2 --content "请�
 multica issue comment pin <comment-id>
 multica issue comment unpin <comment-id>
 multica issue runs MUL-123
+multica issue export MUL-123 -o MUL-123-context.md
 ```
+
+`multica issue export MUL-123` 会把任务上下文导出为便于在其他 Agent CLI 继续执行的 Markdown 文件，包含任务字段与描述、项目、工作流步骤指令、子任务、评论串和最近的运行记录。用 `-o <路径>` 保存到文件，不传则输出到标准输出。
 
 长描述或评论从 stdin 读取，避免处理换行和引号：
 

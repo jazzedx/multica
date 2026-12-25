@@ -17,6 +17,7 @@ import { copyText, copyTextAndHtml } from "@multica/ui/lib/clipboard";
 import { useNavigation } from "../../navigation";
 import { useT } from "../../i18n";
 import { titleLinkPayload } from "../../common/title-link";
+import { exportIssueContext } from "./issue-context-export";
 import { runConfirmIntent } from "./run-confirm-gate";
 import {
   captureSingleIssueUndoSnapshot,
@@ -40,6 +41,7 @@ export interface UseIssueActionsResult {
   copyLink: () => Promise<void>;
   copyTitleAsLink: () => Promise<void>;
   copyCommentLink: (commentId: string) => Promise<void>;
+  exportContext: () => Promise<void>;
   openCreateSubIssue: () => void;
   openRename: () => void;
   openSetParent: () => void;
@@ -281,6 +283,16 @@ export function useIssueActions(issue: Issue | null): UseIssueActionsResult {
     }
   }, [issueShareUrl, t]);
 
+  const exportContext = useCallback(async () => {
+    if (!issueId) return;
+    try {
+      const filename = await exportIssueContext(issueId);
+      toast.success(t(($) => $.actions.export_context_success, { filename }));
+    } catch {
+      toast.error(t(($) => $.actions.export_context_failed));
+    }
+  }, [issueId, t]);
+
   const openCreateSubIssue = useCallback(() => {
     if (!issueId) return;
     openModal("create-issue", subIssueCreateDefaults({
@@ -403,6 +415,7 @@ export function useIssueActions(issue: Issue | null): UseIssueActionsResult {
     copyLink,
     copyTitleAsLink,
     copyCommentLink,
+    exportContext,
     openCreateSubIssue,
     openRename,
     openSetParent,

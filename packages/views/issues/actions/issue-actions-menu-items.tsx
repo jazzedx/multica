@@ -13,6 +13,7 @@ import {
   Check,
   CircleDot,
   CircleEqual,
+  Download,
   ExternalLink,
   Flag,
   FolderOpen,
@@ -154,6 +155,7 @@ export function IssueActionsMenuItems({
     togglePin,
     copyLink,
     copyTitleAsLink,
+    exportContext,
     openCreateSubIssue,
     openRename,
     openSetParent,
@@ -486,6 +488,12 @@ export function IssueActionsMenuItems({
           {workdirCopyTarget?.source === "durable_project_directory"
             ? t(($) => $.actions.copy_project_directory_path)
             : t(($) => $.actions.copy_workdir_path)}
+        </P.Item>
+      )}
+      {!sidebar && (
+        <P.Item onClick={() => void exportContext()}>
+          <Download className="h-3.5 w-3.5" />
+          {t(($) => $.actions.export_context)}
         </P.Item>
       )}
 

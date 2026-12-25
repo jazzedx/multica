@@ -1548,6 +1548,9 @@
     "mark_read": "Marcar como leído",
     "mark_unread": "Marcar como no leído",
     "copy_identifier": "Copiar ID de tarea",
+    "export_context": "Exportar contexto",
+    "export_context_success": "{{filename}} exportado",
+    "export_context_failed": "No se ha podido exportar el contexto",
     "identifier_copied": "{{identifier}} copiado",
     "stop_agent_run": "Detener la ejecución de {{name}}",
     "open_in_new_window": "Abrir en una ventana nueva"

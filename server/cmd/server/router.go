@@ -2785,6 +2785,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				r.Route("/{id}", func(r chi.Router) {
 					r.Get("/", h.GetIssue)
 					r.Get("/context", h.GetIssueContext)
+					r.Get("/context/export", h.ExportIssueContext)
 					r.Put("/", h.UpdateIssue)
 					r.With(handler.RequireHumanActor).Get("/review", h.GetIssueReview)
 					r.With(handler.RequireHumanActor).Post("/review", h.ReviewIssue)
