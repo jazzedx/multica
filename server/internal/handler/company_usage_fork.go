@@ -553,11 +553,21 @@ func (h *Handler) GetCompanyMemberActivity(w http.ResponseWriter, r *http.Reques
 	for _, row := range roles {
 		viewerRoles[uuidToString(row.WorkspaceID)] = row.Role
 	}
-
 	tz := h.resolveViewingTZ(r)
 	loc := loadViewingLocation(tz)
 	now := dayWindowNow()
 	since := sinceFromDays(now, days-1, loc)
+	// The archive behind the code volume fills in the background for the
+	// workspaces this viewer can enter, so the overview does not stay empty
+	// until every repository's activity page has been opened once.
+	for id, role := range viewerRoles {
+		if role == "" || role == "guest" {
+			continue
+		}
+		if wsID, err := parseUUIDLoose(id); err == nil {
+			h.triggerCompanyCodeWarm(wsID, since, now)
+		}
+	}
 	workspaceIDs := make([]pgtype.UUID, len(workspaces))
 	for i, ws := range workspaces {
 		workspaceIDs[i] = ws.ID

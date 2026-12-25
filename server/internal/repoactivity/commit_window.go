@@ -105,9 +105,12 @@ func (c Client) commitWindow(ctx context.Context, since, until time.Time, first 
 		}
 		more = next
 	}
-	if c.Archive != nil && prefix != 0 && len(out) > providerPage {
+	// Persist every successful window, including short ones: the company
+	// overview and workspace/member code totals read this archive, and many
+	// repositories have fewer commits than one provider page in a window.
+	if c.Archive != nil && len(out) > 0 {
 		window := CommitWindow{Since: since, Until: until, Live: until.After(now), Rows: out}
-		if prefix > 0 {
+		if prefix >= 0 && len(old.Rows) > 0 {
 			window.Since = old.Since
 			window.Rows = append(out[:prefix:prefix], old.Rows...)
 		}

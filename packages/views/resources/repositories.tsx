@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
@@ -141,6 +142,12 @@ export function RepositoryDetailPage({
   );
 }
 
+// Each repository activity read fans out to the code host. A workspace with
+// dozens of repositories used to start every read at once, which saturated the
+// relay and the page itself; admitting a few at a time keeps both responsive
+// while results still stream in.
+const ACTIVITY_BATCH_SIZE = 4;
+
 function RepositoryDashboard({
   repositories,
   origin,
@@ -160,10 +167,44 @@ function RepositoryDashboard({
   const page = pageNumber(searchParams.get(pageParam));
   const ready = repositories.filter((r) => r.status === "ready");
   const client = useQueryClient();
-  const options = ready.map((r) =>
+  const scope = [
+    ws,
+    origin,
+    ...ready.map((r) => r.id),
+    range.since,
+    range.until,
+    page,
+    kind,
+    viewTZ,
+  ].join("|");
+  const [admission, setAdmission] = useState({
+    scope,
+    count: ACTIVITY_BATCH_SIZE,
+  });
+  const admitted = admission.scope === scope ? admission.count : ACTIVITY_BATCH_SIZE;
+  const visible = ready.slice(0, admitted);
+  const moreToAdmit = admitted < ready.length;
+  const options = visible.map((r) =>
     activityOptions(ws, r.id, range, page, viewTZ),
   );
   const timeline = useQueries({ queries: options });
+  useEffect(() => {
+    if (admission.scope !== scope) {
+      setAdmission({ scope, count: ACTIVITY_BATCH_SIZE });
+      return;
+    }
+    if (!moreToAdmit || timeline.some((q) => q.isPending)) return;
+    setAdmission((current) => {
+      if (current.scope !== scope) {
+        return { scope, count: ACTIVITY_BATCH_SIZE };
+      }
+      if (current.count >= ready.length) return current;
+      return {
+        scope,
+        count: Math.min(current.count + ACTIVITY_BATCH_SIZE, ready.length),
+      };
+    });
+  }, [admission.scope, scope, moreToAdmit, timeline, ready.length]);
   // Every page includes the full interval aggregates. Reuse a cached page for
   // the same workspace, repository and dates while the requested page loads.
   const summaries = timeline.map(
@@ -176,10 +217,10 @@ function RepositoryDashboard({
         .find(([, data]) => data)?.[1],
   );
   const rows = summaries.flatMap((data, i) =>
-    data ? [{ repository: ready[i]!, data }] : [],
+    data ? [{ repository: visible[i]!, data }] : [],
   );
   const timelineRows = timeline.flatMap((q, i) =>
-    q.data ? [{ repository: ready[i]!, data: q.data }] : [],
+    q.data ? [{ repository: visible[i]!, data: q.data }] : [],
   );
   const noRepos = origin === "list" && list.data?.repositories.length === 0;
   const unavailableRepo =
@@ -219,7 +260,7 @@ function RepositoryDashboard({
       </p>
     ) : null;
   const summariesById = new Map(
-    ready.map((r, i) => [r.id, { data: summaries[i], query: timeline[i]! }]),
+    visible.map((r, i) => [r.id, { data: summaries[i], query: timeline[i]! }]),
   );
   const hasMore = timelineRows.some(
     ({ data }) =>
@@ -242,12 +283,7 @@ function RepositoryDashboard({
       {page === 1 && origin === "repo" && timeline[0]?.error && (
         <QueryState error={timeline[0].error} retry={timeline[0].refetch} />
       )}
-      <div
-        className={cn(
-          "grid min-w-0 items-start gap-6",
-          origin === "list" && "xl:grid-cols-2",
-        )}
-      >
+      <div className="min-w-0 space-y-6">
         {origin === "list" && (
           <Section title={t("connected_repos")}>
             {repositoryState}
@@ -280,7 +316,9 @@ function RepositoryDashboard({
                           <p className="break-words text-caption text-muted-foreground">
                             {q?.data
                               ? `${t("commits")} ${q.data.summary.commits.toLocaleString()} · ${t("merges")} ${q.data.summary.merges.toLocaleString()}`
-                              : t(r.status)}
+                              : r.status === "ready"
+                                ? t("loading")
+                                : t(r.status)}
                           </p>
                         </div>
                         <ChevronRight
@@ -306,6 +344,7 @@ function RepositoryDashboard({
             rows={rows}
             loading={
               list.isPending ||
+              moreToAdmit ||
               timeline.some((q, i) => q.isPending && !summaries[i])
             }
           />
@@ -314,14 +353,14 @@ function RepositoryDashboard({
       <Timeline
         rows={timelineRows}
         origin={origin}
-        loading={list.isPending || timeline.some((q) => q.isPending)}
+        loading={list.isPending || moreToAdmit || timeline.some((q) => q.isPending)}
       />
       {page > 1 &&
         timeline.map(
           (q, i) =>
             q.error && (
-              <div key={ready[i]!.id} className="space-y-1">
-                <span className="text-body font-medium">{ready[i]!.name}</span>
+              <div key={visible[i]!.id} className="space-y-1">
+                <span className="text-body font-medium">{visible[i]!.name}</span>
                 <QueryState error={q.error} retry={q.refetch} />
               </div>
             ),
