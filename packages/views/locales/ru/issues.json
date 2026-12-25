@@ -2301,6 +2301,8 @@
   "workflows": {
     "bar": {
       "label": "Рабочий процесс",
+      "current_stage": "Текущий этап: {{status}}",
+      "flow": "Весь процесс",
       "summary": "{{done}} / {{total}} шагов · {{status}}",
       "expand": "Развернуть",
       "collapse": "Свернуть",

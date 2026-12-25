@@ -2095,6 +2095,8 @@
   "workflows": {
     "bar": {
       "label": "工作流",
+      "current_stage": "当前环节：{{status}}",
+      "flow": "全流程",
       "summary": "{{done}} / {{total}} 步 · {{status}}",
       "expand": "展开",
       "collapse": "收起",

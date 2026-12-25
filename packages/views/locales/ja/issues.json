@@ -2095,6 +2095,8 @@
   "workflows": {
     "bar": {
       "label": "ワークフロー",
+      "current_stage": "現在のステージ：{{status}}",
+      "flow": "全ステージ",
       "summary": "{{done}} / {{total}} ステップ · {{status}}",
       "expand": "展開",
       "collapse": "折りたたむ",
