@@ -1506,7 +1506,7 @@ move when the issue's project is bound to a non-default workflow.
 
 - `packages/custom-requirements/delivery-control/`：投影补充 `level`/`createdAt`/`updatedAt`/`sourceName`/`prdRefs` 与 `total`/`notSeeded`；`model.ts` 增加「需求层级」属性解析/写入。
 - `packages/custom-requirements/cockpit/research/`：新建 Epic 候选需求写入「需求层级」L0，文案改为 Epic。
-- `packages/custom-requirements/cockpit/dev/`：新增「研发 Issue」分区（`dev-issue-panel.tsx`），Feature/Story 队列、创建表单（目标项目/工作流与初始阶段预览/优先级）、关联 Issue 与阶段轨道；`cockpit-page.tsx` 传入 `projectRequirements` 并支持 `?zone=issues` 深链与头部「需求管理」入口。
+- `packages/custom-requirements/cockpit/dev/`：新增「研发 Issue」分区（`dev-issue-panel.tsx`），两栏结构（左 Feature/Story 单队列 + 中主区）：左栏按研发进度五态（全部 / 待 PRD/UED 完成 / 未创建 Issue / 研发中 / 阻塞 / 已交付）下拉筛选 + 搜索，不再有互斥页签，已有关联 Issue 的条目随时可选中再创建；中栏详情优先，创建表单（目标项目/工作流与初始阶段只读预览 + 不可修改说明/优先级）与关联 Issue 与阶段轨道唯一渲染在同一栏，点「再创建一个研发 Issue」切为创建表单、取消或成功后回详情并刷新；去掉原右栏，初始阶段与工作流保持只读（不新增逐 Issue 覆写）；`cockpit-page.tsx` 传入 `projectRequirements` 并支持 `?zone=issues` 深链与头部「需求管理」入口。
 - `packages/custom-requirements/management/`：新增「手工录入」Epic 弹窗（`manual-requirement-dialog.tsx`），在需求管理页直接创建带「需求」标签、需求层级 L0、项目归属与「## 来源追溯」的 Epic，无需跳转调研工作台。
 
 口径对齐（2026-12-25 设计评审，唯一口径见 `docs/requirement-management-design.md`「已确认口径」）：

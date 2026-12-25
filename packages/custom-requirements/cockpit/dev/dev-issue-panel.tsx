@@ -19,6 +19,7 @@ import {
   featureEntriesOf,
   isBlockedDevIssue,
   isDoneDevIssue,
+  type FeatureDevState,
   type ManagedDevIssue,
   type ManagedFeatureEntry,
 } from "../../management/model";
@@ -26,6 +27,15 @@ import { DEV_COPY } from "./copy";
 import { workbenchUrl, type WorkbenchRequirement } from "../workbench-model";
 
 const COPY = DEV_COPY.issueZone;
+
+const DEV_STATE_FILTERS: readonly ("all" | FeatureDevState)[] = [
+  "all",
+  "needs_docs",
+  "no_issue",
+  "in_dev",
+  "blocked",
+  "done",
+];
 
 export interface DevIssuePanelProps {
   wsId: string;
@@ -207,7 +217,7 @@ export function DevIssuePanel({
   const activeEpic = active?.epic ?? null;
   const activeFeatureId = activeFeature?.requirement.id ?? "";
 
-  const [tab, setTab] = useState<"pending" | "linked">("pending");
+  const [filter, setFilter] = useState<"all" | FeatureDevState>("all");
   const [search, setSearch] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [title, setTitle] = useState("");
@@ -234,12 +244,23 @@ export function DevIssuePanel({
     setError(null);
   }, [activeFeature, activeEpic, project.id]);
 
+  const stateCounts = useMemo(() => {
+    const counts: Record<"all" | FeatureDevState, number> = {
+      all: entries.length,
+      needs_docs: 0,
+      no_issue: 0,
+      in_dev: 0,
+      blocked: 0,
+      done: 0,
+    };
+    for (const entry of entries) counts[entry.feature.devState] += 1;
+    return counts;
+  }, [entries]);
+
   const filteredEntries = useMemo(() => {
     const needle = search.trim().toLowerCase();
     return entries.filter((entry) => {
-      const hasIssues = entry.feature.devIssues.length > 0;
-      if (tab === "pending" && hasIssues) return false;
-      if (tab === "linked" && !hasIssues) return false;
+      if (filter !== "all" && entry.feature.devState !== filter) return false;
       if (!needle) return true;
       const feature = entry.feature.requirement;
       return (
@@ -249,10 +270,7 @@ export function DevIssuePanel({
         entry.epic.requirement.title.toLowerCase().includes(needle)
       );
     });
-  }, [entries, tab, search]);
-
-  const pendingCount = entries.filter((entry) => entry.feature.devIssues.length === 0).length;
-  const linkedCount = entries.length - pendingCount;
+  }, [entries, filter, search]);
 
   const targetProject = useMemo(
     () => projects.find((entry) => entry.id === targetProjectId) ?? null,
@@ -321,7 +339,7 @@ export function DevIssuePanel({
         <p className="mt-1 text-caption text-muted-foreground">{COPY.hint}</p>
       </div>
 
-      <div className="grid min-h-0 min-w-0 gap-3 xl:grid-cols-[320px_minmax(0,1fr)_340px]">
+      <div className="grid min-h-0 min-w-0 gap-3 xl:grid-cols-[320px_minmax(0,1fr)]">
         <section
           aria-label={COPY.queueTitle}
           className="flex min-h-0 min-w-0 flex-col gap-2 rounded-xl border bg-card p-3"
@@ -329,35 +347,25 @@ export function DevIssuePanel({
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
             <h3 className="text-label font-semibold">{COPY.queueTitle}</h3>
             <span className="text-caption tabular-nums text-muted-foreground">
-              {`${pendingCount} / ${entries.length}`}
+              {`${filteredEntries.length} / ${entries.length}`}
             </span>
           </div>
-          <div role="tablist" aria-label={COPY.tabsLabel} className="flex flex-wrap gap-1">
-            {(
-              [
-                ["pending", COPY.tabPending, pendingCount],
-                ["linked", COPY.tabLinked, linkedCount],
-              ] as const
-            ).map(([key, label, count]) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                data-issue-tab={key}
-                aria-selected={tab === key}
-                onClick={() => setTab(key)}
-                className={cn(
-                  "inline-flex items-center gap-1 rounded-md px-2 py-1 text-caption transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none",
-                  tab === key
-                    ? "bg-muted font-medium text-foreground"
-                    : "text-muted-foreground",
-                )}
-              >
-                <span>{label}</span>
-                <span className="tabular-nums">{count}</span>
-              </button>
-            ))}
-          </div>
+          <label className="block">
+            <span className="sr-only">{COPY.stateFilterLabel}</span>
+            <select
+              aria-label={COPY.stateFilterLabel}
+              data-issue-state-filter
+              value={filter}
+              onChange={(event) => setFilter(event.target.value as "all" | FeatureDevState)}
+              className={inputClass}
+            >
+              {DEV_STATE_FILTERS.map((key) => (
+                <option key={key} value={key}>
+                  {`${key === "all" ? COPY.filterAll : COPY.devStates[key]}（${stateCounts[key]}）`}
+                </option>
+              ))}
+            </select>
+          </label>
           <label className="block">
             <span className="sr-only">{COPY.searchLabel}</span>
             <input
@@ -412,13 +420,22 @@ export function DevIssuePanel({
                         {`${COPY.parentEpic}: ${entry.epic.requirement.id} ${entry.epic.requirement.title}`}
                       </div>
                       <div className="mt-1 flex flex-wrap gap-1">
-                        <Badge variant={needsDocs ? "outline" : "secondary"}>
-                          {needsDocs
-                            ? COPY.needsDocs
-                            : linked.length > 0
-                              ? COPY.linkedIssueCount(linked.length)
-                              : COPY.noIssueYet}
+                        <Badge
+                          variant={
+                            feature.devState === "blocked"
+                              ? "destructive"
+                              : feature.devState === "in_dev" || feature.devState === "done"
+                                ? "secondary"
+                                : "outline"
+                          }
+                        >
+                          {COPY.devStates[feature.devState]}
                         </Badge>
+                        {linked.length > 0 ? (
+                          <Badge variant="secondary">
+                            {COPY.linkedIssueCount(linked.length)}
+                          </Badge>
+                        ) : null}
                       </div>
                     </button>
                   </li>
@@ -447,6 +464,24 @@ export function DevIssuePanel({
                 <p className="mt-1 text-caption text-muted-foreground">
                   {`${COPY.parentEpic}: ${activeEpic.requirement.id} ${activeEpic.requirement.title}`}
                 </p>
+                <div className="mt-1 flex flex-wrap items-center gap-1">
+                  <Badge
+                    variant={
+                      activeFeature.devState === "blocked"
+                        ? "destructive"
+                        : activeFeature.devState === "in_dev" || activeFeature.devState === "done"
+                          ? "secondary"
+                          : "outline"
+                    }
+                  >
+                    {COPY.devStates[activeFeature.devState]}
+                  </Badge>
+                  {hasDevIssues ? (
+                    <Badge variant="secondary">
+                      {COPY.linkedIssueCount(activeFeature.devIssues.length)}
+                    </Badge>
+                  ) : null}
+                </div>
               </div>
 
               {notice ? (
@@ -462,9 +497,7 @@ export function DevIssuePanel({
                 <p className="rounded-lg border border-dashed px-3 py-3 text-caption text-muted-foreground">
                   {COPY.needsDocsNotice}
                 </p>
-              ) : null}
-
-              {formVisible ? (
+              ) : formVisible ? (
                 <form aria-label={COPY.createTitle} onSubmit={submitCreate} className="grid gap-3">
                   <label className="grid gap-1 text-caption">
                     <span className="font-medium text-foreground">{COPY.fieldTitle}</span>
@@ -535,6 +568,7 @@ export function DevIssuePanel({
                         {start.label}
                       </Badge>
                     </div>
+                    <p className="text-muted-foreground">{COPY.fieldStartHint}</p>
                   </div>
                   {error ? (
                     <p role="alert" className="text-caption text-destructive">
@@ -550,58 +584,51 @@ export function DevIssuePanel({
                         type="button"
                         size="sm"
                         variant="outline"
-                        onClick={() => setShowForm(false)}
+                        onClick={() => {
+                          setShowForm(false);
+                          setError(null);
+                        }}
                       >
-                        {DEV_COPY.directInputCancel}
+                        {COPY.cancelCreate}
                       </Button>
                     ) : null}
                   </div>
                 </form>
-              ) : null}
-
-              {activeFeature.devIssues.length > 0 && !formVisible ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="self-start"
-                  onClick={() => setShowForm(true)}
-                >
-                  {COPY.createAnother}
-                </Button>
+              ) : activeFeature.devIssues.length > 0 ? (
+                <div className="grid gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-label font-semibold">{COPY.linkedTitle}</h4>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setShowForm(true);
+                        setNotice(null);
+                        setError(null);
+                      }}
+                    >
+                      {COPY.createAnother}
+                    </Button>
+                  </div>
+                  <ul className="grid gap-2">
+                    {activeFeature.devIssues.map((issue) => (
+                      <IssuePipelineCard
+                        key={issue.issueId}
+                        issue={issue}
+                        workflows={workflows}
+                        statusNames={statusNames}
+                        projectTitles={projectTitles}
+                      />
+                    ))}
+                  </ul>
+                </div>
               ) : null}
             </div>
           ) : (
             <p className="grid min-h-40 place-items-center text-body text-muted-foreground">
               {COPY.selectHint}
             </p>
-          )}
-        </section>
-
-        <section
-          aria-label={COPY.linkedTitle}
-          className="min-h-0 min-w-0 rounded-xl border bg-card p-4"
-        >
-          <h3 className="text-label font-semibold">{COPY.linkedTitle}</h3>
-          {activeFeature && activeFeature.devIssues.length > 0 ? (
-            <ul className="mt-2 grid gap-2">
-              {activeFeature.devIssues.map((issue) => (
-                <IssuePipelineCard
-                  key={issue.issueId}
-                  issue={issue}
-                  workflows={workflows}
-                  statusNames={statusNames}
-                  projectTitles={projectTitles}
-                />
-              ))}
-            </ul>
-          ) : activeFeature ? (
-            <div className="mt-2 grid gap-1 rounded-lg border border-dashed p-3 text-caption text-muted-foreground">
-              <p className="font-medium text-foreground">{COPY.linkedEmpty}</p>
-              <p>{COPY.linkedEmptyHint}</p>
-            </div>
-          ) : (
-            <p className="mt-2 text-caption text-muted-foreground">{COPY.selectHint}</p>
           )}
         </section>
       </div>
