@@ -2102,7 +2102,18 @@
       "running": "実行中 {{time}}",
       "done": "完了",
       "current": "現在のステップ",
-      "pending": "未開始"
+      "pending": "未開始",
+      "action": {
+        "start": "「{{next}}」を開始",
+        "confirm": "確認して「{{next}}」へ",
+        "approve": "承認して「{{next}}」へ",
+        "skip": "「{{next}}」をスキップして「{{after}}」へ",
+        "working": "処理中…",
+        "skip_hint": "「{{stage}}」はスキップ可能に設定されています。",
+        "summary_start": "現在は「{{current}}」です。確認すると「{{next}}」を開始します。",
+        "summary_approve": "現在は手動ステップ「{{current}}」です。承認すると「{{next}}」へ進みます。",
+        "summary_confirm": "「{{current}}」は完了し、確認すると「{{next}}」へ進みます。"
+      }
     },
     "default_name": "Default",
     "default_summary": "すべてのステータス、引き継ぎなし",
