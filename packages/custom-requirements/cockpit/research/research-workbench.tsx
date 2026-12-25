@@ -30,11 +30,9 @@ import {
   FileText,
   FolderGit,
   Info,
-  LayoutGrid,
   LoaderCircle,
   Lock,
   MessageSquare,
-  Network,
   Paperclip,
   Plus,
   Search,
@@ -45,6 +43,7 @@ import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@multica/ui/components/ui/dialog";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@multica/ui/components/ui/sheet";
 import { Switch } from "@multica/ui/components/ui/switch";
 import { cn } from "@multica/ui/lib/utils";
 import type { ContractRecord, OmacRequirementContext } from "@multica/custom-omac/model";
@@ -202,10 +201,11 @@ import { ResearchOverview, type ResearchOverviewZoneOptions } from "./research-o
 import { GapPanel } from "./gap-panel";
 import { RequirementSpecPanel } from "./research-deliverable-spec";
 import { ResearchZoneRail } from "./research-zone-rail";
-import { KnowledgeDirectory, KnowledgeViewSwitch, type KnowledgeViewKey } from "./knowledge-directory";
+import { KnowledgeDirectory, type KnowledgeViewKey } from "./knowledge-directory";
 import { KnowledgeIndex } from "./knowledge-index";
 import { KnowledgeLint } from "./knowledge-lint";
 import { KnowledgePage } from "./knowledge-page";
+import { CanvasHeader, KnowledgeNav, useIsWideKnowledge } from "./knowledge-nav";
 import { ReviewQueue } from "./review-queue";
 import { ReviewHistory } from "./review-history";
 import { ConflictArbitration } from "./conflict-arbitration";
@@ -728,6 +728,11 @@ export function ResearchWorkbench({
   const [navQuery, setNavQuery] = useState("");
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
   const [knowledgeView, setKnowledgeView] = useState<KnowledgeViewKey>("pages");
+  const [detailTab, setDetailTab] = useState<"detail" | "assistant">("assistant");
+  const [detailSheetOpen, setDetailSheetOpen] = useState(false);
+  const [dirOpen, setDirOpen] = useState(false);
+  const isWideKnowledge = useIsWideKnowledge();
+  const listScrollRef = useRef<HTMLDivElement>(null);
   const reqViewParam = navigation?.searchParams.get("reqView")?.trim().toLowerCase() || "";
   const [reqView, setReqView] = useState<RequirementViewKey>(() =>
     (REQUIREMENT_VIEW_PARAMS as readonly string[]).includes(reqViewParam)
@@ -1580,6 +1585,23 @@ export function ResearchWorkbench({
     selectedEntryId && zone === "knowledge"
       ? knowledgePages.find((page) => page.id === selectedEntryId) ?? null
       : null;
+  const selectedKnowledgePageId = selectedKnowledgePage?.id ?? null;
+  useEffect(() => {
+    if (!selectedKnowledgePageId) return;
+    setDetailTab("detail");
+    if (!isWideKnowledge) setDetailSheetOpen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedKnowledgePageId]);
+  useEffect(() => {
+    if (isWideKnowledge) {
+      setDirOpen(false);
+      setDetailSheetOpen(false);
+    }
+  }, [isWideKnowledge]);
+  useEffect(() => {
+    const el = listScrollRef.current;
+    if (el) el.scrollTop = 0;
+  }, [filter, activeDomain, navQuery, knowledgeView]);
   const conflictEntryId = (selectedEntryId ?? "").trim().toUpperCase();
   const conflictProposal = knowledgeView === "conflict"
     ? conflictReviewProposals.find(
@@ -2384,6 +2406,70 @@ export function ResearchWorkbench({
     </>
   );
 
+  const knowledgeDomainTitle = focusMaterial
+    ? RESEARCH_COPY.canvasVerify(focusMaterial.name || focusMaterial.materialId)
+    : activeDomain === "all"
+      ? RESEARCH_COPY.scopeAll
+      : RESEARCH_DOMAINS.find((domain) => domain.key === activeDomain)?.title ?? RESEARCH_COPY.scopeAll;
+  const knowledgeLinkedCount = focusMaterial && catalog
+    ? knowledgeLinkedToMaterial(catalog, focusMaterial.materialId).length
+    : 0;
+  const hasKnowledgeMaterials = Boolean(catalog && catalog.materials.length > 0);
+  const knowledgeDetailNode = selectedKnowledgePage ? (
+    <KnowledgePage
+      catalog={catalog!}
+      page={selectedKnowledgePage}
+      pages={knowledgePages}
+      backlinks={knowledgeBacklinks.get(selectedKnowledgePage.id) ?? []}
+      change={entryChanges[selectedKnowledgePage.id] ?? null}
+      aiSuggestions={reviewPendingProposals
+        .filter(
+          (proposal) =>
+            proposal.target.kind === "update" &&
+            (proposal.target.entryId ?? "").toUpperCase() ===
+              selectedKnowledgePage.id.toUpperCase(),
+        )
+        .map((proposal) => ({
+          id: proposal.id,
+          title: proposal.proposed.title,
+          content: proposal.proposed.content,
+        }))}
+      onGoReview={() => switchKnowledgeView("review")}
+      busy={busy}
+      linkedRequirements={requirementsLinkedToEntry(candidates, selectedKnowledgePage.id).map(
+        (row) => ({
+          id: row.id,
+          title: row.title,
+          state: requirementStateOf(row, propertyDefinitions),
+        }),
+      )}
+      onOpenRequirement={openRequirement}
+      onSelectPage={selectKnowledgePage}
+      onCreateHint={(title) => setNotice(RESEARCH_COPY.knowledge.linksNotCreatedHint(title))}
+      onOpenEvidence={(ref) => {
+        if (navigation) navigation.push(evidenceHref(slug, project.id, ref));
+      }}
+      onConfirm={() => void knowledgePageAction(selectedKnowledgePage, "confirm")}
+      onUnconfirm={() => void knowledgePageAction(selectedKnowledgePage, "unconfirm")}
+      onDeprecate={() => void knowledgePageAction(selectedKnowledgePage, "deprecate")}
+      onEdit={() => {
+        const category = catalog?.knowledge.find((item) => item.key === selectedKnowledgePage.categoryKey);
+        if (category) setEditing({ category, entry: selectedKnowledgePage.entry });
+      }}
+      onArbitrate={(decision, decisionCode) => {
+        const category = catalog?.knowledge.find((item) => item.key === selectedKnowledgePage.categoryKey);
+        const domain = RESEARCH_DOMAINS.find(
+          (item) => item.key === domainForCategoryKey(selectedKnowledgePage.categoryKey),
+        );
+        if (!category || !domain) return;
+        void arbitrate(
+          { entry: selectedKnowledgePage.entry, category, domain },
+          { decision, decisionCode },
+        );
+      }}
+    />
+  ) : null;
+
   return (
     <div
       data-research-workbench
@@ -2585,83 +2671,196 @@ export function ResearchWorkbench({
                 onOpenKnowledge={(entryId) => selectKnowledgePage(entryId)}
               />
             </div>
-          ) : zone === "knowledge" && knowledgeView !== "pages" ? (
-            <div className="grid min-h-0 min-w-0 grid-cols-1 content-start gap-3 overflow-y-auto pr-0.5">
-              <KnowledgeViewSwitch
+          ) : zone === "knowledge" && catalog ? (
+            <>
+              <KnowledgeNav
                 view={knowledgeView}
                 onSwitchView={switchKnowledgeView}
                 pendingCount={pendingReviewCount}
                 conflictCount={conflictReviewCount}
-              />
-              {knowledgeView === "index" ? (
-                <KnowledgeIndex
-                  catalog={catalog!}
-                  changes={entryChanges}
-                  onSelectPage={selectKnowledgePage}
-                />
-              ) : knowledgeView === "lint" ? (
-                <KnowledgeLint
-                  catalog={catalog!}
-                  changes={changesState ?? null}
-                  onSelectPage={selectKnowledgePage}
-                  onFocusEvidence={(entryId) => {
-                    const page = knowledgePages.find((item) => item.id === entryId);
-                    const category = catalog?.knowledge.find((item) => item.key === page?.categoryKey);
-                    if (page && category) {
-                      setEditing({ category, entry: page.entry });
-                      setEditorFocusField("research-entry-evidence-refs");
-                    }
-                  }}
-                  onFocusConflict={() => setFocusArbitrateTick((tick) => tick + 1)}
-                />
-              ) : knowledgeView === "review" ? (
-                <>
-                  <ReviewQueue
-                    store={reviewStore}
-                    catalog={catalog!}
-                    actor={reviewActor}
-                    busy={busy}
-                    onAccept={(proposalId) => void acceptProposal(proposalId)}
-                    onModifyAccept={(proposalId, edited) => void acceptProposal(proposalId, edited)}
-                    onReject={rejectProposal}
-                    onMarkConflict={(proposalId, note) => void markProposalConflict(proposalId, note)}
-                    onOpenConflict={openConflictArbitration}
-                    onLocate={(ref) => {
-                      const parsed = parseEvidenceRef(ref);
-                      if (parsed && navigation) navigation.push(evidenceHref(slug, project.id, parsed));
+                domainTitle={knowledgeDomainTitle}
+                focusMaterial={focusMaterial}
+                focusLinkedCount={knowledgeLinkedCount}
+                canvasView={view}
+                onCanvasView={setView}
+                topActions={topActions(hasKnowledgeMaterials)}
+                showCanvasChrome={knowledgeView === "pages"}
+                filter={filter}
+                filterCounts={filterCounts}
+                onFilter={setFilter}
+                diffEnabled={diffEnabled}
+                changedCount={changedCount}
+                hasMaterials={hasKnowledgeMaterials}
+                directory={
+                  <KnowledgeDirectory
+                    catalog={catalog}
+                    pages={knowledgePages}
+                    changes={entryChanges}
+                    selectedEntryId={selectedEntryId}
+                    onSelectPage={(entryId) => {
+                      selectKnowledgePage(entryId);
+                      if (!isWideKnowledge) {
+                        setDirOpen(false);
+                        setDetailSheetOpen(true);
+                      }
                     }}
-                    onBatchAccept={(proposalIds) => {
-                      for (const proposalId of proposalIds) void acceptProposal(proposalId);
-                    }}
-                    historyOpen={historyOpen}
-                    onToggleHistory={() => setHistoryOpen((value) => !value)}
                   />
-                  {historyOpen ? (
-                    <ReviewHistory
-                      records={reviewStore.records}
-                      onLocate={(entryId) => selectKnowledgePage(entryId)}
-                    />
-                  ) : null}
-                </>
-              ) : (
-                <ConflictArbitration
-                  proposal={conflictProposal}
-                  entry={conflictPage?.entry ?? null}
-                  change={conflictPage ? entryChanges[conflictPage.id] ?? null : null}
-                  actor={reviewActor}
-                  records={reviewStore.records}
-                  busy={busy}
-                  onArbitrate={(input) => {
-                    if (conflictProposal) void arbitrateConflict(conflictProposal.id, input);
-                  }}
-                  onBack={() => switchKnowledgeView("review")}
-                  onLocate={(ref) => {
-                    const parsed = parseEvidenceRef(ref);
-                    if (parsed && navigation) navigation.push(evidenceHref(slug, project.id, parsed));
-                  }}
-                />
-              )}
-            </div>
+                }
+                isWide={isWideKnowledge}
+                dirOpen={dirOpen}
+                onDirOpenChange={setDirOpen}
+              >
+                {knowledgeView === "pages" ? (
+                  <StructuredCanvas
+                    chrome="list"
+                    listRef={listScrollRef}
+                    wsId={wsId}
+                    catalog={catalog}
+                    extractingMaterialIds={extractingMaterialIds}
+                    changes={entryChanges}
+                    view={view}
+                    onView={setView}
+                    diffEnabled={diffEnabled}
+                    changedCount={changedCount}
+                    filterCounts={filterCounts}
+                    filter={filter}
+                    onFilter={setFilter}
+                    activeDomain={activeDomain}
+                    focusMaterial={focusMaterial}
+                    focusLinkedCount={knowledgeLinkedCount}
+                    groups={groups}
+                    collapsed={collapsed}
+                    onToggleGroup={(key) => setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }))}
+                    selectedEntryId={selectedEntryId}
+                    onSelectEntry={selectEntry}
+                    onToggleLock={(row) => void toggleLock(row)}
+                    onArbitrate={(row, input) => void arbitrate(row, input)}
+                    onIgnore={(row) => void ignoreEntry(row)}
+                    onStartCreate={(domain) => {
+                      const category = catalog.knowledge.find((item) =>
+                        domain.key === "other"
+                          ? !CORE_RESEARCH_DOMAINS.some((core) => core.categoryKeys.includes(item.key))
+                          : domain.categoryKeys.includes(item.key),
+                      );
+                      if (category) {
+                        setEditing({ category });
+                        setNotice(null);
+                      }
+                    }}
+                    onStartCreateOpenQuestion={() => {
+                      const category = catalog.knowledge.find((item) => item.key === "open_question");
+                      if (category) {
+                        setEditing({ category });
+                        setNotice(null);
+                      }
+                    }}
+                    onStartEdit={(row) => setEditing({ category: row.category, entry: row.entry })}
+                    onSelectEntryId={selectEntryById}
+                    onLocateEntry={locateEntry}
+                    onOpenEvidence={(row) => openEvidenceEntry(row.entry)}
+                    onGoDocsAnalysis={() => goDocsAnalysis(selected?.id ?? null)}
+                    onCreateCandidate={createCandidateFromEntry}
+                    refreshKnowledgeBase={knowledgeBase.refresh}
+                    onExtractMaterial={(material) => void extractMaterialKnowledge(material)}
+                    onCancelExtractMaterial={(materialId) => cancelMaterialExtraction(materialId)}
+                    query={navQuery}
+                    onClearQuery={() => setNavQuery("")}
+                    onFocusDrop={openDeliver}
+                    onOpenImport={() => setImportOpen(true)}
+                    topActions={topActions(hasKnowledgeMaterials)}
+                    emptyZone="knowledge"
+                    focusAnchor={focusAnchor}
+                  />
+                ) : (
+                  <div className="h-full min-h-0 overflow-y-auto pr-0.5">
+                    {knowledgeView === "index" ? (
+                      <KnowledgeIndex
+                        catalog={catalog}
+                        changes={entryChanges}
+                        onSelectPage={selectKnowledgePage}
+                      />
+                    ) : knowledgeView === "lint" ? (
+                      <KnowledgeLint
+                        catalog={catalog}
+                        changes={changesState ?? null}
+                        onSelectPage={selectKnowledgePage}
+                        onFocusEvidence={(entryId) => {
+                          const page = knowledgePages.find((item) => item.id === entryId);
+                          const category = catalog.knowledge.find((item) => item.key === page?.categoryKey);
+                          if (page && category) {
+                            setEditing({ category, entry: page.entry });
+                            setEditorFocusField("research-entry-evidence-refs");
+                          }
+                        }}
+                        onFocusConflict={() => setFocusArbitrateTick((tick) => tick + 1)}
+                      />
+                    ) : knowledgeView === "review" ? (
+                      <>
+                        <ReviewQueue
+                          store={reviewStore}
+                          catalog={catalog}
+                          actor={reviewActor}
+                          busy={busy}
+                          onAccept={(proposalId) => void acceptProposal(proposalId)}
+                          onModifyAccept={(proposalId, edited) => void acceptProposal(proposalId, edited)}
+                          onReject={rejectProposal}
+                          onMarkConflict={(proposalId, note) => void markProposalConflict(proposalId, note)}
+                          onOpenConflict={openConflictArbitration}
+                          onLocate={(ref) => {
+                            const parsed = parseEvidenceRef(ref);
+                            if (parsed && navigation) navigation.push(evidenceHref(slug, project.id, parsed));
+                          }}
+                          onBatchAccept={(proposalIds) => {
+                            for (const proposalId of proposalIds) void acceptProposal(proposalId);
+                          }}
+                          historyOpen={historyOpen}
+                          onToggleHistory={() => setHistoryOpen((value) => !value)}
+                        />
+                        {historyOpen ? (
+                          <ReviewHistory
+                            records={reviewStore.records}
+                            onLocate={(entryId) => selectKnowledgePage(entryId)}
+                          />
+                        ) : null}
+                      </>
+                    ) : (
+                      <ConflictArbitration
+                        proposal={conflictProposal}
+                        entry={conflictPage?.entry ?? null}
+                        change={conflictPage ? entryChanges[conflictPage.id] ?? null : null}
+                        actor={reviewActor}
+                        records={reviewStore.records}
+                        busy={busy}
+                        onArbitrate={(input) => {
+                          if (conflictProposal) void arbitrateConflict(conflictProposal.id, input);
+                        }}
+                        onBack={() => switchKnowledgeView("review")}
+                        onLocate={(ref) => {
+                          const parsed = parseEvidenceRef(ref);
+                          if (parsed && navigation) navigation.push(evidenceHref(slug, project.id, parsed));
+                        }}
+                      />
+                    )}
+                  </div>
+                )}
+              </KnowledgeNav>
+              {!isWideKnowledge && selectedKnowledgePage ? (
+                <Sheet open={detailSheetOpen} onOpenChange={setDetailSheetOpen}>
+                  <SheetContent
+                    side="right"
+                    data-detail-drawer
+                    className="w-[420px] sm:max-w-[420px]"
+                  >
+                    <SheetHeader>
+                      <SheetTitle>{RESEARCH_COPY.knowledge.detailDrawerTitle}</SheetTitle>
+                    </SheetHeader>
+                    <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+                      {knowledgeDetailNode}
+                    </div>
+                  </SheetContent>
+                </Sheet>
+              ) : null}
+            </>
           ) : (
             <StructuredCanvas
               wsId={wsId}
@@ -2677,7 +2876,7 @@ export function ResearchWorkbench({
               onFilter={setFilter}
               activeDomain={activeDomain}
               focusMaterial={focusMaterial}
-              focusLinkedCount={focusMaterial ? knowledgeLinkedToMaterial(catalog, focusMaterial.materialId).length : 0}
+              focusLinkedCount={focusMaterial ? knowledgeLinkedToMaterial(catalog!, focusMaterial.materialId).length : 0}
               groups={groups}
               collapsed={collapsed}
               onToggleGroup={(key) => setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }))}
@@ -2720,81 +2919,6 @@ export function ResearchWorkbench({
               topActions={topActions(Boolean(catalog && catalog.materials.length > 0))}
               emptyZone={zone === "knowledge" ? "knowledge" : "materials"}
               focusAnchor={focusAnchor}
-              knowledgeHeader={
-                zone === "knowledge" ? (
-                  <div className="grid min-w-0 gap-2">
-                    <KnowledgeViewSwitch
-                      view={knowledgeView}
-                      onSwitchView={switchKnowledgeView}
-                      pendingCount={pendingReviewCount}
-                      conflictCount={conflictReviewCount}
-                    />
-                    <KnowledgeDirectory
-                      catalog={catalog!}
-                      pages={knowledgePages}
-                      changes={entryChanges}
-                      selectedEntryId={selectedEntryId}
-                      onSelectPage={selectKnowledgePage}
-                    />
-                  </div>
-                ) : null
-              }
-              knowledgeDetail={
-                selectedKnowledgePage ? (
-                  <KnowledgePage
-                    catalog={catalog!}
-                    page={selectedKnowledgePage}
-                    pages={knowledgePages}
-                    backlinks={knowledgeBacklinks.get(selectedKnowledgePage.id) ?? []}
-                    change={entryChanges[selectedKnowledgePage.id] ?? null}
-                    aiSuggestions={reviewPendingProposals
-                      .filter(
-                        (proposal) =>
-                          proposal.target.kind === "update" &&
-                          (proposal.target.entryId ?? "").toUpperCase() ===
-                            selectedKnowledgePage.id.toUpperCase(),
-                      )
-                      .map((proposal) => ({
-                        id: proposal.id,
-                        title: proposal.proposed.title,
-                        content: proposal.proposed.content,
-                      }))}
-                    onGoReview={() => switchKnowledgeView("review")}
-                    busy={busy}
-                    linkedRequirements={requirementsLinkedToEntry(candidates, selectedKnowledgePage.id).map(
-                      (row) => ({
-                        id: row.id,
-                        title: row.title,
-                        state: requirementStateOf(row, propertyDefinitions),
-                      }),
-                    )}
-                    onOpenRequirement={openRequirement}
-                    onSelectPage={selectKnowledgePage}
-                    onCreateHint={(title) => setNotice(RESEARCH_COPY.knowledge.linksNotCreatedHint(title))}
-                    onOpenEvidence={(ref) => {
-                      if (navigation) navigation.push(evidenceHref(slug, project.id, ref));
-                    }}
-                    onConfirm={() => void knowledgePageAction(selectedKnowledgePage, "confirm")}
-                    onUnconfirm={() => void knowledgePageAction(selectedKnowledgePage, "unconfirm")}
-                    onDeprecate={() => void knowledgePageAction(selectedKnowledgePage, "deprecate")}
-                    onEdit={() => {
-                      const category = catalog?.knowledge.find((item) => item.key === selectedKnowledgePage.categoryKey);
-                      if (category) setEditing({ category, entry: selectedKnowledgePage.entry });
-                    }}
-                    onArbitrate={(decision, decisionCode) => {
-                      const category = catalog?.knowledge.find((item) => item.key === selectedKnowledgePage.categoryKey);
-                      const domain = RESEARCH_DOMAINS.find(
-                        (item) => item.key === domainForCategoryKey(selectedKnowledgePage.categoryKey),
-                      );
-                      if (!category || !domain) return;
-                      void arbitrate(
-                        { entry: selectedKnowledgePage.entry, category, domain },
-                        { decision, decisionCode },
-                      );
-                    }}
-                  />
-                ) : null
-              }
             />
           )}
 
@@ -2823,6 +2947,10 @@ export function ResearchWorkbench({
               onOpenEvidenceRef={openEvidenceRef}
               onOpenDocs={() => goDocsAnalysis(selected?.id ?? null)}
               agentTimeouts={agentTimeouts}
+              detail={zone === "knowledge" && isWideKnowledge ? knowledgeDetailNode ?? undefined : undefined}
+              detailOpen={detailTab === "detail"}
+              onShowDetail={() => setDetailTab("detail")}
+              onShowAssistant={() => setDetailTab("assistant")}
             />
           ) : null}
         </div>,
@@ -3346,13 +3474,6 @@ function NavTree({
 // Center structured canvas
 // ---------------------------------------------------------------------------
 
-const viewButtonClass =
-  "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-caption transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none hover:text-foreground";
-const viewButtonActive = "bg-background font-medium text-foreground shadow-sm";
-const filterPillClass =
-  "rounded-md px-2.5 py-1 text-caption transition-colors duration-150 motion-reduce:transition-none hover:text-foreground";
-const filterPillActive = "bg-surface font-medium text-foreground shadow-sm";
-
 function StructuredCanvas({
   wsId,
   catalog,
@@ -3394,8 +3515,8 @@ function StructuredCanvas({
   topActions,
   emptyZone,
   focusAnchor,
-  knowledgeHeader,
-  knowledgeDetail,
+  chrome = "full",
+  listRef,
 }: {
   wsId: string;
   catalog: ProjectKnowledgeBase;
@@ -3438,10 +3559,10 @@ function StructuredCanvas({
   topActions: React.ReactNode;
   /** Which zone owns the empty canvas: evidence keeps its cold-start card. */
   emptyZone: "materials" | "knowledge";
-  /** Knowledge-zone directory and view switch above the canvas. */
-  knowledgeHeader?: ReactNode;
-  /** Selected knowledge page detail. */
-  knowledgeDetail?: ReactNode;
+  /** "list" renders only the scrolling list body (the knowledge nav owns the header). */
+  chrome?: "full" | "list";
+  /** Scroll container of the list body, used to reset the scroll position. */
+  listRef?: React.Ref<HTMLDivElement>;
 }) {
   const knowledgeTotal = catalog.knowledge.reduce(
     (total, category) => total + category.entries.length,
@@ -3455,17 +3576,6 @@ function StructuredCanvas({
   const trimmedQuery = query.trim();
   const activeDomainMeta = RESEARCH_DOMAINS.find((domain) => domain.key === activeDomain) ?? null;
   const [expandedDeprecatedGroups, setExpandedDeprecatedGroups] = useState<Record<string, boolean>>({});
-
-  const filters: { key: ChangeFilter; label: string }[] = [
-    { key: "all", label: RESEARCH_COPY.filterAll },
-    { key: "pending", label: RESEARCH_COPY.filterPending },
-    { key: "added", label: RESEARCH_COPY.filterAdded },
-    { key: "revised", label: RESEARCH_COPY.filterRevised },
-    { key: "conflict", label: RESEARCH_COPY.filterConflict },
-    { key: "locked", label: RESEARCH_COPY.filterLocked },
-    { key: "deprecated", label: RESEARCH_COPY.filterDeprecated },
-  ];
-  const filterLabel = (label: string, count: number) => `${label}（${count}）`;
 
   const coldStartEntries: {
     key: string;
@@ -3500,295 +3610,272 @@ function StructuredCanvas({
     },
   ];
 
-  return (
-    <section aria-label={RESEARCH_COPY.overviewTitle} className="flex min-h-0 w-full min-w-0 max-w-full flex-col gap-3 overflow-y-auto pr-0.5">
-      {knowledgeHeader}
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5">
-        <nav aria-label={RESEARCH_COPY.overviewTitle} className="flex min-w-0 items-center gap-1 text-caption text-muted-foreground">
-          <span className="shrink-0">{RESEARCH_COPY.canvasAll}</span>
-          <ChevronRight className="size-3 shrink-0" aria-hidden="true" />
-          <span className="truncate font-medium text-foreground">{domainTitle}</span>
-          {focusMaterial ? (
-            <Badge variant="secondary" className="shrink-0">{RESEARCH_COPY.navEntryCount(focusLinkedCount)}</Badge>
+  const listBody = (
+    <>
+          {view === "cards" && focusMaterial ? (
+            <MaterialDetail
+              wsId={wsId}
+              catalog={catalog}
+              material={focusMaterial}
+              extracting={extractingMaterialIds.includes(focusMaterial.materialId.trim().toUpperCase())}
+              refreshKnowledgeBase={refreshKnowledgeBase}
+              onExtractMaterial={onExtractMaterial}
+              onCancelExtract={() => onCancelExtractMaterial(focusMaterial.materialId)}
+              onSelectEntryId={onSelectEntryId}
+              highlightAnchor={focusAnchor}
+            />
           ) : null}
-        </nav>
-        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
-          <div role="group" aria-label={RESEARCH_COPY.viewSwitchLabel} className="flex max-w-full flex-wrap items-center gap-1 rounded-lg bg-muted/60 p-1">
-            <button type="button" aria-pressed={view === "cards"} onClick={() => onView("cards")} className={cn(viewButtonClass, view === "cards" && viewButtonActive)}>
-              <LayoutGrid className="size-3.5" aria-hidden="true" />
-              {RESEARCH_COPY.viewCards}
-            </button>
-            <button type="button" aria-pressed={view === "graph"} onClick={() => onView("graph")} className={cn(viewButtonClass, view === "graph" && viewButtonActive)}>
-              <Network className="size-3.5" aria-hidden="true" />
-              {RESEARCH_COPY.viewGraph}
-            </button>
-          </div>
-          {topActions}
-        </div>
-      </div>
 
-      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
-        {diffEnabled ? (
-          <Badge variant="secondary" className="shrink-0">
-            {RESEARCH_COPY.diffChangedCount(changedCount)}
-          </Badge>
-        ) : null}
-        {catalog.materials.length > 0 ? (
-          <div role="group" aria-label={RESEARCH_COPY.filterLabel} className="inline-flex flex-wrap items-center gap-0.5 rounded-lg bg-muted/50 p-0.5">
-            {filters.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                data-filter={item.key}
-                aria-label={filterLabel(item.label, filterCounts[item.key])}
-                aria-pressed={filter === item.key}
-                onClick={() => onFilter(item.key)}
-                className={cn(
-                  filterPillClass,
-                  focusRing(),
-                  filter === item.key ? filterPillActive : "text-muted-foreground",
-                )}
-              >
-                {item.label}
-                <span className="ml-1 tabular-nums opacity-70">{filterCounts[item.key]}</span>
-              </button>
-            ))}
-          </div>
-        ) : null}
-      </div>
-
-      {knowledgeDetail}
-
-      {view === "cards" && focusMaterial ? (
-        <MaterialDetail
-          wsId={wsId}
-          catalog={catalog}
-          material={focusMaterial}
-          extracting={extractingMaterialIds.includes(focusMaterial.materialId.trim().toUpperCase())}
-          refreshKnowledgeBase={refreshKnowledgeBase}
-          onExtractMaterial={onExtractMaterial}
-          onCancelExtract={() => onCancelExtractMaterial(focusMaterial.materialId)}
-          onSelectEntryId={onSelectEntryId}
-          highlightAnchor={focusAnchor}
-        />
-      ) : null}
-
-      {groups.length === 0 && !(view === "cards" && focusMaterial) ? (
-        <div
-          data-zone-canvas-empty={emptyZone}
-          className="grid min-h-40 place-items-center rounded-xl border border-dashed p-6 text-center text-caption text-muted-foreground"
-        >
-          {trimmedQuery ? (
-            <div className="grid max-w-sm justify-items-center gap-2">
-              <p>{RESEARCH_COPY.searchEmpty(trimmedQuery)}</p>
-              <Button type="button" size="xs" variant="outline" onClick={onClearQuery}>
-                {RESEARCH_COPY.resetSearch}
-              </Button>
-            </div>
-          ) : emptyZone === "knowledge" && knowledgeTotal === 0 ? (
-            <div data-zone-empty="knowledge" className="grid max-w-md justify-items-center gap-2">
-              <p className="text-title-sm font-semibold text-foreground">
-                {RESEARCH_COPY.zoneEmpty.knowledge.title}
-              </p>
-              <p className="text-caption text-muted-foreground">
-                {RESEARCH_COPY.zoneEmpty.knowledge.hint}
-              </p>
-              <div className="flex flex-wrap items-center justify-center gap-1.5">
-                <Button
-                  type="button"
-                  size="sm"
-                  data-zone-empty-add-material
-                  onClick={(event) => onFocusDrop("text", event.currentTarget)}
-                >
-                  {RESEARCH_COPY.zoneEmpty.knowledge.addMaterial}
-                </Button>
-                {activeDomainMeta ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => onStartCreate(activeDomainMeta)}
-                  >
-                    <Plus aria-hidden="true" />
-                    {RESEARCH_COPY.addEntry}
+          {groups.length === 0 && !(view === "cards" && focusMaterial) ? (
+            <div
+              data-zone-canvas-empty={emptyZone}
+              className="grid min-h-40 place-items-center rounded-xl border border-dashed p-6 text-center text-caption text-muted-foreground"
+            >
+              {trimmedQuery ? (
+                <div className="grid max-w-sm justify-items-center gap-2">
+                  <p>{RESEARCH_COPY.searchEmpty(trimmedQuery)}</p>
+                  <Button type="button" size="xs" variant="outline" onClick={onClearQuery}>
+                    {RESEARCH_COPY.resetSearch}
                   </Button>
-                ) : null}
-              </div>
-            </div>
-          ) : filter !== "all" ? (
-            <div className="grid max-w-sm justify-items-center gap-2">
-              <p>{RESEARCH_COPY.filterEmpty}</p>
-              {filter === "conflict" ? (
-                <Button type="button" size="xs" variant="outline" onClick={onStartCreateOpenQuestion}>
-                  <Plus aria-hidden="true" />
-                  {RESEARCH_COPY.addOpenQuestion}
-                </Button>
-              ) : null}
-              <Button type="button" size="xs" variant="outline" onClick={() => onFilter("all")}>
-                {RESEARCH_COPY.clearFilter}
-              </Button>
-            </div>
-          ) : focusMaterial ? (
-            <p>{RESEARCH_COPY.materialLinkedKnowledgeEmpty}</p>
-          ) : emptyZone === "materials" && catalog.materials.length === 0 ? (
-            <div data-coldstart className="grid w-full max-w-2xl gap-4 rounded-xl border border-dashed border-surface-border bg-background p-5 text-left">
-              <div className="grid justify-items-center gap-2 text-center">
-                <p className="font-medium text-foreground">{RESEARCH_COPY.emptyDropTitle}</p>
-                <p>{RESEARCH_COPY.emptyDropHint}</p>
-              </div>
-              <div role="group" aria-label={RESEARCH_COPY.coldStartEntriesLabel} className="grid gap-2 sm:grid-cols-2">
-                {coldStartEntries.map((entry) => (
-                  <button
-                    key={entry.key}
-                    type="button"
-                    data-coldstart-entry={entry.key}
-                    aria-label={entry.title}
-                    onClick={(event) => {
-                      if (entry.importResources) onOpenImport();
-                      else onFocusDrop(entry.mode, event.currentTarget);
-                    }}
-                    className={cn(
-                      "grid min-w-0 gap-1.5 rounded-lg border border-surface-border bg-surface p-3 text-left shadow-[var(--surface-shadow)] transition-colors duration-150 motion-reduce:transition-none hover:border-primary/40",
-                      focusRing(),
-                    )}
-                  >
-                    <span className="min-w-0 text-label font-medium text-foreground">{entry.title}</span>
-                    <span className="text-caption text-muted-foreground">{entry.hint}</span>
-                  </button>
-                ))}
-              </div>
-              <div className="flex justify-center">
-                <Button type="button" size="sm" data-primary-deliver onClick={(event) => onFocusDrop("text", event.currentTarget)}>
-                  {RESEARCH_COPY.emptyDropCta}
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <div className="grid max-w-sm justify-items-center gap-2">
-              <p>{RESEARCH_COPY.knowledgeEmpty}</p>
-              {activeDomainMeta ? (
-                <Button type="button" size="xs" variant="outline" onClick={() => onStartCreate(activeDomainMeta)}>
-                  <Plus aria-hidden="true" />
-                  {RESEARCH_COPY.addEntry}
-                </Button>
-              ) : null}
-            </div>
-          )}
-        </div>
-      ) : view === "graph" ? (
-        <GraphView
-          groups={groups}
-          changes={changes}
-          selectedEntryId={selectedEntryId}
-          onLocateEntry={onLocateEntry}
-        />
-      ) : (
-        <div className="grid min-w-0 grid-cols-1 gap-3">
-          {groups.map((group) => {
-            const isCollapsed = collapsed[group.key] ?? false;
-            const deprecatedRows = group.rows.filter((row) => row.entry.status === "已废弃");
-            const activeRows = group.rows.filter((row) => row.entry.status !== "已废弃");
-            const foldDeprecated = filter === "all" && !trimmedQuery && deprecatedRows.length > 0;
-            const deprecatedExpanded =
-              expandedDeprecatedGroups[group.key] === true ||
-              deprecatedRows.some((row) => row.entry.id === selectedEntryId);
-            const primaryRows = foldDeprecated ? activeRows : group.rows;
-            const renderCard = (row: CanvasEntry) => (
-              <li key={row.entry.id}>
-                <KnowledgeCard
-                  row={row}
-                  catalog={catalog}
-                  change={changes[row.entry.id] ?? null}
-                  diffEnabled={diffEnabled}
-                  selected={selectedEntryId === row.entry.id}
-                  onSelect={() => onSelectEntry(row)}
-                  onToggleLock={() => onToggleLock(row)}
-                  onArbitrate={(input) => onArbitrate(row, input)}
-                  onIgnore={() => onIgnore(row)}
-                  onEdit={() => onStartEdit(row)}
-                  onOpenEvidence={() => onOpenEvidence(row)}
-                  onGoDocsAnalysis={onGoDocsAnalysis}
-                  onCreateCandidate={() => onCreateCandidate(row)}
-                />
-              </li>
-            );
-            return (
-              <section key={group.key} data-group={group.key} data-surface="canvas" className="min-w-0 rounded-xl border border-surface-border bg-background p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    aria-expanded={!isCollapsed}
-                    onClick={() => onToggleGroup(group.key)}
-                    className={cn("flex min-w-0 items-center gap-1.5 rounded-md text-left text-body font-semibold text-foreground", focusRing())}
-                  >
-                    <ChevronRight
-                      className={cn("size-4 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none", !isCollapsed && "rotate-90")}
-                      aria-hidden="true"
-                    />
-                    <span className="shrink-0 font-mono text-caption text-muted-foreground">{group.domain.code}</span>
-                    <span className="truncate">{group.domain.title}</span>
-                    <Badge variant="outline" className="shrink-0 tabular-nums">{RESEARCH_COPY.expandedCount(group.rows.length)}</Badge>
-                  </button>
-                  {group.key !== "conflict" ? (
-                    <Button type="button" size="xs" variant="outline" onClick={() => onStartCreate(group.domain)}>
-                      <Plus aria-hidden="true" />
-                      {RESEARCH_COPY.addEntry}
+                </div>
+              ) : emptyZone === "knowledge" && knowledgeTotal === 0 ? (
+                <div data-zone-empty="knowledge" className="grid max-w-md justify-items-center gap-2">
+                  <p className="text-title-sm font-semibold text-foreground">
+                    {RESEARCH_COPY.zoneEmpty.knowledge.title}
+                  </p>
+                  <p className="text-caption text-muted-foreground">
+                    {RESEARCH_COPY.zoneEmpty.knowledge.hint}
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-1.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      data-zone-empty-add-material
+                      onClick={(event) => onFocusDrop("text", event.currentTarget)}
+                    >
+                      {RESEARCH_COPY.zoneEmpty.knowledge.addMaterial}
                     </Button>
-                  ) : (
+                    {activeDomainMeta ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => onStartCreate(activeDomainMeta)}
+                      >
+                        <Plus aria-hidden="true" />
+                        {RESEARCH_COPY.addEntry}
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+              ) : filter !== "all" ? (
+                <div className="grid max-w-sm justify-items-center gap-2">
+                  <p>{RESEARCH_COPY.filterEmpty}</p>
+                  {filter === "conflict" ? (
                     <Button type="button" size="xs" variant="outline" onClick={onStartCreateOpenQuestion}>
                       <Plus aria-hidden="true" />
                       {RESEARCH_COPY.addOpenQuestion}
                     </Button>
-                  )}
+                  ) : null}
+                  <Button type="button" size="xs" variant="outline" onClick={() => onFilter("all")}>
+                    {RESEARCH_COPY.clearFilter}
+                  </Button>
                 </div>
-                {!isCollapsed ? (
-                  <>
-                    {primaryRows.length > 0 ? (
-                      <ul className="mt-3 grid gap-2">{primaryRows.map(renderCard)}</ul>
-                    ) : null}
-                    {foldDeprecated ? (
-                      <div className={cn("grid gap-2", primaryRows.length > 0 && "mt-3")}>
-                        <button
-                          type="button"
-                          data-deprecated-fold={group.key}
-                          aria-expanded={deprecatedExpanded}
-                          aria-label={RESEARCH_COPY.deprecatedFoldLabel(deprecatedRows.length, deprecatedExpanded)}
-                          onClick={() =>
-                            setExpandedDeprecatedGroups((current) => ({
-                              ...current,
-                              [group.key]: !deprecatedExpanded,
-                            }))
-                          }
-                          className={cn(
-                            "flex w-fit items-center gap-1.5 rounded-md border border-dashed border-surface-border px-2.5 py-1.5 text-caption text-muted-foreground transition-colors duration-150 motion-reduce:transition-none hover:text-foreground",
-                            focusRing(),
-                          )}
-                        >
-                          <ChevronDown
-                            className={cn(
-                              "size-3.5 shrink-0 transition-transform duration-150 motion-reduce:transition-none",
-                              !deprecatedExpanded && "-rotate-90",
-                            )}
-                            aria-hidden="true"
-                          />
-                          <span>{RESEARCH_COPY.deprecatedFold(deprecatedRows.length)}</span>
-                          <span className="font-medium text-foreground">
-                            {deprecatedExpanded ? RESEARCH_COPY.deprecatedFoldCollapse : RESEARCH_COPY.deprecatedFoldExpand}
-                          </span>
-                        </button>
-                        {deprecatedExpanded ? (
-                          <ul data-deprecated-rows={group.key} className="grid gap-2">
-                            {deprecatedRows.map(renderCard)}
-                          </ul>
+              ) : focusMaterial ? (
+                <p>{RESEARCH_COPY.materialLinkedKnowledgeEmpty}</p>
+              ) : emptyZone === "materials" && catalog.materials.length === 0 ? (
+                <div data-coldstart className="grid w-full max-w-2xl gap-4 rounded-xl border border-dashed border-surface-border bg-background p-5 text-left">
+                  <div className="grid justify-items-center gap-2 text-center">
+                    <p className="font-medium text-foreground">{RESEARCH_COPY.emptyDropTitle}</p>
+                    <p>{RESEARCH_COPY.emptyDropHint}</p>
+                  </div>
+                  <div role="group" aria-label={RESEARCH_COPY.coldStartEntriesLabel} className="grid gap-2 sm:grid-cols-2">
+                    {coldStartEntries.map((entry) => (
+                      <button
+                        key={entry.key}
+                        type="button"
+                        data-coldstart-entry={entry.key}
+                        aria-label={entry.title}
+                        onClick={(event) => {
+                          if (entry.importResources) onOpenImport();
+                          else onFocusDrop(entry.mode, event.currentTarget);
+                        }}
+                        className={cn(
+                          "grid min-w-0 gap-1.5 rounded-lg border border-surface-border bg-surface p-3 text-left shadow-[var(--surface-shadow)] transition-colors duration-150 motion-reduce:transition-none hover:border-primary/40",
+                          focusRing(),
+                        )}
+                      >
+                        <span className="min-w-0 text-label font-medium text-foreground">{entry.title}</span>
+                        <span className="text-caption text-muted-foreground">{entry.hint}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex justify-center">
+                    <Button type="button" size="sm" data-primary-deliver onClick={(event) => onFocusDrop("text", event.currentTarget)}>
+                      {RESEARCH_COPY.emptyDropCta}
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid max-w-sm justify-items-center gap-2">
+                  <p>{RESEARCH_COPY.knowledgeEmpty}</p>
+                  {activeDomainMeta ? (
+                    <Button type="button" size="xs" variant="outline" onClick={() => onStartCreate(activeDomainMeta)}>
+                      <Plus aria-hidden="true" />
+                      {RESEARCH_COPY.addEntry}
+                    </Button>
+                  ) : null}
+                </div>
+              )}
+            </div>
+          ) : view === "graph" ? (
+            <GraphView
+              groups={groups}
+              changes={changes}
+              selectedEntryId={selectedEntryId}
+              onLocateEntry={onLocateEntry}
+            />
+          ) : (
+            <div className="grid min-w-0 grid-cols-1 gap-3">
+              {groups.map((group) => {
+                const isCollapsed = collapsed[group.key] ?? false;
+                const deprecatedRows = group.rows.filter((row) => row.entry.status === "已废弃");
+                const activeRows = group.rows.filter((row) => row.entry.status !== "已废弃");
+                const foldDeprecated = filter === "all" && !trimmedQuery && deprecatedRows.length > 0;
+                const deprecatedExpanded =
+                  expandedDeprecatedGroups[group.key] === true ||
+                  deprecatedRows.some((row) => row.entry.id === selectedEntryId);
+                const primaryRows = foldDeprecated ? activeRows : group.rows;
+                const renderCard = (row: CanvasEntry) => (
+                  <li key={row.entry.id}>
+                    <KnowledgeCard
+                      row={row}
+                      catalog={catalog}
+                      change={changes[row.entry.id] ?? null}
+                      diffEnabled={diffEnabled}
+                      selected={selectedEntryId === row.entry.id}
+                      onSelect={() => onSelectEntry(row)}
+                      onToggleLock={() => onToggleLock(row)}
+                      onArbitrate={(input) => onArbitrate(row, input)}
+                      onIgnore={() => onIgnore(row)}
+                      onEdit={() => onStartEdit(row)}
+                      onOpenEvidence={() => onOpenEvidence(row)}
+                      onGoDocsAnalysis={onGoDocsAnalysis}
+                      onCreateCandidate={() => onCreateCandidate(row)}
+                    />
+                  </li>
+                );
+                return (
+                  <section key={group.key} data-group={group.key} data-surface="canvas" className="min-w-0 rounded-xl border border-surface-border bg-background p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        aria-expanded={!isCollapsed}
+                        onClick={() => onToggleGroup(group.key)}
+                        className={cn("flex min-w-0 items-center gap-1.5 rounded-md text-left text-body font-semibold text-foreground", focusRing())}
+                      >
+                        <ChevronRight
+                          className={cn("size-4 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none", !isCollapsed && "rotate-90")}
+                          aria-hidden="true"
+                        />
+                        <span className="shrink-0 font-mono text-caption text-muted-foreground">{group.domain.code}</span>
+                        <span className="truncate">{group.domain.title}</span>
+                        <Badge variant="outline" className="shrink-0 tabular-nums">{RESEARCH_COPY.expandedCount(group.rows.length)}</Badge>
+                      </button>
+                      {group.key !== "conflict" ? (
+                        <Button type="button" size="xs" variant="outline" onClick={() => onStartCreate(group.domain)}>
+                          <Plus aria-hidden="true" />
+                          {RESEARCH_COPY.addEntry}
+                        </Button>
+                      ) : (
+                        <Button type="button" size="xs" variant="outline" onClick={onStartCreateOpenQuestion}>
+                          <Plus aria-hidden="true" />
+                          {RESEARCH_COPY.addOpenQuestion}
+                        </Button>
+                      )}
+                    </div>
+                    {!isCollapsed ? (
+                      <>
+                        {primaryRows.length > 0 ? (
+                          <ul className="mt-3 grid gap-2">{primaryRows.map(renderCard)}</ul>
                         ) : null}
-                      </div>
+                        {foldDeprecated ? (
+                          <div className={cn("grid gap-2", primaryRows.length > 0 && "mt-3")}>
+                            <button
+                              type="button"
+                              data-deprecated-fold={group.key}
+                              aria-expanded={deprecatedExpanded}
+                              aria-label={RESEARCH_COPY.deprecatedFoldLabel(deprecatedRows.length, deprecatedExpanded)}
+                              onClick={() =>
+                                setExpandedDeprecatedGroups((current) => ({
+                                  ...current,
+                                  [group.key]: !deprecatedExpanded,
+                                }))
+                              }
+                              className={cn(
+                                "flex w-fit items-center gap-1.5 rounded-md border border-dashed border-surface-border px-2.5 py-1.5 text-caption text-muted-foreground transition-colors duration-150 motion-reduce:transition-none hover:text-foreground",
+                                focusRing(),
+                              )}
+                            >
+                              <ChevronDown
+                                className={cn(
+                                  "size-3.5 shrink-0 transition-transform duration-150 motion-reduce:transition-none",
+                                  !deprecatedExpanded && "-rotate-90",
+                                )}
+                                aria-hidden="true"
+                              />
+                              <span>{RESEARCH_COPY.deprecatedFold(deprecatedRows.length)}</span>
+                              <span className="font-medium text-foreground">
+                                {deprecatedExpanded ? RESEARCH_COPY.deprecatedFoldCollapse : RESEARCH_COPY.deprecatedFoldExpand}
+                              </span>
+                            </button>
+                            {deprecatedExpanded ? (
+                              <ul data-deprecated-rows={group.key} className="grid gap-2">
+                                {deprecatedRows.map(renderCard)}
+                              </ul>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </>
                     ) : null}
-                  </>
-                ) : null}
-              </section>
-            );
-          })}
+                  </section>
+                );
+              })}
+            </div>
+          )}
+    </>
+  );
+
+  return (
+    <section
+      aria-label={RESEARCH_COPY.overviewTitle}
+      className={cn(
+        "flex min-h-0 w-full min-w-0 max-w-full flex-col gap-3",
+        chrome === "list" ? "h-full overflow-hidden" : "overflow-y-auto pr-0.5",
+      )}
+    >
+      {chrome === "full" ? (
+        <CanvasHeader
+          domainTitle={domainTitle}
+          focusMaterial={focusMaterial}
+          focusLinkedCount={focusLinkedCount}
+          view={view}
+          onView={onView}
+          topActions={topActions}
+          filter={filter}
+          filterCounts={filterCounts}
+          onFilter={onFilter}
+          diffEnabled={diffEnabled}
+          changedCount={changedCount}
+          hasMaterials={catalog.materials.length > 0}
+        />
+      ) : null}
+      {chrome === "list" ? (
+        <div data-knowledge-list ref={listRef} className="min-h-0 flex-1 overflow-y-auto pr-0.5">
+          {listBody}
         </div>
+      ) : (
+        listBody
       )}
     </section>
   );
@@ -4337,6 +4424,12 @@ interface EvidencePanelProps {
   onOpenEvidenceRef: (ref: EvidenceRef) => void;
   onOpenDocs: () => void;
   agentTimeouts?: ResearchAgentTimeouts;
+  /** Selected knowledge page detail; when passed the rail shows detail/assistant tabs. */
+  detail?: ReactNode;
+  /** True shows the detail, false shows the assistant (both stay mounted). */
+  detailOpen?: boolean;
+  onShowDetail?: () => void;
+  onShowAssistant?: () => void;
 }
 
 function EvidencePanel({
@@ -4363,6 +4456,10 @@ function EvidencePanel({
   onOpenEvidenceRef,
   onOpenDocs,
   agentTimeouts,
+  detail,
+  detailOpen = false,
+  onShowDetail,
+  onShowAssistant,
 }: EvidencePanelProps) {
   const entryDocId = selectedRow
     ? selectedRow.category.documents.find((doc) => selectedRow.entry.sourceDocIds.includes(doc.id))?.id ??
@@ -4401,36 +4498,83 @@ function EvidencePanel({
       data-agent-rail
       className="relative flex h-[75vh] max-h-[620px] min-h-0 min-w-0 flex-col gap-3 overflow-hidden rounded-xl border border-sidebar-border bg-app-shell p-3 lg:h-auto lg:max-h-none"
     >
-      <div className="grid min-w-0 shrink-0 grid-cols-1 gap-1">
-        <h2 className="flex min-w-0 items-center gap-1.5 text-label font-semibold">
-          <span className="min-w-0 flex-1 break-words">{RESEARCH_COPY.agentRailTitle}</span>
-        </h2>
-        <p className="min-w-0 break-words text-caption text-muted-foreground">{RESEARCH_COPY.agentRailHint}</p>
+      {detail ? (
+        <div
+          role="group"
+          aria-label={RESEARCH_COPY.knowledge.rightRailTabsLabel}
+          className="flex shrink-0 items-center gap-0.5 rounded-lg bg-muted/60 p-0.5"
+        >
+          <button
+            type="button"
+            data-right-tab="detail"
+            aria-pressed={detailOpen}
+            onClick={onShowDetail}
+            className={cn(
+              "min-w-0 flex-1 truncate rounded-md px-2 py-1 text-caption transition-colors duration-150 motion-reduce:transition-none",
+              detailOpen
+                ? "bg-background font-medium text-foreground shadow-[var(--surface-shadow)]"
+                : "text-muted-foreground",
+              focusRing(),
+            )}
+          >
+            {RESEARCH_COPY.knowledge.rightTabDetail}
+          </button>
+          <button
+            type="button"
+            data-right-tab="assistant"
+            aria-pressed={!detailOpen}
+            onClick={onShowAssistant}
+            className={cn(
+              "min-w-0 flex-1 truncate rounded-md px-2 py-1 text-caption transition-colors duration-150 motion-reduce:transition-none",
+              !detailOpen
+                ? "bg-background font-medium text-foreground shadow-[var(--surface-shadow)]"
+                : "text-muted-foreground",
+              focusRing(),
+            )}
+          >
+            {RESEARCH_COPY.knowledge.rightTabAssistant}
+          </button>
+        </div>
+      ) : null}
+      <div
+        data-assistant-panel
+        hidden={Boolean(detail) && detailOpen}
+        className={cn(
+          "flex min-h-0 min-w-0 flex-1 flex-col gap-3",
+          detail && detailOpen && "hidden",
+        )}
+      >
+        <div className="grid min-w-0 shrink-0 grid-cols-1 gap-1">
+          <h2 className="flex min-w-0 items-center gap-1.5 text-label font-semibold">
+            <span className="min-w-0 flex-1 break-words">{RESEARCH_COPY.agentRailTitle}</span>
+          </h2>
+          <p className="min-w-0 break-words text-caption text-muted-foreground">{RESEARCH_COPY.agentRailHint}</p>
+        </div>
+        <AssistantPanel
+          key={projectId}
+          wsId={wsId}
+          projectId={projectId}
+          assistantAgentId={assistantAgentId}
+          assistantPicker={assistantPicker}
+          delivering={delivering}
+          catalog={catalog}
+          refreshKnowledgeBase={refreshKnowledgeBase}
+          contextRef={contextRef}
+          targetDoc={targetDoc}
+          resolvedContext={resolvedContext}
+          previewMaterialName={previewMaterialName}
+          onRemoveContextMaterial={onRemoveContextMaterial}
+          onAddContextMaterial={onAddContextMaterial}
+          onOpenDeliver={onOpenDeliver}
+          onOpenEvidenceMaterial={onOpenEvidenceMaterial}
+          onOpenEvidenceCitation={onOpenEvidenceCitation}
+          pendingDrafts={pendingDrafts}
+          setPendingDrafts={setPendingDrafts}
+          onLocateEntry={onLocateEntry}
+          onOpenDocs={onOpenDocs}
+          agentTimeouts={agentTimeouts}
+        />
       </div>
-      <AssistantPanel
-        key={projectId}
-        wsId={wsId}
-        projectId={projectId}
-        assistantAgentId={assistantAgentId}
-        assistantPicker={assistantPicker}
-        delivering={delivering}
-        catalog={catalog}
-        refreshKnowledgeBase={refreshKnowledgeBase}
-        contextRef={contextRef}
-        targetDoc={targetDoc}
-        resolvedContext={resolvedContext}
-        previewMaterialName={previewMaterialName}
-        onRemoveContextMaterial={onRemoveContextMaterial}
-        onAddContextMaterial={onAddContextMaterial}
-        onOpenDeliver={onOpenDeliver}
-        onOpenEvidenceMaterial={onOpenEvidenceMaterial}
-        onOpenEvidenceCitation={onOpenEvidenceCitation}
-        pendingDrafts={pendingDrafts}
-        setPendingDrafts={setPendingDrafts}
-        onLocateEntry={onLocateEntry}
-        onOpenDocs={onOpenDocs}
-        agentTimeouts={agentTimeouts}
-      />
       {evidenceTarget ? (
         <EvidenceDrawer
           key={`${evidenceTarget.entryId ?? evidenceTarget.materialId ?? "evidence"}:${evidenceTarget.quote ?? ""}:${evidenceTarget.start ?? ""}`}
@@ -4439,6 +4583,18 @@ function EvidencePanel({
           onClose={onCloseEvidence}
           onOpenRef={onOpenEvidenceRef}
         />
+      ) : null}
+      {detail ? (
+        <div
+          data-knowledge-detail
+          hidden={!detailOpen}
+          className={cn(
+            "min-h-0 min-w-0 flex-1 overflow-y-auto pr-0.5",
+            !detailOpen && "hidden",
+          )}
+        >
+          {detail}
+        </div>
       ) : null}
     </aside>
   );
