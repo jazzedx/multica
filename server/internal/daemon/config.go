@@ -161,6 +161,7 @@ type Config struct {
 	GCOrphanTTL                    time.Duration         // clean orphan dirs with no meta, or dirs whose issue gc-check returns 404, once they exceed this age (default: 72h). The 404 path uses the same TTL — a scoped-down token can't instantly wipe live workspaces.
 	GCArtifactTTL                  time.Duration         // once a task has been completed for at least this long, drop regenerable artifacts: pattern-matched build outputs when the parent record keeps the directory (an open issue), and the exact daemon-managed Codex cache for every task kind (default: 12h, set 0 to disable both)
 	GCArtifactPatterns             []string              // basename patterns whose subtrees are removed during artifact cleanup
+	GCPreserveReusableArtifacts    bool                  // keep pattern-matched dependency and build caches on envs a later run resumes (open issues, active chats, doc discussions); terminal envs, managed caches, and quota eviction still reclaim (default: true; MULTICA_GC_PRESERVE_REUSABLE_ARTIFACTS=0 restores scheduled artifact-only cleanup)
 	GCMaxBytes                     int64                 // soft disk quota ceiling for WorkspacesRoot triggering tiered LRU eviction (default: 50 GiB; 0 disables)
 	GCRepoTTL                      time.Duration         // evict a cached bare repo under .repos once no task has created a worktree from it for this long, it has no worktrees left, and it is no longer attached to any watched workspace (default: 30d, set 0 to disable)
 	GCRepoMaintenanceEnabled       bool                  // run reflog expiry and git gc after stale agent refs are removed (default: true; disable independently as an operational kill switch)
@@ -645,6 +646,7 @@ func LoadConfig(overrides Overrides) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	gcPreserveReusableArtifacts := boolFromEnv("MULTICA_GC_PRESERVE_REUSABLE_ARTIFACTS", true)
 	gcMaxBytes, err := bytesFromEnv("MULTICA_GC_MAX_BYTES", DefaultGCMaxBytes)
 	if err != nil {
 		return Config{}, err
@@ -739,6 +741,7 @@ func LoadConfig(overrides Overrides) (Config, error) {
 		GCOrphanTTL:                     gcOrphanTTL,
 		GCArtifactTTL:                   gcArtifactTTL,
 		GCArtifactPatterns:              gcArtifactPatterns,
+		GCPreserveReusableArtifacts:     gcPreserveReusableArtifacts,
 		GCMaxBytes:                      gcMaxBytes,
 		GCRepoTTL:                       gcRepoTTL,
 		GCRepoMaintenanceEnabled:        gcRepoMaintenanceEnabled,
