@@ -20,6 +20,8 @@ export const DOCS_COPY = {
     artifactPanelTitle: "产物",
     artifactEmptyTitle: "还没有产物",
     artifactEmptyHint: "在对话里让智能体写文档，产物会显示在这里。",
+    artifactGeneratingTitle: (name: string) => `正在生成 ${name}`,
+    artifactGeneratingHint: "生成完成后会出现在这里，可随时停止",
     artifactOpen: "产物",
     artifactClose: "收起产物",
     onlyArtifactsLabel: "只看产物",

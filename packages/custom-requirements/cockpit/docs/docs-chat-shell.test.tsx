@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
     activeSessionId: null as string | null,
     activeAgent: null as { id: string; name: string } | null,
     availableAgents: [] as { id: string; name: string }[],
+    pendingTaskId: null as string | null,
     handleNewChat: () => {
       mocks.controller.activeSessionId = null;
       mocks.controller.activeAgent = null;
@@ -63,12 +64,14 @@ vi.mock("../../pipeline-console/chat-surface", () => ({
   ChatSurface: ({
     controller,
     sendOverride,
+    onStopOverride,
     beforeInput,
     emptyState,
     collapsed,
   }: {
     controller?: unknown;
     sendOverride?: (content: string) => Promise<boolean>;
+    onStopOverride?: () => void;
     beforeInput?: ReactNode;
     emptyState?: ReactNode;
     collapsed?: boolean;
@@ -85,6 +88,11 @@ vi.mock("../../pipeline-console/chat-surface", () => ({
           }}
         >
           send
+        </button>
+      ) : null}
+      {onStopOverride ? (
+        <button type="button" data-test-stop onClick={() => onStopOverride()}>
+          stop
         </button>
       ) : null}
       {controller ? null : null}
@@ -143,6 +151,7 @@ function renderShell(
   props: {
     requirementId?: string | null;
     requirementIssueId?: string | null;
+    artifactContent?: ReactNode;
     renderScenarioArtifact?: Parameters<typeof DocsChatShell>[0]["renderScenarioArtifact"];
   } = {},
 ) {
@@ -158,6 +167,7 @@ function renderShell(
       progressRows={[]}
       workshopRows={[]}
       materials={[]}
+      artifactContent={props.artifactContent}
       renderScenarioArtifact={props.renderScenarioArtifact}
       onSelectRequirement={vi.fn()}
       onOpenHistory={vi.fn()}
@@ -220,6 +230,47 @@ async function send(container: HTMLElement) {
   return mocks.assistantBodies[mocks.assistantBodies.length - 1]!;
 }
 
+interface Deferred<T> {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (reason: unknown) => void;
+}
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+/** Answer POST /api/workbench/assistant with a manually settled promise. */
+function holdAssistantRequest() {
+  const pending = deferred<unknown>();
+  mocks.request.mockImplementation(
+    (path: string, init?: { method?: string; body?: string; signal?: AbortSignal }) => {
+      if (path === "/api/workbench/assistant/config") return Promise.resolve(agentsConfig());
+      if (path === "/api/workbench/assistant" && init?.method === "POST") {
+        mocks.assistantBodies.push(JSON.parse(init.body ?? "{}") as Record<string, unknown>);
+        init.signal?.addEventListener(
+          "abort",
+          () => {
+            const error = new Error("aborted");
+            error.name = "AbortError";
+            pending.reject(error);
+          },
+          { once: true },
+        );
+        return pending.promise;
+      }
+      return Promise.resolve(null);
+    },
+  );
+  return pending;
+}
+
 let sessionSeq = 0;
 
 beforeEach(() => {
@@ -228,6 +279,7 @@ beforeEach(() => {
   sessionSeq = 0;
   mocks.controller.activeSessionId = null;
   mocks.controller.activeAgent = null;
+  mocks.controller.pendingTaskId = null;
   mocks.controller.availableAgents = [
     { id: MIKA_ID, name: "Mika" },
     { id: SPLIT_ID, name: "需求拆分助手" },
@@ -682,5 +734,155 @@ describe("VTX-339 docs workbench scenario switching", () => {
     await waitFor(() =>
       expect(container.querySelector('[data-test-scenario-artifact="split"]')?.textContent).toBe("1"),
     );
+  });
+});
+
+describe("VTX-392 docs workbench presentation gaps", () => {
+  it("shows the current assistant initial avatar in the empty state", async () => {
+    const { container } = renderShell();
+    await waitFor(() =>
+      expect(container.querySelector("[data-assistant-current]")?.textContent).toBe("Mika"),
+    );
+    const avatar = container.querySelector(
+      "[data-docs-empty-state] [data-docs-empty-avatar]",
+    ) as HTMLElement | null;
+    expect(avatar).toBeTruthy();
+    expect(avatar?.textContent).toBe("M");
+    expect(avatar?.getAttribute("aria-hidden")).toBe("true");
+    expect(avatar?.className).toContain("size-11");
+    expect(avatar?.className).toContain("rounded-full");
+    expect(avatar?.className).toContain("bg-brand");
+    expect(avatar?.className).toContain("text-brand-foreground");
+  });
+
+  it("follows the assistant picker when switching the empty-state assistant", async () => {
+    const { container } = renderShell();
+    const option = await openAgentMenu(container);
+    fireEvent.click(option);
+    const dialog = await waitFor(() => {
+      const found = container.querySelector(
+        '[data-scenario-switch-dialog="agent"]',
+      ) as HTMLElement | null;
+      if (!found) throw new Error("agent switch dialog missing");
+      return found;
+    });
+    fireEvent.click(dialog.querySelector("[data-switch-confirm]") as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector("[data-docs-empty-avatar]")?.textContent).toBe("需"),
+    );
+  });
+
+  it("shows the generating state in the wide artifact panel until the reply resolves", async () => {
+    const pending = holdAssistantRequest();
+    const { container } = renderShell();
+    await send(container);
+    const generating = await waitFor(() => {
+      const node = container.querySelector(
+        "[data-artifact-panel] [data-artifact-generating]",
+      ) as HTMLElement | null;
+      if (!node) throw new Error("generating placeholder missing");
+      return node;
+    });
+    expect(generating.textContent).toContain("正在生成 PRD 文档");
+    expect(generating.textContent).toContain("生成完成后会出现在这里，可随时停止");
+    expect(container.querySelector("[data-artifact-panel] [data-artifact-empty]")).toBeNull();
+
+    pending.resolve({ available: true, reply: "助手回复" });
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-panel] [data-artifact-generating]")).toBeNull(),
+    );
+    expect(container.querySelector("[data-artifact-panel] [data-artifact-empty]")).toBeTruthy();
+  });
+
+  it("shows the generating state in the narrow artifact drawer", async () => {
+    holdAssistantRequest();
+    const { container } = renderShell();
+    await send(container);
+    await waitFor(() => expect(container.querySelector("[data-artifact-generating]")).toBeTruthy());
+    fireEvent.click(container.querySelector("[data-artifact-toggle]") as HTMLElement);
+    const drawer = await waitFor(() => {
+      const node = container.querySelector("[data-artifact-drawer]") as HTMLElement | null;
+      if (!node) throw new Error("artifact drawer missing");
+      return node;
+    });
+    expect(drawer.querySelector("[data-artifact-generating]")?.textContent).toContain(
+      "正在生成 PRD 文档",
+    );
+  });
+
+  it("keeps existing artifact content under the generating bar", async () => {
+    const pending = holdAssistantRequest();
+    const { container } = renderShell(PROJECT, {
+      artifactContent: <p data-test-artifact>正文</p>,
+    });
+    await send(container);
+    await waitFor(() => expect(container.querySelector("[data-artifact-generating]")).toBeTruthy());
+    expect(container.querySelector("[data-artifact-panel] [data-test-artifact]")?.textContent).toBe(
+      "正文",
+    );
+    pending.resolve({ available: true, reply: "助手回复" });
+    await waitFor(() => expect(container.querySelector("[data-artifact-generating]")).toBeNull());
+    expect(container.querySelector("[data-test-artifact]")?.textContent).toBe("正文");
+  });
+
+  it("clears the generating state when the user stops the request", async () => {
+    holdAssistantRequest();
+    const { container } = renderShell();
+    await send(container);
+    await waitFor(() => expect(container.querySelector("[data-artifact-generating]")).toBeTruthy());
+    fireEvent.click(container.querySelector("[data-test-stop]") as HTMLElement);
+    await waitFor(() => expect(container.querySelector("[data-artifact-generating]")).toBeNull());
+    expect(container.querySelector("[data-artifact-panel] [data-artifact-empty]")).toBeTruthy();
+    expect(container.querySelector("[data-test-send]")).toBeTruthy();
+  });
+
+  it("clears the generating state when the request fails", async () => {
+    const pending = holdAssistantRequest();
+    const { container } = renderShell();
+    await send(container);
+    await waitFor(() => expect(container.querySelector("[data-artifact-generating]")).toBeTruthy());
+    pending.reject(new Error("boom"));
+    await waitFor(() => expect(container.querySelector("[data-artifact-generating]")).toBeNull());
+    expect(container.querySelector("[data-artifact-panel] [data-artifact-empty]")).toBeTruthy();
+    await waitFor(() =>
+      expect(container.querySelector("[data-scenario-unavailable]")?.textContent).toBe("boom"),
+    );
+  });
+
+  it("shows the generating state while a shared task is pending and clears it afterwards", async () => {
+    mocks.controller.pendingTaskId = "task-1";
+    const { container } = renderShell();
+    await waitFor(() =>
+      expect(
+        container.querySelector("[data-artifact-panel] [data-artifact-generating]")?.textContent,
+      ).toContain("正在生成 PRD 文档"),
+    );
+    mocks.controller.pendingTaskId = null;
+    fireEvent.click(container.querySelector("[data-scenario-trigger]") as HTMLElement);
+    await waitFor(() => expect(container.querySelector("[data-artifact-generating]")).toBeNull());
+    expect(container.querySelector("[data-artifact-panel] [data-artifact-empty]")).toBeTruthy();
+  });
+
+  it("uses each scenario's own artifact name in the generating state", async () => {
+    const cases: [string, string][] = [
+      ["prd", "PRD 文档"],
+      ["spec", "规格与契约"],
+      ["research", "调研纪要"],
+      ["meeting", "会议纪要"],
+      ["split", "需求拆分建议"],
+    ];
+    for (const [scenarioId, artifactName] of cases) {
+      window.localStorage.setItem(docsScenarioStorageKey("ws-1", "p1", ""), scenarioId);
+      mocks.controller.pendingTaskId = "task-1";
+      const view = renderShell();
+      await waitFor(() =>
+        expect(
+          view.container.querySelector("[data-artifact-panel] [data-artifact-generating]")
+            ?.textContent,
+        ).toContain(`正在生成 ${artifactName}`),
+      );
+      view.unmount();
+      window.localStorage.clear();
+    }
   });
 });
