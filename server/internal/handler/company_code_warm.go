@@ -18,7 +18,7 @@ import (
 // background sweep per workspace and window; the archive is reused on the next
 // read, so the sweep costs roughly one page per repository once warm.
 const (
-	companyCodeWarmCooldown = 10 * time.Minute
+	companyCodeWarmCooldown = time.Hour
 	companyCodeWarmBudget   = 2 * time.Minute
 	companyCodeWarmFanout   = 4
 )
