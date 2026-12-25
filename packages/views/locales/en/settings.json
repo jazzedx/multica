@@ -912,7 +912,8 @@
       "workflows": "Workflows",
       "voice_input": "Voice input",
       "multica_mcp": "Multica MCP",
-      "welink_notify": "WeLink notifications"
+      "welink_notify": "WeLink notifications",
+      "platform_admins": "Platform admins"
     },
     "groups": {
       "integrations": "Integrations",
@@ -921,7 +922,8 @@
       "workspace": "Workspace",
       "issues": "Issues & workflow",
       "connections": "Connections & extensions",
-      "device": "This device"
+      "device": "This device",
+      "platform": "Platform"
     },
     "navigate": "Go to settings page",
     "search": "Search settings",

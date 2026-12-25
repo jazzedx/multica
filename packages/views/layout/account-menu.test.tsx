@@ -6,20 +6,6 @@ import { renderWithI18n } from "../test/i18n";
 import { AccountMenu } from "./account-menu";
 
 const logout = vi.hoisted(() => vi.fn());
-const platformAdmin = vi.hoisted(() => ({ value: false }));
-
-vi.mock("@multica/core/welink-notify", () => ({
-  globalAdminsOptions: () => ({
-    queryKey: ["global-admins", platformAdmin.value] as const,
-    queryFn: async () => ({
-      global_admin_user_ids: [],
-      can_manage: false,
-      is_platform_admin: platformAdmin.value,
-    }),
-    staleTime: 30_000,
-    retry: false,
-  }),
-}));
 
 vi.mock("@multica/core/auth", () => {
   const state = { user: { id: "user-1", name: "Jiayuan", email: "jiayuan@example.com", avatar_url: null } };
@@ -83,20 +69,11 @@ describe("AccountMenu", () => {
     expect(logout).toHaveBeenCalledOnce();
   });
 
-  it("hides the platform administrators entry from a plain member", () => {
-    platformAdmin.value = false;
+  it("no longer links to the platform administrators page (VTX-427)", () => {
     renderMenu();
     fireEvent.click(screen.getByRole("button", { name: "Account" }));
-    expect(within(screen.getByRole("menu")).queryByRole("menuitem", { name: "Platform admins" })).toBeNull();
-  });
-
-  it("shows the platform administrators entry to a platform administrator", async () => {
-    platformAdmin.value = true;
-    renderMenu();
-    fireEvent.click(screen.getByRole("button", { name: "Account" }));
-    const entry = await within(screen.getByRole("menu")).findByRole("menuitem", {
-      name: "Platform admins",
-    });
-    expect(entry).toHaveAttribute("href", "/acme/platform/admins");
+    const menu = within(screen.getByRole("menu"));
+    expect(menu.queryByRole("menuitem", { name: "Platform admins" })).toBeNull();
+    expect(menu.getAllByRole("menuitem").some((item) => item.getAttribute("href")?.includes("/platform/admins"))).toBe(false);
   });
 });

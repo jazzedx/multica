@@ -270,7 +270,6 @@
   "account": {
     "trigger": "Account",
     "personal_settings": "Personal settings",
-    "platform_admins": "Platform admins",
     "theme": "Theme",
     "mode": "Mode"
   },

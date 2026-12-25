@@ -905,7 +905,8 @@
       "workflows": "워크플로",
       "voice_input": "음성 입력",
       "multica_mcp": "Multica MCP",
-      "welink_notify": "WeLink 알림"
+      "welink_notify": "WeLink 알림",
+      "platform_admins": "플랫폼 관리자"
     },
     "groups": {
       "integrations": "Integrations",
@@ -914,7 +915,8 @@
       "workspace": "워크스페이스",
       "issues": "태스크 및 워크플로",
       "connections": "연결 및 확장",
-      "device": "이 기기"
+      "device": "이 기기",
+      "platform": "플랫폼"
     },
     "navigate": "설정 페이지로 이동",
     "search": "설정 검색",

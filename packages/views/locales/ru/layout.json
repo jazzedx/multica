@@ -244,7 +244,6 @@
   "account": {
     "trigger": "Аккаунт",
     "personal_settings": "Личные настройки",
-    "platform_admins": "Platform admins",
     "theme": "Тема",
     "mode": "Режим"
   },

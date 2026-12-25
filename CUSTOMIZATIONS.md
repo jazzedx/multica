@@ -1650,6 +1650,20 @@ Seams in upstream files:
 | `packages/custom-overview/platform/zero-workspace-notice.tsx` | 提示条组件（`data-testid="platform-admin-zero-workspace"`），样式与文案自包含 | Low. Own custom package。 |
 | `apps/web/app/(auth)/workspaces/new/page.tsx` | 在 `<OnboardingFlow />` 前挂一行 `<ZeroWorkspaceNotice hasWorkspaces={wsList.length > 0} />` | Low. 一行 seam，不改引导流程。 |
 
+## 平台管理员页迁入设置「平台」分组（VTX-427）
+
+设置页新增「平台」分组，仅平台管理员可见；平台管理员管理页作为该分组下的 tab 复用现有 `PlatformAdminsPage`（`embedded` 模式去掉独立页头与滚动容器，数据查询与任命/移除逻辑不变）。账户菜单的「平台管理员」入口移除；旧路由 `/{slug}/platform/admins` 重定向到 `/{slug}/settings?tab=platform-admins`，避免双入口。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/views/settings/components/settings-page.tsx` | 可选 `extraPlatformTabs` prop；按 `globalAdminsOptions().is_platform_admin` 决定是否显示「平台」分组；不引入 custom 包依赖 | Low. 挂载点 adapter，未传 tab 时不查询、不显示。 |
+| `apps/web/app/[workspaceSlug]/(dashboard)/settings/settings-route-page.tsx`、`settings/page.tsx`、`settings/servers/page.tsx` | 薄路由适配：把 `PlatformAdminsPage embedded` 作为 `extraPlatformTabs` 交给 `SettingsPage` | Low. 仅 web 路由接线。 |
+| `packages/custom-overview/platform/platform-admins-page.tsx` | 新增 `embedded` prop：复用同一组件，仅省略页头与自身滚动容器；逻辑与查询不变 | Low. Own custom package。 |
+| `apps/web/app/[workspaceSlug]/(dashboard)/platform/admins/page.tsx` | 旧路由服务端重定向到设置「平台」tab | Low. 仅路由适配。 |
+| `packages/views/layout/account-menu.tsx` | 移除平台管理员入口及其查询 | Low. 单一菜单项。 |
+| `packages/views/locales/*/{settings,layout}.json` | 9 个 locale 增加 `page.groups.platform` / `page.tabs.platform_admins`，删除账户菜单 `account.platform_admins` | Low. Copy only. |
+| `packages/views/feature-map/registry-coverage.test.ts` | 更新 `platform` 路由的未登记原因（改为重定向到设置） | Low. 仅测试清单。 |
+
 ## packages/custom-overview/platform-board (VTX-380, platform management board)
 
 Owns the instance-wide platform management board: `platform-board-page.tsx`,

@@ -261,7 +261,6 @@
   "account": {
     "trigger": "アカウント",
     "personal_settings": "個人設定",
-    "platform_admins": "Platform admins",
     "theme": "テーマ",
     "mode": "モード"
   },

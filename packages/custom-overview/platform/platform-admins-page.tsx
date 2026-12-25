@@ -45,8 +45,11 @@ function initialsOf(admin: { name: string; email: string }): string {
  * every workspace. The page lists the configured roots and the people they
  * appointed, and — for a root — lets them search any account in the instance
  * and appoint or remove it. Every workspace shows the same list.
+ *
+ * `embedded` drops the page header and its own scroll container when the page
+ * is mounted as a Settings tab (VTX-427); the data and actions stay the same.
  */
-export function PlatformAdminsPage() {
+export function PlatformAdminsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const { t } = usePlatformT();
   const queryClient = useQueryClient();
   const adminsQuery = useQuery(platformAdminsOptions());
@@ -284,48 +287,65 @@ export function PlatformAdminsPage() {
     );
   }
 
+  const content = (
+    <>
+      <p className="text-label text-muted-foreground" data-testid="platform-admins-subtitle">
+        {t(($) => $.subtitle)}
+      </p>
+      {body}
+    </>
+  );
+
+  const dialog = pendingRemove ? (
+    <AlertDialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !remove.isPending) setPendingRemove(null);
+      }}
+    >
+      <AlertDialogContent data-testid="platform-admin-remove-dialog">
+        <AlertDialogHeader>
+          <AlertDialogTitle>{t(($) => $.remove_confirm_title)}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {t(($) => $.remove_confirm_description, {
+              name: pendingRemove.name || pendingRemove.email,
+            })}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={remove.isPending}>
+            {t(($) => $.remove_confirm_cancel)}
+          </AlertDialogCancel>
+          <AlertDialogAction
+            variant="destructive"
+            disabled={remove.isPending}
+            aria-busy={remove.isPending || undefined}
+            data-testid="platform-admin-remove-confirm"
+            onClick={() => remove.mutate(pendingRemove.user_id)}
+          >
+            {t(($) => $.remove_confirm_action)}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  ) : null;
+
+  if (embedded) {
+    return (
+      <div className="space-y-4" data-testid="platform-admins-page">
+        {content}
+        {dialog}
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="platform-admins-page">
       {header}
       <div className={cn("min-h-0 flex-1 space-y-4 overflow-y-auto pt-4 pb-6", PAGE_GUTTER)}>
-        <p className="text-label text-muted-foreground" data-testid="platform-admins-subtitle">
-          {t(($) => $.subtitle)}
-        </p>
-        {body}
+        {content}
       </div>
-      {pendingRemove ? (
-        <AlertDialog
-          open
-          onOpenChange={(open) => {
-            if (!open && !remove.isPending) setPendingRemove(null);
-          }}
-        >
-          <AlertDialogContent data-testid="platform-admin-remove-dialog">
-            <AlertDialogHeader>
-              <AlertDialogTitle>{t(($) => $.remove_confirm_title)}</AlertDialogTitle>
-              <AlertDialogDescription>
-                {t(($) => $.remove_confirm_description, {
-                  name: pendingRemove.name || pendingRemove.email,
-                })}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel disabled={remove.isPending}>
-                {t(($) => $.remove_confirm_cancel)}
-              </AlertDialogCancel>
-              <AlertDialogAction
-                variant="destructive"
-                disabled={remove.isPending}
-                aria-busy={remove.isPending || undefined}
-                data-testid="platform-admin-remove-confirm"
-                onClick={() => remove.mutate(pendingRemove.user_id)}
-              >
-                {t(($) => $.remove_confirm_action)}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      ) : null}
+      {dialog}
     </div>
   );
 }

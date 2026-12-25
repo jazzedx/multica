@@ -905,7 +905,8 @@
       "workflows": "ワークフロー",
       "voice_input": "音声入力",
       "multica_mcp": "Multica MCP",
-      "welink_notify": "WeLink 通知"
+      "welink_notify": "WeLink 通知",
+      "platform_admins": "プラットフォーム管理者"
     },
     "groups": {
       "integrations": "Integrations",
@@ -914,7 +915,8 @@
       "workspace": "ワークスペース",
       "issues": "タスクとワークフロー",
       "connections": "接続と拡張機能",
-      "device": "このデバイス"
+      "device": "このデバイス",
+      "platform": "プラットフォーム"
     },
     "navigate": "設定ページへ移動",
     "search": "設定を検索",
