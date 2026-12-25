@@ -2171,7 +2171,18 @@
       "running": "Em execução {{time}}",
       "done": "Concluído",
       "current": "Etapa atual",
-      "pending": "Não iniciado"
+      "pending": "Não iniciado",
+      "action": {
+        "start": "Iniciar {{next}}",
+        "confirm": "Confirmar e ir para {{next}}",
+        "approve": "Aprovar e ir para {{next}}",
+        "skip": "Pular {{next}}, ir para {{after}}",
+        "working": "Processando…",
+        "skip_hint": "{{stage}} está marcado como ignorável.",
+        "summary_start": "Você está em {{current}}; confirme para iniciar {{next}}.",
+        "summary_approve": "Você está na etapa manual {{current}}; aprove para ir para {{next}}.",
+        "summary_confirm": "{{current}} foi concluído; confirme para ir para {{next}}."
+      }
     },
     "default_name": "Padrão",
     "default_summary": "Todos os status, sem repasses",

@@ -97,7 +97,7 @@ import { RunLifecycleDemo } from "@/components/demos/run-lifecycle-demo";
 
 ## 실패 원인 참조
 
-실행 로그와 [분석](/analytics#오류-탭)의 실패 원인은 두 종류입니다. 접두사가 없는 이유 코드는 플랫폼이 기록하고, `agent_error.*`는 AI 코딩 도구의 오류를 분류한 값입니다.
+실행 로그와 [분석](/analytics#오류-탭)의 실패 원인은 두 종류입니다. 접두사가 없는 이유 코드는 플랫폼이 기록하고, `agent_error.*`는 AI 코딩 도구의 오류를 분류한 값입니다. 공급자 측 이유에는 해당 실행에 사용된 공급자와 모델도 함께 표시됩니다(예: `공급자 요청 한도에 도달함 (Claude · 모델)`).
 
 <Tabs items={["플랫폼 측", "도구 측(agent_error.*)"]}>
 <Tab value="플랫폼 측" id="platform-reasons">

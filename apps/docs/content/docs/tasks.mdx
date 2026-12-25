@@ -97,7 +97,7 @@ When an issue has no other active run and no new retry waiting to run, a failure
 
 ## Failure reason reference
 
-The failure reasons shown in the execution log and [Analytics](/analytics#errors-tab) fall into two groups: unprefixed reason codes are recorded by the platform; `agent_error.*` codes are classified from the AI coding tool's own errors.
+The failure reasons shown in the execution log and [Analytics](/analytics#errors-tab) fall into two groups: unprefixed reason codes are recorded by the platform; `agent_error.*` codes are classified from the AI coding tool's own errors. Provider-side reasons also name the provider and model the run used, for example `Rate limited by provider (Claude · model)`.
 
 <Tabs items={["Platform side", "Tool side (agent_error.*)"]}>
 <Tab value="Platform side" id="platform-reasons">

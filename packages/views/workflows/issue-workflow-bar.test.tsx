@@ -10,14 +10,22 @@ import { buildWorkflowBarModel, IssueWorkflowBar } from "./issue-workflow-bar";
 const NOW = "2026-12-24T10:10:00Z";
 
 const state = vi.hoisted(() => ({ workflow: null as IssueWorkflow | null }));
+const updateIssue = vi.hoisted(() => ({ mutateAsync: vi.fn(), isPending: false }));
 
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));
+vi.mock("@multica/core/issues/mutations", () => ({
+  useUpdateIssue: () => updateIssue,
+}));
 vi.mock("@multica/core/issue-statuses/hooks", () => ({
   useIssueStatuses: () => buildIssueStatusCatalog([]),
 }));
-vi.mock("@multica/core/issue-workflows", () => ({
-  useProjectWithWorkflow: () => ({ project: { id: "p-1" }, workflow: state.workflow }),
-}));
+vi.mock("@multica/core/issue-workflows", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@multica/core/issue-workflows")>();
+  return {
+    ...actual,
+    useProjectWithWorkflow: () => ({ project: { id: "p-1" }, workflow: state.workflow }),
+  };
+});
 
 function step(statusKey: string): IssueWorkflowStep {
   return { status_key: statusKey, handler: { type: "none" }, instructions: "" };
@@ -58,6 +66,7 @@ const timeline = [
 function renderBar(props: Partial<React.ComponentProps<typeof IssueWorkflowBar>> = {}) {
   return renderWithI18n(
     <IssueWorkflowBar
+      issueId="issue-1"
       projectId="p-1"
       currentStatus="in_review"
       timeline={timeline}
@@ -70,6 +79,9 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   state.workflow = null;
+  updateIssue.mutateAsync.mockReset();
+  updateIssue.mutateAsync.mockResolvedValue({});
+  updateIssue.isPending = false;
 });
 
 describe("buildWorkflowBarModel", () => {
@@ -149,6 +161,44 @@ describe("IssueWorkflowBar", () => {
     renderBar({ runningSince: "2026-12-24T10:09:55Z" });
 
     expect(screen.getByTestId("issue-workflow-bar").textContent).toContain("Running 0:05");
+  });
+
+  it("offers the stage move the workflow waits for and moves the issue on click", async () => {
+    state.workflow = {
+      ...workflow(["todo", "in_progress", "in_review", "done"]),
+      steps: [
+        { status_key: "todo", handler: { type: "none" }, instructions: "", next_status_key: "in_progress" },
+        { status_key: "in_progress", handler: { type: "agent", id: "agent-1" }, instructions: "", confirm_before_advance: true, skippable: true, next_status_key: "in_review" },
+        { status_key: "in_review", handler: { type: "none" }, instructions: "", next_status_key: "done" },
+        { status_key: "done", handler: { type: "none" }, instructions: "" },
+      ],
+    };
+    renderBar({ currentStatus: "todo" });
+
+    const action = screen.getByTestId("issue-workflow-bar-action");
+    expect(action.textContent).toBe("Start In Progress");
+    const skip = screen.getByTestId("issue-workflow-bar-skip");
+    expect(skip.textContent).toBe("Skip In Progress, go to In Review");
+
+    fireEvent.click(action);
+    await vi.waitFor(() => expect(updateIssue.mutateAsync).toHaveBeenCalledWith({ id: "issue-1", status: "in_progress" }));
+
+    fireEvent.click(screen.getByTestId("issue-workflow-bar-toggle"));
+    expect(screen.getByTestId("issue-workflow-bar-stage-hint").textContent).toContain("Currently at Todo");
+  });
+
+  it("offers no stage action on a workflow that advances on its own", () => {
+    state.workflow = {
+      ...workflow(["todo", "in_progress", "done"]),
+      steps: [
+        { status_key: "todo", handler: { type: "agent", id: "agent-1" }, instructions: "" },
+        { status_key: "in_progress", handler: { type: "agent", id: "agent-2" }, instructions: "" },
+        { status_key: "done", handler: { type: "none" }, instructions: "" },
+      ],
+    };
+    renderBar({ currentStatus: "in_progress" });
+    expect(screen.queryByTestId("issue-workflow-bar-action")).toBeNull();
+    expect(screen.queryByTestId("issue-workflow-bar-skip")).toBeNull();
   });
 
   it("renders nothing when no workflow or the current status is off the path", () => {

@@ -24,6 +24,7 @@ import { ActorAvatar } from "../../common/actor-avatar";
 import { DeferredTooltip } from "../../common/deferred-tooltip";
 import { TranscriptButton } from "../../common/task-transcript";
 import { cancellationActorLabel, cancelReasonLabel, failureReasonLabel } from "../../agents/components/tabs/task-failure";
+import { useTaskFailureTarget } from "../../agents/components/tabs/task-failure-target";
 import { Segmented } from "../../dashboard/components/dashboard-shared";
 import { formatDuration } from "../../dashboard/utils";
 import { useLocale, useT } from "../../i18n";
@@ -866,6 +867,7 @@ function useStatusReason(task: AgentTask): string | null {
   const { t } = useT("issues");
   const { t: tAgents } = useT("agents");
   const { getActorName } = useActorName();
+  const failureTarget = useTaskFailureTarget(task);
   if (task.status === "cancelled" && task.reassigned_to_agent_id) {
     return t(($) => $.inline_run.reassigned_to_agent, {
       name: getActorName("agent", task.reassigned_to_agent_id),
@@ -875,7 +877,7 @@ function useStatusReason(task: AgentTask): string | null {
   // which is operator-facing English (#7411).
   const reason =
     task.status === "failed"
-      ? failureReasonLabel(task.failure_reason, tAgents)
+      ? failureReasonLabel(task.failure_reason, tAgents, failureTarget)
       : cancelReasonLabel(task, tAgents);
   const cancelledBy = cancellationActorLabel(task, tAgents);
   return [cancelledBy, reason].filter(Boolean).join(" · ") || null;
