@@ -332,6 +332,67 @@ it("keeps one accordion open at a time", async () => {
   expect(screen.getByTestId("section-agents").getAttribute("data-open")).toBe("false");
 });
 
+it("matches the delivery board width and keeps a stable scrollbar gutter", async () => {
+  answer();
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("activity-ranking")).toBeTruthy());
+  const content = screen.getByTestId("board-content");
+  expect(content.className).toContain("max-w-400");
+  expect(content.className).toContain("p-5");
+  expect(content.className).not.toContain("max-w-[1240px]");
+  const scroll = screen.getByTestId("board-scroll");
+  expect(scroll.className).toContain("[scrollbar-gutter:stable]");
+  const rankList = screen.getByTestId("activity-ranking").querySelector('[role="list"]');
+  expect(rankList?.className).toContain("[scrollbar-gutter:stable]");
+});
+
+it("hides the header summary for KPI-panel accordions once open", async () => {
+  answer();
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("section-agents")).toBeTruthy());
+  // The activity section has no KPI panel, so its summary stays while open.
+  expect(screen.getByTestId("section-activity").getAttribute("data-open")).toBe("true");
+  expect(screen.getByTestId("section-toggle-activity").textContent).toContain("activity.highlight");
+  expect(screen.getByTestId("section-toggle-agents").textContent).toContain("agents.highlight");
+
+  for (const id of ["agents", "tasks", "projects", "models", "code"] as const) {
+    expect(screen.getByTestId(`section-toggle-${id}`).textContent).toContain(`${id}.highlight`);
+    fireEvent.click(screen.getByTestId(`section-toggle-${id}`));
+    await waitFor(() => expect(screen.getByTestId(`section-${id}`).getAttribute("data-open")).toBe("true"));
+    expect(screen.getByTestId(`section-toggle-${id}`).textContent).not.toContain(`${id}.highlight`);
+    expect(screen.getByTestId(`section-toggle-${id}`).textContent).toContain(`${id}.title`);
+  }
+
+  fireEvent.click(screen.getByTestId("section-toggle-code"));
+  await waitFor(() => expect(screen.getByTestId("section-code").getAttribute("data-open")).toBe("false"));
+  expect(screen.getByTestId("section-toggle-code").textContent).toContain("code.highlight");
+});
+
+it("keeps the toggled accordion header anchored when another section collapses", async () => {
+  answer();
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("section-toggle-agents")).toBeTruthy());
+  const scroll = screen.getByTestId("board-scroll");
+  scroll.scrollTop = 500;
+  let calls = 0;
+  const rect = (top: number) =>
+    ({ top, bottom: top, left: 0, right: 0, width: 0, height: 0, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+  const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.getAttribute("data-testid") === "section-toggle-agents") {
+      calls += 1;
+      return rect(calls === 1 ? 400 : 200);
+    }
+    return rect(0);
+  });
+  try {
+    fireEvent.click(screen.getByTestId("section-toggle-agents"));
+    await waitFor(() => expect(screen.getByTestId("section-agents").getAttribute("data-open")).toBe("true"));
+    expect(scroll.scrollTop).toBe(300);
+  } finally {
+    spy.mockRestore();
+  }
+});
+
 it("switches the trend between multi-line and single-line states from the legend", async () => {
   answer();
   render(page(<PlatformBoardPage />) as never);
