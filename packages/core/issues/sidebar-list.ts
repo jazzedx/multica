@@ -1,5 +1,6 @@
 import type { IssueView } from "../api/schemas";
 import { baselineFromQuery } from "../issue-views/baseline";
+import { MY_WORK_SEGMENT_RELATIONS } from "../issue-views/builtin-issue-views";
 import type { BuiltinViewKey } from "../issue-views/sidebar-views";
 import type {
   IssueStatusCategory,
@@ -254,7 +255,7 @@ export function viewSidebarRequest(
 /** What each built-in adds to All issues, as the issues page applies it. */
 const BUILTIN_FILTERS: Record<Exclude<BuiltinViewKey, "working">, IssueTableQuerySpec["filters"]> = {
   all_issues: {},
-  my_work: { relations: ASSIGNEE_RELATIONS.me_and_my_agents },
+  my_work: { relations: MY_WORK_SEGMENT_RELATIONS.all },
   subscribed: { relations: ["subscribed"] },
 };
 

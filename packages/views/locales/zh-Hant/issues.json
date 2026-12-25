@@ -2480,8 +2480,22 @@
       "empty_title": "還沒有儲存的檢視",
       "empty_description": "在任務列表裡調好篩選和顯示方式，然後另存為檢視。"
     },
-    "my_work_scope_note": "只顯示分配給你，或分配給你擁有的 AI 代理的任務。",
-    "view_all_issues": "查看全部任務"
+    "my_work_scope_note": "顯示分配給你、分配給你擁有的智慧體，或由你發起的任務。",
+    "view_all_issues": "查看全部任務",
+    "my_work_segment_all": "全部與我有關",
+    "my_work_segment_assigned": "我負責的",
+    "my_work_segment_created": "我發起的",
+    "my_work_segment_my_agents": "我的智慧體",
+    "my_work_segment_subscribed": "我訂閱的",
+    "my_work_more": "更多",
+    "my_work_rel_assigned": "我負責的",
+    "my_work_rel_created": "我發起的",
+    "my_work_rel_my_agents": "我的智慧體",
+    "my_work_relation_aria": "與我的關係：{{relations}}",
+    "my_work_updated_aria": "最近更新於 {{time}}",
+    "my_work_empty_segment_title": "這個分段下沒有任務",
+    "my_work_empty_segment_description": "目前篩選下沒有「{{segment}}」的任務；「全部與我有關」下還有 {{count}} 個。",
+    "my_work_empty_show_all": "查看全部與我有關"
   },
   "app_calls": {
     "section_title": "應用",

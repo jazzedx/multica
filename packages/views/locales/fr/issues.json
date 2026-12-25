@@ -2566,8 +2566,22 @@
       "empty_title": "Aucune vue enregistrée pour l'instant",
       "empty_description": "Réglez les filtres et l'affichage d'une liste de tâches, puis enregistrez-les comme vue."
     },
-    "my_work_scope_note": "Affiche uniquement les tâches qui vous sont assignées ou assignées aux agents que vous possédez.",
-    "view_all_issues": "Voir toutes les tâches"
+    "my_work_scope_note": "Affiche les issues qui vous sont assignées, assignées aux agents que vous possédez ou créées par vous.",
+    "view_all_issues": "Voir toutes les tâches",
+    "my_work_segment_all": "Tout ce qui me concerne",
+    "my_work_segment_assigned": "Qui m'est assigné",
+    "my_work_segment_created": "Créés par moi",
+    "my_work_segment_my_agents": "Mes agents",
+    "my_work_segment_subscribed": "Abonnés",
+    "my_work_more": "Plus",
+    "my_work_rel_assigned": "Qui m'est assigné",
+    "my_work_rel_created": "Créés par moi",
+    "my_work_rel_my_agents": "Mes agents",
+    "my_work_relation_aria": "Lié à vous : {{relations}}",
+    "my_work_updated_aria": "Mis à jour {{time}}",
+    "my_work_empty_segment_title": "Aucune issue dans ce segment",
+    "my_work_empty_segment_description": "Aucune issue « {{segment}} » avec les filtres actuels ; « Tout ce qui me concerne » en contient encore {{count}}.",
+    "my_work_empty_show_all": "Voir tout ce qui me concerne"
   },
   "app_calls": {
     "section_title": "Apps",

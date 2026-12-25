@@ -1000,6 +1000,39 @@ describe("IssueSurface — filtered empty state", () => {
     expect(store.getState().relationFilters).toEqual(["subscribed"]);
   });
 
+  it("switches My work's relation baseline with its segment while keeping the other filters", async () => {
+    const { setMyWorkSegment } = await import("@multica/core/issue-views/my-work-segment-store");
+    const { MY_WORK_SEGMENT_RELATIONS } = await import("@multica/core/issue-views/builtin-issue-views");
+    setMyWorkSegment("ws-1", "all");
+    useActiveIssueViewStore.getState().setActive("ws-1:workspace", "my_work");
+    const store = getIssueSurfaceViewStore("view:my_work");
+    act(() => store.setState({ statusFilters: ["todo"], priorityFilters: ["high"] }));
+    const { unmount } = render(
+      <QueryClientProvider client={qc}>
+        <IssueSurface
+          scope={{ type: "workspace", actorKind: "all" }}
+          modes={["list"]}
+          renderHeader={() => null}
+          batchToolbar="never"
+        />
+      </QueryClientProvider>,
+    );
+    await waitFor(() =>
+      expect(store.getState().relationFilters).toEqual(MY_WORK_SEGMENT_RELATIONS.all),
+    );
+    expect(store.getState().statusFilters).toEqual(["todo"]);
+
+    act(() => setMyWorkSegment("ws-1", "created"));
+    await waitFor(() => expect(store.getState().relationFilters).toEqual(["created"]));
+    expect(store.getState().statusFilters).toEqual(["todo"]);
+    expect(store.getState().priorityFilters).toEqual(["high"]);
+
+    act(() => setMyWorkSegment("ws-1", "assigned"));
+    await waitFor(() => expect(store.getState().relationFilters).toEqual(["assigned"]));
+    setMyWorkSegment("ws-1", "all");
+    unmount();
+  });
+
   it("seeds Working with no hidden statuses on first open so running Done and Cancelled issues stay visible", async () => {
     useActiveIssueViewStore.getState().setActive("ws-1:workspace", "working");
     render(

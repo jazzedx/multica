@@ -28,6 +28,8 @@ import {
   filteredBuiltinBaseline,
   isFilteredBuiltinViewKey,
 } from "@multica/core/issue-views/builtin-issue-views";
+import { useMyWorkSegment } from "@multica/core/issue-views/my-work-segment-store";
+import { MyWorkViewProvider } from "./my-work-view-context";
 import {
   issueViewDefinitionFromState,
   issueViewSeedDefinition,
@@ -151,7 +153,15 @@ export function IssueSurface({
     activeView && scope.type === "my"
       ? { ...scope, relation: myRelationForViewVariant(activeView.scope_variant) }
       : scope;
-  const viewBaseline = filteredBuiltinBaseline(activeView);
+  const myWorkSegment = useMyWorkSegment(wsId);
+  const viewBaseline = useMemo(
+    () => filteredBuiltinBaseline(activeView, myWorkSegment),
+    [activeView, myWorkSegment],
+  );
+  const myWorkView = useMemo(
+    () => ({ active: activeView?.id === "my_work", segment: myWorkSegment }),
+    [activeView, myWorkSegment],
+  );
   const store = useMemo(() => {
     // First-open seeding happens HERE, at store-creation time for this key:
     // no React component has subscribed to the new key's store yet, so the
@@ -190,6 +200,7 @@ export function IssueSurface({
   return (
     <ViewStoreProvider store={store}>
       <ViewBaselineProvider baseline={viewBaseline}>
+        <MyWorkViewProvider value={myWorkView}>
         {/* Remount on data-window change: the list queries keep the previous
             key's data as a placeholder (keepPreviousData) so sort/filter
             changes within ONE surface never flash a skeleton — but reusing the
@@ -217,6 +228,7 @@ export function IssueSurface({
           batchToolbar={batchToolbar}
           contentClassName={contentClassName}
         />
+        </MyWorkViewProvider>
       </ViewBaselineProvider>
     </ViewStoreProvider>
   );
@@ -450,6 +462,7 @@ function IssueSurfaceContent({
                 onMoveIssue={controller.moveIssue}
                 onCreateIssue={canCreate ? openCreateIssue : undefined}
                 statusPagination={controller.statusPagination!}
+                relationContext={controller.relationContext}
               />
             )}
             {controller.viewMode === "table" && (

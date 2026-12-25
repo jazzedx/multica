@@ -2480,8 +2480,22 @@
       "empty_title": "还没有保存的视图",
       "empty_description": "在任务列表里调好筛选和显示方式，然后另存为视图。"
     },
-    "my_work_scope_note": "只显示分配给你，或分配给你拥有的智能体的任务。",
-    "view_all_issues": "查看全部任务"
+    "my_work_scope_note": "显示分配给你、分配给你拥有的智能体，或由你发起的任务。",
+    "view_all_issues": "查看全部任务",
+    "my_work_segment_all": "全部与我有关",
+    "my_work_segment_assigned": "我负责的",
+    "my_work_segment_created": "我发起的",
+    "my_work_segment_my_agents": "我的智能体",
+    "my_work_segment_subscribed": "我订阅的",
+    "my_work_more": "更多",
+    "my_work_rel_assigned": "我负责的",
+    "my_work_rel_created": "我发起的",
+    "my_work_rel_my_agents": "我的智能体",
+    "my_work_relation_aria": "与我的关系：{{relations}}",
+    "my_work_updated_aria": "最近更新于 {{time}}",
+    "my_work_empty_segment_title": "这个分段下没有任务",
+    "my_work_empty_segment_description": "当前筛选下没有\"{{segment}}\"的任务；\"全部与我有关\"下还有 {{count}} 个。",
+    "my_work_empty_show_all": "查看全部与我有关"
   },
   "app_calls": {
     "section_title": "应用",

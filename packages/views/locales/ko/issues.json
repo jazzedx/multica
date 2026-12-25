@@ -2480,8 +2480,22 @@
       "empty_title": "아직 저장된 뷰가 없습니다",
       "empty_description": "태스크 목록에서 필터와 표시 방식을 맞춘 뒤 뷰로 저장하세요."
     },
-    "my_work_scope_note": "나에게 할당되었거나 내가 소유한 에이전트에 할당된 태스크만 표시합니다.",
-    "view_all_issues": "전체 태스크 보기"
+    "my_work_scope_note": "나에게 배정된 이슈, 내가 소유한 에이전트에 배정된 이슈 또는 내가 만든 이슈를 표시합니다.",
+    "view_all_issues": "전체 태스크 보기",
+    "my_work_segment_all": "나와 관련된 전체",
+    "my_work_segment_assigned": "내가 담당",
+    "my_work_segment_created": "내가 생성",
+    "my_work_segment_my_agents": "내 에이전트",
+    "my_work_segment_subscribed": "구독 중",
+    "my_work_more": "더보기",
+    "my_work_rel_assigned": "내가 담당",
+    "my_work_rel_created": "내가 생성",
+    "my_work_rel_my_agents": "내 에이전트",
+    "my_work_relation_aria": "나와의 관계: {{relations}}",
+    "my_work_updated_aria": "{{time}}에 업데이트됨",
+    "my_work_empty_segment_title": "이 세그먼트에 이슈가 없습니다",
+    "my_work_empty_segment_description": "현재 필터에서 「{{segment}}」 이슈가 없습니다. 「나와 관련된 전체」에는 {{count}}개가 있습니다.",
+    "my_work_empty_show_all": "나와 관련된 전체 보기"
   },
   "app_calls": {
     "section_title": "앱",

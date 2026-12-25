@@ -2566,8 +2566,22 @@
       "empty_title": "Nenhuma visualização salva ainda",
       "empty_description": "Configure filtros e opções de exibição em uma lista de tarefas e salve-os como uma visualização."
     },
-    "my_work_scope_note": "Mostra apenas as tarefas atribuídas a você ou aos agentes que você possui.",
-    "view_all_issues": "Ver todas as tarefas"
+    "my_work_scope_note": "Mostra issues atribuídas a você, atribuídas a agentes que você possui ou criadas por você.",
+    "view_all_issues": "Ver todas as tarefas",
+    "my_work_segment_all": "Tudo relacionado a mim",
+    "my_work_segment_assigned": "Atribuídos a mim",
+    "my_work_segment_created": "Criados por mim",
+    "my_work_segment_my_agents": "Meus agentes",
+    "my_work_segment_subscribed": "Inscritos",
+    "my_work_more": "Mais",
+    "my_work_rel_assigned": "Atribuídos a mim",
+    "my_work_rel_created": "Criados por mim",
+    "my_work_rel_my_agents": "Meus agentes",
+    "my_work_relation_aria": "Relacionado a você: {{relations}}",
+    "my_work_updated_aria": "Atualizado {{time}}",
+    "my_work_empty_segment_title": "Nenhuma issue neste segmento",
+    "my_work_empty_segment_description": "Nenhuma issue de «{{segment}}» com os filtros atuais; «Tudo relacionado a mim» ainda tem {{count}}.",
+    "my_work_empty_show_all": "Ver tudo relacionado a mim"
   },
   "app_calls": {
     "section_title": "Apps",
