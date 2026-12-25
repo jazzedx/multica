@@ -13,7 +13,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/multica-ai/multica/server/internal/custom/platformusage"
-	"github.com/multica-ai/multica/server/internal/repoactivity"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
@@ -22,8 +21,8 @@ import (
 // adds on top of the company usage report (VTX-310). All rules live in
 // server/internal/custom/platformusage; this file is the handler adapter.
 
-// companyOriginTimeout bounds the commit-origin sweep. A workspace whose code
-// host does not answer within it simply has no origin summary, and the board
+// companyOriginTimeout bounds the cached commit-origin read. A read that does
+// not finish in time leaves every origin summary unavailable, and the board
 // names that part unavailable instead of showing a zero.
 const companyOriginTimeout = 20 * time.Second
 
@@ -129,15 +128,16 @@ func (h *Handler) readCompanyWorkspacePeople(ctx context.Context, workspaceIDs [
 }
 
 // readCompanyDailyCommits reads commits per workspace and day from the cached
-// repository history the code measures already count.
+// repository history the code measures already count: the same deduplicated
+// commit rows as the code volume, bucketed by the viewing timezone's day.
 func readCompanyDailyCommits(ctx context.Context, tx pgx.Tx, workspaceIDs []pgtype.UUID, tz string, since, until pgtype.Timestamptz) ([]companyDailyCommits, error) {
-	rows, err := tx.Query(ctx, `SELECT workspace_id::text,
-	       to_char(committed_at AT TIME ZONE $2::text, 'YYYY-MM-DD')::text AS day,
-	       count(*)::bigint
-	FROM commits
-	WHERE workspace_id = ANY($1::uuid[])
-	  AND committed_at >= $3::timestamptz AND committed_at < $4::timestamptz
-	GROUP BY 1, 2`, workspaceIDs, tz, since, until)
+	rows, err := tx.Query(ctx, companyCodeRowsSQL+`
+SELECT workspace_id::text,
+       to_char(committed_at AT TIME ZONE $2::text, 'YYYY-MM-DD')::text AS day,
+       count(*)::bigint
+FROM commits
+WHERE committed_at >= $3::timestamptz AND committed_at < $4::timestamptz
+GROUP BY 1, 2`, workspaceIDs, tz, since, until)
 	if err != nil {
 		return nil, err
 	}
@@ -568,11 +568,12 @@ func buildCompanyProjectRows(
 	return out
 }
 
-// loadCompanyWorkspaceOrigins reads each workspace's commit origins over the
-// period, reusing the code pipeline board's evidence chain (the same task
-// windows, push ranges and origin classes). The sweep is bounded by
-// companyOriginTimeout; when it does not finish, or any workspace's code host
-// fails, the origins are unavailable rather than partial.
+// loadCompanyWorkspaceOrigins folds each workspace's commits of the period by
+// origin class from the repository observation cache the code volume already
+// reads. The classification is the code pipeline board's evidence chain,
+// stored on the snapshot's commit rows; a commit without one (an upstream
+// row) is left out, and a workspace with no classified commit keeps no entry
+// so the board shows it unavailable rather than as a zero.
 func (h *Handler) loadCompanyWorkspaceOrigins(
 	ctx context.Context,
 	workspaceIDs []pgtype.UUID,
@@ -580,85 +581,25 @@ func (h *Handler) loadCompanyWorkspaceOrigins(
 ) map[string]platformusage.OriginCounts {
 	originCtx, cancel := context.WithTimeout(ctx, companyOriginTimeout)
 	defer cancel()
-	out := make(map[string]platformusage.OriginCounts, len(workspaceIDs))
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, 4)
-	failed := false
-	for _, ws := range workspaceIDs {
-		wg.Add(1)
-		go func(ws pgtype.UUID) {
-			defer wg.Done()
-			select {
-			case sem <- struct{}{}:
-			case <-originCtx.Done():
-				mu.Lock()
-				failed = true
-				mu.Unlock()
-				return
-			}
-			defer func() { <-sem }()
-			counts, err := h.companyWorkspaceOrigin(originCtx, ws, since, until)
-			mu.Lock()
-			defer mu.Unlock()
-			if err != nil {
-				slog.Warn("company workspace origin unavailable", "workspace", uuidToString(ws), "error", err)
-				failed = true
-				return
-			}
-			out[uuidToString(ws)] = counts
-		}(ws)
-	}
-	wg.Wait()
-	if failed || originCtx.Err() != nil {
+	rows, err := readCompanyStat(originCtx, h, companyOriginTimeout, func(ctx context.Context, tx pgx.Tx) ([]companyOriginCount, error) {
+		return listCompanyWorkspaceOriginCounts(originCtx, tx, workspaceIDs,
+			pgtype.Timestamptz{Time: since, Valid: true}, pgtype.Timestamptz{Time: until, Valid: true})
+	})
+	if err != nil {
+		slog.Warn("company workspace origins unavailable", "error", err)
 		return nil
 	}
+	out := make(map[string]platformusage.OriginCounts, len(workspaceIDs))
+	for _, row := range rows {
+		counts := out[row.workspaceID]
+		counts.AddClass(row.origin, row.total)
+		out[row.workspaceID] = counts
+	}
+	for id, counts := range out {
+		counts.Finish()
+		out[id] = counts
+	}
 	return out
-}
-
-// companyWorkspaceOrigin sums one workspace's commits by origin class.
-func (h *Handler) companyWorkspaceOrigin(ctx context.Context, ws pgtype.UUID, since, until time.Time) (platformusage.OriginCounts, error) {
-	var total platformusage.OriginCounts
-	sources, err := h.workspaceActivitySources(ctx, ws)
-	if err != nil {
-		return total, err
-	}
-	for _, source := range sources {
-		client, done, err := h.activityClient(ctx, source)
-		if err != nil {
-			done()
-			return total, err
-		}
-		history, err := client.History(ctx, since, until)
-		if err == nil {
-			_ = h.attributeActivity(ctx, ws, client, &history)
-			if originErr := h.classifyActivityOrigin(ctx, ws, client, source.ID, since, until, &history); originErr != nil {
-				err = originErr
-			}
-		}
-		done()
-		if err != nil {
-			return total, err
-		}
-		for _, commit := range history.Commits {
-			if commit.Upstream {
-				continue
-			}
-			total.Total++
-			switch commit.Origin {
-			case repoactivity.OriginMultica:
-				total.Multica++
-			case repoactivity.OriginMulticaInferred:
-				total.MulticaInferred++
-			case repoactivity.OriginAiOutside:
-				total.AiOutside++
-			default:
-				total.Other++
-			}
-		}
-	}
-	total.Finish()
-	return total, nil
 }
 
 // sortWorkspaceRowsByMembers keeps the report rows in a stable order: most
