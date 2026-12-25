@@ -1,0 +1,138 @@
+"use client";
+
+import { Badge } from "@multica/ui/components/ui/badge";
+import { Button } from "@multica/ui/components/ui/button";
+import { cn } from "@multica/ui/lib/utils";
+import type { IssueProperty } from "@multica/core/types";
+import { RESEARCH_COPY } from "./copy";
+import type { WorkbenchRequirement } from "../workbench-model";
+import {
+  allowedTransitions,
+  confirmerOf,
+  groupByState,
+  requirementStateOf,
+  REQUIREMENT_STATES,
+  type RequirementState,
+} from "./requirement-model";
+
+const focusRing = "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+
+/**
+ * Six-column requirement board (候选 / 待确认 / 已确认 / 已排期 / 已实现 / 已拒绝).
+ * Columns scroll horizontally on narrow screens; transitions are buttons, not
+ * drag-and-drop, and go through the same state machine as the detail panel.
+ */
+export function RequirementBoard({
+  requirements,
+  definitions,
+  selectedId,
+  busy,
+  onSelect,
+  onTransition,
+  onRequestConfirm,
+}: {
+  requirements: readonly WorkbenchRequirement[];
+  definitions: readonly IssueProperty[];
+  selectedId: string | null;
+  busy?: boolean;
+  onSelect: (id: string) => void;
+  onTransition: (requirement: WorkbenchRequirement, to: RequirementState) => void;
+  onRequestConfirm: (requirement: WorkbenchRequirement) => void;
+}) {
+  const groups = groupByState(requirements, definitions);
+  return (
+    <div
+      data-requirement-board
+      role="group"
+      aria-label={RESEARCH_COPY.requirementBoardTitle}
+      className="min-w-0 overflow-x-auto rounded-xl border bg-card p-2"
+    >
+      <div className="grid auto-cols-[minmax(220px,1fr)] grid-flow-col gap-2">
+        {REQUIREMENT_STATES.map((state) => {
+          const rows = groups[state];
+          return (
+            <section
+              key={state}
+              data-board-column={state}
+              aria-label={RESEARCH_COPY.requirementBoardColumn(state, rows.length)}
+              className="grid min-w-0 content-start gap-2 rounded-lg border border-surface-border bg-surface p-2"
+            >
+              <header className="flex min-w-0 items-center gap-1.5">
+                <h3 className="min-w-0 truncate text-label font-semibold text-foreground">{state}</h3>
+                <Badge variant="outline" className="shrink-0 tabular-nums">
+                  {rows.length}
+                </Badge>
+              </header>
+              {rows.length === 0 ? (
+                <p className="text-caption text-muted-foreground">{RESEARCH_COPY.requirementBoardEmpty}</p>
+              ) : (
+                <ul className="grid min-w-0 gap-1.5">
+                  {rows.map((row) => {
+                    const confirmer = confirmerOf(row, definitions);
+                    const transitions = allowedTransitions(requirementStateOf(row, definitions));
+                    const selected = row.id === selectedId;
+                    return (
+                      <li key={row.id} className="min-w-0">
+                        <div
+                          data-board-card={row.id}
+                          data-selected={selected}
+                          className={cn(
+                            "grid min-w-0 gap-1 rounded-lg border bg-card p-2",
+                            selected && "border-primary/70 ring-1 ring-primary/25",
+                          )}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => onSelect(row.id)}
+                            aria-label={`${RESEARCH_COPY.requirementBoardOpen} ${row.id}`}
+                            className={cn(
+                              "grid min-w-0 gap-0.5 rounded-sm text-left",
+                              focusRing,
+                            )}
+                          >
+                            <span className="min-w-0 break-words text-label font-medium text-foreground">
+                              {row.title}
+                            </span>
+                            <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-caption text-muted-foreground">
+                              <span className="font-mono">{row.id}</span>
+                              <span>{`${RESEARCH_COPY.colPriority}：${row.priority}`}</span>
+                              {confirmer ? (
+                                <span data-board-confirmer={confirmer}>
+                                  {`${RESEARCH_COPY.requirementConfirmerLabel}：${confirmer}`}
+                                </span>
+                              ) : null}
+                            </span>
+                          </button>
+                          {transitions.length > 0 ? (
+                            <div className="flex min-w-0 flex-wrap gap-1">
+                              {transitions.map((to) => (
+                                <Button
+                                  key={to}
+                                  type="button"
+                                  size="xs"
+                                  variant="outline"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    to === "已确认"
+                                      ? onRequestConfirm(row)
+                                      : onTransition(row, to)
+                                  }
+                                >
+                                  {RESEARCH_COPY.requirementTransitionTo(to)}
+                                </Button>
+                              ))}
+                            </div>
+                          ) : null}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
