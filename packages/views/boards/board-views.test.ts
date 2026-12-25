@@ -38,9 +38,14 @@ describe("boardViewFromParam", () => {
   });
 
   it("adds the workbench without disturbing existing board links", () => {
-    expect(BOARD_VIEWS).toEqual(["task", "pipeline", "ops", "delivery", "workbench"]);
+    expect(BOARD_VIEWS).toEqual(["task", "pipeline", "ops", "delivery", "workbench", "platform"]);
     expect(boardViewFromParam("workbench")).toBe("workbench");
     expect(boardViewSearch("workbench")).toBe("?view=workbench");
+  });
+
+  it("accepts the platform management view", () => {
+    expect(boardViewFromParam("platform")).toBe("platform");
+    expect(boardViewSearch("platform")).toBe("?view=platform");
   });
 });
 

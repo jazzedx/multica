@@ -12,6 +12,11 @@ export const WORKSPACE_GUESTS_FLAG = "workspace_guests";
 // range is never offered to a server that predates it.
 export const DASHBOARD_HISTORY_365D_FLAG = "dashboard_history_365d";
 export const EXPERIENCE_FEEDBACK_V1_FLAG = "experience_feedback_v1";
+// The platform management board (VTX-380): its sidebar entry, its route and
+// the company usage APIs. Off by default so the board can be walked through
+// by any signed-in user; when on, all three layers answer only to platform
+// administrators.
+export const PLATFORM_ADMIN_GATE_FLAG = "platform_admin_gate";
 
 // Skill visibility (MUL-6205): whether this deployment offers limiting who
 // can view a skill. A missing key reads as off; an existing member list stays

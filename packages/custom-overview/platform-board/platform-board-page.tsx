@@ -1,0 +1,1807 @@
+"use client";
+
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import {
+  Bot,
+  Building2,
+  CheckCircle2,
+  ChevronDown,
+  CircleHelp,
+  Coins,
+  RefreshCw,
+  Shield,
+  TriangleAlert,
+  Users,
+} from "@multica/ui/icons";
+import { IconButton } from "@multica/ui/components/common/icon-button";
+import { Button } from "@multica/ui/components/ui/button";
+import { Skeleton } from "@multica/ui/components/ui/skeleton";
+import { ApiError } from "@multica/core/api";
+import { useWorkspaceId } from "@multica/core/hooks";
+import { useWorkspacePaths } from "@multica/core/paths";
+import {
+  SCOPE_ALL,
+  SCOPE_MINE,
+  type CompanyFilter,
+  type CompanyMemberActivity,
+  type CompanyUsageModel,
+  type CompanyUsageProjectRow,
+  type CompanyUsageWorkspace,
+} from "@multica/core/company-usage";
+import { useLocale } from "@multica/views/i18n";
+import { CollectionPageState } from "@multica/views/layout/collection-page";
+import { PageHeader } from "@multica/views/layout/page-header";
+import { useNavigation } from "@multica/views/navigation";
+import { useViewingTimezone } from "@multica/views/common/use-viewing-timezone";
+import { formatTokenCount } from "@multica/views/common/format-token-count";
+import { formatUsd } from "@multica/views/runtimes/utils";
+import { cn } from "@multica/ui/lib/utils";
+import { usePlatformBoardT } from "./i18n";
+import {
+  COMPANY_FILTER_OPTIONS,
+  MODEL_LIMIT,
+  PLATFORM_BOARD_PERIODS,
+  RANK_LIMIT,
+  SECTION_LIMIT,
+  activePercent,
+  buildPreviousTrend,
+  buildTrend,
+  changeOf,
+  completionRate,
+  daysUntil,
+  modelCounts,
+  modelCost,
+  modelShares,
+  modelTotalTokens,
+  personUsageRows,
+  projectProgress,
+  projectSummary,
+  rateChangeOf,
+  runSuccessRate,
+  shortDate,
+  sortWorkspacesByMembers,
+  splitTop,
+  totalModelCost,
+  totalModelTokens,
+  usdFromTicks,
+  workspaceCompany,
+  workspaceMatchesCompany,
+  workspaceTaskOutcome,
+  workspaceUsageMembers,
+  type PlatformBoardParams,
+  type PlatformBoardPeriod,
+  type TaskOutcomeMix,
+  type TrendKey,
+} from "./platform-board-model";
+import { TaskCompletionChart, TrendChart } from "./platform-board-charts";
+import { platformBoardOptions } from "./queries";
+import { usePlatformBoardAccess } from "./use-platform-board-access";
+
+type SectionId = "activity" | "agents" | "tasks" | "projects" | "models" | "code";
+
+const DEFAULT_PARAMS: PlatformBoardParams = { days: 30, company: "all", scope: SCOPE_ALL };
+
+/**
+ * Platform management board (VTX-380): the instance-wide view of every
+ * workspace's usage, folded into one page. Entry, route and API answer to the
+ * platform_admin_gate flag; with the flag off anyone signed in may walk
+ * through it.
+ */
+export function PlatformBoardPage() {
+  const { t } = usePlatformBoardT();
+  const locale = useLocale();
+  const wsId = useWorkspaceId() ?? "";
+  const timezone = useViewingTimezone();
+  const navigation = useNavigation();
+  const paths = useWorkspacePaths();
+  const access = usePlatformBoardAccess();
+
+  const [params, setParams] = useState<PlatformBoardParams>(DEFAULT_PARAMS);
+  const [solo, setSolo] = useState<TrendKey | null>(null);
+  const [openSection, setOpenSection] = useState<SectionId | null>("activity");
+  const [expandedRank, setExpandedRank] = useState(false);
+  const [openRowId, setOpenRowId] = useState<string | null>(null);
+  const [selectedModelWorkspace, setSelectedModelWorkspace] = useState<string | null>(null);
+  const [catalog, setCatalog] = useState<Record<string, CompanyUsageWorkspace[]>>({});
+
+  useEffect(() => {
+    if (access.ready && !access.allowed) {
+      navigation.replace(paths.boards());
+    }
+  }, [access.ready, access.allowed, navigation, paths]);
+
+  const query = useQuery({
+    ...platformBoardOptions(wsId, { ...params, tz: timezone }),
+    enabled: access.allowed && !!wsId,
+  });
+
+  const data = query.data;
+  useEffect(() => {
+    if (data && data.scope === SCOPE_ALL) {
+      setCatalog((previous) => ({ ...previous, [data.company]: data.workspaces }));
+    }
+  }, [data]);
+  const scopeWorkspaces = useMemo(() => {
+    const source = catalog[params.company] ?? (data?.scope === SCOPE_ALL ? data?.workspaces ?? [] : data?.workspaces ?? []);
+    return sortWorkspacesByMembers(source.filter((row) => workspaceMatchesCompany(row, params.company)));
+  }, [catalog, params.company, data]);
+  const companyRows = useMemo(() => {
+    if (!data) return [];
+    const rows = data.company === params.company
+      ? data.workspaces
+      : data.workspaces.filter((row) => workspaceMatchesCompany(row, params.company));
+    return sortWorkspacesByMembers(rows);
+  }, [data, params.company]);
+
+  const header = (
+    <PageHeader>
+      <h1 className="flex min-w-0 items-center gap-2 text-body font-medium">
+        <Shield aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        <span className="truncate">{t(($) => $.title)}</span>
+      </h1>
+      {data ? (
+        <span className="truncate text-caption text-muted-foreground" data-testid="scope-line">
+          {t(($) => $.scope_line, { n: data.totals.workspaces })}
+        </span>
+      ) : null}
+    </PageHeader>
+  );
+
+  if (!access.allowed) {
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        {header}
+        <div className="flex flex-1 items-center justify-center">
+          <Skeleton className="h-24 w-64 rounded-lg" />
+        </div>
+      </div>
+    );
+  }
+
+  const refresh = (
+    <IconButton
+      label={t(($) => $.refresh)}
+      tooltipSide="bottom"
+      className="text-muted-foreground"
+      onClick={() => void query.refetch()}
+      disabled={query.isFetching}
+    >
+      <RefreshCw aria-hidden="true" className={query.isFetching ? "animate-spin motion-reduce:animate-none" : undefined} />
+    </IconButton>
+  );
+
+  let body: ReactNode;
+  if (query.isPending) {
+    body = <PlatformBoardLoading />;
+  } else if (query.isError && !(query.error instanceof ApiError && query.error.status === 403)) {
+    body = (
+      <div data-testid="board-error">
+        <CollectionPageState
+          role="alert"
+          icon={Shield}
+          title={t(($) => $.error_title)}
+          description={t(($) => $.error_description)}
+          actions={
+            <Button variant="outline" size="sm" data-testid="board-retry" onClick={() => void query.refetch()}>
+              {t(($) => $.retry)}
+            </Button>
+          }
+        />
+      </div>
+    );
+  } else if (query.isError || !data) {
+    body = (
+      <div data-testid="board-error">
+        <CollectionPageState icon={Shield} title={t(($) => $.error_title)} />
+      </div>
+    );
+  } else if (data.workspaces.length === 0) {
+    body = (
+      <div data-testid="board-empty">
+        <CollectionPageState
+          icon={Building2}
+          title={t(($) => $.empty_title)}
+          description={t(($) => $.empty_description)}
+        />
+      </div>
+    );
+  } else {
+    body = (
+      <PlatformBoardReport
+        data={data}
+        rows={companyRows}
+        locale={locale}
+        solo={solo}
+        onSolo={setSolo}
+        openSection={openSection}
+        onToggleSection={(id) => setOpenSection((current) => (current === id ? null : id))}
+        expandedRank={expandedRank}
+        onExpandedRank={setExpandedRank}
+        openRowId={openRowId}
+        onOpenRow={(id) => setOpenRowId((current) => (current === id ? null : id))}
+        selectedModelWorkspace={selectedModelWorkspace}
+        onSelectModelWorkspace={setSelectedModelWorkspace}
+      />
+    );
+  }
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      {header}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex w-full max-w-[1240px] flex-col gap-3 px-6 pb-8 pt-3.5">
+          {!query.isPending && data ? (
+            <div className="flex flex-wrap items-center gap-2" data-testid="board-controls">
+              <CompanyControl
+                value={params.company}
+                onChange={(company) => {
+                  const nextScope =
+                    params.scope !== SCOPE_ALL && params.scope !== SCOPE_MINE
+                      ? (() => {
+                          const target = data.workspaces.find((row) => row.id === params.scope);
+                          return target && workspaceMatchesCompany(target, company) ? params.scope : SCOPE_ALL;
+                        })()
+                      : params.scope;
+                  setParams({ ...params, company, scope: nextScope });
+                }}
+              />
+              <ScopeControl
+                value={params.scope}
+                workspaces={scopeWorkspaces}
+                onChange={(scope) => setParams({ ...params, scope })}
+              />
+              <PeriodControl
+                value={params.days}
+                onChange={(days) => setParams({ ...params, days })}
+              />
+              <div className="ml-auto">{refresh}</div>
+            </div>
+          ) : null}
+          {body}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PlatformBoardLoading() {
+  const { t } = usePlatformBoardT();
+  return (
+    <div className="space-y-3" role="status" aria-label={t(($) => $.loading)} data-testid="board-loading">
+      <Skeleton className="h-20 rounded-lg" />
+      <Skeleton className="h-56 rounded-lg" />
+      <Skeleton className="h-12 rounded-lg" />
+      <Skeleton className="h-12 rounded-lg" />
+    </div>
+  );
+}
+
+function CompanyControl({
+  value,
+  onChange,
+}: {
+  value: CompanyFilter;
+  onChange: (company: CompanyFilter) => void;
+}) {
+  const { t } = usePlatformBoardT();
+  return (
+    <label className="inline-flex h-8 items-center gap-2 rounded-md border border-input bg-card px-2.5 text-caption text-muted-foreground focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/50">
+      <Building2 aria-hidden="true" className="size-3.5 shrink-0" />
+      <span>{t(($) => $.controls.company_label)}</span>
+      <select
+        aria-label={t(($) => $.controls.company_label)}
+        data-testid="company-select"
+        value={value}
+        onChange={(event) => onChange(event.target.value as CompanyFilter)}
+        className="h-7 cursor-pointer appearance-none bg-transparent text-caption font-medium text-foreground outline-none"
+      >
+        {COMPANY_FILTER_OPTIONS.map((option) => (
+          <option key={option} value={option}>
+            {t(($) => $.companies[option])}
+          </option>
+        ))}
+      </select>
+      <ChevronDown aria-hidden="true" className="size-3.5 shrink-0" />
+    </label>
+  );
+}
+
+function ScopeControl({
+  value,
+  workspaces,
+  onChange,
+}: {
+  value: string;
+  workspaces: readonly CompanyUsageWorkspace[];
+  onChange: (scope: string) => void;
+}) {
+  const { t } = usePlatformBoardT();
+  return (
+    <label className="inline-flex h-8 items-center gap-2 rounded-md border border-input bg-card px-2.5 text-caption text-muted-foreground focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/50">
+      <span>{t(($) => $.controls.scope_label)}</span>
+      <select
+        aria-label={t(($) => $.controls.scope_label)}
+        data-testid="scope-select"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="h-7 max-w-56 cursor-pointer appearance-none bg-transparent text-caption font-medium text-foreground outline-none"
+      >
+        <option value={SCOPE_ALL}>{t(($) => $.controls.scope_all)}</option>
+        <option value={SCOPE_MINE}>{t(($) => $.controls.scope_mine)}</option>
+        {workspaces.map((workspace) => (
+          <option key={workspace.id} value={workspace.id}>
+            {workspace.name || workspace.slug}
+          </option>
+        ))}
+      </select>
+      <ChevronDown aria-hidden="true" className="size-3.5 shrink-0" />
+    </label>
+  );
+}
+
+function PeriodControl({
+  value,
+  onChange,
+}: {
+  value: PlatformBoardPeriod;
+  onChange: (days: PlatformBoardPeriod) => void;
+}) {
+  const { t } = usePlatformBoardT();
+  return (
+    <div
+      role="group"
+      aria-label={t(($) => $.controls.period_label)}
+      className="inline-flex rounded-md bg-muted p-0.5"
+    >
+      {PLATFORM_BOARD_PERIODS.map((days) => (
+        <button
+          key={days}
+          type="button"
+          aria-pressed={value === days}
+          data-testid={`period-${days}`}
+          onClick={() => onChange(days)}
+          className={cn(
+            "h-7 rounded-sm px-2.5 text-caption transition-colors outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
+            value === days
+              ? "bg-card font-medium text-foreground shadow-surface"
+              : "text-muted-foreground",
+          )}
+        >
+          {days === 7 ? t(($) => $.controls.period_7) : t(($) => $.controls.period_30)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function HelpTip({ text }: { text: string }) {
+  return (
+    <span
+      className="inline-flex items-center text-muted-foreground"
+      title={text}
+      aria-label={text}
+      tabIndex={0}
+      data-testid="help-tip"
+    >
+      <CircleHelp aria-hidden="true" className="size-3.5" />
+    </span>
+  );
+}
+
+interface ReportProps {
+  data: CompanyMemberActivity;
+  rows: readonly CompanyUsageWorkspace[];
+  locale: string;
+  solo: TrendKey | null;
+  onSolo: (key: TrendKey | null) => void;
+  openSection: SectionId | null;
+  onToggleSection: (id: SectionId) => void;
+  expandedRank: boolean;
+  onExpandedRank: (expanded: boolean) => void;
+  openRowId: string | null;
+  onOpenRow: (id: string) => void;
+  selectedModelWorkspace: string | null;
+  onSelectModelWorkspace: (id: string) => void;
+}
+
+function PlatformBoardReport({
+  data,
+  rows,
+  locale,
+  solo,
+  onSolo,
+  openSection,
+  onToggleSection,
+  expandedRank,
+  onExpandedRank,
+  openRowId,
+  onOpenRow,
+  selectedModelWorkspace,
+  onSelectModelWorkspace,
+}: ReportProps) {
+  const { t } = usePlatformBoardT();
+  const trend = useMemo(() => buildTrend(data), [data]);
+  const previousTrend = useMemo(() => buildPreviousTrend(data), [data]);
+  const comparison = data.comparison;
+  const summary = useMemo(() => projectSummary(data.project_rows), [data.project_rows]);
+
+  const formatNumber = (value: number | null | undefined): string =>
+    value === null || value === undefined ? t(($) => $.unavailable) : value.toLocaleString(locale);
+
+  const formatDelta = (delta: number | null, format: (value: number) => string): string => {
+    if (delta === null) return t(($) => $.no_rate);
+    if (delta === 0) return format(0);
+    const sign = delta > 0 ? "+" : "−";
+    return `${sign}${format(Math.abs(delta))}`;
+  };
+
+  const activeMembers = data.totals.active_members;
+  const rate = completionRate(data.tasks);
+  const success = runSuccessRate(data.agents);
+  const cost = totalModelCost(data.models);
+  const previousCost = usdFromTicks(comparison?.cost_usd_ticks);
+  const blocked = data.tasks.blocked;
+  const previousBlocked = comparison?.blocked_tasks;
+  const previousRate = comparison
+    ? completionRate({ created: comparison.tasks_created, done: comparison.tasks_completed })
+    : null;
+  const previousSuccess = comparison
+    ? runSuccessRate({ runs_succeeded: comparison.runs_succeeded, runs_failed: comparison.runs === null || comparison.runs_succeeded === null ? null : comparison.runs - comparison.runs_succeeded })
+    : null;
+
+  return (
+    <>
+      <dl
+        className="grid grid-cols-1 overflow-hidden rounded-lg border border-border bg-card sm:grid-cols-2 xl:grid-cols-5"
+        data-testid="kpi-band"
+      >
+        <KpiCell
+          icon={<Users aria-hidden="true" className="size-3.5" />}
+          label={t(($) => $.kpi.active_members)}
+          value={formatNumber(activeMembers)}
+          detail={t(($) => $.kpi.of_members, { n: data.totals.members.toLocaleString(locale) })}
+          sub={t(($) => $.kpi.vs_previous, {
+            delta: formatDelta(changeOf(activeMembers, comparison?.active_members), (v) => v.toLocaleString(locale)),
+          })}
+          testId="kpi-active-members"
+        />
+        <KpiCell
+          icon={<CheckCircle2 aria-hidden="true" className="size-3.5" />}
+          label={t(($) => $.kpi.completion_rate)}
+          value={rate === null ? t(($) => $.unavailable) : `${Math.round(rate * 100)}`}
+          detail={rate === null ? "" : "%"}
+          sub={t(($) => $.kpi.created_and_done, {
+            created: formatNumber(data.tasks.created),
+            done: formatNumber(data.tasks.done),
+          })}
+          extra={t(($) => $.kpi.vs_previous, {
+            delta: formatDelta(rateChangeOf(rate, previousRate), (v) => `${Math.round(v)}%`),
+          })}
+          testId="kpi-completion-rate"
+        />
+        <KpiCell
+          icon={<Bot aria-hidden="true" className="size-3.5" />}
+          label={t(($) => $.kpi.run_success_rate)}
+          value={success === null ? t(($) => $.unavailable) : `${Math.round(success * 100)}`}
+          detail={success === null ? "" : "%"}
+          sub={t(($) => $.kpi.runs_count, { n: formatNumber(data.agents.runs) })}
+          extra={t(($) => $.kpi.vs_previous, {
+            delta: formatDelta(rateChangeOf(success, previousSuccess), (v) => `${Math.round(v)}%`),
+          })}
+          testId="kpi-run-success-rate"
+        />
+        <KpiCell
+          icon={<Coins aria-hidden="true" className="size-3.5" />}
+          label={t(($) => $.kpi.cost)}
+          value={cost === null ? t(($) => $.unavailable) : formatUsd(cost)}
+          sub={t(($) => $.kpi.vs_previous, {
+            delta: formatDelta(
+              changeOf(cost, previousCost),
+              (v) => formatUsd(v),
+            ),
+          })}
+          testId="kpi-cost"
+        />
+        <KpiCell
+          icon={<TriangleAlert aria-hidden="true" className="size-3.5" />}
+          label={t(($) => $.kpi.attention)}
+          value={formatNumber(blocked)}
+          detail={t(($) => $.kpi.blocked_tasks_unit)}
+          sub={t(($) => $.kpi.attention_detail, {
+            failed: formatNumber(data.agents.runs_failed),
+            risk: summary.atRisk.toLocaleString(locale),
+          })}
+          extra={t(($) => $.kpi.vs_previous, {
+            delta: formatDelta(changeOf(blocked, previousBlocked), (v) => v.toLocaleString(locale)),
+          })}
+          warn
+          testId="kpi-attention"
+        />
+      </dl>
+
+      <section className="rounded-lg border border-border bg-card" data-testid="trend-card">
+        <div className="px-4 pt-3.5">
+          <h2 className="text-body font-medium">{t(($) => $.trend.title)}</h2>
+          <p className="mt-0.5 text-caption text-muted-foreground" data-testid="trend-note">
+            {solo
+              ? t(($) => $.trend.note_solo, {
+                  label: t(($) => $.trend.dimensions[solo]),
+                  unit: t(($) => $.trend.units[solo]),
+                })
+              : t(($) => $.trend.note_multi)}
+          </p>
+        </div>
+        <div
+          className="flex flex-wrap gap-2 px-4 pt-2.5"
+          role="group"
+          aria-label={t(($) => $.trend.legend_label)}
+          data-testid="trend-legend"
+        >
+          {(["members", "created", "completed", "commits"] as const).map((key) => {
+            const on = solo === null || solo === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={on}
+                data-testid={`trend-legend-${key}`}
+                onClick={() => onSolo(solo === key ? null : key)}
+                className={cn(
+                  "inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-caption transition-colors outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
+                  on
+                    ? "border-border bg-surface-selected font-medium text-foreground"
+                    : "border-input text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn("size-2 rounded-full", !on && "opacity-35")}
+                  style={{ background: trendColor(key) }}
+                />
+                {t(($) => $.trend.dimensions[key])}
+              </button>
+            );
+          })}
+        </div>
+        <div className="px-3 pb-3 pt-1">
+          <TrendChart current={trend} previous={previousTrend} solo={solo} />
+        </div>
+      </section>
+
+      <AccordionSection
+        id="activity"
+        title={t(($) => $.activity.title)}
+        highlight={t(($) => $.activity.highlight, {
+          chats: formatNumber(data.totals.chats_started),
+          messages: formatNumber(data.totals.messages_sent),
+          issues: formatNumber(data.totals.issues_created),
+          comments: formatNumber(data.totals.comments),
+        })}
+        open={openSection === "activity"}
+        onToggle={() => onToggleSection("activity")}
+      >
+        <ActivityRanking
+          data={data}
+          rows={rows}
+          locale={locale}
+          expanded={expandedRank}
+          onExpanded={onExpandedRank}
+          openRowId={openRowId}
+          onOpenRow={onOpenRow}
+        />
+        <p className="mt-2.5 text-caption text-muted-foreground" data-testid="activity-footnote">
+          {t(($) => $.as_of, { time: data.generated_at, timezone: data.timezone })}
+          {" · "}
+          {t(($) => $.partial_note)}
+        </p>
+      </AccordionSection>
+
+      <AccordionSection
+        id="agents"
+        title={t(($) => $.agents.title)}
+        highlight={t(($) => $.agents.highlight, {
+          agents: formatNumber(data.agents.total),
+          runs: formatNumber(data.agents.runs),
+          rate: success === null ? t(($) => $.no_rate) : `${Math.round(success * 100)}%`,
+          failed: formatNumber(data.agents.runs_failed),
+        })}
+        open={openSection === "agents"}
+        onToggle={() => onToggleSection("agents")}
+      >
+        <AgentsBody data={data} rows={rows} locale={locale} />
+      </AccordionSection>
+
+      <AccordionSection
+        id="tasks"
+        title={t(($) => $.tasks.title)}
+        highlight={t(($) => $.tasks.highlight, {
+          created: formatNumber(data.tasks.created),
+          done: formatNumber(data.tasks.done),
+          rate: rate === null ? t(($) => $.no_rate) : `${Math.round(rate * 100)}%`,
+          blocked: formatNumber(blocked),
+        })}
+        open={openSection === "tasks"}
+        onToggle={() => onToggleSection("tasks")}
+      >
+        <TasksBody data={data} rows={rows} trend={trend} locale={locale} />
+      </AccordionSection>
+
+      <AccordionSection
+        id="projects"
+        title={t(($) => $.projects.title)}
+        highlight={t(($) => $.projects.highlight, {
+          total: summary.total.toLocaleString(locale),
+          active: summary.active.toLocaleString(locale),
+          completed: summary.completed.toLocaleString(locale),
+        })}
+        open={openSection === "projects"}
+        onToggle={() => onToggleSection("projects")}
+      >
+        <ProjectsBody data={data} summary={summary} locale={locale} />
+      </AccordionSection>
+
+      <AccordionSection
+        id="models"
+        title={t(($) => $.models.title)}
+        highlight={t(($) => $.models.highlight, {
+          models: data.models === null ? t(($) => $.unavailable) : modelCounts(data.models).models.toLocaleString(locale),
+          tokens: data.models === null ? t(($) => $.unavailable) : formatTokenCount(totalModelTokens(data.models) ?? 0),
+          cost: cost === null ? t(($) => $.unavailable) : formatUsd(cost),
+        })}
+        open={openSection === "models"}
+        onToggle={() => onToggleSection("models")}
+      >
+        <ModelsBody
+          data={data}
+          rows={rows}
+          locale={locale}
+          selected={selectedModelWorkspace}
+          onSelect={onSelectModelWorkspace}
+        />
+      </AccordionSection>
+
+      <AccordionSection
+        id="code"
+        title={t(($) => $.code.title)}
+        highlight={t(($) => $.code.highlight, {
+          commits: formatNumber(data.code.commits),
+          share: codeShareText(data, locale, t),
+          additions: data.code.additions === null ? t(($) => $.unavailable) : data.code.additions.toLocaleString(locale),
+          deletions: data.code.deletions === null ? t(($) => $.unavailable) : data.code.deletions.toLocaleString(locale),
+        })}
+        open={openSection === "code"}
+        onToggle={() => onToggleSection("code")}
+      >
+        <CodeBody data={data} rows={rows} locale={locale} />
+      </AccordionSection>
+
+    </>
+  );
+}
+
+function trendColor(key: TrendKey): string {
+  switch (key) {
+    case "members":
+      return "var(--chart-1)";
+    case "created":
+      return "var(--chart-3)";
+    case "completed":
+      return "var(--success)";
+    case "commits":
+      return "var(--chart-2)";
+  }
+}
+
+function KpiCell({
+  icon,
+  label,
+  value,
+  detail,
+  sub,
+  extra,
+  warn = false,
+  testId,
+}: {
+  icon: ReactNode;
+  label: string;
+  value: string;
+  detail?: string;
+  sub?: string;
+  extra?: string;
+  warn?: boolean;
+  testId: string;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5 border-border p-3 first:border-l-0 xl:border-l" data-testid={testId}>
+      <dt className="flex items-center gap-1.5 text-caption font-medium text-muted-foreground">
+        {icon}
+        {label}
+      </dt>
+      <dd
+        className={cn(
+          "m-0 flex items-baseline gap-1.5 text-display-sm font-medium tabular-nums",
+          warn && "text-warning",
+        )}
+      >
+        <span>{value}</span>
+        {detail ? <span className="text-caption font-normal text-muted-foreground">{detail}</span> : null}
+      </dd>
+      {sub ? <span className="text-caption text-muted-foreground">{sub}</span> : null}
+      {extra ? <span className="text-caption text-muted-foreground">{extra}</span> : null}
+    </div>
+  );
+}
+
+function AccordionSection({
+  id,
+  title,
+  highlight,
+  open,
+  onToggle,
+  children,
+}: {
+  id: SectionId;
+  title: string;
+  highlight: string;
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      className="overflow-hidden rounded-lg border border-border bg-card"
+      data-testid={`section-${id}`}
+      data-open={open}
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        data-testid={`section-toggle-${id}`}
+        onClick={onToggle}
+        className="flex w-full items-center gap-2.5 px-4 py-3 text-left transition-colors outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+      >
+        <span className="text-body font-medium">{title}</span>
+        <span className="flex-1 truncate text-caption tabular-nums text-muted-foreground">{highlight}</span>
+        <ChevronDown
+          aria-hidden="true"
+          className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")}
+        />
+      </button>
+      {open ? <div className="border-t border-border px-4 pb-4 pt-3">{children}</div> : null}
+    </section>
+  );
+}
+
+function SectionKpis({ children }: { children: ReactNode }) {
+  return (
+    <dl className="grid grid-cols-2 overflow-hidden rounded-md border border-border md:grid-cols-4">
+      {children}
+    </dl>
+  );
+}
+
+function SectionKpi({
+  label,
+  value,
+  unit,
+  help,
+  warn = false,
+}: {
+  label: string;
+  value: string;
+  unit?: string;
+  help?: string;
+  warn?: boolean;
+}) {
+  return (
+    <div className="flex flex-col gap-1 border-border px-3 py-2.5 md:border-l md:first:border-l-0">
+      <dt className="flex items-center gap-1 text-caption text-muted-foreground">
+        {label}
+        {help ? <HelpTip text={help} /> : null}
+      </dt>
+      <dd className={cn("m-0 flex items-baseline gap-1 text-title font-medium tabular-nums", warn && "text-warning")}>
+        {value}
+        {unit ? <span className="text-caption font-normal text-muted-foreground">{unit}</span> : null}
+      </dd>
+    </div>
+  );
+}
+
+function SubTitle({ children }: { children: ReactNode }) {
+  return <p className="mb-1.5 mt-3 text-caption text-muted-foreground first:mt-0">{children}</p>;
+}
+
+function DataTable({ children }: { children: ReactNode }) {
+  return (
+    <table className="w-full border-collapse text-caption">
+      {children}
+    </table>
+  );
+}
+
+function Th({ children, numeric = false }: { children: ReactNode; numeric?: boolean }) {
+  return (
+    <th
+      className={cn(
+        "whitespace-nowrap border-b border-border px-2.5 py-2 text-left font-medium text-muted-foreground",
+        numeric && "text-right",
+      )}
+    >
+      {children}
+    </th>
+  );
+}
+
+function Td({ children, numeric = false, muted = false }: { children?: ReactNode; numeric?: boolean; muted?: boolean }) {
+  return (
+    <td
+      className={cn(
+        "whitespace-nowrap border-b border-border px-2.5 py-2 last:border-b-0",
+        numeric && "text-right tabular-nums",
+        muted && "text-muted-foreground",
+      )}
+    >
+      {children}
+    </td>
+  );
+}
+
+function CompanyTag({ row, isViewerMember = true }: { row: Pick<CompanyUsageWorkspace, "owner_email">; isViewerMember?: boolean }) {
+  const { t } = usePlatformBoardT();
+  const company = workspaceCompany(row);
+  return (
+    <span
+      className={cn(
+        "ml-1.5 inline-flex h-5 items-center rounded-sm px-1.5 text-caption font-medium",
+        company === "poisson" || company === "hustcad"
+          ? "bg-info/10 text-info"
+          : "bg-muted text-muted-foreground",
+      )}
+      data-company={company}
+    >
+      {t(($) => $.company_tags[company])}
+      {isViewerMember ? "" : null}
+    </span>
+  );
+}
+
+function YouTag() {
+  const { t } = usePlatformBoardT();
+  return (
+    <span className="ml-1.5 inline-flex h-5 items-center rounded-sm bg-info/10 px-1.5 text-caption font-medium text-info">
+      {t(($) => $.you_are_in)}
+    </span>
+  );
+}
+
+function WorkspaceCell({ row }: { row: CompanyUsageWorkspace }) {
+  return (
+    <span className="flex min-w-0 items-center">
+      <span className="truncate font-medium">{row.name || row.slug}</span>
+      <CompanyTag row={row} />
+      {row.viewer_role !== null ? <YouTag /> : null}
+    </span>
+  );
+}
+
+function HBar({ percent, tone = "ok" }: { percent: number | null; tone?: "ok" | "info" }) {
+  const value = percent === null ? 0 : Math.min(100, Math.max(0, percent));
+  return (
+    <span className="inline-flex min-w-[110px] items-center gap-2" data-testid="hbar">
+      <span
+        className={cn(
+          "h-1.5 min-w-16 flex-1 overflow-hidden rounded-full",
+          tone === "ok" ? "bg-success/15" : "bg-info/15",
+        )}
+      >
+        <span
+          className={cn("block h-full rounded-full", tone === "ok" ? "bg-success" : "bg-info")}
+          style={{ width: `${value}%` }}
+        />
+      </span>
+      <span className="w-9 text-right tabular-nums">{percent === null ? "—" : `${value}%`}</span>
+    </span>
+  );
+}
+
+function StackBar({
+  segments,
+}: {
+  segments: readonly { key: string; value: number; color: string }[];
+}) {
+  const total = segments.reduce((sum, segment) => sum + segment.value, 0);
+  if (total <= 0) return <span className="text-muted-foreground">—</span>;
+  return (
+    <span className="flex h-2.5 w-full min-w-24 overflow-hidden rounded-sm bg-muted" data-testid="stack-bar">
+      {segments.map((segment) =>
+        segment.value > 0 ? (
+          <span
+            key={segment.key}
+            title={`${segment.key}: ${segment.value}`}
+            style={{ width: `${(segment.value / total) * 100}%`, background: segment.color }}
+          />
+        ) : null,
+      )}
+    </span>
+  );
+}
+
+function ActivityRanking({
+  data,
+  rows,
+  locale,
+  expanded,
+  onExpanded,
+  openRowId,
+  onOpenRow,
+}: {
+  data: CompanyMemberActivity;
+  rows: readonly CompanyUsageWorkspace[];
+  locale: string;
+  expanded: boolean;
+  onExpanded: (expanded: boolean) => void;
+  openRowId: string | null;
+  onOpenRow: (id: string) => void;
+}) {
+  const { t } = usePlatformBoardT();
+  const visible = expanded ? rows : rows.slice(0, RANK_LIMIT);
+  const rest = expanded ? [] : rows.slice(RANK_LIMIT);
+  const restActive = rest.reduce<number | null>(
+    (sum, row) => (row.active_members === null ? sum : (sum ?? 0) + row.active_members),
+    null,
+  );
+  const shareOf = (value: number | null, total: number | null): string => {
+    if (value === null || total === null || total <= 0) return t(($) => $.no_rate);
+    return t(($) => $.activity.drill.share, { percent: Math.round((value / total) * 100) });
+  };
+  return (
+    <div data-testid="activity-ranking">
+      <div className="mb-2 flex items-center gap-3 text-caption text-muted-foreground">
+        <span className="inline-flex items-center gap-1.5">
+          <span aria-hidden="true" className="size-2 rounded-full bg-info" />
+          {t(($) => $.activity.legend_active)}
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span aria-hidden="true" className="size-2 rounded-full bg-muted-foreground/25" />
+          {t(($) => $.activity.legend_inactive)}
+        </span>
+        <HelpTip text={t(($) => $.activity.help)} />
+      </div>
+      <div className="flex max-h-[520px] flex-col overflow-y-auto" role="list" aria-label={t(($) => $.activity.rank_label)}>
+        {visible.map((row, index) => {
+          const open = openRowId === row.id;
+          const percent = activePercent(row.active_members, row.members);
+          const name = row.name || row.slug;
+          return (
+            <div key={row.id}>
+              <button
+                type="button"
+                role="listitem"
+                aria-expanded={open}
+                data-testid={`ws-row-${row.id}`}
+                onClick={() => onOpenRow(row.id)}
+                className="grid w-full grid-cols-[20px_minmax(120px,180px)_1fr_auto_16px] items-center gap-2.5 rounded-md px-1.5 py-2 text-left text-caption transition-colors outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+              >
+                <span className="tabular-nums text-muted-foreground">{index + 1}</span>
+                <span className="flex min-w-0 items-center">
+                  <span className="truncate font-medium">{name}</span>
+                  <CompanyTag row={row} />
+                  {row.viewer_role !== null ? <YouTag /> : null}
+                </span>
+                <span className="h-1.5 overflow-hidden rounded-full bg-muted-foreground/20">
+                  <span
+                    className="block h-full rounded-full bg-info"
+                    style={{ width: `${percent ?? 0}%` }}
+                  />
+                </span>
+                <span className="whitespace-nowrap tabular-nums text-muted-foreground">
+                  {row.active_members === null
+                    ? t(($) => $.unavailable)
+                    : `${row.active_members.toLocaleString(locale)} / ${row.members.toLocaleString(locale)}`}
+                </span>
+                <ChevronDown
+                  aria-hidden="true"
+                  className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-180")}
+                />
+              </button>
+              {open ? (
+                <div
+                  className="grid grid-cols-2 gap-2 px-8 py-2.5 md:grid-cols-4"
+                  data-testid={`ws-detail-${row.id}`}
+                >
+                  {(
+                    [
+                      ["chats", row.chats_started, data.totals.chats_started],
+                      ["messages", row.messages_sent, data.totals.messages_sent],
+                      ["issues", row.issues_created, data.totals.issues_created],
+                      ["comments", row.comments, data.totals.comments],
+                    ] as const
+                  ).map(([key, value, total]) => (
+                    <div key={key} className="flex flex-col items-center gap-0.5 text-center">
+                      <span className="text-caption text-muted-foreground">{t(($) => $.activity.drill[key])}</span>
+                      <span className="text-title font-medium tabular-nums">
+                        {value === null ? t(($) => $.unavailable) : value.toLocaleString(locale)}
+                      </span>
+                      <span className="text-caption text-muted-foreground">{shareOf(value, total)}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
+        {rest.length > 0 ? (
+          <div className="flex items-center gap-2 px-1.5 py-2 text-caption text-muted-foreground" data-testid="rank-rest">
+            <span className="flex-1">
+              {t(($) => $.activity.rest, {
+                n: rest.length.toLocaleString(locale),
+                active: restActive === null ? t(($) => $.unavailable) : restActive.toLocaleString(locale),
+              })}
+            </span>
+            <Button variant="ghost" size="sm" onClick={() => onExpanded(true)} data-testid="rank-expand">
+              {t(($) => $.activity.expand_all, { n: rows.length.toLocaleString(locale) })}
+            </Button>
+          </div>
+        ) : expanded && rows.length > RANK_LIMIT ? (
+          <div className="flex justify-end px-1.5 py-2">
+            <Button variant="ghost" size="sm" onClick={() => onExpanded(false)} data-testid="rank-collapse">
+              {t(($) => $.activity.collapse)}
+            </Button>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function AgentsBody({
+  data,
+  rows,
+  locale,
+}: {
+  data: CompanyMemberActivity;
+  rows: readonly CompanyUsageWorkspace[];
+  locale: string;
+}) {
+  const { t } = usePlatformBoardT();
+  const agents = data.agents;
+  const success = runSuccessRate(agents);
+  const format = (value: number | null) => (value === null ? t(($) => $.unavailable) : value.toLocaleString(locale));
+  const sorted = [...rows].sort(
+    (a, b) => (b.agents.runs ?? -1) - (a.agents.runs ?? -1) || a.name.localeCompare(b.name),
+  );
+  const { top, rest } = splitTop(sorted, SECTION_LIMIT);
+  const sum = (pick: (row: CompanyUsageWorkspace) => number | null): number | null => {
+    let total = 0;
+    for (const row of rest) {
+      const value = pick(row);
+      if (value === null) return null;
+      total += value;
+    }
+    return total;
+  };
+  const restRuns = sum((row) => row.agents.runs);
+  const restFailed = sum((row) => row.agents.runs_failed);
+  const succeeded = agents.runs_succeeded ?? 0;
+  const failed = agents.runs_failed ?? 0;
+  const cancelled = agents.runs_cancelled ?? 0;
+  return (
+    <>
+      <SectionKpis>
+        <SectionKpi label={t(($) => $.agents.kpi.agents)} value={format(agents.total)} />
+        <SectionKpi label={t(($) => $.agents.kpi.runs)} value={format(agents.runs)} />
+        <SectionKpi
+          label={t(($) => $.agents.kpi.success_rate)}
+          value={success === null ? t(($) => $.unavailable) : `${Math.round(success * 100)}`}
+          unit={success === null ? undefined : "%"}
+          help={t(($) => $.agents.kpi.success_rate_help)}
+        />
+        <SectionKpi
+          label={t(($) => $.agents.kpi.failed)}
+          value={format(agents.runs_failed)}
+          help={t(($) => $.agents.kpi.failed_help)}
+          warn
+        />
+      </SectionKpis>
+      <SubTitle>{t(($) => $.agents.outcome_title)}</SubTitle>
+      <div className="px-1.5">
+        {agents.runs === null ? (
+          <span className="text-caption text-muted-foreground">{t(($) => $.unavailable)}</span>
+        ) : (
+          <>
+            <StackBar
+              segments={[
+                { key: t(($) => $.agents.outcome.succeeded, { n: "" }).trim(), value: succeeded, color: "var(--success)" },
+                { key: t(($) => $.agents.outcome.failed, { n: "" }).trim(), value: failed, color: "var(--warning)" },
+                { key: t(($) => $.agents.outcome.cancelled, { n: "" }).trim(), value: cancelled, color: "var(--muted-foreground)" },
+              ]}
+            />
+            <div className="flex flex-wrap gap-3.5 pt-2 text-caption text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5">
+                <span aria-hidden="true" className="size-2 rounded-full bg-success" />
+                {t(($) => $.agents.outcome.succeeded, { n: succeeded.toLocaleString(locale) })}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span aria-hidden="true" className="size-2 rounded-full bg-warning" />
+                {t(($) => $.agents.outcome.failed, { n: failed.toLocaleString(locale) })}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span aria-hidden="true" className="size-2 rounded-full bg-muted-foreground" />
+                {t(($) => $.agents.outcome.cancelled, { n: cancelled.toLocaleString(locale) })}
+              </span>
+            </div>
+          </>
+        )}
+      </div>
+      <SubTitle>{t(($) => $.agents.by_workspace)}</SubTitle>
+      <DataTable>
+        <thead>
+          <tr>
+            <Th>{t(($) => $.agents.table.workspace)}</Th>
+            <Th numeric>{t(($) => $.agents.table.runs)}</Th>
+            <Th numeric>{t(($) => $.agents.table.failed)}</Th>
+            <Th>{t(($) => $.agents.table.success_rate)}</Th>
+          </tr>
+        </thead>
+        <tbody>
+          {top.map((row) => {
+            const rowSuccess = runSuccessRate(row.agents);
+            return (
+              <tr key={row.id}>
+                <Td><WorkspaceCell row={row} /></Td>
+                <Td numeric>{format(row.agents.runs)}</Td>
+                <Td numeric>{format(row.agents.runs_failed)}</Td>
+                <Td>
+                  <HBar percent={rowSuccess === null ? null : Math.round(rowSuccess * 100)} />
+                </Td>
+              </tr>
+            );
+          })}
+          {rest.length > 0 ? (
+            <tr>
+              <Td muted>{t(($) => $.agents.other, {
+                n: rest.length.toLocaleString(locale),
+                runs: restRuns === null ? t(($) => $.unavailable) : restRuns.toLocaleString(locale),
+                failed: restFailed === null ? t(($) => $.unavailable) : restFailed.toLocaleString(locale),
+              })}</Td>
+              <Td />
+              <Td />
+              <Td />
+            </tr>
+          ) : null}
+        </tbody>
+      </DataTable>
+    </>
+  );
+}
+
+function TasksBody({
+  data,
+  rows,
+  trend,
+  locale,
+}: {
+  data: CompanyMemberActivity;
+  rows: readonly CompanyUsageWorkspace[];
+  trend: ReturnType<typeof buildTrend>;
+  locale: string;
+}) {
+  const { t } = usePlatformBoardT();
+  const rate = completionRate(data.tasks);
+  const format = (value: number | null) => (value === null ? t(($) => $.unavailable) : value.toLocaleString(locale));
+  const sorted = [...rows].sort(
+    (a, b) => (b.tasks.created ?? -1) - (a.tasks.created ?? -1) || a.name.localeCompare(b.name),
+  );
+  const { top, rest } = splitTop(sorted, SECTION_LIMIT);
+  const sum = (pick: (row: CompanyUsageWorkspace) => number | null): number | null => {
+    let total = 0;
+    for (const row of rest) {
+      const value = pick(row);
+      if (value === null) return null;
+      total += value;
+    }
+    return total;
+  };
+  const restCreated = sum((row) => row.tasks.created);
+  const restDone = sum((row) => row.tasks.done);
+  const restBlocked = sum((row) => row.tasks.blocked);
+  return (
+    <>
+      <SectionKpis>
+        <SectionKpi label={t(($) => $.tasks.kpi.created)} value={format(data.tasks.created)} />
+        <SectionKpi label={t(($) => $.tasks.kpi.done)} value={format(data.tasks.done)} />
+        <SectionKpi
+          label={t(($) => $.tasks.kpi.rate)}
+          value={rate === null ? t(($) => $.unavailable) : `${Math.round(rate * 100)}`}
+          unit={rate === null ? undefined : "%"}
+          help={t(($) => $.tasks.kpi.rate_help)}
+        />
+        <SectionKpi
+          label={t(($) => $.tasks.kpi.blocked)}
+          value={format(data.tasks.blocked)}
+          help={t(($) => $.tasks.kpi.blocked_help)}
+          warn
+        />
+      </SectionKpis>
+      <div className="mt-2 flex flex-wrap gap-3.5 px-1.5 pb-1.5 text-caption text-muted-foreground">
+        <span className="inline-flex items-center gap-1.5">
+          <span aria-hidden="true" className="size-2 rounded-full bg-info" />
+          {t(($) => $.tasks.legend_created)}
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span aria-hidden="true" className="size-2 rounded-full bg-success" />
+          {t(($) => $.tasks.legend_completed)}
+        </span>
+      </div>
+      <TaskCompletionChart points={trend} />
+      <div className="mt-3 mb-1.5 flex flex-wrap items-center gap-3.5 text-caption text-muted-foreground">
+        <span>{t(($) => $.tasks.by_workspace)}</span>
+        {(
+          [
+            ["done", "var(--success)"],
+            ["active", "var(--info)"],
+            ["blocked", "var(--warning)"],
+            ["closed", "var(--muted-foreground)"],
+          ] as const
+        ).map(([key, color]) => (
+          <span key={key} className="inline-flex items-center gap-1.5">
+            <span aria-hidden="true" className="inline-block h-2 w-2.5 rounded-sm" style={{ background: color }} />
+            {t(($) => $.tasks.outcome[key])}
+          </span>
+        ))}
+      </div>
+      <DataTable>
+        <thead>
+          <tr>
+            <Th>{t(($) => $.tasks.table.workspace)}</Th>
+            <Th numeric>{t(($) => $.tasks.table.created)}</Th>
+            <Th numeric>{t(($) => $.tasks.table.done)}</Th>
+            <Th numeric>{t(($) => $.tasks.table.blocked)}</Th>
+            <Th>{t(($) => $.tasks.table.mix)}</Th>
+            <Th>{t(($) => $.tasks.table.rate)}</Th>
+          </tr>
+        </thead>
+        <tbody>
+          {top.map((row) => {
+            const mix = workspaceTaskOutcome(row.tasks);
+            const rowRate = completionRate(row.tasks);
+            return (
+              <tr key={row.id}>
+                <Td><WorkspaceCell row={row} /></Td>
+                <Td numeric>{format(row.tasks.created)}</Td>
+                <Td numeric>{format(row.tasks.done)}</Td>
+                <Td numeric>{format(row.tasks.blocked)}</Td>
+                <Td>
+                  {mix === null ? (
+                    <span className="text-muted-foreground">{t(($) => $.unavailable)}</span>
+                  ) : (
+                    <OutcomeMixBar mix={mix} />
+                  )}
+                </Td>
+                <Td>
+                  <HBar percent={rowRate === null ? null : Math.round(rowRate * 100)} />
+                </Td>
+              </tr>
+            );
+          })}
+          {rest.length > 0 ? (
+            <tr>
+              <Td muted>{t(($) => $.tasks.other, {
+                n: rest.length.toLocaleString(locale),
+                created: restCreated === null ? t(($) => $.unavailable) : restCreated.toLocaleString(locale),
+                done: restDone === null ? t(($) => $.unavailable) : restDone.toLocaleString(locale),
+                blocked: restBlocked === null ? t(($) => $.unavailable) : restBlocked.toLocaleString(locale),
+              })}</Td>
+              <Td />
+              <Td />
+              <Td />
+              <Td />
+              <Td />
+            </tr>
+          ) : null}
+        </tbody>
+      </DataTable>
+      <p className="mt-2.5 text-caption text-muted-foreground">{t(($) => $.tasks.note)}</p>
+    </>
+  );
+}
+
+function OutcomeMixBar({ mix }: { mix: TaskOutcomeMix }) {
+  return (
+    <span className="block min-w-28">
+      <StackBar
+        segments={[
+          { key: "done", value: mix.done, color: "var(--success)" },
+          { key: "active", value: mix.active, color: "var(--info)" },
+          { key: "blocked", value: mix.blocked, color: "var(--warning)" },
+          { key: "closed", value: mix.closed, color: "color-mix(in oklab, var(--muted-foreground) 35%, transparent)" },
+        ]}
+      />
+    </span>
+  );
+}
+
+function ProjectsBody({
+  data,
+  summary,
+  locale,
+}: {
+  data: CompanyMemberActivity;
+  summary: ReturnType<typeof projectSummary>;
+  locale: string;
+}) {
+  const { t } = usePlatformBoardT();
+  const rows = data.project_rows;
+  const workspaceById = new Map(data.workspaces.map((row) => [row.id, row]));
+  const { top, rest } = splitTop(rows, SECTION_LIMIT);
+  const restSummary = projectSummary(rest);
+  const today = data.to;
+  return (
+    <>
+      <SectionKpis>
+        <SectionKpi label={t(($) => $.projects.kpi.total)} value={summary.total.toLocaleString(locale)} />
+        <SectionKpi label={t(($) => $.projects.kpi.active)} value={summary.active.toLocaleString(locale)} />
+        <SectionKpi label={t(($) => $.projects.kpi.completed)} value={summary.completed.toLocaleString(locale)} />
+        <SectionKpi
+          label={t(($) => $.projects.kpi.risk)}
+          value={summary.atRisk.toLocaleString(locale)}
+          help={t(($) => $.projects.kpi.risk_help, {
+            overdue: summary.overdue.toLocaleString(locale),
+            blocked: summary.blocked.toLocaleString(locale),
+          })}
+          warn
+        />
+      </SectionKpis>
+      <SubTitle>{t(($) => $.projects.sub)}</SubTitle>
+      <DataTable>
+        <thead>
+          <tr>
+            <Th>{t(($) => $.projects.table.project)}</Th>
+            <Th>{t(($) => $.projects.table.workspace)}</Th>
+            <Th>{t(($) => $.projects.table.owner)}</Th>
+            <Th>{t(($) => $.projects.table.due)}</Th>
+            <Th>{t(($) => $.projects.table.progress)}</Th>
+            <Th>{t(($) => $.projects.table.risk)}</Th>
+          </tr>
+        </thead>
+        <tbody>
+          {top.map((row) => (
+            <ProjectRow
+              key={`${row.workspace_id}:${row.project_id}`}
+              row={row}
+              ownerEmail={workspaceById.get(row.workspace_id)?.owner_email ?? ""}
+              today={today}
+              locale={locale}
+            />
+          ))}
+          {rest.length > 0 ? (
+            <tr>
+              <Td muted>
+                {t(($) => $.projects.other, {
+                  n: rest.length.toLocaleString(locale),
+                  active: restSummary.active.toLocaleString(locale),
+                  completed: restSummary.completed.toLocaleString(locale),
+                  risk: restSummary.atRisk.toLocaleString(locale),
+                })}
+              </Td>
+              <Td />
+              <Td />
+              <Td />
+              <Td />
+              <Td />
+            </tr>
+          ) : null}
+        </tbody>
+      </DataTable>
+      <p className="mt-2.5 text-caption text-muted-foreground">{t(($) => $.projects.note)}</p>
+    </>
+  );
+}
+
+function ProjectRow({
+  row,
+  ownerEmail,
+  today,
+  locale,
+}: {
+  row: CompanyUsageProjectRow;
+  ownerEmail: string;
+  today: string;
+  locale: string;
+}) {
+  const { t } = usePlatformBoardT();
+  const progress = projectProgress(row);
+  const days = daysUntil(row.due_date, today);
+  let dueText: string;
+  let dueClass = "";
+  if (!row.due_date) {
+    dueText = t(($) => $.projects.due.none);
+  } else if (days === null) {
+    dueText = shortDate(row.due_date);
+  } else if (days < 0) {
+    dueText = `${shortDate(row.due_date)} ${t(($) => $.projects.due.overdue, { n: Math.abs(days).toLocaleString(locale) })}`;
+    dueClass = "text-warning";
+  } else if (days === 0) {
+    dueText = `${shortDate(row.due_date)} ${t(($) => $.projects.due.today)}`;
+  } else {
+    dueText = `${shortDate(row.due_date)} ${t(($) => $.projects.due.remaining, { n: days.toLocaleString(locale) })}`;
+  }
+  const riskLabel =
+    row.risk === "overdue"
+      ? t(($) => $.projects.risk.overdue)
+      : row.risk === "blocked_or_failed"
+        ? t(($) => $.projects.risk.blocked)
+        : row.risk === "started_without_task"
+          ? t(($) => $.projects.risk.started_without_task)
+          : t(($) => $.projects.risk.none);
+  return (
+    <tr>
+      <Td>{row.project_name || row.project_id}</Td>
+      <Td muted>
+        {row.workspace_name}
+        <CompanyTag row={{ owner_email: ownerEmail }} />
+      </Td>
+      <Td muted>{row.owner_name || "—"}</Td>
+      <Td>
+        <span className={dueClass}>{dueText}</span>
+      </Td>
+      <Td>
+        <HBar percent={progress} tone="info" />
+      </Td>
+      <Td>
+        <span
+          className={cn(
+            "inline-flex h-5 items-center rounded-sm px-1.5 text-caption font-medium",
+            row.risk === "none" ? "border border-border text-muted-foreground" : "bg-warning/10 text-warning",
+          )}
+          data-risk={row.risk}
+        >
+          {riskLabel}
+        </span>
+      </Td>
+    </tr>
+  );
+}
+
+function workspaceModelUsage(row: CompanyUsageWorkspace): { tokens: number | null; cost: number | null } {
+  return {
+    tokens: row.models === null ? null : row.models.reduce((sum, model) => sum + modelTotalTokens(model), 0),
+    cost: row.models === null ? null : row.models.reduce((sum, model) => sum + modelCostOf(model), 0),
+  };
+}
+
+function modelCostOf(model: CompanyUsageModel): number {
+  return modelCost(model);
+}
+
+function ModelsBody({
+  data,
+  rows,
+  locale,
+  selected,
+  onSelect,
+}: {
+  data: CompanyMemberActivity;
+  rows: readonly CompanyUsageWorkspace[];
+  locale: string;
+  selected: string | null;
+  onSelect: (id: string) => void;
+}) {
+  const { t } = usePlatformBoardT();
+  const models = data.models;
+  const counts = models === null ? null : modelCounts(models);
+  const totalTokens = totalModelTokens(models);
+  const cost = totalModelCost(models);
+  const uncostedTokens =
+    models === null
+      ? null
+      : models.reduce(
+          (sum, model) =>
+            sum +
+            model.uncosted_input_tokens +
+            model.uncosted_output_tokens +
+            model.uncosted_cache_read_tokens +
+            model.uncosted_cache_write_tokens,
+          0,
+        );
+  const shares = models === null ? [] : modelShares(models);
+  const topShares = shares.slice(0, MODEL_LIMIT);
+  const otherShares = shares.slice(MODEL_LIMIT);
+  const otherShareTotal = otherShares.reduce((sum, row) => sum + row.share, 0);
+  const peakShare = topShares[0]?.share ?? 0;
+  const sorted = [...rows].sort((a, b) => {
+    const ta = workspaceModelUsage(a).tokens ?? -1;
+    const tb = workspaceModelUsage(b).tokens ?? -1;
+    return tb - ta || a.name.localeCompare(b.name);
+  });
+  const { top, rest } = splitTop(sorted, SECTION_LIMIT);
+  const restRuns = rest.reduce<number | null>(
+    (sum, row) => (row.agents.runs === null ? sum : (sum ?? 0) + row.agents.runs),
+    null,
+  );
+  const restTokens = rest.reduce<number | null>(
+    (sum, row) => {
+      const tokens = workspaceModelUsage(row).tokens;
+      return tokens === null ? sum : (sum ?? 0) + tokens;
+    },
+    null,
+  );
+  const restCost = rest.reduce<number | null>(
+    (sum, row) => {
+      const rowCost = workspaceModelUsage(row).cost;
+      return rowCost === null ? sum : (sum ?? 0) + rowCost;
+    },
+    null,
+  );
+  const selectedRow =
+    sorted.find((row) => row.id === selected) ??
+    sorted.find((row) => row.id === data.admin_workspace.id) ??
+    sorted[0] ??
+    null;
+  const people = selectedRow ? personUsageRows(selectedRow) : [];
+  const format = (value: number | null) => (value === null ? t(($) => $.unavailable) : value.toLocaleString(locale));
+
+  return (
+    <>
+      <SectionKpis>
+        <SectionKpi label={t(($) => $.models.kpi.tokens)} value={totalTokens === null ? t(($) => $.unavailable) : formatTokenCount(totalTokens)} />
+        <SectionKpi
+          label={t(($) => $.models.kpi.cost)}
+          value={cost === null ? t(($) => $.unavailable) : formatUsd(cost)}
+          help={t(($) => $.models.kpi.cost_help, { runs: format(data.agents.runs) })}
+        />
+        <SectionKpi
+          label={t(($) => $.models.kpi.models)}
+          value={counts === null ? t(($) => $.unavailable) : `${counts.models}`}
+          unit={counts === null ? undefined : `/ ${counts.providers}`}
+        />
+        <SectionKpi
+          label={t(($) => $.models.kpi.uncosted)}
+          value={uncostedTokens === null ? t(($) => $.unavailable) : formatTokenCount(uncostedTokens)}
+          help={t(($) => $.models.kpi.uncosted_help)}
+          warn
+        />
+      </SectionKpis>
+      <SubTitle>{t(($) => $.models.by_model)}</SubTitle>
+      <div className="space-y-1 px-1.5">
+        {models === null ? (
+          <span className="text-caption text-muted-foreground">{t(($) => $.unavailable)}</span>
+        ) : topShares.length === 0 ? (
+          <span className="text-caption text-muted-foreground">{t(($) => $.no_rate)}</span>
+        ) : (
+          <>
+            {topShares.map((row) => (
+              <div key={row.key} className="grid grid-cols-[minmax(140px,220px)_1fr_48px] items-center gap-2 py-0.5 text-caption">
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate">{row.model || row.provider || "—"}</span>
+                  <span className="truncate text-muted-foreground">{row.provider}</span>
+                </span>
+                <span className="h-1.5 overflow-hidden rounded-full bg-muted">
+                  <span
+                    className="block h-full rounded-full bg-info"
+                    style={{ width: `${peakShare > 0 ? (row.share / peakShare) * 100 : 0}%` }}
+                  />
+                </span>
+                <span className="text-right tabular-nums text-muted-foreground">
+                  {Math.round(row.share * 100)}%
+                </span>
+              </div>
+            ))}
+            {otherShares.length > 0 ? (
+              <div className="grid grid-cols-[minmax(140px,220px)_1fr_48px] items-center gap-2 py-0.5 text-caption text-muted-foreground">
+                <span>{t(($) => $.models.other_models, { n: otherShares.length.toLocaleString(locale) })}</span>
+                <span className="h-1.5 overflow-hidden rounded-full bg-muted">
+                  <span
+                    className="block h-full rounded-full bg-info"
+                    style={{ width: `${peakShare > 0 ? (otherShareTotal / peakShare) * 100 : 0}%` }}
+                  />
+                </span>
+                <span className="text-right tabular-nums">{Math.round(otherShareTotal * 100)}%</span>
+              </div>
+            ) : null}
+          </>
+        )}
+      </div>
+      <SubTitle>{t(($) => $.models.by_workspace)}</SubTitle>
+      <DataTable>
+        <thead>
+          <tr>
+            <Th>{t(($) => $.models.table.workspace)}</Th>
+            <Th numeric>{t(($) => $.models.table.runs)}</Th>
+            <Th numeric>{t(($) => $.models.table.tokens)}</Th>
+            <Th numeric>{t(($) => $.models.table.cost)}</Th>
+            <Th numeric>{t(($) => $.models.table.users)}</Th>
+          </tr>
+        </thead>
+        <tbody>
+          {top.map((row) => {
+            const usage = workspaceModelUsage(row);
+            const users = workspaceUsageMembers(row);
+            const active = selectedRow?.id === row.id;
+            return (
+              <tr
+                key={row.id}
+                onClick={() => onSelect(row.id)}
+                className={cn("cursor-pointer transition-colors", active ? "bg-surface-selected" : "hover:bg-muted")}
+                data-testid={`model-ws-${row.id}`}
+                data-selected={active}
+              >
+                <Td><WorkspaceCell row={row} /></Td>
+                <Td numeric>{format(row.agents.runs)}</Td>
+                <Td numeric>{usage.tokens === null ? t(($) => $.unavailable) : formatTokenCount(usage.tokens)}</Td>
+                <Td numeric>{usage.cost === null ? t(($) => $.unavailable) : formatUsd(usage.cost)}</Td>
+                <Td numeric>{users === null ? t(($) => $.unavailable) : t(($) => $.models.users_count, { n: users.toLocaleString(locale) })}</Td>
+              </tr>
+            );
+          })}
+          {rest.length > 0 ? (
+            <tr>
+              <Td muted>
+                {t(($) => $.models.other, {
+                  n: rest.length.toLocaleString(locale),
+                  runs: restRuns === null ? t(($) => $.unavailable) : restRuns.toLocaleString(locale),
+                  tokens: restTokens === null ? t(($) => $.unavailable) : formatTokenCount(restTokens),
+                  cost: restCost === null ? t(($) => $.unavailable) : formatUsd(restCost),
+                  uncosted: t(($) => $.no_rate),
+                })}
+              </Td>
+              <Td />
+              <Td />
+              <Td />
+              <Td />
+            </tr>
+          ) : null}
+        </tbody>
+      </DataTable>
+      <SubTitle>
+        {t(($) => $.models.by_person, { workspace: selectedRow ? selectedRow.name || selectedRow.slug : "—" })}
+      </SubTitle>
+      {selectedRow === null ? null : people.length === 0 ? (
+        <p className="text-caption text-muted-foreground">{t(($) => $.models.person.empty)}</p>
+      ) : (
+        <DataTable>
+          <thead>
+            <tr>
+              <Th>{t(($) => $.models.person.member)}</Th>
+              <Th>{t(($) => $.models.person.model)}</Th>
+              <Th numeric>{t(($) => $.models.person.runs)}</Th>
+              <Th numeric>{t(($) => $.models.person.tokens)}</Th>
+              <Th numeric>{t(($) => $.models.person.cost)}</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {people.map((person) => (
+              <tr key={person.key}>
+                <Td>{person.unattributed ? t(($) => $.models.person.unattributed) : person.name || person.userId}</Td>
+                <Td muted>{person.models.join(", ")}</Td>
+                <Td numeric>{person.runs === null ? "—" : person.runs.toLocaleString(locale)}</Td>
+                <Td numeric>{formatTokenCount(person.tokens)}</Td>
+                <Td numeric>{formatUsd(person.cost)}</Td>
+              </tr>
+            ))}
+          </tbody>
+        </DataTable>
+      )}
+    </>
+  );
+}
+
+function codeOriginShare(origin: NonNullable<CompanyUsageWorkspace["origin"]>): number | null {
+  if (origin.total <= 0) return null;
+  return (origin.multica + origin.multica_inferred) / origin.total;
+}
+
+function codeShareText(
+  data: CompanyMemberActivity,
+  _locale: string,
+  t: ReturnType<typeof usePlatformBoardT>["t"],
+): string {
+  let agent = 0;
+  let total = 0;
+  let anyOrigin = false;
+  for (const row of data.workspaces) {
+    if (!row.origin) continue;
+    anyOrigin = true;
+    agent += row.origin.multica + row.origin.multica_inferred;
+    total += row.origin.total;
+  }
+  if (!anyOrigin || total <= 0) return t(($) => $.no_rate);
+  return `${Math.round((agent / total) * 100)}%`;
+}
+
+function CodeBody({
+  data,
+  rows,
+  locale,
+}: {
+  data: CompanyMemberActivity;
+  rows: readonly CompanyUsageWorkspace[];
+  locale: string;
+}) {
+  const { t } = usePlatformBoardT();
+  const code = data.code;
+  const shareText = codeShareText(data, locale, t);
+  const sorted = [...rows].sort((a, b) => {
+    const ta = a.origin?.total ?? -1;
+    const tb = b.origin?.total ?? -1;
+    return tb - ta || a.name.localeCompare(b.name);
+  });
+  const { top, rest } = splitTop(sorted, SECTION_LIMIT);
+  const format = (value: number | null) => (value === null ? t(($) => $.unavailable) : value.toLocaleString(locale));
+  return (
+    <>
+      <SectionKpis>
+        <SectionKpi label={t(($) => $.code.kpi.commits)} value={format(code.commits)} />
+        <SectionKpi
+          label={t(($) => $.code.kpi.share)}
+          value={shareText}
+          help={t(($) => $.code.kpi.share_help)}
+        />
+        <SectionKpi label={t(($) => $.code.kpi.additions)} value={format(code.additions)} />
+        <SectionKpi label={t(($) => $.code.kpi.deletions)} value={format(code.deletions)} />
+      </SectionKpis>
+      <div className="mt-3 mb-1.5 flex flex-wrap items-center gap-3.5 text-caption text-muted-foreground">
+        <span>{t(($) => $.code.by_workspace)}</span>
+        <span className="inline-flex items-center gap-1.5">
+          <span aria-hidden="true" className="inline-block h-2 w-2.5 rounded-sm bg-chart-1" />
+          {t(($) => $.code.legend_agent)}
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span aria-hidden="true" className="inline-block h-2 w-2.5 rounded-sm bg-muted-foreground/25" />
+          {t(($) => $.code.legend_non_agent)}
+        </span>
+      </div>
+      <div className="space-y-1">
+        {top.map((row) => {
+          const origin = row.origin;
+          const share = origin ? codeOriginShare(origin) : null;
+          return (
+            <div
+              key={row.id}
+              className="grid grid-cols-[minmax(150px,220px)_1fr_52px_70px_auto] items-center gap-3 rounded-md px-1.5 py-1.5 text-caption hover:bg-muted"
+              data-testid={`code-row-${row.id}`}
+            >
+              <WorkspaceCell row={row} />
+              {origin === null || share === null ? (
+                <span className="text-muted-foreground">{t(($) => $.unavailable)}</span>
+              ) : (
+                <span className="flex h-2 overflow-hidden rounded-sm bg-muted-foreground/20">
+                  <span
+                    aria-hidden="true"
+                    className="block h-full bg-chart-1"
+                    style={{ width: `${share * 100}%` }}
+                  />
+                </span>
+              )}
+              <span className="text-right font-medium tabular-nums">
+                {share === null ? "—" : `${Math.round(share * 100)}%`}
+              </span>
+              <span className="text-right tabular-nums text-muted-foreground">
+                {origin === null
+                  ? t(($) => $.unavailable)
+                  : t(($) => $.code.commits_count, { n: origin.total.toLocaleString(locale) })}
+              </span>
+              <span className="whitespace-nowrap text-right tabular-nums">
+                <span className="text-success">
+                  {row.code.additions === null ? "—" : `+${row.code.additions.toLocaleString(locale)}`}
+                </span>
+                <span className="text-muted-foreground"> / </span>
+                <span className="text-destructive">
+                  {row.code.deletions === null ? "—" : `−${row.code.deletions.toLocaleString(locale)}`}
+                </span>
+              </span>
+            </div>
+          );
+        })}
+        {rest.length > 0 ? (
+          <div className="px-1.5 py-1.5 text-caption text-muted-foreground">
+            {t(($) => $.code.other, { n: rest.length.toLocaleString(locale) })}
+          </div>
+        ) : null}
+      </div>
+      <p className="mt-2.5 text-caption text-muted-foreground">{t(($) => $.code.note)}</p>
+    </>
+  );
+}
+

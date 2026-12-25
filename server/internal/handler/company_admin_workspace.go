@@ -12,6 +12,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/multica-ai/multica/server/internal/featureflags"
+	"github.com/multica-ai/multica/server/internal/logger"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
@@ -98,36 +100,31 @@ func (h *Handler) ResolveCompanyAdminWorkspace(ctx context.Context) {
 	}
 }
 
-// companyAdminViewer reports whether this request may see the company usage:
-// its workspace is the admin workspace, the caller is that workspace's owner
-// or admin, and the caller is a person (machine credentials are refused by the
-// route as well). available=false with a nil error is the ordinary "no" for
-// any workspace or role; the error is a failed lookup only.
-func (h *Handler) companyAdminViewer(r *http.Request) (admin db.Workspace, member db.Member, available bool, err error) {
-	workspaceID := h.resolveWorkspaceID(r)
-	if workspaceID == "" {
-		return admin, member, false, nil
-	}
-	admin, ok, err := h.companyAdminWorkspace(r.Context())
-	if err != nil {
-		return admin, member, false, err
-	}
-	if !ok || uuidToString(admin.ID) != workspaceID {
-		return admin, member, false, nil
-	}
+// platformAdminViewer is the one gate of the company usage APIs (VTX-380).
+// With platform_admin_gate off every signed-in person passes, so the board
+// can be walked through by anyone; with it on only a platform administrator
+// (VTX-345: a configured root or a global_admin row) passes, and everyone
+// else is refused. Machine credentials are refused by the route. There is no
+// legacy admin-workspace union: continuity across the switch is guaranteed
+// once by the seed migration that writes the admin workspace's owners and
+// admins into global_admin.
+func (h *Handler) platformAdminViewer(r *http.Request) (admin db.Workspace, member db.Member, available bool, err error) {
 	userID := requestUserID(r)
 	if userID == "" {
 		return admin, member, false, nil
 	}
-	member, err = h.getWorkspaceMember(r.Context(), userID, workspaceID)
+	ctx := r.Context()
+	admin, _, err = h.companyAdminWorkspace(ctx)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return admin, member, false, nil
-		}
 		return admin, member, false, err
 	}
-	if !roleAllowed(member.Role, "owner", "admin") {
-		return admin, member, false, nil
+	if !featureflags.PlatformAdminGateEnabled(ctx, h.FeatureFlags) {
+		return admin, member, true, nil
 	}
-	return admin, member, true, nil
+	isAdmin, err := h.platformAdminStore().IsPlatformAdmin(ctx, userID)
+	if err != nil {
+		slog.Warn("platform admin check failed", append(logger.RequestAttrs(r), "error", err)...)
+		isAdmin = false
+	}
+	return admin, member, isAdmin, nil
 }

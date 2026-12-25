@@ -199,7 +199,7 @@ it("renders cards, a 2×2 visualization grid and one merged detail table", async
   answer({ available: true });
   renderWithI18n(withQueries(<CompanyUsagePage />));
   await waitFor(() =>
-    expect(request).toHaveBeenCalledWith("/api/company/member-activity?days=30&tz=Asia%2FShanghai"),
+    expect(request).toHaveBeenCalledWith("/api/company/member-activity?days=30&tz=Asia%2FShanghai&company=all&scope=all"),
   );
   expect(await screen.findByRole("heading", { level: 2, name: en.trend.title })).toBeInTheDocument();
   // The old top-left note and scope text are gone; the period control stays.
@@ -394,7 +394,7 @@ it("changes the period", async () => {
   answer({ available: true });
   renderWithI18n(withQueries(<CompanyUsagePage />));
   await userEvent.click(await screen.findByRole("button", { name: "90 days" }));
-  await waitFor(() => expect(request).toHaveBeenLastCalledWith("/api/company/member-activity?days=90&tz=Asia%2FShanghai"));
+  await waitFor(() => expect(request).toHaveBeenLastCalledWith("/api/company/member-activity?days=90&tz=Asia%2FShanghai&company=all&scope=all"));
 });
 
 it("offers a retry when the report cannot be loaded", async () => {

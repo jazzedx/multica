@@ -1,7 +1,10 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
 import { useConfigStore } from "@multica/core/config";
+import { platformAdminAccessOptions } from "@multica/core/company-usage";
+import { PLATFORM_ADMIN_GATE_FLAG } from "@multica/core/feature-flags";
 import { useCurrentMember } from "@multica/core/permissions";
 import { useCurrentWorkspace, useWorkspacePaths, useWorkspaceSlug, type WorkspacePaths } from "@multica/core/paths";
 import { useBoardsT } from "../boards/i18n";
@@ -95,14 +98,37 @@ export function useFeatureViewer(): FeatureViewer {
   const connectedApps = useComposioAvailable();
   const voiceInput = localVoiceAPI() !== undefined;
   const boards = !isDesktopShell();
+  const gateOn = flags?.[PLATFORM_ADMIN_GATE_FLAG] ?? false;
+  const client = useContext(QueryClientContext);
+  const [platformAdmin, setPlatformAdmin] = useState(false);
+  // Only ask who the platform administrators are while the gate is on; with
+  // the gate off the entry is visible to everyone and no request is made.
+  useEffect(() => {
+    if (!gateOn || !client) {
+      setPlatformAdmin(false);
+      return;
+    }
+    let alive = true;
+    client
+      .fetchQuery(platformAdminAccessOptions())
+      .then((data) => {
+        if (alive) setPlatformAdmin(data.is_platform_admin);
+      })
+      .catch(() => {
+        if (alive) setPlatformAdmin(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [gateOn, client]);
   return useMemo(() => {
     const capabilities = new Set<FeatureCapability>();
     if (boards) capabilities.add("boards");
     if (passwordAuth) capabilities.add("password-auth");
     if (voiceInput) capabilities.add("voice-input");
     if (connectedApps) capabilities.add("connected-apps");
-    return { role, flags: flags ?? {}, capabilities };
-  }, [role, flags, passwordAuth, voiceInput, connectedApps, boards]);
+    return { role, flags: flags ?? {}, capabilities, platformAdmin };
+  }, [role, flags, passwordAuth, voiceInput, connectedApps, boards, platformAdmin]);
 }
 
 /**
