@@ -3167,7 +3167,8 @@
     "relay_host_untrusted": "請聯絡中轉站操作員核對主機和連接埠，並將已核實的主機公鑰寫入中轉站執行帳號的 ~/.ssh/known_hosts。",
     "invalid_connection": "請檢查主機、驗證方式及授權目錄。",
     "test_connection": "測試連線",
-    "save": "儲存連線"
+    "save": "儲存連線",
+    "refreshed_at": "資料刷新於"
   },
   "identity": {
     "title": "Connected accounts",

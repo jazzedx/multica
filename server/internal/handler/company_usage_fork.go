@@ -87,6 +87,9 @@ type CompanyWorkspaceCode struct {
 	Commits      *int64 `json:"commits"`
 	Additions    *int64 `json:"additions"`
 	Deletions    *int64 `json:"deletions"`
+	// RefreshedAt is when the cached repository history behind these figures
+	// was last read from the code host.
+	RefreshedAt *string `json:"refreshed_at"`
 }
 
 // CompanyWorkspaceProjects is one workspace's project progress: live projects
@@ -276,10 +279,11 @@ type CompanyModelUsage struct {
 
 // CompanyCodeUsage is the company-wide repository count and code volume.
 type CompanyCodeUsage struct {
-	Repositories *int64 `json:"repositories"`
-	Commits      *int64 `json:"commits"`
-	Additions    *int64 `json:"additions"`
-	Deletions    *int64 `json:"deletions"`
+	Repositories *int64  `json:"repositories"`
+	Commits      *int64  `json:"commits"`
+	Additions    *int64  `json:"additions"`
+	Deletions    *int64  `json:"deletions"`
+	RefreshedAt  *string `json:"refreshed_at"`
 }
 
 // CompanyMemberActivityResponse is GET /api/company/member-activity.
@@ -337,6 +341,7 @@ type companyStatsMeasures struct {
 	usageProjects    companyStatsMeasure[[]companyWorkspaceProjectUsage]
 	repositories     companyStatsMeasure[[]companyRepositoryCount]
 	code             companyStatsMeasure[[]companyCodeStat]
+	codeRefreshed    companyStatsMeasure[[]companyCodeRefreshed]
 	memberTasks      companyStatsMeasure[[]companyWorkspaceMemberTask]
 	memberIdentities companyStatsMeasure[[]companyMemberIdentity]
 	memberCode       companyStatsMeasure[[]companyWorkspaceMemberCodeRow]
@@ -453,6 +458,11 @@ type companyCodeStat struct {
 	deletions   int64
 }
 
+type companyCodeRefreshed struct {
+	workspaceID string
+	refreshedAt time.Time
+}
+
 type companyWorkspaceMemberTask struct {
 	workspaceID            string
 	userID                 string
@@ -565,7 +575,11 @@ func (h *Handler) GetCompanyMemberActivity(w http.ResponseWriter, r *http.Reques
 			continue
 		}
 		if wsID, err := parseUUIDLoose(id); err == nil {
-			h.triggerCompanyCodeWarm(wsID, since, now)
+			// Align with the code activity page's calendar-day range so the
+			// warmed snapshots also serve the pipeline board's window.
+			lastDay := since.In(loc).AddDate(0, 0, days-1)
+			dayEnd := time.Date(lastDay.Year(), lastDay.Month(), lastDay.Day(), 23, 59, 59, 999000000, loc)
+			h.triggerCompanyCodeWarm(wsID, since, dayEnd)
 		}
 	}
 	workspaceIDs := make([]pgtype.UUID, len(workspaces))
@@ -596,6 +610,7 @@ func (h *Handler) GetCompanyMemberActivity(w http.ResponseWriter, r *http.Reques
 		"usage_projects": measures.stats.usageProjects.err,
 		"repositories":   measures.stats.repositories.err,
 		"code":           measures.stats.code.err,
+		"code_refreshed": measures.stats.codeRefreshed.err,
 		"member_tasks":   measures.stats.memberTasks.err, "member_identities": measures.stats.memberIdentities.err,
 		"member_code": measures.stats.memberCode.err,
 	} {
@@ -978,6 +993,26 @@ func (h *Handler) loadCompanyStatsMeasures(
 			}
 		}
 		return items, nil
+	})
+	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.codeRefreshed, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyCodeRefreshed, error) {
+		rows, err := tx.Query(ctx, `SELECT workspace_id::text, max(refreshed_at)::timestamptz FROM (
+			SELECT workspace_id, refreshed_at FROM repository_activity_snapshots
+			UNION ALL
+			SELECT workspace_id, updated_at FROM repository_activity_history
+		) t WHERE workspace_id = ANY($1::uuid[]) GROUP BY 1`, workspaceIDs)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		var items []companyCodeRefreshed
+		for rows.Next() {
+			var item companyCodeRefreshed
+			if err := rows.Scan(&item.workspaceID, &item.refreshedAt); err != nil {
+				return nil, err
+			}
+			items = append(items, item)
+		}
+		return items, rows.Err()
 	})
 	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.memberTasks, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyWorkspaceMemberTask, error) {
 		rows, err := h.Queries.WithTx(tx).ListCompanyWorkspaceMemberTasks(ctx, db.ListCompanyWorkspaceMemberTasksParams{
@@ -1569,6 +1604,24 @@ func foldCompanyStats(
 			*c.Commits += row.commits
 			*c.Additions += row.additions
 			*c.Deletions += row.deletions
+		}
+	}
+	if stats.codeRefreshed.err == nil {
+		var latest time.Time
+		for _, row := range stats.codeRefreshed.rows {
+			if row.refreshedAt.After(latest) {
+				latest = row.refreshedAt
+			}
+			wi, known := index[row.workspaceID]
+			if !known {
+				continue
+			}
+			v := row.refreshedAt.UTC().Format(time.RFC3339)
+			resp.Workspaces[wi].Code.RefreshedAt = &v
+		}
+		if !latest.IsZero() {
+			v := latest.UTC().Format(time.RFC3339)
+			resp.Code.RefreshedAt = &v
 		}
 	}
 }

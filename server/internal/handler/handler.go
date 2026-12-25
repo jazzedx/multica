@@ -260,7 +260,10 @@ type Handler struct {
 	gitlabProjectIDs *gitlabProjectIDCache
 	// companyCodeWarm coalesces background fills of the repository commit
 	// archive that feeds the company overview's code volume.
-	companyCodeWarm    *companyCodeWarmState
+	companyCodeWarm *companyCodeWarmState
+	// activitySnapshots tracks the background commit checks behind the
+	// persistent repository activity cache.
+	activitySnapshots *activitySnapshotState
 	RelaySessions      *relay.Sessions
 	RelayUpgradeStatus func(wire.RuntimeReport) (status, target string)
 	// RelayUpgradeArchive returns the server's CLI archive for a platform.
@@ -631,6 +634,7 @@ func New(queries *db.Queries, txStarter txStarter, hub *realtime.Hub, bus *event
 		relayMonitor:                 &relayMonitor{},
 		gitlabProjectIDs:             &gitlabProjectIDCache{},
 		companyCodeWarm:              &companyCodeWarmState{},
+		activitySnapshots:            &activitySnapshotState{},
 		feedbackHub:                  &feedbackHubCache{},
 		companyAdmin:                 &companyAdminWorkspaceCache{},
 		Queries:                      queries,

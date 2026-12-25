@@ -100,6 +100,11 @@ type History struct {
 	Commits []Commit
 	Merges  []Merge
 	Partial bool
+	// RefreshedAt is when this window's cached history was last read from the
+	// code host; ObservedAt is when the cheapest commit check last confirmed it
+	// unchanged. Both are filled by the server-side snapshot cache.
+	RefreshedAt time.Time
+	ObservedAt  time.Time
 }
 
 // LineCount is a commit's added and removed lines.
@@ -119,6 +124,10 @@ type StatsStore interface {
 type Client struct {
 	SSH                   *SSHReport
 	Provider, Base, Token string
+	// CacheScope names who may share a server-side activity cache row: "ws"
+	// when the workspace's own credential answered the read, or a member id for
+	// a read that used that member's personal binding.
+	CacheScope string
 	// ReadProject receives a provider-generated, project-relative GET path including its query.
 	ReadProject func(context.Context, string) (*http.Response, error)
 	// Stats, when set, supplies and keeps commit line counts across windows.
@@ -483,6 +492,29 @@ func (c Client) commitPageForBranch(ctx context.Context, p int, since, until tim
 		}
 	}
 	return commits, hasNext(headers, len(rows)), nil
+}
+
+// HeadCommit returns the newest commit in the window from a single provider
+// page. The observer compares its revision with the archived one to decide
+// whether a full refresh is needed.
+func (c Client) HeadCommit(ctx context.Context, since, until time.Time) (Commit, bool, error) {
+	if c.SSH != nil {
+		return Commit{}, false, nil
+	}
+	rows, _, err := c.commitPage(ctx, 1, since, until)
+	if err != nil {
+		return Commit{}, false, err
+	}
+	if len(rows) == 0 {
+		return Commit{}, false, nil
+	}
+	newest := rows[0]
+	for _, row := range rows[1:] {
+		if row.CommittedAt.After(newest.CommittedAt) {
+			newest = row
+		}
+	}
+	return newest, true, nil
 }
 
 // MergedPulls returns a bounded set of provider-confirmed merges. Gitea's

@@ -162,9 +162,11 @@ export function PipelineBoardView({
   }
 
   const footerTime =
-    activity.dataUpdatedAt > 0
-      ? clock.long(activity.dataUpdatedAt)
-      : "—";
+    activity.refreshedAt > 0
+      ? clock.long(activity.refreshedAt)
+      : activity.dataUpdatedAt > 0
+        ? clock.long(activity.dataUpdatedAt)
+        : "—";
 
   const deployments = activity.deployments ?? [];
   const currentDeployment =

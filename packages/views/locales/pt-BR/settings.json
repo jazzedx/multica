@@ -3190,7 +3190,8 @@
     "relay_host_untrusted": "Peça ao operador do relé que confira o host e a porta e registre a chave verificada do host no arquivo ~/.ssh/known_hosts da conta que executa o relé.",
     "invalid_connection": "Verifique o host, a autenticação e o diretório autorizado.",
     "test_connection": "Testar conexão",
-    "save": "Salvar conexão"
+    "save": "Salvar conexão",
+    "refreshed_at": "Atualizado em"
   },
   "identity": {
     "title": "Connected accounts",
