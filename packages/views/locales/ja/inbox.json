@@ -296,7 +296,9 @@
     "just_done_archived": "{{label}} を完了・アーカイブしました"
   },
   "batch": {
+    "clear_selection": "選択を解除",
     "delete_description": "この表示で選択した通知を完全に削除します。関連するタスクと実行記録は残ります。",
+    "delete_selected": "選択した通知を削除…",
     "delete_title_other": "{{count}} 件の通知を削除しますか？",
     "mark_read": "既読にする",
     "mark_unread": "未読にする",

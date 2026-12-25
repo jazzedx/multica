@@ -6,7 +6,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useReducedMotion } from "@multica/core/appearance";
-import { AlarmClock, Archive, ArchiveRestore, BellOff, BookCheck, Check, CheckCheck, CircleDot, Filter, ListChecks, MoreHorizontal } from "@multica/ui/icons";
+import { AlarmClock, Archive, ArchiveRestore, BellOff, BookCheck, Check, CheckCheck, CircleDot, Filter, ListChecks, MoreHorizontal, Trash2 } from "@multica/ui/icons";
 import { IconButton } from "@multica/ui/components/common/icon-button";
 import { UI_EASE_IN, UI_EASE_OUT, UI_MOTION_DURATION } from "@multica/ui/lib/motion";
 import { cn } from "@multica/ui/lib/utils";
@@ -84,7 +84,6 @@ import {
 import { useKeptInboxRowText } from "../../inbox/components/inbox-kept-actions";
 import {
   InboxBatchBar,
-  InboxSelectAllCheckbox,
   useInboxBatchSelection,
   type InboxBatchTarget,
 } from "../../inbox/components/inbox-batch";
@@ -247,6 +246,7 @@ export function InboxSection({
     return all.map((item) => inboxRowKey(item));
   }, [tab, snoozed.rows, archived.items, all]);
   const batchSelection = useInboxBatchSelection(batchKeys, tab);
+  const [batchDeleteSignal, setBatchDeleteSignal] = useState(0);
   const batchTargets = useMemo<InboxBatchTarget[]>(() => {
     if (tab === "snoozed") {
       return snoozed.rows
@@ -549,17 +549,6 @@ export function InboxSection({
       onCollapsedChange={setCollapsed}
       action={
         <div className="relative flex items-center gap-1">
-          {batchKeys.length > 0 && (
-            <InboxSelectAllCheckbox
-              allSelected={batchSelection.allSelected}
-              someSelected={batchSelection.someSelected}
-              count={batchKeys.length}
-              onToggle={() =>
-                batchSelection.allSelected ? batchSelection.clear() : batchSelection.selectAll()
-              }
-              className={batchSelection.someSelected ? undefined : SECTION_SETTINGS_REVEAL_CLASS}
-            />
-          )}
           {tab !== "snoozed" && (
             <InboxFilterMenu
               wsId={wsId}
@@ -585,6 +574,12 @@ export function InboxSection({
               totalActiveCount={totalActiveCount}
               openRowKey={openRowKey}
               bulk={tab === "inbox"}
+              selectedCount={batchTargets.length}
+              allSelected={batchSelection.allSelected}
+              rowCount={batchKeys.length}
+              onSelectAll={batchSelection.selectAll}
+              onClearSelection={batchSelection.clear}
+              onDeleteSelected={() => setBatchDeleteSignal((n) => n + 1)}
               triggerRef={actionsRef}
               filterOpen={filterOpen}
               onOpenFilter={() => setFilterOpen(true)}
@@ -711,6 +706,7 @@ export function InboxSection({
           targets={batchTargets}
           onClear={batchSelection.clear}
           onDone={handleBatchDone}
+          deleteSignal={batchDeleteSignal}
           placement="fixed"
         />
         {/* The sidebar sits behind a drawer on a phone, so the full list keeps its page there. */}
@@ -924,6 +920,12 @@ function InboxSectionActions({
   totalActiveCount,
   openRowKey,
   bulk,
+  selectedCount,
+  allSelected,
+  rowCount,
+  onSelectAll,
+  onClearSelection,
+  onDeleteSelected,
   triggerRef,
   filterOpen,
   onOpenFilter,
@@ -935,6 +937,13 @@ function InboxSectionActions({
   openRowKey: string | null;
   /** Offers the bulk actions, which act on the live Inbox. */
   bulk: boolean;
+  /** Batch selection on this list: count, whether all rows are picked, and actions. */
+  selectedCount: number;
+  allSelected: boolean;
+  rowCount: number;
+  onSelectAll: () => void;
+  onClearSelection: () => void;
+  onDeleteSelected: () => void;
   triggerRef: Ref<HTMLButtonElement>;
   /** The filter hangs from this menu's button, which stays shown meanwhile. */
   filterOpen: boolean;
@@ -1016,6 +1025,28 @@ function InboxSectionActions({
           <Filter className="size-4" />
           {tIssues(($) => $.filters.tooltip)}
         </DropdownMenuItem>
+        {rowCount > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            {selectedCount > 0 && allSelected ? (
+              <DropdownMenuItem onClick={onClearSelection}>
+                <CheckCheck className="size-4" />
+                {tInbox(($) => $.batch.clear_selection)}
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem onClick={onSelectAll}>
+                <ListChecks className="size-4" />
+                {tInbox(($) => $.batch.select_all)}
+              </DropdownMenuItem>
+            )}
+            {selectedCount > 0 && (
+              <DropdownMenuItem variant="destructive" onClick={onDeleteSelected}>
+                <Trash2 className="size-4" />
+                {tInbox(($) => $.batch.delete_selected)}
+              </DropdownMenuItem>
+            )}
+          </>
+        )}
         {bulk && (
           <>
             <DropdownMenuSeparator />
@@ -1297,7 +1328,7 @@ const InboxRow = memo(function InboxRow({
                 event.stopPropagation();
                 handlers.toggleSelect(item, event.shiftKey);
               }}
-              className="-m-1 flex shrink-0 items-center p-1"
+              className="relative z-10 -m-1 flex shrink-0 items-center p-1"
             >
               <Checkbox aria-hidden checked={selected} tabIndex={-1} className="pointer-events-none" />
             </button>
@@ -1652,7 +1683,7 @@ function SnoozedSectionRow({
               event.stopPropagation();
               onToggleSelect?.(event.shiftKey);
             }}
-            className="-m-1 flex shrink-0 items-center p-1"
+            className="relative z-10 -m-1 flex shrink-0 items-center p-1"
           >
             <Checkbox aria-hidden checked={selected} tabIndex={-1} className="pointer-events-none" />
           </button>
@@ -1890,7 +1921,7 @@ function ArchivedSectionRow({
               event.stopPropagation();
               onToggleSelect?.(event.shiftKey);
             }}
-            className="-m-1 flex shrink-0 items-center p-1"
+            className="relative z-10 -m-1 flex shrink-0 items-center p-1"
           >
             <Checkbox aria-hidden checked={selected} tabIndex={-1} className="pointer-events-none" />
           </button>

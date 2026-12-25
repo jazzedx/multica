@@ -71,6 +71,7 @@ import {
   BookCheck,
   ListChecks,
   AlarmClock,
+  Trash2,
 } from "@multica/ui/icons";
 import type { InboxBatchAction, InboxBatchResult, InboxItem } from "@multica/core/types";
 import { Button } from "@multica/ui/components/ui/button";
@@ -111,7 +112,6 @@ import { InboxArchivedBar } from "./inbox-bar";
 import { SnoozedInboxList } from "./snoozed-inbox-list";
 import {
   InboxBatchBar,
-  InboxSelectAllCheckbox,
   useInboxBatchSelection,
   type InboxBatchTarget,
 } from "./inbox-batch";
@@ -362,6 +362,7 @@ export function InboxPage() {
     [isSnoozedView, snoozed.rows, visibleItems],
   );
   const batchSelection = useInboxBatchSelection(batchKeys, tab);
+  const [batchDeleteSignal, setBatchDeleteSignal] = useState(0);
   const batchTargets = useMemo<InboxBatchTarget[]>(() => {
     if (isSnoozedView) {
       return snoozed.rows
@@ -987,16 +988,6 @@ export function InboxPage() {
       }
       leading={<CollapsedNavTrigger />}
     >
-      {batchKeys.length > 0 && (
-        <InboxSelectAllCheckbox
-          allSelected={batchSelection.allSelected}
-          someSelected={batchSelection.someSelected}
-          count={batchKeys.length}
-          onToggle={() =>
-            batchSelection.allSelected ? batchSelection.clear() : batchSelection.selectAll()
-          }
-        />
-      )}
       {!isSnoozedView && (
         <InboxFilterMenu
           wsId={wsId}
@@ -1024,6 +1015,31 @@ export function InboxPage() {
           <MoreHorizontal className="h-4 w-4" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-auto">
+          {batchKeys.length > 0 && (
+            <>
+              {batchTargets.length > 0 && batchSelection.allSelected ? (
+                <DropdownMenuItem onClick={batchSelection.clear}>
+                  <CheckCheck className="h-4 w-4" />
+                  {t(($) => $.batch.clear_selection)}
+                </DropdownMenuItem>
+              ) : (
+                <DropdownMenuItem onClick={batchSelection.selectAll}>
+                  <ListChecks className="h-4 w-4" />
+                  {t(($) => $.batch.select_all)}
+                </DropdownMenuItem>
+              )}
+              {batchTargets.length > 0 && (
+                <DropdownMenuItem
+                  variant="destructive"
+                  onClick={() => setBatchDeleteSignal((n) => n + 1)}
+                >
+                  <Trash2 className="h-4 w-4" />
+                  {t(($) => $.batch.delete_selected)}
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuSeparator />
+            </>
+          )}
           <DropdownMenuItem onClick={handleMarkAllRead}>
             <CheckCheck className="h-4 w-4" />
             {t(($) => $.menu.mark_all_read)}
@@ -1600,6 +1616,7 @@ export function InboxPage() {
           targets={batchTargets}
           onClear={batchSelection.clear}
           onDone={handleBatchDone}
+          deleteSignal={batchDeleteSignal}
         />
         <InboxArchiveAllDialog
           open={archiveAllConfirmOpen}

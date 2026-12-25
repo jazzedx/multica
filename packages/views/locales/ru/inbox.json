@@ -323,7 +323,9 @@
     "just_done_archived": "Выполнено и в архиве: {{label}}"
   },
   "batch": {
+    "clear_selection": "Снять выбор",
     "delete_description": "Выбранные уведомления в этом представлении будут удалены навсегда. Связанные задачи и запуски сохранятся.",
+    "delete_selected": "Удалить выбранные...",
     "delete_title_few": "Удалить {{count}} уведомления?",
     "delete_title_many": "Удалить {{count}} уведомлений?",
     "delete_title_one": "Удалить {{count}} уведомление?",
