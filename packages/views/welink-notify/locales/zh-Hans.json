@@ -31,7 +31,7 @@
   "binding": {
     "bound": "已绑定",
     "unbound": "未绑定",
-    "needs_follow": "曾投递失败"
+    "needs_follow": "未关注 / 曾投递失败"
   },
   "unbound_warning": "以下接收人尚未绑定 WeLink：{{names}}",
   "save": "保存",
@@ -39,5 +39,19 @@
   "saved": "已保存",
   "save_failed": "通知策略保存失败",
   "deliveries_title": "投递日志",
-  "deliveries_empty": "暂无投递记录"
+  "deliveries_empty": "暂无投递记录",
+  "connected_badge": "已接入",
+  "mock_sender_notice": "模拟上游（mock）：以下投递记录为模拟结果，不会发送到真实 WeLink。",
+  "real_sender_notice": "真实上游：投递记录来自 WeLink 通知中心。",
+  "delivery_status": {
+    "sent": "已投递",
+    "retrying": "退避重试中",
+    "failed": "失败",
+    "expired": "已过期"
+  },
+  "delivery_attempts": "第 {{count}} 次尝试",
+  "delivery_next_attempt": "下次重试：{{time}}",
+  "delivery_code": "错误码 {{code}}",
+  "delivery_expired_hint": "已超过 TTL，不再补发",
+  "needs_follow_warning": "以下接收人尚未关注 WeLink 应用（上次投递失败）：{{names}}"
 }

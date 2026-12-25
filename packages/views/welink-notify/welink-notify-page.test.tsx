@@ -37,7 +37,7 @@ const writeConfig = {
   access: "write",
   is_global_admin: true,
   can_manage_global_admins: false,
-  installation: { status: "not_connected" },
+  installation: { status: "not_connected", sender: "disabled" },
   workspaces: [
     { id: "ws-1", name: "Vertex-AI", slug: "vertex-ai" },
     { id: "ws-2", name: "Harness", slug: "harness" },
@@ -120,4 +120,93 @@ it("shows the empty delivery log", async () => {
   answer(writeConfig);
   renderWithI18n(withQueries(<WelinkNotifyPage />));
   await waitFor(() => expect(screen.getByTestId("welink-deliveries-empty")).toBeTruthy());
+});
+
+it("shows the connected state and the mock delivery rows truthfully", async () => {
+  answer({
+    ...writeConfig,
+    installation: { status: "not_connected", sender: "mock" },
+    deliveries: [
+      {
+        id: "d-1",
+        queue_id: "q-1",
+        event: "ops_alert",
+        recipient_id: "u-1",
+        recipient_name: "Zhang San",
+        status: "sent",
+        code: "0",
+        message: null,
+        attempts: 1,
+        next_attempt_at: null,
+        delivered_at: "2026-12-25T06:00:00Z",
+        created_at: "2026-12-25T06:00:00Z",
+      },
+      {
+        id: "d-2",
+        queue_id: "q-2",
+        event: "blocked_task",
+        recipient_id: "u-2",
+        recipient_name: "Li Si",
+        status: "retrying",
+        code: "48503",
+        message: "frequency limit",
+        attempts: 2,
+        next_attempt_at: "2026-12-25T07:00:00Z",
+        delivered_at: null,
+        created_at: "2026-12-25T06:01:00Z",
+      },
+      {
+        id: "d-3",
+        queue_id: "q-3",
+        event: "blocked_task",
+        recipient_id: "u-1",
+        recipient_name: "Zhang San",
+        status: "expired",
+        code: "",
+        message: "TTL 已过期，不再补发",
+        attempts: 1,
+        next_attempt_at: null,
+        delivered_at: null,
+        created_at: "2026-12-25T04:00:00Z",
+      },
+      {
+        id: "d-4",
+        queue_id: "q-4",
+        event: "ops_alert",
+        recipient_id: "u-2",
+        recipient_name: "Li Si",
+        status: "failed",
+        code: "51019",
+        message: "not followed",
+        attempts: 1,
+        next_attempt_at: null,
+        delivered_at: null,
+        created_at: "2026-12-25T03:00:00Z",
+      },
+    ],
+  });
+  renderWithI18n(withQueries(<WelinkNotifyPage />));
+  await waitFor(() => expect(screen.getByTestId("welink-notify-connected")).toBeTruthy());
+  expect(screen.queryByTestId("welink-notify-not-connected")).toBeNull();
+  expect(screen.getByTestId("welink-notify-connected").textContent).toContain("Mock upstream");
+  expect(screen.getByTestId("welink-delivery-d-1").getAttribute("data-status")).toBe("sent");
+  expect(screen.getByTestId("welink-delivery-status-d-2").textContent).toBe("Backoff retry");
+  expect(screen.getByTestId("welink-delivery-d-2").textContent).toContain("Next attempt");
+  expect(screen.getByTestId("welink-delivery-d-3").getAttribute("data-status")).toBe("expired");
+  expect(screen.getByTestId("welink-delivery-d-3").textContent).toContain("TTL expired");
+  expect(screen.getByTestId("welink-delivery-d-4").getAttribute("data-status")).toBe("failed");
+  expect(screen.getByTestId("welink-delivery-d-4").textContent).toContain("51019");
+});
+
+it("warns about recipients that failed to follow the app", async () => {
+  answer({
+    ...writeConfig,
+    members: [
+      { ...members[0], binding_status: "needs_follow" },
+      members[1],
+    ],
+  });
+  renderWithI18n(withQueries(<WelinkNotifyPage />));
+  await waitFor(() => expect(screen.getByTestId("welink-event-ops_alert-needs-follow-warning")).toBeTruthy());
+  expect(screen.getByTestId("welink-event-ops_alert-needs-follow-warning").textContent).toContain("Zhang San");
 });
