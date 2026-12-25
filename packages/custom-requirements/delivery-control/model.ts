@@ -1,4 +1,10 @@
-import type { Issue, IssuePriority, IssueStatusCategory, Label } from "@multica/core/types";
+import type {
+  Issue,
+  IssuePriority,
+  IssuePropertyValues,
+  IssueStatusCategory,
+  Label,
+} from "@multica/core/types";
 import type {
   LifecycleStageKey,
   RequirementLifecycleState,
@@ -89,6 +95,10 @@ export interface Requirement {
   prdRefs?: string[];
   /** MULT-237: handler configured on the bound workflow for the current status. */
   pipelineOwner?: LinearPipelineOwner | null;
+  /** VTX-351: raw issue description, source of the requirement-layer sections. */
+  description?: string | null;
+  /** VTX-351: raw issue property bag (需求状态 / 确认人 live here). */
+  properties?: IssuePropertyValues;
 }
 
 export interface OpenQuestionItem {
@@ -285,6 +295,8 @@ export function requirementFromIssue(
     createdAt: issue.created_at,
     updatedAt: issue.updated_at,
     sourceName: trace.source,
+    description: issue.description ?? null,
+    properties: issue.properties ?? {},
   };
   if (issue.project_id) row.projectId = issue.project_id;
   if (issue.parent_issue_id) row.parentIssueId = issue.parent_issue_id;

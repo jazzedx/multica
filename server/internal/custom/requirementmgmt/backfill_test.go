@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 func TestSeedTargetsCountsSeededAndSkippedWorkspaces(t *testing.T) {
@@ -78,5 +80,36 @@ func TestSeedTargetsReportsTheWorkspaceThatFailed(t *testing.T) {
 	}
 	if want := uuidText(failing.WorkspaceID); !strings.Contains(err.Error(), want) {
 		t.Errorf("seedTargets error = %q, want it to name workspace %s", err, want)
+	}
+}
+
+func TestBackfillKeepsAnExistingRequirementStateDefinition(t *testing.T) {
+	f := &fakeStore{}
+	wsID, ownerID := newUUID(), newUUID()
+	existing := db.IssueProperty{
+		ID: newUUID(), WorkspaceID: wsID, Name: RequirementStatePropertyName, Type: "select",
+		Config: []byte(`{"options":[{"id":"custom-state","name":"候选","color":"#000000"}]}`),
+	}
+	f.properties = append(f.properties, existing)
+
+	// Backfill runs Ensure on every workspace; a same-name definition the
+	// workspace already configured is kept, and the missing 确认人 is seeded.
+	if err := Ensure(context.Background(), f, wsID, ownerID); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+	got := propertyByName(t, f, RequirementStatePropertyName)
+	if got.ID != existing.ID || string(got.Config) != string(existing.Config) {
+		t.Errorf("existing %s definition was replaced: %+v", RequirementStatePropertyName, got)
+	}
+	if name := propertyByName(t, f, ConfirmerPropertyName).Name; name != ConfirmerPropertyName {
+		t.Errorf("Ensure did not seed %s next to the existing state definition", ConfirmerPropertyName)
+	}
+
+	// A second pass only fills gaps: no definition is duplicated.
+	if err := Ensure(context.Background(), f, wsID, ownerID); err != nil {
+		t.Fatalf("second Ensure: %v", err)
+	}
+	if len(f.properties) != len(propertySeeds) {
+		t.Errorf("properties = %d, want %d", len(f.properties), len(propertySeeds))
 	}
 }

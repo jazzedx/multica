@@ -65,6 +65,17 @@ const (
 	OptionStartPhaseResearch         = "9c1d2f3a-4b5c-4d6e-8f70-1a2b3c4d5e0a"
 	OptionStartPhaseAnalysis         = "9c1d2f3a-4b5c-4d6e-8f70-1a2b3c4d5e0b"
 	OptionStartPhaseDevelopment      = "9c1d2f3a-4b5c-4d6e-8f70-1a2b3c4d5e0c"
+	// VTX-351: requirement-layer state and confirmer. The research workbench
+	// keeps its own state machine (候选 → 待确认 → 已确认 → 已排期 → 已实现,
+	// plus 已拒绝), independent of the workflow status.
+	OptionStateCandidate    = "9c1d2f3a-4b5c-4d6e-8f70-1a2b3c4d5e0d"
+	OptionStatePending      = "9c1d2f3a-4b5c-4d6e-8f70-1a2b3c4d5e0e"
+	OptionStateConfirmed    = "9c1d2f3a-4b5c-4d6e-8f70-1a2b3c4d5e0f"
+	OptionStateScheduled    = "9c1d2f3a-4b5c-4d6e-8f70-1a2b3c4d5e10"
+	OptionStateImplemented  = "9c1d2f3a-4b5c-4d6e-8f70-1a2b3c4d5e11"
+	OptionStateRejected     = "9c1d2f3a-4b5c-4d6e-8f70-1a2b3c4d5e12"
+	OptionConfirmerCustomer = "9c1d2f3a-4b5c-4d6e-8f70-1a2b3c4d5e13"
+	OptionConfirmerInternal = "9c1d2f3a-4b5c-4d6e-8f70-1a2b3c4d5e14"
 )
 
 // MULT-92 requirement vocabulary shared with the client and the backfill.
@@ -81,6 +92,18 @@ const (
 	StartPhaseDevelopment        = "研发"
 	DefaultStandardStartPhase    = StartPhaseResearch
 	DefaultLightweightStartPhase = StartPhaseDevelopment
+
+	// VTX-351 requirement-layer vocabulary shared with the client.
+	RequirementStatePropertyName = "需求状态"
+	ConfirmerPropertyName        = "确认人"
+	RequirementStateCandidate    = "候选"
+	RequirementStatePending      = "待确认"
+	RequirementStateConfirmed    = "已确认"
+	RequirementStateScheduled    = "已排期"
+	RequirementStateImplemented  = "已实现"
+	RequirementStateRejected     = "已拒绝"
+	ConfirmerCustomer            = "客户"
+	ConfirmerInternal            = "内部"
 )
 
 type propertyOption struct {
@@ -157,6 +180,30 @@ var propertySeeds = []propertySeed{
 			{ID: OptionStartPhaseResearch, Name: StartPhaseResearch, Color: sourceLabelColor},
 			{ID: OptionStartPhaseAnalysis, Name: StartPhaseAnalysis, Color: sourceLabelColor},
 			{ID: OptionStartPhaseDevelopment, Name: StartPhaseDevelopment, Color: sourceLabelColor},
+		},
+	},
+	{
+		Name:        RequirementStatePropertyName,
+		Type:        "select",
+		Description: "需求层状态：候选 → 待确认 → 已确认 → 已排期 → 已实现，或已拒绝",
+		Icon:        "list-checks",
+		Options: []propertyOption{
+			{ID: OptionStateCandidate, Name: RequirementStateCandidate, Color: requirementLabelColor},
+			{ID: OptionStatePending, Name: RequirementStatePending, Color: sourceLabelColor},
+			{ID: OptionStateConfirmed, Name: RequirementStateConfirmed, Color: sourceLabelColor},
+			{ID: OptionStateScheduled, Name: RequirementStateScheduled, Color: sourceLabelColor},
+			{ID: OptionStateImplemented, Name: RequirementStateImplemented, Color: "#10b981"},
+			{ID: OptionStateRejected, Name: RequirementStateRejected, Color: "#6b7280"},
+		},
+	},
+	{
+		Name:        ConfirmerPropertyName,
+		Type:        "select",
+		Description: "确认需求的一方：客户或内部",
+		Icon:        "user-check",
+		Options: []propertyOption{
+			{ID: OptionConfirmerCustomer, Name: ConfirmerCustomer, Color: sourceLabelColor},
+			{ID: OptionConfirmerInternal, Name: ConfirmerInternal, Color: sourceLabelColor},
 		},
 	},
 }

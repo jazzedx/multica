@@ -15,6 +15,7 @@ import {
   ASSISTANT_PICKER_REASON_LOAD_FAILED,
   DEFAULT_AGENT_NAME,
   agentOptionStatusLabel,
+  assistantInitial,
   assistantStorageKey,
   filterAssistantAgents,
   findMikaAgent,
@@ -162,7 +163,7 @@ export function AssistantPickerView({
             aria-hidden="true"
             className="flex size-4 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[10px] font-semibold text-primary"
           >
-            {choice.name.trim().charAt(0).toUpperCase() || "M"}
+            {assistantInitial(choice.name)}
           </span>
         ) : (
           <span className="shrink-0 text-muted-foreground">{ASSISTANT_PICKER_COPY.label}</span>
