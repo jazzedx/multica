@@ -173,7 +173,7 @@ var experienceFeedbackScenes = []ExperienceFeedbackSceneView{
 	{Key: "work.my_issues", Label: "我的任务", Group: "工作"},
 	{Key: "work.views", Label: "视图", Group: "工作"},
 	{Key: "work.projects", Label: "项目", Group: "工作"},
-	{Key: "boards.overview", Label: "总览", Group: "看板 · 概览"},
+	{Key: "boards.overview", Label: "工作区总览", Group: "看板 · 概览"},
 	{Key: "boards.collab.workbench", Label: "个人工作台", Group: "看板 · 概览"},
 	{Key: "boards.collab.delivery", Label: "项目交付", Group: "看板 · 交付"},
 	{Key: "boards.collab.task", Label: "交付效率", Group: "看板 · 交付"},

@@ -6,7 +6,8 @@
     "pipeline": "代码流水线",
     "ops": "运维看板",
     "delivery": "项目交付",
-    "workbench": "个人工作台"
+    "workbench": "个人工作台",
+    "platform": "平台管理"
   },
   "sidebar": {
     "issue_sort_scope": "项目使用成员共用的顺序，这里的排序只作用于内置视图和\"无项目\""
@@ -1057,5 +1058,14 @@
     "inspect": "查看任务",
     "late_date": "已逾期 · {{day}}",
     "near_date": "即将到期 · {{day}}"
+  },
+  "platform": {
+    "title": "平台管理",
+    "sync_just_now": "刚刚更新",
+    "sync_ago": "{{time}} 分钟前更新",
+    "sync_at": "{{time}} 更新",
+    "sync_pending": "等待首次同步",
+    "sync_refreshing": "正在刷新…",
+    "sync_auto_hint": "约每 {{minutes}} 分钟刷新，点击立即更新工作台"
   }
 }

@@ -46,6 +46,11 @@ const (
 	// ExperienceFeedbackV1 gates the workspace Feedback Hub (list, workflow,
 	// rail entry). Off by default until Vertex dogfoods the slice.
 	ExperienceFeedbackV1 = "experience_feedback_v1"
+	// PlatformAdminGate gates the platform management board (VTX-380): the
+	// board's sidebar entry, its route and the company usage APIs. Off by
+	// default so the board can be walked through by any signed-in user; when
+	// on, all three layers answer only to platform administrators (VTX-345).
+	PlatformAdminGate = "platform_admin_gate"
 	// agentBuilderCompat is no longer a release flag. Keep publishing the key
 	// as enabled so installed desktop clients that still gate the AI creation
 	// entry on this config decision receive the permanently enabled behavior.
@@ -75,6 +80,7 @@ var frontendPublicFlags = []string{
 	BillingWorkspaceSubscriptions,
 	ComposioMCPApps,
 	PluginsV1,
+	PlatformAdminGate,
 }
 
 func BillingWorkspaceSubscriptionsEnabled(ctx context.Context, flags *featureflag.Service) bool {
@@ -103,6 +109,12 @@ func DashboardHistory365dEnabled(ctx context.Context, flags *featureflag.Service
 
 func ExperienceFeedbackV1Enabled(ctx context.Context, flags *featureflag.Service) bool {
 	return flags.IsEnabled(ctx, ExperienceFeedbackV1, false)
+}
+
+// PlatformAdminGateEnabled reports whether the platform management board and
+// its company usage APIs answer to platform administrators only.
+func PlatformAdminGateEnabled(ctx context.Context, flags *featureflag.Service) bool {
+	return flags.IsEnabled(ctx, PlatformAdminGate, false)
 }
 
 func EvaluateFrontendPublicFlags(ctx context.Context, flags *featureflag.Service) map[string]bool {
