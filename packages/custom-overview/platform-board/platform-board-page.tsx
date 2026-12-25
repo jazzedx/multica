@@ -1012,6 +1012,22 @@ function YouTag() {
   );
 }
 
+function OwnerTag() {
+  const { t } = usePlatformBoardT();
+  return (
+    <span className="ml-1.5 inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-sm bg-success/10 px-1.5 text-caption font-medium text-success">
+      {t(($) => $.owner_tag)}
+    </span>
+  );
+}
+
+/** The viewer's role in the workspace: owners get an explicit owner tag,
+ * other members keep the generic "you're in" tag. */
+function ViewerRoleTag({ role }: { role: string | null }) {
+  if (role === null) return null;
+  return role === "owner" ? <OwnerTag /> : <YouTag />;
+}
+
 function WorkspaceCell({ row }: { row: CompanyUsageWorkspace }) {
   const name = row.name || row.slug;
   return (
@@ -1020,7 +1036,7 @@ function WorkspaceCell({ row }: { row: CompanyUsageWorkspace }) {
         {name}
       </span>
       <CompanyTag row={row} />
-      {row.viewer_role !== null ? <YouTag /> : null}
+      <ViewerRoleTag role={row.viewer_role} />
     </span>
   );
 }
@@ -1096,7 +1112,7 @@ function ActivityRanking({
     return t(($) => $.activity.drill.share, { percent: Math.round((value / total) * 100) });
   };
   return (
-    <div data-testid="activity-ranking">
+    <div data-testid="activity-ranking" className="@container">
       <div className="mb-2 flex items-center gap-3 text-caption text-muted-foreground">
         <span className="inline-flex items-center gap-1.5">
           <span aria-hidden="true" className="size-2 rounded-full bg-info" />
@@ -1121,30 +1137,36 @@ function ActivityRanking({
                 aria-expanded={open}
                 data-testid={`ws-row-${row.id}`}
                 onClick={() => onOpenRow(row.id)}
-                className="grid w-full grid-cols-[20px_minmax(0,1fr)_minmax(0,2fr)_auto_16px] items-center gap-2.5 rounded-md px-1.5 py-2 text-left text-caption transition-colors outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+                className="grid w-full grid-cols-[20px_minmax(0,1fr)_auto_16px] grid-rows-[auto_auto] items-center gap-x-2.5 gap-y-1.5 rounded-md px-1.5 py-2 text-left text-caption transition-colors outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring @xl:grid-cols-[20px_minmax(0,1fr)_minmax(0,2fr)_auto_16px] @xl:grid-rows-[auto] @xl:gap-y-0"
               >
-                <span className="tabular-nums text-muted-foreground">{index + 1}</span>
-                <span className="flex min-w-0 items-center">
+                <span className="col-start-1 row-start-1 tabular-nums text-muted-foreground">{index + 1}</span>
+                <span className="col-start-2 row-start-1 flex min-w-0 items-center">
                   <span className="min-w-0 flex-1 truncate font-medium" title={name}>
                     {name}
                   </span>
                   <CompanyTag row={row} />
-                  {row.viewer_role !== null ? <YouTag /> : null}
+                  <ViewerRoleTag role={row.viewer_role} />
                 </span>
-                <span className="h-1.5 overflow-hidden rounded-full bg-muted-foreground/20">
+                <span
+                  data-testid="rank-bar"
+                  className="col-start-2 row-start-2 h-1.5 overflow-hidden rounded-full bg-muted-foreground/20 @xl:col-start-3 @xl:row-start-1"
+                >
                   <span
                     className="block h-full rounded-full bg-info"
                     style={{ width: `${percent ?? 0}%` }}
                   />
                 </span>
-                <span className="whitespace-nowrap tabular-nums text-muted-foreground">
+                <span className="col-start-3 row-start-2 justify-self-end whitespace-nowrap tabular-nums text-muted-foreground @xl:col-start-4 @xl:row-start-1 @xl:justify-self-auto">
                   {row.active_members === null
                     ? t(($) => $.unavailable)
                     : `${row.active_members.toLocaleString(locale)} / ${row.members.toLocaleString(locale)}`}
                 </span>
                 <ChevronDown
                   aria-hidden="true"
-                  className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-180")}
+                  className={cn(
+                    "col-start-4 row-start-1 size-4 text-muted-foreground transition-transform @xl:col-start-5",
+                    open && "rotate-180",
+                  )}
                 />
               </button>
               {open ? (
