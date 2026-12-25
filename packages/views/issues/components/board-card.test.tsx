@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Issue, Label, Project } from "@multica/core/types";
 import { NavigationProvider, type NavigationAdapter } from "../../navigation";
 import { renderWithI18n } from "../../test/i18n";
-import { BoardCardContent } from "./board-card";
+import { BoardCardContent, formatShortUpdated } from "./board-card";
 
 vi.mock("@tanstack/react-query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-query")>()),
@@ -53,10 +53,35 @@ vi.mock("@multica/core/issues/stores/view-store-context", () => ({
   useViewStore: (selector: (state: typeof viewState) => unknown) => selector(viewState),
 }));
 
+const i18nDict = {
+  common: { time: { just_now: "just now" } },
+  issues: {
+    card: { updated_ago: "Updated {{time}}" },
+    pickers: { assignee: { trigger_unassigned: "Unassigned" } },
+  },
+};
+
 vi.mock("../../i18n", () => ({
   useLocale: () => "en",
-  useT: () => ({ t: () => "Translated" }),
-  useTimeAgo: () => () => "now",
+  useT: (ns: "common" | "issues") => ({
+    t: (selector: (dict: unknown) => unknown, vars?: Record<string, unknown>) => {
+      const dict = i18nDict[ns as keyof typeof i18nDict];
+      if (!dict) return "Translated";
+      try {
+        const value = selector(dict);
+        return typeof value === "string"
+          ? value.replace(/\{\{(\w+)\}\}/g, (_, key: string) => String(vars?.[key] ?? ""))
+          : String(value);
+      } catch {
+        return "Translated";
+      }
+    },
+  }),
+  useTimeAgo: () => () => "1h ago",
+}));
+
+vi.mock("../../common/use-viewing-timezone", () => ({
+  useViewingTimezone: () => "UTC",
 }));
 
 vi.mock("./issue-agent-activity-indicator", () => ({
@@ -208,7 +233,7 @@ describe("BoardCardContent condensed layout", () => {
     // avatar + name and updated hint only; the project no longer shares this line.
     expect(meta.querySelector('[data-slot="avatar"]')).not.toBeNull();
     expect(meta.textContent).toContain("Assigned member");
-    expect(meta.textContent).toContain("Translated");
+    expect(meta.textContent).toMatch(/\d+d/);
     expect(meta.textContent).not.toContain("Multica 体验优化");
 
     const pill = container.querySelector('[data-slot="board-card-project"]')!;
@@ -253,7 +278,7 @@ describe("BoardCardContent condensed layout", () => {
     const { container } = renderCard(makeIssue());
 
     expect(container.textContent).not.toContain("A long description");
-    expect(container.querySelector('[data-mc="board-card"] svg')).toBeNull();
+    expect(container.querySelector('[data-mc="priority-icon"]')).toBeNull();
   });
 
   it("drops dates and PR chips from the card surface", () => {
@@ -273,7 +298,7 @@ describe("BoardCardContent condensed layout", () => {
     expect(progress.querySelector('[data-slot="progress-ring"]')).not.toBeNull();
     expect(progress.querySelector('[data-slot="progress-ring"]')?.getAttribute("width")).toBe("14");
     expect(progress.textContent).toBe("3/4");
-    expect(meta.textContent).toContain("Translated");
+    expect(meta.querySelector('[data-slot="board-card-updated"]')).not.toBeNull();
   });
 
   it("hides child progress when the card property is off or the issue has no children", () => {
@@ -367,5 +392,64 @@ describe("BoardCardContent label row", () => {
       (span) => span.textContent === "+1",
     )!;
     expect(counter.className).toContain("shrink-0");
+  });
+});
+
+describe("BoardCardContent updated time (plan B)", () => {
+  const NOW = Date.parse("2026-12-25T06:00:00Z");
+  const ago = (ms: number) => new Date(NOW - ms).toISOString();
+  const MIN = 60_000;
+  const HOUR = 60 * MIN;
+  const DAY = 24 * HOUR;
+
+  it("formats the short hint at each threshold and hides invalid timestamps", () => {
+    expect(formatShortUpdated(ago(59_999), NOW, "just now")).toBe("just now");
+    expect(formatShortUpdated(ago(MIN), NOW, "just now")).toBe("1m");
+    expect(formatShortUpdated(ago(59 * MIN), NOW, "just now")).toBe("59m");
+    expect(formatShortUpdated(ago(HOUR), NOW, "just now")).toBe("1h");
+    expect(formatShortUpdated(ago(23 * HOUR), NOW, "just now")).toBe("23h");
+    expect(formatShortUpdated(ago(DAY), NOW, "just now")).toBe("1d");
+    expect(formatShortUpdated(ago(12 * DAY), NOW, "just now")).toBe("12d");
+    expect(formatShortUpdated(ago(-5 * MIN), NOW, "just now")).toBe("just now");
+    expect(formatShortUpdated("", NOW, "just now")).toBeNull();
+    expect(formatShortUpdated("not-a-date", NOW, "just now")).toBeNull();
+  });
+
+  it("shows a clock icon and condensed time with the full time on aria-label", () => {
+    const updated = new Date(Date.now() - 3 * 60 * 60_000).toISOString();
+    const { container } = renderCard(makeIssue({ updated_at: updated }));
+
+    const time = container.querySelector<HTMLElement>('[data-slot="board-card-updated"]')!;
+    expect(time.tagName).toBe("TIME");
+    expect(time.getAttribute("dateTime")).toBe(updated);
+    expect(time.getAttribute("tabindex")).toBe("0");
+    expect(time.textContent).toBe("3h");
+    // No "更新于"/"Updated" prefix on the card face.
+    expect(container.querySelector('[data-slot="board-card-meta"]')?.textContent).not.toContain("Updated");
+    expect(time.querySelector("svg")).not.toBeNull();
+    expect(time.className).toContain("shrink-0");
+    expect(time.className).toContain("whitespace-nowrap");
+    expect(time.className).toContain("text-caption");
+    expect(time.className).toContain("tabular-nums");
+
+    const aria = time.getAttribute("aria-label")!;
+    expect(aria).toContain("Updated 1h ago · ");
+    expect(aria).toContain("Dec 25, 2026");
+  });
+
+  it("opens the tooltip with relative and exact time on keyboard focus", async () => {
+    const updated = new Date(Date.now() - 3 * 60 * 60_000).toISOString();
+    const { container } = renderCard(makeIssue({ updated_at: updated }));
+
+    const time = container.querySelector<HTMLElement>('[data-slot="board-card-updated"]')!;
+    time.focus();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(document.body.textContent).toContain("Updated 1h ago · ");
+  });
+
+  it("omits the updated hint when the issue has no timestamp", () => {
+    const { container } = renderCard(makeIssue({ updated_at: "" }));
+
+    expect(container.querySelector('[data-slot="board-card-updated"]')).toBeNull();
   });
 });
