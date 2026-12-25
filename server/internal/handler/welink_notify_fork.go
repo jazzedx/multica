@@ -72,6 +72,11 @@ type WelinkNotifyWorkspaceRef struct {
 type WelinkNotifyInstallation struct {
 	Status string `json:"status"`
 	Sender string `json:"sender"`
+	// AppID is the stored instance-wide app id (not a secret); HasSecret
+	// reports whether an app secret is stored. The secret itself is never
+	// returned.
+	AppID     string `json:"app_id"`
+	HasSecret bool   `json:"has_secret"`
 }
 
 // WelinkNotifyPolicy is one event's policy in a workspace.
@@ -249,14 +254,14 @@ func (h *Handler) GetWelinkNotifyConfig(w http.ResponseWriter, r *http.Request) 
 		resp.Access = welinkAccessWrite
 	}
 
-	if status, err := h.welinkInstallationStatus(ctx); err != nil {
+	if install, err := h.welinkInstallationState(ctx); err != nil {
 		slog.Warn("welink installation unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load weLink installation")
 		return
-	} else if status != "" {
-		resp.Installation.Status = status
+	} else {
+		install.Sender = h.welinkSenderMode()
+		resp.Installation = install
 	}
-	resp.Installation.Sender = h.welinkSenderMode()
 
 	if access.CanWrite {
 		workspaces, err := h.listWelinkNotifyWorkspaces(ctx)
@@ -352,19 +357,28 @@ func (h *Handler) welinkNotifyDeliveries(ctx context.Context, workspaceID string
 	return deliveries, rows.Err()
 }
 
-func (h *Handler) welinkInstallationStatus(ctx context.Context) (string, error) {
+func (h *Handler) welinkInstallationState(ctx context.Context) (WelinkNotifyInstallation, error) {
+	out := WelinkNotifyInstallation{Status: welinkInstallationNotConnected}
 	var status string
-	err := h.DB.QueryRow(ctx, `SELECT status FROM welink_installation ORDER BY created_at ASC LIMIT 1`).Scan(&status)
+	var appID *string
+	var hasSecret bool
+	err := h.DB.QueryRow(ctx, `
+		SELECT status, app_id, (app_secret_encrypted IS NOT NULL AND length(app_secret_encrypted) > 0)
+		FROM welink_installation ORDER BY created_at ASC LIMIT 1`).Scan(&status, &appID, &hasSecret)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
+		return out, nil
 	}
 	if err != nil {
-		return "", err
+		return out, err
 	}
-	if status != welinkInstallationActive {
-		return welinkInstallationNotConnected, nil
+	if appID != nil {
+		out.AppID = strings.TrimSpace(*appID)
 	}
-	return status, nil
+	out.HasSecret = hasSecret
+	if status == welinkInstallationActive {
+		out.Status = status
+	}
+	return out, nil
 }
 
 func (h *Handler) listWelinkNotifyWorkspaces(ctx context.Context) ([]WelinkNotifyWorkspaceRef, error) {

@@ -376,6 +376,16 @@ type Handler struct {
 	// WelinkConfig is the WeLink push sender configuration (VTX-409 A-2).
 	// The zero value is the inert mock gate with the default TTLs.
 	WelinkConfig welink.Config
+	// WelinkBox opens the sealed app secret of welink_installation (VTX-410
+	// B). Nil when MULTICA_WELINK_SECRET_KEY is unset; the credential and
+	// binding endpoints then refuse with a clear configuration error.
+	WelinkBox *secretbox.Box
+	// WelinkState signs the OAuth binding state tokens (VTX-410 B). Nil when
+	// the master key is unset.
+	WelinkState *welink.StateMachine
+	// WelinkReal overrides the real WeLink client (tests); nil builds one
+	// from the stored installation credentials.
+	WelinkReal *welink.RealUpstream
 	// Lark integration. All three are nil when the Lark master key
 	// (MULTICA_LARK_SECRET_KEY) is unset; the corresponding HTTP
 	// handlers return 403 in that case so a misconfigured self-host

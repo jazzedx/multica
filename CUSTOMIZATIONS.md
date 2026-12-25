@@ -1608,6 +1608,26 @@ Seams in upstream files:
 | `packages/core/welink-notify/queries.ts` | `installation.sender` 与投递日志字段（queue_id / recipient_name / code / attempts / next_attempt_at / created_at） | Low. 追加字段。 |
 | `packages/views/welink-notify/*` | 已接入态（含 mock 上游提示）、投递日志行（已投递/退避重试中/失败/已过期）与 `needs_follow` 警示、i18n（en + zh-Hans） | Low. Own namespace `welink-notify`。 |
 
+## WeLink 绑定与发送端到端（VTX-410 B）
+
+在 A-2 管路上接入真实凭据与真实上游：平台管理员在设置页顶部「WeLink 应用接入」区块录入实例级 App ID / App Secret（secretbox 密封存 `welink_installation`，密钥 `MULTICA_WELINK_SECRET_KEY`，并在 `secretrekey` 登记轮换）；连接测试发送一条测试通知中心卡片，成功才把 `installation.status` 翻为 `active`，失败保持 `not_connected`。成员在 Connected Apps 应用页的 WeLink 卡片自助绑定（复用 A-2 的 OAuth/扫码 state 机，真实回调换 userId；工号兜底走通讯录只读接口），解绑与重新绑定均落 `welink_user_binding`。真实上游 `real.go` 按 02-evidence 契约调用 `messages/v2/send`（不传 publicAccID）与 webhook；`MULTICA_WELINK_UPSTREAM=real` 时消费循环走真实上游，缺密钥或凭据则关闭而非回退 mock。强提醒按「小微权限未获批」分支实现：严重告警在通知中心加「【严重】」标题前缀与说明文案，`StrongReminder` 配置位留给后续 XiaoweiChannel。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/integrations/welink/real.go`、`real_test.go` | 真实 WeLink 开放平台客户端：ticket 缓存、通知中心/ webhook、OAuth 换 userId、工号查询与契约单测 | Low. 新 fork-owned 文件。 |
+| `server/internal/integrations/welink/installation.go` | `welink_installation` 读取（secretbox 解密）与 `welink_user_binding` 读写辅助 | Low. 新 fork-owned 文件。 |
+| `server/internal/handler/welink_install_fork.go`、`welink_install_fork_test.go` | 凭据保存/连接测试、绑定 begin/callback/employee-no/status/unbind 端点与权限/隔离测试 | Low. 新 fork-owned handler 文件。 |
+| `server/internal/handler/welink_notify_fork.go` | 配置响应 `installation` 增加 `app_id` / `has_secret`（不回传密文） | Low. 追加字段。 |
+| `server/internal/handler/handler.go` | `Handler.WelinkBox` / `WelinkState` / `WelinkReal` 字段 | Low. 仅配置字段。 |
+| `server/cmd/server/welink_push.go` | 读取 `MULTICA_WELINK_SECRET_KEY` 装配 secretbox/state 机；`real` 闸门接真实上游 | Low. 新文件，原启动逻辑不变。 |
+| `server/cmd/server/router.go` | 注册 `/api/welink/notify/installation*` 与 `/api/welink/bind/*`（callback 走签名 state，其余 `RequireHumanActor`） | Low. 仅路由登记。 |
+| `server/internal/secretrekey/secretrekey.go` | 登记 `MULTICA_WELINK_SECRET_KEY` 的 `welink_installation.app_secret_encrypted` 目标 | Low. 追加一条目标。 |
+| `server/internal/integrations/welink/contract.go`、`store.go` | 严重告警在未获批强提醒时的标题前缀与说明文案 | Low. 仅文案常量与入队一处分支。 |
+| `packages/core/welink-notify/queries.ts` | 凭据保存/测试、绑定状态/发起/工号/解绑接口与 Zod schema；`installation.app_id` / `has_secret` | Low. 追加接口。 |
+| `packages/views/welink-notify/*` | 设置页顶部「WeLink 应用接入」区块（实例级标注、仅平台管理员可写、测试连接、轮换提示与绑定引导）及文案 | Low. Own namespace `welink-notify`。 |
+| `packages/views/apps/components/welink-binding-card.tsx`、`welink-binding-card.test.tsx`、`apps-page.tsx` | 应用页 WeLink 个人绑定卡片（扫码/OAuth、工号兜底、解绑/重连、三态回显；不含凭据输入） | Low. 新组件；apps-page 仅一行挂载。 |
+| `docker-compose.vertex-harness.yml`、`.env.example` | 透传 `MULTICA_WELINK_SECRET_KEY` / `MULTICA_WELINK_UPSTREAM` 与示例说明 | Low. 部署配置。 |
+
 ## 工作区侧边栏选中任务名称加重与悬停轮播（VTX-344）
 
 整个工作区侧边栏里，当前打开的任务无论从哪个列表（收件箱、固定、视图列表、项目树、无项目）进入，其任务名称在所有出现的位置都用中等字重（500）加粗；项目行、视图行、项目文件夹与未打开的任务行保持原字重。加粗与「点亮」高亮分开：高亮仍只落在点击进入的那一个列表（`litSource`），加粗按 `openIssueId` 贯穿全部列表。共用的选中态样式 `panelRowStateClass` 不改。

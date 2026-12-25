@@ -155,11 +155,7 @@ func EnqueueOpsSample(ctx context.Context, db DBTX, cfg Config, workspaceID, ser
 	ttl := cfg.TTLFor(EventOpsAlert)
 	created := 0
 	for _, alert := range EvaluateSample(serverName, sample) {
-		msg := Message{
-			Title:   alert.Title,
-			Content: alert.Content,
-			URLPath: urlPath,
-		}
+		msg := OpsAlertMessage(cfg, alert, urlPath)
 		n, err := Enqueue(ctx, db, EnqueueInput{
 			WorkspaceID:  workspaceID,
 			Event:        EventOpsAlert,

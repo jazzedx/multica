@@ -3,6 +3,7 @@ import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderWithI18n } from "../test/i18n";
+import { NavigationProvider, type NavigationAdapter } from "../navigation";
 
 const request = vi.hoisted(() => vi.fn());
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
@@ -51,9 +52,18 @@ const writeConfig = {
 };
 
 function withQueries(children: React.ReactNode) {
+  const adapter: NavigationAdapter = {
+    back: () => {},
+    pathname: "/acme/settings/welink",
+    push: () => {},
+    replace: () => {},
+    searchParams: new URLSearchParams(),
+    hash: "",
+    getShareableUrl: (path) => path,
+  };
   return (
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      {children}
+      <NavigationProvider value={adapter}>{children}</NavigationProvider>
     </QueryClientProvider>
   );
 }
@@ -209,4 +219,58 @@ it("warns about recipients that failed to follow the app", async () => {
   renderWithI18n(withQueries(<WelinkNotifyPage />));
   await waitFor(() => expect(screen.getByTestId("welink-event-ops_alert-needs-follow-warning")).toBeTruthy());
   expect(screen.getByTestId("welink-event-ops_alert-needs-follow-warning").textContent).toContain("Zhang San");
+});
+
+it("lets a platform admin save app credentials and run the connection test", async () => {
+  const installation = { status: "not_connected", sender: "real", app_id: "", has_secret: false };
+  request.mockImplementation(async (path: string, init?: { method?: string }) => {
+    if (path === "/api/welink/notify/installation" && init?.method === "PUT") {
+      installation.app_id = "app-1";
+      installation.has_secret = true;
+      return { status: "not_connected", app_id: "app-1", has_secret: true, sender: "real", rotated: false };
+    }
+    if (path === "/api/welink/notify/installation/test") {
+      installation.status = "active";
+      return { status: "active", app_id: "app-1", has_secret: true, sender: "real" };
+    }
+    if (init?.method === "PUT") return { policies: [] };
+    return { ...writeConfig, installation };
+  });
+  renderWithI18n(withQueries(<WelinkNotifyPage />));
+  await waitFor(() => expect(screen.getByTestId("welink-app-access")).toBeTruthy());
+  expect(screen.getByTestId("welink-app-access-status").textContent).toBe("Not connected");
+  expect(screen.getByTestId("welink-app-access").textContent).toContain("Instance-wide · shared by all workspaces");
+
+  await userEvent.type(screen.getByTestId("welink-app-id-input"), "app-1");
+  await userEvent.type(screen.getByTestId("welink-app-secret-input"), "secret-1");
+  await userEvent.click(screen.getByTestId("welink-app-save"));
+  await waitFor(() => expect(request).toHaveBeenCalledWith(
+    "/api/welink/notify/installation",
+    expect.objectContaining({ method: "PUT" }),
+  ));
+  const saveCall = request.mock.calls.find((call) => call[0] === "/api/welink/notify/installation")!;
+  expect(JSON.parse(saveCall[1].body as string)).toEqual({ app_id: "app-1", app_secret: "secret-1" });
+  await waitFor(() => expect(screen.getByTestId("welink-app-access-notice")).toBeTruthy());
+
+  await userEvent.click(screen.getByTestId("welink-app-test"));
+  await waitFor(() => expect(request).toHaveBeenCalledWith(
+    "/api/welink/notify/installation/test",
+    expect.objectContaining({ method: "POST" }),
+  ));
+  await waitFor(() => expect(screen.getByTestId("welink-app-access-status").textContent).toBe("Connected"));
+});
+
+it("hides the credential inputs from a read-only viewer", async () => {
+  answer({
+    ...writeConfig,
+    access: "read",
+    is_global_admin: false,
+    installation: { status: "not_connected", sender: "real", app_id: "app-1", has_secret: true },
+  });
+  renderWithI18n(withQueries(<WelinkNotifyPage />));
+  await waitFor(() => expect(screen.getByTestId("welink-app-access-read-only")).toBeTruthy());
+  expect(screen.queryByTestId("welink-app-id-input")).toBeNull();
+  expect(screen.queryByTestId("welink-app-secret-input")).toBeNull();
+  expect(screen.queryByTestId("welink-app-save")).toBeNull();
+  expect(screen.queryByTestId("welink-app-test")).toBeNull();
 });

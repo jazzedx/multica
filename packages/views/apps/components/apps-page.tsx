@@ -38,6 +38,7 @@ import { AccountsList, useAccountRows } from "./accounts-list";
 import { AppCardSkeleton } from "./app-card";
 import { PartialCatalogNotice } from "./partial-catalog-notice";
 import { DirectoryCard, SetUpCard, type DirectoryCardHandlers } from "./directory-card";
+import { WelinkBindingCard } from "./welink-binding-card";
 
 const TABS = ["in_use", "attention", "accounts", "all"] as const;
 type DirectoryTab = (typeof TABS)[number];
@@ -420,6 +421,7 @@ function AppsDirectory() {
             {tab === "all" && catalog.data?.partial && (
               <PartialCatalogNotice retrying={catalog.isFetching} onRetry={() => catalog.refetch()} />
             )}
+            {!needle ? <WelinkBindingCard /> : null}
             {content}
             {showPopular && (catalogPending || loaded.directory.popular.length > 0) && (
               <section className="space-y-3">
