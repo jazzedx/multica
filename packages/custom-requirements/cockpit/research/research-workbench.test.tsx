@@ -1937,7 +1937,13 @@ describe("ResearchWorkbench output zone", () => {
       secondRow.querySelector("[data-requirement-confirmer-label]")?.textContent,
     ).toBe("客户：李四");
 
-    fireEvent.click(firstRow.querySelector("[data-requirement-evidence]") as HTMLElement);
+    const evidenceTrigger = firstRow.querySelector("[data-requirement-evidence]") as HTMLElement;
+    const pushCallsBefore = mocks.push.mock.calls.length;
+    fireEvent.keyDown(evidenceTrigger, { key: "Shift" });
+    fireEvent.keyDown(evidenceTrigger, { key: "Tab" });
+    fireEvent.keyDown(evidenceTrigger, { key: "Escape" });
+    expect(mocks.push.mock.calls.length).toBe(pushCallsBefore);
+    fireEvent.click(evidenceTrigger);
     expect(mocks.push).toHaveBeenCalledWith(
       "/acme/cockpit/research?project=p1&zone=materials&material=MAT-001&anchor=p-01",
     );

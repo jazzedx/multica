@@ -9127,9 +9127,9 @@ function CandidateTable({
                 ? formatEvidenceRef(evidence.evidence.ref)
                 : evidence.evidence.materialId
               : "";
-            const open = (event: MouseEvent | KeyboardEvent) => { event.stopPropagation(); onOpenWorkbench(row.href); };
-            const analyze = (event: MouseEvent | KeyboardEvent) => { event.stopPropagation(); onGoDocsAnalysis(row.id); };
-            const openEvidence = (event: MouseEvent | KeyboardEvent) => {
+            const open = (event: MouseEvent) => { event.stopPropagation(); onOpenWorkbench(row.href); };
+            const analyze = (event: MouseEvent) => { event.stopPropagation(); onGoDocsAnalysis(row.id); };
+            const openEvidence = (event: MouseEvent) => {
               event.stopPropagation();
               if (!evidence) return;
               if (evidence.evidence.kind === "ref" && evidence.evidence.ref) {
@@ -9179,7 +9179,6 @@ function CandidateTable({
                       type="button"
                       data-requirement-evidence={evidenceKey}
                       onClick={openEvidence}
-                      onKeyDown={openEvidence}
                       title={evidence.label}
                       className={cn(
                         "max-w-full min-w-0 truncate rounded-sm text-left align-bottom text-primary underline underline-offset-2",
@@ -9217,10 +9216,10 @@ function CandidateTable({
                 <td className="order-7 flex w-full min-w-0 justify-end py-0 @3xl:table-cell @3xl:w-auto @3xl:px-2.5 @3xl:py-2">
                   <div className="flex min-w-0 flex-wrap justify-end gap-1.5">
                     {!lightweight ? (
-                      <Button type="button" variant="outline" size="xs" onClick={analyze} onKeyDown={analyze}>{RESEARCH_COPY.candidateAnalyze}</Button>
+                      <Button type="button" variant="outline" size="xs" onClick={analyze}>{RESEARCH_COPY.candidateAnalyze}</Button>
                     ) : null}
                     {row.href ? (
-                      <Button type="button" variant="outline" size="xs" onClick={open} onKeyDown={open}>{RESEARCH_COPY.candidateOpenWorkbench}</Button>
+                      <Button type="button" variant="outline" size="xs" onClick={open}>{RESEARCH_COPY.candidateOpenWorkbench}</Button>
                     ) : null}
                   </div>
                 </td>
