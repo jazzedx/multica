@@ -7,8 +7,12 @@ import {
   artifactGateCode,
   artifactGateItemsFromPrecheck,
   artifactHeaderTitle,
+  artifactNarrowSummaryLabel,
+  artifactSavedAtValue,
   artifactSignatureState,
   artifactVersionLabel,
+  artifactVersionMenuOptions,
+  artifactVersionView,
   findArtifactSectionIndex,
   locateTargetForItem,
   splitArtifactDocSections,
@@ -286,5 +290,162 @@ describe("VTX-340 artifact panel model", () => {
     expect(artifactVersionLabel(3)).toBe("v3");
     expect(artifactHeaderTitle("PRD", "跨端消息已读同步")).toBe("PRD · 跨端消息已读同步");
     expect(artifactHeaderTitle("PRD", "  ")).toBe("PRD");
+  });
+
+  it("builds version menu options newest-first, deduplicated, with a latest fallback", () => {
+    const options = artifactVersionMenuOptions(
+      [
+        { number: 1, message: "create", action: "create", updatedAt: "2026-12-01T00:00:00Z" },
+        { number: 3, message: "draft", action: "edit", updatedAt: null },
+        { number: 3, message: "draft dup", action: "edit" },
+        { number: 2, message: "fix", action: "edit" },
+      ],
+      4,
+    );
+    expect(options.map((option) => option.number)).toEqual([4, 3, 2, 1]);
+    expect(options[0]).toMatchObject({
+      number: 4,
+      label: "v4",
+      message: "",
+      action: "edit",
+      isLatest: true,
+    });
+    expect(options[1]).toMatchObject({ number: 3, message: "draft", isLatest: false });
+    expect(artifactVersionMenuOptions([], 3)).toEqual([
+      { number: 3, label: "v3", message: "", action: "edit", updatedAt: null, isLatest: true },
+    ]);
+    expect(artifactVersionMenuOptions([], null)).toEqual([]);
+  });
+
+  it("derives latest, history, loading and unavailable version views", () => {
+    const latest = {
+      title: "PRD",
+      content: "# PRD\nlatest",
+      revision: 3,
+      updatedAt: "2026-12-27T10:00:00Z",
+    };
+    expect(
+      artifactVersionView({
+        viewingVersion: null,
+        latest,
+        version: null,
+        loading: false,
+        error: null,
+        notFound: false,
+      }),
+    ).toMatchObject({
+      mode: "latest",
+      readOnly: false,
+      title: "PRD",
+      content: "# PRD\nlatest",
+      revision: 3,
+      updatedAt: "2026-12-27T10:00:00Z",
+    });
+    expect(
+      artifactVersionView({
+        viewingVersion: null,
+        latest: null,
+        version: null,
+        loading: false,
+        error: null,
+        notFound: false,
+      }).mode,
+    ).toBe("loading");
+
+    const history = artifactVersionView({
+      viewingVersion: 2,
+      latest,
+      version: { number: 2, title: "PRD v2", content: "old body", updatedAt: null },
+      loading: false,
+      error: null,
+      notFound: false,
+    });
+    expect(history).toEqual({
+      mode: "history",
+      readOnly: true,
+      title: "PRD v2",
+      content: "old body",
+      revision: 2,
+      updatedAt: null,
+    });
+
+    expect(
+      artifactVersionView({
+        viewingVersion: 2,
+        latest,
+        version: undefined,
+        loading: true,
+        error: null,
+        notFound: false,
+      }),
+    ).toEqual({ mode: "loading", readOnly: true });
+    expect(
+      artifactVersionView({
+        viewingVersion: 2,
+        latest,
+        version: undefined,
+        loading: false,
+        error: new Error("boom"),
+        notFound: false,
+      }),
+    ).toEqual({ mode: "unavailable", readOnly: true, reason: "error" });
+    expect(
+      artifactVersionView({
+        viewingVersion: 2,
+        latest,
+        version: null,
+        loading: false,
+        error: new Error("missing"),
+        notFound: true,
+      }),
+    ).toEqual({ mode: "unavailable", readOnly: true, reason: "not_found" });
+    expect(
+      artifactVersionView({
+        viewingVersion: 2,
+        latest,
+        version: { number: 2, title: "no body" },
+        loading: false,
+        error: null,
+        notFound: false,
+      }),
+    ).toEqual({ mode: "unavailable", readOnly: true, reason: "not_found" });
+  });
+
+  it("formats the real save time across day and year boundaries and rejects bad input", () => {
+    const now = new Date(2026, 11, 27, 20, 0, 0);
+    expect(artifactSavedAtValue(new Date(2026, 11, 27, 18, 40).toISOString(), now)).toBe("18:40");
+    expect(artifactSavedAtValue(new Date(2026, 11, 20, 9, 5).toISOString(), now)).toBe(
+      "12-20 09:05",
+    );
+    expect(artifactSavedAtValue(new Date(2025, 11, 31, 23, 5).toISOString(), now)).toBe(
+      "2025-12-31 23:05",
+    );
+    expect(artifactSavedAtValue(null, now)).toBeNull();
+    expect(artifactSavedAtValue(undefined, now)).toBeNull();
+    expect(artifactSavedAtValue("", now)).toBeNull();
+    expect(artifactSavedAtValue("not-a-date", now)).toBeNull();
+  });
+
+  it("builds the narrow artifact trigger summary", () => {
+    const labels = { open: "产物", signed: "已签认", awaiting: "待签认" };
+    expect(artifactNarrowSummaryLabel(null, labels)).toBe("产物");
+    expect(
+      artifactNarrowSummaryLabel(
+        { docId: "doc-prd", revision: null, status: "awaiting" },
+        labels,
+      ),
+    ).toBe("产物 · 待签认");
+    expect(
+      artifactNarrowSummaryLabel(
+        { docId: "doc-prd", revision: 3, status: "awaiting" },
+        labels,
+      ),
+    ).toBe("产物 · v3 待签认");
+    expect(
+      artifactNarrowSummaryLabel(
+        { docId: "doc-prd", revision: 4, status: "signed" },
+        labels,
+      ),
+    ).toBe("产物 · v4 已签认");
   });
 });

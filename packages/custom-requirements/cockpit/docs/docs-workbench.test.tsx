@@ -7,6 +7,7 @@ import { useState } from "react";
 import type { Project } from "@multica/core/types";
 import type { WorkbenchRequirement } from "../workbench-model";
 import { DocsWorkbench, type DocsWorkbenchProps } from "./docs-workbench";
+import { artifactSavedAtValue } from "./docs-artifact-panel-model";
 import { TOUR_STORAGE_KEY } from "./guidance-model";
 
 interface DocRecord {
@@ -83,8 +84,10 @@ const mocks = vi.hoisted(() => ({
   assistantError: null as unknown,
   docVersion: null as { content: string; revision?: number } | null,
   docVersionByNumber: {} as Record<number, { content: string; revision?: number } | null>,
+  docVersionErrors: {} as Record<number, unknown>,
   docVersions: {} as Record<string, DocVersionRecord[]>,
   docVersionsErrors: [] as string[],
+  docVersionsErrorValues: {} as Record<string, unknown>,
   persistGateComment: false,
   timelineError: null as unknown,
   issueDetailError: null as unknown,
@@ -155,17 +158,26 @@ vi.mock("@multica/core/docs", () => ({
   docVersionsOptions: (wsId: string, id: string) => ({
     queryKey: ["test-doc-versions", wsId, id],
     queryFn: async () => {
+      if (Object.prototype.hasOwnProperty.call(mocks.docVersionsErrorValues, id)) {
+        throw mocks.docVersionsErrorValues[id];
+      }
       if (mocks.docVersionsErrors.includes(id)) throw new Error("版本历史读取失败");
       return mocks.docVersions[id] ?? [];
     },
   }),
   docVersionOptions: (wsId: string, id: string, number: number) => ({
     queryKey: ["test-doc-version", wsId, id, number],
-    queryFn: async () =>
-      Object.prototype.hasOwnProperty.call(mocks.docVersionByNumber, number)
+    queryFn: async () => {
+      if (Object.prototype.hasOwnProperty.call(mocks.docVersionErrors, number)) {
+        throw mocks.docVersionErrors[number];
+      }
+      return Object.prototype.hasOwnProperty.call(mocks.docVersionByNumber, number)
         ? mocks.docVersionByNumber[number]
-        : mocks.docVersion,
+        : mocks.docVersion;
+    },
   }),
+  isDocNotFound: (error: unknown) =>
+    (error as { status?: number } | null)?.status === 404,
 }));
 
 vi.mock("@multica/core/api", () => ({
@@ -709,8 +721,10 @@ beforeEach(() => {
   mocks.assistantError = null;
   mocks.docVersion = null;
   mocks.docVersionByNumber = {};
+  mocks.docVersionErrors = {};
   mocks.docVersions = {};
   mocks.docVersionsErrors = [];
+  mocks.docVersionsErrorValues = {};
   mocks.persistGateComment = false;
   mocks.timelineError = null;
   mocks.issueDetailError = null;
@@ -7602,6 +7616,455 @@ describe("VTX-340 docs artifact panel", () => {
     expect(link.textContent).toContain("待我拍板");
     fireEvent.click(link);
     await waitFor(() => expect(container.querySelector("[data-pending-view]")).toBeTruthy());
+  });
+});
+
+describe("MULT-279 artifact header convergence and history preview", () => {
+  const LATEST_SAVED_AT = "2026-12-27T10:40:00Z";
+  const HISTORY_SAVED_AT = "2026-12-20T08:05:00Z";
+
+  beforeEach(() => {
+    mocks.docs["doc-prd"] = {
+      id: "doc-prd",
+      title: "REQ-0241 PRD",
+      revision: 3,
+      content: artifactDocContent(),
+      updatedAt: LATEST_SAVED_AT,
+    };
+    mocks.timelineComments = [
+      {
+        type: "comment",
+        content: "/note\n<!-- pipeline:gate gate=gate_2 -->",
+        created_at: "2026-12-23T10:20:00Z",
+        actor_name: "徐海波",
+      },
+    ];
+    mocks.precheckReport = artifactPrecheck();
+    mocks.docVersions["doc-prd"] = [
+      {
+        number: 3,
+        message: "草稿",
+        action: "edit",
+        createdAt: "2026-12-27T10:40:00Z",
+        updatedAt: LATEST_SAVED_AT,
+      },
+      {
+        number: 2,
+        message: "初稿",
+        action: "create",
+        createdAt: "2026-12-20T08:05:00Z",
+        updatedAt: HISTORY_SAVED_AT,
+      },
+    ];
+    mocks.docVersionByNumber[2] = {
+      number: 2,
+      title: "REQ-0241 PRD v2",
+      content: "# 旧版标题\n旧版正文内容",
+      updatedAt: HISTORY_SAVED_AT,
+    } as never;
+  });
+
+  async function waitForPanel(container: HTMLElement) {
+    await waitFor(() =>
+      expect(container.querySelector('[data-artifact-panel] [data-artifact-doc="doc-prd"]')).toBeTruthy(),
+    );
+  }
+
+  async function openVersionMenu(container: HTMLElement) {
+    fireEvent.click(container.querySelector("[data-artifact-version]") as HTMLElement);
+    return waitFor(() => {
+      const menu = container.querySelector("[data-artifact-version-menu]") as HTMLElement | null;
+      if (!menu) throw new Error("version menu missing");
+      return menu;
+    });
+  }
+
+  async function selectVersion(container: HTMLElement, number: number) {
+    const menu = await openVersionMenu(container);
+    fireEvent.click(menu.querySelector(`[data-artifact-version-option="${number}"]`) as HTMLElement);
+  }
+
+  it("renders one panel header, the real save time and narrow summary", async () => {
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitForPanel(container);
+
+    expect(container.querySelectorAll("[data-artifact-header]")).toHaveLength(1);
+    const panel = container.querySelector("[data-artifact-panel]") as HTMLElement;
+    expect(panel.querySelectorAll("[data-artifact-header]")).toHaveLength(1);
+    expect(panel.querySelectorAll("[data-artifact-body]")).toHaveLength(1);
+    const panelHeader = panel.querySelector("[data-artifact-header]") as HTMLElement;
+    expect(panelHeader.closest("[data-artifact-body]")).toBeNull();
+    expect(panelHeader.closest(".overflow-y-auto")).toBeNull();
+    expect(container.querySelector("[data-artifact-title]")?.textContent).toBe("REQ-0241 PRD");
+    expect(container.querySelector("[data-artifact-saved-at]")?.textContent).toBe(
+      `保存于 ${artifactSavedAtValue(LATEST_SAVED_AT, new Date())}`,
+    );
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-toggle]")?.textContent).toBe(
+        "产物 · v3 待签认",
+      ),
+    );
+    // MULT-277 keeps a single focus-review entry in the header.
+    expect(container.querySelector("[data-artifact-panel-focus-review]")).toBeNull();
+    expect(container.querySelectorAll("[data-focus-review-enter]")).toHaveLength(1);
+  });
+
+  it("hides the save time when updatedAt is missing", async () => {
+    delete mocks.docs["doc-prd"]!.updatedAt;
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitForPanel(container);
+    expect(container.querySelector("[data-artifact-header]")).toBeTruthy();
+    expect(container.querySelector("[data-artifact-saved-at]")).toBeNull();
+  });
+
+  it("previews a historical version read-only from the menu and version rows, then returns to latest", async () => {
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitForPanel(container);
+
+    await selectVersion(container, 2);
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-title]")?.textContent).toBe(
+        "REQ-0241 PRD v2",
+      ),
+    );
+    expect(container.querySelector("[data-artifact-body]")?.textContent).toContain("旧版标题");
+    expect(container.querySelector("[data-artifact-body]")?.textContent).toContain("旧版正文内容");
+    expect(container.querySelector("[data-artifact-readonly-banner]")?.textContent).toContain(
+      "正在查看 v2（只读）",
+    );
+    expect(container.querySelector("[data-artifact-saved-at]")?.textContent).toBe(
+      `保存于 ${artifactSavedAtValue(HISTORY_SAVED_AT, new Date())}`,
+    );
+    expect(
+      (container.querySelector("[data-artifact-edit]") as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    fireEvent.click(container.querySelector("[data-artifact-back-latest]") as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-title]")?.textContent).toBe("REQ-0241 PRD"),
+    );
+    expect(container.querySelector("[data-artifact-readonly-banner]")).toBeNull();
+    expect(container.querySelector("[data-artifact-saved-at]")?.textContent).toBe(
+      `保存于 ${artifactSavedAtValue(LATEST_SAVED_AT, new Date())}`,
+    );
+    expect(
+      (container.querySelector("[data-artifact-edit]") as HTMLButtonElement).disabled,
+    ).toBe(false);
+
+    // Version rows in the record section select the same read-only preview.
+    fireEvent.click(container.querySelector("[data-artifact-versions-toggle]") as HTMLElement);
+    const row = await waitFor(() => {
+      const found = container.querySelector(
+        '[data-artifact-version-row="2"]',
+      ) as HTMLElement | null;
+      if (!found) throw new Error("version row missing");
+      return found;
+    });
+    fireEvent.click(row);
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-title]")?.textContent).toBe(
+        "REQ-0241 PRD v2",
+      ),
+    );
+    expect(container.querySelector("[data-artifact-body]")?.textContent).toContain("旧版正文内容");
+  });
+
+  it("disables edit and gate signing while a historical version is shown", async () => {
+    mocks.precheckReport = artifactPrecheck({
+      conclusion: "pass",
+      passed: 1,
+      missing: 0,
+      disputed: 0,
+      items: [],
+      signoffItems: [],
+    });
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitForPanel(container);
+    const sign = await waitFor(() => {
+      const found = container.querySelector("[data-gate-sign]") as HTMLButtonElement | null;
+      if (!found) throw new Error("sign button missing");
+      return found;
+    });
+    await waitFor(() => expect(sign.disabled).toBe(false));
+
+    await selectVersion(container, 2);
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-title]")?.textContent).toBe(
+        "REQ-0241 PRD v2",
+      ),
+    );
+    expect((container.querySelector("[data-gate-sign]") as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    fireEvent.click(container.querySelector("[data-gate-sign]") as HTMLElement);
+    expect(mocks.gateRequest).toBeNull();
+  });
+
+  it("disables go-complete and confirm choices while a historical version is shown", async () => {
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitForPanel(container);
+    await waitFor(() =>
+      expect(container.querySelector("[data-gate-card=\"gate_3\"] [data-gate-item]")).toBeTruthy(),
+    );
+    await selectVersion(container, 2);
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-title]")?.textContent).toBe(
+        "REQ-0241 PRD v2",
+      ),
+    );
+    const goComplete = container.querySelector(
+      "[data-gate-card=\"gate_3\"] [data-gate-go-complete]",
+    ) as HTMLButtonElement;
+    expect(goComplete.disabled).toBe(true);
+    const ack = container.querySelector(
+      "[data-gate-card=\"gate_3\"] [data-gate-confirm-ack]",
+    ) as HTMLButtonElement;
+    expect(ack).toBeTruthy();
+    expect(ack.disabled).toBe(true);
+    fireEvent.click(ack);
+    expect(mocks.decisionRequest).toBeNull();
+    expect(container.querySelector("[data-artifact-readonly-hint]")?.textContent).toContain(
+      "历史版本只读",
+    );
+  });
+
+  it("refuses to switch versions while an edited draft is dirty", async () => {
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitForPanel(container);
+    const edit = await waitFor(() => {
+      const found = container.querySelector("[data-artifact-edit]") as HTMLButtonElement | null;
+      if (!found) throw new Error("edit missing");
+      return found;
+    });
+    await waitFor(() => expect(edit.disabled).toBe(false));
+    fireEvent.click(edit);
+    fireEvent.change(container.querySelector("[data-artifact-editor]") as HTMLElement, {
+      target: { value: `${artifactDocContent()}\n\n未保存改动` },
+    });
+    await selectVersion(container, 2);
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-notice]")?.textContent).toBe(
+        "请先保存或取消编辑，再切换版本",
+      ),
+    );
+    expect(container.querySelector("[data-artifact-readonly-banner]")).toBeNull();
+    expect(container.querySelector("[data-artifact-title]")?.textContent).toBe("REQ-0241 PRD");
+    expect(container.querySelector("[data-artifact-editor]")).toBeTruthy();
+  });
+
+  it("shows missing-version fallback with retry and back to latest", async () => {
+    mocks.docVersionByNumber[2] = null;
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitForPanel(container);
+    await selectVersion(container, 2);
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-version-error]")?.textContent).toContain(
+        "该版本不存在或不可展示。",
+      ),
+    );
+    expect(container.querySelector("[data-artifact-version-retry]")).toBeTruthy();
+    fireEvent.click(container.querySelector("[data-artifact-back-latest]") as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-title]")?.textContent).toBe("REQ-0241 PRD"),
+    );
+    expect(container.querySelector("[data-artifact-version-error]")).toBeNull();
+  });
+
+  it("shows version load failure and recovers through retry", async () => {
+    mocks.docVersionErrors[2] = new Error("网络错误");
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitForPanel(container);
+    await selectVersion(container, 2);
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-version-error]")?.textContent).toContain(
+        "版本读取失败：网络错误",
+      ),
+    );
+    delete mocks.docVersionErrors[2];
+    fireEvent.click(container.querySelector("[data-artifact-version-retry]") as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-title]")?.textContent).toBe(
+        "REQ-0241 PRD v2",
+      ),
+    );
+    expect(container.querySelector("[data-artifact-body]")?.textContent).toContain("旧版正文内容");
+  });
+
+  it("shows version list failure in the menu and record section with retry", async () => {
+    mocks.docVersionsErrors = ["doc-prd"];
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitForPanel(container);
+    const menu = await openVersionMenu(container);
+    const menuRetry = await waitFor(() => {
+      const found = menu.querySelector("[data-artifact-version-menu-retry]") as HTMLElement | null;
+      if (!found) throw new Error("version menu retry missing");
+      return found;
+    });
+    expect(menuRetry).toBeTruthy();
+    expect(container.querySelectorAll("[data-artifact-versions-retry]")).toHaveLength(0);
+    expect(menu.textContent).toContain("版本列表读取失败");
+    // The latest revision stays available as a fallback option.
+    expect(menu.querySelector('[data-artifact-version-option="3"]')).toBeTruthy();
+
+    fireEvent.click(container.querySelector("[data-artifact-versions-toggle]") as HTMLElement);
+    const recordRetry = await waitFor(() => {
+      const found = container.querySelector(
+        "[data-artifact-versions] [data-artifact-versions-retry]",
+      ) as HTMLElement | null;
+      if (!found) throw new Error("versions retry missing");
+      return found;
+    });
+    expect(recordRetry).toBeTruthy();
+    expect(container.querySelectorAll("[data-artifact-versions-retry]")).toHaveLength(1);
+    expect(container.querySelectorAll("[data-artifact-version-menu-retry]")).toHaveLength(1);
+
+    mocks.docVersionsErrors = [];
+    fireEvent.click(menuRetry);
+    await waitFor(() =>
+      expect(menu.querySelector('[data-artifact-version-option="2"]')).toBeTruthy(),
+    );
+  });
+
+  it("never renders placeholder text when version list errors have no message", async () => {
+    mocks.docVersionsErrorValues["doc-prd"] = null;
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitForPanel(container);
+    const menu = await openVersionMenu(container);
+    await waitFor(() =>
+      expect(menu.querySelector("[data-artifact-version-menu-retry]")).toBeTruthy(),
+    );
+    expect(menu.textContent).toContain("版本列表读取失败");
+    expect(menu.textContent).not.toContain("undefined");
+    expect(menu.textContent).not.toContain("null");
+
+    fireEvent.click(container.querySelector("[data-artifact-versions-toggle]") as HTMLElement);
+    const record = await waitFor(() => {
+      const found = container.querySelector("[data-artifact-versions]") as HTMLElement | null;
+      if (!found) throw new Error("version record missing");
+      return found;
+    });
+    expect(record.textContent).toContain("版本列表读取失败");
+    expect(record.textContent).not.toContain("undefined");
+    expect(record.textContent).not.toContain("null");
+  });
+
+  it("keeps the header aligned with the selected version when the latest doc fails to load", async () => {
+    mocks.getDoc.mockRejectedValue(new Error("文档服务不可用"));
+    mocks.docVersionByNumber[2] = null;
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitFor(() => expect(container.querySelector("[data-artifact-doc-error]")).toBeTruthy());
+    fireEvent.click(container.querySelector("[data-artifact-versions-toggle]") as HTMLElement);
+    const row = await waitFor(() => {
+      const found = container.querySelector(
+        '[data-artifact-version-row="2"]',
+      ) as HTMLElement | null;
+      if (!found) throw new Error("version row missing");
+      return found;
+    });
+    fireEvent.click(row);
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-version-error]")).toBeTruthy(),
+    );
+    expect(container.querySelector("[data-artifact-title]")?.textContent).toBe(
+      "v2 · 跨端消息已读同步",
+    );
+    expect(container.querySelector("[data-artifact-version]")?.textContent).toBe("v2");
+    expect(container.querySelector("[data-artifact-version-error]")?.textContent).toContain(
+      "该版本不存在或不可展示。",
+    );
+  });
+
+  it("keeps the header aligned while both the latest doc and the selected version are loading", async () => {
+    let resolveDoc!: (value: DocRecord) => void;
+    const docPromise = new Promise<DocRecord>((resolve) => {
+      resolveDoc = resolve;
+    });
+    let resolveVersion!: (value: unknown) => void;
+    const versionPromise = new Promise((resolve) => {
+      resolveVersion = resolve;
+    });
+    mocks.getDoc.mockImplementation(() => docPromise);
+    mocks.docVersionByNumber[2] = versionPromise as never;
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitForPanel(container);
+    fireEvent.click(container.querySelector("[data-artifact-versions-toggle]") as HTMLElement);
+    const row = await waitFor(() => {
+      const found = container.querySelector(
+        '[data-artifact-version-row="2"]',
+      ) as HTMLElement | null;
+      if (!found) throw new Error("version row missing");
+      return found;
+    });
+    fireEvent.click(row);
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-version-loading]")).toBeTruthy(),
+    );
+    expect(container.querySelector("[data-artifact-title]")?.textContent).toBe(
+      "v2 · 跨端消息已读同步",
+    );
+    expect(container.querySelector("[data-artifact-version]")?.textContent).toBe("v2");
+
+    resolveVersion({
+      number: 2,
+      title: "REQ-0241 PRD v2",
+      content: "# 旧版\n旧版正文内容",
+      updatedAt: HISTORY_SAVED_AT,
+    });
+    resolveDoc({
+      id: "doc-prd",
+      title: "REQ-0241 PRD",
+      revision: 3,
+      content: artifactDocContent(),
+      updatedAt: LATEST_SAVED_AT,
+    });
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-title]")?.textContent).toBe(
+        "REQ-0241 PRD v2",
+      ),
+    );
+  });
+
+  it("shows the doc load error with retry and recovers", async () => {
+    mocks.getDoc.mockRejectedValueOnce(new Error("文档读取失败"));
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    const retry = await waitFor(() => {
+      const found = container.querySelector("[data-artifact-doc-retry]") as HTMLElement | null;
+      if (!found) throw new Error("doc retry missing");
+      return found;
+    });
+    expect(container.querySelector("[data-artifact-doc-error]")?.textContent).toContain(
+      "读取文档失败：文档读取失败",
+    );
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(container.querySelector('[data-artifact-doc="doc-prd"]')).toBeTruthy(),
+    );
+    expect(container.querySelector("[data-artifact-doc-error]")).toBeNull();
+  });
+
+  it("aligns the narrow drawer header with the panel and closes back to the toggle", async () => {
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitForPanel(container);
+    const toggle = container.querySelector("[data-artifact-toggle]") as HTMLElement;
+    toggle.focus();
+    fireEvent.click(toggle);
+    const drawer = await waitFor(() => {
+      const found = container.querySelector("[data-artifact-drawer]") as HTMLElement | null;
+      if (!found) throw new Error("drawer missing");
+      return found;
+    });
+    expect(drawer.querySelectorAll("[data-artifact-header]")).toHaveLength(1);
+    expect(drawer.querySelectorAll("[data-artifact-body]")).toHaveLength(1);
+    const drawerHeader = drawer.querySelector("[data-artifact-header]") as HTMLElement;
+    expect(drawerHeader.closest("[data-artifact-body]")).toBeNull();
+    expect(drawerHeader.closest(".overflow-y-auto")).toBeNull();
+    expect(drawer.querySelector("[data-artifact-title]")?.textContent).toBe("REQ-0241 PRD");
+    expect(drawer.querySelector("[data-artifact-version]")?.textContent).toBe("v3");
+    const close = drawer.querySelector("[data-artifact-close]") as HTMLElement;
+    expect(close).toBeTruthy();
+    fireEvent.click(close);
+    expect(container.querySelector("[data-artifact-drawer]")).toBeNull();
+    expect(document.activeElement).toBe(toggle);
   });
 });
 

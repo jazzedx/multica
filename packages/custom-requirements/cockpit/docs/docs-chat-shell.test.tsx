@@ -161,6 +161,8 @@ function renderShell(
     requirementId?: string | null;
     requirementIssueId?: string | null;
     artifactContent?: ReactNode;
+    artifactSummary?: Parameters<typeof DocsChatShell>[0]["artifactSummary"];
+    artifactContentOwnsHeader?: boolean;
     renderScenarioArtifact?: Parameters<typeof DocsChatShell>[0]["renderScenarioArtifact"];
     initialScenario?: Parameters<typeof DocsChatShell>[0]["initialScenario"];
     deliverableRequirementIds?: readonly string[];
@@ -190,6 +192,8 @@ function renderShell(
       onOpenFocusReview={props.onOpenFocusReview}
       tour={props.tour}
       artifactContent={props.artifactContent}
+      artifactSummary={props.artifactSummary}
+      artifactContentOwnsHeader={props.artifactContentOwnsHeader}
       renderScenarioArtifact={props.renderScenarioArtifact}
       onOpenEpicPicker={props.onOpenEpicPicker ?? vi.fn()}
       onOpenHistory={vi.fn()}
@@ -1093,5 +1097,80 @@ describe("MULT-263 focus review entries in the chat shell", () => {
     expect(container.querySelector("[data-current-epic-empty]")?.textContent).toBe(
       "暂无进行中的需求",
     );
+  });
+});
+
+describe("MULT-279 artifact header ownership and narrow summary", () => {
+  it("shows the version and signature summary on the narrow artifact trigger", () => {
+    const awaiting = renderShell(PROJECT, {
+      artifactSummary: { docId: "doc-prd", revision: 3, status: "awaiting" },
+    });
+    expect(awaiting.container.querySelector("[data-artifact-toggle]")?.textContent).toBe(
+      "产物 · v3 待签认",
+    );
+    awaiting.unmount();
+
+    const noRevision = renderShell(PROJECT, {
+      artifactSummary: { docId: "doc-prd", revision: null, status: "awaiting" },
+    });
+    expect(noRevision.container.querySelector("[data-artifact-toggle]")?.textContent).toBe(
+      "产物 · 待签认",
+    );
+    noRevision.unmount();
+
+    const none = renderShell(PROJECT);
+    expect(none.container.querySelector("[data-artifact-toggle]")?.textContent).toBe("产物");
+  });
+
+  it("drops the shell artifact header when the artifact content owns it", () => {
+    const owned = renderShell(PROJECT, {
+      selectedRequirement: { id: "REQ-1", title: "需求一" },
+      artifactContentOwnsHeader: true,
+      artifactContent: (
+        <div>
+          <div data-artifact-header>唯一标题头</div>
+          <div data-artifact-body>正文</div>
+        </div>
+      ),
+    });
+    const panel = owned.container.querySelector("[data-artifact-panel]") as HTMLElement;
+    expect(panel.textContent).toBe("唯一标题头正文");
+    expect(panel.querySelectorAll("[data-artifact-body]")).toHaveLength(1);
+    expect(panel.querySelector("[data-artifact-header]")?.closest("[data-artifact-body]")).toBeNull();
+    expect(panel.querySelector("[data-artifact-panel-focus-review]")).toBeNull();
+    expect(owned.container.querySelector("[data-artifact-header]")).toBeTruthy();
+    owned.unmount();
+
+    const unowned = renderShell(PROJECT, {
+      selectedRequirement: { id: "REQ-1", title: "需求一" },
+      artifactContentOwnsHeader: false,
+      artifactContent: <div data-test-own-header>正文</div>,
+    });
+    const panelWithHeader = unowned.container.querySelector(
+      "[data-artifact-panel]",
+    ) as HTMLElement;
+    expect(panelWithHeader.textContent).toContain("产物");
+    expect(panelWithHeader.querySelector("[data-artifact-panel-focus-review]")).toBeNull();
+  });
+
+  it("lets the artifact content own the drawer header and close control", () => {
+    const owned = renderShell(PROJECT, {
+      artifactContentOwnsHeader: true,
+      artifactContent: <div data-test-own-header>抽屉内容</div>,
+    });
+    fireEvent.click(owned.container.querySelector("[data-artifact-toggle]") as HTMLElement);
+    const drawer = owned.container.querySelector("[data-artifact-drawer]") as HTMLElement;
+    expect(drawer.textContent).toBe("抽屉内容");
+    expect(drawer.querySelector("[data-artifact-close]")).toBeNull();
+    owned.unmount();
+
+    const unowned = renderShell(PROJECT, {
+      artifactContent: <div data-test-own-header>抽屉内容</div>,
+    });
+    fireEvent.click(unowned.container.querySelector("[data-artifact-toggle]") as HTMLElement);
+    const drawerWithHeader = unowned.container.querySelector(
+      "[data-artifact-drawer]",
+    ) as HTMLElement;
+    expect(drawerWithHeader.querySelector("[data-artifact-close]")).toBeTruthy();
   });
 });
