@@ -547,6 +547,18 @@ describe("CockpitPage workbench shell", () => {
     expect(mocks.devProps?.selected?.id).toBe("REQ-0235");
   });
 
+  it.each([
+    ["?project=p1&req=REQ-0241&docsView=review", "review"],
+    ["?project=p1&req=REQ-0241&docsView=%20REVIEW%20", "review"],
+    ["?project=p1&req=REQ-0241&docsView=bogus", null],
+    ["?project=p1&req=REQ-0241", null],
+  ])("parses docsView from %s into initialView=%s", async (search, expected) => {
+    mocks.search = search;
+    renderPage("docs");
+    expect(await screen.findByTestId("docs-workbench")).toBeTruthy();
+    expect(mocks.docsProps?.initialView).toBe(expected);
+  });
+
   it("shows the select-project empty state without mounting workbench content", async () => {
     mocks.search = "";
     renderPage();
