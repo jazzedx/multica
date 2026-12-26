@@ -115,6 +115,7 @@ import {
   allocateDraftEntriesForMaterials,
   appendSearchableText,
   applyMaterialSelection,
+  attachmentMediaKind,
   assistantTraceComment,
   buildDraftConflictDiff,
   buildEntryConflictDiff,
@@ -242,6 +243,7 @@ import {
   parseMaterialMeta,
   splitMaterialParagraphs,
   type MaterialAggregateMode,
+  type MaterialParseStatus,
 } from "./evidence-model";
 import {
   recoverInterruptedMaterials,
@@ -249,7 +251,9 @@ import {
   runMaterialPipeline,
   supplementMaterialBody,
   type MaterialPipelineIo,
+  type PipelineCreateInput,
 } from "./evidence-pipeline";
+import { uploadAttachmentWithProgress } from "./media-upload";
 import { evidenceHref, formatEvidenceRef, parseEvidenceParams, parseEvidenceRef, refFromCitation, resolveEvidenceRef, type EvidenceRef } from "./evidence-references";
 import { EvidenceReferenceCard } from "./evidence-reference-card";
 import { MaterialParagraphs } from "./material-paragraphs";
@@ -290,17 +294,27 @@ function createEvidenceIo(options: {
   onProgress?: MaterialPipelineIo["onProgress"];
 }): MaterialPipelineIo {
   return {
-    uploadFile: async (file) => {
-      const attachment = await api.uploadFile(file);
+    uploadFile: async (file, uploadOptions) => {
+      const attachment = await uploadAttachmentWithProgress(file, {
+        wsId: options.wsId,
+        signal: uploadOptions?.signal,
+        onProgress: uploadOptions?.onProgress,
+      });
       const plainText = isPlainTextAttachment(file.name) ? await readPlainTextFile(file) : "";
       return {
-        id: attachment.id ?? "",
-        name: attachment.filename || file.name,
-        url: attachment.markdown_url || attachment.download_url || attachment.url,
+        id: attachment.id,
+        name: attachment.name || file.name,
+        url: attachment.url,
         ...(plainText ? { text: plainText } : {}),
       };
     },
-    extractText: (attachmentId, workspaceId) => fetchAttachmentExtractedText(attachmentId, workspaceId),
+    extractText: (attachmentId, workspaceId, extractOptions) =>
+      fetchAttachmentExtractedText(attachmentId, workspaceId, extractOptions?.signal),
+    deleteDoc: async (docId) => {
+      const client = api as typeof api & { deleteDoc?: (id: string) => Promise<unknown> };
+      if (typeof client.deleteDoc !== "function") throw new Error("deleteDoc unavailable");
+      await client.deleteDoc(docId);
+    },
     readDoc: async (docId) => {
       const doc = await api.getDoc(docId);
       return { revision: doc.revision, content: doc.content };
@@ -686,8 +700,82 @@ export function ResearchWorkbench({
 }: ResearchWorkbenchProps) {
   const navigation = useOptionalNavigation();
   const knowledgeBase = useProjectKnowledgeBase(wsId, project.id);
-  const catalog = knowledgeBase.catalog;
+  const rawCatalog = knowledgeBase.catalog;
+  const [liveMaterialState, setLiveMaterialState] = useState<
+    Record<
+      string,
+      {
+        status: MaterialParseStatus;
+        progress: number;
+        error?: string;
+        terminal?: boolean;
+        material?: KnowledgeBaseMaterial;
+      }
+    >
+  >({});
+  const importTasksRef = useRef(new Map<string, { controller: AbortController }>());
+  const [deliverSeedFiles, setDeliverSeedFiles] = useState<File[]>([]);
+  useEffect(() => {
+    const tasks = importTasksRef.current;
+    return () => {
+      for (const task of tasks.values()) task.controller.abort();
+      tasks.clear();
+    };
+  }, []);
+  useEffect(() => {
+    if (!rawCatalog) return;
+    setLiveMaterialState((current) => {
+      let changed = false;
+      const next = { ...current };
+      for (const [key, live] of Object.entries(current)) {
+        if (!live.terminal) continue;
+        const material = rawCatalog.materials.find(
+          (item) => item.materialId.trim().toUpperCase() === key,
+        );
+        if (!material) {
+          if (!live.material) {
+            delete next[key];
+            changed = true;
+          }
+          continue;
+        }
+        if (parseMaterialMeta(material).status === live.status) {
+          delete next[key];
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [rawCatalog]);
+  const catalog = useMemo(() => {
+    if (!rawCatalog || Object.keys(liveMaterialState).length === 0) return rawCatalog;
+    let changed = false;
+    const materials = rawCatalog.materials.map((material) => {
+      const live = liveMaterialState[material.materialId.trim().toUpperCase()];
+      if (!live) return material;
+      changed = true;
+      return {
+        ...material,
+        parseStatus: live.status,
+        parseProgress: live.progress,
+        parseError: live.error ?? "",
+      };
+    });
+    const seen = new Set(materials.map((material) => material.materialId.trim().toUpperCase()));
+    for (const [key, live] of Object.entries(liveMaterialState)) {
+      if (seen.has(key) || !live.material) continue;
+      changed = true;
+      materials.push({
+        ...live.material,
+        parseStatus: live.status,
+        parseProgress: live.progress,
+        parseError: live.error ?? "",
+      });
+    }
+    return changed ? { ...rawCatalog, materials } : rawCatalog;
+  }, [rawCatalog, liveMaterialState]);
   const evidenceUpdateDoc = useUpdateDoc();
+  const evidenceCreateDoc = useCreateDoc();
   const [aggregateMode, setAggregateMode] = useState<MaterialAggregateMode>("material");
   const [materialStatusFilter, setMaterialStatusFilter] = useState<MaterialStatusFilter>("all");
   const [focusAnchor, setFocusAnchor] = useState<string | null>(null);
@@ -1386,6 +1474,151 @@ export function ResearchWorkbench({
     } finally {
       setBusy(false);
     }
+  };
+
+  const startMaterialImport = (input: PipelineCreateInput) => {
+    const key = input.materialId.trim().toUpperCase();
+    const previous = importTasksRef.current.get(key);
+    if (previous) previous.controller.abort();
+    const controller = new AbortController();
+    importTasksRef.current.set(key, { controller });
+    setDelivering(true);
+    const placeholder: KnowledgeBaseMaterial = {
+      docId: null,
+      docTitle: materialDocTitle(input.materialId, input.name),
+      revision: null,
+      materialId: input.materialId,
+      name: input.name,
+      materialType: input.materialType,
+      source: input.source,
+      collectedAt: input.collectedAt,
+      relatedRequirements: input.relatedRequirements ?? [],
+      status: "待处理",
+      sourceDocIds: [],
+      searchableText: input.note,
+      attachments: [],
+      issues: [],
+      extracted: false,
+      extractedEntryIds: [],
+      parseStatus: "导入中",
+      parseProgress: 0,
+      parseError: "",
+      originalSource: "导入",
+      ...(input.fallbackSpeaker ? { speaker: input.fallbackSpeaker } : {}),
+    };
+    setLiveMaterialState((current) => ({
+      ...current,
+      [key]: { status: "导入中", progress: 0, material: placeholder },
+    }));
+    const io = createEvidenceIo({
+      wsId: input.wsId,
+      updateDoc: (docInput) => evidenceUpdateDoc.mutateAsync(docInput),
+      createDoc: (docInput) => evidenceCreateDoc.mutateAsync(docInput),
+      onProgress: (_materialId, status, progress, error) => {
+        setLiveMaterialState((current) => {
+          const previousState = current[key];
+          return {
+            ...current,
+            [key]: {
+              ...(previousState ?? { status, progress }),
+              status,
+              progress,
+              error: error ?? "",
+            },
+          };
+        });
+      },
+    });
+    void runMaterialPipeline(io, input, { signal: controller.signal })
+      .then((result) => {
+        if (importTasksRef.current.get(key)?.controller === controller) {
+          importTasksRef.current.delete(key);
+        }
+        if (importTasksRef.current.size === 0) setDelivering(false);
+        if (result.canceled && result.docId === null) {
+          setLiveMaterialState((current) => {
+            if (!(key in current)) return current;
+            const next = { ...current };
+            delete next[key];
+            return next;
+          });
+        } else {
+          setLiveMaterialState((current) => {
+            const previousState = current[key];
+            const previousMaterial = previousState?.material;
+            return {
+              ...current,
+              [key]: {
+                ...(previousState ?? { status: result.status, progress: result.progress }),
+                status: result.status,
+                progress: result.progress,
+                error: result.error,
+                terminal: true,
+                ...(previousMaterial
+                  ? {
+                      material: {
+                        ...previousMaterial,
+                        docId: result.docId ?? previousMaterial.docId,
+                        searchableText: result.text || previousMaterial.searchableText,
+                      },
+                    }
+                  : {}),
+              },
+            };
+          });
+        }
+        knowledgeBase.refresh();
+        if (result.canceled) return;
+        handleMaterialCreated(result.materialId);
+        setDeliverStatus(
+          result.status === "已解析" && result.text
+            ? RESEARCH_COPY.dropDone(result.materialId)
+            : RESEARCH_COPY.dropDoneNeedsText(result.materialId),
+        );
+        if (result.status === "已解析" && result.text) {
+          void extractMaterialKnowledge({
+            materialId: result.materialId,
+            searchableText: result.text,
+            relatedRequirements: [],
+          });
+        }
+      })
+      .catch((error) => {
+        if (importTasksRef.current.get(key)?.controller === controller) {
+          importTasksRef.current.delete(key);
+        }
+        if (importTasksRef.current.size === 0) setDelivering(false);
+        knowledgeBase.refresh();
+        setDeliverStatus(`${RESEARCH_COPY.dropFailed}${errorText(error)}`);
+      });
+  };
+
+  const cancelMaterialImport = (materialId: string) => {
+    const key = materialId.trim().toUpperCase();
+    importTasksRef.current.get(key)?.controller.abort();
+  };
+
+  const resetLiveMaterialState = (materialId: string) => {
+    const key = materialId.trim().toUpperCase();
+    setLiveMaterialState((current) => {
+      if (!(key in current)) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+  };
+
+  const handleFilesDropped = (files: File[]) => {
+    if (files.length === 0) return;
+    if (!deliverOpen) {
+      deliverTriggerRef.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setDeliverMode("file");
+      setDeliverSeedNote("");
+      setDeliverOpen(true);
+      setFocusDropTick((tick) => tick + 1);
+    }
+    setDeliverSeedFiles(files);
   };
 
   const openDeliver = (mode: DeliverMode = "text", trigger?: HTMLElement | null, seedNote = "") => {
@@ -2595,6 +2828,7 @@ export function ResearchWorkbench({
                 onAggregateMode={setAggregateMode}
                 materialStatusFilter={materialStatusFilter}
                 onMaterialStatusFilter={setMaterialStatusFilter}
+                onFilesDropped={handleFilesDropped}
               />
             ) : null}
           </div>
@@ -2763,6 +2997,8 @@ export function ResearchWorkbench({
                     refreshKnowledgeBase={knowledgeBase.refresh}
                     onExtractMaterial={(material) => void extractMaterialKnowledge(material)}
                     onCancelExtractMaterial={(materialId) => cancelMaterialExtraction(materialId)}
+                    onCancelImport={cancelMaterialImport}
+                    onLiveStateReset={resetLiveMaterialState}
                     query={navQuery}
                     onClearQuery={() => setNavQuery("")}
                     onFocusDrop={openDeliver}
@@ -2912,6 +3148,8 @@ export function ResearchWorkbench({
               refreshKnowledgeBase={knowledgeBase.refresh}
               onExtractMaterial={(material) => void extractMaterialKnowledge(material)}
               onCancelExtractMaterial={(materialId) => cancelMaterialExtraction(materialId)}
+              onCancelImport={cancelMaterialImport}
+              onLiveStateReset={resetLiveMaterialState}
               query={navQuery}
               onClearQuery={() => setNavQuery("")}
               onFocusDrop={openDeliver}
@@ -2973,16 +3211,13 @@ export function ResearchWorkbench({
           open={deliverOpen}
           onOpenChange={setDeliverOpen}
           wsId={wsId}
-          projectId={project.id}
           catalog={catalog}
-          refreshKnowledgeBase={knowledgeBase.refresh}
-          onMaterialCreated={handleMaterialCreated}
-          onExtractMaterial={(material) => void extractMaterialKnowledge(material)}
-          onArchived={setDeliverStatus}
-          onBusyChange={setDelivering}
+          onStartImport={startMaterialImport}
           focusTick={deliverOpen ? focusDropTick : 0}
           entryMode={deliverMode}
           seedNote={deliverSeedNote}
+          seedFiles={deliverSeedFiles}
+          onSeedFilesConsumed={() => setDeliverSeedFiles([])}
         />
       ) : null}
 
@@ -3039,6 +3274,7 @@ function NavTree({
   onAggregateMode,
   materialStatusFilter,
   onMaterialStatusFilter,
+  onFilesDropped,
 }: {
   catalog: ProjectKnowledgeBase;
   stats: ReturnType<typeof researchStats>;
@@ -3067,6 +3303,7 @@ function NavTree({
   onAggregateMode: (mode: MaterialAggregateMode) => void;
   materialStatusFilter: MaterialStatusFilter;
   onMaterialStatusFilter: (filter: MaterialStatusFilter) => void;
+  onFilesDropped?: (files: File[]) => void;
 }) {
   const pendingDraftCountByMaterial = new Map<string, number>();
   for (const draft of pendingDrafts) {
@@ -3106,7 +3343,22 @@ function NavTree({
     !focusMaterialId;
   void selectedEntryId;
   return (
-    <nav aria-label={RESEARCH_COPY.zonesLabel} data-surface="rail" className="flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col gap-2 overflow-hidden rounded-xl border border-sidebar-border bg-app-shell p-3">
+    <nav
+      aria-label={RESEARCH_COPY.zonesLabel}
+      data-surface="rail"
+      className="flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col gap-2 overflow-hidden rounded-xl border border-sidebar-border bg-app-shell p-3"
+      onDragOver={(event) => {
+        if (!onFilesDropped || !event.dataTransfer?.types?.includes("Files")) return;
+        event.preventDefault();
+      }}
+      onDrop={(event) => {
+        if (!onFilesDropped) return;
+        const dropped = Array.from(event.dataTransfer?.files ?? []);
+        if (dropped.length === 0) return;
+        event.preventDefault();
+        onFilesDropped(dropped);
+      }}
+    >
       <div className="flex shrink-0 items-center gap-1.5 rounded-md border bg-background px-2 py-1.5">
         <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         <input
@@ -3466,6 +3718,13 @@ function NavTree({
           </li>
         </ul>
       </section>
+
+      <p
+        data-material-drop-hint
+        className="shrink-0 break-words rounded-md border border-dashed px-2 py-1.5 text-caption text-muted-foreground"
+      >
+        {RESEARCH_COPY.dropHint}
+      </p>
     </nav>
   );
 }
@@ -3479,6 +3738,8 @@ function StructuredCanvas({
   catalog,
   extractingMaterialIds,
   onCancelExtractMaterial,
+  onCancelImport,
+  onLiveStateReset,
   changes,
   view,
   onView,
@@ -3522,6 +3783,8 @@ function StructuredCanvas({
   catalog: ProjectKnowledgeBase;
   extractingMaterialIds: readonly string[];
   onCancelExtractMaterial: (materialId: string) => void;
+  onCancelImport?: (materialId: string) => void;
+  onLiveStateReset?: (materialId: string) => void;
   changes: Readonly<Record<string, EntryChangeInfo>>;
   view: CanvasView;
   onView: (view: CanvasView) => void;
@@ -3621,6 +3884,8 @@ function StructuredCanvas({
               refreshKnowledgeBase={refreshKnowledgeBase}
               onExtractMaterial={onExtractMaterial}
               onCancelExtract={() => onCancelExtractMaterial(focusMaterial.materialId)}
+              onCancelImport={() => onCancelImport?.(focusMaterial.materialId)}
+              onLiveStateReset={() => onLiveStateReset?.(focusMaterial.materialId)}
               onSelectEntryId={onSelectEntryId}
               highlightAnchor={focusAnchor}
             />
@@ -5168,6 +5433,8 @@ function AssistantPanel({
     for (const materialId of materialIds) {
       const material = materialsByKey.get(materialId.trim().toUpperCase());
       if (!material?.docId) continue;
+      const meta = parseMaterialMeta(material);
+      if (meta.status === "已解析" && material.searchableText.trim()) continue;
       const attachments = material.attachments.filter(
         (attachment) =>
           isAutoExtractableAttachment(attachment.name) && Boolean(materialAttachmentId(attachment.url)),
@@ -7536,37 +7803,29 @@ function DeliverDialog({
   open,
   onOpenChange,
   wsId,
-  projectId,
   catalog,
-  refreshKnowledgeBase,
-  onMaterialCreated,
-  onExtractMaterial,
-  onArchived,
-  onBusyChange,
+  onStartImport,
   focusTick,
   entryMode,
   seedNote,
+  seedFiles,
+  onSeedFilesConsumed,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   wsId: string;
-  projectId: string;
   catalog: ProjectKnowledgeBase;
-  refreshKnowledgeBase: () => void;
-  onMaterialCreated: (materialId: string) => void;
-  onExtractMaterial: (material: DraftMaterialInput) => void;
-  onArchived: (message: string) => void;
-  onBusyChange?: (busy: boolean) => void;
+  onStartImport: (input: PipelineCreateInput) => void;
   focusTick: number;
   entryMode: DeliverMode;
   seedNote: string;
+  seedFiles?: readonly File[];
+  onSeedFilesConsumed?: () => void;
 }) {
-  const createDoc = useCreateDoc();
-  const updateDoc = useUpdateDoc();
   const [note, setNote] = useState("");
   const [materialTitle, setMaterialTitle] = useState("");
   const [files, setFiles] = useState<File[]>([]);
-  const [sending, setSending] = useState(false);
+  const sending = false;
   const [dragActive, setDragActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [emptyError, setEmptyError] = useState(false);
@@ -7574,17 +7833,11 @@ function DeliverDialog({
   const modeRef = useRef(entryMode);
   modeRef.current = entryMode;
 
-  useEffect(() => {
-    onBusyChange?.(sending);
-  }, [sending, onBusyChange]);
-
   const requestClose = () => {
-    if (sending) return;
     onOpenChange(false);
   };
 
   const handleOpenChange = (next: boolean) => {
-    if (!next && sending) return;
     onOpenChange(next);
   };
 
@@ -7619,13 +7872,19 @@ function DeliverDialog({
     setError(oversized ? `${RESEARCH_COPY.dropFailed}${RESEARCH_COPY.uploadFileTooLarge(oversized)}` : null);
   };
 
+  useEffect(() => {
+    if (!open || !seedFiles || seedFiles.length === 0) return;
+    addFiles([...seedFiles]);
+    onSeedFilesConsumed?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, seedFiles]);
+
   const removeFile = (index: number) => {
     setFiles((current) => current.filter((_, itemIndex) => itemIndex !== index));
   };
 
-  const submit = async (event: FormEvent) => {
+  const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (sending) return;
     if (!note.trim() && files.length === 0) {
       setEmptyError(true);
       return;
@@ -7635,7 +7894,6 @@ function DeliverDialog({
       setError(`${RESEARCH_COPY.dropFailed}${RESEARCH_COPY.uploadFileTooLarge(oversized)}`);
       return;
     }
-    setSending(true);
     setError(null);
     setEmptyError(false);
     try {
@@ -7653,12 +7911,7 @@ function DeliverDialog({
         preferFileName: files.length > 0,
       });
       const materialType = primaryFile ? materialTypeForFile(primaryFile.name) : "访谈纪要";
-      const io = createEvidenceIo({
-        wsId,
-        updateDoc: (input) => updateDoc.mutateAsync(input),
-        createDoc: (input) => createDoc.mutateAsync(input),
-      });
-      const result = await runMaterialPipeline(io, {
+      const input: PipelineCreateInput = {
         mode: "create",
         materialId,
         name,
@@ -7669,29 +7922,14 @@ function DeliverDialog({
         files,
         wsId,
         folderId: materialsFolderId,
-      });
+      };
       setNote("");
       setMaterialTitle("");
       setFiles([]);
-      refreshKnowledgeBase();
-      onMaterialCreated(result.materialId);
-      onArchived(
-        result.status === "已解析" && result.text
-          ? RESEARCH_COPY.dropDone(result.materialId)
-          : RESEARCH_COPY.dropDoneNeedsText(result.materialId),
-      );
       onOpenChange(false);
-      if (result.status === "已解析" && result.text) {
-        onExtractMaterial({
-          materialId: result.materialId,
-          searchableText: result.text,
-          relatedRequirements: [],
-        });
-      }
+      onStartImport(input);
     } catch (failure) {
       setError(`${RESEARCH_COPY.dropFailed}${errorText(failure)}`);
-    } finally {
-      setSending(false);
     }
   };
 
@@ -7805,7 +8043,7 @@ function DeliverDialog({
       </div>
       {error ? <ErrorLine>{error}</ErrorLine> : null}
       {!error && emptyError ? <ErrorLine>{RESEARCH_COPY.dropQuestionRequired}</ErrorLine> : null}
-      <span className="sr-only">{wsId} {projectId}</span>
+      <span className="sr-only">{wsId}</span>
         </form>
       </DialogContent>
     </Dialog>
@@ -7824,6 +8062,8 @@ function MaterialDetail({
   refreshKnowledgeBase,
   onExtractMaterial,
   onCancelExtract,
+  onCancelImport,
+  onLiveStateReset,
   onSelectEntryId,
   highlightAnchor,
 }: {
@@ -7834,6 +8074,8 @@ function MaterialDetail({
   refreshKnowledgeBase: () => void;
   onExtractMaterial: (material: DraftMaterialInput) => void;
   onCancelExtract?: () => void;
+  onCancelImport?: () => void;
+  onLiveStateReset?: () => void;
   onSelectEntryId: (entryId: string) => void;
   highlightAnchor?: string | null;
 }) {
@@ -7869,6 +8111,7 @@ function MaterialDetail({
     [material.searchableText, material.speaker],
   );
   const extractionAttachments = attachments.length > 0 ? attachments : material.attachments;
+  const parsingKind = attachmentMediaKind(extractionAttachments[0]?.name ?? "");
   const parseReady = isMaterialParseReady(material);
   const canExtract =
     Boolean(docId) &&
@@ -7923,6 +8166,7 @@ function MaterialDetail({
 
   const runRetry = async () => {
     if (!docId || parseBusy) return;
+    onLiveStateReset?.();
     setParseBusy(true);
     setParseError(null);
     try {
@@ -7950,6 +8194,7 @@ function MaterialDetail({
       setSupplementError(RESEARCH_COPY.evidence.supplementBodyEmpty);
       return;
     }
+    onLiveStateReset?.();
     setParseBusy(true);
     setSupplementError(null);
     try {
@@ -8116,12 +8361,49 @@ function MaterialDetail({
       ) : null}
 
       {meta.status === "导入中" || meta.status === "解析中" ? (
-        <p role="status" data-parse-progress className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
+        <div
+          role="status"
+          data-parse-progress
+          data-parse-kind={parsingKind}
+          className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground"
+        >
           <LoaderCircle className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-          {meta.status === "导入中"
-            ? RESEARCH_COPY.evidence.importingProgress(meta.progress)
-            : RESEARCH_COPY.evidence.parsingProgress}
-        </p>
+          {meta.status === "导入中" ? (
+            <>
+              <span className="min-w-0 flex-1 break-words">
+                {RESEARCH_COPY.evidence.importingProgress(meta.progress)}
+              </span>
+              {parsingKind === "audio" ? (
+                <span data-parse-hint className="min-w-0 break-words text-caption text-muted-foreground">
+                  {RESEARCH_COPY.evidence.parsingAudioHint}
+                </span>
+              ) : null}
+              {onCancelImport ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  data-material-import-cancel
+                  className="shrink-0"
+                  onClick={onCancelImport}
+                >
+                  {RESEARCH_COPY.evidence.cancelImport}
+                </Button>
+              ) : null}
+            </>
+          ) : parsingKind === "image" ? (
+            <>
+              <span className="min-w-0 break-words">{RESEARCH_COPY.evidence.parsingImage}</span>
+              <span data-parse-hint className="shrink-0">
+                {RESEARCH_COPY.evidence.parsingImageEstimate}
+              </span>
+            </>
+          ) : parsingKind === "audio" ? (
+            <span className="min-w-0 break-words">{RESEARCH_COPY.evidence.parsingAudio}</span>
+          ) : (
+            <span className="min-w-0 break-words">{RESEARCH_COPY.evidence.parsingDocument}</span>
+          )}
+        </div>
       ) : null}
 
       <section className="grid min-w-0 grid-cols-1 gap-2">
