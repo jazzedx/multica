@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => {
     projectResources: [] as Record<string, unknown>[],
     importReply: { available: true, reply: "", materials: [] } as Record<string, unknown>,
     changesEntries: null as Record<string, unknown> | null,
+    ensureError: null as Error | null,
     request: vi.fn(),
     getDoc: vi.fn(),
     updateDoc: vi.fn(),
@@ -42,6 +43,10 @@ const mocks = vi.hoisted(() => {
     createIssue: vi.fn(),
     updateIssue: vi.fn(),
     batchUpdateIssues: vi.fn(),
+    getProjectMembers: vi.fn(),
+    members: [
+      { project_id: "p1", user_id: "u1", name: "张敏", email: "zm@example.com", avatar_url: null },
+    ],
     replace: vi.fn(),
     push: vi.fn((href?: string) => {
       if (typeof href === "string") {
@@ -136,6 +141,7 @@ vi.mock("@multica/core/api", () => ({
     createDocComment: (...args: unknown[]) => mocks.createDocComment(...args),
     createIssue: (...args: unknown[]) => mocks.createIssue(...args),
     batchUpdateIssues: (...args: unknown[]) => mocks.batchUpdateIssues(...args),
+    getProjectMembers: (...args: unknown[]) => mocks.getProjectMembers(...args),
   },
 }));
 
@@ -180,6 +186,10 @@ vi.mock("@multica/core/projects/queries", () => ({
   projectDetailOptions: (_wsId: string, projectId: string) => ({
     queryKey: ["test-project", projectId],
     queryFn: async () => ({ id: projectId, workflow_id: "wf-1" }),
+  }),
+  projectMembersOptions: (_wsId: string, projectId: string) => ({
+    queryKey: ["test-project-members", projectId],
+    queryFn: async () => ({ members: mocks.members, total: mocks.members.length, manager_id: null }),
   }),
 }));
 
@@ -305,8 +315,8 @@ const PROJECT: Project = {
   icon: null,
   status: "planned",
   priority: "none",
-  lead_type: null,
-  lead_id: null,
+  lead_type: "member",
+  lead_id: "u1",
   workflow_id: "wf-1",
   start_date: null,
   due_date: null,
@@ -412,10 +422,15 @@ function resetFixtures() {
   mocks.projectResources = [];
   mocks.importReply = { available: true, reply: "", materials: [] };
   mocks.changesEntries = null;
+  mocks.ensureError = null;
+  mocks.members = [
+    { project_id: "p1", user_id: "u1", name: "张敏", email: "zm@example.com", avatar_url: null },
+  ];
 
   mocks.request.mockImplementation(async (path: string, init?: { method?: string; body?: string }) => {
     if (path.endsWith("/knowledge-base")) {
       if (init?.method === "POST") {
+        if (mocks.ensureError) throw mocks.ensureError;
         mocks.catalog = catalogFixture({ exists: true });
       }
       return mocks.catalog;
@@ -6838,7 +6853,7 @@ describe("ResearchWorkbench six research zones", () => {
     const stat = document.querySelector('[data-overview-stat="pending"]') as HTMLElement;
     expect(stat.textContent).toContain(RESEARCH_COPY.overviewPage.pendingTitle);
     expect(stat.textContent).toContain("1");
-    fireEvent.click(stat);
+    fireEvent.click(stat.querySelector("[data-overview-pending-main]") as HTMLElement);
     await waitFor(() =>
       expect(document.querySelector('[data-knowledge-view="review"]')?.getAttribute("aria-pressed")).toBe(
         "true",
@@ -6850,12 +6865,14 @@ describe("ResearchWorkbench six research zones", () => {
     );
   });
 
-  it("opens the knowledge canvas with the conflict filter from the overview conflict counter", async () => {
+  it("opens the knowledge canvas with the conflict filter from the overview pending conflict segment", async () => {
     mocks.search = "project=p1";
     renderWorkbench();
     await waitForCatalog();
 
-    fireEvent.click(document.querySelector('[data-overview-stat="conflict"]') as HTMLElement);
+    fireEvent.click(
+      document.querySelector('[data-overview-pending-link="conflict"]') as HTMLElement,
+    );
     await waitFor(() =>
       expect(document.querySelector('[data-filter="conflict"]')?.getAttribute("aria-pressed")).toBe(
         "true",
@@ -8279,5 +8296,230 @@ describe("MULT-257 coverage degradation and gap placeholder cleanup", () => {
     ).toBeTruthy();
     expect(document.querySelector("[data-zone-placeholder]")).toBeNull();
     expect(document.body.textContent ?? "").not.toContain("后续任务接入");
+  });
+});
+
+describe("MULT-268 overview prototype alignment and gap outline", () => {
+  it("shows the project meta, top actions and opens the review queue", async () => {
+    mocks.search = "project=p1";
+    renderWorkbench();
+    await waitForCatalog();
+
+    expect(document.querySelector("[data-overview-project]")?.textContent).toBe("项目一");
+    await waitFor(() =>
+      expect(document.querySelector("[data-overview-lead]")?.textContent).toBe("张敏"),
+    );
+    const review = document.querySelector('[data-overview-action="review"]') as HTMLElement;
+    expect(review.textContent).toBe(RESEARCH_COPY.overviewPage.actionReview(0));
+    fireEvent.click(review);
+    await waitFor(() =>
+      expect(document.querySelector('[data-knowledge-view="review"]')).toBeTruthy(),
+    );
+    expect(mocks.push).toHaveBeenLastCalledWith(
+      expect.stringContaining("zone=knowledge&knowledgeView=review"),
+    );
+  });
+
+  it("opens the material intake dialog from the overview import action", async () => {
+    mocks.search = "project=p1";
+    renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(document.querySelector('[data-overview-action="import"]') as HTMLElement);
+    expect(await screen.findByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
+  });
+
+  it("enters the gaps outline view from an overview outline group", async () => {
+    mocks.search = "project=p1";
+    renderWorkbench();
+    await waitForCatalog();
+    const group = document.querySelector('[data-outline-group="role_org"]') as HTMLElement;
+    expect(group).toBeTruthy();
+    fireEvent.click(group);
+    await waitFor(() => expect(document.querySelector("[data-gap-outline]")).toBeTruthy());
+    expect(mocks.push).toHaveBeenLastCalledWith(
+      expect.stringContaining("zone=gaps&gapView=outline"),
+    );
+  });
+
+  it("starts from the outline empty path, shows 7 groups / 21 items and returns to the list", async () => {
+    mocks.search = "project=p1";
+    mocks.catalog = catalogFixture({ materials: [], knowledge: [] });
+    renderWorkbench({ candidates: [], selected: null });
+    await waitForCatalog();
+
+    expect(document.querySelector("[data-overview-empty]")).toBeTruthy();
+    fireEvent.click(document.querySelector('[data-empty-path="outline"]') as HTMLElement);
+    await waitFor(() => expect(document.querySelector("[data-gap-panel]")).toBeTruthy());
+    expect(mocks.push).toHaveBeenLastCalledWith(
+      expect.stringContaining("zone=gaps&gapView=outline"),
+    );
+
+    const outline = document.querySelector("[data-gap-outline]") as HTMLElement;
+    expect(outline).toBeTruthy();
+    expect(outline.querySelectorAll("[data-gap-outline-group]")).toHaveLength(7);
+    expect(outline.querySelectorAll("[data-gap-outline-item]")).toHaveLength(21);
+    expect(outline.querySelector('[data-gap-outline-item][data-covered="false"]')).toBeTruthy();
+
+    fireEvent.click(document.querySelector("[data-gap-outline-back]") as HTMLElement);
+    await waitFor(() => expect(document.querySelector("[data-gap-outline]")).toBeNull());
+    const lastUrl = mocks.push.mock.calls.at(-1)?.[0] as string;
+    expect(lastUrl).toContain("zone=gaps");
+    expect(lastUrl).not.toContain("gapView");
+  });
+
+  it("focuses the customer gap section when jumping from the pending card", async () => {
+    mocks.search = "project=p1";
+    renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(
+      document.querySelector('[data-overview-pending-link="customer"]') as HTMLElement,
+    );
+    await waitFor(() => expect(document.querySelector("[data-gap-panel]")).toBeTruthy());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        document.querySelector('[data-gap-section="customer"] h3'),
+      ),
+    );
+  });
+
+  it("restores the gaps outline view from gapView=outline", async () => {
+    mocks.search = "project=p1&zone=gaps&gapView=outline";
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector("[data-gap-outline]")).toBeTruthy());
+    expect(document.querySelectorAll("[data-gap-outline-group]")).toHaveLength(7);
+  });
+
+  it("falls back to the gaps list for an unknown gapView value", async () => {
+    mocks.search = "project=p1&zone=gaps&gapView=bogus";
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector("[data-gap-panel]")).toBeTruthy());
+    expect(document.querySelector("[data-gap-outline]")).toBeNull();
+  });
+});
+
+describe("MULT-268 review follow-ups", () => {
+  it("reports an ensure failure and keeps the import dialog closed", async () => {
+    mocks.search = "project=p1";
+    mocks.request.mockImplementation(async (path: string, init?: { method?: string }) => {
+      if (path.endsWith("/knowledge-base")) {
+        if (init?.method === "POST") throw new Error("无法初始化目录");
+        return catalogFixture({ exists: false, materials: [], knowledge: [] });
+      }
+      if (path.endsWith("/knowledge-base/changes")) return { project_id: "p1", entries: {} };
+      throw new Error(`unexpected request ${path}`);
+    });
+    renderWorkbench({ candidates: [], selected: null });
+    await waitFor(() =>
+      expect(document.body.textContent ?? "").toContain(RESEARCH_COPY.loadKnowledgeBaseFailed),
+    );
+    expect(screen.queryByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeNull();
+    expect(document.querySelector("[data-gap-outline]")).toBeNull();
+  });
+
+  it("clears gapView from the URL when opening a gap entry from the gaps outline", async () => {
+    mocks.search = "project=p1&zone=gaps&gapView=outline";
+    mocks.changesEntries = {
+      "OQ-001": entryChange("conflict", { previous: OQ_PREVIOUS_SNAPSHOT }),
+    };
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector("[data-gap-outline]")).toBeTruthy());
+    const entryRef = await waitFor(() => {
+      const node = document.querySelector('[data-gap-ref="OQ-001"]') as HTMLElement | null;
+      if (!node) throw new Error("gap entry ref missing");
+      return node;
+    });
+    fireEvent.click(entryRef);
+    await waitFor(() =>
+      expect(document.querySelector("[data-research-layout]")?.getAttribute("data-zone")).toBe(
+        "knowledge",
+      ),
+    );
+    const lastUrl = mocks.push.mock.calls.at(-1)?.[0] as string;
+    expect(lastUrl).toContain("zone=knowledge");
+    expect(lastUrl).not.toContain("gapView");
+    expect(document.querySelector("[data-gap-outline]")).toBeNull();
+  });
+
+  it("clears gapView from the URL when leaving gaps outline via the zone rail", async () => {
+    mocks.search = "project=p1&zone=gaps&gapView=outline";
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector("[data-gap-outline]")).toBeTruthy());
+
+    await openZoneFromRail("knowledge");
+    const lastUrl = mocks.push.mock.calls.at(-1)?.[0] as string;
+    expect(lastUrl).toContain("zone=knowledge");
+    expect(lastUrl).not.toContain("gapView");
+    expect(document.querySelector("[data-gap-outline]")).toBeNull();
+  });
+
+  it("falls back to the gaps list when gapView=outline arrives on a non-gaps zone", async () => {
+    mocks.search = "project=p1&zone=knowledge&gapView=outline";
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() =>
+      expect(document.querySelector("[data-research-layout]")?.getAttribute("data-zone")).toBe(
+        "knowledge",
+      ),
+    );
+    expect(document.querySelector("[data-gap-outline]")).toBeNull();
+    const cleanupUrl = mocks.push.mock.calls.at(-1)?.[0] as string;
+    expect(cleanupUrl).toContain("zone=knowledge");
+    expect(cleanupUrl).not.toContain("gapView");
+
+    await openZoneFromRail("gaps");
+    await waitFor(() => expect(document.querySelector("[data-gap-panel]")).toBeTruthy());
+    expect(document.querySelector("[data-gap-outline]")).toBeNull();
+  });
+
+  it("recomputes pending, todos, activity and lead after switching projects", async () => {
+    mocks.search = "project=p1";
+    seedReviewStore([reviewCandidateFixture()], [reviewProposalFixture()]);
+    const { rerenderWith } = renderWorkbench();
+    await waitForCatalog();
+
+    expect(document.querySelector("[data-overview-project]")?.textContent).toBe("项目一");
+    await waitFor(() =>
+      expect(document.querySelector("[data-overview-lead]")?.textContent).toBe("张敏"),
+    );
+    expect(document.querySelector("[data-overview-pending-total]")?.textContent).toBe("2");
+    expect(document.querySelector('[data-overview-todo="review"]')).toBeTruthy();
+    expect(document.querySelector('[data-overview-todo="gaps"]')?.textContent).toContain(
+      "1 个待客户确认问题",
+    );
+
+    const base = catalogFixture();
+    mocks.catalog = catalogFixture({
+      project_id: "p2",
+      project_name: "项目二",
+      materials: [base.materials[0]],
+      knowledge: (base.knowledge as Array<Record<string, unknown>>).map((category) => ({
+        ...category,
+        entries: [],
+      })),
+    });
+    mocks.members = [
+      { project_id: "p2", user_id: "u2", name: "李静", email: "lj@example.com", avatar_url: null },
+    ];
+    mocks.changesEntries = {};
+    rerenderWith({ project: { ...PROJECT, id: "p2", title: "项目二", lead_id: "u2" }, candidates: [], selected: null });
+
+    await waitFor(() =>
+      expect(document.querySelector("[data-overview-project]")?.textContent).toBe("项目二"),
+    );
+    await waitFor(() =>
+      expect(document.querySelector("[data-overview-lead]")?.textContent).toBe("李静"),
+    );
+    expect(document.querySelector("[data-overview-pending-total]")?.textContent).toBe("0");
+    expect(document.querySelector('[data-overview-todo="review"]')).toBeNull();
+    expect(document.querySelector('[data-overview-todo="gaps"]')?.textContent).toContain(
+      "0 个待客户确认问题",
+    );
+    expect(document.querySelector("[data-overview-activity]")?.textContent).toContain(
+      RESEARCH_COPY.overviewPage.activityEmpty,
+    );
   });
 });

@@ -11,7 +11,7 @@ import { useCreateIssue, useUpdateIssue } from "@multica/core/issues";
 import { issueWorkflowListOptions } from "@multica/core/issue-workflows";
 import { labelListOptions } from "@multica/core/labels/queries";
 import { propertyListOptions } from "@multica/core/properties/queries";
-import { projectDetailOptions } from "@multica/core/projects/queries";
+import { projectDetailOptions, projectMembersOptions } from "@multica/core/projects/queries";
 import type { IssuePriority, IssueProperty, IssuePropertyValues, Project } from "@multica/core/types";
 import {
   AlertCircle,
@@ -184,7 +184,7 @@ import { useKnowledgeBaseChanges, useProjectKnowledgeBase } from "./use-knowledg
 import { requirementSpecDocs, researchDeliverableDocs } from "./deliverable-model";
 import { ResearchDeliverablePanel } from "./research-deliverable";
 import { ImportProjectResourcesDialog } from "./import-resources-dialog";
-import { buildResearchOverview } from "./overview-model";
+import { buildResearchOverview, projectLeadDisplayName } from "./overview-model";
 import { ResearchOverview, type ResearchOverviewZoneOptions } from "./research-overview";
 import { GapPanel } from "./gap-panel";
 import { RequirementSpecPanel } from "./research-deliverable-spec";
@@ -248,6 +248,7 @@ import { createEvidenceIo } from "./evidence-io";
 import {
   isKnowledgeWorkspaceZone,
   knowledgeFilterSearchParams,
+  parseGapViewParam,
   parseKnowledgeFilterParams,
   researchZoneParam,
   resolveResearchZone,
@@ -682,11 +683,37 @@ export function ResearchWorkbench({
   const isWideKnowledge = useIsWideKnowledge();
   const listScrollRef = useRef<HTMLDivElement>(null);
   const reqViewParam = navigation?.searchParams.get("reqView")?.trim().toLowerCase() || "";
+  const gapViewParam = navigation?.searchParams.get("gapView")?.trim().toLowerCase() || "";
+  const [gapView, setGapView] = useState<"list" | "outline">(() =>
+    zone === "gaps" && parseGapViewParam(gapViewParam) === "outline" ? "outline" : "list",
+  );
+  const [gapFocusSection, setGapFocusSection] = useState<
+    "missing" | "conflict" | "customer" | null
+  >(null);
+  useEffect(() => {
+    setGapView(parseGapViewParam(gapViewParam) === "outline" ? "outline" : "list");
+  }, [gapViewParam]);
+  useEffect(() => {
+    if (zone !== "gaps") setGapView("list");
+  }, [zone]);
   const [reqView, setReqView] = useState<RequirementViewKey>(() =>
     (REQUIREMENT_VIEW_PARAMS as readonly string[]).includes(reqViewParam)
       ? (reqViewParam as RequirementViewKey)
       : "list",
   );
+  /**
+   * Non-`selectZone` zone switches (NavTree links, evidence deep links,
+   * material selection, ...) must not leave `gapView` behind in the URL.
+   */
+  const clearGapViewInUrl = (nextZone: ResearchZoneId) => {
+    if (nextZone === "gaps" || !gapViewParam || !navigation) return;
+    const params = new URLSearchParams(navigation.searchParams.toString());
+    params.delete("gapView");
+    params.set("zone", researchZoneParam(nextZone));
+    const query = params.toString();
+    const base = workbenchUrl(slug, "research");
+    navigation.push(query ? `${base}?${query}` : base);
+  };
   const [previewMaterialId, setPreviewMaterialId] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [editing, setEditing] = useState<{ category: KnowledgeBaseCategory; entry?: KnowledgeBaseEntry } | null>(null);
@@ -988,6 +1015,14 @@ export function ResearchWorkbench({
     ...docTreeOptions(wsId),
     enabled: Boolean(catalog) && zone === "overview",
   });
+  const overviewMembers = useQuery({
+    ...projectMembersOptions(wsId, project.id),
+    enabled: zone === "overview",
+  });
+  const projectLeadName = useMemo(
+    () => projectLeadDisplayName(project, overviewMembers.data?.members ?? []),
+    [project, overviewMembers.data],
+  );
   const overview = useMemo(() => {
     const docUpdatedAt: Record<string, string> = {};
     for (const doc of overviewDocTree.data?.docs ?? []) docUpdatedAt[doc.id] = doc.updatedAt;
@@ -997,8 +1032,19 @@ export function ResearchWorkbench({
       candidates,
       docUpdatedAt,
       pendingReviewCount,
+      proposals: reviewStore.proposals,
+      reviewRecords: reviewStore.records,
+      requirementDefinitions: propertyDefinitions,
     });
-  }, [catalog, entryChanges, candidates, overviewDocTree.data, pendingReviewCount]);
+  }, [
+    catalog,
+    entryChanges,
+    candidates,
+    overviewDocTree.data,
+    pendingReviewCount,
+    reviewStore,
+    propertyDefinitions,
+  ]);
   const zoneCounts = useMemo(
     () => ({
       materials: catalog?.materials.length ?? 0,
@@ -1507,6 +1553,7 @@ export function ResearchWorkbench({
       (item) => item.entry.id.trim().toUpperCase() === wanted,
     );
     setZone("knowledge");
+    clearGapViewInUrl("knowledge");
     setView("cards");
     setActiveDomain("all");
     setFocusMaterialId(null);
@@ -1909,9 +1956,11 @@ export function ResearchWorkbench({
     ) {
       setKnowledgeView(knowledgeViewParam);
       setZone("knowledge");
+      clearGapViewInUrl("knowledge");
     } else {
       setKnowledgeView("pages");
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [knowledgeViewParam]);
   useEffect(() => {
     if ((REQUIREMENT_VIEW_PARAMS as readonly string[]).includes(reqViewParam)) {
@@ -1945,6 +1994,7 @@ export function ResearchWorkbench({
       return;
     }
     setZone("knowledge");
+    clearGapViewInUrl("knowledge");
     setKnowledgeView(knowledgeViewParam === "conflict" ? "conflict" : "pages");
     setKnowledgeFilter(ALL_KNOWLEDGE_FILTER);
     setKnowledgeQuery(EMPTY_KNOWLEDGE_QUERY);
@@ -1974,6 +2024,7 @@ export function ResearchWorkbench({
     if (lastLocateRef.current === locateSignature) return;
     lastLocateRef.current = locateSignature;
     setZone(zoneResolution.zone);
+    clearGapViewInUrl(zoneResolution.zone);
     setView("cards");
     setFocusMaterialId(null);
     setKnowledgeFilter(ALL_KNOWLEDGE_FILTER);
@@ -2071,6 +2122,7 @@ export function ResearchWorkbench({
       (item) => item.materialId.trim().toUpperCase() === wanted,
     );
     setZone("materials");
+    clearGapViewInUrl("materials");
     setView("cards");
     if (!material) {
       setFocusMaterialId(null);
@@ -2186,6 +2238,9 @@ export function ResearchWorkbench({
     const nextKnowledgeView =
       next === "knowledge" && options?.knowledgeView === "review" ? "review" : null;
     const nextReqView = next === "requirements" && reqView === "board" ? "board" : null;
+    const nextGapView = next === "gaps" && options?.gapView === "outline" ? "outline" : "list";
+    setGapView(nextGapView);
+    setGapFocusSection(next === "gaps" && options?.gapSection ? options.gapSection : null);
     lastLocateRef.current = `||${param}|${knowledgeParams.filter ?? ""}|${knowledgeParams.change ?? ""}`;
     if (navigation) {
       navigation.push(
@@ -2200,9 +2255,48 @@ export function ResearchWorkbench({
           reqView: nextReqView,
           filter: knowledgeParams.filter,
           change: knowledgeParams.change,
+          gapView: nextGapView === "outline" ? "outline" : null,
         }),
       );
     }
+  };
+
+  const startWithImport = async (trigger?: HTMLElement | null) => {
+    try {
+      await knowledgeBase.ensureReady();
+    } catch (error) {
+      setNotice(`${RESEARCH_COPY.ensureKnowledgeBaseFailed}：${errorText(error)}`);
+      return;
+    }
+    deliverTriggerRef.current =
+      trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    setDeliverMode("text");
+    setDeliverSeedNote("");
+    setDeliverOpen(true);
+    setFocusDropTick((tick) => tick + 1);
+  };
+
+  const startWithOutline = async () => {
+    try {
+      await knowledgeBase.ensureReady();
+    } catch (error) {
+      setNotice(`${RESEARCH_COPY.ensureKnowledgeBaseFailed}：${errorText(error)}`);
+      return;
+    }
+    selectZone("gaps", { gapView: "outline" });
+  };
+
+  const changeGapView = (next: "list" | "outline") => {
+    setGapView(next);
+    if (!navigation) return;
+    navigation.push(
+      workbenchUrl(slug, "research", {
+        project: project.id,
+        req: selected?.id ?? null,
+        zone: "gaps",
+        gapView: next === "outline" ? "outline" : null,
+      }),
+    );
   };
 
   const changeReqView = (next: RequirementViewKey) => {
@@ -2285,6 +2379,7 @@ export function ResearchWorkbench({
     // view with the created material focused so its parse/extraction state is
     // visible immediately.
     setZone("materials");
+    clearGapViewInUrl("materials");
     setFocusMaterialId(materialId);
     setFocusAnchor(null);
     setActiveDomain("all");
@@ -2309,6 +2404,7 @@ export function ResearchWorkbench({
       knowledge: [row.entry.id],
     });
     setZone("requirements");
+    clearGapViewInUrl("requirements");
     setFocusMaterialId(null);
     setKnowledgeFilter(ALL_KNOWLEDGE_FILTER);
   };
@@ -2599,9 +2695,16 @@ export function ResearchWorkbench({
           {zone === "overview" ? (
             <ResearchOverview
               projectName={project.title}
+              projectLeadName={projectLeadName}
               model={overview}
               onSelectZone={selectZone}
-              onAddMaterial={(trigger) => openDeliver("text", trigger)}
+              onAddMaterial={(trigger) => void startWithImport(trigger)}
+              onStartWithOutline={() => void startWithOutline()}
+              onOpenDocsWorkbench={() =>
+                onOpenWorkbench(
+                  workbenchUrl(slug, "docs", { project: project.id, scenario: "research" }),
+                )
+              }
             />
           ) : zone === "gaps" ? (
             <div className="grid min-h-0 min-w-0 grid-cols-1 content-start gap-3 overflow-y-auto pr-0.5">
@@ -2620,6 +2723,9 @@ export function ResearchWorkbench({
                   );
                   if (material) selectMaterial(material);
                 }}
+                view={zone === "gaps" ? gapView : "list"}
+                focusSection={gapFocusSection ?? undefined}
+                onChangeView={changeGapView}
               />
             </div>
           ) : zone === "deliverables" ? (

@@ -177,6 +177,34 @@ export {
 } from "./deliverable-model";
 export { ResearchDeliverablePanel, type ResearchDeliverablePanelProps } from "./research-deliverable";
 export { GapPanel, latestFollowUpDoc, type GapPanelProps } from "./gap-panel";
+export { GapOutlineView, type GapOutlineViewProps } from "./gap-outline";
+export {
+  GAP_VIEW_PARAMS,
+  parseGapViewParam,
+  type GapViewKey,
+} from "./zones";
+export {
+  buildResearchOverview,
+  formatOverviewActivityTime,
+  formatResearchOverviewUpdatedAt,
+  formatResearchUpdatedAt,
+  parseOverviewTimestamp,
+  projectLeadDisplayName,
+  researchProjectDocIds,
+  type OverviewActivityItem,
+  type OverviewKnowledgeStates,
+  type OverviewPendingSummary,
+  type OverviewTodoConflict,
+  type OverviewTodoGaps,
+  type OverviewTodoItem,
+  type OverviewTodoMaterial,
+  type OverviewTodoReview,
+  type ResearchOverviewInput,
+  type ResearchOverviewModel,
+  type ResearchOverviewProposal,
+  type ResearchOverviewRequirement,
+  type ResearchOverviewReviewRecord,
+} from "./overview-model";
 export {
   RequirementSpecPanel,
   type RequirementSpecPanelProps,

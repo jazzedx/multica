@@ -461,3 +461,44 @@ describe("GapPanel", () => {
     ).toBeTruthy();
   });
 });
+
+describe("GapPanel outline view and section focus", () => {
+  it("renders the standard outline view with 7 groups / 21 items and a back action", () => {
+    const onChangeView = vi.fn();
+    renderPanel({ view: "outline", onChangeView });
+
+    const outline = document.querySelector("[data-gap-outline]") as HTMLElement;
+    expect(outline).toBeTruthy();
+    expect(outline.querySelector("[data-gap-outline-total]")?.textContent).toMatch(/\d+ \/ 21（\d+%）/);
+    expect(outline.querySelectorAll("[data-gap-outline-group]")).toHaveLength(7);
+    expect(outline.querySelectorAll("[data-gap-outline-item]")).toHaveLength(21);
+    expect(outline.querySelector('[data-gap-outline-item][data-covered="true"]')).toBeTruthy();
+    const missing = outline.querySelector(
+      '[data-gap-outline-item][data-covered="false"]',
+    ) as HTMLElement;
+    expect(missing).toBeTruthy();
+    expect(missing.textContent).toContain(RESEARCH_COPY.gap.outlineMissingBadge);
+    expect(missing.querySelector("[data-gap-outline-question]")?.textContent).toContain("关于「");
+
+    // The existing gap lists stay available below the outline view.
+    expect(document.querySelectorAll("[data-gap-section]")).toHaveLength(3);
+    expect(document.querySelectorAll("[data-gap-item]").length).toBeGreaterThan(10);
+
+    fireEvent.click(document.querySelector("[data-gap-outline-back]") as HTMLElement);
+    expect(onChangeView).toHaveBeenCalledWith("list");
+  });
+
+  it("does not render the outline view in the default list view", () => {
+    renderPanel();
+    expect(document.querySelector("[data-gap-outline]")).toBeNull();
+  });
+
+  it("focuses the requested gap section", async () => {
+    renderPanel({ focusSection: "customer" });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        document.querySelector('[data-gap-section="customer"] h3'),
+      ),
+    );
+  });
+});

@@ -32,6 +32,7 @@ import {
   type GapItem,
   type GapKind,
 } from "./gap-model";
+import { GapOutlineView } from "./gap-outline";
 import {
   FOLLOW_UP_DOC_CATEGORY,
   isRevisionConflict,
@@ -107,6 +108,12 @@ export interface GapPanelProps {
   onOpenMaterial?: (materialId: string) => void;
   /** MULT-251 refinement summary; when omitted the counts are derived from the catalog. */
   refinement?: CoverageRefinementInput | null;
+  /** Gap zone view; `outline` renders the standard-outline coverage view above the lists. */
+  view?: "list" | "outline";
+  /** Focus one gap section after entering the zone. */
+  focusSection?: "missing" | "conflict" | "customer";
+  /** Switch the gaps view (the workbench syncs the URL). */
+  onChangeView?: (view: "list" | "outline") => void;
 }
 
 const SECTION_ORDER: readonly GapKind[] = ["missing", "conflict", "customer"];
@@ -121,6 +128,9 @@ export function GapPanel({
   onOpenEntry,
   onOpenMaterial,
   refinement,
+  view = "list",
+  focusSection,
+  onChangeView,
 }: GapPanelProps) {
   const createDoc = useCreateDoc();
   const updateDoc = useUpdateDoc();
@@ -147,6 +157,19 @@ export function GapPanel({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"save" | "answer" | null>(null);
   const loadedKeyRef = useRef<string>("");
+  const sectionRefs = useRef<Partial<Record<GapKind, HTMLElement | null>>>({});
+
+  // Locate the requested gap section (from an overview todo/card link).
+  useEffect(() => {
+    if (!focusSection) return;
+    const target = sectionRefs.current[focusSection];
+    if (!target) return;
+    if (typeof target.scrollIntoView === "function") {
+      target.scrollIntoView({ block: "start" });
+    }
+    const heading = target.querySelector<HTMLElement>("h3");
+    heading?.focus();
+  }, [focusSection]);
 
   const followUpDoc = useMemo(() => latestFollowUpDoc(catalog), [catalog]);
   const followUpDocId = followUpDoc?.docId ?? null;
@@ -404,6 +427,22 @@ export function GapPanel({
         ) : null}
       </div>
 
+      {view === "outline" ? (
+        <div className="grid min-w-0 gap-2">
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            data-gap-outline-back
+            onClick={() => onChangeView?.("list")}
+            className={cn("self-start", focusRing())}
+          >
+            {RESEARCH_COPY.gap.outlineBackToList}
+          </Button>
+          <GapOutlineView coverage={gaps.coverage} />
+        </div>
+      ) : null}
+
       {notice ? (
         <p
           role="status"
@@ -431,12 +470,17 @@ export function GapPanel({
         return (
           <section
             key={kind}
+            ref={(node) => {
+              sectionRefs.current[kind] = node;
+            }}
             data-gap-section={kind}
             aria-label={sectionTitle[kind]}
             className="grid min-w-0 gap-2 rounded-xl border bg-card p-3"
           >
             <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h3 className="text-label font-semibold">{sectionTitle[kind]}</h3>
+              <h3 tabIndex={-1} className="text-label font-semibold outline-none">
+                {sectionTitle[kind]}
+              </h3>
               <Badge variant="outline" className="tabular-nums">
                 {sectionGaps.length}
               </Badge>
