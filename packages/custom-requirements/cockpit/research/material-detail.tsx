@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { useUpdateDoc } from "@multica/core/docs";
@@ -10,7 +10,7 @@ import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
 import { RESEARCH_COPY } from "./copy";
 import { hasResolvableMaterialAttachment, isLockedEntry, knowledgeLinkedToMaterial, materialAttachmentHref, materialDisplayName, materialDocTitle, parseMaterialAttachments, type EntryChangeInfo, type KnowledgeBaseEntry, type KnowledgeBaseMaterial, type ProjectKnowledgeBase } from "./model";
-import { isMaterialParseReady, parseMaterialMeta, splitMaterialParagraphs } from "./evidence-model";
+import { isMaterialParseReady, materialSpeakerSummary, parseMaterialMeta, resolveMaterialParagraphs } from "./evidence-model";
 import { retryMaterialParse, supplementMaterialBody } from "./evidence-pipeline";
 import { MaterialParagraphs } from "./material-paragraphs";
 import { pageState } from "./knowledge-model";
@@ -35,6 +35,14 @@ function ErrorLine({ children }: { children: React.ReactNode }) {
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+function parseStatusTone(status: string): "success" | "failed" | "pending" {
+  if (status === "已解析") return "success";
+  if (status === "解析失败") return "failed";
+  return "pending";
+}
+
+const chipClass = "flex min-w-0 items-center gap-1 rounded-md border border-surface-border bg-background px-1.5 py-0.5 text-caption text-muted-foreground";
 
 function EntryStatusBadge({
   entry,
@@ -125,18 +133,24 @@ export function MaterialDetail({
   const materialDoc = docQuery.data;
   const currentMaterialName = materialDisplayName(material);
   const displayName = nameOverride ?? currentMaterialName;
+  const bodyRef = useRef<HTMLElement>(null);
   const meta = parseMaterialMeta(material);
-  const paragraphs = useMemo(
-    () => splitMaterialParagraphs(material.searchableText, material.speaker),
-    [material.searchableText, material.speaker],
-  );
+  const paragraphs = useMemo(() => resolveMaterialParagraphs(material), [material]);
+  const speakerSummary = useMemo(() => materialSpeakerSummary(material), [material]);
   const extractionAttachments = attachments.length > 0 ? attachments : material.attachments;
+  const originalAttachment = extractionAttachments[0] ?? null;
   const parseReady = isMaterialParseReady(material);
   const canExtract =
     Boolean(docId) &&
     parseReady &&
     (material.searchableText.trim().length > 0 ||
       hasResolvableMaterialAttachment(extractionAttachments));
+  const focusBody = () => {
+    const node = bodyRef.current;
+    if (!node) return;
+    node.scrollIntoView?.({ block: "start" });
+    node.focus?.();
+  };
 
   useEffect(() => {
     setRenaming(false);
@@ -243,39 +257,137 @@ export function MaterialDetail({
             <span className="mr-2 font-mono text-label text-muted-foreground">{material.materialId}</span>
             {displayName}
           </h3>
-          {docId && !renaming ? (
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            {originalAttachment ? (
+              <a
+                data-material-original
+                href={materialAttachmentHref(originalAttachment.url)}
+                target="_blank"
+                rel="noreferrer"
+                className={cn(
+                  "inline-flex h-7 items-center justify-center rounded-md border border-surface-border bg-background px-2 text-caption font-medium text-foreground transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40",
+                  focusRing(),
+                )}
+              >
+                {RESEARCH_COPY.evidence.originalAction}
+              </a>
+            ) : (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-material-original
+                onClick={focusBody}
+              >
+                {RESEARCH_COPY.evidence.originalAction}
+              </Button>
+            )}
             <Button
               type="button"
               size="xs"
               variant="outline"
-              data-material-rename
-              onClick={() => {
-                setNameDraft(displayName);
-                setRenameError(null);
-                setRenaming(true);
-              }}
+              data-material-extract
+              disabled={!canExtract || extracting}
+              title={!parseReady ? RESEARCH_COPY.evidence.notReadyToExtract : undefined}
+              onClick={() =>
+                onExtractMaterial({
+                  materialId: material.materialId,
+                  searchableText: material.searchableText,
+                  relatedRequirements: material.relatedRequirements,
+                  attachments: extractionAttachments,
+                })
+              }
             >
-              {RESEARCH_COPY.materialRename}
+              {extracting ? RESEARCH_COPY.materialGeneratingDrafts : RESEARCH_COPY.materialReextract}
             </Button>
-          ) : null}
+            {extracting ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-material-extract-cancel
+                onClick={onCancelExtract}
+              >
+                {RESEARCH_COPY.materialCancelExtract}
+              </Button>
+            ) : null}
+            {docId && !renaming ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-material-rename
+                onClick={() => {
+                  setNameDraft(displayName);
+                  setRenameError(null);
+                  setRenaming(true);
+                }}
+              >
+                {RESEARCH_COPY.materialRename}
+              </Button>
+            ) : null}
+          </div>
         </div>
         <p className="mt-1 break-words text-caption text-muted-foreground">
           {RESEARCH_COPY.canvasVerify(displayName)}
         </p>
-        <dl className="mt-1 flex min-w-0 flex-wrap gap-x-3 gap-y-0.5 text-caption text-muted-foreground">
+        <dl data-material-meta className="mt-1.5 flex min-w-0 flex-wrap gap-1.5">
           {material.materialType ? (
-            <div className="flex gap-1"><dt>{RESEARCH_COPY.materialTypeLabel}</dt><dd className="text-foreground">{material.materialType}</dd></div>
+            <div className={chipClass}>
+              <dt>{RESEARCH_COPY.materialTypeLabel}</dt>
+              <dd className="text-foreground">{material.materialType}</dd>
+            </div>
           ) : null}
-          <div className="flex gap-1"><dt>{RESEARCH_COPY.materialSourceLabel}</dt><dd className="text-foreground">{material.source || "—"}</dd></div>
-          <div className="flex gap-1"><dt>{RESEARCH_COPY.evidence.collectedAtLabel}</dt><dd className="text-foreground">{material.collectedAt || "—"}</dd></div>
-          {material.speaker ? (
-            <div className="flex gap-1"><dt>{RESEARCH_COPY.evidence.speakerLabel}</dt><dd className="text-foreground">{material.speaker}</dd></div>
+          <div className={chipClass}>
+            <dt>{RESEARCH_COPY.materialSourceLabel}</dt>
+            <dd className="text-foreground">{material.source || "—"}</dd>
+          </div>
+          <div className={chipClass}>
+            <dt>{RESEARCH_COPY.evidence.collectedAtLabel}</dt>
+            <dd className="text-foreground">{material.collectedAt || "—"}</dd>
+          </div>
+          {speakerSummary ? (
+            <div className={chipClass}>
+              <dt>{RESEARCH_COPY.evidence.speakerLabel}</dt>
+              <dd className="text-foreground">
+                {speakerSummary.role
+                  ? `${speakerSummary.speaker}（${speakerSummary.role}）`
+                  : speakerSummary.speaker}
+              </dd>
+            </div>
           ) : null}
-          <div className="flex gap-1">
+          <div className={chipClass}>
             <dt>{RESEARCH_COPY.evidence.parseStatusLabel}</dt>
-            <dd className="text-foreground" data-material-parse-status>{meta.status}</dd>
+            <dd className="text-foreground">
+              <Badge
+                variant="outline"
+                data-material-parse-status
+                data-parse-status-tone={parseStatusTone(meta.status)}
+                className={cn(
+                  parseStatusTone(meta.status) === "success" && "border-success/40 text-success",
+                  parseStatusTone(meta.status) === "failed" && "border-destructive/40 text-destructive",
+                  parseStatusTone(meta.status) === "pending" && "border-warning/40 text-warning",
+                )}
+              >
+                {meta.status}
+              </Badge>
+            </dd>
           </div>
         </dl>
+        {meta.method === "补录" ? (
+          <p data-parse-method className="mt-1 text-caption text-muted-foreground">
+            {`${RESEARCH_COPY.evidence.parseMethodLabel}：${meta.method}`}
+          </p>
+        ) : null}
+        {parseReady ? (
+          <p
+            data-readonly-notice
+            title={RESEARCH_COPY.evidence.readonlyBlocked}
+            className="mt-1 text-caption text-muted-foreground"
+          >
+            {RESEARCH_COPY.evidence.readonlyNotice(paragraphs.length, linkedKnowledge.length)}
+          </p>
+        ) : null}
         {renaming ? (
           <div className="mt-2 grid min-w-0 gap-1.5">
             <label htmlFor="research-material-name" className="text-caption font-medium text-muted-foreground">
@@ -386,46 +498,16 @@ export function MaterialDetail({
         </p>
       ) : null}
 
-      <section className="grid min-w-0 grid-cols-1 gap-2">
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <h4 className="text-label font-semibold">{RESEARCH_COPY.materialBodyTitle}</h4>
-          <div className="flex flex-wrap items-center gap-2">
-            {parseReady ? (
-              <span data-readonly-notice className="text-caption text-muted-foreground">
-                {RESEARCH_COPY.evidence.readonlyNotice(paragraphs.length)}
-              </span>
-            ) : null}
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              data-material-extract
-              disabled={!canExtract || extracting}
-              title={!parseReady ? RESEARCH_COPY.evidence.notReadyToExtract : undefined}
-              onClick={() =>
-                onExtractMaterial({
-                  materialId: material.materialId,
-                  searchableText: material.searchableText,
-                  relatedRequirements: material.relatedRequirements,
-                  attachments: extractionAttachments,
-                })
-              }
-            >
-              {extracting ? RESEARCH_COPY.materialGeneratingDrafts : RESEARCH_COPY.materialGenerateDrafts}
-            </Button>
-            {extracting ? (
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                data-material-extract-cancel
-                onClick={onCancelExtract}
-              >
-                {RESEARCH_COPY.materialCancelExtract}
-              </Button>
-            ) : null}
-          </div>
-        </div>
+      <section
+        ref={bodyRef}
+        tabIndex={-1}
+        data-material-body
+        className="grid min-w-0 grid-cols-1 gap-2 outline-none"
+      >
+        <h4 className="text-label font-semibold">{RESEARCH_COPY.materialBodyTitle}</h4>
+        <p data-anchor-hint className="min-w-0 break-words text-caption text-muted-foreground">
+          {RESEARCH_COPY.evidence.anchorHint}
+        </p>
         <MaterialParagraphs
           materialId={material.materialId}
           paragraphs={paragraphs}

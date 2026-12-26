@@ -2873,6 +2873,7 @@ export function ResearchWorkbench({
                       <ConflictArbitration
                         proposal={conflictProposal}
                         entry={conflictPage?.entry ?? null}
+                        catalog={catalog}
                         change={conflictPage ? entryChanges[conflictPage.id] ?? null : null}
                         actor={reviewActor}
                         records={reviewStore.records}

@@ -5,7 +5,13 @@ import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
 import { RESEARCH_COPY } from "./copy";
-import type { EntryChangeInfo, KnowledgeBaseEntry } from "./model";
+import { EvidenceReferenceCard } from "./evidence-reference-card";
+import {
+  formatEvidenceRef,
+  parseEvidenceRef,
+  resolveEvidenceRef,
+} from "./evidence-references";
+import type { EntryChangeInfo, KnowledgeBaseEntry, ProjectKnowledgeBase } from "./model";
 import { pageState } from "./knowledge-model";
 import { KnowledgeStateBadge } from "./knowledge-page";
 import {
@@ -22,6 +28,7 @@ const inputClass =
 export interface ConflictArbitrationProps {
   proposal: ChangeProposal | null;
   entry: KnowledgeBaseEntry | null;
+  catalog?: ProjectKnowledgeBase;
   change?: EntryChangeInfo | null;
   actor: string;
   records: readonly ReviewRecord[];
@@ -69,6 +76,7 @@ function EvidenceRefList({
 export function ConflictArbitration({
   proposal,
   entry,
+  catalog,
   change,
   actor,
   records,
@@ -162,29 +170,44 @@ export function ConflictArbitration({
           </p>
           {incomingQuotes.length > 0 ? (
             <ul className="grid min-w-0 gap-1">
-              {incomingQuotes.map((quote, index) => (
-                <li
-                  key={`${quote.materialId}-${quote.evidenceRef}-${index}`}
-                  className="flex min-w-0 flex-wrap items-start gap-1.5 text-caption"
-                >
-                  <span className="font-mono text-muted-foreground">{quote.materialId}</span>
-                  <span className="min-w-0 flex-1 whitespace-pre-wrap break-words text-foreground">
-                    {quote.quote}
-                  </span>
-                  {quote.evidenceRef ? (
-                    <button
-                      type="button"
-                      onClick={() => onLocate(quote.evidenceRef)}
-                      aria-label={copy.locateRef(quote.evidenceRef)}
-                      className={cn("shrink-0 text-primary underline underline-offset-2", focusRing)}
-                    >
-                      {copy.locate}
-                    </button>
-                  ) : (
-                    <span className="shrink-0 text-warning">{copy.unresolvedRef}</span>
-                  )}
-                </li>
-              ))}
+              {incomingQuotes.map((quote, index) => {
+                const ref = quote.evidenceRef ? parseEvidenceRef(quote.evidenceRef) : null;
+                const resolved = ref && catalog ? resolveEvidenceRef(catalog, ref) : null;
+                if (ref && resolved) {
+                  return (
+                    <li key={`${quote.materialId}-${quote.evidenceRef}-${index}`} className="min-w-0">
+                      <EvidenceReferenceCard
+                        evidence={resolved}
+                        reviewLocate={formatEvidenceRef(ref)}
+                        onOpen={(next) => onLocate(formatEvidenceRef(next))}
+                      />
+                    </li>
+                  );
+                }
+                return (
+                  <li
+                    key={`${quote.materialId}-${quote.evidenceRef}-${index}`}
+                    className="flex min-w-0 flex-wrap items-start gap-1.5 text-caption"
+                  >
+                    <span className="font-mono text-muted-foreground">{quote.materialId}</span>
+                    <span className="min-w-0 flex-1 whitespace-pre-wrap break-words text-foreground">
+                      {quote.quote}
+                    </span>
+                    {quote.evidenceRef ? (
+                      <button
+                        type="button"
+                        onClick={() => onLocate(quote.evidenceRef)}
+                        aria-label={copy.locateRef(quote.evidenceRef)}
+                        className={cn("shrink-0 text-primary underline underline-offset-2", focusRing)}
+                      >
+                        {copy.locate}
+                      </button>
+                    ) : (
+                      <span className="shrink-0 text-warning">{copy.unresolvedRef}</span>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           ) : null}
           <EvidenceRefList refs={conflict?.incoming.evidenceRefs ?? proposal.proposed.evidenceRefs} onLocate={onLocate} />
