@@ -15,9 +15,15 @@ vi.mock("../navigation", () => ({ AppLink: "a" }));
 vi.mock("../issues/utils/status-label", () => ({ useStatusLabel: () => (key: string) => key }));
 
 const listIssues = vi.fn();
+const getLinkedIssue = vi.fn();
 vi.mock("@multica/core/api", () => ({
-  api: { listIssues: (...args: unknown[]) => listIssues(...args) },
+  api: {
+    listIssues: (...args: unknown[]) => listIssues(...args),
+    getExperienceFeedbackLinkedIssue: (...args: unknown[]) => getLinkedIssue(...args),
+  },
 }));
+vi.mock("../common/relative-time", () => ({ RelativeTime: ({ value }: { value: string }) => <span>{value}</span> }));
+vi.mock("../editor", () => ({ ReadonlyContent: ({ content }: { content: string }) => <div>{content}</div> }));
 vi.mock("@multica/core/hooks", () => ({
   useWorkspaceId: () => "ws-1",
 }));
@@ -27,6 +33,7 @@ import { FeedbackLinkedIssueCell } from "./feedback-linked-issue-cell";
 afterEach(() => {
   cleanup();
   listIssues.mockReset();
+  getLinkedIssue.mockReset();
 });
 
 function buildRow(overrides: Partial<ExperienceFeedbackListItem> = {}): ExperienceFeedbackListItem {
@@ -179,5 +186,43 @@ describe("FeedbackLinkedIssueCell", () => {
     );
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.getByText("VERT-FEAT-6")).toBeInTheDocument();
+  });
+
+  it("opens a task of another workspace read-only in place", async () => {
+    getLinkedIssue.mockResolvedValue({
+      id: "i-9",
+      identifier: "HUB-12",
+      title: "远端任务标题",
+      description: "任务详情内容",
+      status: "in_progress",
+      status_category: "in_progress",
+      priority: "high",
+      assignee_name: "张三",
+      creator_name: "李四",
+      created_at: "2026-12-16T09:00:00Z",
+      updated_at: "2026-12-16T10:00:00Z",
+      labels: [],
+      read_only: true,
+    });
+    renderCell(
+      <FeedbackLinkedIssueCell
+        row={buildRow({
+          linked_issue: {
+            id: "i-9",
+            identifier: "HUB-12",
+            status: "in_progress",
+            status_category: "in_progress",
+            read_only: true,
+          },
+        })}
+      />,
+    );
+    expect(screen.queryByRole("link", { name: "HUB-12" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "HUB-12" }));
+
+    expect(await screen.findByText("远端任务标题")).toBeInTheDocument();
+    expect(screen.getByText("任务详情内容")).toBeInTheDocument();
+    expect(screen.getByText("只读")).toBeInTheDocument();
+    expect(getLinkedIssue).toHaveBeenCalledWith("ws-1", "VERT-BUG-1", "i-9");
   });
 });

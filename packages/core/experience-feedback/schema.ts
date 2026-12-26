@@ -5,6 +5,7 @@ import {
   ExperienceFeedbackSourceIssueSchema,
   ExperienceFeedbackCommentSchema,
   ExperienceFeedbackEventSchema,
+  ExperienceFeedbackLinkedIssueDetailSchema,
   ExperienceFeedbackListItemSchema,
   ExperienceFeedbackListResponseSchema,
   ExperienceFeedbackReporterSchema,
@@ -12,6 +13,7 @@ import {
   ExperienceFeedbackTransitionSchema,
   type ExperienceFeedbackComment,
   type ExperienceFeedbackDetail,
+  type ExperienceFeedbackLinkedIssueDetail,
   type ExperienceFeedbackListItem,
   type ExperienceFeedbackReporter,
   type ExperienceFeedbackSummary,
@@ -157,6 +159,19 @@ export function parseExperienceFeedbackDetail(raw: unknown): ExperienceFeedbackD
     if (row) sourceIssues.push(row);
   }
   return { ...item, body: envelope.body, events, attachments, source_issues: sourceIssues };
+}
+
+export function parseExperienceFeedbackLinkedIssueDetail(
+  raw: unknown,
+): ExperienceFeedbackLinkedIssueDetail | null {
+  const detail = parseWithFallback<ExperienceFeedbackLinkedIssueDetail | null>(
+    raw,
+    ExperienceFeedbackLinkedIssueDetailSchema,
+    null,
+    { endpoint: "GET /api/workspaces/:id/experience-feedback/:ref/linked-issues/:issueId" },
+  );
+  if (!detail || !detail.id || !detail.identifier) return null;
+  return detail;
 }
 
 export function parseExperienceFeedbackComments(raw: unknown): ExperienceFeedbackComment[] {

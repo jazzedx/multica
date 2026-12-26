@@ -7,6 +7,7 @@ import { api } from "../api";
 export {
   parseExperienceFeedbackComments,
   parseExperienceFeedbackDetail,
+  parseExperienceFeedbackLinkedIssueDetail,
   parseExperienceFeedbackList,
   parseExperienceFeedbackListItem,
   parseExperienceFeedbackReporters,
@@ -21,6 +22,8 @@ export const experienceFeedbackKeys = {
   summary: (wsId: string) => [...experienceFeedbackKeys.all(wsId), "summary"] as const,
   detail: (wsId: string, ref: string) =>
     [...experienceFeedbackKeys.all(wsId), "detail", ref] as const,
+  linkedIssue: (wsId: string, ref: string, issueId: string) =>
+    [...experienceFeedbackKeys.all(wsId), "linked-issue", ref, issueId] as const,
   comments: (wsId: string, ref: string) =>
     [...experienceFeedbackKeys.all(wsId), "comments", ref] as const,
   reporters: (wsId: string) => [...experienceFeedbackKeys.all(wsId), "reporters"] as const,
@@ -107,6 +110,18 @@ export function experienceFeedbackDetailOptions(wsId: string, ref: string) {
     queryKey: experienceFeedbackKeys.detail(wsId, ref),
     queryFn: () => api.getExperienceFeedbackDetail(wsId, ref),
     enabled: !!wsId && !!ref,
+  });
+}
+
+export function experienceFeedbackLinkedIssueOptions(
+  wsId: string,
+  ref: string,
+  issueId: string,
+) {
+  return queryOptions({
+    queryKey: experienceFeedbackKeys.linkedIssue(wsId, ref, issueId),
+    queryFn: () => api.getExperienceFeedbackLinkedIssue(wsId, ref, issueId),
+    enabled: !!wsId && !!ref && !!issueId,
   });
 }
 

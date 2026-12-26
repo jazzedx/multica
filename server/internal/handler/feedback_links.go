@@ -49,7 +49,7 @@ func changeFeedbackLinks(row db.ExperienceFeedback, action string, id pgtype.UUI
 
 // Resolve the whole page at once. A missing or inaccessible issue must never
 // expose its number, status or existence through a duplicate-work warning.
-func (h *Handler) feedbackLinks(r *http.Request, rows []db.ExperienceFeedback, prefix string) map[pgtype.UUID]ExperienceFeedbackLinkedIssueView {
+func (h *Handler) feedbackLinks(r *http.Request, rows []db.ExperienceFeedback, prefix string, readOnly bool) map[pgtype.UUID]ExperienceFeedbackLinkedIssueView {
 	var ids []pgtype.UUID
 	for _, row := range rows {
 		ids = append(ids, feedbackLinkIDs(row)...)
@@ -65,6 +65,7 @@ func (h *Handler) feedbackLinks(r *http.Request, rows []db.ExperienceFeedback, p
 			ID: uuidToString(id), Identifier: prefix + "-" + strconv.Itoa(int(issue.Number)), Status: issue.Status,
 			StatusName:     resolver.Name(r.Context(), h.Queries, issue.Status),
 			StatusCategory: issuestatus.WireCategory(issue.Status, resolver.Category(r.Context(), h.Queries, issue.Status)),
+			ReadOnly:       readOnly,
 		}
 	}
 	return result

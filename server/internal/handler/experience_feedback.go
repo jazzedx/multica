@@ -136,6 +136,9 @@ type ExperienceFeedbackLinkedIssueView struct {
 	StatusName     string `json:"status_name,omitempty"`
 	ID             string `json:"id"`
 	Identifier     string `json:"identifier"`
+	// ReadOnly marks a task of another workspace that the viewer may inspect
+	// but not open or change (VTX-452).
+	ReadOnly bool `json:"read_only,omitempty"`
 }
 
 type ExperienceFeedbackPermissions struct {
@@ -532,12 +535,10 @@ func (h *Handler) experienceFeedbackItems(r *http.Request, acc experienceFeedbac
 			}
 		}
 	}
-	// Seeing a feedback in its submitting workspace grants no access to
-	// the hub's issues, even when those issues have no project.
-	var links map[pgtype.UUID]ExperienceFeedbackLinkedIssueView
-	if acc.seesHub() {
-		links = h.feedbackLinks(r, rows, prefix)
-	}
+	// A viewer outside the hub sees a linked task read-only when the task is
+	// visible to them (no private project of the hub hides it). Hub members
+	// open the task in the hub itself.
+	links := h.feedbackLinks(r, rows, prefix, !acc.seesHub())
 	ids := db.ListFeedbackActorNamesParams{WorkspaceID: wsID}
 	for _, row := range rows {
 		ids.UserIds = append(ids.UserIds, row.ReporterUserID)
@@ -632,7 +633,10 @@ func experienceFeedbackItem(
 		}
 	}
 	_, primaryVisible := links[row.LinkedIssueID]
-	if row.HandlerType.String == "member" && row.HandlerID.Valid && (!row.LinkedIssueID.Valid || primaryVisible) {
+	// Outside the hub the header keeps hiding the assignee of a linked task;
+	// the task itself is readable there now, but not its assignment.
+	handlerVisible := !row.LinkedIssueID.Valid || (acc.seesHub() && primaryVisible)
+	if row.HandlerType.String == "member" && row.HandlerID.Valid && handlerVisible {
 		item.Handler = &ExperienceFeedbackHandlerView{
 			Type: row.HandlerType.String,
 			ID:   uuidToString(row.HandlerID),

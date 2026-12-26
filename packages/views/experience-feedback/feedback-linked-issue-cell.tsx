@@ -14,6 +14,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { useDebouncedValue } from "../common/use-debounced-value";
 import { CollectionEmptyValue } from "../layout/collection-list";
 import { DeferredPopup } from "../common/deferred-popup";
+import { FeedbackLinkedIssueDialog } from "./feedback-linked-issue-dialog";
 import {
   PickerEmpty,
   PickerItem,
@@ -52,6 +53,8 @@ export function FeedbackLinkedIssueCell({
   const count = links.filter((issue) => issue.status_category === "in_progress").length;
   const paths = useWorkspacePaths();
   const { t } = useT("issues");
+  const [openIssueId, setOpenIssueId] = useState<string | null>(null);
+  const openIssue = links.find((issue) => issue.id === openIssueId) ?? null;
 
   if (!onLink && !links.length) return showEmptyValue ? <CollectionEmptyValue /> : null;
   const trigger = (
@@ -75,21 +78,55 @@ export function FeedbackLinkedIssueCell({
       {label && <span className="text-muted-foreground">{label}</span>}
       {links.map((issue) => (
         <span key={issue.id} className="inline-flex min-w-0 max-w-full items-center gap-1">
-          <AppLink
-            href={paths.issueDetail(issueRouteRef(issue))}
-            onClick={(e) => e.stopPropagation()}
-            className="shrink-0 font-mono text-info hover:underline"
-          >
-            {issue.identifier}
-          </AppLink>
+          {issue.read_only ? (
+            // A task of another workspace opens here read-only instead of
+            // navigating away to a workspace the viewer does not belong to.
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setOpenIssueId(issue.id);
+              }}
+              className="shrink-0 rounded-sm font-mono text-info hover:underline"
+            >
+              {issue.identifier}
+            </button>
+          ) : (
+            <AppLink
+              href={paths.issueDetail(issueRouteRef(issue))}
+              onClick={(e) => e.stopPropagation()}
+              className="shrink-0 font-mono text-info hover:underline"
+            >
+              {issue.identifier}
+            </AppLink>
+          )}
           {issue.status && (
-            <LinkedIssueStatus wsId={wsId} status={issue.status} category={issue.status_category} />
+            <LinkedIssueStatus
+              wsId={wsId}
+              status={issue.status}
+              category={issue.status_category}
+              name={issue.status_name}
+            />
           )}
         </span>
       ))}
       {count > 1 && (
         <span className="text-caption font-medium text-warning">
           {t(($) => $.feedback_links.warning, { count })}
+        </span>
+      )}
+      {openIssue && (
+        <span onClick={(e) => e.stopPropagation()}>
+          <FeedbackLinkedIssueDialog
+            wsId={wsId}
+            refId={row.display_id}
+            issueId={openIssue.id}
+            identifier={openIssue.identifier}
+            open
+            onOpenChange={(next) => {
+              if (!next) setOpenIssueId(null);
+            }}
+          />
         </span>
       )}
       {onLink && (
@@ -117,10 +154,12 @@ function LinkedIssueStatus({
   wsId,
   status,
   category,
+  name,
 }: {
   wsId: string;
   status: string;
   category?: string;
+  name?: string;
 }) {
   const statusLabel = useStatusLabel(wsId);
   return (
@@ -134,7 +173,7 @@ function LinkedIssueStatus({
             : "text-muted-foreground",
       )}
     >
-      {statusLabel(status)}
+      {name || statusLabel(status)}
     </span>
   );
 }
