@@ -9,6 +9,8 @@
  */
 
 import type { RunStatus } from "./model";
+import { workflowStatusLabel } from "../linear-flow/pipeline-nodes";
+import { chainStageOfRequirement, type ChainStageResult } from "../stage-chain/model";
 
 export type WorkspaceStatusCategory = "unstarted" | "started" | "done" | "closed";
 export type WorkspaceStatusFilter = "all" | WorkspaceStatusCategory;
@@ -61,6 +63,9 @@ export interface WorkspaceWorkItem {
   created_at: string;
   updated_at: string;
   url: string;
+  /** Derived server-side from the 需求 label and a non-empty description. */
+  is_requirement?: boolean;
+  has_description?: boolean;
 }
 
 export interface WorkspaceListPage {
@@ -129,7 +134,7 @@ export const WORKSPACE_STATUS_CATEGORY_LABEL: Record<WorkspaceStatusCategory, st
 };
 
 export const WORKSPACE_BUILTIN_STATUS_LABEL: Record<string, string> = {
-  backlog: "待办",
+  backlog: "需求池",
   todo: "待办",
   in_progress: "进行中",
   in_review: "待评审",
@@ -225,6 +230,8 @@ function parseWorkItem(raw: unknown): WorkspaceWorkItem {
     created_at: asString(record.created_at),
     updated_at: asString(record.updated_at),
     url: asString(record.url),
+    is_requirement: record.is_requirement === true,
+    has_description: record.has_description === true,
   };
 }
 
@@ -313,10 +320,23 @@ export function parseWorkspaceEnvelope(raw: unknown): WorkspaceEnvelope | null {
 export function workspaceStatusLabel(
   item: Pick<WorkspaceWorkItem, "status" | "status_name" | "status_category">,
 ): string {
+  const workflow = workflowStatusLabel(item.status);
+  if (workflow) return workflow;
   const builtIn = WORKSPACE_BUILTIN_STATUS_LABEL[item.status];
   if (builtIn) return builtIn;
   if (item.status_name) return item.status_name;
   return WORKSPACE_STATUS_CATEGORY_LABEL[item.status_category];
+}
+
+/** Shared chain stage for requirement rows in the console workspace list. */
+export function workspaceChainStageOf(item: WorkspaceWorkItem): ChainStageResult | null {
+  if (!item.is_requirement) return null;
+  return chainStageOfRequirement({
+    statusKey: item.status,
+    status: item.status_name,
+    requirementType: "标准",
+    specStatus: item.has_description ? "draft" : "missing",
+  });
 }
 
 export function workspaceStatusTone(category: WorkspaceStatusCategory): "gray" | "indigo" | "green" | "red" {

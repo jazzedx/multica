@@ -3,11 +3,12 @@
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
+import { ANALYSIS_GATE_TITLES, type AnalysisGateId } from "../../lifecycle";
 import {
-  ANALYSIS_GATE_SEQUENCE,
-  ANALYSIS_GATE_TITLES,
-  type AnalysisGateId,
-} from "../../lifecycle";
+  analysisGateStepsOf,
+  nextAnalysisGateOf,
+  type ChainStageResult,
+} from "../../stage-chain/model";
 import { DOCS_COPY } from "./copy";
 import { NodeMeta, SplitNodeActions, type SplitChildrenLoadState } from "./split-tree";
 import type { RequirementSplitNode } from "./split-tree-model";
@@ -19,23 +20,16 @@ import type { RequirementSplitNode } from "./split-tree-model";
 
 const COPY = DOCS_COPY.epicWorkspace;
 
-export type EpicGateState = "done" | "now" | "todo";
+export type EpicGateState = "done" | "now" | "todo" | "unstarted";
 
 export interface EpicGateStep {
   gateId: AnalysisGateId;
   state: EpicGateState;
 }
 
-/** Derives done/now/todo for G2–G5 from the requirement's current next gate. */
-export function epicGateSteps(nextGate: AnalysisGateId | null): EpicGateStep[] {
-  if (!nextGate) {
-    return ANALYSIS_GATE_SEQUENCE.map((gateId) => ({ gateId, state: "done" }));
-  }
-  const currentIndex = ANALYSIS_GATE_SEQUENCE.indexOf(nextGate);
-  return ANALYSIS_GATE_SEQUENCE.map((gateId, index) => ({
-    gateId,
-    state: index < currentIndex ? "done" : index === currentIndex ? "now" : "todo",
-  }));
+/** Derives done/now/todo/unstarted for G2–G5 from the shared chain stage. */
+export function epicGateSteps(stage: ChainStageResult): EpicGateStep[] {
+  return analysisGateStepsOf(stage);
 }
 
 function locateGateCard(gateId: AnalysisGateId) {
@@ -44,8 +38,8 @@ function locateGateCard(gateId: AnalysisGateId) {
   card?.scrollIntoView?.({ block: "start" });
 }
 
-export function EpicGateStrip({ nextGate }: { nextGate: AnalysisGateId | null }) {
-  const steps = epicGateSteps(nextGate);
+export function EpicGateStrip({ stage }: { stage: ChainStageResult }) {
+  const steps = epicGateSteps(stage);
   return (
     <section aria-label={COPY.gatesLabel} data-epic-gates className="grid min-w-0 gap-2">
       <ol className="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-4">
@@ -60,6 +54,7 @@ export function EpicGateStrip({ nextGate }: { nextGate: AnalysisGateId | null })
               state === "done" && "border-primary/30 bg-primary/5",
               state === "now" && "border-primary bg-background",
               state === "todo" && "border-dashed bg-background",
+              state === "unstarted" && "border-dashed bg-muted/20 text-muted-foreground",
             )}
           >
             <span className="flex min-w-0 items-center gap-1.5">
@@ -80,18 +75,26 @@ export function EpicGateStrip({ nextGate }: { nextGate: AnalysisGateId | null })
   );
 }
 
-export function EpicNextStrip({ nextGate }: { nextGate: AnalysisGateId | null }) {
+export function EpicNextStrip({ stage }: { stage: ChainStageResult }) {
+  const nextGate = nextAnalysisGateOf(stage);
+  const message =
+    stage.key === "research"
+      ? COPY.epicNextUnstarted
+      : nextGate
+        ? COPY.nextHint(`${COPY.gateCodes[nextGate]} ${ANALYSIS_GATE_TITLES[nextGate]}`)
+        : ["develop", "release", "done"].includes(stage.key)
+          ? COPY.epicNextAllPassed
+          : stage.nextAction;
   return (
     <section
       aria-label={COPY.nextStripLabel}
       data-epic-next-strip
       data-epic-next-gate={nextGate ?? "none"}
+      data-chain-stage={stage.key}
       className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/20 px-3 py-2"
     >
       <p className="min-w-0 flex-1 break-words text-caption text-muted-foreground">
-        {nextGate
-          ? COPY.nextHint(`${COPY.gateCodes[nextGate]} ${ANALYSIS_GATE_TITLES[nextGate]}`)
-          : COPY.nextAllPassed}
+        {message}
       </p>
       {nextGate ? (
         <Button

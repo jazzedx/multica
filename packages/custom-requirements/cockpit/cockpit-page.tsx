@@ -20,11 +20,14 @@ import { useDeliveryRequirements } from "../delivery-control/use-delivery-requir
 import { COCKPIT_COPY } from "./copy";
 import { DocsWorkbench } from "./docs";
 import { fiveStageOfRequirement } from "./five-stage";
+import { RequirementStageBadge } from "../stage-chain/stage-badge";
+import { chainStageOfRow } from "../stage-chain/model";
 import {
   requirementProgress,
   type RequirementProgress,
 } from "./model";
 import { DevWorkbench } from "./dev/dev-workbench";
+import { pendingAnalysisRequirements } from "./dev/model";
 import { IntakePanel, P3_COPY } from "./p3";
 import { RequirementDetail } from "./requirement-detail";
 import { ResearchWorkbench } from "./research/research-workbench";
@@ -41,7 +44,6 @@ import {
   resolveCockpitProjectContext,
   sliceRequirements,
   workbenchEmptyCopy,
-  workbenchSliceLabel,
   workbenchUrl,
   writeLastProjectId,
   type CockpitProjectState,
@@ -114,6 +116,10 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
     for (const key of WORKBENCH_IDS) counts[key] = sliceRequirements(projectRows, key).length;
     return counts;
   }, [projectRows]);
+  const pendingAnalysisRows = useMemo(
+    () => (workbench === "dev" ? pendingAnalysisRequirements(projectRows, sliceRows) : []),
+    [workbench, projectRows, sliceRows],
+  );
   const [devDirectInputOpen, setDevDirectInputOpen] = useState(false);
   const [intakeOpen, setIntakeOpen] = useState(false);
   const selected = useMemo(
@@ -194,6 +200,7 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
         entry: target.entryId ?? null,
         category: target.categoryKey ?? null,
         zone: target.zone ?? null,
+        intake: target.intake ?? null,
       }),
     );
   };
@@ -323,6 +330,7 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
             type="button"
             size="xs"
             variant="link"
+            title="项目需求池：管理全部需求（新建、筛选、查看详情）"
             onClick={() => navigation.push(paths.workspace(slug).cockpitRequirements())}
           >
             {COCKPIT_COPY.requirementsManagement}
@@ -416,6 +424,7 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
           ) : workbench === "dev" &&
             projectRows.length > 0 &&
             sliceRows.length === 0 &&
+            pendingAnalysisRows.length === 0 &&
             !selected &&
             !devDirectInputOpen &&
             !devIssuesOpen ? (
@@ -432,6 +441,7 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
               project={projectState.project}
               requirements={sliceRows}
               projectRequirements={projectRows}
+              pendingAnalysis={pendingAnalysisRows}
               selected={selected}
               contracts={omac.state.contracts}
               prd={prd}
@@ -720,7 +730,7 @@ function RequirementTable({
           <tr className="bg-muted/40 text-caption text-muted-foreground">
             <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colId}</th>
             <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colTitle}</th>
-            <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colSlice}</th>
+            <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colStage}</th>
             <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colOrigin}</th>
             <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colStatus}</th>
             <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colPriority}</th>
@@ -737,12 +747,14 @@ function RequirementTable({
               onOpen(row.href);
             };
             const stage = fiveStageOfRequirement(row);
+            const chainStage = chainStageOfRow(row);
             return (
               <tr
                 key={row.id}
                 data-requirement={row.id}
                 data-selected={selectedRow}
                 data-stage={stage}
+                data-chain-stage={chainStage.key}
                 tabIndex={0}
                 onClick={() => onSelect(row)}
                 onKeyDown={(event) => {
@@ -760,7 +772,7 @@ function RequirementTable({
                 </td>
                 <td className="px-3 py-2 font-medium">{row.title}</td>
                 <td className="whitespace-nowrap px-3 py-2">
-                  <Badge variant="outline">{workbenchSliceLabel(workbench, row)}</Badge>
+                  <RequirementStageBadge stage={chainStage} />
                 </td>
                 <td className="whitespace-nowrap px-3 py-2">
                   {requirementOriginLabel(row)}

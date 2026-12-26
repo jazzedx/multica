@@ -1,11 +1,12 @@
 export const RESEARCH_COPY = {
   zonesLabel: "调研工作台区域",
   zoneRailLabel: "调研区域",
+  zoneGroups: { entry: "入口", layers: "三层", followup: "推进" },
   zoneLabels: {
     overview: "概览",
     materials: "资料",
     knowledge: "知识",
-    requirements: "需求",
+    requirements: "候选需求",
     gaps: "缺口与追问",
     deliverables: "交付物",
   },
@@ -211,7 +212,7 @@ export const RESEARCH_COPY = {
       `提纲覆盖度 ${covered} / ${total}（${percent}%）`,
     knowledgeValue: (total: number, confirmed: number) =>
       `知识条目 ${total}（已确认 ${confirmed}）`,
-    confirmedEmpty: "暂无已确认需求，请先在需求区完成确认。",
+    confirmedEmpty: "暂无已确认需求，请先在候选需求区完成确认。",
     propertiesNotReady: "需求状态属性未初始化，无法汇总已确认需求。",
     generate: "生成需求规格",
     generateDisabled: "没有已确认需求，无法生成需求规格。",
@@ -236,8 +237,8 @@ export const RESEARCH_COPY = {
       addMaterial: "添加材料",
     },
     requirements: {
-      title: "还没有需求条目",
-      hint: "需求条目从知识区提炼而来，也可以直接新建 Epic 需求。先去看知识，或添加资料让 AI 抽取知识。",
+      title: "还没有候选需求",
+      hint: "候选需求由知识层提炼而来，确认后进入项目需求管理。先去看知识，或添加资料让 AI 抽取知识。",
       goKnowledge: "去看知识",
       addMaterial: "添加材料",
     },
@@ -317,7 +318,7 @@ export const RESEARCH_COPY = {
   materialUpload: "添加附件",
   materialUploading: "正在上传…",
   materialUploadFailed: "附件上传失败：",
-  materialLinkedKnowledgeTitle: "关联知识条目",
+  materialLinkedKnowledgeTitle: "引用本材料的知识",
   materialLinkedKnowledgeEmpty: "还没有知识条目引用该素材。",
   materialDocMissing: "素材文档尚未同步，请稍后重试。",
   materialLoadDocFailed: "素材正文加载失败：",
@@ -435,6 +436,30 @@ export const RESEARCH_COPY = {
   candidateTitleRequired: "请填写 Epic 标题。",
   candidateCreateFailed: "Epic 创建失败：",
   candidateCreated: (id: string) => `已创建 Epic ${id}`,
+  candidateDestinationLabel: "创建后去向",
+  candidateDestinationHint:
+    "去向取自项目绑定的工作流。工作区规范建议新需求进入待办走流水线；默认留在候选池，避免尚未完成范围确认就触发流水线处理；可在下方改选「待办（进入流水线）」，或创建后一键移入待办。",
+  candidateDestinationBacklogLabel: "候选池（暂不进入流水线）",
+  candidateDestinationBacklogHint:
+    "只进入共享需求池，不触发流水线处理；可在创建后一键「移入待办并进入流水线」。",
+  candidateDestinationTodoLabel: "待办（进入流水线）",
+  candidateDestinationTodoHint:
+    "进入待办并交给流水线；若待办节点配置了处理者，会立即指派并开始处理。",
+  candidateDestinationTodoNoHandoffHint: "创建后进入待办，等待流水线认领。",
+  candidateDestinationStation1Label: "候选列（station_1）",
+  candidateDestinationStation1Hint: "沿用旧线性工作流的初始列。",
+  candidateDestinationFixed: (label: string) => `创建后将进入「${label}」`,
+  candidateDestinationOf: (statusKey: string) => {
+    if (statusKey === "todo") return "待办（已进入流水线）";
+    if (statusKey === "backlog") return "候选池（未进入流水线）";
+    if (statusKey === "station_1") return "候选列（station_1）";
+    return statusKey;
+  },
+  candidateGoDocsScope: "去文档工作台做范围确认",
+  candidateEnterPipeline: "移入待办并进入流水线",
+  candidateEnterPipelineBusy: "正在移入…",
+  candidateEnterPipelineDone: "已移入待办，等待流水线接手。",
+  candidateEnterPipelineFailed: "移入待办失败：",
   candidateLabelMissing: "工作区缺少「需求」标签，请先完成需求管理初始化后再新建 Epic。",
   candidateDetailTitle: "Epic 详情",
   candidateTraceTitle: "来源追溯",
@@ -450,7 +475,7 @@ export const RESEARCH_COPY = {
   candidateSelectHint: "选择一条候选需求查看来源追溯与详情。",
   colId: "需求号",
   colTitle: "标题",
-  colStatus: "当前状态",
+  colStatus: "当前阶段",
   colOrigin: "来源",
   colPriority: "重要度",
   colProgress: "进度",
@@ -815,7 +840,7 @@ export const RESEARCH_COPY = {
   dropTitlePlaceholder: "留空将按首句自动生成",
   dropNoteLabel: "素材正文或随手记",
   dropPlaceholder: "记录现场要点，或补充提取指令",
-  dropSend: "投递",
+  dropSend: "确认投递",
   dropSending: "正在投递…",
   dropQuestionRequired: "请输入随手记或添加文件。",
   dropFailed: "投递素材失败：",
@@ -996,7 +1021,15 @@ export const RESEARCH_COPY = {
     sourceKindOq: "未决 OQ",
     materialExcerpt: (id: string) => `${id} 可检索文本`,
   },
+  requirements: {
+    zoneHint: "候选需求：由知识层提炼；确认后进入项目需求管理。",
+    openManagement: "前往需求管理",
+  },
   evidence: {
+    layerLabel: "证据层",
+    materialListTitle: "材料列表",
+    materialDetailEmpty: "从左侧选择一份材料，查看原文与锚点",
+    clearFilters: "清除筛选",
     parseStatuses: {
       importing: "导入中",
       parsing: "解析中",
@@ -1131,6 +1164,20 @@ export const RESEARCH_COPY = {
     filterSecondaryAll: "全部二级类型",
     filterFlowAll: "全部流程阶段",
     filterStateAll: "全部状态",
+    filterStatusGroupLabel: "页面状态",
+    statusFilter: {
+      all: "全部",
+      pending: "待核实",
+      confirmed: "已确认",
+      conflict: "有冲突",
+      deprecated: "已废弃",
+    },
+    filterChangeGroupLabel: "AI 变更",
+    changeFilter: {
+      all: "全部",
+      added: "新增",
+      revised: "修订",
+    },
     filterClear: "清空筛选",
     filterEmpty: "没有符合筛选条件的知识页",
     selectionEmpty: "从目录中选择一个知识页查看详情",

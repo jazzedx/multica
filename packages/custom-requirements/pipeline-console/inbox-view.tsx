@@ -10,7 +10,7 @@ import {
   ShieldCheck,
 } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
-import { CONSOLE_COPY } from "./copy";
+import { CONSOLE_COPY, consoleStatusLabel } from "./copy";
 import { MAX_NUDGE_NOTE_CHARS } from "./followup-model";
 import {
   blockedRouteTargets,
@@ -108,8 +108,7 @@ function displayStatusName(snapshot: ConsoleSnapshot, statusKey: string | null):
   if (!statusKey) return CONSOLE_COPY.uncertainty;
   return (
     snapshot.workflow.stations.find((station) => station.status_key === statusKey)?.name ??
-    CONSOLE_COPY.statusLabels[statusKey] ??
-    statusKey
+    consoleStatusLabel(statusKey)
   );
 }
 
@@ -539,7 +538,7 @@ function TaskContext({
   const node = snapshot.nodes.find((candidate) => candidate.id === item.node_id) ?? null;
   const run = runForItem(snapshot, item);
   const rawStatus = node?.issue_status || run?.root_issue.status || "";
-  const statusLabel = rawStatus ? CONSOLE_COPY.statusLabels[rawStatus] ?? rawStatus : CONSOLE_COPY.uncertainty;
+  const statusLabel = rawStatus ? consoleStatusLabel(rawStatus) : CONSOLE_COPY.uncertainty;
   const assigneeInfo = formatAssignee(node?.assignee || run?.root_issue.assignee || "");
   const assigneeLabel = assigneeInfo.label || CONSOLE_COPY.uncertainty;
   const href = issueHref?.({ id: item.issue_id, identifier: item.issue_identifier }) ?? null;
@@ -1853,7 +1852,8 @@ function StuckDetail({
           <div className="grid gap-1.5 rounded-lg border border-[#fecdca] bg-[#fff5f4] px-3 py-2.5 text-[11px] text-[#7a271a] sm:grid-cols-2">
             <KV label={CONSOLE_COPY.inboxStuckMetaKind} value={kindLabel} />
             <KV label={CONSOLE_COPY.inboxStuckMetaStation} value={item.station_name} title={item.station_key} />
-            <KV label={CONSOLE_COPY.inboxStuckMetaWaited} value={waitedLabel} tone={slaOverdue ? "danger" : undefined} />            <KV label={CONSOLE_COPY.inboxTaskIssueStatus} value={statusLabel} />
+            <KV label={CONSOLE_COPY.inboxStuckMetaWaited} value={waitedLabel} tone={slaOverdue ? "danger" : undefined} />
+            <KV label={CONSOLE_COPY.inboxTaskIssueStatus} value={statusLabel} />
             {item.chain_error ? (
               <div className="break-words sm:col-span-2 text-[10.5px]">{item.chain_error}</div>
             ) : null}

@@ -7,6 +7,7 @@ import {
   groupMaterialsBy,
   isMaterialParseReady,
   parseMaterialMeta,
+  materialMatchesStatus,
   splitMaterialParagraphs,
 } from "./evidence-model";
 
@@ -80,5 +81,21 @@ describe("evidence model", () => {
     const speakers = groupMaterialsBy([a, b], "speaker");
     expect(speakers.map((group) => group.key)).toEqual(expect.arrayContaining(["张明", "李华", UNKNOWN_SPEAKER]));
     expect(speakers.find((group) => group.key === "张明")!.count).toBe(1);
+  });
+});
+
+
+describe("material parse state filter", () => {
+  it("matches the four parse states from parseMaterialMeta", () => {
+    const failed = material({ materialId: "MAT-001", parseStatus: "解析失败" });
+    const parsing = material({ materialId: "MAT-002", parseStatus: "解析中", parseProgress: 40 });
+    const importing = material({ materialId: "MAT-003", parseStatus: "导入中", parseProgress: 20 });
+    const ready = material({ materialId: "MAT-004", parseStatus: "已解析" });
+    const all = [failed, parsing, importing, ready];
+    expect(all.filter((item) => materialMatchesStatus(item, "failed")).map((item) => item.materialId)).toEqual(["MAT-001"]);
+    expect(all.filter((item) => materialMatchesStatus(item, "parsing")).map((item) => item.materialId)).toEqual(["MAT-002"]);
+    expect(all.filter((item) => materialMatchesStatus(item, "importing")).map((item) => item.materialId)).toEqual(["MAT-003"]);
+    expect(all.filter((item) => materialMatchesStatus(item, "ready")).map((item) => item.materialId)).toEqual(["MAT-004"]);
+    expect(all.filter((item) => materialMatchesStatus(item, "all"))).toHaveLength(4);
   });
 });

@@ -16,10 +16,10 @@ import {
   filterManagementNodes,
   findManagedNode,
   managementMetrics,
-  managementPhaseCounts,
+  managementStageCounts,
   type ManagementMetrics,
-  type ManagementPhaseFilter,
   type ManagementQuery,
+  type ManagementStageFilter,
   type ManagedRequirementNode,
 } from "./model";
 
@@ -35,7 +35,7 @@ export interface UseManagementRequirementsResult {
   nodes: readonly ManagedRequirementNode[];
   /** Nodes matching the current query (including phase tab). */
   visible: readonly ManagedRequirementNode[];
-  counts: Record<ManagementPhaseFilter, number>;
+  counts: Record<ManagementStageFilter, number>;
   metrics: ManagementMetrics;
   selected: ManagedRequirementNode | null;
   selectedEpic: ManagedRequirementNode | null;
@@ -131,7 +131,7 @@ export function useManagementRequirements(
     [nodes, query],
   );
   const counts = useMemo(
-    () => managementPhaseCounts(nodes, query),
+    () => managementStageCounts(nodes, query),
     [nodes, query],
   );
   const metrics = useMemo(() => managementMetrics(visible), [visible]);

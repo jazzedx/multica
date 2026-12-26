@@ -1,5 +1,6 @@
 import type { IssuePriority } from "@multica/core/types";
 import type { AnalysisGateId } from "../../lifecycle";
+import { chainStageOfRequirement, nextAnalysisGateOf } from "../../stage-chain/model";
 
 /**
  * MULT-94 pure model for the docs workbench: projects the project
@@ -872,15 +873,9 @@ export function candidateInitialStatus(
 }
 
 /**
- * Approximate next analysis gate from the requirement's workflow column.
- * Gate approvals advance the issue to the gate column (gate_2 … gate_5); the
- * seeded stations before each gate map to that gate.
+ * @deprecated MULT-261: use `nextAnalysisGateOf(chainStageOfRow(row))`; a
+ * status that is not in an analysis gate no longer falls back to gate_2.
  */
 export function nextGateForStatus(statusKey: string | null | undefined): AnalysisGateId | null {
-  const key = (statusKey ?? "").trim();
-  if (key === "gate_5") return null;
-  if (key === "gate_2" || key === "station_3") return "gate_3";
-  if (key === "gate_3" || key === "station_4") return "gate_4";
-  if (key === "gate_4" || key === "station_5") return "gate_5";
-  return "gate_2";
+  return nextAnalysisGateOf(chainStageOfRequirement({ statusKey }));
 }
