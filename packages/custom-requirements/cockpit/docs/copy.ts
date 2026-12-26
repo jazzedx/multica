@@ -295,7 +295,7 @@ export const DOCS_COPY = {
   splitArtifact: {
     regionLabel: "拆分建议产物区",
     title: (requirementTitle: string) => `拆分建议 · ${requirementTitle}`,
-    versionLabel: "v1",
+    prdSourceLabel: (revision: number) => `来源：PRD v${revision}`,
     statusPending: "待确认",
     statusConfirmed: "已确认",
     statusDraft: "草稿",
@@ -309,6 +309,16 @@ export const DOCS_COPY = {
     collapseFeature: "收起",
     acceptanceBadge: "可独立验收",
     deliveryBadge: "可独立交付",
+    acceptanceLine: (text: string) => `验收：${text}`,
+    acceptanceMissing: "待补充验收口径",
+    storyStatus: {
+      accepted: "已接受",
+      pending: "待确认",
+      merged: "已并入",
+    },
+    mergedInto: (targetId: string) => `已并入 ${targetId}`,
+    decisionsHint:
+      "待确认项的处理结果暂存在当前页面，不会写入待我拍板；并入会合并拆分项，保持独立会保留两项。点击「接受拆分建议」并写入确认记录后才会定稿，AI 不会越过确认自动定稿。",
     precheckTitle: "来源预检",
     precheckPassed: "已通过",
     precheckBlocked: "待补齐",
