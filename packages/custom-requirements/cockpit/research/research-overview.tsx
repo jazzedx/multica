@@ -347,12 +347,12 @@ export function ResearchOverview({
           data-overview-stat="coverage"
           data-coverage-state={coverage.state}
           data-coverage-degraded={coverageDegraded ? "true" : "false"}
-          onClick={() => onSelectZone("knowledge")}
-          className={cn(statCardClass, "cursor-pointer")}
+          className={statCardClass}
         >
           <button
             type="button"
             data-overview-coverage-main
+            onClick={() => onSelectZone("knowledge")}
             className={cn("flex min-w-0 flex-col items-start gap-1 text-left", focusRing)}
           >
             <span className="text-caption text-muted-foreground">{copy.coverageTitle}</span>
@@ -408,10 +408,7 @@ export function ResearchOverview({
                 key={group.groupId}
                 type="button"
                 data-outline-group={group.groupId}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onSelectZone("gaps", { gapView: "outline" });
-                }}
+                onClick={() => onSelectZone("gaps", { gapView: "outline" })}
                 className={cn(
                   "grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-1.5 rounded px-0.5 text-left text-caption hover:bg-muted/40",
                   focusRing,
@@ -436,14 +433,11 @@ export function ResearchOverview({
           </div>
         </div>
 
-        <div
-          data-overview-stat="pending"
-          onClick={() => onSelectZone("knowledge", { knowledgeView: "review" })}
-          className={cn(statCardClass, "cursor-pointer")}
-        >
+        <div data-overview-stat="pending" className={statCardClass}>
           <button
             type="button"
             data-overview-pending-main
+            onClick={() => onSelectZone("knowledge", { knowledgeView: "review" })}
             className={cn("flex min-w-0 flex-col items-start gap-1 text-left", focusRing)}
           >
             <span className="text-caption text-muted-foreground">{copy.pendingTitle}</span>
@@ -458,10 +452,7 @@ export function ResearchOverview({
             <button
               type="button"
               data-overview-pending-link="review"
-              onClick={(event) => {
-                event.stopPropagation();
-                onSelectZone("knowledge", { knowledgeView: "review" });
-              }}
+              onClick={() => onSelectZone("knowledge", { knowledgeView: "review" })}
               className={linkButtonClass}
             >
               {copy.pendingCandidateLink(model.pending.candidateFacts)}
@@ -470,10 +461,7 @@ export function ResearchOverview({
             <button
               type="button"
               data-overview-pending-link="conflict"
-              onClick={(event) => {
-                event.stopPropagation();
-                onSelectZone("knowledge", { filter: "conflict" });
-              }}
+              onClick={() => onSelectZone("knowledge", { filter: "conflict" })}
               className={linkButtonClass}
             >
               {copy.pendingConflictLink(model.pending.conflicts)}
@@ -482,10 +470,7 @@ export function ResearchOverview({
             <button
               type="button"
               data-overview-pending-link="customer"
-              onClick={(event) => {
-                event.stopPropagation();
-                onSelectZone("gaps", { gapSection: "customer" });
-              }}
+              onClick={() => onSelectZone("gaps", { gapSection: "customer" })}
               className={linkButtonClass}
             >
               {copy.pendingCustomerLink(model.pending.customerConfirmations)}

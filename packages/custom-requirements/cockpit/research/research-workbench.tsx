@@ -737,7 +737,7 @@ export function ResearchWorkbench({
   const reqViewParam = navigation?.searchParams.get("reqView")?.trim().toLowerCase() || "";
   const gapViewParam = navigation?.searchParams.get("gapView")?.trim().toLowerCase() || "";
   const [gapView, setGapView] = useState<"list" | "outline">(() =>
-    parseGapViewParam(gapViewParam) === "outline" ? "outline" : "list",
+    zone === "gaps" && parseGapViewParam(gapViewParam) === "outline" ? "outline" : "list",
   );
   const [gapFocusSection, setGapFocusSection] = useState<
     "missing" | "conflict" | "customer" | null
@@ -745,11 +745,27 @@ export function ResearchWorkbench({
   useEffect(() => {
     setGapView(parseGapViewParam(gapViewParam) === "outline" ? "outline" : "list");
   }, [gapViewParam]);
+  useEffect(() => {
+    if (zone !== "gaps") setGapView("list");
+  }, [zone]);
   const [reqView, setReqView] = useState<RequirementViewKey>(() =>
     (REQUIREMENT_VIEW_PARAMS as readonly string[]).includes(reqViewParam)
       ? (reqViewParam as RequirementViewKey)
       : "list",
   );
+  /**
+   * Non-`selectZone` zone switches (NavTree links, evidence deep links,
+   * material selection, ...) must not leave `gapView` behind in the URL.
+   */
+  const clearGapViewInUrl = (nextZone: ResearchZoneId) => {
+    if (nextZone === "gaps" || !gapViewParam || !navigation) return;
+    const params = new URLSearchParams(navigation.searchParams.toString());
+    params.delete("gapView");
+    params.set("zone", researchZoneParam(nextZone));
+    const query = params.toString();
+    const base = workbenchUrl(slug, "research");
+    navigation.push(query ? `${base}?${query}` : base);
+  };
   const [previewMaterialId, setPreviewMaterialId] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [editing, setEditing] = useState<{ category: KnowledgeBaseCategory; entry?: KnowledgeBaseEntry } | null>(null);
@@ -1500,6 +1516,7 @@ export function ResearchWorkbench({
 
   const selectConflicts = () => {
     setZone("knowledge");
+    clearGapViewInUrl("knowledge");
     setFilter("conflict");
     setActiveDomain("all");
     setFocusMaterialId(null);
@@ -1508,12 +1525,14 @@ export function ResearchWorkbench({
 
   const selectOutput = () => {
     setZone("requirements");
+    clearGapViewInUrl("requirements");
     setFocusMaterialId(null);
     setFilter("all");
   };
 
   const selectDeliverable = () => {
     setZone("deliverables");
+    clearGapViewInUrl("deliverables");
     setFocusMaterialId(null);
     setFilter("all");
     setSelectedEntryId(null);
@@ -1555,9 +1574,10 @@ export function ResearchWorkbench({
   };
 
   const selectMaterial = (material: KnowledgeBaseMaterial) => {
-    setZone((current) =>
-      current === "knowledge" || current === "materials" ? current : "materials",
-    );
+    const nextZone: ResearchZoneId =
+      zone === "knowledge" || zone === "materials" ? zone : "materials";
+    setZone(nextZone);
+    clearGapViewInUrl(nextZone);
     setFocusMaterialId(material.materialId);
     setActiveDomain("all");
     setView("cards");
@@ -1568,6 +1588,7 @@ export function ResearchWorkbench({
 
   const selectDomain = (key: ResearchDomainKey | "all") => {
     setZone("knowledge");
+    clearGapViewInUrl("knowledge");
     setActiveDomain(key);
     setFocusMaterialId(null);
     setSelectedEntryId(null);
@@ -1591,6 +1612,7 @@ export function ResearchWorkbench({
       (item) => item.entry.id.trim().toUpperCase() === wanted,
     );
     setZone("knowledge");
+    clearGapViewInUrl("knowledge");
     setView("cards");
     setActiveDomain("all");
     setFocusMaterialId(null);
@@ -1992,9 +2014,11 @@ export function ResearchWorkbench({
     ) {
       setKnowledgeView(knowledgeViewParam);
       setZone("knowledge");
+      clearGapViewInUrl("knowledge");
     } else {
       setKnowledgeView("pages");
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [knowledgeViewParam]);
   useEffect(() => {
     if ((REQUIREMENT_VIEW_PARAMS as readonly string[]).includes(reqViewParam)) {
@@ -2028,6 +2052,7 @@ export function ResearchWorkbench({
       return;
     }
     setZone("knowledge");
+    clearGapViewInUrl("knowledge");
     setKnowledgeView(knowledgeViewParam === "conflict" ? "conflict" : "pages");
     setSelectedEntryId(page.id);
     setCollapsed((prev) => ({ ...prev, [page.categoryKey]: false }));
@@ -2053,6 +2078,7 @@ export function ResearchWorkbench({
     if (lastLocateRef.current === locateSignature) return;
     lastLocateRef.current = locateSignature;
     setZone(zoneResolution.zone);
+    clearGapViewInUrl(zoneResolution.zone);
     setView("cards");
     setFocusMaterialId(null);
     setFilter("all");
@@ -2121,6 +2147,7 @@ export function ResearchWorkbench({
       (item) => item.materialId.trim().toUpperCase() === wanted,
     );
     setZone("materials");
+    clearGapViewInUrl("materials");
     setView("cards");
     if (!material) {
       setFocusMaterialId(null);
@@ -2220,7 +2247,12 @@ export function ResearchWorkbench({
       setNotice(`${RESEARCH_COPY.ensureKnowledgeBaseFailed}：${errorText(error)}`);
       return;
     }
-    openDeliver("text", trigger ?? null);
+    deliverTriggerRef.current =
+      trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    setDeliverMode("text");
+    setDeliverSeedNote("");
+    setDeliverOpen(true);
+    setFocusDropTick((tick) => tick + 1);
   };
 
   const startWithOutline = async () => {
@@ -2323,6 +2355,7 @@ export function ResearchWorkbench({
 
   const handleMaterialCreated = (materialId: string) => {
     setZone("knowledge");
+    clearGapViewInUrl("knowledge");
     setFocusMaterialId(materialId);
     setActiveDomain("all");
     setView("cards");
@@ -2346,6 +2379,7 @@ export function ResearchWorkbench({
       knowledge: [row.entry.id],
     });
     setZone("requirements");
+    clearGapViewInUrl("requirements");
     setFocusMaterialId(null);
     setFilter("all");
   };
@@ -2697,7 +2731,7 @@ export function ResearchWorkbench({
                   );
                   if (material) selectMaterial(material);
                 }}
-                view={gapView}
+                view={zone === "gaps" ? gapView : "list"}
                 focusSection={gapFocusSection ?? undefined}
                 onChangeView={changeGapView}
               />
