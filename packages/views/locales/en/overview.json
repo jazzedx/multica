@@ -485,6 +485,7 @@
   "wl_code_unavailable": "No connected repository answered, so no code was counted.",
   "wl_code_partial": "Some repositories did not answer; these figures are partial.",
   "wl_code_empty": "No commit in this range was attributed to a member.",
+  "wl_code_refreshed": "Code data refreshed at {{time}}",
   "wl_range_daily": "Daily",
   "wl_daily_title": "Daily tasks and completions",
   "wl_daily_created": "Created",

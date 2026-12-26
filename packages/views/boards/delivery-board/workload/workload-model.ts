@@ -756,6 +756,9 @@ export function workloadSnapshot(data: DashboardWorkload, personId: string, unkn
       connected: data.code_repos_connected ?? 0,
       read: data.code_repos_read ?? 0,
     },
+    // The code figures come from the server cache; its whole-hour refresh
+    // time is what the board shows, not the moment the page was opened.
+    codeRefreshedAt: data.code_refreshed_at ?? null,
   };
 }
 

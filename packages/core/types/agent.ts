@@ -1632,6 +1632,8 @@ export interface DashboardWorkload {
   /** Connected repositories, and how many of them the board could read. */
   code_repos_connected?: number;
   code_repos_read?: number;
+  /** Server-side cache refresh time of the code figures (whole hour). */
+  code_refreshed_at?: string | null;
   /** Workspace series across the window, oldest first; hourly when granularity is "hour". */
   daily?: DashboardWorkloadDailyPoint[];
   /** Remaining open tasks per project per bucket, matching daily's dates. */

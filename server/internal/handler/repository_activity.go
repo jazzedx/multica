@@ -240,6 +240,10 @@ var errActivityProvenance = errors.New("failed to read task provenance")
 // once per TTL, so a page turn or an auto-refresh reuses the sweep instead of
 // repeating it against the code host.
 func (h *Handler) activityView(ctx context.Context, ws pgtype.UUID, member db.Member, repoID string, c repoactivity.Client, a activityQuery) (map[string]any, error) {
+	// Key the window on whole local days so every page open through the day
+	// reuses the same hourly-refreshed snapshot instead of asking the code
+	// host again for a window that ends at "now".
+	a.since, a.until = activityCacheWindow(a.since, a.until, activityLocation(a.tz))
 	// Commit line counts survive restarts and replicas here: a host diff that
 	// costs seconds is paid once for that commit, not on every board load.
 	c.Stats = activityStatsStore{h: h, repoID: repoID}

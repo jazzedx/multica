@@ -485,6 +485,7 @@
   "wl_code_unavailable": "Ningún repositorio conectado respondió, así que no se contabilizó código.",
   "wl_code_partial": "Algunos repositorios no respondieron; estas cifras son parciales.",
   "wl_code_empty": "Ningún commit de este periodo se atribuyó a un miembro.",
+  "wl_code_refreshed": "Datos de código actualizados el {{time}}",
   "wl_range_daily": "Diario",
   "wl_daily_title": "Tareas y completadas por día",
   "wl_daily_created": "Creadas",

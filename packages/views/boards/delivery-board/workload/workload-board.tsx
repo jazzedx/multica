@@ -32,7 +32,7 @@ import {
   type WorkloadMetricKey,
   type WorkloadRow,
 } from "./workload-model";
-import { WorkloadCosts, useCutoff, useWorkloadDetails } from "./workload-details";
+import { WorkloadCosts, useCodeRefreshed, useCutoff, useWorkloadDetails } from "./workload-details";
 import { MetricDefinition, type DefinedMetric } from "./metric-definition";
 import { WorkloadPlot } from "./workload-plot";
 import { WorkloadOutputPanel } from "./workload-output";
@@ -114,6 +114,7 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
           summary: summarizeWorkload([]),
           codeStatus: "none" as const,
           codeCoverage: { connected: 0, read: 0 },
+          codeRefreshedAt: null,
           daily: [],
           projectTrends: [],
           granularity: "day" as const,
@@ -123,6 +124,7 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
   const codeStatus = snapshot.codeStatus === "pending" && code.isError ? "unavailable" : snapshot.codeStatus;
   const details = useWorkloadDetails(snapshot);
   const cutoff = useCutoff(report?.to, calendar.timeZone);
+  const codeRefreshed = useCodeRefreshed(snapshot.codeRefreshedAt, calendar.timeZone);
   const sorted = useMemo(() => sortWorkloadRows(rows, sort.key, sort.direction), [rows, sort]);
   const [selectedId,setSelectedId]=useState<string|null>(null);
   const [expandedMember,setExpandedMember]=useState<string|null>(null);
@@ -247,6 +249,7 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
             <>
               <p>{t(($) => $.wl_hint, { days })}</p>
               <p>{cutoff}</p>
+              {codeRefreshed ? <p>{codeRefreshed}</p> : null}
             </>
           )}
         </div>
