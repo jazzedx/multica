@@ -183,8 +183,9 @@ function IssueCard({
 }
 
 /**
- * Right-hand chain detail for the selected requirement: chain progress, source
- * trace, docs, dev issues with their workflow stage track and timestamps.
+ * Chain detail for the selected requirement: chain progress, source trace,
+ * docs, dev issues with their workflow stage track and timestamps. Rendered
+ * inside `RequirementSheet`, which owns the dialog frame and scrolling.
  */
 export function RequirementDetailPanel({
   node,
@@ -227,10 +228,9 @@ export function RequirementDetailPanel({
   const blocked = node.devState === "blocked" || row.blocked === true || row.group === "abnormal";
 
   return (
-    <aside
-      aria-label={COPY.detail.title}
+    <div
       data-detail-requirement={row.id}
-      className="flex min-h-0 min-w-0 flex-col gap-3 rounded-xl border bg-card p-4 xl:w-[372px] xl:shrink-0 xl:overflow-y-auto"
+      className="flex min-w-0 flex-col gap-3"
     >
       {hiddenNotice ? (
         <div
@@ -254,7 +254,7 @@ export function RequirementDetailPanel({
         </div>
         <div className="mt-1.5 flex min-w-0 items-baseline gap-1.5">
           <span className="shrink-0 font-mono text-caption text-muted-foreground">{row.id}</span>
-          <h2 className="min-w-0 break-words text-title-sm font-semibold">{row.title}</h2>
+          <h3 className="min-w-0 break-words text-title-sm font-semibold">{row.title}</h3>
         </div>
         <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-caption">
           <div className="min-w-0">
@@ -312,7 +312,7 @@ export function RequirementDetailPanel({
       ) : null}
 
       <section aria-label={COPY.detail.chainTitle} className="min-w-0">
-        <h3 className="text-label font-semibold">{COPY.detail.chainTitle}</h3>
+        <h4 className="text-label font-semibold">{COPY.detail.chainTitle}</h4>
         <ol className="mt-2 grid gap-2.5">
           <ChainStep
             index={1}
@@ -348,7 +348,7 @@ export function RequirementDetailPanel({
 
       <section aria-label={COPY.detail.traceTitle} className="min-w-0">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-label font-semibold">{COPY.detail.traceTitle}</h3>
+          <h4 className="text-label font-semibold">{COPY.detail.traceTitle}</h4>
           {!isFeature ? (
             <Button
               type="button"
@@ -375,7 +375,7 @@ export function RequirementDetailPanel({
       </section>
 
       <section aria-label={COPY.detail.docsTitle} className="min-w-0">
-        <h3 className="text-label font-semibold">{COPY.detail.docsTitle}</h3>
+        <h4 className="text-label font-semibold">{COPY.detail.docsTitle}</h4>
         <div className="mt-1.5 flex flex-wrap gap-1">
           {(["prd", "ued", "contract"] as const).map((key) => (
             <Badge
@@ -401,7 +401,7 @@ export function RequirementDetailPanel({
       </section>
 
       <section aria-label={COPY.detail.devIssueTitle} className="min-w-0">
-        <h3 className="text-label font-semibold">{COPY.detail.devIssueTitle}</h3>
+        <h4 className="text-label font-semibold">{COPY.detail.devIssueTitle}</h4>
         {devIssues.length === 0 ? (
           <div className="mt-1.5 rounded-lg border border-dashed px-3 py-2 text-caption text-muted-foreground">
             <p className="font-medium text-foreground">{COPY.detail.devIssueEmpty}</p>
@@ -427,7 +427,7 @@ export function RequirementDetailPanel({
       </section>
 
       <section aria-label={COPY.detail.timelineTitle} className="min-w-0">
-        <h3 className="text-label font-semibold">{COPY.detail.timelineTitle}</h3>
+        <h4 className="text-label font-semibold">{COPY.detail.timelineTitle}</h4>
         <dl className="mt-1.5 grid gap-1 text-caption">
           <div className="flex justify-between gap-2">
             <dt className="text-muted-foreground">{COPY.detail.timelineCreated}</dt>
@@ -443,6 +443,6 @@ export function RequirementDetailPanel({
           </div>
         </dl>
       </section>
-    </aside>
+    </div>
   );
 }

@@ -59,6 +59,10 @@ export {
   RequirementDetailPanel,
   type RequirementDetailPanelProps,
 } from "./requirement-detail-panel";
+export {
+  RequirementSheet,
+  type RequirementSheetProps,
+} from "./requirement-sheet";
 export { RequirementManagementPage } from "./requirement-management-page";
 export {
   useManagementRequirements,

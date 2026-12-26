@@ -123,11 +123,8 @@ export const MANAGEMENT_COPY = {
   },
 
   columns: {
-    expand: "展开",
     requirement: "需求 / 层级",
-    source: "来源",
     progress: "当前进展",
-    docs: "文档 / 拆分",
     devIssues: "研发 Issue",
     updated: "更新 / 操作",
   },
@@ -148,12 +145,6 @@ export const MANAGEMENT_COPY = {
   noDevIssue: "尚未创建",
   devIssueProgress: (total: number) => `已创建 ${total} 个 Issue`,
   projectUnset: "未归属项目",
-  traceSummary: {
-    materials: "素材",
-    knowledge: "知识",
-    feedback: "反馈",
-    note: "备注",
-  },
   dash: "—",
   blockedBadge: "阻塞",
   updatedLabel: "更新时间",
@@ -161,7 +152,6 @@ export const MANAGEMENT_COPY = {
 
   detail: {
     title: "需求详情",
-    selectHint: "选择一条需求查看链路、来源追溯与关联研发 Issue。",
     chainTitle: "链路",
     chain: {
       epic: "Epic（调研工作台）",
