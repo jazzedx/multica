@@ -177,6 +177,7 @@ export {
 } from "./deliverable-model";
 export { ResearchDeliverablePanel, type ResearchDeliverablePanelProps } from "./research-deliverable";
 export { GapPanel, latestFollowUpDoc, type GapPanelProps } from "./gap-panel";
+export { FollowUpExportDialog, type FollowUpExportDialogProps } from "./gap-export-dialog";
 export { GapOutlineView, type GapOutlineViewProps } from "./gap-outline";
 export {
   GAP_VIEW_PARAMS,
@@ -210,20 +211,28 @@ export {
   type RequirementSpecPanelProps,
 } from "./research-deliverable-spec";
 export {
+  GAP_CATEGORY_SHORT_LABELS,
   GAP_KIND_LABELS,
   OUTLINE_GROUP_IDS,
   OUTLINE_GROUP_TITLES,
   STANDARD_OUTLINE,
+  applyAutoMatches,
+  buildClosureSummaries,
   buildFollowUpDocContent,
   buildFollowUpExport,
   buildFollowUpItems,
   buildOutlineCoverage,
   deriveGaps,
   followUpDocTitle,
+  gapSourceLabel,
   markFollowUpAnswered,
   matchFollowUpMaterials,
+  materialDisplayName,
   parseFollowUpDoc,
+  revertFollowUpAnswer,
+  type ClosureSummary,
   type DerivedGaps,
+  type FollowUpAnswerSource,
   type FollowUpClosureRecord,
   type FollowUpDocMeta,
   type FollowUpItem,
@@ -232,6 +241,8 @@ export {
   type FollowUpStatus,
   type GapItem,
   type GapKind,
+  type GapRelatedKind,
+  type GapRelatedRef,
   type OutlineCoverage,
   type OutlineGroupCoverage,
   type OutlineGroupId,

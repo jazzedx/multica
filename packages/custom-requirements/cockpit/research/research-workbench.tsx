@@ -2717,12 +2717,10 @@ export function ResearchWorkbench({
                 confirmedRequirements={confirmedRequirementIds}
                 actor={reviewActor}
                 onOpenEntry={selectKnowledgePage}
-                onOpenMaterial={(materialId) => {
-                  const material = catalog?.materials.find(
-                    (item) => item.materialId === materialId,
-                  );
-                  if (material) selectMaterial(material);
-                }}
+                onOpenMaterial={(materialId, anchor) =>
+                  selectZone("materials", { material: materialId, anchor })
+                }
+                onOpenRequirement={(requirementId) => openRequirement(requirementId)}
                 view={zone === "gaps" ? gapView : "list"}
                 focusSection={gapFocusSection ?? undefined}
                 onChangeView={changeGapView}
