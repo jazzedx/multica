@@ -7,7 +7,7 @@ import { paths, useRequiredWorkspaceSlug } from "@multica/core/paths";
 import type { ManagedRequirementNode } from "./model";
 import { cn } from "@multica/ui/lib/utils";
 import { useOptionalNavigation } from "@multica/views/navigation";
-import { workbenchUrl } from "../cockpit/workbench-model";
+import { workbenchUrl, type DocsViewKey } from "../cockpit/workbench-model";
 import { MANAGEMENT_COPY as COPY } from "./copy";
 import { HierarchyTable } from "./hierarchy-table";
 import { ManualRequirementDialog } from "./manual-requirement-dialog";
@@ -258,6 +258,7 @@ export function RequirementManagementPage() {
     req: string | null = null,
     zone: string | null = null,
     project: string | null = query.project || null,
+    options: { docsView?: DocsViewKey | null } = {},
   ) => {
     if (!navigation) return;
     navigation.push(
@@ -265,6 +266,7 @@ export function RequirementManagementPage() {
         project,
         req,
         zone,
+        docsView: options.docsView ?? null,
       }),
     );
   };
@@ -281,6 +283,7 @@ export function RequirementManagementPage() {
       target.requirement.id,
       null,
       target.requirement.projectId ?? (query.project || null),
+      { docsView: "review" },
     );
   };
 
