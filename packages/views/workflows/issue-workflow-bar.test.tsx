@@ -161,8 +161,8 @@ describe("IssueWorkflowBar", () => {
     expect(sticky.contains(screen.getByTestId("issue-workflow-bar"))).toBe(true);
     expect(sticky.getAttribute("data-stuck")).toBeNull();
 
-    // The card's muted surface sets it apart from the content cards below.
-    expect(screen.getByTestId("issue-workflow-bar").className).toContain("bg-muted");
+    // The card shares the content box's surface colour.
+    expect(screen.getByTestId("issue-workflow-bar").className).toContain("bg-card");
 
     // The whole header row is the toggle, with the stage badge and summary inside it.
     const toggle = screen.getByTestId("issue-workflow-bar-toggle");
@@ -230,7 +230,7 @@ describe("IssueWorkflowBar", () => {
     expect(body.className).toContain("overflow-y-auto");
   });
 
-  it("expands to the full-flow preview with per-step states and durations, and collapses again", () => {
+  it("expands to the step preview with per-step states and no duration, and collapses again", () => {
     vi.useFakeTimers({ now: new Date(NOW) });
     state.workflow = workflow(["todo", "in_progress", "in_review", "done"]);
     renderBar();
@@ -238,12 +238,17 @@ describe("IssueWorkflowBar", () => {
     fireEvent.click(screen.getByTestId("issue-workflow-bar-toggle"));
 
     expect(screen.getByTestId("issue-workflow-bar-toggle").getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByTestId("issue-workflow-bar-body").textContent).toContain("Full flow");
+    const body = screen.getByTestId("issue-workflow-bar-body");
+    // The flow label above the steps is gone.
+    expect(body.textContent).not.toContain("Full flow");
     const steps = screen.getByTestId("issue-workflow-bar-steps");
+    expect(steps.getAttribute("aria-label")).toBe("Full flow");
     expect(steps.textContent).toContain("In Progress");
-    expect(steps.textContent).toContain("Done · 5 min");
-    expect(steps.textContent).toContain("Current step · 5 min");
+    expect(steps.textContent).toContain("Done");
+    expect(steps.textContent).toContain("Current step");
     expect(steps.textContent).toContain("Not started");
+    // Durations are no longer shown on the steps.
+    expect(steps.textContent).not.toContain("min");
     expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("2");
 
     const current = steps.querySelector('[aria-current="step"]');
