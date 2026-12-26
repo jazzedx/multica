@@ -232,8 +232,7 @@ const DEVELOP_LINEAR_KEYS = new Set([
   "flow_dev",
   "flow_self_review",
   "flow_test",
-  "stage_4",
-  "flow_blocked",
+  "blocked",
 ]);
 
 const RELEASE_LINEAR_KEYS = new Set(["flow_review", "flow_merge"]);
@@ -282,7 +281,7 @@ export function chainStageOfRequirement(input: ChainStageInput): ChainStageResul
   const linearNode = linearPipelineNode(key);
   const normalizedLinearKey = linearNode?.key ?? null;
   const blocked =
-    input.blocked === true || normalizedLinearKey === "flow_blocked";
+    input.blocked === true || normalizedLinearKey === "blocked" || linearNode?.blocked === true;
 
   // P0: cancelled / terminated.
   if (key === "cancelled" || input.lifecycle === "terminated") {

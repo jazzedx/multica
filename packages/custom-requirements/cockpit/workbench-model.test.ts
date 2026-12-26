@@ -365,7 +365,15 @@ describe("workbench requirement slices and labels", () => {
   });
 
   it("MULT-237: linear pipeline nodes project explicitly even when a stale lifecycle is injected", () => {
-    for (const statusKey of ["flow_design", "flow_design_review", "flow_test", "flow_review", "flow_merge"]) {
+    for (const statusKey of [
+      "flow_design",
+      "flow_design_review",
+      "flow_dev",
+      "flow_self_review",
+      "flow_test",
+      "flow_review",
+      "flow_merge",
+    ]) {
       const row = requirement({
         statusKey,
         lifecycle: "analyzing",

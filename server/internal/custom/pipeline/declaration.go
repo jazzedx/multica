@@ -108,6 +108,15 @@ type Column struct {
 	// it moves on or is sent back. Empty means the board order decides.
 	NextStatusKey string
 	BackStatusKey string
+	// Strict binds the run working this column to its declared moves: it may
+	// only move the issue to NextStatusKey, BackStatusKey or blocked. People
+	// and non-agent columns are never bound.
+	Strict bool
+	// MaxReturns caps how often the run may send the issue back to
+	// BackStatusKey; once the cap is spent the move is refused and the run has
+	// to stop at blocked. It needs the blocked column and is bounded by
+	// issueworkflow.MaxReturnsLimit.
+	MaxReturns int
 }
 
 // Executor names who an issue entering a column is handed to. Only the field

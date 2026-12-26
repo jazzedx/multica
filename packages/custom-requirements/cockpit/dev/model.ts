@@ -21,6 +21,7 @@ import {
   isLinearManualGate,
   linearNodeLabel,
   linearNodeOwnerLabel,
+  linearPipelineNode,
   pipelineSignoffHref,
   type LinearNodeOwnerDirectory,
   type LinearPipelineOwner,
@@ -92,9 +93,11 @@ export function pendingDevGateFor(requirement: WorkbenchRequirement): DevGateId 
   const state = requirementLifecycleState(requirement);
   if (state === "released" || state === "retro_done" || state === "terminated") return null;
   const statusKey = requirement.statusKey?.trim() ?? "";
-  // Linear pipeline manual gates (MULT-237); the other new linear keys are not legacy gates.
-  if (statusKey === "flow_design_review" || statusKey === "flow_review") return statusKey;
-  if (statusKey === "flow_design" || statusKey === "flow_merge" || statusKey === "flow_test") return null;
+  // The old eight-stage pipeline used station_7 as its 开发 column with gate_7.
+  if (statusKey === "station_7") return "gate_7";
+  // Linear pipeline manual gates (MULT-237); the other linear nodes are not legacy gates.
+  const linearNode = linearPipelineNode(statusKey);
+  if (linearNode) return linearNode.manualGate ? statusKey : null;
   // Unified v1.1 pipeline has one person gate: 业务审核 (biz_audit).
   if (statusKey === "biz_audit") return "biz_audit_review";
   if (statusKey === "design_spec" || statusKey === "ready" || statusKey === "in_progress" || statusKey === "code_review" || statusKey === "ready_to_release") {
@@ -223,7 +226,7 @@ export function devNodeProjection(
     ownerLabel,
     manualGate: false,
     pendingConfirmation: false,
-    nextActionLabel: statusKey === "flow_test" ? "等待业务验证" : gateId ? devGateTitle(gateId) : "—",
+    nextActionLabel: gateId ? devGateTitle(gateId) : "—",
     signoffHref: null,
     unknown: false,
   };

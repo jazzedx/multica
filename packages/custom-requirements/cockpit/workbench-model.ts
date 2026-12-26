@@ -110,6 +110,8 @@ const DEV_STATUS_KEYS = new Set([
   // Linear R&D pipeline nodes (MULT-237).
   "flow_design",
   "flow_design_review",
+  "flow_dev",
+  "flow_self_review",
   "flow_test",
   "flow_review",
   "flow_merge",

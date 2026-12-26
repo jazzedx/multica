@@ -2,13 +2,15 @@ import { paths } from "@multica/core/paths";
 import type { IssueWorkflow, IssueWorkflowHandlerType } from "@multica/core/types";
 
 /**
- * MULT-237 / MULT-261: one shared vocabulary for the linear R&D pipeline
- * nodes. Labels follow `pipeline.yaml` `statuses.*.name`; the three cockpits
- * (docs / dev / pipeline console) read these values instead of keeping their
- * own copies. "人工门禁" is a `manualGate` attribute, never part of a node name.
+ * MULT-237: one shared vocabulary for the linear R&D pipeline nodes. Labels,
+ * routes and gate attributes follow `server/internal/custom/linearflow/config/default/pipeline.yaml`;
+ * the cockpits (docs / dev / pipeline console) read these values instead of
+ * keeping their own copies. "人工门禁" is a `manualGate` attribute, never part
+ * of a node name.
  */
 
 export type LinearPipelineStatusKey =
+  | "backlog"
   | "todo"
   | "flow_design"
   | "flow_design_review"
@@ -17,7 +19,7 @@ export type LinearPipelineStatusKey =
   | "flow_test"
   | "flow_review"
   | "flow_merge"
-  | "flow_blocked"
+  | "blocked"
   | "done"
   | "cancelled";
 
@@ -50,6 +52,7 @@ export interface LinearPipelineNodeSpec {
 }
 
 export const LINEAR_PIPELINE_STATUS_KEYS: readonly LinearPipelineStatusKey[] = [
+  "backlog",
   "todo",
   "flow_design",
   "flow_design_review",
@@ -58,7 +61,7 @@ export const LINEAR_PIPELINE_STATUS_KEYS: readonly LinearPipelineStatusKey[] = [
   "flow_test",
   "flow_review",
   "flow_merge",
-  "flow_blocked",
+  "blocked",
   "done",
   "cancelled",
 ];
@@ -67,20 +70,33 @@ export const LINEAR_PIPELINE_STATUS_KEYS: readonly LinearPipelineStatusKey[] = [
 export const LINEAR_PIPELINE_LEGACY_ALIASES: Readonly<Record<string, LinearPipelineStatusKey>> = {
   station_7: "flow_dev",
   stage_4: "flow_test",
+  flow_blocked: "blocked",
 };
 
 export const LINEAR_PIPELINE_NODES: Readonly<Record<LinearPipelineStatusKey, LinearPipelineNodeSpec>> = {
+  backlog: {
+    key: "backlog",
+    label: "需求池",
+    stage: "analysis",
+    lifecycle: "candidate",
+    devSlice: false,
+    handlerKind: "none",
+    manualGate: false,
+    nextKey: "todo",
+    backKey: null,
+    nextActionLabel: "确认排期后进入待办",
+  },
   todo: {
     key: "todo",
     label: "待办",
     stage: "analysis",
     lifecycle: "candidate",
     devSlice: false,
-    handlerKind: "none",
+    handlerKind: "agent",
     manualGate: false,
-    nextKey: "flow_design",
+    nextKey: "flow_design_review",
     backKey: null,
-    nextActionLabel: "负责人确认后进入方案设计",
+    nextActionLabel: "等待方案设计完成",
   },
   flow_design: {
     key: "flow_design",
@@ -91,7 +107,7 @@ export const LINEAR_PIPELINE_NODES: Readonly<Record<LinearPipelineStatusKey, Lin
     handlerKind: "agent",
     manualGate: false,
     nextKey: "flow_design_review",
-    backKey: null,
+    backKey: "todo",
     nextActionLabel: "等待方案设计完成",
   },
   flow_design_review: {
@@ -151,7 +167,7 @@ export const LINEAR_PIPELINE_NODES: Readonly<Record<LinearPipelineStatusKey, Lin
     handlerKind: "member",
     manualGate: true,
     nextKey: "flow_merge",
-    backKey: "flow_test",
+    backKey: "flow_dev",
     nextActionLabel: "去签认",
   },
   flow_merge: {
@@ -163,21 +179,21 @@ export const LINEAR_PIPELINE_NODES: Readonly<Record<LinearPipelineStatusKey, Lin
     handlerKind: "agent",
     manualGate: false,
     nextKey: "done",
-    backKey: "flow_review",
-    nextActionLabel: "等待合并与批量发版",
+    backKey: "flow_dev",
+    nextActionLabel: "等待合并发版",
   },
-  flow_blocked: {
-    key: "flow_blocked",
+  blocked: {
+    key: "blocked",
     label: "阻塞/需介入",
-    stage: "design",
-    lifecycle: "in_dev",
+    stage: "review",
+    lifecycle: "candidate",
     devSlice: true,
     handlerKind: "member",
     manualGate: false,
     blocked: true,
     nextKey: "flow_dev",
     backKey: "flow_design",
-    nextActionLabel: "需人工介入排查",
+    nextActionLabel: "负责人介入处理",
   },
   done: {
     key: "done",

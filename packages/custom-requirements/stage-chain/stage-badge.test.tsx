@@ -24,11 +24,11 @@ describe("MULT-261 shared requirement stage badge and trail", () => {
   });
 
   it("shows a blocked marker without repeating the node label", () => {
-    const stage = chainStageOfRequirement({ statusKey: "flow_blocked", requirementType: "标准" });
+    const stage = chainStageOfRequirement({ statusKey: "blocked", requirementType: "标准" });
     render(<RequirementStageBadge stage={stage} />);
     const badge = screen.getByText("研发 · 阻塞");
     expect(badge.getAttribute("aria-label")).toContain("当前阶段：研发（阻塞）");
-    expect(badge.getAttribute("aria-label")).toContain("flow_blocked「阻塞/需介入」");
+    expect(badge.getAttribute("aria-label")).toContain("blocked「阻塞/需介入」");
     expect(screen.queryByText("阻塞/需介入")).toBeNull();
   });
 

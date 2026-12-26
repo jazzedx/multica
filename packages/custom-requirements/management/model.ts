@@ -121,11 +121,7 @@ export function devIssueStatusCategory(
 }
 
 export function isBlockedDevIssue(issue: ManagedDevIssue): boolean {
-  return (
-    issue.statusKey === "blocked" ||
-    issue.statusKey === "flow_blocked" ||
-    BLOCKED_STATUS_LABEL.test(issue.statusLabel)
-  );
+  return issue.statusKey === "blocked" || BLOCKED_STATUS_LABEL.test(issue.statusLabel);
 }
 
 export function isDoneDevIssue(issue: ManagedDevIssue): boolean {

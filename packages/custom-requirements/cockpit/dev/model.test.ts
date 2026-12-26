@@ -258,11 +258,17 @@ describe("dev workbench direct input and split projection", () => {
 });
 
 describe("MULT-237 linear pipeline node projection", () => {
-  it("recognises the two linear manual gates", () => {
+  it("recognises the two linear manual gates and leaves the other linear nodes without a legacy gate", () => {
     expect(pendingDevGateFor(req({ statusKey: "flow_design_review", status: "方案确认" }))).toBe("flow_design_review");
     expect(pendingDevGateFor(req({ statusKey: "flow_review", status: "人工验收" }))).toBe("flow_review");
     expect(pendingDevGateFor(req({ statusKey: "flow_design", status: "方案设计" }))).toBeNull();
+    expect(pendingDevGateFor(req({ statusKey: "flow_dev", status: "开发中" }))).toBeNull();
+    expect(pendingDevGateFor(req({ statusKey: "flow_self_review", status: "AI 代码自审" }))).toBeNull();
+    expect(pendingDevGateFor(req({ statusKey: "flow_test", status: "业务验证" }))).toBeNull();
     expect(pendingDevGateFor(req({ statusKey: "flow_merge", status: "待合并/批量发版" }))).toBeNull();
+    expect(pendingDevGateFor(req({ statusKey: "blocked", status: "阻塞/需介入" }))).toBeNull();
+    expect(pendingDevGateFor(req({ statusKey: "backlog", status: "需求池" }))).toBeNull();
+    expect(pendingDevGateFor(req({ statusKey: "todo", status: "待办" }))).toBeNull();
     expect(devGateTitle("flow_design_review")).toBe("方案确认");
     expect(devGateTitle("flow_review")).toBe("人工验收");
   });
@@ -328,7 +334,7 @@ describe("MULT-237 linear pipeline node projection", () => {
       nodeLabel: "人工验收",
       chainStage: { key: "release", label: "发布" },
     });
-    const blocked = devNodeProjection(req({ statusKey: "flow_blocked", status: "阻塞/需介入" }), { slug: "acme" });
+    const blocked = devNodeProjection(req({ statusKey: "blocked", status: "阻塞/需介入" }), { slug: "acme" });
     expect(blocked).toMatchObject({
       nodeLabel: "阻塞/需介入",
       chainStage: { key: "develop", label: "研发", blocked: true },

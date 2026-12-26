@@ -148,21 +148,21 @@ export const WORKBENCH_STAGE_BY_STATUS_KEY: Readonly<Record<string, WorkbenchSta
   stage_2: "design",
   stage_3: "develop",
   stage_4: "test",
-  flow_test: "test",
   stage_5: "review",
   stage_6: "review",
   stage_6_review: "review",
   stage_7: "release",
   stage_8: "retro",
 
-  // Linear six-stage workflow.
+  // Linear R&D pipeline nodes (MULT-237).
   flow_design: "design",
   flow_design_review: "design",
   flow_dev: "develop",
   flow_self_review: "test",
+  flow_test: "test",
   flow_review: "review",
   flow_merge: "release",
-  flow_blocked: "develop",
+  blocked: "review",
 };
 
 /** The seven-stage slot of one status key; null for lifecycle or unknown keys. */

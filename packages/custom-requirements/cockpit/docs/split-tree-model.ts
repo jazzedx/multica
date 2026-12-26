@@ -4,6 +4,7 @@ import { ANALYSIS_GATE_TITLES, statusNeedsGateEvidence, type AnalysisGateId } fr
 import type { WorkbenchRequirement } from "../workbench-model";
 import { DOCS_COPY } from "./copy";
 import {
+  isLinearManualGate,
   isLinearPipelineStatus,
   linearNextActionLabel,
   linearNodeLabel,
@@ -64,19 +65,6 @@ export interface RequirementSplitNode {
   presentation: SplitNodePresentation;
 }
 
-const LINEAR_STATUS_KEYS = new Set([
-  "todo",
-  "flow_design",
-  "flow_design_review",
-  "flow_dev",
-  "flow_self_review",
-  "stage_4",
-  "flow_test",
-  "flow_review",
-  "flow_merge",
-  "flow_blocked",
-]);
-
 const TERMINAL_STATUS_KEYS = new Set(["done", "released", "archived", "cancelled"]);
 
 const CHINESE_TEXT = /[\u4e00-\u9fff]/;
@@ -128,7 +116,7 @@ function presentationOf(
     nodeKind === "l1" &&
     statusNeedsGateEvidence(statusKey) &&
     requirement.requirementType !== "轻量";
-  const linear = isLinearPipelineStatus(statusKey) || LINEAR_STATUS_KEYS.has(statusKey);
+  const linear = isLinearPipelineStatus(statusKey);
   const terminal = TERMINAL_STATUS_KEYS.has(statusKey);
 
   let gate: SplitNodePresentation["gate"] = null;
@@ -138,16 +126,10 @@ function presentationOf(
     gate = { title: ANALYSIS_GATE_TITLES[nextGate], kind: "next" };
   } else if (linear) {
     nextActionLabel =
-      statusKey === "done" || statusKey === "cancelled"
-        ? null
-        : linearNextActionLabel(statusKey) ?? chainStageOfRow(requirement).nextAction;
-    pendingConfirmation = statusKey === "flow_design_review" || statusKey === "flow_review";
-  } else if (!terminal) {
-    // Unknown / non-linear status: show only the real stage label, never invent a gate.
-  }
-  if (!terminal) {
-    nextActionLabel =
-      linearNextActionLabel(statusKey) ?? chainStageOfRow(requirement).nextAction;
+      statusKey === "done" || statusKey === "cancelled" ? null : linearNextActionLabel(statusKey) ?? null;
+    pendingConfirmation = isLinearManualGate(statusKey);
+  } else if (!terminal && !analysisApplicable) {
+    // Unknown status: show only the real stage label, never invent a gate.
   }
 
   return {

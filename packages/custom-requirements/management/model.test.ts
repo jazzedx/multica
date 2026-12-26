@@ -167,7 +167,7 @@ const PROJECTS: Project[] = [
 const STATUS_NAMES: Record<string, string> = {
   flow_design: "方案设计",
   flow_dev: "开发中",
-  flow_blocked: "阻塞/需介入",
+  blocked: "阻塞/需介入",
   done: "已完成",
   backlog: "待办",
   todo: "待办",
@@ -183,7 +183,7 @@ function hierarchyInput(
     projects: PROJECTS,
     workflows: WORKFLOWS,
     statusNames: STATUS_NAMES,
-    statusCategories: { flow_dev: "started", flow_blocked: "started", done: "done" },
+    statusCategories: { flow_dev: "started", blocked: "started", done: "done" },
   };
 }
 
@@ -385,7 +385,7 @@ describe("docState and devState", () => {
 
   it("blocked when any dev issue is blocked", () => {
     const node = stateOf(featureRow(), [
-      childIssue({ id: "dev-uuid-2", identifier: "MULT-239", title: "修复导出", status: "flow_blocked" }),
+      childIssue({ id: "dev-uuid-2", identifier: "MULT-239", title: "修复导出", status: "blocked" }),
     ]);
     expect(node.devState).toBe("blocked");
   });
@@ -563,7 +563,7 @@ describe("filters, counts and URL state", () => {
   it("treats the epic as blocked when a child is blocked", () => {
     const blockedNodes = buildRequirementHierarchy(
       hierarchyInput([epicA, featureRow()], {
-        "issue-104": [childIssue({ status: "flow_blocked" })],
+        "issue-104": [childIssue({ status: "blocked" })],
       }),
     );
     expect(
@@ -676,13 +676,13 @@ describe("managementMetrics", () => {
           featureRow({ id: "REQ-105", issueId: "issue-105", title: "导出任务审计" }),
         ],
         {
-          "issue-104": [childIssue({ status: "flow_blocked" })],
+          "issue-104": [childIssue({ status: "blocked" })],
           "issue-105": [
             childIssue({
               id: "dev-uuid-2",
               identifier: "MULT-239",
               title: "导出权限",
-              status: "flow_blocked",
+              status: "blocked",
             }),
           ],
         },

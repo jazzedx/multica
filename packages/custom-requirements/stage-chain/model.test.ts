@@ -79,11 +79,12 @@ describe("MULT-261 unified chain stage model", () => {
     expect(release.trace).toEqual({ kind: "pipeline-node", key: "flow_review", label: "人工验收" });
   });
 
-  it("marks flow_blocked as 研发 blocked and keeps cancelled/done/unknown consistent", () => {
-    const blocked = chainStageOfRequirement({ statusKey: "flow_blocked", requirementType: "标准" });
+  it("marks blocked as 研发 blocked and keeps cancelled/done/unknown consistent", () => {
+    const blocked = chainStageOfRequirement({ statusKey: "blocked", requirementType: "标准" });
     expect(blocked.key).toBe("develop");
     expect(blocked.blocked).toBe(true);
-    expect(blocked.trace).toEqual({ kind: "pipeline-node", key: "flow_blocked", label: "阻塞/需介入" });
+    expect(blocked.trace).toEqual({ kind: "pipeline-node", key: "blocked", label: "阻塞/需介入" });
+    expect(chainStageOfRequirement({ statusKey: "flow_blocked", requirementType: "标准" }).blocked).toBe(true);
 
     expect(chainStageOfRequirement({ statusKey: "cancelled" }).label).toBe("已取消");
     expect(chainStageOfRequirement({ statusKey: "done" }).label).toBe("已交付");
