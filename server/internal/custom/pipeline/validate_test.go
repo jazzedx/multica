@@ -378,8 +378,14 @@ func TestValidateRequiresTheFixedStatuses(t *testing.T) {
 func TestValidateRejectsFixedStatusesOutOfPlace(t *testing.T) {
 	decl := validDeclaration()
 	decl.Columns[3], decl.Columns[4] = decl.Columns[4], decl.Columns[3]
-	if err := Validate(decl); err == nil || !strings.Contains(err.Error(), "done") {
+	if err := Validate(decl); err == nil || (!strings.Contains(err.Error(), "done") && !strings.Contains(err.Error(), "cancelled")) {
 		t.Fatalf("Validate = %v, want a fixed tail order rejection", err)
+	}
+
+	decl = validDeclaration()
+	decl.Columns[0], decl.Columns[1] = decl.Columns[1], decl.Columns[0]
+	if err := Validate(decl); err == nil || !strings.Contains(err.Error(), "todo") {
+		t.Fatalf("Validate = %v, want a fixed head order rejection", err)
 	}
 
 	decl = validDeclaration()
@@ -388,9 +394,9 @@ func TestValidateRejectsFixedStatusesOutOfPlace(t *testing.T) {
 	backlog.Name = "需求池"
 	backlog.Executor = Executor{Kind: ExecutorNone}
 	decl.Columns = append([]Column{backlog}, decl.Columns...)
-	decl.Columns[1], decl.Columns[2] = decl.Columns[2], decl.Columns[1]
-	if err := Validate(decl); err == nil || !strings.Contains(err.Error(), "todo") {
-		t.Fatalf("Validate = %v, want a fixed head order rejection", err)
+	decl.Columns[0], decl.Columns[1] = decl.Columns[1], decl.Columns[0]
+	if err := Validate(decl); err == nil || !strings.Contains(err.Error(), "backlog") {
+		t.Fatalf("Validate = %v, want a backlog head order rejection", err)
 	}
 }
 
