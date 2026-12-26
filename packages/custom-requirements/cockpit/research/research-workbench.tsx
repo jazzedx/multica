@@ -24,9 +24,6 @@ import {
   CheckCheck,
   ChevronDown,
   ChevronRight,
-  CircleCheck,
-  CircleDashed,
-  Clock,
   FileText,
   FolderGit,
   Info,
@@ -97,6 +94,32 @@ import {
   writeKnowledgeEntry,
   type WorkbenchAssistantRequestContext,
 } from "./api";
+import { isWorkbenchTransportError } from "../../workbench-async";
+import {
+  EXTRACTION_AUTO_RETRY_DELAYS_MS,
+  classifyExtractionFailure,
+  clearExtractionRecord,
+  dueAutoRetryMaterialIds,
+  materialRefinementState,
+  nextAutoRetryAt,
+  parseExtractionStore,
+  reconcileInterruptedExtractions,
+  recordExtractionFailure,
+  recordExtractionStart,
+  recordExtractionSuccess,
+  researchExtractionStorageKey,
+  serializeExtractionStore,
+  summarizeMaterialRefinement,
+  type ExtractionStore,
+  type ExtractionTrigger,
+  type MaterialRefinementState,
+} from "./extraction-model";
+import {
+  MaterialExtractionBadge,
+  MaterialExtractionRetryButton,
+  MaterialExtractionStatus,
+  MaterialRefinementNotice,
+} from "./material-extraction-status";
 import {
   GAP_QUESTION_PRIORITY_LABELS,
   GAP_QUESTION_TYPE_LABELS,
@@ -537,6 +560,33 @@ function writeStoredReviewStore(storageKey: string, store: ReviewStore): void {
   }
 }
 
+function readStoredExtractionStore(storageKey: string): ExtractionStore {
+  if (typeof window === "undefined") return parseExtractionStore(null);
+  try {
+    return parseExtractionStore(window.localStorage.getItem(storageKey));
+  } catch {
+    return parseExtractionStore(null);
+  }
+}
+
+function writeStoredExtractionStore(storageKey: string, store: ExtractionStore): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(storageKey, serializeExtractionStore(store));
+  } catch {
+    // Storage unavailable (private mode/quota): keep the state in memory.
+  }
+}
+
+function toDraftMaterialInput(material: KnowledgeBaseMaterial): DraftMaterialInput {
+  return {
+    materialId: material.materialId,
+    searchableText: material.searchableText,
+    relatedRequirements: material.relatedRequirements,
+    attachments: material.attachments,
+  };
+}
+
 /** Current operator display name; falls back to a neutral label when auth is unavailable. */
 function reviewActorName(): string {
   try {
@@ -669,6 +719,8 @@ export interface ResearchWorkbenchProps {
   onChanged: () => void;
   onOpenWorkbench: (href: string | undefined) => void;
   agentTimeouts?: ResearchAgentTimeouts;
+  /** Auto-retry backoff delays; defaults to EXTRACTION_AUTO_RETRY_DELAYS_MS (tests inject short delays). */
+  extractionRetryDelaysMs?: readonly number[];
 }
 
 export function ResearchWorkbench({
@@ -683,8 +735,10 @@ export function ResearchWorkbench({
   onChanged,
   onOpenWorkbench,
   agentTimeouts,
+  extractionRetryDelaysMs,
 }: ResearchWorkbenchProps) {
   const navigation = useOptionalNavigation();
+  const extractionRetryDelays = extractionRetryDelaysMs ?? EXTRACTION_AUTO_RETRY_DELAYS_MS;
   const knowledgeBase = useProjectKnowledgeBase(wsId, project.id);
   const catalog = knowledgeBase.catalog;
   const evidenceUpdateDoc = useUpdateDoc();
@@ -791,10 +845,6 @@ export function ResearchWorkbench({
     new Map<string, { controller: AbortController; canceled: boolean; timedOut: boolean }>(),
   );
   const mountedRef = useRef(true);
-  const [extractFailure, setExtractFailure] = useState<{
-    material: DraftMaterialInput;
-    notice: string;
-  } | null>(null);
   useEffect(() => {
     mountedRef.current = true;
     const tasks = extractTasksRef.current;
@@ -806,6 +856,36 @@ export function ResearchWorkbench({
       tasks.clear();
     };
   }, []);
+  const extractionStorageKey = researchExtractionStorageKey(wsId, project.id);
+  const [extractionKeyState, setExtractionKeyState] = useState(extractionStorageKey);
+  const [extractionStore, setExtractionStore] = useState<ExtractionStore>(() =>
+    reconcileInterruptedExtractions(
+      readStoredExtractionStore(extractionStorageKey),
+      new Date(),
+      extractionRetryDelays,
+    ),
+  );
+  if (extractionKeyState !== extractionStorageKey) {
+    setExtractionKeyState(extractionStorageKey);
+    setExtractionStore(
+      reconcileInterruptedExtractions(
+        readStoredExtractionStore(extractionStorageKey),
+        new Date(),
+        extractionRetryDelays,
+      ),
+    );
+  }
+  const extractionStoreRef = useRef(extractionStore);
+  extractionStoreRef.current = extractionStore;
+  useEffect(() => {
+    writeStoredExtractionStore(extractionStorageKey, extractionStore);
+  }, [extractionStorageKey, extractionStore]);
+  const updateExtraction = (updater: (store: ExtractionStore) => ExtractionStore) => {
+    const next = updater(extractionStoreRef.current);
+    if (next === extractionStoreRef.current) return;
+    extractionStoreRef.current = next;
+    setExtractionStore(next);
+  };
   const reviewStorageKey = researchReviewStorageKey(wsId, project.id);
   const [reviewKeyState, setReviewKeyState] = useState(reviewStorageKey);
   const [reviewStore, setReviewStore] = useState<ReviewStore>(() => readStoredReviewStore(reviewStorageKey));
@@ -825,7 +905,10 @@ export function ResearchWorkbench({
   const reviewPendingProposals = useMemo(() => pendingProposals(reviewStore), [reviewStore]);
   const [historyOpen, setHistoryOpen] = useState(false);
 
-  const extractMaterialKnowledge = async (material: DraftMaterialInput) => {
+  const extractMaterialKnowledge = async (
+    material: DraftMaterialInput,
+    options?: { trigger?: ExtractionTrigger },
+  ): Promise<void> => {
     const materialId = material.materialId.trim();
     const key = materialId.toUpperCase();
     if (!materialId || extractingMaterialKeysRef.current.has(key)) return;
@@ -840,7 +923,8 @@ export function ResearchWorkbench({
       setNotice(RESEARCH_COPY.materialExtractNoText);
       return;
     }
-    setExtractFailure(null);
+    const trigger = options?.trigger ?? "manual";
+    updateExtraction((store) => recordExtractionStart(store, key, { now: new Date(), trigger }));
     extractingMaterialKeysRef.current.add(key);
     setExtractingMaterialIds(Array.from(extractingMaterialKeysRef.current));
     const controller = new AbortController();
@@ -859,11 +943,25 @@ export function ResearchWorkbench({
       });
       if (!mountedRef.current) return;
       if (!result.available) {
-        const failureNotice = `${RESEARCH_COPY.materialExtractUnavailable}${result.reason}`;
-        setNotice(failureNotice);
-        setExtractFailure({ material, notice: failureNotice });
+        const classification = classifyExtractionFailure({
+          retryable: result.retryable,
+          reason: result.reason,
+        });
+        if (classification.kind === "failed") {
+          updateExtraction((store) =>
+            recordExtractionFailure(store, {
+              materialId: key,
+              reason: classification.reason ?? result.reason,
+              retryable: classification.retryable === true,
+              now: new Date(),
+              delaysMs: extractionRetryDelays,
+            }),
+          );
+        }
+        setNotice(`${RESEARCH_COPY.materialExtractUnavailable}${result.reason}`);
         return;
       }
+      updateExtraction((store) => recordExtractionSuccess(store, key));
       if (result.entries.length === 0) {
         setNotice(RESEARCH_COPY.materialExtractEmpty);
         return;
@@ -926,15 +1024,33 @@ export function ResearchWorkbench({
     } catch (error) {
       if (!mountedRef.current) return;
       if (task.canceled) {
+        updateExtraction((store) => clearExtractionRecord(store, key));
         setNotice(RESEARCH_COPY.materialExtractCanceled);
-        setExtractFailure(null);
         return;
       }
       const failureNotice = task.timedOut
         ? RESEARCH_COPY.materialExtractTimeout
         : `${RESEARCH_COPY.materialExtractFailed}${errorText(error)}`;
       setNotice(failureNotice);
-      setExtractFailure({ material, notice: failureNotice });
+      const classification = task.timedOut
+        ? classifyExtractionFailure({ timedOut: true, reason: RESEARCH_COPY.materialExtractTimeout })
+        : isWorkbenchTransportError(error)
+          ? classifyExtractionFailure({
+              transport: { retryable: error.retryable },
+              reason: error.message,
+            })
+          : classifyExtractionFailure({ reason: errorText(error) });
+      if (classification.kind === "failed") {
+        updateExtraction((store) =>
+          recordExtractionFailure(store, {
+            materialId: key,
+            reason: classification.reason ?? errorText(error),
+            retryable: classification.retryable === true,
+            now: new Date(),
+            delaysMs: extractionRetryDelays,
+          }),
+        );
+      }
     } finally {
       clearTimeout(timer);
       extractTasksRef.current.delete(key);
@@ -950,6 +1066,14 @@ export function ResearchWorkbench({
     if (!task) return;
     task.canceled = true;
     task.controller.abort();
+  };
+  const retryMaterialExtractionById = (materialId: string) => {
+    const key = materialId.trim().toUpperCase();
+    const material = catalog?.materials.find(
+      (item) => item.materialId.trim().toUpperCase() === key,
+    );
+    if (!material) return;
+    void extractMaterialKnowledge(toDraftMaterialInput(material), { trigger: "manual" });
   };
 
   const draftStorageKey = researchDraftStorageKey(wsId, project.id);
@@ -1027,6 +1151,83 @@ export function ResearchWorkbench({
   }, [catalog]);
 
   const stats = useMemo(() => researchStats(catalog, entryChanges), [catalog, entryChanges]);
+  const pendingDraftCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const draft of pendingDrafts) {
+      const key = draft.source.trim().toUpperCase();
+      if (!key) continue;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  }, [pendingDrafts]);
+  const refinementSummary = useMemo(
+    () =>
+      summarizeMaterialRefinement(catalog?.materials ?? [], {
+        catalog,
+        extraction: extractionStore,
+        pendingDraftCounts,
+      }),
+    [catalog, extractionStore, pendingDraftCounts],
+  );
+  const latestFailedExtraction = useMemo(() => {
+    let best: { materialId: string; updatedAt: string } | null = null;
+    for (const record of Object.values(extractionStore.materials)) {
+      if (record.phase !== "failed") continue;
+      if (!best || Date.parse(record.updatedAt) >= Date.parse(best.updatedAt)) {
+        best = { materialId: record.materialId, updatedAt: record.updatedAt };
+      }
+    }
+    if (!best) return null;
+    const material = catalog?.materials.find(
+      (item) => item.materialId.trim().toUpperCase() === best.materialId,
+    );
+    return material ? best.materialId : null;
+  }, [extractionStore, catalog]);
+  useEffect(() => {
+    if (!catalog) return;
+    const runDue = () => {
+      const now = new Date();
+      for (const materialId of dueAutoRetryMaterialIds(extractionStoreRef.current, now)) {
+        const material = catalog.materials.find(
+          (item) => item.materialId.trim().toUpperCase() === materialId,
+        );
+        if (
+          !material ||
+          !isMaterialParseReady(material) ||
+          !materialHasExtractionSource(material) ||
+          isMaterialExtracted(material, catalog) ||
+          (pendingDraftCounts.get(materialId) ?? 0) > 0
+        ) {
+          updateExtraction((store) => clearExtractionRecord(store, materialId));
+          continue;
+        }
+        if (extractingMaterialKeysRef.current.has(materialId)) continue;
+        void extractMaterialKnowledge(toDraftMaterialInput(material), { trigger: "auto_retry" });
+      }
+    };
+    runDue();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const schedule = () => {
+      const nextAt = nextAutoRetryAt(extractionStoreRef.current);
+      if (!nextAt) return;
+      const delay = Math.max(0, Math.min(Date.parse(nextAt) - Date.now(), 30_000));
+      timer = setTimeout(() => {
+        runDue();
+        // Timers may fire a little early; keep waiting until the record is due.
+        if (nextAutoRetryAt(extractionStoreRef.current)) schedule();
+      }, delay);
+    };
+    schedule();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") runDue();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      if (timer !== null) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catalog, extractionStore, extractionRetryDelays, pendingDraftCounts]);
   const propertyDefinitionsQuery = useQuery(propertyListOptions(wsId));
   const propertyDefinitions = useMemo(
     () => (propertyDefinitionsQuery.data ?? []) as IssueProperty[],
@@ -1049,8 +1250,18 @@ export function ResearchWorkbench({
       candidates,
       docUpdatedAt,
       pendingReviewCount,
+      extraction: extractionStore,
+      pendingDraftCounts,
     });
-  }, [catalog, entryChanges, candidates, overviewDocTree.data, pendingReviewCount]);
+  }, [
+    catalog,
+    entryChanges,
+    candidates,
+    overviewDocTree.data,
+    pendingReviewCount,
+    extractionStore,
+    pendingDraftCounts,
+  ]);
   const zoneCounts = useMemo(
     () => ({
       materials: catalog?.materials.length ?? 0,
@@ -2487,16 +2698,14 @@ export function ResearchWorkbench({
               <span className="min-w-0 flex-1 truncate" title={notice}>
                 {notice}
               </span>
-              {extractFailure && extractFailure.notice === notice ? (
+              {latestFailedExtraction ? (
                 <Button
                   type="button"
                   size="xs"
                   variant="outline"
                   data-material-extract-retry
-                  disabled={extractingMaterialIds.includes(
-                    extractFailure.material.materialId.trim().toUpperCase(),
-                  )}
-                  onClick={() => void extractMaterialKnowledge(extractFailure.material)}
+                  disabled={extractingMaterialIds.includes(latestFailedExtraction)}
+                  onClick={() => retryMaterialExtractionById(latestFailedExtraction)}
                 >
                   {RESEARCH_COPY.retry}
                 </Button>
@@ -2595,6 +2804,8 @@ export function ResearchWorkbench({
                 onAggregateMode={setAggregateMode}
                 materialStatusFilter={materialStatusFilter}
                 onMaterialStatusFilter={setMaterialStatusFilter}
+                extractionStore={extractionStore}
+                onRetryExtraction={retryMaterialExtractionById}
               />
             ) : null}
           </div>
@@ -2709,6 +2920,13 @@ export function ResearchWorkbench({
                 isWide={isWideKnowledge}
                 dirOpen={dirOpen}
                 onDirOpenChange={setDirOpen}
+                refinementNotice={
+                  <MaterialRefinementNotice
+                    variant="knowledge"
+                    summary={refinementSummary}
+                    onGoMaterials={() => selectZone("materials")}
+                  />
+                }
               >
                 {knowledgeView === "pages" ? (
                   <StructuredCanvas
@@ -2717,6 +2935,8 @@ export function ResearchWorkbench({
                     wsId={wsId}
                     catalog={catalog}
                     extractingMaterialIds={extractingMaterialIds}
+                    extractionStore={extractionStore}
+                    pendingDraftCounts={pendingDraftCounts}
                     changes={entryChanges}
                     view={view}
                     onView={setView}
@@ -2866,6 +3086,8 @@ export function ResearchWorkbench({
               wsId={wsId}
               catalog={catalog!}
               extractingMaterialIds={extractingMaterialIds}
+              extractionStore={extractionStore}
+              pendingDraftCounts={pendingDraftCounts}
               changes={entryChanges}
               view={view}
               onView={setView}
@@ -2977,7 +3199,9 @@ export function ResearchWorkbench({
           catalog={catalog}
           refreshKnowledgeBase={knowledgeBase.refresh}
           onMaterialCreated={handleMaterialCreated}
-          onExtractMaterial={(material) => void extractMaterialKnowledge(material)}
+          onExtractMaterial={(material, options) =>
+            void extractMaterialKnowledge(material, { trigger: options?.trigger ?? "manual" })
+          }
           onArchived={setDeliverStatus}
           onBusyChange={setDelivering}
           focusTick={deliverOpen ? focusDropTick : 0}
@@ -3039,6 +3263,8 @@ function NavTree({
   onAggregateMode,
   materialStatusFilter,
   onMaterialStatusFilter,
+  extractionStore,
+  onRetryExtraction,
 }: {
   catalog: ProjectKnowledgeBase;
   stats: ReturnType<typeof researchStats>;
@@ -3067,6 +3293,8 @@ function NavTree({
   onAggregateMode: (mode: MaterialAggregateMode) => void;
   materialStatusFilter: MaterialStatusFilter;
   onMaterialStatusFilter: (filter: MaterialStatusFilter) => void;
+  extractionStore: ExtractionStore;
+  onRetryExtraction: (materialId: string) => void;
 }) {
   const pendingDraftCountByMaterial = new Map<string, number>();
   for (const draft of pendingDrafts) {
@@ -3074,6 +3302,12 @@ function NavTree({
     if (!key) continue;
     pendingDraftCountByMaterial.set(key, (pendingDraftCountByMaterial.get(key) ?? 0) + 1);
   }
+  const refinementFor = (material: KnowledgeBaseMaterial): MaterialRefinementState =>
+    materialRefinementState(material, {
+      catalog,
+      extraction: extractionStore,
+      pendingDraftCount: pendingDraftCountByMaterial.get(material.materialId.trim().toUpperCase()) ?? 0,
+    });
   const pendingDraftMaterialIds = Array.from(pendingDraftCountByMaterial.keys());
   const visibleMaterials = filterResearchMaterials(
     catalog.materials,
@@ -3257,27 +3491,44 @@ function NavTree({
                   <span className="shrink-0 tabular-nums">{group.count}</span>
                 </h4>
                 <ul className="grid min-w-0 grid-cols-1 gap-0.5">
-                  {group.materials.map((material) => (
-                    <li key={`${group.key}:${material.docId ?? material.materialId}`} className="min-w-0">
-                      <button
-                        type="button"
-                        data-material={material.materialId}
-                        aria-pressed={focusMaterialId === material.materialId && canvasMode === "research"}
-                        onClick={() => onSelectMaterial(material)}
-                        className={cn(
-                          navRowClass,
-                          focusRing(),
-                          "min-w-0 flex-1 items-start",
-                          focusMaterialId === material.materialId && canvasMode === "research" && navRowActive,
-                        )}
-                      >
-                        <span className="min-w-0 flex-1 break-words">
-                          <span className="mr-1 font-mono text-muted-foreground">{material.materialId}</span>
-                          {materialDisplayName(material)}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
+                  {group.materials.map((material) => {
+                    const refinement = refinementFor(material);
+                    return (
+                      <li key={`${group.key}:${material.docId ?? material.materialId}`} className="min-w-0">
+                        <div className="flex min-w-0 items-center gap-1">
+                          <button
+                            type="button"
+                            data-material={material.materialId}
+                            aria-pressed={focusMaterialId === material.materialId && canvasMode === "research"}
+                            onClick={() => onSelectMaterial(material)}
+                            className={cn(
+                              navRowClass,
+                              focusRing(),
+                              "min-w-0 flex-1 items-start",
+                              focusMaterialId === material.materialId && canvasMode === "research" && navRowActive,
+                            )}
+                          >
+                            <span className="min-w-0 flex-1 break-words">
+                              <span className="mr-1 font-mono text-muted-foreground">{material.materialId}</span>
+                              {materialDisplayName(material)}
+                            </span>
+                            <MaterialExtractionBadge
+                              materialId={material.materialId}
+                              state={refinement}
+                              variant="row"
+                            />
+                          </button>
+                          <MaterialExtractionRetryButton
+                            materialId={material.materialId}
+                            state={refinement}
+                            variant="row"
+                            disabled={refinement.kind === "extracting"}
+                            onRetry={onRetryExtraction}
+                          />
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               </section>
             ))}
@@ -3286,20 +3537,7 @@ function NavTree({
           <ul aria-label={RESEARCH_COPY.navEvidenceTitle} className="grid min-w-0 grid-cols-1 gap-0.5">
             {visibleMaterials.map((material) => {
               const active = focusMaterialId === material.materialId && canvasMode === "research";
-              const draftPendingCount =
-                pendingDraftCountByMaterial.get(material.materialId.trim().toUpperCase()) ?? 0;
-              const draftPending = draftPendingCount > 0;
-              const extracted = isMaterialExtracted(material, catalog);
-              const extractionState = draftPending
-                ? "draft-pending"
-                : extracted
-                  ? "extracted"
-                  : "unextracted";
-              const extractionLabel = draftPending
-                ? RESEARCH_COPY.materialDraftPendingBadge
-                : extracted
-                  ? RESEARCH_COPY.materialExtractedBadge
-                  : RESEARCH_COPY.materialUnextractedBadge;
+              const refinement = refinementFor(material);
               const selected = Boolean(material.materialId && selectedMaterialIds.includes(material.materialId));
               return (
                 <li key={material.docId ?? material.materialId} className="min-w-0">
@@ -3325,27 +3563,12 @@ function NavTree({
                               >
                                 <span className="min-w-0 flex-1">
                                   <span className="flex min-w-0 items-start gap-1">
-                                    <span
-                                      data-extraction-state={extractionState}
-                                      data-draft-pending-count={draftPending ? draftPendingCount : undefined}
-                                      title={extractionLabel}
-                                      className={cn(
-                                        "mt-0.5 inline-flex shrink-0 items-center",
-                                        draftPending
-                                          ? "text-warning"
-                                          : extracted
-                                            ? "text-success"
-                                            : "text-info",
-                                      )}
-                                    >
-                                      {draftPending ? (
-                                        <Clock className="size-3.5" aria-hidden="true" />
-                                      ) : extracted ? (
-                                        <CircleCheck className="size-3.5" aria-hidden="true" />
-                                      ) : (
-                                        <CircleDashed className="size-3.5" aria-hidden="true" />
-                                      )}
-                                      <span className="sr-only">{extractionLabel}</span>
+                                    <span className="mt-0.5 flex shrink-0 items-center">
+                                      <MaterialExtractionBadge
+                                        materialId={material.materialId}
+                                        state={refinement}
+                                        variant="row"
+                                      />
                                     </span>
                                     <span className="min-w-0 flex-1">
                                       <span className="line-clamp-2 min-w-0 break-words">
@@ -3362,6 +3585,13 @@ function NavTree({
                                   </span>
                                 </span>
                               </button>
+                              <MaterialExtractionRetryButton
+                                materialId={material.materialId}
+                                state={refinement}
+                                variant="row"
+                                disabled={refinement.kind === "extracting"}
+                                onRetry={onRetryExtraction}
+                              />
                             </div>
                           </li>
                         );
@@ -3478,6 +3708,8 @@ function StructuredCanvas({
   wsId,
   catalog,
   extractingMaterialIds,
+  extractionStore,
+  pendingDraftCounts,
   onCancelExtractMaterial,
   changes,
   view,
@@ -3521,6 +3753,8 @@ function StructuredCanvas({
   wsId: string;
   catalog: ProjectKnowledgeBase;
   extractingMaterialIds: readonly string[];
+  extractionStore: ExtractionStore;
+  pendingDraftCounts: ReadonlyMap<string, number>;
   onCancelExtractMaterial: (materialId: string) => void;
   changes: Readonly<Record<string, EntryChangeInfo>>;
   view: CanvasView;
@@ -3618,6 +3852,12 @@ function StructuredCanvas({
               catalog={catalog}
               material={focusMaterial}
               extracting={extractingMaterialIds.includes(focusMaterial.materialId.trim().toUpperCase())}
+              refinementState={materialRefinementState(focusMaterial, {
+                catalog,
+                extraction: extractionStore,
+                pendingDraftCount:
+                  pendingDraftCounts.get(focusMaterial.materialId.trim().toUpperCase()) ?? 0,
+              })}
               refreshKnowledgeBase={refreshKnowledgeBase}
               onExtractMaterial={onExtractMaterial}
               onCancelExtract={() => onCancelExtractMaterial(focusMaterial.materialId)}
@@ -7554,7 +7794,10 @@ function DeliverDialog({
   catalog: ProjectKnowledgeBase;
   refreshKnowledgeBase: () => void;
   onMaterialCreated: (materialId: string) => void;
-  onExtractMaterial: (material: DraftMaterialInput) => void;
+  onExtractMaterial: (
+    material: DraftMaterialInput,
+    options?: { trigger?: ExtractionTrigger },
+  ) => void;
   onArchived: (message: string) => void;
   onBusyChange?: (busy: boolean) => void;
   focusTick: number;
@@ -7682,11 +7925,14 @@ function DeliverDialog({
       );
       onOpenChange(false);
       if (result.status === "已解析" && result.text) {
-        onExtractMaterial({
-          materialId: result.materialId,
-          searchableText: result.text,
-          relatedRequirements: [],
-        });
+        onExtractMaterial(
+          {
+            materialId: result.materialId,
+            searchableText: result.text,
+            relatedRequirements: [],
+          },
+          { trigger: "auto_after_deliver" },
+        );
       }
     } catch (failure) {
       setError(`${RESEARCH_COPY.dropFailed}${errorText(failure)}`);
@@ -7821,6 +8067,7 @@ function MaterialDetail({
   catalog,
   material,
   extracting,
+  refinementState,
   refreshKnowledgeBase,
   onExtractMaterial,
   onCancelExtract,
@@ -7831,6 +8078,7 @@ function MaterialDetail({
   catalog: ProjectKnowledgeBase;
   material: KnowledgeBaseMaterial;
   extracting: boolean;
+  refinementState: MaterialRefinementState;
   refreshKnowledgeBase: () => void;
   onExtractMaterial: (material: DraftMaterialInput) => void;
   onCancelExtract?: () => void;
@@ -8149,7 +8397,11 @@ function MaterialDetail({
                 })
               }
             >
-              {extracting ? RESEARCH_COPY.materialGeneratingDrafts : RESEARCH_COPY.materialGenerateDrafts}
+              {extracting
+                ? RESEARCH_COPY.materialGeneratingDrafts
+                : refinementState.kind === "extraction_failed"
+                  ? RESEARCH_COPY.materialExtractRetry
+                  : RESEARCH_COPY.materialGenerateDrafts}
             </Button>
             {extracting ? (
               <Button
@@ -8164,28 +8416,26 @@ function MaterialDetail({
             ) : null}
           </div>
         </div>
+        <MaterialExtractionStatus
+          materialId={material.materialId}
+          state={refinementState}
+          variant="detail"
+          disabled={!canExtract || extracting}
+          onRetry={() =>
+            onExtractMaterial({
+              materialId: material.materialId,
+              searchableText: material.searchableText,
+              relatedRequirements: material.relatedRequirements,
+              attachments: extractionAttachments,
+            })
+          }
+        />
         <MaterialParagraphs
           materialId={material.materialId}
           paragraphs={paragraphs}
           highlightAnchor={highlightAnchor}
         />
         <p className="min-w-0 break-words text-caption text-muted-foreground">{RESEARCH_COPY.materialDraftHint}</p>
-        {extracting ? (
-          <p
-            role="status"
-            aria-live="polite"
-            data-extract-status
-            className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground"
-          >
-            <LoaderCircle className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-            <span
-              className="min-w-0 truncate"
-              title={RESEARCH_COPY.materialExtractGenerating(material.materialId)}
-            >
-              {RESEARCH_COPY.materialExtractGenerating(material.materialId)}
-            </span>
-          </p>
-        ) : null}
       </section>
 
       <section aria-label={RESEARCH_COPY.materialAttachmentsTitle} className="grid min-w-0 grid-cols-1 gap-2">

@@ -174,40 +174,6 @@ func TestValidateRejectsAPersonColumnWithNoAgentAfterIt(t *testing.T) {
 	}
 }
 
-func TestValidateAcceptsAPersonColumnRoutingToAnAgentNotNextOnTheBoard(t *testing.T) {
-	decl := validDeclaration()
-	decl.Columns = []Column{
-		decl.Columns[0],
-		decl.Columns[1],
-		{
-			Key: "done", Name: "完成", Category: "done", Color: "#16a34a",
-			Description: "完成", Instructions: "完成", Executor: Executor{Kind: ExecutorNone},
-		},
-	}
-	decl.Columns[1].NextStatusKey = "stage_1"
-
-	if err := Validate(decl); err != nil {
-		t.Fatalf("Validate rejected a person column whose explicit next route is an agent: %v", err)
-	}
-}
-
-func TestValidateRejectsALegacyStatusKeyMappingThatDoesNotResolve(t *testing.T) {
-	cases := map[string]map[string]string{
-		"declared key is not a column": {"missing": "stage_4"},
-		"legacy key is another column": {"stage_1": "stage_2"},
-		"legacy key maps to itself":    {"stage_1": "stage_1"},
-	}
-	for name, legacy := range cases {
-		t.Run(name, func(t *testing.T) {
-			decl := validDeclaration()
-			decl.LegacyStatusKeys = legacy
-			if err := Validate(decl); err == nil {
-				t.Fatal("Validate accepted an invalid legacy status key mapping")
-			}
-		})
-	}
-}
-
 func TestValidateAcceptsAMemberExitWithoutAnAgentAfterIt(t *testing.T) {
 	decl := validDeclaration()
 	decl.Columns[1].MemberExit = true

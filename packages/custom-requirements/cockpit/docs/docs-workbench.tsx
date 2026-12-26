@@ -14,6 +14,7 @@ import type { ContractRecord } from "@multica/custom-omac/model";
 import { AlertCircle, FileText, LoaderCircle, Plus, Search, Send, Sparkles } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
+import { TooltipProvider } from "@multica/ui/components/ui/tooltip";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { cn } from "@multica/ui/lib/utils";
 import { ANALYSIS_GATE_SEQUENCE, ANALYSIS_GATE_TITLES, type AnalysisGateId } from "../../lifecycle";
@@ -2976,12 +2977,13 @@ export function DocsWorkbench({
   }
 
   return (
-    <div
-      data-docs-workbench
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card text-foreground"
-    >
-      <div className="relative flex min-h-0 min-w-0 flex-1">
-        {sidebarOpen ? (
+    <TooltipProvider>
+      <div
+        data-docs-workbench
+        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card text-foreground"
+      >
+        <div className="relative flex min-h-0 min-w-0 flex-1">
+          {sidebarOpen ? (
           <button
             type="button"
             aria-label={DOCS_COPY.shell.closeSidebar}
@@ -3347,7 +3349,8 @@ export function DocsWorkbench({
         onClose={closeTour}
         storage={typeof window === "undefined" ? null : window.localStorage}
       />
-    </div>
+      </div>
+    </TooltipProvider>
   );
 }
 

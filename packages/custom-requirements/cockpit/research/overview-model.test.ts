@@ -1,6 +1,11 @@
 // @vitest-environment node
 
 import { describe, expect, it } from "vitest";
+import {
+  emptyExtractionStore,
+  recordExtractionFailure,
+  recordExtractionStart,
+} from "./extraction-model";
 import { parseKnowledgeBase, type EntryChangeInfo } from "./model";
 import { buildResearchOverview, formatResearchUpdatedAt, researchProjectDocIds } from "./overview-model";
 
@@ -290,6 +295,86 @@ describe("buildResearchOverview", () => {
     expect(model.empty).toBe(true);
     expect(model.categoryCount).toBe(0);
     expect(model.coveragePercent).toBe(0);
+  });
+
+  it("summarizes refinement partitions and keeps parse failures out of extraction failures", () => {
+    const catalog = catalogFixture({
+      materials: 7,
+      materialParse: [
+        {},
+        {},
+        {},
+        {},
+        {},
+        { parse_status: "解析失败", parse_error: "读取失败" },
+        { parse_status: "解析中" },
+      ],
+    });
+    const now = new Date("2026-12-26T02:00:00.000Z");
+    let extraction = recordExtractionStart(emptyExtractionStore(), "MAT-001", {
+      now,
+      trigger: "manual",
+    });
+    extraction = recordExtractionFailure(extraction, {
+      materialId: "MAT-002",
+      reason: "助手暂时不可用",
+      retryable: true,
+      now,
+    });
+    extraction = recordExtractionFailure(extraction, {
+      materialId: "MAT-006",
+      reason: "服务端未配置模型，助手不可用",
+      retryable: false,
+      now,
+    });
+    extraction = recordExtractionFailure(extraction, {
+      materialId: "MAT-003",
+      reason: "服务端未配置模型，助手不可用",
+      retryable: false,
+      now,
+    });
+    const model = buildResearchOverview({
+      catalog,
+      candidates: [],
+      extraction,
+      pendingDraftCounts: new Map([["MAT-004", 2]]),
+    });
+    expect(model.refinement).toEqual({
+      readyCount: 5,
+      extractedCount: 1,
+      draftPendingCount: 1,
+      extractingCount: 1,
+      failedRetryableCount: 1,
+      failedManualCount: 1,
+      unextractedReadyCount: 0,
+      notExtractableCount: 0,
+      parseFailedCount: 1,
+      parsingCount: 1,
+    });
+    expect(model.refinement.readyCount).toBe(
+      model.refinement.extractedCount +
+        model.refinement.draftPendingCount +
+        model.refinement.extractingCount +
+        model.refinement.failedRetryableCount +
+        model.refinement.failedManualCount +
+        model.refinement.unextractedReadyCount +
+        model.refinement.notExtractableCount,
+    );
+    expect(
+      model.refinement.readyCount + model.refinement.parseFailedCount + model.refinement.parsingCount,
+    ).toBe(model.materialCount);
+    // The parse-failed material (MAT-006) is counted only as a parse failure.
+    expect(model.failedMaterials.map((item) => item.id)).toEqual(["MAT-006"]);
+  });
+
+  it("defaults the refinement summary to an empty extraction store", () => {
+    const model = buildResearchOverview({
+      catalog: catalogFixture({ materials: 2 }),
+      candidates: [],
+    });
+    expect(model.refinement.readyCount).toBe(2);
+    expect(model.refinement.extractedCount).toBe(2);
+    expect(model.refinement.failedRetryableCount).toBe(0);
   });
 });
 

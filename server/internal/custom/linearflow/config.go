@@ -56,16 +56,15 @@ type yamlConfig struct {
 }
 
 type yamlWorkflow struct {
-	Name                      string            `yaml:"name"`
-	Description               string            `yaml:"description"`
-	InitialStatusKey          string            `yaml:"initial_status_key"`
-	ReuseNamedStatuses        bool              `yaml:"reuse_named_statuses"`
-	RestoreArchivedStatuses   bool              `yaml:"restore_archived_statuses"`
-	RefreshStatusDescriptions bool              `yaml:"refresh_status_descriptions"`
-	HumanOwner                string            `yaml:"human_owner"`
-	CircuitBreakerRule        string            `yaml:"circuit_breaker_rule"`
-	CollaborationContractFile string            `yaml:"collaboration_contract_file"`
-	LegacyStatusKeys          map[string]string `yaml:"legacy_status_keys"`
+	Name                      string `yaml:"name"`
+	Description               string `yaml:"description"`
+	InitialStatusKey          string `yaml:"initial_status_key"`
+	ReuseNamedStatuses        bool   `yaml:"reuse_named_statuses"`
+	RestoreArchivedStatuses   bool   `yaml:"restore_archived_statuses"`
+	RefreshStatusDescriptions bool   `yaml:"refresh_status_descriptions"`
+	HumanOwner                string `yaml:"human_owner"`
+	CircuitBreakerRule        string `yaml:"circuit_breaker_rule"`
+	CollaborationContractFile string `yaml:"collaboration_contract_file"`
 }
 
 type yamlStatus struct {
@@ -255,7 +254,7 @@ func (l configLoader) build(raw *yamlConfig) (Config, error) {
 			instructions = content
 		}
 		instructions = replace(instructions)
-		if item.Executor == pipeline.ExecutorAgent && item.BackStatusKey != "" && !item.OwnBreaker {
+		if item.BackStatusKey != "" && !item.OwnBreaker {
 			instructions += "\n\n" + replace(workflow.CircuitBreakerRule)
 		}
 
@@ -282,19 +281,6 @@ func (l configLoader) build(raw *yamlConfig) (Config, error) {
 			NextStatusKey:        item.NextStatusKey,
 			BackStatusKey:        item.BackStatusKey,
 		})
-	}
-
-	legacyStatusKeys := make(map[string]string, len(workflow.LegacyStatusKeys))
-	for key, legacy := range workflow.LegacyStatusKeys {
-		key = strings.TrimSpace(key)
-		legacy = strings.TrimSpace(legacy)
-		if key == "" || legacy == "" {
-			return Config{}, l.wrap(errors.New("workflow.legacy_status_keys: keys and values must not be empty"))
-		}
-		if !seenKeys[key] {
-			return Config{}, l.wrap(fmt.Errorf("workflow.legacy_status_keys: %q is not a declared status key", key))
-		}
-		legacyStatusKeys[key] = legacy
 	}
 
 	squad, err := l.buildSquad(raw, agents, agentByName, replace)
@@ -324,7 +310,6 @@ func (l configLoader) build(raw *yamlConfig) (Config, error) {
 			Columns:                   columns,
 			Agents:                    agents,
 			Squads:                    []pipeline.Squad{squad},
-			LegacyStatusKeys:          legacyStatusKeys,
 		},
 		LegacyStageInstructions: legacy,
 	}, nil

@@ -27,9 +27,8 @@ import (
 
 // Status keys of the stages. The first and last columns reuse built-in
 // status keys so an issue enters at 待办 (todo) and finishes at done/cancelled.
-// TestStatusKey follows the flow_* naming; the declaration maps it to the
-// legacy `stage_4` key through LegacyStatusKeys so existing workspaces keep
-// addressing that status instead of creating a duplicate column.
+// TestStatusKey keeps the legacy `stage_4` key so a workspace that already
+// carries that status shares it instead of failing the unique name seed.
 const (
 	BacklogStatusKey      = "backlog"
 	InitialStatusKey      = "todo"
@@ -37,7 +36,7 @@ const (
 	DesignReviewStatusKey = "flow_design_review"
 	DevStatusKey          = "flow_dev"
 	SelfReviewStatusKey   = "flow_self_review"
-	TestStatusKey         = "flow_test"
+	TestStatusKey         = "stage_4"
 	ReviewStatusKey       = "flow_review"
 	MergeStatusKey        = "flow_merge"
 	BlockedStatusKey      = "flow_blocked"

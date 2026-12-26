@@ -2372,7 +2372,7 @@
       "confirm_before_advance": "完成后等待人工确认",
       "confirm_before_advance_hint": "智能体完成本环节后保持当前状态，由人确认后再进入下一环节。",
       "skippable": "可跳过此环节",
-      "skippable_hint": "在上一环节时，可以直接跳过本环节进入再下一环节。"
+      "skippable_hint": "确认上一环节时，可以直接跳过本环节进入再下一环节。"
     },
     "columns": {
       "new_status": "新建状态...",

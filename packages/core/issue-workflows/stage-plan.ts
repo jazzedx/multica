@@ -3,9 +3,8 @@ import { workflowNextStatus } from "./queries";
 
 /**
  * The manual move a workflow expects at the issue's current step: confirming
- * the next stage, or skipping a skippable one (VTX-315). A stage that advances
- * on its own offers no advance action, but still offers the skip when the next
- * stage is marked skippable; a stage with neither returns null.
+ * the next stage, or skipping a skippable one (VTX-315). A workflow whose
+ * steps advance on their own returns null — nothing to offer.
  */
 export type WorkflowStageActionKind = "start" | "confirm" | "approve";
 
@@ -23,8 +22,7 @@ export interface WorkflowStageSkip {
 export interface WorkflowStagePlan {
   currentKey: string;
   nextKey: string;
-  /** Null when the stage advances on its own; the skip action may still exist. */
-  advance: WorkflowStageAction | null;
+  advance: WorkflowStageAction;
   skip: WorkflowStageSkip | null;
   /** An agent stage finished and holds the issue until a person confirms. */
   waiting: boolean;
@@ -55,14 +53,12 @@ function followingStep(
 /**
  * What the issue page offers for an issue on `statusKey` of a workflow. Null
  * when the status is not a stage the bar acts on (a terminal status, a stage
- * outside the workflow, or a stage with neither an advance action nor a
- * skippable next stage).
+ * outside the workflow, or a stage the platform advances on its own).
  *
  * The bar offers confirming the next stage only where the pipeline waits for a
  * person: the entry station (start the first stage), an agent stage marked
  * `confirm_before_advance`, and a person-handled stage (approve). When the
- * next stage is marked `skippable`, a second action jumps over it — offered
- * from any current stage, including one whose handler advances on its own.
+ * next stage is marked `skippable`, a second action jumps over it.
  */
 export function planWorkflowStage(
   workflow: Pick<IssueWorkflow, "steps">,
@@ -90,6 +86,7 @@ export function planWorkflowStage(
     waiting = true;
     advance = { kind: "confirm", to: next.status_key };
   }
+  if (!advance) return null;
 
   let skip: WorkflowStageSkip | null = null;
   if (next.skippable) {
@@ -98,7 +95,6 @@ export function planWorkflowStage(
       skip = { to: after.status_key, skippedKey: next.status_key };
     }
   }
-  if (!advance && !skip) return null;
 
   return { currentKey: current.status_key, nextKey: next.status_key, advance, skip, waiting };
 }

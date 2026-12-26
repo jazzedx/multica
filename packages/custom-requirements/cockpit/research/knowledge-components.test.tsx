@@ -2,6 +2,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { RESEARCH_COPY } from "./copy";
 import type {
   KnowledgeBaseCategory,
@@ -11,6 +12,7 @@ import type {
 } from "./model";
 import { buildBacklinkIndex, buildPageCatalog, type PageRef } from "./knowledge-model";
 import { KnowledgeDirectory } from "./knowledge-directory";
+import { KnowledgeNav } from "./knowledge-nav";
 import { KnowledgeIndex } from "./knowledge-index";
 import { KnowledgeLint } from "./knowledge-lint";
 import { KnowledgePage } from "./knowledge-page";
@@ -437,5 +439,69 @@ describe("knowledge page catalog with backlinks", () => {
     expect((backlinks.get("BR-001") ?? []).map((item) => item.sourceId)).toEqual(["BP-001"]);
     const changes: KnowledgeBaseChanges = { projectId: "p1", entries: {} };
     expect(changes.entries).toEqual({});
+  });
+});
+
+describe("KnowledgeNav refinement notice slot", () => {
+  const filterCounts = {
+    all: 0,
+    pending: 0,
+    added: 0,
+    revised: 0,
+    conflict: 0,
+    locked: 0,
+    deprecated: 0,
+  };
+
+  function renderNav(refinementNotice?: ReactNode) {
+    return render(
+      <KnowledgeNav
+        view="pages"
+        onSwitchView={vi.fn()}
+        pendingCount={0}
+        conflictCount={0}
+        domainTitle="调研全局"
+        focusMaterial={null}
+        focusLinkedCount={0}
+        canvasView="cards"
+        onCanvasView={vi.fn()}
+        topActions={null}
+        showCanvasChrome={false}
+        filter="all"
+        filterCounts={filterCounts}
+        onFilter={vi.fn()}
+        diffEnabled={false}
+        changedCount={0}
+        hasMaterials
+        directory={<div data-testid="directory" />}
+        isWide
+        dirOpen={false}
+        onDirOpenChange={vi.fn()}
+        refinementNotice={refinementNotice}
+      >
+        <div data-testid="content" />
+      </KnowledgeNav>,
+    );
+  }
+
+  it("renders the optional notice between the toolbar header and the directory/content grid", () => {
+    renderNav(<div data-knowledge-refinement-notice>资料区有 2 份已解析素材尚未提炼</div>);
+    const nav = document.querySelector("[data-knowledge-nav]") as HTMLElement;
+    const header = nav.querySelector("header[data-knowledge-toolbar]") as HTMLElement;
+    const notice = nav.querySelector("[data-knowledge-refinement-notice]") as HTMLElement;
+    expect(notice).toBeTruthy();
+    expect(header.nextElementSibling).toBe(notice);
+    expect(notice.textContent).toContain("资料区有 2 份已解析素材尚未提炼");
+    expect(screen.getByTestId("directory")).toBeTruthy();
+    expect(screen.getByTestId("content")).toBeTruthy();
+  });
+
+  it("renders nothing extra when the slot is omitted", () => {
+    renderNav();
+    expect(document.querySelector("[data-knowledge-refinement-notice]")).toBeNull();
+    const nav = document.querySelector("[data-knowledge-nav]") as HTMLElement;
+    const header = nav.querySelector("header[data-knowledge-toolbar]") as HTMLElement;
+    const grid = header.nextElementSibling as HTMLElement | null;
+    expect(grid?.querySelector("[data-knowledge-content]")).toBeTruthy();
   });
 });

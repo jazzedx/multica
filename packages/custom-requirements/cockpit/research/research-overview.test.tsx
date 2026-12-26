@@ -13,6 +13,18 @@ function overviewModel(overrides: Partial<ResearchOverviewModel> = {}): Research
     readyMaterialCount: 2,
     parsingMaterialCount: 0,
     failedMaterials: [],
+    refinement: {
+      readyCount: 2,
+      extractedCount: 2,
+      draftPendingCount: 0,
+      extractingCount: 0,
+      failedRetryableCount: 0,
+      failedManualCount: 0,
+      unextractedReadyCount: 0,
+      notExtractableCount: 0,
+      parseFailedCount: 0,
+      parsingCount: 0,
+    },
     knowledgeCount: 4,
     confirmedKnowledgeCount: 1,
     candidateCount: 3,
@@ -173,6 +185,53 @@ describe("ResearchOverview", () => {
       materialStatus: "failed",
       material: "MAT-002",
     });
+  });
+
+  it("shows the refinement notice with counts and jumps to the materials zone", () => {
+    const onSelectZone = vi.fn();
+    render(
+      <ResearchOverview
+        projectName="项目一"
+        model={overviewModel({
+          refinement: {
+            readyCount: 5,
+            extractedCount: 1,
+            draftPendingCount: 0,
+            extractingCount: 1,
+            failedRetryableCount: 2,
+            failedManualCount: 1,
+            unextractedReadyCount: 1,
+            notExtractableCount: 0,
+            parseFailedCount: 0,
+            parsingCount: 0,
+          },
+        })}
+        onSelectZone={onSelectZone}
+        onAddMaterial={vi.fn()}
+      />,
+    );
+    const notice = document.querySelector("[data-overview-refinement]") as HTMLElement;
+    expect(notice).toBeTruthy();
+    expect(notice.textContent).toContain(RESEARCH_COPY.refinementNotice.overviewTitle(5));
+    expect(notice.querySelector("[data-overview-refinement-unextracted]")?.textContent).toContain("1");
+    expect(notice.querySelector("[data-overview-refinement-extracting]")?.textContent).toContain("1");
+    expect(notice.querySelector("[data-overview-refinement-failed]")?.textContent).toContain("可重试 2");
+    expect(notice.querySelector("[data-overview-refinement-failed]")?.textContent).toContain("需人工 1");
+
+    fireEvent.click(notice.querySelector("[data-overview-refinement-go]") as HTMLElement);
+    expect(onSelectZone).toHaveBeenLastCalledWith("materials");
+  });
+
+  it("hides the refinement notice when every parsed material is refined or nothing is pending", () => {
+    render(
+      <ResearchOverview
+        projectName="项目一"
+        model={overviewModel()}
+        onSelectZone={vi.fn()}
+        onAddMaterial={vi.fn()}
+      />,
+    );
+    expect(document.querySelector("[data-overview-refinement]")).toBeNull();
   });
 
   it("renders the empty state with the add-material primary action and the outline shortcut", () => {

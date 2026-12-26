@@ -4528,18 +4528,18 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
 
     await waitFor(() =>
       expect(container.querySelector('[data-context-capsule="materials"]')?.textContent).toBe(
-        "素材 1",
+        "本需求素材 1",
       ),
     );
     expect(container.querySelector('[data-context-capsule="assembled"]')?.textContent).toContain(
       "分析包已装配",
     );
     expect(container.querySelector('[data-context-capsule="knowledge"]')?.textContent).toBe(
-      "业务知识 1",
+      "本需求知识 1",
     );
     await waitFor(() =>
       expect(container.querySelector('[data-context-capsule="pending"]')?.textContent).toBe(
-        "待确认 1",
+        "待确认知识 1",
       ),
     );
     expect(container.querySelector('[data-context-capsule="openQuestions"]')?.textContent).toBe(
@@ -4548,6 +4548,16 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
     expect(container.querySelector('[data-context-capsule="stageDocs"]')?.textContent).toBe(
       "阶段文档 2",
     );
+    expect(
+      container.querySelector('[data-context-capsule="materials"]')?.getAttribute("data-count-scope"),
+    ).toBe("requirement");
+    expect(
+      container.querySelector('[data-context-capsule="materials"]')?.getAttribute("data-count-hint"),
+    ).toContain("来源追溯");
+    expect(
+      container.querySelector('[data-context-capsule="selectedMaterials"]')?.textContent,
+    ).toContain("追加素材 0/");
+    expect(container.querySelector('[data-count-glossary="studio"]')).toBeTruthy();
 
     fireEvent.click(container.querySelector('[data-context-view="artifacts"]') as HTMLElement);
     await waitFor(() => expect(container.querySelector("[data-studio-artifacts]")).toBeTruthy());
@@ -7143,5 +7153,185 @@ describe("VTX-340 docs artifact panel", () => {
     expect(link.textContent).toContain("待我拍板");
     fireEvent.click(link);
     await waitFor(() => expect(container.querySelector("[data-pending-view]")).toBeTruthy());
+  });
+});
+
+describe("MULT-254 count scope, explanations and adjustable default material selection", () => {
+  it("labels studio counts with scope hints, glossary and an explainable extra-material ratio", async () => {
+    const raw = mocks.catalogRaw as { materials: Record<string, unknown>[] };
+    raw.materials.push({
+      doc_id: "doc-mat-2",
+      doc_title: "M-002 迁移计划",
+      material_id: "M-002",
+      name: "迁移计划",
+      status: "待处理",
+    });
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    await screen.findByRole("region", { name: "分析会话" });
+
+    const extra = container.querySelector(
+      '[data-context-capsule="selectedMaterials"]',
+    ) as HTMLElement;
+    await waitFor(() => expect(extra.textContent).toContain("追加素材 0/1"));
+    expect(extra.getAttribute("data-count-scope")).toBe("extra");
+    expect(extra.getAttribute("data-count-hint")).toContain("可追加到本次分析会话的原始素材共 1 份");
+    expect(extra.getAttribute("aria-label")).toContain("追加素材 0/1");
+    expect(extra.getAttribute("data-count-hint")).toContain("来源追溯引用的 1 份默认带入");
+
+    const materials = container.querySelector('[data-context-capsule="materials"]') as HTMLElement;
+    expect(materials.textContent).toBe("本需求素材 1");
+    expect(materials.getAttribute("data-count-hint")).toContain("项目共 2 份 = 已就绪 1 + 可追加 1");
+
+    const knowledge = container.querySelector('[data-context-capsule="knowledge"]') as HTMLElement;
+    expect(knowledge.textContent).toBe("本需求知识 1");
+    expect(knowledge.getAttribute("data-count-hint")).toContain("文档工坊按模板范围另行统计");
+    expect(container.querySelector('[data-context-capsule="pending"]')?.textContent).toBe(
+      "待确认知识 1",
+    );
+    expect(container.querySelector('[data-count-glossary="studio"]')?.textContent).toContain(
+      "本需求范围（专注审阅）",
+    );
+
+    const option = container.querySelector(
+      '[data-analysis-material-option="M-002"]',
+    ) as HTMLElement;
+    expect(option).toBeTruthy();
+    fireEvent.click(option);
+    await waitFor(() => expect(extra.textContent).toContain("追加素材 1/1"));
+    expect(extra.getAttribute("data-count-hint")).toContain("本次已勾选追加 1 份");
+  });
+
+  it("explains workshop default-all selection, allows cancel-to-manual and restore, and shows basis counts", async () => {
+    const raw = mocks.catalogRaw as { materials: Record<string, unknown>[] };
+    raw.materials = [
+      {
+        doc_id: "doc-m1",
+        doc_title: "MAT-001 访谈",
+        material_id: "MAT-001",
+        name: "访谈",
+        status: "已处理",
+      },
+      {
+        doc_id: "doc-m2",
+        doc_title: "MAT-002 计划",
+        material_id: "MAT-002",
+        name: "计划",
+        status: "待处理",
+      },
+    ];
+    const { container } = renderWorkbench();
+    openWorkshop();
+    await screen.findByRole("button", { name: "确认参数，生成大纲" });
+
+    const materialsCapsule = container.querySelector(
+      '[data-workshop-capsule="materials"]',
+    ) as HTMLElement;
+    expect(materialsCapsule.textContent).toContain("已选素材 2/2");
+    expect(materialsCapsule.textContent).toContain("默认全选");
+    expect(materialsCapsule.getAttribute("data-workshop-material-mode")).toBe("default_all");
+    expect(materialsCapsule.getAttribute("data-count-scope")).toBe("project");
+    expect(materialsCapsule.getAttribute("data-count-hint")).toContain(
+      "MAT-001 已处理、MAT-002 待确认",
+    );
+    expect(materialsCapsule.getAttribute("aria-label")).toContain("默认全选");
+    expect(
+      container.querySelector("[data-workshop-material-mode-note]")?.textContent,
+    ).toContain("默认全选项目全部原始素材（共 2 份）");
+
+    const basisKnowledge = container.querySelector(
+      '[data-workshop-capsule="basis-knowledge"]',
+    ) as HTMLElement;
+    expect(basisKnowledge.textContent).toBe(
+      "依据知识 已确认 0 · 待确认 1 · 未决 OQ 1",
+    );
+    expect(basisKnowledge.getAttribute("data-count-scope")).toBe("workshop_basis");
+    expect(basisKnowledge.getAttribute("data-count-hint")).toContain("模板上限 12 条");
+    expect(basisKnowledge.getAttribute("data-count-hint")).toContain("专注审阅");
+    expect(container.querySelector('[data-workshop-capsule="basis-docs"]')?.textContent).toContain(
+      "依据阶段文档 2 篇",
+    );
+    const groupLabels = Array.from(
+      container.querySelectorAll("[data-workshop-source-group]"),
+    ).map((node) => node.textContent ?? "");
+    expect(groupLabels).toContain("知识条目（1 条：已确认 0 · 待确认 1）");
+    expect(groupLabels).toContain("未决 OQ（1）");
+    expect(groupLabels).toContain("原始素材（文本上下文 2 份：已处理 1 · 待确认 1）");
+    expect(container.querySelector('[data-count-glossary="workshop"]')?.textContent).toContain(
+      "项目 / 模板范围（文档工坊）",
+    );
+
+    fireEvent.click(
+      container.querySelector('[data-workshop-material-option="MAT-001"]') as HTMLElement,
+    );
+    await waitFor(() =>
+      expect(materialsCapsule.getAttribute("data-workshop-material-mode")).toBe("manual"),
+    );
+    expect(materialsCapsule.textContent).toContain("已选素材 1/2");
+    expect(materialsCapsule.textContent).toContain("手动选择");
+    expect(materialsCapsule.getAttribute("data-count-hint")).toContain(
+      "手动选择：已选 1/2 份",
+    );
+    expect(
+      container.querySelector("[data-workshop-material-mode-note]")?.textContent,
+    ).toContain("手动选择：已选 1/2 份");
+    expect(container.querySelector("[data-workshop-material-reset]")).toBeTruthy();
+
+    fireEvent.click(
+      container.querySelector('[data-workshop-material-option="MAT-002"]') as HTMLElement,
+    );
+    expect(materialsCapsule.textContent).toContain("已选素材 1/2");
+    expect(
+      container.querySelector("[data-workshop-material-min-note]")?.textContent,
+    ).toContain("至少保留 1 份素材");
+
+    fireEvent.click(container.querySelector("[data-workshop-material-reset]") as HTMLElement);
+    await waitFor(() =>
+      expect(materialsCapsule.getAttribute("data-workshop-material-mode")).toBe("default_all"),
+    );
+    expect(materialsCapsule.textContent).toContain("已选素材 2/2");
+    expect(materialsCapsule.textContent).toContain("默认全选");
+  });
+
+  it("locates and focuses the extra material selector after opening from a non-evidence context tab", async () => {
+    const raw = mocks.catalogRaw as { materials: Record<string, unknown>[] };
+    raw.materials.push({
+      doc_id: "doc-mat-2",
+      doc_title: "M-002 迁移计划",
+      material_id: "M-002",
+      name: "迁移计划",
+      status: "待处理",
+    });
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    await screen.findByRole("region", { name: "分析会话" });
+
+    fireEvent.click(container.querySelector('[data-context-view="artifacts"]') as HTMLElement);
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-context-view="artifacts"]')?.getAttribute("aria-pressed"),
+      ).toBe("true"),
+    );
+    const extra = container.querySelector(
+      '[data-context-capsule="selectedMaterials"]',
+    ) as HTMLElement;
+    await waitFor(() => expect(extra.textContent).toContain("追加素材 0/1"));
+
+    fireEvent.click(extra);
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-context-view="evidence"]')?.getAttribute("aria-pressed"),
+      ).toBe("true"),
+    );
+    await waitFor(() => {
+      const option = container.querySelector(
+        '[data-analysis-material-option="M-002"]',
+      ) as HTMLElement | null;
+      expect(option).toBeTruthy();
+      expect(document.activeElement).toBe(option);
+    });
+    expect(
+      (container.querySelector("[data-analysis-package]") as HTMLDetailsElement).open,
+    ).toBe(true);
   });
 });

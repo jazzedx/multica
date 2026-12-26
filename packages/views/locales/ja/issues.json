@@ -2372,7 +2372,7 @@
       "confirm_before_advance": "完了後に人の確認を待つ",
       "confirm_before_advance_hint": "エージェントはこの段階を終えたら現在のステータスのままにし、担当者が確認してから次の段階へ進みます。",
       "skippable": "この段階をスキップ可能にする",
-      "skippable_hint": "前の段階から、この段階を飛ばして次へ進めます。"
+      "skippable_hint": "前の段階を確認するとき、この段階を飛ばして次へ進めます。"
     },
     "columns": {
       "new_status": "新しいステータス…",

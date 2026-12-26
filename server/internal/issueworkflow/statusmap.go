@@ -124,7 +124,7 @@ func writeStatusMapEntry(b *strings.Builder, in BriefInput, s Step) {
 		b.WriteString("    Waits for a person to confirm before advancing.\n")
 	}
 	if s.Skippable {
-		b.WriteString("    Can be skipped from the stage before it.\n")
+		b.WriteString("    Can be skipped when confirming the stage before it.\n")
 	}
 }
 

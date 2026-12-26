@@ -72,12 +72,6 @@ type Declaration struct {
 	// It is for a pipeline whose status copy is owned by the declaration and
 	// changed in a later seed; names stay as a workspace set them.
 	RefreshStatusDescriptions bool
-	// LegacyStatusKeys maps a declared column key to an earlier key the same
-	// column used in existing workspaces. Seeding resolves the column to an
-	// active status under the legacy key, or restores its archived row when
-	// RestoreArchivedStatuses is set, so a key rename keeps existing boards
-	// and workflows on one status instead of creating a duplicate column.
-	LegacyStatusKeys map[string]string
 }
 
 // Column is one status column of the pipeline and the handoff stored on it.
@@ -105,11 +99,10 @@ type Column struct {
 	// columns cannot be skippable.
 	Skippable bool
 	// MemberExit marks a person-handled column that intentionally ends a path
-	// without handing off to an agent or squad after it: an exception exit a
-	// person resolves without a further agent stage, rather than a
-	// confirmation gate. Validate accepts a member column whose next column
-	// (its NextStatusKey, or the following board column when unset) is not an
-	// agent or squad only when this is set.
+	// without handing off to an agent or squad after it: an exception exit
+	// (for example 阻塞/需介入) a person resolves and routes back, rather than
+	// a confirmation gate. Validate accepts a member column with no agent or
+	// squad after it only when this is set.
 	MemberExit bool
 	// NextStatusKey and BackStatusKey optionally pin where an issue goes when
 	// it moves on or is sent back. Empty means the board order decides.

@@ -254,7 +254,6 @@ func ensureStatuses(ctx context.Context, q Store, workspaceID pgtype.UUID, decl 
 	var missing []string
 	for _, column := range decl.Columns {
 		name := strings.ToLower(strings.TrimSpace(column.Name))
-		legacyKey := strings.TrimSpace(decl.LegacyStatusKeys[column.Key])
 		key := ""
 		switch {
 		case keys[column.Key] && active[column.Key]:
@@ -270,18 +269,6 @@ func ensureStatuses(ctx context.Context, q Store, workspaceID pgtype.UUID, decl 
 			active[column.Key] = true
 			activeKeyByName[name] = column.Key
 			key = column.Key
-		case legacyKey != "" && active[legacyKey] && activeKeyByName[name] == "":
-			// A previous key of this column is still active in the workspace;
-			// keep the column on that status instead of creating a duplicate.
-			key = legacyKey
-		case legacyKey != "" && decl.RestoreArchivedStatuses && archivedID[legacyKey].Valid && activeKeyByName[name] == "":
-			// The previous key is archived; reactivate it under the declared
-			// fields and keep addressing the column by that key.
-			restore = append(restore, restoreTarget{column: column, id: archivedID[legacyKey]})
-			names[name] = true
-			active[legacyKey] = true
-			activeKeyByName[name] = legacyKey
-			key = legacyKey
 		case keys[column.Key] || names[name]:
 			// The key is archived or another key already holds the name, so
 			// this one cannot be created.

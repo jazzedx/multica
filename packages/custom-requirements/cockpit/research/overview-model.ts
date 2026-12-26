@@ -1,6 +1,12 @@
 import { researchDeliverableDocs } from "./deliverable-model";
 import { isMaterialParseReady } from "./evidence-model";
 import {
+  emptyExtractionStore,
+  summarizeMaterialRefinement,
+  type ExtractionStore,
+  type RefinementSummary,
+} from "./extraction-model";
+import {
   entryReviewState,
   materialDisplayName,
   researchStats,
@@ -24,6 +30,10 @@ export interface ResearchOverviewInput {
   docUpdatedAt?: Readonly<Record<string, string>>;
   /** Pending change proposals in the local review store (`pendingProposalCount`). */
   pendingReviewCount?: number;
+  /** Persisted per-material extraction state; defaults to an empty store. */
+  extraction?: ExtractionStore;
+  /** Pending draft counts by material id (`MAT-NNN`). */
+  pendingDraftCounts?: ReadonlyMap<string, number>;
 }
 
 export interface ResearchOverviewCategoryCoverage {
@@ -58,6 +68,8 @@ export interface ResearchOverviewModel {
   parsingMaterialCount: number;
   /** Materials whose parse failed, with the reason for the overview card. */
   failedMaterials: readonly { id: string; name: string; parseError: string }[];
+  /** Knowledge-refinement partition counts across the project's materials. */
+  refinement: RefinementSummary;
   /** Newest timestamp across the project's knowledge docs and candidates, ISO-8601. */
   lastUpdatedAt: string | null;
 }
@@ -156,6 +168,11 @@ export function buildResearchOverview(input: ResearchOverviewInput): ResearchOve
     }));
   const deliverableCount = researchDeliverableDocs(catalog).length;
   const conflictCount = researchStats(catalog, changes).conflicts;
+  const refinement = summarizeMaterialRefinement(materials, {
+    catalog,
+    extraction: input.extraction ?? emptyExtractionStore(),
+    pendingDraftCounts: input.pendingDraftCounts,
+  });
 
   const docUpdatedAt = input.docUpdatedAt ?? {};
   const docTimestamps = researchProjectDocIds(catalog).map((id) => docUpdatedAt[id]);
@@ -179,6 +196,7 @@ export function buildResearchOverview(input: ResearchOverviewInput): ResearchOve
     readyMaterialCount,
     parsingMaterialCount,
     failedMaterials,
+    refinement,
     lastUpdatedAt,
   };
 }

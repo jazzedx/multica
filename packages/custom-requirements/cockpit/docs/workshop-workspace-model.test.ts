@@ -7,6 +7,7 @@ import {
   parseWorkshopDocMeta,
 } from "./workshop-model";
 import {
+  buildWorkshopBasisCounts,
   buildWorkshopCapsules,
   buildWorkshopCitations,
   buildWorkshopPreview,
@@ -169,6 +170,57 @@ describe("buildWorkshopSteps", () => {
       "done",
       "done",
     ]);
+  });
+});
+
+describe("buildWorkshopBasisCounts", () => {
+  it("counts confirmed/pending knowledge, OQ, docs and context materials from the assembled context", () => {
+    const parsedCatalog = catalog();
+    const params = defaultWorkshopParams("requirement_confirmation", {
+      relatedRequirements: ["REQ-0241"],
+    });
+    const context = assembleWorkshopContext({
+      projectName: "项目一",
+      catalog: parsedCatalog,
+      requirements: [requirement("REQ-0241", "补货")],
+      templateKey: "requirement_confirmation",
+      params,
+    });
+    const counts = buildWorkshopBasisCounts(context);
+    expect(counts.knowledge).toEqual({
+      total: 2,
+      confirmed: 1,
+      pending: 1,
+      deprecated: 0,
+      missing: 0,
+    });
+    expect(counts.openQuestions).toBe(1);
+    expect(counts.stageDocs).toBe(1);
+    expect(counts.archiveDocs).toBe(0);
+    expect(counts.materials).toBe(1);
+    expect(counts.materialsConfirmed).toBe(0);
+    expect(counts.materialsPending).toBe(1);
+  });
+
+  it("reports material counts only from context.materials (already capped by assembly)", () => {
+    const counts = buildWorkshopBasisCounts({
+      knowledge: [],
+      openQuestions: [],
+      stageDocs: [],
+      archiveDocs: [],
+      materials: Array.from({ length: 6 }, (_, index) => ({
+        kind: "material" as const,
+        id: `MAT-00${index + 1}`,
+        title: `素材 ${index + 1}`,
+        status: "原始素材",
+        confirmed: index === 0,
+        materialStatus: index === 0 ? "已处理" : "待处理",
+        ref: `MAT-00${index + 1}`,
+      })),
+    });
+    expect(counts.materials).toBe(6);
+    expect(counts.materialsConfirmed).toBe(1);
+    expect(counts.materialsPending).toBe(5);
   });
 });
 

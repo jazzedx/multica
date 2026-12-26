@@ -198,7 +198,6 @@ export const CONSOLE_COPY = {
     station_7: "开发中",
     flow_self_review: "AI 代码自审",
     stage_4: "业务验证",
-    flow_test: "业务验证",
     flow_review: "人工验收",
     flow_merge: "待合并/批量发版",
     flow_blocked: "阻塞/需介入",
