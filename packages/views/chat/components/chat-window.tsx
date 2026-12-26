@@ -55,7 +55,7 @@ import { ChatWindowMessages } from "./chat-window-messages";
 import { ChatInput } from "./chat-input";
 import { useChatAnnotations } from "./use-chat-annotations";
 import { ChatQueue } from "./chat-queue";
-import { ChatWakeupStrip, useChatWakeups } from "./chat-wakeups";
+import { ChatWakeupStrip, useChatWakeupsState } from "./chat-wakeups";
 import { latestChatWakeupFireId, useWakeupBeam } from "@multica/core/wakeup";
 import { ChatAppRequests } from "../../common/app-requests";
 import { EmptyState } from "./chat-empty-state";
@@ -97,9 +97,9 @@ export function ChatWindow() {
   useQuickActionsPendingTimeout(activeSessionId ?? null, quickActionsPending);
   // Toast when an accepted refresh later fails in the daemon (async half).
   useQuickActionsFailureToast(activeSessionId ?? null);
-  const wakeups = useChatWakeups(activeSessionId);
+  const { wakeups, loaded: wakeupsLoaded } = useChatWakeupsState(activeSessionId);
   const wakeupFireId = useMemo(() => latestChatWakeupFireId(wakeups), [wakeups]);
-  const wakeupBeam = useWakeupBeam({ scope: "chat", id: activeSessionId ?? "", fireId: wakeupFireId });
+  const wakeupBeam = useWakeupBeam({ scope: "chat", id: activeSessionId ?? "", fireId: wakeupFireId, loaded: wakeupsLoaded });
 
   // The window adds its own focus moments — opening it, and Ask Multica starting
   // a new chat — on top of the controller's new-chat nonce. Both counters only

@@ -132,6 +132,38 @@ describe("wakeup beam store", () => {
     expect(result.current.lit).toBe(true);
   });
 
+  it("waits for loaded data so an async historical wakeup stays dark", () => {
+    const { result, rerender } = renderHook(
+      ({ fireId, loaded }: { fireId: string | null; loaded: boolean }) =>
+        useWakeupBeam({ scope: "issue", id: "issue-async", fireId, loaded }),
+      { initialProps: { fireId: null as string | null, loaded: false } },
+    );
+    // Still loading: no baseline recorded yet.
+    expect(result.current.lit).toBe(false);
+    expect(useWakeupBeamStore.getState().acked["issue:issue-async"]).toBeUndefined();
+
+    rerender({ fireId: "task-old", loaded: true });
+    expect(result.current.lit).toBe(false);
+    expect(useWakeupBeamStore.getState().acked["issue:issue-async"]?.fireId).toBe("task-old");
+  });
+
+  it("lights up for a wakeup that fires after loaded data shows none", () => {
+    const { result, rerender } = renderHook(
+      ({ fireId, loaded }: { fireId: string | null; loaded: boolean }) =>
+        useWakeupBeam({ scope: "chat", id: "session-async", fireId, loaded }),
+      { initialProps: { fireId: null as string | null, loaded: false } },
+    );
+    expect(result.current.lit).toBe(false);
+    expect(useWakeupBeamStore.getState().acked["chat:session-async"]).toBeUndefined();
+
+    rerender({ fireId: null, loaded: true });
+    expect(result.current.lit).toBe(false);
+    expect(useWakeupBeamStore.getState().acked["chat:session-async"]?.fireId).toBe("");
+
+    rerender({ fireId: "task-first", loaded: true });
+    expect(result.current.lit).toBe(true);
+  });
+
   it("stays dark and records nothing when no object id is known", () => {
     const { result, rerender } = renderHook(
       ({ id, fireId }: { id: string; fireId: string | null }) =>

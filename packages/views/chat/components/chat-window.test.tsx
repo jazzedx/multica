@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@multica/core/api/errors";
 import { createChatStore, registerChatStore, useChatStore, useRecentContextStore } from "@multica/core/chat";
 import { chatSessionsOptions } from "@multica/core/chat/queries";
+import { chatKeys } from "@multica/core/chat/queries";
 import { issueDetailOptions } from "@multica/core/issues/queries";
 import { getCurrentWsId, setCurrentWorkspace } from "@multica/core/platform";
 import { defaultQueryRetry } from "@multica/core/query-client";
@@ -128,7 +129,7 @@ function renderWindow(extra?: ReactNode) {
     </QueryClientProvider>
   );
   const view = render(tree(extra));
-  return { ...view, rerenderWith: (children?: ReactNode) => view.rerender(tree(children)) };
+  return { ...view, qc, rerenderWith: (children?: ReactNode) => view.rerender(tree(children)) };
 }
 
 // Stands in for an issue page observing the same detail query as the chat.
@@ -417,5 +418,37 @@ describe("ChatWindow wakeup beam", () => {
 
     await waitFor(() => expect(context.listChatSessionWakeups).toHaveBeenCalled());
     expect(chatInputProps.last?.wakeupBeam?.active).toBe(false);
+  });
+
+  it("stays dark on first visit when the wakeups load asynchronously with a historical fire", async () => {
+    // No local record: the baseline must wait for the query and adopt the
+    // historical fire id instead of treating the pre-load null as empty.
+    context.listChatSessionWakeups.mockResolvedValue([wakeup]);
+
+    renderWindow();
+
+    await waitFor(() => expect(context.listChatSessionWakeups).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(useWakeupBeamStore.getState().acked["chat:session-1"]?.fireId).toBe("task-1"),
+    );
+    expect(chatInputProps.last?.wakeupBeam?.active).toBe(false);
+  });
+
+  it("lights up when a wakeup fires after the session first loads with none", async () => {
+    context.listChatSessionWakeups.mockResolvedValue([{ ...wakeup, last_fired_at: null, last_task_id: null }]);
+
+    const { qc } = renderWindow();
+
+    await waitFor(() =>
+      expect(useWakeupBeamStore.getState().acked["chat:session-1"]?.fireId).toBe(""),
+    );
+    expect(chatInputProps.last?.wakeupBeam?.active).toBe(false);
+
+    context.listChatSessionWakeups.mockResolvedValue([wakeup]);
+    await act(async () => {
+      await qc.refetchQueries({ queryKey: chatKeys.wakeups(session.id) });
+    });
+
+    await waitFor(() => expect(chatInputProps.last?.wakeupBeam?.active).toBe(true));
   });
 });

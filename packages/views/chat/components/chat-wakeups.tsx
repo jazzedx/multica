@@ -21,8 +21,14 @@ const MINUTE = 60_000;
 
 /** A conversation's wakeups; empty for a new chat or an older server. */
 export function useChatWakeups(sessionId: string | null | undefined): ChatWakeup[] {
+  return useChatWakeupsState(sessionId).wakeups;
+}
+
+/** Like useChatWakeups, plus whether the wakeup query has returned data. */
+export function useChatWakeupsState(sessionId: string | null | undefined): { wakeups: ChatWakeup[]; loaded: boolean } {
   const { data } = useQuery(chatWakeupsOptions(sessionId ?? ""));
-  return sessionId ? data ?? EMPTY : EMPTY;
+  if (!sessionId) return { wakeups: EMPTY, loaded: false };
+  return { wakeups: data ?? EMPTY, loaded: data !== undefined };
 }
 
 /** Re-renders on a coarse clock so countdowns stay roughly current. */

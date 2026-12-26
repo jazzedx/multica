@@ -6696,6 +6696,47 @@ describe("IssueDetail (shared)", () => {
       expect(container.querySelector(".border-beam-ring")).toBeNull();
     });
 
+    it("stays dark on first visit when tasks load asynchronously with a historical wakeup", async () => {
+      const { task, agentReply } = dockedWakeupRun();
+      mockApiObj.listTimeline.mockResolvedValue([mockTimeline[0]!, agentReply]);
+      mockApiObj.listTasksByIssue.mockResolvedValue([task]);
+
+      const { container } = renderIssueDetail();
+
+      await screen.findByText(agentReply.content!);
+      await waitFor(() => expect(container.querySelector("[data-agent-reply-composer]")).not.toBeNull());
+      // The pre-load null fire id must not become an empty baseline: once the
+      // tasks arrive, the historical wakeup run is adopted as the baseline.
+      await waitFor(() =>
+        expect(useWakeupBeamStore.getState().acked["issue:issue-1"]?.fireId).toBe(wakeupTaskId),
+      );
+      expect(container.querySelector(".border-beam-ring")).toBeNull();
+    });
+
+    it("lights up when a wakeup fires after the tasks first load with none", async () => {
+      const { task, agentReply } = dockedWakeupRun();
+      mockApiObj.listTimeline.mockResolvedValue([mockTimeline[0]!, agentReply]);
+      // First load: a normal comment-triggered run, no wakeup yet.
+      mockApiObj.listTasksByIssue.mockResolvedValue([{ ...task, wakeup_id: undefined }]);
+
+      const { container, queryClient } = renderIssueDetail();
+
+      await screen.findByText(agentReply.content!);
+      await waitFor(() => expect(container.querySelector("[data-agent-reply-composer]")).not.toBeNull());
+      await waitFor(() =>
+        expect(useWakeupBeamStore.getState().acked["issue:issue-1"]?.fireId).toBe(""),
+      );
+      expect(container.querySelector(".border-beam-ring")).toBeNull();
+
+      mockApiObj.listTasksByIssue.mockResolvedValue([task]);
+      await act(async () => {
+        await queryClient.refetchQueries({ queryKey: issueKeys.tasks("issue-1") });
+      });
+
+      await waitFor(() => expect(container.querySelector(".border-beam-ring")).not.toBeNull());
+      expect(container.querySelector(".border-beam-ring")?.getAttribute("data-variant")).toBe("brand");
+    });
+
     it("ignores platform system-rule runs for the wakeup beam", async () => {
       const { task, agentReply } = dockedWakeupRun();
       mockApiObj.listTimeline.mockResolvedValue([mockTimeline[0]!, agentReply]);

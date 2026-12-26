@@ -1887,7 +1887,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
 
   const { data: fetchedTasks, isLoading: commentTasksLoading } = useQuery({ ...issueTasksOptions(id), enabled: !guest });
   const wakeupBeamFireId = useMemo(() => latestIssueWakeupFireId(fetchedTasks), [fetchedTasks]);
-  const wakeupBeam = useWakeupBeam({ scope: "issue", id, fireId: wakeupBeamFireId });
+  const wakeupBeam = useWakeupBeam({ scope: "issue", id, fireId: wakeupBeamFireId, loaded: fetchedTasks !== undefined });
   // Keep open issue views (full page, inbox detail, docked side preview)
   // advancing when the realtime socket is unavailable; zero cost while connected.
   useIssueRealtimeFallbackPolling(wsId, id, !guest && !!issue);
