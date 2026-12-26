@@ -155,6 +155,12 @@ function renderShell(
     renderScenarioArtifact?: Parameters<typeof DocsChatShell>[0]["renderScenarioArtifact"];
     initialScenario?: Parameters<typeof DocsChatShell>[0]["initialScenario"];
     deliverableRequirementIds?: readonly string[];
+    progressRows?: Parameters<typeof DocsChatShell>[0]["progressRows"];
+    selectedRequirement?: { id: string; title: string } | null;
+    focusReviewHighlight?: boolean;
+    onOpenFocusReview?: (requirementId: string) => void;
+    onSelectRequirement?: (requirementId: string) => void;
+    tour?: ReactNode;
   } = {},
 ) {
   return render(
@@ -166,14 +172,18 @@ function renderShell(
       historyCount={0}
       knowledgeCount={0}
       pendingCount={0}
-      progressRows={[]}
+      progressRows={props.progressRows ?? []}
       workshopRows={[]}
       materials={[]}
       initialScenario={props.initialScenario}
       deliverableRequirementIds={props.deliverableRequirementIds}
+      selectedRequirement={props.selectedRequirement}
+      focusReviewHighlight={props.focusReviewHighlight}
+      onOpenFocusReview={props.onOpenFocusReview}
+      tour={props.tour}
       artifactContent={props.artifactContent}
       renderScenarioArtifact={props.renderScenarioArtifact}
-      onSelectRequirement={vi.fn()}
+      onSelectRequirement={props.onSelectRequirement ?? vi.fn()}
       onOpenHistory={vi.fn()}
       onOpenKnowledge={vi.fn()}
       onOpenPending={vi.fn()}
@@ -931,5 +941,63 @@ describe("VTX-352 research delivery handoff", () => {
     expect(container.querySelector("[data-deliverable-context]")).toBeNull();
     const body = await send(container);
     expect(String(body.message)).not.toContain("参考已确认需求");
+  });
+});
+
+describe("MULT-263 focus review entries in the chat shell", () => {
+  it("shows a highlighted header entry, progress-row hint, artifact-panel entry and inline tour slot", () => {
+    const onOpenFocusReview = vi.fn();
+    const onSelectRequirement = vi.fn();
+    const { container } = renderShell(PROJECT, {
+      progressRows: [{ id: "REQ-1", title: "需求一", slice: "待分析", progress: null }],
+      selectedRequirement: { id: "REQ-1", title: "需求一" },
+      focusReviewHighlight: true,
+      onOpenFocusReview,
+      onSelectRequirement,
+      tour: <div data-test-tour>引导</div>,
+    });
+
+    const headerEntry = container.querySelector("[data-focus-review-enter]") as HTMLElement;
+    expect(headerEntry.getAttribute("data-focus-review-enter-highlight")).toBe("true");
+    expect(headerEntry.textContent).toBe("进入专注审阅");
+    fireEvent.click(headerEntry);
+    expect(onOpenFocusReview).toHaveBeenCalledWith("REQ-1");
+
+    const row = container.querySelector("[data-progress-requirement]") as HTMLElement;
+    expect(row.querySelector("[data-focus-review-row-hint]")?.textContent).toBe(
+      "进入专注审阅 →",
+    );
+    fireEvent.click(row);
+    expect(onSelectRequirement).toHaveBeenCalledWith("REQ-1");
+
+    const panelEntry = container.querySelector(
+      "[data-artifact-panel-focus-review]",
+    ) as HTMLElement;
+    expect(panelEntry.textContent).toBe("专注审阅");
+    fireEvent.click(panelEntry);
+    expect(onOpenFocusReview).toHaveBeenCalledTimes(2);
+
+    const slot = container.querySelector("[data-docs-tour-slot]") as HTMLElement;
+    expect(slot.textContent).toContain("引导");
+    expect(
+      slot.compareDocumentPosition(container.querySelector("[data-chat-surface]") as Node) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("marks the header entry as not highlighted when entering focus review directly", () => {
+    const { container } = renderShell(PROJECT, {
+      selectedRequirement: { id: "REQ-1", title: "需求一" },
+    });
+    const headerEntry = container.querySelector("[data-focus-review-enter]") as HTMLElement;
+    expect(headerEntry.getAttribute("data-focus-review-enter-highlight")).toBe("false");
+  });
+
+  it("omits the focus review entries when no requirement is selected", () => {
+    const { container } = renderShell(PROJECT, {
+      progressRows: [{ id: "REQ-1", title: "需求一", slice: "待分析", progress: null }],
+    });
+    expect(container.querySelector("[data-focus-review-enter]")).toBeNull();
+    expect(container.querySelector("[data-artifact-panel-focus-review]")).toBeNull();
   });
 });

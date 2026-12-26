@@ -137,7 +137,7 @@ describe("docs/research boundary routing (MULT-218)", () => {
     expect(docsBoundaryRoute("material")).toMatchObject({
       intent: "research",
       target: "research",
-      researchTarget: { zone: "materials" },
+      researchTarget: { zone: "materials", intake: "material" },
     });
     expect(docsBoundaryRoute("knowledge")).toMatchObject({
       target: "research",

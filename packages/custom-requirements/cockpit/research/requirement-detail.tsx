@@ -8,6 +8,8 @@ import type { IssueProperty } from "@multica/core/types";
 import { RESEARCH_COPY } from "./copy";
 import { EvidenceReferenceCard } from "./evidence-reference-card";
 import { resolveEvidenceRef, type EvidenceRef } from "./evidence-references";
+import { RequirementStageTrail } from "../../stage-chain/stage-badge";
+import { chainStageOfRow } from "../../stage-chain/model";
 import type { ProjectKnowledgeBase } from "./model";
 import { parseSourceTrace } from "../../model";
 import type { WorkbenchRequirement } from "../workbench-model";
@@ -125,6 +127,7 @@ export function RequirementDetailPanel({
             ) : null}
             <span>{`${RESEARCH_COPY.colPriority}：${requirement.priority}`}</span>
           </div>
+          <RequirementStageTrail stage={chainStageOfRow(requirement)} />
         </header>
 
         {!propertiesReady ? (

@@ -4,6 +4,7 @@ import type { Requirement } from "../delivery-control/model";
 import {
   cockpitProjectPrefKey,
   legacyCockpitRedirectTarget,
+  parseDocsViewParam,
   projectRequirements,
   readLastProjectId,
   requirementLifecycleLabel,
@@ -88,6 +89,20 @@ describe("workbench URLs and legacy redirects", () => {
     expect(workbenchUrl("acme", "research", { project: "p1", entry: " ", category: null })).toBe(
       "/acme/cockpit/research?project=p1",
     );
+    expect(
+      workbenchUrl("acme", "research", {
+        project: "p1",
+        zone: "materials",
+        intake: "material",
+      }),
+    ).toBe("/acme/cockpit/research?project=p1&zone=materials&intake=material");
+    expect(
+      workbenchUrl("acme", "research", {
+        project: "p1",
+        zone: "materials",
+        intake: "bogus" as never,
+      }),
+    ).toBe("/acme/cockpit/research?project=p1&zone=materials");
   });
 
   it("passes evidence deep-link params through and drops empty or invalid values", () => {
@@ -114,6 +129,24 @@ describe("workbench URLs and legacy redirects", () => {
     expect(
       workbenchUrl("acme", "research", { project: "p1", material: " ", anchor: "", materialStatus: null }),
     ).toBe("/acme/cockpit/research?project=p1");
+  });
+
+  it("passes the docs view deep-link through and drops empty or invalid values", () => {
+    expect(
+      workbenchUrl("acme", "docs", { project: "p1", req: "MULT-1", docsView: "review" }),
+    ).toBe("/acme/cockpit/docs?project=p1&req=MULT-1&docsView=review");
+    expect(
+      workbenchUrl("acme", "docs", { project: "p1", req: "MULT-1", docsView: " REVIEW " }),
+    ).toBe("/acme/cockpit/docs?project=p1&req=MULT-1&docsView=review");
+    expect(
+      workbenchUrl("acme", "docs", { project: "p1", req: "MULT-1", docsView: "bogus" }),
+    ).toBe("/acme/cockpit/docs?project=p1&req=MULT-1");
+    expect(workbenchUrl("acme", "docs", { project: "p1", docsView: "" })).toBe(
+      "/acme/cockpit/docs?project=p1",
+    );
+    expect(workbenchUrl("acme", "docs", { project: "p1", docsView: null })).toBe(
+      "/acme/cockpit/docs?project=p1",
+    );
   });
 
   it("passes knowledge deep-link params through and drops invalid values", () => {
@@ -154,6 +187,32 @@ describe("workbench URLs and legacy redirects", () => {
     expect(
       workbenchUrl("acme", "research", { project: "p1", reqView: " ", }),
     ).toBe("/acme/cockpit/research?project=p1");
+  });
+
+  it("serializes docsView=review after scenario/reqs and drops invalid values", () => {
+    expect(parseDocsViewParam(" REVIEW ")).toBe("review");
+    expect(parseDocsViewParam("home")).toBe("home");
+    expect(parseDocsViewParam("board")).toBeNull();
+    expect(parseDocsViewParam("")).toBeNull();
+    expect(parseDocsViewParam(null)).toBeNull();
+
+    expect(
+      workbenchUrl("acme", "docs", {
+        project: "p1",
+        req: "REQ-1",
+        scenario: "prd",
+        reqs: "REQ-1,REQ-2",
+        docsView: "review",
+      }),
+    ).toBe(
+      "/acme/cockpit/docs?project=p1&req=REQ-1&scenario=prd&reqs=REQ-1%2CREQ-2&docsView=review",
+    );
+    expect(
+      workbenchUrl("acme", "docs", { project: "p1", req: "REQ-1", docsView: "unknown" }),
+    ).toBe("/acme/cockpit/docs?project=p1&req=REQ-1");
+    expect(workbenchUrl("acme", "docs", { project: "p1", docsView: "review" })).toBe(
+      "/acme/cockpit/docs?project=p1&docsView=review",
+    );
   });
 
   it("maps /cockpit default and view params to the canonical workbench", () => {
@@ -365,7 +424,15 @@ describe("workbench requirement slices and labels", () => {
   });
 
   it("MULT-237: linear pipeline nodes project explicitly even when a stale lifecycle is injected", () => {
-    for (const statusKey of ["flow_design", "flow_design_review", "flow_test", "flow_review", "flow_merge"]) {
+    for (const statusKey of [
+      "flow_design",
+      "flow_design_review",
+      "flow_dev",
+      "flow_self_review",
+      "flow_test",
+      "flow_review",
+      "flow_merge",
+    ]) {
       const row = requirement({
         statusKey,
         lifecycle: "analyzing",
@@ -384,7 +451,12 @@ describe("workbench requirement slices and labels", () => {
     });
     expect(requirementLifecycleLabel(flowTest)).toBe("研发中");
     expect(workbenchSliceLabel("dev", flowTest)).toBe("研发中");
-    expect(workbenchStatusProjection(flowTest)).toEqual({ kind: "lifecycle", lifecycle: "in_dev" });
+    expect(workbenchStatusProjection(flowTest)).toMatchObject({
+      kind: "linear-node",
+      statusKey: "flow_test",
+      lifecycle: "in_dev",
+      node: { key: "flow_test", label: "业务验证", stage: "test" },
+    });
     expect(requirementWorkbenchSlices(requirement({ statusKey: "todo" }))).toEqual(["research", "docs"]);
     expect(requirementWorkbenchSlices(requirement({ statusKey: "done" }))).toEqual(["dev"]);
     expect(requirementWorkbenchSlices(requirement({ statusKey: "cancelled", group: "terminal" }))).toEqual([]);

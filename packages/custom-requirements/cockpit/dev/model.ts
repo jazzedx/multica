@@ -21,11 +21,13 @@ import {
   isLinearManualGate,
   linearNodeLabel,
   linearNodeOwnerLabel,
+  linearPipelineNode,
   pipelineSignoffHref,
   type LinearNodeOwnerDirectory,
   type LinearPipelineOwner,
 } from "../../linear-flow/pipeline-nodes";
 import { stageOfStatusKey, type WorkbenchStageId } from "../../workflow-stages";
+import { chainStageOfRow, type ChainStageResult } from "../../stage-chain/model";
 
 /**
  * MULT-95 pure model for the dev workbench: delivery slices, G6–G9 pending
@@ -91,9 +93,11 @@ export function pendingDevGateFor(requirement: WorkbenchRequirement): DevGateId 
   const state = requirementLifecycleState(requirement);
   if (state === "released" || state === "retro_done" || state === "terminated") return null;
   const statusKey = requirement.statusKey?.trim() ?? "";
-  // Linear pipeline manual gates (MULT-237); the other new linear keys are not legacy gates.
-  if (statusKey === "flow_design_review" || statusKey === "flow_review") return statusKey;
-  if (statusKey === "flow_design" || statusKey === "flow_merge" || statusKey === "flow_test") return null;
+  // The old eight-stage pipeline used station_7 as its 开发 column with gate_7.
+  if (statusKey === "station_7") return "gate_7";
+  // Linear pipeline manual gates (MULT-237); the other linear nodes are not legacy gates.
+  const linearNode = linearPipelineNode(statusKey);
+  if (linearNode) return linearNode.manualGate ? statusKey : null;
   // Unified v1.1 pipeline has one person gate: 业务审核 (biz_audit).
   if (statusKey === "biz_audit") return "biz_audit_review";
   if (statusKey === "design_spec" || statusKey === "ready" || statusKey === "in_progress" || statusKey === "code_review" || statusKey === "ready_to_release") {
@@ -145,6 +149,7 @@ export interface DevNodeProjectionOptions {
 export interface DevNodeProjection {
   nodeKey: string;
   nodeLabel: string;
+  chainStage: ChainStageResult;
   stageId: WorkbenchStageId | null;
   ownerKind: LinearPipelineOwner["kind"] | null;
   ownerLabel: string;
@@ -172,6 +177,7 @@ export function devNodeProjection(
   const ownerKind = owner?.kind ?? null;
   const ownerLabel = linearNodeOwnerLabel(owner, options.directory, DEV_OWNER_COPY);
   const projection = workbenchStatusProjection(requirement);
+  const chainStage = chainStageOfRow(requirement);
 
   if (projection.kind === "linear-node") {
     const node = projection.node;
@@ -179,6 +185,7 @@ export function devNodeProjection(
     return {
       nodeKey: node.key,
       nodeLabel: node.label,
+      chainStage,
       stageId: stageOfStatusKey(node.key),
       ownerKind,
       ownerLabel,
@@ -197,6 +204,7 @@ export function devNodeProjection(
     return {
       nodeKey: statusKey,
       nodeLabel: requirement.status?.trim() || "待识别节点",
+      chainStage,
       stageId: null,
       ownerKind,
       ownerLabel,
@@ -212,12 +220,13 @@ export function devNodeProjection(
   return {
     nodeKey: statusKey,
     nodeLabel: requirement.status?.trim() || statusKey,
+    chainStage,
     stageId: stageOfStatusKey(statusKey),
     ownerKind,
     ownerLabel,
     manualGate: false,
     pendingConfirmation: false,
-    nextActionLabel: statusKey === "flow_test" ? "等待业务验证" : gateId ? devGateTitle(gateId) : "—",
+    nextActionLabel: gateId ? devGateTitle(gateId) : "—",
     signoffHref: null,
     unknown: false,
   };

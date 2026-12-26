@@ -76,7 +76,7 @@
 
 **页面结构**
 
-- 入口：应用左侧 rail 的「需求管理」独立入口（`/cockpit/requirements`），不属于 FDE 工作台的三个工作台；FDE 工作台顶部保留「需求管理」文字跳转（三个工作台切换组不变）。
+- 入口：FDE 工作台页头保留「需求管理」文字跳转（`/cockpit/requirements`，三个工作台切换组不变），应用左侧 rail 无独立「需求管理」菜单（rail 空间 `requirements` 已于 MULT-264 移除，该路由归回 `cockpit` 空间并点亮「FDE 工作台」）；不属于 FDE 工作台的三个工作台。
 - 顶部：标题「需求管理」+ 一句职责说明；主按钮「新建 Epic」（去调研工作台）、次级按钮「手工录入 Epic」（打开手工录入 Epic 弹窗，已确认口径）。「进入文档工作台」仅在选中 Epic 后的详情面板操作区提供；无 Epic 的空态保留同样两条路径与主次。
 - 指标卡：`Epic` 总数（按来源拆分）、`Feature/Story` 总数（待创建 Issue 数）、`研发 Issue` 总数（进行中 / 已完成）、`需关注`（阻塞数）。
 - 阶段页签（按 Epic 汇总状态过滤，带计数）：`全部 / 调研中 / 文档设计 / 研发中 / 已交付 / 已终止`。
@@ -335,7 +335,7 @@ export function buildRequirementHierarchy(input: {
 4. **工程师直接输入**：研发工作台保留「工程师直接输入轻量需求」入口，不强制全部经 Feature/Story；直接输入创建轻量需求（`origin = direct_input`），在需求管理「来源」中显示为「研发直接输入」。
 5. **推送研发的语义**：纯推导，不持久化（见「已确认口径」第 3 条）。
 6. **研发 Issue 的判定**：Feature/Story 下不带「需求」标签的子 Issue 即研发 Issue，工程师直接新建的普通子 Issue 同样计入（见「已确认口径」第 4 条）。
-7. **需求管理入口位置**（2026-12-25，VTX-434）：左侧 rail 新增与「FDE 工作台」并列的「需求管理」独立入口（rail 空间 `requirements`，路径沿用 `/cockpit/requirements`），不属于 FDE 工作台的三个工作台；FDE 工作台顶部只保留「需求管理」文字跳转；需求管理页头只保留「新建 Epic」主按钮与「手工录入 Epic」次级按钮，「进入文档工作台」只在选中 Epic 后的详情面板提供。
+7. **需求管理入口位置**（2026-12-25，VTX-434；2026-12-26，MULT-264）：曾于应用左侧 rail 新增与「FDE 工作台」并列的「需求管理」独立入口（rail 空间 `requirements`，路径沿用 `/cockpit/requirements`），不属于 FDE 工作台的三个工作台。**MULT-264 已移除该左侧 rail 独立入口**（rail 空间 `requirements` 删除，`/cockpit/requirements` 归回 `cockpit` 空间），入口收敛为 FDE 工作台顶部「需求管理」文字跳转；需求管理页头只保留「新建 Epic」主按钮与「手工录入 Epic」次级按钮，「进入文档工作台」只在选中 Epic 后的详情面板提供。
 
 ### 7.2 待确认
 

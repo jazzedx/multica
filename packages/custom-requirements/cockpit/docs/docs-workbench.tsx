@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { useCreateDoc, useUpdateDoc } from "@multica/core/docs";
@@ -24,7 +24,13 @@ import type { DocsScenarioId } from "./scenario-model";
 import { DocsArtifactPanel } from "./docs-artifact-panel";
 import { DocsSplitArtifactPanel } from "./docs-split-artifact-panel";
 import type { RequirementPrdSource } from "../requirement-context";
-import { workbenchSliceLabel, type ResearchWorkbenchTarget, type WorkbenchRequirement } from "../workbench-model";
+import {
+  type DocsViewKey,
+  type ResearchWorkbenchTarget,
+  type WorkbenchRequirement,
+} from "../workbench-model";
+import { chainStageOfRow, nextAnalysisGateOf } from "../../stage-chain/model";
+import { RequirementStageBadge, RequirementStageTrail } from "../../stage-chain/stage-badge";
 import { DOCS_COPY } from "./copy";
 import {
   ActionToast,
@@ -50,7 +56,6 @@ import {
   docsCatalogSummary,
   filterStageDocs,
   isOpenQuestion,
-  nextGateForStatus,
   openQuestions,
   splitIdList,
   stageCategoryCounts,
@@ -285,6 +290,8 @@ export interface DocsWorkbenchProps {
   projectRequirements?: readonly WorkbenchRequirement[];
   /** Optional URL-provided scenario (research delivery jumps with `scenario=prd`). */
   initialScenario?: DocsScenarioId | null;
+  /** URL deep-link initial view: `review` enters focus review for the selected requirement. */
+  initialView?: DocsViewKey | null;
   /** Optional confirmed requirement identifiers carried from the research delivery. */
   deliverableRequirementIds?: readonly string[];
   /** Optional dev-workbench contracts cited by delivery/acceptance docs. */
@@ -424,6 +431,7 @@ export function DocsWorkbench({
   requirements,
   projectRequirements,
   initialScenario,
+  initialView,
   deliverableRequirementIds,
   contracts,
   selected,
@@ -478,6 +486,7 @@ export function DocsWorkbench({
   } | null>(null);
   const [tourOpen, openTour, closeTour] = useTourAutoStart(
     typeof window === "undefined" ? null : window.localStorage,
+    { autoStart: initialView !== "review" },
   );
   const [sending, setSending] = useState(false);
   const [references, setReferences] = useState<string[]>([]);
@@ -638,7 +647,7 @@ export function DocsWorkbench({
   const autoAdvanceIssueId = autoAdvanceRequirement?.issueId ?? null;
   const autoAdvanceBaseApprovedGates = useMemo<readonly string[]>(() => {
     if (!autoAdvanceRequirement) return [];
-    const nextGate = nextGateForStatus(autoAdvanceRequirement.statusKey);
+    const nextGate = nextAnalysisGateOf(chainStageOfRow(autoAdvanceRequirement));
     if (!nextGate) return [...ANALYSIS_GATE_SEQUENCE];
     const index = ANALYSIS_GATE_SEQUENCE.indexOf(nextGate);
     return index > 0 ? [...ANALYSIS_GATE_SEQUENCE.slice(0, index)] : [];
@@ -1022,6 +1031,27 @@ export function DocsWorkbench({
       current ?? { returnView: shellViewOutsideReview(), entryKey, nonce: 1 },
     );
   };
+
+  const enterFocusReviewForRequirement = useCallback((requirementId: string) => {
+    setFocusReview((current) =>
+      current ?? { returnView: "home", entryKey: null, nonce: 1 },
+    );
+    setReviewRequirementId(requirementId);
+    setStudioMode("analysis");
+    setContextView("evidence");
+    setView("studio");
+    setActiveCategory(null);
+    setContextOpen(false);
+    setSidebarOpen(false);
+    setLastSession({ kind: "studio", requirementId });
+  }, []);
+
+  const initialViewHandledRef = useRef(false);
+  useEffect(() => {
+    if (initialView !== "review" || initialViewHandledRef.current || !selectedRow) return;
+    initialViewHandledRef.current = true;
+    enterFocusReviewForRequirement(selectedRow.id);
+  }, [initialView, selectedRow, enterFocusReviewForRequirement]);
 
   const openStudioForRequirement = (
     requirementId: string,
@@ -2106,6 +2136,9 @@ export function DocsWorkbench({
                   message={turn.artifactQuery.message}
                   onChanged={onChanged}
                   onFocusReview={openArtifactFocusReview}
+                  onEnterFocusReview={(requirementId) =>
+                    selectRequirementForStudio(requirementId)
+                  }
                   onGateApproved={(gateId) =>
                     setAutoAdvanceLocalApprovals((current) =>
                       current.includes(gateId) ? current : [...current, gateId],
@@ -2360,7 +2393,7 @@ export function DocsWorkbench({
                         </span>
                       </span>
                       <span className="text-caption text-muted-foreground">
-                        {workbenchSliceLabel("docs", row)}
+                        <RequirementStageBadge stage={chainStageOfRow(row)} />
                       </span>
                       {epicProgressMeta(row)}
                     </button>
@@ -2694,7 +2727,7 @@ export function DocsWorkbench({
                               {row.title}
                             </span>
                             <span className="text-caption text-muted-foreground">
-                              {workbenchSliceLabel("docs", row)}
+                              <RequirementStageBadge stage={chainStageOfRow(row)} />
                             </span>
                           </button>
                         </li>
@@ -2882,7 +2915,7 @@ export function DocsWorkbench({
     const chatProgressRows = recentEpicRows.map((row) => ({
       id: row.id,
       title: row.title,
-      slice: workbenchSliceLabel("docs", row),
+      slice: chainStageOfRow(row).label,
       progress: epicProgressMeta(row),
     }));
     const chatWorkshopRows = workshopItems.map((doc) => ({
@@ -2945,6 +2978,20 @@ export function DocsWorkbench({
           onOpenSearch={() => setSearchOpen(true)}
           onReplayTour={openTour}
           onOpenNewCandidate={openNewCandidate}
+          selectedRequirement={
+            selectedRow ? { id: selectedRow.id, title: selectedRow.title } : null
+          }
+          focusReviewHighlight={Boolean(selectedRow) && initialView !== "review"}
+          onOpenFocusReview={(requirementId) => selectRequirementForStudio(requirementId)}
+          tour={
+            tourOpen ? (
+              <GuideOverlay
+                open={tourOpen}
+                onClose={closeTour}
+                storage={typeof window === "undefined" ? null : window.localStorage}
+              />
+            ) : null
+          }
         />
         <GlobalSearchDialog
           open={searchOpen}
@@ -2965,11 +3012,6 @@ export function DocsWorkbench({
           selectedId={selectedRowId}
           onSelect={(requirementId) => selectRequirementForStudio(requirementId)}
           onClose={() => setEpicPickerOpen(false)}
-        />
-        <GuideOverlay
-          open={tourOpen}
-          onClose={closeTour}
-          storage={typeof window === "undefined" ? null : window.localStorage}
         />
       </div>
     );
@@ -3115,10 +3157,28 @@ export function DocsWorkbench({
           >
             {focusReview ? (
               <div data-focus-review-content className="mx-auto grid w-full max-w-7xl gap-4">
+                {tourOpen ? (
+                  <div data-docs-tour-slot className="w-full">
+                    <GuideOverlay
+                      open={tourOpen}
+                      onClose={closeTour}
+                      storage={typeof window === "undefined" ? null : window.localStorage}
+                    />
+                  </div>
+                ) : null}
                 {renderReviewWorkspaces()}
               </div>
             ) : (
             <>
+            {tourOpen ? (
+              <div data-docs-tour-slot className="mb-4 w-full">
+                <GuideOverlay
+                  open={tourOpen}
+                  onClose={closeTour}
+                  storage={typeof window === "undefined" ? null : window.localStorage}
+                />
+              </div>
+            ) : null}
             {locatedArtifact && catalog ? (
               <div className="mx-auto mb-4 w-full max-w-3xl">{locatedArtifactNode}</div>
             ) : null}
@@ -3341,11 +3401,6 @@ export function DocsWorkbench({
         selectedId={selectedRowId}
         onSelect={(requirementId) => selectRequirementForStudio(requirementId)}
         onClose={() => setEpicPickerOpen(false)}
-      />
-      <GuideOverlay
-        open={tourOpen}
-        onClose={closeTour}
-        storage={typeof window === "undefined" ? null : window.localStorage}
       />
     </div>
   );
@@ -3920,7 +3975,7 @@ function ContextPanel({
   workshopContextView,
   onSelectWorkshopContextView,
 }: ContextPanelProps) {
-  const nextGate = selectedRow ? nextGateForStatus(selectedRow.statusKey) : null;
+  const nextGate = selectedRow ? nextAnalysisGateOf(chainStageOfRow(selectedRow)) : null;
   const showStudioTabs = work === "studio" && Boolean(selectedRow);
   const studioReady = showStudioTabs && catalogReady && Boolean(catalog);
   return (
@@ -3964,9 +4019,10 @@ function ContextPanel({
               <p className="break-words text-label font-medium">
                 {DOCS_COPY.contextRequirementLabel(selectedRow.id, selectedRow.title)}
               </p>
-              <p className="break-words text-caption text-muted-foreground">
-                {selectedRow.status}
-              </p>
+              <RequirementStageTrail
+                stage={chainStageOfRow(selectedRow)}
+                className="rounded-lg bg-background px-2.5 py-2"
+              />
               <p className="break-words text-caption text-muted-foreground">
                 {DOCS_COPY.contextNextGate(
                   nextGate ? ANALYSIS_GATE_TITLES[nextGate] : null,

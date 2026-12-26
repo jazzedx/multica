@@ -21,7 +21,45 @@ export const RESEARCH_COPY = {
     knowledgeFlowValue: (confirmed: number, total: number) => `${confirmed}/${total}`,
     coverageTitle: "知识覆盖度",
     coverageValue: (percent: number) => `${percent}%`,
-    coverageHint: (covered: number, total: number) => `${covered} / ${total} 类已有知识`,
+    coverageHint: (covered: number, total: number) => `已确认 ${covered} / ${total} 类`,
+    coveragePending: "待提炼",
+    coverageEmptyValue: "—",
+    coverageScope: (categories: readonly string[]) =>
+      `分母 ${categories.length} 类：${categories.length > 0 ? categories.join("、") : "无"}；仅「已确认」条目计为覆盖。`,
+    coverageFullRule: "素材全部解析并提炼完成，且标准调研提纲 21 项无缺项时才显示 100%。",
+    coverageReasonComplete: (
+      covered: number,
+      total: number,
+      outlineCovered: number,
+      outlineTotal: number,
+    ) => `已确认 ${covered} / ${total} 类 · 提纲 ${outlineCovered} / ${outlineTotal} 无缺项`,
+    coverageReasonPartial: (args: {
+      covered: number;
+      total: number;
+      pendingReview: number;
+      outlineMissing: number;
+    }) => {
+      const parts = [`已确认 ${args.covered} / ${args.total} 类`];
+      if (args.pendingReview > 0) parts.push(`待核实 ${args.pendingReview} 类`);
+      if (args.outlineMissing > 0) parts.push(`提纲缺项 ${args.outlineMissing} 项`);
+      return parts.join(" · ");
+    },
+    coverageReasonPending: (args: {
+      blocking: number;
+      detail: string;
+      covered: number;
+      total: number;
+    }) =>
+      `${args.blocking} 份素材未完成提炼（${args.detail}）· 已确认 ${args.covered} / ${args.total} 类`,
+    coverageReasonEmpty: "暂无知识分类",
+    coverageRefinementLabels: {
+      parsing: "解析中",
+      parseFailed: "解析失败",
+      unextracted: "待提炼",
+      extracting: "提炼中",
+      extractionFailed: "提炼失败",
+      notExtractable: "待补录正文",
+    },
     pendingTitle: "待审核候选",
     pendingHint: "等待人工审核的 AI 变更建议",
     conflictTitle: "冲突",
@@ -35,19 +73,15 @@ export const RESEARCH_COPY = {
     emptyAddMaterial: "添加材料",
     emptyStartWithOutline: "按调研提纲开始",
   },
-  gapsPlaceholder: {
-    title: "缺口与追问",
-    hint: "缺失项、冲突项与待客户确认项会在这里汇总，并可勾选生成下一轮访谈的追问清单。",
-    pending: "调研提纲覆盖度与追问清单将在后续任务接入。",
-    backToOverview: "回到概览",
-  },
   gap: {
     title: "缺口与追问",
     hint: "按调研提纲覆盖度、知识冲突与待客户确认问题自动汇总缺口；勾选生成下一轮访谈追问清单，可导出并与新材料形成闭环。",
     coverageTitle: "调研提纲覆盖度",
     coverageValue: (covered: number, total: number, percent: number) =>
       `${covered} / ${total} 项（${percent}%）`,
-    coverageHint: "标准调研提纲 7 组 21 项，按当前项目未废弃知识条目统计。",
+    coverageHint: "标准调研提纲 7 组 21 项；按当前项目非废弃知识条目统计，未提炼素材不计入。",
+    coveragePendingNotice: (blocking: number, detail: string) =>
+      `仍有 ${blocking} 份素材未完成提炼（${detail}），当前覆盖度可能不完整；未提炼素材不计入覆盖。`,
     missingTitle: "缺失项",
     conflictTitle: "冲突项",
     customerTitle: "待客户确认项",
@@ -317,6 +351,30 @@ export const RESEARCH_COPY = {
   candidateTitleRequired: "请填写 Epic 标题。",
   candidateCreateFailed: "Epic 创建失败：",
   candidateCreated: (id: string) => `已创建 Epic ${id}`,
+  candidateDestinationLabel: "创建后去向",
+  candidateDestinationHint:
+    "去向取自项目绑定的工作流。工作区规范建议新需求进入待办走流水线；默认留在候选池，避免尚未完成范围确认就触发流水线处理；可在下方改选「待办（进入流水线）」，或创建后一键移入待办。",
+  candidateDestinationBacklogLabel: "候选池（暂不进入流水线）",
+  candidateDestinationBacklogHint:
+    "只进入共享需求池，不触发流水线处理；可在创建后一键「移入待办并进入流水线」。",
+  candidateDestinationTodoLabel: "待办（进入流水线）",
+  candidateDestinationTodoHint:
+    "进入待办并交给流水线；若待办节点配置了处理者，会立即指派并开始处理。",
+  candidateDestinationTodoNoHandoffHint: "创建后进入待办，等待流水线认领。",
+  candidateDestinationStation1Label: "候选列（station_1）",
+  candidateDestinationStation1Hint: "沿用旧线性工作流的初始列。",
+  candidateDestinationFixed: (label: string) => `创建后将进入「${label}」`,
+  candidateDestinationOf: (statusKey: string) => {
+    if (statusKey === "todo") return "待办（已进入流水线）";
+    if (statusKey === "backlog") return "候选池（未进入流水线）";
+    if (statusKey === "station_1") return "候选列（station_1）";
+    return statusKey;
+  },
+  candidateGoDocsScope: "去文档工作台做范围确认",
+  candidateEnterPipeline: "移入待办并进入流水线",
+  candidateEnterPipelineBusy: "正在移入…",
+  candidateEnterPipelineDone: "已移入待办，等待流水线接手。",
+  candidateEnterPipelineFailed: "移入待办失败：",
   candidateLabelMissing: "工作区缺少「需求」标签，请先完成需求管理初始化后再新建 Epic。",
   candidateDetailTitle: "Epic 详情",
   candidateTraceTitle: "来源追溯",
@@ -332,7 +390,7 @@ export const RESEARCH_COPY = {
   candidateSelectHint: "选择一条候选需求查看来源追溯与详情。",
   colId: "需求号",
   colTitle: "标题",
-  colStatus: "当前状态",
+  colStatus: "当前阶段",
   colOrigin: "来源",
   colPriority: "重要度",
   colProgress: "进度",
@@ -697,7 +755,7 @@ export const RESEARCH_COPY = {
   dropTitlePlaceholder: "留空将按首句自动生成",
   dropNoteLabel: "素材正文或随手记",
   dropPlaceholder: "记录现场要点，或补充提取指令",
-  dropSend: "投递",
+  dropSend: "确认投递",
   dropSending: "正在投递…",
   dropQuestionRequired: "请输入随手记或添加文件。",
   dropFailed: "投递素材失败：",

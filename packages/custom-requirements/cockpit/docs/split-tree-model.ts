@@ -4,13 +4,14 @@ import { ANALYSIS_GATE_TITLES, statusNeedsGateEvidence, type AnalysisGateId } fr
 import type { WorkbenchRequirement } from "../workbench-model";
 import { DOCS_COPY } from "./copy";
 import {
+  isLinearManualGate,
   isLinearPipelineStatus,
   linearNextActionLabel,
   linearNodeLabel,
 } from "../../linear-flow/pipeline-nodes";
+import { chainStageOfRow, nextAnalysisGateOf } from "../../stage-chain/model";
 import {
   knowledgeLinkedToRequirement,
-  nextGateForStatus,
   stageDocForRequirement,
   type DocsCatalog,
   type DocsStageDoc,
@@ -64,19 +65,6 @@ export interface RequirementSplitNode {
   presentation: SplitNodePresentation;
 }
 
-const LINEAR_STATUS_KEYS = new Set([
-  "todo",
-  "flow_design",
-  "flow_design_review",
-  "station_7",
-  "flow_self_review",
-  "stage_4",
-  "flow_test",
-  "flow_review",
-  "flow_merge",
-  "flow_blocked",
-]);
-
 const TERMINAL_STATUS_KEYS = new Set(["done", "released", "archived", "cancelled"]);
 
 const CHINESE_TEXT = /[\u4e00-\u9fff]/;
@@ -101,10 +89,12 @@ function isChinese(value: string | null | undefined): boolean {
 
 function stageLabelOf(requirement: WorkbenchRequirement): string {
   const statusKey = (requirement.statusKey ?? "").trim();
-  const mapped = DOCS_COPY.splitTreeStageLabels[statusKey];
-  if (mapped) return mapped;
+  const chainLabel = chainStageOfRow(requirement).label;
+  if (chainLabel) return chainLabel;
   const linearLabel = linearNodeLabel(statusKey);
   if (linearLabel) return linearLabel;
+  const mapped = DOCS_COPY.splitTreeStageLabels[statusKey];
+  if (mapped) return mapped;
   const status = (requirement.status ?? "").trim();
   if (isChinese(status)) return status;
   return status || statusKey;
@@ -126,7 +116,7 @@ function presentationOf(
     nodeKind === "l1" &&
     statusNeedsGateEvidence(statusKey) &&
     requirement.requirementType !== "轻量";
-  const linear = isLinearPipelineStatus(statusKey) || LINEAR_STATUS_KEYS.has(statusKey);
+  const linear = isLinearPipelineStatus(statusKey);
   const terminal = TERMINAL_STATUS_KEYS.has(statusKey);
 
   let gate: SplitNodePresentation["gate"] = null;
@@ -136,10 +126,8 @@ function presentationOf(
     gate = { title: ANALYSIS_GATE_TITLES[nextGate], kind: "next" };
   } else if (linear) {
     nextActionLabel =
-      statusKey === "done" || statusKey === "cancelled"
-        ? null
-        : DOCS_COPY.splitTreeNextActions[statusKey] ?? linearNextActionLabel(statusKey) ?? null;
-    pendingConfirmation = statusKey === "flow_design_review" || statusKey === "flow_review";
+      statusKey === "done" || statusKey === "cancelled" ? null : linearNextActionLabel(statusKey) ?? null;
+    pendingConfirmation = isLinearManualGate(statusKey);
   } else if (!terminal && !analysisApplicable) {
     // Unknown status: show only the real stage label, never invent a gate.
   }
@@ -189,7 +177,7 @@ function makeNode(
   nodeKind: SplitNodeKind = "l1",
 ): RequirementSplitNode {
   const stageDocs = catalog?.stageDocs ?? [];
-  const nextGate = nextGateForStatus(requirement.statusKey);
+  const nextGate = nextAnalysisGateOf(chainStageOfRow(requirement));
   return {
     requirement,
     level,

@@ -407,4 +407,57 @@ describe("GapPanel", () => {
       ),
     );
   });
+
+  it("does not degrade the coverage badge when every material is extracted", () => {
+    renderPanel();
+    expect(document.querySelector("[data-gap-coverage-pending]")).toBeNull();
+    expect(document.querySelector("[data-gap-coverage-degraded]")).toBeNull();
+  });
+
+  it("degrades coverage and shows the unrefined-material notice when materials are pending extraction", () => {
+    const raw = catalogRaw({
+      materials: [
+        {
+          doc_id: "doc-mat-1",
+          doc_title: "MAT-001 门店访谈",
+          revision: 1,
+          material_id: "MAT-001",
+          name: "门店访谈",
+          material_type: "访谈纪要",
+          source: "客户现场",
+          collected_at: "2026-12-01",
+          related_requirements: [],
+          status: "待处理",
+          searchable_text: "门店访谈正文",
+          parse_status: "已解析",
+          extracted: false,
+          extracted_entry_ids: [],
+          issues: [],
+        },
+      ],
+    });
+    resetFixtures(raw);
+    renderPanel();
+
+    const degraded = document.querySelector(
+      '[data-gap-coverage] [data-gap-coverage-degraded="true"]',
+    ) as HTMLElement;
+    expect(degraded).toBeTruthy();
+    expect(degraded.className).toContain("text-muted-foreground");
+    const pending = document.querySelector("[data-gap-coverage-pending]") as HTMLElement;
+    expect(pending).toBeTruthy();
+    expect(pending.textContent).toBe(RESEARCH_COPY.gap.coveragePendingNotice(1, "待提炼 1"));
+  });
+
+  it("accepts a MULT-251 refinement summary for the pending notice", () => {
+    renderPanel({ refinement: { extractingCount: 2, failedRetryableCount: 1 } });
+    const pending = document.querySelector("[data-gap-coverage-pending]") as HTMLElement;
+    expect(pending).toBeTruthy();
+    expect(pending.textContent).toBe(
+      RESEARCH_COPY.gap.coveragePendingNotice(3, "提炼中 2 · 提炼失败 1"),
+    );
+    expect(
+      document.querySelector('[data-gap-coverage] [data-gap-coverage-degraded="true"]'),
+    ).toBeTruthy();
+  });
 });

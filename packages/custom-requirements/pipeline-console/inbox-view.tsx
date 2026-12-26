@@ -10,7 +10,8 @@ import {
   ShieldCheck,
 } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
-import { CONSOLE_COPY } from "./copy";
+import { CONSOLE_COPY, consoleStatusLabel } from "./copy";
+import { MAX_NUDGE_NOTE_CHARS } from "./followup-model";
 import {
   blockedRouteTargets,
   followupActionAvailable,
@@ -25,6 +26,13 @@ import {
   type FollowupActionKind,
   type StuckActionChoice,
 } from "./inbox-model";
+import {
+  describeStuckGuidance,
+  isInboxOverdue,
+  resolveWaitedSeconds,
+  type InboxSummary,
+  type StuckOwner,
+} from "./inbox-summary";
 import {
   RUN_STATUS_LABEL,
   formatClock,
@@ -65,6 +73,7 @@ export interface InboxIssueLink {
 
 export interface InboxViewProps {
   snapshot: ConsoleSnapshot;
+  inboxSummary: InboxSummary;
   onRefresh: () => void;
   onOpenRun?: (runId: string, nodeId: string) => void;
   issueHref?: (issue: InboxIssueLink) => string | null;
@@ -99,15 +108,14 @@ function displayStatusName(snapshot: ConsoleSnapshot, statusKey: string | null):
   if (!statusKey) return CONSOLE_COPY.uncertainty;
   return (
     snapshot.workflow.stations.find((station) => station.status_key === statusKey)?.name ??
-    CONSOLE_COPY.statusLabels[statusKey] ??
-    statusKey
+    consoleStatusLabel(statusKey)
   );
 }
 
+const INBOX_CLOCK_TICK_MS = 30_000;
+
 function waitSeconds(since: string): number | null {
-  const started = Date.parse(since);
-  if (!Number.isFinite(started)) return null;
-  return Math.max(0, Math.round((Date.now() - started) / 1000));
+  return resolveWaitedSeconds({ waitingSince: since });
 }
 
 function runIdForItem(
@@ -192,6 +200,37 @@ async function postFollowup(payload: FollowupSubmitPayload): Promise<void> {
   }
 }
 
+interface NudgePayload {
+  action: "nudge";
+  run_id: string;
+  node_id: string;
+  node_identifier: string;
+  issue_id: string;
+  issue_identifier: string;
+  gate_name?: string;
+  actor: string;
+  comment?: string;
+  waited_seconds?: number;
+  reason?: string;
+  next_owner?: string;
+}
+
+async function postNudge(payload: NudgePayload): Promise<void> {
+  const response = await api.request(FOLLOWUP_ENDPOINT, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const record = response && typeof response === "object" ? (response as Record<string, unknown>) : null;
+  if (!record || record.ok !== true) {
+    const message =
+      record && typeof record.error === "string" && record.error
+        ? record.error
+        : CONSOLE_COPY.inboxNudgeFailed;
+    throw new Error(message);
+  }
+}
+
 function ActorInput({
   value,
   onChange,
@@ -239,13 +278,29 @@ function Section({
   );
 }
 
-function KV({ label, value, mono, title }: { label: string; value: string; mono?: boolean; title?: string }) {
+function KV({
+  label,
+  value,
+  mono,
+  title,
+  tone,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+  title?: string;
+  tone?: "danger";
+}) {
   return (
     <span className="inline-flex min-w-0 items-baseline gap-1.5">
       <span className="shrink-0 text-[#94a3b8]">{label}</span>
       <span
         title={title}
-        className={cn("min-w-0 break-words text-[#334155]", mono ? "font-mono text-[10.5px]" : "")}
+        className={cn(
+          "min-w-0 break-words text-[#334155]",
+          mono ? "font-mono text-[10.5px]" : "",
+          tone === "danger" ? "font-bold text-[#dc2626]" : "",
+        )}
       >
         {value}
       </span>
@@ -483,7 +538,7 @@ function TaskContext({
   const node = snapshot.nodes.find((candidate) => candidate.id === item.node_id) ?? null;
   const run = runForItem(snapshot, item);
   const rawStatus = node?.issue_status || run?.root_issue.status || "";
-  const statusLabel = rawStatus ? CONSOLE_COPY.statusLabels[rawStatus] ?? rawStatus : CONSOLE_COPY.uncertainty;
+  const statusLabel = rawStatus ? consoleStatusLabel(rawStatus) : CONSOLE_COPY.uncertainty;
   const assigneeInfo = formatAssignee(node?.assignee || run?.root_issue.assignee || "");
   const assigneeLabel = assigneeInfo.label || CONSOLE_COPY.uncertainty;
   const href = issueHref?.({ id: item.issue_id, identifier: item.issue_identifier }) ?? null;
@@ -1210,6 +1265,157 @@ function failedConditionCount(entry: InboxEntry): number {
   return entry.data.conditions.filter((condition) => gateConditionState(condition) === "fail").length;
 }
 
+function StuckNudgeForm({
+  item,
+  nextOwner,
+  runId,
+  defaultActor,
+  waitedSeconds,
+  demoMode,
+  onRefresh,
+}: {
+  item: InboxStuck;
+  nextOwner: StuckOwner;
+  runId: string;
+  defaultActor: string;
+  waitedSeconds: number | null;
+  demoMode: boolean;
+  onRefresh: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [actor, setActor] = useState(defaultActor);
+  const [note, setNote] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState(false);
+  const noteTooLong = note.length > MAX_NUDGE_NOTE_CHARS;
+  const targetLabel = `${nextOwner.descriptor} ${nextOwner.label}`;
+
+  const submit = async () => {
+    if (submitting || demoMode) return;
+    const trimmedActor = actor.trim();
+    if (!trimmedActor) return;
+    if (noteTooLong) {
+      setError(CONSOLE_COPY.inboxNudgeNoteTooLong(MAX_NUDGE_NOTE_CHARS));
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
+    setSuccess(false);
+    const payload: NudgePayload = {
+      action: "nudge",
+      run_id: runId,
+      node_id: item.node_id,
+      node_identifier: item.node_identifier,
+      issue_id: item.issue_id,
+      issue_identifier: item.issue_identifier,
+      gate_name: item.gate_name,
+      actor: trimmedActor,
+      ...(note.trim() ? { comment: note.trim() } : {}),
+      ...(waitedSeconds !== null
+        ? { waited_seconds: Math.max(0, Math.round(waitedSeconds)) }
+        : {}),
+      ...(item.reason.trim() ? { reason: item.reason.trim().slice(0, 500) } : {}),
+      next_owner: targetLabel.slice(0, 120),
+    };
+    try {
+      await postNudge(payload);
+      setOpen(false);
+      setNote("");
+      setSuccess(true);
+      onRefresh();
+    } catch (caught) {
+      setError(
+        caught instanceof Error && caught.message ? caught.message : CONSOLE_COPY.inboxNudgeFailed,
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="mt-2.5 rounded-lg border border-[#e2e8f0] bg-[#fbfcfe] px-2.5 py-2 text-[11px]">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[#64748b]">
+          {`${CONSOLE_COPY.inboxNudgeTarget}：`}
+          <b className="font-semibold text-[#0f172a]">{targetLabel}</b>
+        </span>
+        <button
+          type="button"
+          data-stuck-nudge-button="true"
+          disabled={demoMode}
+          onClick={() => {
+            setOpen((value) => !value);
+            setError(null);
+          }}
+          className={cn(buttonClass.base, buttonClass.small, buttonClass.default)}
+        >
+          {CONSOLE_COPY.inboxNudgeButton}
+        </button>
+      </div>
+      {demoMode ? (
+        <div className="mt-1 text-[10.5px] text-[#b54708]">
+          {CONSOLE_COPY.inboxNudgeDemoReadonly}
+        </div>
+      ) : null}
+      {success ? (
+        <div
+          role="status"
+          className="mt-1.5 rounded-md border border-[#abefc6] bg-[#ecfdf3] px-2 py-1.5 text-[10.5px] text-[#067647]"
+        >
+          {CONSOLE_COPY.inboxNudgeSuccess}
+        </div>
+      ) : null}
+      {open ? (
+        <div data-stuck-nudge-form="true" className="mt-2 space-y-2">
+          <textarea
+            value={note}
+            onChange={(event) => {
+              setNote(event.target.value);
+              setError(null);
+            }}
+            disabled={submitting}
+            rows={2}
+            placeholder={CONSOLE_COPY.inboxNudgePlaceholder}
+            aria-label={CONSOLE_COPY.inboxNudgeButton}
+            className="w-full resize-y rounded-lg border border-[#e2e8f0] bg-white px-3 py-2 text-[12px] text-[#0f172a] outline-none placeholder:text-[#94a3b8] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-60"
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-[#64748b]">
+            <span className={cn(noteTooLong ? "font-semibold text-[#b42318]" : "")}>
+              {CONSOLE_COPY.inboxNudgeNoteLimit(note.length, MAX_NUDGE_NOTE_CHARS)}
+            </span>
+            {noteTooLong ? (
+              <span className="text-[#b42318]">
+                {CONSOLE_COPY.inboxNudgeNoteTooLong(MAX_NUDGE_NOTE_CHARS)}
+              </span>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <ActorInput value={actor} onChange={setActor} disabled={submitting} />
+            <button
+              type="button"
+              disabled={submitting || !actor.trim() || noteTooLong}
+              onClick={() => void submit()}
+              className={cn(buttonClass.base, buttonClass.primary)}
+            >
+              {submitting ? CONSOLE_COPY.inboxNudgeSubmitting : CONSOLE_COPY.inboxNudgeSubmit}
+            </button>
+          </div>
+          {error ? (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-lg border border-[#fecdca] bg-[#fef3f2] px-2.5 py-2 text-[11px] text-[#b42318]"
+            >
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              <span className="break-words">{error}</span>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function StuckDetail({
   entry,
   snapshot,
@@ -1217,6 +1423,7 @@ function StuckDetail({
   issueHref,
   onRefresh,
   onDone,
+  clockNowMs,
 }: {
   entry: { kind: "stuck"; key: string; data: InboxStuck };
   snapshot: ConsoleSnapshot;
@@ -1224,6 +1431,7 @@ function StuckDetail({
   issueHref?: (issue: InboxIssueLink) => string | null;
   onRefresh: () => void;
   onDone: (message: string) => void;
+  clockNowMs: number;
 }) {
   const item = entry.data;
   const run = runForItem(snapshot, item);
@@ -1286,6 +1494,20 @@ function StuckDetail({
   const node = snapshot.nodes.find((candidate) => candidate.id === item.node_id) ?? null;
   const station =
     snapshot.workflow.stations.find((candidate) => candidate.status_key === item.station_key) ?? null;
+  const guidance = describeStuckGuidance({
+    item,
+    node,
+    station,
+    runInitiator: run?.initiator,
+  });
+  const slaNowMs = Math.max(clockNowMs, nowMs);
+  const waited = resolveWaitedSeconds({
+    waitingSince: item.waiting_since,
+    waitedSeconds: item.waited_seconds,
+    now: slaNowMs,
+  });
+  const slaOverdue = isInboxOverdue(waited);
+  const waitedLabel = formatDuration(waited);
   const statusKey = item.issue_status || item.status_key;
   const statusLabelRaw = displayStatusName(snapshot, statusKey);
   const statusLabel = statusLabelRaw === statusKey && item.station_name ? item.station_name : statusLabelRaw;
@@ -1532,10 +1754,20 @@ function StuckDetail({
             </span>
             <span className="text-[11.5px] font-semibold text-[#334155]">{item.issue_identifier}</span>
             {runLabel ? <MonoTag>{runLabel}</MonoTag> : null}
-            <span className="inline-flex items-center gap-1 text-[11px] text-[#64748b]">
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 text-[11px]",
+                slaOverdue ? "rounded-md bg-[#fef3f2] px-1.5 py-0.5 font-bold text-[#dc2626]" : "text-[#64748b]",
+              )}
+            >
               <Clock className="size-3" aria-hidden="true" />
-              {CONSOLE_COPY.inboxWaiting(formatDuration(item.waited_seconds))}
+              {CONSOLE_COPY.inboxWaiting(waitedLabel)}
             </span>
+            {slaOverdue ? (
+              <span className="rounded-md border border-[#fecdca] bg-[#fef3f2] px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap text-[#b42318]">
+                {CONSOLE_COPY.inboxSlaChip}
+              </span>
+            ) : null}
           </div>
           {onOpenRun && runId ? (
             <button
@@ -1562,8 +1794,43 @@ function StuckDetail({
           )}
         </h2>
         <p className="mt-1 text-[11.5px] leading-5 text-[#64748b]">{item.reason}</p>
+        {slaOverdue ? (
+          <div
+            data-inbox-sla="overdue"
+            role="status"
+            className="mt-2 rounded-lg border border-[#fecdca] bg-[#fef3f2] px-2.5 py-2 text-[11px] text-[#b42318]"
+          >
+            <div className="font-semibold">{CONSOLE_COPY.inboxSlaBannerTitle}</div>
+            <div className="mt-0.5 text-[10.5px] text-[#912018]">
+              {CONSOLE_COPY.inboxSlaBannerBody(waitedLabel)}
+            </div>
+          </div>
+        ) : null}
       </div>
       <div className="divide-y divide-[#eef2f7] border-t border-[#eef2f7]">
+        <section data-stuck-guidance="true" className="px-4 py-3.5">
+          <h4 className="text-[12px] font-bold text-[#0f172a]">
+            {CONSOLE_COPY.inboxGuidanceTitle}
+          </h4>
+          <div className="mt-2.5 grid gap-1.5 rounded-lg border border-[#eef2f7] bg-[#fbfcfe] px-3 py-2.5 text-[11px] leading-4 text-[#334155]">
+            <div className="break-words">
+              {`${CONSOLE_COPY.inboxGuidanceWhyLabel}：${kindLabel}：${guidance.why}`}
+            </div>
+            <div className="break-words">
+              {`${CONSOLE_COPY.inboxGuidanceNextOwner}：${guidance.nextOwner.descriptor} ${guidance.nextOwner.label}`}
+            </div>
+            <div className="break-words">{`${CONSOLE_COPY.inboxGuidanceNextStep}：${guidance.nextStep}`}</div>
+          </div>
+          <StuckNudgeForm
+            item={item}
+            nextOwner={guidance.nextOwner}
+            runId={runId}
+            defaultActor={followup?.actor || defaultActor}
+            waitedSeconds={waited}
+            demoMode={demoMode}
+            onRefresh={onRefresh}
+          />
+        </section>
         <Section title={CONSOLE_COPY.inboxStuckTaskTitle} right={<span>{CONSOLE_COPY.inboxTaskSource}</span>}>
           <div className="rounded-lg border border-[#eef2f7] bg-[#fbfcfe] px-3 py-2.5">
             <div className="flex flex-wrap gap-x-5 gap-y-1.5 text-[11px]">
@@ -1584,7 +1851,9 @@ function StuckDetail({
         <Section title={CONSOLE_COPY.inboxStuckReasonTitle}>
           <div className="grid gap-1.5 rounded-lg border border-[#fecdca] bg-[#fff5f4] px-3 py-2.5 text-[11px] text-[#7a271a] sm:grid-cols-2">
             <KV label={CONSOLE_COPY.inboxStuckMetaKind} value={kindLabel} />
-            <KV label={CONSOLE_COPY.inboxStuckMetaStation} value={item.station_name} title={item.station_key} />            <KV label={CONSOLE_COPY.inboxTaskIssueStatus} value={statusLabel} />
+            <KV label={CONSOLE_COPY.inboxStuckMetaStation} value={item.station_name} title={item.station_key} />
+            <KV label={CONSOLE_COPY.inboxStuckMetaWaited} value={waitedLabel} tone={slaOverdue ? "danger" : undefined} />
+            <KV label={CONSOLE_COPY.inboxTaskIssueStatus} value={statusLabel} />
             {item.chain_error ? (
               <div className="break-words sm:col-span-2 text-[10.5px]">{item.chain_error}</div>
             ) : null}
@@ -2103,10 +2372,12 @@ function InboxListItem({
   entry,
   active,
   onSelect,
+  now,
 }: {
   entry: InboxEntry;
   active: boolean;
   onSelect: () => void;
+  now: number;
 }) {
   const item = entry.data;
   const failed = failedConditionCount(entry);
@@ -2116,16 +2387,26 @@ function InboxListItem({
     "waiting_since" in item
       ? item.waiting_since
       : "";
+  const waited = resolveWaitedSeconds({
+    waitingSince,
+    waitedSeconds: entry.kind === "stuck" ? entry.data.waited_seconds : undefined,
+    now,
+  });
+  const overdue = entry.kind === "stuck" && isInboxOverdue(waited);
   return (
     <button
       type="button"
       aria-pressed={active}
+      data-inbox-sla={overdue ? "overdue" : undefined}
       onClick={onSelect}
       className={cn(
         "block w-full border-l-[3px] px-3 py-2.5 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none",
-        active
-          ? "border-l-[#4f46e5] bg-[#f4f6ff]"
-          : "border-l-transparent hover:bg-[#f8fafc]",
+        overdue
+          ? "border-l-[#dc2626]"
+          : active
+            ? "border-l-[#4f46e5]"
+            : "border-l-transparent",
+        active ? "bg-[#f4f6ff]" : "hover:bg-[#f8fafc]",
       )}
     >
       <span className="flex items-center gap-1.5">
@@ -2159,7 +2440,14 @@ function InboxListItem({
       <span className="mt-1.5 flex flex-wrap items-center gap-1 text-[10.5px] text-[#94a3b8]">
         <span>{item.gate_name}</span>
         <span aria-hidden="true">{"·"}</span>
-        <span>{CONSOLE_COPY.inboxWaiting(formatDuration(waitSeconds(waitingSince)))}</span>
+        <span className={cn(overdue && "font-bold text-[#dc2626]")}>
+          {CONSOLE_COPY.inboxWaiting(formatDuration(waited))}
+        </span>
+        {overdue ? (
+          <span className="rounded-md border border-[#fecdca] bg-[#fef3f2] px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap text-[#b42318]">
+            {CONSOLE_COPY.inboxSlaChip}
+          </span>
+        ) : null}
         {entry.kind === "stuck"
           ? entry.data.followup?.active
             ? (
@@ -2193,11 +2481,13 @@ function InboxList({
   entries,
   selectedKey,
   onSelect,
+  now,
 }: {
   filter: InboxFilter;
   entries: InboxEntry[];
   selectedKey: string | null;
   onSelect: (key: string) => void;
+  now: number;
 }) {
   const signoffEntries = entries.filter((entry) => entry.kind === "signoff");
   const escalationEntries = entries.filter((entry) => entry.kind === "escalation");
@@ -2216,6 +2506,7 @@ function InboxList({
               entry={entry}
               active={entry.key === selectedKey}
               onSelect={() => onSelect(entry.key)}
+              now={now}
             />
           ))}
         </div>
@@ -2285,10 +2576,21 @@ function RecentDecisionRow({
   );
 }
 
-export function InboxView({ snapshot, onRefresh, onOpenRun, issueHref }: InboxViewProps) {
+export function InboxView({
+  snapshot,
+  inboxSummary,
+  onRefresh,
+  onOpenRun,
+  issueHref,
+}: InboxViewProps) {
   const [filter, setFilter] = useState<InboxFilter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
+  const [clockNowMs, setClockNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setClockNowMs(Date.now()), INBOX_CLOCK_TICK_MS);
+    return () => clearInterval(timer);
+  }, []);
   const signoffs = snapshot.inbox.waiting_signoffs;
   const escalations = snapshot.inbox.escalations;
   const stuck = useMemo<InboxStuck[]>(
@@ -2310,21 +2612,6 @@ export function InboxView({ snapshot, onRefresh, onOpenRun, issueHref }: InboxVi
   );
   const selected = visibleEntries.find((entry) => entry.key === selectedId) ?? visibleEntries[0] ?? null;
 
-  const waitMetric = useMemo(() => {
-    const starts = [...signoffs, ...escalations, ...stuck]
-      .map((item) => Date.parse(item.waiting_since))
-      .filter((value) => Number.isFinite(value));
-    const longest =
-      starts.length > 0
-        ? Math.max(...starts.map((start) => Math.max(0, Math.round((Date.now() - start) / 1000))))
-        : null;
-    return {
-      total: signoffs.length + escalations.length + stuck.length,
-      longest,
-      avg: snapshot.metrics.avg_wait_seconds,
-    };
-  }, [signoffs, escalations, stuck, snapshot.metrics.avg_wait_seconds]);
-
   const handleDone = (message: string) => {
     setNotice(message);
     setSelectedId(null);
@@ -2342,14 +2629,29 @@ export function InboxView({ snapshot, onRefresh, onOpenRun, issueHref }: InboxVi
         <div>
           <h1 className={headingClass}>{CONSOLE_COPY.inboxTitle}</h1>
           <p className={cn("mt-1 max-w-[760px]", subTextClass)}>{CONSOLE_COPY.inboxSubtitle}</p>
+          <p
+            data-inbox-summary="true"
+            className="mt-1 text-[11.5px] font-semibold text-[#475569]"
+          >
+            {CONSOLE_COPY.inboxTodoSummary(
+              inboxSummary.total,
+              inboxSummary.signoff,
+              inboxSummary.stuck,
+              inboxSummary.escalation,
+            )}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-1 rounded-[9px] bg-[#f1f5f9] p-1" role="group" aria-label={CONSOLE_COPY.inboxTitle}>
           {(
             [
-              { key: "all", label: CONSOLE_COPY.inboxFilterAll, count: signoffs.length + escalations.length + stuck.length },
-              { key: "signoff", label: CONSOLE_COPY.inboxFilterSignoff, count: signoffs.length },
-              { key: "stuck", label: CONSOLE_COPY.inboxFilterStuck, count: stuck.length },
-              { key: "escalation", label: CONSOLE_COPY.inboxFilterEscalation, count: escalations.length },
+              { key: "all", label: CONSOLE_COPY.inboxFilterAll, count: inboxSummary.total },
+              { key: "signoff", label: CONSOLE_COPY.inboxFilterSignoff, count: inboxSummary.signoff },
+              { key: "stuck", label: CONSOLE_COPY.inboxFilterStuck, count: inboxSummary.stuck },
+              {
+                key: "escalation",
+                label: CONSOLE_COPY.inboxFilterEscalation,
+                count: inboxSummary.escalation,
+              },
             ] as Array<{ key: InboxFilter; label: string; count: number }>
           ).map((item) => {
             const active = filter === item.key;
@@ -2409,6 +2711,7 @@ export function InboxView({ snapshot, onRefresh, onOpenRun, issueHref }: InboxVi
               entries={visibleEntries}
               selectedKey={selected?.key ?? null}
               onSelect={(key) => setSelectedId(key)}
+              now={clockNowMs}
             />
             {selected ? (
               <Panel as="section" className="min-w-0 overflow-hidden">
@@ -2430,6 +2733,7 @@ export function InboxView({ snapshot, onRefresh, onOpenRun, issueHref }: InboxVi
                     issueHref={issueHref}
                     onRefresh={onRefresh}
                     onDone={handleStuckDone}
+                    clockNowMs={clockNowMs}
                   />
                 ) : (
                   <EscalationDetail
@@ -2491,15 +2795,19 @@ export function InboxView({ snapshot, onRefresh, onOpenRun, issueHref }: InboxVi
             <div className="mt-2 space-y-1.5 text-[11.5px]">
               <div className="flex items-center justify-between">
                 <span className="text-[#64748b]">{CONSOLE_COPY.inboxRailWaiting}</span>
-                <span className="font-semibold text-[#0f172a]">{`${waitMetric.total} 项`}</span>
+                <span className="font-semibold text-[#0f172a]">{`${inboxSummary.total} 项`}</span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-[#64748b]">{CONSOLE_COPY.inboxRailLongest}</span>
-                <span className="font-semibold text-[#dc2626]">{formatDuration(waitMetric.longest)}</span>
+                <span className="font-semibold text-[#dc2626]">
+                  {formatDuration(inboxSummary.longestWaitSeconds)}
+                </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-[#64748b]">{CONSOLE_COPY.inboxRailAvg}</span>
-                <span className="font-semibold text-[#334155]">{formatDuration(waitMetric.avg)}</span>
+                <span className="font-semibold text-[#334155]">
+                  {formatDuration(inboxSummary.avgWaitSeconds)}
+                </span>
               </div>
             </div>
             <p className="mt-2 text-[10px] text-[#94a3b8]">

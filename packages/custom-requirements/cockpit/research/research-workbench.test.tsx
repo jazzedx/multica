@@ -43,6 +43,7 @@ const mocks = vi.hoisted(() => {
     updateIssue: vi.fn(),
     batchUpdateIssues: vi.fn(),
     push: vi.fn(),
+    replace: vi.fn(),
     search: "project=p1",
     labels: [
       { id: "label-req", name: "需求" },
@@ -194,7 +195,7 @@ vi.mock("@multica/views/navigation", async (importOriginal) => {
     ...actual,
     useOptionalNavigation: () => ({
       push: mocks.push,
-      replace: vi.fn(),
+      replace: mocks.replace,
       pathname: "/acme/cockpit/research",
       searchParams: new URLSearchParams(mocks.search),
       hash: "",
@@ -365,6 +366,7 @@ function resetFixtures() {
   mocks.updateIssue.mockReset();
   mocks.batchUpdateIssues.mockReset();
   mocks.push.mockReset();
+  mocks.replace.mockReset();
   mocks.docs.clear();
   mocks.docs.set("doc-mat-1", {
     id: "doc-mat-1",
@@ -528,6 +530,13 @@ function resetFixtures() {
   mocks.createIssue.mockResolvedValue({ id: "issue-new", identifier: "MULT-102", title: "导出门店报表" });
   mocks.updateIssue.mockResolvedValue({ id: "issue-1" });
   mocks.batchUpdateIssues.mockResolvedValue({ updated: 1, results: [] });
+  mocks.workflows = [
+    {
+      id: "wf-1",
+      is_default: false,
+      steps: [{ status_key: "station_1" }, { status_key: "station_2" }],
+    },
+  ];
 }
 
 function renderWorkbench(overrides: Partial<React.ComponentProps<typeof ResearchWorkbench>> = {}) {
@@ -5155,7 +5164,7 @@ describe("ResearchWorkbench delivery overlay", () => {
     fireEvent.click(element, { button: 0 });
   }
 
-  it("toggles from each trigger and closes via X, cancel, Escape and backdrop with focus restored", async () => {
+  it("keeps the dialog open when triggers or the backdrop are clicked, and closes via X, cancel and Escape with focus restored", async () => {
     renderWorkbench();
     await waitForCatalog();
 
@@ -5163,6 +5172,7 @@ describe("ResearchWorkbench delivery overlay", () => {
     const leftButton = document.querySelector("[data-deliver-open]") as HTMLButtonElement;
     expect(topButton).toBeTruthy();
     expect(leftButton).toBeTruthy();
+    expect(topButton.getAttribute("aria-haspopup")).toBe("dialog");
 
     topButton.focus();
     fireEvent.click(topButton);
@@ -5171,23 +5181,36 @@ describe("ResearchWorkbench delivery overlay", () => {
     expect(topButton.getAttribute("aria-expanded")).toBe("true");
     expect(leftButton.getAttribute("aria-expanded")).toBe("true");
 
+    // A stray click on the toolbar entry (or the other trigger) must not
+    // toggle the dialog closed or discard the draft.
+    const note = document.getElementById("research-drop-note") as HTMLTextAreaElement;
+    fireEvent.change(note, { target: { value: "门店每周一补货。" } });
     fireEvent.click(topButton);
+    expect(screen.getByRole("dialog", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(note));
+    fireEvent.click(leftButton);
+    expect(screen.getByRole("dialog", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(note));
+
+    // Clicking the backdrop (where the topbar button sits behind the modal)
+    // keeps the dialog and its content.
+    press(document.querySelector('[data-slot="dialog-overlay"]')!);
+    expect(screen.getByRole("dialog", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
+    expect((document.getElementById("research-drop-note") as HTMLTextAreaElement).value).toBe(
+      "门店每周一补货。",
+    );
+    expect(topButton.getAttribute("aria-expanded")).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.deliverClose }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(topButton));
 
     leftButton.focus();
     fireEvent.click(leftButton);
     await screen.findByRole("dialog", { name: RESEARCH_COPY.dropTitle });
-    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.deliverClose }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(leftButton));
-
-    topButton.focus();
-    fireEvent.click(topButton);
-    await screen.findByRole("dialog", { name: RESEARCH_COPY.dropTitle });
     fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.materialCancelEdit }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(topButton));
+    await waitFor(() => expect(document.activeElement).toBe(leftButton));
 
     topButton.focus();
     fireEvent.click(topButton);
@@ -5196,15 +5219,28 @@ describe("ResearchWorkbench delivery overlay", () => {
     fireEvent.keyDown(document.getElementById("research-drop-note")!, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(topButton));
-
-    topButton.focus();
-    fireEvent.click(topButton);
-    await screen.findByRole("dialog", { name: RESEARCH_COPY.dropTitle });
-    press(document.querySelector('[data-slot="dialog-overlay"]')!);
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(topButton));
     expect(topButton.getAttribute("aria-expanded")).toBe("false");
     expect(leftButton.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("distinguishes the topbar entry from the dialog submit action by copy and markers", async () => {
+    expect(RESEARCH_COPY.dropSend).toBe("确认投递");
+    expect(RESEARCH_COPY.dropSend).not.toBe(RESEARCH_COPY.deliverOpen);
+    expect(RESEARCH_COPY.topDeliverOpen).toBe("+ 投递素材");
+
+    renderWorkbench();
+    await waitForCatalog();
+    const topButton = screen.getByRole("button", { name: RESEARCH_COPY.topDeliverOpen });
+    expect(topButton.hasAttribute("data-top-deliver")).toBe(true);
+    expect(topButton.getAttribute("aria-haspopup")).toBe("dialog");
+
+    fireEvent.click(topButton);
+    const dialog = await screen.findByRole("dialog", { name: RESEARCH_COPY.dropTitle });
+    const submit = within(dialog).getByRole("button", { name: "确认投递" });
+    const cancel = within(dialog).getByRole("button", { name: RESEARCH_COPY.materialCancelEdit });
+    expect(submit.hasAttribute("data-deliver-submit")).toBe(true);
+    expect(submit.getAttribute("type")).toBe("submit");
+    expect(cancel.hasAttribute("data-deliver-cancel")).toBe(true);
   });
 
   it("ignores dismissal while submitting and closes automatically after archiving", async () => {
@@ -6565,11 +6601,56 @@ describe("MULT-218 research workbench cross-intent routing to docs", () => {
     });
   });
 
-  it("opens the delivery dialog for the materials deep link", async () => {
-    mocks.search = "?project=p1&zone=materials";
-    renderWorkbench({ selected: null });
+  it("opens the delivery dialog once for the intake hand-off and consumes the intake param", async () => {
+    mocks.search = "project=p1&zone=materials&intake=material";
+    const first = renderWorkbench({ selected: null });
     await waitForCatalog();
     expect(await screen.findByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
+    expect(mocks.replace).toHaveBeenCalledTimes(1);
+    expect(mocks.replace).toHaveBeenCalledWith(
+      "/acme/cockpit/research?project=p1&zone=materials",
+    );
+    const replaced = mocks.replace.mock.calls[0]?.[0] as string;
+    expect(replaced).not.toContain("intake=");
+    first.unmount();
+
+    // Reload with the consumed URL: no dialog, still in the materials zone.
+    mocks.search = (replaced.split("?")[1] ?? "").replace(/^\?/, "");
+    renderWorkbench({ selected: null });
+    await waitForCatalog();
+    expect(document.querySelector('[data-research-layout]')?.getAttribute("data-zone")).toBe(
+      "materials",
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeNull();
+    expect(mocks.replace).toHaveBeenCalledTimes(1);
+  });
+
+  it("lands on the materials zone without opening the dialog for plain zone=materials", async () => {
+    mocks.search = "project=p1&zone=materials";
+    renderWorkbench({ selected: null });
+    await waitForCatalog();
+    expect(document.querySelector('[data-research-layout]')?.getAttribute("data-zone")).toBe(
+      "materials",
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(mocks.replace).not.toHaveBeenCalled();
+  });
+
+  it("ignores intake=material outside the materials zone", async () => {
+    mocks.search = "project=p1&zone=knowledge&intake=material";
+    renderWorkbench({ selected: null });
+    await waitForCatalog();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(mocks.replace).not.toHaveBeenCalled();
+  });
+
+  it("keeps the evidence deep link from opening the delivery dialog", async () => {
+    mocks.search = "project=p1&zone=materials&intake=material&material=MAT-001&anchor=p-01";
+    renderWorkbench({ selected: null });
+    await waitForCatalog();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(mocks.replace).not.toHaveBeenCalled();
   });
 
   it("focuses pending knowledge for the knowledge deep link", async () => {
@@ -7388,6 +7469,7 @@ describe("VTX-352 gaps and requirement spec wiring", () => {
     expect(customer.textContent).toContain("发票规则");
     expect(document.querySelector('[data-gap-section="missing"]')).toBeTruthy();
     expect(document.querySelector("[data-zone-placeholder]")).toBeNull();
+    expect(document.body.textContent ?? "").not.toContain("后续任务接入");
   });
 
   it("summarises confirmed requirements and jumps to the docs PRD scenario", async () => {
@@ -7694,5 +7776,330 @@ describe("ResearchWorkbench knowledge layout (VTX-435)", () => {
     await waitFor(() =>
       expect(directoryCol.querySelectorAll("[data-directory-category]")).toHaveLength(6),
     );
+  });
+});
+
+describe("MULT-262 candidate destination and docs scope handoff", () => {
+  function useLinearWorkflow(options: { todoHandler?: string | null } = {}) {
+    const todoHandler = options.todoHandler === undefined ? "agent" : options.todoHandler;
+    mocks.workflows = [
+      {
+        id: "wf-1",
+        is_default: false,
+        steps: [
+          { status_key: "backlog" },
+          {
+            status_key: "todo",
+            ...(todoHandler === null ? {} : { handler: { type: todoHandler } }),
+          },
+          { status_key: "in_progress" },
+          { status_key: "done" },
+        ],
+      },
+    ];
+  }
+
+  async function openCreateForm(
+    overrides: Parameters<typeof renderWorkbench>[0] = {},
+    titleValue = "新建 Epic 需求",
+  ) {
+    const rendered = renderWorkbench(overrides);
+    await waitForCatalog();
+    clickDomain("output");
+    await waitFor(() => expect(document.querySelector('[data-requirement="MULT-101"]')).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.newCandidate }));
+    if (titleValue) {
+      fireEvent.change(screen.getByLabelText(RESEARCH_COPY.candidateTitleLabel), {
+        target: { value: titleValue },
+      });
+    }
+    return rendered;
+  }
+
+  async function waitForCreatedResult() {
+    return waitFor(() => {
+      const node = document.querySelector("[data-created-result]") as HTMLElement | null;
+      if (!node) throw new Error("created result missing");
+      return node;
+    });
+  }
+
+  function backlogCandidate(): WorkbenchRequirement {
+    return {
+      ...CANDIDATE,
+      id: "MULT-201",
+      issueId: "issue-backlog",
+      statusKey: "backlog",
+      status: "候选池",
+    };
+  }
+
+  it("shows the destination selector with a backlog default and submits the chosen todo status", async () => {
+    useLinearWorkflow();
+    await openCreateForm({ selected: null }, "进入流水线的新 Epic");
+
+    const destination = document.querySelector('[data-candidate-destination="backlog"]') as HTMLElement;
+    expect(destination).toBeTruthy();
+    const select = screen.getByLabelText(RESEARCH_COPY.candidateDestinationLabel) as HTMLSelectElement;
+    expect(Array.from(select.options).map((option) => option.value)).toEqual(["backlog", "todo"]);
+    expect(Array.from(select.options).map((option) => option.textContent)).toEqual([
+      RESEARCH_COPY.candidateDestinationBacklogLabel,
+      RESEARCH_COPY.candidateDestinationTodoLabel,
+    ]);
+    expect(screen.getByText(RESEARCH_COPY.candidateDestinationBacklogHint)).toBeTruthy();
+    expect(screen.getByText(RESEARCH_COPY.candidateDestinationHint)).toBeTruthy();
+
+    fireEvent.change(select, { target: { value: "todo" } });
+    expect(document.querySelector('[data-candidate-destination="todo"]')).toBeTruthy();
+    expect(screen.getByText(RESEARCH_COPY.candidateDestinationTodoHint)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.candidateCreate }));
+    await waitFor(() => expect(mocks.createIssue).toHaveBeenCalledTimes(1));
+    const created = mocks.createIssue.mock.calls[0]![0] as {
+      status: string;
+      title: string;
+    };
+    expect(created.status).toBe("todo");
+    expect(created.title).toBe("进入流水线的新 Epic");
+
+    const result = await waitForCreatedResult();
+    expect(within(result).getByText("已创建 Epic MULT-102")).toBeTruthy();
+    expect(result.textContent).toContain("去向：待办（已进入流水线）");
+    expect(result.querySelector("[data-created-enter-pipeline]")).toBeNull();
+  });
+
+  it("keeps the backlog default, opens the docs scope deep link and promotes backlog to todo", async () => {
+    useLinearWorkflow();
+    const { onChanged } = await openCreateForm({ selected: null });
+
+    expect(document.querySelector('[data-candidate-destination="backlog"]')).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.candidateCreate }));
+    await waitFor(() => expect(mocks.createIssue).toHaveBeenCalledTimes(1));
+    const created = mocks.createIssue.mock.calls[0]![0] as { status: string };
+    expect(created.status).toBe("backlog");
+
+    const result = await waitForCreatedResult();
+    expect(result.textContent).toContain("去向：候选池（未进入流水线）");
+    fireEvent.click(result.querySelector("[data-created-go-docs]") as HTMLElement);
+    expect(mocks.push).toHaveBeenLastCalledWith(
+      "/acme/cockpit/docs?project=p1&req=MULT-102&docsView=review",
+    );
+
+    const promote = result.querySelector("[data-created-enter-pipeline]") as HTMLElement;
+    expect(promote).toBeTruthy();
+    fireEvent.click(promote);
+    await waitFor(() =>
+      expect(mocks.updateIssue).toHaveBeenCalledWith({ id: "issue-new", status: "todo" }),
+    );
+    expect(onChanged).toHaveBeenCalledTimes(2);
+    await waitFor(() =>
+      expect(
+        (document.querySelector("[data-created-result]") as HTMLElement).textContent,
+      ).toContain("去向：待办（已进入流水线）"),
+    );
+    expect(document.querySelector("[data-created-enter-pipeline]")).toBeNull();
+    expect(await screen.findByText(RESEARCH_COPY.candidateEnterPipelineDone)).toBeTruthy();
+  });
+
+  it("shows a fixed destination without a selector when the workflow lacks todo", async () => {
+    mocks.workflows = [
+      {
+        id: "wf-1",
+        is_default: false,
+        steps: [{ status_key: "backlog" }, { status_key: "in_progress" }, { status_key: "done" }],
+      },
+    ];
+    await openCreateForm({ selected: null });
+
+    expect(document.querySelector('[data-candidate-destination="backlog"]')).toBeTruthy();
+    expect(
+      screen.getByText(
+        RESEARCH_COPY.candidateDestinationFixed(RESEARCH_COPY.candidateDestinationBacklogLabel),
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByLabelText(RESEARCH_COPY.candidateDestinationLabel)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.candidateCreate }));
+    await waitFor(() => expect(mocks.createIssue).toHaveBeenCalledTimes(1));
+    const created = mocks.createIssue.mock.calls[0]![0] as { status: string };
+    expect(created.status).toBe("backlog");
+    const result = await waitForCreatedResult();
+    expect(result.querySelector("[data-created-enter-pipeline]")).toBeNull();
+  });
+
+  it("offers the pipeline entry on a selected backlog epic and reports the notice", async () => {
+    useLinearWorkflow();
+    const row = backlogCandidate();
+    const { onChanged } = renderWorkbench({ candidates: [row], selected: row });
+    await waitForCatalog();
+    clickDomain("output");
+
+    const promote = await waitFor(() => {
+      const node = document.querySelector("[data-selected-enter-pipeline]") as HTMLElement | null;
+      if (!node) throw new Error("selected pipeline entry missing");
+      return node;
+    });
+    fireEvent.click(promote);
+    await waitFor(() =>
+      expect(mocks.updateIssue).toHaveBeenCalledWith({ id: "issue-backlog", status: "todo" }),
+    );
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(RESEARCH_COPY.candidateEnterPipelineDone)).toBeTruthy();
+  });
+
+  it("hides the pipeline entry for a selected epic when the workflow lacks todo", async () => {
+    mocks.workflows = [
+      {
+        id: "wf-1",
+        is_default: false,
+        steps: [{ status_key: "backlog" }, { status_key: "in_progress" }, { status_key: "done" }],
+      },
+    ];
+    const row = backlogCandidate();
+    renderWorkbench({ candidates: [row], selected: row });
+    await waitForCatalog();
+    clickDomain("output");
+    await waitFor(() => expect(document.querySelector('[data-requirement="MULT-201"]')).toBeTruthy());
+    expect(document.querySelector("[data-selected-enter-pipeline]")).toBeNull();
+  });
+
+  it("disables the pipeline entry while a promotion request is in flight", async () => {
+    useLinearWorkflow();
+    let resolveUpdate: ((value: { id: string }) => void) | null = null;
+    mocks.updateIssue.mockImplementation(
+      () =>
+        new Promise<{ id: string }>((resolve) => {
+          resolveUpdate = resolve;
+        }),
+    );
+    const row = backlogCandidate();
+    const { onChanged } = renderWorkbench({ candidates: [row], selected: row });
+    await waitForCatalog();
+    clickDomain("output");
+
+    const promote = (await waitFor(() => {
+      const node = document.querySelector("[data-selected-enter-pipeline]") as HTMLButtonElement | null;
+      if (!node) throw new Error("selected pipeline entry missing");
+      return node;
+    })) as HTMLButtonElement;
+    fireEvent.click(promote);
+    await waitFor(() => expect(mocks.updateIssue).toHaveBeenCalledTimes(1));
+    expect(promote.disabled).toBe(true);
+    fireEvent.click(promote);
+    expect(mocks.updateIssue).toHaveBeenCalledTimes(1);
+    expect(promote.textContent).toContain(RESEARCH_COPY.candidateEnterPipelineBusy);
+
+    await act(async () => {
+      resolveUpdate?.({ id: "issue-backlog" });
+    });
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+  });
+
+  it("surfaces promotion failures and keeps the result status unchanged", async () => {
+    useLinearWorkflow();
+    const { onChanged } = await openCreateForm({ selected: null });
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.candidateCreate }));
+    await waitFor(() => expect(mocks.createIssue).toHaveBeenCalledTimes(1));
+    const result = await waitForCreatedResult();
+
+    mocks.updateIssue.mockRejectedValue(new Error("无权限"));
+    const promote = result.querySelector("[data-created-enter-pipeline]") as HTMLButtonElement;
+    fireEvent.click(promote);
+    await waitFor(() =>
+      expect(
+        screen.getByText(`${RESEARCH_COPY.candidateEnterPipelineFailed}无权限`),
+      ).toBeTruthy(),
+    );
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(
+      (document.querySelector("[data-created-result]") as HTMLElement).textContent,
+    ).toContain("去向：候选池（未进入流水线）");
+    const promoted = document.querySelector(
+      "[data-created-enter-pipeline]",
+    ) as HTMLButtonElement | null;
+    expect(promoted).toBeTruthy();
+    expect(promoted?.disabled).toBe(false);
+  });
+
+  it("surfaces creation failures without showing a result bar", async () => {
+    useLinearWorkflow();
+    mocks.createIssue.mockRejectedValue(new Error("无权限"));
+    await openCreateForm({ selected: null });
+
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.candidateCreate }));
+    await waitFor(() =>
+      expect(
+        screen.getByText(`${RESEARCH_COPY.candidateCreateFailed}无权限`),
+      ).toBeTruthy(),
+    );
+    expect(document.querySelector("[data-created-result]")).toBeNull();
+    expect(screen.getByRole("form", { name: RESEARCH_COPY.newCandidate })).toBeTruthy();
+  });
+});
+
+describe("MULT-257 coverage degradation and gap placeholder cleanup", () => {
+  it("renders GapPanel with 0 / 21 coverage and no placeholder for an empty project catalog", async () => {
+    const base = catalogFixture();
+    mocks.catalog = catalogFixture({
+      materials: [],
+      knowledge: (base.knowledge as Array<Record<string, unknown>>).map((category) => ({
+        ...category,
+        entries: [],
+      })),
+      stage_docs: [],
+    });
+    mocks.search = "project=p1&zone=gaps";
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector("[data-gap-panel]")).toBeTruthy());
+
+    expect(document.querySelector("[data-zone-placeholder]")).toBeNull();
+    expect(document.body.textContent ?? "").not.toContain("后续任务接入");
+    expect(document.querySelector("[data-gap-coverage]")?.textContent).toContain("0 / 21 项（0%）");
+    expect(
+      document.querySelectorAll('[data-gap-section="missing"] [data-gap-item]'),
+    ).toHaveLength(21);
+    expect(document.querySelector("[data-gap-coverage-pending]")).toBeNull();
+  });
+
+  it("shows 待提炼 in the overview and the pending coverage notice in GapPanel while materials are unrefined", async () => {
+    const base = catalogFixture();
+    mocks.catalog = catalogFixture({
+      materials: [
+        {
+          ...(base.materials[0] as Record<string, unknown>),
+          status: "待处理",
+          extracted: false,
+          parse_status: "已解析",
+          searchable_text: "客户访谈正文，尚未提炼。",
+        },
+      ],
+    });
+    mocks.search = "project=p1&zone=overview";
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() =>
+      expect(document.querySelector('[data-overview-stat="coverage"]')).toBeTruthy(),
+    );
+
+    const card = document.querySelector('[data-overview-stat="coverage"]') as HTMLElement;
+    expect(card.getAttribute("data-coverage-state")).toBe("pending");
+    expect(card.querySelector("[data-overview-coverage-value]")?.textContent).toBe("待提炼");
+    expect(card.querySelector("[data-overview-coverage-value]")?.textContent).not.toContain("%");
+    expect((card.querySelector("[data-overview-coverage-bar]") as HTMLElement).style.width).toBe("0%");
+    expect(card.querySelector("[data-overview-coverage-pending]")).toBeTruthy();
+
+    await openZoneFromRail("gaps");
+    await waitFor(() =>
+      expect(document.querySelector("[data-gap-coverage-pending]")).toBeTruthy(),
+    );
+    const pending = document.querySelector("[data-gap-coverage-pending]") as HTMLElement;
+    expect(pending.textContent).toContain("仍有 1 份素材未完成提炼");
+    expect(pending.textContent).toContain("待提炼 1");
+    expect(
+      document.querySelector('[data-gap-coverage] [data-gap-coverage-degraded="true"]'),
+    ).toBeTruthy();
+    expect(document.querySelector("[data-zone-placeholder]")).toBeNull();
+    expect(document.body.textContent ?? "").not.toContain("后续任务接入");
   });
 });

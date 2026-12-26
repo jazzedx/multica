@@ -38,6 +38,7 @@ interface DocsProps {
   project: Project;
   requirements: readonly Requirement[];
   selected: Requirement | null;
+  initialView?: string | null;
   prd: { id: string; title: string; content: string } | null;
   onSelectRequirement: (requirementId: string) => void;
   onChanged: () => void;
@@ -46,6 +47,7 @@ interface DocsProps {
     entryId?: string | null;
     categoryKey?: string | null;
     zone?: string | null;
+    intake?: "material" | null;
   }) => void;
 }
 
@@ -219,7 +221,11 @@ vi.mock("./docs", () => ({
   DocsWorkbench: (props: DocsProps) => {
     mocks.docsProps = props;
     return (
-      <div data-testid="docs-workbench" data-req={props.selected?.id ?? ""}>
+      <div
+        data-testid="docs-workbench"
+        data-req={props.selected?.id ?? ""}
+        data-initial-view={props.initialView ?? ""}
+      >
         <button type="button" onClick={() => props.onSelectRequirement("REQ-0239")}>
           切换需求
         </button>
@@ -245,6 +251,14 @@ vi.mock("./docs", () => ({
           onClick={() => props.onOpenResearchWorkbench({ zone: "output" })}
         >
           去调研新建候选需求
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            props.onOpenResearchWorkbench({ zone: "materials", intake: "material" })
+          }
+        >
+          去调研登记素材
         </button>
       </div>
     );
@@ -541,6 +555,18 @@ describe("CockpitPage workbench shell", () => {
     expect(mocks.devProps?.selected?.id).toBe("REQ-0235");
   });
 
+  it.each([
+    ["?project=p1&req=REQ-0241&docsView=review", "review"],
+    ["?project=p1&req=REQ-0241&docsView=%20REVIEW%20", "review"],
+    ["?project=p1&req=REQ-0241&docsView=bogus", null],
+    ["?project=p1&req=REQ-0241", null],
+  ])("parses docsView from %s into initialView=%s", async (search, expected) => {
+    mocks.search = search;
+    renderPage("docs");
+    expect(await screen.findByTestId("docs-workbench")).toBeTruthy();
+    expect(mocks.docsProps?.initialView).toBe(expected);
+  });
+
   it("shows the select-project empty state without mounting workbench content", async () => {
     mocks.search = "";
     renderPage();
@@ -561,6 +587,30 @@ describe("CockpitPage workbench shell", () => {
       expect(mocks.replace).toHaveBeenCalledWith("/acme/cockpit/research?project=p1"),
     );
     expect(screen.queryByRole("region", { name: "调研工作台" })).toBeNull();
+  });
+
+  it("passes a valid docsView to the docs workbench and drops invalid values", async () => {
+    mocks.search = "?project=p1&req=REQ-0241&docsView=Review";
+    renderPage("docs");
+    await screen.findByTestId("docs-workbench");
+    expect(mocks.docsProps?.initialView).toBe("review");
+    cleanup();
+
+    mocks.search = "?project=p1&req=REQ-0241&docsView=gallery";
+    renderPage("docs");
+    await screen.findByTestId("docs-workbench");
+    expect(mocks.docsProps?.initialView).toBeNull();
+  });
+
+  it("preserves docsView when restoring the last accessible project into the URL", async () => {
+    localStorage.setItem(cockpitProjectPrefKey("ws-1"), "p1");
+    mocks.search = "?req=REQ-0241&docsView=review";
+    renderPage("docs");
+    await waitFor(() =>
+      expect(mocks.replace).toHaveBeenCalledWith(
+        "/acme/cockpit/docs?project=p1&req=REQ-0241&docsView=review",
+      ),
+    );
   });
 
   it("offers project creation when no projects are visible", async () => {
@@ -767,6 +817,20 @@ describe("CockpitPage workbench shell", () => {
     fireEvent.click(screen.getByRole("button", { name: "去调研新建候选需求" }));
     expect(mocks.push).toHaveBeenCalledWith(
       "/acme/cockpit/research?project=p1&req=REQ-0241&zone=output",
+    );
+  });
+
+  it("passes the one-shot material intake hand-off into the research workbench URL", async () => {
+    mocks.search = "?project=p1&req=REQ-0241";
+    renderPage("docs");
+    await screen.findByRole("region", { name: "文档工作台" });
+    fireEvent.click(screen.getByRole("button", { name: "去调研新建候选需求" }));
+    expect(mocks.push).toHaveBeenCalledWith(
+      "/acme/cockpit/research?project=p1&req=REQ-0241&zone=output",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "去调研登记素材" }));
+    expect(mocks.push).toHaveBeenLastCalledWith(
+      "/acme/cockpit/research?project=p1&req=REQ-0241&zone=materials&intake=material",
     );
   });
 
