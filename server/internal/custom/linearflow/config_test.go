@@ -35,9 +35,7 @@ func writeDefaultConfigDir(t *testing.T) string {
 		if err != nil {
 			return err
 		}
-		// Match LF text so edits in tests do not depend on the checkout's
-		// line endings.
-		return os.WriteFile(target, []byte(strings.ReplaceAll(string(data), "\r\n", "\n")), 0o644)
+		return os.WriteFile(target, data, 0o644)
 	})
 	if err != nil {
 		t.Fatalf("copy default config: %v", err)
@@ -522,8 +520,8 @@ func TestConfigValidationFailures(t *testing.T) {
 			name: "next route missing",
 			edit: func(t *testing.T, dir string) {
 				editConfigFile(t, dir, "pipeline.yaml",
-					"    strict: true\n    max_returns: 3\n    next_status_key: \"flow_design_review\"\n    back_status_key: \"todo\"",
-					"    strict: true\n    max_returns: 3\n    next_status_key: \"flow_xxx\"\n    back_status_key: \"todo\"")
+					"  - key: \"flow_design\"\n    name: \"方案设计\"\n    category: \"started\"\n    color: \"#2563eb\"\n    description: \"拆解任务、生成技术方案与接口契约（Spec）。\"\n    instructions_file: \"instructions/design.md\"\n    executor: agent\n    agent: \"FlowDesigner\"\n    confirm_before_advance: false\n    skippable: false\n    member_exit: false\n    own_breaker: false\n    next_status_key: \"flow_design_review\"",
+					"  - key: \"flow_design\"\n    name: \"方案设计\"\n    category: \"started\"\n    color: \"#2563eb\"\n    description: \"拆解任务、生成技术方案与接口契约（Spec）。\"\n    instructions_file: \"instructions/design.md\"\n    executor: agent\n    agent: \"FlowDesigner\"\n    confirm_before_advance: false\n    skippable: false\n    member_exit: false\n    own_breaker: false\n    next_status_key: \"flow_xxx\"")
 			},
 			want: []string{`column "flow_design" routes to "flow_xxx"`},
 		},
