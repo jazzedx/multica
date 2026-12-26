@@ -38,6 +38,7 @@ import {
   WORKSPACE_ENDPOINT,
   WORKSPACE_STATUS_FILTERS,
   workspaceAssigneeLabel,
+  workspaceChainStageOf,
   workspaceProjectLabel,
   workspaceStatusLabel,
   workspaceStatusTone,
@@ -49,6 +50,7 @@ import {
   type WorkspaceRunRef,
   type WorkspaceStatusFilter,
 } from "./workspace-model";
+import { RequirementStageBadge } from "../stage-chain/stage-badge";
 
 const WS_COPY = CONSOLE_COPY.workspacePage;
 
@@ -500,6 +502,7 @@ export function WorkspaceView({
             </div>
             {list.items.map((item) => {
               const runMatch = runIndex ? lookupWorkspaceRun(runIndex, item) : null;
+              const chainStage = workspaceChainStageOf(item);
               return (
                 <div
                   key={item.id}
@@ -523,9 +526,13 @@ export function WorkspaceView({
                     ) : null}
                   </div>
                   <div>
-                    <TonePill tone={workspaceStatusTone(item.status_category)}>
-                      {workspaceStatusLabel(item)}
-                    </TonePill>
+                    {chainStage ? (
+                      <RequirementStageBadge stage={chainStage} />
+                    ) : (
+                      <TonePill tone={workspaceStatusTone(item.status_category)}>
+                        {workspaceStatusLabel(item)}
+                      </TonePill>
+                    )}
                   </div>
                   <div className="truncate text-[11.5px] text-[#334155]">
                     {workspaceAssigneeLabel(item)}

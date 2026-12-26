@@ -12,6 +12,7 @@ import {
   type WorkspaceStatusCategory,
   type WorkspaceWorkItem,
 } from "../../pipeline-console/workspace-model";
+import { REQUIREMENT_LABEL_NAME } from "../../model";
 
 const MAX_ISSUE_PAGES = 100;
 const ISSUE_PAGE_LIMIT = 100;
@@ -200,6 +201,12 @@ function normalizeIssue(raw: unknown, ctx: LookupContext): NormalizedItem {
   const catalogName = ctx.statusCatalog.get(status)?.name ?? "";
   const updatedAt = asString(record.updated_at);
   const updatedAtMs = updatedAt ? Date.parse(updatedAt) : Number.NaN;
+  const isRequirement = asArray(record.labels).some((label) => {
+    if (typeof label === "string") return label.trim() === REQUIREMENT_LABEL_NAME;
+    return isRecord(label) && asString(label.name).trim() === REQUIREMENT_LABEL_NAME;
+  });
+  const hasDescription =
+    typeof record.description === "string" && record.description.trim().length > 0;
   return {
     category: statusCategory,
     updatedAtMs: Number.isNaN(updatedAtMs) ? null : updatedAtMs,
@@ -221,6 +228,8 @@ function normalizeIssue(raw: unknown, ctx: LookupContext): NormalizedItem {
       created_at: asString(record.created_at),
       updated_at: updatedAt,
       url: `/${encodeURIComponent(ctx.workspace.slug)}/issues/${encodeURIComponent(identifier)}`,
+      is_requirement: isRequirement,
+      has_description: hasDescription,
     },
   };
 }

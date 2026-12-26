@@ -39,7 +39,11 @@ export {
   buildNewGapOpenQuestion,
   buildSuggestedQuestionOpenQuestion,
   buildUpdatedGapOpenQuestion,
+  candidateDestination,
   candidateInitialStatus,
+  type CandidateDestinationOption,
+  type CandidateDestinationSpec,
+  type CandidateDestinationWorkflow,
   categoryForEntry,
   constraintMetaForEntry,
   domainEntries,
@@ -56,7 +60,6 @@ export {
   isOpenQuestion,
   isPendingEntry,
   isPendingMaterial,
-  matchesResearchFilter,
   knowledgeBaseSummary,
   knowledgeLinkedToMaterial,
   materialAttachmentHref,
@@ -75,7 +78,6 @@ export {
   renderMaterialDoc,
   replaceMaterialSearchableText,
   researchEntryChangeKind,
-  researchFilterCounts,
   researchStats,
   ruleTripleForEntry,
   shouldCollapseEntryBody,
@@ -176,6 +178,34 @@ export {
 export { ResearchDeliverablePanel, type ResearchDeliverablePanelProps } from "./research-deliverable";
 export { GapPanel, latestFollowUpDoc, type GapPanelProps } from "./gap-panel";
 export { FollowUpExportDialog, type FollowUpExportDialogProps } from "./gap-export-dialog";
+export { GapOutlineView, type GapOutlineViewProps } from "./gap-outline";
+export {
+  GAP_VIEW_PARAMS,
+  parseGapViewParam,
+  type GapViewKey,
+} from "./zones";
+export {
+  buildResearchOverview,
+  formatOverviewActivityTime,
+  formatResearchOverviewUpdatedAt,
+  formatResearchUpdatedAt,
+  parseOverviewTimestamp,
+  projectLeadDisplayName,
+  researchProjectDocIds,
+  type OverviewActivityItem,
+  type OverviewKnowledgeStates,
+  type OverviewPendingSummary,
+  type OverviewTodoConflict,
+  type OverviewTodoGaps,
+  type OverviewTodoItem,
+  type OverviewTodoMaterial,
+  type OverviewTodoReview,
+  type ResearchOverviewInput,
+  type ResearchOverviewModel,
+  type ResearchOverviewProposal,
+  type ResearchOverviewRequirement,
+  type ResearchOverviewReviewRecord,
+} from "./overview-model";
 export {
   RequirementSpecPanel,
   type RequirementSpecPanelProps,

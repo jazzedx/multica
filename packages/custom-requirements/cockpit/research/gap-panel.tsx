@@ -48,8 +48,8 @@ import {
   type GapItem,
   type GapKind,
   type GapRelatedRef,
-  type OutlineCoverage,
 } from "./gap-model";
+import { GapOutlineView } from "./gap-outline";
 import {
   FOLLOW_UP_DOC_CATEGORY,
   isRevisionConflict,
@@ -110,108 +110,15 @@ export interface GapPanelProps {
   onOpenRequirement?: (requirementId: string) => void;
   /** MULT-251 refinement summary; when omitted the counts are derived from the catalog. */
   refinement?: CoverageRefinementInput | null;
+  /** Gap zone view; `outline` renders the standard-outline coverage view above the lists. */
+  view?: "list" | "outline";
+  /** Focus one gap section after entering the zone. */
+  focusSection?: "missing" | "conflict" | "customer";
+  /** Switch the gaps view (the workbench syncs the URL). */
+  onChangeView?: (view: "list" | "outline") => void;
 }
 
 const SECTION_ORDER: readonly GapKind[] = ["missing", "conflict", "customer"];
-
-function OutlineCoverageView({
-  coverage,
-  selected,
-  onToggle,
-  onOpenEntry,
-}: {
-  coverage: OutlineCoverage;
-  selected: ReadonlySet<string>;
-  onToggle: (gapId: string, checked: boolean) => void;
-  onOpenEntry?: (entryId: string) => void;
-}) {
-  return (
-    <div data-gap-outline-view className="grid min-w-0 gap-2">
-      {coverage.groups.map((group) => (
-        <section
-          key={group.groupId}
-          data-outline-group={group.groupId}
-          aria-label={group.group}
-          className="grid min-w-0 gap-2 rounded-xl border bg-card p-3"
-        >
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h3 className="text-label font-semibold">{group.group}</h3>
-            <Badge variant="outline" className="tabular-nums" data-outline-group-coverage>
-              {RESEARCH_COPY.gap.outlineGroupHeader(group.covered, group.total, group.percent)}
-            </Badge>
-          </div>
-          <ul className="grid min-w-0 gap-1.5">
-            {group.items.map(({ item, covered, entryRefs }) => {
-              const gapId = `GAP-M-${item.id}`;
-              return (
-                <li
-                  key={item.id}
-                  data-outline-item={item.id}
-                  data-outline-covered={covered ? "true" : "false"}
-                  className="flex min-w-0 items-start gap-2 rounded-lg border bg-background px-2.5 py-2"
-                >
-                  {covered ? (
-                    <div className="mt-0.5 w-4 shrink-0" aria-hidden="true" />
-                  ) : (
-                    <Checkbox
-                      id={`outline-check-${item.id}`}
-                      data-outline-check={item.id}
-                      checked={selected.has(gapId)}
-                      onCheckedChange={(checked) => onToggle(gapId, checked === true)}
-                      aria-label={item.title}
-                      className="mt-0.5"
-                    />
-                  )}
-                  <div className="grid min-w-0 flex-1 gap-1">
-                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                      <span className="min-w-0 break-words text-label font-medium">
-                        {item.title}
-                      </span>
-                      <Badge variant={covered ? "secondary" : "outline"}>
-                        {covered
-                          ? RESEARCH_COPY.gap.outlineCovered
-                          : RESEARCH_COPY.gap.outlineUncovered}
-                      </Badge>
-                    </div>
-                    <div className="flex min-w-0 flex-wrap items-center gap-1 text-caption text-muted-foreground">
-                      <span>{RESEARCH_COPY.gap.outlineBasisLabel}</span>
-                      {covered && entryRefs.length > 0 ? (
-                        entryRefs.map((ref, index) => (
-                          <Fragment key={ref.id}>
-                            {index > 0 ? <span>{RESEARCH_COPY.gap.listSeparator}</span> : null}
-                            {onOpenEntry ? (
-                              <button
-                                type="button"
-                                data-outline-entry={ref.id}
-                                onClick={() => onOpenEntry(ref.id)}
-                                className={cn(
-                                  "min-w-0 break-words rounded px-1 text-left text-primary underline-offset-2 hover:underline",
-                                  focusRing(),
-                                )}
-                              >
-                                {ref.title}
-                              </button>
-                            ) : (
-                              <span data-outline-entry={ref.id} className="min-w-0 break-words">
-                                {ref.title}
-                              </span>
-                            )}
-                          </Fragment>
-                        ))
-                      ) : (
-                        <span>{RESEARCH_COPY.gap.outlineNoMaterial}</span>
-                      )}
-                    </div>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ))}
-    </div>
-  );
-}
 
 function RelatedLink({
   related,
@@ -270,6 +177,9 @@ export function GapPanel({
   onOpenMaterial,
   onOpenRequirement,
   refinement,
+  view,
+  focusSection,
+  onChangeView,
 }: GapPanelProps) {
   const createDoc = useCreateDoc();
   const updateDoc = useUpdateDoc();
@@ -286,7 +196,12 @@ export function GapPanel({
   );
   const gapById = useMemo(() => new Map(allGaps.map((gap) => [gap.id, gap])), [allGaps]);
 
-  const [view, setView] = useState<"gaps" | "outline">("gaps");
+  const [internalView, setInternalView] = useState<"list" | "outline">("list");
+  const currentView = view ?? internalView;
+  const changeView = (next: "list" | "outline") => {
+    if (view === undefined) setInternalView(next);
+    onChangeView?.(next);
+  };
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [items, setItems] = useState<FollowUpItem[]>([]);
   const [closure, setClosure] = useState<readonly FollowUpClosureRecord[]>([]);
@@ -306,6 +221,19 @@ export function GapPanel({
     items: unknown;
     snapshot: unknown;
   } | null>(null);
+  const sectionRefs = useRef<Partial<Record<GapKind, HTMLElement | null>>>({});
+
+  // Locate the requested gap section (from an overview todo/card link).
+  useEffect(() => {
+    if (!focusSection) return;
+    const target = sectionRefs.current[focusSection];
+    if (!target) return;
+    if (typeof target.scrollIntoView === "function") {
+      target.scrollIntoView({ block: "start" });
+    }
+    const heading = target.querySelector<HTMLElement>("h3");
+    heading?.focus();
+  }, [focusSection]);
 
   const followUpDoc = useMemo(() => latestFollowUpDoc(catalog), [catalog]);
   const followUpDocId = followUpDoc?.docId ?? null;
@@ -317,7 +245,7 @@ export function GapPanel({
     autoMatchKeyRef.current.clear();
     autoMatchBusyRef.current = false;
     autoMatchFailedRef.current = null;
-    setView("gaps");
+    setInternalView("list");
     setSelected(new Set());
     setItems([]);
     setClosure([]);
@@ -663,11 +591,14 @@ export function GapPanel({
           size="xs"
           variant="outline"
           data-gap-toggle-view
-          onClick={() => setView((current) => (current === "gaps" ? "outline" : "gaps"))}
+          data-gap-outline-back={currentView === "outline" ? "true" : undefined}
+          onClick={() => changeView(currentView === "list" ? "outline" : "list")}
           className={cn(focusRing())}
         >
-          {view === "gaps" ? <List aria-hidden="true" /> : <ArrowLeft aria-hidden="true" />}
-          {view === "gaps" ? RESEARCH_COPY.gap.expandOutline : RESEARCH_COPY.gap.collapseOutline}
+          {currentView === "list" ? <List aria-hidden="true" /> : <ArrowLeft aria-hidden="true" />}
+          {currentView === "list"
+            ? RESEARCH_COPY.gap.expandOutline
+            : RESEARCH_COPY.gap.collapseOutline}
         </Button>
       </div>
 
@@ -703,6 +634,15 @@ export function GapPanel({
         ) : null}
       </div>
 
+      {currentView === "outline" ? (
+        <GapOutlineView
+          coverage={gaps.coverage}
+          selected={selected}
+          onToggleGap={toggleGap}
+          onOpenEntry={onOpenEntry}
+        />
+      ) : null}
+
       {notice ? (
         <p
           role="status"
@@ -723,55 +663,52 @@ export function GapPanel({
         </p>
       ) : null}
 
-      {view === "outline" ? (
-        <OutlineCoverageView
-          coverage={gaps.coverage}
-          selected={selected}
-          onToggle={toggleGap}
-          onOpenEntry={onOpenEntry}
-        />
-      ) : (
-        SECTION_ORDER.map((kind) => {
-          const sectionGaps = sectionItems[kind];
-          const allSelected =
-            sectionGaps.length > 0 && sectionGaps.every((gap) => selected.has(gap.id));
-          return (
-            <section
-              key={kind}
-              data-gap-section={kind}
-              aria-label={sectionTitle[kind]}
-              className="grid min-w-0 gap-2 rounded-xl border bg-card p-3"
-            >
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <h3 className="text-label font-semibold">{sectionTitle[kind]}</h3>
-                <Badge variant="outline" className="tabular-nums">
-                  {sectionGaps.length}
-                </Badge>
-                {sectionGaps.length > 0 ? (
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="ghost"
-                    data-gap-select-section={kind}
-                    onClick={() => selectSection(sectionGaps, !allSelected)}
-                    className={cn(focusRing())}
+      {SECTION_ORDER.map((kind) => {
+        const sectionGaps = sectionItems[kind];
+        const allSelected =
+          sectionGaps.length > 0 && sectionGaps.every((gap) => selected.has(gap.id));
+        return (
+          <section
+            key={kind}
+            ref={(node) => {
+              sectionRefs.current[kind] = node;
+            }}
+            data-gap-section={kind}
+            aria-label={sectionTitle[kind]}
+            className="grid min-w-0 gap-2 rounded-xl border bg-card p-3"
+          >
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <h3 tabIndex={-1} className="text-label font-semibold outline-none">
+                {sectionTitle[kind]}
+              </h3>
+              <Badge variant="outline" className="tabular-nums">
+                {sectionGaps.length}
+              </Badge>
+              {sectionGaps.length > 0 ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  data-gap-select-section={kind}
+                  onClick={() => selectSection(sectionGaps, !allSelected)}
+                  className={cn(focusRing())}
+                >
+                  {allSelected ? RESEARCH_COPY.gap.clearSection : RESEARCH_COPY.gap.selectAll}
+                </Button>
+              ) : null}
+            </div>
+            {sectionGaps.length === 0 ? (
+              <p className="text-caption text-muted-foreground">{sectionEmpty[kind]}</p>
+            ) : (
+              <ul className="grid min-w-0 gap-1.5">
+                {sectionGaps.map((gap) => (
+                  <li
+                    key={gap.id}
+                    data-gap-item={gap.id}
+                    data-gap-kind={kind}
+                    className="flex min-w-0 items-start gap-2 rounded-lg border bg-background px-2.5 py-2"
                   >
-                    {allSelected ? RESEARCH_COPY.gap.clearSection : RESEARCH_COPY.gap.selectAll}
-                  </Button>
-                ) : null}
-              </div>
-              {sectionGaps.length === 0 ? (
-                <p className="text-caption text-muted-foreground">{sectionEmpty[kind]}</p>
-              ) : (
-                <ul className="grid min-w-0 gap-1.5">
-                  {sectionGaps.map((gap) => (
-                    <li
-                      key={gap.id}
-                      data-gap-item={gap.id}
-                      data-gap-kind={kind}
-                      className="flex min-w-0 items-start gap-2 rounded-lg border bg-background px-2.5 py-2"
-                    >
-                      <Checkbox
+                    <Checkbox
                         id={`gap-check-${gap.id}`}
                         data-gap-check={gap.id}
                         checked={selected.has(gap.id)}
@@ -879,8 +816,7 @@ export function GapPanel({
               )}
             </section>
           );
-        })
-      )}
+      })}
 
       <section
         aria-label={RESEARCH_COPY.gap.followUpTitle}
