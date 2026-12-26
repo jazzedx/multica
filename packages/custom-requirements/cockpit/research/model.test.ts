@@ -1,6 +1,7 @@
 // @vitest-environment node
 
 import { describe, expect, it } from "vitest";
+import { RESEARCH_COPY } from "./copy";
 import {
   RESEARCH_DOMAINS,
   allocateDraftEntries,
@@ -15,6 +16,7 @@ import {
   buildNewGapOpenQuestion,
   buildSuggestedQuestionOpenQuestion,
   buildUpdatedGapOpenQuestion,
+  candidateDestination,
   candidateInitialStatus,
   categoryForEntry,
   constraintMetaForEntry,
@@ -459,6 +461,70 @@ describe("knowledge projections", () => {
     expect(candidateInitialStatus(["started_2", "started_3", "prd"], true)).toBe("backlog");
     expect(candidateInitialStatus(["station_1", "station_2"], true)).toBe("station_1");
     expect(candidateInitialStatus([])).toBe("backlog");
+  });
+
+  it("derives candidate creation destination options from the bound workflow", () => {
+    const fallback = candidateDestination(null);
+    expect(fallback.options.map((option) => option.status)).toEqual(["backlog"]);
+    expect(fallback.defaultStatus).toBe("backlog");
+    expect(fallback.selectable).toBe(false);
+    expect(fallback.todoHandsOff).toBe(false);
+
+    const station1 = candidateDestination({
+      steps: [{ status_key: "station_1" }, { status_key: "station_2" }],
+    });
+    expect(station1.options.map((option) => option.status)).toEqual(["station_1"]);
+    expect(station1.defaultStatus).toBe("station_1");
+    expect(station1.selectable).toBe(false);
+    expect(station1.options[0]?.label).toBe(RESEARCH_COPY.candidateDestinationStation1Label);
+
+    const pooled = candidateDestination({
+      steps: [
+        { status_key: "backlog" },
+        { status_key: "todo", handler: { type: "agent" } },
+        { status_key: "in_progress" },
+        { status_key: "done" },
+      ],
+    });
+    expect(pooled.options.map((option) => option.status)).toEqual(["backlog", "todo"]);
+    expect(pooled.options.map((option) => option.label)).toEqual([
+      RESEARCH_COPY.candidateDestinationBacklogLabel,
+      RESEARCH_COPY.candidateDestinationTodoLabel,
+    ]);
+    expect(pooled.options[0]?.hint).toBe(RESEARCH_COPY.candidateDestinationBacklogHint);
+    expect(pooled.options[1]?.hint).toBe(RESEARCH_COPY.candidateDestinationTodoHint);
+    expect(pooled.defaultStatus).toBe("backlog");
+    expect(pooled.selectable).toBe(true);
+    expect(pooled.todoHandsOff).toBe(true);
+
+    const pooledWithoutHandler = candidateDestination({
+      steps: [
+        { status_key: "backlog" },
+        { status_key: "todo", handler: { type: "none" } },
+        { status_key: "done" },
+      ],
+    });
+    expect(pooledWithoutHandler.todoHandsOff).toBe(false);
+    expect(pooledWithoutHandler.options[1]?.hint).toBe(
+      RESEARCH_COPY.candidateDestinationTodoNoHandoffHint,
+    );
+
+    const backlogOnly = candidateDestination({
+      steps: [{ status_key: "backlog" }, { status_key: "in_progress" }, { status_key: "done" }],
+    });
+    expect(backlogOnly.options.map((option) => option.status)).toEqual(["backlog"]);
+    expect(backlogOnly.selectable).toBe(false);
+
+    const todoOnly = candidateDestination({
+      steps: [{ status_key: "started_2" }, { status_key: "todo" }, { status_key: "done" }],
+    });
+    expect(todoOnly.options.map((option) => option.status)).toEqual(["todo"]);
+    expect(todoOnly.defaultStatus).toBe("todo");
+    expect(todoOnly.selectable).toBe(false);
+
+    const empty = candidateDestination({ steps: [] });
+    expect(empty.options.map((option) => option.status)).toEqual(["backlog"]);
+    expect(empty.defaultStatus).toBe("backlog");
   });
 
   it("rewrites legacy local upload links to the authenticated attachment endpoint", () => {

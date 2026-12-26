@@ -13,17 +13,21 @@ const DEFAULT_STATE_BRANCH = "pipeline/state";
 const DEFAULT_WORKFLOW_FILE = "pipeline/workflow.yaml";
 
 const DEMO_INSTRUCTIONS: Record<string, string> = {
-  todo: "新需求进入待办，由负责人确认后进入 flow_design（方案设计）。进入下一状态时按工位要求产出证据。",
+  backlog: "需求池：尚未排期的需求在此停放，确认排期后进入待办。",
+  todo: "待办：进入本列后由方案设计智能体执行设计并进入方案确认。",
   flow_design:
-    "输出方案设计：范围边界、技术方案、影响面与实施步骤。必须产出 implementation 证据并写入 pipeline/state 分支证据链。",
-  station_7:
-    "按已确认的方案实现代码与单元测试，记录变更文件与自测结果。必须产出 implementation 与独立 review 证据。",
-  stage_4:
-    "按验收标准执行业务场景测试与回归，记录用例、结果与缺陷。必须产出 implementation 与 review 证据。",
+    "输出方案设计：范围边界、技术方案、影响面与实施步骤，完成后进入方案确认。",
+  flow_design_review: "人工确认方案边界与需求理解，确认后进入开发中，退回则回到方案设计。",
+  flow_dev:
+    "按已确认的方案在独立任务分支实现代码与单元测试，记录变更文件与自测结果，完成后进入 AI 代码自审。",
+  flow_self_review: "AI 代码自审：检查代码规范、Diff 覆盖率与安全漏洞，通过后进入业务验证。",
+  flow_test:
+    "业务验证：按验收标准执行测试与回归，记录用例、结果与证据，通过后进入人工验收。",
   flow_review:
-    "人工审核交付物与测试结论，通过后进入代码合并。人工门禁统一用 multica issue wakeup 等待签认，评审评论按模板逐项签认。",
+    "人工验收：基于《验收证据包》确认业务效果，通过后进入待合并/批量发版，退回则回到开发中。",
   flow_merge:
-    "完成代码合并并记录合并结果与影响。必须产出 gate 证据与合并结果 evidence，按 squash 策略合并。",
+    "按仓库规则创建 PR 并合入默认集成分支，合并后清理任务分支，完成后进入已完成。",
+  blocked: "阻塞/需介入：请负责人排查后恢复到开发中或退回方案设计。",
   done: "流程完成，保留证据链与合并结果记录。",
   cancelled: "流程取消。",
 };

@@ -10,6 +10,7 @@ import {
 } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { CONSOLE_COPY } from "./copy";
+import type { InboxSummary } from "./inbox-summary";
 import {
   formatRelative,
   type ConsoleSnapshot,
@@ -22,6 +23,7 @@ function NavButton({
   icon,
   label,
   badge,
+  badgeTitle,
   soon,
 }: {
   active: boolean;
@@ -29,6 +31,7 @@ function NavButton({
   icon: ReactNode;
   label: string;
   badge?: number;
+  badgeTitle?: string;
   soon?: boolean;
 }) {
   return (
@@ -36,6 +39,8 @@ function NavButton({
       type="button"
       onClick={onClick}
       aria-current={active ? "page" : undefined}
+      aria-label={badgeTitle}
+      title={badgeTitle}
       className={cn(
         "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12.5px] transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-[#818cf8] motion-reduce:transition-none",
         active
@@ -60,19 +65,16 @@ function NavButton({
 
 export function ConsoleSidebar({
   snapshot,
+  inboxSummary,
   view,
   onNavigate,
 }: {
   snapshot: ConsoleSnapshot | null;
+  inboxSummary: InboxSummary;
   view: ConsoleView;
   onNavigate: (view: ConsoleView) => void;
 }) {
-  const inboxCount = snapshot
-    ? snapshot.inbox.waiting_signoffs.length +
-      snapshot.inbox.escalations.length +
-      (snapshot.inbox.stuck?.length ?? 0)
-    : 0;
-  const waiting = inboxCount > 0 ? inboxCount : (snapshot?.metrics.waiting_confirmation ?? 0);
+  const inboxBadgeTitle = `待我确认，待你处理：${inboxSummary.total}（${inboxSummary.signoff} 人工签认 / ${inboxSummary.stuck} 卡住待处理 / ${inboxSummary.escalation} 升级）`;
   const health = snapshot?.health;
   return (
     <aside className="flex w-full shrink-0 flex-row gap-1 overflow-x-auto bg-[#0f172a] p-2 text-[#cbd5e1] min-[1180px]:min-h-0 min-[1180px]:w-[216px] min-[1180px]:flex-col min-[1180px]:overflow-y-auto min-[1180px]:p-3">
@@ -131,7 +133,8 @@ export function ConsoleSidebar({
             onClick={() => onNavigate("inbox")}
             icon={<Inbox className="size-[15px]" aria-hidden="true" />}
             label={CONSOLE_COPY.navInbox}
-            badge={waiting}
+            badge={inboxSummary.total}
+            badgeTitle={inboxBadgeTitle}
           />
         </div>
       </div>

@@ -272,7 +272,7 @@ describe("DevWorkbench collaboration workbench migration", () => {
       issueId: "issue-237",
       title: "工作台状态投影补齐流水线节点",
       statusKey: "flow_design_review",
-      status: "方案设计确认",
+      status: "方案确认",
       pipelineOwner: { kind: "member", id: "member-1" },
     });
     renderWorkbench({ requirements: [row], selected: row });
@@ -282,7 +282,7 @@ describe("DevWorkbench collaboration workbench migration", () => {
     expect(tr).toBeTruthy();
     expect(tr.getAttribute("data-node-key")).toBe("flow_design_review");
     expect(tr.getAttribute("data-pending-confirmation")).toBe("true");
-    expect(within(tr).getByText("方案设计确认")).toBeTruthy();
+    expect(within(tr).getByText("方案确认")).toBeTruthy();
     expect(await within(tr).findByText("需求负责人")).toBeTruthy();
     expect(within(tr).getByText(DEV_COPY.pendingConfirmBadge)).toBeTruthy();
     fireEvent.click(within(tr).getByRole("button", { name: DEV_COPY.goSignoff }));
@@ -296,7 +296,7 @@ describe("DevWorkbench collaboration workbench migration", () => {
       id: "MULT-237",
       issueId: "issue-237",
       statusKey: "flow_design_review",
-      status: "方案设计确认",
+      status: "方案确认",
       pipelineOwner: { kind: "member", id: "member-1" },
     });
     renderWorkbench({ requirements: [row], selected: null });
@@ -466,7 +466,7 @@ const LINEAR_WORKFLOW: IssueWorkflow = {
   steps: [
     { status_key: "flow_design", handler: { type: "none" }, instructions: "" },
     { status_key: "flow_dev", handler: { type: "none" }, instructions: "" },
-    { status_key: "flow_blocked", handler: { type: "none" }, instructions: "" },
+    { status_key: "blocked", handler: { type: "none" }, instructions: "" },
     { status_key: "done", handler: { type: "none" }, instructions: "" },
   ],
   project_ids: ["p1"],
@@ -562,7 +562,7 @@ describe("DevWorkbench Feature/Story dev issue creation", () => {
       statusEntry("todo", "待办", "unstarted"),
       statusEntry("flow_design", "方案设计", "started"),
       statusEntry("flow_dev", "开发中", "started"),
-      statusEntry("flow_blocked", "阻塞/需介入", "started"),
+      statusEntry("blocked", "阻塞/需介入", "started"),
       statusEntry("done", "已完成", "done"),
     ];
     mocks.childrenByParent = new Map();
@@ -856,7 +856,7 @@ describe("DevWorkbench Feature/Story dev issue creation", () => {
     mocks.childrenByParent = new Map([
       [
         "issue-104",
-        [issueFixture({ status: "flow_blocked", status_name: "阻塞/需介入", status_category: "started" })],
+        [issueFixture({ status: "blocked", status_name: "阻塞/需介入", status_category: "started" })],
       ],
       ["issue-105", [issueFixture({ id: "issue-dev-2", identifier: "MULT-302", status: "done", status_name: "已完成", status_category: "done" })]],
     ]);

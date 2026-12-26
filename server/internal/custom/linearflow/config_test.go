@@ -35,7 +35,9 @@ func writeDefaultConfigDir(t *testing.T) string {
 		if err != nil {
 			return err
 		}
-		return os.WriteFile(target, data, 0o644)
+		// Match LF text so edits in tests do not depend on the checkout's
+		// line endings.
+		return os.WriteFile(target, []byte(strings.ReplaceAll(string(data), "\r\n", "\n")), 0o644)
 	})
 	if err != nil {
 		t.Fatalf("copy default config: %v", err)
@@ -144,6 +146,22 @@ func TestDefaultConfigLoadsLikeCurrentDeclaration(t *testing.T) {
 	}
 	if !byKey[BlockedStatusKey].MemberExit {
 		t.Errorf("%s should be a member exit", BlockedStatusKey)
+	}
+
+	strict := map[string]bool{
+		InitialStatusKey: true, DesignStatusKey: true, DevStatusKey: true,
+		SelfReviewStatusKey: true, TestStatusKey: true, MergeStatusKey: true,
+	}
+	maxReturns := map[string]int{
+		DesignStatusKey: 3, DevStatusKey: 3, SelfReviewStatusKey: 3, TestStatusKey: 3, MergeStatusKey: 3,
+	}
+	for _, column := range decl.Columns {
+		if column.Strict != strict[column.Key] {
+			t.Errorf("%s strict = %v, want %v", column.Key, column.Strict, strict[column.Key])
+		}
+		if column.MaxReturns != maxReturns[column.Key] {
+			t.Errorf("%s max_returns = %d, want %d", column.Key, column.MaxReturns, maxReturns[column.Key])
+		}
 	}
 
 	routes := map[string][2]string{
@@ -258,7 +276,7 @@ func TestExternalConfigOverridesDefault(t *testing.T) {
 		"  - key: \"flow_design\"\n    name: \"设计\"\n    category: \"started\"\n    color: \"#123456\"")
 	editConfigFile(t, dir, "pipeline.yaml", `name: "线性研发小队"`, `name: "外部小队"`)
 	editConfigFile(t, dir, "instructions/design.md", "范围边界", "改动边界")
-	editConfigFile(t, dir, "agents/FlowDesigner.md", "线性研发小队", "外部小队")
+	editConfigFile(t, dir, "agents/FlowDesigner.md", "线性研发流水线的方案设计智能体", "外部小队的方案设计智能体")
 	t.Setenv(EnvConfigDir, dir)
 
 	cfg, err := FromEnv()
@@ -504,8 +522,8 @@ func TestConfigValidationFailures(t *testing.T) {
 			name: "next route missing",
 			edit: func(t *testing.T, dir string) {
 				editConfigFile(t, dir, "pipeline.yaml",
-					"  - key: \"flow_design\"\n    name: \"方案设计\"\n    category: \"started\"\n    color: \"#2563eb\"\n    description: \"拆解任务、生成技术方案与接口契约（Spec）。\"\n    instructions_file: \"instructions/design.md\"\n    executor: agent\n    agent: \"FlowDesigner\"\n    confirm_before_advance: false\n    skippable: false\n    member_exit: false\n    own_breaker: false\n    next_status_key: \"flow_design_review\"",
-					"  - key: \"flow_design\"\n    name: \"方案设计\"\n    category: \"started\"\n    color: \"#2563eb\"\n    description: \"拆解任务、生成技术方案与接口契约（Spec）。\"\n    instructions_file: \"instructions/design.md\"\n    executor: agent\n    agent: \"FlowDesigner\"\n    confirm_before_advance: false\n    skippable: false\n    member_exit: false\n    own_breaker: false\n    next_status_key: \"flow_xxx\"")
+					"    strict: true\n    max_returns: 3\n    next_status_key: \"flow_design_review\"\n    back_status_key: \"todo\"",
+					"    strict: true\n    max_returns: 3\n    next_status_key: \"flow_xxx\"\n    back_status_key: \"todo\"")
 			},
 			want: []string{`column "flow_design" routes to "flow_xxx"`},
 		},
@@ -707,7 +725,7 @@ func TestHumanOwnerDefaultAndOverride(t *testing.T) {
 	if !strings.Contains(prompts[testAgent], "为人类（负责人）提供") {
 		t.Errorf("FlowTester prompt = %q, want the default human owner 负责人", prompts[testAgent])
 	}
-	if !strings.Contains(prompts[mergeAgent], "已通过人类（负责人）的最终验收") {
+	if !strings.Contains(prompts[mergeAgent], "已获得人类（负责人）人工验收") {
 		t.Errorf("FlowMerger prompt = %q, want the default human owner 负责人", prompts[mergeAgent])
 	}
 

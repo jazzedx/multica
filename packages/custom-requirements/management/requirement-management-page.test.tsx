@@ -260,7 +260,7 @@ function setupFixtures() {
     status("ready", "待交付", "started"),
     status("flow_design", "方案设计", "started"),
     status("flow_dev", "开发中", "started"),
-    status("flow_blocked", "阻塞/需介入", "started"),
+    status("blocked", "阻塞/需介入", "started"),
     status("done", "已完成", "done"),
   ];
   mocks.workflows = [
@@ -558,7 +558,7 @@ describe("RequirementManagementPage", () => {
             identifier: "MULT-238",
             title: "实现订单导出接口",
             description: null,
-            status: "flow_blocked",
+            status: "blocked",
             status_name: "阻塞/需介入",
             parent_issue_id: "issue-104",
             labels: [],
@@ -661,6 +661,7 @@ describe("RequirementManagementPage", () => {
     fireEvent.click(within(detail).getByRole("button", { name: COPY.detail.openDocs }));
     await waitFor(() => expect(mocks.navUrl).toContain("/acme/cockpit/docs"));
     expect(mocks.navUrl).toContain("req=REQ-101");
+    expect(mocks.navUrl).toContain("docsView=review");
   });
 
   it("shows the empty state with the same two create paths and hierarchy", async () => {
@@ -776,6 +777,7 @@ describe("RequirementManagementPage", () => {
     await waitFor(() => expect(mocks.navUrl).toContain("/acme/cockpit/docs"));
     expect(mocks.navUrl).toContain("project=p2");
     expect(mocks.navUrl).toContain("req=REQ-098");
+    expect(mocks.navUrl).toContain("docsView=review");
 
     const detail = await screen.findByRole("dialog", { name: COPY.detail.title });
     fireEvent.click(within(detail).getByRole("button", { name: COPY.detail.openResearch }));

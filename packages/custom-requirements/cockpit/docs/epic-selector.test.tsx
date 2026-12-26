@@ -78,7 +78,7 @@ describe("EpicSelector", () => {
     expect(selector.querySelector('[data-epic-gate="EPIC-1"]')?.textContent).toContain("PRD 确认");
     expect(selector.querySelector('[data-epic-children="EPIC-1"]')?.textContent).toBe("已拆分 1 条");
     expect(selector.querySelector('[data-epic-next-action="EPIC-2"]')?.textContent).toContain(
-      "方案设计确认",
+      "等待方案设计完成",
     );
     expect(selector.querySelector('[data-epic-status="EPIC-3"]')?.textContent).toBe("已完成");
     expect(selector.querySelector('[data-epic-gate="EPIC-3"]')).toBeNull();

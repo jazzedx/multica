@@ -106,6 +106,8 @@ const DEV_STATUS_KEYS = new Set([
   // Linear R&D pipeline nodes (MULT-237).
   "flow_design",
   "flow_design_review",
+  "flow_dev",
+  "flow_self_review",
   "flow_test",
   "flow_review",
   "flow_merge",
@@ -171,7 +173,6 @@ export function requirementLifecycleState(
   // Linear pipeline nodes and genuinely unknown keys project explicitly, so an
   // upstream stale injection cannot override them.
   if (isLinearPipelineStatus(statusKey)) return LINEAR_PIPELINE_NODES[statusKey].lifecycle;
-  if (statusKey === "flow_test") return "in_dev";
   if (statusKey && !isKnownLegacyStatusKey(statusKey)) return "unknown";
   if (requirement.lifecycle && LIFECYCLE_STATES.includes(requirement.lifecycle)) {
     return requirement.lifecycle;
@@ -193,7 +194,7 @@ export function requirementLifecycleState(
 
 export function requirementLifecycleLabel(requirement: WorkbenchRequirement): string {
   const statusKey = requirement.statusKey?.trim() ?? "";
-  if (isLinearPipelineStatus(statusKey) || statusKey === "flow_test") {
+  if (isLinearPipelineStatus(statusKey)) {
     return LIFECYCLE_LABELS[requirementLifecycleState(requirement)];
   }
   if (statusKey && !isKnownLegacyStatusKey(statusKey)) return LIFECYCLE_LABELS.unknown;
@@ -211,7 +212,7 @@ export function requirementWorkbenchSlices(
   requirement: WorkbenchRequirement,
 ): WorkbenchId[] {
   const statusKey = requirement.statusKey?.trim() ?? "";
-  const linear = isLinearPipelineStatus(statusKey) || statusKey === "flow_test";
+  const linear = isLinearPipelineStatus(statusKey);
   const unknown = Boolean(statusKey) && !linear && !isKnownLegacyStatusKey(statusKey);
   if (!linear && !unknown && Array.isArray(requirement.workbenchSlices)) {
     return [...requirement.workbenchSlices];
@@ -302,6 +303,8 @@ export interface WorkbenchUrlParams {
   filter?: string | null;
   /** Knowledge zone deep-link: AI 变更 filter (`added` / `revised`). */
   change?: string | null;
+  /** Docs workbench deep-link: initial view (`review` lands in focus review for the selected requirement). */
+  docsView?: string | null;
 }
 
 export const MATERIAL_URL_RE = /^MAT-\d{3,}$/;
@@ -309,6 +312,16 @@ export const KNOWLEDGE_PAGE_URL_RE = /^(BP|BR|TM|RL|PN|OQ)-\d{3,}$/;
 export const KNOWLEDGE_VIEW_PARAMS = ["index", "lint", "review", "conflict"] as const;
 export const REQUIREMENT_VIEW_PARAMS = ["list", "board"] as const;
 export const DOCS_SCENARIO_URL_PARAMS = ["prd", "spec", "research", "meeting", "split"] as const;
+export const DOCS_VIEW_URL_PARAMS = ["home", "review"] as const;
+export type DocsViewKey = (typeof DOCS_VIEW_URL_PARAMS)[number];
+
+/** Parse and normalize the docs workbench `docsView` URL param; invalid/empty returns null. */
+export function parseDocsViewParam(raw: string | null | undefined): DocsViewKey | null {
+  const value = raw?.trim().toLowerCase();
+  return value && (DOCS_VIEW_URL_PARAMS as readonly string[]).includes(value)
+    ? (value as DocsViewKey)
+    : null;
+}
 export const REQUIREMENT_ID_LIST_RE = /^[A-Z][A-Z0-9]*-\d+(?:,[A-Z][A-Z0-9]*-\d+)*$/;
 export type RequirementViewKey = (typeof REQUIREMENT_VIEW_PARAMS)[number];
 export const ANCHOR_URL_RE = /^p-\d{2,}$/;
@@ -357,6 +370,7 @@ export function workbenchUrl(
   const intake = params.intake?.trim().toLowerCase();
   const filter = params.filter?.trim().toLowerCase();
   const change = params.change?.trim().toLowerCase();
+  const docsView = parseDocsViewParam(params.docsView);
   if (project) search.set("project", project);
   if (req) search.set("req", req);
   if (entry) search.set("entry", entry);
@@ -390,6 +404,7 @@ export function workbenchUrl(
   if (change && (KNOWLEDGE_CHANGE_URL_PARAMS as readonly string[]).includes(change)) {
     search.set("change", change);
   }
+  if (docsView) search.set("docsView", docsView);
   const qs = search.toString();
   return qs ? `${base}?${qs}` : base;
 }

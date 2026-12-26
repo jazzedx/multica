@@ -4,6 +4,7 @@ import {
   attachmentIdFromDownloadURL,
   attachmentIdFromLocalUploadURL,
 } from "@multica/core/types/attachment-url";
+import { RESEARCH_COPY } from "./copy";
 
 /**
  * MULT-93 pure model for the research workbench: projects the server's
@@ -1219,6 +1220,124 @@ export function candidateInitialStatus(
   if (hasBacklog) return "backlog";
   if (middleKeys.length > 0) return "todo";
   return "backlog";
+}
+
+export interface CandidateDestinationWorkflow {
+  steps: readonly {
+    status_key: string;
+    handler?: { type?: string } | null;
+  }[];
+}
+
+export interface CandidateDestinationOption {
+  /** Status submitted directly as `createIssue.status`. */
+  status: string;
+  label: string;
+  hint: string;
+}
+
+export interface CandidateDestinationSpec {
+  /** At least one option; more than one renders the form selector. */
+  options: readonly CandidateDestinationOption[];
+  /** Status submitted when the user made no choice. */
+  defaultStatus: string;
+  selectable: boolean;
+  /** Whether the `todo` step hands off to a non-`none` handler. */
+  todoHandsOff: boolean;
+}
+
+const CANDIDATE_DESTINATION_FIXED_STATUSES = new Set([
+  "backlog",
+  "todo",
+  "blocked",
+  "done",
+  "cancelled",
+]);
+
+function candidateDestinationOption(
+  status: string,
+  todoHandsOff: boolean,
+): CandidateDestinationOption {
+  if (status === "station_1") {
+    return {
+      status,
+      label: RESEARCH_COPY.candidateDestinationStation1Label,
+      hint: RESEARCH_COPY.candidateDestinationStation1Hint,
+    };
+  }
+  if (status === "todo") {
+    return {
+      status,
+      label: RESEARCH_COPY.candidateDestinationTodoLabel,
+      hint: todoHandsOff
+        ? RESEARCH_COPY.candidateDestinationTodoHint
+        : RESEARCH_COPY.candidateDestinationTodoNoHandoffHint,
+    };
+  }
+  return {
+    status,
+    label: RESEARCH_COPY.candidateDestinationBacklogLabel,
+    hint: RESEARCH_COPY.candidateDestinationBacklogHint,
+  };
+}
+
+/**
+ * Creation destination for a new candidate requirement derived from the bound
+ * workflow. Keeps the baseline `backlog` default when the workflow parks
+ * candidates, and exposes `todo` as an explicit option so the workspace norm
+ * can be followed without surprising workflow handoff runs.
+ */
+export function candidateDestination(
+  workflow: CandidateDestinationWorkflow | null,
+): CandidateDestinationSpec {
+  if (!workflow) {
+    return {
+      options: [candidateDestinationOption("backlog", false)],
+      defaultStatus: "backlog",
+      selectable: false,
+      todoHandsOff: false,
+    };
+  }
+  const keys = workflow.steps.map((step) => step.status_key);
+  const middleKeys = keys.filter((key) => !CANDIDATE_DESTINATION_FIXED_STATUSES.has(key));
+  const todoStep = workflow.steps.find((step) => step.status_key === "todo");
+  const todoHandsOff = Boolean(
+    todoStep && todoStep.handler?.type && todoStep.handler.type !== "none",
+  );
+  if (keys.includes("station_1")) {
+    return {
+      options: [candidateDestinationOption("station_1", todoHandsOff)],
+      defaultStatus: "station_1",
+      selectable: false,
+      todoHandsOff,
+    };
+  }
+  if (keys.includes("backlog") && keys.includes("todo")) {
+    return {
+      options: [
+        candidateDestinationOption("backlog", todoHandsOff),
+        candidateDestinationOption("todo", todoHandsOff),
+      ],
+      defaultStatus: "backlog",
+      selectable: true,
+      todoHandsOff,
+    };
+  }
+  if (keys.includes("backlog")) {
+    return {
+      options: [candidateDestinationOption("backlog", todoHandsOff)],
+      defaultStatus: "backlog",
+      selectable: false,
+      todoHandsOff,
+    };
+  }
+  const base = candidateInitialStatus(middleKeys, false);
+  return {
+    options: [candidateDestinationOption(base, todoHandsOff)],
+    defaultStatus: base,
+    selectable: false,
+    todoHandsOff,
+  };
 }
 
 // ---------------------------------------------------------------------------

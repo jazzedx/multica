@@ -8,7 +8,7 @@ import { paths } from "@multica/core/paths";
 import { MAX_FILE_SIZE } from "@multica/core/constants/upload";
 import { docCommentsOptions, docTreeOptions, useCreateDoc, useUpdateDoc } from "@multica/core/docs";
 import { useCreateIssue, useUpdateIssue } from "@multica/core/issues";
-import { issueWorkflowListOptions, workflowMiddleKeys } from "@multica/core/issue-workflows";
+import { issueWorkflowListOptions } from "@multica/core/issue-workflows";
 import { labelListOptions } from "@multica/core/labels/queries";
 import { propertyListOptions } from "@multica/core/properties/queries";
 import { projectDetailOptions } from "@multica/core/projects/queries";
@@ -114,7 +114,7 @@ import {
   buildNewGapOpenQuestion,
   buildSuggestedQuestionOpenQuestion,
   buildUpdatedGapOpenQuestion,
-  candidateInitialStatus,
+  candidateDestination,
   chunkMaterialIds,
   constraintMetaForEntry,
   deriveMaterialName,
@@ -1152,6 +1152,17 @@ export function ResearchWorkbench({
   const goDocsAnalysis = (requirementId?: string | null) => {
     if (!navigation) return;
     navigation.push(workbenchUrl(slug, "docs", { project: project.id, req: requirementId ?? null }));
+  };
+
+  const openDocsScope = (requirementId: string) => {
+    if (!navigation) return;
+    navigation.push(
+      workbenchUrl(slug, "docs", {
+        project: project.id,
+        req: requirementId,
+        docsView: "review",
+      }),
+    );
   };
 
   const locateEntryDoc = async (category: KnowledgeBaseCategory, entryId: string) => {
@@ -2621,6 +2632,7 @@ export function ResearchWorkbench({
                 onChanged={onChanged}
                 onOpenWorkbench={onOpenWorkbench}
                 onGoDocsAnalysis={goDocsAnalysis}
+                onGoDocsScope={openDocsScope}
                 onGoKnowledge={() => selectZone("knowledge")}
                 onAddMaterial={(trigger) => openDeliver("text", trigger)}
                 onOpenEvidence={(ref) => {
@@ -7537,6 +7549,7 @@ function RequirementsZone({
   onChanged,
   onOpenWorkbench,
   onGoDocsAnalysis,
+  onGoDocsScope,
   onGoKnowledge,
   onAddMaterial,
   onOpenEvidence,
@@ -7562,6 +7575,7 @@ function RequirementsZone({
   onChanged: () => void;
   onOpenWorkbench: (href: string | undefined) => void;
   onGoDocsAnalysis: (requirementId?: string | null) => void;
+  onGoDocsScope: (requirementId: string) => void;
   onGoKnowledge: () => void;
   onAddMaterial: (trigger?: HTMLElement | null) => void;
   onOpenEvidence: (ref: EvidenceRef) => void;
@@ -7586,8 +7600,14 @@ function RequirementsZone({
   const [feedback, setFeedback] = useState("");
   const [note, setNote] = useState("");
   const [creating, setCreating] = useState(false);
+  const [promoting, setPromoting] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
-  const [createdNotice, setCreatedNotice] = useState<string | null>(null);
+  const [destination, setDestination] = useState<string | null>(null);
+  const [createdResult, setCreatedResult] = useState<{
+    id: string;
+    issueId: string;
+    status: string;
+  } | null>(null);
   const [filter, setFilter] = useState<RequirementFilter>({
     state: "all",
     priority: "all",
@@ -7597,6 +7617,23 @@ function RequirementsZone({
   const [busy, setBusy] = useState(false);
   const [writeError, setWriteError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const resolvedWorkflow = useMemo(
+    () =>
+      (workflows.data ?? []).find((entry) => entry.id === projectDetail.data?.workflow_id) ??
+      (workflows.data ?? []).find((entry) => entry.is_default) ??
+      null,
+    [workflows.data, projectDetail.data?.workflow_id],
+  );
+  const destinationSpec = useMemo(() => candidateDestination(resolvedWorkflow), [resolvedWorkflow]);
+  const selectedDestination =
+    destination && destinationSpec.options.some((option) => option.status === destination)
+      ? destination
+      : destinationSpec.defaultStatus;
+  const selectedDestinationOption =
+    destinationSpec.options.find((option) => option.status === selectedDestination) ??
+    destinationSpec.options[0]!;
+  const hasTodoDestination = destinationSpec.options.some((option) => option.status === "todo");
 
   const materialOptions = catalog?.materials ?? [];
   const knowledgeOptions = useMemo(
@@ -7618,6 +7655,9 @@ function RequirementsZone({
     setConfirmingId(null);
     setWriteError(null);
     setNotice(null);
+    setDestination(null);
+    setCreatedResult(null);
+    setPromoting(false);
   }, [project.id]);
 
   useEffect(() => {
@@ -7630,7 +7670,8 @@ function RequirementsZone({
     setNote("");
     setShowCreate(true);
     setCreateError(null);
-    setCreatedNotice(null);
+    setCreatedResult(null);
+    setDestination(null);
     onSeedConsumed();
   }, [seed, onSeedConsumed]);
 
@@ -7646,16 +7687,9 @@ function RequirementsZone({
     if (!labelIds.requirement) { setCreateError(RESEARCH_COPY.candidateLabelMissing); return; }
     setCreating(true);
     setCreateError(null);
-    setCreatedNotice(null);
+    setCreatedResult(null);
     try {
-      const workflow =
-        (workflows.data ?? []).find((entry) => entry.id === projectDetail.data?.workflow_id) ??
-        (workflows.data ?? []).find((entry) => entry.is_default) ??
-        null;
-      const status = candidateInitialStatus(
-        workflow ? workflowMiddleKeys(workflow) : [],
-        workflow ? workflow.steps.some((step) => step.status_key === "backlog") : false,
-      );
+      const status = selectedDestination;
       const body = withSourceTrace(description, { source, materials: traceMaterials, knowledge: traceKnowledge, feedback, note });
       const propertyIds = resolveRequirementProperties(properties.data ?? [], source);
       const created = await createIssue.mutateAsync({
@@ -7676,13 +7710,32 @@ function RequirementsZone({
       setFeedback("");
       setNote("");
       setShowCreate(false);
-      setCreatedNotice(RESEARCH_COPY.candidateCreated(createdId));
+      setCreatedResult({ id: createdId, issueId: created.id, status });
       onChanged();
       if (createdId) onSelectRequirement(createdId);
     } catch (error) {
       setCreateError(`${RESEARCH_COPY.candidateCreateFailed}${errorText(error)}`);
     } finally {
       setCreating(false);
+    }
+  };
+
+  const promoteToTodo = async (issueId: string) => {
+    if (promoting) return;
+    setPromoting(true);
+    setCreateError(null);
+    setNotice(null);
+    try {
+      await updateIssue.mutateAsync({ id: issueId, status: "todo" });
+      setCreatedResult((prev) =>
+        prev && prev.issueId === issueId ? { ...prev, status: "todo" } : prev,
+      );
+      onChanged();
+      setNotice(RESEARCH_COPY.candidateEnterPipelineDone);
+    } catch (error) {
+      setCreateError(`${RESEARCH_COPY.candidateEnterPipelineFailed}${errorText(error)}`);
+    } finally {
+      setPromoting(false);
     }
   };
 
@@ -7883,9 +7936,41 @@ function RequirementsZone({
         </div>
       ) : null}
 
-      {createdNotice ? (
-        <p role="status" className="min-w-0 break-words rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground">{createdNotice}</p>
+      {createdResult ? (
+        <div
+          role="status"
+          data-created-result
+          className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground"
+        >
+          <span>{RESEARCH_COPY.candidateCreated(createdResult.id)}</span>
+          <span>{`去向：${RESEARCH_COPY.candidateDestinationOf(createdResult.status)}`}</span>
+          <div className="ml-auto flex flex-wrap items-center gap-1.5">
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-created-go-docs
+              onClick={() => onGoDocsScope(createdResult.id)}
+            >
+              <ArrowRight aria-hidden="true" />
+              {RESEARCH_COPY.candidateGoDocsScope}
+            </Button>
+            {createdResult.status === "backlog" && hasTodoDestination ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-created-enter-pipeline
+                disabled={promoting}
+                onClick={() => void promoteToTodo(createdResult.issueId)}
+              >
+                {promoting ? RESEARCH_COPY.candidateEnterPipelineBusy : RESEARCH_COPY.candidateEnterPipeline}
+              </Button>
+            ) : null}
+          </div>
+        </div>
       ) : null}
+      {createError && !showCreate ? <ErrorLine>{createError}</ErrorLine> : null}
       {notice ? (
         <p role="status" data-requirement-notice className="min-w-0 break-words rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground">{notice}</p>
       ) : null}
@@ -7910,6 +7995,31 @@ function RequirementsZone({
               {PRIORITY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </select>
           </Field>
+          <div data-candidate-destination={selectedDestination} className="grid min-w-0 gap-1 sm:col-span-2">
+            <Field
+              id="research-candidate-destination"
+              label={RESEARCH_COPY.candidateDestinationLabel}
+              hint={selectedDestinationOption.hint}
+            >
+              {destinationSpec.selectable ? (
+                <select
+                  id="research-candidate-destination"
+                  value={selectedDestination}
+                  onChange={(event) => setDestination(event.target.value)}
+                  className={inputClass}
+                >
+                  {destinationSpec.options.map((option) => (
+                    <option key={option.status} value={option.status}>{option.label}</option>
+                  ))}
+                </select>
+              ) : (
+                <p className="text-label text-foreground">
+                  {RESEARCH_COPY.candidateDestinationFixed(selectedDestinationOption.label)}
+                </p>
+              )}
+            </Field>
+            <p className="text-caption text-muted-foreground">{RESEARCH_COPY.candidateDestinationHint}</p>
+          </div>
           <Field id="research-candidate-version" label={RESEARCH_COPY.candidateTargetVersionLabel}>
             <input id="research-candidate-version" value={targetVersion} onChange={(event) => setTargetVersion(event.target.value)} className={inputClass} />
           </Field>
@@ -8079,6 +8189,18 @@ function RequirementsZone({
                   {RESEARCH_COPY.candidateAnalyze}
                 </Button>
               )}
+              {selectedCandidate.statusKey === "backlog" && hasTodoDestination ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  data-selected-enter-pipeline
+                  disabled={promoting}
+                  onClick={() => void promoteToTodo(selectedCandidate.issueId ?? selectedCandidate.id)}
+                >
+                  {promoting ? RESEARCH_COPY.candidateEnterPipelineBusy : RESEARCH_COPY.candidateEnterPipeline}
+                </Button>
+              ) : null}
             </div>
             <RequirementDetailPanel
               requirement={selectedCandidate}
