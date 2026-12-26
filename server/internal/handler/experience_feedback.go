@@ -188,6 +188,7 @@ type ExperienceFeedbackListItem struct {
 	LinkedIssue     *ExperienceFeedbackLinkedIssueView     `json:"linked_issue"`
 	SourceWorkspace *ExperienceFeedbackSourceWorkspaceView `json:"source_workspace"`
 	URL             string                                 `json:"url"`
+	CommentCount    int                                    `json:"comment_count"`
 	Permissions     ExperienceFeedbackPermissions          `json:"permissions"`
 	Transitions     []ExperienceFeedbackTransitionOption   `json:"transitions"`
 }
@@ -544,10 +545,21 @@ func (h *Handler) experienceFeedbackItems(r *http.Request, acc experienceFeedbac
 		links = h.feedbackLinks(r, rows, prefix)
 	}
 	ids := db.ListFeedbackActorNamesParams{WorkspaceID: wsID}
+	feedbackIDs := make([]pgtype.UUID, 0, len(rows))
 	for _, row := range rows {
 		ids.UserIds = append(ids.UserIds, row.ReporterUserID)
+		feedbackIDs = append(feedbackIDs, row.ID)
 		if row.HandlerID.Valid && row.HandlerType.String == "member" {
 			ids.UserIds = append(ids.UserIds, row.HandlerID)
+		}
+	}
+	commentCounts := map[pgtype.UUID]int{}
+	if counts, err := h.Queries.CountExperienceFeedbackCommentsByFeedbackIDs(r.Context(), db.CountExperienceFeedbackCommentsByFeedbackIDsParams{
+		WorkspaceID: wsID,
+		FeedbackIds: feedbackIDs,
+	}); err == nil {
+		for _, count := range counts {
+			commentCounts[count.FeedbackID] = int(count.CommentCount)
 		}
 	}
 	type actorKey struct {
@@ -565,6 +577,7 @@ func (h *Handler) experienceFeedbackItems(r *http.Request, acc experienceFeedbac
 	for _, row := range rows {
 		item := experienceFeedbackItem(row, links, acc)
 		item.StatusChangedAt = statusSince[row.ID]
+		item.CommentCount = commentCounts[row.ID]
 		if slug != "" {
 			item.URL = experienceFeedbackWebURL(h.cfg.AppURL, slug, item.DisplayID)
 		}

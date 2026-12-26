@@ -172,6 +172,44 @@ func (q *Queries) CountExperienceFeedbackByStatus(ctx context.Context, arg Count
 	return column_1, err
 }
 
+const countExperienceFeedbackCommentsByFeedbackIDs = `-- name: CountExperienceFeedbackCommentsByFeedbackIDs :many
+SELECT feedback_id, COUNT(*)::int AS comment_count
+FROM experience_feedback_comment
+WHERE workspace_id = $1
+  AND feedback_id = ANY($2::uuid[])
+GROUP BY feedback_id
+`
+
+type CountExperienceFeedbackCommentsByFeedbackIDsParams struct {
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	FeedbackIds []pgtype.UUID `json:"feedback_ids"`
+}
+
+type CountExperienceFeedbackCommentsByFeedbackIDsRow struct {
+	FeedbackID   pgtype.UUID `json:"feedback_id"`
+	CommentCount int32       `json:"comment_count"`
+}
+
+func (q *Queries) CountExperienceFeedbackCommentsByFeedbackIDs(ctx context.Context, arg CountExperienceFeedbackCommentsByFeedbackIDsParams) ([]CountExperienceFeedbackCommentsByFeedbackIDsRow, error) {
+	rows, err := q.db.Query(ctx, countExperienceFeedbackCommentsByFeedbackIDs, arg.WorkspaceID, arg.FeedbackIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountExperienceFeedbackCommentsByFeedbackIDsRow{}
+	for rows.Next() {
+		var i CountExperienceFeedbackCommentsByFeedbackIDsRow
+		if err := rows.Scan(&i.FeedbackID, &i.CommentCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countExperienceFeedbackNeedsVerifyForReporter = `-- name: CountExperienceFeedbackNeedsVerifyForReporter :one
 SELECT count(*)::bigint
 FROM experience_feedback

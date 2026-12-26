@@ -255,6 +255,11 @@ export function FeedbackHubPage() {
     [],
   );
 
+  const openComments = useCallback(
+    (row: ExperienceFeedbackListItem) => openDetail(row, false, "comments"),
+    [openDetail],
+  );
+
   const invalidateFeedback = useCallback(async () => {
     await refreshExperienceFeedback(queryClient, wsId);
   }, [queryClient, wsId]);
@@ -590,6 +595,7 @@ export function FeedbackHubPage() {
               onEditRow={handleEditRow}
               onDeleteRow={handleDelete}
               onLinkRow={handleLink}
+              onOpenComments={openComments}
               onTransitionStatus={handleTransitionStatus}
               onViewWorkflow={handleViewWorkflow}
               onHandover={handleHandover}

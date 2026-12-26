@@ -103,6 +103,8 @@
       "filter_handler": "Filter by handler",
       "linked_issue": "Linked task",
       "filter_linked": "Filter by linked task status",
+      "comments": "Comments",
+      "open_comments": "View {{n}} comments",
       "actions": "Actions",
       "no_match_title": "No feedback matches these filters",
       "no_match_description": "Try another keyword or clear the filters.",
