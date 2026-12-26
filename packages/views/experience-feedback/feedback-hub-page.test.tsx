@@ -172,14 +172,12 @@ describe("Feedback hub action cards", () => {
     expect(pending).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByLabelText("搜索标题")).toHaveValue("");
     expect(screen.getByLabelText("反馈类型")).toHaveTextContent("全部");
-    expect(screen.getByLabelText("只看")).toHaveTextContent("待受理");
 
     fireEvent.click(screen.getByRole("button", { name: "待我验证 2" }));
     await screen.findByText("Total 2");
     expect(last().view).toBe("needs_verify");
     expect(last()).not.toHaveProperty("statuses");
     expect(pending).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getByLabelText("只看")).toHaveTextContent("待我验证");
 
     fireEvent.click(screen.getByRole("button", { name: "全部 40" }));
     await screen.findByText("Total 40");
@@ -187,15 +185,11 @@ describe("Feedback hub action cards", () => {
     expect(last()).not.toHaveProperty("statuses");
   });
 
-  it.each(["admin", "member"])("keeps the handler view independent for %s", async (role) => {
-    const { last } = renderHub(role);
+  it("filters only through the count cards, not the old view dropdown", async () => {
+    renderHub("admin");
     await screen.findByText("Total 40");
-    await userEvent.click(screen.getByRole("combobox", { name: "只看" }));
-    const assigned = await screen.findByRole("option", { name: "待我处理" });
-    expect(!!screen.queryByRole("option", { name: "待受理" })).toBe(role === "admin");
-    await userEvent.click(assigned);
-    await waitFor(() => expect(last().view).toBe("pending"));
-    expect(last()).not.toHaveProperty("statuses");
+    expect(screen.queryByRole("combobox", { name: "只看" })).toBeNull();
+    expect(screen.getByRole("combobox", { name: "反馈类型" })).toBeInTheDocument();
   });
 
   it("hides the admin card for members and refreshes the reporter count down to zero", async () => {
@@ -215,9 +209,7 @@ describe("Feedback hub action cards", () => {
     renderHub("owner", 4, 0, false);
     await screen.findByText("Total 40");
     expect(screen.queryByRole("button", { name: /待受理/ })).toBeNull();
-    await userEvent.click(screen.getByRole("combobox", { name: "只看" }));
-    await screen.findByRole("option", { name: "待我处理" });
-    expect(screen.queryByRole("option", { name: "待受理" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "只看" })).toBeNull();
     cleanup();
 
     const { last } = renderHub("member", 4, 0, true);
@@ -477,9 +469,9 @@ describe("Feedback hub status-flow dialog", () => {
 
 describe("Feedback hub URL state", () => {
   it.each([
-    ["bucket", "accepted"],
-    ["view", "mine_submitted"],
-  ])("clears %s=%s together with the filter chips and returns to page one", async (key, value) => {
+    ["bucket", "accepted", "Total 40"],
+    ["view", "needs_verify", "Total 2"],
+  ])("clears %s=%s together with the filter chips and returns to page one", async (key, value, total) => {
     const urls: string[] = [];
     nav.searchParams = new URLSearchParams({
       [key]: value,
@@ -489,7 +481,7 @@ describe("Feedback hub URL state", () => {
     });
     nav.replaceSearch = (next) => urls.push(next.toString());
     const { last } = renderHub("member");
-    fireEvent.click(await screen.findByText("Total 40"));
+    fireEvent.click(await screen.findByText(total));
     await waitFor(() =>
       expect(last()).toMatchObject({
         [key]: value,
@@ -505,7 +497,7 @@ describe("Feedback hub URL state", () => {
     expect(last()).toEqual({ page: "1", page_size: "20", sort: "created_at", order: "desc" });
     expect(urls.at(-1)).toBe("");
     expect(screen.getByRole("button", { name: "全部 40" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByLabelText("只看")).toHaveTextContent("全部");
+    expect(screen.queryByRole("combobox", { name: "只看" })).toBeNull();
     expect(screen.getByLabelText("反馈类型")).toHaveTextContent("全部");
     expect(screen.getByLabelText("搜索标题")).toHaveValue("");
     expect(screen.queryByLabelText("当前筛选条件")).toBeNull();
@@ -518,7 +510,9 @@ describe("Feedback hub URL state", () => {
     const { last } = renderHub("member");
     await screen.findByText("Total 2");
     expect(last()).toMatchObject({ view: "needs_verify", type_key: "problem" });
-    expect(screen.getByLabelText("只看")).toHaveTextContent("待我验证");
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "待我验证 2" })).toHaveAttribute("aria-pressed", "true"),
+    );
     expect(urls).not.toHaveLength(0);
     expect(urls.every((url) => new URLSearchParams(url).get("view") === "needs_verify")).toBe(true);
     cleanup();
@@ -534,10 +528,12 @@ describe("Feedback hub URL state", () => {
     urls.length = 0;
     nav.searchParams = new URLSearchParams("view=closed");
     const closed = renderHub("member");
-    await waitFor(() => expect(closed.last().view).toBe("closed"));
-    expect(screen.getByLabelText("只看")).toHaveTextContent("已闭环/未接纳");
+    await waitFor(() => expect(closed.last().bucket).toBe("closed"));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "已闭环/未接纳 7" })).toHaveAttribute("aria-pressed", "true"),
+    );
     expect(urls).not.toHaveLength(0);
-    expect(urls.every((url) => new URLSearchParams(url).get("view") === "closed")).toBe(true);
+    expect(urls.every((url) => new URLSearchParams(url).get("bucket") === "closed")).toBe(true);
   });
 
   it("keeps a linked intake queue until the summary allows it", async () => {
