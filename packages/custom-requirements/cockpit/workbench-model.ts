@@ -297,6 +297,8 @@ export interface WorkbenchUrlParams {
   scenario?: string | null;
   /** Docs workbench deep-link: confirmed requirement identifiers (`MULT-101,MULT-102`). */
   reqs?: string | null;
+  /** Docs workbench deep-link: open the selected requirement's focus review (`review`). */
+  docsView?: string | null;
 }
 
 export const MATERIAL_URL_RE = /^MAT-\d{3,}$/;
@@ -304,6 +306,7 @@ export const KNOWLEDGE_PAGE_URL_RE = /^(BP|BR|TM|RL|PN|OQ)-\d{3,}$/;
 export const KNOWLEDGE_VIEW_PARAMS = ["index", "lint", "review", "conflict"] as const;
 export const REQUIREMENT_VIEW_PARAMS = ["list", "board"] as const;
 export const DOCS_SCENARIO_URL_PARAMS = ["prd", "spec", "research", "meeting", "split"] as const;
+export const DOCS_VIEW_URL_PARAMS = ["review"] as const;
 export const REQUIREMENT_ID_LIST_RE = /^[A-Z][A-Z0-9]*-\d+(?:,[A-Z][A-Z0-9]*-\d+)*$/;
 export type RequirementViewKey = (typeof REQUIREMENT_VIEW_PARAMS)[number];
 export const ANCHOR_URL_RE = /^p-\d{2,}$/;
@@ -336,6 +339,7 @@ export function workbenchUrl(
   const reqView = params.reqView?.trim().toLowerCase();
   const scenario = params.scenario?.trim().toLowerCase();
   const reqs = params.reqs?.replace(/\s+/g, "").toUpperCase();
+  const docsView = params.docsView?.trim().toLowerCase();
   if (project) search.set("project", project);
   if (req) search.set("req", req);
   if (entry) search.set("entry", entry);
@@ -361,6 +365,9 @@ export function workbenchUrl(
   }
   if (reqs && REQUIREMENT_ID_LIST_RE.test(reqs)) {
     search.set("reqs", reqs);
+  }
+  if (docsView && (DOCS_VIEW_URL_PARAMS as readonly string[]).includes(docsView)) {
+    search.set("docsView", docsView);
   }
   const qs = search.toString();
   return qs ? `${base}?${qs}` : base;

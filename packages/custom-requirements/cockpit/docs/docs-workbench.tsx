@@ -285,6 +285,8 @@ export interface DocsWorkbenchProps {
   projectRequirements?: readonly WorkbenchRequirement[];
   /** Optional URL-provided scenario (research delivery jumps with `scenario=prd`). */
   initialScenario?: DocsScenarioId | null;
+  /** Optional one-shot deep-link that opens the selected requirement's focus review. */
+  initialFocusReview?: boolean;
   /** Optional confirmed requirement identifiers carried from the research delivery. */
   deliverableRequirementIds?: readonly string[];
   /** Optional dev-workbench contracts cited by delivery/acceptance docs. */
@@ -424,6 +426,7 @@ export function DocsWorkbench({
   requirements,
   projectRequirements,
   initialScenario,
+  initialFocusReview,
   deliverableRequirementIds,
   contracts,
   selected,
@@ -1037,6 +1040,15 @@ export function DocsWorkbench({
     setSidebarOpen(false);
     setLastSession({ kind: "studio", requirementId });
   };
+
+  const initialReviewHandledRef = useRef(false);
+  const openStudioRef = useRef(openStudioForRequirement);
+  openStudioRef.current = openStudioForRequirement;
+  useEffect(() => {
+    if (!initialFocusReview || initialReviewHandledRef.current || !selectedRowId) return;
+    initialReviewHandledRef.current = true;
+    openStudioRef.current(selectedRowId, { contextOpen: false });
+  }, [initialFocusReview, selectedRowId]);
 
   const selectRequirementForStudio = (requirementId: string) => {
     onSelectRequirement(requirementId);

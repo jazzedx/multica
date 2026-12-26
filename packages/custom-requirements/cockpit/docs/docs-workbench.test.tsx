@@ -562,24 +562,30 @@ function renderWorkbench(
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
   });
-  const result = render(
+  const props: DocsWorkbenchProps = {
+    wsId: "ws-1",
+    project: PROJECT,
+    requirements: ROWS,
+    selected: null,
+    prd: null,
+    onSelectRequirement: mocks.onSelectRequirement,
+    onChanged: mocks.onChanged,
+    onOpenWorkbench: mocks.onOpenWorkbench,
+    onOpenResearchWorkbench: mocks.onOpenResearchWorkbench,
+    ...overrides,
+  };
+  const build = () => (
     <QueryClientProvider client={client}>
-      <DocsWorkbench
-        wsId="ws-1"
-        project={PROJECT}
-        requirements={ROWS}
-        selected={null}
-        prd={null}
-        onSelectRequirement={mocks.onSelectRequirement}
-        onChanged={mocks.onChanged}
-        onOpenWorkbench={mocks.onOpenWorkbench}
-        onOpenResearchWorkbench={mocks.onOpenResearchWorkbench}
-        {...overrides}
-      />
-    </QueryClientProvider>,
+      <DocsWorkbench {...props} />
+    </QueryClientProvider>
   );
+  const result = render(build());
+  const rerenderWith = (next: Partial<DocsWorkbenchProps>) => {
+    Object.assign(props, next);
+    result.rerender(build());
+  };
   if (options.openContext !== false) openContext();
-  return result;
+  return { ...result, rerenderWith };
 }
 
 function enterSecondaryShell() {
@@ -920,6 +926,55 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+});
+
+describe("MULT-262 docs view deep-link", () => {
+  it("opens the selected requirement analysis session once when initialFocusReview is set", async () => {
+    mocks.timelineComments = [];
+    const { container } = renderWorkbench({ selected: ROWS[0]!, initialFocusReview: true });
+
+    await screen.findByRole("region", { name: "分析会话" });
+    expect(container.querySelector('[data-focus-review="true"]')).toBeTruthy();
+    expect(await screen.findByRole("region", { name: "范围确认卡" })).toBeTruthy();
+  });
+
+  it("keeps the docs home view when initialFocusReview is absent", async () => {
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+
+    expect(container.querySelector("[data-docs-workbench]")).toBeTruthy();
+    expect(container.querySelector('[data-focus-review="true"]')).toBeNull();
+    expect(screen.queryByRole("region", { name: "分析会话" })).toBeNull();
+  });
+
+  it("enters focus review when the selected row arrives late", async () => {
+    const { container, rerenderWith } = renderWorkbench({
+      requirements: ROWS,
+      selected: null,
+      initialFocusReview: true,
+    });
+    expect(container.querySelector('[data-focus-review="true"]')).toBeNull();
+    expect(container.querySelector("[data-docs-workbench]")).toBeTruthy();
+
+    rerenderWith({ selected: ROWS[0]! });
+    await screen.findByRole("region", { name: "分析会话" });
+    expect(container.querySelector('[data-focus-review="true"]')).toBeTruthy();
+  });
+
+  it("does not force focus review again after the user exits and switches requirement", async () => {
+    const { container, rerenderWith } = renderWorkbench({
+      selected: ROWS[0]!,
+      initialFocusReview: true,
+    });
+    await screen.findByRole("region", { name: "分析会话" });
+
+    fireEvent.click(container.querySelector("[data-focus-review-exit]") as HTMLElement);
+    await waitFor(() => expect(container.querySelector('[data-focus-review="true"]')).toBeNull());
+
+    rerenderWith({ selected: ROWS[1]! });
+    await waitFor(() => expect(container.querySelector("[data-docs-workbench]")).toBeTruthy());
+    expect(container.querySelector('[data-focus-review="true"]')).toBeNull();
+    expect(screen.queryByRole("region", { name: "分析会话" })).toBeNull();
+  });
 });
 
 describe("DocsWorkbench four zones", () => {

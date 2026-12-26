@@ -116,6 +116,24 @@ describe("workbench URLs and legacy redirects", () => {
     ).toBe("/acme/cockpit/research?project=p1");
   });
 
+  it("passes the docs view deep-link through and drops empty or invalid values", () => {
+    expect(
+      workbenchUrl("acme", "docs", { project: "p1", req: "MULT-1", docsView: "review" }),
+    ).toBe("/acme/cockpit/docs?project=p1&req=MULT-1&docsView=review");
+    expect(
+      workbenchUrl("acme", "docs", { project: "p1", req: "MULT-1", docsView: " REVIEW " }),
+    ).toBe("/acme/cockpit/docs?project=p1&req=MULT-1&docsView=review");
+    expect(
+      workbenchUrl("acme", "docs", { project: "p1", req: "MULT-1", docsView: "bogus" }),
+    ).toBe("/acme/cockpit/docs?project=p1&req=MULT-1");
+    expect(workbenchUrl("acme", "docs", { project: "p1", docsView: "" })).toBe(
+      "/acme/cockpit/docs?project=p1",
+    );
+    expect(workbenchUrl("acme", "docs", { project: "p1", docsView: null })).toBe(
+      "/acme/cockpit/docs?project=p1",
+    );
+  });
+
   it("passes knowledge deep-link params through and drops invalid values", () => {
     expect(
       workbenchUrl("acme", "research", { project: "p1", zone: "knowledge", page: "bp-003" }),

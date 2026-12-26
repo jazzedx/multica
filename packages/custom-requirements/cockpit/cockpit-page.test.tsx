@@ -38,6 +38,7 @@ interface DocsProps {
   project: Project;
   requirements: readonly Requirement[];
   selected: Requirement | null;
+  initialFocusReview?: boolean;
   prd: { id: string; title: string; content: string } | null;
   onSelectRequirement: (requirementId: string) => void;
   onChanged: () => void;
@@ -539,6 +540,18 @@ describe("CockpitPage workbench shell", () => {
     expect(devWorkbench.getAttribute("data-selected")).toBe("REQ-0235");
     expect(mocks.devProps?.project.id).toBe("p1");
     expect(mocks.devProps?.selected?.id).toBe("REQ-0235");
+  });
+
+  it.each([
+    ["?project=p1&req=REQ-0241&docsView=review", true],
+    ["?project=p1&req=REQ-0241&docsView=%20REVIEW%20", true],
+    ["?project=p1&req=REQ-0241&docsView=bogus", false],
+    ["?project=p1&req=REQ-0241", false],
+  ])("parses docsView from %s into initialFocusReview=%s", async (search, expected) => {
+    mocks.search = search;
+    renderPage("docs");
+    expect(await screen.findByTestId("docs-workbench")).toBeTruthy();
+    expect(mocks.docsProps?.initialFocusReview).toBe(expected);
   });
 
   it("shows the select-project empty state without mounting workbench content", async () => {
