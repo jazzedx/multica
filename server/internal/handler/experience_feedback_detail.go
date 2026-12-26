@@ -360,61 +360,60 @@ func (h *Handler) experienceFeedbackDetailResponse(w http.ResponseWriter, r *htt
 		}
 	}
 
-	// Tasks referenced by link events, resolved only for the hub (where the
-	// issues live) and only when still visible to the viewer. Newer events
-	// store the issue UUID; older rows stored an identifier like VTX-12.
+	// Tasks referenced by link events, resolved only when still visible to
+	// the viewer. Viewers outside the hub see a linked task read-only; a task
+	// in a private project of the hub stays unavailable. Newer events store
+	// the issue UUID; older rows stored an identifier like VTX-12.
 	issueRefs := map[string]ExperienceFeedbackEventIssueView{}
-	if acc.seesHub() {
-		rawIDs := map[string]bool{}
-		for _, payload := range payloads {
-			for _, id := range []string{payload.IssueID, stringValue(payload.FromIssueID)} {
-				if id != "" {
-					rawIDs[id] = true
-				}
+	rawIDs := map[string]bool{}
+	for _, payload := range payloads {
+		for _, id := range []string{payload.IssueID, stringValue(payload.FromIssueID)} {
+			if id != "" {
+				rawIDs[id] = true
 			}
 		}
-		if len(rawIDs) > 0 {
-			if ws, err := h.Queries.GetWorkspace(r.Context(), wsUUID); err == nil {
-				if prefix := IssuePrefixForWorkspace(ws); prefix != "" {
-					hidden, err := h.hiddenProjects(r, uuidToString(wsUUID))
-					if err == nil {
-						byUUID := map[string]ExperienceFeedbackEventIssueView{}
-						var ids []pgtype.UUID
-						for raw := range rawIDs {
-							if _, err := util.ParseUUID(raw); err == nil {
-								ids = append(ids, parseUUID(raw))
-								continue
-							}
-							issue, found, err := h.resolveIssueByIdentifierWithDescription(r.Context(), raw, uuidToString(wsUUID), false)
-							if err != nil || !found || !hidden.CanSeeProject(issue.ProjectID) {
-								continue
-							}
-							key := uuidToString(issue.ID)
-							view := ExperienceFeedbackEventIssueView{
-								ID:         key,
-								Identifier: prefix + "-" + strconv.Itoa(int(issue.Number)),
-							}
-							byUUID[key] = view
+	}
+	if len(rawIDs) > 0 {
+		if ws, err := h.Queries.GetWorkspace(r.Context(), wsUUID); err == nil {
+			if prefix := IssuePrefixForWorkspace(ws); prefix != "" {
+				hidden, err := h.hiddenProjects(r, uuidToString(wsUUID))
+				if err == nil {
+					byUUID := map[string]ExperienceFeedbackEventIssueView{}
+					var ids []pgtype.UUID
+					for raw := range rawIDs {
+						if _, err := util.ParseUUID(raw); err == nil {
+							ids = append(ids, parseUUID(raw))
+							continue
+						}
+						issue, found, err := h.resolveIssueByIdentifierWithDescription(r.Context(), raw, uuidToString(wsUUID), false)
+						if err != nil || !found || !hidden.CanSeeProject(issue.ProjectID) {
+							continue
+						}
+						key := uuidToString(issue.ID)
+						view := ExperienceFeedbackEventIssueView{
+							ID:         key,
+							Identifier: prefix + "-" + strconv.Itoa(int(issue.Number)),
+						}
+						byUUID[key] = view
+						issueRefs[raw] = view
+					}
+					for uid, issue := range h.visibleFeedbackIssues(r, wsUUID, ids) {
+						key := uuidToString(uid)
+						byUUID[key] = ExperienceFeedbackEventIssueView{
+							ID:         key,
+							Identifier: prefix + "-" + strconv.Itoa(int(issue.Number)),
+						}
+					}
+					for raw := range rawIDs {
+						if _, ok := issueRefs[raw]; ok {
+							continue
+						}
+						parsed, err := util.ParseUUID(raw)
+						if err != nil {
+							continue
+						}
+						if view, ok := byUUID[uuidToString(parsed)]; ok {
 							issueRefs[raw] = view
-						}
-						for uid, issue := range h.visibleFeedbackIssues(r, wsUUID, ids) {
-							key := uuidToString(uid)
-							byUUID[key] = ExperienceFeedbackEventIssueView{
-								ID:         key,
-								Identifier: prefix + "-" + strconv.Itoa(int(issue.Number)),
-							}
-						}
-						for raw := range rawIDs {
-							if _, ok := issueRefs[raw]; ok {
-								continue
-							}
-							parsed, err := util.ParseUUID(raw)
-							if err != nil {
-								continue
-							}
-							if view, ok := byUUID[uuidToString(parsed)]; ok {
-								issueRefs[raw] = view
-							}
 						}
 					}
 				}

@@ -67,7 +67,8 @@ func wantHandlerChange(t *testing.T, step string, ev ExperienceFeedbackEventView
 
 // The hub sees every handler change, whatever caused it. A member of the
 // submitting workspace sees direct assignments only: the assignee of the
-// linked task, and the task itself, stay hidden there.
+// linked task stays hidden there, while the task itself is visible read-only
+// (VTX-452).
 func TestFeedbackTimelineHandlerChangesByViewer(t *testing.T) {
 	hubID := setupExperienceFeedbackHub(t)
 	manager := seedMemberInWorkspace(t, hubID, "member")
@@ -143,7 +144,7 @@ func TestFeedbackTimelineHandlerChangesByViewer(t *testing.T) {
 	}
 
 	detail, body := feedbackTimelineAs(t, testWorkspaceID, source, created.DisplayID)
-	for _, secret := range []string{assignee, next, issueID, "Hidden Assignee", "Hidden Successor", "HUB-"} {
+	for _, secret := range []string{assignee, next, "Hidden Assignee", "Hidden Successor"} {
 		if strings.Contains(body, secret) {
 			t.Errorf("source member can read %q in %s", secret, body)
 		}
@@ -163,7 +164,7 @@ func TestFeedbackTimelineHandlerChangesByViewer(t *testing.T) {
 		}
 	}
 	// The status sync stays; the one that only changed the assignee is gone.
-	want := "link_issue:none>unavailable sync_issue:>unavailable link_issue:unavailable>none"
+	want := "link_issue:none>visible sync_issue:>visible link_issue:visible>none"
 	if got := strings.Join(states, " "); got != want {
 		t.Errorf("source task states = %q, want %q", got, want)
 	}

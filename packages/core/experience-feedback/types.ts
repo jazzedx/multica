@@ -38,7 +38,47 @@ const feedbackIssueSchema = z.object({
   assignee_type: z.string().optional().catch(undefined),
   assignee_id: z.string().optional().catch(undefined),
   assignee_name: z.string().optional().catch(undefined),
+  /** True when the task belongs to another workspace and opens read-only. */
+  read_only: z.boolean().optional().catch(undefined),
 });
+
+export type ExperienceFeedbackLinkedIssue = z.infer<typeof feedbackIssueSchema>;
+
+/** Read-only detail of a linked task from another workspace (VTX-452). */
+export const ExperienceFeedbackLinkedIssueDetailSchema = z.object({
+  id: z.string(),
+  identifier: z.string().catch(""),
+  title: z.string().catch(""),
+  description: z.string().catch(""),
+  status: z.string().catch(""),
+  status_category: z.string().optional().catch(undefined),
+  status_name: z.string().optional().catch(undefined),
+  priority: z.string().catch(""),
+  assignee_type: z.string().optional().catch(undefined),
+  assignee_id: z.string().optional().catch(undefined),
+  assignee_name: z.string().optional().catch(undefined),
+  creator_type: z.string().optional().catch(undefined),
+  creator_id: z.string().optional().catch(undefined),
+  creator_name: z.string().optional().catch(undefined),
+  start_date: z.string().optional().catch(undefined),
+  due_date: z.string().optional().catch(undefined),
+  created_at: z.string().catch(""),
+  updated_at: z.string().catch(""),
+  labels: z
+    .array(
+      z.object({
+        id: z.string().catch(""),
+        name: z.string().catch(""),
+        color: z.string().catch(""),
+      }),
+    )
+    .catch([]),
+  read_only: z.boolean().catch(true),
+});
+
+export type ExperienceFeedbackLinkedIssueDetail = z.infer<
+  typeof ExperienceFeedbackLinkedIssueDetailSchema
+>;
 
 export const ExperienceFeedbackListItemSchema = z.object({
   id: z.string(),

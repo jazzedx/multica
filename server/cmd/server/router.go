@@ -2303,6 +2303,8 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.With(h.PreferTrigger).Get("/experience-feedback/reporters", h.ListExperienceFeedbackReporters)
 					r.With(handler.RequireFeedbackWriter, h.RequireTrigger).Post("/experience-feedback", h.CreateExperienceFeedbackItem)
 					r.With(h.PreferTrigger).Get("/experience-feedback/{ref}", h.GetExperienceFeedbackDetail)
+					// Read-only view of a linked task for viewers outside the hub (VTX-452).
+					r.With(h.PreferTrigger).Get("/experience-feedback/{ref}/linked-issues/{issueId}", h.GetExperienceFeedbackLinkedIssue)
 					r.With(handler.RequireFeedbackWriter, h.RequireTrigger).Put("/experience-feedback/{ref}", h.UpdateExperienceFeedbackContent)
 					r.With(handler.RequireHumanActor).Delete("/experience-feedback/{ref}", h.DeleteExperienceFeedbackItem)
 					r.With(h.PreferTrigger).Get("/experience-feedback/{ref}/comments", h.ListExperienceFeedbackComments)

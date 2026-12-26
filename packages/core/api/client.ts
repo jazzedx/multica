@@ -395,6 +395,7 @@ import { DashboardUsageByProjectListSchema, type DashboardUsageByProject } from 
 import {
   parseExperienceFeedbackComments,
   parseExperienceFeedbackDetail,
+  parseExperienceFeedbackLinkedIssueDetail,
   parseExperienceFeedbackList,
   parseExperienceFeedbackListItem,
   parseExperienceFeedbackReporters,
@@ -6421,6 +6422,13 @@ export class ApiClient {
       `/api/workspaces/${workspaceId}/experience-feedback/${encodeURIComponent(ref)}`,
     );
     return parseExperienceFeedbackDetail(raw);
+  }
+
+  async getExperienceFeedbackLinkedIssue(workspaceId: string, ref: string, issueId: string) {
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/experience-feedback/${encodeURIComponent(ref)}/linked-issues/${encodeURIComponent(issueId)}`,
+    );
+    return parseExperienceFeedbackLinkedIssueDetail(raw);
   }
 
   async listExperienceFeedbackComments(workspaceId: string, ref: string) {
