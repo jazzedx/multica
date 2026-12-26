@@ -667,6 +667,7 @@ describe("RequirementManagementPage", () => {
     fireEvent.click(within(detail).getByRole("button", { name: COPY.detail.openDocs }));
     await waitFor(() => expect(mocks.navUrl).toContain("/acme/cockpit/docs"));
     expect(mocks.navUrl).toContain("req=REQ-101");
+    expect(mocks.navUrl).toContain("docsView=review");
   });
 
   it("shows the empty state with the same two create paths and hierarchy", async () => {
@@ -782,6 +783,7 @@ describe("RequirementManagementPage", () => {
     await waitFor(() => expect(mocks.navUrl).toContain("/acme/cockpit/docs"));
     expect(mocks.navUrl).toContain("project=p2");
     expect(mocks.navUrl).toContain("req=REQ-098");
+    expect(mocks.navUrl).toContain("docsView=review");
 
     const detail = await screen.findByRole("dialog", { name: COPY.detail.title });
     fireEvent.click(within(detail).getByRole("button", { name: COPY.detail.openResearch }));

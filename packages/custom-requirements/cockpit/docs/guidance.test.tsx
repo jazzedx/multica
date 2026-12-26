@@ -173,9 +173,32 @@ describe("GuideOverlay", () => {
     expect(storage.data[TOUR_STORAGE_KEY]).toBe("1");
     expect(onClose).toHaveBeenCalledOnce();
     const overlay = document.querySelector("[data-guidance-tour]") as HTMLElement;
-    expect(overlay.className).toContain("pointer-events-none");
+    expect(overlay.tagName).toBe("SECTION");
+    expect(overlay.getAttribute("role")).toBe("region");
+    expect(overlay.className).not.toContain("fixed");
+    expect(overlay.className).not.toContain("z-50");
+    expect(overlay.className).not.toContain("pointer-events-none");
     expect(overlay.className).not.toContain("inset-0");
     expect(overlay.className).not.toContain("bg-foreground/20");
+  });
+
+  it("跳过引导与关闭按钮都会写入已读标记并关闭", () => {
+    const storage = makeStorage();
+    const onClose = vi.fn();
+    render(<GuideOverlay open onClose={onClose} storage={storage} />);
+    fireEvent.click(document.querySelector("[data-guidance-tour-skip]") as HTMLElement);
+    expect(storage.data[TOUR_STORAGE_KEY]).toBe("1");
+    expect(onClose).toHaveBeenCalledOnce();
+
+    const closeStorage = makeStorage();
+    const onCloseAgain = vi.fn();
+    cleanup();
+    render(<GuideOverlay open onClose={onCloseAgain} storage={closeStorage} />);
+    const close = document.querySelector("[data-guidance-tour-close]") as HTMLElement;
+    expect(close.getAttribute("aria-label")).toBe("关闭引导");
+    fireEvent.click(close);
+    expect(closeStorage.data[TOUR_STORAGE_KEY]).toBe("1");
+    expect(onCloseAgain).toHaveBeenCalledOnce();
   });
 
   it("Escape 关闭也写入 shown 标记，且重渲染不把步骤重置回第 1 步", () => {

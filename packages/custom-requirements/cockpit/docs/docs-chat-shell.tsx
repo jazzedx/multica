@@ -73,6 +73,14 @@ export interface DocsChatShellProps {
   initialScenario?: DocsScenarioId | null;
   /** Confirmed requirement identifiers carried from the research delivery zone. */
   deliverableRequirementIds?: readonly string[];
+  /** Selected requirement shown in the focus-review entry controls. */
+  selectedRequirement?: { id: string; title: string } | null;
+  /** Highlights the header entry when the user arrived with a req but did not land in focus review. */
+  focusReviewHighlight?: boolean;
+  /** Opens focus review for the selected requirement. */
+  onOpenFocusReview?: (requirementId: string) => void;
+  /** Inline guidance tour rendered between the chat header and the chat surface. */
+  tour?: ReactNode;
   /** Located artifact (search / index target) rendered in the artifact area. */
   artifactContent?: ReactNode;
   /**
@@ -201,6 +209,10 @@ export function DocsChatShell({
   materials,
   initialScenario,
   deliverableRequirementIds = [],
+  selectedRequirement,
+  focusReviewHighlight = false,
+  onOpenFocusReview,
+  tour,
   artifactContent,
   renderScenarioArtifact,
   onSelectRequirement,
@@ -729,6 +741,9 @@ export function DocsChatShell({
                       {row.title}
                     </span>
                     <span className="text-caption text-muted-foreground">{row.slice}</span>
+                    <span data-focus-review-row-hint className="text-caption font-medium text-primary">
+                      {DOCS_COPY.focusReview.rowHint}
+                    </span>
                     {row.progress}
                   </button>
                 </li>
@@ -816,7 +831,7 @@ export function DocsChatShell({
       <section className="@container flex min-h-0 min-w-0 flex-1 flex-col">
         <header
           data-shell-header
-          className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-background px-3"
+          className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-background px-3 py-1.5"
         >
           <Button
             ref={sidebarToggleRef}
@@ -860,6 +875,20 @@ export function DocsChatShell({
             {SCENARIO_COPY.headerLabel(scenario.label)}
           </span>
           <span className="min-w-0 flex-1" />
+          {selectedRequirement ? (
+            <Button
+              type="button"
+              size="xs"
+              variant={focusReviewHighlight ? "brand" : "outline"}
+              data-focus-review-enter
+              data-focus-review-enter-highlight={focusReviewHighlight ? "true" : "false"}
+              aria-label={DOCS_COPY.focusReview.enterAria(selectedRequirement.title)}
+              onClick={() => onOpenFocusReview?.(selectedRequirement.id)}
+              className={cn(focusRing())}
+            >
+              {DOCS_COPY.focusReview.enter}
+            </Button>
+          ) : null}
           <Button
             type="button"
             size="xs"
@@ -895,6 +924,12 @@ export function DocsChatShell({
             {DOCS_COPY.shell.artifactOpen}
           </Button>
         </header>
+
+        {tour ? (
+          <div data-docs-tour-slot className="shrink-0 px-3 pt-3">
+            {tour}
+          </div>
+        ) : null}
 
         <ChatSurface
           controller={controller}
@@ -964,8 +999,21 @@ export function DocsChatShell({
         data-artifact-panel
         className="hidden w-[480px] shrink-0 flex-col border-l border-border bg-background xl:flex"
       >
-        <div className="flex h-12 shrink-0 items-center border-b border-border px-4">
+        <div className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-1.5">
           <p className="text-body font-medium">{DOCS_COPY.shell.artifactPanelTitle}</p>
+          {selectedRequirement ? (
+            <Button
+              type="button"
+              size="xs"
+              variant={focusReviewHighlight ? "brand" : "outline"}
+              data-artifact-panel-focus-review
+              aria-label={DOCS_COPY.focusReview.enterAria(selectedRequirement.title)}
+              onClick={() => onOpenFocusReview?.(selectedRequirement.id)}
+              className={cn(focusRing())}
+            >
+              {DOCS_COPY.focusReview.panelEnter}
+            </Button>
+          ) : null}
         </div>
         <ArtifactBody content={activeArtifactContent} generating={generating} />
       </aside>
