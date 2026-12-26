@@ -208,7 +208,6 @@ export const CONSOLE_COPY = {
     flow_merge: "待合并/批量发版",
     blocked: "阻塞/需介入",
     done: "已完成",
-    cancelled: "已取消",
   } as Record<string, string>,
   gateStateLabels: {
     done: "已通过",

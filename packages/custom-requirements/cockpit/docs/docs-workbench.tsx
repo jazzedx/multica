@@ -1046,14 +1046,12 @@ export function DocsWorkbench({
     setLastSession({ kind: "studio", requirementId });
   }, []);
 
-  const autoFocusKeyRef = useRef<string | null>(null);
+  const initialViewHandledRef = useRef(false);
   useEffect(() => {
-    if (initialView !== "review" || !selectedRow) return;
-    const key = `${project.id}:${selectedRow.id}`;
-    if (autoFocusKeyRef.current === key) return;
-    autoFocusKeyRef.current = key;
+    if (initialView !== "review" || initialViewHandledRef.current || !selectedRow) return;
+    initialViewHandledRef.current = true;
     enterFocusReviewForRequirement(selectedRow.id);
-  }, [initialView, selectedRow, project.id, enterFocusReviewForRequirement]);
+  }, [initialView, selectedRow, enterFocusReviewForRequirement]);
 
   const openStudioForRequirement = (
     requirementId: string,
