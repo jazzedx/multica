@@ -6,6 +6,7 @@ import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
 import type { RequirementSourceTrace } from "../model";
 import { MANAGEMENT_COPY as COPY } from "./copy";
+import { RequirementStageBadge, RequirementStageTrail } from "../stage-chain/stage-badge";
 import {
   canCreateDevIssue,
   devStageTrack,
@@ -247,9 +248,11 @@ export function RequirementDetailPanel({
       <header className="min-w-0">
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge variant="outline">{COPY.levelBadge[row.level]}</Badge>
-          <Badge variant={isFeature ? "outline" : "secondary"}>
-            {isFeature ? COPY.devStates[node.devState] : COPY.phases[root.phase]}
-          </Badge>
+          {isFeature ? (
+            <Badge variant="outline">{COPY.devStates[node.devState]}</Badge>
+          ) : (
+            <RequirementStageBadge stage={node.chainStage} />
+          )}
           {blocked ? <Badge variant="destructive">{COPY.blockedBadge}</Badge> : null}
         </div>
         <div className="mt-1.5 flex min-w-0 items-baseline gap-1.5">
@@ -304,6 +307,8 @@ export function RequirementDetailPanel({
           ) : null}
         </div>
       </header>
+
+      <RequirementStageTrail stage={node.chainStage} />
 
       {isFeature && epic ? (
         <p className="min-w-0 break-words rounded-lg bg-muted/40 px-3 py-2 text-caption">

@@ -11,13 +11,8 @@ export {
 export { DEV_COPY } from "./copy";
 export { DevWorkbench, type DevWorkbenchProps } from "./dev-workbench";
 export {
-  PendingAnalysisGroup,
-  type PendingAnalysisGroupProps,
-} from "./pending-analysis-group";
-export {
   DELIVERY_BUCKETS,
   DEV_ZONES,
-  PENDING_ANALYSIS_ITEM_LIMIT,
   createdRequirementRef,
   deliveryBucketOf,
   devGateTitle,
@@ -25,9 +20,6 @@ export {
   directInputPayload,
   groupDeliveryRequirements,
   parseDirectInputResponse,
-  pendingAnalysisDocsHref,
-  pendingAnalysisRequirements,
-  pendingAnalysisStageLabel,
   pendingDevGateFor,
   releaseRequirements,
   requirementMetaLine,

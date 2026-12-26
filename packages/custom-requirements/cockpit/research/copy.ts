@@ -351,6 +351,30 @@ export const RESEARCH_COPY = {
   candidateTitleRequired: "请填写 Epic 标题。",
   candidateCreateFailed: "Epic 创建失败：",
   candidateCreated: (id: string) => `已创建 Epic ${id}`,
+  candidateDestinationLabel: "创建后去向",
+  candidateDestinationHint:
+    "去向取自项目绑定的工作流。工作区规范建议新需求进入待办走流水线；默认留在候选池，避免尚未完成范围确认就触发流水线处理；可在下方改选「待办（进入流水线）」，或创建后一键移入待办。",
+  candidateDestinationBacklogLabel: "候选池（暂不进入流水线）",
+  candidateDestinationBacklogHint:
+    "只进入共享需求池，不触发流水线处理；可在创建后一键「移入待办并进入流水线」。",
+  candidateDestinationTodoLabel: "待办（进入流水线）",
+  candidateDestinationTodoHint:
+    "进入待办并交给流水线；若待办节点配置了处理者，会立即指派并开始处理。",
+  candidateDestinationTodoNoHandoffHint: "创建后进入待办，等待流水线认领。",
+  candidateDestinationStation1Label: "候选列（station_1）",
+  candidateDestinationStation1Hint: "沿用旧线性工作流的初始列。",
+  candidateDestinationFixed: (label: string) => `创建后将进入「${label}」`,
+  candidateDestinationOf: (statusKey: string) => {
+    if (statusKey === "todo") return "待办（已进入流水线）";
+    if (statusKey === "backlog") return "候选池（未进入流水线）";
+    if (statusKey === "station_1") return "候选列（station_1）";
+    return statusKey;
+  },
+  candidateGoDocsScope: "去文档工作台做范围确认",
+  candidateEnterPipeline: "移入待办并进入流水线",
+  candidateEnterPipelineBusy: "正在移入…",
+  candidateEnterPipelineDone: "已移入待办，等待流水线接手。",
+  candidateEnterPipelineFailed: "移入待办失败：",
   candidateLabelMissing: "工作区缺少「需求」标签，请先完成需求管理初始化后再新建 Epic。",
   candidateDetailTitle: "Epic 详情",
   candidateTraceTitle: "来源追溯",
@@ -366,7 +390,7 @@ export const RESEARCH_COPY = {
   candidateSelectHint: "选择一条候选需求查看来源追溯与详情。",
   colId: "需求号",
   colTitle: "标题",
-  colStatus: "当前状态",
+  colStatus: "当前阶段",
   colOrigin: "来源",
   colPriority: "重要度",
   colProgress: "进度",
@@ -731,7 +755,7 @@ export const RESEARCH_COPY = {
   dropTitlePlaceholder: "留空将按首句自动生成",
   dropNoteLabel: "素材正文或随手记",
   dropPlaceholder: "记录现场要点，或补充提取指令",
-  dropSend: "投递",
+  dropSend: "确认投递",
   dropSending: "正在投递…",
   dropQuestionRequired: "请输入随手记或添加文件。",
   dropFailed: "投递素材失败：",

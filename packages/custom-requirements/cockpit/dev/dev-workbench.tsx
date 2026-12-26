@@ -24,6 +24,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { useOptionalNavigation } from "@multica/views/navigation";
 import { readRootMarkers } from "../../dispatch/markers";
 import { RequirementWorkbench } from "../../collab";
+import { RequirementStageBadge, RequirementStageTrail } from "../../stage-chain/stage-badge";
 import {
   devGateProblems,
   devGateTargetStatus,
@@ -44,7 +45,6 @@ import { DevIssuePanel } from "./dev-issue-panel";
 import { GatePrecheckPanel } from "../p3";
 import type { LinearNodeOwnerDirectory } from "../../linear-flow/pipeline-nodes";
 import { DEV_COPY } from "./copy";
-import { PendingAnalysisGroup } from "./pending-analysis-group";
 import {
   createdRequirementRef,
   deliveryBucketOf,
@@ -79,12 +79,6 @@ export interface DevWorkbenchProps {
   requirements: readonly WorkbenchRequirement[];
   /** Every requirement of the project, so Feature/Story items outside the dev slice are still listed. */
   projectRequirements?: readonly WorkbenchRequirement[];
-  /**
-   * 待分析通过（仍在文档工作台切片）的需求。
-   * 仅用于「需求交付」「概览」分区的置灰占位与跳转；不参与四个交付桶、表格与页头选择。
-   * 缺省视为 []（既有调用方与单测无需改动）。
-   */
-  pendingAnalysis?: readonly WorkbenchRequirement[];
   selected: WorkbenchRequirement | null;
   contracts: readonly ContractRecord[];
   prd: RequirementPrdSource | null;
@@ -106,7 +100,6 @@ export function DevWorkbench({
   project,
   requirements,
   projectRequirements,
-  pendingAnalysis,
   selected,
   contracts,
   prd,
@@ -131,17 +124,8 @@ export function DevWorkbench({
     }),
     [agentsQuery.data, membersQuery.data],
   );
-  const pendingAnalysisRows = pendingAnalysis ?? [];
   const [zone, setZone] = useState<DevZone>(() =>
-    openDirectInput
-      ? "delivery"
-      : openIssues
-        ? "issues"
-        : requirements.length === 0 && pendingAnalysisRows.length > 0
-          ? "delivery"
-          : selected
-            ? "collab"
-            : "overview",
+    openDirectInput ? "delivery" : openIssues ? "issues" : selected ? "collab" : "overview",
   );
   const [bucket, setBucket] = useState<DeliveryBucket>("ready");
   const [directInputNotice, setDirectInputNotice] = useState<string | null>(null);
@@ -212,9 +196,7 @@ export function DevWorkbench({
         {zone === "overview" ? (
           <OverviewZone
             slug={slug}
-            projectId={project.id}
             requirements={requirements}
-            pendingAnalysis={pendingAnalysisRows}
             contracts={contracts}
             onOpenHref={openHref}
             onOpenBucket={(nextBucket) => {
@@ -229,7 +211,6 @@ export function DevWorkbench({
             slug={slug}
             projectId={project.id}
             requirements={requirements}
-            pendingAnalysis={pendingAnalysisRows}
             selected={selected}
             contracts={contracts}
             properties={properties.data ?? []}
@@ -311,18 +292,14 @@ function CollabZone({ selected }: { selected: WorkbenchRequirement | null }) {
 
 function OverviewZone({
   slug,
-  projectId,
   requirements,
-  pendingAnalysis,
   contracts,
   onOpenHref,
   onOpenBucket,
   onOpenRequirement,
 }: {
   slug: string;
-  projectId: string;
   requirements: readonly WorkbenchRequirement[];
-  pendingAnalysis: readonly WorkbenchRequirement[];
   contracts: readonly ContractRecord[];
   onOpenHref: (href: string | undefined) => void;
   onOpenBucket: (bucket: DeliveryBucket) => void;
@@ -369,14 +346,6 @@ function OverviewZone({
           </li>
         ))}
       </ul>
-
-      <PendingAnalysisGroup
-        variant="overview"
-        slug={slug}
-        projectId={projectId}
-        rows={pendingAnalysis}
-        onOpenHref={onOpenHref}
-      />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <section aria-label={DEV_COPY.pendingGatesTitle} className="rounded-xl border bg-card p-4">
@@ -495,7 +464,6 @@ function DeliveryZone({
   slug,
   projectId,
   requirements,
-  pendingAnalysis,
   selected,
   contracts,
   properties,
@@ -515,7 +483,6 @@ function DeliveryZone({
   slug: string;
   projectId: string;
   requirements: readonly WorkbenchRequirement[];
-  pendingAnalysis: readonly WorkbenchRequirement[];
   selected: WorkbenchRequirement | null;
   contracts: readonly ContractRecord[];
   properties: readonly IssueProperty[];
@@ -592,14 +559,6 @@ function DeliveryZone({
         ))}
       </div>
 
-      <PendingAnalysisGroup
-        variant="delivery"
-        slug={slug}
-        projectId={projectId}
-        rows={pendingAnalysis}
-        onOpenHref={onOpenHref}
-      />
-
       <div className="min-h-0 overflow-auto rounded-xl border bg-card">
         {groups[bucket].length === 0 ? (
           <div className="grid min-h-32 place-items-center p-6 text-body text-muted-foreground">
@@ -657,7 +616,9 @@ function DeliveryZone({
                       {requirementOriginLabel(row)}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2">{DEV_COPY.typeLabels[row.requirementType ?? "标准"]}</td>
-                    <td className="whitespace-nowrap px-3 py-2">{projection.nodeLabel}</td>
+                    <td className="whitespace-nowrap px-3 py-2">
+                      <RequirementStageBadge stage={projection.chainStage} />
+                    </td>
                     <td className="whitespace-nowrap px-3 py-2">{projection.ownerLabel}</td>
                     <td className="whitespace-nowrap px-3 py-2">
                       {projection.pendingConfirmation ? (
@@ -877,7 +838,7 @@ function SelectedRequirementView({
             {DEV_COPY.typeLabels[requirement.requirementType ?? "标准"]}
           </Badge>
           <Badge variant="secondary">{requirementOriginLabel(requirement)}</Badge>
-          <Badge variant="outline">{requirement.status}</Badge>
+          <RequirementStageBadge stage={projection.chainStage} />
           {projection.pendingConfirmation ? (
             <Badge variant="secondary" data-pending-confirmation="true">
               {DEV_COPY.pendingConfirmBadge}
@@ -886,8 +847,9 @@ function SelectedRequirementView({
         </div>
       </div>
 
+      <RequirementStageTrail stage={projection.chainStage} ownerLabel={projection.ownerLabel} />
+
       <div className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
-        <span>{`${DEV_COPY.colNode}：${projection.nodeLabel}`}</span>
         <span>{`${DEV_COPY.colOwner}：${projection.ownerLabel}`}</span>
         <span>{`${DEV_COPY.colNextStep}：${projection.nextActionLabel}`}</span>
         {projection.signoffHref ? (

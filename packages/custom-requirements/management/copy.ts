@@ -1,4 +1,5 @@
 import type { RequirementLevel } from "../model";
+import { CHAIN_STAGES } from "../stage-chain/model";
 import type {
   DocStatus,
   FeatureDevState,
@@ -6,6 +7,19 @@ import type {
   ManagementPhaseFilter,
   ManagementSource,
 } from "./model";
+
+const STAGE_TABS = {
+  all: "全部",
+  ...Object.fromEntries(CHAIN_STAGES.map((stage) => [stage.key, stage.label])),
+} as Readonly<Record<ManagementPhaseFilter, string>>;
+
+const STAGE_LABELS = Object.fromEntries(
+  CHAIN_STAGES.map((stage) => [stage.key, stage.label]),
+) as Readonly<Record<ManagementPhase, string>>;
+
+const STAGE_HINTS = Object.fromEntries(
+  CHAIN_STAGES.map((stage) => [stage.key, stage.defaultNextAction]),
+) as Readonly<Record<ManagementPhase, string>>;
 
 /**
  * Chinese copy for the requirement management page. Custom UI copy stays as
@@ -58,15 +72,8 @@ export const MANAGEMENT_COPY = {
     blocked: "阻塞",
   },
 
-  tabs: {
-    all: "全部",
-    research: "调研中",
-    docs: "文档设计",
-    dev: "研发中",
-    done: "已交付",
-    terminated: "已终止",
-  } as Readonly<Record<ManagementPhaseFilter, string>>,
-  tabsLabel: "按阶段筛选需求",
+  tabs: STAGE_TABS,
+  tabsLabel: "按链路阶段筛选需求",
 
   filtersLabel: "需求筛选",
   searchLabel: "搜索需求",
@@ -87,20 +94,8 @@ export const MANAGEMENT_COPY = {
     unknown: "未知来源",
   } as Readonly<Record<ManagementSource, string>>,
 
-  phases: {
-    research: "调研中",
-    docs: "文档设计",
-    dev: "研发中",
-    done: "已交付",
-    terminated: "已终止",
-  } as Readonly<Record<ManagementPhase, string>>,
-  phaseHints: {
-    research: "等待调研产出与文档设计",
-    docs: "推进 PRD / UED 并拆分 Feature / Story",
-    dev: "由 Feature / Story 创建研发 Issue 推进",
-    done: "需求已交付",
-    terminated: "需求已终止",
-  } as Readonly<Record<ManagementPhase, string>>,
+  phases: STAGE_LABELS,
+  phaseHints: STAGE_HINTS,
 
   devStates: {
     needs_docs: "待 PRD/UED 完成",

@@ -47,13 +47,6 @@ export const DEV_COPY = {
   },
   bucketCount: (count: number) => `${count} 条`,
   bucketEmpty: "该切片暂无需求。",
-  pendingAnalysisGroupTitle: (count: number) => `待分析通过（文档工作台 ${count} 条）`,
-  pendingAnalysisHint:
-    "以下标准需求尚未通过 G2 分析，暂不进入研发交付切片；完成范围确认与后续分析后会出现在「待交付」。",
-  pendingAnalysisGoDocs: "去文档工作台完成范围确认",
-  pendingAnalysisMore: (remaining: number) => `另有 ${remaining} 条，请在文档工作台查看`,
-  pendingAnalysisItemLabel: (id: string, title: string, stage: string) =>
-    `${id} ${title} · ${stage}`,
   deliveryListLabel: "交付切片列表",
   directInputOpen: "工程师直接输入",
   directInputTitle: "工程师直接输入",
