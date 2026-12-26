@@ -158,6 +158,13 @@ export {
   type FollowupValidation,
   type StuckFollowupInput,
 } from "./followup-model";
+export {
+  buildProjectTitleMap,
+  parseProjectIds,
+  resolveWorkflowBinding,
+  selectActiveWorkflowId,
+  type NativeWorkflowBinding,
+} from "./workflow-binding";
 export { WorkflowView } from "./workflow-view";
 export {
   applyWorkflowStepsToMapping,

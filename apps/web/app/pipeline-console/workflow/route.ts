@@ -1,4 +1,10 @@
 import { loadDemoWorkflowEnvelope } from "@multica/custom-requirements/server/pipeline-console";
+import {
+  buildProjectTitleMap,
+  parseProjectIds,
+  resolveWorkflowBinding,
+  selectActiveWorkflowId,
+} from "@multica/custom-requirements/pipeline-console";
 import { parseWorkflowSteps } from "@multica/custom-requirements/pipeline-console";
 import { apiBase, authorizeLive, forwardedHeaders, json } from "../route-utils";
 
@@ -29,18 +35,24 @@ interface NativeWorkflow {
   initial_status_key?: string;
   steps?: NativeStep[];
   is_default?: boolean;
+  project_ids?: string[];
   updated_at?: string;
 }
 
-function toDefinition(raw: unknown, statusNames: Map<string, string>) {
+function toDefinition(
+  raw: unknown,
+  statusNames: Map<string, string>,
+  projectTitles: ReadonlyMap<string, string>,
+) {
   const record = isRecord(raw) ? raw : {};
   const steps = Array.isArray(record.steps) ? record.steps : [];
+  const binding = resolveWorkflowBinding(parseProjectIds(record.project_ids), projectTitles);
   return {
     id: asString(record.id),
     name: asString(record.name) || "工作流",
     description: asString(record.description),
-    project: "",
-    project_id: "",
+    project: binding.project,
+    project_id: binding.project_id,
     version: "原生工作流",
     source: "workflow_api" as const,
     editable: true,
@@ -76,9 +88,14 @@ async function loadNativeEnvelope(request: Request) {
     return { error: json({ available: false, code: "unauthorized", message: "请先登录后再查看工作流" }, 401) };
   }
   const base = apiBase();
-  const [workflowsRes, statusesRes] = await Promise.all([
+  const [workflowsRes, statusesRes, projectsRes] = await Promise.all([
     fetch(`${base}/api/issue-workflows`, { headers, cache: "no-store", signal: AbortSignal.timeout(10000) }),
     fetch(`${base}/api/issue-statuses`, { headers, cache: "no-store", signal: AbortSignal.timeout(10000) }),
+    fetch(`${base}/api/projects?include_archived=true`, {
+      headers,
+      cache: "no-store",
+      signal: AbortSignal.timeout(10000),
+    }).catch(() => null),
   ]);
   if (workflowsRes.status === 401 || workflowsRes.status === 403) {
     return { error: json({ available: false, code: "unauthorized", message: "当前会话无权查看工作流" }, 403) };
@@ -93,6 +110,14 @@ async function loadNativeEnvelope(request: Request) {
   }
   const wfBody: unknown = await workflowsRes.json();
   const stBody: unknown = statusesRes.ok ? await statusesRes.json() : { statuses: [] };
+  let projectTitles = new Map<string, string>();
+  if (projectsRes && projectsRes.ok) {
+    try {
+      projectTitles = buildProjectTitleMap(await projectsRes.json());
+    } catch {
+      projectTitles = new Map<string, string>();
+    }
+  }
   const statusNames = new Map<string, string>();
   const statuses = isRecord(stBody) && Array.isArray(stBody.statuses) ? stBody.statuses : [];
   for (const item of statuses) {
@@ -111,14 +136,15 @@ async function loadNativeEnvelope(request: Request) {
       error: json({ available: false, code: "workflow_missing", message: "当前工作区还没有工作流定义" }, 404),
     };
   }
-  const workflows = rawWorkflows.map((item) => toDefinition(item, statusNames));
+  const workflows = rawWorkflows.map((item) => toDefinition(item, statusNames, projectTitles));
+  const requestedProjectId = new URL(request.url).searchParams.get("project_id");
   return {
     envelope: {
       available: true as const,
       repo: "",
       branch: "",
       revision: asString(rawWorkflows[0]?.updated_at),
-      active_id: workflows[0]?.id ?? "",
+      active_id: selectActiveWorkflowId(rawWorkflows, requestedProjectId),
       workflows,
     },
   };
