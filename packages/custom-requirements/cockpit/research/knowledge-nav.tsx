@@ -207,6 +207,8 @@ export interface KnowledgeNavProps {
   isWide: boolean;
   dirOpen: boolean;
   onDirOpenChange: (open: boolean) => void;
+  /** Optional notice rendered after the toolbar header (e.g. material refinement hint). */
+  refinementNotice?: React.ReactNode;
   /** Content area: the structured list (pages) or the active knowledge view. */
   children?: React.ReactNode;
 }
@@ -238,6 +240,7 @@ export function KnowledgeNav({
   isWide,
   dirOpen,
   onDirOpenChange,
+  refinementNotice,
   children,
 }: KnowledgeNavProps) {
   return (
@@ -287,6 +290,7 @@ export function KnowledgeNav({
             }
           />
         </header>
+        {refinementNotice}
         <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-3 min-[1440px]:grid-cols-[232px_minmax(0,1fr)]">
           {isWide ? (
             <div

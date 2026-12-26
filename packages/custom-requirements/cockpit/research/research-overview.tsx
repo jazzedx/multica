@@ -1,5 +1,6 @@
 import { cn } from "@multica/ui/lib/utils";
 import { RESEARCH_COPY } from "./copy";
+import { MaterialRefinementNotice } from "./material-extraction-status";
 import { formatResearchUpdatedAt, type ResearchOverviewModel } from "./overview-model";
 import { ResearchZoneEmpty } from "./research-placeholder";
 import type { ResearchZoneId } from "./zones";
@@ -186,6 +187,14 @@ export function ResearchOverview({
           <span className="text-caption text-muted-foreground">{copy.requirementsHint}</span>
         </button>
       </div>
+
+      {model.refinement ? (
+        <MaterialRefinementNotice
+          variant="overview"
+          summary={model.refinement}
+          onGoMaterials={() => onSelectZone("materials")}
+        />
+      ) : null}
 
       {model.failedMaterials && model.failedMaterials.length > 0 ? (
         <div

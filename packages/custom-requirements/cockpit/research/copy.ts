@@ -218,6 +218,37 @@ export const RESEARCH_COPY = {
   materialExtractTimeout: "知识提炼超时，请重试",
   materialExtractCanceled: "已取消知识提炼。",
   materialExtractNoText: "该素材还没有可检索文本或可读取的附件，请先上传附件、补录正文后再提炼。",
+  materialExtractingBadge: "提炼中",
+  materialExtractFailedRetryableBadge: "提炼失败 · 可重试",
+  materialExtractFailedManualBadge: "提炼失败 · 需人工处理",
+  materialReadyUnextractedBadge: "已解析 · 待提炼",
+  materialNotExtractableBadge: "已解析 · 待补录正文",
+  materialExtractRetry: "重试提炼",
+  materialExtractRetryLabel: (id: string) => `重试提炼 ${id}`,
+  materialExtractAutoRetry: (done: number, total: number, at: string) =>
+    `已自动重试 ${done}/${total} · 下次 ${at}`,
+  materialExtractAutoRetryExhausted: (total: number) => `已自动重试 ${total} 次仍未成功，可手动重试`,
+  materialExtractInterrupted: "页面刷新导致提炼中断，可重试",
+  materialExtractReasonText: (reason: string) => `失败原因：${reason}`,
+  materialExtractManualHints: {
+    modelUnconfigured: "服务端未配置模型，请联系管理员配置后重试。",
+    assistantUnconfigured: "助手智能体未配置、不存在或已停用，请检查助手设置后重试。",
+    badOutput: "助手返回内容无法解析，可稍后手动重试。",
+    attachment: "附件无法直接解析或超出上限，请补录正文后重试。",
+    generic: "该失败不会自动重试，请先处理原因后再手动重试。",
+  },
+  refinementNotice: {
+    overviewTitle: (count: number) => `还有 ${count} 份已解析素材尚未完成知识提炼`,
+    breakdown: (unextracted: number, extracting: number, retryable: number, manual: number) =>
+      `待提炼 ${unextracted} · 提炼中 ${extracting} · 提炼失败（可重试 ${retryable} / 需人工 ${manual}）`,
+    unextracted: (count: number) => `待提炼 ${count}`,
+    extracting: (count: number) => `提炼中 ${count}`,
+    failed: (retryable: number, manual: number) =>
+      `提炼失败（可重试 ${retryable} · 需人工 ${manual}）`,
+    knowledgeTitle: (unextracted: number, failed: number) =>
+      `资料区有 ${unextracted} 份已解析素材尚未提炼${failed > 0 ? `，其中 ${failed} 份提炼失败` : ""}，知识区可能尚未覆盖这些素材。`,
+    goMaterials: "去资料区处理",
+  },
 
   knowledgeTitle: "02 业务知识",
   knowledgeHint: "整理项目 6 类业务知识与 OQ- 待确认问题；条目「已确认」由人确认。",
