@@ -1046,7 +1046,7 @@ describe("run detail manual gate actions", () => {
     fireEvent.click(screen.getByRole("button", { name: /M1 单节点闭环试点/ }));
     await screen.findByRole("heading", { name: /M1 单节点闭环试点/ });
 
-    expect(screen.getByText(CONSOLE_COPY.manualReviewNextHint("人工审核"))).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.manualReviewNextHint("人工验收"))).toBeTruthy();
     expect(document.querySelector("[data-manual-gate]")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /人工门禁/ })).toBeNull();
     expect(window.location.hash).toContain("view=run");

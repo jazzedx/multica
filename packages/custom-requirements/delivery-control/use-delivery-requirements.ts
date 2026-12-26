@@ -17,6 +17,7 @@ import {
   requirementLifecycle,
   requirementOriginOf,
   requirementSlicesOf,
+  statusNeedsGateEvidence,
   type RequirementWorkbenchSlice,
 } from "../lifecycle";
 import { REQUIREMENT_LABEL_NAME, parseSourceTrace, requirementMetaFromIssue } from "../model";
@@ -107,7 +108,7 @@ export function useDeliveryRequirements(projectId?: string | null): {
     return issues.data.issues.filter(
       (issue) =>
         (!scopeProjectId || issue.project_id === scopeProjectId) &&
-        needsChainGateEvidence(issue.status) &&
+        (statusNeedsGateEvidence(issue.status) || needsChainGateEvidence(issue.status)) &&
         requirementMetaFromIssue(issue, properties.data).requirementType === "标准",
     );
   }, [issues.data, scopeProjectId, properties.data]);
@@ -146,14 +147,17 @@ export function useDeliveryRequirements(projectId?: string | null): {
         const meta = requirementMetaFromIssue(issue, properties.data ?? []);
         const sourceTrace = parseSourceTrace(issue.description);
         const markers = markersByIssue.get(issue.id);
+        // MULT-261: the widened evidence fetch also feeds the chain stage;
+        // lifecycle keeps its existing evidence gate so slices do not move.
+        const lifecycleMarkers = statusNeedsGateEvidence(issue.status) ? markers : undefined;
         const lifecycle = requirementLifecycle({
           statusKey: issue.status,
           status: base.status,
           group: base.group,
           requirementType: meta.requirementType,
           startPhase: meta.startPhase,
-          approvedGates: markers?.approvedGates,
-          artifacts: markers?.artifacts,
+          approvedGates: lifecycleMarkers?.approvedGates,
+          artifacts: lifecycleMarkers?.artifacts,
         });
         const sliceInput = {
           requirementType: meta.requirementType,

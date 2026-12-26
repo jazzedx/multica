@@ -16,7 +16,7 @@ import {
   filterManagementNodes,
   findManagedNode,
   managementMetrics,
-  managementPhaseCounts,
+  managementStageCounts,
   managementUrl,
   parseManagementQuery,
   serializeManagementQuery,
@@ -266,47 +266,69 @@ describe("buildRequirementHierarchy", () => {
   });
 });
 
-describe("phase derivation", () => {
-  const phaseOf = (input: ManagementHierarchyInput, id = "REQ-101") =>
-    buildRequirementHierarchy(input).find((node) => node.requirement.id === id)?.phase;
+describe("chainStage derivation", () => {
+  const stageOf = (input: ManagementHierarchyInput, id = "REQ-101") =>
+    buildRequirementHierarchy(input).find((node) => node.requirement.id === id)?.chainStage;
 
-  it("reports research for an Epic with no docs or children", () => {
-    expect(phaseOf(hierarchyInput([req()]))).toBe("research");
+  it("reports research for an Epic with no docs evidence or children", () => {
+    const stage = stageOf(hierarchyInput([req()]));
+    expect(stage?.key).toBe("research");
+    expect(stage?.traceHint).toContain("backlog");
   });
 
-  it("reports docs once analysis started or children exist", () => {
-    expect(phaseOf(hierarchyInput([req({ lifecycle: "analyzing" })]))).toBe("docs");
-    expect(phaseOf(hierarchyInput([req(), featureRow()]))).toBe("docs");
+  it("reports scope once analysis evidence exists and marks unread gates conservatively", () => {
+    const stage = stageOf(hierarchyInput([req({ lifecycle: "analyzing", specStatus: "draft" })]));
+    expect(stage?.key).toBe("scope");
+    expect(stage?.trace).toEqual({
+      kind: "analysis-gate",
+      key: "gate_2",
+      label: "范围确认",
+      state: "unread",
+    });
+    expect(stage?.traceHint).toContain("未读取门禁记录");
   });
 
-  it("reports dev when a child has a dev issue", () => {
-    const input = hierarchyInput([req(), featureRow()], {
+  it("keeps an Epic's own authoritative stage even when it has children", () => {
+    const epic = buildRequirementHierarchy(hierarchyInput([req(), featureRow()]))[0]!;
+    expect(epic.chainStage.key).toBe("research");
+    expect(epic.children[0]!.chainStage.key).toBe("scope");
+  });
+
+  it("delegates to the earliest active child stage when the Epic itself is in development", () => {
+    const input = hierarchyInput([req({ statusKey: "flow_dev", lifecycle: "in_dev" }), featureRow({ statusKey: "flow_dev" })], {
       "issue-104": [childIssue()],
     });
     const epic = buildRequirementHierarchy(input)[0]!;
-    expect(epic.phase).toBe("dev");
-    expect(epic.children[0]!.phase).toBe("dev");
+    expect(epic.chainStage.key).toBe("develop");
+    expect(epic.chainStage.trace).toEqual({
+      kind: "pipeline-node",
+      key: "flow_dev",
+      label: "开发中",
+    });
+    expect(epic.children[0]!.chainStage.key).toBe("develop");
   });
 
-  it("reports done when every child has a finished dev issue", () => {
-    const input = hierarchyInput([req(), featureRow()], {
-      "issue-104": [childIssue({ status: "done", status_category: "done" })],
-    });
+  it("reports done when every child is done", () => {
+    const input = hierarchyInput(
+      [req({ statusKey: "flow_dev", lifecycle: "in_dev" }), featureRow({ statusKey: "done", lifecycle: "released" })],
+      { "issue-104": [childIssue({ status: "done", status_category: "done" })] },
+    );
     const epic = buildRequirementHierarchy(input)[0]!;
     expect(epic.children[0]!.devState).toBe("done");
-    expect(epic.phase).toBe("done");
+    expect(epic.children[0]!.chainStage.key).toBe("done");
+    expect(epic.chainStage.key).toBe("done");
   });
 
-  it("reports terminated when the Epic itself is cancelled", () => {
-    expect(phaseOf(hierarchyInput([req({ lifecycle: "terminated" })]))).toBe("terminated");
+  it("reports cancelled when the Epic itself is cancelled", () => {
+    expect(stageOf(hierarchyInput([req({ lifecycle: "terminated" })]))?.key).toBe("cancelled");
   });
 
-  it("reports terminated when every child is terminated", () => {
+  it("keeps the Epic's own stage when every child is cancelled", () => {
     const input = hierarchyInput([
-      req(),
+      req({ statusKey: "flow_dev", lifecycle: "in_dev" }),
       featureRow({ lifecycle: "terminated", group: "terminal", statusKey: "cancelled" }),
     ]);
-    expect(phaseOf(input)).toBe("terminated");
+    expect(stageOf(input)?.key).toBe("develop");
   });
 });
 
@@ -470,6 +492,7 @@ describe("filters, counts and URL state", () => {
     projectId: "p2",
     priority: "可选",
     lifecycle: "analyzing",
+    specStatus: "draft",
     sourceTrace: trace(),
   });
   const nodes = buildRequirementHierarchy(
@@ -490,9 +513,15 @@ describe("filters, counts and URL state", () => {
   );
   const epicChild = (node: ManagedRequirementNode) => node.children[0];
 
-  it("filters by phase, source, project, priority, blocked and text", () => {
-    const dev = filterManagementNodes(nodes, { ...DEFAULT_MANAGEMENT_QUERY, phase: "dev" });
-    expect(dev.map((node) => node.requirement.id)).toEqual(["REQ-101"]);
+  it("filters by stage, source, project, priority, blocked and text", () => {
+    const scope = filterManagementNodes(nodes, { ...DEFAULT_MANAGEMENT_QUERY, phase: "scope" });
+    expect(scope.map((node) => node.requirement.id)).toEqual(["REQ-098"]);
+
+    expect(
+      filterManagementNodes(nodes, { ...DEFAULT_MANAGEMENT_QUERY, phase: "research" }).map(
+        (node) => node.requirement.id,
+      ),
+    ).toEqual(["REQ-101"]);
 
     expect(
       filterManagementNodes(nodes, { ...DEFAULT_MANAGEMENT_QUERY, project: "p2" }).map(
@@ -547,24 +576,30 @@ describe("filters, counts and URL state", () => {
 
   it("counts tabs under the non-phase filters", () => {
     const query = { ...DEFAULT_MANAGEMENT_QUERY, source: "docs" as const };
-    expect(managementPhaseCounts(nodes, query)).toEqual({
+    expect(managementStageCounts(nodes, query)).toEqual({
       all: 1,
-      research: 0,
-      docs: 0,
-      dev: 1,
+      research: 1,
+      scope: 0,
+      spec: 0,
+      contract: 0,
+      develop: 0,
+      release: 0,
       done: 0,
-      terminated: 0,
+      cancelled: 0,
+      unknown: 0,
     });
-    expect(managementPhaseCounts(nodes, DEFAULT_MANAGEMENT_QUERY)).toMatchObject({
+    expect(managementStageCounts(nodes, DEFAULT_MANAGEMENT_QUERY)).toMatchObject({
       all: 2,
-      docs: 1,
-      dev: 1,
+      research: 1,
+      scope: 1,
     });
+    const total = filterManagementNodes(nodes, { ...DEFAULT_MANAGEMENT_QUERY, phase: "research" });
+    expect(total).toHaveLength(managementStageCounts(nodes, DEFAULT_MANAGEMENT_QUERY).research);
   });
 
   it("round-trips the management query through the URL", () => {
     const query = {
-      phase: "dev" as const,
+      phase: "develop" as const,
       source: "research" as const,
       project: "p1",
       priority: "必达" as const,
@@ -574,12 +609,15 @@ describe("filters, counts and URL state", () => {
     };
     const serialized = serializeManagementQuery(query);
     expect(serialized).toBe(
-      "?phase=dev&source=research&project=p1&priority=%E5%BF%85%E8%BE%BE&blocked=1&q=%E5%AF%BC%E5%87%BA&req=REQ-104",
+      "?phase=develop&source=research&project=p1&priority=%E5%BF%85%E8%BE%BE&blocked=1&q=%E5%AF%BC%E5%87%BA&req=REQ-104",
     );
     expect(parseManagementQuery(serialized)).toEqual(query);
     expect(parseManagementQuery("?phase=unknown&source=other&priority=weird&blocked=0")).toEqual(
       DEFAULT_MANAGEMENT_QUERY,
     );
+    expect(parseManagementQuery("?phase=docs").phase).toBe("all");
+    expect(parseManagementQuery("?phase=dev").phase).toBe("develop");
+    expect(parseManagementQuery("?phase=terminated").phase).toBe("cancelled");
     expect(serializeManagementQuery(DEFAULT_MANAGEMENT_QUERY)).toBe("");
     expect(managementUrl("/acme/cockpit/requirements", DEFAULT_MANAGEMENT_QUERY)).toBe(
       "/acme/cockpit/requirements",

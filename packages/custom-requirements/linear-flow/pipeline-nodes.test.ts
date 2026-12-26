@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { IssueWorkflow } from "@multica/core/types";
 import { DEMO_WORKFLOW_YAML } from "../server/pipeline-console/fixture";
 import {
+  LINEAR_PIPELINE_LEGACY_ALIASES,
   LINEAR_PIPELINE_NODES,
   LINEAR_PIPELINE_STATUS_KEYS,
+  WORKFLOW_STATUS_LABELS,
   isLinearManualGate,
   isLinearPipelineStatus,
   linearNextActionLabel,
@@ -12,6 +14,7 @@ import {
   linearNodeOwnerOf,
   linearPipelineNode,
   pipelineSignoffHref,
+  workflowStatusLabel,
 } from "./pipeline-nodes";
 
 function statusStations(yaml: string): Record<string, string> {
@@ -41,15 +44,17 @@ function statusStations(yaml: string): Record<string, string> {
 }
 
 describe("MULT-237 linear pipeline node vocabulary", () => {
-  it("maps all nine linear keys explicitly with labels matching workflow.yaml", () => {
+  it("maps every linear key explicitly with labels matching workflow.yaml", () => {
     expect(LINEAR_PIPELINE_STATUS_KEYS).toEqual([
       "todo",
       "flow_design",
       "flow_design_review",
-      "station_7",
+      "flow_dev",
+      "flow_self_review",
       "stage_4",
       "flow_review",
       "flow_merge",
+      "flow_blocked",
       "done",
       "cancelled",
     ]);
@@ -61,8 +66,34 @@ describe("MULT-237 linear pipeline node vocabulary", () => {
     }
     expect(isLinearPipelineStatus("mystery_status")).toBe(false);
     expect(linearPipelineNode("mystery_status")).toBeNull();
-    expect(linearNodeLabel("flow_review")).toBe("人工审核");
+    expect(linearNodeLabel("flow_review")).toBe("人工验收");
+    expect(linearNodeLabel("flow_merge")).toBe("待合并/批量发版");
+    expect(linearNodeLabel("flow_design_review")).toBe("方案确认");
+    expect(linearNodeLabel("stage_4")).toBe("业务验证");
+    expect(linearNodeLabel("flow_dev")).toBe("开发中");
+    expect(linearNodeLabel("flow_self_review")).toBe("AI 代码自审");
+    expect(linearNodeLabel("flow_blocked")).toBe("阻塞/需介入");
+    expect(linearNodeLabel("done")).toBe("已完成");
     expect(linearNodeLabel("mystery_status")).toBeNull();
+  });
+
+  it("keeps station_7 as a legacy alias for flow_dev", () => {
+    expect(LINEAR_PIPELINE_LEGACY_ALIASES).toEqual({ station_7: "flow_dev" });
+    expect(isLinearPipelineStatus("station_7")).toBe(true);
+    expect(linearPipelineNode("station_7")?.key).toBe("flow_dev");
+    expect(linearNodeLabel("station_7")).toBe("开发中");
+    expect(linearNextActionLabel("station_7")).toBe("等待开发与自测");
+  });
+
+  it("exposes one shared workflow status label vocabulary", () => {
+    expect(WORKFLOW_STATUS_LABELS.backlog).toBe("需求池");
+    for (const key of LINEAR_PIPELINE_STATUS_KEYS) {
+      expect(workflowStatusLabel(key)).toBe(LINEAR_PIPELINE_NODES[key].label);
+    }
+    expect(workflowStatusLabel("station_7")).toBe("开发中");
+    expect(workflowStatusLabel("backlog")).toBe("需求池");
+    expect(workflowStatusLabel("mystery_status")).toBeNull();
+    expect(workflowStatusLabel(null)).toBeNull();
   });
 
   it("keeps 人工门禁 as an attribute instead of part of any node name", () => {

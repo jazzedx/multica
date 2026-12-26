@@ -271,6 +271,7 @@ function requirementRow(overrides: Partial<WorkbenchRequirement> & { id: string 
     status: "需求调研",
     priority: "必达",
     specStatus: "draft",
+    approvedGates: [],
     openQuestions: 0,
     slices: { done: 0, total: 0 },
     todos: [],
@@ -4582,7 +4583,9 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
     const card = container.querySelector('[data-gate-card="gate_3"]') as HTMLElement;
     const scrollIntoView = vi.fn();
     card.scrollIntoView = scrollIntoView;
-    fireEvent.click(container.querySelector("[data-epic-next-action]") as HTMLElement);
+    fireEvent.click(
+      container.querySelector("[data-epic-next-strip] [data-epic-next-action]") as HTMLElement,
+    );
     expect(scrollIntoView).toHaveBeenCalledWith({ block: "start" });
 
     const output = container.querySelector("[data-epic-output]") as HTMLElement;
@@ -5745,7 +5748,7 @@ describe("MULT-160 L0→L1 split tree, per-L1 artifacts and backlinks", () => {
       tree.querySelector('[data-split-ued="REQ-0242"]')?.getAttribute("data-split-doc-state"),
     ).toBe("present");
     expect(tree.querySelectorAll('[data-split-node="REQ-0243"]')).toHaveLength(1);
-    expect(tree.querySelector('[data-split-gate="REQ-0243"]')?.textContent).toContain("契约确认");
+    expect(tree.querySelector('[data-split-gate="REQ-0243"]')?.textContent).toContain("设计确认");
 
     const toggle = tree.querySelector('[data-split-root-toggle="REQ-0241"]') as HTMLElement;
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
@@ -6567,9 +6570,9 @@ describe("MULT-231 L0→L1 split tree status accuracy", () => {
     expect(tree.querySelector('[data-split-gate="MULT-228"]')).toBeNull();
     expect(tree.querySelector('[data-split-prd="MULT-228"]')).toBeNull();
     expect(tree.querySelector('[data-split-ued="MULT-228"]')).toBeNull();
-    expect(tree.querySelector('[data-split-status="MULT-228"]')?.textContent).toBe("方案设计");
+    expect(tree.querySelector('[data-split-status="MULT-228"]')?.textContent).toBe("研发");
     expect(tree.querySelector('[data-split-next-action="MULT-228"]')?.textContent).toContain(
-      "方案设计确认",
+      "等待方案设计完成",
     );
     expect(tree.querySelector('[data-split-pending="MULT-228"]')).toBeNull();
     expect(tree.textContent).not.toContain("待确认 0");
