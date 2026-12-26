@@ -915,6 +915,27 @@ func TestExperienceFeedbackMultipleLinks(t *testing.T) {
 	if _, err := testPool.Exec(t.Context(), "UPDATE issue SET status='in_progress' WHERE id=$1 OR id=$2", b, c); err != nil {
 		t.Fatal(err)
 	}
+	assigneeID := seedExperienceFeedbackMember(t, "member")
+	squadLeaderID := createHandlerTestAgent(t, "linked-task-squad-leader", nil)
+	var squadID string
+	if err := testPool.QueryRow(t.Context(), `
+		INSERT INTO squad (workspace_id, name, description, leader_id, creator_id)
+		VALUES ($1, 'linked-task-squad', '', $2, $3)
+		RETURNING id::text
+	`, testWorkspaceID, squadLeaderID, testUserID).Scan(&squadID); err != nil {
+		t.Fatalf("seed squad: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = testPool.Exec(context.Background(), `DELETE FROM squad WHERE id = $1`, squadID)
+	})
+	if _, err := testPool.Exec(t.Context(),
+		"UPDATE issue SET assignee_type='member', assignee_id=$1 WHERE id=$2", assigneeID, b); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testPool.Exec(t.Context(),
+		"UPDATE issue SET assignee_type='squad', assignee_id=$1 WHERE id=$2", squadID, c); err != nil {
+		t.Fatal(err)
+	}
 	detail := func(user string) ExperienceFeedbackListItem {
 		req := withURLParams(asUser(newRequest(http.MethodGet, path, nil), user), "id", testWorkspaceID, "ref", created.DisplayID)
 		var item ExperienceFeedbackListItem
@@ -923,6 +944,10 @@ func TestExperienceFeedbackMultipleLinks(t *testing.T) {
 	}
 	if v := detail(testUserID); len(v.LinkedIssues) != 2 || v.LinkedIssue.Status != "in_progress" || v.LinkedIssues[1].StatusCategory != "in_progress" {
 		t.Fatalf("status: %+v", v.LinkedIssues)
+	}
+	if v := detail(testUserID); v.LinkedIssues[0].AssigneeType != "squad" || v.LinkedIssues[0].AssigneeName != "linked-task-squad" ||
+		v.LinkedIssues[1].AssigneeType != "member" || v.LinkedIssues[1].AssigneeID != assigneeID || v.LinkedIssues[1].AssigneeName != "VTX122 member" {
+		t.Fatalf("assignee: %+v", v.LinkedIssues)
 	}
 	var project struct{ ID string }
 	createPrivateProjectAs(t, testUserID, "private-"+created.ID).Want(http.StatusCreated).JSON(&project)

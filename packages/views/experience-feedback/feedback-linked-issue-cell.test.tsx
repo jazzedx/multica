@@ -171,6 +171,34 @@ describe("FeedbackLinkedIssueCell", () => {
     expect(onRowClick).not.toHaveBeenCalled();
   });
 
+  it("shows the linked task's assignee beside its status", () => {
+    renderCell(
+      <FeedbackLinkedIssueCell
+        row={buildRow({
+          linked_issue: {
+            id: "i-1",
+            identifier: "VERT-FEAT-6",
+            status: "in_progress",
+            status_category: "in_progress",
+            assignee_name: "zhangwei",
+          },
+        })}
+      />,
+    );
+    expect(screen.getByRole("link", { name: "VERT-FEAT-6" })).toBeInTheDocument();
+    expect(screen.getByText("in_progress")).toBeInTheDocument();
+    expect(screen.getByText("zhangwei")).toBeInTheDocument();
+  });
+
+  it("names an unassigned linked task instead of leaving it blank", () => {
+    renderCell(
+      <FeedbackLinkedIssueCell
+        row={buildRow({ linked_issue: { id: "i-1", identifier: "VERT-FEAT-6" } })}
+      />,
+    );
+    expect(screen.getByText("未指派")).toBeInTheDocument();
+  });
+
   it("disables editing without a handler", () => {
     renderCell(
       <FeedbackLinkedIssueCell

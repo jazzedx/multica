@@ -136,6 +136,11 @@ type ExperienceFeedbackLinkedIssueView struct {
 	StatusName     string `json:"status_name,omitempty"`
 	ID             string `json:"id"`
 	Identifier     string `json:"identifier"`
+	// Assignee names the linked task's current owner (member, agent or squad),
+	// so the list can show who works on the task without a second lookup.
+	AssigneeType string `json:"assignee_type,omitempty"`
+	AssigneeID   string `json:"assignee_id,omitempty"`
+	AssigneeName string `json:"assignee_name,omitempty"`
 }
 
 type ExperienceFeedbackPermissions struct {

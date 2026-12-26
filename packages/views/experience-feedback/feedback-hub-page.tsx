@@ -292,24 +292,6 @@ export function FeedbackHubPage() {
   });
   const { mutate: transitionStatus } = transitionStatusMutation;
 
-  const assignMutation = useMutation({
-    mutationFn: ({
-      row,
-      handler,
-    }: { row: ExperienceFeedbackListItem; handler: { type: "member"; id: string } }) =>
-      api.transitionExperienceFeedback(wsId, row.display_id, {
-        action: "set_handler",
-        handler_type: handler.type,
-        handler_id: handler.id,
-      }),
-    onSuccess: async () => {
-      await invalidateFeedback();
-      toast.success(t(($) => $.feedback_ui.toast.handler_updated));
-    },
-    onError: (err) => writeFailed(err, t(($) => $.feedback_ui.toast.assign_failed)),
-  });
-  const { mutate: assignHandler } = assignMutation;
-
   const linkMutation = useMutation({
     mutationFn: ({
       row,
@@ -422,13 +404,6 @@ export function FeedbackHubPage() {
     [linkIssue],
   );
 
-  const handleAssign = useCallback(
-    (row: ExperienceFeedbackListItem, handler: { type: "member"; id: string }) => {
-      assignHandler({ row, handler });
-    },
-    [assignHandler],
-  );
-
   // The list memoizes its columns on these props; inline objects and
   // closures would rebuild every row on each keystroke or refetch.
   const handleCreate = useCallback(() => setCreateOpen(true), []);
@@ -441,14 +416,6 @@ export function FeedbackHubPage() {
       wsId,
       selected: filter.submitterIds,
       onChange: (submitterIds: string[]) => updateFilter({ ...filter, submitterIds }),
-    }),
-    [wsId, filter, updateFilter],
-  );
-  const assigneeFilter = useMemo(
-    () => ({
-      wsId,
-      selected: filter.assigneeIds,
-      onChange: (assigneeIds: string[]) => updateFilter({ ...filter, assigneeIds }),
     }),
     [wsId, filter, updateFilter],
   );
@@ -622,7 +589,6 @@ export function FeedbackHubPage() {
               onOpenRow={openDetail}
               onEditRow={handleEditRow}
               onDeleteRow={handleDelete}
-              onAssignRow={handleAssign}
               onLinkRow={handleLink}
               onTransitionStatus={handleTransitionStatus}
               onViewWorkflow={handleViewWorkflow}
@@ -631,7 +597,6 @@ export function FeedbackHubPage() {
               handoverPending={handoverPending}
               deletePending={deleteMutation.isPending}
               submitterFilter={submitterFilter}
-              assigneeFilter={assigneeFilter}
               linkedStatusFilter={linkedStatusFilter}
               sort={listSort}
               footer={
