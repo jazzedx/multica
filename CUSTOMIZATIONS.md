@@ -1378,7 +1378,7 @@ the issue to `阻塞/需介入` (`flow_blocked`) manually or by command, with th
 blocking reason in a comment, for the owner to resolve. `阻塞/需介入` states
 the same rule in its work summary.
 The stages marked `skippable` (方案设计 / AI 代码自审 / 业务验证 / 人工验收 in the seed) can be jumped over
-from the preceding stage; both flags are editable per column in the
+from the preceding stage, even when that stage's handler advances on its own; both flags are editable per column in the
 workflow editor. Status keys are `backlog`, `todo`, `flow_design`, `flow_design_review`, `flow_dev`, `flow_self_review`, `stage_4`
 (legacy shared key), `flow_review`, `flow_merge`, `flow_blocked`, `done`, `cancelled`. The declaration sets
 `ReuseNamedStatuses`, so a workspace that already has an active status with the
@@ -1427,6 +1427,7 @@ move when the issue's project is bound to a non-default workflow.
 | `packages/views/locales/*/issues.json` (all 9 locales) | `workflows.handoff.{confirm_before_advance,confirm_before_advance_hint,skippable,skippable_hint}` copy | Low. Additive i18n keys. |
 | `packages/custom-requirements/collab/workflow.ts` | Treat `flow_*` stage keys like legacy `stage_*` keys so person-handled pipeline stages render as stage cards; the workspace's first non-default workflow is the fallback flow | Low. Own custom package; Default is never used as a fallback. |
 | `packages/custom-requirements/linear-flow/{model,model.test,linear-flow-panel,copy,index}.ts(x)` | New custom files: stage plan model, confirm/skip bar with Chinese copy constants, tests. **Removed 2026-12-25 (VTX-315):** the stage bar was merged into the shared workflow bar (`packages/views/workflows/issue-workflow-bar.tsx`), whose stage plan lives in `packages/core/issue-workflows/stage-plan.ts`. `pipeline-nodes.ts` stays. | Low. Own custom package. |
+| `packages/core/issue-workflows/stage-plan.ts`, `packages/views/workflows/issue-workflow-bar.tsx` | `planWorkflowStage` offers the skip action for a skippable next stage even when the current stage advances on its own (`advance` may be null); the bar renders the skip button without an advance button | Low. Fixes `skippable` being dead in config-driven pipelines where agent stages auto-advance; re-apply on merges touching the workflow bar. |
 | `packages/custom-requirements/package.json` | Export `./linear-flow` — removed 2026-12-25 (VTX-315) with the stage bar. | Low. Registry line. |
 | `apps/web/app/[workspaceSlug]/(dashboard)/issues/[id]/page.tsx` | Mount `<LinearFlowBar issueId={id} />` next to `RequirementCoveragePanel` — mount removed 2026-12-25 (VTX-315); the workflow bar inside `IssueDetail` now shows the stage action. | Low. Thin mount point; the bar renders nothing outside a custom workflow. |
 

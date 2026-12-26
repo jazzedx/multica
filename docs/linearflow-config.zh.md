@@ -52,7 +52,7 @@
 | `instructions_file` | 可选；节点交接指令文件，留空时用 `description` |
 | `executor` | `agent` / `member` / `none` |
 | `agent` | `executor: agent` 时必填，须在 `agents` 中；其他执行者时必须为空 |
-| `confirm_before_advance` / `skippable` / `member_exit` / `own_breaker` | 规则开关；`own_breaker: true` 表示指令自带熔断规则，不再追加 `workflow.circuit_breaker_rule` |
+| `confirm_before_advance` / `skippable` / `member_exit` / `own_breaker` | 规则开关；`own_breaker: true` 表示指令自带熔断规则，不再追加 `workflow.circuit_breaker_rule`；`skippable: true` 表示在上一环节可直接跳过本环节进入再下一环节（上一环节自动流转时同样提供跳过） |
 | `next_status_key` / `back_status_key` | 流转目标，须是 `statuses` 中的键 |
 
 ### 占位符
