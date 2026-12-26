@@ -630,24 +630,52 @@ describe("RequirementManagementPage", () => {
     expect(screen.getByRole("dialog", { name: COPY.detail.title })).toBeTruthy();
   });
 
-  it("links the primary actions to the research and docs workbenches", async () => {
+  it("keeps one primary create action in the header and opens the manual dialog from the secondary button", async () => {
     renderPage();
     await screen.findByText("订单导出与批量对账");
-    fireEvent.click(screen.getByRole("button", { name: COPY.createEpic }));
+    const header = screen.getByRole("heading", { name: COPY.pageTitle }).closest("header")!;
+    const primary = within(header).getByRole("button", { name: COPY.createEpic });
+    const secondary = within(header).getByRole("button", { name: COPY.manualOpen });
+    expect(primary.className).toContain("bg-primary");
+    expect(secondary.className).not.toContain("bg-primary");
+    expect(within(header).getAllByRole("button").filter((b) => b.className.includes("bg-primary"))).toEqual([
+      primary,
+    ]);
+
+    fireEvent.click(primary);
     await waitFor(() => expect(mocks.navUrl).toContain("/acme/cockpit/research"));
     expect(mocks.navUrl).toContain("zone=output");
 
-    fireEvent.click(screen.getByRole("button", { name: COPY.openDocsWorkbench }));
-    await waitFor(() => expect(mocks.navUrl).toContain("/acme/cockpit/docs"));
+    fireEvent.click(secondary);
+    expect(await screen.findByRole("dialog", { name: COPY.manualTitle })).toBeTruthy();
   });
 
-  it("shows the empty state with a create-Epic action when there are no requirements", async () => {
+  it("offers the docs workbench entry only in the selected Epic's detail panel", async () => {
+    renderPage();
+    await screen.findByText("订单导出与批量对账");
+    expect(screen.queryByRole("button", { name: COPY.detail.openDocs })).toBeNull();
+
+    fireEvent.click(document.querySelector('[data-requirement="REQ-101"]') as HTMLElement);
+    await waitFor(() => expect(mocks.navUrl).toContain("req=REQ-101"));
+    const detail = await screen.findByLabelText(COPY.detail.title);
+    fireEvent.click(within(detail).getByRole("button", { name: COPY.detail.openDocs }));
+    await waitFor(() => expect(mocks.navUrl).toContain("/acme/cockpit/docs"));
+    expect(mocks.navUrl).toContain("req=REQ-101");
+  });
+
+  it("shows the empty state with the same two create paths and hierarchy", async () => {
     mocks.issues = [];
     mocks.total = 0;
     renderPage();
-    expect(await screen.findByText(COPY.emptyTitle)).toBeTruthy();
+    const empty = (await screen.findByText(COPY.emptyTitle)).closest("div")!;
     expect(screen.getByText(COPY.emptyHint)).toBeTruthy();
-    fireEvent.click(screen.getAllByRole("button", { name: COPY.createEpic })[0]!);
+    const manual = within(empty).getByRole("button", { name: COPY.manualOpen });
+    const create = within(empty).getByRole("button", { name: COPY.createEpic });
+    expect(manual.className).not.toContain("bg-primary");
+    expect(create.className).toContain("bg-primary");
+    fireEvent.click(manual);
+    expect(await screen.findByRole("dialog", { name: COPY.manualTitle })).toBeTruthy();
+    fireEvent.click(create);
     await waitFor(() => expect(mocks.navUrl).toContain("/acme/cockpit/research"));
     expect(mocks.navUrl).toContain("zone=output");
   });

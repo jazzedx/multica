@@ -1533,6 +1533,20 @@ Seams in upstream files:
 
 `packages/custom-requirements/management/` 的层级表格由 7 列收为 4 列（需求 / 层级、当前进展、研发 Issue、更新 / 操作；展开/收起按钮并入「需求 / 层级」列编号前，去掉「展开」「来源」「文档 / 拆分」列，来源与文档信息只保留在详情中）。表格改为 `table-fixed`、`min-w-[600px]`，列宽 自适应 / 136 / 284 / 136px，去掉原 `min-w-[1120px]`；标题与副信息 `truncate` + `title`，Issue chips 不换行并收紧内边距（`px-1.5`，284px 列内两两并排，Epic 行高 129px → 81px，1280×800 首屏可见 ≥ 8 行），Epic 阶段说明改为徽标 `title`，Feature 行不再重复首个研发 Issue 编号；选中行底色改为 `bg-surface-selected`。右侧常驻 372px 详情面板与未选中空占位删除，详情改为按需右侧 `Sheet`（新增 `requirement-sheet.tsx`，480px、小屏占满，标题「需求详情」），复用现有 `RequirementDetailPanel` 区块（去掉其 `aside` 外壳，标题层级改为 h3/h4）；关闭（Esc / 关闭按钮 / 遮罩）清除 `?req=` 并把焦点还给触发行，触发行被筛选隐藏时聚焦表格容器（`data-requirement-table`、`tabIndex=-1`）。不改接口 / 表 / 迁移 / URL 参数 / 依赖；`model.ts` 与 `use-management-requirements.ts` 不变。
 
+## 需求管理导航与页头入口收敛（VTX-434）
+
+需求管理从 FDE 工作台页头收进应用左侧 rail，成为与「FDE 工作台」并列的独立入口：新增 rail 空间 `requirements`（`RAIL_SPACES` 末尾；`spaceForPath` 先识别 `/cockpit/requirements`，`/cockpit/research|docs|dev|pipeline` 仍归 `cockpit`，`/requirements/*` 仍归 `work`），路由图标 `ListChecks`，`app-rail` 在 `cockpit` 之后追加条目，9 个 locale 的 `layout.nav.requirements` =「需求管理」；在需求管理页只点亮「需求管理」，不再点亮「FDE 工作台」。FDE 工作台页头的「需求管理」入口由外框按钮改为文字链接（`variant="link"`），三个工作台切换组、流水线控制台、选择器与快速录入不变。需求管理页头只保留主按钮「新建 Epic」（去调研工作台）与次级按钮「手工录入 Epic」（打开手工录入 Epic 弹窗）；移除页头「进入文档工作台」，仅在选中 Epic 后的详情面板操作区提供；无 Epic 的空态保留同样两条路径与主次。本地 rail 顺序 `multica_rail_order` 缺 `requirements` 时由既有 `resolveRailOrder` 插到 `cockpit` 之后，无需迁移。不新增接口 / 表 / 迁移 / URL 参数 / 依赖。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/core/paths/spaces.ts` | `AppSpaceId`、`RAIL_SPACES` 增 `requirements`；`spaceForPath` 先识别 `/cockpit/requirements` | Low. Registry entry only; other cockpit and `/requirements/*` routes keep their space. |
+| `packages/core/paths/route-icons.ts`, `packages/views/layout/route-icon-components.tsx` | `RouteIconName` 增 `ListChecks`；`resolveRouteIconName` 识别 `/cockpit/requirements`；组件登记 `ListChecks` | Low. Registry entries only. |
+| `packages/views/layout/app-rail.tsx` | `items` 增 `requirements` 条目（在 `cockpit` 之后） | Low. Rail entry only. |
+| `packages/views/locales/*/layout.json` | 9 个 locale 增 `nav.requirements` =「需求管理」 | Low. i18n keys only. |
+| `packages/ui/icons/drawings/drawings.mjs`（生成 `glyphs.ts` / `index.ts`） | `ListChecks` 补圆角主体（`icon-body`）供导航激活态着色 | Low. Glyph body marker only; name and meaning unchanged. |
+| `packages/custom-requirements/cockpit/cockpit-page.tsx` | 页头「需求管理」按钮 `variant="outline"` → `variant="link"` | Low. Own custom package UI. |
+| `packages/custom-requirements/management/{requirement-management-page.tsx,copy.ts}` | 页头移除「进入文档工作台」；`createEpic` 文案改为「新建 Epic」、`manualOpen` 改为「手工录入 Epic」，删除未使用的 `openDocsWorkbench` | Low. Own custom package UI. |
+
 ## 流水线控制台（原生数据只读投影）
 
 流水线控制台（`/cockpit/pipeline`）不再读取独立的 `pipeline/state` git 分支，也不新增任何表或迁移：Go 只读聚合接口 `GET /api/pipeline-console/snapshot` 直接读取原生 `issue` / `issue_status` / `issue_workflow` / `project` / `agent_task_queue` / `issue_dependency` / `issue_blocker` / `comment` 与成员/Agent/小队名称，投影为控制台快照；人工决策与后续操作改为写回原生 API（Issue 评论/状态、任务取消、`PATCH /api/issue-workflows/{id}`）。设置页、证据库、追溯链已整体删除；`mode=demo` 保留前端演示 fixture。控制台支持需求树（根 Issue 及其子 Issue）与单 Issue 两种维度，不要求必须存在父需求 Issue。

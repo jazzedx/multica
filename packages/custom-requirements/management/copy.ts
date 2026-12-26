@@ -15,8 +15,8 @@ export const MANAGEMENT_COPY = {
   pageTitle: "需求管理",
   pageHint:
     "按 Epic → Feature/Story → 研发 Issue 汇总需求：Epic 来自调研工作台，文档工作台产出 Feature/Story，研发工作台由 Feature/Story 创建研发 Issue。",
-  createEpic: "去调研工作台新建 Epic",
-  manualOpen: "手工录入",
+  createEpic: "新建 Epic",
+  manualOpen: "手工录入 Epic",
   manualTitle: "手工录入 Epic",
   manualHint:
     "直接录入一条 Epic 需求；会自动带上「需求」标签、需求层级 L0（Epic）与「## 来源追溯」，创建后出现在当前列表与所选项目的调研工作台。",
@@ -36,7 +36,6 @@ export const MANAGEMENT_COPY = {
   manualLabelMissing: "工作区缺少「需求」标签，请先完成需求管理初始化后再录入。",
   manualCreateFailed: "Epic 录入失败：",
   manualCreated: (id: string) => `已录入 Epic ${id}`,
-  openDocsWorkbench: "进入文档工作台",
   openDevWorkbench: "进入研发工作台",
   openResearchWorkbench: "进入调研工作台",
   loading: "正在加载需求…",

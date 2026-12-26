@@ -92,6 +92,11 @@
   .wb-btn:hover { color: var(--text); }
   .wb-btn.active { background: #fff; color: var(--text); box-shadow: var(--shadow); }
   .wb-btn .dot { width: 6px; height: 6px; border-radius: 99px; background: var(--primary); }
+  .wb-jump {
+    padding: 5px 4px; border-radius: 7px; font-size: 12.5px; font-weight: 600;
+    color: var(--primary); text-decoration: underline; text-underline-offset: 3px;
+  }
+  .wb-jump:hover { color: var(--primary); opacity: .8; }
   .head-right { margin-left: auto; display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
   .avatar {
     width: 26px; height: 26px; border-radius: 99px; background: #e0e7ff; color: #3730a3;
@@ -429,8 +434,8 @@
       <button class="wb-btn" id="nav-research" onclick="setScreen('research')">调研工作台</button>
       <button class="wb-btn" id="nav-docs" onclick="setScreen('docs')">文档工作台</button>
       <button class="wb-btn" id="nav-dev" onclick="setScreen('dev')">研发工作台</button>
-      <button class="wb-btn active" id="nav-mgmt" onclick="setScreen('mgmt')"><span class="dot"></span>需求管理</button>
     </nav>
+    <button class="wb-jump active" id="nav-mgmt" onclick="setScreen('mgmt')">需求管理</button>
     <div class="head-right">
       <span id="ctx-project">工作区：全部项目</span>
       <span class="avatar">敏</span>
@@ -446,6 +451,7 @@
       <span>以 Epic 为根、Feature/Story 为子、研发 Issue 为叶子，一张台账看全链路。</span>
       <span>Epic 行可展开；选中任意节点在右侧看链路、来源追溯与研发 Issue 状态。</span>
       <span class="tradeoff">管理动作下沉到各工作台：新建 Epic 默认去调研工作台，需求管理保留「手工录入 Epic」入口（已确认口径）；PRD/UED 去文档工作台，创建研发 Issue 去研发工作台。</span>
+      <span class="tradeoff">入口：需求管理在应用左侧 rail 有独立入口（/cockpit/requirements），不属于 FDE 工作台的三个工作台；FDE 工作台顶部只保留「需求管理」文字跳转。</span>
     </div>
 
     <div class="page">
@@ -455,9 +461,8 @@
           <p class="page-sub">Epic 由调研工作台或手工输入产出；文档工作台选择 Epic 进行 PRD/UED 设计并产出 Feature/Story；研发工作台将 Feature/Story 创建为 Multica Issue，进入可配置的工作流。</p>
         </div>
         <div class="head-actions">
-          <button class="btn" onclick="toast('示例：手工录入 Epic（已确认口径，保留入口）')">手工录入</button>
-          <button class="btn btn-primary" onclick="setScreen('research')">＋ 去调研工作台新建 Epic</button>
-          <button class="btn" onclick="setScreen('docs')">进入文档工作台</button>
+          <button class="btn" onclick="toast('示例：手工录入 Epic（已确认口径，保留入口）')">手工录入 Epic</button>
+          <button class="btn btn-primary" onclick="setScreen('research')">＋ 新建 Epic</button>
         </div>
       </div>
 
