@@ -19,8 +19,7 @@
     "settings": "设置",
     "views": "视图",
     "docs": "知识库",
-    "cockpit": "FDE 工作台",
-    "requirements": "需求管理"
+    "cockpit": "FDE 工作台"
   },
   "tab": {
     "issue": "任务",
