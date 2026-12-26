@@ -244,7 +244,7 @@ export function WelinkNotifyPage() {
               if (appIdInput.trim() && appSecretInput.trim()) saveApp.mutate();
             }}
           >
-            <div className="space-y-1">
+            <div className="flex flex-col gap-1">
               <label className="text-label text-muted-foreground" htmlFor="welink-app-id">
                 {t(($) => $.app_access.app_id_label)}
               </label>
@@ -258,7 +258,7 @@ export function WelinkNotifyPage() {
                 data-testid="welink-app-id-input"
               />
             </div>
-            <div className="space-y-1">
+            <div className="flex flex-col gap-1">
               <label className="text-label text-muted-foreground" htmlFor="welink-app-secret">
                 {t(($) => $.app_access.app_secret_label)}
               </label>
