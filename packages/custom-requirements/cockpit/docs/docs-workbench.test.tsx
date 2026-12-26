@@ -6656,14 +6656,20 @@ describe("VTX-338 docs workbench unified chat shell", () => {
 
     const onlyArtifacts = container.querySelector("[data-only-artifacts-toggle]") as HTMLElement;
     const collapse = container.querySelector("[data-collapse-chat-toggle]") as HTMLElement;
+    const panel = container.querySelector("[data-artifact-panel]") as HTMLElement;
+    expect(panel.classList.contains("hidden")).toBe(true);
     fireEvent.click(onlyArtifacts);
     expect(root.getAttribute("data-docs-chat-view")).toBe("only-artifacts");
     expect(onlyArtifacts.getAttribute("aria-pressed")).toBe("true");
     expect(collapse.getAttribute("aria-pressed")).toBe("false");
     expect(surface()).toBeNull();
+    expect(panel.classList.contains("hidden")).toBe(false);
+    expect(panel.classList.contains("flex")).toBe(true);
+    expect(panel.classList.contains("flex-1")).toBe(true);
 
     fireEvent.click(onlyArtifacts);
     expect(surface()?.getAttribute("data-chat-collapsed")).toBe("false");
+    expect(panel.classList.contains("hidden")).toBe(true);
 
     fireEvent.click(collapse);
     expect(collapse.getAttribute("aria-pressed")).toBe("true");

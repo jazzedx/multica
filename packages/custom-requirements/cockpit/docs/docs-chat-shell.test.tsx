@@ -1040,13 +1040,15 @@ describe("MULT-281 docs chat controls, composer copy and aligned labels", () => 
     expect(onlyArtifacts.getAttribute("aria-pressed")).toBe("true");
     expect(collapse.getAttribute("aria-pressed")).toBe("false");
     expect(container.querySelector("[data-chat-surface]")).toBeNull();
-    expect(
-      (container.querySelector("[data-artifact-panel]") as HTMLElement).className,
-    ).toContain("flex-1");
+    const panel = container.querySelector("[data-artifact-panel]") as HTMLElement;
+    expect(panel.className.split(/\s+/)).not.toContain("hidden");
+    expect(panel.className.split(/\s+/)).toContain("flex");
+    expect(panel.className.split(/\s+/)).toContain("flex-1");
 
     fireEvent.click(onlyArtifacts);
     expect(root.getAttribute("data-docs-chat-view")).toBe("expanded");
     expect(container.querySelector("[data-chat-surface]")).toBeTruthy();
+    expect(panel.className.split(/\s+/)).toContain("hidden");
 
     fireEvent.click(collapse);
     expect(root.getAttribute("data-docs-chat-view")).toBe("chat-collapsed");
@@ -1107,5 +1109,61 @@ describe("MULT-281 docs chat controls, composer copy and aligned labels", () => 
     expect(container.querySelector("[data-composer-shortcut]")?.textContent).toContain(
       "回复中，可随时停止",
     );
+  });
+
+  it("expands the transcript before sending while chat is collapsed", async () => {
+    const { container } = renderShell();
+    await waitFor(() =>
+      expect(container.querySelector("[data-assistant-current]")?.textContent).toBe("Mika"),
+    );
+    const root = container.querySelector("[data-docs-chat-shell]") as HTMLElement;
+    const collapse = container.querySelector("[data-collapse-chat-toggle]") as HTMLElement;
+    fireEvent.click(collapse);
+    expect(root.getAttribute("data-docs-chat-view")).toBe("chat-collapsed");
+    expect(
+      container.querySelector("[data-chat-surface]")?.getAttribute("data-chat-collapsed"),
+    ).toBe("true");
+
+    fireEvent.click(container.querySelector("[data-test-send]") as HTMLElement);
+    await waitFor(() => expect(root.getAttribute("data-docs-chat-view")).toBe("expanded"));
+    expect(
+      container.querySelector("[data-chat-surface]")?.getAttribute("data-chat-collapsed"),
+    ).toBe("false");
+    await waitFor(() => expect(mocks.assistantBodies.length).toBe(1));
+  });
+
+  it("keeps the collapsed view when stopping a running reply and restores the shortcut hint", async () => {
+    holdAssistantRequest();
+    const { container } = renderShell();
+    await waitFor(() =>
+      expect(container.querySelector("[data-assistant-current]")?.textContent).toBe("Mika"),
+    );
+    const root = container.querySelector("[data-docs-chat-shell]") as HTMLElement;
+    const collapse = container.querySelector("[data-collapse-chat-toggle]") as HTMLElement;
+
+    fireEvent.click(container.querySelector("[data-test-send]") as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector("[data-composer-shortcut]")?.textContent).toContain(
+        "回复中，可随时停止",
+      ),
+    );
+
+    fireEvent.click(collapse);
+    expect(root.getAttribute("data-docs-chat-view")).toBe("chat-collapsed");
+    expect(
+      container.querySelector("[data-chat-surface]")?.getAttribute("data-chat-collapsed"),
+    ).toBe("true");
+
+    fireEvent.click(container.querySelector("[data-test-stop]") as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector("[data-composer-shortcut]")?.textContent).toBe(
+        "Enter 发送 · Shift+Enter 换行",
+      ),
+    );
+    expect(root.getAttribute("data-docs-chat-view")).toBe("chat-collapsed");
+    expect(
+      container.querySelector("[data-chat-surface]")?.getAttribute("data-chat-collapsed"),
+    ).toBe("true");
+    expect(container.querySelector("[data-chat-collapsed-notice]")).toBeTruthy();
   });
 });

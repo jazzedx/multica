@@ -969,6 +969,9 @@ export function DocsChatShell({
           <ChatSurface
             controller={controller}
             sendOverride={async (content: string) => {
+              // Sending from the collapsed notice restores the transcript so
+              // the new turn and the folded message count stay visible.
+              if (chatView === "chat-collapsed") setChatView("expanded");
               const sent = await scenarioChat.send(content);
               if (sent && deliverableRequirementIds.length > 0) setDeliverableContextSent(true);
               return sent;
@@ -1033,8 +1036,10 @@ export function DocsChatShell({
         aria-label={DOCS_COPY.shell.artifactPanelLabel}
         data-artifact-panel
         className={cn(
-          "hidden shrink-0 flex-col border-l border-border bg-background xl:flex",
-          chatView === "only-artifacts" ? "flex-1" : "w-[480px]",
+          "shrink-0 flex-col border-l border-border bg-background",
+          chatView === "only-artifacts"
+            ? "flex flex-1"
+            : "hidden w-[480px] xl:flex",
         )}
       >
         <div className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-1.5">
