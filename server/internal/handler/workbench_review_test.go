@@ -7,6 +7,7 @@ import (
 
 	"github.com/multica-ai/multica/server/internal/custom/knowledgebase"
 	"github.com/multica-ai/multica/server/internal/testutil"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 func researchReviewCall(t *testing.T, userID, method, projectID, suffix string, body any) *testutil.Response {
@@ -211,7 +212,12 @@ func TestResearchReviewDecisionWritesKnowledgeAndRollsBackOn409(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload catalog after mark: %v", err)
 	}
+	afterMarkDocRevision := int64(0)
+	afterMarkDocContent := ""
 	for _, category := range afterMark.Knowledge {
+		if category.Key == "business_rule" && len(category.Documents) > 0 {
+			afterMarkDocRevision = category.Documents[0].Revision
+		}
 		for _, entry := range category.Entries {
 			if entry.ID != "BR-001" {
 				continue
@@ -221,11 +227,24 @@ func TestResearchReviewDecisionWritesKnowledgeAndRollsBackOn409(t *testing.T) {
 			}
 		}
 	}
+	if doc, err := testHandler.Queries.GetDoc(context.Background(), db.GetDocParams{
+		ID: parseUUID(docID), WorkspaceID: wsUUID,
+	}); err != nil {
+		t.Fatalf("load business rule doc before rollback: %v", err)
+	} else {
+		afterMarkDocContent = doc.Content
+		if doc.Revision != afterMarkDocRevision {
+			t.Fatalf("after-mark doc revision = %d, catalog revision = %d", doc.Revision, afterMarkDocRevision)
+		}
+	}
 
 	// Seed CP-002, then submit an accept against a stale knowledge doc
-	// revision: the decision must roll back whole, leaving CP-002 pending.
+	// revision. The positive but stale value must pass the request schema and
+	// reach WriteEntries' 409 revision_conflict branch (baseRevision <= 0 is a
+	// 400 missing-revision error, not a conflict).
 	researchReviewCall(t, testUserID, http.MethodPost, projectID, "/extractions",
 		researchReviewExtractionBody(2, "CF-002", "fp-2", "CP-002", "BR-001")).Want(http.StatusOK)
+	staleDocRevision := afterMarkDocRevision + 1
 	rollback := researchReviewCall(t, testUserID, http.MethodPost, projectID, "/decisions", map[string]any{
 		"baseRevision": 3,
 		"proposalId":   "CP-002",
@@ -233,7 +252,7 @@ func TestResearchReviewDecisionWritesKnowledgeAndRollsBackOn409(t *testing.T) {
 		"knowledgeWrites": []map[string]any{{
 			"categoryKey":  "business_rule",
 			"docId":        docID,
-			"baseRevision": 0,
+			"baseRevision": staleDocRevision,
 			"action":       "upsert",
 			"entry": map[string]any{
 				"id": "BR-001", "title": "退款规则", "content": "14 天内可退款",
@@ -243,6 +262,16 @@ func TestResearchReviewDecisionWritesKnowledgeAndRollsBackOn409(t *testing.T) {
 		}},
 	})
 	rollback.Want(http.StatusConflict)
+	var conflictBody struct {
+		Code            string `json:"code"`
+		DocID           string `json:"doc_id"`
+		CurrentRevision int64  `json:"current_revision"`
+	}
+	rollback.JSON(&conflictBody)
+	if conflictBody.Code != "revision_conflict" || conflictBody.DocID != docID ||
+		conflictBody.CurrentRevision != afterMarkDocRevision {
+		t.Fatalf("doc-409 body = %+v, want revision_conflict doc=%s current=%d", conflictBody, docID, afterMarkDocRevision)
+	}
 	rolledBack := testutil.Decode[researchReviewResponse](t, testHandler.GetResearchReview,
 		withURLParam(asUser(newRequest(http.MethodGet, "/api/projects/"+projectID+"/research-review", nil), testUserID), "id", projectID), http.StatusOK)
 	if rolledBack.Revision != 3 || len(rolledBack.Store.Records) != 1 {
@@ -252,6 +281,15 @@ func TestResearchReviewDecisionWritesKnowledgeAndRollsBackOn409(t *testing.T) {
 		if proposal.ID == "CP-002" && proposal.Status != "待审核" {
 			t.Fatalf("CP-002 status = %s, want 待审核 after rollback", proposal.Status)
 		}
+	}
+	afterRollbackDoc, err := testHandler.Queries.GetDoc(context.Background(), db.GetDocParams{
+		ID: parseUUID(docID), WorkspaceID: wsUUID,
+	})
+	if err != nil {
+		t.Fatalf("load business rule doc after rollback: %v", err)
+	}
+	if afterRollbackDoc.Revision != afterMarkDocRevision || afterRollbackDoc.Content != afterMarkDocContent {
+		t.Fatalf("doc changed on rolled-back decision: revision %d -> %d", afterMarkDocRevision, afterRollbackDoc.Revision)
 	}
 	// Legacy import is idempotent and stored in the same row.
 	legacy := map[string]any{
@@ -265,10 +303,30 @@ func TestResearchReviewDecisionWritesKnowledgeAndRollsBackOn409(t *testing.T) {
 			"counters":            map[string]any{"candidate": 0, "proposal": 0, "record": 0},
 		},
 	}
+	hasFingerprint := func(list []string, want string) bool {
+		for _, item := range list {
+			if item == want {
+				return true
+			}
+		}
+		return false
+	}
 	imported := testutil.Decode[researchReviewResponse](t, testHandler.ImportLegacyResearchReview,
 		withURLParam(asUser(newRequest(http.MethodPost, "/api/projects/"+projectID+"/research-review/legacy-import", legacy), testUserID), "id", projectID), http.StatusOK)
-	if imported.Imported == nil || len(imported.Store.DecidedFingerprints) != 1 {
+	if imported.Imported == nil || imported.Revision != 4 || !hasFingerprint(imported.Store.DecidedFingerprints, "legacy-fp") ||
+		len(imported.Store.DecidedFingerprints) != 2 {
 		t.Fatalf("legacy import = %+v", imported)
+	}
+	legacyRepeat := map[string]any{
+		"baseRevision": 4,
+		"store":        legacy["store"],
+	}
+	importedAgain := testutil.Decode[researchReviewResponse](t, testHandler.ImportLegacyResearchReview,
+		withURLParam(asUser(newRequest(http.MethodPost, "/api/projects/"+projectID+"/research-review/legacy-import", legacyRepeat), testUserID), "id", projectID), http.StatusOK)
+	if importedAgain.Revision != 5 || importedAgain.Imported == nil ||
+		importedAgain.Imported.Candidates != 0 || importedAgain.Imported.Proposals != 0 ||
+		importedAgain.Imported.Records != 0 || len(importedAgain.Store.DecidedFingerprints) != 2 {
+		t.Fatalf("repeated legacy import must be idempotent: %+v", importedAgain)
 	}
 
 	// Deleting the project removes its review row in the same transaction.

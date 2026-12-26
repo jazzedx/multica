@@ -159,6 +159,130 @@ func researchReviewExtractionBody(baseRevision int64, candidateID, fingerprint, 
 	}
 }
 
+func TestCommitReviewDecisionDocConflictRollsBackAndRetrySucceeds(t *testing.T) {
+	workspaceID, projectID := reviewTestUUIDs()
+	knowledgeStore := newFakeKnowledgeStore(workspaceID)
+	store := &fakeReviewTxKnowledgeStore{
+		fakeReviewStorage:  newFakeReviewStorage(),
+		fakeKnowledgeStore: knowledgeStore,
+	}
+	ctx := context.Background()
+	actor := reviewTestActor()
+	actorUUID, _ := util.ParseUUID(actor.ID)
+	if _, err := knowledgebase.Ensure(ctx, knowledgeStore, knowledgebase.EnsureInput{
+		WorkspaceID: workspaceID,
+		ProjectID:   projectID,
+		ProjectName: "项目",
+		AuthorType:  "member",
+		AuthorID:    actorUUID,
+	}); err != nil {
+		t.Fatalf("ensure knowledge base: %v", err)
+	}
+	docSnapshot := func(docID pgtype.UUID) db.Doc {
+		doc, err := knowledgeStore.GetDoc(ctx, db.GetDocParams{ID: docID, WorkspaceID: workspaceID})
+		if err != nil {
+			t.Fatalf("get doc: %v", err)
+		}
+		return doc
+	}
+	var businessDocID pgtype.UUID
+	for _, doc := range knowledgeStore.docs {
+		if doc.Title == "业务规则" {
+			businessDocID = doc.ID
+		}
+	}
+	if !businessDocID.Valid {
+		t.Fatal("business rule knowledge doc missing")
+	}
+	businessDoc := docSnapshot(businessDocID)
+	if _, err := knowledgebase.WriteEntries(ctx, knowledgeStore, knowledgebase.WriteInput{
+		WorkspaceID:  workspaceID,
+		ProjectID:    projectID,
+		ProjectName:  "项目",
+		CategoryKey:  "business_rule",
+		BaseRevision: businessDoc.Revision,
+		Action:       knowledgebase.WriteActionUpsert,
+		Entries: []knowledgebase.KnowledgeEntryInput{{
+			ID: "BR-001", Title: "退款规则", Content: "7 天内可退款",
+			Source: "MAT-001", RelatedRequirements: []string{}, Status: "待确认",
+		}},
+		Actor: knowledgebase.WriteActor{Type: "member", ID: actor.ID, Name: actor.Name, Human: true},
+		Now:   reviewTestNow(),
+	}); err != nil {
+		t.Fatalf("seed BR-001: %v", err)
+	}
+	businessDoc = docSnapshot(businessDocID)
+	docIDText := util.UUIDToString(businessDocID)
+	rawExtraction, err := json.Marshal(researchReviewExtractionBody(0, "CF-001", "fp-cf-001", "CP-001", "BR-001"))
+	if err != nil {
+		t.Fatalf("marshal extraction: %v", err)
+	}
+	var extractionInput ExtractionInput
+	if err := json.Unmarshal(rawExtraction, &extractionInput); err != nil {
+		t.Fatalf("decode extraction: %v", err)
+	}
+	if _, _, err := CommitReviewExtraction(ctx, store, workspaceID, projectID, extractionInput, actor, reviewTestNow()); err != nil {
+		t.Fatalf("seed review extraction: %v", err)
+	}
+
+	// A positive but stale document revision reaches WriteEntries' real 409
+	// branch (baseRevision <= 0 would be rejected as a 400 missing value).
+	staleRevision := businessDoc.Revision + 1
+	staleBase := staleRevision
+	decision := DecisionInput{
+		BaseRevision: int64Ptr(1),
+		ProposalID:   "CP-001",
+		Action:       reviewActionAccepted,
+		KnowledgeWrites: []ReviewKnowledgeWrite{{
+			CategoryKey:  "business_rule",
+			DocID:        docIDText,
+			BaseRevision: &staleBase,
+			Action:       knowledgebase.WriteActionUpsert,
+			Entry: &knowledgebase.KnowledgeEntryInput{
+				ID: "BR-001", Title: "退款规则", Content: "14 天内可退款",
+				Source: "MAT-001", RelatedRequirements: []string{}, Status: "待确认",
+			},
+			Message: "审核接受建议 CP-001",
+		}},
+	}
+	_, _, err = CommitReviewDecision(ctx, store, workspaceID, projectID, "项目", decision, actor, reviewTestNow())
+	var writeErr *knowledgebase.WriteError
+	if !errors.As(err, &writeErr) || writeErr.Status != 409 || writeErr.Code != "revision_conflict" ||
+		writeErr.DocID != docIDText || writeErr.CurrentRevision != businessDoc.Revision {
+		t.Fatalf("doc conflict error = %#v, want 409 revision_conflict doc=%s current=%d", err, docIDText, businessDoc.Revision)
+	}
+	unchanged, err := GetReviewDocument(ctx, store, workspaceID, projectID)
+	if err != nil {
+		t.Fatalf("get review doc after 409: %v", err)
+	}
+	if unchanged.Revision != 1 || len(unchanged.Store.Records) != 0 ||
+		proposalByID(unchanged.Store, "CP-001").Status != reviewStatusPending {
+		t.Fatalf("409 rollback changed review state: rev=%d records=%d proposals=%+v",
+			unchanged.Revision, len(unchanged.Store.Records), unchanged.Store.Proposals)
+	}
+	afterConflict := docSnapshot(businessDocID)
+	if afterConflict.Revision != businessDoc.Revision || afterConflict.Content != businessDoc.Content {
+		t.Fatalf("409 rollback changed knowledge doc: revision %d -> %d", businessDoc.Revision, afterConflict.Revision)
+	}
+
+	// Retrying with the current document revision succeeds and persists both
+	// the entry write and the review decision.
+	currentBase := businessDoc.Revision
+	decision.KnowledgeWrites[0].BaseRevision = &currentBase
+	doc, record, err := CommitReviewDecision(ctx, store, workspaceID, projectID, "项目", decision, actor, reviewTestNow())
+	if err != nil {
+		t.Fatalf("retry with current revision: %v", err)
+	}
+	if doc.Revision != 2 || record.Action != reviewActionAccepted || record.EntryID != "BR-001" ||
+		proposalByID(doc.Store, "CP-001").Status != reviewStatusAccepted {
+		t.Fatalf("retry doc=%+v record=%+v", doc, record)
+	}
+	afterRetry := docSnapshot(businessDocID)
+	if afterRetry.Revision != businessDoc.Revision+1 || !strings.Contains(afterRetry.Content, "14 天内可退款") {
+		t.Fatalf("retry did not write entry: revision=%d content=%s", afterRetry.Revision, afterRetry.Content)
+	}
+}
+
 func TestCommitReviewDecisionDeferCustomerFullChain(t *testing.T) {
 	workspaceID, projectID := reviewTestUUIDs()
 	knowledgeStore := newFakeKnowledgeStore(workspaceID)
