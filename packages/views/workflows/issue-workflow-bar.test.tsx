@@ -145,7 +145,7 @@ describe("IssueWorkflowBar", () => {
     expect(container.textContent).toContain("50%");
   });
 
-  it("pins the card to the top of the reading column, bleeding across the column gutters", () => {
+  it("pins the card to the top of the reading column, matching the content-box width", () => {
     state.workflow = workflow(["todo", "in_progress", "in_review", "done"]);
     renderBar();
 
@@ -154,16 +154,44 @@ describe("IssueWorkflowBar", () => {
     expect(sticky.className).toContain("top-0");
     expect(sticky.className).toContain("z-30");
     expect(sticky.className).toContain("bg-background");
+    // Bleeds across the gutters with the background, then pads the same gutter
+    // back so the card stays the width of the content box.
     expect(sticky.className).toContain("-mx-[var(--space-sm,0.75rem)]");
+    expect(sticky.className).toContain("px-[var(--space-sm,0.75rem)]");
     expect(sticky.contains(screen.getByTestId("issue-workflow-bar"))).toBe(true);
     expect(sticky.getAttribute("data-stuck")).toBeNull();
 
-    // The toggle sits in the same row as the stage badge and summary.
+    // The card's muted surface sets it apart from the content cards below.
+    expect(screen.getByTestId("issue-workflow-bar").className).toContain("bg-muted");
+
+    // The whole header row is the toggle, with the stage badge and summary inside it.
     const toggle = screen.getByTestId("issue-workflow-bar-toggle");
-    expect(toggle.parentElement?.contains(screen.getByTestId("issue-workflow-bar-summary"))).toBe(true);
+    expect(toggle.tagName).toBe("BUTTON");
+    expect(toggle.className).toContain("w-full");
+    expect(toggle.contains(screen.getByTestId("issue-workflow-bar-summary"))).toBe(true);
+    expect(toggle.contains(screen.getByTestId("issue-workflow-bar-current"))).toBe(true);
     // Narrow screens keep only the badge, progress bar, clock and toggle.
     expect(screen.getByTestId("issue-workflow-bar-summary").className).toContain("hidden");
     expect(screen.getByTestId("issue-workflow-bar-summary").className).toContain("sm:inline");
+  });
+
+  it("toggles from anywhere on the header row, but not from inside the expanded panel", () => {
+    state.workflow = workflow(["todo", "in_progress", "in_review", "done"]);
+    renderBar();
+
+    const toggle = screen.getByTestId("issue-workflow-bar-toggle");
+    // Clicking the badge, the progress bar or the row itself toggles.
+    fireEvent.click(screen.getByTestId("issue-workflow-bar-current"));
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(screen.getByRole("progressbar"));
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+
+    // Clicking inside the panel (a step row) does not collapse it.
+    const step = screen.getByTestId("issue-workflow-bar-steps").querySelector("li")!;
+    fireEvent.click(step);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
   });
 
   it("highlights the current-stage badge in brand colours, keeping the waiting style solid", () => {
