@@ -43,6 +43,7 @@ const mocks = vi.hoisted(() => {
     updateIssue: vi.fn(),
     batchUpdateIssues: vi.fn(),
     push: vi.fn(),
+    replace: vi.fn(),
     search: "project=p1",
     labels: [
       { id: "label-req", name: "需求" },
@@ -194,7 +195,7 @@ vi.mock("@multica/views/navigation", async (importOriginal) => {
     ...actual,
     useOptionalNavigation: () => ({
       push: mocks.push,
-      replace: vi.fn(),
+      replace: mocks.replace,
       pathname: "/acme/cockpit/research",
       searchParams: new URLSearchParams(mocks.search),
       hash: "",
@@ -365,6 +366,7 @@ function resetFixtures() {
   mocks.updateIssue.mockReset();
   mocks.batchUpdateIssues.mockReset();
   mocks.push.mockReset();
+  mocks.replace.mockReset();
   mocks.docs.clear();
   mocks.docs.set("doc-mat-1", {
     id: "doc-mat-1",
@@ -5155,7 +5157,7 @@ describe("ResearchWorkbench delivery overlay", () => {
     fireEvent.click(element, { button: 0 });
   }
 
-  it("toggles from each trigger and closes via X, cancel, Escape and backdrop with focus restored", async () => {
+  it("keeps the dialog open when triggers or the backdrop are clicked, and closes via X, cancel and Escape with focus restored", async () => {
     renderWorkbench();
     await waitForCatalog();
 
@@ -5163,6 +5165,7 @@ describe("ResearchWorkbench delivery overlay", () => {
     const leftButton = document.querySelector("[data-deliver-open]") as HTMLButtonElement;
     expect(topButton).toBeTruthy();
     expect(leftButton).toBeTruthy();
+    expect(topButton.getAttribute("aria-haspopup")).toBe("dialog");
 
     topButton.focus();
     fireEvent.click(topButton);
@@ -5171,23 +5174,36 @@ describe("ResearchWorkbench delivery overlay", () => {
     expect(topButton.getAttribute("aria-expanded")).toBe("true");
     expect(leftButton.getAttribute("aria-expanded")).toBe("true");
 
+    // A stray click on the toolbar entry (or the other trigger) must not
+    // toggle the dialog closed or discard the draft.
+    const note = document.getElementById("research-drop-note") as HTMLTextAreaElement;
+    fireEvent.change(note, { target: { value: "门店每周一补货。" } });
     fireEvent.click(topButton);
+    expect(screen.getByRole("dialog", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(note));
+    fireEvent.click(leftButton);
+    expect(screen.getByRole("dialog", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(note));
+
+    // Clicking the backdrop (where the topbar button sits behind the modal)
+    // keeps the dialog and its content.
+    press(document.querySelector('[data-slot="dialog-overlay"]')!);
+    expect(screen.getByRole("dialog", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
+    expect((document.getElementById("research-drop-note") as HTMLTextAreaElement).value).toBe(
+      "门店每周一补货。",
+    );
+    expect(topButton.getAttribute("aria-expanded")).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.deliverClose }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(topButton));
 
     leftButton.focus();
     fireEvent.click(leftButton);
     await screen.findByRole("dialog", { name: RESEARCH_COPY.dropTitle });
-    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.deliverClose }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(leftButton));
-
-    topButton.focus();
-    fireEvent.click(topButton);
-    await screen.findByRole("dialog", { name: RESEARCH_COPY.dropTitle });
     fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.materialCancelEdit }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(topButton));
+    await waitFor(() => expect(document.activeElement).toBe(leftButton));
 
     topButton.focus();
     fireEvent.click(topButton);
@@ -5196,15 +5212,28 @@ describe("ResearchWorkbench delivery overlay", () => {
     fireEvent.keyDown(document.getElementById("research-drop-note")!, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(topButton));
-
-    topButton.focus();
-    fireEvent.click(topButton);
-    await screen.findByRole("dialog", { name: RESEARCH_COPY.dropTitle });
-    press(document.querySelector('[data-slot="dialog-overlay"]')!);
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(topButton));
     expect(topButton.getAttribute("aria-expanded")).toBe("false");
     expect(leftButton.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("distinguishes the topbar entry from the dialog submit action by copy and markers", async () => {
+    expect(RESEARCH_COPY.dropSend).toBe("确认投递");
+    expect(RESEARCH_COPY.dropSend).not.toBe(RESEARCH_COPY.deliverOpen);
+    expect(RESEARCH_COPY.topDeliverOpen).toBe("+ 投递素材");
+
+    renderWorkbench();
+    await waitForCatalog();
+    const topButton = screen.getByRole("button", { name: RESEARCH_COPY.topDeliverOpen });
+    expect(topButton.hasAttribute("data-top-deliver")).toBe(true);
+    expect(topButton.getAttribute("aria-haspopup")).toBe("dialog");
+
+    fireEvent.click(topButton);
+    const dialog = await screen.findByRole("dialog", { name: RESEARCH_COPY.dropTitle });
+    const submit = within(dialog).getByRole("button", { name: "确认投递" });
+    const cancel = within(dialog).getByRole("button", { name: RESEARCH_COPY.materialCancelEdit });
+    expect(submit.hasAttribute("data-deliver-submit")).toBe(true);
+    expect(submit.getAttribute("type")).toBe("submit");
+    expect(cancel.hasAttribute("data-deliver-cancel")).toBe(true);
   });
 
   it("ignores dismissal while submitting and closes automatically after archiving", async () => {
@@ -6565,11 +6594,56 @@ describe("MULT-218 research workbench cross-intent routing to docs", () => {
     });
   });
 
-  it("opens the delivery dialog for the materials deep link", async () => {
-    mocks.search = "?project=p1&zone=materials";
-    renderWorkbench({ selected: null });
+  it("opens the delivery dialog once for the intake hand-off and consumes the intake param", async () => {
+    mocks.search = "project=p1&zone=materials&intake=material";
+    const first = renderWorkbench({ selected: null });
     await waitForCatalog();
     expect(await screen.findByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
+    expect(mocks.replace).toHaveBeenCalledTimes(1);
+    expect(mocks.replace).toHaveBeenCalledWith(
+      "/acme/cockpit/research?project=p1&zone=materials",
+    );
+    const replaced = mocks.replace.mock.calls[0]?.[0] as string;
+    expect(replaced).not.toContain("intake=");
+    first.unmount();
+
+    // Reload with the consumed URL: no dialog, still in the materials zone.
+    mocks.search = (replaced.split("?")[1] ?? "").replace(/^\?/, "");
+    renderWorkbench({ selected: null });
+    await waitForCatalog();
+    expect(document.querySelector('[data-research-layout]')?.getAttribute("data-zone")).toBe(
+      "materials",
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeNull();
+    expect(mocks.replace).toHaveBeenCalledTimes(1);
+  });
+
+  it("lands on the materials zone without opening the dialog for plain zone=materials", async () => {
+    mocks.search = "project=p1&zone=materials";
+    renderWorkbench({ selected: null });
+    await waitForCatalog();
+    expect(document.querySelector('[data-research-layout]')?.getAttribute("data-zone")).toBe(
+      "materials",
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(mocks.replace).not.toHaveBeenCalled();
+  });
+
+  it("ignores intake=material outside the materials zone", async () => {
+    mocks.search = "project=p1&zone=knowledge&intake=material";
+    renderWorkbench({ selected: null });
+    await waitForCatalog();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(mocks.replace).not.toHaveBeenCalled();
+  });
+
+  it("keeps the evidence deep link from opening the delivery dialog", async () => {
+    mocks.search = "project=p1&zone=materials&intake=material&material=MAT-001&anchor=p-01";
+    renderWorkbench({ selected: null });
+    await waitForCatalog();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(mocks.replace).not.toHaveBeenCalled();
   });
 
   it("focuses pending knowledge for the knowledge deep link", async () => {

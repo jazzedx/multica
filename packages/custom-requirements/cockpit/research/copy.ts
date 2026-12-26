@@ -697,7 +697,7 @@ export const RESEARCH_COPY = {
   dropTitlePlaceholder: "留空将按首句自动生成",
   dropNoteLabel: "素材正文或随手记",
   dropPlaceholder: "记录现场要点，或补充提取指令",
-  dropSend: "投递",
+  dropSend: "确认投递",
   dropSending: "正在投递…",
   dropQuestionRequired: "请输入随手记或添加文件。",
   dropFailed: "投递素材失败：",
