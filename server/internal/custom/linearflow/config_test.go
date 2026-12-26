@@ -146,6 +146,22 @@ func TestDefaultConfigLoadsLikeCurrentDeclaration(t *testing.T) {
 		t.Errorf("%s should be a member exit", BlockedStatusKey)
 	}
 
+	strict := map[string]bool{
+		InitialStatusKey: true, DesignStatusKey: true, DevStatusKey: true,
+		SelfReviewStatusKey: true, TestStatusKey: true, MergeStatusKey: true,
+	}
+	maxReturns := map[string]int{
+		DesignStatusKey: 3, DevStatusKey: 3, SelfReviewStatusKey: 3, TestStatusKey: 3, MergeStatusKey: 3,
+	}
+	for _, column := range decl.Columns {
+		if column.Strict != strict[column.Key] {
+			t.Errorf("%s strict = %v, want %v", column.Key, column.Strict, strict[column.Key])
+		}
+		if column.MaxReturns != maxReturns[column.Key] {
+			t.Errorf("%s max_returns = %d, want %d", column.Key, column.MaxReturns, maxReturns[column.Key])
+		}
+	}
+
 	routes := map[string][2]string{
 		BacklogStatusKey:      {InitialStatusKey, ""},
 		InitialStatusKey:      {DesignReviewStatusKey, ""},
@@ -258,7 +274,7 @@ func TestExternalConfigOverridesDefault(t *testing.T) {
 		"  - key: \"flow_design\"\n    name: \"设计\"\n    category: \"started\"\n    color: \"#123456\"")
 	editConfigFile(t, dir, "pipeline.yaml", `name: "线性研发小队"`, `name: "外部小队"`)
 	editConfigFile(t, dir, "instructions/design.md", "范围边界", "改动边界")
-	editConfigFile(t, dir, "agents/FlowDesigner.md", "线性研发小队", "外部小队")
+	editConfigFile(t, dir, "agents/FlowDesigner.md", "线性研发流水线的方案设计智能体", "外部小队的方案设计智能体")
 	t.Setenv(EnvConfigDir, dir)
 
 	cfg, err := FromEnv()
@@ -707,7 +723,7 @@ func TestHumanOwnerDefaultAndOverride(t *testing.T) {
 	if !strings.Contains(prompts[testAgent], "为人类（负责人）提供") {
 		t.Errorf("FlowTester prompt = %q, want the default human owner 负责人", prompts[testAgent])
 	}
-	if !strings.Contains(prompts[mergeAgent], "已通过人类（负责人）的最终验收") {
+	if !strings.Contains(prompts[mergeAgent], "已获得人类（负责人）人工验收") {
 		t.Errorf("FlowMerger prompt = %q, want the default human owner 负责人", prompts[mergeAgent])
 	}
 
