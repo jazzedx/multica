@@ -100,6 +100,12 @@ import { isDesktopShell } from "../platform/local-directory";
 import { useIsIosStandalonePwa } from "../platform/standalone";
 import { useImmersiveMode } from "../platform/use-immersive-mode";
 import { ReadonlyContent } from "./readonly-content";
+import { RICH_CONTENT_OUTLINE_SELECTOR } from "../rich-content/rich-content";
+import {
+  DocOutline,
+  MIN_OUTLINE_HEADINGS,
+  useDocOutline,
+} from "../docs/components/doc-outline";
 import {
   archiveFormat,
   canOpenPreview,
@@ -1586,7 +1592,7 @@ function PreviewPanel({
       <div className="flex min-h-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <motion.div
-            className="min-h-0 flex-1 px-4"
+            className="@container min-h-0 flex-1 px-4"
             onClick={closeOnBackdrop}
             initial={{ transform: reduceMotion ? "scale(1)" : "scale(0.97)" }}
             animate={{
@@ -2058,13 +2064,11 @@ function PreviewContent({
           onDownload={onDownload}
           downloading={downloading}
           render={(text) => (
-            <DocumentSheet width="prose" onBackdropClick={onBackdropClick}>
-              <ReadonlyContent
-                content={text}
-                className="px-10 py-8"
-                attachments={source.kind === "full" ? [source.attachment] : []}
-              />
-            </DocumentSheet>
+            <MarkdownDocument
+              text={text}
+              attachments={source.kind === "full" ? [source.attachment] : []}
+              onBackdropClick={onBackdropClick}
+            />
           )}
         />
       );
@@ -2323,29 +2327,88 @@ function PreviewContent({
 }
 
 // A read-not-looked-at document: a centered sheet in the app's theme that
-// scrolls with the stage. Prose keeps a reading measure; code gets the room
-// long lines need. The scroll container spans the whole stage, so the wheel
-// works anywhere and its empty sides still count as backdrop.
+// scrolls with the stage. Prose gets the same wide sheet as code so tables
+// and diagrams in a Markdown document fit instead of scrolling sideways;
+// code keeps the room long lines need. The scroll container spans the whole
+// stage, so the wheel works anywhere and its empty sides still count as
+// backdrop.
 function DocumentSheet({
   width,
   onBackdropClick,
+  scrollRef,
+  outline,
   children,
 }: {
   width: "prose" | "code";
   onBackdropClick: (e: React.MouseEvent) => void;
+  /** The scrolling element, for callers that track or drive its scroll. */
+  scrollRef?: React.Ref<HTMLDivElement>;
+  /** Optional navigation column inside the sheet, sticky while reading. */
+  outline?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <div className="h-full overflow-y-auto" onClick={onBackdropClick}>
+    <div ref={scrollRef} className="h-full overflow-y-auto" onClick={onBackdropClick}>
       <div
         className={cn(
           "mx-auto min-h-full w-full rounded-t-lg bg-background text-foreground",
-          width === "prose" ? "max-w-3xl" : "max-w-5xl",
+          width === "prose" ? "max-w-6xl" : "max-w-5xl",
         )}
       >
-        {children}
+        {outline ? (
+          <div className="flex">
+            <div className="min-w-0 flex-1">{children}</div>
+            {outline}
+          </div>
+        ) : (
+          children
+        )}
       </div>
     </div>
+  );
+}
+
+/**
+ * A Markdown document on the reading sheet with its heading outline. The
+ * outline reads the rendered headings from the DOM (RichContent owns the
+ * Markdown parse) and rides the same scroll container as the sheet.
+ */
+function MarkdownDocument({
+  text,
+  attachments,
+  onBackdropClick,
+}: {
+  text: string;
+  attachments: Attachment[];
+  onBackdropClick: (e: React.MouseEvent) => void;
+}) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const outline = useDocOutline(
+    scrollRef,
+    scrollRef,
+    text,
+    RICH_CONTENT_OUTLINE_SELECTOR,
+  );
+  const showOutline = outline.headings.length >= MIN_OUTLINE_HEADINGS;
+  return (
+    <DocumentSheet
+      width="prose"
+      onBackdropClick={onBackdropClick}
+      scrollRef={scrollRef}
+      outline={
+        showOutline ? (
+          <aside className="hidden w-56 shrink-0 py-8 pr-6 @5xl:block">
+            <DocOutline
+              headings={outline.headings}
+              scrollRef={scrollRef}
+              onSelect={outline.scrollTo}
+            />
+          </aside>
+        ) : null
+      }
+    >
+      <ReadonlyContent content={text} className="px-10 py-8" attachments={attachments} />
+    </DocumentSheet>
   );
 }
 

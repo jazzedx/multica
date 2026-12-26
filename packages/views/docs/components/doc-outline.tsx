@@ -17,14 +17,17 @@ const ACTIVE_OFFSET = 96;
 /** Space kept above a heading the outline scrolls to. */
 const SCROLL_MARGIN = 24;
 
+/** Headings of the live document editor (ProseMirror), top-level H1–H3. */
+export const DOC_OUTLINE_SELECTOR =
+  ".ProseMirror > h1, .ProseMirror > h2, .ProseMirror > h3";
+
 /** Top-level H1–H3 of the rendered document, in order; empty headings skipped.
  *  An editor still mounting behind `hidden` has no positions yet, so it is not read. */
-export function readOutline(root: ParentNode): OutlineHeading[] {
-  return Array.from(
-    root.querySelectorAll<HTMLElement>(
-      ".ProseMirror > h1, .ProseMirror > h2, .ProseMirror > h3",
-    ),
-  )
+export function readOutline(
+  root: ParentNode,
+  selector: string = DOC_OUTLINE_SELECTOR,
+): OutlineHeading[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(selector))
     .filter((element) => !element.closest("[hidden]"))
     .map((element) => ({
       level: Number(element.tagName.slice(1)),
@@ -56,6 +59,7 @@ export function useDocOutline(
   rootRef: RefObject<HTMLElement | null>,
   scrollRef: RefObject<HTMLElement | null>,
   bodyKey?: string | number,
+  selector: string = DOC_OUTLINE_SELECTOR,
 ) {
   const [headings, setHeadings] = useState<OutlineHeading[]>([]);
 
@@ -65,10 +69,10 @@ export function useDocOutline(
     // The editor mounts after first paint and re-renders headings in place, so
     // watch the DOM rather than the Markdown.
     return watchDom(root, () => {
-      const next = readOutline(root);
+      const next = readOutline(root, selector);
       setHeadings((prev) => (sameOutline(prev, next) ? prev : next));
     });
-  }, [rootRef, bodyKey]);
+  }, [rootRef, bodyKey, selector]);
 
   const scrollTo = (heading: OutlineHeading) => {
     const scroller = scrollRef.current;
