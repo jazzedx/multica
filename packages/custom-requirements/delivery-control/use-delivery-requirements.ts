@@ -17,10 +17,10 @@ import {
   requirementLifecycle,
   requirementOriginOf,
   requirementSlicesOf,
-  statusNeedsGateEvidence,
   type RequirementWorkbenchSlice,
 } from "../lifecycle";
 import { REQUIREMENT_LABEL_NAME, parseSourceTrace, requirementMetaFromIssue } from "../model";
+import { chainStageOfRequirement, needsChainGateEvidence } from "../stage-chain/model";
 import { requirementFromIssue, type Requirement } from "./model";
 
 export const deliveryRequirementKeys = {
@@ -103,11 +103,11 @@ export function useDeliveryRequirements(projectId?: string | null): {
   );
 
   const evidenceIssues = useMemo(() => {
-    if (!scopeProjectId || !issues.data || !properties.data) return [];
+    if (!issues.data || !properties.data) return [];
     return issues.data.issues.filter(
       (issue) =>
-        issue.project_id === scopeProjectId &&
-        statusNeedsGateEvidence(issue.status) &&
+        (!scopeProjectId || issue.project_id === scopeProjectId) &&
+        needsChainGateEvidence(issue.status) &&
         requirementMetaFromIssue(issue, properties.data).requirementType === "标准",
     );
   }, [issues.data, scopeProjectId, properties.data]);
@@ -161,6 +161,18 @@ export function useDeliveryRequirements(projectId?: string | null): {
           sourceTrace,
         };
         const pipelineOwner = linearNodeOwnerOf(workflow, issue.project_id, issue.status);
+        const approvedGates = markers?.approvedGates;
+        const chainStage = chainStageOfRequirement({
+          statusKey: issue.status,
+          status: base.status,
+          requirementType: meta.requirementType,
+          specStatus: base.specStatus,
+          approvedGates,
+          artifacts: markers?.artifacts,
+          sourceTrace,
+          lifecycle: lifecycle.state,
+          blocked: lifecycle.blocked,
+        });
         return {
           ...base,
           projectId: issue.project_id,
@@ -177,6 +189,8 @@ export function useDeliveryRequirements(projectId?: string | null): {
           workbenchSlices: requirementSlicesOf(sliceInput),
           sourceTrace,
           pipelineOwner,
+          chainStage,
+          ...(approvedGates !== undefined ? { approvedGates } : {}),
           href: paths.workspace(slug).requirementWorkbench(issue.id),
         };
       });

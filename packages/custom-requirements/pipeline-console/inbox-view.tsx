@@ -10,7 +10,7 @@ import {
   ShieldCheck,
 } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
-import { CONSOLE_COPY } from "./copy";
+import { CONSOLE_COPY, consoleStatusLabel } from "./copy";
 import {
   blockedRouteTargets,
   followupActionAvailable,
@@ -99,8 +99,7 @@ function displayStatusName(snapshot: ConsoleSnapshot, statusKey: string | null):
   if (!statusKey) return CONSOLE_COPY.uncertainty;
   return (
     snapshot.workflow.stations.find((station) => station.status_key === statusKey)?.name ??
-    CONSOLE_COPY.statusLabels[statusKey] ??
-    statusKey
+    consoleStatusLabel(statusKey)
   );
 }
 
@@ -483,7 +482,7 @@ function TaskContext({
   const node = snapshot.nodes.find((candidate) => candidate.id === item.node_id) ?? null;
   const run = runForItem(snapshot, item);
   const rawStatus = node?.issue_status || run?.root_issue.status || "";
-  const statusLabel = rawStatus ? CONSOLE_COPY.statusLabels[rawStatus] ?? rawStatus : CONSOLE_COPY.uncertainty;
+  const statusLabel = rawStatus ? consoleStatusLabel(rawStatus) : CONSOLE_COPY.uncertainty;
   const assigneeInfo = formatAssignee(node?.assignee || run?.root_issue.assignee || "");
   const assigneeLabel = assigneeInfo.label || CONSOLE_COPY.uncertainty;
   const href = issueHref?.({ id: item.issue_id, identifier: item.issue_identifier }) ?? null;

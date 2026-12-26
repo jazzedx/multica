@@ -13,16 +13,16 @@ import { HierarchyTable } from "./hierarchy-table";
 import { ManualRequirementDialog } from "./manual-requirement-dialog";
 import {
   DEFAULT_MANAGEMENT_QUERY,
-  MANAGEMENT_PHASE_FILTERS,
   MANAGEMENT_PRIORITIES,
   MANAGEMENT_SOURCES,
+  MANAGEMENT_STAGE_FILTERS,
   hasActiveFilters,
   managementUrl,
   parseManagementQuery,
   type ManagementMetrics,
-  type ManagementPhaseFilter,
   type ManagementQuery,
   type ManagementSource,
+  type ManagementStageFilter,
 } from "./model";
 import { RequirementSheet } from "./requirement-sheet";
 import { useManagementRequirements } from "./use-management-requirements";
@@ -372,7 +372,12 @@ export function RequirementManagementPage() {
             aria-label={COPY.tabsLabel}
             className="flex min-w-0 flex-wrap items-center gap-1 self-start rounded-lg bg-muted/60 p-1"
           >
-            {MANAGEMENT_PHASE_FILTERS.map((phase: ManagementPhaseFilter) => {
+            {(
+              [
+                ...MANAGEMENT_STAGE_FILTERS,
+                ...(state.counts.unknown > 0 ? (["unknown"] as const) : []),
+              ] as readonly ManagementStageFilter[]
+            ).map((phase: ManagementStageFilter) => {
               const active = query.phase === phase;
               return (
                 <button

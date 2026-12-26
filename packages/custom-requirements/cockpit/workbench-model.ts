@@ -7,6 +7,7 @@ import { COCKPIT_COPY } from "./copy";
 import {
   LINEAR_PIPELINE_NODES,
   isLinearPipelineStatus,
+  linearPipelineNode,
 } from "../linear-flow/pipeline-nodes";
 
 export type WorkbenchId = "research" | "docs" | "dev";
@@ -63,12 +64,15 @@ export function workbenchStatusProjection(
 ): WorkbenchStatusProjection {
   const statusKey = requirement.statusKey?.trim() ?? "";
   if (isLinearPipelineStatus(statusKey)) {
-    return {
-      kind: "linear-node",
-      statusKey,
-      node: LINEAR_PIPELINE_NODES[statusKey],
-      lifecycle: LINEAR_PIPELINE_NODES[statusKey].lifecycle,
-    };
+    const node = linearPipelineNode(statusKey);
+    if (node) {
+      return {
+        kind: "linear-node",
+        statusKey,
+        node,
+        lifecycle: node.lifecycle,
+      };
+    }
   }
   const lifecycle = requirementLifecycleState(requirement);
   if (lifecycle === "unknown") {
@@ -169,7 +173,7 @@ export function requirementLifecycleState(
   const statusKey = requirement.statusKey?.trim() ?? "";
   // Linear pipeline nodes and genuinely unknown keys project explicitly, so an
   // upstream stale injection cannot override them.
-  if (isLinearPipelineStatus(statusKey)) return LINEAR_PIPELINE_NODES[statusKey].lifecycle;
+  if (isLinearPipelineStatus(statusKey)) return linearPipelineNode(statusKey)?.lifecycle ?? "unknown";
   if (statusKey && !isKnownLegacyStatusKey(statusKey)) return "unknown";
   if (requirement.lifecycle && LIFECYCLE_STATES.includes(requirement.lifecycle)) {
     return requirement.lifecycle;

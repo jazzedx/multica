@@ -8,9 +8,9 @@ import {
   linearNextActionLabel,
   linearNodeLabel,
 } from "../../linear-flow/pipeline-nodes";
+import { chainStageOfRow, nextAnalysisGateOf } from "../../stage-chain/model";
 import {
   knowledgeLinkedToRequirement,
-  nextGateForStatus,
   stageDocForRequirement,
   type DocsCatalog,
   type DocsStageDoc,
@@ -68,7 +68,7 @@ const LINEAR_STATUS_KEYS = new Set([
   "todo",
   "flow_design",
   "flow_design_review",
-  "station_7",
+  "flow_dev",
   "flow_self_review",
   "stage_4",
   "flow_review",
@@ -100,10 +100,12 @@ function isChinese(value: string | null | undefined): boolean {
 
 function stageLabelOf(requirement: WorkbenchRequirement): string {
   const statusKey = (requirement.statusKey ?? "").trim();
-  const mapped = DOCS_COPY.splitTreeStageLabels[statusKey];
-  if (mapped) return mapped;
+  const chainLabel = chainStageOfRow(requirement).label;
+  if (chainLabel) return chainLabel;
   const linearLabel = linearNodeLabel(statusKey);
   if (linearLabel) return linearLabel;
+  const mapped = DOCS_COPY.splitTreeStageLabels[statusKey];
+  if (mapped) return mapped;
   const status = (requirement.status ?? "").trim();
   if (isChinese(status)) return status;
   return status || statusKey;
@@ -137,10 +139,14 @@ function presentationOf(
     nextActionLabel =
       statusKey === "done" || statusKey === "cancelled"
         ? null
-        : DOCS_COPY.splitTreeNextActions[statusKey] ?? linearNextActionLabel(statusKey) ?? null;
+        : linearNextActionLabel(statusKey) ?? chainStageOfRow(requirement).nextAction;
     pendingConfirmation = statusKey === "flow_design_review" || statusKey === "flow_review";
-  } else if (!terminal && !analysisApplicable) {
-    // Unknown status: show only the real stage label, never invent a gate.
+  } else if (!terminal) {
+    // Unknown / non-linear status: show only the real stage label, never invent a gate.
+  }
+  if (!terminal) {
+    nextActionLabel =
+      linearNextActionLabel(statusKey) ?? chainStageOfRow(requirement).nextAction;
   }
 
   return {
@@ -188,7 +194,7 @@ function makeNode(
   nodeKind: SplitNodeKind = "l1",
 ): RequirementSplitNode {
   const stageDocs = catalog?.stageDocs ?? [];
-  const nextGate = nextGateForStatus(requirement.statusKey);
+  const nextGate = nextAnalysisGateOf(chainStageOfRow(requirement));
   return {
     requirement,
     level,

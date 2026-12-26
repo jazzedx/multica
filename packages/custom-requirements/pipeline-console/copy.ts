@@ -1,4 +1,12 @@
 /** Chinese copy for the FlowPilot console; custom copy stays as constants. */
+import { workflowStatusLabel } from "../linear-flow/pipeline-nodes";
+
+export function consoleStatusLabel(statusKey: string | null | undefined): string {
+  const key = statusKey?.trim() ?? "";
+  if (!key) return CONSOLE_COPY.uncertainty;
+  return workflowStatusLabel(key) ?? CONSOLE_COPY.statusLabels[key] ?? key;
+}
+
 export const CONSOLE_COPY = {
   brand: "FlowPilot",
   brandSub: "研发流水线控制台",
@@ -192,16 +200,6 @@ export const CONSOLE_COPY = {
     escalated: "已升级",
     delivered: "已交付",
     cancelled: "已取消",
-    todo: "待办",
-    flow_design: "方案设计",
-    flow_design_review: "方案确认",
-    station_7: "开发中",
-    flow_self_review: "AI 代码自审",
-    stage_4: "业务验证",
-    flow_review: "人工验收",
-    flow_merge: "待合并/批量发版",
-    flow_blocked: "阻塞/需介入",
-    done: "已完成",
   } as Record<string, string>,
   gateStateLabels: {
     done: "已通过",
@@ -606,7 +604,7 @@ export const CONSOLE_COPY = {
     statusClosed: "已关闭",
     columns: {
       item: "编号 / 标题",
-      status: "状态",
+      status: "当前阶段 / 状态",
       assignee: "负责人 / Agent",
       project: "项目",
       pipeline: "流水线",

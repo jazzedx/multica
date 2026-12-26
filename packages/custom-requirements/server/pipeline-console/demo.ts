@@ -16,12 +16,16 @@ const DEMO_INSTRUCTIONS: Record<string, string> = {
   todo: "新需求进入待办，由负责人确认后进入 flow_design（方案设计）。进入下一状态时按工位要求产出证据。",
   flow_design:
     "输出方案设计：范围边界、技术方案、影响面与实施步骤。必须产出 implementation 证据并写入 pipeline/state 分支证据链。",
-  station_7:
+  flow_dev:
     "按已确认的方案实现代码与单元测试，记录变更文件与自测结果。必须产出 implementation 与独立 review 证据。",
+  flow_self_review:
+    "自动化技术门禁：检查代码规范、Diff 覆盖率与安全漏洞，不通过打回开发中。",
   stage_4:
     "按验收标准执行业务场景测试与回归，记录用例、结果与缺陷。必须产出 implementation 与 review 证据。",
+  flow_blocked:
+    "阻塞/需介入：连续失败或需要人工介入时由人工把 issue 移到本列，排查后继续开发或退回方案设计。",
   flow_review:
-    "人工审核交付物与测试结论，通过后进入代码合并。人工门禁统一用 multica issue wakeup 等待签认，评审评论按模板逐项签认。",
+    "人工验收：确认业务效果并签认，通过后进入待合并/批量发版。人工门禁统一用 multica issue wakeup 等待签认，评审评论按模板逐项签认。",
   flow_merge:
     "完成代码合并并记录合并结果与影响。必须产出 gate 证据与合并结果 evidence，按 squash 策略合并。",
   done: "流程完成，保留证据链与合并结果记录。",

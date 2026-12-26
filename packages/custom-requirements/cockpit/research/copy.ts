@@ -332,7 +332,7 @@ export const RESEARCH_COPY = {
   candidateSelectHint: "选择一条候选需求查看来源追溯与详情。",
   colId: "需求号",
   colTitle: "标题",
-  colStatus: "当前状态",
+  colStatus: "当前阶段",
   colOrigin: "来源",
   colPriority: "重要度",
   colProgress: "进度",

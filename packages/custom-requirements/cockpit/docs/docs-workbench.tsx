@@ -24,7 +24,9 @@ import type { DocsScenarioId } from "./scenario-model";
 import { DocsArtifactPanel } from "./docs-artifact-panel";
 import { DocsSplitArtifactPanel } from "./docs-split-artifact-panel";
 import type { RequirementPrdSource } from "../requirement-context";
-import { workbenchSliceLabel, type ResearchWorkbenchTarget, type WorkbenchRequirement } from "../workbench-model";
+import { type ResearchWorkbenchTarget, type WorkbenchRequirement } from "../workbench-model";
+import { chainStageOfRow, nextAnalysisGateOf } from "../../stage-chain/model";
+import { RequirementStageBadge, RequirementStageTrail } from "../../stage-chain/stage-badge";
 import { DOCS_COPY } from "./copy";
 import {
   ActionToast,
@@ -50,7 +52,6 @@ import {
   docsCatalogSummary,
   filterStageDocs,
   isOpenQuestion,
-  nextGateForStatus,
   openQuestions,
   splitIdList,
   stageCategoryCounts,
@@ -638,7 +639,7 @@ export function DocsWorkbench({
   const autoAdvanceIssueId = autoAdvanceRequirement?.issueId ?? null;
   const autoAdvanceBaseApprovedGates = useMemo<readonly string[]>(() => {
     if (!autoAdvanceRequirement) return [];
-    const nextGate = nextGateForStatus(autoAdvanceRequirement.statusKey);
+    const nextGate = nextAnalysisGateOf(chainStageOfRow(autoAdvanceRequirement));
     if (!nextGate) return [...ANALYSIS_GATE_SEQUENCE];
     const index = ANALYSIS_GATE_SEQUENCE.indexOf(nextGate);
     return index > 0 ? [...ANALYSIS_GATE_SEQUENCE.slice(0, index)] : [];
@@ -2360,7 +2361,7 @@ export function DocsWorkbench({
                         </span>
                       </span>
                       <span className="text-caption text-muted-foreground">
-                        {workbenchSliceLabel("docs", row)}
+                        <RequirementStageBadge stage={chainStageOfRow(row)} />
                       </span>
                       {epicProgressMeta(row)}
                     </button>
@@ -2694,7 +2695,7 @@ export function DocsWorkbench({
                               {row.title}
                             </span>
                             <span className="text-caption text-muted-foreground">
-                              {workbenchSliceLabel("docs", row)}
+                              <RequirementStageBadge stage={chainStageOfRow(row)} />
                             </span>
                           </button>
                         </li>
@@ -2882,7 +2883,7 @@ export function DocsWorkbench({
     const chatProgressRows = recentEpicRows.map((row) => ({
       id: row.id,
       title: row.title,
-      slice: workbenchSliceLabel("docs", row),
+      slice: chainStageOfRow(row).label,
       progress: epicProgressMeta(row),
     }));
     const chatWorkshopRows = workshopItems.map((doc) => ({
@@ -3920,7 +3921,7 @@ function ContextPanel({
   workshopContextView,
   onSelectWorkshopContextView,
 }: ContextPanelProps) {
-  const nextGate = selectedRow ? nextGateForStatus(selectedRow.statusKey) : null;
+  const nextGate = selectedRow ? nextAnalysisGateOf(chainStageOfRow(selectedRow)) : null;
   const showStudioTabs = work === "studio" && Boolean(selectedRow);
   const studioReady = showStudioTabs && catalogReady && Boolean(catalog);
   return (
@@ -3964,9 +3965,10 @@ function ContextPanel({
               <p className="break-words text-label font-medium">
                 {DOCS_COPY.contextRequirementLabel(selectedRow.id, selectedRow.title)}
               </p>
-              <p className="break-words text-caption text-muted-foreground">
-                {selectedRow.status}
-              </p>
+              <RequirementStageTrail
+                stage={chainStageOfRow(selectedRow)}
+                className="rounded-lg bg-background px-2.5 py-2"
+              />
               <p className="break-words text-caption text-muted-foreground">
                 {DOCS_COPY.contextNextGate(
                   nextGate ? ANALYSIS_GATE_TITLES[nextGate] : null,
