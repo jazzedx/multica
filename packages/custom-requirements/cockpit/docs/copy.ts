@@ -354,6 +354,10 @@ export const DOCS_COPY = {
     hint: "集中审阅当前需求的门禁、证据与产出；完成后退回对话继续推进。",
     exit: "退出专注审阅",
     workTabsLabel: "专注审阅工作类型",
+    enter: "进入专注审阅",
+    enterAria: (title: string) => `进入专注审阅：${title}`,
+    rowHint: "进入专注审阅 →",
+    panelEnter: "专注审阅",
   },
   autoAdvance: {
     barLabel: "自动推进刹车",
@@ -518,6 +522,7 @@ export const DOCS_COPY = {
     currentGateHint: (title: string) => `当前门禁 ${title} 请在对应产物卡片底部签认。`,
     sessionGateTitle: "需求门禁",
     sessionGateHint: "按 范围确认 → PRD 确认 → 设计确认 → 契约确认 顺序执行；只有人点击才会签认。",
+    gateProgressFocusHint: "需要集中审阅门禁与产物？",
     softRiskList: (count: number) => `软风险 ${count} 项将被记录`,
     statusLine: (status: string) => `状态：${status}`,
     versionLine: (version: string) => `版本：${version}`,
@@ -1952,6 +1957,7 @@ export const DOCS_COPY = {
     tourReplayCorner: "第一次用？",
     tourHelpAria: "打开新手引导",
     tourSkip: "跳过引导",
+    tourClose: "关闭引导",
     tourNext: "下一步",
     tourDone: "我知道了",
     termsLabel: "术语：",
@@ -1984,7 +1990,7 @@ export const DOCS_COPY = {
       {
         target: "focusReview",
         title: "专注审阅",
-        body: "需要集中看某份产物时点「专注审阅」，审阅完随时退出回到主页。",
+        body: "需要集中看某份产物时，点对话视图顶栏的「进入专注审阅」或左侧进度行的「进入专注审阅 →」，审阅完随时退出回到对话。",
       },
     ],
     starter: {

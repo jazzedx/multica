@@ -38,6 +38,7 @@ interface DocsProps {
   project: Project;
   requirements: readonly Requirement[];
   selected: Requirement | null;
+  initialView?: string | null;
   prd: { id: string; title: string; content: string } | null;
   onSelectRequirement: (requirementId: string) => void;
   onChanged: () => void;
@@ -219,7 +220,11 @@ vi.mock("./docs", () => ({
   DocsWorkbench: (props: DocsProps) => {
     mocks.docsProps = props;
     return (
-      <div data-testid="docs-workbench" data-req={props.selected?.id ?? ""}>
+      <div
+        data-testid="docs-workbench"
+        data-req={props.selected?.id ?? ""}
+        data-initial-view={props.initialView ?? ""}
+      >
         <button type="button" onClick={() => props.onSelectRequirement("REQ-0239")}>
           切换需求
         </button>
@@ -561,6 +566,30 @@ describe("CockpitPage workbench shell", () => {
       expect(mocks.replace).toHaveBeenCalledWith("/acme/cockpit/research?project=p1"),
     );
     expect(screen.queryByRole("region", { name: "调研工作台" })).toBeNull();
+  });
+
+  it("passes a valid docsView to the docs workbench and drops invalid values", async () => {
+    mocks.search = "?project=p1&req=REQ-0241&docsView=Review";
+    renderPage("docs");
+    await screen.findByTestId("docs-workbench");
+    expect(mocks.docsProps?.initialView).toBe("review");
+    cleanup();
+
+    mocks.search = "?project=p1&req=REQ-0241&docsView=gallery";
+    renderPage("docs");
+    await screen.findByTestId("docs-workbench");
+    expect(mocks.docsProps?.initialView).toBeNull();
+  });
+
+  it("preserves docsView when restoring the last accessible project into the URL", async () => {
+    localStorage.setItem(cockpitProjectPrefKey("ws-1"), "p1");
+    mocks.search = "?req=REQ-0241&docsView=review";
+    renderPage("docs");
+    await waitFor(() =>
+      expect(mocks.replace).toHaveBeenCalledWith(
+        "/acme/cockpit/docs?project=p1&req=REQ-0241&docsView=review",
+      ),
+    );
   });
 
   it("offers project creation when no projects are visible", async () => {

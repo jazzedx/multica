@@ -199,7 +199,6 @@ describe("AppRail order", () => {
       "chat",
       "autopilots",
       "cockpit",
-      "requirements",
     ]);
   });
 
@@ -215,7 +214,6 @@ describe("AppRail order", () => {
       "team",
       "autopilots",
       "cockpit",
-      "requirements",
     ]);
   });
 
@@ -248,10 +246,12 @@ describe("AppRail spaces", () => {
       "/acme/chat",
       "/acme/autopilots",
       "/acme/cockpit",
-      "/acme/cockpit/requirements",
     ]) {
       expect(link(href)).not.toBeNull();
     }
+    // The requirement management ledger has no separate rail entry.
+    expect(link("/acme/cockpit/requirements")).toBeNull();
+    expect(document.querySelector('a[data-space="requirements"]')).toBeNull();
     // Code activity and servers are Boards rows, not spaces.
     expect(link("/acme/repositories")).toBeNull();
     expect(link("/acme/servers")).toBeNull();
@@ -273,22 +273,20 @@ describe("AppRail spaces", () => {
     expect(link("/acme/issues")).not.toHaveAttribute("aria-current");
   });
 
-  it("lights Requirements on the requirement management route instead of Cockpit", () => {
+  it("lights Cockpit on the requirement management route with no Requirements rail entry", () => {
     state.pathname = "/acme/cockpit/requirements";
     renderRail();
-    const requirements = document.querySelector<HTMLAnchorElement>('a[data-space="requirements"]')!;
-    expect(requirements).toHaveAttribute("href", "/acme/cockpit/requirements");
-    expect(requirements).toHaveAttribute("aria-current", "page");
-    expect(link("/acme/cockpit")).not.toHaveAttribute("aria-current");
+    expect(link("/acme/cockpit")).toHaveAttribute("aria-current", "page");
+    expect(link("/acme/cockpit")?.textContent).toContain("FDE 工作台");
+    expect(link("/acme/issues")).not.toHaveAttribute("aria-current");
+    expect(document.querySelector('a[data-space="requirements"]')).toBeNull();
   });
 
   it("keeps Cockpit lit on the three workbenches", () => {
     state.pathname = "/acme/cockpit/research";
     renderRail();
     expect(link("/acme/cockpit")).toHaveAttribute("aria-current", "page");
-    expect(document.querySelector('a[data-space="requirements"]')).not.toHaveAttribute(
-      "aria-current",
-    );
+    expect(document.querySelector('a[data-space="requirements"]')).toBeNull();
   });
 
   it("lights Boards on the overview route", () => {
@@ -307,7 +305,6 @@ describe("AppRail spaces", () => {
       "chat",
       "autopilots",
       "cockpit",
-      "requirements",
     ]);
     expect(link("/acme/overview")).toBeNull();
   });

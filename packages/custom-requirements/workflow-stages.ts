@@ -160,6 +160,7 @@ export const WORKBENCH_STAGE_BY_STATUS_KEY: Readonly<Record<string, WorkbenchSta
   flow_design_review: "design",
   flow_dev: "develop",
   flow_self_review: "test",
+  flow_test: "test",
   flow_review: "review",
   flow_merge: "release",
   blocked: "review",

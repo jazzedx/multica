@@ -34,11 +34,11 @@
 | `workflow.initial_status_key` | 初始状态键，须在 `statuses` 中 |
 | `workflow.reuse_named_statuses` / `restore_archived_statuses` / `refresh_status_descriptions` | 对应 `pipeline.Declaration` 的三个开关 |
 | `workflow.human_owner` | 替换文本中 `{{human_owner}}` 的称呼，默认「负责人」；不能为空，也不能再包含占位符 |
-| `workflow.circuit_breaker_rule` | 追加到 `max_returns > 0` 且 `own_breaker: false` 的状态指令后的熔断规则 |
+| `workflow.circuit_breaker_rule` | 追加到带退回路由、且没有自带熔断规则的智能体状态指令后的熔断规则 |
 | `workflow.collaboration_contract_file` | 公共协作契约文件，追加到每个智能体提示词后 |
 | `statuses` | 按看板顺序的状态列，见下表 |
 | `agents` | 智能体列表：`name`、`brief`、`role`、`prompt_file`；名称唯一（不区分大小写），提示词文件须存在且非空 |
-| `squad` | 小队花名册：`name`、`description`、`leader`、`members`；`members` 省略时按 `statuses` 中首次引用智能体的顺序推导，队长须是成员之一；seed 只创建工作区小队花名册，不参与工作流分派或调度 |
+| `squad` | 小队：`name`、`description`、`leader`、`members`；`members` 省略时按 `statuses` 中首次引用智能体的顺序推导，队长须是成员之一 |
 | `legacy_stage_instructions` | 旧版状态键 → 旧版指令文本，供 `Upgrade` 判断旧工作流是否需要改写；键与值非空 |
 
 `statuses` 中每一项：
@@ -52,41 +52,8 @@
 | `instructions_file` | 可选；节点交接指令文件，留空时用 `description` |
 | `executor` | `agent` / `member` / `none` |
 | `agent` | `executor: agent` 时必填，须在 `agents` 中；其他执行者时必须为空 |
-| `confirm_before_advance` / `skippable` / `member_exit` | 规则开关；`skippable: true` 表示在上一环节可直接跳过本环节进入再下一环节（上一环节自动流转时同样提供跳过）；`member_exit: true` 表示人工处理列是异常出口（如 `blocked`），允许其后不接智能体列 |
-| `own_breaker` | `own_breaker: true` 表示指令文件自带熔断规则，不再追加 `workflow.circuit_breaker_rule`；公共熔断规则只追加到 `max_returns > 0` 且 `own_breaker: false` 的状态 |
-| `strict` | 严格要求运行该列的智能体只能把 issue 移到 `next_status_key`、`back_status_key` 或 `blocked`（对齐工作流引擎 `Step.Strict`）；人工与非智能体列不受约束 |
-| `max_returns` | 限制运行该列的智能体把 issue 打回 `back_status_key` 的次数（0–20，对齐 `issueworkflow.MaxReturnsLimit`）；`> 0` 时工作流必须包含 `blocked` 列，达到上限后只能停在 `blocked` |
+| `confirm_before_advance` / `skippable` / `member_exit` / `own_breaker` | 规则开关；`own_breaker: true` 表示指令自带熔断规则，不再追加 `workflow.circuit_breaker_rule`（公共熔断规则只追加到带退回路由的智能体状态）；`skippable: true` 表示在上一环节可直接跳过本环节进入再下一环节（上一环节自动流转时同样提供跳过） |
 | `next_status_key` / `back_status_key` | 流转目标，须是 `statuses` 中的键 |
-
-### 固定状态与顺序
-
-`statuses` 需与工作流引擎的看板布局一致（见 `issueworkflow`）：
-
-- 必须包含 `todo`、`done`、`cancelled`；`backlog`、`blocked` 可选。
-- 列顺序固定为：`backlog`（若列出）在最前，`todo` 紧随其后；`blocked`（若列出）、`done`、`cancelled` 位于末尾，顺序为 `blocked → done → cancelled`。
-- 终态列（`category: done` / `closed`）和停放列 `backlog` 的 `executor` 必须是 `none`，不得派发或人工处理；`backlog` 只能通过 `next_status_key` 指向 `todo`。
-- `instructions_file`/`description` 中可写 `{{status:<key>}}` 引用状态列，引用的键必须是本流水线的状态。
-
-### 校验（对齐工作流引擎）
-
-除字段格式与执行者之外，`pipeline.Validate` 还校验以下与 `issueworkflow` 一致的规则，避免配置在写入工作区后才被引擎拒绝：
-
-- 固定状态必须齐全且顺序正确（见上节）。
-- 人工门禁列（`executor: member` 且未设 `member_exit`）只能位于两个智能体/小队列之间；仅首列可作人工入口。
-- `max_returns` 取值 `0–20`；`> 0` 时必须包含 `blocked` 列。
-- 指令中的 `{{status:<key>}}` 引用必须是本流水线列。
-- 声明中任一列校验失败时不会写入任何数据库行。
-
-### 小队语义
-
-`squad` 只在 seed 时创建为工作区的小队花名册（名称、描述、队长与成员角色），**不参与工作流派发或调度**：每个状态列由 `executor`/`agent` 独立分派，没有“队长调度小队”或按通道分流执行的逻辑。智能体提示词与节点指令中的分支、提交与合并规则以仓库 `docs/branch-naming.md` 为准（默认集成分支 `origin/vertex-dev`、任务分支 `<user.name 原样小写>/fea_<标识>`、提交前缀 `MULT-<编号>`）。
-
-### 生效前置条件与消费方约束
-
-- 配置为**部署级**：只影响之后新创建工作区或回填时缺失的数据；已有工作区/工作流/状态/智能体/小队不会被覆盖，仅 `Upgrade` 会按 `legacy_stage_instructions` 等条件就地改写旧版线性流水线。
-- 宿主机目录远程/容器部署时需按「部署」节设置 `MULTICA_ADDONS=linearflow-config` 与 `MULTICA_LINEARFLOW_CONFIG_PATH`，并重新构建镜像；否则运行进程继续使用内置默认配置。
-- **状态键变更必须同步前端消费方**：`packages/custom-requirements/linear-flow/pipeline-nodes.ts`（状态键标签、阶段、流转动作的唯一模型）以及消费它的 `cockpit/`、`docs/split-tree-model.ts`、`pipeline-console/`、测试 fixture 与 demo 数据。修改状态键而不更新这些映射会导致节点文案、动作或门禁识别错误。
-- 默认阻塞状态直接使用平台内建状态键 `blocked`（不再另设自定义阻塞键）。
 
 ### 占位符
 
@@ -136,4 +103,4 @@ MULTICA_LINEARFLOW_CONFIG_PATH=/srv/multica-linearflow-config
 cd server && go test ./internal/custom/linearflow/...
 ```
 
-`config_test.go` 覆盖默认配置加载、外部目录覆盖、读取失败、校验失败、`strict`/`max_returns` 映射、旧版指令映射来自配置与 `human_owner` 替换。
+`config_test.go` 覆盖默认配置加载、外部目录覆盖、读取失败、校验失败、旧版指令映射来自配置与 `human_owner` 替换。
