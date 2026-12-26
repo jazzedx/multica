@@ -312,15 +312,18 @@ export function MaterialsZone({
             <FolderGit className="size-3.5" aria-hidden="true" />
             {RESEARCH_COPY.importResourceOpen}
           </Button>
-          <Button
-            type="button"
-            size="xs"
-            data-deliver-open
-            onClick={(event) => onOpenDeliver(event.currentTarget)}
-          >
-            <Plus className="size-3.5" aria-hidden="true" />
-            {RESEARCH_COPY.deliverOpen}
-          </Button>
+          {hasMaterials ? (
+            <Button
+              type="button"
+              size="xs"
+              data-deliver-open
+              aria-haspopup="dialog"
+              onClick={(event) => onOpenDeliver(event.currentTarget)}
+            >
+              <Plus className="size-3.5" aria-hidden="true" />
+              {RESEARCH_COPY.deliverOpen}
+            </Button>
+          ) : null}
         </div>
       </header>
 

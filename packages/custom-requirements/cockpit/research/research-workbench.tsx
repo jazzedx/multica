@@ -1985,14 +1985,8 @@ export function ResearchWorkbench({
         // Evidence deep link: the separate effect selects the material and anchor.
         return;
       }
-      // Docs-workbench hand-off: only `intake=material` opens the intake dialog;
-      // a bare `?zone=materials` stays on the materials primary view.
-      if (zoneResolution.openDeliver) {
-        setDeliverMode("text");
-        setDeliverSeedNote("");
-        setDeliverOpen(true);
-        setFocusDropTick((tick) => tick + 1);
-      }
+      // Docs-workbench hand-off dialog is handled by the dedicated intake effect
+      // below, decoupled from this URL-signature replay guard.
       return;
     }
     if (zoneParam === "knowledge") {
@@ -2030,6 +2024,27 @@ export function ResearchWorkbench({
     // Locate only when the deep-link signature changes, not on every catalog refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [catalog, locateSignature, entryParam, categoryParam, zoneParam, filterParam, changeParam]);
+
+  // One-shot docs-workbench intake hand-off: `intake=material` opens the
+  // material dialog once per arrival, independent of the locate signature so
+  // ?zone=materials → ?zone=materials&intake=material in one session still fires.
+  const lastIntakeRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!catalog) return;
+    if (intakeParam !== "material") {
+      lastIntakeRef.current = null;
+      return;
+    }
+    if (zoneResolution.zone !== "materials") return;
+    if (lastIntakeRef.current === intakeParam) return;
+    lastIntakeRef.current = intakeParam;
+    setZone("materials");
+    setView("cards");
+    setDeliverMode("text");
+    setDeliverSeedNote("");
+    setDeliverOpen(true);
+    setFocusDropTick((tick) => tick + 1);
+  }, [catalog, intakeParam, zoneResolution.zone]);
 
   // Evidence deep link: select the material, switch to the materials zone and
   // highlight the anchored paragraph. Unknown materials stay on the list with a hint.
@@ -2069,12 +2084,9 @@ export function ResearchWorkbench({
   // first material (local state only; the URL is written when a row is clicked).
   useEffect(() => {
     if (zone !== "materials" || !catalog) return;
-    if (
-      focusMaterialId &&
-      catalog.materials.some((material) => material.materialId === focusMaterialId)
-    ) {
-      return;
-    }
+    // Only default when nothing is focused; an explicit focus (deep link or a
+    // just-created material not yet in the refreshed catalog) must survive.
+    if (focusMaterialId) return;
     const first = catalog.materials[0];
     if (first) setFocusMaterialId(first.materialId);
   }, [zone, catalog, focusMaterialId]);
@@ -2259,8 +2271,12 @@ export function ResearchWorkbench({
   };
 
   const handleMaterialCreated = (materialId: string) => {
-    setZone("knowledge");
+    // New materials live in the evidence layer: land on the materials primary
+    // view with the created material focused so its parse/extraction state is
+    // visible immediately.
+    setZone("materials");
     setFocusMaterialId(materialId);
+    setFocusAnchor(null);
     setActiveDomain("all");
     setView("cards");
     setKnowledgeFilter(ALL_KNOWLEDGE_FILTER);
@@ -2881,8 +2897,9 @@ export function ResearchWorkbench({
               ) : null}
             </>
           ) : null}
-          {showNavTree ? (
+          {zone === "knowledge" || zone === "materials" ? (
             <EvidencePanel
+              hidden={zone !== "knowledge"}
               wsId={wsId}
               projectId={project.id}
               assistantAgentId={assistant.agentId}
@@ -3883,6 +3900,9 @@ interface EvidencePanelProps {
   detailOpen?: boolean;
   onShowDetail?: () => void;
   onShowAssistant?: () => void;
+  /** Kept mounted but hidden while the materials zone is active so the
+   * assistant conversation survives evidence ↔ knowledge switches. */
+  hidden?: boolean;
 }
 
 function EvidencePanel({
@@ -3913,6 +3933,7 @@ function EvidencePanel({
   detailOpen = false,
   onShowDetail,
   onShowAssistant,
+  hidden = false,
 }: EvidencePanelProps) {
   const entryDocId = selectedRow
     ? selectedRow.category.documents.find((doc) => selectedRow.entry.sourceDocIds.includes(doc.id))?.id ??
@@ -3946,6 +3967,7 @@ function EvidencePanel({
 
   return (
     <aside
+      hidden={hidden}
       aria-label={RESEARCH_COPY.agentRailTitle}
       data-surface="rail"
       data-agent-rail

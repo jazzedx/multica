@@ -136,6 +136,40 @@ describe("knowledge filter params", () => {
     });
   });
 
+  it("keeps legacy single-value aliases authoritative over a combined change param", () => {
+    expect(parseKnowledgeFilterParams("locked", "revised")).toEqual({
+      status: "confirmed",
+      change: "all",
+    });
+    expect(parseKnowledgeFilterParams("added", "revised")).toEqual({
+      status: "all",
+      change: "added",
+    });
+    expect(parseKnowledgeFilterParams("revised", "added")).toEqual({
+      status: "all",
+      change: "revised",
+    });
+  });
+
+  it("combines status params with a valid change param and ignores unknown values", () => {
+    expect(parseKnowledgeFilterParams("pending", "added")).toEqual({
+      status: "pending",
+      change: "added",
+    });
+    expect(parseKnowledgeFilterParams("conflict", "revised")).toEqual({
+      status: "conflict",
+      change: "revised",
+    });
+    expect(parseKnowledgeFilterParams("pending", "bogus")).toEqual({
+      status: "pending",
+      change: "all",
+    });
+    expect(parseKnowledgeFilterParams("bogus", "added")).toEqual({
+      status: "all",
+      change: "all",
+    });
+  });
+
   it("falls back to all/all for missing or unknown params", () => {
     expect(parseKnowledgeFilterParams(null, null)).toEqual({ status: "all", change: "all" });
     expect(parseKnowledgeFilterParams("", "")).toEqual({ status: "all", change: "all" });

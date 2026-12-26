@@ -122,10 +122,21 @@ const LEGACY_STATUS_ALIASES: Readonly<Record<string, ResearchKnowledgeStatusFilt
   locked: "confirmed",
 };
 
+const LEGACY_CHANGE_ALIASES: Readonly<Record<string, ResearchKnowledgeChangeFilter>> = {
+  added: "added",
+  revised: "revised",
+};
+
 /**
- * Parse the knowledge filter URL params. Legacy values keep working:
- * locked → confirmed; added/revised → change dimension; pending/conflict/
- * deprecated/all stay as status values; unknown values fall back to all/all.
+ * Parse the knowledge filter URL params. Legacy single-value aliases keep
+ * their confirmed contract and take precedence over `change`:
+ * - locked → { status: "confirmed", change: "all" }
+ * - added → { status: "all", change: "added" }
+ * - revised → { status: "all", change: "revised" }
+ * - pending / conflict / deprecated / all preserve the status and combine
+ *   with a valid `change` param (default all)
+ * - unknown filter values fall back to all/all
+ * - unknown change values fall back to all
  */
 export function parseKnowledgeFilterParams(
   filterRaw: string | null | undefined,
@@ -133,20 +144,24 @@ export function parseKnowledgeFilterParams(
 ): ResearchKnowledgeFilterState {
   const rawFilter = (filterRaw ?? "").trim().toLowerCase();
   const rawChange = (changeRaw ?? "").trim().toLowerCase();
+  if (LEGACY_STATUS_ALIASES[rawFilter]) {
+    return { status: LEGACY_STATUS_ALIASES[rawFilter]!, change: "all" };
+  }
+  if (LEGACY_CHANGE_ALIASES[rawFilter]) {
+    return { status: "all", change: LEGACY_CHANGE_ALIASES[rawFilter]! };
+  }
   let status: ResearchKnowledgeStatusFilter = "all";
-  let change: ResearchKnowledgeChangeFilter = "all";
-
-  if ((RESEARCH_KNOWLEDGE_STATUS_FILTERS as readonly string[]).includes(rawFilter)) {
+  if (rawFilter) {
+    if (!(RESEARCH_KNOWLEDGE_STATUS_FILTERS as readonly string[]).includes(rawFilter)) {
+      return { status: "all", change: "all" };
+    }
     status = rawFilter as ResearchKnowledgeStatusFilter;
-  } else if (LEGACY_STATUS_ALIASES[rawFilter]) {
-    status = LEGACY_STATUS_ALIASES[rawFilter]!;
-  } else if (rawFilter === "added" || rawFilter === "revised") {
-    change = rawFilter;
   }
-
-  if ((RESEARCH_KNOWLEDGE_CHANGE_FILTERS as readonly string[]).includes(rawChange)) {
-    change = rawChange as ResearchKnowledgeChangeFilter;
-  }
+  const change: ResearchKnowledgeChangeFilter = (
+    RESEARCH_KNOWLEDGE_CHANGE_FILTERS as readonly string[]
+  ).includes(rawChange)
+    ? (rawChange as ResearchKnowledgeChangeFilter)
+    : "all";
   return { status, change };
 }
 
