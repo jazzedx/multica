@@ -169,6 +169,47 @@ describe("workbench URLs and legacy redirects", () => {
     ).toBe("/acme/cockpit/research?project=p1");
   });
 
+  it("passes intake and knowledge filter params through with whitelist validation", () => {
+    expect(
+      workbenchUrl("acme", "research", {
+        project: "p1",
+        zone: "materials",
+        intake: "material",
+      }),
+    ).toBe("/acme/cockpit/research?project=p1&zone=materials&intake=material");
+    expect(
+      workbenchUrl("acme", "research", {
+        project: "p1",
+        zone: "materials",
+        intake: "bogus" as "material",
+      }),
+    ).toBe("/acme/cockpit/research?project=p1&zone=materials");
+    expect(
+      workbenchUrl("acme", "research", {
+        project: "p1",
+        zone: "knowledge",
+        filter: "LOCKED",
+        change: "Revised",
+      }),
+    ).toBe("/acme/cockpit/research?project=p1&zone=knowledge&filter=locked&change=revised");
+    expect(
+      workbenchUrl("acme", "research", {
+        project: "p1",
+        zone: "knowledge",
+        filter: "pending",
+        change: "all",
+      }),
+    ).toBe("/acme/cockpit/research?project=p1&zone=knowledge&filter=pending&change=all");
+    expect(
+      workbenchUrl("acme", "research", {
+        project: "p1",
+        zone: "knowledge",
+        filter: "everything",
+        change: "conflict",
+      }),
+    ).toBe("/acme/cockpit/research?project=p1&zone=knowledge");
+  });
+
   it("passes the requirement view param through and drops invalid values", () => {
     expect(
       workbenchUrl("acme", "research", { project: "p1", zone: "requirements", reqView: "Board" }),

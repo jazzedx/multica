@@ -303,6 +303,10 @@ export interface WorkbenchUrlParams {
   scenario?: string | null;
   /** Docs workbench deep-link: confirmed requirement identifiers (`MULT-101,MULT-102`). */
   reqs?: string | null;
+  /** Knowledge zone deep-link: 页面状态 filter (`pending` etc., legacy aliases accepted). */
+  filter?: string | null;
+  /** Knowledge zone deep-link: AI 变更 filter (`added` / `revised`). */
+  change?: string | null;
   /** Docs workbench deep-link: initial view (`review` lands in focus review for the selected requirement). */
   docsView?: string | null;
 }
@@ -336,6 +340,18 @@ export interface ResearchWorkbenchTarget {
   intake?: "material" | null;
 }
 
+export const KNOWLEDGE_FILTER_URL_PARAMS = [
+  "all",
+  "pending",
+  "confirmed",
+  "conflict",
+  "deprecated",
+  "locked",
+  "added",
+  "revised",
+] as const;
+export const KNOWLEDGE_CHANGE_URL_PARAMS = ["all", "added", "revised"] as const;
+
 /** Build a workbench URL with the shared shell params and optional locate params. */
 export function workbenchUrl(
   slug: string,
@@ -352,12 +368,14 @@ export function workbenchUrl(
   const material = params.material?.trim().toUpperCase();
   const anchor = params.anchor?.trim().toLowerCase();
   const materialStatus = params.materialStatus?.trim().toLowerCase();
-  const intake = params.intake?.trim();
   const page = params.page?.trim().toUpperCase();
   const knowledgeView = params.knowledgeView?.trim().toLowerCase();
   const reqView = params.reqView?.trim().toLowerCase();
   const scenario = params.scenario?.trim().toLowerCase();
   const reqs = params.reqs?.replace(/\s+/g, "").toUpperCase();
+  const intake = params.intake?.trim().toLowerCase();
+  const filter = params.filter?.trim().toLowerCase();
+  const change = params.change?.trim().toLowerCase();
   const docsView = parseDocsViewParam(params.docsView);
   if (project) search.set("project", project);
   if (req) search.set("req", req);
@@ -387,6 +405,12 @@ export function workbenchUrl(
   }
   if (reqs && REQUIREMENT_ID_LIST_RE.test(reqs)) {
     search.set("reqs", reqs);
+  }
+  if (filter && (KNOWLEDGE_FILTER_URL_PARAMS as readonly string[]).includes(filter)) {
+    search.set("filter", filter);
+  }
+  if (change && (KNOWLEDGE_CHANGE_URL_PARAMS as readonly string[]).includes(change)) {
+    search.set("change", change);
   }
   if (docsView) search.set("docsView", docsView);
   const qs = search.toString();

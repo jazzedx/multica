@@ -330,6 +330,7 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
             type="button"
             size="xs"
             variant="link"
+            title="项目需求池：管理全部需求（新建、筛选、查看详情）"
             onClick={() => navigation.push(paths.workspace(slug).cockpitRequirements())}
           >
             {COCKPIT_COPY.requirementsManagement}
