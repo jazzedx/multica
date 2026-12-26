@@ -41,12 +41,15 @@ const adapter: NavigationAdapter = {
 
 let listIssueTableFacets: ReturnType<typeof vi.fn>;
 
+const VISIBLE_STATUSES = ["backlog", "todo", "in_progress", "in_review", "blocked", "done"];
+
 const controller = {
   tableQuerySpec: {
     scope: { kind: "workspace" },
     filters: {},
     sort: { field: "position", direction: "asc" },
   },
+  visibleStatuses: VISIBLE_STATUSES,
   openCreateIssue: vi.fn(),
 } as unknown as IssueSurfaceController;
 
@@ -98,6 +101,17 @@ describe("IssuesPageEmptyState for My work", () => {
 
     await userEvent.setup().click(screen.getByRole("button", { name: "View all related to me" }));
     expect(getMyWorkSegment("ws-1")).toBe("all");
+  });
+
+  it("counts each segment with the list's visible statuses", async () => {
+    setMyWorkSegment("ws-1", "assigned");
+    renderEmpty({ active: true, segment: "assigned" });
+
+    await waitFor(() => expect(listIssueTableFacets).toHaveBeenCalledTimes(5));
+    for (const [request] of listIssueTableFacets.mock.calls) {
+      const typed = request as IssueTableFacetsRequest;
+      expect(typed.query.filters.statuses).toEqual(VISIBLE_STATUSES);
+    }
   });
 
   it("falls back to the page's usual empty state when All related is empty too", async () => {

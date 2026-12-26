@@ -30,7 +30,7 @@ export function IssuesPageEmptyState({
   const paths = useWorkspacePaths();
   const startChat = useStartChatWithDraft();
   const myWork = useMyWorkView();
-  const counts = useMyWorkSegmentCounts(wsId, controller.tableQuerySpec);
+  const counts = useMyWorkSegmentCounts(wsId, controller.tableQuerySpec, controller.visibleStatuses);
 
   const segmentCount = counts[myWork.segment];
   const allCount = counts.all ?? 0;

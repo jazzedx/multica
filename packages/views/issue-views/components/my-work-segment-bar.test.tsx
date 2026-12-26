@@ -29,12 +29,15 @@ const COUNTS: Record<string, number> = {
 
 let listIssueTableFacets: ReturnType<typeof vi.fn>;
 
+const VISIBLE_STATUSES = ["backlog", "todo", "in_progress", "in_review", "blocked", "done"];
+
 const controller = {
   tableQuerySpec: {
     scope: { kind: "workspace" },
     filters: {},
     sort: { field: "position", direction: "asc" },
   },
+  visibleStatuses: VISIBLE_STATUSES,
 } as unknown as IssueSurfaceController;
 
 function renderBar() {
@@ -86,6 +89,29 @@ describe("MyWorkSegmentBar", () => {
       const typed = request as IssueTableFacetsRequest;
       expect(typed.facets.length).toBeGreaterThan(0);
       expect(typed.include_total).toBe(true);
+    }
+  });
+
+  it("counts with the same visible statuses the list renders", async () => {
+    renderBar();
+    await waitFor(() => expect(listIssueTableFacets).toHaveBeenCalledTimes(5));
+    for (const [request] of listIssueTableFacets.mock.calls) {
+      const typed = request as IssueTableFacetsRequest;
+      expect(typed.query.filters.statuses).toEqual(VISIBLE_STATUSES);
+    }
+  });
+
+  it("omits statuses from the count request when no status is visible", async () => {
+    (controller as unknown as { visibleStatuses: string[] }).visibleStatuses = [];
+    try {
+      renderBar();
+      await waitFor(() => expect(listIssueTableFacets).toHaveBeenCalledTimes(5));
+      for (const [request] of listIssueTableFacets.mock.calls) {
+        const typed = request as IssueTableFacetsRequest;
+        expect(typed.query.filters.statuses).toBeUndefined();
+      }
+    } finally {
+      (controller as unknown as { visibleStatuses: string[] }).visibleStatuses = VISIBLE_STATUSES;
     }
   });
 

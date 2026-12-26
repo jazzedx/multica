@@ -13,7 +13,7 @@ import {
 import { useWorkspaceId } from "@multica/core/hooks";
 import { issueTableFacetsOptions } from "@multica/core/issues/queries";
 import { sidebarCountRequest } from "@multica/core/issues/sidebar-list";
-import type { IssueTableQuerySpec } from "@multica/core/types";
+import type { IssueStatus, IssueTableQuerySpec } from "@multica/core/types";
 import {
   MY_WORK_PRIMARY_SEGMENTS,
   MY_WORK_SEGMENT_ORDER,
@@ -41,6 +41,7 @@ export type MyWorkSegmentCounts = Partial<Record<MyWorkSegment, number>>;
 export function useMyWorkSegmentCounts(
   wsId: string,
   query: IssueTableQuerySpec,
+  visibleStatuses: readonly IssueStatus[],
 ): MyWorkSegmentCounts {
   const requests = useMemo(
     () =>
@@ -48,11 +49,15 @@ export function useMyWorkSegmentCounts(
         sidebarCountRequest({
           table: {
             ...query,
-            filters: { ...query.filters, relations: MY_WORK_SEGMENT_RELATIONS[segment] },
+            filters: {
+              ...query.filters,
+              ...(visibleStatuses.length > 0 ? { statuses: [...visibleStatuses] } : {}),
+              relations: MY_WORK_SEGMENT_RELATIONS[segment],
+            },
           },
         }),
       ),
-    [query],
+    [query, visibleStatuses],
   );
   const results = useQueries({
     queries: requests.map((request) => ({
@@ -84,7 +89,7 @@ export function MyWorkSegmentBar({ controller }: { controller: IssueSurfaceContr
   const { t } = useT("issues");
   const wsId = useWorkspaceId();
   const segment = useMyWorkSegment(wsId);
-  const counts = useMyWorkSegmentCounts(wsId, controller.tableQuerySpec);
+  const counts = useMyWorkSegmentCounts(wsId, controller.tableQuerySpec, controller.visibleStatuses);
 
   const labels = useMemo<Record<MyWorkSegment, string>>(
     () => ({
@@ -115,7 +120,7 @@ export function MyWorkSegmentBar({ controller }: { controller: IssueSurfaceContr
             select(next as MyWorkSegment);
           }
         }}
-        className="min-w-0"
+        className="shrink-0"
       >
         <TabsList variant="line" className="w-auto shrink-0">
           {MY_WORK_PRIMARY_SEGMENTS.map((value) => (

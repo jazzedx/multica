@@ -2480,7 +2480,7 @@
       "empty_title": "还没有保存的视图",
       "empty_description": "在任务列表里调好筛选和显示方式，然后另存为视图。"
     },
-    "my_work_scope_note": "显示分配给你、分配给你拥有的智能体，或由你发起的任务。",
+    "my_work_scope_note": "显示分配给你、分配给你拥有的智能体，或由你发起的任务；\"运行中\"、\"已订阅\"和收件箱\"待我处理\"仍是独立入口。",
     "view_all_issues": "查看全部任务",
     "my_work_segment_all": "全部与我有关",
     "my_work_segment_assigned": "我负责的",

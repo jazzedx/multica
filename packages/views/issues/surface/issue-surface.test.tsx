@@ -1033,6 +1033,65 @@ describe("IssueSurface — filtered empty state", () => {
     unmount();
   });
 
+  it("hands My work's single-relation segment empty state to renderEmpty instead of filtered empty", async () => {
+    const { setMyWorkSegment } = await import("@multica/core/issue-views/my-work-segment-store");
+    setMyWorkSegment("ws-1", "assigned");
+    useActiveIssueViewStore.getState().setActive("ws-1:workspace", "my_work");
+    render(
+      <QueryClientProvider client={qc}>
+        <IssueSurface
+          scope={{ type: "workspace", actorKind: "all" }}
+          modes={["list"]}
+          renderHeader={() => null}
+          renderEmpty={() => <div>my-work-segment-empty</div>}
+          batchToolbar="never"
+        />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByText("my-work-segment-empty");
+    expect(screen.queryByText("filtered_empty.title")).toBeNull();
+    setMyWorkSegment("ws-1", "all");
+  });
+
+  it("keeps the filtered empty state for My work's All segment", async () => {
+    const { setMyWorkSegment } = await import("@multica/core/issue-views/my-work-segment-store");
+    setMyWorkSegment("ws-1", "all");
+    useActiveIssueViewStore.getState().setActive("ws-1:workspace", "my_work");
+    render(
+      <QueryClientProvider client={qc}>
+        <IssueSurface
+          scope={{ type: "workspace", actorKind: "all" }}
+          modes={["list"]}
+          renderHeader={() => null}
+          renderEmpty={() => <div>my-work-segment-empty</div>}
+          batchToolbar="never"
+        />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByText("filtered_empty.title");
+    expect(screen.queryByText("my-work-segment-empty")).toBeNull();
+  });
+
+  it("keeps the filtered empty state for a non-My-work built-in view with renderEmpty", async () => {
+    useActiveIssueViewStore.getState().setActive("ws-1:workspace", "subscribed");
+    render(
+      <QueryClientProvider client={qc}>
+        <IssueSurface
+          scope={{ type: "workspace", actorKind: "all" }}
+          modes={["list"]}
+          renderHeader={() => null}
+          renderEmpty={() => <div>my-work-segment-empty</div>}
+          batchToolbar="never"
+        />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByText("filtered_empty.title");
+    expect(screen.queryByText("my-work-segment-empty")).toBeNull();
+  });
+
   it("seeds Working with no hidden statuses on first open so running Done and Cancelled issues stay visible", async () => {
     useActiveIssueViewStore.getState().setActive("ws-1:workspace", "working");
     render(

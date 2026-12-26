@@ -2566,7 +2566,7 @@
       "empty_title": "No saved views yet",
       "empty_description": "Set up filters and display options in an issue list, then save them as a view."
     },
-    "my_work_scope_note": "Shows issues assigned to you, assigned to agents you own, or created by you.",
+    "my_work_scope_note": "Shows issues assigned to you, assigned to agents you own, or created by you; \"Running\", \"Subscribed\", and the inbox's \"Needs my attention\" remain separate entry points.",
     "view_all_issues": "View all issues",
     "my_work_segment_all": "All related to me",
     "my_work_segment_assigned": "Assigned to me",

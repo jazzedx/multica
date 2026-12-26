@@ -2566,7 +2566,7 @@
       "empty_title": "Aucune vue enregistrée pour l'instant",
       "empty_description": "Réglez les filtres et l'affichage d'une liste de tâches, puis enregistrez-les comme vue."
     },
-    "my_work_scope_note": "Affiche les issues qui vous sont assignées, assignées aux agents que vous possédez ou créées par vous.",
+    "my_work_scope_note": "Affiche les issues qui vous sont assignées, assignées aux agents que vous possédez ou créées par vous ; \"En cours\", \"Abonnements\" et \"À traiter\" dans la boîte de réception restent des entrées distinctes.",
     "view_all_issues": "Voir toutes les tâches",
     "my_work_segment_all": "Tout ce qui me concerne",
     "my_work_segment_assigned": "Qui m'est assigné",

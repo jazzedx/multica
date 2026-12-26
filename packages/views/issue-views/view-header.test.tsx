@@ -74,6 +74,7 @@ const controller = {
   hasActiveFilters: false,
   isRefreshing: false,
   surfaceIssues: [],
+  visibleStatuses: [],
   workingAgents: [],
   allowGantt: false,
   facetCountsExact: false,
@@ -173,7 +174,9 @@ describe("IssueViewHeader My Work scope note", () => {
     renderHeader("workspace", "header-my-work", adapterFor("/acme/issues", "view=my_work"));
 
     const note = screen.getByTestId("my-work-scope-note");
-    expect(note).toHaveTextContent("Shows issues assigned to you, assigned to agents you own, or created by you.");
+    expect(note).toHaveTextContent(
+      'Shows issues assigned to you, assigned to agents you own, or created by you; "Running", "Subscribed", and the inbox\'s "Needs my attention" remain separate entry points.',
+    );
     expect(within(note).getByRole("link", { name: "View all issues" })).toHaveAttribute(
       "href",
       "/acme/issues",

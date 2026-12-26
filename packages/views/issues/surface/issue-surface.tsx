@@ -29,7 +29,7 @@ import {
   isFilteredBuiltinViewKey,
 } from "@multica/core/issue-views/builtin-issue-views";
 import { useMyWorkSegment } from "@multica/core/issue-views/my-work-segment-store";
-import { MyWorkViewProvider } from "./my-work-view-context";
+import { MyWorkViewProvider, useMyWorkView } from "./my-work-view-context";
 import {
   issueViewDefinitionFromState,
   issueViewSeedDefinition,
@@ -286,6 +286,7 @@ function IssueSurfaceContent({
   const { t } = useT("projects");
   const { t: tIssues } = useT("issues");
   const paths = useWorkspacePaths();
+  const myWork = useMyWorkView();
   const controller = useIssueSurfaceController({
     scope,
     modes,
@@ -400,7 +401,7 @@ function IssueSurfaceContent({
                 </Button>
               }
             />
-          ) : controller.hasActiveFilters ? (
+          ) : controller.hasActiveFilters && !(myWork.active && myWork.segment !== "all") ? (
             <FilteredEmptyState />
           ) : renderEmpty ? (
             renderEmpty(renderContext)
