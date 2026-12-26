@@ -27,6 +27,7 @@ import {
   type RequirementProgress,
 } from "./model";
 import { DevWorkbench } from "./dev/dev-workbench";
+import { pendingAnalysisRequirements } from "./dev/model";
 import { IntakePanel, P3_COPY } from "./p3";
 import { RequirementDetail } from "./requirement-detail";
 import { ResearchWorkbench } from "./research/research-workbench";
@@ -115,6 +116,10 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
     for (const key of WORKBENCH_IDS) counts[key] = sliceRequirements(projectRows, key).length;
     return counts;
   }, [projectRows]);
+  const pendingAnalysisRows = useMemo(
+    () => (workbench === "dev" ? pendingAnalysisRequirements(projectRows, sliceRows) : []),
+    [workbench, projectRows, sliceRows],
+  );
   const [devDirectInputOpen, setDevDirectInputOpen] = useState(false);
   const [intakeOpen, setIntakeOpen] = useState(false);
   const selected = useMemo(
@@ -418,6 +423,7 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
           ) : workbench === "dev" &&
             projectRows.length > 0 &&
             sliceRows.length === 0 &&
+            pendingAnalysisRows.length === 0 &&
             !selected &&
             !devDirectInputOpen &&
             !devIssuesOpen ? (
@@ -434,6 +440,7 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
               project={projectState.project}
               requirements={sliceRows}
               projectRequirements={projectRows}
+              pendingAnalysis={pendingAnalysisRows}
               selected={selected}
               contracts={omac.state.contracts}
               prd={prd}

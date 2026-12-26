@@ -135,6 +135,7 @@ vi.mock("../../collab", () => ({
 
 import { DEV_COPY } from "./copy";
 import { DevWorkbench, type DevWorkbenchProps } from "./dev-workbench";
+import { PendingAnalysisGroup } from "./pending-analysis-group";
 const PROJECT: Project = {
   id: "p1",
   workspace_id: "ws-1",
@@ -888,5 +889,109 @@ describe("DevWorkbench Feature/Story dev issue creation", () => {
     fireEvent.change(filter, { target: { value: "done" } });
     expect(document.querySelector('[data-feature="REQ-104"]')).toBeNull();
     expect(document.querySelector('[data-feature="REQ-105"]')).not.toBeNull();
+  });
+});
+
+describe("MULT-256 pending analysis placeholder", () => {
+  const pendingRow = (overrides: Partial<WorkbenchRequirement> = {}) =>
+    requirement({
+      id: "REQ-PENDING",
+      issueId: "issue-pending",
+      title: "待分析需求",
+      statusKey: "backlog",
+      status: "待办",
+      lifecycle: "candidate",
+      ...overrides,
+    });
+
+  it("renders nothing when there are no pending analysis rows", () => {
+    const { container } = render(
+      <PendingAnalysisGroup
+        slug="acme"
+        projectId="p1"
+        rows={[]}
+        onOpenHref={vi.fn()}
+      />,
+    );
+    expect(container.querySelector("[data-pending-analysis-group]")).toBeNull();
+  });
+
+  it("shows the count, item stage and docs deep links", () => {
+    const onOpenHref = vi.fn();
+    render(
+      <PendingAnalysisGroup
+        slug="acme"
+        projectId="p1"
+        rows={[
+          pendingRow({ id: "REQ-0241", title: "跨端消息已读同步" }),
+          pendingRow({ id: "REQ-0242", title: "规则矩阵", statusKey: "design_spec", status: "分析中", lifecycle: "analyzing" }),
+          pendingRow({ id: "REQ-0243", title: "待办需求", statusKey: "todo", status: "待办" }),
+        ]}
+        onOpenHref={onOpenHref}
+      />,
+    );
+    const group = document.querySelector("[data-pending-analysis-group]") as HTMLElement;
+    expect(group.getAttribute("data-pending-analysis-count")).toBe("3");
+    expect(group.getAttribute("data-variant")).toBe("delivery");
+    expect(screen.getByText("待分析通过（文档工作台 3 条）")).toBeTruthy();
+    expect(document.querySelectorAll("[data-pending-analysis-item]")).toHaveLength(3);
+
+    fireEvent.click(document.querySelector('[data-pending-analysis-item="REQ-0242"]') as HTMLElement);
+    expect(onOpenHref).toHaveBeenLastCalledWith("/acme/cockpit/docs?project=p1&req=REQ-0242");
+    fireEvent.click(screen.getByRole("button", { name: DEV_COPY.pendingAnalysisGoDocs }));
+    expect(onOpenHref).toHaveBeenLastCalledWith("/acme/cockpit/docs?project=p1&req=REQ-0241");
+  });
+
+  it("caps visible items at five and reports the remainder", () => {
+    const rows = Array.from({ length: 7 }, (_, index) =>
+      pendingRow({ id: `REQ-030${index}`, issueId: `issue-30${index}`, title: `需求 ${index}` }),
+    );
+    render(
+      <PendingAnalysisGroup slug="acme" projectId="p1" rows={rows} onOpenHref={vi.fn()} />,
+    );
+    expect(document.querySelectorAll("[data-pending-analysis-item]")).toHaveLength(5);
+    expect(screen.getByText("另有 2 条，请在文档工作台查看")).toBeTruthy();
+  });
+
+  it("shows the group in the delivery zone without entering the four buckets", () => {
+    const devRow = requirement({ id: "REQ-DEV", issueId: "issue-dev", statusKey: "station_7" });
+    const pending = pendingRow();
+    const onSelectRequirement = vi.fn();
+    renderWorkbench({
+      requirements: [devRow],
+      selected: null,
+      pendingAnalysis: [pending],
+      onSelectRequirement,
+    });
+    fireEvent.click(screen.getByRole("tab", { name: DEV_COPY.zoneLabels.delivery }));
+    const group = document.querySelector('[data-pending-analysis-group][data-variant="delivery"]') as HTMLElement;
+    expect(group).toBeTruthy();
+    expect(group.getAttribute("data-pending-analysis-count")).toBe("1");
+    expect(document.querySelector('tr[data-requirement="REQ-PENDING"]')).toBeNull();
+    fireEvent.click(document.querySelector('[data-pending-analysis-item="REQ-PENDING"]') as HTMLElement);
+    expect(navPush).toHaveBeenCalledWith("/acme/cockpit/docs?project=p1&req=REQ-PENDING");
+    expect(onSelectRequirement).not.toHaveBeenCalled();
+  });
+
+  it("defaults to the delivery zone when only pending analysis rows exist", () => {
+    const pending = pendingRow();
+    renderWorkbench({ requirements: [], selected: null, pendingAnalysis: [pending] });
+    expect(
+      screen.getByRole("tab", { name: DEV_COPY.zoneLabels.delivery }).getAttribute("aria-selected"),
+    ).toBe("true");
+    expect(document.querySelector("[data-pending-analysis-group]")?.getAttribute("data-pending-analysis-count")).toBe("1");
+  });
+
+  it("reuses the placeholder in the overview zone", () => {
+    renderWorkbench({
+      requirements: [requirement()],
+      selected: null,
+      pendingAnalysis: [pendingRow()],
+    });
+    expect(
+      screen.getByRole("tab", { name: DEV_COPY.zoneLabels.overview }).getAttribute("aria-selected"),
+    ).toBe("true");
+    const group = document.querySelector('[data-pending-analysis-group][data-variant="overview"]');
+    expect(group?.getAttribute("data-pending-analysis-count")).toBe("1");
   });
 });
