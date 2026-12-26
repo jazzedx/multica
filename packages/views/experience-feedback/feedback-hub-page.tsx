@@ -31,7 +31,7 @@ import { AppLink, useNavigation } from "../navigation";
 import { paths } from "@multica/core/paths";
 import { FeedbackKpiStrip, type FeedbackBucket } from "./feedback-kpi-strip";
 import { ExperienceFeedbackList } from "./feedback-list";
-import { FeedbackToolbar, VIEW_OPTIONS, type FeedbackView } from "./feedback-toolbar";
+import { FeedbackToolbar } from "./feedback-toolbar";
 import { FeedbackCreateDialog } from "./feedback-create-dialog";
 import { FeedbackDetailSheet, type FeedbackDetailTab } from "./feedback-detail-sheet";
 import { openExperienceFeedbackHandover } from "./feedback-handover";
@@ -56,15 +56,20 @@ import {
 import { useFeedbackFilterOptions } from "./feedback-filter-options";
 import { experienceFeedbackStatusOptions, experienceFeedbackTypeOptions } from "./feedback-labels";
 
-// Quick views and KPI buckets a copied link may carry (?view=, ?bucket=).
-const URL_VIEWS: readonly FeedbackView[] = VIEW_OPTIONS.map((option) => option.value).filter((view) => view !== "all");
+// The KPI cards are the only view filter: 全部 / 处理中 / 已闭环·未接纳 pick a
+// bucket, 待受理 / 待我验证 pick a view. A copied link may carry either
+// (?bucket=, ?view=). 已闭环/未接纳 used to be a view option too (view=closed);
+// it opens the closed card.
+type FeedbackView = "all" | "pending_admin" | "needs_verify";
+const URL_VIEWS: readonly FeedbackView[] = ["pending_admin", "needs_verify"];
 const URL_BUCKETS: readonly FeedbackBucket[] = ["accepted", "closed"];
 
 function parseUrlView(value: string | null): FeedbackView {
   return URL_VIEWS.find((view) => view === value) ?? "all";
 }
 
-function parseUrlBucket(value: string | null): FeedbackBucket {
+function parseUrlBucket(value: string | null, view: string | null = null): FeedbackBucket {
+  if (value === null && view === "closed") return "closed";
   return URL_BUCKETS.find((bucket) => bucket === value) ?? "all";
 }
 
@@ -92,7 +97,9 @@ export function FeedbackHubPage() {
   const { sceneLineFor } = useFeedbackSceneCatalog();
   const { t: tBoards } = useT("boards");
   const { t: tLayout } = useT("layout");
-  const [bucket, setBucket] = useState<FeedbackBucket>(() => parseUrlBucket(searchParams.get("bucket")));
+  const [bucket, setBucket] = useState<FeedbackBucket>(() =>
+    parseUrlBucket(searchParams.get("bucket"), searchParams.get("view")),
+  );
   const [selectedView, setView] = useState<FeedbackView>(() => parseUrlView(searchParams.get("view")));
   const [filter, setFilter] = useState<ExperienceFeedbackFilter>(() =>
     parseExperienceFeedbackFilter(searchParams),
@@ -210,12 +217,9 @@ export function FeedbackHubPage() {
   }, []);
 
   const updateFilter = useCallback((next: ExperienceFeedbackFilter) => {
-    // A personal view adds the viewer to the same set as explicit picks.
-    // Keep the most recent choice instead of silently widening that set.
-    if ((view === "mine_submitted" || view === "needs_verify") && next.submitterIds.length) {
-      setView("all");
-    }
-    if (view === "pending" && next.assigneeIds.length) setView("all");
+    // 待我验证 narrows to feedback the viewer submitted; picking submitters
+    // instead keeps the latest choice rather than silently widening that set.
+    if (view === "needs_verify" && next.submitterIds.length) setView("all");
     setFilter(next);
     setPage(1);
   }, [view]);
@@ -537,21 +541,9 @@ export function FeedbackHubPage() {
         />
 
         <FeedbackToolbar
-          view={view}
-          isAdmin={isAdmin}
           typeKey={typeKey}
           titleSearch={titleSearch}
           onTitleSearchChange={(keyword) => updateFilter({ ...filter, keyword })}
-          onViewChange={(next) => {
-            if (next === "mine_submitted" || next === "needs_verify") {
-              setFilter({ ...filter, submitterIds: [] });
-            } else if (next === "pending") {
-              setFilter({ ...filter, assigneeIds: [] });
-            }
-            setBucket("all");
-            setView(next);
-            setPage(1);
-          }}
           onTypeChange={(next) => {
             updateFilter({ ...filter, types: next === "all" ? [] : [next] });
           }}
