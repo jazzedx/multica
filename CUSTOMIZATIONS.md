@@ -1791,3 +1791,14 @@ Seams in upstream files:
 - 保持 `?zone=issues`、`?req=` 等 URL 深链与选中态；页签与队列抽屉开关不改选中态与 URL。
 - `packages/custom-requirements/cockpit/docs/copy.ts`、`cockpit/dev/copy.ts`：新增主区页签、队列按钮与抽屉标题文案。
 - 测试：`cockpit/docs/docs-workbench.test.tsx`、`cockpit/dev/dev-workbench.test.tsx` 同步更新布局、页签切换、窄容器队列抽屉与深链回归用例。
+
+## 调研工作台「缺口与追问」对齐原型（MULT-269）
+
+`packages/custom-requirements/cockpit/research/` 内的缺口与追问屏对齐 `docs/research-workbench-design.html`：头部计数与说明、按提纲展开（7 组 21 项覆盖明细与未覆盖项勾选）、三类缺口项的原因/依据/关联与知识页/需求回链、追问卡片来源短标签、导出弹窗（复制 / 导出 .md）、新材料解析完成后按段落自动匹配并标为已回答、撤销回答与按材料汇总的闭环记录（锚点跳资料区高亮）。追问清单文档升级为 v2 格式并兼容 v1 解析，仍存于 `03 阶段文档` 下的「追问清单」文档。不新增接口、实体、表、迁移、依赖或国际化，**无新增上游接缝**。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/custom-requirements/cockpit/research/gap-model.ts`、`gap-model.test.ts` | 提纲覆盖明细 `entryRefs`、缺口关联 `related/secondaryRelated` 与短类标、v2 文档读写（兼容 v1）、段落级匹配、自动匹配/撤销/闭环汇总纯函数与单测 | Low. 定制包内纯函数。 |
+| `packages/custom-requirements/cockpit/research/gap-panel.tsx`、`gap-export-dialog.tsx`、`gap-panel.test.tsx` | 头部计数与提纲视图、三类缺口项与关联回链、追问卡片与导出弹窗、自动匹配持久化/revision 冲突重试/撤销、闭环汇总与锚点回调 | Low. 定制包内 UI。 |
+| `packages/custom-requirements/cockpit/research/copy.ts`、`index.ts` | 新增缺口与追问中文文案与导出；模块导出补齐新增类型/函数 | Low. 仅定制模块。 |
+| `packages/custom-requirements/cockpit/research/research-workbench.tsx` | 仅 `GapPanel` 调用点：`onOpenMaterial(materialId, anchor)` 复用 `selectZone("materials", { material, anchor })`；新增 `onOpenRequirement` 复用 `openRequirement` | Low. 定制包内调用点适配。 |
