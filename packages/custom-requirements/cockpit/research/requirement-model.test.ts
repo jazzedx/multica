@@ -16,12 +16,21 @@ import {
   confirmerOptionId,
   requirementStateOptionId,
   filterRequirements,
+  firstRequirementEvidence,
   formatRecordTime,
+  formatRequirementDate,
+  formatRequirementDateTime,
   groupByState,
   hasRequirementProperties,
   parseRequirementSections,
+  requirementConfirmerDisplay,
+  requirementCountSummary,
+  requirementEvidenceDisplay,
   requirementEvidenceRefs,
+  requirementFlowSteps,
+  requirementStateCounts,
   requirementStateOf,
+  requirementSummaryLine,
   requirementsLinkedToEntry,
   sectionEditPatch,
   transitionPatch,
@@ -29,6 +38,7 @@ import {
   withRequirementSummary,
   type RequirementLike,
 } from "./requirement-model";
+import type { ProjectKnowledgeBase } from "./model";
 
 const definitions: IssueProperty[] = [
   {
@@ -423,5 +433,135 @@ describe("evidence references and knowledge back-reference", () => {
     expect(requirementsLinkedToEntry(rows, "BR-001").map((r) => r.id)).toEqual(["A"]);
     expect(requirementsLinkedToEntry(rows, "BP-002").map((r) => r.id)).toEqual(["A", "B"]);
     expect(requirementsLinkedToEntry(rows, "")).toEqual([]);
+  });
+});
+
+function evidenceCatalog(): ProjectKnowledgeBase {
+  return {
+    projectId: "p1",
+    projectName: "项目一",
+    rootFolderTitle: "项目知识库",
+    exists: true,
+    materials: [
+      {
+        materialId: "MAT-001",
+        name: "客户访谈",
+        docTitle: "MAT-001 客户访谈",
+        searchableText: "第一段。\n\n客服在 30 分钟内完成审核。\n\n第三段。",
+        speaker: "",
+      },
+    ],
+  } as unknown as ProjectKnowledgeBase;
+}
+
+describe("requirement display helpers", () => {
+  it("picks the first evidence ref before whole materials", () => {
+    const withRef = row({
+      description: "概述\n\n## 来源追溯\n\n- 素材：MAT-001#p-03、MAT-002",
+    });
+    expect(firstRequirementEvidence(withRef.description)).toEqual({
+      kind: "ref",
+      ref: { materialId: "MAT-001", anchor: "p-03" },
+      materialId: "MAT-001",
+      anchor: "p-03",
+    });
+    const materialOnly = row({ description: "## 来源追溯\n\n- 素材：MAT-002" });
+    expect(firstRequirementEvidence(materialOnly.description)).toEqual({
+      kind: "material",
+      materialId: "MAT-002",
+    });
+    expect(firstRequirementEvidence("plain text")).toBeNull();
+    expect(firstRequirementEvidence(null)).toBeNull();
+  });
+
+  it("resolves evidence labels against the catalog and falls back to stable ids", () => {
+    const summary = firstRequirementEvidence("## 来源追溯\n\n- 素材：MAT-001#p-02");
+    expect(requirementEvidenceDisplay(evidenceCatalog(), summary)).toEqual({
+      label: "客户访谈 · p-02",
+      anchor: "p-02",
+      evidence: summary,
+    });
+    expect(requirementEvidenceDisplay(null, summary)).toEqual({
+      label: "MAT-001#p-02",
+      anchor: "p-02",
+      evidence: summary,
+    });
+    const material = firstRequirementEvidence("## 来源追溯\n\n- 素材：MAT-001");
+    expect(requirementEvidenceDisplay(evidenceCatalog(), material)?.label).toBe("客户访谈");
+    expect(requirementEvidenceDisplay(null, material)).toEqual({
+      label: "MAT-001",
+      anchor: "MAT-001",
+      evidence: material,
+    });
+    expect(requirementEvidenceDisplay(evidenceCatalog(), null)).toBeNull();
+  });
+
+  it("builds a one-line summary from the first non-empty description line", () => {
+    expect(requirementSummaryLine("\n\n  拣货按   20～30 单\n第二行\n\n## 来源追溯\n\n- 素材：MAT-001")).toBe(
+      "拣货按 20～30 单",
+    );
+    expect(requirementSummaryLine("## 其它备注\n\n自动对账")).toBe("## 其它备注");
+    expect(requirementSummaryLine("")).toBe("");
+    expect(requirementSummaryLine("一二三四五六七八九十", 4)).toBe("一二三四…");
+  });
+
+  it("formats the confirmer as 角色：姓名 and falls back to 角色 or null", () => {
+    const confirmed = row({
+      description: "描述\n\n## 确认记录\n\n- 2026-12-25 10:05 · 内部 · 王五\n- 2026-12-25 11:00 · 客户 · 李四",
+      properties: withState("已确认", "客户"),
+    });
+    expect(requirementConfirmerDisplay(confirmed, definitions)).toEqual({
+      role: "客户",
+      name: "李四",
+      label: "客户：李四",
+    });
+    const noName = row({ properties: withState("已确认", "内部") });
+    expect(requirementConfirmerDisplay(noName, definitions)).toEqual({
+      role: "内部",
+      name: "",
+      label: "内部",
+    });
+    expect(requirementConfirmerDisplay(row({ properties: {} }), definitions)).toBeNull();
+  });
+
+  it("counts states and summarizes only non-zero states in prototype order", () => {
+    const rows: RequirementLike[] = [
+      row({ id: "A", properties: withState("已确认") }),
+      row({ id: "B", properties: withState("待确认") }),
+      row({ id: "C", properties: withState("候选") }),
+      row({ id: "D", properties: withState("候选") }),
+      row({ id: "E", properties: withState("已排期") }),
+    ];
+    expect(requirementStateCounts(rows, definitions)).toEqual({
+      候选: 2,
+      待确认: 1,
+      已确认: 1,
+      已排期: 1,
+      已实现: 0,
+      已拒绝: 0,
+    });
+    expect(requirementCountSummary(rows, definitions)).toBe(
+      "5 条 · 已确认 1 · 待确认 1 · 候选 2 · 已排期 1",
+    );
+    expect(requirementCountSummary([], definitions)).toBe("0 条");
+  });
+
+  it("marks main-line flow steps around the current state and keeps 已拒绝 off the main line", () => {
+    expect(requirementFlowSteps("已确认")).toEqual([
+      { state: "候选", marker: "done" },
+      { state: "待确认", marker: "done" },
+      { state: "已确认", marker: "now" },
+      { state: "已排期", marker: "todo" },
+      { state: "已实现", marker: "todo" },
+    ]);
+    expect(requirementFlowSteps("已拒绝").every((step) => step.marker === "todo")).toBe(true);
+  });
+
+  it("formats creation and update timestamps in local time", () => {
+    const at = new Date(2026, 11, 25, 9, 30).toISOString();
+    expect(formatRequirementDate(at)).toBe("2026-12-25");
+    expect(formatRequirementDateTime(at)).toBe("2026-12-25 09:30");
+    expect(formatRequirementDate(null)).toBeNull();
+    expect(formatRequirementDateTime("not-a-date")).toBeNull();
   });
 });

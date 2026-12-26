@@ -49,7 +49,6 @@ import { cn } from "@multica/ui/lib/utils";
 import type { ContractRecord, OmacRequirementContext } from "@multica/custom-omac/model";
 import { useOptionalNavigation } from "@multica/views/navigation";
 import { useAssistantAgent } from "../assistant-picker";
-import { requirementProgress } from "../model";
 import {
   REQUIREMENT_SOURCES,
   withSourceTrace,
@@ -66,12 +65,16 @@ import {
   REQUIREMENT_STATE_PROPERTY_NAME,
   REQUIREMENT_STATES,
   REQUIREMENT_PRIORITIES,
-  confirmerOf,
   confirmerOptionId,
   filterRequirements,
+  firstRequirementEvidence,
   hasRequirementProperties,
+  requirementConfirmerDisplay,
+  requirementCountSummary,
+  requirementEvidenceDisplay,
   requirementStateOf,
   requirementStateOptionId,
+  requirementSummaryLine,
   requirementsLinkedToEntry,
   sectionEditPatch,
   transitionPatch,
@@ -82,8 +85,6 @@ import {
 import type { RequirementPrdSource } from "../requirement-context";
 import {
   REQUIREMENT_VIEW_PARAMS,
-  requirementOriginLabel,
-  workbenchSliceLabel,
   workbenchUrl,
   type RequirementViewKey,
   type WorkbenchRequirement,
@@ -678,7 +679,6 @@ export function ResearchWorkbench({
   candidates,
   projectRequirements,
   selected,
-  contracts,
   onSelectRequirement,
   onChanged,
   onOpenWorkbench,
@@ -2650,7 +2650,6 @@ export function ResearchWorkbench({
                 project={project}
                 candidates={candidates}
                 selected={selected}
-                contracts={contracts}
                 catalog={catalog}
                 definitions={propertyDefinitions}
                 seed={candidateSeed}
@@ -8509,7 +8508,6 @@ function RequirementsZone({
   project,
   candidates,
   selected,
-  contracts,
   catalog,
   definitions,
   seed,
@@ -8533,7 +8531,6 @@ function RequirementsZone({
   project: Project;
   candidates: readonly WorkbenchRequirement[];
   selected: WorkbenchRequirement | null;
-  contracts: readonly ContractRecord[];
   catalog: ProjectKnowledgeBase | null;
   definitions: readonly IssueProperty[];
   seed: CandidateSeed | null;
@@ -8762,8 +8759,14 @@ function RequirementsZone({
       <div className="flex min-w-0 flex-col gap-1.5">
         <div data-output-header className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h2 className="font-heading text-title-sm font-semibold">{RESEARCH_COPY.outputTitle}</h2>
-            <Badge variant="outline" className="shrink-0 tabular-nums">{RESEARCH_COPY.outputCount(candidates.length)}</Badge>
+            <h2 className="font-heading text-title-sm font-semibold">{RESEARCH_COPY.requirementZoneTitle}</h2>
+            <Badge
+              variant="outline"
+              data-requirement-count-summary
+              className="shrink-0 tabular-nums"
+            >
+              {requirementCountSummary(candidates, definitions)}
+            </Badge>
           </div>
           <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
             {topActions}
@@ -8999,6 +9002,7 @@ function RequirementsZone({
             <RequirementBoard
               requirements={filtered}
               definitions={definitions}
+              catalog={catalog}
               selectedId={selectedCandidate?.id ?? null}
               busy={busy}
               onSelect={onSelectRequirement}
@@ -9011,12 +9015,14 @@ function RequirementsZone({
           ) : (
             <CandidateTable
               candidates={filtered}
-              contracts={contracts}
               definitions={definitions}
+              catalog={catalog}
               selectedId={selectedCandidate?.id ?? null}
               onSelect={onSelectRequirement}
               onGoDocsAnalysis={onGoDocsAnalysis}
               onOpenWorkbench={onOpenWorkbench}
+              onOpenEvidence={onOpenEvidence}
+              onOpenMaterial={onOpenMaterial}
             />
           )}
           {candidates.length > 0 && filtered.length === 0 ? (
@@ -9069,20 +9075,24 @@ function RequirementsZone({
 
 function CandidateTable({
   candidates,
-  contracts,
   definitions,
+  catalog,
   selectedId,
   onSelect,
   onGoDocsAnalysis,
   onOpenWorkbench,
+  onOpenEvidence,
+  onOpenMaterial,
 }: {
   candidates: readonly WorkbenchRequirement[];
-  contracts: readonly ContractRecord[];
   definitions: readonly IssueProperty[];
+  catalog: ProjectKnowledgeBase | null;
   selectedId: string | null;
   onSelect: (id: string) => void;
   onGoDocsAnalysis: (id?: string | null) => void;
   onOpenWorkbench: (href: string | undefined) => void;
+  onOpenEvidence: (ref: EvidenceRef) => void;
+  onOpenMaterial: (materialId: string) => void;
 }) {
   const propertiesReady = hasRequirementProperties(definitions);
   return (
@@ -9093,21 +9103,41 @@ function CandidateTable({
       <table className="block w-full border-collapse text-left text-label @3xl:table">
         <thead className="hidden @3xl:table-header-group">
           <tr className="bg-muted/40 text-caption text-muted-foreground">
-            <th className="whitespace-nowrap px-2.5 py-2 font-medium">{RESEARCH_COPY.colId}</th>
-            <th className="px-2.5 py-2 font-medium">{RESEARCH_COPY.colTitle}</th>
-            <th className="whitespace-nowrap px-2.5 py-2 font-medium">{RESEARCH_COPY.colStatus}</th>
-            <th className="whitespace-nowrap px-2.5 py-2 font-medium">{RESEARCH_COPY.colOrigin}</th>
-            <th className="whitespace-nowrap px-2.5 py-2 font-medium">{RESEARCH_COPY.colPriority}</th>
-            <th className="whitespace-nowrap px-2.5 py-2 font-medium">{RESEARCH_COPY.colProgress}</th>
+            <th className="whitespace-nowrap px-2.5 py-2 font-medium">{RESEARCH_COPY.requirementColId}</th>
+            <th className="px-2.5 py-2 font-medium">{RESEARCH_COPY.requirementColTitle}</th>
+            <th className="whitespace-nowrap px-2.5 py-2 font-medium">{RESEARCH_COPY.requirementColEvidence}</th>
+            <th className="whitespace-nowrap px-2.5 py-2 font-medium">{RESEARCH_COPY.requirementColPriority}</th>
+            <th className="whitespace-nowrap px-2.5 py-2 font-medium">{RESEARCH_COPY.requirementColStatus}</th>
+            <th className="whitespace-nowrap px-2.5 py-2 font-medium">{RESEARCH_COPY.requirementColConfirmer}</th>
             <th className="px-2.5 py-2 font-medium" />
           </tr>
         </thead>
         <tbody className="block @3xl:table-row-group">
           {candidates.map((row) => {
             const rowSelected = row.id === selectedId;
-            const progress = requirementProgress(row, contracts);
+            const state = requirementStateOf(row, definitions);
+            const summaryLine = requirementSummaryLine(row.description);
+            const evidence = requirementEvidenceDisplay(
+              catalog,
+              firstRequirementEvidence(row.description),
+            );
+            const confirmer = requirementConfirmerDisplay(row, definitions);
+            const evidenceKey = evidence
+              ? evidence.evidence.kind === "ref" && evidence.evidence.ref
+                ? formatEvidenceRef(evidence.evidence.ref)
+                : evidence.evidence.materialId
+              : "";
             const open = (event: MouseEvent | KeyboardEvent) => { event.stopPropagation(); onOpenWorkbench(row.href); };
             const analyze = (event: MouseEvent | KeyboardEvent) => { event.stopPropagation(); onGoDocsAnalysis(row.id); };
+            const openEvidence = (event: MouseEvent | KeyboardEvent) => {
+              event.stopPropagation();
+              if (!evidence) return;
+              if (evidence.evidence.kind === "ref" && evidence.evidence.ref) {
+                onOpenEvidence(evidence.evidence.ref);
+              } else {
+                onOpenMaterial(evidence.evidence.materialId);
+              }
+            };
             const lightweight = row.requirementType === "轻量";
             return (
               <tr
@@ -9132,36 +9162,57 @@ function CandidateTable({
                 </td>
                 <td className="order-3 w-full min-w-0 py-0 font-medium @3xl:table-cell @3xl:w-auto @3xl:px-2.5 @3xl:py-2">
                   <span className="block min-w-0 truncate" title={row.title}>{row.title}</span>
-                </td>
-                <td className="order-2 ml-auto flex min-w-0 items-center gap-1 whitespace-nowrap py-0 @3xl:table-cell @3xl:ml-0 @3xl:px-2.5 @3xl:py-2">
-                  <span className="text-caption text-muted-foreground @3xl:hidden">{`${RESEARCH_COPY.colStatus}：`}</span>
-                  <Badge variant="outline">{workbenchSliceLabel("research", row)}</Badge>
-                  <Badge
-                    variant="outline"
-                    data-requirement-state={propertiesReady ? requirementStateOf(row, definitions) : "未设置"}
-                  >
-                    {propertiesReady ? requirementStateOf(row, definitions) : RESEARCH_COPY.requirementStateUnset}
-                  </Badge>
-                  {confirmerOf(row, definitions) ? (
-                    <Badge variant="outline" data-requirement-confirmer={confirmerOf(row, definitions)}>
-                      {confirmerOf(row, definitions)}
-                    </Badge>
+                  {summaryLine ? (
+                    <span
+                      data-requirement-summary-line
+                      className="block min-w-0 truncate text-caption font-normal text-muted-foreground"
+                      title={summaryLine}
+                    >
+                      {summaryLine}
+                    </span>
                   ) : null}
                 </td>
-                <td className="order-4 whitespace-nowrap py-0 text-caption @3xl:table-cell @3xl:px-2.5 @3xl:py-2 @3xl:text-label">
-                  <span className="text-muted-foreground @3xl:hidden">{`${RESEARCH_COPY.colOrigin}：`}</span>
-                  {requirementOriginLabel(row)}
+                <td className="order-4 min-w-0 py-0 text-caption @3xl:table-cell @3xl:px-2.5 @3xl:py-2 @3xl:text-label">
+                  <span className="text-muted-foreground @3xl:hidden">{`${RESEARCH_COPY.requirementColEvidence}：`}</span>
+                  {evidence ? (
+                    <button
+                      type="button"
+                      data-requirement-evidence={evidenceKey}
+                      onClick={openEvidence}
+                      onKeyDown={openEvidence}
+                      title={evidence.label}
+                      className={cn(
+                        "max-w-full min-w-0 truncate rounded-sm text-left align-bottom text-primary underline underline-offset-2",
+                        focusRing(),
+                      )}
+                    >
+                      {evidence.label}
+                    </button>
+                  ) : (
+                    <span className="text-muted-foreground">{RESEARCH_COPY.requirementConfirmerEmpty}</span>
+                  )}
                 </td>
                 <td className="order-5 whitespace-nowrap py-0 text-caption @3xl:table-cell @3xl:px-2.5 @3xl:py-2 @3xl:text-label">
-                  <span className="text-muted-foreground @3xl:hidden">{`${RESEARCH_COPY.colPriority}：`}</span>
+                  <span className="text-muted-foreground @3xl:hidden">{`${RESEARCH_COPY.requirementColPriority}：`}</span>
                   {row.priority}
                 </td>
-                <td
-                  className="order-6 whitespace-nowrap py-0 text-caption tabular-nums @3xl:table-cell @3xl:px-2.5 @3xl:py-2 @3xl:text-label"
-                  data-progress={progress ? progress.percent : ""}
-                >
-                  <span className="text-muted-foreground @3xl:hidden">{`${RESEARCH_COPY.colProgress}：`}</span>
-                  {progress ? RESEARCH_COPY.progressValue(progress.percent) : RESEARCH_COPY.progressUnavailable}
+                <td className="order-2 ml-auto flex min-w-0 items-center gap-1 whitespace-nowrap py-0 @3xl:table-cell @3xl:ml-0 @3xl:px-2.5 @3xl:py-2">
+                  <span className="text-caption text-muted-foreground @3xl:hidden">{`${RESEARCH_COPY.requirementColStatus}：`}</span>
+                  <Badge
+                    variant="outline"
+                    data-requirement-state={propertiesReady ? state : "未设置"}
+                  >
+                    {propertiesReady ? state : RESEARCH_COPY.requirementStateUnset}
+                  </Badge>
+                </td>
+                <td className="order-6 whitespace-nowrap py-0 text-caption @3xl:table-cell @3xl:px-2.5 @3xl:py-2 @3xl:text-label">
+                  <span className="text-muted-foreground @3xl:hidden">{`${RESEARCH_COPY.requirementColConfirmer}：`}</span>
+                  <span
+                    data-requirement-confirmer={confirmer?.role}
+                    data-requirement-confirmer-label={confirmer?.label ?? RESEARCH_COPY.requirementConfirmerEmpty}
+                  >
+                    {confirmer?.label ?? RESEARCH_COPY.requirementConfirmerEmpty}
+                  </span>
                 </td>
                 <td className="order-7 flex w-full min-w-0 justify-end py-0 @3xl:table-cell @3xl:w-auto @3xl:px-2.5 @3xl:py-2">
                   <div className="flex min-w-0 flex-wrap justify-end gap-1.5">
