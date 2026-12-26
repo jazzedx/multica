@@ -11,7 +11,7 @@ import { useCreateIssue, useUpdateIssue } from "@multica/core/issues";
 import { issueWorkflowListOptions, workflowMiddleKeys } from "@multica/core/issue-workflows";
 import { labelListOptions } from "@multica/core/labels/queries";
 import { propertyListOptions } from "@multica/core/properties/queries";
-import { projectDetailOptions } from "@multica/core/projects/queries";
+import { projectDetailOptions, projectMembersOptions } from "@multica/core/projects/queries";
 import type { CreateDocRequest, IssuePriority, IssueProperty, IssuePropertyValues, Project } from "@multica/core/types";
 import {
   AlertCircle,
@@ -196,7 +196,7 @@ import { useKnowledgeBaseChanges, useProjectKnowledgeBase } from "./use-knowledg
 import { requirementSpecDocs, researchDeliverableDocs } from "./deliverable-model";
 import { ResearchDeliverablePanel } from "./research-deliverable";
 import { ImportProjectResourcesDialog } from "./import-resources-dialog";
-import { buildResearchOverview } from "./overview-model";
+import { buildResearchOverview, projectLeadDisplayName } from "./overview-model";
 import { ResearchOverview, type ResearchOverviewZoneOptions } from "./research-overview";
 import { GapPanel } from "./gap-panel";
 import { RequirementSpecPanel } from "./research-deliverable-spec";
@@ -255,6 +255,7 @@ import { EvidenceReferenceCard } from "./evidence-reference-card";
 import { MaterialParagraphs } from "./material-paragraphs";
 import {
   isResearchLayerZone,
+  parseGapViewParam,
   parseResearchZoneFilter,
   researchZoneParam,
   resolveResearchZone,
@@ -734,6 +735,16 @@ export function ResearchWorkbench({
   const isWideKnowledge = useIsWideKnowledge();
   const listScrollRef = useRef<HTMLDivElement>(null);
   const reqViewParam = navigation?.searchParams.get("reqView")?.trim().toLowerCase() || "";
+  const gapViewParam = navigation?.searchParams.get("gapView")?.trim().toLowerCase() || "";
+  const [gapView, setGapView] = useState<"list" | "outline">(() =>
+    parseGapViewParam(gapViewParam) === "outline" ? "outline" : "list",
+  );
+  const [gapFocusSection, setGapFocusSection] = useState<
+    "missing" | "conflict" | "customer" | null
+  >(null);
+  useEffect(() => {
+    setGapView(parseGapViewParam(gapViewParam) === "outline" ? "outline" : "list");
+  }, [gapViewParam]);
   const [reqView, setReqView] = useState<RequirementViewKey>(() =>
     (REQUIREMENT_VIEW_PARAMS as readonly string[]).includes(reqViewParam)
       ? (reqViewParam as RequirementViewKey)
@@ -1040,6 +1051,14 @@ export function ResearchWorkbench({
     ...docTreeOptions(wsId),
     enabled: Boolean(catalog) && zone === "overview",
   });
+  const overviewMembers = useQuery({
+    ...projectMembersOptions(wsId, project.id),
+    enabled: zone === "overview",
+  });
+  const projectLeadName = useMemo(
+    () => projectLeadDisplayName(project, overviewMembers.data?.members ?? []),
+    [project, overviewMembers.data],
+  );
   const overview = useMemo(() => {
     const docUpdatedAt: Record<string, string> = {};
     for (const doc of overviewDocTree.data?.docs ?? []) docUpdatedAt[doc.id] = doc.updatedAt;
@@ -1049,8 +1068,19 @@ export function ResearchWorkbench({
       candidates,
       docUpdatedAt,
       pendingReviewCount,
+      proposals: reviewStore.proposals,
+      reviewRecords: reviewStore.records,
+      requirementDefinitions: propertyDefinitions,
     });
-  }, [catalog, entryChanges, candidates, overviewDocTree.data, pendingReviewCount]);
+  }, [
+    catalog,
+    entryChanges,
+    candidates,
+    overviewDocTree.data,
+    pendingReviewCount,
+    reviewStore,
+    propertyDefinitions,
+  ]);
   const zoneCounts = useMemo(
     () => ({
       materials: catalog?.materials.length ?? 0,
@@ -2163,6 +2193,9 @@ export function ResearchWorkbench({
     const nextKnowledgeView =
       next === "knowledge" && options?.knowledgeView === "review" ? "review" : null;
     const nextReqView = next === "requirements" && reqView === "board" ? "board" : null;
+    const nextGapView = next === "gaps" && options?.gapView === "outline" ? "outline" : "list";
+    setGapView(nextGapView);
+    setGapFocusSection(next === "gaps" && options?.gapSection ? options.gapSection : null);
     lastLocateRef.current = `||${param}|${nextFilter ?? ""}`;
     if (navigation) {
       const href = workbenchUrl(slug, "research", {
@@ -2174,9 +2207,43 @@ export function ResearchWorkbench({
         materialStatus: nextMaterialStatus,
         knowledgeView: nextKnowledgeView,
         reqView: nextReqView,
+        gapView: nextGapView === "outline" ? "outline" : null,
       });
       navigation.push(nextFilter ? `${href}&filter=${nextFilter}` : href);
     }
+  };
+
+  const startWithImport = async (trigger?: HTMLElement | null) => {
+    try {
+      await knowledgeBase.ensureReady();
+    } catch (error) {
+      setNotice(`${RESEARCH_COPY.ensureKnowledgeBaseFailed}：${errorText(error)}`);
+      return;
+    }
+    openDeliver("text", trigger ?? null);
+  };
+
+  const startWithOutline = async () => {
+    try {
+      await knowledgeBase.ensureReady();
+    } catch (error) {
+      setNotice(`${RESEARCH_COPY.ensureKnowledgeBaseFailed}：${errorText(error)}`);
+      return;
+    }
+    selectZone("gaps", { gapView: "outline" });
+  };
+
+  const changeGapView = (next: "list" | "outline") => {
+    setGapView(next);
+    if (!navigation) return;
+    navigation.push(
+      workbenchUrl(slug, "research", {
+        project: project.id,
+        req: selected?.id ?? null,
+        zone: "gaps",
+        gapView: next === "outline" ? "outline" : null,
+      }),
+    );
   };
 
   const changeReqView = (next: RequirementViewKey) => {
@@ -2602,9 +2669,16 @@ export function ResearchWorkbench({
           {zone === "overview" ? (
             <ResearchOverview
               projectName={project.title}
+              projectLeadName={projectLeadName}
               model={overview}
               onSelectZone={selectZone}
-              onAddMaterial={(trigger) => openDeliver("text", trigger)}
+              onAddMaterial={(trigger) => void startWithImport(trigger)}
+              onStartWithOutline={() => void startWithOutline()}
+              onOpenDocsWorkbench={() =>
+                onOpenWorkbench(
+                  workbenchUrl(slug, "docs", { project: project.id, scenario: "research" }),
+                )
+              }
             />
           ) : zone === "gaps" ? (
             <div className="grid min-h-0 min-w-0 grid-cols-1 content-start gap-3 overflow-y-auto pr-0.5">
@@ -2623,6 +2697,9 @@ export function ResearchWorkbench({
                   );
                   if (material) selectMaterial(material);
                 }}
+                view={gapView}
+                focusSection={gapFocusSection ?? undefined}
+                onChangeView={changeGapView}
               />
             </div>
           ) : zone === "deliverables" ? (

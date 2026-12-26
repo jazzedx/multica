@@ -117,3 +117,14 @@ export function parseResearchZoneFilter(raw: string | null | undefined): Researc
     ? (value as ResearchZoneFilter)
     : null;
 }
+
+/** `?gapView=` selects the gaps-zone view (`list` is the default and never written). */
+export const GAP_VIEW_PARAMS = ["list", "outline"] as const;
+
+export type GapViewKey = (typeof GAP_VIEW_PARAMS)[number];
+
+export function parseGapViewParam(raw: string | null | undefined): GapViewKey | null {
+  const value = raw?.trim().toLowerCase() ?? "";
+  if (!value) return null;
+  return (GAP_VIEW_PARAMS as readonly string[]).includes(value) ? (value as GapViewKey) : null;
+}

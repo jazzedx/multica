@@ -42,6 +42,10 @@ const mocks = vi.hoisted(() => {
     createIssue: vi.fn(),
     updateIssue: vi.fn(),
     batchUpdateIssues: vi.fn(),
+    getProjectMembers: vi.fn(),
+    members: [
+      { project_id: "p1", user_id: "u1", name: "张敏", email: "zm@example.com", avatar_url: null },
+    ],
     push: vi.fn(),
     search: "project=p1",
     labels: [
@@ -130,6 +134,7 @@ vi.mock("@multica/core/api", () => ({
     createDocComment: (...args: unknown[]) => mocks.createDocComment(...args),
     createIssue: (...args: unknown[]) => mocks.createIssue(...args),
     batchUpdateIssues: (...args: unknown[]) => mocks.batchUpdateIssues(...args),
+    getProjectMembers: (...args: unknown[]) => mocks.getProjectMembers(...args),
   },
 }));
 
@@ -174,6 +179,10 @@ vi.mock("@multica/core/projects/queries", () => ({
   projectDetailOptions: (_wsId: string, projectId: string) => ({
     queryKey: ["test-project", projectId],
     queryFn: async () => ({ id: projectId, workflow_id: "wf-1" }),
+  }),
+  projectMembersOptions: (_wsId: string, projectId: string) => ({
+    queryKey: ["test-project-members", projectId],
+    queryFn: async () => ({ members: mocks.members, total: mocks.members.length, manager_id: null }),
   }),
 }));
 
@@ -299,8 +308,8 @@ const PROJECT: Project = {
   icon: null,
   status: "planned",
   priority: "none",
-  lead_type: null,
-  lead_id: null,
+  lead_type: "member",
+  lead_id: "u1",
   workflow_id: "wf-1",
   start_date: null,
   due_date: null,
@@ -6673,12 +6682,14 @@ describe("ResearchWorkbench six research zones", () => {
     );
   });
 
-  it("opens the knowledge canvas with the conflict filter from the overview conflict counter", async () => {
+  it("opens the knowledge canvas with the conflict filter from the overview pending conflict segment", async () => {
     mocks.search = "project=p1";
     renderWorkbench();
     await waitForCatalog();
 
-    fireEvent.click(document.querySelector('[data-overview-stat="conflict"]') as HTMLElement);
+    fireEvent.click(
+      document.querySelector('[data-overview-pending-link="conflict"]') as HTMLElement,
+    );
     await waitFor(() =>
       expect(document.querySelector('[data-filter="conflict"]')?.getAttribute("aria-pressed")).toBe(
         "true",
@@ -7762,5 +7773,105 @@ describe("MULT-257 coverage degradation and gap placeholder cleanup", () => {
     ).toBeTruthy();
     expect(document.querySelector("[data-zone-placeholder]")).toBeNull();
     expect(document.body.textContent ?? "").not.toContain("后续任务接入");
+  });
+});
+
+describe("MULT-268 overview prototype alignment and gap outline", () => {
+  it("shows the project meta, top actions and opens the review queue", async () => {
+    mocks.search = "project=p1";
+    renderWorkbench();
+    await waitForCatalog();
+
+    expect(document.querySelector("[data-overview-project]")?.textContent).toBe("项目一");
+    await waitFor(() =>
+      expect(document.querySelector("[data-overview-lead]")?.textContent).toBe("张敏"),
+    );
+    const review = document.querySelector('[data-overview-action="review"]') as HTMLElement;
+    expect(review.textContent).toBe(RESEARCH_COPY.overviewPage.actionReview(0));
+    fireEvent.click(review);
+    await waitFor(() =>
+      expect(document.querySelector('[data-knowledge-view="review"]')).toBeTruthy(),
+    );
+    expect(mocks.push).toHaveBeenLastCalledWith(
+      expect.stringContaining("zone=knowledge&knowledgeView=review"),
+    );
+  });
+
+  it("opens the material intake dialog from the overview import action", async () => {
+    mocks.search = "project=p1";
+    renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(document.querySelector('[data-overview-action="import"]') as HTMLElement);
+    expect(await screen.findByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
+  });
+
+  it("enters the gaps outline view from an overview outline group", async () => {
+    mocks.search = "project=p1";
+    renderWorkbench();
+    await waitForCatalog();
+    const group = document.querySelector('[data-outline-group="role_org"]') as HTMLElement;
+    expect(group).toBeTruthy();
+    fireEvent.click(group);
+    await waitFor(() => expect(document.querySelector("[data-gap-outline]")).toBeTruthy());
+    expect(mocks.push).toHaveBeenLastCalledWith(
+      expect.stringContaining("zone=gaps&gapView=outline"),
+    );
+  });
+
+  it("starts from the outline empty path, shows 7 groups / 21 items and returns to the list", async () => {
+    mocks.search = "project=p1";
+    mocks.catalog = catalogFixture({ materials: [], knowledge: [] });
+    renderWorkbench({ candidates: [], selected: null });
+    await waitForCatalog();
+
+    expect(document.querySelector("[data-overview-empty]")).toBeTruthy();
+    fireEvent.click(document.querySelector('[data-empty-path="outline"]') as HTMLElement);
+    await waitFor(() => expect(document.querySelector("[data-gap-panel]")).toBeTruthy());
+    expect(mocks.push).toHaveBeenLastCalledWith(
+      expect.stringContaining("zone=gaps&gapView=outline"),
+    );
+
+    const outline = document.querySelector("[data-gap-outline]") as HTMLElement;
+    expect(outline).toBeTruthy();
+    expect(outline.querySelectorAll("[data-gap-outline-group]")).toHaveLength(7);
+    expect(outline.querySelectorAll("[data-gap-outline-item]")).toHaveLength(21);
+    expect(outline.querySelector('[data-gap-outline-item][data-covered="false"]')).toBeTruthy();
+
+    fireEvent.click(document.querySelector("[data-gap-outline-back]") as HTMLElement);
+    await waitFor(() => expect(document.querySelector("[data-gap-outline]")).toBeNull());
+    const lastUrl = mocks.push.mock.calls.at(-1)?.[0] as string;
+    expect(lastUrl).toContain("zone=gaps");
+    expect(lastUrl).not.toContain("gapView");
+  });
+
+  it("focuses the customer gap section when jumping from the pending card", async () => {
+    mocks.search = "project=p1";
+    renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(
+      document.querySelector('[data-overview-pending-link="customer"]') as HTMLElement,
+    );
+    await waitFor(() => expect(document.querySelector("[data-gap-panel]")).toBeTruthy());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        document.querySelector('[data-gap-section="customer"] h3'),
+      ),
+    );
+  });
+
+  it("restores the gaps outline view from gapView=outline", async () => {
+    mocks.search = "project=p1&zone=gaps&gapView=outline";
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector("[data-gap-outline]")).toBeTruthy());
+    expect(document.querySelectorAll("[data-gap-outline-group]")).toHaveLength(7);
+  });
+
+  it("falls back to the gaps list for an unknown gapView value", async () => {
+    mocks.search = "project=p1&zone=gaps&gapView=bogus";
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector("[data-gap-panel]")).toBeTruthy());
+    expect(document.querySelector("[data-gap-outline]")).toBeNull();
   });
 });

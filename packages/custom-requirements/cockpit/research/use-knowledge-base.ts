@@ -17,6 +17,8 @@ export interface ProjectKnowledgeBaseState {
   isError: boolean;
   error: unknown;
   refresh: () => void;
+  /** Idempotently ensures the project knowledge base catalog exists. */
+  ensureReady: () => Promise<void>;
 }
 
 /**
@@ -37,8 +39,24 @@ export function useProjectKnowledgeBase(
     staleTime: 0,
     refetchOnWindowFocus: true,
   });
+  const ensureInFlightRef = useRef<Promise<ProjectKnowledgeBase> | null>(null);
+  const runEnsure = useCallback((): Promise<ProjectKnowledgeBase> => {
+    if (!projectId) return Promise.reject(new Error("missing project"));
+    if (ensureInFlightRef.current) return ensureInFlightRef.current;
+    const task = ensureProjectKnowledgeBase(projectId);
+    ensureInFlightRef.current = task;
+    void task.then(
+      () => {
+        if (ensureInFlightRef.current === task) ensureInFlightRef.current = null;
+      },
+      () => {
+        if (ensureInFlightRef.current === task) ensureInFlightRef.current = null;
+      },
+    );
+    return task;
+  }, [projectId]);
   const ensure = useMutation({
-    mutationFn: () => ensureProjectKnowledgeBase(projectId!),
+    mutationFn: () => runEnsure(),
     onSuccess: (catalog) => {
       queryClient.setQueryData(key, catalog);
     },
@@ -62,12 +80,21 @@ export function useProjectKnowledgeBase(
   }, [ensure, key, projectId, query.data, queryClient, refetch]);
 
   const initializing = Boolean(query.data && !query.data.exists && ensure.isPending);
+  const ensureReady = useCallback(async (): Promise<void> => {
+    if (!projectId) return;
+    const cached = queryClient.getQueryData<ProjectKnowledgeBase>(key);
+    if (cached?.exists === true) return;
+    const fresh = await runEnsure();
+    queryClient.setQueryData(key, fresh);
+    await queryClient.invalidateQueries({ queryKey: key });
+  }, [key, projectId, queryClient, runEnsure]);
   return {
     catalog: query.data ?? null,
     isLoading: query.isLoading || initializing,
     isError: query.isError || ensure.isError,
     error: query.error ?? ensure.error,
     refresh,
+    ensureReady,
   };
 }
 

@@ -13,15 +13,31 @@ export const RESEARCH_COPY = {
     regionLabel: "项目概览",
     title: "项目概览",
     hint: "当前项目的资料、知识、需求与交付物进展。",
+    projectPrefix: "Multica 项目：",
+    leadPrefix: "项目成员 ",
+    updatedPrefix: "最近更新 ",
+    metaSeparator: " · ",
+    leadFallback: "—",
+    lastUpdatedTitle: "最近更新",
+    lastUpdatedEmpty: "—",
+    actionImport: "导入材料",
+    actionReview: (count: number) => `审核候选（${count}）`,
     flowLabel: "调研流程",
-    flowMaterials: "资料",
-    flowKnowledge: "知识",
-    flowRequirements: "需求",
-    flowDeliverables: "交付物",
-    knowledgeFlowValue: (confirmed: number, total: number) => `${confirmed}/${total}`,
+    flowEvidenceLabel: "① 证据层",
+    flowKnowledgeLabel: "② 知识层",
+    flowRequirementsLabel: "③ 需求层",
+    flowMaterialsValue: (count: number) => `${count} 份材料`,
+    flowKnowledgeValue: (count: number, confirmed: number) =>
+      `${count} 页（已确认 ${confirmed}）`,
+    flowRequirementsValue: (count: number, confirmed: number) =>
+      `${count} 条（已确认 ${confirmed}）`,
     coverageTitle: "知识覆盖度",
     coverageValue: (percent: number) => `${percent}%`,
-    coverageHint: (covered: number, total: number) => `已确认 ${covered} / ${total} 类`,
+    coverageCaption: (covered: number, total: number) =>
+      `按标准调研提纲 ${total} 项，已覆盖 ${covered} 项`,
+    coverageCategoryAux: (covered: number, total: number) => `类别覆盖 ${covered} / ${total} 类`,
+    coverageGroupsLabel: "提纲分组覆盖度",
+    coverageGroupProgress: (covered: number, total: number) => `${covered}/${total}`,
     coveragePending: "待提炼",
     coverageEmptyValue: "—",
     coverageScope: (categories: readonly string[]) =>
@@ -60,18 +76,79 @@ export const RESEARCH_COPY = {
       extractionFailed: "提炼失败",
       notExtractable: "待补录正文",
     },
-    pendingTitle: "待审核候选",
+    pendingTitle: "待确认",
+    pendingCandidateLink: (count: number) => `候选事实 ${count}`,
+    pendingConflictLink: (count: number) => `冲突裁决 ${count}`,
+    pendingCustomerLink: (count: number) => `待客户确认 ${count}`,
+    pendingDedupSuffix: (total: number) => `（去重后 ${total}）`,
+    pendingDot: " · ",
     pendingHint: "等待人工审核的 AI 变更建议",
-    conflictTitle: "冲突",
-    conflictHint: "需要人工裁决的冲突条目",
+    knowledgeTitle: "知识页",
+    knowledgeSummary: (states: {
+      confirmed: number;
+      pendingReview: number;
+      conflict: number;
+      deprecated: number;
+    }) =>
+      `已确认 ${states.confirmed} · 待核实 ${states.pendingReview} · 有冲突 ${states.conflict} · 已废弃 ${states.deprecated}`,
     requirementsTitle: "需求条目",
+    requirementsSummary: (states: Readonly<Record<string, number>>) =>
+      `候选 ${states["候选"] ?? 0} · 待确认 ${states["待确认"] ?? 0} · 已确认 ${states["已确认"] ?? 0} · 已排期 ${states["已排期"] ?? 0} · 已实现 ${states["已实现"] ?? 0} · 已拒绝 ${states["已拒绝"] ?? 0}`,
     requirementsHint: "当前项目的候选需求",
-    lastUpdatedTitle: "最近更新",
-    lastUpdatedEmpty: "—",
+    todosTitle: "待处理",
+    todosCount: (count: number) => `${count} 项`,
+    todoEmpty: "当前没有待处理项",
+    todoReviewTitle: (count: number) => `AI 新抽取 ${count} 条候选事实等你审核`,
+    todoReviewSource: (materials: string) => `来自${materials}`,
+    todoReviewTargets: (titles: string) => `涉及${titles}`,
+    todoReviewFallbackMaterials: "来源材料待补充",
+    todoReviewFallbackTargets: "相关知识点待补充",
+    todoReviewDot: " · ",
+    todoActionReview: "去审核",
+    todoConflictTitle: (entryTitle: string, materialName: string) =>
+      `「${entryTitle}」与《${materialName}》有冲突`,
+    todoConflictExisting: (summary: string) => `本侧：${summary}`,
+    todoConflictIncoming: (summary: string) => `来源侧：${summary}`,
+    todoConflictDot: " · ",
+    todoConflictFallback: "—",
+    todoActionConflict: "去裁决",
+    todoMaterialTitle: (name: string) => `《${name}》解析失败`,
+    todoMaterialFallbackError: "解析失败，可重试或补录正文",
+    todoActionMaterial: "查看",
+    todoGapsTitle: (customerCount: number, missingCount: number) =>
+      `${customerCount} 个待客户确认问题 · ${missingCount} 个提纲缺失项`,
+    todoGapsHint: "可生成下一轮访谈追问清单",
+    todoActionGaps: "去整理",
+    todoViewAll: "查看全部",
+    activityTitle: "最近动态",
+    activityEmpty: "暂无最近动态",
+    activityItem: (args: {
+      actor?: string;
+      action: string;
+      subject: string;
+      result?: string;
+    }) =>
+      `${args.actor ? `${args.actor} ` : ""}${args.action}：${args.subject}${
+        args.result ? ` → ${args.result}` : ""
+      }`,
     emptyTitle: "这个项目的调研空间还没有内容",
-    emptyHint: "添加第一份资料后，AI 会抽取候选知识进入知识区，再据此提炼需求。",
-    emptyAddMaterial: "添加材料",
-    emptyStartWithOutline: "按调研提纲开始",
+    emptyHint:
+      "把访谈记录、客户文档、截图、表单等材料放进来，AI 抽取并归并成知识页，人来审核确认；材料、知识页与需求条目都关联到当前项目（project_id）。",
+    emptyAddMaterial: "导入材料开始",
+    emptyStartWithOutline: "按标准调研提纲开始",
+    emptyPathImportChip: "推荐",
+    emptyPathImportTitle: "导入材料开始",
+    emptyPathImportHint:
+      "上传访谈 / 文档 / 截图 / 表单，自动识别类型并生成第一批候选知识页；同时初始化项目知识库目录。",
+    emptyPathOutlineChip: "提纲",
+    emptyPathOutlineTitle: "按标准调研提纲开始",
+    emptyPathOutlineHint:
+      "先建提纲目录（角色与流程 / 系统与数据 / 规则与术语 / 痛点与目标，21 项），把缺失项列进「缺口与追问」，再补材料。",
+    emptyCalloutProject:
+      "没有可见项目或要换项目？沿用 FDE 工作台壳现有的项目选择器（选择项目 / 新建项目），调研工作台不另建一套项目。",
+    emptyCalloutDocsPrefix: "只想单次整理一份文档，去 ",
+    emptyCalloutDocsLink: "文档工作台 · 调研整理",
+    emptyCalloutDocsSuffix: "。",
   },
   gap: {
     title: "缺口与追问",
@@ -116,6 +193,13 @@ export const RESEARCH_COPY = {
     closureEmpty: "还没有闭环记录；新材料导入后命中的追问项可在这里留痕。",
     openEntry: "查看知识页",
     snapshotHint: (count: number) => `生成时素材快照：${count} 份`,
+    outlineViewTitle: "标准调研提纲覆盖明细",
+    outlineBackToList: "返回缺口列表",
+    outlineTotal: (covered: number, total: number, percent: number) =>
+      `${covered} / ${total}（${percent}%）`,
+    outlineMissingBadge: "缺失",
+    outlineCoveredBadge: "已覆盖",
+    outlineItemProgress: (covered: number, total: number) => `${covered}/${total}`,
   },
   requirementSpec: {
     title: "需求规格",

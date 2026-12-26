@@ -252,9 +252,45 @@ describe("buildKnowledgeCoverage", () => {
     expect(coverage.coveredCategories).toBe(6);
     expect(coverage.pendingReviewCategories).toBe(0);
     expect(coverage.missingCategories).toEqual([]);
-    expect(coverage.outline).toEqual({ covered: 21, total: 21, missing: 0 });
+    expect(coverage.outline).toMatchObject({ covered: 21, total: 21, missing: 0, percent: 100 });
+    expect(coverage.outline.groups).toHaveLength(7);
     expect(coverage.refinement.blocking).toBe(0);
     expect(coverage.canShowFull).toBe(true);
+  });
+
+  it("exposes the outline percent and 7 group progress bars as the primary caliber", () => {
+    const catalog = catalogFixture({
+      materials: [EXTRACTED_MATERIAL],
+      entries: COMPLETE_ENTRIES,
+    });
+    const coverage = buildKnowledgeCoverage({ catalog });
+
+    expect(coverage.outline.percent).toBe(100);
+    expect(coverage.outline.groups.map((group) => group.groupId)).toEqual([
+      "role_org",
+      "process_asis",
+      "process_tobe",
+      "system_data",
+      "rules",
+      "terms",
+      "pain_goal",
+    ]);
+    for (const group of coverage.outline.groups) {
+      expect(group.covered).toBe(group.total);
+      expect(group.percent).toBe(100);
+    }
+  });
+
+  it("keeps the outline percent below 100 whenever the state is not complete", () => {
+    const catalog = catalogFixture({
+      materials: [EXTRACTED_MATERIAL],
+      entries: ONE_CONFIRMED_PER_CATEGORY,
+    });
+    const coverage = buildKnowledgeCoverage({ catalog });
+
+    expect(coverage.state).toBe("partial");
+    expect(coverage.outline.percent).toBeLessThan(100);
+    expect(coverage.outline.missing).toBeGreaterThan(0);
   });
 
   it("degrades to pending when a material is still unextracted, even with full confirmed knowledge", () => {
@@ -325,7 +361,8 @@ describe("buildKnowledgeCoverage", () => {
     expect(coverage.pendingReviewCategories).toBe(0);
     expect(coverage.missingCategories).toEqual([]);
     expect(coverage.categoryCoverage).toEqual([]);
-    expect(coverage.outline).toEqual({ covered: 0, total: 21, missing: 21 });
+    expect(coverage.outline).toMatchObject({ covered: 0, total: 21, missing: 21, percent: 0 });
+    expect(coverage.outline.groups).toHaveLength(7);
     expect(coverage.canShowFull).toBe(false);
   });
 });

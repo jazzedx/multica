@@ -299,6 +299,8 @@ export interface WorkbenchUrlParams {
   reqs?: string | null;
   /** Docs workbench deep-link: initial view (`review` lands in focus review for the selected requirement). */
   docsView?: string | null;
+  /** Gaps zone deep-link: `outline` opens the standard-outline coverage view. */
+  gapView?: string | null;
 }
 
 export const MATERIAL_URL_RE = /^MAT-\d{3,}$/;
@@ -307,6 +309,7 @@ export const KNOWLEDGE_VIEW_PARAMS = ["index", "lint", "review", "conflict"] as 
 export const REQUIREMENT_VIEW_PARAMS = ["list", "board"] as const;
 export const DOCS_SCENARIO_URL_PARAMS = ["prd", "spec", "research", "meeting", "split"] as const;
 export const DOCS_VIEW_URL_PARAMS = ["home", "review"] as const;
+export const GAP_VIEW_PARAMS = ["list", "outline"] as const;
 export type DocsViewKey = (typeof DOCS_VIEW_URL_PARAMS)[number];
 
 /** Parse and normalize the docs workbench `docsView` URL param; invalid/empty returns null. */
@@ -349,6 +352,7 @@ export function workbenchUrl(
   const scenario = params.scenario?.trim().toLowerCase();
   const reqs = params.reqs?.replace(/\s+/g, "").toUpperCase();
   const docsView = parseDocsViewParam(params.docsView);
+  const gapView = params.gapView?.trim().toLowerCase();
   if (project) search.set("project", project);
   if (req) search.set("req", req);
   if (entry) search.set("entry", entry);
@@ -376,6 +380,13 @@ export function workbenchUrl(
     search.set("reqs", reqs);
   }
   if (docsView) search.set("docsView", docsView);
+  if (
+    gapView &&
+    gapView !== "list" &&
+    (GAP_VIEW_PARAMS as readonly string[]).includes(gapView)
+  ) {
+    search.set("gapView", gapView);
+  }
   const qs = search.toString();
   return qs ? `${base}?${qs}` : base;
 }

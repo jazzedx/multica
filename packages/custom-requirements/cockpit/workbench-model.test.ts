@@ -494,3 +494,20 @@ describe("docs workbench deep-link params", () => {
     ).toBe("/acme/cockpit/docs?project=p1");
   });
 });
+
+describe("gapView URL param", () => {
+  it("writes gapView=outline only and drops list/invalid values", () => {
+    expect(
+      workbenchUrl("acme", "research", { project: "p1", zone: "gaps", gapView: "outline" }),
+    ).toBe("/acme/cockpit/research?project=p1&zone=gaps&gapView=outline");
+    expect(
+      workbenchUrl("acme", "research", { project: "p1", zone: "gaps", gapView: "OUTLINE" }),
+    ).toBe("/acme/cockpit/research?project=p1&zone=gaps&gapView=outline");
+    expect(
+      workbenchUrl("acme", "research", { project: "p1", zone: "gaps", gapView: "list" }),
+    ).toBe("/acme/cockpit/research?project=p1&zone=gaps");
+    expect(
+      workbenchUrl("acme", "research", { project: "p1", zone: "gaps", gapView: "bogus" }),
+    ).toBe("/acme/cockpit/research?project=p1&zone=gaps");
+  });
+});

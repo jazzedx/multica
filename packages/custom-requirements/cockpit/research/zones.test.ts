@@ -3,8 +3,10 @@
 import { describe, expect, it } from "vitest";
 import { RESEARCH_COPY } from "./copy";
 import {
+  GAP_VIEW_PARAMS,
   RESEARCH_ZONES,
   isResearchLayerZone,
+  parseGapViewParam,
   parseResearchZoneFilter,
   researchZoneParam,
   resolveResearchZone,
@@ -106,5 +108,17 @@ describe("research zone filter param", () => {
     expect(parseResearchZoneFilter(null)).toBeNull();
     expect(parseResearchZoneFilter("")).toBeNull();
     expect(parseResearchZoneFilter("everything")).toBeNull();
+  });
+});
+
+describe("research gap view param", () => {
+  it("accepts list and outline and ignores unknown values", () => {
+    expect(GAP_VIEW_PARAMS).toEqual(["list", "outline"]);
+    expect(parseGapViewParam("outline")).toBe("outline");
+    expect(parseGapViewParam(" OUTLINE ")).toBe("outline");
+    expect(parseGapViewParam("list")).toBe("list");
+    expect(parseGapViewParam("bogus")).toBeNull();
+    expect(parseGapViewParam("")).toBeNull();
+    expect(parseGapViewParam(null)).toBeNull();
   });
 });
