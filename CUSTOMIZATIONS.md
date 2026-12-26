@@ -1315,7 +1315,7 @@ suggestion and bounce back to `开发中`. It states its own circuit breaker
 (repeated bounce of the same problem 3 times → stop bouncing, mark for human
 intervention and move to `阻塞/需介入`), so the shared breaker line is not
 appended to it (`OwnBreaker`).
-`业务验证` (`stage_4`) has `testInstructions`: pull the latest remote Feature
+`业务验证` (`flow_test`) has `testInstructions`: pull the latest remote Feature
 branch and run automated validation against the spec's acceptance criteria
 (environment/build startup without error logs, E2E or API cases for happy paths
 and edge cases), then post a structured `《验收证据包》` comment with test totals,
@@ -1349,7 +1349,7 @@ attempts on the same error, list the blocker and move to `阻塞/需介入`.
 independent gate before testing checks contract consistency against the spec,
 quality and security risks, and unit-test coverage; it audits only (never
 edits business code or commits), lists blocking issues as file path + line +
-description + fix suggestion to bounce to `@developer`, and posts
+description + fix suggestion to bounce to `@FlowDeveloper`, and posts
 `[REVIEW_PASS]` to pass. `FlowTester` gets a dedicated QA prompt
 (`testAgentPrompt`): pull the latest Feature branch, start a local or preview
 environment with zero build/start errors, run API or E2E browser validation
@@ -1358,29 +1358,31 @@ against the requirement and design for happy paths and error branches, post a
 screenshots/recordings and preview URLs, bounce failures with repro steps and
 error logs without editing business code, and advance to human acceptance only
 after posting `[QA_PASS]`. `FlowMerger` gets a dedicated merger prompt
-(`mergeAgentPrompt`): check `[REVIEW_PASS]`, `[QA_PASS]` and human acceptance
-before integrating, check conflicts against the target branch (release or
+(`mergeAgentPrompt`): check `[REVIEW_PASS]` and `[QA_PASS]` and treat entering
+`flow_merge` as human acceptance (`[HUMAN_ACCEPTED]` implied by the stage, not
+a separate comment marker) before integrating, check conflicts against the
+target branch (release or
 main), open a PR tied to the issue id and merge, delete the merged remote
-Feature branch once CI passes, abort and bounce to `@developer` with the
+Feature branch once CI passes, abort and bounce to `@FlowDeveloper` with the
 conflict file list on unresolvable conflicts or a failing build (no force
 push), and post `[MERGED]` with the PR link and merge commit hash. Every squad
 agent prompt ends with the shared collaboration contract
 (`squadCollabContract`): comments are the handoff bus (branch, commit hash and
 state markers must be posted explicitly), downstream agents work from the
-latest remote `feat/<任务ID>` commit named in the comments, only `@developer`
-pushes business code to the feature branch and only `@merger` creates PRs and
+latest remote `feat/<任务ID>` commit named in the comments, only `@FlowDeveloper`
+pushes business code to the feature branch and only `@FlowMerger` creates PRs and
 touches integration branches, and 3 consecutive bounces/errors in one stage
 stop automation, mark for human intervention and move to `阻塞/需介入`. Every
-stage with a back route except `AI 代码自审` and `业务验证` (which state their own)
-carries the shared circuit breaker rule in its instructions: after the same
-problem is bounced back more than 3 times, stop bouncing or retrying and move
-the issue to `阻塞/需介入` (`flow_blocked`) manually or by command, with the
-blocking reason in a comment, for the owner to resolve. `阻塞/需介入` states
-the same rule in its work summary.
-The stages marked `skippable` (方案设计 / AI 代码自审 / 业务验证 / 人工验收 in the seed) can be jumped over
+agent stage with a back route except `AI 代码自审` and `业务验证` (which state
+their own) carries the shared circuit breaker rule in its instructions: after
+the same problem is bounced back or fails repeatedly 3 times in one stage,
+stop bouncing or retrying and move the issue to `阻塞/需介入` (`flow_blocked`)
+manually or by command, with the blocking reason in a comment, for the owner
+to resolve. `阻塞/需介入` states the same rule in its work summary.
+The stages marked `skippable` (AI 代码自审 / 业务验证 in the seed) can be jumped over
 from the preceding stage, even when that stage's handler advances on its own; both flags are editable per column in the
-workflow editor. Status keys are `backlog`, `todo`, `flow_design`, `flow_design_review`, `flow_dev`, `flow_self_review`, `stage_4`
-(legacy shared key), `flow_review`, `flow_merge`, `flow_blocked`, `done`, `cancelled`. The declaration sets
+workflow editor. Status keys are `backlog`, `todo`, `flow_design`, `flow_design_review`, `flow_dev`, `flow_self_review`, `flow_test`,
+`flow_review`, `flow_merge`, `flow_blocked`, `done`, `cancelled`. The declaration sets
 `ReuseNamedStatuses`, so a workspace that already has an active status with the
 same name (for example `开发中` under `station_7`) keeps that status and the
 declaration's initial/next/back routing is remapped onto the resolved keys
@@ -1400,7 +1402,7 @@ lacks current stage keys (same workflow id), or when its steps still carry the
 earlier short work summaries as handoff instructions instead of the dedicated
 stage briefs, and — because `RestoreArchivedStatuses` is set — reactivates
 archived statuses that still own the pipeline's keys (`flow_design`,
-`flow_design_review`, `stage_4`, …) under the declared name, description,
+`flow_design_review`, `flow_test`, …) under the declared name, description,
 category and color. `RefreshStatusDescriptions` also refreshes the description
 of existing non-system statuses under the declared keys to the declared copy
 while keeping a member-set name. On the

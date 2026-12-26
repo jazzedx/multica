@@ -71,6 +71,7 @@ const LINEAR_STATUS_KEYS = new Set([
   "station_7",
   "flow_self_review",
   "stage_4",
+  "flow_test",
   "flow_review",
   "flow_merge",
   "flow_blocked",

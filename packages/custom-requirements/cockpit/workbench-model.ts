@@ -106,6 +106,7 @@ const DEV_STATUS_KEYS = new Set([
   // Linear R&D pipeline nodes (MULT-237).
   "flow_design",
   "flow_design_review",
+  "flow_test",
   "flow_review",
   "flow_merge",
   "station_8",
@@ -170,6 +171,7 @@ export function requirementLifecycleState(
   // Linear pipeline nodes and genuinely unknown keys project explicitly, so an
   // upstream stale injection cannot override them.
   if (isLinearPipelineStatus(statusKey)) return LINEAR_PIPELINE_NODES[statusKey].lifecycle;
+  if (statusKey === "flow_test") return "in_dev";
   if (statusKey && !isKnownLegacyStatusKey(statusKey)) return "unknown";
   if (requirement.lifecycle && LIFECYCLE_STATES.includes(requirement.lifecycle)) {
     return requirement.lifecycle;
@@ -191,7 +193,9 @@ export function requirementLifecycleState(
 
 export function requirementLifecycleLabel(requirement: WorkbenchRequirement): string {
   const statusKey = requirement.statusKey?.trim() ?? "";
-  if (isLinearPipelineStatus(statusKey)) return LIFECYCLE_LABELS[requirementLifecycleState(requirement)];
+  if (isLinearPipelineStatus(statusKey) || statusKey === "flow_test") {
+    return LIFECYCLE_LABELS[requirementLifecycleState(requirement)];
+  }
   if (statusKey && !isKnownLegacyStatusKey(statusKey)) return LIFECYCLE_LABELS.unknown;
   if (requirement.lifecycleLabel) return requirement.lifecycleLabel;
   return LIFECYCLE_LABELS[requirementLifecycleState(requirement)];
@@ -207,7 +211,7 @@ export function requirementWorkbenchSlices(
   requirement: WorkbenchRequirement,
 ): WorkbenchId[] {
   const statusKey = requirement.statusKey?.trim() ?? "";
-  const linear = isLinearPipelineStatus(statusKey);
+  const linear = isLinearPipelineStatus(statusKey) || statusKey === "flow_test";
   const unknown = Boolean(statusKey) && !linear && !isKnownLegacyStatusKey(statusKey);
   if (!linear && !unknown && Array.isArray(requirement.workbenchSlices)) {
     return [...requirement.workbenchSlices];

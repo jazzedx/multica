@@ -365,7 +365,7 @@ describe("workbench requirement slices and labels", () => {
   });
 
   it("MULT-237: linear pipeline nodes project explicitly even when a stale lifecycle is injected", () => {
-    for (const statusKey of ["flow_design", "flow_design_review", "flow_review", "flow_merge"]) {
+    for (const statusKey of ["flow_design", "flow_design_review", "flow_test", "flow_review", "flow_merge"]) {
       const row = requirement({
         statusKey,
         lifecycle: "analyzing",
@@ -375,6 +375,16 @@ describe("workbench requirement slices and labels", () => {
       expect(requirementLifecycleState(row)).toBe("in_dev");
       expect(requirementWorkbenchSlices(row)).toEqual(["dev"]);
     }
+    const flowTest = requirement({
+      statusKey: "flow_test",
+      status: "业务验证",
+      lifecycle: "unknown",
+      lifecycleLabel: "待识别",
+      workbenchSlices: ["docs"],
+    });
+    expect(requirementLifecycleLabel(flowTest)).toBe("研发中");
+    expect(workbenchSliceLabel("dev", flowTest)).toBe("研发中");
+    expect(workbenchStatusProjection(flowTest)).toEqual({ kind: "lifecycle", lifecycle: "in_dev" });
     expect(requirementWorkbenchSlices(requirement({ statusKey: "todo" }))).toEqual(["research", "docs"]);
     expect(requirementWorkbenchSlices(requirement({ statusKey: "done" }))).toEqual(["dev"]);
     expect(requirementWorkbenchSlices(requirement({ statusKey: "cancelled", group: "terminal" }))).toEqual([]);
