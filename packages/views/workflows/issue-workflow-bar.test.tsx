@@ -230,7 +230,7 @@ describe("IssueWorkflowBar", () => {
     expect(body.className).toContain("overflow-y-auto");
   });
 
-  it("expands to the step preview with per-step states and no duration, and collapses again", () => {
+  it("expands to the step preview with per-step states and clock-format durations, and collapses again", () => {
     vi.useFakeTimers({ now: new Date(NOW) });
     state.workflow = workflow(["todo", "in_progress", "in_review", "done"]);
     renderBar();
@@ -244,10 +244,10 @@ describe("IssueWorkflowBar", () => {
     const steps = screen.getByTestId("issue-workflow-bar-steps");
     expect(steps.getAttribute("aria-label")).toBe("Full flow");
     expect(steps.textContent).toContain("In Progress");
-    expect(steps.textContent).toContain("Done");
-    expect(steps.textContent).toContain("Current step");
+    expect(steps.textContent).toContain("Done · 5:00");
+    expect(steps.textContent).toContain("Current step · 5:00");
     expect(steps.textContent).toContain("Not started");
-    // Durations are no longer shown on the steps.
+    // Durations use the running clock's format, never the word "min".
     expect(steps.textContent).not.toContain("min");
     expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("2");
 
@@ -259,6 +259,26 @@ describe("IssueWorkflowBar", () => {
     fireEvent.click(screen.getByTestId("issue-workflow-bar-toggle"));
     expect(screen.queryByTestId("issue-workflow-bar-body")).toBeNull();
     expect(screen.getByTestId("issue-workflow-bar-toggle").getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("shows hour-long step durations as h:mm:ss and omits duration when none is recorded", () => {
+    vi.useFakeTimers({ now: new Date(NOW) });
+    state.workflow = workflow(["todo", "in_progress", "in_review", "done"]);
+    renderBar({
+      timeline: [
+        statusChange("in_progress", "2026-12-24T08:55:00Z"),
+        statusChange("in_review", "2026-12-24T10:05:00Z"),
+      ],
+    });
+
+    fireEvent.click(screen.getByTestId("issue-workflow-bar-toggle"));
+    const steps = screen.getByTestId("issue-workflow-bar-steps");
+    expect(steps.textContent).toContain("Done · 1:10:00");
+    expect(steps.textContent).toContain("Current step · 5:00");
+    // A step with no recorded time shows only its state.
+    const todo = steps.querySelector('[data-state="done"]');
+    expect(todo?.textContent).toContain("Done");
+    expect(todo?.textContent).not.toContain("·");
   });
 
   it("renders completed steps with a check and pending steps as 未开始, leaving the current step as it was", () => {

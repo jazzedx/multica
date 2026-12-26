@@ -453,6 +453,7 @@ export function IssueWorkflowBar({
                             )}
                           >
                             {t(($) => $.workflows.bar[step.state])}
+                            {step.durationMs !== null ? ` · ${formatClock(step.durationMs)}` : ""}
                           </small>
                         </span>
                       </li>
