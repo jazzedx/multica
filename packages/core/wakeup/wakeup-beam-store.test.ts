@@ -95,15 +95,52 @@ describe("wakeup beam store", () => {
     expect(result.current.lit).toBe(false);
   });
 
-  it("stays dark while no fire id or no object id is known", () => {
+  it("records a null baseline and lights up on the first wakeup fire", () => {
+    const { result, rerender } = renderHook(
+      ({ fireId }: { fireId: string | null }) =>
+        useWakeupBeam({ scope: "chat", id: "session-new", fireId }),
+      { initialProps: { fireId: null as string | null } },
+    );
+    expect(result.current.lit).toBe(false);
+    expect(useWakeupBeamStore.getState().acked["chat:session-new"]?.fireId).toBe("");
+
+    rerender({ fireId: "task-first-fire" });
+    expect(result.current.lit).toBe(true);
+  });
+
+  it("stays dark while the fire id remains null", () => {
+    const { result, rerender } = renderHook(
+      ({ fireId }: { fireId: string | null }) =>
+        useWakeupBeam({ scope: "issue", id: "issue-new", fireId }),
+      { initialProps: { fireId: null as string | null } },
+    );
+    expect(result.current.lit).toBe(false);
+    rerender({ fireId: null });
+    expect(result.current.lit).toBe(false);
+  });
+
+  it("does not light up when opened with a historical fire id", () => {
+    const { result, rerender } = renderHook(
+      ({ fireId }: { fireId: string | null }) =>
+        useWakeupBeam({ scope: "issue", id: "issue-historic", fireId }),
+      { initialProps: { fireId: "task-old" as string | null } },
+    );
+    expect(result.current.lit).toBe(false);
+    rerender({ fireId: "task-old" });
+    expect(result.current.lit).toBe(false);
+    rerender({ fireId: "task-new" });
+    expect(result.current.lit).toBe(true);
+  });
+
+  it("stays dark and records nothing when no object id is known", () => {
     const { result, rerender } = renderHook(
       ({ id, fireId }: { id: string; fireId: string | null }) =>
         useWakeupBeam({ scope: "chat", id, fireId }),
-      { initialProps: { id: "session-1", fireId: null as string | null } },
+      { initialProps: { id: "", fireId: "task-1" as string | null } },
     );
     expect(result.current.lit).toBe(false);
-    rerender({ id: "", fireId: "task-1" });
+    rerender({ id: "", fireId: "task-2" });
     expect(result.current.lit).toBe(false);
-    expect(useWakeupBeamStore.getState().acked["chat:session-1"]).toBeUndefined();
+    expect(useWakeupBeamStore.getState().acked).toEqual({});
   });
 });

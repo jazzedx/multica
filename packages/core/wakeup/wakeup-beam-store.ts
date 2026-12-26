@@ -14,6 +14,12 @@ interface WakeupBeamStore {
   acked: Record<string, WakeupBeamAck>;
   /** Record that the user has seen this wakeup fire for the keyed object. */
   acknowledge: (key: string, fireId: string) => void;
+  /**
+   * Record the first-sight baseline for the keyed object. `fireId` may be
+   * null: the object was opened before any wakeup had fired, so the next
+   * non-empty fire id counts as new and lights up.
+   */
+  baseline: (key: string, fireId: string | null) => void;
 }
 
 function pruneAcked(acked: Record<string, WakeupBeamAck>): Record<string, WakeupBeamAck> {
@@ -38,6 +44,13 @@ export const useWakeupBeamStore = create<WakeupBeamStore>()(
           if (existing && existing.fireId === fireId) return s;
           return {
             acked: pruneAcked({ ...s.acked, [key]: { fireId, at: Date.now() } }),
+          };
+        }),
+      baseline: (key, fireId) =>
+        set((s) => {
+          if (!key || key in s.acked) return s;
+          return {
+            acked: pruneAcked({ ...s.acked, [key]: { fireId: fireId ?? "", at: Date.now() } }),
           };
         }),
     }),
