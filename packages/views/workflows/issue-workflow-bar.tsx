@@ -13,7 +13,7 @@ import { Card, CardContent, CardHeader } from "@multica/ui/components/ui/card";
 import type { IssueStatusCategory, IssueWorkflowStep, TimelineEntry } from "@multica/core/types";
 import { StatusIcon } from "../issues/components/status-icon";
 import { useStatusLabel } from "../issues/utils/status-label";
-import { ISSUE_READING_GUTTER_BLEED } from "../layout/reading-column";
+import { ISSUE_READING_GUTTER_BLEED, ISSUE_READING_GUTTER_PAD } from "../layout/reading-column";
 import { useT } from "../i18n";
 
 /**
@@ -291,16 +291,37 @@ export function IssueWorkflowBar({
         data-stuck={stuck ? "true" : undefined}
         className={cn(
           // Pinned to the top of the reading column so progress stays in view
-          // wherever the reader is (VTX-407). Opaque, and bled across the
-          // column's side gutters so nothing scrolls through beside the card.
+          // wherever the reader is (VTX-407). Opaque and bled across the side
+          // gutters so nothing scrolls through beside the card, while the same
+          // gutter as padding keeps the card the exact width of the content
+          // box and following any column resize without JS.
           "sticky top-0 z-30 bg-background pb-3",
           ISSUE_READING_GUTTER_BLEED,
+          ISSUE_READING_GUTTER_PAD,
           stuck && "shadow-[0_1px_0_var(--border)]",
         )}
       >
-        <Card data-testid="issue-workflow-bar" aria-label={workflow.name} size="sm" className="shadow-none">
-          <CardHeader>
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <Card
+          data-testid="issue-workflow-bar"
+          aria-label={workflow.name}
+          size="sm"
+          className={cn(
+            // The muted surface and its own elevation set the progress card
+            // apart from the white content cards below it (VTX-407); the
+            // expanded panel scrolls inside the card's max height.
+            "gap-0 bg-muted py-0 data-[size=sm]:gap-0 data-[size=sm]:py-0",
+            stuck ? "shadow-[var(--surface-shadow)]" : "shadow-none",
+          )}
+        >
+          <CardHeader className="block p-0 px-0 group-data-[size=sm]/card:px-0">
+            <button
+              type="button"
+              data-testid="issue-workflow-bar-toggle"
+              aria-expanded={open}
+              aria-controls={bodyId}
+              onClick={() => setOpen(!open)}
+              className="flex w-full cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 rounded-t-lg px-3 py-3 text-left outline-none transition-colors hover:bg-surface-selected focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50"
+            >
               <Badge
                 variant={stagePlan?.waiting ? "default" : "outline"}
                 data-testid="issue-workflow-bar-current"
@@ -324,7 +345,7 @@ export function IssueWorkflowBar({
                 aria-valuemax={model.total}
                 aria-valuenow={model.done}
                 aria-label={t(($) => $.workflows.bar.progress)}
-                className="h-0.5 min-w-10 max-w-40 flex-1 overflow-hidden rounded-full bg-muted"
+                className="h-0.5 min-w-10 max-w-40 flex-1 overflow-hidden rounded-full bg-border"
               >
                 <i className="block h-full rounded-full bg-brand/60" style={{ width: `${model.percent}%` }} />
               </span>
@@ -332,14 +353,7 @@ export function IssueWorkflowBar({
                 {model.percent}%
               </span>
               {runningSince ? <RunningClock since={runningSince} /> : null}
-              <button
-                type="button"
-                data-testid="issue-workflow-bar-toggle"
-                aria-expanded={open}
-                aria-controls={bodyId}
-                onClick={() => setOpen(!open)}
-                className="ml-auto flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-caption text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-              >
+              <span className="ml-auto flex shrink-0 items-center gap-1 text-caption text-muted-foreground">
                 {open ? t(($) => $.workflows.bar.collapse) : t(($) => $.workflows.bar.expand)}
                 <ChevronDown
                   aria-hidden="true"
@@ -348,15 +362,15 @@ export function IssueWorkflowBar({
                     open && "rotate-180",
                   )}
                 />
-              </button>
-            </div>
+              </span>
+            </button>
           </CardHeader>
 
           {open ? (
             <CardContent
               id={bodyId}
               data-testid="issue-workflow-bar-body"
-              className="flex max-h-[min(60vh,24rem)] flex-col gap-3 overflow-y-auto"
+              className="flex max-h-[min(60vh,24rem)] flex-col gap-3 overflow-y-auto pb-3"
             >
               {stagePlan ? (
                 <p className="text-body">{stageSummary}</p>
