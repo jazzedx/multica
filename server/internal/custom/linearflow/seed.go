@@ -45,9 +45,9 @@ const (
 	MergeStatusKey        = "flow_merge"
 	// BlockedStatusKey uses the platform's built-in blocked status so the
 	// workflow engine's MaxReturns rule and console blocked detection agree.
-	BlockedStatusKey      = "blocked"
-	DoneStatusKey         = "done"
-	CancelledStatusKey    = "cancelled"
+	BlockedStatusKey   = "blocked"
+	DoneStatusKey      = "done"
+	CancelledStatusKey = "cancelled"
 )
 
 const (
