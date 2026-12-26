@@ -51,7 +51,7 @@ describe("MULT-237 linear pipeline node vocabulary", () => {
       "flow_design_review",
       "flow_dev",
       "flow_self_review",
-      "stage_4",
+      "flow_test",
       "flow_review",
       "flow_merge",
       "flow_blocked",
@@ -78,7 +78,9 @@ describe("MULT-237 linear pipeline node vocabulary", () => {
   });
 
   it("keeps station_7 as a legacy alias for flow_dev", () => {
-    expect(LINEAR_PIPELINE_LEGACY_ALIASES).toEqual({ station_7: "flow_dev" });
+    expect(LINEAR_PIPELINE_LEGACY_ALIASES).toEqual({ station_7: "flow_dev", stage_4: "flow_test" });
+    expect(isLinearPipelineStatus("stage_4")).toBe(true);
+    expect(linearNodeLabel("stage_4")).toBe("业务验证");
     expect(isLinearPipelineStatus("station_7")).toBe(true);
     expect(linearPipelineNode("station_7")?.key).toBe("flow_dev");
     expect(linearNodeLabel("station_7")).toBe("开发中");

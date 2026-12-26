@@ -70,6 +70,7 @@ export const FIVE_STAGE_BY_STATUS: Readonly<Record<string, FiveStageKey>> = {
   flow_self_review: "development",
   flow_blocked: "development",
   stage_4: "development",
+  flow_test: "development",
   flow_review: "release",
   flow_merge: "release",
   done: "release",

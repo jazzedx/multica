@@ -14,7 +14,7 @@ export type LinearPipelineStatusKey =
   | "flow_design_review"
   | "flow_dev"
   | "flow_self_review"
-  | "stage_4"
+  | "flow_test"
   | "flow_review"
   | "flow_merge"
   | "flow_blocked"
@@ -55,7 +55,7 @@ export const LINEAR_PIPELINE_STATUS_KEYS: readonly LinearPipelineStatusKey[] = [
   "flow_design_review",
   "flow_dev",
   "flow_self_review",
-  "stage_4",
+  "flow_test",
   "flow_review",
   "flow_merge",
   "flow_blocked",
@@ -66,6 +66,7 @@ export const LINEAR_PIPELINE_STATUS_KEYS: readonly LinearPipelineStatusKey[] = [
 /** Legacy status keys kept for existing workspaces and bookmarked issues. */
 export const LINEAR_PIPELINE_LEGACY_ALIASES: Readonly<Record<string, LinearPipelineStatusKey>> = {
   station_7: "flow_dev",
+  stage_4: "flow_test",
 };
 
 export const LINEAR_PIPELINE_NODES: Readonly<Record<LinearPipelineStatusKey, LinearPipelineNodeSpec>> = {
@@ -125,12 +126,12 @@ export const LINEAR_PIPELINE_NODES: Readonly<Record<LinearPipelineStatusKey, Lin
     devSlice: true,
     handlerKind: "agent",
     manualGate: false,
-    nextKey: "stage_4",
+    nextKey: "flow_test",
     backKey: "flow_dev",
     nextActionLabel: "等待 AI 代码自审",
   },
-  stage_4: {
-    key: "stage_4",
+  flow_test: {
+    key: "flow_test",
     label: "业务验证",
     stage: "test",
     lifecycle: "in_dev",
@@ -150,7 +151,7 @@ export const LINEAR_PIPELINE_NODES: Readonly<Record<LinearPipelineStatusKey, Lin
     handlerKind: "member",
     manualGate: true,
     nextKey: "flow_merge",
-    backKey: "stage_4",
+    backKey: "flow_test",
     nextActionLabel: "去签认",
   },
   flow_merge: {

@@ -254,7 +254,7 @@ func (l configLoader) build(raw *yamlConfig) (Config, error) {
 			instructions = content
 		}
 		instructions = replace(instructions)
-		if item.BackStatusKey != "" && !item.OwnBreaker {
+		if item.Executor == pipeline.ExecutorAgent && item.BackStatusKey != "" && !item.OwnBreaker {
 			instructions += "\n\n" + replace(workflow.CircuitBreakerRule)
 		}
 

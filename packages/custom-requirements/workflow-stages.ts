@@ -148,6 +148,7 @@ export const WORKBENCH_STAGE_BY_STATUS_KEY: Readonly<Record<string, WorkbenchSta
   stage_2: "design",
   stage_3: "develop",
   stage_4: "test",
+  flow_test: "test",
   stage_5: "review",
   stage_6: "review",
   stage_6_review: "review",

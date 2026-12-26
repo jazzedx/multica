@@ -231,6 +231,7 @@ const DEVELOP_LINEAR_KEYS = new Set([
   "flow_design_review",
   "flow_dev",
   "flow_self_review",
+  "flow_test",
   "stage_4",
   "flow_blocked",
 ]);

@@ -20,7 +20,7 @@ const DEMO_INSTRUCTIONS: Record<string, string> = {
     "按已确认的方案实现代码与单元测试，记录变更文件与自测结果。必须产出 implementation 与独立 review 证据。",
   flow_self_review:
     "自动化技术门禁：检查代码规范、Diff 覆盖率与安全漏洞，不通过打回开发中。",
-  stage_4:
+  flow_test:
     "按验收标准执行业务场景测试与回归，记录用例、结果与缺陷。必须产出 implementation 与 review 证据。",
   flow_blocked:
     "阻塞/需介入：连续失败或需要人工介入时由人工把 issue 移到本列，排查后继续开发或退回方案设计。",

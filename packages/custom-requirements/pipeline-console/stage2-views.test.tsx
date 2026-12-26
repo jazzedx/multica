@@ -1037,7 +1037,7 @@ describe("run detail manual gate actions", () => {
       snapshot: {
         ...base,
         nodes: base.nodes.map((node) =>
-          node.id === nodeId ? { ...node, station_key: "stage_4", station_name: "业务测试" } : node,
+          node.id === nodeId ? { ...node, station_key: "flow_test", station_name: "业务验证" } : node,
         ),
       },
     };
