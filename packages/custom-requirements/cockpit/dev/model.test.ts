@@ -384,7 +384,7 @@ describe("MULT-256 pending analysis requirements", () => {
     expect(pendingAnalysisRequirements(rows, [devRow])).toEqual([]);
   });
 
-  it("labels the pending stage from linear node, docs slice then status", () => {
+  it("labels pending stages from the docs slice for candidate/analyzing, then linear node and status", () => {
     expect(
       pendingAnalysisStageLabel(
         req({ statusKey: "backlog", status: "待办", lifecycle: "candidate" }),
@@ -399,7 +399,10 @@ describe("MULT-256 pending analysis requirements", () => {
       pendingAnalysisStageLabel(
         req({ statusKey: "todo", status: "待办", lifecycle: "candidate" }),
       ),
-    ).toBe("待办");
+    ).toBe("待分析");
+    expect(
+      pendingAnalysisStageLabel(req({ statusKey: "flow_dev", status: "开发中" })),
+    ).toBe("开发中");
     expect(
       pendingAnalysisStageLabel(req({ id: "REQ-NOKEY", statusKey: "", status: "待分析" })),
     ).toBe("待分析");

@@ -512,11 +512,17 @@ export function pendingAnalysisRequirements(
 
 /**
  * 占位项「当前阶段」文案：
- * 1) 线性流程节点优先：linearNodeLabel(statusKey)（如 todo → 「待办」）；
- * 2) 否则取文档切片标签：workbenchSliceLabel("docs", row)（candidate →「待分析」，analyzing →「分析中」）；
- * 3) 兜底 requirement.status?.trim() || "待分析"。
+ * 1) candidate / analyzing 阶段优先取文档切片标签（backlog / todo 等线性节点也统一显示
+ *    「待分析」，analyzing 显示「分析中」），与文档工作台口径保持一致；
+ * 2) 其他阶段优先线性流程节点：linearNodeLabel(statusKey)；
+ * 3) 再取文档切片标签 workbenchSliceLabel("docs", row)；
+ * 4) 兜底 requirement.status?.trim() || "待分析"。
  */
 export function pendingAnalysisStageLabel(requirement: WorkbenchRequirement): string {
+  const state = requirementLifecycleState(requirement);
+  if (state === "candidate" || state === "analyzing") {
+    return workbenchSliceLabel("docs", requirement);
+  }
   return (
     linearNodeLabel(requirement.statusKey) ??
     workbenchSliceLabel("docs", requirement) ??
