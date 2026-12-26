@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Project } from "@multica/core/types";
 import type { WorkbenchRequirement } from "../workbench-model";
 import { DocsWorkbench, type DocsWorkbenchProps } from "./docs-workbench";
+import { TOUR_STORAGE_KEY } from "./guidance-model";
 
 interface DocRecord {
   id: string;
@@ -929,16 +930,16 @@ afterEach(() => {
 });
 
 describe("MULT-262 docs view deep-link", () => {
-  it("opens the selected requirement analysis session once when initialFocusReview is set", async () => {
+  it("lands in the selected requirement analysis session when initialView is review", async () => {
     mocks.timelineComments = [];
-    const { container } = renderWorkbench({ selected: ROWS[0]!, initialFocusReview: true });
+    const { container } = renderWorkbench({ selected: ROWS[0]!, initialView: "review" });
 
     await screen.findByRole("region", { name: "分析会话" });
     expect(container.querySelector('[data-focus-review="true"]')).toBeTruthy();
     expect(await screen.findByRole("region", { name: "范围确认卡" })).toBeTruthy();
   });
 
-  it("keeps the docs home view when initialFocusReview is absent", async () => {
+  it("keeps the docs home view when initialView is absent", async () => {
     const { container } = renderWorkbench({ selected: ROWS[0]! });
 
     expect(container.querySelector("[data-docs-workbench]")).toBeTruthy();
@@ -950,7 +951,7 @@ describe("MULT-262 docs view deep-link", () => {
     const { container, rerenderWith } = renderWorkbench({
       requirements: ROWS,
       selected: null,
-      initialFocusReview: true,
+      initialView: "review",
     });
     expect(container.querySelector('[data-focus-review="true"]')).toBeNull();
     expect(container.querySelector("[data-docs-workbench]")).toBeTruthy();
@@ -963,7 +964,7 @@ describe("MULT-262 docs view deep-link", () => {
   it("does not force focus review again after the user exits and switches requirement", async () => {
     const { container, rerenderWith } = renderWorkbench({
       selected: ROWS[0]!,
-      initialFocusReview: true,
+      initialView: "review",
     });
     await screen.findByRole("region", { name: "分析会话" });
 
@@ -7198,5 +7199,86 @@ describe("VTX-340 docs artifact panel", () => {
     expect(link.textContent).toContain("待我拍板");
     fireEvent.click(link);
     await waitFor(() => expect(container.querySelector("[data-pending-view]")).toBeTruthy());
+  });
+});
+
+describe("MULT-263 docs workbench deep-link and first-visit guidance", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    window.localStorage.clear();
+  });
+
+  it("lands directly in focus review for the selected requirement and does not re-enter after exit", async () => {
+    const { container } = renderWorkbench(
+      { selected: ROWS[0]!, initialView: "review" },
+      { openContext: false },
+    );
+    await waitFor(() =>
+      expect(container.querySelector('[data-focus-review="true"]')).toBeTruthy(),
+    );
+    expect(
+      container.querySelector("[data-focus-review-work]")?.getAttribute("data-focus-review-work"),
+    ).toBe("studio");
+    expect(container.querySelector("[data-focus-review-title]")?.textContent).toContain("专注审阅模式");
+
+    fireEvent.click(container.querySelector("[data-focus-review-exit]") as HTMLElement);
+    await waitFor(() => expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy());
+    expect(container.querySelector("[data-focus-review]")).toBeNull();
+  });
+
+  it("stays in the chat view when docsView=review cannot resolve a selected requirement", async () => {
+    const { container } = renderWorkbench(
+      { selected: null, initialView: "review" },
+      { openContext: false },
+    );
+    await waitFor(() => expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy());
+    expect(container.querySelector("[data-focus-review]")).toBeNull();
+  });
+
+  it("highlights the chat-view focus review entry and opens focus review on click", async () => {
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitFor(() => expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy());
+    const entry = container.querySelector("[data-focus-review-enter]") as HTMLElement;
+    expect(entry.getAttribute("data-focus-review-enter-highlight")).toBe("true");
+    fireEvent.click(entry);
+    await waitFor(() => expect(container.querySelector("[data-focus-review]")).toBeTruthy());
+    expect(
+      container.querySelector("[data-focus-review-work]")?.getAttribute("data-focus-review-work"),
+    ).toBe("studio");
+  });
+
+  it("shows first-visit guidance inline, remembers the skip and allows manual replay", async () => {
+    const first = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitFor(() =>
+      expect(first.container.querySelector("[data-docs-tour-slot] [data-guidance-tour]")).toBeTruthy(),
+    );
+    expect(first.container.querySelector("[data-guidance-tour]")?.className).not.toContain("fixed");
+    fireEvent.click(first.container.querySelector("[data-guidance-tour-skip]") as HTMLElement);
+    await waitFor(() => expect(first.container.querySelector("[data-guidance-tour]")).toBeNull());
+    expect(window.localStorage.getItem(TOUR_STORAGE_KEY)).toBe("1");
+    first.unmount();
+
+    const second = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitFor(() => expect(second.container.querySelector("[data-docs-chat-shell]")).toBeTruthy());
+    expect(second.container.querySelector("[data-guidance-tour]")).toBeNull();
+    fireEvent.click(second.container.querySelector("[data-replay-tour]") as HTMLElement);
+    await waitFor(() =>
+      expect(second.container.querySelector("[data-guidance-tour]")).toBeTruthy(),
+    );
+  });
+
+  it("does not auto-open guidance when landing directly in focus review", async () => {
+    const { container } = renderWorkbench(
+      { selected: ROWS[0]!, initialView: "review" },
+      { openContext: false },
+    );
+    await waitFor(() =>
+      expect(container.querySelector('[data-focus-review="true"]')).toBeTruthy(),
+    );
+    expect(container.querySelector("[data-guidance-tour]")).toBeNull();
+    expect(window.localStorage.getItem(TOUR_STORAGE_KEY)).toBeNull();
   });
 });

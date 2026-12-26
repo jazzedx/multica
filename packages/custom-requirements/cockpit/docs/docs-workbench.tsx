@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { useCreateDoc, useUpdateDoc } from "@multica/core/docs";
@@ -24,7 +24,12 @@ import type { DocsScenarioId } from "./scenario-model";
 import { DocsArtifactPanel } from "./docs-artifact-panel";
 import { DocsSplitArtifactPanel } from "./docs-split-artifact-panel";
 import type { RequirementPrdSource } from "../requirement-context";
-import { workbenchSliceLabel, type ResearchWorkbenchTarget, type WorkbenchRequirement } from "../workbench-model";
+import {
+  workbenchSliceLabel,
+  type DocsViewKey,
+  type ResearchWorkbenchTarget,
+  type WorkbenchRequirement,
+} from "../workbench-model";
 import { DOCS_COPY } from "./copy";
 import {
   ActionToast,
@@ -285,8 +290,8 @@ export interface DocsWorkbenchProps {
   projectRequirements?: readonly WorkbenchRequirement[];
   /** Optional URL-provided scenario (research delivery jumps with `scenario=prd`). */
   initialScenario?: DocsScenarioId | null;
-  /** Optional one-shot deep-link that opens the selected requirement's focus review. */
-  initialFocusReview?: boolean;
+  /** URL deep-link initial view: `review` enters focus review for the selected requirement. */
+  initialView?: DocsViewKey | null;
   /** Optional confirmed requirement identifiers carried from the research delivery. */
   deliverableRequirementIds?: readonly string[];
   /** Optional dev-workbench contracts cited by delivery/acceptance docs. */
@@ -426,7 +431,7 @@ export function DocsWorkbench({
   requirements,
   projectRequirements,
   initialScenario,
-  initialFocusReview,
+  initialView,
   deliverableRequirementIds,
   contracts,
   selected,
@@ -481,6 +486,7 @@ export function DocsWorkbench({
   } | null>(null);
   const [tourOpen, openTour, closeTour] = useTourAutoStart(
     typeof window === "undefined" ? null : window.localStorage,
+    { autoStart: initialView !== "review" },
   );
   const [sending, setSending] = useState(false);
   const [references, setReferences] = useState<string[]>([]);
@@ -1026,6 +1032,27 @@ export function DocsWorkbench({
     );
   };
 
+  const enterFocusReviewForRequirement = useCallback((requirementId: string) => {
+    setFocusReview((current) =>
+      current ?? { returnView: "home", entryKey: null, nonce: 1 },
+    );
+    setReviewRequirementId(requirementId);
+    setStudioMode("analysis");
+    setContextView("evidence");
+    setView("studio");
+    setActiveCategory(null);
+    setContextOpen(false);
+    setSidebarOpen(false);
+    setLastSession({ kind: "studio", requirementId });
+  }, []);
+
+  const initialViewHandledRef = useRef(false);
+  useEffect(() => {
+    if (initialView !== "review" || initialViewHandledRef.current || !selectedRow) return;
+    initialViewHandledRef.current = true;
+    enterFocusReviewForRequirement(selectedRow.id);
+  }, [initialView, selectedRow, enterFocusReviewForRequirement]);
+
   const openStudioForRequirement = (
     requirementId: string,
     options: { contextOpen?: boolean } = {},
@@ -1040,15 +1067,6 @@ export function DocsWorkbench({
     setSidebarOpen(false);
     setLastSession({ kind: "studio", requirementId });
   };
-
-  const initialReviewHandledRef = useRef(false);
-  const openStudioRef = useRef(openStudioForRequirement);
-  openStudioRef.current = openStudioForRequirement;
-  useEffect(() => {
-    if (!initialFocusReview || initialReviewHandledRef.current || !selectedRowId) return;
-    initialReviewHandledRef.current = true;
-    openStudioRef.current(selectedRowId, { contextOpen: false });
-  }, [initialFocusReview, selectedRowId]);
 
   const selectRequirementForStudio = (requirementId: string) => {
     onSelectRequirement(requirementId);
@@ -2118,6 +2136,9 @@ export function DocsWorkbench({
                   message={turn.artifactQuery.message}
                   onChanged={onChanged}
                   onFocusReview={openArtifactFocusReview}
+                  onEnterFocusReview={(requirementId) =>
+                    selectRequirementForStudio(requirementId)
+                  }
                   onGateApproved={(gateId) =>
                     setAutoAdvanceLocalApprovals((current) =>
                       current.includes(gateId) ? current : [...current, gateId],
@@ -2957,6 +2978,20 @@ export function DocsWorkbench({
           onOpenSearch={() => setSearchOpen(true)}
           onReplayTour={openTour}
           onOpenNewCandidate={openNewCandidate}
+          selectedRequirement={
+            selectedRow ? { id: selectedRow.id, title: selectedRow.title } : null
+          }
+          focusReviewHighlight={Boolean(selectedRow) && initialView !== "review"}
+          onOpenFocusReview={(requirementId) => selectRequirementForStudio(requirementId)}
+          tour={
+            tourOpen ? (
+              <GuideOverlay
+                open={tourOpen}
+                onClose={closeTour}
+                storage={typeof window === "undefined" ? null : window.localStorage}
+              />
+            ) : null
+          }
         />
         <GlobalSearchDialog
           open={searchOpen}
@@ -2977,11 +3012,6 @@ export function DocsWorkbench({
           selectedId={selectedRowId}
           onSelect={(requirementId) => selectRequirementForStudio(requirementId)}
           onClose={() => setEpicPickerOpen(false)}
-        />
-        <GuideOverlay
-          open={tourOpen}
-          onClose={closeTour}
-          storage={typeof window === "undefined" ? null : window.localStorage}
         />
       </div>
     );
@@ -3127,10 +3157,28 @@ export function DocsWorkbench({
           >
             {focusReview ? (
               <div data-focus-review-content className="mx-auto grid w-full max-w-7xl gap-4">
+                {tourOpen ? (
+                  <div data-docs-tour-slot className="w-full">
+                    <GuideOverlay
+                      open={tourOpen}
+                      onClose={closeTour}
+                      storage={typeof window === "undefined" ? null : window.localStorage}
+                    />
+                  </div>
+                ) : null}
                 {renderReviewWorkspaces()}
               </div>
             ) : (
             <>
+            {tourOpen ? (
+              <div data-docs-tour-slot className="mb-4 w-full">
+                <GuideOverlay
+                  open={tourOpen}
+                  onClose={closeTour}
+                  storage={typeof window === "undefined" ? null : window.localStorage}
+                />
+              </div>
+            ) : null}
             {locatedArtifact && catalog ? (
               <div className="mx-auto mb-4 w-full max-w-3xl">{locatedArtifactNode}</div>
             ) : null}
@@ -3353,11 +3401,6 @@ export function DocsWorkbench({
         selectedId={selectedRowId}
         onSelect={(requirementId) => selectRequirementForStudio(requirementId)}
         onClose={() => setEpicPickerOpen(false)}
-      />
-      <GuideOverlay
-        open={tourOpen}
-        onClose={closeTour}
-        storage={typeof window === "undefined" ? null : window.localStorage}
       />
     </div>
   );

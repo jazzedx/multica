@@ -34,6 +34,7 @@ import {
   REQUIREMENT_ID_LIST_RE,
   WORKBENCH_IDS,
   isRetroRequirement,
+  parseDocsViewParam,
   projectRequirements,
   readLastProjectId,
   requirementOriginLabel,
@@ -76,8 +77,7 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
     : null;
   const reqsRaw = searchParams.get("reqs")?.replace(/\s+/g, "").toUpperCase() ?? "";
   const docsRequirementIds = REQUIREMENT_ID_LIST_RE.test(reqsRaw) ? reqsRaw.split(",") : [];
-  const docsViewRaw = searchParams.get("docsView")?.trim().toLowerCase() ?? "";
-  const docsReviewParam = docsViewRaw === "review";
+  const docsViewParam = parseDocsViewParam(searchParams.get("docsView"));
   const devIssuesOpen =
     workbench === "dev" && (searchParams.get("zone")?.trim() || null) === "issues";
 
@@ -128,9 +128,13 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
   useEffect(() => {
     if (projectState.status !== "restore" || !navigation) return;
     navigation.replace(
-      workbenchUrl(slug, workbench, { project: projectState.project.id, req: reqParam }),
+      workbenchUrl(slug, workbench, {
+        project: projectState.project.id,
+        req: reqParam,
+        docsView: docsViewParam,
+      }),
     );
-  }, [projectState, navigation, slug, workbench, reqParam]);
+  }, [projectState, navigation, slug, workbench, reqParam, docsViewParam]);
 
   useEffect(() => {
     if (projectState.status === "ready" && wsId) {
@@ -376,7 +380,7 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
                 requirements={sliceRows}
                 projectRequirements={projectRows}
                 initialScenario={docsScenarioParam}
-                initialFocusReview={docsReviewParam}
+                initialView={docsViewParam}
                 deliverableRequirementIds={docsRequirementIds}
                 contracts={omac.state.contracts}
                 selected={selected}

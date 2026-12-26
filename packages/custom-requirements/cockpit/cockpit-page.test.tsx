@@ -38,7 +38,7 @@ interface DocsProps {
   project: Project;
   requirements: readonly Requirement[];
   selected: Requirement | null;
-  initialFocusReview?: boolean;
+  initialView?: string | null;
   prd: { id: string; title: string; content: string } | null;
   onSelectRequirement: (requirementId: string) => void;
   onChanged: () => void;
@@ -220,7 +220,11 @@ vi.mock("./docs", () => ({
   DocsWorkbench: (props: DocsProps) => {
     mocks.docsProps = props;
     return (
-      <div data-testid="docs-workbench" data-req={props.selected?.id ?? ""}>
+      <div
+        data-testid="docs-workbench"
+        data-req={props.selected?.id ?? ""}
+        data-initial-view={props.initialView ?? ""}
+      >
         <button type="button" onClick={() => props.onSelectRequirement("REQ-0239")}>
           切换需求
         </button>
@@ -543,15 +547,15 @@ describe("CockpitPage workbench shell", () => {
   });
 
   it.each([
-    ["?project=p1&req=REQ-0241&docsView=review", true],
-    ["?project=p1&req=REQ-0241&docsView=%20REVIEW%20", true],
-    ["?project=p1&req=REQ-0241&docsView=bogus", false],
-    ["?project=p1&req=REQ-0241", false],
-  ])("parses docsView from %s into initialFocusReview=%s", async (search, expected) => {
+    ["?project=p1&req=REQ-0241&docsView=review", "review"],
+    ["?project=p1&req=REQ-0241&docsView=%20REVIEW%20", "review"],
+    ["?project=p1&req=REQ-0241&docsView=bogus", null],
+    ["?project=p1&req=REQ-0241", null],
+  ])("parses docsView from %s into initialView=%s", async (search, expected) => {
     mocks.search = search;
     renderPage("docs");
     expect(await screen.findByTestId("docs-workbench")).toBeTruthy();
-    expect(mocks.docsProps?.initialFocusReview).toBe(expected);
+    expect(mocks.docsProps?.initialView).toBe(expected);
   });
 
   it("shows the select-project empty state without mounting workbench content", async () => {
@@ -574,6 +578,30 @@ describe("CockpitPage workbench shell", () => {
       expect(mocks.replace).toHaveBeenCalledWith("/acme/cockpit/research?project=p1"),
     );
     expect(screen.queryByRole("region", { name: "调研工作台" })).toBeNull();
+  });
+
+  it("passes a valid docsView to the docs workbench and drops invalid values", async () => {
+    mocks.search = "?project=p1&req=REQ-0241&docsView=Review";
+    renderPage("docs");
+    await screen.findByTestId("docs-workbench");
+    expect(mocks.docsProps?.initialView).toBe("review");
+    cleanup();
+
+    mocks.search = "?project=p1&req=REQ-0241&docsView=gallery";
+    renderPage("docs");
+    await screen.findByTestId("docs-workbench");
+    expect(mocks.docsProps?.initialView).toBeNull();
+  });
+
+  it("preserves docsView when restoring the last accessible project into the URL", async () => {
+    localStorage.setItem(cockpitProjectPrefKey("ws-1"), "p1");
+    mocks.search = "?req=REQ-0241&docsView=review";
+    renderPage("docs");
+    await waitFor(() =>
+      expect(mocks.replace).toHaveBeenCalledWith(
+        "/acme/cockpit/docs?project=p1&req=REQ-0241&docsView=review",
+      ),
+    );
   });
 
   it("offers project creation when no projects are visible", async () => {

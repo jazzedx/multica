@@ -4,6 +4,7 @@ import type { Requirement } from "../delivery-control/model";
 import {
   cockpitProjectPrefKey,
   legacyCockpitRedirectTarget,
+  parseDocsViewParam,
   projectRequirements,
   readLastProjectId,
   requirementLifecycleLabel,
@@ -172,6 +173,32 @@ describe("workbench URLs and legacy redirects", () => {
     expect(
       workbenchUrl("acme", "research", { project: "p1", reqView: " ", }),
     ).toBe("/acme/cockpit/research?project=p1");
+  });
+
+  it("serializes docsView=review after scenario/reqs and drops invalid values", () => {
+    expect(parseDocsViewParam(" REVIEW ")).toBe("review");
+    expect(parseDocsViewParam("home")).toBe("home");
+    expect(parseDocsViewParam("board")).toBeNull();
+    expect(parseDocsViewParam("")).toBeNull();
+    expect(parseDocsViewParam(null)).toBeNull();
+
+    expect(
+      workbenchUrl("acme", "docs", {
+        project: "p1",
+        req: "REQ-1",
+        scenario: "prd",
+        reqs: "REQ-1,REQ-2",
+        docsView: "review",
+      }),
+    ).toBe(
+      "/acme/cockpit/docs?project=p1&req=REQ-1&scenario=prd&reqs=REQ-1%2CREQ-2&docsView=review",
+    );
+    expect(
+      workbenchUrl("acme", "docs", { project: "p1", req: "REQ-1", docsView: "unknown" }),
+    ).toBe("/acme/cockpit/docs?project=p1&req=REQ-1");
+    expect(workbenchUrl("acme", "docs", { project: "p1", docsView: "review" })).toBe(
+      "/acme/cockpit/docs?project=p1&docsView=review",
+    );
   });
 
   it("maps /cockpit default and view params to the canonical workbench", () => {

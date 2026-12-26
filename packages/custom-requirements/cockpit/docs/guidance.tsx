@@ -475,42 +475,57 @@ export function GuideOverlay({
   const last = step === copy.tourSteps.length - 1;
 
   return (
-    <div
+    <section
       data-guidance-tour
-      role="dialog"
-      aria-modal="false"
+      role="region"
       aria-label={copy.tourEntry}
-      className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex justify-end px-4 sm:bottom-auto sm:top-16"
+      className="grid min-w-0 max-w-full gap-2 rounded-xl border bg-card p-3"
     >
-      <div className="pointer-events-auto grid w-full max-w-sm gap-2 rounded-xl border bg-card p-4 shadow-lg">
-        <span className="text-caption text-muted-foreground">
+      <div className="flex min-w-0 items-start justify-between gap-2">
+        <span
+          data-guidance-tour-step
+          className="text-caption text-muted-foreground"
+        >
           {step + 1} / {copy.tourSteps.length}
         </span>
-        <h3 className="text-body font-semibold">{current.title}</h3>
-        <p className="text-label text-muted-foreground">{current.body}</p>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <button
+        <button
+          type="button"
+          data-guidance-tour-close
+          aria-label={copy.tourClose}
+          onClick={finish}
+          className={cn(
+            "shrink-0 rounded-md border px-1.5 py-0.5 text-caption text-muted-foreground transition-colors duration-150 hover:bg-muted/40 motion-reduce:transition-none",
+            focusRing(),
+          )}
+        >
+          {copy.tourClose}
+        </button>
+      </div>
+      <h3 className="break-words text-body font-semibold">{current.title}</h3>
+      <p className="break-words text-label text-muted-foreground">{current.body}</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <button
+          type="button"
+          data-guidance-tour-skip
+          onClick={finish}
+          className={cn("text-caption text-muted-foreground underline underline-offset-2", focusRing())}
+        >
+          {copy.tourSkip}
+        </button>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" variant="ghost" onClick={finish}>
+            {copy.tourDone}
+          </Button>
+          <Button
             type="button"
-            onClick={finish}
-            className={cn("text-caption text-muted-foreground underline underline-offset-2", focusRing())}
+            size="sm"
+            onClick={() => (last ? finish() : setStep((value) => value + 1))}
           >
-            {copy.tourSkip}
-          </button>
-          <div className="flex gap-2">
-            <Button type="button" size="sm" variant="ghost" onClick={finish}>
-              {copy.tourDone}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => (last ? finish() : setStep((value) => value + 1))}
-            >
-              {last ? copy.tourDone : copy.tourNext}
-            </Button>
-          </div>
+            {last ? copy.tourDone : copy.tourNext}
+          </Button>
         </div>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -538,12 +553,22 @@ export function TourReplayButton({
   );
 }
 
-export function useTourAutoStart(storage: TourStorage | null): [boolean, () => void, () => void] {
+export function useTourAutoStart(
+  storage: TourStorage | null,
+  options?: { autoStart?: boolean },
+): [boolean, () => void, () => void] {
   const [open, setOpen] = useState(false);
+  const autoStart = options?.autoStart ?? true;
+  const storageRef = useRef(storage);
+  storageRef.current = storage;
   useEffect(() => {
-    if (!readTourSeen(storage)) setOpen(true);
-  }, [storage]);
+    if (!autoStart) return;
+    if (!readTourSeen(storageRef.current)) setOpen(true);
+  }, [storage, autoStart]);
   const openTour = useCallback(() => setOpen(true), []);
-  const closeTour = useCallback(() => setOpen(false), []);
+  const closeTour = useCallback(() => {
+    setOpen(false);
+    writeTourSeen(storageRef.current);
+  }, []);
   return [open, openTour, closeTour];
 }
