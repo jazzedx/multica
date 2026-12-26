@@ -144,9 +144,10 @@ func TestLoadRepositoryCodeServesSnapshotRefreshTime(t *testing.T) {
 	saved := activitySnapshot{
 		workspace: parseUUID(ws), repository: repo, scope: "ws", kind: "history",
 		since: codeSince, until: codeUntil,
-		history:     repoactivity.History{Commits: []repoactivity.Commit{{SHA: "a1", Author: "Ada", AuthorEmail: "ada@example.test"}}},
-		refreshedAt: time.Date(2026, 12, 18, 10, 0, 0, 0, loc),
-		observedAt:  time.Date(2026, 12, 18, 10, 0, 0, 0, loc),
+		history: repoactivity.History{Commits: []repoactivity.Commit{{SHA: "a1", Author: "Ada", AuthorEmail: "ada@example.test"}}},
+		// A row written before the hourly clock: the board still shows its hour.
+		refreshedAt: time.Date(2026, 12, 18, 10, 42, 13, 0, loc),
+		observedAt:  time.Date(2026, 12, 18, 10, 42, 13, 0, loc),
 	}
 	if err := h.saveActivitySnapshot(ctx, saved); err != nil {
 		t.Fatal(err)
@@ -157,7 +158,7 @@ func TestLoadRepositoryCodeServesSnapshotRefreshTime(t *testing.T) {
 	if failed || folded["user-1"] == nil || folded["user-1"].commits != 1 {
 		t.Fatalf("folded=%+v failed=%v", folded, failed)
 	}
-	if !at.Equal(saved.refreshedAt) {
-		t.Fatalf("refreshed at = %v, want cache time %v", at, saved.refreshedAt)
+	if want := activityHourStart(saved.refreshedAt); !at.Equal(want) {
+		t.Fatalf("refreshed at = %v, want cache hour %v", at, want)
 	}
 }

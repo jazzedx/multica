@@ -1085,7 +1085,7 @@ func (h *Handler) loadCompanyStatsMeasures(
 		// refresh time is the snapshot's hourly refresh time. The raw commit
 		// archive is written by any load (including a page open) and is not
 		// the cache clock the board displays.
-		rows, err := tx.Query(ctx, `SELECT workspace_id::text, max(refreshed_at)::timestamptz
+		rows, err := tx.Query(ctx, `SELECT workspace_id::text, max(date_trunc('hour', refreshed_at))::timestamptz
 			FROM repository_activity_snapshots
 			WHERE workspace_id = ANY($1::uuid[]) GROUP BY 1`, workspaceIDs)
 		if err != nil {

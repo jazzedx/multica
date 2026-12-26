@@ -214,7 +214,9 @@ func (h *Handler) cachedRepositoryActivity(
 				h.triggerActivitySnapshotObserve(due)
 			}
 			hist := snap.history
-			hist.RefreshedAt = snap.refreshedAt
+			// Rows written before the hourly clock carry the second a page was
+			// opened; show their whole hour instead.
+			hist.RefreshedAt = activityHourStart(snap.refreshedAt)
 			hist.ObservedAt = snap.observedAt
 			return hist, nil
 		}
