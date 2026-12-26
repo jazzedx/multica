@@ -12,6 +12,11 @@ import { Textarea } from "@multica/ui/components/ui/textarea";
 import { cn } from "@multica/ui/lib/utils";
 import { RESEARCH_COPY } from "./copy";
 import {
+  resolveCoverageRefinement,
+  type CoverageRefinementCounts,
+  type CoverageRefinementInput,
+} from "./coverage-model";
+import {
   GAP_KIND_LABELS,
   buildFollowUpDocContent,
   buildFollowUpExport,
@@ -41,6 +46,22 @@ const focusRing = () => "focus-visible:outline-2 focus-visible:outline-solid foc
 function errorText(error: unknown): string {
   if (error instanceof Error && error.message) return error.message;
   return String(error ?? "");
+}
+
+function refinementDetail(counts: CoverageRefinementCounts): string {
+  const labels = RESEARCH_COPY.overviewPage.coverageRefinementLabels;
+  const entries: readonly (readonly [string, number])[] = [
+    [labels.parsing, counts.parsing],
+    [labels.parseFailed, counts.parseFailed],
+    [labels.unextracted, counts.unextracted],
+    [labels.extracting, counts.extracting],
+    [labels.extractionFailed, counts.extractionFailed],
+    [labels.notExtractable, counts.notExtractable],
+  ];
+  return entries
+    .filter(([, count]) => count > 0)
+    .map(([label, count]) => `${label} ${count}`)
+    .join(" · ");
 }
 
 /** Latest follow-up list document of the project, if the catalog carries one. */
@@ -84,6 +105,8 @@ export interface GapPanelProps {
   onOpenEntry?: (entryId: string) => void;
   /** Opens a material referenced by a gap item. */
   onOpenMaterial?: (materialId: string) => void;
+  /** MULT-251 refinement summary; when omitted the counts are derived from the catalog. */
+  refinement?: CoverageRefinementInput | null;
 }
 
 const SECTION_ORDER: readonly GapKind[] = ["missing", "conflict", "customer"];
@@ -97,11 +120,17 @@ export function GapPanel({
   actor,
   onOpenEntry,
   onOpenMaterial,
+  refinement,
 }: GapPanelProps) {
   const createDoc = useCreateDoc();
   const updateDoc = useUpdateDoc();
   const projectName = catalog?.projectName || project.title;
   const gaps = useMemo(() => deriveGaps(catalog, changes), [catalog, changes]);
+  const refinementCounts = useMemo(
+    () => resolveCoverageRefinement(catalog, refinement ?? null),
+    [catalog, refinement],
+  );
+  const refinementPending = refinementCounts.blocking > 0;
   const allGaps = useMemo(
     () => [...gaps.missing, ...gaps.conflicts, ...gaps.customers],
     [gaps],
@@ -348,7 +377,11 @@ export function GapPanel({
         className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border bg-card px-3 py-2"
       >
         <span className="text-label font-semibold">{RESEARCH_COPY.gap.coverageTitle}</span>
-        <Badge variant="outline" className="tabular-nums">
+        <Badge
+          variant={refinementPending ? "secondary" : "outline"}
+          data-gap-coverage-degraded={refinementPending ? "true" : undefined}
+          className={cn("tabular-nums", refinementPending ? "text-muted-foreground" : undefined)}
+        >
           {RESEARCH_COPY.gap.coverageValue(
             gaps.coverage.covered,
             gaps.coverage.total,
@@ -358,6 +391,17 @@ export function GapPanel({
         <span className="min-w-0 text-caption text-muted-foreground">
           {RESEARCH_COPY.gap.coverageHint}
         </span>
+        {refinementPending ? (
+          <p
+            data-gap-coverage-pending
+            className="min-w-0 basis-full text-caption text-muted-foreground"
+          >
+            {RESEARCH_COPY.gap.coveragePendingNotice(
+              refinementCounts.blocking,
+              refinementDetail(refinementCounts),
+            )}
+          </p>
+        ) : null}
       </div>
 
       {notice ? (
