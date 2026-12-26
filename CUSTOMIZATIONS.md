@@ -672,7 +672,8 @@ requirement.
 
 `/cockpit/docs` 的默认分区新增「规格工作室」（`cockpit/docs/spec-studio.tsx` +
 `cockpit/docs/studio-model.ts`），原有四 Zone（概览 / 需求分析 / 阶段文档 / 知识引用）
-全部保留。工作台三栏：左栏把 `02 业务知识` 的 BP/BR/TM/RL/PN 条目归并为
+全部保留。工作台两栏（左队列 240px + 主区，容器查询断点 812px；见「工作台两栏布局与容器宽度适配（VTX-431）」）：
+左栏把 `02 业务知识` 的 BP/BR/TM/RL/PN 条目归并为
 MOD/FLOW/RULE/CONST 只读引用资产（`[+ 引用]` 挂载为 Copilot 上下文）并列出
 `03 阶段文档` 的 PRD/UED/契约文档；中栏在双屏联动 / 纯 PRD / 纯 UED / 覆盖率体检之间切换，
 PRD 按结构化 REQ 块解析字段表、交互规则与验收标准，UED 依据字段控件与 `IF … -> …`
@@ -1506,7 +1507,7 @@ move when the issue's project is bound to a non-default workflow.
 
 - `packages/custom-requirements/delivery-control/`：投影补充 `level`/`createdAt`/`updatedAt`/`sourceName`/`prdRefs` 与 `total`/`notSeeded`；`model.ts` 增加「需求层级」属性解析/写入。
 - `packages/custom-requirements/cockpit/research/`：新建 Epic 候选需求写入「需求层级」L0，文案改为 Epic。
-- `packages/custom-requirements/cockpit/dev/`：新增「研发 Issue」分区（`dev-issue-panel.tsx`），Feature/Story 队列、创建表单（目标项目/工作流与初始阶段预览/优先级）、关联 Issue 与阶段轨道；`cockpit-page.tsx` 传入 `projectRequirements` 并支持 `?zone=issues` 深链与头部「需求管理」入口。
+- `packages/custom-requirements/cockpit/dev/`：新增「研发 Issue」分区（`dev-issue-panel.tsx`），两栏结构（左 Feature/Story 单队列 + 中主区）：左栏按研发进度五态（全部 / 待 PRD/UED 完成 / 未创建 Issue / 研发中 / 阻塞 / 已交付）下拉筛选 + 搜索，不再有互斥页签，已有关联 Issue 的条目随时可选中再创建；中栏详情优先，创建表单（目标项目/工作流与初始阶段只读预览 + 不可修改说明/优先级）与关联 Issue 与阶段轨道唯一渲染在同一栏，点「再创建一个研发 Issue」切为创建表单、取消或成功后回详情并刷新；去掉原右栏，初始阶段与工作流保持只读（不新增逐 Issue 覆写）；`cockpit-page.tsx` 传入 `projectRequirements` 并支持 `?zone=issues` 深链与头部「需求管理」入口。
 - `packages/custom-requirements/management/`：新增「手工录入」Epic 弹窗（`manual-requirement-dialog.tsx`），在需求管理页直接创建带「需求」标签、需求层级 L0、项目归属与「## 来源追溯」的 Epic，无需跳转调研工作台。
 
 口径对齐（2026-12-25 设计评审，唯一口径见 `docs/requirement-management-design.md`「已确认口径」）：
@@ -1527,6 +1528,10 @@ Seams in upstream files:
 ## 需求管理首屏降噪（VTX-429）
 
 `packages/custom-requirements/management/` 的首屏布局收口：去掉 4 张指标卡与底部常驻的「当前筛选共 N 个 Epic」，`Epic` 总数只保留「全部」阶段页签计数；「待创建 Issue / 研发 Issue（进行中 · 已完成）/ 阻塞」收进阶段页签行右侧的紧凑统计（`CompactStats`，取 `managementMetrics(visible)`，随阶段页签与筛选同步）。阻塞口径统一为 `isBlockedNode(node)`，供「仅看阻塞」筛选与 `managementMetrics.blocked` 共用（数 Epic 行数），勾选「仅看阻塞」后统计阻塞数等于列表行数。筛选栏宽屏单行（`sm:flex-nowrap`，下拉限宽 160px），页头职责说明单行省略（不改按钮层级与入口，仍归 VTX-434）；表格行内纵向内边距 `py-2.5` → `py-2`（不改列与 372px 详情占位，仍归 VTX-430）；底部仅在服务端分页截断时提示。不改接口 / 表 / 迁移 / URL 参数 / 依赖。
+
+## 需求管理表格收列与详情按需抽屉（VTX-430）
+
+`packages/custom-requirements/management/` 的层级表格由 7 列收为 4 列（需求 / 层级、当前进展、研发 Issue、更新 / 操作；展开/收起按钮并入「需求 / 层级」列编号前，去掉「展开」「来源」「文档 / 拆分」列，来源与文档信息只保留在详情中）。表格改为 `table-fixed`、`min-w-[600px]`，列宽 自适应 / 136 / 284 / 136px，去掉原 `min-w-[1120px]`；标题与副信息 `truncate` + `title`，Issue chips 不换行并收紧内边距（`px-1.5`，284px 列内两两并排，Epic 行高 129px → 81px，1280×800 首屏可见 ≥ 8 行），Epic 阶段说明改为徽标 `title`，Feature 行不再重复首个研发 Issue 编号；选中行底色改为 `bg-surface-selected`。右侧常驻 372px 详情面板与未选中空占位删除，详情改为按需右侧 `Sheet`（新增 `requirement-sheet.tsx`，480px、小屏占满，标题「需求详情」），复用现有 `RequirementDetailPanel` 区块（去掉其 `aside` 外壳，标题层级改为 h3/h4）；关闭（Esc / 关闭按钮 / 遮罩）清除 `?req=` 并把焦点还给触发行，触发行被筛选隐藏时聚焦表格容器（`data-requirement-table`、`tabIndex=-1`）。不改接口 / 表 / 迁移 / URL 参数 / 依赖；`model.ts` 与 `use-management-requirements.ts` 不变。
 
 ## 需求管理导航与页头入口收敛（VTX-434）
 
@@ -1762,3 +1767,13 @@ Seams in upstream files:
 | `packages/views/issues/components/issue-detail.tsx` | 标题栏「⋯」菜单左侧新增下载图标按钮，一次点击即导出 | Low. 单个图标按钮。 |
 | `packages/views/locales/*/issues.json` | 9 个 locale 的 `actions.export_context` / `export_context_success` / `export_context_failed` 文案 | Low. Copy only. |
 | `apps/docs/content/docs/{issues,cli}*.mdx` | 7 个语言版本的「导出上下文」与 `multica issue export` 说明 | Low. Docs only. |
+
+## 工作台两栏布局与容器宽度适配（VTX-431）
+
+文档工作台「规格工作室」与研发工作台「研发 Issue」分区由三栏固定宽度改为「左队列 + 右侧主区」两栏，断点从视口 `xl`（1280px）改为容器查询，第三栏内容收进主区（文档为页签；研发工作台在 VTX-432 去重后关联 Issue 已并入主区详情，无独立第三栏）。不新增接口、表、迁移、配置或依赖。
+
+- `packages/custom-requirements/cockpit/docs/spec-studio.tsx`：外层 `@container/wb`，内层网格 `grid-cols-1 @min-[812px]/wb:grid-cols-[240px_minmax(0,1fr)]`（812 = 左队列 240 + 间距 12 + 主区最小 560；容器查询不能作用于容器自身，故外层容器 + 内层网格）；左栏 `aside` 在窄容器隐藏，顶部出现「素材与归档 (N)」按钮（`data-queue-toggle`），点击以左侧 `Sheet` 打开同一内容；原右栏 Copilot 改为主区「Copilot 文档产物」页签（`data-studio-tab="copilot"`），与「PRD / UED 画布」页签（默认）切换，`applyDraft` 成功后自动回到画布页签；主区 `@container/main`，双屏联动 `@min-[960px]/main:grid-cols-2`，不足时上下堆叠。
+- `packages/custom-requirements/cockpit/dev/dev-issue-panel.tsx`：外层 `@container/wb` 与相同的内层两栏网格（`data-issue-panel`）；左队列在窄容器隐藏，顶部出现「队列 (N)」按钮（`data-queue-toggle`）以左侧 `Sheet` 打开同一队列；与 VTX-432 的单队列（研发进度筛选 + 搜索）与详情内关联 Issue / 阶段轨道合并，不改队列语义、表单字段与内容去重口径。
+- 保持 `?zone=issues`、`?req=` 等 URL 深链与选中态；页签与队列抽屉开关不改选中态与 URL。
+- `packages/custom-requirements/cockpit/docs/copy.ts`、`cockpit/dev/copy.ts`：新增主区页签、队列按钮与抽屉标题文案。
+- 测试：`cockpit/docs/docs-workbench.test.tsx`、`cockpit/dev/dev-workbench.test.tsx` 同步更新布局、页签切换、窄容器队列抽屉与深链回归用例。

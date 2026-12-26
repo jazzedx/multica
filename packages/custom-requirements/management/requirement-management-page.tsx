@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, LoaderCircle } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { paths, useRequiredWorkspaceSlug } from "@multica/core/paths";
@@ -24,7 +24,7 @@ import {
   type ManagementQuery,
   type ManagementSource,
 } from "./model";
-import { RequirementDetailPanel } from "./requirement-detail-panel";
+import { RequirementSheet } from "./requirement-sheet";
 import { useManagementRequirements } from "./use-management-requirements";
 
 const SOURCE_OPTIONS: readonly ManagementSource[] = MANAGEMENT_SOURCES;
@@ -191,8 +191,9 @@ function FilterBar({
 
 /**
  * Requirement management ledger: Epic → Feature/Story → dev Issue across the
- * workspace, with phase tabs, filters, URL-persisted selection and a right-hand
- * chain detail. Creation/editing stays in the three workbenches this page links to.
+ * workspace, with phase tabs, filters, URL-persisted selection and an on-demand
+ * right-hand detail sheet. Creation/editing stays in the three workbenches this
+ * page links to.
  */
 export function RequirementManagementPage() {
   const navigation = useOptionalNavigation();
@@ -202,6 +203,8 @@ export function RequirementManagementPage() {
   const [collapsedIds, setCollapsedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [manualOpen, setManualOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const restoreFocusRef = useRef<string | null>(null);
+  const tableRef = useRef<HTMLDivElement>(null);
 
   const searchString = navigation ? navigation.searchParams.toString() : "";
   const query = useMemo<ManagementQuery>(() => {
@@ -223,6 +226,19 @@ export function RequirementManagementPage() {
       setLocalQuery(next);
     }
   };
+
+  const closeSheet = () => {
+    restoreFocusRef.current = state.selected?.requirement.id ?? null;
+    updateQuery({ req: "" });
+  };
+
+  useEffect(() => {
+    const id = restoreFocusRef.current;
+    if (state.selected || id === null) return;
+    restoreFocusRef.current = null;
+    const row = document.querySelector<HTMLElement>(`[data-requirement="${id}"]`);
+    (row ?? tableRef.current)?.focus();
+  }, [state.selected]);
 
   const clearFilters = () =>
     updateQuery({ source: "all", project: "", priority: "all", blocked: false, q: "" });
@@ -390,72 +406,70 @@ export function RequirementManagementPage() {
           onClear={clearFilters}
         />
 
-        <div className="flex min-h-0 flex-1 flex-col gap-3 xl:flex-row">
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
-            {state.visible.length === 0 ? (
-              <div className="grid min-h-40 place-items-center rounded-xl border border-dashed p-6 text-center">
-                <div className="grid justify-items-center gap-2">
-                  <p className="text-body text-muted-foreground">{COPY.noMatch}</p>
-                  {hasActiveFilters(query) || query.phase !== "all" ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={clearAllFilters}
-                    >
-                      {COPY.clearFilters}
-                    </Button>
-                  ) : null}
-                </div>
+        <div
+          ref={tableRef}
+          tabIndex={-1}
+          data-requirement-table
+          className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 outline-none"
+        >
+          {state.visible.length === 0 ? (
+            <div className="grid min-h-40 place-items-center rounded-xl border border-dashed p-6 text-center">
+              <div className="grid justify-items-center gap-2">
+                <p className="text-body text-muted-foreground">{COPY.noMatch}</p>
+                {hasActiveFilters(query) || query.phase !== "all" ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={clearAllFilters}
+                  >
+                    {COPY.clearFilters}
+                  </Button>
+                ) : null}
               </div>
-            ) : (
-              <HierarchyTable
-                nodes={state.visible}
-                selectedId={state.selected?.requirement.id ?? null}
-                collapsedIds={collapsedIds}
-                projectTitles={projectTitles}
-                onToggleCollapse={toggleCollapse}
-                onSelect={(node) => updateQuery({ req: node.requirement.id })}
-                onOpenDocs={openDocsFor}
-                onOpenDev={openDevFor}
-              />
-            )}
-            {state.total > state.loaded ? (
-              <p className="text-caption text-muted-foreground">
-                {COPY.pageTruncated(state.loaded, state.total)}
-              </p>
-            ) : null}
-          </div>
-          {state.selected ? (
-            <RequirementDetailPanel
-              node={state.selected}
-              epic={state.selectedEpic}
-              workflows={state.workflows}
-              statusNames={state.statusNames}
+            </div>
+          ) : (
+            <HierarchyTable
+              nodes={state.visible}
+              selectedId={state.selected?.requirement.id ?? null}
+              collapsedIds={collapsedIds}
               projectTitles={projectTitles}
-              hiddenNotice={state.selectedHidden}
-              onClearFilters={clearAllFilters}
-              onOpenResearch={() => {
-                const epic = state.selectedEpic ?? state.selected;
-                openWorkbench(
-                  "research",
-                  epic ? epic.requirement.id : null,
-                  epic ? "output" : null,
-                  epic?.requirement.projectId ?? (query.project || null),
-                );
-              }}
+              onToggleCollapse={toggleCollapse}
+              onSelect={(node) => updateQuery({ req: node.requirement.id })}
               onOpenDocs={openDocsFor}
               onOpenDev={openDevFor}
             />
-          ) : (
-            <aside
-              aria-label={COPY.detail.title}
-              className="grid min-h-40 min-w-0 place-items-center rounded-xl border border-dashed p-4 text-center text-caption text-muted-foreground xl:w-[372px] xl:shrink-0"
-            >
-              {COPY.detail.selectHint}
-            </aside>
           )}
+          {state.total > state.loaded ? (
+            <p className="text-caption text-muted-foreground">
+              {COPY.pageTruncated(state.loaded, state.total)}
+            </p>
+          ) : null}
         </div>
+        <RequirementSheet
+          open={state.selected !== null}
+          onOpenChange={(open) => {
+            if (!open) closeSheet();
+          }}
+          node={state.selected}
+          epic={state.selectedEpic}
+          workflows={state.workflows}
+          statusNames={state.statusNames}
+          projectTitles={projectTitles}
+          hiddenNotice={state.selectedHidden}
+          onClearFilters={clearAllFilters}
+          onOpenResearch={() => {
+            const epic = state.selectedEpic ?? state.selected;
+            openWorkbench(
+              "research",
+              epic ? epic.requirement.id : null,
+              epic ? "output" : null,
+              epic?.requirement.projectId ?? (query.project || null),
+            );
+          }}
+          onOpenDocs={openDocsFor}
+          onOpenDev={openDevFor}
+        />
       </>
     );
   }

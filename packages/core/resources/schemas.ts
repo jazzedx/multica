@@ -220,6 +220,9 @@ const contributor = z.object({
   deletions: metric,
   merge_additions: metric,
   merge_deletions: metric,
+  platform_user_id: optionalText,
+  platform_user_name: optionalText,
+  platform_match: optionalText,
 });
 export const activitySchema = z.object({
   summary,
