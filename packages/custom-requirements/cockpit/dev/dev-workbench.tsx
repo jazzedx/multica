@@ -24,6 +24,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { useOptionalNavigation } from "@multica/views/navigation";
 import { readRootMarkers } from "../../dispatch/markers";
 import { RequirementWorkbench } from "../../collab";
+import { RequirementStageBadge, RequirementStageTrail } from "../../stage-chain/stage-badge";
 import {
   devGateProblems,
   devGateTargetStatus,
@@ -615,7 +616,9 @@ function DeliveryZone({
                       {requirementOriginLabel(row)}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2">{DEV_COPY.typeLabels[row.requirementType ?? "标准"]}</td>
-                    <td className="whitespace-nowrap px-3 py-2">{projection.nodeLabel}</td>
+                    <td className="whitespace-nowrap px-3 py-2">
+                      <RequirementStageBadge stage={projection.chainStage} />
+                    </td>
                     <td className="whitespace-nowrap px-3 py-2">{projection.ownerLabel}</td>
                     <td className="whitespace-nowrap px-3 py-2">
                       {projection.pendingConfirmation ? (
@@ -835,7 +838,7 @@ function SelectedRequirementView({
             {DEV_COPY.typeLabels[requirement.requirementType ?? "标准"]}
           </Badge>
           <Badge variant="secondary">{requirementOriginLabel(requirement)}</Badge>
-          <Badge variant="outline">{requirement.status}</Badge>
+          <RequirementStageBadge stage={projection.chainStage} />
           {projection.pendingConfirmation ? (
             <Badge variant="secondary" data-pending-confirmation="true">
               {DEV_COPY.pendingConfirmBadge}
@@ -844,8 +847,9 @@ function SelectedRequirementView({
         </div>
       </div>
 
+      <RequirementStageTrail stage={projection.chainStage} ownerLabel={projection.ownerLabel} />
+
       <div className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
-        <span>{`${DEV_COPY.colNode}：${projection.nodeLabel}`}</span>
         <span>{`${DEV_COPY.colOwner}：${projection.ownerLabel}`}</span>
         <span>{`${DEV_COPY.colNextStep}：${projection.nextActionLabel}`}</span>
         {projection.signoffHref ? (

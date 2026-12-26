@@ -313,6 +313,12 @@ describe("MULT-237 linear pipeline node projection", () => {
       nextActionLabel: "去签认",
       signoffHref: "/acme/cockpit/pipeline#view=inbox&issue=MULT-237&status=flow_design_review",
       unknown: false,
+      chainStage: { key: "develop", label: "研发" },
+    });
+    expect(projection.chainStage.trace).toEqual({
+      kind: "pipeline-node",
+      key: "flow_design_review",
+      label: "方案确认",
     });
     const design = devNodeProjection(req({ statusKey: "flow_design", status: "方案设计" }), { slug: "acme" });
     expect(design).toMatchObject({
@@ -320,8 +326,19 @@ describe("MULT-237 linear pipeline node projection", () => {
       pendingConfirmation: false,
       nextActionLabel: "等待方案设计完成",
       signoffHref: null,
+      chainStage: { key: "develop", label: "研发" },
     });
     expect(design.ownerLabel).toBe("未指派");
+    const release = devNodeProjection(req({ statusKey: "flow_review", status: "人工验收" }), { slug: "acme" });
+    expect(release).toMatchObject({
+      nodeLabel: "人工验收",
+      chainStage: { key: "release", label: "发布" },
+    });
+    const blocked = devNodeProjection(req({ statusKey: "blocked", status: "阻塞/需介入" }), { slug: "acme" });
+    expect(blocked).toMatchObject({
+      nodeLabel: "阻塞/需介入",
+      chainStage: { key: "develop", label: "研发", blocked: true },
+    });
   });
 
   it("projects flow_test as business validation in the test stage instead of an unknown node", () => {

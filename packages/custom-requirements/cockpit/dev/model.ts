@@ -27,6 +27,7 @@ import {
   type LinearPipelineOwner,
 } from "../../linear-flow/pipeline-nodes";
 import { stageOfStatusKey, type WorkbenchStageId } from "../../workflow-stages";
+import { chainStageOfRow, type ChainStageResult } from "../../stage-chain/model";
 
 /**
  * MULT-95 pure model for the dev workbench: delivery slices, G6–G9 pending
@@ -92,6 +93,8 @@ export function pendingDevGateFor(requirement: WorkbenchRequirement): DevGateId 
   const state = requirementLifecycleState(requirement);
   if (state === "released" || state === "retro_done" || state === "terminated") return null;
   const statusKey = requirement.statusKey?.trim() ?? "";
+  // The old eight-stage pipeline used station_7 as its 开发 column with gate_7.
+  if (statusKey === "station_7") return "gate_7";
   // Linear pipeline manual gates (MULT-237); the other linear nodes are not legacy gates.
   const linearNode = linearPipelineNode(statusKey);
   if (linearNode) return linearNode.manualGate ? statusKey : null;
@@ -146,6 +149,7 @@ export interface DevNodeProjectionOptions {
 export interface DevNodeProjection {
   nodeKey: string;
   nodeLabel: string;
+  chainStage: ChainStageResult;
   stageId: WorkbenchStageId | null;
   ownerKind: LinearPipelineOwner["kind"] | null;
   ownerLabel: string;
@@ -173,6 +177,7 @@ export function devNodeProjection(
   const ownerKind = owner?.kind ?? null;
   const ownerLabel = linearNodeOwnerLabel(owner, options.directory, DEV_OWNER_COPY);
   const projection = workbenchStatusProjection(requirement);
+  const chainStage = chainStageOfRow(requirement);
 
   if (projection.kind === "linear-node") {
     const node = projection.node;
@@ -180,6 +185,7 @@ export function devNodeProjection(
     return {
       nodeKey: node.key,
       nodeLabel: node.label,
+      chainStage,
       stageId: stageOfStatusKey(node.key),
       ownerKind,
       ownerLabel,
@@ -198,6 +204,7 @@ export function devNodeProjection(
     return {
       nodeKey: statusKey,
       nodeLabel: requirement.status?.trim() || "待识别节点",
+      chainStage,
       stageId: null,
       ownerKind,
       ownerLabel,
@@ -213,6 +220,7 @@ export function devNodeProjection(
   return {
     nodeKey: statusKey,
     nodeLabel: requirement.status?.trim() || statusKey,
+    chainStage,
     stageId: stageOfStatusKey(statusKey),
     ownerKind,
     ownerLabel,

@@ -1,7 +1,7 @@
 import { parseSpecItems } from "./collab/analysis-brief";
 import type { RequirementGroupId } from "./delivery-control/model";
 import type { RequirementSourceTrace, RequirementStartPhase, RequirementType } from "./model";
-import { LINEAR_PIPELINE_NODES, isLinearPipelineStatus } from "./linear-flow/pipeline-nodes";
+import { isLinearPipelineStatus, linearPipelineNode } from "./linear-flow/pipeline-nodes";
 
 /**
  * MULT-92: the requirement lifecycle, progress stages, workbench slices and
@@ -330,7 +330,7 @@ export function requirementLifecycle(input: RequirementLifecycleInput): Requirem
   } else if (isLinearPipelineStatus(statusKey)) {
     // MULT-237: linear pipeline nodes project explicitly; they never wait on
     // the old gate_5 timeline evidence.
-    state = LINEAR_PIPELINE_NODES[statusKey].lifecycle;
+    state = linearPipelineNode(statusKey)?.lifecycle ?? "unknown";
   } else {
     const hasGateEvidence = input.approvedGates !== undefined;
     const gate5Approved = input.approvedGates?.includes("gate_5") ?? false;

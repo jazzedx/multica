@@ -299,7 +299,9 @@ describe("useDeliveryRequirements", () => {
     expect(result.current.slices.research.map((row) => row.id)).toEqual(["REQ-1"]);
     expect(result.current.slices.docs.map((row) => row.id)).toEqual(["REQ-1"]);
     expect(result.current.slices.dev).toEqual([]);
-    expect(mocks.listComments).not.toHaveBeenCalled();
+    // MULT-261: backlog evidence is fetched to derive the shared chain stage.
+    expect(mocks.listComments).toHaveBeenCalledWith("issue-1");
+    expect(mocks.listComments).not.toHaveBeenCalledWith("issue-2");
   });
 
   it("does not query issues while no project is selected", async () => {

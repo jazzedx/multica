@@ -441,6 +441,7 @@ describe("workbench requirement slices and labels", () => {
       kind: "linear-node",
       statusKey: "flow_test",
       lifecycle: "in_dev",
+      node: { key: "flow_test", label: "业务验证", stage: "test" },
     });
     expect(requirementWorkbenchSlices(requirement({ statusKey: "todo" }))).toEqual(["research", "docs"]);
     expect(requirementWorkbenchSlices(requirement({ statusKey: "done" }))).toEqual(["dev"]);

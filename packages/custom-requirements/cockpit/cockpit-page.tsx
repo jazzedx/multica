@@ -20,6 +20,8 @@ import { useDeliveryRequirements } from "../delivery-control/use-delivery-requir
 import { COCKPIT_COPY } from "./copy";
 import { DocsWorkbench } from "./docs";
 import { fiveStageOfRequirement } from "./five-stage";
+import { RequirementStageBadge } from "../stage-chain/stage-badge";
+import { chainStageOfRow } from "../stage-chain/model";
 import {
   requirementProgress,
   type RequirementProgress,
@@ -41,7 +43,6 @@ import {
   resolveCockpitProjectContext,
   sliceRequirements,
   workbenchEmptyCopy,
-  workbenchSliceLabel,
   workbenchUrl,
   writeLastProjectId,
   type CockpitProjectState,
@@ -720,7 +721,7 @@ function RequirementTable({
           <tr className="bg-muted/40 text-caption text-muted-foreground">
             <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colId}</th>
             <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colTitle}</th>
-            <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colSlice}</th>
+            <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colStage}</th>
             <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colOrigin}</th>
             <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colStatus}</th>
             <th className="px-3 py-2 font-medium">{COCKPIT_COPY.colPriority}</th>
@@ -737,12 +738,14 @@ function RequirementTable({
               onOpen(row.href);
             };
             const stage = fiveStageOfRequirement(row);
+            const chainStage = chainStageOfRow(row);
             return (
               <tr
                 key={row.id}
                 data-requirement={row.id}
                 data-selected={selectedRow}
                 data-stage={stage}
+                data-chain-stage={chainStage.key}
                 tabIndex={0}
                 onClick={() => onSelect(row)}
                 onKeyDown={(event) => {
@@ -760,7 +763,7 @@ function RequirementTable({
                 </td>
                 <td className="px-3 py-2 font-medium">{row.title}</td>
                 <td className="whitespace-nowrap px-3 py-2">
-                  <Badge variant="outline">{workbenchSliceLabel(workbench, row)}</Badge>
+                  <RequirementStageBadge stage={chainStage} />
                 </td>
                 <td className="whitespace-nowrap px-3 py-2">
                   {requirementOriginLabel(row)}

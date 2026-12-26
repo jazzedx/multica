@@ -21,6 +21,7 @@ function requirementRow(
     status: "客户调研",
     priority: "必达",
     specStatus: "draft",
+    approvedGates: [],
     openQuestions: 0,
     slices: { done: 0, total: 0 },
     todos: [],
@@ -148,7 +149,7 @@ describe("L0→L1 split tree projection", () => {
     expect(childOne?.prd).toBeNull();
     expect(childOne?.ued?.docId).toBe("doc-ued-l1");
     expect(childOne?.pendingCount).toBe(1);
-    expect(childTwo?.nextGate).toBe("gate_5");
+    expect(childTwo?.nextGate).toBe("gate_4");
     expect(childTwo?.prd).toBeNull();
     expect(childTwo?.ued).toBeNull();
   });
@@ -223,7 +224,7 @@ describe("L0→L1 split tree projection", () => {
     });
     const trees = buildSplitTrees([linearRoot], null);
     const presentation = trees[0]!.presentation;
-    expect(presentation.stageLabel).toBe("方案设计");
+    expect(presentation.stageLabel).toBe("研发");
     expect(presentation.gate).toBeNull();
     expect(presentation.nextActionLabel).toBe("等待方案设计完成");
     expect(presentation.prdApplicable).toBe(false);
@@ -243,7 +244,7 @@ describe("L0→L1 split tree projection", () => {
     });
     const trees = buildSplitTrees([doneRoot], null);
     const presentation = trees[0]!.presentation;
-    expect(presentation.stageLabel).toBe("已完成");
+    expect(presentation.stageLabel).toBe("已交付");
     expect(presentation.gate).toBeNull();
     expect(presentation.nextActionLabel).toBeNull();
     expect(presentation.prdApplicable).toBe(false);
@@ -303,7 +304,7 @@ describe("L0→L1 split tree projection", () => {
     const childIssue = trees[0]!.children[1]!;
     expect(childIssue.presentation.nodeKind).toBe("child_issue");
     expect(childIssue.presentation.childKindLabel).toBe("子 Issue（返工/修复）");
-    expect(childIssue.presentation.stageLabel).toBe("已完成");
+    expect(childIssue.presentation.stageLabel).toBe("已交付");
     expect(childIssue.presentation.gate).toBeNull();
     expect(childIssue.presentation.nextActionLabel).toBeNull();
   });

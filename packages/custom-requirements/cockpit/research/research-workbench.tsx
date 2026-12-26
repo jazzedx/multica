@@ -83,11 +83,12 @@ import type { RequirementPrdSource } from "../requirement-context";
 import {
   REQUIREMENT_VIEW_PARAMS,
   requirementOriginLabel,
-  workbenchSliceLabel,
   workbenchUrl,
   type RequirementViewKey,
   type WorkbenchRequirement,
 } from "../workbench-model";
+import { RequirementStageBadge } from "../../stage-chain/stage-badge";
+import { chainStageOfRow } from "../../stage-chain/model";
 import {
   askWorkbenchAssistant,
   extractKnowledgeDrafts,
@@ -9257,7 +9258,7 @@ function CandidateTable({
                 </td>
                 <td className="order-2 ml-auto flex min-w-0 items-center gap-1 whitespace-nowrap py-0 @3xl:table-cell @3xl:ml-0 @3xl:px-2.5 @3xl:py-2">
                   <span className="text-caption text-muted-foreground @3xl:hidden">{`${RESEARCH_COPY.colStatus}：`}</span>
-                  <Badge variant="outline">{workbenchSliceLabel("research", row)}</Badge>
+                  <RequirementStageBadge stage={chainStageOfRow(row)} />
                   <Badge
                     variant="outline"
                     data-requirement-state={propertiesReady ? requirementStateOf(row, definitions) : "未设置"}

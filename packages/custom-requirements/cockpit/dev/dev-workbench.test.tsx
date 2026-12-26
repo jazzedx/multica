@@ -282,7 +282,10 @@ describe("DevWorkbench collaboration workbench migration", () => {
     expect(tr).toBeTruthy();
     expect(tr.getAttribute("data-node-key")).toBe("flow_design_review");
     expect(tr.getAttribute("data-pending-confirmation")).toBe("true");
-    expect(within(tr).getByText("方案确认")).toBeTruthy();
+    // MULT-261: the node column shows only the shared chain stage badge; the
+    // underlying node name lives in title/aria and the detail trail.
+    expect(within(tr).getByText("研发")).toBeTruthy();
+    expect(within(tr).queryByText("方案确认")).toBeNull();
     expect(await within(tr).findByText("需求负责人")).toBeTruthy();
     expect(within(tr).getByText(DEV_COPY.pendingConfirmBadge)).toBeTruthy();
     fireEvent.click(within(tr).getByRole("button", { name: DEV_COPY.goSignoff }));
