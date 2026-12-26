@@ -6,6 +6,7 @@ import type { WorkbenchRequirement } from "../workbench-model";
 import { COCKPIT_COPY } from "../copy";
 import { DEV_COPY } from "./copy";
 import {
+  PENDING_ANALYSIS_ITEM_LIMIT,
   createdRequirementRef,
   deliveryBucketOf,
   devGateTitle,
@@ -14,6 +15,9 @@ import {
   directInputPayload,
   groupDeliveryRequirements,
   parseDirectInputResponse,
+  pendingAnalysisDocsHref,
+  pendingAnalysisRequirements,
+  pendingAnalysisStageLabel,
   pendingDevGateFor,
   releaseRequirements,
   sourceTraceLines,
@@ -350,5 +354,62 @@ describe("MULT-237 linear pipeline node projection", () => {
       nextActionLabel: "待识别",
       signoffHref: null,
     });
+  });
+});
+
+describe("MULT-256 pending analysis requirements", () => {
+  it("selects standard requirements still in the docs slice and keeps input order", () => {
+    const rows = [
+      req({ id: "MULT-248", statusKey: "backlog", status: "待办", lifecycle: "candidate" }),
+      req({ id: "MULT-249", statusKey: "design_spec", status: "方案设计", lifecycle: "analyzing" }),
+      req({ id: "MULT-250", statusKey: "todo", status: "待办", lifecycle: "candidate" }),
+      req({ id: "REQ-LIGHT", statusKey: "backlog", status: "待办", requirementType: "轻量" }),
+      req({ id: "REQ-ARCHIVED", statusKey: "archived", status: "已归档" }),
+      req({ id: "REQ-TERMINATED", statusKey: "cancelled", status: "已取消" }),
+      req({ id: "REQ-DEV", statusKey: "station_7", status: "开发" }),
+    ];
+    const pending = pendingAnalysisRequirements(rows, [rows[6]!]);
+    expect(pending.map((row) => row.id)).toEqual(["MULT-248", "MULT-249", "MULT-250"]);
+  });
+
+  it("excludes rows already present in the dev slice and stale dual-slice rows", () => {
+    const dual = req({
+      id: "MULT-251",
+      statusKey: "station_1",
+      status: "需求调研",
+      workbenchSlices: ["docs", "dev"],
+    });
+    const devRow = req({ id: "MULT-252", statusKey: "backlog", status: "待办" });
+    const rows = [dual, devRow];
+    expect(pendingAnalysisRequirements(rows, [devRow])).toEqual([]);
+  });
+
+  it("labels the pending stage from linear node, docs slice then status", () => {
+    expect(
+      pendingAnalysisStageLabel(
+        req({ statusKey: "backlog", status: "待办", lifecycle: "candidate" }),
+      ),
+    ).toBe("待分析");
+    expect(
+      pendingAnalysisStageLabel(
+        req({ statusKey: "design_spec", status: "方案设计", lifecycle: "analyzing" }),
+      ),
+    ).toBe("分析中");
+    expect(
+      pendingAnalysisStageLabel(
+        req({ statusKey: "todo", status: "待办", lifecycle: "candidate" }),
+      ),
+    ).toBe("待办");
+    expect(
+      pendingAnalysisStageLabel(req({ id: "REQ-NOKEY", statusKey: "", status: "待分析" })),
+    ).toBe("待分析");
+  });
+
+  it("builds the docs deep link and limits visible placeholder items", () => {
+    expect(PENDING_ANALYSIS_ITEM_LIMIT).toBe(5);
+    expect(pendingAnalysisDocsHref("acme", "p1", "REQ-0241")).toBe(
+      "/acme/cockpit/docs?project=p1&req=REQ-0241",
+    );
+    expect(pendingAnalysisDocsHref("acme", "p1")).toBe("/acme/cockpit/docs?project=p1");
   });
 });
