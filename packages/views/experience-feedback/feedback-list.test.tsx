@@ -106,6 +106,13 @@ describe("Feedback references", () => {
     }
   });
 
+  it("shows the linked task column and no current handler column", () => {
+    setViewportWidth(1024);
+    renderList();
+    expect(screen.queryByText("当前处理人")).toBeNull();
+    expect(screen.getAllByText("关联任务号").length).toBeGreaterThan(0);
+  });
+
   it("reports blocked clipboard access without opening the row", async () => {
     vi.mocked(copyText).mockResolvedValue(false);
     const open = renderList();

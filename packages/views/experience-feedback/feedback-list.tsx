@@ -22,7 +22,6 @@ import {
   CollectionNoMatches,
 } from "../layout/collection-page";
 import { FeedbackTypeTag } from "./feedback-type-tag";
-import { FeedbackHandlerCell } from "./feedback-handler-cell";
 import { FeedbackLinkedIssueCell, type LinkedIssueChoice } from "./feedback-linked-issue-cell";
 import { FeedbackListRowAction } from "./feedback-list-row-action";
 import { FeedbackWorkflowCell } from "./feedback-workflow-cell";
@@ -57,26 +56,22 @@ function buildFeedbackColumns({
   onViewWorkflow,
   onEditRow,
   onDeleteRow,
-  onAssignRow,
   onLinkRow,
   onHandover,
   statusPending,
   handoverPending,
   deletePending,
   submitterFilter,
-  assigneeFilter,
   linkedStatusFilter,
   t,
 }: {
   t: FeedbackT;
   submitterFilter?: FeedbackColumnFilterConfig;
-  assigneeFilter?: FeedbackColumnFilterConfig;
   linkedStatusFilter?: FeedbackColumnFilterConfig;
   onTransitionStatus?: (row: ExperienceFeedbackListItem, choice: StatusChoice) => void;
   onViewWorkflow?: (row: ExperienceFeedbackListItem) => void;
   onEditRow?: (row: ExperienceFeedbackListItem) => void;
   onDeleteRow?: (row: ExperienceFeedbackListItem, onDone?: () => void) => void;
-  onAssignRow?: (row: ExperienceFeedbackListItem, handler: { type: "member"; id: string }) => void;
   onLinkRow?: (row: ExperienceFeedbackListItem, issue: LinkedIssueChoice | null) => void;
   onHandover?: (row: ExperienceFeedbackListItem) => void;
   statusPending?: boolean;
@@ -197,35 +192,6 @@ function buildFeedbackColumns({
         ),
     },
     {
-      key: "handler",
-      header: assigneeFilter ? (
-        <FeedbackColumnFilter
-          wsId={assigneeFilter.wsId}
-          kind="assignee"
-          label={t(($) => $.feedback_ui.list.current_handler)}
-          ariaLabel={t(($) => $.feedback_ui.list.filter_handler)}
-          selected={assigneeFilter.selected}
-          onChange={assigneeFilter.onChange}
-          searchPlaceholder={t(($) => $.feedback_board.search_handler)}
-        />
-      ) : (
-        t(($) => $.feedback_ui.list.current_handler)
-      ),
-      width: "w-40",
-      cellClassName: "relative p-0",
-      // Mostly empty for members; below `xl` nine columns do not fit, so it
-      // yields (the detail sheet still shows it).
-      hideBelow: "xl",
-      cell: (row) => (
-        <FeedbackHandlerCell
-          row={row}
-          onAssign={onAssignRow}
-          fullCell
-          className="text-body"
-        />
-      ),
-    },
-    {
       key: "linked_issue",
       header: linkedStatusFilter ? (
         <FeedbackColumnFilter
@@ -239,7 +205,8 @@ function buildFeedbackColumns({
       ) : (
         t(($) => $.feedback_ui.list.linked_issue)
       ),
-      width: "w-40",
+      // Wide enough for the task's identifier, status and assignee.
+      width: "w-60",
       cellClassName: "relative p-0",
       cell: (row) => (
         <FeedbackLinkedIssueCell
@@ -336,7 +303,6 @@ export interface ExperienceFeedbackListProps {
   onOpenRow?: (row: ExperienceFeedbackListItem) => void;
   onEditRow?: (row: ExperienceFeedbackListItem) => void;
   onDeleteRow?: (row: ExperienceFeedbackListItem, onDone?: () => void) => void;
-  onAssignRow?: (row: ExperienceFeedbackListItem, handler: { type: "member"; id: string }) => void;
   onLinkRow?: (row: ExperienceFeedbackListItem, issue: LinkedIssueChoice | null) => void;
   onTransitionStatus?: (row: ExperienceFeedbackListItem, choice: StatusChoice) => void;
   onViewWorkflow?: (row: ExperienceFeedbackListItem) => void;
@@ -345,7 +311,6 @@ export interface ExperienceFeedbackListProps {
   handoverPending?: boolean;
   deletePending?: boolean;
   submitterFilter?: FeedbackColumnFilterConfig;
-  assigneeFilter?: FeedbackColumnFilterConfig;
   linkedStatusFilter?: FeedbackColumnFilterConfig;
   sort?: CollectionDataTableSort;
   footer?: ReactNode;
@@ -362,7 +327,6 @@ export function ExperienceFeedbackList({
   onOpenRow,
   onEditRow,
   onDeleteRow,
-  onAssignRow,
   onLinkRow,
   onTransitionStatus,
   onViewWorkflow,
@@ -371,7 +335,6 @@ export function ExperienceFeedbackList({
   handoverPending,
   deletePending,
   submitterFilter,
-  assigneeFilter,
   linkedStatusFilter,
   sort,
   footer,
@@ -394,14 +357,12 @@ export function ExperienceFeedbackList({
         onViewWorkflow,
         onEditRow,
         onDeleteRow,
-        onAssignRow,
         onLinkRow,
         onHandover,
         statusPending,
         handoverPending,
         deletePending,
         submitterFilter,
-        assigneeFilter,
         linkedStatusFilter,
         t,
       }),
@@ -411,14 +372,12 @@ export function ExperienceFeedbackList({
       onViewWorkflow,
       onEditRow,
       onDeleteRow,
-      onAssignRow,
       onLinkRow,
       onHandover,
       statusPending,
       handoverPending,
       deletePending,
       submitterFilter,
-      assigneeFilter,
       linkedStatusFilter,
     ],
   );
@@ -459,7 +418,7 @@ export function ExperienceFeedbackList({
         footer={footer}
         onRowClick={onOpenRow && openUnlessSelecting}
         sort={sort}
-        tableClassName="min-w-294 xl:min-w-334 2xl:min-w-358"
+        tableClassName="min-w-314 xl:min-w-314 2xl:min-w-338"
         className="hidden sm:flex"
       />
     ) : null}
@@ -472,7 +431,6 @@ export function ExperienceFeedbackList({
         onOpenRow={onOpenRow && openUnlessSelecting}
         onEditRow={onEditRow}
         onDeleteRow={onDeleteRow}
-        onAssignRow={onAssignRow}
         onLinkRow={onLinkRow}
         onTransitionStatus={onTransitionStatus}
         onViewWorkflow={onViewWorkflow}
@@ -498,7 +456,6 @@ function FeedbackCardList({
   onOpenRow,
   onEditRow,
   onDeleteRow,
-  onAssignRow,
   onLinkRow,
   onTransitionStatus,
   onViewWorkflow,
@@ -514,7 +471,6 @@ function FeedbackCardList({
   onOpenRow?: (row: ExperienceFeedbackListItem) => void;
   onEditRow?: (row: ExperienceFeedbackListItem) => void;
   onDeleteRow?: (row: ExperienceFeedbackListItem) => void;
-  onAssignRow?: (row: ExperienceFeedbackListItem, handler: { type: "member"; id: string }) => void;
   onLinkRow?: (row: ExperienceFeedbackListItem, issue: LinkedIssueChoice | null) => void;
   onTransitionStatus?: (row: ExperienceFeedbackListItem, choice: StatusChoice) => void;
   onViewWorkflow?: (row: ExperienceFeedbackListItem) => void;
@@ -579,12 +535,6 @@ function FeedbackCardList({
                 <FeedbackStatusSince row={row} />
                 <span className="min-w-0 shrink" onClick={(event) => event.stopPropagation()}>
                   <FeedbackLinkedIssueCell row={row} onLink={onLinkRow} showEmptyValue={false} />
-                </span>
-                <span
-                  className="min-w-14 max-w-full truncate"
-                  onClick={(event) => event.stopPropagation()}
-                >
-                  <FeedbackHandlerCell row={row} onAssign={onAssignRow} />
                 </span>
                 <span className="ml-auto shrink-0" onClick={(event) => event.stopPropagation()}>
                   <FeedbackListRowAction

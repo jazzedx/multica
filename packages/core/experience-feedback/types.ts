@@ -35,6 +35,9 @@ const feedbackIssueSchema = z.object({
   status: z.string().optional().catch(undefined),
   status_category: z.string().optional().catch(undefined),
   status_name: z.string().optional().catch(undefined),
+  assignee_type: z.string().optional().catch(undefined),
+  assignee_id: z.string().optional().catch(undefined),
+  assignee_name: z.string().optional().catch(undefined),
 });
 
 export const ExperienceFeedbackListItemSchema = z.object({

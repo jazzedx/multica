@@ -1271,11 +1271,15 @@ WHERE id = ANY($1::uuid[])
 UNION ALL
 SELECT 'agent'::text AS actor_type, id, name FROM agent
 WHERE id = ANY($2::uuid[])
+UNION ALL
+SELECT 'squad'::text AS actor_type, id, name FROM squad
+WHERE id = ANY($3::uuid[])
 `
 
 type ListFeedbackActorNamesByIDsParams struct {
 	UserIds  []pgtype.UUID `json:"user_ids"`
 	AgentIds []pgtype.UUID `json:"agent_ids"`
+	SquadIds []pgtype.UUID `json:"squad_ids"`
 }
 
 type ListFeedbackActorNamesByIDsRow struct {
@@ -1284,11 +1288,12 @@ type ListFeedbackActorNamesByIDsRow struct {
 	Name      string      `json:"name"`
 }
 
-// Names of the members and agents in a feedback's timeline and comments. The
-// rows were already authorized through the feedback, and agents of source
-// workspaces act on it too, so agents are not scoped to one workspace.
+// Names of the members, agents and squads in a feedback's timeline, comments
+// and linked tasks. The rows were already authorized through the feedback,
+// and agents of source workspaces act on it too, so agents are not scoped to
+// one workspace.
 func (q *Queries) ListFeedbackActorNamesByIDs(ctx context.Context, arg ListFeedbackActorNamesByIDsParams) ([]ListFeedbackActorNamesByIDsRow, error) {
-	rows, err := q.db.Query(ctx, listFeedbackActorNamesByIDs, arg.UserIds, arg.AgentIds)
+	rows, err := q.db.Query(ctx, listFeedbackActorNamesByIDs, arg.UserIds, arg.AgentIds, arg.SquadIds)
 	if err != nil {
 		return nil, err
 	}
@@ -1308,7 +1313,7 @@ func (q *Queries) ListFeedbackActorNamesByIDs(ctx context.Context, arg ListFeedb
 }
 
 const listFeedbackLinkedIssues = `-- name: ListFeedbackLinkedIssues :many
-SELECT id, number, status, project_id
+SELECT id, number, status, project_id, assignee_type, assignee_id
 FROM issue
 WHERE workspace_id = $1 AND id = ANY($2::uuid[])
 `
@@ -1319,10 +1324,12 @@ type ListFeedbackLinkedIssuesParams struct {
 }
 
 type ListFeedbackLinkedIssuesRow struct {
-	ID        pgtype.UUID `json:"id"`
-	Number    int32       `json:"number"`
-	Status    string      `json:"status"`
-	ProjectID pgtype.UUID `json:"project_id"`
+	ID           pgtype.UUID `json:"id"`
+	Number       int32       `json:"number"`
+	Status       string      `json:"status"`
+	ProjectID    pgtype.UUID `json:"project_id"`
+	AssigneeType pgtype.Text `json:"assignee_type"`
+	AssigneeID   pgtype.UUID `json:"assignee_id"`
 }
 
 func (q *Queries) ListFeedbackLinkedIssues(ctx context.Context, arg ListFeedbackLinkedIssuesParams) ([]ListFeedbackLinkedIssuesRow, error) {
@@ -1339,6 +1346,8 @@ func (q *Queries) ListFeedbackLinkedIssues(ctx context.Context, arg ListFeedback
 			&i.Number,
 			&i.Status,
 			&i.ProjectID,
+			&i.AssigneeType,
+			&i.AssigneeID,
 		); err != nil {
 			return nil, err
 		}
