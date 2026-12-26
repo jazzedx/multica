@@ -2497,6 +2497,7 @@ export class ApiClient {
     due_date?: string;
     project_id?: string | null;
     parent_issue_id?: string | null;
+    feedback_ref?: string;
     attachment_ids?: string[];
   }): Promise<{ task_id: string }> {
     return this.fetch("/api/issues/quick-create", {
