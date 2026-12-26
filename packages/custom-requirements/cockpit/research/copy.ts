@@ -124,8 +124,6 @@ export const RESEARCH_COPY = {
       goKnowledge: "去看知识",
       addMaterial: "添加材料",
     },
-    requirementsHint: "候选需求：由知识层提炼；确认后进入项目需求管理。",
-    openRequirementsManagement: "前往需求管理 →",
   },
   loadingKnowledgeBase: "正在加载项目知识库…",
   loadKnowledgeBaseFailed: "项目知识库加载失败",

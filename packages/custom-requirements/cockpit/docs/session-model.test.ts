@@ -64,7 +64,7 @@ describe("docs session model", () => {
             title: "素材登记与上传归调研工作台",
             description: "素材登记由调研工作台负责",
             nextStepAction: "去调研工作台登记素材",
-            researchTarget: { zone: "materials" },
+            researchTarget: { zone: "materials", intake: "material" },
           },
           intent: "research",
         },

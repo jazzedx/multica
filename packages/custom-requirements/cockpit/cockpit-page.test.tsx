@@ -46,6 +46,7 @@ interface DocsProps {
     entryId?: string | null;
     categoryKey?: string | null;
     zone?: string | null;
+    intake?: "material" | null;
   }) => void;
 }
 
@@ -773,8 +774,20 @@ describe("CockpitPage workbench shell", () => {
   it("opens the requirement management ledger from the cockpit header", async () => {
     renderPage("research");
     await screen.findByRole("region", { name: "调研工作台" });
-    fireEvent.click(screen.getByRole("button", { name: COCKPIT_COPY.requirementsManagement }));
+    const button = screen.getByRole("button", { name: COCKPIT_COPY.requirementsManagement });
+    expect(button.getAttribute("title")).toBe("项目需求池：管理全部需求（新建、筛选、查看详情）");
+    fireEvent.click(button);
     expect(mocks.push).toHaveBeenCalledWith("/acme/cockpit/requirements");
+  });
+
+  it("carries intake=material when the docs workbench hands off material intake", async () => {
+    mocks.search = "?project=p1&req=REQ-0241";
+    renderPage("docs");
+    await screen.findByRole("region", { name: "文档工作台" });
+    mocks.docsProps?.onOpenResearchWorkbench({ zone: "materials", intake: "material" });
+    expect(mocks.push).toHaveBeenCalledWith(
+      "/acme/cockpit/research?project=p1&req=REQ-0241&zone=materials&intake=material",
+    );
   });
 
   it("passes the whole project pool and the issues zone deep link into the dev workbench", async () => {

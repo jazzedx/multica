@@ -1420,7 +1420,6 @@ export function entryEvidenceQuote(
 }
 
 export type ResearchChangeKind = "added" | "revised" | "conflict" | "locked" | "stable";
-export type ResearchChangeFilter = "all" | "added" | "revised" | "conflict" | "locked" | "pending" | "deprecated";
 
 /**
  * An entry still waiting for a human decision: not confirmed and not
@@ -1947,65 +1946,6 @@ export function buildDraftConflictDiff(
     degraded: true,
     existingId: draft.source || null,
   };
-}
-
-type ResearchFilterBucket = Exclude<ResearchChangeFilter, "all">;
-
-/**
- * Mutually exclusive bucket every entry belongs to, so `researchFilterCounts`
- * and `matchesResearchFilter` agree and the per-filter counts sum to `all`.
- * Status wins over change: deprecated entries stay deprecated, confirmed
- * entries stay locked, and real conflicts come before added/revised.
- */
-function researchEntryFilterBucket(
-  entry: KnowledgeBaseEntry,
-  change: EntryChangeInfo | null | undefined,
-): ResearchFilterBucket {
-  if (entry.status === "已废弃") return "deprecated";
-  if (isLockedEntry(entry)) return "locked";
-  const kind = researchEntryChangeKind(entry, change);
-  if (kind === "conflict") return "conflict";
-  if (kind === "added") return "added";
-  if (kind === "revised") return "revised";
-  return "pending";
-}
-
-/**
- * Single predicate shared by the canvas filter and the filter counts so the
- * capsule numbers always match the visible rows.
- */
-export function matchesResearchFilter(
-  entry: KnowledgeBaseEntry,
-  change: EntryChangeInfo | null | undefined,
-  filter: ResearchChangeFilter,
-): boolean {
-  if (filter === "all") return true;
-  return researchEntryFilterBucket(entry, change) === filter;
-}
-
-/**
- * Capsule counts for the change filters. `all` is every visible entry and the
- * other keys are mutually exclusive buckets, so all remaining keys sum to
- * `all`. Every entry lands in exactly one bucket (including deprecated ones).
- */
-export function researchFilterCounts(
-  entries: readonly KnowledgeBaseEntry[],
-  changes?: Readonly<Record<string, EntryChangeInfo>>,
-): Record<ResearchChangeFilter, number> {
-  const counts: Record<ResearchChangeFilter, number> = {
-    all: entries.length,
-    added: 0,
-    revised: 0,
-    conflict: 0,
-    locked: 0,
-    pending: 0,
-    deprecated: 0,
-  };
-  for (const entry of entries) {
-    const bucket = researchEntryFilterBucket(entry, changes?.[entry.id] ?? null);
-    counts[bucket] += 1;
-  }
-  return counts;
 }
 
 export interface ConstraintMeta {

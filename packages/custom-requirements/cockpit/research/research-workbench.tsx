@@ -1087,14 +1087,20 @@ export function ResearchWorkbench({
     [visibleKnowledgePages],
   );
 
+  // Selecting a category in the controlled directory acts as the domain lens
+  // on the canvas (replacing the removed NavTree domain navigation).
+  const effectiveDomain: ResearchDomainKey | "all" = knowledgeQuery.categoryKey
+    ? domainForCategoryKey(knowledgeQuery.categoryKey)
+    : activeDomain;
+
   const scopedRows = useMemo(() => {
     let rows: CanvasEntry[];
-    if (activeDomain === "other") {
+    if (effectiveDomain === "other") {
       rows = otherRows;
-    } else if (activeDomain === "all") {
+    } else if (effectiveDomain === "all") {
       rows = focusMaterialId ? canvasEntries : [...canvasEntries, ...otherRows];
     } else {
-      rows = canvasEntries.filter((row) => row.domain.key === activeDomain);
+      rows = canvasEntries.filter((row) => row.domain.key === effectiveDomain);
     }
     if (focusMaterialId) {
       rows = rows.filter(
@@ -1104,7 +1110,7 @@ export function ResearchWorkbench({
       );
     }
     return rows.filter((row) => visibleKnowledgeIds.has(row.entry.id));
-  }, [canvasEntries, otherRows, activeDomain, focusMaterialId, visibleKnowledgeIds]);
+  }, [canvasEntries, otherRows, effectiveDomain, focusMaterialId, visibleKnowledgeIds]);
 
   const visibleRows = scopedRows;
 
@@ -1121,13 +1127,13 @@ export function ResearchWorkbench({
         visibleRows.filter((row) => row.domain.key === domain.key),
       ),
     })).filter((group) => group.rows.length > 0);
-    if (activeDomain === "other") {
+    if (effectiveDomain === "other") {
       const rows = orderEntriesPendingFirst(
         visibleRows.filter((row) => row.domain.key === "other"),
       );
       if (rows.length > 0) result.push({ key: "other", domain: OTHER_DOMAIN, rows });
     }
-    if (conflictRows.length > 0 && activeDomain === "all" && !focusMaterialId) {
+    if (conflictRows.length > 0 && effectiveDomain === "all" && !focusMaterialId) {
       result.push({
         key: "conflict",
         domain: CONFLICT_DOMAIN,
@@ -1135,7 +1141,7 @@ export function ResearchWorkbench({
       });
     }
     return result;
-  }, [visibleRows, conflictRows, activeDomain, focusMaterialId]);
+  }, [visibleRows, conflictRows, effectiveDomain, focusMaterialId]);
 
   const changedCount = changeCounts.added + changeCounts.revised;
   const focusMaterial = useMemo(
@@ -2119,7 +2125,13 @@ export function ResearchWorkbench({
       setKnowledgeView("pages");
     }
     setView("cards");
-    setFocusMaterialId(next === "materials" && options?.material ? options.material : null);
+    setFocusMaterialId(
+      next === "materials" && options?.material
+        ? options.material
+        : next === "knowledge" && zone === "materials"
+          ? focusMaterialId
+          : null,
+    );
     setFocusAnchor(next === "materials" && options?.anchor ? options.anchor : null);
     setNavQuery("");
     setSelectedEntryId(null);
@@ -2311,6 +2323,7 @@ export function ResearchWorkbench({
           aria-expanded={deliverOpen}
           aria-controls="research-deliver-panel"
           data-top-deliver
+          data-deliver-open
         >
           <Plus aria-hidden="true" />
           {RESEARCH_COPY.deliverOpen}
@@ -2645,7 +2658,15 @@ export function ResearchWorkbench({
               highlightAnchor={focusAnchor}
               onOpenKnowledgeEntry={selectKnowledgePage}
               onOpenImport={() => setImportOpen(true)}
-              onOpenDeliver={(trigger) => openDeliver("text", trigger)}
+              onOpenDeliver={(trigger) => {
+                const kind = trigger?.getAttribute("data-coldstart-entry");
+                openDeliver(
+                  kind === "upload" || kind === "import" || kind === "resource-import"
+                    ? "file"
+                    : "text",
+                  trigger,
+                );
+              }}
             />
           ) : zone === "knowledge" && catalog ? (
             <>
@@ -2711,7 +2732,7 @@ export function ResearchWorkbench({
                     changedCount={changedCount}
                     statusFilter={knowledgeFilter.status}
                     onResetFilters={() => updateKnowledgeFilter({ status: "all", change: "all" })}
-                    activeDomain={activeDomain}
+                    activeDomain={effectiveDomain}
                     focusMaterial={focusMaterial}
                     focusLinkedCount={knowledgeLinkedCount}
                     groups={groups}

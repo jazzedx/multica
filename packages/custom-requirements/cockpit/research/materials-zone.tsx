@@ -1,8 +1,8 @@
 "use client";
 
+import * as React from "react";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import { Button } from "@multica/ui/components/ui/button";
-import { Badge } from "@multica/ui/components/ui/badge";
 import { CircleCheck, CircleDashed, Clock, FolderGit, Plus, Search, X } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { RESEARCH_COPY } from "./copy";
@@ -118,6 +118,14 @@ export function MaterialsZone({
     .filter(Boolean);
   const selectedMaterial =
     catalog.materials.find((material) => material.materialId === selectedMaterialId) ?? null;
+  const detailRef = React.useRef<HTMLElement>(null);
+  React.useEffect(() => {
+    if (!selectedMaterialId) return;
+    const node = detailRef.current;
+    if (node && typeof node.scrollIntoView === "function") {
+      node.scrollIntoView({ block: "nearest" });
+    }
+  }, [selectedMaterialId]);
   const trimmedQuery = query.trim();
   const filterActive = Boolean(trimmedQuery) || statusFilter !== "all";
   const hasMaterials = catalog.materials.length > 0;
@@ -193,6 +201,7 @@ export function MaterialsZone({
           <button
             type="button"
             data-material={material.materialId}
+            data-selected={active ? "true" : undefined}
             aria-pressed={active}
             title={`${material.materialId} ${materialDisplayName(material)}`.trim()}
             onClick={() => onSelectMaterial(material)}
@@ -249,18 +258,56 @@ export function MaterialsZone({
         <div className="min-w-0">
           <h2 className="flex flex-wrap items-baseline gap-2 font-heading text-title-sm font-semibold">
             <span>{RESEARCH_COPY.zoneLabels.materials}</span>
-            <span className="text-caption font-normal text-muted-foreground">
-              {RESEARCH_COPY.evidence.layerLabel}
+            <span data-material-count className="text-caption font-normal text-muted-foreground">
+              {`${RESEARCH_COPY.evidence.layerLabel} · ${catalog.materials.length} 份材料`}
             </span>
-            <Badge data-material-count variant="outline" className="shrink-0 tabular-nums">
-              {catalog.materials.length}
-            </Badge>
           </h2>
           <p className="mt-0.5 text-caption text-muted-foreground">
             {RESEARCH_COPY.navEvidenceHint}
           </p>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          {hasMaterials ? (
+            <>
+              <div
+                role="group"
+                aria-label={RESEARCH_COPY.evidence.aggregateLabel}
+                className="flex min-w-0 flex-wrap items-center gap-1 rounded-lg bg-muted/60 p-0.5"
+              >
+                {(["material", "topic", "speaker"] as MaterialAggregateMode[]).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    data-aggregate={mode}
+                    aria-pressed={aggregateMode === mode}
+                    onClick={() => onAggregateMode(mode)}
+                    className={cn(
+                      "rounded-md px-1.5 py-0.5 text-caption transition-colors duration-150 motion-reduce:transition-none",
+                      aggregateMode === mode
+                        ? "bg-background font-medium text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground",
+                      focusRing,
+                    )}
+                  >
+                    {RESEARCH_COPY.evidence.aggregateModes[mode]}
+                  </button>
+                ))}
+              </div>
+              <select
+                data-material-status-filter
+                aria-label={RESEARCH_COPY.evidence.statusFilterLabel}
+                value={statusFilter}
+                onChange={(event) => onStatusFilter(event.target.value as MaterialStatusFilter)}
+                className="shrink-0 rounded-md border bg-background px-1 py-1 text-caption"
+              >
+                <option value="all">{RESEARCH_COPY.evidence.statusFilterAll}</option>
+                <option value="ready">{RESEARCH_COPY.evidence.parseStatuses.ready}</option>
+                <option value="parsing">{RESEARCH_COPY.evidence.parseStatuses.parsing}</option>
+                <option value="importing">{RESEARCH_COPY.evidence.parseStatuses.importing}</option>
+                <option value="failed">{RESEARCH_COPY.evidence.parseStatuses.failed}</option>
+              </select>
+            </>
+          ) : null}
           <Button type="button" size="xs" variant="outline" data-import-open onClick={onOpenImport}>
             <FolderGit className="size-3.5" aria-hidden="true" />
             {RESEARCH_COPY.importResourceOpen}
@@ -280,13 +327,14 @@ export function MaterialsZone({
       <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-3 overflow-y-auto lg:grid-cols-[minmax(260px,320px)_minmax(0,1fr)] lg:overflow-hidden">
         <nav
           data-material-list
-          aria-label={RESEARCH_COPY.materialListTitle}
+          aria-label={RESEARCH_COPY.evidence.materialListTitle}
           className="flex min-h-0 min-w-0 flex-col gap-2 overflow-hidden rounded-xl border border-surface-border bg-background p-2.5 lg:overflow-y-auto"
         >
           <div data-material-toolbar className="flex shrink-0 flex-col gap-1.5">
             <div className="flex min-w-0 items-center gap-1.5 rounded-md border bg-background px-2 py-1.5">
               <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
               <input
+                type="search"
                 value={query}
                 onChange={(event) => onQuery(event.target.value)}
                 className="min-w-0 flex-1 bg-transparent text-caption outline-none placeholder:text-muted-foreground"
@@ -304,43 +352,6 @@ export function MaterialsZone({
                 </button>
               ) : null}
             </div>
-            {hasMaterials ? (
-              <div className="flex min-w-0 flex-wrap items-center gap-1">
-                <div role="group" aria-label={RESEARCH_COPY.evidence.aggregateLabel} className="flex min-w-0 flex-wrap items-center gap-1">
-                  {(["material", "topic", "speaker"] as MaterialAggregateMode[]).map((mode) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      data-aggregate={mode}
-                      aria-pressed={aggregateMode === mode}
-                      onClick={() => onAggregateMode(mode)}
-                      className={cn(
-                        "rounded-md px-1.5 py-0.5 text-caption transition-colors duration-150 motion-reduce:transition-none",
-                        aggregateMode === mode
-                          ? "bg-primary/10 font-medium text-primary"
-                          : "text-muted-foreground hover:bg-muted/40",
-                        focusRing,
-                      )}
-                    >
-                      {RESEARCH_COPY.evidence.aggregateModes[mode]}
-                    </button>
-                  ))}
-                </div>
-                <select
-                  data-material-status-filter
-                  aria-label={RESEARCH_COPY.evidence.statusFilterLabel}
-                  value={statusFilter}
-                  onChange={(event) => onStatusFilter(event.target.value as MaterialStatusFilter)}
-                  className="ml-auto shrink-0 rounded-md border bg-background px-1 py-0.5 text-caption"
-                >
-                  <option value="all">{RESEARCH_COPY.evidence.statusFilterAll}</option>
-                  <option value="ready">{RESEARCH_COPY.evidence.parseStatuses.ready}</option>
-                  <option value="parsing">{RESEARCH_COPY.evidence.parseStatuses.parsing}</option>
-                  <option value="importing">{RESEARCH_COPY.evidence.parseStatuses.importing}</option>
-                  <option value="failed">{RESEARCH_COPY.evidence.parseStatuses.failed}</option>
-                </select>
-              </div>
-            ) : null}
             {hasMaterials ? (
               <div data-material-select-toolbar className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                 <div className="flex min-w-0 items-center gap-1">
@@ -473,15 +484,16 @@ export function MaterialsZone({
               ))}
             </div>
           ) : (
-            <ul aria-label={RESEARCH_COPY.materialListTitle} className="grid min-w-0 grid-cols-1 gap-0.5">
+            <ul aria-label={RESEARCH_COPY.evidence.materialListTitle} className="grid min-w-0 grid-cols-1 gap-0.5">
               {visibleMaterials.map((material) => materialRow(material))}
             </ul>
           )}
         </nav>
 
         <section
+          ref={detailRef}
           data-material-detail-pane
-          aria-label={RESEARCH_COPY.materialDetailTitle}
+          data-material-detail={selectedMaterial?.materialId}
           className="min-h-0 min-w-0 overflow-y-auto"
         >
           {selectedMaterial ? (
