@@ -355,6 +355,11 @@ func TestEnsureEncodesNextAndBack(t *testing.T) {
 	decl.Columns[2].BackStatusKey = "todo"
 	decl.Columns[2].Strict = true
 	decl.Columns[2].MaxReturns = 3
+	blocked := Column{
+		Key: "blocked", Name: "阻塞", Category: "started", Color: "#dc2626",
+		Description: "阻塞", Instructions: "阻塞", Executor: Executor{Kind: ExecutorMember}, MemberExit: true,
+	}
+	decl.Columns = append(decl.Columns[:3], append([]Column{blocked}, decl.Columns[3:]...)...)
 
 	store := &fakeStore{}
 	seed(t, store, decl)
