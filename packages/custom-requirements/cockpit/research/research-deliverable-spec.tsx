@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { useQueries } from "@tanstack/react-query";
+import { api } from "@multica/core/api";
 import { issueTimelineOptions } from "@multica/core/issues";
 import type { IssueProperty } from "@multica/core/types";
 import { ArrowRight, ExternalLink, FileText } from "@multica/ui/icons";
@@ -11,9 +12,16 @@ import { cn } from "@multica/ui/lib/utils";
 import type { WorkbenchRequirement } from "../workbench-model";
 import { parseGateComments } from "../docs/inline-artifact-model";
 import { RESEARCH_COPY } from "./copy";
-import { buildRequirementSpecSummary } from "./deliverable-model";
+import {
+  buildRequirementSpecSummary,
+} from "./deliverable-model";
 import { confirmerOf, requirementStateOf } from "./requirement-model";
 import type { ProjectKnowledgeBase, ResearchStageDoc } from "./model";
+import {
+  buildSpecCardModel,
+  buildSpecScopeOptions,
+  type SpecTemplateKey,
+} from "./spec-handoff-model";
 
 const focusRing = () => "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
@@ -24,21 +32,23 @@ interface SpecDocSigning {
 }
 
 export interface RequirementSpecPanelProps {
+  projectName: string;
   /** Current project requirement pool (used for confirmed totals and signing lookup). */
   requirements: readonly WorkbenchRequirement[];
   definitions: readonly IssueProperty[];
   catalog: ProjectKnowledgeBase | null;
-  /** Jump to the docs workbench PRD scenario with the confirmed requirements. */
-  onOpenRequirementSpec: (requirementIds: readonly string[]) => void;
+  /** Opens the scope/template dialog; preset comes from 「更新文档」. */
+  onRequestGenerate: (preset?: readonly string[]) => void;
   /** Open one PRD document in the docs workbench. */
-  onOpenRequirementDoc: (firstRequirementId: string | null) => void;
-  /** Go to the requirements zone when there are no confirmed requirements. */
+  onOpenRequirementDoc: (firstRequirementId: string | null, template?: SpecTemplateKey) => void;
+  /** Go to the requirements zone when there are no selectable requirements. */
   onGoRequirements?: () => void;
 }
 
 const GATE_SIGN = "gate_3";
 const MAX_LISTED_CONFIRMED = 8;
 const MAX_SIGNING_LOOKUPS = 10;
+const OWNER_LINE_RE = /^\s*[-*]?\s*负责人\s*[:：]\s*(.+?)\s*$/m;
 
 function requirementIdentifier(requirement: WorkbenchRequirement): string {
   return (requirement.id ?? "").trim();
@@ -49,11 +59,19 @@ function firstRelatedIdentifier(doc: ResearchStageDoc): string | null {
   return first || null;
 }
 
+function parseDocOwner(content: unknown): string | undefined {
+  if (typeof content !== "string") return undefined;
+  const match = OWNER_LINE_RE.exec(content);
+  const owner = match?.[1]?.trim();
+  return owner || undefined;
+}
+
 export function RequirementSpecPanel({
+  projectName,
   requirements,
   definitions,
   catalog,
-  onOpenRequirementSpec,
+  onRequestGenerate,
   onOpenRequirementDoc,
   onGoRequirements,
 }: RequirementSpecPanelProps) {
@@ -61,6 +79,12 @@ export function RequirementSpecPanel({
     () => buildRequirementSpecSummary({ requirements, definitions, catalog }),
     [requirements, definitions, catalog],
   );
+
+  const scope = useMemo(
+    () => buildSpecScopeOptions({ requirements, definitions }),
+    [requirements, definitions],
+  );
+  const canGenerate = scope.propertiesReady && scope.options.length > 0;
 
   const signingTargets = useMemo(() => {
     const identifiers: string[] = [];
@@ -133,6 +157,59 @@ export function RequirementSpecPanel({
     return map;
   }, [signingTargets, issueIds, timelineQueries]);
 
+  const docDetailQueries = useQueries({
+    queries: summary.docs.map((doc) => ({
+      queryKey: ["custom-requirements", "research-spec-doc-meta", doc.docId ?? doc.docTitle],
+      queryFn: () => api.getDoc(doc.docId as string),
+      enabled: Boolean(doc.docId),
+      retry: false,
+    })),
+  });
+  const docMetaByDocId = useMemo(() => {
+    const map: Record<string, { updatedAt?: string; owner?: string } | undefined> = {};
+    summary.docs.forEach((doc, index) => {
+      if (!doc.docId) return;
+      const data = docDetailQueries[index]?.data as
+        | {
+            updatedAt?: unknown;
+            updated_at?: unknown;
+            createdById?: unknown;
+            created_by_id?: unknown;
+            content?: unknown;
+          }
+        | undefined;
+      if (!data) return;
+      const updatedAt =
+        typeof data.updatedAt === "string"
+          ? data.updatedAt
+          : typeof data.updated_at === "string"
+            ? data.updated_at
+            : undefined;
+      const owner =
+        parseDocOwner(data.content) ??
+        (typeof data.createdById === "string" && data.createdById.trim()
+          ? data.createdById.trim()
+          : typeof data.created_by_id === "string" && data.created_by_id.trim()
+            ? data.created_by_id.trim()
+            : undefined);
+      map[doc.docId] = { updatedAt, owner };
+    });
+    return map;
+  }, [summary.docs, docDetailQueries]);
+
+  const card = useMemo(
+    () =>
+      buildSpecCardModel({
+        projectName,
+        docs: summary.docs,
+        docMetaByDocId,
+        requirements,
+        definitions,
+        signingByRequirement,
+      }),
+    [projectName, summary.docs, docMetaByDocId, requirements, definitions, signingByRequirement],
+  );
+
   const signingForDoc = (doc: ResearchStageDoc): SpecDocSigning => {
     const identifiers = doc.relatedRequirements.map((item) => item.trim().toUpperCase()).filter(Boolean);
     if (identifiers.length === 0) return { signed: null };
@@ -149,7 +226,6 @@ export function RequirementSpecPanel({
   };
 
   const confirmedIds = summary.confirmed.map((requirement) => requirementIdentifier(requirement));
-  const canGenerate = confirmedIds.length > 0;
   const listedConfirmed = summary.confirmed.slice(0, MAX_LISTED_CONFIRMED);
 
   return (
@@ -160,16 +236,30 @@ export function RequirementSpecPanel({
     >
       <div className="flex min-w-0 flex-wrap items-start gap-2">
         <div className="min-w-0 flex-1">
-          <h2 className="font-heading text-title-sm font-semibold">
-            {RESEARCH_COPY.requirementSpec.title}
-          </h2>
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <h2 className="font-heading text-title-sm font-semibold">
+              {RESEARCH_COPY.requirementSpec.title}
+            </h2>
+            <Badge variant="outline" data-spec-deliverable-count className="shrink-0 tabular-nums">
+              {RESEARCH_COPY.requirementSpec.count(summary.docs.length)}
+            </Badge>
+          </div>
           <p className="mt-1 text-caption text-muted-foreground">
             {RESEARCH_COPY.requirementSpec.hint}
           </p>
         </div>
-        <Badge variant="outline" className="shrink-0 tabular-nums">
-          {RESEARCH_COPY.requirementSpec.docsTitle} {summary.docs.length}
-        </Badge>
+        <Button
+          type="button"
+          size="sm"
+          data-spec-generate
+          disabled={!canGenerate}
+          title={canGenerate ? undefined : RESEARCH_COPY.requirementSpec.generateDisabled}
+          onClick={() => onRequestGenerate()}
+          className={cn("shrink-0", focusRing())}
+        >
+          {RESEARCH_COPY.requirementSpec.generate}
+          <ArrowRight aria-hidden="true" />
+        </Button>
       </div>
 
       <div
@@ -202,24 +292,121 @@ export function RequirementSpecPanel({
         </div>
       </div>
 
+      {card ? (
+        <article
+          data-spec-card
+          data-spec-card-doc={card.docId ?? ""}
+          data-spec-card-signing={
+            card.signed === true ? "true" : card.signed === false ? "false" : "unknown"
+          }
+          className="grid min-w-0 gap-2 rounded-lg border bg-background px-3 py-2.5"
+        >
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <h3 className="min-w-0 flex-1 break-words text-label font-semibold text-foreground">
+              {card.title}
+            </h3>
+            <Badge variant={card.signed === true ? "secondary" : "outline"} data-spec-card-signing-badge>
+              {card.signed === true
+                ? RESEARCH_COPY.requirementSpec.cardSigned
+                : RESEARCH_COPY.requirementSpec.cardPendingSign}
+            </Badge>
+          </div>
+          <p data-spec-card-meta className="min-w-0 break-words text-caption text-muted-foreground">
+            {RESEARCH_COPY.requirementSpec.cardMeta({
+              version: card.versionLabel,
+              coveredCount: card.coveredCount,
+              confirmedCount: card.confirmedCoveredCount,
+              updatedAt: card.updatedAtLabel,
+              owner: card.owner,
+            })}
+          </p>
+          <p data-spec-card-source className="min-w-0 break-words text-caption text-muted-foreground">
+            {RESEARCH_COPY.requirementSpec.cardSource(card.sourceRangeLabel, card.evidenceRefCount)}
+          </p>
+          {card.signed === true && (card.signer || card.signedAt) ? (
+            <p data-spec-card-signer className="min-w-0 break-words text-caption text-muted-foreground">
+              {RESEARCH_COPY.requirementSpec.signedBy(card.signer ?? "—", card.signedAt ?? "—")}
+            </p>
+          ) : null}
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-spec-update-doc
+              onClick={() => onRequestGenerate(card.relatedRequirementIds)}
+              className={cn(focusRing())}
+            >
+              {RESEARCH_COPY.requirementSpec.updateDoc}
+            </Button>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-spec-card-open-doc={card.docId ?? ""}
+              onClick={() => onOpenRequirementDoc(card.relatedRequirementIds[0] ?? null, "standard")}
+              className={cn(focusRing())}
+            >
+              <ExternalLink aria-hidden="true" />
+              {RESEARCH_COPY.requirementSpec.openInDocs}
+            </Button>
+          </div>
+        </article>
+      ) : (
+        <div
+          data-spec-card-empty
+          className="grid min-w-0 gap-1.5 rounded-lg border border-dashed bg-background px-3 py-2.5"
+        >
+          <p className="text-label font-medium text-foreground">
+            {RESEARCH_COPY.requirementSpec.emptyDocsTitle}
+          </p>
+          <p className="text-caption text-muted-foreground">
+            {RESEARCH_COPY.requirementSpec.docsEmpty}
+          </p>
+          <div>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-spec-empty-generate
+              disabled={!canGenerate}
+              title={canGenerate ? undefined : RESEARCH_COPY.requirementSpec.generateDisabled}
+              onClick={() => onRequestGenerate()}
+              className={cn(focusRing())}
+            >
+              {RESEARCH_COPY.requirementSpec.emptyGenerate}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <section data-spec-steps className="grid min-w-0 gap-1.5">
+        <h3 className="text-label font-semibold">{RESEARCH_COPY.requirementSpec.stepsTitle}</h3>
+        <ol className="grid min-w-0 gap-1 text-caption text-muted-foreground">
+          {RESEARCH_COPY.requirementSpec.steps.map((step, index) => (
+            <li
+              key={step.title}
+              data-spec-step={index + 1}
+              className="flex min-w-0 items-start gap-1.5 rounded-md border bg-background px-2 py-1"
+            >
+              <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-muted text-caption font-medium text-foreground">
+                {index + 1}
+              </span>
+              <span className="min-w-0 break-words">
+                <span className="font-medium text-foreground">{`${step.title}：`}</span>
+                {step.hint}
+              </span>
+            </li>
+          ))}
+        </ol>
+      </section>
+
       <div data-spec-confirmed className="grid min-w-0 gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <h3 className="text-label font-semibold">{RESEARCH_COPY.requirementSpec.confirmedTitle}</h3>
-          <span className="min-w-0 flex-1" />
-          <Button
-            type="button"
-            size="sm"
-            data-spec-generate
-            disabled={!canGenerate}
-            title={canGenerate ? undefined : RESEARCH_COPY.requirementSpec.generateDisabled}
-            onClick={() => onOpenRequirementSpec(confirmedIds)}
-            className={cn(focusRing())}
-          >
-            {RESEARCH_COPY.requirementSpec.generate}
-            <ArrowRight aria-hidden="true" />
-          </Button>
         </div>
-        {!canGenerate ? (
+        {confirmedIds.length === 0 ? (
           <p className="text-caption text-muted-foreground">
             {summary.propertiesReady
               ? RESEARCH_COPY.requirementSpec.confirmedEmpty
@@ -330,7 +517,7 @@ export function RequirementSpecPanel({
                     size="xs"
                     variant="outline"
                     data-spec-open-doc={doc.docId ?? doc.docTitle}
-                    onClick={() => onOpenRequirementDoc(firstRequirement)}
+                    onClick={() => onOpenRequirementDoc(firstRequirement, "standard")}
                     className={cn(focusRing())}
                   >
                     <ExternalLink aria-hidden="true" />
@@ -342,6 +529,11 @@ export function RequirementSpecPanel({
           </ul>
         )}
       </div>
+
+      <p data-spec-reuse-note className="min-w-0 break-words text-caption text-muted-foreground">
+        {RESEARCH_COPY.requirementSpec.reuseNote}
+      </p>
+      <span className="sr-only">{card?.docId ?? ""}</span>
     </section>
   );
 }

@@ -39,6 +39,8 @@ interface DocsProps {
   requirements: readonly Requirement[];
   selected: Requirement | null;
   initialView?: string | null;
+  deliverableRequirementIds?: readonly string[];
+  deliverablePendingRequirementIds?: readonly string[];
   prd: { id: string; title: string; content: string } | null;
   onSelectRequirement: (requirementId: string) => void;
   onChanged: () => void;
@@ -579,6 +581,14 @@ describe("CockpitPage workbench shell", () => {
     renderPage("docs");
     await screen.findByTestId("docs-workbench");
     expect(mocks.docsProps?.initialView).toBeNull();
+  });
+
+  it("parses reqPending as a subset of reqs for the docs workbench", async () => {
+    mocks.search = "?project=p1&req=REQ-0241&scenario=prd&reqs=REQ-0241,REQ-0239&reqPending=req-0239,REQ-9999";
+    renderPage("docs");
+    await screen.findByTestId("docs-workbench");
+    expect(mocks.docsProps?.deliverableRequirementIds).toEqual(["REQ-0241", "REQ-0239"]);
+    expect(mocks.docsProps?.deliverablePendingRequirementIds).toEqual(["REQ-0239"]);
   });
 
   it("preserves docsView when restoring the last accessible project into the URL", async () => {

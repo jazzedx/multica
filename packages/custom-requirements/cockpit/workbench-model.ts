@@ -297,6 +297,8 @@ export interface WorkbenchUrlParams {
   scenario?: string | null;
   /** Docs workbench deep-link: confirmed requirement identifiers (`MULT-101,MULT-102`). */
   reqs?: string | null;
+  /** Docs workbench deep-link: pending-confirmation subset of `reqs` (MULT-270). */
+  reqPending?: string | null;
   /** Docs workbench deep-link: initial view (`review` lands in focus review for the selected requirement). */
   docsView?: string | null;
 }
@@ -348,6 +350,7 @@ export function workbenchUrl(
   const reqView = params.reqView?.trim().toLowerCase();
   const scenario = params.scenario?.trim().toLowerCase();
   const reqs = params.reqs?.replace(/\s+/g, "").toUpperCase();
+  const reqPendingRaw = params.reqPending?.replace(/\s+/g, "").toUpperCase() ?? "";
   const docsView = parseDocsViewParam(params.docsView);
   if (project) search.set("project", project);
   if (req) search.set("req", req);
@@ -374,6 +377,11 @@ export function workbenchUrl(
   }
   if (reqs && REQUIREMENT_ID_LIST_RE.test(reqs)) {
     search.set("reqs", reqs);
+    if (reqPendingRaw && REQUIREMENT_ID_LIST_RE.test(reqPendingRaw)) {
+      const reqsSet = new Set(reqs.split(","));
+      const pending = reqPendingRaw.split(",").filter((id) => reqsSet.has(id));
+      if (pending.length > 0) search.set("reqPending", pending.join(","));
+    }
   }
   if (docsView) search.set("docsView", docsView);
   const qs = search.toString();

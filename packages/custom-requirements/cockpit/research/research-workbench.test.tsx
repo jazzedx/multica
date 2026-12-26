@@ -1869,6 +1869,41 @@ describe("ResearchWorkbench output zone", () => {
     expect(mocks.push).toHaveBeenCalledWith("/acme/cockpit/docs?project=p1&req=MULT-101");
   });
 
+  it("opens the spec dialog from requirement detail with the current requirement preselected", async () => {
+    const pendingCandidate: WorkbenchRequirement = {
+      ...CANDIDATE,
+      id: "MULT-103",
+      issueId: "issue-MULT-103",
+      title: "发票导出",
+      properties: { "prop-req-state": "opt-state-pending" },
+    };
+    renderWorkbench({
+      candidates: [pendingCandidate],
+      selected: pendingCandidate,
+      projectRequirements: [pendingCandidate],
+    });
+    await waitForCatalog();
+    clickDomain("output");
+
+    const detail = await waitFor(() => {
+      const node = document.querySelector('[data-requirement-detail="MULT-103"]');
+      if (!node) throw new Error("requirement detail missing");
+      return node as HTMLElement;
+    });
+    const generate = detail.querySelector("[data-requirement-generate-spec]") as HTMLElement;
+    expect(generate).toBeTruthy();
+    fireEvent.click(generate);
+    expect(document.querySelector("[data-spec-gen-dialog]")).toBeTruthy();
+    const checkbox = screen.getByRole("checkbox", { name: "MULT-103 发票导出" });
+    expect((checkbox as HTMLElement).getAttribute("aria-checked")).toBe("true");
+
+    fireEvent.click(document.querySelector("[data-spec-gen-cancel]") as HTMLElement);
+    fireEvent.click(detail.querySelector("[data-requirement-view-deliverables]") as HTMLElement);
+    await waitFor(() =>
+      expect(document.querySelector("[data-research-deliverable-spec]")).toBeTruthy(),
+    );
+  });
+
   it("creates a candidate requirement with 需求 label, project ownership and source trace", async () => {
     const { onChanged } = renderWorkbench({ selected: null });
     await waitForCatalog();
@@ -7391,7 +7426,7 @@ describe("VTX-352 gaps and requirement spec wiring", () => {
     expect(document.body.textContent ?? "").not.toContain("后续任务接入");
   });
 
-  it("summarises confirmed requirements and jumps to the docs PRD scenario", async () => {
+  it("opens the spec generate dialog and jumps to the docs scenario with pending markers", async () => {
     mocks.search = "project=p1&zone=deliverables";
     renderWorkbench({
       projectRequirements: [
@@ -7409,8 +7444,22 @@ describe("VTX-352 gaps and requirement spec wiring", () => {
     const generate = document.querySelector("[data-spec-generate]") as HTMLButtonElement;
     expect(generate.disabled).toBe(false);
     fireEvent.click(generate);
+    expect(document.querySelector("[data-spec-gen-dialog]")).toBeTruthy();
+    expect(mocks.push).not.toHaveBeenCalled();
+
+    const pendingRow = document.querySelector(
+      '[data-spec-scope-item="MULT-103"]',
+    ) as HTMLElement;
+    expect(pendingRow.hasAttribute("data-spec-scope-pending")).toBe(true);
+    fireEvent.click(
+      within(pendingRow).getByRole("checkbox", { name: "MULT-103 导出门店报表" }),
+    );
+    fireEvent.change(document.querySelector("[data-spec-template-select]") as HTMLSelectElement, {
+      target: { value: "standard" },
+    });
+    fireEvent.click(document.querySelector("[data-spec-gen-confirm]") as HTMLElement);
     expect(mocks.push).toHaveBeenLastCalledWith(
-      "/acme/cockpit/docs?project=p1&req=MULT-101&scenario=prd&reqs=MULT-101%2CMULT-102",
+      "/acme/cockpit/docs?project=p1&req=MULT-101&scenario=prd&reqs=MULT-101%2CMULT-102%2CMULT-103&reqPending=MULT-103",
     );
   });
 

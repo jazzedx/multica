@@ -155,6 +155,7 @@ function renderShell(
     renderScenarioArtifact?: Parameters<typeof DocsChatShell>[0]["renderScenarioArtifact"];
     initialScenario?: Parameters<typeof DocsChatShell>[0]["initialScenario"];
     deliverableRequirementIds?: readonly string[];
+    deliverablePendingRequirementIds?: readonly string[];
     progressRows?: Parameters<typeof DocsChatShell>[0]["progressRows"];
     selectedRequirement?: { id: string; title: string } | null;
     focusReviewHighlight?: boolean;
@@ -177,6 +178,7 @@ function renderShell(
       materials={[]}
       initialScenario={props.initialScenario}
       deliverableRequirementIds={props.deliverableRequirementIds}
+      deliverablePendingRequirementIds={props.deliverablePendingRequirementIds}
       selectedRequirement={props.selectedRequirement}
       focusReviewHighlight={props.focusReviewHighlight}
       onOpenFocusReview={props.onOpenFocusReview}
@@ -928,6 +930,30 @@ describe("VTX-352 research delivery handoff", () => {
 
     const secondBody = await send(container);
     expect(String(secondBody.message)).not.toContain("参考已确认需求");
+  });
+
+  it("marks pending requirements as 待客户确认 in the context bar and first send", async () => {
+    const { container } = renderShell(PROJECT, {
+      initialScenario: "prd",
+      deliverableRequirementIds: ["MULT-101", "MULT-102", "MULT-103"],
+      deliverablePendingRequirementIds: ["MULT-103"],
+    });
+    const contextBar = await waitFor(() => {
+      const node = container.querySelector("[data-deliverable-context]") as HTMLElement | null;
+      if (!node) throw new Error("context bar missing");
+      return node;
+    });
+    expect(contextBar.textContent).toContain(
+      "来自调研交付：纳入需求 3 条（待客户确认：MULT-103；其余：MULT-101、MULT-102）",
+    );
+    expect(contextBar.getAttribute("data-deliverable-context-pending")).toBe("MULT-103");
+
+    const firstBody = await send(container);
+    expect(String(firstBody.message)).toContain(
+      "参考需求：MULT-101、MULT-102、MULT-103。其中 MULT-103 为待客户确认，草稿需标注「待客户确认」，不得写成已确认结论。",
+    );
+    const secondBody = await send(container);
+    expect(String(secondBody.message)).not.toContain("待客户确认");
   });
 
   it("lets the reviewer dismiss the context bar before sending", async () => {

@@ -493,4 +493,35 @@ describe("docs workbench deep-link params", () => {
       workbenchUrl("acme", "docs", { project: "p1", scenario: null, reqs: "" }),
     ).toBe("/acme/cockpit/docs?project=p1");
   });
+
+  it("serialises reqPending after reqs and keeps only ids present in reqs", () => {
+    expect(
+      workbenchUrl("acme", "docs", {
+        project: "p1",
+        req: "MULT-101",
+        scenario: "prd",
+        reqs: "MULT-101,MULT-103,MULT-102",
+        reqPending: " mult-103, MULT-999 ",
+      }),
+    ).toBe(
+      "/acme/cockpit/docs?project=p1&req=MULT-101&scenario=prd&reqs=MULT-101%2CMULT-103%2CMULT-102&reqPending=MULT-103",
+    );
+    expect(
+      workbenchUrl("acme", "docs", {
+        project: "p1",
+        reqs: "MULT-101",
+        reqPending: "MULT-999",
+      }),
+    ).toBe("/acme/cockpit/docs?project=p1&reqs=MULT-101");
+    expect(
+      workbenchUrl("acme", "docs", {
+        project: "p1",
+        reqs: "MULT-101",
+        reqPending: "not-a-requirement",
+      }),
+    ).toBe("/acme/cockpit/docs?project=p1&reqs=MULT-101");
+    expect(
+      workbenchUrl("acme", "docs", { project: "p1", reqPending: "MULT-101" }),
+    ).toBe("/acme/cockpit/docs?project=p1");
+  });
 });
