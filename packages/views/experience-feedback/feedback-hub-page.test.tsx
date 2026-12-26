@@ -85,6 +85,7 @@ vi.mock("./feedback-list", () => ({
     onTransitionStatus,
     onViewWorkflow,
     onHandover,
+    onOpenComments,
     handoverPending,
   }: {
     footer: ReactNode;
@@ -92,10 +93,12 @@ vi.mock("./feedback-list", () => ({
     onTransitionStatus: (row: unknown, choice: { to_status: string; action: string }) => void;
     onViewWorkflow: (row: unknown) => void;
     onHandover: (row: unknown) => void;
+    onOpenComments: (row: unknown) => void;
     handoverPending?: boolean;
   }) => (
     <>
       {footer}
+      <button onClick={() => onOpenComments(verifyRow)}>row-open-comments</button>
       <button disabled={handoverPending} onClick={() => onHandover(verifyRow)}>
         row-handover
       </button>
@@ -332,6 +335,13 @@ describe("Feedback hub verification from the status cell", () => {
     fireEvent.click(screen.getByRole("button", { name: "row-verify-reject" }));
     await waitFor(() => expect(detailSheet.props).toMatchObject({ refId: "VERT-BUG-9", initialTab: "comments" }));
     expect(posts).toEqual([]);
+  });
+
+  it("opens the detail on its comments tab from the comment count", async () => {
+    renderHub("member");
+    await screen.findByText("Total 40");
+    fireEvent.click(screen.getByRole("button", { name: "row-open-comments" }));
+    await waitFor(() => expect(detailSheet.props).toMatchObject({ refId: "VERT-BUG-9", initialTab: "comments" }));
   });
 });
 

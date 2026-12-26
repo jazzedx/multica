@@ -69,6 +69,50 @@ func TestCreateAndListExperienceFeedback(t *testing.T) {
 	}
 }
 
+func TestExperienceFeedbackListReportsCommentCount(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	created := createExperienceFeedbackForTest(t, "Comment count column")
+	other := createExperienceFeedbackForTest(t, "Comment count zero")
+
+	comment := func(ref, content string) {
+		t.Helper()
+		testutil.Call(t, testHandler.CreateExperienceFeedbackComment, withURLParams(
+			asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+ref+"/comments", map[string]any{
+				"content": content,
+			}), testUserID),
+			"id", testWorkspaceID, "ref", ref,
+		)).Want(http.StatusCreated)
+	}
+	comment(created.DisplayID, "first")
+	comment(created.DisplayID, "second")
+
+	listReq := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback?page_size=50", nil), testUserID),
+		"id", testWorkspaceID,
+	)
+	var list struct {
+		Items []ExperienceFeedbackListItem `json:"items"`
+	}
+	testutil.Call(t, testHandler.ListExperienceFeedback, listReq).Want(http.StatusOK).JSON(&list)
+	counts := map[string]int{}
+	for _, item := range list.Items {
+		counts[item.DisplayID] = item.CommentCount
+	}
+	if counts[created.DisplayID] != 2 || counts[other.DisplayID] != 0 {
+		t.Fatalf("comment counts = %v, want %s=2 and %s=0", counts, created.DisplayID, other.DisplayID)
+	}
+
+	detailReq := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID, nil), testUserID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)
+	var detail ExperienceFeedbackDetailResponse
+	testutil.Call(t, testHandler.GetExperienceFeedbackDetail, detailReq).Want(http.StatusOK).JSON(&detail)
+	if detail.CommentCount != 2 {
+		t.Fatalf("detail comment_count = %d, want 2", detail.CommentCount)
+	}
+}
+
 func TestExperienceFeedbackDetailAndTransition(t *testing.T) {
 	withExperienceFeedbackV1(t)
 

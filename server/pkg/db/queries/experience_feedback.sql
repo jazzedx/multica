@@ -460,6 +460,13 @@ RETURNING *;
 DELETE FROM experience_feedback
 WHERE workspace_id = $1 AND id = $2;
 
+-- name: CountExperienceFeedbackCommentsByFeedbackIDs :many
+SELECT feedback_id, COUNT(*)::int AS comment_count
+FROM experience_feedback_comment
+WHERE workspace_id = sqlc.arg(workspace_id)
+  AND feedback_id = ANY(sqlc.arg(feedback_ids)::uuid[])
+GROUP BY feedback_id;
+
 -- name: DeleteExperienceFeedbackCommentsByFeedback :exec
 DELETE FROM experience_feedback_comment
 WHERE workspace_id = $1 AND feedback_id = $2;

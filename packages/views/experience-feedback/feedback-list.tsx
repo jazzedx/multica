@@ -25,6 +25,7 @@ import { FeedbackTypeTag } from "./feedback-type-tag";
 import { FeedbackLinkedIssueCell, type LinkedIssueChoice } from "./feedback-linked-issue-cell";
 import { FeedbackListRowAction } from "./feedback-list-row-action";
 import { FeedbackWorkflowCell } from "./feedback-workflow-cell";
+import { FeedbackCommentCountCell } from "./feedback-comment-count-cell";
 import { FeedbackStatusSince } from "./feedback-status-since";
 import { FeedbackCopyButton } from "./feedback-copy-button";
 import { FeedbackColumnFilter } from "./feedback-filter-controls";
@@ -57,6 +58,7 @@ function buildFeedbackColumns({
   onEditRow,
   onDeleteRow,
   onLinkRow,
+  onOpenComments,
   onHandover,
   statusPending,
   handoverPending,
@@ -73,6 +75,7 @@ function buildFeedbackColumns({
   onEditRow?: (row: ExperienceFeedbackListItem) => void;
   onDeleteRow?: (row: ExperienceFeedbackListItem, onDone?: () => void) => void;
   onLinkRow?: (row: ExperienceFeedbackListItem, issue: LinkedIssueChoice | null) => void;
+  onOpenComments?: (row: ExperienceFeedbackListItem) => void;
   onHandover?: (row: ExperienceFeedbackListItem) => void;
   statusPending?: boolean;
   handoverPending?: boolean;
@@ -144,6 +147,12 @@ function buildFeedbackColumns({
           <FeedbackStatusSince row={row} className="mt-1 block" />
         </>
       ),
+    },
+    {
+      key: "comments",
+      header: t(($) => $.feedback_ui.list.comments),
+      width: "w-20",
+      cell: (row) => <FeedbackCommentCountCell row={row} onOpenComments={onOpenComments} />,
     },
     {
       key: "created_at",
@@ -304,6 +313,7 @@ export interface ExperienceFeedbackListProps {
   onEditRow?: (row: ExperienceFeedbackListItem) => void;
   onDeleteRow?: (row: ExperienceFeedbackListItem, onDone?: () => void) => void;
   onLinkRow?: (row: ExperienceFeedbackListItem, issue: LinkedIssueChoice | null) => void;
+  onOpenComments?: (row: ExperienceFeedbackListItem) => void;
   onTransitionStatus?: (row: ExperienceFeedbackListItem, choice: StatusChoice) => void;
   onViewWorkflow?: (row: ExperienceFeedbackListItem) => void;
   onHandover?: (row: ExperienceFeedbackListItem) => void;
@@ -328,6 +338,7 @@ export function ExperienceFeedbackList({
   onEditRow,
   onDeleteRow,
   onLinkRow,
+  onOpenComments,
   onTransitionStatus,
   onViewWorkflow,
   onHandover,
@@ -358,6 +369,7 @@ export function ExperienceFeedbackList({
         onEditRow,
         onDeleteRow,
         onLinkRow,
+        onOpenComments,
         onHandover,
         statusPending,
         handoverPending,
@@ -373,6 +385,7 @@ export function ExperienceFeedbackList({
       onEditRow,
       onDeleteRow,
       onLinkRow,
+      onOpenComments,
       onHandover,
       statusPending,
       handoverPending,
@@ -418,7 +431,7 @@ export function ExperienceFeedbackList({
         footer={footer}
         onRowClick={onOpenRow && openUnlessSelecting}
         sort={sort}
-        tableClassName="min-w-314 xl:min-w-314 2xl:min-w-338"
+        tableClassName="min-w-334 xl:min-w-334 2xl:min-w-358"
         className="hidden sm:flex"
       />
     ) : null}
@@ -432,6 +445,7 @@ export function ExperienceFeedbackList({
         onEditRow={onEditRow}
         onDeleteRow={onDeleteRow}
         onLinkRow={onLinkRow}
+        onOpenComments={onOpenComments}
         onTransitionStatus={onTransitionStatus}
         onViewWorkflow={onViewWorkflow}
         onHandover={onHandover}
@@ -457,6 +471,7 @@ function FeedbackCardList({
   onEditRow,
   onDeleteRow,
   onLinkRow,
+  onOpenComments,
   onTransitionStatus,
   onViewWorkflow,
   onHandover,
@@ -472,6 +487,7 @@ function FeedbackCardList({
   onEditRow?: (row: ExperienceFeedbackListItem) => void;
   onDeleteRow?: (row: ExperienceFeedbackListItem) => void;
   onLinkRow?: (row: ExperienceFeedbackListItem, issue: LinkedIssueChoice | null) => void;
+  onOpenComments?: (row: ExperienceFeedbackListItem) => void;
   onTransitionStatus?: (row: ExperienceFeedbackListItem, choice: StatusChoice) => void;
   onViewWorkflow?: (row: ExperienceFeedbackListItem) => void;
   onHandover?: (row: ExperienceFeedbackListItem) => void;
@@ -536,6 +552,7 @@ function FeedbackCardList({
                 <span className="min-w-0 shrink" onClick={(event) => event.stopPropagation()}>
                   <FeedbackLinkedIssueCell row={row} onLink={onLinkRow} showEmptyValue={false} />
                 </span>
+                <FeedbackCommentCountCell row={row} onOpenComments={onOpenComments} />
                 <span className="ml-auto shrink-0" onClick={(event) => event.stopPropagation()}>
                   <FeedbackListRowAction
                     row={row}

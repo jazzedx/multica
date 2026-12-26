@@ -185,7 +185,9 @@ export function FeedbackDetailSheet({
     mutationFn: (content: string) => api.createExperienceFeedbackComment(workspaceId, refId!, content),
     onSuccess: async () => {
       setComment("");
-      await commentsQuery.refetch();
+      // Refresh the detail, comments, list and summary together so the list's
+      // comment count updates as soon as a comment is posted.
+      await invalidateAll();
       toast.success(t(($) => $.feedback_ui.toast.comment_sent));
     },
     onError: () => toast.error(t(($) => $.feedback_ui.toast.comment_failed)),
