@@ -7696,3 +7696,83 @@ describe("ResearchWorkbench knowledge layout (VTX-435)", () => {
     );
   });
 });
+
+describe("ResearchWorkbench MULT-250 information architecture", () => {
+  it("renders the materials zone as the primary view with list, detail and linked knowledge", async () => {
+    mocks.search = "project=p1&zone=materials";
+    renderWorkbench();
+    await waitForCatalog();
+
+    expect(document.querySelector("[data-materials-zone]")).toBeTruthy();
+    expect(document.querySelector("[data-material-list]")).toBeTruthy();
+    expect(document.querySelector("[data-knowledge-main]")).toBeNull();
+    expect(screen.queryByRole("navigation", { name: RESEARCH_COPY.zonesLabel })).toBeNull();
+    expect(document.querySelector("[data-material-list] [data-material]")).toBeTruthy();
+    expect(document.querySelector('[data-material-detail="MAT-001"]')).toBeTruthy();
+    expect(document.querySelector('[data-linked-entry="BR-001"]')).toBeTruthy();
+    expect(document.querySelector("[data-coldstart]")).toBeNull();
+  });
+
+  it("opens the intake dialog only when intake=material is present", async () => {
+    mocks.search = "project=p1&zone=materials&intake=material";
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector("#research-deliver-panel")).toBeTruthy());
+  });
+
+  it("shows the knowledge zone with grouped status and AI change filters instead of the legacy mix", async () => {
+    mocks.search = "project=p1&zone=knowledge&filter=all";
+    renderWorkbench();
+    await waitForCatalog();
+
+    expect(document.querySelector("[data-knowledge-main]")).toBeTruthy();
+    expect(document.querySelector("[data-materials-zone]")).toBeNull();
+    const toolbar = document.querySelector("[data-knowledge-toolbar]") as HTMLElement;
+    const statusGroup = toolbar.querySelector('[role="group"][aria-label="页面状态"]') as HTMLElement;
+    const changeGroup = toolbar.querySelector('[role="group"][aria-label="AI 变更"]') as HTMLElement;
+    expect(statusGroup).toBeTruthy();
+    expect(changeGroup).toBeTruthy();
+    expect(statusGroup.querySelectorAll("[data-filter]")).toHaveLength(5);
+    expect(changeGroup.querySelectorAll("[data-filter]")).toHaveLength(3);
+    expect(toolbar.querySelector('[data-filter="locked"]')).toBeNull();
+    expect(statusGroup.querySelector('[data-filter="pending"]')?.textContent).toContain("1");
+    expect(statusGroup.querySelector('[data-filter="confirmed"]')?.textContent).toContain("1");
+    expect(changeGroup.querySelector('[data-filter="all"]')?.textContent).toContain("2");
+
+    fireEvent.click(statusGroup.querySelector('[data-filter="pending"]') as HTMLElement);
+    await waitFor(() =>
+      expect(document.querySelector('[data-directory-page="OQ-001"]')).toBeTruthy(),
+    );
+    expect(document.querySelector('[data-directory-page="BR-001"]')).toBeNull();
+    expect(mocks.push).toHaveBeenCalledWith(expect.stringContaining("filter=pending"));
+  });
+
+  it("maps legacy filter=locked to 已确认 and selects the page with detail feedback", async () => {
+    mocks.search = "project=p1&zone=knowledge&filter=locked";
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() =>
+      expect(document.querySelector('[data-directory-page="BR-001"]')).toBeTruthy(),
+    );
+    expect(document.querySelector('[data-directory-page="OQ-001"]')).toBeNull();
+    const confirmed = document.querySelector('[data-filter="confirmed"][data-filter-group="status"]');
+    expect(confirmed?.getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.click(document.querySelector('[data-directory-page="BR-001"]') as HTMLElement);
+    await waitFor(() => expect(document.querySelector('[data-selected="true"]')).toBeTruthy());
+    expect(document.querySelector("[data-knowledge-detail]")).toBeTruthy();
+  });
+
+  it("names the requirements zone 候选需求 and offers the management hand-off", async () => {
+    mocks.search = "project=p1&zone=requirements";
+    renderWorkbench();
+    await waitForCatalog();
+    expect(document.querySelector('[data-zone="requirements"]')?.textContent).toContain("候选需求");
+    expect(document.querySelector('[data-zone-group="layers"]')).toBeTruthy();
+    expect(document.querySelector("[data-requirements-zone-hint]")).toBeTruthy();
+    const jump = document.querySelector("[data-open-requirements-management]") as HTMLElement;
+    expect(jump).toBeTruthy();
+    fireEvent.click(jump);
+    expect(mocks.push).toHaveBeenCalledWith("/acme/cockpit/requirements");
+  });
+});

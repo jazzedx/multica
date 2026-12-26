@@ -181,7 +181,7 @@ export function detectDocsBoundaryIntent(text: string): DocsBoundaryIntent | nul
 }
 
 const RESEARCH_TARGETS: Readonly<Record<DocsBoundaryIntent, ResearchWorkbenchTarget>> = {
-  material: { zone: "materials" },
+  material: { zone: "materials", intake: "material" },
   knowledge: { zone: "knowledge" },
   oq: { categoryKey: "open_question" },
   candidate: { zone: "output" },

@@ -73,6 +73,7 @@ export function resolveResearchZone(searchParams: {
   zone?: string | null;
   entry?: string | null;
   category?: string | null;
+  intake?: string | null;
 }): ResearchZoneResolution {
   const entry = searchParams.entry?.trim() ?? "";
   const category = searchParams.category?.trim() ?? "";
@@ -85,35 +86,76 @@ export function resolveResearchZone(searchParams: {
   if (!Object.prototype.hasOwnProperty.call(RESEARCH_ZONE_PARAMS, zone)) {
     return { zone: "overview", openDeliver: false };
   }
-  return { zone, openDeliver: zone === "materials" };
+  const intake = searchParams.intake?.trim() ?? "";
+  return {
+    zone,
+    openDeliver: zone === "materials" && intake === "material",
+  };
 }
 
-/** True when the zone reuses the existing knowledge/evidence workbench canvas. */
-export function isResearchLayerZone(zone: ResearchZoneId): boolean {
-  return zone === "materials" || zone === "knowledge";
+/** True when the zone uses the knowledge workspace (directory + canvas). */
+export function isKnowledgeWorkspaceZone(zone: ResearchZoneId): boolean {
+  return zone === "knowledge";
 }
 
-/**
- * `?filter=` mirrors the knowledge canvas change filter so a zone link and its
- * filter survive a reload. `zone=knowledge` without a filter keeps the legacy
- * docs-workbench hand-off (focus pending review).
- */
-export const RESEARCH_ZONE_FILTERS = [
+/** Knowledge filter URL params (single source of truth). */
+export const RESEARCH_KNOWLEDGE_STATUS_FILTERS = [
   "all",
   "pending",
-  "added",
-  "revised",
+  "confirmed",
   "conflict",
-  "locked",
   "deprecated",
 ] as const;
+export type ResearchKnowledgeStatusFilter =
+  (typeof RESEARCH_KNOWLEDGE_STATUS_FILTERS)[number];
 
-export type ResearchZoneFilter = (typeof RESEARCH_ZONE_FILTERS)[number];
+export const RESEARCH_KNOWLEDGE_CHANGE_FILTERS = ["all", "added", "revised"] as const;
+export type ResearchKnowledgeChangeFilter =
+  (typeof RESEARCH_KNOWLEDGE_CHANGE_FILTERS)[number];
 
-export function parseResearchZoneFilter(raw: string | null | undefined): ResearchZoneFilter | null {
-  const value = raw?.trim() ?? "";
-  if (!value) return null;
-  return (RESEARCH_ZONE_FILTERS as readonly string[]).includes(value)
-    ? (value as ResearchZoneFilter)
-    : null;
+export interface ResearchKnowledgeFilterState {
+  status: ResearchKnowledgeStatusFilter;
+  change: ResearchKnowledgeChangeFilter;
+}
+
+const LEGACY_STATUS_ALIASES: Readonly<Record<string, ResearchKnowledgeStatusFilter>> = {
+  locked: "confirmed",
+};
+
+/**
+ * Parse the knowledge filter URL params. Legacy values keep working:
+ * locked → confirmed; added/revised → change dimension; pending/conflict/
+ * deprecated/all stay as status values; unknown values fall back to all/all.
+ */
+export function parseKnowledgeFilterParams(
+  filterRaw: string | null | undefined,
+  changeRaw: string | null | undefined,
+): ResearchKnowledgeFilterState {
+  const rawFilter = (filterRaw ?? "").trim().toLowerCase();
+  const rawChange = (changeRaw ?? "").trim().toLowerCase();
+  let status: ResearchKnowledgeStatusFilter = "all";
+  let change: ResearchKnowledgeChangeFilter = "all";
+
+  if ((RESEARCH_KNOWLEDGE_STATUS_FILTERS as readonly string[]).includes(rawFilter)) {
+    status = rawFilter as ResearchKnowledgeStatusFilter;
+  } else if (LEGACY_STATUS_ALIASES[rawFilter]) {
+    status = LEGACY_STATUS_ALIASES[rawFilter]!;
+  } else if (rawFilter === "added" || rawFilter === "revised") {
+    change = rawFilter;
+  }
+
+  if ((RESEARCH_KNOWLEDGE_CHANGE_FILTERS as readonly string[]).includes(rawChange)) {
+    change = rawChange as ResearchKnowledgeChangeFilter;
+  }
+  return { status, change };
+}
+
+export function knowledgeFilterSearchParams(state: ResearchKnowledgeFilterState): {
+  filter: string | null;
+  change: string | null;
+} {
+  return {
+    filter: state.status === "all" ? null : state.status,
+    change: state.change === "all" ? null : state.change,
+  };
 }

@@ -649,8 +649,15 @@ describe("research workbench presentation helpers", () => {
     expect(researchEntryChangeKind(oq, { ...change("added"), conflict: true })).toBe("conflict");
     // Field issues alone do not make an entry a conflict; the change signal stays visible.
     expect(researchEntryChangeKind({ ...baseEntry, issues: ["缺来源"] }, change("added"))).toBe("added");
-    // A confirmed open question leaves the conflict bucket.
-    expect(researchEntryChangeKind({ ...baseEntry, id: "OQ-101", status: "已确认" }, change("conflict"))).toBe("locked");
+    // Conflict follows the single pageState() definition: an unsettled conflict outranks 已确认.
+    expect(researchEntryChangeKind({ ...baseEntry, id: "OQ-101", status: "已确认" }, change("conflict"))).toBe("conflict");
+    // Once arbitration is recorded (non-deferred), the entry falls back to 已确认.
+    expect(
+      researchEntryChangeKind(
+        { ...baseEntry, id: "OQ-101", status: "已确认", arbitration: "采用新结论" },
+        change("conflict"),
+      ),
+    ).toBe("locked");
     expect(researchEntryChangeKind({ ...baseEntry, id: "OQ-102", status: "已废弃" }, change("conflict"))).toBe("stable");
     expect(researchEntryChangeKind({ ...baseEntry, status: "已废弃" }, change("revised"))).toBe("stable");
     expect(researchEntryChangeKind(baseEntry, change("revised"))).toBe("revised");

@@ -12,7 +12,7 @@ import { issueWorkflowListOptions, workflowMiddleKeys } from "@multica/core/issu
 import { labelListOptions } from "@multica/core/labels/queries";
 import { propertyListOptions } from "@multica/core/properties/queries";
 import { projectDetailOptions } from "@multica/core/projects/queries";
-import type { CreateDocRequest, IssuePriority, IssueProperty, IssuePropertyValues, Project } from "@multica/core/types";
+import type { IssuePriority, IssueProperty, IssuePropertyValues, Project } from "@multica/core/types";
 import {
   AlertCircle,
   AlertTriangle,
@@ -24,24 +24,17 @@ import {
   CheckCheck,
   ChevronDown,
   ChevronRight,
-  CircleCheck,
-  CircleDashed,
-  Clock,
   FileText,
-  FolderGit,
-  Info,
   LoaderCircle,
   Lock,
   MessageSquare,
   Paperclip,
   Plus,
-  Search,
   Workflow,
   X,
 } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
-import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@multica/ui/components/ui/dialog";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@multica/ui/components/ui/sheet";
 import { Switch } from "@multica/ui/components/ui/switch";
@@ -131,10 +124,8 @@ import {
   entryReviewState,
   entrySourceCapsule,
   evidenceForEntry,
-  filterResearchMaterials,
   flowStepsForEntry,
   hasKnowledgeEntry,
-  hasResolvableMaterialAttachment,
   isAutoExtractableAttachment,
   isLockedEntry,
   isMaterialExtracted,
@@ -142,11 +133,9 @@ import {
   isRevisionConflict,
   isOpenQuestion,
   knowledgeLinkedToMaterial,
-  matchesResearchFilter,
   materialAttachmentHref,
   materialAttachmentId,
   materialDisplayName,
-  materialDocTitle,
   materialHasExtractionSource,
   materialTypeForFile,
   nextKnowledgeId,
@@ -159,7 +148,6 @@ import {
   replaceMaterialSearchableText,
   researchDraftStorageKey,
   researchEntryChangeKind,
-  researchFilterCounts,
   serializeDraftEntries,
   researchStats,
   resolveGapQuestionWriteTarget,
@@ -184,7 +172,6 @@ import {
   type KnowledgeEntryDraft,
   type MaterialAttachment,
   type ProjectKnowledgeBase,
-  type ResearchChangeFilter,
   type ResearchDomain,
   type ResearchDomainKey,
   type ResolvedResearchContext,
@@ -205,7 +192,7 @@ import { KnowledgeDirectory, type KnowledgeViewKey } from "./knowledge-directory
 import { KnowledgeIndex } from "./knowledge-index";
 import { KnowledgeLint } from "./knowledge-lint";
 import { KnowledgePage } from "./knowledge-page";
-import { CanvasHeader, KnowledgeNav, useIsWideKnowledge } from "./knowledge-nav";
+import { KnowledgeNav, useIsWideKnowledge } from "./knowledge-nav";
 import { ReviewQueue } from "./review-queue";
 import { ReviewHistory } from "./review-history";
 import { ConflictArbitration } from "./conflict-arbitration";
@@ -231,38 +218,51 @@ import {
 import {
   buildBacklinkIndex,
   buildPageCatalog,
+  filterKnowledgePages,
   FLOW_STAGES,
   KNOWLEDGE_SECONDARY_TYPES,
+  knowledgeChangeCounts,
+  knowledgeStatusCounts,
   pageState,
+  type KnowledgeChangeFacet,
+  type KnowledgeFilterState,
+  type KnowledgeStatusFilter,
   type PageRef,
 } from "./knowledge-model";
 import {
-  groupMaterialsBy,
   isMaterialParseReady,
   parseMaterialMeta,
   splitMaterialParagraphs,
   type MaterialAggregateMode,
+  type MaterialStatusFilter,
 } from "./evidence-model";
 import {
   recoverInterruptedMaterials,
-  retryMaterialParse,
   runMaterialPipeline,
-  supplementMaterialBody,
-  type MaterialPipelineIo,
 } from "./evidence-pipeline";
 import { evidenceHref, formatEvidenceRef, parseEvidenceParams, parseEvidenceRef, refFromCitation, resolveEvidenceRef, type EvidenceRef } from "./evidence-references";
 import { EvidenceReferenceCard } from "./evidence-reference-card";
-import { MaterialParagraphs } from "./material-paragraphs";
+import { MaterialDetail } from "./material-detail";
+import { createEvidenceIo } from "./evidence-io";
 import {
-  isResearchLayerZone,
-  parseResearchZoneFilter,
+  isKnowledgeWorkspaceZone,
+  knowledgeFilterSearchParams,
+  parseKnowledgeFilterParams,
   researchZoneParam,
   resolveResearchZone,
   type ResearchZoneId,
 } from "./zones";
+import { MaterialsZone } from "./materials-zone";
+import type { KnowledgeDirectoryQuery } from "./knowledge-directory";
 
 type CanvasView = "cards" | "graph";
-type ChangeFilter = ResearchChangeFilter;
+const EMPTY_KNOWLEDGE_QUERY: KnowledgeDirectoryQuery = {
+  search: "",
+  categoryKey: "",
+  secondaryType: "",
+  flowStage: "",
+};
+const ALL_KNOWLEDGE_FILTER: KnowledgeFilterState = { status: "all", change: "all" };
 /** 仅决定打开投递弹窗时的初始焦点：粘贴文本聚焦正文，上传文件聚焦附件按钮。 */
 type DeliverMode = "text" | "file";
 type ArbitrateDecisionCode = "adopt_new" | "keep_existing" | "merge_branch";
@@ -272,7 +272,6 @@ interface ArbitrateInput {
   entry?: KnowledgeEntryDraft;
 }
 
-type MaterialStatusFilter = "all" | "failed" | "parsing" | "importing" | "ready";
 
 /** True while a CJK input method is composing, so Enter / Escape belong to the IME. */
 function isImeComposingKey(event: {
@@ -280,49 +279,6 @@ function isImeComposingKey(event: {
   readonly keyCode?: number;
 }): boolean {
   return event.nativeEvent?.isComposing === true || event.keyCode === 229;
-}
-
-/** Build the pipeline io from the workbench's doc mutations and the api client. */
-function createEvidenceIo(options: {
-  wsId: string;
-  updateDoc: (input: { id: string; baseRevision: number; content: string; title?: string; message: string }) => Promise<unknown>;
-  createDoc?: (input: CreateDocRequest) => Promise<{ id?: string; revision?: number }>;
-  onProgress?: MaterialPipelineIo["onProgress"];
-}): MaterialPipelineIo {
-  return {
-    uploadFile: async (file) => {
-      const attachment = await api.uploadFile(file);
-      const plainText = isPlainTextAttachment(file.name) ? await readPlainTextFile(file) : "";
-      return {
-        id: attachment.id ?? "",
-        name: attachment.filename || file.name,
-        url: attachment.markdown_url || attachment.download_url || attachment.url,
-        ...(plainText ? { text: plainText } : {}),
-      };
-    },
-    extractText: (attachmentId, workspaceId) => fetchAttachmentExtractedText(attachmentId, workspaceId),
-    readDoc: async (docId) => {
-      const doc = await api.getDoc(docId);
-      return { revision: doc.revision, content: doc.content };
-    },
-    updateDoc: (input) => options.updateDoc(input),
-    createDoc: (input) =>
-      options.createDoc ? options.createDoc(input) : Promise.reject(new Error("createDoc unavailable")),
-    now: () => new Date().toISOString(),
-    onProgress: options.onProgress,
-  };
-}
-
-function materialMatchesStatus(
-  material: KnowledgeBaseMaterial,
-  filter: MaterialStatusFilter,
-): boolean {
-  if (filter === "all") return true;
-  const status = parseMaterialMeta(material).status;
-  if (filter === "failed") return status === "解析失败";
-  if (filter === "parsing") return status === "解析中";
-  if (filter === "importing") return status === "导入中";
-  return status === "已解析";
 }
 
 export type ResearchAgentIntent = "auto" | "extract_drafts" | "gap_questions";
@@ -429,21 +385,6 @@ function abortError(): Error {
 
 function oversizedFileName(files: File[]): string | null {
   return files.find((file) => file.size > MAX_FILE_SIZE)?.name ?? null;
-}
-
-async function readPlainTextFile(file: File): Promise<string> {
-  if (!isPlainTextAttachment(file.name)) return "";
-  try {
-    if (typeof file.text === "function") return (await file.text()).trim();
-    return await new Promise<string>((resolve) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(typeof reader.result === "string" ? reader.result.trim() : "");
-      reader.onerror = () => resolve("");
-      reader.readAsText(file);
-    });
-  } catch {
-    return "";
-  }
 }
 
 function clipAttachmentText(text: string, remaining: number): string {
@@ -713,18 +654,23 @@ export function ResearchWorkbench({
       zone: navigation?.searchParams.get("zone") ?? null,
       entry: navigation?.searchParams.get("entry") ?? null,
       category: navigation?.searchParams.get("category") ?? null,
+      intake: navigation?.searchParams.get("intake") ?? null,
     }).zone,
   );
-  // The canvas still speaks research / output / deliverable; the zone above
-  // decides which of the six areas is on screen.
-  const canvasMode: "research" | "output" | "deliverable" =
-    zone === "requirements" ? "output" : zone === "deliverables" ? "deliverable" : "research";
-  // The evidence/knowledge zones keep the legacy nav tree and the assistant
-  // rail; the other zones use a two-column rail + canvas layout.
-  const showNavTree = isResearchLayerZone(zone);
+  // Only the knowledge zone uses the 3-column workspace (directory + canvas +
+  // detail/assistant); every other zone uses the two-column rail layout.
+  const showNavTree = isKnowledgeWorkspaceZone(zone);
   const [view, setView] = useState<CanvasView>("cards");
   const [diffEnabled, setDiffEnabled] = useState(false);
-  const [filter, setFilter] = useState<ChangeFilter>("all");
+  const [knowledgeFilter, setKnowledgeFilter] = useState<KnowledgeFilterState>(() =>
+    parseKnowledgeFilterParams(
+      navigation?.searchParams.get("filter") ?? null,
+      navigation?.searchParams.get("change") ?? null,
+    ),
+  );
+  const [knowledgeQuery, setKnowledgeQuery] = useState<KnowledgeDirectoryQuery>(
+    EMPTY_KNOWLEDGE_QUERY,
+  );
   const [navQuery, setNavQuery] = useState("");
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
   const [knowledgeView, setKnowledgeView] = useState<KnowledgeViewKey>("pages");
@@ -905,7 +851,7 @@ export function ResearchWorkbench({
       setZone("knowledge");
       setKnowledgeView("review");
       setActiveDomain("all");
-      setFilter("all");
+      setKnowledgeFilter(ALL_KNOWLEDGE_FILTER);
       setNavQuery("");
       setSelectedEntryId(null);
       setNotice(
@@ -1103,18 +1049,44 @@ export function ResearchWorkbench({
     [canvasEntries, otherRows, selectedEntryId],
   );
 
-  const matchesQuery = (entry: KnowledgeBaseEntry, category: KnowledgeBaseCategory, query: string) =>
-    !query ||
-    [entry.id, entry.title, entry.content, entry.source, category.title].join(" ").toLowerCase().includes(query);
+  const scopedKnowledgePages = useMemo<PageRef[]>(() => {
+    if (!catalog) return [];
+    return filterKnowledgePages(
+      buildPageCatalog(catalog),
+      {
+        search: knowledgeQuery.search,
+        categoryKey: knowledgeQuery.categoryKey,
+        secondaryType: knowledgeQuery.secondaryType,
+        flowStage: knowledgeQuery.flowStage,
+      },
+      entryChanges,
+    );
+  }, [catalog, knowledgeQuery, entryChanges]);
 
-  const matchesFilter = (entry: KnowledgeBaseEntry) =>
-    matchesResearchFilter(entry, entryChanges[entry.id] ?? null, filter);
+  const visibleKnowledgePages = useMemo<PageRef[]>(
+    () =>
+      filterKnowledgePages(
+        scopedKnowledgePages,
+        { status: knowledgeFilter.status, change: knowledgeFilter.change },
+        entryChanges,
+      ),
+    [scopedKnowledgePages, knowledgeFilter, entryChanges],
+  );
 
-  const query = navQuery.trim().toLowerCase();
+  const statusCounts = useMemo(
+    () => knowledgeStatusCounts(scopedKnowledgePages, entryChanges),
+    [scopedKnowledgePages, entryChanges],
+  );
+  const changeCounts = useMemo(
+    () => knowledgeChangeCounts(scopedKnowledgePages, entryChanges),
+    [scopedKnowledgePages, entryChanges],
+  );
 
-  // The scoped set reflects navigation (domain / focused material / search)
-  // but not the change-filter. Both the visible cards and the per-filter
-  // capsule counts derive from it, so selecting a filter never shifts counts.
+  const visibleKnowledgeIds = useMemo(
+    () => new Set(visibleKnowledgePages.map((page) => page.id)),
+    [visibleKnowledgePages],
+  );
+
   const scopedRows = useMemo(() => {
     let rows: CanvasEntry[];
     if (activeDomain === "other") {
@@ -1131,29 +1103,16 @@ export function ResearchWorkbench({
           row.entry.source.includes(focusMaterialId),
       );
     }
-    return rows.filter((row) => matchesQuery(row.entry, row.category, query));
-  }, [canvasEntries, otherRows, activeDomain, focusMaterialId, query]);
+    return rows.filter((row) => visibleKnowledgeIds.has(row.entry.id));
+  }, [canvasEntries, otherRows, activeDomain, focusMaterialId, visibleKnowledgeIds]);
 
-  const scopedConflictRows = useMemo(
-    () => openQuestionRows.filter((row) => matchesQuery(row.entry, row.category, query)),
-    [openQuestionRows, query],
-  );
-
-  const visibleRows = useMemo(
-    () => scopedRows.filter((row) => matchesFilter(row.entry)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [scopedRows, filter, entryChanges],
-  );
+  const visibleRows = scopedRows;
 
   const conflictRows = useMemo(
-    () => scopedConflictRows.filter((row) => matchesFilter(row.entry)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [scopedConflictRows, filter, entryChanges],
+    () => openQuestionRows.filter((row) => visibleKnowledgeIds.has(row.entry.id)),
+    [openQuestionRows, visibleKnowledgeIds],
   );
 
-  // Open questions are a global list: they only render alongside the full
-  // canvas (no domain or material focus), so the filter counts below must use
-  // the exact same scope or a capsule can advertise rows that never render.
   const groups = useMemo<EntryGroup[]>(() => {
     const result: EntryGroup[] = CORE_RESEARCH_DOMAINS.map((domain) => ({
       key: domain.key,
@@ -1178,22 +1137,7 @@ export function ResearchWorkbench({
     return result;
   }, [visibleRows, conflictRows, activeDomain, focusMaterialId]);
 
-  const scopedEntries = useMemo(
-    () => scopedRows.map((row) => row.entry),
-    [scopedRows],
-  );
-  const changedCount = useMemo(
-    () =>
-      scopedEntries.filter((entry) =>
-        ["added", "revised", "conflict"].includes(researchEntryChangeKind(entry, entryChanges[entry.id])),
-      ).length,
-    [scopedEntries, entryChanges],
-  );
-  const filterCounts = useMemo(
-    () => researchFilterCounts(scopedEntries, entryChanges),
-    [scopedEntries, entryChanges],
-  );
-
+  const changedCount = changeCounts.added + changeCounts.revised;
   const focusMaterial = useMemo(
     () => catalog?.materials.find((material) => material.materialId === focusMaterialId) ?? null,
     [catalog, focusMaterialId],
@@ -1468,27 +1412,6 @@ export function ResearchWorkbench({
     [selectedMaterialIds, referencedMaterialIds, focusMaterial],
   );
 
-  const selectConflicts = () => {
-    setZone("knowledge");
-    setFilter("conflict");
-    setActiveDomain("all");
-    setFocusMaterialId(null);
-    setSelectedEntryId(null);
-  };
-
-  const selectOutput = () => {
-    setZone("requirements");
-    setFocusMaterialId(null);
-    setFilter("all");
-  };
-
-  const selectDeliverable = () => {
-    setZone("deliverables");
-    setFocusMaterialId(null);
-    setFilter("all");
-    setSelectedEntryId(null);
-  };
-
   const confirmedRequirementIds = useMemo(
     () =>
       fullProjectRequirements
@@ -1525,23 +1448,26 @@ export function ResearchWorkbench({
   };
 
   const selectMaterial = (material: KnowledgeBaseMaterial) => {
-    setZone((current) =>
-      current === "knowledge" || current === "materials" ? current : "materials",
-    );
+    setZone("materials");
     setFocusMaterialId(material.materialId);
+    setFocusAnchor(null);
     setActiveDomain("all");
     setView("cards");
-    setFilter("all");
+    setKnowledgeFilter(ALL_KNOWLEDGE_FILTER);
     setSelectedEntryId(null);
     setPreviewMaterialId(material.docId ?? previewMaterialId);
-  };
-
-  const selectDomain = (key: ResearchDomainKey | "all") => {
-    setZone("knowledge");
-    setActiveDomain(key);
-    setFocusMaterialId(null);
-    setSelectedEntryId(null);
-    setFilter("all");
+    lastLocateRef.current = "||materials||";
+    if (navigation) {
+      navigation.push(
+        workbenchUrl(slug, "research", {
+          project: project.id,
+          req: selected?.id ?? null,
+          zone: "materials",
+          material: material.materialId,
+          materialStatus: materialStatusFilter === "all" ? null : materialStatusFilter,
+        }),
+      );
+    }
   };
 
   const selectEntry = (row: CanvasEntry) => {
@@ -1564,7 +1490,7 @@ export function ResearchWorkbench({
     setView("cards");
     setActiveDomain("all");
     setFocusMaterialId(null);
-    setFilter("all");
+    setKnowledgeFilter(ALL_KNOWLEDGE_FILTER);
     setNavQuery("");
     setSelectedEntryId(row?.entry.id ?? entryId.trim());
     if (row) {
@@ -1601,7 +1527,7 @@ export function ResearchWorkbench({
   useEffect(() => {
     const el = listScrollRef.current;
     if (el) el.scrollTop = 0;
-  }, [filter, activeDomain, navQuery, knowledgeView]);
+  }, [knowledgeFilter, activeDomain, navQuery, knowledgeView]);
   const conflictEntryId = (selectedEntryId ?? "").trim().toUpperCase();
   const conflictProposal = knowledgeView === "conflict"
     ? conflictReviewProposals.find(
@@ -1618,7 +1544,8 @@ export function ResearchWorkbench({
     setZone("knowledge");
     setKnowledgeView("pages");
     setFocusMaterialId(null);
-    setFilter("all");
+    setKnowledgeFilter(ALL_KNOWLEDGE_FILTER);
+    setKnowledgeQuery(EMPTY_KNOWLEDGE_QUERY);
     setNavQuery("");
     setActiveDomain("all");
     setSelectedEntryId(page.id);
@@ -1999,6 +1926,8 @@ export function ResearchWorkbench({
     }
     setZone("knowledge");
     setKnowledgeView(knowledgeViewParam === "conflict" ? "conflict" : "pages");
+    setKnowledgeFilter(ALL_KNOWLEDGE_FILTER);
+    setKnowledgeQuery(EMPTY_KNOWLEDGE_QUERY);
     setSelectedEntryId(page.id);
     setCollapsed((prev) => ({ ...prev, [page.categoryKey]: false }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2008,24 +1937,26 @@ export function ResearchWorkbench({
   const categoryParam = navigation?.searchParams.get("category")?.trim() || "";
   const zoneParam = navigation?.searchParams.get("zone")?.trim() || "";
   const filterParam = navigation?.searchParams.get("filter")?.trim() || "";
-  const requestedFilter = parseResearchZoneFilter(filterParam);
+  const changeParam = navigation?.searchParams.get("change")?.trim() || "";
+  const intakeParam = navigation?.searchParams.get("intake")?.trim() || "";
   const zoneResolution = resolveResearchZone({
     zone: zoneParam,
     entry: entryParam,
     category: categoryParam,
+    intake: intakeParam,
   });
-  const locateSignature = `${entryParam}|${categoryParam}|${zoneParam}|${filterParam}`;
+  const locateSignature = `${entryParam}|${categoryParam}|${zoneParam}|${filterParam}|${changeParam}`;
   const lastLocateRef = useRef<string | null>(null);
   useEffect(() => {
     if (!catalog) return;
     if (knowledgePageParam) return;
-    if (!entryParam && !categoryParam && !zoneParam && !filterParam) return;
+    if (!entryParam && !categoryParam && !zoneParam && !filterParam && !changeParam) return;
     if (lastLocateRef.current === locateSignature) return;
     lastLocateRef.current = locateSignature;
     setZone(zoneResolution.zone);
     setView("cards");
     setFocusMaterialId(null);
-    setFilter("all");
+    setKnowledgeFilter(ALL_KNOWLEDGE_FILTER);
     setNavQuery("");
     setSelectedEntryId(null);
     if (entryParam) {
@@ -2037,17 +1968,24 @@ export function ResearchWorkbench({
         // Evidence deep link: the separate effect selects the material and anchor.
         return;
       }
-      // Docs-workbench hand-off: jump to the evidence zone and open intake.
-      setDeliverMode("text");
-      setDeliverSeedNote("");
-      setDeliverOpen(true);
-      setFocusDropTick((tick) => tick + 1);
+      // Docs-workbench hand-off: only `intake=material` opens the intake dialog;
+      // a bare `?zone=materials` stays on the materials primary view.
+      if (zoneResolution.openDeliver) {
+        setDeliverMode("text");
+        setDeliverSeedNote("");
+        setDeliverOpen(true);
+        setFocusDropTick((tick) => tick + 1);
+      }
       return;
     }
     if (zoneParam === "knowledge") {
-      // Legacy docs-workbench hand-off: without `?filter=` land on pending review.
+      // Legacy docs-workbench hand-off: without filter/change land on 待核实.
       setActiveDomain("all");
-      setFilter(requestedFilter ?? "pending");
+      setKnowledgeFilter(
+        filterParam || changeParam
+          ? parseKnowledgeFilterParams(filterParam, changeParam)
+          : { status: "pending", change: "all" },
+      );
       return;
     }
     if (
@@ -2074,7 +2012,7 @@ export function ResearchWorkbench({
     }
     // Locate only when the deep-link signature changes, not on every catalog refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [catalog, locateSignature, entryParam, categoryParam, zoneParam, filterParam]);
+  }, [catalog, locateSignature, entryParam, categoryParam, zoneParam, filterParam, changeParam]);
 
   // Evidence deep link: select the material, switch to the materials zone and
   // highlight the anchored paragraph. Unknown materials stay on the list with a hint.
@@ -2110,6 +2048,20 @@ export function ResearchWorkbench({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [catalog, evidenceKey]);
 
+  // Entering the materials zone without an explicit focus defaults to the
+  // first material (local state only; the URL is written when a row is clicked).
+  useEffect(() => {
+    if (zone !== "materials" || !catalog) return;
+    if (
+      focusMaterialId &&
+      catalog.materials.some((material) => material.materialId === focusMaterialId)
+    ) {
+      return;
+    }
+    const first = catalog.materials[0];
+    if (first) setFocusMaterialId(first.materialId);
+  }, [zone, catalog, focusMaterialId]);
+
   // Resume materials left in 导入中 / 解析中 after a refresh or closed page.
   useEffect(() => {
     if (!catalog) return;
@@ -2139,6 +2091,26 @@ export function ResearchWorkbench({
    * handled first, so the deep-link effect does not replay legacy side effects
    * (such as opening the material intake dialog) on a rail click.
    */
+  const updateKnowledgeFilter = (patch: Partial<KnowledgeFilterState>) => {
+    const next = { ...knowledgeFilter, ...patch };
+    setKnowledgeFilter(next);
+    const params = knowledgeFilterSearchParams(next);
+    lastLocateRef.current = `||knowledge|${params.filter ?? ""}|${params.change ?? ""}`;
+    if (navigation) {
+      navigation.push(
+        workbenchUrl(slug, "research", {
+          project: project.id,
+          req: selected?.id ?? null,
+          zone: "knowledge",
+          page: selectedEntryId,
+          filter: params.filter,
+          change: params.change,
+          knowledgeView: knowledgeView === "pages" ? null : knowledgeView,
+        }),
+      );
+    }
+  };
+
   const selectZone = (next: ResearchZoneId, options?: ResearchOverviewZoneOptions) => {
     setZone(next);
     if (next === "knowledge" && options?.knowledgeView === "review") {
@@ -2151,31 +2123,40 @@ export function ResearchWorkbench({
     setFocusAnchor(next === "materials" && options?.anchor ? options.anchor : null);
     setNavQuery("");
     setSelectedEntryId(null);
-    setFilter(next === "knowledge" && options?.filter ? options.filter : "all");
+    const nextKnowledgeFilter: KnowledgeFilterState =
+      next === "knowledge" && options?.filter
+        ? { status: options.filter, change: "all" }
+        : ALL_KNOWLEDGE_FILTER;
+    setKnowledgeFilter(nextKnowledgeFilter);
+    if (next === "knowledge") setKnowledgeQuery(EMPTY_KNOWLEDGE_QUERY);
     if (next === "materials" && options?.materialStatus) setMaterialStatusFilter(options.materialStatus);
     else if (next === "materials" && options?.material) setMaterialStatusFilter("all");
     if (next === "knowledge" && options?.filter === "conflict") setActiveDomain("all");
     const param = researchZoneParam(next);
-    // The knowledge canvas filter is mirrored onto the URL so a reload keeps
-    // it; other zones write the zone alone.
-    const nextFilter = next === "knowledge" ? options?.filter ?? "all" : null;
+    const knowledgeParams =
+      next === "knowledge"
+        ? knowledgeFilterSearchParams(nextKnowledgeFilter)
+        : { filter: null, change: null };
     const nextMaterialStatus = next === "materials" ? options?.materialStatus ?? null : null;
     const nextKnowledgeView =
       next === "knowledge" && options?.knowledgeView === "review" ? "review" : null;
     const nextReqView = next === "requirements" && reqView === "board" ? "board" : null;
-    lastLocateRef.current = `||${param}|${nextFilter ?? ""}`;
+    lastLocateRef.current = `||${param}|${knowledgeParams.filter ?? ""}|${knowledgeParams.change ?? ""}`;
     if (navigation) {
-      const href = workbenchUrl(slug, "research", {
-        project: project.id,
-        req: selected?.id ?? null,
-        zone: param,
-        material: next === "materials" ? options?.material ?? null : null,
-        anchor: next === "materials" ? options?.anchor ?? null : null,
-        materialStatus: nextMaterialStatus,
-        knowledgeView: nextKnowledgeView,
-        reqView: nextReqView,
-      });
-      navigation.push(nextFilter ? `${href}&filter=${nextFilter}` : href);
+      navigation.push(
+        workbenchUrl(slug, "research", {
+          project: project.id,
+          req: selected?.id ?? null,
+          zone: param,
+          material: next === "materials" ? options?.material ?? null : null,
+          anchor: next === "materials" ? options?.anchor ?? null : null,
+          materialStatus: nextMaterialStatus,
+          knowledgeView: nextKnowledgeView,
+          reqView: nextReqView,
+          filter: knowledgeParams.filter,
+          change: knowledgeParams.change,
+        }),
+      );
     }
   };
 
@@ -2259,7 +2240,7 @@ export function ResearchWorkbench({
     setFocusMaterialId(materialId);
     setActiveDomain("all");
     setView("cards");
-    setFilter("all");
+    setKnowledgeFilter(ALL_KNOWLEDGE_FILTER);
     setNavQuery("");
     setSelectedEntryId(null);
     setPreviewMaterialId(null);
@@ -2280,7 +2261,7 @@ export function ResearchWorkbench({
     });
     setZone("requirements");
     setFocusMaterialId(null);
-    setFilter("all");
+    setKnowledgeFilter(ALL_KNOWLEDGE_FILTER);
   };
 
   const knowledgeGate = (content: React.ReactNode) => {
@@ -2562,41 +2543,6 @@ export function ResearchWorkbench({
         >
           <div className="flex min-h-0 min-w-0 flex-col gap-2">
             <ResearchZoneRail zone={zone} counts={zoneCounts} onSelect={(next) => selectZone(next)} />
-            {showNavTree ? (
-              <NavTree
-                catalog={catalog!}
-                stats={stats}
-                activeDomain={activeDomain}
-                activeFilter={filter}
-                focusMaterialId={focusMaterialId}
-                canvasMode={canvasMode}
-                navQuery={navQuery}
-                selectedMaterialIds={selectedMaterialIds}
-                onNavQuery={setNavQuery}
-                onSelectDomain={selectDomain}
-                onSelectMaterial={selectMaterial}
-                onSelectConflicts={selectConflicts}
-                onSelectOutput={selectOutput}
-                onSelectDeliverable={selectDeliverable}
-                deliverableCount={
-                  catalog
-                    ? requirementSpecDocs(catalog).length + researchDeliverableDocs(catalog).length
-                    : 0
-                }
-                onToggleMaterialSelection={toggleMaterialSelected}
-                onSelectMaterials={selectMaterials}
-                candidateCount={candidates.length}
-                selectedEntryId={selectedEntryId}
-                deliverOpen={deliverOpen}
-                onOpenDeliver={(trigger) => openDeliver("text", trigger)}
-                onOpenImport={() => setImportOpen(true)}
-                pendingDrafts={pendingDrafts}
-                aggregateMode={aggregateMode}
-                onAggregateMode={setAggregateMode}
-                materialStatusFilter={materialStatusFilter}
-                onMaterialStatusFilter={setMaterialStatusFilter}
-              />
-            ) : null}
           </div>
 
           {zone === "overview" ? (
@@ -2669,8 +2615,38 @@ export function ResearchWorkbench({
                 }}
                 onOpenMaterial={(materialId) => selectZone("materials", { material: materialId })}
                 onOpenKnowledge={(entryId) => selectKnowledgePage(entryId)}
+                onOpenRequirementsManagement={
+                  navigation
+                    ? () => navigation.push(paths.workspace(slug).cockpitRequirements())
+                    : undefined
+                }
               />
             </div>
+          ) : zone === "materials" && catalog ? (
+            <MaterialsZone
+              wsId={wsId}
+              catalog={catalog}
+              selectedMaterialId={focusMaterialId}
+              onSelectMaterial={selectMaterial}
+              query={navQuery}
+              onQuery={setNavQuery}
+              statusFilter={materialStatusFilter}
+              onStatusFilter={setMaterialStatusFilter}
+              aggregateMode={aggregateMode}
+              onAggregateMode={setAggregateMode}
+              selectedMaterialIds={selectedMaterialIds}
+              onToggleMaterialSelection={toggleMaterialSelected}
+              onSelectMaterials={selectMaterials}
+              pendingDrafts={pendingDrafts}
+              extractingMaterialIds={extractingMaterialIds}
+              onExtractMaterial={(material) => void extractMaterialKnowledge(material)}
+              onCancelExtractMaterial={(materialId) => cancelMaterialExtraction(materialId)}
+              refreshKnowledgeBase={knowledgeBase.refresh}
+              highlightAnchor={focusAnchor}
+              onOpenKnowledgeEntry={selectKnowledgePage}
+              onOpenImport={() => setImportOpen(true)}
+              onOpenDeliver={(trigger) => openDeliver("text", trigger)}
+            />
           ) : zone === "knowledge" && catalog ? (
             <>
               <KnowledgeNav
@@ -2685,16 +2661,19 @@ export function ResearchWorkbench({
                 onCanvasView={setView}
                 topActions={topActions(hasKnowledgeMaterials)}
                 showCanvasChrome={knowledgeView === "pages"}
-                filter={filter}
-                filterCounts={filterCounts}
-                onFilter={setFilter}
+                statusFilter={knowledgeFilter.status}
+                statusCounts={statusCounts}
+                onStatusFilter={(status: KnowledgeStatusFilter) => updateKnowledgeFilter({ status })}
+                changeFilter={knowledgeFilter.change}
+                changeCounts={changeCounts}
+                onChangeFilter={(change: KnowledgeChangeFacet) => updateKnowledgeFilter({ change })}
                 diffEnabled={diffEnabled}
                 changedCount={changedCount}
-                hasMaterials={hasKnowledgeMaterials}
+                hasEntries={hasKnowledgeMaterials}
                 directory={
                   <KnowledgeDirectory
                     catalog={catalog}
-                    pages={knowledgePages}
+                    pages={visibleKnowledgePages}
                     changes={entryChanges}
                     selectedEntryId={selectedEntryId}
                     onSelectPage={(entryId) => {
@@ -2704,6 +2683,15 @@ export function ResearchWorkbench({
                         setDetailSheetOpen(true);
                       }
                     }}
+                    query={knowledgeQuery}
+                    onQueryChange={setKnowledgeQuery}
+                    hasFilter={Boolean(
+                      knowledgeQuery.search.trim() ||
+                        knowledgeQuery.categoryKey ||
+                        knowledgeQuery.secondaryType ||
+                        knowledgeQuery.flowStage,
+                    )}
+                    onClear={() => setKnowledgeQuery(EMPTY_KNOWLEDGE_QUERY)}
                   />
                 }
                 isWide={isWideKnowledge}
@@ -2712,7 +2700,6 @@ export function ResearchWorkbench({
               >
                 {knowledgeView === "pages" ? (
                   <StructuredCanvas
-                    chrome="list"
                     listRef={listScrollRef}
                     wsId={wsId}
                     catalog={catalog}
@@ -2722,9 +2709,8 @@ export function ResearchWorkbench({
                     onView={setView}
                     diffEnabled={diffEnabled}
                     changedCount={changedCount}
-                    filterCounts={filterCounts}
-                    filter={filter}
-                    onFilter={setFilter}
+                    statusFilter={knowledgeFilter.status}
+                    onResetFilters={() => updateKnowledgeFilter({ status: "all", change: "all" })}
                     activeDomain={activeDomain}
                     focusMaterial={focusMaterial}
                     focusLinkedCount={knowledgeLinkedCount}
@@ -2763,8 +2749,8 @@ export function ResearchWorkbench({
                     refreshKnowledgeBase={knowledgeBase.refresh}
                     onExtractMaterial={(material) => void extractMaterialKnowledge(material)}
                     onCancelExtractMaterial={(materialId) => cancelMaterialExtraction(materialId)}
-                    query={navQuery}
-                    onClearQuery={() => setNavQuery("")}
+                    query={knowledgeQuery.search}
+                    onClearQuery={() => setKnowledgeQuery((prev) => ({ ...prev, search: "" }))}
                     onFocusDrop={openDeliver}
                     onOpenImport={() => setImportOpen(true)}
                     topActions={topActions(hasKnowledgeMaterials)}
@@ -2861,67 +2847,7 @@ export function ResearchWorkbench({
                 </Sheet>
               ) : null}
             </>
-          ) : (
-            <StructuredCanvas
-              wsId={wsId}
-              catalog={catalog!}
-              extractingMaterialIds={extractingMaterialIds}
-              changes={entryChanges}
-              view={view}
-              onView={setView}
-              diffEnabled={diffEnabled}
-              changedCount={changedCount}
-              filterCounts={filterCounts}
-              filter={filter}
-              onFilter={setFilter}
-              activeDomain={activeDomain}
-              focusMaterial={focusMaterial}
-              focusLinkedCount={focusMaterial ? knowledgeLinkedToMaterial(catalog!, focusMaterial.materialId).length : 0}
-              groups={groups}
-              collapsed={collapsed}
-              onToggleGroup={(key) => setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }))}
-              selectedEntryId={selectedEntryId}
-              onSelectEntry={selectEntry}
-              onToggleLock={(row) => void toggleLock(row)}
-              onArbitrate={(row, input) => void arbitrate(row, input)}
-              onIgnore={(row) => void ignoreEntry(row)}
-              onStartCreate={(domain) => {
-                const category = catalog?.knowledge.find((item) =>
-                  domain.key === "other"
-                    ? !CORE_RESEARCH_DOMAINS.some((core) => core.categoryKeys.includes(item.key))
-                    : domain.categoryKeys.includes(item.key),
-                );
-                if (category) {
-                  setEditing({ category });
-                  setNotice(null);
-                }
-              }}
-              onStartCreateOpenQuestion={() => {
-                const category = catalog?.knowledge.find((item) => item.key === "open_question");
-                if (category) {
-                  setEditing({ category });
-                  setNotice(null);
-                }
-              }}
-              onStartEdit={(row) => setEditing({ category: row.category, entry: row.entry })}
-              onSelectEntryId={selectEntryById}
-              onLocateEntry={locateEntry}
-              onOpenEvidence={(row) => openEvidenceEntry(row.entry)}
-              onGoDocsAnalysis={() => goDocsAnalysis(selected?.id ?? null)}
-              onCreateCandidate={createCandidateFromEntry}
-              refreshKnowledgeBase={knowledgeBase.refresh}
-              onExtractMaterial={(material) => void extractMaterialKnowledge(material)}
-              onCancelExtractMaterial={(materialId) => cancelMaterialExtraction(materialId)}
-              query={navQuery}
-              onClearQuery={() => setNavQuery("")}
-              onFocusDrop={openDeliver}
-              onOpenImport={() => setImportOpen(true)}
-              topActions={topActions(Boolean(catalog && catalog.materials.length > 0))}
-              emptyZone={zone === "knowledge" ? "knowledge" : "materials"}
-              focusAnchor={focusAnchor}
-            />
-          )}
-
+          ) : null}
           {showNavTree ? (
             <EvidencePanel
               wsId={wsId}
@@ -3005,475 +2931,6 @@ export function ResearchWorkbench({
 // Left navigation tree
 // ---------------------------------------------------------------------------
 
-const navRowClass =
-  "flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-caption transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40";
-const navOutputRowClass =
-  "flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-caption transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40";
-const navRowActive = "bg-primary/10 font-medium text-primary";
-
-function NavTree({
-  catalog,
-  stats,
-  activeDomain,
-  activeFilter,
-  focusMaterialId,
-  canvasMode,
-  navQuery,
-  selectedMaterialIds,
-  onNavQuery,
-  onSelectDomain,
-  onSelectMaterial,
-  onSelectConflicts,
-  onSelectOutput,
-  onSelectDeliverable,
-  deliverableCount,
-  onToggleMaterialSelection,
-  onSelectMaterials,
-  candidateCount,
-  selectedEntryId,
-  deliverOpen,
-  onOpenDeliver,
-  onOpenImport,
-  pendingDrafts,
-  aggregateMode,
-  onAggregateMode,
-  materialStatusFilter,
-  onMaterialStatusFilter,
-}: {
-  catalog: ProjectKnowledgeBase;
-  stats: ReturnType<typeof researchStats>;
-  activeDomain: ResearchDomainKey | "all";
-  activeFilter: ChangeFilter;
-  focusMaterialId: string | null;
-  canvasMode: "research" | "output" | "deliverable";
-  navQuery: string;
-  selectedMaterialIds: readonly string[];
-  onNavQuery: (value: string) => void;
-  onSelectDomain: (key: ResearchDomainKey | "all") => void;
-  onSelectMaterial: (material: KnowledgeBaseMaterial) => void;
-  onSelectConflicts: () => void;
-  onSelectOutput: () => void;
-  onSelectDeliverable: () => void;
-  deliverableCount: number;
-  onToggleMaterialSelection: (materialId: string, selected: boolean) => void;
-  onSelectMaterials: (materialIds: readonly string[], selected: boolean) => void;
-  candidateCount: number;
-  selectedEntryId: string | null;
-  deliverOpen: boolean;
-  onOpenDeliver: (trigger?: HTMLElement | null) => void;
-  onOpenImport: () => void;
-  pendingDrafts: readonly DraftKnowledgeEntry[];
-  aggregateMode: MaterialAggregateMode;
-  onAggregateMode: (mode: MaterialAggregateMode) => void;
-  materialStatusFilter: MaterialStatusFilter;
-  onMaterialStatusFilter: (filter: MaterialStatusFilter) => void;
-}) {
-  const pendingDraftCountByMaterial = new Map<string, number>();
-  for (const draft of pendingDrafts) {
-    const key = draft.source.trim().toUpperCase();
-    if (!key) continue;
-    pendingDraftCountByMaterial.set(key, (pendingDraftCountByMaterial.get(key) ?? 0) + 1);
-  }
-  const pendingDraftMaterialIds = Array.from(pendingDraftCountByMaterial.keys());
-  const visibleMaterials = filterResearchMaterials(
-    catalog.materials,
-    "all",
-    navQuery,
-    catalog,
-    pendingDraftMaterialIds,
-  ).filter((material) => materialMatchesStatus(material, materialStatusFilter));
-  const materialGroups = groupMaterialsBy(visibleMaterials, aggregateMode);
-  const visibleMaterialIds = visibleMaterials.map((material) => material.materialId).filter(Boolean);
-  const selectedVisibleCount = visibleMaterialIds.filter((materialId) =>
-    selectedMaterialIds.includes(materialId),
-  ).length;
-  const allVisibleSelected =
-    visibleMaterialIds.length > 0 && selectedVisibleCount === visibleMaterialIds.length;
-  const someVisibleSelected = selectedVisibleCount > 0 && !allVisibleSelected;
-  const visibleUnextractedIds = visibleMaterials
-    .filter(
-      (material) =>
-        isMaterialParseReady(material) &&
-        !isMaterialExtracted(material, catalog) &&
-        !pendingDraftCountByMaterial.has(material.materialId.trim().toUpperCase()),
-    )
-    .map((material) => material.materialId)
-    .filter(Boolean);
-  const conflictsActive =
-    canvasMode === "research" &&
-    activeFilter === "conflict" &&
-    activeDomain === "all" &&
-    !focusMaterialId;
-  void selectedEntryId;
-  return (
-    <nav aria-label={RESEARCH_COPY.zonesLabel} data-surface="rail" className="flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col gap-2 overflow-hidden rounded-xl border border-sidebar-border bg-app-shell p-3">
-      <div className="flex shrink-0 items-center gap-1.5 rounded-md border bg-background px-2 py-1.5">
-        <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <input
-          value={navQuery}
-          onChange={(event) => onNavQuery(event.target.value)}
-          className="min-w-0 flex-1 bg-transparent text-caption outline-none placeholder:text-muted-foreground"
-          placeholder={RESEARCH_COPY.navSearch}
-          aria-label={RESEARCH_COPY.navSearch}
-        />
-        {navQuery ? (
-          <button
-            type="button"
-            aria-label={RESEARCH_COPY.navSearchClear}
-            onClick={() => onNavQuery("")}
-            className={cn("shrink-0 rounded-sm text-muted-foreground hover:text-foreground", focusRing())}
-          >
-            <X className="size-3.5" aria-hidden="true" />
-          </button>
-        ) : null}
-      </div>
-
-      <section aria-label={RESEARCH_COPY.navEvidenceTitle} className="flex min-h-0 min-w-0 max-w-full flex-1 flex-col gap-1 overflow-x-hidden overflow-y-auto pr-0.5">
-        <h3 data-nav-evidence-header title={RESEARCH_COPY.navEvidenceHint} className="flex min-w-0 items-center gap-1.5 text-label font-semibold">
-          <span data-nav-evidence-title className="min-w-0 flex-1 break-words">{RESEARCH_COPY.navEvidenceTitle}</span>
-          <span
-            data-nav-evidence-hint
-            role="img"
-            aria-label={RESEARCH_COPY.navEvidenceHint}
-            title={RESEARCH_COPY.navEvidenceHint}
-            className="flex size-4 shrink-0 cursor-help items-center justify-center text-muted-foreground"
-          >
-            <Info className="size-3.5" aria-hidden="true" />
-          </span>
-          <Badge data-material-count variant="outline" className="shrink-0 tabular-nums">{stats.materials}</Badge>
-          <button
-            type="button"
-            data-import-open
-            aria-label={RESEARCH_COPY.importResourceOpen}
-            title={RESEARCH_COPY.importResourceOpen}
-            onClick={onOpenImport}
-            className={cn(
-              "flex size-5 shrink-0 items-center justify-center rounded-md border bg-background text-muted-foreground transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/60 hover:text-foreground",
-              focusRing(),
-            )}
-          >
-            <FolderGit className="size-3" aria-hidden="true" />
-          </button>
-          {catalog.materials.length > 0 ? (
-            <button
-              type="button"
-              data-deliver-open
-              aria-label={RESEARCH_COPY.deliverOpen}
-              aria-expanded={deliverOpen}
-              aria-controls="research-deliver-panel"
-              title={RESEARCH_COPY.deliverOpen}
-              onClick={(event) => onOpenDeliver(event.currentTarget)}
-              className={cn(
-                "flex size-5 shrink-0 items-center justify-center rounded-md border bg-background text-muted-foreground transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/60 hover:text-foreground",
-                focusRing(),
-              )}
-            >
-              <Plus className="size-3" aria-hidden="true" />
-            </button>
-          ) : null}
-        </h3>
-        {catalog.materials.length > 0 ? (
-          <div data-material-select-toolbar className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-0.5">
-            <div className="flex min-w-0 items-center gap-1">
-              <Checkbox
-                id="research-material-select-all"
-                checked={allVisibleSelected}
-                indeterminate={someVisibleSelected}
-                disabled={visibleMaterialIds.length === 0}
-                onCheckedChange={(checked) => onSelectMaterials(visibleMaterialIds, checked === true)}
-                aria-label={RESEARCH_COPY.materialSelectAll}
-              />
-              <span className="whitespace-nowrap text-caption text-muted-foreground">{RESEARCH_COPY.materialSelectAll}</span>
-            </div>
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              data-select-unextracted
-              className="shrink-0"
-              disabled={visibleUnextractedIds.length === 0}
-              title={RESEARCH_COPY.materialSelectScopeHint}
-              onClick={() => onSelectMaterials(visibleUnextractedIds, true)}
-            >
-              {RESEARCH_COPY.materialSelectAllUnextracted}
-            </Button>
-            {selectedMaterialIds.length > 0 ? (
-              <span
-                data-selection-count
-                className="ml-auto shrink-0 text-caption tabular-nums text-muted-foreground"
-              >
-                {RESEARCH_COPY.materialSelectionCount(selectedMaterialIds.length)}
-              </span>
-            ) : null}
-          </div>
-        ) : null}
-        {catalog.materials.length > 0 ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-1 px-0.5" role="group" aria-label={RESEARCH_COPY.evidence.aggregateLabel}>
-            {(["material", "topic", "speaker"] as MaterialAggregateMode[]).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                data-aggregate={mode}
-                aria-pressed={aggregateMode === mode}
-                onClick={() => onAggregateMode(mode)}
-                className={cn(
-                  "rounded-md px-1.5 py-0.5 text-caption transition-colors duration-150 motion-reduce:transition-none",
-                  aggregateMode === mode ? "bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-muted/40",
-                  focusRing(),
-                )}
-              >
-                {RESEARCH_COPY.evidence.aggregateModes[mode]}
-              </button>
-            ))}
-            <select
-              data-material-status-filter
-              aria-label={RESEARCH_COPY.evidence.statusFilterLabel}
-              value={materialStatusFilter}
-              onChange={(event) => onMaterialStatusFilter(event.target.value as MaterialStatusFilter)}
-              className="ml-auto shrink-0 rounded-md border bg-background px-1 py-0.5 text-caption"
-            >
-              <option value="all">{RESEARCH_COPY.evidence.statusFilterAll}</option>
-              <option value="ready">{RESEARCH_COPY.evidence.parseStatuses.ready}</option>
-              <option value="parsing">{RESEARCH_COPY.evidence.parseStatuses.parsing}</option>
-              <option value="importing">{RESEARCH_COPY.evidence.parseStatuses.importing}</option>
-              <option value="failed">{RESEARCH_COPY.evidence.parseStatuses.failed}</option>
-            </select>
-          </div>
-        ) : null}
-        {catalog.materials.length === 0 ? (
-          <p data-materials-empty className="text-caption text-muted-foreground">
-            {RESEARCH_COPY.navMaterialsEmpty}
-          </p>
-        ) : visibleMaterials.length === 0 ? (
-          <p data-materials-empty className="text-caption text-muted-foreground">
-            {RESEARCH_COPY.materialEmpty}
-          </p>
-        ) : aggregateMode !== "material" ? (
-          <div data-material-grouped className="grid min-w-0 grid-cols-1 gap-1.5">
-            {materialGroups.map((group) => (
-              <section key={group.key} data-material-group={group.key} className="grid min-w-0 grid-cols-1 gap-0.5">
-                <h4 className="flex min-w-0 items-center justify-between gap-1 px-0.5 text-caption font-medium text-muted-foreground">
-                  <span className="min-w-0 truncate">{group.title}</span>
-                  <span className="shrink-0 tabular-nums">{group.count}</span>
-                </h4>
-                <ul className="grid min-w-0 grid-cols-1 gap-0.5">
-                  {group.materials.map((material) => (
-                    <li key={`${group.key}:${material.docId ?? material.materialId}`} className="min-w-0">
-                      <button
-                        type="button"
-                        data-material={material.materialId}
-                        aria-pressed={focusMaterialId === material.materialId && canvasMode === "research"}
-                        onClick={() => onSelectMaterial(material)}
-                        className={cn(
-                          navRowClass,
-                          focusRing(),
-                          "min-w-0 flex-1 items-start",
-                          focusMaterialId === material.materialId && canvasMode === "research" && navRowActive,
-                        )}
-                      >
-                        <span className="min-w-0 flex-1 break-words">
-                          <span className="mr-1 font-mono text-muted-foreground">{material.materialId}</span>
-                          {materialDisplayName(material)}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))}
-          </div>
-        ) : (
-          <ul aria-label={RESEARCH_COPY.navEvidenceTitle} className="grid min-w-0 grid-cols-1 gap-0.5">
-            {visibleMaterials.map((material) => {
-              const active = focusMaterialId === material.materialId && canvasMode === "research";
-              const draftPendingCount =
-                pendingDraftCountByMaterial.get(material.materialId.trim().toUpperCase()) ?? 0;
-              const draftPending = draftPendingCount > 0;
-              const extracted = isMaterialExtracted(material, catalog);
-              const extractionState = draftPending
-                ? "draft-pending"
-                : extracted
-                  ? "extracted"
-                  : "unextracted";
-              const extractionLabel = draftPending
-                ? RESEARCH_COPY.materialDraftPendingBadge
-                : extracted
-                  ? RESEARCH_COPY.materialExtractedBadge
-                  : RESEARCH_COPY.materialUnextractedBadge;
-              const selected = Boolean(material.materialId && selectedMaterialIds.includes(material.materialId));
-              return (
-                <li key={material.docId ?? material.materialId} className="min-w-0">
-                            <div className="flex min-w-0 items-start gap-1">
-                              <Checkbox
-                                className="ml-1 mt-1.5"
-                                checked={selected}
-                                disabled={!material.materialId}
-                                onCheckedChange={(checked) =>
-                                  onToggleMaterialSelection(material.materialId, checked === true)
-                                }
-                                aria-label={RESEARCH_COPY.materialSelectLabel(
-                                  material.materialId || materialDisplayName(material),
-                                )}
-                              />
-                              <button
-                                type="button"
-                                data-material={material.materialId}
-                                aria-pressed={active}
-                                title={`${material.materialId} ${materialDisplayName(material)}`.trim()}
-                                onClick={() => onSelectMaterial(material)}
-                                className={cn(navRowClass, focusRing(), "min-w-0 flex-1 items-start", active && navRowActive)}
-                              >
-                                <span className="min-w-0 flex-1">
-                                  <span className="flex min-w-0 items-start gap-1">
-                                    <span
-                                      data-extraction-state={extractionState}
-                                      data-draft-pending-count={draftPending ? draftPendingCount : undefined}
-                                      title={extractionLabel}
-                                      className={cn(
-                                        "mt-0.5 inline-flex shrink-0 items-center",
-                                        draftPending
-                                          ? "text-warning"
-                                          : extracted
-                                            ? "text-success"
-                                            : "text-info",
-                                      )}
-                                    >
-                                      {draftPending ? (
-                                        <Clock className="size-3.5" aria-hidden="true" />
-                                      ) : extracted ? (
-                                        <CircleCheck className="size-3.5" aria-hidden="true" />
-                                      ) : (
-                                        <CircleDashed className="size-3.5" aria-hidden="true" />
-                                      )}
-                                      <span className="sr-only">{extractionLabel}</span>
-                                    </span>
-                                    <span className="min-w-0 flex-1">
-                                      <span className="line-clamp-2 min-w-0 break-words">
-                                        <span className="mr-1 font-mono text-muted-foreground">{material.materialId}</span>
-                                        {materialDisplayName(material)}
-                                      </span>
-                                      <span data-parse-status={parseMaterialMeta(material).status} className="mt-0.5 block text-caption text-muted-foreground">
-                                        {parseMaterialMeta(material).status}
-                                        {(parseMaterialMeta(material).status === "导入中" || parseMaterialMeta(material).status === "解析中")
-                                          ? ` · ${parseMaterialMeta(material).progress}%`
-                                          : ""}
-                                      </span>
-                                    </span>
-                                  </span>
-                                </span>
-                              </button>
-                            </div>
-                          </li>
-                        );
-                      })}
-          </ul>
-        )}
-      </section>
-
-      <section
-        aria-label={RESEARCH_COPY.navOutputsTitle}
-        data-nav-outputs
-        className="flex min-h-0 max-h-[45%] min-w-0 shrink-0 flex-col gap-1 overflow-hidden border-t pt-2"
-      >
-        <h3 className="flex min-w-0 shrink-0 items-center gap-1.5 text-label font-semibold">
-          <span className="min-w-0 flex-1 break-words">{RESEARCH_COPY.navOutputsTitle}</span>
-        </h3>
-        <ul className="grid min-h-0 min-w-0 grid-cols-1 gap-0.5 overflow-y-auto pr-0.5">
-          <li className="min-w-0">
-            <button
-              type="button"
-              data-domain="all"
-              aria-pressed={activeDomain === "all" && !focusMaterialId && canvasMode === "research" && !conflictsActive}
-              onClick={() => onSelectDomain("all")}
-              className={cn(
-                navOutputRowClass,
-                activeDomain === "all" && !focusMaterialId && canvasMode === "research" && !conflictsActive && navRowActive,
-              )}
-            >
-              <span className="min-w-0 flex-1 truncate">{RESEARCH_COPY.scopeAll}</span>
-            </button>
-          </li>
-          {CORE_RESEARCH_DOMAINS.map((domain) => {
-            const count = domainEntries(catalog, domain.key).length;
-            const active = activeDomain === domain.key && !focusMaterialId && canvasMode === "research";
-            return (
-              <li key={domain.key} className="min-w-0">
-                <button
-                  type="button"
-                  data-domain={domain.key}
-                  aria-pressed={active}
-                  onClick={() => onSelectDomain(domain.key)}
-                  className={cn(navOutputRowClass, active && navRowActive)}
-                >
-                  <span className="shrink-0 font-mono text-caption text-muted-foreground">{domain.code}</span>
-                  <span className="min-w-0 flex-1 truncate">{domain.title}</span>
-                  <Badge variant="outline" className="shrink-0 tabular-nums">{RESEARCH_COPY.navEntryCount(count)}</Badge>
-                </button>
-              </li>
-            );
-          })}
-          <li className="min-w-0">
-            <button
-              type="button"
-              data-domain="conflict"
-              aria-pressed={conflictsActive}
-              onClick={onSelectConflicts}
-              className={cn(navOutputRowClass, conflictsActive && navRowActive)}
-            >
-              <span className="min-w-0 flex-1 truncate">{RESEARCH_COPY.navConflicts}</span>
-              <Badge variant="outline" className="shrink-0 tabular-nums">{stats.conflicts}</Badge>
-            </button>
-          </li>
-          <li className="min-w-0">
-            <button
-              type="button"
-              data-domain="output"
-              onClick={onSelectOutput}
-              className={cn(navOutputRowClass, canvasMode === "output" && navRowActive)}
-            >
-              <span className="min-w-0 flex-1 truncate">{RESEARCH_COPY.zoneLabels.requirements}</span>
-              <Badge variant="outline" className="shrink-0 tabular-nums">{candidateCount}</Badge>
-            </button>
-          </li>
-          <li className="min-w-0">
-            <button
-              type="button"
-              data-domain="deliverable"
-              aria-pressed={canvasMode === "deliverable"}
-              onClick={onSelectDeliverable}
-              className={cn(navOutputRowClass, canvasMode === "deliverable" && navRowActive)}
-            >
-              <span className="min-w-0 flex-1 truncate">{RESEARCH_COPY.deliverable.navTitle}</span>
-              <Badge variant="outline" className="shrink-0 tabular-nums">{deliverableCount}</Badge>
-            </button>
-          </li>
-          <li className="min-w-0">
-            <button
-              type="button"
-              data-domain="other"
-              aria-pressed={activeDomain === "other" && !focusMaterialId && canvasMode === "research"}
-              onClick={() => onSelectDomain("other")}
-              className={cn(
-                navOutputRowClass,
-                activeDomain === "other" && !focusMaterialId && canvasMode === "research" && navRowActive,
-              )}
-            >
-              <span className="min-w-0 flex-1 truncate">{OTHER_DOMAIN.title}</span>
-              <Badge variant="outline" className="shrink-0 tabular-nums">
-                {domainEntries(catalog, "other").length}
-              </Badge>
-            </button>
-          </li>
-        </ul>
-      </section>
-    </nav>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Center structured canvas
-// ---------------------------------------------------------------------------
-
 function StructuredCanvas({
   wsId,
   catalog,
@@ -3481,15 +2938,11 @@ function StructuredCanvas({
   onCancelExtractMaterial,
   changes,
   view,
-  onView,
   diffEnabled,
-  changedCount,
-  filterCounts,
-  filter,
-  onFilter,
+  statusFilter,
+  onResetFilters,
   activeDomain,
   focusMaterial,
-  focusLinkedCount,
   groups,
   collapsed,
   onToggleGroup,
@@ -3512,10 +2965,8 @@ function StructuredCanvas({
   onClearQuery,
   onFocusDrop,
   onOpenImport,
-  topActions,
   emptyZone,
   focusAnchor,
-  chrome = "full",
   listRef,
 }: {
   wsId: string;
@@ -3527,9 +2978,8 @@ function StructuredCanvas({
   onView: (view: CanvasView) => void;
   diffEnabled: boolean;
   changedCount: number;
-  filterCounts: Record<ChangeFilter, number>;
-  filter: ChangeFilter;
-  onFilter: (filter: ChangeFilter) => void;
+  statusFilter: KnowledgeStatusFilter;
+  onResetFilters: () => void;
   activeDomain: ResearchDomainKey | "all";
   focusMaterial: KnowledgeBaseMaterial | null;
   focusLinkedCount: number;
@@ -3559,8 +3009,6 @@ function StructuredCanvas({
   topActions: React.ReactNode;
   /** Which zone owns the empty canvas: evidence keeps its cold-start card. */
   emptyZone: "materials" | "knowledge";
-  /** "list" renders only the scrolling list body (the knowledge nav owns the header). */
-  chrome?: "full" | "list";
   /** Scroll container of the list body, used to reset the scroll position. */
   listRef?: React.Ref<HTMLDivElement>;
 }) {
@@ -3568,11 +3016,6 @@ function StructuredCanvas({
     (total, category) => total + category.entries.length,
     0,
   );
-  const domainTitle = focusMaterial
-    ? RESEARCH_COPY.canvasVerify(focusMaterial.name || focusMaterial.materialId)
-    : activeDomain === "all"
-      ? RESEARCH_COPY.scopeAll
-      : RESEARCH_DOMAINS.find((domain) => domain.key === activeDomain)?.title ?? RESEARCH_COPY.scopeAll;
   const trimmedQuery = query.trim();
   const activeDomainMeta = RESEARCH_DOMAINS.find((domain) => domain.key === activeDomain) ?? null;
   const [expandedDeprecatedGroups, setExpandedDeprecatedGroups] = useState<Record<string, boolean>>({});
@@ -3621,7 +3064,7 @@ function StructuredCanvas({
               refreshKnowledgeBase={refreshKnowledgeBase}
               onExtractMaterial={onExtractMaterial}
               onCancelExtract={() => onCancelExtractMaterial(focusMaterial.materialId)}
-              onSelectEntryId={onSelectEntryId}
+              onOpenKnowledgeEntry={onSelectEntryId}
               highlightAnchor={focusAnchor}
             />
           ) : null}
@@ -3668,16 +3111,16 @@ function StructuredCanvas({
                     ) : null}
                   </div>
                 </div>
-              ) : filter !== "all" ? (
+              ) : statusFilter !== "all" ? (
                 <div className="grid max-w-sm justify-items-center gap-2">
                   <p>{RESEARCH_COPY.filterEmpty}</p>
-                  {filter === "conflict" ? (
+                  {statusFilter === "conflict" ? (
                     <Button type="button" size="xs" variant="outline" onClick={onStartCreateOpenQuestion}>
                       <Plus aria-hidden="true" />
                       {RESEARCH_COPY.addOpenQuestion}
                     </Button>
                   ) : null}
-                  <Button type="button" size="xs" variant="outline" onClick={() => onFilter("all")}>
+                  <Button type="button" size="xs" variant="outline" onClick={onResetFilters}>
                     {RESEARCH_COPY.clearFilter}
                   </Button>
                 </div>
@@ -3741,7 +3184,7 @@ function StructuredCanvas({
                 const isCollapsed = collapsed[group.key] ?? false;
                 const deprecatedRows = group.rows.filter((row) => row.entry.status === "已废弃");
                 const activeRows = group.rows.filter((row) => row.entry.status !== "已废弃");
-                const foldDeprecated = filter === "all" && !trimmedQuery && deprecatedRows.length > 0;
+                const foldDeprecated = statusFilter === "all" && !trimmedQuery && deprecatedRows.length > 0;
                 const deprecatedExpanded =
                   expandedDeprecatedGroups[group.key] === true ||
                   deprecatedRows.some((row) => row.entry.id === selectedEntryId);
@@ -3849,34 +3292,11 @@ function StructuredCanvas({
   return (
     <section
       aria-label={RESEARCH_COPY.overviewTitle}
-      className={cn(
-        "flex min-h-0 w-full min-w-0 max-w-full flex-col gap-3",
-        chrome === "list" ? "h-full overflow-hidden" : "overflow-y-auto pr-0.5",
-      )}
+      className="flex h-full min-h-0 w-full min-w-0 max-w-full flex-col gap-3 overflow-hidden"
     >
-      {chrome === "full" ? (
-        <CanvasHeader
-          domainTitle={domainTitle}
-          focusMaterial={focusMaterial}
-          focusLinkedCount={focusLinkedCount}
-          view={view}
-          onView={onView}
-          topActions={topActions}
-          filter={filter}
-          filterCounts={filterCounts}
-          onFilter={onFilter}
-          diffEnabled={diffEnabled}
-          changedCount={changedCount}
-          hasMaterials={catalog.materials.length > 0}
-        />
-      ) : null}
-      {chrome === "list" ? (
-        <div data-knowledge-list ref={listRef} className="min-h-0 flex-1 overflow-y-auto pr-0.5">
-          {listBody}
-        </div>
-      ) : (
-        listBody
-      )}
+      <div data-knowledge-list ref={listRef} className="min-h-0 flex-1 overflow-y-auto pr-0.5">
+        {listBody}
+      </div>
     </section>
   );
 }
@@ -7816,431 +7236,6 @@ function DeliverDialog({
 // Material detail (verification mode) + entry editor
 // ---------------------------------------------------------------------------
 
-function MaterialDetail({
-  wsId,
-  catalog,
-  material,
-  extracting,
-  refreshKnowledgeBase,
-  onExtractMaterial,
-  onCancelExtract,
-  onSelectEntryId,
-  highlightAnchor,
-}: {
-  wsId: string;
-  catalog: ProjectKnowledgeBase;
-  material: KnowledgeBaseMaterial;
-  extracting: boolean;
-  refreshKnowledgeBase: () => void;
-  onExtractMaterial: (material: DraftMaterialInput) => void;
-  onCancelExtract?: () => void;
-  onSelectEntryId: (entryId: string) => void;
-  highlightAnchor?: string | null;
-}) {
-  const updateDoc = useUpdateDoc();
-  const docId = material.docId;
-  const docQuery = useQuery({
-    queryKey: ["custom-requirements", "material-doc", "detail", docId ?? "none"],
-    queryFn: () => api.getDoc(docId!),
-    enabled: Boolean(docId),
-    staleTime: 0,
-  });
-  const [renaming, setRenaming] = useState(false);
-  const [nameDraft, setNameDraft] = useState(() => materialDisplayName(material));
-  const [nameOverride, setNameOverride] = useState<string | null>(null);
-  const [renameBusy, setRenameBusy] = useState(false);
-  const [renameError, setRenameError] = useState<string | null>(null);
-  const [parseBusy, setParseBusy] = useState(false);
-  const [parseError, setParseError] = useState<string | null>(null);
-  const [supplementOpen, setSupplementOpen] = useState(false);
-  const [supplementText, setSupplementText] = useState("");
-  const [supplementError, setSupplementError] = useState<string | null>(null);
-  const linkedKnowledge = useMemo(
-    () => knowledgeLinkedToMaterial(catalog, material.materialId),
-    [catalog, material.materialId],
-  );
-  const attachments = parseMaterialAttachments(docQuery.data?.content ?? "");
-  const materialDoc = docQuery.data;
-  const currentMaterialName = materialDisplayName(material);
-  const displayName = nameOverride ?? currentMaterialName;
-  const meta = parseMaterialMeta(material);
-  const paragraphs = useMemo(
-    () => splitMaterialParagraphs(material.searchableText, material.speaker),
-    [material.searchableText, material.speaker],
-  );
-  const extractionAttachments = attachments.length > 0 ? attachments : material.attachments;
-  const parseReady = isMaterialParseReady(material);
-  const canExtract =
-    Boolean(docId) &&
-    parseReady &&
-    (material.searchableText.trim().length > 0 ||
-      hasResolvableMaterialAttachment(extractionAttachments));
-
-  useEffect(() => {
-    setRenaming(false);
-    setNameOverride(null);
-    setNameDraft(currentMaterialName);
-    setRenameError(null);
-    setParseError(null);
-    setSupplementOpen(false);
-    setSupplementText("");
-    setSupplementError(null);
-  }, [material.materialId, material.docId, currentMaterialName]);
-
-  const saveName = async () => {
-    if (!docId || renameBusy) return;
-    const nextName = nameDraft.trim();
-    if (!nextName) {
-      setRenameError(RESEARCH_COPY.materialRenameRequired);
-      return;
-    }
-    if (nextName === displayName) {
-      setRenaming(false);
-      setRenameError(null);
-      return;
-    }
-    setRenameBusy(true);
-    setRenameError(null);
-    try {
-      const fresh = await api.getDoc(docId);
-      await updateDoc.mutateAsync({
-        id: docId,
-        baseRevision: fresh.revision,
-        title: materialDocTitle(material.materialId, nextName),
-        content: fresh.content,
-        message: `重命名素材 ${material.materialId}：${nextName}`,
-      });
-      setNameOverride(nextName);
-      refreshKnowledgeBase();
-      await docQuery.refetch();
-      setRenaming(false);
-    } catch (error) {
-      setRenameError(`${RESEARCH_COPY.materialRenameFailed}${errorText(error)}`);
-    } finally {
-      setRenameBusy(false);
-    }
-  };
-
-  const runRetry = async () => {
-    if (!docId || parseBusy) return;
-    setParseBusy(true);
-    setParseError(null);
-    try {
-      const io = createEvidenceIo({
-        wsId,
-        updateDoc: (input) => updateDoc.mutateAsync(input),
-      });
-      const result = await retryMaterialParse(io, material, wsId);
-      if (result && result.status !== "已解析") {
-        setParseError(`${RESEARCH_COPY.evidence.failedPrefix}${result.error}`);
-      }
-      refreshKnowledgeBase();
-      await docQuery.refetch();
-    } catch (error) {
-      setParseError(`${RESEARCH_COPY.evidence.failedPrefix}${errorText(error)}`);
-    } finally {
-      setParseBusy(false);
-      void materialDoc;
-    }
-  };
-
-  const saveSupplement = async () => {
-    if (!docId || parseBusy) return;
-    if (!supplementText.trim()) {
-      setSupplementError(RESEARCH_COPY.evidence.supplementBodyEmpty);
-      return;
-    }
-    setParseBusy(true);
-    setSupplementError(null);
-    try {
-      const io = createEvidenceIo({
-        wsId,
-        updateDoc: (input) => updateDoc.mutateAsync(input),
-      });
-      const result = await supplementMaterialBody(io, material, supplementText);
-      if (!result.ok) {
-        setSupplementError(result.error);
-        return;
-      }
-      setSupplementOpen(false);
-      setSupplementText("");
-      refreshKnowledgeBase();
-      await docQuery.refetch();
-    } catch (error) {
-      setSupplementError(`${RESEARCH_COPY.evidence.supplementFailed}${errorText(error)}`);
-    } finally {
-      setParseBusy(false);
-    }
-  };
-
-  return (
-    <section aria-label={RESEARCH_COPY.materialDetailTitle} data-material-detail={material.materialId} data-parse-status={meta.status} data-surface="card" className="grid min-w-0 max-w-full grid-cols-1 gap-3 rounded-xl border border-surface-border bg-surface p-3 shadow-[var(--surface-shadow)]">
-      <div className="min-w-0">
-        <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-          <h3 className="min-w-0 break-words font-heading text-title-sm font-semibold">
-            <span className="mr-2 font-mono text-label text-muted-foreground">{material.materialId}</span>
-            {displayName}
-          </h3>
-          {docId && !renaming ? (
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              data-material-rename
-              onClick={() => {
-                setNameDraft(displayName);
-                setRenameError(null);
-                setRenaming(true);
-              }}
-            >
-              {RESEARCH_COPY.materialRename}
-            </Button>
-          ) : null}
-        </div>
-        <p className="mt-1 break-words text-caption text-muted-foreground">
-          {RESEARCH_COPY.canvasVerify(displayName)}
-        </p>
-        <dl className="mt-1 flex min-w-0 flex-wrap gap-x-3 gap-y-0.5 text-caption text-muted-foreground">
-          {material.materialType ? (
-            <div className="flex gap-1"><dt>{RESEARCH_COPY.materialTypeLabel}</dt><dd className="text-foreground">{material.materialType}</dd></div>
-          ) : null}
-          <div className="flex gap-1"><dt>{RESEARCH_COPY.materialSourceLabel}</dt><dd className="text-foreground">{material.source || "—"}</dd></div>
-          <div className="flex gap-1"><dt>{RESEARCH_COPY.evidence.collectedAtLabel}</dt><dd className="text-foreground">{material.collectedAt || "—"}</dd></div>
-          {material.speaker ? (
-            <div className="flex gap-1"><dt>{RESEARCH_COPY.evidence.speakerLabel}</dt><dd className="text-foreground">{material.speaker}</dd></div>
-          ) : null}
-          <div className="flex gap-1">
-            <dt>{RESEARCH_COPY.evidence.parseStatusLabel}</dt>
-            <dd className="text-foreground" data-material-parse-status>{meta.status}</dd>
-          </div>
-        </dl>
-        {renaming ? (
-          <div className="mt-2 grid min-w-0 gap-1.5">
-            <label htmlFor="research-material-name" className="text-caption font-medium text-muted-foreground">
-              {RESEARCH_COPY.materialRenameLabel}
-            </label>
-            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-              <input
-                id="research-material-name"
-                aria-label={RESEARCH_COPY.materialRenameLabel}
-                value={nameDraft}
-                onChange={(event) => {
-                  setNameDraft(event.target.value);
-                  setRenameError(null);
-                }}
-                disabled={renameBusy}
-                placeholder={RESEARCH_COPY.materialRenamePlaceholder}
-                className={cn(inputClass, "min-w-0 flex-1")}
-              />
-              <Button type="button" size="xs" disabled={renameBusy} onClick={() => void saveName()}>
-                {renameBusy ? RESEARCH_COPY.materialRenameSaving : RESEARCH_COPY.materialRenameSave}
-              </Button>
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                disabled={renameBusy}
-                onClick={() => {
-                  setRenaming(false);
-                  setNameDraft(displayName);
-                  setRenameError(null);
-                }}
-              >
-                {RESEARCH_COPY.materialCancelEdit}
-              </Button>
-            </div>
-            {renameError ? <ErrorLine>{renameError}</ErrorLine> : null}
-          </div>
-        ) : null}
-      </div>
-
-      {meta.status === "解析失败" ? (
-        <section data-parse-failed className="grid min-w-0 grid-cols-1 gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-2">
-          <p className="min-w-0 break-words text-label text-destructive">
-            {RESEARCH_COPY.evidence.failedPrefix}{meta.error || RESEARCH_COPY.evidence.failNetwork}
-          </p>
-          {parseError ? <ErrorLine>{parseError}</ErrorLine> : null}
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            {meta.method !== "补录" ? (
-              <Button type="button" size="xs" disabled={!docId || parseBusy} onClick={() => void runRetry()}>
-                {parseBusy ? RESEARCH_COPY.evidence.retrying : RESEARCH_COPY.evidence.retryParse}
-              </Button>
-            ) : null}
-            {meta.method !== "补录" ? (
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                data-supplement-open
-                disabled={!docId || parseBusy}
-                onClick={() => {
-                  setSupplementOpen((open) => !open);
-                  setSupplementError(null);
-                }}
-              >
-                {RESEARCH_COPY.evidence.supplementBody}
-              </Button>
-            ) : null}
-          </div>
-          {supplementOpen ? (
-            <div className="grid min-w-0 gap-1.5">
-              <textarea
-                aria-label={RESEARCH_COPY.evidence.supplementBody}
-                value={supplementText}
-                onChange={(event) => setSupplementText(event.target.value)}
-                placeholder={RESEARCH_COPY.evidence.supplementPlaceholder}
-                rows={5}
-                className={inputClass}
-              />
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Button type="button" size="xs" disabled={parseBusy} onClick={() => void saveSupplement()}>
-                  {parseBusy ? RESEARCH_COPY.evidence.supplementSaving : RESEARCH_COPY.evidence.supplementSave}
-                </Button>
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="outline"
-                  disabled={parseBusy}
-                  onClick={() => {
-                    setSupplementOpen(false);
-                    setSupplementError(null);
-                  }}
-                >
-                  {RESEARCH_COPY.evidence.supplementCancel}
-                </Button>
-              </div>
-              {supplementError ? <ErrorLine>{supplementError}</ErrorLine> : null}
-            </div>
-          ) : null}
-        </section>
-      ) : null}
-
-      {meta.status === "导入中" || meta.status === "解析中" ? (
-        <p role="status" data-parse-progress className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
-          <LoaderCircle className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-          {meta.status === "导入中"
-            ? RESEARCH_COPY.evidence.importingProgress(meta.progress)
-            : RESEARCH_COPY.evidence.parsingProgress}
-        </p>
-      ) : null}
-
-      <section className="grid min-w-0 grid-cols-1 gap-2">
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <h4 className="text-label font-semibold">{RESEARCH_COPY.materialBodyTitle}</h4>
-          <div className="flex flex-wrap items-center gap-2">
-            {parseReady ? (
-              <span data-readonly-notice className="text-caption text-muted-foreground">
-                {RESEARCH_COPY.evidence.readonlyNotice(paragraphs.length)}
-              </span>
-            ) : null}
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              data-material-extract
-              disabled={!canExtract || extracting}
-              title={!parseReady ? RESEARCH_COPY.evidence.notReadyToExtract : undefined}
-              onClick={() =>
-                onExtractMaterial({
-                  materialId: material.materialId,
-                  searchableText: material.searchableText,
-                  relatedRequirements: material.relatedRequirements,
-                  attachments: extractionAttachments,
-                })
-              }
-            >
-              {extracting ? RESEARCH_COPY.materialGeneratingDrafts : RESEARCH_COPY.materialGenerateDrafts}
-            </Button>
-            {extracting ? (
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                data-material-extract-cancel
-                onClick={onCancelExtract}
-              >
-                {RESEARCH_COPY.materialCancelExtract}
-              </Button>
-            ) : null}
-          </div>
-        </div>
-        <MaterialParagraphs
-          materialId={material.materialId}
-          paragraphs={paragraphs}
-          highlightAnchor={highlightAnchor}
-        />
-        <p className="min-w-0 break-words text-caption text-muted-foreground">{RESEARCH_COPY.materialDraftHint}</p>
-        {extracting ? (
-          <p
-            role="status"
-            aria-live="polite"
-            data-extract-status
-            className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground"
-          >
-            <LoaderCircle className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-            <span
-              className="min-w-0 truncate"
-              title={RESEARCH_COPY.materialExtractGenerating(material.materialId)}
-            >
-              {RESEARCH_COPY.materialExtractGenerating(material.materialId)}
-            </span>
-          </p>
-        ) : null}
-      </section>
-
-      <section aria-label={RESEARCH_COPY.materialAttachmentsTitle} className="grid min-w-0 grid-cols-1 gap-2">
-        <h4 className="min-w-0 break-words text-label font-semibold">{RESEARCH_COPY.materialAttachmentsTitle}</h4>
-        {!docId ? (
-          <p className="text-caption text-muted-foreground">{RESEARCH_COPY.materialDocMissing}</p>
-        ) : docQuery.isLoading ? (
-          <p role="status" className="flex items-center gap-2 text-caption text-muted-foreground">
-            <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-            {RESEARCH_COPY.loadingKnowledgeBase}
-          </p>
-        ) : docQuery.isError ? (
-          <ErrorLine>{`${RESEARCH_COPY.materialLoadDocFailed}${errorText(docQuery.error)}`}</ErrorLine>
-        ) : attachments.length === 0 ? (
-          <p className="text-caption text-muted-foreground">{RESEARCH_COPY.materialAttachmentsEmpty}</p>
-        ) : (
-          <ul className="grid min-w-0 grid-cols-1 gap-1">
-            {attachments.map((attachment) => (
-              <li key={`${attachment.name}:${attachment.url}`} className="min-w-0">
-                <a href={materialAttachmentHref(attachment.url)} target="_blank" rel="noreferrer" className={cn("break-words text-label text-primary hover:underline", focusRing())}>{attachment.name}</a>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-      <section aria-label={RESEARCH_COPY.materialLinkedKnowledgeTitle} className="grid min-w-0 grid-cols-1 gap-2">
-        <h4 className="min-w-0 break-words text-label font-semibold">{RESEARCH_COPY.materialLinkedKnowledgeTitle}</h4>
-        {linkedKnowledge.length === 0 ? (
-          <p className="text-caption text-muted-foreground">{RESEARCH_COPY.materialLinkedKnowledgeEmpty}</p>
-        ) : (
-          <ul className="grid min-w-0 grid-cols-1 gap-1">
-            {linkedKnowledge.map((entry) => (
-              <li key={entry.id}>
-                <button
-                  type="button"
-                  data-linked-entry={entry.id}
-                  onClick={() => onSelectEntryId(entry.id)}
-                  className={cn(
-                    "flex w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left text-label transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40",
-                    focusRing(),
-                  )}
-                >
-                  <span className="shrink-0 font-mono text-caption text-muted-foreground">{entry.id}</span>
-                  <span className="min-w-0 flex-1 truncate">{entry.title}</span>
-                  <EntryStatusBadge entry={entry} />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </section>
-  );
-}
-
 const CONSTRAINT_CATEGORY_OPTIONS = ["合规", "接口", "性能", "排期", "业务约束", "其他"] as const;
 const CONSTRAINT_IMPACT_OPTIONS = ["高", "中", "低"] as const;
 
@@ -8526,6 +7521,7 @@ function RequirementsZone({
   onOpenEvidence,
   onOpenMaterial,
   onOpenKnowledge,
+  onOpenRequirementsManagement,
   topActions,
 }: {
   topActions: React.ReactNode;
@@ -8550,6 +7546,7 @@ function RequirementsZone({
   onOpenEvidence: (ref: EvidenceRef) => void;
   onOpenMaterial: (materialId: string) => void;
   onOpenKnowledge: (entryId: string) => void;
+  onOpenRequirementsManagement?: () => void;
 }) {
   const createIssue = useCreateIssue();
   const updateIssue = useUpdateIssue();
@@ -8773,6 +7770,23 @@ function RequirementsZone({
           </div>
         </div>
         <p className="min-w-0 text-caption text-muted-foreground">{RESEARCH_COPY.outputHint}</p>
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <p data-requirements-zone-hint className="min-w-0 text-caption text-muted-foreground">
+            {RESEARCH_COPY.requirements.zoneHint}
+          </p>
+          {onOpenRequirementsManagement ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-open-requirements-management
+              className="shrink-0"
+              onClick={onOpenRequirementsManagement}
+            >
+              {RESEARCH_COPY.requirements.openManagement} →
+            </Button>
+          ) : null}
+        </div>
         {!propertiesReady ? (
           <p role="status" data-requirement-props-missing className="min-w-0 break-words text-caption text-muted-foreground">
             {RESEARCH_COPY.requirementPropsMissing}

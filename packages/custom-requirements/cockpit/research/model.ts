@@ -1730,8 +1730,11 @@ export function researchEntryChangeKind(
   change?: EntryChangeInfo | null,
 ): ResearchChangeKind {
   if (entry.status === "已废弃") return "stable";
+  const conflict = hasConflictSignal(change);
+  const arbitration = (entry.arbitration ?? "").trim();
+  const deferred = arbitration === "待客户确认";
+  if (conflict && (!arbitration || deferred)) return "conflict";
   if (isLockedEntry(entry)) return "locked";
-  if (hasConflictSignal(change)) return "conflict";
   if (change?.change === "revised") return "revised";
   if (change?.change === "added") return "added";
   return "stable";
