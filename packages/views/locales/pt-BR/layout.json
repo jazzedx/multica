@@ -19,8 +19,7 @@
     "settings": "Configurações",
     "views": "Visualizações",
     "docs": "Documentos",
-    "cockpit": "FDE 工作台",
-    "requirements": "需求管理"
+    "cockpit": "FDE 工作台"
   },
   "tab": {
     "issue": "Tarefa",

@@ -14,7 +14,6 @@ export type AppSpaceId =
   | "chat"
   | "autopilots"
   | "cockpit"
-  | "requirements"
   | "settings";
 
 /** Settings lives in the rail footer rather than the space list. */
@@ -29,7 +28,6 @@ export const RAIL_SPACES: readonly RailSpaceId[] = [
   "chat",
   "autopilots",
   "cockpit",
-  "requirements",
 ];
 
 const SPACE_BY_SEGMENT: Record<string, AppSpaceId> = {
@@ -75,9 +73,6 @@ const SPACE_BY_SEGMENT: Record<string, AppSpaceId> = {
 export function spaceForPath(path: string): AppSpaceId | null {
   const pathname = path.split(/[?#]/)[0] ?? "";
   const segments = pathname.split("/").filter(Boolean);
-  // The requirement management ledger is a read-only cross-workbench record,
-  // not one of the three cockpit workbenches, so it owns its own rail space.
-  if (segments[1] === "cockpit" && segments[2] === "requirements") return "requirements";
   const segment = segments[1] ?? "";
   return SPACE_BY_SEGMENT[segment] ?? null;
 }
