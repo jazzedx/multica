@@ -59,14 +59,28 @@ func (h *Handler) feedbackLinks(r *http.Request, rows []db.ExperienceFeedback, p
 	}
 	ws := rows[0].WorkspaceID
 	resolver := issuestatus.NewResolver(ws)
-	result := make(map[pgtype.UUID]ExperienceFeedbackLinkedIssueView, len(ids))
-	for id, issue := range h.visibleFeedbackIssues(r, ws, ids) {
-		result[id] = ExperienceFeedbackLinkedIssueView{
+	issues := h.visibleFeedbackIssues(r, ws, ids)
+	refs := make([]feedbackActorRef, 0, len(issues))
+	for _, issue := range issues {
+		if issue.AssigneeType.Valid && issue.AssigneeID.Valid {
+			refs = append(refs, feedbackActorRef{issue.AssigneeType.String, issue.AssigneeID})
+		}
+	}
+	assigneeNames := h.feedbackActorNames(r, refs)
+	result := make(map[pgtype.UUID]ExperienceFeedbackLinkedIssueView, len(issues))
+	for id, issue := range issues {
+		view := ExperienceFeedbackLinkedIssueView{
 			ID: uuidToString(id), Identifier: prefix + "-" + strconv.Itoa(int(issue.Number)), Status: issue.Status,
 			StatusName:     resolver.Name(r.Context(), h.Queries, issue.Status),
 			StatusCategory: issuestatus.WireCategory(issue.Status, resolver.Category(r.Context(), h.Queries, issue.Status)),
 			ReadOnly:       readOnly,
 		}
+		if issue.AssigneeType.Valid && issue.AssigneeID.Valid {
+			view.AssigneeType = issue.AssigneeType.String
+			view.AssigneeID = uuidToString(issue.AssigneeID)
+			view.AssigneeName = assigneeNames[feedbackActorRef{issue.AssigneeType.String, issue.AssigneeID}]
+		}
+		result[id] = view
 	}
 	return result
 }

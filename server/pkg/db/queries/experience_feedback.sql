@@ -460,6 +460,13 @@ RETURNING *;
 DELETE FROM experience_feedback
 WHERE workspace_id = $1 AND id = $2;
 
+-- name: CountExperienceFeedbackCommentsByFeedbackIDs :many
+SELECT feedback_id, COUNT(*)::int AS comment_count
+FROM experience_feedback_comment
+WHERE workspace_id = sqlc.arg(workspace_id)
+  AND feedback_id = ANY(sqlc.arg(feedback_ids)::uuid[])
+GROUP BY feedback_id;
+
 -- name: DeleteExperienceFeedbackCommentsByFeedback :exec
 DELETE FROM experience_feedback_comment
 WHERE workspace_id = $1 AND feedback_id = $2;
@@ -508,7 +515,7 @@ ORDER BY updated_at DESC, id
 LIMIT 1000;
 
 -- name: ListFeedbackLinkedIssues :many
-SELECT id, number, status, project_id
+SELECT id, number, status, project_id, assignee_type, assignee_id
 FROM issue
 WHERE workspace_id = $1 AND id = ANY(sqlc.arg(ids)::uuid[]);
 
@@ -550,14 +557,18 @@ ORDER BY u.name, u.id
 LIMIT 500;
 
 -- name: ListFeedbackActorNamesByIDs :many
--- Names of the members and agents in a feedback's timeline and comments. The
--- rows were already authorized through the feedback, and agents of source
--- workspaces act on it too, so agents are not scoped to one workspace.
+-- Names of the members, agents and squads in a feedback's timeline, comments
+-- and linked tasks. The rows were already authorized through the feedback,
+-- and agents of source workspaces act on it too, so agents are not scoped to
+-- one workspace.
 SELECT 'member'::text AS actor_type, id, name FROM "user"
 WHERE id = ANY(sqlc.arg(user_ids)::uuid[])
 UNION ALL
 SELECT 'agent'::text AS actor_type, id, name FROM agent
-WHERE id = ANY(sqlc.arg(agent_ids)::uuid[]);
+WHERE id = ANY(sqlc.arg(agent_ids)::uuid[])
+UNION ALL
+SELECT 'squad'::text AS actor_type, id, name FROM squad
+WHERE id = ANY(sqlc.arg(squad_ids)::uuid[]);
 
 -- name: ListFeedbackSourcesLinkedToIssue :many
 -- Source workspaces of the feedback linked to an issue, primary or additional.

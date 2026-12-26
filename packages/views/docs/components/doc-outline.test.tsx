@@ -32,6 +32,21 @@ describe("readOutline", () => {
   });
 });
 
+describe("readOutline: custom selector", () => {
+  it("reads headings from a rendered Markdown document when given its selector", () => {
+    const root = document.createElement("div");
+    root.innerHTML =
+      '<div data-rich-content><h1>Overview</h1><h2>Setup</h2><h4>Deep</h4></div><h1>Outside</h1>';
+    expect(
+      readOutline(root, "[data-rich-content] > h1, [data-rich-content] > h2, [data-rich-content] > h3")
+        .map(({ level, text }) => ({ level, text })),
+    ).toEqual([
+      { level: 1, text: "Overview" },
+      { level: 2, text: "Setup" },
+    ]);
+  });
+});
+
 describe("readOutline: hidden editor", () => {
   it("skips an editor still mounting behind `hidden`", () => {
     const root = document.createElement("div");

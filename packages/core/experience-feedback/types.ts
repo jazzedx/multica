@@ -35,6 +35,9 @@ const feedbackIssueSchema = z.object({
   status: z.string().optional().catch(undefined),
   status_category: z.string().optional().catch(undefined),
   status_name: z.string().optional().catch(undefined),
+  assignee_type: z.string().optional().catch(undefined),
+  assignee_id: z.string().optional().catch(undefined),
+  assignee_name: z.string().optional().catch(undefined),
   /** True when the task belongs to another workspace and opens read-only. */
   read_only: z.boolean().optional().catch(undefined),
 });
@@ -104,6 +107,7 @@ export const ExperienceFeedbackListItemSchema = z.object({
     .optional()
     .catch(null),
   url: z.string().optional().catch(undefined),
+  comment_count: z.number().optional().catch(undefined),
   permissions: ExperienceFeedbackPermissionsSchema.catch(EXPERIENCE_FEEDBACK_EMPTY_PERMISSIONS),
   transitions: z.array(z.unknown()).catch([]),
 });

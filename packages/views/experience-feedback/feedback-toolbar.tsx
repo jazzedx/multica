@@ -11,50 +11,25 @@ import {
 } from "@multica/ui/components/ui/input-group";
 import { BoardSelect } from "../common/board-select";
 import { experienceFeedbackTypeOptions } from "./feedback-labels";
-import type { ExperienceFeedbackViewFilter } from "@multica/core/experience-feedback/types";
 import { isEditableShortcutTarget } from "@multica/core/shortcuts";
 
-export type FeedbackView = ExperienceFeedbackViewFilter | "pending_admin";
-
-// Two kinds of view, kept apart by a separator: the first group is scoped to
-// the viewer (全部 / 我提交的 / 待我处理 = 当前处理人是我 / 待我验证), the last
-// is the admins' intake queue — every feedback still awaiting acceptance,
-// whoever handles it.
-// "open" is a server view the toolbar does not offer.
-type ToolbarView = Exclude<FeedbackView, "open">;
-
-export const VIEW_OPTIONS: { value: ToolbarView; group: string }[] = [
-  { value: "all", group: "mine" },
-  { value: "mine_submitted", group: "mine" },
-  { value: "pending", group: "mine" },
-  { value: "needs_verify", group: "mine" },
-  { value: "closed", group: "mine" },
-  { value: "pending_admin", group: "queue" },
-];
-
 export function FeedbackToolbar({
-  view,
-  isAdmin,
   typeKey,
   sourceWorkspaceId = "",
   sourceOptions = [],
   titleSearch,
-  onViewChange,
   onTypeChange,
   onSourceChange,
   onTitleSearchChange,
   onCreate,
   filterControl,
 }: {
-  view: FeedbackView;
-  isAdmin: boolean;
   typeKey: string;
   /** Selected source workspace id, or "" for all. */
   sourceWorkspaceId?: string;
   /** Workspaces that submitted feedback; empty hides the source filter. */
   sourceOptions?: { value: string; label: string }[];
   titleSearch: string;
-  onViewChange: (view: FeedbackView) => void;
   onTypeChange: (typeKey: string) => void;
   onSourceChange?: (sourceWorkspaceId: string) => void;
   onTitleSearchChange: (value: string) => void;
@@ -64,11 +39,7 @@ export function FeedbackToolbar({
 }) {
   const { t } = useT("issues");
   const searchRef = useRef<HTMLInputElement>(null);
-  const viewOptions = VIEW_OPTIONS.filter((option) => isAdmin || option.value !== "pending_admin").map(
-    (option) => ({ ...option, label: t(($) => $.feedback_ui.view[option.value]) }),
-  );
   const typeOptions = [{ value: "all", label: t(($) => $.feedback_ui.view.all) }, ...experienceFeedbackTypeOptions(t)];
-  const viewLabel = t(($) => $.feedback_ui.view.label);
   const typeLabel = t(($) => $.feedback_board.type);
   const searchLabel = t(($) => $.feedback_ui.search_title);
 
@@ -92,13 +63,6 @@ export function FeedbackToolbar({
       </Button>
       <span className="hidden h-5 w-px bg-border sm:block" aria-hidden />
       <div className="flex flex-wrap items-center gap-2">
-        <BoardSelect
-          label={viewLabel}
-          ariaLabel={viewLabel}
-          value={view}
-          options={viewOptions}
-          onChange={(v) => onViewChange(v as FeedbackView)}
-        />
         <BoardSelect
           label={typeLabel}
           ariaLabel={typeLabel}

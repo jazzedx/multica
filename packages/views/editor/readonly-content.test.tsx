@@ -88,6 +88,8 @@ Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
 
 import mermaid from "mermaid";
 import { ReadonlyContent } from "./readonly-content";
+import { RICH_CONTENT_OUTLINE_SELECTOR } from "../rich-content/rich-content";
+import { readOutline } from "../docs/components/doc-outline";
 import { composeAnnotatedReply } from "@multica/core/drafts/reply-annotation";
 
 beforeEach(() => {
@@ -117,6 +119,24 @@ describe("ReadonlyContent math rendering", () => {
     expect(container.querySelector(".katex-display")).not.toBeNull();
     expect(text).toContain("E = mc^2");
     expect(text).toContain("\\int_0^1 x^2 \\, dx");
+  });
+});
+
+describe("ReadonlyContent outline headings", () => {
+  it("exposes top-level H1–H3 for the Markdown preview outline", () => {
+    const { container } = render(
+      <ReadonlyContent content={"# Overview\n\n## Setup\n\n### Verify\n\n#### Deep\n"} />,
+    );
+    expect(
+      readOutline(container, RICH_CONTENT_OUTLINE_SELECTOR).map(({ level, text }) => ({
+        level,
+        text,
+      })),
+    ).toEqual([
+      { level: 1, text: "Overview" },
+      { level: 2, text: "Setup" },
+      { level: 3, text: "Verify" },
+    ]);
   });
 });
 

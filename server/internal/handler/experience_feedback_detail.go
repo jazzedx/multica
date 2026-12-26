@@ -235,7 +235,7 @@ type feedbackActorRef struct {
 // as fillExperienceFeedbackActorName.
 func (h *Handler) feedbackActorNames(r *http.Request, refs []feedbackActorRef) map[feedbackActorRef]string {
 	names := map[feedbackActorRef]string{}
-	params := db.ListFeedbackActorNamesByIDsParams{UserIds: []pgtype.UUID{}, AgentIds: []pgtype.UUID{}}
+	params := db.ListFeedbackActorNamesByIDsParams{UserIds: []pgtype.UUID{}, AgentIds: []pgtype.UUID{}, SquadIds: []pgtype.UUID{}}
 	seen := map[feedbackActorRef]bool{}
 	for _, ref := range refs {
 		if !ref.id.Valid || seen[ref] {
@@ -247,9 +247,11 @@ func (h *Handler) feedbackActorNames(r *http.Request, refs []feedbackActorRef) m
 			params.UserIds = append(params.UserIds, ref.id)
 		case "agent":
 			params.AgentIds = append(params.AgentIds, ref.id)
+		case "squad":
+			params.SquadIds = append(params.SquadIds, ref.id)
 		}
 	}
-	if len(params.UserIds) == 0 && len(params.AgentIds) == 0 {
+	if len(params.UserIds) == 0 && len(params.AgentIds) == 0 && len(params.SquadIds) == 0 {
 		return names
 	}
 	rows, err := h.Queries.ListFeedbackActorNamesByIDs(r.Context(), params)

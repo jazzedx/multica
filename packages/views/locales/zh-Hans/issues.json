@@ -103,6 +103,8 @@
       "filter_handler": "筛选处理人",
       "linked_issue": "关联任务号",
       "filter_linked": "筛选关联任务状态",
+      "comments": "评论",
+      "open_comments": "查看 {{n}} 条评论",
       "actions": "操作",
       "no_match_title": "没有符合当前条件的反馈",
       "no_match_description": "换个关键词或清除筛选后再看。",

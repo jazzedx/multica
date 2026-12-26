@@ -108,6 +108,7 @@ export function FeedbackLinkedIssueCell({
               name={issue.status_name}
             />
           )}
+          <LinkedIssueAssignee name={issue.assignee_name} />
         </span>
       ))}
       {count > 1 && (
@@ -174,6 +175,17 @@ function LinkedIssueStatus({
       )}
     >
       {name || statusLabel(status)}
+    </span>
+  );
+}
+
+/** Who owns the linked task; an unassigned task says so rather than reading blank. */
+function LinkedIssueAssignee({ name }: { name?: string }) {
+  const { t } = useT("issues");
+  const label = name?.trim();
+  return (
+    <span className="truncate text-caption text-muted-foreground">
+      {label || t(($) => $.feedback_board.unassigned)}
     </span>
   );
 }

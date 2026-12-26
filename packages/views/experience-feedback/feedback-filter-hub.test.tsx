@@ -191,12 +191,8 @@ describe("Feedback hub filter model", () => {
   });
 
   it("keeps only the latest choice when a personal view and a column target the same person field", async () => {
-    const { last } = renderHub("submitter=u1&assignee=a1");
-    await waitFor(() => expect(last().submitter_ids).toBe("u1"));
-    await userEvent.click(screen.getByRole("combobox", { name: "只看" }));
-    await userEvent.click(await screen.findByRole("option", { name: "我提交的" }));
-    await waitFor(() => expect(last()).toMatchObject({ view: "mine_submitted", assignee_ids: "a1" }));
-    expect(last()).not.toHaveProperty("submitter_ids");
+    const { last } = renderHub("view=needs_verify&assignee=a1");
+    await waitFor(() => expect(last()).toMatchObject({ view: "needs_verify", assignee_ids: "a1" }));
     fireEvent.click(screen.getByRole("button", { name: "pick-me-submitter" }));
     await waitFor(() => expect(last()).toMatchObject({ submitter_ids: "me", assignee_ids: "a1" }));
     expect(last()).not.toHaveProperty("view");
