@@ -8,7 +8,11 @@
 // column a gate or developer bounces an issue back to for a fresh design run.
 // All agent stages, including 待合并/批量发版, advance themselves after their
 // run. The stages marked Skippable can be jumped over from the preceding
-// stage. Seeding is data: the declaration is loaded from the built-in default
+// stage. Agent stages carry Strict/MaxReturns rules enforced by the workflow
+// engine: moves outside their declared routes are refused and repeated
+// send-backs stop at the built-in blocked column. The 线性研发小队 squad is
+// seeded as a roster only; columns hand work to individual agents, never to a
+// squad. Seeding is data: the declaration is loaded from the built-in default
 // configuration or an external directory (MULTICA_LINEARFLOW_CONFIG_DIR), then
 // handed to server/internal/custom/pipeline, which validates it and writes it
 // without overwriting what a workspace already has.
@@ -39,9 +43,11 @@ const (
 	TestStatusKey         = "flow_test"
 	ReviewStatusKey       = "flow_review"
 	MergeStatusKey        = "flow_merge"
-	BlockedStatusKey      = "flow_blocked"
-	DoneStatusKey         = "done"
-	CancelledStatusKey    = "cancelled"
+	// BlockedStatusKey uses the platform's built-in blocked status so the
+	// workflow engine's MaxReturns rule and console blocked detection agree.
+	BlockedStatusKey   = "blocked"
+	DoneStatusKey      = "done"
+	CancelledStatusKey = "cancelled"
 )
 
 const (

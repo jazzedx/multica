@@ -177,7 +177,7 @@ const V11_DEV_STATUS_KEYS = new Set(["in_progress", "code_review", "biz_audit", 
 /** Whether a standard requirement in this column needs gate/artifact evidence from its timeline. */
 export function statusNeedsGateEvidence(statusKey: string | null | undefined): boolean {
   const key = statusKey?.trim() ?? "";
-  if (isLinearPipelineStatus(key) || key === "flow_test") return false;
+  if (isLinearPipelineStatus(key)) return false;
   if (V11_ANALYSIS_STATUS_KEYS.has(key) || V11_READY_STATUS_KEYS.has(key) || V11_DEV_STATUS_KEYS.has(key)) {
     return false;
   }
@@ -331,9 +331,6 @@ export function requirementLifecycle(input: RequirementLifecycleInput): Requirem
     // MULT-237: linear pipeline nodes project explicitly; they never wait on
     // the old gate_5 timeline evidence.
     state = LINEAR_PIPELINE_NODES[statusKey].lifecycle;
-  } else if (statusKey === "flow_test") {
-    // flow_test is linearflow's business validation stage: in dev and never waiting on gate_5 evidence.
-    state = "in_dev";
   } else {
     const hasGateEvidence = input.approvedGates !== undefined;
     const gate5Approved = input.approvedGates?.includes("gate_5") ?? false;

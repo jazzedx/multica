@@ -401,21 +401,16 @@ func TestDeclarationIsValidAndLinear(t *testing.T) {
 	if got := byKey[DesignStatusKey].Instructions; got != designInstructions+"\n\n"+circuitBreakerRule || !strings.Contains(got, "范围边界") || !strings.Contains(got, "<details>") {
 		t.Errorf("方案设计 instructions = %q, want the structured design brief plus the circuit breaker", got)
 	}
-	if got := byKey[DevStatusKey].Instructions; got != devInstructions+"\n\n"+circuitBreakerRule || !strings.Contains(got, "feat/<任务ID>") || !strings.Contains(got, "异常处理") {
+	if got := byKey[DevStatusKey].Instructions; got != devInstructions+"\n\n"+circuitBreakerRule || !strings.Contains(got, "docs/branch-naming.md") || !strings.Contains(got, "origin/vertex-dev") || !strings.Contains(got, "异常处理") {
 		t.Errorf("开发中 instructions = %q, want the structured dev brief plus the circuit breaker", got)
 	}
-	for _, key := range []string{DesignReviewStatusKey, ReviewStatusKey, MergeStatusKey} {
-		if got := byKey[key].Instructions; !strings.Contains(got, circuitBreakerRule) {
-			t.Errorf("%s instructions = %q, want the circuit breaker", key, got)
-		}
-	}
-	if got := byKey[SelfReviewStatusKey].Instructions; got != reviewInstructions || !strings.Contains(got, "[REVIEW_PASS]") || !strings.Contains(got, "【熔断机制】") || !strings.Contains(got, "阻塞/需介入") {
+	if got := byKey[SelfReviewStatusKey].Instructions; got != reviewInstructions || !strings.Contains(got, "【审查通过】") || !strings.Contains(got, "【熔断机制】") || !strings.Contains(got, "阻塞/需介入") {
 		t.Errorf("AI 代码自审 instructions = %q, want the structured review brief with its own breaker", got)
 	}
-	if got := byKey[TestStatusKey].Instructions; got != testInstructions || !strings.Contains(got, "[QA_PASS]") || !strings.Contains(got, "《验收证据包》") || !strings.Contains(got, "【熔断机制】") || !strings.Contains(got, "阻塞/需介入") {
+	if got := byKey[TestStatusKey].Instructions; got != testInstructions || !strings.Contains(got, "【验证通过】") || !strings.Contains(got, "《验收证据包》") || !strings.Contains(got, "【熔断机制】") || !strings.Contains(got, "阻塞/需介入") {
 		t.Errorf("业务验证 instructions = %q, want the structured validation brief with its own breaker", got)
 	}
-	if got := byKey[MergeStatusKey].Instructions; got != mergeInstructions+"\n\n"+circuitBreakerRule || !strings.Contains(got, "[MERGED]") || !strings.Contains(got, "冲突文件列表") {
+	if got := byKey[MergeStatusKey].Instructions; got != mergeInstructions+"\n\n"+circuitBreakerRule || !strings.Contains(got, "docs/branch-naming.md") || !strings.Contains(got, "冲突文件与失败日志") {
 		t.Errorf("待合并/批量发版 instructions = %q, want the merge brief plus the circuit breaker", got)
 	}
 	if got := byKey[BlockedStatusKey]; !strings.Contains(got.Instructions, "达到 3 次") || !strings.Contains(got.Description, "达到 3 次") {
@@ -472,7 +467,7 @@ func TestEnsureSeedsLinearPipelineAndIsIdempotent(t *testing.T) {
 		t.Fatalf("got %d squads, want 1", len(store.squads))
 	}
 	squad := store.squads[0]
-	if squad.Name != "线性研发小队" || squad.Description != "线性研发流水线的固定小队：方案设计、开发、AI 代码自审、业务验证与合并发版" {
+	if squad.Name != "线性研发小队" || squad.Description != "线性研发流水线的小队花名册：登记方案设计、开发、AI 代码自审、业务验证与合并发版智能体；仅由 seed 创建，不参与工作流派发或调度" {
 		t.Fatalf("squad = %+v, want the default squad name and description", squad)
 	}
 	if squad.LeaderID != store.agentIDByName(t, designAgent) {
@@ -528,8 +523,14 @@ func TestEnsureSeedsLinearPipelineAndIsIdempotent(t *testing.T) {
 		selfReview.ConfirmBeforeAdvance || !selfReview.Skippable || selfReview.NextStatusKey != TestStatusKey || selfReview.BackStatusKey != DevStatusKey {
 		t.Errorf("AI 代码自审 step = %+v, want skippable agent with next %q and back %q", selfReview, TestStatusKey, DevStatusKey)
 	}
-	if design.ConfirmBeforeAdvance || design.Skippable || design.NextStatusKey != DesignReviewStatusKey || design.BackStatusKey != InitialStatusKey {
+	if design.ConfirmBeforeAdvance || design.Skippable || !design.Strict || design.MaxReturns != 3 || design.NextStatusKey != DesignReviewStatusKey || design.BackStatusKey != InitialStatusKey {
 		t.Errorf("方案设计 step = %+v", design)
+	}
+	if todo := byKey[InitialStatusKey]; !todo.Strict || todo.MaxReturns != 0 {
+		t.Errorf("待办 step = %+v, want strict without max_returns", todo)
+	}
+	if merge := byKey[MergeStatusKey]; !merge.Strict || merge.MaxReturns != 3 {
+		t.Errorf("待合并/批量发版 step = %+v, want strict with 3 returns", merge)
 	}
 	if got := byKey[DesignReviewStatusKey].Handler; got.Type != issueworkflow.HandlerMember || got.ID != pipeline.UUIDText(ownerID) {
 		t.Errorf("方案确认 handler = %+v, want member %s", got, pipeline.UUIDText(ownerID))
@@ -568,19 +569,19 @@ func TestEnsureSeedsLinearPipelineAndIsIdempotent(t *testing.T) {
 		}
 		breaker := strings.Contains(agent.Instructions, circuitBreakerRule) && strings.Contains(agent.Instructions, BlockedStatusKey)
 		if agent.Name == designAgent {
-			breaker = strings.Contains(agent.Instructions, "三通道分流规则") && strings.Contains(agent.Instructions, "熔断") && strings.Contains(agent.Instructions, "向人类汇报")
+			breaker = strings.Contains(agent.Instructions, "不负责调度") && strings.Contains(agent.Instructions, "交由人类（负责人）确认") && strings.Contains(agent.Instructions, "阻塞/需介入")
 		}
 		if agent.Name == devAgent {
-			breaker = strings.Contains(agent.Instructions, "严禁提前创建 Pull Request") && strings.Contains(agent.Instructions, "阻塞/需介入") && strings.Contains(agent.Instructions, "最新 Commit Hash")
+			breaker = strings.Contains(agent.Instructions, "不提前创建 PR") && strings.Contains(agent.Instructions, "阻塞/需介入") && strings.Contains(agent.Instructions, "最新 Commit Hash")
 		}
 		if agent.Name == reviewAgent {
-			breaker = strings.Contains(agent.Instructions, "[REVIEW_PASS]") && strings.Contains(agent.Instructions, "文件路径 + 行号 + 问题描述 + 修复建议") && strings.Contains(agent.Instructions, "严禁亲自修改业务代码")
+			breaker = strings.Contains(agent.Instructions, "审查结论与依据") && strings.Contains(agent.Instructions, "文件路径 + 行号 + 问题描述 + 修复建议") && strings.Contains(agent.Instructions, "不修改业务代码")
 		}
 		if agent.Name == testAgent {
-			breaker = strings.Contains(agent.Instructions, "[QA_PASS]") && strings.Contains(agent.Instructions, "《验收证据包》") && strings.Contains(agent.Instructions, "严禁直接修改业务源码")
+			breaker = strings.Contains(agent.Instructions, "《验收证据包》") && strings.Contains(agent.Instructions, "不得修改业务源码") && strings.Contains(agent.Instructions, "阻塞/需介入")
 		}
 		if agent.Name == mergeAgent {
-			breaker = strings.Contains(agent.Instructions, "[MERGED]") && strings.Contains(agent.Instructions, "冲突文件列表") && strings.Contains(agent.Instructions, "严禁强行覆盖")
+			breaker = strings.Contains(agent.Instructions, "PR/MR 链接") && strings.Contains(agent.Instructions, "冲突文件与失败日志") && strings.Contains(agent.Instructions, "严禁强制推送")
 		}
 		if !breaker {
 			t.Errorf("agent %q instructions do not carry the circuit breaker: %q", agent.Name, agent.Instructions)

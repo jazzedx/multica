@@ -6,21 +6,22 @@ import (
 	"testing"
 )
 
-// validDeclaration is a three-column pipeline: an agent column, the person gate
-// that confirms it, and a squad column the gate hands to. Every validation
-// test breaks one thing in it and expects a readable reason.
+// validDeclaration is a five-column pipeline: the required todo entry (agent
+// handled), the person gate that confirms it, a squad column and the required
+// done/cancelled tail. Every validation test breaks one thing in it and
+// expects a readable reason.
 func validDeclaration() Declaration {
 	return Declaration{
 		WorkflowName:        "测试流水线",
 		WorkflowDescription: "智能体产出，人工门禁放行",
-		InitialStatusKey:    "stage_1",
+		InitialStatusKey:    "todo",
 		Columns: []Column{
 			{
-				Key:          "stage_1",
-				Name:         "阶段一",
-				Category:     "started",
-				Color:        "#2563eb",
-				Description:  "产出草稿",
+				Key:          "todo",
+				Name:         "待办",
+				Category:     "unstarted",
+				Color:        "#6b7280",
+				Description:  "排队进入流水线",
 				Instructions: "产出草稿并交付",
 				Executor: Executor{
 					Kind:  ExecutorAgent,
@@ -56,6 +57,24 @@ func validDeclaration() Declaration {
 					},
 				},
 			},
+			{
+				Key:          "done",
+				Name:         "已完成",
+				Category:     "done",
+				Color:        "#059669",
+				Description:  "终态归档",
+				Instructions: "终态归档",
+				Executor:     Executor{Kind: ExecutorNone},
+			},
+			{
+				Key:          "cancelled",
+				Name:         "已取消",
+				Category:     "closed",
+				Color:        "#475569",
+				Description:  "终态归档",
+				Instructions: "终态归档",
+				Executor:     Executor{Kind: ExecutorNone},
+			},
 		},
 	}
 }
@@ -71,8 +90,8 @@ func TestValidateRejectsConfirmationOnANonAgentColumn(t *testing.T) {
 
 func TestValidateRejectsASkippableTerminalColumn(t *testing.T) {
 	decl := validDeclaration()
-	decl.Columns[2].Category = "done"
-	decl.Columns[2].Skippable = true
+	decl.Columns[3].Category = "done"
+	decl.Columns[3].Skippable = true
 	if err := Validate(decl); err == nil || !strings.Contains(err.Error(), "terminal") {
 		t.Fatalf("Validate = %v, want a terminal skip rejection", err)
 	}
@@ -83,16 +102,6 @@ func TestValidateAcceptsNoneExecutorAndStageFlags(t *testing.T) {
 	decl.Columns[0].ConfirmBeforeAdvance = true
 	decl.Columns[0].Skippable = true
 	decl.Columns[1].Skippable = true
-	decl.Columns = append(decl.Columns,
-		Column{
-			Key: "entry", Name: "待办", Category: "unstarted", Color: "#64748b",
-			Description: "入口", Instructions: "入口", Executor: Executor{Kind: ExecutorNone},
-		},
-		Column{
-			Key: "done", Name: "Done", Category: "done", Color: "#16a34a",
-			Description: "完成", Instructions: "完成", Executor: Executor{Kind: ExecutorNone},
-		},
-	)
 	if err := Validate(decl); err != nil {
 		t.Fatalf("Validate: %v", err)
 	}
@@ -177,7 +186,7 @@ func TestValidateRejectsAPersonColumnWithNoAgentAfterIt(t *testing.T) {
 func TestValidateAcceptsAMemberExitWithoutAnAgentAfterIt(t *testing.T) {
 	decl := validDeclaration()
 	decl.Columns[1].MemberExit = true
-	decl.Columns = decl.Columns[:2]
+	decl.Columns = []Column{decl.Columns[0], decl.Columns[1], decl.Columns[3], decl.Columns[4]}
 
 	if err := Validate(decl); err != nil {
 		t.Fatalf("Validate rejected a member exit column: %v", err)
@@ -188,7 +197,8 @@ func TestValidateAcceptsAMemberExitWithoutAnAgentAfterIt(t *testing.T) {
 // pipeline, an entry station rather than a gate between two AI stages.
 func TestValidateAcceptsAPersonColumnAsTheEntryStation(t *testing.T) {
 	decl := validDeclaration()
-	decl.Columns = []Column{decl.Columns[1], decl.Columns[0], decl.Columns[2]}
+	decl.Columns = []Column{decl.Columns[0], decl.Columns[2], decl.Columns[3], decl.Columns[4]}
+	decl.Columns[0].Executor = Executor{Kind: ExecutorMember}
 	decl.InitialStatusKey = decl.Columns[0].Key
 
 	if err := Validate(decl); err != nil {
@@ -201,17 +211,13 @@ func TestValidateAcceptsAPersonColumnAsTheEntryStation(t *testing.T) {
 // the first column may be handed to a person without one before it.
 func TestValidateRejectsAPersonColumnWithNoAgentOrSquadBeforeIt(t *testing.T) {
 	decl := validDeclaration()
-	second := decl.Columns[1]
-	second.Key = "gate_2"
-	second.Name = "G2 确认"
-	decl.Columns = []Column{decl.Columns[1], second, decl.Columns[2]}
-	decl.InitialStatusKey = decl.Columns[0].Key
+	decl.Columns[0].Executor = Executor{Kind: ExecutorMember}
 
 	err := Validate(decl)
 	if err == nil {
 		t.Fatal("Validate accepted a person column that no agent or squad column precedes")
 	}
-	if !strings.Contains(err.Error(), "gate_2") {
+	if !strings.Contains(err.Error(), "gate_1") {
 		t.Fatalf("error %q does not name the column that is not a gate", err)
 	}
 }
@@ -347,5 +353,115 @@ func TestValidateRejectsAPipelineWithoutColumns(t *testing.T) {
 
 	if err := Validate(decl); err == nil {
 		t.Fatal("Validate accepted a pipeline without columns")
+	}
+}
+
+func TestValidateRequiresTheFixedStatuses(t *testing.T) {
+	for _, key := range []string{"todo", "done", "cancelled"} {
+		t.Run("missing "+key, func(t *testing.T) {
+			decl := validDeclaration()
+			kept := make([]Column, 0, len(decl.Columns))
+			for _, column := range decl.Columns {
+				if column.Key != key {
+					kept = append(kept, column)
+				}
+			}
+			decl.Columns = kept
+
+			if err := Validate(decl); err == nil || !strings.Contains(err.Error(), key) {
+				t.Fatalf("Validate = %v, want a missing %q rejection", err, key)
+			}
+		})
+	}
+}
+
+func TestValidateRejectsFixedStatusesOutOfPlace(t *testing.T) {
+	decl := validDeclaration()
+	decl.Columns[3], decl.Columns[4] = decl.Columns[4], decl.Columns[3]
+	if err := Validate(decl); err == nil || (!strings.Contains(err.Error(), "done") && !strings.Contains(err.Error(), "cancelled")) {
+		t.Fatalf("Validate = %v, want a fixed tail order rejection", err)
+	}
+
+	decl = validDeclaration()
+	decl.Columns[0], decl.Columns[1] = decl.Columns[1], decl.Columns[0]
+	if err := Validate(decl); err == nil || !strings.Contains(err.Error(), "todo") {
+		t.Fatalf("Validate = %v, want a fixed head order rejection", err)
+	}
+
+	decl = validDeclaration()
+	backlog := decl.Columns[0]
+	backlog.Key = "backlog"
+	backlog.Name = "需求池"
+	backlog.Executor = Executor{Kind: ExecutorNone}
+	decl.Columns = append([]Column{backlog}, decl.Columns...)
+	decl.Columns[0], decl.Columns[1] = decl.Columns[1], decl.Columns[0]
+	if err := Validate(decl); err == nil || !strings.Contains(err.Error(), "backlog") {
+		t.Fatalf("Validate = %v, want a backlog head order rejection", err)
+	}
+}
+
+func TestValidateRejectsAHandoffOnParkedOrTerminalColumns(t *testing.T) {
+	t.Run("parked backlog", func(t *testing.T) {
+		decl := validDeclaration()
+		backlog := decl.Columns[0]
+		backlog.Key = "backlog"
+		backlog.Category = "unstarted"
+		backlog.Executor = Executor{Kind: ExecutorAgent, Agent: Agent{Name: "Drafter"}}
+		decl.Columns = append([]Column{backlog}, decl.Columns...)
+
+		if err := Validate(decl); err == nil || !strings.Contains(err.Error(), "parked") {
+			t.Fatalf("Validate = %v, want a parked handoff rejection", err)
+		}
+	})
+
+	t.Run("done terminal", func(t *testing.T) {
+		decl := validDeclaration()
+		decl.Columns[3].Executor = Executor{Kind: ExecutorAgent, Agent: Agent{Name: "Drafter"}}
+		if err := Validate(decl); err == nil || !strings.Contains(err.Error(), "terminal") {
+			t.Fatalf("Validate = %v, want a terminal handoff rejection", err)
+		}
+	})
+}
+
+func TestValidateChecksStrictAndMaxReturnsRules(t *testing.T) {
+	decl := validDeclaration()
+	decl.Columns[2].Strict = true
+	decl.Columns[2].BackStatusKey = "todo"
+	if err := Validate(decl); err != nil {
+		t.Fatalf("Validate rejected a strict column: %v", err)
+	}
+
+	decl = validDeclaration()
+	decl.Columns[2].BackStatusKey = "todo"
+	decl.Columns[2].MaxReturns = 3
+	if err := Validate(decl); err == nil || !strings.Contains(err.Error(), "blocked") {
+		t.Fatalf("Validate = %v, want a missing blocked column rejection", err)
+	}
+
+	blocked := Column{
+		Key: "blocked", Name: "阻塞", Category: "started", Color: "#dc2626",
+		Description: "阻塞", Instructions: "阻塞", Executor: Executor{Kind: ExecutorMember}, MemberExit: true,
+	}
+	decl.Columns = append(decl.Columns[:3], append([]Column{blocked}, decl.Columns[3:]...)...)
+	if err := Validate(decl); err != nil {
+		t.Fatalf("Validate rejected max_returns with a blocked column: %v", err)
+	}
+
+	decl.Columns[2].MaxReturns = 21
+	if err := Validate(decl); err == nil || !strings.Contains(err.Error(), "20") {
+		t.Fatalf("Validate = %v, want a max returns limit rejection", err)
+	}
+}
+
+func TestValidateChecksStatusReferencesInInstructions(t *testing.T) {
+	decl := validDeclaration()
+	decl.Columns[0].Instructions = "完成后移至 {{status:stage_2}}"
+	if err := Validate(decl); err != nil {
+		t.Fatalf("Validate rejected a declared status reference: %v", err)
+	}
+
+	decl.Columns[0].Instructions = "完成后移至 {{status:nowhere}}"
+	if err := Validate(decl); err == nil || !strings.Contains(err.Error(), "nowhere") {
+		t.Fatalf("Validate = %v, want an undeclared status reference rejection", err)
 	}
 }

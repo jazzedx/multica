@@ -23,7 +23,7 @@
 - 浏览器只调用同源 `/pipeline-console/*`（避开被代理到 Go 后端的 `/api/*` 前缀）；所有 live 路由要求 Cookie 或 Authorization，并转发 `X-Workspace-ID`、`X-Workspace-Slug`、`X-CSRF-Token`。
 - `GET /pipeline-console/snapshot?mode=live&run=&issue=` 将 `run` / `issue` 原样传给 Go 聚合接口；Go 侧按运行 ID、根 Issue ID/编号或任一节点 Issue ID/编号（忽略大小写）过滤。
 - 工作流写入步骤字段：`status_key`、`handler {type,id}`、`instructions`、`confirm_before_advance`、`skippable`、`next_status_key`、`back_status_key`；`manual_gate` 由 `confirm_before_advance` 或 `handler.type === "member"` 派生。
-- 阻塞状态（`blocked`、`flow_blocked`，或状态名含「阻塞 / 需介入」）在 Go 投影中标记为节点 `status: "blocked"`，并以 `inbox.stuck` 中 `kind: "blocked"` 的条目呈现；此类条目不做通用卡住干预推荐，改为按该工位的 `next_status_key` / `back_status_key` 提供「恢复推进 / 退回修改」及「终止运行」，经 `POST /pipeline-console/followup`（`resume` + `resume_status_key` 或 `terminate`）写回原生 Issue 状态，由原生工作流交接给目标工位负责人重新派发。
+- 阻塞状态（`blocked`、`blocked`，或状态名含「阻塞 / 需介入」）在 Go 投影中标记为节点 `status: "blocked"`，并以 `inbox.stuck` 中 `kind: "blocked"` 的条目呈现；此类条目不做通用卡住干预推荐，改为按该工位的 `next_status_key` / `back_status_key` 提供「恢复推进 / 退回修改」及「终止运行」，经 `POST /pipeline-console/followup`（`resume` + `resume_status_key` 或 `terminate`）写回原生 Issue 状态，由原生工作流交接给目标工位负责人重新派发。
 
 ## 环境变量
 
