@@ -6569,7 +6569,7 @@ describe("MULT-231 L0→L1 split tree status accuracy", () => {
     expect(tree.querySelector('[data-split-ued="MULT-228"]')).toBeNull();
     expect(tree.querySelector('[data-split-status="MULT-228"]')?.textContent).toBe("方案设计");
     expect(tree.querySelector('[data-split-next-action="MULT-228"]')?.textContent).toContain(
-      "方案设计确认",
+      "等待方案设计完成",
     );
     expect(tree.querySelector('[data-split-pending="MULT-228"]')).toBeNull();
     expect(tree.textContent).not.toContain("待确认 0");

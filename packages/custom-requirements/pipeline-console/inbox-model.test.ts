@@ -653,7 +653,7 @@ describe("recommendStuckAction", () => {
 describe("blockedRouteTargets", () => {
   function station(overrides: Partial<ConsoleStation> = {}): ConsoleStation {
     return {
-      status_key: "flow_blocked",
+      status_key: "blocked",
       name: "阻塞/需介入",
       handler_type: "member",
       manual_gate: true,
@@ -665,24 +665,24 @@ describe("blockedRouteTargets", () => {
   }
 
   it("offers the configured next and back stations in order", () => {
-    expect(blockedRouteTargets(station(), "flow_blocked")).toEqual([
+    expect(blockedRouteTargets(station(), "blocked")).toEqual([
       { key: "flow_dev", role: "next" },
       { key: "flow_design", role: "back" },
     ]);
   });
 
   it("deduplicates targets and skips the current status", () => {
-    expect(blockedRouteTargets(station({ back_status_key: "flow_dev" }), "flow_blocked")).toEqual([
+    expect(blockedRouteTargets(station({ back_status_key: "flow_dev" }), "blocked")).toEqual([
       { key: "flow_dev", role: "next" },
     ]);
     expect(
-      blockedRouteTargets(station({ next_status_key: "flow_blocked", back_status_key: "" }), "flow_blocked"),
+      blockedRouteTargets(station({ next_status_key: "blocked", back_status_key: "" }), "blocked"),
     ).toEqual([]);
   });
 
   it("returns no targets when the station is missing", () => {
-    expect(blockedRouteTargets(null, "flow_blocked")).toEqual([]);
-    expect(blockedRouteTargets(undefined, "flow_blocked")).toEqual([]);
+    expect(blockedRouteTargets(null, "blocked")).toEqual([]);
+    expect(blockedRouteTargets(undefined, "blocked")).toEqual([]);
   });
 });
 

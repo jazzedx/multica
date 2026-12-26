@@ -211,15 +211,15 @@ function blockedItem(): InboxStuck {
     issue_id: "issue-blocked",
     issue_identifier: "MULT-245",
     gate_name: "阻塞/需介入",
-    station_key: "flow_blocked",
+    station_key: "blocked",
     station_name: "阻塞/需介入",
-    status_key: "flow_blocked",
-    issue_status: "flow_blocked",
+    status_key: "blocked",
+    issue_status: "blocked",
     reason: "集成冲突排查：需先决定 fea_wfd 与 main 的集成顺序",
     can_redispatch: false,
     can_takeover: false,
     can_terminate: true,
-    node_station_key: "flow_blocked",
+    node_station_key: "blocked",
     node_station_name: "阻塞/需介入",
     run_status: "in_progress",
     run_status_reason: "阻塞/需介入需要人工处理后恢复到流程工位",
@@ -238,7 +238,7 @@ function blockedEnvelope(item: InboxStuck): SnapshotEnvelope {
   if (!env.available) return env;
   const base = env.snapshot;
   const others = base.workflow.stations.filter(
-    (station) => !["flow_blocked", "flow_dev", "flow_design"].includes(station.status_key),
+    (station) => !["blocked", "flow_dev", "flow_design"].includes(station.status_key),
   );
   const stations = [
     ...others,
@@ -257,7 +257,7 @@ function blockedEnvelope(item: InboxStuck): SnapshotEnvelope {
       evidence_required: [],
     },
     {
-      status_key: "flow_blocked",
+      status_key: "blocked",
       name: "阻塞/需介入",
       handler_type: "member",
       manual_gate: true,
@@ -871,7 +871,7 @@ describe("Stage 2 inbox follow-up actions", () => {
       resume_status_key: "flow_dev",
       actor: "xhb",
       comment: "决定先集成分支后再继续",
-      expected: { node_status: "blocked", issue_status: "flow_blocked", active_task_id: null },
+      expected: { node_status: "blocked", issue_status: "blocked", active_task_id: null },
     });
     expect(body.task_id).toBeUndefined();
   });
@@ -900,7 +900,7 @@ describe("Stage 2 inbox follow-up actions", () => {
     expect(body).toMatchObject({
       action: "terminate",
       node_id: "issue-blocked",
-      expected: { node_status: "blocked", issue_status: "flow_blocked", active_task_id: null },
+      expected: { node_status: "blocked", issue_status: "blocked", active_task_id: null },
     });
     expect(body.resume_status_key).toBeUndefined();
   });
