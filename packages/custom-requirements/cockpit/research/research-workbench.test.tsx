@@ -747,19 +747,19 @@ describe("ResearchWorkbench three-column layout", () => {
     expect((nav.querySelector('[data-domain="conflict"]') as HTMLElement).textContent).toContain("0");
     expect((nav.querySelector('[data-domain="output"]') as HTMLElement).textContent).toContain("1");
 
-    const center = screen.getByRole("region", { name: RESEARCH_COPY.overviewTitle });
-    expect(within(center).getByRole("button", { name: RESEARCH_COPY.topDeliverOpen })).toBeTruthy();
-    const moreButton = within(center).getByRole("button", { name: RESEARCH_COPY.toolbarMore });
+    const toolbar = document.querySelector("[data-knowledge-toolbar]") as HTMLElement;
+    expect(within(toolbar).getByRole("button", { name: RESEARCH_COPY.topDeliverOpen })).toBeTruthy();
+    const moreButton = within(toolbar).getByRole("button", { name: RESEARCH_COPY.toolbarMore });
     expect(moreButton.getAttribute("aria-expanded")).toBe("false");
-    expect(within(center).queryByRole("button", { name: RESEARCH_COPY.exportSheet })).toBeNull();
-    expect(within(center).queryByRole("button", { name: RESEARCH_COPY.lockAndPush })).toBeNull();
+    expect(within(toolbar).queryByRole("button", { name: RESEARCH_COPY.exportSheet })).toBeNull();
+    expect(within(toolbar).queryByRole("button", { name: RESEARCH_COPY.lockAndPush })).toBeNull();
     fireEvent.click(moreButton);
     expect(moreButton.getAttribute("aria-expanded")).toBe("true");
-    expect(within(center).getByRole("menuitem", { name: RESEARCH_COPY.exportSheet })).toBeTruthy();
-    expect(within(center).getByRole("menuitem", { name: RESEARCH_COPY.lockAndPush })).toBeTruthy();
+    expect(within(toolbar).getByRole("menuitem", { name: RESEARCH_COPY.exportSheet })).toBeTruthy();
+    expect(within(toolbar).getByRole("menuitem", { name: RESEARCH_COPY.lockAndPush })).toBeTruthy();
     fireEvent.click(moreButton);
     expect(moreButton.getAttribute("aria-expanded")).toBe("false");
-    expect(within(center).getByTitle(RESEARCH_COPY.diffToggleHint)).toBeTruthy();
+    expect(within(toolbar).getByTitle(RESEARCH_COPY.diffToggleHint)).toBeTruthy();
 
     expect(document.querySelector('[data-material="MAT-001"]')).toBeTruthy();
     for (const key of ["all", "mod", "flow", "rule", "const", "other", "conflict", "output"]) {
@@ -2247,6 +2247,8 @@ describe("ResearchWorkbench assistant", () => {
     await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
     const card = document.querySelector('[data-entry="BR-001"]') as HTMLElement;
     fireEvent.click(card.querySelector("button") as HTMLElement);
+    // Selecting a knowledge card puts its detail in the right rail; switch back to the assistant tab.
+    fireEvent.click(document.querySelector('[data-right-tab="assistant"]') as HTMLElement);
 
     const panel = screen.getByRole("region", { name: RESEARCH_COPY.agentRailTitle });
     fireEvent.change(within(panel).getByLabelText(RESEARCH_COPY.agentInputLabel), {
@@ -2537,10 +2539,10 @@ describe("ResearchWorkbench empty-state deliver convergence", () => {
     await waitForCatalog();
     await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
 
-    const center = screen.getByRole("region", { name: RESEARCH_COPY.overviewTitle });
-    expect(within(center).getByRole("button", { name: RESEARCH_COPY.topDeliverOpen })).toBeTruthy();
+    const toolbar = document.querySelector("[data-knowledge-toolbar]") as HTMLElement;
+    expect(within(toolbar).getByRole("button", { name: RESEARCH_COPY.topDeliverOpen })).toBeTruthy();
     expect(document.querySelector("[data-deliver-open]")).toBeTruthy();
-    const filterGroup = screen.getByRole("group", { name: RESEARCH_COPY.filterLabel });
+    const filterGroup = within(toolbar).getByRole("group", { name: RESEARCH_COPY.filterLabel });
     for (const key of ["all", "pending", "added", "revised", "conflict", "locked", "deprecated"]) {
       expect(filterGroup.querySelector(`[data-filter="${key}"]`)).toBeTruthy();
     }
@@ -4322,8 +4324,8 @@ describe("ResearchWorkbench topbar delivery, extraction badges and material mult
     renderWorkbench();
     await waitForCatalog();
 
-    const center = screen.getByRole("region", { name: RESEARCH_COPY.overviewTitle });
-    const topButton = within(center).getByRole("button", { name: RESEARCH_COPY.topDeliverOpen });
+    const toolbar = document.querySelector("[data-knowledge-toolbar]") as HTMLElement;
+    const topButton = within(toolbar).getByRole("button", { name: RESEARCH_COPY.topDeliverOpen });
     const leftButton = document.querySelector("[data-deliver-open]") as HTMLButtonElement;
     expect(topButton.getAttribute("aria-expanded")).toBe("false");
     expect(leftButton.getAttribute("aria-expanded")).toBe("false");
@@ -4790,7 +4792,15 @@ describe("ResearchWorkbench viewport-bounded layout (MULT-136)", () => {
     const canvas = screen.getByRole("region", { name: RESEARCH_COPY.overviewTitle });
     expect(layout.contains(canvas)).toBe(true);
     expect(canvas.className).toContain("min-h-0");
-    expect(canvas.className).toContain("overflow-y-auto");
+    expect(canvas.className).toContain("overflow-hidden");
+    const list = document.querySelector("[data-knowledge-list]") as HTMLElement;
+    expect(list).toBeTruthy();
+    expect(list.className).toContain("overflow-y-auto");
+    expect(list.className).toContain("min-h-0");
+    expect(list.className).toContain("flex-1");
+    const toolbar = document.querySelector("[data-knowledge-toolbar]") as HTMLElement;
+    expect(toolbar).toBeTruthy();
+    expect(toolbar.contains(list)).toBe(false);
 
     const aside = screen.getByRole("complementary", { name: RESEARCH_COPY.agentRailTitle });
     expect(layout.contains(aside)).toBe(true);
@@ -5472,20 +5482,20 @@ describe("ResearchWorkbench stage-5 canvas noise and toolbar hierarchy (MULT-140
     await waitForCatalog();
     await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
 
-    const center = screen.getByRole("region", { name: RESEARCH_COPY.overviewTitle });
-    expect(within(center).getByRole("button", { name: RESEARCH_COPY.topDeliverOpen })).toBeTruthy();
-    expect(within(center).getByTitle(RESEARCH_COPY.diffToggleHint)).toBeTruthy();
-    expect(within(center).queryByRole("button", { name: RESEARCH_COPY.exportSheet })).toBeNull();
-    expect(within(center).queryByRole("button", { name: RESEARCH_COPY.lockAndPush })).toBeNull();
-    expect(within(center).queryByRole("menu", { name: RESEARCH_COPY.toolbarMoreLabel })).toBeNull();
+    const toolbar = document.querySelector("[data-knowledge-toolbar]") as HTMLElement;
+    expect(within(toolbar).getByRole("button", { name: RESEARCH_COPY.topDeliverOpen })).toBeTruthy();
+    expect(within(toolbar).getByTitle(RESEARCH_COPY.diffToggleHint)).toBeTruthy();
+    expect(within(toolbar).queryByRole("button", { name: RESEARCH_COPY.exportSheet })).toBeNull();
+    expect(within(toolbar).queryByRole("button", { name: RESEARCH_COPY.lockAndPush })).toBeNull();
+    expect(within(toolbar).queryByRole("menu", { name: RESEARCH_COPY.toolbarMoreLabel })).toBeNull();
 
-    const more = within(center).getByRole("button", { name: RESEARCH_COPY.toolbarMore });
+    const more = within(toolbar).getByRole("button", { name: RESEARCH_COPY.toolbarMore });
     fireEvent.click(more);
-    const menu = await within(center).findByRole("menu", { name: RESEARCH_COPY.toolbarMoreLabel });
+    const menu = await within(toolbar).findByRole("menu", { name: RESEARCH_COPY.toolbarMoreLabel });
     expect(within(menu).getAllByRole("menuitem")).toHaveLength(2);
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() =>
-      expect(within(center).queryByRole("menu", { name: RESEARCH_COPY.toolbarMoreLabel })).toBeNull(),
+      expect(within(toolbar).queryByRole("menu", { name: RESEARCH_COPY.toolbarMoreLabel })).toBeNull(),
     );
   });
 });
@@ -7467,6 +7477,222 @@ describe("VTX-352 gaps and requirement spec wiring", () => {
       expect(
         document.querySelector('[data-gap-check="GAP-Q-OQ-001"]')?.getAttribute("aria-checked"),
       ).not.toBe("true"),
+    );
+  });
+});
+
+describe("ResearchWorkbench knowledge layout (VTX-435)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function narrowMatchMedia() {
+    return vi.fn().mockImplementation((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+  }
+
+  it("N1: renders a single fixed nav layer with toolbar, directory column and list", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+
+    const main = document.querySelector("[data-knowledge-main]") as HTMLElement;
+    expect(main).toBeTruthy();
+    const toolbar = document.querySelector("[data-knowledge-toolbar]") as HTMLElement;
+    expect(toolbar).toBeTruthy();
+    expect(toolbar.querySelectorAll("[data-knowledge-view]")).toHaveLength(5);
+    expect(toolbar.querySelectorAll("[data-filter]")).toHaveLength(7);
+    expect(within(toolbar).getByText(RESEARCH_COPY.canvasAll)).toBeTruthy();
+    expect(within(toolbar).getByText(RESEARCH_COPY.scopeAll)).toBeTruthy();
+
+    const directoryCol = document.querySelector("[data-knowledge-directory-col]") as HTMLElement;
+    expect(directoryCol).toBeTruthy();
+    expect(
+      within(directoryCol).getByRole("navigation", { name: RESEARCH_COPY.knowledge.directoryLabel }),
+    ).toBeTruthy();
+
+    const list = document.querySelector("[data-knowledge-list]") as HTMLElement;
+    expect(list).toBeTruthy();
+    expect(within(list).getByText("退款规则")).toBeTruthy();
+    expect(list.querySelector('[data-entry="BR-001"]')).toBeTruthy();
+    expect(toolbar.contains(list)).toBe(false);
+    expect(list.contains(toolbar)).toBe(false);
+  });
+
+  it("N2: shows the assistant rail with no detail when no knowledge page is selected", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+
+    expect(document.querySelector("[data-knowledge-page]")).toBeNull();
+    expect(document.querySelector("[data-right-tab]")).toBeNull();
+    const aside = screen.getByRole("complementary", { name: RESEARCH_COPY.agentRailTitle });
+    expect(aside.querySelector("[data-agent-conversation]")).toBeTruthy();
+  });
+
+  it("N3: selects a knowledge page from the directory into the right rail without displacing the list", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+
+    fireEvent.click(document.querySelector('[data-directory-page="BR-001"]') as HTMLElement);
+    await waitFor(() =>
+      expect(document.querySelector('[data-knowledge-page="BR-001"]')).toBeTruthy(),
+    );
+    const page = document.querySelector('[data-knowledge-page="BR-001"]') as HTMLElement;
+    const aside = screen.getByRole("complementary", { name: RESEARCH_COPY.agentRailTitle });
+    expect(aside.contains(page)).toBe(true);
+    expect(document.querySelector("[data-knowledge-detail]")?.contains(page)).toBe(true);
+    expect(document.querySelector("[data-knowledge-list]")?.contains(page)).toBe(false);
+    expect(
+      document.querySelector('[data-right-tab="detail"]')?.getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(
+      document.querySelector('[data-right-tab="assistant"]')?.getAttribute("aria-pressed"),
+    ).toBe("false");
+  });
+
+  it("N4: switches the right rail between the knowledge detail and the assistant without losing the conversation", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+    fireEvent.click(document.querySelector('[data-directory-page="BR-001"]') as HTMLElement);
+    await waitFor(() =>
+      expect(document.querySelector('[data-knowledge-page="BR-001"]')).toBeTruthy(),
+    );
+
+    fireEvent.click(document.querySelector('[data-right-tab="assistant"]') as HTMLElement);
+    await waitFor(() =>
+      expect((document.querySelector("[data-knowledge-detail]") as HTMLElement).hidden).toBe(true),
+    );
+    const assistantPanel = document.querySelector("[data-assistant-panel]") as HTMLElement;
+    expect(assistantPanel.hidden).toBe(false);
+    expect(assistantPanel.querySelector("[data-agent-conversation]")).toBeTruthy();
+
+    fireEvent.click(document.querySelector('[data-right-tab="detail"]') as HTMLElement);
+    await waitFor(() =>
+      expect((document.querySelector("[data-knowledge-detail]") as HTMLElement).hidden).toBe(false),
+    );
+    expect((document.querySelector("[data-assistant-panel]") as HTMLElement).hidden).toBe(true);
+  });
+
+  it("N5: opens the detail tab for the ?page= deep link", async () => {
+    mocks.search = "?project=p1&zone=knowledge&page=BR-001";
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() =>
+      expect(document.querySelector('[data-knowledge-page="BR-001"]')).toBeTruthy(),
+    );
+    expect(
+      document.querySelector('[data-right-tab="detail"]')?.getAttribute("aria-pressed"),
+    ).toBe("true");
+    const aside = screen.getByRole("complementary", { name: RESEARCH_COPY.agentRailTitle });
+    expect(aside.querySelector('[data-knowledge-page="BR-001"]')).toBeTruthy();
+  });
+
+  it("N6: keeps the nav mounted and resets the list scroll on view or filter changes", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+
+    const nav = document.querySelector("[data-knowledge-nav]") as HTMLElement;
+    const list = document.querySelector("[data-knowledge-list]") as HTMLElement;
+    const directoryCol = document.querySelector("[data-knowledge-directory-col]") as HTMLElement;
+    list.scrollTop = 200;
+    directoryCol.scrollTop = 120;
+
+    fireEvent.click(document.querySelector('[data-knowledge-view="review"]') as HTMLElement);
+    await waitFor(() => expect(document.querySelector("[data-review-queue]")).toBeTruthy());
+    fireEvent.click(document.querySelector('[data-knowledge-view="pages"]') as HTMLElement);
+    await waitFor(() => expect(document.querySelector("[data-knowledge-list]")).toBeTruthy());
+    expect(document.querySelector("[data-knowledge-nav]")).toBe(nav);
+
+    const listAgain = document.querySelector("[data-knowledge-list]") as HTMLElement;
+    listAgain.scrollTop = 200;
+    fireEvent.click(document.querySelector('[data-filter="pending"]') as HTMLElement);
+    await waitFor(() => expect(listAgain.scrollTop).toBe(0));
+    expect(directoryCol.scrollTop).toBe(120);
+  });
+
+  it("N7: shares the nav across all five views and hides page-only chrome outside pages", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector("[data-entry=\"BR-001\"]")).toBeTruthy());
+
+    const expectations: Array<[string, string]> = [
+      ["index", "[data-index-category]"],
+      ["lint", "[data-lint-group]"],
+      ["review", "[data-review-queue]"],
+      ["conflict", "[data-conflict-arbitration-empty]"],
+    ];
+    for (const [view, selector] of expectations) {
+      fireEvent.click(document.querySelector(`[data-knowledge-view="${view}"]`) as HTMLElement);
+      await waitFor(() => expect(document.querySelector(selector)).toBeTruthy());
+      expect(document.querySelector("[data-knowledge-toolbar]")).toBeTruthy();
+      expect(document.querySelector("[data-knowledge-directory-col]")).toBeTruthy();
+      expect(document.querySelector("[data-filter]")).toBeNull();
+    }
+    fireEvent.click(document.querySelector('[data-knowledge-view="pages"]') as HTMLElement);
+    await waitFor(() => expect(document.querySelector("[data-knowledge-list]")).toBeTruthy());
+    expect(document.querySelectorAll("[data-filter]")).toHaveLength(7);
+  });
+
+  it("N8: degrades the directory and detail to drawers below 1440px", async () => {
+    vi.stubGlobal("matchMedia", narrowMatchMedia());
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+
+    expect(document.querySelector("[data-knowledge-directory-col]")).toBeNull();
+    const toggle = document.querySelector("[data-dir-toggle]") as HTMLElement;
+    expect(toggle).toBeTruthy();
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(document.querySelector("[data-dir-drawer]")).toBeTruthy(),
+    );
+    const drawer = document.querySelector("[data-dir-drawer]") as HTMLElement;
+    expect(
+      within(drawer).getByRole("navigation", { name: RESEARCH_COPY.knowledge.directoryLabel }),
+    ).toBeTruthy();
+
+    fireEvent.click(within(drawer).getByText("退款规则").closest("button") as HTMLElement);
+    await waitFor(() =>
+      expect(document.querySelector("[data-detail-drawer]")).toBeTruthy(),
+    );
+    expect(document.querySelector("[data-knowledge-directory-col]")).toBeNull();
+    const detailDrawer = document.querySelector("[data-detail-drawer]") as HTMLElement;
+    expect(detailDrawer.querySelector('[data-knowledge-page="BR-001"]')).toBeTruthy();
+    expect(document.querySelector("[data-right-tab]")).toBeNull();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() =>
+      expect(document.querySelector("[data-detail-drawer]")).toBeNull(),
+    );
+    expect(mocks.push).toHaveBeenLastCalledWith(expect.stringContaining("page=BR-001"));
+  });
+
+  it("N9: keeps the directory filter empty state and clear action inside the directory column", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    const directoryCol = document.querySelector("[data-knowledge-directory-col]") as HTMLElement;
+    const search = directoryCol.querySelector('input[type="search"]') as HTMLInputElement;
+    fireEvent.change(search, { target: { value: "不存在的关键词" } });
+    await waitFor(() =>
+      expect(within(directoryCol).getByText(RESEARCH_COPY.knowledge.filterEmpty)).toBeTruthy(),
+    );
+    fireEvent.click(
+      within(directoryCol).getByRole("button", { name: RESEARCH_COPY.knowledge.filterClear }),
+    );
+    await waitFor(() =>
+      expect(directoryCol.querySelectorAll("[data-directory-category]")).toHaveLength(6),
     );
   });
 });

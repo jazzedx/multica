@@ -126,19 +126,23 @@ export function KnowledgeDirectory({
           aria-current={selectedEntryId === page.id ? "true" : undefined}
           onClick={() => onSelectPage(page.id)}
           className={cn(
-            "flex w-full min-w-0 items-center gap-1.5 rounded-md px-2 py-1 text-left text-caption transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40",
+            "flex w-full min-w-0 flex-col gap-0.5 rounded-md px-2 py-1 text-left text-caption transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40",
             selectedEntryId === page.id && "bg-primary/10 font-medium text-primary",
             focusRing,
           )}
         >
-          <span className="shrink-0 font-mono text-muted-foreground">{page.id}</span>
-          <span className="min-w-0 flex-1 truncate">{page.title}</span>
-          {(page.entry.secondaryType ?? "").trim() ? (
-            <Badge variant="outline" className="shrink-0" data-directory-secondary={page.entry.secondaryType}>
-              {page.entry.secondaryType}
-            </Badge>
-          ) : null}
-          <KnowledgeStateBadge state={pageStateValue} />
+          <span className="flex min-w-0 items-baseline gap-1.5">
+            <span className="shrink-0 font-mono text-muted-foreground">{page.id}</span>
+            <span className="min-w-0 flex-1 truncate">{page.title}</span>
+          </span>
+          <span className="flex flex-wrap items-center gap-1">
+            {(page.entry.secondaryType ?? "").trim() ? (
+              <Badge variant="outline" className="shrink-0" data-directory-secondary={page.entry.secondaryType}>
+                {page.entry.secondaryType}
+              </Badge>
+            ) : null}
+            <KnowledgeStateBadge state={pageStateValue} />
+          </span>
         </button>
       </li>
     );
@@ -146,20 +150,20 @@ export function KnowledgeDirectory({
 
   return (
     <nav aria-label={RESEARCH_COPY.knowledge.directoryLabel} className="grid min-w-0 gap-2 rounded-xl border border-surface-border bg-background p-2.5">
-      <div className="flex min-w-0 flex-wrap items-center gap-1.5" role="group" aria-label={RESEARCH_COPY.knowledge.filterLabel}>
+      <div className="grid min-w-0 grid-cols-2 gap-1.5" role="group" aria-label={RESEARCH_COPY.knowledge.filterLabel}>
         <input
           type="search"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           aria-label={RESEARCH_COPY.knowledge.filterSearchPlaceholder}
           placeholder={RESEARCH_COPY.knowledge.filterSearchPlaceholder}
-          className={cn(inputClass, "flex-1 basis-40")}
+          className={cn(inputClass, "col-span-2 w-full")}
         />
         <select
           value={categoryKey}
           onChange={(event) => setCategoryKey(event.target.value)}
           aria-label={RESEARCH_COPY.knowledge.filterCategoryAll}
-          className={inputClass}
+          className={cn(inputClass, "min-w-0 w-full")}
         >
           <option value="">{RESEARCH_COPY.knowledge.filterCategoryAll}</option>
           {catalog.knowledge.map((category) => (
@@ -172,7 +176,7 @@ export function KnowledgeDirectory({
           value={secondaryType}
           onChange={(event) => setSecondaryType(event.target.value)}
           aria-label={RESEARCH_COPY.knowledge.filterSecondaryAll}
-          className={inputClass}
+          className={cn(inputClass, "min-w-0 w-full")}
         >
           <option value="">{RESEARCH_COPY.knowledge.filterSecondaryAll}</option>
           {SECONDARY_TYPE_OPTIONS.map((value) => (
@@ -185,7 +189,7 @@ export function KnowledgeDirectory({
           value={flowStage}
           onChange={(event) => setFlowStage(event.target.value)}
           aria-label={RESEARCH_COPY.knowledge.filterFlowAll}
-          className={inputClass}
+          className={cn(inputClass, "min-w-0 w-full")}
         >
           <option value="">{RESEARCH_COPY.knowledge.filterFlowAll}</option>
           {FLOW_STAGES.map((value) => (
@@ -198,7 +202,7 @@ export function KnowledgeDirectory({
           value={state}
           onChange={(event) => setState(event.target.value as KnowledgePageState | "")}
           aria-label={RESEARCH_COPY.knowledge.filterStateAll}
-          className={inputClass}
+          className={cn(inputClass, "min-w-0 w-full")}
         >
           <option value="">{RESEARCH_COPY.knowledge.filterStateAll}</option>
           {PAGE_STATES.map((value) => (
