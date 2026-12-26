@@ -51,7 +51,9 @@ function sanitizeResearchTarget(value: unknown): ResearchWorkbenchTarget | null 
     const entry = value[key];
     if (typeof entry === "string" || entry === null) target[key] = entry;
   }
-  if (value.intake === "material" || value.intake === null) target.intake = value.intake;
+  if (value.intake === "material" || value.intake === null) {
+    target.intake = value.intake;
+  }
   return target;
 }
 

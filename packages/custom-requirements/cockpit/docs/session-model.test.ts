@@ -114,6 +114,43 @@ describe("docs session model", () => {
     expect(snapshot?.lastSession).toBeNull();
   });
 
+  it("accepts only intake=material in a stored research target", () => {
+    const storage = window.sessionStorage;
+    const withTarget = (target: unknown) =>
+      JSON.stringify({
+        version: DOCS_SESSION_VERSION,
+        composerText: "",
+        references: [],
+        turns: [
+          {
+            id: "t1",
+            role: "assistant",
+            text: "交接",
+            route: {
+              intent: "research",
+              target: "research",
+              title: "标题",
+              description: "说明",
+              nextStepAction: "动作",
+              researchTarget: target,
+            },
+          },
+        ],
+        lastSession: null,
+      });
+
+    storage.setItem(KEY, withTarget({ zone: "materials", intake: "material" }));
+    expect(readDocsSession(storage, KEY)?.turns[0]?.route?.researchTarget).toEqual({
+      zone: "materials",
+      intake: "material",
+    });
+
+    storage.setItem(KEY, withTarget({ zone: "materials", intake: "bogus" }));
+    expect(readDocsSession(storage, KEY)?.turns[0]?.route?.researchTarget).toEqual({
+      zone: "materials",
+    });
+  });
+
   it("keeps at most the last 50 turns", () => {
     const turns = Array.from({ length: DOCS_SESSION_MAX_TURNS + 5 }, (_, index) => turn(index));
     writeDocsSession(window.sessionStorage, KEY, {

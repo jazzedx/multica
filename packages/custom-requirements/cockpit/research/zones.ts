@@ -51,8 +51,10 @@ const LEGACY_ZONE_PARAMS: Readonly<Record<string, ResearchZoneId>> = {
 export interface ResearchZoneResolution {
   zone: ResearchZoneId;
   /**
-   * `zone=materials` is the docs-workbench "add material" hand-off: it still
-   * opens the material intake dialog once on arrival.
+   * One-shot hand-off: only `?zone=materials&intake=material` opens the
+   * material intake dialog on arrival. The workbench consumes `intake` from
+   * the URL so a reload, close or submit never reopens it. Plain
+   * `?zone=materials` lands on the materials zone without opening the dialog.
    */
   openDeliver: boolean;
 }
@@ -87,10 +89,17 @@ export function resolveResearchZone(searchParams: {
     return { zone: "overview", openDeliver: false };
   }
   const intake = searchParams.intake?.trim() ?? "";
-  return {
-    zone,
-    openDeliver: zone === "materials" && intake === "material",
-  };
+  return { zone, openDeliver: zone === "materials" && intake === "material" };
+}
+
+/**
+ * Drops the one-shot `intake` hand-off param while keeping every other param
+ * in its original order. Returns the query string without a leading `?`.
+ */
+export function stripResearchIntake(search: URLSearchParams | string): string {
+  const params = new URLSearchParams(search);
+  params.delete("intake");
+  return params.toString();
 }
 
 /** True when the zone uses the knowledge workspace (directory + canvas). */

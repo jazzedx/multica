@@ -18,6 +18,7 @@ function requirementRow(
     status: "产品分析",
     priority: "必达",
     specStatus: "draft",
+    approvedGates: [],
     openQuestions: 0,
     slices: { done: 0, total: 0 },
     todos: [],
@@ -74,13 +75,13 @@ describe("EpicSelector", () => {
     const selector = document.querySelector("[data-epic-selector]") as HTMLElement;
     const active = selector.querySelector('[data-epic-pick="EPIC-1"]') as HTMLButtonElement;
     expect(active.getAttribute("aria-pressed")).toBe("true");
-    expect(selector.querySelector('[data-epic-status="EPIC-1"]')?.textContent).toBe("PRD 定稿");
+    expect(selector.querySelector('[data-epic-status="EPIC-1"]')?.textContent).toBe("PRD/UED");
     expect(selector.querySelector('[data-epic-gate="EPIC-1"]')?.textContent).toContain("PRD 确认");
     expect(selector.querySelector('[data-epic-children="EPIC-1"]')?.textContent).toBe("已拆分 1 条");
     expect(selector.querySelector('[data-epic-next-action="EPIC-2"]')?.textContent).toContain(
       "等待方案设计完成",
     );
-    expect(selector.querySelector('[data-epic-status="EPIC-3"]')?.textContent).toBe("已完成");
+    expect(selector.querySelector('[data-epic-status="EPIC-3"]')?.textContent).toBe("已交付");
     expect(selector.querySelector('[data-epic-gate="EPIC-3"]')).toBeNull();
   });
 

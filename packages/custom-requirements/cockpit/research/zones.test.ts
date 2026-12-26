@@ -9,6 +9,7 @@ import {
   parseKnowledgeFilterParams,
   researchZoneParam,
   resolveResearchZone,
+  stripResearchIntake,
 } from "./zones";
 
 describe("research zones model", () => {
@@ -59,16 +60,49 @@ describe("research zones model", () => {
     });
   });
 
-  it("keeps zone=materials on the materials primary view unless intake=material", () => {
+  it("lands on the materials zone without opening the intake dialog for plain zone=materials", () => {
     expect(resolveResearchZone({ zone: "materials" })).toEqual({
       zone: "materials",
       openDeliver: false,
     });
+  });
+
+  it("opens the intake dialog only for the one-shot intake=material hand-off", () => {
     expect(resolveResearchZone({ zone: "materials", intake: "material" })).toEqual({
       zone: "materials",
       openDeliver: true,
     });
-    expect(resolveResearchZone({ zone: "knowledge", intake: "material" }).openDeliver).toBe(false);
+    expect(resolveResearchZone({ zone: "materials", intake: " material " })).toEqual({
+      zone: "materials",
+      openDeliver: true,
+    });
+    expect(resolveResearchZone({ zone: "materials", intake: "" }).openDeliver).toBe(false);
+    expect(resolveResearchZone({ zone: "materials", intake: "bogus" }).openDeliver).toBe(false);
+    expect(resolveResearchZone({ intake: "material" })).toEqual({
+      zone: "overview",
+      openDeliver: false,
+    });
+    expect(resolveResearchZone({ zone: "knowledge", intake: "material" })).toEqual({
+      zone: "knowledge",
+      openDeliver: false,
+    });
+    expect(resolveResearchZone({ zone: "materials", entry: "BR-001", intake: "material" })).toEqual({
+      zone: "knowledge",
+      openDeliver: false,
+    });
+  });
+
+  it("strips only the intake param while keeping the rest in order", () => {
+    expect(stripResearchIntake("project=p1&zone=materials&intake=material")).toBe(
+      "project=p1&zone=materials",
+    );
+    expect(stripResearchIntake(new URLSearchParams("?project=p1&intake=material&req=REQ-1"))).toBe(
+      "project=p1&req=REQ-1",
+    );
+    expect(stripResearchIntake(new URLSearchParams("project=p1&zone=materials"))).toBe(
+      "project=p1&zone=materials",
+    );
+    expect(stripResearchIntake(new URLSearchParams("intake=material"))).toBe("");
   });
 
   it("resolves the knowledge, gaps and deliverables zones", () => {
