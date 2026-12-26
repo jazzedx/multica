@@ -106,6 +106,9 @@ const DEV_STATUS_KEYS = new Set([
   // Linear R&D pipeline nodes (MULT-237).
   "flow_design",
   "flow_design_review",
+  "flow_dev",
+  "flow_self_review",
+  "flow_test",
   "flow_review",
   "flow_merge",
   "station_8",
@@ -191,7 +194,9 @@ export function requirementLifecycleState(
 
 export function requirementLifecycleLabel(requirement: WorkbenchRequirement): string {
   const statusKey = requirement.statusKey?.trim() ?? "";
-  if (isLinearPipelineStatus(statusKey)) return LIFECYCLE_LABELS[requirementLifecycleState(requirement)];
+  if (isLinearPipelineStatus(statusKey)) {
+    return LIFECYCLE_LABELS[requirementLifecycleState(requirement)];
+  }
   if (statusKey && !isKnownLegacyStatusKey(statusKey)) return LIFECYCLE_LABELS.unknown;
   if (requirement.lifecycleLabel) return requirement.lifecycleLabel;
   return LIFECYCLE_LABELS[requirementLifecycleState(requirement)];

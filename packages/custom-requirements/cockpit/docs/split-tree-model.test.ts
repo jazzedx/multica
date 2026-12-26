@@ -225,7 +225,7 @@ describe("L0→L1 split tree projection", () => {
     const presentation = trees[0]!.presentation;
     expect(presentation.stageLabel).toBe("方案设计");
     expect(presentation.gate).toBeNull();
-    expect(presentation.nextActionLabel).toBe("方案设计确认");
+    expect(presentation.nextActionLabel).toBe("等待方案设计完成");
     expect(presentation.prdApplicable).toBe(false);
     expect(presentation.uedApplicable).toBe(false);
     expect(presentation.nodeKind).toBe("l1");

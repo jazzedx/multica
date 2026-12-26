@@ -68,12 +68,36 @@ describe("planWorkflowStage", () => {
 
   it("offers skipping the next skippable stage", () => {
     const dev = planWorkflowStage({ steps: STEPS }, "flow_dev", categoryOf);
-    expect(dev?.advance.to).toBe("stage_4");
+    expect(dev?.advance?.to).toBe("stage_4");
     expect(dev?.skip).toEqual({ to: "flow_review", skippedKey: "stage_4" });
 
     const test = planWorkflowStage({ steps: STEPS }, "stage_4", categoryOf);
-    expect(test?.advance.to).toBe("flow_review");
+    expect(test?.advance?.to).toBe("flow_review");
     expect(test?.skip).toEqual({ to: "flow_merge", skippedKey: "flow_review" });
+  });
+
+  it("offers skipping the next skippable stage from a stage that advances on its own", () => {
+    const steps: IssueWorkflowStep[] = [
+      { status_key: "todo", handler: { type: "none" }, instructions: "", next_status_key: "dev" },
+      {
+        status_key: "dev",
+        handler: { type: "agent", id: "agent-dev" },
+        instructions: "",
+        next_status_key: "self_review",
+      },
+      {
+        status_key: "self_review",
+        handler: { type: "agent", id: "agent-review" },
+        instructions: "",
+        skippable: true,
+        next_status_key: "test",
+      },
+      { status_key: "test", handler: { type: "agent", id: "agent-test" }, instructions: "", next_status_key: "done" },
+      { status_key: "done", handler: { type: "none" }, instructions: "" },
+    ];
+    const plan = planWorkflowStage({ steps }, "dev", categoryOf);
+    expect(plan?.advance).toBeNull();
+    expect(plan?.skip).toEqual({ to: "test", skippedKey: "self_review" });
   });
 
   it("treats a person-handled stage as an approval", () => {
@@ -85,7 +109,7 @@ describe("planWorkflowStage", () => {
 
   it("confirms the last stage into done and offers nothing at terminal or off-path statuses", () => {
     const merge = planWorkflowStage({ steps: STEPS }, "flow_merge", categoryOf);
-    expect(merge?.advance.to).toBe("done");
+    expect(merge?.advance?.to).toBe("done");
     expect(merge?.skip).toBeNull();
     expect(planWorkflowStage({ steps: STEPS }, "done", categoryOf)).toBeNull();
     expect(planWorkflowStage({ steps: STEPS }, "blocked", categoryOf)).toBeNull();

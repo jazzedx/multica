@@ -41,15 +41,18 @@ function statusStations(yaml: string): Record<string, string> {
 }
 
 describe("MULT-237 linear pipeline node vocabulary", () => {
-  it("maps all nine linear keys explicitly with labels matching workflow.yaml", () => {
+  it("maps all twelve linear keys explicitly with labels matching the default pipeline.yaml", () => {
     expect(LINEAR_PIPELINE_STATUS_KEYS).toEqual([
+      "backlog",
       "todo",
       "flow_design",
       "flow_design_review",
-      "station_7",
-      "stage_4",
+      "flow_dev",
+      "flow_self_review",
+      "flow_test",
       "flow_review",
       "flow_merge",
+      "blocked",
       "done",
       "cancelled",
     ]);
@@ -61,7 +64,8 @@ describe("MULT-237 linear pipeline node vocabulary", () => {
     }
     expect(isLinearPipelineStatus("mystery_status")).toBe(false);
     expect(linearPipelineNode("mystery_status")).toBeNull();
-    expect(linearNodeLabel("flow_review")).toBe("人工审核");
+    expect(linearNodeLabel("flow_review")).toBe("人工验收");
+    expect(linearNodeLabel("blocked")).toBe("阻塞/需介入");
     expect(linearNodeLabel("mystery_status")).toBeNull();
   });
 
@@ -69,6 +73,7 @@ describe("MULT-237 linear pipeline node vocabulary", () => {
     expect(isLinearManualGate("flow_design_review")).toBe(true);
     expect(isLinearManualGate("flow_review")).toBe(true);
     expect(isLinearManualGate("flow_design")).toBe(false);
+    expect(isLinearManualGate("blocked")).toBe(false);
     for (const key of LINEAR_PIPELINE_STATUS_KEYS) {
       expect(LINEAR_PIPELINE_NODES[key].label).not.toContain("人工门禁");
     }
