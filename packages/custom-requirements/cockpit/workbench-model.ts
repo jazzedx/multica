@@ -106,6 +106,9 @@ const DEV_STATUS_KEYS = new Set([
   // Linear R&D pipeline nodes (MULT-237).
   "flow_design",
   "flow_design_review",
+  "flow_dev",
+  "flow_self_review",
+  "flow_test",
   "flow_review",
   "flow_merge",
   "station_8",
@@ -191,7 +194,9 @@ export function requirementLifecycleState(
 
 export function requirementLifecycleLabel(requirement: WorkbenchRequirement): string {
   const statusKey = requirement.statusKey?.trim() ?? "";
-  if (isLinearPipelineStatus(statusKey)) return LIFECYCLE_LABELS[requirementLifecycleState(requirement)];
+  if (isLinearPipelineStatus(statusKey)) {
+    return LIFECYCLE_LABELS[requirementLifecycleState(requirement)];
+  }
   if (statusKey && !isKnownLegacyStatusKey(statusKey)) return LIFECYCLE_LABELS.unknown;
   if (requirement.lifecycleLabel) return requirement.lifecycleLabel;
   return LIFECYCLE_LABELS[requirementLifecycleState(requirement)];
@@ -292,6 +297,8 @@ export interface WorkbenchUrlParams {
   scenario?: string | null;
   /** Docs workbench deep-link: confirmed requirement identifiers (`MULT-101,MULT-102`). */
   reqs?: string | null;
+  /** Docs workbench deep-link: initial view (`review` lands in focus review for the selected requirement). */
+  docsView?: string | null;
 }
 
 export const MATERIAL_URL_RE = /^MAT-\d{3,}$/;
@@ -299,6 +306,16 @@ export const KNOWLEDGE_PAGE_URL_RE = /^(BP|BR|TM|RL|PN|OQ)-\d{3,}$/;
 export const KNOWLEDGE_VIEW_PARAMS = ["index", "lint", "review", "conflict"] as const;
 export const REQUIREMENT_VIEW_PARAMS = ["list", "board"] as const;
 export const DOCS_SCENARIO_URL_PARAMS = ["prd", "spec", "research", "meeting", "split"] as const;
+export const DOCS_VIEW_URL_PARAMS = ["home", "review"] as const;
+export type DocsViewKey = (typeof DOCS_VIEW_URL_PARAMS)[number];
+
+/** Parse and normalize the docs workbench `docsView` URL param; invalid/empty returns null. */
+export function parseDocsViewParam(raw: string | null | undefined): DocsViewKey | null {
+  const value = raw?.trim().toLowerCase();
+  return value && (DOCS_VIEW_URL_PARAMS as readonly string[]).includes(value)
+    ? (value as DocsViewKey)
+    : null;
+}
 export const REQUIREMENT_ID_LIST_RE = /^[A-Z][A-Z0-9]*-\d+(?:,[A-Z][A-Z0-9]*-\d+)*$/;
 export type RequirementViewKey = (typeof REQUIREMENT_VIEW_PARAMS)[number];
 export const ANCHOR_URL_RE = /^p-\d{2,}$/;
@@ -331,6 +348,7 @@ export function workbenchUrl(
   const reqView = params.reqView?.trim().toLowerCase();
   const scenario = params.scenario?.trim().toLowerCase();
   const reqs = params.reqs?.replace(/\s+/g, "").toUpperCase();
+  const docsView = parseDocsViewParam(params.docsView);
   if (project) search.set("project", project);
   if (req) search.set("req", req);
   if (entry) search.set("entry", entry);
@@ -357,6 +375,7 @@ export function workbenchUrl(
   if (reqs && REQUIREMENT_ID_LIST_RE.test(reqs)) {
     search.set("reqs", reqs);
   }
+  if (docsView) search.set("docsView", docsView);
   const qs = search.toString();
   return qs ? `${base}?${qs}` : base;
 }

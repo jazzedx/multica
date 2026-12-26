@@ -1252,6 +1252,7 @@ export function ResearchWorkbench({
       pendingReviewCount,
       extraction: extractionStore,
       pendingDraftCounts,
+      refinement: refinementSummary,
     });
   }, [
     catalog,
@@ -1261,6 +1262,7 @@ export function ResearchWorkbench({
     pendingReviewCount,
     extractionStore,
     pendingDraftCounts,
+    refinementSummary,
   ]);
   const zoneCounts = useMemo(
     () => ({

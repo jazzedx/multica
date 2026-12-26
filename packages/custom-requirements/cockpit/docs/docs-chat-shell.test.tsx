@@ -155,6 +155,12 @@ function renderShell(
     renderScenarioArtifact?: Parameters<typeof DocsChatShell>[0]["renderScenarioArtifact"];
     initialScenario?: Parameters<typeof DocsChatShell>[0]["initialScenario"];
     deliverableRequirementIds?: readonly string[];
+    currentEpic?: Parameters<typeof DocsChatShell>[0]["currentEpic"];
+    selectedRequirement?: { id: string; title: string } | null;
+    focusReviewHighlight?: boolean;
+    onOpenFocusReview?: (requirementId: string) => void;
+    onOpenEpicPicker?: () => void;
+    tour?: ReactNode;
   } = {},
 ) {
   return render(
@@ -166,14 +172,17 @@ function renderShell(
       historyCount={0}
       knowledgeCount={0}
       pendingCount={0}
-      progressRows={[]}
-      workshopRows={[]}
+      currentEpic={props.currentEpic ?? null}
       materials={[]}
       initialScenario={props.initialScenario}
       deliverableRequirementIds={props.deliverableRequirementIds}
+      selectedRequirement={props.selectedRequirement}
+      focusReviewHighlight={props.focusReviewHighlight}
+      onOpenFocusReview={props.onOpenFocusReview}
+      tour={props.tour}
       artifactContent={props.artifactContent}
       renderScenarioArtifact={props.renderScenarioArtifact}
-      onSelectRequirement={vi.fn()}
+      onOpenEpicPicker={props.onOpenEpicPicker ?? vi.fn()}
       onOpenHistory={vi.fn()}
       onOpenKnowledge={vi.fn()}
       onOpenPending={vi.fn()}
@@ -931,5 +940,84 @@ describe("VTX-352 research delivery handoff", () => {
     expect(container.querySelector("[data-deliverable-context]")).toBeNull();
     const body = await send(container);
     expect(String(body.message)).not.toContain("参考已确认需求");
+  });
+});
+
+describe("MULT-263 focus review entries in the chat shell", () => {
+  const CURRENT_EPIC = {
+    id: "REQ-1",
+    title: "需求一",
+    stageLabel: "待分析",
+    gate: { title: "范围确认", kind: "next" as const },
+    nextActionLabel: "范围确认",
+    childCount: 1,
+  };
+
+  it("shows the 264px shared sidebar, bottom current Epic and one highlighted header entry", () => {
+    const onOpenFocusReview = vi.fn();
+    const onOpenEpicPicker = vi.fn();
+    const { container } = renderShell(PROJECT, {
+      currentEpic: CURRENT_EPIC,
+      selectedRequirement: { id: "REQ-1", title: "需求一" },
+      focusReviewHighlight: true,
+      onOpenFocusReview,
+      onOpenEpicPicker,
+      tour: <div data-test-tour>引导</div>,
+    });
+
+    const sidebar = container.querySelector("[data-docs-shell-sidebar]") as HTMLElement;
+    expect(sidebar.className).toContain("w-[264px]");
+    expect(sidebar.querySelector("[data-shell-sidebar-title]")?.textContent).toBe("文档工作台");
+    expect(sidebar.querySelector('[aria-label="最近对话"]')).toBeTruthy();
+    expect(sidebar.querySelector('[aria-label="资料"]')).toBeTruthy();
+    expect(sidebar.querySelector("[data-return-to-chat]")).toBeNull();
+
+    const entries = container.querySelectorAll("[data-focus-review-enter]");
+    expect(entries).toHaveLength(1);
+    const headerEntry = entries[0] as HTMLElement;
+    expect(headerEntry.getAttribute("data-focus-review-enter-highlight")).toBe("true");
+    expect(headerEntry.textContent).toBe("进入专注审阅");
+    fireEvent.click(headerEntry);
+    expect(onOpenFocusReview).toHaveBeenCalledTimes(1);
+    expect(onOpenFocusReview).toHaveBeenCalledWith("REQ-1");
+
+    expect(container.querySelector("[data-artifact-panel-focus-review]")).toBeNull();
+    expect(container.querySelector("[data-focus-review-row-hint]")).toBeNull();
+
+    const currentEpic = sidebar.querySelector("[data-current-epic]") as HTMLElement;
+    expect(currentEpic.getAttribute("data-current-epic-id")).toBe("REQ-1");
+    expect(currentEpic.textContent).toContain("需求一");
+    expect(currentEpic.textContent).toContain("待分析");
+    expect(currentEpic.textContent).toContain("下一门禁：范围确认");
+    expect(currentEpic.textContent).toContain("已拆分 1 条");
+    expect(currentEpic.querySelector("[data-current-epic-switch]")?.textContent).toBe("切换");
+    fireEvent.click(currentEpic);
+    expect(onOpenEpicPicker).toHaveBeenCalledTimes(1);
+    expect(onOpenFocusReview).toHaveBeenCalledTimes(1);
+
+    const slot = container.querySelector("[data-docs-tour-slot]") as HTMLElement;
+    expect(slot.textContent).toContain("引导");
+    expect(
+      slot.compareDocumentPosition(container.querySelector("[data-chat-surface]") as Node) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("marks the header entry as not highlighted when entering focus review directly", () => {
+    const { container } = renderShell(PROJECT, {
+      currentEpic: CURRENT_EPIC,
+      selectedRequirement: { id: "REQ-1", title: "需求一" },
+    });
+    const headerEntry = container.querySelector("[data-focus-review-enter]") as HTMLElement;
+    expect(headerEntry.getAttribute("data-focus-review-enter-highlight")).toBe("false");
+  });
+
+  it("omits the focus review entry and shows the empty current Epic state when nothing is selected", () => {
+    const { container } = renderShell(PROJECT, { currentEpic: null });
+    expect(container.querySelector("[data-focus-review-enter]")).toBeNull();
+    expect(container.querySelector("[data-artifact-panel-focus-review]")).toBeNull();
+    expect(container.querySelector("[data-current-epic-empty]")?.textContent).toBe(
+      "暂无进行中的需求",
+    );
   });
 });

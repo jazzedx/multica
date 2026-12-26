@@ -12,8 +12,23 @@ import { buildResearchOverview, formatResearchUpdatedAt, researchProjectDocIds }
 interface FixtureOptions {
   materials?: number;
   /** Per-material evidence-layer fields, index-aligned with the materials. */
-  materialParse?: readonly { parse_status?: string; parse_error?: string }[];
-  entries?: readonly { id: string; status: string; category: string }[];
+  materialParse?: readonly {
+    parse_status?: string;
+    parse_error?: string;
+    status?: string;
+    extracted?: boolean;
+    searchable_text?: string;
+  }[];
+  entries?: readonly {
+    id: string;
+    status: string;
+    category: string;
+    title?: string;
+    content?: string;
+    flow_stage?: string;
+    secondary_type?: string;
+    key_points?: readonly string[];
+  }[];
   stageDocs?: readonly { docId: string; category: string; project?: string }[];
 }
 
@@ -68,11 +83,14 @@ function catalogFixture(options: FixtureOptions = {}) {
         .filter((entry) => entry.category === key)
         .map((entry) => ({
           id: entry.id,
-          title: entry.id,
-          content: "内容",
+          title: entry.title ?? entry.id,
+          content: entry.content ?? "内容",
           source: "MAT-001",
           related_requirements: [],
           status: entry.status,
+          flow_stage: entry.flow_stage,
+          secondary_type: entry.secondary_type,
+          key_points: entry.key_points,
           line: 3,
           issues: [],
         })),
@@ -104,12 +122,14 @@ describe("buildResearchOverview", () => {
     expect(model.coveragePercent).toBe(0);
     expect(model.coveredCategories).toBe(0);
     expect(model.categoryCount).toBe(6);
+    expect(model.coverage.state).toBe("partial");
+    expect(model.coverage.canShowFull).toBe(false);
     expect(model.pendingCount).toBe(0);
     expect(model.conflictCount).toBe(0);
     expect(model.lastUpdatedAt).toBeNull();
   });
 
-  it("computes category coverage against the six knowledge categories", () => {
+  it("computes category coverage against the six knowledge categories, counting only confirmed entries", () => {
     const catalog = catalogFixture({
       materials: 1,
       entries: [
@@ -120,19 +140,55 @@ describe("buildResearchOverview", () => {
     const model = buildResearchOverview({ catalog, candidates: [] });
     expect(model.empty).toBe(false);
     expect(model.categoryCount).toBe(6);
-    expect(model.coveredCategories).toBe(2);
-    expect(model.coveragePercent).toBe(33);
+    expect(model.coveredCategories).toBe(1);
+    expect(model.coveragePercent).toBe(17);
+    expect(model.coverage.pendingReviewCategories).toBe(1);
+    expect(model.coverage.state).toBe("partial");
     expect(model.categoryCoverage.find((item) => item.key === "business_rule")).toMatchObject({
       count: 1,
       covered: true,
+      state: "covered",
+    });
+    expect(model.categoryCoverage.find((item) => item.key === "open_question")).toMatchObject({
+      count: 1,
+      covered: false,
+      state: "pending_review",
     });
     expect(model.categoryCoverage.find((item) => item.key === "business_term")).toMatchObject({
       count: 0,
       covered: false,
+      state: "missing",
     });
   });
 
-  it("reaches 100% coverage when every category holds a live entry", () => {
+  it("exposes the full coverage model derived from the catalog", () => {
+    const catalog = catalogFixture({
+      materials: 2,
+      materialParse: [{ extracted: true }, { extracted: true }],
+      entries: [
+        ...CATEGORY_META.map(([key]) => ({
+          id: `${key}-1`,
+          status: "已确认",
+          category: key,
+        })),
+        { id: "BP-001", status: "已确认", category: "business_process", flow_stage: "AS-IS", title: "核心流程 异常例外 量级频次" },
+        { id: "BP-002", status: "已确认", category: "business_process", flow_stage: "TO-BE", title: "目标流程 收益指标" },
+        { id: "BP-003", status: "已确认", category: "business_process", secondary_type: "系统", title: "系统清单" },
+        { id: "BP-004", status: "已确认", category: "business_process", secondary_type: "数据对象", title: "数据对象" },
+        { id: "BR-001", status: "已确认", category: "business_rule", title: "权限审批规则" },
+        { id: "TM-001", status: "已确认", category: "business_term", title: "同义词缩写别名 口径差异" },
+        { id: "PN-001", status: "已确认", category: "pain_goal", title: "痛点 目标指标 风险依赖" },
+      ],
+    });
+    const model = buildResearchOverview({ catalog, candidates: [] });
+    expect(model.coverage.state).toBe("complete");
+    expect(model.coverage.canShowFull).toBe(true);
+    expect(model.coveragePercent).toBe(100);
+    expect(model.coveredCategories).toBe(6);
+    expect(model.coverage.outline).toEqual({ covered: 21, total: 21, missing: 0 });
+  });
+
+  it("reports 100% of categories but does not allow the full state while confirmed entries miss outline items", () => {
     const catalog = catalogFixture({
       materials: 1,
       entries: CATEGORY_META.map(([key]) => ({
@@ -144,8 +200,45 @@ describe("buildResearchOverview", () => {
     const model = buildResearchOverview({ catalog, candidates: [] });
     expect(model.coveredCategories).toBe(6);
     expect(model.coveragePercent).toBe(100);
+    expect(model.coverage.outline.missing).toBeGreaterThan(0);
+    expect(model.coverage.state).toBe("partial");
+    expect(model.coverage.canShowFull).toBe(false);
     expect(model.knowledgeCount).toBe(6);
     expect(model.confirmedKnowledgeCount).toBe(6);
+  });
+
+  it("degrades to pending when materials are not refined and honours a supplied refinement summary", () => {
+    const catalog = catalogFixture({
+      materials: 1,
+      materialParse: [{ status: "待处理", extracted: false, searchable_text: "客户访谈正文" }],
+      entries: CATEGORY_META.map(([key]) => ({
+        id: `${key}-1`,
+        status: "已确认",
+        category: key,
+      })),
+    });
+    const pending = buildResearchOverview({ catalog, candidates: [] });
+    expect(pending.coverage.state).toBe("pending");
+    expect(pending.coverage.canShowFull).toBe(false);
+    expect(pending.coverage.refinement.unextracted).toBe(1);
+
+    const extractedCatalog = catalogFixture({
+      materials: 1,
+      materialParse: [{ extracted: true }],
+      entries: CATEGORY_META.map(([key]) => ({
+        id: `${key}-1`,
+        status: "已确认",
+        category: key,
+      })),
+    });
+    const withRefinement = buildResearchOverview({
+      catalog: extractedCatalog,
+      candidates: [],
+      refinement: { extractingCount: 1 },
+    });
+    expect(withRefinement.coverage.state).toBe("pending");
+    expect(withRefinement.coverage.refinement.extracting).toBe(1);
+    expect(withRefinement.coverage.refinement.blocking).toBe(1);
   });
 
   it("does not count deprecated entries toward coverage, knowledge or pending", () => {

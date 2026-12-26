@@ -83,18 +83,18 @@ func TestDefaultConfigLoadsLikeCurrentDeclaration(t *testing.T) {
 		key, name, category, color string
 	}
 	wantColumns := []wantColumn{
-		{BacklogStatusKey, "需求池", categoryUnstarted, "#6b7280"},
+		{BacklogStatusKey, "需求池", categoryUnstarted, "#64748b"},
 		{InitialStatusKey, "待办", categoryUnstarted, "#6b7280"},
 		{DesignStatusKey, "方案设计", categoryStarted, "#2563eb"},
-		{DesignReviewStatusKey, "方案确认", categoryStarted, "#6b7280"},
+		{DesignReviewStatusKey, "方案确认", categoryStarted, "#7c3aed"},
 		{DevStatusKey, "开发中", categoryStarted, "#0ea5e9"},
-		{SelfReviewStatusKey, "AI 代码自审", categoryStarted, "#6b7280"},
+		{SelfReviewStatusKey, "AI 代码自审", categoryStarted, "#0d9488"},
 		{TestStatusKey, "业务验证", categoryStarted, "#f59e0b"},
-		{ReviewStatusKey, "人工验收", categoryStarted, "#6b7280"},
+		{ReviewStatusKey, "人工验收", categoryStarted, "#db2777"},
 		{MergeStatusKey, "待合并/批量发版", categoryStarted, "#16a34a"},
-		{BlockedStatusKey, "阻塞/需介入", categoryStarted, "#6b7280"},
-		{DoneStatusKey, "已完成", categoryDone, "#16a34a"},
-		{CancelledStatusKey, "已取消", categoryClosed, "#64748b"},
+		{BlockedStatusKey, "阻塞/需介入", categoryStarted, "#dc2626"},
+		{DoneStatusKey, "已完成", categoryDone, "#059669"},
+		{CancelledStatusKey, "已取消", categoryClosed, "#475569"},
 	}
 	if len(decl.Columns) != len(wantColumns) {
 		t.Fatalf("got %d columns, want %d", len(decl.Columns), len(wantColumns))
@@ -135,7 +135,7 @@ func TestDefaultConfigLoadsLikeCurrentDeclaration(t *testing.T) {
 	}
 
 	skippable := map[string]bool{
-		DesignStatusKey: true, SelfReviewStatusKey: true, TestStatusKey: true, ReviewStatusKey: true,
+		SelfReviewStatusKey: true, TestStatusKey: true,
 	}
 	for _, column := range decl.Columns {
 		if column.Skippable != skippable[column.Key] {
@@ -144,6 +144,22 @@ func TestDefaultConfigLoadsLikeCurrentDeclaration(t *testing.T) {
 	}
 	if !byKey[BlockedStatusKey].MemberExit {
 		t.Errorf("%s should be a member exit", BlockedStatusKey)
+	}
+
+	strict := map[string]bool{
+		InitialStatusKey: true, DesignStatusKey: true, DevStatusKey: true,
+		SelfReviewStatusKey: true, TestStatusKey: true, MergeStatusKey: true,
+	}
+	maxReturns := map[string]int{
+		DesignStatusKey: 3, DevStatusKey: 3, SelfReviewStatusKey: 3, TestStatusKey: 3, MergeStatusKey: 3,
+	}
+	for _, column := range decl.Columns {
+		if column.Strict != strict[column.Key] {
+			t.Errorf("%s strict = %v, want %v", column.Key, column.Strict, strict[column.Key])
+		}
+		if column.MaxReturns != maxReturns[column.Key] {
+			t.Errorf("%s max_returns = %d, want %d", column.Key, column.MaxReturns, maxReturns[column.Key])
+		}
 	}
 
 	routes := map[string][2]string{
@@ -169,18 +185,18 @@ func TestDefaultConfigLoadsLikeCurrentDeclaration(t *testing.T) {
 	// The circuit breaker is appended to stages with a back route and no
 	// breaker of their own, but not to the blocked column or stages that state
 	// their own rule.
-	breaker := "熔断规则：同一问题被反复打回超过 3 次时"
-	for _, key := range []string{DesignReviewStatusKey, DesignStatusKey, DevStatusKey, ReviewStatusKey, MergeStatusKey} {
+	breaker := "熔断规则：同一问题在同一环节被反复打回或连续失败达到 3 次时"
+	for _, key := range []string{DesignStatusKey, DevStatusKey, MergeStatusKey} {
 		if got := byKey[key].Instructions; !strings.Contains(got, breaker) {
 			t.Errorf("%s instructions do not carry the circuit breaker", key)
 		}
 	}
-	for _, key := range []string{SelfReviewStatusKey, TestStatusKey, BlockedStatusKey} {
+	for _, key := range []string{DesignReviewStatusKey, ReviewStatusKey, SelfReviewStatusKey, TestStatusKey, BlockedStatusKey} {
 		if got := byKey[key].Instructions; strings.Contains(got, breaker) {
 			t.Errorf("%s instructions should not carry the shared circuit breaker: %q", key, got)
 		}
 	}
-	if got := byKey[BlockedStatusKey].Instructions; !strings.Contains(got, "超过 3 次") || got != byKey[BlockedStatusKey].Description {
+	if got := byKey[BlockedStatusKey].Instructions; !strings.Contains(got, "达到 3 次") || got != byKey[BlockedStatusKey].Description {
 		t.Errorf("阻塞/需介入 instructions = %q, want its description", got)
 	}
 
@@ -258,7 +274,7 @@ func TestExternalConfigOverridesDefault(t *testing.T) {
 		"  - key: \"flow_design\"\n    name: \"设计\"\n    category: \"started\"\n    color: \"#123456\"")
 	editConfigFile(t, dir, "pipeline.yaml", `name: "线性研发小队"`, `name: "外部小队"`)
 	editConfigFile(t, dir, "instructions/design.md", "范围边界", "改动边界")
-	editConfigFile(t, dir, "agents/FlowDesigner.md", "线性研发小队", "外部小队")
+	editConfigFile(t, dir, "agents/FlowDesigner.md", "线性研发流水线的方案设计智能体", "外部小队的方案设计智能体")
 	t.Setenv(EnvConfigDir, dir)
 
 	cfg, err := FromEnv()
@@ -504,8 +520,8 @@ func TestConfigValidationFailures(t *testing.T) {
 			name: "next route missing",
 			edit: func(t *testing.T, dir string) {
 				editConfigFile(t, dir, "pipeline.yaml",
-					"  - key: \"flow_design\"\n    name: \"方案设计\"\n    category: \"started\"\n    color: \"#2563eb\"\n    description: \"拆解任务、生成技术方案与接口契约（Spec）。\"\n    instructions_file: \"instructions/design.md\"\n    executor: agent\n    agent: \"FlowDesigner\"\n    confirm_before_advance: false\n    skippable: true\n    member_exit: false\n    own_breaker: false\n    next_status_key: \"flow_design_review\"",
-					"  - key: \"flow_design\"\n    name: \"方案设计\"\n    category: \"started\"\n    color: \"#2563eb\"\n    description: \"拆解任务、生成技术方案与接口契约（Spec）。\"\n    instructions_file: \"instructions/design.md\"\n    executor: agent\n    agent: \"FlowDesigner\"\n    confirm_before_advance: false\n    skippable: true\n    member_exit: false\n    own_breaker: false\n    next_status_key: \"flow_xxx\"")
+					"  - key: \"flow_design\"\n    name: \"方案设计\"\n    category: \"started\"\n    color: \"#2563eb\"\n    description: \"拆解任务、生成技术方案与接口契约（Spec）。\"\n    instructions_file: \"instructions/design.md\"\n    executor: agent\n    agent: \"FlowDesigner\"\n    confirm_before_advance: false\n    skippable: false\n    member_exit: false\n    own_breaker: false\n    next_status_key: \"flow_design_review\"",
+					"  - key: \"flow_design\"\n    name: \"方案设计\"\n    category: \"started\"\n    color: \"#2563eb\"\n    description: \"拆解任务、生成技术方案与接口契约（Spec）。\"\n    instructions_file: \"instructions/design.md\"\n    executor: agent\n    agent: \"FlowDesigner\"\n    confirm_before_advance: false\n    skippable: false\n    member_exit: false\n    own_breaker: false\n    next_status_key: \"flow_xxx\"")
 			},
 			want: []string{`column "flow_design" routes to "flow_xxx"`},
 		},
@@ -567,8 +583,8 @@ func TestConfigValidationFailures(t *testing.T) {
 			name: "executor none with agent set",
 			edit: func(t *testing.T, dir string) {
 				editConfigFile(t, dir, "pipeline.yaml",
-					"  - key: \"cancelled\"\n    name: \"已取消\"\n    category: \"closed\"\n    color: \"#64748b\"\n    description: \"终态归档。\"\n    executor: none",
-					"  - key: \"cancelled\"\n    name: \"已取消\"\n    category: \"closed\"\n    color: \"#64748b\"\n    description: \"终态归档。\"\n    executor: none\n    agent: \"FlowDesigner\"")
+					"  - key: \"cancelled\"\n    name: \"已取消\"\n    category: \"closed\"\n    color: \"#475569\"\n    description: \"终态归档。\"\n    executor: none",
+					"  - key: \"cancelled\"\n    name: \"已取消\"\n    category: \"closed\"\n    color: \"#475569\"\n    description: \"终态归档。\"\n    executor: none\n    agent: \"FlowDesigner\"")
 			},
 			want: []string{`status "cancelled"`, "agent must be empty unless executor is agent"},
 		},
@@ -704,10 +720,10 @@ func TestHumanOwnerDefaultAndOverride(t *testing.T) {
 	if !strings.Contains(prompts[designAgent], "交由人类（负责人）确认") {
 		t.Errorf("FlowDesigner prompt = %q, want the default human owner 负责人", prompts[designAgent])
 	}
-	if !strings.Contains(prompts[testAgent], "为人类负责人（负责人）提供") {
+	if !strings.Contains(prompts[testAgent], "为人类（负责人）提供") {
 		t.Errorf("FlowTester prompt = %q, want the default human owner 负责人", prompts[testAgent])
 	}
-	if !strings.Contains(prompts[mergeAgent], "通过了人类（负责人）的最终验收") {
+	if !strings.Contains(prompts[mergeAgent], "已获得人类（负责人）人工验收") {
 		t.Errorf("FlowMerger prompt = %q, want the default human owner 负责人", prompts[mergeAgent])
 	}
 
@@ -730,7 +746,7 @@ func TestHumanOwnerDefaultAndOverride(t *testing.T) {
 	if !strings.Contains(overriddenPrompts[designAgent], "交由人类（张三）确认") {
 		t.Errorf("FlowDesigner prompt = %q, want the overridden human owner 张三", overriddenPrompts[designAgent])
 	}
-	if !strings.Contains(overriddenPrompts[testAgent], "为人类负责人（张三）提供") {
+	if !strings.Contains(overriddenPrompts[testAgent], "为人类（张三）提供") {
 		t.Errorf("FlowTester prompt = %q, want the overridden human owner 张三", overriddenPrompts[testAgent])
 	}
 }

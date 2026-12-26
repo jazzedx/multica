@@ -1,11 +1,28 @@
 import { cn } from "@multica/ui/lib/utils";
 import { RESEARCH_COPY } from "./copy";
+import type { CoverageRefinementCounts } from "./coverage-model";
 import { MaterialRefinementNotice } from "./material-extraction-status";
 import { formatResearchUpdatedAt, type ResearchOverviewModel } from "./overview-model";
 import { ResearchZoneEmpty } from "./research-placeholder";
 import type { ResearchZoneId } from "./zones";
 
 const focusRing = "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+
+function refinementDetail(counts: CoverageRefinementCounts): string {
+  const labels = RESEARCH_COPY.overviewPage.coverageRefinementLabels;
+  const entries: readonly (readonly [string, number])[] = [
+    [labels.parsing, counts.parsing],
+    [labels.parseFailed, counts.parseFailed],
+    [labels.unextracted, counts.unextracted],
+    [labels.extracting, counts.extracting],
+    [labels.extractionFailed, counts.extractionFailed],
+    [labels.notExtractable, counts.notExtractable],
+  ];
+  return entries
+    .filter(([, count]) => count > 0)
+    .map(([label, count]) => `${label} ${count}`)
+    .join(" · ");
+}
 
 const statCardClass =
   "flex min-w-0 flex-col items-start gap-1 rounded-xl border border-surface-border bg-background p-3 text-left transition-colors duration-150 motion-reduce:transition-none hover:border-primary/40";
@@ -75,6 +92,42 @@ export function ResearchOverview({
     );
   }
 
+  const coverage = model.coverage;
+  const coverageDegraded = coverage.state !== "complete";
+  let coverageValue: string;
+  let coverageReason: string;
+  let coverageBarPercent = coverage.percent;
+  if (coverage.state === "complete") {
+    coverageValue = copy.coverageValue(coverage.percent);
+    coverageReason = copy.coverageReasonComplete(
+      coverage.coveredCategories,
+      coverage.categoryCount,
+      coverage.outline.covered,
+      coverage.outline.total,
+    );
+  } else if (coverage.state === "partial") {
+    coverageValue = copy.coverageValue(coverage.percent);
+    coverageReason = copy.coverageReasonPartial({
+      covered: coverage.coveredCategories,
+      total: coverage.categoryCount,
+      pendingReview: coverage.pendingReviewCategories,
+      outlineMissing: coverage.outline.missing,
+    });
+  } else if (coverage.state === "pending") {
+    coverageValue = copy.coveragePending;
+    coverageReason = copy.coverageReasonPending({
+      blocking: coverage.refinement.blocking,
+      detail: refinementDetail(coverage.refinement),
+      covered: coverage.coveredCategories,
+      total: coverage.categoryCount,
+    });
+    coverageBarPercent = 0;
+  } else {
+    coverageValue = copy.coverageEmptyValue;
+    coverageReason = copy.coverageReasonEmpty;
+    coverageBarPercent = 0;
+  }
+
   const flowSteps: {
     key: ResearchZoneId;
     label: string;
@@ -126,15 +179,27 @@ export function ResearchOverview({
         <button
           type="button"
           data-overview-stat="coverage"
+          data-coverage-state={coverage.state}
+          data-coverage-degraded={coverageDegraded ? "true" : "false"}
           onClick={() => onSelectZone("knowledge")}
           className={cn(statCardClass, focusRing)}
         >
           <span className="text-caption text-muted-foreground">{copy.coverageTitle}</span>
-          <span className="text-title-sm font-semibold tabular-nums text-foreground">
-            {copy.coverageValue(model.coveragePercent)}
+          <span
+            data-overview-coverage-value
+            className={cn(
+              "text-title-sm font-semibold tabular-nums",
+              coverageDegraded ? "text-muted-foreground" : "text-foreground",
+            )}
+          >
+            {coverageValue}
           </span>
-          <span className="text-caption text-muted-foreground">
-            {copy.coverageHint(model.coveredCategories, model.categoryCount)}
+          <span
+            data-overview-coverage-reason
+            data-overview-coverage-pending={coverage.state === "pending" ? "true" : undefined}
+            className="text-caption text-muted-foreground"
+          >
+            {coverageReason}
           </span>
           <span
             role="presentation"
@@ -142,9 +207,18 @@ export function ResearchOverview({
           >
             <span
               data-overview-coverage-bar
-              style={{ width: `${model.coveragePercent}%` }}
-              className="block h-full rounded-full bg-primary"
+              style={{ width: `${coverageBarPercent}%` }}
+              className={cn(
+                "block h-full rounded-full",
+                coverageDegraded ? "bg-muted-foreground/40" : "bg-primary",
+              )}
             />
+          </span>
+          <span data-overview-coverage-scope className="text-caption text-muted-foreground">
+            {copy.coverageScope(coverage.categoryCoverage.map((item) => item.title))}
+          </span>
+          <span data-overview-coverage-full-rule className="text-caption text-muted-foreground">
+            {copy.coverageFullRule}
           </span>
         </button>
 

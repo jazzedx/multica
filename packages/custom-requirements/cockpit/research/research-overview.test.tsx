@@ -3,10 +3,51 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { RESEARCH_COPY } from "./copy";
+import {
+  KNOWLEDGE_COVERAGE_CATEGORIES,
+  type KnowledgeCoverage,
+  type KnowledgeCoverageCategory,
+} from "./coverage-model";
 import type { ResearchOverviewModel } from "./overview-model";
 import { ResearchOverview } from "./research-overview";
 
+function coverageFixture(overrides: Partial<KnowledgeCoverage> = {}): KnowledgeCoverage {
+  const categoryCoverage: KnowledgeCoverageCategory[] = KNOWLEDGE_COVERAGE_CATEGORIES.map(
+    (category) => ({
+      key: category.key,
+      title: category.title,
+      count: 1,
+      confirmedCount: 1,
+      pendingReviewCount: 0,
+      state: "covered",
+      covered: true,
+    }),
+  );
+  return {
+    state: "partial",
+    percent: 33,
+    coveredCategories: 2,
+    categoryCount: 6,
+    pendingReviewCategories: 1,
+    missingCategories: ["business_term"],
+    categoryCoverage,
+    outline: { covered: 18, total: 21, missing: 3 },
+    refinement: {
+      parsing: 0,
+      parseFailed: 0,
+      unextracted: 0,
+      extracting: 0,
+      extractionFailed: 0,
+      notExtractable: 0,
+      blocking: 0,
+    },
+    canShowFull: false,
+    ...overrides,
+  };
+}
+
 function overviewModel(overrides: Partial<ResearchOverviewModel> = {}): ResearchOverviewModel {
+  const coverage = overrides.coverage ?? coverageFixture();
   return {
     empty: false,
     materialCount: 2,
@@ -29,10 +70,11 @@ function overviewModel(overrides: Partial<ResearchOverviewModel> = {}): Research
     confirmedKnowledgeCount: 1,
     candidateCount: 3,
     deliverableCount: 1,
-    coveragePercent: 33,
-    coveredCategories: 2,
-    categoryCount: 6,
-    categoryCoverage: [],
+    coverage,
+    coveragePercent: coverage.percent,
+    coveredCategories: coverage.coveredCategories,
+    categoryCount: coverage.categoryCount,
+    categoryCoverage: coverage.categoryCoverage,
     pendingCount: 2,
     pendingReviewCount: 2,
     conflictCount: 1,
@@ -73,13 +115,174 @@ describe("ResearchOverview", () => {
     render(
       <ResearchOverview
         projectName="项目一"
-        model={overviewModel({ coveragePercent: 50 })}
+        model={overviewModel({
+          coverage: coverageFixture({ percent: 50, coveredCategories: 3 }),
+        })}
         onSelectZone={vi.fn()}
         onAddMaterial={vi.fn()}
       />,
     );
     const bar = document.querySelector("[data-overview-coverage-bar]") as HTMLElement;
     expect(bar.style.width).toBe("50%");
+  });
+
+  it("shows the full 100% bar only in the complete state, with the six-category scope and rule", () => {
+    render(
+      <ResearchOverview
+        projectName="项目一"
+        model={overviewModel({
+          coverage: coverageFixture({
+            state: "complete",
+            percent: 100,
+            coveredCategories: 6,
+            pendingReviewCategories: 0,
+            missingCategories: [],
+            outline: { covered: 21, total: 21, missing: 0 },
+            canShowFull: true,
+          }),
+        })}
+        onSelectZone={vi.fn()}
+        onAddMaterial={vi.fn()}
+      />,
+    );
+
+    const card = document.querySelector('[data-overview-stat="coverage"]') as HTMLElement;
+    expect(card.getAttribute("data-coverage-state")).toBe("complete");
+    expect(card.getAttribute("data-coverage-degraded")).toBe("false");
+    expect(card.querySelector("[data-overview-coverage-value]")?.textContent).toBe("100%");
+    expect(card.querySelector("[data-overview-coverage-reason]")?.textContent).toBe(
+      RESEARCH_COPY.overviewPage.coverageReasonComplete(6, 6, 21, 21),
+    );
+    const bar = card.querySelector("[data-overview-coverage-bar]") as HTMLElement;
+    expect(bar.style.width).toBe("100%");
+    expect(bar.className).toContain("bg-primary");
+
+    const scope = card.querySelector("[data-overview-coverage-scope]")?.textContent ?? "";
+    for (const category of KNOWLEDGE_COVERAGE_CATEGORIES) {
+      expect(scope).toContain(category.title);
+    }
+    expect(scope).toContain("分母 6 类");
+    expect(scope).toContain("仅「已确认」条目计为覆盖");
+    expect(card.querySelector("[data-overview-coverage-full-rule]")?.textContent).toBe(
+      RESEARCH_COPY.overviewPage.coverageFullRule,
+    );
+    expect(card.querySelector("[data-overview-coverage-pending]")).toBeNull();
+  });
+
+  it("degrades the partial state with an explained, non-primary bar", () => {
+    render(
+      <ResearchOverview
+        projectName="项目一"
+        model={overviewModel({
+          coverage: coverageFixture({
+            state: "partial",
+            percent: 33,
+            coveredCategories: 2,
+            pendingReviewCategories: 1,
+            outline: { covered: 17, total: 21, missing: 4 },
+          }),
+        })}
+        onSelectZone={vi.fn()}
+        onAddMaterial={vi.fn()}
+      />,
+    );
+
+    const card = document.querySelector('[data-overview-stat="coverage"]') as HTMLElement;
+    expect(card.getAttribute("data-coverage-state")).toBe("partial");
+    expect(card.getAttribute("data-coverage-degraded")).toBe("true");
+    expect(card.querySelector("[data-overview-coverage-value]")?.textContent).toBe("33%");
+    const reason = card.querySelector("[data-overview-coverage-reason]")?.textContent ?? "";
+    expect(reason).toContain("已确认 2 / 6 类");
+    expect(reason).toContain("待核实 1 类");
+    expect(reason).toContain("提纲缺项 4 项");
+    const bar = card.querySelector("[data-overview-coverage-bar]") as HTMLElement;
+    expect(bar.style.width).toBe("33%");
+    expect(bar.className).toContain("bg-muted-foreground/40");
+    expect(bar.className).not.toContain("bg-primary");
+    expect(bar.style.width).not.toBe("100%");
+    expect(card.querySelector("[data-overview-coverage-pending]")).toBeNull();
+  });
+
+  it("shows 待提炼 without a percentage or filled bar while materials are pending", () => {
+    render(
+      <ResearchOverview
+        projectName="项目一"
+        model={overviewModel({
+          coverage: coverageFixture({
+            state: "pending",
+            percent: 100,
+            coveredCategories: 6,
+            pendingReviewCategories: 0,
+            canShowFull: false,
+            refinement: {
+              parsing: 1,
+              parseFailed: 0,
+              unextracted: 2,
+              extracting: 0,
+              extractionFailed: 0,
+              notExtractable: 0,
+              blocking: 3,
+            },
+          }),
+        })}
+        onSelectZone={vi.fn()}
+        onAddMaterial={vi.fn()}
+      />,
+    );
+
+    const card = document.querySelector('[data-overview-stat="coverage"]') as HTMLElement;
+    expect(card.getAttribute("data-coverage-state")).toBe("pending");
+    expect(card.getAttribute("data-coverage-degraded")).toBe("true");
+    expect(card.querySelector("[data-overview-coverage-value]")?.textContent).toBe(
+      RESEARCH_COPY.overviewPage.coveragePending,
+    );
+    expect(card.querySelector("[data-overview-coverage-value]")?.textContent).not.toContain("%");
+    expect(card.querySelector("[data-overview-coverage-pending]")).toBeTruthy();
+    const reason = card.querySelector("[data-overview-coverage-reason]")?.textContent ?? "";
+    expect(reason).toContain("3 份素材未完成提炼");
+    expect(reason).toContain("解析中 1");
+    expect(reason).toContain("待提炼 2");
+    expect(reason).not.toContain("解析失败");
+    expect(reason).toContain("已确认 6 / 6 类");
+    const bar = card.querySelector("[data-overview-coverage-bar]") as HTMLElement;
+    expect(bar.style.width).toBe("0%");
+    expect(card.querySelector("[data-overview-coverage-value]")?.textContent).not.toContain("100%");
+    expect(card.querySelector("[data-overview-coverage-reason]")?.textContent).not.toContain("100%");
+  });
+
+  it("shows the empty coverage state with a dash and zero bar", () => {
+    render(
+      <ResearchOverview
+        projectName="项目一"
+        model={overviewModel({
+          coverage: coverageFixture({
+            state: "empty",
+            percent: 0,
+            coveredCategories: 0,
+            categoryCount: 0,
+            pendingReviewCategories: 0,
+            missingCategories: [],
+            categoryCoverage: [],
+            outline: { covered: 0, total: 21, missing: 21 },
+            canShowFull: false,
+          }),
+        })}
+        onSelectZone={vi.fn()}
+        onAddMaterial={vi.fn()}
+      />,
+    );
+
+    const card = document.querySelector('[data-overview-stat="coverage"]') as HTMLElement;
+    expect(card.getAttribute("data-coverage-state")).toBe("empty");
+    expect(card.getAttribute("data-coverage-degraded")).toBe("true");
+    expect(card.querySelector("[data-overview-coverage-value]")?.textContent).toBe("—");
+    expect(card.querySelector("[data-overview-coverage-reason]")?.textContent).toBe(
+      RESEARCH_COPY.overviewPage.coverageReasonEmpty,
+    );
+    const bar = card.querySelector("[data-overview-coverage-bar]") as HTMLElement;
+    expect(bar.style.width).toBe("0%");
+    expect(card.querySelector("[data-overview-coverage-scope]")?.textContent).toContain("分母 0 类");
+    expect(card.querySelector("[data-overview-coverage-value]")?.textContent).not.toContain("100%");
   });
 
   it("opens the matching zone from every stat card and flow step", () => {
