@@ -634,22 +634,35 @@ func validateDecisionInput(in DecisionInput) error {
 		if followUp == "" {
 			return validationError("defer_customer requires an open question follow-up entry id")
 		}
-		found := false
-		for _, write := range in.KnowledgeWrites {
-			if strings.TrimSpace(write.CategoryKey) != "open_question" || strings.TrimSpace(write.Action) != knowledgebase.WriteActionUpsert {
-				continue
-			}
-			ids := knowledgeWriteEntryIDs(DecisionInput{KnowledgeWrites: []ReviewKnowledgeWrite{write}})
-			if ids[followUp] {
-				found = true
-				break
-			}
-		}
-		if !found {
+		if !deferFollowUpWriteIDs(in)[followUp] {
 			return validationError("defer_customer requires an open question follow-up write")
 		}
 	}
 	return nil
+}
+
+// deferFollowUpWriteIDs returns the entry ids carried by open_question upsert
+// writes in the request payload. It is available before WriteEntries runs so
+// the pre-write validation never depends on WrittenEntryIDs.
+func deferFollowUpWriteIDs(in DecisionInput) map[string]bool {
+	ids := map[string]bool{}
+	for _, write := range in.KnowledgeWrites {
+		if strings.TrimSpace(write.CategoryKey) != "open_question" ||
+			strings.TrimSpace(write.Action) != knowledgebase.WriteActionUpsert {
+			continue
+		}
+		if write.Entry != nil {
+			if id := strings.TrimSpace(write.Entry.ID); id != "" {
+				ids[strings.ToUpper(id)] = true
+			}
+		}
+		for _, entry := range write.Entries {
+			if id := strings.TrimSpace(entry.ID); id != "" {
+				ids[strings.ToUpper(id)] = true
+			}
+		}
+	}
+	return ids
 }
 
 func validateLegacyStore(store ReviewState) error {
@@ -1094,6 +1107,7 @@ func (s *ReviewState) ApplyDecision(in DecisionInput, actor string, now time.Tim
 	if in.Action == reviewActionArbitrated {
 		effectiveDecisionCode = in.DecisionCode
 	}
+	updated := proposal
 	if in.Action == reviewActionModified {
 		if in.Edited == nil {
 			return ReviewRecord{}, validationError("edited fields are required for modified acceptance")
@@ -1105,13 +1119,9 @@ func (s *ReviewState) ApplyDecision(in DecisionInput, actor string, now time.Tim
 		if strings.TrimSpace(merged.Content) == "" {
 			return ReviewRecord{}, validationError("content is required")
 		}
+		updated.Proposed = merged
 	}
-	nextStatus := reviewStatusForAction(in.Action, effectiveDecisionCode)
-	updated := proposal
-	updated.Status = nextStatus
-	if in.Action == reviewActionModified && in.Edited != nil {
-		updated.Proposed = editedProposedValue(proposal.Proposed, in.Edited)
-	}
+	updated.Status = reviewStatusForAction(in.Action, effectiveDecisionCode)
 	s.Proposals[proposalIndex] = updated
 
 	entryID := entryIDForDecisionRecord(proposal, in.KnowledgeWrites, in.WrittenEntryIDs)

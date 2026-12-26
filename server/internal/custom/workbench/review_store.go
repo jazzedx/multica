@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -246,6 +247,7 @@ func CommitReviewDecision(
 		return ReviewDocument{}, ReviewRecord{}, ErrReviewProposalNotPending
 	}
 	writtenEntryIDs := make([]string, 0, len(in.KnowledgeWrites))
+	resultEntryIDs := make([]string, 0, len(in.KnowledgeWrites))
 	for _, write := range in.KnowledgeWrites {
 		if write.BaseRevision == nil {
 			return ReviewDocument{}, ReviewRecord{}, validationError("knowledge write baseRevision is required")
@@ -283,10 +285,24 @@ func CommitReviewDecision(
 		if result != nil {
 			for _, entry := range result.Entries {
 				writtenEntryIDs = append(writtenEntryIDs, entry.ID)
+				resultEntryIDs = append(resultEntryIDs, entry.ID)
 			}
 		}
 		for _, entry := range entries {
 			writtenEntryIDs = append(writtenEntryIDs, entry.ID)
+		}
+	}
+	if in.Action == reviewActionArbitrated && in.DecisionCode == reviewDecisionDeferCustomer {
+		followUp := strings.ToUpper(strings.TrimSpace(in.FollowUpEntryID))
+		written := false
+		for _, id := range resultEntryIDs {
+			if strings.ToUpper(strings.TrimSpace(id)) == followUp {
+				written = true
+				break
+			}
+		}
+		if !written {
+			return ReviewDocument{}, ReviewRecord{}, validationError("defer_customer follow-up entry was not written")
 		}
 	}
 	in.WrittenEntryIDs = writtenEntryIDs
