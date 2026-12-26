@@ -8,12 +8,14 @@ import type { WorkbenchRequirement } from "../workbench-model";
 import { GAP_QUESTION_PRIORITY_LABELS, GAP_QUESTION_TYPE_LABELS, RESEARCH_COPY } from "./copy";
 import { researchDraftStorageKey, serializeDraftEntries } from "./model";
 import {
+  applyReviewDecision,
   candidateFingerprint,
   emptyReviewStore,
   researchReviewStorageKey,
   serializeReviewStore,
   type CandidateFact,
   type ChangeProposal,
+  type ReviewStore,
 } from "./review-model";
 
 const mocks = vi.hoisted(() => {
@@ -27,6 +29,7 @@ const mocks = vi.hoisted(() => {
     projectResources: [] as Record<string, unknown>[],
     importReply: { available: true, reply: "", materials: [] } as Record<string, unknown>,
     changesEntries: null as Record<string, unknown> | null,
+    reviewStates: new Map<string, { revision: number; store: ReviewStore; updatedAt: string; updatedBy: string }>(),
     request: vi.fn(),
     getDoc: vi.fn(),
     updateDoc: vi.fn(),
@@ -405,8 +408,244 @@ function resetFixtures() {
   mocks.projectResources = [];
   mocks.importReply = { available: true, reply: "", materials: [] };
   mocks.changesEntries = null;
+  mocks.reviewStates = new Map();
 
   mocks.request.mockImplementation(async (path: string, init?: { method?: string; body?: string }) => {
+    const reviewMatch = /^\/api\/projects\/([^/]+)\/research-review(?:\/([^/]+))?$/.exec(path);
+    if (reviewMatch) {
+      const projectId = decodeURIComponent(reviewMatch[1]!);
+      const action = reviewMatch[2] ?? "";
+      const current =
+        mocks.reviewStates.get(projectId) ?? {
+          revision: 0,
+          store: emptyReviewStore(),
+          updatedAt: "",
+          updatedBy: "",
+        };
+      const docResponse = (state: typeof current) => ({
+        project_id: projectId,
+        revision: state.revision,
+        updated_at: state.updatedAt,
+        updated_by: state.updatedBy,
+        store: state.store,
+      });
+      if (!action && (!init?.method || init.method === "GET")) {
+        return docResponse(current);
+      }
+      const body = JSON.parse(init?.body ?? "{}") as Record<string, unknown>;
+      if (body.baseRevision !== current.revision) {
+        throw Object.assign(new Error("审核队列已被更新，请刷新后重试"), {
+          status: 409,
+          body: { code: "revision_conflict", current_revision: current.revision },
+        });
+      }
+      const nextStore: ReviewStore = JSON.parse(JSON.stringify(current.store)) as ReviewStore;
+      const nextState = {
+        revision: current.revision + 1,
+        store: nextStore,
+        updatedAt: new Date().toISOString(),
+        updatedBy: "当前用户",
+      };
+      if (action === "extractions") {
+        const candidates = (body.candidates ?? []) as CandidateFact[];
+        const proposals = (body.proposals ?? []) as ChangeProposal[];
+        let appliedCandidates = 0;
+        let skippedCandidates = 0;
+        let appliedProposals = 0;
+        let skippedProposals = 0;
+        const knownCandidates = new Set(nextStore.candidates.map((item) => item.fingerprint));
+        for (const fact of candidates) {
+          if (knownCandidates.has(fact.fingerprint)) {
+            skippedCandidates += 1;
+            continue;
+          }
+          knownCandidates.add(fact.fingerprint);
+          nextStore.candidates.push(fact);
+          appliedCandidates += 1;
+        }
+        const pendingByFingerprint = new Map(
+          nextStore.proposals
+            .filter((item) => item.status === "待审核")
+            .map((item) => [item.fingerprint, item.id] as const),
+        );
+        const usedIds = new Set(nextStore.proposals.map((item) => item.id));
+        const pendingById = new Map(
+          nextStore.proposals
+            .filter((item) => item.status === "待审核")
+            .map((item) => [item.id, item] as const),
+        );
+        for (const proposal of proposals) {
+          if (pendingByFingerprint.has(proposal.fingerprint)) {
+            skippedProposals += 1;
+            continue;
+          }
+          const existing = pendingById.get(proposal.id);
+          if (existing) {
+            Object.assign(existing, proposal);
+            pendingByFingerprint.set(proposal.fingerprint, proposal.id);
+            appliedProposals += 1;
+            continue;
+          }
+          let id = proposal.id;
+          if (!id || usedIds.has(id)) {
+            let index = nextStore.counters.proposal;
+            do {
+              index += 1;
+              id = `CP-${String(index).padStart(3, "0")}`;
+            } while (usedIds.has(id));
+            nextStore.counters.proposal = index;
+          }
+          usedIds.add(id);
+          const added = { ...proposal, id, status: "待审核" as const };
+          nextStore.proposals.push(added);
+          pendingById.set(id, added);
+          pendingByFingerprint.set(added.fingerprint, id);
+          appliedProposals += 1;
+        }
+        nextStore.counters.candidate = Math.max(
+          nextStore.counters.candidate,
+          Number((body.counters as { candidate?: number } | undefined)?.candidate ?? 0),
+        );
+        nextStore.counters.proposal = Math.max(
+          nextStore.counters.proposal,
+          Number((body.counters as { proposal?: number } | undefined)?.proposal ?? 0),
+        );
+        mocks.reviewStates.set(projectId, nextState);
+        return {
+          ...docResponse(nextState),
+          applied: {
+            candidates: appliedCandidates,
+            proposals: appliedProposals,
+            skippedCandidates,
+            skippedProposals,
+          },
+        };
+      }
+      if (action === "decisions") {
+        const writes = (body.knowledgeWrites ?? []) as Record<string, unknown>[];
+        for (const write of writes) {
+          mocks.knowledgeWrites.push({
+            projectId,
+            ...write,
+            ...(write.entries
+              ? {
+                  entries: (write.entries as Record<string, unknown>[]).map((entry) => ({
+                    ...entry,
+                    status: entry.status ?? "待确认",
+                  })),
+                }
+              : {}),
+          });
+        }
+        const proposalId = String(body.proposalId ?? "");
+        const proposal = nextStore.proposals.find((item) => item.id === proposalId);
+        const firstWrite = writes[0];
+        const writeEntry = (firstWrite?.entry ?? undefined) as { id?: string } | undefined;
+        const entryId =
+          proposal?.target.entryId ||
+          writeEntry?.id ||
+          ((firstWrite?.entries as { id?: string }[] | undefined)?.[0]?.id ?? "");
+        const at = new Date().toISOString();
+        const actionName = String(body.action ?? "accepted") as
+          | "accepted"
+          | "modified"
+          | "rejected"
+          | "marked_conflict"
+          | "arbitrated";
+        const applied = applyReviewDecision(nextStore, {
+          proposalId,
+          action: actionName,
+          actor: "当前用户",
+          at,
+          note: String(body.note ?? ""),
+          entryId,
+          decisionCode: body.decisionCode as
+            | "keep_existing"
+            | "adopt_new"
+            | "merge_branch"
+            | "defer_customer"
+            | undefined,
+          followUpEntryId: body.followUpEntryId as string | undefined,
+        });
+        nextState.store = applied;
+        const record = applied.records[applied.records.length - 1] ?? null;
+        mocks.reviewStates.set(projectId, nextState);
+        return { ...docResponse(nextState), record };
+      }
+      if (action === "legacy-import") {
+        const legacy = (body.store ?? emptyReviewStore()) as ReviewStore;
+        let candidates = 0;
+        let proposals = 0;
+        let records = 0;
+        let skipped = 0;
+        const knownFingerprints = new Set(nextStore.candidates.map((item) => item.fingerprint));
+        const candidateIdMap = new Map<string, string>();
+        for (const fact of legacy.candidates ?? []) {
+          if (knownFingerprints.has(fact.fingerprint)) {
+            skipped += 1;
+            candidateIdMap.set(fact.id, nextStore.candidates.find((item) => item.fingerprint === fact.fingerprint)?.id ?? fact.id);
+            continue;
+          }
+          knownFingerprints.add(fact.fingerprint);
+          nextStore.candidates.push(fact);
+          candidateIdMap.set(fact.id, fact.id);
+          candidates += 1;
+        }
+        const knownPending = new Set(
+          nextStore.proposals.filter((item) => item.status === "待审核").map((item) => item.fingerprint),
+        );
+        const knownDecided = new Set(
+          nextStore.proposals
+            .filter((item) => item.status !== "待审核")
+            .map((item) => `${item.fingerprint}|${item.status}`),
+        );
+        for (const proposal of legacy.proposals ?? []) {
+          if (proposal.status === "待审核") {
+            if (knownPending.has(proposal.fingerprint)) {
+              skipped += 1;
+              continue;
+            }
+            knownPending.add(proposal.fingerprint);
+          } else {
+            const key = `${proposal.fingerprint}|${proposal.status}`;
+            if (knownDecided.has(key)) {
+              skipped += 1;
+              continue;
+            }
+            knownDecided.add(key);
+          }
+          nextStore.proposals.push({
+            ...proposal,
+            candidateIds: proposal.candidateIds.map((id) => candidateIdMap.get(id) ?? id),
+          });
+          proposals += 1;
+        }
+        for (const record of legacy.records ?? []) {
+          const duplicate = nextStore.records.some(
+            (item) =>
+              item.action === record.action &&
+              item.proposalId === record.proposalId &&
+              item.actor === record.actor &&
+              item.at === record.at &&
+              item.note === record.note,
+          );
+          if (duplicate) {
+            skipped += 1;
+            continue;
+          }
+          nextStore.records.push(record);
+          records += 1;
+        }
+        const decided = new Set([
+          ...nextStore.decidedFingerprints,
+          ...(legacy.decidedFingerprints ?? []),
+        ]);
+        nextStore.decidedFingerprints = Array.from(decided);
+        mocks.reviewStates.set(projectId, nextState);
+        return { ...docResponse(nextState), imported: { candidates, proposals, records, skipped } };
+      }
+      throw new Error(`unexpected research-review action ${action}`);
+    }
     if (path.endsWith("/knowledge-base")) {
       if (init?.method === "POST") {
         mocks.catalog = catalogFixture({ exists: true });
@@ -709,16 +948,19 @@ function reviewProposalFixture(overrides: Partial<ChangeProposal> = {}): ChangeP
   };
 }
 
-function seedReviewStore(candidates: CandidateFact[], proposals: ChangeProposal[]) {
-  localStorage.setItem(
-    researchReviewStorageKey("ws-1", "p1"),
-    serializeReviewStore({
-      ...emptyReviewStore(),
-      candidates,
-      proposals,
-      counters: { candidate: candidates.length, proposal: proposals.length, record: 0 },
-    }),
-  );
+function seedReviewStore(candidates: CandidateFact[], proposals: ChangeProposal[], projectId = "p1") {
+  const store: ReviewStore = {
+    ...emptyReviewStore(),
+    candidates,
+    proposals,
+    counters: { candidate: candidates.length, proposal: proposals.length, record: 0 },
+  };
+  mocks.reviewStates.set(projectId, {
+    revision: 1,
+    store,
+    updatedAt: "2026-12-20T00:00:00Z",
+    updatedBy: "当前用户",
+  });
 }
 
 function openDeliverPanel() {
@@ -7089,13 +7331,19 @@ describe("ResearchWorkbench review queue wiring (slice B/C)", () => {
   }
 
   function storedReview(projectId = "p1") {
-    return JSON.parse(
-      localStorage.getItem(researchReviewStorageKey("ws-1", projectId)) ?? "null",
-    ) as {
+    const state = mocks.reviewStates.get(projectId);
+    if (!state) return null;
+    return state.store as unknown as {
       proposals: ChangeProposal[];
-      records: Array<{ proposalId: string; action: string; entryId: string; note: string }>;
+      records: Array<{
+        proposalId: string;
+        action: string;
+        entryId: string;
+        note: string;
+        followUpEntryId?: string;
+      }>;
       decidedFingerprints: string[];
-    } | null;
+    };
   }
 
   it("accepts a pending update proposal, writes the entry and records the decision", async () => {
@@ -7282,13 +7530,12 @@ describe("ResearchWorkbench review queue wiring (slice B/C)", () => {
       title: "导出规则",
       content: "客户希望支持导出。",
     });
-    localStorage.setItem(
-      researchReviewStorageKey("ws-1", "p1"),
-      serializeReviewStore({
-        ...emptyReviewStore(),
-        decidedFingerprints: [decidedFingerprint],
-      }),
-    );
+    mocks.reviewStates.set("p1", {
+      revision: 1,
+      store: { ...emptyReviewStore(), decidedFingerprints: [decidedFingerprint] },
+      updatedAt: "2026-12-20T00:00:00Z",
+      updatedBy: "当前用户",
+    });
     mocks.draftsReply = { available: true, entries: [draft] };
     renderWorkbench();
     await waitForCatalog();
@@ -7308,10 +7555,6 @@ describe("ResearchWorkbench review queue wiring (slice B/C)", () => {
   it("keeps the review queue isolated per project", async () => {
     mocks.search = "?project=p2&zone=knowledge&knowledgeView=review";
     seedReviewStore([reviewCandidateFixture()], [updateProposal()]);
-    localStorage.setItem(
-      researchReviewStorageKey("ws-1", "p2"),
-      serializeReviewStore({ ...emptyReviewStore() }),
-    );
     renderWorkbench({ project: { ...PROJECT, id: "p2" } });
     await waitForCatalog();
     await waitFor(() => expect(document.querySelector("[data-review-queue]")).toBeTruthy());
@@ -7323,7 +7566,7 @@ describe("ResearchWorkbench review queue wiring (slice B/C)", () => {
     seedReviewStore([reviewCandidateFixture()], [updateProposal()]);
     const baseRequest = mocks.request.getMockImplementation()!;
     mocks.request.mockImplementation(async (path: string, init?: { method?: string; body?: string }) => {
-      if (path === "/api/workbench/knowledge-entries") {
+      if (path === "/api/projects/p1/research-review/decisions") {
         throw Object.assign(new Error("revision mismatch"), { status: 409 });
       }
       return baseRequest(path, init);
@@ -7762,5 +8005,130 @@ describe("MULT-257 coverage degradation and gap placeholder cleanup", () => {
     ).toBeTruthy();
     expect(document.querySelector("[data-zone-placeholder]")).toBeNull();
     expect(document.body.textContent ?? "").not.toContain("后续任务接入");
+  });
+});
+
+describe("ResearchWorkbench server review persistence (MULT-267)", () => {
+  function legacyStoreSeed() {
+    const key = researchReviewStorageKey("ws-1", "p1");
+    localStorage.setItem(
+      key,
+      serializeReviewStore({
+        ...emptyReviewStore(),
+        candidates: [reviewCandidateFixture()],
+        proposals: [reviewProposalFixture()],
+        counters: { candidate: 1, proposal: 1, record: 0 },
+      }),
+    );
+    return key;
+  }
+
+  it("shows a one-time banner for legacy localStorage review data and imports it into the server store", async () => {
+    mocks.search = "?project=p1&zone=knowledge&knowledgeView=review";
+    const key = legacyStoreSeed();
+    renderWorkbench();
+    await waitForCatalog();
+    const banner = await waitFor(() => {
+      const node = document.querySelector("[data-legacy-review-banner]") as HTMLElement | null;
+      if (!node) throw new Error("legacy banner missing");
+      return node;
+    });
+    expect(banner.textContent).toContain("1 条候选 · 1 条提案 · 0 条记录");
+    // Not silently imported: the server queue stays empty until the person acts.
+    expect(document.querySelector("[data-review-empty]")).toBeTruthy();
+    expect(mocks.reviewStates.get("p1")).toBeUndefined();
+
+    fireEvent.click(banner.querySelector("[data-legacy-import]") as HTMLElement);
+    await waitFor(() =>
+      expect(document.querySelector('[data-review-card="CP-001"]')).toBeTruthy(),
+    );
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(document.querySelector("[data-legacy-review-banner]")).toBeNull();
+    expect(mocks.reviewStates.get("p1")?.store.proposals[0]).toMatchObject({
+      id: "CP-001",
+      status: "待审核",
+    });
+  });
+
+  it("requires a second confirmation before ignoring and deleting legacy review data", async () => {
+    mocks.search = "?project=p1&zone=knowledge&knowledgeView=review";
+    const key = legacyStoreSeed();
+    renderWorkbench();
+    await waitForCatalog();
+    const banner = await waitFor(() => {
+      const node = document.querySelector("[data-legacy-review-banner]") as HTMLElement | null;
+      if (!node) throw new Error("legacy banner missing");
+      return node;
+    });
+    fireEvent.click(banner.querySelector("[data-legacy-ignore]") as HTMLElement);
+    expect(localStorage.getItem(key)).not.toBeNull();
+    expect(banner.querySelector("[data-legacy-ignore]")?.textContent).toBe(
+      RESEARCH_COPY.review.legacyIgnoreConfirm,
+    );
+    fireEvent.click(banner.querySelector("[data-legacy-ignore]") as HTMLElement);
+    await waitFor(() => expect(localStorage.getItem(key)).toBeNull());
+    expect(document.querySelector("[data-legacy-review-banner]")).toBeNull();
+    expect(mocks.reviewStates.get("p1")).toBeUndefined();
+  });
+
+  it("keeps the proposal pending and asks for refresh when another device advanced the review revision", async () => {
+    mocks.search = "?project=p1&zone=knowledge&knowledgeView=review";
+    seedReviewStore([reviewCandidateFixture()], [reviewProposalFixture()]);
+    renderWorkbench();
+    await waitForCatalog();
+    const card = await waitFor(() => {
+      const node = document.querySelector('[data-review-card="CP-001"]') as HTMLElement | null;
+      if (!node) throw new Error("review card missing");
+      return node;
+    });
+    const state = mocks.reviewStates.get("p1")!;
+    mocks.reviewStates.set("p1", { ...state, revision: state.revision + 1 });
+    fireEvent.click(card.querySelector('[data-review-action="accept"]') as HTMLElement);
+    expect(
+      await screen.findByText(`${RESEARCH_COPY.review.writeFailed}${RESEARCH_COPY.review.refreshRetry}`),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(document.querySelector('[data-review-card="CP-001"]')).toBeTruthy(),
+    );
+    expect(mocks.reviewStates.get("p1")?.store.records).toHaveLength(0);
+    expect(mocks.reviewStates.get("p1")?.store.proposals[0]).toMatchObject({
+      id: "CP-001",
+      status: "待审核",
+    });
+    expect(mocks.knowledgeWrites).toHaveLength(0);
+  });
+
+  it("retries an extraction once with the refreshed revision after a queue conflict", async () => {
+    mocks.draftsReply = {
+      available: true,
+      entries: [
+        { category: "business_rule", title: "导出规则", content: "客户希望支持导出。", source: "MAT-001" },
+      ],
+    };
+    const baseRequest = mocks.request.getMockImplementation()!;
+    let conflicts = 0;
+    mocks.request.mockImplementation(async (path: string, init?: { method?: string; body?: string }) => {
+      if (path === "/api/projects/p1/research-review/extractions" && conflicts === 0) {
+        conflicts += 1;
+        const current = mocks.reviewStates.get("p1") ?? {
+          revision: 0,
+          store: emptyReviewStore(),
+          updatedAt: "",
+          updatedBy: "",
+        };
+        mocks.reviewStates.set("p1", { ...current, revision: current.revision + 1 });
+        throw Object.assign(new Error("审核队列已被更新，请刷新后重试"), { status: 409 });
+      }
+      return baseRequest(path, init);
+    });
+    renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+    const detail = screen.getByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
+    fireEvent.click(within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }));
+    await waitFor(() => expect(conflicts).toBe(1));
+    await waitFor(() => expect(document.querySelectorAll("[data-review-card]")).toHaveLength(1));
+    expect(document.querySelector("[data-review-card]")!.textContent).toContain("导出规则");
+    expect(mocks.reviewStates.get("p1")?.store.proposals).toHaveLength(1);
   });
 });

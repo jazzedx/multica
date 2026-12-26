@@ -990,6 +990,15 @@ func (h *Handler) DeleteProject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to delete delivery packages")
 		return
 	}
+	// Research workbench review state has no foreign key either; remove it in
+	// the same transaction so no review row outlives its project.
+	if err := qtx.DeleteProjectResearchReviewByProject(r.Context(), db.DeleteProjectResearchReviewByProjectParams{
+		WorkspaceID: project.WorkspaceID,
+		ProjectID:   project.ID,
+	}); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to delete project research review")
+		return
+	}
 	// Project-scoped task order has no foreign key either; drop it in the same
 	// transaction so no order row outlives its project.
 	if err := qtx.DeleteProjectIssueOrdersByProject(r.Context(), project.ID); err != nil {

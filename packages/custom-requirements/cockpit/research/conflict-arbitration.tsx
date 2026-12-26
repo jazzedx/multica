@@ -102,7 +102,8 @@ export function ConflictArbitration({
   const needsBranch = Boolean(chosen?.requiresEdit);
   const noteValue = note.trim();
   const branchValue = branchText.trim();
-  const canSubmit = noteValue.length > 0 && (!needsBranch || branchValue.length > 0);
+  const alreadyDecided = proposal.status !== "待审核";
+  const canSubmit = !alreadyDecided && noteValue.length > 0 && (!needsBranch || branchValue.length > 0);
   const state = pageState(entry, change ?? null);
   const conflict = proposal.conflict;
   const incomingQuotes = proposal.sources.flatMap((source) =>
@@ -128,6 +129,7 @@ export function ConflictArbitration({
         <span className="shrink-0 font-mono text-caption text-muted-foreground">#{entry.id}</span>
         <KnowledgeStateBadge state={state} />
       </header>
+      <p className="text-caption text-muted-foreground">{copy.arbitrateDescription}</p>
 
       <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
         <section
@@ -217,6 +219,7 @@ export function ConflictArbitration({
               name="arbitration-option"
               value={option.code}
               checked={code === option.code}
+              disabled={alreadyDecided}
               onChange={() => setCode(option.code)}
               className="mt-0.5"
             />
@@ -239,6 +242,7 @@ export function ConflictArbitration({
         <textarea
           value={note}
           rows={2}
+          disabled={alreadyDecided}
           onChange={(event) => setNote(event.target.value)}
           className={cn(inputClass, "resize-y")}
           data-arbitrate-note
@@ -251,6 +255,7 @@ export function ConflictArbitration({
           <textarea
             value={branchText}
             rows={2}
+            disabled={alreadyDecided}
             onChange={(event) => setBranchText(event.target.value)}
             className={cn(inputClass, "resize-y")}
             data-arbitrate-branch
@@ -258,9 +263,17 @@ export function ConflictArbitration({
         </label>
       ) : null}
 
-      {!noteValue ? <p className="text-caption text-muted-foreground">{copy.arbitrateNoteRequired}</p> : null}
-      {needsBranch && !branchValue ? (
+      {!alreadyDecided && !noteValue ? (
+        <p className="text-caption text-muted-foreground">{copy.arbitrateNoteRequired}</p>
+      ) : null}
+      {!alreadyDecided && needsBranch && !branchValue ? (
         <p className="text-caption text-muted-foreground">{copy.arbitrateBranchRequired}</p>
+      ) : null}
+      <p className="text-caption text-muted-foreground">{copy.arbitratePageState}</p>
+      {alreadyDecided ? (
+        <p data-arbitrate-submitted className="text-caption font-medium text-success">
+          {copy.arbitrateSubmitted}
+        </p>
       ) : null}
 
       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -296,7 +309,17 @@ export function ConflictArbitration({
                   {copy.actionLabels.arbitrated}
                 </Badge>
                 {record.decisionCode ? (
-                  <span className="font-mono">{record.decisionCode}</span>
+                  <>
+                    <span data-arbitrate-decision-label>
+                      {copy.decisionLabels[record.decisionCode] ?? record.decisionCode}
+                    </span>
+                    <span className="font-mono">{record.decisionCode}</span>
+                  </>
+                ) : null}
+                {record.followUpEntryId ? (
+                  <span data-arbitrate-followup className="font-mono">
+                    {record.followUpEntryId}
+                  </span>
                 ) : null}
                 {record.note ? <span className="min-w-0 break-words">{record.note}</span> : null}
               </li>

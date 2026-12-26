@@ -39,6 +39,7 @@ export interface ReviewQueueProps {
   onOpenConflict(proposalId: string): void;
   onLocate(ref: string): void;
   onBatchAccept(proposalIds: string[]): void;
+  onSaveContinue?: () => void;
   historyOpen?: boolean;
   onToggleHistory?: () => void;
 }
@@ -99,6 +100,17 @@ function ProposalCard({
     proposal.target.kind === "update"
       ? copy.targetUpdate(proposal.target.entryId ?? "", targetEntry?.title ?? proposal.proposed.title)
       : copy.targetNew(categoryTitle, proposal.proposed.title);
+  const materialCount = Math.max(
+    1,
+    new Set(proposal.sources.map((source) => source.materialId).filter(Boolean)).size,
+  );
+  const kindLabel = isConflict
+    ? copy.kindConflict(materialCount)
+    : proposal.target.kind === "new"
+      ? copy.kindNew(materialCount)
+      : materialCount > 1
+        ? copy.kindMerge(materialCount)
+        : copy.kindUpdate(materialCount);
   const reconfirmPending = proposal.requiresReconfirm && !reconfirmed;
   const conflictNote = note.trim();
   const canSubmitConflict = conflictNote.length > 0;
@@ -138,7 +150,13 @@ function ProposalCard({
         <Badge variant="outline" className="shrink-0">
           {categoryTitle}
         </Badge>
+        <Badge variant="outline" data-review-kind-label className="shrink-0 text-muted-foreground">
+          {kindLabel}
+        </Badge>
         <span className="min-w-0 flex-1 truncate text-label font-medium text-foreground">{targetLabel}</span>
+        <span data-review-status className="shrink-0 text-caption text-muted-foreground">
+          {copy.statusPending}
+        </span>
         <span className="shrink-0 font-mono text-caption text-muted-foreground">{proposal.id}</span>
         <Badge
           variant="outline"
@@ -214,6 +232,7 @@ function ProposalCard({
         >
           <span className="font-medium text-foreground">{RESEARCH_COPY.review.arbitrateReason}</span>
           <span className="min-w-0 break-words text-foreground">{proposal.conflict.reason}</span>
+          <span className="text-caption text-muted-foreground">{copy.conflictNoWriteHint}</span>
         </section>
       ) : (
         <ReviewDiff diff={proposal.diff} onLocate={onLocate} />
@@ -451,12 +470,39 @@ export function ReviewQueue({
   onOpenConflict,
   onLocate,
   onBatchAccept,
+  onSaveContinue,
   historyOpen,
   onToggleHistory,
 }: ReviewQueueProps) {
   const copy = RESEARCH_COPY.review;
   const pending = useMemo(() => pendingProposals(store), [store]);
+  const processed = useMemo(
+    () => store.proposals.filter((item) => item.status !== "待审核").slice(-20).reverse(),
+    [store.proposals],
+  );
   const conflictCount = pending.filter((item) => item.kind === "conflict").length;
+  const sourceMaterialIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const proposal of pending) {
+      for (const source of proposal.sources) {
+        if (source.materialId.trim()) ids.add(source.materialId.trim().toUpperCase());
+      }
+    }
+    return Array.from(ids);
+  }, [pending]);
+  const materialNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const material of catalog.materials) {
+      map.set(material.materialId.trim().toUpperCase(), material.name || material.docTitle || material.materialId);
+    }
+    return map;
+  }, [catalog.materials]);
+  const sourceSummary =
+    sourceMaterialIds.length === 1
+      ? copy.queueSourceSingle(materialNameById.get(sourceMaterialIds[0]!) ?? sourceMaterialIds[0]!, pending.length)
+      : sourceMaterialIds.length > 1
+        ? copy.queueSourceMulti(sourceMaterialIds.length, pending.length)
+        : "";
   const selectableIds = useMemo(
     () =>
       pending
@@ -477,9 +523,19 @@ export function ReviewQueue({
     >
       <header className="flex min-w-0 flex-wrap items-center gap-2">
         <h3 className="text-title-sm font-semibold text-foreground">{copy.queueTitle}</h3>
+        {sourceSummary ? (
+          <span data-review-source className="text-caption text-muted-foreground">
+            · {sourceSummary}
+          </span>
+        ) : null}
         <span data-review-summary className="text-caption text-muted-foreground">
           {copy.queueSummary(pending.length, conflictCount)}
         </span>
+        {onSaveContinue ? (
+          <Button type="button" size="xs" variant="outline" onClick={onSaveContinue} data-review-save-continue>
+            {copy.saveContinue}
+          </Button>
+        ) : null}
         {onToggleHistory ? (
           <Button
             type="button"
@@ -493,6 +549,9 @@ export function ReviewQueue({
           </Button>
         ) : null}
       </header>
+      <p data-review-description className="text-caption text-muted-foreground">
+        {copy.queueDescription}
+      </p>
 
       {pending.length === 0 ? (
         <p data-review-empty className="rounded-xl border border-dashed border-surface-border p-6 text-center text-body text-muted-foreground">
@@ -527,6 +586,19 @@ export function ReviewQueue({
             >
               {copy.batchAccept(activeSelected.length)}
             </Button>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={busy || selectableIds.length === 0}
+              onClick={() => {
+                onBatchAccept(selectableIds);
+                setSelected(new Set());
+              }}
+              data-review-accept-all
+            >
+              {copy.acceptAll}
+            </Button>
           </div>
           <ul className="grid min-w-0 gap-2">
             {pending.map((proposal) => (
@@ -558,6 +630,37 @@ export function ReviewQueue({
           </ul>
         </>
       )}
+      {processed.length > 0 ? (
+        <section
+          data-review-processed
+          aria-label={copy.processedTitle(processed.length)}
+          className="grid min-w-0 gap-1.5"
+        >
+          <h4 className="text-caption font-medium text-muted-foreground">
+            {copy.processedTitle(processed.length)}
+          </h4>
+          <ul className="grid min-w-0 gap-1">
+            {processed.map((proposal) => (
+              <li
+                key={proposal.id}
+                data-review-processed-item={proposal.id}
+                data-review-processed-status={proposal.status}
+                className="flex min-w-0 flex-wrap items-center gap-1.5 rounded-lg border border-surface-border bg-background px-2.5 py-1.5 text-caption"
+              >
+                <span className="font-mono text-muted-foreground">{proposal.id}</span>
+                <span className="min-w-0 flex-1 truncate text-foreground">
+                  {proposal.target.kind === "update"
+                    ? copy.targetUpdate(proposal.target.entryId ?? "", proposal.proposed.title)
+                    : copy.targetNew(proposal.target.categoryKey, proposal.proposed.title)}
+                </span>
+                <Badge variant="outline" className="shrink-0">
+                  {proposal.status}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
     </section>
   );
 }

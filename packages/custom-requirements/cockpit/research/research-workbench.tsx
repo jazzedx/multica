@@ -193,6 +193,7 @@ import {
   type WorkbenchAssistantResult,
 } from "./model";
 import { useKnowledgeBaseChanges, useProjectKnowledgeBase } from "./use-knowledge-base";
+import { useResearchReview } from "./use-research-review";
 import { requirementSpecDocs, researchDeliverableDocs } from "./deliverable-model";
 import { ResearchDeliverablePanel } from "./research-deliverable";
 import { ImportProjectResourcesDialog } from "./import-resources-dialog";
@@ -210,7 +211,6 @@ import { ReviewQueue } from "./review-queue";
 import { ReviewHistory } from "./review-history";
 import { ConflictArbitration } from "./conflict-arbitration";
 import {
-  applyReviewDecision,
   buildAcceptPayload,
   buildArbitrationPayload,
   buildCandidateFacts,
@@ -223,7 +223,6 @@ import {
   pendingProposalCount,
   pendingProposals,
   researchReviewStorageKey,
-  serializeReviewStore,
   type ArbitrationDecisionCode,
   type ProposalProposed,
   type ReviewStore,
@@ -528,12 +527,12 @@ function readStoredReviewStore(storageKey: string): ReviewStore {
   }
 }
 
-function writeStoredReviewStore(storageKey: string, store: ReviewStore): void {
+function removeStoredReviewStore(storageKey: string): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(storageKey, serializeReviewStore(store));
+    window.localStorage.removeItem(storageKey);
   } catch {
-    // Storage unavailable (private mode/quota): keep the queue in memory.
+    // Storage unavailable (private mode/quota): nothing to clear.
   }
 }
 
@@ -807,17 +806,21 @@ export function ResearchWorkbench({
     };
   }, []);
   const reviewStorageKey = researchReviewStorageKey(wsId, project.id);
-  const [reviewKeyState, setReviewKeyState] = useState(reviewStorageKey);
-  const [reviewStore, setReviewStore] = useState<ReviewStore>(() => readStoredReviewStore(reviewStorageKey));
-  if (reviewKeyState !== reviewStorageKey) {
-    setReviewKeyState(reviewStorageKey);
-    setReviewStore(readStoredReviewStore(reviewStorageKey));
-  }
+  const researchReview = useResearchReview(wsId, project.id);
+  const reviewStore = researchReview.store;
   const reviewStoreRef = useRef(reviewStore);
   reviewStoreRef.current = reviewStore;
+  const [legacyReviewStore, setLegacyReviewStore] = useState<ReviewStore | null>(null);
+  const [legacyImporting, setLegacyImporting] = useState(false);
+  const [legacyIgnoreConfirm, setLegacyIgnoreConfirm] = useState(false);
   useEffect(() => {
-    writeStoredReviewStore(reviewStorageKey, reviewStore);
-  }, [reviewStorageKey, reviewStore]);
+    if (researchReview.isLoading) return;
+    const stored = readStoredReviewStore(reviewStorageKey);
+    const hasLegacy =
+      stored.candidates.length > 0 || stored.proposals.length > 0 || stored.records.length > 0;
+    setLegacyIgnoreConfirm(false);
+    setLegacyReviewStore(hasLegacy ? stored : null);
+  }, [reviewStorageKey, researchReview.isLoading, researchReview.revision]);
   const reviewActor = useMemo(() => reviewActorName(), []);
   const pendingReviewCount = useMemo(() => pendingProposalCount(reviewStore), [reviewStore]);
   const conflictReviewProposals = useMemo(() => conflictProposals(reviewStore), [reviewStore]);
@@ -868,40 +871,63 @@ export function ResearchWorkbench({
         setNotice(RESEARCH_COPY.materialExtractEmpty);
         return;
       }
-      const fresh = await fetchProjectKnowledgeBase(project.id);
-      const now = new Date().toISOString();
-      const current = reviewStoreRef.current;
-      const decided = new Set(current.decidedFingerprints);
-      const built = buildCandidateFacts({
-        material,
-        drafts: result.entries,
-        existing: current.candidates,
-        decided,
-        startIndex: current.counters.candidate,
-        now,
-      });
-      if (built.facts.length === 0) {
-        setNotice(RESEARCH_COPY.review.toastExtractedNone);
-        return;
+      let fresh = await fetchProjectKnowledgeBase(project.id);
+      let currentStore = reviewStoreRef.current;
+      let baseRevision = researchReview.doc?.revision ?? researchReview.revision;
+      let extractedCount = 0;
+      let proposalCount = 0;
+      let skippedCount = 0;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const now = new Date().toISOString();
+        const decided = new Set(currentStore.decidedFingerprints);
+        const built = buildCandidateFacts({
+          material,
+          drafts: result.entries,
+          existing: currentStore.candidates,
+          decided,
+          startIndex: currentStore.counters.candidate,
+          now,
+        });
+        if (built.facts.length === 0) {
+          setNotice(RESEARCH_COPY.review.toastExtractedNone);
+          return;
+        }
+        const nextCandidates = [...currentStore.candidates, ...built.facts];
+        const merged = mergeCandidateFacts({
+          candidates: nextCandidates,
+          catalog: fresh,
+          decided,
+          existingProposals: currentStore.proposals,
+          startIndex: currentStore.counters.proposal,
+          now,
+        });
+        try {
+          const committed = await researchReview.commitExtraction({
+            baseRevision,
+            materialId,
+            candidates: built.facts,
+            proposals: merged.proposals,
+            counters: { candidate: built.nextIndex, proposal: merged.nextIndex },
+          });
+          reviewStoreRef.current = committed.doc.store;
+          extractedCount = committed.applied.candidates;
+          proposalCount = committed.applied.proposals;
+          skippedCount = built.skipped + committed.applied.skippedCandidates;
+          break;
+        } catch (error) {
+          if (isRevisionConflict(error) && attempt === 0) {
+            const refreshed = await researchReview.refetch();
+            const latestCatalog = await fetchProjectKnowledgeBase(project.id);
+            if (refreshed) {
+              currentStore = refreshed.store;
+              baseRevision = refreshed.revision;
+            }
+            fresh = latestCatalog;
+            continue;
+          }
+          throw error;
+        }
       }
-      const nextCandidates = [...current.candidates, ...built.facts];
-      const merged = mergeCandidateFacts({
-        candidates: nextCandidates,
-        catalog: fresh,
-        decided,
-        existingProposals: current.proposals,
-        startIndex: current.counters.proposal,
-        now,
-      });
-      const decidedProposals = current.proposals.filter((proposal) => proposal.status !== "待审核");
-      const nextStore: ReviewStore = {
-        ...current,
-        candidates: nextCandidates,
-        proposals: [...merged.proposals, ...decidedProposals],
-        counters: { ...current.counters, candidate: built.nextIndex, proposal: merged.nextIndex },
-      };
-      reviewStoreRef.current = nextStore;
-      setReviewStore(nextStore);
       setZone("knowledge");
       setKnowledgeView("review");
       setActiveDomain("all");
@@ -909,8 +935,8 @@ export function ResearchWorkbench({
       setNavQuery("");
       setSelectedEntryId(null);
       setNotice(
-        `${RESEARCH_COPY.review.toastExtracted(built.facts.length, merged.proposals.length)}${
-          built.skipped > 0 ? RESEARCH_COPY.review.toastExtractedSkipped(built.skipped) : ""
+        `${RESEARCH_COPY.review.toastExtracted(extractedCount, proposalCount)}${
+          skippedCount > 0 ? RESEARCH_COPY.review.toastExtractedSkipped(skippedCount) : ""
         }`,
       );
       if (navigation) {
@@ -965,10 +991,13 @@ export function ResearchWorkbench({
     writeStoredPendingDrafts(draftStorageKey, pendingDrafts);
   }, [draftStorageKey, pendingDrafts]);
   // Legacy `research.drafts` entries (from before the review queue existed)
-  // move into the review store once per project, then the old key is cleared.
+  // move into the server review store once per project, then the old key is
+  // cleared only after the extraction commits.
   const legacyMigrationRef = useRef<string | null>(null);
+  const researchReviewRef = useRef(researchReview);
+  researchReviewRef.current = researchReview;
   useEffect(() => {
-    if (!catalog) return;
+    if (!catalog || researchReview.isLoading) return;
     const marker = `${draftStorageKey}||${reviewStorageKey}`;
     if (legacyMigrationRef.current === marker) return;
     legacyMigrationRef.current = marker;
@@ -979,40 +1008,74 @@ export function ResearchWorkbench({
       for (const entry of category.entries) knownIds.add(entry.id.trim().toUpperCase());
     }
     const pendingLegacy = legacy.filter((draft) => !knownIds.has(draft.id.trim().toUpperCase()));
-    if (pendingLegacy.length === 0) return;
-    const now = new Date().toISOString();
-    const current = reviewStoreRef.current;
-    const decided = new Set(current.decidedFingerprints);
-    const knownFingerprints = new Set(current.candidates.map((fact) => fact.fingerprint));
-    const migrated = migrateLegacyDrafts(pendingLegacy, [], now, current.counters.candidate);
-    const freshFacts = migrated.candidates.filter(
-      (fact) => !knownFingerprints.has(fact.fingerprint) && !decided.has(fact.fingerprint),
-    );
-    if (freshFacts.length === 0) {
+    if (pendingLegacy.length === 0) {
       setPendingDrafts([]);
       return;
     }
-    const nextCandidates = [...current.candidates, ...freshFacts];
-    const merged = mergeCandidateFacts({
-      candidates: nextCandidates,
-      catalog,
-      decided,
-      existingProposals: current.proposals,
-      startIndex: current.counters.proposal,
-      now,
-    });
-    const decidedProposals = current.proposals.filter((proposal) => proposal.status !== "待审核");
-    const nextStore: ReviewStore = {
-      ...current,
-      candidates: nextCandidates,
-      proposals: [...merged.proposals, ...decidedProposals],
-      counters: { ...current.counters, candidate: migrated.nextIndex, proposal: merged.nextIndex },
+    let cancelled = false;
+    const migrate = async () => {
+      const reviewApi = researchReviewRef.current;
+      let currentStore = reviewStoreRef.current;
+      let baseRevision = reviewApi.doc?.revision ?? reviewApi.revision;
+      for (let attempt = 0; attempt < 2 && !cancelled; attempt += 1) {
+        const now = new Date().toISOString();
+        const decided = new Set(currentStore.decidedFingerprints);
+        const knownFingerprints = new Set(currentStore.candidates.map((fact) => fact.fingerprint));
+        const migrated = migrateLegacyDrafts(pendingLegacy, [], now, currentStore.counters.candidate);
+        const freshFacts = migrated.candidates.filter(
+          (fact) => !knownFingerprints.has(fact.fingerprint) && !decided.has(fact.fingerprint),
+        );
+        if (freshFacts.length === 0) {
+          if (!cancelled) setPendingDrafts([]);
+          return;
+        }
+        const nextCandidates = [...currentStore.candidates, ...freshFacts];
+        const merged = mergeCandidateFacts({
+          candidates: nextCandidates,
+          catalog,
+          decided,
+          existingProposals: currentStore.proposals,
+          startIndex: currentStore.counters.proposal,
+          now,
+        });
+        try {
+          const committed = await reviewApi.commitExtraction({
+            baseRevision,
+            materialId: freshFacts[0]?.materialId ?? "",
+            candidates: freshFacts,
+            proposals: merged.proposals,
+            counters: { candidate: migrated.nextIndex, proposal: merged.nextIndex },
+          });
+          if (cancelled) return;
+          reviewStoreRef.current = committed.doc.store;
+          setPendingDrafts([]);
+          setNotice(RESEARCH_COPY.review.toastLegacyMigrated(freshFacts.length));
+          return;
+        } catch (error) {
+          if (isRevisionConflict(error) && attempt === 0) {
+            const refreshed = await reviewApi.refetch();
+            if (refreshed) {
+              currentStore = refreshed.store;
+              baseRevision = refreshed.revision;
+            }
+            continue;
+          }
+          if (!cancelled) {
+            setNotice(
+              `${RESEARCH_COPY.review.writeFailed}${
+                isRevisionConflict(error) ? RESEARCH_COPY.review.refreshRetry : errorText(error)
+              }`,
+            );
+          }
+          return;
+        }
+      }
     };
-    reviewStoreRef.current = nextStore;
-    setReviewStore(nextStore);
-    setPendingDrafts([]);
-    setNotice(RESEARCH_COPY.review.toastLegacyMigrated(freshFacts.length));
-  }, [catalog, draftStorageKey, reviewStorageKey]);
+    void migrate();
+    return () => {
+      cancelled = true;
+    };
+  }, [catalog, draftStorageKey, reviewStorageKey, researchReview.isLoading]);
   useEffect(() => {
     if (!catalog) return;
     const knownIds = new Set<string>();
@@ -1604,9 +1667,14 @@ export function ResearchWorkbench({
   }, [filter, activeDomain, navQuery, knowledgeView]);
   const conflictEntryId = (selectedEntryId ?? "").trim().toUpperCase();
   const conflictProposal = knowledgeView === "conflict"
-    ? conflictReviewProposals.find(
-        (proposal) => (proposal.target.entryId ?? "").toUpperCase() === conflictEntryId,
-      ) ?? null
+    ? (() => {
+        const matches = reviewStore.proposals.filter(
+          (proposal) =>
+            proposal.kind === "conflict" &&
+            (proposal.target.entryId ?? "").toUpperCase() === conflictEntryId,
+        );
+        return [...matches].reverse().find((item) => item.status === "待审核") ?? matches[matches.length - 1] ?? null;
+      })()
     : null;
   const conflictPage =
     knowledgeView === "conflict" && conflictEntryId
@@ -1692,18 +1760,26 @@ export function ResearchWorkbench({
     return { id: doc.id, revision: doc.revision };
   };
 
-  const commitReviewDecision = (next: ReviewStore) => {
-    reviewStoreRef.current = next;
-    setReviewStore(next);
+  const handleReviewError = (error: unknown, fallbackPrefix: string): "conflict" | "failed" => {
+    const conflict = isRevisionConflict(error);
+    setNotice(`${fallbackPrefix}${conflict ? RESEARCH_COPY.review.refreshRetry : errorText(error)}`);
+    if (conflict) {
+      knowledgeBase.refresh();
+      void researchReview.refetch();
+    }
+    return conflict ? "conflict" : "failed";
   };
 
-  const acceptProposal = async (proposalId: string, edited?: Partial<ProposalProposed>) => {
-    if (busy || !catalog) return;
+  const acceptProposal = async (
+    proposalId: string,
+    edited?: Partial<ProposalProposed>,
+  ): Promise<"ok" | "conflict" | "failed" | "skipped"> => {
+    if (busy || !catalog) return "skipped";
     const store = reviewStoreRef.current;
     const proposal = store.proposals.find((item) => item.id === proposalId);
-    if (!proposal || proposal.kind === "conflict") return;
+    if (!proposal || proposal.kind === "conflict") return "skipped";
     const category = catalog.knowledge.find((item) => item.key === proposal.target.categoryKey);
-    if (!category) return;
+    if (!category) return "skipped";
     setBusy(true);
     setNotice(null);
     try {
@@ -1725,101 +1801,104 @@ export function ResearchWorkbench({
         catalog,
         currentEntry,
       });
-      await writeKnowledgeEntry({
-        projectId: project.id,
-        categoryKey: payload.categoryKey,
-        docId: payload.docId ?? doc.id,
-        baseRevision: payload.baseRevision,
-        action: "upsert",
-        entry: payload.entry,
-        ...(payload.confirmOverwrite ? { confirmOverwrite: true } : {}),
-        message: `审核${edited ? "修改并" : ""}接受建议 ${proposal.id}`,
+      const result = await researchReview.commitDecision({
+        proposalId,
+        action: edited ? "modified" : "accepted",
+        edited,
+        note: edited ? "修改后接受" : "",
+        knowledgeWrites: [
+          {
+            categoryKey: payload.categoryKey,
+            docId: payload.docId ?? doc.id,
+            baseRevision: payload.baseRevision,
+            action: "upsert",
+            entry: payload.entry,
+            ...(payload.confirmOverwrite ? { confirmOverwrite: true } : {}),
+            message: `审核${edited ? "修改并" : ""}接受建议 ${proposal.id}`,
+          },
+        ],
       });
-      commitReviewDecision(
-        applyReviewDecision(store, {
-          proposalId,
-          action: edited ? "modified" : "accepted",
-          actor: reviewActor,
-          at: now,
-          note: edited ? "修改后接受" : "",
-          entryId: payload.entry.id,
-        }),
-      );
+      reviewStoreRef.current = result.doc.store;
       setNotice(
         edited
           ? RESEARCH_COPY.review.toastModified(proposal.id)
           : RESEARCH_COPY.review.toastAccepted(proposal.id),
       );
       knowledgeBase.refresh();
+      return "ok";
     } catch (error) {
-      const conflict = isRevisionConflict(error);
-      setNotice(
-        `${RESEARCH_COPY.review.writeFailed}${conflict ? RESEARCH_COPY.review.refreshRetry : errorText(error)}`,
-      );
-      if (conflict) knowledgeBase.refresh();
+      return handleReviewError(error, RESEARCH_COPY.review.writeFailed);
     } finally {
       setBusy(false);
     }
   };
 
-  const rejectProposal = (proposalId: string, note: string) => {
+  const rejectProposal = async (
+    proposalId: string,
+    note: string,
+  ): Promise<"ok" | "conflict" | "failed" | "skipped"> => {
+    if (busy) return "skipped";
     const store = reviewStoreRef.current;
-    if (!store.proposals.some((item) => item.id === proposalId)) return;
-    commitReviewDecision(
-      applyReviewDecision(store, {
+    if (!store.proposals.some((item) => item.id === proposalId)) return "skipped";
+    setBusy(true);
+    setNotice(null);
+    try {
+      const result = await researchReview.commitDecision({
         proposalId,
         action: "rejected",
-        actor: reviewActor,
-        at: new Date().toISOString(),
         note,
-      }),
-    );
-    setNotice(RESEARCH_COPY.review.toastRejected(proposalId));
+        knowledgeWrites: [],
+      });
+      reviewStoreRef.current = result.doc.store;
+      setNotice(RESEARCH_COPY.review.toastRejected(proposalId));
+      return "ok";
+    } catch (error) {
+      return handleReviewError(error, RESEARCH_COPY.review.writeFailed);
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const markProposalConflict = async (proposalId: string, note: string) => {
-    if (busy || !catalog) return;
+  const markProposalConflict = async (
+    proposalId: string,
+    note: string,
+  ): Promise<"ok" | "conflict" | "failed" | "skipped"> => {
+    if (busy || !catalog) return "skipped";
     const store = reviewStoreRef.current;
     const proposal = store.proposals.find((item) => item.id === proposalId);
-    if (!proposal) return;
+    if (!proposal) return "skipped";
     const category = catalog.knowledge.find((item) => item.key === proposal.target.categoryKey);
     const entry = category?.entries.find(
       (item) => item.id.toUpperCase() === (proposal.target.entryId ?? "").toUpperCase(),
     );
-    if (!category || !entry) return;
+    if (!category || !entry) return "skipped";
     setBusy(true);
     setNotice(null);
     try {
       const doc = await locateEntryDoc(category, entry.id);
       const payload = buildMarkConflictPayload(proposal, entry, { baseRevision: doc.revision, note });
-      await writeKnowledgeEntry({
-        projectId: project.id,
-        categoryKey: payload.categoryKey,
-        docId: doc.id,
-        baseRevision: payload.baseRevision,
-        action: payload.action,
-        entryId: payload.entryId,
-        decision: payload.decision,
-        message: `标记冲突 ${entry.id}`,
+      const result = await researchReview.commitDecision({
+        proposalId,
+        action: "marked_conflict",
+        note,
+        knowledgeWrites: [
+          {
+            categoryKey: payload.categoryKey,
+            docId: doc.id,
+            baseRevision: payload.baseRevision,
+            action: payload.action,
+            entryId: payload.entryId,
+            decision: payload.decision,
+            message: `标记冲突 ${entry.id}`,
+          },
+        ],
       });
-      commitReviewDecision(
-        applyReviewDecision(store, {
-          proposalId,
-          action: "marked_conflict",
-          actor: reviewActor,
-          at: new Date().toISOString(),
-          note,
-          entryId: entry.id,
-        }),
-      );
+      reviewStoreRef.current = result.doc.store;
       setNotice(RESEARCH_COPY.review.toastMarkedConflict(entry.id));
       knowledgeBase.refresh();
+      return "ok";
     } catch (error) {
-      const conflict = isRevisionConflict(error);
-      setNotice(
-        `${RESEARCH_COPY.review.writeFailed}${conflict ? RESEARCH_COPY.review.refreshRetry : errorText(error)}`,
-      );
-      if (conflict) knowledgeBase.refresh();
+      return handleReviewError(error, RESEARCH_COPY.review.writeFailed);
     } finally {
       setBusy(false);
     }
@@ -1828,16 +1907,16 @@ export function ResearchWorkbench({
   const arbitrateConflict = async (
     proposalId: string,
     input: { code: ArbitrationDecisionCode; note: string; branchText?: string },
-  ) => {
-    if (busy || !catalog) return;
+  ): Promise<"ok" | "conflict" | "failed" | "skipped"> => {
+    if (busy || !catalog) return "skipped";
     const store = reviewStoreRef.current;
     const proposal = store.proposals.find((item) => item.id === proposalId);
-    if (!proposal) return;
+    if (!proposal) return "skipped";
     const category = catalog.knowledge.find((item) => item.key === proposal.target.categoryKey);
     const entry = category?.entries.find(
       (item) => item.id.toUpperCase() === (proposal.target.entryId ?? "").toUpperCase(),
     );
-    if (!category || !entry) return;
+    if (!category || !entry) return "skipped";
     setBusy(true);
     setNotice(null);
     try {
@@ -1852,31 +1931,44 @@ export function ResearchWorkbench({
         baseRevision: doc.revision,
         now,
       });
-      await writeKnowledgeEntry({
-        projectId: project.id,
-        categoryKey: payload.categoryKey,
-        docId: doc.id,
-        baseRevision: payload.baseRevision,
-        action: payload.action,
-        decisionCode: payload.decisionCode,
-        decision: payload.decision,
-        entryId: payload.entryId,
-        ...(payload.entries ? { entries: payload.entries } : {}),
-        message: payload.message,
-      });
+      const knowledgeWrites: {
+        categoryKey: string;
+        docId?: string;
+        baseRevision: number;
+        action?: string;
+        entry?: unknown;
+        entries?: readonly unknown[];
+        entryId?: string;
+        decision?: string;
+        decisionCode?: ArbitrationDecisionCode;
+        confirmOverwrite?: boolean;
+        message?: string;
+      }[] = [
+        {
+          categoryKey: payload.categoryKey,
+          docId: doc.id,
+          baseRevision: payload.baseRevision,
+          action: payload.action,
+          decisionCode: payload.decisionCode,
+          decision: payload.decision,
+          entryId: payload.entryId,
+          ...(payload.entries ? { entries: payload.entries } : {}),
+          message: payload.message,
+        },
+      ];
       let deferCreatedId: string | null = null;
+      let deferFailure: string | null = null;
       if (input.code === "defer_customer") {
         const oqCategory = catalog.knowledge.find((item) => item.key === "open_question");
+        const oqLabel = "待确认问题";
         if (oqCategory?.documents[0]) {
-          const oqLabel = "待确认问题";
           try {
             const oqDoc = await api.getDoc(oqCategory.documents[0].id);
             const oqId = nextKnowledgeId(oqCategory.prefix ?? "OQ", [
               ...allEntryIds,
               ...catalog.knowledge.flatMap((item) => item.entries.map((entryItem) => entryItem.id)),
             ]);
-            await writeKnowledgeEntry({
-              projectId: project.id,
+            knowledgeWrites.push({
               categoryKey: oqCategory.key,
               docId: oqDoc.id,
               baseRevision: oqDoc.revision,
@@ -1891,42 +1983,45 @@ export function ResearchWorkbench({
                 ]
                   .filter(Boolean)
                   .join("\n"),
-                source: proposal.sources.map((item) => item.materialId).filter(Boolean).join("、") || entry.source,
+                source:
+                  proposal.sources
+                    .map((item) => item.materialId)
+                    .filter(Boolean)
+                    .join("、") || entry.source,
                 relatedRequirements: entry.relatedRequirements,
                 status: "待确认",
-                evidenceRefs: Array.from(new Set([...entry.evidenceRefs, ...proposal.proposed.evidenceRefs])),
+                evidenceRefs: Array.from(
+                  new Set([...entry.evidenceRefs, ...proposal.proposed.evidenceRefs]),
+                ),
               },
               message: `裁决转待客户确认 ${entry.id}`,
             });
             deferCreatedId = oqId;
           } catch {
-            setNotice(RESEARCH_COPY.review.toastDeferFailed(oqLabel));
+            deferFailure = oqLabel;
           }
         }
       }
-      commitReviewDecision(
-        applyReviewDecision(store, {
-          proposalId,
-          action: "arbitrated",
-          actor: reviewActor,
-          at: now,
-          note: input.note,
-          entryId: entry.id,
-          decisionCode: input.code,
-        }),
-      );
+      const result = await researchReview.commitDecision({
+        proposalId,
+        action: "arbitrated",
+        note: input.note,
+        decisionCode: input.code,
+        followUpEntryId: deferCreatedId ?? undefined,
+        knowledgeWrites,
+      });
+      reviewStoreRef.current = result.doc.store;
       setNotice(
         deferCreatedId
           ? `${RESEARCH_COPY.review.toastArbitrated(entry.id)}，${RESEARCH_COPY.review.toastDeferCreated(deferCreatedId)}`
-          : RESEARCH_COPY.review.toastArbitrated(entry.id),
+          : deferFailure
+            ? `${RESEARCH_COPY.review.toastArbitrated(entry.id)}，${RESEARCH_COPY.review.toastDeferFailed(deferFailure)}`
+            : RESEARCH_COPY.review.toastArbitrated(entry.id),
       );
       knowledgeBase.refresh();
+      return "ok";
     } catch (error) {
-      const conflict = isRevisionConflict(error);
-      setNotice(
-        `${RESEARCH_COPY.review.arbitrateFailed}${conflict ? RESEARCH_COPY.review.refreshRetry : errorText(error)}`,
-      );
-      if (conflict) knowledgeBase.refresh();
+      return handleReviewError(error, RESEARCH_COPY.review.arbitrateFailed);
     } finally {
       setBusy(false);
     }
@@ -1949,6 +2044,68 @@ export function ResearchWorkbench({
         }),
       );
     }
+  };
+
+  const acceptBatchProposals = async (proposalIds: string[]) => {
+    let success = 0;
+    for (const proposalId of proposalIds) {
+      const outcome = await acceptProposal(proposalId);
+      if (outcome === "ok") {
+        success += 1;
+        continue;
+      }
+      if (outcome === "conflict") {
+        setNotice(RESEARCH_COPY.review.toastBatchStopped(success));
+        researchReview.refresh();
+        return;
+      }
+      if (outcome === "failed") return;
+    }
+  };
+
+  const importLegacyReview = async () => {
+    if (!legacyReviewStore || legacyImporting) return;
+    setLegacyImporting(true);
+    try {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          const result = await researchReview.importLegacy(legacyReviewStore);
+          reviewStoreRef.current = result.doc.store;
+          removeStoredReviewStore(reviewStorageKey);
+          setLegacyReviewStore(null);
+          setLegacyIgnoreConfirm(false);
+          setNotice(
+            RESEARCH_COPY.review.toastLegacyImported(
+              result.imported.candidates,
+              result.imported.proposals,
+              result.imported.records,
+            ),
+          );
+          return;
+        } catch (error) {
+          if (isRevisionConflict(error) && attempt === 0) {
+            await researchReview.refetch();
+            continue;
+          }
+          throw error;
+        }
+      }
+    } catch (error) {
+      setNotice(`${RESEARCH_COPY.review.writeFailed}${errorText(error)}`);
+    } finally {
+      setLegacyImporting(false);
+    }
+  };
+
+  const ignoreLegacyReview = () => {
+    if (!legacyReviewStore) return;
+    if (!legacyIgnoreConfirm) {
+      setLegacyIgnoreConfirm(true);
+      return;
+    }
+    removeStoredReviewStore(reviewStorageKey);
+    setLegacyReviewStore(null);
+    setLegacyIgnoreConfirm(false);
   };
 
   const knowledgePageParam = navigation?.searchParams.get("page")?.trim().toUpperCase() || "";
@@ -2796,32 +2953,102 @@ export function ResearchWorkbench({
                       />
                     ) : knowledgeView === "review" ? (
                       <>
-                        <ReviewQueue
-                          store={reviewStore}
-                          catalog={catalog}
-                          actor={reviewActor}
-                          busy={busy}
-                          onAccept={(proposalId) => void acceptProposal(proposalId)}
-                          onModifyAccept={(proposalId, edited) => void acceptProposal(proposalId, edited)}
-                          onReject={rejectProposal}
-                          onMarkConflict={(proposalId, note) => void markProposalConflict(proposalId, note)}
-                          onOpenConflict={openConflictArbitration}
-                          onLocate={(ref) => {
-                            const parsed = parseEvidenceRef(ref);
-                            if (parsed && navigation) navigation.push(evidenceHref(slug, project.id, parsed));
-                          }}
-                          onBatchAccept={(proposalIds) => {
-                            for (const proposalId of proposalIds) void acceptProposal(proposalId);
-                          }}
-                          historyOpen={historyOpen}
-                          onToggleHistory={() => setHistoryOpen((value) => !value)}
-                        />
-                        {historyOpen ? (
-                          <ReviewHistory
-                            records={reviewStore.records}
-                            onLocate={(entryId) => selectKnowledgePage(entryId)}
-                          />
+                        {legacyReviewStore ? (
+                          <section
+                            data-legacy-review-banner
+                            className="mb-2 grid min-w-0 gap-2 rounded-lg border border-warning/40 bg-warning/10 p-2.5 text-caption"
+                          >
+                            <p className="min-w-0 break-words text-foreground">
+                              {RESEARCH_COPY.review.legacyBanner(
+                                legacyReviewStore.candidates.length,
+                                legacyReviewStore.proposals.length,
+                                legacyReviewStore.records.length,
+                              )}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Button
+                                type="button"
+                                size="xs"
+                                disabled={legacyImporting}
+                                onClick={() => void importLegacyReview()}
+                                data-legacy-import
+                              >
+                                {legacyImporting
+                                  ? RESEARCH_COPY.review.legacyImporting
+                                  : RESEARCH_COPY.review.legacyImport}
+                              </Button>
+                              <Button
+                                type="button"
+                                size="xs"
+                                variant="outline"
+                                onClick={ignoreLegacyReview}
+                                data-legacy-ignore
+                              >
+                                {legacyIgnoreConfirm
+                                  ? RESEARCH_COPY.review.legacyIgnoreConfirm
+                                  : RESEARCH_COPY.review.legacyIgnore}
+                              </Button>
+                            </div>
+                          </section>
                         ) : null}
+                        {researchReview.isLoading ? (
+                          <p data-review-loading className="text-caption text-muted-foreground">
+                            {RESEARCH_COPY.review.reviewLoading}
+                          </p>
+                        ) : researchReview.isError && !researchReview.doc ? (
+                          <div
+                            data-review-error
+                            role="alert"
+                            className="grid min-w-0 gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-caption text-foreground"
+                          >
+                            <span>
+                              {RESEARCH_COPY.review.reviewLoadFailed}
+                              {errorText(researchReview.error)}
+                            </span>
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="outline"
+                              onClick={researchReview.refresh}
+                              data-review-retry
+                            >
+                              {RESEARCH_COPY.review.reviewRetry}
+                            </Button>
+                          </div>
+                        ) : (
+                          <>
+                            <ReviewQueue
+                              store={reviewStore}
+                              catalog={catalog}
+                              actor={reviewActor}
+                              busy={busy}
+                              onAccept={(proposalId) => void acceptProposal(proposalId)}
+                              onModifyAccept={(proposalId, edited) =>
+                                void acceptProposal(proposalId, edited)
+                              }
+                              onReject={(proposalId, note) => void rejectProposal(proposalId, note)}
+                              onMarkConflict={(proposalId, note) =>
+                                void markProposalConflict(proposalId, note)
+                              }
+                              onOpenConflict={openConflictArbitration}
+                              onLocate={(ref) => {
+                                const parsed = parseEvidenceRef(ref);
+                                if (parsed && navigation)
+                                  navigation.push(evidenceHref(slug, project.id, parsed));
+                              }}
+                              onBatchAccept={(proposalIds) => void acceptBatchProposals(proposalIds)}
+                              onSaveContinue={() => switchKnowledgeView("pages")}
+                              historyOpen={historyOpen}
+                              onToggleHistory={() => setHistoryOpen((value) => !value)}
+                            />
+                            {historyOpen ? (
+                              <ReviewHistory
+                                records={reviewStore.records}
+                                onLocate={(entryId) => selectKnowledgePage(entryId)}
+                              />
+                            ) : null}
+                          </>
+                        )}
                       </>
                     ) : (
                       <ConflictArbitration
