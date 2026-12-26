@@ -34,8 +34,9 @@
 | `workflow.initial_status_key` | 初始状态键，须在 `statuses` 中 |
 | `workflow.reuse_named_statuses` / `restore_archived_statuses` / `refresh_status_descriptions` | 对应 `pipeline.Declaration` 的三个开关 |
 | `workflow.human_owner` | 替换文本中 `{{human_owner}}` 的称呼，默认「负责人」；不能为空，也不能再包含占位符 |
-| `workflow.circuit_breaker_rule` | 追加到带退回路由、且没有自带熔断规则的状态指令后的熔断规则 |
+| `workflow.circuit_breaker_rule` | 追加到带退回路由、且没有自带熔断规则的智能体状态指令后的熔断规则 |
 | `workflow.collaboration_contract_file` | 公共协作契约文件，追加到每个智能体提示词后 |
+| `workflow.legacy_status_keys` | 可选；声明状态键 → 旧状态键的映射。种入时若旧键在工作区仍有效（或已归档且开启 `restore_archived_statuses`），复用或恢复旧键下的状态，避免改键后旧工作区重复建列 |
 | `statuses` | 按看板顺序的状态列，见下表 |
 | `agents` | 智能体列表：`name`、`brief`、`role`、`prompt_file`；名称唯一（不区分大小写），提示词文件须存在且非空 |
 | `squad` | 小队：`name`、`description`、`leader`、`members`；`members` 省略时按 `statuses` 中首次引用智能体的顺序推导，队长须是成员之一 |
@@ -52,7 +53,7 @@
 | `instructions_file` | 可选；节点交接指令文件，留空时用 `description` |
 | `executor` | `agent` / `member` / `none` |
 | `agent` | `executor: agent` 时必填，须在 `agents` 中；其他执行者时必须为空 |
-| `confirm_before_advance` / `skippable` / `member_exit` / `own_breaker` | 规则开关；`own_breaker: true` 表示指令自带熔断规则，不再追加 `workflow.circuit_breaker_rule`；`skippable: true` 表示在上一环节可直接跳过本环节进入再下一环节（上一环节自动流转时同样提供跳过） |
+| `confirm_before_advance` / `skippable` / `member_exit` / `own_breaker` | 规则开关；`own_breaker: true` 表示指令自带熔断规则，不再追加 `workflow.circuit_breaker_rule`（公共熔断规则只追加到带退回路由的智能体状态）；`skippable: true` 表示在上一环节可直接跳过本环节进入再下一环节（上一环节自动流转时同样提供跳过）；`member_exit: true` 表示人工状态是异常出口，其后没有智能体/小队环节（显式 `next_status_key` 指向智能体或小队时不需要设置） |
 | `next_status_key` / `back_status_key` | 流转目标，须是 `statuses` 中的键 |
 
 ### 占位符

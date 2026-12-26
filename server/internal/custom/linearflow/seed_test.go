@@ -364,8 +364,8 @@ func TestDeclarationIsValidAndLinear(t *testing.T) {
 			t.Errorf("%s executor = %q, want member", key, got)
 		}
 	}
-	if !byKey[BlockedStatusKey].MemberExit {
-		t.Errorf("%s should be a member exit", BlockedStatusKey)
+	if byKey[BlockedStatusKey].MemberExit {
+		t.Errorf("%s routes to an agent column and should not be marked a member exit", BlockedStatusKey)
 	}
 	for _, key := range []string{InitialStatusKey, DesignStatusKey, DevStatusKey, SelfReviewStatusKey, TestStatusKey, MergeStatusKey} {
 		column := byKey[key]
@@ -376,12 +376,12 @@ func TestDeclarationIsValidAndLinear(t *testing.T) {
 			t.Errorf("%s ConfirmBeforeAdvance = true, want false", key)
 		}
 	}
-	for _, key := range []string{DesignStatusKey, SelfReviewStatusKey, TestStatusKey, ReviewStatusKey} {
+	for _, key := range []string{SelfReviewStatusKey, TestStatusKey} {
 		if !byKey[key].Skippable {
 			t.Errorf("%s should be skippable", key)
 		}
 	}
-	for _, key := range []string{InitialStatusKey, DevStatusKey, MergeStatusKey, BlockedStatusKey, DoneStatusKey, CancelledStatusKey} {
+	for _, key := range []string{InitialStatusKey, DesignStatusKey, DesignReviewStatusKey, DevStatusKey, ReviewStatusKey, MergeStatusKey, BlockedStatusKey, DoneStatusKey, CancelledStatusKey} {
 		if byKey[key].Skippable {
 			t.Errorf("%s should not be skippable", key)
 		}
@@ -418,7 +418,7 @@ func TestDeclarationIsValidAndLinear(t *testing.T) {
 	if got := byKey[MergeStatusKey].Instructions; got != mergeInstructions+"\n\n"+circuitBreakerRule || !strings.Contains(got, "[MERGED]") || !strings.Contains(got, "冲突文件列表") {
 		t.Errorf("待合并/批量发版 instructions = %q, want the merge brief plus the circuit breaker", got)
 	}
-	if got := byKey[BlockedStatusKey]; !strings.Contains(got.Instructions, "超过 3 次") || !strings.Contains(got.Description, "超过 3 次") {
+	if got := byKey[BlockedStatusKey]; !strings.Contains(got.Instructions, "达到 3 次") || !strings.Contains(got.Description, "达到 3 次") {
 		t.Errorf("阻塞/需介入 = %+v, want the circuit breaker rule in its work summary", got)
 	}
 	if byKey[DesignReviewStatusKey].NextStatusKey != DevStatusKey || byKey[DesignReviewStatusKey].BackStatusKey != DesignStatusKey {
@@ -449,8 +449,8 @@ func TestEnsureSeedsLinearPipelineAndIsIdempotent(t *testing.T) {
 	cfg := mustDefaultConfig(t)
 	decl := cfg.Declaration
 	store := &fakeStore{}
-	// The unified pipeline shares key stage_4 (业务测试); a workspace carrying
-	// both must reuse that active status instead of failing on the name.
+	// A workspace that already carries the declared key must reuse that active
+	// status instead of failing on the name.
 	store.statuses = append(store.statuses, db.IssueStatus{
 		ID: newUUID(), Key: TestStatusKey, Name: "业务测试", Category: categoryStarted,
 	})
@@ -528,7 +528,7 @@ func TestEnsureSeedsLinearPipelineAndIsIdempotent(t *testing.T) {
 		selfReview.ConfirmBeforeAdvance || !selfReview.Skippable || selfReview.NextStatusKey != TestStatusKey || selfReview.BackStatusKey != DevStatusKey {
 		t.Errorf("AI 代码自审 step = %+v, want skippable agent with next %q and back %q", selfReview, TestStatusKey, DevStatusKey)
 	}
-	if design.ConfirmBeforeAdvance || !design.Skippable || design.NextStatusKey != DesignReviewStatusKey || design.BackStatusKey != InitialStatusKey {
+	if design.ConfirmBeforeAdvance || design.Skippable || design.NextStatusKey != DesignReviewStatusKey || design.BackStatusKey != InitialStatusKey {
 		t.Errorf("方案设计 step = %+v", design)
 	}
 	if got := byKey[DesignReviewStatusKey].Handler; got.Type != issueworkflow.HandlerMember || got.ID != pipeline.UUIDText(ownerID) {
@@ -609,6 +609,80 @@ func TestEnsureSeedsLinearPipelineAndIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestEnsureResolvesLegacyStage4Status(t *testing.T) {
+	t.Setenv(EnvConfigDir, "")
+	decl := mustDefaultConfig(t).Declaration
+
+	t.Run("active legacy status", func(t *testing.T) {
+		store := &fakeStore{}
+		store.statuses = append(store.statuses, db.IssueStatus{
+			ID: newUUID(), Key: "stage_4", Name: "业务测试", Category: categoryStarted,
+		})
+		workspaceID, ownerID := newUUID(), newUUID()
+		if err := Ensure(context.Background(), store, workspaceID, ownerID); err != nil {
+			t.Fatalf("Ensure: %v", err)
+		}
+		if len(store.statuses) != len(decl.Columns) {
+			t.Fatalf("catalog holds %d statuses, want %d", len(store.statuses), len(decl.Columns))
+		}
+		for _, row := range store.statuses {
+			if row.Key == TestStatusKey {
+				t.Fatalf("Ensure created %q beside the legacy stage_4 status", TestStatusKey)
+			}
+		}
+		steps, err := issueworkflow.DecodeSteps(store.workflows[0].Steps)
+		if err != nil {
+			t.Fatalf("decode steps: %v", err)
+		}
+		byKey := map[string]issueworkflow.Step{}
+		for _, step := range steps {
+			byKey[step.StatusKey] = step
+		}
+		testStep, ok := byKey["stage_4"]
+		if !ok {
+			t.Fatalf("workflow has no step under legacy key stage_4: %+v", steps)
+		}
+		if testStep.Instructions != columnInstructions(t, decl, TestStatusKey) {
+			t.Errorf("stage_4 instructions = %q, want the declared validation brief", testStep.Instructions)
+		}
+		if got := byKey[SelfReviewStatusKey].NextStatusKey; got != "stage_4" {
+			t.Errorf("AI 代码自审 next = %q, want stage_4", got)
+		}
+	})
+
+	t.Run("archived legacy status", func(t *testing.T) {
+		store := &fakeStore{}
+		archivedID := newUUID()
+		store.statuses = append(store.statuses, db.IssueStatus{
+			ID: archivedID, Key: "stage_4", Name: "业务测试", Category: categoryStarted,
+			ArchivedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
+		})
+		workspaceID, ownerID := newUUID(), newUUID()
+		if err := Ensure(context.Background(), store, workspaceID, ownerID); err != nil {
+			t.Fatalf("Ensure: %v", err)
+		}
+		if len(store.statuses) != len(decl.Columns) {
+			t.Fatalf("catalog holds %d statuses, want %d", len(store.statuses), len(decl.Columns))
+		}
+		restored := false
+		for _, row := range store.statuses {
+			if row.Key != "stage_4" {
+				continue
+			}
+			restored = true
+			if row.ArchivedAt.Valid {
+				t.Errorf("stage_4 is still archived")
+			}
+			if row.Name != "业务验证" {
+				t.Errorf("stage_4 name = %q, want 业务验证", row.Name)
+			}
+		}
+		if !restored {
+			t.Fatalf("legacy stage_4 row was not restored")
+		}
+	})
+}
+
 func TestUpgradeRewritesLegacyLinearWorkflow(t *testing.T) {
 	t.Setenv(EnvConfigDir, "")
 	decl := mustDefaultConfig(t).Declaration
@@ -672,7 +746,7 @@ func TestUpgradeRewritesLegacyLinearWorkflow(t *testing.T) {
 	if got := byKey[DesignReviewStatusKey]; got.Handler.Type != issueworkflow.HandlerMember || got.NextStatusKey != DevStatusKey || got.BackStatusKey != DesignStatusKey {
 		t.Errorf("方案确认 step = %+v", got)
 	}
-	if got := byKey[DesignStatusKey]; got.NextStatusKey != DesignReviewStatusKey || got.BackStatusKey != InitialStatusKey || got.ConfirmBeforeAdvance || !got.Skippable {
+	if got := byKey[DesignStatusKey]; got.NextStatusKey != DesignReviewStatusKey || got.BackStatusKey != InitialStatusKey || got.ConfirmBeforeAdvance || got.Skippable {
 		t.Errorf("方案设计 step = %+v", got)
 	}
 	if got := byKey[SelfReviewStatusKey]; got.NextStatusKey != TestStatusKey || got.BackStatusKey != DevStatusKey || got.ConfirmBeforeAdvance || !got.Skippable {

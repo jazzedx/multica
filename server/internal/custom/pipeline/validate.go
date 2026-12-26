@@ -100,12 +100,37 @@ func Validate(decl Declaration) error {
 			}
 		}
 		if column.Executor.Kind == ExecutorMember && !column.MemberExit {
-			if index+1 >= len(decl.Columns) {
+			nextKey := column.NextStatusKey
+			if nextKey == "" && index+1 < len(decl.Columns) {
+				nextKey = decl.Columns[index+1].Key
+			}
+			var next *Column
+			for i := range decl.Columns {
+				if decl.Columns[i].Key == nextKey {
+					next = &decl.Columns[i]
+					break
+				}
+			}
+			if next == nil {
 				return invalid("column %q is handed to a person but ends the pipeline: it is only read as a gate when an agent or squad handles the column after it", column.Key)
 			}
-			if next := decl.Columns[index+1].Executor.Kind; next != ExecutorAgent && next != ExecutorSquad {
-				return invalid("column %q is handed to a person but the column after it is handled by %q: it is only read as a gate when an agent or squad handles the column after it", column.Key, next)
+			if next.Executor.Kind != ExecutorAgent && next.Executor.Kind != ExecutorSquad {
+				return invalid("column %q is handed to a person but the column after it is handled by %q: it is only read as a gate when an agent or squad handles the column after it", column.Key, next.Executor.Kind)
 			}
+		}
+	}
+	for declaredKey, legacyKey := range decl.LegacyStatusKeys {
+		if strings.TrimSpace(declaredKey) == "" || strings.TrimSpace(legacyKey) == "" {
+			return invalid("legacy status key mapping must not have an empty key or value")
+		}
+		if !keys[declaredKey] {
+			return invalid("legacy status key %q maps %q, which is not one of the pipeline's columns", legacyKey, declaredKey)
+		}
+		if legacyKey == declaredKey {
+			return invalid("column %q maps its legacy status key to itself", declaredKey)
+		}
+		if keys[legacyKey] {
+			return invalid("column %q maps legacy status key %q, which is another column of this pipeline", declaredKey, legacyKey)
 		}
 	}
 	for _, squad := range decl.Squads {
