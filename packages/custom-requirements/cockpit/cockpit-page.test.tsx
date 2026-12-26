@@ -67,6 +67,7 @@ interface DevProps {
   project: Project;
   requirements: readonly Requirement[];
   projectRequirements?: readonly Requirement[];
+  pendingAnalysis?: readonly Requirement[];
   selected: Requirement | null;
   contracts: readonly ContractRecord[];
   openDirectInput?: boolean;
@@ -641,7 +642,9 @@ describe("CockpitPage workbench shell", () => {
   });
 
   it("shows a slice-empty state when the project has data in other slices", async () => {
-    mocks.requirements = REQUIREMENTS.filter((row) => row.id === "REQ-0241");
+    mocks.requirements = REQUIREMENTS.filter((row) => row.id === "REQ-0241").map(
+      (row): Requirement => ({ ...row, workbenchSlices: ["research"] }),
+    );
     renderPage("dev");
     expect(await screen.findByText(COCKPIT_COPY.sliceEmptyTitle)).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
@@ -652,16 +655,42 @@ describe("CockpitPage workbench shell", () => {
       }),
     );
     expect(mocks.push).toHaveBeenCalledWith("/acme/cockpit/research?project=p1");
-    fireEvent.click(
-      screen.getByRole("button", {
+    expect(
+      screen.queryByRole("button", {
         name: COCKPIT_COPY.sliceGoWorkbench(COCKPIT_COPY.workbenchLabels.docs, 1),
       }),
-    );
-    expect(mocks.push).toHaveBeenCalledWith("/acme/cockpit/docs?project=p1");
+    ).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: COCKPIT_COPY.sliceDirectInputAction }));
     expect(await screen.findByTestId("dev-workbench")).toBeTruthy();
     expect(mocks.devProps?.openDirectInput).toBe(true);
+  });
+
+  it("MULT-256: mounts the dev workbench with pending analysis rows when only docs-slice requirements exist", async () => {
+    mocks.requirements = REQUIREMENTS.filter((row) => row.id === "REQ-0241");
+    renderPage("dev");
+    const dev = await screen.findByRole("region", { name: "研发工作台" });
+    expect(within(dev).getByTestId("dev-workbench")).toBeTruthy();
+    expect(screen.queryByText(COCKPIT_COPY.sliceEmptyTitle)).toBeNull();
+    expect(mocks.devProps?.requirements).toEqual([]);
+    expect(mocks.devProps?.pendingAnalysis?.map((row) => row.id)).toEqual(["REQ-0241"]);
+  });
+
+  it("MULT-256: passes only docs-slice requirements as pending analysis while keeping the dev selector unchanged", async () => {
+    renderPage("dev");
+    const dev = await screen.findByRole("region", { name: "研发工作台" });
+    expect(within(dev).getByTestId("dev-workbench")).toBeTruthy();
+    expect(mocks.devProps?.pendingAnalysis?.map((row) => row.id)).toEqual([
+      "REQ-0241",
+      "REQ-0239",
+    ]);
+    expect(mocks.devProps?.requirements.map((row) => row.id)).toEqual(["REQ-0235", "REQ-0221"]);
+    const selector = screen.getByLabelText("需求选择器") as HTMLSelectElement;
+    expect(Array.from(selector.options).map((option) => option.textContent)).toEqual([
+      "选择需求",
+      "REQ-0235 需求池字段与看板筛选对齐",
+      "REQ-0221 需求覆盖率统计接入",
+    ]);
   });
 
   it("keeps a selected requirement outside the current slice visible in the header selector", async () => {
