@@ -324,6 +324,23 @@ describe("MULT-237 linear pipeline node projection", () => {
     expect(design.ownerLabel).toBe("未指派");
   });
 
+  it("projects flow_test as business validation in the test stage instead of an unknown node", () => {
+    const projection = devNodeProjection(
+      req({ statusKey: "flow_test", status: "业务验证", lifecycle: "unknown", lifecycleLabel: "待识别" }),
+      { slug: "acme" },
+    );
+    expect(projection).toMatchObject({
+      nodeKey: "flow_test",
+      nodeLabel: "业务验证",
+      stageId: "test",
+      manualGate: false,
+      pendingConfirmation: false,
+      nextActionLabel: "等待业务验证",
+      signoffHref: null,
+      unknown: false,
+    });
+  });
+
   it("labels an unknown status explicitly", () => {
     const projection = devNodeProjection(req({ statusKey: "mystery_status", status: "新状态" }), { slug: "acme" });
     expect(projection).toMatchObject({

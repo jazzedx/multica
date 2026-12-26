@@ -1,3 +1,9 @@
+import {
+  buildKnowledgeCoverage,
+  type CoverageRefinementInput,
+  type KnowledgeCoverage,
+  type KnowledgeCoverageCategory,
+} from "./coverage-model";
 import { researchDeliverableDocs } from "./deliverable-model";
 import { isMaterialParseReady } from "./evidence-model";
 import {
@@ -5,7 +11,6 @@ import {
   materialDisplayName,
   researchStats,
   type EntryChangeInfo,
-  type KnowledgeBaseCategory,
   type ProjectKnowledgeBase,
 } from "./model";
 
@@ -24,15 +29,11 @@ export interface ResearchOverviewInput {
   docUpdatedAt?: Readonly<Record<string, string>>;
   /** Pending change proposals in the local review store (`pendingProposalCount`). */
   pendingReviewCount?: number;
+  /** MULT-251 refinement summary (structurally compatible); omitted fields fall back to catalog derivation. */
+  refinement?: CoverageRefinementInput | null;
 }
 
-export interface ResearchOverviewCategoryCoverage {
-  key: string;
-  title: string;
-  /** Non-deprecated entries in this category. */
-  count: number;
-  covered: boolean;
-}
+export type ResearchOverviewCategoryCoverage = KnowledgeCoverageCategory;
 
 export interface ResearchOverviewModel {
   /** True when the project has no materials, no knowledge entries and no candidates. */
@@ -42,7 +43,9 @@ export interface ResearchOverviewModel {
   confirmedKnowledgeCount: number;
   candidateCount: number;
   deliverableCount: number;
-  /** 0–100: share of the knowledge categories holding at least one live entry. */
+  /** Knowledge coverage model — the single source of truth the overview UI consumes. */
+  coverage: KnowledgeCoverage;
+  /** Compatibility fields derived from `coverage`. */
   coveragePercent: number;
   coveredCategories: number;
   categoryCount: number;
@@ -107,25 +110,20 @@ export function formatResearchUpdatedAt(value: string | null): string | null {
   )}:${pad(date.getMinutes())}`;
 }
 
-function categoryCount(category: KnowledgeBaseCategory): number {
-  return category.entries.filter((entry) => entryReviewState(entry) !== "deprecated").length;
-}
-
 export function buildResearchOverview(input: ResearchOverviewInput): ResearchOverviewModel {
   const catalog = input.catalog;
   const changes = input.changes ?? {};
   const candidates = input.candidates ?? [];
 
-  const categoryCoverage: ResearchOverviewCategoryCoverage[] = (catalog?.knowledge ?? []).map(
-    (category) => {
-      const count = categoryCount(category);
-      return { key: category.key, title: category.title, count, covered: count > 0 };
-    },
-  );
-  const categoryCountTotal = categoryCoverage.length;
-  const coveredCategories = categoryCoverage.filter((item) => item.covered).length;
-  const coveragePercent =
-    categoryCountTotal > 0 ? Math.round((coveredCategories / categoryCountTotal) * 100) : 0;
+  const coverage = buildKnowledgeCoverage({
+    catalog,
+    changes,
+    refinement: input.refinement ?? null,
+  });
+  const categoryCoverage = coverage.categoryCoverage;
+  const categoryCountTotal = coverage.categoryCount;
+  const coveredCategories = coverage.coveredCategories;
+  const coveragePercent = coverage.percent;
 
   let knowledgeCount = 0;
   let confirmedKnowledgeCount = 0;
@@ -169,6 +167,7 @@ export function buildResearchOverview(input: ResearchOverviewInput): ResearchOve
     confirmedKnowledgeCount,
     candidateCount: candidates.length,
     deliverableCount,
+    coverage,
     coveragePercent,
     coveredCategories,
     categoryCount: categoryCountTotal,

@@ -19,6 +19,7 @@ import {
   runDisplayKeyById,
   RUN_STATUS_LABEL,
   SNAPSHOT_ENDPOINT,
+  type InboxStuck,
   type SnapshotEnvelope,
 } from "./model";
 
@@ -465,5 +466,57 @@ describe("PipelineConsolePage", () => {
     renderPage({ initialDemo: true });
     await screen.findByRole("heading", { name: CONSOLE_COPY.overviewTitle });
     expect(apiMock.request).toHaveBeenCalledWith(expect.stringContaining("mode=demo"));
+  });
+
+  it("shows the same 待你处理 count in the overview, sidebar and inbox tabs", async () => {
+    if (!demoEnvelope.available) throw new Error("demo unavailable");
+    const base = demoEnvelope.snapshot;
+    const stuck = (id: string, identifier: string): InboxStuck => ({
+      id,
+      node_id: id,
+      node_identifier: identifier,
+      node_title: `卡住 ${identifier}`,
+      issue_id: `issue-${id}`,
+      issue_identifier: identifier,
+      gate_name: "G2 方案设计 · 卡住",
+      kind: "dispatched_no_evidence",
+      station_key: "flow_design",
+      station_name: "方案设计",
+      status_key: "flow_design",
+      issue_status: "flow_design",
+      reason: "等待处理",
+      waiting_since: new Date().toISOString(),
+      waited_seconds: 3600,
+      evidence_count: 0,
+      chain_error: null,
+      can_redispatch: true,
+      can_takeover: true,
+      can_terminate: true,
+    });
+    const liveEnvelope: SnapshotEnvelope = {
+      available: true,
+      snapshot: {
+        ...base,
+        metrics: { ...base.metrics, waiting_confirmation: 0 },
+        inbox: {
+          waiting_signoffs: [],
+          escalations: [],
+          stuck: [stuck("s1", "MULT-246"), stuck("s2", "MULT-247")],
+        },
+      },
+    };
+    apiMock.request.mockImplementation(async () => liveEnvelope);
+    renderPage();
+    await screen.findByRole("heading", { name: CONSOLE_COPY.overviewTitle });
+    expect(screen.getByText(CONSOLE_COPY.metricTodo)).toBeTruthy();
+    const sidebar = screen.getByRole("button", {
+      name: "待我确认，待你处理：2（0 人工签认 / 2 卡住待处理 / 0 升级）",
+    });
+    fireEvent.click(sidebar);
+    expect(await screen.findByRole("heading", { name: CONSOLE_COPY.inboxTitle })).toBeTruthy();
+    expect(document.querySelector("[data-inbox-summary='true']")?.textContent).toBe(
+      CONSOLE_COPY.inboxTodoSummary(2, 0, 2, 0),
+    );
+    expect(screen.getByRole("button", { name: /^全部\s*2$/ })).toBeTruthy();
   });
 });

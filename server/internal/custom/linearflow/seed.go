@@ -31,8 +31,8 @@ import (
 
 // Status keys of the stages. The first and last columns reuse built-in
 // status keys so an issue enters at 待办 (todo) and finishes at done/cancelled.
-// TestStatusKey keeps the legacy `stage_4` key so a workspace that already
-// carries that status shares it instead of failing the unique name seed.
+// Business validation uses the `flow_test` key, matching the other flow_*
+// stages of the linear pipeline.
 const (
 	BacklogStatusKey      = "backlog"
 	InitialStatusKey      = "todo"
@@ -40,14 +40,14 @@ const (
 	DesignReviewStatusKey = "flow_design_review"
 	DevStatusKey          = "flow_dev"
 	SelfReviewStatusKey   = "flow_self_review"
-	TestStatusKey         = "stage_4"
+	TestStatusKey         = "flow_test"
 	ReviewStatusKey       = "flow_review"
 	MergeStatusKey        = "flow_merge"
 	// BlockedStatusKey uses the platform's built-in blocked status so the
 	// workflow engine's MaxReturns rule and console blocked detection agree.
-	BlockedStatusKey   = "blocked"
-	DoneStatusKey      = "done"
-	CancelledStatusKey = "cancelled"
+	BlockedStatusKey      = "blocked"
+	DoneStatusKey         = "done"
+	CancelledStatusKey    = "cancelled"
 )
 
 const (
