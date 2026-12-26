@@ -64,7 +64,7 @@ describe("docs session model", () => {
             title: "素材登记与上传归调研工作台",
             description: "素材登记由调研工作台负责",
             nextStepAction: "去调研工作台登记素材",
-            researchTarget: { zone: "materials" },
+            researchTarget: { zone: "materials", intake: "material" },
           },
           intent: "research",
         },
@@ -112,6 +112,43 @@ describe("docs session model", () => {
     expect(snapshot?.turns).toEqual([{ id: "t1", role: "user", text: "保留", references: ["M-001"] }]);
     expect(Object.keys(snapshot?.turns[0] ?? {})).not.toContain("unknown");
     expect(snapshot?.lastSession).toBeNull();
+  });
+
+  it("accepts only intake=material in a stored research target", () => {
+    const storage = window.sessionStorage;
+    const withTarget = (target: unknown) =>
+      JSON.stringify({
+        version: DOCS_SESSION_VERSION,
+        composerText: "",
+        references: [],
+        turns: [
+          {
+            id: "t1",
+            role: "assistant",
+            text: "交接",
+            route: {
+              intent: "research",
+              target: "research",
+              title: "标题",
+              description: "说明",
+              nextStepAction: "动作",
+              researchTarget: target,
+            },
+          },
+        ],
+        lastSession: null,
+      });
+
+    storage.setItem(KEY, withTarget({ zone: "materials", intake: "material" }));
+    expect(readDocsSession(storage, KEY)?.turns[0]?.route?.researchTarget).toEqual({
+      zone: "materials",
+      intake: "material",
+    });
+
+    storage.setItem(KEY, withTarget({ zone: "materials", intake: "bogus" }));
+    expect(readDocsSession(storage, KEY)?.turns[0]?.route?.researchTarget).toEqual({
+      zone: "materials",
+    });
   });
 
   it("keeps at most the last 50 turns", () => {

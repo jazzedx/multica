@@ -162,6 +162,13 @@ export {
   type StuckFollowupInput,
 } from "./followup-model";
 export {
+  buildProjectTitleMap,
+  parseProjectIds,
+  resolveWorkflowBinding,
+  selectActiveWorkflowId,
+  type NativeWorkflowBinding,
+} from "./workflow-binding";
+export {
   describeStuckGuidance,
   INBOX_SLA_HOURS,
   INBOX_SLA_SECONDS,

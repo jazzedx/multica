@@ -9,9 +9,9 @@ import {
   linearNextActionLabel,
   linearNodeLabel,
 } from "../../linear-flow/pipeline-nodes";
+import { chainStageOfRow, nextAnalysisGateOf } from "../../stage-chain/model";
 import {
   knowledgeLinkedToRequirement,
-  nextGateForStatus,
   stageDocForRequirement,
   type DocsCatalog,
   type DocsStageDoc,
@@ -89,6 +89,8 @@ function isChinese(value: string | null | undefined): boolean {
 
 function stageLabelOf(requirement: WorkbenchRequirement): string {
   const statusKey = (requirement.statusKey ?? "").trim();
+  const chainLabel = chainStageOfRow(requirement).label;
+  if (chainLabel) return chainLabel;
   const linearLabel = linearNodeLabel(statusKey);
   if (linearLabel) return linearLabel;
   const mapped = DOCS_COPY.splitTreeStageLabels[statusKey];
@@ -175,7 +177,7 @@ function makeNode(
   nodeKind: SplitNodeKind = "l1",
 ): RequirementSplitNode {
   const stageDocs = catalog?.stageDocs ?? [];
-  const nextGate = nextGateForStatus(requirement.statusKey);
+  const nextGate = nextAnalysisGateOf(chainStageOfRow(requirement));
   return {
     requirement,
     level,
