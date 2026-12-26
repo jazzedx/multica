@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { api } from "@multica/core/api";
@@ -102,6 +102,7 @@ describe("workspace resource details", () => {
         page: 1,
         per_page: 30,
         has_more: false,
+        refreshed_at: "2026-12-25T02:00:00Z",
       };
     });
     renderWithI18n(
@@ -120,6 +121,7 @@ describe("workspace resource details", () => {
       const card = screen.getByText(label, { selector: "dt" }).parentElement;
       expect(card?.querySelector("dd")).toHaveTextContent(value);
     }
+    expect(screen.getByText(/Refreshed at/)).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "Activity trend" }),
     ).toBeInTheDocument();
@@ -458,6 +460,69 @@ describe("a repository that is connected but not ready", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: settingsEn.resources.code_settings })).toBeNull();
+  });
+
+  it("loads repository activity in batches and stacks contributions under the repository list", async () => {
+    const repositories = Array.from({ length: 6 }, (_, i) => ({
+      id: `repo-${i + 1}`,
+      name: `repo-${i + 1}`,
+      status: "ready",
+      provider: "gitea",
+    }));
+    const settle: Array<() => void> = [];
+    const requested: string[] = [];
+    vi.spyOn(api, "request").mockImplementation((path) => {
+      if (path.endsWith("/repository-activity")) {
+        return Promise.resolve({ repositories });
+      }
+      const id = path.match(/repository-activity\/([^/?]+)/)?.[1] ?? "";
+      requested.push(id);
+      return new Promise((resolve) => {
+        settle.push(() =>
+          resolve({
+            summary: {
+              commits: 1,
+              merges: 0,
+              commit_additions: 1,
+              commit_deletions: 0,
+              merge_additions: 0,
+              merge_deletions: 0,
+            },
+            contributors: [],
+            authors: [],
+            buckets: [],
+            commits: [],
+            merges: [],
+            page: 1,
+            per_page: 20,
+            has_more: false,
+          }),
+        );
+      });
+    });
+    renderWithI18n(
+      <Page url="/acme/repositories?days=1">
+        <RepositoriesPage />
+      </Page>,
+    );
+    await waitFor(() => expect(requested).toHaveLength(4));
+    expect(requested).toEqual(["repo-1", "repo-2", "repo-3", "repo-4"]);
+    const reposHeading = screen.getByRole("heading", {
+      name: settingsEn.resources.connected_repos,
+    });
+    const contributorsHeading = screen.getByRole("heading", {
+      name: settingsEn.resources.contributors,
+    });
+    expect(
+      reposHeading.compareDocumentPosition(contributorsHeading) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    settle.splice(0).forEach((done) => done());
+    await waitFor(() => expect(requested).toHaveLength(6));
+    settle.splice(0).forEach((done) => done());
+    await waitFor(() =>
+      expect(screen.getAllByText("Commits 1 · Merges 0")).toHaveLength(6),
+    );
   });
 
   it("gives an admin the code settings link instead", async () => {

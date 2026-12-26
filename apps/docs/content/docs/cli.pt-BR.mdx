@@ -154,7 +154,10 @@ multica issue comment update <comment-id> --expected-revision 2 --content "Check
 multica issue comment pin <comment-id>
 multica issue comment unpin <comment-id>
 multica issue runs MUL-123
+multica issue export MUL-123 -o MUL-123-context.md
 ```
+
+`multica issue export MUL-123` grava o contexto da tarefa como um arquivo Markdown de passagem para outra Agent CLI: campos e descrição da tarefa, projeto, instruções da etapa do fluxo de trabalho, subtarefas, threads de comentários e execuções recentes. Use `-o <caminho>` para salvar em arquivo ou omita para escrever na saída padrão.
 
 Leia descrições ou comentários longos a partir do stdin para evitar lidar com quebras de linha e aspas:
 

@@ -294,5 +294,27 @@
     "clear_and_continue": "清除篩選，繼續處理",
     "undo_item": "復原 {{label}}",
     "just_done_archived": "已完成並歸檔 {{label}}"
+  },
+  "batch": {
+    "clear_selection": "取消全選",
+    "delete_description": "將永久刪除目前檢視中選取的通知，關聯任務和執行記錄不受影響。",
+    "delete_selected": "刪除所選…",
+    "delete_title_other": "刪除 {{count}} 條通知？",
+    "mark_read": "標為已讀",
+    "mark_unread": "標為未讀",
+    "select_all": "全選",
+    "select_item": "選取 {{title}}",
+    "snooze": "延後",
+    "toast_archived_other": "已歸檔 {{count}} 條通知",
+    "toast_deleted_other": "已刪除 {{count}} 條通知",
+    "toast_failed": "失敗 {{failed}} 條",
+    "toast_partial": "成功 {{succeeded}} 條，失敗 {{failed}} 條",
+    "toast_read_other": "已將 {{count}} 條通知標為已讀",
+    "toast_snoozed_other": "已延後 {{count}} 條通知",
+    "toast_unarchived_other": "已將 {{count}} 條通知移回收件匣",
+    "toast_unread_other": "已將 {{count}} 條通知標為未讀",
+    "toast_unsnoozed_other": "已恢復 {{count}} 條通知",
+    "unarchive": "移回收件匣",
+    "unsnooze": "立即移回收件匣"
   }
 }

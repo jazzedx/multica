@@ -12,7 +12,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/multica-ai/multica/server/internal/custom/platformusage"
 	"github.com/multica-ai/multica/server/internal/logger"
+	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
@@ -48,10 +50,13 @@ type CompanyMemberActivityTotals struct {
 	GroupChannelMessages *int64 `json:"group_channel_messages"`
 }
 
-// CompanyMemberActivityDay is one day of the company trend.
+// CompanyMemberActivityDay is one day of the company trend. Commits is the
+// cached repository history's commit count for the day, the last line of the
+// trend chart.
 type CompanyMemberActivityDay struct {
 	Date          string `json:"date"`
 	ActiveMembers *int64 `json:"active_members"`
+	Commits       *int64 `json:"commits"`
 	MemberActivityCounts
 }
 
@@ -74,6 +79,9 @@ type CompanyWorkspaceTasks struct {
 	Done      *int64 `json:"done"`
 	Closed    *int64 `json:"closed"`
 	Completed *int64 `json:"completed"`
+	// Blocked counts the tasks created in the period that are blocked now;
+	// nil when the read failed.
+	Blocked *int64 `json:"blocked"`
 	// Daily is the workspace's task creation and completion trend; its date
 	// axis matches the company-wide Tasks.Daily. A failed read leaves the field
 	// nil, never zero.
@@ -87,6 +95,9 @@ type CompanyWorkspaceCode struct {
 	Commits      *int64 `json:"commits"`
 	Additions    *int64 `json:"additions"`
 	Deletions    *int64 `json:"deletions"`
+	// RefreshedAt is when the cached repository history behind these figures
+	// was last read from the code host.
+	RefreshedAt *string `json:"refreshed_at"`
 }
 
 // CompanyWorkspaceProjects is one workspace's project progress: live projects
@@ -187,6 +198,9 @@ type CompanyMemberActivityWorkspace struct {
 	// OwnerEmail is the earliest workspace owner's email; empty when there is
 	// no owner row. The page groups workspaces into companies by its domain.
 	OwnerEmail string `json:"owner_email"`
+	// OwnerName is the earliest workspace owner's display name; empty when
+	// there is no owner row or the owner has no name.
+	OwnerName string `json:"owner_name"`
 	// ViewerRole is the viewer's role in this workspace, nil when the viewer
 	// is not a member; the page only links into workspaces the viewer can open.
 	ViewerRole *string                `json:"viewer_role"`
@@ -220,6 +234,9 @@ type CompanyMemberActivityWorkspace struct {
 	// UsageProjects is this workspace's per-project provider/model usage, nil
 	// when the read failed and empty when the workspace had no usage.
 	UsageProjects []CompanyWorkspaceProjectUsage `json:"usage_projects"`
+	// Origin is this workspace's commits of the period split by origin class,
+	// nil when the sweep could not read its code host (unavailable).
+	Origin *platformusage.OriginCounts `json:"origin"`
 }
 
 // CompanyAgentDay is one day of the agent run trend.
@@ -249,11 +266,14 @@ type CompanyTaskDay struct {
 }
 
 // CompanyTaskUsage is the company-wide task creation and completion figures.
+// Blocked counts the tasks created in the period that are blocked now; nil
+// when the read failed.
 type CompanyTaskUsage struct {
 	Created   *int64           `json:"created"`
 	Done      *int64           `json:"done"`
 	Closed    *int64           `json:"closed"`
 	Completed *int64           `json:"completed"`
+	Blocked   *int64           `json:"blocked"`
 	Daily     []CompanyTaskDay `json:"daily"`
 }
 
@@ -276,27 +296,36 @@ type CompanyModelUsage struct {
 
 // CompanyCodeUsage is the company-wide repository count and code volume.
 type CompanyCodeUsage struct {
-	Repositories *int64 `json:"repositories"`
-	Commits      *int64 `json:"commits"`
-	Additions    *int64 `json:"additions"`
-	Deletions    *int64 `json:"deletions"`
+	Repositories *int64  `json:"repositories"`
+	Commits      *int64  `json:"commits"`
+	Additions    *int64  `json:"additions"`
+	Deletions    *int64  `json:"deletions"`
+	RefreshedAt  *string `json:"refreshed_at"`
 }
 
 // CompanyMemberActivityResponse is GET /api/company/member-activity.
 type CompanyMemberActivityResponse struct {
-	Days           int                              `json:"days"`
-	Timezone       string                           `json:"timezone"`
-	From           string                           `json:"from"`
-	To             string                           `json:"to"`
-	GeneratedAt    string                           `json:"generated_at"`
-	AdminWorkspace CompanyAdminWorkspaceRef         `json:"admin_workspace"`
-	Totals         CompanyMemberActivityTotals      `json:"totals"`
-	Daily          []CompanyMemberActivityDay       `json:"daily"`
-	Workspaces     []CompanyMemberActivityWorkspace `json:"workspaces"`
-	Agents         CompanyAgentUsage                `json:"agents"`
-	Tasks          CompanyTaskUsage                 `json:"tasks"`
-	Models         []CompanyModelUsage              `json:"models"`
-	Code           CompanyCodeUsage                 `json:"code"`
+	Days           int                      `json:"days"`
+	Timezone       string                   `json:"timezone"`
+	From           string                   `json:"from"`
+	To             string                   `json:"to"`
+	GeneratedAt    string                   `json:"generated_at"`
+	AdminWorkspace CompanyAdminWorkspaceRef `json:"admin_workspace"`
+	// Company and Scope echo the filters the report was computed for.
+	Company    string                           `json:"company"`
+	Scope      string                           `json:"scope"`
+	Totals     CompanyMemberActivityTotals      `json:"totals"`
+	Daily      []CompanyMemberActivityDay       `json:"daily"`
+	Workspaces []CompanyMemberActivityWorkspace `json:"workspaces"`
+	Agents     CompanyAgentUsage                `json:"agents"`
+	Tasks      CompanyTaskUsage                 `json:"tasks"`
+	Models     []CompanyModelUsage              `json:"models"`
+	Code       CompanyCodeUsage                 `json:"code"`
+	// Comparison is the same report one period earlier (VTX-380).
+	Comparison *CompanyComparison `json:"comparison"`
+	// ProjectRows is every non-archived project of the covered workspaces,
+	// sorted by risk (VTX-380).
+	ProjectRows []platformusage.ProjectRow `json:"project_rows"`
 }
 
 // companyActivityCount is one person's count of one measure on one day in one
@@ -323,23 +352,25 @@ type companyActivityMeasures struct {
 // overview. Each is independent: one that fails leaves its section nil
 // (unavailable) and the rest of the report standing.
 type companyStatsMeasures struct {
-	agentCounts      companyStatsMeasure[[]companyAgentCount]
-	agentRuns        companyStatsMeasure[[]companyAgentRun]
-	issueOutcomes    companyStatsMeasure[[]companyIssueOutcome]
-	issueCompletions companyStatsMeasure[[]companyIssueCompletion]
-	models           companyStatsMeasure[[]companyModelUsage]
-	workspaceModels  companyStatsMeasure[[]companyWorkspaceModelUsage]
-	memberModels     companyStatsMeasure[[]companyWorkspaceMemberModelUsage]
-	projects         companyStatsMeasure[[]companyWorkspaceProject]
-	projectDetails   companyStatsMeasure[[]companyWorkspaceProjectDetail]
-	usageDaily       companyStatsMeasure[[]companyWorkspaceUsageDay]
-	usageAgents      companyStatsMeasure[[]companyWorkspaceAgentUsage]
-	usageProjects    companyStatsMeasure[[]companyWorkspaceProjectUsage]
-	repositories     companyStatsMeasure[[]companyRepositoryCount]
-	code             companyStatsMeasure[[]companyCodeStat]
-	memberTasks      companyStatsMeasure[[]companyWorkspaceMemberTask]
-	memberIdentities companyStatsMeasure[[]companyMemberIdentity]
-	memberCode       companyStatsMeasure[[]companyWorkspaceMemberCodeRow]
+	agentCounts        companyStatsMeasure[[]companyAgentCount]
+	agentRuns          companyStatsMeasure[[]companyAgentRun]
+	issueOutcomes      companyStatsMeasure[[]companyIssueOutcome]
+	issueCompletions   companyStatsMeasure[[]companyIssueCompletion]
+	models             companyStatsMeasure[[]companyModelUsage]
+	workspaceModels    companyStatsMeasure[[]companyWorkspaceModelUsage]
+	memberModels       companyStatsMeasure[[]companyWorkspaceMemberModelUsage]
+	projects           companyStatsMeasure[[]companyWorkspaceProject]
+	projectDetails     companyStatsMeasure[[]companyWorkspaceProjectDetail]
+	usageDaily         companyStatsMeasure[[]companyWorkspaceUsageDay]
+	usageAgents        companyStatsMeasure[[]companyWorkspaceAgentUsage]
+	usageProjects      companyStatsMeasure[[]companyWorkspaceProjectUsage]
+	repositories       companyStatsMeasure[[]companyRepositoryCount]
+	code               companyStatsMeasure[[]companyCodeStat]
+	codeRefreshed      companyStatsMeasure[[]companyCodeRefreshed]
+	memberTasks        companyStatsMeasure[[]companyWorkspaceMemberTask]
+	memberIdentities   companyStatsMeasure[[]companyMemberIdentity]
+	memberCode         companyStatsMeasure[[]companyWorkspaceMemberCodeRow]
+	codeAuthorBindings companyStatsMeasure[[]companyCodeAuthorBinding]
 }
 
 type companyStatsMeasure[T any] struct {
@@ -453,6 +484,11 @@ type companyCodeStat struct {
 	deletions   int64
 }
 
+type companyCodeRefreshed struct {
+	workspaceID string
+	refreshedAt time.Time
+}
+
 type companyWorkspaceMemberTask struct {
 	workspaceID            string
 	userID                 string
@@ -473,23 +509,28 @@ type companyMemberIdentity struct {
 	userID      string
 	name        string
 	email       string
+	gitName     string
+	gitEmail    string
+	githubLogin string
 }
 
 type companyWorkspaceMemberCodeRow struct {
 	workspaceID  string
 	repositoryID string
 	author       string
+	authorEmail  string
 	commits      int64
 	additions    int64
 	deletions    int64
 }
 
 // GetCompanyAccess serves GET /api/company/access. It answers available=false
-// (not an error) in every workspace except the admin workspace and for
-// everyone there except its owners and admins, so the rail can simply hide the
-// entry. The route also refuses machine credentials.
+// (not an error) when the platform administrator gate is on and the caller is
+// neither a platform administrator nor an owner/admin of the legacy admin
+// workspace. With the gate off every signed-in user may see the entry. The
+// route also refuses machine credentials.
 func (h *Handler) GetCompanyAccess(w http.ResponseWriter, r *http.Request) {
-	_, _, available, err := h.companyAdminViewer(r)
+	_, _, available, err := h.platformAdminViewer(r)
 	if err != nil {
 		slog.Warn("company access unavailable", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to check company access")
@@ -499,17 +540,19 @@ func (h *Handler) GetCompanyAccess(w http.ResponseWriter, r *http.Request) {
 }
 
 // GetCompanyMemberActivity serves GET /api/company/member-activity: the
-// company-wide totals, daily trend and per-workspace detail. Company admins
-// only; everyone else gets 403. The route also refuses machine credentials.
+// company-wide totals, daily trend and per-workspace detail, filtered by the
+// `company` and `scope` parameters and cut over `days`. Platform
+// administrators only when the gate is on; everyone else gets 403. The route
+// also refuses machine credentials.
 func (h *Handler) GetCompanyMemberActivity(w http.ResponseWriter, r *http.Request) {
-	admin, member, available, err := h.companyAdminViewer(r)
+	admin, _, available, err := h.platformAdminViewer(r)
 	if err != nil {
 		slog.Warn("company member activity denied", append(logger.RequestAttrs(r), "error", err)...)
 		writeError(w, http.StatusInternalServerError, "failed to load company member activity")
 		return
 	}
 	if !available {
-		writeError(w, http.StatusForbidden, "company admins only")
+		writeError(w, http.StatusForbidden, "platform admins only")
 		return
 	}
 	days := memberActivityDefaultDays
@@ -521,8 +564,13 @@ func (h *Handler) GetCompanyMemberActivity(w http.ResponseWriter, r *http.Reques
 		}
 		days = parsed
 	}
+	company, ok := platformusage.ParseCompany(r.URL.Query().Get("company"))
+	if !ok {
+		writeCompanyBadRequest(w, "company must be one of all, poisson, hustcad, other")
+		return
+	}
 	ctx := r.Context()
-	workspaces, err := h.Queries.ListCompanyWorkspaces(ctx)
+	allWorkspaces, err := h.Queries.ListCompanyWorkspaces(ctx)
 	if err != nil {
 		if writeQueryCancellation(w, r, err) {
 			return
@@ -531,16 +579,21 @@ func (h *Handler) GetCompanyMemberActivity(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusInternalServerError, "failed to load company member activity")
 		return
 	}
-	people, err := h.Queries.ListCompanyMemberUserIDs(ctx)
-	if err != nil {
-		if writeQueryCancellation(w, r, err) {
-			return
-		}
-		slog.Warn("company roster unavailable", append(logger.RequestAttrs(r), "error", err)...)
-		writeError(w, http.StatusInternalServerError, "failed to load company member activity")
+	knownWorkspaces := make(map[string]struct{}, len(allWorkspaces))
+	for _, ws := range allWorkspaces {
+		knownWorkspaces[uuidToString(ws.ID)] = struct{}{}
+	}
+	scope, ok := platformusage.ParseScope(r.URL.Query().Get("scope"), knownWorkspaces)
+	if !ok {
+		writeCompanyBadRequest(w, "scope must be all, mine or a workspace id")
 		return
 	}
-	roles, err := h.Queries.ListUserWorkspaceRoles(ctx, member.UserID)
+	viewerUUID, err := util.ParseUUID(requestUserID(r))
+	if err != nil {
+		writeError(w, http.StatusForbidden, "platform admins only")
+		return
+	}
+	roles, err := h.Queries.ListUserWorkspaceRoles(ctx, viewerUUID)
 	if err != nil {
 		if writeQueryCancellation(w, r, err) {
 			return
@@ -550,14 +603,34 @@ func (h *Handler) GetCompanyMemberActivity(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	viewerRoles := make(map[string]string, len(roles))
+	viewerWorkspaceIDs := make([]string, 0, len(roles))
 	for _, row := range roles {
-		viewerRoles[uuidToString(row.WorkspaceID)] = row.Role
+		id := uuidToString(row.WorkspaceID)
+		viewerRoles[id] = row.Role
+		viewerWorkspaceIDs = append(viewerWorkspaceIDs, id)
 	}
+	workspaces := filterCompanyWorkspaces(allWorkspaces, company, scope, viewerWorkspaceIDs)
+	sortWorkspaceRowsByMembers(workspaces)
 
 	tz := h.resolveViewingTZ(r)
 	loc := loadViewingLocation(tz)
 	now := dayWindowNow()
 	since := sinceFromDays(now, days-1, loc)
+	// The archive behind the code volume fills in the background for the
+	// workspaces this viewer can enter, so the overview does not stay empty
+	// until every repository's activity page has been opened once.
+	for id, role := range viewerRoles {
+		if role == "" || role == "guest" {
+			continue
+		}
+		if wsID, err := parseUUIDLoose(id); err == nil {
+			// Align with the code activity page's calendar-day range so the
+			// warmed snapshots also serve the pipeline board's window.
+			lastDay := since.In(loc).AddDate(0, 0, days-1)
+			dayEnd := time.Date(lastDay.Year(), lastDay.Month(), lastDay.Day(), 23, 59, 59, 999000000, loc)
+			h.triggerCompanyCodeWarm(wsID, since, dayEnd)
+		}
+	}
 	workspaceIDs := make([]pgtype.UUID, len(workspaces))
 	for i, ws := range workspaces {
 		workspaceIDs[i] = ws.ID
@@ -571,6 +644,7 @@ func (h *Handler) GetCompanyMemberActivity(w http.ResponseWriter, r *http.Reques
 	}
 	measures := h.loadCompanyActivityMeasures(ctx, workspaceIDs, tz, sinceTs, untilTs)
 	measures.stats = h.loadCompanyStatsMeasures(ctx, workspaceIDs, tz, sinceTs, untilTs, today)
+	extras := h.loadCompanyCurrentExtras(ctx, workspaceIDs, tz, sinceTs, untilTs)
 	if err := ctx.Err(); err != nil && writeQueryCancellation(w, r, err) {
 		return
 	}
@@ -586,8 +660,10 @@ func (h *Handler) GetCompanyMemberActivity(w http.ResponseWriter, r *http.Reques
 		"usage_projects": measures.stats.usageProjects.err,
 		"repositories":   measures.stats.repositories.err,
 		"code":           measures.stats.code.err,
+		"code_refreshed": measures.stats.codeRefreshed.err,
 		"member_tasks":   measures.stats.memberTasks.err, "member_identities": measures.stats.memberIdentities.err,
-		"member_code": measures.stats.memberCode.err,
+		"member_code":   measures.stats.memberCode.err,
+		"blocked_tasks": extras.blocked.err, "daily_commits": extras.commitsDaily.err,
 	} {
 		if err != nil {
 			slog.Warn("company overview measure unavailable", append(logger.RequestAttrs(r), "measure", name, "error", err)...)
@@ -598,10 +674,58 @@ func (h *Handler) GetCompanyMemberActivity(w http.ResponseWriter, r *http.Reques
 	for i := range dates {
 		dates[i] = since.AddDate(0, 0, i).Format(time.DateOnly)
 	}
-	resp := buildCompanyMemberActivity(workspaces, int64(len(people)), viewerRoles, dates, measures)
+	people := int64(0)
+	if len(workspaceIDs) > 0 {
+		people, err = h.readCompanyWorkspacePeople(ctx, workspaceIDs)
+		if err != nil {
+			if writeQueryCancellation(w, r, err) {
+				return
+			}
+			slog.Warn("company roster unavailable", append(logger.RequestAttrs(r), "error", err)...)
+			writeError(w, http.StatusInternalServerError, "failed to load company member activity")
+			return
+		}
+	}
+	resp := buildCompanyMemberActivity(workspaces, people, viewerRoles, dates, measures)
+	applyCompanyCurrentExtras(&resp, extras)
+	resp.Company = string(company)
+	resp.Scope = scope.Echo()
 	resp.Timezone = tz
 	resp.GeneratedAt = now.UTC().Format(time.RFC3339)
 	resp.AdminWorkspace = CompanyAdminWorkspaceRef{ID: uuidToString(admin.ID), Name: admin.Name, Slug: admin.Slug}
+
+	// The previous period, same length, ending where this one starts.
+	prevUntil := since
+	prevSince := since.AddDate(0, 0, -days)
+	prevDates := make([]string, days)
+	for i := range prevDates {
+		prevDates[i] = prevSince.AddDate(0, 0, i).Format(time.DateOnly)
+	}
+	prevSinceTs := pgtype.Timestamptz{Time: prevSince, Valid: true}
+	prevUntilTs := pgtype.Timestamptz{Time: prevUntil, Valid: true}
+	prevActivity, prevStats := h.loadCompanyComparison(ctx, workspaceIDs, tz, prevSinceTs, prevUntilTs, today)
+	comparison := buildCompanyComparison(prevDates, prevActivity, prevStats, today.Time.Format(time.DateOnly))
+	resp.Comparison = &comparison
+
+	if projectRows, err := h.loadCompanyProjectRows(ctx, workspaceIDs, today); err != nil {
+		slog.Warn("company project rows unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		resp.ProjectRows = nil
+	} else {
+		names := make(map[string]string, len(workspaces))
+		for _, ws := range workspaces {
+			names[uuidToString(ws.ID)] = ws.Name
+		}
+		resp.ProjectRows = buildCompanyProjectRows(projectRows, names, today.Time.Format(time.DateOnly))
+	}
+
+	if origins := h.loadCompanyWorkspaceOrigins(ctx, workspaceIDs, since, now); origins != nil {
+		for i := range resp.Workspaces {
+			if counts, ok := origins[resp.Workspaces[i].ID]; ok {
+				value := counts
+				resp.Workspaces[i].Origin = &value
+			}
+		}
+	}
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -954,20 +1078,27 @@ func (h *Handler) loadCompanyStatsMeasures(
 		return items, nil
 	})
 	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.code, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyCodeStat, error) {
-		rows, err := h.Queries.WithTx(tx).ListCompanyRepositoryCodeStats(ctx, db.ListCompanyRepositoryCodeStatsParams{
-			WorkspaceIds: workspaceIDs, Since: since, Until: until,
-		})
+		return listCompanyRepositoryCodeStats(ctx, tx, workspaceIDs, since, until)
+	})
+	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.codeRefreshed, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyCodeRefreshed, error) {
+		rows, err := tx.Query(ctx, `SELECT workspace_id::text, max(refreshed_at)::timestamptz FROM (
+			SELECT workspace_id, refreshed_at FROM repository_activity_snapshots
+			UNION ALL
+			SELECT workspace_id, updated_at FROM repository_activity_history
+		) t WHERE workspace_id = ANY($1::uuid[]) GROUP BY 1`, workspaceIDs)
 		if err != nil {
 			return nil, err
 		}
-		items := make([]companyCodeStat, len(rows))
-		for i, row := range rows {
-			items[i] = companyCodeStat{
-				workspaceID: uuidToString(row.WorkspaceID),
-				commits:     row.Commits, additions: row.Additions, deletions: row.Deletions,
+		defer rows.Close()
+		var items []companyCodeRefreshed
+		for rows.Next() {
+			var item companyCodeRefreshed
+			if err := rows.Scan(&item.workspaceID, &item.refreshedAt); err != nil {
+				return nil, err
 			}
+			items = append(items, item)
 		}
-		return items, nil
+		return items, rows.Err()
 	})
 	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.memberTasks, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyWorkspaceMemberTask, error) {
 		rows, err := h.Queries.WithTx(tx).ListCompanyWorkspaceMemberTasks(ctx, db.ListCompanyWorkspaceMemberTasksParams{
@@ -988,33 +1119,13 @@ func (h *Handler) loadCompanyStatsMeasures(
 		return items, nil
 	})
 	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.memberIdentities, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyMemberIdentity, error) {
-		rows, err := h.Queries.WithTx(tx).ListCompanyMemberIdentities(ctx, workspaceIDs)
-		if err != nil {
-			return nil, err
-		}
-		items := make([]companyMemberIdentity, len(rows))
-		for i, row := range rows {
-			items[i] = companyMemberIdentity{
-				workspaceID: uuidToString(row.WorkspaceID), userID: row.UserID, name: row.Name, email: row.Email,
-			}
-		}
-		return items, nil
+		return listCompanyMemberIdentities(ctx, tx, workspaceIDs)
 	})
 	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.memberCode, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyWorkspaceMemberCodeRow, error) {
-		rows, err := h.Queries.WithTx(tx).ListCompanyWorkspaceMemberCode(ctx, db.ListCompanyWorkspaceMemberCodeParams{
-			WorkspaceIds: workspaceIDs, Since: since, Until: until,
-		})
-		if err != nil {
-			return nil, err
-		}
-		items := make([]companyWorkspaceMemberCodeRow, len(rows))
-		for i, row := range rows {
-			items[i] = companyWorkspaceMemberCodeRow{
-				workspaceID: uuidToString(row.WorkspaceID), repositoryID: row.RepositoryID, author: row.Author,
-				commits: row.Commits, additions: row.Additions, deletions: row.Deletions,
-			}
-		}
-		return items, nil
+		return listCompanyWorkspaceMemberCode(ctx, tx, workspaceIDs, since, until)
+	})
+	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.codeAuthorBindings, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyCodeAuthorBinding, error) {
+		return listCompanyCodeAuthorBindings(ctx, tx, workspaceIDs)
 	})
 	wg.Wait()
 	return out
@@ -1081,7 +1192,8 @@ func buildCompanyMemberActivity(
 		id := uuidToString(ws.ID)
 		index[id] = i
 		row := CompanyMemberActivityWorkspace{
-			ID: id, Name: ws.Name, Slug: ws.Slug, Members: ws.Members, OwnerEmail: ws.OwnerEmail,
+			ID: id, Name: ws.Name, Slug: ws.Slug, Members: ws.Members,
+			OwnerEmail: ws.OwnerEmail, OwnerName: ws.OwnerName,
 		}
 		if role, ok := viewerRoles[id]; ok {
 			row.ViewerRole = &role
@@ -1380,24 +1492,26 @@ func foldCompanyStats(
 		}
 	}
 	if stats.memberCode.err == nil && stats.memberIdentities.err == nil {
-		// Match each git author to a workspace member the same way the delivery
-		// board does: by name, email or the email's local part, dropping keys
-		// shared by two members.
-		ownersByWorkspace := map[string]map[string]string{}
-		ambiguousByWorkspace := map[string]map[string]struct{}{}
+		// Match each git author to a workspace member through the shared
+		// identity resolver: exact email/local/name keys, pinyin shorthand of
+		// Chinese display names, and an admin's manual binding.
+		resolvers := map[string]*codeAuthorResolver{}
 		for _, row := range stats.memberIdentities.rows {
-			owners := ownersByWorkspace[row.workspaceID]
-			if owners == nil {
-				owners = map[string]string{}
-				ownersByWorkspace[row.workspaceID] = owners
-				ambiguousByWorkspace[row.workspaceID] = map[string]struct{}{}
+			resolver := resolvers[row.workspaceID]
+			if resolver == nil {
+				resolver = newCodeAuthorResolver()
+				resolvers[row.workspaceID] = resolver
 			}
-			for _, key := range codeAuthorKeys(row.name, row.email) {
-				if previous, exists := owners[key]; exists && previous != row.userID {
-					ambiguousByWorkspace[row.workspaceID][key] = struct{}{}
-					continue
+			resolver.addMember(codeAuthorMember{
+				UserID: row.userID, Name: row.name, Email: row.email,
+				GitName: row.gitName, GitEmail: row.gitEmail, GitHubLogin: row.githubLogin,
+			})
+		}
+		if stats.codeAuthorBindings.err == nil {
+			for _, row := range stats.codeAuthorBindings.rows {
+				if resolver := resolvers[row.workspaceID]; resolver != nil {
+					resolver.addBinding(row.authorKey, row.userID)
 				}
-				owners[key] = row.userID
 			}
 		}
 		type codeAccumulator struct {
@@ -1406,16 +1520,11 @@ func foldCompanyStats(
 		}
 		byWorkspace := map[string]map[string]*codeAccumulator{}
 		for _, row := range stats.memberCode.rows {
-			owners := ownersByWorkspace[row.workspaceID]
-			ambiguous := ambiguousByWorkspace[row.workspaceID]
-			key := normalizeCodeAuthor(row.author)
-			userID, ok := owners[key]
-			if key == "" || !ok {
+			match, ok := resolvers[row.workspaceID].resolve(row.author, row.authorEmail)
+			if !ok {
 				continue
 			}
-			if _, bad := ambiguous[key]; bad {
-				continue
-			}
+			userID := match.UserID
 			byUser := byWorkspace[row.workspaceID]
 			if byUser == nil {
 				byUser = map[string]*codeAccumulator{}
@@ -1559,6 +1668,24 @@ func foldCompanyStats(
 			*c.Commits += row.commits
 			*c.Additions += row.additions
 			*c.Deletions += row.deletions
+		}
+	}
+	if stats.codeRefreshed.err == nil {
+		var latest time.Time
+		for _, row := range stats.codeRefreshed.rows {
+			if row.refreshedAt.After(latest) {
+				latest = row.refreshedAt
+			}
+			wi, known := index[row.workspaceID]
+			if !known {
+				continue
+			}
+			v := row.refreshedAt.UTC().Format(time.RFC3339)
+			resp.Workspaces[wi].Code.RefreshedAt = &v
+		}
+		if !latest.IsZero() {
+			v := latest.UTC().Format(time.RFC3339)
+			resp.Code.RefreshedAt = &v
 		}
 	}
 }

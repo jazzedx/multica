@@ -926,7 +926,8 @@
       "workflows": "Рабочие процессы",
       "voice_input": "Голосовой ввод",
       "multica_mcp": "Multica MCP",
-      "welink_notify": "Уведомления WeLink"
+      "welink_notify": "Уведомления WeLink",
+      "platform_admins": "Администраторы платформы"
     },
     "groups": {
       "integrations": "Integrations",
@@ -935,7 +936,8 @@
       "workspace": "Рабочее пространство",
       "issues": "Задачи и процессы",
       "connections": "Подключения и расширения",
-      "device": "Это устройство"
+      "device": "Это устройство",
+      "platform": "Платформа"
     },
     "navigate": "Перейти на страницу настроек",
     "search": "Поиск настроек",
@@ -1591,6 +1593,7 @@
     "webhook_done": "Я сохранил его",
     "access_title": "Access settings",
     "access_description": "How this code host is reached and which identity it acts with.",
+    "http_direct_only": "This instance uses an HTTP address, so it connects directly without a relay station.",
     "access_save": "Save",
     "access_saved": "Access settings saved",
     "access_save_failed": "Could not save access settings",
@@ -3163,6 +3166,13 @@
     "upstream_commits": "Коммиты из апстрима",
     "contributors": "Вклад по авторам",
     "author": "Автор",
+    "platform_user": "Пользователь платформы",
+    "platform_user_auto": "Автосопоставление",
+    "platform_user_manual": "Назначено вручную",
+    "platform_user_unmatched": "Не сопоставлено",
+    "platform_user_saved": "Пользователь платформы обновлён.",
+    "platform_user_save_failed": "Не удалось обновить пользователя платформы.",
+    "platform_user_hint": "Выберите участника рабочего пространства для каждого автора коммитов. Оставьте автосопоставление, чтобы использовать встроенные правила.",
     "changes": "Изменённые файлы",
     "binary": "Для двоичного файла построчные изменения недоступны.",
     "truncated": "Показана только часть изменений.",
@@ -3236,7 +3246,8 @@
     "relay_host_untrusted": "Попросите оператора ретранслятора проверить хост и порт и записать проверенный ключ хоста в ~/.ssh/known_hosts учётной записи, от которой запущен ретранслятор.",
     "invalid_connection": "Проверьте узел, способ входа и разрешённый каталог.",
     "test_connection": "Проверить подключение",
-    "save": "Сохранить подключение"
+    "save": "Сохранить подключение",
+    "refreshed_at": "Обновлено"
   },
   "identity": {
     "title": "Connected accounts",

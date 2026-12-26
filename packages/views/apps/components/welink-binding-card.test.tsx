@@ -1,0 +1,134 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { renderWithI18n } from "../../test/i18n";
+import { NavigationProvider, type NavigationAdapter } from "../../navigation";
+
+const request = vi.hoisted(() => vi.fn());
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+
+vi.mock("@multica/core/api", async () => {
+  const actual = await vi.importActual<typeof import("@multica/core/api")>("@multica/core/api");
+  return {
+    ...actual,
+    api: new Proxy(
+      {},
+      {
+        get: (_, name) => {
+          if (name === "request") return request;
+          if (name === "getBaseUrl") return () => "https://example.test";
+          return async () => [];
+        },
+      },
+    ),
+  };
+});
+vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));
+vi.mock("sonner", () => ({ toast }));
+
+import { WelinkBindingCard } from "./welink-binding-card";
+
+const adapter: NavigationAdapter = {
+  back: () => {},
+  pathname: "/acme/apps",
+  push: () => {},
+  replace: () => {},
+  searchParams: new URLSearchParams(),
+  hash: "",
+  getShareableUrl: (path) => path,
+};
+
+function renderCard() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return renderWithI18n(
+    <QueryClientProvider client={client}>
+      <NavigationProvider value={adapter}>
+        <WelinkBindingCard />
+      </NavigationProvider>
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  request.mockReset();
+  toast.success.mockReset();
+  toast.error.mockReset();
+});
+afterEach(cleanup);
+
+it("explains the unavailable state when the app is not connected", async () => {
+  request.mockResolvedValue({ status: "unbound", welink_user_id: "", source: "", bound_at: null, available: false });
+  renderCard();
+  await waitFor(() => expect(screen.getByTestId("welink-bind-card")).toBeTruthy());
+  expect(screen.getByTestId("welink-bind-card").textContent).toContain("not connected yet");
+  expect(screen.queryByTestId("welink-bind-connect")).toBeNull();
+  expect(screen.queryByTestId("welink-bind-employee")).toBeNull();
+});
+
+it("starts the OAuth flow and shows the QR dialog", async () => {
+  request.mockImplementation(async (path: string) => {
+    if (path === "/api/welink/bind/begin") {
+      return { authorize_url: "https://open.welink.huaweicloud.com/oauth2/v1/authorize?client_id=app-1&state=s" };
+    }
+    return { status: "unbound", welink_user_id: "", source: "", bound_at: null, available: true };
+  });
+  renderCard();
+  await waitFor(() => expect(screen.getByTestId("welink-bind-connect")).toBeTruthy());
+  await userEvent.click(screen.getByTestId("welink-bind-connect"));
+  await waitFor(() => expect(screen.getByTestId("welink-bind-qr-dialog")).toBeTruthy());
+  expect(request).toHaveBeenCalledWith("/api/welink/bind/begin", expect.objectContaining({ method: "POST" }));
+  expect(screen.getByTestId("welink-bind-qr-dialog").textContent).toContain("Open the authorization page");
+});
+
+it("shows the bound account and unbinds it", async () => {
+  let bound = true;
+  request.mockImplementation(async (_path: string, init?: { method?: string }) => {
+    if (init?.method === "DELETE") {
+      bound = false;
+      return { status: "unbound", welink_user_id: "", source: "", bound_at: null, available: true };
+    }
+    return bound
+      ? { status: "bound", welink_user_id: "wl-user-42", source: "oauth", bound_at: "2026-12-25T06:00:00Z", available: true }
+      : { status: "unbound", welink_user_id: "", source: "", bound_at: null, available: true };
+  });
+  renderCard();
+  await waitFor(() => expect(screen.getByTestId("welink-bind-card").textContent).toContain("wl-user-42"));
+  expect(screen.getByTestId("welink-bind-status").textContent).toBe("Bound");
+  await userEvent.click(screen.getByTestId("welink-bind-unbind"));
+  await waitFor(() => expect(request).toHaveBeenCalledWith("/api/welink/bind", expect.objectContaining({ method: "DELETE" })));
+  await waitFor(() => expect(screen.getByTestId("welink-bind-status").textContent).toBe("Not bound"));
+});
+
+it("shows the delivery-failed state for a needs_follow binding", async () => {
+  request.mockResolvedValue({
+    status: "needs_follow",
+    welink_user_id: "wl-user-42",
+    source: "oauth",
+    bound_at: "2026-12-25T06:00:00Z",
+    available: true,
+  });
+  renderCard();
+  await waitFor(() => expect(screen.getByTestId("welink-bind-status").textContent).toBe("Delivery failed before"));
+  expect(screen.getByTestId("welink-bind-reconnect")).toBeTruthy();
+});
+
+it("binds through the employee-number fallback", async () => {
+  request.mockImplementation(async (path: string) => {
+    if (path === "/api/welink/bind/employee-no") {
+      return { status: "bound", welink_user_id: "wl-emp-7", source: "employee_no", bound_at: "2026-12-25T06:00:00Z", available: true };
+    }
+    return { status: "unbound", welink_user_id: "", source: "", bound_at: null, available: true };
+  });
+  renderCard();
+  await waitFor(() => expect(screen.getByTestId("welink-bind-employee")).toBeTruthy());
+  await userEvent.click(screen.getByTestId("welink-bind-employee"));
+  await userEvent.type(screen.getByTestId("welink-employee-input"), "E001");
+  await userEvent.click(screen.getByTestId("welink-employee-submit"));
+  await waitFor(() => expect(request).toHaveBeenCalledWith(
+    "/api/welink/bind/employee-no",
+    expect.objectContaining({ method: "POST" }),
+  ));
+  const call = request.mock.calls.find((c) => c[0] === "/api/welink/bind/employee-no")!;
+  expect(JSON.parse(call[1].body as string)).toEqual({ employee_no: "E001" });
+});

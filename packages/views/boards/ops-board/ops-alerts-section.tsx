@@ -2,6 +2,7 @@
 
 import { ChevronRight, CircleAlert, CircleCheck, CircleDashed } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
+import { BoardAccordionSection } from "../board-accordion-section";
 import { useBoardsT } from "../i18n";
 import { opsReasonLabel } from "./ops-reason";
 import type { OpsAlertGroup, OpsAlertRow } from "./ops-board-model";
@@ -67,18 +68,12 @@ export function OpsAlertsSection({
     .join(t(($) => $.ops.alerts_sep));
 
   return (
-    <section className="rounded-xl border border-border bg-surface" aria-label={t(($) => $.ops.alerts_title)}>
-      <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-2.5">
-        <h2 className="text-label font-medium">{t(($) => $.ops.alerts_title)}</h2>
-        <span
-          className={cn(
-            "text-caption font-medium tabular-nums",
-            bad || lost ? "text-destructive" : "text-warning",
-          )}
-        >
-          {headline}
-        </span>
-      </div>
+    <BoardAccordionSection
+      title={t(($) => $.ops.alerts_title)}
+      highlight={headline}
+      testId="ops-alerts"
+      defaultOpen
+    >
       <ul className="divide-y divide-border">
         {groups.map((group) => {
           const rail =
@@ -129,7 +124,7 @@ export function OpsAlertsSection({
           );
         })}
       </ul>
-    </section>
+    </BoardAccordionSection>
   );
 }
 

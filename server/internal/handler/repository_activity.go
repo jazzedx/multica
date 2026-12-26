@@ -24,6 +24,9 @@ func (h *Handler) RegisterRepositoryActivity(r chi.Router) {
 	r.Get("/repository-activity/{repoId}", h.repositoryActivity)
 	r.Get("/repository-activity/{repoId}/commits/{sha}", h.repositoryActivity)
 	r.Get("/repository-activity/{repoId}/commits/{sha}/files/{fileId}", h.repositoryActivity)
+	// Admin-configured Git author -> platform user bindings (VTX-438).
+	r.Put("/repository-activity/author-bindings", h.SetRepositoryCodeAuthorBinding)
+	r.Delete("/repository-activity/author-bindings", h.ClearRepositoryCodeAuthorBinding)
 }
 
 type activityQuery struct {
@@ -244,7 +247,6 @@ func (h *Handler) activityView(ctx context.Context, ws pgtype.UUID, member db.Me
 	if h.DB != nil && member.UserID.Valid {
 		c.Archive = archive
 	}
-	cacheID := c.CacheID(repoID)
 	loadHistory := func(ctx context.Context) (repoactivity.History, error) {
 		hist, err := c.History(ctx, a.since, a.until)
 		if err != nil {
@@ -278,19 +280,21 @@ func (h *Handler) activityView(ctx context.Context, ws pgtype.UUID, member db.Me
 		return hist, nil
 	}
 	if a.openOnly {
-		open, err := h.cachedActivity(ctx, ws, member, cacheID, a, "open", func() (repoactivity.History, error) {
+		open, err := h.cachedRepositoryActivity(ctx, ws, member, repoID, c.CacheScope, a, "open", func() (repoactivity.History, error) {
 			return loadOpen(ctx)
 		})
 		if err != nil {
 			return nil, err
 		}
-		return activityOverview(open, a), nil
+		view := activityOverview(open, a)
+		h.attachCodeAuthorPlatformUsers(ctx, ws, view)
+		return view, nil
 	}
 	if a.mergesOnly {
 		// The prior-window comparison reads merge timings only, so it skips the
 		// commit sweep and the provenance query; the merges still carry their
 		// origin, from the landing hash alone.
-		hist, err := h.cachedActivity(ctx, ws, member, cacheID, a, "merges", func() (repoactivity.History, error) {
+		hist, err := h.cachedRepositoryActivity(ctx, ws, member, repoID, c.CacheScope, a, "merges", func() (repoactivity.History, error) {
 			merges, partial, err := c.MergedPulls(ctx, a.since, a.until)
 			hist := repoactivity.History{Merges: merges, Partial: partial}
 			if err != nil {
@@ -304,7 +308,9 @@ func (h *Handler) activityView(ctx context.Context, ws pgtype.UUID, member db.Me
 		if err != nil {
 			return nil, err
 		}
-		return activityOverview(hist, a), nil
+		view := activityOverview(hist, a)
+		h.attachCodeAuthorPlatformUsers(ctx, ws, view)
+		return view, nil
 	}
 	var hist, open repoactivity.History
 	var err, openErr error
@@ -320,19 +326,19 @@ func (h *Handler) activityView(ctx context.Context, ws pgtype.UUID, member db.Me
 		reads.Add(2)
 		go func() {
 			defer reads.Done()
-			hist, err = h.cachedActivity(ctx, ws, member, cacheID, a, "history", func() (repoactivity.History, error) {
+			hist, err = h.cachedRepositoryActivity(ctx, ws, member, repoID, c.CacheScope, a, "history", func() (repoactivity.History, error) {
 				return loadHistory(ctx)
 			})
 		}()
 		go func() {
 			defer reads.Done()
-			open, openErr = h.cachedActivity(ctx, ws, member, cacheID, a, "open", func() (repoactivity.History, error) {
+			open, openErr = h.cachedRepositoryActivity(ctx, ws, member, repoID, c.CacheScope, a, "open", func() (repoactivity.History, error) {
 				return loadOpen(ctx)
 			})
 		}()
 		reads.Wait()
 	} else {
-		hist, err = h.cachedActivity(ctx, ws, member, cacheID, a, "history", func() (repoactivity.History, error) {
+		hist, err = h.cachedRepositoryActivity(ctx, ws, member, repoID, c.CacheScope, a, "history", func() (repoactivity.History, error) {
 			return loadHistory(ctx)
 		})
 	}
@@ -340,6 +346,7 @@ func (h *Handler) activityView(ctx context.Context, ws pgtype.UUID, member db.Me
 		return nil, err
 	}
 	view := activityOverview(hist, a)
+	h.attachCodeAuthorPlatformUsers(ctx, ws, view)
 	if a.includeOpen {
 		// The open-pull section is a companion read: a station that does not
 		// serve it (or a code host that refuses it) must not blank the whole
@@ -418,6 +425,14 @@ type activityContributor struct {
 	Deletions *int   `json:"deletions"`
 	activityCounts
 	Origin activityOriginCounts `json:"origin"`
+	// PlatformUser* is the workspace member a git author row resolves to
+	// (VTX-438). PlatformMatch says whether an admin pinned it or a rule did.
+	PlatformUserID   string `json:"platform_user_id,omitempty"`
+	PlatformUserName string `json:"platform_user_name,omitempty"`
+	PlatformMatch    string `json:"platform_match,omitempty"`
+	// emails are the commit author addresses seen for this name, used only to
+	// resolve the author to a member and never serialized.
+	emails []string
 }
 type activityBucket struct {
 	Date string `json:"date"`
@@ -480,6 +495,34 @@ func sortedContributors(contributors map[string]*activityContributor) []*activit
 	return people
 }
 
+// attachCodeAuthorPlatformUsers resolves each Git author row of an activity
+// overview to the workspace member it belongs to (VTX-438): an admin's manual
+// binding first, then the pinyin/email rule library. A failed read leaves the
+// rows unmatched instead of failing the board.
+func (h *Handler) attachCodeAuthorPlatformUsers(ctx context.Context, ws pgtype.UUID, view map[string]any) {
+	if h == nil || h.DB == nil || view == nil {
+		return
+	}
+	authors, _ := view["authors"].([]*activityContributor)
+	if len(authors) == 0 {
+		return
+	}
+	resolver, err := h.workspaceCodeAuthorResolver(ctx, ws)
+	if err != nil {
+		return
+	}
+	for _, author := range authors {
+		if author == nil || author.Kind != "author" {
+			continue
+		}
+		if match, ok := resolver.resolve(author.Name, author.emails...); ok {
+			author.PlatformUserID = match.UserID
+			author.PlatformUserName = match.UserName
+			author.PlatformMatch = match.Match
+		}
+	}
+}
+
 func activityOverview(hist repoactivity.History, a activityQuery) map[string]any {
 	loc := activityLocation(a.tz)
 	summary := emptyActivityCounts()
@@ -536,6 +579,20 @@ func activityOverview(hist repoactivity.History, a activityQuery) map[string]any
 	for _, v := range hist.Merges {
 		record(true, false, false, v.Origin, v.MergedAt, v.Author, v.Attribution, v.AgentName, v.AgentID, v.Additions, v.Deletions)
 	}
+	// Keep the commit author addresses beside the names so the platform user
+	// resolution can use them; an address belongs to every row of its name.
+	seenEmail := map[string]bool{}
+	for _, v := range hist.Commits {
+		if v.AuthorEmail == "" || authors[v.Author] == nil {
+			continue
+		}
+		key := v.Author + "\x00" + normalizeCodeAuthor(v.AuthorEmail)
+		if seenEmail[key] {
+			continue
+		}
+		seenEmail[key] = true
+		authors[v.Author].emails = append(authors[v.Author].emails, v.AuthorEmail)
+	}
 	buckets := make([]*activityBucket, 0, len(days))
 	for _, d := range days {
 		buckets = append(buckets, d)
@@ -543,7 +600,14 @@ func activityOverview(hist repoactivity.History, a activityQuery) map[string]any
 	sort.Slice(buckets, func(i, j int) bool { return buckets[i].Date < buckets[j].Date })
 	commits, more := activityPage(hist.Commits, a)
 	merges, moreM := activityPage(hist.Merges, a)
-	return map[string]any{"summary": summary, "origin": origins, "contributors": sortedContributors(contributors), "authors": sortedContributors(authors), "buckets": buckets, "commits": commits, "merges": merges, "page": a.page, "per_page": a.size, "has_more": more, "has_more_merges": moreM, "partial": hist.Partial}
+	view := map[string]any{"summary": summary, "origin": origins, "contributors": sortedContributors(contributors), "authors": sortedContributors(authors), "buckets": buckets, "commits": commits, "merges": merges, "page": a.page, "per_page": a.size, "has_more": more, "has_more_merges": moreM, "partial": hist.Partial}
+	if !hist.RefreshedAt.IsZero() {
+		view["refreshed_at"] = hist.RefreshedAt.UTC().Format(time.RFC3339)
+	}
+	if !hist.ObservedAt.IsZero() {
+		view["observed_at"] = hist.ObservedAt.UTC().Format(time.RFC3339)
+	}
+	return view
 }
 
 // The daemon persists the branch it delivered. Only a task-specific branch carrying

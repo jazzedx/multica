@@ -358,8 +358,27 @@ func (h *Handler) activitySourcesFor(
 	return sources, nil
 }
 
+// activityCacheScope names the principal a read's server-side cache may be
+// shared across. A workspace token or SSH report is the same for every member;
+// a member's own binding is not.
+func activityCacheScope(v repositorySource) string {
+	if v.sshReport != nil {
+		return ""
+	}
+	if v.boardToken != "" || v.tokenCiphertext != "" {
+		return "ws"
+	}
+	if v.relayConnection != nil && v.relayConnection.AuthMode == "fixed" {
+		return "ws"
+	}
+	if v.relayMember != "" {
+		return "member:" + v.relayMember
+	}
+	return "member"
+}
+
 func (h *Handler) activityClient(ctx context.Context, v repositorySource) (repoactivity.Client, func(), error) {
-	c := repoactivity.Client{Provider: v.Provider, Base: v.base}
+	c := repoactivity.Client{Provider: v.Provider, Base: v.base, CacheScope: activityCacheScope(v)}
 	done := func() {}
 	if v.relayError != nil {
 		return c, done, v.relayError
@@ -376,6 +395,7 @@ func (h *Handler) activityClient(ctx context.Context, v repositorySource) (repoa
 	}
 	if v.relayConnection != nil {
 		client, err := h.activityRelayClient(ctx, v)
+		client.CacheScope = c.CacheScope
 		return client, done, err
 	}
 	if v.Provider != "github" {

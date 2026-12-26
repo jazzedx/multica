@@ -912,7 +912,8 @@
       "workflows": "Workflows",
       "voice_input": "Voice input",
       "multica_mcp": "Multica MCP",
-      "welink_notify": "WeLink notifications"
+      "welink_notify": "WeLink notifications",
+      "platform_admins": "Platform admins"
     },
     "groups": {
       "integrations": "Integrations",
@@ -921,7 +922,8 @@
       "workspace": "Workspace",
       "issues": "Issues & workflow",
       "connections": "Connections & extensions",
-      "device": "This device"
+      "device": "This device",
+      "platform": "Platform"
     },
     "navigate": "Go to settings page",
     "search": "Search settings",
@@ -1569,6 +1571,7 @@
     "webhook_done": "I've saved it",
     "access_title": "Access settings",
     "access_description": "How this code host is reached and which identity it acts with.",
+    "http_direct_only": "This instance uses an HTTP address, so it connects directly without a relay station.",
     "access_save": "Save",
     "access_saved": "Access settings saved",
     "access_save_failed": "Could not save access settings",
@@ -3117,6 +3120,13 @@
     "upstream_commits": "Upstream commits",
     "contributors": "Contributions by author",
     "author": "Author",
+    "platform_user": "Platform user",
+    "platform_user_auto": "Auto matched",
+    "platform_user_manual": "Manually bound",
+    "platform_user_unmatched": "Unmatched",
+    "platform_user_saved": "Platform user updated.",
+    "platform_user_save_failed": "Could not update the platform user.",
+    "platform_user_hint": "Choose the workspace member each commit author maps to. Leave on auto match to use the built-in rules.",
     "changes": "Changed files",
     "binary": "Binary file. Line changes are unavailable.",
     "truncated": "The code host returned a partial diff.",
@@ -3190,7 +3200,8 @@
     "relay_host_untrusted": "Ask the relay operator to verify the host and port and record the verified host key in the relay account’s ~/.ssh/known_hosts.",
     "invalid_connection": "Check the host, authentication and authorized directory.",
     "test_connection": "Test connection",
-    "save": "Save connection"
+    "save": "Save connection",
+    "refreshed_at": "Refreshed at"
   },
   "identity": {
     "title": "Connected accounts",

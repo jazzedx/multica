@@ -2,7 +2,7 @@
 
 import { useBoardClock } from "./use-board-clock";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   collaborationOptions,
@@ -39,7 +39,7 @@ import {
 import type { TaskBoardEntry } from "./task-board/task-board-data";
 import { columnIdForStatus } from "./task-board/columns";
 
-export function BoardsPage() {
+export function BoardsPage({ platformView }: { platformView?: ReactNode } = {}) {
   const { t } = useBoardsT();
   const wsId = useWorkspaceId();
   const clock = useBoardClock();
@@ -174,6 +174,10 @@ export function BoardsPage() {
     return undefined;
   }, [boardView, headerSync, clock, query.data?.generated_at, t]);
 
+  if (boardView === "platform") {
+    return <>{platformView ?? null}</>;
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-col gap-0">
       <PageHeader>
@@ -204,7 +208,11 @@ export function BoardsPage() {
       </PageHeader>
       <PageIntro feature={boardViewFeature(boardView)} />
 
-      <div ref={restoreScrollRef} data-tab-scroll-root="boards" className="flex-1 overflow-y-auto">
+      <div
+        ref={restoreScrollRef}
+        data-tab-scroll-root="boards"
+        className="flex-1 overflow-y-auto [scrollbar-gutter:stable]"
+      >
         {boardView === "pipeline" ? (
           <div className="@container/board mx-auto max-w-400 p-5">
             <PipelineBoardView onHeaderSync={onHeaderSync} />

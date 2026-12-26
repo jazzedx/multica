@@ -4,6 +4,7 @@ import type { MemberRole } from "@multica/core/types";
 import {
   BILLING_WORKSPACE_SUBSCRIPTIONS_FLAG,
   EXPERIENCE_FEEDBACK_V1_FLAG,
+  PLATFORM_ADMIN_GATE_FLAG,
   PLUGINS_V1_FLAG,
 } from "@multica/core/feature-flags";
 import {
@@ -47,6 +48,7 @@ import {
   PlugZap,
   Server,
   Settings,
+  Shield,
   SlidersHorizontal,
   SquareTerminal,
   Tags,
@@ -136,6 +138,7 @@ export const FEATURE_SPACES: readonly FeatureSpace[] = [
 
 export type FeatureSectionId =
   | "work"
+  | "boards_platform"
   | "boards_overview"
   | "boards_delivery"
   | "boards_collaboration"
@@ -163,6 +166,7 @@ export interface FeatureSection {
 /** Sections in display order; within a space, the panel's top-to-bottom order. */
 export const FEATURE_SECTIONS: readonly FeatureSection[] = [
   { id: "work", space: "work", label: label("layout", ($) => $.spaces.work) },
+  { id: "boards_platform", space: "boards", label: label("feature-map", ($) => $.sections.boards_platform) },
   { id: "boards_overview", space: "boards", label: label("feature-map", ($) => $.sections.boards_overview) },
   { id: "boards_delivery", space: "boards", label: label("feature-map", ($) => $.sections.boards_delivery) },
   {
@@ -246,6 +250,7 @@ export type FeatureId =
   | "work_issues"
   | "work_views"
   | "work_projects"
+  | "boards_platform_admin"
   | "boards_overview"
   | "boards_workbench"
   | "boards_delivery"
@@ -314,6 +319,11 @@ export interface FeatureEntry {
   guest?: boolean;
   /** Feature flag that must be on (missing flags read as off). */
   flag?: string;
+  /**
+   * Platform administrators only while platform_admin_gate is on (VTX-380);
+   * with the gate off anyone signed in may open it.
+   */
+  platformAdmin?: boolean;
   requires?: FeatureCapability;
   /**
    * Why the entry cannot be opened for this viewer, even though it is listed.
@@ -322,7 +332,7 @@ export interface FeatureEntry {
   unavailableReason?: FeatureLabelRef;
 }
 
-type EntryOptions = Pick<FeatureEntry, "adminManaged" | "guest" | "flag" | "requires"> & {
+type EntryOptions = Pick<FeatureEntry, "adminManaged" | "guest" | "flag" | "requires" | "platformAdmin"> & {
   audience?: FeatureAudience;
 };
 
@@ -371,6 +381,14 @@ export const FEATURE_ENTRIES: readonly FeatureEntry[] = [
   }),
 
   // Boards
+  entry(
+    "boards_platform_admin",
+    "boards_platform",
+    boardView("platform"),
+    Shield,
+    label("boards", ($) => $.nav.platform),
+    { ...BOARDS, platformAdmin: true },
+  ),
   entry("boards_overview", "boards_overview", overview(null), LayoutDashboard, label("overview", ($) => $.nav_overview), BOARDS),
   entry("boards_workbench", "boards_overview", boardView("workbench"), ListChecks, label("boards", ($) => $.nav.workbench), BOARDS),
   entry("boards_delivery", "boards_delivery", boardView("delivery"), Package, label("boards", ($) => $.nav.delivery), BOARDS),
@@ -615,6 +633,8 @@ export interface FeatureViewer {
   /** Server feature flags; a missing key reads as off. */
   flags: Readonly<Record<string, boolean>>;
   capabilities: ReadonlySet<FeatureCapability>;
+  /** Whether the viewer is a platform administrator (VTX-345). */
+  platformAdmin?: boolean;
 }
 
 export function isWorkspaceAdmin(role: MemberRole | null): boolean {
@@ -627,6 +647,10 @@ export function isFeatureVisible(item: FeatureEntry, viewer: FeatureViewer): boo
   if (item.audience === "admin" && !isWorkspaceAdmin(viewer.role)) return false;
   if (item.flag && !(viewer.flags[item.flag] ?? false)) return false;
   if (item.requires && !viewer.capabilities.has(item.requires)) return false;
+  if (item.platformAdmin) {
+    const gate = viewer.flags[PLATFORM_ADMIN_GATE_FLAG] ?? false;
+    if (gate && !viewer.platformAdmin) return false;
+  }
   return true;
 }
 

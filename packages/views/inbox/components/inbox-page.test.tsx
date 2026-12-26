@@ -134,6 +134,8 @@ vi.mock("@multica/core/inbox/mutations", () => {
     useSnoozeInbox: mutation,
     useUnsnoozeInbox: mutation,
     cachedInboxSnoozedUntil: () => null,
+    useBatchInbox: () => ({ mutateAsync: vi.fn(async () => ({ count: 0, items: [], failed: [] })) }),
+    undoArchiveInboxBatch: vi.fn(async () => {}),
     useMarkAllInboxRead: mutation,
     useArchiveAllInbox: mutation,
     useArchiveAllReadInbox: mutation,

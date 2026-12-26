@@ -83,6 +83,7 @@ export const REQUIREMENT_SECTION_HEADINGS = {
 } as const;
 
 export const REQUIREMENT_SECTION_FIELD_LABELS = {
+  summary: "描述",
   asIs: "现状（AS-IS）",
   toBe: "目标（TO-BE）",
   acceptance: "验收标准",
@@ -90,7 +91,11 @@ export const REQUIREMENT_SECTION_FIELD_LABELS = {
 
 export type RequirementSectionField = keyof typeof REQUIREMENT_SECTION_FIELD_LABELS;
 
-const FIXED_HEADINGS: readonly string[] = Object.values(REQUIREMENT_SECTION_HEADINGS);
+const SOURCE_TRACE_HEADING = "## 来源追溯";
+const FIXED_HEADINGS: readonly string[] = [
+  ...Object.values(REQUIREMENT_SECTION_HEADINGS),
+  SOURCE_TRACE_HEADING,
+];
 const MAX_RECORD_LINES = 50;
 const MAX_NOTE_LENGTH = 200;
 const RECORD_TIME_RE = /^(\d{4}-\d{2}-\d{2} \d{2}:\d{2})$/;
@@ -240,7 +245,40 @@ export function withRequirementSection(
   // Keep exactly one blank line between the replaced section and the next one.
   if (after.length > 0) replacement.push("");
   const merged = [...before, ...replacement, ...after].join("\n");
-  return merged.replace(/\n{3,}/g, "\n\n").trim();
+  // Only trim the ends: blank-line runs inside untouched sections stay verbatim.
+  return merged.trim();
+}
+
+/**
+ * Replaces the free-text summary (everything outside the fixed sections)
+ * while keeping every fixed section verbatim.
+ */
+export function withRequirementSummary(
+  description: string | null | undefined,
+  summary: string,
+): string {
+  const text = normalizeText(description);
+  const lines = text.split("\n");
+  const fixedBlocks: string[] = [];
+  let current: string[] | null = null;
+  const flush = () => {
+    if (!current) return;
+    const block = current.join("\n").trimEnd();
+    if (block.trim()) fixedBlocks.push(block);
+    current = null;
+  };
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (/^##\s/.test(trimmed)) {
+      flush();
+      if (FIXED_HEADINGS.includes(trimmed)) current = [trimmed];
+      continue;
+    }
+    if (current) current.push(line);
+  }
+  flush();
+  const summaryText = summary.replace(/\r\n?/g, "\n").trim();
+  return [summaryText, ...fixedBlocks].filter(Boolean).join("\n\n");
 }
 
 /** Appends one record line to a fixed section, keeping the latest 50 lines. */
@@ -432,25 +470,30 @@ export interface SectionEditInput {
   at: Date;
 }
 
-/** Writes one editable section (AS-IS / TO-BE / acceptance) plus a change log row. */
+/** Writes one editable section (summary / AS-IS / TO-BE / acceptance) plus a change log row. */
 export function sectionEditPatch(input: SectionEditInput): {
   description: string;
   change: RequirementChange;
 } {
   const { field, at } = input;
-  const heading = REQUIREMENT_SECTION_HEADINGS[field];
-  const body =
-    field === "acceptance"
-      ? (Array.isArray(input.value) ? input.value : [input.value])
-          .map((item) => item.trim())
-          .filter(Boolean)
-          .map((item) => `- ${item}`)
-          .join("\n")
-      : String(input.value ?? "").trim();
   const atText = formatRecordTime(at);
   const actor = clampNote(input.actor) || "—";
   const label = REQUIREMENT_SECTION_FIELD_LABELS[field];
-  let description = withRequirementSection(input.description, heading, body);
+  let description: string;
+  if (field === "summary") {
+    description = withRequirementSummary(input.description, String(input.value ?? ""));
+  } else {
+    const heading = REQUIREMENT_SECTION_HEADINGS[field];
+    const body =
+      field === "acceptance"
+        ? (Array.isArray(input.value) ? input.value : [input.value])
+            .map((item) => item.trim())
+            .filter(Boolean)
+            .map((item) => `- ${item}`)
+            .join("\n")
+        : String(input.value ?? "").trim();
+    description = withRequirementSection(input.description, heading, body);
+  }
   description = appendRecord(
     description,
     REQUIREMENT_SECTION_HEADINGS.changes,
@@ -467,6 +510,14 @@ export interface RequirementFilter {
   priority: RequirementPriority | "all";
   confirmer: ConfirmerRole | "all";
 }
+
+/** Requirement-layer priority options (the requirement pool's own values). */
+export const REQUIREMENT_PRIORITIES: readonly RequirementPriority[] = [
+  "必达",
+  "期望",
+  "可选",
+  "未设置",
+];
 
 const PRIORITY_ORDER: Readonly<Record<RequirementPriority, number>> = {
   必达: 0,

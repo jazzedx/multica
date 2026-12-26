@@ -15,8 +15,8 @@ export const MANAGEMENT_COPY = {
   pageTitle: "需求管理",
   pageHint:
     "按 Epic → Feature/Story → 研发 Issue 汇总需求：Epic 来自调研工作台，文档工作台产出 Feature/Story，研发工作台由 Feature/Story 创建研发 Issue。",
-  createEpic: "去调研工作台新建 Epic",
-  manualOpen: "手工录入",
+  createEpic: "新建 Epic",
+  manualOpen: "手工录入 Epic",
   manualTitle: "手工录入 Epic",
   manualHint:
     "直接录入一条 Epic 需求；会自动带上「需求」标签、需求层级 L0（Epic）与「## 来源追溯」，创建后出现在当前列表与所选项目的调研工作台。",
@@ -36,7 +36,6 @@ export const MANAGEMENT_COPY = {
   manualLabelMissing: "工作区缺少「需求」标签，请先完成需求管理初始化后再录入。",
   manualCreateFailed: "Epic 录入失败：",
   manualCreated: (id: string) => `已录入 Epic ${id}`,
-  openDocsWorkbench: "进入文档工作台",
   openDevWorkbench: "进入研发工作台",
   openResearchWorkbench: "进入调研工作台",
   loading: "正在加载需求…",
@@ -50,20 +49,13 @@ export const MANAGEMENT_COPY = {
   noMatch: "没有符合条件的需求",
   clearFilters: "清空筛选",
   hiddenNotice: "该需求已被当前筛选隐藏，详情仍然保留。",
-  summary: (count: number) => `当前筛选共 ${count} 个 Epic`,
   pageTruncated: (shown: number, total: number) => `已加载 ${shown} 条需求，服务端共 ${total} 条`,
-
-  metrics: {
-    epics: "Epic",
-    epicsBreakdown: (research: number, manual: number, other: number) =>
-      `调研工作台 ${research} · 手工输入 ${manual} · 其他 ${other}`,
-    features: "Feature/Story",
-    featuresBreakdown: (pending: number) => `待创建 Issue ${pending}`,
+  statsLabel: "需求统计",
+  stats: {
+    pending: "待创建 Issue",
     devIssues: "研发 Issue",
-    devIssuesBreakdown: (progress: number, done: number) =>
-      `进行中 ${progress} · 已完成 ${done}`,
-    blocked: "需关注",
-    blockedBreakdown: (count: number) => `阻塞 ${count}`,
+    devBreakdown: (progress: number, done: number) => `（进行中 ${progress} · 已完成 ${done}）`,
+    blocked: "阻塞",
   },
 
   tabs: {
@@ -130,11 +122,8 @@ export const MANAGEMENT_COPY = {
   },
 
   columns: {
-    expand: "展开",
     requirement: "需求 / 层级",
-    source: "来源",
     progress: "当前进展",
-    docs: "文档 / 拆分",
     devIssues: "研发 Issue",
     updated: "更新 / 操作",
   },
@@ -155,12 +144,6 @@ export const MANAGEMENT_COPY = {
   noDevIssue: "尚未创建",
   devIssueProgress: (total: number) => `已创建 ${total} 个 Issue`,
   projectUnset: "未归属项目",
-  traceSummary: {
-    materials: "素材",
-    knowledge: "知识",
-    feedback: "反馈",
-    note: "备注",
-  },
   dash: "—",
   blockedBadge: "阻塞",
   updatedLabel: "更新时间",
@@ -168,7 +151,6 @@ export const MANAGEMENT_COPY = {
 
   detail: {
     title: "需求详情",
-    selectHint: "选择一条需求查看链路、来源追溯与关联研发 Issue。",
     chainTitle: "链路",
     chain: {
       epic: "Epic（调研工作台）",

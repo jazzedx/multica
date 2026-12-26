@@ -220,6 +220,9 @@ const contributor = z.object({
   deletions: metric,
   merge_additions: metric,
   merge_deletions: metric,
+  platform_user_id: optionalText,
+  platform_user_name: optionalText,
+  platform_match: optionalText,
 });
 export const activitySchema = z.object({
   summary,
@@ -237,6 +240,8 @@ export const activitySchema = z.object({
   has_more_merges: z.boolean().default(false),
   open_merges: list(merge).default([]),
   partial: z.boolean().default(false),
+  refreshed_at: optionalText,
+  observed_at: optionalText,
 });
 const file = z.object({
   id: z.string(),

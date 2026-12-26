@@ -627,4 +627,35 @@ describe("managementMetrics", () => {
     });
     expect(metrics.epicsBySource.research).toBe(2);
   });
+
+  it("counts blocked Epics with the same rule as the blocked filter", () => {
+    const nodes = buildRequirementHierarchy(
+      hierarchyInput(
+        [
+          req(),
+          req({ id: "REQ-098", issueId: "issue-098" }),
+          featureRow(),
+          featureRow({ id: "REQ-105", issueId: "issue-105", title: "导出任务审计" }),
+        ],
+        {
+          "issue-104": [childIssue({ status: "flow_blocked" })],
+          "issue-105": [
+            childIssue({
+              id: "dev-uuid-2",
+              identifier: "MULT-239",
+              title: "导出权限",
+              status: "flow_blocked",
+            }),
+          ],
+        },
+      ),
+    );
+    const metrics = managementMetrics(nodes);
+    const filtered = filterManagementNodes(nodes, {
+      ...DEFAULT_MANAGEMENT_QUERY,
+      blocked: true,
+    });
+    expect(metrics.blocked).toBe(1);
+    expect(filtered).toHaveLength(metrics.blocked);
+  });
 });

@@ -72,7 +72,6 @@ import { RailWorkspaces } from "./rail-workspaces";
 import { routeIconForPath } from "./route-icon-components";
 import { useDragClickGuard } from "./use-drag-click-guard";
 import { ExperienceFeedbackRailEntry } from "../experience-feedback/experience-feedback-rail";
-import { CompanyUsageRailEntry } from "../company-usage/company-usage-rail";
 
 type RailBadge =
   | { kind: "count"; value: number; tone: "brand" | "neutral" }
@@ -490,6 +489,12 @@ export function AppRail({
       label: t(($) => $.nav.cockpit),
       fullLabel: t(($) => $.nav.cockpit),
     },
+    requirements: {
+      href: p.cockpitRequirements(),
+      icon: routeIconForPath(p.cockpitRequirements()),
+      label: t(($) => $.nav.requirements),
+      fullLabel: t(($) => $.nav.requirements),
+    },
   };
 
   // The 34px workspace tile is centred on the card's 48px header band, so it
@@ -561,10 +566,6 @@ export function AppRail({
             </SortableContext>
           </DndContext>
         )}
-        {/* Company usage sits right below the spaces (under "Automation"),
-            outside the sortable list, and only shows where the server says
-            the viewer may see it. */}
-        {!guest && <CompanyUsageRailEntry />}
       </div>
       <div
         data-slot="app-rail-footer"

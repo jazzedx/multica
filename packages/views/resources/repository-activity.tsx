@@ -1,7 +1,14 @@
 "use client";
 
 import { useEffect } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "@multica/core/api";
+import { useWorkspaceId } from "@multica/core/hooks";
 import type { Repository, RepositoryActivity } from "@multica/core/resources";
+import { humanMembers } from "@multica/core/workspace/members";
+import { memberListOptions } from "@multica/core/workspace/queries";
+import { useWorkspaceAdmin } from "../explain";
+import { toast } from "sonner";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { useLocale } from "../i18n/use-locale";
 import { BoardSelect } from "../common/board-select";
@@ -209,6 +216,89 @@ type Contributor =
 function sumLines(a: number | null, b: number | null) {
   return a === null || b === null ? null : a + b;
 }
+type PlatformUserCandidate = { user_id: string; name: string; email: string };
+
+function PlatformUserBadge({ contributor: c }: { contributor: Contributor }) {
+  const t = useResourceText();
+  const name = c.platform_user_name || c.platform_user_id;
+  if (!name)
+    return <span className="text-muted-foreground">{t("platform_user_unmatched")}</span>;
+  return (
+    <span className="block">
+      <span className="block break-words font-medium">{name}</span>
+      <small className="text-muted-foreground">
+        {t(c.platform_match === "manual" ? "platform_user_manual" : "platform_user_auto")}
+      </small>
+    </span>
+  );
+}
+
+function PlatformUserCell({
+  contributor: c,
+  isAdmin,
+  members,
+}: {
+  contributor: Contributor;
+  isAdmin: boolean;
+  members: PlatformUserCandidate[];
+}) {
+  const t = useResourceText();
+  const wsId = useWorkspaceId();
+  const client = useQueryClient();
+  const save = useMutation({
+    mutationFn: (nextUserId: string) => {
+      const path = `/api/workspaces/${wsId}/repository-activity/author-bindings`;
+      if (nextUserId)
+        return api.request(path, {
+          method: "PUT",
+          body: JSON.stringify({ author: c.name, user_id: nextUserId }),
+        });
+      return api.request(`${path}?author=${encodeURIComponent(c.name)}`, {
+        method: "DELETE",
+      });
+    },
+    onSuccess: () => {
+      toast.success(t("platform_user_saved"));
+      void client.invalidateQueries({ queryKey: ["repository-activity", wsId] });
+      void client.invalidateQueries({ queryKey: ["dashboard", wsId, "workload"] });
+      void client.invalidateQueries({ queryKey: ["platform-board", wsId] });
+    },
+    onError: () => toast.error(t("platform_user_save_failed")),
+  });
+
+  if (c.kind !== "author") {
+    return <span className="text-muted-foreground">—</span>;
+  }
+  if (!isAdmin) return <PlatformUserBadge contributor={c} />;
+
+  const manual = c.platform_match === "manual";
+  const autoLabel = c.platform_user_name
+    ? `${t("platform_user_auto")} · ${c.platform_user_name}`
+    : t("platform_user_unmatched");
+  const options = [
+    { value: "", label: c.platform_user_id && !manual ? autoLabel : t("platform_user_auto") },
+    ...members.map((m) => ({ value: m.user_id, label: m.name || m.email })),
+  ];
+  if (c.platform_user_id && !options.some((o) => o.value === c.platform_user_id)) {
+    options.push({
+      value: c.platform_user_id,
+      label: c.platform_user_name || c.platform_user_id,
+    });
+  }
+  return (
+    <BoardSelect
+      ariaLabel={t("platform_user")}
+      matchTriggerWidth={false}
+      value={manual ? c.platform_user_id ?? "" : ""}
+      options={options}
+      onChange={(next) => {
+        if (next === c.platform_user_id && !manual) return;
+        save.mutate(next);
+      }}
+    />
+  );
+}
+
 export function Contributors({
   rows,
   loading = false,
@@ -217,6 +307,17 @@ export function Contributors({
   loading?: boolean;
 }) {
   const t = useResourceText();
+  const wsId = useWorkspaceId();
+  const isAdmin = useWorkspaceAdmin() === true;
+  const { data: members = [] } = useQuery({
+    ...memberListOptions(wsId),
+    enabled: !!wsId && isAdmin,
+  });
+  const people: PlatformUserCandidate[] = humanMembers(members).map((m) => ({
+    user_id: m.user_id,
+    name: m.name,
+    email: m.email,
+  }));
   const byAuthor = new Map<string, Contributor>();
   for (const { data } of rows) {
     for (const c of data.authors ?? data.contributors) {
@@ -229,6 +330,11 @@ export function Contributors({
       prev.commits += c.commits;
       prev.upstream_commits = (prev.upstream_commits ?? 0) + (c.upstream_commits ?? 0);
       prev.merges += c.merges;
+      if (!prev.platform_user_id && c.platform_user_id) {
+        prev.platform_user_id = c.platform_user_id;
+        prev.platform_user_name = c.platform_user_name;
+        prev.platform_match = c.platform_match;
+      }
       for (const metric of [
         "additions",
         "deletions",
@@ -264,6 +370,7 @@ export function Contributors({
           <thead className="text-caption text-muted-foreground">
             <tr>
               <th className="p-3">{t("author")}</th>
+              <th className="p-3">{t("platform_user")}</th>
               {upstreamTotal > 0 && (
                 <>
                   <th className="whitespace-nowrap p-3">
@@ -292,6 +399,9 @@ export function Contributors({
                     <small className="text-muted-foreground">{t(c.kind)}</small>
                   )}
                 </td>
+                <td className="p-3">
+                  <PlatformUserCell contributor={c} isAdmin={isAdmin} members={people} />
+                </td>
                 {upstreamTotal > 0 && (
                   <>
                     <td className="p-3 tabular-nums">{teamCount(c)}</td>
@@ -313,6 +423,11 @@ export function Contributors({
             ))}
           </tbody>
         </table>
+        {isAdmin && (
+          <p className="border-t px-3 py-2 text-caption text-muted-foreground">
+            {t("platform_user_hint")}
+          </p>
+        )}
       </div>
     </Section>
   );

@@ -38,35 +38,13 @@ function stop(event: MouseEvent | KeyboardEvent) {
   event.stopPropagation();
 }
 
-function traceSummary(node: ManagedRequirementNode): string | null {
-  const trace = node.requirement.sourceTrace;
-  if (!trace?.present) return null;
-  const parts: string[] = [];
-  if (trace.materials.length > 0) {
-    parts.push(`${COPY.traceSummary.materials} ${trace.materials.join("、")}`);
-  }
-  if (trace.knowledge.length > 0) {
-    parts.push(`${COPY.traceSummary.knowledge} ${trace.knowledge.join("、")}`);
-  }
-  if (trace.feedback) parts.push(`${COPY.traceSummary.feedback} ${trace.feedback}`);
-  if (trace.note) parts.push(`${COPY.traceSummary.note} ${trace.note}`);
-  return parts.length > 0 ? parts.join(" · ") : null;
-}
-
-function docChips(node: ManagedRequirementNode) {
-  return (["prd", "ued", "contract"] as const).map((key) => (
-    <Badge key={key} variant={node.docState[key] === "confirmed" ? "secondary" : "outline"}>
-      {`${COPY.docLabels[key]} ${COPY.docStatus[node.docState[key]]}`}
-    </Badge>
-  ));
-}
-
 function DevIssueChip({ issue }: { issue: ManagedDevIssue }) {
   return (
     <Badge
       variant={issueBadgeVariant(issue)}
       title={`${issue.id} ${issue.title} · ${issue.statusLabel}`}
       data-dev-issue={issue.id}
+      className="whitespace-nowrap px-1.5"
     >
       {`${issue.id} · ${issue.statusLabel}`}
     </Badge>
@@ -79,8 +57,9 @@ function cellButtonClass(): string {
 
 /**
  * Indented Epic → Feature/Story ledger. Epics expand to their Feature/Story
- * children; every row is selectable with click or Enter/Space and updates the
- * detail panel.
+ * children; every row is selectable with click or Enter/Space and opens the
+ * detail sheet. Source trace and doc status live in the detail sheet, not as
+ * row columns.
  */
 export function HierarchyTable({
   nodes,
@@ -100,14 +79,17 @@ export function HierarchyTable({
 
   return (
     <div className="min-h-0 min-w-0 flex-1 overflow-auto rounded-xl border bg-card">
-      <table className="w-full min-w-[1120px] border-collapse text-left text-label">
+      <table className="w-full min-w-[600px] table-fixed border-collapse text-left text-label">
+        <colgroup>
+          <col />
+          <col className="w-[136px]" />
+          <col className="w-[284px]" />
+          <col className="w-[136px]" />
+        </colgroup>
         <thead>
           <tr className="bg-muted/40 text-caption text-muted-foreground">
-            <th className="w-10 px-3 py-2 font-medium">{COPY.columns.expand}</th>
             <th className="px-3 py-2 font-medium">{COPY.columns.requirement}</th>
-            <th className="px-3 py-2 font-medium">{COPY.columns.source}</th>
             <th className="px-3 py-2 font-medium">{COPY.columns.progress}</th>
-            <th className="px-3 py-2 font-medium">{COPY.columns.docs}</th>
             <th className="px-3 py-2 font-medium">{COPY.columns.devIssues}</th>
             <th className="px-3 py-2 font-medium">{COPY.columns.updated}</th>
           </tr>
@@ -117,8 +99,11 @@ export function HierarchyTable({
             const expanded = !collapsedIds.has(epic.requirement.id);
             const epicSelected = epic.requirement.id === selectedId;
             const epicIssues = epic.children.flatMap((child) => child.devIssues);
-            const summary = traceSummary(epic);
             const updated = shortDateTime(epic.updatedAt);
+            const updatedLabel = updated ? COPY.updatedAt(updated) : COPY.dash;
+            const epicProjectTitle = epic.requirement.projectId
+              ? (projectTitles.get(epic.requirement.projectId) ?? epic.requirement.projectId)
+              : COPY.projectUnset;
             return (
               <Fragment key={epic.requirement.id}>
                 <tr
@@ -131,78 +116,69 @@ export function HierarchyTable({
                   onKeyDown={(event) => rowKeyDown(epic, event)}
                   className={cn(
                     "cursor-pointer border-t align-top transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none",
-                    epicSelected ? "bg-primary/5" : undefined,
+                    epicSelected ? "bg-surface-selected" : undefined,
                   )}
                 >
-                  <td className="px-2 py-2.5">
-                    {epic.children.length > 0 ? (
-                      <button
-                        type="button"
-                        aria-expanded={expanded}
-                        aria-label={
-                          expanded
-                            ? COPY.collapseEpic(epic.requirement.id)
-                            : COPY.expandEpic(epic.requirement.id)
-                        }
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          onToggleCollapse(epic.requirement.id);
-                        }}
-                        onKeyDown={stop}
-                        className={cn(
-                          "inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground",
-                          cellButtonClass(),
-                        )}
-                      >
-                        <span aria-hidden="true">{expanded ? "▾" : "▸"}</span>
-                      </button>
-                    ) : null}
-                  </td>
-                  <td className="px-3 py-2.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-mono text-caption text-muted-foreground">
+                  <td className="px-3 py-2">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      {epic.children.length > 0 ? (
+                        <button
+                          type="button"
+                          aria-expanded={expanded}
+                          aria-label={
+                            expanded
+                              ? COPY.collapseEpic(epic.requirement.id)
+                              : COPY.expandEpic(epic.requirement.id)
+                          }
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onToggleCollapse(epic.requirement.id);
+                          }}
+                          onKeyDown={stop}
+                          className={cn(
+                            "inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground",
+                            cellButtonClass(),
+                          )}
+                        >
+                          <span aria-hidden="true">{expanded ? "▾" : "▸"}</span>
+                        </button>
+                      ) : (
+                        <span aria-hidden="true" className="size-6 shrink-0" />
+                      )}
+                      <span className="shrink-0 font-mono text-caption text-muted-foreground">
                         {epic.requirement.id}
                       </span>
-                      <Badge variant="outline">{COPY.levelBadge[epic.requirement.level]}</Badge>
-                      <span className="font-medium">{epic.requirement.title}</span>
+                      <Badge variant="outline" className="shrink-0">
+                        {COPY.levelBadge[epic.requirement.level]}
+                      </Badge>
+                      <span
+                        className="min-w-0 truncate font-medium"
+                        title={epic.requirement.title}
+                      >
+                        {epic.requirement.title}
+                      </span>
                     </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
-                      <span>{epic.requirement.priority}</span>
-                      <span aria-hidden="true">{"·"}</span>
-                      <span>
-                        {epic.requirement.projectId
-                          ? (projectTitles.get(epic.requirement.projectId) ??
-                            epic.requirement.projectId)
-                          : COPY.projectUnset}
+                    <div className="mt-1 flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
+                      <span className="shrink-0">{epic.requirement.priority}</span>
+                      <span aria-hidden="true" className="shrink-0">
+                        {"·"}
+                      </span>
+                      <span className="min-w-0 truncate" title={epicProjectTitle}>
+                        {epicProjectTitle}
                       </span>
                     </div>
                   </td>
-                  <td className="px-3 py-2.5">
-                    <div className="text-label">{COPY.sources[epic.sourceWorkbench]}</div>
-                    {epic.requirement.sourceName ? (
-                      <div className="text-caption text-muted-foreground">
-                        {epic.requirement.sourceName}
-                      </div>
-                    ) : null}
-                    {summary ? (
-                      <div className="mt-0.5 max-w-56 truncate text-caption text-muted-foreground">
-                        {summary}
-                      </div>
-                    ) : null}
-                  </td>
-                  <td className="px-3 py-2.5">
-                    <Badge variant={epic.phase === "terminated" ? "outline" : "secondary"}>
+                  <td className="px-3 py-2">
+                    <Badge
+                      variant={epic.phase === "terminated" ? "outline" : "secondary"}
+                      title={COPY.phaseHints[epic.phase]}
+                      className="whitespace-nowrap"
+                    >
                       {COPY.phases[epic.phase]}
                     </Badge>
                     <div className="mt-1 text-caption text-muted-foreground">
-                      {COPY.phaseHints[epic.phase]}
-                    </div>
-                    <div className="mt-0.5 text-caption text-muted-foreground">
                       {COPY.childCount(epic.children.length)}
                     </div>
-                  </td>
-                  <td className="px-3 py-2.5">
-                    <div className="flex flex-wrap gap-1">{docChips(epic)}</div>
                     {epic.children.length === 0 ? (
                       <div className="mt-1 flex flex-wrap items-center gap-1 text-caption text-muted-foreground">
                         <span>{COPY.noChildren}</span>
@@ -213,14 +189,17 @@ export function HierarchyTable({
                             onOpenDocs(epic);
                           }}
                           onKeyDown={stop}
-                          className={cn("underline underline-offset-2 hover:text-foreground", cellButtonClass())}
+                          className={cn(
+                            "underline underline-offset-2 hover:text-foreground",
+                            cellButtonClass(),
+                          )}
                         >
                           {COPY.goDocsSplit}
                         </button>
                       </div>
                     ) : null}
                   </td>
-                  <td className="px-3 py-2.5">
+                  <td className="px-3 py-2">
                     {epicIssues.length > 0 ? (
                       <div className="flex flex-wrap gap-1">
                         {epicIssues.map((issue) => (
@@ -236,9 +215,9 @@ export function HierarchyTable({
                       </div>
                     ) : null}
                   </td>
-                  <td className="px-3 py-2.5">
-                    <div className="text-caption text-muted-foreground">
-                      {updated ? COPY.updatedAt(updated) : COPY.dash}
+                  <td className="px-3 py-2">
+                    <div className="truncate text-caption text-muted-foreground" title={updatedLabel}>
+                      {updatedLabel}
                     </div>
                     <div className="mt-1 flex flex-wrap gap-1">
                       <Button
@@ -272,6 +251,13 @@ export function HierarchyTable({
                   ? epic.children.map((feature) => {
                       const featureSelected = feature.requirement.id === selectedId;
                       const featureUpdated = shortDateTime(feature.updatedAt);
+                      const featureUpdatedLabel = featureUpdated
+                        ? COPY.updatedAt(featureUpdated)
+                        : COPY.dash;
+                      const parentLabel = `${COPY.detail.parentEpic}: ${epic.requirement.id} ${epic.requirement.title}`;
+                      const prdLabel = feature.requirement.prdRefs?.length
+                        ? feature.requirement.prdRefs.join("、")
+                        : COPY.detail.prdRefsEmpty;
                       return (
                         <tr
                           key={feature.requirement.id}
@@ -285,34 +271,38 @@ export function HierarchyTable({
                           onKeyDown={(event) => rowKeyDown(feature, event)}
                           className={cn(
                             "cursor-pointer border-t border-dashed align-top transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none",
-                            featureSelected ? "bg-primary/5" : undefined,
+                            featureSelected ? "bg-surface-selected" : undefined,
                           )}
                         >
-                          <td className="px-2 py-2.5" />
-                          <td className="py-2.5 pr-3 pl-8">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-mono text-caption text-muted-foreground">
+                          <td className="px-3 py-2">
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <span aria-hidden="true" className="size-6 shrink-0" />
+                              <span className="shrink-0 font-mono text-caption text-muted-foreground">
                                 {feature.requirement.id}
                               </span>
-                              <Badge variant="outline">
+                              <Badge variant="outline" className="shrink-0">
                                 {COPY.levelBadge[feature.requirement.level]}
                               </Badge>
-                              <span className="font-medium">{feature.requirement.title}</span>
+                              <span
+                                className="min-w-0 truncate font-medium"
+                                title={feature.requirement.title}
+                              >
+                                {feature.requirement.title}
+                              </span>
                             </div>
-                            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
-                              <span>{`${COPY.detail.parentEpic}: ${epic.requirement.id} ${epic.requirement.title}`}</span>
-                              <span aria-hidden="true">{"·"}</span>
-                              <span>
-                                {feature.requirement.prdRefs?.length
-                                  ? feature.requirement.prdRefs.join("、")
-                                  : COPY.detail.prdRefsEmpty}
+                            <div className="mt-1 flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
+                              <span className="min-w-0 truncate" title={parentLabel}>
+                                {parentLabel}
+                              </span>
+                              <span aria-hidden="true" className="shrink-0">
+                                {"·"}
+                              </span>
+                              <span className="min-w-0 truncate" title={prdLabel}>
+                                {prdLabel}
                               </span>
                             </div>
                           </td>
-                          <td className="px-3 py-2.5 text-label">
-                            {COPY.sources[feature.sourceWorkbench]}
-                          </td>
-                          <td className="px-3 py-2.5">
+                          <td className="px-3 py-2">
                             <Badge
                               variant={
                                 feature.devState === "blocked"
@@ -321,34 +311,12 @@ export function HierarchyTable({
                                     ? "secondary"
                                     : "outline"
                               }
+                              className="whitespace-nowrap"
                             >
                               {COPY.devStates[feature.devState]}
                             </Badge>
-                            {feature.devIssues[0] ? (
-                              <div className="mt-1 text-caption text-muted-foreground">
-                                {`${feature.devIssues[0].id} · ${feature.devIssues[0].statusLabel}`}
-                              </div>
-                            ) : null}
                           </td>
-                          <td className="px-3 py-2.5">
-                            <div className="flex flex-wrap gap-1">
-                              <Badge
-                                variant={
-                                  feature.docState.prd === "confirmed" ? "secondary" : "outline"
-                                }
-                              >
-                                {`${COPY.docLabels.prd} ${COPY.docStatus[feature.docState.prd]}`}
-                              </Badge>
-                              <Badge
-                                variant={
-                                  feature.docState.ued === "confirmed" ? "secondary" : "outline"
-                                }
-                              >
-                                {`${COPY.docLabels.ued} ${COPY.docStatus[feature.docState.ued]}`}
-                              </Badge>
-                            </div>
-                          </td>
-                          <td className="px-3 py-2.5">
+                          <td className="px-3 py-2">
                             {feature.devIssues.length > 0 ? (
                               <div className="flex flex-wrap gap-1">
                                 {feature.devIssues.map((issue) => (
@@ -361,9 +329,12 @@ export function HierarchyTable({
                               </span>
                             )}
                           </td>
-                          <td className="px-3 py-2.5">
-                            <div className="text-caption text-muted-foreground">
-                              {featureUpdated ? COPY.updatedAt(featureUpdated) : COPY.dash}
+                          <td className="px-3 py-2">
+                            <div
+                              className="truncate text-caption text-muted-foreground"
+                              title={featureUpdatedLabel}
+                            >
+                              {featureUpdatedLabel}
                             </div>
                             <div className="mt-1 flex flex-wrap gap-1">
                               <Button

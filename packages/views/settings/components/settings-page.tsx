@@ -35,7 +35,7 @@ import { useCurrentWorkspace, useWorkspacePaths } from "@multica/core/paths";
 import { useConfigStore, useFeatureEnabled } from "@multica/core/config";
 import { useCurrentMember } from "@multica/core/permissions";
 import { useQuery } from "@tanstack/react-query";
-import { welinkNotifyConfigOptions } from "@multica/core/welink-notify";
+import { globalAdminsOptions, welinkNotifyConfigOptions } from "@multica/core/welink-notify";
 import { isImeComposing } from "@multica/core/utils";
 import {
   BILLING_WORKSPACE_SUBSCRIPTIONS_FLAG,
@@ -99,6 +99,11 @@ export interface ExtraSettingsTab {
 interface SettingsPageProps {
   /** Device settings supplied by the desktop platform. */
   extraDeviceTabs?: ExtraSettingsTab[];
+  /**
+   * Platform-level pages supplied by the app shell (VTX-427). Shown in their
+   * own "Platform" group, and only to platform administrators.
+   */
+  extraPlatformTabs?: ExtraSettingsTab[];
 }
 
 type SettingsEntry = ExtraSettingsTab & {
@@ -114,7 +119,7 @@ interface SettingsSubgroup {
 }
 
 interface SettingsScopeGroup {
-  key: "personal" | "workspace" | "device";
+  key: "personal" | "workspace" | "platform" | "device";
   label: string;
   /** Nav heading of the unlabeled first subgroup, when it differs from `label`. */
   navLabel?: string;
@@ -142,7 +147,10 @@ const SETTINGS_HEADER_RAIL = cn(
 const FLASH_MS = 1600;
 const ANCHOR_WAIT_MS = 1500;
 
-export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
+export function SettingsPage({
+  extraDeviceTabs = [],
+  extraPlatformTabs = [],
+}: SettingsPageProps = {}) {
   const { t } = useT("settings");
   const reduceMotion = useReducedMotion();
   const { t: authText } = useT("auth");
@@ -172,6 +180,14 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
   });
   const showWelinkNotify =
     !isGuest && (role === "owner" || role === "admin" || (welinkConfig.isSuccess && welinkConfig.data != null));
+  // Platform-level pages (VTX-427) are instance-wide and visible only to
+  // platform administrators, whatever their workspace role. The lookup runs
+  // only when the shell supplies such a page.
+  const platformAccess = useQuery({
+    ...globalAdminsOptions(),
+    enabled: extraPlatformTabs.length > 0,
+  });
+  const isPlatformAdmin = platformAccess.data?.is_platform_admin === true;
   const entry = (
     value: string,
     label: string,
@@ -331,6 +347,15 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
         },
       ],
     },
+    ...(isPlatformAdmin && extraPlatformTabs.length
+      ? [
+          {
+            key: "platform" as const,
+            label: t(($) => $.page.groups.platform),
+            subgroups: [{ key: "platform", entries: extraPlatformTabs as SettingsEntry[] }],
+          },
+        ]
+      : []),
     ...(extraDeviceTabs.length
       ? [
           {

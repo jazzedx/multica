@@ -79,6 +79,13 @@ describe("resolveRouteIconName", () => {
     expect(resolveRouteIconName("/other-team/projects?x=1#y")).toBe("FolderKanban");
   });
 
+  it("gives the requirement management ledger its own icon apart from the cockpit", () => {
+    expect(resolveRouteIconName("/acme/cockpit/requirements")).toBe("ListChecks");
+    expect(resolveRouteIconName("/acme/cockpit/requirements?req=REQ-1")).toBe("ListChecks");
+    expect(resolveRouteIconName("/acme/cockpit/research")).toBe("Workflow");
+    expect(resolveRouteIconName("/acme/cockpit")).toBe("Workflow");
+  });
+
   it("falls back to the default for unknown or too-short paths", () => {
     expect(resolveRouteIconName("/acme/unknown-route")).toBe(DEFAULT_ROUTE_ICON_NAME);
     expect(resolveRouteIconName("/acme")).toBe(DEFAULT_ROUTE_ICON_NAME);

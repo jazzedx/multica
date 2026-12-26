@@ -303,6 +303,12 @@ describe("KnowledgeDirectory", () => {
     fireEvent.click(nav.querySelector('[data-directory-page="BR-001"]') as HTMLElement);
     expect(onSelectPage).toHaveBeenCalledWith("BR-001");
 
+    // Two-line directory rows keep the secondary type badge and state badge together.
+    const bpRow = nav.querySelector('[data-directory-page="BP-001"]') as HTMLElement;
+    expect(bpRow.className).toContain("flex-col");
+    expect(bpRow.querySelector("[data-directory-secondary]")).toBeTruthy();
+    expect(bpRow.querySelector("[data-page-state]")).toBeTruthy();
+
     // Filter by search.
     fireEvent.change(nav.querySelector('input[type="search"]') as HTMLElement, {
       target: { value: "退款流程" },

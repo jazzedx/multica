@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { AlarmClock } from "@multica/ui/icons";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
+import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import { cn } from "@multica/ui/lib/utils";
 import { issueDetailOptions } from "@multica/core/issues/queries";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
@@ -20,11 +21,17 @@ export function SnoozedInboxList({
   rows,
   selectedKey,
   onSelect,
+  selection,
 }: {
   wsId: string;
   rows: readonly SnoozedInboxIssue[];
   selectedKey: string;
   onSelect: (issueId: string) => void;
+  /** Batch selection: issue ids checked, and the toggle (Shift extends a range). */
+  selection?: {
+    selectedKeys: ReadonlySet<string>;
+    onToggle: (issueId: string, range: boolean) => void;
+  };
 }) {
   const { t } = useT("inbox");
   if (rows.length === 0) {
@@ -45,6 +52,8 @@ export function SnoozedInboxList({
             entry={entry}
             selected={entry.issue_id === selectedKey}
             onSelect={() => onSelect(entry.issue_id)}
+            checked={selection?.selectedKeys.has(entry.issue_id) ?? false}
+            onToggleSelect={selection ? (range) => selection.onToggle(entry.issue_id, range) : undefined}
           />
         </li>
       ))}
@@ -57,11 +66,15 @@ function SnoozedInboxRow({
   entry,
   selected,
   onSelect,
+  checked = false,
+  onToggleSelect,
 }: {
   wsId: string;
   entry: SnoozedInboxIssue;
   selected: boolean;
   onSelect: () => void;
+  checked?: boolean;
+  onToggleSelect?: (range: boolean) => void;
 }) {
   const { t } = useT("inbox");
   const locale = useLocale();
@@ -73,12 +86,26 @@ function SnoozedInboxRow({
   const identifier = issue?.identifier ?? entry.issue_identifier;
   const backAt = t(($) => $.snooze.back_at, { time: formatSnoozeTime(new Date(entry.snoozed_until), new Date(), locale) });
   return (
-    <button
+    <div className="flex w-full items-center">
+      {onToggleSelect && (
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={checked}
+          aria-label={t(($) => $.batch.select_item, { title: title ?? "" })}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={(event) => onToggleSelect(event.shiftKey)}
+          className="ml-1 flex shrink-0 items-center p-1"
+        >
+          <Checkbox aria-hidden checked={checked} tabIndex={-1} className="pointer-events-none" />
+        </button>
+      )}
+      <button
       type="button"
       aria-current={selected ? "true" : undefined}
       onClick={onSelect}
       className={cn(
-        "flex w-full items-center gap-2.5 rounded-md px-2 py-2.5 text-left outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
+        "flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 py-2.5 text-left outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
         selected ? "bg-accent" : "hover:bg-accent/50",
       )}
     >
@@ -112,6 +139,7 @@ function SnoozedInboxRow({
           </span>
         </span>
       </span>
-    </button>
+      </button>
+    </div>
   );
 }

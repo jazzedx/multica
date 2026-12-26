@@ -905,7 +905,8 @@
       "workflows": "工作流",
       "voice_input": "语音输入",
       "multica_mcp": "Multica MCP",
-      "welink_notify": "WeLink 通知"
+      "welink_notify": "WeLink 通知",
+      "platform_admins": "平台管理员"
     },
     "groups": {
       "integrations": "集成",
@@ -914,7 +915,8 @@
       "workspace": "工作区",
       "issues": "任务与工作流",
       "connections": "连接与扩展",
-      "device": "本设备"
+      "device": "本设备",
+      "platform": "平台"
     },
     "navigate": "前往设置页面",
     "search": "搜索设置",
@@ -1558,6 +1560,7 @@
     "webhook_done": "我已保存",
     "access_title": "访问设置",
     "access_description": "配置如何连接此代码托管，以及使用哪个身份访问。",
+    "http_direct_only": "该实例使用 HTTP 地址，只能直连，无法通过中转站访问。",
     "access_save": "保存",
     "access_saved": "访问设置已保存",
     "access_save_failed": "保存访问设置失败",
@@ -3094,6 +3097,13 @@
     "upstream_commits": "上游提交",
     "contributors": "贡献明细",
     "author": "作者",
+    "platform_user": "平台用户名",
+    "platform_user_auto": "自动匹配",
+    "platform_user_manual": "手动绑定",
+    "platform_user_unmatched": "未匹配",
+    "platform_user_saved": "平台用户名已更新。",
+    "platform_user_save_failed": "更新平台用户名失败。",
+    "platform_user_hint": "选择每个提交作者对应的平台成员。保持自动匹配将使用内置规则。",
     "changes": "变更文件",
     "binary": "二进制文件无法显示行级差异。",
     "truncated": "差异已截断，仅显示可用部分。",
@@ -3167,7 +3177,8 @@
     "relay_host_untrusted": "请联系中转站操作员核对主机和端口，并将已核实的主机公钥写入中转站运行账号的 ~/.ssh/known_hosts。",
     "invalid_connection": "请检查主机、认证方式和授权目录。",
     "test_connection": "测试连接",
-    "save": "保存连接"
+    "save": "保存连接",
+    "refreshed_at": "数据刷新于"
   },
   "identity": {
     "title": "账号绑定",

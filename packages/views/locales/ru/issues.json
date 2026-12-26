@@ -1711,7 +1711,9 @@
   },
   "card": {
     "update_failed": "Не удалось обновить задачу",
-    "updated_ago": "Обновлено {{time}}"
+    "updated_ago": "Обновлено {{time}}",
+    "project_tooltip": "Проект: {{title}}",
+    "child_progress_tooltip": "Прогресс подзадач: выполнено {{done}}/{{total}}"
   },
   "actions": {
     "rename_issue": "Переименовать задачу",
@@ -1741,6 +1743,9 @@
     "copy_workdir_path": "Копировать путь к локальному рабочему каталогу",
     "copy_project_directory_path": "Копировать путь к директории проекта",
     "copy_identifier": "Копировать ID задачи",
+    "export_context": "Экспортировать контекст",
+    "export_context_success": "{{filename}} экспортирован",
+    "export_context_failed": "Не удалось экспортировать контекст",
     "identifier_copied": "Скопировано: {{identifier}}",
     "stop_agent_run": "Остановить запуск {{name}}",
     "relations": "Связи",
@@ -2301,6 +2306,8 @@
   "workflows": {
     "bar": {
       "label": "Рабочий процесс",
+      "current_stage": "Текущий этап: {{status}}",
+      "flow": "Весь процесс",
       "summary": "{{done}} / {{total}} шагов · {{status}}",
       "expand": "Развернуть",
       "collapse": "Свернуть",

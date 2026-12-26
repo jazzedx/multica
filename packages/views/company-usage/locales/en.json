@@ -191,7 +191,8 @@
       "commits": "Commits",
       "additions": "Lines added",
       "deletions": "Lines deleted"
-    }
+    },
+    "refreshed_at": "Code data refreshed at"
   },
   "companies": {
     "hustcad": "Tianyu Software",

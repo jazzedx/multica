@@ -19,7 +19,8 @@
     "settings": "Настройки",
     "views": "Представления",
     "docs": "Документы",
-    "cockpit": "FDE 工作台"
+    "cockpit": "FDE 工作台",
+    "requirements": "需求管理"
   },
   "tab": {
     "issue": "Задача",
@@ -244,7 +245,6 @@
   "account": {
     "trigger": "Аккаунт",
     "personal_settings": "Личные настройки",
-    "platform_admins": "Platform admins",
     "theme": "Тема",
     "mode": "Режим"
   },

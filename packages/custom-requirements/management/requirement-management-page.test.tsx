@@ -372,7 +372,7 @@ afterEach(() => {
 });
 
 describe("RequirementManagementPage", () => {
-  it("renders the Epic ledger with metrics, tabs, child rows and chain detail", async () => {
+  it("renders the Epic ledger with compact stats, tabs, child rows and chain detail", async () => {
     renderPage();
     expect(await screen.findByText("订单导出与批量对账")).toBeTruthy();
     expect((await screen.findAllByText(/MULT-238/)).length).toBeGreaterThan(0);
@@ -383,6 +383,14 @@ describe("RequirementManagementPage", () => {
     expect(screen.getByRole("tab", { name: /研发中/ }).textContent).toContain("1");
     expect(screen.getByRole("tab", { name: /文档设计/ }).textContent).toContain("1");
 
+    const stats = screen.getByLabelText(COPY.statsLabel);
+    expect(stats.textContent).toContain("待创建 Issue 0");
+    expect(stats.textContent).toContain("研发 Issue 1");
+    expect(stats.textContent).toContain("进行中 1 · 已完成 0");
+    expect(stats.textContent).toContain("阻塞 0");
+    expect(screen.queryByText("需关注")).toBeNull();
+    expect(screen.queryByText(/当前筛选共/)).toBeNull();
+
     const epicRow = document.querySelector('[data-requirement="REQ-101"]');
     const childRow = document.querySelector('[data-requirement="REQ-104"]');
     expect(epicRow).toBeTruthy();
@@ -391,11 +399,186 @@ describe("RequirementManagementPage", () => {
 
     fireEvent.click(childRow as HTMLElement);
     await waitFor(() => expect(mocks.navUrl).toContain("req=REQ-104"));
-    const detail = await screen.findByLabelText(COPY.detail.title);
+    const detail = await screen.findByRole("dialog", { name: COPY.detail.title });
     expect(within(detail).getByRole("heading", { name: "导出任务中心" })).toBeTruthy();
     expect(within(detail).getByText("MULT-238")).toBeTruthy();
     expect(within(detail).getByText("实现订单导出接口")).toBeTruthy();
     expect(within(detail).getByText("线性研发流水线")).toBeTruthy();
+    for (const section of [
+      COPY.detail.chainTitle,
+      COPY.detail.traceTitle,
+      COPY.detail.docsTitle,
+      COPY.detail.devIssueTitle,
+      COPY.detail.timelineTitle,
+    ]) {
+      expect(within(detail).getByRole("region", { name: section })).toBeTruthy();
+    }
+  });
+
+  it("renders four table columns without source or docs columns", async () => {
+    renderPage();
+    await screen.findByText("订单导出与批量对账");
+    await screen.findAllByText(/MULT-238/);
+
+    const headers = screen.getAllByRole("columnheader");
+    expect(headers).toHaveLength(4);
+    expect(headers.map((header) => header.textContent)).toEqual([
+      COPY.columns.requirement,
+      COPY.columns.progress,
+      COPY.columns.devIssues,
+      COPY.columns.updated,
+    ]);
+    expect(screen.queryByRole("columnheader", { name: "来源" })).toBeNull();
+    expect(screen.queryByRole("columnheader", { name: "文档 / 拆分" })).toBeNull();
+
+    const table = screen.getByRole("table");
+    expect(table.className).toContain("table-fixed");
+    expect(table.className).not.toContain("min-w-[1120px]");
+
+    const epicRow = document.querySelector('[data-requirement="REQ-101"]') as HTMLElement;
+    const requirementCell = within(epicRow).getAllByRole("cell")[0] as HTMLElement;
+    expect(
+      within(requirementCell).getByRole("button", { name: COPY.collapseEpic("REQ-101") }),
+    ).toBeTruthy();
+
+    const chip = document.querySelector('[data-dev-issue="MULT-238"]') as HTMLElement;
+    expect(chip.className).toContain("whitespace-nowrap");
+    expect(screen.queryByText(COPY.phaseHints.dev)).toBeNull();
+  });
+
+  it("keeps the table full width and shows no placeholder until a row is selected", async () => {
+    renderPage();
+    await screen.findByText("订单导出与批量对账");
+
+    expect(document.querySelector("[data-requirement-table]")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText(COPY.detail.title)).toBeNull();
+    expect(document.querySelector("[data-detail-requirement]")).toBeNull();
+    expect(document.querySelector(".xl\\:w-\\[372px\\]")).toBeNull();
+
+    fireEvent.click(document.querySelector('[data-requirement="REQ-104"]') as HTMLElement);
+    const detail = await screen.findByRole("dialog", { name: COPY.detail.title });
+    expect(detail.querySelector("[data-detail-requirement]")).toBeTruthy();
+  });
+
+  it("renders the detail only inside the sheet dialog, with no stacked detail pane", async () => {
+    renderPage();
+    await screen.findByText("订单导出与批量对账");
+    fireEvent.click(document.querySelector('[data-requirement="REQ-104"]') as HTMLElement);
+    const detail = await screen.findByRole("dialog", { name: COPY.detail.title });
+
+    const rendered = document.querySelectorAll("[data-detail-requirement]");
+    expect(rendered).toHaveLength(1);
+    expect(detail.contains(rendered[0] as HTMLElement)).toBe(true);
+    expect(document.querySelector("[data-requirement-table] [data-detail-requirement]")).toBeNull();
+  });
+
+  it("closes the sheet and removes req from the URL while keeping other filters", async () => {
+    mocks.navUrl = "/acme/cockpit/requirements?phase=dev&req=REQ-104";
+    renderPage();
+    const detail = await screen.findByRole("dialog", { name: COPY.detail.title });
+
+    fireEvent.click(within(detail).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(mocks.navUrl).toBe("/acme/cockpit/requirements?phase=dev"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.querySelector('[data-requirement="REQ-104"]')?.getAttribute("data-selected")).toBe(
+      "false",
+    );
+  });
+
+  it("returns focus to the triggering row after closing and ignores the expand button", async () => {
+    renderPage();
+    await screen.findByText("订单导出与批量对账");
+
+    fireEvent.click(screen.getByRole("button", { name: COPY.collapseEpic("REQ-101") }));
+    expect(mocks.navUrl).not.toContain("req=");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: COPY.expandEpic("REQ-101") }));
+
+    const row = document.querySelector('[data-requirement="REQ-104"]') as HTMLElement;
+    row.focus();
+    fireEvent.keyDown(row, { key: "Enter" });
+    await waitFor(() => expect(mocks.navUrl).toContain("req=REQ-104"));
+    const detail = await screen.findByRole("dialog", { name: COPY.detail.title });
+
+    fireEvent.keyDown(detail, { key: "Escape" });
+    await waitFor(() => expect(mocks.navUrl).toBe("/acme/cockpit/requirements"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(row));
+
+    fireEvent.keyDown(row, { key: " " });
+    await waitFor(() => expect(mocks.navUrl).toContain("req=REQ-104"));
+    await screen.findByRole("dialog", { name: COPY.detail.title });
+  });
+
+  it("falls back to the table container when the closed row is hidden by filters", async () => {
+    mocks.navUrl = "/acme/cockpit/requirements?req=REQ-104&phase=docs";
+    renderPage();
+    const detail = await screen.findByRole("dialog", { name: COPY.detail.title });
+    expect(within(detail).getByText(COPY.hiddenNotice)).toBeTruthy();
+
+    fireEvent.keyDown(detail, { key: "Escape" });
+    await waitFor(() => expect(mocks.navUrl).toBe("/acme/cockpit/requirements?phase=docs"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(document.querySelector("[data-requirement-table]")),
+    );
+  });
+
+  it("keeps the compact stats in sync with phase tabs and filters", async () => {
+    renderPage();
+    await screen.findByText("订单导出与批量对账");
+    const stats = () => screen.getByLabelText(COPY.statsLabel).textContent ?? "";
+
+    fireEvent.change(screen.getByLabelText(COPY.searchLabel), { target: { value: "会员" } });
+    await waitFor(() => expect(mocks.navUrl).toContain("q="));
+    expect(await screen.findByText("会员积分互通")).toBeTruthy();
+    await waitFor(() => expect(stats()).toContain("研发 Issue 0"));
+    expect(stats()).toContain("待创建 Issue 0");
+    expect(stats()).toContain("阻塞 0");
+
+    fireEvent.click(screen.getByRole("button", { name: COPY.clearFilters }));
+    await waitFor(() => expect(mocks.navUrl).toBe("/acme/cockpit/requirements"));
+    expect(stats()).toContain("研发 Issue 1");
+
+    fireEvent.click(screen.getByRole("tab", { name: /已交付/ }));
+    await waitFor(() => expect(mocks.navUrl).toContain("phase=done"));
+    expect(await screen.findByText(COPY.noMatch)).toBeTruthy();
+    expect(stats()).toContain("研发 Issue 0");
+  });
+
+  it("uses the same blocked rule for the compact stat and the blocked filter", async () => {
+    mocks.childrenByParent = new Map([
+      [
+        "issue-104",
+        [
+          issue({
+            id: "dev-uuid-1",
+            number: 238,
+            identifier: "MULT-238",
+            title: "实现订单导出接口",
+            description: null,
+            status: "flow_blocked",
+            status_name: "阻塞/需介入",
+            parent_issue_id: "issue-104",
+            labels: [],
+            created_at: "2026-12-11T00:00:00Z",
+            updated_at: "2026-12-12T00:00:00Z",
+          }),
+        ],
+      ],
+    ]);
+    renderPage();
+    await screen.findByText("订单导出与批量对账");
+    await waitFor(() =>
+      expect(screen.getByLabelText(COPY.statsLabel).textContent).toContain("阻塞 1"),
+    );
+
+    fireEvent.click(screen.getByLabelText(COPY.blockedLabel));
+    await waitFor(() => expect(mocks.navUrl).toContain("blocked=1"));
+    await waitFor(() => expect(screen.getByLabelText(COPY.statsLabel).textContent).toContain("阻塞 1"));
+    expect(document.querySelector('[data-requirement="REQ-101"]')).toBeTruthy();
+    expect(document.querySelector('[data-requirement="REQ-098"]')).toBeNull();
   });
 
   it("collapses and expands an Epic's Feature/Story children", async () => {
@@ -436,7 +619,7 @@ describe("RequirementManagementPage", () => {
   it("keeps the detail open with a notice when filters hide the selected node", async () => {
     mocks.navUrl = "/acme/cockpit/requirements?req=REQ-104&phase=docs";
     renderPage();
-    const detail = await screen.findByLabelText(COPY.detail.title);
+    const detail = await screen.findByRole("dialog", { name: COPY.detail.title });
     expect(await within(detail).findByRole("heading", { name: "导出任务中心" })).toBeTruthy();
     expect(within(detail).getByText(COPY.hiddenNotice)).toBeTruthy();
     expect(document.querySelector('[data-requirement="REQ-104"]')).toBeNull();
@@ -444,26 +627,55 @@ describe("RequirementManagementPage", () => {
     fireEvent.click(within(detail).getByRole("button", { name: COPY.clearFilters }));
     await waitFor(() => expect(mocks.navUrl).toBe("/acme/cockpit/requirements?req=REQ-104"));
     expect(document.querySelector('[data-requirement="REQ-104"]')).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: COPY.detail.title })).toBeTruthy();
   });
 
-  it("links the primary actions to the research and docs workbenches", async () => {
+  it("keeps one primary create action in the header and opens the manual dialog from the secondary button", async () => {
     renderPage();
     await screen.findByText("订单导出与批量对账");
-    fireEvent.click(screen.getByRole("button", { name: COPY.createEpic }));
+    const header = screen.getByRole("heading", { name: COPY.pageTitle }).closest("header")!;
+    const primary = within(header).getByRole("button", { name: COPY.createEpic });
+    const secondary = within(header).getByRole("button", { name: COPY.manualOpen });
+    expect(primary.className).toContain("bg-primary");
+    expect(secondary.className).not.toContain("bg-primary");
+    expect(within(header).getAllByRole("button").filter((b) => b.className.includes("bg-primary"))).toEqual([
+      primary,
+    ]);
+
+    fireEvent.click(primary);
     await waitFor(() => expect(mocks.navUrl).toContain("/acme/cockpit/research"));
     expect(mocks.navUrl).toContain("zone=output");
 
-    fireEvent.click(screen.getByRole("button", { name: COPY.openDocsWorkbench }));
-    await waitFor(() => expect(mocks.navUrl).toContain("/acme/cockpit/docs"));
+    fireEvent.click(secondary);
+    expect(await screen.findByRole("dialog", { name: COPY.manualTitle })).toBeTruthy();
   });
 
-  it("shows the empty state with a create-Epic action when there are no requirements", async () => {
+  it("offers the docs workbench entry only in the selected Epic's detail panel", async () => {
+    renderPage();
+    await screen.findByText("订单导出与批量对账");
+    expect(screen.queryByRole("button", { name: COPY.detail.openDocs })).toBeNull();
+
+    fireEvent.click(document.querySelector('[data-requirement="REQ-101"]') as HTMLElement);
+    await waitFor(() => expect(mocks.navUrl).toContain("req=REQ-101"));
+    const detail = await screen.findByLabelText(COPY.detail.title);
+    fireEvent.click(within(detail).getByRole("button", { name: COPY.detail.openDocs }));
+    await waitFor(() => expect(mocks.navUrl).toContain("/acme/cockpit/docs"));
+    expect(mocks.navUrl).toContain("req=REQ-101");
+  });
+
+  it("shows the empty state with the same two create paths and hierarchy", async () => {
     mocks.issues = [];
     mocks.total = 0;
     renderPage();
-    expect(await screen.findByText(COPY.emptyTitle)).toBeTruthy();
+    const empty = (await screen.findByText(COPY.emptyTitle)).closest("div")!;
     expect(screen.getByText(COPY.emptyHint)).toBeTruthy();
-    fireEvent.click(screen.getAllByRole("button", { name: COPY.createEpic })[0]!);
+    const manual = within(empty).getByRole("button", { name: COPY.manualOpen });
+    const create = within(empty).getByRole("button", { name: COPY.createEpic });
+    expect(manual.className).not.toContain("bg-primary");
+    expect(create.className).toContain("bg-primary");
+    fireEvent.click(manual);
+    expect(await screen.findByRole("dialog", { name: COPY.manualTitle })).toBeTruthy();
+    fireEvent.click(create);
     await waitFor(() => expect(mocks.navUrl).toContain("/acme/cockpit/research"));
     expect(mocks.navUrl).toContain("zone=output");
   });
@@ -565,7 +777,7 @@ describe("RequirementManagementPage", () => {
     expect(mocks.navUrl).toContain("project=p2");
     expect(mocks.navUrl).toContain("req=REQ-098");
 
-    const detail = await screen.findByLabelText(COPY.detail.title);
+    const detail = await screen.findByRole("dialog", { name: COPY.detail.title });
     fireEvent.click(within(detail).getByRole("button", { name: COPY.detail.openResearch }));
     await waitFor(() => expect(mocks.navUrl).toContain("/acme/cockpit/research"));
     expect(mocks.navUrl).toContain("project=p2");

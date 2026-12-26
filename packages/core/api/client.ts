@@ -55,7 +55,7 @@ import type { IssueWakeup, IssueWakeupInput, IssueWakeupSummaryRow, PausedWakeup
 import type { WorkspaceWakeupPage, WorkspaceWakeupFilters } from "../types/issue-wakeup";
 import { WorkspaceWakeupPageSchema, IssueWakeupSchema, IssueWakeupSummaryRowSchema, PausedWakeupSchema, SystemWakeupSchema, WakeupRunSchema, WorkspaceSystemWakeupSchema, PinProjectIssueResponseSchema, MoveProjectIssueResponseSchema } from "./schemas";
 import { archivedInboxQuery, type ArchivedInboxFilters } from "../inbox/filters";
-import type { ArchivedInboxPage, ArchivedInboxFacets } from "../types/inbox";
+import type { ArchivedInboxPage, ArchivedInboxFacets, InboxBatchAction, InboxBatchResult } from "../types/inbox";
 import { parseQoderConnection, parseQoderCatalog, type QoderInput } from "../runtimes/qoder-schema";
 import { configStore } from "../config";
 import type {
@@ -674,6 +674,8 @@ import {
   InvolvedSquadIdsSchema,
   IssueInboxReadSchema,
   InboxDeleteSchema,
+  InboxBatchResultSchema,
+  EMPTY_INBOX_BATCH_RESULT,
   InboxItemListSchema,
   InboxDecisionListSchema,
   type InboxDecision,
@@ -1097,6 +1099,19 @@ function workspaceHeader(
     return { "X-Workspace-Slug": "", "X-Workspace-ID": scope.workspaceId };
   }
   return scope ? { "X-Workspace-Slug": scope } : undefined;
+}
+
+/** Extracts the filename from a Content-Disposition header, when present. */
+function parseContentDispositionFilename(header: string | null): string | null {
+  if (!header) return null;
+  const match = /filename\*?=(?:UTF-8''|")?([^";]+)/i.exec(header);
+  if (!match?.[1]) return null;
+  const raw = match[1].trim().replace(/"$/, "");
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
 }
 
 function dingTalkGroupSearch(params: ListDingTalkGroupsParams): string {
@@ -2852,6 +2867,26 @@ export class ApiClient {
     return parseWithFallback(raw, TimelineEntriesSchema, EMPTY_TIMELINE_ENTRIES, {
       endpoint: "GET /api/issues/:id/timeline",
     });
+  }
+
+  /**
+   * Download the issue's full task context as a Markdown handoff document
+   * (issue, description, project, workflow step, sub-issues, comments, recent
+   * runs), for continuing the task in another Agent CLI. Returns the document
+   * text and the filename the server suggests via Content-Disposition.
+   */
+  async exportIssueContext(
+    issueId: string,
+    options?: { signal?: AbortSignal; workspace?: WorkspaceScope },
+  ): Promise<{ content: string; filename: string }> {
+    const res = await this.fetchRaw(
+      `/api/issues/${encodeURIComponent(issueId)}/context/export?format=markdown`,
+      { signal: options?.signal, headers: workspaceHeader(options?.workspace) },
+    );
+    return {
+      content: await res.text(),
+      filename: parseContentDispositionFilename(res.headers.get("Content-Disposition")) ?? `${issueId}-context.md`,
+    };
   }
 
   /**
@@ -4665,6 +4700,30 @@ export class ApiClient {
 
   async markAllInboxRead(): Promise<{ count: number }> {
     return this.fetch("/api/inbox/mark-all-read", { method: "POST" });
+  }
+
+  /**
+   * Apply one action to an explicit set of the caller's notifications. Each
+   * item keeps its single-item endpoint's semantics; partial failures come
+   * back in `failed` with a stable error code.
+   */
+  async batchInboxItems(
+    action: InboxBatchAction,
+    itemIds: string[],
+    options: { until?: string } = {},
+  ): Promise<InboxBatchResult> {
+    const body: { action: InboxBatchAction; item_ids: string[]; until?: string } = {
+      action,
+      item_ids: itemIds,
+    };
+    if (options.until) body.until = options.until;
+    const raw = await this.fetch<unknown>("/api/inbox/batch", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    return parseWithFallback(raw, InboxBatchResultSchema, EMPTY_INBOX_BATCH_RESULT, {
+      endpoint: "POST /api/inbox/batch",
+    });
   }
 
   /**

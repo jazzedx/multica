@@ -213,7 +213,7 @@ Object.assign(DRAWINGS, {
   LayoutGrid: [[3.25, 3.25], [13.5, 3.25], [3.25, 13.5], [13.5, 13.5]].map(([x, y]) => `<path class="b" d="${rect(x, y, 7.25, 7.25, 3)}"/>`).join(""),
   Layers: `<path class="b" d="${shape([[12, 3, 2], [21, 7.75, 2], [12, 12.5, 2], [3, 7.75, 2]])}"/><path d="M3.5 12.25 12 16.75l8.5-4.5M3.5 16.5 12 21l8.5-4.5"/>`,
   List: `<path d="M8.75 6h11.5M8.75 12h11.5M8.75 18h11.5"/>${dot(4.25, 6, 1.3)}${dot(4.25, 12, 1.3)}${dot(4.25, 18, 1.3)}`,
-  ListChecks: `${smallCheck(3.5, 7)}${smallCheck(3.5, 18)}<path d="M12 6h8.5M12 12h8.5M12 18h8.5"/>`,
+  ListChecks: `<path class="b" d="${rect(3.5, 3.25, 17, 17.5, 5)}"/>${smallCheck(5.25, 8.5)}<path class="k" d="M13 7.5h5.25"/>${smallCheck(5.25, 15.75)}<path class="k" d="M13 14.75h5.25"/>`,
   ListPlus: `<path d="M3.75 6h12.5M3.75 12h12.5M3.75 18h7M18 15v6M15 18h6"/>`,
   ListTree: `<path d="M20.5 6h-12M20.5 12H13M20.5 18H13M4 4.5V9a3 3 0 0 0 3 3h2.5M4 9v6a3 3 0 0 0 3 3h2.5"/>`,
   PanelLeft: `<path class="b" d="${panel}"/><path d="M9 3.5v17"/>`,

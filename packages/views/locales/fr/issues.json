@@ -1592,7 +1592,9 @@
   },
   "card": {
     "update_failed": "Échec de la mise à jour de la tâche",
-    "updated_ago": "Mis à jour {{time}}"
+    "updated_ago": "Mis à jour {{time}}",
+    "project_tooltip": "Projet : {{title}}",
+    "child_progress_tooltip": "Avancement des sous-tâches : {{done}}/{{total}} terminées"
   },
   "actions": {
     "rename_issue": "Renommer la tâche",
@@ -1624,6 +1626,9 @@
     "copy_workdir_path": "Copier le chemin du répertoire de travail local",
     "copy_project_directory_path": "Copier le chemin du répertoire du projet",
     "copy_identifier": "Copier l'ID de la tâche",
+    "export_context": "Exporter le contexte",
+    "export_context_success": "{{filename}} exporté",
+    "export_context_failed": "Échec de l’export du contexte",
     "identifier_copied": "{{identifier}} copié",
     "stop_agent_run": "Arrêter l’exécution de {{name}}",
     "relations": "Relations",
@@ -2164,6 +2169,8 @@
   "workflows": {
     "bar": {
       "label": "Flux de travail",
+      "current_stage": "Étape actuelle : {{status}}",
+      "flow": "Flux complet",
       "summary": "{{done}} / {{total}} étapes · {{status}}",
       "expand": "Développer",
       "collapse": "Réduire",

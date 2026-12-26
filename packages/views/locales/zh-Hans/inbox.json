@@ -294,5 +294,27 @@
     "clear_and_continue": "清除筛选，继续处理",
     "undo_item": "撤销 {{label}}",
     "just_done_archived": "已完成并归档 {{label}}"
+  },
+  "batch": {
+    "clear_selection": "取消全选",
+    "delete_description": "将永久删除当前视图中选中的通知，关联任务和运行记录不受影响。",
+    "delete_selected": "删除所选…",
+    "delete_title_other": "删除 {{count}} 条通知？",
+    "mark_read": "标为已读",
+    "mark_unread": "标为未读",
+    "select_all": "全选",
+    "select_item": "选择 {{title}}",
+    "snooze": "延后",
+    "toast_archived_other": "已归档 {{count}} 条通知",
+    "toast_deleted_other": "已删除 {{count}} 条通知",
+    "toast_failed": "失败 {{failed}} 条",
+    "toast_partial": "成功 {{succeeded}} 条，失败 {{failed}} 条",
+    "toast_read_other": "已将 {{count}} 条通知标为已读",
+    "toast_snoozed_other": "已延后 {{count}} 条通知",
+    "toast_unarchived_other": "已将 {{count}} 条通知移回收件箱",
+    "toast_unread_other": "已将 {{count}} 条通知标为未读",
+    "toast_unsnoozed_other": "已恢复 {{count}} 条通知",
+    "unarchive": "移回收件箱",
+    "unsnooze": "立即移回收件箱"
   }
 }

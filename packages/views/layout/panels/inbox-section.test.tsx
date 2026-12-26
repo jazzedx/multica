@@ -33,6 +33,7 @@ const state = vi.hoisted(() => ({
   markRead: vi.fn(),
   markUnread: vi.fn(),
   deleteInbox: vi.fn(() => Promise.resolve()),
+  batchInbox: vi.fn(async (_input: { action: string; ids: string[] }) => ({ count: 1, items: [{ id: "n1", count: 1 }], failed: [] })),
   snooze: vi.fn(() => Promise.resolve()),
   unsnooze: vi.fn(() => Promise.resolve()),
 }));
@@ -78,6 +79,8 @@ vi.mock("@multica/core/inbox/mutations", () => ({
   undoUnsubscribeArchiveInbox: vi.fn(),
   useSnoozeInbox: () => ({ mutateAsync: state.snooze }),
   useUnsnoozeInbox: () => ({ mutateAsync: state.unsnooze }),
+  useBatchInbox: () => ({ mutateAsync: state.batchInbox }),
+  undoArchiveInboxBatch: vi.fn(async () => {}),
   cachedInboxSnoozedUntil: () => null,
 }));
 vi.mock("@multica/core/hooks", async (importOriginal) => ({
@@ -820,6 +823,58 @@ describe("InboxSection", () => {
     fireEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Archive all read" }));
     expect(nav.push).not.toHaveBeenCalled();
     expect(useInboxSelectionStore.getState().leftRowKeyByWorkspace["ws-1"]).toBeUndefined();
+  });
+
+  it("multi-selects individual rows from their checkboxes and deletes the selection from the actions menu", async () => {
+    renderSection(
+      [
+        item({ id: "n1", issue_id: "issue-a", title: "Open one" }),
+        item({ id: "n2", issue_id: "issue-b", title: "Second one", created_at: "2026-11-09T08:00:00Z" }),
+        item({ id: "n3", issue_id: "issue-c", title: "Third one", created_at: "2026-11-08T08:00:00Z" }),
+      ],
+      null,
+    );
+    const boxes = await screen.findAllByRole("checkbox", { name: /^Select / });
+    expect(boxes).toHaveLength(3);
+    fireEvent.click(boxes[0]!);
+    fireEvent.click(boxes[1]!);
+    expect(boxes[0]).toHaveAttribute("aria-checked", "true");
+    expect(boxes[1]).toHaveAttribute("aria-checked", "true");
+    expect(boxes[2]).toHaveAttribute("aria-checked", "false");
+    expect(await screen.findByRole("toolbar", { name: "2 selected" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Inbox actions" }));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByRole("menuitem", { name: "Delete selected..." })).toBeInTheDocument();
+    expect(within(menu).getByRole("menuitem", { name: "Select all" })).toBeInTheDocument();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Delete selected..." }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() =>
+      expect(state.batchInbox).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "delete", ids: ["n1", "n2"] }),
+      ),
+    );
+  });
+
+  it("selects every row and clears the selection from the actions menu", async () => {
+    renderSection(
+      [
+        item({ id: "n1", issue_id: "issue-a", title: "Open one" }),
+        item({ id: "n2", issue_id: "issue-b", title: "Second one", created_at: "2026-11-09T08:00:00Z" }),
+      ],
+      null,
+    );
+    await screen.findAllByRole("checkbox", { name: /^Select / });
+    fireEvent.click(screen.getByRole("button", { name: "Inbox actions" }));
+    fireEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Select all" }));
+    expect(await screen.findByRole("toolbar", { name: "2 selected" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Inbox actions" }));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).queryByRole("menuitem", { name: "Select all" })).toBeNull();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Clear selection" }));
+    await waitFor(() => expect(screen.queryByRole("toolbar", { name: "2 selected" })).toBeNull());
   });
 
   it("says a row is back from a snooze, with what arrived meanwhile, until it is read", () => {

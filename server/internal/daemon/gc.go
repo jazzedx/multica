@@ -956,6 +956,7 @@ func (d *Daemon) taskDirGCDecisionWithContext(ctx context.Context, taskDir strin
 // task data does. The isActiveEnvRoot short-circuit above and the env-root
 // reservation in applyGCAction still keep a running task's cache intact.
 func (d *Daemon) applyManagedArtifactFallback(taskDir string, meta *execenv.GCMeta, action gcAction) gcAction {
+	action = d.preserveReusableArtifactCaches(meta, action)
 	if action != gcActionSkip || d.cfg.GCArtifactTTL <= 0 {
 		return action
 	}

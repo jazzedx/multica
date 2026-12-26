@@ -51,7 +51,8 @@
     "boards_delivery": "Delivery",
     "boards_collaboration": "Collaboration",
     "boards_engineering": "Engineering & ops",
-    "boards_usage": "Usage"
+    "boards_usage": "Usage",
+    "boards_platform": "Platform"
   },
   "entries": {
     "work_inbox": {
@@ -76,7 +77,7 @@
     },
     "boards_overview": {
       "purpose": "A one-page summary of what agents and people are working on right now.",
-      "keywords": "overview, dashboard, summary"
+      "keywords": "overview, dashboard, summary, Workspace overview"
     },
     "boards_workbench": {
       "purpose": "Your own queue: issues waiting on you and what your agents are doing.",
@@ -265,6 +266,10 @@
     "settings_plugins": {
       "purpose": "Install and manage plugins for this workspace.",
       "keywords": "plugins, extensions"
+    },
+    "boards_platform_admin": {
+      "purpose": "Instance-wide usage of every workspace, grouped by company, with trends, activity ranking and project progress.",
+      "keywords": "platform admin, platform management, company overview, cross-workspace, usage, 平台管理"
     }
   }
 }

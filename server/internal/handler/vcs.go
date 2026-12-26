@@ -234,6 +234,16 @@ func (h *Handler) ConnectVCS(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid connection_mode")
 		return
 	}
+	// Relay stations reach code hosts only over HTTPS. An http instance can
+	// only be reached directly, so an adaptive connection resolves to direct
+	// while an explicit relay binding is refused.
+	if usesRelay(mode) && !vcsRelayHTTPS(req.InstanceURL) {
+		if mode == connectionModeRelay || relayID.Valid {
+			writeError(w, http.StatusBadRequest, "relay requires an HTTPS instance URL")
+			return
+		}
+		mode = connectionModeDirect
+	}
 	if usesRelay(mode) {
 		if !relayID.Valid {
 			primary, err := h.relayPoolBinding(r.Context(), wsUUID)

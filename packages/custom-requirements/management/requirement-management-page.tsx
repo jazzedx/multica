@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, LoaderCircle } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { paths, useRequiredWorkspaceSlug } from "@multica/core/paths";
@@ -19,11 +19,12 @@ import {
   hasActiveFilters,
   managementUrl,
   parseManagementQuery,
+  type ManagementMetrics,
   type ManagementPhaseFilter,
   type ManagementQuery,
   type ManagementSource,
 } from "./model";
-import { RequirementDetailPanel } from "./requirement-detail-panel";
+import { RequirementSheet } from "./requirement-sheet";
 import { useManagementRequirements } from "./use-management-requirements";
 
 const SOURCE_OPTIONS: readonly ManagementSource[] = MANAGEMENT_SOURCES;
@@ -78,31 +79,25 @@ function StateCard({
   );
 }
 
-function MetricCard({
-  label,
-  value,
-  breakdown,
-  alert = false,
-}: {
-  label: string;
-  value: number;
-  breakdown: string;
-  alert?: boolean;
-}) {
+function CompactStats({ metrics }: { metrics: ManagementMetrics }) {
+  const num = "font-medium tabular-nums text-foreground";
   return (
-    <div className="min-w-0 rounded-xl border bg-card p-3">
-      <div className="text-caption text-muted-foreground">{label}</div>
-      <div
-        className={cn(
-          "mt-1 text-title font-semibold tabular-nums",
-          alert ? "text-destructive" : "text-foreground",
-        )}
-      >
-        {value}
-      </div>
-      <div className="mt-0.5 min-w-0 break-words text-caption text-muted-foreground">
-        {breakdown}
-      </div>
+    <div
+      aria-label={COPY.statsLabel}
+      className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted-foreground"
+    >
+      <span>
+        {COPY.stats.pending} <span className={num}>{metrics.featuresWithoutIssue}</span>
+      </span>
+      <span aria-hidden="true">·</span>
+      <span>
+        {COPY.stats.devIssues} <span className={num}>{metrics.devIssues}</span>
+        {COPY.stats.devBreakdown(metrics.devIssuesInProgress, metrics.devIssuesDone)}
+      </span>
+      <span aria-hidden="true">·</span>
+      <span className={metrics.blocked > 0 ? "text-destructive" : undefined}>
+        {COPY.stats.blocked} <span className={num}>{metrics.blocked}</span>
+      </span>
     </div>
   );
 }
@@ -119,12 +114,12 @@ function FilterBar({
   onClear: () => void;
 }) {
   const selectClass =
-    "h-8 min-w-0 rounded-md border bg-background px-2 text-label text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+    "h-8 min-w-0 max-w-40 rounded-md border bg-background px-2 text-label text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
   return (
     <div
       role="search"
       aria-label={COPY.filtersLabel}
-      className="flex min-w-0 flex-wrap items-center gap-2"
+      className="flex min-w-0 flex-wrap items-center gap-2 sm:flex-nowrap"
     >
       <label className="flex min-w-0 flex-1 items-center gap-1.5 text-caption text-muted-foreground">
         <span className="sr-only">{COPY.searchLabel}</span>
@@ -176,7 +171,7 @@ function FilterBar({
           </option>
         ))}
       </select>
-      <label className="flex items-center gap-1.5 text-label">
+      <label className="flex shrink-0 items-center gap-1.5 text-label">
         <input
           type="checkbox"
           checked={query.blocked}
@@ -186,7 +181,7 @@ function FilterBar({
         <span>{COPY.blockedLabel}</span>
       </label>
       {hasActiveFilters(query) ? (
-        <Button type="button" size="xs" variant="outline" onClick={onClear}>
+        <Button type="button" size="xs" variant="outline" className="shrink-0" onClick={onClear}>
           {COPY.clearFilters}
         </Button>
       ) : null}
@@ -196,8 +191,9 @@ function FilterBar({
 
 /**
  * Requirement management ledger: Epic → Feature/Story → dev Issue across the
- * workspace, with phase tabs, filters, URL-persisted selection and a right-hand
- * chain detail. Creation/editing stays in the three workbenches this page links to.
+ * workspace, with phase tabs, filters, URL-persisted selection and an on-demand
+ * right-hand detail sheet. Creation/editing stays in the three workbenches this
+ * page links to.
  */
 export function RequirementManagementPage() {
   const navigation = useOptionalNavigation();
@@ -207,6 +203,8 @@ export function RequirementManagementPage() {
   const [collapsedIds, setCollapsedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [manualOpen, setManualOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const restoreFocusRef = useRef<string | null>(null);
+  const tableRef = useRef<HTMLDivElement>(null);
 
   const searchString = navigation ? navigation.searchParams.toString() : "";
   const query = useMemo<ManagementQuery>(() => {
@@ -228,6 +226,19 @@ export function RequirementManagementPage() {
       setLocalQuery(next);
     }
   };
+
+  const closeSheet = () => {
+    restoreFocusRef.current = state.selected?.requirement.id ?? null;
+    updateQuery({ req: "" });
+  };
+
+  useEffect(() => {
+    const id = restoreFocusRef.current;
+    if (state.selected || id === null) return;
+    restoreFocusRef.current = null;
+    const row = document.querySelector<HTMLElement>(`[data-requirement="${id}"]`);
+    (row ?? tableRef.current)?.focus();
+  }, [state.selected]);
 
   const clearFilters = () =>
     updateQuery({ source: "all", project: "", priority: "all", blocked: false, q: "" });
@@ -294,9 +305,11 @@ export function RequirementManagementPage() {
 
   const header = (
     <header className="flex min-w-0 flex-wrap items-end justify-between gap-3">
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1">
         <h1 className="font-heading text-title font-semibold">{COPY.pageTitle}</h1>
-        <p className="mt-1 max-w-3xl text-caption text-muted-foreground">{COPY.pageHint}</p>
+        <p className="mt-1 truncate text-caption text-muted-foreground" title={COPY.pageHint}>
+          {COPY.pageHint}
+        </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" variant="outline" onClick={() => setManualOpen(true)}>
@@ -304,21 +317,6 @@ export function RequirementManagementPage() {
         </Button>
         <Button type="button" size="sm" onClick={() => openWorkbench("research", null, "output")}>
           {COPY.createEpic}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() =>
-            openWorkbench(
-              "docs",
-              state.selectedEpic?.requirement.id ?? null,
-              null,
-              state.selectedEpic?.requirement.projectId ?? (query.project || null),
-            )
-          }
-        >
-          {COPY.openDocsWorkbench}
         </Button>
       </div>
     </header>
@@ -366,70 +364,39 @@ export function RequirementManagementPage() {
   } else if (state.nodes.length === 0) {
     body = <StateCard title={COPY.emptyTitle} hint={COPY.emptyHint} action={createEpicAction} />;
   } else {
-    const { metrics } = state;
-    const otherSources =
-      metrics.epicsBySource.docs + metrics.epicsBySource.dev + metrics.epicsBySource.unknown;
     body = (
       <>
-        <div className="grid min-w-0 gap-2 sm:grid-cols-2 xl:grid-cols-4">
-          <MetricCard
-            label={COPY.metrics.epics}
-            value={metrics.epics}
-            breakdown={COPY.metrics.epicsBreakdown(
-              metrics.epicsBySource.research,
-              metrics.epicsBySource.manual,
-              otherSources,
-            )}
-          />
-          <MetricCard
-            label={COPY.metrics.features}
-            value={metrics.features}
-            breakdown={COPY.metrics.featuresBreakdown(metrics.featuresWithoutIssue)}
-          />
-          <MetricCard
-            label={COPY.metrics.devIssues}
-            value={metrics.devIssues}
-            breakdown={COPY.metrics.devIssuesBreakdown(
-              metrics.devIssuesInProgress,
-              metrics.devIssuesDone,
-            )}
-          />
-          <MetricCard
-            label={COPY.metrics.blocked}
-            value={metrics.blocked}
-            breakdown={COPY.metrics.blockedBreakdown(metrics.blocked)}
-            alert={metrics.blocked > 0}
-          />
-        </div>
-
-        <div
-          role="tablist"
-          aria-label={COPY.tabsLabel}
-          className="flex min-w-0 flex-wrap items-center gap-1 self-start rounded-lg bg-muted/60 p-1"
-        >
-          {MANAGEMENT_PHASE_FILTERS.map((phase: ManagementPhaseFilter) => {
-            const active = query.phase === phase;
-            return (
-              <button
-                key={phase}
-                type="button"
-                role="tab"
-                data-phase={phase}
-                aria-selected={active}
-                onClick={() => updateQuery({ phase })}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-label transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
-                  "hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none",
-                  active ? "bg-background font-medium text-foreground shadow-sm" : "text-muted-foreground",
-                )}
-              >
-                <span>{COPY.tabs[phase]}</span>
-                <span className="text-caption tabular-nums text-muted-foreground">
-                  {state.counts[phase]}
-                </span>
-              </button>
-            );
-          })}
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <div
+            role="tablist"
+            aria-label={COPY.tabsLabel}
+            className="flex min-w-0 flex-wrap items-center gap-1 self-start rounded-lg bg-muted/60 p-1"
+          >
+            {MANAGEMENT_PHASE_FILTERS.map((phase: ManagementPhaseFilter) => {
+              const active = query.phase === phase;
+              return (
+                <button
+                  key={phase}
+                  type="button"
+                  role="tab"
+                  data-phase={phase}
+                  aria-selected={active}
+                  onClick={() => updateQuery({ phase })}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-label transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
+                    "hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none",
+                    active ? "bg-background font-medium text-foreground shadow-sm" : "text-muted-foreground",
+                  )}
+                >
+                  <span>{COPY.tabs[phase]}</span>
+                  <span className="text-caption tabular-nums text-muted-foreground">
+                    {state.counts[phase]}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <CompactStats metrics={state.metrics} />
         </div>
 
         <FilterBar
@@ -439,73 +406,70 @@ export function RequirementManagementPage() {
           onClear={clearFilters}
         />
 
-        <div className="flex min-h-0 flex-1 flex-col gap-3 xl:flex-row">
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
-            {state.visible.length === 0 ? (
-              <div className="grid min-h-40 place-items-center rounded-xl border border-dashed p-6 text-center">
-                <div className="grid justify-items-center gap-2">
-                  <p className="text-body text-muted-foreground">{COPY.noMatch}</p>
-                  {hasActiveFilters(query) || query.phase !== "all" ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={clearAllFilters}
-                    >
-                      {COPY.clearFilters}
-                    </Button>
-                  ) : null}
-                </div>
+        <div
+          ref={tableRef}
+          tabIndex={-1}
+          data-requirement-table
+          className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 outline-none"
+        >
+          {state.visible.length === 0 ? (
+            <div className="grid min-h-40 place-items-center rounded-xl border border-dashed p-6 text-center">
+              <div className="grid justify-items-center gap-2">
+                <p className="text-body text-muted-foreground">{COPY.noMatch}</p>
+                {hasActiveFilters(query) || query.phase !== "all" ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={clearAllFilters}
+                  >
+                    {COPY.clearFilters}
+                  </Button>
+                ) : null}
               </div>
-            ) : (
-              <HierarchyTable
-                nodes={state.visible}
-                selectedId={state.selected?.requirement.id ?? null}
-                collapsedIds={collapsedIds}
-                projectTitles={projectTitles}
-                onToggleCollapse={toggleCollapse}
-                onSelect={(node) => updateQuery({ req: node.requirement.id })}
-                onOpenDocs={openDocsFor}
-                onOpenDev={openDevFor}
-              />
-            )}
-            <p className="text-caption text-muted-foreground">
-              {COPY.summary(state.visible.length)}
-              {state.total > state.loaded
-                ? ` · ${COPY.pageTruncated(state.loaded, state.total)}`
-                : null}
-            </p>
-          </div>
-          {state.selected ? (
-            <RequirementDetailPanel
-              node={state.selected}
-              epic={state.selectedEpic}
-              workflows={state.workflows}
-              statusNames={state.statusNames}
+            </div>
+          ) : (
+            <HierarchyTable
+              nodes={state.visible}
+              selectedId={state.selected?.requirement.id ?? null}
+              collapsedIds={collapsedIds}
               projectTitles={projectTitles}
-              hiddenNotice={state.selectedHidden}
-              onClearFilters={clearAllFilters}
-              onOpenResearch={() => {
-                const epic = state.selectedEpic ?? state.selected;
-                openWorkbench(
-                  "research",
-                  epic ? epic.requirement.id : null,
-                  epic ? "output" : null,
-                  epic?.requirement.projectId ?? (query.project || null),
-                );
-              }}
+              onToggleCollapse={toggleCollapse}
+              onSelect={(node) => updateQuery({ req: node.requirement.id })}
               onOpenDocs={openDocsFor}
               onOpenDev={openDevFor}
             />
-          ) : (
-            <aside
-              aria-label={COPY.detail.title}
-              className="grid min-h-40 min-w-0 place-items-center rounded-xl border border-dashed p-4 text-center text-caption text-muted-foreground xl:w-[372px] xl:shrink-0"
-            >
-              {COPY.detail.selectHint}
-            </aside>
           )}
+          {state.total > state.loaded ? (
+            <p className="text-caption text-muted-foreground">
+              {COPY.pageTruncated(state.loaded, state.total)}
+            </p>
+          ) : null}
         </div>
+        <RequirementSheet
+          open={state.selected !== null}
+          onOpenChange={(open) => {
+            if (!open) closeSheet();
+          }}
+          node={state.selected}
+          epic={state.selectedEpic}
+          workflows={state.workflows}
+          statusNames={state.statusNames}
+          projectTitles={projectTitles}
+          hiddenNotice={state.selectedHidden}
+          onClearFilters={clearAllFilters}
+          onOpenResearch={() => {
+            const epic = state.selectedEpic ?? state.selected;
+            openWorkbench(
+              "research",
+              epic ? epic.requirement.id : null,
+              epic ? "output" : null,
+              epic?.requirement.projectId ?? (query.project || null),
+            );
+          }}
+          onOpenDocs={openDocsFor}
+          onOpenDev={openDevFor}
+        />
       </>
     );
   }

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/multica-ai/multica/server/internal/featureflags"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
@@ -60,6 +61,15 @@ func newCompanyUsageFixture(t *testing.T, name string) companyUsageFixture {
 	prevSlug := testHandler.cfg.CompanyAdminWorkspaceSlug
 	testHandler.cfg.CompanyAdminWorkspaceSlug = adminSlug
 	t.Cleanup(func() { testHandler.cfg.CompanyAdminWorkspaceSlug = prevSlug })
+	// These tests exercise the gated board. The seed migration writes the
+	// admin workspace's owners and admins into global_admin, so the fixture
+	// does the same: the owner and admin are platform administrators. The
+	// gate-off state has its own tests in company_usage_platform_fork_test.go.
+	for _, id := range []string{f.owner, f.admin} {
+		dbfx.Exec(t, `INSERT INTO global_admin (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`, id)
+		dbfx.Cleanup(t, `DELETE FROM global_admin WHERE user_id = $1`, id)
+	}
+	withFeatureFlag(t, testHandler, featureflags.PlatformAdminGate, true)
 	// 04:00 UTC is noon in Shanghai: both zones read 18 March.
 	f.now = pinDayWindowClock(t, time.Date(2026, 3, 18, 4, 0, 0, 0, time.UTC))
 	return f
@@ -111,20 +121,21 @@ func companyWorkspaceOf(t *testing.T, resp CompanyMemberActivityResponse, id str
 	return CompanyMemberActivityWorkspace{}
 }
 
-func TestCompanyAccess_OnlyAdminWorkspace(t *testing.T) {
+func TestCompanyAccess_OnlyPlatformAdmins(t *testing.T) {
 	f := newCompanyUsageFixture(t, "access-ws")
 	if !f.access(t, f.owner, f.adminID) {
-		t.Error("owner of the admin workspace must see the entry")
+		t.Error("a platform administrator must see the entry")
 	}
 	if !f.access(t, f.admin, f.adminID) {
-		t.Error("admin of the admin workspace must see the entry")
+		t.Error("an appointed platform administrator must see the entry")
+	}
+	// Platform administrators are instance-wide: the workspace header does
+	// not narrow them.
+	if !f.access(t, f.owner, f.otherID) {
+		t.Error("a platform administrator outside the admin workspace must see the entry")
 	}
 	if f.access(t, f.otherMember, f.otherID) {
 		t.Error("the other workspace must not show the entry")
-	}
-	// The owner is not a member of the other workspace at all.
-	if f.access(t, f.owner, f.otherID) {
-		t.Error("the admin workspace owner outside the admin workspace must not see the entry")
 	}
 	if f.access(t, f.outsider, f.otherID) {
 		t.Error("a member of the other workspace must not see the entry")
@@ -147,7 +158,7 @@ func TestCompanyAccess_OnlyOwnerOrAdmin(t *testing.T) {
 	}
 }
 
-func TestCompanyMemberActivity_ForbiddenOutsideAdminWorkspace(t *testing.T) {
+func TestCompanyMemberActivity_ForbiddenForNonAdmins(t *testing.T) {
 	f := newCompanyUsageFixture(t, "forbidden")
 	for name, tc := range map[string]struct {
 		user, workspace string
@@ -161,10 +172,16 @@ func TestCompanyMemberActivity_ForbiddenOutsideAdminWorkspace(t *testing.T) {
 			t.Errorf("%s: status = %d, want 403: %s", name, w.Code, w.Body.String())
 		}
 	}
-	for _, user := range []string{f.owner, f.admin} {
-		w := f.request(t, testHandler.GetCompanyMemberActivity, user, f.adminID, "member-activity?days=7&tz=UTC")
+	for _, tc := range map[string]struct {
+		user, workspace string
+	}{
+		"admin ws owner":  {f.owner, f.adminID},
+		"admin ws admin":  {f.admin, f.adminID},
+		"owner elsewhere": {f.owner, f.otherID},
+	} {
+		w := f.request(t, testHandler.GetCompanyMemberActivity, tc.user, tc.workspace, "member-activity?days=7&tz=UTC")
 		if w.Code != http.StatusOK {
-			t.Errorf("owner/admin status = %d, want 200: %s", w.Code, w.Body.String())
+			t.Errorf("%s status = %d, want 200: %s", tc.user, w.Code, w.Body.String())
 		}
 	}
 }
@@ -346,8 +363,8 @@ func TestCompanyMemberActivity_FoldsStats(t *testing.T) {
 	wsA := parseUUID("11111111-1111-4111-8111-111111111111")
 	wsB := parseUUID("22222222-2222-4222-8222-222222222222")
 	workspaces := []db.ListCompanyWorkspacesRow{
-		{ID: wsA, Name: "A", Slug: "a", Members: 2, OwnerEmail: "owner@hustcad.com"},
-		{ID: wsB, Name: "B", Slug: "b", Members: 2, OwnerEmail: "owner@poissonsoft.com"},
+		{ID: wsA, Name: "A", Slug: "a", Members: 2, OwnerEmail: "owner@hustcad.com", OwnerName: "Owner A"},
+		{ID: wsB, Name: "B", Slug: "b", Members: 2, OwnerEmail: "owner@poissonsoft.com", OwnerName: "Owner B"},
 	}
 	dates := []string{"2026-03-17", "2026-03-18"}
 	idA, idB := uuidToString(wsA), uuidToString(wsB)
@@ -489,6 +506,9 @@ func TestCompanyMemberActivity_FoldsStats(t *testing.T) {
 
 	if resp.Workspaces[0].OwnerEmail != "owner@hustcad.com" || resp.Workspaces[1].OwnerEmail != "owner@poissonsoft.com" {
 		t.Errorf("owner emails = %q, %q", resp.Workspaces[0].OwnerEmail, resp.Workspaces[1].OwnerEmail)
+	}
+	if resp.Workspaces[0].OwnerName != "Owner A" || resp.Workspaces[1].OwnerName != "Owner B" {
+		t.Errorf("owner names = %q, %q", resp.Workspaces[0].OwnerName, resp.Workspaces[1].OwnerName)
 	}
 	if len(resp.Workspaces[0].MemberModels) != 1 || resp.Workspaces[0].MemberModels[0].UserID != "u1" ||
 		resp.Workspaces[0].MemberModels[0].UserName != "Owner A" || resp.Workspaces[0].MemberModels[0].InputTokens != 10 {
@@ -884,12 +904,48 @@ func TestCompanyMemberActivity_AgentTaskModelCodeQueries(t *testing.T) {
 		t.Errorf("unattributed member model row = %+v", looseRow)
 	}
 
-	// Owner email comes from the earliest owner member.
+	// Owner email and name come from the earliest owner member.
 	if !strings.HasPrefix(adminRow.OwnerEmail, "company-owner-") || !strings.HasSuffix(adminRow.OwnerEmail, "@company-usage.test") {
 		t.Errorf("admin owner email = %q, want the fixture owner's", adminRow.OwnerEmail)
+	}
+	if adminRow.OwnerName != "Company owner" {
+		t.Errorf("admin owner name = %q, want the fixture owner's", adminRow.OwnerName)
 	}
 	if companyWorkspaceOf(t, final, f.otherID).OwnerEmail == "" {
 		t.Error("other workspace owner email is empty")
 	}
 	_ = recent
+}
+
+func TestCompanyMemberActivity_CodeUsesSnapshotCacheAndGitEmail(t *testing.T) {
+	f := newCompanyUsageFixture(t, "code-cache")
+	dbfx.Cleanup(t, `DELETE FROM repository_activity_snapshots WHERE workspace_id=$1`, f.adminID)
+	var ownerEmail string
+	dbfx.QueryRow(t, `SELECT email FROM "user" WHERE id=$1`, f.owner).Scan(&ownerEmail)
+	recentAt := f.now.Add(-time.Hour)
+	history := fmt.Sprintf(
+		`{"Commits":[{"sha":"snap1","author":"王 林海","author_email":%q,"additions":50,"deletions":5,"committed_at":%q}],"IdentityVersion":1}`,
+		ownerEmail, recentAt.UTC().Format(time.RFC3339),
+	)
+	f.adminFx.InsertNoID(t, "repository_activity_snapshots", testutil.Cols{
+		"workspace_id": f.adminID, "repository_id": "snapshot-repo", "cache_scope": "ws",
+		"window_kind": "history", "since_at": f.now.Add(-48 * time.Hour), "until_at": f.now,
+		"history": testutil.Raw(`'` + history + `'::jsonb`),
+	}, "workspace_id = $1 AND repository_id = 'snapshot-repo'", f.adminID)
+
+	resp := f.activity(t, f.owner, f.adminID, "days=7&tz=UTC")
+	row := companyWorkspaceOf(t, resp, f.adminID)
+	if row.Code.Commits == nil || *row.Code.Commits != 1 || row.Code.Additions == nil || *row.Code.Additions != 50 ||
+		row.Code.Deletions == nil || *row.Code.Deletions != 5 {
+		t.Fatalf("workspace code from snapshot = %+v", row.Code)
+	}
+	var code *CompanyWorkspaceMemberCode
+	for i := range row.MemberCode {
+		if row.MemberCode[i].UserID == f.owner {
+			code = &row.MemberCode[i]
+		}
+	}
+	if code == nil || code.Commits != 1 || code.Additions != 50 || code.Deletions != 5 || code.Repositories != 1 {
+		t.Fatalf("member code matched by git email = %+v (all %+v)", code, row.MemberCode)
+	}
 }

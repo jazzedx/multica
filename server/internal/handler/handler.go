@@ -28,6 +28,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/dbreader"
 	"github.com/multica-ai/multica/server/internal/entitlement"
 	"github.com/multica-ai/multica/server/internal/events"
+	"github.com/multica-ai/multica/server/internal/integrations/welink"
 	"github.com/multica-ai/multica/server/internal/inbox"
 	"github.com/multica-ai/multica/server/internal/inboxread"
 	"github.com/multica-ai/multica/server/internal/integrations/channel/engine"
@@ -257,7 +258,13 @@ type Handler struct {
 	relayMonitor *relayMonitor
 	// gitlabProjectIDs caches numeric GitLab project ids resolved through a
 	// relay station for repository activity reads.
-	gitlabProjectIDs   *gitlabProjectIDCache
+	gitlabProjectIDs *gitlabProjectIDCache
+	// companyCodeWarm coalesces background fills of the repository commit
+	// archive that feeds the company overview's code volume.
+	companyCodeWarm *companyCodeWarmState
+	// activitySnapshots tracks the background commit checks behind the
+	// persistent repository activity cache.
+	activitySnapshots *activitySnapshotState
 	RelaySessions      *relay.Sessions
 	RelayUpgradeStatus func(wire.RuntimeReport) (status, target string)
 	// RelayUpgradeArchive returns the server's CLI archive for a platform.
@@ -366,6 +373,19 @@ type Handler struct {
 	// values select the production defaults (10 consecutive failures → 15m).
 	VerificationLockoutThreshold int
 	VerificationLockoutDuration  time.Duration
+	// WelinkConfig is the WeLink push sender configuration (VTX-409 A-2).
+	// The zero value is the inert mock gate with the default TTLs.
+	WelinkConfig welink.Config
+	// WelinkBox opens the sealed app secret of welink_installation (VTX-410
+	// B). Nil when MULTICA_WELINK_SECRET_KEY is unset; the credential and
+	// binding endpoints then refuse with a clear configuration error.
+	WelinkBox *secretbox.Box
+	// WelinkState signs the OAuth binding state tokens (VTX-410 B). Nil when
+	// the master key is unset.
+	WelinkState *welink.StateMachine
+	// WelinkReal overrides the real WeLink client (tests); nil builds one
+	// from the stored installation credentials.
+	WelinkReal *welink.RealUpstream
 	// Lark integration. All three are nil when the Lark master key
 	// (MULTICA_LARK_SECRET_KEY) is unset; the corresponding HTTP
 	// handlers return 403 in that case so a misconfigured self-host
@@ -627,6 +647,8 @@ func New(queries *db.Queries, txStarter txStarter, hub *realtime.Hub, bus *event
 	h := &Handler{
 		relayMonitor:                 &relayMonitor{},
 		gitlabProjectIDs:             &gitlabProjectIDCache{},
+		companyCodeWarm:              &companyCodeWarmState{},
+		activitySnapshots:            &activitySnapshotState{},
 		feedbackHub:                  &feedbackHubCache{},
 		companyAdmin:                 &companyAdminWorkspaceCache{},
 		Queries:                      queries,

@@ -19,7 +19,8 @@
     "settings": "設定",
     "views": "檢視",
     "docs": "知識庫",
-    "cockpit": "FDE 工作台"
+    "cockpit": "FDE 工作台",
+    "requirements": "需求管理"
   },
   "tab": {
     "issue": "任務",
@@ -261,7 +262,6 @@
   "account": {
     "trigger": "帳戶",
     "personal_settings": "個人設定",
-    "platform_admins": "平台管理員",
     "theme": "主題",
     "mode": "模式"
   },

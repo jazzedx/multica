@@ -49,11 +49,17 @@ const MemberSchema = z
 const DeliverySchema = z
   .object({
     id: z.string(),
+    queue_id: z.string().catch(""),
     event: z.string().catch(""),
     recipient_id: z.string().catch(""),
+    recipient_name: z.string().catch(""),
     status: z.string().catch(""),
+    code: z.string().catch(""),
     message: z.string().nullable().catch(null),
+    attempts: z.number().catch(0),
+    next_attempt_at: z.string().nullable().catch(null),
     delivered_at: z.string().nullable().catch(null),
+    created_at: z.string().catch(""),
   })
   .loose();
 
@@ -63,9 +69,17 @@ const WelinkNotifyConfigSchema = z
     is_global_admin: z.boolean().catch(false),
     can_manage_global_admins: z.boolean().catch(false),
     installation: z
-      .object({ status: z.enum(["not_connected", "active"]).catch("not_connected") })
+      .object({
+        status: z.enum(["not_connected", "active"]).catch("not_connected"),
+        // A-2 explicit sender gate: mock (inert, default), real, disabled.
+        sender: z.enum(["mock", "real", "disabled"]).catch("disabled"),
+        // VTX-410 B: the instance-wide app id (not a secret) and whether a
+        // sealed secret is stored. The secret itself is never returned.
+        app_id: z.string().catch(""),
+        has_secret: z.boolean().catch(false),
+      })
       .loose()
-      .catch({ status: "not_connected" as const }),
+      .catch({ status: "not_connected" as const, sender: "disabled" as const, app_id: "", has_secret: false }),
     workspaces: z.array(WorkspaceRefSchema).catch([]),
     policies: z.array(PolicySchema).catch([]),
     members: z.array(MemberSchema).catch([]),
@@ -76,6 +90,7 @@ const WelinkNotifyConfigSchema = z
 export type WelinkNotifyConfig = z.infer<typeof WelinkNotifyConfigSchema>;
 export type WelinkNotifyPolicy = z.infer<typeof PolicySchema>;
 export type WelinkNotifyMember = z.infer<typeof MemberSchema>;
+export type WelinkNotifyDelivery = z.infer<typeof DeliverySchema>;
 export type WelinkNotifyWorkspaceRef = z.infer<typeof WorkspaceRefSchema>;
 
 export interface WelinkNotifyPolicyInput {
@@ -138,6 +153,124 @@ export function welinkNotifyConfigOptions(wsId: string) {
     queryFn: () => getWelinkNotifyConfig(wsId),
     enabled: !!wsId,
     staleTime: 30_000,
+    retry: false,
+  });
+}
+
+/** The instance-wide WeLink app state after a credential save or test. */
+export interface WelinkInstallationResult {
+  status: "not_connected" | "active";
+  app_id: string;
+  has_secret: boolean;
+  sender: "mock" | "real" | "disabled";
+  rotated?: boolean;
+}
+
+const InstallationResultSchema = z
+  .object({
+    status: z.enum(["not_connected", "active"]).catch("not_connected"),
+    app_id: z.string().catch(""),
+    has_secret: z.boolean().catch(false),
+    sender: z.enum(["mock", "real", "disabled"]).catch("disabled"),
+    rotated: z.boolean().catch(false),
+  })
+  .loose();
+
+export async function saveWelinkInstallation(input: { appId: string; appSecret: string }): Promise<WelinkInstallationResult> {
+  return parseWithFallback<WelinkInstallationResult>(
+    await api.request("/api/welink/notify/installation", {
+      method: "PUT",
+      body: JSON.stringify({ app_id: input.appId, app_secret: input.appSecret }),
+    }),
+    InstallationResultSchema,
+    { status: "not_connected", app_id: "", has_secret: false, sender: "disabled" },
+    { endpoint: "PUT /api/welink/notify/installation" },
+  );
+}
+
+export async function testWelinkInstallation(): Promise<WelinkInstallationResult> {
+  return parseWithFallback<WelinkInstallationResult>(
+    await api.request("/api/welink/notify/installation/test", { method: "POST" }),
+    InstallationResultSchema,
+    { status: "not_connected", app_id: "", has_secret: false, sender: "disabled" },
+    { endpoint: "POST /api/welink/notify/installation/test" },
+  );
+}
+
+export interface WelinkBinding {
+  status: WelinkBindingStatus;
+  welink_user_id: string;
+  source: string;
+  bound_at: string | null;
+  available: boolean;
+}
+
+const WelinkBindingSchema = z
+  .object({
+    status: z.enum(WELINK_BINDING_STATUSES).catch("unbound"),
+    welink_user_id: z.string().catch(""),
+    source: z.string().catch(""),
+    bound_at: z.string().nullable().catch(null),
+    available: z.boolean().catch(false),
+  })
+  .loose();
+
+const EMPTY_BINDING: WelinkBinding = {
+  status: "unbound",
+  welink_user_id: "",
+  source: "",
+  bound_at: null,
+  available: false,
+};
+
+export async function getWelinkBinding(): Promise<WelinkBinding> {
+  return parseWithFallback<WelinkBinding>(
+    await api.request("/api/welink/bind/status"),
+    WelinkBindingSchema,
+    EMPTY_BINDING,
+    { endpoint: "GET /api/welink/bind/status" },
+  );
+}
+
+export async function beginWelinkBinding(workspaceId: string): Promise<{ authorize_url: string }> {
+  return parseWithFallback<{ authorize_url: string }>(
+    await api.request("/api/welink/bind/begin", {
+      method: "POST",
+      body: JSON.stringify({ workspace_id: workspaceId }),
+    }),
+    z.object({ authorize_url: z.string().catch("") }).loose(),
+    { authorize_url: "" },
+    { endpoint: "POST /api/welink/bind/begin" },
+  );
+}
+
+export async function bindWelinkEmployeeNo(employeeNo: string): Promise<WelinkBinding> {
+  return parseWithFallback<WelinkBinding>(
+    await api.request("/api/welink/bind/employee-no", {
+      method: "POST",
+      body: JSON.stringify({ employee_no: employeeNo }),
+    }),
+    WelinkBindingSchema,
+    EMPTY_BINDING,
+    { endpoint: "POST /api/welink/bind/employee-no" },
+  );
+}
+
+export async function unbindWelink(): Promise<WelinkBinding> {
+  return parseWithFallback<WelinkBinding>(
+    await api.request("/api/welink/bind", { method: "DELETE" }),
+    WelinkBindingSchema,
+    EMPTY_BINDING,
+    { endpoint: "DELETE /api/welink/bind" },
+  );
+}
+
+/** Account-scoped: the Apps page card shows the signed-in member's binding. */
+export function welinkBindingOptions() {
+  return queryOptions({
+    queryKey: ["welink-notify", "binding"] as const,
+    queryFn: getWelinkBinding,
+    staleTime: 15_000,
     retry: false,
   });
 }

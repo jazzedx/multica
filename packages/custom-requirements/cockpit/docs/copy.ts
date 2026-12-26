@@ -81,6 +81,10 @@ export const DOCS_COPY = {
     timelineExpand: "展开完整内容",
     timelineCollapse: "折叠为时间线摘要",
     removeReference: (label: string) => `移除引用 ${label}`,
+    deliverableContextTitle: (count: number, ids: readonly string[]) =>
+      `来自调研交付：已确认需求 ${count} 条（${ids.join("、")}）`,
+    deliverableContextDismiss: "关闭已确认需求上下文",
+    deliverableContextRef: (ids: readonly string[]) => `参考已确认需求：${ids.join("、")}。`,
     dropHint: "也可以把素材拖到这里引用",
     composerShortcutHint: "Enter 发送 · Shift+Enter 换行",
     attachmentChip: (label: string) => `已引用：${label}`,
@@ -1554,11 +1558,16 @@ export const DOCS_COPY = {
 
   studio: {
     title: "Spec & UED Studio",
-    hint: "规则驱动规格：左栏引用调研知识底座，中栏 PRD 与可交互 UED 原型双屏联动，右栏 Copilot 生成与归档。",
-    columnsLabel: "规格工作室三栏布局",
+    hint: "规则驱动规格：左栏引用调研知识底座，主区在「PRD / UED 画布」与「Copilot 文档产物」页签间切换。",
+    columnsLabel: "规格工作室两栏布局",
     leftColumnLabel: "知识底座与交付物归档树",
     centerColumnLabel: "PRD 与 UED 双屏联动主画布",
     rightColumnLabel: "AI 生成与归档 Copilot 对话流",
+    queueToggle: (count: number) => `素材与归档 (${count})`,
+    queueSheetTitle: "调研知识底座与交付物归档",
+    mainTabsLabel: "主区页签",
+    tabCanvas: "PRD / UED 画布",
+    tabCopilot: "Copilot 文档产物",
 
     assetsTitle: "调研知识底座",
     assetsHint: "只读引用上游已锁定的业务资产（规则来自 02 业务知识）",

@@ -111,7 +111,7 @@ export function WorkspaceDetail({
           {t(($) => $.workspace_detail.period, { days: data.days, timezone })}
         </span>
       </div>
-      <ProjectOverviewSection workspace={workspace} />
+      <ProjectOverviewSection workspace={workspace} timezone={timezone} />
       <ProjectDetailSection workspace={workspace} />
       <TaskTrendSection workspace={workspace} />
       <UsageSection workspace={workspace} dates={dates} timezone={timezone} />
@@ -120,7 +120,7 @@ export function WorkspaceDetail({
   );
 }
 
-function ProjectOverviewSection({ workspace }: { workspace: CompanyUsageWorkspace }) {
+function ProjectOverviewSection({ workspace, timezone }: { workspace: CompanyUsageWorkspace; timezone: string }) {
   const { t } = useCompanyUsageT();
   const locale = useLocale();
   const projects = workspace.projects;
@@ -141,6 +141,20 @@ function ProjectOverviewSection({ workspace }: { workspace: CompanyUsageWorkspac
       title={t(($) => $.workspace_detail.overview)}
       icon={<FolderKanban aria-hidden="true" />}
       description={t(($) => $.workspace_detail.overview_hint)}
+      tools={
+        workspace.code.refreshed_at ? (
+          <span className="viz-note whitespace-nowrap">
+            {t(($) => $.code.refreshed_at)}{" "}
+            {new Date(workspace.code.refreshed_at).toLocaleString(locale, {
+              timeZone: timezone,
+              month: "2-digit",
+              day: "2-digit",
+              hour: "2-digit",
+              minute: "2-digit",
+            })}
+          </span>
+        ) : undefined
+      }
     >
       <VizKpis columns={4}>
         <VizKpi

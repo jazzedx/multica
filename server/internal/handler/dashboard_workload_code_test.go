@@ -11,6 +11,17 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
+// testCodeAuthorResolver wraps a precomputed owner key map for the tests that
+// exercise loadRepositoryCode without a workspace member read.
+func testCodeAuthorResolver(owners map[string]string) *codeAuthorResolver {
+	r := newCodeAuthorResolver()
+	for key, userID := range owners {
+		r.owners[key] = userID
+		r.names[userID] = userID
+	}
+	return r
+}
+
 // A history cut off at the provider page cap undercounts, so the repository
 // must be reported as partial even though it answered.
 func TestLoadRepositoryCodeReportsTruncatedHistory(t *testing.T) {
@@ -20,7 +31,7 @@ func TestLoadRepositoryCodeReportsTruncatedHistory(t *testing.T) {
 	source := repositorySource{ID: "repo-1", Name: "repo", Provider: "gitea", Status: "ready", boardToken: "token"}
 	since := time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC)
 	until := since.AddDate(0, 0, 30)
-	owners := map[string]string{"ada": "user-1"}
+	owners := testCodeAuthorResolver(map[string]string{"ada": "user-1"})
 
 	for _, partial := range []bool{false, true} {
 		repoID := source.ID
@@ -74,7 +85,7 @@ func TestLoadRepositoryCodeSharesSweepWithinMinute(t *testing.T) {
 	source := repositorySource{ID: "repo-minute", Name: "repo", Provider: "gitea", Status: "ready", boardToken: "token"}
 	since := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	first := time.Date(2026, 12, 18, 10, 15, 5, 123456789, time.UTC)
-	owners := map[string]string{"ada": "user-1"}
+	owners := testCodeAuthorResolver(map[string]string{"ada": "user-1"})
 
 	codeSince, codeUntil := workloadCodeWindow(since, first)
 	if !codeSince.Equal(since) || !codeUntil.Equal(time.Date(2026, 12, 18, 10, 16, 0, 0, time.UTC)) {

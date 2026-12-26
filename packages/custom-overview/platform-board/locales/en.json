@@ -1,0 +1,314 @@
+{
+  "title": "Platform admin",
+  "scope_line": "Applies to the whole instance · {{n}} workspaces",
+  "refresh": "Refresh",
+  "unavailable": "Unavailable",
+  "no_rate": "—",
+  "loading": "Loading the platform board",
+  "error_title": "The platform board could not be loaded",
+  "error_description": "The server did not answer. Try again in a moment.",
+  "retry": "Try again",
+  "empty_title": "No workspaces to show",
+  "empty_description": "No workspace matches the current company and scope filters.",
+  "partial_note": "Measures that could not be read show as unavailable, never as zero.",
+  "you_are_in": "You're in",
+  "owner_tag": "Owner: {{name}}",
+  "controls": {
+    "company_label": "Company",
+    "company_all": "All companies",
+    "scope_label": "Scope",
+    "scope_all": "All workspaces",
+    "scope_mine": "My workspaces",
+    "scope_workspace": "Workspace",
+    "period_label": "Period",
+    "period_7": "Last 7 days",
+    "period_30": "Last 30 days",
+    "period_90": "Last 90 days"
+  },
+  "companies": {
+    "all": "All companies",
+    "poisson": "Poisson Software",
+    "hustcad": "Hustcad Software",
+    "other": "Other companies"
+  },
+  "company_tags": {
+    "poisson": "Poisson",
+    "hustcad": "Hustcad",
+    "other": "Other"
+  },
+  "kpi": {
+    "active_members": "Active members",
+    "of_members": "/ {{n}} people",
+    "vs_previous": "vs previous period {{delta}}",
+    "completion_rate": "Task completion rate",
+    "created_and_done": "Created {{created}} · completed {{done}}",
+    "run_success_rate": "Run success rate",
+    "runs_count": "{{n}} runs",
+    "cost": "Estimated cost",
+    "attention": "Needs attention",
+    "blocked_tasks": "{{n}} blocked tasks",
+    "attention_detail": "Failed runs {{failed}} · at-risk projects {{risk}}",
+    "blocked_tasks_unit": "blocked tasks"
+  },
+  "trend": {
+    "title": "Trend",
+    "note_multi": "Four lines trace one chain: member activity → tasks created → tasks completed → commits. Multiple lines are normalised to each peak to show shape; select one dimension for real values against the previous period.",
+    "note_solo": "{{label}} · unit: {{unit}} · solid line is this period, dashed line is the same day last period.",
+    "legend_label": "Trend dimensions",
+    "previous_value": "Previous {{value}}",
+    "chart_label": "Collaboration trend chart",
+    "hover_label": "{{date}} values",
+    "dimensions": {
+      "members": "Active members",
+      "created": "Tasks created",
+      "completed": "Tasks completed",
+      "commits": "Commits"
+    },
+    "units": {
+      "members": "people",
+      "created": "tasks",
+      "completed": "tasks",
+      "commits": "commits"
+    }
+  },
+  "activity": {
+    "title": "Usage activity",
+    "highlight": "Chats started {{chats}} · messages sent {{messages}} · tasks created {{issues}} · comments {{comments}}",
+    "legend_active": "Active members",
+    "legend_inactive": "Inactive members",
+    "help": "An active member did at least one action in the period: started a chat, sent a message, created a task or commented.",
+    "rank_label": "Workspace activity ranking",
+    "rest": "{{n}} more workspaces · {{active}} active in total",
+    "expand_all": "Show all {{n}}",
+    "collapse": "Show less",
+    "drill": {
+      "chats": "Chats started",
+      "messages": "Messages sent",
+      "issues": "Tasks created",
+      "comments": "Comments",
+      "share": "{{percent}}% of instance"
+    }
+  },
+  "agents": {
+    "title": "Agents",
+    "highlight": "{{agents}} agents · {{runs}} runs · success rate {{rate}} · failed {{failed}}",
+    "kpi": {
+      "agents": "Agents",
+      "runs": "Runs",
+      "success_rate": "Run success rate",
+      "success_rate_help": "Completed ÷ (completed + failed); cancelled runs are excluded.",
+      "failed": "Failed runs",
+      "failed_help": "Runs that ended as failed in the period."
+    },
+    "outcome_title": "Run outcomes · share",
+    "outcome": {
+      "succeeded": "Completed {{n}}",
+      "failed": "Failed {{n}}",
+      "cancelled": "Cancelled {{n}}"
+    },
+    "by_workspace": "By workspace",
+    "table": {
+      "workspace": "Workspace",
+      "runs": "Runs",
+      "failed": "Failed",
+      "success_rate": "Success rate",
+      "agents": "Agents"
+    },
+    "other": "{{n}} more workspaces · {{runs}} runs · {{failed}} failed",
+    "daily_title": "Daily runs",
+    "daily_chart_label": "Daily agent runs"
+  },
+  "tasks": {
+    "title": "Task completion",
+    "highlight": "Created {{created}} · completed {{done}} · rate {{rate}} · blocked {{blocked}}",
+    "kpi": {
+      "created": "Tasks created",
+      "done": "Completed",
+      "rate": "Completion rate",
+      "rate_help": "Tasks created in the period that are done now ÷ tasks created in the period.",
+      "blocked": "Blocked",
+      "blocked_help": "Tasks created in the period that are blocked now.",
+      "completed": "Completed in period"
+    },
+    "legend_created": "Created",
+    "legend_completed": "Completed",
+    "chart_label": "Daily tasks created and completed",
+    "by_workspace": "By workspace · task outcome mix",
+    "outcome": {
+      "done": "Completed",
+      "active": "In progress",
+      "blocked": "Blocked",
+      "closed": "Closed"
+    },
+    "table": {
+      "workspace": "Workspace",
+      "created": "Created",
+      "done": "Completed",
+      "blocked": "Blocked",
+      "mix": "Outcome mix",
+      "rate": "Completion rate",
+      "completed": "Completed in period"
+    },
+    "other": "{{n}} more workspaces · created {{created}} · completed {{done}} · blocked {{blocked}}",
+    "note": "Outcome mix is the current status of the tasks created in the period (completed / in progress / blocked / closed); completion rate = completed ÷ created."
+  },
+  "projects": {
+    "title": "Project progress",
+    "highlight": "{{total}} projects · {{active}} in progress · {{completed}} completed",
+    "kpi": {
+      "total": "Projects",
+      "active": "In progress",
+      "completed": "Completed",
+      "risk": "At risk",
+      "risk_help": "Overdue {{overdue}} · blocked {{blocked}}; rules follow the delivery board."
+    },
+    "sub": "Projects · sorted by risk first",
+    "table": {
+      "project": "Project",
+      "workspace": "Company / workspace",
+      "owner": "Owner",
+      "due": "Due",
+      "progress": "Progress",
+      "risk": "Risk"
+    },
+    "risk": {
+      "overdue": "Overdue",
+      "blocked": "Blocked",
+      "started_without_task": "Started without tasks",
+      "none": "On track"
+    },
+    "due": {
+      "remaining": "{{n}} days left",
+      "overdue": "{{n}} days overdue",
+      "today": "Due today",
+      "none": "—"
+    },
+    "other": "{{n}} more projects · {{active}} in progress · {{completed}} completed · {{risk}} at risk",
+    "note": "Risk rules follow the delivery board: overdue = past due and unfinished; blocked = the project has blocked or failed tasks; started without tasks = past the start date with no tasks. The due column shows days left or overdue."
+  },
+  "models": {
+    "title": "Models & cost",
+    "highlight": "{{models}} models · {{tokens}} tokens · estimated cost {{cost}}",
+    "kpi": {
+      "tokens": "Token usage",
+      "cost": "Estimated cost",
+      "cost_help": "Provider-reported cost plus a rate-table estimate; {{runs}} runs did not report cost and are not counted.",
+      "models": "Models / providers",
+      "uncosted": "Unreported cost",
+      "uncosted_help": "The unreported part is left out of the estimate; the provider's bill is authoritative."
+    },
+    "by_model": "Models · by token share",
+    "other_models": "{{n}} more models",
+    "table": {
+      "workspace": "Workspace",
+      "runs": "Runs",
+      "tokens": "Tokens",
+      "cost": "Cost",
+      "users": "Users"
+    },
+    "users_count": "{{n}} people",
+    "other": "{{n}} more workspaces · {{runs}} runs · {{tokens}} tokens · {{cost}} · {{uncosted}} runs without reported cost",
+    "by_person": "Per person · {{workspace}}",
+    "person": {
+      "member": "Member",
+      "runs": "Runs",
+      "tokens": "Tokens",
+      "cost": "Cost",
+      "unattributed": "Unattributed",
+      "empty": "No attributable usage in this workspace.",
+      "model_distribution": "Model mix"
+    },
+    "composition_title": "Token composition",
+    "composition": {
+      "input": "Input",
+      "output": "Output",
+      "cache_read": "Cache read",
+      "cache_write": "Cache write"
+    },
+    "detail_title": "Models · token detail",
+    "detail": {
+      "model": "Model",
+      "provider": "Provider",
+      "input": "Input",
+      "output": "Output",
+      "cache_read": "Cache read",
+      "cache_write": "Cache write",
+      "tokens": "Tokens",
+      "cost": "Cost",
+      "other": "{{n}} more models",
+      "share": "Share"
+    },
+    "usage_title": "Workspace usage · {{workspace}}",
+    "usage_trend": "Daily token usage",
+    "usage": {
+      "by_agent": "By agent",
+      "by_project": "By project",
+      "name": "Name",
+      "tokens": "Tokens",
+      "share": "Share",
+      "cost": "Cost",
+      "models": "Models used",
+      "unnamed_agent": "Deleted agent",
+      "no_project": "No project",
+      "empty": "No usage in this period.",
+      "by_workspace": "By workspace",
+      "by_person": "By person",
+      "workspace_hint": "Select a workspace row, then switch to another tab for its breakdown"
+    }
+  },
+  "code": {
+    "title": "Code volume",
+    "highlight": "{{commits}} commits · agent commit share {{share}} · +{{additions}} / −{{deletions}}",
+    "kpi": {
+      "commits": "Commits",
+      "share": "Agent commit share",
+      "share_help": "Commits produced by Multica agents (confirmed plus inferred push evidence) ÷ all commits in the period; same definition as the code pipeline board's agent commit share.",
+      "additions": "Lines added",
+      "deletions": "Lines deleted",
+      "repositories": "Repositories"
+    },
+    "by_workspace": "By workspace · Multica agent commit share",
+    "legend_agent": "Multica agent commits",
+    "legend_non_agent": "Other (human / external AI)",
+    "other": "{{n}} more workspaces",
+    "commits_count": "{{n}} commits",
+    "note": "Line counts come from the cached repository commit history; uncached repositories are not counted. The agent commit share follows the code pipeline board.",
+    "repo_count": "{{n}} repos"
+  },
+  "as_of": "Data as of {{time}} · day boundary {{timezone}}",
+  "members": {
+    "title": "Member detail",
+    "highlight": "{{members}} members · pick a workspace for task, usage and code detail",
+    "workspace_label": "Workspace",
+    "kpi": {
+      "members": "Members",
+      "active": "Active members"
+    },
+    "by_workspace": "By workspace · select a row for member detail",
+    "table": {
+      "workspace": "Workspace",
+      "member": "Member",
+      "created": "Tasks created",
+      "completed": "Tasks completed",
+      "done": "Created & done",
+      "priority_score": "Contribution",
+      "priority_score_completed": "Contribution done",
+      "completion": "Completion rate",
+      "comments": "Comments",
+      "runs": "Agent runs",
+      "tokens": "Tokens",
+      "cost": "Cost",
+      "commits": "Commits",
+      "additions": "Added",
+      "deletions": "Deleted",
+      "repositories": "Repos",
+      "models": "Models used"
+    },
+    "success_short": "{{pct}}% ok",
+    "unattributed": "Unattributed",
+    "nameless": "Unnamed member",
+    "empty": "No member activity in this period.",
+    "note": "A member combines task, contribution, comment, run, usage and code figures from the same period; each side is unavailable when its read failed.",
+    "other": "{{n}} more workspaces"
+  }
+}

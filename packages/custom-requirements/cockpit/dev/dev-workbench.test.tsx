@@ -663,12 +663,109 @@ describe("DevWorkbench Feature/Story dev issue creation", () => {
     await waitFor(() => {
       expect(document.querySelector('[data-linked-issue="MULT-301"]')).not.toBeNull();
     });
+    expect(document.querySelectorAll('[data-linked-issue="MULT-301"]')).toHaveLength(1);
     const track = screen.getByLabelText(ISSUE_COPY.stageTrackLabel("MULT-301"));
+    expect(screen.getAllByLabelText(ISSUE_COPY.stageTrackLabel("MULT-301"))).toHaveLength(1);
     const states = [...track.querySelectorAll("[data-stage-state]")].map((item) =>
       item.getAttribute("data-stage-state"),
     );
     expect(states).toEqual(["current", "upcoming", "upcoming", "upcoming"]);
-    expect(document.querySelector('[data-issue-tab="linked"]')?.textContent).toContain("1");
+    expect(screen.queryByRole("form", { name: ISSUE_COPY.createTitle })).toBeNull();
+  });
+
+  it("shows the linked issue detail first and opens the create form on demand", async () => {
+    mocks.childrenByParent = new Map([["issue-104", [issueFixture()]]]);
+    renderIssues({ selected: featureRequirement() });
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-linked-issue="MULT-301"]')).not.toBeNull();
+    });
+    expect(screen.queryByRole("form", { name: ISSUE_COPY.createTitle })).toBeNull();
+    expect(screen.getAllByLabelText(ISSUE_COPY.stageTrackLabel("MULT-301"))).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: ISSUE_COPY.createAnother }));
+    expect(await screen.findByRole("form", { name: ISSUE_COPY.createTitle })).toBeTruthy();
+    expect(screen.getByRole("button", { name: ISSUE_COPY.cancelCreate })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: ISSUE_COPY.cancelCreate }));
+    expect(screen.queryByRole("form", { name: ISSUE_COPY.createTitle })).toBeNull();
+    expect(document.querySelector('[data-linked-issue="MULT-301"]')).not.toBeNull();
+  });
+
+  it("creates another issue under a Feature that already has one", async () => {
+    mocks.childrenByParent = new Map([["issue-104", [issueFixture()]]]);
+    const second = issueFixture({ id: "issue-dev-2", identifier: "MULT-302", title: "导出任务重试" });
+    mocks.createIssue.mockImplementation(async () => {
+      mocks.childrenByParent = new Map([["issue-104", [issueFixture(), second]]]);
+      return second;
+    });
+    renderIssues({ selected: featureRequirement() });
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-linked-issue="MULT-301"]')).not.toBeNull();
+    });
+    fireEvent.click(screen.getByRole("button", { name: ISSUE_COPY.createAnother }));
+    const form = await screen.findByRole("form", { name: ISSUE_COPY.createTitle });
+    expect(form).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: ISSUE_COPY.submit }));
+
+    await waitFor(() => expect(mocks.createIssue).toHaveBeenCalledTimes(1));
+    const payload = mocks.createIssue.mock.calls[0]![0];
+    expect(payload.parent_issue_id).toBe("issue-104");
+    expect(payload).not.toHaveProperty("label_ids");
+    expect(await screen.findByText(ISSUE_COPY.created("MULT-302"))).toBeTruthy();
+    await waitFor(() => {
+      expect(document.querySelector('[data-linked-issue="MULT-302"]')).not.toBeNull();
+    });
+    expect(document.querySelectorAll('[data-linked-issue="MULT-301"]')).toHaveLength(1);
+    expect(document.querySelectorAll('[data-linked-issue="MULT-302"]')).toHaveLength(1);
+  });
+
+  it("keeps the initial stage and workflow read-only with an explanation", async () => {
+    renderIssues({ selected: featureRequirement() });
+
+    const form = await screen.findByRole("form", { name: ISSUE_COPY.createTitle });
+    expect(form.querySelector("[data-start-status]")).not.toBeNull();
+    expect(
+      form.querySelector(
+        "[data-workflow-preview] input, [data-workflow-preview] select, [data-workflow-preview] textarea",
+      ),
+    ).toBeNull();
+    expect(screen.getByText(ISSUE_COPY.fieldStartHint)).toBeTruthy();
+    expect(screen.getByText(ISSUE_COPY.fieldWorkflowHint)).toBeTruthy();
+  });
+
+  it("uses a two-column container-query layout and a narrow-container queue drawer", async () => {
+    mocks.childrenByParent = new Map([["issue-104", [issueFixture()]]]);
+    renderIssues({ selected: featureRequirement() });
+
+    const panel = document.querySelector("[data-issue-panel]") as HTMLElement;
+    expect(panel.className).toContain("@container/wb");
+    const grid = panel.querySelector(".grid") as HTMLElement;
+    expect(grid.className).toContain("@min-[812px]/wb:grid-cols-[240px_minmax(0,1fr)]");
+    expect(grid.className).not.toContain("xl:grid-cols-[320px_minmax(0,1fr)]");
+    expect(grid.className).not.toContain("xl:grid-cols-[320px_minmax(0,1fr)_340px]");
+    expect(panel.querySelector('[role="tablist"]')).toBeNull();
+    expect(panel.querySelector('aside[aria-label="已关联研发 Issue 与流水线"]')).toBeNull();
+
+    const queue = panel.querySelector("section[aria-label]") as HTMLElement;
+    expect(queue.className).toContain("@min-[812px]/wb:flex");
+    expect(queue.className).toContain("hidden");
+
+    await waitFor(() =>
+      expect(document.querySelector('[data-linked-issue="MULT-301"]')).not.toBeNull(),
+    );
+    expect(document.querySelectorAll('[data-linked-issue="MULT-301"]')).toHaveLength(1);
+
+    fireEvent.click(document.querySelector("[data-queue-toggle]") as HTMLElement);
+    const dialog = await screen.findByRole("dialog", { name: ISSUE_COPY.queueSheetTitle });
+    expect(within(dialog).getByText(ISSUE_COPY.queueTitle)).toBeTruthy();
+    expect(dialog.querySelector('[data-issue-state-filter]')).not.toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: ISSUE_COPY.queueSheetTitle })).toBeNull(),
+    );
+    expect(document.querySelector('[data-linked-issue="MULT-301"]')).not.toBeNull();
   });
 
   it("keeps the form open with an alert and does not notify when creation fails", async () => {
@@ -712,7 +809,7 @@ describe("DevWorkbench Feature/Story dev issue creation", () => {
     );
   });
 
-  it("separates Features without issues from ones already linked to dev issues", async () => {
+  it("lists every Feature/Story in one queue and filters by dev progress state", async () => {
     mocks.childrenByParent = new Map([["issue-104", [issueFixture()]]]);
     const epic = epicRequirement();
     const linkedFeature = featureRequirement();
@@ -729,19 +826,64 @@ describe("DevWorkbench Feature/Story dev issue creation", () => {
       openIssues: true,
     });
 
-    await waitFor(() =>
-      expect(document.querySelector('[data-issue-tab="linked"]')?.textContent).toContain("1"),
-    );
-    const pendingTab = document.querySelector('[data-issue-tab="pending"]')!;
-    expect(pendingTab.getAttribute("aria-selected")).toBe("true");
+    await waitFor(() => {
+      expect(document.querySelector('[data-feature="REQ-104"]')?.textContent).toContain(
+        ISSUE_COPY.linkedIssueCount(1),
+      );
+    });
+    expect(document.querySelector("[data-issue-tab]")).toBeNull();
+    expect(document.querySelector('[data-feature="REQ-104"]')).not.toBeNull();
+    expect(document.querySelector('[data-feature="REQ-105"]')).not.toBeNull();
+
+    const filter = screen.getByLabelText(ISSUE_COPY.stateFilterLabel);
+    fireEvent.change(filter, { target: { value: "no_issue" } });
     expect(document.querySelector('[data-feature="REQ-104"]')).toBeNull();
     expect(document.querySelector('[data-feature="REQ-105"]')).not.toBeNull();
 
-    fireEvent.click(document.querySelector('[data-issue-tab="linked"]')!);
+    fireEvent.change(filter, { target: { value: "in_dev" } });
     expect(document.querySelector('[data-feature="REQ-104"]')).not.toBeNull();
     expect(document.querySelector('[data-feature="REQ-105"]')).toBeNull();
-    expect(document.querySelector('[data-feature="REQ-104"]')?.textContent).toContain(
-      ISSUE_COPY.linkedIssueCount(1),
-    );
+
+    fireEvent.change(filter, { target: { value: "all" } });
+    fireEvent.change(screen.getByLabelText(ISSUE_COPY.searchLabel), {
+      target: { value: "进度" },
+    });
+    expect(document.querySelector('[data-feature="REQ-104"]')).toBeNull();
+    expect(document.querySelector('[data-feature="REQ-105"]')).not.toBeNull();
+  });
+
+  it("filters blocked and done Features in the single queue", async () => {
+    mocks.childrenByParent = new Map([
+      [
+        "issue-104",
+        [issueFixture({ status: "flow_blocked", status_name: "阻塞/需介入", status_category: "started" })],
+      ],
+      ["issue-105", [issueFixture({ id: "issue-dev-2", identifier: "MULT-302", status: "done", status_name: "已完成", status_category: "done" })]],
+    ]);
+    const epic = epicRequirement();
+    const blockedFeature = featureRequirement();
+    const doneFeature = featureRequirement({
+      id: "REQ-105",
+      issueId: "issue-105",
+      title: "导出进度查询",
+      createdAt: "2026-12-03T00:00:00Z",
+    });
+    renderWorkbench({
+      requirements: [epic, blockedFeature, doneFeature],
+      projectRequirements: [epic, blockedFeature, doneFeature],
+      selected: null,
+      openIssues: true,
+    });
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-feature="REQ-104"]')).not.toBeNull();
+    });
+    const filter = screen.getByLabelText(ISSUE_COPY.stateFilterLabel);
+    fireEvent.change(filter, { target: { value: "blocked" } });
+    expect(document.querySelector('[data-feature="REQ-104"]')).not.toBeNull();
+    expect(document.querySelector('[data-feature="REQ-105"]')).toBeNull();
+    fireEvent.change(filter, { target: { value: "done" } });
+    expect(document.querySelector('[data-feature="REQ-104"]')).toBeNull();
+    expect(document.querySelector('[data-feature="REQ-105"]')).not.toBeNull();
   });
 });

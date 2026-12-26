@@ -1532,7 +1532,9 @@
   },
   "card": {
     "update_failed": "タスクを更新できませんでした",
-    "updated_ago": "{{time}} に更新"
+    "updated_ago": "{{time}} に更新",
+    "project_tooltip": "プロジェクト：{{title}}",
+    "child_progress_tooltip": "サブタスクの進捗：{{done}}/{{total}} 完了"
   },
   "actions": {
     "rename_issue": "タスク名を変更",
@@ -1564,6 +1566,9 @@
     "copy_workdir_path": "ローカル作業ディレクトリのパスをコピー",
     "copy_project_directory_path": "プロジェクトディレクトリのパスをコピー",
     "copy_identifier": "タスク ID をコピー",
+    "export_context": "コンテキストをエクスポート",
+    "export_context_success": "{{filename}} をエクスポートしました",
+    "export_context_failed": "コンテキストをエクスポートできませんでした",
     "identifier_copied": "{{identifier}} をコピーしました",
     "stop_agent_run": "{{name}} の実行を停止",
     "relations": "関係",
@@ -2095,6 +2100,8 @@
   "workflows": {
     "bar": {
       "label": "ワークフロー",
+      "current_stage": "現在のステージ：{{status}}",
+      "flow": "全ステージ",
       "summary": "{{done}} / {{total}} ステップ · {{status}}",
       "expand": "展開",
       "collapse": "折りたたむ",

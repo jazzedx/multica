@@ -19,7 +19,8 @@
     "settings": "Configurações",
     "views": "Visualizações",
     "docs": "Documentos",
-    "cockpit": "FDE 工作台"
+    "cockpit": "FDE 工作台",
+    "requirements": "需求管理"
   },
   "tab": {
     "issue": "Tarefa",
@@ -270,7 +271,6 @@
   "account": {
     "trigger": "Conta",
     "personal_settings": "Configurações pessoais",
-    "platform_admins": "Platform admins",
     "theme": "Tema",
     "mode": "Modo"
   },

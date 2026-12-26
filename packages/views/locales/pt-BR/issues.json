@@ -1592,7 +1592,9 @@
   },
   "card": {
     "update_failed": "Falha ao atualizar a tarefa",
-    "updated_ago": "Atualizada {{time}}"
+    "updated_ago": "Atualizada {{time}}",
+    "project_tooltip": "Projeto: {{title}}",
+    "child_progress_tooltip": "Progresso das subtarefas: {{done}}/{{total}} concluídas"
   },
   "actions": {
     "rename_issue": "Renomear tarefa",
@@ -1624,6 +1626,9 @@
     "copy_workdir_path": "Copiar caminho do diretório de trabalho local",
     "copy_project_directory_path": "Copiar caminho do diretório do projeto",
     "copy_identifier": "Copiar ID da tarefa",
+    "export_context": "Exportar contexto",
+    "export_context_success": "{{filename}} exportado",
+    "export_context_failed": "Falha ao exportar o contexto",
     "identifier_copied": "{{identifier}} copiado",
     "stop_agent_run": "Parar execução de {{name}}",
     "relations": "Relações",
@@ -2164,6 +2169,8 @@
   "workflows": {
     "bar": {
       "label": "Fluxo de trabalho",
+      "current_stage": "Etapa atual: {{status}}",
+      "flow": "Fluxo completo",
       "summary": "{{done}} / {{total}} etapas · {{status}}",
       "expand": "Expandir",
       "collapse": "Recolher",

@@ -3,7 +3,6 @@ package handler
 import (
 	"context"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
@@ -82,7 +81,7 @@ func (h *Handler) listWorkloadCode(
 	if len(ready) == 0 {
 		return nil, WorkloadCodeUnavailable, connected, 0
 	}
-	owners, err := h.workloadCodeOwners(ctx, wsID)
+	resolver, err := h.workspaceCodeAuthorResolver(ctx, wsID)
 	if err != nil {
 		return nil, WorkloadCodeUnavailable, connected, 0
 	}
@@ -100,7 +99,7 @@ func (h *Handler) listWorkloadCode(
 		group.Add(1)
 		go func() {
 			defer group.Done()
-			folded, partial, failed := h.loadRepositoryCode(ctx, wsID, member, source, since, until, owners)
+			folded, partial, failed := h.loadRepositoryCode(ctx, wsID, member, source, since, until, resolver)
 			mu.Lock()
 			defer mu.Unlock()
 			if failed {
@@ -159,7 +158,7 @@ func (h *Handler) loadRepositoryCode(
 	member db.Member,
 	source repositorySource,
 	since, until time.Time,
-	owners map[string]string,
+	resolver *codeAuthorResolver,
 ) (map[string]*workloadCodeTotals, bool, bool) {
 	client, done, err := h.activityClient(ctx, source)
 	if err != nil {
@@ -180,11 +179,12 @@ func (h *Handler) loadRepositoryCode(
 	}
 
 	out := map[string]*workloadCodeTotals{}
-	row := func(author string) *workloadCodeTotals {
-		userID, ok := owners[normalizeCodeAuthor(author)]
+	row := func(author, email string) *workloadCodeTotals {
+		match, ok := resolver.resolve(author, email)
 		if !ok {
 			return nil
 		}
+		userID := match.UserID
 		current := out[userID]
 		if current == nil {
 			current = &workloadCodeTotals{repos: map[string]struct{}{}}
@@ -201,7 +201,7 @@ func (h *Handler) loadRepositoryCode(
 	for index := range history.Commits {
 		commit := &history.Commits[index]
 		counted[commit.SHA] = struct{}{}
-		target := row(commit.Author)
+		target := row(commit.Author, commit.AuthorEmail)
 		if target == nil {
 			continue
 		}
@@ -215,7 +215,7 @@ func (h *Handler) loadRepositoryCode(
 	}
 	for index := range history.Merges {
 		merge := &history.Merges[index]
-		target := row(merge.Author)
+		target := row(merge.Author, "")
 		if target == nil {
 			continue
 		}
@@ -245,79 +245,4 @@ func workloadCodeWindow(since, until time.Time) (time.Time, time.Time) {
 		until = rounded.Add(time.Minute)
 	}
 	return since, until
-}
-
-// workloadCodeOwners maps a normalized author identity to a member's user id.
-// A name, an address and an address's local part all resolve, because a git
-// author may carry any of the three; a key shared by two members is dropped
-// rather than pinned on whichever row was read last.
-func (h *Handler) workloadCodeOwners(ctx context.Context, wsID pgtype.UUID) (map[string]string, error) {
-	rows, err := h.DB.Query(ctx, `
-		SELECT m.user_id::text, u.name, u.email
-		FROM member m
-		JOIN "user" u ON u.id = m.user_id
-		WHERE m.workspace_id = $1::uuid
-	`, wsID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	owners := map[string]string{}
-	ambiguous := map[string]struct{}{}
-	for rows.Next() {
-		var userID, name, email string
-		if err := rows.Scan(&userID, &name, &email); err != nil {
-			return nil, err
-		}
-		for _, key := range codeAuthorKeys(name, email) {
-			if previous, exists := owners[key]; exists && previous != userID {
-				ambiguous[key] = struct{}{}
-				continue
-			}
-			owners[key] = userID
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	for key := range ambiguous {
-		delete(owners, key)
-	}
-	return owners, nil
-}
-
-// codeAuthorKeys lists the normalized identities one member answers to.
-func codeAuthorKeys(name, email string) []string {
-	keys := make([]string, 0, 3)
-	add := func(value string) {
-		key := normalizeCodeAuthor(value)
-		if key == "" {
-			return
-		}
-		for _, existing := range keys {
-			if existing == key {
-				return
-			}
-		}
-		keys = append(keys, key)
-	}
-	add(name)
-	add(email)
-	if local, _, found := strings.Cut(email, "@"); found {
-		add(local)
-	}
-	return keys
-}
-
-// normalizeCodeAuthor folds a git identity to the form both sides compare on:
-// trimmed, lowercased, with the inner spaces removed so "Liu Hao" and "liuhao"
-// do not become two people.
-func normalizeCodeAuthor(value string) string {
-	trimmed := strings.ToLower(strings.TrimSpace(value))
-	if trimmed == "" {
-		return ""
-	}
-	trimmed = strings.NewReplacer(" ", "", "\t", "", "　", "").Replace(trimmed)
-	return strings.TrimPrefix(trimmed, "@")
 }

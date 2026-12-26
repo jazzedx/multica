@@ -912,7 +912,8 @@
       "workflows": "Workflows",
       "voice_input": "Saisie vocale",
       "multica_mcp": "Multica MCP",
-      "welink_notify": "Notifications WeLink"
+      "welink_notify": "Notifications WeLink",
+      "platform_admins": "Administrateurs de la plateforme"
     },
     "groups": {
       "integrations": "Integrations",
@@ -921,7 +922,8 @@
       "workspace": "Espace de travail",
       "issues": "Tâches et flux de travail",
       "connections": "Connexions et extensions",
-      "device": "Cet appareil"
+      "device": "Cet appareil",
+      "platform": "Plateforme"
     },
     "navigate": "Aller aux paramètres",
     "search": "Rechercher un paramètre",
@@ -1569,6 +1571,7 @@
     "webhook_done": "C'est enregistré",
     "access_title": "Access settings",
     "access_description": "How this code host is reached and which identity it acts with.",
+    "http_direct_only": "This instance uses an HTTP address, so it connects directly without a relay station.",
     "access_save": "Save",
     "access_saved": "Access settings saved",
     "access_save_failed": "Could not save access settings",
@@ -3113,6 +3116,13 @@
     "upstream_commits": "Commits en amont",
     "contributors": "Contributions par auteur",
     "author": "Auteur",
+    "platform_user": "Utilisateur de la plateforme",
+    "platform_user_auto": "Correspondance automatique",
+    "platform_user_manual": "Lien manuel",
+    "platform_user_unmatched": "Non apparié",
+    "platform_user_saved": "Utilisateur de la plateforme mis à jour.",
+    "platform_user_save_failed": "Impossible de mettre à jour l’utilisateur de la plateforme.",
+    "platform_user_hint": "Choisissez le membre de l’espace de travail associé à chaque auteur. Laissez la correspondance automatique pour appliquer les règles intégrées.",
     "changes": "Fichiers modifiés",
     "binary": "Fichier binaire. Différence par ligne indisponible.",
     "truncated": "L’hébergeur a renvoyé une différence partielle.",
@@ -3190,7 +3200,8 @@
     "thirty_days": "30 derniers jours",
     "period_custom": "Personnalisé",
     "range_start": "Date de début",
-    "range_end": "Date de fin"
+    "range_end": "Date de fin",
+    "refreshed_at": "Actualisé le"
   },
   "identity": {
     "title": "Connected accounts",

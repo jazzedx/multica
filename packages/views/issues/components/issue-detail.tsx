@@ -31,6 +31,7 @@ import {
   CalendarDays,
   ChevronDown,
   ChevronLeft,
+  Download,
   FileQuestion,
   Loader2,
   LocateFixed,
@@ -955,6 +956,15 @@ export interface IssueDetailInboxHost {
 
 /** Top gap left above the first unread content when an unread issue opens (VTX-242). */
 const UNREAD_LANDING_OFFSET = 56;
+
+/**
+ * Height of the workflow card pinned at the top of the reading column, so a
+ * jump lands below it instead of under it (VTX-407). 0 when the card is not
+ * rendered (no workflow, guest, or a hidden pane).
+ */
+function pinnedWorkflowHeight(container: HTMLElement | null): number {
+  return container?.querySelector<HTMLElement>('[data-testid="issue-workflow-bar-sticky"]')?.offsetHeight ?? 0;
+}
 
 interface IssueDetailProps {
   issueId: string;
@@ -2604,7 +2614,10 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
       if (!el || !container) return;
       const c = container.getBoundingClientRect();
       const e = el.getBoundingClientRect();
-      container.scrollTop = Math.max(0, container.scrollTop + (e.top - c.top) - 16);
+      container.scrollTop = Math.max(
+        0,
+        container.scrollTop + (e.top - c.top) - 16 - pinnedWorkflowHeight(container),
+      );
       flashJumpTarget(commentId);
     },
     [scrollContainerEl, flashJumpTarget],
@@ -2612,13 +2625,18 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   const jumpToThread = useCallback(
     (threadId: string) => {
       // The target row may not be mounted, so scroll by index and let
-      // Virtuoso mount it. Offset leaves a small top gap.
+      // Virtuoso mount it. Offset leaves a small top gap below the pinned
+      // workflow card.
       const index = items.findIndex((it) => it.id === threadId);
       if (index < 0) return;
-      virtuosoRef.current?.scrollToIndex({ index, align: "start", offset: -16 });
+      virtuosoRef.current?.scrollToIndex({
+        index,
+        align: "start",
+        offset: -16 - pinnedWorkflowHeight(scrollContainerEl),
+      });
       flashJumpTarget(threadId);
     },
-    [items, flashJumpTarget],
+    [items, scrollContainerEl, flashJumpTarget],
   );
   // Minimap jump to a reply. A reply's anchor exists only while its thread is
   // open, so first undo whatever hides it — the reader's own collapse, a root
@@ -2641,10 +2659,14 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
           toggleResolvedExpand(rootId, true);
         }
       }
-      virtuosoRef.current?.scrollToIndex({ index, align: "start", offset: -16 });
+      virtuosoRef.current?.scrollToIndex({
+        index,
+        align: "start",
+        offset: -16 - pinnedWorkflowHeight(scrollContainerEl),
+      });
       setPendingReplyJump({ replyId, rootId });
     },
-    [id, items, replyToRoot, expandedResolved, timelineView.threadReplies, toggleResolvedExpand],
+    [id, items, replyToRoot, expandedResolved, timelineView.threadReplies, toggleResolvedExpand, scrollContainerEl],
   );
   // Land the pending reply once its row is in the DOM. The expansion commits
   // on the next render and Virtuoso mounts the thread a frame or two later, so
@@ -2673,7 +2695,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
       const e = el.getBoundingClientRect();
       const target = Math.max(
         0,
-        container.scrollTop + (e.top - c.top) - 16 - (stickyBar?.offsetHeight ?? 0),
+        container.scrollTop + (e.top - c.top) - 16 - (stickyBar?.offsetHeight ?? 0) - pinnedWorkflowHeight(container),
       );
       container.scrollTop = target;
       if (Math.abs(target - last) > 1 && ++frames < 90) {
@@ -2773,7 +2795,11 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
         }
         const groupIndex = items.findIndex((it) => it.id === groupId);
         if (groupIndex >= 0) {
-          virtuosoRef.current?.scrollToIndex({ index: groupIndex, align: "start", offset: -16 });
+          virtuosoRef.current?.scrollToIndex({
+            index: groupIndex,
+            align: "start",
+            offset: -16 - pinnedWorkflowHeight(scrollContainerEl),
+          });
         }
         setPendingRunJump({ taskId, rootId: taskId, flashId: taskId, flash });
         return true;
@@ -2813,12 +2839,16 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
       }
       const index = items.findIndex((it) => it.id === rootItem.id);
       if (index >= 0) {
-        virtuosoRef.current?.scrollToIndex({ index, align: "start", offset: -16 });
+        virtuosoRef.current?.scrollToIndex({
+          index,
+          align: "start",
+          offset: -16 - pinnedWorkflowHeight(scrollContainerEl),
+        });
       }
       setPendingRunJump({ taskId, rootId: rootItem.id, flashId, flash });
       return true;
     },
-    [id, items, allItems, commentRuns, processRowByTask, isTimelineItemVisible, isFullCommentVisible, expandActivityBlock, expandedResolved, timelineView.threadReplies, toggleResolvedExpand],
+    [id, items, allItems, commentRuns, processRowByTask, isTimelineItemVisible, isFullCommentVisible, expandActivityBlock, expandedResolved, timelineView.threadReplies, toggleResolvedExpand, scrollContainerEl],
   );
   // Same frame-by-frame landing as a reply jump. A run that has replied may
   // only show as a log button in its comment's header, so align that comment.
@@ -2829,7 +2859,11 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     if (scrollItemId) {
       const idx = items.findIndex((it) => it.id === scrollItemId);
       if (idx < 0) return;
-      virtuosoRef.current?.scrollToIndex({ index: idx, align: "start", offset: -16 });
+      virtuosoRef.current?.scrollToIndex({
+        index: idx,
+        align: "start",
+        offset: -16 - pinnedWorkflowHeight(container),
+      });
     }
     let rafId = 0;
     let frames = 0;
@@ -2862,7 +2896,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
       const e = el.getBoundingClientRect();
       const target = Math.max(
         0,
-        container.scrollTop + (e.top - c.top) - 16 - (stickyBar && !el.contains(stickyBar) ? stickyBar.offsetHeight : 0),
+        container.scrollTop + (e.top - c.top) - 16 - (stickyBar && !el.contains(stickyBar) ? stickyBar.offsetHeight : 0) - pinnedWorkflowHeight(container),
       );
       container.scrollTop = target;
       if (Math.abs(target - last) > 1 && ++frames < 90) {
@@ -3022,7 +3056,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
       const container = scrollContainerEl;
       if (!section || !container) return;
       container.scrollTop = Math.max(0, container.scrollTop +
-        section.getBoundingClientRect().top - container.getBoundingClientRect().top - 16);
+        section.getBoundingClientRect().top - container.getBoundingClientRect().top - 16 - pinnedWorkflowHeight(container));
     });
   }, [setSubIssuesCollapsed, scrollContainerEl]);
   const doneChildCount = childIssues.filter((child) => issueBehavesAs(child, "done")).length;
@@ -4385,18 +4419,18 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
         {/* In-page find bar — floats over the top-right of the content column
             (below the breadcrumb header), outside the scroll container so it
             stays put while the timeline scrolls and its own text isn't walked.
-            z-30: must beat every sticky affordance pinned at the timeline's
-            top-0 (comment headers z-10, resolve collapse bars z-20) — at equal
-            z the later-in-DOM sticky bar paints over the find bar and orphans
-            its close button (MUL-4414). When the right-edge thread rail is
-            visible, step inside its strip so an open find bar never covers the
-            topmost ticks. */}
+            z-40: must beat every sticky affordance pinned at the timeline's
+            top-0 (comment headers z-10, resolve collapse bars z-20, the pinned
+            workflow card z-30) — at equal z the later-in-DOM sticky bar paints
+            over the find bar and orphans its close button (MUL-4414). When the
+            right-edge thread rail is visible, step inside its strip so an open
+            find bar never covers the topmost ticks. */}
         <AnimatePresence initial={false}>
           {find.open && (
             <FindBar
               key="find-bar"
               find={find}
-              className={cn("absolute top-14 z-30", isMobile || isNarrowDesktopPane ? "right-4" : "right-10")}
+              className={cn("absolute top-14 z-40", isMobile || isNarrowDesktopPane ? "right-4" : "right-10")}
             />
           )}
         </AnimatePresence>
@@ -4531,6 +4565,16 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                 onJumpToBottom={jumpToLatest.jump}
                 tailPending={timelineTailPending}
               />
+            )}
+            {!guest && (
+              <IconButton
+                label={t(($) => $.actions.export_context)}
+                tooltipSide="bottom"
+                className="text-muted-foreground"
+                onClick={() => void actions.exportContext()}
+              >
+                <Download />
+              </IconButton>
             )}
             {!guest ? (
               <IssueDetailActionsDropdown

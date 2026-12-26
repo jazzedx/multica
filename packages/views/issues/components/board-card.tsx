@@ -13,12 +13,18 @@ import { ActorAvatar } from "../../common/actor-avatar";
 import { CardControl } from "../../common/card-control";
 import { useWorkspacePaths, issueRouteRef } from "@multica/core/paths";
 import { useActorName } from "@multica/core/workspace/hooks";
-import { useT, useTimeAgo } from "../../i18n";
+import { Clock, FolderKanban } from "@multica/ui/icons";
+import { useLocale, useT, useTimeAgo } from "../../i18n";
+import { DeferredTooltip } from "../../common/deferred-tooltip";
+import { useMinuteNow } from "../../common/use-now";
+import { useViewingTimezone } from "../../common/use-viewing-timezone";
+import { formattableTimeZone, formatExactTime } from "../../common/relative-time";
 import { AssigneePicker } from "./pickers";
 import { useViewStore } from "@multica/core/issues/stores/view-store-context";
 import { IssueActionsContextMenu } from "../actions";
 import { runConfirmIntent } from "../actions/run-confirm-gate";
 import { LabelChip, type LabelChipTone } from "../../labels/label-chip";
+import { ProjectIcon } from "../../projects/components/project-icon";
 import { IssueAgentActivityIndicator } from "./issue-agent-activity-indicator";
 import { CustomStatusChip, useIsCustomStatus } from "./custom-status-chip";
 import { IssueBlockedMarker } from "./issue-blockers";
@@ -32,6 +38,7 @@ import {
   useIssuePeekLinkProps,
 } from "../surface/peek-context";
 import { useIsIssueCursor } from "../surface/issue-cursor";
+import { ProgressRing } from "./progress-ring";
 import type { ChildProgress } from "./list-row";
 
 // Labels that carry an urgency signal keep a semantic tint on the card. Every
@@ -42,24 +49,52 @@ function labelToneOf(name: string): LabelChipTone {
   return URGENT_LABEL_NAMES.has(name.trim().toLowerCase()) ? "destructive" : "neutral";
 }
 
+const MINUTE_MS = 60_000;
+
+/**
+ * The condensed update hint on a board card: "just now" under a minute, then
+ * `5m` / `3h` / `12d`. Returns null for a missing or unparsable timestamp so
+ * the caller can omit the hint entirely.
+ */
+export function formatShortUpdated(
+  iso: string,
+  nowMs: number,
+  justNow: string,
+): string | null {
+  if (!iso) return null;
+  const at = new Date(iso).getTime();
+  if (Number.isNaN(at)) return null;
+  const minutes = Math.floor((nowMs - at) / MINUTE_MS);
+  if (minutes < 1) return justNow;
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
+}
+
 // The board card is a three-layer read: title first, one metadata line, at
-// most one label line. The identifier sits above the title as its own micro
-// row so it stays copyable and never truncates; everything else the card used
-// to carry (description preview, priority, dates, child progress, PRs, custom
-// properties) lives in the issue detail / peek.
+// most one chip line (project pill + labels). The identifier sits above the
+// title as its own micro row so it stays copyable and never truncates;
+// everything else the card used to carry (description preview, priority,
+// dates, child progress, PRs, custom properties) lives in the issue detail /
+// peek.
 export const BoardCardContent = memo(function BoardCardContent({
   issue,
   editable = false,
+  childProgress,
   project,
 }: {
   issue: Issue;
   editable?: boolean;
-  /** Kept so board callers stay unchanged; the condensed card no longer draws it. */
   childProgress?: ChildProgress;
   project?: Project;
 }) {
   const { t } = useT("issues");
+  const { t: tCommon } = useT("common");
   const timeAgo = useTimeAgo();
+  const locale = useLocale();
+  const now = useMinuteNow();
+  const timeZone = formattableTimeZone(useViewingTimezone());
   const storeProperties = useViewStore((s) => s.cardProperties);
   const viewMode = useViewStore((s) => s.viewMode);
   const grouping = useViewStore((s) => s.grouping);
@@ -98,6 +133,24 @@ export const BoardCardContent = memo(function BoardCardContent({
     storeProperties.assignee && cardGrouping !== "assignee" && hasAssignee;
   const showProject =
     storeProperties.project && cardGrouping !== "project" && !!project;
+  const showChildProgress = storeProperties.childProgress && !!childProgress;
+  const shortUpdated = formatShortUpdated(
+    issue.updated_at,
+    now,
+    tCommon(($) => $.time.just_now),
+  );
+  const fullUpdated = shortUpdated
+    ? `${t(($) => $.card.updated_ago, { time: timeAgo(issue.updated_at) })} · ${formatExactTime(issue.updated_at, locale, timeZone)}`
+    : null;
+  const projectTooltip = project
+    ? t(($) => $.card.project_tooltip, { title: project.title })
+    : null;
+  const childProgressTooltip = childProgress
+    ? t(($) => $.card.child_progress_tooltip, {
+        done: childProgress.done,
+        total: childProgress.total,
+      })
+    : null;
   const showLabels = storeProperties.labels && labels.length > 0;
   // Keeps the label row from rendering an empty flex container when the status
   // chip is the only thing in it and it decides to render nothing.
@@ -177,34 +230,39 @@ export const BoardCardContent = memo(function BoardCardContent({
         {issue.title}
       </p>
 
-      {/* Row 3: one metadata line — assignee · project · updated */}
-      <div
-        data-slot="board-card-meta"
-        className="mt-1.5 flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground"
-      >
-        {assigneeNode}
-        {showAssigneeSection && showProject && (
-          <span aria-hidden className="shrink-0 text-faint-foreground">·</span>
-        )}
-        {showProject && (
-          <span className="min-w-0 flex-1 truncate" title={project!.title}>
-            {project!.title}
-          </span>
-        )}
-        <span className="ml-auto shrink-0 whitespace-nowrap">
-          {t(($) => $.card.updated_ago, { time: timeAgo(issue.updated_at) })}
-        </span>
-      </div>
-
-      {/* Row 4: at most one label line. The status chip renders only for a
-          CUSTOM status — the column header already names the category.
-          (MUL-6243) */}
-      {(showCustomStatus || showLabels) && (
+      {/* Row 3: at most one chip line — project pill + at most two labels + N.
+          The status chip renders only for a CUSTOM status — the column header
+          already names the category. (MUL-6243) */}
+      {(showCustomStatus || showProject || showLabels) && (
         <div
           data-slot="board-card-labels"
           className="mt-1.5 flex min-w-0 items-center gap-1.5"
         >
           <CustomStatusChip status={issue.status} />
+          {showProject && (
+            <DeferredTooltip
+              openOnFocus
+              content={projectTooltip}
+              trigger={
+                <span
+                  data-slot="board-card-project"
+                  tabIndex={0}
+                  aria-label={projectTooltip ?? project!.title}
+                  className="inline-flex min-w-0 items-center gap-1 rounded-full bg-muted/60 px-1.5 py-0.5 text-micro text-muted-foreground max-w-40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  {project!.icon ? (
+                    <ProjectIcon project={project} size="sm" />
+                  ) : (
+                    <FolderKanban
+                      className="size-3.5 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="truncate">{project!.title}</span>
+                </span>
+              }
+            />
+          )}
           {showLabels && labels.slice(0, 2).map((label) => (
             <LabelChip
               key={label.id}
@@ -220,6 +278,55 @@ export const BoardCardContent = memo(function BoardCardContent({
           )}
         </div>
       )}
+
+      {/* Row 4: bottom metadata line — assignee · child progress · updated.
+          The project pill sits above in the chip row so the project name is
+          not squeezed by the assignee and the timestamp. */}
+      <div
+        data-slot="board-card-meta"
+        className="mt-1.5 flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground"
+      >
+        {assigneeNode}
+        <span className="ml-auto flex shrink-0 items-center gap-1.5">
+          {showChildProgress && (
+            <DeferredTooltip
+              openOnFocus
+              content={childProgressTooltip}
+              trigger={
+                <span
+                  data-slot="board-card-child-progress"
+                  tabIndex={0}
+                  aria-label={childProgressTooltip ?? undefined}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  <ProgressRing done={childProgress!.done} total={childProgress!.total} size={14} />
+                  <span className="text-micro text-muted-foreground tabular-nums font-medium">
+                    {childProgress!.done}/{childProgress!.total}
+                  </span>
+                </span>
+              }
+            />
+          )}
+          {shortUpdated && (
+            <DeferredTooltip
+              openOnFocus
+              content={fullUpdated}
+              trigger={
+                <time
+                  data-slot="board-card-updated"
+                  dateTime={issue.updated_at}
+                  tabIndex={0}
+                  aria-label={fullUpdated ?? undefined}
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-sm text-caption text-muted-foreground tabular-nums focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  <Clock className="size-3 text-faint-foreground" aria-hidden="true" />
+                  <span>{shortUpdated}</span>
+                </time>
+              }
+            />
+          )}
+        </span>
+      </div>
     </div>
   );
 });

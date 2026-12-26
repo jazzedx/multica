@@ -905,7 +905,8 @@
       "workflows": "工作流",
       "voice_input": "語音輸入",
       "multica_mcp": "Multica MCP",
-      "welink_notify": "WeLink 通知"
+      "welink_notify": "WeLink 通知",
+      "platform_admins": "平台管理員"
     },
     "groups": {
       "integrations": "Integrations",
@@ -914,7 +915,8 @@
       "workspace": "工作區",
       "issues": "任務與工作流",
       "connections": "連線與擴充套件",
-      "device": "本裝置"
+      "device": "本裝置",
+      "platform": "平台"
     },
     "navigate": "前往設定頁面",
     "search": "搜尋設定",
@@ -1558,6 +1560,7 @@
     "webhook_done": "我已儲存",
     "access_title": "Access settings",
     "access_description": "How this code host is reached and which identity it acts with.",
+    "http_direct_only": "This instance uses an HTTP address, so it connects directly without a relay station.",
     "access_save": "Save",
     "access_saved": "Access settings saved",
     "access_save_failed": "Could not save access settings",
@@ -3094,6 +3097,13 @@
     "upstream_commits": "上游提交",
     "contributors": "貢獻明細",
     "author": "作者",
+    "platform_user": "平台使用者名稱",
+    "platform_user_auto": "自動比對",
+    "platform_user_manual": "手動綁定",
+    "platform_user_unmatched": "未比對",
+    "platform_user_saved": "平台使用者名稱已更新。",
+    "platform_user_save_failed": "更新平台使用者名稱失敗。",
+    "platform_user_hint": "選擇每個提交作者對應的平台成員。保持自動比對將使用內建規則。",
     "changes": "變更檔案",
     "binary": "二進位檔無法顯示逐行差異。",
     "truncated": "差異已截斷，僅顯示可用部分。",
@@ -3167,7 +3177,8 @@
     "relay_host_untrusted": "請聯絡中轉站操作員核對主機和連接埠，並將已核實的主機公鑰寫入中轉站執行帳號的 ~/.ssh/known_hosts。",
     "invalid_connection": "請檢查主機、驗證方式及授權目錄。",
     "test_connection": "測試連線",
-    "save": "儲存連線"
+    "save": "儲存連線",
+    "refreshed_at": "資料刷新於"
   },
   "identity": {
     "title": "Connected accounts",

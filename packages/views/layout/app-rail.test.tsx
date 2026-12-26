@@ -191,14 +191,32 @@ describe("AppRail global actions", () => {
 describe("AppRail order", () => {
   it("lists the spaces in the default order", () => {
     renderRail();
-    expect(railOrder()).toEqual(["work", "boards", "docs", "team", "chat", "autopilots", "cockpit"]);
+    expect(railOrder()).toEqual([
+      "work",
+      "boards",
+      "docs",
+      "team",
+      "chat",
+      "autopilots",
+      "cockpit",
+      "requirements",
+    ]);
   });
 
   it("follows the saved order", () => {
     const order = ["chat", "work", "boards", "docs", "team", "autopilots"] as const;
     useRailOrderStore.getState().setOrder(order);
     renderRail();
-    expect(railOrder()).toEqual(["chat", "work", "boards", "docs", "team", "autopilots", "cockpit"]);
+    expect(railOrder()).toEqual([
+      "chat",
+      "work",
+      "boards",
+      "docs",
+      "team",
+      "autopilots",
+      "cockpit",
+      "requirements",
+    ]);
   });
 
   // dnd-kit stops the release's click at the document without cancelling
@@ -223,7 +241,15 @@ describe("AppRail spaces", () => {
     state.pathname = "/acme/projects/p-1";
     renderRail();
 
-    for (const href of ["/acme/issues", "/acme/overview", "/acme/agents", "/acme/chat", "/acme/autopilots", "/acme/cockpit"]) {
+    for (const href of [
+      "/acme/issues",
+      "/acme/overview",
+      "/acme/agents",
+      "/acme/chat",
+      "/acme/autopilots",
+      "/acme/cockpit",
+      "/acme/cockpit/requirements",
+    ]) {
       expect(link(href)).not.toBeNull();
     }
     // Code activity and servers are Boards rows, not spaces.
@@ -247,6 +273,24 @@ describe("AppRail spaces", () => {
     expect(link("/acme/issues")).not.toHaveAttribute("aria-current");
   });
 
+  it("lights Requirements on the requirement management route instead of Cockpit", () => {
+    state.pathname = "/acme/cockpit/requirements";
+    renderRail();
+    const requirements = document.querySelector<HTMLAnchorElement>('a[data-space="requirements"]')!;
+    expect(requirements).toHaveAttribute("href", "/acme/cockpit/requirements");
+    expect(requirements).toHaveAttribute("aria-current", "page");
+    expect(link("/acme/cockpit")).not.toHaveAttribute("aria-current");
+  });
+
+  it("keeps Cockpit lit on the three workbenches", () => {
+    state.pathname = "/acme/cockpit/research";
+    renderRail();
+    expect(link("/acme/cockpit")).toHaveAttribute("aria-current", "page");
+    expect(document.querySelector('a[data-space="requirements"]')).not.toHaveAttribute(
+      "aria-current",
+    );
+  });
+
   it("lights Boards on the overview route", () => {
     state.pathname = "/acme/overview";
     renderRail();
@@ -256,7 +300,15 @@ describe("AppRail spaces", () => {
   it("hides Boards in the desktop shell", () => {
     state.desktop = true;
     renderRail();
-    expect(railOrder()).toEqual(["work", "docs", "team", "chat", "autopilots", "cockpit"]);
+    expect(railOrder()).toEqual([
+      "work",
+      "docs",
+      "team",
+      "chat",
+      "autopilots",
+      "cockpit",
+      "requirements",
+    ]);
     expect(link("/acme/overview")).toBeNull();
   });
 

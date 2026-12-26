@@ -25,5 +25,5 @@
   "readonly_notice": "Only the roots named in the deployment configuration can appoint or remove platform admins.",
   "empty": "No platform admins yet",
   "zero_workspace_title": "You are a platform admin",
-  "zero_workspace_body": "You have not joined any workspace yet, so the Platform admins page is not available to you for now. After you create a workspace below, you can open it from the account menu at the top right."
+  "zero_workspace_body": "You have not joined any workspace yet, so the Platform admins page is not available to you for now. After you create a workspace below, you can open it from Settings › Platform."
 }

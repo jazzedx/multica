@@ -912,7 +912,8 @@
       "workflows": "Flujos de trabajo",
       "voice_input": "Entrada de voz",
       "multica_mcp": "Multica MCP",
-      "welink_notify": "Notificaciones de WeLink"
+      "welink_notify": "Notificaciones de WeLink",
+      "platform_admins": "Administradores de la plataforma"
     },
     "groups": {
       "integrations": "Integrations",
@@ -921,7 +922,8 @@
       "workspace": "Espacio de trabajo",
       "issues": "Configuración de tareas",
       "connections": "Conexiones y extensiones",
-      "device": "Aplicación de escritorio"
+      "device": "Aplicación de escritorio",
+      "platform": "Plataforma"
     },
     "navigate": "Ir a la página de configuración",
     "admin_only": "Solo los propietarios y administradores pueden cambiar esto",
@@ -1569,6 +1571,7 @@
     "webhook_done": "Ya lo he guardado",
     "access_title": "Access settings",
     "access_description": "How this code host is reached and which identity it acts with.",
+    "http_direct_only": "This instance uses an HTTP address, so it connects directly without a relay station.",
     "access_save": "Save",
     "access_saved": "Access settings saved",
     "access_save_failed": "Could not save access settings",
@@ -3117,6 +3120,13 @@
     "upstream_commits": "Commits de origen",
     "contributors": "Contribuciones por autor",
     "author": "Autor",
+    "platform_user": "Usuario en la plataforma",
+    "platform_user_auto": "Coincidencia automática",
+    "platform_user_manual": "Vinculado manualmente",
+    "platform_user_unmatched": "Sin coincidencia",
+    "platform_user_saved": "Usuario de plataforma actualizado.",
+    "platform_user_save_failed": "No se pudo actualizar el usuario de plataforma.",
+    "platform_user_hint": "Elige el miembro del espacio de trabajo al que se asigna cada autor. Mantén la coincidencia automática para usar las reglas integradas.",
     "changes": "Archivos modificados",
     "binary": "Archivo binario. No hay cambios por línea.",
     "truncated": "El alojamiento devolvió una diferencia parcial.",
@@ -3190,7 +3200,8 @@
     "relay_host_untrusted": "Pide al operador del relé que compruebe el host y el puerto y registre la clave verificada del host en ~/.ssh/known_hosts de la cuenta que ejecuta el relé.",
     "invalid_connection": "Revisa el host, la autenticación y el directorio autorizado.",
     "test_connection": "Probar conexión",
-    "save": "Guardar conexión"
+    "save": "Guardar conexión",
+    "refreshed_at": "Actualizado el"
   },
   "identity": {
     "title": "Connected accounts",

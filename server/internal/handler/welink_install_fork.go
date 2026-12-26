@@ -1,0 +1,513 @@
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/multica-ai/multica/server/internal/integrations/welink"
+	"github.com/multica-ai/multica/server/internal/logger"
+)
+
+// WeLink app credentials and member binding (VTX-410 B).
+//
+// The instance-wide app credentials are entered by a platform administrator
+// on the WeLink settings page and sealed with secretbox (MULTICA_WELINK_SECRET_KEY).
+// A member binds their own WeLink identity from the Apps page: the primary
+// path is OAuth/scan (state machine from VTX-409 A-2), the fallback is an
+// employee number looked up through the read-only contact API. The app
+// secret never leaves the server and is never returned to a client.
+
+var (
+	errWelinkSecretKeyMissing   = errors.New("weLink secret key is not configured")
+	errWelinkCredentialsMissing = errors.New("weLink app credentials are not configured")
+)
+
+const (
+	welinkInstallTestTitle   = "Multica WeLink 连接测试"
+	welinkInstallTestContent = "这是一条来自 Multica 的连接测试消息，收到即表示 WeLink 应用接入可用。"
+)
+
+// SaveWelinkInstallationRequest is PUT /api/welink/notify/installation.
+type SaveWelinkInstallationRequest struct {
+	AppID     string `json:"app_id"`
+	AppSecret string `json:"app_secret"`
+}
+
+// WelinkInstallationResponse is the instance-wide app state returned by the
+// credential endpoints. The secret itself is never part of it.
+type WelinkInstallationResponse struct {
+	Status    string `json:"status"`
+	AppID     string `json:"app_id"`
+	HasSecret bool   `json:"has_secret"`
+	Sender    string `json:"sender"`
+	Rotated   bool   `json:"rotated,omitempty"`
+}
+
+// WelinkBindingResponse is GET /api/welink/bind/status and the result of the
+// bind/unbind endpoints.
+type WelinkBindingResponse struct {
+	Status       string  `json:"status"`
+	WelinkUserID string  `json:"welink_user_id,omitempty"`
+	Source       string  `json:"source,omitempty"`
+	BoundAt      *string `json:"bound_at,omitempty"`
+	// Available is true when the instance has usable app credentials.
+	Available bool `json:"available"`
+}
+
+// BeginWelinkBindingRequest is POST /api/welink/bind/begin.
+type BeginWelinkBindingRequest struct {
+	WorkspaceID string `json:"workspace_id"`
+}
+
+// BeginWelinkBindingResponse carries the authorization URL to open or render
+// as a QR code.
+type BeginWelinkBindingResponse struct {
+	AuthorizeURL string `json:"authorize_url"`
+}
+
+// EmployeeNoBindingRequest is POST /api/welink/bind/employee-no.
+type EmployeeNoBindingRequest struct {
+	EmployeeNo string `json:"employee_no"`
+}
+
+func (h *Handler) isWelinkPlatformAdmin(r *http.Request) (bool, error) {
+	userID := requestUserID(r)
+	if userID == "" {
+		return false, nil
+	}
+	return h.platformAdminStore().IsPlatformAdmin(r.Context(), userID)
+}
+
+// welinkRealForCredentials returns the real WeLink client for the given
+// credentials. Tests swap in h.WelinkReal to point at a fake open platform.
+func (h *Handler) welinkRealForCredentials(appID, appSecret string) *welink.RealUpstream {
+	if h.WelinkReal != nil {
+		return h.WelinkReal
+	}
+	return welink.NewRealUpstream(welink.RealConfig{
+		Credentials: func(context.Context) (string, string, error) {
+			return appID, appSecret, nil
+		},
+	})
+}
+
+// welinkRealClient builds the real client backed by the stored installation.
+func (h *Handler) welinkRealClient() (*welink.RealUpstream, error) {
+	if h.WelinkReal != nil {
+		return h.WelinkReal, nil
+	}
+	if h.WelinkBox == nil {
+		return nil, errWelinkSecretKeyMissing
+	}
+	box := h.WelinkBox
+	return welink.NewRealUpstream(welink.RealConfig{
+		Credentials: func(ctx context.Context) (string, string, error) {
+			inst, err := welink.LoadInstallation(ctx, h.DB, box)
+			if err != nil {
+				return "", "", err
+			}
+			if inst == nil || inst.AppID == "" || inst.AppSecret == "" {
+				return "", "", errWelinkCredentialsMissing
+			}
+			return inst.AppID, inst.AppSecret, nil
+		},
+	}), nil
+}
+
+// SaveWelinkInstallation stores the instance-wide app credentials. Only a
+// platform administrator may call it. Saving new credentials resets the
+// installation to not_connected: the connection test must pass again, and any
+// previously issued secret is no longer valid at WeLink.
+func (h *Handler) SaveWelinkInstallation(w http.ResponseWriter, r *http.Request) {
+	var req SaveWelinkInstallationRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	isAdmin, err := h.isWelinkPlatformAdmin(r)
+	if err != nil {
+		slog.Warn("welink platform admin check failed", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to check platform administrator access")
+		return
+	}
+	if !isAdmin {
+		writeError(w, http.StatusForbidden, "only a platform administrator may configure the WeLink app")
+		return
+	}
+	appID := strings.TrimSpace(req.AppID)
+	appSecret := strings.TrimSpace(req.AppSecret)
+	if appID == "" {
+		writeErrorCode(w, http.StatusBadRequest, "welink_app_id_required", "app_id is required")
+		return
+	}
+	if appSecret == "" {
+		writeErrorCode(w, http.StatusBadRequest, "welink_app_secret_required", "app_secret is required")
+		return
+	}
+	if h.WelinkBox == nil {
+		writeErrorCode(w, http.StatusServiceUnavailable, "welink_secret_key_missing", "MULTICA_WELINK_SECRET_KEY is not configured on the server")
+		return
+	}
+	sealed, err := h.WelinkBox.Seal([]byte(appSecret))
+	if err != nil {
+		slog.Warn("welink app secret seal failed", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to store the WeLink app secret")
+		return
+	}
+	ctx := r.Context()
+	var existingID string
+	err = h.DB.QueryRow(ctx, `SELECT id::text FROM welink_installation ORDER BY created_at ASC LIMIT 1`).Scan(&existingID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		slog.Warn("welink installation lookup failed", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load weLink installation")
+		return
+	}
+	rotated := existingID != ""
+	if rotated {
+		_, err = h.DB.Exec(ctx, `
+			UPDATE welink_installation
+			SET app_id = $2, app_secret_encrypted = $3, status = 'not_connected', installed_at = NULL, updated_at = now()
+			WHERE id = $1`, existingID, appID, sealed)
+	} else {
+		_, err = h.DB.Exec(ctx, `
+			INSERT INTO welink_installation (app_id, app_secret_encrypted, status, created_at, updated_at)
+			VALUES ($1, $2, 'not_connected', now(), now())`, appID, sealed)
+	}
+	if err != nil {
+		slog.Warn("welink installation save failed", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to save weLink installation")
+		return
+	}
+	writeJSON(w, http.StatusOK, WelinkInstallationResponse{
+		Status:    welinkInstallationNotConnected,
+		AppID:     appID,
+		HasSecret: true,
+		Sender:    h.welinkSenderMode(),
+		Rotated:   rotated,
+	})
+}
+
+// TestWelinkInstallation sends a test notification-center card with the
+// stored credentials and, on success, flips the installation to active. The
+// recipient is the caller's own bound WeLink identity: the test proves the
+// credential works end to end without exposing another member's userId.
+func (h *Handler) TestWelinkInstallation(w http.ResponseWriter, r *http.Request) {
+	isAdmin, err := h.isWelinkPlatformAdmin(r)
+	if err != nil {
+		slog.Warn("welink platform admin check failed", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to check platform administrator access")
+		return
+	}
+	if !isAdmin {
+		writeError(w, http.StatusForbidden, "only a platform administrator may test the WeLink app")
+		return
+	}
+	if h.WelinkBox == nil {
+		writeErrorCode(w, http.StatusServiceUnavailable, "welink_secret_key_missing", "MULTICA_WELINK_SECRET_KEY is not configured on the server")
+		return
+	}
+	ctx := r.Context()
+	inst, err := welink.LoadInstallation(ctx, h.DB, h.WelinkBox)
+	if err != nil {
+		slog.Warn("welink installation load failed", append(logger.RequestAttrs(r), "error", err)...)
+		writeErrorCode(w, http.StatusInternalServerError, "welink_installation_unreadable", "failed to read the stored WeLink credentials")
+		return
+	}
+	if inst == nil || inst.AppID == "" || inst.AppSecret == "" {
+		writeErrorCode(w, http.StatusBadRequest, "welink_not_configured", "save the WeLink app credentials first")
+		return
+	}
+	userID := requestUserID(r)
+	binding, err := welink.LoadBinding(ctx, h.DB, userID)
+	if err != nil {
+		slog.Warn("welink binding lookup failed", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load the WeLink binding")
+		return
+	}
+	if binding == nil || binding.Status == welinkBindingUnbound || binding.WelinkUserID == "" {
+		writeErrorCode(w, http.StatusBadRequest, "welink_not_bound", "bind your WeLink account before running the connection test")
+		return
+	}
+	upstream := h.welinkRealForCredentials(inst.AppID, inst.AppSecret)
+	msg := welink.Message{Title: welinkInstallTestTitle, Content: welinkInstallTestContent}
+	if h.cfg.AppURL != "" {
+		msg.URLPath = strings.TrimRight(h.cfg.AppURL, "/") + "/apps"
+	}
+	resp, sendErr := upstream.SendNotificationCenter(ctx, welink.NotificationRequest{
+		ToUserList: []string{binding.WelinkUserID},
+		MsgType:    "text",
+		MsgTitle:   msg.Normalized().Title,
+		MsgContent: msg.Normalized().Content,
+		URLPath:    msg.Normalized().URLPath,
+	})
+	result := welink.Classify(resp, sendErr)
+	if result.Class != welink.ClassSuccess {
+		if _, err := h.DB.Exec(ctx, `UPDATE welink_installation SET status = 'not_connected', updated_at = now() WHERE id = $1`, inst.ID); err != nil {
+			slog.Warn("welink installation reset failed", append(logger.RequestAttrs(r), "error", err)...)
+		}
+		code := result.Code
+		if code == "" {
+			code = "network"
+		}
+		writeJSON(w, http.StatusBadGateway, map[string]any{
+			"error":  result.ErrMsg,
+			"code":   code,
+			"status": welinkInstallationNotConnected,
+		})
+		return
+	}
+	if _, err := h.DB.Exec(ctx, `
+		UPDATE welink_installation
+		SET status = 'active', installed_at = now(), updated_at = now()
+		WHERE id = $1`, inst.ID); err != nil {
+		slog.Warn("welink installation activation failed", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to activate the WeLink installation")
+		return
+	}
+	writeJSON(w, http.StatusOK, WelinkInstallationResponse{
+		Status:    welinkInstallationActive,
+		AppID:     inst.AppID,
+		HasSecret: true,
+		Sender:    h.welinkSenderMode(),
+	})
+}
+
+func (h *Handler) welinkBindingResponse(ctx context.Context, userID string) (WelinkBindingResponse, error) {
+	resp := WelinkBindingResponse{Status: welinkBindingUnbound}
+	binding, err := welink.LoadBinding(ctx, h.DB, userID)
+	if err != nil {
+		return resp, err
+	}
+	if binding != nil {
+		switch binding.Status {
+		case welinkBindingBound, welinkBindingNeedsFollow:
+			resp.Status = binding.Status
+			resp.WelinkUserID = binding.WelinkUserID
+			resp.Source = binding.Source
+		default:
+			resp.Status = welinkBindingUnbound
+		}
+		if binding.BoundAt != nil {
+			s := binding.BoundAt.UTC().Format(time.RFC3339)
+			resp.BoundAt = &s
+		}
+	}
+	inst, err := welink.LoadInstallation(ctx, h.DB, nil)
+	if err != nil {
+		return resp, err
+	}
+	resp.Available = inst != nil && inst.AppID != "" && inst.HasSecret
+	return resp, nil
+}
+
+// GetWelinkBinding returns the caller's own WeLink binding state for the Apps
+// page card.
+func (h *Handler) GetWelinkBinding(w http.ResponseWriter, r *http.Request) {
+	userID := requestUserID(r)
+	if userID == "" {
+		writeError(w, http.StatusUnauthorized, "sign in required")
+		return
+	}
+	resp, err := h.welinkBindingResponse(r.Context(), userID)
+	if err != nil {
+		slog.Warn("welink binding unavailable", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load the WeLink binding")
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (h *Handler) welinkBindRedirectURI(r *http.Request) string {
+	origin := strings.TrimRight(strings.TrimSpace(h.cfg.AppURL), "/")
+	if origin == "" {
+		origin = strings.TrimRight(strings.TrimSpace(r.Header.Get("Origin")), "/")
+	}
+	if origin == "" {
+		return ""
+	}
+	return origin + "/api/welink/bind/callback"
+}
+
+// BeginWelinkBinding issues a signed state and returns the WeLink OAuth URL
+// the member opens (or scans) to authorize their own account.
+func (h *Handler) BeginWelinkBinding(w http.ResponseWriter, r *http.Request) {
+	userID := requestUserID(r)
+	if userID == "" {
+		writeError(w, http.StatusUnauthorized, "sign in required")
+		return
+	}
+	var req BeginWelinkBindingRequest
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&req)
+	}
+	workspaceID := strings.TrimSpace(req.WorkspaceID)
+	if workspaceID == "" {
+		workspaceID = h.resolveWorkspaceID(r)
+	}
+	if h.WelinkState == nil {
+		writeErrorCode(w, http.StatusServiceUnavailable, "welink_secret_key_missing", "MULTICA_WELINK_SECRET_KEY is not configured on the server")
+		return
+	}
+	redirectURI := h.welinkBindRedirectURI(r)
+	if redirectURI == "" {
+		writeErrorCode(w, http.StatusBadRequest, "welink_callback_not_configured", "the application origin is not configured")
+		return
+	}
+	ctx := r.Context()
+	inst, err := welink.LoadInstallation(ctx, h.DB, nil)
+	if err != nil {
+		slog.Warn("welink installation load failed", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load weLink installation")
+		return
+	}
+	if inst == nil || inst.AppID == "" || !inst.HasSecret {
+		writeErrorCode(w, http.StatusBadRequest, "welink_not_configured", "the WeLink app is not configured yet")
+		return
+	}
+	state, err := h.WelinkState.Issue(userID, workspaceID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to issue the binding state")
+		return
+	}
+	authorizeURL := h.welinkRealForCredentials(inst.AppID, inst.AppSecret).AuthorizeURL(inst.AppID, redirectURI, state)
+	writeJSON(w, http.StatusOK, BeginWelinkBindingResponse{AuthorizeURL: authorizeURL})
+}
+
+// WelinkBindCallback handles the OAuth redirect: it verifies the state,
+// exchanges the code for a WeLink userId and stores the binding. A browser
+// redirect lands back on the Apps page; an API client (or a test) gets JSON.
+func (h *Handler) WelinkBindCallback(w http.ResponseWriter, r *http.Request) {
+	if h.WelinkState == nil {
+		writeErrorCode(w, http.StatusServiceUnavailable, "welink_secret_key_missing", "MULTICA_WELINK_SECRET_KEY is not configured on the server")
+		return
+	}
+	query := r.URL.Query()
+	state := query.Get("state")
+	code := query.Get("code")
+	upstream, err := h.welinkRealClient()
+	if err != nil {
+		writeErrorCode(w, http.StatusServiceUnavailable, "welink_not_configured", err.Error())
+		return
+	}
+	redirectURI := h.welinkBindRedirectURI(r)
+	binding, err := h.WelinkState.Callback(r.Context(), state, code, func(ctx context.Context, authCode string) (string, error) {
+		return upstream.ExchangeCode(ctx, authCode, redirectURI)
+	})
+	if err != nil {
+		slog.Warn("welink bind callback failed", append(logger.RequestAttrs(r), "error", err)...)
+		if target := h.welinkBindRedirectTarget(r.Context(), "", "welink=error"); target != "" {
+			http.Redirect(w, r, target, http.StatusFound)
+			return
+		}
+		writeErrorCode(w, http.StatusBadRequest, "welink_bind_failed", err.Error())
+		return
+	}
+	if err := welink.UpsertBinding(r.Context(), h.DB, binding.UserID, binding.WelinkUserID, binding.Source, binding.BoundAt); err != nil {
+		slog.Warn("welink binding save failed", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to save the WeLink binding")
+		return
+	}
+	if target := h.welinkBindRedirectTarget(r.Context(), binding.WorkspaceID, "welink=bound"); target != "" {
+		http.Redirect(w, r, target, http.StatusFound)
+		return
+	}
+	resp, err := h.welinkBindingResponse(r.Context(), binding.UserID)
+	if err != nil {
+		slog.Warn("welink binding response failed", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load the WeLink binding")
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// welinkBindRedirectTarget builds the Apps page URL a browser callback lands
+// on, or "" when the app origin is not configured.
+func (h *Handler) welinkBindRedirectTarget(ctx context.Context, workspaceID, query string) string {
+	origin := strings.TrimRight(strings.TrimSpace(h.cfg.AppURL), "/")
+	if origin == "" {
+		return ""
+	}
+	var slug string
+	if workspaceID != "" {
+		_ = h.DB.QueryRow(ctx, `SELECT slug FROM workspace WHERE id = $1`, workspaceID).Scan(&slug)
+	}
+	if slug == "" {
+		_ = h.DB.QueryRow(ctx, `SELECT slug FROM workspace ORDER BY created_at ASC LIMIT 1`).Scan(&slug)
+	}
+	if slug == "" {
+		return origin + "/apps?" + query
+	}
+	return origin + "/" + slug + "/apps?" + query
+}
+
+// BindWelinkEmployeeNo is the fallback binding path: an employee number is
+// resolved to a WeLink userId through the read-only contact API.
+func (h *Handler) BindWelinkEmployeeNo(w http.ResponseWriter, r *http.Request) {
+	userID := requestUserID(r)
+	if userID == "" {
+		writeError(w, http.StatusUnauthorized, "sign in required")
+		return
+	}
+	var req EmployeeNoBindingRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	employeeNo := strings.TrimSpace(req.EmployeeNo)
+	if employeeNo == "" {
+		writeErrorCode(w, http.StatusBadRequest, "welink_employee_no_required", "employee_no is required")
+		return
+	}
+	upstream, err := h.welinkRealClient()
+	if err != nil {
+		writeErrorCode(w, http.StatusServiceUnavailable, "welink_not_configured", err.Error())
+		return
+	}
+	ctx := r.Context()
+	welinkUserID, err := upstream.LookupEmployeeNo(ctx, employeeNo)
+	if err != nil {
+		slog.Warn("welink employee lookup failed", append(logger.RequestAttrs(r), "error", err)...)
+		writeErrorCode(w, http.StatusBadGateway, "welink_employee_lookup_failed", err.Error())
+		return
+	}
+	if err := welink.UpsertBinding(ctx, h.DB, userID, welinkUserID, "employee_no", time.Now()); err != nil {
+		slog.Warn("welink binding save failed", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to save the WeLink binding")
+		return
+	}
+	resp, err := h.welinkBindingResponse(ctx, userID)
+	if err != nil {
+		slog.Warn("welink binding response failed", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load the WeLink binding")
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// UnbindWelink clears the caller's WeLink binding.
+func (h *Handler) UnbindWelink(w http.ResponseWriter, r *http.Request) {
+	userID := requestUserID(r)
+	if userID == "" {
+		writeError(w, http.StatusUnauthorized, "sign in required")
+		return
+	}
+	if err := welink.UnbindUser(r.Context(), h.DB, userID, time.Now()); err != nil {
+		slog.Warn("welink unbind failed", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to unbind WeLink")
+		return
+	}
+	resp, err := h.welinkBindingResponse(r.Context(), userID)
+	if err != nil {
+		slog.Warn("welink binding response failed", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to load the WeLink binding")
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}

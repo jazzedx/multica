@@ -672,7 +672,8 @@ requirement.
 
 `/cockpit/docs` 的默认分区新增「规格工作室」（`cockpit/docs/spec-studio.tsx` +
 `cockpit/docs/studio-model.ts`），原有四 Zone（概览 / 需求分析 / 阶段文档 / 知识引用）
-全部保留。工作台三栏：左栏把 `02 业务知识` 的 BP/BR/TM/RL/PN 条目归并为
+全部保留。工作台两栏（左队列 240px + 主区，容器查询断点 812px；见「工作台两栏布局与容器宽度适配（VTX-431）」）：
+左栏把 `02 业务知识` 的 BP/BR/TM/RL/PN 条目归并为
 MOD/FLOW/RULE/CONST 只读引用资产（`[+ 引用]` 挂载为 Copilot 上下文）并列出
 `03 阶段文档` 的 PRD/UED/契约文档；中栏在双屏联动 / 纯 PRD / 纯 UED / 覆盖率体检之间切换，
 PRD 按结构化 REQ 块解析字段表、交互规则与验收标准，UED 依据字段控件与 `IF … -> …`
@@ -1506,8 +1507,14 @@ move when the issue's project is bound to a non-default workflow.
 
 - `packages/custom-requirements/delivery-control/`：投影补充 `level`/`createdAt`/`updatedAt`/`sourceName`/`prdRefs` 与 `total`/`notSeeded`；`model.ts` 增加「需求层级」属性解析/写入。
 - `packages/custom-requirements/cockpit/research/`：新建 Epic 候选需求写入「需求层级」L0，文案改为 Epic。
-- `packages/custom-requirements/cockpit/dev/`：新增「研发 Issue」分区（`dev-issue-panel.tsx`），Feature/Story 队列、创建表单（目标项目/工作流与初始阶段预览/优先级）、关联 Issue 与阶段轨道；`cockpit-page.tsx` 传入 `projectRequirements` 并支持 `?zone=issues` 深链与头部「需求管理」入口。
+- `packages/custom-requirements/cockpit/dev/`：新增「研发 Issue」分区（`dev-issue-panel.tsx`），两栏结构（左 Feature/Story 单队列 + 中主区）：左栏按研发进度五态（全部 / 待 PRD/UED 完成 / 未创建 Issue / 研发中 / 阻塞 / 已交付）下拉筛选 + 搜索，不再有互斥页签，已有关联 Issue 的条目随时可选中再创建；中栏详情优先，创建表单（目标项目/工作流与初始阶段只读预览 + 不可修改说明/优先级）与关联 Issue 与阶段轨道唯一渲染在同一栏，点「再创建一个研发 Issue」切为创建表单、取消或成功后回详情并刷新；去掉原右栏，初始阶段与工作流保持只读（不新增逐 Issue 覆写）；`cockpit-page.tsx` 传入 `projectRequirements` 并支持 `?zone=issues` 深链与头部「需求管理」入口。
 - `packages/custom-requirements/management/`：新增「手工录入」Epic 弹窗（`manual-requirement-dialog.tsx`），在需求管理页直接创建带「需求」标签、需求层级 L0、项目归属与「## 来源追溯」的 Epic，无需跳转调研工作台。
+
+口径对齐（2026-12-25 设计评审，唯一口径见 `docs/requirement-management-design.md`「已确认口径」）：
+
+- **保留入口**：需求管理页保留「手工录入 Epic」（`manual-requirement-dialog.tsx`），与调研工作台新建 Epic 并存；研发工作台保留「工程师直接输入」轻量需求（`origin = direct_input`，来源显示「研发直接输入」），不强制全部经 Feature/Story。
+- **推送研发 = 纯推导**：不新增推送状态字段，也不写评论 / 属性标记；Feature/Story 的 `docState.prd` 与 `docState.ued` 均为 `confirmed` 时 `devState` 由 `needs_docs` 变为 `no_issue`，自动出现在研发工作台队列并可创建研发 Issue（`canCreateDevIssue`），取消确认即退出。
+- **研发 Issue 判定**：Feature/Story（L1、带「需求」标签）的子 Issue 中**不带「需求」标签**的条目即研发 Issue（`devIssuesOf` 过滤带「需求」标签的子 Issue）；工程师后续在 Multica 直接新建、挂在 Feature/Story 下且不带「需求」标签的普通子 Issue 同样计入，当前不引入显式标记。
 
 Seams in upstream files:
 
@@ -1517,6 +1524,28 @@ Seams in upstream files:
 | `apps/web/app/[workspaceSlug]/(dashboard)/cockpit/requirements/page.tsx` | one-line route wrapper rendering `RequirementManagementPage` | Low. Thin route adapter. |
 | `apps/desktop/src/renderer/src/routes.tsx` | one import + `cockpit/requirements` child route | Low. Thin route adapter. |
 | `apps/desktop/src/renderer/src/stores/tab-store.ts`, `tab-store.test.ts` | `sanitizeTabPath` passes `/cockpit/requirements` through unchanged (query params preserved); regression test | Low. Desktop tab-path normalization only. |
+
+## 需求管理首屏降噪（VTX-429）
+
+`packages/custom-requirements/management/` 的首屏布局收口：去掉 4 张指标卡与底部常驻的「当前筛选共 N 个 Epic」，`Epic` 总数只保留「全部」阶段页签计数；「待创建 Issue / 研发 Issue（进行中 · 已完成）/ 阻塞」收进阶段页签行右侧的紧凑统计（`CompactStats`，取 `managementMetrics(visible)`，随阶段页签与筛选同步）。阻塞口径统一为 `isBlockedNode(node)`，供「仅看阻塞」筛选与 `managementMetrics.blocked` 共用（数 Epic 行数），勾选「仅看阻塞」后统计阻塞数等于列表行数。筛选栏宽屏单行（`sm:flex-nowrap`，下拉限宽 160px），页头职责说明单行省略（不改按钮层级与入口，仍归 VTX-434）；表格行内纵向内边距 `py-2.5` → `py-2`（不改列与 372px 详情占位，仍归 VTX-430）；底部仅在服务端分页截断时提示。不改接口 / 表 / 迁移 / URL 参数 / 依赖。
+
+## 需求管理表格收列与详情按需抽屉（VTX-430）
+
+`packages/custom-requirements/management/` 的层级表格由 7 列收为 4 列（需求 / 层级、当前进展、研发 Issue、更新 / 操作；展开/收起按钮并入「需求 / 层级」列编号前，去掉「展开」「来源」「文档 / 拆分」列，来源与文档信息只保留在详情中）。表格改为 `table-fixed`、`min-w-[600px]`，列宽 自适应 / 136 / 284 / 136px，去掉原 `min-w-[1120px]`；标题与副信息 `truncate` + `title`，Issue chips 不换行并收紧内边距（`px-1.5`，284px 列内两两并排，Epic 行高 129px → 81px，1280×800 首屏可见 ≥ 8 行），Epic 阶段说明改为徽标 `title`，Feature 行不再重复首个研发 Issue 编号；选中行底色改为 `bg-surface-selected`。右侧常驻 372px 详情面板与未选中空占位删除，详情改为按需右侧 `Sheet`（新增 `requirement-sheet.tsx`，480px、小屏占满，标题「需求详情」），复用现有 `RequirementDetailPanel` 区块（去掉其 `aside` 外壳，标题层级改为 h3/h4）；关闭（Esc / 关闭按钮 / 遮罩）清除 `?req=` 并把焦点还给触发行，触发行被筛选隐藏时聚焦表格容器（`data-requirement-table`、`tabIndex=-1`）。不改接口 / 表 / 迁移 / URL 参数 / 依赖；`model.ts` 与 `use-management-requirements.ts` 不变。
+
+## 需求管理导航与页头入口收敛（VTX-434）
+
+需求管理从 FDE 工作台页头收进应用左侧 rail，成为与「FDE 工作台」并列的独立入口：新增 rail 空间 `requirements`（`RAIL_SPACES` 末尾；`spaceForPath` 先识别 `/cockpit/requirements`，`/cockpit/research|docs|dev|pipeline` 仍归 `cockpit`，`/requirements/*` 仍归 `work`），路由图标 `ListChecks`，`app-rail` 在 `cockpit` 之后追加条目，9 个 locale 的 `layout.nav.requirements` =「需求管理」；在需求管理页只点亮「需求管理」，不再点亮「FDE 工作台」。FDE 工作台页头的「需求管理」入口由外框按钮改为文字链接（`variant="link"`），三个工作台切换组、流水线控制台、选择器与快速录入不变。需求管理页头只保留主按钮「新建 Epic」（去调研工作台）与次级按钮「手工录入 Epic」（打开手工录入 Epic 弹窗）；移除页头「进入文档工作台」，仅在选中 Epic 后的详情面板操作区提供；无 Epic 的空态保留同样两条路径与主次。本地 rail 顺序 `multica_rail_order` 缺 `requirements` 时由既有 `resolveRailOrder` 插到 `cockpit` 之后，无需迁移。不新增接口 / 表 / 迁移 / URL 参数 / 依赖。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/core/paths/spaces.ts` | `AppSpaceId`、`RAIL_SPACES` 增 `requirements`；`spaceForPath` 先识别 `/cockpit/requirements` | Low. Registry entry only; other cockpit and `/requirements/*` routes keep their space. |
+| `packages/core/paths/route-icons.ts`, `packages/views/layout/route-icon-components.tsx` | `RouteIconName` 增 `ListChecks`；`resolveRouteIconName` 识别 `/cockpit/requirements`；组件登记 `ListChecks` | Low. Registry entries only. |
+| `packages/views/layout/app-rail.tsx` | `items` 增 `requirements` 条目（在 `cockpit` 之后） | Low. Rail entry only. |
+| `packages/views/locales/*/layout.json` | 9 个 locale 增 `nav.requirements` =「需求管理」 | Low. i18n keys only. |
+| `packages/ui/icons/drawings/drawings.mjs`（生成 `glyphs.ts` / `index.ts`） | `ListChecks` 补圆角主体（`icon-body`）供导航激活态着色 | Low. Glyph body marker only; name and meaning unchanged. |
+| `packages/custom-requirements/cockpit/cockpit-page.tsx` | 页头「需求管理」按钮 `variant="outline"` → `variant="link"` | Low. Own custom package UI. |
+| `packages/custom-requirements/management/{requirement-management-page.tsx,copy.ts}` | 页头移除「进入文档工作台」；`createEpic` 文案改为「新建 Epic」、`manualOpen` 改为「手工录入 Epic」，删除未使用的 `openDocsWorkbench` | Low. Own custom package UI. |
 
 ## 流水线控制台（原生数据只读投影）
 
@@ -1591,6 +1620,43 @@ Seams in upstream files:
 | `packages/views/feature-map/registry.ts`、`registry.test.ts`、`packages/views/locales/*/feature-map.json` | 功能地图登记 `settings_welink_notify` 设置项与 9 个 locale 的用途/关键词文案 | Low. 仅新增一条注册项与文案。 |
 | `packages/views/settings/components/settings-page.test.tsx` | 集成区页签清单补上「WeLink notifications」一条 | Low. 既有用例的期望列表随新页签更新一行。 |
 
+## WeLink 通知推送队列与 sender 骨架（VTX-409 A-2）
+
+在 A-1 配置面之上接上「事件 → 队列 → sender（mock 上游）→ 投递日志」全链路：`welink_push_queue` 逐收件人一行、`welink_delivery_log` 追加每次结果（已投递 / 退避重试中 / 失败 / 已过期）；sender 包 `server/internal/integrations/welink/` 按 02-evidence 契约复刻 51019（标记绑定 `needs_follow`，不重试）、48503/网络（指数退避 + 可配配额）、TTL 过期不补发，并带显式闸门 `MULTICA_WELINK_UPSTREAM`（默认 `mock`，保持 inert；`real` 未接线时关闭而非隐式兜底）。事件钩子两处：服务器采样器存样后评估运维告警写队列（`collectServerSample` 一行 seam）、`blocked_notifications.go` 在 email/Lark 之后写阻塞任务队列。绑定 OAuth/扫码 state 机骨架（HMAC 签名、过期、一次性 nonce、mock 回调换 userId）在 sender 包内，B 只接真实回调。配置页在 mock 闸门下显示「已接入（模拟上游）」与 mock 投递日志；`active` 的业务判定仍归 B。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/integrations/welink/*.go` | 新 fork-owned 包：发送契约/错误映射/退避/配额、mock 上游、dm 通知中心与可选 webhook 通道、绑定 state 机、ops 告警评估、队列读写与消费 worker 及单测 | Low. 新包，不依赖 handler / cmd。 |
+| `server/migrations/20261225072608_welink_push_queue{.up,.down}.sql`、`20261225073015_welink_push_queue_due_idx`、`20261225073023_welink_delivery_log_workspace_idx` | 新增 `welink_push_queue`、`welink_delivery_log` 表与两个 `CONCURRENTLY` 索引 | Low. 新表，无外键。 |
+| `server/internal/handler/welink_notify_fork.go`、`welink_notify_fork_test.go` | 配置响应 `installation.sender` 与真实投递日志查询；工作区删除同时清掉队列与日志 | Low. Fork-owned handler file。 |
+| `server/internal/handler/welink_ops_fork.go`、`welink_push_fork_test.go` | 发送闸门状态读取与 ops 告警入队钩子 | Low. Fork-owned handler file。 |
+| `server/internal/handler/handler.go` | `Handler.WelinkConfig welink.Config` 字段与 import | Low. 仅配置字段。 |
+| `server/internal/handler/workspace_server.go` | `collectServerSample` 存储样本后一行调用 `welinkNotifyOpsSample` | Medium. 上游函数体内一行 seam（无分支逻辑），CUSTOMIZATIONS 登记。 |
+| `server/internal/handler/workspace_delete_manifest_test.go` | 删除清单登记 `welink_push_queue` / `welink_delivery_log` 为随工作区删除 | Low. 仅清单登记。 |
+| `server/cmd/server/welink_push.go`、`welink_push_test.go`、`blocked_notifications.go`、`main.go` | 启动消费循环（按 env 闸门）；`blocked_notifications.go` 加 email/Lark 之后第三通道写队列（策略收件人 + 私有项目可见性过滤） | Low. 新增文件；blocked_notifications 仅新增一个可选字段与一次调用。 |
+| `packages/core/welink-notify/queries.ts` | `installation.sender` 与投递日志字段（queue_id / recipient_name / code / attempts / next_attempt_at / created_at） | Low. 追加字段。 |
+| `packages/views/welink-notify/*` | 已接入态（含 mock 上游提示）、投递日志行（已投递/退避重试中/失败/已过期）与 `needs_follow` 警示、i18n（en + zh-Hans） | Low. Own namespace `welink-notify`。 |
+
+## WeLink 绑定与发送端到端（VTX-410 B）
+
+在 A-2 管路上接入真实凭据与真实上游：平台管理员在设置页顶部「WeLink 应用接入」区块录入实例级 App ID / App Secret（secretbox 密封存 `welink_installation`，密钥 `MULTICA_WELINK_SECRET_KEY`，并在 `secretrekey` 登记轮换）；连接测试发送一条测试通知中心卡片，成功才把 `installation.status` 翻为 `active`，失败保持 `not_connected`。成员在 Connected Apps 应用页的 WeLink 卡片自助绑定（复用 A-2 的 OAuth/扫码 state 机，真实回调换 userId；工号兜底走通讯录只读接口），解绑与重新绑定均落 `welink_user_binding`。真实上游 `real.go` 按 02-evidence 契约调用 `messages/v2/send`（不传 publicAccID）与 webhook；`MULTICA_WELINK_UPSTREAM=real` 时消费循环走真实上游，缺密钥或凭据则关闭而非回退 mock。强提醒按「小微权限未获批」分支实现：严重告警在通知中心加「【严重】」标题前缀与说明文案，`StrongReminder` 配置位留给后续 XiaoweiChannel。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/integrations/welink/real.go`、`real_test.go` | 真实 WeLink 开放平台客户端：ticket 缓存、通知中心/ webhook、OAuth 换 userId、工号查询与契约单测 | Low. 新 fork-owned 文件。 |
+| `server/internal/integrations/welink/installation.go` | `welink_installation` 读取（secretbox 解密）与 `welink_user_binding` 读写辅助 | Low. 新 fork-owned 文件。 |
+| `server/internal/handler/welink_install_fork.go`、`welink_install_fork_test.go` | 凭据保存/连接测试、绑定 begin/callback/employee-no/status/unbind 端点与权限/隔离测试 | Low. 新 fork-owned handler 文件。 |
+| `server/internal/handler/welink_notify_fork.go` | 配置响应 `installation` 增加 `app_id` / `has_secret`（不回传密文） | Low. 追加字段。 |
+| `server/internal/handler/handler.go` | `Handler.WelinkBox` / `WelinkState` / `WelinkReal` 字段 | Low. 仅配置字段。 |
+| `server/cmd/server/welink_push.go` | 读取 `MULTICA_WELINK_SECRET_KEY` 装配 secretbox/state 机；`real` 闸门接真实上游 | Low. 新文件，原启动逻辑不变。 |
+| `server/cmd/server/router.go` | 注册 `/api/welink/notify/installation*` 与 `/api/welink/bind/*`（callback 走签名 state，其余 `RequireHumanActor`） | Low. 仅路由登记。 |
+| `server/internal/secretrekey/secretrekey.go` | 登记 `MULTICA_WELINK_SECRET_KEY` 的 `welink_installation.app_secret_encrypted` 目标 | Low. 追加一条目标。 |
+| `server/internal/integrations/welink/contract.go`、`store.go` | 严重告警在未获批强提醒时的标题前缀与说明文案 | Low. 仅文案常量与入队一处分支。 |
+| `packages/core/welink-notify/queries.ts` | 凭据保存/测试、绑定状态/发起/工号/解绑接口与 Zod schema；`installation.app_id` / `has_secret` | Low. 追加接口。 |
+| `packages/views/welink-notify/*` | 设置页顶部「WeLink 应用接入」区块（实例级标注、仅平台管理员可写、测试连接、轮换提示与绑定引导）及文案 | Low. Own namespace `welink-notify`。 |
+| `packages/views/apps/components/welink-binding-card.tsx`、`welink-binding-card.test.tsx`、`apps-page.tsx` | 应用页 WeLink 个人绑定卡片（扫码/OAuth、工号兜底、解绑/重连、三态回显；不含凭据输入） | Low. 新组件；apps-page 仅一行挂载。 |
+| `docker-compose.vertex-harness.yml`、`.env.example` | 透传 `MULTICA_WELINK_SECRET_KEY` / `MULTICA_WELINK_UPSTREAM` 与示例说明 | Low. 部署配置。 |
+
 ## 工作区侧边栏选中任务名称加重与悬停轮播（VTX-344）
 
 整个工作区侧边栏里，当前打开的任务无论从哪个列表（收件箱、固定、视图列表、项目树、无项目）进入，其任务名称在所有出现的位置都用中等字重（500）加粗；项目行、视图行、项目文件夹与未打开的任务行保持原字重。加粗与「点亮」高亮分开：高亮仍只落在点击进入的那一个列表（`litSource`），加粗按 `openIssueId` 贯穿全部列表。共用的选中态样式 `panelRowStateClass` 不改。
@@ -1632,3 +1698,82 @@ Seams in upstream files:
 | --- | --- | --- |
 | `packages/custom-overview/platform/zero-workspace-notice.tsx` | 提示条组件（`data-testid="platform-admin-zero-workspace"`），样式与文案自包含 | Low. Own custom package。 |
 | `apps/web/app/(auth)/workspaces/new/page.tsx` | 在 `<OnboardingFlow />` 前挂一行 `<ZeroWorkspaceNotice hasWorkspaces={wsList.length > 0} />` | Low. 一行 seam，不改引导流程。 |
+
+## 平台管理员页迁入设置「平台」分组（VTX-427）
+
+设置页新增「平台」分组，仅平台管理员可见；平台管理员管理页作为该分组下的 tab 复用现有 `PlatformAdminsPage`（`embedded` 模式去掉独立页头与滚动容器，数据查询与任命/移除逻辑不变）。账户菜单的「平台管理员」入口移除；旧路由 `/{slug}/platform/admins` 重定向到 `/{slug}/settings?tab=platform-admins`，避免双入口。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/views/settings/components/settings-page.tsx` | 可选 `extraPlatformTabs` prop；按 `globalAdminsOptions().is_platform_admin` 决定是否显示「平台」分组；不引入 custom 包依赖 | Low. 挂载点 adapter，未传 tab 时不查询、不显示。 |
+| `apps/web/app/[workspaceSlug]/(dashboard)/settings/settings-route-page.tsx`、`settings/page.tsx`、`settings/servers/page.tsx` | 薄路由适配：把 `PlatformAdminsPage embedded` 作为 `extraPlatformTabs` 交给 `SettingsPage` | Low. 仅 web 路由接线。 |
+| `packages/custom-overview/platform/platform-admins-page.tsx` | 新增 `embedded` prop：复用同一组件，仅省略页头与自身滚动容器；逻辑与查询不变 | Low. Own custom package。 |
+| `apps/web/app/[workspaceSlug]/(dashboard)/platform/admins/page.tsx` | 旧路由服务端重定向到设置「平台」tab | Low. 仅路由适配。 |
+| `packages/views/layout/account-menu.tsx` | 移除平台管理员入口及其查询 | Low. 单一菜单项。 |
+| `packages/views/locales/*/{settings,layout}.json` | 9 个 locale 增加 `page.groups.platform` / `page.tabs.platform_admins`，删除账户菜单 `account.platform_admins` | Low. Copy only. |
+| `packages/views/feature-map/registry-coverage.test.ts` | 更新 `platform` 路由的未登记原因（改为重定向到设置） | Low. 仅测试清单。 |
+
+## packages/custom-overview/platform-board (VTX-380, platform management board)
+
+Owns the instance-wide platform management board: `platform-board-page.tsx`,
+`platform-board-model.ts`, `platform-board-charts.tsx`, `queries.ts`,
+`use-platform-board-access.ts` and its own `platform-board` i18n namespace. The
+Go side lives in `server/internal/custom/platformusage/` (company mapping,
+scope parsing, project risk, origin folding) plus the thin handler adapter
+`server/internal/handler/company_usage_platform_fork.go`.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/core/feature-flags/keys.ts`, `index.ts` | `PLATFORM_ADMIN_GATE_FLAG = "platform_admin_gate"` export | Low, additive |
+| `packages/core/company-usage/queries.ts` | `company` / `scope` params on `getCompanyMemberActivity` / `companyMemberActivityOptions`; response schema gains `company`, `scope`, `comparison`, `project_rows`, workspace `origin`, task `blocked`, daily `commits`; `platformAdminAccessOptions()` | Low, additive |
+| `packages/views/boards/board-views.ts` | `"platform"` added to `BOARD_VIEWS` | Low, registry shape |
+| `packages/views/boards/board-view-icon.tsx` | `platform` icon (Shield) | Low |
+| `packages/views/boards/boards-page.tsx` | optional `platformView` prop and a `boardView === "platform"` branch that renders it; keeps `views` free of custom imports | Low, additive |
+| `packages/views/boards/locales/*.json` | `platform.title` / `nav.platform` and sync strings (board header types read the view block) | Low, additive |
+| `packages/views/feature-map/registry.ts` | `boards_platform` section (first in Boards) and `boards_platform_admin` entry; `platformAdmin` on `FeatureEntry` / `FeatureViewer`; `isFeatureVisible` hides it only while `platform_admin_gate` is on and the viewer is not a platform administrator | Low, registry shape |
+| `packages/views/feature-map/use-feature-entries.ts` | `useFeatureViewer` reads `is_platform_admin` only while the gate is on (no request when off) | Low |
+| `packages/views/feature-map/registry-coverage.test.ts` | unlisted redirect routes (`cockpit`, `delivery`, `omac`, `requirements`, `company-usage`) recorded | Low, test only |
+| `packages/views/locales/*/feature-map.json` | `boards_platform` section, `boards_platform_admin` purpose/keywords, and the renamed overview name in `boards_overview` keywords | Low |
+| `packages/views/locales/{en,zh-Hans,zh-Hant}/overview.json` | `nav_overview`: Workspace overview / 工作区总览 / 工作區總覽 | Low |
+| `packages/views/layout/app-rail.tsx` | removes the old `CompanyUsageRailEntry` mount | Low |
+| `packages/views/company-usage/company-usage-rail.tsx`, `index.ts` | old rail entry removed (file + its test deleted; export dropped) | Low |
+| `packages/views/package.json` | exports `./common/use-viewing-timezone`, `./boards/board-live-sync` and `./boards/board-accordion-section` for the custom board | Low |
+| `packages/views/boards/board-live-sync.tsx` | optional `intervalMs` prop (default unchanged) so the platform board header runs the shared breathing light + hourglass on its own 3-minute cycle | Low, additive |
+| `packages/views/boards/board-accordion-section.tsx` | new shared board section accordion (Base UI `Collapsible`, height + opacity motion); the platform board and the task/ops boards use it so every section expands and collapses the same way (VTX-426) | Low, new shared component |
+| `apps/web/app/[workspaceSlug]/(dashboard)/boards/page.tsx` | thin route adapter: renders `BoardsPage` with `platformView={<PlatformBoardPage />}` | Low |
+| `apps/web/app/[workspaceSlug]/(dashboard)/company-usage/page.tsx` | redirects to `/{slug}/boards?view=platform` (kept for one release) | Low |
+| `server/internal/featureflags/keys.go` | `PlatformAdminGate = "platform_admin_gate"` + `PlatformAdminGateEnabled`, published in `EvaluateFrontendPublicFlags` | Low, additive |
+| `server/internal/handler/company_admin_workspace.go` | `platformAdminViewer(r)`: gate off = any signed-in user; gate on = `IsPlatformAdmin` only (no legacy union) | Low, new function |
+| `server/internal/handler/company_usage_fork.go` | handlers use `platformAdminViewer`; parse `company` / `scope`; response gains `company`, `scope`, `comparison`, `project_rows`, workspace `origin` and `blocked` | Medium, existing handlers |
+| `server/internal/handler/company_usage_platform_fork.go` | thin adapter over `platformusage`: previous-period comparison, per-workspace commit origins, project rows, per-workspace blocked tasks | Low, new file |
+| `server/migrations/20261225015508_platform_admin_backfill.{up,down}.sql` | one-time seed of the admin workspace's owners/admins into `global_admin` (`appointed_by` = migration source marker) | Low, idempotent |
+| `server/internal/handler/company_usage_fork_test.go` | fixture seeds the admin workspace's owner/admin into `global_admin`, matching the migration; access tests follow the gate semantics | Low, test only |
+
+## 任务上下文一键导出（VTX-411）
+
+任务详情页可一键导出任务的完整上下文，便于切换到其他 Agent CLI 继续执行。导出文档为 Markdown，包含任务字段与完整描述、项目与说明、当前工作流步骤及其指令、父子任务、完整评论串（含回复、置顶/已解决/已删除标记，作者与时间）以及最近 20 条执行记录。渲染逻辑（线程树、Markdown 排版、文件名清洗）全部放在 `server/internal/custom/issueexport/`，处理器与 CLI 只是薄适配。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/custom/issueexport/{export.go,export_test.go}` | 导出文档结构、评论线程树、Markdown 渲染、文件名清洗与格式解析（纯函数，无数据库依赖） | Low. Own custom package. |
+| `server/internal/handler/issue_context_export.go`、`issue_context_export_test.go` | 薄适配：`loadIssueForUser` 鉴权，复用既有查询（标签、子任务、项目/工作流、评论列表、任务列表）组装文档，返回 `text/markdown` 附件；`GET /api/issues/{id}/context/export?format=markdown` | Low. 新文件，复用既有权限与查询。 |
+| `server/cmd/server/router.go` | 在 `/api/issues/{id}` 组的 `/context` 旁增一行 `r.Get("/context/export", h.ExportIssueContext)` | Low. 仅路由登记。 |
+| `server/cmd/multica/cmd_issue_export.go`、`cmd_issue_export_test.go` | 新 CLI 子命令 `multica issue export <id> [-o <path>] [--format markdown]`，通过 `GetBytes` 下载导出文档，不传 `-o` 时输出到 stdout | Low. Own CLI file，独立 `init()` 注册。 |
+| `packages/core/api/client.ts` | `exportIssueContext(issueId)`：带 workspace 头请求导出接口，解析 `Content-Disposition` 文件名并返回文本 | Low. 新增方法，不改既有方法。 |
+| `packages/views/issues/actions/issue-context-export.ts`、`issue-context-export.test.ts`、`use-issue-actions.ts` | 下载工具与 `exportContext` action（成功/失败 toast） | Low. 新增 action 字段与文件。 |
+| `packages/views/issues/actions/issue-actions-menu-items.tsx` | 完整菜单（非侧边栏）在复制操作下方新增「导出上下文」项 | Low. 单个菜单项。 |
+| `packages/views/issues/components/issue-detail.tsx` | 标题栏「⋯」菜单左侧新增下载图标按钮，一次点击即导出 | Low. 单个图标按钮。 |
+| `packages/views/locales/*/issues.json` | 9 个 locale 的 `actions.export_context` / `export_context_success` / `export_context_failed` 文案 | Low. Copy only. |
+| `apps/docs/content/docs/{issues,cli}*.mdx` | 7 个语言版本的「导出上下文」与 `multica issue export` 说明 | Low. Docs only. |
+
+## 工作台两栏布局与容器宽度适配（VTX-431）
+
+文档工作台「规格工作室」与研发工作台「研发 Issue」分区由三栏固定宽度改为「左队列 + 右侧主区」两栏，断点从视口 `xl`（1280px）改为容器查询，第三栏内容收进主区（文档为页签；研发工作台在 VTX-432 去重后关联 Issue 已并入主区详情，无独立第三栏）。不新增接口、表、迁移、配置或依赖。
+
+- `packages/custom-requirements/cockpit/docs/spec-studio.tsx`：外层 `@container/wb`，内层网格 `grid-cols-1 @min-[812px]/wb:grid-cols-[240px_minmax(0,1fr)]`（812 = 左队列 240 + 间距 12 + 主区最小 560；容器查询不能作用于容器自身，故外层容器 + 内层网格）；左栏 `aside` 在窄容器隐藏，顶部出现「素材与归档 (N)」按钮（`data-queue-toggle`），点击以左侧 `Sheet` 打开同一内容；原右栏 Copilot 改为主区「Copilot 文档产物」页签（`data-studio-tab="copilot"`），与「PRD / UED 画布」页签（默认）切换，`applyDraft` 成功后自动回到画布页签；主区 `@container/main`，双屏联动 `@min-[960px]/main:grid-cols-2`，不足时上下堆叠。
+- `packages/custom-requirements/cockpit/dev/dev-issue-panel.tsx`：外层 `@container/wb` 与相同的内层两栏网格（`data-issue-panel`）；左队列在窄容器隐藏，顶部出现「队列 (N)」按钮（`data-queue-toggle`）以左侧 `Sheet` 打开同一队列；与 VTX-432 的单队列（研发进度筛选 + 搜索）与详情内关联 Issue / 阶段轨道合并，不改队列语义、表单字段与内容去重口径。
+- 保持 `?zone=issues`、`?req=` 等 URL 深链与选中态；页签与队列抽屉开关不改选中态与 URL。
+- `packages/custom-requirements/cockpit/docs/copy.ts`、`cockpit/dev/copy.ts`：新增主区页签、队列按钮与抽屉标题文案。
+- 测试：`cockpit/docs/docs-workbench.test.tsx`、`cockpit/dev/dev-workbench.test.tsx` 同步更新布局、页签切换、窄容器队列抽屉与深链回归用例。

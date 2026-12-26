@@ -912,7 +912,8 @@
       "workflows": "Fluxos de trabalho",
       "voice_input": "Entrada de voz",
       "multica_mcp": "Multica MCP",
-      "welink_notify": "Notificações do WeLink"
+      "welink_notify": "Notificações do WeLink",
+      "platform_admins": "Administradores da plataforma"
     },
     "groups": {
       "integrations": "Integrations",
@@ -921,7 +922,8 @@
       "workspace": "Espaço de trabalho",
       "issues": "Tarefas e fluxos",
       "connections": "Conexões e extensões",
-      "device": "Este dispositivo"
+      "device": "Este dispositivo",
+      "platform": "Plataforma"
     },
     "navigate": "Ir para a página de configurações",
     "search": "Buscar configurações",
@@ -1569,6 +1571,7 @@
     "webhook_done": "Já salvei",
     "access_title": "Access settings",
     "access_description": "How this code host is reached and which identity it acts with.",
+    "http_direct_only": "This instance uses an HTTP address, so it connects directly without a relay station.",
     "access_save": "Save",
     "access_saved": "Access settings saved",
     "access_save_failed": "Could not save access settings",
@@ -3117,6 +3120,13 @@
     "upstream_commits": "Commits upstream",
     "contributors": "Contribuições por autor",
     "author": "Autor",
+    "platform_user": "Usuário da plataforma",
+    "platform_user_auto": "Correspondência automática",
+    "platform_user_manual": "Vinculado manualmente",
+    "platform_user_unmatched": "Sem correspondência",
+    "platform_user_saved": "Usuário da plataforma atualizado.",
+    "platform_user_save_failed": "Não foi possível atualizar o usuário da plataforma.",
+    "platform_user_hint": "Escolha o membro do espaço de trabalho associado a cada autor. Mantenha a correspondência automática para usar as regras integradas.",
     "changes": "Arquivos alterados",
     "binary": "Arquivo binário. Diferenças por linha indisponíveis.",
     "truncated": "O host retornou uma diferença parcial.",
@@ -3190,7 +3200,8 @@
     "relay_host_untrusted": "Peça ao operador do relé que confira o host e a porta e registre a chave verificada do host no arquivo ~/.ssh/known_hosts da conta que executa o relé.",
     "invalid_connection": "Verifique o host, a autenticação e o diretório autorizado.",
     "test_connection": "Testar conexão",
-    "save": "Salvar conexão"
+    "save": "Salvar conexão",
+    "refreshed_at": "Atualizado em"
   },
   "identity": {
     "title": "Connected accounts",

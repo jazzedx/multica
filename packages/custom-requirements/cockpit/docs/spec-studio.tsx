@@ -1,6 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { docDetailOptions, useCreateDoc, useUpdateDoc } from "@multica/core/docs";
@@ -18,6 +26,7 @@ import {
 } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@multica/ui/components/ui/sheet";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { cn } from "@multica/ui/lib/utils";
 import { useAssistantAgent } from "../assistant-picker";
@@ -171,6 +180,9 @@ export function SpecStudio({
   const [localPrdDoc, setLocalPrdDoc] = useState<StudioDocRef | null>(null);
   const [localUedDoc, setLocalUedDoc] = useState<StudioDocRef | null>(null);
   const [viewMode, setViewMode] = useState<StudioView>("split");
+  const [mainTab, setMainTab] = useState<"canvas" | "copilot">("canvas");
+  const [queueOpen, setQueueOpen] = useState(false);
+  const mainTabsId = useId();
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [creatingDoc, setCreatingDoc] = useState(false);
@@ -714,6 +726,7 @@ export function SpecStudio({
         }
         setPrdDirty(false);
         setNotice(DOCS_COPY.studio.archiveAppliedPrd);
+        setMainTab("canvas");
         onRefreshCatalog();
         onChanged();
       } catch (applyError) {
@@ -731,6 +744,7 @@ export function SpecStudio({
         setUedChoice(saved.docId);
         setViewMode("ued");
         setNotice(DOCS_COPY.studio.archiveAppliedUed);
+        setMainTab("canvas");
         onRefreshCatalog();
         onChanged();
       } catch (applyError) {
@@ -754,6 +768,7 @@ export function SpecStudio({
         setPrdDirty(false);
       }
       setNotice(DOCS_COPY.studio.archiveAppliedState);
+      setMainTab("canvas");
       onRefreshCatalog();
       onChanged();
     } catch (applyError) {
@@ -927,14 +942,35 @@ export function SpecStudio({
     </button>
   );
 
+  const onMainTabKeyDown = (
+    event: KeyboardEvent<HTMLButtonElement>,
+    current: "canvas" | "copilot",
+  ) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const next = current === "canvas" ? "copilot" : "canvas";
+    setMainTab(next);
+    document.getElementById(`${mainTabsId}-tab-${next}`)?.focus();
+  };
+
   return (
-    <div
-      className="grid min-h-0 min-w-0 flex-1 gap-3 xl:grid-cols-[260px_minmax(0,1fr)_340px]"
-      data-spec-studio
-    >
+    <div className="@container/wb flex min-h-0 min-w-0 flex-1 flex-col" data-spec-studio>
+      <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-3 @min-[812px]/wb:grid-cols-[240px_minmax(0,1fr)]">
+      <div className="col-span-full @min-[812px]/wb:hidden">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          data-queue-toggle
+          onClick={() => setQueueOpen(true)}
+        >
+          {DOCS_COPY.studio.queueToggle(assets.length)}
+        </Button>
+      </div>
+
       <aside
         aria-label={DOCS_COPY.studio.leftColumnLabel}
-        className="flex min-h-0 min-w-0 flex-col gap-3 overflow-hidden rounded-xl border bg-card p-3"
+        className="hidden min-h-0 min-w-0 flex-col gap-3 overflow-hidden rounded-xl border bg-card p-3 @min-[812px]/wb:flex"
       >
         <div>
           <h3 className="text-label font-semibold">{DOCS_COPY.studio.assetsTitle}</h3>
@@ -1116,166 +1152,401 @@ export function SpecStudio({
         </div>
       </aside>
 
+      <Sheet open={queueOpen} onOpenChange={setQueueOpen}>
+        <SheetContent side="left" className="w-[min(320px,85vw)] overflow-y-auto">
+          <SheetHeader>
+            <SheetTitle>{DOCS_COPY.studio.queueSheetTitle}</SheetTitle>
+          </SheetHeader>
+          <div className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto px-4 pb-4">
+            <div>
+              <h3 className="text-label font-semibold">{DOCS_COPY.studio.assetsTitle}</h3>
+              <p className="mt-0.5 text-caption text-muted-foreground">
+                {DOCS_COPY.studio.assetsHint}
+              </p>
+            </div>
+            {assets.length === 0 ? (
+              <p className="rounded-lg border border-dashed px-2.5 py-2 text-caption text-muted-foreground">
+                {DOCS_COPY.studio.assetsEmpty}
+              </p>
+            ) : (
+              <div className="grid max-h-[42%] gap-2 overflow-y-auto pr-1">
+                {ASSET_DOMAIN_ORDER.map((domain) => {
+                  const domainAssets = assets.filter((asset) => asset.domain === domain);
+                  if (domainAssets.length === 0) return null;
+                  return (
+                    <section
+                      key={domain}
+                      aria-label={DOCS_COPY.studio.domainLabels[domain]}
+                      data-asset-domain={domain}
+                      className="grid gap-1"
+                    >
+                      <h4 className="text-caption font-medium text-muted-foreground">
+                        {DOCS_COPY.studio.domainLabels[domain]}
+                      </h4>
+                      <ul className="grid gap-1">
+                        {domainAssets.map((asset) => {
+                          const referenced = mountedIds.includes(asset.id);
+                          return (
+                            <li
+                              key={asset.id}
+                              data-asset={asset.id}
+                              className="flex min-w-0 items-start justify-between gap-1.5 rounded-lg border bg-background px-2 py-1.5"
+                            >
+                              <div className="min-w-0">
+                                <p className="break-words text-caption font-medium text-foreground">
+                                  <span className="mr-1 font-mono text-muted-foreground">
+                                    {asset.id}
+                                  </span>
+                                  {asset.title}
+                                </p>
+                                <Badge
+                                  variant={asset.locked ? "secondary" : "outline"}
+                                  className="mt-1"
+                                >
+                                  {asset.locked
+                                    ? DOCS_COPY.studio.assetLocked
+                                    : DOCS_COPY.studio.assetPending}
+                                </Badge>
+                              </div>
+                              <Button
+                                type="button"
+                                size="xs"
+                                variant={referenced ? "secondary" : "outline"}
+                                aria-label={DOCS_COPY.studio.assetReferenceLabel(asset.id)}
+                                aria-pressed={referenced}
+                                onClick={() => toggleMounted(asset.id)}
+                              >
+                                {referenced ? (
+                                  <Check aria-hidden="true" />
+                                ) : (
+                                  <Plus aria-hidden="true" />
+                                )}
+                                {referenced
+                                  ? DOCS_COPY.studio.assetReferenced
+                                  : DOCS_COPY.studio.assetReference}
+                              </Button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </section>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="min-h-0 flex-1 overflow-y-auto border-t pt-3">
+              <h3 className="text-label font-semibold">{DOCS_COPY.studio.archiveTitle}</h3>
+              <div className="mt-2 grid gap-2.5">
+                <section aria-label={DOCS_COPY.studio.archivePrdFolder} className="grid gap-1">
+                  <h4 className="text-caption font-medium text-muted-foreground">
+                    {DOCS_COPY.studio.archivePrdFolder}
+                  </h4>
+                  {prdDocs.length === 0 ? (
+                    <p className="text-caption text-muted-foreground">
+                      {DOCS_COPY.studio.archivePrdEmpty}
+                    </p>
+                  ) : (
+                    <ul className="grid gap-1">
+                      {prdDocs.map((doc) => (
+                        <li key={doc.docId}>
+                          <button
+                            type="button"
+                            data-prd-doc={doc.docId}
+                            aria-pressed={activePrdRef?.docId === doc.docId}
+                            aria-label={DOCS_COPY.studio.archiveSelectLabel(doc.title)}
+                            onClick={() => setPrdChoice(doc.docId)}
+                            className={cn(
+                              "flex w-full min-w-0 items-center gap-1.5 rounded-lg border px-2 py-1.5 text-left text-caption transition-colors duration-150",
+                              "hover:bg-muted/40",
+                              focusRing(),
+                              "motion-reduce:transition-none",
+                              activePrdRef?.docId === doc.docId
+                                ? "border-primary/40 bg-primary/5 font-medium"
+                                : "bg-background",
+                            )}
+                          >
+                            <FileText className="size-3.5 shrink-0" aria-hidden="true" />
+                            <span className="min-w-0 break-words">{doc.title}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+
+                <section aria-label={DOCS_COPY.studio.archiveUedFolder} className="grid gap-1">
+                  <h4 className="text-caption font-medium text-muted-foreground">
+                    {DOCS_COPY.studio.archiveUedFolder}
+                  </h4>
+                  {uedDocs.length === 0 ? (
+                    <p className="text-caption text-muted-foreground">
+                      {DOCS_COPY.studio.archiveUedEmpty}
+                    </p>
+                  ) : (
+                    <ul className="grid gap-1">
+                      {uedDocs.map((doc) => (
+                        <li key={doc.docId}>
+                          <button
+                            type="button"
+                            data-ued-doc={doc.docId}
+                            aria-pressed={activeUedRef?.docId === doc.docId}
+                            aria-label={DOCS_COPY.studio.archiveSelectLabel(doc.title)}
+                            onClick={() => setUedChoice(doc.docId)}
+                            className={cn(
+                              "flex w-full min-w-0 items-center gap-1.5 rounded-lg border px-2 py-1.5 text-left text-caption transition-colors duration-150",
+                              "hover:bg-muted/40",
+                              focusRing(),
+                              "motion-reduce:transition-none",
+                              activeUedRef?.docId === doc.docId
+                                ? "border-primary/40 bg-primary/5 font-medium"
+                                : "bg-background",
+                            )}
+                          >
+                            <FileText className="size-3.5 shrink-0" aria-hidden="true" />
+                            <span className="min-w-0 break-words">{doc.title}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+
+                <section aria-label={DOCS_COPY.studio.archiveAdrFolder} className="grid gap-1">
+                  <h4 className="text-caption font-medium text-muted-foreground">
+                    {DOCS_COPY.studio.archiveAdrFolder}
+                  </h4>
+                  {decisionDocs.length === 0 ? (
+                    <p className="text-caption text-muted-foreground">
+                      {DOCS_COPY.studio.archiveDecisionEmpty}
+                    </p>
+                  ) : (
+                    <ul className="grid gap-1">
+                      {decisionDocs.map((doc) => (
+                        <li
+                          key={doc.docId ?? doc.docTitle}
+                          className="flex min-w-0 items-center gap-1.5 rounded-lg border bg-background px-2 py-1.5 text-caption"
+                        >
+                          <FileText className="size-3.5 shrink-0" aria-hidden="true" />
+                          <span className="min-w-0 break-words">{doc.docTitle}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              </div>
+            </div>
+          </div>
+        </SheetContent>
+      </Sheet>
+
       <main
         aria-label={DOCS_COPY.studio.centerColumnLabel}
-        className="flex min-h-0 min-w-0 flex-col gap-3"
+        className="@container/main flex min-h-0 min-w-0 flex-col gap-3"
       >
-        <div className="flex flex-wrap items-start justify-between gap-2 rounded-xl border bg-card px-3 py-2.5">
-          <div className="min-w-0">
-            <h2 className="font-heading text-title-sm font-semibold">
-              {DOCS_COPY.studio.title}
-            </h2>
-            <p className="mt-0.5 text-caption text-muted-foreground">
-              {activePrdRef
-                ? DOCS_COPY.studio.versionLabel(
-                    `${activePrdRef.title}${activePrdRef.revision !== null ? ` · revision ${activePrdRef.revision}` : ""}`,
-                  )
-                : DOCS_COPY.studio.prdEmptyTitle}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
+        <div
+          role="tablist"
+          aria-label={DOCS_COPY.studio.mainTabsLabel}
+          className="flex flex-wrap items-center gap-1 self-start rounded-lg bg-muted/60 p-1"
+        >
+          {(
+            [
+              ["canvas", DOCS_COPY.studio.tabCanvas],
+              ["copilot", DOCS_COPY.studio.tabCopilot],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
               type="button"
-              size="sm"
-              variant="outline"
-              disabled={!activeReq}
-              onClick={exportSpec}
-            >
-              <Download aria-hidden="true" />
-              {DOCS_COPY.studio.exportSpec}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              disabled={syncing}
-              onClick={() => void syncToKnowledgeBase()}
-            >
-              {syncing ? (
-                <LoaderCircle
-                  className="animate-spin motion-reduce:animate-none"
-                  aria-hidden="true"
-                />
-              ) : (
-                <ArrowRight aria-hidden="true" />
+              role="tab"
+              id={`${mainTabsId}-tab-${key}`}
+              data-studio-tab={key}
+              aria-selected={mainTab === key}
+              aria-controls={`${mainTabsId}-panel-${key}`}
+              tabIndex={mainTab === key ? 0 : -1}
+              onClick={() => setMainTab(key)}
+              onKeyDown={(event) => onMainTabKeyDown(event, key)}
+              className={cn(
+                "rounded-md px-3 py-1.5 text-label transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
+                "hover:text-foreground",
+                focusRing(),
+                "motion-reduce:transition-none",
+                mainTab === key
+                  ? "bg-background font-medium text-foreground shadow-sm"
+                  : "text-muted-foreground",
               )}
-              {syncing ? DOCS_COPY.studio.syncingKb : DOCS_COPY.studio.syncKb}
-            </Button>
-          </div>
+            >
+              {label}
+            </button>
+          ))}
         </div>
 
         <div
-          role="group"
-          aria-label={DOCS_COPY.studio.viewSwitcherLabel}
-          className="flex flex-wrap items-center gap-1 rounded-lg bg-muted/60 p-1"
+          role="tabpanel"
+          id={`${mainTabsId}-panel-canvas`}
+          aria-labelledby={`${mainTabsId}-tab-canvas`}
+          hidden={mainTab !== "canvas"}
+          className="flex min-h-0 min-w-0 flex-1 flex-col gap-3"
         >
-          {viewButton("split", DOCS_COPY.studio.viewSplit)}
-          {viewButton("prd", DOCS_COPY.studio.viewPrd)}
-          {viewButton("ued", DOCS_COPY.studio.viewUed)}
-          {viewButton("coverage", DOCS_COPY.studio.viewCoverage)}
+          <div className="flex flex-wrap items-start justify-between gap-2 rounded-xl border bg-card px-3 py-2.5">
+            <div className="min-w-0">
+              <h2 className="font-heading text-title-sm font-semibold">
+                {DOCS_COPY.studio.title}
+              </h2>
+              <p className="mt-0.5 text-caption text-muted-foreground">
+                {activePrdRef
+                  ? DOCS_COPY.studio.versionLabel(
+                      `${activePrdRef.title}${activePrdRef.revision !== null ? ` · revision ${activePrdRef.revision}` : ""}`,
+                    )
+                  : DOCS_COPY.studio.prdEmptyTitle}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!activeReq}
+                onClick={exportSpec}
+              >
+                <Download aria-hidden="true" />
+                {DOCS_COPY.studio.exportSpec}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={syncing}
+                onClick={() => void syncToKnowledgeBase()}
+              >
+                {syncing ? (
+                  <LoaderCircle
+                    className="animate-spin motion-reduce:animate-none"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <ArrowRight aria-hidden="true" />
+                )}
+                {syncing ? DOCS_COPY.studio.syncingKb : DOCS_COPY.studio.syncKb}
+              </Button>
+            </div>
+          </div>
+
+          <div
+            role="group"
+            aria-label={DOCS_COPY.studio.viewSwitcherLabel}
+            className="flex flex-wrap items-center gap-1 rounded-lg bg-muted/60 p-1"
+          >
+            {viewButton("split", DOCS_COPY.studio.viewSplit)}
+            {viewButton("prd", DOCS_COPY.studio.viewPrd)}
+            {viewButton("ued", DOCS_COPY.studio.viewUed)}
+            {viewButton("coverage", DOCS_COPY.studio.viewCoverage)}
+          </div>
+
+          {notice ? (
+            <p
+              role="status"
+              className="rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground"
+            >
+              {notice}
+            </p>
+          ) : null}
+          {error ? (
+            <p
+              role="alert"
+              className="flex items-start gap-1.5 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-caption text-destructive"
+            >
+              <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 break-words">{error}</span>
+            </p>
+          ) : null}
+
+          {changedRuleIds.length > 0 ? (
+            <div
+              role="alert"
+              data-ripple-bar
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-caption text-amber-900"
+            >
+              <div className="min-w-0">
+                <p className="font-medium">
+                  {DOCS_COPY.studio.rippleTitle(changedRuleIds.join("、"))}
+                </p>
+                <p className="mt-0.5">{DOCS_COPY.studio.rippleHint}</p>
+              </div>
+              <Button type="button" size="xs" variant="outline" onClick={syncRipple}>
+                {DOCS_COPY.studio.rippleSync}
+              </Button>
+            </div>
+          ) : null}
+
+          {viewMode === "coverage" ? (
+            <StudioCoverageView
+              report={coverage}
+              spec={spec}
+              onLocateRule={locateUncoveredRule}
+            />
+          ) : (
+            <div
+              className={cn(
+                "grid min-h-0 gap-3",
+                viewMode === "split" ? "@min-[960px]/main:grid-cols-2" : "grid-cols-1",
+              )}
+            >
+              {viewMode !== "ued" ? (
+                <StudioPrdPane
+                  activePrdRef={activePrdRef}
+                  loading={prdDetail.isLoading && !prdDraft}
+                  loadError={prdDetail.isError ? DOCS_COPY.studio.prdLoadFailed : null}
+                  creatingDoc={creatingDoc}
+                  savingPrd={savingPrd}
+                  prdDirty={prdDirty}
+                  spec={spec}
+                  activeReqId={activeReq?.id ?? null}
+                  editingReqId={editingReqId}
+                  editForm={editForm}
+                  onSelectReq={setSelectedReqId}
+                  onStartEdit={startEdit}
+                  onCancelEdit={() => {
+                    setEditingReqId(null);
+                    setEditForm(null);
+                  }}
+                  onChangeEdit={(next) => setEditForm(next)}
+                  onApplyEdit={applyEdit}
+                  onCreatePrd={() => void createPrdDocument()}
+                  onSavePrd={() => void savePrd()}
+                />
+              ) : null}
+              {viewMode !== "prd" ? (
+                <StudioUedPane
+                  model={uedModel}
+                  evaluation={uedEvaluation}
+                  values={uedValues}
+                  touched={uedTouched}
+                  submitted={uedSubmitted}
+                  success={uedSuccess}
+                  viewport={uedViewport}
+                  onChangeViewport={setUedViewport}
+                  onChangeValue={onUedValueChange}
+                  onBlurField={markUedTouched}
+                  onSubmit={submitUed}
+                  onExportDemo={exportDemo}
+                  creatingDoc={creatingDoc}
+                  creatingUed={!activeUedRef}
+                  onSaveUed={() => void saveUed()}
+                  savingUed={savingUed}
+                  onCreateUed={() => void createUedDocument()}
+                />
+              ) : null}
+            </div>
+          )}
         </div>
 
-        {notice ? (
-          <p
-            role="status"
-            className="rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground"
-          >
-            {notice}
-          </p>
-        ) : null}
-        {error ? (
-          <p
-            role="alert"
-            className="flex items-start gap-1.5 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-caption text-destructive"
-          >
-            <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-            <span className="min-w-0 break-words">{error}</span>
-          </p>
-        ) : null}
-
-        {changedRuleIds.length > 0 ? (
-          <div
-            role="alert"
-            data-ripple-bar
-            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-caption text-amber-900"
-          >
-            <div className="min-w-0">
-              <p className="font-medium">
-                {DOCS_COPY.studio.rippleTitle(changedRuleIds.join("、"))}
-              </p>
-              <p className="mt-0.5">{DOCS_COPY.studio.rippleHint}</p>
-            </div>
-            <Button type="button" size="xs" variant="outline" onClick={syncRipple}>
-              {DOCS_COPY.studio.rippleSync}
-            </Button>
-          </div>
-        ) : null}
-
-        {viewMode === "coverage" ? (
-          <StudioCoverageView
-            report={coverage}
-            spec={spec}
-            onLocateRule={locateUncoveredRule}
-          />
-        ) : (
-          <div
-            className={cn(
-              "grid min-h-0 gap-3",
-              viewMode === "split" ? "xl:grid-cols-2" : "grid-cols-1",
-            )}
-          >
-            {viewMode !== "ued" ? (
-              <StudioPrdPane
-                activePrdRef={activePrdRef}
-                loading={prdDetail.isLoading && !prdDraft}
-                loadError={prdDetail.isError ? DOCS_COPY.studio.prdLoadFailed : null}
-                creatingDoc={creatingDoc}
-                savingPrd={savingPrd}
-                prdDirty={prdDirty}
-                spec={spec}
-                activeReqId={activeReq?.id ?? null}
-                editingReqId={editingReqId}
-                editForm={editForm}
-                onSelectReq={setSelectedReqId}
-                onStartEdit={startEdit}
-                onCancelEdit={() => {
-                  setEditingReqId(null);
-                  setEditForm(null);
-                }}
-                onChangeEdit={(next) => setEditForm(next)}
-                onApplyEdit={applyEdit}
-                onCreatePrd={() => void createPrdDocument()}
-                onSavePrd={() => void savePrd()}
-              />
-            ) : null}
-            {viewMode !== "prd" ? (
-              <StudioUedPane
-                model={uedModel}
-                evaluation={uedEvaluation}
-                values={uedValues}
-                touched={uedTouched}
-                submitted={uedSubmitted}
-                success={uedSuccess}
-                viewport={uedViewport}
-                onChangeViewport={setUedViewport}
-                onChangeValue={onUedValueChange}
-                onBlurField={markUedTouched}
-                onSubmit={submitUed}
-                onExportDemo={exportDemo}
-                creatingDoc={creatingDoc}
-                creatingUed={!activeUedRef}
-                onSaveUed={() => void saveUed()}
-                savingUed={savingUed}
-                onCreateUed={() => void createUedDocument()}
-              />
-            ) : null}
-          </div>
-        )}
-      </main>
-
-      <aside
-        aria-label={DOCS_COPY.studio.rightColumnLabel}
-        className="flex min-h-0 min-w-0 flex-col gap-3 rounded-xl border bg-card p-3"
-      >
+        <div
+          role="tabpanel"
+          id={`${mainTabsId}-panel-copilot`}
+          aria-labelledby={`${mainTabsId}-tab-copilot`}
+          hidden={mainTab !== "copilot"}
+          className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 rounded-xl border bg-card p-3"
+        >
         <div>
           <h3 className="text-label font-semibold">{DOCS_COPY.studio.copilotTitle}</h3>
           <p className="mt-0.5 text-caption text-muted-foreground">
@@ -1430,7 +1701,9 @@ export function SpecStudio({
             {thinking ? DOCS_COPY.studio.copilotSending : DOCS_COPY.studio.copilotSend}
           </Button>
         </form>
-      </aside>
+        </div>
+      </main>
+      </div>
     </div>
   );
 }

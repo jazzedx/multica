@@ -1532,7 +1532,9 @@
   },
   "card": {
     "update_failed": "태스크를 업데이트하지 못했습니다",
-    "updated_ago": "{{time}} 수정됨"
+    "updated_ago": "{{time}} 수정됨",
+    "project_tooltip": "프로젝트: {{title}}",
+    "child_progress_tooltip": "하위 태스크 진행률: {{done}}/{{total}} 완료"
   },
   "actions": {
     "rename_issue": "태스크 이름 변경",
@@ -1564,6 +1566,9 @@
     "copy_workdir_path": "로컬 작업 디렉터리 경로 복사",
     "copy_project_directory_path": "프로젝트 디렉터리 경로 복사",
     "copy_identifier": "태스크 ID 복사",
+    "export_context": "컨텍스트 내보내기",
+    "export_context_success": "{{filename}} 내보내기 완료",
+    "export_context_failed": "컨텍스트를 내보내지 못했습니다",
     "identifier_copied": "{{identifier}}를 복사했습니다",
     "stop_agent_run": "{{name}} 실행 중지",
     "relations": "관계",
@@ -2095,6 +2100,8 @@
   "workflows": {
     "bar": {
       "label": "워크플로",
+      "current_stage": "현재 단계: {{status}}",
+      "flow": "전체 흐름",
       "summary": "{{done}} / {{total}} 단계 · {{status}}",
       "expand": "펼치기",
       "collapse": "접기",

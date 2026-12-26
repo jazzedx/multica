@@ -25,8 +25,9 @@ type stats struct {
 	Deletions *int `json:"deletions"`
 }
 type gitIdentity struct {
-	Name string    `json:"name"`
-	Date time.Time `json:"date"`
+	Name  string    `json:"name"`
+	Email string    `json:"email"`
+	Date  time.Time `json:"date"`
 }
 type wireCommit struct {
 	Parents []struct {
@@ -37,6 +38,7 @@ type wireCommit struct {
 	ID            string    `json:"id"`
 	Message       string    `json:"message"`
 	AuthorName    string    `json:"author_name"`
+	AuthorEmail   string    `json:"author_email"`
 	CommittedDate time.Time `json:"committed_date"`
 	Commit        struct {
 		Message   string      `json:"message"`
@@ -55,14 +57,14 @@ type wireCommit struct {
 }
 
 func (r wireCommit) commit(provider string) (Commit, error) {
-	v := Commit{SHA: r.SHA, Author: r.Commit.Author.Name, CommittedAt: r.Commit.Committer.Date, Attribution: "unattributed"}
+	v := Commit{SHA: r.SHA, Author: r.Commit.Author.Name, AuthorEmail: r.Commit.Author.Email, CommittedAt: r.Commit.Committer.Date, Attribution: "unattributed"}
 	for _, parent := range r.Parents {
 		v.Parents = append(v.Parents, parent.SHA)
 	}
 	msg := r.Commit.Message
 	if provider == "gitlab" {
 		v.Parents = r.ParentIDs
-		v.SHA, v.Author, v.CommittedAt, msg = r.ID, r.AuthorName, r.CommittedDate, r.Message
+		v.SHA, v.Author, v.AuthorEmail, v.CommittedAt, msg = r.ID, r.AuthorName, r.AuthorEmail, r.CommittedDate, r.Message
 	}
 	if !SHA.MatchString(v.SHA) || v.CommittedAt.IsZero() {
 		return v, ErrProvider

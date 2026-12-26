@@ -40,6 +40,8 @@ const mocks = vi.hoisted(() => {
     listDocTree: vi.fn(),
     createDocComment: vi.fn(),
     createIssue: vi.fn(),
+    updateIssue: vi.fn(),
+    batchUpdateIssues: vi.fn(),
     push: vi.fn(),
     search: "project=p1",
     labels: [
@@ -87,6 +89,23 @@ const mocks = vi.hoisted(() => {
           ],
         },
       },
+      {
+        id: "prop-req-state",
+        name: "需求状态",
+        config: {
+          options: [
+            { id: "opt-state-candidate", name: "候选" },
+            { id: "opt-state-pending", name: "待确认" },
+            { id: "opt-state-confirmed", name: "已确认" },
+            { id: "opt-state-scheduled", name: "已排期" },
+          ],
+        },
+      },
+      {
+        id: "prop-confirmer",
+        name: "确认人",
+        config: { options: [{ id: "opt-confirmer-customer", name: "客户" }] },
+      },
     ],
     workflows: [
       {
@@ -110,6 +129,7 @@ vi.mock("@multica/core/api", () => ({
     listDocComments: (...args: unknown[]) => mocks.listDocComments(...args),
     createDocComment: (...args: unknown[]) => mocks.createDocComment(...args),
     createIssue: (...args: unknown[]) => mocks.createIssue(...args),
+    batchUpdateIssues: (...args: unknown[]) => mocks.batchUpdateIssues(...args),
   },
 }));
 
@@ -129,6 +149,11 @@ vi.mock("@multica/core/docs", () => ({
 
 vi.mock("@multica/core/issues", () => ({
   useCreateIssue: () => ({ mutateAsync: mocks.createIssue }),
+  useUpdateIssue: () => ({ mutateAsync: mocks.updateIssue }),
+  issueTimelineOptions: (issueId: string) => ({
+    queryKey: ["test-timeline", issueId],
+    queryFn: async () => [],
+  }),
 }));
 
 vi.mock("@multica/core/labels/queries", () => ({
@@ -237,6 +262,7 @@ function catalogFixture(overrides: Record<string, unknown> = {}) {
           related_requirements: [],
           status: "已确认",
           source_material_ids: ["MAT-001"],
+          evidence_refs: ["MAT-001#p-01"],
           line: 3,
           issues: [],
         },
@@ -305,6 +331,9 @@ const CANDIDATE: WorkbenchRequirement = {
   lifecycleLabel: "候选",
   workbenchSlices: ["research", "docs"],
   origin: "pool",
+  description:
+    "门店报表导出需求\n\n## 来源追溯\n\n- 来源：客户\n- 素材：MAT-001#p-01、MAT-001\n- 知识条目：BR-001",
+  properties: { "prop-req-state": "opt-state-candidate" },
   sourceTrace: {
     present: true,
     source: "客户",
@@ -333,6 +362,8 @@ function resetFixtures() {
   mocks.listDocTree.mockResolvedValue({ folders: [], docs: [] });
   mocks.createDocComment.mockReset();
   mocks.createIssue.mockReset();
+  mocks.updateIssue.mockReset();
+  mocks.batchUpdateIssues.mockReset();
   mocks.push.mockReset();
   mocks.docs.clear();
   mocks.docs.set("doc-mat-1", {
@@ -495,6 +526,8 @@ function resetFixtures() {
     return comment;
   });
   mocks.createIssue.mockResolvedValue({ id: "issue-new", identifier: "MULT-102", title: "导出门店报表" });
+  mocks.updateIssue.mockResolvedValue({ id: "issue-1" });
+  mocks.batchUpdateIssues.mockResolvedValue({ updated: 1, results: [] });
 }
 
 function renderWorkbench(overrides: Partial<React.ComponentProps<typeof ResearchWorkbench>> = {}) {
@@ -523,7 +556,15 @@ function renderWorkbench(overrides: Partial<React.ComponentProps<typeof Research
       <ResearchWorkbench {...props} />
     </QueryClientProvider>,
   );
-  return { ...view, props, onSelectRequirement, onChanged, onOpenWorkbench };
+  const rerenderWith = (next: Partial<React.ComponentProps<typeof ResearchWorkbench>> = {}) => {
+    Object.assign(props, next);
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <ResearchWorkbench {...props} />
+      </QueryClientProvider>,
+    );
+  };
+  return { ...view, props, onSelectRequirement, onChanged, onOpenWorkbench, rerenderWith };
 }
 
 async function openZoneFromRail(zone: string) {
@@ -706,19 +747,19 @@ describe("ResearchWorkbench three-column layout", () => {
     expect((nav.querySelector('[data-domain="conflict"]') as HTMLElement).textContent).toContain("0");
     expect((nav.querySelector('[data-domain="output"]') as HTMLElement).textContent).toContain("1");
 
-    const center = screen.getByRole("region", { name: RESEARCH_COPY.overviewTitle });
-    expect(within(center).getByRole("button", { name: RESEARCH_COPY.topDeliverOpen })).toBeTruthy();
-    const moreButton = within(center).getByRole("button", { name: RESEARCH_COPY.toolbarMore });
+    const toolbar = document.querySelector("[data-knowledge-toolbar]") as HTMLElement;
+    expect(within(toolbar).getByRole("button", { name: RESEARCH_COPY.topDeliverOpen })).toBeTruthy();
+    const moreButton = within(toolbar).getByRole("button", { name: RESEARCH_COPY.toolbarMore });
     expect(moreButton.getAttribute("aria-expanded")).toBe("false");
-    expect(within(center).queryByRole("button", { name: RESEARCH_COPY.exportSheet })).toBeNull();
-    expect(within(center).queryByRole("button", { name: RESEARCH_COPY.lockAndPush })).toBeNull();
+    expect(within(toolbar).queryByRole("button", { name: RESEARCH_COPY.exportSheet })).toBeNull();
+    expect(within(toolbar).queryByRole("button", { name: RESEARCH_COPY.lockAndPush })).toBeNull();
     fireEvent.click(moreButton);
     expect(moreButton.getAttribute("aria-expanded")).toBe("true");
-    expect(within(center).getByRole("menuitem", { name: RESEARCH_COPY.exportSheet })).toBeTruthy();
-    expect(within(center).getByRole("menuitem", { name: RESEARCH_COPY.lockAndPush })).toBeTruthy();
+    expect(within(toolbar).getByRole("menuitem", { name: RESEARCH_COPY.exportSheet })).toBeTruthy();
+    expect(within(toolbar).getByRole("menuitem", { name: RESEARCH_COPY.lockAndPush })).toBeTruthy();
     fireEvent.click(moreButton);
     expect(moreButton.getAttribute("aria-expanded")).toBe("false");
-    expect(within(center).getByTitle(RESEARCH_COPY.diffToggleHint)).toBeTruthy();
+    expect(within(toolbar).getByTitle(RESEARCH_COPY.diffToggleHint)).toBeTruthy();
 
     expect(document.querySelector('[data-material="MAT-001"]')).toBeTruthy();
     for (const key of ["all", "mod", "flow", "rule", "const", "other", "conflict", "output"]) {
@@ -1807,7 +1848,7 @@ describe("ResearchWorkbench rail width constraints", () => {
 });
 
 describe("ResearchWorkbench output zone", () => {
-  it("lists the candidate slice, shows source trace and jumps to the docs analysis", async () => {
+  it("lists the candidate slice, shows requirement detail and jumps to the docs analysis", async () => {
     renderWorkbench();
     await waitForCatalog();
     clickDomain("output");
@@ -1818,12 +1859,14 @@ describe("ResearchWorkbench output zone", () => {
       return node as HTMLElement;
     });
     fireEvent.click(row);
-    const tracePanel = screen.getByRole("region", { name: RESEARCH_COPY.candidateTraceTitle });
-    expect(tracePanel.textContent).toContain("MAT-001");
-    expect(tracePanel.textContent).toContain("BR-001");
-    fireEvent.click(within(tracePanel).getByRole("button", { name: RESEARCH_COPY.candidateAnalyze }));
+    const detail = document.querySelector('[data-requirement-detail="MULT-101"]') as HTMLElement;
+    expect(detail).toBeTruthy();
+    expect(detail.textContent).toContain("MAT-001#p-01");
+    expect(detail.textContent).toContain("BR-001");
+    fireEvent.click(
+      within(detail.parentElement as HTMLElement).getByRole("button", { name: RESEARCH_COPY.candidateAnalyze }),
+    );
     expect(mocks.push).toHaveBeenCalledWith("/acme/cockpit/docs?project=p1&req=MULT-101");
-    expect(screen.getByTestId("requirement-detail").getAttribute("data-req")).toBe("MULT-101");
   });
 
   it("creates a candidate requirement with 需求 label, project ownership and source trace", async () => {
@@ -1874,6 +1917,282 @@ describe("ResearchWorkbench output zone", () => {
     expect(created.description).toContain("- 外部反馈：客户群反馈");
     expect(onChanged).toHaveBeenCalled();
     expect(await screen.findByText("已创建 Epic MULT-102")).toBeTruthy();
+  });
+});
+
+describe("ResearchWorkbench requirement layer", () => {
+  function requirementRow(overrides: Partial<WorkbenchRequirement> = {}): WorkbenchRequirement {
+    return { ...CANDIDATE, ...overrides } as WorkbenchRequirement;
+  }
+
+  it("switches between list and board and mirrors reqView onto the URL", async () => {
+    mocks.search = "project=p1&zone=requirements";
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector("[data-candidate-table]")).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.requirementViewBoard }));
+    await waitFor(() => expect(document.querySelector("[data-requirement-board]")).toBeTruthy());
+    expect(mocks.push).toHaveBeenLastCalledWith(
+      "/acme/cockpit/research?project=p1&req=MULT-101&zone=requirements&reqView=board",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.requirementViewList }));
+    await waitFor(() => expect(document.querySelector("[data-candidate-table]")).toBeTruthy());
+    expect(mocks.push).toHaveBeenLastCalledWith(
+      "/acme/cockpit/research?project=p1&req=MULT-101&zone=requirements",
+    );
+  });
+
+  it("restores the board view and selected requirement from the deep link", async () => {
+    mocks.search = "project=p1&zone=requirements&reqView=board&req=MULT-101";
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector("[data-requirement-board]")).toBeTruthy());
+    expect(document.querySelector('[data-board-card="MULT-101"]')?.getAttribute("data-selected")).toBe(
+      "true",
+    );
+    expect(document.querySelector('[data-requirement-detail="MULT-101"]')).toBeTruthy();
+  });
+
+  it("filters by state, priority and confirmer and resets when the project changes", async () => {
+    mocks.search = "project=p1&zone=requirements";
+    const other = requirementRow({
+      id: "MULT-102",
+      title: "退货规则",
+      priority: "必达",
+      properties: {
+        "prop-req-state": "opt-state-confirmed",
+        "prop-confirmer": "opt-confirmer-customer",
+      },
+    });
+    const { rerenderWith } = renderWorkbench({ candidates: [CANDIDATE, other], selected: null });
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelectorAll("[data-requirement]")).toHaveLength(2));
+
+    const stateSelect = screen.getByLabelText(RESEARCH_COPY.requirementFilterState) as HTMLSelectElement;
+    fireEvent.change(stateSelect, { target: { value: "已确认" } });
+    await waitFor(() => expect(document.querySelectorAll("[data-requirement]")).toHaveLength(1));
+    expect(document.querySelector('[data-requirement="MULT-102"]')).toBeTruthy();
+
+    fireEvent.change(stateSelect, { target: { value: "all" } });
+    const prioritySelect = screen.getByLabelText(RESEARCH_COPY.requirementFilterPriority) as HTMLSelectElement;
+    fireEvent.change(prioritySelect, { target: { value: "必达" } });
+    await waitFor(() => expect(document.querySelectorAll("[data-requirement]")).toHaveLength(1));
+    expect(document.querySelector('[data-requirement="MULT-102"]')).toBeTruthy();
+
+    fireEvent.change(prioritySelect, { target: { value: "all" } });
+    const confirmerSelect = screen.getByLabelText(RESEARCH_COPY.requirementFilterConfirmer) as HTMLSelectElement;
+    fireEvent.change(confirmerSelect, { target: { value: "客户" } });
+    await waitFor(() => expect(document.querySelectorAll("[data-requirement]")).toHaveLength(1));
+    expect(document.querySelector('[data-requirement="MULT-102"]')).toBeTruthy();
+
+    rerenderWith({ project: { ...PROJECT, id: "p2", title: "项目二" } });
+    await waitFor(() =>
+      expect(
+        (screen.getByLabelText(RESEARCH_COPY.requirementFilterConfirmer) as HTMLSelectElement).value,
+      ).toBe("all"),
+    );
+  });
+
+  it("writes a state transition through the detail panel and refreshes", async () => {
+    mocks.search = "project=p1&zone=requirements";
+    const { onChanged } = renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(await screen.findByRole("button", { name: RESEARCH_COPY.requirementTransitionTo("待确认") }));
+    await waitFor(() => expect(mocks.updateIssue).toHaveBeenCalledTimes(1));
+
+    const payload = mocks.updateIssue.mock.calls[0]![0] as {
+      id: string;
+      description: string;
+      description_base: string;
+    };
+    expect(payload.id).toBe("issue-1");
+    expect(payload.description_base).toBe(CANDIDATE.description);
+    expect(payload.description).toContain("## 需求变更记录");
+    expect(payload.description).toContain("状态：候选 → 待确认");
+    await waitFor(() => expect(mocks.batchUpdateIssues).toHaveBeenCalledTimes(1));
+    expect(mocks.batchUpdateIssues.mock.calls[0]).toEqual([
+      ["issue-1"],
+      {},
+      { properties: { set: { "prop-req-state": "opt-state-pending" } } },
+    ]);
+    expect(onChanged).toHaveBeenCalled();
+    expect(await screen.findByText(RESEARCH_COPY.requirementTransitionDone("待确认"))).toBeTruthy();
+  });
+
+  it("requires a confirmer name and writes the confirmation record plus confirmer property", async () => {
+    mocks.search = "project=p1&zone=requirements";
+    const pending = requirementRow({ properties: { "prop-req-state": "opt-state-pending" } });
+    renderWorkbench({ candidates: [pending], selected: pending });
+    await waitForCatalog();
+    fireEvent.click(await screen.findByRole("button", { name: RESEARCH_COPY.requirementTransitionTo("已确认") }));
+    const form = await screen.findByRole("form", { name: RESEARCH_COPY.requirementConfirmTitle });
+    const submit = within(form).getByRole("button", { name: RESEARCH_COPY.requirementConfirmSubmit });
+    expect((submit as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.change(within(form).getByLabelText(RESEARCH_COPY.requirementConfirmName), {
+      target: { value: "李四" },
+    });
+    fireEvent.change(within(form).getByLabelText(RESEARCH_COPY.requirementConfirmNote), {
+      target: { value: "口径已核对" },
+    });
+    expect((submit as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(submit);
+    await waitFor(() => expect(mocks.updateIssue).toHaveBeenCalledTimes(1));
+
+    const payload = mocks.updateIssue.mock.calls[0]![0] as { description: string };
+    expect(payload.description).toContain("## 确认记录");
+    expect(payload.description).toContain("· 客户 · 李四 · 口径已核对");
+    expect(payload.description).toContain("状态：待确认 → 已确认");
+    await waitFor(() => expect(mocks.batchUpdateIssues).toHaveBeenCalledTimes(1));
+    expect(mocks.batchUpdateIssues.mock.calls[0]).toEqual([
+      ["issue-1"],
+      {},
+      {
+        properties: {
+          set: {
+            "prop-req-state": "opt-state-confirmed",
+            "prop-confirmer": "opt-confirmer-customer",
+          },
+        },
+      },
+    ]);
+  });
+
+  it("edits the AS-IS section and writes the fixed section plus change log", async () => {
+    mocks.search = "project=p1&zone=requirements";
+    renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: RESEARCH_COPY.requirementEditLabel("现状（AS-IS）"),
+      }),
+    );
+    const textarea = screen.getByLabelText("现状（AS-IS）", { selector: "textarea" });
+    fireEvent.change(textarea, { target: { value: "每月手工盘点" } });
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.requirementSaveSection }));
+    await waitFor(() => expect(mocks.updateIssue).toHaveBeenCalledTimes(1));
+
+    const payload = mocks.updateIssue.mock.calls[0]![0] as { description: string };
+    expect(payload.description).toContain("## 现状（AS-IS）\n\n每月手工盘点");
+    expect(payload.description).toContain("修改了 现状（AS-IS）");
+    expect(mocks.batchUpdateIssues).not.toHaveBeenCalled();
+  });
+
+  it("shows the free description in the detail panel and edits it with a change log row", async () => {
+    mocks.search = "project=p1&zone=requirements";
+    renderWorkbench();
+    await waitForCatalog();
+    const summary = await waitFor(() => {
+      const node = document.querySelector("[data-requirement-summary]");
+      if (!node) throw new Error("summary missing");
+      return node as HTMLElement;
+    });
+    expect(summary.textContent).toBe("门店报表导出需求");
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: RESEARCH_COPY.requirementEditLabel(RESEARCH_COPY.requirementDetailDescription),
+      }),
+    );
+    const textarea = screen.getByLabelText(RESEARCH_COPY.requirementDetailDescription, {
+      selector: "textarea",
+    });
+    fireEvent.change(textarea, { target: { value: "门店报表导出需求，含多门店汇总" } });
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.requirementSaveSection }));
+    await waitFor(() => expect(mocks.updateIssue).toHaveBeenCalledTimes(1));
+
+    const payload = mocks.updateIssue.mock.calls[0]![0] as { description: string };
+    expect(payload.description).toContain("门店报表导出需求，含多门店汇总");
+    expect(payload.description).toContain("## 来源追溯");
+    expect(payload.description).toContain("修改了 描述");
+    expect(mocks.batchUpdateIssues).not.toHaveBeenCalled();
+  });
+
+  it("refreshes and asks to retry when the state property write fails after the description lands", async () => {
+    mocks.search = "project=p1&zone=requirements";
+    mocks.batchUpdateIssues.mockRejectedValue(new Error("属性接口失败"));
+    const { onChanged } = renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(await screen.findByRole("button", { name: RESEARCH_COPY.requirementTransitionTo("待确认") }));
+    expect(
+      await screen.findByText(
+        `${RESEARCH_COPY.requirementPropertyWriteFailed}属性接口失败`,
+      ),
+    ).toBeTruthy();
+    expect(mocks.updateIssue).toHaveBeenCalledTimes(1);
+    expect(onChanged).toHaveBeenCalled();
+  });
+
+  it("follows evidence back links and linked knowledge pages from the requirement detail", async () => {
+    mocks.search = "project=p1&zone=requirements";
+    renderWorkbench();
+    await waitForCatalog();
+    const detail = await waitFor(() => {
+      const node = document.querySelector('[data-requirement-detail="MULT-101"]');
+      if (!node) throw new Error("detail missing");
+      return node as HTMLElement;
+    });
+
+    fireEvent.click(detail.querySelector('[data-evidence-ref="MAT-001#p-01"]') as HTMLElement);
+    expect(mocks.push).toHaveBeenCalledWith(
+      "/acme/cockpit/research?project=p1&zone=materials&material=MAT-001&anchor=p-01",
+    );
+    fireEvent.click(within(detail).getByRole("button", { name: /BR-001/ }));
+    expect(mocks.push).toHaveBeenCalledWith(
+      "/acme/cockpit/research?project=p1&req=MULT-101&zone=knowledge&page=BR-001",
+    );
+  });
+
+  it("lists linked requirements on the knowledge page and opens one in the requirement zone", async () => {
+    mocks.search = "project=p1&zone=knowledge&page=BR-001&filter=all";
+    renderWorkbench();
+    await waitForCatalog();
+    const section = await waitFor(() => {
+      const node = document.querySelector("[data-knowledge-linked-requirements]");
+      if (!node) throw new Error("linked requirements section missing");
+      return node as HTMLElement;
+    });
+    expect(section.textContent).toContain("MULT-101");
+    fireEvent.click(
+      within(section).getByRole("button", { name: RESEARCH_COPY.requirementLinkedOpen("MULT-101") }),
+    );
+    expect(mocks.push).toHaveBeenCalledWith(
+      "/acme/cockpit/research?project=p1&req=MULT-101&zone=requirements",
+    );
+  });
+
+  it("surfaces a description conflict and refreshes on 409", async () => {
+    mocks.search = "project=p1&zone=requirements";
+    mocks.updateIssue.mockRejectedValue(Object.assign(new Error("conflict"), { status: 409 }));
+    const { onChanged } = renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(await screen.findByRole("button", { name: RESEARCH_COPY.requirementTransitionTo("待确认") }));
+    expect(
+      await screen.findByText(
+        `${RESEARCH_COPY.requirementWriteFailed}${RESEARCH_COPY.requirementWriteConflict}`,
+      ),
+    ).toBeTruthy();
+    expect(onChanged).toHaveBeenCalled();
+    expect(mocks.batchUpdateIssues).not.toHaveBeenCalled();
+  });
+
+  it("prefills paragraph evidence refs when promoting a knowledge entry to a requirement", async () => {
+    mocks.search = "project=p1&zone=knowledge&filter=all";
+    renderWorkbench({ selected: null });
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+    fireEvent.click(
+      screen.getByRole("button", { name: `${RESEARCH_COPY.cardCreateCandidate} BR-001` }),
+    );
+    const createForm = await screen.findByRole("form", { name: RESEARCH_COPY.newCandidate });
+    const paragraphOption = createForm.querySelector(
+      '[data-evidence-option="MAT-001#p-01"]',
+    ) as HTMLElement;
+    expect(paragraphOption).toBeTruthy();
+    expect((paragraphOption.querySelector("input") as HTMLInputElement).checked).toBe(true);
+    expect(createForm.textContent).toContain("MAT-001#p-01");
   });
 });
 
@@ -1928,6 +2247,8 @@ describe("ResearchWorkbench assistant", () => {
     await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
     const card = document.querySelector('[data-entry="BR-001"]') as HTMLElement;
     fireEvent.click(card.querySelector("button") as HTMLElement);
+    // Selecting a knowledge card puts its detail in the right rail; switch back to the assistant tab.
+    fireEvent.click(document.querySelector('[data-right-tab="assistant"]') as HTMLElement);
 
     const panel = screen.getByRole("region", { name: RESEARCH_COPY.agentRailTitle });
     fireEvent.change(within(panel).getByLabelText(RESEARCH_COPY.agentInputLabel), {
@@ -2218,10 +2539,10 @@ describe("ResearchWorkbench empty-state deliver convergence", () => {
     await waitForCatalog();
     await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
 
-    const center = screen.getByRole("region", { name: RESEARCH_COPY.overviewTitle });
-    expect(within(center).getByRole("button", { name: RESEARCH_COPY.topDeliverOpen })).toBeTruthy();
+    const toolbar = document.querySelector("[data-knowledge-toolbar]") as HTMLElement;
+    expect(within(toolbar).getByRole("button", { name: RESEARCH_COPY.topDeliverOpen })).toBeTruthy();
     expect(document.querySelector("[data-deliver-open]")).toBeTruthy();
-    const filterGroup = screen.getByRole("group", { name: RESEARCH_COPY.filterLabel });
+    const filterGroup = within(toolbar).getByRole("group", { name: RESEARCH_COPY.filterLabel });
     for (const key of ["all", "pending", "added", "revised", "conflict", "locked", "deprecated"]) {
       expect(filterGroup.querySelector(`[data-filter="${key}"]`)).toBeTruthy();
     }
@@ -4003,8 +4324,8 @@ describe("ResearchWorkbench topbar delivery, extraction badges and material mult
     renderWorkbench();
     await waitForCatalog();
 
-    const center = screen.getByRole("region", { name: RESEARCH_COPY.overviewTitle });
-    const topButton = within(center).getByRole("button", { name: RESEARCH_COPY.topDeliverOpen });
+    const toolbar = document.querySelector("[data-knowledge-toolbar]") as HTMLElement;
+    const topButton = within(toolbar).getByRole("button", { name: RESEARCH_COPY.topDeliverOpen });
     const leftButton = document.querySelector("[data-deliver-open]") as HTMLButtonElement;
     expect(topButton.getAttribute("aria-expanded")).toBe("false");
     expect(leftButton.getAttribute("aria-expanded")).toBe("false");
@@ -4471,7 +4792,15 @@ describe("ResearchWorkbench viewport-bounded layout (MULT-136)", () => {
     const canvas = screen.getByRole("region", { name: RESEARCH_COPY.overviewTitle });
     expect(layout.contains(canvas)).toBe(true);
     expect(canvas.className).toContain("min-h-0");
-    expect(canvas.className).toContain("overflow-y-auto");
+    expect(canvas.className).toContain("overflow-hidden");
+    const list = document.querySelector("[data-knowledge-list]") as HTMLElement;
+    expect(list).toBeTruthy();
+    expect(list.className).toContain("overflow-y-auto");
+    expect(list.className).toContain("min-h-0");
+    expect(list.className).toContain("flex-1");
+    const toolbar = document.querySelector("[data-knowledge-toolbar]") as HTMLElement;
+    expect(toolbar).toBeTruthy();
+    expect(toolbar.contains(list)).toBe(false);
 
     const aside = screen.getByRole("complementary", { name: RESEARCH_COPY.agentRailTitle });
     expect(layout.contains(aside)).toBe(true);
@@ -5153,20 +5482,20 @@ describe("ResearchWorkbench stage-5 canvas noise and toolbar hierarchy (MULT-140
     await waitForCatalog();
     await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
 
-    const center = screen.getByRole("region", { name: RESEARCH_COPY.overviewTitle });
-    expect(within(center).getByRole("button", { name: RESEARCH_COPY.topDeliverOpen })).toBeTruthy();
-    expect(within(center).getByTitle(RESEARCH_COPY.diffToggleHint)).toBeTruthy();
-    expect(within(center).queryByRole("button", { name: RESEARCH_COPY.exportSheet })).toBeNull();
-    expect(within(center).queryByRole("button", { name: RESEARCH_COPY.lockAndPush })).toBeNull();
-    expect(within(center).queryByRole("menu", { name: RESEARCH_COPY.toolbarMoreLabel })).toBeNull();
+    const toolbar = document.querySelector("[data-knowledge-toolbar]") as HTMLElement;
+    expect(within(toolbar).getByRole("button", { name: RESEARCH_COPY.topDeliverOpen })).toBeTruthy();
+    expect(within(toolbar).getByTitle(RESEARCH_COPY.diffToggleHint)).toBeTruthy();
+    expect(within(toolbar).queryByRole("button", { name: RESEARCH_COPY.exportSheet })).toBeNull();
+    expect(within(toolbar).queryByRole("button", { name: RESEARCH_COPY.lockAndPush })).toBeNull();
+    expect(within(toolbar).queryByRole("menu", { name: RESEARCH_COPY.toolbarMoreLabel })).toBeNull();
 
-    const more = within(center).getByRole("button", { name: RESEARCH_COPY.toolbarMore });
+    const more = within(toolbar).getByRole("button", { name: RESEARCH_COPY.toolbarMore });
     fireEvent.click(more);
-    const menu = await within(center).findByRole("menu", { name: RESEARCH_COPY.toolbarMoreLabel });
+    const menu = await within(toolbar).findByRole("menu", { name: RESEARCH_COPY.toolbarMoreLabel });
     expect(within(menu).getAllByRole("menuitem")).toHaveLength(2);
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() =>
-      expect(within(center).queryByRole("menu", { name: RESEARCH_COPY.toolbarMoreLabel })).toBeNull(),
+      expect(within(toolbar).queryByRole("menu", { name: RESEARCH_COPY.toolbarMoreLabel })).toBeNull(),
     );
   });
 });
@@ -5642,8 +5971,9 @@ describe("ResearchWorkbench layout density (MULT-176)", () => {
     });
     fireEvent.click(row);
 
-    const trace = screen.getByRole("region", { name: RESEARCH_COPY.candidateTraceTitle });
-    const pane = trace.parentElement as HTMLElement;
+    const detail = document.querySelector('[data-requirement-detail="MULT-101"]') as HTMLElement;
+    expect(detail).toBeTruthy();
+    const pane = detail.parentElement as HTMLElement;
     expect(pane.className).toContain("@4xl:w-[380px]");
     expect(pane.className).toContain("min-w-0");
     expect(document.querySelector("[data-candidate-select-hint]")).toBeNull();
@@ -6306,13 +6636,14 @@ describe("ResearchWorkbench six research zones", () => {
     expect(document.querySelector('nav[aria-label="调研工作台区域"]')).toBeTruthy();
 
     fireEvent.click(document.querySelector('[data-zone="gaps"]') as HTMLElement);
-    await waitFor(() => expect(document.querySelector("[data-zone-placeholder]")).toBeTruthy());
+    await waitFor(() => expect(document.querySelector("[data-gap-panel]")).toBeTruthy());
     expect(mocks.push).toHaveBeenLastCalledWith(
       "/acme/cockpit/research?project=p1&req=MULT-101&zone=gaps",
     );
 
     fireEvent.click(document.querySelector('[data-zone="deliverables"]') as HTMLElement);
-    await waitFor(() => expect(document.querySelector("[data-research-deliverable]")).toBeTruthy());
+    await waitFor(() => expect(document.querySelector("[data-research-deliverable-spec]")).toBeTruthy());
+    expect(document.querySelector("[data-research-deliverable]")).toBeTruthy();
 
     fireEvent.click(document.querySelector('[data-zone="requirements"]') as HTMLElement);
     await waitFor(() => expect(document.querySelector("[data-output-zone]")).toBeTruthy());
@@ -7010,4 +7341,358 @@ describe("ResearchWorkbench review queue wiring (slice B/C)", () => {
     expect(stored.proposals[0]).toMatchObject({ id: "CP-001", status: "待审核" });
   });
 
+});
+
+
+describe("VTX-352 gaps and requirement spec wiring", () => {
+  function confirmedCandidate(
+    id: string,
+    state: string,
+    overrides: Partial<WorkbenchRequirement> = {},
+  ): WorkbenchRequirement {
+    return {
+      ...CANDIDATE,
+      id,
+      issueId: `issue-${id}`,
+      properties: { "prop-req-state": state },
+      ...overrides,
+    } as WorkbenchRequirement;
+  }
+
+  it("renders the gap panel with derived gaps in the gaps zone", async () => {
+    mocks.search = "project=p1&zone=gaps";
+    mocks.changesEntries = {
+      "OQ-001": {
+        change: "conflict",
+        doc_id: "doc-oq",
+        revision: 2,
+        version_number: 2,
+        previous_version: 1,
+        changed_fields: [],
+        conflict: true,
+        conflict_reason: "两种口径不一致",
+      },
+    };
+    renderWorkbench();
+    await waitForCatalog();
+
+    expect(document.querySelector("[data-gap-panel]")).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        (document.querySelector('[data-gap-section="conflict"]') as HTMLElement).textContent,
+      ).toContain("发票规则"),
+    );
+    const conflict = document.querySelector('[data-gap-section="conflict"]') as HTMLElement;
+    expect(conflict.textContent).toContain("两种口径不一致");
+    const customer = document.querySelector('[data-gap-section="customer"]') as HTMLElement;
+    expect(customer.textContent).toContain("发票规则");
+    expect(document.querySelector('[data-gap-section="missing"]')).toBeTruthy();
+    expect(document.querySelector("[data-zone-placeholder]")).toBeNull();
+  });
+
+  it("summarises confirmed requirements and jumps to the docs PRD scenario", async () => {
+    mocks.search = "project=p1&zone=deliverables";
+    renderWorkbench({
+      projectRequirements: [
+        confirmedCandidate("MULT-101", "opt-state-confirmed"),
+        confirmedCandidate("MULT-102", "opt-state-scheduled", { title: "门店调拨" }),
+        confirmedCandidate("MULT-103", "opt-state-pending"),
+      ],
+    });
+    await waitForCatalog();
+
+    expect(document.querySelector("[data-research-deliverable-spec]")).toBeTruthy();
+    expect(document.querySelector("[data-spec-confirmed-count]")?.textContent).toContain(
+      "已确认 2 条 / 项目需求 3 条",
+    );
+    const generate = document.querySelector("[data-spec-generate]") as HTMLButtonElement;
+    expect(generate.disabled).toBe(false);
+    fireEvent.click(generate);
+    expect(mocks.push).toHaveBeenLastCalledWith(
+      "/acme/cockpit/docs?project=p1&req=MULT-101&scenario=prd&reqs=MULT-101%2CMULT-102",
+    );
+  });
+
+  it("counts PRD docs alongside research deliverables in the deliverables badge", async () => {
+    mocks.search = "project=p1";
+    mocks.catalog = catalogFixture({
+      stage_docs: [
+        {
+          doc_id: "doc-prd-1",
+          doc_title: "PRD - 支持门店退换货",
+          revision: 2,
+          category: "PRD",
+          project: "项目一",
+          related_requirements: ["MULT-101"],
+          version_note: "待审 · v2",
+          source_knowledge_ids: [],
+          issues: [],
+        },
+        {
+          doc_id: "doc-report-1",
+          doc_title: "调研成稿 - 项目一",
+          revision: 1,
+          category: "调研成稿",
+          project: "项目一",
+          related_requirements: [],
+          version_note: "AI 草稿 · v1",
+          source_knowledge_ids: [],
+          issues: [],
+        },
+      ],
+    });
+    renderWorkbench();
+    await waitForCatalog();
+
+    const rail = document.querySelector('nav[aria-label="调研区域"]') as HTMLElement;
+    const deliverables = rail.querySelector('[data-zone="deliverables"]') as HTMLElement;
+    expect(deliverables.textContent).toContain("交付物2");
+  });
+
+  it("clears the gap selection when switching Multica projects", async () => {
+    mocks.search = "project=p1&zone=gaps";
+    const view = renderWorkbench();
+    await waitForCatalog();
+
+    const checkbox = document.querySelector('[data-gap-check="GAP-Q-OQ-001"]') as HTMLElement;
+    fireEvent.click(checkbox);
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-gap-check="GAP-Q-OQ-001"]')?.getAttribute("aria-checked"),
+      ).toBe("true"),
+    );
+
+    view.rerender(
+      <QueryClientProvider
+        client={
+          new QueryClient({
+            defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
+          })
+        }
+      >
+        <ResearchWorkbench {...view.props} project={{ ...PROJECT, id: "p2", title: "项目二" }} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-gap-check="GAP-Q-OQ-001"]')?.getAttribute("aria-checked"),
+      ).not.toBe("true"),
+    );
+  });
+});
+
+describe("ResearchWorkbench knowledge layout (VTX-435)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function narrowMatchMedia() {
+    return vi.fn().mockImplementation((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+  }
+
+  it("N1: renders a single fixed nav layer with toolbar, directory column and list", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+
+    const main = document.querySelector("[data-knowledge-main]") as HTMLElement;
+    expect(main).toBeTruthy();
+    const toolbar = document.querySelector("[data-knowledge-toolbar]") as HTMLElement;
+    expect(toolbar).toBeTruthy();
+    expect(toolbar.querySelectorAll("[data-knowledge-view]")).toHaveLength(5);
+    expect(toolbar.querySelectorAll("[data-filter]")).toHaveLength(7);
+    expect(within(toolbar).getByText(RESEARCH_COPY.canvasAll)).toBeTruthy();
+    expect(within(toolbar).getByText(RESEARCH_COPY.scopeAll)).toBeTruthy();
+
+    const directoryCol = document.querySelector("[data-knowledge-directory-col]") as HTMLElement;
+    expect(directoryCol).toBeTruthy();
+    expect(
+      within(directoryCol).getByRole("navigation", { name: RESEARCH_COPY.knowledge.directoryLabel }),
+    ).toBeTruthy();
+
+    const list = document.querySelector("[data-knowledge-list]") as HTMLElement;
+    expect(list).toBeTruthy();
+    expect(within(list).getByText("退款规则")).toBeTruthy();
+    expect(list.querySelector('[data-entry="BR-001"]')).toBeTruthy();
+    expect(toolbar.contains(list)).toBe(false);
+    expect(list.contains(toolbar)).toBe(false);
+  });
+
+  it("N2: shows the assistant rail with no detail when no knowledge page is selected", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+
+    expect(document.querySelector("[data-knowledge-page]")).toBeNull();
+    expect(document.querySelector("[data-right-tab]")).toBeNull();
+    const aside = screen.getByRole("complementary", { name: RESEARCH_COPY.agentRailTitle });
+    expect(aside.querySelector("[data-agent-conversation]")).toBeTruthy();
+  });
+
+  it("N3: selects a knowledge page from the directory into the right rail without displacing the list", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+
+    fireEvent.click(document.querySelector('[data-directory-page="BR-001"]') as HTMLElement);
+    await waitFor(() =>
+      expect(document.querySelector('[data-knowledge-page="BR-001"]')).toBeTruthy(),
+    );
+    const page = document.querySelector('[data-knowledge-page="BR-001"]') as HTMLElement;
+    const aside = screen.getByRole("complementary", { name: RESEARCH_COPY.agentRailTitle });
+    expect(aside.contains(page)).toBe(true);
+    expect(document.querySelector("[data-knowledge-detail]")?.contains(page)).toBe(true);
+    expect(document.querySelector("[data-knowledge-list]")?.contains(page)).toBe(false);
+    expect(
+      document.querySelector('[data-right-tab="detail"]')?.getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(
+      document.querySelector('[data-right-tab="assistant"]')?.getAttribute("aria-pressed"),
+    ).toBe("false");
+  });
+
+  it("N4: switches the right rail between the knowledge detail and the assistant without losing the conversation", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+    fireEvent.click(document.querySelector('[data-directory-page="BR-001"]') as HTMLElement);
+    await waitFor(() =>
+      expect(document.querySelector('[data-knowledge-page="BR-001"]')).toBeTruthy(),
+    );
+
+    fireEvent.click(document.querySelector('[data-right-tab="assistant"]') as HTMLElement);
+    await waitFor(() =>
+      expect((document.querySelector("[data-knowledge-detail]") as HTMLElement).hidden).toBe(true),
+    );
+    const assistantPanel = document.querySelector("[data-assistant-panel]") as HTMLElement;
+    expect(assistantPanel.hidden).toBe(false);
+    expect(assistantPanel.querySelector("[data-agent-conversation]")).toBeTruthy();
+
+    fireEvent.click(document.querySelector('[data-right-tab="detail"]') as HTMLElement);
+    await waitFor(() =>
+      expect((document.querySelector("[data-knowledge-detail]") as HTMLElement).hidden).toBe(false),
+    );
+    expect((document.querySelector("[data-assistant-panel]") as HTMLElement).hidden).toBe(true);
+  });
+
+  it("N5: opens the detail tab for the ?page= deep link", async () => {
+    mocks.search = "?project=p1&zone=knowledge&page=BR-001";
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() =>
+      expect(document.querySelector('[data-knowledge-page="BR-001"]')).toBeTruthy(),
+    );
+    expect(
+      document.querySelector('[data-right-tab="detail"]')?.getAttribute("aria-pressed"),
+    ).toBe("true");
+    const aside = screen.getByRole("complementary", { name: RESEARCH_COPY.agentRailTitle });
+    expect(aside.querySelector('[data-knowledge-page="BR-001"]')).toBeTruthy();
+  });
+
+  it("N6: keeps the nav mounted and resets the list scroll on view or filter changes", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+
+    const nav = document.querySelector("[data-knowledge-nav]") as HTMLElement;
+    const list = document.querySelector("[data-knowledge-list]") as HTMLElement;
+    const directoryCol = document.querySelector("[data-knowledge-directory-col]") as HTMLElement;
+    list.scrollTop = 200;
+    directoryCol.scrollTop = 120;
+
+    fireEvent.click(document.querySelector('[data-knowledge-view="review"]') as HTMLElement);
+    await waitFor(() => expect(document.querySelector("[data-review-queue]")).toBeTruthy());
+    fireEvent.click(document.querySelector('[data-knowledge-view="pages"]') as HTMLElement);
+    await waitFor(() => expect(document.querySelector("[data-knowledge-list]")).toBeTruthy());
+    expect(document.querySelector("[data-knowledge-nav]")).toBe(nav);
+
+    const listAgain = document.querySelector("[data-knowledge-list]") as HTMLElement;
+    listAgain.scrollTop = 200;
+    fireEvent.click(document.querySelector('[data-filter="pending"]') as HTMLElement);
+    await waitFor(() => expect(listAgain.scrollTop).toBe(0));
+    expect(directoryCol.scrollTop).toBe(120);
+  });
+
+  it("N7: shares the nav across all five views and hides page-only chrome outside pages", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector("[data-entry=\"BR-001\"]")).toBeTruthy());
+
+    const expectations: Array<[string, string]> = [
+      ["index", "[data-index-category]"],
+      ["lint", "[data-lint-group]"],
+      ["review", "[data-review-queue]"],
+      ["conflict", "[data-conflict-arbitration-empty]"],
+    ];
+    for (const [view, selector] of expectations) {
+      fireEvent.click(document.querySelector(`[data-knowledge-view="${view}"]`) as HTMLElement);
+      await waitFor(() => expect(document.querySelector(selector)).toBeTruthy());
+      expect(document.querySelector("[data-knowledge-toolbar]")).toBeTruthy();
+      expect(document.querySelector("[data-knowledge-directory-col]")).toBeTruthy();
+      expect(document.querySelector("[data-filter]")).toBeNull();
+    }
+    fireEvent.click(document.querySelector('[data-knowledge-view="pages"]') as HTMLElement);
+    await waitFor(() => expect(document.querySelector("[data-knowledge-list]")).toBeTruthy());
+    expect(document.querySelectorAll("[data-filter]")).toHaveLength(7);
+  });
+
+  it("N8: degrades the directory and detail to drawers below 1440px", async () => {
+    vi.stubGlobal("matchMedia", narrowMatchMedia());
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+
+    expect(document.querySelector("[data-knowledge-directory-col]")).toBeNull();
+    const toggle = document.querySelector("[data-dir-toggle]") as HTMLElement;
+    expect(toggle).toBeTruthy();
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(document.querySelector("[data-dir-drawer]")).toBeTruthy(),
+    );
+    const drawer = document.querySelector("[data-dir-drawer]") as HTMLElement;
+    expect(
+      within(drawer).getByRole("navigation", { name: RESEARCH_COPY.knowledge.directoryLabel }),
+    ).toBeTruthy();
+
+    fireEvent.click(within(drawer).getByText("退款规则").closest("button") as HTMLElement);
+    await waitFor(() =>
+      expect(document.querySelector("[data-detail-drawer]")).toBeTruthy(),
+    );
+    expect(document.querySelector("[data-knowledge-directory-col]")).toBeNull();
+    const detailDrawer = document.querySelector("[data-detail-drawer]") as HTMLElement;
+    expect(detailDrawer.querySelector('[data-knowledge-page="BR-001"]')).toBeTruthy();
+    expect(document.querySelector("[data-right-tab]")).toBeNull();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() =>
+      expect(document.querySelector("[data-detail-drawer]")).toBeNull(),
+    );
+    expect(mocks.push).toHaveBeenLastCalledWith(expect.stringContaining("page=BR-001"));
+  });
+
+  it("N9: keeps the directory filter empty state and clear action inside the directory column", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    const directoryCol = document.querySelector("[data-knowledge-directory-col]") as HTMLElement;
+    const search = directoryCol.querySelector('input[type="search"]') as HTMLInputElement;
+    fireEvent.change(search, { target: { value: "不存在的关键词" } });
+    await waitFor(() =>
+      expect(within(directoryCol).getByText(RESEARCH_COPY.knowledge.filterEmpty)).toBeTruthy(),
+    );
+    fireEvent.click(
+      within(directoryCol).getByRole("button", { name: RESEARCH_COPY.knowledge.filterClear }),
+    );
+    await waitFor(() =>
+      expect(directoryCol.querySelectorAll("[data-directory-category]")).toHaveLength(6),
+    );
+  });
 });

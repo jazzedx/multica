@@ -19,7 +19,8 @@
     "settings": "Paramètres",
     "views": "Vues",
     "docs": "Documents",
-    "cockpit": "FDE 工作台"
+    "cockpit": "FDE 工作台",
+    "requirements": "需求管理"
   },
   "tab": {
     "issue": "Tâche",
@@ -270,7 +271,6 @@
   "account": {
     "trigger": "Compte",
     "personal_settings": "Paramètres personnels",
-    "platform_admins": "Platform admins",
     "theme": "Thème",
     "mode": "Mode"
   },

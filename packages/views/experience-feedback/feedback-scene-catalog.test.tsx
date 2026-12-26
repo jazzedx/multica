@@ -38,7 +38,7 @@ it("groups the Boards scenes like the Boards panel, with the current board names
   expect(defaultSceneKey).toBe("servers.hub");
   expect(groups).toEqual([
     ["工作", ["work.inbox=收件箱", "work.my_issues=我的任务", "work.views=视图", "work.projects=项目"]],
-    ["看板 · 概览", ["boards.overview=总览", "boards.collab.workbench=个人工作台"]],
+    ["看板 · 概览", ["boards.overview=工作区总览", "boards.collab.workbench=个人工作台"]],
     [
       "看板 · 交付",
       [

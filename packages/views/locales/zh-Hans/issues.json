@@ -1532,7 +1532,9 @@
   },
   "card": {
     "update_failed": "更新任务失败",
-    "updated_ago": "更新于 {{time}}"
+    "updated_ago": "更新于 {{time}}",
+    "project_tooltip": "项目：{{title}}",
+    "child_progress_tooltip": "子任务进度：{{done}}/{{total}} 已完成"
   },
   "actions": {
     "rename_issue": "重命名任务",
@@ -1564,6 +1566,9 @@
     "copy_workdir_path": "复制本地工作目录路径",
     "copy_project_directory_path": "复制项目目录路径",
     "copy_identifier": "复制编号",
+    "export_context": "导出上下文",
+    "export_context_success": "已导出 {{filename}}",
+    "export_context_failed": "导出上下文失败",
     "identifier_copied": "已复制 {{identifier}}",
     "stop_agent_run": "停止 {{name}} 的运行",
     "relations": "关系",
@@ -2095,6 +2100,8 @@
   "workflows": {
     "bar": {
       "label": "工作流",
+      "current_stage": "当前环节：{{status}}",
+      "flow": "全流程",
       "summary": "{{done}} / {{total}} 步 · {{status}}",
       "expand": "展开",
       "collapse": "收起",
@@ -2102,7 +2109,7 @@
       "running": "运行中 {{time}}",
       "done": "已完成",
       "current": "当前步骤",
-      "pending": "待开始",
+      "pending": "未开始",
       "action": {
         "start": "开始「{{next}}」",
         "confirm": "确认，进入「{{next}}」",

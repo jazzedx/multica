@@ -92,6 +92,11 @@
   .wb-btn:hover { color: var(--text); }
   .wb-btn.active { background: #fff; color: var(--text); box-shadow: var(--shadow); }
   .wb-btn .dot { width: 6px; height: 6px; border-radius: 99px; background: var(--primary); }
+  .wb-jump {
+    padding: 5px 4px; border-radius: 7px; font-size: 12.5px; font-weight: 600;
+    color: var(--primary); text-decoration: underline; text-underline-offset: 3px;
+  }
+  .wb-jump:hover { color: var(--primary); opacity: .8; }
   .head-right { margin-left: auto; display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
   .avatar {
     width: 26px; height: 26px; border-radius: 99px; background: #e0e7ff; color: #3730a3;
@@ -429,8 +434,8 @@
       <button class="wb-btn" id="nav-research" onclick="setScreen('research')">调研工作台</button>
       <button class="wb-btn" id="nav-docs" onclick="setScreen('docs')">文档工作台</button>
       <button class="wb-btn" id="nav-dev" onclick="setScreen('dev')">研发工作台</button>
-      <button class="wb-btn active" id="nav-mgmt" onclick="setScreen('mgmt')"><span class="dot"></span>需求管理</button>
     </nav>
+    <button class="wb-jump active" id="nav-mgmt" onclick="setScreen('mgmt')">需求管理</button>
     <div class="head-right">
       <span id="ctx-project">工作区：全部项目</span>
       <span class="avatar">敏</span>
@@ -445,7 +450,8 @@
       <b>设计说明</b>
       <span>以 Epic 为根、Feature/Story 为子、研发 Issue 为叶子，一张台账看全链路。</span>
       <span>Epic 行可展开；选中任意节点在右侧看链路、来源追溯与研发 Issue 状态。</span>
-      <span class="tradeoff">管理动作下沉到各工作台：新建 Epic 去调研工作台，PRD/UED 去文档工作台，创建研发 Issue 去研发工作台。</span>
+      <span class="tradeoff">管理动作下沉到各工作台：新建 Epic 默认去调研工作台，需求管理保留「手工录入 Epic」入口（已确认口径）；PRD/UED 去文档工作台，创建研发 Issue 去研发工作台。</span>
+      <span class="tradeoff">入口：需求管理在应用左侧 rail 有独立入口（/cockpit/requirements），不属于 FDE 工作台的三个工作台；FDE 工作台顶部只保留「需求管理」文字跳转。</span>
     </div>
 
     <div class="page">
@@ -455,8 +461,8 @@
           <p class="page-sub">Epic 由调研工作台或手工输入产出；文档工作台选择 Epic 进行 PRD/UED 设计并产出 Feature/Story；研发工作台将 Feature/Story 创建为 Multica Issue，进入可配置的工作流。</p>
         </div>
         <div class="head-actions">
-          <button class="btn btn-primary" onclick="setScreen('research')">＋ 去调研工作台新建 Epic</button>
-          <button class="btn" onclick="setScreen('docs')">进入文档工作台</button>
+          <button class="btn" onclick="toast('示例：手工录入 Epic（已确认口径，保留入口）')">手工录入 Epic</button>
+          <button class="btn btn-primary" onclick="setScreen('research')">＋ 新建 Epic</button>
         </div>
       </div>
 
@@ -864,7 +870,7 @@
     <div class="design-brief">
       <b>设计说明</b>
       <span>文档工作台左侧只列 <b>Epic</b>；选中 Epic 后在中间做 PRD / UED 设计，右侧产出并确认 <b>Feature / Story</b>（L1）。</span>
-      <span>Feature / Story 是研发工作台的输入：可单条「推送研发」或整单确认后进入研发待办。</span>
+      <span>Feature / Story 是研发工作台的输入：PRD 与 UED 均确认后自动进入研发工作台队列（<code>devState</code> 纯推导，无推送状态字段、无独立推送写操作）。</span>
       <span class="tradeoff">PRD / UED 是 Epic 级设计文档；Feature / Story 继承 Epic 范围与质量属性，各自携带验收标准与 PRD 引用。</span>
     </div>
     <div class="page">
@@ -1027,16 +1033,16 @@
                 <div class="bottom"><span>取自 PRD v3</span><button class="btn btn-xs" onclick="setScreen('dev')">查看研发 Issue</button></div>
               </div>
               <div class="split-row">
-                <div class="top"><span class="badge badge-story">Story</span><span class="id-chip">REQ-105</span><span class="badge badge-amber">待推送研发</span></div>
+                <div class="top"><span class="badge badge-story">Story</span><span class="id-chip">REQ-105</span><span class="badge badge-amber">待创建研发 Issue</span></div>
                 <div class="title">导出失败自动重试</div>
                 <div class="sub" style="margin-top:3px;color:var(--muted);font-size:11px">REQ-101-02 · 验收标准 2 条</div>
-                <div class="bottom"><span>已确认拆分</span><button class="btn btn-xs btn-primary" onclick="setScreen('dev')">推送研发</button></div>
+                <div class="bottom"><span>已确认拆分</span><button class="btn btn-xs btn-primary" onclick="setScreen('dev')">进入研发工作台</button></div>
               </div>
               <div class="split-row">
-                <div class="top"><span class="badge badge-feature">Feature</span><span class="id-chip">REQ-106</span><span class="badge badge-amber">待推送研发</span></div>
+                <div class="top"><span class="badge badge-feature">Feature</span><span class="id-chip">REQ-106</span><span class="badge badge-amber">待创建研发 Issue</span></div>
                 <div class="title">批量对账文件合并</div>
                 <div class="sub" style="margin-top:3px;color:var(--muted);font-size:11px">REQ-101-03 · 验收标准 3 条</div>
-                <div class="bottom"><span>已确认拆分</span><button class="btn btn-xs btn-primary" onclick="setScreen('dev')">推送研发</button></div>
+                <div class="bottom"><span>已确认拆分</span><button class="btn btn-xs btn-primary" onclick="setScreen('dev')">进入研发工作台</button></div>
               </div>
             </div>
 
@@ -1047,7 +1053,7 @@
             </div>
 
             <div class="note-box mt-10">
-              <b>推送规则</b>：Feature / Story 推到研发后进入研发工作台的「Feature / Story 待研发」；是否创建 Multica Issue 由研发工作台决定，一个 Feature / Story 可关联多个研发 Issue。
+              <b>推送规则</b>：「推送研发」是纯推导，不持久化——PRD 与 UED 均确认后 Feature / Story 自动出现在研发工作台队列（<code>devState</code> 从 <code>needs_docs</code> 变为 <code>no_issue</code>），不记录推送状态、评论或属性标记；是否创建 Multica Issue 由研发工作台决定，一个 Feature / Story 可关联多个研发 Issue。
             </div>
           </div>
         </div>
@@ -1063,6 +1069,7 @@
       <b>设计说明</b>
       <span>研发工作台的输入是 <b>Feature / Story</b>（不再直接消费 Epic）；从 Feature / Story 创建 Multica Issue，进入可配置工作流。</span>
       <span>创建时选择目标项目（项目绑定工作流，可在工作流设置中调整）+ 初始阶段（工作流首列）；Issue 进度回显到 Feature / Story 与需求管理。</span>
+      <span class="tradeoff">工程师直接输入轻量需求入口保留（已确认口径），不强制全部经 Feature / Story；直接输入的需求在需求管理「来源」显示为「研发直接输入」。</span>
     </div>
     <div class="page">
       <div class="page-head">

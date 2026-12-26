@@ -75,10 +75,35 @@ vi.mock("@multica/core/workspace/hooks", () => ({
   }),
 }));
 
+const i18nDict = {
+  common: { time: { just_now: "just now" } },
+  issues: {
+    card: { updated_ago: "Updated {{time}}" },
+    pickers: { assignee: { trigger_unassigned: "Unassigned" } },
+  },
+};
+
 vi.mock("../../i18n", () => ({
   useLocale: () => "en",
-  useT: () => ({ t: () => "Translated" }),
-  useTimeAgo: () => () => "now",
+  useT: (ns: "common" | "issues") => ({
+    t: (selector: (dict: unknown) => unknown, vars?: Record<string, unknown>) => {
+      const dict = i18nDict[ns as keyof typeof i18nDict];
+      if (!dict) return "Translated";
+      try {
+        const value = selector(dict);
+        return typeof value === "string"
+          ? value.replace(/\{\{(\w+)\}\}/g, (_, key: string) => String(vars?.[key] ?? ""))
+          : String(value);
+      } catch {
+        return "Translated";
+      }
+    },
+  }),
+  useTimeAgo: () => () => "1h ago",
+}));
+
+vi.mock("../../common/use-viewing-timezone", () => ({
+  useViewingTimezone: () => "UTC",
 }));
 
 vi.mock("../../agents/components/agent-profile-card", () => ({
@@ -219,13 +244,14 @@ describe("BoardCardContent assignee picker", () => {
       </NavigationProvider>,
     );
 
-    expect(container.querySelector("svg")).toBeNull();
+    expect(container.querySelector('[data-mc="priority-icon"]')).toBeNull();
     // With no assignee and no project the meta row falls back to the bare
     // updated-time hint — no placeholder, no empty assignee slot.
     expect(container.querySelector('[data-slot="avatar"]')).toBeNull();
     const meta = container.querySelector('[data-slot="board-card-meta"]')!;
     expect(meta.children).toHaveLength(1);
-    expect(meta.textContent).toBe("Translated");
+    expect(meta.querySelector('[data-slot="board-card-updated"]')).not.toBeNull();
+    expect(meta.textContent).toMatch(/\d+d/);
     viewState.cardProperties.priority = false;
   });
 });

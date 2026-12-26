@@ -5,9 +5,9 @@
 -- hidden_project_ids: the company view counts every project, counts only.
 
 -- name: ListCompanyWorkspaces :many
--- The owner email is the earliest owner member's, so the page can group the
--- workspaces by company from the email domain; empty when a workspace has no
--- owner row.
+-- The owner email and name are the earliest owner member's, so the page can
+-- group the workspaces by company from the email domain and show who owns
+-- the workspace; empty when a workspace has no owner row.
 SELECT w.id, w.name, w.slug,
        (SELECT count(*)::bigint
         FROM member m JOIN "user" u ON u.id = m.user_id
@@ -17,6 +17,11 @@ SELECT w.id, w.name, w.slug,
         WHERE m.workspace_id = w.id AND m.role = 'owner'
         ORDER BY m.created_at, m.id
         LIMIT 1), '')::text AS owner_email,
+       COALESCE((SELECT u.name::text
+        FROM member m JOIN "user" u ON u.id = m.user_id
+        WHERE m.workspace_id = w.id AND m.role = 'owner'
+        ORDER BY m.created_at, m.id
+        LIMIT 1), '')::text AS owner_name,
        w.created_at
 FROM workspace w
 ORDER BY w.created_at, w.id;

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,45 @@ func newUUID() pgtype.UUID {
 	return pgtype.UUID{Bytes: uuid.New(), Valid: true}
 }
 
+// mustDefaultConfig loads the built-in default configuration the tests assert
+// against, so expectations stay tied to the shipped default rather than to Go
+// constants.
+func mustDefaultConfig(t *testing.T) Config {
+	t.Helper()
+	cfg, err := LoadDefault()
+	if err != nil {
+		t.Fatalf("load default config: %v", err)
+	}
+	return cfg
+}
+
+// mustDefaultFile returns the text of a file from the built-in default
+// configuration, trimmed the way the loader trims it.
+func mustDefaultFile(t *testing.T, path string) string {
+	t.Helper()
+	fsys, err := fs.Sub(defaultConfigRoot, "config/default")
+	if err != nil {
+		t.Fatalf("open embedded config: %v", err)
+	}
+	data, err := fs.ReadFile(fsys, path)
+	if err != nil {
+		t.Fatalf("read embedded config file %q: %v", path, err)
+	}
+	return strings.ReplaceAll(strings.TrimRight(string(data), "\r\n"), humanOwnerPlaceholder, "负责人")
+}
+
+// columnInstructions returns the declared instructions of one column.
+func columnInstructions(t *testing.T, decl pipeline.Declaration, key string) string {
+	t.Helper()
+	for _, column := range decl.Columns {
+		if column.Key == key {
+			return column.Instructions
+		}
+	}
+	t.Fatalf("declaration has no column %q", key)
+	return ""
+}
+
 // fakeStore is an in-memory stand-in for the generated query set: it keeps
 // the rows Ensure reads and writes and enforces the uniqueness rules seeding
 // can trip over.
@@ -30,9 +70,28 @@ type fakeStore struct {
 	workflows       []db.IssueWorkflow
 	projects        []db.Project
 	workflowUpdates int
+	locks           int
 }
 
-func (f *fakeStore) LockIssueStatusCatalog(context.Context, pgtype.UUID) error { return nil }
+func (f *fakeStore) LockIssueStatusCatalog(context.Context, pgtype.UUID) error {
+	f.locks++
+	return nil
+}
+
+// assertEnsureWroteNothing checks that Ensure failed on a configuration error
+// before touching the store.
+func assertEnsureWroteNothing(t *testing.T) {
+	t.Helper()
+	store := &fakeStore{}
+	if err := Ensure(context.Background(), store, newUUID(), newUUID()); err == nil {
+		t.Errorf("Ensure succeeded, want the configuration error")
+	}
+	if store.locks != 0 || len(store.statuses) != 0 || len(store.agents) != 0 || len(store.squads) != 0 ||
+		len(store.squadMembers) != 0 || len(store.workflows) != 0 || len(store.projects) != 0 {
+		t.Errorf("Ensure touched the store despite an invalid configuration: locks=%d statuses=%d agents=%d squads=%d workflows=%d",
+			store.locks, len(store.statuses), len(store.agents), len(store.squads), len(store.workflows))
+	}
+}
 
 func (f *fakeStore) ListIssueStatusEntries(context.Context, db.ListIssueStatusEntriesParams) ([]db.IssueStatus, error) {
 	return append([]db.IssueStatus{}, f.statuses...), nil
@@ -254,15 +313,16 @@ func (f *fakeStore) agentIDByName(t *testing.T, name string) pgtype.UUID {
 }
 
 func TestDeclarationIsValidAndLinear(t *testing.T) {
-	decl := declaration()
+	t.Setenv(EnvConfigDir, "")
+	decl := mustDefaultConfig(t).Declaration
 	if err := pipeline.Validate(decl); err != nil {
 		t.Fatalf("declaration does not validate: %v", err)
 	}
-	if decl.WorkflowName != WorkflowName {
-		t.Fatalf("declaration workflow name = %q, want %q", decl.WorkflowName, WorkflowName)
+	if decl.WorkflowName != "线性研发流水线" {
+		t.Fatalf("declaration workflow name = %q, want 线性研发流水线", decl.WorkflowName)
 	}
-	if len(decl.Squads) != 1 || decl.Squads[0].Name != SquadName || decl.Squads[0].Leader != designAgent {
-		t.Fatalf("declaration squads = %+v, want one %q squad led by %q", decl.Squads, SquadName, designAgent)
+	if len(decl.Squads) != 1 || decl.Squads[0].Name != "线性研发小队" || decl.Squads[0].Leader != designAgent {
+		t.Fatalf("declaration squads = %+v, want one 线性研发小队 squad led by %q", decl.Squads, designAgent)
 	}
 	if len(decl.Squads[0].Members) != 5 {
 		t.Fatalf("squad declares %d members, want 5", len(decl.Squads[0].Members))
@@ -283,6 +343,15 @@ func TestDeclarationIsValidAndLinear(t *testing.T) {
 	byKey := map[string]pipeline.Column{}
 	for _, column := range decl.Columns {
 		byKey[column.Key] = column
+	}
+	designInstructions := mustDefaultFile(t, "instructions/design.md")
+	devInstructions := mustDefaultFile(t, "instructions/dev.md")
+	reviewInstructions := mustDefaultFile(t, "instructions/review.md")
+	testInstructions := mustDefaultFile(t, "instructions/test.md")
+	mergeInstructions := mustDefaultFile(t, "instructions/merge.md")
+	circuitBreakerRule := strings.TrimPrefix(byKey[DesignStatusKey].Instructions, designInstructions+"\n\n")
+	if circuitBreakerRule == "" || circuitBreakerRule == byKey[DesignStatusKey].Instructions || !strings.Contains(circuitBreakerRule, "熔断规则") {
+		t.Fatalf("方案设计 instructions = %q, want the design brief followed by the circuit breaker", byKey[DesignStatusKey].Instructions)
 	}
 	if got := byKey[BacklogStatusKey].Executor.Kind; got != pipeline.ExecutorNone {
 		t.Errorf("需求池 executor = %q, want none", got)
@@ -376,6 +445,9 @@ func TestDeclarationIsValidAndLinear(t *testing.T) {
 }
 
 func TestEnsureSeedsLinearPipelineAndIsIdempotent(t *testing.T) {
+	t.Setenv(EnvConfigDir, "")
+	cfg := mustDefaultConfig(t)
+	decl := cfg.Declaration
 	store := &fakeStore{}
 	// The unified pipeline shares key stage_4 (业务测试); a workspace carrying
 	// both must reuse that active status instead of failing on the name.
@@ -390,7 +462,7 @@ func TestEnsureSeedsLinearPipelineAndIsIdempotent(t *testing.T) {
 		t.Fatalf("got %d workflows, want 1", len(store.workflows))
 	}
 	workflow := store.workflows[0]
-	if workflow.Name != WorkflowName || workflow.InitialStatusKey != InitialStatusKey {
+	if workflow.Name != "线性研发流水线" || workflow.InitialStatusKey != InitialStatusKey {
 		t.Fatalf("workflow = %+v", workflow)
 	}
 	if len(store.agents) != 5 {
@@ -400,8 +472,8 @@ func TestEnsureSeedsLinearPipelineAndIsIdempotent(t *testing.T) {
 		t.Fatalf("got %d squads, want 1", len(store.squads))
 	}
 	squad := store.squads[0]
-	if squad.Name != SquadName || squad.Description != SquadDescription {
-		t.Fatalf("squad = %+v, want %q / %q", squad, SquadName, SquadDescription)
+	if squad.Name != "线性研发小队" || squad.Description != "线性研发流水线的固定小队：方案设计、开发、AI 代码自审、业务验证与合并发版" {
+		t.Fatalf("squad = %+v, want the default squad name and description", squad)
 	}
 	if squad.LeaderID != store.agentIDByName(t, designAgent) {
 		t.Fatalf("squad leader = %s, want %s", pipeline.UUIDText(squad.LeaderID), designAgent)
@@ -440,8 +512,8 @@ func TestEnsureSeedsLinearPipelineAndIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("seeded steps do not decode in the workflow engine: %v", err)
 	}
-	if len(steps) != len(stageColumns) {
-		t.Fatalf("got %d steps, want %d", len(steps), len(stageColumns))
+	if len(steps) != len(mustDefaultConfig(t).Declaration.Columns) {
+		t.Fatalf("got %d steps, want %d", len(steps), len(mustDefaultConfig(t).Declaration.Columns))
 	}
 	byKey := map[string]issueworkflow.Step{}
 	for _, step := range steps {
@@ -478,12 +550,17 @@ func TestEnsureSeedsLinearPipelineAndIsIdempotent(t *testing.T) {
 	// its own and carries its escalation rule (the shared circuit breaker, or
 	// the dedicated leader/developer/reviewer/tester/merger prompts), and every
 	// prompt ends with the shared squad collaboration contract.
+	squadCollabContract := mustDefaultFile(t, "instructions/collaboration-contract.md")
+	circuitBreakerRule := strings.TrimPrefix(
+		columnInstructions(t, decl, DesignStatusKey),
+		mustDefaultFile(t, "instructions/design.md")+"\n\n",
+	)
 	wantPrompts := map[string]string{
-		designAgent: designAgentPrompt,
-		devAgent:    devAgentPrompt,
-		reviewAgent: reviewAgentPrompt,
-		testAgent:   testAgentPrompt,
-		mergeAgent:  mergeAgentPrompt,
+		designAgent: mustDefaultFile(t, "agents/FlowDesigner.md"),
+		devAgent:    mustDefaultFile(t, "agents/FlowDeveloper.md"),
+		reviewAgent: mustDefaultFile(t, "agents/FlowReviewer.md"),
+		testAgent:   mustDefaultFile(t, "agents/FlowTester.md"),
+		mergeAgent:  mustDefaultFile(t, "agents/FlowMerger.md"),
 	}
 	for _, agent := range store.agents {
 		if strings.Contains(agent.Instructions, "不要自行推进到下一环节") {
@@ -525,7 +602,7 @@ func TestEnsureSeedsLinearPipelineAndIsIdempotent(t *testing.T) {
 		t.Fatalf("second Ensure: %v", err)
 	}
 	if len(store.workflows) != 1 || len(store.projects) != 0 || len(store.agents) != 5 || len(store.squads) != 1 ||
-		len(store.squadMembers) != 5 || len(store.statuses) != len(stageColumns) {
+		len(store.squadMembers) != 5 || len(store.statuses) != len(mustDefaultConfig(t).Declaration.Columns) {
 		t.Fatalf("second Ensure wrote rows: statuses=%d agents=%d squads=%d squad members=%d workflows=%d projects=%d",
 			len(store.statuses), len(store.agents), len(store.squads), len(store.squadMembers),
 			len(store.workflows), len(store.projects))
@@ -533,6 +610,8 @@ func TestEnsureSeedsLinearPipelineAndIsIdempotent(t *testing.T) {
 }
 
 func TestUpgradeRewritesLegacyLinearWorkflow(t *testing.T) {
+	t.Setenv(EnvConfigDir, "")
+	decl := mustDefaultConfig(t).Declaration
 	store := &fakeStore{}
 	workspaceID, ownerID := newUUID(), newUUID()
 	if err := Ensure(context.Background(), store, workspaceID, ownerID); err != nil {
@@ -560,19 +639,26 @@ func TestUpgradeRewritesLegacyLinearWorkflow(t *testing.T) {
 		t.Fatalf("workflow updates = %d, want 1", store.workflowUpdates)
 	}
 	workflow := store.workflows[0]
-	if workflow.ID != workflowID || workflow.Description != WorkflowDescription {
+	if workflow.ID != workflowID || workflow.Description != decl.WorkflowDescription {
 		t.Fatalf("workflow = %+v, want the same id with the current description", workflow)
 	}
-	if len(store.workflows) != 1 || len(store.projects) != 0 || len(store.squads) != 1 || len(store.agents) != 5 || len(store.statuses) != len(stageColumns) {
+	if len(store.workflows) != 1 || len(store.projects) != 0 || len(store.squads) != 1 || len(store.agents) != 5 || len(store.statuses) != len(mustDefaultConfig(t).Declaration.Columns) {
 		t.Fatalf("upgrade changed rows: workflows=%d projects=%d squads=%d agents=%d statuses=%d",
 			len(store.workflows), len(store.projects), len(store.squads), len(store.agents), len(store.statuses))
 	}
+	reviewInstructions := mustDefaultFile(t, "instructions/review.md")
+	testInstructions := mustDefaultFile(t, "instructions/test.md")
+	mergeInstructions := mustDefaultFile(t, "instructions/merge.md")
+	circuitBreakerRule := strings.TrimPrefix(
+		columnInstructions(t, decl, DesignStatusKey),
+		mustDefaultFile(t, "instructions/design.md")+"\n\n",
+	)
 	steps, err := issueworkflow.DecodeSteps(workflow.Steps)
 	if err != nil {
 		t.Fatalf("upgraded steps do not decode: %v", err)
 	}
-	if len(steps) != len(stageColumns) {
-		t.Fatalf("upgraded workflow holds %d steps, want %d", len(steps), len(stageColumns))
+	if len(steps) != len(mustDefaultConfig(t).Declaration.Columns) {
+		t.Fatalf("upgraded workflow holds %d steps, want %d", len(steps), len(mustDefaultConfig(t).Declaration.Columns))
 	}
 	byKey := map[string]issueworkflow.Step{}
 	for _, step := range steps {
@@ -634,6 +720,7 @@ func TestUpgradeRewritesLegacyLinearWorkflow(t *testing.T) {
 }
 
 func TestUpgradeRefreshesLegacyInstructionsAndStatusDescriptions(t *testing.T) {
+	t.Setenv(EnvConfigDir, "")
 	store := &fakeStore{}
 	workspaceID, ownerID := newUUID(), newUUID()
 	if err := Ensure(context.Background(), store, workspaceID, ownerID); err != nil {
@@ -645,7 +732,7 @@ func TestUpgradeRefreshesLegacyInstructionsAndStatusDescriptions(t *testing.T) {
 	}
 	for i := range raw {
 		if raw[i].StatusKey == DesignStatusKey {
-			raw[i].Instructions = legacyStageInstructions[DesignStatusKey]
+			raw[i].Instructions = mustDefaultConfig(t).LegacyStageInstructions[DesignStatusKey]
 			raw[i].ConfirmBeforeAdvance = true
 		}
 	}
@@ -658,7 +745,7 @@ func TestUpgradeRefreshesLegacyInstructionsAndStatusDescriptions(t *testing.T) {
 	for i := range store.statuses {
 		if store.statuses[i].Key == DesignStatusKey {
 			store.statuses[i].Description = "旧方案设计描述"
-			for _, column := range declaration().Columns {
+			for _, column := range mustDefaultConfig(t).Declaration.Columns {
 				if column.Key == DesignStatusKey {
 					wantDescription = column.Description
 				}
@@ -682,7 +769,7 @@ func TestUpgradeRefreshesLegacyInstructionsAndStatusDescriptions(t *testing.T) {
 			design = step
 		}
 	}
-	if design.ConfirmBeforeAdvance || !strings.Contains(design.Instructions, designInstructions) {
+	if design.ConfirmBeforeAdvance || !strings.Contains(design.Instructions, mustDefaultFile(t, "instructions/design.md")) {
 		t.Errorf("方案设计 step = %+v, want the current brief without confirmation hold", design)
 	}
 	for _, row := range store.statuses {
@@ -711,13 +798,14 @@ func TestUpgradeRefreshesLegacyInstructionsAndStatusDescriptions(t *testing.T) {
 }
 
 func TestUpgradeRefreshesLegacyAgentPrompts(t *testing.T) {
+	t.Setenv(EnvConfigDir, "")
 	store := &fakeStore{}
 	workspaceID, ownerID := newUUID(), newUUID()
 	if err := Ensure(context.Background(), store, workspaceID, ownerID); err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
 	wantPrompts := make(map[string]string)
-	for _, agent := range declaration().Squads[0].Members {
+	for _, agent := range mustDefaultConfig(t).Declaration.Squads[0].Members {
 		wantPrompts[agent.Name] = agent.Instructions
 	}
 	legacyPrompt := "你负责线性研发流水线的「方案设计」环节。\n\n## 交付\n输出方案设计。\n\n## 边界\n本环节完成后保持 issue 当前状态，不要自行推进到下一环节；把交付物与结论写入评论，等待人工确认后再进入下一阶段。"
@@ -762,6 +850,7 @@ func TestUpgradeRefreshesLegacyAgentPrompts(t *testing.T) {
 }
 
 func TestUpgradeRestoresArchivedLinearStatuses(t *testing.T) {
+	t.Setenv(EnvConfigDir, "")
 	store := &fakeStore{}
 	for _, item := range []struct{ key, name string }{
 		{DesignStatusKey, "方案设计"},
@@ -789,7 +878,7 @@ func TestUpgradeRestoresArchivedLinearStatuses(t *testing.T) {
 		t.Fatalf("Upgrade seeded workflows=%d projects=%d squads=%d, want 1/0/1",
 			len(store.workflows), len(store.projects), len(store.squads))
 	}
-	decl := declaration()
+	decl := mustDefaultConfig(t).Declaration
 	wantNames := make(map[string]string, len(decl.Columns))
 	wantDescriptions := make(map[string]string, len(decl.Columns))
 	for _, column := range decl.Columns {
@@ -819,7 +908,7 @@ func TestUpgradeRestoresArchivedLinearStatuses(t *testing.T) {
 	if err != nil {
 		t.Fatalf("seeded steps do not decode: %v", err)
 	}
-	if len(steps) != len(stageColumns) {
-		t.Fatalf("seeded workflow holds %d steps, want %d", len(steps), len(stageColumns))
+	if len(steps) != len(mustDefaultConfig(t).Declaration.Columns) {
+		t.Fatalf("seeded workflow holds %d steps, want %d", len(steps), len(mustDefaultConfig(t).Declaration.Columns))
 	}
 }
