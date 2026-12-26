@@ -1169,6 +1169,37 @@ describe("AgentCreatePanel", () => {
     });
   });
 
+  // The experience feedback handover modal carries its display id so the
+  // issue created by the agent links back to the feedback automatically.
+  it("forwards feedback_ref from the modal payload to the quick-create API", async () => {
+    const user = userEvent.setup();
+
+    renderPanel({
+      onClose: vi.fn(),
+      isExpanded: false,
+      setIsExpanded: vi.fn(),
+      data: { feedback_ref: "VERT-BUG-12" },
+    });
+
+    const editor = screen.getByPlaceholderText(
+      'Tell the agent what to do, e.g. "fix the slow inbox loading in the Web project"',
+    );
+    await user.clear(editor);
+    await user.type(editor, "Investigate the regression");
+
+    await user.click(screen.getByRole("button", { name: /^Create$/i }));
+
+    await waitFor(() => {
+      expect(mockQuickCreateIssue).toHaveBeenCalledWith({
+        agent_id: "agent-1",
+        prompt: "Investigate the regression",
+        project_id: undefined,
+        parent_issue_id: undefined,
+        feedback_ref: "VERT-BUG-12",
+      });
+    });
+  });
+
   // The sub-issue chip is purely opt-in context — it only appears when the
   // modal was opened from an "Add sub issue" entry. A plain quick-create
   // (no parent in data) must NOT render the chip; otherwise users would see

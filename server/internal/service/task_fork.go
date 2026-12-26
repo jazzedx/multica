@@ -159,3 +159,11 @@ func deliverQuickCreateDone(ctx context.Context, q *db.Queries, pub inbox.Publis
 	})
 	return err
 }
+
+// EnqueueQuickCreateTaskForFeedback is EnqueueQuickCreateTask with the
+// optional experience feedback the created issue must link back to, plus an
+// optional source-context capture. The feedback UUID was validated by the
+// handler; the issue transaction links it atomically with the issue.
+func (s *TaskService) EnqueueQuickCreateTaskForFeedback(ctx context.Context, workspaceID, requesterID pgtype.UUID, agentID, squadID pgtype.UUID, prompt, priority, dueDate string, projectID, parentIssueID, feedbackID pgtype.UUID, attachmentIDs []pgtype.UUID, capture *SourceContextCapture) (db.AgentTaskQueue, error) {
+	return s.enqueueQuickCreateTask(ctx, workspaceID, requesterID, agentID, squadID, prompt, priority, dueDate, projectID, parentIssueID, feedbackID, attachmentIDs, capture)
+}

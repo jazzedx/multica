@@ -58,7 +58,7 @@ it("reads the detail and projects from the query cache, skipping archived projec
   expect(fetch).not.toHaveBeenCalled();
   expect(modal.open).toHaveBeenCalledWith(
     "create-issue",
-    expect.objectContaining({ initial_title: "Cached", project_id: null }),
+    expect.objectContaining({ initial_title: "Cached", project_id: null, feedback_ref: "VERT-BUG-1" }),
   );
 
   // The project the task was created in is preselected next time, per type.

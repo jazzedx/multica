@@ -3165,6 +3165,7 @@ type QuickCreateIssueRequest struct {
 	DueDate       string   `json:"due_date,omitempty"`
 	ProjectID     string   `json:"project_id,omitempty"`
 	ParentIssueID string   `json:"parent_issue_id,omitempty"`
+	FeedbackRef   string   `json:"feedback_ref,omitempty"`
 	AttachmentIDs []string `json:"attachment_ids,omitempty"`
 }
 
@@ -3389,7 +3390,17 @@ func (h *Handler) QuickCreateIssue(w http.ResponseWriter, r *http.Request) {
 		parentIssueUUID = pid
 	}
 
-	task, err := h.TaskService.EnqueueQuickCreateTask(r.Context(), wsUUID, requesterUUID, agentUUID, squadUUID, prompt, priority, dueDate, projectUUID, parentIssueUUID, attachmentIDs)
+	// Optional feedback_ref — set when the experience feedback handover modal
+	// opens the agent flow. The created issue links back to this feedback.
+	var feedbackUUID pgtype.UUID
+	if strings.TrimSpace(req.FeedbackRef) != "" {
+		feedbackUUID, ok = h.resolveQuickCreateFeedbackRef(w, r, wsUUID, requesterID, req.FeedbackRef)
+		if !ok {
+			return
+		}
+	}
+
+	task, err := h.TaskService.EnqueueQuickCreateTaskForFeedback(r.Context(), wsUUID, requesterUUID, agentUUID, squadUUID, prompt, priority, dueDate, projectUUID, parentIssueUUID, feedbackUUID, attachmentIDs, nil)
 	if err != nil {
 		if writeIssueBlockerError(w, err) {
 			return
