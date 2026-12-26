@@ -100,7 +100,7 @@ export const DOCS_SCENARIOS: readonly DocsScenario[] = [
     id: "research",
     label: "调研整理",
     description: "调研纪要、结论与待确认项",
-    starter: "把 Q3 客户反馈素材整理成调研纪要，列出结论和待确认项。",
+    starter: "把最近一周的客户反馈和竞品调研整理成调研纪要。",
     defaultAgentName: "Mika",
     artifact: "调研纪要（结论与待确认项）",
     artifactName: "调研纪要",
@@ -115,7 +115,7 @@ export const DOCS_SCENARIOS: readonly DocsScenario[] = [
     id: "meeting",
     label: "会议纪要",
     description: "纪要、结论、待办与负责人",
-    starter: "把今天的评审会整理成会议纪要，输出结论、待办和负责人。",
+    starter: "把今天的方案评审会整理成纪要和待办。",
     defaultAgentName: "Mika",
     artifact: "会议纪要（结论、待办与负责人）",
     artifactName: "会议纪要",
@@ -130,7 +130,7 @@ export const DOCS_SCENARIOS: readonly DocsScenario[] = [
     id: "split",
     label: "需求拆分建议",
     description: "Feature / Story 拆分与拆分依据",
-    starter: "把这份 PRD 拆成 Feature / Story，并说明每一刀的拆分依据。",
+    starter: "把 PRD 拆成 Feature 和 Story，按最小可交付切片排序。",
     defaultAgentName: "Mika",
     artifact: "需求拆分建议（Feature / Story 与拆分依据）",
     artifactName: "需求拆分建议",
@@ -153,6 +153,33 @@ export function isDocsScenarioId(value: unknown): value is DocsScenarioId {
 
 export function findDocsScenario(id: DocsScenarioId): DocsScenario {
   return DOCS_SCENARIOS.find((scenario) => scenario.id === id) ?? DOCS_SCENARIOS[0]!;
+}
+
+export interface DocsComposerStateInput {
+  scenarioId: DocsScenarioId;
+  hasMessages: boolean;
+  running: boolean;
+  agentName: string;
+}
+
+/** Placeholder shown in the docs composer for the active scenario and turn state. */
+export function docsScenarioComposerPlaceholder(input: DocsComposerStateInput): string {
+  if (input.running) return DOCS_COPY.shell.composerPlaceholderRunning(input.agentName);
+  if (input.hasMessages) {
+    return input.scenarioId === "split"
+      ? DOCS_COPY.shell.composerPlaceholderSplitFollowUp
+      : DOCS_COPY.shell.composerPlaceholderFollowUp;
+  }
+  return DOCS_COPY.shell.composerPlaceholderEmpty;
+}
+
+/** Hint shown at the right of the scenario row: shortcut keys or running status. */
+export function docsScenarioComposerHint(input: {
+  running: boolean;
+  agentName: string;
+}): string {
+  if (input.running) return DOCS_COPY.shell.composerRunningHint(input.agentName);
+  return DOCS_COPY.shell.composerShortcutHint;
 }
 
 export interface ScenarioAssistantRequestBody {

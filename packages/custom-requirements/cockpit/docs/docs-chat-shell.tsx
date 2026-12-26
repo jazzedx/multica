@@ -13,6 +13,8 @@ import { DOCS_COPY } from "./copy";
 import {
   DOCS_DEFAULT_SCENARIO_ID,
   DOCS_SCENARIOS,
+  docsScenarioComposerHint,
+  docsScenarioComposerPlaceholder,
   docsScenarioStorageKey,
   findDocsScenario,
   readSessionDocsScenario,
@@ -226,8 +228,9 @@ export function DocsChatShell({
 }: DocsChatShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [artifactDrawerOpen, setArtifactDrawerOpen] = useState(false);
-  const [onlyArtifacts, setOnlyArtifacts] = useState(false);
-  const [collapseChat, setCollapseChat] = useState(false);
+  const [chatView, setChatView] = useState<"expanded" | "only-artifacts" | "chat-collapsed">(
+    "expanded",
+  );
   const [references, setReferences] = useState<string[]>([]);
   const [sourcePickerOpen, setSourcePickerOpen] = useState(false);
   const [scenarioId, setScenarioId] = useState<DocsScenarioId>(
@@ -311,8 +314,32 @@ export function DocsChatShell({
         }
       : scenarioAgent.choice;
 
+  const running = scenarioChat.sending || !!controller.pendingTaskId;
+  const composerAgentName = headerAgentChoice.name;
+  const composerPlaceholder = docsScenarioComposerPlaceholder({
+    scenarioId,
+    hasMessages: Boolean(controller.hasMessages),
+    running,
+    agentName: composerAgentName,
+  });
+  const composerHint = docsScenarioComposerHint({ running, agentName: composerAgentName });
+
   const sidebarToggleRef = useRef<HTMLButtonElement | null>(null);
   const artifactToggleRef = useRef<HTMLButtonElement | null>(null);
+  const onlyArtifactsToggleRef = useRef<HTMLButtonElement | null>(null);
+  const collapseChatToggleRef = useRef<HTMLButtonElement | null>(null);
+
+  const toggleChatView = (target: "only-artifacts" | "chat-collapsed") => {
+    setChatView((current) => (current === target ? "expanded" : target));
+  };
+  const expandChat = () => {
+    const from = chatView;
+    setChatView("expanded");
+    queueMicrotask(() => {
+      const target = from === "chat-collapsed" ? collapseChatToggleRef : onlyArtifactsToggleRef;
+      target.current?.focus();
+    });
+  };
 
   const closeSidebar = () => {
     setSidebarOpen(false);
@@ -334,8 +361,6 @@ export function DocsChatShell({
     window.addEventListener("keydown", handleEscape);
     return () => window.removeEventListener("keydown", handleEscape);
   }, [sidebarOpen, artifactDrawerOpen]);
-
-  const collapsed = onlyArtifacts || collapseChat;
 
   // Restore the scenario: a URL-provided scenario (research delivery) wins over
   // the persisted selection, which stays the fallback for normal visits.
@@ -616,6 +641,9 @@ export function DocsChatShell({
           <Plus aria-hidden="true" />
           {DOCS_COPY.shell.addSource}
         </Button>
+        <span data-composer-shortcut className="ml-auto text-caption text-muted-foreground">
+          {composerHint}
+        </span>
       </div>
     </div>
   );
@@ -623,7 +651,7 @@ export function DocsChatShell({
   const sidebarBody = (
     <>
       <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
-        <p className="truncate text-title-sm font-semibold">{DOCS_COPY.shell.workbenchTitle}</p>
+        <p className="truncate text-title-sm font-semibold">{DOCS_COPY.shell.sidebarTitle}</p>
         <Button
           type="button"
           size="icon-sm"
@@ -781,7 +809,7 @@ export function DocsChatShell({
           onClick={onReplayTour}
           className={cn("justify-start text-muted-foreground", focusRing())}
         >
-          {DOCS_COPY.guidance.tourReplayCorner}
+          {DOCS_COPY.guidance.tourReplay}
         </Button>
         <Button
           type="button"
@@ -802,6 +830,7 @@ export function DocsChatShell({
   return (
     <div
       data-docs-chat-shell
+      data-docs-chat-view={chatView}
       data-project-id={project.id}
       data-ws-id={wsId}
       className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background text-foreground"
@@ -828,176 +857,185 @@ export function DocsChatShell({
         {sidebarBody}
       </aside>
 
-      <section className="@container flex min-h-0 min-w-0 flex-1 flex-col">
-        <header
-          data-shell-header
-          className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-background px-3 py-1.5"
-        >
-          <Button
-            ref={sidebarToggleRef}
-            type="button"
-            size="xs"
-            variant="outline"
-            data-sidebar-toggle
-            aria-expanded={sidebarOpen}
-            aria-label={DOCS_COPY.shell.openSidebar}
-            className="min-[960px]:hidden"
-            onClick={() => setSidebarOpen(true)}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <header
+            data-shell-header
+            className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-background px-3 py-1.5"
           >
-            {DOCS_COPY.shell.openSidebar}
-          </Button>
-          <p data-shell-title className="min-w-0 truncate text-body font-medium">
-            {DOCS_COPY.shell.workbenchTitle}
-          </p>
-          <div data-shell-agent className="min-w-0 shrink-0">
-            <AssistantPickerView
-              kind={`docs_scenario:${scenarioId}`}
-              compact
-              config={scenarioAgent.config}
-              selected={scenarioAgent.selected}
-              choice={headerAgentChoice}
-              loading={scenarioAgent.loading}
-              loadFailed={scenarioAgent.loadFailed}
-              onSelect={openAgentSwitch}
-              onUseMika={() => {
-                const mika = findMikaAgent(scenarioAgent.config);
-                if (mika && mika.available) openAgentSwitch(mika);
-                else scenarioAgent.saveSelection(null);
-              }}
-              onRetry={scenarioAgent.refresh}
-            />
-          </div>
-          <span
-            data-scenario-header
-            title={scenario.artifact}
-            className="min-w-0 shrink truncate text-caption text-muted-foreground"
-          >
-            {SCENARIO_COPY.headerLabel(scenario.label)}
-          </span>
-          <span className="min-w-0 flex-1" />
-          {selectedRequirement ? (
             <Button
+              ref={sidebarToggleRef}
               type="button"
               size="xs"
-              variant={focusReviewHighlight ? "brand" : "outline"}
-              data-focus-review-enter
-              data-focus-review-enter-highlight={focusReviewHighlight ? "true" : "false"}
-              aria-label={DOCS_COPY.focusReview.enterAria(selectedRequirement.title)}
-              onClick={() => onOpenFocusReview?.(selectedRequirement.id)}
+              variant="outline"
+              data-sidebar-toggle
+              aria-expanded={sidebarOpen}
+              aria-label={DOCS_COPY.shell.openSidebar}
+              className="min-[960px]:hidden"
+              onClick={() => setSidebarOpen(true)}
+            >
+              {DOCS_COPY.shell.openSidebar}
+            </Button>
+            <p data-shell-title className="min-w-0 truncate text-body font-medium">
+              {DOCS_COPY.shell.workbenchTitle}
+            </p>
+            <div data-shell-agent className="min-w-0 shrink-0">
+              <AssistantPickerView
+                kind={`docs_scenario:${scenarioId}`}
+                compact
+                config={scenarioAgent.config}
+                selected={scenarioAgent.selected}
+                choice={headerAgentChoice}
+                loading={scenarioAgent.loading}
+                loadFailed={scenarioAgent.loadFailed}
+                onSelect={openAgentSwitch}
+                onUseMika={() => {
+                  const mika = findMikaAgent(scenarioAgent.config);
+                  if (mika && mika.available) openAgentSwitch(mika);
+                  else scenarioAgent.saveSelection(null);
+                }}
+                onRetry={scenarioAgent.refresh}
+              />
+            </div>
+            <span
+              data-scenario-header
+              title={scenario.artifact}
+              className="min-w-0 shrink truncate text-caption text-muted-foreground"
+            >
+              {SCENARIO_COPY.headerLabel(scenario.label)}
+            </span>
+            <span className="min-w-0 flex-1" />
+            {selectedRequirement ? (
+              <Button
+                type="button"
+                size="xs"
+                variant={focusReviewHighlight ? "brand" : "outline"}
+                data-focus-review-enter
+                data-focus-review-enter-highlight={focusReviewHighlight ? "true" : "false"}
+                aria-label={DOCS_COPY.focusReview.enterAria(selectedRequirement.title)}
+                onClick={() => onOpenFocusReview?.(selectedRequirement.id)}
+                className={cn(focusRing())}
+              >
+                {DOCS_COPY.focusReview.enter}
+              </Button>
+            ) : null}
+            <Button
+              ref={onlyArtifactsToggleRef}
+              type="button"
+              size="xs"
+              variant={chatView === "only-artifacts" ? "brand" : "outline"}
+              data-only-artifacts-toggle
+              aria-pressed={chatView === "only-artifacts"}
+              onClick={() => toggleChatView("only-artifacts")}
               className={cn(focusRing())}
             >
-              {DOCS_COPY.focusReview.enter}
+              {DOCS_COPY.shell.onlyArtifactsLabel}
             </Button>
-          ) : null}
-          <Button
-            type="button"
-            size="xs"
-            variant={onlyArtifacts ? "brand" : "outline"}
-            data-only-artifacts-toggle
-            aria-pressed={onlyArtifacts}
-            onClick={() => setOnlyArtifacts((value) => !value)}
-            className={cn(focusRing())}
-          >
-            {DOCS_COPY.shell.onlyArtifactsLabel}
-          </Button>
-          <Button
-            type="button"
-            size="xs"
-            variant={collapseChat ? "brand" : "outline"}
-            data-collapse-chat-toggle
-            aria-pressed={collapseChat}
-            onClick={() => setCollapseChat((value) => !value)}
-            className={cn(focusRing())}
-          >
-            {collapseChat ? DOCS_COPY.shell.expandChatLabel : DOCS_COPY.shell.collapseChatLabel}
-          </Button>
-          <Button
-            ref={artifactToggleRef}
-            type="button"
-            size="xs"
-            variant="outline"
-            data-artifact-toggle
-            aria-expanded={artifactDrawerOpen}
-            className="xl:hidden"
-            onClick={() => setArtifactDrawerOpen(true)}
-          >
-            {DOCS_COPY.shell.artifactOpen}
-          </Button>
-        </header>
-
-        {tour ? (
-          <div data-docs-tour-slot className="shrink-0 px-3 pt-3">
-            {tour}
-          </div>
-        ) : null}
-
-        <ChatSurface
-          controller={controller}
-          sendOverride={async (content: string) => {
-            const sent = await scenarioChat.send(content);
-            if (sent && deliverableRequirementIds.length > 0) setDeliverableContextSent(true);
-            return sent;
-          }}
-          sendPending={scenarioChat.sending}
-          onStopOverride={scenarioChat.stop}
-          disableUpload
-          composingNew
-          emptyState={
-            <div
-              data-docs-empty-state
-              className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 py-8 text-center"
+            <Button
+              ref={collapseChatToggleRef}
+              type="button"
+              size="xs"
+              variant={chatView === "chat-collapsed" ? "brand" : "outline"}
+              data-collapse-chat-toggle
+              aria-pressed={chatView === "chat-collapsed"}
+              onClick={() => toggleChatView("chat-collapsed")}
+              className={cn(focusRing())}
             >
-              <AssistantInitialsAvatar name={scenarioAgent.choice.name} />
-              <h3 className="text-title-sm font-medium text-foreground">
-                {SCENARIO_COPY.emptyTitle(scenarioAgent.choice.name)}
-              </h3>
-              <p className="max-w-md text-body text-muted-foreground">
-                {SCENARIO_COPY.emptyHint}
-              </p>
-              <div
-                role="group"
-                aria-label={SCENARIO_COPY.starterGroupLabel}
-                className="grid w-full max-w-md gap-0.5"
-              >
-                {DOCS_SCENARIOS.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    data-scenario-starter={item.id}
-                    aria-pressed={item.id === scenarioId}
-                    onClick={() => openScenarioSwitch(item.id, item.starter)}
-                    className={cn(
-                      "flex w-full min-w-0 items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-muted/50",
-                      focusRing(),
-                      item.id === scenarioId && "bg-muted/40",
-                    )}
-                  >
-                    <span className="grid min-w-0 gap-0.5">
-                      <span className="text-body text-foreground">{item.label}</span>
-                      <span className="text-caption text-muted-foreground">
-                        {item.description}
-                      </span>
-                    </span>
-                  </button>
-                ))}
-              </div>
+              {chatView === "chat-collapsed"
+                ? DOCS_COPY.shell.expandChatLabel
+                : DOCS_COPY.shell.collapseChatLabel}
+            </Button>
+            <Button
+              ref={artifactToggleRef}
+              type="button"
+              size="xs"
+              variant="outline"
+              data-artifact-toggle
+              aria-expanded={artifactDrawerOpen}
+              className="xl:hidden"
+              onClick={() => setArtifactDrawerOpen(true)}
+            >
+              {DOCS_COPY.shell.artifactOpen}
+            </Button>
+          </header>
+        <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+          {chatView !== "only-artifacts" ? (
+            <section className="@container flex min-h-0 min-w-0 flex-1 flex-col">
+          {tour ? (
+            <div data-docs-tour-slot className="shrink-0 px-3 pt-3">
+              {tour}
             </div>
-          }
-          collapsed={collapsed}
-          collapsedLabel={DOCS_COPY.shell.chatCollapsedNotice}
-          collapsedExpandLabel={DOCS_COPY.shell.expandChatLabel}
-          onExpandCollapsed={() => {
-            setOnlyArtifacts(false);
-            setCollapseChat(false);
-          }}
-          beforeInput={beforeInput}
-        />
-      </section>
+          ) : null}
 
+          <ChatSurface
+            controller={controller}
+            sendOverride={async (content: string) => {
+              const sent = await scenarioChat.send(content);
+              if (sent && deliverableRequirementIds.length > 0) setDeliverableContextSent(true);
+              return sent;
+            }}
+            sendPending={scenarioChat.sending}
+            onStopOverride={scenarioChat.stop}
+            disableUpload
+            composingNew
+            emptyState={
+              <div
+                data-docs-empty-state
+                className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 py-8 text-center"
+              >
+                <AssistantInitialsAvatar name={scenarioAgent.choice.name} />
+                <h3 className="text-title-sm font-medium text-foreground">
+                  {SCENARIO_COPY.emptyTitle(scenarioAgent.choice.name)}
+                </h3>
+                <p className="max-w-md text-body text-muted-foreground">
+                  {SCENARIO_COPY.emptyHint(scenarioAgent.choice.name)}
+                </p>
+                <div
+                  role="group"
+                  aria-label={SCENARIO_COPY.starterGroupLabel}
+                  className="grid w-full max-w-md gap-0.5"
+                >
+                  {DOCS_SCENARIOS.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      data-scenario-starter={item.id}
+                      aria-pressed={item.id === scenarioId}
+                      onClick={() => openScenarioSwitch(item.id, item.starter)}
+                      className={cn(
+                        "flex w-full min-w-0 items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-muted/50",
+                        focusRing(),
+                        item.id === scenarioId && "bg-muted/40",
+                      )}
+                    >
+                      <span className="grid min-w-0 gap-0.5">
+                        <span className="text-body text-foreground">{item.label}</span>
+                        <span className="text-caption text-muted-foreground">
+                          {item.description}
+                        </span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            }
+            collapsed={chatView === "chat-collapsed"}
+            collapsedLabel={DOCS_COPY.shell.chatCollapsedNotice}
+            collapsedExpandLabel={DOCS_COPY.shell.expandChatLabel}
+            onExpandCollapsed={expandChat}
+            placeholder={composerPlaceholder}
+            beforeInput={beforeInput}
+          />
+        </section>
+
+
+          ) : null}
       <aside
         aria-label={DOCS_COPY.shell.artifactPanelLabel}
         data-artifact-panel
-        className="hidden w-[480px] shrink-0 flex-col border-l border-border bg-background xl:flex"
+        className={cn(
+          "hidden shrink-0 flex-col border-l border-border bg-background xl:flex",
+          chatView === "only-artifacts" ? "flex-1" : "w-[480px]",
+        )}
       >
         <div className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-1.5">
           <p className="text-body font-medium">{DOCS_COPY.shell.artifactPanelTitle}</p>
@@ -1017,6 +1055,8 @@ export function DocsChatShell({
         </div>
         <ArtifactBody content={activeArtifactContent} generating={generating} />
       </aside>
+        </div>
+      </div>
 
       {artifactDrawerOpen ? (
         <>

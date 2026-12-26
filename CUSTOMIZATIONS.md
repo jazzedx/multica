@@ -1791,3 +1791,16 @@ Seams in upstream files:
 - 保持 `?zone=issues`、`?req=` 等 URL 深链与选中态；页签与队列抽屉开关不改选中态与 URL。
 - `packages/custom-requirements/cockpit/docs/copy.ts`、`cockpit/dev/copy.ts`：新增主区页签、队列按钮与抽屉标题文案。
 - 测试：`cockpit/docs/docs-workbench.test.tsx`、`cockpit/dev/dev-workbench.test.tsx` 同步更新布局、页签切换、窄容器队列抽屉与深链回归用例。
+
+### MULT-281 文档工作台聊天控件语义与文案收口
+
+文档工作台把「只看产物」与「折叠对话」拆为互斥的三元视图状态（`expanded` / `only-artifacts` / `chat-collapsed`），头部控件提升到 shell 级顶栏，「折叠对话」复用共享 `ChatSurface` 的提示条与 `[data-expand-chat]` 恢复入口；输入框占位符与场景行快捷键提示统一收口在 `cockpit/docs/scenario-model.ts` 的 `docsScenarioComposerPlaceholder` / `docsScenarioComposerHint`，定制文案在 `cockpit/docs/copy.ts`。不新增后端、表、迁移、依赖或 i18n 命名空间。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/views/chat/components/chat-input.tsx` | optional `placeholder?: string` prop (destructured as `placeholderOverride`) used only in the normal usable state; `agentAccessRevoked` / `noAgent` / `disabled` / `archived` / `runtimeRequired` keep their existing i18n copy | Low. Additive optional prop; default behavior unchanged when omitted. |
+| `packages/views/chat/components/chat-input.test.tsx` | placeholder override / default / blocked-priority tests | Low. Test only. |
+| `packages/custom-requirements/pipeline-console/chat-surface.tsx` | optional `placeholder?: string` prop forwarded to `ChatInput`; other `ChatSurface` callers unaffected | Low. Additive passthrough in the custom package. |
+| `packages/custom-requirements/cockpit/docs/{docs-chat-shell.tsx,scenario-model.ts,scenario-switcher.tsx,copy.ts}` | view state machine, promoted shell header, scenario-aware placeholder/hint, aligned starter/empty/sidebar/replay copy | Low. Own custom package. |
+
+Known difference (not implemented this round): the prototype note 「智能体决定可用场景与产物形态」 has no backend capability matrix (`/api/workbench/assistant/config` only exposes agents and per-kind bindings), so all five scenarios remain selectable for every agent; no misleading footnote is shown in the scenario menu.

@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
     activeAgent: null as { id: string; name: string } | null,
     availableAgents: [] as { id: string; name: string }[],
     pendingTaskId: null as string | null,
+    hasMessages: false as boolean,
     handleNewChat: () => {
       mocks.controller.activeSessionId = null;
       mocks.controller.activeAgent = null;
@@ -68,6 +69,10 @@ vi.mock("../../pipeline-console/chat-surface", () => ({
     beforeInput,
     emptyState,
     collapsed,
+    collapsedLabel,
+    collapsedExpandLabel,
+    onExpandCollapsed,
+    placeholder,
   }: {
     controller?: unknown;
     sendOverride?: (content: string) => Promise<boolean>;
@@ -75,10 +80,28 @@ vi.mock("../../pipeline-console/chat-surface", () => ({
     beforeInput?: ReactNode;
     emptyState?: ReactNode;
     collapsed?: boolean;
+    collapsedLabel?: (count: number) => string;
+    collapsedExpandLabel?: string;
+    onExpandCollapsed?: () => void;
+    placeholder?: string;
   }) => (
-    <div data-chat-surface data-chat-collapsed={collapsed ? "true" : "false"}>
+    <div
+      data-chat-surface
+      data-chat-collapsed={collapsed ? "true" : "false"}
+      data-chat-placeholder={placeholder}
+    >
       {emptyState}
       {beforeInput}
+      {collapsed ? (
+        <div data-chat-collapsed-notice>
+          {collapsedLabel ? collapsedLabel(2) : "已折叠"}
+          {onExpandCollapsed ? (
+            <button type="button" data-expand-chat onClick={onExpandCollapsed}>
+              {collapsedExpandLabel ?? "展开对话"}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {sendOverride ? (
         <button
           type="button"
@@ -294,6 +317,7 @@ beforeEach(() => {
   mocks.controller.activeSessionId = null;
   mocks.controller.activeAgent = null;
   mocks.controller.pendingTaskId = null;
+  mocks.controller.hasMessages = false;
   mocks.controller.availableAgents = [
     { id: MIKA_ID, name: "Mika" },
     { id: SPLIT_ID, name: "需求拆分助手" },
@@ -999,5 +1023,89 @@ describe("MULT-263 focus review entries in the chat shell", () => {
     });
     expect(container.querySelector("[data-focus-review-enter]")).toBeNull();
     expect(container.querySelector("[data-artifact-panel-focus-review]")).toBeNull();
+  });
+});
+
+describe("MULT-281 docs chat controls, composer copy and aligned labels", () => {
+  it("keeps only-artifacts focus and chat-collapsed notice as distinct mutually exclusive states", async () => {
+    const { container } = renderShell();
+    const root = container.querySelector("[data-docs-chat-shell]") as HTMLElement;
+    const onlyArtifacts = container.querySelector("[data-only-artifacts-toggle]") as HTMLElement;
+    const collapse = container.querySelector("[data-collapse-chat-toggle]") as HTMLElement;
+    expect(root.getAttribute("data-docs-chat-view")).toBe("expanded");
+    expect(container.querySelector("[data-chat-surface]")).toBeTruthy();
+
+    fireEvent.click(onlyArtifacts);
+    expect(root.getAttribute("data-docs-chat-view")).toBe("only-artifacts");
+    expect(onlyArtifacts.getAttribute("aria-pressed")).toBe("true");
+    expect(collapse.getAttribute("aria-pressed")).toBe("false");
+    expect(container.querySelector("[data-chat-surface]")).toBeNull();
+    expect(
+      (container.querySelector("[data-artifact-panel]") as HTMLElement).className,
+    ).toContain("flex-1");
+
+    fireEvent.click(onlyArtifacts);
+    expect(root.getAttribute("data-docs-chat-view")).toBe("expanded");
+    expect(container.querySelector("[data-chat-surface]")).toBeTruthy();
+
+    fireEvent.click(collapse);
+    expect(root.getAttribute("data-docs-chat-view")).toBe("chat-collapsed");
+    expect(collapse.getAttribute("aria-pressed")).toBe("true");
+    expect(onlyArtifacts.getAttribute("aria-pressed")).toBe("false");
+    expect(
+      container.querySelector("[data-chat-surface]")?.getAttribute("data-chat-collapsed"),
+    ).toBe("true");
+    expect(container.querySelector("[data-chat-collapsed-notice]")?.textContent).toContain(
+      "已折叠 2 条对话，按产物排列",
+    );
+
+    fireEvent.click(container.querySelector("[data-expand-chat]") as HTMLElement);
+    expect(root.getAttribute("data-docs-chat-view")).toBe("expanded");
+    expect(
+      container.querySelector("[data-chat-surface]")?.getAttribute("data-chat-collapsed"),
+    ).toBe("false");
+    await waitFor(() => expect(document.activeElement).toBe(collapse));
+  });
+
+  it("renders the prototype copy for the sidebar, empty state, replay entry and scenario composer", async () => {
+    const { container } = renderShell();
+    await waitFor(() =>
+      expect(container.querySelector("[data-assistant-current]")?.textContent).toBe("Mika"),
+    );
+    expect(container.querySelector("[data-docs-shell-sidebar] p")?.textContent).toBe("文档");
+    expect(container.querySelector("[data-docs-empty-state]")?.textContent).toContain(
+      "说一句你要写什么，Mika 按场景产出有结构的文档，结果出现在右侧产物区。",
+    );
+    expect(container.querySelector("[data-replay-tour]")?.textContent).toBe("重看新手引导");
+    expect(container.querySelector("[data-composer-shortcut]")?.textContent).toBe(
+      "Enter 发送 · Shift+Enter 换行",
+    );
+    expect(
+      container.querySelector("[data-chat-surface]")?.getAttribute("data-chat-placeholder"),
+    ).toBe("描述你要写的文档，或从上面的场景开始…");
+  });
+
+  it("switches the composer placeholder with messages, scenario and running state", async () => {
+    mocks.controller.hasMessages = true;
+    const { container } = renderShell();
+    await waitFor(() =>
+      expect(container.querySelector("[data-assistant-current]")?.textContent).toBe("Mika"),
+    );
+    const placeholder = () =>
+      container.querySelector("[data-chat-surface]")?.getAttribute("data-chat-placeholder");
+    expect(placeholder()).toBe("继续补充要求，例如：只做桌面端…");
+
+    await switchScenario(container, "split");
+    expect(placeholder()).toBe("补充拆分口径，例如：每个 Story 不超过 3 天…");
+
+    holdAssistantRequest();
+    fireEvent.click(container.querySelector("[data-test-send]") as HTMLElement);
+    await waitFor(() => {
+      expect(placeholder()).toContain("补充要求，或等 ");
+      expect(placeholder()).toContain(" 写完…");
+    });
+    expect(container.querySelector("[data-composer-shortcut]")?.textContent).toContain(
+      "回复中，可随时停止",
+    );
   });
 });

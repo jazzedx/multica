@@ -8,6 +8,7 @@ const withGateTitle = (prefix: string, title: string) =>
 export const DOCS_COPY = {
   shell: {
     shellNavLabel: "文档工作台导航",
+    sidebarTitle: "文档",
     recentChatsTitle: "最近对话",
     resourcesTitle: "资料",
     historyDocsEntry: "历史文档",
@@ -27,7 +28,7 @@ export const DOCS_COPY = {
     onlyArtifactsLabel: "只看产物",
     collapseChatLabel: "折叠对话",
     expandChatLabel: "展开对话",
-    chatCollapsedNotice: (count: number) => `已折叠 ${count} 条对话，按产物排列。`,
+    chatCollapsedNotice: (count: number) => `已折叠 ${count} 条对话，按产物排列`,
     chatCollapsedToggle: "已折叠对话",
     referencesPrefix: (items: readonly string[]) => `引用来源：${items.join("、")}`,
     sidebarLabel: "文档分类",
@@ -87,6 +88,11 @@ export const DOCS_COPY = {
     deliverableContextRef: (ids: readonly string[]) => `参考已确认需求：${ids.join("、")}。`,
     dropHint: "也可以把素材拖到这里引用",
     composerShortcutHint: "Enter 发送 · Shift+Enter 换行",
+    composerPlaceholderEmpty: "描述你要写的文档，或从上面的场景开始…",
+    composerPlaceholderFollowUp: "继续补充要求，例如：只做桌面端…",
+    composerPlaceholderSplitFollowUp: "补充拆分口径，例如：每个 Story 不超过 3 天…",
+    composerPlaceholderRunning: (agentName: string) => `补充要求，或等 ${agentName} 写完…`,
+    composerRunningHint: (agentName: string) => `${agentName} 回复中，可随时停止`,
     attachmentChip: (label: string) => `已引用：${label}`,
     assistantLabel: "AI 文档助手",
     boundaryLabel: "职责边界",
