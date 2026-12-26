@@ -2923,6 +2923,7 @@ export const TaskUsageResponseSchema = z.object({
 
 export const AgentTaskSchema = z.object({
   wakeup_id: z.string().optional().catch(undefined),
+  wakeup_system_rule: z.string().optional().catch(undefined),
   cancelled_by_comment_change: z.boolean().optional().catch(undefined),
   reassigned_to_task_id: z.string().optional().catch(undefined),
   reassigned_to_agent_id: z.string().optional().catch(undefined),

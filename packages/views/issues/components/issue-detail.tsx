@@ -151,6 +151,7 @@ import { SourceContextBadge } from "./source-context-viewer";
 import { AutopilotDescriptionBlock } from "./autopilot-description-block";
 import { RevisionConflictCompare } from "./revision-conflict-compare";
 import { CommentInput } from "./comment-input";
+import { latestIssueWakeupFireId, useWakeupBeam } from "@multica/core/wakeup";
 import { useCommentAnnotations } from "./use-comment-annotations";
 import { CurrentIssueRenderContextProvider } from "../current-issue-render-context";
 import { ResolvedThreadBar } from "./resolved-thread-bar";
@@ -1885,6 +1886,8 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   } = useIssueTimeline(id, user?.id, activeDeliverableJump?.commentId);
 
   const { data: fetchedTasks, isLoading: commentTasksLoading } = useQuery({ ...issueTasksOptions(id), enabled: !guest });
+  const wakeupBeamFireId = useMemo(() => latestIssueWakeupFireId(fetchedTasks), [fetchedTasks]);
+  const wakeupBeam = useWakeupBeam({ scope: "issue", id, fireId: wakeupBeamFireId });
   // Keep open issue views (full page, inbox detail, docked side preview)
   // advancing when the realtime socket is unavailable; zero cost while connected.
   useIssueRealtimeFallbackPolling(wsId, id, !guest && !!issue);
@@ -5529,7 +5532,11 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                     const latest = usePendingCommentsStore.getState().byIssue[id]?.at(-1);
                     if (latest) scrollToTimelineBottom(latest.clientId);
                   }}
-                  onAccepted={handleOptimisticCommentAccepted}
+                  wakeupBeam={{ active: wakeupBeam.lit, onDismiss: wakeupBeam.dismiss }}
+                  onAccepted={(commentId) => {
+                    wakeupBeam.acknowledge();
+                    handleOptimisticCommentAccepted(commentId);
+                  }}
                 />
               </div>
             ) : (

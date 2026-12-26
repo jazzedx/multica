@@ -1291,7 +1291,8 @@
       "tooltip_client": "클라이언트: {{client}}",
       "tooltip_view_log": "MCP 로그 보기"
     },
-    "sidebar_title": "댓글"
+    "sidebar_title": "댓글",
+    "wakeup_beam_dismiss": "웨이크업 하이라이트 닫기"
   },
   "reply": {
     "recipients_changed": "답글 대상이 변경되었습니다. 받는 사람을 확인한 뒤 다시 보내 주세요.",

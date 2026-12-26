@@ -1320,7 +1320,8 @@
       "tooltip_client": "Client: {{client}}",
       "tooltip_view_log": "View MCP log"
     },
-    "sidebar_title": "Comment"
+    "sidebar_title": "Comment",
+    "wakeup_beam_dismiss": "Dismiss wakeup highlight"
   },
   "reply": {
     "recipients_changed": "Reply target changed. Review the recipients before sending again.",

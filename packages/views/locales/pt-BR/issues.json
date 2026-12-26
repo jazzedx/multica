@@ -1320,7 +1320,8 @@
       "tooltip_client": "Cliente: {{client}}",
       "tooltip_view_log": "Ver log MCP"
     },
-    "sidebar_title": "Comentário"
+    "sidebar_title": "Comentário",
+    "wakeup_beam_dismiss": "Fechar o destaque de ativação"
   },
   "reply": {
     "recipients_changed": "O destino da resposta mudou. Revise os destinatários antes de enviar novamente.",

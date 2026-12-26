@@ -1320,7 +1320,8 @@
       "tooltip_client": "Client : {{client}}",
       "tooltip_view_log": "Voir le journal MCP"
     },
-    "sidebar_title": "Commentaire"
+    "sidebar_title": "Commentaire",
+    "wakeup_beam_dismiss": "Fermer la surbrillance d’activation"
   },
   "reply": {
     "recipients_changed": "La cible de la réponse a changé. Vérifiez les destinataires avant de réessayer.",

@@ -23,6 +23,7 @@ import {
   type UploadDraftBinding,
 } from "../../editor/use-coordinated-uploads";
 import { SubmitButton } from "@multica/ui/components/common/submit-button";
+import { BorderBeam } from "@multica/ui/components/common/border-beam";
 import { ChatAddMenu } from "./chat-add-menu";
 import { CHAT_COLUMN, CHAT_GUTTER } from "./chat-column";
 import { useChatStore, DRAFT_NEW_SESSION } from "@multica/core/chat";
@@ -187,6 +188,10 @@ interface ChatInputProps {
   hidden?: boolean;
   /** Saved quotes from this session's replies, sent ahead of the typed text. */
   annotations?: Pick<ChatAnnotations, "draftKey" | "composer" | "editAnnotation">;
+  /** Wakeup beam appearance: omitted renders neither the beam nor the dismiss button. */
+  wakeupBeam?: { active: boolean; onDismiss: () => void };
+  /** Called after onSend accepts the message (returns anything but false). */
+  onSendAccepted?: () => void;
 }
 
 const PAGE_CONTEXT_SHORTCUT = {
@@ -227,6 +232,8 @@ export function ChatInput({
   editorKeyOverride,
   hidden = false,
   annotations: annotationSlot,
+  wakeupBeam,
+  onSendAccepted,
 }: ChatInputProps) {
   const { t } = useT("chat");
   const { t: tEditor } = useT("editor");
@@ -697,6 +704,7 @@ export function ChatInput({
       // as a rejection): the draft was never committed, so it stays put for
       // retry. Only a commit — here or by the owner — clears it.
       if (accepted === false) return false;
+      onSendAccepted?.();
       if (!committed) commitInput();
       return true;
     },
@@ -892,6 +900,7 @@ export function ChatInput({
           togglePageContext();
         }}
       >
+        {wakeupBeam?.active && <BorderBeam variant="brand" />}
         {showRunHint && (
           <p role="status" className={cn("px-3 pt-2 text-caption", willSteer ? "text-brand" : "text-muted-foreground")}>
             {willSteer
@@ -1043,6 +1052,16 @@ export function ChatInput({
           )}
         >
           <VoiceMicButton voice={voice} />
+          {wakeupBeam?.active && (
+            <IconButton
+              type="button"
+              label={t(($) => $.input.wakeup_beam_dismiss)}
+              onClick={wakeupBeam.onDismiss}
+              className="text-muted-foreground"
+            >
+              <X />
+            </IconButton>
+          )}
           {pageContext && (
             <IconButton
               type="button"
