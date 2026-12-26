@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/multica-ai/multica/server/internal/custom/knowledgebase"
-	"github.com/multica-ai/multica/server/internal/custom/workbench"
 	"github.com/multica-ai/multica/server/internal/testutil"
 )
 
@@ -124,11 +123,12 @@ func TestResearchReviewCrossMemberPersistenceAndConflicts(t *testing.T) {
 	}
 
 	// A machine credential may read but never write.
-	machineExtraction := researchReviewCall(t, testUserID, http.MethodPost, projectID, "/extractions", body)
 	reqMachine := withURLParam(asUser(newRequest(http.MethodPost, "/api/projects/"+projectID+"/research-review/extractions", body), testUserID), "id", projectID)
 	reqMachine.Header.Set("X-Actor-Source", "task_token")
 	testutil.Call(t, testHandler.CommitResearchReviewExtraction, reqMachine).Want(http.StatusForbidden)
-	_ = machineExtraction
+	reqMachineRead := withURLParam(asUser(newRequest(http.MethodGet, "/api/projects/"+projectID+"/research-review", nil), testUserID), "id", projectID)
+	reqMachineRead.Header.Set("X-Actor-Source", "task_token")
+	testutil.Call(t, testHandler.GetResearchReview, reqMachineRead).Want(http.StatusOK)
 
 	var rows int
 	if err := testPool.QueryRow(ctx, `SELECT count(*) FROM project_research_review WHERE project_id = $1`, projectID).Scan(&rows); err != nil {
@@ -253,8 +253,6 @@ func TestResearchReviewDecisionWritesKnowledgeAndRollsBackOn409(t *testing.T) {
 			t.Fatalf("CP-002 status = %s, want 待审核 after rollback", proposal.Status)
 		}
 	}
-	_ = workbench.ErrReviewRevisionConflict
-
 	// Legacy import is idempotent and stored in the same row.
 	legacy := map[string]any{
 		"baseRevision": 3,

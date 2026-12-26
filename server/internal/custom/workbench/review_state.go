@@ -623,6 +623,32 @@ func validateDecisionInput(in DecisionInput) error {
 	if in.Action == reviewActionRejected && len(in.KnowledgeWrites) > 0 {
 		return validationError("rejected decisions must not write knowledge entries")
 	}
+	if in.Action != reviewActionModified && in.Edited != nil {
+		return validationError("edited is only allowed for modified decisions")
+	}
+	if in.Action == reviewActionModified && in.Edited == nil {
+		return validationError("edited fields are required for modified acceptance")
+	}
+	if in.Action == reviewActionArbitrated && in.DecisionCode == reviewDecisionDeferCustomer {
+		followUp := strings.ToUpper(strings.TrimSpace(in.FollowUpEntryID))
+		if followUp == "" {
+			return validationError("defer_customer requires an open question follow-up entry id")
+		}
+		found := false
+		for _, write := range in.KnowledgeWrites {
+			if strings.TrimSpace(write.CategoryKey) != "open_question" || strings.TrimSpace(write.Action) != knowledgebase.WriteActionUpsert {
+				continue
+			}
+			ids := knowledgeWriteEntryIDs(DecisionInput{KnowledgeWrites: []ReviewKnowledgeWrite{write}})
+			if ids[followUp] {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return validationError("defer_customer requires an open question follow-up write")
+		}
+	}
 	return nil
 }
 
@@ -816,12 +842,11 @@ func pruneReviewRecords(records []ReviewRecord) []ReviewRecord {
 // ApplyExtraction merges one extraction batch into the document: candidates
 // are de-duplicated by fingerprint, conflicts remap to existing candidates,
 // and pending proposals are added or updated under stable CP-NNN ids.
-func (s *ReviewState) ApplyExtraction(in ExtractionInput, actor string, now time.Time) (ExtractionResult, error) {
+func (s *ReviewState) ApplyExtraction(in ExtractionInput, _ string, now time.Time) (ExtractionResult, error) {
 	if err := validateExtractionInput(in); err != nil {
 		return ExtractionResult{}, err
 	}
 	nowText := now.UTC().Format(time.RFC3339)
-	_ = actor
 	result := ExtractionResult{}
 	candidateByID := candidateMap(*s)
 	existingByFingerprint := map[string]string{}
@@ -833,9 +858,6 @@ func (s *ReviewState) ApplyExtraction(in ExtractionInput, actor string, now time
 	decided := map[string]bool{}
 	for _, fp := range s.DecidedFingerprints {
 		decided[fp] = true
-		if id, ok := existingByFingerprint[fp]; ok {
-			_ = id
-		}
 	}
 	usedCandidates := map[string]bool{}
 	candidateCounter := s.Counters.Candidate
@@ -856,9 +878,14 @@ func (s *ReviewState) ApplyExtraction(in ExtractionInput, actor string, now time
 		if existing, duplicate := existingByFingerprint[fact.Fingerprint]; duplicate || decided[fact.Fingerprint] || batchFingerprints[fact.Fingerprint] {
 			result.SkippedCandidates++
 			if originalID != "" {
-				if existing != "" {
-					oldToNewCandidate[originalID] = existing
+				target := existing
+				if target == "" {
+					// A decided fingerprint with no stored candidate still needs a
+					// stable mapping so proposals never point at an unallocated id.
+					target = originalID
+					existingByFingerprint[fact.Fingerprint] = target
 				}
+				oldToNewCandidate[originalID] = target
 			}
 			continue
 		}
@@ -1039,9 +1066,6 @@ func knowledgeWriteEntryIDs(in DecisionInput) map[string]bool {
 				ids[strings.ToUpper(id)] = true
 			}
 		}
-		if id := strings.TrimSpace(write.EntryID); id != "" {
-			ids[strings.ToUpper(id)] = true
-		}
 	}
 	return ids
 }
@@ -1097,10 +1121,6 @@ func (s *ReviewState) ApplyDecision(in DecisionInput, actor string, now time.Tim
 			recordCounter = number
 		}
 	}
-	usedRecords := map[string]bool{}
-	for _, record := range s.Records {
-		usedRecords[strings.ToUpper(strings.TrimSpace(record.ID))] = true
-	}
 	recordCounter++
 	record := ReviewRecord{
 		ID:         formatReviewID("RR", recordCounter),
@@ -1115,12 +1135,8 @@ func (s *ReviewState) ApplyDecision(in DecisionInput, actor string, now time.Tim
 		record.DecisionCode = effectiveDecisionCode
 	}
 	if in.Action == reviewActionArbitrated && effectiveDecisionCode == reviewDecisionDeferCustomer {
-		followUp := strings.TrimSpace(in.FollowUpEntryID)
-		if followUp != "" && knowledgeWriteEntryIDs(in)[strings.ToUpper(followUp)] {
-			record.FollowUpEntryID = followUp
-		}
+		record.FollowUpEntryID = strings.TrimSpace(in.FollowUpEntryID)
 	}
-	_ = usedRecords
 	s.Records = append(s.Records, record)
 	s.Counters.Record = recordCounter
 
@@ -1167,7 +1183,6 @@ func legacyRecordSignature(record ReviewRecord, proposalID string) string {
 // records de-duplicate by decision signature, and colliding IDs are reissued.
 func (s *ReviewState) MergeLegacy(legacy ReviewState, now time.Time) LegacyImportResult {
 	normalizeReviewState(&legacy)
-	_ = now
 	result := LegacyImportResult{}
 	usedCandidates := map[string]bool{}
 	candidateCounter := s.Counters.Candidate
@@ -1215,6 +1230,11 @@ func (s *ReviewState) MergeLegacy(legacy ReviewState, now time.Time) LegacyImpor
 		result.Candidates++
 	}
 
+	for _, fact := range s.Candidates {
+		if _, known := candidateMapByID[strings.ToUpper(strings.TrimSpace(fact.ID))]; !known {
+			candidateMapByID[strings.ToUpper(strings.TrimSpace(fact.ID))] = fact
+		}
+	}
 	usedProposals := map[string]bool{}
 	proposalCounter := s.Counters.Proposal
 	if legacy.Counters.Proposal > proposalCounter {

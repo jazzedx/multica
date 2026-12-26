@@ -8132,3 +8132,164 @@ describe("ResearchWorkbench server review persistence (MULT-267)", () => {
     expect(mocks.reviewStates.get("p1")?.store.proposals).toHaveLength(1);
   });
 });
+
+describe("ResearchWorkbench MULT-267 review fixes", () => {
+  function pendingUpdateProposal(overrides: Partial<ChangeProposal> = {}): ChangeProposal {
+    return reviewProposalFixture({
+      id: "CP-001",
+      kind: "update",
+      target: { kind: "update", categoryKey: "business_rule", entryId: "BR-001", title: "退款规则" },
+      proposed: {
+        title: "退款规则",
+        content: "14 天内可退款",
+        keyPoints: [],
+        details: "",
+        evidenceRefs: ["MAT-001#p-01"],
+      },
+      ...overrides,
+    });
+  }
+
+  function conflictProposalFix(overrides: Partial<ChangeProposal> = {}): ChangeProposal {
+    return pendingUpdateProposal({
+      id: "CP-003",
+      kind: "conflict",
+      fingerprint: "pfp-003",
+      conflict: {
+        existing: {
+          entryId: "BR-001",
+          title: "退款规则",
+          content: "7 天内可退款",
+          evidenceRefs: ["MAT-001#p-01"],
+        },
+        incoming: {
+          title: "退款规则",
+          content: "14 天内可退款",
+          evidenceRefs: ["MAT-001#p-01"],
+        },
+        reason: "新来源与现行页面口径不一致",
+      },
+      ...overrides,
+    });
+  }
+
+  it("does not call the decision endpoint until the overwrite confirmation is ticked", async () => {
+    mocks.search = "?project=p1&zone=knowledge&knowledgeView=review";
+    seedReviewStore(
+      [reviewCandidateFixture()],
+      [pendingUpdateProposal({ requiresReconfirm: true })],
+    );
+    renderWorkbench();
+    await waitForCatalog();
+    const card = await waitFor(() => {
+      const node = document.querySelector('[data-review-card="CP-001"]') as HTMLElement | null;
+      if (!node) throw new Error("card missing");
+      return node;
+    });
+    const accept = card.querySelector('[data-review-action="accept"]') as HTMLButtonElement;
+    expect(accept.disabled).toBe(true);
+    fireEvent.click(accept);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(
+      mocks.request.mock.calls.some(
+        ([path]) => path === "/api/projects/p1/research-review/decisions",
+      ),
+    ).toBe(false);
+    expect(mocks.reviewStates.get("p1")?.store.proposals[0]?.status).toBe("待审核");
+
+    fireEvent.click(card.querySelector("[data-review-reconfirm-check]") as HTMLElement);
+    await waitFor(() => expect(accept.disabled).toBe(false));
+    fireEvent.click(accept);
+    await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(1));
+    expect(mocks.knowledgeWrites[0]).toMatchObject({ action: "upsert", confirmOverwrite: true });
+  });
+
+  it("refreshes the document revision after a 409 and succeeds on retry", async () => {
+    mocks.search = "?project=p1&zone=knowledge&knowledgeView=review";
+    seedReviewStore([reviewCandidateFixture()], [pendingUpdateProposal()]);
+    const baseRequest = mocks.request.getMockImplementation()!;
+    let decisionCalls = 0;
+    mocks.request.mockImplementation(async (path: string, init?: { method?: string; body?: string }) => {
+      if (path === "/api/projects/p1/research-review/decisions") {
+        decisionCalls += 1;
+        if (decisionCalls === 1) {
+          const doc = mocks.docs.get("doc-br")!;
+          mocks.docs.set("doc-br", { ...doc, revision: doc.revision + 1 });
+          throw Object.assign(new Error("revision mismatch"), {
+            status: 409,
+            body: { code: "revision_conflict", current_revision: 5 },
+          });
+        }
+      }
+      return baseRequest(path, init);
+    });
+    renderWorkbench();
+    await waitForCatalog();
+    const card = await waitFor(() => {
+      const node = document.querySelector('[data-review-card="CP-001"]') as HTMLElement | null;
+      if (!node) throw new Error("card missing");
+      return node;
+    });
+    fireEvent.click(card.querySelector('[data-review-action="accept"]') as HTMLElement);
+    expect(
+      await screen.findByText(`${RESEARCH_COPY.review.writeFailed}${RESEARCH_COPY.review.refreshRetry}`),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        mocks.request.mock.calls.filter(([path]) => path === "/api/projects/p1/research-review")
+          .length,
+      ).toBeGreaterThanOrEqual(2),
+    );
+    expect(document.querySelector('[data-review-card="CP-001"]')).toBeTruthy();
+    expect(mocks.knowledgeWrites).toHaveLength(0);
+
+    const retryCard = document.querySelector('[data-review-card="CP-001"]') as HTMLElement;
+    fireEvent.click(retryCard.querySelector('[data-review-action="accept"]') as HTMLElement);
+    await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(1));
+    expect(decisionCalls).toBe(2);
+    expect(mocks.knowledgeWrites[0]).toMatchObject({
+      action: "upsert",
+      docId: "doc-br",
+      baseRevision: 5,
+    });
+    expect(await screen.findByText(RESEARCH_COPY.review.toastAccepted("CP-001"))).toBeTruthy();
+    await waitFor(() => expect(document.querySelector('[data-review-card="CP-001"]')).toBeNull());
+  });
+
+  it("aborts defer_customer without committing when the open question target is unavailable", async () => {
+    mocks.search = "?project=p1&zone=knowledge&knowledgeView=conflict&page=BR-001";
+    seedReviewStore([reviewCandidateFixture()], [conflictProposalFix()]);
+    const baseCatalog = mocks.catalog!;
+    mocks.catalog = {
+      ...baseCatalog,
+      knowledge: (baseCatalog.knowledge as { key: string }[]).filter(
+        (category) => category.key !== "open_question",
+      ),
+    };
+    renderWorkbench();
+    await waitForCatalog();
+    const group = await waitFor(() => {
+      const node = document.querySelector("[data-conflict-arbitration]") as HTMLElement | null;
+      if (!node) throw new Error("arbitration panel missing");
+      return node;
+    });
+    fireEvent.click(group.querySelector('[data-arbitrate-option="defer_customer"] input') as HTMLElement);
+    fireEvent.change(group.querySelector("[data-arbitrate-note]") as HTMLElement, {
+      target: { value: "等客户确认退款口径" },
+    });
+    fireEvent.click(group.querySelector("[data-arbitrate-submit]") as HTMLElement);
+    expect(
+      await screen.findByText(
+        `${RESEARCH_COPY.review.arbitrateFailed}${RESEARCH_COPY.review.toastDeferFailed("待确认问题")}`,
+      ),
+    ).toBeTruthy();
+    expect(
+      mocks.request.mock.calls.some(
+        ([path]) => path === "/api/projects/p1/research-review/decisions",
+      ),
+    ).toBe(false);
+    expect(mocks.knowledgeWrites).toHaveLength(0);
+    expect(mocks.reviewStates.get("p1")?.store.proposals[0]?.status).toBe("待审核");
+    expect(mocks.reviewStates.get("p1")?.store.records).toHaveLength(0);
+  });
+});

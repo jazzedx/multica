@@ -123,6 +123,14 @@ func writeResearchReviewError(w http.ResponseWriter, err error, fallback string)
 func decodeResearchReviewBody(w http.ResponseWriter, r *http.Request, target any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, researchReviewBodyLimit)
 	if err := json.NewDecoder(r.Body).Decode(target); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{
+				"error": "request body too large",
+				"code":  "request_too_large",
+			})
+			return false
+		}
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"error": "invalid JSON body",
 			"code":  "invalid_request",

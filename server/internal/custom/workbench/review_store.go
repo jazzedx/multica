@@ -288,9 +288,6 @@ func CommitReviewDecision(
 		for _, entry := range entries {
 			writtenEntryIDs = append(writtenEntryIDs, entry.ID)
 		}
-		if write.EntryID != "" {
-			writtenEntryIDs = append(writtenEntryIDs, write.EntryID)
-		}
 	}
 	in.WrittenEntryIDs = writtenEntryIDs
 	record, err := state.ApplyDecision(in, actor.Name, now)

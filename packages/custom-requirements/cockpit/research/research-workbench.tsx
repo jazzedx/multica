@@ -1760,26 +1760,60 @@ export function ResearchWorkbench({
     return { id: doc.id, revision: doc.revision };
   };
 
-  const handleReviewError = (error: unknown, fallbackPrefix: string): "conflict" | "failed" => {
+  const handleReviewError = async (
+    error: unknown,
+    fallbackPrefix: string,
+  ): Promise<"conflict" | "failed"> => {
     const conflict = isRevisionConflict(error);
     setNotice(`${fallbackPrefix}${conflict ? RESEARCH_COPY.review.refreshRetry : errorText(error)}`);
     if (conflict) {
-      knowledgeBase.refresh();
-      void researchReview.refetch();
+      await Promise.all([researchReview.refetch(), knowledgeBase.refetch()]);
     }
     return conflict ? "conflict" : "failed";
+  };
+
+  const editedProposalDiffers = (
+    proposed: ProposalProposed,
+    edited: Partial<ProposalProposed>,
+  ): boolean => {
+    const sameList = (left: readonly string[], right: readonly string[] | undefined) =>
+      right === undefined || (left.length === right.length && left.every((item, i) => item === right[i]));
+    if (edited.title !== undefined && edited.title.trim() !== proposed.title.trim()) return true;
+    if (edited.content !== undefined && edited.content.trim() !== proposed.content.trim()) return true;
+    if (edited.details !== undefined && edited.details.trim() !== proposed.details.trim()) return true;
+    if (
+      edited.secondaryType !== undefined &&
+      (edited.secondaryType ?? "").trim() !== (proposed.secondaryType ?? "").trim()
+    ) {
+      return true;
+    }
+    if (
+      edited.flowStage !== undefined &&
+      (edited.flowStage ?? "").trim() !== (proposed.flowStage ?? "").trim()
+    ) {
+      return true;
+    }
+    if (edited.keyPoints !== undefined && !sameList(proposed.keyPoints, edited.keyPoints)) return true;
+    if (edited.evidenceRefs !== undefined && !sameList(proposed.evidenceRefs, edited.evidenceRefs)) {
+      return true;
+    }
+    return false;
   };
 
   const acceptProposal = async (
     proposalId: string,
     edited?: Partial<ProposalProposed>,
-  ): Promise<"ok" | "conflict" | "failed" | "skipped"> => {
+    confirmOverwrite = false,
+  ): Promise<"ok" | "conflict" | "failed" | "skipped" | "blocked"> => {
     if (busy || !catalog) return "skipped";
     const store = reviewStoreRef.current;
     const proposal = store.proposals.find((item) => item.id === proposalId);
     if (!proposal || proposal.kind === "conflict") return "skipped";
+    if (proposal.requiresReconfirm && confirmOverwrite !== true) return "blocked";
     const category = catalog.knowledge.find((item) => item.key === proposal.target.categoryKey);
     if (!category) return "skipped";
+    const changedEdited =
+      edited && editedProposalDiffers(proposal.proposed, edited) ? edited : undefined;
     setBusy(true);
     setNotice(null);
     try {
@@ -1790,22 +1824,23 @@ export function ResearchWorkbench({
           )
         : undefined;
       const now = new Date().toISOString();
+      const overwriteConfirmed = proposal.requiresReconfirm && confirmOverwrite === true;
       const payload = buildAcceptPayload(proposal, {
         actor: reviewActor,
         now,
         existingIds: allEntryIds,
         materials: catalog.materials,
-        confirmOverwrite: proposal.requiresReconfirm,
-        edited,
+        confirmOverwrite: overwriteConfirmed,
+        edited: changedEdited,
         baseRevision: doc.revision,
         catalog,
         currentEntry,
       });
       const result = await researchReview.commitDecision({
         proposalId,
-        action: edited ? "modified" : "accepted",
-        edited,
-        note: edited ? "修改后接受" : "",
+        action: changedEdited ? "modified" : "accepted",
+        ...(changedEdited ? { edited: changedEdited } : {}),
+        note: changedEdited ? "修改后接受" : "",
         knowledgeWrites: [
           {
             categoryKey: payload.categoryKey,
@@ -1814,20 +1849,20 @@ export function ResearchWorkbench({
             action: "upsert",
             entry: payload.entry,
             ...(payload.confirmOverwrite ? { confirmOverwrite: true } : {}),
-            message: `审核${edited ? "修改并" : ""}接受建议 ${proposal.id}`,
+            message: `审核${changedEdited ? "修改并" : ""}接受建议 ${proposal.id}`,
           },
         ],
       });
       reviewStoreRef.current = result.doc.store;
       setNotice(
-        edited
+        changedEdited
           ? RESEARCH_COPY.review.toastModified(proposal.id)
           : RESEARCH_COPY.review.toastAccepted(proposal.id),
       );
       knowledgeBase.refresh();
       return "ok";
     } catch (error) {
-      return handleReviewError(error, RESEARCH_COPY.review.writeFailed);
+      return await handleReviewError(error, RESEARCH_COPY.review.writeFailed);
     } finally {
       setBusy(false);
     }
@@ -1853,7 +1888,7 @@ export function ResearchWorkbench({
       setNotice(RESEARCH_COPY.review.toastRejected(proposalId));
       return "ok";
     } catch (error) {
-      return handleReviewError(error, RESEARCH_COPY.review.writeFailed);
+      return await handleReviewError(error, RESEARCH_COPY.review.writeFailed);
     } finally {
       setBusy(false);
     }
@@ -1898,7 +1933,7 @@ export function ResearchWorkbench({
       knowledgeBase.refresh();
       return "ok";
     } catch (error) {
-      return handleReviewError(error, RESEARCH_COPY.review.writeFailed);
+      return await handleReviewError(error, RESEARCH_COPY.review.writeFailed);
     } finally {
       setBusy(false);
     }
@@ -1957,49 +1992,53 @@ export function ResearchWorkbench({
         },
       ];
       let deferCreatedId: string | null = null;
-      let deferFailure: string | null = null;
       if (input.code === "defer_customer") {
         const oqCategory = catalog.knowledge.find((item) => item.key === "open_question");
         const oqLabel = "待确认问题";
-        if (oqCategory?.documents[0]) {
-          try {
-            const oqDoc = await api.getDoc(oqCategory.documents[0].id);
-            const oqId = nextKnowledgeId(oqCategory.prefix ?? "OQ", [
-              ...allEntryIds,
-              ...catalog.knowledge.flatMap((item) => item.entries.map((entryItem) => entryItem.id)),
-            ]);
-            knowledgeWrites.push({
-              categoryKey: oqCategory.key,
-              docId: oqDoc.id,
-              baseRevision: oqDoc.revision,
-              action: "upsert",
-              entry: {
-                id: oqId,
-                title: `待客户确认：${entry.title}`,
-                content: [
-                  proposal.conflict?.reason ? `冲突说明：${proposal.conflict.reason}` : "",
-                  `现行结论：${entry.content}`,
-                  `新来源结论：${proposal.proposed.content}`,
-                ]
+        const oqSummary = oqCategory?.documents[0];
+        if (!oqCategory || !oqSummary) {
+          setNotice(`${RESEARCH_COPY.review.arbitrateFailed}${RESEARCH_COPY.review.toastDeferFailed(oqLabel)}`);
+          return "failed";
+        }
+        try {
+          const oqDoc = await api.getDoc(oqSummary.id);
+          const oqId = nextKnowledgeId(oqCategory.prefix ?? "OQ", [
+            ...allEntryIds,
+            ...catalog.knowledge.flatMap((item) => item.entries.map((entryItem) => entryItem.id)),
+          ]);
+          if (!oqId) throw new Error("OQ id unavailable");
+          knowledgeWrites.push({
+            categoryKey: oqCategory.key,
+            docId: oqDoc.id,
+            baseRevision: oqDoc.revision,
+            action: "upsert",
+            entry: {
+              id: oqId,
+              title: `待客户确认：${entry.title}`,
+              content: [
+                proposal.conflict?.reason ? `冲突说明：${proposal.conflict.reason}` : "",
+                `现行结论：${entry.content}`,
+                `新来源结论：${proposal.proposed.content}`,
+              ]
+                .filter(Boolean)
+                .join("\n"),
+              source:
+                proposal.sources
+                  .map((item) => item.materialId)
                   .filter(Boolean)
-                  .join("\n"),
-                source:
-                  proposal.sources
-                    .map((item) => item.materialId)
-                    .filter(Boolean)
-                    .join("、") || entry.source,
-                relatedRequirements: entry.relatedRequirements,
-                status: "待确认",
-                evidenceRefs: Array.from(
-                  new Set([...entry.evidenceRefs, ...proposal.proposed.evidenceRefs]),
-                ),
-              },
-              message: `裁决转待客户确认 ${entry.id}`,
-            });
-            deferCreatedId = oqId;
-          } catch {
-            deferFailure = oqLabel;
-          }
+                  .join("、") || entry.source,
+              relatedRequirements: entry.relatedRequirements,
+              status: "待确认",
+              evidenceRefs: Array.from(
+                new Set([...entry.evidenceRefs, ...proposal.proposed.evidenceRefs]),
+              ),
+            },
+            message: `裁决转待客户确认 ${entry.id}`,
+          });
+          deferCreatedId = oqId;
+        } catch {
+          setNotice(`${RESEARCH_COPY.review.arbitrateFailed}${RESEARCH_COPY.review.toastDeferFailed(oqLabel)}`);
+          return "failed";
         }
       }
       const result = await researchReview.commitDecision({
@@ -2014,14 +2053,12 @@ export function ResearchWorkbench({
       setNotice(
         deferCreatedId
           ? `${RESEARCH_COPY.review.toastArbitrated(entry.id)}，${RESEARCH_COPY.review.toastDeferCreated(deferCreatedId)}`
-          : deferFailure
-            ? `${RESEARCH_COPY.review.toastArbitrated(entry.id)}，${RESEARCH_COPY.review.toastDeferFailed(deferFailure)}`
-            : RESEARCH_COPY.review.toastArbitrated(entry.id),
+          : RESEARCH_COPY.review.toastArbitrated(entry.id),
       );
       knowledgeBase.refresh();
       return "ok";
     } catch (error) {
-      return handleReviewError(error, RESEARCH_COPY.review.arbitrateFailed);
+      return await handleReviewError(error, RESEARCH_COPY.review.arbitrateFailed);
     } finally {
       setBusy(false);
     }
@@ -2060,6 +2097,7 @@ export function ResearchWorkbench({
         return;
       }
       if (outcome === "failed") return;
+      if (outcome === "blocked") continue;
     }
   };
 
@@ -3022,9 +3060,11 @@ export function ResearchWorkbench({
                               catalog={catalog}
                               actor={reviewActor}
                               busy={busy}
-                              onAccept={(proposalId) => void acceptProposal(proposalId)}
-                              onModifyAccept={(proposalId, edited) =>
-                                void acceptProposal(proposalId, edited)
+                              onAccept={(proposalId, confirmOverwrite) =>
+                                void acceptProposal(proposalId, undefined, confirmOverwrite === true)
+                              }
+                              onModifyAccept={(proposalId, edited, confirmOverwrite) =>
+                                void acceptProposal(proposalId, edited, confirmOverwrite === true)
                               }
                               onReject={(proposalId, note) => void rejectProposal(proposalId, note)}
                               onMarkConflict={(proposalId, note) =>

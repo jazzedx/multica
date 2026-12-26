@@ -17,6 +17,7 @@ export interface ProjectKnowledgeBaseState {
   isError: boolean;
   error: unknown;
   refresh: () => void;
+  refetch: () => Promise<ProjectKnowledgeBase | undefined>;
 }
 
 /**
@@ -61,6 +62,14 @@ export function useProjectKnowledgeBase(
     if (projectId && query.data && !query.data.exists) ensure.mutate();
   }, [ensure, key, projectId, query.data, queryClient, refetch]);
 
+  const refetchNow = useCallback(async () => {
+    autoEnsured.current = null;
+    await queryClient.invalidateQueries({ queryKey: key });
+    const result = await refetch();
+    if (projectId && result.data && !result.data.exists) ensure.mutate();
+    return result.data;
+  }, [ensure, key, projectId, queryClient, refetch]);
+
   const initializing = Boolean(query.data && !query.data.exists && ensure.isPending);
   return {
     catalog: query.data ?? null,
@@ -68,6 +77,7 @@ export function useProjectKnowledgeBase(
     isError: query.isError || ensure.isError,
     error: query.error ?? ensure.error,
     refresh,
+    refetch: refetchNow,
   };
 }
 

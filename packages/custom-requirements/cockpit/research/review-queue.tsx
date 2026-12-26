@@ -32,8 +32,8 @@ export interface ReviewQueueProps {
   catalog: ProjectKnowledgeBase;
   actor: string;
   busy?: boolean;
-  onAccept(proposalId: string): void;
-  onModifyAccept(proposalId: string, edited: ProposalProposed): void;
+  onAccept(proposalId: string, confirmOverwrite?: boolean): void;
+  onModifyAccept(proposalId: string, edited: ProposalProposed, confirmOverwrite?: boolean): void;
   onReject(proposalId: string, note: string): void;
   onMarkConflict(proposalId: string, note: string): void;
   onOpenConflict(proposalId: string): void;
@@ -68,8 +68,8 @@ function ProposalCard({
   selected: boolean;
   selectable: boolean;
   onSelect: (checked: boolean) => void;
-  onAccept: () => void;
-  onModifyAccept: (edited: ProposalProposed) => void;
+  onAccept: (confirmOverwrite?: boolean) => void;
+  onModifyAccept: (edited: ProposalProposed, confirmOverwrite?: boolean) => void;
   onReject: (note: string) => void;
   onMarkConflict: (note: string) => void;
   onOpenConflict: () => void;
@@ -116,17 +116,20 @@ function ProposalCard({
   const canSubmitConflict = conflictNote.length > 0;
 
   const submitModify = () => {
+    if (proposal.requiresReconfirm && !reconfirmed) return;
     const points = keyPoints
       .split("\n")
       .map((item) => item.trim())
       .filter(Boolean);
-    onModifyAccept({
+    const edited: ProposalProposed = {
       ...proposal.proposed,
       title: title.trim(),
       content: content.trim(),
       keyPoints: points,
       details: details.trim(),
-    });
+    };
+    if (proposal.requiresReconfirm) onModifyAccept(edited, true);
+    else onModifyAccept(edited);
     setMode("view");
   };
 
@@ -281,7 +284,12 @@ function ProposalCard({
             />
           </label>
           <div className="flex flex-wrap items-center gap-1.5">
-            <Button type="button" size="xs" disabled={busy || !title.trim() || !content.trim()} onClick={submitModify}>
+            <Button
+              type="button"
+              size="xs"
+              disabled={busy || !title.trim() || !content.trim() || (proposal.requiresReconfirm && !reconfirmed)}
+              onClick={submitModify}
+            >
               {copy.saveModified}
             </Button>
             <Button type="button" size="xs" variant="outline" onClick={() => setMode("view")}>
@@ -360,7 +368,7 @@ function ProposalCard({
         </section>
       ) : null}
 
-      {proposal.requiresReconfirm && mode === "view" ? (
+      {proposal.requiresReconfirm && mode !== "reject" && mode !== "conflict" ? (
         <label
           data-review-reconfirm-box
           className="flex min-w-0 items-start gap-1.5 rounded-md border border-warning/40 bg-warning/10 px-2 py-1.5 text-caption text-foreground"
@@ -388,7 +396,11 @@ function ProposalCard({
               size="sm"
               disabled={busy || targetMissing || reconfirmPending}
               title={reconfirmPending ? copy.reconfirmBlocked : undefined}
-              onClick={onAccept}
+              onClick={() => {
+                if (reconfirmPending) return;
+                if (proposal.requiresReconfirm) onAccept(true);
+                else onAccept();
+              }}
               data-review-action="accept"
             >
               {copy.accept}
@@ -618,8 +630,16 @@ export function ReviewQueue({
                       return next;
                     })
                   }
-                  onAccept={() => onAccept(proposal.id)}
-                  onModifyAccept={(edited) => onModifyAccept(proposal.id, edited)}
+                  onAccept={(confirmOverwrite) =>
+                    confirmOverwrite === undefined
+                      ? onAccept(proposal.id)
+                      : onAccept(proposal.id, confirmOverwrite)
+                  }
+                  onModifyAccept={(edited, confirmOverwrite) =>
+                    confirmOverwrite === undefined
+                      ? onModifyAccept(proposal.id, edited)
+                      : onModifyAccept(proposal.id, edited, confirmOverwrite)
+                  }
                   onReject={(value) => onReject(proposal.id, value)}
                   onMarkConflict={(value) => onMarkConflict(proposal.id, value)}
                   onOpenConflict={() => onOpenConflict(proposal.id)}

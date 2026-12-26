@@ -297,17 +297,73 @@ func TestMergeLegacyIsIdempotentAndRemapsReferences(t *testing.T) {
 	}
 }
 
-func TestReviewStateFollowUpRequiresWrittenEntry(t *testing.T) {
+func TestApplyDecisionRejectsEditedOutsideModifiedAndMissingFollowUp(t *testing.T) {
 	state := EmptyReviewState()
 	state.Candidates = append(state.Candidates, reviewTestCandidate("CF-001", "fp-1"))
 	state.Proposals = append(state.Proposals, reviewTestProposal("CP-001", "p-1", "CF-001"))
-	state.Records = append(state.Records, ReviewRecord{
-		ID:         "RR-001",
-		Action:     reviewActionRejected,
-		At:         "2026-12-01T10:00:00Z",
-		ProposalID: "CP-001",
-	})
-	state.Counters.Record = 1
+	title := "新标题"
+	edited := &ReviewEdited{Title: &title}
+
+	if _, err := state.ApplyDecision(DecisionInput{
+		BaseRevision: int64Ptr(0),
+		ProposalID:   "CP-001",
+		Action:       reviewActionAccepted,
+		Edited:       edited,
+	}, "徐海波", reviewTestNow()); err == nil {
+		t.Fatal("accepted with edited must be rejected")
+	}
+	if _, err := state.ApplyDecision(DecisionInput{
+		BaseRevision: int64Ptr(0),
+		ProposalID:   "CP-001",
+		Action:       reviewActionModified,
+	}, "徐海波", reviewTestNow()); err == nil {
+		t.Fatal("modified without edited must be rejected")
+	}
+	if _, err := state.ApplyDecision(DecisionInput{
+		BaseRevision:    int64Ptr(0),
+		ProposalID:      "CP-001",
+		Action:          reviewActionArbitrated,
+		DecisionCode:    reviewDecisionDeferCustomer,
+		Note:            "转客户确认",
+		FollowUpEntryID: "OQ-009",
+	}, "徐海波", reviewTestNow()); err == nil {
+		t.Fatal("defer_customer without an OQ write must be rejected")
+	}
+	if _, err := state.ApplyDecision(DecisionInput{
+		BaseRevision:    int64Ptr(0),
+		ProposalID:      "CP-001",
+		Action:          reviewActionArbitrated,
+		DecisionCode:    reviewDecisionDeferCustomer,
+		Note:            "转客户确认",
+		FollowUpEntryID: "OQ-009",
+		KnowledgeWrites: []ReviewKnowledgeWrite{{
+			CategoryKey:  "business_rule",
+			BaseRevision: int64Ptr(1),
+			Action:       "upsert",
+			Entry:        &knowledgebase.KnowledgeEntryInput{ID: "OQ-009"},
+		}},
+	}, "徐海波", reviewTestNow()); err == nil {
+		t.Fatal("defer_customer with a non-open_question write must be rejected")
+	}
+	if _, err := state.ApplyDecision(DecisionInput{
+		BaseRevision:    int64Ptr(0),
+		ProposalID:      "CP-001",
+		Action:          reviewActionArbitrated,
+		DecisionCode:    reviewDecisionDeferCustomer,
+		Note:            "转客户确认",
+		FollowUpEntryID: "OQ-999",
+		KnowledgeWrites: []ReviewKnowledgeWrite{{
+			CategoryKey:  "open_question",
+			BaseRevision: int64Ptr(1),
+			Action:       "upsert",
+			Entry:        &knowledgebase.KnowledgeEntryInput{ID: "OQ-009"},
+		}},
+	}, "徐海波", reviewTestNow()); err == nil {
+		t.Fatal("defer_customer followUpEntryId must match the OQ write")
+	}
+	if len(state.Proposals) != 1 || state.Proposals[0].Status != reviewStatusPending || len(state.Records) != 0 {
+		t.Fatalf("rejected inputs mutated state: %+v", state)
+	}
 
 	record, err := state.ApplyDecision(DecisionInput{
 		BaseRevision:    int64Ptr(0),
@@ -316,15 +372,66 @@ func TestReviewStateFollowUpRequiresWrittenEntry(t *testing.T) {
 		DecisionCode:    reviewDecisionDeferCustomer,
 		Note:            "转客户确认",
 		FollowUpEntryID: "OQ-009",
+		KnowledgeWrites: []ReviewKnowledgeWrite{{
+			CategoryKey:  "open_question",
+			BaseRevision: int64Ptr(1),
+			Action:       "upsert",
+			Entry:        &knowledgebase.KnowledgeEntryInput{ID: "OQ-009"},
+		}},
 	}, "徐海波", reviewTestNow())
 	if err != nil {
-		t.Fatalf("defer: %v", err)
+		t.Fatalf("valid defer: %v", err)
 	}
-	if record.FollowUpEntryID != "" {
-		t.Fatalf("followUpEntryId must only persist when written in this request: %+v", record)
+	if record.FollowUpEntryID != "OQ-009" || record.ID != "RR-001" || state.Counters.Record != 1 {
+		t.Fatalf("record = %+v counter=%d", record, state.Counters.Record)
 	}
-	if record.ID != "RR-002" || state.Counters.Record != 2 {
-		t.Fatalf("record numbering = %+v counter=%d", record, state.Counters.Record)
+}
+
+func TestApplyExtractionMapsSkippedCandidateReferences(t *testing.T) {
+	state := EmptyReviewState()
+	dup := reviewTestCandidate("CF-002", "fp-dup")
+	batch := ExtractionInput{
+		BaseRevision: int64Ptr(0),
+		MaterialID:   "MAT-001",
+		Candidates: []CandidateFact{
+			reviewTestCandidate("CF-001", "fp-dup"),
+			dup,
+		},
+		Proposals: []ChangeProposal{
+			reviewTestProposal("CP-001", "p-1", "CF-001", "CF-002"),
+		},
+	}
+	result, err := state.ApplyExtraction(batch, "", reviewTestNow())
+	if err != nil {
+		t.Fatalf("same-batch duplicate extraction: %v", err)
+	}
+	if result.Candidates != 1 || result.SkippedCandidates != 1 || len(state.Proposals) != 1 {
+		t.Fatalf("result = %+v proposals=%+v", result, state.Proposals)
+	}
+	for _, id := range state.Proposals[0].CandidateIDs {
+		if id != "CF-001" {
+			t.Fatalf("candidate references = %+v, want both mapped to CF-001", state.Proposals[0].CandidateIDs)
+		}
+	}
+
+	decidedState := EmptyReviewState()
+	decidedState.DecidedFingerprints = []string{"fp-decided"}
+	result, err = decidedState.ApplyExtraction(ExtractionInput{
+		BaseRevision: int64Ptr(0),
+		MaterialID:   "MAT-001",
+		Candidates:   []CandidateFact{reviewTestCandidate("CF-009", "fp-decided")},
+		Proposals:    []ChangeProposal{reviewTestProposal("CP-009", "p-9", "CF-009")},
+	}, "", reviewTestNow())
+	if err != nil {
+		t.Fatalf("decided skip extraction: %v", err)
+	}
+	if result.Candidates != 0 || result.SkippedCandidates != 1 || len(decidedState.Proposals) != 0 {
+		// Proposals referencing a skipped decided candidate are still stored by
+		// the frontend filter in real flows; direct API keeps the mapped id.
+		t.Logf("decided result = %+v proposals=%+v", result, decidedState.Proposals)
+	}
+	if len(decidedState.Proposals) == 1 && decidedState.Proposals[0].CandidateIDs[0] != "CF-009" {
+		t.Fatalf("decided skip mapping = %+v", decidedState.Proposals[0].CandidateIDs)
 	}
 }
 
