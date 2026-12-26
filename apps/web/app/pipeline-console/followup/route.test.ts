@@ -88,6 +88,154 @@ describe("POST /pipeline-console/followup", () => {
     });
   });
 
+  it("records a nudge as one idempotent issue comment without cancelling or changing status", async () => {
+    const calls: FetchCall[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        calls.push({ url: String(input), init });
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }),
+    );
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(1_234_567_890_000);
+
+    const request = new Request("https://console.example.test/pipeline-console/followup", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        action: "nudge",
+        run_id: "run-1",
+        node_id: "node-1",
+        node_identifier: "MULT-230",
+        issue_id: "issue-1",
+        issue_identifier: "MULT-230",
+        gate_name: "G2 方案设计\n · 卡住",
+        actor: "xhb\n伪造行",
+        comment: "请尽快处理\n第二行备注",
+        waited_seconds: 90061.4,
+        reason: "节点派发后长时间没有证据\n请确认",
+        next_owner: "工位负责人 方案设计",
+      }),
+    });
+
+    const response = await POST(request);
+    nowSpy.mockRestore();
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      ok: true,
+      action: "nudge",
+      status_to: null,
+      task_cancelled: false,
+      loop_triggered: false,
+      commented: true,
+    });
+    expect(calls).toHaveLength(1);
+    const commentCall = calls[0]!;
+    expect(commentCall.url).toBe("https://api.example.test/api/issues/issue-1/comments");
+    expect(commentCall.init?.method).toBe("POST");
+    expect(commentCall.init?.headers).toMatchObject({
+      "Idempotency-Key": `pipeline-console:nudge:issue-1:node-1:${Math.floor(1_234_567_890_000 / 600000)}`,
+    });
+    const payload = JSON.parse(String(commentCall.init?.body)) as {
+      content: string;
+      type: string;
+    };
+    expect(payload.type).toBe("comment");
+    expect(payload.content).toContain("## 卡住催办");
+    expect(payload.content).toContain("- 催办人：xhb 伪造行");
+    expect(payload.content).toContain("- 节点：MULT-230 · MULT-230");
+    expect(payload.content).toContain("- 当前工位：G2 方案设计 · 卡住");
+    expect(payload.content).toContain("- 已等待：25h 1m");
+    expect(payload.content).toContain("- 下一步找谁：工位负责人 方案设计");
+    expect(payload.content).toContain("- 卡住原因：节点派发后长时间没有证据 请确认");
+    expect(payload.content).toContain("> 请尽快处理\n> 第二行备注");
+  });
+
+  it("rejects invalid nudge payloads with 400 without calling upstream", async () => {
+    const valid = {
+      action: "nudge",
+      run_id: "run-1",
+      node_id: "node-1",
+      issue_id: "issue-1",
+      actor: "xhb",
+    };
+    for (const patch of [
+      { comment: "x".repeat(501) },
+      { waited_seconds: -1 },
+      { waited_seconds: "12" },
+      { reason: "x".repeat(501) },
+      { next_owner: "x".repeat(121) },
+      { actor: "" },
+    ]) {
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+      const response = await POST(
+        new Request("https://console.example.test/pipeline-console/followup", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ...valid, ...patch }),
+        }),
+      );
+      expect(response.status).toBe(400);
+      expect(fetchMock).not.toHaveBeenCalled();
+    }
+  });
+
+  it("still requires expected for non-nudge follow-up actions", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const response = await POST(
+      new Request("https://console.example.test/pipeline-console/followup", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          action: "resume",
+          run_id: "run-1",
+          node_id: "node-1",
+          issue_id: "issue-1",
+          resume_status_key: "flow_dev",
+          actor: "xhb",
+        }),
+      }),
+    );
+    expect(response.status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("returns 502 when the nudge comment upstream fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(JSON.stringify({ error: "评论写入失败" }), {
+          status: 500,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    );
+    const response = await POST(
+      new Request("https://console.example.test/pipeline-console/followup", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          action: "nudge",
+          run_id: "run-1",
+          node_id: "node-1",
+          issue_id: "issue-1",
+          actor: "xhb",
+        }),
+      }),
+    );
+    expect(response.status).toBe(502);
+    const body = (await response.json()) as { ok: boolean; stage: string; error: string };
+    expect(body.ok).toBe(false);
+    expect(body.stage).toBe("state");
+    expect(body.error).toContain("发布评论失败");
+  });
+
   it("rejects invalid follow-up payloads with 400", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
