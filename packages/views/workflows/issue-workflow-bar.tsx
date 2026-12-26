@@ -138,18 +138,6 @@ function RunningClock({ since }: { since: string }) {
   );
 }
 
-function formatDuration(
-  ms: number,
-  t: ReturnType<typeof useT<"issues">>["t"],
-): string {
-  if (ms < 60_000) return t(($) => $.delivery_overview.under_minute);
-  const minutes = Math.floor(ms / 60_000);
-  if (minutes < 60) return t(($) => $.delivery_overview.minutes, { minutes });
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return t(($) => $.delivery_overview.hours, { hours, minutes: minutes % 60 });
-  return t(($) => $.delivery_overview.days, { days: Math.floor(hours / 24), hours: hours % 24 });
-}
-
 /** The scroller the reading column lives in (page scroll root or the peek host's scroller). */
 function scrollRootOf(el: HTMLElement): HTMLElement | null {
   const marked = el.closest<HTMLElement>("[data-tab-scroll-root]");
@@ -306,10 +294,10 @@ export function IssueWorkflowBar({
           aria-label={workflow.name}
           size="sm"
           className={cn(
-            // The muted surface and its own elevation set the progress card
-            // apart from the white content cards below it (VTX-407); the
-            // expanded panel scrolls inside the card's max height.
-            "gap-0 bg-muted py-0 data-[size=sm]:gap-0 data-[size=sm]:py-0",
+            // The card shares the content box's surface colour so the bar
+            // reads as part of the content frame; the expanded panel scrolls
+            // inside the card's max height.
+            "gap-0 bg-card py-0 data-[size=sm]:gap-0 data-[size=sm]:py-0",
             stuck ? "shadow-[var(--surface-shadow)]" : "shadow-none",
           )}
         >
@@ -407,9 +395,6 @@ export function IssueWorkflowBar({
                 </p>
               ) : null}
               <div className="flex flex-col gap-1">
-                <span className="text-caption text-muted-foreground">
-                  {t(($) => $.workflows.bar.flow)}
-                </span>
                 <ol
                   ref={stripRef}
                   data-testid="issue-workflow-bar-steps"
@@ -468,7 +453,6 @@ export function IssueWorkflowBar({
                             )}
                           >
                             {t(($) => $.workflows.bar[step.state])}
-                            {step.durationMs !== null ? ` · ${formatDuration(step.durationMs, t)}` : ""}
                           </small>
                         </span>
                       </li>
