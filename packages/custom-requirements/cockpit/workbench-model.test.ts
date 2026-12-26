@@ -89,6 +89,20 @@ describe("workbench URLs and legacy redirects", () => {
     expect(workbenchUrl("acme", "research", { project: "p1", entry: " ", category: null })).toBe(
       "/acme/cockpit/research?project=p1",
     );
+    expect(
+      workbenchUrl("acme", "research", {
+        project: "p1",
+        zone: "materials",
+        intake: "material",
+      }),
+    ).toBe("/acme/cockpit/research?project=p1&zone=materials&intake=material");
+    expect(
+      workbenchUrl("acme", "research", {
+        project: "p1",
+        zone: "materials",
+        intake: "bogus" as never,
+      }),
+    ).toBe("/acme/cockpit/research?project=p1&zone=materials");
   });
 
   it("passes evidence deep-link params through and drops empty or invalid values", () => {

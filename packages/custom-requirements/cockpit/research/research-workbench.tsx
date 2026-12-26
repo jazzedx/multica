@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { useAuthStore } from "@multica/core/auth";
@@ -259,6 +259,7 @@ import {
   parseResearchZoneFilter,
   researchZoneParam,
   resolveResearchZone,
+  stripResearchIntake,
   type ResearchZoneId,
 } from "./zones";
 
@@ -1402,8 +1403,9 @@ export function ResearchWorkbench({
 
   const openDeliver = (mode: DeliverMode = "text", trigger?: HTMLElement | null, seedNote = "") => {
     if (deliverOpen) {
-      if (trigger) deliverTriggerRef.current = trigger;
-      setDeliverOpen(false);
+      // Already open: never toggle it closed; send focus back to the dialog so
+      // a stray click on an entry button cannot discard what is being typed.
+      setFocusDropTick((tick) => tick + 1);
       return;
     }
     deliverTriggerRef.current =
@@ -2020,18 +2022,26 @@ export function ResearchWorkbench({
   const categoryParam = navigation?.searchParams.get("category")?.trim() || "";
   const zoneParam = navigation?.searchParams.get("zone")?.trim() || "";
   const filterParam = navigation?.searchParams.get("filter")?.trim() || "";
+  const intakeParam = navigation?.searchParams.get("intake")?.trim() || "";
   const requestedFilter = parseResearchZoneFilter(filterParam);
   const zoneResolution = resolveResearchZone({
     zone: zoneParam,
     entry: entryParam,
     category: categoryParam,
+    intake: intakeParam,
   });
-  const locateSignature = `${entryParam}|${categoryParam}|${zoneParam}|${filterParam}`;
+  const locateSignature = `${entryParam}|${categoryParam}|${zoneParam}|${filterParam}|${intakeParam}`;
+  /** Consume the one-shot deliver hand-off: drop only `intake`, keep the rest. */
+  const consumeDeliverIntake = () => {
+    if (!navigation) return;
+    const next = stripResearchIntake(navigation.searchParams);
+    navigation.replace(next ? `${navigation.pathname}?${next}` : navigation.pathname);
+  };
   const lastLocateRef = useRef<string | null>(null);
   useEffect(() => {
     if (!catalog) return;
     if (knowledgePageParam) return;
-    if (!entryParam && !categoryParam && !zoneParam && !filterParam) return;
+    if (!entryParam && !categoryParam && !zoneParam && !filterParam && !intakeParam) return;
     if (lastLocateRef.current === locateSignature) return;
     lastLocateRef.current = locateSignature;
     setZone(zoneResolution.zone);
@@ -2049,11 +2059,14 @@ export function ResearchWorkbench({
         // Evidence deep link: the separate effect selects the material and anchor.
         return;
       }
-      // Docs-workbench hand-off: jump to the evidence zone and open intake.
-      setDeliverMode("text");
-      setDeliverSeedNote("");
-      setDeliverOpen(true);
-      setFocusDropTick((tick) => tick + 1);
+      if (zoneResolution.openDeliver) {
+        // Docs-workbench hand-off: open intake once and consume the intake param.
+        setDeliverMode("text");
+        setDeliverSeedNote("");
+        setDeliverOpen(true);
+        setFocusDropTick((tick) => tick + 1);
+        consumeDeliverIntake();
+      }
       return;
     }
     if (zoneParam === "knowledge") {
@@ -2086,7 +2099,7 @@ export function ResearchWorkbench({
     }
     // Locate only when the deep-link signature changes, not on every catalog refresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [catalog, locateSignature, entryParam, categoryParam, zoneParam, filterParam]);
+  }, [catalog, locateSignature, entryParam, categoryParam, zoneParam, filterParam, intakeParam]);
 
   // Evidence deep link: select the material, switch to the materials zone and
   // highlight the anchored paragraph. Unknown materials stay on the list with a hint.
@@ -2340,6 +2353,7 @@ export function ResearchWorkbench({
           onClick={(event) => openDeliver("text", event.currentTarget)}
           aria-label={RESEARCH_COPY.topDeliverOpen}
           aria-expanded={deliverOpen}
+          aria-haspopup="dialog"
           aria-controls="research-deliver-panel"
           data-top-deliver
         >
@@ -7596,8 +7610,22 @@ function DeliverDialog({
     onOpenChange(false);
   };
 
-  const handleOpenChange = (next: boolean) => {
-    if (!next && sending) return;
+  const handleOpenChange: NonNullable<ComponentProps<typeof Dialog>["onOpenChange"]> = (
+    next,
+    details,
+  ) => {
+    if (!next) {
+      if (sending) {
+        details?.cancel?.();
+        return;
+      }
+      // A stray click on the backdrop (including the toolbar behind it) must
+      // not throw away the draft; only explicit close actions dismiss it.
+      if (details?.reason === "outside-press") {
+        details?.cancel?.();
+        return;
+      }
+    }
     onOpenChange(next);
   };
 
@@ -7807,12 +7835,13 @@ function DeliverDialog({
           size="xs"
           variant="outline"
           className="ml-auto shrink-0"
+          data-deliver-cancel
           disabled={sending}
           onClick={requestClose}
         >
           {RESEARCH_COPY.materialCancelEdit}
         </Button>
-        <Button type="submit" size="xs" className="shrink-0" disabled={sending}>
+        <Button type="submit" size="xs" className="shrink-0" data-deliver-submit disabled={sending}>
           {sending ? RESEARCH_COPY.dropSending : RESEARCH_COPY.dropSend}
         </Button>
       </div>

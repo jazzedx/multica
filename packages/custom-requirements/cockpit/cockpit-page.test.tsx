@@ -47,6 +47,7 @@ interface DocsProps {
     entryId?: string | null;
     categoryKey?: string | null;
     zone?: string | null;
+    intake?: "material" | null;
   }) => void;
 }
 
@@ -250,6 +251,14 @@ vi.mock("./docs", () => ({
           onClick={() => props.onOpenResearchWorkbench({ zone: "output" })}
         >
           去调研新建候选需求
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            props.onOpenResearchWorkbench({ zone: "materials", intake: "material" })
+          }
+        >
+          去调研登记素材
         </button>
       </div>
     );
@@ -808,6 +817,20 @@ describe("CockpitPage workbench shell", () => {
     fireEvent.click(screen.getByRole("button", { name: "去调研新建候选需求" }));
     expect(mocks.push).toHaveBeenCalledWith(
       "/acme/cockpit/research?project=p1&req=REQ-0241&zone=output",
+    );
+  });
+
+  it("passes the one-shot material intake hand-off into the research workbench URL", async () => {
+    mocks.search = "?project=p1&req=REQ-0241";
+    renderPage("docs");
+    await screen.findByRole("region", { name: "文档工作台" });
+    fireEvent.click(screen.getByRole("button", { name: "去调研新建候选需求" }));
+    expect(mocks.push).toHaveBeenCalledWith(
+      "/acme/cockpit/research?project=p1&req=REQ-0241&zone=output",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "去调研登记素材" }));
+    expect(mocks.push).toHaveBeenLastCalledWith(
+      "/acme/cockpit/research?project=p1&req=REQ-0241&zone=materials&intake=material",
     );
   });
 
