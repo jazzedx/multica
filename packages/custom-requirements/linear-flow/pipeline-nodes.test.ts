@@ -75,6 +75,7 @@ describe("MULT-237 linear pipeline node vocabulary", () => {
     expect(linearNodeLabel("flow_self_review")).toBe("AI 代码自审");
     expect(linearNodeLabel("flow_blocked")).toBe("阻塞/需介入");
     expect(linearNodeLabel("done")).toBe("已完成");
+        expect(linearNodeLabel("blocked")).toBe("阻塞/需介入");
     expect(linearNodeLabel("mystery_status")).toBeNull();
   });
 

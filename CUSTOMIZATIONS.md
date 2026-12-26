@@ -1538,6 +1538,17 @@ Seams in upstream files:
 | `apps/desktop/src/renderer/src/routes.tsx` | one import + `cockpit/requirements` child route | Low. Thin route adapter. |
 | `apps/desktop/src/renderer/src/stores/tab-store.ts`, `tab-store.test.ts` | `sanitizeTabPath` passes `/cockpit/requirements` through unchanged (query params preserved); regression test | Low. Desktop tab-path normalization only. |
 
+## 移除 FDE 工作台下的「需求管理」rail 菜单（MULT-264）
+
+取代 VTX-434 在应用最外层左侧 rail 新增的「需求管理」独立入口：删除 rail 空间 `requirements`（`AppSpaceId`、`RAIL_SPACES` 末项、`spaceForPath` 的 `/cockpit/requirements` 特判），`/cockpit/requirements` 归回 `cockpit` 空间并在 rail 点亮「FDE 工作台」；`packages/views/layout/app-rail.tsx` 的 `items` 映射删除 `requirements` 条目；9 个 locale 的 `layout.json` 同步删除 `nav.requirements`。需求管理页面、路由、`paths.cockpitRequirements()`、`ListChecks` 路由图标、桌面端 `routes.tsx` 与 `tab-store.ts` 放行均保持不变。FDE 工作台页头的「需求管理」文字链接（`variant="link"`）保留为应用内入口。旧 localStorage `multica_rail_order` 若含 `"requirements"`，由既有 `resolveRailOrder` 按 `RAIL_SPACE_IDS` 自动过滤，无需迁移。不新增接口 / 表 / 迁移 / URL 参数 / 依赖。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/core/paths/spaces.ts` | `AppSpaceId`、`RAIL_SPACES` 删 `requirements`；`spaceForPath` 删 `/cockpit/requirements` 特判，`/cockpit/requirements` 归回 `cockpit` | Low. Registry entry removal; `/requirements/*` 仍归 `work`。 |
+| `packages/views/layout/app-rail.tsx` | `items` 映射删除 `requirements` 条目 | Low. Rail entry only. |
+| `packages/views/locales/*/layout.json` | 9 个 locale 删除 `nav.requirements` | Low. i18n keys only. |
+| `packages/core/paths/spaces.test.ts`、`packages/core/navigation/rail-order-store.test.ts`、`packages/views/layout/app-rail.test.tsx` | 期望与用例同步，并固化旧 `multica_rail_order` 含 `requirements` 时被丢弃 | Low. Test only. |
+
 ## 需求管理首屏降噪（VTX-429）
 
 `packages/custom-requirements/management/` 的首屏布局收口：去掉 4 张指标卡与底部常驻的「当前筛选共 N 个 Epic」，`Epic` 总数只保留「全部」阶段页签计数；「待创建 Issue / 研发 Issue（进行中 · 已完成）/ 阻塞」收进阶段页签行右侧的紧凑统计（`CompactStats`，取 `managementMetrics(visible)`，随阶段页签与筛选同步）。阻塞口径统一为 `isBlockedNode(node)`，供「仅看阻塞」筛选与 `managementMetrics.blocked` 共用（数 Epic 行数），勾选「仅看阻塞」后统计阻塞数等于列表行数。筛选栏宽屏单行（`sm:flex-nowrap`，下拉限宽 160px），页头职责说明单行省略（不改按钮层级与入口，仍归 VTX-434）；表格行内纵向内边距 `py-2.5` → `py-2`（不改列与 372px 详情占位，仍归 VTX-430）；底部仅在服务端分页截断时提示。不改接口 / 表 / 迁移 / URL 参数 / 依赖。

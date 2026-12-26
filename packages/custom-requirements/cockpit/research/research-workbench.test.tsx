@@ -7388,6 +7388,7 @@ describe("VTX-352 gaps and requirement spec wiring", () => {
     expect(customer.textContent).toContain("发票规则");
     expect(document.querySelector('[data-gap-section="missing"]')).toBeTruthy();
     expect(document.querySelector("[data-zone-placeholder]")).toBeNull();
+    expect(document.body.textContent ?? "").not.toContain("后续任务接入");
   });
 
   it("summarises confirmed requirements and jumps to the docs PRD scenario", async () => {
@@ -7694,5 +7695,72 @@ describe("ResearchWorkbench knowledge layout (VTX-435)", () => {
     await waitFor(() =>
       expect(directoryCol.querySelectorAll("[data-directory-category]")).toHaveLength(6),
     );
+  });
+});
+
+describe("MULT-257 coverage degradation and gap placeholder cleanup", () => {
+  it("renders GapPanel with 0 / 21 coverage and no placeholder for an empty project catalog", async () => {
+    const base = catalogFixture();
+    mocks.catalog = catalogFixture({
+      materials: [],
+      knowledge: (base.knowledge as Array<Record<string, unknown>>).map((category) => ({
+        ...category,
+        entries: [],
+      })),
+      stage_docs: [],
+    });
+    mocks.search = "project=p1&zone=gaps";
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector("[data-gap-panel]")).toBeTruthy());
+
+    expect(document.querySelector("[data-zone-placeholder]")).toBeNull();
+    expect(document.body.textContent ?? "").not.toContain("后续任务接入");
+    expect(document.querySelector("[data-gap-coverage]")?.textContent).toContain("0 / 21 项（0%）");
+    expect(
+      document.querySelectorAll('[data-gap-section="missing"] [data-gap-item]'),
+    ).toHaveLength(21);
+    expect(document.querySelector("[data-gap-coverage-pending]")).toBeNull();
+  });
+
+  it("shows 待提炼 in the overview and the pending coverage notice in GapPanel while materials are unrefined", async () => {
+    const base = catalogFixture();
+    mocks.catalog = catalogFixture({
+      materials: [
+        {
+          ...(base.materials[0] as Record<string, unknown>),
+          status: "待处理",
+          extracted: false,
+          parse_status: "已解析",
+          searchable_text: "客户访谈正文，尚未提炼。",
+        },
+      ],
+    });
+    mocks.search = "project=p1&zone=overview";
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() =>
+      expect(document.querySelector('[data-overview-stat="coverage"]')).toBeTruthy(),
+    );
+
+    const card = document.querySelector('[data-overview-stat="coverage"]') as HTMLElement;
+    expect(card.getAttribute("data-coverage-state")).toBe("pending");
+    expect(card.querySelector("[data-overview-coverage-value]")?.textContent).toBe("待提炼");
+    expect(card.querySelector("[data-overview-coverage-value]")?.textContent).not.toContain("%");
+    expect((card.querySelector("[data-overview-coverage-bar]") as HTMLElement).style.width).toBe("0%");
+    expect(card.querySelector("[data-overview-coverage-pending]")).toBeTruthy();
+
+    await openZoneFromRail("gaps");
+    await waitFor(() =>
+      expect(document.querySelector("[data-gap-coverage-pending]")).toBeTruthy(),
+    );
+    const pending = document.querySelector("[data-gap-coverage-pending]") as HTMLElement;
+    expect(pending.textContent).toContain("仍有 1 份素材未完成提炼");
+    expect(pending.textContent).toContain("待提炼 1");
+    expect(
+      document.querySelector('[data-gap-coverage] [data-gap-coverage-degraded="true"]'),
+    ).toBeTruthy();
+    expect(document.querySelector("[data-zone-placeholder]")).toBeNull();
+    expect(document.body.textContent ?? "").not.toContain("后续任务接入");
   });
 });

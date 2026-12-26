@@ -19,6 +19,7 @@ import {
 } from "./model";
 import { ConsoleChatView } from "./chat-view";
 import { InboxView, type InboxIssueLink } from "./inbox-view";
+import { summarizeInbox } from "./inbox-summary";
 import { MyTasksView } from "./my-tasks-view";
 import { OverviewView } from "./overview-view";
 import { buttonClass, Panel, TonePill } from "./primitives";
@@ -52,6 +53,15 @@ function readInitialDemo(initialDemo?: boolean): boolean {
   if (initialDemo) return true;
   if (typeof window === "undefined") return false;
   return new URLSearchParams(window.location.search).get("demo") === "1";
+}
+
+function useNow(intervalMs: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), intervalMs);
+    return () => clearInterval(timer);
+  }, [intervalMs]);
+  return now;
 }
 
 const VIEW_LABEL: Record<ConsoleView, string> = {
@@ -243,6 +253,11 @@ export function PipelineConsolePage({
   const snapshot = envelope && envelope.available ? envelope.snapshot : null;
   const unavailable = envelope && !envelope.available ? envelope : null;
   const refreshing = query.isFetching && !query.isLoading;
+  const nowMs = useNow(30_000);
+  const inboxSummary = useMemo(
+    () => summarizeInbox(snapshot?.inbox, nowMs),
+    [snapshot?.inbox, nowMs],
+  );
 
   const activeRun = useMemo(() => {
     if (!snapshot) return null;
@@ -314,6 +329,7 @@ export function PipelineConsolePage({
       ) : (
         <OverviewView
           snapshot={snapshot}
+          inboxSummary={inboxSummary}
           refreshing={refreshing}
           onRefresh={() => void query.refetch()}
           onOpenRun={(runId) => go({ view: "run", run: runId, node: null, tab: "dag" })}
@@ -346,6 +362,7 @@ export function PipelineConsolePage({
     content = (
       <InboxView
         snapshot={snapshot}
+        inboxSummary={inboxSummary}
         onRefresh={() => void query.refetch()}
         onOpenRun={(runId, nodeId) => go({ view: "run", run: runId, node: nodeId, tab: "dag" })}
         issueHref={issueHref}
@@ -372,6 +389,7 @@ export function PipelineConsolePage({
     <div className="flex h-full min-h-0 w-full flex-1 flex-col bg-[#f5f6fa] text-[#0f172a] min-[1180px]:flex-row">
       <ConsoleSidebar
         snapshot={snapshot}
+        inboxSummary={inboxSummary}
         view={location.view}
         onNavigate={(view) =>
           view === "overview"

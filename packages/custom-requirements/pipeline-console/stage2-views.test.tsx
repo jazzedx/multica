@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { loadDemoEnvelope } from "../server/pipeline-console";
 import { PipelineConsolePage } from "./console-page";
 import { CONSOLE_COPY } from "./copy";
+import { stuckNextStep } from "./inbox-summary";
 import type {
   ConsoleSnapshot,
   DecisionRecord,
@@ -73,7 +74,7 @@ function withSignoffEnvelope(): SnapshotEnvelope {
   return { available: true, snapshot };
 }
 
-function stuckItem(): InboxStuck {
+function stuckItem(overrides: Partial<InboxStuck> = {}): InboxStuck {
   return {
     id: "stuck:node-stuck",
     run_id: "run-m1-196",
@@ -124,6 +125,7 @@ function stuckItem(): InboxStuck {
       description: "把方案设计整理为可交付文档。",
       clauses: [{ title: "验收标准", content: "- 输出方案文档与接口说明" }],
     },
+    ...overrides,
   };
 }
 
@@ -597,6 +599,165 @@ describe("Stage 2 inbox view", () => {
     expect(await screen.findByRole("heading", { level: 2, name: "MULT-220 契约确认节点" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /MULT-221[\s\S]*第二个待确认节点/ }));
     expect(await screen.findByRole("heading", { level: 2, name: "MULT-221 第二个待确认节点" })).toBeTruthy();
+  });
+
+  it("unifies overview, sidebar badge and inbox tab counts from the same inbox summary", async () => {
+    const base = demoSnapshot();
+    const first = stuckItem({
+      id: "stuck:one",
+      node_id: "node-one",
+      node_identifier: "MULT-230",
+      issue_id: "issue-one",
+      issue_identifier: "MULT-230",
+    });
+    const second = stuckItem({
+      id: "stuck:two",
+      node_id: "node-two",
+      node_identifier: "MULT-231",
+      issue_id: "issue-two",
+      issue_identifier: "MULT-231",
+      node_title: "第二个卡住项",
+    });
+    envelope = {
+      available: true,
+      snapshot: {
+        ...base,
+        source: { ...base.source, mode: "live" },
+        metrics: { ...base.metrics, waiting_confirmation: 0, avg_wait_seconds: 99999 },
+        inbox: { ...base.inbox, waiting_signoffs: [], escalations: [], stuck: [first, second] },
+      },
+    };
+    renderPage();
+    await screen.findByRole("heading", { name: CONSOLE_COPY.overviewTitle });
+    const card = screen.getByText(CONSOLE_COPY.metricTodo).parentElement?.parentElement;
+    expect(card?.textContent).toContain(
+      CONSOLE_COPY.metricTodoHint({ signoff: 0, stuck: 2, escalation: 0 }),
+    );
+    const sidebar = screen.getByRole("button", {
+      name: "待我确认，待你处理：2（0 人工签认 / 2 卡住待处理 / 0 升级）",
+    });
+    expect(sidebar.textContent).toContain("2");
+    fireEvent.click(sidebar);
+    await screen.findByRole("heading", { name: CONSOLE_COPY.inboxTitle });
+    expect(document.querySelector("[data-inbox-summary='true']")?.textContent).toBe(
+      CONSOLE_COPY.inboxTodoSummary(2, 0, 2, 0),
+    );
+    expect(screen.getByRole("button", { name: /^全部\s*2$/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^人工签认\s*0$/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^卡住 \/ 待处理\s*2$/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^升级决策\s*0$/ })).toBeTruthy();
+  });
+
+  it("highlights stuck items overdue past 24h in the list and detail only", async () => {
+    const now = Date.now();
+    const overdue = stuckItem({
+      id: "stuck:overdue",
+      node_id: "node-overdue",
+      node_identifier: "MULT-240",
+      issue_id: "issue-overdue",
+      issue_identifier: "MULT-240",
+      node_title: "超时卡住项",
+      waiting_since: new Date(now - 25 * 3600 * 1000).toISOString(),
+      waited_seconds: 25 * 3600,
+    });
+    const fresh = stuckItem({
+      id: "stuck:fresh",
+      node_id: "node-fresh",
+      node_identifier: "MULT-241",
+      issue_id: "issue-fresh",
+      issue_identifier: "MULT-241",
+      node_title: "未超时卡住项",
+      waiting_since: new Date(now - 3600 * 1000).toISOString(),
+      waited_seconds: 3600,
+    });
+    const live = liveEnvelope(overdue);
+    if (!live.available) throw new Error("live envelope unavailable");
+    envelope = {
+      available: true,
+      snapshot: {
+        ...live.snapshot,
+        inbox: { ...live.snapshot.inbox, stuck: [overdue, fresh] },
+      },
+    };
+    await openLiveView(/^待我确认/);
+    expect(await screen.findByText(/MULT-240 超时卡住项/)).toBeTruthy();
+    const overdueListButtons = document.querySelectorAll('button[data-inbox-sla="overdue"]');
+    expect(overdueListButtons).toHaveLength(1);
+    expect(overdueListButtons[0]!.textContent).toContain(CONSOLE_COPY.inboxSlaChip);
+    expect(document.querySelector('div[data-inbox-sla="overdue"]')).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxSlaBannerTitle)).toBeTruthy();
+    expect(screen.getAllByText(CONSOLE_COPY.inboxSlaChip).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText(CONSOLE_COPY.inboxStuckMetaWaited).length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole("button", { name: /MULT-241[\s\S]*未超时卡住项/ }));
+    await screen.findByRole("heading", { level: 2, name: /MULT-241 未超时卡住项/ });
+    expect(document.querySelector('div[data-inbox-sla="overdue"]')).toBeNull();
+    expect(screen.queryByText(CONSOLE_COPY.inboxSlaBannerTitle)).toBeNull();
+    expect(screen.getAllByText(CONSOLE_COPY.inboxSlaChip)).toHaveLength(1);
+  });
+
+  it("shows stuck guidance and submits a nudge comment", async () => {
+    envelope = liveEnvelope(stuckItem());
+    await openLiveView(/^待我确认/);
+    expect(await screen.findByText(/MULT-230 卡在设计工位/)).toBeTruthy();
+    const guidance = document.querySelector('[data-stuck-guidance="true"]');
+    expect(guidance).toBeTruthy();
+    expect(guidance?.textContent).toContain(CONSOLE_COPY.inboxGuidanceTitle);
+    expect(guidance?.textContent).toContain(
+      `${CONSOLE_COPY.inboxGuidanceWhyLabel}：${CONSOLE_COPY.inboxStuckKindDispatched}：${stuckItem().reason}`,
+    );
+    expect(guidance?.textContent).toContain(
+      `${CONSOLE_COPY.inboxGuidanceNextOwner}：执行 Agent 方案设计 Agent`,
+    );
+    expect(guidance?.textContent).toContain(
+      `${CONSOLE_COPY.inboxGuidanceNextStep}：${stuckNextStep(stuckItem())}`,
+    );
+    const nudgeButton = document.querySelector<HTMLButtonElement>('[data-stuck-nudge-button="true"]');
+    expect(nudgeButton).toBeTruthy();
+    expect(nudgeButton?.disabled).toBe(false);
+    fireEvent.click(nudgeButton!);
+    expect(document.querySelector('[data-stuck-nudge-form="true"]')).toBeTruthy();
+    const textarea = screen.getByPlaceholderText(CONSOLE_COPY.inboxNudgePlaceholder);
+    fireEvent.change(textarea, { target: { value: "请尽快处理" } });
+    expect(screen.getByText(CONSOLE_COPY.inboxNudgeNoteLimit(5, 500))).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxNudgeSubmit }));
+    expect(await screen.findByText(CONSOLE_COPY.inboxNudgeSuccess)).toBeTruthy();
+    expect(document.querySelector('[data-stuck-nudge-form="true"]')).toBeNull();
+    const call = apiMock.request.mock.calls.find((item) =>
+      String(item[0]).includes("/pipeline-console/followup"),
+    );
+    const body = JSON.parse(String((call?.[1] as { body?: string }).body)) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      action: "nudge",
+      run_id: "run-m1-196",
+      node_id: "node-stuck",
+      node_identifier: "MULT-230",
+      issue_id: "issue-stuck",
+      issue_identifier: "MULT-230",
+      gate_name: "G2 方案设计 · 卡住",
+      actor: "XHB",
+      comment: "请尽快处理",
+      reason: stuckItem().reason,
+      next_owner: "执行 Agent 方案设计 Agent",
+    });
+    expect(typeof body.waited_seconds).toBe("number");
+    expect(body.expected).toBeUndefined();
+  });
+
+  it("disables the nudge entry for demo snapshots", async () => {
+    const base = demoSnapshot();
+    envelope = {
+      available: true,
+      snapshot: {
+        ...base,
+        inbox: { ...base.inbox, waiting_signoffs: [], escalations: [], stuck: [stuckItem()] },
+      },
+    };
+    await openView(/^待我确认/);
+    expect(await screen.findByText(/MULT-230 卡在设计工位/)).toBeTruthy();
+    const button = document.querySelector<HTMLButtonElement>('[data-stuck-nudge-button="true"]');
+    expect(button?.disabled).toBe(true);
+    expect(screen.getByText(CONSOLE_COPY.inboxNudgeDemoReadonly)).toBeTruthy();
   });
 });
 

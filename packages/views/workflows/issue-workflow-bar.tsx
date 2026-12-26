@@ -250,37 +250,39 @@ export function IssueWorkflowBar({
       },
     );
   };
-  const actionLabel = stagePlan
-    ? stagePlan.advance.kind === "start"
-      ? t(($) => $.workflows.bar.action.start, { next: labelOf(stagePlan.nextKey) })
-      : stagePlan.advance.kind === "approve"
-        ? t(($) => $.workflows.bar.action.approve, { next: labelOf(stagePlan.nextKey) })
-        : t(($) => $.workflows.bar.action.confirm, { next: labelOf(stagePlan.nextKey) })
+  const advance = stagePlan?.advance ?? null;
+  const skip = stagePlan?.skip ?? null;
+  const actionLabel = advance
+    ? advance.kind === "start"
+      ? t(($) => $.workflows.bar.action.start, { next: labelOf(stagePlan!.nextKey) })
+      : advance.kind === "approve"
+        ? t(($) => $.workflows.bar.action.approve, { next: labelOf(stagePlan!.nextKey) })
+        : t(($) => $.workflows.bar.action.confirm, { next: labelOf(stagePlan!.nextKey) })
     : "";
-  const stageSummary = stagePlan
-    ? stagePlan.advance.kind === "start"
+  const stageSummary = advance
+    ? advance.kind === "start"
       ? t(($) => $.workflows.bar.action.summary_start, {
-          current: labelOf(stagePlan.currentKey),
-          next: labelOf(stagePlan.nextKey),
+          current: labelOf(stagePlan!.currentKey),
+          next: labelOf(stagePlan!.nextKey),
         })
-      : stagePlan.advance.kind === "approve"
+      : advance.kind === "approve"
         ? t(($) => $.workflows.bar.action.summary_approve, {
-            current: labelOf(stagePlan.currentKey),
-            next: labelOf(stagePlan.nextKey),
+            current: labelOf(stagePlan!.currentKey),
+            next: labelOf(stagePlan!.nextKey),
           })
         : t(($) => $.workflows.bar.action.summary_confirm, {
-            current: labelOf(stagePlan.currentKey),
-            next: labelOf(stagePlan.nextKey),
+            current: labelOf(stagePlan!.currentKey),
+            next: labelOf(stagePlan!.nextKey),
           })
     : "";
-  const skipLabel = stagePlan?.skip
+  const skipLabel = skip
     ? t(($) => $.workflows.bar.action.skip, {
-        next: labelOf(stagePlan.skip!.skippedKey),
-        after: labelOf(stagePlan.skip!.to),
+        next: labelOf(skip.skippedKey),
+        after: labelOf(skip.to),
       })
     : "";
-  const skipHint = stagePlan?.skip
-    ? t(($) => $.workflows.bar.action.skip_hint, { stage: labelOf(stagePlan.skip.skippedKey) })
+  const skipHint = skip
+    ? t(($) => $.workflows.bar.action.skip_hint, { stage: labelOf(skip.skippedKey) })
     : "";
 
   return (
@@ -358,33 +360,33 @@ export function IssueWorkflowBar({
               data-testid="issue-workflow-bar-body"
               className="flex max-h-[min(60vh,24rem)] flex-col gap-3 overflow-y-auto"
             >
-              {stagePlan ? (
+              {advance ? (
                 <p className="text-body">{stageSummary}</p>
               ) : null}
-              {stagePlan ? (
+              {advance || skip ? (
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    size="sm"
-                    data-testid="issue-workflow-bar-action"
-                    disabled={disabled}
-                    onClick={() => move(stagePlan.advance.to)}
-                  >
-                    {busy === stagePlan.advance.to ? t(($) => $.workflows.bar.action.working) : actionLabel}
-                  </Button>
-                  {stagePlan.skip ? (
+                  {advance ? (
+                    <Button
+                      size="sm"
+                      data-testid="issue-workflow-bar-action"
+                      disabled={disabled}
+                      onClick={() => move(advance.to)}
+                    >
+                      {busy === advance.to ? t(($) => $.workflows.bar.action.working) : actionLabel}
+                    </Button>
+                  ) : null}
+                  {skip ? (
                     <Button
                       size="sm"
                       variant="outline"
                       data-testid="issue-workflow-bar-skip"
                       disabled={disabled}
-                      onClick={() => move(stagePlan.skip!.to)}
+                      onClick={() => move(skip.to)}
                     >
-                      {busy === stagePlan.skip.to ? t(($) => $.workflows.bar.action.working) : skipLabel}
+                      {busy === skip.to ? t(($) => $.workflows.bar.action.working) : skipLabel}
                     </Button>
                   ) : null}
-                  {stagePlan.skip ? (
-                    <span className="text-caption text-muted-foreground">{skipHint}</span>
-                  ) : null}
+                  {skip ? <span className="text-caption text-muted-foreground">{skipHint}</span> : null}
                 </div>
               ) : null}
               {error ? (
