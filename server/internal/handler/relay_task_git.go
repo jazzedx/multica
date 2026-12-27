@@ -72,6 +72,63 @@ func proxiedGitConnection(c db.VcsConnection) bool {
 	return relayGitProvider(c.Provider) && (c.RelayID.Valid || c.AuthMode == "fixed" || c.AuthMode == "personal")
 }
 
+// codeHostRepoByHost resolves a repository URL whose scheme or port differs
+// from the configured connection. A self-hosted instance is often registered
+// twice (http://host/... in a project resource and https://host:8443/... as
+// the connection); the hostname and path still name the same repository. The
+// URL only identifies the repository: the request still goes to the
+// connection's configured instance URL.
+func codeHostRepoByHost(conns []db.VcsConnection, raw string) (db.VcsConnection, string, bool) {
+	repo, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || repo.User != nil || repo.RawQuery != "" || repo.Fragment != "" || repo.ForceQuery ||
+		(repo.Scheme != "http" && repo.Scheme != "https") || repo.Hostname() == "" {
+		return db.VcsConnection{}, "", false
+	}
+	repoPath := strings.TrimSuffix(strings.Trim(repo.Path, "/"), ".git")
+	var best db.VcsConnection
+	var bestPath string
+	bestLen, matches := -1, 0
+	for _, c := range conns {
+		if !relayVCSInstanceURL(c.Provider, c.InstanceUrl, c.RelayID.Valid) {
+			continue
+		}
+		inst, err := url.Parse(strings.TrimRight(strings.TrimSpace(c.InstanceUrl), "/"))
+		if err != nil || !strings.EqualFold(inst.Hostname(), repo.Hostname()) {
+			continue
+		}
+		base := strings.Trim(inst.Path, "/")
+		path := repoPath
+		if base != "" {
+			if !strings.HasPrefix(path, base+"/") {
+				continue
+			}
+			path = strings.TrimPrefix(path, base+"/")
+		}
+		if path == "" || len(path) > 4096 || !relayRepository.MatchString(path) {
+			continue
+		}
+		matches++
+		if len(base) > bestLen {
+			best, bestPath, bestLen = c, path, len(base)
+		}
+	}
+	if matches != 1 {
+		return db.VcsConnection{}, "", false
+	}
+	return best, bestPath, true
+}
+
+// projectRepoPath returns the repository path a project repository URL names
+// on conn. It accepts the exact connection URL or the same instance under
+// another scheme or port form.
+func projectRepoPath(conns []db.VcsConnection, conn db.VcsConnection, raw string) (string, bool) {
+	if c, p, ok := codeHostRepo(conns, raw); ok {
+		return p, c.ID == conn.ID
+	}
+	c, p, ok := codeHostRepoByHost(conns, raw)
+	return p, ok && c.ID == conn.ID
+}
+
 // relayGitCacheScope groups only equivalent upstream reads. A personal
 // connection uses the requesting member, a fixed connection its configured
 // account. Task and agent identities remain part of the per-request token.

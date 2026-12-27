@@ -74,6 +74,9 @@ func (h *Handler) CodeHostPullRequest(w http.ResponseWriter, r *http.Request) {
 		conn, path, ok = codeHostRepo(conns, strings.TrimSpace(in.RepoURL))
 	}
 	if !ok {
+		conn, path, ok = codeHostRepoByHost(conns, in.RepoURL)
+	}
+	if !ok {
 		writeError(w, 404, "repository does not belong to a configured code host")
 		return
 	}
@@ -93,8 +96,7 @@ func (h *Handler) CodeHostPullRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		inProject := func(project claimProjectContext, conns []db.VcsConnection) bool {
 			for _, repo := range project.Repos {
-				c, p, ok := codeHostRepo(conns, repo.URL)
-				if ok && c.ID == conn.ID && p == path {
+				if p, ok := projectRepoPath(conns, conn, repo.URL); ok && p == path {
 					return true
 				}
 			}

@@ -52,10 +52,25 @@ type squadGitProof struct {
 func (p squadGitProof) verify(ctx context.Context, task db.AgentTaskQueue) bool {
 	seen := make(map[pgtype.UUID]bool)
 	for p.checkoutRead || len(seen) < 16 {
-		if ctx.Err() != nil || seen[task.ID] || !p.validTask(ctx, task) {
+		if ctx.Err() != nil || seen[task.ID] {
 			return false
 		}
 		seen[task.ID] = true
+		// A system retry (CreateRetryTask) clones its source row with the same
+		// attribution and evidence. It may present the source's authority only
+		// while both rows agree on every field that authority is checked
+		// against; the retry row itself stays the bound task.
+		if task.RetryOfTaskID.Valid || task.ParentTaskID.Valid {
+			source, ok := p.retrySource(ctx, task)
+			if !ok {
+				return false
+			}
+			task = source
+			continue
+		}
+		if !p.validTask(ctx, task) {
+			return false
+		}
 		if task.OriginatorSource.String == "trigger_owner" {
 			w, ok := p.wakeup(ctx, task)
 			if !ok {
@@ -131,6 +146,56 @@ func (p squadGitProof) validTask(ctx context.Context, task db.AgentTaskQueue) bo
 		(task.OriginatorSource.String == "delegation" || task.OriginatorSource.String == "comment_source")
 }
 
+// retrySource resolves the task a system retry continues. CreateRetryTask
+// clones the source row's attribution, trigger evidence and coalesced
+// comments, so a retry may stand on the source's evidence only while both
+// rows agree on every field the proof checks.
+func (p squadGitProof) retrySource(ctx context.Context, task db.AgentTaskQueue) (db.AgentTaskQueue, bool) {
+	if !task.RetryOfTaskID.Valid || task.ParentTaskID != task.RetryOfTaskID {
+		return db.AgentTaskQueue{}, false
+	}
+	source, err := p.h.Queries.GetAgentTaskInWorkspace(ctx, db.GetAgentTaskInWorkspaceParams{
+		ID:          task.RetryOfTaskID,
+		WorkspaceID: p.squad.WorkspaceID,
+	})
+	if err != nil || !sameSquadGitAttribution(task, source) {
+		return db.AgentTaskQueue{}, false
+	}
+	return source, true
+}
+
+// validRetryTask checks a task reached through another task's reference (a
+// delegation source, coalesced sibling, or wakeup worker). A retried task
+// resolves to the source it continues before the live squad checks run.
+func (p squadGitProof) validRetryTask(ctx context.Context, task db.AgentTaskQueue) bool {
+	for depth := 0; task.RetryOfTaskID.Valid || task.ParentTaskID.Valid; depth++ {
+		if depth >= 16 {
+			return false
+		}
+		source, ok := p.retrySource(ctx, task)
+		if !ok {
+			return false
+		}
+		task = source
+	}
+	return p.validTask(ctx, task)
+}
+
+func sameSquadGitAttribution(a, b db.AgentTaskQueue) bool {
+	return a.IssueID == b.IssueID && a.AgentID == b.AgentID &&
+		a.SquadID == b.SquadID && a.UsageSquadID == b.UsageSquadID &&
+		a.OriginatorUserID == b.OriginatorUserID && a.AccountableUserID == b.AccountableUserID &&
+		a.InitiatorUserID == b.InitiatorUserID && a.OriginatorSource == b.OriginatorSource &&
+		a.DelegatedFromTaskID == b.DelegatedFromTaskID && a.IsLeaderTask == b.IsLeaderTask &&
+		a.TriggerEvidenceKind == b.TriggerEvidenceKind && a.TriggerEvidenceRefID == b.TriggerEvidenceRefID &&
+		a.TriggerCommentID == b.TriggerCommentID &&
+		a.ChatSessionID == b.ChatSessionID && a.DocID == b.DocID &&
+		a.AutopilotRunID == b.AutopilotRunID && a.RuleVersionID == b.RuleVersionID &&
+		a.ChannelContextRevision == b.ChannelContextRevision &&
+		a.EscalationForTaskID == b.EscalationForTaskID &&
+		slices.Equal(a.CoalescedCommentIds, b.CoalescedCommentIds)
+}
+
 func (p squadGitProof) source(ctx context.Context, id pgtype.UUID) (db.AgentTaskQueue, bool) {
 	ws := p.squad.WorkspaceID
 	task, err := p.h.Queries.GetAgentTaskInWorkspace(ctx, db.GetAgentTaskInWorkspaceParams{ID: id, WorkspaceID: ws})
@@ -171,7 +236,7 @@ func (p squadGitProof) wakeupSource(ctx context.Context, task db.AgentTaskQueue,
 		return db.AgentTaskQueue{}, false
 	}
 	worker, ok := p.source(ctx, w.FilterTaskID)
-	if !ok || worker.Status != "completed" || worker.DelegatedFromTaskID != w.SourceTaskID || !p.directWorker(worker) || !p.validTask(ctx, worker) {
+	if !ok || worker.Status != "completed" || worker.DelegatedFromTaskID != w.SourceTaskID || !p.directWorker(worker) || !p.validRetryTask(ctx, worker) {
 		return db.AgentTaskQueue{}, false
 	}
 	dispatch, ok := p.comment(ctx, worker.TriggerCommentID)
@@ -217,7 +282,7 @@ func (p squadGitProof) replies(ctx context.Context, task db.AgentTaskQueue, main
 		sibling, ok := p.source(ctx, c.SourceTaskID)
 		if !ok || sibling.AgentID != c.AuthorID || !p.directWorker(sibling) ||
 			sibling.DelegatedFromTaskID != source.DelegatedFromTaskID ||
-			sibling.TriggerCommentID != source.TriggerCommentID || !p.validTask(ctx, sibling) {
+			sibling.TriggerCommentID != source.TriggerCommentID || !p.validRetryTask(ctx, sibling) {
 			return false
 		}
 		mixed = true

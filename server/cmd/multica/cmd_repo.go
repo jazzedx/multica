@@ -8,10 +8,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/multica-ai/multica/server/internal/cli"
@@ -203,20 +205,100 @@ func runRepoList(cmd *cobra.Command, _ []string) error {
 			break
 		}
 	}
-	rows := make([][]string, 0, len(ws.Repos))
-	for _, repo := range ws.Repos {
-		if hasSparse {
-			rows = append(rows, []string{repo.URL, repo.Description, strings.Join(repo.SparsePaths, ", ")})
-		} else {
-			rows = append(rows, []string{repo.URL, repo.Description})
+	ids := repoGitLabProjectIDs(ctx, client, workspaceID, ws.Repos)
+	hasID := false
+	for _, id := range ids {
+		if id > 0 {
+			hasID = true
+			break
 		}
 	}
-	if hasSparse {
-		cli.PrintTable(os.Stdout, []string{"URL", "DESCRIPTION", "SPARSE PATHS"}, rows)
-	} else {
-		cli.PrintTable(os.Stdout, []string{"URL", "DESCRIPTION"}, rows)
+	rows := make([][]string, 0, len(ws.Repos))
+	for _, repo := range ws.Repos {
+		row := []string{repo.URL}
+		if hasID {
+			row = append(row, strconv.Itoa(ids[repo.URL]))
+		}
+		row = append(row, repo.Description)
+		if hasSparse {
+			row = append(row, strings.Join(repo.SparsePaths, ", "))
+		}
+		rows = append(rows, row)
 	}
+	header := []string{"URL"}
+	if hasID {
+		header = append(header, "GITLAB ID")
+	}
+	header = append(header, "DESCRIPTION")
+	if hasSparse {
+		header = append(header, "SPARSE PATHS")
+	}
+	cli.PrintTable(os.Stdout, header, rows)
 	return nil
+}
+
+// repoGitLabProjectIDs resolves each registered repository's GitLab numeric
+// project id through the code host API, so tasks can reference projects
+// without a project search. Repositories on other hosts, outside the task's
+// project scope, or whose lookup fails keep an empty cell.
+func repoGitLabProjectIDs(ctx context.Context, client *cli.APIClient, workspaceID string, repos []workspaceRepo) map[string]int {
+	ids := map[string]int{}
+	var mu sync.Mutex
+	sem := make(chan struct{}, 8)
+	var wg sync.WaitGroup
+	endpoint := "/api/workspaces/" + url.PathEscape(workspaceID) + "/vcs/api"
+	for _, repo := range repos {
+		path, ok := gitLabRepoPathFromURL(repo.URL)
+		if !ok {
+			continue
+		}
+		wg.Add(1)
+		go func(repoURL, path string) {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				return
+			}
+			defer func() { <-sem }()
+			callCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+			defer cancel()
+			var res struct {
+				Status int             `json:"status"`
+				Body   json.RawMessage `json:"body"`
+			}
+			err := client.PostJSON(callCtx, endpoint, map[string]any{
+				"method": "GET", "path": "projects/" + url.PathEscape(path), "repo_url": repoURL,
+			}, &res)
+			if err != nil || res.Status != http.StatusOK {
+				return
+			}
+			var project struct {
+				ID   int    `json:"id"`
+				Path string `json:"path_with_namespace"`
+			}
+			if json.Unmarshal(res.Body, &project) != nil || project.ID <= 0 || !strings.EqualFold(project.Path, path) {
+				return
+			}
+			mu.Lock()
+			ids[repoURL] = project.ID
+			mu.Unlock()
+		}(repo.URL, path)
+	}
+	wg.Wait()
+	return ids
+}
+
+func gitLabRepoPathFromURL(raw string) (string, bool) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil {
+		return "", false
+	}
+	path := strings.TrimSuffix(strings.Trim(u.Path, "/"), ".git")
+	if path == "" || strings.ContainsAny(path, " \t\r\n") {
+		return "", false
+	}
+	return path, true
 }
 
 func runRepoAdd(cmd *cobra.Command, args []string) error {
