@@ -88,6 +88,23 @@ function renderBoard(search: string) {
   );
 }
 
+describe("usage board detail table", () => {
+  it("shows the run time column as an average with the total below it", async () => {
+    (apiMock as Record<string, unknown>).getDashboardAgentRunTime = vi.fn().mockResolvedValue([
+      { agent_id: "agent-1", total_seconds: 8830, task_count: 10, failed_count: 1, cancelled_count: 0 },
+    ]);
+    (apiMock as Record<string, unknown>).getDashboardUsageByAgent = vi.fn().mockResolvedValue([
+      { agent_id: "agent-1", provider: "anthropic", model: "claude", input_tokens: 10, output_tokens: 5, cache_read_tokens: 0, cache_write_tokens: 0, task_count: 10 },
+    ]);
+
+    renderBoard("");
+
+    expect(await screen.findByRole("columnheader", { name: "Avg run time" })).toBeTruthy();
+    expect((await screen.findAllByText("14m 43s")).length).toBeGreaterThan(0);
+    expect(await screen.findByText("Total 2h 27m")).toBeTruthy();
+  });
+});
+
 describe("usage board task level", () => {
   it("resolves a linked task that is not on the first issue page", async () => {
     // Page 0 holds the first 20 issues; the linked one is on page 1.
