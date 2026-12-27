@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { WorkbenchRequirement } from "../workbench-model";
+import { chainStageOfRequirement } from "../../stage-chain/model";
 import { EpicGateStrip, EpicNextStrip, EpicOutputPanel, epicGateSteps } from "./epic-workspace";
 import { buildSplitTrees } from "./split-tree-model";
 
@@ -43,22 +44,32 @@ const TREES = buildSplitTrees(
   null,
 );
 
+const GATE_3_STAGE = chainStageOfRequirement({
+  statusKey: "gate_3",
+  specStatus: "draft",
+  approvedGates: ["gate_2"],
+});
+const GATE_2_STAGE = chainStageOfRequirement({ statusKey: "gate_2", specStatus: "draft", approvedGates: [] });
+const ALL_PASSED_STAGE = chainStageOfRequirement({ statusKey: "flow_dev" });
+const RESEARCH_STAGE = chainStageOfRequirement({ statusKey: "backlog", specStatus: "missing" });
+
 describe("epicGateSteps", () => {
   it("按当前门禁推导已完成、待确认与未到状态", () => {
-    expect(epicGateSteps("gate_3")).toEqual([
+    expect(epicGateSteps(GATE_3_STAGE)).toEqual([
       { gateId: "gate_2", state: "done" },
       { gateId: "gate_3", state: "now" },
       { gateId: "gate_4", state: "todo" },
       { gateId: "gate_5", state: "todo" },
     ]);
-    expect(epicGateSteps("gate_2").every((step) => step.state !== "done")).toBe(true);
-    expect(epicGateSteps(null).every((step) => step.state === "done")).toBe(true);
+    expect(epicGateSteps(GATE_2_STAGE).every((step) => step.state !== "done")).toBe(true);
+    expect(epicGateSteps(ALL_PASSED_STAGE).every((step) => step.state === "done")).toBe(true);
+    expect(epicGateSteps(RESEARCH_STAGE).every((step) => step.state === "unstarted")).toBe(true);
   });
 });
 
 describe("EpicGateStrip", () => {
   it("渲染 G2–G5 门禁步骤条并标出当前门禁", () => {
-    render(<EpicGateStrip nextGate="gate_3" />);
+    render(<EpicGateStrip stage={GATE_3_STAGE} />);
     const strip = screen.getByRole("region", { name: "Epic 门禁进度" });
     expect(strip.querySelectorAll("[data-epic-gate-step]")).toHaveLength(4);
     expect(
@@ -74,6 +85,15 @@ describe("EpicGateStrip", () => {
       strip.querySelector('[data-epic-gate-step="gate_5"]')?.getAttribute("data-epic-gate-state"),
     ).toBe("todo");
   });
+
+  it("需求尚未进入分析阶段时以未开始弱化态渲染", () => {
+    render(<EpicGateStrip stage={RESEARCH_STAGE} />);
+    const strip = screen.getByRole("region", { name: "Epic 门禁进度" });
+    expect(
+      strip.querySelector('[data-epic-gate-step="gate_2"]')?.getAttribute("data-epic-gate-state"),
+    ).toBe("unstarted");
+    expect(strip.textContent).toContain("未开始");
+  });
 });
 
 describe("EpicNextStrip", () => {
@@ -84,7 +104,7 @@ describe("EpicNextStrip", () => {
     target.scrollIntoView = scrollIntoView;
     document.body.appendChild(target);
 
-    render(<EpicNextStrip nextGate="gate_3" />);
+    render(<EpicNextStrip stage={GATE_3_STAGE} />);
     const strip = screen.getByRole("region", { name: "下一步动作" });
     expect(strip.textContent).toContain("G3 PRD 确认");
     fireEvent.click(strip.querySelector("[data-epic-next-action]") as HTMLElement);
@@ -93,9 +113,16 @@ describe("EpicNextStrip", () => {
   });
 
   it("门禁全部通过时只给出说明，不渲染下一步按钮", () => {
-    render(<EpicNextStrip nextGate={null} />);
+    render(<EpicNextStrip stage={ALL_PASSED_STAGE} />);
     const strip = screen.getByRole("region", { name: "下一步动作" });
-    expect(strip.textContent).toContain("均已通过");
+    expect(strip.textContent).toContain("已全部通过");
+    expect(strip.querySelector("[data-epic-next-action]")).toBeNull();
+  });
+
+  it("调研阶段提示尚未开始文档分析，不渲染下一步按钮", () => {
+    render(<EpicNextStrip stage={RESEARCH_STAGE} />);
+    const strip = screen.getByRole("region", { name: "下一步动作" });
+    expect(strip.textContent).toContain("尚未开始文档分析");
     expect(strip.querySelector("[data-epic-next-action]")).toBeNull();
   });
 });

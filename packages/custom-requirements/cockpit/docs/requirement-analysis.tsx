@@ -37,6 +37,8 @@ import { describeDocsActionError } from "./actionable-error";
 import type { DocumentCitation, MaterialUsage } from "./material-model";
 import { AnalysisSessionPanel, G2ConfirmationCard } from "./analysis-session";
 import { EpicGateStrip, EpicNextStrip } from "./epic-workspace";
+import { chainStageOfRequirement } from "../../stage-chain/model";
+import { RequirementStageBadge, RequirementStageTrail } from "../../stage-chain/stage-badge";
 import { useAssistantAgent } from "../assistant-picker";
 import {
   askAnalysisAssistant,
@@ -737,6 +739,15 @@ export function RequirementAnalysis({
   const markers = useMemo(() => readRootMarkers(comments), [comments]);
   const approvedGates = markers.approvedGates;
   const nextGate = nextAnalysisGate(approvedGates);
+  const chainStage = chainStageOfRequirement({
+    statusKey: requirement.statusKey,
+    status: requirement.status,
+    requirementType: requirement.requirementType,
+    specStatus: requirement.specStatus,
+    approvedGates,
+    artifacts: markers.artifacts,
+    sourceTrace: requirement.sourceTrace,
+  });
   const analysisPackage = useMemo(
     () =>
       buildAnalysisPackage({
@@ -2813,8 +2824,12 @@ export function RequirementAnalysis({
           {DOCS_COPY.studioTimelineLoading}
         </div>
       ) : null}
-      <EpicGateStrip nextGate={nextGate} />
-      <EpicNextStrip nextGate={nextGate} />
+      <header className="flex min-w-0 flex-col gap-2">
+        <RequirementStageBadge stage={chainStage} size="md" />
+        <RequirementStageTrail stage={chainStage} />
+      </header>
+      <EpicGateStrip stage={chainStage} />
+      <EpicNextStrip stage={chainStage} />
 
       <div
         role="group"

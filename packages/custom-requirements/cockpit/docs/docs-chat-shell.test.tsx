@@ -9,11 +9,18 @@ const mocks = vi.hoisted(() => ({
   request: vi.fn(),
   createChatSession: vi.fn(),
   assistantBodies: [] as Record<string, unknown>[],
+  chatStore: {
+    selectedAgentId: null as string | null,
+    setSelectedAgentId: vi.fn((id: string) => {
+      mocks.chatStore.selectedAgentId = id;
+    }),
+  },
   controller: {
     activeSessionId: null as string | null,
     activeAgent: null as { id: string; name: string } | null,
     availableAgents: [] as { id: string; name: string }[],
     pendingTaskId: null as string | null,
+    hasMessages: false,
     handleNewChat: () => {
       mocks.controller.activeSessionId = null;
       mocks.controller.activeAgent = null;
@@ -23,7 +30,6 @@ const mocks = vi.hoisted(() => ({
       mocks.controller.activeSessionId = null;
       mocks.controller.activeAgent = agent;
     },
-    setSelectedAgentId: vi.fn(),
     insertIntoDraft: vi.fn(),
   },
 }));
@@ -48,6 +54,8 @@ vi.mock("@multica/core/api", async (importOriginal) => ({
 vi.mock("@multica/core/chat", () => ({
   useChatStore: {
     getState: () => ({
+      selectedAgentId: mocks.chatStore.selectedAgentId,
+      setSelectedAgentId: (id: string) => mocks.chatStore.setSelectedAgentId(id),
       setActiveSession: (id: string | null) => {
         mocks.controller.activeSessionId = id;
       },
@@ -103,6 +111,7 @@ vi.mock("../../pipeline-console/chat-surface", () => ({
 import { DocsChatShell } from "./docs-chat-shell";
 import {
   docsScenarioStorageKey,
+  findDocsScenario,
   readStoredDocsScenario,
   writeSessionDocsScenario,
 } from "./scenario-model";
@@ -156,11 +165,11 @@ function renderShell(
     initialScenario?: Parameters<typeof DocsChatShell>[0]["initialScenario"];
     deliverableRequirementIds?: readonly string[];
     deliverablePendingRequirementIds?: readonly string[];
-    progressRows?: Parameters<typeof DocsChatShell>[0]["progressRows"];
+    currentEpic?: Parameters<typeof DocsChatShell>[0]["currentEpic"];
     selectedRequirement?: { id: string; title: string } | null;
     focusReviewHighlight?: boolean;
     onOpenFocusReview?: (requirementId: string) => void;
-    onSelectRequirement?: (requirementId: string) => void;
+    onOpenEpicPicker?: () => void;
     tour?: ReactNode;
   } = {},
 ) {
@@ -173,8 +182,7 @@ function renderShell(
       historyCount={0}
       knowledgeCount={0}
       pendingCount={0}
-      progressRows={props.progressRows ?? []}
-      workshopRows={[]}
+      currentEpic={props.currentEpic ?? null}
       materials={[]}
       initialScenario={props.initialScenario}
       deliverableRequirementIds={props.deliverableRequirementIds}
@@ -185,7 +193,7 @@ function renderShell(
       tour={props.tour}
       artifactContent={props.artifactContent}
       renderScenarioArtifact={props.renderScenarioArtifact}
-      onSelectRequirement={props.onSelectRequirement ?? vi.fn()}
+      onOpenEpicPicker={props.onOpenEpicPicker ?? vi.fn()}
       onOpenHistory={vi.fn()}
       onOpenKnowledge={vi.fn()}
       onOpenPending={vi.fn()}
@@ -296,11 +304,14 @@ beforeEach(() => {
   mocks.controller.activeSessionId = null;
   mocks.controller.activeAgent = null;
   mocks.controller.pendingTaskId = null;
+  mocks.controller.hasMessages = false;
   mocks.controller.availableAgents = [
     { id: MIKA_ID, name: "Mika" },
     { id: SPLIT_ID, name: "需求拆分助手" },
   ];
-  mocks.controller.setSelectedAgentId.mockClear();
+  mocks.chatStore.selectedAgentId = null;
+  mocks.chatStore.setSelectedAgentId.mockClear();
+  mocks.controller.insertIntoDraft.mockClear();
   mocks.createChatSession.mockReset();
   mocks.createChatSession.mockImplementation(
     async (data: { agent_id: string }) => {
@@ -420,8 +431,22 @@ describe("VTX-339 docs workbench scenario switching", () => {
   it("keeps the current shared session when 在当前会话继续 is chosen and rebinds its scenario", async () => {
     const { container } = renderShell();
     const firstBody = await send(container);
-    await switchScenario(container, "meeting", "continue");
-    expect(scenarioLabel(container)).toBe("会议纪要");
+    const menu = await openScenarioMenu(container);
+    fireEvent.click(menu.querySelector('[data-scenario-option="meeting"]') as HTMLElement);
+    const dialog = await waitFor(() => {
+      const found = container.querySelector(
+        '[data-scenario-switch-dialog="scenario"]',
+      ) as HTMLElement | null;
+      if (!found) throw new Error("switch dialog missing");
+      return found;
+    });
+    expect(dialog.textContent).toContain("在当前会话继续");
+    expect(dialog.textContent).toContain(
+      "保留当前对话，并把当前会话改绑到新场景；下一条消息仍在当前会话里发送。",
+    );
+    fireEvent.click(dialog.querySelector('[data-switch-option="continue"]') as HTMLElement);
+    fireEvent.click(dialog.querySelector("[data-switch-confirm]") as HTMLElement);
+    await waitFor(() => expect(scenarioLabel(container)).toBe("会议纪要"));
     const nextBody = await send(container);
     expect(nextBody.chatSessionId).toBe(firstBody.chatSessionId);
     expect(mocks.createChatSession).toHaveBeenCalledTimes(1);
@@ -591,7 +616,7 @@ describe("VTX-339 docs workbench scenario switching", () => {
     ).toBe(4);
   });
 
-  it("keeps the session's own agent when switching agents with 在当前会话继续", async () => {
+  it("states the agent preference honestly and keeps the open session on its own agent", async () => {
     const { container } = renderShell();
     const firstBody = await send(container);
     expect(firstBody.agentId).toBe(MIKA_ID);
@@ -599,25 +624,43 @@ describe("VTX-339 docs workbench scenario switching", () => {
     fireEvent.click(option);
     const dialog = await waitFor(() => {
       const found = container.querySelector(
-        '[data-scenario-switch-dialog]',
+        '[data-scenario-switch-dialog="agent"]',
       ) as HTMLElement | null;
       if (!found) throw new Error("agent switch dialog missing");
       return found;
     });
-    expect(dialog.textContent).toContain("当前对话仍使用原智能体");
-    fireEvent.click(dialog.querySelector('[data-switch-option="continue"]') as HTMLElement);
+    expect(dialog.textContent).toContain("设为下次新开会话的默认智能体");
+    expect(dialog.textContent).not.toContain("在当前会话继续");
+    expect(dialog.querySelector('[data-switch-option="continue"]')).toBeNull();
+    expect(dialog.querySelector('[data-switch-option="preference"]')).toBeTruthy();
+    fireEvent.click(dialog.querySelector('[data-switch-option="preference"]') as HTMLElement);
     fireEvent.click(dialog.querySelector("[data-switch-confirm]") as HTMLElement);
     // The open session keeps Mika; the header states the agent the
     // conversation is actually bound to, not the next-chat preference.
     await waitFor(() =>
       expect(container.querySelector("[data-assistant-current]")?.textContent).toBe(MIKA_ID),
     );
-    expect(mocks.controller.setSelectedAgentId).toHaveBeenCalledWith(SPLIT_ID);
+    // The preference is written through the chat store's own action; the
+    // controller mock intentionally has no agent setter.
+    expect(mocks.chatStore.setSelectedAgentId).toHaveBeenCalledWith(SPLIT_ID);
+    expect(mocks.chatStore.selectedAgentId).toBe(SPLIT_ID);
+    expect("setSelectedAgentId" in mocks.controller).toBe(false);
     // The open session stays bound to Mika: the request omits agentId and the
     // server derives the session's agent, so it can never mismatch the session.
     const body = await send(container);
     expect(body.chatSessionId).toBe(firstBody.chatSessionId);
     expect(body.agentId).toBeUndefined();
+
+    // Starting a new chat uses the stored preference for the new session.
+    mocks.controller.activeSessionId = null;
+    mocks.controller.activeAgent = null;
+    const newBody = await send(container);
+    expect(mocks.createChatSession).toHaveBeenLastCalledWith(
+      expect.objectContaining({ agent_id: SPLIT_ID }),
+      { workspaceId: "ws-1" },
+    );
+    expect(newBody.agentId).toBe(SPLIT_ID);
+    expect(newBody.chatSessionId).not.toBe(firstBody.chatSessionId);
   });
 
   it("routes 切回 Mika through the confirm dialog and resets the scenario agent", async () => {
@@ -651,11 +694,43 @@ describe("VTX-339 docs workbench scenario switching", () => {
     expect(body.agentId).toBe(MIKA_ID);
   });
 
-  it("fills the current scenario starter into the draft and confirms when the starter belongs to another scenario", async () => {
+  it("switches an empty-state starter inline without a dialog and confirms once a conversation exists", async () => {
     const { container } = renderShell();
     fireEvent.click(container.querySelector('[data-scenario-starter="prd"]') as HTMLElement);
     expect(container.querySelector("[data-scenario-switch-dialog]")).toBeNull();
+    expect(mocks.controller.insertIntoDraft).toHaveBeenLastCalledWith(
+      findDocsScenario("prd").starter,
+    );
 
+    // Blank conversation: another scenario's starter switches inline, fills
+    // the draft and persists the scenario without asking for a mode.
+    fireEvent.click(container.querySelector('[data-scenario-starter="split"]') as HTMLElement);
+    expect(container.querySelector("[data-scenario-switch-dialog]")).toBeNull();
+    expect(scenarioLabel(container)).toBe("需求拆分建议");
+    expect(readStoredDocsScenario(docsScenarioStorageKey("ws-1", "p1", ""))).toBe("split");
+    expect(mocks.controller.insertIntoDraft).toHaveBeenLastCalledWith(
+      findDocsScenario("split").starter,
+    );
+
+    // Once a shared conversation exists, the starter asks for confirmation.
+    await send(container);
+    mocks.controller.insertIntoDraft.mockClear();
+    fireEvent.click(container.querySelector('[data-scenario-starter="meeting"]') as HTMLElement);
+    const dialog = await waitFor(() => {
+      const found = container.querySelector("[data-scenario-switch-dialog]") as HTMLElement | null;
+      if (!found) throw new Error("switch dialog missing");
+      return found;
+    });
+    expect(dialog.textContent).toContain("会议纪要");
+    expect(mocks.controller.insertIntoDraft).not.toHaveBeenCalled();
+    fireEvent.click(dialog.querySelector("[data-switch-confirm]") as HTMLElement);
+    await waitFor(() => expect(scenarioLabel(container)).toBe("会议纪要"));
+    expect(readStoredDocsScenario(docsScenarioStorageKey("ws-1", "p1", ""))).toBe("meeting");
+  });
+
+  it("confirms a starter switch when history exists without an active session", async () => {
+    mocks.controller.hasMessages = true;
+    const { container } = renderShell();
     fireEvent.click(container.querySelector('[data-scenario-starter="split"]') as HTMLElement);
     const dialog = await waitFor(() => {
       const found = container.querySelector("[data-scenario-switch-dialog]") as HTMLElement | null;
@@ -663,9 +738,7 @@ describe("VTX-339 docs workbench scenario switching", () => {
       return found;
     });
     expect(dialog.textContent).toContain("需求拆分建议");
-    fireEvent.click(dialog.querySelector("[data-switch-confirm]") as HTMLElement);
-    await waitFor(() => expect(scenarioLabel(container)).toBe("需求拆分建议"));
-    expect(readStoredDocsScenario(docsScenarioStorageKey("ws-1", "p1", ""))).toBe("split");
+    expect(scenarioLabel(container)).toBe("写需求文档");
   });
 
   it("keeps scenario and agent choices isolated between projects", async () => {
@@ -971,37 +1044,56 @@ describe("VTX-352 research delivery handoff", () => {
 });
 
 describe("MULT-263 focus review entries in the chat shell", () => {
-  it("shows a highlighted header entry, progress-row hint, artifact-panel entry and inline tour slot", () => {
+  const CURRENT_EPIC = {
+    id: "REQ-1",
+    title: "需求一",
+    stageLabel: "待分析",
+    gate: { title: "范围确认", kind: "next" as const },
+    nextActionLabel: "范围确认",
+    childCount: 1,
+  };
+
+  it("shows the 264px shared sidebar, bottom current Epic and one highlighted header entry", () => {
     const onOpenFocusReview = vi.fn();
-    const onSelectRequirement = vi.fn();
+    const onOpenEpicPicker = vi.fn();
     const { container } = renderShell(PROJECT, {
-      progressRows: [{ id: "REQ-1", title: "需求一", slice: "待分析", progress: null }],
+      currentEpic: CURRENT_EPIC,
       selectedRequirement: { id: "REQ-1", title: "需求一" },
       focusReviewHighlight: true,
       onOpenFocusReview,
-      onSelectRequirement,
+      onOpenEpicPicker,
       tour: <div data-test-tour>引导</div>,
     });
 
-    const headerEntry = container.querySelector("[data-focus-review-enter]") as HTMLElement;
+    const sidebar = container.querySelector("[data-docs-shell-sidebar]") as HTMLElement;
+    expect(sidebar.className).toContain("w-[264px]");
+    expect(sidebar.querySelector("[data-shell-sidebar-title]")?.textContent).toBe("文档工作台");
+    expect(sidebar.querySelector('[aria-label="最近对话"]')).toBeTruthy();
+    expect(sidebar.querySelector('[aria-label="资料"]')).toBeTruthy();
+    expect(sidebar.querySelector("[data-return-to-chat]")).toBeNull();
+
+    const entries = container.querySelectorAll("[data-focus-review-enter]");
+    expect(entries).toHaveLength(1);
+    const headerEntry = entries[0] as HTMLElement;
     expect(headerEntry.getAttribute("data-focus-review-enter-highlight")).toBe("true");
     expect(headerEntry.textContent).toBe("进入专注审阅");
     fireEvent.click(headerEntry);
+    expect(onOpenFocusReview).toHaveBeenCalledTimes(1);
     expect(onOpenFocusReview).toHaveBeenCalledWith("REQ-1");
 
-    const row = container.querySelector("[data-progress-requirement]") as HTMLElement;
-    expect(row.querySelector("[data-focus-review-row-hint]")?.textContent).toBe(
-      "进入专注审阅 →",
-    );
-    fireEvent.click(row);
-    expect(onSelectRequirement).toHaveBeenCalledWith("REQ-1");
+    expect(container.querySelector("[data-artifact-panel-focus-review]")).toBeNull();
+    expect(container.querySelector("[data-focus-review-row-hint]")).toBeNull();
 
-    const panelEntry = container.querySelector(
-      "[data-artifact-panel-focus-review]",
-    ) as HTMLElement;
-    expect(panelEntry.textContent).toBe("专注审阅");
-    fireEvent.click(panelEntry);
-    expect(onOpenFocusReview).toHaveBeenCalledTimes(2);
+    const currentEpic = sidebar.querySelector("[data-current-epic]") as HTMLElement;
+    expect(currentEpic.getAttribute("data-current-epic-id")).toBe("REQ-1");
+    expect(currentEpic.textContent).toContain("需求一");
+    expect(currentEpic.textContent).toContain("待分析");
+    expect(currentEpic.textContent).toContain("下一门禁：范围确认");
+    expect(currentEpic.textContent).toContain("已拆分 1 条");
+    expect(currentEpic.querySelector("[data-current-epic-switch]")?.textContent).toBe("切换");
+    fireEvent.click(currentEpic);
+    expect(onOpenEpicPicker).toHaveBeenCalledTimes(1);
+    expect(onOpenFocusReview).toHaveBeenCalledTimes(1);
 
     const slot = container.querySelector("[data-docs-tour-slot]") as HTMLElement;
     expect(slot.textContent).toContain("引导");
@@ -1013,17 +1105,19 @@ describe("MULT-263 focus review entries in the chat shell", () => {
 
   it("marks the header entry as not highlighted when entering focus review directly", () => {
     const { container } = renderShell(PROJECT, {
+      currentEpic: CURRENT_EPIC,
       selectedRequirement: { id: "REQ-1", title: "需求一" },
     });
     const headerEntry = container.querySelector("[data-focus-review-enter]") as HTMLElement;
     expect(headerEntry.getAttribute("data-focus-review-enter-highlight")).toBe("false");
   });
 
-  it("omits the focus review entries when no requirement is selected", () => {
-    const { container } = renderShell(PROJECT, {
-      progressRows: [{ id: "REQ-1", title: "需求一", slice: "待分析", progress: null }],
-    });
+  it("omits the focus review entry and shows the empty current Epic state when nothing is selected", () => {
+    const { container } = renderShell(PROJECT, { currentEpic: null });
     expect(container.querySelector("[data-focus-review-enter]")).toBeNull();
     expect(container.querySelector("[data-artifact-panel-focus-review]")).toBeNull();
+    expect(container.querySelector("[data-current-epic-empty]")?.textContent).toBe(
+      "暂无进行中的需求",
+    );
   });
 });

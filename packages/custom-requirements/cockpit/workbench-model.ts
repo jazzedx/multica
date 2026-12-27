@@ -7,6 +7,7 @@ import { COCKPIT_COPY } from "./copy";
 import {
   LINEAR_PIPELINE_NODES,
   isLinearPipelineStatus,
+  linearPipelineNode,
 } from "../linear-flow/pipeline-nodes";
 
 export type WorkbenchId = "research" | "docs" | "dev";
@@ -63,12 +64,15 @@ export function workbenchStatusProjection(
 ): WorkbenchStatusProjection {
   const statusKey = requirement.statusKey?.trim() ?? "";
   if (isLinearPipelineStatus(statusKey)) {
-    return {
-      kind: "linear-node",
-      statusKey,
-      node: LINEAR_PIPELINE_NODES[statusKey],
-      lifecycle: LINEAR_PIPELINE_NODES[statusKey].lifecycle,
-    };
+    const node = linearPipelineNode(statusKey);
+    if (node) {
+      return {
+        kind: "linear-node",
+        statusKey,
+        node,
+        lifecycle: node.lifecycle,
+      };
+    }
   }
   const lifecycle = requirementLifecycleState(requirement);
   if (lifecycle === "unknown") {
@@ -172,7 +176,7 @@ export function requirementLifecycleState(
   const statusKey = requirement.statusKey?.trim() ?? "";
   // Linear pipeline nodes and genuinely unknown keys project explicitly, so an
   // upstream stale injection cannot override them.
-  if (isLinearPipelineStatus(statusKey)) return LINEAR_PIPELINE_NODES[statusKey].lifecycle;
+  if (isLinearPipelineStatus(statusKey)) return linearPipelineNode(statusKey)?.lifecycle ?? "unknown";
   if (statusKey && !isKnownLegacyStatusKey(statusKey)) return "unknown";
   if (requirement.lifecycle && LIFECYCLE_STATES.includes(requirement.lifecycle)) {
     return requirement.lifecycle;
@@ -287,6 +291,8 @@ export interface WorkbenchUrlParams {
   anchor?: string | null;
   /** Evidence deep-link: materials parse-state filter (`failed` etc.). */
   materialStatus?: string | null;
+  /** Research workbench one-shot hand-off: only "material" opens the intake dialog once. */
+  intake?: "material" | null;
   /** Knowledge deep-link: focus one knowledge page (`BP-003` etc.). */
   page?: string | null;
   /** Knowledge deep-link: knowledge zone view (`index` or `lint`). */
@@ -299,8 +305,14 @@ export interface WorkbenchUrlParams {
   reqs?: string | null;
   /** Docs workbench deep-link: pending-confirmation subset of `reqs` (MULT-270). */
   reqPending?: string | null;
+  /** Knowledge zone deep-link: 页面状态 filter (`pending` etc., legacy aliases accepted). */
+  filter?: string | null;
+  /** Knowledge zone deep-link: AI 变更 filter (`added` / `revised`). */
+  change?: string | null;
   /** Docs workbench deep-link: initial view (`review` lands in focus review for the selected requirement). */
   docsView?: string | null;
+  /** Gaps zone deep-link: `outline` opens the standard-outline coverage view. */
+  gapView?: string | null;
 }
 
 export const MATERIAL_URL_RE = /^MAT-\d{3,}$/;
@@ -309,6 +321,7 @@ export const KNOWLEDGE_VIEW_PARAMS = ["index", "lint", "review", "conflict"] as 
 export const REQUIREMENT_VIEW_PARAMS = ["list", "board"] as const;
 export const DOCS_SCENARIO_URL_PARAMS = ["prd", "spec", "research", "meeting", "split"] as const;
 export const DOCS_VIEW_URL_PARAMS = ["home", "review"] as const;
+export const GAP_VIEW_PARAMS = ["list", "outline"] as const;
 export type DocsViewKey = (typeof DOCS_VIEW_URL_PARAMS)[number];
 
 /** Parse and normalize the docs workbench `docsView` URL param; invalid/empty returns null. */
@@ -322,12 +335,27 @@ export const REQUIREMENT_ID_LIST_RE = /^[A-Z][A-Z0-9]*-\d+(?:,[A-Z][A-Z0-9]*-\d+
 export type RequirementViewKey = (typeof REQUIREMENT_VIEW_PARAMS)[number];
 export const ANCHOR_URL_RE = /^p-\d{2,}$/;
 export const MATERIAL_STATUS_PARAMS = ["all", "failed", "parsing", "importing", "ready"] as const;
+export const RESEARCH_INTAKE_PARAMS = ["material"] as const;
 
 export interface ResearchWorkbenchTarget {
   entryId?: string | null;
   categoryKey?: string | null;
   zone?: string | null;
+  /** One-shot hand-off: only "material" opens the material intake dialog on arrival. */
+  intake?: "material" | null;
 }
+
+export const KNOWLEDGE_FILTER_URL_PARAMS = [
+  "all",
+  "pending",
+  "confirmed",
+  "conflict",
+  "deprecated",
+  "locked",
+  "added",
+  "revised",
+] as const;
+export const KNOWLEDGE_CHANGE_URL_PARAMS = ["all", "added", "revised"] as const;
 
 /** Build a workbench URL with the shared shell params and optional locate params. */
 export function workbenchUrl(
@@ -351,7 +379,11 @@ export function workbenchUrl(
   const scenario = params.scenario?.trim().toLowerCase();
   const reqs = params.reqs?.replace(/\s+/g, "").toUpperCase();
   const reqPendingRaw = params.reqPending?.replace(/\s+/g, "").toUpperCase() ?? "";
+  const intake = params.intake?.trim().toLowerCase();
+  const filter = params.filter?.trim().toLowerCase();
+  const change = params.change?.trim().toLowerCase();
   const docsView = parseDocsViewParam(params.docsView);
+  const gapView = params.gapView?.trim().toLowerCase();
   if (project) search.set("project", project);
   if (req) search.set("req", req);
   if (entry) search.set("entry", entry);
@@ -364,6 +396,9 @@ export function workbenchUrl(
     (MATERIAL_STATUS_PARAMS as readonly string[]).includes(materialStatus)
   ) {
     search.set("materialStatus", materialStatus);
+  }
+  if (intake && (RESEARCH_INTAKE_PARAMS as readonly string[]).includes(intake)) {
+    search.set("intake", intake);
   }
   if (page && KNOWLEDGE_PAGE_URL_RE.test(page)) search.set("page", page);
   if (knowledgeView && (KNOWLEDGE_VIEW_PARAMS as readonly string[]).includes(knowledgeView)) {
@@ -383,7 +418,20 @@ export function workbenchUrl(
       if (pending.length > 0) search.set("reqPending", pending.join(","));
     }
   }
+  if (filter && (KNOWLEDGE_FILTER_URL_PARAMS as readonly string[]).includes(filter)) {
+    search.set("filter", filter);
+  }
+  if (change && (KNOWLEDGE_CHANGE_URL_PARAMS as readonly string[]).includes(change)) {
+    search.set("change", change);
+  }
   if (docsView) search.set("docsView", docsView);
+  if (
+    gapView &&
+    gapView !== "list" &&
+    (GAP_VIEW_PARAMS as readonly string[]).includes(gapView)
+  ) {
+    search.set("gapView", gapView);
+  }
   const qs = search.toString();
   return qs ? `${base}?${qs}` : base;
 }

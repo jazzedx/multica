@@ -32,6 +32,7 @@ import {
   withStageDocSourceKnowledgeRef,
   type DocsCatalog,
 } from "./model";
+import { chainStageOfRequirement, nextAnalysisGateOf } from "../../stage-chain/model";
 
 const RAW_CATALOG = {
   project_id: "p1",
@@ -504,17 +505,27 @@ describe("knowledge entry conventions", () => {
     expect(candidateInitialStatus([])).toBe("backlog");
   });
 
-  it("maps workflow status columns to the next G2–G5 gate", () => {
-    expect(nextGateForStatus("station_1")).toBe("gate_2");
-    expect(nextGateForStatus("station_2")).toBe("gate_2");
-    expect(nextGateForStatus("gate_2")).toBe("gate_3");
-    expect(nextGateForStatus("station_3")).toBe("gate_3");
-    expect(nextGateForStatus("gate_3")).toBe("gate_4");
-    expect(nextGateForStatus("station_4")).toBe("gate_4");
-    expect(nextGateForStatus("gate_4")).toBe("gate_5");
-    expect(nextGateForStatus("station_5")).toBe("gate_5");
+  it("maps workflow status columns to the next G2–G5 gate from the shared chain stage", () => {
+    // MULT-261: status alone no longer invents a gate; without evidence the
+    // deprecated helper conservatively returns null.
+    expect(nextGateForStatus("station_1")).toBeNull();
     expect(nextGateForStatus("gate_5")).toBeNull();
-    expect(nextGateForStatus(undefined)).toBe("gate_2");
+    expect(nextGateForStatus(undefined)).toBeNull();
+
+    const nextGateOf = (
+      statusKey: string,
+      approvedGates: readonly string[],
+    ) => nextAnalysisGateOf(chainStageOfRequirement({ statusKey, specStatus: "draft", approvedGates }));
+    expect(nextGateOf("station_1", [])).toBe("gate_2");
+    expect(nextGateOf("station_2", [])).toBe("gate_2");
+    expect(nextGateOf("gate_2", ["gate_2"])).toBe("gate_3");
+    expect(nextGateOf("station_3", ["gate_2"])).toBe("gate_3");
+    expect(nextGateOf("gate_3", ["gate_2", "gate_3"])).toBe("gate_4");
+    expect(nextGateOf("station_4", ["gate_2", "gate_3"])).toBe("gate_4");
+    expect(nextGateOf("gate_4", ["gate_2", "gate_3", "gate_4"])).toBe("gate_5");
+    expect(nextGateOf("station_5", ["gate_2", "gate_3", "gate_4"])).toBe("gate_5");
+    expect(nextGateOf("gate_5", ["gate_2", "gate_3", "gate_4"])).toBe("gate_5");
+    expect(nextGateOf("gate_5", ["gate_2", "gate_3", "gate_4", "gate_5"])).toBeNull();
   });
 });
 

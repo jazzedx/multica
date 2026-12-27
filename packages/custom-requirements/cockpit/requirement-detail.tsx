@@ -13,6 +13,8 @@ import { Textarea } from "@multica/ui/components/ui/textarea";
 import type { Requirement } from "../delivery-control/model";
 import { SPEC_STATUS_LABELS } from "../delivery-control/copy";
 import { COCKPIT_COPY } from "./copy";
+import { RequirementStageBadge, RequirementStageTrail } from "../stage-chain/stage-badge";
+import { chainStageOfRow } from "../stage-chain/model";
 import {
   linkedBlueprintSignals,
   linkedContractsForRequirement,
@@ -145,7 +147,10 @@ export function RequirementDetail({
         <div className="min-w-0">
           <p className="font-mono text-caption text-muted-foreground">{requirement.id}</p>
           <h3 className="mt-0.5 break-words text-label font-semibold">{requirement.title}</h3>
-          <p className="mt-1 text-caption text-muted-foreground">{requirement.status}</p>
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+            <RequirementStageBadge stage={chainStageOfRow(requirement)} />
+          </div>
+          <RequirementStageTrail stage={chainStageOfRow(requirement)} className="mt-1.5" />
         </div>
         <Badge variant="outline" className="shrink-0">
           {COCKPIT_COPY.specBadge(SPEC_STATUS_LABELS[requirement.specStatus])}

@@ -24,6 +24,10 @@ function item(over: Partial<GatePrecheckItemView>): GatePrecheckItemView {
     detail: "",
     evidence: [],
     requiresConfirmation: false,
+    question: "",
+    options: [],
+    selectedOptionId: "",
+    selectedOptionLabel: "",
     ...over,
   };
 }
@@ -167,15 +171,17 @@ describe("VTX-340 artifact panel model", () => {
       records: {},
       precheck: report({
         conclusion: "attention",
+        missing: 0,
         items: [
           item({
             id: "mobile-scope",
-            status: "disputed",
+            status: "pass",
             requiresConfirmation: true,
+            selectedOptionId: "ack",
+            selectedOptionLabel: "已核对",
           }),
         ],
       }),
-      resolvedConfirms: new Set(["gate_3:mobile-scope"]),
     });
     expect(withoutSupplement[1]?.canSign).toBe(true);
 
@@ -186,6 +192,92 @@ describe("VTX-340 artifact panel model", () => {
     });
     expect(allApproved.every((card) => card.state === "passed")).toBe(true);
     expect(allApproved.every((card) => !card.canSign)).toBe(true);
+  });
+
+  it("keeps confirm items blocked until the server reports a selection", () => {
+    const precheck = report({
+      conclusion: "blocked",
+      items: [
+        item({
+          id: "gate_3-scope",
+          checklist: "范围是否包含移动端窄屏？",
+          question: "范围是否包含移动端窄屏？",
+          options: [
+            { id: "opt-mobile", label: "包含移动端" },
+            { id: "opt-desktop", label: "仅桌面端" },
+          ],
+          status: "missing",
+          requiresConfirmation: true,
+        }),
+      ],
+    });
+    const rows = artifactGateItemsFromPrecheck(precheck);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      kind: "confirm",
+      title: "范围是否包含移动端窄屏？",
+      resolved: false,
+      selectedOptionId: "",
+    });
+    expect(rows[0]?.options.map((option) => option.label)).toEqual(["包含移动端", "仅桌面端"]);
+    expect(
+      artifactGateCards({ approvedGates: ["gate_2"], records: {}, precheck })[1]?.canSign,
+    ).toBe(false);
+
+    const resolvedPrecheck = report({
+      conclusion: "attention",
+      missing: 0,
+      items: [
+        item({
+          id: "gate_3-scope",
+          checklist: "范围是否包含移动端窄屏？",
+          question: "范围是否包含移动端窄屏？",
+          options: [
+            { id: "opt-mobile", label: "包含移动端" },
+            { id: "opt-desktop", label: "仅桌面端" },
+          ],
+          status: "pass",
+          requiresConfirmation: true,
+          selectedOptionId: "opt-mobile",
+          selectedOptionLabel: "包含移动端",
+        }),
+      ],
+    });
+    const resolvedRows = artifactGateItemsFromPrecheck(resolvedPrecheck);
+    expect(resolvedRows[0]).toMatchObject({
+      kind: "confirm",
+      resolved: true,
+      selectedOptionId: "opt-mobile",
+      selectedOptionLabel: "包含移动端",
+    });
+    expect(
+      artifactGateCards({ approvedGates: ["gate_2"], records: {}, precheck: resolvedPrecheck })[1]
+        ?.canSign,
+    ).toBe(true);
+  });
+
+  it("treats a legacy precheck item without options as an acknowledgement, not a fake choice", () => {
+    const legacy = {
+      id: "gate_3-legacy",
+      key: "scope",
+      checklist: "范围是否包含移动端窄屏？",
+      category: "acceptance",
+      status: "disputed",
+      detail: "PRD 只写了 1440 桌面端",
+      evidence: [],
+      requiresConfirmation: true,
+    } as unknown as GatePrecheckItemView;
+    const rows = artifactGateItemsFromPrecheck(report({ items: [legacy] }));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      id: "gate_3-legacy",
+      kind: "confirm",
+      title: "范围是否包含移动端窄屏？",
+      options: [],
+      selectedOptionId: "",
+      selectedOptionLabel: "",
+      resolved: false,
+    });
   });
 
   it("labels the header status and version", () => {

@@ -141,6 +141,7 @@ export interface ReviewRecord {
   at: string;
   note: string;
   decisionCode?: ArbitrationDecisionCode;
+  followUpEntryId?: string;
 }
 
 export interface ReviewStore {
@@ -334,7 +335,7 @@ function parseProposal(value: unknown): ChangeProposal | null {
   return proposal;
 }
 
-function parseRecord(value: unknown): ReviewRecord | null {
+export function parseReviewRecord(value: unknown): ReviewRecord | null {
   const record = asRecord(value);
   if (!record) return null;
   const id = asString(record.id);
@@ -363,6 +364,8 @@ function parseRecord(value: unknown): ReviewRecord | null {
   if ((ARBITRATION_CODES as readonly string[]).includes(decisionCode)) {
     result.decisionCode = decisionCode as ArbitrationDecisionCode;
   }
+  const followUpEntryId = asString(record.followUpEntryId);
+  if (followUpEntryId) result.followUpEntryId = followUpEntryId;
   return result;
 }
 
@@ -384,7 +387,7 @@ export function parseStoredReviewStore(raw: string | null | undefined): ReviewSt
     ? record.proposals.map(parseProposal).filter((item): item is ChangeProposal => item !== null)
     : [];
   const records = Array.isArray(record.records)
-    ? record.records.map(parseRecord).filter((item): item is ReviewRecord => item !== null)
+    ? record.records.map(parseReviewRecord).filter((item): item is ReviewRecord => item !== null)
     : [];
   const countersRecord = asRecord(record.counters);
   return {
@@ -805,6 +808,7 @@ export interface ReviewDecisionInput {
   note?: string;
   entryId?: string;
   decisionCode?: ArbitrationDecisionCode;
+  followUpEntryId?: string;
 }
 
 function statusForAction(action: ReviewAction, decisionCode?: ArbitrationDecisionCode): ProposalStatus {
@@ -839,6 +843,7 @@ export function applyReviewDecision(store: ReviewStore, input: ReviewDecisionInp
     note: (input.note ?? "").trim(),
   };
   if (input.decisionCode) record.decisionCode = input.decisionCode;
+  if (input.followUpEntryId) record.followUpEntryId = input.followUpEntryId;
   const records = [...store.records, record];
   while (records.length > MAX_RECORDS) records.shift();
   const decided = new Set(store.decidedFingerprints);

@@ -49,6 +49,7 @@ interface DocsProps {
     entryId?: string | null;
     categoryKey?: string | null;
     zone?: string | null;
+    intake?: "material" | null;
   }) => void;
 }
 
@@ -69,6 +70,7 @@ interface DevProps {
   project: Project;
   requirements: readonly Requirement[];
   projectRequirements?: readonly Requirement[];
+  pendingAnalysis?: readonly Requirement[];
   selected: Requirement | null;
   contracts: readonly ContractRecord[];
   openDirectInput?: boolean;
@@ -252,6 +254,14 @@ vi.mock("./docs", () => ({
           onClick={() => props.onOpenResearchWorkbench({ zone: "output" })}
         >
           去调研新建候选需求
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            props.onOpenResearchWorkbench({ zone: "materials", intake: "material" })
+          }
+        >
+          去调研登记素材
         </button>
       </div>
     );
@@ -548,6 +558,18 @@ describe("CockpitPage workbench shell", () => {
     expect(mocks.devProps?.selected?.id).toBe("REQ-0235");
   });
 
+  it.each([
+    ["?project=p1&req=REQ-0241&docsView=review", "review"],
+    ["?project=p1&req=REQ-0241&docsView=%20REVIEW%20", "review"],
+    ["?project=p1&req=REQ-0241&docsView=bogus", null],
+    ["?project=p1&req=REQ-0241", null],
+  ])("parses docsView from %s into initialView=%s", async (search, expected) => {
+    mocks.search = search;
+    renderPage("docs");
+    expect(await screen.findByTestId("docs-workbench")).toBeTruthy();
+    expect(mocks.docsProps?.initialView).toBe(expected);
+  });
+
   it("shows the select-project empty state without mounting workbench content", async () => {
     mocks.search = "";
     renderPage();
@@ -651,7 +673,9 @@ describe("CockpitPage workbench shell", () => {
   });
 
   it("shows a slice-empty state when the project has data in other slices", async () => {
-    mocks.requirements = REQUIREMENTS.filter((row) => row.id === "REQ-0241");
+    mocks.requirements = REQUIREMENTS.filter((row) => row.id === "REQ-0241").map(
+      (row): Requirement => ({ ...row, workbenchSlices: ["research"] }),
+    );
     renderPage("dev");
     expect(await screen.findByText(COCKPIT_COPY.sliceEmptyTitle)).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
@@ -662,16 +686,42 @@ describe("CockpitPage workbench shell", () => {
       }),
     );
     expect(mocks.push).toHaveBeenCalledWith("/acme/cockpit/research?project=p1");
-    fireEvent.click(
-      screen.getByRole("button", {
+    expect(
+      screen.queryByRole("button", {
         name: COCKPIT_COPY.sliceGoWorkbench(COCKPIT_COPY.workbenchLabels.docs, 1),
       }),
-    );
-    expect(mocks.push).toHaveBeenCalledWith("/acme/cockpit/docs?project=p1");
+    ).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: COCKPIT_COPY.sliceDirectInputAction }));
     expect(await screen.findByTestId("dev-workbench")).toBeTruthy();
     expect(mocks.devProps?.openDirectInput).toBe(true);
+  });
+
+  it("MULT-256: mounts the dev workbench with pending analysis rows when only docs-slice requirements exist", async () => {
+    mocks.requirements = REQUIREMENTS.filter((row) => row.id === "REQ-0241");
+    renderPage("dev");
+    const dev = await screen.findByRole("region", { name: "研发工作台" });
+    expect(within(dev).getByTestId("dev-workbench")).toBeTruthy();
+    expect(screen.queryByText(COCKPIT_COPY.sliceEmptyTitle)).toBeNull();
+    expect(mocks.devProps?.requirements).toEqual([]);
+    expect(mocks.devProps?.pendingAnalysis?.map((row) => row.id)).toEqual(["REQ-0241"]);
+  });
+
+  it("MULT-256: passes only docs-slice requirements as pending analysis while keeping the dev selector unchanged", async () => {
+    renderPage("dev");
+    const dev = await screen.findByRole("region", { name: "研发工作台" });
+    expect(within(dev).getByTestId("dev-workbench")).toBeTruthy();
+    expect(mocks.devProps?.pendingAnalysis?.map((row) => row.id)).toEqual([
+      "REQ-0241",
+      "REQ-0239",
+    ]);
+    expect(mocks.devProps?.requirements.map((row) => row.id)).toEqual(["REQ-0235", "REQ-0221"]);
+    const selector = screen.getByLabelText("需求选择器") as HTMLSelectElement;
+    expect(Array.from(selector.options).map((option) => option.textContent)).toEqual([
+      "选择需求",
+      "REQ-0235 需求池字段与看板筛选对齐",
+      "REQ-0221 需求覆盖率统计接入",
+    ]);
   });
 
   it("keeps a selected requirement outside the current slice visible in the header selector", async () => {
@@ -809,11 +859,37 @@ describe("CockpitPage workbench shell", () => {
     );
   });
 
+  it("passes the one-shot material intake hand-off into the research workbench URL", async () => {
+    mocks.search = "?project=p1&req=REQ-0241";
+    renderPage("docs");
+    await screen.findByRole("region", { name: "文档工作台" });
+    fireEvent.click(screen.getByRole("button", { name: "去调研新建候选需求" }));
+    expect(mocks.push).toHaveBeenCalledWith(
+      "/acme/cockpit/research?project=p1&req=REQ-0241&zone=output",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "去调研登记素材" }));
+    expect(mocks.push).toHaveBeenLastCalledWith(
+      "/acme/cockpit/research?project=p1&req=REQ-0241&zone=materials&intake=material",
+    );
+  });
+
   it("opens the requirement management ledger from the cockpit header", async () => {
     renderPage("research");
     await screen.findByRole("region", { name: "调研工作台" });
-    fireEvent.click(screen.getByRole("button", { name: COCKPIT_COPY.requirementsManagement }));
+    const button = screen.getByRole("button", { name: COCKPIT_COPY.requirementsManagement });
+    expect(button.getAttribute("title")).toBe("项目需求池：管理全部需求（新建、筛选、查看详情）");
+    fireEvent.click(button);
     expect(mocks.push).toHaveBeenCalledWith("/acme/cockpit/requirements");
+  });
+
+  it("carries intake=material when the docs workbench hands off material intake", async () => {
+    mocks.search = "?project=p1&req=REQ-0241";
+    renderPage("docs");
+    await screen.findByRole("region", { name: "文档工作台" });
+    mocks.docsProps?.onOpenResearchWorkbench({ zone: "materials", intake: "material" });
+    expect(mocks.push).toHaveBeenCalledWith(
+      "/acme/cockpit/research?project=p1&req=REQ-0241&zone=materials&intake=material",
+    );
   });
 
   it("passes the whole project pool and the issues zone deep link into the dev workbench", async () => {

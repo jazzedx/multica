@@ -45,6 +45,7 @@ export interface LinearPipelineNodeSpec {
   devSlice: boolean;
   handlerKind: IssueWorkflowHandlerType;
   manualGate: boolean;
+  blocked?: boolean;
   nextKey: LinearPipelineStatusKey | null;
   backKey: LinearPipelineStatusKey | null;
   nextActionLabel: string;
@@ -64,6 +65,13 @@ export const LINEAR_PIPELINE_STATUS_KEYS: readonly LinearPipelineStatusKey[] = [
   "done",
   "cancelled",
 ];
+
+/** Legacy status keys kept for existing workspaces and bookmarked issues. */
+export const LINEAR_PIPELINE_LEGACY_ALIASES: Readonly<Record<string, LinearPipelineStatusKey>> = {
+  station_7: "flow_dev",
+  stage_4: "flow_test",
+  flow_blocked: "blocked",
+};
 
 export const LINEAR_PIPELINE_NODES: Readonly<Record<LinearPipelineStatusKey, LinearPipelineNodeSpec>> = {
   backlog: {
@@ -182,6 +190,7 @@ export const LINEAR_PIPELINE_NODES: Readonly<Record<LinearPipelineStatusKey, Lin
     devSlice: true,
     handlerKind: "member",
     manualGate: false,
+    blocked: true,
     nextKey: "flow_dev",
     backKey: "flow_design",
     nextActionLabel: "负责人介入处理",
@@ -212,14 +221,35 @@ export const LINEAR_PIPELINE_NODES: Readonly<Record<LinearPipelineStatusKey, Lin
   },
 };
 
-const LINEAR_KEY_SET = new Set<string>(LINEAR_PIPELINE_STATUS_KEYS);
+/** Every workflow status label the UI may show, keyed by status key. */
+export const WORKFLOW_STATUS_LABELS: Readonly<Record<string, string>> = {
+  backlog: "需求池",
+  ...Object.fromEntries(
+    LINEAR_PIPELINE_STATUS_KEYS.map((key) => [key, LINEAR_PIPELINE_NODES[key].label]),
+  ),
+};
+
+export function workflowStatusLabel(key: string | null | undefined): string | null {
+  const normalized = normalizeLinearStatusKey(key);
+  if (!normalized) return null;
+  return WORKFLOW_STATUS_LABELS[normalized] ?? null;
+}
+
+function normalizeLinearStatusKey(statusKey: string | null | undefined): string | null {
+  const key = statusKey?.trim() ?? "";
+  if (!key) return null;
+  return LINEAR_PIPELINE_LEGACY_ALIASES[key] ?? key;
+}
 
 export function isLinearPipelineStatus(statusKey: string | null | undefined): statusKey is LinearPipelineStatusKey {
-  return LINEAR_KEY_SET.has(statusKey?.trim() ?? "");
+  const key = normalizeLinearStatusKey(statusKey);
+  return key !== null && Object.prototype.hasOwnProperty.call(LINEAR_PIPELINE_NODES, key);
 }
 
 export function linearPipelineNode(statusKey: string | null | undefined): LinearPipelineNodeSpec | null {
-  return isLinearPipelineStatus(statusKey) ? LINEAR_PIPELINE_NODES[statusKey.trim() as LinearPipelineStatusKey] : null;
+  const key = normalizeLinearStatusKey(statusKey);
+  if (!key || !Object.prototype.hasOwnProperty.call(LINEAR_PIPELINE_NODES, key)) return null;
+  return LINEAR_PIPELINE_NODES[key as LinearPipelineStatusKey];
 }
 
 export function linearNodeLabel(statusKey: string | null | undefined): string | null {
@@ -279,7 +309,7 @@ export function linearNodeOwnerOf(
 ): LinearPipelineOwner | null {
   if (!workflow) return null;
   if (projectId && workflow.project_ids.length > 0 && !workflow.project_ids.includes(projectId)) return null;
-  const key = statusKey?.trim() ?? "";
+  const key = normalizeLinearStatusKey(statusKey);
   if (!key) return null;
   const step = workflow.steps.find((entry) => entry.status_key === key);
   if (!step) return null;

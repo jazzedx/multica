@@ -667,6 +667,7 @@ function parseDraftChild(raw: unknown): SplitDraftChild | null {
   const sources = stringList(item.sources);
   const investNote = typeof item.investNote === "string" ? item.investNote : "";
   const technicalLayer = typeof item.technicalLayer === "string" ? item.technicalLayer : "";
+  const acceptance = typeof item.acceptance === "string" ? item.acceptance.trim() : "";
   return {
     title,
     scope,
@@ -678,6 +679,7 @@ function parseDraftChild(raw: unknown): SplitDraftChild | null {
     ...(feature ? { feature } : {}),
     ...(investNote ? { investNote } : {}),
     ...(technicalLayer ? { technicalLayer } : {}),
+    ...(acceptance ? { acceptance } : {}),
   };
 }
 

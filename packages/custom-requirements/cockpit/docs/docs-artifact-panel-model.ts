@@ -4,7 +4,11 @@ import {
   nextAnalysisGate,
   type AnalysisGateId,
 } from "../../lifecycle";
-import type { GatePrecheckItemView, GatePrecheckReportView } from "../p3/model";
+import type {
+  GatePrecheckItemView,
+  GatePrecheckOptionView,
+  GatePrecheckReportView,
+} from "../p3/model";
 import type { InlineGateRecord, ParsedGateState } from "./inline-artifact-model";
 
 export interface ArtifactDocSection {
@@ -99,6 +103,11 @@ export interface ArtifactGateItemView {
   detail: string;
   /** Scroll/focus target inside the doc body (`4.3`), when one can be derived. */
   target: string | null;
+  question: string;
+  options: GatePrecheckOptionView[];
+  selectedOptionId: string;
+  selectedOptionLabel: string;
+  resolved: boolean;
 }
 
 export type ArtifactGateCardState = "passed" | "pending" | "locked";
@@ -130,17 +139,36 @@ export function artifactGateItemsFromPrecheck(
     if (item.status === "pass" && !item.requiresConfirmation) continue;
     if (seen.has(item.id)) continue;
     seen.add(item.id);
+    const options = Array.isArray(item.options) ? item.options : [];
+    const question = (item.question ?? "").trim();
+    const selectedOptionId = item.selectedOptionId ?? "";
+    const selectedOptionLabel = item.selectedOptionLabel ?? "";
+    const hasOptions = options.length > 0;
+    const kind: ArtifactGateItemKind =
+      hasOptions || question !== ""
+        ? "confirm"
+        : item.status === "disputed" || (item.status === "pass" && Boolean(item.requiresConfirmation))
+          ? "confirm"
+          : "supplement";
+    const resolved =
+      kind !== "confirm"
+        ? false
+        : hasOptions
+          ? options.some((option) => option.id === selectedOptionId) ||
+            (selectedOptionLabel !== "" &&
+              options.some((option) => option.label === selectedOptionLabel))
+          : selectedOptionId === "ack";
     rows.push({
       id: item.id,
-      // `disputed` items are open questions for the reader to choose on
-      // (待确认); missing/risk items need the body completed (待补全).
-      kind:
-        item.status === "disputed" || (item.status === "pass" && item.requiresConfirmation)
-          ? "confirm"
-          : "supplement",
-      title: item.checklist,
+      kind,
+      title: kind === "confirm" && question !== "" ? question : item.checklist,
       detail: item.detail,
       target: locateTargetForItem(item),
+      question,
+      options: options.map((option) => ({ id: option.id, label: option.label })),
+      selectedOptionId,
+      selectedOptionLabel,
+      resolved,
     });
   }
   return rows;
@@ -151,11 +179,6 @@ export interface ArtifactGateCardsInput {
   records: ParsedGateState["records"];
   /** Precheck report for the next gate (null when unavailable or not requested). */
   precheck: GatePrecheckReportView | null;
-  /**
-   * Confirm items the reader already settled in this session, keyed by
-   * `<gateId>:<itemId>`.
-   */
-  resolvedConfirms?: ReadonlySet<string>;
 }
 
 /**
@@ -166,7 +189,6 @@ export interface ArtifactGateCardsInput {
  */
 export function artifactGateCards(input: ArtifactGateCardsInput): ArtifactGateCardView[] {
   const next = nextAnalysisGate(input.approvedGates);
-  const resolved = input.resolvedConfirms ?? new Set<string>();
   return ANALYSIS_GATE_SEQUENCE.map((gateId) => {
     const passed = input.approvedGates.includes(gateId);
     const isNext = next === gateId;
@@ -175,13 +197,9 @@ export function artifactGateCards(input: ArtifactGateCardsInput): ArtifactGateCa
       isNext && input.precheck && input.precheck.gateId === gateId
         ? artifactGateItemsFromPrecheck(input.precheck)
         : [];
-    const unresolvedSupplements = items.some(
-      (item) => item.kind === "supplement" && item.target !== null,
-    )
-      ? items.some((item) => item.kind === "supplement")
-      : items.some((item) => item.kind === "supplement");
+    const unresolvedSupplements = items.some((item) => item.kind === "supplement");
     const unresolvedConfirms = items.some(
-      (item) => item.kind === "confirm" && !resolved.has(`${gateId}:${item.id}`),
+      (item) => item.kind === "confirm" && !item.resolved,
     );
     const blocked =
       unresolvedSupplements ||

@@ -923,6 +923,11 @@ deleted_delivery_packages AS (
     -- (project delete cleans it up in the handler), so teardown removes it
     -- here, before the projects it describes.
     DELETE FROM delivery_package WHERE delivery_package.workspace_id = $1
+),
+deleted_project_research_reviews AS (
+    -- Research workbench review state (MULT-267) also has no foreign key to
+    -- project; project delete removes it in the handler, teardown here.
+    DELETE FROM project_research_review WHERE project_research_review.workspace_id = $1
 )
 DELETE FROM project WHERE project.workspace_id = $1
 `

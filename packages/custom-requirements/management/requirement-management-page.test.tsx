@@ -260,6 +260,7 @@ function setupFixtures() {
     status("ready", "待交付", "started"),
     status("flow_design", "方案设计", "started"),
     status("flow_dev", "开发中", "started"),
+    status("flow_review", "人工验收", "started"),
     status("blocked", "阻塞/需介入", "started"),
     status("done", "已完成", "done"),
   ];
@@ -319,8 +320,8 @@ function setupFixtures() {
       identifier: "REQ-098",
       title: "会员积分互通",
       description: "## 来源追溯\n\n- 来源：内部",
-      status: "design_spec",
-      status_name: "方案设计",
+      status: "flow_review",
+      status_name: "人工验收",
       priority: "low",
       properties: { "prop-level": "opt-l0" },
       created_at: "2026-12-02T00:00:00Z",
@@ -380,8 +381,13 @@ describe("RequirementManagementPage", () => {
 
     expect(screen.getByRole("heading", { name: COPY.pageTitle })).toBeTruthy();
     expect(screen.getByRole("tab", { name: /全部/ }).textContent).toContain("2");
-    expect(screen.getByRole("tab", { name: /研发中/ }).textContent).toContain("1");
-    expect(screen.getByRole("tab", { name: /文档设计/ }).textContent).toContain("1");
+    expect(screen.getByRole("tab", { name: /范围确认/ }).textContent).toContain("1");
+    expect(screen.getByRole("tab", { name: /发布/ }).textContent).toContain("1");
+    expect(screen.getByRole("tab", { name: /调研/ }).textContent).toContain("0");
+    const stageBadge = document.querySelector(
+      '[data-requirement="REQ-101"] [data-chain-stage="scope"]',
+    );
+    expect(stageBadge?.textContent).toBe("范围确认");
 
     const stats = screen.getByLabelText(COPY.statsLabel);
     expect(stats.textContent).toContain("待创建 Issue 0");
@@ -443,7 +449,7 @@ describe("RequirementManagementPage", () => {
 
     const chip = document.querySelector('[data-dev-issue="MULT-238"]') as HTMLElement;
     expect(chip.className).toContain("whitespace-nowrap");
-    expect(screen.queryByText(COPY.phaseHints.dev)).toBeNull();
+    expect(screen.queryByText(COPY.phaseHints.develop)).toBeNull();
   });
 
   it("keeps the table full width and shows no placeholder until a row is selected", async () => {
@@ -474,12 +480,12 @@ describe("RequirementManagementPage", () => {
   });
 
   it("closes the sheet and removes req from the URL while keeping other filters", async () => {
-    mocks.navUrl = "/acme/cockpit/requirements?phase=dev&req=REQ-104";
+    mocks.navUrl = "/acme/cockpit/requirements?phase=scope&req=REQ-104";
     renderPage();
     const detail = await screen.findByRole("dialog", { name: COPY.detail.title });
 
     fireEvent.click(within(detail).getByRole("button", { name: "Close" }));
-    await waitFor(() => expect(mocks.navUrl).toBe("/acme/cockpit/requirements?phase=dev"));
+    await waitFor(() => expect(mocks.navUrl).toBe("/acme/cockpit/requirements?phase=scope"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(document.querySelector('[data-requirement="REQ-104"]')?.getAttribute("data-selected")).toBe(
       "false",
@@ -512,13 +518,13 @@ describe("RequirementManagementPage", () => {
   });
 
   it("falls back to the table container when the closed row is hidden by filters", async () => {
-    mocks.navUrl = "/acme/cockpit/requirements?req=REQ-104&phase=docs";
+    mocks.navUrl = "/acme/cockpit/requirements?req=REQ-104&phase=done";
     renderPage();
     const detail = await screen.findByRole("dialog", { name: COPY.detail.title });
     expect(within(detail).getByText(COPY.hiddenNotice)).toBeTruthy();
 
     fireEvent.keyDown(detail, { key: "Escape" });
-    await waitFor(() => expect(mocks.navUrl).toBe("/acme/cockpit/requirements?phase=docs"));
+    await waitFor(() => expect(mocks.navUrl).toBe("/acme/cockpit/requirements?phase=done"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() =>
       expect(document.activeElement).toBe(document.querySelector("[data-requirement-table]")),
@@ -595,10 +601,10 @@ describe("RequirementManagementPage", () => {
     renderPage();
     await screen.findByText("订单导出与批量对账");
 
-    fireEvent.click(screen.getByRole("tab", { name: /研发中/ }));
-    await waitFor(() => expect(mocks.navUrl).toContain("phase=dev"));
-    expect(document.querySelector('[data-requirement="REQ-098"]')).toBeNull();
-    expect(document.querySelector('[data-requirement="REQ-101"]')).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: /发布/ }));
+    await waitFor(() => expect(mocks.navUrl).toContain("phase=release"));
+    expect(document.querySelector('[data-requirement="REQ-101"]')).toBeNull();
+    expect(document.querySelector('[data-requirement="REQ-098"]')).toBeTruthy();
 
     fireEvent.click(screen.getByRole("tab", { name: /全部/ }));
     await waitFor(() => expect(mocks.navUrl).not.toContain("phase="));
@@ -617,7 +623,7 @@ describe("RequirementManagementPage", () => {
   });
 
   it("keeps the detail open with a notice when filters hide the selected node", async () => {
-    mocks.navUrl = "/acme/cockpit/requirements?req=REQ-104&phase=docs";
+    mocks.navUrl = "/acme/cockpit/requirements?req=REQ-104&phase=done";
     renderPage();
     const detail = await screen.findByRole("dialog", { name: COPY.detail.title });
     expect(await within(detail).findByRole("heading", { name: "导出任务中心" })).toBeTruthy();
