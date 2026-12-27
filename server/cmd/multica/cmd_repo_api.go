@@ -27,8 +27,13 @@ through that station.
 The code host defaults to the one serving the "origin" remote of the current
 directory, or the only configured host; pass --host (host[:port], instance URL
 or connection ID) or --repo to choose. Endpoints that create or read tokens,
-keys, CI variables or secrets are refused. Inside a task on a host that uses a
-shared token, only paths under the task's project repositories are allowed.
+keys, CI variables or secrets are refused. Inside a task, only paths under the
+task's project repositories are allowed (always for a squad task, and for a
+host that uses a shared token): call GitLab projects/<url-encoded project
+path>/… such as projects/group%2Fapp/merge_requests, or Gitea
+repos/<owner>/<repo>/…. GitLab numeric project ids (projects/3497/…) and
+projects?search do not identify one of the task's repositories and are
+refused; take the repository path from "multica repo list".
 
 The result is {"status", "headers", "body"}; a non-2xx status is the code
 host's own answer, not a CLI failure. --paginate follows the next-page links
