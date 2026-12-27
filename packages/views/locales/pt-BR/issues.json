@@ -320,7 +320,9 @@
     "field_labels": "Rótulos",
     "field_description": "Descrição",
     "unassigned": "Não atribuído",
-    "close": "Fechar"
+    "close": "Fechar",
+    "field_activity": "Atividade",
+    "activity_empty": "Ainda não há atividade"
   },
   "dependencies": {
     "marker": "Waiting for {{identifiers}}",

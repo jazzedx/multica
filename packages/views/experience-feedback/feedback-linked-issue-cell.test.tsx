@@ -230,6 +230,29 @@ describe("FeedbackLinkedIssueCell", () => {
       created_at: "2026-12-16T09:00:00Z",
       updated_at: "2026-12-16T10:00:00Z",
       labels: [],
+      activity: [
+        {
+          type: "activity",
+          id: "ev-1",
+          actor_type: "member",
+          actor_id: "u-1",
+          actor_name: "张三",
+          action: "created",
+          details: {},
+          created_at: "2026-12-16T09:00:00Z",
+        },
+        {
+          type: "comment",
+          id: "c-1",
+          actor_type: "agent",
+          actor_id: "a-1",
+          actor_name: "流水线开发智能体",
+          content: "已修复问题并合并部署",
+          created_at: "2026-12-16T09:30:00Z",
+        },
+      ],
+      actor_names: {},
+      status_names: {},
       read_only: true,
     });
     renderCell(
@@ -251,6 +274,9 @@ describe("FeedbackLinkedIssueCell", () => {
     expect(await screen.findByText("远端任务标题")).toBeInTheDocument();
     expect(screen.getByText("任务详情内容")).toBeInTheDocument();
     expect(screen.getByText("只读")).toBeInTheDocument();
+    expect(screen.getByText("动态")).toBeInTheDocument();
+    expect(screen.getByText("已修复问题并合并部署")).toBeInTheDocument();
+    expect(screen.getByText("流水线开发智能体")).toBeInTheDocument();
     expect(getLinkedIssue).toHaveBeenCalledWith("ws-1", "VERT-BUG-1", "i-9");
   });
 });

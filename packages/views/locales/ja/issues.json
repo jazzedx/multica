@@ -320,7 +320,9 @@
     "field_labels": "ラベル",
     "field_description": "説明",
     "unassigned": "未割り当て",
-    "close": "閉じる"
+    "close": "閉じる",
+    "field_activity": "アクティビティ",
+    "activity_empty": "まだアクティビティはありません"
   },
   "dependencies": {
     "marker": "Waiting for {{identifiers}}",

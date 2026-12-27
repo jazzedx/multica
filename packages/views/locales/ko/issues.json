@@ -320,7 +320,9 @@
     "field_labels": "라벨",
     "field_description": "설명",
     "unassigned": "미지정",
-    "close": "닫기"
+    "close": "닫기",
+    "field_activity": "활동",
+    "activity_empty": "아직 활동이 없습니다"
   },
   "dependencies": {
     "marker": "Waiting for {{identifiers}}",
