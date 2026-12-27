@@ -43,6 +43,18 @@ func TestExperienceFeedbackLinkedIssueReadOnly(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := testPool.Exec(ctx,
+		`INSERT INTO comment (workspace_id, issue_id, author_type, author_id, content, type) VALUES ($1, $2, 'member', $3, 'Hub task comment', 'comment')`,
+		hubID, issueID, hubMember,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testPool.Exec(ctx,
+		`INSERT INTO activity_log (workspace_id, issue_id, actor_type, actor_id, action, details) VALUES ($1, $2, 'member', $3, 'status_changed', '{"from":"todo","to":"in_progress"}')`,
+		hubID, issueID, hubMember,
+	); err != nil {
+		t.Fatal(err)
+	}
 	postFeedbackTransition(t, hubID, hubMember, created.DisplayID, map[string]any{
 		"action": "link_issue", "issue_id": issueID,
 	}).Want(http.StatusOK)
@@ -64,6 +76,18 @@ func TestExperienceFeedbackLinkedIssueReadOnly(t *testing.T) {
 	}
 	if detail.Identifier != "HUB-1" || detail.Status != "todo" || detail.AssigneeName != "VTX171 member" {
 		t.Fatalf("detail fields = %+v", detail)
+	}
+	var sawComment, sawStatus bool
+	for _, entry := range detail.Activity {
+		if entry.Type == "comment" && entry.Content != nil && *entry.Content == "Hub task comment" {
+			sawComment = true
+		}
+		if entry.Type == "activity" && entry.Action != nil && *entry.Action == "status_changed" {
+			sawStatus = true
+		}
+	}
+	if !sawComment || !sawStatus {
+		t.Fatalf("activity = %+v, want the comment and status change", detail.Activity)
 	}
 
 	// A task that is not linked to this feedback stays unreachable.

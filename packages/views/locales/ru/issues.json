@@ -320,7 +320,9 @@
     "field_labels": "Метки",
     "field_description": "Описание",
     "unassigned": "Не назначен",
-    "close": "Закрыть"
+    "close": "Закрыть",
+    "field_activity": "Активность",
+    "activity_empty": "Пока нет активности"
   },
   "dependencies": {
     "marker": "Waiting for {{identifiers}}",

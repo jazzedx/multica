@@ -12,12 +12,14 @@ import {
 } from "@multica/ui/components/ui/dialog";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
-import { useT } from "../i18n";
+import { useLocale, useT } from "../i18n";
 import { ReadonlyContent } from "../editor";
 import { RelativeTime } from "../common/relative-time";
 import { LabelChip } from "../labels/label-chip";
 import { useStatusLabel } from "../issues/utils/status-label";
 import { priorityLabel } from "../issues/utils/priority-label";
+import { formatActivity } from "../issues/components/activity-text";
+import type { ExperienceFeedbackLinkedIssueActivity } from "@multica/core/experience-feedback/types";
 
 /**
  * Read-only view of a task linked from another workspace (VTX-452). The task
@@ -40,6 +42,7 @@ export function FeedbackLinkedIssueDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useT("issues");
+  const locale = useLocale();
   const statusLabel = useStatusLabel(wsId);
   const query = useQuery({
     ...experienceFeedbackLinkedIssueOptions(wsId, refId, issueId),
@@ -51,7 +54,7 @@ export function FeedbackLinkedIssueDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-4xl">
         <DialogHeader>
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-micro text-muted-foreground">
@@ -152,6 +155,12 @@ export function FeedbackLinkedIssueDialog({
                 </p>
               )}
             </div>
+            <LinkedIssueActivity
+              entries={detail.activity}
+              actorNames={detail.actor_names}
+              resolveStatusLabel={(key) => detail.status_names[key] || statusLabel(key)}
+              locale={locale}
+            />
           </div>
         )}
 
@@ -170,6 +179,62 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
     <div className="flex min-w-0 flex-col gap-0.5">
       <dt className="text-label text-muted-foreground">{label}</dt>
       <dd className="min-w-0 truncate text-body">{children}</dd>
+    </div>
+  );
+}
+
+function LinkedIssueActivity({
+  entries,
+  actorNames,
+  resolveStatusLabel,
+  locale,
+}: {
+  entries: ExperienceFeedbackLinkedIssueActivity[];
+  actorNames: Record<string, string>;
+  resolveStatusLabel: (key: string) => string;
+  locale: string;
+}) {
+  const { t } = useT("issues");
+  const resolveActorName = (type: string, id: string) => actorNames[`${type}:${id}`] || "";
+  return (
+    <div className="min-w-0">
+      <span className="mb-2 block text-label font-medium text-muted-foreground">
+        {t(($) => $.feedback_links.field_activity)}
+      </span>
+      {entries.length === 0 ? (
+        <p className="text-caption text-muted-foreground">
+          {t(($) => $.feedback_links.activity_empty)}
+        </p>
+      ) : (
+        <ol className="flex flex-col gap-3">
+          {entries.map((entry) => {
+            const actorName = entry.actor_name || actorNames[`${entry.actor_type}:${entry.actor_id}`] || "";
+            const time = <RelativeTime value={entry.created_at} className="ml-auto shrink-0 text-caption text-muted-foreground" />;
+            if (entry.type === "comment") {
+              if (!entry.content?.trim()) return null;
+              return (
+                <li key={entry.id} className="min-w-0 rounded-lg border border-border p-3">
+                  <div className="mb-1.5 flex items-center gap-2 text-caption">
+                    {actorName ? <span className="font-medium text-foreground">{actorName}</span> : null}
+                    {time}
+                  </div>
+                  <ReadonlyContent content={entry.content} className="text-body" />
+                </li>
+              );
+            }
+            const text = formatActivity(entry, t, locale, resolveActorName, resolveStatusLabel);
+            return (
+              <li key={entry.id} className="flex min-w-0 items-baseline gap-2 text-caption text-muted-foreground">
+                <span className="min-w-0 flex-1">
+                  {actorName ? <span className="font-medium text-foreground">{actorName} </span> : null}
+                  {text}
+                </span>
+                {time}
+              </li>
+            );
+          })}
+        </ol>
+      )}
     </div>
   );
 }

@@ -320,7 +320,9 @@
     "field_labels": "标签",
     "field_description": "描述",
     "unassigned": "未分配",
-    "close": "关闭"
+    "close": "关闭",
+    "field_activity": "动态",
+    "activity_empty": "暂无动态"
   },
   "dependencies": {
     "marker": "等待 {{identifiers}}",

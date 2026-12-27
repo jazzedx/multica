@@ -320,7 +320,9 @@
     "field_labels": "Labels",
     "field_description": "Description",
     "unassigned": "Unassigned",
-    "close": "Close"
+    "close": "Close",
+    "field_activity": "Activity",
+    "activity_empty": "No activity yet"
   },
   "dependencies": {
     "marker": "Waiting for {{identifiers}}",

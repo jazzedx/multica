@@ -320,7 +320,9 @@
     "field_labels": "Etiquetas",
     "field_description": "Descripción",
     "unassigned": "Sin asignar",
-    "close": "Cerrar"
+    "close": "Cerrar",
+    "field_activity": "Actividad",
+    "activity_empty": "Aún no hay actividad"
   },
   "dependencies": {
     "marker": "Waiting for {{identifiers}}",
