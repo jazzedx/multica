@@ -194,10 +194,21 @@ describe("VTX-341 split suggestion artifact panel", () => {
 
     fireEvent.click(container.querySelector("[data-split-decision-merge]") as HTMLElement);
     await waitFor(() =>
-      expect(container.querySelectorAll("[data-split-story]").length).toBe(2),
+      expect(container.querySelector('[data-split-story="S2"] [data-split-story-status="merged"]')).toBeTruthy(),
     );
+    // The merged source stays as a read-only placeholder row.
+    expect(container.querySelectorAll("[data-split-story]").length).toBe(3);
     expect(container.querySelector("[data-split-decision]")).toBeNull();
     expect(container.querySelector('[data-split-story="S1"]')?.textContent).toContain("阶段进度入口");
+    expect(container.querySelector('[data-split-story="S2"]')?.textContent).toContain("日志按需展开");
+    expect(container.querySelector("[data-split-artifact-summary]")?.textContent).toContain(
+      "2 个 Feature · 2 个 Story",
+    );
+    fireEvent.click(container.querySelector('[data-split-story-select="S2"]') as HTMLElement);
+    const detail = container.querySelector('[data-split-story-detail="S2"]') as HTMLElement;
+    expect(detail.querySelector("[data-split-story-detail-status]")?.textContent).toBe("已并入");
+    expect(detail.querySelector("[data-split-story-merged]")?.textContent).toContain("已并入 S1");
+    expect(detail.querySelector('input[type="checkbox"]')).toBeNull();
   });
 
   it("accepts only after precheck and decisions, writes the confirmation record, then creates L1 children", async () => {
@@ -462,5 +473,103 @@ describe("VTX-341 split suggestion artifact panel", () => {
       "导出列表（含筛选）；仅当前项目",
     );
     expect(detail.querySelector("[data-split-story-sources]")?.textContent).toContain("BIZ-001");
+  });
+
+  it("renders real Story acceptance, status badges and the decisions hint without a hardcoded version", async () => {
+    const { container } = renderPanel();
+    await waitFor(() => expect(container.querySelectorAll("[data-split-story]").length).toBe(3));
+    // No real split record yet: neither version nor PRD source is rendered.
+    expect(container.querySelector("[data-split-artifact-version]")).toBeNull();
+    expect(container.querySelector("[data-split-artifact-source]")).toBeNull();
+    expect(container.textContent).not.toContain("v1");
+
+    const firstRow = container.querySelector('[data-split-story="S1"]') as HTMLElement;
+    expect(firstRow.querySelector("[data-split-story-acceptance]")?.textContent).toBe(
+      "验收：可独立验收、可独立交付",
+    );
+    expect(firstRow.querySelector("[data-split-story-status]")?.getAttribute("data-split-story-status-value")).toBe(
+      "pending",
+    );
+    const thirdRow = container.querySelector('[data-split-story="S3"]') as HTMLElement;
+    expect(thirdRow.querySelector("[data-split-story-acceptance]")?.textContent).toBe(
+      "验收：待补充验收口径",
+    );
+    expect(thirdRow.querySelector("[data-split-story-status]")?.getAttribute("data-split-story-status-value")).toBe(
+      "accepted",
+    );
+    fireEvent.click(container.querySelector('[data-split-story-select="S3"]') as HTMLElement);
+    expect(
+      container.querySelector('[data-split-story-detail="S3"] [data-split-story-detail-status]')?.textContent,
+    ).toBe("已接受");
+
+    expect(container.querySelector("[data-split-decisions-hint]")?.textContent).toContain(
+      "不会写入待我拍板",
+    );
+    expect(container.querySelector("[data-split-decisions-hint]")?.textContent).toContain(
+      "AI 不会越过确认自动定稿",
+    );
+  });
+
+  it("shows the PRD source revision when the requirement has a PRD stage doc", async () => {
+    const catalog = {
+      ...CATALOG,
+      stageDocs: [
+        {
+          docId: "doc-prd",
+          docTitle: "PRD · 智能体任务工作区可视化",
+          revision: 3,
+          category: "PRD",
+          project: "项目",
+          relatedRequirements: ["REQ-0241"],
+          versionNote: "",
+          sourceKnowledgeIds: [],
+          issues: [],
+        },
+      ],
+    } as unknown as DocsCatalog;
+    const { container } = renderPanel({ catalog });
+    await waitFor(() => expect(container.querySelectorAll("[data-split-story]").length).toBe(3));
+    expect(container.querySelector("[data-split-artifact-source]")?.textContent).toBe("来源：PRD v3");
+  });
+
+  it("shows the real split version from saved drafts and accepted records", async () => {
+    mocks.createComment.mockImplementation(async (input: { content: string }) => {
+      mocks.timeline = [
+        ...mocks.timeline,
+        {
+          type: "comment",
+          content: input.content,
+          created_at: `2026-12-24T13:${String(mocks.timeline.length).padStart(2, "0")}:00Z`,
+        },
+      ];
+      return {};
+    });
+    const { container } = renderPanel();
+    await waitFor(() => expect(container.querySelectorAll("[data-split-story]").length).toBe(3));
+    expect(container.querySelector("[data-split-artifact-version]")).toBeNull();
+    fireEvent.click(container.querySelector("[data-split-save-draft]") as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector("[data-split-artifact-version]")?.textContent).toBe("v1"),
+    );
+
+    fireEvent.click(container.querySelector("[data-split-decision-keep]") as HTMLElement);
+    await waitFor(() => expect(container.querySelector("[data-split-decision]")).toBeNull());
+    fireEvent.click(container.querySelector('[data-split-precheck-fix="S3"]') as HTMLElement);
+    fireEvent.click(
+      container.querySelector('[data-split-story-detail="S3"] input[type="checkbox"]') as HTMLElement,
+    );
+    await waitFor(() =>
+      expect(container.querySelector("[data-split-precheck-state]")?.getAttribute("data-split-precheck-state")).toBe("passed"),
+    );
+    fireEvent.click(container.querySelector("[data-split-accept]") as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector("[data-split-artifact-status]")?.textContent).toContain("已确认"),
+    );
+    expect(container.querySelector("[data-split-artifact-version]")?.textContent).toBe("v1");
+
+    fireEvent.click(container.querySelector("[data-split-save-draft]") as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector("[data-split-artifact-version]")?.textContent).toBe("v2"),
+    );
   });
 });

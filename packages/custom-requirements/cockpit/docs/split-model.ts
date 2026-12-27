@@ -45,6 +45,8 @@ export interface SplitSuggestion extends SplitChild {
   investNote?: string;
   /** Optional Feature label the split artifact groups stories under. */
   feature?: string;
+  /** Optional acceptance wording shown on the split artifact story row. */
+  acceptance?: string;
 }
 
 export interface SplitDraftChild {
@@ -59,6 +61,8 @@ export interface SplitDraftChild {
   independentDelivery: boolean;
   investNote?: string;
   technicalLayer?: string;
+  /** Optional acceptance wording kept in draft snapshots only. */
+  acceptance?: string;
 }
 
 export interface SplitChildProposalPayload {
@@ -126,6 +130,7 @@ export function parseSplitSuggestions(raw: unknown): SplitSuggestion[] {
         : typeof item.featureTitle === "string"
           ? item.featureTitle.trim()
           : "";
+    const acceptance = typeof item.acceptance === "string" ? item.acceptance.trim() : "";
     suggestions.push({
       title,
       level: level || "L1",
@@ -138,6 +143,7 @@ export function parseSplitSuggestions(raw: unknown): SplitSuggestion[] {
       sources: stringArray(item.sources),
       ...(investNote ? { investNote } : {}),
       ...(featureRaw ? { feature: featureRaw } : {}),
+      ...(acceptance ? { acceptance } : {}),
     });
   }
   return suggestions;

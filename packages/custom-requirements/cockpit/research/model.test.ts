@@ -1,12 +1,17 @@
 // @vitest-environment node
 
 import { describe, expect, it } from "vitest";
+import { RESEARCH_COPY } from "./copy";
 import {
+  MATERIAL_READONLY_LABEL,
+  MATERIAL_READONLY_VALUE,
   RESEARCH_DOMAINS,
   allocateDraftEntries,
   allocateDraftEntriesForMaterials,
   appendMaterialAttachment,
   appendSearchableText,
+  applyMaterialMeta,
+  applyMaterialParagraphMeta,
   applyMaterialSelection,
   assistantTraceComment,
   buildDraftConflictDiff,
@@ -15,8 +20,11 @@ import {
   buildNewGapOpenQuestion,
   buildSuggestedQuestionOpenQuestion,
   buildUpdatedGapOpenQuestion,
+  candidateDestination,
   candidateInitialStatus,
   categoryForEntry,
+  formatMaterialParagraphMetaLine,
+  parseMaterialParagraphMeta,
   constraintMetaForEntry,
   deriveMaterialName,
   domainEntries,
@@ -49,7 +57,6 @@ import {
   materialDisplayName,
   materialHasExtractionSource,
   materialSourceAnchor,
-  matchesResearchFilter,
   nextKnowledgeId,
   nextMaterialId,
   openQuestions,
@@ -76,7 +83,6 @@ import {
   renderMaterialDoc,
   replaceMaterialSearchableText,
   researchEntryChangeKind,
-  researchFilterCounts,
   researchStats,
   ruleTripleForEntry,
   shouldCollapseEntryBody,
@@ -422,6 +428,191 @@ describe("ids and documents", () => {
   });
 });
 
+describe("material paragraph metadata and readonly contract", () => {
+  it("parses paragraph metadata tolerantly and defaults legacy payloads to readonly", () => {
+    const legacy = parseKnowledgeBase({
+      ...RAW_CATALOG,
+      materials: [
+        {
+          ...RAW_CATALOG.materials[0]!,
+          paragraph_meta: undefined,
+          original_readonly: undefined,
+        },
+      ],
+    })!;
+    expect(legacy.materials[0]!.paragraphMeta).toEqual([]);
+    expect(legacy.materials[0]!.originalReadonly).toBe(true);
+
+    const catalog = parseKnowledgeBase({
+      ...RAW_CATALOG,
+      materials: [
+        {
+          ...RAW_CATALOG.materials[0]!,
+          paragraph_meta: [
+            {
+              anchor: "P-01",
+              source: "客户现场访谈",
+              collected_at: "2026-12-19 14:00",
+              speaker: "王磊",
+              role: "仓库主管",
+              position: "第 8 段",
+            },
+            { anchor: "p-01", source: "重复锚点" },
+            { anchor: "bad-anchor", source: "无效" },
+            "not-an-object",
+          ],
+          original_readonly: false,
+        },
+      ],
+    })!;
+    expect(catalog.materials[0]!.paragraphMeta).toEqual([
+      {
+        anchor: "p-01",
+        source: "客户现场访谈",
+        collectedAt: "2026-12-19 14:00",
+        speaker: "王磊",
+        role: "仓库主管",
+        position: "第 8 段",
+      },
+    ]);
+    expect(catalog.materials[0]!.originalReadonly).toBe(false);
+    expect(parseMaterialParagraphMeta({ anchor: "p-01" })).toEqual([]);
+  });
+
+  it("renders and patches readonly and paragraph metadata lines without touching the body", () => {
+    const meta = [
+      {
+        anchor: "p-02",
+        source: "客户现场访谈",
+        collectedAt: "2026-12-19 14:00",
+        speaker: "王磊",
+        role: "仓库主管",
+        position: "第 8 段 · §2.1",
+      },
+      { anchor: "p-01", source: "加急；来源=重复", position: "第 1 段" },
+    ];
+    const content = renderMaterialDoc({
+      materialId: "MAT-001",
+      name: "访谈",
+      materialType: "访谈纪要",
+      source: "客户现场",
+      collectedAt: "2026-12-20",
+      relatedRequirements: [],
+      status: "待处理",
+      searchableText: "张明：库存盘点。",
+      paragraphMeta: meta,
+    });
+    expect(content).toContain(`- ${MATERIAL_READONLY_LABEL}：${MATERIAL_READONLY_VALUE}`);
+    expect(content).toContain("- 段落元信息：p-01 来源=加急，来源=重复；位置=第 1 段");
+    expect(content).toContain(
+      "- 段落元信息：p-02 来源=客户现场访谈；时间=2026-12-19 14:00；发言人=王磊；角色=仓库主管；位置=第 8 段 · §2.1",
+    );
+    expect(formatMaterialParagraphMetaLine(meta[1]!)).toBe(
+      "- 段落元信息：p-01 来源=加急，来源=重复；位置=第 1 段",
+    );
+    const legacyRendered = renderMaterialDoc({
+      materialId: "MAT-001",
+      name: "访谈",
+      materialType: "访谈纪要",
+      source: "客户现场",
+      collectedAt: "2026-12-20",
+      relatedRequirements: [],
+      status: "待处理",
+      searchableText: "正文",
+      originalReadonly: false,
+    });
+    expect(legacyRendered).not.toContain("原文只读");
+
+    const withBody = `${content}\n## 附件\n\n- [a.pdf](https://files/a.pdf)\n`;
+    const updated = applyMaterialParagraphMeta(withBody, [
+      { anchor: "p-03", source: "补录" },
+    ]);
+    expect(updated).toContain("- 段落元信息：p-03 来源=补录");
+    expect(updated).not.toContain("- 段落元信息：p-02");
+    expect(updated).toContain("## 可检索文本\n\n张明：库存盘点。");
+    expect(updated).toContain("- [a.pdf](https://files/a.pdf)");
+    const [header] = updated.split("## 可检索文本\n");
+    expect(header).toContain("- 段落元信息：p-03 来源=补录");
+    expect(header).not.toContain("- 段落元信息：p-02");
+
+    const cleaned = applyMaterialParagraphMeta(updated, []);
+    expect(cleaned).not.toContain("段落元信息");
+    expect(cleaned).toContain("## 可检索文本\n\n张明：库存盘点。");
+
+    const patched = applyMaterialMeta(
+      "- 素材类型：访谈纪要\n\n## 可检索文本\n\n正文\n",
+      { originalReadonly: true },
+    );
+    expect(patched).toContain("- 原文只读：是");
+    const cleared = applyMaterialMeta(patched, { originalReadonly: false });
+    expect(cleared).not.toContain("原文只读");
+    expect(cleared).toContain("## 可检索文本\n\n正文");
+  });
+
+  it("keeps = inside written values and leaves server-parsed metadata intact", () => {
+    expect(
+      formatMaterialParagraphMetaLine({
+        anchor: "p-01",
+        source: "甲；乙",
+        collectedAt: "2026-12-19 14:00",
+        speaker: "张=三",
+        role: "a;b",
+        position: "第 8 段 · §2.1＝A",
+      }),
+    ).toBe(
+      "- 段落元信息：p-01 来源=甲，乙；时间=2026-12-19 14:00；发言人=张=三；角色=a，b；位置=第 8 段 · §2.1＝A",
+    );
+    expect(
+      parseMaterialParagraphMeta([
+        {
+          anchor: "p-01",
+          source: "甲=乙；丙",
+          collected_at: "2026-12-19=14:00",
+          speaker: "张=三",
+          role: "r;s",
+          position: "第 8 段 · §2.1＝A，B",
+        },
+      ]),
+    ).toEqual([
+      {
+        anchor: "p-01",
+        source: "甲=乙；丙",
+        collectedAt: "2026-12-19=14:00",
+        speaker: "张=三",
+        role: "r;s",
+        position: "第 8 段 · §2.1＝A，B",
+      },
+    ]);
+  });
+
+  it("links knowledge entries through evidence references once", () => {
+    const withRefs = parseKnowledgeBase({
+      ...RAW_CATALOG,
+      knowledge: [
+        {
+          ...RAW_CATALOG.knowledge[0]!,
+          entries: [
+            ...RAW_CATALOG.knowledge[0]!.entries,
+            {
+              id: "BR-002",
+              title: "证据反链",
+              content: "依据材料段落",
+              source: "访谈记录",
+              related_requirements: [],
+              status: "待确认",
+              evidence_refs: ["mat-001#p-01"],
+              line: 8,
+              issues: [],
+            },
+          ],
+        },
+      ],
+    })!;
+    const linked = knowledgeLinkedToMaterial(withRefs, "MAT-001");
+    expect(linked.map((entry) => entry.id)).toEqual(["BR-001", "BR-002"]);
+  });
+});
+
 describe("knowledge projections", () => {
   const catalog = parseKnowledgeBase(RAW_CATALOG)!;
 
@@ -461,6 +652,70 @@ describe("knowledge projections", () => {
     expect(candidateInitialStatus(["started_2", "started_3", "prd"], true)).toBe("backlog");
     expect(candidateInitialStatus(["station_1", "station_2"], true)).toBe("station_1");
     expect(candidateInitialStatus([])).toBe("backlog");
+  });
+
+  it("derives candidate creation destination options from the bound workflow", () => {
+    const fallback = candidateDestination(null);
+    expect(fallback.options.map((option) => option.status)).toEqual(["backlog"]);
+    expect(fallback.defaultStatus).toBe("backlog");
+    expect(fallback.selectable).toBe(false);
+    expect(fallback.todoHandsOff).toBe(false);
+
+    const station1 = candidateDestination({
+      steps: [{ status_key: "station_1" }, { status_key: "station_2" }],
+    });
+    expect(station1.options.map((option) => option.status)).toEqual(["station_1"]);
+    expect(station1.defaultStatus).toBe("station_1");
+    expect(station1.selectable).toBe(false);
+    expect(station1.options[0]?.label).toBe(RESEARCH_COPY.candidateDestinationStation1Label);
+
+    const pooled = candidateDestination({
+      steps: [
+        { status_key: "backlog" },
+        { status_key: "todo", handler: { type: "agent" } },
+        { status_key: "in_progress" },
+        { status_key: "done" },
+      ],
+    });
+    expect(pooled.options.map((option) => option.status)).toEqual(["backlog", "todo"]);
+    expect(pooled.options.map((option) => option.label)).toEqual([
+      RESEARCH_COPY.candidateDestinationBacklogLabel,
+      RESEARCH_COPY.candidateDestinationTodoLabel,
+    ]);
+    expect(pooled.options[0]?.hint).toBe(RESEARCH_COPY.candidateDestinationBacklogHint);
+    expect(pooled.options[1]?.hint).toBe(RESEARCH_COPY.candidateDestinationTodoHint);
+    expect(pooled.defaultStatus).toBe("backlog");
+    expect(pooled.selectable).toBe(true);
+    expect(pooled.todoHandsOff).toBe(true);
+
+    const pooledWithoutHandler = candidateDestination({
+      steps: [
+        { status_key: "backlog" },
+        { status_key: "todo", handler: { type: "none" } },
+        { status_key: "done" },
+      ],
+    });
+    expect(pooledWithoutHandler.todoHandsOff).toBe(false);
+    expect(pooledWithoutHandler.options[1]?.hint).toBe(
+      RESEARCH_COPY.candidateDestinationTodoNoHandoffHint,
+    );
+
+    const backlogOnly = candidateDestination({
+      steps: [{ status_key: "backlog" }, { status_key: "in_progress" }, { status_key: "done" }],
+    });
+    expect(backlogOnly.options.map((option) => option.status)).toEqual(["backlog"]);
+    expect(backlogOnly.selectable).toBe(false);
+
+    const todoOnly = candidateDestination({
+      steps: [{ status_key: "started_2" }, { status_key: "todo" }, { status_key: "done" }],
+    });
+    expect(todoOnly.options.map((option) => option.status)).toEqual(["todo"]);
+    expect(todoOnly.defaultStatus).toBe("todo");
+    expect(todoOnly.selectable).toBe(false);
+
+    const empty = candidateDestination({ steps: [] });
+    expect(empty.options.map((option) => option.status)).toEqual(["backlog"]);
+    expect(empty.defaultStatus).toBe("backlog");
   });
 
   it("rewrites legacy local upload links to the authenticated attachment endpoint", () => {
@@ -649,8 +904,15 @@ describe("research workbench presentation helpers", () => {
     expect(researchEntryChangeKind(oq, { ...change("added"), conflict: true })).toBe("conflict");
     // Field issues alone do not make an entry a conflict; the change signal stays visible.
     expect(researchEntryChangeKind({ ...baseEntry, issues: ["缺来源"] }, change("added"))).toBe("added");
-    // A confirmed open question leaves the conflict bucket.
-    expect(researchEntryChangeKind({ ...baseEntry, id: "OQ-101", status: "已确认" }, change("conflict"))).toBe("locked");
+    // Conflict follows the single pageState() definition: an unsettled conflict outranks 已确认.
+    expect(researchEntryChangeKind({ ...baseEntry, id: "OQ-101", status: "已确认" }, change("conflict"))).toBe("conflict");
+    // Once arbitration is recorded (non-deferred), the entry falls back to 已确认.
+    expect(
+      researchEntryChangeKind(
+        { ...baseEntry, id: "OQ-101", status: "已确认", arbitration: "采用新结论" },
+        change("conflict"),
+      ),
+    ).toBe("locked");
     expect(researchEntryChangeKind({ ...baseEntry, id: "OQ-102", status: "已废弃" }, change("conflict"))).toBe("stable");
     expect(researchEntryChangeKind({ ...baseEntry, status: "已废弃" }, change("revised"))).toBe("stable");
     expect(researchEntryChangeKind(baseEntry, change("revised"))).toBe("revised");
@@ -662,15 +924,13 @@ describe("research workbench presentation helpers", () => {
     expect(isPendingEntry(baseEntry)).toBe(true);
   });
 
-  it("counts mutually exclusive filter buckets that reconcile with the total", () => {
+  it("keeps the conflict signal aligned with the single pageState() status rules", () => {
     const entries = [
-      baseEntry, // added
-      { ...baseEntry, id: "BR-101" }, // revised
-      { ...baseEntry, id: "OQ-100" }, // real conflict
-      { ...baseEntry, id: "BR-102", status: "已确认" }, // locked
-      { ...baseEntry, id: "BR-103", status: "已废弃" }, // deprecated
-      { ...baseEntry, id: "TM-001" }, // pending, unchanged
-      { ...baseEntry, id: "PN-001" }, // added pending -> only added
+      { ...baseEntry, id: "BR-100" },
+      { ...baseEntry, id: "BR-101" },
+      { ...baseEntry, id: "OQ-100" },
+      { ...baseEntry, id: "BR-102", status: "已确认" },
+      { ...baseEntry, id: "BR-103", status: "已废弃" },
     ];
     const changes: Record<string, EntryChangeInfo> = {
       "BR-100": change("added"),
@@ -678,71 +938,25 @@ describe("research workbench presentation helpers", () => {
       "OQ-100": change("conflict"),
       "BR-102": change("added"),
       "BR-103": change("added"),
-      "TM-001": change("unchanged"),
-      "PN-001": change("added"),
     };
-    const counts = researchFilterCounts(entries, changes);
-    expect(counts).toEqual({
-      all: 7,
-      added: 2,
-      revised: 1,
-      conflict: 1,
-      locked: 1,
-      pending: 1,
-      deprecated: 1,
-    });
+    expect(researchEntryChangeKind(entries[0]!, changes["BR-100"])).toBe("added");
+    expect(researchEntryChangeKind(entries[1]!, changes["BR-101"])).toBe("revised");
+    expect(researchEntryChangeKind(entries[2]!, changes["OQ-100"])).toBe("conflict");
+    expect(researchEntryChangeKind(entries[3]!, changes["BR-102"])).toBe("locked");
+    expect(researchEntryChangeKind(entries[4]!, changes["BR-103"])).toBe("stable");
+    // A conflict with explicit arbitration is no longer a conflict, matching pageState().
     expect(
-      counts.added + counts.revised + counts.conflict + counts.locked + counts.pending + counts.deprecated,
-    ).toBe(counts.all);
-    expect(matchesResearchFilter(entries[0]!, changes["BR-100"], "pending")).toBe(false);
-    expect(matchesResearchFilter(entries[0]!, changes["BR-100"], "added")).toBe(true);
-    expect(matchesResearchFilter(entries[1]!, changes["BR-101"], "revised")).toBe(true);
-    expect(matchesResearchFilter(entries[2]!, changes["OQ-100"], "conflict")).toBe(true);
-    expect(matchesResearchFilter(entries[2]!, changes["OQ-100"], "pending")).toBe(false);
-    expect(matchesResearchFilter(entries[3]!, changes["BR-102"], "locked")).toBe(true);
-    expect(matchesResearchFilter(entries[4]!, changes["BR-103"], "deprecated")).toBe(true);
-    expect(matchesResearchFilter(entries[5]!, changes["TM-001"], "pending")).toBe(true);
-    // PN-001 is new and pending; it must be counted in added only, never both.
-    expect(matchesResearchFilter(entries[6]!, changes["PN-001"], "added")).toBe(true);
-    expect(matchesResearchFilter(entries[6]!, changes["PN-001"], "pending")).toBe(false);
-    expect(researchFilterCounts([])).toEqual({
-      all: 0,
-      added: 0,
-      revised: 0,
-      conflict: 0,
-      locked: 0,
-      pending: 0,
-      deprecated: 0,
-    });
-  });
-
-  it("reconciles the 20-entry workbench example: 12 deprecated + 4 locked + 2 pending + 1 added + 1 conflict", () => {
-    const entries: KnowledgeBaseEntry[] = [];
-    const changes: Record<string, EntryChangeInfo> = {};
-    for (let index = 1; index <= 12; index += 1) {
-      entries.push({ ...baseEntry, id: `BR-${100 + index}`, status: "已废弃" });
-    }
-    for (let index = 1; index <= 4; index += 1) {
-      entries.push({ ...baseEntry, id: `BR-${200 + index}`, status: "已确认" });
-    }
-    entries.push({ ...baseEntry, id: "TM-001" }, { ...baseEntry, id: "BP-001" });
-    entries.push({ ...baseEntry, id: "PN-001" });
-    entries.push({ ...baseEntry, id: "OQ-002" });
-    changes["PN-001"] = change("added");
-    changes["OQ-002"] = change("conflict");
-    const counts = researchFilterCounts(entries, changes);
-    expect(counts).toEqual({
-      all: 20,
-      added: 1,
-      revised: 0,
-      conflict: 1,
-      locked: 4,
-      pending: 2,
-      deprecated: 12,
-    });
+      researchEntryChangeKind(
+        { ...entries[2]!, arbitration: "采用新结论" },
+        changes["OQ-100"],
+      ),
+    ).toBe("stable");
     expect(
-      counts.added + counts.revised + counts.conflict + counts.locked + counts.pending + counts.deprecated,
-    ).toBe(counts.all);
+      researchEntryChangeKind(
+        { ...entries[2]!, arbitration: "待客户确认" },
+        changes["OQ-100"],
+      ),
+    ).toBe("conflict");
   });
 
   it("reads persisted constraint category and impact", () => {

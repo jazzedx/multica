@@ -5,7 +5,13 @@ import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
 import { RESEARCH_COPY } from "./copy";
-import type { EntryChangeInfo, KnowledgeBaseEntry } from "./model";
+import { EvidenceReferenceCard } from "./evidence-reference-card";
+import {
+  formatEvidenceRef,
+  parseEvidenceRef,
+  resolveEvidenceRef,
+} from "./evidence-references";
+import type { EntryChangeInfo, KnowledgeBaseEntry, ProjectKnowledgeBase } from "./model";
 import { pageState } from "./knowledge-model";
 import { KnowledgeStateBadge } from "./knowledge-page";
 import {
@@ -22,6 +28,7 @@ const inputClass =
 export interface ConflictArbitrationProps {
   proposal: ChangeProposal | null;
   entry: KnowledgeBaseEntry | null;
+  catalog?: ProjectKnowledgeBase;
   change?: EntryChangeInfo | null;
   actor: string;
   records: readonly ReviewRecord[];
@@ -69,6 +76,7 @@ function EvidenceRefList({
 export function ConflictArbitration({
   proposal,
   entry,
+  catalog,
   change,
   actor,
   records,
@@ -102,7 +110,8 @@ export function ConflictArbitration({
   const needsBranch = Boolean(chosen?.requiresEdit);
   const noteValue = note.trim();
   const branchValue = branchText.trim();
-  const canSubmit = noteValue.length > 0 && (!needsBranch || branchValue.length > 0);
+  const alreadyDecided = proposal.status !== "待审核";
+  const canSubmit = !alreadyDecided && noteValue.length > 0 && (!needsBranch || branchValue.length > 0);
   const state = pageState(entry, change ?? null);
   const conflict = proposal.conflict;
   const incomingQuotes = proposal.sources.flatMap((source) =>
@@ -128,6 +137,7 @@ export function ConflictArbitration({
         <span className="shrink-0 font-mono text-caption text-muted-foreground">#{entry.id}</span>
         <KnowledgeStateBadge state={state} />
       </header>
+      <p className="text-caption text-muted-foreground">{copy.arbitrateDescription}</p>
 
       <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
         <section
@@ -162,29 +172,44 @@ export function ConflictArbitration({
           </p>
           {incomingQuotes.length > 0 ? (
             <ul className="grid min-w-0 gap-1">
-              {incomingQuotes.map((quote, index) => (
-                <li
-                  key={`${quote.materialId}-${quote.evidenceRef}-${index}`}
-                  className="flex min-w-0 flex-wrap items-start gap-1.5 text-caption"
-                >
-                  <span className="font-mono text-muted-foreground">{quote.materialId}</span>
-                  <span className="min-w-0 flex-1 whitespace-pre-wrap break-words text-foreground">
-                    {quote.quote}
-                  </span>
-                  {quote.evidenceRef ? (
-                    <button
-                      type="button"
-                      onClick={() => onLocate(quote.evidenceRef)}
-                      aria-label={copy.locateRef(quote.evidenceRef)}
-                      className={cn("shrink-0 text-primary underline underline-offset-2", focusRing)}
-                    >
-                      {copy.locate}
-                    </button>
-                  ) : (
-                    <span className="shrink-0 text-warning">{copy.unresolvedRef}</span>
-                  )}
-                </li>
-              ))}
+              {incomingQuotes.map((quote, index) => {
+                const ref = quote.evidenceRef ? parseEvidenceRef(quote.evidenceRef) : null;
+                const resolved = ref && catalog ? resolveEvidenceRef(catalog, ref) : null;
+                if (ref && resolved) {
+                  return (
+                    <li key={`${quote.materialId}-${quote.evidenceRef}-${index}`} className="min-w-0">
+                      <EvidenceReferenceCard
+                        evidence={resolved}
+                        reviewLocate={formatEvidenceRef(ref)}
+                        onOpen={(next) => onLocate(formatEvidenceRef(next))}
+                      />
+                    </li>
+                  );
+                }
+                return (
+                  <li
+                    key={`${quote.materialId}-${quote.evidenceRef}-${index}`}
+                    className="flex min-w-0 flex-wrap items-start gap-1.5 text-caption"
+                  >
+                    <span className="font-mono text-muted-foreground">{quote.materialId}</span>
+                    <span className="min-w-0 flex-1 whitespace-pre-wrap break-words text-foreground">
+                      {quote.quote}
+                    </span>
+                    {quote.evidenceRef ? (
+                      <button
+                        type="button"
+                        onClick={() => onLocate(quote.evidenceRef)}
+                        aria-label={copy.locateRef(quote.evidenceRef)}
+                        className={cn("shrink-0 text-primary underline underline-offset-2", focusRing)}
+                      >
+                        {copy.locate}
+                      </button>
+                    ) : (
+                      <span className="shrink-0 text-warning">{copy.unresolvedRef}</span>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           ) : null}
           <EvidenceRefList refs={conflict?.incoming.evidenceRefs ?? proposal.proposed.evidenceRefs} onLocate={onLocate} />
@@ -217,6 +242,7 @@ export function ConflictArbitration({
               name="arbitration-option"
               value={option.code}
               checked={code === option.code}
+              disabled={alreadyDecided}
               onChange={() => setCode(option.code)}
               className="mt-0.5"
             />
@@ -239,6 +265,7 @@ export function ConflictArbitration({
         <textarea
           value={note}
           rows={2}
+          disabled={alreadyDecided}
           onChange={(event) => setNote(event.target.value)}
           className={cn(inputClass, "resize-y")}
           data-arbitrate-note
@@ -251,6 +278,7 @@ export function ConflictArbitration({
           <textarea
             value={branchText}
             rows={2}
+            disabled={alreadyDecided}
             onChange={(event) => setBranchText(event.target.value)}
             className={cn(inputClass, "resize-y")}
             data-arbitrate-branch
@@ -258,9 +286,17 @@ export function ConflictArbitration({
         </label>
       ) : null}
 
-      {!noteValue ? <p className="text-caption text-muted-foreground">{copy.arbitrateNoteRequired}</p> : null}
-      {needsBranch && !branchValue ? (
+      {!alreadyDecided && !noteValue ? (
+        <p className="text-caption text-muted-foreground">{copy.arbitrateNoteRequired}</p>
+      ) : null}
+      {!alreadyDecided && needsBranch && !branchValue ? (
         <p className="text-caption text-muted-foreground">{copy.arbitrateBranchRequired}</p>
+      ) : null}
+      <p className="text-caption text-muted-foreground">{copy.arbitratePageState}</p>
+      {alreadyDecided ? (
+        <p data-arbitrate-submitted className="text-caption font-medium text-success">
+          {copy.arbitrateSubmitted}
+        </p>
       ) : null}
 
       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -296,7 +332,17 @@ export function ConflictArbitration({
                   {copy.actionLabels.arbitrated}
                 </Badge>
                 {record.decisionCode ? (
-                  <span className="font-mono">{record.decisionCode}</span>
+                  <>
+                    <span data-arbitrate-decision-label>
+                      {copy.decisionLabels[record.decisionCode] ?? record.decisionCode}
+                    </span>
+                    <span className="font-mono">{record.decisionCode}</span>
+                  </>
+                ) : null}
+                {record.followUpEntryId ? (
+                  <span data-arbitrate-followup className="font-mono">
+                    {record.followUpEntryId}
+                  </span>
                 ) : null}
                 {record.note ? <span className="min-w-0 break-words">{record.note}</span> : null}
               </li>

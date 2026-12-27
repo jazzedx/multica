@@ -353,6 +353,27 @@ describe("RequirementDetailPanel", () => {
     expect(panel.textContent).toContain(RESEARCH_COPY.requirementKnowledgeMissing);
   });
 
+  it("offers the generate-spec and deliverables handoff entries", () => {
+    const onGenerateSpec = vi.fn();
+    const onViewDeliverables = vi.fn();
+    renderPanel({ onGenerateSpec, onViewDeliverables });
+    const panel = document.querySelector('[data-requirement-detail="MULT-101"]') as HTMLElement;
+    fireEvent.click(
+      within(panel).getByRole("button", { name: RESEARCH_COPY.requirementSpec.generate }),
+    );
+    expect(onGenerateSpec).toHaveBeenCalledWith("MULT-101");
+
+    const handoff = panel.querySelector("[data-requirement-doc-handoff]") as HTMLElement;
+    expect(handoff).toBeTruthy();
+    expect(handoff.textContent).toContain(RESEARCH_COPY.requirementDocHandoff.hint);
+    fireEvent.click(
+      within(handoff).getByRole("button", {
+        name: RESEARCH_COPY.requirementDocHandoff.viewDeliverables,
+      }),
+    );
+    expect(onViewDeliverables).toHaveBeenCalledTimes(1);
+  });
+
   it("offers only the allowed transitions and opens the confirm form for 已确认", () => {
     const handlers = renderPanel();
     const panel = document.querySelector('[data-requirement-detail="MULT-101"]') as HTMLElement;

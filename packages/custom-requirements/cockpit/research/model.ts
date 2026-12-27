@@ -4,6 +4,7 @@ import {
   attachmentIdFromDownloadURL,
   attachmentIdFromLocalUploadURL,
 } from "@multica/core/types/attachment-url";
+import { RESEARCH_COPY } from "./copy";
 
 /**
  * MULT-93 pure model for the research workbench: projects the server's
@@ -133,6 +134,121 @@ export interface KnowledgeBaseMaterial {
   topics?: readonly string[];
   speaker?: string;
   originalSource?: string;
+  /** Optional paragraph-level evidence metadata stored in the material header. */
+  paragraphMeta?: readonly MaterialParagraphMeta[];
+  /** Original text is immutable; old servers omit this and default to readonly. */
+  originalReadonly?: boolean;
+}
+
+export const MATERIAL_READONLY_LABEL = "原文只读";
+export const MATERIAL_READONLY_VALUE = "是";
+
+export interface MaterialParagraphMeta {
+  anchor: string;
+  source?: string;
+  collectedAt?: string;
+  speaker?: string;
+  role?: string;
+  position?: string;
+}
+
+const PARAGRAPH_ANCHOR_RE = /^p-\d{2,}$/;
+const PARAGRAPH_META_DELIMITERS = /[；;\r\n]+/g;
+
+/** Server-parsed values are already clean; only trim and keep their content intact. */
+function parseParagraphMetaValue(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value.trim();
+}
+
+/** Written values must not break the `；` / newline separators; keep `=` inside values. */
+function sanitizeParagraphMetaWriteValue(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value.replace(PARAGRAPH_META_DELIMITERS, "，").trim();
+}
+
+/** Tolerant parser for persisted paragraph metadata entries; malformed items are dropped. */
+export function parseMaterialParagraphMeta(value: unknown): MaterialParagraphMeta[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const result: MaterialParagraphMeta[] = [];
+  for (const item of value) {
+    const record = asRecord(item);
+    if (!record) continue;
+    const anchor = asString(record.anchor).trim().toLowerCase();
+    if (!PARAGRAPH_ANCHOR_RE.test(anchor) || seen.has(anchor)) continue;
+    const entry: MaterialParagraphMeta = { anchor };
+    const source = parseParagraphMetaValue(record.source);
+    const collectedAt = parseParagraphMetaValue(
+      record.collected_at ?? record.collectedAt,
+    );
+    const speaker = parseParagraphMetaValue(record.speaker);
+    const role = parseParagraphMetaValue(record.role);
+    const position = parseParagraphMetaValue(record.position);
+    if (source) entry.source = source;
+    if (collectedAt) entry.collectedAt = collectedAt;
+    if (speaker) entry.speaker = speaker;
+    if (role) entry.role = role;
+    if (position) entry.position = position;
+    seen.add(anchor);
+    result.push(entry);
+  }
+  return result;
+}
+
+/** Render one `段落元信息` front-matter line; returns "" when nothing is set. */
+export function formatMaterialParagraphMetaLine(meta: MaterialParagraphMeta): string {
+  const anchor = meta.anchor.trim().toLowerCase();
+  if (!PARAGRAPH_ANCHOR_RE.test(anchor)) return "";
+  const parts: string[] = [];
+  const push = (label: string, value: string | undefined) => {
+    const clean = sanitizeParagraphMetaWriteValue(value);
+    if (clean) parts.push(`${label}=${clean}`);
+  };
+  push("来源", meta.source);
+  push("时间", meta.collectedAt);
+  push("发言人", meta.speaker);
+  push("角色", meta.role);
+  push("位置", meta.position);
+  if (parts.length === 0) return "";
+  return `- 段落元信息：${anchor} ${parts.join("；")}`;
+}
+
+/**
+ * Rewrite `段落元信息` header lines without touching the body below the first
+ * `## ` heading. An empty list removes any existing lines.
+ */
+export function applyMaterialParagraphMeta(
+  content: string,
+  entries: readonly MaterialParagraphMeta[],
+): string {
+  const normalized = content.replace(/\r\n?/g, "\n");
+  const lines = normalized.split("\n");
+  let bodyStart = lines.findIndex((line) => /^##\s+/.test(line.trim()));
+  if (bodyStart < 0) bodyStart = lines.length;
+  const header = lines
+    .slice(0, bodyStart)
+    .filter((line) => !/^(?:[-*]\s+)?段落元信息\s*[：:]/.test(line.trim()));
+  const body = lines.slice(bodyStart);
+  const seen = new Set<string>();
+  const metaLines: string[] = [];
+  const sorted = [...entries]
+    .map((entry) => ({ ...entry, anchor: entry.anchor.trim().toLowerCase() }))
+    .filter((entry) => PARAGRAPH_ANCHOR_RE.test(entry.anchor))
+    .sort((a, b) => a.anchor.localeCompare(b.anchor));
+  for (const entry of sorted) {
+    if (seen.has(entry.anchor)) continue;
+    const line = formatMaterialParagraphMetaLine(entry);
+    if (!line) continue;
+    seen.add(entry.anchor);
+    metaLines.push(line);
+  }
+  if (metaLines.length > 0) {
+    let insertAt = header.length;
+    while (insertAt > 0 && header[insertAt - 1]!.trim() === "") insertAt -= 1;
+    header.splice(insertAt, 0, ...metaLines);
+  }
+  return [...header, ...body].join("\n");
 }
 
 /** One line of a knowledge page's 变更记录. */
@@ -338,6 +454,9 @@ function parseMaterial(value: unknown): KnowledgeBaseMaterial | null {
     topics: asStringArray(record.topics),
     speaker: asString(record.speaker),
     originalSource: asString(record.original_source),
+    paragraphMeta: parseMaterialParagraphMeta(record.paragraph_meta),
+    originalReadonly:
+      typeof record.original_readonly === "boolean" ? record.original_readonly : true,
   };
 }
 
@@ -604,19 +723,25 @@ export function openQuestions(catalog: ProjectKnowledgeBase | null): KnowledgeBa
     });
 }
 
-/** Knowledge entries whose 来源 names the material, or that cite it as a source. */
+/** Knowledge entries whose 来源 names the material, or that cite it as a source or evidence backlink. */
 export function knowledgeLinkedToMaterial(
   catalog: ProjectKnowledgeBase | null,
   materialId: string,
 ): KnowledgeBaseEntry[] {
   if (!catalog || !materialId) return [];
+  const wanted = materialId.trim().toUpperCase();
+  if (!wanted) return [];
+  const refPrefix = `${wanted}#`;
   const linked: KnowledgeBaseEntry[] = [];
   for (const category of catalog.knowledge) {
     for (const entry of category.entries) {
-      if (
-        entry.sourceMaterialIds.includes(materialId) ||
-        entry.source.includes(materialId)
-      ) {
+      const named =
+        entry.sourceMaterialIds.some((id) => id.trim().toUpperCase() === wanted) ||
+        entry.source.toUpperCase().includes(wanted);
+      const cited = entry.evidenceRefs.some((ref) =>
+        ref.trim().replace(/\s+/g, "").toUpperCase().startsWith(refPrefix),
+      );
+      if (named || cited) {
         linked.push(entry);
       }
     }
@@ -739,6 +864,8 @@ export interface MaterialDocInput {
   topics?: readonly string[];
   speaker?: string;
   originalSource?: string;
+  paragraphMeta?: readonly MaterialParagraphMeta[];
+  originalReadonly?: boolean;
 }
 
 export function renderMaterialDoc(input: MaterialDocInput): string {
@@ -751,6 +878,23 @@ export function renderMaterialDoc(input: MaterialDocInput): string {
     `- 关联需求：${joinIdField(input.relatedRequirements)}`,
     `- 处理状态：${status}`,
   ];
+  if (input.originalReadonly !== false) {
+    lines.push(`- ${MATERIAL_READONLY_LABEL}：${MATERIAL_READONLY_VALUE}`);
+  }
+  if (input.paragraphMeta && input.paragraphMeta.length > 0) {
+    const seen = new Set<string>();
+    const entries = [...input.paragraphMeta]
+      .map((entry) => ({ ...entry, anchor: entry.anchor.trim().toLowerCase() }))
+      .filter((entry) => PARAGRAPH_ANCHOR_RE.test(entry.anchor))
+      .sort((a, b) => a.anchor.localeCompare(b.anchor));
+    for (const entry of entries) {
+      if (seen.has(entry.anchor)) continue;
+      const line = formatMaterialParagraphMetaLine(entry);
+      if (!line) continue;
+      seen.add(entry.anchor);
+      lines.push(line);
+    }
+  }
   const evidence = materialMetaLines({
     parseStatus: input.parseStatus,
     parseProgress: input.parseProgress,
@@ -780,6 +924,7 @@ export interface MaterialMetaPatch {
   topics?: readonly string[];
   speaker?: string;
   originalSource?: string;
+  originalReadonly?: boolean;
 }
 
 const MATERIAL_META_KEYS: readonly [keyof MaterialMetaPatch, string][] = [
@@ -791,11 +936,13 @@ const MATERIAL_META_KEYS: readonly [keyof MaterialMetaPatch, string][] = [
   ["topics", "主题"],
   ["speaker", "发言人"],
   ["originalSource", "原文来源"],
+  ["originalReadonly", MATERIAL_READONLY_LABEL],
 ];
 
 function materialMetaValue(key: keyof MaterialMetaPatch, patch: MaterialMetaPatch): string | null {
   const value = patch[key];
   if (value === undefined) return null;
+  if (key === "originalReadonly") return value === true ? MATERIAL_READONLY_VALUE : "";
   if (key === "topics") return Array.isArray(value) ? value.join("、") : "";
   if (key === "parseProgress") return typeof value === "number" && Number.isFinite(value) ? String(value) : "";
   return typeof value === "string" ? value.trim() : "";
@@ -1221,6 +1368,124 @@ export function candidateInitialStatus(
   return "backlog";
 }
 
+export interface CandidateDestinationWorkflow {
+  steps: readonly {
+    status_key: string;
+    handler?: { type?: string } | null;
+  }[];
+}
+
+export interface CandidateDestinationOption {
+  /** Status submitted directly as `createIssue.status`. */
+  status: string;
+  label: string;
+  hint: string;
+}
+
+export interface CandidateDestinationSpec {
+  /** At least one option; more than one renders the form selector. */
+  options: readonly CandidateDestinationOption[];
+  /** Status submitted when the user made no choice. */
+  defaultStatus: string;
+  selectable: boolean;
+  /** Whether the `todo` step hands off to a non-`none` handler. */
+  todoHandsOff: boolean;
+}
+
+const CANDIDATE_DESTINATION_FIXED_STATUSES = new Set([
+  "backlog",
+  "todo",
+  "blocked",
+  "done",
+  "cancelled",
+]);
+
+function candidateDestinationOption(
+  status: string,
+  todoHandsOff: boolean,
+): CandidateDestinationOption {
+  if (status === "station_1") {
+    return {
+      status,
+      label: RESEARCH_COPY.candidateDestinationStation1Label,
+      hint: RESEARCH_COPY.candidateDestinationStation1Hint,
+    };
+  }
+  if (status === "todo") {
+    return {
+      status,
+      label: RESEARCH_COPY.candidateDestinationTodoLabel,
+      hint: todoHandsOff
+        ? RESEARCH_COPY.candidateDestinationTodoHint
+        : RESEARCH_COPY.candidateDestinationTodoNoHandoffHint,
+    };
+  }
+  return {
+    status,
+    label: RESEARCH_COPY.candidateDestinationBacklogLabel,
+    hint: RESEARCH_COPY.candidateDestinationBacklogHint,
+  };
+}
+
+/**
+ * Creation destination for a new candidate requirement derived from the bound
+ * workflow. Keeps the baseline `backlog` default when the workflow parks
+ * candidates, and exposes `todo` as an explicit option so the workspace norm
+ * can be followed without surprising workflow handoff runs.
+ */
+export function candidateDestination(
+  workflow: CandidateDestinationWorkflow | null,
+): CandidateDestinationSpec {
+  if (!workflow) {
+    return {
+      options: [candidateDestinationOption("backlog", false)],
+      defaultStatus: "backlog",
+      selectable: false,
+      todoHandsOff: false,
+    };
+  }
+  const keys = workflow.steps.map((step) => step.status_key);
+  const middleKeys = keys.filter((key) => !CANDIDATE_DESTINATION_FIXED_STATUSES.has(key));
+  const todoStep = workflow.steps.find((step) => step.status_key === "todo");
+  const todoHandsOff = Boolean(
+    todoStep && todoStep.handler?.type && todoStep.handler.type !== "none",
+  );
+  if (keys.includes("station_1")) {
+    return {
+      options: [candidateDestinationOption("station_1", todoHandsOff)],
+      defaultStatus: "station_1",
+      selectable: false,
+      todoHandsOff,
+    };
+  }
+  if (keys.includes("backlog") && keys.includes("todo")) {
+    return {
+      options: [
+        candidateDestinationOption("backlog", todoHandsOff),
+        candidateDestinationOption("todo", todoHandsOff),
+      ],
+      defaultStatus: "backlog",
+      selectable: true,
+      todoHandsOff,
+    };
+  }
+  if (keys.includes("backlog")) {
+    return {
+      options: [candidateDestinationOption("backlog", todoHandsOff)],
+      defaultStatus: "backlog",
+      selectable: false,
+      todoHandsOff,
+    };
+  }
+  const base = candidateInitialStatus(middleKeys, false);
+  return {
+    options: [candidateDestinationOption(base, todoHandsOff)],
+    defaultStatus: base,
+    selectable: false,
+    todoHandsOff,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Presentation groupings for the three-column research workbench. These are
 // view-only lenses over the existing six knowledge categories; no new server
@@ -1420,7 +1685,6 @@ export function entryEvidenceQuote(
 }
 
 export type ResearchChangeKind = "added" | "revised" | "conflict" | "locked" | "stable";
-export type ResearchChangeFilter = "all" | "added" | "revised" | "conflict" | "locked" | "pending" | "deprecated";
 
 /**
  * An entry still waiting for a human decision: not confirmed and not
@@ -1730,8 +1994,11 @@ export function researchEntryChangeKind(
   change?: EntryChangeInfo | null,
 ): ResearchChangeKind {
   if (entry.status === "已废弃") return "stable";
+  const conflict = hasConflictSignal(change);
+  const arbitration = (entry.arbitration ?? "").trim();
+  const deferred = arbitration === "待客户确认";
+  if (conflict && (!arbitration || deferred)) return "conflict";
   if (isLockedEntry(entry)) return "locked";
-  if (hasConflictSignal(change)) return "conflict";
   if (change?.change === "revised") return "revised";
   if (change?.change === "added") return "added";
   return "stable";
@@ -1944,65 +2211,6 @@ export function buildDraftConflictDiff(
     degraded: true,
     existingId: draft.source || null,
   };
-}
-
-type ResearchFilterBucket = Exclude<ResearchChangeFilter, "all">;
-
-/**
- * Mutually exclusive bucket every entry belongs to, so `researchFilterCounts`
- * and `matchesResearchFilter` agree and the per-filter counts sum to `all`.
- * Status wins over change: deprecated entries stay deprecated, confirmed
- * entries stay locked, and real conflicts come before added/revised.
- */
-function researchEntryFilterBucket(
-  entry: KnowledgeBaseEntry,
-  change: EntryChangeInfo | null | undefined,
-): ResearchFilterBucket {
-  if (entry.status === "已废弃") return "deprecated";
-  if (isLockedEntry(entry)) return "locked";
-  const kind = researchEntryChangeKind(entry, change);
-  if (kind === "conflict") return "conflict";
-  if (kind === "added") return "added";
-  if (kind === "revised") return "revised";
-  return "pending";
-}
-
-/**
- * Single predicate shared by the canvas filter and the filter counts so the
- * capsule numbers always match the visible rows.
- */
-export function matchesResearchFilter(
-  entry: KnowledgeBaseEntry,
-  change: EntryChangeInfo | null | undefined,
-  filter: ResearchChangeFilter,
-): boolean {
-  if (filter === "all") return true;
-  return researchEntryFilterBucket(entry, change) === filter;
-}
-
-/**
- * Capsule counts for the change filters. `all` is every visible entry and the
- * other keys are mutually exclusive buckets, so all remaining keys sum to
- * `all`. Every entry lands in exactly one bucket (including deprecated ones).
- */
-export function researchFilterCounts(
-  entries: readonly KnowledgeBaseEntry[],
-  changes?: Readonly<Record<string, EntryChangeInfo>>,
-): Record<ResearchChangeFilter, number> {
-  const counts: Record<ResearchChangeFilter, number> = {
-    all: entries.length,
-    added: 0,
-    revised: 0,
-    conflict: 0,
-    locked: 0,
-    pending: 0,
-    deprecated: 0,
-  };
-  for (const entry of entries) {
-    const bucket = researchEntryFilterBucket(entry, changes?.[entry.id] ?? null);
-    counts[bucket] += 1;
-  }
-  return counts;
 }
 
 export interface ConstraintMeta {

@@ -20,6 +20,7 @@ import type {
 } from "../model";
 import { parseSourceTrace } from "../model";
 import type { LinearPipelineOwner } from "../linear-flow/pipeline-nodes";
+import type { ChainStageResult } from "../stage-chain/model";
 
 export type RequirementGroupId = "human" | "ai" | "milestone" | "abnormal" | "terminal";
 export type RequirementPriority = "必达" | "期望" | "可选" | "未设置";
@@ -99,6 +100,10 @@ export interface Requirement {
   description?: string | null;
   /** VTX-351: raw issue property bag (需求状态 / 确认人 live here). */
   properties?: IssuePropertyValues;
+  /** MULT-261: shared chain stage derived from the workflow status and gate evidence. */
+  chainStage?: ChainStageResult;
+  /** MULT-261: approved pipeline:gate ids read from the root issue timeline. */
+  approvedGates?: readonly string[];
 }
 
 export interface OpenQuestionItem {

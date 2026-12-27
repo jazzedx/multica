@@ -10,9 +10,11 @@ import {
   docsScenarioComposerPlaceholder,
   docsScenarioStorageKey,
   findDocsScenario,
+  isBlankDocsConversation,
   parseScenarioAssistantReply,
   readStoredDocsScenario,
   readSessionDocsScenario,
+  readSessionDocsScenarioBinding,
   resolveScenarioAgent,
   scenarioAgentStorageKey,
   scenarioNewSessionAgentId,
@@ -102,6 +104,13 @@ describe("VTX-339 docs scenarios", () => {
       expect(scenario.artifact.trim().length).toBeGreaterThan(0);
     }
     expect(DOCS_DEFAULT_SCENARIO_ID).toBe("prd");
+    expect(DOCS_SCENARIOS.map((item) => item.artifactStorage)).toEqual([
+      "stage-doc",
+      "session-transcript",
+      "session-transcript",
+      "session-transcript",
+      "stage-doc",
+    ]);
   });
 
   it("selects the scenario composer placeholder and hint from the scenario and turn state", () => {
@@ -307,6 +316,13 @@ describe("VTX-339 docs scenarios", () => {
     expect(readStoredDocsScenario(a)).toBeNull();
   });
 
+  it("treats a conversation as blank only without an active session and without history", () => {
+    expect(isBlankDocsConversation({ activeSessionId: null, hasMessages: false })).toBe(true);
+    expect(isBlankDocsConversation({ activeSessionId: "s-1", hasMessages: false })).toBe(false);
+    expect(isBlankDocsConversation({ activeSessionId: null, hasMessages: true })).toBe(false);
+    expect(isBlankDocsConversation({ activeSessionId: "s-1", hasMessages: true })).toBe(false);
+  });
+
   it("persists the agent selection per workspace + scenario (+ project/requirement)", () => {
     const prd = scenarioAgentStorageKey({
       wsId: "ws-1",
@@ -431,9 +447,44 @@ describe("VTX-339 shared chat session linkage", () => {
 
   it("binds a scenario to a shared chat session and restores it", () => {
     expect(readSessionDocsScenario("ws-1", "p1", "s-1")).toBeNull();
+    expect(readSessionDocsScenarioBinding("ws-1", "p1", "s-1")).toBeNull();
     writeSessionDocsScenario("ws-1", "p1", "s-1", "meeting");
     expect(readSessionDocsScenario("ws-1", "p1", "s-1")).toBe("meeting");
+    expect(readSessionDocsScenarioBinding("ws-1", "p1", "s-1")).toEqual({
+      scenarioId: "meeting",
+      sinceMessageId: null,
+    });
     expect(readSessionDocsScenario("ws-1", "p2", "s-1")).toBeNull();
+  });
+
+  it("reads legacy plain scenario values and persists the sinceMessageId anchor", () => {
+    const key = "multica:docs:scenario:v1:session:ws-1:p1:s-legacy";
+    window.localStorage.setItem(key, "research");
+    expect(readSessionDocsScenarioBinding("ws-1", "p1", "s-legacy")).toEqual({
+      scenarioId: "research",
+      sinceMessageId: null,
+    });
+
+    // Switching scenario writes the new anchor.
+    writeSessionDocsScenario("ws-1", "p1", "s-legacy", "spec", "msg-9");
+    expect(readSessionDocsScenarioBinding("ws-1", "p1", "s-legacy")).toEqual({
+      scenarioId: "spec",
+      sinceMessageId: "msg-9",
+    });
+
+    // Writing the same scenario again keeps the existing anchor.
+    writeSessionDocsScenario("ws-1", "p1", "s-legacy", "spec", "msg-99");
+    expect(readSessionDocsScenarioBinding("ws-1", "p1", "s-legacy")).toEqual({
+      scenarioId: "spec",
+      sinceMessageId: "msg-9",
+    });
+    expect(readSessionDocsScenario("ws-1", "p1", "s-legacy")).toBe("spec");
+
+    // Invalid payloads are ignored.
+    window.localStorage.setItem(key, JSON.stringify({ scenarioId: "nope", sinceMessageId: "m" }));
+    expect(readSessionDocsScenarioBinding("ws-1", "p1", "s-legacy")).toBeNull();
+    window.localStorage.setItem(key, "not-json");
+    expect(readSessionDocsScenarioBinding("ws-1", "p1", "s-legacy")).toBeNull();
   });
 
   it("picks the concrete agent a new shared session is created with", () => {

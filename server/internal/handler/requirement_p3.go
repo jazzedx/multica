@@ -195,7 +195,12 @@ func p3ArtifactKind(kind, title string) string {
 // It never approves the gate; an optional clarification refreshes the report
 // and returns the updated description for persistence.
 func (h *Handler) RequirementGatePrecheck(w http.ResponseWriter, r *http.Request) {
-	if _, _, ok := h.p3RequireMember(w, r); !ok {
+	userID, workspaceID, ok := h.p3RequireMember(w, r)
+	if !ok {
+		return
+	}
+	userUUID, ok := parseUUIDOrBadRequest(w, userID, "user id")
+	if !ok {
 		return
 	}
 	var req gatePrecheckRequest
@@ -207,7 +212,6 @@ func (h *Handler) RequirementGatePrecheck(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	workspaceID := h.resolveWorkspaceID(r)
 	workspaceUUID, ok := parseUUIDOrBadRequest(w, workspaceID, "workspace id")
 	if !ok {
 		return
@@ -258,6 +262,41 @@ func (h *Handler) RequirementGatePrecheck(w http.ResponseWriter, r *http.Request
 	}
 	approved, artifacts := requirementmgmt.ReadFlowMarkers(contents)
 
+	gateID := strings.TrimSpace(req.GateID)
+	if len(req.Disputed) > 0 && gateID != "" {
+		existing := map[string]bool{}
+		for _, dispute := range requirementmgmt.ReadGateDisputes(contents) {
+			existing[dispute.GateID+":"+dispute.ItemID] = true
+		}
+		for _, raw := range req.Disputed {
+			text := strings.TrimSpace(raw)
+			if text == "" {
+				continue
+			}
+			itemID := requirementmgmt.GateDisputedItemID(gateID, text)
+			key := gateID + ":" + itemID
+			if existing[key] {
+				continue
+			}
+			content := requirementmgmt.GateDisputedComment(gateID, text)
+			if _, createErr := h.Queries.CreateComment(r.Context(), db.CreateCommentParams{
+				ID:          dbid.NewV7(),
+				IssueID:     issue.ID,
+				WorkspaceID: workspaceUUID,
+				AuthorType:  "member",
+				AuthorID:    userUUID,
+				Content:     content,
+				Type:        "comment",
+			}); createErr != nil {
+				slog.Warn("requirement precheck: record disputed item failed", append(logger.RequestAttrs(r), "error", createErr)...)
+				writeError(w, http.StatusInternalServerError, "failed to record disputed precheck item")
+				return
+			}
+			existing[key] = true
+			contents = append(contents, content)
+		}
+	}
+
 	children, err := h.Queries.ListChildIssues(r.Context(), issue.ID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load requirement children")
@@ -285,7 +324,7 @@ func (h *Handler) RequirementGatePrecheck(w http.ResponseWriter, r *http.Request
 
 	input := requirementmgmt.GatePrecheckInput{
 		RequirementType:     requirementType,
-		GateID:              strings.TrimSpace(req.GateID),
+		GateID:              gateID,
 		Description:         issue.Description.String,
 		Comments:            contents,
 		ApprovedGates:       approved,
@@ -296,6 +335,8 @@ func (h *Handler) RequirementGatePrecheck(w http.ResponseWriter, r *http.Request
 		Disputed:            req.Disputed,
 		Risks:               req.Risks,
 		KnowledgeStatus:     map[string]string{},
+		KnowledgeEntries:    map[string]requirementmgmt.GateKnowledgeEntry{},
+		Decisions:           requirementmgmt.ReadGateDecisions(contents),
 	}
 	loadedDocs := map[string]*db.Doc{}
 	for _, artifact := range artifacts {
@@ -365,7 +406,13 @@ func (h *Handler) RequirementGatePrecheck(w http.ResponseWriter, r *http.Request
 			if catalog, err := knowledgebase.LoadCatalog(r.Context(), h.Queries, workspaceUUID, util.UUIDToString(issue.ProjectID), project.Title); err == nil && catalog != nil {
 				for _, category := range catalog.Knowledge {
 					for _, entry := range category.Entries {
-						input.KnowledgeStatus[strings.ToUpper(strings.TrimSpace(entry.ID))] = entry.Status
+						upper := strings.ToUpper(strings.TrimSpace(entry.ID))
+						input.KnowledgeStatus[upper] = entry.Status
+						if upper != "" {
+							input.KnowledgeEntries[upper] = requirementmgmt.GateKnowledgeEntry{
+								ID: entry.ID, Title: entry.Title, Status: entry.Status,
+							}
+						}
 					}
 				}
 				for _, material := range catalog.Materials {

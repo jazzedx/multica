@@ -14,7 +14,10 @@ import {
 import {
   requirementLifecycleState,
   requirementOriginLabel,
+  requirementWorkbenchSlices,
+  workbenchSliceLabel,
   workbenchStatusProjection,
+  workbenchUrl,
   type WorkbenchRequirement,
 } from "../workbench-model";
 import {
@@ -27,6 +30,7 @@ import {
   type LinearPipelineOwner,
 } from "../../linear-flow/pipeline-nodes";
 import { stageOfStatusKey, type WorkbenchStageId } from "../../workflow-stages";
+import { chainStageOfRow, type ChainStageResult } from "../../stage-chain/model";
 
 /**
  * MULT-95 pure model for the dev workbench: delivery slices, G6–G9 pending
@@ -92,6 +96,8 @@ export function pendingDevGateFor(requirement: WorkbenchRequirement): DevGateId 
   const state = requirementLifecycleState(requirement);
   if (state === "released" || state === "retro_done" || state === "terminated") return null;
   const statusKey = requirement.statusKey?.trim() ?? "";
+  // The old eight-stage pipeline used station_7 as its 开发 column with gate_7.
+  if (statusKey === "station_7") return "gate_7";
   // Linear pipeline manual gates (MULT-237); the other linear nodes are not legacy gates.
   const linearNode = linearPipelineNode(statusKey);
   if (linearNode) return linearNode.manualGate ? statusKey : null;
@@ -146,6 +152,7 @@ export interface DevNodeProjectionOptions {
 export interface DevNodeProjection {
   nodeKey: string;
   nodeLabel: string;
+  chainStage: ChainStageResult;
   stageId: WorkbenchStageId | null;
   ownerKind: LinearPipelineOwner["kind"] | null;
   ownerLabel: string;
@@ -173,6 +180,7 @@ export function devNodeProjection(
   const ownerKind = owner?.kind ?? null;
   const ownerLabel = linearNodeOwnerLabel(owner, options.directory, DEV_OWNER_COPY);
   const projection = workbenchStatusProjection(requirement);
+  const chainStage = chainStageOfRow(requirement);
 
   if (projection.kind === "linear-node") {
     const node = projection.node;
@@ -180,6 +188,7 @@ export function devNodeProjection(
     return {
       nodeKey: node.key,
       nodeLabel: node.label,
+      chainStage,
       stageId: stageOfStatusKey(node.key),
       ownerKind,
       ownerLabel,
@@ -198,6 +207,7 @@ export function devNodeProjection(
     return {
       nodeKey: statusKey,
       nodeLabel: requirement.status?.trim() || "待识别节点",
+      chainStage,
       stageId: null,
       ownerKind,
       ownerLabel,
@@ -213,6 +223,7 @@ export function devNodeProjection(
   return {
     nodeKey: statusKey,
     nodeLabel: requirement.status?.trim() || statusKey,
+    chainStage,
     stageId: stageOfStatusKey(statusKey),
     ownerKind,
     ownerLabel,
@@ -484,4 +495,54 @@ export function releaseRequirements(
 ): WorkbenchRequirement[] {
   const groups = groupDeliveryRequirements(requirements);
   return [...groups.released, ...groups.retro_done];
+}
+
+/** 占位分组最多直接列出的条目数，超出部分提示去文档工作台查看。 */
+export const PENDING_ANALYSIS_ITEM_LIMIT = 5;
+
+/**
+ * 研发工作台「待分析通过」候选：仍在文档工作台切片、且不在研发切片中的需求。
+ * - 纯函数、无 React / 无 I/O，保持入参顺序。
+ * - 文档切片口径与 sliceRequirements(projectRows, "docs") 同源；
+ *   同时排除 devRequirements 中的 id，防止过期 workbenchSlices 造成双重展示。
+ */
+export function pendingAnalysisRequirements(
+  projectRequirements: readonly WorkbenchRequirement[],
+  devRequirements: readonly WorkbenchRequirement[],
+): WorkbenchRequirement[] {
+  const devIds = new Set(devRequirements.map((row) => row.id));
+  return projectRequirements.filter((row) => {
+    if (devIds.has(row.id)) return false;
+    const slices = requirementWorkbenchSlices(row);
+    return slices.includes("docs") && !slices.includes("dev");
+  });
+}
+
+/**
+ * 占位项「当前阶段」文案：
+ * 1) candidate / analyzing 阶段优先取文档切片标签（backlog / todo 等线性节点也统一显示
+ *    「待分析」，analyzing 显示「分析中」），与文档工作台口径保持一致；
+ * 2) 其他阶段优先线性流程节点：linearNodeLabel(statusKey)；
+ * 3) 再取文档切片标签 workbenchSliceLabel("docs", row)；
+ * 4) 兜底 requirement.status?.trim() || "待分析"。
+ */
+export function pendingAnalysisStageLabel(requirement: WorkbenchRequirement): string {
+  const state = requirementLifecycleState(requirement);
+  if (state === "candidate" || state === "analyzing") {
+    return workbenchSliceLabel("docs", requirement);
+  }
+  return (
+    linearNodeLabel(requirement.statusKey) ??
+    workbenchSliceLabel("docs", requirement) ??
+    (requirement.status?.trim() || "待分析")
+  );
+}
+
+/** 文档工作台深链：复用既有 req 选中契约，不新增 URL 参数。 */
+export function pendingAnalysisDocsHref(
+  slug: string,
+  projectId: string,
+  requirementId?: string | null,
+): string {
+  return workbenchUrl(slug, "docs", { project: projectId, req: requirementId ?? null });
 }

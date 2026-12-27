@@ -8,8 +8,11 @@
  * `split-model.ts` and the source options from `analysis-model.ts`.
  */
 
-import type { SplitSourceOption } from "./analysis-model";
+import type { AnalysisComment, SplitSourceOption } from "./analysis-model";
+import { stageDocForRequirement, type DocsCatalog } from "./model";
 import type { SplitDraftChild, SplitSuggestion } from "./split-model";
+
+export type SplitArtifactStoryStatus = "accepted" | "pending" | "merged";
 
 export interface SplitArtifactStory {
   /** Stable position identifier (`S1`, `S2`, …) after ordering. */
@@ -22,6 +25,10 @@ export interface SplitArtifactStory {
   independentAcceptance: boolean;
   independentDelivery: boolean;
   origin: "ai" | "manual";
+  /** Optional acceptance wording from AI suggestions or draft snapshots. */
+  acceptance?: string;
+  /** Target story id when this row was merged as a read-only placeholder. */
+  mergedInto?: string;
 }
 
 export interface SplitArtifactFeature {
@@ -81,6 +88,7 @@ export function splitArtifactStoriesFromSuggestions(
     independentAcceptance: suggestion.independentAcceptance === true,
     independentDelivery: suggestion.independentDelivery === true,
     origin: "ai" as const,
+    ...(suggestion.acceptance?.trim() ? { acceptance: suggestion.acceptance.trim() } : {}),
   }));
 }
 
@@ -97,14 +105,22 @@ export function splitArtifactStoriesFromDraft(
     independentAcceptance: child.independentAcceptance === true,
     independentDelivery: child.independentDelivery === true,
     origin: "ai" as const,
+    ...(child.acceptance?.trim() ? { acceptance: child.acceptance.trim() } : {}),
   }));
+}
+
+/** Stories that are not merged placeholders, used for checks and creation. */
+export function splitArtifactActiveStories(
+  stories: readonly SplitArtifactStory[],
+): SplitArtifactStory[] {
+  return stories.filter((story) => !story.mergedInto?.trim());
 }
 
 /** Stories back to the existing draft shape for saving / creating L1 children. */
 export function splitArtifactDraftChildren(
   stories: readonly SplitArtifactStory[],
 ): SplitDraftChild[] {
-  return stories.map((story) => ({
+  return splitArtifactActiveStories(stories).map((story) => ({
     title: story.title,
     ...(story.feature.trim() ? { feature: story.feature.trim() } : {}),
     scope: story.scope,
@@ -117,12 +133,112 @@ export function splitArtifactDraftChildren(
 }
 
 /**
+ * Logical split record version derived from real timeline records:
+ * confirmed `analysis:split-draft` snapshots count one each, a trailing draft
+ * after the last confirmed record adds one pending version. Legacy
+ * `analysis:split` confirmation comments only count when no confirmed draft
+ * snapshot exists. Returns null when there is no real record at all.
+ */
+export function splitArtifactVersion(
+  comments: readonly AnalysisComment[],
+  requirementId: string,
+): number | null {
+  const wanted = requirementId.trim().toUpperCase();
+  if (!wanted) return null;
+  const ordered = comments
+    .map((comment, index) => ({ comment, index }))
+    .sort(
+      (left, right) =>
+        (left.comment.created_at ?? "").localeCompare(right.comment.created_at ?? "") ||
+        left.index - right.index,
+    )
+    .map((entry) => entry.comment);
+  const events: ("draft" | "confirmedDraft" | "legacy")[] = [];
+  for (const comment of ordered) {
+    const content = (comment.content ?? "").replace(/\r\n?/g, "\n");
+    const draftMatch = SPLIT_DRAFT_MARKER.exec(content);
+    if (draftMatch) {
+      const attributes = markerAttributes(draftMatch[1] ?? "");
+      if ((attributes.requirement ?? "").toUpperCase() !== wanted) continue;
+      const state = (attributes.state ?? "").toLowerCase();
+      if (state === "draft") events.push("draft");
+      else if (state === "confirmed") events.push("confirmedDraft");
+      continue;
+    }
+    const confirmMatch = SPLIT_CONFIRM_MARKER.exec(content);
+    if (!confirmMatch) continue;
+    const attributes = markerAttributes(confirmMatch[1] ?? "");
+    if ((attributes.requirement ?? "").toUpperCase() !== wanted) continue;
+    if ((attributes.confirmed ?? "").toLowerCase() === "true") events.push("legacy");
+  }
+  const hasConfirmedDraft = events.includes("confirmedDraft");
+  const confirmedCount = events.filter((event) =>
+    hasConfirmedDraft ? event === "confirmedDraft" : event === "legacy",
+  ).length;
+  let lastConfirmed = -1;
+  for (let index = 0; index < events.length; index += 1) {
+    const event = events[index]!;
+    if (hasConfirmedDraft ? event === "confirmedDraft" : event === "legacy") lastConfirmed = index;
+  }
+  const pendingDraft = events.some(
+    (event, index) => event === "draft" && index > lastConfirmed,
+  );
+  const total = confirmedCount + (pendingDraft ? 1 : 0);
+  return total > 0 ? total : null;
+}
+
+const SPLIT_DRAFT_MARKER = /<!--\s*analysis:split-draft\s+([^>]*?)\s*-->/;
+const SPLIT_CONFIRM_MARKER = /<!--\s*analysis:split\s+([^>]*?)\s*-->/;
+const MARKER_ATTRIBUTE = /([a-zA-Z_][\w-]*)=([^\s>]+)/g;
+
+function markerAttributes(raw: string): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const match of raw.matchAll(MARKER_ATTRIBUTE)) {
+    values[match[1] ?? ""] = match[2] ?? "";
+  }
+  return values;
+}
+
+/** Source PRD of the requirement: newest PRD stage doc with a real revision. */
+export function splitArtifactPrdSource(
+  catalog: DocsCatalog | null,
+  requirementId: string,
+): { docId: string | null; revision: number } | null {
+  if (!catalog) return null;
+  const doc = stageDocForRequirement(catalog.stageDocs, requirementId, "PRD");
+  if (!doc) return null;
+  const revision = doc.revision;
+  if (typeof revision !== "number" || !Number.isInteger(revision) || revision <= 0) return null;
+  return { docId: doc.docId, revision };
+}
+
+/** Acceptance summary: explicit text first, booleans as a deterministic fallback. */
+export function splitArtifactStoryAcceptance(story: SplitArtifactStory): string | null {
+  const explicit = story.acceptance?.trim();
+  if (explicit) return explicit;
+  const parts: string[] = [];
+  if (story.independentAcceptance) parts.push("可独立验收");
+  if (story.independentDelivery) parts.push("可独立交付");
+  return parts.length > 0 ? parts.join("、") : null;
+}
+
+/** Per-story status shared by the tree row and the detail section. */
+export function splitArtifactStoryStatus(
+  story: SplitArtifactStory,
+  decisions: readonly SplitArtifactDecision[],
+): SplitArtifactStoryStatus {
+  if (story.mergedInto?.trim()) return "merged";
+  const pending = decisions.some(
+    (decision) => decision.storyId === story.id || decision.targetStoryId === story.id,
+  );
+  return pending ? "pending" : "accepted";
+}
+
+/**
  * Orders stories by smallest deliverable slice: items that are independently
  * acceptable and deliverable first, everything else keeps its original order.
  */
-export function orderSplitArtifactStories(
-  stories: readonly SplitArtifactStory[],
-): SplitArtifactStory[] {
+function sortByDeliverable(stories: readonly SplitArtifactStory[]): SplitArtifactStory[] {
   const ranked = stories.map((story, index) => ({ story, index }));
   ranked.sort((left, right) => {
     const leftScore = (left.story.independentAcceptance ? 1 : 0) + (left.story.independentDelivery ? 2 : 0);
@@ -130,7 +246,13 @@ export function orderSplitArtifactStories(
       (right.story.independentAcceptance ? 1 : 0) + (right.story.independentDelivery ? 2 : 0);
     return rightScore - leftScore || left.index - right.index;
   });
-  return ranked.map(({ story }, index) => ({
+  return ranked.map((entry) => entry.story);
+}
+
+export function orderSplitArtifactStories(
+  stories: readonly SplitArtifactStory[],
+): SplitArtifactStory[] {
+  return sortByDeliverable(stories).map((story, index) => ({
     ...story,
     id: `S${index + 1}`,
   }));
@@ -184,7 +306,9 @@ export function splitArtifactPrecheck(
   const items: SplitArtifactPrecheckItem[] = [];
   let validRefs = 0;
   let totalRefs = 0;
-  for (const story of stories) {
+  let checkedStories = 0;
+  for (const story of splitArtifactActiveStories(stories)) {
+    checkedStories += 1;
     const sources = story.sources.map((source) => source.trim()).filter(Boolean);
     if (sources.length === 0) {
       items.push({ id: `${story.id}:missing`, storyId: story.id, source: null, kind: "missing" });
@@ -205,7 +329,7 @@ export function splitArtifactPrecheck(
     }
   }
   const checks: string[] = [];
-  checks.push(`已校验来源 ${validRefs}/${totalRefs} 条，覆盖 ${stories.length - items.filter((item) => item.kind === "missing").length}/${stories.length} 个拆分项`);
+  checks.push(`已校验来源 ${validRefs}/${totalRefs} 条，覆盖 ${checkedStories - items.filter((item) => item.kind === "missing").length}/${checkedStories} 个拆分项`);
   if (items.length > 0) {
     checks.push("逐条补齐或移除无效来源后，才能接受拆分建议");
   }
@@ -247,7 +371,7 @@ const OVERLAP_THRESHOLD = 0.45;
 export function splitArtifactDecisions(
   stories: readonly SplitArtifactStory[],
 ): SplitArtifactDecision[] {
-  const ordered = orderSplitArtifactStories(stories);
+  const ordered = sortByDeliverable(splitArtifactActiveStories(stories));
   const decisions: SplitArtifactDecision[] = [];
   for (let later = 1; later < ordered.length; later += 1) {
     const candidate = ordered[later]!;
@@ -270,7 +394,11 @@ export function splitArtifactDecisions(
   return decisions;
 }
 
-/** Merges `storyId` into `targetStoryId`, returning the updated story list. */
+/**
+ * Merges `storyId` into `targetStoryId`. The source row stays in place as a
+ * read-only placeholder carrying `mergedInto = targetStoryId`; the target
+ * absorbs the source's references, scope and independence flags.
+ */
 export function mergeSplitArtifactStory(
   stories: readonly SplitArtifactStory[],
   storyId: string,
@@ -279,6 +407,7 @@ export function mergeSplitArtifactStory(
   const source = stories.find((story) => story.id === storyId);
   const target = stories.find((story) => story.id === targetStoryId);
   if (!source || !target || source.id === target.id) return [...stories];
+  if (source.mergedInto || target.mergedInto) return [...stories];
   const mergedSources = [...target.sources];
   for (const ref of source.sources) {
     if (!mergedSources.some((item) => item.toUpperCase() === ref.toUpperCase())) mergedSources.push(ref);
@@ -287,19 +416,19 @@ export function mergeSplitArtifactStory(
     .map((part) => part.trim())
     .filter(Boolean)
     .join("；");
-  return stories
-    .filter((story) => story.id !== source.id)
-    .map((story) =>
-      story.id === target.id
-        ? {
-            ...story,
-            sources: mergedSources,
-            scope: mergedScope,
-            independentAcceptance: story.independentAcceptance && source.independentAcceptance,
-            independentDelivery: story.independentDelivery && source.independentDelivery,
-          }
-        : story,
-    );
+  return stories.map((story) => {
+    if (story.id === source.id) return { ...story, mergedInto: targetStoryId };
+    if (story.id === target.id) {
+      return {
+        ...story,
+        sources: mergedSources,
+        scope: mergedScope,
+        independentAcceptance: story.independentAcceptance && source.independentAcceptance,
+        independentDelivery: story.independentDelivery && source.independentDelivery,
+      };
+    }
+    return story;
+  });
 }
 
 /** Whether the split list can be accepted (sources checked, decisions settled). */
@@ -308,5 +437,7 @@ export function splitArtifactCanAccept(
   precheck: SplitArtifactPrecheck,
   decisions: readonly SplitArtifactDecision[],
 ): boolean {
-  return stories.length > 0 && precheck.passed && decisions.length === 0;
+  return (
+    splitArtifactActiveStories(stories).length > 0 && precheck.passed && decisions.length === 0
+  );
 }

@@ -7,7 +7,7 @@
  * never present a full 100% coverage.
  */
 import { parseMaterialMeta } from "./evidence-model";
-import { buildOutlineCoverage } from "./gap-model";
+import { buildOutlineCoverage, type OutlineGroupCoverage } from "./gap-model";
 import {
   entryReviewState,
   isMaterialExtracted,
@@ -70,15 +70,27 @@ export interface KnowledgeCoverageCategory {
   covered: boolean;
 }
 
+/** Primary coverage caliber: the 21-item standard research outline. */
+export interface OutlineCoverageSummary {
+  covered: number;
+  total: number;
+  missing: number;
+  /** Outline coverage percent (primary display value). */
+  percent: number;
+  /** 7-group outline progress from `buildOutlineCoverage(catalog).groups`. */
+  groups: readonly OutlineGroupCoverage[];
+}
+
 export interface KnowledgeCoverage {
   state: KnowledgeCoverageState;
+  /** Compatibility field: category coverage (auxiliary caliber). */
   percent: number;
   coveredCategories: number;
   categoryCount: number;
   pendingReviewCategories: number;
   missingCategories: readonly string[];
   categoryCoverage: readonly KnowledgeCoverageCategory[];
-  outline: { covered: number; total: number; missing: number };
+  outline: OutlineCoverageSummary;
   refinement: CoverageRefinementCounts;
   /** Only `state === "complete"` may present the full 100% bar. */
   canShowFull: boolean;
@@ -210,10 +222,12 @@ export function buildKnowledgeCoverage(input: {
 
   const refinement = resolveCoverageRefinement(catalog, input.refinement ?? null);
   const outlineCoverage = buildOutlineCoverage(catalog);
-  const outline = {
+  const outline: OutlineCoverageSummary = {
     covered: outlineCoverage.covered,
     total: outlineCoverage.total,
     missing: outlineCoverage.missing.length,
+    percent: outlineCoverage.percent,
+    groups: outlineCoverage.groups,
   };
 
   let state: KnowledgeCoverageState;
@@ -221,7 +235,7 @@ export function buildKnowledgeCoverage(input: {
     state = "empty";
   } else if (refinement.blocking > 0) {
     state = "pending";
-  } else if (coveredCategories === categoryCount && outline.missing === 0) {
+  } else if (outline.missing === 0) {
     state = "complete";
   } else {
     state = "partial";

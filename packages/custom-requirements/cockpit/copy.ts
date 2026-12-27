@@ -61,6 +61,7 @@ export const COCKPIT_COPY = {
   colId: "需求号",
   colTitle: "标题",
   colSlice: "切片",
+  colStage: "当前阶段",
   colStatus: "当前状态",
   colOrigin: "来源",
   colPriority: "重要度",
