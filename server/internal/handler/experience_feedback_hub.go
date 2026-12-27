@@ -270,15 +270,22 @@ func feedbackBodyReferencesAttachment(body string, attachmentID pgtype.UUID) boo
 // pointed to the hub instead.
 func (a experienceFeedbackAccess) canManage() bool { return a.isHubMember && a.isHub }
 
-// seesHub reports whether the viewer reads every feedback in the hub. Hub
-// members do from any workspace; everyone else sees their visible slice.
+// seesHub reports whether the viewer is a member of the hub workspace. It
+// governs hub-only affordances (managing, hub links, task-derived details),
+// not how much feedback the list shows.
 func (a experienceFeedbackAccess) seesHub() bool { return a.isHubMember }
 
-// canSee reports whether the viewer may read this row: hub members see every
-// feedback in the hub, everyone else sees feedback sourced from their own
-// workspace plus what they reported themselves.
+// readsWholeHub reports whether the viewer reads every feedback in the hub:
+// only from the hub workspace itself. From any other workspace the viewer
+// sees its visible slice — feedback sourced from that workspace plus what
+// they reported themselves — even when they are a hub member (VTX-452).
+func (a experienceFeedbackAccess) readsWholeHub() bool { return a.isHub }
+
+// canSee reports whether the viewer may read this row: from the hub
+// workspace, every feedback in the hub; from another workspace, feedback
+// sourced from that workspace plus what the viewer reported themselves.
 func (a experienceFeedbackAccess) canSee(row db.ExperienceFeedback) bool {
-	if a.isHubMember {
+	if a.readsWholeHub() {
 		return true
 	}
 	if uuidToString(row.ReporterUserID) == a.viewerID {
