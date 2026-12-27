@@ -156,6 +156,12 @@ printf '%s\n' '{"v":1,"type":"result","request_id":"task-stop","status":"`+tc.st
 			if result.SessionID != "session-stop" {
 				t.Fatalf("session id = %q, want session-stop", result.SessionID)
 			}
+			// VTX-461: the raw provider stop reason must survive the adapter
+			// even when the status was downgraded, so the server can classify
+			// and display the real end reason.
+			if result.StopReason != tc.stopReason {
+				t.Fatalf("stop reason = %q, want %q", result.StopReason, tc.stopReason)
+			}
 			if tc.wantStatus == "failed" && tc.stopReason != "" {
 				if reason := taskfailure.Classify(result.Error); reason == taskfailure.ReasonAgentContextOverflow {
 					t.Fatalf("truncation error must not classify as context overflow: %q", result.Error)

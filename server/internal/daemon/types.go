@@ -6,6 +6,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/runtimeapps"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 	"github.com/multica-ai/multica/server/pkg/remotemcp"
+	"github.com/multica-ai/multica/server/pkg/runoutcome"
 )
 
 // AgentEntry describes a single available agent CLI.
@@ -118,16 +119,16 @@ type Task struct {
 	// order. Rendered into the brief's status-command line; empty (including on
 	// old servers that never send the field) keeps the brief byte-identical to
 	// the built-in-only form. IssueStatusesOmitted is the cap overflow count.
-	IssueStatuses                 []IssueStatusData      `json:"issue_statuses,omitempty"`
-	IssueStatusesOmitted          int                    `json:"issue_statuses_omitted,omitempty"`
-	ParkedStatusKeys              *[]string              `json:"parked_status_keys,omitempty"`
-	ProjectWorkflow               *ProjectWorkflowData   `json:"project_workflow,omitempty"`
-	ThreadName                    string                 `json:"thread_name,omitempty"` // semantic title for provider-native session/thread history
-	Agent                         *AgentData             `json:"agent,omitempty"`
-	ModelOverride                 string                 `json:"model_override,omitempty"`     // claim-time snapshot of the agent's persistent OpenClaw model override
-	ConnectedApps                 []ConnectedAppData     `json:"connected_apps,omitempty"`     // per-run app capabilities mounted through runtime MCP overlays
-	AppsGatewayToken              string                 `json:"apps_gateway_token,omitempty"` // task-scoped run token minted for daemon-managed CLI app auth sidecars
-	Repos                         []RepoData             `json:"repos,omitempty"`
+	IssueStatuses        []IssueStatusData    `json:"issue_statuses,omitempty"`
+	IssueStatusesOmitted int                  `json:"issue_statuses_omitted,omitempty"`
+	ParkedStatusKeys     *[]string            `json:"parked_status_keys,omitempty"`
+	ProjectWorkflow      *ProjectWorkflowData `json:"project_workflow,omitempty"`
+	ThreadName           string               `json:"thread_name,omitempty"` // semantic title for provider-native session/thread history
+	Agent                *AgentData           `json:"agent,omitempty"`
+	ModelOverride        string               `json:"model_override,omitempty"`     // claim-time snapshot of the agent's persistent OpenClaw model override
+	ConnectedApps        []ConnectedAppData   `json:"connected_apps,omitempty"`     // per-run app capabilities mounted through runtime MCP overlays
+	AppsGatewayToken     string               `json:"apps_gateway_token,omitempty"` // task-scoped run token minted for daemon-managed CLI app auth sidecars
+	Repos                []RepoData           `json:"repos,omitempty"`
 	// ReviewSHA is the commit this run is pinned to: the head of the pull
 	// request under review, empty when the issue has no linked PR. The server
 	// has always resolved it for the reviewer-loop dedup (TEN-356) but never
@@ -145,7 +146,7 @@ type Task struct {
 	IsLeaderTask                  bool                   `json:"is_leader_task,omitempty"`                   // true when executing in the squad-leader coordinator role
 	LeaderRoleResolved            bool                   `json:"leader_role_resolved,omitempty"`             // server capability: IsLeaderTask/SquadID authoritatively answer "is this a leader run". Absent on servers predating it — those before #4951 never sent is_leader_task at all, later ones send it without this guarantee — so taskIsSquadLeader falls back to the briefing marker for both (MUL-5811)
 	DocsEnabled                   bool                   `json:"docs_enabled,omitempty"`                     // whether the server serves Docs; current servers always send true. Absent on servers predating it, or false where an older server's docs_v1 flag was off: the brief leaves out the `multica doc` and mention://doc lines
-	AgentQuestionsEnabled         bool                   `json:"agent_questions_enabled,omitempty"`         // whether the server takes agent questions (MUL-7067); current servers always send true. Absent on older servers, or false where an older server's agent_questions flag was off: the brief leaves out `multica issue question ask`
+	AgentQuestionsEnabled         bool                   `json:"agent_questions_enabled,omitempty"`          // whether the server takes agent questions (MUL-7067); current servers always send true. Absent on older servers, or false where an older server's agent_questions flag was off: the brief leaves out `multica issue question ask`
 	PriorSessionID                string                 `json:"prior_session_id,omitempty"`                 // Claude session ID from a previous task on this issue
 	PriorWorkDir                  string                 `json:"prior_work_dir,omitempty"`                   // work_dir from a previous task on this issue
 	PriorSessionResumeUnavailable bool                   `json:"prior_session_resume_unavailable,omitempty"` // MUL-5305: server signals a more recent Codex session was withheld (rollout missing) and PriorSessionID (if any) is an older fallback; the run must disclose the continuity gap even if that older session resumes cleanly. Absent/false on old servers.
@@ -426,6 +427,9 @@ type TaskResult struct {
 	// precisely when the abandoned id would otherwise stay selectable.
 	RetiredSessionID string           `json:"-"`
 	Usage            []TaskUsageEntry `json:"usage,omitempty"` // per-model token usage
+	// Outcome carries the structured end-of-run description (raw stop reason,
+	// unified class, resume outcome) to the terminal callback.
+	Outcome *runoutcome.Outcome `json:"-"`
 }
 
 // PluginHookTool is one agent-trigger plugin hook, as the agent will see it.

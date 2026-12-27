@@ -3593,7 +3593,7 @@ func runIssueRuns(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
-	headers := []string{"ID", "AGENT", "STATUS", "STARTED", "COMPLETED", "ERROR"}
+	headers := []string{"ID", "AGENT", "STATUS", "STOP REASON", "STARTED", "COMPLETED", "ERROR"}
 	rows := make([][]string, 0, len(runs))
 	for _, r := range runs {
 		started := issueTableTime(strVal(r, "started_at"))
@@ -3607,6 +3607,7 @@ func runIssueRuns(cmd *cobra.Command, args []string) error {
 			displayID(strVal(r, "id"), fullID),
 			actors.agent(strVal(r, "agent_id")),
 			strVal(r, "status"),
+			runStopReasonLabel(strVal(r, "stop_reason"), strVal(r, "stop_reason_class")),
 			started,
 			completed,
 			errMsg,
@@ -3614,6 +3615,22 @@ func runIssueRuns(cmd *cobra.Command, args []string) error {
 	}
 	cli.PrintTable(os.Stdout, headers, rows)
 	return nil
+}
+
+// runStopReasonLabel renders the stop reason column: the unified class with
+// the raw provider value in parentheses when the two differ, so an operator
+// can tell "output limit" from "completed" without reading the JSON body.
+func runStopReasonLabel(raw, class string) string {
+	switch {
+	case class == "" && raw == "":
+		return "-"
+	case class == "":
+		return raw
+	case raw == "" || strings.EqualFold(raw, class):
+		return class
+	default:
+		return class + " (" + raw + ")"
+	}
 }
 
 func runIssueUsage(cmd *cobra.Command, args []string) error {

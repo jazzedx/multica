@@ -250,6 +250,7 @@ type AgentTaskQueue struct {
 	TranscriptPurgedBy pgtype.UUID        `json:"transcript_purged_by"`
 	FirstDispatchedAt  pgtype.Timestamptz `json:"first_dispatched_at"`
 	RequesterTimezone  pgtype.Text        `json:"requester_timezone"`
+	Outcome            []byte             `json:"outcome"`
 }
 
 type AgentToLabel struct {
@@ -1422,6 +1423,12 @@ type GithubPullRequestCheckSuite struct {
 	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
 }
 
+type GlobalAdmin struct {
+	UserID      pgtype.UUID        `json:"user_id"`
+	AppointedBy pgtype.UUID        `json:"appointed_by"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
 type InboxItem struct {
 	ID            pgtype.UUID        `json:"id"`
 	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
@@ -2335,6 +2342,29 @@ type RepositoryActivityHistory struct {
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 }
 
+type RepositoryActivitySnapshot struct {
+	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
+	RepositoryID string             `json:"repository_id"`
+	CacheScope   string             `json:"cache_scope"`
+	WindowKind   string             `json:"window_kind"`
+	SinceAt      pgtype.Timestamptz `json:"since_at"`
+	UntilAt      pgtype.Timestamptz `json:"until_at"`
+	History      []byte             `json:"history"`
+	HeadSha      string             `json:"head_sha"`
+	RefreshedAt  pgtype.Timestamptz `json:"refreshed_at"`
+	ObservedAt   pgtype.Timestamptz `json:"observed_at"`
+}
+
+type RepositoryCodeAuthorBinding struct {
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	AuthorKey   string             `json:"author_key"`
+	AuthorName  string             `json:"author_name"`
+	UserID      pgtype.UUID        `json:"user_id"`
+	CreatedBy   pgtype.UUID        `json:"created_by"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
 type RepositoryCommitStat struct {
 	RepositoryID string             `json:"repository_id"`
 	Sha          string             `json:"sha"`
@@ -2929,6 +2959,74 @@ type WeixinLoginSession struct {
 	LeaseExpiresAt  pgtype.Timestamptz `json:"lease_expires_at"`
 	ExpiresAt       pgtype.Timestamptz `json:"expires_at"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
+type WelinkDeliveryLog struct {
+	ID            pgtype.UUID        `json:"id"`
+	QueueID       pgtype.UUID        `json:"queue_id"`
+	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
+	Event         string             `json:"event"`
+	RecipientID   string             `json:"recipient_id"`
+	RecipientName pgtype.Text        `json:"recipient_name"`
+	RecipientKind string             `json:"recipient_kind"`
+	Status        string             `json:"status"`
+	Code          pgtype.Text        `json:"code"`
+	ErrMsg        pgtype.Text        `json:"err_msg"`
+	Attempts      int32              `json:"attempts"`
+	NextAttemptAt pgtype.Timestamptz `json:"next_attempt_at"`
+	DeliveredAt   pgtype.Timestamptz `json:"delivered_at"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
+type WelinkInstallation struct {
+	ID                 pgtype.UUID        `json:"id"`
+	AppID              pgtype.Text        `json:"app_id"`
+	AppSecretEncrypted []byte             `json:"app_secret_encrypted"`
+	Status             string             `json:"status"`
+	InstalledAt        pgtype.Timestamptz `json:"installed_at"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+}
+
+type WelinkNotifyPolicy struct {
+	ID           pgtype.UUID        `json:"id"`
+	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
+	Event        string             `json:"event"`
+	MinLevel     pgtype.Text        `json:"min_level"`
+	RecipientIds []byte             `json:"recipient_ids"`
+	Channel      string             `json:"channel"`
+	UpdatedBy    pgtype.UUID        `json:"updated_by"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
+type WelinkPushQueue struct {
+	ID            pgtype.UUID        `json:"id"`
+	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
+	Event         string             `json:"event"`
+	EventRef      string             `json:"event_ref"`
+	PolicyID      pgtype.UUID        `json:"policy_id"`
+	RecipientKind string             `json:"recipient_kind"`
+	RecipientID   string             `json:"recipient_id"`
+	Payload       []byte             `json:"payload"`
+	Status        string             `json:"status"`
+	Attempts      int32              `json:"attempts"`
+	NextAttemptAt pgtype.Timestamptz `json:"next_attempt_at"`
+	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
+	LastError     pgtype.Text        `json:"last_error"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
+type WelinkUserBinding struct {
+	ID           pgtype.UUID        `json:"id"`
+	UserID       pgtype.UUID        `json:"user_id"`
+	WelinkUserID pgtype.Text        `json:"welink_user_id"`
+	Source       string             `json:"source"`
+	Status       string             `json:"status"`
+	BoundAt      pgtype.Timestamptz `json:"bound_at"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 }
 
 type WorkflowReuse struct {

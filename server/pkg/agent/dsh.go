@@ -377,7 +377,12 @@ type dshRunState struct {
 	frameCount    int
 	invalidFrames int
 	usage         map[string]TokenUsage
-	result        *Result
+	// lastTurnOutputTokens is the output_tokens of the newest usage frame;
+	// runOutputTokens accumulates every usage frame's output tokens.
+	lastTurnOutputTokens int64
+	runOutputTokens      int64
+	hasOutputTokens      bool
+	result               *Result
 }
 
 func handleDshFrame(frame dshFrame, requestID string, ch chan<- Message, state *dshRunState) {
@@ -423,6 +428,9 @@ func handleDshFrame(frame dshFrame, requestID string, ch chan<- Message, state *
 			usage.CacheWriteTokens += frame.CacheWriteTokens
 			state.usage[key] = usage
 		}
+		state.lastTurnOutputTokens = frame.OutputTokens
+		state.runOutputTokens += frame.OutputTokens
+		state.hasOutputTokens = true
 	case "protocol_error":
 		state.protocolError = strings.TrimSpace(frame.Code + ": " + frame.Message)
 	case "result":
@@ -469,6 +477,16 @@ func handleDshFrame(frame dshFrame, requestID string, ch chan<- Message, state *
 		state.result = &Result{
 			Status: status, Output: frame.Output, Error: errorText,
 			SessionID: frame.SessionID, Usage: state.usage, ResumeRejected: frame.ResumeRejected,
+			// Preserve the provider's raw end-of-turn reason verbatim even
+			// when the status was downgraded above: the classification and
+			// the original value are both carried to the server.
+			StopReason: frame.StopReason,
+		}
+		if state.hasOutputTokens {
+			last := state.lastTurnOutputTokens
+			run := state.runOutputTokens
+			state.result.LastTurnOutputTokens = &last
+			state.result.RunOutputTokens = &run
 		}
 		if state.result.SessionID == "" {
 			state.result.SessionID = state.sessionID

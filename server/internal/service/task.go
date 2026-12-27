@@ -5476,6 +5476,7 @@ func (s *TaskService) CompleteTaskWithTransition(ctx context.Context, taskID pgt
 			BranchName:            pgtype.Text{String: branchName, Valid: branchName != ""},
 			SessionRolloutMissing: sessionRolloutMissing,
 			RetiredSessionID:      pgtype.Text{String: retiredSessionID, Valid: retiredSessionID != ""},
+			Outcome:               completeTaskOutcomeBytes(result),
 		})
 		if err != nil {
 			return err
@@ -6052,6 +6053,7 @@ func (s *TaskService) failTaskWithTransition(ctx context.Context, taskID pgtype.
 			BranchName:            pgtype.Text{String: report.BranchName, Valid: report.BranchName != ""},
 			SessionRolloutMissing: report.SessionRolloutMissing,
 			RetiredSessionID:      pgtype.Text{String: report.RetiredSessionID, Valid: report.RetiredSessionID != ""},
+			Outcome:               failTaskOutcomeBytes(report, errMsg),
 		})
 		if errors.Is(err, pgx.ErrNoRows) && failureReason == taskfailure.ReasonProcessCleanupUnconfirmed.String() {
 			t, err = qtx.FailCancelledTaskProcessCleanup(ctx, db.FailCancelledTaskProcessCleanupParams{ID: taskID, ErrorMessage: errMsg})
@@ -8627,6 +8629,9 @@ func taskEvent(eventType, workspaceID string, task db.AgentTaskQueue, extra ...m
 	// doc_id lets an open doc refresh its discussions' run status.
 	if task.DocID.Valid {
 		payload["doc_id"] = util.UUIDToString(task.DocID)
+	}
+	for key, value := range taskOutcomeEventFields(task) {
+		payload[key] = value
 	}
 	for _, fields := range extra {
 		for key, value := range fields {

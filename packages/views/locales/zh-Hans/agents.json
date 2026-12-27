@@ -1024,6 +1024,15 @@
     "cancelled_by_system": "已由系统取消",
     "cancelled_by_actor": "已由 {{name}} 取消",
     "reason_with_target": "{{reason}}（{{target}}）",
+    "stop_reasons": {
+      "completed": "正常完成",
+      "output_limit": "输出达限，未完成",
+      "cancelled": "已取消",
+      "interrupted": "运行中断",
+      "error": "明确错误",
+      "unreported": "原因未上报",
+      "unknown": "未识别的停止原因"
+    },
     "reasons": {
       "queued_expired": "排队已过期",
       "runtime_offline": "守护进程离线",
