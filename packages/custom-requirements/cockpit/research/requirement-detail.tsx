@@ -16,10 +16,15 @@ import type { WorkbenchRequirement } from "../workbench-model";
 import { RequirementSectionEditor } from "./requirement-section-editor";
 import {
   allowedTransitions,
-  confirmerOf,
+  firstRequirementEvidence,
+  formatRequirementDate,
+  formatRequirementDateTime,
   hasRequirementProperties,
   parseRequirementSections,
+  requirementConfirmerDisplay,
+  requirementEvidenceDisplay,
   requirementEvidenceRefs,
+  requirementFlowSteps,
   requirementStateOf,
   type ConfirmerRole,
   type RequirementSectionField,
@@ -78,9 +83,14 @@ export function RequirementDetailPanel({
   const description = requirement.description ?? "";
   const sections = useMemo(() => parseRequirementSections(description), [description]);
   const state = requirementStateOf(requirement, definitions);
-  const confirmer = confirmerOf(requirement, definitions);
+  const confirmer = requirementConfirmerDisplay(requirement, definitions);
   const transitions = allowedTransitions(state);
   const propertiesReady = hasRequirementProperties(definitions);
+  const firstEvidence = useMemo(
+    () => requirementEvidenceDisplay(catalog, firstRequirementEvidence(description)),
+    [catalog, description],
+  );
+  const flowSteps = requirementFlowSteps(state);
   const evidence = useMemo(() => requirementEvidenceRefs(description), [description]);
   const trace = useMemo(() => parseSourceTrace(description), [description]);
   const knowledgeEntries = useMemo(
@@ -93,7 +103,7 @@ export function RequirementDetailPanel({
   }));
   const [note, setNote] = useState("");
   const [editing, setEditing] = useState<RequirementSectionField | null>(null);
-  const [confirmRole, setConfirmRole] = useState<ConfirmerRole>(confirmer ?? "客户");
+  const [confirmRole, setConfirmRole] = useState<ConfirmerRole>(confirmer?.role ?? "客户");
   const [confirmName, setConfirmName] = useState("");
   const [confirmNote, setConfirmNote] = useState("");
   const lastConfirmation = sections.confirmations.at(-1) ?? null;
@@ -138,13 +148,17 @@ export function RequirementDetailPanel({
             <Badge variant="outline" data-requirement-state={propertiesReady ? state : "未设置"}>
               {propertiesReady ? state : RESEARCH_COPY.requirementStateUnset}
             </Badge>
-            {confirmer ? (
-              <Badge variant="outline" data-requirement-confirmer={confirmer}>
-                {`${RESEARCH_COPY.requirementConfirmerLabel}：${confirmer}`}
-              </Badge>
-            ) : null}
-            <span>{`${RESEARCH_COPY.colPriority}：${requirement.priority}`}</span>
           </div>
+          <p
+            data-requirement-source-line
+            className="min-w-0 break-words text-caption text-muted-foreground"
+          >
+            {RESEARCH_COPY.requirementSourceLine(
+              firstEvidence?.label ?? RESEARCH_COPY.requirementConfirmerEmpty,
+              formatRequirementDate(requirement.createdAt),
+              formatRequirementDateTime(requirement.updatedAt),
+            )}
+          </p>
           <RequirementStageTrail stage={chainStageOfRow(requirement)} />
         </header>
 
@@ -178,6 +192,29 @@ export function RequirementDetailPanel({
             </div>
           </section>
         ) : null}
+      </section>
+
+      <section
+        aria-label={RESEARCH_COPY.requirementFlowLabel}
+        className="grid min-w-0 gap-2 rounded-xl border bg-card p-4"
+      >
+        <ol data-requirement-flow className="flex min-w-0 flex-wrap items-center gap-1.5 text-caption">
+          {flowSteps.map((step, index) => (
+            <li
+              key={step.state}
+              data-flow-state={step.state}
+              data-marker={step.marker}
+              aria-current={step.marker === "now" ? "step" : undefined}
+              className={cn(
+                "flex min-w-0 items-center gap-1.5",
+                step.marker === "now" ? "font-medium text-foreground" : "text-muted-foreground",
+              )}
+            >
+              {index > 0 ? <span aria-hidden="true">→</span> : null}
+              <span>{step.state}</span>
+            </li>
+          ))}
+        </ol>
 
         {propertiesReady && transitions.length > 0 ? (
           <div className="grid min-w-0 gap-1.5">
@@ -190,13 +227,14 @@ export function RequirementDetailPanel({
               onChange={(event) => setNote(event.target.value)}
               className={inputClass}
             />
-            <div role="group" aria-label={RESEARCH_COPY.requirementTransitionLabel} className="flex min-w-0 flex-wrap gap-1.5">
+            <div role="group" aria-label={RESEARCH_COPY.requirementFlowLabel} className="flex min-w-0 flex-wrap gap-1.5">
               {transitions.map((to) => (
                 <Button
                   key={to}
                   type="button"
                   size="xs"
                   variant={to === "已确认" ? "default" : "outline"}
+                  aria-label={RESEARCH_COPY.requirementTransitionTo(to)}
                   disabled={busy}
                   onClick={() => {
                     if (to === "已确认") {
@@ -206,7 +244,7 @@ export function RequirementDetailPanel({
                     onTransition(to, { note: note.trim() || undefined });
                   }}
                 >
-                  {RESEARCH_COPY.requirementTransitionTo(to)}
+                  {RESEARCH_COPY.requirementTransitionLabel(state, to)}
                 </Button>
               ))}
             </div>
@@ -276,6 +314,27 @@ export function RequirementDetailPanel({
             </div>
           </form>
         ) : null}
+
+        <dl className="grid min-w-0 gap-1 text-caption">
+          <div className="flex min-w-0 gap-2">
+            <dt className="shrink-0 text-muted-foreground">{RESEARCH_COPY.requirementDetailPriority}</dt>
+            <dd className="min-w-0 break-words">{requirement.priority}</dd>
+          </div>
+          <div className="flex min-w-0 gap-2">
+            <dt className="shrink-0 text-muted-foreground">{RESEARCH_COPY.requirementDetailConfirmer}</dt>
+            <dd
+              className="min-w-0 break-words"
+              data-requirement-confirmer={confirmer?.role}
+              data-requirement-confirmer-label={confirmer?.label ?? RESEARCH_COPY.requirementConfirmerEmpty}
+            >
+              {confirmer?.label ?? RESEARCH_COPY.requirementConfirmerEmpty}
+            </dd>
+          </div>
+          <div className="flex min-w-0 gap-2">
+            <dt className="shrink-0 text-muted-foreground">{RESEARCH_COPY.requirementConfirmMethodLabel}</dt>
+            <dd className="min-w-0 break-words">{RESEARCH_COPY.requirementConfirmMethodText}</dd>
+          </div>
+        </dl>
       </section>
 
       <section
@@ -369,10 +428,17 @@ export function RequirementDetailPanel({
               sections.acceptance.length === 0 ? (
                 <p className="text-caption text-muted-foreground">{RESEARCH_COPY.requirementSectionEmpty}</p>
               ) : (
-                <ul className="grid list-disc gap-1 pl-5 text-label">
+                <ul data-requirement-acceptance-list className="grid gap-1 text-label">
                   {sections.acceptance.map((item, index) => (
-                    <li key={index} className="min-w-0 break-words">
-                      {item}
+                    <li key={index} className="flex min-w-0 items-start gap-1.5">
+                      <span
+                        aria-hidden="true"
+                        data-acceptance-check
+                        className="shrink-0 text-primary"
+                      >
+                        {RESEARCH_COPY.requirementAcceptanceCheck}
+                      </span>
+                      <span className="min-w-0 break-words">{item}</span>
                     </li>
                   ))}
                 </ul>

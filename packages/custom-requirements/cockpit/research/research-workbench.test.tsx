@@ -2197,6 +2197,109 @@ describe("ResearchWorkbench output zone", () => {
     expect(mocks.push).toHaveBeenCalledWith("/acme/cockpit/docs?project=p1&req=MULT-101");
   });
 
+  it("shows evidence, description summary, role-based confirmer and jump links in the list", async () => {
+    mocks.search = "project=p1&zone=requirements";
+    const confirmed = {
+      ...CANDIDATE,
+      id: "MULT-102",
+      title: "拣货波次",
+      priority: "必达",
+      description: [
+        "拣货按 20～30 单一个波次批量处理",
+        "",
+        "## 来源追溯",
+        "",
+        "- 来源：客户",
+        "- 素材：MAT-001",
+        "",
+        "## 确认记录",
+        "",
+        "- 2026-12-25 10:05 · 客户 · 李四 · 口径已核对",
+      ].join("\n"),
+      properties: {
+        "prop-req-state": "opt-state-confirmed",
+        "prop-confirmer": "opt-confirmer-customer",
+      },
+    } as WorkbenchRequirement;
+    renderWorkbench({ candidates: [CANDIDATE, confirmed], selected: null });
+    await waitForCatalog();
+
+    const header = document.querySelector("[data-output-header]") as HTMLElement;
+    expect(header.querySelector("[data-requirement-count-summary]")?.textContent).toBe(
+      "2 条 · 已确认 1 · 候选 1",
+    );
+    const table = document.querySelector("[data-candidate-table]") as HTMLElement;
+    const headers = within(table)
+      .getAllByRole("columnheader")
+      .map((cell) => cell.textContent);
+    expect(headers).toEqual([
+      RESEARCH_COPY.requirementColId,
+      RESEARCH_COPY.requirementColTitle,
+      RESEARCH_COPY.requirementColEvidence,
+      RESEARCH_COPY.requirementColPriority,
+      RESEARCH_COPY.requirementColStatus,
+      RESEARCH_COPY.requirementColConfirmer,
+      "",
+    ]);
+
+    const firstRow = document.querySelector('[data-requirement="MULT-101"]') as HTMLElement;
+    expect(firstRow.querySelector("[data-requirement-summary-line]")?.textContent).toBe(
+      "门店报表导出需求",
+    );
+    expect(
+      firstRow.querySelector("[data-requirement-evidence]")?.getAttribute("data-requirement-evidence"),
+    ).toBe("MAT-001#p-01");
+    expect(firstRow.querySelector("[data-requirement-evidence]")?.textContent).toBe("客户访谈 · p-01");
+    expect(
+      firstRow.querySelector("[data-requirement-confirmer-label]")?.getAttribute(
+        "data-requirement-confirmer-label",
+      ),
+    ).toBe("—");
+    expect(firstRow.textContent).toContain("—");
+
+    const secondRow = document.querySelector('[data-requirement="MULT-102"]') as HTMLElement;
+    expect(secondRow.querySelector("[data-requirement-summary-line]")?.textContent).toBe(
+      "拣货按 20～30 单一个波次批量处理",
+    );
+    expect(
+      secondRow.querySelector("[data-requirement-confirmer-label]")?.textContent,
+    ).toBe("客户：李四");
+
+    const evidenceTrigger = firstRow.querySelector("[data-requirement-evidence]") as HTMLElement;
+    const pushCallsBefore = mocks.push.mock.calls.length;
+    fireEvent.keyDown(evidenceTrigger, { key: "Shift" });
+    fireEvent.keyDown(evidenceTrigger, { key: "Tab" });
+    fireEvent.keyDown(evidenceTrigger, { key: "Escape" });
+    expect(mocks.push.mock.calls.length).toBe(pushCallsBefore);
+    fireEvent.click(evidenceTrigger);
+    expect(mocks.push).toHaveBeenCalledWith(
+      "/acme/cockpit/research?project=p1&zone=materials&material=MAT-001&anchor=p-01",
+    );
+  });
+
+  it("opens the whole material from the list evidence when no paragraph ref is present", async () => {
+    mocks.search = "project=p1&zone=requirements";
+    const whole = {
+      ...CANDIDATE,
+      id: "MULT-103",
+      description: "整体素材引用\n\n## 来源追溯\n\n- 素材：MAT-001",
+    } as WorkbenchRequirement;
+    renderWorkbench({ candidates: [whole], selected: null });
+    await waitForCatalog();
+    const row = await waitFor(() => {
+      const node = document.querySelector('[data-requirement="MULT-103"]');
+      if (!node) throw new Error("candidate row missing");
+      return node as HTMLElement;
+    });
+    const trigger = row.querySelector("[data-requirement-evidence]") as HTMLElement;
+    expect(trigger.getAttribute("data-requirement-evidence")).toBe("MAT-001");
+    expect(trigger.textContent).toBe("客户访谈");
+    fireEvent.click(trigger);
+    await waitFor(() =>
+      expect(document.querySelector('[data-surface="card"]')).toBeTruthy(),
+    );
+  });
+
   it("opens the spec dialog from requirement detail with the current requirement preselected", async () => {
     const pendingCandidate: WorkbenchRequirement = {
       ...CANDIDATE,
@@ -6353,8 +6456,9 @@ describe("ResearchWorkbench layout density (MULT-176)", () => {
 
     const header = document.querySelector("[data-output-header]") as HTMLElement;
     expect(header).toBeTruthy();
-    expect(within(header).getByRole("heading", { name: RESEARCH_COPY.outputTitle })).toBeTruthy();
-    expect(within(header).getByText(RESEARCH_COPY.outputCount(1))).toBeTruthy();
+    expect(within(header).getByRole("heading", { name: RESEARCH_COPY.requirementZoneTitle })).toBeTruthy();
+    expect(within(header).getByText("1 条 · 候选 1")).toBeTruthy();
+    expect(header.querySelector("[data-requirement-count-summary]")?.textContent).toBe("1 条 · 候选 1");
     expect(within(header).getByRole("button", { name: RESEARCH_COPY.newCandidate })).toBeTruthy();
     expect(within(header).getByRole("button", { name: RESEARCH_COPY.topDeliverOpen })).toBeTruthy();
     expect(within(header).getByTitle(RESEARCH_COPY.diffToggleHint)).toBeTruthy();

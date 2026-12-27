@@ -6,11 +6,13 @@ import { cn } from "@multica/ui/lib/utils";
 import type { IssueProperty } from "@multica/core/types";
 import { RESEARCH_COPY } from "./copy";
 import type { WorkbenchRequirement } from "../workbench-model";
+import type { ProjectKnowledgeBase } from "./model";
 import {
   allowedTransitions,
-  confirmerOf,
+  firstRequirementEvidence,
   groupByState,
   hasRequirementProperties,
+  requirementEvidenceDisplay,
   requirementStateOf,
   REQUIREMENT_STATES,
   type RequirementState,
@@ -26,6 +28,7 @@ const focusRing = "focus-visible:outline-2 focus-visible:outline-solid focus-vis
 export function RequirementBoard({
   requirements,
   definitions,
+  catalog,
   selectedId,
   busy,
   onSelect,
@@ -34,6 +37,7 @@ export function RequirementBoard({
 }: {
   requirements: readonly WorkbenchRequirement[];
   definitions: readonly IssueProperty[];
+  catalog: ProjectKnowledgeBase | null;
   selectedId: string | null;
   busy?: boolean;
   onSelect: (id: string) => void;
@@ -90,11 +94,13 @@ export function RequirementBoard({
                 ) : (
                   <ul className="grid min-w-0 gap-1.5">
                     {rows.map((row) => {
-                      const confirmer = propertiesReady ? confirmerOf(row, definitions) : null;
-                      const transitions = propertiesReady
-                        ? allowedTransitions(requirementStateOf(row, definitions))
-                        : [];
+                      const state = requirementStateOf(row, definitions);
+                      const transitions = propertiesReady ? allowedTransitions(state) : [];
                       const selected = row.id === selectedId;
+                      const evidence = requirementEvidenceDisplay(
+                        catalog,
+                        firstRequirementEvidence(row.description),
+                      );
                       return (
                         <li key={row.id} className="min-w-0">
                           <div
@@ -119,10 +125,10 @@ export function RequirementBoard({
                               </span>
                               <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-caption text-muted-foreground">
                                 <span className="font-mono">{row.id}</span>
-                                <span>{`${RESEARCH_COPY.colPriority}：${row.priority}`}</span>
-                                {confirmer ? (
-                                  <span data-board-confirmer={confirmer}>
-                                    {`${RESEARCH_COPY.requirementConfirmerLabel}：${confirmer}`}
+                                <span>{`${RESEARCH_COPY.requirementColPriority}：${row.priority}`}</span>
+                                {evidence ? (
+                                  <span data-board-evidence-anchor={evidence.anchor} className="font-mono">
+                                    {evidence.anchor}
                                   </span>
                                 ) : null}
                                 {!propertiesReady ? (
@@ -140,6 +146,7 @@ export function RequirementBoard({
                                     type="button"
                                     size="xs"
                                     variant="outline"
+                                    aria-label={RESEARCH_COPY.requirementTransitionTo(to)}
                                     disabled={busy || !propertiesReady}
                                     onClick={() =>
                                       to === "已确认"
@@ -147,7 +154,7 @@ export function RequirementBoard({
                                         : onTransition(row, to)
                                     }
                                   >
-                                    {RESEARCH_COPY.requirementTransitionTo(to)}
+                                    {RESEARCH_COPY.requirementTransitionLabel(state, to)}
                                   </Button>
                                 ))}
                               </div>

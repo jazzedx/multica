@@ -1,3 +1,5 @@
+import type { RequirementState } from "./requirement-model";
+
 export const RESEARCH_COPY = {
   zonesLabel: "调研工作台区域",
   zoneRailLabel: "调研区域",
@@ -508,7 +510,8 @@ export const RESEARCH_COPY = {
   outputEmptyTitle: "当前项目还没有 Epic",
   outputEmptyHint:
     "整理素材与知识后，新建 Epic 需求并登记来源；Epic 会进入共享需求池，后续在文档工作台拆出 Feature/Story。",
-  newCandidate: "新建 Epic 需求",
+  requirementZoneTitle: "候选需求",
+  newCandidate: "新建需求",
   candidateTitleLabel: "Epic 标题",
   candidateDescriptionLabel: "需求描述",
   candidateDescriptionPlaceholder: "补充背景、目标与范围（可选）",
@@ -590,9 +593,26 @@ export const RESEARCH_COPY = {
   requirementPropsMissing: "需求管理初始化未完成：工作区缺少「需求状态」或「确认人」属性，状态流转与确认暂不可用。",
   requirementBoardTitle: "需求看板",
   requirementBoardColumn: (state: string, count: number) => `${state} · ${count}`,
-  requirementBoardEmpty: "暂无需求",
+  requirementColId: "编号",
+  requirementColTitle: "标题",
+  requirementColStatus: "状态",
+  requirementColEvidence: "来源证据",
+  requirementColPriority: "优先级",
+  requirementColConfirmer: "确认人",
+  requirementConfirmerEmpty: "—",
+  requirementConfirmerFormat: (role: string, name: string) => `${role}：${name}`,
+  requirementBoardEmpty: "暂无",
   requirementBoardOpen: "查看需求",
-  requirementTransitionLabel: "状态流转",
+  requirementFlowLabel: "状态流转",
+  requirementTransitionLabel: (from: RequirementState, to: RequirementState): string => {
+    if (to === "候选") return "退回候选";
+    if (to === "待确认") return from === "已确认" ? "撤回确认" : "提交待确认";
+    if (to === "已确认") return "确认";
+    if (to === "已排期") return "排期";
+    if (to === "已实现") return "已实现";
+    if (to === "已拒绝") return "拒绝";
+    return to;
+  },
   requirementTransitionTo: (to: string) => `流转到${to}`,
   requirementTransitionNote: "流转说明（可选）",
   requirementConfirmTitle: "确认需求",
@@ -602,6 +622,17 @@ export const RESEARCH_COPY = {
   requirementConfirmNote: "确认说明（可选）",
   requirementConfirmSubmit: "确认",
   requirementConfirmTime: "确认时间",
+  requirementDetailPriority: "优先级",
+  requirementDetailConfirmer: "确认人",
+  requirementConfirmMethodLabel: "确认方式",
+  requirementConfirmMethodText: "客户确认需在访谈中确认或引用客户资料；内部确认由调研负责人确认",
+  requirementSourceLine: (source: string, created: string | null, updated: string | null): string => {
+    const parts = [`来源 ${source}`];
+    if (created) parts.push(`创建于 ${created}`);
+    if (updated) parts.push(`最近更新 ${updated}`);
+    return parts.join(" · ");
+  },
+  requirementAcceptanceCheck: "✓",
   requirementDetailTitle: "需求详情",
   requirementDetailDescription: "描述",
   requirementDetailAsIs: "现状（AS-IS）",
