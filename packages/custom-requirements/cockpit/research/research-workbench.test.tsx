@@ -7811,6 +7811,60 @@ describe("ResearchWorkbench media material states", () => {
     expect(within(audioDetail).getByText(RESEARCH_COPY.evidence.parsingAudio)).toBeTruthy();
   });
 
+  it("shows image parsing copy for a freshly imported material while OCR is pending", async () => {
+    mocks.uploadFile.mockImplementation(async (file: File) => ({
+      id: "att-image",
+      filename: file.name,
+      url: "/api/attachments/att-image/download",
+    }));
+    const baseRequest = mocks.request.getMockImplementation()!;
+    let extractStarted = false;
+    let releaseExtract: (value: unknown) => void = () => {};
+    mocks.request.mockImplementation(async (path: string, init?: { method?: string; body?: string }) => {
+      if (path === "/api/attachments/att-image/text") {
+        extractStarted = true;
+        return await new Promise((resolve) => {
+          releaseExtract = resolve;
+        });
+      }
+      return baseRequest(path, init);
+    });
+    renderWorkbench();
+    await waitForCatalog();
+    openDeliverPanel();
+
+    const form = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
+    fireEvent.change(within(form).getByLabelText(RESEARCH_COPY.dropNoteLabel), {
+      target: { value: "拣货看板截图记录。" },
+    });
+    fireEvent.change(within(form).getByLabelText(RESEARCH_COPY.materialUpload), {
+      target: { files: [new File(["png"], "拣货看板截图.png", { type: "image/png" })] },
+    });
+    fireEvent.click(within(form).getByRole("button", { name: RESEARCH_COPY.dropSend }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const liveMaterial = await waitFor(() => {
+      const node = document.querySelector('[data-material="MAT-002"]') as HTMLElement | null;
+      if (!node) throw new Error("live material not shown");
+      return node;
+    });
+    fireEvent.click(liveMaterial);
+    const detail = await screen.findByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
+    await waitFor(() => expect(within(detail).getByText(RESEARCH_COPY.evidence.parsingImage)).toBeTruthy());
+    expect(within(detail).getByText(RESEARCH_COPY.evidence.parsingImageEstimate)).toBeTruthy();
+    expect(within(detail).queryByText(RESEARCH_COPY.evidence.parsingDocument)).toBeNull();
+
+    await waitFor(() => expect(extractStarted).toBe(true));
+    releaseExtract({ text: "拣货看板\n待拣 12 单" });
+    await waitFor(() =>
+      expect(
+        mocks.updateDoc.mock.calls.some((call) =>
+          String((call[0] as { content?: string })?.content ?? "").includes("- 解析状态：已解析"),
+        ),
+      ).toBe(true),
+    );
+  });
+
   it("removes the placeholder and reports failure when creating the material doc fails", async () => {
     mocks.createDoc.mockRejectedValueOnce(new Error("创建失败"));
     renderWorkbench();

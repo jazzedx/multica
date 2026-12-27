@@ -1510,7 +1510,7 @@ export function ResearchWorkbench({
       ...current,
       [key]: { status: "导入中", progress: 0, material: placeholder },
     }));
-    const io = createEvidenceIo({
+    const baseIo = createEvidenceIo({
       wsId: input.wsId,
       updateDoc: (docInput) => evidenceUpdateDoc.mutateAsync(docInput),
       createDoc: (docInput) => evidenceCreateDoc.mutateAsync(docInput),
@@ -1529,6 +1529,48 @@ export function ResearchWorkbench({
         });
       },
     });
+    const io: MaterialPipelineIo = {
+      ...baseIo,
+      createDoc: async (docInput) => {
+        const created = await baseIo.createDoc(docInput);
+        if (created?.id) {
+          setLiveMaterialState((current) => {
+            const previousState = current[key];
+            const previousMaterial = previousState?.material;
+            if (!previousState || !previousMaterial) return current;
+            return {
+              ...current,
+              [key]: {
+                ...previousState,
+                material: { ...previousMaterial, docId: created.id ?? previousMaterial.docId },
+              },
+            };
+          });
+        }
+        return created;
+      },
+      uploadFile: async (file, options) => {
+        const attachment = await baseIo.uploadFile(file, options);
+        setLiveMaterialState((current) => {
+          const previousState = current[key];
+          const previousMaterial = previousState?.material;
+          if (!previousState || !previousMaterial) return current;
+          const attachments = previousMaterial.attachments.some(
+            (item) => item.name === attachment.name && item.url === attachment.url,
+          )
+            ? previousMaterial.attachments
+            : [...previousMaterial.attachments, { name: attachment.name, url: attachment.url }];
+          return {
+            ...current,
+            [key]: {
+              ...previousState,
+              material: { ...previousMaterial, attachments },
+            },
+          };
+        });
+        return attachment;
+      },
+    };
     void runMaterialPipeline(io, input, { signal: controller.signal })
       .then((result) => {
         if (importTasksRef.current.get(key)?.controller === controller) {
