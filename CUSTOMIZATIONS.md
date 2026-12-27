@@ -395,8 +395,21 @@ reads the XML text parts out of `.docx` (`word/document.xml`), `.xlsx`
 decompressed part. PDFs are read from their text layer through
 `github.com/ledongthuc/pdf` (first 200 pages, bounded by the same 20000-rune
 limit; a PDF without a text layer returns an empty string and is handled by the
-workbench direct-to-model fallback). Other formats (audio, images, legacy
-`.doc`/`.xls`/`.ppt`) keep the manual 「补录正文」 path or the model fallback.
+workbench direct-to-model fallback). Image attachments (png/jpg/jpeg/webp/gif)
+run OCR through the configured LLM vision channel, and audio attachments
+(m4a/mp3/wav/ogg/flac/aac and audio/webm) are transcribed through the same
+gateway's OpenAI-compatible `/audio/transcriptions` endpoint. Extracted text is
+normalized and bounded by the same 20000-rune limit; image OCR is capped at
+10 MiB and audio at 25 MiB (`413 payload_too_large`), with handler timeouts of
+60s/100s and stable codes (`ocr_unavailable` / `transcription_unavailable` 503,
+`media_extraction_timeout` 504, `media_unreadable` 422,
+`media_upstream_failed` 502, empty result 200 `{text:""}`). Legacy
+`.doc`/`.xls`/`.ppt` formats keep the manual 「补录正文」 path or the model
+fallback. `MULTICA_LLM_MEDIA_MODEL` overrides the image OCR model (empty uses
+the default model); `MULTICA_LLM_TRANSCRIPTION_MODEL` overrides the audio
+transcription model (default `whisper-1`). When the channel does not support a
+modality the endpoint answers 503 and the workbench shows an explicit
+unavailable reason with 「重试解析」/「补录正文」.
 
 The frontend (`packages/custom-requirements/cockpit/research/`) reads plain-text
 attachments in the browser and calls the extraction endpoint for Office and PDF
@@ -409,7 +422,9 @@ as the material has text. Tests live in
 
 | File | Change | Risk |
 | --- | --- | --- |
-| `server/internal/handler/attachment_document_text.go` | thin handler loading the attachment with the existing `loadAttachmentForRequest` checks, streaming bytes and calling `knowledgebase.ExtractDocumentText`; no extraction logic in the handler | Low. Adapter only. |
+| `server/internal/handler/attachment_document_text.go` | thin handler loading the attachment with the existing `loadAttachmentForRequest` checks, streaming bytes and calling `knowledgebase.ExtractDocumentText` / `ExtractMediaText` by kind; no extraction logic in the handler | Low. Adapter only. |
+| `server/internal/custom/knowledgebase/media_text.go` | media kind detection, image OCR prompt/JSON parsing, audio transcription wrapper, error sentinels and size limits | Low. Custom package only. |
+| `server/pkg/llm/audio.go` | additive `TranscribeAudio` helper and `ErrAudioTranscriptionUnsupported` over the existing SDK client (reuses base URL/API key/HTTP client/retry budget); no change to existing `client.go` behavior | Low. Additive file in the LLM seam package. |
 | `server/cmd/server/router.go` | one route line `GET /api/attachments/{id}/text` beside the existing `/content` route | Low. Registry shape; reuses workspace-membership attachment access. |
 | `server/go.mod`, `server/go.sum` | `github.com/ledongthuc/pdf` module for the custom PDF text-layer reader | Low. New dependency only used by `knowledgebase/document_text.go`. |
 

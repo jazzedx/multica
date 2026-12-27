@@ -3,6 +3,7 @@ import type { CreateDocRequest } from "@multica/core/types";
 import { isPlainTextAttachment } from "./model";
 import type { MaterialPipelineIo } from "./evidence-pipeline";
 import { fetchAttachmentExtractedText } from "./api";
+import { uploadAttachmentWithProgress } from "./media-upload";
 
 async function readPlainTextFile(file: File): Promise<string> {
   if (!isPlainTextAttachment(file.name)) return "";
@@ -27,17 +28,27 @@ export function createEvidenceIo(options: {
   onProgress?: MaterialPipelineIo["onProgress"];
 }): MaterialPipelineIo {
   return {
-    uploadFile: async (file) => {
-      const attachment = await api.uploadFile(file);
+    uploadFile: async (file, uploadOptions) => {
+      const attachment = await uploadAttachmentWithProgress(file, {
+        wsId: options.wsId,
+        signal: uploadOptions?.signal,
+        onProgress: uploadOptions?.onProgress,
+      });
       const plainText = isPlainTextAttachment(file.name) ? await readPlainTextFile(file) : "";
       return {
-        id: attachment.id ?? "",
-        name: attachment.filename || file.name,
-        url: attachment.markdown_url || attachment.download_url || attachment.url,
+        id: attachment.id,
+        name: attachment.name || file.name,
+        url: attachment.url,
         ...(plainText ? { text: plainText } : {}),
       };
     },
-    extractText: (attachmentId, workspaceId) => fetchAttachmentExtractedText(attachmentId, workspaceId),
+    extractText: (attachmentId, workspaceId, extractOptions) =>
+      fetchAttachmentExtractedText(attachmentId, workspaceId, extractOptions?.signal),
+    deleteDoc: async (docId) => {
+      const client = api as typeof api & { deleteDoc?: (id: string) => Promise<unknown> };
+      if (typeof client.deleteDoc !== "function") throw new Error("deleteDoc unavailable");
+      await client.deleteDoc(docId);
+    },
     readDoc: async (docId) => {
       const doc = await api.getDoc(docId);
       return { revision: doc.revision, content: doc.content };

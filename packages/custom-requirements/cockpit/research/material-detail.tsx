@@ -9,7 +9,7 @@ import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
 import { RESEARCH_COPY } from "./copy";
-import { hasResolvableMaterialAttachment, isLockedEntry, knowledgeLinkedToMaterial, materialAttachmentHref, materialDisplayName, materialDocTitle, parseMaterialAttachments, type EntryChangeInfo, type KnowledgeBaseEntry, type KnowledgeBaseMaterial, type ProjectKnowledgeBase } from "./model";
+import { attachmentMediaKind, hasResolvableMaterialAttachment, isLockedEntry, knowledgeLinkedToMaterial, materialAttachmentHref, materialDisplayName, materialDocTitle, parseMaterialAttachments, type EntryChangeInfo, type KnowledgeBaseEntry, type KnowledgeBaseMaterial, type ProjectKnowledgeBase } from "./model";
 import { isMaterialParseReady, materialSpeakerSummary, parseMaterialMeta, resolveMaterialParagraphs } from "./evidence-model";
 import { retryMaterialParse, supplementMaterialBody } from "./evidence-pipeline";
 import { MaterialParagraphs } from "./material-paragraphs";
@@ -92,6 +92,8 @@ export interface MaterialDetailProps {
     attachments: KnowledgeBaseMaterial["attachments"];
   }) => void;
   onCancelExtract?: () => void;
+  onCancelImport?: () => void;
+  onLiveStateReset?: () => void;
   onOpenKnowledgeEntry: (entryId: string) => void;
   highlightAnchor?: string | null;
 }
@@ -104,6 +106,8 @@ export function MaterialDetail({
   refreshKnowledgeBase,
   onExtractMaterial,
   onCancelExtract,
+  onCancelImport,
+  onLiveStateReset,
   onOpenKnowledgeEntry,
   highlightAnchor,
 }: MaterialDetailProps) {
@@ -138,6 +142,7 @@ export function MaterialDetail({
   const paragraphs = useMemo(() => resolveMaterialParagraphs(material), [material]);
   const speakerSummary = useMemo(() => materialSpeakerSummary(material), [material]);
   const extractionAttachments = attachments.length > 0 ? attachments : material.attachments;
+  const parsingKind = attachmentMediaKind(extractionAttachments[0]?.name ?? "");
   const originalAttachment = extractionAttachments[0] ?? null;
   const parseReady = isMaterialParseReady(material);
   const canExtract =
@@ -199,6 +204,7 @@ export function MaterialDetail({
 
   const runRetry = async () => {
     if (!docId || parseBusy) return;
+    onLiveStateReset?.();
     setParseBusy(true);
     setParseError(null);
     try {
@@ -226,6 +232,7 @@ export function MaterialDetail({
       setSupplementError(RESEARCH_COPY.evidence.supplementBodyEmpty);
       return;
     }
+    onLiveStateReset?.();
     setParseBusy(true);
     setSupplementError(null);
     try {
@@ -493,12 +500,49 @@ export function MaterialDetail({
       ) : null}
 
       {meta.status === "导入中" || meta.status === "解析中" ? (
-        <p role="status" data-parse-progress className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
+        <div
+          role="status"
+          data-parse-progress
+          data-parse-kind={parsingKind}
+          className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground"
+        >
           <LoaderCircle className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-          {meta.status === "导入中"
-            ? RESEARCH_COPY.evidence.importingProgress(meta.progress)
-            : RESEARCH_COPY.evidence.parsingProgress}
-        </p>
+          {meta.status === "导入中" ? (
+            <>
+              <span className="min-w-0 flex-1 break-words">
+                {RESEARCH_COPY.evidence.importingProgress(meta.progress)}
+              </span>
+              {parsingKind === "audio" ? (
+                <span data-parse-hint className="min-w-0 break-words text-caption text-muted-foreground">
+                  {RESEARCH_COPY.evidence.parsingAudioHint}
+                </span>
+              ) : null}
+              {onCancelImport ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  data-material-import-cancel
+                  className="shrink-0"
+                  onClick={onCancelImport}
+                >
+                  {RESEARCH_COPY.evidence.cancelImport}
+                </Button>
+              ) : null}
+            </>
+          ) : parsingKind === "image" ? (
+            <>
+              <span className="min-w-0 break-words">{RESEARCH_COPY.evidence.parsingImage}</span>
+              <span data-parse-hint className="shrink-0">
+                {RESEARCH_COPY.evidence.parsingImageEstimate}
+              </span>
+            </>
+          ) : parsingKind === "audio" ? (
+            <span className="min-w-0 break-words">{RESEARCH_COPY.evidence.parsingAudio}</span>
+          ) : (
+            <span className="min-w-0 break-words">{RESEARCH_COPY.evidence.parsingDocument}</span>
+          )}
+        </div>
       ) : null}
 
       <section

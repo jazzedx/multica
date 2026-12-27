@@ -48,6 +48,9 @@ export interface MaterialsZoneProps {
   extractingMaterialIds: readonly string[];
   onExtractMaterial: (material: DraftMaterialInput) => void;
   onCancelExtractMaterial: (materialId: string) => void;
+  onCancelImport?: (materialId: string) => void;
+  onLiveStateReset?: (materialId: string) => void;
+  onFilesDropped?: (files: File[]) => void;
   refreshKnowledgeBase: () => void;
   highlightAnchor?: string | null;
   onOpenKnowledgeEntry: (entryId: string) => void;
@@ -74,6 +77,9 @@ export function MaterialsZone({
   extractingMaterialIds,
   onExtractMaterial,
   onCancelExtractMaterial,
+  onCancelImport,
+  onLiveStateReset,
+  onFilesDropped,
   refreshKnowledgeBase,
   highlightAnchor,
   onOpenKnowledgeEntry,
@@ -253,7 +259,22 @@ export function MaterialsZone({
   };
 
   return (
-    <section data-materials-zone aria-label={RESEARCH_COPY.zoneLabels.materials} className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden">
+    <section
+      data-materials-zone
+      aria-label={RESEARCH_COPY.zoneLabels.materials}
+      className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden"
+      onDragOver={(event) => {
+        if (!onFilesDropped || !event.dataTransfer?.types?.includes("Files")) return;
+        event.preventDefault();
+      }}
+      onDrop={(event) => {
+        if (!onFilesDropped) return;
+        const dropped = Array.from(event.dataTransfer?.files ?? []);
+        if (dropped.length === 0) return;
+        event.preventDefault();
+        onFilesDropped(dropped);
+      }}
+    >
       <header className="flex min-w-0 flex-wrap items-start justify-between gap-2 rounded-xl border border-surface-border bg-background p-3">
         <div className="min-w-0">
           <h2 className="flex flex-wrap items-baseline gap-2 font-heading text-title-sm font-semibold">
@@ -491,6 +512,13 @@ export function MaterialsZone({
               {visibleMaterials.map((material) => materialRow(material))}
             </ul>
           )}
+
+          <p
+            data-material-drop-hint
+            className="mt-auto shrink-0 break-words rounded-md border border-dashed px-2 py-1.5 text-caption text-muted-foreground"
+          >
+            {RESEARCH_COPY.dropHint}
+          </p>
         </nav>
 
         <section
@@ -510,6 +538,8 @@ export function MaterialsZone({
               refreshKnowledgeBase={refreshKnowledgeBase}
               onExtractMaterial={onExtractMaterial}
               onCancelExtract={() => onCancelExtractMaterial(selectedMaterial.materialId)}
+              onCancelImport={() => onCancelImport?.(selectedMaterial.materialId)}
+              onLiveStateReset={() => onLiveStateReset?.(selectedMaterial.materialId)}
               onOpenKnowledgeEntry={onOpenKnowledgeEntry}
               highlightAnchor={highlightAnchor}
             />

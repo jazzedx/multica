@@ -67,9 +67,11 @@ export const KNOWLEDGE_ENTRIES_ENDPOINT = "/api/workbench/knowledge-entries";
 export async function fetchAttachmentExtractedText(
   attachmentId: string,
   workspaceId: string,
+  signal?: AbortSignal,
 ): Promise<string> {
   const raw = await api.request(`/api/attachments/${encodeURIComponent(attachmentId)}/text`, {
     headers: { "X-Workspace-Slug": "", "X-Workspace-ID": workspaceId },
+    ...(signal ? { signal } : {}),
   });
   const parsed = parseAttachmentTextResult(raw);
   if (!parsed) throw new Error("附件正文提取返回内容无法识别");

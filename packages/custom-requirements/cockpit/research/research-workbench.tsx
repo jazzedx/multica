@@ -139,6 +139,7 @@ import {
   materialAttachmentHref,
   materialAttachmentId,
   materialDisplayName,
+  materialDocTitle,
   materialHasExtractionSource,
   materialTypeForFile,
   nextKnowledgeId,
@@ -243,11 +244,14 @@ import {
   parseMaterialMeta,
   splitMaterialParagraphs,
   type MaterialAggregateMode,
+  type MaterialParseStatus,
   type MaterialStatusFilter,
 } from "./evidence-model";
 import {
   recoverInterruptedMaterials,
   runMaterialPipeline,
+  type MaterialPipelineIo,
+  type PipelineCreateInput,
 } from "./evidence-pipeline";
 import { evidenceHref, formatEvidenceRef, parseEvidenceParams, parseEvidenceRef, refFromCitation, resolveEvidenceRef, type EvidenceRef } from "./evidence-references";
 import { EvidenceReferenceCard } from "./evidence-reference-card";
@@ -637,8 +641,93 @@ export function ResearchWorkbench({
 }: ResearchWorkbenchProps) {
   const navigation = useOptionalNavigation();
   const knowledgeBase = useProjectKnowledgeBase(wsId, project.id);
-  const catalog = knowledgeBase.catalog;
+  const rawCatalog = knowledgeBase.catalog;
+  const [liveMaterialState, setLiveMaterialState] = useState<
+    Record<
+      string,
+      {
+        status: MaterialParseStatus;
+        progress: number;
+        error?: string;
+        terminal?: boolean;
+        material?: KnowledgeBaseMaterial;
+      }
+    >
+  >({});
+  const importTasksRef = useRef(new Map<string, { controller: AbortController }>());
+  const [deliverSeedFiles, setDeliverSeedFiles] = useState<File[]>([]);
+  useEffect(() => {
+    const tasks = importTasksRef.current;
+    return () => {
+      for (const task of tasks.values()) task.controller.abort();
+      tasks.clear();
+    };
+  }, []);
+  useEffect(() => {
+    if (!rawCatalog) return;
+    setLiveMaterialState((current) => {
+      let changed = false;
+      const next = { ...current };
+      for (const [key, live] of Object.entries(current)) {
+        if (!live.terminal) continue;
+        const material = rawCatalog.materials.find(
+          (item) => item.materialId.trim().toUpperCase() === key,
+        );
+        if (!material) {
+          if (!live.material) {
+            delete next[key];
+            changed = true;
+          }
+          continue;
+        }
+        if (parseMaterialMeta(material).status === live.status) {
+          delete next[key];
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [rawCatalog]);
+  const catalog = useMemo(() => {
+    if (!rawCatalog || Object.keys(liveMaterialState).length === 0) return rawCatalog;
+    let changed = false;
+    const materials = rawCatalog.materials.map((material) => {
+      const live = liveMaterialState[material.materialId.trim().toUpperCase()];
+      if (!live) return material;
+      changed = true;
+      const liveMaterial = live.material;
+      return {
+        ...material,
+        ...(liveMaterial
+          ? {
+              docId: liveMaterial.docId ?? material.docId,
+              attachments:
+                liveMaterial.attachments.length > 0
+                  ? liveMaterial.attachments
+                  : material.attachments,
+              searchableText: liveMaterial.searchableText || material.searchableText,
+            }
+          : {}),
+        parseStatus: live.status,
+        parseProgress: live.progress,
+        parseError: live.error ?? "",
+      };
+    });
+    const seen = new Set(materials.map((material) => material.materialId.trim().toUpperCase()));
+    for (const [key, live] of Object.entries(liveMaterialState)) {
+      if (seen.has(key) || !live.material) continue;
+      changed = true;
+      materials.push({
+        ...live.material,
+        parseStatus: live.status,
+        parseProgress: live.progress,
+        parseError: live.error ?? "",
+      });
+    }
+    return changed ? { ...rawCatalog, materials } : rawCatalog;
+  }, [rawCatalog, liveMaterialState]);
   const evidenceUpdateDoc = useUpdateDoc();
+  const evidenceCreateDoc = useCreateDoc();
   const [aggregateMode, setAggregateMode] = useState<MaterialAggregateMode>("material");
   const [materialStatusFilter, setMaterialStatusFilter] = useState<MaterialStatusFilter>("all");
   const [focusAnchor, setFocusAnchor] = useState<string | null>(null);
@@ -1483,6 +1572,203 @@ export function ResearchWorkbench({
     setDeliverSeedNote(seedNote);
     setDeliverOpen(true);
     setFocusDropTick((tick) => tick + 1);
+  };
+
+  const startMaterialImport = (input: PipelineCreateInput) => {
+    const key = input.materialId.trim().toUpperCase();
+    const previous = importTasksRef.current.get(key);
+    if (previous) previous.controller.abort();
+    const controller = new AbortController();
+    importTasksRef.current.set(key, { controller });
+    setDelivering(true);
+    const placeholder: KnowledgeBaseMaterial = {
+      docId: null,
+      docTitle: materialDocTitle(input.materialId, input.name),
+      revision: null,
+      materialId: input.materialId,
+      name: input.name,
+      materialType: input.materialType,
+      source: input.source,
+      collectedAt: input.collectedAt,
+      relatedRequirements: input.relatedRequirements ?? [],
+      status: "待处理",
+      sourceDocIds: [],
+      searchableText: input.note,
+      attachments: [],
+      issues: [],
+      extracted: false,
+      extractedEntryIds: [],
+      parseStatus: "导入中",
+      parseProgress: 0,
+      parseError: "",
+      originalSource: "导入",
+      ...(input.fallbackSpeaker ? { speaker: input.fallbackSpeaker } : {}),
+    };
+    setLiveMaterialState((current) => ({
+      ...current,
+      [key]: { status: "导入中", progress: 0, material: placeholder },
+    }));
+    const baseIo = createEvidenceIo({
+      wsId: input.wsId,
+      updateDoc: (docInput) => evidenceUpdateDoc.mutateAsync(docInput),
+      createDoc: (docInput) => evidenceCreateDoc.mutateAsync(docInput),
+      onProgress: (_materialId, status, progress, error) => {
+        setLiveMaterialState((current) => {
+          const previousState = current[key];
+          return {
+            ...current,
+            [key]: {
+              ...(previousState ?? { status, progress }),
+              status,
+              progress,
+              error: error ?? "",
+            },
+          };
+        });
+      },
+    });
+    const io: MaterialPipelineIo = {
+      ...baseIo,
+      createDoc: async (docInput) => {
+        const created = await baseIo.createDoc(docInput);
+        if (created?.id) {
+          setLiveMaterialState((current) => {
+            const previousState = current[key];
+            const previousMaterial = previousState?.material;
+            if (!previousState || !previousMaterial) return current;
+            return {
+              ...current,
+              [key]: {
+                ...previousState,
+                material: { ...previousMaterial, docId: created.id ?? previousMaterial.docId },
+              },
+            };
+          });
+        }
+        return created;
+      },
+      uploadFile: async (file, options) => {
+        const attachment = await baseIo.uploadFile(file, options);
+        setLiveMaterialState((current) => {
+          const previousState = current[key];
+          const previousMaterial = previousState?.material;
+          if (!previousState || !previousMaterial) return current;
+          const attachments = previousMaterial.attachments.some(
+            (item) => item.name === attachment.name && item.url === attachment.url,
+          )
+            ? previousMaterial.attachments
+            : [...previousMaterial.attachments, { name: attachment.name, url: attachment.url }];
+          return {
+            ...current,
+            [key]: {
+              ...previousState,
+              material: { ...previousMaterial, attachments },
+            },
+          };
+        });
+        return attachment;
+      },
+    };
+    void runMaterialPipeline(io, input, { signal: controller.signal })
+      .then((result) => {
+        if (importTasksRef.current.get(key)?.controller === controller) {
+          importTasksRef.current.delete(key);
+        }
+        if (importTasksRef.current.size === 0) setDelivering(false);
+        if (result.docId === null) {
+          setLiveMaterialState((current) => {
+            if (!(key in current)) return current;
+            const next = { ...current };
+            delete next[key];
+            return next;
+          });
+        } else {
+          setLiveMaterialState((current) => {
+            const previousState = current[key];
+            const previousMaterial = previousState?.material;
+            return {
+              ...current,
+              [key]: {
+                ...(previousState ?? { status: result.status, progress: result.progress }),
+                status: result.status,
+                progress: result.progress,
+                error: result.error,
+                terminal: true,
+                ...(previousMaterial
+                  ? {
+                      material: {
+                        ...previousMaterial,
+                        docId: result.docId ?? previousMaterial.docId,
+                        searchableText: result.text || previousMaterial.searchableText,
+                      },
+                    }
+                  : {}),
+              },
+            };
+          });
+        }
+        knowledgeBase.refresh();
+        if (result.canceled) return;
+        if (result.docId === null) {
+          setDeliverStatus(`${RESEARCH_COPY.dropFailed}${result.error}`);
+          return;
+        }
+        handleMaterialCreated(result.materialId);
+        setDeliverStatus(
+          result.status === "已解析" && result.text
+            ? RESEARCH_COPY.dropDone(result.materialId)
+            : RESEARCH_COPY.dropDoneNeedsText(result.materialId),
+        );
+        if (result.status === "已解析" && result.text) {
+          void extractMaterialKnowledge({
+            materialId: result.materialId,
+            searchableText: result.text,
+            relatedRequirements: [],
+          });
+        }
+      })
+      .catch((error) => {
+        if (importTasksRef.current.get(key)?.controller === controller) {
+          importTasksRef.current.delete(key);
+        }
+        if (importTasksRef.current.size === 0) setDelivering(false);
+        setLiveMaterialState((current) => {
+          if (!(key in current)) return current;
+          const next = { ...current };
+          delete next[key];
+          return next;
+        });
+        knowledgeBase.refresh();
+        setDeliverStatus(`${RESEARCH_COPY.dropFailed}${errorText(error)}`);
+      });
+  };
+
+  const cancelMaterialImport = (materialId: string) => {
+    const key = materialId.trim().toUpperCase();
+    importTasksRef.current.get(key)?.controller.abort();
+  };
+
+  const resetLiveMaterialState = (materialId: string) => {
+    const key = materialId.trim().toUpperCase();
+    setLiveMaterialState((current) => {
+      if (!(key in current)) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+  };
+
+  const handleFilesDropped = (files: File[]) => {
+    if (files.length === 0) return;
+    if (!deliverOpen) {
+      deliverTriggerRef.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setDeliverMode("file");
+      setDeliverSeedNote("");
+      setDeliverOpen(true);
+    }
+    setFocusDropTick((tick) => tick + 1);
+    setDeliverSeedFiles(files);
   };
 
   useEffect(() => {
@@ -2363,11 +2649,17 @@ export function ResearchWorkbench({
   }, [zone, catalog, focusMaterialId]);
 
   // Resume materials left in 导入中 / 解析中 after a refresh or closed page.
+  // Never recover a material whose live import task is still active: its doc is
+  // being created/uploaded/parsed right now, not interrupted by a refresh.
   useEffect(() => {
     if (!catalog) return;
     const pending = catalog.materials.filter((material) => {
       const status = parseMaterialMeta(material).status;
       if (status !== "导入中" && status !== "解析中") return false;
+      const materialKey = material.materialId.trim().toUpperCase();
+      if (importTasksRef.current.has(materialKey)) return false;
+      const live = liveMaterialState[materialKey];
+      if (live && !live.terminal) return false;
       const key = `${material.docId}:${status}`;
       return Boolean(material.docId) && !evidenceRecoveredRef.current.has(key);
     });
@@ -3008,6 +3300,9 @@ export function ResearchWorkbench({
               extractingMaterialIds={extractingMaterialIds}
               onExtractMaterial={(material) => void extractMaterialKnowledge(material)}
               onCancelExtractMaterial={(materialId) => cancelMaterialExtraction(materialId)}
+              onCancelImport={cancelMaterialImport}
+              onLiveStateReset={resetLiveMaterialState}
+              onFilesDropped={handleFilesDropped}
               refreshKnowledgeBase={knowledgeBase.refresh}
               highlightAnchor={focusAnchor}
               onOpenKnowledgeEntry={selectKnowledgePage}
@@ -3350,14 +3645,12 @@ export function ResearchWorkbench({
           wsId={wsId}
           projectId={project.id}
           catalog={catalog}
-          refreshKnowledgeBase={knowledgeBase.refresh}
-          onMaterialCreated={handleMaterialCreated}
-          onExtractMaterial={(material) => void extractMaterialKnowledge(material)}
-          onArchived={setDeliverStatus}
-          onBusyChange={setDelivering}
+          onStartImport={startMaterialImport}
           focusTick={deliverOpen ? focusDropTick : 0}
           entryMode={deliverMode}
           seedNote={deliverSeedNote}
+          seedFiles={deliverSeedFiles}
+          onSeedFilesConsumed={() => setDeliverSeedFiles([])}
         />
       ) : null}
 
@@ -7425,35 +7718,29 @@ function DeliverDialog({
   wsId,
   projectId,
   catalog,
-  refreshKnowledgeBase,
-  onMaterialCreated,
-  onExtractMaterial,
-  onArchived,
-  onBusyChange,
+  onStartImport,
   focusTick,
   entryMode,
   seedNote,
+  seedFiles,
+  onSeedFilesConsumed,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   wsId: string;
   projectId: string;
   catalog: ProjectKnowledgeBase;
-  refreshKnowledgeBase: () => void;
-  onMaterialCreated: (materialId: string) => void;
-  onExtractMaterial: (material: DraftMaterialInput) => void;
-  onArchived: (message: string) => void;
-  onBusyChange?: (busy: boolean) => void;
+  onStartImport: (input: PipelineCreateInput) => void;
   focusTick: number;
   entryMode: DeliverMode;
   seedNote: string;
+  seedFiles?: readonly File[];
+  onSeedFilesConsumed?: () => void;
 }) {
-  const createDoc = useCreateDoc();
-  const updateDoc = useUpdateDoc();
   const [note, setNote] = useState("");
   const [materialTitle, setMaterialTitle] = useState("");
   const [files, setFiles] = useState<File[]>([]);
-  const [sending, setSending] = useState(false);
+  const sending = false;
   const [dragActive, setDragActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [emptyError, setEmptyError] = useState(false);
@@ -7461,12 +7748,7 @@ function DeliverDialog({
   const modeRef = useRef(entryMode);
   modeRef.current = entryMode;
 
-  useEffect(() => {
-    onBusyChange?.(sending);
-  }, [sending, onBusyChange]);
-
   const requestClose = () => {
-    if (sending) return;
     onOpenChange(false);
   };
 
@@ -7520,13 +7802,19 @@ function DeliverDialog({
     setError(oversized ? `${RESEARCH_COPY.dropFailed}${RESEARCH_COPY.uploadFileTooLarge(oversized)}` : null);
   };
 
+  useEffect(() => {
+    if (!open || !seedFiles || seedFiles.length === 0) return;
+    addFiles([...seedFiles]);
+    onSeedFilesConsumed?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, seedFiles]);
+
   const removeFile = (index: number) => {
     setFiles((current) => current.filter((_, itemIndex) => itemIndex !== index));
   };
 
-  const submit = async (event: FormEvent) => {
+  const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (sending) return;
     if (!note.trim() && files.length === 0) {
       setEmptyError(true);
       return;
@@ -7536,7 +7824,6 @@ function DeliverDialog({
       setError(`${RESEARCH_COPY.dropFailed}${RESEARCH_COPY.uploadFileTooLarge(oversized)}`);
       return;
     }
-    setSending(true);
     setError(null);
     setEmptyError(false);
     try {
@@ -7554,12 +7841,7 @@ function DeliverDialog({
         preferFileName: files.length > 0,
       });
       const materialType = primaryFile ? materialTypeForFile(primaryFile.name) : "访谈纪要";
-      const io = createEvidenceIo({
-        wsId,
-        updateDoc: (input) => updateDoc.mutateAsync(input),
-        createDoc: (input) => createDoc.mutateAsync(input),
-      });
-      const result = await runMaterialPipeline(io, {
+      const input: PipelineCreateInput = {
         mode: "create",
         materialId,
         name,
@@ -7570,29 +7852,14 @@ function DeliverDialog({
         files,
         wsId,
         folderId: materialsFolderId,
-      });
+      };
       setNote("");
       setMaterialTitle("");
       setFiles([]);
-      refreshKnowledgeBase();
-      onMaterialCreated(result.materialId);
-      onArchived(
-        result.status === "已解析" && result.text
-          ? RESEARCH_COPY.dropDone(result.materialId)
-          : RESEARCH_COPY.dropDoneNeedsText(result.materialId),
-      );
       onOpenChange(false);
-      if (result.status === "已解析" && result.text) {
-        onExtractMaterial({
-          materialId: result.materialId,
-          searchableText: result.text,
-          relatedRequirements: [],
-        });
-      }
+      onStartImport(input);
     } catch (failure) {
       setError(`${RESEARCH_COPY.dropFailed}${errorText(failure)}`);
-    } finally {
-      setSending(false);
     }
   };
 

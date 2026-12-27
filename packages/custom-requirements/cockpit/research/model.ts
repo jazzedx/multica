@@ -1248,6 +1248,8 @@ export function isPlainTextAttachment(filename: string): boolean {
 }
 
 const SERVER_DOCUMENT_ATTACHMENT_EXTENSIONS = ["docx", "xlsx", "pptx", "pdf"] as const;
+const IMAGE_ATTACHMENT_EXTENSIONS = ["png", "jpg", "jpeg", "webp", "gif"] as const;
+const AUDIO_ATTACHMENT_EXTENSIONS = ["m4a", "mp3", "wav", "ogg", "flac", "aac", "webm"] as const;
 
 /** Whether an attachment is a document parsed by the server extractor. */
 export function isOfficeDocumentAttachment(filename: string): boolean {
@@ -1258,9 +1260,24 @@ export function isOfficeDocumentAttachment(filename: string): boolean {
   return (SERVER_DOCUMENT_ATTACHMENT_EXTENSIONS as readonly string[]).includes(ext);
 }
 
+export type AttachmentMediaKind = "document" | "image" | "audio" | "text" | "other";
+
+/** Classification used to route uploads, status copy and extraction prompts. */
+export function attachmentMediaKind(filename: string): AttachmentMediaKind {
+  const trimmed = filename.trim();
+  const dot = trimmed.lastIndexOf(".");
+  if (dot <= 0 || dot === trimmed.length - 1) return "other";
+  const ext = trimmed.slice(dot + 1).toLowerCase();
+  if ((IMAGE_ATTACHMENT_EXTENSIONS as readonly string[]).includes(ext)) return "image";
+  if ((AUDIO_ATTACHMENT_EXTENSIONS as readonly string[]).includes(ext)) return "audio";
+  if ((SERVER_DOCUMENT_ATTACHMENT_EXTENSIONS as readonly string[]).includes(ext)) return "document";
+  if ((PLAIN_TEXT_ATTACHMENT_EXTENSIONS as readonly string[]).includes(ext)) return "text";
+  return "other";
+}
+
 /** Whether an attachment's text can be filled into 可检索文本 automatically. */
 export function isAutoExtractableAttachment(filename: string): boolean {
-  return isPlainTextAttachment(filename) || isOfficeDocumentAttachment(filename);
+  return attachmentMediaKind(filename) !== "other";
 }
 
 /** Whether at least one persisted attachment can be resolved for server-side parsing. */
@@ -1322,7 +1339,7 @@ export function appendSearchableText(current: string, addition: string): string 
 
 export function materialTypeForFile(filename: string): MaterialType {
   const ext = filename.split(".").pop()?.toLowerCase() ?? "";
-  if (["mp3", "wav", "m4a", "aac", "ogg"].includes(ext)) return "音视频";
+  if (["mp3", "wav", "m4a", "aac", "ogg", "flac", "webm"].includes(ext)) return "音视频";
   if (["png", "jpg", "jpeg", "webp", "gif", "bmp"].includes(ext)) return "截图或图片";
   if (["xlsx", "xls", "csv"].includes(ext)) return "规则表或表格";
   if (ext === "pdf") return "PDF";

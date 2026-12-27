@@ -9,9 +9,11 @@ import {
   appendMaterialAttachment,
   appendSearchableText,
   applyMaterialMeta,
+  attachmentMediaKind,
   materialDocTitle,
   renderMaterialDoc,
   replaceMaterialSearchableText,
+  type AttachmentMediaKind,
   type KnowledgeBaseMaterial,
   type MaterialDocInput,
 } from "./model";
@@ -22,7 +24,7 @@ import {
   type MaterialParseStatus,
 } from "./evidence-model";
 
-export const PARSE_FAIL_UNSUPPORTED = "图片 / 音频等暂不支持自动识别，请补录正文";
+export const PARSE_FAIL_UNSUPPORTED = "该文件类型暂不支持自动识别，请补录正文";
 export const PARSE_FAIL_NO_TEXT = "无法读取文本层";
 export const PARSE_FAIL_TOO_LARGE = "附件过大或正文超长";
 export const PARSE_FAIL_NETWORK = "读取失败，可重试";
@@ -30,6 +32,15 @@ export const PARSE_FAIL_EMPTY = "文件里没有可读取的文本，请补录�
 export const PARSE_FAIL_INTERRUPTED = "导入中断，请补录正文或重新导入";
 export const PARSE_FAIL_CONFLICT = "保存冲突，请重试";
 export const PARSE_FAIL_UPLOAD = "上传中断，请重试或重新导入";
+export const PARSE_FAIL_OCR_UNAVAILABLE = "当前模型渠道不支持图片文字识别，请补录正文";
+export const PARSE_FAIL_TRANSCRIBE_UNAVAILABLE = "当前模型渠道不支持音频转写，请补录正文";
+export const PARSE_FAIL_OCR_EMPTY = "未识别到图片中的文字，请补录正文";
+export const PARSE_FAIL_TRANSCRIBE_EMPTY = "未从音频中转写到文字，请补录正文";
+export const PARSE_FAIL_MEDIA_TOO_LARGE =
+  "附件超出识别上限（图片不超过 10 MB、音频不超过 25 MB），请压缩后重试或补录正文";
+export const PARSE_FAIL_MEDIA_TIMEOUT = "识别超时，请拆分音频后重试或补录正文";
+export const PARSE_FAIL_MEDIA_FAILED = "识别失败，可重试或补录正文";
+export const PARSE_FAIL_CANCELED = "已取消导入";
 
 export interface PipelineAttachment {
   id: string;
@@ -39,9 +50,19 @@ export interface PipelineAttachment {
   text?: string;
 }
 
+export interface PipelineUploadOptions {
+  signal?: AbortSignal;
+  onProgress?: (percent: number) => void;
+}
+
+export interface PipelineExtractOptions {
+  signal?: AbortSignal;
+}
+
 export interface MaterialPipelineIo {
-  uploadFile(file: File): Promise<PipelineAttachment>;
-  extractText(attachmentId: string, wsId: string): Promise<string>;
+  uploadFile(file: File, options?: PipelineUploadOptions): Promise<PipelineAttachment>;
+  extractText(attachmentId: string, wsId: string, options?: PipelineExtractOptions): Promise<string>;
+  deleteDoc?(docId: string): Promise<void>;
   readDoc(docId: string): Promise<{ revision: number; content: string }>;
   updateDoc(input: {
     id: string;
@@ -86,30 +107,102 @@ export interface PipelineResult {
   progress: number;
   error: string;
   text: string;
+  canceled?: boolean;
 }
 
 interface ExtractErrorLike {
   status?: number;
   code?: string;
   message?: string;
+  body?: unknown;
+}
+
+function isMediaKind(kind: AttachmentMediaKind | undefined): boolean {
+  return kind === "image" || kind === "audio";
+}
+
+function extractErrorCode(error: unknown): string {
+  const record = (typeof error === "object" && error !== null ? error : {}) as ExtractErrorLike;
+  if (typeof record.code === "string" && record.code) return record.code;
+  if (record.body && typeof record.body === "object") {
+    const code = (record.body as { code?: unknown }).code;
+    if (typeof code === "string") return code;
+  }
+  return "";
 }
 
 /** Map an attachment text extraction failure onto a user-facing reason. */
-export function classifyExtractError(error: unknown): string {
+export function classifyExtractError(error: unknown, kind?: AttachmentMediaKind): string {
   const record = (typeof error === "object" && error !== null ? error : {}) as ExtractErrorLike;
-  const status = record.status ?? (typeof (error as { response?: { status?: number } })?.response?.status === "number"
-    ? (error as { response: { status: number } }).response.status
-    : undefined);
-  const code = (record.code ?? "").toString();
+  const status =
+    record.status ??
+    (typeof (error as { response?: { status?: number } })?.response?.status === "number"
+      ? (error as { response: { status: number } }).response.status
+      : undefined);
+  const code = extractErrorCode(error);
   const message = (record.message ?? (typeof error === "string" ? error : "")).toString();
-  if (status === 415 || code === "unsupported_media_type") return PARSE_FAIL_UNSUPPORTED;
-  if (status === 413 || code === "payload_too_large") return PARSE_FAIL_TOO_LARGE;
+  if (code === "ocr_unavailable") return PARSE_FAIL_OCR_UNAVAILABLE;
+  if (code === "transcription_unavailable") return PARSE_FAIL_TRANSCRIBE_UNAVAILABLE;
+  if (code === "media_extraction_timeout" || status === 504) return PARSE_FAIL_MEDIA_TIMEOUT;
+  if (code === "payload_too_large" || status === 413) {
+    return isMediaKind(kind) ? PARSE_FAIL_MEDIA_TOO_LARGE : PARSE_FAIL_TOO_LARGE;
+  }
+  if (code === "unsupported_media_type" || status === 415) return PARSE_FAIL_UNSUPPORTED;
+  if (code === "media_unreadable" || code === "media_upstream_failed" || status === 422) {
+    return PARSE_FAIL_MEDIA_FAILED;
+  }
+  if (isMediaKind(kind) && status !== undefined && status >= 500) return PARSE_FAIL_MEDIA_FAILED;
   if (/415|unsupported/i.test(message)) return PARSE_FAIL_UNSUPPORTED;
-  if (/413|too large|limit/i.test(message)) return PARSE_FAIL_TOO_LARGE;
+  if (/413|too large|limit/i.test(message)) {
+    return isMediaKind(kind) ? PARSE_FAIL_MEDIA_TOO_LARGE : PARSE_FAIL_TOO_LARGE;
+  }
   return PARSE_FAIL_NETWORK;
 }
 
 class StateConflictError extends Error {}
+
+class PipelineAbortError extends Error {
+  constructor() {
+    super("Aborted");
+    this.name = "AbortError";
+  }
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new PipelineAbortError();
+}
+
+function withAbortSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    promise.catch(() => undefined);
+    return Promise.reject(new PipelineAbortError());
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new PipelineAbortError());
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
+function isAbortLike(error: unknown, signal?: AbortSignal): boolean {
+  if (error instanceof PipelineAbortError) return true;
+  if (signal?.aborted) return true;
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { name?: string }).name === "AbortError"
+  );
+}
 
 async function writeState(
   io: MaterialPipelineIo,
@@ -160,13 +253,20 @@ async function setState(
 
 /**
  * Run the import → parse pipeline for one material. Never throws: failures end
- * as the 解析失败 state with a user-facing reason.
+ * as the 解析失败 state with a user-facing reason. Cancellation through
+ * `options.signal` removes a freshly created empty material (when possible) or
+ * marks it 解析失败 with PARSE_FAIL_CANCELED.
  */
 export async function runMaterialPipeline(
   io: MaterialPipelineIo,
   input: PipelineInput,
+  options: { signal?: AbortSignal } = {},
 ): Promise<PipelineResult> {
+  const signal = options.signal;
   let docId: string | null = null;
+  let uploadedCount = 0;
+  let activeKind: AttachmentMediaKind | undefined;
+  let pendingWrites: Promise<void> = Promise.resolve();
   try {
     const history: string[] = [];
     if (input.mode === "create") {
@@ -186,6 +286,7 @@ export async function runMaterialPipeline(
         ...(input.fallbackSpeaker ? { speaker: input.fallbackSpeaker } : {}),
       };
       const content = renderMaterialDoc(initialInput);
+      throwIfAborted(signal);
       io.onProgress?.(input.materialId, "导入中", 0);
       const created = await io.createDoc({
         title: materialDocTitle(input.materialId, input.name),
@@ -206,25 +307,67 @@ export async function runMaterialPipeline(
       }
       // Upload attachments one by one so progress is persisted per file.
       const files = input.files;
+      const totalFiles = Math.max(files.length, 1);
       let inlineText = "";
       for (let index = 0; index < files.length; index += 1) {
+        throwIfAborted(signal);
         const file = files[index]!;
-        const attachment = await io.uploadFile(file);
+        activeKind = attachmentMediaKind(file.name);
+        let lastPersisted = 0;
+        let lastPersistedAt = 0;
+        const persistProgress = (percent: number, force = false) => {
+          if (signal?.aborted) return;
+          const overall = Math.max(0, Math.min(100, Math.round(percent)));
+          const now = Date.now();
+          if (!force && !(overall - lastPersisted >= 5 || now - lastPersistedAt >= 1000)) return;
+          if (overall === lastPersisted && !force) return;
+          lastPersisted = overall;
+          lastPersistedAt = now;
+          const targetDoc = docId!;
+          pendingWrites = pendingWrites
+            .then(() =>
+              setState(io, input.materialId, targetDoc, {
+                parseStatus: "导入中",
+                parseProgress: overall,
+              }),
+            )
+            .then(() => undefined)
+            .catch(() => undefined);
+        };
+        const attachment = await withAbortSignal(
+          io.uploadFile(file, {
+            ...(signal ? { signal } : {}),
+            onProgress: (percent) => {
+              if (signal?.aborted) return;
+              const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+              const overall = Math.round(((index + clamped / 100) / totalFiles) * 100);
+              io.onProgress?.(input.materialId, "导入中", overall);
+              persistProgress(overall);
+            },
+          }),
+          signal,
+        );
+        await pendingWrites;
         if (attachment.text) inlineText = appendSearchableText(inlineText, attachment.text);
         history.push(attachment.name);
-        const progress = Math.round(((index + 1) / files.length) * 50);
-        await setState(io, input.materialId, docId, { parseStatus: "导入中", parseProgress: progress });
+        uploadedCount += 1;
+        const filePercent = Math.round(((index + 1) / totalFiles) * 100);
+        await setState(io, input.materialId, docId, {
+          parseStatus: "导入中",
+          parseProgress: filePercent,
+        });
         await writeState(
           io,
           docId,
           (current) =>
             applyMaterialMeta(
               appendMaterialAttachment(current, { name: attachment.name, url: attachment.url }),
-              { parseProgress: progress, parseUpdatedAt: io.now() },
+              { parseProgress: filePercent, parseUpdatedAt: io.now() },
             ),
           `上传附件 ${attachment.name}`,
         );
       }
+      throwIfAborted(signal);
       await setState(io, input.materialId, docId, { parseStatus: "解析中", parseProgress: 50, parseError: "" });
       const result = await finishParsing(
         io,
@@ -233,17 +376,66 @@ export async function runMaterialPipeline(
         input.wsId,
         appendSearchableText(input.note, inlineText),
         history,
+        signal,
       );
       return result;
     }
 
     // Brief import/retry resume: skip the create and upload steps.
     docId = input.existingDocId;
+    throwIfAborted(signal);
     await setState(io, input.materialId, docId, { parseStatus: "解析中", parseProgress: 50, parseError: "" });
-    return await finishParsing(io, input.materialId, docId, input.wsId, "", history);
+    return await finishParsing(io, input.materialId, docId, input.wsId, "", history, signal);
   } catch (error) {
+    await pendingWrites.catch(() => undefined);
+    if (isAbortLike(error, signal)) {
+      if (docId) {
+        const freshMaterial =
+          input.mode === "create" && uploadedCount === 0 && Boolean(io.deleteDoc);
+        if (freshMaterial && io.deleteDoc) {
+          try {
+            await io.deleteDoc(docId);
+            return {
+              materialId: input.materialId,
+              docId: null,
+              status: "解析失败",
+              progress: 0,
+              error: PARSE_FAIL_CANCELED,
+              text: "",
+              canceled: true,
+            };
+          } catch {
+            // Deletion failed: keep the material and mark it as canceled below.
+          }
+        }
+        const failed = await setFailed(io, input.materialId, docId, PARSE_FAIL_CANCELED).catch(
+          () => null,
+        );
+        return {
+          materialId: input.materialId,
+          docId,
+          status: "解析失败",
+          progress: 0,
+          error: failed ?? PARSE_FAIL_CANCELED,
+          text: "",
+          canceled: true,
+        };
+      }
+      return {
+        materialId: input.materialId,
+        docId: null,
+        status: "解析失败",
+        progress: 0,
+        error: PARSE_FAIL_CANCELED,
+        text: "",
+        canceled: true,
+      };
+    }
     if (docId) {
-      const reason = error instanceof StateConflictError ? PARSE_FAIL_CONFLICT : classifyExtractError(error);
+      const reason =
+        error instanceof StateConflictError
+          ? PARSE_FAIL_CONFLICT
+          : classifyExtractError(error, activeKind);
       const failed = await setFailed(io, input.materialId, docId, reason).catch(() => null);
       return {
         materialId: input.materialId,
@@ -259,7 +451,7 @@ export async function runMaterialPipeline(
       docId: null,
       status: "解析失败",
       progress: 0,
-      error: classifyExtractError(error),
+      error: classifyExtractError(error, activeKind),
       text: "",
     };
   }
@@ -287,6 +479,12 @@ async function setFailed(
   return reason;
 }
 
+function emptyTextReasonFor(kind: AttachmentMediaKind): string {
+  if (kind === "image") return PARSE_FAIL_OCR_EMPTY;
+  if (kind === "audio") return PARSE_FAIL_TRANSCRIBE_EMPTY;
+  return PARSE_FAIL_NO_TEXT;
+}
+
 async function finishParsing(
   io: MaterialPipelineIo,
   materialId: string,
@@ -294,6 +492,7 @@ async function finishParsing(
   wsId: string,
   note: string,
   _history: string[],
+  signal?: AbortSignal,
 ): Promise<PipelineResult> {
   void _history;
   const fresh = await io.readDoc(docId);
@@ -301,18 +500,25 @@ async function finishParsing(
   const failures: string[] = [];
   let extracted = "";
   for (let index = 0; index < attachments.length; index += 1) {
+    throwIfAborted(signal);
     const attachment = attachments[index]!;
     const progress = 50 + Math.round(((index + 1) / Math.max(attachments.length, 1)) * 40);
     io.onProgress?.(materialId, "解析中", Math.min(progress, 95));
+    const kind = attachmentMediaKind(attachment.name);
     try {
       if (!attachment.id) throw new Error("missing attachment id");
-      const text = await io.extractText(attachment.id, wsId);
-      if (!text.trim()) failures.push(PARSE_FAIL_NO_TEXT);
+      const text = await withAbortSignal(
+        io.extractText(attachment.id, wsId, signal ? { signal } : undefined),
+        signal,
+      );
+      if (!text.trim()) failures.push(emptyTextReasonFor(kind));
       else extracted = appendSearchableText(extracted, text);
     } catch (error) {
-      failures.push(classifyExtractError(error));
+      if (isAbortLike(error, signal)) throw error;
+      failures.push(classifyExtractError(error, kind));
     }
   }
+  throwIfAborted(signal);
   const combined = appendSearchableText(note, extracted);
   if (combined.trim()) {
     io.onProgress?.(materialId, "已解析", 100);
