@@ -7811,6 +7811,27 @@ describe("ResearchWorkbench media material states", () => {
     expect(within(audioDetail).getByText(RESEARCH_COPY.evidence.parsingAudio)).toBeTruthy();
   });
 
+  it("removes the placeholder and reports failure when creating the material doc fails", async () => {
+    mocks.createDoc.mockRejectedValueOnce(new Error("创建失败"));
+    renderWorkbench();
+    await waitForCatalog();
+    openDeliverPanel();
+
+    const form = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
+    fireEvent.change(within(form).getByLabelText(RESEARCH_COPY.dropNoteLabel), {
+      target: { value: "门店每周一补货。" },
+    });
+    fireEvent.click(within(form).getByRole("button", { name: RESEARCH_COPY.dropSend }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(document.querySelector("[data-deliver-status]")?.textContent).toContain(
+        RESEARCH_COPY.dropFailed,
+      ),
+    );
+    expect(document.querySelector('[data-material="MAT-002"]')).toBeNull();
+  });
+
   it("cancels an in-flight audio import from the detail panel and removes the fresh material", async () => {
     mocks.uploadFile.mockImplementation(
       (_file: File, _options?: unknown, signal?: AbortSignal) =>

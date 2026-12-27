@@ -1535,7 +1535,7 @@ export function ResearchWorkbench({
           importTasksRef.current.delete(key);
         }
         if (importTasksRef.current.size === 0) setDelivering(false);
-        if (result.canceled && result.docId === null) {
+        if (result.docId === null) {
           setLiveMaterialState((current) => {
             if (!(key in current)) return current;
             const next = { ...current };
@@ -1569,6 +1569,10 @@ export function ResearchWorkbench({
         }
         knowledgeBase.refresh();
         if (result.canceled) return;
+        if (result.docId === null) {
+          setDeliverStatus(`${RESEARCH_COPY.dropFailed}${result.error}`);
+          return;
+        }
         handleMaterialCreated(result.materialId);
         setDeliverStatus(
           result.status === "已解析" && result.text
@@ -1588,6 +1592,12 @@ export function ResearchWorkbench({
           importTasksRef.current.delete(key);
         }
         if (importTasksRef.current.size === 0) setDelivering(false);
+        setLiveMaterialState((current) => {
+          if (!(key in current)) return current;
+          const next = { ...current };
+          delete next[key];
+          return next;
+        });
         knowledgeBase.refresh();
         setDeliverStatus(`${RESEARCH_COPY.dropFailed}${errorText(error)}`);
       });

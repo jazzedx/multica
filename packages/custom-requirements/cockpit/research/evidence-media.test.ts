@@ -105,6 +105,40 @@ describe("media pipeline states", () => {
     expect(doc.content).toContain("## 可检索文本\n\n拣货看板\n待拣 12 单");
   });
 
+  it("persists monotonic aggregate progress across multiple files", async () => {
+    const setup = createIo({
+      uploadFile: async (file, options) => {
+        options?.onProgress?.(50);
+        options?.onProgress?.(100);
+        return { id: "att-1", name: file.name, url: "/api/attachments/att-1/download" };
+      },
+    });
+    const importProgress: number[] = [];
+    setup.io.updateDoc = async (input) => {
+      const status = /- 解析状态：(.*)/.exec(input.content)?.[1]?.trim() ?? "";
+      const progress = Number(/- 解析进度：(\d+)/.exec(input.content)?.[1] ?? 0);
+      if (status === "导入中") importProgress.push(progress);
+      setup.doc.content = input.content;
+      setup.doc.revision += 1;
+      return setup.doc;
+    };
+    const result = await runMaterialPipeline(setup.io, {
+      ...createInput,
+      files: [
+        new File(["a"], "拣货看板截图.png", { type: "image/png" }),
+        new File(["b"], "现场照片.jpg", { type: "image/jpeg" }),
+      ],
+    });
+    expect(result.status).toBe("已解析");
+    expect(importProgress.length).toBeGreaterThanOrEqual(4);
+    expect(importProgress[0]).toBeGreaterThan(0);
+    for (let index = 1; index < importProgress.length; index += 1) {
+      expect(importProgress[index]!).toBeGreaterThanOrEqual(importProgress[index - 1]!);
+    }
+    expect(importProgress).toContain(50);
+    expect(importProgress[importProgress.length - 1]).toBe(100);
+  });
+
   it("uses image/audio specific empty and unavailable reasons", async () => {
     const emptyImage = createIo({ extractText: async () => "  " });
     const imageResult = await runMaterialPipeline(emptyImage.io, createInput);

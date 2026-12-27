@@ -312,18 +312,18 @@ export async function runMaterialPipeline(
         let lastPersistedAt = 0;
         const persistProgress = (percent: number, force = false) => {
           if (signal?.aborted) return;
-          const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+          const overall = Math.max(0, Math.min(100, Math.round(percent)));
           const now = Date.now();
-          if (!force && !(clamped - lastPersisted >= 5 || now - lastPersistedAt >= 1000)) return;
-          if (clamped === lastPersisted && !force) return;
-          lastPersisted = clamped;
+          if (!force && !(overall - lastPersisted >= 5 || now - lastPersistedAt >= 1000)) return;
+          if (overall === lastPersisted && !force) return;
+          lastPersisted = overall;
           lastPersistedAt = now;
           const targetDoc = docId!;
           pendingWrites = pendingWrites
             .then(() =>
               setState(io, input.materialId, targetDoc, {
                 parseStatus: "导入中",
-                parseProgress: clamped,
+                parseProgress: overall,
               }),
             )
             .then(() => undefined)
@@ -337,7 +337,7 @@ export async function runMaterialPipeline(
               const clamped = Math.max(0, Math.min(100, Math.round(percent)));
               const overall = Math.round(((index + clamped / 100) / totalFiles) * 100);
               io.onProgress?.(input.materialId, "导入中", overall);
-              persistProgress(clamped);
+              persistProgress(overall);
             },
           }),
           signal,

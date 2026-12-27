@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/multica-ai/multica/server/internal/custom/knowledgebase"
+	"github.com/multica-ai/multica/server/internal/storage"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 // maxAttachmentDocumentTextBytes caps the attachment object read for text
@@ -16,7 +18,9 @@ import (
 // manual 补录正文 path.
 const maxAttachmentDocumentTextBytes int64 = 20 << 20
 
-const (
+// Vars (not consts) so handler tests can exercise the timeout branches without
+// waiting a minute.
+var (
 	mediaImageExtractionTimeout = 60 * time.Second
 	mediaAudioExtractionTimeout = 100 * time.Second
 )
@@ -36,6 +40,14 @@ func (h *Handler) ExtractAttachmentText(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
+	serveAttachmentText(w, r.Context(), att, h.Storage, h.LLM)
+}
+
+// serveAttachmentText holds the extraction contract after the attachment row
+// has been loaded and authorized. It is separated from the route so handler
+// tests can exercise every status/code branch through httptest with a fake
+// object store and media model.
+func serveAttachmentText(w http.ResponseWriter, ctx context.Context, att db.Attachment, store storage.Storage, model any) {
 	isDocument := knowledgebase.SupportsDocumentText(att.Filename)
 	mediaKind := knowledgebase.AttachmentMediaKind(att.Filename, att.ContentType)
 	if isDocument {
@@ -45,7 +57,7 @@ func (h *Handler) ExtractAttachmentText(w http.ResponseWriter, r *http.Request) 
 		writeErrorCode(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "text extraction not supported for this file type")
 		return
 	}
-	if h.Storage == nil {
+	if store == nil {
 		writeFeatureDisabled(w, "storage_not_configured", "storage not configured")
 		return
 	}
@@ -59,16 +71,18 @@ func (h *Handler) ExtractAttachmentText(w http.ResponseWriter, r *http.Request) 
 		writeErrorCode(w, http.StatusRequestEntityTooLarge, "payload_too_large", "file too large for text extraction")
 		return
 	}
-	if mediaKind == knowledgebase.MediaKindImage && (h.LLM == nil || !h.LLM.Enabled()) {
-		writeErrorCode(w, http.StatusServiceUnavailable, "ocr_unavailable", "image text recognition is not configured")
-		return
+	if !mediaModelReady(model) {
+		if mediaKind == knowledgebase.MediaKindImage {
+			writeErrorCode(w, http.StatusServiceUnavailable, "ocr_unavailable", "image text recognition is not configured")
+			return
+		}
+		if mediaKind == knowledgebase.MediaKindAudio {
+			writeErrorCode(w, http.StatusServiceUnavailable, "transcription_unavailable", "audio transcription is not configured")
+			return
+		}
 	}
-	if mediaKind == knowledgebase.MediaKindAudio && (h.LLM == nil || !h.LLM.Enabled()) {
-		writeErrorCode(w, http.StatusServiceUnavailable, "transcription_unavailable", "audio transcription is not configured")
-		return
-	}
-	key := h.Storage.KeyFromURL(att.Url)
-	reader, err := h.Storage.GetReader(r.Context(), key)
+	key := store.KeyFromURL(att.Url)
+	reader, err := store.GetReader(ctx, key)
 	if err != nil {
 		slog.Error("failed to open attachment for text extraction", "id", uuidToString(att.ID), "key", key, "error", err)
 		writeError(w, http.StatusNotFound, "attachment object not found")
@@ -101,15 +115,23 @@ func (h *Handler) ExtractAttachmentText(w http.ResponseWriter, r *http.Request) 
 	if mediaKind == knowledgebase.MediaKindAudio {
 		timeout = mediaAudioExtractionTimeout
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), timeout)
+	extractCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	text, err := knowledgebase.ExtractMediaText(ctx, mediaKind, h.LLM, att.Filename, att.ContentType, body)
+	text, err := knowledgebase.ExtractMediaText(extractCtx, mediaKind, model, att.Filename, att.ContentType, body)
 	if err != nil {
-		writeMediaExtractionError(w, mediaKind, ctx, err)
+		writeMediaExtractionError(w, mediaKind, extractCtx, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, attachmentDocumentTextResponse{Text: text})
+}
+
+func mediaModelReady(model any) bool {
+	if model == nil {
+		return false
+	}
+	client, ok := model.(interface{ Enabled() bool })
+	return ok && client.Enabled()
 }
 
 func writeMediaExtractionError(w http.ResponseWriter, kind knowledgebase.MediaKind, ctx context.Context, err error) {
