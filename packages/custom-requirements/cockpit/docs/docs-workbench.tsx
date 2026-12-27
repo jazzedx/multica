@@ -294,6 +294,8 @@ export interface DocsWorkbenchProps {
   initialView?: DocsViewKey | null;
   /** Optional confirmed requirement identifiers carried from the research delivery. */
   deliverableRequirementIds?: readonly string[];
+  /** Optional pending-confirmation subset carried alongside `deliverableRequirementIds`. */
+  deliverablePendingRequirementIds?: readonly string[];
   /** Optional dev-workbench contracts cited by delivery/acceptance docs. */
   contracts?: readonly ContractRecord[];
   selected: WorkbenchRequirement | null;
@@ -433,6 +435,7 @@ export function DocsWorkbench({
   initialScenario,
   initialView,
   deliverableRequirementIds,
+  deliverablePendingRequirementIds,
   contracts,
   selected,
   prd,
@@ -2978,6 +2981,7 @@ export function DocsWorkbench({
           requirementIssueId={selectedRow?.issueId ?? null}
           initialScenario={initialScenario}
           deliverableRequirementIds={deliverableRequirementIds}
+          deliverablePendingRequirementIds={deliverablePendingRequirementIds}
           historyCount={categoryCountsById.all}
           knowledgeCount={categoryCountsById.knowledge}
           pendingCount={pendingCounts.total}
