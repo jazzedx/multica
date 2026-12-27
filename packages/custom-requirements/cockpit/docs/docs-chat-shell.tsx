@@ -6,7 +6,6 @@ import { FileText, LoaderCircle, Plus } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
 import { ChatSurface } from "../../pipeline-console/chat-surface";
-import { useChatStore } from "@multica/core/chat";
 import { useChatController } from "@multica/views/chat/components/use-chat-controller";
 import { AssistantPickerView } from "../assistant-picker";
 import { assistantInitial, findMikaAgent } from "../assistant-picker-model";
@@ -22,7 +21,6 @@ import {
   DOCS_SCENARIOS,
   docsScenarioStorageKey,
   findDocsScenario,
-  isBlankDocsConversation,
   readSessionDocsScenario,
   readStoredDocsScenario,
   scenarioNewSessionAgentId,
@@ -38,8 +36,6 @@ import {
   ScenarioSwitchDialog,
   pendingSwitchNames,
   useScenarioAgent,
-  type AgentSwitchMode,
-  type DocsSwitchMode,
   type PendingSwitch,
   type ScenarioSwitchMode,
 } from "./scenario-switcher";
@@ -249,8 +245,7 @@ export function DocsChatShell({
   const [deliverableContextSent, setDeliverableContextSent] = useState(false);
   const [scenarioMenuOpen, setScenarioMenuOpen] = useState(false);
   const [pendingSwitch, setPendingSwitch] = useState<PendingSwitch | null>(null);
-  const [scenarioMode, setScenarioMode] = useState<ScenarioSwitchMode>("new");
-  const [agentMode, setAgentMode] = useState<AgentSwitchMode>("new");
+  const [switchMode, setSwitchMode] = useState<ScenarioSwitchMode>("new");
   const [pendingSessionScenario, setPendingSessionScenario] = useState<{
     scenarioId: DocsScenarioId;
     /** Session that was open when the new chat was requested (null when none). */
@@ -416,30 +411,9 @@ export function DocsChatShell({
     };
   }, [scenarioMenuOpen]);
 
-  const applyBlankScenarioSwitch = (nextScenarioId: DocsScenarioId, starter?: string) => {
-    writeStoredDocsScenario(scenarioStorageKey, nextScenarioId);
-    setScenarioId(nextScenarioId);
-    // No session exists yet, so there is no session-level scenario to bind.
-    setPendingSessionScenario(null);
-    setReferences([]);
-    setSourcePickerOpen(false);
-    if (starter) controller.insertIntoDraft(starter);
-  };
-
   const openScenarioSwitch = (nextScenarioId: DocsScenarioId, starter?: string) => {
     if (nextScenarioId === scenarioId) {
       if (starter) controller.insertIntoDraft(starter);
-      return;
-    }
-    if (
-      starter &&
-      isBlankDocsConversation({
-        activeSessionId: controller.activeSessionId,
-        hasMessages: controller.hasMessages,
-      })
-    ) {
-      applyBlankScenarioSwitch(nextScenarioId, starter);
-      setScenarioMenuOpen(false);
       return;
     }
     setPendingSwitch({
@@ -447,19 +421,18 @@ export function DocsChatShell({
       scenarioId: nextScenarioId,
       ...(starter ? { starter } : {}),
     });
-    setScenarioMode("new");
+    setSwitchMode("new");
     setScenarioMenuOpen(false);
   };
 
   const openAgentSwitch = (agent: { id: string; name: string; description: string | null; runtimeStatus: string | null; available: boolean; reason: string | null }) => {
     setPendingSwitch({ kind: "agent", agent });
-    setAgentMode("new");
+    setSwitchMode("new");
   };
 
   const cancelSwitch = () => {
     setPendingSwitch(null);
-    setScenarioMode("new");
-    setAgentMode("new");
+    setSwitchMode("new");
   };
 
   const confirmSwitch = () => {
@@ -468,7 +441,7 @@ export function DocsChatShell({
     if (pending.kind === "scenario") {
       writeStoredDocsScenario(scenarioStorageKey, pending.scenarioId);
       setScenarioId(pending.scenarioId);
-      if (scenarioMode === "new") {
+      if (switchMode === "new") {
         setPendingSessionScenario({
           scenarioId: pending.scenarioId,
           baseSessionId: controller.activeSessionId,
@@ -476,9 +449,7 @@ export function DocsChatShell({
         controller.handleNewChat();
         setReferences([]);
         setSourcePickerOpen(false);
-      } else if (scenarioMode === "continue" && controller.activeSessionId) {
-        // Rebinds the open session to the new scenario; the next message
-        // still goes to that session.
+      } else if (controller.activeSessionId) {
         writeSessionDocsScenario(
           wsId,
           project.id,
@@ -489,7 +460,7 @@ export function DocsChatShell({
       if (pending.starter) controller.insertIntoDraft(pending.starter);
     } else {
       scenarioAgent.saveSelection({ id: pending.agent.id, name: pending.agent.name });
-      if (agentMode === "new") {
+      if (switchMode === "new") {
         const target = controller.availableAgents.find((agent) => agent.id === pending.agent.id);
         setPendingSessionScenario({
           scenarioId,
@@ -500,14 +471,13 @@ export function DocsChatShell({
         setReferences([]);
         setSourcePickerOpen(false);
       } else {
-        // Sessions stay bound to their own agent; this only stores the
-        // preference used by the next new chat.
-        useChatStore.getState().setSelectedAgentId(pending.agent.id);
+        // Sessions stay bound to their own agent; continuing keeps the current
+        // session open and switches the preference used by the next new chat.
+        controller.setSelectedAgentId(pending.agent.id);
       }
     }
     setPendingSwitch(null);
-    setScenarioMode("new");
-    setAgentMode("new");
+    setSwitchMode("new");
   };
 
   const switchNames = pendingSwitch
@@ -940,11 +910,8 @@ export function DocsChatShell({
           kind={pendingSwitch.kind}
           fromName={switchNames.fromName}
           toName={switchNames.toName}
-          mode={pendingSwitch.kind === "scenario" ? scenarioMode : agentMode}
-          onModeChange={(mode: DocsSwitchMode) => {
-            if (pendingSwitch.kind === "scenario") setScenarioMode(mode as ScenarioSwitchMode);
-            else setAgentMode(mode as AgentSwitchMode);
-          }}
+          mode={switchMode}
+          onModeChange={setSwitchMode}
           onCancel={cancelSwitch}
           onConfirm={confirmSwitch}
         />

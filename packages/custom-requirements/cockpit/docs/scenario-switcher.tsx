@@ -28,20 +28,20 @@ export const SCENARIO_COPY = {
   slotLabel: "场景",
   menuLabel: "切换场景",
   menuTrigger: "切换场景",
-  menuFoot: "切换场景默认新开对话，当前对话保留在侧栏；也可选择在当前会话继续。",
+  menuFoot: "切换场景会新开对话，当前对话保留在侧栏。",
   headerLabel: (label: string) => `场景：${label}`,
   scenarioDialogTitle: "切换场景",
-  scenarioDialogHint: (from: string, to: string) => `从「${from}」切换到「${to}」。`,
+  scenarioDialogHint: (from: string, to: string) =>
+    `从「${from}」切换到「${to}」。新场景不会自动带上当前对话的上下文。`,
   agentDialogTitle: "切换智能体",
-  agentDialogHint: (from: string, to: string) => `从 ${from} 切换到「${to}」。`,
+  agentDialogHint: (from: string, to: string) =>
+    `从 ${from} 切换到「${to}」。新智能体不会自动带上当前对话的上下文。`,
   newChatOption: "新开会话（推荐）",
   newChatHint: "当前对话保留在侧栏，右侧产物区切换为新的产物形态。",
-  scenarioContinueOption: "在当前会话继续",
-  scenarioContinueHint:
-    "保留当前对话，并把当前会话改绑到新场景；下一条消息仍在当前会话里发送。",
-  agentPreferenceOption: "设为下次新开会话的默认智能体",
-  agentPreferenceHint:
-    "当前对话仍使用原智能体；新智能体从下一次新开会话起生效。",
+  continueOption: "在当前会话继续",
+  continueHint: "保留当前对话，下一条消息在当前会话里继续发送。",
+  agentContinueHint:
+    "保留当前对话；当前对话仍使用原智能体，新智能体从下一次新开会话起生效。",
   cancel: "取消",
   confirm: "确认切换",
   emptyTitle: (agentName: string) => `和 ${agentName} 一起写文档`,
@@ -51,36 +51,6 @@ export const SCENARIO_COPY = {
 } as const;
 
 export type ScenarioSwitchMode = "new" | "continue";
-export type AgentSwitchMode = "new" | "preference";
-export type DocsSwitchMode = ScenarioSwitchMode | AgentSwitchMode;
-
-export interface ScenarioSwitchOption<M extends string = DocsSwitchMode> {
-  id: M;
-  label: string;
-  hint: string;
-}
-
-export function scenarioSwitchOptions(): readonly ScenarioSwitchOption<ScenarioSwitchMode>[] {
-  return [
-    { id: "new", label: SCENARIO_COPY.newChatOption, hint: SCENARIO_COPY.newChatHint },
-    {
-      id: "continue",
-      label: SCENARIO_COPY.scenarioContinueOption,
-      hint: SCENARIO_COPY.scenarioContinueHint,
-    },
-  ];
-}
-
-export function agentSwitchOptions(): readonly ScenarioSwitchOption<AgentSwitchMode>[] {
-  return [
-    { id: "new", label: SCENARIO_COPY.newChatOption, hint: SCENARIO_COPY.newChatHint },
-    {
-      id: "preference",
-      label: SCENARIO_COPY.agentPreferenceOption,
-      hint: SCENARIO_COPY.agentPreferenceHint,
-    },
-  ];
-}
 
 export interface ScenarioAgentState {
   config: AssistantAgentsConfig | null;
@@ -209,8 +179,8 @@ export function ScenarioSwitchDialog({
   kind: "scenario" | "agent";
   fromName: string;
   toName: string;
-  mode: DocsSwitchMode;
-  onModeChange: (mode: DocsSwitchMode) => void;
+  mode: ScenarioSwitchMode;
+  onModeChange: (mode: ScenarioSwitchMode) => void;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -220,8 +190,12 @@ export function ScenarioSwitchDialog({
     kind === "scenario"
       ? SCENARIO_COPY.scenarioDialogHint(fromName, toName)
       : SCENARIO_COPY.agentDialogHint(fromName, toName);
-  const options: readonly ScenarioSwitchOption[] =
-    kind === "scenario" ? scenarioSwitchOptions() : agentSwitchOptions();
+  const continueHint =
+    kind === "agent" ? SCENARIO_COPY.agentContinueHint : SCENARIO_COPY.continueHint;
+  const options: readonly { id: ScenarioSwitchMode; label: string; hint: string }[] = [
+    { id: "new", label: SCENARIO_COPY.newChatOption, hint: SCENARIO_COPY.newChatHint },
+    { id: "continue", label: SCENARIO_COPY.continueOption, hint: continueHint },
+  ];
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/30 p-4">

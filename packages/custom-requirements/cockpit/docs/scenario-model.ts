@@ -155,18 +155,6 @@ export function findDocsScenario(id: DocsScenarioId): DocsScenario {
   return DOCS_SCENARIOS.find((scenario) => scenario.id === id) ?? DOCS_SCENARIOS[0]!;
 }
 
-/**
- * True only when the workbench has no active shared session and no history
- * (including a pending task) to preserve. Empty-state starters then switch
- * the scenario inline without asking for a switch mode.
- */
-export function isBlankDocsConversation(input: {
-  activeSessionId: string | null;
-  hasMessages: boolean;
-}): boolean {
-  return !input.activeSessionId && !input.hasMessages;
-}
-
 export interface ScenarioAssistantRequestBody {
   projectId: string;
   issueId?: string;

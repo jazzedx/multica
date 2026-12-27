@@ -9,18 +9,11 @@ const mocks = vi.hoisted(() => ({
   request: vi.fn(),
   createChatSession: vi.fn(),
   assistantBodies: [] as Record<string, unknown>[],
-  chatStore: {
-    selectedAgentId: null as string | null,
-    setSelectedAgentId: vi.fn((id: string) => {
-      mocks.chatStore.selectedAgentId = id;
-    }),
-  },
   controller: {
     activeSessionId: null as string | null,
     activeAgent: null as { id: string; name: string } | null,
     availableAgents: [] as { id: string; name: string }[],
     pendingTaskId: null as string | null,
-    hasMessages: false,
     handleNewChat: () => {
       mocks.controller.activeSessionId = null;
       mocks.controller.activeAgent = null;
@@ -30,6 +23,7 @@ const mocks = vi.hoisted(() => ({
       mocks.controller.activeSessionId = null;
       mocks.controller.activeAgent = agent;
     },
+    setSelectedAgentId: vi.fn(),
     insertIntoDraft: vi.fn(),
   },
 }));
@@ -54,8 +48,6 @@ vi.mock("@multica/core/api", async (importOriginal) => ({
 vi.mock("@multica/core/chat", () => ({
   useChatStore: {
     getState: () => ({
-      selectedAgentId: mocks.chatStore.selectedAgentId,
-      setSelectedAgentId: (id: string) => mocks.chatStore.setSelectedAgentId(id),
       setActiveSession: (id: string | null) => {
         mocks.controller.activeSessionId = id;
       },
@@ -111,7 +103,6 @@ vi.mock("../../pipeline-console/chat-surface", () => ({
 import { DocsChatShell } from "./docs-chat-shell";
 import {
   docsScenarioStorageKey,
-  findDocsScenario,
   readStoredDocsScenario,
   writeSessionDocsScenario,
 } from "./scenario-model";
@@ -310,10 +301,7 @@ beforeEach(() => {
     { id: MIKA_ID, name: "Mika" },
     { id: SPLIT_ID, name: "需求拆分助手" },
   ];
-  mocks.controller.hasMessages = false;
-  mocks.chatStore.selectedAgentId = null;
-  mocks.chatStore.setSelectedAgentId.mockClear();
-  mocks.controller.insertIntoDraft.mockClear();
+  mocks.controller.setSelectedAgentId.mockClear();
   mocks.createChatSession.mockReset();
   mocks.createChatSession.mockImplementation(
     async (data: { agent_id: string }) => {
@@ -433,22 +421,8 @@ describe("VTX-339 docs workbench scenario switching", () => {
   it("keeps the current shared session when 在当前会话继续 is chosen and rebinds its scenario", async () => {
     const { container } = renderShell();
     const firstBody = await send(container);
-    const menu = await openScenarioMenu(container);
-    fireEvent.click(menu.querySelector('[data-scenario-option="meeting"]') as HTMLElement);
-    const dialog = await waitFor(() => {
-      const found = container.querySelector(
-        '[data-scenario-switch-dialog="scenario"]',
-      ) as HTMLElement | null;
-      if (!found) throw new Error("switch dialog missing");
-      return found;
-    });
-    expect(dialog.textContent).toContain("在当前会话继续");
-    expect(dialog.textContent).toContain(
-      "保留当前对话，并把当前会话改绑到新场景；下一条消息仍在当前会话里发送。",
-    );
-    fireEvent.click(dialog.querySelector('[data-switch-option="continue"]') as HTMLElement);
-    fireEvent.click(dialog.querySelector("[data-switch-confirm]") as HTMLElement);
-    await waitFor(() => expect(scenarioLabel(container)).toBe("会议纪要"));
+    await switchScenario(container, "meeting", "continue");
+    expect(scenarioLabel(container)).toBe("会议纪要");
     const nextBody = await send(container);
     expect(nextBody.chatSessionId).toBe(firstBody.chatSessionId);
     expect(mocks.createChatSession).toHaveBeenCalledTimes(1);
@@ -618,7 +592,7 @@ describe("VTX-339 docs workbench scenario switching", () => {
     ).toBe(4);
   });
 
-  it("states the agent preference honestly and keeps the open session on its own agent", async () => {
+  it("keeps the session's own agent when switching agents with 在当前会话继续", async () => {
     const { container } = renderShell();
     const firstBody = await send(container);
     expect(firstBody.agentId).toBe(MIKA_ID);
@@ -626,43 +600,25 @@ describe("VTX-339 docs workbench scenario switching", () => {
     fireEvent.click(option);
     const dialog = await waitFor(() => {
       const found = container.querySelector(
-        '[data-scenario-switch-dialog="agent"]',
+        '[data-scenario-switch-dialog]',
       ) as HTMLElement | null;
       if (!found) throw new Error("agent switch dialog missing");
       return found;
     });
-    expect(dialog.textContent).toContain("设为下次新开会话的默认智能体");
-    expect(dialog.textContent).not.toContain("在当前会话继续");
-    expect(dialog.querySelector('[data-switch-option="continue"]')).toBeNull();
-    expect(dialog.querySelector('[data-switch-option="preference"]')).toBeTruthy();
-    fireEvent.click(dialog.querySelector('[data-switch-option="preference"]') as HTMLElement);
+    expect(dialog.textContent).toContain("当前对话仍使用原智能体");
+    fireEvent.click(dialog.querySelector('[data-switch-option="continue"]') as HTMLElement);
     fireEvent.click(dialog.querySelector("[data-switch-confirm]") as HTMLElement);
     // The open session keeps Mika; the header states the agent the
     // conversation is actually bound to, not the next-chat preference.
     await waitFor(() =>
       expect(container.querySelector("[data-assistant-current]")?.textContent).toBe(MIKA_ID),
     );
-    // The preference is written through the chat store's own action; the
-    // controller mock intentionally has no agent setter.
-    expect(mocks.chatStore.setSelectedAgentId).toHaveBeenCalledWith(SPLIT_ID);
-    expect(mocks.chatStore.selectedAgentId).toBe(SPLIT_ID);
-    expect("setSelectedAgentId" in mocks.controller).toBe(false);
+    expect(mocks.controller.setSelectedAgentId).toHaveBeenCalledWith(SPLIT_ID);
     // The open session stays bound to Mika: the request omits agentId and the
     // server derives the session's agent, so it can never mismatch the session.
     const body = await send(container);
     expect(body.chatSessionId).toBe(firstBody.chatSessionId);
     expect(body.agentId).toBeUndefined();
-
-    // Starting a new chat uses the stored preference for the new session.
-    mocks.controller.activeSessionId = null;
-    mocks.controller.activeAgent = null;
-    const newBody = await send(container);
-    expect(mocks.createChatSession).toHaveBeenLastCalledWith(
-      expect.objectContaining({ agent_id: SPLIT_ID }),
-      { workspaceId: "ws-1" },
-    );
-    expect(newBody.agentId).toBe(SPLIT_ID);
-    expect(newBody.chatSessionId).not.toBe(firstBody.chatSessionId);
   });
 
   it("routes 切回 Mika through the confirm dialog and resets the scenario agent", async () => {
@@ -696,43 +652,11 @@ describe("VTX-339 docs workbench scenario switching", () => {
     expect(body.agentId).toBe(MIKA_ID);
   });
 
-  it("switches an empty-state starter inline without a dialog and confirms once a conversation exists", async () => {
+  it("fills the current scenario starter into the draft and confirms when the starter belongs to another scenario", async () => {
     const { container } = renderShell();
     fireEvent.click(container.querySelector('[data-scenario-starter="prd"]') as HTMLElement);
     expect(container.querySelector("[data-scenario-switch-dialog]")).toBeNull();
-    expect(mocks.controller.insertIntoDraft).toHaveBeenLastCalledWith(
-      findDocsScenario("prd").starter,
-    );
 
-    // Blank conversation: another scenario's starter switches inline, fills
-    // the draft and persists the scenario without asking for a mode.
-    fireEvent.click(container.querySelector('[data-scenario-starter="split"]') as HTMLElement);
-    expect(container.querySelector("[data-scenario-switch-dialog]")).toBeNull();
-    expect(scenarioLabel(container)).toBe("需求拆分建议");
-    expect(readStoredDocsScenario(docsScenarioStorageKey("ws-1", "p1", ""))).toBe("split");
-    expect(mocks.controller.insertIntoDraft).toHaveBeenLastCalledWith(
-      findDocsScenario("split").starter,
-    );
-
-    // Once a shared conversation exists, the starter asks for confirmation.
-    await send(container);
-    mocks.controller.insertIntoDraft.mockClear();
-    fireEvent.click(container.querySelector('[data-scenario-starter="meeting"]') as HTMLElement);
-    const dialog = await waitFor(() => {
-      const found = container.querySelector("[data-scenario-switch-dialog]") as HTMLElement | null;
-      if (!found) throw new Error("switch dialog missing");
-      return found;
-    });
-    expect(dialog.textContent).toContain("会议纪要");
-    expect(mocks.controller.insertIntoDraft).not.toHaveBeenCalled();
-    fireEvent.click(dialog.querySelector("[data-switch-confirm]") as HTMLElement);
-    await waitFor(() => expect(scenarioLabel(container)).toBe("会议纪要"));
-    expect(readStoredDocsScenario(docsScenarioStorageKey("ws-1", "p1", ""))).toBe("meeting");
-  });
-
-  it("confirms a starter switch when history exists without an active session", async () => {
-    mocks.controller.hasMessages = true;
-    const { container } = renderShell();
     fireEvent.click(container.querySelector('[data-scenario-starter="split"]') as HTMLElement);
     const dialog = await waitFor(() => {
       const found = container.querySelector("[data-scenario-switch-dialog]") as HTMLElement | null;
@@ -740,7 +664,9 @@ describe("VTX-339 docs workbench scenario switching", () => {
       return found;
     });
     expect(dialog.textContent).toContain("需求拆分建议");
-    expect(scenarioLabel(container)).toBe("写需求文档");
+    fireEvent.click(dialog.querySelector("[data-switch-confirm]") as HTMLElement);
+    await waitFor(() => expect(scenarioLabel(container)).toBe("需求拆分建议"));
+    expect(readStoredDocsScenario(docsScenarioStorageKey("ws-1", "p1", ""))).toBe("split");
   });
 
   it("keeps scenario and agent choices isolated between projects", async () => {
