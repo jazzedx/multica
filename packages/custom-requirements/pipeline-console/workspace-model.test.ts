@@ -10,6 +10,7 @@ import {
   WORKSPACE_ENDPOINT,
   WORKSPACE_PAGE_SIZE,
   workspaceAssigneeLabel,
+  workspaceChainStageOf,
   workspaceProjectLabel,
   workspaceStatusLabel,
   workspaceStatusTone,
@@ -76,6 +77,8 @@ const ENVELOPE: WorkspaceEnvelopeAvailable = {
         created_at: "2026-12-16T12:00:00.000Z",
         updated_at: "2026-12-21T11:00:00.000Z",
         url: "/pipeline/issues/MULT-1",
+        is_requirement: false,
+        has_description: false,
       },
     ],
     total: 105,
@@ -161,6 +164,8 @@ describe("workspace model helpers", () => {
       status_category: "unstarted",
       assignee_type: "unknown",
       url: "",
+      is_requirement: false,
+      has_description: false,
     });
     expect(parsed.truncated).toBe(false);
   });
@@ -186,6 +191,65 @@ describe("workspace model helpers", () => {
     expect(
       workspaceStatusLabel({ status: "custom_review", status_name: "定制评审", status_category: "started" }),
     ).toBe("定制评审");
+    expect(
+      workspaceStatusLabel({ status: "backlog", status_name: "", status_category: "unstarted" }),
+    ).toBe("需求池");
+    expect(
+      workspaceStatusLabel({ status: "flow_self_review", status_name: "", status_category: "started" }),
+    ).toBe("AI 代码自审");
+  });
+
+  it("derives the shared chain stage for requirement rows only", () => {
+    const item = ENVELOPE.list.items[0]!;
+    expect(workspaceChainStageOf(item)).toBeNull();
+    const requirementWithBody = {
+      ...item,
+      status: "backlog",
+      is_requirement: true,
+      has_description: true,
+    };
+    expect(workspaceChainStageOf(requirementWithBody)).toMatchObject({
+      key: "scope",
+      label: "范围确认",
+      traceHint: "底层门禁：G2「范围确认」（未读取门禁记录）",
+    });
+    expect(
+      workspaceChainStageOf({ ...item, status: "backlog", is_requirement: true, has_description: false }),
+    ).toMatchObject({ key: "research", label: "调研" });
+    expect(
+      workspaceChainStageOf({
+        ...item,
+        status: "flow_dev",
+        is_requirement: true,
+        has_description: true,
+      }),
+    ).toMatchObject({ key: "develop", label: "研发" });
+  });
+
+  it("normalizes the derived is_requirement/has_description flags from the server", () => {
+    const parsed = parseWorkspaceEnvelope({
+      ...ENVELOPE,
+      list: {
+        ...ENVELOPE.list,
+        items: [
+          {
+            ...ENVELOPE.list.items[0],
+            is_requirement: true,
+            has_description: true,
+          },
+          {
+            ...ENVELOPE.list.items[0],
+            id: "i2",
+            identifier: "MULT-2",
+            is_requirement: "yes",
+            has_description: 1,
+          },
+        ],
+      },
+    });
+    if (!parsed || !parsed.available) throw new Error("expected available");
+    expect(parsed.list.items[0]).toMatchObject({ is_requirement: true, has_description: true });
+    expect(parsed.list.items[1]).toMatchObject({ is_requirement: false, has_description: false });
   });
 
   it("round-trips workspace view filters through the URL hash without changing old routes", () => {

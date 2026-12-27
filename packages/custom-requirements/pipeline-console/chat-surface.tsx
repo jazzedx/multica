@@ -69,6 +69,8 @@ export interface ChatSurfaceProps {
   collapsedLabel?: (count: number) => string;
   collapsedExpandLabel?: string;
   onExpandCollapsed?: () => void;
+  /** Optional composer placeholder override for surfaces with scenario-specific copy. */
+  placeholder?: string;
   /** Disable the shared project context picker (docs surface has its own context). */
   className?: string;
   /** Optional archive handler for the session header. */
@@ -99,6 +101,7 @@ export function ChatSurface({
   collapsedLabel,
   collapsedExpandLabel,
   onExpandCollapsed,
+  placeholder,
   className,
   onArchiveSession,
 }: ChatSurfaceProps) {
@@ -263,6 +266,7 @@ export function ChatSurface({
             agentAccessRevoked={c.isAgentAccessRevoked}
             agentRuntimeRequired={!c.isAgentRuntimeBound}
             agentName={c.activeAgent?.name}
+            placeholder={placeholder}
             projects={c.projects}
             projectId={c.activeProjectId}
             projectContextUnsupported={c.projectContextUnsupported}

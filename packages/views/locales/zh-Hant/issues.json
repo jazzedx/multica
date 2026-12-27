@@ -2392,7 +2392,7 @@
       "confirm_before_advance": "完成後等待人工確認",
       "confirm_before_advance_hint": "智慧體完成本環節後保持目前狀態，由人確認後再進入下一環節。",
       "skippable": "可跳過此環節",
-      "skippable_hint": "確認上一環節時，可以直接跳過本環節進入再下一環節。"
+      "skippable_hint": "在上一環節時，可以直接跳過本環節進入再下一環節。"
     },
     "columns": {
       "new_status": "新建狀態…",

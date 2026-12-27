@@ -136,12 +136,18 @@ describe("MULT-162 material model", () => {
     const catalog = parseDocsCatalog(rawCatalog())!;
     const all = resolveWorkshopMaterialSelection(catalog, []);
     expect(all.explicit).toBe(false);
+    expect(all.mode).toBe("default_all");
     expect(all.selectedIds).toEqual(["MAT-001", "MAT-002"]);
     expect(all.options.map((option) => option.confirmed)).toEqual([true, false]);
 
     const subset = resolveWorkshopMaterialSelection(catalog, ["mat-002", "MAT-999"]);
     expect(subset.explicit).toBe(true);
+    expect(subset.mode).toBe("manual");
     expect(subset.selectedIds).toEqual(["MAT-002"]);
+
+    const undefinedIds = resolveWorkshopMaterialSelection(catalog, undefined);
+    expect(undefinedIds.mode).toBe("default_all");
+    expect(undefinedIds.explicit).toBe(false);
 
     const params = defaultWorkshopParams("progress_report", { materialIds: ["MAT-002"] });
     const context = assembleWorkshopContext({

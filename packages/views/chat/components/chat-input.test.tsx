@@ -2037,6 +2037,30 @@ describe("ChatInput revoked-access placeholder", () => {
   });
 });
 
+describe("ChatInput placeholder override", () => {
+  it("uses the caller placeholder in the normal usable state", () => {
+    renderInput({ agentName: "Multica", placeholder: "描述你要写的文档，或从上面的场景开始…" });
+
+    expect(editorProps.last?.placeholder).toBe("描述你要写的文档，或从上面的场景开始…");
+  });
+
+  it("keeps the default placeholder when no override is passed", () => {
+    renderInput({ agentName: "Multica" });
+
+    expect(editorProps.last?.placeholder).toBe("Message Multica...");
+  });
+
+  it("keeps the blocked reason ahead of the override", () => {
+    renderInput({
+      disabled: true,
+      agentArchived: true,
+      placeholder: "场景化占位",
+    });
+
+    expect(editorProps.last?.placeholder).toBe("This agent has been archived");
+  });
+});
+
 // A natively disabled send button takes no hover or focus, so the reason it is
 // blocked would never reach its tooltip; the blocked composer keeps it
 // aria-disabled and names the same reason as the placeholder.

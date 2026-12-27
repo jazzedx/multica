@@ -297,8 +297,8 @@ func TestEnsureSeedsWhatTheDeclarationDeclares(t *testing.T) {
 	if store.locks != 1 {
 		t.Fatalf("status catalog locked %d times, want 1", store.locks)
 	}
-	if len(store.statuses) != 3 {
-		t.Fatalf("seeded %d statuses, want 3", len(store.statuses))
+	if len(store.statuses) != 5 {
+		t.Fatalf("seeded %d statuses, want 5", len(store.statuses))
 	}
 	if len(store.agents) != 3 {
 		t.Fatalf("seeded %d agents, want 3", len(store.agents))
@@ -308,8 +308,8 @@ func TestEnsureSeedsWhatTheDeclarationDeclares(t *testing.T) {
 	}
 
 	workflow := store.workflows[0]
-	if workflow.InitialStatusKey != "stage_1" {
-		t.Fatalf("initial status %q, want stage_1", workflow.InitialStatusKey)
+	if workflow.InitialStatusKey != "todo" {
+		t.Fatalf("initial status %q, want todo", workflow.InitialStatusKey)
 	}
 
 	// The roster row a column refers to is the one the workflow hands to.
@@ -320,8 +320,8 @@ func TestEnsureSeedsWhatTheDeclarationDeclares(t *testing.T) {
 	}
 
 	steps := decodeSteps(t, workflow.Steps)
-	if len(steps) != 3 {
-		t.Fatalf("workflow holds %d steps, want 3", len(steps))
+	if len(steps) != 5 {
+		t.Fatalf("workflow holds %d steps, want 5", len(steps))
 	}
 	for index, want := range []struct {
 		key     string
@@ -329,9 +329,11 @@ func TestEnsureSeedsWhatTheDeclarationDeclares(t *testing.T) {
 		id      string
 		summary string
 	}{
-		{key: "stage_1", kind: ExecutorAgent, id: agentIDByName(t, store, "Drafter"), summary: "产出草稿并交付"},
+		{key: "todo", kind: ExecutorAgent, id: agentIDByName(t, store, "Drafter"), summary: "产出草稿并交付"},
 		{key: "gate_1", kind: ExecutorMember, id: UUIDText(ownerID), summary: "确认草稿可信后放行"},
 		{key: "stage_2", kind: ExecutorSquad, id: UUIDText(store.squads[0].ID), summary: "小队交付实现"},
+		{key: "done", kind: ExecutorNone, id: "", summary: "终态归档"},
+		{key: "cancelled", kind: ExecutorNone, id: "", summary: "终态归档"},
 	} {
 		step := steps[index]
 		if step.StatusKey != want.key {
@@ -350,7 +352,14 @@ func TestEnsureSeedsWhatTheDeclarationDeclares(t *testing.T) {
 func TestEnsureEncodesNextAndBack(t *testing.T) {
 	decl := validDeclaration()
 	decl.Columns[0].NextStatusKey = "gate_1"
-	decl.Columns[2].BackStatusKey = "stage_1"
+	decl.Columns[2].BackStatusKey = "todo"
+	decl.Columns[2].Strict = true
+	decl.Columns[2].MaxReturns = 3
+	blocked := Column{
+		Key: "blocked", Name: "阻塞", Category: "started", Color: "#dc2626",
+		Description: "阻塞", Instructions: "阻塞", Executor: Executor{Kind: ExecutorMember}, MemberExit: true,
+	}
+	decl.Columns = append(decl.Columns[:3], append([]Column{blocked}, decl.Columns[3:]...)...)
 
 	store := &fakeStore{}
 	seed(t, store, decl)
@@ -360,9 +369,12 @@ func TestEnsureEncodesNextAndBack(t *testing.T) {
 		t.Fatalf("first column routes to %q / back %q, want gate_1 / none",
 			steps[0].NextStatusKey, steps[0].BackStatusKey)
 	}
-	if steps[2].BackStatusKey != "stage_1" || steps[2].NextStatusKey != "" {
-		t.Fatalf("last column routes to %q / back %q, want none / stage_1",
+	if steps[2].BackStatusKey != "todo" || steps[2].NextStatusKey != "" {
+		t.Fatalf("squad column routes to %q / back %q, want none / todo",
 			steps[2].NextStatusKey, steps[2].BackStatusKey)
+	}
+	if !steps[2].Strict || steps[2].MaxReturns != 3 {
+		t.Fatalf("squad column rules = strict %v max_returns %d, want true / 3", steps[2].Strict, steps[2].MaxReturns)
 	}
 
 	// A column the board order already places correctly stores no route at all,
@@ -479,7 +491,7 @@ func TestEnsureKeepsWhatTheWorkspaceAlreadyHas(t *testing.T) {
 	if err := Ensure(context.Background(), store, workspaceID, ownerID, validDeclaration()); err != nil {
 		t.Fatalf("second Ensure: %v", err)
 	}
-	if len(store.statuses) != 3 || len(store.agents) != 3 || len(store.squads) != 1 ||
+	if len(store.statuses) != 5 || len(store.agents) != 3 || len(store.squads) != 1 ||
 		len(store.squadMembers) != 2 || len(store.workflows) != 1 {
 		t.Fatalf("second pass changed the workspace: %d statuses, %d agents, %d squads, %d squad members, %d workflows",
 			len(store.statuses), len(store.agents), len(store.squads), len(store.squadMembers),
@@ -560,8 +572,8 @@ func TestEnsureKeepsAMembersRenamedColumn(t *testing.T) {
 
 	seed(t, store, validDeclaration())
 
-	if len(store.statuses) != 3 {
-		t.Fatalf("seeded %d statuses, want 3 (the workspace's own gate_1 is reused)", len(store.statuses))
+	if len(store.statuses) != 5 {
+		t.Fatalf("seeded %d statuses, want 5 (the workspace's own gate_1 is reused)", len(store.statuses))
 	}
 	steps := decodeSteps(t, store.workflows[0].Steps)
 	if steps[1].StatusKey != "gate_1" || steps[1].Handler.Type != ExecutorMember {
@@ -575,11 +587,11 @@ func TestEnsureKeepsAMembersRenamedColumn(t *testing.T) {
 // its key, while no second status of that name is created.
 func TestEnsureReusesAnExistingStatusOfTheSameName(t *testing.T) {
 	store := &fakeStore{statuses: []db.IssueStatus{{
-		ID: newUUID(), Key: "legacy_stage", Name: "阶段一", Category: "started",
+		ID: newUUID(), Key: "legacy_stage", Name: "待办", Category: "started",
 	}}}
 	decl := validDeclaration()
 	decl.ReuseNamedStatuses = true
-	decl.Columns[1].BackStatusKey = "stage_1"
+	decl.Columns[1].BackStatusKey = "todo"
 
 	// Without the flag the same declaration is refused instead of remapped.
 	withoutReuse := validDeclaration()
@@ -589,8 +601,8 @@ func TestEnsureReusesAnExistingStatusOfTheSameName(t *testing.T) {
 
 	seed(t, store, decl)
 
-	if len(store.statuses) != 3 {
-		t.Fatalf("seeded %d statuses, want 3 (legacy_stage is reused, gate_1 and stage_2 created)", len(store.statuses))
+	if len(store.statuses) != 5 {
+		t.Fatalf("seeded %d statuses, want 5 (legacy_stage is reused, gate_1/stage_2/done/cancelled created)", len(store.statuses))
 	}
 	workflow := store.workflows[0]
 	if workflow.InitialStatusKey != "legacy_stage" {
@@ -665,8 +677,8 @@ func TestEnsureRestoresAnArchivedStatusWhenOptedIn(t *testing.T) {
 
 	seed(t, store, decl)
 
-	if len(store.statuses) != 3 {
-		t.Fatalf("seeded catalog holds %d statuses, want 3", len(store.statuses))
+	if len(store.statuses) != 5 {
+		t.Fatalf("seeded catalog holds %d statuses, want 5", len(store.statuses))
 	}
 	got := store.statuses[0]
 	if got.ID != archived.ID || got.ArchivedAt.Valid || got.Name != "G1 确认" || got.Description != "人工确认" || got.Category != "started" || got.Color != "#6b7280" {
@@ -697,8 +709,8 @@ func TestUpgradeRewritesAnOlderWorkflowInPlace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Upgrade: %v", err)
 	}
-	if len(expected) != 3 || expected[0] != "stage_1" || expected[1] != "gate_1" || expected[2] != "stage_2" {
-		t.Fatalf("expected keys = %v, want the declaration's three resolved keys", expected)
+	if len(expected) != 5 || expected[0] != "todo" || expected[1] != "gate_1" || expected[2] != "stage_2" || expected[3] != "done" || expected[4] != "cancelled" {
+		t.Fatalf("expected keys = %v, want the declaration's five resolved keys", expected)
 	}
 	workflow := store.workflows[0]
 	if workflow.ID != originalID || workflow.Description != decl.WorkflowDescription {
@@ -708,7 +720,7 @@ func TestUpgradeRewritesAnOlderWorkflowInPlace(t *testing.T) {
 		t.Fatalf("workflow updates = %d, want 1", store.workflowUpdates)
 	}
 	steps := decodeSteps(t, workflow.Steps)
-	if len(steps) != 3 || steps[0].Instructions != "产出草稿并交付" || steps[2].StatusKey != "stage_2" {
+	if len(steps) != 5 || steps[0].Instructions != "产出草稿并交付" || steps[2].StatusKey != "stage_2" {
 		t.Fatalf("rewritten steps = %+v", steps)
 	}
 	if len(store.workflows) != 1 || len(store.squads) != 1 || len(store.squadMembers) != 2 || len(store.agents) != 3 {

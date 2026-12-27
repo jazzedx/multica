@@ -662,6 +662,11 @@ export interface GateBoundDocument {
   revision: number;
 }
 
+export interface GateDecisionRecord {
+  question: string;
+  label: string;
+}
+
 export interface InlineGateRecord {
   gateId: AnalysisGateId;
   approvedAt: string;
@@ -669,6 +674,7 @@ export interface InlineGateRecord {
   result: string;
   risks?: string[];
   documents?: GateBoundDocument[];
+  decisions?: GateDecisionRecord[];
 }
 
 const GATE_DOC_LINE = /^-\s*([^：:]+?)\s*[：:]\s*《([^》]*)》\s*（([^）]+)）\s*revision\s*=\s*(\d+)\s*$/;
@@ -724,12 +730,40 @@ export function parseG3RiskNote(note: string | undefined): string[] | null {
 
 export type GateCommentLike = RootCommentLike & { actor_name?: string };
 
+/** Reads the 已确认项 section a gate approval record may carry. */
+export function parseGateDecisions(content: string | undefined): GateDecisionRecord[] {
+  if (!content) return [];
+  const lines = content
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/\r\n?/g, "\n")
+    .split("\n");
+  const decisions: GateDecisionRecord[] = [];
+  let inSection = false;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (/^已确认项[：:]$/.test(line)) {
+      inSection = true;
+      continue;
+    }
+    if (!inSection || !line) continue;
+    if (!/^-\s+/.test(line)) break;
+    const body = line.replace(/^-\s+/, "");
+    const match = /^(.*?)\s*(?:→|->)\s*(.+)$/.exec(body);
+    if (!match) continue;
+    const question = (match[1] ?? "").trim();
+    const label = (match[2] ?? "").trim();
+    if (question && label) decisions.push({ question, label });
+  }
+  return decisions;
+}
+
 function recordFromGateComment(
   gateId: AnalysisGateId,
   comment: GateCommentLike,
 ): InlineGateRecord {
   const raw = comment.content ?? "";
   const risks = gateId === "gate_3" ? parseG3RiskNote(raw) : null;
+  const decisions = parseGateDecisions(raw);
   const lines = raw
     .replace(/<!--[\s\S]*?-->/g, "")
     .split(/\r?\n/)
@@ -742,6 +776,7 @@ function recordFromGateComment(
       !/^人工门禁已通过。?$/.test(line) &&
       !G3_RISK_HEADER.test(line) &&
       !line.startsWith("依据文档") &&
+      !/^已确认项[：:]$/.test(line) &&
       !/^-\s+/.test(line),
   );
   const explicit = resultLines.join(" ");
@@ -757,6 +792,7 @@ function recordFromGateComment(
     result,
     ...(risks && risks.length > 0 ? { risks } : {}),
     ...(documents.length > 0 ? { documents } : {}),
+    ...(decisions.length > 0 ? { decisions } : {}),
   };
 }
 

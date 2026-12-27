@@ -355,6 +355,40 @@ describe("IssueWorkflowBar", () => {
     await vi.waitFor(() => expect(updateIssue.mutateAsync).toHaveBeenCalledWith({ id: "issue-1", status: "in_progress" }));
   });
 
+  it("offers skipping a skippable next stage from a stage that advances on its own", async () => {
+    state.workflow = {
+      ...workflow(["todo", "in_progress", "qa", "in_review", "done"]),
+      steps: [
+        { status_key: "todo", handler: { type: "none" }, instructions: "", next_status_key: "in_progress" },
+        {
+          status_key: "in_progress",
+          handler: { type: "agent", id: "agent-1" },
+          instructions: "",
+          next_status_key: "qa",
+        },
+        {
+          status_key: "qa",
+          handler: { type: "agent", id: "agent-qa" },
+          instructions: "",
+          skippable: true,
+          next_status_key: "in_review",
+        },
+        { status_key: "in_review", handler: { type: "none" }, instructions: "", next_status_key: "done" },
+        { status_key: "done", handler: { type: "none" }, instructions: "" },
+      ],
+    };
+    renderBar({ currentStatus: "in_progress" });
+    fireEvent.click(screen.getByTestId("issue-workflow-bar-toggle"));
+
+    expect(screen.queryByTestId("issue-workflow-bar-action")).toBeNull();
+    const skip = screen.getByTestId("issue-workflow-bar-skip");
+    expect(skip.textContent).toBe("Skip qa, go to In Review");
+    expect(screen.getByTestId("issue-workflow-bar-body").textContent).toContain("qa is marked skippable.");
+
+    fireEvent.click(skip);
+    await vi.waitFor(() => expect(updateIssue.mutateAsync).toHaveBeenCalledWith({ id: "issue-1", status: "in_review" }));
+  });
+
   it("offers no stage action on a workflow that advances on its own", () => {
     state.workflow = {
       ...workflow(["todo", "in_progress", "done"]),

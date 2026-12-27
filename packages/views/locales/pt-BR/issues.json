@@ -2476,7 +2476,7 @@
       "confirm_before_advance": "Aguardar confirmação antes de avançar",
       "confirm_before_advance_hint": "O agente deixa a issue neste status ao concluir; uma pessoa confirma a entrada na próxima etapa.",
       "skippable": "Permitir pular esta etapa",
-      "skippable_hint": "Ao confirmar a etapa anterior, uma pessoa pode ir direto para a seguinte."
+      "skippable_hint": "A partir da etapa anterior, uma pessoa pode ir direto para a seguinte."
     },
     "columns": {
       "new_status": "Novo status...",

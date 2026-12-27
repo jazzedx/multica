@@ -4,7 +4,11 @@ import {
   nextAnalysisGate,
   type AnalysisGateId,
 } from "../../lifecycle";
-import type { GatePrecheckItemView, GatePrecheckReportView } from "../p3/model";
+import type {
+  GatePrecheckItemView,
+  GatePrecheckOptionView,
+  GatePrecheckReportView,
+} from "../p3/model";
 import type { InlineGateRecord, ParsedGateState } from "./inline-artifact-model";
 
 export interface ArtifactDocSection {
@@ -99,6 +103,11 @@ export interface ArtifactGateItemView {
   detail: string;
   /** Scroll/focus target inside the doc body (`4.3`), when one can be derived. */
   target: string | null;
+  question: string;
+  options: GatePrecheckOptionView[];
+  selectedOptionId: string;
+  selectedOptionLabel: string;
+  resolved: boolean;
 }
 
 export type ArtifactGateCardState = "passed" | "pending" | "locked";
@@ -130,17 +139,36 @@ export function artifactGateItemsFromPrecheck(
     if (item.status === "pass" && !item.requiresConfirmation) continue;
     if (seen.has(item.id)) continue;
     seen.add(item.id);
+    const options = Array.isArray(item.options) ? item.options : [];
+    const question = (item.question ?? "").trim();
+    const selectedOptionId = item.selectedOptionId ?? "";
+    const selectedOptionLabel = item.selectedOptionLabel ?? "";
+    const hasOptions = options.length > 0;
+    const kind: ArtifactGateItemKind =
+      hasOptions || question !== ""
+        ? "confirm"
+        : item.status === "disputed" || (item.status === "pass" && Boolean(item.requiresConfirmation))
+          ? "confirm"
+          : "supplement";
+    const resolved =
+      kind !== "confirm"
+        ? false
+        : hasOptions
+          ? options.some((option) => option.id === selectedOptionId) ||
+            (selectedOptionLabel !== "" &&
+              options.some((option) => option.label === selectedOptionLabel))
+          : selectedOptionId === "ack";
     rows.push({
       id: item.id,
-      // `disputed` items are open questions for the reader to choose on
-      // (待确认); missing/risk items need the body completed (待补全).
-      kind:
-        item.status === "disputed" || (item.status === "pass" && item.requiresConfirmation)
-          ? "confirm"
-          : "supplement",
-      title: item.checklist,
+      kind,
+      title: kind === "confirm" && question !== "" ? question : item.checklist,
       detail: item.detail,
       target: locateTargetForItem(item),
+      question,
+      options: options.map((option) => ({ id: option.id, label: option.label })),
+      selectedOptionId,
+      selectedOptionLabel,
+      resolved,
     });
   }
   return rows;
@@ -151,11 +179,6 @@ export interface ArtifactGateCardsInput {
   records: ParsedGateState["records"];
   /** Precheck report for the next gate (null when unavailable or not requested). */
   precheck: GatePrecheckReportView | null;
-  /**
-   * Confirm items the reader already settled in this session, keyed by
-   * `<gateId>:<itemId>`.
-   */
-  resolvedConfirms?: ReadonlySet<string>;
 }
 
 /**
@@ -166,7 +189,6 @@ export interface ArtifactGateCardsInput {
  */
 export function artifactGateCards(input: ArtifactGateCardsInput): ArtifactGateCardView[] {
   const next = nextAnalysisGate(input.approvedGates);
-  const resolved = input.resolvedConfirms ?? new Set<string>();
   return ANALYSIS_GATE_SEQUENCE.map((gateId) => {
     const passed = input.approvedGates.includes(gateId);
     const isNext = next === gateId;
@@ -175,13 +197,9 @@ export function artifactGateCards(input: ArtifactGateCardsInput): ArtifactGateCa
       isNext && input.precheck && input.precheck.gateId === gateId
         ? artifactGateItemsFromPrecheck(input.precheck)
         : [];
-    const unresolvedSupplements = items.some(
-      (item) => item.kind === "supplement" && item.target !== null,
-    )
-      ? items.some((item) => item.kind === "supplement")
-      : items.some((item) => item.kind === "supplement");
+    const unresolvedSupplements = items.some((item) => item.kind === "supplement");
     const unresolvedConfirms = items.some(
-      (item) => item.kind === "confirm" && !resolved.has(`${gateId}:${item.id}`),
+      (item) => item.kind === "confirm" && !item.resolved,
     );
     const blocked =
       unresolvedSupplements ||
@@ -217,4 +235,156 @@ export function artifactVersionLabel(version: number): string {
 /** Title shown in the artifact header: `<kind> · <requirement title>`. */
 export function artifactHeaderTitle(kindLabel: string, requirementTitle: string): string {
   return requirementTitle.trim() ? `${kindLabel} · ${requirementTitle.trim()}` : kindLabel;
+}
+
+export interface ArtifactSummary {
+  docId: string;
+  /** Latest document revision. */
+  revision: number | null;
+  status: ArtifactSignatureState;
+}
+
+export interface ArtifactVersionMenuOption {
+  number: number;
+  label: string;
+  message: string;
+  action: "create" | "edit" | "restore";
+  updatedAt: string | null;
+  isLatest: boolean;
+}
+
+export type ArtifactVersionView =
+  | {
+      mode: "latest";
+      readOnly: false;
+      title: string;
+      content: string;
+      revision: number | null;
+      updatedAt: string | null;
+    }
+  | {
+      mode: "history";
+      readOnly: true;
+      title: string;
+      content: string;
+      revision: number;
+      updatedAt: string | null;
+    }
+  | { mode: "loading"; readOnly: true }
+  | { mode: "unavailable"; readOnly: true; reason: "not_found" | "error" };
+
+/** Version menu rows: newest first, deduplicated, with a fallback latest row. */
+export function artifactVersionMenuOptions(
+  versions: readonly {
+    number: number;
+    message: string;
+    action: "create" | "edit" | "restore";
+    updatedAt?: string | null;
+  }[],
+  latestRevision: number | null,
+): ArtifactVersionMenuOption[] {
+  const seen = new Set<number>();
+  const options: ArtifactVersionMenuOption[] = [];
+  for (const version of [...versions].sort((a, b) => b.number - a.number)) {
+    if (seen.has(version.number)) continue;
+    seen.add(version.number);
+    options.push({
+      number: version.number,
+      label: artifactVersionLabel(version.number),
+      message: version.message,
+      action: version.action,
+      updatedAt: version.updatedAt ?? null,
+      isLatest: latestRevision !== null && version.number === latestRevision,
+    });
+  }
+  if (latestRevision !== null && !seen.has(latestRevision)) {
+    options.push({
+      number: latestRevision,
+      label: artifactVersionLabel(latestRevision),
+      message: "",
+      action: "edit",
+      updatedAt: null,
+      isLatest: true,
+    });
+    options.sort((a, b) => b.number - a.number);
+  }
+  return options;
+}
+
+/** Decides whether the panel shows the latest doc, a read-only version, or a fallback. */
+export function artifactVersionView(input: {
+  viewingVersion: number | null;
+  latest: {
+    title: string;
+    content: string;
+    revision: number;
+    updatedAt?: string | null;
+  } | null;
+  version: {
+    number: number;
+    title: string;
+    content?: string;
+    updatedAt?: string | null;
+  } | null
+  | undefined;
+  loading: boolean;
+  error: unknown;
+  notFound: boolean;
+}): ArtifactVersionView {
+  if (input.viewingVersion === null) {
+    if (!input.latest) return { mode: "loading", readOnly: true };
+    return {
+      mode: "latest",
+      readOnly: false,
+      title: input.latest.title,
+      content: input.latest.content,
+      revision: input.latest.revision,
+      updatedAt: input.latest.updatedAt ?? null,
+    };
+  }
+  if (input.loading) return { mode: "loading", readOnly: true };
+  if (input.error && !input.notFound) {
+    return { mode: "unavailable", readOnly: true, reason: "error" };
+  }
+  const version = input.version;
+  if (input.notFound || !version || version.content == null) {
+    return { mode: "unavailable", readOnly: true, reason: "not_found" };
+  }
+  return {
+    mode: "history",
+    readOnly: true,
+    title: version.title,
+    content: version.content,
+    revision: version.number,
+    updatedAt: version.updatedAt ?? null,
+  };
+}
+
+/** Local save time (`HH:mm`, `MM-DD HH:mm`, or `YYYY-MM-DD HH:mm`); null when unreadable. */
+export function artifactSavedAtValue(
+  updatedAt: string | null | undefined,
+  now: Date = new Date(),
+): string | null {
+  if (!updatedAt) return null;
+  const date = new Date(updatedAt);
+  if (Number.isNaN(date.getTime()) || Number.isNaN(now.getTime())) return null;
+  const pad = (part: number) => String(part).padStart(2, "0");
+  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  const sameYear = date.getFullYear() === now.getFullYear();
+  if (sameYear && date.getMonth() === now.getMonth() && date.getDate() === now.getDate()) {
+    return time;
+  }
+  if (sameYear) return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${time}`;
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${time}`;
+}
+
+/** Narrow-width artifact trigger copy: 产物 / 产物 · v3 / 产物 · 待签认 / 产物 · v3 待签认. */
+export function artifactNarrowSummaryLabel(
+  summary: ArtifactSummary | null,
+  labels: { open: string; signed: string; awaiting: string },
+): string {
+  if (!summary) return labels.open;
+  const status = summary.status === "signed" ? labels.signed : labels.awaiting;
+  if (summary.revision === null) return `${labels.open} · ${status}`;
+  return `${labels.open} · ${artifactVersionLabel(summary.revision)} ${status}`;
 }

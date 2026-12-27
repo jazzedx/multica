@@ -73,6 +73,9 @@ playwright/.cache/
 .workbuddy-ai/
 .scratch/
 
+# vertex sync state (scripts/vertex/sync-vertex.sh), machine-local only
+.vertex-sync/
+
 # feature tracking
 _features/
 

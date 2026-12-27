@@ -3,10 +3,25 @@
  * anchors, speaker recognition and material aggregation. Anchors are derived
  * from the immutable original text, so they stay stable without a paragraph table.
  */
-import type { KnowledgeBaseMaterial } from "./model";
+import type { KnowledgeBaseMaterial, MaterialParagraphMeta } from "./model";
 
 export const MATERIAL_PARSE_STATUSES = ["导入中", "解析中", "已解析", "解析失败"] as const;
 export type MaterialParseStatus = (typeof MATERIAL_PARSE_STATUSES)[number];
+
+export type MaterialStatusFilter = "all" | "failed" | "parsing" | "importing" | "ready";
+
+/** Four-state parse filter for the materials list. */
+export function materialMatchesStatus(
+  material: KnowledgeBaseMaterial,
+  filter: MaterialStatusFilter,
+): boolean {
+  if (filter === "all") return true;
+  const status = parseMaterialMeta(material).status;
+  if (filter === "failed") return status === "解析失败";
+  if (filter === "parsing") return status === "解析中";
+  if (filter === "importing") return status === "导入中";
+  return status === "已解析";
+}
 
 export const UNKNOWN_SPEAKER = "未识别发言人";
 export const UNTAGGED_TOPIC = "未归类";
@@ -32,6 +47,16 @@ export interface MaterialParagraph {
   text: string;
   start: number;
   end: number;
+}
+
+/** A paragraph with resolved 来源 / 时间 / 发言人 / 位置 metadata (inherits material fields). */
+export interface ResolvedMaterialParagraph extends MaterialParagraph {
+  index: number;
+  source: string;
+  collectedAt: string;
+  speakerLabel: string;
+  position: string;
+  meta?: MaterialParagraphMeta;
 }
 
 export interface MaterialGroup {
@@ -177,6 +202,101 @@ export function splitMaterialParagraphs(
     });
   }
   return paragraphs;
+}
+
+function paragraphMetaFor(
+  material: Pick<KnowledgeBaseMaterial, "paragraphMeta">,
+  anchor: string,
+): MaterialParagraphMeta | undefined {
+  const wanted = anchor.trim().toLowerCase();
+  return (material.paragraphMeta ?? []).find(
+    (meta) => meta.anchor.trim().toLowerCase() === wanted,
+  );
+}
+
+function speakerLabelFor(speaker: string, role: string): string {
+  if (!speaker || speaker === UNKNOWN_SPEAKER) return "";
+  return role ? `${speaker}（${role}）` : speaker;
+}
+
+/**
+ * Resolve paragraph-level 来源 / 时间 / 发言人 / 位置. Paragraph metadata wins
+ * when present; source and collected time otherwise inherit the material.
+ */
+export function resolveMaterialParagraphs(
+  material: Pick<KnowledgeBaseMaterial, "searchableText" | "source" | "collectedAt" | "speaker" | "paragraphMeta">,
+  paragraphs?: readonly MaterialParagraph[],
+): ResolvedMaterialParagraph[] {
+  const base =
+    paragraphs ?? splitMaterialParagraphs(material.searchableText ?? "", material.speaker ?? "");
+  const fallbackSource = (material.source ?? "").trim();
+  const fallbackCollectedAt = (material.collectedAt ?? "").trim();
+  return base.map((paragraph, offset) => {
+    const index = offset + 1;
+    const meta = paragraphMetaFor(material, paragraph.anchor);
+    const speaker = (meta?.speaker ?? "").trim() || paragraph.speaker;
+    const role = (meta?.role ?? "").trim() || paragraph.role;
+    const position =
+      (meta?.position ?? "").trim() ||
+      `第 ${index} 段${paragraph.section ? ` · ${paragraph.section}` : ""}`;
+    return {
+      ...paragraph,
+      speaker,
+      role,
+      index,
+      source: (meta?.source ?? "").trim() || fallbackSource,
+      collectedAt: (meta?.collectedAt ?? "").trim() || fallbackCollectedAt,
+      speakerLabel: speakerLabelFor(speaker, role),
+      position,
+      ...(meta ? { meta } : {}),
+    };
+  });
+}
+
+/** Speaker summary shown in the material meta chips; role prefers paragraph metadata. */
+export function materialSpeakerSummary(
+  material: Pick<KnowledgeBaseMaterial, "speaker" | "searchableText" | "paragraphMeta">,
+): { speaker: string; role: string } | null {
+  const speaker = (material.speaker ?? "").trim();
+  if (!speaker) return null;
+  const paragraphs = splitMaterialParagraphs(material.searchableText ?? "", material.speaker);
+  for (const meta of material.paragraphMeta ?? []) {
+    const anchor = meta.anchor.trim().toLowerCase();
+    const paragraph = paragraphs.find((item) => item.anchor === anchor);
+    const metaSpeaker = (meta.speaker ?? "").trim() || paragraph?.speaker || "";
+    const metaRole = (meta.role ?? "").trim();
+    if (metaSpeaker === speaker && metaRole) return { speaker, role: metaRole };
+  }
+  for (const paragraph of paragraphs) {
+    if (paragraph.speaker === speaker && paragraph.role) {
+      return { speaker, role: paragraph.role };
+    }
+  }
+  return { speaker, role: "" };
+}
+
+export type MaterialBodyWriteOp = "rename" | "supplement" | "editBody";
+export type MaterialBodyWriteDenial =
+  | "missing_doc"
+  | "not_failed"
+  | "already_supplemented"
+  | "original_readonly";
+
+/**
+ * Guard for material body writes: original text is immutable; renaming only
+ * touches the title and supplementing is allowed once on failed materials.
+ */
+export function materialBodyWriteDecision(
+  material: Pick<KnowledgeBaseMaterial, "docId" | "parseStatus" | "parseMethod">,
+  op: MaterialBodyWriteOp,
+): { allowed: true } | { allowed: false; denial: MaterialBodyWriteDenial } {
+  if (op === "rename") return { allowed: true };
+  if (op === "editBody") return { allowed: false, denial: "original_readonly" };
+  if (!material.docId) return { allowed: false, denial: "missing_doc" };
+  const meta = parseMaterialMeta(material);
+  if (meta.status !== "解析失败") return { allowed: false, denial: "not_failed" };
+  if (meta.method === "补录") return { allowed: false, denial: "already_supplemented" };
+  return { allowed: true };
 }
 
 function normSearchText(value: string): string {

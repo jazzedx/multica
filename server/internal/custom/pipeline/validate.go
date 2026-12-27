@@ -2,9 +2,29 @@ package pipeline
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 )
+
+// Status keys the workflow engine and catalog reserve fixed places for. Every
+// workflow lists todo, done and cancelled; backlog and blocked are optional.
+// Mirrored from issueworkflow/issuestatus so this package keeps no import on
+// the upstream packages it is called beside.
+const (
+	statusBacklog   = "backlog"
+	statusTodo      = "todo"
+	statusBlocked   = "blocked"
+	statusDone      = "done"
+	statusCancelled = "cancelled"
+
+	maxReturnsLimit = 20
+)
+
+// stepRefPattern matches a status reference in a column's instructions, the
+// same {{status:<key>}} form the workflow editor writes and the engine
+// resolves. A reference to a status outside the workflow is rejected.
+var stepRefPattern = regexp.MustCompile(`\{\{status:([a-z0-9][a-z0-9_]{0,31})\}\}`)
 
 // ValidationError says why a declaration cannot be seeded. It is returned
 // before anything is written, so a broken declaration never lands half-seeded.
@@ -107,11 +127,68 @@ func Validate(decl Declaration) error {
 				return invalid("column %q is handed to a person but the column after it is handled by %q: it is only read as a gate when an agent or squad handles the column after it", column.Key, next)
 			}
 		}
+		if (column.Category == "done" || column.Category == "closed") && column.Executor.Kind != ExecutorNone {
+			return invalid("column %q is terminal and cannot hand off to %q", column.Key, column.Executor.Kind)
+		}
+		if column.Key == statusBacklog && column.Executor.Kind != ExecutorNone {
+			return invalid("parked column %q cannot hand off to %q", column.Key, column.Executor.Kind)
+		}
+		if column.MaxReturns < 0 || column.MaxReturns > maxReturnsLimit {
+			return invalid("column %q can send issues back at most %d times", column.Key, maxReturnsLimit)
+		}
+		if column.MaxReturns > 0 && !keys[statusBlocked] {
+			return invalid("column %q limits send-backs and needs the workflow to include %q", column.Key, statusBlocked)
+		}
+		for _, ref := range stepRefPattern.FindAllStringSubmatch(column.Instructions, -1) {
+			if !keys[ref[1]] {
+				return invalid("the instructions of %q reference status %q, which is not a column of this pipeline", column.Key, ref[1])
+			}
+		}
+	}
+	if err := validateFixedOrder(decl.Columns, keys); err != nil {
+		return err
 	}
 	for _, squad := range decl.Squads {
 		if err := validateSquad(squad); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// validateFixedOrder mirrors the workflow engine's board layout: backlog,
+// then todo, optional stages, then blocked (when listed), done and cancelled.
+// Required statuses must be present because every workflow lists todo, done
+// and cancelled; backlog and blocked stay optional.
+func validateFixedOrder(columns []Column, keys map[string]bool) error {
+	for _, required := range []string{statusTodo, statusDone, statusCancelled} {
+		if !keys[required] {
+			return invalid("a pipeline must include the %q column", required)
+		}
+	}
+	pos := make(map[string]int, len(columns))
+	for index, column := range columns {
+		pos[column.Key] = index
+	}
+	head := 0
+	if index, ok := pos[statusBacklog]; ok {
+		if index != 0 {
+			return invalid("column %q must be the first column", statusBacklog)
+		}
+		head = 1
+	}
+	if pos[statusTodo] != head {
+		return invalid("column %q must follow backlog (when listed) at the head of the pipeline", statusTodo)
+	}
+	last := len(columns) - 1
+	if pos[statusCancelled] != last {
+		return invalid("column %q must be the last column", statusCancelled)
+	}
+	if pos[statusDone] != last-1 {
+		return invalid("column %q must sit before cancelled at the tail of the pipeline", statusDone)
+	}
+	if index, ok := pos[statusBlocked]; ok && index != last-2 {
+		return invalid("column %q must sit before done and cancelled at the tail of the pipeline", statusBlocked)
 	}
 	return nil
 }

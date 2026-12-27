@@ -12,6 +12,7 @@ function requirement(overrides: Partial<WorkbenchRequirement> & { id: string }):
     status: "需求调研",
     priority: "必达",
     specStatus: "draft",
+    approvedGates: [],
     openQuestions: 0,
     slices: { done: 0, total: 0 },
     todos: [],
@@ -145,7 +146,18 @@ describe("docs workbench queue model", () => {
     const items = gateQueue([
       requirement({ id: "REQ-1", title: "待分析需求", statusKey: "station_1" }),
       requirement({ id: "REQ-2", title: "PRD 需求", statusKey: "station_3" }),
-      requirement({ id: "REQ-3", title: "已通过契约确认", statusKey: "gate_5" }),
+      requirement({
+        id: "REQ-3",
+        title: "已通过契约确认",
+        statusKey: "gate_5",
+        approvedGates: ["gate_2", "gate_3", "gate_4", "gate_5"],
+      }),
+      requirement({
+        id: "REQ-4",
+        title: "尚无正文的需求",
+        statusKey: "backlog",
+        specStatus: "missing",
+      }),
     ]);
     expect(items.map((item) => [item.id, item.gate, item.gateShortLabel, item.gateTitle])).toEqual([
       ["REQ-1", "gate_2", "范围", "范围确认"],

@@ -74,6 +74,11 @@ export function ReviewHistory({
               <Badge variant="outline" className="shrink-0">
                 {copy.actionLabels[record.action] ?? record.action}
               </Badge>
+              {record.decisionCode ? (
+                <Badge variant="outline" data-review-decision-code className="shrink-0">
+                  {copy.decisionLabels[record.decisionCode] ?? record.decisionCode}
+                </Badge>
+              ) : null}
               {record.entryId ? (
                 onLocate ? (
                   <button
@@ -89,6 +94,22 @@ export function ReviewHistory({
               ) : null}
               {record.note ? (
                 <span className="min-w-0 break-words text-muted-foreground">{record.note}</span>
+              ) : null}
+              {record.followUpEntryId ? (
+                onLocate ? (
+                  <button
+                    type="button"
+                    data-review-followup
+                    onClick={() => onLocate(record.followUpEntryId ?? "")}
+                    className={cn("shrink-0 font-mono text-primary underline underline-offset-2", focusRing)}
+                  >
+                    {record.followUpEntryId}
+                  </button>
+                ) : (
+                  <span data-review-followup className="shrink-0 font-mono text-muted-foreground">
+                    {record.followUpEntryId}
+                  </span>
+                )
               ) : null}
             </li>
           ))}

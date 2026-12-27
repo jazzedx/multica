@@ -8,14 +8,19 @@ const withGateTitle = (prefix: string, title: string) =>
 export const DOCS_COPY = {
   shell: {
     shellNavLabel: "文档工作台导航",
+    sidebarTitle: "文档",
     recentChatsTitle: "最近对话",
     resourcesTitle: "资料",
     historyDocsEntry: "历史文档",
     knowledgeBaseEntry: "知识库",
     pendingDecisionsEntry: "待我拍板",
-    workshopEntry: "调研 / 会议纪要",
+    workshopEntry: "旧文档工坊",
+    workshopEntryHint: "周报、评审结论、用户手册等非需求文档；调研 / 会议纪要走上方场景",
     epicSectionTitle: "当前 Epic",
     epicEmpty: "暂无进行中的需求",
+    returnToChat: "返回对话",
+    currentEpicSwitch: "切换",
+    currentEpicSwitchAria: (title: string) => `切换当前 Epic：${title}`,
     artifactPanelLabel: "产物区",
     artifactPanelTitle: "产物",
     artifactEmptyTitle: "还没有产物",
@@ -27,7 +32,7 @@ export const DOCS_COPY = {
     onlyArtifactsLabel: "只看产物",
     collapseChatLabel: "折叠对话",
     expandChatLabel: "展开对话",
-    chatCollapsedNotice: (count: number) => `已折叠 ${count} 条对话，按产物排列。`,
+    chatCollapsedNotice: (count: number) => `已折叠 ${count} 条对话，按产物排列`,
     chatCollapsedToggle: "已折叠对话",
     referencesPrefix: (items: readonly string[]) => `引用来源：${items.join("、")}`,
     sidebarLabel: "文档分类",
@@ -83,10 +88,25 @@ export const DOCS_COPY = {
     removeReference: (label: string) => `移除引用 ${label}`,
     deliverableContextTitle: (count: number, ids: readonly string[]) =>
       `来自调研交付：已确认需求 ${count} 条（${ids.join("、")}）`,
+    deliverableContextTitleWithPending: (
+      count: number,
+      pendingIds: readonly string[],
+      remainingIds: readonly string[],
+    ) =>
+      remainingIds.length > 0
+        ? `来自调研交付：纳入需求 ${count} 条（待客户确认：${pendingIds.join("、")}；其余：${remainingIds.join("、")}）`
+        : `来自调研交付：纳入需求 ${count} 条（待客户确认：${pendingIds.join("、")}）`,
     deliverableContextDismiss: "关闭已确认需求上下文",
     deliverableContextRef: (ids: readonly string[]) => `参考已确认需求：${ids.join("、")}。`,
+    deliverableContextRefWithPending: (ids: readonly string[], pendingIds: readonly string[]) =>
+      `参考需求：${ids.join("、")}。其中 ${pendingIds.join("、")} 为待客户确认，草稿需标注「待客户确认」，不得写成已确认结论。`,
     dropHint: "也可以把素材拖到这里引用",
     composerShortcutHint: "Enter 发送 · Shift+Enter 换行",
+    composerPlaceholderEmpty: "描述你要写的文档，或从上面的场景开始…",
+    composerPlaceholderFollowUp: "继续补充要求，例如：只做桌面端…",
+    composerPlaceholderSplitFollowUp: "补充拆分口径，例如：每个 Story 不超过 3 天…",
+    composerPlaceholderRunning: (agentName: string) => `补充要求，或等 ${agentName} 写完…`,
+    composerRunningHint: (agentName: string) => `${agentName} 回复中，可随时停止`,
     attachmentChip: (label: string) => `已引用：${label}`,
     assistantLabel: "AI 文档助手",
     boundaryLabel: "职责边界",
@@ -219,6 +239,22 @@ export const DOCS_COPY = {
     indexPendingArtifactsLabel: "关联产物",
     indexUnlinkedThread: "未关联需求的产物",
   },
+  // 场景化产物区：调研纪要 / 会议纪要 / 规格与契约的会话级产物与需求空态。
+  scenarioArtifact: {
+    retry: "重试生成",
+    failurePrefix: "生成失败：",
+    failureFallbackReason: "助手未返回可用内容",
+    sourceLabel: "来源：当前会话最近一次回复 · 会话内可回看",
+    prdEmptyTitle: "还没有可展示的 PRD",
+    prdEmptyHint:
+      "先在左侧「当前 Epic」选择一个需求，或直接在对话里描述要写的需求；选中后这里显示该需求的 PRD 与门禁。",
+    splitEmptyTitle: "还没有可拆分的需求",
+    splitEmptyHint:
+      "先在左侧「当前 Epic」选择要拆分的需求，再用「需求拆分建议」发起拆分。",
+    documentEmptyTitle: (artifactName: string) => `还没有生成${artifactName}`,
+    documentEmptyHint: (artifactName: string) =>
+      `在对话里描述素材或要求，生成完成后${artifactName}会显示在这里。`,
+  },
   // 右侧产物区：版本与状态、编辑草稿、门禁与确认卡片。
   artifactPanel: {
     regionLabel: "产物区",
@@ -226,6 +262,19 @@ export const DOCS_COPY = {
     versionRecordClose: "收起版本与签认记录",
     versionRecordTitle: "版本记录",
     versionRecordEmpty: "暂无版本记录",
+    versionSelectLabel: "切换版本",
+    versionMenuLabel: "版本列表",
+    versionLatestTag: "最新",
+    viewingHistory: (version: number) => `正在查看 v${version}（只读）`,
+    backToLatest: "返回最新",
+    finishEditingBeforeSwitch: "请先保存或取消编辑，再切换版本",
+    versionLoading: "正在读取版本…",
+    versionLoadFailed: "版本读取失败：",
+    versionNotFound: "该版本不存在或不可展示。",
+    versionListFailed: "版本列表读取失败：",
+    savedAt: (time: string) => `保存于 ${time}`,
+    historyActionsDisabled: "历史版本只读，返回最新后可编辑与签认",
+    readonlyHint: "历史版本只读",
     statusAwaiting: "待签认",
     statusSigned: "已签认",
     statusLabel: (status: string) => `状态：${status}`,
@@ -263,10 +312,12 @@ export const DOCS_COPY = {
     itemConfirm: "待确认",
     goComplete: "去补全",
     itemTarget: (target: string) => `§${target}`,
-    confirmYes: "确认通过",
-    confirmNo: "需补充",
-    confirmResolved: "已确认通过",
-    confirmNeedsWork: "已标记为需补充，请补全后再签认",
+    confirmAck: "已核对，继续签认",
+    confirmSaved: (label: string) => `已确认：${label}`,
+    confirmAcked: "已核对",
+    decisionSaving: "保存中…",
+    decisionFailed: "保存选择失败：",
+    recordDecisions: "已确认项",
     signAction: "签认通过",
     signing: "正在签认…",
     signLocked: (code: string) => `待前置门禁 ${code} 完成后可签认（当前：${code} 未通过）。`,
@@ -290,7 +341,7 @@ export const DOCS_COPY = {
   splitArtifact: {
     regionLabel: "拆分建议产物区",
     title: (requirementTitle: string) => `拆分建议 · ${requirementTitle}`,
-    versionLabel: "v1",
+    prdSourceLabel: (revision: number) => `来源：PRD v${revision}`,
     statusPending: "待确认",
     statusConfirmed: "已确认",
     statusDraft: "草稿",
@@ -304,6 +355,16 @@ export const DOCS_COPY = {
     collapseFeature: "收起",
     acceptanceBadge: "可独立验收",
     deliveryBadge: "可独立交付",
+    acceptanceLine: (text: string) => `验收：${text}`,
+    acceptanceMissing: "待补充验收口径",
+    storyStatus: {
+      accepted: "已接受",
+      pending: "待确认",
+      merged: "已并入",
+    },
+    mergedInto: (targetId: string) => `已并入 ${targetId}`,
+    decisionsHint:
+      "待确认项的处理结果暂存在当前页面，不会写入待我拍板；并入会合并拆分项，保持独立会保留两项。点击「接受拆分建议」并写入确认记录后才会定稿，AI 不会越过确认自动定稿。",
     precheckTitle: "来源预检",
     precheckPassed: "已通过",
     precheckBlocked: "待补齐",
@@ -354,6 +415,8 @@ export const DOCS_COPY = {
     hint: "集中审阅当前需求的门禁、证据与产出；完成后退回对话继续推进。",
     exit: "退出专注审阅",
     workTabsLabel: "专注审阅工作类型",
+    enter: "进入专注审阅",
+    enterAria: (title: string) => `进入专注审阅：${title}`,
   },
   autoAdvance: {
     barLabel: "自动推进刹车",
@@ -518,6 +581,7 @@ export const DOCS_COPY = {
     currentGateHint: (title: string) => `当前门禁 ${title} 请在对应产物卡片底部签认。`,
     sessionGateTitle: "需求门禁",
     sessionGateHint: "按 范围确认 → PRD 确认 → 设计确认 → 契约确认 顺序执行；只有人点击才会签认。",
+    gateProgressFocusHint: "需要集中审阅门禁与产物？",
     softRiskList: (count: number) => `软风险 ${count} 项将被记录`,
     statusLine: (status: string) => `状态：${status}`,
     versionLine: (version: string) => `版本：${version}`,
@@ -682,12 +746,77 @@ export const DOCS_COPY = {
   },
   studioContextCapsulesLabel: "上下文胶囊",
   studioContextAssembled: "分析包已装配",
-  studioContextMaterials: (count: number) => `素材 ${count}`,
-  studioContextKnowledge: (count: number) => `业务知识 ${count}`,
-  studioContextPending: (count: number) => `待确认 ${count}`,
+  studioContextAssembledHint:
+    "分析包由需求正文「来源追溯」引用与项目知识库中关联本需求的条目装配而成；点击查看证据 Tab。",
+  studioContextMaterials: (count: number, missing?: number) =>
+    missing && missing > 0 ? `本需求素材 ${count}（缺 ${missing}）` : `本需求素材 ${count}`,
+  studioContextExtraMaterials: (selected: number, total: number) => `追加素材 ${selected}/${total}`,
+  studioContextKnowledge: (count: number) => `本需求知识 ${count}`,
+  studioContextPending: (count: number) => `待确认知识 ${count}`,
   studioContextOpenQuestions: (count: number) => `未决 OQ ${count}`,
   studioContextStageDocs: (count: number) => `阶段文档 ${count}`,
   studioContextOpenEvidence: "查看上下文",
+  studioCountHintMaterials: (
+    total: number,
+    found: number,
+    missing: number,
+    projectTotal: number,
+    addable: number,
+  ) =>
+    `统计本需求正文「## 来源追溯」引用的原始素材（MAT）共 ${total} 份，已就绪 ${found}、缺失 ${missing}。不含项目其他素材；项目共 ${projectTotal} 份 = 已就绪 ${found} + 可追加 ${addable}。`,
+  studioCountHintExtraMaterials: (selected: number, total: number, traceFound: number) =>
+    `分母：项目中未被本需求来源追溯引用、可追加到本次分析会话的原始素材共 ${total} 份；分子：本次已勾选追加 ${selected} 份。来源追溯引用的 ${traceFound} 份默认带入，不计入此分数。待确认素材可追加但不作为已确认依据。`,
+  studioCountHintKnowledge: (
+    total: number,
+    confirmed: number,
+    pending: number,
+    deprecated: number,
+    missing: number,
+    projectTotal: number,
+  ) =>
+    `统计本需求「来源追溯」引用或关联到本需求的知识条目（不含 OQ）共 ${total} 条：已确认 ${confirmed}、待确认 ${pending}${deprecated > 0 ? `、已废弃 ${deprecated}` : ""}${missing > 0 ? `、缺失 ${missing}` : ""}。项目 02 业务知识共 ${projectTotal} 条；文档工坊按模板范围另行统计「依据知识」，口径不同。`,
+  studioCountHintPendingKnowledge: (pending: number) =>
+    `本需求知识中状态为待核实/待确认/有冲突的条目共 ${pending} 条；已确认与已废弃不计入。`,
+  studioCountHintOpenQuestions: (count: number) =>
+    `本需求引用或关联的未决 OQ（OQ-）共 ${count} 条；已确认/已废弃不计入，不混入知识计数。`,
+  studioCountHintStageDocs: (count: number) =>
+    `本需求「来源追溯」引用 + 关联到本需求的 03 阶段文档共 ${count} 篇（按文档去重）。`,
+  countGlossary: {
+    title: "口径说明",
+    summary: "口径说明",
+    termsTitle: "术语定义",
+    scopesTitle: "两处范围对照",
+    terms: [
+      {
+        term: "原始素材（01 原始素材，MAT-NNN）",
+        definition: "登记的素材文档",
+        status: "处理状态=已处理 → 已确认；其余状态 → 待确认（可引用，但不作为已确认依据）",
+      },
+      {
+        term: "业务知识（02 业务知识，非 OQ）",
+        definition: "知识条目",
+        status:
+          "状态=已确认 → 已确认知识；待核实/待确认/有冲突 → 待确认知识；已废弃单列；被引用但不存在 → 缺失",
+      },
+      {
+        term: "未决 OQ（OQ-NNN）",
+        definition: "待决问题",
+        status: "未确认且未废弃；单独统计，不混入知识",
+      },
+    ],
+    scopes: [
+      {
+        scope: "本需求范围（专注审阅）",
+        source: "需求正文「来源追溯」引用 + 关联本需求",
+        counting: "素材=本需求素材 + 追加素材；知识=本需求知识",
+      },
+      {
+        scope: "项目 / 模板范围（文档工坊）",
+        source: "项目全部原始素材 + 当前模板筛选的项目知识",
+        counting: "素材=已选素材（默认全选项目全部）；知识=依据知识（模板范围，最多 12 条）",
+      },
+    ],
+  },
 
   myWorkTitle: "我的工作",
   pendingTitle: "待你拍板",
@@ -788,12 +917,15 @@ export const DOCS_COPY = {
   analysisSessionRetry: "重试",
   analysisSessionRefresh: "刷新会话",
   analysisSessionRetryNoReply: "重试后仍未收到助手结果，可稍后刷新回看。",
-  analysisMaterialSelectTitle: "本次可用原始素材",
-  analysisMaterialSelectHint: "默认带入来源追溯引用的素材；可勾选同项目其他原始素材加入本次会话。",
+  analysisMaterialSelectTitle: "可追加的原始素材",
+  analysisMaterialSelectHint: (traceFound: number, selected: number, total: number) =>
+    `来源追溯引用的 ${traceFound} 份素材已默认带入本次会话；下方可勾选同项目其他原始素材追加（当前已选 ${selected}/${total}）。已处理素材视为已确认；待确认素材可追加，但不作为已确认依据。`,
   analysisMaterialSelectTrace: "来源追溯",
   analysisMaterialSelectSelected: "本次选择",
   analysisMaterialSelectEmpty: "同项目暂无其他原始素材",
   analysisMaterialSelectPendingNote: "待确认素材不作为已确认依据",
+  materialSelectRowHint:
+    "已处理素材视为已确认，可作为已确认依据；待确认（未处理）素材可加入会话，但不作为已确认依据。",
   analysisMaterialUsageTitle: "本次引用素材",
   analysisMaterialUsageEmpty: "本次回答未直接引用素材",
   analysisMaterialUsageAllUsed: "本次可用素材均已使用。",
@@ -804,13 +936,16 @@ export const DOCS_COPY = {
   analysisPackageHint: "来自需求正文「## 来源追溯」与项目知识库；缺失与未知引用已标出。",
   analysisPackageExpand: "展开明细",
   analysisPackageCollapse: "收起明细",
-  analysisPackageSummary: (
-    materials: number,
-    knowledge: number,
-    openQuestions: number,
-    stageDocs: number,
-  ) =>
-    `素材 ${materials} · 知识 ${knowledge} · 未决 OQ ${openQuestions} · 阶段文档 ${stageDocs}`,
+  analysisPackageSummary: (counts: {
+    materials: number;
+    materialMissing: number;
+    knowledge: number;
+    knowledgeConfirmed: number;
+    knowledgePending: number;
+    openQuestions: number;
+    stageDocs: number;
+  }) =>
+    `本需求素材 ${counts.materials}${counts.materialMissing > 0 ? `（缺 ${counts.materialMissing}）` : ""} · 本需求知识 ${counts.knowledge}（已确认 ${counts.knowledgeConfirmed} · 待确认 ${counts.knowledgePending}） · 未决 OQ ${counts.openQuestions} · 阶段文档 ${counts.stageDocs}`,
   analysisTraceTitle: "来源追溯",
   analysisTraceMissing: "缺少「## 来源追溯」",
   analysisTraceMissingShort: "来源追溯缺失",
@@ -1347,12 +1482,54 @@ export const DOCS_COPY = {
     citationsMaterialsBadge: "不直接引用",
     citationsUnconfirmedBadge: "待确认",
     materialSelectTitle: "本次可用原始素材",
-    materialSelectHint: "可勾选加入本次生成的原始素材；已处理素材视为已确认，未处理素材标注待确认且不作为已确认依据。",
+    materialSelectHint: () =>
+      "可勾选加入本次生成的原始素材；已处理素材视为已确认，未处理素材标注待确认且不作为已确认依据。",
     materialSelectEmpty: "项目暂无原始素材",
     materialSelectSelected: (selected: number, total: number) => `已选素材 ${selected}/${total}`,
     materialSelectConfirmed: "已处理",
     materialSelectPending: "待确认",
     materialSelectPendingNote: "待确认素材不作为已确认依据",
+    materialSelectModeDefault: "默认全选",
+    materialSelectModeManual: "手动选择",
+    materialSelectDefaultNote: (total: number) =>
+      `默认全选项目全部原始素材（共 ${total} 份）；取消任一素材后改为手动选择。`,
+    materialSelectManualNote: (selected: number, total: number) =>
+      `手动选择：已选 ${selected}/${total} 份。`,
+    materialSelectRestore: "恢复默认全选",
+    materialSelectMinOne:
+      "至少保留 1 份素材；取消任意一份会从「默认全选」切换为「手动选择」。",
+    materialSelectBreakdown: (items: string) => `已选：${items}`,
+    materialSelectRowHint:
+      "已处理素材视为已确认，可作为已确认依据；待确认（未处理）素材可加入范围，但不作为已确认依据。",
+    materialCapsuleDefaultHint: (total: number, breakdown: string) =>
+      `默认全选项目全部原始素材（共 ${total} 份）：${breakdown}。原因：未手动限定素材范围时按项目全部素材生成；取消勾选任一素材即改为手动选择。已处理=已确认；待确认素材可引用但不作为已确认依据。文本上下文最多列出前 6 份，助手端按所选范围读取。`,
+    materialCapsuleManualHint: (selected: number, total: number, breakdown: string) =>
+      `手动选择：已选 ${selected}/${total} 份（${breakdown}）。可继续勾选/取消，或点击「恢复默认全选」。至少保留 1 份。`,
+    basisKnowledge: (confirmed: number, pending: number, openQuestions: number) =>
+      `依据知识 已确认 ${confirmed} · 待确认 ${pending} · 未决 OQ ${openQuestions}`,
+    basisKnowledgeHint: (counts: {
+      knowledgeTotal: number;
+      knowledgeConfirmed: number;
+      knowledgePending: number;
+      openQuestions: number;
+      templateLabel: string;
+    }) =>
+      `统计文档工坊按当前模板「${counts.templateLabel}」从项目 02 业务知识筛选的「依据知识」：已确认 ${counts.knowledgeConfirmed}、待确认 ${counts.knowledgePending}（共 ${counts.knowledgeTotal} 条，模板上限 12 条，已确认优先）；未决 OQ 另计 ${counts.openQuestions} 条（上限 8 条）。不含原始素材与已废弃条目。专注审阅的「本需求知识」按本需求来源追溯/关联统计，口径不同。`,
+    basisDocsHint: (stageDocs: number, archiveDocs: number) =>
+      `按当前模板阶段类别与关联需求筛选后的实际入参阶段文档，最多 10 篇（当前 ${stageDocs} 篇）；依据归档 ${archiveDocs} 篇。`,
+    sourceGroupKnowledge: (counts: { total: number; confirmed: number; pending: number }) =>
+      `知识条目（${counts.total} 条：已确认 ${counts.confirmed} · 待确认 ${counts.pending}）`,
+    sourceGroupOpenQuestions: (count: number) => `未决 OQ（${count}）`,
+    sourceGroupStageDocs: (count: number) => `阶段文档（${count}）`,
+    sourceGroupMaterials: (counts: {
+      materials: number;
+      confirmed: number;
+      pending: number;
+      selected: number;
+    }) =>
+      counts.selected > counts.materials
+        ? `原始素材（文本上下文 ${counts.materials} 份：已处理 ${counts.confirmed} · 待确认 ${counts.pending}；已选 ${counts.selected} 份，超出文本上下文上限的仅随助手范围传递）`
+        : `原始素材（文本上下文 ${counts.materials} 份：已处理 ${counts.confirmed} · 待确认 ${counts.pending}）`,
     materialUsageTitle: "本次引用素材",
     materialUsageEmpty: "本次生成未直接引用素材",
     materialUsageAllUsed: "本次可用素材均已使用。",
@@ -1813,11 +1990,11 @@ export const DOCS_COPY = {
     gateTitle ? `${kind === "current" ? "当前门禁" : "下一门禁"}：${gateTitle}` : "",
   splitTreeNextAction: (label: string) => `下一步：${label}`,
   splitTreeStageLabels: {
-    backlog: "待规划",
+    backlog: "需求池",
     todo: "待办",
     in_progress: "进行中",
     in_review: "待审核",
-    blocked: "阻塞",
+    blocked: "阻塞/需介入",
     started_2: "客户调研",
     started_3: "材料确认",
     prd: "PRD 草案",
@@ -1853,9 +2030,12 @@ export const DOCS_COPY = {
     stage_6: "业务测试",
     stage_6_review: "审核",
     flow_design: "方案设计",
-    flow_design_review: "方案设计确认",
-    flow_review: "审核",
-    flow_merge: "代码合并",
+    flow_design_review: "方案确认",
+    flow_dev: "开发中",
+    flow_self_review: "AI 代码自审",
+    flow_test: "业务验证",
+    flow_review: "人工验收",
+    flow_merge: "待合并/批量发版",
     done: "已完成",
     released: "已发布",
     archived: "沉淀完成",
@@ -1863,15 +2043,6 @@ export const DOCS_COPY = {
   } as Readonly<Record<string, string>>,
   splitTreeConfirmBadge: "待确认",
   splitTreeGoSignoff: "去签认",
-  splitTreeNextActions: {
-    todo: "负责人确认后进入方案设计",
-    flow_design: "方案设计确认",
-    flow_design_review: "XHB 签认方案设计",
-    stage_4: "业务测试",
-    flow_review: "人工审核",
-    flow_merge: "代码合并",
-    station_7: "业务测试",
-  } as Readonly<Record<string, string>>,
   splitTreeChildKindLabels: {
     child_issue: "子 Issue",
     rework_child_issue: "子 Issue（返工/修复）",
@@ -1907,7 +2078,7 @@ export const DOCS_COPY = {
     gate: (title: string, kind: "next" | "current") =>
       `${kind === "current" ? "当前门禁" : "下一门禁"}：${title}`,
     pickerTitle: "全部 Epic",
-    pickerHint: "选择后进入 PRD / UED 设计；Feature / Story 在选中 Epic 后查看。",
+    pickerHint: "选择后切换当前 Epic 并留在文档工作台",
     pickerSearchLabel: "搜索全部 Epic",
     pickerSearchPlaceholder: "搜索 Epic 编号或标题",
     pickerEmpty: "没有符合条件的 Epic，试试清空搜索。",
@@ -1929,10 +2100,14 @@ export const DOCS_COPY = {
       done: "已通过",
       now: "待确认",
       todo: "未到",
-    } as Readonly<Record<"done" | "now" | "todo", string>>,
+      unstarted: "未开始",
+    } as Readonly<Record<"done" | "now" | "todo" | "unstarted", string>>,
     nextStripLabel: "下一步动作",
     nextHint: (gate: string) => `当前门禁：${gate}，对应产物就绪后等待人工签认。`,
     nextAllPassed: "PRD / UED / 契约均已通过，可在右侧查看 Feature / Story 并推送研发工作台。",
+    epicNextUnstarted: "尚未开始文档分析，补全需求描述后从 G2 范围确认开始。",
+    epicNextAllPassed: "分析阶段门禁已全部通过。",
+    studioStageTrailTitle: "阶段追溯",
     locateGate: (gate: string) => `去确认：${gate}`,
     outputTitle: "Feature / Story 产出",
     outputCount: (count: number) => `已产出 ${count} 条`,
@@ -1958,6 +2133,7 @@ export const DOCS_COPY = {
     tourReplayCorner: "第一次用？",
     tourHelpAria: "打开新手引导",
     tourSkip: "跳过引导",
+    tourClose: "关闭引导",
     tourNext: "下一步",
     tourDone: "我知道了",
     termsLabel: "术语：",
@@ -1990,7 +2166,7 @@ export const DOCS_COPY = {
       {
         target: "focusReview",
         title: "专注审阅",
-        body: "需要集中看某份产物时点「专注审阅」，审阅完随时退出回到主页。",
+        body: "需要集中看某份产物时，点对话视图顶栏的「进入专注审阅」或左侧进度行的「进入专注审阅 →」，审阅完随时退出回到对话。",
       },
     ],
     starter: {

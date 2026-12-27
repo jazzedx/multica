@@ -2245,6 +2245,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		// reason: both check workspace membership themselves and answer 403 for
 		// a non-member.
 		r.With(handler.RequireHumanActor).Post("/api/requirements/gate", h.RequirementGateDecision)
+		r.With(handler.RequireHumanActor).Post("/api/requirements/gate-decision", h.RequirementGateDecisionSave)
 		r.With(handler.RequireHumanActor).Post("/api/requirements/direct-input", h.RequirementDirectInput)
 		// MULT-150 P3 AI-first entry and DoR precheck (custom). Auth-only for
 		// the same membership pattern; none of these approves a gate.
@@ -2993,6 +2994,10 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Get("/knowledge-base/trace", h.GetProjectKnowledgeBaseTrace)
 					r.Get("/knowledge-base/changes", h.GetProjectKnowledgeChanges)
 					r.Post("/knowledge-base/confirmation-sheets", h.WriteProjectKnowledgeConfirmationSheet)
+					r.Get("/research-review", h.GetResearchReview)
+					r.With(handler.RequireHumanActor).Post("/research-review/extractions", h.CommitResearchReviewExtraction)
+					r.With(handler.RequireHumanActor).Post("/research-review/decisions", h.CommitResearchReviewDecision)
+					r.With(handler.RequireHumanActor).Post("/research-review/legacy-import", h.ImportLegacyResearchReview)
 					r.Put("/", h.UpdateProject)
 					r.Delete("/", h.DeleteProject)
 					r.With(handler.RequireHumanActor).Post("/join", h.JoinPrivateProject)

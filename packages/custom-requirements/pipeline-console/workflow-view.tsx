@@ -416,6 +416,12 @@ export function WorkflowView({ demo }: { demo: boolean }) {
                 >
                   {workflow.name}
                   <span className="font-mono text-[10px] text-[#94a3b8]">{workflow.version}</span>
+                  <span
+                    className="max-w-[120px] truncate text-[10px] font-normal text-[#94a3b8]"
+                    title={workflow.project || COPY.boundProject}
+                  >
+                    {workflow.project || "—"}
+                  </span>
                 </button>
               );
             })}
