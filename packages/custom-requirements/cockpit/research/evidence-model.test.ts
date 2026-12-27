@@ -8,6 +8,9 @@ import {
   isMaterialParseReady,
   parseMaterialMeta,
   materialMatchesStatus,
+  materialBodyWriteDecision,
+  materialSpeakerSummary,
+  resolveMaterialParagraphs,
   splitMaterialParagraphs,
 } from "./evidence-model";
 
@@ -84,6 +87,122 @@ describe("evidence model", () => {
   });
 });
 
+
+describe("resolved paragraph evidence metadata", () => {
+  it("inherits material source and collected time, and builds default positions", () => {
+    const item = material({
+      source: "客户现场",
+      collectedAt: "2026-12-20",
+      searchableText: "§2.1 差异复核\n\n张明（采购主管）：库存盘点每月一次。\n\n李华：差异复核。",
+    });
+    const resolved = resolveMaterialParagraphs(item);
+    expect(resolved).toHaveLength(2);
+    expect(resolved[0]).toMatchObject({
+      anchor: "p-01",
+      index: 1,
+      source: "客户现场",
+      collectedAt: "2026-12-20",
+      speaker: "张明",
+      role: "采购主管",
+      speakerLabel: "张明（采购主管）",
+      position: "第 1 段 · §2.1",
+    });
+    expect(resolved[1]).toMatchObject({
+      anchor: "p-02",
+      index: 2,
+      speaker: "李华",
+      speakerLabel: "李华",
+      position: "第 2 段 · §2.1",
+    });
+  });
+
+  it("lets paragraph metadata override source, time, speaker, role and position", () => {
+    const item = material({
+      source: "材料级来源",
+      collectedAt: "2026-12-20",
+      searchableText: "张明：库存盘点每月一次。\n\n李华：差异复核。",
+      paragraphMeta: [
+        {
+          anchor: "P-01",
+          source: "客户现场访谈",
+          collectedAt: "2026-12-19 14:00",
+          speaker: "王磊",
+          role: "仓库主管",
+          position: "第 8 段 · §2.1",
+        },
+        { anchor: "p-01", source: "重复锚点应被忽略" },
+      ],
+    });
+    const resolved = resolveMaterialParagraphs(item);
+    expect(resolved[0]).toMatchObject({
+      anchor: "p-01",
+      source: "客户现场访谈",
+      collectedAt: "2026-12-19 14:00",
+      speaker: "王磊",
+      role: "仓库主管",
+      speakerLabel: "王磊（仓库主管）",
+      position: "第 8 段 · §2.1",
+    });
+    expect(resolved[0]?.meta?.source).toBe("客户现场访谈");
+    expect(resolved[1]).toMatchObject({
+      source: "材料级来源",
+      collectedAt: "2026-12-20",
+      speaker: "李华",
+      position: "第 2 段",
+    });
+  });
+
+  it("leaves unknown speakers out of resolved speaker labels", () => {
+    const resolved = resolveMaterialParagraphs(
+      material({ searchableText: "没有前缀的段落。\n\n访谈人：提问。", speaker: "" }),
+    );
+    expect(resolved[0]?.speakerLabel).toBe("");
+    expect(resolved[1]?.speakerLabel).toBe("访谈人");
+  });
+
+  it("summarizes the material speaker with role from paragraph metadata or paragraphs", () => {
+    expect(materialSpeakerSummary(material({ speaker: "" }))).toBeNull();
+    expect(
+      materialSpeakerSummary(
+        material({
+          speaker: "王磊",
+          searchableText: "王磊：盘点。",
+          paragraphMeta: [{ anchor: "p-01", speaker: "王磊", role: "仓库主管" }],
+        }),
+      ),
+    ).toEqual({ speaker: "王磊", role: "仓库主管" });
+    expect(
+      materialSpeakerSummary(
+        material({ speaker: "张明", searchableText: "张明（采购主管）：盘点。" }),
+      ),
+    ).toEqual({ speaker: "张明", role: "采购主管" });
+    expect(
+      materialSpeakerSummary(material({ speaker: "赵六", searchableText: "张明：盘点。" })),
+    ).toEqual({ speaker: "赵六", role: "" });
+  });
+
+  it("guards material body writes: rename allowed, editBody denied, supplement once on failure", () => {
+    const failed = material({ docId: "doc-1", parseStatus: "解析失败" });
+    expect(materialBodyWriteDecision(failed, "rename")).toEqual({ allowed: true });
+    expect(materialBodyWriteDecision(failed, "editBody")).toEqual({
+      allowed: false,
+      denial: "original_readonly",
+    });
+    expect(materialBodyWriteDecision(failed, "supplement")).toEqual({ allowed: true });
+    expect(
+      materialBodyWriteDecision(material({ docId: null, parseStatus: "解析失败" }), "supplement"),
+    ).toEqual({ allowed: false, denial: "missing_doc" });
+    expect(
+      materialBodyWriteDecision(material({ parseStatus: "已解析" }), "supplement"),
+    ).toEqual({ allowed: false, denial: "not_failed" });
+    expect(
+      materialBodyWriteDecision(
+        material({ parseStatus: "解析失败", parseMethod: "补录" }),
+        "supplement",
+      ),
+    ).toEqual({ allowed: false, denial: "already_supplemented" });
+  });
+});
 
 describe("material parse state filter", () => {
   it("matches the four parse states from parseMaterialMeta", () => {

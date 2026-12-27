@@ -15,6 +15,12 @@ import {
   type ProposalProposed,
   type ReviewStore,
 } from "./review-model";
+import { EvidenceReferenceCard } from "./evidence-reference-card";
+import {
+  formatEvidenceRef,
+  parseEvidenceRef,
+  resolveEvidenceRef,
+} from "./evidence-references";
 import { ReviewDiff } from "./review-diff";
 
 const focusRing = "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
@@ -193,34 +199,48 @@ function ProposalCard({
                 {source.quotes.length === 0 ? (
                   <span className="text-caption text-muted-foreground">{copy.sourceNoQuote}</span>
                 ) : (
-                  source.quotes.map((quote, index) => (
-                    <div
-                      key={`${quote.evidenceRef}-${index}`}
-                      className="flex min-w-0 flex-wrap items-start gap-1.5 rounded-md border border-surface-border bg-surface px-2 py-1.5"
-                    >
-                      <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-caption text-foreground">
-                        {quote.quote || copy.sourceNoQuote}
-                      </p>
-                      {quote.evidenceRef ? (
-                        <button
-                          type="button"
-                          data-review-locate={quote.evidenceRef}
-                          aria-label={copy.locateRef(quote.evidenceRef)}
-                          onClick={() => onLocate(quote.evidenceRef)}
-                          className={cn(
-                            "shrink-0 rounded-sm font-mono text-caption text-primary underline underline-offset-2",
-                            focusRing,
-                          )}
-                        >
-                          {copy.locate}
-                        </button>
-                      ) : (
-                        <span data-review-unresolved className="shrink-0 text-caption text-warning">
-                          {copy.unresolvedRef}
-                        </span>
-                      )}
-                    </div>
-                  ))
+                  source.quotes.map((quote, index) => {
+                    const ref = quote.evidenceRef ? parseEvidenceRef(quote.evidenceRef) : null;
+                    const resolved = ref ? resolveEvidenceRef(catalog, ref) : null;
+                    if (ref && resolved) {
+                      return (
+                        <EvidenceReferenceCard
+                          key={`${quote.evidenceRef}-${index}`}
+                          evidence={resolved}
+                          reviewLocate={formatEvidenceRef(ref)}
+                          onOpen={(next) => onLocate(formatEvidenceRef(next))}
+                        />
+                      );
+                    }
+                    return (
+                      <div
+                        key={`${quote.evidenceRef}-${index}`}
+                        className="flex min-w-0 flex-wrap items-start gap-1.5 rounded-md border border-surface-border bg-surface px-2 py-1.5"
+                      >
+                        <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-caption text-foreground">
+                          {quote.quote || copy.sourceNoQuote}
+                        </p>
+                        {quote.evidenceRef ? (
+                          <button
+                            type="button"
+                            data-review-locate={quote.evidenceRef}
+                            aria-label={copy.locateRef(quote.evidenceRef)}
+                            onClick={() => onLocate(quote.evidenceRef)}
+                            className={cn(
+                              "shrink-0 rounded-sm font-mono text-caption text-primary underline underline-offset-2",
+                              focusRing,
+                            )}
+                          >
+                            {copy.locate}
+                          </button>
+                        ) : (
+                          <span data-review-unresolved className="shrink-0 text-caption text-warning">
+                            {copy.unresolvedRef}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })
                 )}
               </li>
             ))}

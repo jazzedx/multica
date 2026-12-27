@@ -134,6 +134,121 @@ export interface KnowledgeBaseMaterial {
   topics?: readonly string[];
   speaker?: string;
   originalSource?: string;
+  /** Optional paragraph-level evidence metadata stored in the material header. */
+  paragraphMeta?: readonly MaterialParagraphMeta[];
+  /** Original text is immutable; old servers omit this and default to readonly. */
+  originalReadonly?: boolean;
+}
+
+export const MATERIAL_READONLY_LABEL = "原文只读";
+export const MATERIAL_READONLY_VALUE = "是";
+
+export interface MaterialParagraphMeta {
+  anchor: string;
+  source?: string;
+  collectedAt?: string;
+  speaker?: string;
+  role?: string;
+  position?: string;
+}
+
+const PARAGRAPH_ANCHOR_RE = /^p-\d{2,}$/;
+const PARAGRAPH_META_DELIMITERS = /[；;\r\n]+/g;
+
+/** Server-parsed values are already clean; only trim and keep their content intact. */
+function parseParagraphMetaValue(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value.trim();
+}
+
+/** Written values must not break the `；` / newline separators; keep `=` inside values. */
+function sanitizeParagraphMetaWriteValue(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value.replace(PARAGRAPH_META_DELIMITERS, "，").trim();
+}
+
+/** Tolerant parser for persisted paragraph metadata entries; malformed items are dropped. */
+export function parseMaterialParagraphMeta(value: unknown): MaterialParagraphMeta[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const result: MaterialParagraphMeta[] = [];
+  for (const item of value) {
+    const record = asRecord(item);
+    if (!record) continue;
+    const anchor = asString(record.anchor).trim().toLowerCase();
+    if (!PARAGRAPH_ANCHOR_RE.test(anchor) || seen.has(anchor)) continue;
+    const entry: MaterialParagraphMeta = { anchor };
+    const source = parseParagraphMetaValue(record.source);
+    const collectedAt = parseParagraphMetaValue(
+      record.collected_at ?? record.collectedAt,
+    );
+    const speaker = parseParagraphMetaValue(record.speaker);
+    const role = parseParagraphMetaValue(record.role);
+    const position = parseParagraphMetaValue(record.position);
+    if (source) entry.source = source;
+    if (collectedAt) entry.collectedAt = collectedAt;
+    if (speaker) entry.speaker = speaker;
+    if (role) entry.role = role;
+    if (position) entry.position = position;
+    seen.add(anchor);
+    result.push(entry);
+  }
+  return result;
+}
+
+/** Render one `段落元信息` front-matter line; returns "" when nothing is set. */
+export function formatMaterialParagraphMetaLine(meta: MaterialParagraphMeta): string {
+  const anchor = meta.anchor.trim().toLowerCase();
+  if (!PARAGRAPH_ANCHOR_RE.test(anchor)) return "";
+  const parts: string[] = [];
+  const push = (label: string, value: string | undefined) => {
+    const clean = sanitizeParagraphMetaWriteValue(value);
+    if (clean) parts.push(`${label}=${clean}`);
+  };
+  push("来源", meta.source);
+  push("时间", meta.collectedAt);
+  push("发言人", meta.speaker);
+  push("角色", meta.role);
+  push("位置", meta.position);
+  if (parts.length === 0) return "";
+  return `- 段落元信息：${anchor} ${parts.join("；")}`;
+}
+
+/**
+ * Rewrite `段落元信息` header lines without touching the body below the first
+ * `## ` heading. An empty list removes any existing lines.
+ */
+export function applyMaterialParagraphMeta(
+  content: string,
+  entries: readonly MaterialParagraphMeta[],
+): string {
+  const normalized = content.replace(/\r\n?/g, "\n");
+  const lines = normalized.split("\n");
+  let bodyStart = lines.findIndex((line) => /^##\s+/.test(line.trim()));
+  if (bodyStart < 0) bodyStart = lines.length;
+  const header = lines
+    .slice(0, bodyStart)
+    .filter((line) => !/^(?:[-*]\s+)?段落元信息\s*[：:]/.test(line.trim()));
+  const body = lines.slice(bodyStart);
+  const seen = new Set<string>();
+  const metaLines: string[] = [];
+  const sorted = [...entries]
+    .map((entry) => ({ ...entry, anchor: entry.anchor.trim().toLowerCase() }))
+    .filter((entry) => PARAGRAPH_ANCHOR_RE.test(entry.anchor))
+    .sort((a, b) => a.anchor.localeCompare(b.anchor));
+  for (const entry of sorted) {
+    if (seen.has(entry.anchor)) continue;
+    const line = formatMaterialParagraphMetaLine(entry);
+    if (!line) continue;
+    seen.add(entry.anchor);
+    metaLines.push(line);
+  }
+  if (metaLines.length > 0) {
+    let insertAt = header.length;
+    while (insertAt > 0 && header[insertAt - 1]!.trim() === "") insertAt -= 1;
+    header.splice(insertAt, 0, ...metaLines);
+  }
+  return [...header, ...body].join("\n");
 }
 
 /** One line of a knowledge page's 变更记录. */
@@ -339,6 +454,9 @@ function parseMaterial(value: unknown): KnowledgeBaseMaterial | null {
     topics: asStringArray(record.topics),
     speaker: asString(record.speaker),
     originalSource: asString(record.original_source),
+    paragraphMeta: parseMaterialParagraphMeta(record.paragraph_meta),
+    originalReadonly:
+      typeof record.original_readonly === "boolean" ? record.original_readonly : true,
   };
 }
 
@@ -605,19 +723,25 @@ export function openQuestions(catalog: ProjectKnowledgeBase | null): KnowledgeBa
     });
 }
 
-/** Knowledge entries whose 来源 names the material, or that cite it as a source. */
+/** Knowledge entries whose 来源 names the material, or that cite it as a source or evidence backlink. */
 export function knowledgeLinkedToMaterial(
   catalog: ProjectKnowledgeBase | null,
   materialId: string,
 ): KnowledgeBaseEntry[] {
   if (!catalog || !materialId) return [];
+  const wanted = materialId.trim().toUpperCase();
+  if (!wanted) return [];
+  const refPrefix = `${wanted}#`;
   const linked: KnowledgeBaseEntry[] = [];
   for (const category of catalog.knowledge) {
     for (const entry of category.entries) {
-      if (
-        entry.sourceMaterialIds.includes(materialId) ||
-        entry.source.includes(materialId)
-      ) {
+      const named =
+        entry.sourceMaterialIds.some((id) => id.trim().toUpperCase() === wanted) ||
+        entry.source.toUpperCase().includes(wanted);
+      const cited = entry.evidenceRefs.some((ref) =>
+        ref.trim().replace(/\s+/g, "").toUpperCase().startsWith(refPrefix),
+      );
+      if (named || cited) {
         linked.push(entry);
       }
     }
@@ -740,6 +864,8 @@ export interface MaterialDocInput {
   topics?: readonly string[];
   speaker?: string;
   originalSource?: string;
+  paragraphMeta?: readonly MaterialParagraphMeta[];
+  originalReadonly?: boolean;
 }
 
 export function renderMaterialDoc(input: MaterialDocInput): string {
@@ -752,6 +878,23 @@ export function renderMaterialDoc(input: MaterialDocInput): string {
     `- 关联需求：${joinIdField(input.relatedRequirements)}`,
     `- 处理状态：${status}`,
   ];
+  if (input.originalReadonly !== false) {
+    lines.push(`- ${MATERIAL_READONLY_LABEL}：${MATERIAL_READONLY_VALUE}`);
+  }
+  if (input.paragraphMeta && input.paragraphMeta.length > 0) {
+    const seen = new Set<string>();
+    const entries = [...input.paragraphMeta]
+      .map((entry) => ({ ...entry, anchor: entry.anchor.trim().toLowerCase() }))
+      .filter((entry) => PARAGRAPH_ANCHOR_RE.test(entry.anchor))
+      .sort((a, b) => a.anchor.localeCompare(b.anchor));
+    for (const entry of entries) {
+      if (seen.has(entry.anchor)) continue;
+      const line = formatMaterialParagraphMetaLine(entry);
+      if (!line) continue;
+      seen.add(entry.anchor);
+      lines.push(line);
+    }
+  }
   const evidence = materialMetaLines({
     parseStatus: input.parseStatus,
     parseProgress: input.parseProgress,
@@ -781,6 +924,7 @@ export interface MaterialMetaPatch {
   topics?: readonly string[];
   speaker?: string;
   originalSource?: string;
+  originalReadonly?: boolean;
 }
 
 const MATERIAL_META_KEYS: readonly [keyof MaterialMetaPatch, string][] = [
@@ -792,11 +936,13 @@ const MATERIAL_META_KEYS: readonly [keyof MaterialMetaPatch, string][] = [
   ["topics", "主题"],
   ["speaker", "发言人"],
   ["originalSource", "原文来源"],
+  ["originalReadonly", MATERIAL_READONLY_LABEL],
 ];
 
 function materialMetaValue(key: keyof MaterialMetaPatch, patch: MaterialMetaPatch): string | null {
   const value = patch[key];
   if (value === undefined) return null;
+  if (key === "originalReadonly") return value === true ? MATERIAL_READONLY_VALUE : "";
   if (key === "topics") return Array.isArray(value) ? value.join("、") : "";
   if (key === "parseProgress") return typeof value === "number" && Number.isFinite(value) ? String(value) : "";
   return typeof value === "string" ? value.trim() : "";

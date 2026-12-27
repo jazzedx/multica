@@ -2,8 +2,12 @@
  * Paragraph-level evidence references (`MAT-001#p-09`) shared by the materials
  * page, knowledge pages and requirement pages, plus the deep-link builder.
  */
-import type { AssistantCitation, KnowledgeBaseMaterial, ProjectKnowledgeBase } from "./model";
-import { anchorForQuote, splitMaterialParagraphs, type MaterialParagraph } from "./evidence-model";
+import {
+  anchorForQuote,
+  resolveMaterialParagraphs,
+  type ResolvedMaterialParagraph,
+} from "./evidence-model";
+import { materialDisplayName, type AssistantCitation, type KnowledgeBaseMaterial, type ProjectKnowledgeBase } from "./model";
 import { workbenchUrl } from "../workbench-model";
 
 export interface EvidenceRef {
@@ -14,12 +18,15 @@ export interface EvidenceRef {
 export interface ResolvedEvidence {
   ref: EvidenceRef;
   material: KnowledgeBaseMaterial;
-  paragraph: MaterialParagraph;
+  paragraph: ResolvedMaterialParagraph;
   quote: string;
+  materialName: string;
   source: string;
   collectedAt: string;
   speaker: string;
+  speakerLabel: string;
   position: string;
+  paragraphIndex: number;
 }
 
 const MATERIAL_ID_RE = /^MAT-\d{3,}$/;
@@ -52,8 +59,9 @@ export function resolveEvidenceRef(
     (item) => item.materialId.trim().toUpperCase() === wanted,
   );
   if (!material) return null;
-  const paragraph = splitMaterialParagraphs(material.searchableText, material.speaker).find(
-    (item) => item.anchor === ref.anchor,
+  const wantedAnchor = ref.anchor.trim().toLowerCase();
+  const paragraph = resolveMaterialParagraphs(material).find(
+    (item) => item.anchor.toLowerCase() === wantedAnchor,
   );
   if (!paragraph) return null;
   return {
@@ -61,10 +69,13 @@ export function resolveEvidenceRef(
     material,
     paragraph,
     quote: paragraph.text,
-    source: material.source,
-    collectedAt: material.collectedAt,
+    materialName: materialDisplayName(material),
+    source: paragraph.source,
+    collectedAt: paragraph.collectedAt,
     speaker: paragraph.speaker,
-    position: paragraph.label,
+    speakerLabel: paragraph.speakerLabel,
+    position: paragraph.position,
+    paragraphIndex: paragraph.index,
   };
 }
 

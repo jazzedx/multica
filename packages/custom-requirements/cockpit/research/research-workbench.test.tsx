@@ -1182,7 +1182,7 @@ describe("ResearchWorkbench material verification and intake", () => {
     expect(within(detail).queryByRole("button", { name: RESEARCH_COPY.materialEditBody })).toBeNull();
     expect(within(detail).queryByLabelText(RESEARCH_COPY.materialUpload)).toBeNull();
     expect(detail.querySelector("[data-material-paragraphs] [data-anchor='p-01']")).toBeTruthy();
-    expect(within(detail).getByText(RESEARCH_COPY.evidence.readonlyNotice(1))).toBeTruthy();
+    expect(within(detail).getByText(RESEARCH_COPY.evidence.readonlyNotice(1, 2))).toBeTruthy();
     // Metadata labels pair each value with its own label (type, source, time, parse state).
     const metaItems = Array.from(detail.querySelectorAll("dl > div")).map((node) => [
       node.querySelector("dt")?.textContent ?? "",
@@ -1269,7 +1269,7 @@ describe("ResearchWorkbench material verification and intake", () => {
     const detail = await screen.findByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
     expect(detail.textContent).toContain(RESEARCH_COPY.materialBodyEmpty);
     expect(
-      (within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }) as HTMLButtonElement).disabled,
+      (within(detail).getByRole("button", { name: RESEARCH_COPY.materialReextract }) as HTMLButtonElement).disabled,
     ).toBe(true);
     expect(screen.getByText(RESEARCH_COPY.materialLinkedKnowledgeEmpty)).toBeTruthy();
   });
@@ -1294,7 +1294,7 @@ describe("ResearchWorkbench material verification and intake", () => {
     clickMaterial("MAT-001");
 
     const detail = screen.getByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
-    fireEvent.click(within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }));
+    fireEvent.click(within(detail).getByRole("button", { name: RESEARCH_COPY.materialReextract }));
 
     await waitFor(() => expect(knowledgeDraftRequestBodies()).toHaveLength(1));
     expect(knowledgeDraftRequestBodies()[0]).toEqual({ projectId: "p1", materialId: "MAT-001" });
@@ -1321,7 +1321,7 @@ describe("ResearchWorkbench material verification and intake", () => {
     clickMaterial("MAT-001");
 
     const detail = screen.getByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
-    fireEvent.click(within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }));
+    fireEvent.click(within(detail).getByRole("button", { name: RESEARCH_COPY.materialReextract }));
 
     expect(
       await screen.findByText(`${RESEARCH_COPY.materialExtractUnavailable}服务端未配置模型，助手不可用`),
@@ -2188,7 +2188,8 @@ describe("ResearchWorkbench output zone", () => {
     fireEvent.click(row);
     const detail = document.querySelector('[data-requirement-detail="MULT-101"]') as HTMLElement;
     expect(detail).toBeTruthy();
-    expect(detail.textContent).toContain("MAT-001#p-01");
+    expect(detail.querySelector('[data-evidence-ref="MAT-001#p-01"]')).toBeTruthy();
+    expect(detail.textContent).toContain("客户访谈 · p-01");
     expect(detail.textContent).toContain("BR-001");
     fireEvent.click(
       within(detail.parentElement as HTMLElement).getByRole("button", { name: RESEARCH_COPY.candidateAnalyze }),
@@ -3639,7 +3640,7 @@ describe("ResearchWorkbench assistant knowledge drafts", () => {
     expect(assistantCalls()).toBe(1);
 
     const detail = screen.getByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
-    fireEvent.click(within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }));
+    fireEvent.click(within(detail).getByRole("button", { name: RESEARCH_COPY.materialReextract }));
     await waitFor(() => expect(draftsCalls()).toBe(1));
     await waitFor(() => expect(document.querySelectorAll("[data-review-card]")).toHaveLength(1));
     expect(document.querySelector("[data-review-card]")!.textContent).toContain("导出规则");
@@ -4148,7 +4149,7 @@ describe("ResearchWorkbench assistant structured answers", () => {
     const drawer = await screen.findByRole("dialog", { name: RESEARCH_COPY.evidenceDrawerTitle });
     const card = drawer.querySelector("[data-evidence-ref='MAT-001#p-01']") as HTMLElement;
     expect(card).toBeTruthy();
-    expect(card.textContent).toContain(`${RESEARCH_COPY.evidence.sourceLabel}：客户现场`);
+    expect(card.textContent).toContain(`${RESEARCH_COPY.evidence.sourceLabel}客户现场`);
     expect(card.textContent).toContain(`${RESEARCH_COPY.evidence.collectedAtLabel}：2026-12-01`);
     expect(card.textContent).toContain(RESEARCH_COPY.evidence.positionLabel);
 
@@ -5989,7 +5990,7 @@ describe("ResearchWorkbench material naming and rename (MULT-141)", () => {
     const detail = await screen.findByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
     expect(detail.textContent).not.toContain("未命名素材");
     expect(
-      (within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }) as HTMLButtonElement)
+      (within(detail).getByRole("button", { name: RESEARCH_COPY.materialReextract }) as HTMLButtonElement)
         .disabled,
     ).toBe(false);
 
@@ -6501,7 +6502,7 @@ describe("ResearchWorkbench knowledge extraction async lifecycle (MULT-174)", ()
     const detail = openMaterialOneDetail();
 
     fireEvent.click(
-      within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }),
+      within(detail).getByRole("button", { name: RESEARCH_COPY.materialReextract }),
     );
     expect(
       await within(detail).findByRole("button", {
@@ -6563,7 +6564,7 @@ describe("ResearchWorkbench knowledge extraction async lifecycle (MULT-174)", ()
     await waitForCatalog();
     const detail = openMaterialOneDetail();
     fireEvent.click(
-      within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }),
+      within(detail).getByRole("button", { name: RESEARCH_COPY.materialReextract }),
     );
 
     const failure = `${RESEARCH_COPY.materialExtractUnavailable}助手智能体响应超时`;
@@ -6576,7 +6577,7 @@ describe("ResearchWorkbench knowledge extraction async lifecycle (MULT-174)", ()
     expect(await screen.findByText(RESEARCH_COPY.materialExtractEmpty)).toBeTruthy();
     expect(submits).toBe(2);
     expect(
-      within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }),
+      within(detail).getByRole("button", { name: RESEARCH_COPY.materialReextract }),
     ).toBeTruthy();
   });
 
@@ -6593,14 +6594,14 @@ describe("ResearchWorkbench knowledge extraction async lifecycle (MULT-174)", ()
     await waitForCatalog();
     const detail = openMaterialOneDetail();
     fireEvent.click(
-      within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }),
+      within(detail).getByRole("button", { name: RESEARCH_COPY.materialReextract }),
     );
 
     expect(await screen.findByText("知识提炼超时，请重试")).toBeTruthy();
     await waitFor(() => expect(cancelCalls).toBe(1));
     expect(screen.getByRole("button", { name: RESEARCH_COPY.retry })).toBeTruthy();
     expect(
-      within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }),
+      within(detail).getByRole("button", { name: RESEARCH_COPY.materialReextract }),
     ).toBeTruthy();
     expect(
       transport.seen.some(
@@ -6622,17 +6623,17 @@ describe("ResearchWorkbench knowledge extraction async lifecycle (MULT-174)", ()
     await waitForCatalog();
     const detail = openMaterialOneDetail();
     fireEvent.click(
-      within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }),
+      within(detail).getByRole("button", { name: RESEARCH_COPY.materialReextract }),
     );
     await within(detail).findByRole("button", {
       name: RESEARCH_COPY.materialGeneratingDrafts,
     });
 
-    fireEvent.click(within(detail).getByRole("button", { name: "取消提炼" }));
+    fireEvent.click(within(detail).getByRole("button", { name: RESEARCH_COPY.materialCancelExtract }));
     await waitFor(() => expect(cancelCalls).toBe(1));
     expect(await screen.findByText("已取消知识提炼。")).toBeTruthy();
     expect(
-      within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }),
+      within(detail).getByRole("button", { name: RESEARCH_COPY.materialReextract }),
     ).toBeTruthy();
     expect(
       transport.seen.some(
@@ -6654,7 +6655,7 @@ describe("ResearchWorkbench knowledge extraction async lifecycle (MULT-174)", ()
     await waitForCatalog();
     const detail = openMaterialOneDetail();
     fireEvent.click(
-      within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }),
+      within(detail).getByRole("button", { name: RESEARCH_COPY.materialReextract }),
     );
     await within(detail).findByRole("button", {
       name: RESEARCH_COPY.materialGeneratingDrafts,
@@ -6767,7 +6768,7 @@ describe("ResearchWorkbench PDF and original-attachment extraction", () => {
 
     const detail = await screen.findByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
     const extractButton = within(detail).getByRole("button", {
-      name: RESEARCH_COPY.materialGenerateDrafts,
+      name: RESEARCH_COPY.materialReextract,
     }) as HTMLButtonElement;
     await waitFor(() => expect(extractButton.disabled).toBe(false));
     fireEvent.click(extractButton);
@@ -6790,7 +6791,7 @@ describe("ResearchWorkbench PDF and original-attachment extraction", () => {
 
     const detail = await screen.findByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
     const extractButton = within(detail).getByRole("button", {
-      name: RESEARCH_COPY.materialGenerateDrafts,
+      name: RESEARCH_COPY.materialReextract,
     }) as HTMLButtonElement;
     await waitFor(() => expect(extractButton.disabled).toBe(false));
     fireEvent.click(extractButton);
@@ -8708,7 +8709,7 @@ describe("ResearchWorkbench server review persistence (MULT-267)", () => {
     await waitForCatalog();
     clickMaterial("MAT-001");
     const detail = screen.getByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
-    fireEvent.click(within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }));
+    fireEvent.click(within(detail).getByRole("button", { name: RESEARCH_COPY.materialReextract }));
     await waitFor(() => expect(conflicts).toBe(1));
     await waitFor(() => expect(document.querySelectorAll("[data-review-card]")).toHaveLength(1));
     expect(document.querySelector("[data-review-card]")!.textContent).toContain("导出规则");

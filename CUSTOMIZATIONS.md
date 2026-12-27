@@ -1792,6 +1792,14 @@ Seams in upstream files:
 - `packages/custom-requirements/cockpit/docs/copy.ts`、`cockpit/dev/copy.ts`：新增主区页签、队列按钮与抽屉标题文案。
 - 测试：`cockpit/docs/docs-workbench.test.tsx`、`cockpit/dev/dev-workbench.test.tsx` 同步更新布局、页签切换、窄容器队列抽屉与深链回归用例。
 
+## 调研工作台资料区对齐原型（MULT-272）
+
+资料区材料详情头部补齐 `原文` / `重新抽取` / `重命名` 操作、元信息 chips 与「已解析 · N 段 · 被 K 个知识页引用 · 原文不可修改」状态行；段落锚点展示来源 / 时间 / 发言人 / 位置（缺省继承材料级来源与采集时间），知识页 / 需求详情 / 审核队列（含冲突裁决）的引文卡统一展示 `材料名 · p-NN` 与锚点四要素。原文正文只读，重命名仅改标题，补录仅解析失败且仅一次。全部改动位于定制包，无新增上游接缝、无数据库迁移、无接口或国际化改动。
+
+- `packages/custom-requirements/cockpit/research/`：`model.ts`（段落元信息与原文只读类型/解析/写入、`knowledgeLinkedToMaterial` 计入证据引用反链）、`evidence-model.ts`（段落四要素解析、`materialSpeakerSummary`、`materialBodyWriteDecision`）、`evidence-references.ts`、`evidence-pipeline.ts`（补录写保护并写入 `原文只读：是`）、`material-paragraphs.tsx`、`material-detail.tsx`、`evidence-reference-card.tsx`、`review-queue.tsx`、`conflict-arbitration.tsx`、`research-workbench.tsx`（冲突裁决传入 `catalog`）、`copy.ts` 及对应测试。
+- `server/internal/custom/knowledgebase/{parse.go,parse_test.go}`：解析可选 front-matter `原文只读` 与可多行 `段落元信息`，输出 `original_readonly` 与 `paragraph_meta`；旧文档缺少这两行时按字段缺失兼容。
+- 数据格式仅新增两个可选 front-matter 行（`原文只读：是`、`段落元信息：p-NN 来源=…；时间=…；发言人=…；角色=…；位置=…`），不进入 `## 可检索文本`，旧解析器与旧客户端忽略未知字段。
+
 ## 调研工作台交付物「生成需求规格」对齐原型（MULT-270）
 
 调研工作台交付物区改为「交付物」头部 + 需求规格说明书汇总卡（标题、签认徽标、版本与覆盖/最近更新/负责人、来源范围与证据回链、更新文档 / 在文档工作台打开）+ 三步生成说明 + 复用说明；「生成需求规格」与「更新文档」打开范围勾选与模板选择弹窗（默认勾选已确认 + 已排期，待确认项可勾选并标「待客户确认」）；需求详情右上新增「生成需求规格」入口与「与文档工作台的衔接」说明卡。生成、版本、门禁与签认仍全部复用文档工作台，不新增存储、接口、表或迁移，不改上游文件。

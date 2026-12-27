@@ -3,11 +3,15 @@
 import { describe, expect, it } from "vitest";
 import { RESEARCH_COPY } from "./copy";
 import {
+  MATERIAL_READONLY_LABEL,
+  MATERIAL_READONLY_VALUE,
   RESEARCH_DOMAINS,
   allocateDraftEntries,
   allocateDraftEntriesForMaterials,
   appendMaterialAttachment,
   appendSearchableText,
+  applyMaterialMeta,
+  applyMaterialParagraphMeta,
   applyMaterialSelection,
   assistantTraceComment,
   buildDraftConflictDiff,
@@ -19,6 +23,8 @@ import {
   candidateDestination,
   candidateInitialStatus,
   categoryForEntry,
+  formatMaterialParagraphMetaLine,
+  parseMaterialParagraphMeta,
   constraintMetaForEntry,
   deriveMaterialName,
   domainEntries,
@@ -419,6 +425,191 @@ describe("ids and documents", () => {
       { name: "截图.png", url: "https://files/2" },
     ]);
     expect(parseMaterialAttachments("## 可检索文本\n\n正文\n")).toEqual([]);
+  });
+});
+
+describe("material paragraph metadata and readonly contract", () => {
+  it("parses paragraph metadata tolerantly and defaults legacy payloads to readonly", () => {
+    const legacy = parseKnowledgeBase({
+      ...RAW_CATALOG,
+      materials: [
+        {
+          ...RAW_CATALOG.materials[0]!,
+          paragraph_meta: undefined,
+          original_readonly: undefined,
+        },
+      ],
+    })!;
+    expect(legacy.materials[0]!.paragraphMeta).toEqual([]);
+    expect(legacy.materials[0]!.originalReadonly).toBe(true);
+
+    const catalog = parseKnowledgeBase({
+      ...RAW_CATALOG,
+      materials: [
+        {
+          ...RAW_CATALOG.materials[0]!,
+          paragraph_meta: [
+            {
+              anchor: "P-01",
+              source: "客户现场访谈",
+              collected_at: "2026-12-19 14:00",
+              speaker: "王磊",
+              role: "仓库主管",
+              position: "第 8 段",
+            },
+            { anchor: "p-01", source: "重复锚点" },
+            { anchor: "bad-anchor", source: "无效" },
+            "not-an-object",
+          ],
+          original_readonly: false,
+        },
+      ],
+    })!;
+    expect(catalog.materials[0]!.paragraphMeta).toEqual([
+      {
+        anchor: "p-01",
+        source: "客户现场访谈",
+        collectedAt: "2026-12-19 14:00",
+        speaker: "王磊",
+        role: "仓库主管",
+        position: "第 8 段",
+      },
+    ]);
+    expect(catalog.materials[0]!.originalReadonly).toBe(false);
+    expect(parseMaterialParagraphMeta({ anchor: "p-01" })).toEqual([]);
+  });
+
+  it("renders and patches readonly and paragraph metadata lines without touching the body", () => {
+    const meta = [
+      {
+        anchor: "p-02",
+        source: "客户现场访谈",
+        collectedAt: "2026-12-19 14:00",
+        speaker: "王磊",
+        role: "仓库主管",
+        position: "第 8 段 · §2.1",
+      },
+      { anchor: "p-01", source: "加急；来源=重复", position: "第 1 段" },
+    ];
+    const content = renderMaterialDoc({
+      materialId: "MAT-001",
+      name: "访谈",
+      materialType: "访谈纪要",
+      source: "客户现场",
+      collectedAt: "2026-12-20",
+      relatedRequirements: [],
+      status: "待处理",
+      searchableText: "张明：库存盘点。",
+      paragraphMeta: meta,
+    });
+    expect(content).toContain(`- ${MATERIAL_READONLY_LABEL}：${MATERIAL_READONLY_VALUE}`);
+    expect(content).toContain("- 段落元信息：p-01 来源=加急，来源=重复；位置=第 1 段");
+    expect(content).toContain(
+      "- 段落元信息：p-02 来源=客户现场访谈；时间=2026-12-19 14:00；发言人=王磊；角色=仓库主管；位置=第 8 段 · §2.1",
+    );
+    expect(formatMaterialParagraphMetaLine(meta[1]!)).toBe(
+      "- 段落元信息：p-01 来源=加急，来源=重复；位置=第 1 段",
+    );
+    const legacyRendered = renderMaterialDoc({
+      materialId: "MAT-001",
+      name: "访谈",
+      materialType: "访谈纪要",
+      source: "客户现场",
+      collectedAt: "2026-12-20",
+      relatedRequirements: [],
+      status: "待处理",
+      searchableText: "正文",
+      originalReadonly: false,
+    });
+    expect(legacyRendered).not.toContain("原文只读");
+
+    const withBody = `${content}\n## 附件\n\n- [a.pdf](https://files/a.pdf)\n`;
+    const updated = applyMaterialParagraphMeta(withBody, [
+      { anchor: "p-03", source: "补录" },
+    ]);
+    expect(updated).toContain("- 段落元信息：p-03 来源=补录");
+    expect(updated).not.toContain("- 段落元信息：p-02");
+    expect(updated).toContain("## 可检索文本\n\n张明：库存盘点。");
+    expect(updated).toContain("- [a.pdf](https://files/a.pdf)");
+    const [header] = updated.split("## 可检索文本\n");
+    expect(header).toContain("- 段落元信息：p-03 来源=补录");
+    expect(header).not.toContain("- 段落元信息：p-02");
+
+    const cleaned = applyMaterialParagraphMeta(updated, []);
+    expect(cleaned).not.toContain("段落元信息");
+    expect(cleaned).toContain("## 可检索文本\n\n张明：库存盘点。");
+
+    const patched = applyMaterialMeta(
+      "- 素材类型：访谈纪要\n\n## 可检索文本\n\n正文\n",
+      { originalReadonly: true },
+    );
+    expect(patched).toContain("- 原文只读：是");
+    const cleared = applyMaterialMeta(patched, { originalReadonly: false });
+    expect(cleared).not.toContain("原文只读");
+    expect(cleared).toContain("## 可检索文本\n\n正文");
+  });
+
+  it("keeps = inside written values and leaves server-parsed metadata intact", () => {
+    expect(
+      formatMaterialParagraphMetaLine({
+        anchor: "p-01",
+        source: "甲；乙",
+        collectedAt: "2026-12-19 14:00",
+        speaker: "张=三",
+        role: "a;b",
+        position: "第 8 段 · §2.1＝A",
+      }),
+    ).toBe(
+      "- 段落元信息：p-01 来源=甲，乙；时间=2026-12-19 14:00；发言人=张=三；角色=a，b；位置=第 8 段 · §2.1＝A",
+    );
+    expect(
+      parseMaterialParagraphMeta([
+        {
+          anchor: "p-01",
+          source: "甲=乙；丙",
+          collected_at: "2026-12-19=14:00",
+          speaker: "张=三",
+          role: "r;s",
+          position: "第 8 段 · §2.1＝A，B",
+        },
+      ]),
+    ).toEqual([
+      {
+        anchor: "p-01",
+        source: "甲=乙；丙",
+        collectedAt: "2026-12-19=14:00",
+        speaker: "张=三",
+        role: "r;s",
+        position: "第 8 段 · §2.1＝A，B",
+      },
+    ]);
+  });
+
+  it("links knowledge entries through evidence references once", () => {
+    const withRefs = parseKnowledgeBase({
+      ...RAW_CATALOG,
+      knowledge: [
+        {
+          ...RAW_CATALOG.knowledge[0]!,
+          entries: [
+            ...RAW_CATALOG.knowledge[0]!.entries,
+            {
+              id: "BR-002",
+              title: "证据反链",
+              content: "依据材料段落",
+              source: "访谈记录",
+              related_requirements: [],
+              status: "待确认",
+              evidence_refs: ["mat-001#p-01"],
+              line: 8,
+              issues: [],
+            },
+          ],
+        },
+      ],
+    })!;
+    const linked = knowledgeLinkedToMaterial(withRefs, "MAT-001");
+    expect(linked.map((entry) => entry.id)).toEqual(["BR-001", "BR-002"]);
   });
 });
 

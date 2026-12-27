@@ -258,6 +258,11 @@ describe("MaterialsZone", () => {
     );
     await waitFor(() => expect(document.querySelector('[data-material-detail="MAT-002"]')).toBeTruthy());
     expect(document.querySelector("[data-material-detail='MAT-002'] [data-anchor='p-01']")).toBeTruthy();
+    expect(
+      document.querySelector(
+        "[data-material-detail='MAT-002'] [data-readonly-blocked]",
+      )?.textContent,
+    ).toBe(RESEARCH_COPY.evidence.readonlyBlocked);
     expect(screen.getByText(RESEARCH_COPY.materialLinkedKnowledgeTitle)).toBeTruthy();
     const linked = document.querySelector('[data-linked-entry="BR-001"]') as HTMLElement;
     expect(linked).toBeTruthy();
@@ -268,6 +273,121 @@ describe("MaterialsZone", () => {
     fireEvent.click(checkboxes[0]!);
     fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.materialSelectAllUnextracted }));
     expect(document.querySelector("[data-selection-count]")?.textContent).toContain("2");
+  });
+
+  it("shows header metadata, readonly status line and paragraph four elements", async () => {
+    mocks.getDoc.mockResolvedValue({
+      id: "doc-mat-1",
+      title: "MAT-001 门店访谈",
+      revision: 1,
+      content:
+        "- 素材类型：访谈纪要\n- 来源：客户现场\n- 采集时间：2026-12-01\n- 关联需求：无\n- 处理状态：待处理\n- 原文只读：是\n\n## 可检索文本\n\n张明（采购主管）：审批要多久？\n\n访谈人：30 分钟内完成。\n",
+    });
+    const raw = rawCatalog({
+      entries: [
+        {
+          id: "BR-001",
+          title: "审批时限",
+          content: "30 分钟内完成",
+          source: "口头经验",
+          related_requirements: [],
+          status: "待确认",
+          source_material_ids: [],
+          evidence_refs: ["MAT-001#p-01"],
+          line: 3,
+          issues: [],
+        },
+      ],
+    });
+    (raw.materials as Array<Record<string, unknown>>)[0]!.searchable_text =
+      "张明（采购主管）：审批要多久？\n\n访谈人：30 分钟内完成。";
+    render(<Harness initialSelected="MAT-001" raw={raw} />);
+    await waitFor(() =>
+      expect(document.querySelector('[data-material-detail="MAT-001"]')).toBeTruthy(),
+    );
+    const detail = document.querySelector('[data-material-detail="MAT-001"]') as HTMLElement;
+    expect(detail.querySelector("[data-material-meta]")).toBeTruthy();
+    expect(detail.querySelector("[data-material-original]")).toBeTruthy();
+    expect(detail.querySelector("[data-material-extract]")?.textContent).toBe(
+      RESEARCH_COPY.materialReextract,
+    );
+    expect(detail.querySelector("[data-material-rename]")).toBeTruthy();
+    expect(detail.querySelector("[data-material-parse-status]")?.textContent).toBe("已解析");
+    expect(detail.querySelector("[data-material-parse-status]")?.getAttribute("data-parse-status-tone")).toBe("success");
+    expect(detail.querySelector("[data-readonly-notice]")?.textContent).toBe(
+      RESEARCH_COPY.evidence.readonlyNotice(2, 1),
+    );
+    expect(detail.querySelector("[data-readonly-notice]")?.textContent).toContain("被 1 个知识页引用");
+    expect(detail.querySelector("[data-anchor-hint]")?.textContent).toBe(
+      RESEARCH_COPY.evidence.anchorHint,
+    );
+    expect(detail.querySelector('[data-material-body] [data-anchor="p-01"] [data-paragraph-speaker]')?.textContent).toBe(
+      "张明（采购主管）：",
+    );
+    expect(detail.querySelector('[data-anchor="p-01"] [data-paragraph-source]')?.textContent).toBe(
+      "来源：客户现场",
+    );
+    expect(detail.querySelector('[data-anchor="p-01"] [data-paragraph-time]')?.textContent).toBe(
+      "时间：2026-12-01",
+    );
+    expect(detail.querySelector('[data-anchor="p-01"] [data-paragraph-position]')?.textContent).toBe(
+      "位置：第 1 段",
+    );
+    expect(detail.querySelector('[data-anchor="p-02"] [data-paragraph-speaker]')?.textContent).toBe(
+      "访谈人：",
+    );
+    // The original body is display-only: no editors inside the body section.
+    expect(
+      detail.querySelector(
+        "[data-material-body] textarea, [data-material-body] input, [data-material-body] [contenteditable='true']",
+      ),
+    ).toBeNull();
+  });
+
+  it("marks a supplemented material with 解析方式：补录 and keeps original actions", async () => {
+    const supplemented = rawCatalog({
+      materials: [
+        {
+          doc_id: "doc-mat-2",
+          doc_title: "MAT-002 补录材料",
+          revision: 1,
+          material_id: "MAT-002",
+          name: "补录材料",
+          material_type: "客户文档",
+          source: "线上",
+          collected_at: "2026-12-02",
+          related_requirements: [],
+          status: "已处理",
+          searchable_text: "张明：补录正文。",
+          issues: [],
+          extracted: false,
+          extracted_entry_ids: [],
+          parse_status: "已解析",
+          parse_method: "补录",
+          speaker: "张明",
+        },
+      ],
+      entries: [],
+    });
+    mocks.getDoc.mockResolvedValue({
+      id: "doc-mat-2",
+      title: "MAT-002 补录材料",
+      revision: 1,
+      content:
+        "- 素材类型：客户文档\n- 来源：线上\n- 采集时间：2026-12-02\n- 关联需求：无\n- 处理状态：已处理\n- 原文只读：是\n- 解析方式：补录\n\n## 可检索文本\n\n张明：补录正文。\n",
+    });
+    render(<Harness initialSelected="MAT-002" raw={supplemented} />);
+    await waitFor(() =>
+      expect(document.querySelector('[data-material-detail="MAT-002"]')).toBeTruthy(),
+    );
+    const detail = document.querySelector('[data-material-detail="MAT-002"]') as HTMLElement;
+    expect(detail.querySelector("[data-parse-method]")?.textContent).toBe("解析方式：补录");
+    expect(detail.querySelector("[data-material-original]")).toBeTruthy();
+    expect(detail.querySelector("[data-readonly-notice]")?.textContent).toBe(
+      RESEARCH_COPY.evidence.readonlyNotice(1, 0),
+    );
+    expect(detail.textContent).toContain("发言人");
+    expect(detail.textContent).toContain("张明");
   });
 
   it("shows the cold-start card with all four entries when the project has no materials", () => {
