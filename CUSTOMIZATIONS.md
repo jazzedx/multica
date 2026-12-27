@@ -173,8 +173,9 @@ Seams in upstream files:
 | --- | --- | --- |
 | `server/internal/handler/workspace.go` | one guarded call to `h.seedRequirementDefaults(...)` after the issue-status seed, inside `CreateWorkspace`'s transaction | **Medium.** Inside an upstream function body: a merge that rewrites `CreateWorkspace` can drop it. Re-apply by hand and keep it after the status seed. |
 | `server/internal/handler/requirement_seed.go` | thin adapter only: the `requirementmgmt.Ensure` call plus its log line and error response | Low. Own file, no upstream counterpart. |
-| `server/cmd/server/router.go` | two route lines: `POST /api/requirements/gate` and `POST /api/requirements/direct-input` in the auth-only group, guarded by `RequireHumanActor`; both handlers check membership/project visibility themselves | Low. Registry shape. |
-| `server/internal/handler/requirement_flow.go` | new file (no upstream counterpart): thin HTTP adapter for the two MULT-92 requirement flow endpoints; validation, lifecycle, gate/PRD checks and source-trace formatting delegate to `requirementmgmt` | Low. Own file; business rules stay in the custom package. |
+| `server/cmd/server/router.go` | three route lines: `POST /api/requirements/gate`, `POST /api/requirements/gate-decision` and `POST /api/requirements/direct-input` in the auth-only group, guarded by `RequireHumanActor`; all handlers check membership/project visibility themselves | Low. Registry shape. |
+| `server/internal/handler/requirement_flow.go` | new file (no upstream counterpart): thin HTTP adapter for the MULT-92 requirement flow endpoints; validation, lifecycle, gate/PRD checks, decision choices and source-trace formatting delegate to `requirementmgmt` | Low. Own file; business rules stay in the custom package. |
+| `server/internal/handler/requirement_gate_decision.go` | new file (no upstream counterpart): thin HTTP adapter for `POST /api/requirements/gate-decision`; auth/issue loading and comment write only, current-gate/item/option validation delegates to `requirementmgmt` (MULT-276) | Low. Own file; no upstream counterpart. |
 | `packages/views/locales/*/requirements.json` (all 9 locales) | the `requirements` namespace copy | Low. Owned content. |
 | `packages/views/locales/*.ts` (all 9 locales) | import + register the `requirements` namespace | Low. Registry shape. |
 | `packages/views/i18n/resources-types.ts` | declare the `requirements` namespace in the global `Resources` interface | Low. Registry shape. |
@@ -1494,8 +1495,8 @@ between AI stages (or the first column). The `linearflow` loader exposes YAML
 | --- | --- | --- |
 | `server/internal/custom/requirementmgmt/p3_{intake,precheck,metrics,lightweight}.go` | 新增 P3 纯模型与规则、降级态契约、门禁预检与度量 | Low. Own custom package; additive files. |
 | `server/internal/custom/requirementmgmt/p3_test.go` | 新增分流器、草稿/澄清、G1–G9 预检与降级态、结构化打回与度量、轻量通道预算单测 | Low. Tests only. |
-| `server/internal/handler/requirement_p3.go` | 新建薄适配器：成员/项目校验与时间线/文档装载，全部决策委托 requirementmgmt；预检/打回/指标接口不放行门禁 | Low. Own file, mirrors `requirement_flow.go`. |
-| `server/cmd/server/router.go` | 认证组新增 6 行路由（`channel-route` / `intake-draft` / `intake-clarify` / `gate-precheck` / `return-reason` / `gate-metrics`），均走 `RequireHumanActor` 且 handler 自校验成员 | Low. Registry shape. |
+| `server/internal/handler/requirement_p3.go` | 新建薄适配器：成员/项目校验与时间线/文档装载，全部决策委托 requirementmgmt；预检/打回/指标接口不放行门禁；MULT-276 预检补充回读 `KnowledgeEntries`/`ReadGateDecisions`，并把请求中的 `disputed` 项以 `pipeline:gate-disputed` `/note` marker 幂等落库供签认校验 | Low. Own file, mirrors `requirement_flow.go`. |
+| `server/cmd/server/router.go` | 认证组新增 7 行路由（`channel-route` / `intake-draft` / `intake-clarify` / `gate-precheck` / `gate-decision` / `return-reason` / `gate-metrics`），均走 `RequireHumanActor` 且 handler 自校验成员 | Low. Registry shape. |
 | `packages/custom-requirements/cockpit/p3/*` | 统一入口/预检/打回/度量面板、API 适配与纯模型单测/组件测试 | Low. Own custom package. |
 | `packages/custom-requirements/cockpit/{cockpit-page.tsx,index.ts,docs/requirement-analysis.tsx,dev/dev-workbench.tsx}` | 挂载统一 AI 入口按钮与门禁预检面板（定制包内部改动） | Low. Custom package only. |
 
@@ -1798,3 +1799,46 @@ Seams in upstream files:
 - `packages/custom-requirements/cockpit/research/`：`model.ts`（段落元信息与原文只读类型/解析/写入、`knowledgeLinkedToMaterial` 计入证据引用反链）、`evidence-model.ts`（段落四要素解析、`materialSpeakerSummary`、`materialBodyWriteDecision`）、`evidence-references.ts`、`evidence-pipeline.ts`（补录写保护并写入 `原文只读：是`）、`material-paragraphs.tsx`、`material-detail.tsx`、`evidence-reference-card.tsx`、`review-queue.tsx`、`conflict-arbitration.tsx`、`research-workbench.tsx`（冲突裁决传入 `catalog`）、`copy.ts` 及对应测试。
 - `server/internal/custom/knowledgebase/{parse.go,parse_test.go}`：解析可选 front-matter `原文只读` 与可多行 `段落元信息`，输出 `original_readonly` 与 `paragraph_meta`；旧文档缺少这两行时按字段缺失兼容。
 - 数据格式仅新增两个可选 front-matter 行（`原文只读：是`、`段落元信息：p-NN 来源=…；时间=…；发言人=…；角色=…；位置=…`），不进入 `## 可检索文本`，旧解析器与旧客户端忽略未知字段。
+
+## server/internal/custom/workbench + packages/custom-requirements (MULT-267, review queue persistence)
+
+The research workbench review domain (candidate facts, merge proposals, review
+records, decided fingerprints and counters) is persisted per project in the
+`project_research_review` JSONB document with a `revision` optimistic lock.
+`server/internal/custom/workbench/review_state.go` holds the pure merge/decision
+rules (dedupe by fingerprint, CP/CF/RR id allocation, legacy localStorage merge,
+defer-customer OQ follow-up); `review_store.go` orchestrates the transaction so
+a decision locks the review row first and then calls the unchanged
+`knowledgebase.WriteEntries` (doc tree lock) in the same transaction, rolling
+the whole decision back on a 409. The handler exposes four project-level
+endpoints; decisions and legacy imports require a human actor. The frontend
+keeps review state in TanStack Query (`use-research-review.ts`) and only reads
+the old localStorage key once for an explicit import banner.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/migrations/20261226160424_project_research_review.{up,down}.sql` | new table `project_research_review` (no foreign keys/cascades; JSONB object check; PK `(workspace_id, project_id)`); down drops it | Low. Own fork migration. |
+| `server/pkg/db/queries/research_review.sql` + `server/pkg/db/generated/{research_review.sql.go,models.go}` | get/get-for-update/insert/update/delete-by-project queries and generated `ProjectResearchReview` model | Low. sqlc-generated surface; regenerate with `make sqlc`. |
+| `server/cmd/server/router.go` | four route lines under `/api/projects/{id}`: `GET /research-review`, human-guarded `POST /research-review/{extractions,decisions,legacy-import}` | Low. Registry shape. |
+| `server/internal/handler/project.go` | one cleanup call `DeleteProjectResearchReviewByProject` inside `DeleteProject`'s transaction | Medium. In-body seam with no extension point; re-apply after merges touching `DeleteProject`. |
+| `server/pkg/db/queries/workspace_delete.sql` + `server/pkg/db/generated/workspace_delete.sql.go` | `deleted_project_research_reviews` CTE in `DeleteWorkspaceLeafData` (no FK, so teardown removes rows) | Low. Additive CTE beside `deleted_delivery_packages`. |
+| `server/internal/handler/workspace_delete_manifest_test.go` | `"project_research_review": workspaceDelete` entry in `workspaceDeletionManifest` | Low. Test-only contract. |
+| `server/internal/custom/workbench/review_state.go`, `review_store.go`, `review_state_test.go`, `review_store_test.go` | pure review state rules, transaction orchestration, in-memory fakes | Own custom package. |
+| `server/internal/handler/workbench_review.go`, `workbench_review_test.go` | thin HTTP adapter (4 MiB body cap, validation/error mapping, human-only guard) and real-DB handler tests | Low. Own file, no upstream counterpart. |
+| `packages/custom-requirements/cockpit/research/{research-review-api.ts,use-research-review.ts,review-model.ts,research-workbench.tsx,review-queue.tsx,conflict-arbitration.tsx,review-history.tsx,copy.ts,*.test.tsx}` | lenient review API parsers, TanStack Query hook, server-backed decisions/extractions/legacy import, prototype-aligned queue/arbitration UI and tests | Own custom package; no upstream frontend seam. |
+
+`server/internal/custom/knowledgebase`, `POST /api/workbench/knowledge-entries`
+and `POST /api/workbench/knowledge-drafts` are unchanged.
+
+## 调研工作台「缺口与追问」对齐原型（MULT-269）
+
+`packages/custom-requirements/cockpit/research/` 内的缺口与追问屏对齐 `docs/research-workbench-design.html`：头部计数与说明、按提纲展开（7 组 21 项覆盖明细与未覆盖项勾选）、三类缺口项的原因/依据/关联与知识页/需求回链、追问卡片来源短标签、导出弹窗（复制 / 导出 .md）、新材料解析完成后按段落自动匹配并标为已回答、撤销回答与按材料汇总的闭环记录（锚点跳资料区高亮）。追问清单文档升级为 v2 格式并兼容 v1 解析，仍存于 `03 阶段文档` 下的「追问清单」文档。不新增接口、实体、表、迁移、依赖或国际化，**无新增上游接缝**。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/custom-requirements/cockpit/research/gap-model.ts`、`gap-model.test.ts` | 提纲覆盖明细 `entryRefs`、缺口关联 `related/secondaryRelated` 与短类标、v2 文档读写（兼容 v1）、段落级匹配、自动匹配/撤销/闭环汇总纯函数与单测 | Low. 定制包内纯函数。 |
+| `packages/custom-requirements/cockpit/research/gap-panel.tsx`、`gap-export-dialog.tsx`、`gap-panel.test.tsx` | 头部计数与提纲视图、三类缺口项与关联回链、追问卡片与导出弹窗、自动匹配持久化/revision 冲突重试/撤销、闭环汇总与锚点回调 | Low. 定制包内 UI。 |
+| `packages/custom-requirements/cockpit/research/copy.ts`、`index.ts` | 新增缺口与追问中文文案与导出；模块导出补齐新增类型/函数 | Low. 仅定制模块。 |
+| `packages/custom-requirements/cockpit/research/research-workbench.tsx` | 仅 `GapPanel` 调用点：`onOpenMaterial(materialId, anchor)` 复用 `selectZone("materials", { material, anchor })`；新增 `onOpenRequirement` 复用 `openRequirement` | Low. 定制包内调用点适配。 |

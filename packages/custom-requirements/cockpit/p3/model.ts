@@ -107,6 +107,11 @@ export interface GateEvidenceLinkView {
   link: string;
 }
 
+export interface GatePrecheckOptionView {
+  id: string;
+  label: string;
+}
+
 export interface GatePrecheckItemView {
   id: string;
   key: string;
@@ -116,6 +121,10 @@ export interface GatePrecheckItemView {
   detail: string;
   evidence: GateEvidenceLinkView[];
   requiresConfirmation: boolean;
+  question: string;
+  options: GatePrecheckOptionView[];
+  selectedOptionId: string;
+  selectedOptionLabel: string;
 }
 
 export interface GatePrecheckReportView {
@@ -376,6 +385,17 @@ function parseEvidence(raw: unknown): GateEvidenceLinkView[] {
   });
 }
 
+function parsePrecheckOptions(raw: unknown): GatePrecheckOptionView[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((entry) => {
+    const record = asRecord(entry);
+    if (!record) return [];
+    const id = asString(record.id).trim();
+    const label = asString(record.label).trim();
+    return id && label ? [{ id, label }] : [];
+  });
+}
+
 function parsePrecheckItem(raw: unknown): GatePrecheckItemView | null {
   const record = asRecord(raw);
   if (!record) return null;
@@ -391,6 +411,10 @@ function parsePrecheckItem(raw: unknown): GatePrecheckItemView | null {
     detail: asString(record.detail),
     evidence: parseEvidence(record.evidence),
     requiresConfirmation: record.requiresConfirmation === true || status !== "pass",
+    question: asString(record.question),
+    options: parsePrecheckOptions(record.options),
+    selectedOptionId: asString(record.selectedOptionId),
+    selectedOptionLabel: asString(record.selectedOptionLabel),
   };
 }
 

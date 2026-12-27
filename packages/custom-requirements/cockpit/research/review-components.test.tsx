@@ -459,10 +459,50 @@ describe("ReviewQueue", () => {
     expect(accept.disabled).toBe(true);
     fireEvent.click(accept);
     expect(handlers.onAccept).not.toHaveBeenCalled();
+    fireEvent.click(byData<HTMLButtonElement>(card, '[data-review-action="modify"]')!);
+    expect(
+      screen.getByRole("button", { name: copy.saveModified }).hasAttribute("disabled"),
+    ).toBe(true);
     fireEvent.click(byData<HTMLButtonElement>(card, "[data-review-reconfirm-check]")!);
     expect(accept.disabled).toBe(false);
+    expect(
+      screen.getByRole("button", { name: copy.saveModified }).hasAttribute("disabled"),
+    ).toBe(false);
+    fireEvent.click(byData<HTMLButtonElement>(card, '[data-review-action="modify"]')!);
     fireEvent.click(accept);
-    expect(handlers.onAccept).toHaveBeenCalledWith("CP-001");
+    expect(handlers.onAccept).toHaveBeenCalledWith("CP-001", true);
+  });
+
+  it("requires the reconfirmation checkbox before submitting a modified acceptance", () => {
+    const handlers = queueHandlers();
+    const confirmedCatalog = catalog([
+      category("business_rule", "业务规则", [entry({ status: "已确认" })]),
+    ]);
+    const { container } = render(
+      <ReviewQueue
+        store={store([proposal({ requiresReconfirm: true })], [candidate()])}
+        catalog={confirmedCatalog}
+        actor="张三"
+        {...handlers}
+      />,
+    );
+    const card = byData(container, '[data-review-card="CP-001"]')!;
+    fireEvent.click(byData<HTMLButtonElement>(card, '[data-review-action="modify"]')!);
+    fireEvent.change(byData<HTMLInputElement>(card, '[data-review-edit="title"]')!, {
+      target: { value: "退款规则（修订）" },
+    });
+    const save = screen.getByRole("button", { name: copy.saveModified }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.click(save);
+    expect(handlers.onModifyAccept).not.toHaveBeenCalled();
+    fireEvent.click(byData<HTMLButtonElement>(card, "[data-review-reconfirm-check]")!);
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+    expect(handlers.onModifyAccept).toHaveBeenCalledWith(
+      "CP-001",
+      { ...proposal().proposed, title: "退款规则（修订）" },
+      true,
+    );
   });
 
   it("marks a missing target page and only allows rejecting it", () => {

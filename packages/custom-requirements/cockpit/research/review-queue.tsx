@@ -38,13 +38,14 @@ export interface ReviewQueueProps {
   catalog: ProjectKnowledgeBase;
   actor: string;
   busy?: boolean;
-  onAccept(proposalId: string): void;
-  onModifyAccept(proposalId: string, edited: ProposalProposed): void;
+  onAccept(proposalId: string, confirmOverwrite?: boolean): void;
+  onModifyAccept(proposalId: string, edited: ProposalProposed, confirmOverwrite?: boolean): void;
   onReject(proposalId: string, note: string): void;
   onMarkConflict(proposalId: string, note: string): void;
   onOpenConflict(proposalId: string): void;
   onLocate(ref: string): void;
   onBatchAccept(proposalIds: string[]): void;
+  onSaveContinue?: () => void;
   historyOpen?: boolean;
   onToggleHistory?: () => void;
 }
@@ -73,8 +74,8 @@ function ProposalCard({
   selected: boolean;
   selectable: boolean;
   onSelect: (checked: boolean) => void;
-  onAccept: () => void;
-  onModifyAccept: (edited: ProposalProposed) => void;
+  onAccept: (confirmOverwrite?: boolean) => void;
+  onModifyAccept: (edited: ProposalProposed, confirmOverwrite?: boolean) => void;
   onReject: (note: string) => void;
   onMarkConflict: (note: string) => void;
   onOpenConflict: () => void;
@@ -105,22 +106,36 @@ function ProposalCard({
     proposal.target.kind === "update"
       ? copy.targetUpdate(proposal.target.entryId ?? "", targetEntry?.title ?? proposal.proposed.title)
       : copy.targetNew(categoryTitle, proposal.proposed.title);
+  const materialCount = Math.max(
+    1,
+    new Set(proposal.sources.map((source) => source.materialId).filter(Boolean)).size,
+  );
+  const kindLabel = isConflict
+    ? copy.kindConflict(materialCount)
+    : proposal.target.kind === "new"
+      ? copy.kindNew(materialCount)
+      : materialCount > 1
+        ? copy.kindMerge(materialCount)
+        : copy.kindUpdate(materialCount);
   const reconfirmPending = proposal.requiresReconfirm && !reconfirmed;
   const conflictNote = note.trim();
   const canSubmitConflict = conflictNote.length > 0;
 
   const submitModify = () => {
+    if (proposal.requiresReconfirm && !reconfirmed) return;
     const points = keyPoints
       .split("\n")
       .map((item) => item.trim())
       .filter(Boolean);
-    onModifyAccept({
+    const edited: ProposalProposed = {
       ...proposal.proposed,
       title: title.trim(),
       content: content.trim(),
       keyPoints: points,
       details: details.trim(),
-    });
+    };
+    if (proposal.requiresReconfirm) onModifyAccept(edited, true);
+    else onModifyAccept(edited);
     setMode("view");
   };
 
@@ -144,7 +159,13 @@ function ProposalCard({
         <Badge variant="outline" className="shrink-0">
           {categoryTitle}
         </Badge>
+        <Badge variant="outline" data-review-kind-label className="shrink-0 text-muted-foreground">
+          {kindLabel}
+        </Badge>
         <span className="min-w-0 flex-1 truncate text-label font-medium text-foreground">{targetLabel}</span>
+        <span data-review-status className="shrink-0 text-caption text-muted-foreground">
+          {copy.statusPending}
+        </span>
         <span className="shrink-0 font-mono text-caption text-muted-foreground">{proposal.id}</span>
         <Badge
           variant="outline"
@@ -234,6 +255,7 @@ function ProposalCard({
         >
           <span className="font-medium text-foreground">{RESEARCH_COPY.review.arbitrateReason}</span>
           <span className="min-w-0 break-words text-foreground">{proposal.conflict.reason}</span>
+          <span className="text-caption text-muted-foreground">{copy.conflictNoWriteHint}</span>
         </section>
       ) : (
         <ReviewDiff diff={proposal.diff} onLocate={onLocate} />
@@ -282,7 +304,12 @@ function ProposalCard({
             />
           </label>
           <div className="flex flex-wrap items-center gap-1.5">
-            <Button type="button" size="xs" disabled={busy || !title.trim() || !content.trim()} onClick={submitModify}>
+            <Button
+              type="button"
+              size="xs"
+              disabled={busy || !title.trim() || !content.trim() || (proposal.requiresReconfirm && !reconfirmed)}
+              onClick={submitModify}
+            >
               {copy.saveModified}
             </Button>
             <Button type="button" size="xs" variant="outline" onClick={() => setMode("view")}>
@@ -361,7 +388,7 @@ function ProposalCard({
         </section>
       ) : null}
 
-      {proposal.requiresReconfirm && mode === "view" ? (
+      {proposal.requiresReconfirm && mode !== "reject" && mode !== "conflict" ? (
         <label
           data-review-reconfirm-box
           className="flex min-w-0 items-start gap-1.5 rounded-md border border-warning/40 bg-warning/10 px-2 py-1.5 text-caption text-foreground"
@@ -389,7 +416,11 @@ function ProposalCard({
               size="sm"
               disabled={busy || targetMissing || reconfirmPending}
               title={reconfirmPending ? copy.reconfirmBlocked : undefined}
-              onClick={onAccept}
+              onClick={() => {
+                if (reconfirmPending) return;
+                if (proposal.requiresReconfirm) onAccept(true);
+                else onAccept();
+              }}
               data-review-action="accept"
             >
               {copy.accept}
@@ -471,12 +502,39 @@ export function ReviewQueue({
   onOpenConflict,
   onLocate,
   onBatchAccept,
+  onSaveContinue,
   historyOpen,
   onToggleHistory,
 }: ReviewQueueProps) {
   const copy = RESEARCH_COPY.review;
   const pending = useMemo(() => pendingProposals(store), [store]);
+  const processed = useMemo(
+    () => store.proposals.filter((item) => item.status !== "待审核").slice(-20).reverse(),
+    [store.proposals],
+  );
   const conflictCount = pending.filter((item) => item.kind === "conflict").length;
+  const sourceMaterialIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const proposal of pending) {
+      for (const source of proposal.sources) {
+        if (source.materialId.trim()) ids.add(source.materialId.trim().toUpperCase());
+      }
+    }
+    return Array.from(ids);
+  }, [pending]);
+  const materialNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const material of catalog.materials) {
+      map.set(material.materialId.trim().toUpperCase(), material.name || material.docTitle || material.materialId);
+    }
+    return map;
+  }, [catalog.materials]);
+  const sourceSummary =
+    sourceMaterialIds.length === 1
+      ? copy.queueSourceSingle(materialNameById.get(sourceMaterialIds[0]!) ?? sourceMaterialIds[0]!, pending.length)
+      : sourceMaterialIds.length > 1
+        ? copy.queueSourceMulti(sourceMaterialIds.length, pending.length)
+        : "";
   const selectableIds = useMemo(
     () =>
       pending
@@ -497,9 +555,19 @@ export function ReviewQueue({
     >
       <header className="flex min-w-0 flex-wrap items-center gap-2">
         <h3 className="text-title-sm font-semibold text-foreground">{copy.queueTitle}</h3>
+        {sourceSummary ? (
+          <span data-review-source className="text-caption text-muted-foreground">
+            · {sourceSummary}
+          </span>
+        ) : null}
         <span data-review-summary className="text-caption text-muted-foreground">
           {copy.queueSummary(pending.length, conflictCount)}
         </span>
+        {onSaveContinue ? (
+          <Button type="button" size="xs" variant="outline" onClick={onSaveContinue} data-review-save-continue>
+            {copy.saveContinue}
+          </Button>
+        ) : null}
         {onToggleHistory ? (
           <Button
             type="button"
@@ -513,6 +581,9 @@ export function ReviewQueue({
           </Button>
         ) : null}
       </header>
+      <p data-review-description className="text-caption text-muted-foreground">
+        {copy.queueDescription}
+      </p>
 
       {pending.length === 0 ? (
         <p data-review-empty className="rounded-xl border border-dashed border-surface-border p-6 text-center text-body text-muted-foreground">
@@ -547,6 +618,19 @@ export function ReviewQueue({
             >
               {copy.batchAccept(activeSelected.length)}
             </Button>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={busy || selectableIds.length === 0}
+              onClick={() => {
+                onBatchAccept(selectableIds);
+                setSelected(new Set());
+              }}
+              data-review-accept-all
+            >
+              {copy.acceptAll}
+            </Button>
           </div>
           <ul className="grid min-w-0 gap-2">
             {pending.map((proposal) => (
@@ -566,8 +650,16 @@ export function ReviewQueue({
                       return next;
                     })
                   }
-                  onAccept={() => onAccept(proposal.id)}
-                  onModifyAccept={(edited) => onModifyAccept(proposal.id, edited)}
+                  onAccept={(confirmOverwrite) =>
+                    confirmOverwrite === undefined
+                      ? onAccept(proposal.id)
+                      : onAccept(proposal.id, confirmOverwrite)
+                  }
+                  onModifyAccept={(edited, confirmOverwrite) =>
+                    confirmOverwrite === undefined
+                      ? onModifyAccept(proposal.id, edited)
+                      : onModifyAccept(proposal.id, edited, confirmOverwrite)
+                  }
                   onReject={(value) => onReject(proposal.id, value)}
                   onMarkConflict={(value) => onMarkConflict(proposal.id, value)}
                   onOpenConflict={() => onOpenConflict(proposal.id)}
@@ -578,6 +670,37 @@ export function ReviewQueue({
           </ul>
         </>
       )}
+      {processed.length > 0 ? (
+        <section
+          data-review-processed
+          aria-label={copy.processedTitle(processed.length)}
+          className="grid min-w-0 gap-1.5"
+        >
+          <h4 className="text-caption font-medium text-muted-foreground">
+            {copy.processedTitle(processed.length)}
+          </h4>
+          <ul className="grid min-w-0 gap-1">
+            {processed.map((proposal) => (
+              <li
+                key={proposal.id}
+                data-review-processed-item={proposal.id}
+                data-review-processed-status={proposal.status}
+                className="flex min-w-0 flex-wrap items-center gap-1.5 rounded-lg border border-surface-border bg-background px-2.5 py-1.5 text-caption"
+              >
+                <span className="font-mono text-muted-foreground">{proposal.id}</span>
+                <span className="min-w-0 flex-1 truncate text-foreground">
+                  {proposal.target.kind === "update"
+                    ? copy.targetUpdate(proposal.target.entryId ?? "", proposal.proposed.title)
+                    : copy.targetNew(proposal.target.categoryKey, proposal.proposed.title)}
+                </span>
+                <Badge variant="outline" className="shrink-0">
+                  {proposal.status}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
     </section>
   );
 }

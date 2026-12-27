@@ -13,9 +13,13 @@ export const DOCS_COPY = {
     historyDocsEntry: "历史文档",
     knowledgeBaseEntry: "知识库",
     pendingDecisionsEntry: "待我拍板",
-    workshopEntry: "调研 / 会议纪要",
+    workshopEntry: "旧文档工坊",
+    workshopEntryHint: "周报、评审结论、用户手册等非需求文档；调研 / 会议纪要走上方场景",
     epicSectionTitle: "当前 Epic",
     epicEmpty: "暂无进行中的需求",
+    returnToChat: "返回对话",
+    currentEpicSwitch: "切换",
+    currentEpicSwitchAria: (title: string) => `切换当前 Epic：${title}`,
     artifactPanelLabel: "产物区",
     artifactPanelTitle: "产物",
     artifactEmptyTitle: "还没有产物",
@@ -219,6 +223,22 @@ export const DOCS_COPY = {
     indexPendingArtifactsLabel: "关联产物",
     indexUnlinkedThread: "未关联需求的产物",
   },
+  // 场景化产物区：调研纪要 / 会议纪要 / 规格与契约的会话级产物与需求空态。
+  scenarioArtifact: {
+    retry: "重试生成",
+    failurePrefix: "生成失败：",
+    failureFallbackReason: "助手未返回可用内容",
+    sourceLabel: "来源：当前会话最近一次回复 · 会话内可回看",
+    prdEmptyTitle: "还没有可展示的 PRD",
+    prdEmptyHint:
+      "先在左侧「当前 Epic」选择一个需求，或直接在对话里描述要写的需求；选中后这里显示该需求的 PRD 与门禁。",
+    splitEmptyTitle: "还没有可拆分的需求",
+    splitEmptyHint:
+      "先在左侧「当前 Epic」选择要拆分的需求，再用「需求拆分建议」发起拆分。",
+    documentEmptyTitle: (artifactName: string) => `还没有生成${artifactName}`,
+    documentEmptyHint: (artifactName: string) =>
+      `在对话里描述素材或要求，生成完成后${artifactName}会显示在这里。`,
+  },
   // 右侧产物区：版本与状态、编辑草稿、门禁与确认卡片。
   artifactPanel: {
     regionLabel: "产物区",
@@ -263,10 +283,12 @@ export const DOCS_COPY = {
     itemConfirm: "待确认",
     goComplete: "去补全",
     itemTarget: (target: string) => `§${target}`,
-    confirmYes: "确认通过",
-    confirmNo: "需补充",
-    confirmResolved: "已确认通过",
-    confirmNeedsWork: "已标记为需补充，请补全后再签认",
+    confirmAck: "已核对，继续签认",
+    confirmSaved: (label: string) => `已确认：${label}`,
+    confirmAcked: "已核对",
+    decisionSaving: "保存中…",
+    decisionFailed: "保存选择失败：",
+    recordDecisions: "已确认项",
     signAction: "签认通过",
     signing: "正在签认…",
     signLocked: (code: string) => `待前置门禁 ${code} 完成后可签认（当前：${code} 未通过）。`,
@@ -290,7 +312,7 @@ export const DOCS_COPY = {
   splitArtifact: {
     regionLabel: "拆分建议产物区",
     title: (requirementTitle: string) => `拆分建议 · ${requirementTitle}`,
-    versionLabel: "v1",
+    prdSourceLabel: (revision: number) => `来源：PRD v${revision}`,
     statusPending: "待确认",
     statusConfirmed: "已确认",
     statusDraft: "草稿",
@@ -304,6 +326,16 @@ export const DOCS_COPY = {
     collapseFeature: "收起",
     acceptanceBadge: "可独立验收",
     deliveryBadge: "可独立交付",
+    acceptanceLine: (text: string) => `验收：${text}`,
+    acceptanceMissing: "待补充验收口径",
+    storyStatus: {
+      accepted: "已接受",
+      pending: "待确认",
+      merged: "已并入",
+    },
+    mergedInto: (targetId: string) => `已并入 ${targetId}`,
+    decisionsHint:
+      "待确认项的处理结果暂存在当前页面，不会写入待我拍板；并入会合并拆分项，保持独立会保留两项。点击「接受拆分建议」并写入确认记录后才会定稿，AI 不会越过确认自动定稿。",
     precheckTitle: "来源预检",
     precheckPassed: "已通过",
     precheckBlocked: "待补齐",
@@ -356,8 +388,6 @@ export const DOCS_COPY = {
     workTabsLabel: "专注审阅工作类型",
     enter: "进入专注审阅",
     enterAria: (title: string) => `进入专注审阅：${title}`,
-    rowHint: "进入专注审阅 →",
-    panelEnter: "专注审阅",
   },
   autoAdvance: {
     barLabel: "自动推进刹车",
@@ -1906,7 +1936,7 @@ export const DOCS_COPY = {
     gate: (title: string, kind: "next" | "current") =>
       `${kind === "current" ? "当前门禁" : "下一门禁"}：${title}`,
     pickerTitle: "全部 Epic",
-    pickerHint: "选择后进入 PRD / UED 设计；Feature / Story 在选中 Epic 后查看。",
+    pickerHint: "选择后切换当前 Epic 并留在文档工作台",
     pickerSearchLabel: "搜索全部 Epic",
     pickerSearchPlaceholder: "搜索 Epic 编号或标题",
     pickerEmpty: "没有符合条件的 Epic，试试清空搜索。",

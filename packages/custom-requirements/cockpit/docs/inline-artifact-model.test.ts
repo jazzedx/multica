@@ -13,6 +13,7 @@ import {
   inlineGateBarState,
   inlineSourceSummary,
   parseGateComments,
+  parseGateDecisions,
   parseGateDocuments,
   parseG3RiskNote,
   selectInlineArtifacts,
@@ -361,5 +362,37 @@ describe("inline artifact model", () => {
       ],
     });
     expect(parsed.records.gate_3?.result).not.toContain("依据文档");
+  });
+
+  it("reads recorded gate choices and keeps legacy records without decisions", () => {
+    const content = [
+      "/note",
+      "<!-- pipeline:gate gate=gate_3 -->",
+      "",
+      "人工门禁「PRD 确认」已通过。",
+      "",
+      "已确认项：",
+      "- 范围是否包含移动端窄屏？ → 包含移动端",
+      "- 未决问题 OQ-001「支付方式？」如何处理？ -> 关闭",
+      "",
+      "依据文档：",
+      "- PRD：《REQ-0241 PRD》（doc-prd）revision=2",
+    ].join("\n");
+    const decisions = [
+      { question: "范围是否包含移动端窄屏？", label: "包含移动端" },
+      { question: "未决问题 OQ-001「支付方式？」如何处理？", label: "关闭" },
+    ];
+    expect(parseGateDecisions(content)).toEqual(decisions);
+    const parsed = parseGateComments([
+      { content, created_at: "2026-12-18T02:00:00Z", actor_name: "张三" },
+    ]);
+    expect(parsed.records.gate_3?.decisions).toEqual(decisions);
+    expect(parsed.records.gate_3?.result).toBe("人工门禁「PRD 确认」已通过。");
+
+    const legacy = parseGateComments([
+      { content: "/note\n<!-- pipeline:gate gate=gate_2 -->", created_at: "2026-12-18T01:00:00Z" },
+    ]);
+    expect(legacy.records.gate_2?.decisions).toBeUndefined();
+    expect(legacy.records.gate_2?.result).toBe("已通过");
   });
 });

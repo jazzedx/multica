@@ -366,6 +366,10 @@ describe("VTX-340 gate precheck items feeding the artifact gate cards", () => {
         detail: "§4.3 缺风险等级与应对措施",
         evidence: [],
         requiresConfirmation: true,
+        question: "",
+        options: [],
+        selectedOptionId: "",
+        selectedOptionLabel: "",
       },
       {
         id: "gate_3-mobile",
@@ -376,6 +380,10 @@ describe("VTX-340 gate precheck items feeding the artifact gate cards", () => {
         detail: "PRD 只写了 1440 桌面端",
         evidence: [],
         requiresConfirmation: true,
+        question: "",
+        options: [],
+        selectedOptionId: "",
+        selectedOptionLabel: "",
       },
     ],
     signoffItems: [],
@@ -405,9 +413,16 @@ describe("VTX-340 gate precheck items feeding the artifact gate cards", () => {
         ...blockedReport,
         conclusion: "attention",
         missing: 0,
-        items: [blockedReport.items[1]!],
+        items: [
+          {
+            ...blockedReport.items[1]!,
+            status: "pass",
+            requiresConfirmation: true,
+            selectedOptionId: "ack",
+            selectedOptionLabel: "已核对",
+          },
+        ],
       },
-      resolvedConfirms: new Set(["gate_3:gate_3-mobile"]),
     });
     expect(resolved[1]?.canSign).toBe(true);
   });

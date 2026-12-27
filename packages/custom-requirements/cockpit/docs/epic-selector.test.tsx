@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { WorkbenchRequirement } from "../workbench-model";
-import { EpicPickerDialog, EpicSelector } from "./epic-selector";
+import { EpicMetaSummary, EpicPickerDialog } from "./epic-selector";
 import { buildSplitTrees } from "./split-tree-model";
 
 afterEach(() => cleanup());
@@ -46,87 +46,62 @@ const TREES = buildSplitTrees(
   null,
 );
 
-describe("EpicSelector", () => {
-  it("默认只列最近 3 个 Epic，并提供全部 Epic 入口", () => {
-    const onSelect = vi.fn();
-    const onOpenAll = vi.fn();
+describe("EpicMetaSummary", () => {
+  it("展示 Epic 的真实阶段、门禁、下一步与已拆分子项数", () => {
+    const epic1 = TREES.find((tree) => tree.requirement.id === "EPIC-1")!;
+    const epic2 = TREES.find((tree) => tree.requirement.id === "EPIC-2")!;
+    const epic3 = TREES.find((tree) => tree.requirement.id === "EPIC-3")!;
     render(
-      <EpicSelector trees={TREES} selectedId={null} onSelect={onSelect} onOpenAll={onOpenAll} />,
+      <>
+        <EpicMetaSummary
+          id={epic1.requirement.id}
+          stageLabel={epic1.presentation.stageLabel}
+          gate={epic1.presentation.gate}
+          nextActionLabel={epic1.presentation.nextActionLabel}
+          childCount={epic1.children.length}
+        />
+        <EpicMetaSummary
+          id={epic2.requirement.id}
+          stageLabel={epic2.presentation.stageLabel}
+          gate={epic2.presentation.gate}
+          nextActionLabel={epic2.presentation.nextActionLabel}
+          childCount={epic2.children.length}
+        />
+        <EpicMetaSummary
+          id={epic3.requirement.id}
+          stageLabel={epic3.presentation.stageLabel}
+          gate={epic3.presentation.gate}
+          nextActionLabel={epic3.presentation.nextActionLabel}
+          childCount={epic3.children.length}
+        />
+      </>,
     );
-    const selector = document.querySelector("[data-epic-selector]") as HTMLElement;
-    expect(screen.getByRole("region", { name: "Epic" })).toBe(selector);
-    expect(selector.querySelectorAll("[data-epic-pick]")).toHaveLength(3);
-    expect(selector.querySelector('[data-epic-pick="EPIC-4"]')).toBeNull();
-    expect(selector.querySelector('[data-epic-pick="FEAT-1"]')).toBeNull();
 
-    fireEvent.click(selector.querySelector("[data-epic-open-all]") as HTMLElement);
-    expect(onOpenAll).toHaveBeenCalledTimes(1);
-  });
-
-  it("展示每个 Epic 的真实阶段、下一步与已拆分子项数，并标出当前选中项", () => {
-    render(
-      <EpicSelector
-        trees={TREES}
-        selectedId="EPIC-1"
-        onSelect={() => undefined}
-        onOpenAll={() => undefined}
-      />,
-    );
-    const selector = document.querySelector("[data-epic-selector]") as HTMLElement;
-    const active = selector.querySelector('[data-epic-pick="EPIC-1"]') as HTMLButtonElement;
-    expect(active.getAttribute("aria-pressed")).toBe("true");
-    expect(selector.querySelector('[data-epic-status="EPIC-1"]')?.textContent).toBe("PRD/UED");
-    expect(selector.querySelector('[data-epic-gate="EPIC-1"]')?.textContent).toContain("PRD 确认");
-    expect(selector.querySelector('[data-epic-children="EPIC-1"]')?.textContent).toBe("已拆分 1 条");
-    expect(selector.querySelector('[data-epic-next-action="EPIC-2"]')?.textContent).toContain(
+    expect(document.querySelector('[data-epic-status="EPIC-1"]')?.textContent).toBe("PRD/UED");
+    expect(document.querySelector('[data-epic-gate="EPIC-1"]')?.textContent).toContain("PRD 确认");
+    expect(document.querySelector('[data-epic-children="EPIC-1"]')?.textContent).toBe("已拆分 1 条");
+    expect(document.querySelector('[data-epic-next-action="EPIC-2"]')?.textContent).toContain(
       "等待方案设计完成",
     );
-    expect(selector.querySelector('[data-epic-status="EPIC-3"]')?.textContent).toBe("已交付");
-    expect(selector.querySelector('[data-epic-gate="EPIC-3"]')).toBeNull();
+    expect(document.querySelector('[data-epic-status="EPIC-3"]')?.textContent).toBe("已交付");
+    expect(document.querySelector('[data-epic-gate="EPIC-3"]')).toBeNull();
   });
 
-  it("搜索按编号或标题过滤全部 Epic，无匹配时给出空态", () => {
+  it("没有子项时不展示子项计数", () => {
     render(
-      <EpicSelector
-        trees={TREES}
-        selectedId={null}
-        onSelect={() => undefined}
-        onOpenAll={() => undefined}
+      <EpicMetaSummary
+        id="EPIC-4"
+        stageLabel="待分析"
+        gate={null}
+        nextActionLabel={null}
+        childCount={0}
       />,
     );
-    const selector = document.querySelector("[data-epic-selector]") as HTMLElement;
-    const search = selector.querySelector("[data-epic-search]") as HTMLInputElement;
-
-    fireEvent.change(search, { target: { value: "EPIC-4" } });
-    expect(selector.querySelectorAll("[data-epic-pick]")).toHaveLength(1);
-    expect(selector.querySelector('[data-epic-pick="EPIC-4"]')).toBeTruthy();
-
-    fireEvent.change(search, { target: { value: "积分" } });
-    expect(selector.querySelector('[data-epic-pick="EPIC-2"]')).toBeTruthy();
-
-    fireEvent.change(search, { target: { value: "不存在的需求" } });
-    expect(selector.querySelectorAll("[data-epic-pick]")).toHaveLength(0);
-    expect(selector.querySelector("[data-epic-selector-empty]")?.textContent).toBe(
-      "没有匹配的 Epic",
-    );
-  });
-
-  it("没有 Epic 时给出空态", () => {
-    render(
-      <EpicSelector trees={[]} selectedId={null} onSelect={() => undefined} onOpenAll={() => undefined} />,
-    );
-    expect(document.querySelector("[data-epic-selector-empty]")?.textContent).toBe(
-      "当前项目还没有 Epic 需求",
-    );
-  });
-
-  it("点击 Epic 行触发选择回调", () => {
-    const onSelect = vi.fn();
-    render(
-      <EpicSelector trees={TREES} selectedId={null} onSelect={onSelect} onOpenAll={() => undefined} />,
-    );
-    fireEvent.click(document.querySelector('[data-epic-pick="EPIC-2"]') as HTMLElement);
-    expect(onSelect).toHaveBeenCalledWith("EPIC-2");
+    expect(document.querySelector('[data-epic-meta="EPIC-4"]')).toBeTruthy();
+    expect(document.querySelector('[data-epic-status="EPIC-4"]')?.textContent).toBe("待分析");
+    expect(document.querySelector('[data-epic-gate="EPIC-4"]')).toBeNull();
+    expect(document.querySelector('[data-epic-next-action="EPIC-4"]')).toBeNull();
+    expect(document.querySelector('[data-epic-children="EPIC-4"]')).toBeNull();
   });
 });
 
@@ -155,6 +130,7 @@ describe("EpicPickerDialog", () => {
       />,
     );
     const dialog = screen.getByRole("dialog", { name: "全部 Epic" });
+    expect(dialog.textContent).toContain("选择后切换当前 Epic 并留在文档工作台");
     expect(within(dialog).getAllByRole("button", { name: /EPIC-/ })).toHaveLength(4);
     expect(dialog.textContent).toContain("共 4 个 Epic");
     expect(
