@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => {
     getDoc: vi.fn(),
     updateDoc: vi.fn(),
     createDoc: vi.fn(),
+    deleteDoc: vi.fn(),
     knowledgeWrites: [] as Record<string, unknown>[],
     sheetCalls: [] as { lockedOnly: boolean }[],
     uploadFile: vi.fn(),
@@ -125,6 +126,7 @@ vi.mock("@multica/core/api", () => ({
     updateDoc: (...args: unknown[]) => mocks.updateDoc(...args),
     createDoc: (...args: unknown[]) => mocks.createDoc(...args),
     uploadFile: (...args: unknown[]) => mocks.uploadFile(...args),
+    deleteDoc: (...args: unknown[]) => mocks.deleteDoc(...args),
     getAttachmentTextContent: (...args: unknown[]) => mocks.getAttachmentTextContent(...args),
     listDocComments: (...args: unknown[]) => mocks.listDocComments(...args),
     createDocComment: (...args: unknown[]) => mocks.createDocComment(...args),
@@ -351,6 +353,8 @@ function resetFixtures() {
   mocks.getDoc.mockReset();
   mocks.updateDoc.mockReset();
   mocks.createDoc.mockReset();
+  mocks.deleteDoc.mockReset();
+  mocks.deleteDoc.mockResolvedValue(undefined);
   mocks.knowledgeWrites = [];
   mocks.sheetCalls = [];
   mocks.uploadFile.mockReset();
@@ -2529,9 +2533,11 @@ describe("ResearchWorkbench empty-state deliver convergence", () => {
 
     await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(1));
-    const created = mocks.docs.get("doc-created") as { title: string; folderId?: string | null; content: string };
-    expect(created.content).toContain("## 可检索文本\n\n门店每周一补货。");
-    expect(created.content).toContain("- [补充附件.png](https://files/补充附件.png)");
+    await waitFor(() => {
+      const created = mocks.docs.get("doc-created") as { title: string; folderId?: string | null; content: string };
+      expect(created.content).toContain("## 可检索文本\n\n门店每周一补货。");
+      expect(created.content).toContain("- [补充附件.png](https://files/补充附件.png)");
+    });
   });
 
   it("restores the topbar deliver entry and full change filters once materials exist", async () => {
@@ -4344,10 +4350,12 @@ describe("ResearchWorkbench topbar delivery, extraction badges and material mult
 
     await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(1));
-    const created = mocks.docs.get("doc-created") as { title: string; folderId?: string | null; content: string };
-    expect(created.title).toBe("MAT-002 访谈一");
-    expect(created.content).toContain("## 可检索文本\n\n门店每周一补货。");
-    expect(created.content).toContain("- [补充附件.png](https://files/补充附件.png)");
+    await waitFor(() => {
+      const created = mocks.docs.get("doc-created") as { title: string; folderId?: string | null; content: string };
+      expect(created.title).toBe("MAT-002 访谈一");
+      expect(created.content).toContain("## 可检索文本\n\n门店每周一补货。");
+      expect(created.content).toContain("- [补充附件.png](https://files/补充附件.png)");
+    });
     expect(await screen.findByText("已归档 MAT-002，画布已刷新。")).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeNull());
     expect(topButton.getAttribute("aria-expanded")).toBe("false");
@@ -5207,7 +5215,7 @@ describe("ResearchWorkbench delivery overlay", () => {
     expect(leftButton.getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("ignores dismissal while submitting and closes automatically after archiving", async () => {
+  it("closes the dialog immediately, shows the live importing material and finishes after upload", async () => {
     renderWorkbench();
     await waitForCatalog();
 
@@ -5225,23 +5233,13 @@ describe("ResearchWorkbench delivery overlay", () => {
     fireEvent.change(within(form).getByLabelText(RESEARCH_COPY.dropNoteLabel), { target: { value: "门店每周一补货。" } });
     fireEvent.click(within(form).getByRole("button", { name: RESEARCH_COPY.dropSend }));
 
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
-    expect(await screen.findByRole("button", { name: RESEARCH_COPY.dropSending })).toBeTruthy();
-    expect(
-      (screen.getByRole("button", { name: RESEARCH_COPY.deliverClose }) as HTMLButtonElement).disabled,
-    ).toBe(true);
-    expect(
-      (screen.getByRole("button", { name: RESEARCH_COPY.materialCancelEdit }) as HTMLButtonElement).disabled,
-    ).toBe(true);
-
-    fireEvent.keyDown(document.getElementById("research-drop-note")!, { key: "Escape" });
-    press(document.querySelector('[data-slot="dialog-overlay"]')!);
-    expect(screen.getByRole("dialog", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
-    expect(screen.getByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
+    const liveMaterial = document.querySelector('[data-material="MAT-002"]') as HTMLElement | null;
+    expect(liveMaterial).toBeTruthy();
+    expect(liveMaterial?.querySelector('[data-parse-status="导入中"]')).toBeTruthy();
 
     releaseCreate();
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(screen.queryByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeNull();
     await waitFor(() =>
       expect(document.querySelector("[data-deliver-status]")?.textContent).toContain(
         RESEARCH_COPY.dropDone("MAT-002"),
@@ -7762,5 +7760,97 @@ describe("MULT-257 coverage degradation and gap placeholder cleanup", () => {
     ).toBeTruthy();
     expect(document.querySelector("[data-zone-placeholder]")).toBeNull();
     expect(document.body.textContent ?? "").not.toContain("后续任务接入");
+  });
+});
+
+describe("ResearchWorkbench media material states", () => {
+  it("renders the prototype drop hint and accepts dropped files into the delivery dialog", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+
+    const hint = document.querySelector("[data-material-drop-hint]") as HTMLElement;
+    expect(hint.textContent).toBe(RESEARCH_COPY.dropHint);
+    expect(RESEARCH_COPY.dropHint).toContain("图片 / 音频");
+    expect(RESEARCH_COPY.emptyDropHint).toContain("图片 / 音频");
+
+    const nav = document.querySelector(`nav[aria-label="${RESEARCH_COPY.zonesLabel}"]`) as HTMLElement;
+    const dropped = new File(["png"], "拣货看板截图.png", { type: "image/png" });
+    fireEvent.dragOver(nav, { dataTransfer: { types: ["Files"] } });
+    fireEvent.drop(nav, { dataTransfer: { files: [dropped] } });
+
+    const dialog = await screen.findByRole("dialog", { name: RESEARCH_COPY.dropTitle });
+    expect(within(dialog).getByText("拣货看板截图.png")).toBeTruthy();
+  });
+
+  it("shows image and audio specific parsing copy in the material detail", async () => {
+    const fixture = catalogFixture({ knowledge: [] });
+    const image = (fixture.materials as Record<string, unknown>[])[0]!;
+    image.doc_id = null;
+    image.parse_status = "解析中";
+    image.parse_progress = 60;
+    image.attachments = [{ name: "拣货看板截图.png", url: "https://files/拣货看板截图.png" }];
+    mocks.catalog = fixture;
+    renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+    const detail = screen.getByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
+    expect(within(detail).getByText(RESEARCH_COPY.evidence.parsingImage)).toBeTruthy();
+    expect(within(detail).getByText(RESEARCH_COPY.evidence.parsingImageEstimate)).toBeTruthy();
+
+    const audioFixture = catalogFixture({ knowledge: [] });
+    const audio = (audioFixture.materials as Record<string, unknown>[])[0]!;
+    audio.doc_id = null;
+    audio.parse_status = "解析中";
+    audio.attachments = [{ name: "访谈录音-04.m4a", url: "https://files/访谈录音-04.m4a" }];
+    mocks.catalog = audioFixture;
+    cleanup();
+    renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+    const audioDetail = screen.getByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
+    expect(within(audioDetail).getByText(RESEARCH_COPY.evidence.parsingAudio)).toBeTruthy();
+  });
+
+  it("cancels an in-flight audio import from the detail panel and removes the fresh material", async () => {
+    mocks.uploadFile.mockImplementation(
+      (_file: File, _options?: unknown, signal?: AbortSignal) =>
+        new Promise((_resolve, reject) => {
+          const fail = () => {
+            const error = new Error("aborted");
+            error.name = "AbortError";
+            reject(error);
+          };
+          if (signal?.aborted) fail();
+          else
+            signal?.addEventListener("abort", fail, { once: true });
+        }),
+    );
+    renderWorkbench();
+    await waitForCatalog();
+    openDeliverPanel();
+
+    const form = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
+    fireEvent.change(within(form).getByLabelText(RESEARCH_COPY.dropNoteLabel), {
+      target: { value: "现场录音访谈。" },
+    });
+    fireEvent.change(within(form).getByLabelText(RESEARCH_COPY.materialUpload), {
+      target: { files: [new File(["audio"], "访谈录音-04.m4a", { type: "audio/mp4" })] },
+    });
+    fireEvent.click(within(form).getByRole("button", { name: RESEARCH_COPY.dropSend }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const liveMaterial = await waitFor(() => {
+      const node = document.querySelector('[data-material="MAT-002"]') as HTMLElement | null;
+      if (!node) throw new Error("live material not shown");
+      return node;
+    });
+    fireEvent.click(liveMaterial);
+    const detail = await screen.findByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
+    expect(within(detail).getByText(RESEARCH_COPY.evidence.importingProgress(0))).toBeTruthy();
+    const cancel = within(detail).getByRole("button", { name: RESEARCH_COPY.evidence.cancelImport });
+    fireEvent.click(cancel);
+
+    await waitFor(() => expect(mocks.deleteDoc).toHaveBeenCalledWith("doc-created"));
+    await waitFor(() => expect(document.querySelector('[data-material="MAT-002"]')).toBeNull());
   });
 });

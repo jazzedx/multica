@@ -1,4 +1,4 @@
-import { ApiError, api } from "@multica/core/api";
+import { api } from "@multica/core/api";
 
 export interface UploadProgressOptions {
   wsId: string;
@@ -140,7 +140,12 @@ export async function uploadAttachmentWithProgress(
         (typeof body === "object" && body !== null && typeof (body as { error?: unknown }).error === "string"
           ? (body as { error: string }).error
           : "") || `Upload failed: ${xhr.status}`;
-      fail(new ApiError(message, xhr.status, xhr.statusText, body));
+      const error = new Error(message) as Error & { status: number; statusText: string; body?: unknown };
+      error.name = "ApiError";
+      error.status = xhr.status;
+      error.statusText = xhr.statusText;
+      error.body = body;
+      fail(error);
     };
 
     options.signal?.addEventListener("abort", onAbort, { once: true });

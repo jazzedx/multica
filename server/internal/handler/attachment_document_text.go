@@ -38,20 +38,15 @@ func (h *Handler) ExtractAttachmentText(w http.ResponseWriter, r *http.Request) 
 	}
 	isDocument := knowledgebase.SupportsDocumentText(att.Filename)
 	mediaKind := knowledgebase.AttachmentMediaKind(att.Filename, att.ContentType)
+	if isDocument {
+		mediaKind = knowledgebase.MediaKindNone
+	}
 	if !isDocument && mediaKind == knowledgebase.MediaKindNone {
 		writeErrorCode(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "text extraction not supported for this file type")
 		return
 	}
 	if h.Storage == nil {
 		writeFeatureDisabled(w, "storage_not_configured", "storage not configured")
-		return
-	}
-	if mediaKind == knowledgebase.MediaKindImage && (h.LLM == nil || !h.LLM.Enabled()) {
-		writeErrorCode(w, http.StatusServiceUnavailable, "ocr_unavailable", "image text recognition is not configured")
-		return
-	}
-	if mediaKind == knowledgebase.MediaKindAudio && (h.LLM == nil || !h.LLM.Enabled()) {
-		writeErrorCode(w, http.StatusServiceUnavailable, "transcription_unavailable", "audio transcription is not configured")
 		return
 	}
 	limit := maxAttachmentDocumentTextBytes
@@ -62,6 +57,14 @@ func (h *Handler) ExtractAttachmentText(w http.ResponseWriter, r *http.Request) 
 	}
 	if att.SizeBytes > limit {
 		writeErrorCode(w, http.StatusRequestEntityTooLarge, "payload_too_large", "file too large for text extraction")
+		return
+	}
+	if mediaKind == knowledgebase.MediaKindImage && (h.LLM == nil || !h.LLM.Enabled()) {
+		writeErrorCode(w, http.StatusServiceUnavailable, "ocr_unavailable", "image text recognition is not configured")
+		return
+	}
+	if mediaKind == knowledgebase.MediaKindAudio && (h.LLM == nil || !h.LLM.Enabled()) {
+		writeErrorCode(w, http.StatusServiceUnavailable, "transcription_unavailable", "audio transcription is not configured")
 		return
 	}
 	key := h.Storage.KeyFromURL(att.Url)

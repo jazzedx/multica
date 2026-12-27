@@ -69,11 +69,13 @@ func isUnsupportedTranscriptionError(err error) bool {
 		return false
 	}
 	switch apiErr.StatusCode {
-	case 400, 404, 405, 415, 422:
+	case 404, 405, 415, 422:
+		return true
+	case 400:
 	default:
 		return false
 	}
-	message := strings.ToLower(apiErr.Message + " " + apiErr.Code + " " + apiErr.Param)
+	message := strings.ToLower(apiErr.Message + " " + apiErr.Code + " " + apiErr.Type + " " + apiErr.Param)
 	for _, token := range []string{"transcription", "audio", "model", "unsupported", "not found", "not_found"} {
 		if strings.Contains(message, token) {
 			return true

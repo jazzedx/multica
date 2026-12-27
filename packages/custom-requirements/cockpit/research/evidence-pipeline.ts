@@ -4,7 +4,6 @@
  * front-matter with `baseRevision`, so refresh / leave and return keeps state
  * and can resume from the persisted state.
  */
-import { errorCode } from "@multica/core/api";
 import type { CreateDocRequest } from "@multica/core/types";
 import {
   appendMaterialAttachment,
@@ -118,8 +117,6 @@ function isMediaKind(kind: AttachmentMediaKind | undefined): boolean {
 }
 
 function extractErrorCode(error: unknown): string {
-  const direct = errorCode(error);
-  if (direct) return direct;
   const record = (typeof error === "object" && error !== null ? error : {}) as ExtractErrorLike;
   if (typeof record.code === "string" && record.code) return record.code;
   if (record.body && typeof record.body === "object") {
@@ -146,7 +143,9 @@ export function classifyExtractError(error: unknown, kind?: AttachmentMediaKind)
     return isMediaKind(kind) ? PARSE_FAIL_MEDIA_TOO_LARGE : PARSE_FAIL_TOO_LARGE;
   }
   if (code === "unsupported_media_type" || status === 415) return PARSE_FAIL_UNSUPPORTED;
-  if (code === "media_unreadable" || code === "media_upstream_failed") return PARSE_FAIL_MEDIA_FAILED;
+  if (code === "media_unreadable" || code === "media_upstream_failed" || status === 422) {
+    return PARSE_FAIL_MEDIA_FAILED;
+  }
   if (isMediaKind(kind) && status !== undefined && status >= 500) return PARSE_FAIL_MEDIA_FAILED;
   if (/415|unsupported/i.test(message)) return PARSE_FAIL_UNSUPPORTED;
   if (/413|too large|limit/i.test(message)) {
