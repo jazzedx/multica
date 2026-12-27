@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -6330,7 +6331,9 @@ func (d *Daemon) runBatchPoller(pollerCtx, parentCtx context.Context, sem chan i
 				defer d.finishActiveTask()
 				executionSlot := newTaskSlotLease(sem, slot, wakeup)
 				defer executionSlot.release()
-				d.handleTaskWithPendingEnvMark(parentCtx, t, executionSlot, releasePendingEnvMark)
+				d.runTaskGuarded(t, func() {
+					d.handleTaskWithPendingEnvMark(parentCtx, t, executionSlot, releasePendingEnvMark)
+				})
 			}(t, slot)
 			dispatched++
 		}
@@ -7478,6 +7481,43 @@ func (d *Daemon) reportTaskResult(ctx context.Context, taskID string, result Tas
 		}); err != nil {
 			taskLog.Error("report failed task failed", "error", err)
 		}
+	}
+}
+
+// runTaskGuarded runs one task's handler with a recover boundary. A panic in
+// the handler must not take the whole daemon down: without this it kills the
+// process, fails every other in-flight task, and takes the runtime offline
+// until someone restarts it.
+func (d *Daemon) runTaskGuarded(task Task, fn func()) {
+	defer func() {
+		if r := recover(); r != nil {
+			d.recoverTaskPanic(task, r)
+		}
+	}()
+	fn()
+}
+
+// recoverTaskPanic settles a task whose handler panicked. The panic and its
+// stack go to daemon.log so the cause survives the process staying up, and the
+// task is reported failed so the server can retry or surface it. The daemon
+// keeps serving every other task instead of exiting.
+func (d *Daemon) recoverTaskPanic(task Task, recovered any) {
+	stack := debug.Stack()
+	d.logger.Error("task handler panicked; failing the task and keeping the daemon running",
+		"task", task.ID,
+		"panic", fmt.Sprint(recovered),
+		"stack", string(stack),
+	)
+	message := fmt.Sprintf("daemon task handler panicked: %v", recovered)
+	ctx, cancel := context.WithTimeout(context.Background(), terminalTaskReportTimeout)
+	defer cancel()
+	if err := d.reportTerminalTask(ctx, terminalTaskReport{
+		kind:          terminalTaskReportFail,
+		taskID:        task.ID,
+		errorMessage:  message,
+		failureReason: taskfailure.Classify(message).String(),
+	}); err != nil {
+		d.logger.Error("fail task callback failed after task handler panic", "task", task.ID, "error", err)
 	}
 }
 

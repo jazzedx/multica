@@ -1232,6 +1232,13 @@ func runDaemonForeground(cmd *cobra.Command) error {
 	if daemonAlive(existing) && daemonIdentityMismatch(existing, profile, port) == nil {
 		return fmt.Errorf("daemon %s is already running or starting", describeProfile(profile))
 	}
+	// A previous daemon that exited without writing its final shutdown result
+	// left the startup record (cleanup_confirmed=false) behind. Say so on the
+	// next start so an unclean exit is visible in daemon.log even when the
+	// crash itself printed nothing to stderr.
+	if previous, prevErr := readDaemonShutdownResult(profile); prevErr == nil && previous.PID > 0 && previous.PID != os.Getpid() && !previous.CleanupConfirmed {
+		logger.Warn("previous daemon exited without a clean shutdown", "previous_pid", previous.PID)
+	}
 	if err := writeDaemonShutdownResult(profile, daemonShutdownResult{PID: os.Getpid()}); err != nil {
 		return fmt.Errorf("initialize daemon shutdown result: %w", err)
 	}
@@ -1259,6 +1266,13 @@ func runDaemonForeground(cmd *cobra.Command) error {
 	defer os.Remove(daemonPIDPathForProfile(profile))
 
 	runErr := d.RunWithHealthListener(ctx, healthLn)
+	// Record why the daemon is leaving before the shutdown result is written:
+	// a clean stop and an error exit read the same from the process table.
+	if runErr != nil && !errors.Is(runErr, context.Canceled) {
+		logger.Error("daemon exiting with error", "error", runErr)
+	} else {
+		logger.Info("daemon exiting", "reason", "shutdown requested")
+	}
 	if err := writeDaemonShutdownResult(profile, daemonShutdownResult{PID: os.Getpid(), CleanupConfirmed: d.ShutdownCleanupConfirmed()}); err != nil {
 		return fmt.Errorf("write daemon shutdown result: %w", err)
 	}
