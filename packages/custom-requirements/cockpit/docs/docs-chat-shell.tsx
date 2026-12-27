@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Project } from "@multica/core/types";
-import { FileText, LoaderCircle, Plus } from "@multica/ui/icons";
+import { AlertCircle, FileText, LoaderCircle, Plus } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
 import { ChatSurface } from "../../pipeline-console/chat-surface";
@@ -19,6 +19,7 @@ import {
   findDocsScenario,
   isBlankDocsConversation,
   readSessionDocsScenario,
+  readSessionDocsScenarioBinding,
   readStoredDocsScenario,
   scenarioNewSessionAgentId,
   writeSessionDocsScenario,
@@ -26,6 +27,17 @@ import {
   type DocsScenarioId,
 } from "./scenario-model";
 import { useScenarioChat } from "./scenario-chat";
+import {
+  buildScenarioDocumentArtifact,
+  scenarioArtifactTitle,
+  scenarioRetryContent,
+  visibleScenarioMessages,
+  type ScenarioTranscriptMessage,
+} from "./scenario-artifact-model";
+import {
+  ScenarioDocumentArtifactPanel,
+  ScenarioRequirementEmpty,
+} from "./scenario-artifact-panel";
 import type { AnalysisAssistantSuggestion } from "./analysis-model";
 import {
   SCENARIO_COPY,
@@ -72,12 +84,11 @@ export interface DocsChatShellProps {
   onOpenFocusReview?: (requirementId: string) => void;
   /** Inline guidance tour rendered between the chat header and the chat surface. */
   tour?: ReactNode;
-  /** Located artifact (search / index target) rendered in the artifact area. */
+  /** PRD scenario main artifact (DocsArtifactPanel); falls back to the PRD empty state when omitted. */
   artifactContent?: ReactNode;
-  /**
-   * Scenario-specific artifact (e.g. the split suggestion panel of 「需求拆分建议」).
-   * Returns null to fall back to `artifactContent`.
-   */
+  /** Located document card (search / index target); takes priority over all scenario artifacts. */
+  locatedArtifactContent?: ReactNode;
+  /** Scenario-specific artifact (e.g. the split suggestion panel of 「需求拆分建议」). */
   renderScenarioArtifact?: (input: {
     scenarioId: DocsScenarioId;
     suggestions: AnalysisAssistantSuggestion | null;
@@ -105,12 +116,50 @@ function AssistantInitialsAvatar({ name }: { name: string }) {
   );
 }
 
+interface ArtifactErrorNotice {
+  message: string;
+  retryContent: string | null;
+  onRetry: () => void;
+}
+
+function ArtifactErrorBar({ error }: { error: ArtifactErrorNotice }) {
+  const copy = DOCS_COPY.scenarioArtifact;
+  const canRetry = error.retryContent !== null && error.retryContent.trim().length > 0;
+  return (
+    <div
+      data-artifact-error
+      role="alert"
+      className="flex shrink-0 flex-wrap items-center gap-2 border-b border-destructive/30 bg-destructive/5 px-4 py-2 text-caption text-destructive"
+    >
+      <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 flex-1 break-words">
+        {copy.failurePrefix}
+        {error.message}
+      </span>
+      {canRetry ? (
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          data-artifact-retry
+          onClick={error.onRetry}
+          className={cn("shrink-0", focusRing())}
+        >
+          {copy.retry}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 function ArtifactBody({
   content,
   generating,
+  error,
 }: {
   content?: ReactNode;
   generating?: { artifactName: string } | null;
+  error?: ArtifactErrorNotice | null;
 }) {
   if (generating) {
     const title = DOCS_COPY.shell.artifactGeneratingTitle(generating.artifactName);
@@ -155,28 +204,35 @@ function ArtifactBody({
       </div>
     );
   }
+  const errorBar = error ? <ArtifactErrorBar error={error} /> : null;
   if (content) {
     return (
-      <div data-artifact-body className="min-h-0 flex-1 overflow-y-auto p-3">
-        {content}
-      </div>
+      <>
+        {errorBar}
+        <div data-artifact-body className="min-h-0 flex-1 overflow-y-auto p-3">
+          {content}
+        </div>
+      </>
     );
   }
   return (
-    <div
-      data-artifact-empty
-      className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 py-10 text-center"
-    >
-      <span className="inline-flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-        <FileText className="size-5" aria-hidden="true" />
-      </span>
-      <p className="text-body font-medium text-foreground">
-        {DOCS_COPY.shell.artifactEmptyTitle}
-      </p>
-      <p className="max-w-xs text-caption text-muted-foreground">
-        {DOCS_COPY.shell.artifactEmptyHint}
-      </p>
-    </div>
+    <>
+      {errorBar}
+      <div
+        data-artifact-empty
+        className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 py-10 text-center"
+      >
+        <span className="inline-flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
+          <FileText className="size-5" aria-hidden="true" />
+        </span>
+        <p className="text-body font-medium text-foreground">
+          {DOCS_COPY.shell.artifactEmptyTitle}
+        </p>
+        <p className="max-w-xs text-caption text-muted-foreground">
+          {DOCS_COPY.shell.artifactEmptyHint}
+        </p>
+      </div>
+    </>
   );
 }
 
@@ -204,6 +260,7 @@ export function DocsChatShell({
   onOpenFocusReview,
   tour,
   artifactContent,
+  locatedArtifactContent,
   renderScenarioArtifact,
   onOpenEpicPicker,
   onOpenHistory,
@@ -236,6 +293,7 @@ export function DocsChatShell({
     /** Session that was open when the new chat was requested (null when none). */
     baseSessionId: string | null;
   } | null>(null);
+  const [bindingRevision, setBindingRevision] = useState(0);
   const scenarioMenuRef = useRef<HTMLDivElement | null>(null);
 
   const controller = useChatController({ isActive: true });
@@ -244,6 +302,30 @@ export function DocsChatShell({
     [wsId, project.id, requirementId],
   );
   const scenario = findDocsScenario(scenarioId);
+  const rawMessages = useMemo(
+    () => (controller.messages ?? []) as readonly ScenarioTranscriptMessage[],
+    [controller.messages],
+  );
+  const sessionBinding = useMemo(() => {
+    void bindingRevision;
+    if (!controller.activeSessionId) return null;
+    const binding = readSessionDocsScenarioBinding(
+      wsId,
+      project.id,
+      controller.activeSessionId,
+    );
+    return binding?.scenarioId === scenarioId ? binding : null;
+  }, [wsId, project.id, controller.activeSessionId, scenarioId, bindingRevision]);
+  const visibleMessages = useMemo(
+    () => visibleScenarioMessages(rawMessages, sessionBinding?.sinceMessageId ?? null),
+    [rawMessages, sessionBinding?.sinceMessageId],
+  );
+  const artifactTitle = scenarioArtifactTitle({
+    scenarioId,
+    requirementTitle: selectedRequirement?.title ?? null,
+    sessionTitle: controller.currentSession?.title ?? null,
+    messages: visibleMessages,
+  });
 
   const scenarioAgent = useScenarioAgent({
     wsId,
@@ -284,11 +366,68 @@ export function DocsChatShell({
           requirementIssueId: requirementIssueId ?? null,
         })
       : null;
-  const activeArtifactContent = scenarioArtifact ?? artifactContent;
   const generating =
     scenarioChat.sending || !!controller.pendingTaskId
       ? { artifactName: scenario.artifactName }
       : null;
+  const sessionDocumentArtifact =
+    scenario.artifactStorage === "session-transcript"
+      ? buildScenarioDocumentArtifact({
+          scenarioId,
+          messages: visibleMessages,
+          sessionTitle: controller.currentSession?.title ?? null,
+          latestReply: scenarioChat.latestReply,
+          activeSessionId: controller.activeSessionId,
+        })
+      : null;
+  const retryContent = scenarioRetryContent({
+    scenarioId,
+    activeSessionId: controller.activeSessionId,
+    lastAttempt: scenarioChat.lastAttempt,
+    messages: visibleMessages,
+  });
+  const sameScenarioReason =
+    scenarioChat.lastAttempt?.scenarioId === scenarioId ? scenarioChat.unavailableReason : null;
+  const scenarioError: ArtifactErrorNotice | null = sameScenarioReason
+    ? {
+        message: sameScenarioReason,
+        retryContent,
+        onRetry: () => void scenarioChat.retry(retryContent ?? undefined),
+      }
+    : null;
+  let activeArtifactContent: ReactNode = null;
+  let artifactError: ArtifactErrorNotice | null = null;
+  if (locatedArtifactContent) {
+    activeArtifactContent = locatedArtifactContent;
+  } else if (scenarioId === "prd") {
+    activeArtifactContent =
+      generating && !artifactContent
+        ? null
+        : artifactContent ?? <ScenarioRequirementEmpty scenarioId="prd" />;
+    artifactError = scenarioError;
+  } else if (scenarioId === "split") {
+    activeArtifactContent =
+      generating && !scenarioArtifact
+        ? null
+        : scenarioArtifact ?? <ScenarioRequirementEmpty scenarioId="split" />;
+    artifactError = scenarioError;
+  } else if (sessionDocumentArtifact) {
+    if (generating && sessionDocumentArtifact.reply.kind !== "ready") {
+      activeArtifactContent = null;
+    } else {
+      activeArtifactContent = (
+        <ScenarioDocumentArtifactPanel
+          artifact={sessionDocumentArtifact}
+          generating={Boolean(generating)}
+          error={sameScenarioReason}
+          retryContent={retryContent}
+          onRetry={() => void scenarioChat.retry(retryContent ?? undefined)}
+        />
+      );
+    }
+  } else {
+    activeArtifactContent = scenarioArtifact ?? artifactContent;
+  }
 
   // An open shared chat session keeps the agent it was created with; show that
   // agent in the header instead of the scenario's next-chat preference.
@@ -453,12 +592,15 @@ export function DocsChatShell({
       } else if (scenarioMode === "continue" && controller.activeSessionId) {
         // Rebinds the open session to the new scenario; the next message
         // still goes to that session.
+        const lastMessageId = rawMessages.at(-1)?.id ?? null;
         writeSessionDocsScenario(
           wsId,
           project.id,
           controller.activeSessionId,
           pending.scenarioId,
+          lastMessageId,
         );
+        setBindingRevision((value) => value + 1);
       }
       if (pending.starter) controller.insertIntoDraft(pending.starter);
     } else {
@@ -842,9 +984,15 @@ export function DocsChatShell({
         className="hidden w-[480px] shrink-0 flex-col border-l border-border bg-background xl:flex"
       >
         <div className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-1.5">
-          <p className="text-body font-medium">{DOCS_COPY.shell.artifactPanelTitle}</p>
+          <p data-artifact-panel-title className="text-body font-medium">
+            {artifactTitle}
+          </p>
         </div>
-        <ArtifactBody content={activeArtifactContent} generating={generating} />
+        <ArtifactBody
+          content={activeArtifactContent}
+          generating={generating}
+          error={artifactError}
+        />
       </aside>
 
       {artifactDrawerOpen ? (
@@ -862,7 +1010,9 @@ export function DocsChatShell({
             className="fixed inset-y-0 right-0 z-40 flex w-[480px] max-w-[92vw] flex-col border-l border-border bg-background shadow-xl"
           >
             <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
-              <p className="text-body font-medium">{DOCS_COPY.shell.artifactPanelTitle}</p>
+              <p data-artifact-drawer-title className="text-body font-medium">
+                {artifactTitle}
+              </p>
               <Button
                 type="button"
                 size="xs"
@@ -874,7 +1024,11 @@ export function DocsChatShell({
                 {DOCS_COPY.shell.artifactClose}
               </Button>
             </div>
-            <ArtifactBody content={activeArtifactContent} generating={generating} />
+            <ArtifactBody
+              content={activeArtifactContent}
+              generating={generating}
+              error={artifactError}
+            />
           </aside>
         </>
       ) : null}

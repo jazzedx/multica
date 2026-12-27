@@ -2995,8 +2995,7 @@ export function DocsWorkbench({
             ) : null
           }
           artifactContent={
-            locatedArtifactNode ??
-            (selectedRow ? (
+            selectedRow ? (
               <DocsArtifactPanel
                 wsId={wsId}
                 requirement={selectedRow}
@@ -3006,8 +3005,9 @@ export function DocsWorkbench({
                 onChanged={onChanged}
                 onRefreshCatalog={knowledgeBase.refresh}
               />
-            ) : undefined)
+            ) : undefined
           }
+          locatedArtifactContent={locatedArtifactNode}
           onOpenEpicPicker={() => setEpicPickerOpen(true)}
           onOpenHistory={() => selectCategory("all")}
           onOpenKnowledge={() => openKnowledgeWork(null, "knowledge")}

@@ -197,9 +197,12 @@ export function DocsShellSidebar({
             data-quick-action="workshop"
             aria-current={activeSection === "workshop" ? "page" : undefined}
             onClick={onOpenWorkshop}
-            className={entryClass(activeSection === "workshop")}
+            className={cn(entryClass(activeSection === "workshop"), "flex-col items-stretch gap-0.5")}
           >
             <span className="min-w-0 flex-1 truncate">{DOCS_COPY.shell.workshopEntry}</span>
+            <span data-workshop-entry-hint className="text-caption text-muted-foreground">
+              {DOCS_COPY.shell.workshopEntryHint}
+            </span>
           </button>
         </section>
 

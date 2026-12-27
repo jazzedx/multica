@@ -19,6 +19,14 @@ const mocks = vi.hoisted(() => ({
     activeSessionId: null as string | null,
     activeAgent: null as { id: string; name: string } | null,
     availableAgents: [] as { id: string; name: string }[],
+    currentSession: null as { id?: string; title?: string } | null,
+    messages: [] as {
+      id?: string;
+      role: "user" | "assistant";
+      content: string;
+      failure_reason?: string | null;
+      message_kind?: string | null;
+    }[],
     pendingTaskId: null as string | null,
     hasMessages: false,
     handleNewChat: () => {
@@ -111,6 +119,7 @@ vi.mock("../../pipeline-console/chat-surface", () => ({
 import { DocsChatShell } from "./docs-chat-shell";
 import {
   docsScenarioStorageKey,
+  docsSessionScenarioStorageKey,
   findDocsScenario,
   readStoredDocsScenario,
   writeSessionDocsScenario,
@@ -161,6 +170,8 @@ function renderShell(
     requirementId?: string | null;
     requirementIssueId?: string | null;
     artifactContent?: ReactNode;
+    locatedArtifactContent?: ReactNode;
+    onOpenWorkshop?: () => void;
     renderScenarioArtifact?: Parameters<typeof DocsChatShell>[0]["renderScenarioArtifact"];
     initialScenario?: Parameters<typeof DocsChatShell>[0]["initialScenario"];
     deliverableRequirementIds?: readonly string[];
@@ -190,12 +201,13 @@ function renderShell(
       onOpenFocusReview={props.onOpenFocusReview}
       tour={props.tour}
       artifactContent={props.artifactContent}
+      locatedArtifactContent={props.locatedArtifactContent}
       renderScenarioArtifact={props.renderScenarioArtifact}
       onOpenEpicPicker={props.onOpenEpicPicker ?? vi.fn()}
       onOpenHistory={vi.fn()}
       onOpenKnowledge={vi.fn()}
       onOpenPending={vi.fn()}
-      onOpenWorkshop={vi.fn()}
+      onOpenWorkshop={props.onOpenWorkshop ?? vi.fn()}
       onOpenSearch={vi.fn()}
       onReplayTour={vi.fn()}
       onOpenNewCandidate={vi.fn()}
@@ -301,6 +313,8 @@ beforeEach(() => {
   sessionSeq = 0;
   mocks.controller.activeSessionId = null;
   mocks.controller.activeAgent = null;
+  mocks.controller.currentSession = null;
+  mocks.controller.messages = [];
   mocks.controller.pendingTaskId = null;
   mocks.controller.hasMessages = false;
   mocks.controller.availableAgents = [
@@ -1093,5 +1107,298 @@ describe("MULT-263 focus review entries in the chat shell", () => {
     expect(container.querySelector("[data-current-epic-empty]")?.textContent).toBe(
       "暂无进行中的需求",
     );
+  });
+});
+
+describe("MULT-275 scenario artifact closure", () => {
+  function scenarioPanel(container: HTMLElement, scenarioId: string): HTMLElement {
+    const panel = container.querySelector(
+      `[data-scenario-document-artifact-id="${scenarioId}"]`,
+    ) as HTMLElement | null;
+    if (!panel) throw new Error(`scenario panel ${scenarioId} missing`);
+    return panel;
+  }
+
+  it("shows explicit PRD and split empty states without an Epic and never reuses artifactContent", async () => {
+    const prd = renderShell(PROJECT);
+    const prdEmpty = prd.container.querySelector(
+      '[data-scenario-artifact-empty="prd"]',
+    ) as HTMLElement | null;
+    expect(prdEmpty).toBeTruthy();
+    expect(prdEmpty?.textContent).toContain("还没有可展示的 PRD");
+    expect(prdEmpty?.textContent).toContain("先在左侧「当前 Epic」选择一个需求");
+    expect(prd.container.querySelector("[data-artifact-panel-title]")?.textContent?.trim()).toBe(
+      "PRD 文档",
+    );
+    expect(prd.container.querySelector("[data-artifact-doc]")).toBeNull();
+    prd.unmount();
+
+    const split = renderShell(PROJECT, {
+      initialScenario: "split",
+      artifactContent: <div data-test-prd-content>不该显示的PRD</div>,
+    });
+    const splitEmpty = await waitFor(() => {
+      const node = split.container.querySelector(
+        '[data-scenario-artifact-empty="split"]',
+      ) as HTMLElement | null;
+      if (!node) throw new Error("split empty state missing");
+      return node;
+    });
+    expect(splitEmpty.textContent).toContain("还没有可拆分的需求");
+    expect(splitEmpty.textContent).toContain("再用「需求拆分建议」发起拆分");
+    expect(split.container.querySelector("[data-test-prd-content]")).toBeNull();
+    expect(split.container.querySelector("[data-gate-card]")).toBeNull();
+  });
+
+  it("renders a session document artifact with a generating placeholder and no PRD gates", async () => {
+    const pending = holdAssistantRequest();
+    const { container } = renderShell(PROJECT, {
+      initialScenario: "research",
+      selectedRequirement: { id: "REQ-1", title: "需求一" },
+    });
+    expect(container.querySelector('[data-scenario-artifact-empty="research"]')?.textContent).toContain(
+      "还没有生成调研纪要",
+    );
+    expect(container.querySelector("[data-artifact-panel-title]")?.textContent?.trim()).toBe(
+      "调研纪要",
+    );
+
+    await send(container);
+    await waitFor(() =>
+      expect(
+        container.querySelector("[data-artifact-panel] [data-artifact-generating]")?.textContent,
+      ).toContain("正在生成 调研纪要"),
+    );
+    expect(container.querySelector("[data-gate-card]")).toBeNull();
+
+    pending.resolve({ available: true, reply: "调研结论正文" });
+    const panel = await waitFor(() => scenarioPanel(container, "research"));
+    expect(panel.querySelector("[data-scenario-artifact-title]")?.textContent).toBe("调研纪要");
+    expect(panel.querySelector("[data-scenario-artifact-source]")?.textContent).toContain(
+      "来源：当前会话最近一次回复",
+    );
+    expect(panel.querySelector("[data-scenario-artifact-body]")?.textContent).toContain(
+      "调研结论正文",
+    );
+    expect(container.querySelector("[data-gate-card]")).toBeNull();
+    expect(container.querySelector("[data-artifact-doc]")).toBeNull();
+    expect(container.querySelector("[data-artifact-panel-title]")?.textContent?.trim()).toBe(
+      "调研纪要",
+    );
+  });
+
+  it("renders 会议纪要 / 规格与契约 with their own titles in the wide panel and narrow drawer", async () => {
+    const cases = [
+      ["meeting", "会议纪要"],
+      ["spec", "规格与契约"],
+    ] as const;
+    for (const [scenarioId, artifactName] of cases) {
+      cleanup();
+      window.localStorage.clear();
+      mocks.assistantBodies = [];
+      mocks.controller.activeSessionId = null;
+      mocks.controller.activeAgent = null;
+      mocks.controller.currentSession = null;
+      mocks.controller.messages = [];
+
+      const { container } = renderShell(PROJECT, { initialScenario: scenarioId });
+      await send(container);
+      const panel = await waitFor(() => scenarioPanel(container, scenarioId));
+      expect(panel.querySelector("[data-scenario-artifact-title]")?.textContent).toBe(artifactName);
+      expect(panel.querySelector("[data-scenario-artifact-body]")?.textContent).toContain(
+        "助手回复",
+      );
+      expect(container.querySelector("[data-artifact-panel-title]")?.textContent?.trim()).toBe(
+        artifactName,
+      );
+      expect(container.querySelector("[data-gate-card]")).toBeNull();
+
+      fireEvent.click(container.querySelector("[data-artifact-toggle]") as HTMLElement);
+      const drawer = await waitFor(() => {
+        const node = container.querySelector("[data-artifact-drawer]") as HTMLElement | null;
+        if (!node) throw new Error("artifact drawer missing");
+        return node;
+      });
+      expect(drawer.querySelector("[data-artifact-drawer-title]")?.textContent?.trim()).toBe(
+        artifactName,
+      );
+      expect(drawer.querySelector(`[data-scenario-document-artifact-id="${scenarioId}"]`)).toBeTruthy();
+      expect(drawer.querySelector("[data-gate-card]")).toBeNull();
+    }
+  });
+
+  it("shows a failure alert in the artifact panel and retries the same message", async () => {
+    let attempts = 0;
+    mocks.request.mockImplementation(
+      (path: string, init?: { method?: string; body?: string }) => {
+        if (path === "/api/workbench/assistant/config") return Promise.resolve(agentsConfig());
+        if (path === "/api/workbench/assistant" && init?.method === "POST") {
+          mocks.assistantBodies.push(JSON.parse(init.body ?? "{}") as Record<string, unknown>);
+          attempts += 1;
+          if (attempts === 1) {
+            return Promise.resolve({ available: false, reason: "助手智能体运行时离线" });
+          }
+          return Promise.resolve({ available: true, reply: "重试后的调研纪要" });
+        }
+        return Promise.resolve(null);
+      },
+    );
+    const { container } = renderShell(PROJECT, { initialScenario: "research" });
+    await send(container);
+    const error = await waitFor(() => {
+      const node = container.querySelector("[data-scenario-artifact-error]") as HTMLElement | null;
+      if (!node) throw new Error("scenario error missing");
+      return node;
+    });
+    expect(error.textContent).toContain("生成失败：助手智能体运行时离线");
+    const retryButton = error.querySelector("[data-artifact-retry]") as HTMLElement | null;
+    expect(retryButton?.textContent).toBe("重试生成");
+    fireEvent.click(retryButton as HTMLElement);
+    await waitFor(() => expect(mocks.assistantBodies).toHaveLength(2));
+    expect(mocks.assistantBodies[1]).toMatchObject({
+      stageId: "research.report",
+      message: TEST_MESSAGE,
+      userMessage: TEST_MESSAGE,
+    });
+    const panel = await waitFor(() => scenarioPanel(container, "research"));
+    await waitFor(() =>
+      expect(panel.querySelector("[data-scenario-artifact-body]")?.textContent).toContain(
+        "重试后的调研纪要",
+      ),
+    );
+    expect(panel.querySelector("[data-scenario-artifact-error]")).toBeNull();
+  });
+
+  it("shows a failed shared transcript message and retries the latest user message", async () => {
+    mocks.controller.activeSessionId = "s-failed";
+    mocks.controller.activeAgent = { id: MIKA_ID, name: "Mika" };
+    writeSessionDocsScenario("ws-1", "p1", "s-failed", "meeting");
+    mocks.controller.messages = [
+      { id: "m1", role: "user", content: "补充会议结论" },
+      { id: "m2", role: "assistant", content: "错误", failure_reason: "timeout" },
+    ];
+    const { container } = renderShell(PROJECT, { initialScenario: "meeting" });
+    const error = await waitFor(() => {
+      const node = container.querySelector("[data-scenario-artifact-error]") as HTMLElement | null;
+      if (!node) throw new Error("scenario error missing");
+      return node;
+    });
+    expect(error.textContent).toContain("生成失败：timeout");
+    fireEvent.click(error.querySelector("[data-artifact-retry]") as HTMLElement);
+    await waitFor(() => expect(mocks.assistantBodies).toHaveLength(1));
+    expect(mocks.assistantBodies[0]).toMatchObject({
+      stageId: "research.meeting",
+      message: "补充会议结论",
+      userMessage: "补充会议结论",
+    });
+  });
+
+  it("restores the scenario artifact from the session transcript and filters via sinceMessageId", async () => {
+    mocks.controller.activeSessionId = "s-existing";
+    mocks.controller.messages = [
+      { id: "m1", role: "assistant", content: "旧场景回复" },
+      { id: "m2", role: "user", content: "新场景提问" },
+      { id: "m3", role: "assistant", content: "新场景回复" },
+    ];
+    writeSessionDocsScenario("ws-1", "p1", "s-existing", "research", "m1");
+    const { container } = renderShell(PROJECT, { initialScenario: "research" });
+    const panel = await waitFor(() => scenarioPanel(container, "research"));
+    expect(panel.querySelector("[data-scenario-artifact-body]")?.textContent).toContain(
+      "新场景回复",
+    );
+    expect(panel.textContent).not.toContain("旧场景回复");
+    expect(panel.querySelector("[data-scenario-artifact-title]")?.textContent).toBe(
+      "调研纪要 · 新场景提问",
+    );
+  });
+
+  it("reads the legacy plain session scenario value on reload", async () => {
+    window.localStorage.setItem(
+      docsSessionScenarioStorageKey("ws-1", "p1", "s-old"),
+      "meeting",
+    );
+    mocks.controller.activeSessionId = "s-old";
+    mocks.controller.messages = [{ id: "m1", role: "assistant", content: "旧格式恢复" }];
+    const { container } = renderShell(PROJECT, { initialScenario: "meeting" });
+    const panel = await waitFor(() => scenarioPanel(container, "meeting"));
+    expect(panel.querySelector("[data-scenario-artifact-body]")?.textContent).toContain(
+      "旧格式恢复",
+    );
+  });
+
+  it("anchors the session binding when continuing the current session under a new scenario", async () => {
+    mocks.controller.activeSessionId = "s-continue";
+    mocks.controller.activeAgent = { id: MIKA_ID, name: "Mika" };
+    mocks.controller.messages = [
+      { id: "m1", role: "user", content: "写一份 PRD" },
+      { id: "m2", role: "assistant", content: "PRD 场景回复" },
+    ];
+    const { container } = renderShell(PROJECT, { initialScenario: "prd" });
+    await waitFor(() => expect(scenarioLabel(container)).toBe("写需求文档"));
+    await switchScenario(container, "spec", "continue");
+    await waitFor(() => expect(scenarioLabel(container)).toBe("写规格与契约"));
+    expect(
+      JSON.parse(
+        window.localStorage.getItem(
+          docsSessionScenarioStorageKey("ws-1", "p1", "s-continue"),
+        ) ?? "null",
+      ),
+    ).toEqual({ scenarioId: "spec", sinceMessageId: "m2" });
+    const panel = await waitFor(() => scenarioPanel(container, "spec"));
+    expect(panel.textContent).not.toContain("PRD 场景回复");
+    expect(panel.querySelector('[data-scenario-artifact-empty="spec"]')).toBeTruthy();
+  });
+
+  it("keeps the located artifact card above every scenario artifact", async () => {
+    mocks.controller.activeSessionId = "s-loc";
+    mocks.controller.messages = [{ id: "m1", role: "assistant", content: "会话产物正文" }];
+    writeSessionDocsScenario("ws-1", "p1", "s-loc", "research");
+    const { container } = renderShell(PROJECT, {
+      initialScenario: "research",
+      locatedArtifactContent: <div data-test-located>定位文档</div>,
+    });
+    await waitFor(() => expect(container.querySelector("[data-test-located]")).toBeTruthy());
+    expect(container.querySelector("[data-scenario-document-artifact]")).toBeNull();
+    expect(container.textContent).toContain("定位文档");
+  });
+
+  it("shows the failure bar above the PRD empty state for the same scenario", async () => {
+    mocks.request.mockImplementation(
+      (path: string, init?: { method?: string; body?: string }) => {
+        if (path === "/api/workbench/assistant/config") return Promise.resolve(agentsConfig());
+        if (path === "/api/workbench/assistant" && init?.method === "POST") {
+          mocks.assistantBodies.push(JSON.parse(init.body ?? "{}") as Record<string, unknown>);
+          return Promise.resolve({ available: false, reason: "助手智能体运行时离线" });
+        }
+        return Promise.resolve(null);
+      },
+    );
+    const { container } = renderShell(PROJECT);
+    await send(container);
+    const error = await waitFor(() => {
+      const node = container.querySelector(
+        "[data-artifact-panel] [data-artifact-error]",
+      ) as HTMLElement | null;
+      if (!node) throw new Error("artifact error missing");
+      return node;
+    });
+    expect(error.textContent).toContain("生成失败：助手智能体运行时离线");
+    expect(error.querySelector("[data-artifact-retry]")).toBeTruthy();
+    expect(container.querySelector('[data-scenario-artifact-empty="prd"]')).toBeTruthy();
+  });
+
+  it("renames the sidebar workshop entry to 旧文档工坊 with a hint and keeps its hooks", () => {
+    const onOpenWorkshop = vi.fn();
+    const { container } = renderShell(PROJECT, { onOpenWorkshop });
+    const entry = container.querySelector(
+      '[data-secondary-entry="workshop"][data-quick-action="workshop"]',
+    ) as HTMLElement | null;
+    expect(entry).toBeTruthy();
+    expect(entry?.textContent).toContain("旧文档工坊");
+    expect(entry?.querySelector("[data-workshop-entry-hint]")?.textContent).toBe(
+      "周报、评审结论、用户手册等非需求文档；调研 / 会议纪要走上方场景",
+    );
+    fireEvent.click(entry as HTMLElement);
+    expect(onOpenWorkshop).toHaveBeenCalledTimes(1);
   });
 });

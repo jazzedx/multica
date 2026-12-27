@@ -13,7 +13,8 @@ export const DOCS_COPY = {
     historyDocsEntry: "历史文档",
     knowledgeBaseEntry: "知识库",
     pendingDecisionsEntry: "待我拍板",
-    workshopEntry: "调研 / 会议纪要",
+    workshopEntry: "旧文档工坊",
+    workshopEntryHint: "周报、评审结论、用户手册等非需求文档；调研 / 会议纪要走上方场景",
     epicSectionTitle: "当前 Epic",
     epicEmpty: "暂无进行中的需求",
     returnToChat: "返回对话",
@@ -221,6 +222,22 @@ export const DOCS_COPY = {
     indexPendingThreadLabel: "拍板线程",
     indexPendingArtifactsLabel: "关联产物",
     indexUnlinkedThread: "未关联需求的产物",
+  },
+  // 场景化产物区：调研纪要 / 会议纪要 / 规格与契约的会话级产物与需求空态。
+  scenarioArtifact: {
+    retry: "重试生成",
+    failurePrefix: "生成失败：",
+    failureFallbackReason: "助手未返回可用内容",
+    sourceLabel: "来源：当前会话最近一次回复 · 会话内可回看",
+    prdEmptyTitle: "还没有可展示的 PRD",
+    prdEmptyHint:
+      "先在左侧「当前 Epic」选择一个需求，或直接在对话里描述要写的需求；选中后这里显示该需求的 PRD 与门禁。",
+    splitEmptyTitle: "还没有可拆分的需求",
+    splitEmptyHint:
+      "先在左侧「当前 Epic」选择要拆分的需求，再用「需求拆分建议」发起拆分。",
+    documentEmptyTitle: (artifactName: string) => `还没有生成${artifactName}`,
+    documentEmptyHint: (artifactName: string) =>
+      `在对话里描述素材或要求，生成完成后${artifactName}会显示在这里。`,
   },
   // 右侧产物区：版本与状态、编辑草稿、门禁与确认卡片。
   artifactPanel: {

@@ -65,6 +65,24 @@ const mocks = vi.hoisted(() => ({
   onChanged: vi.fn(),
   onOpenWorkbench: vi.fn(),
   onOpenResearchWorkbench: vi.fn(),
+  chatController: {
+    activeSessionId: null as string | null,
+    activeAgent: null as { id: string; name: string } | null,
+    availableAgents: [] as { id: string; name: string }[],
+    currentSession: null as { id?: string; title?: string } | null,
+    messages: [] as {
+      id?: string;
+      role: "user" | "assistant";
+      content: string;
+      failure_reason?: string | null;
+      message_kind?: string | null;
+    }[],
+    pendingTaskId: null as string | null,
+    handleNewChat: vi.fn(),
+    handleStartNewChat: vi.fn(),
+    setSelectedAgentId: vi.fn(),
+    insertIntoDraft: vi.fn(),
+  },
   getDoc: vi.fn(),
   updateDoc: vi.fn(),
   createDoc: vi.fn(),
@@ -94,14 +112,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@multica/views/chat/components/use-chat-controller", () => ({
-  useChatController: () => ({
-    activeSessionId: null,
-    availableAgents: [],
-    handleNewChat: vi.fn(),
-    handleStartNewChat: vi.fn(),
-    setSelectedAgentId: vi.fn(),
-    insertIntoDraft: vi.fn(),
-  }),
+  useChatController: () => mocks.chatController,
 }));
 
 vi.mock("../../pipeline-console/chat-surface", () => ({
@@ -967,6 +978,12 @@ beforeEach(() => {
   ];
   mocks.workflows = [{ id: "wf-1", is_default: true, steps: [] }];
   mocks.projectDetail = { id: "p1", workflow_id: "wf-1" };
+  mocks.chatController.activeSessionId = null;
+  mocks.chatController.activeAgent = null;
+  mocks.chatController.availableAgents = [];
+  mocks.chatController.currentSession = null;
+  mocks.chatController.messages = [];
+  mocks.chatController.pendingTaskId = null;
 });
 
 afterEach(() => {
@@ -3938,7 +3955,10 @@ describe("MULT-130 three-column shell, work queues and document library", () => 
       if (!node) throw new Error("workshop entry missing");
       return node;
     });
-    expect(workshopEntry.textContent).toContain("调研 / 会议纪要");
+    expect(workshopEntry.textContent).toContain("旧文档工坊");
+    expect(
+      workshopEntry.querySelector("[data-workshop-entry-hint]")?.textContent,
+    ).toContain("调研 / 会议纪要走上方场景");
     expect(container.querySelector("[data-current-epic-empty]")?.textContent).toBe(
       "暂无进行中的需求",
     );
@@ -7731,5 +7751,133 @@ describe("MULT-263 docs workbench deep-link and first-visit guidance", () => {
     );
     expect(container.querySelector("[data-guidance-tour]")).toBeNull();
     expect(window.localStorage.getItem(TOUR_STORAGE_KEY)).toBeNull();
+  });
+});
+
+describe("MULT-275 workbench scenario artifact closure", () => {
+  afterEach(() => {
+    window.localStorage.clear();
+  });
+
+  async function pickScenario(container: HTMLElement, scenarioId: string) {
+    fireEvent.click(container.querySelector("[data-scenario-trigger]") as HTMLElement);
+    const menu = await waitFor(() => {
+      const node = container.querySelector("[data-scenario-menu]") as HTMLElement | null;
+      if (!node) throw new Error("scenario menu missing");
+      return node;
+    });
+    fireEvent.click(
+      menu.querySelector(`[data-scenario-option="${scenarioId}"]`) as HTMLElement,
+    );
+    const dialog = await waitFor(() => {
+      const node = container.querySelector(
+        '[data-scenario-switch-dialog="scenario"]',
+      ) as HTMLElement | null;
+      if (!node) throw new Error("scenario switch dialog missing");
+      return node;
+    });
+    fireEvent.click(dialog.querySelector("[data-switch-confirm]") as HTMLElement);
+    await waitFor(() => expect(container.querySelector("[data-scenario-switch-dialog]")).toBeNull());
+  }
+
+  it("renames the 资料 workshop entry to 旧文档工坊 with a hint while keeping workshop and history reachable", async () => {
+    window.localStorage.setItem(TOUR_STORAGE_KEY, "1");
+    const { container } = renderWorkbench({}, { openContext: false });
+    await waitFor(() => expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy());
+    const entry = container.querySelector(
+      '[data-secondary-entry="workshop"][data-quick-action="workshop"]',
+    ) as HTMLElement | null;
+    expect(entry).toBeTruthy();
+    expect(entry?.textContent).toContain("旧文档工坊");
+    expect(entry?.querySelector("[data-workshop-entry-hint]")?.textContent).toBe(
+      "周报、评审结论、用户手册等非需求文档；调研 / 会议纪要走上方场景",
+    );
+    expect(container.querySelector('[data-secondary-entry="history"]')).toBeTruthy();
+
+    fireEvent.click(entry as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector('[data-work-workspace="workshop"]')).toBeTruthy(),
+    );
+    expect(container.querySelectorAll("[data-workshop-template]")).toHaveLength(9);
+  });
+
+  it("renders 调研整理 / 会议纪要 / 写规格与契约 artifacts instead of DocsArtifactPanel and gates", async () => {
+    const cases = [
+      ["research", "调研纪要", "调研结论正文"],
+      ["meeting", "会议纪要", "会议纪要正文"],
+      ["spec", "规格与契约", "接口契约正文"],
+    ] as const;
+    for (const [scenarioId, artifactName, reply] of cases) {
+      cleanup();
+      window.localStorage.clear();
+      window.localStorage.setItem(TOUR_STORAGE_KEY, "1");
+      mocks.chatController.activeSessionId = "s-wb";
+      mocks.chatController.messages = [
+        { id: "u1", role: "user", content: "整理材料" },
+        { id: "a1", role: "assistant", content: reply },
+      ];
+
+      const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+      await waitFor(() => expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy());
+      await pickScenario(container, scenarioId);
+
+      const panel = await waitFor(() => {
+        const node = container.querySelector(
+          `[data-scenario-document-artifact-id="${scenarioId}"]`,
+        ) as HTMLElement | null;
+        if (!node) throw new Error(`scenario panel ${scenarioId} missing`);
+        return node;
+      });
+      expect(panel.querySelector("[data-scenario-artifact-title]")?.textContent).toBe(
+        `${artifactName} · 整理材料`,
+      );
+      expect(panel.querySelector("[data-scenario-artifact-body]")?.textContent).toContain(reply);
+      expect(container.querySelector("[data-artifact-panel-title]")?.textContent?.trim()).toBe(
+        `${artifactName} · 整理材料`,
+      );
+      expect(container.querySelector("[data-artifact-panel-content]")).toBeNull();
+      expect(container.querySelector("[data-artifact-doc]")).toBeNull();
+      expect(container.querySelector("[data-gate-card]")).toBeNull();
+      expect(container.querySelector("[data-split-artifact]")).toBeNull();
+    }
+  });
+
+  it("shows explicit PRD / split empty states with no selected Epic and never borrows another Epic PRD", async () => {
+    window.localStorage.setItem(TOUR_STORAGE_KEY, "1");
+    const { container } = renderWorkbench(
+      {
+        requirements: [ROWS[0]!],
+        projectRequirements: [ROWS[0]!],
+        selected: null,
+      },
+      { openContext: false },
+    );
+    await waitFor(() => expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy());
+    const prdEmpty = await waitFor(() => {
+      const node = container.querySelector(
+        '[data-scenario-artifact-empty="prd"]',
+      ) as HTMLElement | null;
+      if (!node) throw new Error("prd empty state missing");
+      return node;
+    });
+    expect(prdEmpty.textContent).toContain("还没有可展示的 PRD");
+    expect(prdEmpty.textContent).toContain("先在左侧「当前 Epic」选择一个需求");
+    expect(container.querySelector("[data-artifact-panel-content]")).toBeNull();
+    expect(container.querySelector("[data-gate-card]")).toBeNull();
+
+    await pickScenario(container, "split");
+    const splitEmpty = await waitFor(() => {
+      const node = container.querySelector(
+        '[data-scenario-artifact-empty="split"]',
+      ) as HTMLElement | null;
+      if (!node) throw new Error("split empty state missing");
+      return node;
+    });
+    expect(splitEmpty.textContent).toContain("还没有可拆分的需求");
+    expect(splitEmpty.textContent).toContain("再用「需求拆分建议」发起拆分");
+    expect(container.querySelector("[data-split-artifact]")).toBeNull();
+    expect(container.querySelector("[data-artifact-panel]")?.textContent).not.toContain(
+      ROWS[0]!.title,
+    );
   });
 });
