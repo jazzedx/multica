@@ -2,15 +2,16 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Project } from "@multica/core/types";
-import { Search, FileText, LoaderCircle, Plus } from "@multica/ui/icons";
+import { FileText, LoaderCircle, Plus } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
-import { ChatSessionsRail, ChatSurface } from "../../pipeline-console/chat-surface";
+import { ChatSurface } from "../../pipeline-console/chat-surface";
 import { useChatStore } from "@multica/core/chat";
 import { useChatController } from "@multica/views/chat/components/use-chat-controller";
 import { AssistantPickerView } from "../assistant-picker";
 import { assistantInitial, findMikaAgent } from "../assistant-picker-model";
 import { DOCS_COPY } from "./copy";
+import { DocsShellSidebar, type DocsShellEpicSummary } from "./docs-shell-sidebar";
 import {
   DOCS_DEFAULT_SCENARIO_ID,
   DOCS_SCENARIOS,
@@ -42,19 +43,6 @@ function focusRing() {
   return "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 }
 
-export interface DocsChatProgressRow {
-  id: string;
-  title: string;
-  slice: string;
-  progress: ReactNode;
-}
-
-export interface DocsChatWorkshopRow {
-  docId: string;
-  title: string;
-  meta: string;
-}
-
 export interface DocsChatMaterial {
   key: string;
   label: string;
@@ -70,8 +58,7 @@ export interface DocsChatShellProps {
   historyCount: number;
   knowledgeCount: number;
   pendingCount: number;
-  progressRows: readonly DocsChatProgressRow[];
-  workshopRows: readonly DocsChatWorkshopRow[];
+  currentEpic: DocsShellEpicSummary | null;
   materials: readonly DocsChatMaterial[];
   /** Preselect a docs scenario from the URL (`scenario=prd` from research delivery). */
   initialScenario?: DocsScenarioId | null;
@@ -96,7 +83,7 @@ export interface DocsChatShellProps {
     suggestions: AnalysisAssistantSuggestion | null;
     requirementIssueId: string | null;
   }) => ReactNode;
-  onSelectRequirement: (requirementId: string) => void;
+  onOpenEpicPicker: () => void;
   onOpenHistory: () => void;
   onOpenKnowledge: () => void;
   onOpenPending: () => void;
@@ -208,8 +195,7 @@ export function DocsChatShell({
   historyCount,
   knowledgeCount,
   pendingCount,
-  progressRows,
-  workshopRows,
+  currentEpic,
   materials,
   initialScenario,
   deliverableRequirementIds = [],
@@ -219,7 +205,7 @@ export function DocsChatShell({
   tour,
   artifactContent,
   renderScenarioArtifact,
-  onSelectRequirement,
+  onOpenEpicPicker,
   onOpenHistory,
   onOpenKnowledge,
   onOpenPending,
@@ -650,185 +636,6 @@ export function DocsChatShell({
     </div>
   );
 
-  const sidebarBody = (
-    <>
-      <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
-        <p className="truncate text-title-sm font-semibold">{DOCS_COPY.shell.workbenchTitle}</p>
-        <Button
-          type="button"
-          size="icon-sm"
-          variant="ghost"
-          data-open-search
-          aria-label={DOCS_COPY.shell.quickSearch}
-          onClick={onOpenSearch}
-          className={cn("text-muted-foreground", focusRing())}
-        >
-          <Search aria-hidden="true" />
-        </Button>
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
-        <section aria-label={DOCS_COPY.shell.recentChatsTitle} className="grid gap-1">
-          <ChatSessionsRail />
-        </section>
-
-        <section aria-label={DOCS_COPY.shell.resourcesTitle} className="mt-3 grid gap-0.5">
-          <p className="px-2 pb-1 text-caption font-medium text-muted-foreground">
-            {DOCS_COPY.shell.resourcesTitle}
-          </p>
-          <button
-            type="button"
-            data-secondary-entry="history"
-            onClick={onOpenHistory}
-            className={cn(
-              "flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-label text-muted-foreground hover:bg-muted/40",
-              focusRing(),
-            )}
-          >
-            <span className="min-w-0 flex-1 truncate">{DOCS_COPY.shell.historyDocsEntry}</span>
-            <span
-              data-secondary-count="history"
-              className="inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-muted px-1 text-caption tabular-nums"
-            >
-              {historyCount}
-            </span>
-          </button>
-          <button
-            type="button"
-            data-secondary-entry="knowledge"
-            onClick={onOpenKnowledge}
-            className={cn(
-              "flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-label text-muted-foreground hover:bg-muted/40",
-              focusRing(),
-            )}
-          >
-            <span className="min-w-0 flex-1 truncate">{DOCS_COPY.shell.knowledgeBaseEntry}</span>
-            <span
-              data-secondary-count="knowledge"
-              className="inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-muted px-1 text-caption tabular-nums"
-            >
-              {knowledgeCount}
-            </span>
-          </button>
-          <button
-            type="button"
-            data-secondary-entry="pending"
-            onClick={onOpenPending}
-            className={cn(
-              "flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-label text-muted-foreground hover:bg-muted/40",
-              focusRing(),
-            )}
-          >
-            <span className="min-w-0 flex-1 truncate">
-              {DOCS_COPY.shell.pendingDecisionsEntry}
-            </span>
-            <span
-              data-secondary-count="pending"
-              data-pending-badge
-              className="inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 px-1 text-caption tabular-nums text-primary"
-            >
-              {pendingCount}
-            </span>
-          </button>
-          <button
-            type="button"
-            data-secondary-entry="workshop"
-            data-quick-action="workshop"
-            onClick={onOpenWorkshop}
-            className={cn(
-              "flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-label text-muted-foreground hover:bg-muted/40",
-              focusRing(),
-            )}
-          >
-            <span className="min-w-0 flex-1 truncate">{DOCS_COPY.shell.workshopEntry}</span>
-          </button>
-        </section>
-
-        <section aria-label={DOCS_COPY.shell.epicSectionTitle} className="mt-3 grid gap-1.5">
-          <p className="px-2 text-caption font-medium text-muted-foreground">
-            {DOCS_COPY.shell.epicSectionTitle}
-          </p>
-          {progressRows.length === 0 ? (
-            <p className="px-2 text-caption text-muted-foreground">
-              {DOCS_COPY.shell.epicEmpty}
-            </p>
-          ) : (
-            <ul className="grid gap-1">
-              {progressRows.map((row) => (
-                <li key={row.id}>
-                  <button
-                    type="button"
-                    data-progress-requirement={row.id}
-                    onClick={() => onSelectRequirement(row.id)}
-                    className={cn(
-                      "flex w-full min-w-0 flex-col gap-0.5 rounded-lg border border-transparent px-2 py-1.5 text-left text-label hover:bg-muted/40",
-                      focusRing(),
-                    )}
-                  >
-                    <span className="break-words font-medium">
-                      <span className="mr-1 font-mono text-caption text-muted-foreground">
-                        {row.id}
-                      </span>
-                      {row.title}
-                    </span>
-                    <span className="text-caption text-muted-foreground">{row.slice}</span>
-                    <span data-focus-review-row-hint className="text-caption font-medium text-primary">
-                      {DOCS_COPY.focusReview.rowHint}
-                    </span>
-                    {row.progress}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          {workshopRows.length > 0 ? (
-            <ul className="grid gap-1">
-              {workshopRows.map((doc) => (
-                <li key={doc.docId}>
-                  <button
-                    type="button"
-                    data-progress-workshop={doc.docId}
-                    onClick={onOpenWorkshop}
-                    className={cn(
-                      "flex w-full min-w-0 flex-col gap-0.5 rounded-lg border border-transparent px-2 py-1.5 text-left text-label hover:bg-muted/40",
-                      focusRing(),
-                    )}
-                  >
-                    <span className="break-words font-medium">{doc.title}</span>
-                    <span className="text-caption text-muted-foreground">{doc.meta}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </section>
-      </div>
-      <div className="grid shrink-0 gap-1.5 border-t border-border p-2">
-        <Button
-          type="button"
-          size="xs"
-          variant="ghost"
-          data-replay-tour
-          onClick={onReplayTour}
-          className={cn("justify-start text-muted-foreground", focusRing())}
-        >
-          {DOCS_COPY.guidance.tourReplayCorner}
-        </Button>
-        <Button
-          type="button"
-          size="xs"
-          variant="outline"
-          data-action="new-candidate"
-          title={DOCS_COPY.shell.newCandidateHint}
-          onClick={onOpenNewCandidate}
-          className={cn(focusRing())}
-        >
-          <Plus aria-hidden="true" />
-          {DOCS_COPY.shell.newCandidateAction}
-        </Button>
-      </div>
-    </>
-  );
-
   return (
     <div
       data-docs-chat-shell
@@ -845,18 +652,23 @@ export function DocsChatShell({
           onClick={closeSidebar}
         />
       ) : null}
-      <aside
-        aria-label={DOCS_COPY.shell.shellNavLabel}
-        data-docs-shell-sidebar
-        className={cn(
-          "min-h-0 w-[264px] shrink-0 flex-col border-r border-border bg-muted/30",
-          sidebarOpen
-            ? "fixed inset-y-0 left-0 z-40 flex shadow-xl min-[960px]:static min-[960px]:z-auto min-[960px]:shadow-none"
-            : "hidden min-[960px]:flex",
-        )}
-      >
-        {sidebarBody}
-      </aside>
+      <DocsShellSidebar
+        activeSection={null}
+        historyCount={historyCount}
+        knowledgeCount={knowledgeCount}
+        pendingCount={pendingCount}
+        currentEpic={currentEpic}
+        onOpenEpicPicker={onOpenEpicPicker}
+        onOpenHistory={onOpenHistory}
+        onOpenKnowledge={onOpenKnowledge}
+        onOpenPending={onOpenPending}
+        onOpenWorkshop={onOpenWorkshop}
+        onOpenSearch={onOpenSearch}
+        onReplayTour={onReplayTour}
+        onOpenNewCandidate={onOpenNewCandidate}
+        open={sidebarOpen}
+        onClose={closeSidebar}
+      />
 
       <section className="@container flex min-h-0 min-w-0 flex-1 flex-col">
         <header
@@ -1031,19 +843,6 @@ export function DocsChatShell({
       >
         <div className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-1.5">
           <p className="text-body font-medium">{DOCS_COPY.shell.artifactPanelTitle}</p>
-          {selectedRequirement ? (
-            <Button
-              type="button"
-              size="xs"
-              variant={focusReviewHighlight ? "brand" : "outline"}
-              data-artifact-panel-focus-review
-              aria-label={DOCS_COPY.focusReview.enterAria(selectedRequirement.title)}
-              onClick={() => onOpenFocusReview?.(selectedRequirement.id)}
-              className={cn(focusRing())}
-            >
-              {DOCS_COPY.focusReview.panelEnter}
-            </Button>
-          ) : null}
         </div>
         <ArtifactBody content={activeArtifactContent} generating={generating} />
       </aside>

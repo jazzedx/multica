@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useState } from "react";
 import type { Project } from "@multica/core/types";
 import type { WorkbenchRequirement } from "../workbench-model";
 import { DocsWorkbench, type DocsWorkbenchProps } from "./docs-workbench";
@@ -598,24 +599,37 @@ function renderWorkbench(
   return { ...result, rerenderWith };
 }
 
-function enterSecondaryShell() {
-  if (document.querySelector("[data-category-sidebar]")) return;
-  const entry = document.querySelector('[data-secondary-entry="history"]') as HTMLElement | null;
+function openSecondary(id: "history" | "knowledge" | "pending" | "workshop") {
+  const entry = document.querySelector(`[data-secondary-entry="${id}"]`) as HTMLElement | null;
   if (entry) fireEvent.click(entry);
 }
 
 function openCategory(id: string) {
-  enterSecondaryShell();
-  const button = document.querySelector(`[data-category="${id}"]`) as HTMLElement | null;
-  if (button) fireEvent.click(button);
+  if (id === "pending" || id === "knowledge" || id === "workshop") {
+    openSecondary(id);
+    return;
+  }
+  openSecondary("history");
+  const filter = document.querySelector(`[data-index-filter="${id}"]`) as HTMLElement | null;
+  if (filter) fireEvent.click(filter);
 }
 
 function categoryButton(id: string) {
-  enterSecondaryShell();
-  return document.querySelector(`[data-category="${id}"]`) as HTMLElement | null;
+  if (id === "pending" || id === "knowledge" || id === "workshop") {
+    return document.querySelector(`[data-secondary-entry="${id}"]`) as HTMLElement | null;
+  }
+  openSecondary("history");
+  const filter = document.querySelector(`[data-index-filter="${id}"]`) as HTMLElement | null;
+  if (filter) fireEvent.click(filter);
+  return document.querySelector(`[data-index-filter="${id}"]`) as HTMLElement | null;
 }
 
 function openHome() {
+  const back = document.querySelector("[data-return-to-chat]") as HTMLElement | null;
+  if (back) {
+    fireEvent.click(back);
+    return;
+  }
   const button = document.querySelector("[data-new-conversation]") as HTMLElement | null;
   if (button) fireEvent.click(button);
 }
@@ -641,20 +655,22 @@ function openWorkshop() {
 function openStudio() {
   if (document.querySelector('[data-work-workspace="studio"]')) return;
   openHome();
-  const preferred = lastRenderedSelectedId
-    ? (document.querySelector(`[data-progress-requirement="${lastRenderedSelectedId}"]`) as HTMLElement | null)
-    : null;
-  const row =
-    preferred ??
-    (lastRenderedSelectedId
-      ? null
-      : (document.querySelector("[data-progress-requirement]") as HTMLElement | null));
-  if (row) {
-    fireEvent.click(row);
-  } else {
-    const continueAction = document.querySelector("[data-continue-action]") as HTMLElement | null;
-    if (continueAction) fireEvent.click(continueAction);
+  const focusEntry = () =>
+    document.querySelector("[data-focus-review-enter]") as HTMLElement | null;
+  if (!focusEntry()) {
+    const currentEpic = document.querySelector("[data-current-epic]") as HTMLElement | null;
+    if (currentEpic) fireEvent.click(currentEpic);
+    const preferred = lastRenderedSelectedId
+      ? (document.querySelector(
+          `[data-epic-picker-row="${lastRenderedSelectedId}"]`,
+        ) as HTMLElement | null)
+      : null;
+    const row =
+      preferred ?? (document.querySelector("[data-epic-picker-row]") as HTMLElement | null);
+    if (row) fireEvent.click(row);
   }
+  const entry = focusEntry();
+  if (entry) fireEvent.click(entry);
   openContext();
 }
 
@@ -2825,7 +2841,10 @@ describe("MULT-104 docs workshop", () => {
     openWorkshop();
     await screen.findByRole("button", { name: "确认参数，生成大纲" });
 
-    expect(screen.queryByText(/调研成稿|会议纪要|会议总结/)).toBeNull();
+    const workshopWorkspace = container.querySelector(
+      '[data-work-workspace="workshop"]',
+    ) as HTMLElement;
+    expect(within(workshopWorkspace).queryByText(/调研成稿|会议纪要|会议总结/)).toBeNull();
     expect(container.querySelectorAll("[data-workshop-template]")).toHaveLength(9);
     fireEvent.click(
       container.querySelector('[data-workshop-template="requirement_confirmation"]') as HTMLElement,
@@ -3874,7 +3893,7 @@ describe("MULT-130 three-column shell, work queues and document library", () => 
     expect(container.querySelector("[data-spec-studio]")).toBeNull();
   });
 
-  it("lists unfinalized workshop docs in 进行中 and opens the 文档工坊 work", async () => {
+  it("opens 文档工坊 from the unified sidebar and lists unfinalized workshop docs", async () => {
     const raw = mocks.catalogRaw as { stage_docs: unknown[] };
     raw.stage_docs.push(
       {
@@ -3911,17 +3930,20 @@ describe("MULT-130 three-column shell, work queues and document library", () => 
       content: workshopDocContent("已定稿"),
     };
 
-    const { container } = renderWorkbench();
-    await waitFor(() =>
-      expect(container.querySelector('[data-progress-workshop="doc-ws-draft"]')).toBeTruthy(),
+    const { container } = renderWorkbench({}, { openContext: false });
+    const workshopEntry = await waitFor(() => {
+      const node = container.querySelector(
+        '[data-secondary-entry="workshop"]',
+      ) as HTMLElement | null;
+      if (!node) throw new Error("workshop entry missing");
+      return node;
+    });
+    expect(workshopEntry.textContent).toContain("调研 / 会议纪要");
+    expect(container.querySelector("[data-current-epic-empty]")?.textContent).toBe(
+      "暂无进行中的需求",
     );
-    expect(container.querySelector('[data-progress-workshop="doc-ws-done"]')).toBeNull();
-    expect(
-      container.querySelector('[data-progress-workshop="doc-ws-draft"]')?.textContent,
-    ).toContain("AI 草稿 · revision 1");
-    expect(container.querySelector('[data-progress-requirement="REQ-0241"]')).toBeTruthy();
 
-    fireEvent.click(container.querySelector('[data-progress-workshop="doc-ws-draft"]') as HTMLElement);
+    fireEvent.click(workshopEntry);
     expect(container.querySelector('[data-work-workspace="workshop"]')).toBeTruthy();
     openContext();
     await screen.findByRole("button", { name: "确认参数，生成大纲" });
@@ -3963,8 +3985,8 @@ describe("MULT-130 three-column shell, work queues and document library", () => 
       container.querySelector('[data-knowledge-category="biz"]')?.getAttribute("aria-pressed"),
     ).toBe("true");
     expect(container.querySelector('[data-doc="doc-prd"]')).toBeNull();
-    expect(container.querySelector('[data-category-count="stage-docs"]')?.textContent).toBe("2");
-    expect(container.querySelector('[data-category-count="knowledge"]')?.textContent).toBe("2");
+    expect(container.querySelector('[data-secondary-count="history"]')?.textContent).toBe("4");
+    expect(container.querySelector('[data-secondary-count="knowledge"]')?.textContent).toBe("2");
 
     fireEvent.click(container.querySelector('[data-library-tab="stageDocs"]') as HTMLElement);
     await waitFor(() =>
@@ -5687,14 +5709,15 @@ describe("MULT-134 closed-loop walkthrough, polish and cleanup", () => {
 
     expect(container.querySelectorAll('[role="tab"]')).toHaveLength(0);
     expect(container.querySelectorAll('[role="tablist"]')).toHaveLength(0);
-    expect(screen.getByRole("complementary", { name: "文档分类" })).toBeTruthy();
+    expect(screen.getByRole("complementary", { name: "文档工作台导航" })).toBeTruthy();
     expect(container.querySelector('[data-work-type="studio"]')).toBeNull();
     expect(container.querySelector("[data-context-panel]")).toBeNull();
     expect(container.querySelector("[data-focus-review]")).toBeTruthy();
 
     for (const selector of [
-      '[data-category="pending"]',
-      '[data-new-conversation]',
+      '[data-secondary-entry="pending"]',
+      "[data-current-epic]",
+      "[data-return-to-chat]",
       "[data-focus-review-exit]",
     ]) {
       const control = container.querySelector(selector) as HTMLElement | null;
@@ -5702,7 +5725,7 @@ describe("MULT-134 closed-loop walkthrough, polish and cleanup", () => {
       expect(control?.className).toMatch(/focus-visible:(outline|ring)/);
     }
     for (const button of container.querySelectorAll(
-      "[data-category-sidebar] button, [data-focus-review-header] button",
+      "[data-docs-shell-sidebar] button, [data-focus-review-header] button",
     )) {
       const label =
         (button.textContent ?? "").trim() ||
@@ -5803,7 +5826,7 @@ describe("MULT-160 L0→L1 split tree, per-L1 artifacts and backlinks", () => {
     });
     openStudio();
     openContext();
-    const sidebar = screen.getByRole("complementary", { name: "文档分类" });
+    const sidebar = screen.getByRole("complementary", { name: "文档工作台导航" });
     const tree = within(sidebar).getByRole("region", { name: "L0→L1 拆分树" });
     expect(tree.querySelector('[data-split-root="REQ-0241"]')).toBeTruthy();
 
@@ -6042,7 +6065,7 @@ describe("MULT-185 待我拍板 unified decision cards", () => {
       expect(container.querySelectorAll('[data-pending-decision="oq"]')).toHaveLength(1);
     });
     expect(container.querySelector("[data-pending-count]")?.textContent).toBe("4 项");
-    expect(container.querySelector('[data-category-count="pending"]')?.textContent).toBe("4");
+    expect(container.querySelector('[data-secondary-count="pending"]')?.textContent).toBe("4");
     expect(container.querySelector("[data-pending-summary]")?.textContent).toContain(
       "4 件事卡在你这儿",
     );
@@ -6107,7 +6130,7 @@ describe("MULT-185 待我拍板 unified decision cards", () => {
     expect(mocks.updateDoc).not.toHaveBeenCalled();
     expect(first.container.querySelector('[data-pending-knowledge="BR-005"]')).toBeTruthy();
     expect(first.container.querySelector("[data-pending-count]")?.textContent).toBe("4 项");
-    expect(first.container.querySelector('[data-category-count="pending"]')?.textContent).toBe("4");
+    expect(first.container.querySelector('[data-secondary-count="pending"]')?.textContent).toBe("4");
 
     first.unmount();
     const second = renderWorkbench({ requirements: ROWS }, { openContext: false });
@@ -6413,13 +6436,13 @@ describe("MULT-189 待我拍板紧凑模式、筛选、键盘与批量保护", (
       expect(container.querySelector("[data-pending-decision]")).toBeTruthy(),
     );
     expect(container.querySelector("[data-pending-count]")?.textContent).toBe("4 项");
-    expect(container.querySelector('[data-category-count="pending"]')?.textContent).toBe("4");
+    expect(container.querySelector('[data-secondary-count="pending"]')?.textContent).toBe("4");
 
     fireEvent.click(container.querySelector('[data-pending-kind-filter="knowledge"]') as HTMLElement);
     expect(container.querySelectorAll("[data-pending-decision]")).toHaveLength(1);
     expect(container.querySelector("[data-pending-key='knowledge:BR-005']")).toBeTruthy();
     expect(container.querySelector("[data-pending-count]")?.textContent).toBe("1 项");
-    expect(container.querySelector('[data-category-count="pending"]')?.textContent).toBe("4");
+    expect(container.querySelector('[data-secondary-count="pending"]')?.textContent).toBe("4");
 
     fireEvent.click(container.querySelector('[data-pending-wait-filter="over24h"]') as HTMLElement);
     expect(container.querySelectorAll("[data-pending-decision]")).toHaveLength(0);
@@ -6538,9 +6561,9 @@ describe("MULT-226 docs workbench guidance integration", () => {
     renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
     const row = await waitFor(() => {
       const node = document.querySelector(
-        '[data-progress-requirement="REQ-0241"]',
+        '[data-focus-review-enter]',
       ) as HTMLElement | null;
-      if (!node) throw new Error("requirement row missing");
+      if (!node) throw new Error("focus review entry missing");
       return node;
     });
     fireEvent.click(row);
@@ -6564,9 +6587,9 @@ describe("MULT-226 docs workbench guidance integration", () => {
     renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
     const row = await waitFor(() => {
       const node = document.querySelector(
-        '[data-progress-requirement="REQ-0241"]',
+        '[data-focus-review-enter]',
       ) as HTMLElement | null;
-      if (!node) throw new Error("requirement row missing");
+      if (!node) throw new Error("focus review entry missing");
       return node;
     });
     fireEvent.click(row);
@@ -6629,7 +6652,7 @@ describe("MULT-231 L0→L1 split tree status accuracy", () => {
   function splitTree() {
     openStudio();
     openContext();
-    const sidebar = screen.getByRole("complementary", { name: "文档分类" });
+    const sidebar = screen.getByRole("complementary", { name: "文档工作台导航" });
     return within(sidebar).getByRole("region", { name: "L0→L1 拆分树" });
   }
 
@@ -6712,10 +6735,12 @@ describe("VTX-338 docs workbench unified chat shell", () => {
     fireEvent.click(
       container.querySelector('[data-secondary-entry="history"]') as HTMLElement,
     );
-    await waitFor(() => expect(container.querySelector("[data-category-sidebar]")).toBeTruthy());
+    await waitFor(() => expect(container.querySelector("[data-shell-toolbar]")).toBeTruthy());
     expect(container.querySelector("[data-docs-chat-shell]")).toBeNull();
+    expect(container.querySelector("[data-docs-shell-sidebar]")).toBeTruthy();
+    expect(container.querySelector("[data-category-sidebar]")).toBeNull();
 
-    fireEvent.click(container.querySelector("[data-new-conversation]") as HTMLElement);
+    fireEvent.click(container.querySelector("[data-return-to-chat]") as HTMLElement);
     await waitFor(() => expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy());
 
     fireEvent.click(
@@ -6724,7 +6749,7 @@ describe("VTX-338 docs workbench unified chat shell", () => {
     await waitFor(() =>
       expect(container.querySelector('[data-work-workspace="library"]')).toBeTruthy(),
     );
-    fireEvent.click(container.querySelector("[data-new-conversation]") as HTMLElement);
+    fireEvent.click(container.querySelector("[data-return-to-chat]") as HTMLElement);
     await waitFor(() => expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy());
 
     fireEvent.click(
@@ -6968,6 +6993,173 @@ describe("VTX-338 docs workbench unified chat shell", () => {
     expect(container.querySelector('[aria-label="已引用来源"]')?.textContent).toContain("M-001");
   });
 });
+
+
+describe("MULT-277 docs shell convergence", () => {
+  function renderStatefulWorkbench(
+    initialSelected: WorkbenchRequirement,
+    requirements: readonly WorkbenchRequirement[],
+  ) {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 0 } },
+    });
+    function Harness() {
+      const [selected, setSelected] = useState<WorkbenchRequirement | null>(initialSelected);
+      return (
+        <QueryClientProvider client={client}>
+          <DocsWorkbench
+            wsId="ws-1"
+            project={PROJECT}
+            requirements={requirements}
+            selected={selected}
+            prd={null}
+            onSelectRequirement={(id) => {
+              mocks.onSelectRequirement(id);
+              setSelected(requirements.find((row) => row.id === id) ?? null);
+            }}
+            onChanged={mocks.onChanged}
+            onOpenWorkbench={mocks.onOpenWorkbench}
+            onOpenResearchWorkbench={mocks.onOpenResearchWorkbench}
+          />
+        </QueryClientProvider>
+      );
+    }
+    return render(<Harness />);
+  }
+
+  it("uses one focus review entry and shows the current Epic footer in the 264px sidebar", async () => {
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    const sidebar = container.querySelector("[data-docs-shell-sidebar]") as HTMLElement;
+    expect(sidebar.className).toContain("w-[264px]");
+    expect(container.querySelectorAll("[data-focus-review-enter]")).toHaveLength(1);
+    expect(container.querySelector("[data-artifact-panel-focus-review]")).toBeNull();
+    expect(container.querySelector("[data-return-to-chat]")).toBeNull();
+    await waitFor(() =>
+      expect(container.querySelector("[data-current-epic-id]")?.getAttribute("data-current-epic-id")).toBe(
+        "REQ-0241",
+      ),
+    );
+    const currentEpic = container.querySelector("[data-current-epic]") as HTMLElement;
+    expect(currentEpic.textContent).toContain("跨端消息已读同步");
+    expect(currentEpic.querySelector("[data-current-epic-switch]")?.textContent).toBe("切换");
+  });
+
+  it("switches the current Epic from the footer picker while staying in the chat shell", async () => {
+    const { container } = renderStatefulWorkbench(ROWS[0]!, ROWS);
+    await waitFor(() =>
+      expect(container.querySelector("[data-current-epic]")?.getAttribute("data-current-epic-id")).toBe(
+        "REQ-0241",
+      ),
+    );
+    await waitFor(() =>
+      expect(container.querySelector('[data-artifact-panel] [data-artifact-doc="doc-prd"]')).toBeTruthy(),
+    );
+
+    fireEvent.click(container.querySelector("[data-current-epic]") as HTMLElement);
+    const row = await waitFor(() => {
+      const found = container.querySelector(
+        '[data-epic-picker-row="REQ-0239"]',
+      ) as HTMLElement | null;
+      if (!found) throw new Error("epic picker row missing");
+      return found;
+    });
+    fireEvent.click(row);
+
+    await waitFor(() =>
+      expect(container.querySelector("[data-current-epic]")?.getAttribute("data-current-epic-id")).toBe(
+        "REQ-0239",
+      ),
+    );
+    expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy();
+    expect(container.querySelector("[data-focus-review]")).toBeNull();
+    expect(container.querySelector("[data-current-epic]")?.textContent).toContain("PRD 规则矩阵");
+    expect(mocks.onSelectRequirement).toHaveBeenCalledWith("REQ-0239");
+    await waitFor(() =>
+      expect(container.querySelector('[data-artifact-panel] [data-artifact-doc="doc-prd"]')).toBeNull(),
+    );
+    expect(container.querySelector("[data-artifact-panel]")?.textContent).toContain(
+      "当前需求还没有可展示的产物文档",
+    );
+  });
+
+  it("keeps the unified sidebar across secondary views with a stable return to chat", async () => {
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy();
+
+    fireEvent.click(container.querySelector('[data-secondary-entry="history"]') as HTMLElement);
+    await waitFor(() => expect(container.querySelector("[data-shell-toolbar]")).toBeTruthy());
+    expect(container.querySelector("[data-docs-chat-shell]")).toBeNull();
+    const historySidebar = container.querySelector("[data-docs-shell-sidebar]") as HTMLElement;
+    expect(historySidebar.className).toContain("w-[264px]");
+    expect(historySidebar.querySelector('[data-secondary-entry="history"]')?.getAttribute("aria-current")).toBe("page");
+    expect(
+      within(screen.getByRole("complementary", { name: "文档工作台导航" })).getByRole("region", {
+        name: "L0→L1 拆分树",
+      }),
+    ).toBeTruthy();
+    expect(container.querySelector("[data-return-to-chat]")).toBeTruthy();
+
+    fireEvent.click(container.querySelector("[data-return-to-chat]") as HTMLElement);
+    await waitFor(() => expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy());
+    expect(container.querySelector("[data-focus-review]")).toBeNull();
+
+    fireEvent.click(container.querySelector('[data-secondary-entry="knowledge"]') as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector('[data-work-workspace="library"]')).toBeTruthy(),
+    );
+    const knowledgeSidebar = container.querySelector("[data-docs-shell-sidebar]") as HTMLElement;
+    expect(knowledgeSidebar.className).toContain("w-[264px]");
+    expect(knowledgeSidebar.querySelector('[data-secondary-entry="knowledge"]')?.getAttribute("aria-current")).toBe("page");
+    fireEvent.click(container.querySelector("[data-return-to-chat]") as HTMLElement);
+    await waitFor(() => expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy());
+
+    fireEvent.click(container.querySelector('[data-secondary-entry="pending"]') as HTMLElement);
+    await waitFor(() => expect(container.querySelector("[data-pending-view]")).toBeTruthy());
+    const pendingSidebar = container.querySelector("[data-docs-shell-sidebar]") as HTMLElement;
+    expect(pendingSidebar.className).toContain("w-[264px]");
+    expect(pendingSidebar.querySelector('[data-secondary-entry="pending"]')?.getAttribute("aria-current")).toBe("page");
+    fireEvent.click(container.querySelector("[data-return-to-chat]") as HTMLElement);
+    await waitFor(() => expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy());
+  });
+
+  it("switches the current Epic from the old-shell split tree without entering focus review", async () => {
+    const parent = requirementRow({
+      id: "REQ-0241",
+      title: "跨端消息已读同步",
+      statusKey: "station_3",
+    });
+    const child = requirementRow({
+      id: "REQ-0242",
+      title: "已读状态同步接口",
+      parentIssueId: "issue-REQ-0241",
+      statusKey: "station_2",
+    });
+    const rows = [parent, child] as const;
+    const { container } = renderStatefulWorkbench(parent, rows);
+    await waitFor(() =>
+      expect(container.querySelector("[data-current-epic]")?.getAttribute("data-current-epic-id")).toBe(
+        "REQ-0241",
+      ),
+    );
+
+    fireEvent.click(container.querySelector('[data-secondary-entry="history"]') as HTMLElement);
+    await waitFor(() => expect(container.querySelector("[data-shell-toolbar]")).toBeTruthy());
+    const childRow = container.querySelector('[data-split-select="REQ-0242"]') as HTMLElement | null;
+    expect(childRow).toBeTruthy();
+    fireEvent.click(childRow as HTMLElement);
+
+    await waitFor(() =>
+      expect(container.querySelector("[data-current-epic]")?.getAttribute("data-current-epic-id")).toBe(
+        "REQ-0242",
+      ),
+    );
+    expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy();
+    expect(container.querySelector("[data-focus-review]")).toBeNull();
+    expect(container.querySelector('[data-work-workspace="studio"]')).toBeNull();
+    expect(mocks.onSelectRequirement).toHaveBeenCalledWith("REQ-0242");
+  });
+});
+
 
 function artifactPrecheck(overrides: Record<string, unknown> = {}) {
   return {

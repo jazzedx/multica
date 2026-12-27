@@ -16,6 +16,9 @@ export const DOCS_COPY = {
     workshopEntry: "调研 / 会议纪要",
     epicSectionTitle: "当前 Epic",
     epicEmpty: "暂无进行中的需求",
+    returnToChat: "返回对话",
+    currentEpicSwitch: "切换",
+    currentEpicSwitchAria: (title: string) => `切换当前 Epic：${title}`,
     artifactPanelLabel: "产物区",
     artifactPanelTitle: "产物",
     artifactEmptyTitle: "还没有产物",
@@ -368,8 +371,6 @@ export const DOCS_COPY = {
     workTabsLabel: "专注审阅工作类型",
     enter: "进入专注审阅",
     enterAria: (title: string) => `进入专注审阅：${title}`,
-    rowHint: "进入专注审阅 →",
-    panelEnter: "专注审阅",
   },
   autoAdvance: {
     barLabel: "自动推进刹车",
@@ -1918,7 +1919,7 @@ export const DOCS_COPY = {
     gate: (title: string, kind: "next" | "current") =>
       `${kind === "current" ? "当前门禁" : "下一门禁"}：${title}`,
     pickerTitle: "全部 Epic",
-    pickerHint: "选择后进入 PRD / UED 设计；Feature / Story 在选中 Epic 后查看。",
+    pickerHint: "选择后切换当前 Epic 并留在文档工作台",
     pickerSearchLabel: "搜索全部 Epic",
     pickerSearchPlaceholder: "搜索 Epic 编号或标题",
     pickerEmpty: "没有符合条件的 Epic，试试清空搜索。",

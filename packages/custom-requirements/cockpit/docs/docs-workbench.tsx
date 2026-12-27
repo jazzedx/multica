@@ -75,7 +75,8 @@ import {
 } from "./queue-model";
 import { RequirementAnalysis } from "./requirement-analysis";
 import { SpecStudio } from "./spec-studio";
-import { EpicPickerDialog, EpicSelector } from "./epic-selector";
+import { EpicPickerDialog } from "./epic-selector";
+import { DocsShellSidebar, type DocsShellEpicSummary, type DocsShellSection } from "./docs-shell-sidebar";
 import { EpicOutputPanel } from "./epic-workspace";
 import { SplitTreeSection, type SplitChildrenLoadState } from "./split-tree";
 import {
@@ -88,7 +89,6 @@ import {
 import { StudioArtifactsPanel, StudioVersionsPanel } from "./spec-workspace-panels";
 import { StageDocEditor, inputClass } from "./stage-doc-editor";
 import {
-  DOCS_CATEGORY_ENTRIES,
   DOCS_CATEGORY_LABELS,
   classifyDocsIntent,
   continueSummary,
@@ -722,6 +722,32 @@ export function DocsWorkbench({
     () => analysisRows.filter((row) => parentRequirementIdOf(row, allRequirements) === null),
     [analysisRows, allRequirements],
   );
+  const chatCurrentEpic = useMemo<DocsShellEpicSummary | null>(() => {
+    if (!selectedRow) return null;
+    const node = splitTrees.find((tree) => tree.requirement.id === selectedRow.id) ?? null;
+    if (!node) {
+      return {
+        id: selectedRow.id,
+        title: selectedRow.title,
+        stageLabel: chainStageOfRow(selectedRow).label,
+        gate: null,
+        nextActionLabel: null,
+        childCount: 0,
+      };
+    }
+    return {
+      id: selectedRow.id,
+      title: selectedRow.title,
+      stageLabel: node.presentation.stageLabel,
+      gate: node.presentation.gate,
+      nextActionLabel: node.presentation.nextActionLabel,
+      childCount: node.children.length,
+    };
+  }, [selectedRow, splitTrees]);
+  const sidebarSplitTrees = useMemo(
+    () => scopeSplitTrees(splitTrees, selectedRowId),
+    [splitTrees, selectedRowId],
+  );
   const parentRequirementId = useMemo(
     () => (selectedRow ? parentRequirementIdOf(selectedRow, allRequirements) : null),
     [allRequirements, selectedRow],
@@ -1241,6 +1267,30 @@ export function DocsWorkbench({
     setContextOpen(false);
     setSidebarOpen(false);
     setLocatedArtifact(null);
+  };
+
+  const returnToChat = () => {
+    setFocusReview(null);
+    setReviewRequirementId(null);
+    setActiveCategory(null);
+    setContextOpen(false);
+    setSidebarOpen(false);
+    setSearchOpen(false);
+    setLocatedArtifact(null);
+    setLibraryReturnWork(null);
+    setView("home");
+  };
+
+  const switchChatEpic = (requirementId: string) => {
+    onSelectRequirement(requirementId);
+    setFocusReview(null);
+    setReviewRequirementId(null);
+    setView("home");
+    setActiveCategory(null);
+    setLocatedArtifact(null);
+    setSearchOpen(false);
+    setSidebarOpen(false);
+    setLastSession({ kind: "studio", requirementId });
   };
 
   const locateArtifact = (ref: InlineArtifactRef, locateId: string | null = null) => {
@@ -2912,17 +2962,6 @@ export function DocsWorkbench({
     ) : null;
 
   if (view === "home" && !focusReview) {
-    const chatProgressRows = recentEpicRows.map((row) => ({
-      id: row.id,
-      title: row.title,
-      slice: chainStageOfRow(row).label,
-      progress: epicProgressMeta(row),
-    }));
-    const chatWorkshopRows = workshopItems.map((doc) => ({
-      docId: doc.docId,
-      title: doc.title,
-      meta: DOCS_COPY.workshopProgressMeta(doc.status, doc.revision),
-    }));
     const chatMaterials = (catalog?.materials ?? []).map((material) => ({
       key: material.materialId || material.docId || material.name,
       label: `${material.materialId} ${material.name}`.trim(),
@@ -2942,8 +2981,7 @@ export function DocsWorkbench({
           historyCount={categoryCountsById.all}
           knowledgeCount={categoryCountsById.knowledge}
           pendingCount={pendingCounts.total}
-          progressRows={chatProgressRows}
-          workshopRows={chatWorkshopRows}
+          currentEpic={chatCurrentEpic}
           materials={chatMaterials}
           renderScenarioArtifact={({ scenarioId, suggestions }) =>
             scenarioId === "split" && selectedRow && !locatedArtifact ? (
@@ -2970,7 +3008,7 @@ export function DocsWorkbench({
               />
             ) : undefined)
           }
-          onSelectRequirement={selectRequirementForStudio}
+          onOpenEpicPicker={() => setEpicPickerOpen(true)}
           onOpenHistory={() => selectCategory("all")}
           onOpenKnowledge={() => openKnowledgeWork(null, "knowledge")}
           onOpenPending={() => selectCategory("pending")}
@@ -3010,12 +3048,29 @@ export function DocsWorkbench({
           open={epicPickerOpen}
           trees={splitTrees}
           selectedId={selectedRowId}
-          onSelect={(requirementId) => selectRequirementForStudio(requirementId)}
+          onSelect={switchChatEpic}
           onClose={() => setEpicPickerOpen(false)}
         />
       </div>
     );
   }
+
+  const activeShellSection: DocsShellSection | null =
+    view === "pending"
+      ? "pending"
+      : view === "index"
+        ? activeCategory === "knowledge"
+          ? "knowledge"
+          : activeCategory === "pending"
+            ? "pending"
+            : "history"
+        : view === "library"
+          ? libraryTab === "knowledge"
+            ? "knowledge"
+            : "history"
+          : view === "workshop"
+            ? "workshop"
+            : null;
 
   return (
     <div
@@ -3027,28 +3082,39 @@ export function DocsWorkbench({
           <button
             type="button"
             aria-label={DOCS_COPY.shell.closeSidebar}
-            className="absolute inset-0 z-30 bg-foreground/20 min-[1100px]:hidden"
+            data-sidebar-overlay
+            className="absolute inset-0 z-30 bg-foreground/20 min-[960px]:hidden"
             onClick={() => setSidebarOpen(false)}
           />
         ) : null}
-        <DocsCategorySidebar
-          activeCategory={activeCategory}
-          counts={categoryCountsById}
-          onSelectCategory={selectCategory}
-          onNewConversation={startNewConversation}
+        <DocsShellSidebar
+          activeSection={activeShellSection}
+          historyCount={categoryCountsById.all}
+          knowledgeCount={categoryCountsById.knowledge}
+          pendingCount={pendingCounts.total}
+          currentEpic={chatCurrentEpic}
+          onReturnToChat={returnToChat}
+          onOpenHistory={() => selectCategory("all")}
+          onOpenKnowledge={() => openKnowledgeWork(null, "knowledge")}
+          onOpenPending={() => selectCategory("pending")}
+          onOpenWorkshop={openWorkshopWork}
           onOpenSearch={() => setSearchOpen(true)}
-          onOpenNewCandidate={openNewCandidate}
-          open={sidebarOpen}
-          onClose={() => setSidebarOpen(false)}
-          selectedRequirementId={selectedRowId}
-          splitTrees={splitTrees}
-          splitChildrenLoadState={splitChildrenLoadState}
-          onSelectRequirement={selectRequirementForStudio}
-          onOpenSplitDoc={openSplitDoc}
-          onRequestSplitArtifact={requestSplitArtifact}
-          onOpenSplitTrace={openSplitTrace}
           onOpenEpicPicker={() => setEpicPickerOpen(true)}
           onReplayTour={openTour}
+          onOpenNewCandidate={openNewCandidate}
+          extra={
+            <SplitTreeSection
+              trees={sidebarSplitTrees}
+              selectedId={selectedRowId}
+              onSelect={focusReview ? selectRequirementForStudio : switchChatEpic}
+              onOpenDoc={openSplitDoc}
+              onRequestArtifact={requestSplitArtifact}
+              onOpenTrace={openSplitTrace}
+              childrenLoadState={splitChildrenLoadState}
+            />
+          }
+          open={sidebarOpen}
+          onClose={() => setSidebarOpen(false)}
         />
 
         <main
@@ -3125,7 +3191,7 @@ export function DocsWorkbench({
               data-sidebar-toggle
               aria-expanded={sidebarOpen}
               aria-label={DOCS_COPY.shell.openSidebar}
-              className="min-[1100px]:hidden"
+              className="min-[960px]:hidden"
               onClick={() => setSidebarOpen((value) => !value)}
             >
               {DOCS_COPY.shell.openSidebar}
@@ -3133,6 +3199,16 @@ export function DocsWorkbench({
             <p className="min-w-0 flex-1 truncate text-label font-medium" data-shell-title>
               {viewTitle}
             </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              data-return-to-chat
+              onClick={returnToChat}
+              className={cn(focusRing())}
+            >
+              {DOCS_COPY.shell.returnToChat}
+            </Button>
             <TourReplayButton
               onClick={openTour}
               label="?"
@@ -3399,7 +3475,9 @@ export function DocsWorkbench({
         open={epicPickerOpen}
         trees={splitTrees}
         selectedId={selectedRowId}
-        onSelect={(requirementId) => selectRequirementForStudio(requirementId)}
+        onSelect={(requirementId) =>
+          focusReview ? selectRequirementForStudio(requirementId) : switchChatEpic(requirementId)
+        }
         onClose={() => setEpicPickerOpen(false)}
       />
     </div>
@@ -3424,169 +3502,6 @@ interface CatalogViewState {
   error: boolean;
   errorText: string;
   onRetry: () => void;
-}
-
-interface DocsCategorySidebarProps {
-  activeCategory: DocsCategoryId | null;
-  counts: Readonly<Record<DocsCategoryId, number>>;
-  onSelectCategory: (id: DocsCategoryId) => void;
-  onNewConversation: () => void;
-  onOpenSearch: () => void;
-  onOpenNewCandidate: () => void;
-  open: boolean;
-  onClose: () => void;
-  selectedRequirementId: string | null;
-  splitTrees: readonly RequirementSplitNode[];
-  splitChildrenLoadState?: Readonly<Record<string, SplitChildrenLoadState>>;
-  onSelectRequirement: (requirementId: string) => void;
-  onOpenSplitDoc: (docId: string, category: "PRD" | "UED") => void;
-  onRequestSplitArtifact: (node: RequirementSplitNode, kind: "prd" | "ued") => void;
-  onOpenSplitTrace: (requirementId: string) => void;
-  onOpenEpicPicker: () => void;
-  onReplayTour: () => void;
-}
-
-function DocsCategorySidebar({
-  activeCategory,
-  counts,
-  onSelectCategory,
-  onNewConversation,
-  onOpenSearch,
-  onOpenNewCandidate,
-  open,
-  onClose,
-  selectedRequirementId,
-  splitTrees,
-  splitChildrenLoadState,
-  onSelectRequirement,
-  onOpenSplitDoc,
-  onRequestSplitArtifact,
-  onOpenSplitTrace,
-  onOpenEpicPicker,
-  onReplayTour,
-}: DocsCategorySidebarProps) {
-  const scopedSplitTrees = useMemo(
-    () => scopeSplitTrees(splitTrees, selectedRequirementId),
-    [splitTrees, selectedRequirementId],
-  );
-  const selectorTrees = useMemo(() => {
-    const shownRootIds = new Set(scopedSplitTrees.map((tree) => tree.requirement.id));
-    return splitTrees.filter((tree) => !shownRootIds.has(tree.requirement.id));
-  }, [splitTrees, scopedSplitTrees]);
-  return (
-    <aside
-      aria-label={DOCS_COPY.shell.sidebarLabel}
-      data-category-sidebar
-      className={cn(
-        "min-h-0 w-60 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-card p-3",
-        open ? "fixed inset-y-0 left-0 z-40 flex shadow-xl" : "hidden",
-        "min-[1100px]:static min-[1100px]:z-auto min-[1100px]:flex min-[1100px]:shadow-none",
-      )}
-    >
-      <div className="flex items-center justify-between gap-2 min-[1100px]:hidden">
-        <span className="text-label font-semibold">{DOCS_COPY.shell.sidebarLabel}</span>
-        <Button type="button" size="xs" variant="outline" onClick={onClose}>
-          {DOCS_COPY.shell.closeSidebar}
-        </Button>
-      </div>
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        data-new-conversation
-        onClick={onNewConversation}
-        className="justify-center"
-      >
-        <Plus aria-hidden="true" />
-        {DOCS_COPY.shell.newConversation}
-      </Button>
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        data-open-search-sidebar
-        onClick={onOpenSearch}
-        className="justify-center"
-      >
-        <Search aria-hidden="true" />
-        <span className="min-w-0 flex-1 text-left">{DOCS_COPY.shell.quickSearch}</span>
-        <span className="shrink-0 font-mono text-caption text-muted-foreground">
-          {DOCS_COPY.shell.quickSearchShortcut}
-        </span>
-      </Button>
-      <nav aria-label={DOCS_COPY.shell.categoryNavLabel} className="grid gap-0.5">
-        {DOCS_CATEGORY_ENTRIES.map((entry) => {
-          const active = activeCategory === entry.id;
-          const count = counts[entry.id];
-          return (
-            <button
-              key={entry.id}
-              type="button"
-              data-category={entry.id}
-              aria-pressed={active}
-              aria-label={`${entry.label} ${count}`}
-              onClick={() => onSelectCategory(entry.id)}
-              className={cn(
-                "flex min-w-0 items-center gap-2 rounded-md border px-2 py-1.5 text-left text-label transition-colors duration-150",
-                "hover:bg-muted/40",
-                focusRing(),
-                "motion-reduce:transition-none",
-                active
-                  ? "border-primary/40 bg-primary/5 font-medium text-foreground"
-                  : "border-transparent bg-background text-muted-foreground",
-              )}
-            >
-              <span className="min-w-0 flex-1 break-words">{entry.label}</span>
-              <span
-                data-category-count={entry.id}
-                className={cn(
-                  "inline-flex min-w-5 shrink-0 items-center justify-center rounded-full px-1 text-caption tabular-nums",
-                  active ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground",
-                )}
-              >
-                {count}
-              </span>
-            </button>
-          );
-        })}
-      </nav>
-      {selectorTrees.length > 0 || scopedSplitTrees.length === 0 ? (
-        <EpicSelector
-          trees={selectorTrees}
-          selectedId={selectedRequirementId}
-          onSelect={onSelectRequirement}
-          onOpenAll={onOpenEpicPicker}
-        />
-      ) : null}
-      <SplitTreeSection
-        trees={scopedSplitTrees}
-        selectedId={selectedRequirementId}
-        onSelect={onSelectRequirement}
-        onOpenDoc={onOpenSplitDoc}
-        onRequestArtifact={onRequestSplitArtifact}
-        onOpenTrace={onOpenSplitTrace}
-        childrenLoadState={splitChildrenLoadState}
-      />
-      <div className="mt-auto grid gap-2 border-t pt-3">
-        <TourReplayButton
-          onClick={onReplayTour}
-          label={DOCS_COPY.guidance.tourReplayCorner}
-          ariaLabel={DOCS_COPY.guidance.tourHelpAria}
-        />
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          data-action="new-candidate"
-          title={DOCS_COPY.shell.newCandidateHint}
-          onClick={onOpenNewCandidate}
-        >
-          <Plus aria-hidden="true" />
-          {DOCS_COPY.shell.newCandidateAction}
-        </Button>
-      </div>
-    </aside>
-  );
 }
 
 interface StudioWorkspaceProps {
