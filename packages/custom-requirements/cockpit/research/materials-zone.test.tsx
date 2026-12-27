@@ -258,6 +258,11 @@ describe("MaterialsZone", () => {
     );
     await waitFor(() => expect(document.querySelector('[data-material-detail="MAT-002"]')).toBeTruthy());
     expect(document.querySelector("[data-material-detail='MAT-002'] [data-anchor='p-01']")).toBeTruthy();
+    expect(
+      document.querySelector(
+        "[data-material-detail='MAT-002'] [data-readonly-blocked]",
+      )?.textContent,
+    ).toBe(RESEARCH_COPY.evidence.readonlyBlocked);
     expect(screen.getByText(RESEARCH_COPY.materialLinkedKnowledgeTitle)).toBeTruthy();
     const linked = document.querySelector('[data-linked-entry="BR-001"]') as HTMLElement;
     expect(linked).toBeTruthy();

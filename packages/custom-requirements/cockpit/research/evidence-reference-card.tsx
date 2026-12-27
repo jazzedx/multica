@@ -1,5 +1,6 @@
 import { cn } from "@multica/ui/lib/utils";
 import { RESEARCH_COPY } from "./copy";
+import { UNKNOWN_SPEAKER } from "./evidence-model";
 import { materialDisplayName } from "./model";
 import type { EvidenceRef, ResolvedEvidence } from "./evidence-references";
 
@@ -22,7 +23,8 @@ export function EvidenceReferenceCard({
   if (!evidence) return null;
   const { ref, quote, source, collectedAt, position } = evidence;
   const materialName = evidence.materialName || materialDisplayName(evidence.material);
-  const speakerLabel = evidence.speakerLabel || evidence.speaker;
+  const rawSpeaker = evidence.speakerLabel || evidence.speaker;
+  const speakerLabel = rawSpeaker && rawSpeaker !== UNKNOWN_SPEAKER ? rawSpeaker : "—";
   return (
     <button
       type="button"

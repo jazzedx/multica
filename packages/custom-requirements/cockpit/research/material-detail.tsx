@@ -433,6 +433,9 @@ export function MaterialDetail({
           <p className="min-w-0 break-words text-label text-destructive">
             {RESEARCH_COPY.evidence.failedPrefix}{meta.error || RESEARCH_COPY.evidence.failNetwork}
           </p>
+          <p data-readonly-blocked className="min-w-0 break-words text-caption text-muted-foreground">
+            {RESEARCH_COPY.evidence.readonlyBlocked}
+          </p>
           {parseError ? <ErrorLine>{parseError}</ErrorLine> : null}
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             {meta.method !== "补录" ? (

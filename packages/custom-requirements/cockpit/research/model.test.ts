@@ -503,12 +503,12 @@ describe("material paragraph metadata and readonly contract", () => {
       paragraphMeta: meta,
     });
     expect(content).toContain(`- ${MATERIAL_READONLY_LABEL}：${MATERIAL_READONLY_VALUE}`);
-    expect(content).toContain("- 段落元信息：p-01 来源=加急，来源，重复；位置=第 1 段");
+    expect(content).toContain("- 段落元信息：p-01 来源=加急，来源=重复；位置=第 1 段");
     expect(content).toContain(
       "- 段落元信息：p-02 来源=客户现场访谈；时间=2026-12-19 14:00；发言人=王磊；角色=仓库主管；位置=第 8 段 · §2.1",
     );
     expect(formatMaterialParagraphMetaLine(meta[1]!)).toBe(
-      "- 段落元信息：p-01 来源=加急，来源，重复；位置=第 1 段",
+      "- 段落元信息：p-01 来源=加急，来源=重复；位置=第 1 段",
     );
     const legacyRendered = renderMaterialDoc({
       materialId: "MAT-001",
@@ -547,6 +547,42 @@ describe("material paragraph metadata and readonly contract", () => {
     const cleared = applyMaterialMeta(patched, { originalReadonly: false });
     expect(cleared).not.toContain("原文只读");
     expect(cleared).toContain("## 可检索文本\n\n正文");
+  });
+
+  it("keeps = inside written values and leaves server-parsed metadata intact", () => {
+    expect(
+      formatMaterialParagraphMetaLine({
+        anchor: "p-01",
+        source: "甲；乙",
+        collectedAt: "2026-12-19 14:00",
+        speaker: "张=三",
+        role: "a;b",
+        position: "第 8 段 · §2.1＝A",
+      }),
+    ).toBe(
+      "- 段落元信息：p-01 来源=甲，乙；时间=2026-12-19 14:00；发言人=张=三；角色=a，b；位置=第 8 段 · §2.1＝A",
+    );
+    expect(
+      parseMaterialParagraphMeta([
+        {
+          anchor: "p-01",
+          source: "甲=乙；丙",
+          collected_at: "2026-12-19=14:00",
+          speaker: "张=三",
+          role: "r;s",
+          position: "第 8 段 · §2.1＝A，B",
+        },
+      ]),
+    ).toEqual([
+      {
+        anchor: "p-01",
+        source: "甲=乙；丙",
+        collectedAt: "2026-12-19=14:00",
+        speaker: "张=三",
+        role: "r;s",
+        position: "第 8 段 · §2.1＝A，B",
+      },
+    ]);
   });
 
   it("links knowledge entries through evidence references once", () => {

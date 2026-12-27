@@ -6,7 +6,7 @@ import { EvidenceReferenceCard } from "./evidence-reference-card";
 import { resolveMaterialParagraphs } from "./evidence-model";
 import { resolveEvidenceRef } from "./evidence-references";
 import { RESEARCH_COPY } from "./copy";
-import type { KnowledgeBaseMaterial } from "./model";
+import type { KnowledgeBaseMaterial, ProjectKnowledgeBase } from "./model";
 
 afterEach(cleanup);
 
@@ -88,6 +88,17 @@ describe("MaterialParagraphs", () => {
     expect(await screen.findByText(RESEARCH_COPY.evidence.anchorCopied)).toBeTruthy();
   });
 
+  it("renders no speaker line for paragraphs without an identified speaker", () => {
+    const paragraphs = resolveMaterialParagraphs(
+      material({ searchableText: "没有发言人的段落。", speaker: "" }),
+    );
+    render(<MaterialParagraphs materialId="MAT-001" paragraphs={paragraphs} />);
+    const first = document.querySelector('[data-anchor="p-01"]') as HTMLElement;
+    expect(first.querySelector("[data-paragraph-speaker]")).toBeNull();
+    expect(first.textContent).not.toContain("未识别发言人");
+    expect(first.querySelector("[data-paragraph-meta]")?.textContent).toContain("来源：客户现场");
+  });
+
   it("renders an empty hint when there are no paragraphs", () => {
     render(<MaterialParagraphs materialId="MAT-001" paragraphs={[]} />);
     expect(document.querySelector("[data-paragraphs-empty]")).toBeTruthy();
@@ -115,6 +126,21 @@ describe("EvidenceReferenceCard", () => {
     expect(card.textContent).toContain(RESEARCH_COPY.evidence.locateOriginal);
     fireEvent.click(card);
     expect(onOpen).toHaveBeenCalledWith({ materialId: "MAT-001", anchor: "p-02" });
+  });
+
+  it("shows a dash for the speaker when the paragraph has no identified speaker", () => {
+    const catalog = {
+      materials: [
+        material({ searchableText: "没有发言人的段落。", speaker: "", source: "客户现场" }),
+      ],
+      knowledge: [],
+    } as unknown as ProjectKnowledgeBase;
+    const evidence = resolveEvidenceRef(catalog, { materialId: "MAT-001", anchor: "p-01" })!;
+    render(<EvidenceReferenceCard evidence={evidence} />);
+    const meta = document.querySelector("[data-evidence-meta]") as HTMLElement;
+    expect(meta.textContent).toContain("发言人：—");
+    expect(meta.textContent).not.toContain("未识别发言人");
+    expect(meta.textContent).toContain("来源：客户现场");
   });
 
   it("renders nothing without evidence", () => {

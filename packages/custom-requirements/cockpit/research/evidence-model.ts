@@ -215,7 +215,7 @@ function paragraphMetaFor(
 }
 
 function speakerLabelFor(speaker: string, role: string): string {
-  if (!speaker || speaker === UNKNOWN_SPEAKER) return UNKNOWN_SPEAKER;
+  if (!speaker || speaker === UNKNOWN_SPEAKER) return "";
   return role ? `${speaker}（${role}）` : speaker;
 }
 

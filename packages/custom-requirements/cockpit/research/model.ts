@@ -153,11 +153,18 @@ export interface MaterialParagraphMeta {
 }
 
 const PARAGRAPH_ANCHOR_RE = /^p-\d{2,}$/;
-const PARAGRAPH_META_VALUE_SEPARATORS = /[；;=＝\r\n]+/g;
+const PARAGRAPH_META_DELIMITERS = /[；;\r\n]+/g;
 
-function normalizeParagraphMetaValue(value: unknown): string {
+/** Server-parsed values are already clean; only trim and keep their content intact. */
+function parseParagraphMetaValue(value: unknown): string {
   if (typeof value !== "string") return "";
-  return value.replace(PARAGRAPH_META_VALUE_SEPARATORS, "，").trim();
+  return value.trim();
+}
+
+/** Written values must not break the `；` / newline separators; keep `=` inside values. */
+function sanitizeParagraphMetaWriteValue(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value.replace(PARAGRAPH_META_DELIMITERS, "，").trim();
 }
 
 /** Tolerant parser for persisted paragraph metadata entries; malformed items are dropped. */
@@ -171,13 +178,13 @@ export function parseMaterialParagraphMeta(value: unknown): MaterialParagraphMet
     const anchor = asString(record.anchor).trim().toLowerCase();
     if (!PARAGRAPH_ANCHOR_RE.test(anchor) || seen.has(anchor)) continue;
     const entry: MaterialParagraphMeta = { anchor };
-    const source = normalizeParagraphMetaValue(record.source);
-    const collectedAt = normalizeParagraphMetaValue(
+    const source = parseParagraphMetaValue(record.source);
+    const collectedAt = parseParagraphMetaValue(
       record.collected_at ?? record.collectedAt,
     );
-    const speaker = normalizeParagraphMetaValue(record.speaker);
-    const role = normalizeParagraphMetaValue(record.role);
-    const position = normalizeParagraphMetaValue(record.position);
+    const speaker = parseParagraphMetaValue(record.speaker);
+    const role = parseParagraphMetaValue(record.role);
+    const position = parseParagraphMetaValue(record.position);
     if (source) entry.source = source;
     if (collectedAt) entry.collectedAt = collectedAt;
     if (speaker) entry.speaker = speaker;
@@ -195,7 +202,7 @@ export function formatMaterialParagraphMetaLine(meta: MaterialParagraphMeta): st
   if (!PARAGRAPH_ANCHOR_RE.test(anchor)) return "";
   const parts: string[] = [];
   const push = (label: string, value: string | undefined) => {
-    const clean = normalizeParagraphMetaValue(value);
+    const clean = sanitizeParagraphMetaWriteValue(value);
     if (clean) parts.push(`${label}=${clean}`);
   };
   push("来源", meta.source);
@@ -929,7 +936,7 @@ const MATERIAL_META_KEYS: readonly [keyof MaterialMetaPatch, string][] = [
   ["topics", "主题"],
   ["speaker", "发言人"],
   ["originalSource", "原文来源"],
-  [ "originalReadonly", MATERIAL_READONLY_LABEL],
+  ["originalReadonly", MATERIAL_READONLY_LABEL],
 ];
 
 function materialMetaValue(key: keyof MaterialMetaPatch, patch: MaterialMetaPatch): string | null {

@@ -54,6 +54,7 @@ export function MaterialParagraphs({
     <ol aria-label={RESEARCH_COPY.evidence.anchorLabel} data-material-paragraphs className="grid min-w-0 grid-cols-1 gap-1.5">
       {paragraphs.map((paragraph) => {
         const highlighted = highlightAnchor === paragraph.anchor;
+        const hasSpeaker = Boolean(paragraph.speakerLabel);
         return (
           <li
             key={paragraph.anchor}
@@ -85,9 +86,11 @@ export function MaterialParagraphs({
               </button>
             </div>
             <div className="grid min-w-0 gap-0.5">
-              <p data-paragraph-speaker className="min-w-0 break-words text-caption font-medium text-muted-foreground">
-                {`${paragraph.speakerLabel}：`}
-              </p>
+              {hasSpeaker ? (
+                <p data-paragraph-speaker className="min-w-0 break-words text-caption font-medium text-muted-foreground">
+                  {`${paragraph.speakerLabel}：`}
+                </p>
+              ) : null}
               <p className="min-w-0 break-words whitespace-pre-wrap text-label">{paragraph.text}</p>
               <p
                 data-paragraph-meta

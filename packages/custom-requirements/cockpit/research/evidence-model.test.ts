@@ -152,6 +152,14 @@ describe("resolved paragraph evidence metadata", () => {
     });
   });
 
+  it("leaves unknown speakers out of resolved speaker labels", () => {
+    const resolved = resolveMaterialParagraphs(
+      material({ searchableText: "没有前缀的段落。\n\n访谈人：提问。", speaker: "" }),
+    );
+    expect(resolved[0]?.speakerLabel).toBe("");
+    expect(resolved[1]?.speakerLabel).toBe("访谈人");
+  });
+
   it("summarizes the material speaker with role from paragraph metadata or paragraphs", () => {
     expect(materialSpeakerSummary(material({ speaker: "" }))).toBeNull();
     expect(
