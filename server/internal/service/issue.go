@@ -475,6 +475,7 @@ func (s *IssueService) createOnce(ctx context.Context, p IssueCreateParams, opts
 
 	var issue db.Issue
 	var assignedTask db.AgentTaskQueue
+	var quickFeedback quickCreateFeedbackLink
 	if p.OriginType.Valid {
 		var requester pgtype.UUID
 		if p.CreatorType == "agent" && p.OriginID.Valid && (p.OriginType.String == "quick_create" || p.OriginType.String == "agent_create") {
@@ -614,6 +615,13 @@ func (s *IssueService) createOnce(ctx context.Context, p IssueCreateParams, opts
 				return IssueCreateResult{}, fmt.Errorf("attach quick-create source context: %w", attachErr)
 			}
 		}
+		if quickCreate.FeedbackID != "" {
+			link, linkErr := linkQuickCreateFeedback(ctx, qtx, p.WorkspaceID, quickCreate.FeedbackID, issue, requesterID)
+			if linkErr != nil {
+				return IssueCreateResult{}, fmt.Errorf("link quick-create feedback: %w", linkErr)
+			}
+			quickFeedback = link
+		}
 		// Savepoint: an unavailable inbox must not lose the issue. A failed
 		// delivery leaves the terminal handler responsible for confirmation.
 		if err := pgx.BeginFunc(ctx, tx, func(sp pgx.Tx) error {
@@ -698,6 +706,9 @@ func (s *IssueService) createOnce(ctx context.Context, p IssueCreateParams, opts
 	}
 
 	s.publishIssueCreated(issue, attachments, labels, p.CreatorType, actorID, opts)
+	if quickFeedback.Linked {
+		s.publishQuickCreateFeedbackLinked(quickFeedback)
+	}
 	confirmations.Flush(s.Bus)
 	s.captureCreatedAnalytics(issue, p.CreatorType, actorID, opts)
 	if !opts.SuppressRun && opts.AssignedAgentRunFireAt.IsZero() {

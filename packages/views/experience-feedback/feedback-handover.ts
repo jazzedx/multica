@@ -90,6 +90,9 @@ export async function openExperienceFeedbackHandover(opts: {
       body: detail.body,
     }),
     project_id: project?.id ?? null,
+    // Carried into the agent quick-create request so the created issue links
+    // back to this feedback even when the agent (not the modal) creates it.
+    feedback_ref: displayId,
     on_created: async (issue: Issue) => {
       // Remember where this type of feedback went, so the next handover
       // starts there.

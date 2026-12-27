@@ -567,6 +567,9 @@ export function AgentCreatePanel({
             ...(priority !== "none" ? { priority } : {}),
             ...(dueDate ? { due_date: dueDate } : {}),
             parent_issue_id: parentIssueId,
+            ...(typeof data?.feedback_ref === "string" && data.feedback_ref
+              ? { feedback_ref: data.feedback_ref }
+              : {}),
             ...(activeAttachmentIds.length > 0 ? { attachment_ids: activeAttachmentIds } : {}),
           });
         }
