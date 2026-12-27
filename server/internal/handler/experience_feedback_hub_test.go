@@ -641,26 +641,19 @@ func TestExperienceFeedbackHubMemberManagesOnlyFromTheHub(t *testing.T) {
 	created := createHubFeedbackFrom(t, hubID, hubMember, "Hub-only feedback")
 	postFeedbackTransition(t, hubID, hubMember, created.DisplayID, map[string]any{"action": "accept"}).Want(http.StatusOK)
 
-	// From the source workspace: still visible, but no management.
+	// From the source workspace the hub-created feedback is not visible at all,
+	// even to the hub member who reported it: each workspace only shows the
+	// feedback created in that workspace.
 	outside := listFeedbackFrom(t, testWorkspaceID, hubMember, "")
-	var row *ExperienceFeedbackListItem
-	for i := range outside {
-		if outside[i].ID == created.ID {
-			row = &outside[i]
-		}
-	}
-	if row == nil {
-		t.Fatalf("hub member list from source workspace = %+v, want the hub feedback", outside)
-	}
-	if row.Permissions.CanAssign || row.Permissions.CanHandover || row.Permissions.CanAccept || row.Permissions.CanLink || len(row.Transitions) != 0 {
-		t.Fatalf("permissions outside the hub = %+v transitions=%+v, want none", row.Permissions, row.Transitions)
+	if hasFeedback(outside, created.ID) {
+		t.Fatalf("hub member list from source workspace = %+v, must not include hub feedback", outside)
 	}
 	postFeedbackTransition(t, testWorkspaceID, hubMember, created.DisplayID, map[string]any{
 		"action": "set_handler", "handler_type": "member", "handler_id": hubMember,
-	}).Want(http.StatusForbidden)
+	}).Want(http.StatusNotFound)
 	postFeedbackTransition(t, testWorkspaceID, hubMember, created.DisplayID, map[string]any{
 		"action": "link_issue", "issue_id": "00000000-0000-4000-8000-000000000000",
-	}).Want(http.StatusForbidden)
+	}).Want(http.StatusNotFound)
 
 	// In the hub the same person keeps full rights.
 	inside := listFeedbackFrom(t, hubID, hubMember, "")
@@ -763,11 +756,13 @@ func TestExperienceFeedbackSummaryPollsOutsideTheHub(t *testing.T) {
 		)).Want(http.StatusOK).JSON(&out)
 		return out
 	}
-	if got := summaryFrom(otherID, testUserID); got.NeedsVerifyMine < 1 || !got.PollChanges {
-		t.Fatalf("reporter summary from another workspace = needs_verify %d poll %v, want the report counted and polling", got.NeedsVerifyMine, got.PollChanges)
+	// The feedback was created in testWorkspaceID: another workspace must not
+	// count it, even for the reporter.
+	if got := summaryFrom(otherID, testUserID); got.NeedsVerifyMine != 0 || !got.PollChanges {
+		t.Fatalf("summary from another workspace = needs_verify %d poll %v, want nothing counted and polling", got.NeedsVerifyMine, got.PollChanges)
 	}
-	if got := summaryFrom(testWorkspaceID, testUserID); !got.PollChanges {
-		t.Fatalf("reporter summary from the source workspace: poll = false, want polling outside the hub")
+	if got := summaryFrom(testWorkspaceID, testUserID); got.NeedsVerifyMine < 1 || !got.PollChanges {
+		t.Fatalf("summary from the source workspace = needs_verify %d poll %v, want the report counted and polling", got.NeedsVerifyMine, got.PollChanges)
 	}
 	if got := summaryFrom(hubID, hubMember); got.PollChanges {
 		t.Fatalf("hub summary: poll = true, want event-driven refresh only")
@@ -836,4 +831,34 @@ func TestExperienceFeedbackHubLinkedIssueIDFilterPrivacy(t *testing.T) {
 	if !hasFeedback(listFeedbackFrom(t, testWorkspaceID, sourceMember, ""), created.ID) {
 		t.Fatal("non-hub viewer lost the feedback itself")
 	}
+}
+
+// VTX-452: feedback created in one workspace is visible only there, and in
+// the hub which sees every workspace's feedback. Being the reporter does not
+// widen it into other workspaces.
+func TestExperienceFeedbackWorkspaceVisibilityIgnoresReporter(t *testing.T) {
+	hubID := setupExperienceFeedbackHub(t)
+	hubMember := seedMemberInWorkspace(t, hubID, "member")
+	otherWS := createUnrelatedWorkspaceForTest(t)
+	if _, err := testPool.Exec(context.Background(),
+		`INSERT INTO member (workspace_id, user_id, role) VALUES ($1, $2, 'member')`, otherWS, testUserID,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	created := createHubFeedbackFrom(t, testWorkspaceID, testUserID, "Reported in the source workspace")
+	if got := listFeedbackFrom(t, testWorkspaceID, testUserID, ""); !hasFeedback(got, created.ID) {
+		t.Fatalf("own workspace list = %+v, want the feedback", got)
+	}
+	if got := listFeedbackFrom(t, otherWS, testUserID, ""); hasFeedback(got, created.ID) {
+		t.Fatalf("other workspace list = %+v, must not include feedback from another workspace", got)
+	}
+	if got := listFeedbackFrom(t, hubID, hubMember, ""); !hasFeedback(got, created.ID) {
+		t.Fatalf("hub list = %+v, want every workspace's feedback", got)
+	}
+	req := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+otherWS+"/experience-feedback/"+created.DisplayID, nil), testUserID),
+		"id", otherWS, "ref", created.DisplayID,
+	)
+	testutil.Call(t, testHandler.GetExperienceFeedbackDetail, req).Want(http.StatusNotFound)
 }

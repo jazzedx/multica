@@ -249,10 +249,9 @@ type experienceFeedbackFilter struct {
 	// SourceWorkspaceID narrows to one submitting workspace; only hub
 	// members may set it, everyone else has it ignored.
 	SourceWorkspaceID pgtype.UUID
-	// VisibleWorkspaceID/VisibleUserID restrict non-hub viewers to feedback
-	// sourced from their workspace or reported by them.
+	// VisibleWorkspaceID restricts viewers outside the hub to feedback
+	// sourced from the workspace they are browsing.
 	VisibleWorkspaceID pgtype.UUID
-	VisibleUserID      pgtype.UUID
 }
 
 func splitCSV(raw string) []string {
@@ -712,7 +711,6 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 	}
 	if !acc.readsWholeHub() {
 		filters.VisibleWorkspaceID = wsUUID
-		filters.VisibleUserID = parseUUID(viewerUserID)
 	}
 	// The query hides every private-project issue from viewers outside the
 	// hub. A hub viewer must still not learn which feedback serves an issue
@@ -776,7 +774,6 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 		CreatedTo:           filters.CreatedTo,
 		SourceWorkspaceID:   filters.SourceWorkspaceID,
 		VisibleWorkspaceID:  filters.VisibleWorkspaceID,
-		VisibleUserID:       filters.VisibleUserID,
 		SearchQuery:         searchQuery,
 		SearchIn:            searchIn,
 	}
@@ -802,7 +799,6 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 			CreatedTo:           filters.CreatedTo,
 			SourceWorkspaceID:   filters.SourceWorkspaceID,
 			VisibleWorkspaceID:  filters.VisibleWorkspaceID,
-			VisibleUserID:       filters.VisibleUserID,
 			SearchQuery:         searchQuery,
 			SearchIn:            searchIn,
 			PageLimit:           int32(pageSize),
@@ -824,7 +820,6 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 			CreatedTo:           filters.CreatedTo,
 			SourceWorkspaceID:   filters.SourceWorkspaceID,
 			VisibleWorkspaceID:  filters.VisibleWorkspaceID,
-			VisibleUserID:       filters.VisibleUserID,
 			SearchQuery:         searchQuery,
 			SearchIn:            searchIn,
 			SortField:           sortField,
@@ -880,7 +875,6 @@ func (h *Handler) ListExperienceFeedbackReporters(w http.ResponseWriter, r *http
 	params := db.ListExperienceFeedbackReportersParams{WorkspaceID: acc.storageWS}
 	if !acc.readsWholeHub() {
 		params.VisibleWorkspaceID = wsUUID
-		params.VisibleUserID = parseUUID(viewerUserID)
 	}
 	rows, err := h.Queries.ListExperienceFeedbackReporters(r.Context(), params)
 	if err != nil {
@@ -916,10 +910,9 @@ func (h *Handler) GetExperienceFeedbackSummary(w http.ResponseWriter, r *http.Re
 
 	// Counts always cover what the viewer may see: the whole hub for hub
 	// members, their visible slice for everyone else.
-	var visibleWorkspaceID, visibleUserID pgtype.UUID
+	var visibleWorkspaceID pgtype.UUID
 	if !acc.readsWholeHub() {
 		visibleWorkspaceID = wsUUID
-		visibleUserID = userID
 	}
 	count := func(statusIn []string) (int64, error) {
 		return h.Queries.CountExperienceFeedback(r.Context(), db.CountExperienceFeedbackParams{
@@ -930,7 +923,6 @@ func (h *Handler) GetExperienceFeedbackSummary(w http.ResponseWriter, r *http.Re
 			StatusIn:            statusIn,
 			LinkedIssueStatuses: []string{},
 			VisibleWorkspaceID:  visibleWorkspaceID,
-			VisibleUserID:       visibleUserID,
 		})
 	}
 	all, err := count([]string{})
@@ -961,8 +953,9 @@ func (h *Handler) GetExperienceFeedbackSummary(w http.ResponseWriter, r *http.Re
 		}
 	}
 	needsVerify, err := h.Queries.CountExperienceFeedbackNeedsVerifyForReporter(r.Context(), db.CountExperienceFeedbackNeedsVerifyForReporterParams{
-		WorkspaceID:    acc.storageWS,
-		ReporterUserID: userID,
+		WorkspaceID:        acc.storageWS,
+		ReporterUserID:     userID,
+		VisibleWorkspaceID: visibleWorkspaceID,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to summarize feedback")
