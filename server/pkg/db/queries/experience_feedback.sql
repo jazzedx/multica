@@ -68,7 +68,6 @@ WHERE ef.workspace_id = sqlc.arg(workspace_id)
   AND (
     sqlc.narg(visible_workspace_id)::uuid IS NULL
     OR ef.source_workspace_id = sqlc.narg(visible_workspace_id)
-    OR ef.reporter_user_id = sqlc.narg(visible_user_id)
   )
   AND (
     cardinality(sqlc.narg(type_keys)::text[]) = 0
@@ -187,7 +186,6 @@ WHERE ef.workspace_id = sqlc.arg(workspace_id)
   AND (
     sqlc.narg(visible_workspace_id)::uuid IS NULL
     OR ef.source_workspace_id = sqlc.narg(visible_workspace_id)
-    OR ef.reporter_user_id = sqlc.narg(visible_user_id)
   )
   AND (
     cardinality(sqlc.narg(type_keys)::text[]) = 0
@@ -296,7 +294,6 @@ WHERE ef.workspace_id = sqlc.arg(workspace_id)
   AND (
     sqlc.narg(visible_workspace_id)::uuid IS NULL
     OR ef.source_workspace_id = sqlc.narg(visible_workspace_id)
-    OR ef.reporter_user_id = sqlc.narg(visible_user_id)
   )
   AND (
     cardinality(sqlc.narg(type_keys)::text[]) = 0
@@ -401,7 +398,11 @@ SELECT count(*)::bigint
 FROM experience_feedback
 WHERE workspace_id = $1
   AND status = 'awaiting_verification'
-  AND reporter_user_id = $2;
+  AND reporter_user_id = $2
+  AND (
+    sqlc.narg(visible_workspace_id)::uuid IS NULL
+    OR source_workspace_id = sqlc.narg(visible_workspace_id)
+  );
 
 -- name: CreateExperienceFeedbackEvent :one
 INSERT INTO experience_feedback_event (
@@ -509,7 +510,6 @@ WHERE workspace_id = sqlc.arg(workspace_id)
   AND (
     sqlc.narg(visible_workspace_id)::uuid IS NULL
     OR source_workspace_id = sqlc.narg(visible_workspace_id)
-    OR reporter_user_id = sqlc.narg(visible_user_id)
   )
 ORDER BY updated_at DESC, id
 LIMIT 1000;
@@ -550,7 +550,6 @@ WHERE u.id IN (
     AND (
       sqlc.narg(visible_workspace_id)::uuid IS NULL
       OR f.source_workspace_id = sqlc.narg(visible_workspace_id)
-      OR f.reporter_user_id = sqlc.narg(visible_user_id)
     )
 )
 ORDER BY u.name, u.id

@@ -282,13 +282,11 @@ func (a experienceFeedbackAccess) seesHub() bool { return a.isHubMember }
 func (a experienceFeedbackAccess) readsWholeHub() bool { return a.isHub }
 
 // canSee reports whether the viewer may read this row: from the hub
-// workspace, every feedback in the hub; from another workspace, feedback
-// sourced from that workspace plus what the viewer reported themselves.
+// workspace, every feedback in the hub; from any other workspace, only
+// feedback created in that workspace. Who reported it does not widen this —
+// feedback created in the hub stays in the hub (VTX-452).
 func (a experienceFeedbackAccess) canSee(row db.ExperienceFeedback) bool {
 	if a.readsWholeHub() {
-		return true
-	}
-	if uuidToString(row.ReporterUserID) == a.viewerID {
 		return true
 	}
 	return row.SourceWorkspaceID.Valid && row.SourceWorkspaceID == a.requestWS
