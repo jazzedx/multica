@@ -8,6 +8,7 @@ import {
   buildScenarioAssistantRequest,
   docsScenarioStorageKey,
   findDocsScenario,
+  isBlankDocsConversation,
   parseScenarioAssistantReply,
   readStoredDocsScenario,
   readSessionDocsScenario,
@@ -254,6 +255,13 @@ describe("VTX-339 docs scenarios", () => {
 
     window.localStorage.setItem(a, "not-a-scenario");
     expect(readStoredDocsScenario(a)).toBeNull();
+  });
+
+  it("treats a conversation as blank only without an active session and without history", () => {
+    expect(isBlankDocsConversation({ activeSessionId: null, hasMessages: false })).toBe(true);
+    expect(isBlankDocsConversation({ activeSessionId: "s-1", hasMessages: false })).toBe(false);
+    expect(isBlankDocsConversation({ activeSessionId: null, hasMessages: true })).toBe(false);
+    expect(isBlankDocsConversation({ activeSessionId: "s-1", hasMessages: true })).toBe(false);
   });
 
   it("persists the agent selection per workspace + scenario (+ project/requirement)", () => {
