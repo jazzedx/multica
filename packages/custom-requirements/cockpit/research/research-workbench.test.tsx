@@ -8,6 +8,13 @@ import type { WorkbenchRequirement } from "../workbench-model";
 import { GAP_QUESTION_PRIORITY_LABELS, GAP_QUESTION_TYPE_LABELS, RESEARCH_COPY } from "./copy";
 import { researchDraftStorageKey, serializeDraftEntries } from "./model";
 import {
+  emptyExtractionStore,
+  parseExtractionStore,
+  recordExtractionStart,
+  researchExtractionStorageKey,
+  serializeExtractionStore,
+} from "./extraction-model";
+import {
   applyReviewDecision,
   candidateFingerprint,
   emptyReviewStore,
@@ -2253,7 +2260,9 @@ describe("ResearchWorkbench output zone", () => {
     expect(
       firstRow.querySelector("[data-requirement-evidence]")?.getAttribute("data-requirement-evidence"),
     ).toBe("MAT-001#p-01");
-    expect(firstRow.querySelector("[data-requirement-evidence]")?.textContent).toBe("客户访谈 · p-01");
+    expect(firstRow.querySelector("[data-requirement-evidence]")?.textContent).toBe(
+      `客户访谈 · ${RESEARCH_COPY.evidence.paragraphPosition(1)}`,
+    );
     expect(
       firstRow.querySelector("[data-requirement-confirmer-label]")?.getAttribute(
         "data-requirement-confirmer-label",
@@ -3074,7 +3083,7 @@ describe("ResearchWorkbench visibility guardrails", () => {
     expect(mat2).toBeTruthy();
     expect(mat1.querySelector('[data-extraction-state="extracted"]')).toBeTruthy();
     expect(mat2.querySelector('[data-extraction-state="unextracted"]')).toBeTruthy();
-    expect(mat2.textContent).toContain(RESEARCH_COPY.materialUnextractedBadge);
+    expect(mat2.textContent).toContain(RESEARCH_COPY.materialReadyUnextractedBadge);
     expect(mat1.querySelectorAll('[data-extraction-state]')).toHaveLength(1);
     expect(mat2.querySelectorAll('[data-extraction-state]')).toHaveLength(1);
     expect(mat1.textContent).not.toContain("待归类");
@@ -3803,7 +3812,7 @@ describe("ResearchWorkbench assistant knowledge drafts", () => {
     expect(mat2.textContent).not.toContain("待归类");
     expect(mat3.querySelector('[data-extraction-state="unextracted"]')).toBeTruthy();
     expect(mat3.querySelectorAll('[data-extraction-state]')).toHaveLength(1);
-    expect(mat3.textContent).toContain(RESEARCH_COPY.materialUnextractedBadge);
+    expect(mat3.textContent).toContain(RESEARCH_COPY.materialReadyUnextractedBadge);
     expect(mat3.textContent).not.toContain("待归类");
 
     expect(document.querySelector("[data-material-filter]")).toBeNull();
@@ -4884,7 +4893,7 @@ describe("ResearchWorkbench topbar delivery, extraction badges and material mult
     expect(badgeOf("MAT-001")?.textContent).toContain(RESEARCH_COPY.materialExtractedBadge);
     expect(badgeOf("MAT-001")?.className).toContain("text-success");
     expect(badgeOf("MAT-002")?.getAttribute("data-extraction-state")).toBe("unextracted");
-    expect(badgeOf("MAT-002")?.textContent).toContain(RESEARCH_COPY.materialUnextractedBadge);
+    expect(badgeOf("MAT-002")?.textContent).toContain(RESEARCH_COPY.materialReadyUnextractedBadge);
     expect(badgeOf("MAT-002")?.className).toContain("text-info");
     expect(badgeOf("MAT-003")?.getAttribute("data-extraction-state")).toBe("extracted");
     expect(badgeOf("MAT-004")?.getAttribute("data-extraction-state")).toBe("unextracted");
@@ -6704,7 +6713,7 @@ describe("ResearchWorkbench knowledge extraction async lifecycle (MULT-174)", ()
     await waitFor(() => expect(cancelCalls).toBe(1));
     expect(screen.getByRole("button", { name: RESEARCH_COPY.retry })).toBeTruthy();
     expect(
-      within(detail).getByRole("button", { name: RESEARCH_COPY.materialReextract }),
+      within(detail).getByRole("button", { name: RESEARCH_COPY.materialExtractRetry }),
     ).toBeTruthy();
     expect(
       transport.seen.some(
@@ -9439,6 +9448,264 @@ describe("ResearchWorkbench media material states", () => {
     await waitFor(() => expect(document.querySelector('[data-material="MAT-002"]')).toBeNull());
     expect(mocks.request.mock.calls.filter(([path]) => String(path).endsWith("/knowledge-base")).length).toBeGreaterThanOrEqual(
       baseKnowledgeRequests,
+    );
+  });
+});
+
+describe("ResearchWorkbench material extraction failure persistence and retry (MULT-251)", () => {
+  const storageKey = () => researchExtractionStorageKey("ws-1", "p1");
+
+  async function openMaterialOneDetail() {
+    await waitForCatalog();
+    ensureMaterialsZone();
+    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+    return await screen.findByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
+  }
+
+  it("persists a retryable failure on the material row across reload and clears it after a successful manual retry", async () => {
+    mocks.draftsReply = { available: false, reason: "助手暂时不可用", retryable: true };
+    const first = renderWorkbench({ extractionRetryDelaysMs: [] });
+    const detail = await openMaterialOneDetail();
+    fireEvent.click(
+      within(detail).getByRole("button", { name: RESEARCH_COPY.materialReextract }),
+    );
+
+    await waitFor(() =>
+      expect(
+        document.querySelector(
+          '[data-material="MAT-001"] [data-extraction-state="extraction-failed-retryable"]',
+        ),
+      ).toBeTruthy(),
+    );
+    expect(parseExtractionStore(localStorage.getItem(storageKey())).materials["MAT-001"]).toMatchObject({
+      phase: "failed",
+      retryable: true,
+      reason: "助手暂时不可用",
+    });
+    expect(detail.querySelector('[data-extraction-state="extraction-failed-retryable"]')).toBeTruthy();
+    expect(detail.querySelector("[data-extract-reason]")?.textContent).toContain("助手暂时不可用");
+
+    const rowButton = document.querySelector('[data-material="MAT-001"]') as HTMLElement;
+    const rowRetry = document.querySelector(
+      `[data-material-extract-retry="MAT-001"]`,
+    ) as HTMLButtonElement;
+    expect(rowRetry).toBeTruthy();
+    expect(rowButton.contains(rowRetry)).toBe(false);
+    expect(rowButton.parentElement?.contains(rowRetry)).toBe(true);
+
+    first.unmount();
+    const second = renderWorkbench({ extractionRetryDelaysMs: [] });
+    await waitForCatalog();
+    ensureMaterialsZone();
+    await waitFor(() =>
+      expect(
+        document.querySelector(
+          '[data-material="MAT-001"] [data-extraction-state="extraction-failed-retryable"]',
+        ),
+      ).toBeTruthy(),
+    );
+    const retryAfterReload = document.querySelector(
+      '[data-material-extract-retry="MAT-001"]',
+    ) as HTMLButtonElement;
+    expect(retryAfterReload).toBeTruthy();
+    expect(retryAfterReload.disabled).toBe(false);
+
+    mocks.draftsReply = {
+      available: true,
+      entries: [
+        {
+          category: "business_rule",
+          title: "导出规则",
+          content: "客户希望支持导出。",
+          source: "MAT-001",
+          quote: "客户希望支持导出。",
+        },
+      ],
+    };
+    const rowPressedBeforeRetry = document
+      .querySelector('[data-material="MAT-001"]')
+      ?.getAttribute("aria-pressed");
+    fireEvent.click(retryAfterReload);
+    expect(
+      document.querySelector('[data-material="MAT-001"]')?.getAttribute("aria-pressed"),
+    ).toBe(rowPressedBeforeRetry);
+
+    expect(
+      await screen.findByText(RESEARCH_COPY.review.toastExtracted(1, 1)),
+    ).toBeTruthy();
+    await waitFor(() => expect(document.querySelectorAll("[data-review-card]")).toHaveLength(1));
+    expect(parseExtractionStore(localStorage.getItem(storageKey())).materials["MAT-001"]).toBeUndefined();
+    second.unmount();
+  });
+
+  it("auto-retries a retryable failure three times with backoff, then stops while keeping manual retry", async () => {
+    let submits = 0;
+    const fixture = catalogFixture();
+    const mat1 = (fixture.materials as Record<string, unknown>[])[0]!;
+    mat1.status = "待处理";
+    mat1.extracted = false;
+    mocks.catalog = fixture;
+    const baseRequest = mocks.request.getMockImplementation()!;
+    mocks.request.mockImplementation(async (path: string, init?: Record<string, unknown>) => {
+      if (path === "/api/workbench/knowledge-drafts") {
+        submits += 1;
+        return { available: false, reason: "助手暂时不可用", retryable: true };
+      }
+      return baseRequest(path, init);
+    });
+    renderWorkbench({ extractionRetryDelaysMs: [10, 10, 10] });
+    const detail = await openMaterialOneDetail();
+    fireEvent.click(
+      within(detail).getByRole("button", { name: RESEARCH_COPY.materialReextract }),
+    );
+
+    await waitFor(() => expect(submits).toBe(4), { timeout: 3000 });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    });
+    expect(submits).toBe(4);
+
+    await waitFor(() => {
+      const record = parseExtractionStore(localStorage.getItem(storageKey())).materials["MAT-001"];
+      expect(record).toMatchObject({
+        phase: "failed",
+        retryable: true,
+        autoRetries: 3,
+        nextRetryAt: null,
+      });
+    });
+    expect(
+      document.querySelector('[data-material="MAT-001"] [data-extraction-state="extraction-failed-retryable"]'),
+    ).toBeTruthy();
+    expect(detail.querySelector('[data-extract-auto-retry="3/3"]')?.textContent).toContain(
+      RESEARCH_COPY.materialExtractAutoRetryExhausted(3),
+    );
+    const manualRetry = detail.querySelector(
+      '[data-material-extract-retry="MAT-001"]',
+    ) as HTMLButtonElement;
+    expect(manualRetry).toBeTruthy();
+    expect(manualRetry.disabled).toBe(false);
+    expect(within(detail).getByRole("button", { name: RESEARCH_COPY.materialExtractRetry })).toBeTruthy();
+  });
+
+  it("does not auto-retry manual failures and renders the manual state with a hint", async () => {
+    let submits = 0;
+    const fixture = catalogFixture();
+    const mat1 = (fixture.materials as Record<string, unknown>[])[0]!;
+    mat1.status = "待处理";
+    mat1.extracted = false;
+    mocks.catalog = fixture;
+    const baseRequest = mocks.request.getMockImplementation()!;
+    mocks.request.mockImplementation(async (path: string, init?: Record<string, unknown>) => {
+      if (path === "/api/workbench/knowledge-drafts") {
+        submits += 1;
+        return { available: false, reason: "服务端未配置模型，助手不可用", retryable: false };
+      }
+      return baseRequest(path, init);
+    });
+    renderWorkbench({ extractionRetryDelaysMs: [10, 10, 10] });
+    const detail = await openMaterialOneDetail();
+    fireEvent.click(
+      within(detail).getByRole("button", { name: RESEARCH_COPY.materialReextract }),
+    );
+
+    await waitFor(() =>
+      expect(
+        document.querySelector(
+          '[data-material="MAT-001"] [data-extraction-state="extraction-failed-manual"]',
+        ),
+      ).toBeTruthy(),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+    expect(submits).toBe(1);
+    expect(
+      detail.querySelector('[data-extraction-state="extraction-failed-manual"]')?.getAttribute(
+        "data-extraction-failure",
+      ),
+    ).toBe("manual");
+    expect(detail.querySelector("[data-extraction-manual-hint]")?.textContent).toBe(
+      RESEARCH_COPY.materialExtractManualHints.modelUnconfigured,
+    );
+    expect(parseExtractionStore(localStorage.getItem(storageKey())).materials["MAT-001"]).toMatchObject({
+      phase: "failed",
+      retryable: false,
+      nextRetryAt: null,
+    });
+  });
+
+  it("reconciles an interrupted extracting record into a retryable failure on load", async () => {
+    const now = new Date();
+    localStorage.setItem(
+      storageKey(),
+      serializeExtractionStore(
+        recordExtractionStart(emptyExtractionStore(), "MAT-001", {
+          now,
+          trigger: "manual",
+        }),
+      ),
+    );
+    renderWorkbench({ extractionRetryDelaysMs: [] });
+    await waitForCatalog();
+    ensureMaterialsZone();
+    await waitFor(() =>
+      expect(
+        document.querySelector(
+          '[data-material="MAT-001"] [data-extraction-state="extraction-failed-retryable"]',
+        ),
+      ).toBeTruthy(),
+    );
+    expect(parseExtractionStore(localStorage.getItem(storageKey())).materials["MAT-001"]).toMatchObject({
+      phase: "failed",
+      retryable: true,
+      reason: RESEARCH_COPY.materialExtractInterrupted,
+      nextRetryAt: null,
+    });
+    expect(document.querySelector('[data-material-extract-retry="MAT-001"]')).toBeTruthy();
+  });
+
+  it("shows refinement counts on the overview and in the knowledge zone and jumps back to materials", async () => {
+    const fixture = catalogFixture();
+    (fixture.materials as Record<string, unknown>[]).push({
+      doc_id: "doc-mat-2",
+      doc_title: "MAT-002 现场录音",
+      revision: 1,
+      material_id: "MAT-002",
+      name: "现场录音",
+      material_type: "音视频",
+      source: "现场走访",
+      collected_at: "2026-12-02",
+      related_requirements: [],
+      status: "待处理",
+      searchable_text: "待整理录音",
+      issues: [],
+    });
+    mocks.catalog = fixture;
+    mocks.search = "project=p1&zone=overview";
+    renderWorkbench();
+    await waitForCatalog();
+
+    const overviewNotice = await waitFor(() => {
+      const node = document.querySelector("[data-overview-refinement]") as HTMLElement | null;
+      expect(node).toBeTruthy();
+      return node!;
+    });
+    expect(overviewNotice.textContent).toContain(RESEARCH_COPY.refinementNotice.overviewTitle(1));
+    expect(overviewNotice.querySelector("[data-overview-refinement-unextracted]")?.textContent).toContain("1");
+
+    fireEvent.click(document.querySelector('[data-zone="knowledge"]') as HTMLElement);
+    const knowledgeNotice = await waitFor(() => {
+      const node = document.querySelector("[data-knowledge-refinement-notice]") as HTMLElement | null;
+      expect(node).toBeTruthy();
+      return node!;
+    });
+    expect(knowledgeNotice.textContent).toContain(RESEARCH_COPY.refinementNotice.knowledgeTitle(1, 0));
+    fireEvent.click(knowledgeNotice.querySelector("[data-knowledge-refinement-go]") as HTMLElement);
+    await waitFor(() =>
+      expect(document.querySelector("[data-research-layout]")?.getAttribute("data-zone")).toBe(
+        "materials",
+      ),
     );
   });
 });

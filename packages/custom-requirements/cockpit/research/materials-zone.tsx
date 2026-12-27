@@ -3,7 +3,7 @@
 import * as React from "react";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import { Button } from "@multica/ui/components/ui/button";
-import { CircleCheck, CircleDashed, Clock, FolderGit, Plus, Search, X } from "@multica/ui/icons";
+import { FolderGit, Plus, Search, X } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { RESEARCH_COPY } from "./copy";
 import {
@@ -24,6 +24,14 @@ import {
   type MaterialStatusFilter,
 } from "./evidence-model";
 import { MaterialDetail } from "./material-detail";
+import {
+  materialRefinementState,
+  type ExtractionStore,
+} from "./extraction-model";
+import {
+  MaterialExtractionBadge,
+  MaterialExtractionRetryButton,
+} from "./material-extraction-status";
 
 const focusRing = "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 const navRowClass =
@@ -46,6 +54,8 @@ export interface MaterialsZoneProps {
   onSelectMaterials: (materialIds: readonly string[], selected: boolean) => void;
   pendingDrafts: readonly DraftKnowledgeEntry[];
   extractingMaterialIds: readonly string[];
+  extractionStore: ExtractionStore;
+  onRetryExtraction: (materialId: string) => void;
   onExtractMaterial: (material: DraftMaterialInput) => void;
   onCancelExtractMaterial: (materialId: string) => void;
   onCancelImport?: (materialId: string) => void;
@@ -75,6 +85,8 @@ export function MaterialsZone({
   onSelectMaterials,
   pendingDrafts,
   extractingMaterialIds,
+  extractionStore,
+  onRetryExtraction,
   onExtractMaterial,
   onCancelExtractMaterial,
   onCancelImport,
@@ -174,18 +186,11 @@ export function MaterialsZone({
     const active = selectedMaterialId === material.materialId;
     const draftPendingCount =
       pendingDraftCountByMaterial.get(material.materialId.trim().toUpperCase()) ?? 0;
-    const draftPending = draftPendingCount > 0;
-    const extracted = isMaterialExtracted(material, catalog);
-    const extractionState = draftPending
-      ? "draft-pending"
-      : extracted
-        ? "extracted"
-        : "unextracted";
-    const extractionLabel = draftPending
-      ? RESEARCH_COPY.materialDraftPendingBadge
-      : extracted
-        ? RESEARCH_COPY.materialExtractedBadge
-        : RESEARCH_COPY.materialUnextractedBadge;
+    const refinement = materialRefinementState(material, {
+      catalog,
+      extraction: extractionStore,
+      pendingDraftCount: draftPendingCount,
+    });
     const selected = Boolean(
       material.materialId && selectedMaterialIds.includes(material.materialId),
     );
@@ -215,27 +220,12 @@ export function MaterialsZone({
           >
             <span className="min-w-0 flex-1">
               <span className="flex min-w-0 items-start gap-1">
-                <span
-                  data-extraction-state={extractionState}
-                  data-draft-pending-count={draftPending ? draftPendingCount : undefined}
-                  title={extractionLabel}
-                  className={cn(
-                    "mt-0.5 inline-flex shrink-0 items-center",
-                    draftPending
-                      ? "text-warning"
-                      : extracted
-                        ? "text-success"
-                        : "text-info",
-                  )}
-                >
-                  {draftPending ? (
-                    <Clock className="size-3.5" aria-hidden="true" />
-                  ) : extracted ? (
-                    <CircleCheck className="size-3.5" aria-hidden="true" />
-                  ) : (
-                    <CircleDashed className="size-3.5" aria-hidden="true" />
-                  )}
-                  <span className="sr-only">{extractionLabel}</span>
+                <span className="mt-0.5 flex shrink-0 items-center">
+                  <MaterialExtractionBadge
+                    materialId={material.materialId}
+                    state={refinement}
+                    variant="row"
+                  />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="line-clamp-2 min-w-0 break-words">
@@ -253,6 +243,13 @@ export function MaterialsZone({
               </span>
             </span>
           </button>
+          <MaterialExtractionRetryButton
+            materialId={material.materialId}
+            state={refinement}
+            variant="row"
+            disabled={refinement.kind === "extracting"}
+            onRetry={onRetryExtraction}
+          />
         </div>
       </li>
     );
@@ -535,6 +532,12 @@ export function MaterialsZone({
               extracting={extractingMaterialIds.includes(
                 selectedMaterial.materialId.trim().toUpperCase(),
               )}
+              refinementState={materialRefinementState(selectedMaterial, {
+                catalog,
+                extraction: extractionStore,
+                pendingDraftCount:
+                  pendingDraftCountByMaterial.get(selectedMaterial.materialId.trim().toUpperCase()) ?? 0,
+              })}
               refreshKnowledgeBase={refreshKnowledgeBase}
               onExtractMaterial={onExtractMaterial}
               onCancelExtract={() => onCancelExtractMaterial(selectedMaterial.materialId)}

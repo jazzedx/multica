@@ -903,3 +903,32 @@ describe("overview time formatting and project lead", () => {
     expect(projectLeadDisplayName({ lead_type: null, lead_id: null }, members)).toBeNull();
   });
 });
+describe("buildResearchOverview refinement passthrough", () => {
+  it("preserves a full refinement summary and ignores partial coverage input", () => {
+    const refinement = {
+      readyCount: 3,
+      extractedCount: 1,
+      draftPendingCount: 1,
+      extractingCount: 1,
+      failedRetryableCount: 0,
+      failedManualCount: 0,
+      unextractedReadyCount: 0,
+      notExtractableCount: 0,
+      parseFailedCount: 0,
+      parsingCount: 0,
+    };
+    const full = buildResearchOverview({
+      catalog: catalogFixture({ materials: 3 }),
+      candidates: [],
+      refinement,
+    });
+    expect(full.refinement).toEqual(refinement);
+    const partial = buildResearchOverview({
+      catalog: catalogFixture({ materials: 3 }),
+      candidates: [],
+      refinement: { unextractedReadyCount: 2 },
+    });
+    expect(partial.refinement).toBeNull();
+    expect(partial.coverage.refinement.unextracted).toBe(2);
+  });
+});

@@ -118,17 +118,64 @@ describe("studio-model context capsules", () => {
     });
     expect(counts).toEqual({
       materials: 2,
+      materialFound: 1,
+      materialMissing: 1,
       knowledge: 4,
+      knowledgeConfirmed: 1,
+      knowledgePending: 2,
+      knowledgeMissing: 1,
+      knowledgeDeprecated: 0,
       pendingKnowledge: 2,
       openQuestions: 1,
       stageDocs: 1,
     });
   });
 
+  it("splits deprecated and missing knowledge and keeps OQ out of the knowledge count", () => {
+    const counts = buildStudioContextCapsules({
+      materials: [],
+      knowledge: [
+        { id: "BR-001", title: "规则", status: "已确认", found: true, categoryKey: "br" },
+        { id: "BR-002", title: "废弃规则", status: "已废弃", found: true, categoryKey: "br" },
+        { id: "XX-1", title: "", status: "", found: false, categoryKey: null },
+        { id: "OQ-001", title: "支付？", status: "待确认", found: true, categoryKey: "oq" },
+      ],
+      openQuestions: [
+        { id: "OQ-001", title: "支付？", status: "待确认", found: true, categoryKey: "oq" },
+      ],
+      stageDocs: [],
+    });
+    expect(counts).toEqual({
+      materials: 0,
+      materialFound: 0,
+      materialMissing: 0,
+      knowledge: 3,
+      knowledgeConfirmed: 1,
+      knowledgePending: 0,
+      knowledgeMissing: 1,
+      knowledgeDeprecated: 1,
+      pendingKnowledge: 0,
+      openQuestions: 1,
+      stageDocs: 0,
+    });
+  });
+
   it("returns zeros for an empty package", () => {
     expect(
       buildStudioContextCapsules({ materials: [], knowledge: [], openQuestions: [], stageDocs: [] }),
-    ).toEqual({ materials: 0, knowledge: 0, pendingKnowledge: 0, openQuestions: 0, stageDocs: 0 });
+    ).toEqual({
+      materials: 0,
+      materialFound: 0,
+      materialMissing: 0,
+      knowledge: 0,
+      knowledgeConfirmed: 0,
+      knowledgePending: 0,
+      knowledgeMissing: 0,
+      knowledgeDeprecated: 0,
+      pendingKnowledge: 0,
+      openQuestions: 0,
+      stageDocs: 0,
+    });
   });
 });
 
