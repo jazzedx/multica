@@ -544,7 +544,7 @@ func (h *Handler) experienceFeedbackItems(r *http.Request, acc experienceFeedbac
 	// A viewer outside the hub sees a linked task read-only when the task is
 	// visible to them (no private project of the hub hides it). Hub members
 	// open the task in the hub itself.
-	links := h.feedbackLinks(r, rows, prefix, !acc.seesHub())
+	links := h.feedbackLinks(r, rows, prefix, !acc.isHub)
 	ids := db.ListFeedbackActorNamesParams{WorkspaceID: wsID}
 	feedbackIDs := make([]pgtype.UUID, 0, len(rows))
 	for _, row := range rows {
@@ -698,7 +698,7 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	admin := experienceFeedbackCanTriage(acc, member.Role)
-	filters, ok := experienceFeedbackListFilters(r, viewerUserID, admin, acc.seesHub())
+	filters, ok := experienceFeedbackListFilters(r, viewerUserID, admin, acc.readsWholeHub())
 	if !ok {
 		writeError(w, http.StatusForbidden, "forbidden")
 		return
@@ -710,7 +710,7 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 		}
 		filters.LinkedIssueID = id
 	}
-	if !acc.seesHub() {
+	if !acc.readsWholeHub() {
 		filters.VisibleWorkspaceID = wsUUID
 		filters.VisibleUserID = parseUUID(viewerUserID)
 	}
@@ -878,7 +878,7 @@ func (h *Handler) ListExperienceFeedbackReporters(w http.ResponseWriter, r *http
 		return
 	}
 	params := db.ListExperienceFeedbackReportersParams{WorkspaceID: acc.storageWS}
-	if !acc.seesHub() {
+	if !acc.readsWholeHub() {
 		params.VisibleWorkspaceID = wsUUID
 		params.VisibleUserID = parseUUID(viewerUserID)
 	}
@@ -917,7 +917,7 @@ func (h *Handler) GetExperienceFeedbackSummary(w http.ResponseWriter, r *http.Re
 	// Counts always cover what the viewer may see: the whole hub for hub
 	// members, their visible slice for everyone else.
 	var visibleWorkspaceID, visibleUserID pgtype.UUID
-	if !acc.seesHub() {
+	if !acc.readsWholeHub() {
 		visibleWorkspaceID = wsUUID
 		visibleUserID = userID
 	}
@@ -969,7 +969,7 @@ func (h *Handler) GetExperienceFeedbackSummary(w http.ResponseWriter, r *http.Re
 		return
 	}
 	sources := []ExperienceFeedbackSourceView{}
-	if acc.seesHub() && acc.hubEnabled {
+	if acc.readsWholeHub() && acc.hubEnabled {
 		rows, err := h.Queries.ListExperienceFeedbackSources(r.Context(), acc.storageWS)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to summarize feedback")
