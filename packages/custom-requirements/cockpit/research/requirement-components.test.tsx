@@ -426,7 +426,7 @@ describe("RequirementDetailPanel", () => {
     const panel = document.querySelector('[data-requirement-detail="MULT-101"]') as HTMLElement;
     const sourceLine = panel.querySelector("[data-requirement-source-line]") as HTMLElement;
     expect(sourceLine.textContent).toBe(
-      "来源 客户访谈 · p-03 · 创建于 2026-12-20 · 最近更新 2026-12-25 10:05",
+      "来源 客户访谈 · 第 3 段 · 创建于 2026-12-20 · 最近更新 2026-12-25 10:05",
     );
 
     const flow = panel.querySelector("[data-requirement-flow]") as HTMLElement;

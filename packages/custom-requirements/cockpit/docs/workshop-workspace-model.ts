@@ -15,6 +15,8 @@ import {
   type DocsCatalog,
 } from "./model";
 
+export { buildWorkshopBasisCounts, type WorkshopBasisCounts } from "./count-model";
+
 /**
  * MULT-133 pure projections for the conversational docs workshop workspace:
  * four-step progress, context capsules, right-rail preview/citations/versions

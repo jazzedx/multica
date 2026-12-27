@@ -13,6 +13,8 @@ import { attachmentMediaKind, hasResolvableMaterialAttachment, isLockedEntry, kn
 import { isMaterialParseReady, materialSpeakerSummary, parseMaterialMeta, resolveMaterialParagraphs } from "./evidence-model";
 import { retryMaterialParse, supplementMaterialBody } from "./evidence-pipeline";
 import { MaterialParagraphs } from "./material-paragraphs";
+import { MaterialExtractionStatus } from "./material-extraction-status";
+import type { MaterialRefinementState } from "./extraction-model";
 import { pageState } from "./knowledge-model";
 import { createEvidenceIo } from "./evidence-io";
 
@@ -84,6 +86,7 @@ export interface MaterialDetailProps {
   catalog: ProjectKnowledgeBase;
   material: KnowledgeBaseMaterial;
   extracting: boolean;
+  refinementState: MaterialRefinementState;
   refreshKnowledgeBase: () => void;
   onExtractMaterial: (material: {
     materialId: string;
@@ -103,6 +106,7 @@ export function MaterialDetail({
   catalog,
   material,
   extracting,
+  refinementState,
   refreshKnowledgeBase,
   onExtractMaterial,
   onCancelExtract,
@@ -305,7 +309,11 @@ export function MaterialDetail({
                 })
               }
             >
-              {extracting ? RESEARCH_COPY.materialGeneratingDrafts : RESEARCH_COPY.materialReextract}
+              {extracting
+                ? RESEARCH_COPY.materialGeneratingDrafts
+                : refinementState.kind === "extraction_failed"
+                  ? RESEARCH_COPY.materialExtractRetry
+                  : RESEARCH_COPY.materialReextract}
             </Button>
             {extracting ? (
               <Button
@@ -555,28 +563,26 @@ export function MaterialDetail({
         <p data-anchor-hint className="min-w-0 break-words text-caption text-muted-foreground">
           {RESEARCH_COPY.evidence.anchorHint}
         </p>
+        <MaterialExtractionStatus
+          materialId={material.materialId}
+          state={refinementState}
+          variant="detail"
+          disabled={!canExtract || extracting}
+          onRetry={() =>
+            onExtractMaterial({
+              materialId: material.materialId,
+              searchableText: material.searchableText,
+              relatedRequirements: material.relatedRequirements,
+              attachments: extractionAttachments,
+            })
+          }
+        />
         <MaterialParagraphs
           materialId={material.materialId}
           paragraphs={paragraphs}
           highlightAnchor={highlightAnchor}
         />
         <p className="min-w-0 break-words text-caption text-muted-foreground">{RESEARCH_COPY.materialDraftHint}</p>
-        {extracting ? (
-          <p
-            role="status"
-            aria-live="polite"
-            data-extract-status
-            className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground"
-          >
-            <LoaderCircle className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-            <span
-              className="min-w-0 truncate"
-              title={RESEARCH_COPY.materialExtractGenerating(material.materialId)}
-            >
-              {RESEARCH_COPY.materialExtractGenerating(material.materialId)}
-            </span>
-          </p>
-        ) : null}
       </section>
 
       <section aria-label={RESEARCH_COPY.materialAttachmentsTitle} className="grid min-w-0 grid-cols-1 gap-2">

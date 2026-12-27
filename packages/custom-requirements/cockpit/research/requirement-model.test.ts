@@ -477,7 +477,7 @@ describe("requirement display helpers", () => {
   it("resolves evidence labels against the catalog and falls back to stable ids", () => {
     const summary = firstRequirementEvidence("## 来源追溯\n\n- 素材：MAT-001#p-02");
     expect(requirementEvidenceDisplay(evidenceCatalog(), summary)).toEqual({
-      label: "客户访谈 · p-02",
+      label: "客户访谈 · 第 2 段",
       anchor: "p-02",
       evidence: summary,
     });
