@@ -22,6 +22,7 @@ import { GlobalSearchDialog } from "./global-search";
 import { DocsChatShell } from "./docs-chat-shell";
 import type { DocsScenarioId } from "./scenario-model";
 import { DocsArtifactPanel } from "./docs-artifact-panel";
+import type { ArtifactSummary } from "./docs-artifact-panel-model";
 import { DocsSplitArtifactPanel } from "./docs-split-artifact-panel";
 import type { RequirementPrdSource } from "../requirement-context";
 import {
@@ -514,6 +515,7 @@ export function DocsWorkbench({
     locateId: string | null;
     nonce: number;
   } | null>(null);
+  const [artifactSummary, setArtifactSummary] = useState<ArtifactSummary | null>(null);
   const [docDetails, setDocDetails] = useState<
     Record<string, StageDocDetailSnapshot | null>
   >({});
@@ -632,6 +634,18 @@ export function DocsWorkbench({
         null)
       : null;
   const selectedRowId = selectedRow?.id ?? null;
+  const handleArtifactSummary = useCallback((next: ArtifactSummary | null) => {
+    setArtifactSummary((prev) =>
+      prev?.docId === next?.docId &&
+      prev?.revision === next?.revision &&
+      prev?.status === next?.status
+        ? prev
+        : next,
+    );
+  }, []);
+  useEffect(() => {
+    setArtifactSummary(null);
+  }, [selectedRow?.id, locatedArtifact]);
   const focusSelectedRow = reviewRequirementId
     ? (allRequirements.find((row) => row.id === reviewRequirementId) ?? selectedRow ?? null)
     : selectedRow;
@@ -2998,6 +3012,8 @@ export function DocsWorkbench({
               />
             ) : null
           }
+          artifactSummary={artifactSummary}
+          artifactContentOwnsHeader={!locatedArtifact && Boolean(selectedRow)}
           artifactContent={
             selectedRow ? (
               <DocsArtifactPanel
@@ -3008,6 +3024,7 @@ export function DocsWorkbench({
                 onOpenPending={() => selectCategory("pending")}
                 onChanged={onChanged}
                 onRefreshCatalog={knowledgeBase.refresh}
+                onSummaryChange={handleArtifactSummary}
               />
             ) : undefined
           }

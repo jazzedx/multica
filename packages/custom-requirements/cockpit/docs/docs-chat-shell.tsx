@@ -12,6 +12,11 @@ import { AssistantPickerView } from "../assistant-picker";
 import { assistantInitial, findMikaAgent } from "../assistant-picker-model";
 import { DOCS_COPY } from "./copy";
 import { DocsShellSidebar, type DocsShellEpicSummary } from "./docs-shell-sidebar";
+import { ArtifactChromeContext } from "./artifact-chrome";
+import {
+  artifactNarrowSummaryLabel,
+  type ArtifactSummary,
+} from "./docs-artifact-panel-model";
 import {
   DOCS_DEFAULT_SCENARIO_ID,
   DOCS_SCENARIOS,
@@ -88,6 +93,10 @@ export interface DocsChatShellProps {
   tour?: ReactNode;
   /** PRD scenario main artifact (DocsArtifactPanel); falls back to the PRD empty state when omitted. */
   artifactContent?: ReactNode;
+  /** Current artifact summary used by the narrow-width artifact trigger. */
+  artifactSummary?: ArtifactSummary | null;
+  /** `artifactContent` renders its own single document header (DocsArtifactPanel). */
+  artifactContentOwnsHeader?: boolean;
   /** Located document card (search / index target); takes priority over all scenario artifacts. */
   locatedArtifactContent?: ReactNode;
   /** Scenario-specific artifact (e.g. the split suggestion panel of 「需求拆分建议」). */
@@ -158,10 +167,13 @@ function ArtifactBody({
   content,
   generating,
   error,
+  ownsBody = false,
 }: {
   content?: ReactNode;
   generating?: { artifactName: string } | null;
   error?: ArtifactErrorNotice | null;
+  /** The content renders its own scrolling `data-artifact-body` container. */
+  ownsBody?: boolean;
 }) {
   if (generating) {
     const title = DOCS_COPY.shell.artifactGeneratingTitle(generating.artifactName);
@@ -180,9 +192,13 @@ function ArtifactBody({
             />
             <span className="min-w-0 truncate">{title}</span>
           </div>
-          <div data-artifact-body className="min-h-0 flex-1 overflow-y-auto p-3">
-            {content}
-          </div>
+          {ownsBody ? (
+            content
+          ) : (
+            <div data-artifact-body className="min-h-0 flex-1 overflow-y-auto p-3">
+              {content}
+            </div>
+          )}
         </>
       );
     }
@@ -211,9 +227,13 @@ function ArtifactBody({
     return (
       <>
         {errorBar}
-        <div data-artifact-body className="min-h-0 flex-1 overflow-y-auto p-3">
-          {content}
-        </div>
+        {ownsBody ? (
+          content
+        ) : (
+          <div data-artifact-body className="min-h-0 flex-1 overflow-y-auto p-3">
+            {content}
+          </div>
+        )}
       </>
     );
   }
@@ -263,6 +283,8 @@ export function DocsChatShell({
   onOpenFocusReview,
   tour,
   artifactContent,
+  artifactSummary,
+  artifactContentOwnsHeader,
   locatedArtifactContent,
   renderScenarioArtifact,
   onOpenEpicPicker,
@@ -410,6 +432,15 @@ export function DocsChatShell({
           requirementIssueId: requirementIssueId ?? null,
         })
       : null;
+  const contentOwnsHeader =
+    Boolean(artifactContentOwnsHeader) &&
+    scenarioId === "prd" &&
+    !locatedArtifactContent;
+  const artifactToggleLabel = artifactNarrowSummaryLabel(artifactSummary ?? null, {
+    open: DOCS_COPY.shell.artifactOpen,
+    signed: DOCS_COPY.artifactPanel.statusSigned,
+    awaiting: DOCS_COPY.artifactPanel.statusAwaiting,
+  });
   const generating =
     scenarioChat.sending || !!controller.pendingTaskId
       ? { artifactName: scenario.artifactName }
@@ -950,7 +981,7 @@ export function DocsChatShell({
             className="xl:hidden"
             onClick={() => setArtifactDrawerOpen(true)}
           >
-            {DOCS_COPY.shell.artifactOpen}
+            {artifactToggleLabel}
           </Button>
         </header>
 
@@ -1028,16 +1059,34 @@ export function DocsChatShell({
         data-artifact-panel
         className="hidden w-[480px] shrink-0 flex-col border-l border-border bg-background xl:flex"
       >
-        <div className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-1.5">
-          <p data-artifact-panel-title className="text-body font-medium">
-            {artifactTitle}
-          </p>
-        </div>
-        <ArtifactBody
-          content={activeArtifactContent}
-          generating={generating}
-          error={artifactError}
-        />
+        {contentOwnsHeader ? (
+          <ArtifactChromeContext.Provider
+            value={{
+              surface: "panel",
+              shellLabel: DOCS_COPY.shell.artifactPanelTitle,
+            }}
+          >
+            <ArtifactBody
+              content={activeArtifactContent}
+              generating={generating}
+              error={artifactError}
+              ownsBody
+            />
+          </ArtifactChromeContext.Provider>
+        ) : (
+          <>
+            <div className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-1.5">
+              <p data-artifact-panel-title className="text-body font-medium">
+                {artifactTitle}
+              </p>
+            </div>
+            <ArtifactBody
+              content={activeArtifactContent}
+              generating={generating}
+              error={artifactError}
+            />
+          </>
+        )}
       </aside>
 
       {artifactDrawerOpen ? (
@@ -1054,26 +1103,46 @@ export function DocsChatShell({
             data-artifact-drawer
             className="fixed inset-y-0 right-0 z-40 flex w-[480px] max-w-[92vw] flex-col border-l border-border bg-background shadow-xl"
           >
-            <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
-              <p data-artifact-drawer-title className="text-body font-medium">
-                {artifactTitle}
-              </p>
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                data-artifact-close
-                onClick={closeArtifact}
-                className={cn(focusRing())}
+            {contentOwnsHeader ? (
+              <ArtifactChromeContext.Provider
+                value={{
+                  surface: "drawer",
+                  shellLabel: DOCS_COPY.shell.artifactPanelTitle,
+                  onClose: closeArtifact,
+                  closeLabel: DOCS_COPY.shell.artifactClose,
+                }}
               >
-                {DOCS_COPY.shell.artifactClose}
-              </Button>
-            </div>
-            <ArtifactBody
-              content={activeArtifactContent}
-              generating={generating}
-              error={artifactError}
-            />
+                <ArtifactBody
+                  content={activeArtifactContent}
+                  generating={generating}
+                  error={artifactError}
+                  ownsBody
+                />
+              </ArtifactChromeContext.Provider>
+            ) : (
+              <>
+                <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
+                  <p data-artifact-drawer-title className="text-body font-medium">
+                    {artifactTitle}
+                  </p>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    data-artifact-close
+                    onClick={closeArtifact}
+                    className={cn(focusRing())}
+                  >
+                    {DOCS_COPY.shell.artifactClose}
+                  </Button>
+                </div>
+                <ArtifactBody
+                  content={activeArtifactContent}
+                  generating={generating}
+                  error={artifactError}
+                />
+              </>
+            )}
           </aside>
         </>
       ) : null}

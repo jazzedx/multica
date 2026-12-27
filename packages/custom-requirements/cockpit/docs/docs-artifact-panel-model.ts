@@ -236,3 +236,155 @@ export function artifactVersionLabel(version: number): string {
 export function artifactHeaderTitle(kindLabel: string, requirementTitle: string): string {
   return requirementTitle.trim() ? `${kindLabel} · ${requirementTitle.trim()}` : kindLabel;
 }
+
+export interface ArtifactSummary {
+  docId: string;
+  /** Latest document revision. */
+  revision: number | null;
+  status: ArtifactSignatureState;
+}
+
+export interface ArtifactVersionMenuOption {
+  number: number;
+  label: string;
+  message: string;
+  action: "create" | "edit" | "restore";
+  updatedAt: string | null;
+  isLatest: boolean;
+}
+
+export type ArtifactVersionView =
+  | {
+      mode: "latest";
+      readOnly: false;
+      title: string;
+      content: string;
+      revision: number | null;
+      updatedAt: string | null;
+    }
+  | {
+      mode: "history";
+      readOnly: true;
+      title: string;
+      content: string;
+      revision: number;
+      updatedAt: string | null;
+    }
+  | { mode: "loading"; readOnly: true }
+  | { mode: "unavailable"; readOnly: true; reason: "not_found" | "error" };
+
+/** Version menu rows: newest first, deduplicated, with a fallback latest row. */
+export function artifactVersionMenuOptions(
+  versions: readonly {
+    number: number;
+    message: string;
+    action: "create" | "edit" | "restore";
+    updatedAt?: string | null;
+  }[],
+  latestRevision: number | null,
+): ArtifactVersionMenuOption[] {
+  const seen = new Set<number>();
+  const options: ArtifactVersionMenuOption[] = [];
+  for (const version of [...versions].sort((a, b) => b.number - a.number)) {
+    if (seen.has(version.number)) continue;
+    seen.add(version.number);
+    options.push({
+      number: version.number,
+      label: artifactVersionLabel(version.number),
+      message: version.message,
+      action: version.action,
+      updatedAt: version.updatedAt ?? null,
+      isLatest: latestRevision !== null && version.number === latestRevision,
+    });
+  }
+  if (latestRevision !== null && !seen.has(latestRevision)) {
+    options.push({
+      number: latestRevision,
+      label: artifactVersionLabel(latestRevision),
+      message: "",
+      action: "edit",
+      updatedAt: null,
+      isLatest: true,
+    });
+    options.sort((a, b) => b.number - a.number);
+  }
+  return options;
+}
+
+/** Decides whether the panel shows the latest doc, a read-only version, or a fallback. */
+export function artifactVersionView(input: {
+  viewingVersion: number | null;
+  latest: {
+    title: string;
+    content: string;
+    revision: number;
+    updatedAt?: string | null;
+  } | null;
+  version: {
+    number: number;
+    title: string;
+    content?: string;
+    updatedAt?: string | null;
+  } | null
+  | undefined;
+  loading: boolean;
+  error: unknown;
+  notFound: boolean;
+}): ArtifactVersionView {
+  if (input.viewingVersion === null) {
+    if (!input.latest) return { mode: "loading", readOnly: true };
+    return {
+      mode: "latest",
+      readOnly: false,
+      title: input.latest.title,
+      content: input.latest.content,
+      revision: input.latest.revision,
+      updatedAt: input.latest.updatedAt ?? null,
+    };
+  }
+  if (input.loading) return { mode: "loading", readOnly: true };
+  if (input.error && !input.notFound) {
+    return { mode: "unavailable", readOnly: true, reason: "error" };
+  }
+  const version = input.version;
+  if (input.notFound || !version || version.content == null) {
+    return { mode: "unavailable", readOnly: true, reason: "not_found" };
+  }
+  return {
+    mode: "history",
+    readOnly: true,
+    title: version.title,
+    content: version.content,
+    revision: version.number,
+    updatedAt: version.updatedAt ?? null,
+  };
+}
+
+/** Local save time (`HH:mm`, `MM-DD HH:mm`, or `YYYY-MM-DD HH:mm`); null when unreadable. */
+export function artifactSavedAtValue(
+  updatedAt: string | null | undefined,
+  now: Date = new Date(),
+): string | null {
+  if (!updatedAt) return null;
+  const date = new Date(updatedAt);
+  if (Number.isNaN(date.getTime()) || Number.isNaN(now.getTime())) return null;
+  const pad = (part: number) => String(part).padStart(2, "0");
+  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  const sameYear = date.getFullYear() === now.getFullYear();
+  if (sameYear && date.getMonth() === now.getMonth() && date.getDate() === now.getDate()) {
+    return time;
+  }
+  if (sameYear) return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${time}`;
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${time}`;
+}
+
+/** Narrow-width artifact trigger copy: 产物 / 产物 · v3 / 产物 · 待签认 / 产物 · v3 待签认. */
+export function artifactNarrowSummaryLabel(
+  summary: ArtifactSummary | null,
+  labels: { open: string; signed: string; awaiting: string },
+): string {
+  if (!summary) return labels.open;
+  const status = summary.status === "signed" ? labels.signed : labels.awaiting;
+  if (summary.revision === null) return `${labels.open} · ${status}`;
+  return `${labels.open} · ${artifactVersionLabel(summary.revision)} ${status}`;
+}
