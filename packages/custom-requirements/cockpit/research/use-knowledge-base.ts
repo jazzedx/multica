@@ -18,6 +18,8 @@ export interface ProjectKnowledgeBaseState {
   error: unknown;
   refresh: () => void;
   refetch: () => Promise<ProjectKnowledgeBase | undefined>;
+  /** Idempotently ensures the project knowledge base catalog exists. */
+  ensureReady: () => Promise<void>;
 }
 
 /**
@@ -29,6 +31,10 @@ export function useProjectKnowledgeBase(
   projectId: string | null | undefined,
 ): ProjectKnowledgeBaseState {
   const queryClient = useQueryClient();
+  const queryClientRef = useRef(queryClient);
+  queryClientRef.current = queryClient;
+  const projectIdRef = useRef<string | null | undefined>(projectId);
+  projectIdRef.current = projectId;
   const key = knowledgeBaseKeys.project(wsId ?? "", projectId ?? "");
   const enabled = Boolean(wsId && projectId);
   const query = useQuery({
@@ -38,11 +44,34 @@ export function useProjectKnowledgeBase(
     staleTime: 0,
     refetchOnWindowFocus: true,
   });
+  const ensureInFlightRef = useRef<{
+    projectId: string;
+    promise: Promise<ProjectKnowledgeBase>;
+  } | null>(null);
+  const wsIdRef = useRef(wsId);
+  wsIdRef.current = wsId;
+  const runEnsure = useCallback((): Promise<ProjectKnowledgeBase> => {
+    if (!projectId) return Promise.reject(new Error("missing project"));
+    const inFlight = ensureInFlightRef.current;
+    if (inFlight && inFlight.projectId === projectId) return inFlight.promise;
+    const targetProjectId = projectId;
+    const targetKey = knowledgeBaseKeys.project(wsIdRef.current ?? "", targetProjectId);
+    const promise = ensureProjectKnowledgeBase(targetProjectId).then((catalog) => {
+      // The resolved catalog always lands on the key of the project that
+      // requested it, never on whichever project happens to be active now.
+      queryClientRef.current.setQueryData(targetKey, catalog);
+      return catalog;
+    });
+    const entry = { projectId: targetProjectId, promise };
+    ensureInFlightRef.current = entry;
+    const clear = () => {
+      if (ensureInFlightRef.current === entry) ensureInFlightRef.current = null;
+    };
+    void promise.then(clear, clear);
+    return promise;
+  }, [projectId]);
   const ensure = useMutation({
-    mutationFn: () => ensureProjectKnowledgeBase(projectId!),
-    onSuccess: (catalog) => {
-      queryClient.setQueryData(key, catalog);
-    },
+    mutationFn: () => runEnsure(),
   });
   const autoEnsured = useRef<string | null>(null);
 
@@ -71,6 +100,20 @@ export function useProjectKnowledgeBase(
   }, [ensure, key, projectId, queryClient, refetch]);
 
   const initializing = Boolean(query.data && !query.data.exists && ensure.isPending);
+  const ensureReady = useCallback(async (): Promise<void> => {
+    if (!projectId) return;
+    const targetProjectId = projectId;
+    const targetKey = knowledgeBaseKeys.project(wsId ?? "", targetProjectId);
+    const cached = queryClient.getQueryData<ProjectKnowledgeBase>(targetKey);
+    if (cached?.exists === true) return;
+    const fresh = await runEnsure();
+    // A fast project switch while the POST was in flight: the fresh catalog
+    // already landed on its own project key inside `runEnsure`; do not touch
+    // or invalidate the now-active project's cache.
+    if (projectIdRef.current !== targetProjectId) return;
+    queryClient.setQueryData(targetKey, fresh);
+    await queryClient.invalidateQueries({ queryKey: targetKey });
+  }, [projectId, queryClient, runEnsure, wsId]);
   return {
     catalog: query.data ?? null,
     isLoading: query.isLoading || initializing,
@@ -78,6 +121,7 @@ export function useProjectKnowledgeBase(
     error: query.error ?? ensure.error,
     refresh,
     refetch: refetchNow,
+    ensureReady,
   };
 }
 

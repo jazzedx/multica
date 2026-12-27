@@ -51,6 +51,14 @@ const mocks = vi.hoisted(() => ({
   precheckReport: null as unknown,
   precheckError: null as unknown,
   precheckRequests: [] as { issueId: string; gateId: string }[],
+  decisionRequest: null as {
+    issueId: string;
+    gateId: string;
+    itemId: string;
+    optionId: string;
+  } | null,
+  decisionError: null as unknown,
+  onDecision: null as ((body: Record<string, unknown>) => void) | null,
   createdIssueInput: null as unknown,
   onSelectRequirement: vi.fn(),
   onChanged: vi.fn(),
@@ -272,6 +280,7 @@ function requirementRow(overrides: Partial<WorkbenchRequirement> & { id: string 
     status: "需求调研",
     priority: "必达",
     specStatus: "draft",
+    approvedGates: [],
     openQuestions: 0,
     slices: { done: 0, total: 0 },
     todos: [],
@@ -563,24 +572,30 @@ function renderWorkbench(
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
   });
-  const result = render(
+  const props: DocsWorkbenchProps = {
+    wsId: "ws-1",
+    project: PROJECT,
+    requirements: ROWS,
+    selected: null,
+    prd: null,
+    onSelectRequirement: mocks.onSelectRequirement,
+    onChanged: mocks.onChanged,
+    onOpenWorkbench: mocks.onOpenWorkbench,
+    onOpenResearchWorkbench: mocks.onOpenResearchWorkbench,
+    ...overrides,
+  };
+  const build = () => (
     <QueryClientProvider client={client}>
-      <DocsWorkbench
-        wsId="ws-1"
-        project={PROJECT}
-        requirements={ROWS}
-        selected={null}
-        prd={null}
-        onSelectRequirement={mocks.onSelectRequirement}
-        onChanged={mocks.onChanged}
-        onOpenWorkbench={mocks.onOpenWorkbench}
-        onOpenResearchWorkbench={mocks.onOpenResearchWorkbench}
-        {...overrides}
-      />
-    </QueryClientProvider>,
+      <DocsWorkbench {...props} />
+    </QueryClientProvider>
   );
+  const result = render(build());
+  const rerenderWith = (next: Partial<DocsWorkbenchProps>) => {
+    Object.assign(props, next);
+    result.rerender(build());
+  };
   if (options.openContext !== false) openContext();
-  return result;
+  return { ...result, rerenderWith };
 }
 
 function enterSecondaryShell() {
@@ -674,6 +689,9 @@ beforeEach(() => {
   mocks.precheckReport = null;
   mocks.precheckError = null;
   mocks.precheckRequests = [];
+  mocks.decisionRequest = null;
+  mocks.decisionError = null;
+  mocks.onDecision = null;
   mocks.createdIssueInput = null;
   mocks.changesEntries = {};
   mocks.assistantReply = { available: true, reply: "建议补充超期 >30 天禁用逻辑" };
@@ -822,6 +840,22 @@ beforeEach(() => {
           description: "",
         };
       }
+      if (path === "/api/requirements/gate-decision") {
+        if (mocks.decisionError) throw mocks.decisionError;
+        const body = init?.body ? JSON.parse(init.body) : {};
+        mocks.decisionRequest = body;
+        mocks.onDecision?.(body);
+        return {
+          issueId: body.issueId,
+          gateId: body.gateId,
+          itemId: body.itemId,
+          optionId: body.optionId,
+          optionLabel: "",
+          question: "",
+          commentId: "comment-decision",
+          comment: "",
+        };
+      }
       if (path === "/api/requirements/gate") {
         if (mocks.gateError) throw mocks.gateError;
         const body = init?.body ? JSON.parse(init.body) : {};
@@ -921,6 +955,55 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+});
+
+describe("MULT-262 docs view deep-link", () => {
+  it("lands in the selected requirement analysis session when initialView is review", async () => {
+    mocks.timelineComments = [];
+    const { container } = renderWorkbench({ selected: ROWS[0]!, initialView: "review" });
+
+    await screen.findByRole("region", { name: "分析会话" });
+    expect(container.querySelector('[data-focus-review="true"]')).toBeTruthy();
+    expect(await screen.findByRole("region", { name: "范围确认卡" })).toBeTruthy();
+  });
+
+  it("keeps the docs home view when initialView is absent", async () => {
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+
+    expect(container.querySelector("[data-docs-workbench]")).toBeTruthy();
+    expect(container.querySelector('[data-focus-review="true"]')).toBeNull();
+    expect(screen.queryByRole("region", { name: "分析会话" })).toBeNull();
+  });
+
+  it("enters focus review when the selected row arrives late", async () => {
+    const { container, rerenderWith } = renderWorkbench({
+      requirements: ROWS,
+      selected: null,
+      initialView: "review",
+    });
+    expect(container.querySelector('[data-focus-review="true"]')).toBeNull();
+    expect(container.querySelector("[data-docs-workbench]")).toBeTruthy();
+
+    rerenderWith({ selected: ROWS[0]! });
+    await screen.findByRole("region", { name: "分析会话" });
+    expect(container.querySelector('[data-focus-review="true"]')).toBeTruthy();
+  });
+
+  it("does not force focus review again after the user exits and switches requirement", async () => {
+    const { container, rerenderWith } = renderWorkbench({
+      selected: ROWS[0]!,
+      initialView: "review",
+    });
+    await screen.findByRole("region", { name: "分析会话" });
+
+    fireEvent.click(container.querySelector("[data-focus-review-exit]") as HTMLElement);
+    await waitFor(() => expect(container.querySelector('[data-focus-review="true"]')).toBeNull());
+
+    rerenderWith({ selected: ROWS[1]! });
+    await waitFor(() => expect(container.querySelector("[data-docs-workbench]")).toBeTruthy());
+    expect(container.querySelector('[data-focus-review="true"]')).toBeNull();
+    expect(screen.queryByRole("region", { name: "分析会话" })).toBeNull();
+  });
 });
 
 describe("DocsWorkbench four zones", () => {
@@ -4583,7 +4666,9 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
     const card = container.querySelector('[data-gate-card="gate_3"]') as HTMLElement;
     const scrollIntoView = vi.fn();
     card.scrollIntoView = scrollIntoView;
-    fireEvent.click(container.querySelector("[data-epic-next-action]") as HTMLElement);
+    fireEvent.click(
+      container.querySelector("[data-epic-next-strip] [data-epic-next-action]") as HTMLElement,
+    );
     expect(scrollIntoView).toHaveBeenCalledWith({ block: "start" });
 
     const output = container.querySelector("[data-epic-output]") as HTMLElement;
@@ -5746,7 +5831,7 @@ describe("MULT-160 L0→L1 split tree, per-L1 artifacts and backlinks", () => {
       tree.querySelector('[data-split-ued="REQ-0242"]')?.getAttribute("data-split-doc-state"),
     ).toBe("present");
     expect(tree.querySelectorAll('[data-split-node="REQ-0243"]')).toHaveLength(1);
-    expect(tree.querySelector('[data-split-gate="REQ-0243"]')?.textContent).toContain("契约确认");
+    expect(tree.querySelector('[data-split-gate="REQ-0243"]')?.textContent).toContain("设计确认");
 
     const toggle = tree.querySelector('[data-split-root-toggle="REQ-0241"]') as HTMLElement;
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
@@ -6568,7 +6653,7 @@ describe("MULT-231 L0→L1 split tree status accuracy", () => {
     expect(tree.querySelector('[data-split-gate="MULT-228"]')).toBeNull();
     expect(tree.querySelector('[data-split-prd="MULT-228"]')).toBeNull();
     expect(tree.querySelector('[data-split-ued="MULT-228"]')).toBeNull();
-    expect(tree.querySelector('[data-split-status="MULT-228"]')?.textContent).toBe("方案设计");
+    expect(tree.querySelector('[data-split-status="MULT-228"]')?.textContent).toBe("研发");
     expect(tree.querySelector('[data-split-next-action="MULT-228"]')?.textContent).toContain(
       "等待方案设计完成",
     );
@@ -7019,18 +7104,61 @@ describe("VTX-340 docs artifact panel", () => {
     expect(section.getAttribute("data-doc-section-focus")).toBe("true");
     expect(document.activeElement).toBe(section);
 
-    // Confirming the 待确认 item alone does not unlock signing while 待补全 remains.
-    const confirmYes = card.querySelector("[data-gate-confirm-yes]") as HTMLElement;
-    fireEvent.click(confirmYes);
-    expect(card.querySelector("[data-gate-confirm-resolved]")).toBeTruthy();
+    // The legacy no-option confirm item only offers an honest acknowledgement,
+    // never fake 确认通过 / 需补充 choices.
+    expect(card.querySelector("[data-gate-confirm-yes]")).toBeNull();
+    expect(card.querySelector("[data-gate-option]")).toBeNull();
+    const ack = card.querySelector("[data-gate-confirm-ack]") as HTMLElement;
+    expect(ack.textContent).toContain("已核对，继续签认");
+    mocks.onDecision = () => {
+      const current = mocks.precheckReport as Record<string, unknown>;
+      const items = Array.isArray(current.items) ? (current.items as Record<string, unknown>[]) : [];
+      mocks.precheckReport = {
+        ...current,
+        disputed: 0,
+        passed: 1,
+        items: items.map((item) =>
+          item.id === "gate_3-mobile"
+            ? {
+                ...item,
+                status: "pass",
+                requiresConfirmation: true,
+                selectedOptionId: "ack",
+                selectedOptionLabel: "已核对",
+              }
+            : item,
+        ),
+      };
+    };
+    fireEvent.click(ack);
+    await waitFor(() =>
+      expect(mocks.decisionRequest).toMatchObject({
+        issueId: "issue-REQ-0241",
+        gateId: "gate_3",
+        itemId: "gate_3-mobile",
+        optionId: "ack",
+      }),
+    );
+    await waitFor(() =>
+      expect(card.querySelector("[data-gate-confirm-resolved]")?.textContent).toContain("已核对"),
+    );
     expect((card.querySelector("[data-gate-sign]") as HTMLButtonElement).disabled).toBe(true);
 
     // Once the precheck no longer reports the missing item, a human click signs G3.
     mocks.precheckReport = artifactPrecheck({
       conclusion: "attention",
-      passed: 1,
+      passed: 2,
       missing: 0,
-      items: [artifactPrecheck().items[1]],
+      disputed: 0,
+      items: [
+        {
+          ...artifactPrecheck().items[1],
+          status: "pass",
+          requiresConfirmation: true,
+          selectedOptionId: "ack",
+          selectedOptionLabel: "已核对",
+        },
+      ],
     });
     mocks.persistGateComment = true;
     fireEvent.click(container.querySelector("[data-artifact-precheck-rerun]") as HTMLElement);
@@ -7047,7 +7175,193 @@ describe("VTX-340 docs artifact panel", () => {
     expect(mocks.gateRequest).toBeNull();
     fireEvent.click(readySign);
     await waitFor(() => expect(mocks.gateRequest).toBeTruthy());
-    expect(mocks.gateRequest).toMatchObject({ issueId: "issue-REQ-0241", gateId: "gate_3" });
+    expect(mocks.gateRequest).toMatchObject({
+      issueId: "issue-REQ-0241",
+      gateId: "gate_3",
+      choices: [{ itemId: "gate_3-mobile", optionId: "ack" }],
+    });
+  });
+
+  it("renders real confirm options, saves the choice to the server and submits it with sign-off", async () => {
+    const choiceItem = {
+      id: "gate_3-scope",
+      key: "scope",
+      checklist: "范围是否包含移动端窄屏？",
+      category: "acceptance",
+      status: "missing",
+      detail: "PRD 只写了 1440 桌面端",
+      evidence: [],
+      requiresConfirmation: true,
+      question: "范围是否包含移动端窄屏？",
+      options: [
+        { id: "opt-mobile", label: "包含移动端" },
+        { id: "opt-desktop", label: "仅桌面端" },
+      ],
+      selectedOptionId: "",
+      selectedOptionLabel: "",
+    };
+    mocks.precheckReport = artifactPrecheck({
+      conclusion: "blocked",
+      missing: 1,
+      items: [choiceItem],
+    });
+    mocks.onDecision = (body) => {
+      const current = mocks.precheckReport as Record<string, unknown>;
+      const items = Array.isArray(current.items) ? (current.items as Record<string, unknown>[]) : [];
+      const label = body.optionId === "opt-mobile" ? "包含移动端" : "仅桌面端";
+      mocks.precheckReport = {
+        ...current,
+        conclusion: "attention",
+        missing: 0,
+        passed: 1,
+        items: items.map((item) =>
+          item.id === body.itemId
+            ? {
+                ...item,
+                status: "pass",
+                selectedOptionId: body.optionId,
+                selectedOptionLabel: label,
+              }
+            : item,
+        ),
+      };
+    };
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    const card = await waitFor(() => {
+      const found = container.querySelector('[data-gate-card="gate_3"]') as HTMLElement | null;
+      if (!found || !found.querySelector('[data-gate-option="opt-mobile"]')) {
+        throw new Error("option button missing");
+      }
+      return found;
+    });
+    expect(card.textContent).not.toContain("确认通过");
+    expect(card.querySelector("[data-gate-confirm-yes]")).toBeNull();
+    const mobile = card.querySelector('[data-gate-option="opt-mobile"]') as HTMLButtonElement;
+    const desktop = card.querySelector('[data-gate-option="opt-desktop"]') as HTMLButtonElement;
+    expect(mobile.textContent).toBe("包含移动端");
+    expect(desktop.textContent).toBe("仅桌面端");
+    expect(mobile.getAttribute("aria-pressed")).toBe("false");
+    expect((card.querySelector("[data-gate-sign]") as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(mobile);
+    await waitFor(() =>
+      expect(mocks.decisionRequest).toMatchObject({
+        issueId: "issue-REQ-0241",
+        gateId: "gate_3",
+        itemId: "gate_3-scope",
+        optionId: "opt-mobile",
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        card.querySelector('[data-gate-option="opt-mobile"]')?.getAttribute("aria-pressed"),
+      ).toBe("true"),
+    );
+    expect(
+      card.querySelector('[data-gate-option="opt-mobile"]')?.getAttribute("data-gate-option-selected"),
+    ).toBe("true");
+    expect(card.querySelector("[data-gate-confirm-resolved]")?.textContent).toContain(
+      "已确认：包含移动端",
+    );
+    await waitFor(() =>
+      expect((card.querySelector("[data-gate-sign]") as HTMLButtonElement).disabled).toBe(false),
+    );
+    mocks.persistGateComment = true;
+    fireEvent.click(card.querySelector("[data-gate-sign]") as HTMLElement);
+    await waitFor(() => expect(mocks.gateRequest).toBeTruthy());
+    expect(mocks.gateRequest).toMatchObject({
+      issueId: "issue-REQ-0241",
+      gateId: "gate_3",
+      choices: [{ itemId: "gate_3-scope", optionId: "opt-mobile" }],
+    });
+  });
+
+  it("keeps the previous selection and shows an error when saving a choice fails", async () => {
+    mocks.precheckReport = artifactPrecheck({
+      conclusion: "blocked",
+      missing: 1,
+      items: [
+        {
+          id: "gate_3-scope",
+          key: "scope",
+          checklist: "范围是否包含移动端窄屏？",
+          category: "acceptance",
+          status: "missing",
+          detail: "",
+          evidence: [],
+          requiresConfirmation: true,
+          question: "范围是否包含移动端窄屏？",
+          options: [
+            { id: "opt-mobile", label: "包含移动端" },
+            { id: "opt-desktop", label: "仅桌面端" },
+          ],
+          selectedOptionId: "opt-desktop",
+          selectedOptionLabel: "仅桌面端",
+        },
+      ],
+    });
+    mocks.decisionError = Object.assign(new Error("保存失败"), { status: 500 });
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    const card = await waitFor(() => {
+      const found = container.querySelector('[data-gate-card="gate_3"]') as HTMLElement | null;
+      if (!found || !found.querySelector('[data-gate-option="opt-mobile"]')) {
+        throw new Error("option button missing");
+      }
+      return found;
+    });
+    expect(
+      card.querySelector('[data-gate-option="opt-desktop"]')?.getAttribute("aria-pressed"),
+    ).toBe("true");
+    fireEvent.click(card.querySelector('[data-gate-option="opt-mobile"]') as HTMLElement);
+    await waitFor(() =>
+      expect(card.querySelector("[data-gate-decision-error]")?.textContent).toContain(
+        "保存选择失败：",
+      ),
+    );
+    expect(
+      card.querySelector('[data-gate-option="opt-desktop"]')?.getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(
+      card.querySelector('[data-gate-option="opt-mobile"]')?.getAttribute("aria-pressed"),
+    ).toBe("false");
+  });
+
+  it("shows recorded confirm decisions in the expanded passed-gate record", async () => {
+    mocks.timelineComments = [
+      {
+        type: "comment",
+        content: "/note\n<!-- pipeline:gate gate=gate_2 -->",
+        created_at: "2026-12-23T10:20:00Z",
+        actor_name: "徐海波",
+      },
+      {
+        type: "comment",
+        content:
+          "/note\n<!-- pipeline:gate gate=gate_3 -->\n\n人工门禁「PRD 确认」已通过。\n\n已确认项：\n- 范围是否包含移动端窄屏？ → 包含移动端",
+        created_at: "2026-12-23T11:20:00Z",
+        actor_name: "徐海波",
+      },
+    ];
+    mocks.precheckReport = artifactPrecheck({
+      gateId: "gate_4",
+      conclusion: "pass",
+      passed: 1,
+      missing: 0,
+      items: [],
+      signoffItems: [],
+    });
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    const card = await waitFor(() => {
+      const found = container.querySelector('[data-gate-card="gate_3"]') as HTMLElement | null;
+      if (!found || found.getAttribute("data-gate-card-state") !== "passed") {
+        throw new Error("passed gate card missing");
+      }
+      return found;
+    });
+    fireEvent.click(card.querySelector("[data-gate-record-toggle]") as HTMLElement);
+    const decisions = card.querySelector("[data-gate-record-decisions]");
+    expect(decisions?.textContent).toContain("已确认项");
+    expect(decisions?.textContent).toContain("范围是否包含移动端窄屏？ → 包含移动端");
   });
 
   it("never signs a gate on its own (AI cannot sign for the human)", async () => {

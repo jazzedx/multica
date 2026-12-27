@@ -1,17 +1,23 @@
 // @vitest-environment node
 
 import { describe, expect, it } from "vitest";
-import type { SplitSourceOption } from "./analysis-model";
+import type { AnalysisComment, SplitSourceOption } from "./analysis-model";
+import type { DocsCatalog } from "./model";
 import {
   buildSplitArtifactFeatures,
   flattenSplitArtifactFeatures,
   mergeSplitArtifactStory,
+  splitArtifactActiveStories,
   splitArtifactCanAccept,
   splitArtifactDecisions,
   splitArtifactPrecheck,
+  splitArtifactPrdSource,
   splitArtifactDraftChildren,
   splitArtifactStoriesFromDraft,
   splitArtifactStoriesFromSuggestions,
+  splitArtifactStoryAcceptance,
+  splitArtifactStoryStatus,
+  splitArtifactVersion,
   type SplitArtifactStory,
 } from "./docs-split-artifact-model";
 
@@ -122,9 +128,16 @@ describe("VTX-341 split artifact model", () => {
       false,
     );
     const merged = mergeSplitArtifactStory(stories, decisions[0]!.storyId, decisions[0]!.targetStoryId);
-    expect(merged).toHaveLength(1);
+    expect(merged).toHaveLength(2);
     expect(merged[0]!.title).toBe("阶段进度入口");
     expect(merged[0]!.scope).toContain("日志按需展开");
+    expect(merged[1]!.mergedInto).toBe("S1");
+    // Merged placeholders are excluded from active stories and creation payloads.
+    expect(splitArtifactActiveStories(merged).map((item) => item.id)).toEqual(["S1"]);
+    expect(splitArtifactDraftChildren(merged).map((child) => child.title)).toEqual(["阶段进度入口"]);
+    expect(splitArtifactPrecheck(merged, OPTIONS).passed).toBe(true);
+    expect(splitArtifactDecisions(merged)).toEqual([]);
+    expect(splitArtifactCanAccept(merged, splitArtifactPrecheck(merged, OPTIONS), [])).toBe(true);
   });
 
   it("keeps unrelated stories without decisions and lets the split be accepted", () => {
@@ -163,5 +176,137 @@ describe("VTX-341 split artifact model", () => {
       "工作过程可视化",
       "人工介入高亮",
     ]);
+  });
+});
+
+function comment(content: string, createdAt: string): AnalysisComment {
+  return { content, created_at: createdAt };
+}
+
+function draftComment(requirementId: string, state: "draft" | "confirmed", createdAt: string) {
+  return comment(
+    `/note\n<!-- analysis:split-draft requirement=${requirementId} state=${state} -->\n${JSON.stringify({
+      scope: [],
+      exclusions: [],
+      children: [],
+    })}`,
+    createdAt,
+  );
+}
+
+function confirmComment(requirementId: string, createdAt: string) {
+  return comment(
+    `/note\n<!-- analysis:split requirement=${requirementId} confirmed=true -->\nL0→L1 拆分清单已由人工确认：`,
+    createdAt,
+  );
+}
+
+describe("MULT-280 split artifact real version, PRD source, acceptance and status", () => {
+  it("derives the split version from real timeline records", () => {
+    expect(splitArtifactVersion([], "REQ-0241")).toBeNull();
+    expect(splitArtifactVersion([draftComment("REQ-0241", "draft", "2026-12-22T10:00:00Z")], "REQ-0241")).toBe(1);
+    expect(
+      splitArtifactVersion(
+        [
+          draftComment("REQ-0241", "draft", "2026-12-22T10:00:00Z"),
+          draftComment("REQ-0241", "confirmed", "2026-12-22T11:00:00Z"),
+        ],
+        "REQ-0241",
+      ),
+    ).toBe(1);
+    expect(splitArtifactVersion([confirmComment("REQ-0241", "2026-12-22T09:00:00Z")], "REQ-0241")).toBe(1);
+    expect(
+      splitArtifactVersion(
+        [
+          draftComment("REQ-0241", "confirmed", "2026-12-22T10:00:00Z"),
+          draftComment("REQ-0241", "draft", "2026-12-23T10:00:00Z"),
+        ],
+        "REQ-0241",
+      ),
+    ).toBe(2);
+    // Other requirements and unconfirmed markers do not count.
+    expect(splitArtifactVersion([draftComment("REQ-9999", "confirmed", "2026-12-22T10:00:00Z")], "REQ-0241")).toBeNull();
+  });
+
+  it("resolves the PRD source revision from stage docs of the requirement", () => {
+    const catalog = {
+      stageDocs: [
+        { docId: "doc-prd-1", docTitle: "PRD REQ-0241", revision: 3, category: "PRD", project: "", relatedRequirements: ["REQ-0241"], versionNote: "", sourceKnowledgeIds: [], issues: [] },
+        { docId: "doc-prd-2", docTitle: "PRD REQ-9999", revision: 5, category: "PRD", project: "", relatedRequirements: ["REQ-9999"], versionNote: "", sourceKnowledgeIds: [], issues: [] },
+        { docId: "doc-ued", docTitle: "UED REQ-0241", revision: 7, category: "UED", project: "", relatedRequirements: ["REQ-0241"], versionNote: "", sourceKnowledgeIds: [], issues: [] },
+      ],
+    } as unknown as DocsCatalog;
+    expect(splitArtifactPrdSource(catalog, "REQ-0241")).toEqual({ docId: "doc-prd-1", revision: 3 });
+    expect(splitArtifactPrdSource(catalog, "REQ-0000")).toBeNull();
+    expect(splitArtifactPrdSource(null, "REQ-0241")).toBeNull();
+    const zeroRevision = {
+      stageDocs: [{ docId: "doc-prd", docTitle: "PRD REQ-0241", revision: 0, category: "PRD", project: "", relatedRequirements: ["REQ-0241"], versionNote: "", sourceKnowledgeIds: [], issues: [] }],
+    } as unknown as DocsCatalog;
+    expect(splitArtifactPrdSource(zeroRevision, "REQ-0241")).toBeNull();
+  });
+
+  it("prefers explicit acceptance and falls back to independence booleans", () => {
+    expect(
+      splitArtifactStoryAcceptance(story({ acceptance: "导出列表可见推荐标签" })),
+    ).toBe("导出列表可见推荐标签");
+    expect(splitArtifactStoryAcceptance(story({ acceptance: "  " }))).toBe("可独立验收、可独立交付");
+    expect(
+      splitArtifactStoryAcceptance(
+        story({ independentAcceptance: true, independentDelivery: false }),
+      ),
+    ).toBe("可独立验收");
+    expect(
+      splitArtifactStoryAcceptance(
+        story({ independentAcceptance: false, independentDelivery: false }),
+      ),
+    ).toBeNull();
+  });
+
+  it("derives per-story status from unresolved decisions and merge placeholders", () => {
+    const stories = buildSplitArtifactFeatures([
+      story({ title: "阶段进度入口", scope: "任务阶段进度入口，默认收起可展开" }),
+      story({ title: "日志按需展开", scope: "任务阶段进度日志按需展开，默认收起可展开" }),
+      story({ title: "待介入标签", scope: "文字加图标表达", independentAcceptance: false, independentDelivery: false }),
+    ]).flatMap((feature) => feature.stories);
+    const decisions = splitArtifactDecisions(stories);
+    expect(splitArtifactStoryStatus(stories[0]!, decisions)).toBe("pending");
+    expect(splitArtifactStoryStatus(stories[1]!, decisions)).toBe("pending");
+    expect(splitArtifactStoryStatus(stories[2]!, decisions)).toBe("accepted");
+    expect(splitArtifactStoryStatus(stories[0]!, [])).toBe("accepted");
+    expect(splitArtifactStoryStatus({ ...stories[1]!, mergedInto: "S1" }, decisions)).toBe("merged");
+  });
+
+  it("passes optional acceptance through suggestion and draft conversions", () => {
+    const fromSuggestions = splitArtifactStoriesFromSuggestions([
+      {
+        title: "对比表",
+        level: "L1",
+        scope: "维度与推荐标签",
+        exclusions: [],
+        independentAcceptance: true,
+        independentDelivery: true,
+        affectedQualityAttributes: [],
+        sources: ["M-001"],
+        acceptance: "对比表展示推荐理由",
+      },
+    ]);
+    expect(fromSuggestions[0]?.acceptance).toBe("对比表展示推荐理由");
+    const fromDraft = splitArtifactStoriesFromDraft([
+      {
+        title: "对比表",
+        scope: "维度与推荐标签",
+        exclusions: [],
+        affectedQualityAttributes: [],
+        sources: ["M-001"],
+        independentAcceptance: true,
+        independentDelivery: true,
+        acceptance: "草稿验收口径",
+      },
+    ]);
+    expect(fromDraft[0]?.acceptance).toBe("草稿验收口径");
+    // Acceptance is not part of the server creation payload.
+    expect(
+      "acceptance" in splitArtifactDraftChildren(fromDraft)[0]!,
+    ).toBe(false);
   });
 });

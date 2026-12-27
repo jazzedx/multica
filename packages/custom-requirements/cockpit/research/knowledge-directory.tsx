@@ -1,19 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
 import { RESEARCH_COPY } from "./copy";
 import type { EntryChangeInfo, ProjectKnowledgeBase } from "./model";
 import {
-  filterKnowledgePages,
-  KNOWLEDGE_PAGE_STATES,
   KNOWLEDGE_SECONDARY_TYPES,
   FLOW_STAGES,
   pageState,
-  type KnowledgePageFilter,
-  type KnowledgePageState,
   type PageRef,
 } from "./knowledge-model";
 import { KnowledgeStateBadge } from "./knowledge-page";
@@ -21,7 +16,6 @@ import { KnowledgeStateBadge } from "./knowledge-page";
 const focusRing = "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 const inputClass =
   "min-w-0 rounded-md border border-surface-border bg-background px-2 py-1 text-caption text-foreground";
-const PAGE_STATES: readonly KnowledgePageState[] = KNOWLEDGE_PAGE_STATES;
 
 export type KnowledgeViewKey = "pages" | "index" | "lint" | "review" | "conflict";
 
@@ -79,9 +73,31 @@ const SECONDARY_TYPE_OPTIONS: readonly string[] = [
   ...new Set(Object.values(KNOWLEDGE_SECONDARY_TYPES).flat()),
 ];
 
+export interface KnowledgeDirectoryQuery {
+  search: string;
+  categoryKey: string;
+  secondaryType: string;
+  flowStage: string;
+}
+
+export interface KnowledgeDirectoryProps {
+  catalog: ProjectKnowledgeBase;
+  /** Already filtered by the parent's unified status/change predicate. */
+  pages: readonly PageRef[];
+  changes: Readonly<Record<string, EntryChangeInfo>>;
+  selectedEntryId: string | null;
+  onSelectPage: (entryId: string) => void;
+  query: KnowledgeDirectoryQuery;
+  onQueryChange: (next: KnowledgeDirectoryQuery) => void;
+  /** True when structural filters / search are active (excludes status filters). */
+  hasFilter: boolean;
+  onClear: () => void;
+}
+
 /**
- * Six-category knowledge directory with search and type/state filters.
- * Business-process pages are grouped into AS-IS / TO-BE / unlabeled.
+ * Six-category knowledge directory: controlled structural locator (search,
+ * category, secondary type, flow stage). Results arrive from the parent so
+ * directory and canvas share one filter predicate.
  */
 export function KnowledgeDirectory({
   catalog,
@@ -89,32 +105,14 @@ export function KnowledgeDirectory({
   changes,
   selectedEntryId,
   onSelectPage,
-}: {
-  catalog: ProjectKnowledgeBase;
-  pages: readonly PageRef[];
-  changes: Readonly<Record<string, EntryChangeInfo>>;
-  selectedEntryId: string | null;
-  onSelectPage: (entryId: string) => void;
-}) {
-  const [search, setSearch] = useState("");
-  const [categoryKey, setCategoryKey] = useState("");
-  const [secondaryType, setSecondaryType] = useState("");
-  const [flowStage, setFlowStage] = useState("");
-  const [state, setState] = useState<KnowledgePageState | "">("");
-  const filter: KnowledgePageFilter = { search, categoryKey, secondaryType, flowStage, state };
-  const filtered = useMemo(
-    () => filterKnowledgePages(pages, filter, changes),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [pages, changes, search, categoryKey, secondaryType, flowStage, state],
-  );
-  const hasFilter = Boolean(search.trim() || categoryKey || secondaryType || flowStage || state);
-  const clear = () => {
-    setSearch("");
-    setCategoryKey("");
-    setSecondaryType("");
-    setFlowStage("");
-    setState("");
-  };
+  query,
+  onQueryChange,
+  hasFilter,
+  onClear,
+}: KnowledgeDirectoryProps) {
+  const { search, categoryKey, secondaryType, flowStage } = query;
+  const update = (patch: Partial<KnowledgeDirectoryQuery>) =>
+    onQueryChange({ ...query, ...patch });
   const row = (page: PageRef) => {
     const pageChange = changes[page.id] ?? null;
     const pageStateValue = pageState(page.entry, pageChange);
@@ -154,14 +152,14 @@ export function KnowledgeDirectory({
         <input
           type="search"
           value={search}
-          onChange={(event) => setSearch(event.target.value)}
+          onChange={(event) => update({ search: event.target.value })}
           aria-label={RESEARCH_COPY.knowledge.filterSearchPlaceholder}
           placeholder={RESEARCH_COPY.knowledge.filterSearchPlaceholder}
           className={cn(inputClass, "col-span-2 w-full")}
         />
         <select
           value={categoryKey}
-          onChange={(event) => setCategoryKey(event.target.value)}
+          onChange={(event) => update({ categoryKey: event.target.value })}
           aria-label={RESEARCH_COPY.knowledge.filterCategoryAll}
           className={cn(inputClass, "min-w-0 w-full")}
         >
@@ -174,7 +172,7 @@ export function KnowledgeDirectory({
         </select>
         <select
           value={secondaryType}
-          onChange={(event) => setSecondaryType(event.target.value)}
+          onChange={(event) => update({ secondaryType: event.target.value })}
           aria-label={RESEARCH_COPY.knowledge.filterSecondaryAll}
           className={cn(inputClass, "min-w-0 w-full")}
         >
@@ -187,7 +185,7 @@ export function KnowledgeDirectory({
         </select>
         <select
           value={flowStage}
-          onChange={(event) => setFlowStage(event.target.value)}
+          onChange={(event) => update({ flowStage: event.target.value })}
           aria-label={RESEARCH_COPY.knowledge.filterFlowAll}
           className={cn(inputClass, "min-w-0 w-full")}
         >
@@ -198,32 +196,19 @@ export function KnowledgeDirectory({
             </option>
           ))}
         </select>
-        <select
-          value={state}
-          onChange={(event) => setState(event.target.value as KnowledgePageState | "")}
-          aria-label={RESEARCH_COPY.knowledge.filterStateAll}
-          className={cn(inputClass, "min-w-0 w-full")}
-        >
-          <option value="">{RESEARCH_COPY.knowledge.filterStateAll}</option>
-          {PAGE_STATES.map((value) => (
-            <option key={value} value={value}>
-              {value}
-            </option>
-          ))}
-        </select>
         {hasFilter ? (
-          <Button type="button" size="xs" variant="outline" onClick={clear}>
+          <Button type="button" size="xs" variant="outline" onClick={onClear}>
             {RESEARCH_COPY.knowledge.filterClear}
           </Button>
         ) : null}
       </div>
 
-      {hasFilter && filtered.length === 0 ? (
+      {hasFilter && pages.length === 0 ? (
         <p className="p-2 text-caption text-muted-foreground">{RESEARCH_COPY.knowledge.filterEmpty}</p>
       ) : (
         <div className="grid min-w-0 gap-2">
           {catalog.knowledge.map((category) => {
-            const categoryPages = filtered.filter((page) => page.categoryKey === category.key);
+            const categoryPages = pages.filter((page) => page.categoryKey === category.key);
             if (hasFilter && categoryPages.length === 0) return null;
             const groups =
               category.key === "business_process"

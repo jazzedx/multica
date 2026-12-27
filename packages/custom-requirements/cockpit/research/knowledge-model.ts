@@ -67,12 +67,85 @@ export interface EvidenceSummary {
   materialFallback: string[];
 }
 
+export const KNOWLEDGE_STATUS_FILTERS = ["all", "pending", "confirmed", "conflict", "deprecated"] as const;
+export type KnowledgeStatusFilter = (typeof KNOWLEDGE_STATUS_FILTERS)[number];
+export type KnowledgeStatus = Exclude<KnowledgeStatusFilter, "all">;
+export type KnowledgeChangeFacet = "all" | "added" | "revised";
+export interface KnowledgeFilterState {
+  status: KnowledgeStatusFilter;
+  change: KnowledgeChangeFacet;
+}
+
+const PAGE_STATE_TO_STATUS: Readonly<Record<KnowledgePageState, KnowledgeStatus>> = {
+  待核实: "pending",
+  已确认: "confirmed",
+  有冲突: "conflict",
+  已废弃: "deprecated",
+};
+
+/** Single status definition: direct mapping over pageState(). */
+export function knowledgeStatus(
+  entry: KnowledgeBaseEntry,
+  change?: EntryChangeInfo | null,
+): KnowledgeStatus {
+  return PAGE_STATE_TO_STATUS[pageState(entry, change)];
+}
+
+/**
+ * Two orthogonal dimensions intersected: page status (pending/confirmed/
+ * conflict/deprecated) and AI change facet (added/revised, live pages only).
+ */
+export function matchesKnowledgeFilter(
+  entry: KnowledgeBaseEntry,
+  change: EntryChangeInfo | null | undefined,
+  filter: KnowledgeFilterState,
+): boolean {
+  if (filter.status !== "all" && knowledgeStatus(entry, change) !== filter.status) return false;
+  if (filter.change !== "all") {
+    if ((entry.status ?? "").trim() === "已废弃") return false;
+    if (change?.change !== filter.change) return false;
+  }
+  return true;
+}
+
+export function knowledgeStatusCounts(
+  pages: readonly PageRef[],
+  changes?: Readonly<Record<string, EntryChangeInfo>>,
+): Record<KnowledgeStatusFilter, number> {
+  const counts: Record<KnowledgeStatusFilter, number> = {
+    all: pages.length,
+    pending: 0,
+    confirmed: 0,
+    conflict: 0,
+    deprecated: 0,
+  };
+  for (const page of pages) {
+    counts[knowledgeStatus(page.entry, changes?.[page.id] ?? null)] += 1;
+  }
+  return counts;
+}
+
+export function knowledgeChangeCounts(
+  pages: readonly PageRef[],
+  changes?: Readonly<Record<string, EntryChangeInfo>>,
+): Record<KnowledgeChangeFacet, number> {
+  const counts: Record<KnowledgeChangeFacet, number> = { all: 0, added: 0, revised: 0 };
+  for (const page of pages) {
+    if ((page.entry.status ?? "").trim() === "已废弃") continue;
+    counts.all += 1;
+    const kind = changes?.[page.id]?.change;
+    if (kind === "added" || kind === "revised") counts[kind] += 1;
+  }
+  return counts;
+}
+
 export interface KnowledgePageFilter {
   search?: string;
   categoryKey?: string;
   secondaryType?: string;
   flowStage?: string;
-  state?: string;
+  status?: KnowledgeStatusFilter;
+  change?: KnowledgeChangeFacet;
 }
 
 export interface KnowledgeIndexSection {
@@ -271,12 +344,20 @@ export function filterKnowledgePages(
   const categoryKey = (filter.categoryKey ?? "").trim();
   const secondaryType = (filter.secondaryType ?? "").trim();
   const flowStage = (filter.flowStage ?? "").trim().toUpperCase();
-  const state = (filter.state ?? "").trim();
+  const status = filter.status ?? "all";
+  const change = filter.change ?? "all";
+  const statusActive = status !== "all";
+  const changeActive = change !== "all";
   return pages.filter((page) => {
     if (categoryKey && page.categoryKey !== categoryKey) return false;
     if (secondaryType && (page.entry.secondaryType ?? "") !== secondaryType) return false;
     if (flowStage && (page.entry.flowStage ?? "").toUpperCase() !== flowStage) return false;
-    if (state && pageState(page.entry, changes?.[page.id]) !== state) return false;
+    if (
+      (statusActive || changeActive) &&
+      !matchesKnowledgeFilter(page.entry, changes?.[page.id] ?? null, { status, change })
+    ) {
+      return false;
+    }
     if (search) {
       const haystack = [
         page.entry.id,

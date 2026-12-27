@@ -27,7 +27,7 @@ import { analysisArtifacts, nextAnalysisGate } from "../../lifecycle";
 import { requestGatePrecheck } from "../p3/api";
 import type { GatePrecheckReportView } from "../p3/model";
 import type { WorkbenchRequirement } from "../workbench-model";
-import { gateProblemsFromError, submitRequirementGate } from "./api";
+import { gateProblemsFromError, submitGateDecision, submitRequirementGate } from "./api";
 import { DOCS_COPY } from "./copy";
 import {
   artifactGateCards,
@@ -155,7 +155,8 @@ export function DocsArtifactPanel({
   const [precheck, setPrecheck] = useState<GatePrecheckReportView | null>(null);
   const [precheckLoading, setPrecheckLoading] = useState(false);
   const [precheckNonce, setPrecheckNonce] = useState(0);
-  const [confirmChoices, setConfirmChoices] = useState<Record<string, "yes" | "no">>({});
+  const [savingDecision, setSavingDecision] = useState<string | null>(null);
+  const [decisionError, setDecisionError] = useState<{ gateId: string; message: string } | null>(null);
   const [signingGate, setSigningGate] = useState<string | null>(null);
   const [gateError, setGateError] = useState<GateErrorState | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -174,7 +175,8 @@ export function DocsArtifactPanel({
     setNotice(null);
     setVersionsOpen(false);
     setExpandedRecord(null);
-    setConfirmChoices({});
+    setSavingDecision(null);
+    setDecisionError(null);
     setGateError(null);
     setFocusedSection(null);
   }, [requirement.id]);
@@ -208,18 +210,15 @@ export function DocsArtifactPanel({
     };
   }, [issueId, nextGate, precheckNonce]);
 
-  const cards = useMemo(() => {
-    const resolvedConfirms = new Set<string>();
-    for (const [key, choice] of Object.entries(confirmChoices)) {
-      if (choice === "yes") resolvedConfirms.add(key);
-    }
-    return artifactGateCards({
-      approvedGates,
-      records: parsedGates.records,
-      precheck: precheck && precheck.gateId === nextGate ? precheck : null,
-      resolvedConfirms,
-    });
-  }, [approvedGates, parsedGates.records, precheck, nextGate, confirmChoices]);
+  const cards = useMemo(
+    () =>
+      artifactGateCards({
+        approvedGates,
+        records: parsedGates.records,
+        precheck: precheck && precheck.gateId === nextGate ? precheck : null,
+      }),
+    [approvedGates, parsedGates.records, precheck, nextGate],
+  );
 
   const sections = useMemo(
     () => splitArtifactDocSections(detail.data?.content ?? ""),
@@ -305,12 +304,49 @@ export function DocsArtifactPanel({
     setNotice(null);
   };
 
+  const chooseOption = async (
+    card: ArtifactGateCardView,
+    item: ArtifactGateItemView,
+    optionId: string,
+  ) => {
+    const key = `${card.gateId}:${item.id}`;
+    if (item.selectedOptionId === optionId || savingDecision === key) return;
+    setSavingDecision(key);
+    setDecisionError(null);
+    try {
+      await submitGateDecision({
+        issueId,
+        gateId: card.gateId,
+        itemId: item.id,
+        optionId,
+      });
+      setPrecheckNonce((value) => value + 1);
+      void timeline.refetch();
+    } catch (error) {
+      setDecisionError({
+        gateId: card.gateId,
+        message: `${copy.decisionFailed}${errorText(error)}`,
+      });
+    } finally {
+      setSavingDecision((value) => (value === key ? null : value));
+    }
+  };
+
   const sign = async (card: ArtifactGateCardView) => {
     if (!card.canSign || signingGate) return;
     setSigningGate(card.gateId);
     setGateError(null);
     try {
-      await submitRequirementGate({ issueId, gateId: card.gateId });
+      const choices = card.items
+        .filter(
+          (item) => item.kind === "confirm" && item.resolved && item.selectedOptionId !== "",
+        )
+        .map((item) => ({ itemId: item.id, optionId: item.selectedOptionId }));
+      await submitRequirementGate({
+        issueId,
+        gateId: card.gateId,
+        ...(choices.length > 0 ? { choices } : {}),
+      });
       await timeline.refetch();
       onChanged();
       setPrecheckNonce((value) => value + 1);
@@ -679,8 +715,7 @@ export function DocsArtifactPanel({
         ) : null}
         {cards.map((card) => {
           const unresolvedConfirm = card.items.some(
-            (item) =>
-              item.kind === "confirm" && confirmChoices[`${card.gateId}:${item.id}`] !== "yes",
+            (item) => item.kind === "confirm" && !item.resolved,
           );
           const hasSupplement = card.items.some((item) => item.kind === "supplement");
           const failed = card.state === "pending" && (hasSupplement || unresolvedConfirm);
@@ -752,6 +787,21 @@ export function DocsArtifactPanel({
                           className="grid gap-1 rounded-md border bg-muted/20 p-2 text-caption text-muted-foreground"
                         >
                           <p>{copy.recordResult(card.record.result)}</p>
+                          {card.record.decisions && card.record.decisions.length > 0 ? (
+                            <div data-gate-record-decisions>
+                              <p className="font-medium text-foreground">{copy.recordDecisions}</p>
+                              <ul className="list-disc pl-4">
+                                {card.record.decisions.map((decision, index) => (
+                                  <li
+                                    key={`${decision.question}:${decision.label}:${index}`}
+                                    className="break-words"
+                                  >
+                                    {`${decision.question} → ${decision.label}`}
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          ) : null}
                           {card.record.documents && card.record.documents.length > 0 ? (
                             <div>
                               <p className="font-medium text-foreground">
@@ -794,8 +844,13 @@ export function DocsArtifactPanel({
               {card.state === "pending" ? (
                 <div className="grid gap-1.5">
                   {card.items.map((item) => {
-                    const key = `${card.gateId}:${item.id}`;
-                    const choice = confirmChoices[key];
+                    const itemKey = `${card.gateId}:${item.id}`;
+                    const saving = savingDecision === itemKey;
+                    const hasOptions = item.options.length > 0;
+                    const resolvedLabel =
+                      item.selectedOptionLabel ||
+                      item.options.find((option) => option.id === item.selectedOptionId)?.label ||
+                      "";
                     return (
                       <div
                         key={item.id}
@@ -832,49 +887,72 @@ export function DocsArtifactPanel({
                               {copy.goComplete}
                             </Button>
                           </div>
-                        ) : (
+                        ) : hasOptions ? (
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant={choice === "yes" ? "brand" : "outline"}
-                              data-gate-confirm-yes
-                              aria-pressed={choice === "yes"}
-                              onClick={() =>
-                                setConfirmChoices((current) => ({ ...current, [key]: "yes" }))
-                              }
-                              className={cn(focusRing())}
-                            >
-                              {copy.confirmYes}
-                            </Button>
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant={choice === "no" ? "brand" : "outline"}
-                              data-gate-confirm-no
-                              aria-pressed={choice === "no"}
-                              onClick={() =>
-                                setConfirmChoices((current) => ({ ...current, [key]: "no" }))
-                              }
-                              className={cn(focusRing())}
-                            >
-                              {copy.confirmNo}
-                            </Button>
-                            {choice === "yes" ? (
+                            {item.options.map((option) => {
+                              const selected =
+                                item.selectedOptionId === option.id ||
+                                (item.selectedOptionId === "" &&
+                                  item.selectedOptionLabel !== "" &&
+                                  item.selectedOptionLabel === option.label);
+                              return (
+                                <Button
+                                  key={option.id}
+                                  type="button"
+                                  size="xs"
+                                  variant={selected ? "brand" : "outline"}
+                                  data-gate-option={option.id}
+                                  aria-pressed={selected}
+                                  data-gate-option-selected={selected ? "true" : undefined}
+                                  disabled={saving}
+                                  onClick={() => void chooseOption(card, item, option.id)}
+                                  className={cn(focusRing())}
+                                >
+                                  {option.label}
+                                </Button>
+                              );
+                            })}
+                            {item.resolved ? (
                               <span
                                 data-gate-confirm-resolved
                                 className="inline-flex items-center gap-1 text-caption text-muted-foreground"
                               >
                                 <Check className="size-3.5" aria-hidden="true" />
-                                {copy.confirmResolved}
+                                {copy.confirmSaved(resolvedLabel)}
                               </span>
                             ) : null}
-                            {choice === "no" ? (
+                            {saving ? (
+                              <span className="text-caption text-muted-foreground">
+                                {copy.decisionSaving}
+                              </span>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant={item.resolved ? "brand" : "outline"}
+                              data-gate-confirm-ack
+                              aria-pressed={item.resolved}
+                              disabled={saving}
+                              onClick={() => void chooseOption(card, item, "ack")}
+                              className={cn(focusRing())}
+                            >
+                              {copy.confirmAck}
+                            </Button>
+                            {item.resolved ? (
                               <span
-                                data-gate-confirm-needs-work
-                                className="text-caption text-muted-foreground"
+                                data-gate-confirm-resolved
+                                className="inline-flex items-center gap-1 text-caption text-muted-foreground"
                               >
-                                {copy.confirmNeedsWork}
+                                <Check className="size-3.5" aria-hidden="true" />
+                                {copy.confirmAcked}
+                              </span>
+                            ) : null}
+                            {saving ? (
+                              <span className="text-caption text-muted-foreground">
+                                {copy.decisionSaving}
                               </span>
                             ) : null}
                           </div>
@@ -887,6 +965,16 @@ export function DocsArtifactPanel({
                       </div>
                     );
                   })}
+
+                  {decisionError && decisionError.gateId === card.gateId ? (
+                    <p
+                      role="alert"
+                      data-gate-decision-error
+                      className="break-words text-caption text-destructive"
+                    >
+                      {decisionError.message}
+                    </p>
+                  ) : null}
 
                   {!card.canSign ? (
                     <p data-gate-sign-hint className="text-caption text-muted-foreground">

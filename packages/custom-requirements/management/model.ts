@@ -17,25 +17,26 @@ import { isRequirementIssue, type RequirementLevel } from "../model";
  * its child issues and the workspace workflows; nothing is persisted.
  */
 
-export type ManagementPhase = "research" | "docs" | "dev" | "done" | "terminated";
-export type ManagementPhaseFilter = "all" | ManagementPhase;
+import {
+  CHAIN_STAGES,
+  CHAIN_STAGE_TABS,
+  chainStageOfRequirement,
+  type ChainStageKey,
+  type ChainStageResult,
+} from "../stage-chain/model";
+
+export type ManagementStageFilter = "all" | ChainStageKey;
+export type ManagementPhaseFilter = ManagementStageFilter;
+export type ManagementPhase = ChainStageKey;
 export type ManagementSource = "research" | "manual" | "docs" | "dev" | "unknown";
 export type ManagementPriorityFilter = "all" | RequirementPriority;
 export type DocStatus = "none" | "draft" | "confirmed";
 export type FeatureDevState = "needs_docs" | "no_issue" | "in_dev" | "blocked" | "done";
 
-export const MANAGEMENT_PHASES: readonly ManagementPhase[] = [
-  "research",
-  "docs",
-  "dev",
-  "done",
-  "terminated",
-];
-
-export const MANAGEMENT_PHASE_FILTERS: readonly ManagementPhaseFilter[] = [
-  "all",
-  ...MANAGEMENT_PHASES,
-];
+export const MANAGEMENT_STAGE_FILTERS: readonly ManagementStageFilter[] = [...CHAIN_STAGE_TABS];
+/** @deprecated compatibility aliases; use MANAGEMENT_STAGE_FILTERS. */
+export const MANAGEMENT_PHASE_FILTERS: readonly ManagementPhaseFilter[] = MANAGEMENT_STAGE_FILTERS;
+export const MANAGEMENT_PHASES: readonly ManagementPhase[] = [...CHAIN_STAGES.map((stage) => stage.key)];
 
 export const MANAGEMENT_SOURCES: readonly ManagementSource[] = [
   "research",
@@ -80,7 +81,8 @@ export interface ManagedRequirementNode {
   children: ManagedRequirementNode[];
   /** Dev issues parented under this Feature/Story; Epics only have them on children. */
   devIssues: ManagedDevIssue[];
-  phase: ManagementPhase;
+  /** MULT-261: shared chain stage shown in the ledger and detail panel. */
+  chainStage: ChainStageResult;
   sourceWorkbench: ManagementSource;
   docState: ManagedDocState;
   devState: FeatureDevState;
@@ -108,7 +110,6 @@ const BUILTIN_STATUS_CATEGORY: Readonly<Record<string, IssueStatusCategory>> = {
 };
 
 const BLOCKED_STATUS_LABEL = /阻塞|需介入/;
-const DONE_STATES: ReadonlySet<string> = new Set(["released", "retro_done"]);
 
 const BEYOND_ANALYSIS = new Set(["ready_for_dev", "in_dev", "released", "retro_done"]);
 
@@ -208,54 +209,54 @@ export function sourceWorkbenchOf(
   return "research";
 }
 
-function childPhaseOf(
-  requirement: Requirement,
-  docState: ManagedDocState,
-  devIssues: readonly ManagedDevIssue[],
-  devState: FeatureDevState,
-): ManagementPhase {
-  if (isTerminatedRequirement(requirement)) return "terminated";
-  if (devState === "done") return "done";
-  if (devIssues.length > 0) return "dev";
-  if (hasDocProgress(docState) || requirement.lifecycle === "analyzing") return "docs";
-  return "research";
+function chainStageOfManagedRequirement(requirement: Requirement): ChainStageResult {
+  return chainStageOfRequirement({
+    statusKey: requirement.statusKey,
+    status: requirement.status,
+    requirementType: requirement.requirementType,
+    specStatus: requirement.specStatus,
+    approvedGates: requirement.approvedGates,
+    sourceTrace: requirement.sourceTrace,
+    lifecycle: requirement.lifecycle,
+    blocked: requirement.blocked,
+  });
 }
 
-function rootPhaseOf(
-  requirement: Requirement,
+const EPIC_SELF_AUTHORITATIVE = new Set<ChainStageKey>([
+  "cancelled",
+  "done",
+  "research",
+  "scope",
+  "spec",
+  "contract",
+]);
+
+/**
+ * Epic stage: an Epic carrying its own authoritative stage (terminal, research
+ * or analysis gate) keeps it; otherwise its children decide (earliest active
+ * stage, all done -> done, all cancelled -> own).
+ */
+export function epicChainStageOf(
+  epic: Requirement,
   children: readonly ManagedRequirementNode[],
-): ManagementPhase {
-  if (isTerminatedRequirement(requirement)) return "terminated";
-  if (children.length > 0 && children.every((child) => child.phase === "terminated")) {
-    return "terminated";
+): ChainStageResult {
+  const own = chainStageOfManagedRequirement(epic);
+  if (EPIC_SELF_AUTHORITATIVE.has(own.key)) return own;
+  if (children.length === 0) return own;
+  const active = children.filter(
+    (child) => child.chainStage.key !== "done" && child.chainStage.key !== "cancelled",
+  );
+  if (active.length > 0) {
+    return [...active].sort(
+      (left, right) =>
+        left.chainStage.order - right.chainStage.order ||
+        left.requirement.id.localeCompare(right.requirement.id),
+    )[0]!.chainStage;
   }
-  if (requirement.lifecycle && DONE_STATES.has(requirement.lifecycle)) return "done";
-  if (
-    children.length > 0 &&
-    children.every((child) => child.devState === "done" && child.devIssues.length > 0)
-  ) {
-    return "done";
+  if (children.every((child) => child.chainStage.key === "done")) {
+    return chainStageOfRequirement({ statusKey: "done", requirementType: epic.requirementType });
   }
-  if (
-    children.some(
-      (child) =>
-        child.devIssues.length > 0 ||
-        child.devState === "in_dev" ||
-        child.devState === "blocked",
-    ) ||
-    requirement.lifecycle === "ready_for_dev" ||
-    requirement.lifecycle === "in_dev"
-  ) {
-    return "dev";
-  }
-  if (
-    children.length > 0 ||
-    hasDocProgress(docStateOf(requirement)) ||
-    requirement.lifecycle === "analyzing"
-  ) {
-    return "docs";
-  }
-  return "research";
+  return own;
 }
 
 function rootDevStateOf(
@@ -351,7 +352,7 @@ export function buildRequirementHierarchy(
       parentId: parent ? parent.id : null,
       children: [],
       devIssues,
-      phase: childPhaseOf(row, docState, devIssues, devState),
+      chainStage: chainStageOfManagedRequirement(row),
       sourceWorkbench: sourceWorkbenchOf(row, parent !== null),
       docState,
       devState,
@@ -374,7 +375,7 @@ export function buildRequirementHierarchy(
   }
 
   for (const root of roots) {
-    root.phase = rootPhaseOf(root.requirement, root.children);
+    root.chainStage = epicChainStageOf(root.requirement, root.children);
     root.devState = rootDevStateOf(root, root.docState);
     root.updatedAt = latestTimestamp([
       root.requirement.updatedAt,
@@ -461,8 +462,22 @@ export const DEFAULT_MANAGEMENT_QUERY: Readonly<ManagementQuery> = {
   req: "",
 };
 
-function isPhaseFilter(value: string | null): value is ManagementPhaseFilter {
-  return value !== null && (MANAGEMENT_PHASE_FILTERS as readonly string[]).includes(value);
+const LEGACY_PHASE_FILTERS: Readonly<Record<string, ManagementStageFilter>> = {
+  docs: "all",
+  dev: "develop",
+  terminated: "cancelled",
+};
+
+function isStageFilter(value: string | null): value is ManagementStageFilter {
+  return value !== null && (MANAGEMENT_STAGE_FILTERS as readonly string[]).includes(value);
+}
+
+function stageFilterOf(value: string | null): ManagementStageFilter {
+  if (isStageFilter(value)) return value;
+  if (value !== null && Object.prototype.hasOwnProperty.call(LEGACY_PHASE_FILTERS, value)) {
+    return LEGACY_PHASE_FILTERS[value]!;
+  }
+  return "all";
 }
 
 function isSourceFilter(value: string | null): value is "all" | ManagementSource {
@@ -483,7 +498,7 @@ export function parseManagementQuery(search: URLSearchParams | string): Manageme
   const priority = params.get("priority");
   const blockedValue = params.get("blocked");
   return {
-    phase: isPhaseFilter(phase) ? phase : "all",
+    phase: stageFilterOf(phase),
     source: isSourceFilter(source) ? source : "all",
     project: params.get("project")?.trim() ?? "",
     priority: isPriorityFilter(priority) ? priority : "all",
@@ -583,7 +598,7 @@ export function matchesManagementQuery(
   node: ManagedRequirementNode,
   query: ManagementQuery,
 ): boolean {
-  if (query.phase !== "all" && node.phase !== query.phase) return false;
+  if (query.phase !== "all" && node.chainStage.key !== query.phase) return false;
   return matchesNonPhase(node, query);
 }
 
@@ -594,25 +609,24 @@ export function filterManagementNodes(
   return nodes.filter((node) => matchesManagementQuery(node, query));
 }
 
-export function managementPhaseCounts(
+export function managementStageCounts(
   nodes: readonly ManagedRequirementNode[],
   query: ManagementQuery,
-): Record<ManagementPhaseFilter, number> {
-  const counts: Record<ManagementPhaseFilter, number> = {
-    all: 0,
-    research: 0,
-    docs: 0,
-    dev: 0,
-    done: 0,
-    terminated: 0,
-  };
+): Record<ManagementStageFilter, number> {
+  const counts = Object.fromEntries(
+    MANAGEMENT_STAGE_FILTERS.map((filter) => [filter, 0]),
+  ) as Record<ManagementStageFilter, number>;
+  counts.unknown = 0;
   for (const node of nodes) {
     if (!matchesNonPhase(node, query)) continue;
     counts.all += 1;
-    counts[node.phase] += 1;
+    counts[node.chainStage.key] += 1;
   }
   return counts;
 }
+
+/** @deprecated use managementStageCounts. */
+export const managementPhaseCounts = managementStageCounts;
 
 export interface ManagementMetrics {
   epics: number;
