@@ -103,6 +103,13 @@ type workspaceRepo struct {
 	SparsePaths []string `json:"sparse_paths,omitempty"`
 }
 
+type repoListEntry struct {
+	URL             string   `json:"url"`
+	Description     string   `json:"description,omitempty"`
+	SparsePaths     []string `json:"sparse_paths,omitempty"`
+	GitLabProjectID int      `json:"gitlab_project_id,omitempty"`
+}
+
 type repoWorkspaceResponse struct {
 	ID    string          `json:"id"`
 	Name  string          `json:"name"`
@@ -192,7 +199,15 @@ func runRepoList(cmd *cobra.Command, _ []string) error {
 
 	output, _ := cmd.Flags().GetString("output")
 	if output == "json" {
-		return cli.PrintJSON(os.Stdout, ws.Repos)
+		ids := repoGitLabProjectIDs(ctx, client, workspaceID, ws.Repos)
+		entries := make([]repoListEntry, 0, len(ws.Repos))
+		for _, repo := range ws.Repos {
+			entries = append(entries, repoListEntry{
+				URL: repo.URL, Description: repo.Description, SparsePaths: repo.SparsePaths,
+				GitLabProjectID: ids[repo.URL],
+			})
+		}
+		return cli.PrintJSON(os.Stdout, entries)
 	}
 	if len(ws.Repos) == 0 {
 		fmt.Fprintln(os.Stderr, "No repositories found.")
