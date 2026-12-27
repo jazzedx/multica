@@ -691,4 +691,43 @@ describe("MULT-239 split source options and draft snapshots", () => {
       },
     ]);
   });
+
+  it("keeps optional acceptance in draft snapshots but not in the confirmation record", () => {
+    const children = [
+      {
+        title: "阶段进度入口",
+        scope: "任务阶段进度入口",
+        exclusions: [],
+        affectedQualityAttributes: ["功能性"],
+        sources: ["MAT-001"],
+        independentAcceptance: true,
+        independentDelivery: true,
+        acceptance: "阶段进度入口可见并可展开",
+      },
+    ];
+    const draft = analysisSplitDraftComment("REQ-0241", {
+      state: "draft",
+      scope: [],
+      exclusions: [],
+      children,
+    });
+    expect(
+      parseLatestAnalysisSplitDraft(
+        [{ content: draft, created_at: "2026-12-22T10:00:00Z" }],
+        "REQ-0241",
+      )?.children[0]?.acceptance,
+    ).toBe("阶段进度入口可见并可展开");
+
+    const confirmed = analysisSplitComment("REQ-0241", {
+      scope: [],
+      exclusions: [],
+      children,
+    });
+    expect(confirmed).not.toContain("阶段进度入口可见并可展开");
+    const parsed = parseLatestAnalysisSplitDraft(
+      [{ content: confirmed, created_at: "2026-12-22T11:00:00Z" }],
+      "REQ-0241",
+    );
+    expect(parsed?.children[0]?.acceptance).toBeUndefined();
+  });
 });
