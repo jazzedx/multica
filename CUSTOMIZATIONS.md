@@ -1800,6 +1800,16 @@ Seams in upstream files:
 - `server/internal/custom/knowledgebase/{parse.go,parse_test.go}`：解析可选 front-matter `原文只读` 与可多行 `段落元信息`，输出 `original_readonly` 与 `paragraph_meta`；旧文档缺少这两行时按字段缺失兼容。
 - 数据格式仅新增两个可选 front-matter 行（`原文只读：是`、`段落元信息：p-NN 来源=…；时间=…；发言人=…；角色=…；位置=…`），不进入 `## 可检索文本`，旧解析器与旧客户端忽略未知字段。
 
+## 调研工作台交付物「生成需求规格」对齐原型（MULT-270）
+
+调研工作台交付物区改为「交付物」头部 + 需求规格说明书汇总卡（标题、签认徽标、版本与覆盖/最近更新/负责人、来源范围与证据回链、更新文档 / 在文档工作台打开）+ 三步生成说明 + 复用说明；「生成需求规格」与「更新文档」打开范围勾选与模板选择弹窗（默认勾选已确认 + 已排期，待确认项可勾选并标「待客户确认」）；需求详情右上新增「生成需求规格」入口与「与文档工作台的衔接」说明卡。生成、版本、门禁与签认仍全部复用文档工作台，不新增存储、接口、表或迁移，不改上游文件。
+
+- `packages/custom-requirements/cockpit/research/spec-handoff-model.ts` + `spec-handoff-model.test.ts`：新增纯模型（`SPEC_TEMPLATES`、`buildSpecScopeOptions`、`buildSpecHandoffParams`、`buildSpecCardModel`、更新时间格式化）。
+- `packages/custom-requirements/cockpit/research/generate-spec-dialog.tsx` + `generate-spec-dialog.test.tsx`：新增范围勾选 / 模板选择弹窗。
+- `packages/custom-requirements/cockpit/research/{research-deliverable-spec.tsx,requirement-detail.tsx,research-workbench.tsx,copy.ts}` 及对应测试：交付物卡片、弹窗挂载与深链跳转、需求详情入口与交付物跳转。
+- `packages/custom-requirements/cockpit/workbench-model.ts` + 测试：`WorkbenchUrlParams.reqPending` 序列化与按 `reqs` 子集过滤。
+- `packages/custom-requirements/cockpit/cockpit-page.tsx`、`cockpit/docs/{docs-workbench.tsx,docs-chat-shell.tsx,copy.ts}` + 测试：解析 `reqPending` 并透传 `deliverablePendingRequirementIds`，聊天上下文与首条引用标注「待客户确认」。
+
 ## server/internal/custom/workbench + packages/custom-requirements (MULT-267, review queue persistence)
 
 The research workbench review domain (candidate facts, merge proposals, review

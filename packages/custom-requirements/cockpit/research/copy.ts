@@ -246,8 +246,9 @@ export const RESEARCH_COPY = {
     outlineItemProgress: (covered: number, total: number) => `${covered}/${total}`,
   },
   requirementSpec: {
-    title: "需求规格",
-    hint: "汇总当前项目已确认需求与知识覆盖；「生成需求规格」跳转文档工作台 PRD 场景，文档的版本、门禁与签认留在文档工作台。",
+    title: "交付物",
+    count: (count: number) => `${count} 份`,
+    hint: "当前项目的对外产出。文档的生成、版本与签认在文档工作台完成，这里只做汇总与跳转。",
     confirmedTitle: "已确认需求",
     confirmedCount: (count: number, total: number) => `已确认 ${count} 条 / 项目需求 ${total} 条`,
     pendingCount: (count: number) => `待确认 ${count} 条`,
@@ -258,8 +259,41 @@ export const RESEARCH_COPY = {
     confirmedEmpty: "暂无已确认需求，请先在候选需求区完成确认。",
     propertiesNotReady: "需求状态属性未初始化，无法汇总已确认需求。",
     generate: "生成需求规格",
-    generateDisabled: "没有已确认需求，无法生成需求规格。",
-    multiHint: "按需求分别生成 PRD；调研侧按关联需求汇总展示。",
+    generateDisabled: "当前没有可纳入的需求，请先在需求区完成确认。",
+    emptyGenerate: "在文档工作台生成",
+    multiHint: "默认纳入已确认 + 已排期需求；待确认项可勾选并在文档工作台标注「待客户确认」。",
+    cardSigned: "已签认",
+    cardPendingSign: "待签认",
+    cardVersion: (revision: number | null) => (revision ? `v${revision}` : "—"),
+    cardMeta: (input: {
+      version: string;
+      coveredCount: number;
+      confirmedCount: number;
+      updatedAt: string;
+      owner: string;
+    }) =>
+      `${input.version} · 覆盖需求 ${input.coveredCount} 条（已确认 ${input.confirmedCount}）· 最近更新 ${input.updatedAt} · 负责人 ${input.owner}`,
+    cardSource: (range: string | null, evidenceCount: number) =>
+      `来源：${range ?? "—"} · 证据回链 ${evidenceCount} 条`,
+    updateDoc: "更新文档",
+    emptyDocsTitle: "还没有需求规格说明书",
+    stepsTitle: "从当前项目生成交付文档",
+    steps: [
+      {
+        title: "选范围",
+        hint: "默认已确认 + 已排期；待确认项标「待客户确认」。",
+      },
+      {
+        title: "调起文档工作台",
+        hint: "带当前项目、需求条目、来源证据与关联知识页开启会话，产物区生成需求规格文档草稿。",
+      },
+      {
+        title: "门禁与签认",
+        hint: "沿用文档工作台版本 / 门禁 / 签认。",
+      },
+    ] as const,
+    reuseNote:
+      "聊天外壳 ChatSurface、会话数据、产物渲染与签认能力直接沿用文档工作台（VTX-336 / VTX-338），调研工作台不复制第二套文档生成壳。",
     docsTitle: "需求规格文档（PRD）",
     docsEmpty: "暂无需求规格文档。在文档工作台生成 PRD 后，这里会显示版本与签认状态。",
     docVersion: (revision: number | null) => (revision ? `v${revision}` : "—"),
@@ -272,6 +306,22 @@ export const RESEARCH_COPY = {
     signingUnknownHint: "无关联需求或读取签认记录失败。",
     openInDocs: "在文档工作台打开",
     moreDocs: (count: number) => `共 ${count} 条`,
+  },
+  generateSpecDialog: {
+    title: "生成需求规格文档",
+    scopeLabel: "纳入的需求",
+    scopeEmpty: "当前没有可纳入的需求（已确认 / 已排期 / 待确认）。",
+    pendingBadge: "待客户确认",
+    templateLabel: "文档模板",
+    hint: "确认后跳转到文档工作台：带着本项目的需求条目与来源证据开启会话，产物区生成草稿，版本、门禁与签认沿用文档工作台。",
+    cancel: "取消",
+    confirm: "在文档工作台生成",
+    confirmDisabled: "请至少选择一条需求。",
+  },
+  requirementDocHandoff: {
+    title: "与文档工作台的衔接",
+    hint: "需求规格文档在文档工作台生成、定版与签认；调研工作台只汇总交付物并跳转。",
+    viewDeliverables: "查看交付物",
   },
   zoneEmpty: {
     knowledge: {

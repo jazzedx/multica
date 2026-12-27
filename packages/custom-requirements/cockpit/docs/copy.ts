@@ -87,8 +87,18 @@ export const DOCS_COPY = {
     removeReference: (label: string) => `移除引用 ${label}`,
     deliverableContextTitle: (count: number, ids: readonly string[]) =>
       `来自调研交付：已确认需求 ${count} 条（${ids.join("、")}）`,
+    deliverableContextTitleWithPending: (
+      count: number,
+      pendingIds: readonly string[],
+      remainingIds: readonly string[],
+    ) =>
+      remainingIds.length > 0
+        ? `来自调研交付：纳入需求 ${count} 条（待客户确认：${pendingIds.join("、")}；其余：${remainingIds.join("、")}）`
+        : `来自调研交付：纳入需求 ${count} 条（待客户确认：${pendingIds.join("、")}）`,
     deliverableContextDismiss: "关闭已确认需求上下文",
     deliverableContextRef: (ids: readonly string[]) => `参考已确认需求：${ids.join("、")}。`,
+    deliverableContextRefWithPending: (ids: readonly string[], pendingIds: readonly string[]) =>
+      `参考需求：${ids.join("、")}。其中 ${pendingIds.join("、")} 为待客户确认，草稿需标注「待客户确认」，不得写成已确认结论。`,
     dropHint: "也可以把素材拖到这里引用",
     composerShortcutHint: "Enter 发送 · Shift+Enter 换行",
     attachmentChip: (label: string) => `已引用：${label}`,

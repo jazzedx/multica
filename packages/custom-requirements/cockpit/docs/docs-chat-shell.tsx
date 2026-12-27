@@ -76,6 +76,8 @@ export interface DocsChatShellProps {
   initialScenario?: DocsScenarioId | null;
   /** Confirmed requirement identifiers carried from the research delivery zone. */
   deliverableRequirementIds?: readonly string[];
+  /** Pending-confirmation subset of `deliverableRequirementIds` (「待客户确认」). */
+  deliverablePendingRequirementIds?: readonly string[];
   /** Selected requirement shown in the focus-review entry controls. */
   selectedRequirement?: { id: string; title: string } | null;
   /** Highlights the header entry when the user arrived with a req but did not land in focus review. */
@@ -255,6 +257,7 @@ export function DocsChatShell({
   materials,
   initialScenario,
   deliverableRequirementIds = [],
+  deliverablePendingRequirementIds = [],
   selectedRequirement,
   focusReviewHighlight = false,
   onOpenFocusReview,
@@ -284,6 +287,40 @@ export function DocsChatShell({
     () => deliverableRequirementIds.length > 0,
   );
   const [deliverableContextSent, setDeliverableContextSent] = useState(false);
+  const pendingRequirementIdSet = useMemo(
+    () =>
+      new Set(
+        deliverablePendingRequirementIds
+          .map((id) => id.trim().toUpperCase())
+          .filter(Boolean),
+      ),
+    [deliverablePendingRequirementIds],
+  );
+  const pendingDeliverableIds = useMemo(
+    () =>
+      deliverableRequirementIds.filter((id) =>
+        pendingRequirementIdSet.has(id.trim().toUpperCase()),
+      ),
+    [deliverableRequirementIds, pendingRequirementIdSet],
+  );
+  const confirmedDeliverableIds = useMemo(
+    () =>
+      deliverableRequirementIds.filter(
+        (id) => !pendingRequirementIdSet.has(id.trim().toUpperCase()),
+      ),
+    [deliverableRequirementIds, pendingRequirementIdSet],
+  );
+  const deliverableContextText =
+    pendingDeliverableIds.length > 0
+      ? DOCS_COPY.shell.deliverableContextTitleWithPending(
+          deliverableRequirementIds.length,
+          pendingDeliverableIds,
+          confirmedDeliverableIds,
+        )
+      : DOCS_COPY.shell.deliverableContextTitle(
+          deliverableRequirementIds.length,
+          deliverableRequirementIds,
+        );
   const [scenarioMenuOpen, setScenarioMenuOpen] = useState(false);
   const [pendingSwitch, setPendingSwitch] = useState<PendingSwitch | null>(null);
   const [scenarioMode, setScenarioMode] = useState<ScenarioSwitchMode>("new");
@@ -350,7 +387,14 @@ export function DocsChatShell({
     references,
     deliverableContextRefs:
       deliverableContextOpen && !deliverableContextSent && deliverableRequirementIds.length > 0
-        ? [DOCS_COPY.shell.deliverableContextRef(deliverableRequirementIds)]
+        ? [
+            pendingDeliverableIds.length > 0
+              ? DOCS_COPY.shell.deliverableContextRefWithPending(
+                  deliverableRequirementIds,
+                  pendingDeliverableIds,
+                )
+              : DOCS_COPY.shell.deliverableContextRef(deliverableRequirementIds),
+          ]
         : [],
   });
 
@@ -481,11 +525,12 @@ export function DocsChatShell({
 
   // Deliverable context resets when the carried requirement set changes.
   const deliverableKey = deliverableRequirementIds.join(",");
+  const pendingDeliverableKey = pendingDeliverableIds.join(",");
   useEffect(() => {
     setDeliverableContextOpen(deliverableRequirementIds.length > 0);
     setDeliverableContextSent(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deliverableKey, project.id]);
+  }, [deliverableKey, pendingDeliverableKey, project.id]);
 
   // Keep the scenario bound to the open shared chat session: a thread keeps
   // the scenario it was started for, and selecting another thread restores it.
@@ -644,13 +689,13 @@ export function DocsChatShell({
       {deliverableRequirementIds.length > 0 && deliverableContextOpen ? (
         <div
           data-deliverable-context
+          data-deliverable-context-pending={
+            pendingDeliverableIds.length > 0 ? pendingDeliverableIds.join(",") : undefined
+          }
           className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-caption"
         >
           <span data-deliverable-context-text className="min-w-0 break-words">
-            {DOCS_COPY.shell.deliverableContextTitle(
-              deliverableRequirementIds.length,
-              deliverableRequirementIds,
-            )}
+            {deliverableContextText}
           </span>
           <button
             type="button"

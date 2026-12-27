@@ -79,6 +79,10 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
     : null;
   const reqsRaw = searchParams.get("reqs")?.replace(/\s+/g, "").toUpperCase() ?? "";
   const docsRequirementIds = REQUIREMENT_ID_LIST_RE.test(reqsRaw) ? reqsRaw.split(",") : [];
+  const reqPendingRaw = searchParams.get("reqPending")?.replace(/\s+/g, "").toUpperCase() ?? "";
+  const docsPendingRequirementIds = REQUIREMENT_ID_LIST_RE.test(reqPendingRaw)
+    ? reqPendingRaw.split(",").filter((id) => docsRequirementIds.includes(id))
+    : [];
   const docsViewParam = parseDocsViewParam(searchParams.get("docsView"));
   const devIssuesOpen =
     workbench === "dev" && (searchParams.get("zone")?.trim() || null) === "issues";
@@ -390,6 +394,7 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
                 initialScenario={docsScenarioParam}
                 initialView={docsViewParam}
                 deliverableRequirementIds={docsRequirementIds}
+                deliverablePendingRequirementIds={docsPendingRequirementIds}
                 contracts={omac.state.contracts}
                 selected={selected}
                 prd={prd}

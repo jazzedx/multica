@@ -189,6 +189,13 @@ import { buildResearchOverview, projectLeadDisplayName } from "./overview-model"
 import { ResearchOverview, type ResearchOverviewZoneOptions } from "./research-overview";
 import { GapPanel } from "./gap-panel";
 import { RequirementSpecPanel } from "./research-deliverable-spec";
+import { GenerateSpecDialog } from "./generate-spec-dialog";
+import {
+  buildSpecHandoffParams,
+  specTemplate,
+  type SpecSelection,
+  type SpecTemplateKey,
+} from "./spec-handoff-model";
 import { ResearchZoneRail } from "./research-zone-rail";
 import { KnowledgeDirectory, type KnowledgeViewKey } from "./knowledge-directory";
 import { KnowledgeIndex } from "./knowledge-index";
@@ -742,6 +749,8 @@ export function ResearchWorkbench({
   const [focusDropTick, setFocusDropTick] = useState(0);
   const [deliverOpen, setDeliverOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [specDialogOpen, setSpecDialogOpen] = useState(false);
+  const [specDialogPreset, setSpecDialogPreset] = useState<readonly string[] | null>(null);
   const [deliverSeedNote, setDeliverSeedNote] = useState("");
   const [deliverMode, setDeliverMode] = useState<DeliverMode>("text");
   const [deliverStatus, setDeliverStatus] = useState<string | null>(null);
@@ -1553,25 +1562,29 @@ export function ResearchWorkbench({
     [fullProjectRequirements, propertyDefinitions],
   );
 
-  const openDocsForRequirementSpec = (requirementIds: readonly string[]) => {
-    if (!navigation || requirementIds.length === 0) return;
-    navigation.push(
-      workbenchUrl(slug, "docs", {
-        project: project.id,
-        req: requirementIds[0] ?? null,
-        scenario: "prd",
-        reqs: requirementIds.join(","),
-      }),
-    );
+  const openSpecDialog = (preset?: readonly string[]) => {
+    setSpecDialogPreset(preset && preset.length > 0 ? preset : null);
+    setSpecDialogOpen(true);
   };
 
-  const openRequirementDoc = (firstRequirementId: string | null) => {
+  const confirmSpecDialog = (selection: SpecSelection) => {
+    setSpecDialogOpen(false);
+    setSpecDialogPreset(null);
+    if (!navigation) return;
+    const params = buildSpecHandoffParams({ projectId: project.id, selection });
+    navigation.push(workbenchUrl(slug, "docs", params));
+  };
+
+  const openRequirementDoc = (
+    firstRequirementId: string | null,
+    template: SpecTemplateKey = "standard",
+  ) => {
     if (!navigation) return;
     navigation.push(
       workbenchUrl(slug, "docs", {
         project: project.id,
         req: firstRequirementId,
-        scenario: "prd",
+        scenario: specTemplate(template).scenario,
       }),
     );
   };
@@ -2925,10 +2938,11 @@ export function ResearchWorkbench({
             <div className="grid min-h-0 min-w-0 grid-cols-1 gap-3 overflow-y-auto pr-0.5">
               <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">{topActions()}</div>
               <RequirementSpecPanel
+                projectName={project.title}
                 requirements={fullProjectRequirements}
                 definitions={propertyDefinitions}
                 catalog={catalog}
-                onOpenRequirementSpec={openDocsForRequirementSpec}
+                onRequestGenerate={openSpecDialog}
                 onOpenRequirementDoc={openRequirementDoc}
                 onGoRequirements={() => selectZone("requirements")}
               />
@@ -2966,6 +2980,8 @@ export function ResearchWorkbench({
                 }}
                 onOpenMaterial={(materialId) => selectZone("materials", { material: materialId })}
                 onOpenKnowledge={(entryId) => selectKnowledgePage(entryId)}
+                onGenerateSpec={(requirementId) => openSpecDialog([requirementId])}
+                onViewDeliverables={() => selectZone("deliverables")}
                 onOpenRequirementsManagement={
                   navigation
                     ? () => navigation.push(paths.workspace(slug).cockpitRequirements())
@@ -3344,6 +3360,19 @@ export function ResearchWorkbench({
           seedNote={deliverSeedNote}
         />
       ) : null}
+
+      <GenerateSpecDialog
+        open={specDialogOpen}
+        onOpenChange={(open) => {
+          setSpecDialogOpen(open);
+          if (!open) setSpecDialogPreset(null);
+        }}
+        projectName={project.title}
+        requirements={fullProjectRequirements}
+        definitions={propertyDefinitions}
+        presetRequirementIds={specDialogPreset ?? undefined}
+        onConfirm={confirmSpecDialog}
+      />
 
       {catalog ? (
         <ImportProjectResourcesDialog
@@ -7975,6 +8004,8 @@ function RequirementsZone({
   onOpenEvidence,
   onOpenMaterial,
   onOpenKnowledge,
+  onGenerateSpec,
+  onViewDeliverables,
   onOpenRequirementsManagement,
   topActions,
 }: {
@@ -8001,6 +8032,8 @@ function RequirementsZone({
   onOpenEvidence: (ref: EvidenceRef) => void;
   onOpenMaterial: (materialId: string) => void;
   onOpenKnowledge: (entryId: string) => void;
+  onGenerateSpec?: (requirementId: string) => void;
+  onViewDeliverables?: () => void;
   onOpenRequirementsManagement?: () => void;
 }) {
   const createIssue = useCreateIssue();
@@ -8635,6 +8668,8 @@ function RequirementsZone({
               onOpenEvidence={onOpenEvidence}
               onOpenMaterial={onOpenMaterial}
               onOpenKnowledge={onOpenKnowledge}
+              onGenerateSpec={onGenerateSpec}
+              onViewDeliverables={onViewDeliverables}
             />
           </div>
         ) : null}
