@@ -754,8 +754,19 @@ export function ResearchWorkbench({
       const live = liveMaterialState[material.materialId.trim().toUpperCase()];
       if (!live) return material;
       changed = true;
+      const liveMaterial = live.material;
       return {
         ...material,
+        ...(liveMaterial
+          ? {
+              docId: liveMaterial.docId ?? material.docId,
+              attachments:
+                liveMaterial.attachments.length > 0
+                  ? liveMaterial.attachments
+                  : material.attachments,
+              searchableText: liveMaterial.searchableText || material.searchableText,
+            }
+          : {}),
         parseStatus: live.status,
         parseProgress: live.progress,
         parseError: live.error ?? "",
@@ -2396,11 +2407,17 @@ export function ResearchWorkbench({
   }, [catalog, evidenceKey]);
 
   // Resume materials left in 导入中 / 解析中 after a refresh or closed page.
+  // Never recover a material whose live import task is still active: its doc is
+  // being created/uploaded/parsed right now, not interrupted by a refresh.
   useEffect(() => {
     if (!catalog) return;
     const pending = catalog.materials.filter((material) => {
       const status = parseMaterialMeta(material).status;
       if (status !== "导入中" && status !== "解析中") return false;
+      const materialKey = material.materialId.trim().toUpperCase();
+      if (importTasksRef.current.has(materialKey)) return false;
+      const live = liveMaterialState[materialKey];
+      if (live && !live.terminal) return false;
       const key = `${material.docId}:${status}`;
       return Boolean(material.docId) && !evidenceRecoveredRef.current.has(key);
     });

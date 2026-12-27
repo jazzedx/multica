@@ -7811,6 +7811,63 @@ describe("ResearchWorkbench media material states", () => {
     expect(within(audioDetail).getByText(RESEARCH_COPY.evidence.parsingAudio)).toBeTruthy();
   });
 
+  it("does not recover a freshly imported material while its upload is still active", async () => {
+    let releaseUpload: (value: unknown) => void = () => {};
+    mocks.uploadFile.mockImplementation(
+      (file: File) =>
+        new Promise((resolve) => {
+          releaseUpload = (value) => resolve(value);
+          void file;
+        }),
+    );
+    renderWorkbench();
+    await waitForCatalog();
+    const baseKnowledgeRequests = mocks.request.mock.calls.filter(
+      ([path]) => String(path).endsWith("/knowledge-base"),
+    ).length;
+    openDeliverPanel();
+
+    const form = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
+    fireEvent.change(within(form).getByLabelText(RESEARCH_COPY.dropNoteLabel), {
+      target: { value: "拣货看板截图记录。" },
+    });
+    fireEvent.change(within(form).getByLabelText(RESEARCH_COPY.materialUpload), {
+      target: { files: [new File(["png"], "拣货看板截图.png", { type: "image/png" })] },
+    });
+    fireEvent.click(within(form).getByRole("button", { name: RESEARCH_COPY.dropSend }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(1));
+    expect(document.querySelector('[data-material="MAT-002"] [data-parse-status="导入中"]')).toBeTruthy();
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(mocks.updateDoc).not.toHaveBeenCalled();
+    expect(
+      mocks.request.mock.calls.filter(([path]) => String(path).endsWith("/knowledge-base")).length,
+    ).toBe(baseKnowledgeRequests);
+
+    releaseUpload({
+      id: "att-image",
+      filename: "拣货看板截图.png",
+      url: "/api/attachments/att-image/download",
+    });
+    await waitFor(() =>
+      expect(
+        mocks.updateDoc.mock.calls.some((call) =>
+          String((call[0] as { content?: string })?.content ?? "").includes("- 解析状态：已解析"),
+        ),
+      ).toBe(true),
+    );
+    expect(
+      mocks.updateDoc.mock.calls.some((call) =>
+        String((call[0] as { content?: string })?.content ?? "").includes("导入中断"),
+      ),
+    ).toBe(false);
+  });
+
   it("shows image parsing copy for a freshly imported material while OCR is pending", async () => {
     mocks.uploadFile.mockImplementation(async (file: File) => ({
       id: "att-image",
