@@ -173,8 +173,9 @@ Seams in upstream files:
 | --- | --- | --- |
 | `server/internal/handler/workspace.go` | one guarded call to `h.seedRequirementDefaults(...)` after the issue-status seed, inside `CreateWorkspace`'s transaction | **Medium.** Inside an upstream function body: a merge that rewrites `CreateWorkspace` can drop it. Re-apply by hand and keep it after the status seed. |
 | `server/internal/handler/requirement_seed.go` | thin adapter only: the `requirementmgmt.Ensure` call plus its log line and error response | Low. Own file, no upstream counterpart. |
-| `server/cmd/server/router.go` | two route lines: `POST /api/requirements/gate` and `POST /api/requirements/direct-input` in the auth-only group, guarded by `RequireHumanActor`; both handlers check membership/project visibility themselves | Low. Registry shape. |
-| `server/internal/handler/requirement_flow.go` | new file (no upstream counterpart): thin HTTP adapter for the two MULT-92 requirement flow endpoints; validation, lifecycle, gate/PRD checks and source-trace formatting delegate to `requirementmgmt` | Low. Own file; business rules stay in the custom package. |
+| `server/cmd/server/router.go` | three route lines: `POST /api/requirements/gate`, `POST /api/requirements/gate-decision` and `POST /api/requirements/direct-input` in the auth-only group, guarded by `RequireHumanActor`; all handlers check membership/project visibility themselves | Low. Registry shape. |
+| `server/internal/handler/requirement_flow.go` | new file (no upstream counterpart): thin HTTP adapter for the MULT-92 requirement flow endpoints; validation, lifecycle, gate/PRD checks, decision choices and source-trace formatting delegate to `requirementmgmt` | Low. Own file; business rules stay in the custom package. |
+| `server/internal/handler/requirement_gate_decision.go` | new file (no upstream counterpart): thin HTTP adapter for `POST /api/requirements/gate-decision`; auth/issue loading and comment write only, current-gate/item/option validation delegates to `requirementmgmt` (MULT-276) | Low. Own file; no upstream counterpart. |
 | `packages/views/locales/*/requirements.json` (all 9 locales) | the `requirements` namespace copy | Low. Owned content. |
 | `packages/views/locales/*.ts` (all 9 locales) | import + register the `requirements` namespace | Low. Registry shape. |
 | `packages/views/i18n/resources-types.ts` | declare the `requirements` namespace in the global `Resources` interface | Low. Registry shape. |
@@ -1494,8 +1495,8 @@ between AI stages (or the first column). The `linearflow` loader exposes YAML
 | --- | --- | --- |
 | `server/internal/custom/requirementmgmt/p3_{intake,precheck,metrics,lightweight}.go` | 新增 P3 纯模型与规则、降级态契约、门禁预检与度量 | Low. Own custom package; additive files. |
 | `server/internal/custom/requirementmgmt/p3_test.go` | 新增分流器、草稿/澄清、G1–G9 预检与降级态、结构化打回与度量、轻量通道预算单测 | Low. Tests only. |
-| `server/internal/handler/requirement_p3.go` | 新建薄适配器：成员/项目校验与时间线/文档装载，全部决策委托 requirementmgmt；预检/打回/指标接口不放行门禁 | Low. Own file, mirrors `requirement_flow.go`. |
-| `server/cmd/server/router.go` | 认证组新增 6 行路由（`channel-route` / `intake-draft` / `intake-clarify` / `gate-precheck` / `return-reason` / `gate-metrics`），均走 `RequireHumanActor` 且 handler 自校验成员 | Low. Registry shape. |
+| `server/internal/handler/requirement_p3.go` | 新建薄适配器：成员/项目校验与时间线/文档装载，全部决策委托 requirementmgmt；预检/打回/指标接口不放行门禁；MULT-276 预检补充回读 `KnowledgeEntries`/`ReadGateDecisions`，并把请求中的 `disputed` 项以 `pipeline:gate-disputed` `/note` marker 幂等落库供签认校验 | Low. Own file, mirrors `requirement_flow.go`. |
+| `server/cmd/server/router.go` | 认证组新增 7 行路由（`channel-route` / `intake-draft` / `intake-clarify` / `gate-precheck` / `gate-decision` / `return-reason` / `gate-metrics`），均走 `RequireHumanActor` 且 handler 自校验成员 | Low. Registry shape. |
 | `packages/custom-requirements/cockpit/p3/*` | 统一入口/预检/打回/度量面板、API 适配与纯模型单测/组件测试 | Low. Own custom package. |
 | `packages/custom-requirements/cockpit/{cockpit-page.tsx,index.ts,docs/requirement-analysis.tsx,dev/dev-workbench.tsx}` | 挂载统一 AI 入口按钮与门禁预检面板（定制包内部改动） | Low. Custom package only. |
 
