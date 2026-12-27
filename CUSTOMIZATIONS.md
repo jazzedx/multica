@@ -1792,6 +1792,38 @@ Seams in upstream files:
 - `packages/custom-requirements/cockpit/docs/copy.ts`、`cockpit/dev/copy.ts`：新增主区页签、队列按钮与抽屉标题文案。
 - 测试：`cockpit/docs/docs-workbench.test.tsx`、`cockpit/dev/dev-workbench.test.tsx` 同步更新布局、页签切换、窄容器队列抽屉与深链回归用例。
 
+## server/internal/custom/workbench + packages/custom-requirements (MULT-267, review queue persistence)
+
+The research workbench review domain (candidate facts, merge proposals, review
+records, decided fingerprints and counters) is persisted per project in the
+`project_research_review` JSONB document with a `revision` optimistic lock.
+`server/internal/custom/workbench/review_state.go` holds the pure merge/decision
+rules (dedupe by fingerprint, CP/CF/RR id allocation, legacy localStorage merge,
+defer-customer OQ follow-up); `review_store.go` orchestrates the transaction so
+a decision locks the review row first and then calls the unchanged
+`knowledgebase.WriteEntries` (doc tree lock) in the same transaction, rolling
+the whole decision back on a 409. The handler exposes four project-level
+endpoints; decisions and legacy imports require a human actor. The frontend
+keeps review state in TanStack Query (`use-research-review.ts`) and only reads
+the old localStorage key once for an explicit import banner.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/migrations/20261226160424_project_research_review.{up,down}.sql` | new table `project_research_review` (no foreign keys/cascades; JSONB object check; PK `(workspace_id, project_id)`); down drops it | Low. Own fork migration. |
+| `server/pkg/db/queries/research_review.sql` + `server/pkg/db/generated/{research_review.sql.go,models.go}` | get/get-for-update/insert/update/delete-by-project queries and generated `ProjectResearchReview` model | Low. sqlc-generated surface; regenerate with `make sqlc`. |
+| `server/cmd/server/router.go` | four route lines under `/api/projects/{id}`: `GET /research-review`, human-guarded `POST /research-review/{extractions,decisions,legacy-import}` | Low. Registry shape. |
+| `server/internal/handler/project.go` | one cleanup call `DeleteProjectResearchReviewByProject` inside `DeleteProject`'s transaction | Medium. In-body seam with no extension point; re-apply after merges touching `DeleteProject`. |
+| `server/pkg/db/queries/workspace_delete.sql` + `server/pkg/db/generated/workspace_delete.sql.go` | `deleted_project_research_reviews` CTE in `DeleteWorkspaceLeafData` (no FK, so teardown removes rows) | Low. Additive CTE beside `deleted_delivery_packages`. |
+| `server/internal/handler/workspace_delete_manifest_test.go` | `"project_research_review": workspaceDelete` entry in `workspaceDeletionManifest` | Low. Test-only contract. |
+| `server/internal/custom/workbench/review_state.go`, `review_store.go`, `review_state_test.go`, `review_store_test.go` | pure review state rules, transaction orchestration, in-memory fakes | Own custom package. |
+| `server/internal/handler/workbench_review.go`, `workbench_review_test.go` | thin HTTP adapter (4 MiB body cap, validation/error mapping, human-only guard) and real-DB handler tests | Low. Own file, no upstream counterpart. |
+| `packages/custom-requirements/cockpit/research/{research-review-api.ts,use-research-review.ts,review-model.ts,research-workbench.tsx,review-queue.tsx,conflict-arbitration.tsx,review-history.tsx,copy.ts,*.test.tsx}` | lenient review API parsers, TanStack Query hook, server-backed decisions/extractions/legacy import, prototype-aligned queue/arbitration UI and tests | Own custom package; no upstream frontend seam. |
+
+`server/internal/custom/knowledgebase`, `POST /api/workbench/knowledge-entries`
+and `POST /api/workbench/knowledge-drafts` are unchanged.
+
 ## 调研工作台「缺口与追问」对齐原型（MULT-269）
 
 `packages/custom-requirements/cockpit/research/` 内的缺口与追问屏对齐 `docs/research-workbench-design.html`：头部计数与说明、按提纲展开（7 组 21 项覆盖明细与未覆盖项勾选）、三类缺口项的原因/依据/关联与知识页/需求回链、追问卡片来源短标签、导出弹窗（复制 / 导出 .md）、新材料解析完成后按段落自动匹配并标为已回答、撤销回答与按材料汇总的闭环记录（锚点跳资料区高亮）。追问清单文档升级为 v2 格式并兼容 v1 解析，仍存于 `03 阶段文档` 下的「追问清单」文档。不新增接口、实体、表、迁移、依赖或国际化，**无新增上游接缝**。
