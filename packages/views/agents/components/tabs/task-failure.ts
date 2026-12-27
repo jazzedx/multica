@@ -233,6 +233,7 @@ type TaskOutcome = {
   status: string;
   error?: string | null;
   failure_reason?: string | null;
+  stop_reason_class?: string | null;
   cancelled_by?: { type: string; name?: string };
 };
 
