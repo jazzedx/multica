@@ -8,6 +8,8 @@ import type { IssueProperty } from "@multica/core/types";
 import { RESEARCH_COPY } from "./copy";
 import { EvidenceReferenceCard } from "./evidence-reference-card";
 import { resolveEvidenceRef, type EvidenceRef } from "./evidence-references";
+import { RequirementStageTrail } from "../../stage-chain/stage-badge";
+import { chainStageOfRow } from "../../stage-chain/model";
 import type { ProjectKnowledgeBase } from "./model";
 import { parseSourceTrace } from "../../model";
 import type { WorkbenchRequirement } from "../workbench-model";
@@ -57,6 +59,8 @@ export function RequirementDetailPanel({
   onOpenEvidence,
   onOpenMaterial,
   onOpenKnowledge,
+  onGenerateSpec,
+  onViewDeliverables,
 }: {
   requirement: WorkbenchRequirement;
   definitions: readonly IssueProperty[];
@@ -73,6 +77,8 @@ export function RequirementDetailPanel({
   onOpenEvidence: (ref: EvidenceRef) => void;
   onOpenMaterial: (materialId: string) => void;
   onOpenKnowledge: (entryId: string) => void;
+  onGenerateSpec?: (requirementId: string) => void;
+  onViewDeliverables?: () => void;
 }) {
   const description = requirement.description ?? "";
   const sections = useMemo(() => parseRequirementSections(description), [description]);
@@ -122,9 +128,23 @@ export function RequirementDetailPanel({
         className="grid min-w-0 gap-2 rounded-xl border bg-card p-4"
       >
         <header className="grid min-w-0 gap-1">
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="font-mono text-caption text-muted-foreground">{requirement.id}</span>
-            <h3 className="min-w-0 break-words text-label font-semibold text-foreground">{requirement.title}</h3>
+          <div className="flex min-w-0 items-start gap-2">
+            <h3 className="min-w-0 flex-1 break-words text-label font-semibold text-foreground">{requirement.title}</h3>
+            {onGenerateSpec ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-requirement-generate-spec
+                onClick={() => onGenerateSpec(requirement.id)}
+                className={cn("shrink-0", focusRing)}
+              >
+                {RESEARCH_COPY.requirementSpec.generate}
+              </Button>
+            ) : null}
+          </div>
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
+            <span className="font-mono">{requirement.id}</span>
             <Badge variant="outline" data-requirement-state={propertiesReady ? state : "未设置"}>
               {propertiesReady ? state : RESEARCH_COPY.requirementStateUnset}
             </Badge>
@@ -139,12 +159,38 @@ export function RequirementDetailPanel({
               formatRequirementDateTime(requirement.updatedAt),
             )}
           </p>
+          <RequirementStageTrail stage={chainStageOfRow(requirement)} />
         </header>
 
         {!propertiesReady ? (
           <p role="status" data-requirement-props-missing className="text-caption text-muted-foreground">
             {RESEARCH_COPY.requirementPropsMissing}
           </p>
+        ) : null}
+
+        {onViewDeliverables ? (
+          <section
+            aria-label={RESEARCH_COPY.requirementDocHandoff.title}
+            data-requirement-doc-handoff
+            className="grid min-w-0 gap-1.5 rounded-lg border bg-background px-2.5 py-2 text-caption"
+          >
+            <h4 className="font-medium text-foreground">{RESEARCH_COPY.requirementDocHandoff.title}</h4>
+            <p className="min-w-0 break-words text-muted-foreground">
+              {RESEARCH_COPY.requirementDocHandoff.hint}
+            </p>
+            <div>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-requirement-view-deliverables
+                onClick={onViewDeliverables}
+                className={cn(focusRing)}
+              >
+                {RESEARCH_COPY.requirementDocHandoff.viewDeliverables}
+              </Button>
+            </div>
+          </section>
         ) : null}
       </section>
 

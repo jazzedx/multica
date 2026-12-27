@@ -4,6 +4,7 @@ import {
   attachmentIdFromDownloadURL,
   attachmentIdFromLocalUploadURL,
 } from "@multica/core/types/attachment-url";
+import { RESEARCH_COPY } from "./copy";
 
 /**
  * MULT-93 pure model for the research workbench: projects the server's
@@ -1221,6 +1222,124 @@ export function candidateInitialStatus(
   return "backlog";
 }
 
+export interface CandidateDestinationWorkflow {
+  steps: readonly {
+    status_key: string;
+    handler?: { type?: string } | null;
+  }[];
+}
+
+export interface CandidateDestinationOption {
+  /** Status submitted directly as `createIssue.status`. */
+  status: string;
+  label: string;
+  hint: string;
+}
+
+export interface CandidateDestinationSpec {
+  /** At least one option; more than one renders the form selector. */
+  options: readonly CandidateDestinationOption[];
+  /** Status submitted when the user made no choice. */
+  defaultStatus: string;
+  selectable: boolean;
+  /** Whether the `todo` step hands off to a non-`none` handler. */
+  todoHandsOff: boolean;
+}
+
+const CANDIDATE_DESTINATION_FIXED_STATUSES = new Set([
+  "backlog",
+  "todo",
+  "blocked",
+  "done",
+  "cancelled",
+]);
+
+function candidateDestinationOption(
+  status: string,
+  todoHandsOff: boolean,
+): CandidateDestinationOption {
+  if (status === "station_1") {
+    return {
+      status,
+      label: RESEARCH_COPY.candidateDestinationStation1Label,
+      hint: RESEARCH_COPY.candidateDestinationStation1Hint,
+    };
+  }
+  if (status === "todo") {
+    return {
+      status,
+      label: RESEARCH_COPY.candidateDestinationTodoLabel,
+      hint: todoHandsOff
+        ? RESEARCH_COPY.candidateDestinationTodoHint
+        : RESEARCH_COPY.candidateDestinationTodoNoHandoffHint,
+    };
+  }
+  return {
+    status,
+    label: RESEARCH_COPY.candidateDestinationBacklogLabel,
+    hint: RESEARCH_COPY.candidateDestinationBacklogHint,
+  };
+}
+
+/**
+ * Creation destination for a new candidate requirement derived from the bound
+ * workflow. Keeps the baseline `backlog` default when the workflow parks
+ * candidates, and exposes `todo` as an explicit option so the workspace norm
+ * can be followed without surprising workflow handoff runs.
+ */
+export function candidateDestination(
+  workflow: CandidateDestinationWorkflow | null,
+): CandidateDestinationSpec {
+  if (!workflow) {
+    return {
+      options: [candidateDestinationOption("backlog", false)],
+      defaultStatus: "backlog",
+      selectable: false,
+      todoHandsOff: false,
+    };
+  }
+  const keys = workflow.steps.map((step) => step.status_key);
+  const middleKeys = keys.filter((key) => !CANDIDATE_DESTINATION_FIXED_STATUSES.has(key));
+  const todoStep = workflow.steps.find((step) => step.status_key === "todo");
+  const todoHandsOff = Boolean(
+    todoStep && todoStep.handler?.type && todoStep.handler.type !== "none",
+  );
+  if (keys.includes("station_1")) {
+    return {
+      options: [candidateDestinationOption("station_1", todoHandsOff)],
+      defaultStatus: "station_1",
+      selectable: false,
+      todoHandsOff,
+    };
+  }
+  if (keys.includes("backlog") && keys.includes("todo")) {
+    return {
+      options: [
+        candidateDestinationOption("backlog", todoHandsOff),
+        candidateDestinationOption("todo", todoHandsOff),
+      ],
+      defaultStatus: "backlog",
+      selectable: true,
+      todoHandsOff,
+    };
+  }
+  if (keys.includes("backlog")) {
+    return {
+      options: [candidateDestinationOption("backlog", todoHandsOff)],
+      defaultStatus: "backlog",
+      selectable: false,
+      todoHandsOff,
+    };
+  }
+  const base = candidateInitialStatus(middleKeys, false);
+  return {
+    options: [candidateDestinationOption(base, todoHandsOff)],
+    defaultStatus: base,
+    selectable: false,
+    todoHandsOff,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Presentation groupings for the three-column research workbench. These are
 // view-only lenses over the existing six knowledge categories; no new server
@@ -1420,7 +1539,6 @@ export function entryEvidenceQuote(
 }
 
 export type ResearchChangeKind = "added" | "revised" | "conflict" | "locked" | "stable";
-export type ResearchChangeFilter = "all" | "added" | "revised" | "conflict" | "locked" | "pending" | "deprecated";
 
 /**
  * An entry still waiting for a human decision: not confirmed and not
@@ -1730,8 +1848,11 @@ export function researchEntryChangeKind(
   change?: EntryChangeInfo | null,
 ): ResearchChangeKind {
   if (entry.status === "已废弃") return "stable";
+  const conflict = hasConflictSignal(change);
+  const arbitration = (entry.arbitration ?? "").trim();
+  const deferred = arbitration === "待客户确认";
+  if (conflict && (!arbitration || deferred)) return "conflict";
   if (isLockedEntry(entry)) return "locked";
-  if (hasConflictSignal(change)) return "conflict";
   if (change?.change === "revised") return "revised";
   if (change?.change === "added") return "added";
   return "stable";
@@ -1944,65 +2065,6 @@ export function buildDraftConflictDiff(
     degraded: true,
     existingId: draft.source || null,
   };
-}
-
-type ResearchFilterBucket = Exclude<ResearchChangeFilter, "all">;
-
-/**
- * Mutually exclusive bucket every entry belongs to, so `researchFilterCounts`
- * and `matchesResearchFilter` agree and the per-filter counts sum to `all`.
- * Status wins over change: deprecated entries stay deprecated, confirmed
- * entries stay locked, and real conflicts come before added/revised.
- */
-function researchEntryFilterBucket(
-  entry: KnowledgeBaseEntry,
-  change: EntryChangeInfo | null | undefined,
-): ResearchFilterBucket {
-  if (entry.status === "已废弃") return "deprecated";
-  if (isLockedEntry(entry)) return "locked";
-  const kind = researchEntryChangeKind(entry, change);
-  if (kind === "conflict") return "conflict";
-  if (kind === "added") return "added";
-  if (kind === "revised") return "revised";
-  return "pending";
-}
-
-/**
- * Single predicate shared by the canvas filter and the filter counts so the
- * capsule numbers always match the visible rows.
- */
-export function matchesResearchFilter(
-  entry: KnowledgeBaseEntry,
-  change: EntryChangeInfo | null | undefined,
-  filter: ResearchChangeFilter,
-): boolean {
-  if (filter === "all") return true;
-  return researchEntryFilterBucket(entry, change) === filter;
-}
-
-/**
- * Capsule counts for the change filters. `all` is every visible entry and the
- * other keys are mutually exclusive buckets, so all remaining keys sum to
- * `all`. Every entry lands in exactly one bucket (including deprecated ones).
- */
-export function researchFilterCounts(
-  entries: readonly KnowledgeBaseEntry[],
-  changes?: Readonly<Record<string, EntryChangeInfo>>,
-): Record<ResearchChangeFilter, number> {
-  const counts: Record<ResearchChangeFilter, number> = {
-    all: entries.length,
-    added: 0,
-    revised: 0,
-    conflict: 0,
-    locked: 0,
-    pending: 0,
-    deprecated: 0,
-  };
-  for (const entry of entries) {
-    const bucket = researchEntryFilterBucket(entry, changes?.[entry.id] ?? null);
-    counts[bucket] += 1;
-  }
-  return counts;
 }
 
 export interface ConstraintMeta {

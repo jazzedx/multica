@@ -1,6 +1,7 @@
 // @vitest-environment node
 
 import { describe, expect, it } from "vitest";
+import { RESEARCH_COPY } from "./copy";
 import {
   RESEARCH_DOMAINS,
   allocateDraftEntries,
@@ -15,6 +16,7 @@ import {
   buildNewGapOpenQuestion,
   buildSuggestedQuestionOpenQuestion,
   buildUpdatedGapOpenQuestion,
+  candidateDestination,
   candidateInitialStatus,
   categoryForEntry,
   constraintMetaForEntry,
@@ -49,7 +51,6 @@ import {
   materialDisplayName,
   materialHasExtractionSource,
   materialSourceAnchor,
-  matchesResearchFilter,
   nextKnowledgeId,
   nextMaterialId,
   openQuestions,
@@ -76,7 +77,6 @@ import {
   renderMaterialDoc,
   replaceMaterialSearchableText,
   researchEntryChangeKind,
-  researchFilterCounts,
   researchStats,
   ruleTripleForEntry,
   shouldCollapseEntryBody,
@@ -463,6 +463,70 @@ describe("knowledge projections", () => {
     expect(candidateInitialStatus([])).toBe("backlog");
   });
 
+  it("derives candidate creation destination options from the bound workflow", () => {
+    const fallback = candidateDestination(null);
+    expect(fallback.options.map((option) => option.status)).toEqual(["backlog"]);
+    expect(fallback.defaultStatus).toBe("backlog");
+    expect(fallback.selectable).toBe(false);
+    expect(fallback.todoHandsOff).toBe(false);
+
+    const station1 = candidateDestination({
+      steps: [{ status_key: "station_1" }, { status_key: "station_2" }],
+    });
+    expect(station1.options.map((option) => option.status)).toEqual(["station_1"]);
+    expect(station1.defaultStatus).toBe("station_1");
+    expect(station1.selectable).toBe(false);
+    expect(station1.options[0]?.label).toBe(RESEARCH_COPY.candidateDestinationStation1Label);
+
+    const pooled = candidateDestination({
+      steps: [
+        { status_key: "backlog" },
+        { status_key: "todo", handler: { type: "agent" } },
+        { status_key: "in_progress" },
+        { status_key: "done" },
+      ],
+    });
+    expect(pooled.options.map((option) => option.status)).toEqual(["backlog", "todo"]);
+    expect(pooled.options.map((option) => option.label)).toEqual([
+      RESEARCH_COPY.candidateDestinationBacklogLabel,
+      RESEARCH_COPY.candidateDestinationTodoLabel,
+    ]);
+    expect(pooled.options[0]?.hint).toBe(RESEARCH_COPY.candidateDestinationBacklogHint);
+    expect(pooled.options[1]?.hint).toBe(RESEARCH_COPY.candidateDestinationTodoHint);
+    expect(pooled.defaultStatus).toBe("backlog");
+    expect(pooled.selectable).toBe(true);
+    expect(pooled.todoHandsOff).toBe(true);
+
+    const pooledWithoutHandler = candidateDestination({
+      steps: [
+        { status_key: "backlog" },
+        { status_key: "todo", handler: { type: "none" } },
+        { status_key: "done" },
+      ],
+    });
+    expect(pooledWithoutHandler.todoHandsOff).toBe(false);
+    expect(pooledWithoutHandler.options[1]?.hint).toBe(
+      RESEARCH_COPY.candidateDestinationTodoNoHandoffHint,
+    );
+
+    const backlogOnly = candidateDestination({
+      steps: [{ status_key: "backlog" }, { status_key: "in_progress" }, { status_key: "done" }],
+    });
+    expect(backlogOnly.options.map((option) => option.status)).toEqual(["backlog"]);
+    expect(backlogOnly.selectable).toBe(false);
+
+    const todoOnly = candidateDestination({
+      steps: [{ status_key: "started_2" }, { status_key: "todo" }, { status_key: "done" }],
+    });
+    expect(todoOnly.options.map((option) => option.status)).toEqual(["todo"]);
+    expect(todoOnly.defaultStatus).toBe("todo");
+    expect(todoOnly.selectable).toBe(false);
+
+    const empty = candidateDestination({ steps: [] });
+    expect(empty.options.map((option) => option.status)).toEqual(["backlog"]);
+    expect(empty.defaultStatus).toBe("backlog");
+  });
+
   it("rewrites legacy local upload links to the authenticated attachment endpoint", () => {
     const id = "01a283ba-e352-7a2c-b0f8-a71de7a7eb1b";
     expect(
@@ -649,8 +713,15 @@ describe("research workbench presentation helpers", () => {
     expect(researchEntryChangeKind(oq, { ...change("added"), conflict: true })).toBe("conflict");
     // Field issues alone do not make an entry a conflict; the change signal stays visible.
     expect(researchEntryChangeKind({ ...baseEntry, issues: ["缺来源"] }, change("added"))).toBe("added");
-    // A confirmed open question leaves the conflict bucket.
-    expect(researchEntryChangeKind({ ...baseEntry, id: "OQ-101", status: "已确认" }, change("conflict"))).toBe("locked");
+    // Conflict follows the single pageState() definition: an unsettled conflict outranks 已确认.
+    expect(researchEntryChangeKind({ ...baseEntry, id: "OQ-101", status: "已确认" }, change("conflict"))).toBe("conflict");
+    // Once arbitration is recorded (non-deferred), the entry falls back to 已确认.
+    expect(
+      researchEntryChangeKind(
+        { ...baseEntry, id: "OQ-101", status: "已确认", arbitration: "采用新结论" },
+        change("conflict"),
+      ),
+    ).toBe("locked");
     expect(researchEntryChangeKind({ ...baseEntry, id: "OQ-102", status: "已废弃" }, change("conflict"))).toBe("stable");
     expect(researchEntryChangeKind({ ...baseEntry, status: "已废弃" }, change("revised"))).toBe("stable");
     expect(researchEntryChangeKind(baseEntry, change("revised"))).toBe("revised");
@@ -662,15 +733,13 @@ describe("research workbench presentation helpers", () => {
     expect(isPendingEntry(baseEntry)).toBe(true);
   });
 
-  it("counts mutually exclusive filter buckets that reconcile with the total", () => {
+  it("keeps the conflict signal aligned with the single pageState() status rules", () => {
     const entries = [
-      baseEntry, // added
-      { ...baseEntry, id: "BR-101" }, // revised
-      { ...baseEntry, id: "OQ-100" }, // real conflict
-      { ...baseEntry, id: "BR-102", status: "已确认" }, // locked
-      { ...baseEntry, id: "BR-103", status: "已废弃" }, // deprecated
-      { ...baseEntry, id: "TM-001" }, // pending, unchanged
-      { ...baseEntry, id: "PN-001" }, // added pending -> only added
+      { ...baseEntry, id: "BR-100" },
+      { ...baseEntry, id: "BR-101" },
+      { ...baseEntry, id: "OQ-100" },
+      { ...baseEntry, id: "BR-102", status: "已确认" },
+      { ...baseEntry, id: "BR-103", status: "已废弃" },
     ];
     const changes: Record<string, EntryChangeInfo> = {
       "BR-100": change("added"),
@@ -678,71 +747,25 @@ describe("research workbench presentation helpers", () => {
       "OQ-100": change("conflict"),
       "BR-102": change("added"),
       "BR-103": change("added"),
-      "TM-001": change("unchanged"),
-      "PN-001": change("added"),
     };
-    const counts = researchFilterCounts(entries, changes);
-    expect(counts).toEqual({
-      all: 7,
-      added: 2,
-      revised: 1,
-      conflict: 1,
-      locked: 1,
-      pending: 1,
-      deprecated: 1,
-    });
+    expect(researchEntryChangeKind(entries[0]!, changes["BR-100"])).toBe("added");
+    expect(researchEntryChangeKind(entries[1]!, changes["BR-101"])).toBe("revised");
+    expect(researchEntryChangeKind(entries[2]!, changes["OQ-100"])).toBe("conflict");
+    expect(researchEntryChangeKind(entries[3]!, changes["BR-102"])).toBe("locked");
+    expect(researchEntryChangeKind(entries[4]!, changes["BR-103"])).toBe("stable");
+    // A conflict with explicit arbitration is no longer a conflict, matching pageState().
     expect(
-      counts.added + counts.revised + counts.conflict + counts.locked + counts.pending + counts.deprecated,
-    ).toBe(counts.all);
-    expect(matchesResearchFilter(entries[0]!, changes["BR-100"], "pending")).toBe(false);
-    expect(matchesResearchFilter(entries[0]!, changes["BR-100"], "added")).toBe(true);
-    expect(matchesResearchFilter(entries[1]!, changes["BR-101"], "revised")).toBe(true);
-    expect(matchesResearchFilter(entries[2]!, changes["OQ-100"], "conflict")).toBe(true);
-    expect(matchesResearchFilter(entries[2]!, changes["OQ-100"], "pending")).toBe(false);
-    expect(matchesResearchFilter(entries[3]!, changes["BR-102"], "locked")).toBe(true);
-    expect(matchesResearchFilter(entries[4]!, changes["BR-103"], "deprecated")).toBe(true);
-    expect(matchesResearchFilter(entries[5]!, changes["TM-001"], "pending")).toBe(true);
-    // PN-001 is new and pending; it must be counted in added only, never both.
-    expect(matchesResearchFilter(entries[6]!, changes["PN-001"], "added")).toBe(true);
-    expect(matchesResearchFilter(entries[6]!, changes["PN-001"], "pending")).toBe(false);
-    expect(researchFilterCounts([])).toEqual({
-      all: 0,
-      added: 0,
-      revised: 0,
-      conflict: 0,
-      locked: 0,
-      pending: 0,
-      deprecated: 0,
-    });
-  });
-
-  it("reconciles the 20-entry workbench example: 12 deprecated + 4 locked + 2 pending + 1 added + 1 conflict", () => {
-    const entries: KnowledgeBaseEntry[] = [];
-    const changes: Record<string, EntryChangeInfo> = {};
-    for (let index = 1; index <= 12; index += 1) {
-      entries.push({ ...baseEntry, id: `BR-${100 + index}`, status: "已废弃" });
-    }
-    for (let index = 1; index <= 4; index += 1) {
-      entries.push({ ...baseEntry, id: `BR-${200 + index}`, status: "已确认" });
-    }
-    entries.push({ ...baseEntry, id: "TM-001" }, { ...baseEntry, id: "BP-001" });
-    entries.push({ ...baseEntry, id: "PN-001" });
-    entries.push({ ...baseEntry, id: "OQ-002" });
-    changes["PN-001"] = change("added");
-    changes["OQ-002"] = change("conflict");
-    const counts = researchFilterCounts(entries, changes);
-    expect(counts).toEqual({
-      all: 20,
-      added: 1,
-      revised: 0,
-      conflict: 1,
-      locked: 4,
-      pending: 2,
-      deprecated: 12,
-    });
+      researchEntryChangeKind(
+        { ...entries[2]!, arbitration: "采用新结论" },
+        changes["OQ-100"],
+      ),
+    ).toBe("stable");
     expect(
-      counts.added + counts.revised + counts.conflict + counts.locked + counts.pending + counts.deprecated,
-    ).toBe(counts.all);
+      researchEntryChangeKind(
+        { ...entries[2]!, arbitration: "待客户确认" },
+        changes["OQ-100"],
+      ),
+    ).toBe("conflict");
   });
 
   it("reads persisted constraint category and impact", () => {

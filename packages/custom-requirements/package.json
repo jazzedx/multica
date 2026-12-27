@@ -18,6 +18,7 @@
     "./dispatch": "./dispatch/index.ts",
     "./workflow-stages": "./workflow-stages.ts",
     "./stage-artifacts": "./stage-artifacts.ts",
+    "./stage-chain": "./stage-chain/index.ts",
     "./cockpit": "./cockpit/index.ts",
     "./cockpit/workbench-model": "./cockpit/workbench-model.ts",
     "./management": "./management/index.ts",

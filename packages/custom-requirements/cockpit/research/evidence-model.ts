@@ -8,6 +8,21 @@ import type { KnowledgeBaseMaterial } from "./model";
 export const MATERIAL_PARSE_STATUSES = ["导入中", "解析中", "已解析", "解析失败"] as const;
 export type MaterialParseStatus = (typeof MATERIAL_PARSE_STATUSES)[number];
 
+export type MaterialStatusFilter = "all" | "failed" | "parsing" | "importing" | "ready";
+
+/** Four-state parse filter for the materials list. */
+export function materialMatchesStatus(
+  material: KnowledgeBaseMaterial,
+  filter: MaterialStatusFilter,
+): boolean {
+  if (filter === "all") return true;
+  const status = parseMaterialMeta(material).status;
+  if (filter === "failed") return status === "解析失败";
+  if (filter === "parsing") return status === "解析中";
+  if (filter === "importing") return status === "导入中";
+  return status === "已解析";
+}
+
 export const UNKNOWN_SPEAKER = "未识别发言人";
 export const UNTAGGED_TOPIC = "未归类";
 export const INTERVIEWER_SPEAKERS = ["访谈人", "主持人", "记录人", "提问者"] as const;

@@ -8,10 +8,14 @@ import { ChevronRight, LayoutGrid, Network } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { RESEARCH_COPY } from "./copy";
 import { KnowledgeViewSwitch, type KnowledgeViewKey } from "./knowledge-directory";
-import type { KnowledgeBaseMaterial, ResearchChangeFilter } from "./model";
+import type { KnowledgeBaseMaterial } from "./model";
+import {
+  KNOWLEDGE_STATUS_FILTERS,
+  type KnowledgeChangeFacet,
+  type KnowledgeStatusFilter,
+} from "./knowledge-model";
 
 export type KnowledgeCanvasView = "cards" | "graph";
-export type KnowledgeChangeFilter = ResearchChangeFilter;
 
 const focusRing = "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 const viewButtonClass =
@@ -50,9 +54,12 @@ export interface CanvasHeaderProps {
   /** Canvas view switch, top actions and the status filter only belong to the pages view. */
   showCanvasChrome?: boolean;
   topActions: React.ReactNode;
-  filter: KnowledgeChangeFilter;
-  filterCounts: Record<KnowledgeChangeFilter, number>;
-  onFilter: (filter: KnowledgeChangeFilter) => void;
+  statusFilter: KnowledgeStatusFilter;
+  statusCounts: Record<KnowledgeStatusFilter, number>;
+  onStatusFilter: (filter: KnowledgeStatusFilter) => void;
+  changeFilter: KnowledgeChangeFacet;
+  changeCounts: Record<KnowledgeChangeFacet, number>;
+  onChangeFilter: (filter: KnowledgeChangeFacet) => void;
   diffEnabled: boolean;
   changedCount: number;
   hasMaterials: boolean;
@@ -74,23 +81,26 @@ export function CanvasHeader({
   onView,
   showCanvasChrome = true,
   topActions,
-  filter,
-  filterCounts,
-  onFilter,
+  statusFilter,
+  statusCounts,
+  onStatusFilter,
+  changeFilter,
+  changeCounts,
+  onChangeFilter,
   diffEnabled,
   changedCount,
   hasMaterials,
   middle,
   leadingActions,
 }: CanvasHeaderProps) {
-  const filters: { key: KnowledgeChangeFilter; label: string }[] = [
-    { key: "all", label: RESEARCH_COPY.filterAll },
-    { key: "pending", label: RESEARCH_COPY.filterPending },
-    { key: "added", label: RESEARCH_COPY.filterAdded },
-    { key: "revised", label: RESEARCH_COPY.filterRevised },
-    { key: "conflict", label: RESEARCH_COPY.filterConflict },
-    { key: "locked", label: RESEARCH_COPY.filterLocked },
-    { key: "deprecated", label: RESEARCH_COPY.filterDeprecated },
+  const statusFilters = KNOWLEDGE_STATUS_FILTERS.map((key) => ({
+    key,
+    label: RESEARCH_COPY.knowledge.statusFilter[key],
+  }));
+  const changeFilters: { key: KnowledgeChangeFacet; label: string }[] = [
+    { key: "all", label: RESEARCH_COPY.knowledge.changeFilter.all },
+    { key: "added", label: RESEARCH_COPY.knowledge.changeFilter.added },
+    { key: "revised", label: RESEARCH_COPY.knowledge.changeFilter.revised },
   ];
   const filterLabel = (label: string, count: number) => `${label}（${count}）`;
   return (
@@ -149,30 +159,64 @@ export function CanvasHeader({
             </Badge>
           ) : null}
           {hasMaterials ? (
-            <div
-              role="group"
-              aria-label={RESEARCH_COPY.filterLabel}
-              className="inline-flex flex-wrap items-center gap-0.5 rounded-lg bg-muted/50 p-0.5"
-            >
-              {filters.map((item) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  data-filter={item.key}
-                  aria-label={filterLabel(item.label, filterCounts[item.key])}
-                  aria-pressed={filter === item.key}
-                  onClick={() => onFilter(item.key)}
-                  className={cn(
-                    filterPillClass,
-                    focusRing,
-                    filter === item.key ? filterPillActive : "text-muted-foreground",
-                  )}
-                >
-                  {item.label}
-                  <span className="ml-1 tabular-nums opacity-70">{filterCounts[item.key]}</span>
-                </button>
-              ))}
-            </div>
+            <>
+              <div
+                role="group"
+                aria-label={RESEARCH_COPY.knowledge.filterStatusGroupLabel}
+                className="inline-flex flex-wrap items-center gap-0.5 rounded-lg bg-muted/50 p-0.5"
+              >
+                <span className="px-1.5 text-caption text-muted-foreground">
+                  {RESEARCH_COPY.knowledge.filterStatusGroupLabel}
+                </span>
+                {statusFilters.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    data-filter-group="status"
+                    data-filter={item.key}
+                    aria-label={filterLabel(item.label, statusCounts[item.key])}
+                    aria-pressed={statusFilter === item.key}
+                    onClick={() => onStatusFilter(item.key)}
+                    className={cn(
+                      filterPillClass,
+                      focusRing,
+                      statusFilter === item.key ? filterPillActive : "text-muted-foreground",
+                    )}
+                  >
+                    {item.label}
+                    <span className="ml-1 tabular-nums opacity-70">{statusCounts[item.key]}</span>
+                  </button>
+                ))}
+              </div>
+              <div
+                role="group"
+                aria-label={RESEARCH_COPY.knowledge.filterChangeGroupLabel}
+                className="inline-flex flex-wrap items-center gap-0.5 rounded-lg bg-muted/50 p-0.5"
+              >
+                <span className="px-1.5 text-caption text-muted-foreground">
+                  {RESEARCH_COPY.knowledge.filterChangeGroupLabel}
+                </span>
+                {changeFilters.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    data-filter-group="change"
+                    data-filter={item.key}
+                    aria-label={filterLabel(item.label, changeCounts[item.key])}
+                    aria-pressed={changeFilter === item.key}
+                    onClick={() => onChangeFilter(item.key)}
+                    className={cn(
+                      filterPillClass,
+                      focusRing,
+                      changeFilter === item.key ? filterPillActive : "text-muted-foreground",
+                    )}
+                  >
+                    {item.label}
+                    <span className="ml-1 tabular-nums opacity-70">{changeCounts[item.key]}</span>
+                  </button>
+                ))}
+              </div>
+            </>
           ) : null}
         </div>
       ) : null}
@@ -195,13 +239,16 @@ export interface KnowledgeNavProps {
   onCanvasView: (view: KnowledgeCanvasView) => void;
   topActions: React.ReactNode;
   showCanvasChrome: boolean;
-  // Status filter (pages view only)
-  filter: KnowledgeChangeFilter;
-  filterCounts: Record<KnowledgeChangeFilter, number>;
-  onFilter: (filter: KnowledgeChangeFilter) => void;
+  // Status / AI change filters (pages view only)
+  statusFilter: KnowledgeStatusFilter;
+  statusCounts: Record<KnowledgeStatusFilter, number>;
+  onStatusFilter: (filter: KnowledgeStatusFilter) => void;
+  changeFilter: KnowledgeChangeFacet;
+  changeCounts: Record<KnowledgeChangeFacet, number>;
+  onChangeFilter: (filter: KnowledgeChangeFacet) => void;
   diffEnabled: boolean;
   changedCount: number;
-  hasMaterials: boolean;
+  hasEntries: boolean;
   // Directory: single instance created by the parent
   directory: React.ReactNode;
   isWide: boolean;
@@ -228,12 +275,15 @@ export function KnowledgeNav({
   onCanvasView,
   topActions,
   showCanvasChrome,
-  filter,
-  filterCounts,
-  onFilter,
+  statusFilter,
+  statusCounts,
+  onStatusFilter,
+  changeFilter,
+  changeCounts,
+  onChangeFilter,
   diffEnabled,
   changedCount,
-  hasMaterials,
+  hasEntries,
   directory,
   isWide,
   dirOpen,
@@ -269,12 +319,15 @@ export function KnowledgeNav({
                 </Button>
               ) : null
             }
-            filter={filter}
-            filterCounts={filterCounts}
-            onFilter={onFilter}
+            statusFilter={statusFilter}
+            statusCounts={statusCounts}
+            onStatusFilter={onStatusFilter}
+            changeFilter={changeFilter}
+            changeCounts={changeCounts}
+            onChangeFilter={onChangeFilter}
             diffEnabled={diffEnabled}
             changedCount={changedCount}
-            hasMaterials={hasMaterials}
+            hasMaterials={hasEntries}
             middle={
               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                 <KnowledgeViewSwitch

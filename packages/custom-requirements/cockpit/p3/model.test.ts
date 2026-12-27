@@ -131,6 +131,60 @@ describe("P3 client model", () => {
     expect(precheckConclusionLabel(parsed.report!)).toBe("缺项 1 项");
     expect(precheckClarificationField(parsed.report!.signoffItems[0]!)).toBe("prd");
     expect(precheckClarificationField(parsed.report!.signoffItems[1]!)).toBe("acceptance");
+    // Legacy responses without question/options parse with safe empty defaults.
+    expect(parsed.report?.items[1]).toMatchObject({
+      question: "",
+      options: [],
+      selectedOptionId: "",
+      selectedOptionLabel: "",
+    });
+  });
+
+  it("parses confirm item options and the server-selected option", () => {
+    const parsed = parseGatePrecheckResponse({
+      available: true,
+      report: {
+        available: true,
+        gateId: "gate_3",
+        conclusion: "attention",
+        passed: 1,
+        missing: 0,
+        risks: 0,
+        disputed: 0,
+        items: [
+          {
+            id: "gate_3-q-abc",
+            key: "scope",
+            checklist: "范围是否包含移动端窄屏？",
+            category: "scope",
+            status: "pass",
+            detail: "",
+            evidence: [],
+            requiresConfirmation: true,
+            question: "范围是否包含移动端窄屏？",
+            options: [
+              { id: "opt-mobile", label: "包含移动端" },
+              { id: "", label: "丢弃空选项" },
+              { id: "opt-desktop", label: "仅桌面端" },
+            ],
+            selectedOptionId: "opt-mobile",
+            selectedOptionLabel: "包含移动端",
+          },
+        ],
+        signoffItems: [],
+        evidence: [],
+      },
+    });
+    expect(parsed.report?.items[0]).toMatchObject({
+      id: "gate_3-q-abc",
+      question: "范围是否包含移动端窄屏？",
+      options: [
+        { id: "opt-mobile", label: "包含移动端" },
+        { id: "opt-desktop", label: "仅桌面端" },
+      ],
+      selectedOptionId: "opt-mobile",
+      selectedOptionLabel: "包含移动端",
+    });
   });
 
   it("never allows sign-off on degraded or missing precheck", () => {
@@ -208,6 +262,10 @@ describe("MULT-239 per-key precheck spec and locate targets", () => {
     detail,
     evidence: [],
     requiresConfirmation: true,
+    question: "",
+    options: [],
+    selectedOptionId: "",
+    selectedOptionLabel: "",
   });
 
   it("clarifies only single-field G2 items and skips structured ones", () => {

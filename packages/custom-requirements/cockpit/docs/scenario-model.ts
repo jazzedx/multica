@@ -45,6 +45,8 @@ export interface DocsScenarioCapability {
   directive?: string;
 }
 
+export type DocsScenarioArtifactStorage = "stage-doc" | "session-transcript";
+
 export interface DocsScenario {
   id: DocsScenarioId;
   /** 场景名称 */
@@ -59,6 +61,8 @@ export interface DocsScenario {
   artifact: string;
   /** 产物短名：只用于产物区「生成中」标题 */
   artifactName: string;
+  /** 产物落点：stage-doc 复用已落盘阶段文档/拆分记录；session-transcript 为当前共享会话最近一次助手回复。 */
+  artifactStorage: DocsScenarioArtifactStorage;
   /** 对应的既有工作台助手能力 */
   capability: DocsScenarioCapability;
 }
@@ -73,6 +77,7 @@ export const DOCS_SCENARIOS: readonly DocsScenario[] = [
     defaultAgentName: "Mika",
     artifact: "PRD 文档（目标与范围、验收标准、风险）",
     artifactName: "PRD 文档",
+    artifactStorage: "stage-doc",
     capability: {
       kind: "research_question",
       stageId: "docs.spec",
@@ -89,6 +94,7 @@ export const DOCS_SCENARIOS: readonly DocsScenario[] = [
     defaultAgentName: "Mika",
     artifact: "规格与契约（接口、字段、数据模型）",
     artifactName: "规格与契约",
+    artifactStorage: "session-transcript",
     capability: {
       kind: "research_question",
       stageId: "docs.spec",
@@ -104,6 +110,7 @@ export const DOCS_SCENARIOS: readonly DocsScenario[] = [
     defaultAgentName: "Mika",
     artifact: "调研纪要（结论与待确认项）",
     artifactName: "调研纪要",
+    artifactStorage: "session-transcript",
     capability: {
       kind: "research_report",
       stageId: "research.report",
@@ -119,6 +126,7 @@ export const DOCS_SCENARIOS: readonly DocsScenario[] = [
     defaultAgentName: "Mika",
     artifact: "会议纪要（结论、待办与负责人）",
     artifactName: "会议纪要",
+    artifactStorage: "session-transcript",
     capability: {
       kind: "research_meeting",
       stageId: "research.meeting",
@@ -134,6 +142,7 @@ export const DOCS_SCENARIOS: readonly DocsScenario[] = [
     defaultAgentName: "Mika",
     artifact: "需求拆分建议（Feature / Story 与拆分依据）",
     artifactName: "需求拆分建议",
+    artifactStorage: "stage-doc",
     capability: {
       kind: "requirement_analysis",
       stageId: "docs.analysis",
@@ -153,6 +162,18 @@ export function isDocsScenarioId(value: unknown): value is DocsScenarioId {
 
 export function findDocsScenario(id: DocsScenarioId): DocsScenario {
   return DOCS_SCENARIOS.find((scenario) => scenario.id === id) ?? DOCS_SCENARIOS[0]!;
+}
+
+/**
+ * True only when the workbench has no active shared session and no history
+ * (including a pending task) to preserve. Empty-state starters then switch
+ * the scenario inline without asking for a switch mode.
+ */
+export function isBlankDocsConversation(input: {
+  activeSessionId: string | null;
+  hasMessages: boolean;
+}): boolean {
+  return !input.activeSessionId && !input.hasMessages;
 }
 
 export interface ScenarioAssistantRequestBody {
@@ -322,18 +343,42 @@ export function docsSessionScenarioStorageKey(
   return `${SCENARIO_STORAGE_PREFIX}:session:${wsId}:${projectId}:${sessionId}`;
 }
 
+export interface SessionDocsScenarioBinding {
+  scenarioId: DocsScenarioId;
+  /** 绑定/切换场景时会话内最后一条消息 id；更早的消息不属于当前场景产物（null = 从会话开头算起）。 */
+  sinceMessageId: string | null;
+}
+
+/** Parses both the legacy plain scenario id and the JSON binding format. */
+export function readSessionDocsScenarioBinding(
+  wsId: string,
+  projectId: string,
+  sessionId: string,
+): SessionDocsScenarioBinding | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(docsSessionScenarioStorageKey(wsId, projectId, sessionId));
+    if (!raw) return null;
+    if (isDocsScenarioId(raw)) return { scenarioId: raw, sinceMessageId: null };
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null) return null;
+    const record = parsed as Record<string, unknown>;
+    if (!isDocsScenarioId(record.scenarioId)) return null;
+    const since = typeof record.sinceMessageId === "string" && record.sinceMessageId.trim()
+      ? record.sinceMessageId
+      : null;
+    return { scenarioId: record.scenarioId, sinceMessageId: since };
+  } catch {
+    return null;
+  }
+}
+
 export function readSessionDocsScenario(
   wsId: string,
   projectId: string,
   sessionId: string,
 ): DocsScenarioId | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(docsSessionScenarioStorageKey(wsId, projectId, sessionId));
-    return isDocsScenarioId(raw) ? raw : null;
-  } catch {
-    return null;
-  }
+  return readSessionDocsScenarioBinding(wsId, projectId, sessionId)?.scenarioId ?? null;
 }
 
 export function writeSessionDocsScenario(
@@ -341,10 +386,19 @@ export function writeSessionDocsScenario(
   projectId: string,
   sessionId: string,
   scenarioId: DocsScenarioId,
+  sinceMessageId?: string | null,
 ): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(docsSessionScenarioStorageKey(wsId, projectId, sessionId), scenarioId);
+    const existing = readSessionDocsScenarioBinding(wsId, projectId, sessionId);
+    const binding: SessionDocsScenarioBinding =
+      existing && existing.scenarioId === scenarioId
+        ? { scenarioId, sinceMessageId: existing.sinceMessageId }
+        : { scenarioId, sinceMessageId: sinceMessageId ?? null };
+    window.localStorage.setItem(
+      docsSessionScenarioStorageKey(wsId, projectId, sessionId),
+      JSON.stringify(binding),
+    );
   } catch {
     // Storage unavailable — the session's scenario still holds for this view.
   }
