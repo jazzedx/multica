@@ -16,7 +16,8 @@ import {
 } from "../../model";
 import type { RequirementPriority } from "../../delivery-control/model";
 import type { RequirementSourceTrace } from "../../model";
-import { parseEvidenceRef, type EvidenceRef } from "./evidence-references";
+import { materialDisplayName, type ProjectKnowledgeBase } from "./model";
+import { parseEvidenceRef, resolveEvidenceRef, type EvidenceRef } from "./evidence-references";
 
 export {
   CONFIRMER_PROPERTY_NAME,
@@ -611,4 +612,174 @@ export function requirementsLinkedToEntry<T extends RequirementLike>(
 /** Whether a record timestamp string is in the `YYYY-MM-DD HH:mm` shape. */
 export function isRecordTime(value: string): boolean {
   return RECORD_TIME_RE.test(value.trim());
+}
+
+export interface RequirementEvidenceSummary {
+  kind: "ref" | "material";
+  ref?: EvidenceRef;
+  materialId: string;
+  anchor?: string;
+}
+
+/** First evidence listed in `## 来源追溯`: paragraph refs first, then whole materials. */
+export function firstRequirementEvidence(
+  description: string | null | undefined,
+): RequirementEvidenceSummary | null {
+  const evidence = requirementEvidenceRefs(description);
+  const ref = evidence.refs[0];
+  if (ref) return { kind: "ref", ref, materialId: ref.materialId, anchor: ref.anchor };
+  const materialId = evidence.materials[0];
+  if (materialId) return { kind: "material", materialId };
+  return null;
+}
+
+export interface RequirementEvidenceDisplay {
+  label: string;
+  anchor: string;
+  evidence: RequirementEvidenceSummary;
+}
+
+/** Resolves the first evidence against the project catalog; falls back to stable ids. */
+export function requirementEvidenceDisplay(
+  catalog: ProjectKnowledgeBase | null,
+  evidence: RequirementEvidenceSummary | null,
+): RequirementEvidenceDisplay | null {
+  if (!evidence) return null;
+  const materialOf = (materialId: string) =>
+    catalog?.materials.find(
+      (item) => item.materialId.trim().toUpperCase() === materialId.trim().toUpperCase(),
+    ) ?? null;
+  if (evidence.kind === "ref" && evidence.ref) {
+    const ref = evidence.ref;
+    const resolved = resolveEvidenceRef(catalog, ref);
+    if (resolved) {
+      return {
+        label: `${materialDisplayName(resolved.material)} · ${resolved.position || ref.anchor}`,
+        anchor: ref.anchor,
+        evidence,
+      };
+    }
+    const material = materialOf(ref.materialId);
+    return {
+      label: material
+        ? `${materialDisplayName(material)} · ${ref.anchor}`
+        : `${ref.materialId}#${ref.anchor}`,
+      anchor: ref.anchor,
+      evidence,
+    };
+  }
+  const material = materialOf(evidence.materialId);
+  return {
+    label: material ? materialDisplayName(material) : evidence.materialId,
+    anchor: evidence.materialId,
+    evidence,
+  };
+}
+
+/** First non-empty free-description line, whitespace-collapsed and length-clipped. */
+export function requirementSummaryLine(
+  description: string | null | undefined,
+  maxLength = 80,
+): string {
+  const summary = parseRequirementSections(description).summary;
+  const first =
+    summary
+      .split("\n")
+      .map((line) => line.replace(/\s+/g, " ").trim())
+      .find(Boolean) ?? "";
+  const chars = Array.from(first);
+  const limit = Math.max(0, maxLength);
+  if (chars.length <= limit) return first;
+  return `${chars.slice(0, limit).join("")}…`;
+}
+
+export interface RequirementConfirmerDisplay {
+  role: ConfirmerRole;
+  name: string;
+  label: string;
+}
+
+/** `内部：张敏` for a confirmed requirement; null when no confirmer role is set. */
+export function requirementConfirmerDisplay(
+  requirement: Pick<RequirementLike, "description" | "properties">,
+  definitions: readonly IssueProperty[],
+): RequirementConfirmerDisplay | null {
+  const role = confirmerOf(requirement, definitions);
+  if (!role) return null;
+  const confirmations = parseRequirementSections(requirement.description).confirmations;
+  const sameRole = [...confirmations].reverse().find((row) => row.role === role);
+  const latest = sameRole ?? confirmations.at(-1) ?? null;
+  const name = latest?.name?.trim() ?? "";
+  return { role, name, label: name ? `${role}：${name}` : role };
+}
+
+export const REQUIREMENT_SUMMARY_STATE_ORDER: readonly RequirementState[] = [
+  "已确认",
+  "待确认",
+  "候选",
+  "已排期",
+  "已实现",
+  "已拒绝",
+];
+
+export function requirementStateCounts(
+  rows: readonly Pick<RequirementLike, "properties">[],
+  definitions: readonly IssueProperty[] = [],
+): Record<RequirementState, number> {
+  const counts = Object.fromEntries(
+    REQUIREMENT_STATES.map((state) => [state, 0]),
+  ) as Record<RequirementState, number>;
+  for (const row of rows) counts[requirementStateOf(row, definitions)] += 1;
+  return counts;
+}
+
+/** e.g. `6 条 · 已确认 1 · 待确认 2 · 候选 2 · 已排期 1`; zero-count states are omitted. */
+export function requirementCountSummary(
+  rows: readonly Pick<RequirementLike, "properties">[],
+  definitions: readonly IssueProperty[] = [],
+): string {
+  const counts = requirementStateCounts(rows, definitions);
+  const parts = [`${rows.length} 条`];
+  for (const state of REQUIREMENT_SUMMARY_STATE_ORDER) {
+    if (counts[state] > 0) parts.push(`${state} ${counts[state]}`);
+  }
+  return parts.join(" · ");
+}
+
+export const REQUIREMENT_FLOW_STATES: readonly RequirementState[] = [
+  "候选",
+  "待确认",
+  "已确认",
+  "已排期",
+  "已实现",
+];
+
+export type RequirementFlowMarker = "done" | "now" | "todo";
+
+/** Main-line progress: earlier states done, current now, later todo; 已拒绝 is all todo. */
+export function requirementFlowSteps(
+  state: RequirementState,
+): { state: RequirementState; marker: RequirementFlowMarker }[] {
+  const current = REQUIREMENT_FLOW_STATES.indexOf(state);
+  return REQUIREMENT_FLOW_STATES.map((step, index) => ({
+    state: step,
+    marker: current < 0 || index > current ? "todo" : index === current ? "now" : "done",
+  }));
+}
+
+/** Local-time `YYYY-MM-DD`; null for missing/invalid timestamps. */
+export function formatRequirementDate(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const at = new Date(value);
+  if (Number.isNaN(at.getTime())) return null;
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+}
+
+/** Local-time `YYYY-MM-DD HH:mm`; null for missing/invalid timestamps. */
+export function formatRequirementDateTime(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const at = new Date(value);
+  if (Number.isNaN(at.getTime())) return null;
+  return formatRecordTime(at);
 }

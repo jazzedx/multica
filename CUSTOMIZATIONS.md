@@ -173,8 +173,9 @@ Seams in upstream files:
 | --- | --- | --- |
 | `server/internal/handler/workspace.go` | one guarded call to `h.seedRequirementDefaults(...)` after the issue-status seed, inside `CreateWorkspace`'s transaction | **Medium.** Inside an upstream function body: a merge that rewrites `CreateWorkspace` can drop it. Re-apply by hand and keep it after the status seed. |
 | `server/internal/handler/requirement_seed.go` | thin adapter only: the `requirementmgmt.Ensure` call plus its log line and error response | Low. Own file, no upstream counterpart. |
-| `server/cmd/server/router.go` | two route lines: `POST /api/requirements/gate` and `POST /api/requirements/direct-input` in the auth-only group, guarded by `RequireHumanActor`; both handlers check membership/project visibility themselves | Low. Registry shape. |
-| `server/internal/handler/requirement_flow.go` | new file (no upstream counterpart): thin HTTP adapter for the two MULT-92 requirement flow endpoints; validation, lifecycle, gate/PRD checks and source-trace formatting delegate to `requirementmgmt` | Low. Own file; business rules stay in the custom package. |
+| `server/cmd/server/router.go` | three route lines: `POST /api/requirements/gate`, `POST /api/requirements/gate-decision` and `POST /api/requirements/direct-input` in the auth-only group, guarded by `RequireHumanActor`; all handlers check membership/project visibility themselves | Low. Registry shape. |
+| `server/internal/handler/requirement_flow.go` | new file (no upstream counterpart): thin HTTP adapter for the MULT-92 requirement flow endpoints; validation, lifecycle, gate/PRD checks, decision choices and source-trace formatting delegate to `requirementmgmt` | Low. Own file; business rules stay in the custom package. |
+| `server/internal/handler/requirement_gate_decision.go` | new file (no upstream counterpart): thin HTTP adapter for `POST /api/requirements/gate-decision`; auth/issue loading and comment write only, current-gate/item/option validation delegates to `requirementmgmt` (MULT-276) | Low. Own file; no upstream counterpart. |
 | `packages/views/locales/*/requirements.json` (all 9 locales) | the `requirements` namespace copy | Low. Owned content. |
 | `packages/views/locales/*.ts` (all 9 locales) | import + register the `requirements` namespace | Low. Registry shape. |
 | `packages/views/i18n/resources-types.ts` | declare the `requirements` namespace in the global `Resources` interface | Low. Registry shape. |
@@ -1282,122 +1283,117 @@ XHB 明确调研成稿 / 会议纪要与会议总结归调研工作台，文档�
 
 ## server/internal/custom/linearflow + packages/custom-requirements/linear-flow (CUST-17, linear six-stage pipeline)
 
-The linear R&D pipeline defined by Default workflow model (columns, handlers,
-instructions, confirm_before_advance, skippable, next/back):
+The linear R&D pipeline defined by Declarative config (`pipeline.yaml` embedded
+by `linearflow`, optional external override via `MULTICA_LINEARFLOW_CONFIG_DIR`;
+columns, handlers, instructions, confirm_before_advance, skippable, strict,
+max_returns, next/back):
 `需求池 → 待办 → 方案设计 → 方案确认 → 开发中 → AI 代码自审 → 业务验证 → 人工验收 → 待合并/批量发版`,
-plus `阻塞/需介入` and built-in `done` / `cancelled`.
+plus `阻塞/需介入` (`blocked`) and built-in `done` / `cancelled`.
 `需求池` (`backlog`) is the parking column (`none` handler): issues parked there
-start no run. `待办` (`todo`) is queued work and starts `FlowDesigner` on entry:
-its instructions are the design brief, it advances straight to `方案确认`
-(`flow_design_review`), and `方案设计` (`flow_design`) stays as the fallback
-column that `方案确认` and later stages bounce an issue back to for a fresh
-design run. Each other stage hands off to one fixed handler: agent stages run
-`FlowDesigner` / `FlowDeveloper` / `FlowReviewer` / `FlowTester` / `FlowMerger`;
-`方案确认` (`flow_design_review`), `人工验收` (`flow_review`) and `阻塞/需介入`
-(`flow_blocked`) are handled by the workspace owner (`member`), and entry/terminal
-columns use the `none` handler.
+start no run and can only route to `待办`. `待办` (`todo`) is queued work and
+starts `FlowDesigner` on entry: its instructions are the design brief, it is
+`strict` and advances straight to `方案确认` (`flow_design_review`); `方案设计`
+(`flow_design`) stays as the fallback column that `方案确认` and later stages
+bounce an issue back to for a fresh design run. Each other stage hands off to
+one fixed handler: agent stages run `FlowDesigner` / `FlowDeveloper` /
+`FlowReviewer` / `FlowTester` / `FlowMerger`; `方案确认`
+(`flow_design_review`), `人工验收` (`flow_review`) and `阻塞/需介入` (`blocked`)
+are handled by the workspace owner (`member`), and entry/terminal columns use
+the `none` handler. `blocked` is the platform built-in status key and is marked
+`member_exit: true`.
 The web workbench starts a new dev issue on `待办` when the workflow lists it
 (`devWorkflowStart`), while candidate requirements created from the research or
 manual-entry dialogs start in `需求池` (`backlog`) when the workflow lists it.
 No stage carries `confirm_before_advance` in the seed: every agent stage
 (`方案设计`, `开发中`, `AI 代码自审`, `业务验证`, `待合并/批量发版`) advances
-to the next stage on its own, while the flag stays editable per column.
-`待合并/批量发版` (`flow_merge`) routes `back_status_key` to `开发中`
-(`flow_dev`) so a merge or CI failure returns to the stage that can change
-code, and advances to `已完成` (`done`). `人工验收` (`flow_review`) also routes
-`back_status_key` to `开发中` (`flow_dev`) so a rejected business result sends
-the issue straight back to the developer.
-`方案设计` (`flow_design`) has dedicated structured handoff instructions
-(`designInstructions`: range boundary, design/API contract, impact and rollback,
-atomic dev checklist; no code edits or commits; a `<details>` design-summary
-JSON at the end of the comment; stop and ask the owner when the requirement is
-missing or contradictory) and routes `back_status_key` to `待办` (`todo`); the
-`待办` column carries the same design brief so a newly queued issue runs it on
-entry and advances directly to `方案确认`.
-`开发中` (`flow_dev`) has `devInstructions`: implement the confirmed spec on an
-isolated branch named `feat/<任务ID>`, never push directly to main/release,
-code with unit tests and lint, push the branch without opening a PR, and post
-a handoff comment with the remote branch and latest commit hash, changed files,
-and test/lint results; a fatal spec flaw stops coding and bounces back to
-`方案设计`, and a repeated failing fix (more than 3 attempts) stops and moves
-to `阻塞/需介入`.
-`AI 代码自审` (`flow_self_review`) has `reviewInstructions`: pull the latest
-remote Feature branch named in the comments and review it against the confirmed
-spec on contract consistency, code quality and conventions, security and
-dependency risks, and test coverage; post `[REVIEW_PASS]` to advance to
+to the next stage on its own, while the flag stays editable per column. Agent
+columns `todo`, `flow_design`, `flow_dev`, `flow_self_review`, `flow_test` and
+`flow_merge` are `strict: true`; all except `todo` carry `max_returns: 3`
+(enforced by the workflow engine: at most 3 returns to `back_status_key`, then
+the run must stop at `blocked`). `待合并/批量发版` (`flow_merge`) routes
+`back_status_key` to `开发中` (`flow_dev`) so a merge or CI failure returns to
+the stage that can change code, and advances to `已完成` (`done`). `人工验收`
+(`flow_review`) also routes `back_status_key` to `开发中` (`flow_dev`) so a
+rejected business result sends the issue straight back to the developer.
+`方案设计` and `待办` share the structured design brief
+(`instructions/design.md`: range boundary, design/API contract, impact and
+rollback, atomic dev checklist; no code edits or commits; a `<details>`
+design-summary JSON at the end of the comment; stop and ask the owner when the
+requirement is missing or contradictory). `方案设计` routes `back_status_key`
+to `待办`.
+`开发中` (`flow_dev`) uses `instructions/dev.md`: implement the confirmed spec
+on an isolated branch following repository `docs/branch-naming.md` (base
+`origin/vertex-dev`, branch `<user.name 原样小写>/fea_<标识>`, commit prefix
+`MULT-<编号> <type>(<scope>): <subject>` or `MULT-<编号> <type>: <subject>`),
+never push directly to `vertex-dev`/main, run unit tests and lint, push the
+task branch without opening a PR, and post a handoff comment with the remote
+branch, latest commit hash, changed files and test/lint results; a fatal spec
+flaw stops coding and bounces back to `方案设计`, and a repeated failing fix
+(3 attempts) stops and moves to `阻塞/需介入` (`blocked`).
+`AI 代码自审` (`flow_self_review`) uses `instructions/review.md`: pull the
+latest remote task branch named in the comments and review it against the
+confirmed spec on contract consistency, code quality and conventions, security
+and dependency risks, and test coverage; report `【审查通过】` to advance to
 `业务验证`, otherwise list blocking defects as file path + line + description +
 suggestion and bounce back to `开发中`. It states its own circuit breaker
-(repeated bounce of the same problem 3 times → stop bouncing, mark for human
-intervention and move to `阻塞/需介入`), so the shared breaker line is not
-appended to it (`OwnBreaker`).
-`业务验证` (`flow_test`) has `testInstructions`: pull the latest remote Feature
-branch and run automated validation against the spec's acceptance criteria
+(【熔断机制】: repeated bounce of the same problem 3 times → stop bouncing and
+move to `阻塞/需介入`), so `own_breaker: true` and the shared breaker line is
+not appended to it.
+`业务验证` (`flow_test`) uses `instructions/test.md`: pull the latest remote
+task branch and run automated validation against the spec's acceptance criteria
 (environment/build startup without error logs, E2E or API cases for happy paths
 and edge cases), then post a structured `《验收证据包》` comment with test totals,
 key screenshots/recordings or request/response summaries, and preview URLs when
-available; post `[QA_PASS]` to advance to `人工验收`, otherwise write repro
+available; report `【验证通过】` to advance to `人工验收`, otherwise write repro
 steps, actual vs expected difference and error logs and bounce back to
-`开发中`. It states its own circuit breaker (the same problem still failing
-after fixes for 3 times → stop bouncing and move to `阻塞/需介入`), so
-`OwnBreaker` skips the shared breaker line.
-`待合并/批量发版` (`flow_merge`) has `mergeInstructions`: pull the latest remote
-Feature branch named in the comments, check merge conflicts against the target
-integration branch (release or main), open a PR titled with the issue id and
-squash-merge or merge-commit it, delete the merged remote Feature branch once
-CI passes, and record `[MERGED]` with the merge commit hash and PR link;
-unresolvable Git conflicts or a failing post-merge build bounce back to
-`开发中` with the conflict file list.
-Agent prompts: `FlowDesigner` gets a dedicated leader system prompt
-(`designAgentPrompt`): Tech Lead of `线性研发小队`, 入口总控 by the node's
-「三通道分流规则」, technical gatekeeping with escalation to a human when an
-upstream pre-approved spec has security/architecture risks, exception
-coordination for downstream agents, no code edits or commits in the design
-stage, and a required status marker (`[PRE_APPROVED_SPEC]` / `[FAST_TRACK]` /
-设计方案) on every handoff or skip. `FlowDeveloper` gets a dedicated developer
-prompt (`devAgentPrompt`): follow the confirmed spec on an isolated
-`feat/<任务ID>` branch without changing interface signatures, pass local unit
-tests and lint before every push, push only (never open a PR — the merger does
-that after acceptance), fix review/QA feedback item by item with the repair
-notes and latest commit hash in comments, and stop retrying after 3 failed
-attempts on the same error, list the blocker and move to `阻塞/需介入`.
-`FlowReviewer` gets a dedicated reviewer prompt (`reviewAgentPrompt`): the
-independent gate before testing checks contract consistency against the spec,
-quality and security risks, and unit-test coverage; it audits only (never
-edits business code or commits), lists blocking issues as file path + line +
-description + fix suggestion to bounce to `@FlowDeveloper`, and posts
-`[REVIEW_PASS]` to pass. `FlowTester` gets a dedicated QA prompt
-(`testAgentPrompt`): pull the latest Feature branch, start a local or preview
-environment with zero build/start errors, run API or E2E browser validation
-against the requirement and design for happy paths and error branches, post a
-`《验收证据包》` with test-case result totals, key API responses or page
-screenshots/recordings and preview URLs, bounce failures with repro steps and
-error logs without editing business code, and advance to human acceptance only
-after posting `[QA_PASS]`. `FlowMerger` gets a dedicated merger prompt
-(`mergeAgentPrompt`): check `[REVIEW_PASS]` and `[QA_PASS]` and treat entering
-`flow_merge` as human acceptance (`[HUMAN_ACCEPTED]` implied by the stage, not
-a separate comment marker) before integrating, check conflicts against the
-target branch (release or
-main), open a PR tied to the issue id and merge, delete the merged remote
-Feature branch once CI passes, abort and bounce to `@FlowDeveloper` with the
-conflict file list on unresolvable conflicts or a failing build (no force
-push), and post `[MERGED]` with the PR link and merge commit hash. Every squad
-agent prompt ends with the shared collaboration contract
-(`squadCollabContract`): comments are the handoff bus (branch, commit hash and
-state markers must be posted explicitly), downstream agents work from the
-latest remote `feat/<任务ID>` commit named in the comments, only `@FlowDeveloper`
-pushes business code to the feature branch and only `@FlowMerger` creates PRs and
-touches integration branches, and 3 consecutive bounces/errors in one stage
-stop automation, mark for human intervention and move to `阻塞/需介入`. Every
-agent stage with a back route except `AI 代码自审` and `业务验证` (which state
-their own) carries the shared circuit breaker rule in its instructions: after
-the same problem is bounced back or fails repeatedly 3 times in one stage,
-stop bouncing or retrying and move the issue to `阻塞/需介入` (`flow_blocked`)
-manually or by command, with the blocking reason in a comment, for the owner
-to resolve. `阻塞/需介入` states the same rule in its work summary.
+`开发中`. It states its own circuit breaker (【熔断机制】: the same problem still
+failing after fixes for 3 times → stop bouncing and move to `阻塞/需介入`), so
+`own_breaker: true` skips the shared breaker line.
+`待合并/批量发版` (`flow_merge`) uses `instructions/merge.md`: pull the latest
+remote task branch named in the comments, check merge conflicts against the
+default integration branch `origin/vertex-dev`, open a PR/MR whose title
+contains the issue id targeting `vertex-dev` (unless the repository requires
+another target), merge per repository workflow, delete the merged remote task
+branch once CI passes, and post a merge summary with PR/MR link, merge commit
+hash and changed files; unresolvable Git conflicts or a failing post-merge build
+bounce back to `开发中` with conflict files and failure logs (no force push);
+repository permission/workflow blocks move the issue to `阻塞/需介入` (`blocked`).
+Agent prompts (`agents/*.md`) follow the same repository rules and role
+boundaries: `FlowDesigner` is the design specialist (no dispatch/scheduling of
+other agents or squads, no code edits or commits, escalate missing/conflicting
+requirements or architecture/security risks to the human owner, move the issue
+to `blocked` when human intervention is needed); `FlowDeveloper` works only on
+the isolated task branch with `origin/vertex-dev` base and repo branch/commit
+rules, never opens a PR, fixes review/QA feedback item by item with the latest
+commit hash in comments, and stops retrying after 3 failed attempts on the same
+error to move the issue to `blocked`; `FlowReviewer` audits only (never edits
+code or commits), posts review conclusion/evidence, lists defects as file path +
+line + description + suggestion and bounces to `开发中`, moving to `blocked`
+after 3 repeated bounces; `FlowTester` validates in a real running environment,
+posts the `《验收证据包》` with test totals, screenshots/recordings or
+request/response summaries and preview URLs, never edits source, bounces
+failures with repro steps and error logs, and moves to `blocked` after 3
+repeated failures; `FlowMerger` checks conflicts against `origin/vertex-dev`,
+opens a PR/MR targeting `vertex-dev`, deletes the merged task branch after CI
+passes, bounces conflicts/build failures to `开发中` without force push, and
+moves to `blocked` when repository permissions/rules block merging. Every agent
+prompt ends with the shared collaboration contract
+(`instructions/collaboration-contract.md`): comments are the handoff bus
+(branch, latest commit hash and results posted explicitly), downstream agents
+work from the latest remote task-branch commit named in the comments, branch
+and commit rules follow `docs/branch-naming.md` with `origin/vertex-dev` as the
+default integration branch, only `@FlowDeveloper` pushes business code and only
+`@FlowMerger` creates PRs/touches integration branches, and 3 consecutive
+bounces/errors in one stage stop automation and move the issue to
+`阻塞/需介入` (`blocked`) for the human owner. The shared circuit breaker
+(`workflow.circuit_breaker_rule`) is appended to every status with
+`max_returns > 0` and `own_breaker: false`: `flow_design`, `flow_dev` and
+`flow_merge` (the stages with a back route and no built-in breaker text in their
+instructions). `阻塞/需介入` states the same 3-times rule in its description.
 The stages marked `skippable` (AI 代码自审 / 业务验证 in the seed) can be jumped over
 from the preceding stage, even when that stage's handler advances on its own; both flags are editable per column in the
 workflow editor. Status keys are `backlog`, `todo`, `flow_design`, `flow_design_review`, `flow_dev`, `flow_self_review`, `flow_test`,
-`flow_review`, `flow_merge`, `flow_blocked`, `done`, `cancelled`. The declaration sets
+`flow_review`, `flow_merge`, `blocked`, `done`, `cancelled`. The declaration sets
 `ReuseNamedStatuses`, so a workspace that already has an active status with the
 same name (for example `开发中` under `station_7`) keeps that status and the
 declaration's initial/next/back routing is remapped onto the resolved keys
@@ -1406,7 +1402,9 @@ declaration's initial/next/back routing is remapped onto the resolved keys
 New workspaces seed it inside the creation transaction (after the requirement
 defaults): the `线性研发流水线` workflow, five `Flow*` agents grouped under the
 `线性研发小队` squad (leader `FlowDesigner`), and its statuses, with no project
-created. The squad's members carry role labels matching their stages:
+created. The squad is a workspace roster only (name/description/leader/members),
+created by the seed; it does not participate in workflow dispatch or
+scheduling. The squad's members carry role labels matching their stages:
 `FlowDesigner` `leader` (the squad leader), `FlowDeveloper` `developer`,
 `FlowReviewer` `reviewer`, `FlowTester` `qa`, `FlowMerger` `merger`. Seeding
 fills a blank role on an existing squad member from the declaration while
@@ -1423,15 +1421,27 @@ of existing non-system statuses under the declared keys to the declared copy
 while keeping a member-set name. On the
 issue page, `LinearFlowBar` shows the current stage and offers the confirm/skip
 move when the issue's project is bound to a non-default workflow.
+`pipeline.Validate` mirrors the workflow engine's rules before seeding: fixed
+statuses `todo`/`done`/`cancelled` are required, `backlog`/`blocked` are
+optional and only their positions are fixed (head `backlog → todo`; tail
+`blocked → done → cancelled`); terminal (`done`/`closed`) and parked `backlog`
+columns cannot hand off; `max_returns` is bounded 0–20 and requires a `blocked`
+column; `{{status:<key>}}` references in instructions must name a pipeline
+column; and a person-handled column without `member_exit` must be a gate
+between AI stages (or the first column). The `linearflow` loader exposes YAML
+`strict` and `max_returns` on each status and appends the shared
+`workflow.circuit_breaker_rule` only to columns with `max_returns > 0` and
+`own_breaker: false`.
 
 | File | Change | Risk |
 | --- | --- | --- |
-| `server/internal/custom/linearflow/{seed,backfill,command}.go` | New custom package: declaration (`ReuseNamedStatuses`, `RestoreArchivedStatuses`, one `线性研发小队` squad of the five agents), `Ensure`, `Upgrade` (rewrite legacy stage set in place), per-workspace backfill with archived-status restore, `RunBackfillCommand` | Low. Own custom package; seeds only missing rows and validates before writing. |
+| `server/internal/custom/linearflow/{seed,backfill,command,config}.go` | Custom package: config loading/validation (`strict`/`max_returns`), declaration (`ReuseNamedStatuses`, `RestoreArchivedStatuses`, one `线性研发小队` squad roster of the five agents), `Ensure`, `Upgrade` (rewrite legacy stage set in place), per-workspace backfill with archived-status restore, `RunBackfillCommand` | Low. Own custom package; seeds only missing rows and validates before writing. |
 | `server/cmd/backfill_linear_pipeline/main.go` | New command entry over `linearflow.RunBackfillCommand` | Low. Own command; nothing upstream imports it. |
 | `Dockerfile` | Add `./cmd/backfill_linear_pipeline` to the Go build list and copy the binary into the runtime image | Low. Build list/COPY lines only; re-apply on merges touching the Dockerfile binary list. |
-| `server/internal/custom/pipeline/declaration.go` | `ExecutorNone` constant; `Column.ConfirmBeforeAdvance` / `Skippable` fields; `Agent.Role` squad role label; `Declaration.ReuseNamedStatuses` / `RestoreArchivedStatuses` / `Squads`; project seeding fields removed | Low. Additive fields on the custom pipeline declaration. |
-| `server/internal/custom/pipeline/validate.go` | Accept `ExecutorNone`; reject confirmation on non-agent/squad columns and skippable terminal columns | Low. Only tightens validation for declarations that set the new flags. |
-| `server/internal/custom/pipeline/seed.go` | `StoredStep`/`encodeSteps` carry `confirm_before_advance` and `skippable`; `resolveHandler` maps `ExecutorNone` to handler `none`; `ensureStatuses` returns resolved keys, restores archived statuses on opt-in, and `ensureWorkflow`/`encodeSteps` remap initial, next and back routes when `ReuseNamedStatuses` matches an existing status by name; `ensureSquadMembers` seeds declared member roles and fills a blank role on a seated member via `UpdateSquadMemberRole` while keeping a person-set role; `Upgrade` rewrites an older workflow in place; seeds declared standalone squads (`Declaration.Squads`); no project is created or bound | Low. Additive JSON fields; existing declarations encode as before; reuse/restore/upgrade paths only run for declarations that opt in. |
+| `server/internal/custom/pipeline/declaration.go` | `ExecutorNone` constant; `Column.ConfirmBeforeAdvance` / `Skippable` / `MemberExit` / `Strict` / `MaxReturns` fields; `Agent.Role` squad role label; `Declaration.ReuseNamedStatuses` / `RestoreArchivedStatuses` / `Squads`; project seeding fields removed | Low. Additive fields on the custom pipeline declaration. |
+| `server/internal/custom/pipeline/validate.go` | Accept `ExecutorNone`; reject confirmation on non-agent/squad columns, skippable terminal columns, handoff on terminal/parked `backlog` columns, missing/out-of-order fixed statuses (`todo`/`done`/`cancelled` required; `backlog`/`blocked` optional with fixed positions), `max_returns` outside 0–20 or without a `blocked` column, and `{{status:<key>}}` references to unknown columns | Low. Only tightens validation for declarations; mirrors `issueworkflow` rules without importing upstream packages. |
+| `server/internal/custom/pipeline/seed.go` | `StoredStep`/`encodeSteps` carry `confirm_before_advance`, `skippable`, `strict` and `max_returns`; `resolveHandler` maps `ExecutorNone` to handler `none`; `ensureStatuses` returns resolved keys, restores archived statuses on opt-in, and `ensureWorkflow`/`encodeSteps` remap initial, next and back routes when `ReuseNamedStatuses` matches an existing status by name; `ensureSquadMembers` seeds declared member roles and fills a blank role on a seated member via `UpdateSquadMemberRole` while keeping a person-set role; `Upgrade` rewrites an older workflow in place; seeds declared standalone squads (`Declaration.Squads`); no project is created or bound | Low. Additive JSON fields; existing declarations encode as before; reuse/restore/upgrade paths only run for declarations that opt in. |
+| `server/internal/custom/linearflow/config.go` + `config/default/{pipeline.yaml,agents/*.md,instructions/*.md}` | YAML `strict`/`max_returns` fields mapped to `pipeline.Column`; shared `workflow.circuit_breaker_rule` appended only when `max_returns > 0 && !own_breaker`; default seed uses `blocked` (platform built-in), strict routing with `max_returns: 3` on agent stages, repo-aligned branch/commit/PR rules (`origin/vertex-dev`, `docs/branch-naming.md`, `MULT-<编号>` commits), no invented protocol markers; squad documented as a seed-only roster | Low. Own custom package; defaults are data, external overrides still replace them wholesale. |
 | `server/internal/issueworkflow/issueworkflow.go` | Additive optional `Step`/`storedStep` fields (`confirm_before_advance`, `skippable`), decode/encode round-trip, `NormalizeHandoff` clears confirmation off agent/squad columns, `Validate`/`ValidateHandoff` reject confirmation on non-agent columns and skippable terminal statuses; legacy step-command briefs tell a confirm stage to hold the issue | **Medium.** Touches upstream workflow engine structs and validation; edits are additive and JSON round-trip is covered by `TestEncodeStepsRoundTripsStageFlags`. Re-apply on merges touching `issueworkflow`. |
 | `server/internal/issueworkflow/statusmap.go` | Status map entries note confirmation/skip; current confirm stage adds a "do not move the issue" instruction | Low. Additive brief lines only for steps carrying the new flags. |
 | `server/internal/handler/issue_workflow.go` | New optional `confirm_before_advance` / `skippable` payload/input fields mapped in `stepToPayload`, `payloadToStep`, `resolveStepInputs` | Low. Additive fields; omitted fields stay false. |
@@ -1444,6 +1454,7 @@ move when the issue's project is bound to a non-default workflow.
 | `packages/views/locales/*/issues.json` (all 9 locales) | `workflows.handoff.{confirm_before_advance,confirm_before_advance_hint,skippable,skippable_hint}` copy | Low. Additive i18n keys. |
 | `packages/custom-requirements/collab/workflow.ts` | Treat `flow_*` stage keys like legacy `stage_*` keys so person-handled pipeline stages render as stage cards; the workspace's first non-default workflow is the fallback flow | Low. Own custom package; Default is never used as a fallback. |
 | `packages/custom-requirements/linear-flow/{model,model.test,linear-flow-panel,copy,index}.ts(x)` | New custom files: stage plan model, confirm/skip bar with Chinese copy constants, tests. **Removed 2026-12-25 (VTX-315):** the stage bar was merged into the shared workflow bar (`packages/views/workflows/issue-workflow-bar.tsx`), whose stage plan lives in `packages/core/issue-workflows/stage-plan.ts`. `pipeline-nodes.ts` stays. | Low. Own custom package. |
+| `packages/custom-requirements/linear-flow/pipeline-nodes.ts` + `cockpit/{workbench-model,lifecycle,five-stage,workflow-stages,dev/model,docs/split-tree-model,docs/copy}.ts` + `pipeline-console/copy.ts` + `server/pipeline-console/{fixture,demo}.ts` | Linear node model and consumers aligned to the real 12 status keys (`backlog`, `todo`, `flow_design`, `flow_design_review`, `flow_dev`, `flow_self_review`, `flow_test`, `flow_review`, `flow_merge`, `blocked`, `done`, `cancelled`), manual-gate classification via `handler.type === "member"`/`manualGate`, and `blocked` as the only blocked key; legacy stage keys remain only in legacy tables for older workspaces | Low. Own custom package; status-key copy/fixtures and tests updated with the model. |
 | `packages/core/issue-workflows/stage-plan.ts`, `packages/views/workflows/issue-workflow-bar.tsx` | `planWorkflowStage` offers the skip action for a skippable next stage even when the current stage advances on its own (`advance` may be null); the bar renders the skip button without an advance button | Low. Fixes `skippable` being dead in config-driven pipelines where agent stages auto-advance; re-apply on merges touching the workflow bar. |
 | `packages/custom-requirements/package.json` | Export `./linear-flow` — removed 2026-12-25 (VTX-315) with the stage bar. | Low. Registry line. |
 | `apps/web/app/[workspaceSlug]/(dashboard)/issues/[id]/page.tsx` | Mount `<LinearFlowBar issueId={id} />` next to `RequirementCoveragePanel` — mount removed 2026-12-25 (VTX-315); the workflow bar inside `IssueDetail` now shows the stage action. | Low. Thin mount point; the bar renders nothing outside a custom workflow. |
@@ -1499,8 +1510,8 @@ move when the issue's project is bound to a non-default workflow.
 | --- | --- | --- |
 | `server/internal/custom/requirementmgmt/p3_{intake,precheck,metrics,lightweight}.go` | 新增 P3 纯模型与规则、降级态契约、门禁预检与度量 | Low. Own custom package; additive files. |
 | `server/internal/custom/requirementmgmt/p3_test.go` | 新增分流器、草稿/澄清、G1–G9 预检与降级态、结构化打回与度量、轻量通道预算单测 | Low. Tests only. |
-| `server/internal/handler/requirement_p3.go` | 新建薄适配器：成员/项目校验与时间线/文档装载，全部决策委托 requirementmgmt；预检/打回/指标接口不放行门禁 | Low. Own file, mirrors `requirement_flow.go`. |
-| `server/cmd/server/router.go` | 认证组新增 6 行路由（`channel-route` / `intake-draft` / `intake-clarify` / `gate-precheck` / `return-reason` / `gate-metrics`），均走 `RequireHumanActor` 且 handler 自校验成员 | Low. Registry shape. |
+| `server/internal/handler/requirement_p3.go` | 新建薄适配器：成员/项目校验与时间线/文档装载，全部决策委托 requirementmgmt；预检/打回/指标接口不放行门禁；MULT-276 预检补充回读 `KnowledgeEntries`/`ReadGateDecisions`，并把请求中的 `disputed` 项以 `pipeline:gate-disputed` `/note` marker 幂等落库供签认校验 | Low. Own file, mirrors `requirement_flow.go`. |
+| `server/cmd/server/router.go` | 认证组新增 7 行路由（`channel-route` / `intake-draft` / `intake-clarify` / `gate-precheck` / `gate-decision` / `return-reason` / `gate-metrics`），均走 `RequireHumanActor` 且 handler 自校验成员 | Low. Registry shape. |
 | `packages/custom-requirements/cockpit/p3/*` | 统一入口/预检/打回/度量面板、API 适配与纯模型单测/组件测试 | Low. Own custom package. |
 | `packages/custom-requirements/cockpit/{cockpit-page.tsx,index.ts,docs/requirement-analysis.tsx,dev/dev-workbench.tsx}` | 挂载统一 AI 入口按钮与门禁预检面板（定制包内部改动） | Low. Custom package only. |
 
@@ -1542,17 +1553,6 @@ Seams in upstream files:
 | `apps/web/app/[workspaceSlug]/(dashboard)/cockpit/requirements/page.tsx` | one-line route wrapper rendering `RequirementManagementPage` | Low. Thin route adapter. |
 | `apps/desktop/src/renderer/src/routes.tsx` | one import + `cockpit/requirements` child route | Low. Thin route adapter. |
 | `apps/desktop/src/renderer/src/stores/tab-store.ts`, `tab-store.test.ts` | `sanitizeTabPath` passes `/cockpit/requirements` through unchanged (query params preserved); regression test | Low. Desktop tab-path normalization only. |
-
-## 移除 FDE 工作台下的「需求管理」rail 菜单（MULT-264）
-
-取代 VTX-434 在应用最外层左侧 rail 新增的「需求管理」独立入口：删除 rail 空间 `requirements`（`AppSpaceId`、`RAIL_SPACES` 末项、`spaceForPath` 的 `/cockpit/requirements` 特判），`/cockpit/requirements` 归回 `cockpit` 空间并在 rail 点亮「FDE 工作台」；`packages/views/layout/app-rail.tsx` 的 `items` 映射删除 `requirements` 条目；9 个 locale 的 `layout.json` 同步删除 `nav.requirements`。需求管理页面、路由、`paths.cockpitRequirements()`、`ListChecks` 路由图标、桌面端 `routes.tsx` 与 `tab-store.ts` 放行均保持不变。FDE 工作台页头的「需求管理」文字链接（`variant="link"`）保留为应用内入口。旧 localStorage `multica_rail_order` 若含 `"requirements"`，由既有 `resolveRailOrder` 按 `RAIL_SPACE_IDS` 自动过滤，无需迁移。不新增接口 / 表 / 迁移 / URL 参数 / 依赖。
-
-| File | Change | Risk |
-| --- | --- | --- |
-| `packages/core/paths/spaces.ts` | `AppSpaceId`、`RAIL_SPACES` 删 `requirements`；`spaceForPath` 删 `/cockpit/requirements` 特判，`/cockpit/requirements` 归回 `cockpit` | Low. Registry entry removal; `/requirements/*` 仍归 `work`。 |
-| `packages/views/layout/app-rail.tsx` | `items` 映射删除 `requirements` 条目 | Low. Rail entry only. |
-| `packages/views/locales/*/layout.json` | 9 个 locale 删除 `nav.requirements` | Low. i18n keys only. |
-| `packages/core/paths/spaces.test.ts`、`packages/core/navigation/rail-order-store.test.ts`、`packages/views/layout/app-rail.test.tsx` | 期望与用例同步，并固化旧 `multica_rail_order` 含 `requirements` 时被丢弃 | Low. Test only. |
 
 ## 需求管理首屏降噪（VTX-429）
 
@@ -1625,11 +1625,11 @@ Seams in upstream files:
 
 ## 流水线控制台阻塞状态处理（FlowPilot console blocked status）
 
-自定义流水线的阻塞出口（如 `flow_blocked`，状态目录 `category` 仍为 `started`）在快照投影中识别为 blocked 节点，并在「待我确认」页提供恢复到流程工位或终止运行的操作；写回复用现有 followup 路由更新 Issue 状态与评论，由原生工作流交接给目标工位负责人重新派发。
+自定义流水线的阻塞出口使用平台内建状态 `blocked`（状态目录 `category` 仍为 `started`，`member_exit: true`），在快照投影中识别为 blocked 节点，并在「待我确认」页提供恢复到流程工位或终止运行的操作；写回复用现有 followup 路由更新 Issue 状态与评论，由原生工作流交接给目标工位负责人重新派发。人工门禁（`handler.type == "member"`，`blocked` 除外）与 `confirm_before_advance` 统一按待签认识别，`flow_design_review`/`flow_review` 无需 `confirm_before_advance` 也会生成待签认任务。
 
 | File | Change | Risk |
 | --- | --- | --- |
-| `server/internal/custom/pipelineconsole/snapshot.go`、`snapshot_test.go` | 识别阻塞状态（`blocked` / `flow_blocked` / 状态名含「阻塞」「需介入」），投影节点为 `blocked` 并生成 `kind: "blocked"` 的卡住项（不进入 escalation） | Low. Own custom package. |
+| `server/internal/custom/pipelineconsole/snapshot.go`、`snapshot_test.go` | 识别阻塞状态（`blocked` 或状态名含「阻塞」「需介入」），投影节点为 `blocked` 并生成 `kind: "blocked"` 的卡住项（不进入 escalation）；`stepManualGate` 统一把 `confirm_before_advance` 或 `handler.type == "member"`（`blocked` 除外）识别为人工门禁并生成 `waiting_signoffs` / `my_tasks` | Low. Own custom package. |
 | `packages/custom-requirements/pipeline-console/{model.ts,normalize.ts,inbox-model.ts,copy.ts,inbox-view.tsx,inbox-model.test.ts,stage2-views.test.tsx}` | 解析 `blocked` 类型、按工位 `next_status_key` / `back_status_key` 生成路由目标、阻塞处理面板与确认/等待/冲突提示 | Low. Own custom package. |
 
 ## WeLink 通知配置（VTX-329 A-1）
@@ -1806,3 +1806,77 @@ Seams in upstream files:
 - 保持 `?zone=issues`、`?req=` 等 URL 深链与选中态；页签与队列抽屉开关不改选中态与 URL。
 - `packages/custom-requirements/cockpit/docs/copy.ts`、`cockpit/dev/copy.ts`：新增主区页签、队列按钮与抽屉标题文案。
 - 测试：`cockpit/docs/docs-workbench.test.tsx`、`cockpit/dev/dev-workbench.test.tsx` 同步更新布局、页签切换、窄容器队列抽屉与深链回归用例。
+
+## 调研工作台资料区对齐原型（MULT-272）
+
+资料区材料详情头部补齐 `原文` / `重新抽取` / `重命名` 操作、元信息 chips 与「已解析 · N 段 · 被 K 个知识页引用 · 原文不可修改」状态行；段落锚点展示来源 / 时间 / 发言人 / 位置（缺省继承材料级来源与采集时间），知识页 / 需求详情 / 审核队列（含冲突裁决）的引文卡统一展示 `材料名 · p-NN` 与锚点四要素。原文正文只读，重命名仅改标题，补录仅解析失败且仅一次。全部改动位于定制包，无新增上游接缝、无数据库迁移、无接口或国际化改动。
+
+- `packages/custom-requirements/cockpit/research/`：`model.ts`（段落元信息与原文只读类型/解析/写入、`knowledgeLinkedToMaterial` 计入证据引用反链）、`evidence-model.ts`（段落四要素解析、`materialSpeakerSummary`、`materialBodyWriteDecision`）、`evidence-references.ts`、`evidence-pipeline.ts`（补录写保护并写入 `原文只读：是`）、`material-paragraphs.tsx`、`material-detail.tsx`、`evidence-reference-card.tsx`、`review-queue.tsx`、`conflict-arbitration.tsx`、`research-workbench.tsx`（冲突裁决传入 `catalog`）、`copy.ts` 及对应测试。
+- `server/internal/custom/knowledgebase/{parse.go,parse_test.go}`：解析可选 front-matter `原文只读` 与可多行 `段落元信息`，输出 `original_readonly` 与 `paragraph_meta`；旧文档缺少这两行时按字段缺失兼容。
+- 数据格式仅新增两个可选 front-matter 行（`原文只读：是`、`段落元信息：p-NN 来源=…；时间=…；发言人=…；角色=…；位置=…`），不进入 `## 可检索文本`，旧解析器与旧客户端忽略未知字段。
+
+## 调研工作台交付物「生成需求规格」对齐原型（MULT-270）
+
+调研工作台交付物区改为「交付物」头部 + 需求规格说明书汇总卡（标题、签认徽标、版本与覆盖/最近更新/负责人、来源范围与证据回链、更新文档 / 在文档工作台打开）+ 三步生成说明 + 复用说明；「生成需求规格」与「更新文档」打开范围勾选与模板选择弹窗（默认勾选已确认 + 已排期，待确认项可勾选并标「待客户确认」）；需求详情右上新增「生成需求规格」入口与「与文档工作台的衔接」说明卡。生成、版本、门禁与签认仍全部复用文档工作台，不新增存储、接口、表或迁移，不改上游文件。
+
+- `packages/custom-requirements/cockpit/research/spec-handoff-model.ts` + `spec-handoff-model.test.ts`：新增纯模型（`SPEC_TEMPLATES`、`buildSpecScopeOptions`、`buildSpecHandoffParams`、`buildSpecCardModel`、更新时间格式化）。
+- `packages/custom-requirements/cockpit/research/generate-spec-dialog.tsx` + `generate-spec-dialog.test.tsx`：新增范围勾选 / 模板选择弹窗。
+- `packages/custom-requirements/cockpit/research/{research-deliverable-spec.tsx,requirement-detail.tsx,research-workbench.tsx,copy.ts}` 及对应测试：交付物卡片、弹窗挂载与深链跳转、需求详情入口与交付物跳转。
+- `packages/custom-requirements/cockpit/workbench-model.ts` + 测试：`WorkbenchUrlParams.reqPending` 序列化与按 `reqs` 子集过滤。
+- `packages/custom-requirements/cockpit/cockpit-page.tsx`、`cockpit/docs/{docs-workbench.tsx,docs-chat-shell.tsx,copy.ts}` + 测试：解析 `reqPending` 并透传 `deliverablePendingRequirementIds`，聊天上下文与首条引用标注「待客户确认」。
+
+## server/internal/custom/workbench + packages/custom-requirements (MULT-267, review queue persistence)
+
+The research workbench review domain (candidate facts, merge proposals, review
+records, decided fingerprints and counters) is persisted per project in the
+`project_research_review` JSONB document with a `revision` optimistic lock.
+`server/internal/custom/workbench/review_state.go` holds the pure merge/decision
+rules (dedupe by fingerprint, CP/CF/RR id allocation, legacy localStorage merge,
+defer-customer OQ follow-up); `review_store.go` orchestrates the transaction so
+a decision locks the review row first and then calls the unchanged
+`knowledgebase.WriteEntries` (doc tree lock) in the same transaction, rolling
+the whole decision back on a 409. The handler exposes four project-level
+endpoints; decisions and legacy imports require a human actor. The frontend
+keeps review state in TanStack Query (`use-research-review.ts`) and only reads
+the old localStorage key once for an explicit import banner.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/migrations/20261226160424_project_research_review.{up,down}.sql` | new table `project_research_review` (no foreign keys/cascades; JSONB object check; PK `(workspace_id, project_id)`); down drops it | Low. Own fork migration. |
+| `server/pkg/db/queries/research_review.sql` + `server/pkg/db/generated/{research_review.sql.go,models.go}` | get/get-for-update/insert/update/delete-by-project queries and generated `ProjectResearchReview` model | Low. sqlc-generated surface; regenerate with `make sqlc`. |
+| `server/cmd/server/router.go` | four route lines under `/api/projects/{id}`: `GET /research-review`, human-guarded `POST /research-review/{extractions,decisions,legacy-import}` | Low. Registry shape. |
+| `server/internal/handler/project.go` | one cleanup call `DeleteProjectResearchReviewByProject` inside `DeleteProject`'s transaction | Medium. In-body seam with no extension point; re-apply after merges touching `DeleteProject`. |
+| `server/pkg/db/queries/workspace_delete.sql` + `server/pkg/db/generated/workspace_delete.sql.go` | `deleted_project_research_reviews` CTE in `DeleteWorkspaceLeafData` (no FK, so teardown removes rows) | Low. Additive CTE beside `deleted_delivery_packages`. |
+| `server/internal/handler/workspace_delete_manifest_test.go` | `"project_research_review": workspaceDelete` entry in `workspaceDeletionManifest` | Low. Test-only contract. |
+| `server/internal/custom/workbench/review_state.go`, `review_store.go`, `review_state_test.go`, `review_store_test.go` | pure review state rules, transaction orchestration, in-memory fakes | Own custom package. |
+| `server/internal/handler/workbench_review.go`, `workbench_review_test.go` | thin HTTP adapter (4 MiB body cap, validation/error mapping, human-only guard) and real-DB handler tests | Low. Own file, no upstream counterpart. |
+| `packages/custom-requirements/cockpit/research/{research-review-api.ts,use-research-review.ts,review-model.ts,research-workbench.tsx,review-queue.tsx,conflict-arbitration.tsx,review-history.tsx,copy.ts,*.test.tsx}` | lenient review API parsers, TanStack Query hook, server-backed decisions/extractions/legacy import, prototype-aligned queue/arbitration UI and tests | Own custom package; no upstream frontend seam. |
+
+`server/internal/custom/knowledgebase`, `POST /api/workbench/knowledge-entries`
+and `POST /api/workbench/knowledge-drafts` are unchanged.
+
+## 调研工作台「缺口与追问」对齐原型（MULT-269）
+
+`packages/custom-requirements/cockpit/research/` 内的缺口与追问屏对齐 `docs/research-workbench-design.html`：头部计数与说明、按提纲展开（7 组 21 项覆盖明细与未覆盖项勾选）、三类缺口项的原因/依据/关联与知识页/需求回链、追问卡片来源短标签、导出弹窗（复制 / 导出 .md）、新材料解析完成后按段落自动匹配并标为已回答、撤销回答与按材料汇总的闭环记录（锚点跳资料区高亮）。追问清单文档升级为 v2 格式并兼容 v1 解析，仍存于 `03 阶段文档` 下的「追问清单」文档。不新增接口、实体、表、迁移、依赖或国际化，**无新增上游接缝**。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/custom-requirements/cockpit/research/gap-model.ts`、`gap-model.test.ts` | 提纲覆盖明细 `entryRefs`、缺口关联 `related/secondaryRelated` 与短类标、v2 文档读写（兼容 v1）、段落级匹配、自动匹配/撤销/闭环汇总纯函数与单测 | Low. 定制包内纯函数。 |
+| `packages/custom-requirements/cockpit/research/gap-panel.tsx`、`gap-export-dialog.tsx`、`gap-panel.test.tsx` | 头部计数与提纲视图、三类缺口项与关联回链、追问卡片与导出弹窗、自动匹配持久化/revision 冲突重试/撤销、闭环汇总与锚点回调 | Low. 定制包内 UI。 |
+| `packages/custom-requirements/cockpit/research/copy.ts`、`index.ts` | 新增缺口与追问中文文案与导出；模块导出补齐新增类型/函数 | Low. 仅定制模块。 |
+| `packages/custom-requirements/cockpit/research/research-workbench.tsx` | 仅 `GapPanel` 调用点：`onOpenMaterial(materialId, anchor)` 复用 `selectZone("materials", { material, anchor })`；新增 `onOpenRequirement` 复用 `openRequirement` | Low. 定制包内调用点适配。 |
+
+### MULT-281 文档工作台聊天控件语义与文案收口
+
+文档工作台把「只看产物」与「折叠对话」拆为互斥的三元视图状态（`expanded` / `only-artifacts` / `chat-collapsed`），头部控件提升到 shell 级顶栏，「折叠对话」复用共享 `ChatSurface` 的提示条与 `[data-expand-chat]` 恢复入口；输入框占位符与场景行快捷键提示统一收口在 `cockpit/docs/scenario-model.ts` 的 `docsScenarioComposerPlaceholder` / `docsScenarioComposerHint`，定制文案在 `cockpit/docs/copy.ts`。不新增后端、表、迁移、依赖或 i18n 命名空间。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/views/chat/components/chat-input.tsx` | optional `placeholder?: string` prop (destructured as `placeholderOverride`) used only in the normal usable state; `agentAccessRevoked` / `noAgent` / `disabled` / `archived` / `runtimeRequired` keep their existing i18n copy | Low. Additive optional prop; default behavior unchanged when omitted. |
+| `packages/views/chat/components/chat-input.test.tsx` | placeholder override / default / blocked-priority tests | Low. Test only. |
+| `packages/custom-requirements/pipeline-console/chat-surface.tsx` | optional `placeholder?: string` prop forwarded to `ChatInput`; other `ChatSurface` callers unaffected | Low. Additive passthrough in the custom package. |
+| `packages/custom-requirements/cockpit/docs/{docs-chat-shell.tsx,scenario-model.ts,scenario-switcher.tsx,copy.ts}` | view state machine, promoted shell header, scenario-aware placeholder/hint, aligned starter/empty/sidebar/replay copy | Low. Own custom package. |
+
+Known difference (not implemented this round): the prototype note 「智能体决定可用场景与产物形态」 has no backend capability matrix (`/api/workbench/assistant/config` only exposes agents and per-kind bindings), so all five scenarios remain selectable for every agent; no misleading footnote is shown in the scenario menu.

@@ -5,6 +5,7 @@ import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
 import { MANAGEMENT_COPY as COPY } from "./copy";
+import { RequirementStageBadge } from "../stage-chain/stage-badge";
 import {
   isBlockedDevIssue,
   isDoneDevIssue,
@@ -169,13 +170,10 @@ export function HierarchyTable({
                     </div>
                   </td>
                   <td className="px-3 py-2">
-                    <Badge
-                      variant={epic.phase === "terminated" ? "outline" : "secondary"}
-                      title={COPY.phaseHints[epic.phase]}
-                      className="whitespace-nowrap"
-                    >
-                      {COPY.phases[epic.phase]}
-                    </Badge>
+                    <RequirementStageBadge stage={epic.chainStage} />
+                    <div className="mt-1 text-caption text-muted-foreground">
+                      {`工位：${epic.chainStage.station} · 下一步：${epic.chainStage.nextAction}`}
+                    </div>
                     <div className="mt-1 text-caption text-muted-foreground">
                       {COPY.childCount(epic.children.length)}
                     </div>
@@ -303,18 +301,10 @@ export function HierarchyTable({
                             </div>
                           </td>
                           <td className="px-3 py-2">
-                            <Badge
-                              variant={
-                                feature.devState === "blocked"
-                                  ? "destructive"
-                                  : feature.devState === "done"
-                                    ? "secondary"
-                                    : "outline"
-                              }
-                              className="whitespace-nowrap"
-                            >
+                            <RequirementStageBadge stage={feature.chainStage} />
+                            <div className="mt-1 text-caption text-muted-foreground">
                               {COPY.devStates[feature.devState]}
-                            </Badge>
+                            </div>
                           </td>
                           <td className="px-3 py-2">
                             {feature.devIssues.length > 0 ? (

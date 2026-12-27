@@ -43,13 +43,34 @@ export interface ScenarioChatSuggestions {
   requirementIssueId: string | null;
 }
 
+export interface ScenarioChatLatestReply {
+  scenarioId: DocsScenarioId;
+  sessionId: string;
+  text: string;
+  /** 递增序号，标识最近一次成功回复。 */
+  nonce: number;
+}
+
+export interface ScenarioChatAttempt {
+  scenarioId: DocsScenarioId;
+  content: string;
+  /** 发送所属会话；建会话前失败为 null。 */
+  sessionId: string | null;
+}
+
 export interface ScenarioChatState {
   sending: boolean;
   /** Last unavailable reason from the assistant, cleared on the next send. */
   unavailableReason: string | null;
   /** Latest structured suggestions (e.g. `splitSuggestions`) of the scenario. */
   suggestions: ScenarioChatSuggestions | null;
+  /** Latest successful reply (for the short window before the transcript refetch settles). */
+  latestReply: ScenarioChatLatestReply | null;
+  /** Latest send attempt, kept across failures so the artifact panel can retry it. */
+  lastAttempt: ScenarioChatAttempt | null;
   send: (content: string) => Promise<boolean>;
+  /** Resend the latest failed attempt (or the given content) under the current scenario. */
+  retry: (content?: string) => Promise<boolean>;
   stop: () => void;
 }
 
@@ -66,8 +87,12 @@ export function useScenarioChat(input: ScenarioChatInput): ScenarioChatState {
   const [sending, setSending] = useState(false);
   const [unavailableReason, setUnavailableReason] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<ScenarioChatSuggestions | null>(null);
+  const [latestReply, setLatestReply] = useState<ScenarioChatLatestReply | null>(null);
+  const [lastAttempt, setLastAttempt] = useState<ScenarioChatAttempt | null>(null);
   const sendingRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
+  const latestReplyNonceRef = useRef(0);
+  const lastAttemptRef = useRef<ScenarioChatAttempt | null>(null);
   const referencesRef = useRef<readonly string[]>(input.references);
   referencesRef.current = input.references;
   const deliverableContextRefsRef = useRef<readonly string[]>(
@@ -89,6 +114,14 @@ export function useScenarioChat(input: ScenarioChatInput): ScenarioChatState {
       // not-yet-loaded picker state can never disagree with the session. A
       // brand new chat uses the scenario's stored agent (or the default).
       const existingSessionId = controller.activeSessionId;
+      const attempt: ScenarioChatAttempt = {
+        scenarioId,
+        content,
+        sessionId: existingSessionId,
+      };
+      lastAttemptRef.current = attempt;
+      setLastAttempt(attempt);
+      setUnavailableReason(null);
       const sessionAgentId = existingSessionId
         ? controller.activeAgent?.id ?? null
         : input.scenarioAgentId ?? input.newSessionAgentId;
@@ -107,7 +140,6 @@ export function useScenarioChat(input: ScenarioChatInput): ScenarioChatState {
 
       sendingRef.current = true;
       setSending(true);
-      setUnavailableReason(null);
       const abortController = new AbortController();
       abortRef.current = abortController;
 
@@ -125,6 +157,12 @@ export function useScenarioChat(input: ScenarioChatInput): ScenarioChatState {
           );
           sessionId = created.id;
           usedSessionId = sessionId;
+          const boundAttempt: ScenarioChatAttempt = {
+            ...attempt,
+            sessionId: usedSessionId,
+          };
+          lastAttemptRef.current = boundAttempt;
+          setLastAttempt(boundAttempt);
           useChatStore.getState().setActiveSession(sessionId);
           await queryClient.invalidateQueries({ queryKey: chatKeys.sessions(wsId) });
         }
@@ -160,7 +198,17 @@ export function useScenarioChat(input: ScenarioChatInput): ScenarioChatState {
           },
         );
         const reply = parseScenarioAssistantReply(rawReply);
-        if (!reply.available) setUnavailableReason(reply.reason);
+        if (!reply.available) {
+          setUnavailableReason(reply.reason);
+        } else if (usedSessionId) {
+          latestReplyNonceRef.current += 1;
+          setLatestReply({
+            scenarioId,
+            sessionId: usedSessionId,
+            text: reply.text,
+            nonce: latestReplyNonceRef.current,
+          });
+        }
         const analysisReply = parseAnalysisAssistantReply(rawReply);
         if (analysisReply.available) {
           setSuggestions({
@@ -207,5 +255,23 @@ export function useScenarioChat(input: ScenarioChatInput): ScenarioChatState {
     ],
   );
 
-  return { sending, unavailableReason, suggestions, send, stop };
+  const retry = useCallback(
+    (content?: string): Promise<boolean> => {
+      const target = (content ?? lastAttemptRef.current?.content ?? "").trim();
+      if (!target) return Promise.resolve(false);
+      return send(target);
+    },
+    [send],
+  );
+
+  return {
+    sending,
+    unavailableReason,
+    suggestions,
+    latestReply,
+    lastAttempt,
+    send,
+    retry,
+    stop,
+  };
 }

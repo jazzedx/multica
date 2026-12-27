@@ -17,7 +17,12 @@ import {
   type KnowledgeBaseMaterial,
   type MaterialDocInput,
 } from "./model";
-import { parseMaterialMeta, type MaterialParseStatus } from "./evidence-model";
+import { RESEARCH_COPY } from "./copy";
+import {
+  materialBodyWriteDecision,
+  parseMaterialMeta,
+  type MaterialParseStatus,
+} from "./evidence-model";
 
 export const PARSE_FAIL_UNSUPPORTED = "该文件类型暂不支持自动识别，请补录正文";
 export const PARSE_FAIL_NO_TEXT = "无法读取文本层";
@@ -656,11 +661,19 @@ export async function supplementMaterialBody(
   material: KnowledgeBaseMaterial,
   text: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  const meta = parseMaterialMeta(material);
-  const docId = material.docId;
-  if (!docId) return { ok: false, error: "材料文档不存在" };
-  if (meta.status !== "解析失败") return { ok: false, error: "只有解析失败的材料可以补录正文" };
-  if (meta.method === "补录") return { ok: false, error: "补录正文只能写入一次" };
+  const decision = materialBodyWriteDecision(material, "supplement");
+  if (!decision.allowed) {
+    const message =
+      decision.denial === "missing_doc"
+        ? "材料文档不存在"
+        : decision.denial === "not_failed"
+          ? "只有解析失败的材料可以补录正文"
+          : decision.denial === "already_supplemented"
+            ? "补录正文只能写入一次"
+            : RESEARCH_COPY.evidence.readonlyBlocked;
+    return { ok: false, error: message };
+  }
+  const docId = material.docId!;
   const body = text.trim();
   if (!body) return { ok: false, error: "请填写正文" };
   await writeState(
@@ -673,6 +686,7 @@ export async function supplementMaterialBody(
         parseError: "",
         parseMethod: "补录",
         originalSource: "补录",
+        originalReadonly: true,
         parseUpdatedAt: io.now(),
       }),
     "解析状态：已解析（补录正文）",

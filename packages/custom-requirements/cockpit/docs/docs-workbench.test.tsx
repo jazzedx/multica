@@ -3,9 +3,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useState } from "react";
 import type { Project } from "@multica/core/types";
 import type { WorkbenchRequirement } from "../workbench-model";
 import { DocsWorkbench, type DocsWorkbenchProps } from "./docs-workbench";
+import { artifactSavedAtValue } from "./docs-artifact-panel-model";
 import { TOUR_STORAGE_KEY } from "./guidance-model";
 
 interface DocRecord {
@@ -51,11 +53,37 @@ const mocks = vi.hoisted(() => ({
   precheckReport: null as unknown,
   precheckError: null as unknown,
   precheckRequests: [] as { issueId: string; gateId: string }[],
+  decisionRequest: null as {
+    issueId: string;
+    gateId: string;
+    itemId: string;
+    optionId: string;
+  } | null,
+  decisionError: null as unknown,
+  onDecision: null as ((body: Record<string, unknown>) => void) | null,
   createdIssueInput: null as unknown,
   onSelectRequirement: vi.fn(),
   onChanged: vi.fn(),
   onOpenWorkbench: vi.fn(),
   onOpenResearchWorkbench: vi.fn(),
+  chatController: {
+    activeSessionId: null as string | null,
+    activeAgent: null as { id: string; name: string } | null,
+    availableAgents: [] as { id: string; name: string }[],
+    currentSession: null as { id?: string; title?: string } | null,
+    messages: [] as {
+      id?: string;
+      role: "user" | "assistant";
+      content: string;
+      failure_reason?: string | null;
+      message_kind?: string | null;
+    }[],
+    pendingTaskId: null as string | null,
+    handleNewChat: vi.fn(),
+    handleStartNewChat: vi.fn(),
+    setSelectedAgentId: vi.fn(),
+    insertIntoDraft: vi.fn(),
+  },
   getDoc: vi.fn(),
   updateDoc: vi.fn(),
   createDoc: vi.fn(),
@@ -74,8 +102,10 @@ const mocks = vi.hoisted(() => ({
   assistantError: null as unknown,
   docVersion: null as { content: string; revision?: number } | null,
   docVersionByNumber: {} as Record<number, { content: string; revision?: number } | null>,
+  docVersionErrors: {} as Record<number, unknown>,
   docVersions: {} as Record<string, DocVersionRecord[]>,
   docVersionsErrors: [] as string[],
+  docVersionsErrorValues: {} as Record<string, unknown>,
   persistGateComment: false,
   timelineError: null as unknown,
   issueDetailError: null as unknown,
@@ -85,14 +115,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@multica/views/chat/components/use-chat-controller", () => ({
-  useChatController: () => ({
-    activeSessionId: null,
-    availableAgents: [],
-    handleNewChat: vi.fn(),
-    handleStartNewChat: vi.fn(),
-    setSelectedAgentId: vi.fn(),
-    insertIntoDraft: vi.fn(),
-  }),
+  useChatController: () => mocks.chatController,
 }));
 
 vi.mock("../../pipeline-console/chat-surface", () => ({
@@ -146,17 +169,26 @@ vi.mock("@multica/core/docs", () => ({
   docVersionsOptions: (wsId: string, id: string) => ({
     queryKey: ["test-doc-versions", wsId, id],
     queryFn: async () => {
+      if (Object.prototype.hasOwnProperty.call(mocks.docVersionsErrorValues, id)) {
+        throw mocks.docVersionsErrorValues[id];
+      }
       if (mocks.docVersionsErrors.includes(id)) throw new Error("版本历史读取失败");
       return mocks.docVersions[id] ?? [];
     },
   }),
   docVersionOptions: (wsId: string, id: string, number: number) => ({
     queryKey: ["test-doc-version", wsId, id, number],
-    queryFn: async () =>
-      Object.prototype.hasOwnProperty.call(mocks.docVersionByNumber, number)
+    queryFn: async () => {
+      if (Object.prototype.hasOwnProperty.call(mocks.docVersionErrors, number)) {
+        throw mocks.docVersionErrors[number];
+      }
+      return Object.prototype.hasOwnProperty.call(mocks.docVersionByNumber, number)
         ? mocks.docVersionByNumber[number]
-        : mocks.docVersion,
+        : mocks.docVersion;
+    },
   }),
+  isDocNotFound: (error: unknown) =>
+    (error as { status?: number } | null)?.status === 404,
 }));
 
 vi.mock("@multica/core/api", () => ({
@@ -272,6 +304,7 @@ function requirementRow(overrides: Partial<WorkbenchRequirement> & { id: string 
     status: "需求调研",
     priority: "必达",
     specStatus: "draft",
+    approvedGates: [],
     openQuestions: 0,
     slices: { done: 0, total: 0 },
     todos: [],
@@ -563,44 +596,63 @@ function renderWorkbench(
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
   });
-  const result = render(
+  const props: DocsWorkbenchProps = {
+    wsId: "ws-1",
+    project: PROJECT,
+    requirements: ROWS,
+    selected: null,
+    prd: null,
+    onSelectRequirement: mocks.onSelectRequirement,
+    onChanged: mocks.onChanged,
+    onOpenWorkbench: mocks.onOpenWorkbench,
+    onOpenResearchWorkbench: mocks.onOpenResearchWorkbench,
+    ...overrides,
+  };
+  const build = () => (
     <QueryClientProvider client={client}>
-      <DocsWorkbench
-        wsId="ws-1"
-        project={PROJECT}
-        requirements={ROWS}
-        selected={null}
-        prd={null}
-        onSelectRequirement={mocks.onSelectRequirement}
-        onChanged={mocks.onChanged}
-        onOpenWorkbench={mocks.onOpenWorkbench}
-        onOpenResearchWorkbench={mocks.onOpenResearchWorkbench}
-        {...overrides}
-      />
-    </QueryClientProvider>,
+      <DocsWorkbench {...props} />
+    </QueryClientProvider>
   );
+  const result = render(build());
+  const rerenderWith = (next: Partial<DocsWorkbenchProps>) => {
+    Object.assign(props, next);
+    result.rerender(build());
+  };
   if (options.openContext !== false) openContext();
-  return result;
+  return { ...result, rerenderWith };
 }
 
-function enterSecondaryShell() {
-  if (document.querySelector("[data-category-sidebar]")) return;
-  const entry = document.querySelector('[data-secondary-entry="history"]') as HTMLElement | null;
+function openSecondary(id: "history" | "knowledge" | "pending" | "workshop") {
+  const entry = document.querySelector(`[data-secondary-entry="${id}"]`) as HTMLElement | null;
   if (entry) fireEvent.click(entry);
 }
 
 function openCategory(id: string) {
-  enterSecondaryShell();
-  const button = document.querySelector(`[data-category="${id}"]`) as HTMLElement | null;
-  if (button) fireEvent.click(button);
+  if (id === "pending" || id === "knowledge" || id === "workshop") {
+    openSecondary(id);
+    return;
+  }
+  openSecondary("history");
+  const filter = document.querySelector(`[data-index-filter="${id}"]`) as HTMLElement | null;
+  if (filter) fireEvent.click(filter);
 }
 
 function categoryButton(id: string) {
-  enterSecondaryShell();
-  return document.querySelector(`[data-category="${id}"]`) as HTMLElement | null;
+  if (id === "pending" || id === "knowledge" || id === "workshop") {
+    return document.querySelector(`[data-secondary-entry="${id}"]`) as HTMLElement | null;
+  }
+  openSecondary("history");
+  const filter = document.querySelector(`[data-index-filter="${id}"]`) as HTMLElement | null;
+  if (filter) fireEvent.click(filter);
+  return document.querySelector(`[data-index-filter="${id}"]`) as HTMLElement | null;
 }
 
 function openHome() {
+  const back = document.querySelector("[data-return-to-chat]") as HTMLElement | null;
+  if (back) {
+    fireEvent.click(back);
+    return;
+  }
   const button = document.querySelector("[data-new-conversation]") as HTMLElement | null;
   if (button) fireEvent.click(button);
 }
@@ -626,20 +678,22 @@ function openWorkshop() {
 function openStudio() {
   if (document.querySelector('[data-work-workspace="studio"]')) return;
   openHome();
-  const preferred = lastRenderedSelectedId
-    ? (document.querySelector(`[data-progress-requirement="${lastRenderedSelectedId}"]`) as HTMLElement | null)
-    : null;
-  const row =
-    preferred ??
-    (lastRenderedSelectedId
-      ? null
-      : (document.querySelector("[data-progress-requirement]") as HTMLElement | null));
-  if (row) {
-    fireEvent.click(row);
-  } else {
-    const continueAction = document.querySelector("[data-continue-action]") as HTMLElement | null;
-    if (continueAction) fireEvent.click(continueAction);
+  const focusEntry = () =>
+    document.querySelector("[data-focus-review-enter]") as HTMLElement | null;
+  if (!focusEntry()) {
+    const currentEpic = document.querySelector("[data-current-epic]") as HTMLElement | null;
+    if (currentEpic) fireEvent.click(currentEpic);
+    const preferred = lastRenderedSelectedId
+      ? (document.querySelector(
+          `[data-epic-picker-row="${lastRenderedSelectedId}"]`,
+        ) as HTMLElement | null)
+      : null;
+    const row =
+      preferred ?? (document.querySelector("[data-epic-picker-row]") as HTMLElement | null);
+    if (row) fireEvent.click(row);
   }
+  const entry = focusEntry();
+  if (entry) fireEvent.click(entry);
   openContext();
 }
 
@@ -674,6 +728,9 @@ beforeEach(() => {
   mocks.precheckReport = null;
   mocks.precheckError = null;
   mocks.precheckRequests = [];
+  mocks.decisionRequest = null;
+  mocks.decisionError = null;
+  mocks.onDecision = null;
   mocks.createdIssueInput = null;
   mocks.changesEntries = {};
   mocks.assistantReply = { available: true, reply: "建议补充超期 >30 天禁用逻辑" };
@@ -682,8 +739,10 @@ beforeEach(() => {
   mocks.assistantError = null;
   mocks.docVersion = null;
   mocks.docVersionByNumber = {};
+  mocks.docVersionErrors = {};
   mocks.docVersions = {};
   mocks.docVersionsErrors = [];
+  mocks.docVersionsErrorValues = {};
   mocks.persistGateComment = false;
   mocks.timelineError = null;
   mocks.issueDetailError = null;
@@ -822,6 +881,22 @@ beforeEach(() => {
           description: "",
         };
       }
+      if (path === "/api/requirements/gate-decision") {
+        if (mocks.decisionError) throw mocks.decisionError;
+        const body = init?.body ? JSON.parse(init.body) : {};
+        mocks.decisionRequest = body;
+        mocks.onDecision?.(body);
+        return {
+          issueId: body.issueId,
+          gateId: body.gateId,
+          itemId: body.itemId,
+          optionId: body.optionId,
+          optionLabel: "",
+          question: "",
+          commentId: "comment-decision",
+          comment: "",
+        };
+      }
       if (path === "/api/requirements/gate") {
         if (mocks.gateError) throw mocks.gateError;
         const body = init?.body ? JSON.parse(init.body) : {};
@@ -917,10 +992,65 @@ beforeEach(() => {
   ];
   mocks.workflows = [{ id: "wf-1", is_default: true, steps: [] }];
   mocks.projectDetail = { id: "p1", workflow_id: "wf-1" };
+  mocks.chatController.activeSessionId = null;
+  mocks.chatController.activeAgent = null;
+  mocks.chatController.availableAgents = [];
+  mocks.chatController.currentSession = null;
+  mocks.chatController.messages = [];
+  mocks.chatController.pendingTaskId = null;
 });
 
 afterEach(() => {
   cleanup();
+});
+
+describe("MULT-262 docs view deep-link", () => {
+  it("lands in the selected requirement analysis session when initialView is review", async () => {
+    mocks.timelineComments = [];
+    const { container } = renderWorkbench({ selected: ROWS[0]!, initialView: "review" });
+
+    await screen.findByRole("region", { name: "分析会话" });
+    expect(container.querySelector('[data-focus-review="true"]')).toBeTruthy();
+    expect(await screen.findByRole("region", { name: "范围确认卡" })).toBeTruthy();
+  });
+
+  it("keeps the docs home view when initialView is absent", async () => {
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+
+    expect(container.querySelector("[data-docs-workbench]")).toBeTruthy();
+    expect(container.querySelector('[data-focus-review="true"]')).toBeNull();
+    expect(screen.queryByRole("region", { name: "分析会话" })).toBeNull();
+  });
+
+  it("enters focus review when the selected row arrives late", async () => {
+    const { container, rerenderWith } = renderWorkbench({
+      requirements: ROWS,
+      selected: null,
+      initialView: "review",
+    });
+    expect(container.querySelector('[data-focus-review="true"]')).toBeNull();
+    expect(container.querySelector("[data-docs-workbench]")).toBeTruthy();
+
+    rerenderWith({ selected: ROWS[0]! });
+    await screen.findByRole("region", { name: "分析会话" });
+    expect(container.querySelector('[data-focus-review="true"]')).toBeTruthy();
+  });
+
+  it("does not force focus review again after the user exits and switches requirement", async () => {
+    const { container, rerenderWith } = renderWorkbench({
+      selected: ROWS[0]!,
+      initialView: "review",
+    });
+    await screen.findByRole("region", { name: "分析会话" });
+
+    fireEvent.click(container.querySelector("[data-focus-review-exit]") as HTMLElement);
+    await waitFor(() => expect(container.querySelector('[data-focus-review="true"]')).toBeNull());
+
+    rerenderWith({ selected: ROWS[1]! });
+    await waitFor(() => expect(container.querySelector("[data-docs-workbench]")).toBeTruthy());
+    expect(container.querySelector('[data-focus-review="true"]')).toBeNull();
+    expect(screen.queryByRole("region", { name: "分析会话" })).toBeNull();
+  });
 });
 
 describe("DocsWorkbench four zones", () => {
@@ -2742,7 +2872,10 @@ describe("MULT-104 docs workshop", () => {
     openWorkshop();
     await screen.findByRole("button", { name: "确认参数，生成大纲" });
 
-    expect(screen.queryByText(/调研成稿|会议纪要|会议总结/)).toBeNull();
+    const workshopWorkspace = container.querySelector(
+      '[data-work-workspace="workshop"]',
+    ) as HTMLElement;
+    expect(within(workshopWorkspace).queryByText(/调研成稿|会议纪要|会议总结/)).toBeNull();
     expect(container.querySelectorAll("[data-workshop-template]")).toHaveLength(9);
     fireEvent.click(
       container.querySelector('[data-workshop-template="requirement_confirmation"]') as HTMLElement,
@@ -3791,7 +3924,7 @@ describe("MULT-130 three-column shell, work queues and document library", () => 
     expect(container.querySelector("[data-spec-studio]")).toBeNull();
   });
 
-  it("lists unfinalized workshop docs in 进行中 and opens the 文档工坊 work", async () => {
+  it("opens 文档工坊 from the unified sidebar and lists unfinalized workshop docs", async () => {
     const raw = mocks.catalogRaw as { stage_docs: unknown[] };
     raw.stage_docs.push(
       {
@@ -3828,17 +3961,23 @@ describe("MULT-130 three-column shell, work queues and document library", () => 
       content: workshopDocContent("已定稿"),
     };
 
-    const { container } = renderWorkbench();
-    await waitFor(() =>
-      expect(container.querySelector('[data-progress-workshop="doc-ws-draft"]')).toBeTruthy(),
-    );
-    expect(container.querySelector('[data-progress-workshop="doc-ws-done"]')).toBeNull();
+    const { container } = renderWorkbench({}, { openContext: false });
+    const workshopEntry = await waitFor(() => {
+      const node = container.querySelector(
+        '[data-secondary-entry="workshop"]',
+      ) as HTMLElement | null;
+      if (!node) throw new Error("workshop entry missing");
+      return node;
+    });
+    expect(workshopEntry.textContent).toContain("旧文档工坊");
     expect(
-      container.querySelector('[data-progress-workshop="doc-ws-draft"]')?.textContent,
-    ).toContain("AI 草稿 · revision 1");
-    expect(container.querySelector('[data-progress-requirement="REQ-0241"]')).toBeTruthy();
+      workshopEntry.querySelector("[data-workshop-entry-hint]")?.textContent,
+    ).toContain("调研 / 会议纪要走上方场景");
+    expect(container.querySelector("[data-current-epic-empty]")?.textContent).toBe(
+      "暂无进行中的需求",
+    );
 
-    fireEvent.click(container.querySelector('[data-progress-workshop="doc-ws-draft"]') as HTMLElement);
+    fireEvent.click(workshopEntry);
     expect(container.querySelector('[data-work-workspace="workshop"]')).toBeTruthy();
     openContext();
     await screen.findByRole("button", { name: "确认参数，生成大纲" });
@@ -3880,8 +4019,8 @@ describe("MULT-130 three-column shell, work queues and document library", () => 
       container.querySelector('[data-knowledge-category="biz"]')?.getAttribute("aria-pressed"),
     ).toBe("true");
     expect(container.querySelector('[data-doc="doc-prd"]')).toBeNull();
-    expect(container.querySelector('[data-category-count="stage-docs"]')?.textContent).toBe("2");
-    expect(container.querySelector('[data-category-count="knowledge"]')?.textContent).toBe("2");
+    expect(container.querySelector('[data-secondary-count="history"]')?.textContent).toBe("4");
+    expect(container.querySelector('[data-secondary-count="knowledge"]')?.textContent).toBe("2");
 
     fireEvent.click(container.querySelector('[data-library-tab="stageDocs"]') as HTMLElement);
     await waitFor(() =>
@@ -4583,7 +4722,9 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
     const card = container.querySelector('[data-gate-card="gate_3"]') as HTMLElement;
     const scrollIntoView = vi.fn();
     card.scrollIntoView = scrollIntoView;
-    fireEvent.click(container.querySelector("[data-epic-next-action]") as HTMLElement);
+    fireEvent.click(
+      container.querySelector("[data-epic-next-strip] [data-epic-next-action]") as HTMLElement,
+    );
     expect(scrollIntoView).toHaveBeenCalledWith({ block: "start" });
 
     const output = container.querySelector("[data-epic-output]") as HTMLElement;
@@ -5602,14 +5743,15 @@ describe("MULT-134 closed-loop walkthrough, polish and cleanup", () => {
 
     expect(container.querySelectorAll('[role="tab"]')).toHaveLength(0);
     expect(container.querySelectorAll('[role="tablist"]')).toHaveLength(0);
-    expect(screen.getByRole("complementary", { name: "文档分类" })).toBeTruthy();
+    expect(screen.getByRole("complementary", { name: "文档工作台导航" })).toBeTruthy();
     expect(container.querySelector('[data-work-type="studio"]')).toBeNull();
     expect(container.querySelector("[data-context-panel]")).toBeNull();
     expect(container.querySelector("[data-focus-review]")).toBeTruthy();
 
     for (const selector of [
-      '[data-category="pending"]',
-      '[data-new-conversation]',
+      '[data-secondary-entry="pending"]',
+      "[data-current-epic]",
+      "[data-return-to-chat]",
       "[data-focus-review-exit]",
     ]) {
       const control = container.querySelector(selector) as HTMLElement | null;
@@ -5617,7 +5759,7 @@ describe("MULT-134 closed-loop walkthrough, polish and cleanup", () => {
       expect(control?.className).toMatch(/focus-visible:(outline|ring)/);
     }
     for (const button of container.querySelectorAll(
-      "[data-category-sidebar] button, [data-focus-review-header] button",
+      "[data-docs-shell-sidebar] button, [data-focus-review-header] button",
     )) {
       const label =
         (button.textContent ?? "").trim() ||
@@ -5718,7 +5860,7 @@ describe("MULT-160 L0→L1 split tree, per-L1 artifacts and backlinks", () => {
     });
     openStudio();
     openContext();
-    const sidebar = screen.getByRole("complementary", { name: "文档分类" });
+    const sidebar = screen.getByRole("complementary", { name: "文档工作台导航" });
     const tree = within(sidebar).getByRole("region", { name: "L0→L1 拆分树" });
     expect(tree.querySelector('[data-split-root="REQ-0241"]')).toBeTruthy();
 
@@ -5746,7 +5888,7 @@ describe("MULT-160 L0→L1 split tree, per-L1 artifacts and backlinks", () => {
       tree.querySelector('[data-split-ued="REQ-0242"]')?.getAttribute("data-split-doc-state"),
     ).toBe("present");
     expect(tree.querySelectorAll('[data-split-node="REQ-0243"]')).toHaveLength(1);
-    expect(tree.querySelector('[data-split-gate="REQ-0243"]')?.textContent).toContain("契约确认");
+    expect(tree.querySelector('[data-split-gate="REQ-0243"]')?.textContent).toContain("设计确认");
 
     const toggle = tree.querySelector('[data-split-root-toggle="REQ-0241"]') as HTMLElement;
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
@@ -5957,7 +6099,7 @@ describe("MULT-185 待我拍板 unified decision cards", () => {
       expect(container.querySelectorAll('[data-pending-decision="oq"]')).toHaveLength(1);
     });
     expect(container.querySelector("[data-pending-count]")?.textContent).toBe("4 项");
-    expect(container.querySelector('[data-category-count="pending"]')?.textContent).toBe("4");
+    expect(container.querySelector('[data-secondary-count="pending"]')?.textContent).toBe("4");
     expect(container.querySelector("[data-pending-summary]")?.textContent).toContain(
       "4 件事卡在你这儿",
     );
@@ -6022,7 +6164,7 @@ describe("MULT-185 待我拍板 unified decision cards", () => {
     expect(mocks.updateDoc).not.toHaveBeenCalled();
     expect(first.container.querySelector('[data-pending-knowledge="BR-005"]')).toBeTruthy();
     expect(first.container.querySelector("[data-pending-count]")?.textContent).toBe("4 项");
-    expect(first.container.querySelector('[data-category-count="pending"]')?.textContent).toBe("4");
+    expect(first.container.querySelector('[data-secondary-count="pending"]')?.textContent).toBe("4");
 
     first.unmount();
     const second = renderWorkbench({ requirements: ROWS }, { openContext: false });
@@ -6328,13 +6470,13 @@ describe("MULT-189 待我拍板紧凑模式、筛选、键盘与批量保护", (
       expect(container.querySelector("[data-pending-decision]")).toBeTruthy(),
     );
     expect(container.querySelector("[data-pending-count]")?.textContent).toBe("4 项");
-    expect(container.querySelector('[data-category-count="pending"]')?.textContent).toBe("4");
+    expect(container.querySelector('[data-secondary-count="pending"]')?.textContent).toBe("4");
 
     fireEvent.click(container.querySelector('[data-pending-kind-filter="knowledge"]') as HTMLElement);
     expect(container.querySelectorAll("[data-pending-decision]")).toHaveLength(1);
     expect(container.querySelector("[data-pending-key='knowledge:BR-005']")).toBeTruthy();
     expect(container.querySelector("[data-pending-count]")?.textContent).toBe("1 项");
-    expect(container.querySelector('[data-category-count="pending"]')?.textContent).toBe("4");
+    expect(container.querySelector('[data-secondary-count="pending"]')?.textContent).toBe("4");
 
     fireEvent.click(container.querySelector('[data-pending-wait-filter="over24h"]') as HTMLElement);
     expect(container.querySelectorAll("[data-pending-decision]")).toHaveLength(0);
@@ -6453,9 +6595,9 @@ describe("MULT-226 docs workbench guidance integration", () => {
     renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
     const row = await waitFor(() => {
       const node = document.querySelector(
-        '[data-progress-requirement="REQ-0241"]',
+        '[data-focus-review-enter]',
       ) as HTMLElement | null;
-      if (!node) throw new Error("requirement row missing");
+      if (!node) throw new Error("focus review entry missing");
       return node;
     });
     fireEvent.click(row);
@@ -6479,9 +6621,9 @@ describe("MULT-226 docs workbench guidance integration", () => {
     renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
     const row = await waitFor(() => {
       const node = document.querySelector(
-        '[data-progress-requirement="REQ-0241"]',
+        '[data-focus-review-enter]',
       ) as HTMLElement | null;
-      if (!node) throw new Error("requirement row missing");
+      if (!node) throw new Error("focus review entry missing");
       return node;
     });
     fireEvent.click(row);
@@ -6544,7 +6686,7 @@ describe("MULT-231 L0→L1 split tree status accuracy", () => {
   function splitTree() {
     openStudio();
     openContext();
-    const sidebar = screen.getByRole("complementary", { name: "文档分类" });
+    const sidebar = screen.getByRole("complementary", { name: "文档工作台导航" });
     return within(sidebar).getByRole("region", { name: "L0→L1 拆分树" });
   }
 
@@ -6568,7 +6710,7 @@ describe("MULT-231 L0→L1 split tree status accuracy", () => {
     expect(tree.querySelector('[data-split-gate="MULT-228"]')).toBeNull();
     expect(tree.querySelector('[data-split-prd="MULT-228"]')).toBeNull();
     expect(tree.querySelector('[data-split-ued="MULT-228"]')).toBeNull();
-    expect(tree.querySelector('[data-split-status="MULT-228"]')?.textContent).toBe("方案设计");
+    expect(tree.querySelector('[data-split-status="MULT-228"]')?.textContent).toBe("研发");
     expect(tree.querySelector('[data-split-next-action="MULT-228"]')?.textContent).toContain(
       "等待方案设计完成",
     );
@@ -6627,10 +6769,12 @@ describe("VTX-338 docs workbench unified chat shell", () => {
     fireEvent.click(
       container.querySelector('[data-secondary-entry="history"]') as HTMLElement,
     );
-    await waitFor(() => expect(container.querySelector("[data-category-sidebar]")).toBeTruthy());
+    await waitFor(() => expect(container.querySelector("[data-shell-toolbar]")).toBeTruthy());
     expect(container.querySelector("[data-docs-chat-shell]")).toBeNull();
+    expect(container.querySelector("[data-docs-shell-sidebar]")).toBeTruthy();
+    expect(container.querySelector("[data-category-sidebar]")).toBeNull();
 
-    fireEvent.click(container.querySelector("[data-new-conversation]") as HTMLElement);
+    fireEvent.click(container.querySelector("[data-return-to-chat]") as HTMLElement);
     await waitFor(() => expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy());
 
     fireEvent.click(
@@ -6639,7 +6783,7 @@ describe("VTX-338 docs workbench unified chat shell", () => {
     await waitFor(() =>
       expect(container.querySelector('[data-work-workspace="library"]')).toBeTruthy(),
     );
-    fireEvent.click(container.querySelector("[data-new-conversation]") as HTMLElement);
+    fireEvent.click(container.querySelector("[data-return-to-chat]") as HTMLElement);
     await waitFor(() => expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy());
 
     fireEvent.click(
@@ -6648,26 +6792,38 @@ describe("VTX-338 docs workbench unified chat shell", () => {
     await waitFor(() => expect(container.querySelector("[data-pending-view]")).toBeTruthy());
   });
 
-  it("collapses the transcript with the header toggles and expands it again", () => {
+  it("switches between only-artifacts focus and chat-collapsed notice from the header toggles", () => {
     const { container } = renderWorkbench({}, { openContext: false });
-    const surface = () => container.querySelector("[data-chat-surface]") as HTMLElement;
-    expect(surface().getAttribute("data-chat-collapsed")).toBe("false");
+    const root = container.querySelector("[data-docs-chat-shell]") as HTMLElement;
+    const surface = () => container.querySelector("[data-chat-surface]") as HTMLElement | null;
+    expect(surface()?.getAttribute("data-chat-collapsed")).toBe("false");
 
     const onlyArtifacts = container.querySelector("[data-only-artifacts-toggle]") as HTMLElement;
+    const collapse = container.querySelector("[data-collapse-chat-toggle]") as HTMLElement;
+    const panel = container.querySelector("[data-artifact-panel]") as HTMLElement;
+    expect(panel.classList.contains("hidden")).toBe(true);
     fireEvent.click(onlyArtifacts);
+    expect(root.getAttribute("data-docs-chat-view")).toBe("only-artifacts");
     expect(onlyArtifacts.getAttribute("aria-pressed")).toBe("true");
-    expect(surface().getAttribute("data-chat-collapsed")).toBe("true");
+    expect(collapse.getAttribute("aria-pressed")).toBe("false");
+    expect(surface()).toBeNull();
+    expect(panel.classList.contains("hidden")).toBe(false);
+    expect(panel.classList.contains("flex")).toBe(true);
+    expect(panel.classList.contains("flex-1")).toBe(true);
+
+    fireEvent.click(onlyArtifacts);
+    expect(surface()?.getAttribute("data-chat-collapsed")).toBe("false");
+    expect(panel.classList.contains("hidden")).toBe(true);
+
+    fireEvent.click(collapse);
+    expect(collapse.getAttribute("aria-pressed")).toBe("true");
+    expect(surface()?.getAttribute("data-chat-collapsed")).toBe("true");
     expect(container.querySelector("[data-chat-collapsed-notice]")?.textContent).toContain(
-      "已折叠",
+      "已折叠 2 条对话，按产物排列",
     );
 
     fireEvent.click(container.querySelector("[data-expand-chat]") as HTMLElement);
-    expect(surface().getAttribute("data-chat-collapsed")).toBe("false");
-
-    const collapse = container.querySelector("[data-collapse-chat-toggle]") as HTMLElement;
-    fireEvent.click(collapse);
-    expect(collapse.getAttribute("aria-pressed")).toBe("true");
-    expect(surface().getAttribute("data-chat-collapsed")).toBe("true");
+    expect(surface()?.getAttribute("data-chat-collapsed")).toBe("false");
   });
 
   it("opens the artifact drawer on narrow widths and closes it on Escape with focus returned", () => {
@@ -6884,6 +7040,173 @@ describe("VTX-338 docs workbench unified chat shell", () => {
   });
 });
 
+
+describe("MULT-277 docs shell convergence", () => {
+  function renderStatefulWorkbench(
+    initialSelected: WorkbenchRequirement,
+    requirements: readonly WorkbenchRequirement[],
+  ) {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 0 } },
+    });
+    function Harness() {
+      const [selected, setSelected] = useState<WorkbenchRequirement | null>(initialSelected);
+      return (
+        <QueryClientProvider client={client}>
+          <DocsWorkbench
+            wsId="ws-1"
+            project={PROJECT}
+            requirements={requirements}
+            selected={selected}
+            prd={null}
+            onSelectRequirement={(id) => {
+              mocks.onSelectRequirement(id);
+              setSelected(requirements.find((row) => row.id === id) ?? null);
+            }}
+            onChanged={mocks.onChanged}
+            onOpenWorkbench={mocks.onOpenWorkbench}
+            onOpenResearchWorkbench={mocks.onOpenResearchWorkbench}
+          />
+        </QueryClientProvider>
+      );
+    }
+    return render(<Harness />);
+  }
+
+  it("uses one focus review entry and shows the current Epic footer in the 264px sidebar", async () => {
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    const sidebar = container.querySelector("[data-docs-shell-sidebar]") as HTMLElement;
+    expect(sidebar.className).toContain("w-[264px]");
+    expect(container.querySelectorAll("[data-focus-review-enter]")).toHaveLength(1);
+    expect(container.querySelector("[data-artifact-panel-focus-review]")).toBeNull();
+    expect(container.querySelector("[data-return-to-chat]")).toBeNull();
+    await waitFor(() =>
+      expect(container.querySelector("[data-current-epic-id]")?.getAttribute("data-current-epic-id")).toBe(
+        "REQ-0241",
+      ),
+    );
+    const currentEpic = container.querySelector("[data-current-epic]") as HTMLElement;
+    expect(currentEpic.textContent).toContain("跨端消息已读同步");
+    expect(currentEpic.querySelector("[data-current-epic-switch]")?.textContent).toBe("切换");
+  });
+
+  it("switches the current Epic from the footer picker while staying in the chat shell", async () => {
+    const { container } = renderStatefulWorkbench(ROWS[0]!, ROWS);
+    await waitFor(() =>
+      expect(container.querySelector("[data-current-epic]")?.getAttribute("data-current-epic-id")).toBe(
+        "REQ-0241",
+      ),
+    );
+    await waitFor(() =>
+      expect(container.querySelector('[data-artifact-panel] [data-artifact-doc="doc-prd"]')).toBeTruthy(),
+    );
+
+    fireEvent.click(container.querySelector("[data-current-epic]") as HTMLElement);
+    const row = await waitFor(() => {
+      const found = container.querySelector(
+        '[data-epic-picker-row="REQ-0239"]',
+      ) as HTMLElement | null;
+      if (!found) throw new Error("epic picker row missing");
+      return found;
+    });
+    fireEvent.click(row);
+
+    await waitFor(() =>
+      expect(container.querySelector("[data-current-epic]")?.getAttribute("data-current-epic-id")).toBe(
+        "REQ-0239",
+      ),
+    );
+    expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy();
+    expect(container.querySelector("[data-focus-review]")).toBeNull();
+    expect(container.querySelector("[data-current-epic]")?.textContent).toContain("PRD 规则矩阵");
+    expect(mocks.onSelectRequirement).toHaveBeenCalledWith("REQ-0239");
+    await waitFor(() =>
+      expect(container.querySelector('[data-artifact-panel] [data-artifact-doc="doc-prd"]')).toBeNull(),
+    );
+    expect(container.querySelector("[data-artifact-panel]")?.textContent).toContain(
+      "当前需求还没有可展示的产物文档",
+    );
+  });
+
+  it("keeps the unified sidebar across secondary views with a stable return to chat", async () => {
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy();
+
+    fireEvent.click(container.querySelector('[data-secondary-entry="history"]') as HTMLElement);
+    await waitFor(() => expect(container.querySelector("[data-shell-toolbar]")).toBeTruthy());
+    expect(container.querySelector("[data-docs-chat-shell]")).toBeNull();
+    const historySidebar = container.querySelector("[data-docs-shell-sidebar]") as HTMLElement;
+    expect(historySidebar.className).toContain("w-[264px]");
+    expect(historySidebar.querySelector('[data-secondary-entry="history"]')?.getAttribute("aria-current")).toBe("page");
+    expect(
+      within(screen.getByRole("complementary", { name: "文档工作台导航" })).getByRole("region", {
+        name: "L0→L1 拆分树",
+      }),
+    ).toBeTruthy();
+    expect(container.querySelector("[data-return-to-chat]")).toBeTruthy();
+
+    fireEvent.click(container.querySelector("[data-return-to-chat]") as HTMLElement);
+    await waitFor(() => expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy());
+    expect(container.querySelector("[data-focus-review]")).toBeNull();
+
+    fireEvent.click(container.querySelector('[data-secondary-entry="knowledge"]') as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector('[data-work-workspace="library"]')).toBeTruthy(),
+    );
+    const knowledgeSidebar = container.querySelector("[data-docs-shell-sidebar]") as HTMLElement;
+    expect(knowledgeSidebar.className).toContain("w-[264px]");
+    expect(knowledgeSidebar.querySelector('[data-secondary-entry="knowledge"]')?.getAttribute("aria-current")).toBe("page");
+    fireEvent.click(container.querySelector("[data-return-to-chat]") as HTMLElement);
+    await waitFor(() => expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy());
+
+    fireEvent.click(container.querySelector('[data-secondary-entry="pending"]') as HTMLElement);
+    await waitFor(() => expect(container.querySelector("[data-pending-view]")).toBeTruthy());
+    const pendingSidebar = container.querySelector("[data-docs-shell-sidebar]") as HTMLElement;
+    expect(pendingSidebar.className).toContain("w-[264px]");
+    expect(pendingSidebar.querySelector('[data-secondary-entry="pending"]')?.getAttribute("aria-current")).toBe("page");
+    fireEvent.click(container.querySelector("[data-return-to-chat]") as HTMLElement);
+    await waitFor(() => expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy());
+  });
+
+  it("switches the current Epic from the old-shell split tree without entering focus review", async () => {
+    const parent = requirementRow({
+      id: "REQ-0241",
+      title: "跨端消息已读同步",
+      statusKey: "station_3",
+    });
+    const child = requirementRow({
+      id: "REQ-0242",
+      title: "已读状态同步接口",
+      parentIssueId: "issue-REQ-0241",
+      statusKey: "station_2",
+    });
+    const rows = [parent, child] as const;
+    const { container } = renderStatefulWorkbench(parent, rows);
+    await waitFor(() =>
+      expect(container.querySelector("[data-current-epic]")?.getAttribute("data-current-epic-id")).toBe(
+        "REQ-0241",
+      ),
+    );
+
+    fireEvent.click(container.querySelector('[data-secondary-entry="history"]') as HTMLElement);
+    await waitFor(() => expect(container.querySelector("[data-shell-toolbar]")).toBeTruthy());
+    const childRow = container.querySelector('[data-split-select="REQ-0242"]') as HTMLElement | null;
+    expect(childRow).toBeTruthy();
+    fireEvent.click(childRow as HTMLElement);
+
+    await waitFor(() =>
+      expect(container.querySelector("[data-current-epic]")?.getAttribute("data-current-epic-id")).toBe(
+        "REQ-0242",
+      ),
+    );
+    expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy();
+    expect(container.querySelector("[data-focus-review]")).toBeNull();
+    expect(container.querySelector('[data-work-workspace="studio"]')).toBeNull();
+    expect(mocks.onSelectRequirement).toHaveBeenCalledWith("REQ-0242");
+  });
+});
+
+
 function artifactPrecheck(overrides: Record<string, unknown> = {}) {
   return {
     available: true,
@@ -7019,18 +7342,61 @@ describe("VTX-340 docs artifact panel", () => {
     expect(section.getAttribute("data-doc-section-focus")).toBe("true");
     expect(document.activeElement).toBe(section);
 
-    // Confirming the 待确认 item alone does not unlock signing while 待补全 remains.
-    const confirmYes = card.querySelector("[data-gate-confirm-yes]") as HTMLElement;
-    fireEvent.click(confirmYes);
-    expect(card.querySelector("[data-gate-confirm-resolved]")).toBeTruthy();
+    // The legacy no-option confirm item only offers an honest acknowledgement,
+    // never fake 确认通过 / 需补充 choices.
+    expect(card.querySelector("[data-gate-confirm-yes]")).toBeNull();
+    expect(card.querySelector("[data-gate-option]")).toBeNull();
+    const ack = card.querySelector("[data-gate-confirm-ack]") as HTMLElement;
+    expect(ack.textContent).toContain("已核对，继续签认");
+    mocks.onDecision = () => {
+      const current = mocks.precheckReport as Record<string, unknown>;
+      const items = Array.isArray(current.items) ? (current.items as Record<string, unknown>[]) : [];
+      mocks.precheckReport = {
+        ...current,
+        disputed: 0,
+        passed: 1,
+        items: items.map((item) =>
+          item.id === "gate_3-mobile"
+            ? {
+                ...item,
+                status: "pass",
+                requiresConfirmation: true,
+                selectedOptionId: "ack",
+                selectedOptionLabel: "已核对",
+              }
+            : item,
+        ),
+      };
+    };
+    fireEvent.click(ack);
+    await waitFor(() =>
+      expect(mocks.decisionRequest).toMatchObject({
+        issueId: "issue-REQ-0241",
+        gateId: "gate_3",
+        itemId: "gate_3-mobile",
+        optionId: "ack",
+      }),
+    );
+    await waitFor(() =>
+      expect(card.querySelector("[data-gate-confirm-resolved]")?.textContent).toContain("已核对"),
+    );
     expect((card.querySelector("[data-gate-sign]") as HTMLButtonElement).disabled).toBe(true);
 
     // Once the precheck no longer reports the missing item, a human click signs G3.
     mocks.precheckReport = artifactPrecheck({
       conclusion: "attention",
-      passed: 1,
+      passed: 2,
       missing: 0,
-      items: [artifactPrecheck().items[1]],
+      disputed: 0,
+      items: [
+        {
+          ...artifactPrecheck().items[1],
+          status: "pass",
+          requiresConfirmation: true,
+          selectedOptionId: "ack",
+          selectedOptionLabel: "已核对",
+        },
+      ],
     });
     mocks.persistGateComment = true;
     fireEvent.click(container.querySelector("[data-artifact-precheck-rerun]") as HTMLElement);
@@ -7047,7 +7413,193 @@ describe("VTX-340 docs artifact panel", () => {
     expect(mocks.gateRequest).toBeNull();
     fireEvent.click(readySign);
     await waitFor(() => expect(mocks.gateRequest).toBeTruthy());
-    expect(mocks.gateRequest).toMatchObject({ issueId: "issue-REQ-0241", gateId: "gate_3" });
+    expect(mocks.gateRequest).toMatchObject({
+      issueId: "issue-REQ-0241",
+      gateId: "gate_3",
+      choices: [{ itemId: "gate_3-mobile", optionId: "ack" }],
+    });
+  });
+
+  it("renders real confirm options, saves the choice to the server and submits it with sign-off", async () => {
+    const choiceItem = {
+      id: "gate_3-scope",
+      key: "scope",
+      checklist: "范围是否包含移动端窄屏？",
+      category: "acceptance",
+      status: "missing",
+      detail: "PRD 只写了 1440 桌面端",
+      evidence: [],
+      requiresConfirmation: true,
+      question: "范围是否包含移动端窄屏？",
+      options: [
+        { id: "opt-mobile", label: "包含移动端" },
+        { id: "opt-desktop", label: "仅桌面端" },
+      ],
+      selectedOptionId: "",
+      selectedOptionLabel: "",
+    };
+    mocks.precheckReport = artifactPrecheck({
+      conclusion: "blocked",
+      missing: 1,
+      items: [choiceItem],
+    });
+    mocks.onDecision = (body) => {
+      const current = mocks.precheckReport as Record<string, unknown>;
+      const items = Array.isArray(current.items) ? (current.items as Record<string, unknown>[]) : [];
+      const label = body.optionId === "opt-mobile" ? "包含移动端" : "仅桌面端";
+      mocks.precheckReport = {
+        ...current,
+        conclusion: "attention",
+        missing: 0,
+        passed: 1,
+        items: items.map((item) =>
+          item.id === body.itemId
+            ? {
+                ...item,
+                status: "pass",
+                selectedOptionId: body.optionId,
+                selectedOptionLabel: label,
+              }
+            : item,
+        ),
+      };
+    };
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    const card = await waitFor(() => {
+      const found = container.querySelector('[data-gate-card="gate_3"]') as HTMLElement | null;
+      if (!found || !found.querySelector('[data-gate-option="opt-mobile"]')) {
+        throw new Error("option button missing");
+      }
+      return found;
+    });
+    expect(card.textContent).not.toContain("确认通过");
+    expect(card.querySelector("[data-gate-confirm-yes]")).toBeNull();
+    const mobile = card.querySelector('[data-gate-option="opt-mobile"]') as HTMLButtonElement;
+    const desktop = card.querySelector('[data-gate-option="opt-desktop"]') as HTMLButtonElement;
+    expect(mobile.textContent).toBe("包含移动端");
+    expect(desktop.textContent).toBe("仅桌面端");
+    expect(mobile.getAttribute("aria-pressed")).toBe("false");
+    expect((card.querySelector("[data-gate-sign]") as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.click(mobile);
+    await waitFor(() =>
+      expect(mocks.decisionRequest).toMatchObject({
+        issueId: "issue-REQ-0241",
+        gateId: "gate_3",
+        itemId: "gate_3-scope",
+        optionId: "opt-mobile",
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        card.querySelector('[data-gate-option="opt-mobile"]')?.getAttribute("aria-pressed"),
+      ).toBe("true"),
+    );
+    expect(
+      card.querySelector('[data-gate-option="opt-mobile"]')?.getAttribute("data-gate-option-selected"),
+    ).toBe("true");
+    expect(card.querySelector("[data-gate-confirm-resolved]")?.textContent).toContain(
+      "已确认：包含移动端",
+    );
+    await waitFor(() =>
+      expect((card.querySelector("[data-gate-sign]") as HTMLButtonElement).disabled).toBe(false),
+    );
+    mocks.persistGateComment = true;
+    fireEvent.click(card.querySelector("[data-gate-sign]") as HTMLElement);
+    await waitFor(() => expect(mocks.gateRequest).toBeTruthy());
+    expect(mocks.gateRequest).toMatchObject({
+      issueId: "issue-REQ-0241",
+      gateId: "gate_3",
+      choices: [{ itemId: "gate_3-scope", optionId: "opt-mobile" }],
+    });
+  });
+
+  it("keeps the previous selection and shows an error when saving a choice fails", async () => {
+    mocks.precheckReport = artifactPrecheck({
+      conclusion: "blocked",
+      missing: 1,
+      items: [
+        {
+          id: "gate_3-scope",
+          key: "scope",
+          checklist: "范围是否包含移动端窄屏？",
+          category: "acceptance",
+          status: "missing",
+          detail: "",
+          evidence: [],
+          requiresConfirmation: true,
+          question: "范围是否包含移动端窄屏？",
+          options: [
+            { id: "opt-mobile", label: "包含移动端" },
+            { id: "opt-desktop", label: "仅桌面端" },
+          ],
+          selectedOptionId: "opt-desktop",
+          selectedOptionLabel: "仅桌面端",
+        },
+      ],
+    });
+    mocks.decisionError = Object.assign(new Error("保存失败"), { status: 500 });
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    const card = await waitFor(() => {
+      const found = container.querySelector('[data-gate-card="gate_3"]') as HTMLElement | null;
+      if (!found || !found.querySelector('[data-gate-option="opt-mobile"]')) {
+        throw new Error("option button missing");
+      }
+      return found;
+    });
+    expect(
+      card.querySelector('[data-gate-option="opt-desktop"]')?.getAttribute("aria-pressed"),
+    ).toBe("true");
+    fireEvent.click(card.querySelector('[data-gate-option="opt-mobile"]') as HTMLElement);
+    await waitFor(() =>
+      expect(card.querySelector("[data-gate-decision-error]")?.textContent).toContain(
+        "保存选择失败：",
+      ),
+    );
+    expect(
+      card.querySelector('[data-gate-option="opt-desktop"]')?.getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(
+      card.querySelector('[data-gate-option="opt-mobile"]')?.getAttribute("aria-pressed"),
+    ).toBe("false");
+  });
+
+  it("shows recorded confirm decisions in the expanded passed-gate record", async () => {
+    mocks.timelineComments = [
+      {
+        type: "comment",
+        content: "/note\n<!-- pipeline:gate gate=gate_2 -->",
+        created_at: "2026-12-23T10:20:00Z",
+        actor_name: "徐海波",
+      },
+      {
+        type: "comment",
+        content:
+          "/note\n<!-- pipeline:gate gate=gate_3 -->\n\n人工门禁「PRD 确认」已通过。\n\n已确认项：\n- 范围是否包含移动端窄屏？ → 包含移动端",
+        created_at: "2026-12-23T11:20:00Z",
+        actor_name: "徐海波",
+      },
+    ];
+    mocks.precheckReport = artifactPrecheck({
+      gateId: "gate_4",
+      conclusion: "pass",
+      passed: 1,
+      missing: 0,
+      items: [],
+      signoffItems: [],
+    });
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    const card = await waitFor(() => {
+      const found = container.querySelector('[data-gate-card="gate_3"]') as HTMLElement | null;
+      if (!found || found.getAttribute("data-gate-card-state") !== "passed") {
+        throw new Error("passed gate card missing");
+      }
+      return found;
+    });
+    fireEvent.click(card.querySelector("[data-gate-record-toggle]") as HTMLElement);
+    const decisions = card.querySelector("[data-gate-record-decisions]");
+    expect(decisions?.textContent).toContain("已确认项");
+    expect(decisions?.textContent).toContain("范围是否包含移动端窄屏？ → 包含移动端");
   });
 
   it("never signs a gate on its own (AI cannot sign for the human)", async () => {
@@ -7147,6 +7699,455 @@ describe("VTX-340 docs artifact panel", () => {
   });
 });
 
+describe("MULT-279 artifact header convergence and history preview", () => {
+  const LATEST_SAVED_AT = "2026-12-27T10:40:00Z";
+  const HISTORY_SAVED_AT = "2026-12-20T08:05:00Z";
+
+  beforeEach(() => {
+    mocks.docs["doc-prd"] = {
+      id: "doc-prd",
+      title: "REQ-0241 PRD",
+      revision: 3,
+      content: artifactDocContent(),
+      updatedAt: LATEST_SAVED_AT,
+    };
+    mocks.timelineComments = [
+      {
+        type: "comment",
+        content: "/note\n<!-- pipeline:gate gate=gate_2 -->",
+        created_at: "2026-12-23T10:20:00Z",
+        actor_name: "徐海波",
+      },
+    ];
+    mocks.precheckReport = artifactPrecheck();
+    mocks.docVersions["doc-prd"] = [
+      {
+        number: 3,
+        message: "草稿",
+        action: "edit",
+        createdAt: "2026-12-27T10:40:00Z",
+        updatedAt: LATEST_SAVED_AT,
+      },
+      {
+        number: 2,
+        message: "初稿",
+        action: "create",
+        createdAt: "2026-12-20T08:05:00Z",
+        updatedAt: HISTORY_SAVED_AT,
+      },
+    ];
+    mocks.docVersionByNumber[2] = {
+      number: 2,
+      title: "REQ-0241 PRD v2",
+      content: "# 旧版标题\n旧版正文内容",
+      updatedAt: HISTORY_SAVED_AT,
+    } as never;
+  });
+
+  async function waitForPanel(container: HTMLElement) {
+    await waitFor(() =>
+      expect(container.querySelector('[data-artifact-panel] [data-artifact-doc="doc-prd"]')).toBeTruthy(),
+    );
+  }
+
+  async function openVersionMenu(container: HTMLElement) {
+    fireEvent.click(container.querySelector("[data-artifact-version]") as HTMLElement);
+    return waitFor(() => {
+      const menu = container.querySelector("[data-artifact-version-menu]") as HTMLElement | null;
+      if (!menu) throw new Error("version menu missing");
+      return menu;
+    });
+  }
+
+  async function selectVersion(container: HTMLElement, number: number) {
+    const menu = await openVersionMenu(container);
+    fireEvent.click(menu.querySelector(`[data-artifact-version-option="${number}"]`) as HTMLElement);
+  }
+
+  it("renders one panel header, the real save time and narrow summary", async () => {
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitForPanel(container);
+
+    expect(container.querySelectorAll("[data-artifact-header]")).toHaveLength(1);
+    const panel = container.querySelector("[data-artifact-panel]") as HTMLElement;
+    expect(panel.querySelectorAll("[data-artifact-header]")).toHaveLength(1);
+    expect(panel.querySelectorAll("[data-artifact-body]")).toHaveLength(1);
+    const panelHeader = panel.querySelector("[data-artifact-header]") as HTMLElement;
+    expect(panelHeader.closest("[data-artifact-body]")).toBeNull();
+    expect(panelHeader.closest(".overflow-y-auto")).toBeNull();
+    expect(container.querySelector("[data-artifact-title]")?.textContent).toBe("REQ-0241 PRD");
+    expect(container.querySelector("[data-artifact-saved-at]")?.textContent).toBe(
+      `保存于 ${artifactSavedAtValue(LATEST_SAVED_AT, new Date())}`,
+    );
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-toggle]")?.textContent).toBe(
+        "产物 · v3 待签认",
+      ),
+    );
+    // MULT-277 keeps a single focus-review entry in the header.
+    expect(container.querySelector("[data-artifact-panel-focus-review]")).toBeNull();
+    expect(container.querySelectorAll("[data-focus-review-enter]")).toHaveLength(1);
+  });
+
+  it("hides the save time when updatedAt is missing", async () => {
+    delete mocks.docs["doc-prd"]!.updatedAt;
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitForPanel(container);
+    expect(container.querySelector("[data-artifact-header]")).toBeTruthy();
+    expect(container.querySelector("[data-artifact-saved-at]")).toBeNull();
+  });
+
+  it("previews a historical version read-only from the menu and version rows, then returns to latest", async () => {
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitForPanel(container);
+
+    await selectVersion(container, 2);
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-title]")?.textContent).toBe(
+        "REQ-0241 PRD v2",
+      ),
+    );
+    expect(container.querySelector("[data-artifact-body]")?.textContent).toContain("旧版标题");
+    expect(container.querySelector("[data-artifact-body]")?.textContent).toContain("旧版正文内容");
+    expect(container.querySelector("[data-artifact-readonly-banner]")?.textContent).toContain(
+      "正在查看 v2（只读）",
+    );
+    expect(container.querySelector("[data-artifact-saved-at]")?.textContent).toBe(
+      `保存于 ${artifactSavedAtValue(HISTORY_SAVED_AT, new Date())}`,
+    );
+    expect(
+      (container.querySelector("[data-artifact-edit]") as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    fireEvent.click(container.querySelector("[data-artifact-back-latest]") as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-title]")?.textContent).toBe("REQ-0241 PRD"),
+    );
+    expect(container.querySelector("[data-artifact-readonly-banner]")).toBeNull();
+    expect(container.querySelector("[data-artifact-saved-at]")?.textContent).toBe(
+      `保存于 ${artifactSavedAtValue(LATEST_SAVED_AT, new Date())}`,
+    );
+    expect(
+      (container.querySelector("[data-artifact-edit]") as HTMLButtonElement).disabled,
+    ).toBe(false);
+
+    // Version rows in the record section select the same read-only preview.
+    fireEvent.click(container.querySelector("[data-artifact-versions-toggle]") as HTMLElement);
+    const row = await waitFor(() => {
+      const found = container.querySelector(
+        '[data-artifact-version-row="2"]',
+      ) as HTMLElement | null;
+      if (!found) throw new Error("version row missing");
+      return found;
+    });
+    fireEvent.click(row);
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-title]")?.textContent).toBe(
+        "REQ-0241 PRD v2",
+      ),
+    );
+    expect(container.querySelector("[data-artifact-body]")?.textContent).toContain("旧版正文内容");
+  });
+
+  it("disables edit and gate signing while a historical version is shown", async () => {
+    mocks.precheckReport = artifactPrecheck({
+      conclusion: "pass",
+      passed: 1,
+      missing: 0,
+      disputed: 0,
+      items: [],
+      signoffItems: [],
+    });
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitForPanel(container);
+    const sign = await waitFor(() => {
+      const found = container.querySelector("[data-gate-sign]") as HTMLButtonElement | null;
+      if (!found) throw new Error("sign button missing");
+      return found;
+    });
+    await waitFor(() => expect(sign.disabled).toBe(false));
+
+    await selectVersion(container, 2);
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-title]")?.textContent).toBe(
+        "REQ-0241 PRD v2",
+      ),
+    );
+    expect((container.querySelector("[data-gate-sign]") as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    fireEvent.click(container.querySelector("[data-gate-sign]") as HTMLElement);
+    expect(mocks.gateRequest).toBeNull();
+  });
+
+  it("disables go-complete and confirm choices while a historical version is shown", async () => {
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitForPanel(container);
+    await waitFor(() =>
+      expect(container.querySelector("[data-gate-card=\"gate_3\"] [data-gate-item]")).toBeTruthy(),
+    );
+    await selectVersion(container, 2);
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-title]")?.textContent).toBe(
+        "REQ-0241 PRD v2",
+      ),
+    );
+    const goComplete = container.querySelector(
+      "[data-gate-card=\"gate_3\"] [data-gate-go-complete]",
+    ) as HTMLButtonElement;
+    expect(goComplete.disabled).toBe(true);
+    const ack = container.querySelector(
+      "[data-gate-card=\"gate_3\"] [data-gate-confirm-ack]",
+    ) as HTMLButtonElement;
+    expect(ack).toBeTruthy();
+    expect(ack.disabled).toBe(true);
+    fireEvent.click(ack);
+    expect(mocks.decisionRequest).toBeNull();
+    expect(container.querySelector("[data-artifact-readonly-hint]")?.textContent).toContain(
+      "历史版本只读",
+    );
+  });
+
+  it("refuses to switch versions while an edited draft is dirty", async () => {
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitForPanel(container);
+    const edit = await waitFor(() => {
+      const found = container.querySelector("[data-artifact-edit]") as HTMLButtonElement | null;
+      if (!found) throw new Error("edit missing");
+      return found;
+    });
+    await waitFor(() => expect(edit.disabled).toBe(false));
+    fireEvent.click(edit);
+    fireEvent.change(container.querySelector("[data-artifact-editor]") as HTMLElement, {
+      target: { value: `${artifactDocContent()}\n\n未保存改动` },
+    });
+    await selectVersion(container, 2);
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-notice]")?.textContent).toBe(
+        "请先保存或取消编辑，再切换版本",
+      ),
+    );
+    expect(container.querySelector("[data-artifact-readonly-banner]")).toBeNull();
+    expect(container.querySelector("[data-artifact-title]")?.textContent).toBe("REQ-0241 PRD");
+    expect(container.querySelector("[data-artifact-editor]")).toBeTruthy();
+  });
+
+  it("shows missing-version fallback with retry and back to latest", async () => {
+    mocks.docVersionByNumber[2] = null;
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitForPanel(container);
+    await selectVersion(container, 2);
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-version-error]")?.textContent).toContain(
+        "该版本不存在或不可展示。",
+      ),
+    );
+    expect(container.querySelector("[data-artifact-version-retry]")).toBeTruthy();
+    fireEvent.click(container.querySelector("[data-artifact-back-latest]") as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-title]")?.textContent).toBe("REQ-0241 PRD"),
+    );
+    expect(container.querySelector("[data-artifact-version-error]")).toBeNull();
+  });
+
+  it("shows version load failure and recovers through retry", async () => {
+    mocks.docVersionErrors[2] = new Error("网络错误");
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitForPanel(container);
+    await selectVersion(container, 2);
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-version-error]")?.textContent).toContain(
+        "版本读取失败：网络错误",
+      ),
+    );
+    delete mocks.docVersionErrors[2];
+    fireEvent.click(container.querySelector("[data-artifact-version-retry]") as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-title]")?.textContent).toBe(
+        "REQ-0241 PRD v2",
+      ),
+    );
+    expect(container.querySelector("[data-artifact-body]")?.textContent).toContain("旧版正文内容");
+  });
+
+  it("shows version list failure in the menu and record section with retry", async () => {
+    mocks.docVersionsErrors = ["doc-prd"];
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitForPanel(container);
+    const menu = await openVersionMenu(container);
+    const menuRetry = await waitFor(() => {
+      const found = menu.querySelector("[data-artifact-version-menu-retry]") as HTMLElement | null;
+      if (!found) throw new Error("version menu retry missing");
+      return found;
+    });
+    expect(menuRetry).toBeTruthy();
+    expect(container.querySelectorAll("[data-artifact-versions-retry]")).toHaveLength(0);
+    expect(menu.textContent).toContain("版本列表读取失败");
+    // The latest revision stays available as a fallback option.
+    expect(menu.querySelector('[data-artifact-version-option="3"]')).toBeTruthy();
+
+    fireEvent.click(container.querySelector("[data-artifact-versions-toggle]") as HTMLElement);
+    const recordRetry = await waitFor(() => {
+      const found = container.querySelector(
+        "[data-artifact-versions] [data-artifact-versions-retry]",
+      ) as HTMLElement | null;
+      if (!found) throw new Error("versions retry missing");
+      return found;
+    });
+    expect(recordRetry).toBeTruthy();
+    expect(container.querySelectorAll("[data-artifact-versions-retry]")).toHaveLength(1);
+    expect(container.querySelectorAll("[data-artifact-version-menu-retry]")).toHaveLength(1);
+
+    mocks.docVersionsErrors = [];
+    fireEvent.click(menuRetry);
+    await waitFor(() =>
+      expect(menu.querySelector('[data-artifact-version-option="2"]')).toBeTruthy(),
+    );
+  });
+
+  it("never renders placeholder text when version list errors have no message", async () => {
+    mocks.docVersionsErrorValues["doc-prd"] = null;
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitForPanel(container);
+    const menu = await openVersionMenu(container);
+    await waitFor(() =>
+      expect(menu.querySelector("[data-artifact-version-menu-retry]")).toBeTruthy(),
+    );
+    expect(menu.textContent).toContain("版本列表读取失败");
+    expect(menu.textContent).not.toContain("undefined");
+    expect(menu.textContent).not.toContain("null");
+
+    fireEvent.click(container.querySelector("[data-artifact-versions-toggle]") as HTMLElement);
+    const record = await waitFor(() => {
+      const found = container.querySelector("[data-artifact-versions]") as HTMLElement | null;
+      if (!found) throw new Error("version record missing");
+      return found;
+    });
+    expect(record.textContent).toContain("版本列表读取失败");
+    expect(record.textContent).not.toContain("undefined");
+    expect(record.textContent).not.toContain("null");
+  });
+
+  it("keeps the header aligned with the selected version when the latest doc fails to load", async () => {
+    mocks.getDoc.mockRejectedValue(new Error("文档服务不可用"));
+    mocks.docVersionByNumber[2] = null;
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitFor(() => expect(container.querySelector("[data-artifact-doc-error]")).toBeTruthy());
+    fireEvent.click(container.querySelector("[data-artifact-versions-toggle]") as HTMLElement);
+    const row = await waitFor(() => {
+      const found = container.querySelector(
+        '[data-artifact-version-row="2"]',
+      ) as HTMLElement | null;
+      if (!found) throw new Error("version row missing");
+      return found;
+    });
+    fireEvent.click(row);
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-version-error]")).toBeTruthy(),
+    );
+    expect(container.querySelector("[data-artifact-title]")?.textContent).toBe(
+      "v2 · 跨端消息已读同步",
+    );
+    expect(container.querySelector("[data-artifact-version]")?.textContent).toBe("v2");
+    expect(container.querySelector("[data-artifact-version-error]")?.textContent).toContain(
+      "该版本不存在或不可展示。",
+    );
+  });
+
+  it("keeps the header aligned while both the latest doc and the selected version are loading", async () => {
+    let resolveDoc!: (value: DocRecord) => void;
+    const docPromise = new Promise<DocRecord>((resolve) => {
+      resolveDoc = resolve;
+    });
+    let resolveVersion!: (value: unknown) => void;
+    const versionPromise = new Promise((resolve) => {
+      resolveVersion = resolve;
+    });
+    mocks.getDoc.mockImplementation(() => docPromise);
+    mocks.docVersionByNumber[2] = versionPromise as never;
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitForPanel(container);
+    fireEvent.click(container.querySelector("[data-artifact-versions-toggle]") as HTMLElement);
+    const row = await waitFor(() => {
+      const found = container.querySelector(
+        '[data-artifact-version-row="2"]',
+      ) as HTMLElement | null;
+      if (!found) throw new Error("version row missing");
+      return found;
+    });
+    fireEvent.click(row);
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-version-loading]")).toBeTruthy(),
+    );
+    expect(container.querySelector("[data-artifact-title]")?.textContent).toBe(
+      "v2 · 跨端消息已读同步",
+    );
+    expect(container.querySelector("[data-artifact-version]")?.textContent).toBe("v2");
+
+    resolveVersion({
+      number: 2,
+      title: "REQ-0241 PRD v2",
+      content: "# 旧版\n旧版正文内容",
+      updatedAt: HISTORY_SAVED_AT,
+    });
+    resolveDoc({
+      id: "doc-prd",
+      title: "REQ-0241 PRD",
+      revision: 3,
+      content: artifactDocContent(),
+      updatedAt: LATEST_SAVED_AT,
+    });
+    await waitFor(() =>
+      expect(container.querySelector("[data-artifact-title]")?.textContent).toBe(
+        "REQ-0241 PRD v2",
+      ),
+    );
+  });
+
+  it("shows the doc load error with retry and recovers", async () => {
+    mocks.getDoc.mockRejectedValueOnce(new Error("文档读取失败"));
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    const retry = await waitFor(() => {
+      const found = container.querySelector("[data-artifact-doc-retry]") as HTMLElement | null;
+      if (!found) throw new Error("doc retry missing");
+      return found;
+    });
+    expect(container.querySelector("[data-artifact-doc-error]")?.textContent).toContain(
+      "读取文档失败：文档读取失败",
+    );
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(container.querySelector('[data-artifact-doc="doc-prd"]')).toBeTruthy(),
+    );
+    expect(container.querySelector("[data-artifact-doc-error]")).toBeNull();
+  });
+
+  it("aligns the narrow drawer header with the panel and closes back to the toggle", async () => {
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitForPanel(container);
+    const toggle = container.querySelector("[data-artifact-toggle]") as HTMLElement;
+    toggle.focus();
+    fireEvent.click(toggle);
+    const drawer = await waitFor(() => {
+      const found = container.querySelector("[data-artifact-drawer]") as HTMLElement | null;
+      if (!found) throw new Error("drawer missing");
+      return found;
+    });
+    expect(drawer.querySelectorAll("[data-artifact-header]")).toHaveLength(1);
+    expect(drawer.querySelectorAll("[data-artifact-body]")).toHaveLength(1);
+    const drawerHeader = drawer.querySelector("[data-artifact-header]") as HTMLElement;
+    expect(drawerHeader.closest("[data-artifact-body]")).toBeNull();
+    expect(drawerHeader.closest(".overflow-y-auto")).toBeNull();
+    expect(drawer.querySelector("[data-artifact-title]")?.textContent).toBe("REQ-0241 PRD");
+    expect(drawer.querySelector("[data-artifact-version]")?.textContent).toBe("v3");
+    const close = drawer.querySelector("[data-artifact-close]") as HTMLElement;
+    expect(close).toBeTruthy();
+    fireEvent.click(close);
+    expect(container.querySelector("[data-artifact-drawer]")).toBeNull();
+    expect(document.activeElement).toBe(toggle);
+  });
+});
+
 describe("MULT-263 docs workbench deep-link and first-visit guidance", () => {
   beforeEach(() => {
     window.localStorage.clear();
@@ -7225,5 +8226,133 @@ describe("MULT-263 docs workbench deep-link and first-visit guidance", () => {
     );
     expect(container.querySelector("[data-guidance-tour]")).toBeNull();
     expect(window.localStorage.getItem(TOUR_STORAGE_KEY)).toBeNull();
+  });
+});
+
+describe("MULT-275 workbench scenario artifact closure", () => {
+  afterEach(() => {
+    window.localStorage.clear();
+  });
+
+  async function pickScenario(container: HTMLElement, scenarioId: string) {
+    fireEvent.click(container.querySelector("[data-scenario-trigger]") as HTMLElement);
+    const menu = await waitFor(() => {
+      const node = container.querySelector("[data-scenario-menu]") as HTMLElement | null;
+      if (!node) throw new Error("scenario menu missing");
+      return node;
+    });
+    fireEvent.click(
+      menu.querySelector(`[data-scenario-option="${scenarioId}"]`) as HTMLElement,
+    );
+    const dialog = await waitFor(() => {
+      const node = container.querySelector(
+        '[data-scenario-switch-dialog="scenario"]',
+      ) as HTMLElement | null;
+      if (!node) throw new Error("scenario switch dialog missing");
+      return node;
+    });
+    fireEvent.click(dialog.querySelector("[data-switch-confirm]") as HTMLElement);
+    await waitFor(() => expect(container.querySelector("[data-scenario-switch-dialog]")).toBeNull());
+  }
+
+  it("renames the 资料 workshop entry to 旧文档工坊 with a hint while keeping workshop and history reachable", async () => {
+    window.localStorage.setItem(TOUR_STORAGE_KEY, "1");
+    const { container } = renderWorkbench({}, { openContext: false });
+    await waitFor(() => expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy());
+    const entry = container.querySelector(
+      '[data-secondary-entry="workshop"][data-quick-action="workshop"]',
+    ) as HTMLElement | null;
+    expect(entry).toBeTruthy();
+    expect(entry?.textContent).toContain("旧文档工坊");
+    expect(entry?.querySelector("[data-workshop-entry-hint]")?.textContent).toBe(
+      "周报、评审结论、用户手册等非需求文档；调研 / 会议纪要走上方场景",
+    );
+    expect(container.querySelector('[data-secondary-entry="history"]')).toBeTruthy();
+
+    fireEvent.click(entry as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector('[data-work-workspace="workshop"]')).toBeTruthy(),
+    );
+    expect(container.querySelectorAll("[data-workshop-template]")).toHaveLength(9);
+  });
+
+  it("renders 调研整理 / 会议纪要 / 写规格与契约 artifacts instead of DocsArtifactPanel and gates", async () => {
+    const cases = [
+      ["research", "调研纪要", "调研结论正文"],
+      ["meeting", "会议纪要", "会议纪要正文"],
+      ["spec", "规格与契约", "接口契约正文"],
+    ] as const;
+    for (const [scenarioId, artifactName, reply] of cases) {
+      cleanup();
+      window.localStorage.clear();
+      window.localStorage.setItem(TOUR_STORAGE_KEY, "1");
+      mocks.chatController.activeSessionId = "s-wb";
+      mocks.chatController.messages = [
+        { id: "u1", role: "user", content: "整理材料" },
+        { id: "a1", role: "assistant", content: reply },
+      ];
+
+      const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+      await waitFor(() => expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy());
+      await pickScenario(container, scenarioId);
+
+      const panel = await waitFor(() => {
+        const node = container.querySelector(
+          `[data-scenario-document-artifact-id="${scenarioId}"]`,
+        ) as HTMLElement | null;
+        if (!node) throw new Error(`scenario panel ${scenarioId} missing`);
+        return node;
+      });
+      expect(panel.querySelector("[data-scenario-artifact-title]")?.textContent).toBe(
+        `${artifactName} · 整理材料`,
+      );
+      expect(panel.querySelector("[data-scenario-artifact-body]")?.textContent).toContain(reply);
+      expect(container.querySelector("[data-artifact-panel-title]")?.textContent?.trim()).toBe(
+        `${artifactName} · 整理材料`,
+      );
+      expect(container.querySelector("[data-artifact-panel-content]")).toBeNull();
+      expect(container.querySelector("[data-artifact-doc]")).toBeNull();
+      expect(container.querySelector("[data-gate-card]")).toBeNull();
+      expect(container.querySelector("[data-split-artifact]")).toBeNull();
+    }
+  });
+
+  it("shows explicit PRD / split empty states with no selected Epic and never borrows another Epic PRD", async () => {
+    window.localStorage.setItem(TOUR_STORAGE_KEY, "1");
+    const { container } = renderWorkbench(
+      {
+        requirements: [ROWS[0]!],
+        projectRequirements: [ROWS[0]!],
+        selected: null,
+      },
+      { openContext: false },
+    );
+    await waitFor(() => expect(container.querySelector("[data-docs-chat-shell]")).toBeTruthy());
+    const prdEmpty = await waitFor(() => {
+      const node = container.querySelector(
+        '[data-scenario-artifact-empty="prd"]',
+      ) as HTMLElement | null;
+      if (!node) throw new Error("prd empty state missing");
+      return node;
+    });
+    expect(prdEmpty.textContent).toContain("还没有可展示的 PRD");
+    expect(prdEmpty.textContent).toContain("先在左侧「当前 Epic」选择一个需求");
+    expect(container.querySelector("[data-artifact-panel-content]")).toBeNull();
+    expect(container.querySelector("[data-gate-card]")).toBeNull();
+
+    await pickScenario(container, "split");
+    const splitEmpty = await waitFor(() => {
+      const node = container.querySelector(
+        '[data-scenario-artifact-empty="split"]',
+      ) as HTMLElement | null;
+      if (!node) throw new Error("split empty state missing");
+      return node;
+    });
+    expect(splitEmpty.textContent).toContain("还没有可拆分的需求");
+    expect(splitEmpty.textContent).toContain("再用「需求拆分建议」发起拆分");
+    expect(container.querySelector("[data-split-artifact]")).toBeNull();
+    expect(container.querySelector("[data-artifact-panel]")?.textContent).not.toContain(
+      ROWS[0]!.title,
+    );
   });
 });

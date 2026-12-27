@@ -184,6 +184,7 @@ describe("RequirementBoard", () => {
       <RequirementBoard
         requirements={rows}
         definitions={definitions}
+        catalog={catalog()}
         selectedId={null}
         onSelect={vi.fn()}
         onTransition={vi.fn()}
@@ -210,6 +211,38 @@ describe("RequirementBoard", () => {
     expect(document.querySelectorAll("[data-board-card]")).toHaveLength(3);
   });
 
+  it("shows the card evidence anchor and friendly transition labels without confirmer meta", () => {
+    const withEvidence = requirement({
+      id: "MULT-104",
+      title: "拣货波次",
+      description: "拣货按 20～30 单一个波次批量处理\n\n## 来源追溯\n\n- 素材：MAT-001#p-03",
+      properties: { "prop-state": REQUIREMENT_STATE_OPTION_IDS.待确认 },
+    });
+    render(
+      <RequirementBoard
+        requirements={[withEvidence]}
+        definitions={definitions}
+        catalog={catalog()}
+        selectedId={null}
+        onSelect={vi.fn()}
+        onTransition={vi.fn()}
+        onRequestConfirm={vi.fn()}
+      />,
+    );
+    const card = document.querySelector('[data-board-card="MULT-104"]') as HTMLElement;
+    expect(card).toBeTruthy();
+    expect(card.querySelector("[data-board-evidence-anchor]")?.getAttribute("data-board-evidence-anchor")).toBe(
+      "p-03",
+    );
+    expect(within(card).getByText("p-03")).toBeTruthy();
+    expect(
+      within(card).getByRole("button", { name: RESEARCH_COPY.requirementTransitionTo("已确认") })
+        .textContent,
+    ).toBe("确认");
+    expect(within(card).getByText(`${RESEARCH_COPY.requirementColPriority}：期望`)).toBeTruthy();
+    expect(card.querySelector("[data-board-confirmer]")).toBeNull();
+  });
+
   it("selects a card, runs direct transitions and routes 已确认 through the confirm form", () => {
     const onSelect = vi.fn();
     const onTransition = vi.fn();
@@ -218,6 +251,7 @@ describe("RequirementBoard", () => {
       <RequirementBoard
         requirements={rows}
         definitions={definitions}
+        catalog={catalog()}
         selectedId="MULT-101"
         onSelect={onSelect}
         onTransition={onTransition}
@@ -245,6 +279,7 @@ describe("RequirementBoard", () => {
       <RequirementBoard
         requirements={rows}
         definitions={[]}
+        catalog={null}
         selectedId={null}
         onSelect={vi.fn()}
         onTransition={vi.fn()}
@@ -353,18 +388,80 @@ describe("RequirementDetailPanel", () => {
     expect(panel.textContent).toContain(RESEARCH_COPY.requirementKnowledgeMissing);
   });
 
+  it("offers the generate-spec and deliverables handoff entries", () => {
+    const onGenerateSpec = vi.fn();
+    const onViewDeliverables = vi.fn();
+    renderPanel({ onGenerateSpec, onViewDeliverables });
+    const panel = document.querySelector('[data-requirement-detail="MULT-101"]') as HTMLElement;
+    fireEvent.click(
+      within(panel).getByRole("button", { name: RESEARCH_COPY.requirementSpec.generate }),
+    );
+    expect(onGenerateSpec).toHaveBeenCalledWith("MULT-101");
+
+    const handoff = panel.querySelector("[data-requirement-doc-handoff]") as HTMLElement;
+    expect(handoff).toBeTruthy();
+    expect(handoff.textContent).toContain(RESEARCH_COPY.requirementDocHandoff.hint);
+    fireEvent.click(
+      within(handoff).getByRole("button", {
+        name: RESEARCH_COPY.requirementDocHandoff.viewDeliverables,
+      }),
+    );
+    expect(onViewDeliverables).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the source summary line, acceptance checklist, confirmer and confirm method", () => {
+    const createdAt = new Date(2026, 11, 20, 8, 0).toISOString();
+    const updatedAt = new Date(2026, 11, 25, 10, 5).toISOString();
+    renderPanel({
+      requirement: requirement({
+        description,
+        createdAt,
+        updatedAt,
+        properties: {
+          "prop-state": REQUIREMENT_STATE_OPTION_IDS.待确认,
+          "prop-confirmer": CONFIRMER_OPTION_IDS.客户,
+        },
+      }),
+    });
+    const panel = document.querySelector('[data-requirement-detail="MULT-101"]') as HTMLElement;
+    const sourceLine = panel.querySelector("[data-requirement-source-line]") as HTMLElement;
+    expect(sourceLine.textContent).toBe(
+      "来源 客户访谈 · p-03 · 创建于 2026-12-20 · 最近更新 2026-12-25 10:05",
+    );
+
+    const flow = panel.querySelector("[data-requirement-flow]") as HTMLElement;
+    expect(flow).toBeTruthy();
+    const current = flow.querySelector('[aria-current="step"]') as HTMLElement;
+    expect(current.getAttribute("data-flow-state")).toBe("待确认");
+    expect(flow.querySelectorAll('[data-marker="done"]')).toHaveLength(1);
+    expect(flow.querySelectorAll('[data-marker="todo"]')).toHaveLength(3);
+
+    const acceptance = panel.querySelector("[data-requirement-acceptance-list]") as HTMLElement;
+    expect(acceptance).toBeTruthy();
+    const items = within(acceptance).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(items[0]!.textContent).toBe(`✓差异可追溯`);
+    expect(items[1]!.textContent).toBe(`✓导出 Excel`);
+
+    expect(panel.querySelector('[data-requirement-confirmer-label="客户：李四"]')).toBeTruthy();
+    expect(panel.textContent).toContain(RESEARCH_COPY.requirementDetailPriority);
+    expect(panel.textContent).toContain(RESEARCH_COPY.requirementConfirmMethodLabel);
+    expect(panel.textContent).toContain(RESEARCH_COPY.requirementConfirmMethodText);
+  });
+
   it("offers only the allowed transitions and opens the confirm form for 已确认", () => {
     const handlers = renderPanel();
     const panel = document.querySelector('[data-requirement-detail="MULT-101"]') as HTMLElement;
-    const group = within(panel).getByRole("group", { name: RESEARCH_COPY.requirementTransitionLabel });
+    const group = within(panel).getByRole("group", { name: RESEARCH_COPY.requirementFlowLabel });
     const labels = within(group)
       .getAllByRole("button")
       .map((button) => button.textContent);
     expect(labels).toEqual([
-      RESEARCH_COPY.requirementTransitionTo("已确认"),
-      RESEARCH_COPY.requirementTransitionTo("已拒绝"),
-      RESEARCH_COPY.requirementTransitionTo("候选"),
+      RESEARCH_COPY.requirementTransitionLabel("待确认", "已确认"),
+      RESEARCH_COPY.requirementTransitionLabel("待确认", "已拒绝"),
+      RESEARCH_COPY.requirementTransitionLabel("待确认", "候选"),
     ]);
+    expect(labels).toEqual(["确认", "拒绝", "退回候选"]);
     fireEvent.click(within(group).getByRole("button", { name: RESEARCH_COPY.requirementTransitionTo("已确认") }));
     expect(handlers.onConfirmingChange).toHaveBeenCalledWith(true);
     expect(handlers.onTransition).not.toHaveBeenCalled();
@@ -423,7 +520,7 @@ describe("RequirementDetailPanel", () => {
   it("degrades when the requirement properties are not seeded", () => {
     renderPanel({ definitions: [], confirming: false });
     expect(document.querySelector("[data-requirement-props-missing]")).toBeTruthy();
-    expect(screen.queryByRole("group", { name: RESEARCH_COPY.requirementTransitionLabel })).toBeNull();
+    expect(screen.queryByRole("group", { name: RESEARCH_COPY.requirementFlowLabel })).toBeNull();
   });
 });
 

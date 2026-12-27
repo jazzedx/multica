@@ -141,10 +141,11 @@ func issueHasLabel(labels []db.IssueLabel, name string) bool {
 }
 
 type requirementGateRequest struct {
-	IssueID             string `json:"issueId"`
-	GateID              string `json:"gateId"`
-	Note                string `json:"note"`
-	ArchitectureChanged bool   `json:"architectureChanged"`
+	IssueID             string                            `json:"issueId"`
+	GateID              string                            `json:"gateId"`
+	Note                string                            `json:"note"`
+	ArchitectureChanged bool                              `json:"architectureChanged"`
+	Choices             []requirementmgmt.GateChoiceInput `json:"choices,omitempty"`
 }
 
 type recordedDocument struct {
@@ -243,6 +244,22 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 		contents = append(contents, comment.Content)
 	}
 	approved, artifacts := requirementmgmt.ReadFlowMarkers(contents)
+	for _, passedGate := range approved {
+		if passedGate != req.GateID {
+			continue
+		}
+		gateTitle := requirementmgmt.GateTitle(req.GateID)
+		if gateTitle == "" {
+			gateTitle = req.GateID
+		}
+		problem := "门禁「" + gateTitle + "」已通过，不能重复签认"
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"code":     "requirement_gate_blocked",
+			"error":    problem,
+			"problems": []string{problem},
+		})
+		return
+	}
 	children, err := h.Queries.ListChildIssues(r.Context(), issue.ID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load requirement children")
@@ -251,9 +268,23 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 
 	problems := []string{}
 	knowledgeStatus := map[string]string{}
+	knowledgeEntries := map[string]requirementmgmt.GateKnowledgeEntry{}
 	materialIDs := map[string]bool{}
 	var knowledgeCatalog *knowledgebase.Catalog
 	knowledgeProjectTitle := ""
+	report := requirementmgmt.AnalysisArtifacts(artifacts)
+	decisions := requirementmgmt.ReadGateDecisions(contents)
+	gateInput := requirementmgmt.GatePrecheckInput{
+		RequirementType:     requirementType,
+		GateID:              req.GateID,
+		Description:         issue.Description.String,
+		Comments:            contents,
+		ApprovedGates:       approved,
+		Artifacts:           artifacts,
+		KnowledgeStatus:     knowledgeStatus,
+		KnowledgeEntries:    knowledgeEntries,
+		ArchitectureChanged: req.ArchitectureChanged,
+	}
 	if isDevGate {
 		problems = append(problems, requirementmgmt.DevGateProblems(req.GateID, requirementType, approved)...)
 		if req.GateID == requirementmgmt.GateGranularity && len(problems) == 0 {
@@ -274,7 +305,13 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 						knowledgeCatalog = catalog
 						for _, category := range catalog.Knowledge {
 							for _, entry := range category.Entries {
-								knowledgeStatus[strings.ToUpper(strings.TrimSpace(entry.ID))] = entry.Status
+								upper := strings.ToUpper(strings.TrimSpace(entry.ID))
+								knowledgeStatus[upper] = entry.Status
+								if upper != "" {
+									knowledgeEntries[upper] = requirementmgmt.GateKnowledgeEntry{
+										ID: entry.ID, Title: entry.Title, Status: entry.Status,
+									}
+								}
 							}
 						}
 						for _, material := range catalog.Materials {
@@ -287,17 +324,67 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 					}
 				}
 			}
-		}
-		if req.GateID == requirementmgmt.GateRange {
-			problems = append(problems, requirementmgmt.G2RangeProblems(issue.Description.String, contents, knowledgeStatus)...)
-			problems = append(problems, requirementmgmt.G2SplitPackageProblems(issue.Description.String, contents, len(children))...)
-		}
-		if req.GateID == requirementmgmt.GateContract {
-			problems = append(problems, requirementmgmt.G5KnowledgeProblems(issue.Description.String, contents, knowledgeStatus)...)
+			loadContent := func(artifact *requirementmgmt.RequirementArtifact) (string, string) {
+				if artifact == nil {
+					return "", ""
+				}
+				docID := strings.TrimSpace(artifact.DocID)
+				if docID == "" {
+					return "", ""
+				}
+				docUUID, parseErr := util.ParseUUID(docID)
+				if parseErr != nil {
+					return "", ""
+				}
+				doc, docErr := h.Queries.GetDoc(r.Context(), db.GetDocParams{ID: docUUID, WorkspaceID: workspaceUUID})
+				if docErr != nil {
+					return "", ""
+				}
+				return doc.Content, docID
+			}
+			if content, docID := loadContent(report.CurrentPRD); docID != "" {
+				gateInput.PRDContent = content
+				gateInput.PRDDocID = docID
+			}
+			if content, docID := loadContent(report.CurrentUED); docID != "" {
+				gateInput.UEDContent = content
+				gateInput.UEDDocID = docID
+			}
 		}
 	}
+	mergedDecisions := []requirementmgmt.GateDecision{}
+	choiceProblems := []string{}
+	for _, choice := range req.Choices {
+		q, opt, currentProblems := requirementmgmt.ApplyGateDecisionInput(gateInput, req.GateID, choice.ItemID, choice.OptionID)
+		if len(currentProblems) > 0 {
+			choiceProblems = append(choiceProblems, currentProblems...)
+			continue
+		}
+		mergedDecisions = append(mergedDecisions, requirementmgmt.GateDecision{
+			GateID:    gateInput.GateID,
+			ItemID:    q.ItemID,
+			OptionID:  opt.ID,
+			Label:     opt.Label,
+			Question:  q.Question,
+			ActorID:   util.UUIDToString(userUUID),
+			CreatedAt: time.Now().UTC().Format(time.RFC3339),
+		})
+	}
+	if len(choiceProblems) > 0 {
+		problems = append(problems, choiceProblems...)
+	}
+	for _, decision := range mergedDecisions {
+		decisions[decision.GateID+":"+decision.ItemID] = decision
+	}
+	effectiveContents := append(append([]string{}, contents...), requirementmgmt.DecisionDispositionComments(decisions)...)
+	if req.GateID == requirementmgmt.GateRange {
+		problems = append(problems, requirementmgmt.G2RangeProblems(issue.Description.String, effectiveContents, knowledgeStatus)...)
+		problems = append(problems, requirementmgmt.G2SplitPackageProblems(issue.Description.String, contents, len(children))...)
+	}
+	if req.GateID == requirementmgmt.GateContract {
+		problems = append(problems, requirementmgmt.G5KnowledgeProblems(issue.Description.String, effectiveContents, knowledgeStatus)...)
+	}
 
-	report := requirementmgmt.AnalysisArtifacts(artifacts)
 	if req.GateID == requirementmgmt.GateAcceptance {
 		if report.CurrentPRD == nil {
 			problems = append(problems, "验收确认预检：需要已登记的 PRD 阶段文档以核对 GWT 覆盖")
@@ -509,6 +596,8 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 		}
 	}
 
+	problems = append(problems, requirementmgmt.GateDecisionProblems(gateInput, decisions)...)
+
 	if len(problems) > 0 {
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"code":     "requirement_gate_blocked",
@@ -516,6 +605,53 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 			"problems": problems,
 		})
 		return
+	}
+
+	appliedDecisions := make([]map[string]any, 0)
+	decisionLines := []string{}
+	decisionKeys := make([]string, 0)
+	for key, decision := range decisions {
+		if decision.GateID == req.GateID {
+			decisionKeys = append(decisionKeys, key)
+		}
+	}
+	sort.Strings(decisionKeys)
+	questionByID := map[string]requirementmgmt.GateQuestion{}
+	for _, question := range requirementmgmt.GateQuestions(gateInput) {
+		questionByID[question.ItemID] = question
+	}
+	for _, key := range decisionKeys {
+		decision := decisions[key]
+		question, hasQuestion := questionByID[decision.ItemID]
+		questionText := strings.TrimSpace(decision.Question)
+		if hasQuestion {
+			questionText = question.Question
+		}
+		label := strings.TrimSpace(decision.Label)
+		if hasQuestion {
+			for _, option := range question.Options {
+				if option.ID == decision.OptionID {
+					label = option.Label
+					break
+				}
+			}
+		}
+		if label == "" {
+			if decision.OptionID == requirementmgmt.GateDecisionAckOptionID {
+				label = "已核对"
+			} else {
+				label = decision.OptionID
+			}
+		}
+		appliedDecisions = append(appliedDecisions, map[string]any{
+			"itemId":   decision.ItemID,
+			"question": questionText,
+			"optionId": decision.OptionID,
+			"label":    label,
+		})
+		if questionText != "" {
+			decisionLines = append(decisionLines, fmt.Sprintf("- %s → %s", questionText, label))
+		}
 	}
 
 	title, isDev := requirementmgmt.DevGateTitle(req.GateID)
@@ -535,6 +671,10 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 	}
 	if strings.TrimSpace(req.Note) != "" {
 		lines = append(lines, "", strings.TrimSpace(req.Note))
+	}
+	if len(decisionLines) > 0 {
+		lines = append(lines, "", "已确认项：")
+		lines = append(lines, decisionLines...)
 	}
 	if len(docs) > 0 {
 		lines = append(lines, "", "依据文档：")
@@ -590,6 +730,7 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 		"gateTitle":         title,
 		"approvedGates":     approved,
 		"recordedDocuments": docs,
+		"decisions":         appliedDecisions,
 		"statusSync":        statusSync,
 		"comment":           content,
 	})
