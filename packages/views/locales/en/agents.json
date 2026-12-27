@@ -1054,6 +1054,15 @@
     "cancelled_by_system": "Cancelled by the system",
     "cancelled_by_actor": "Cancelled by {{name}}",
     "reason_with_target": "{{reason}} ({{target}})",
+    "stop_reasons": {
+      "completed": "Completed normally",
+      "output_limit": "Output limit reached — incomplete",
+      "cancelled": "Cancelled",
+      "interrupted": "Interrupted",
+      "error": "Failed with error",
+      "unreported": "Stop reason not reported",
+      "unknown": "Unrecognized stop reason"
+    },
     "reasons": {
       "queued_expired": "Expired in queue",
       "runtime_offline": "Daemon offline",

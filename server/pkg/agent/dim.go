@@ -690,6 +690,7 @@ func (b *dimBackend) Execute(ctx context.Context, prompt string, opts ExecOption
 		}
 
 		resCh <- Result{
+			StopReason:     promptStopReason,
 			Status:         finalStatus,
 			Output:         finalOutput,
 			Error:          finalError,

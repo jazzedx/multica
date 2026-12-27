@@ -402,6 +402,21 @@ export interface AgentTask {
   // coarse values; `string & {}` admits the rest without collapsing the
   // hints.
   failure_reason?: TaskFailureReason | (string & {}) | "";
+  /** Raw stop reason the model runtime reported for the last turn. */
+  stop_reason?: string;
+  /** Unified classification of the stop reason (completed, output_limit, …). */
+  stop_reason_class?: string;
+  /** Structured end-of-run description (stop reason, class, resume outcome). */
+  outcome?: {
+    stop_reason?: string;
+    stop_reason_class?: string;
+    resume_status?: string;
+    resume_reason?: string;
+    last_turn_output_tokens?: number | null;
+    run_output_tokens?: number | null;
+    effective_max_output_tokens?: number | null;
+    limit_source?: string;
+  } | null;
   /** The input comment was edited or deleted, invalidating this run. */
   cancelled_by_comment_change?: boolean;
   /** Non-empty when this queued run was cancelled because it was switched to another agent. */

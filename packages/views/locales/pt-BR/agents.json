@@ -1054,6 +1054,15 @@
     "cancelled_by_system": "Cancelada pelo sistema",
     "cancelled_by_actor": "Cancelada por {{name}}",
     "reason_with_target": "{{reason}} ({{target}})",
+    "stop_reasons": {
+      "completed": "Concluído normalmente",
+      "output_limit": "Limite de saída atingido — incompleto",
+      "cancelled": "Cancelado",
+      "interrupted": "Interrompido",
+      "error": "Falhou com erro",
+      "unreported": "Motivo de parada não informado",
+      "unknown": "Motivo de parada não reconhecido"
+    },
     "reasons": {
       "queued_expired": "Expirou na fila",
       "runtime_offline": "Daemon offline",

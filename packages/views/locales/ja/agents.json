@@ -879,6 +879,15 @@
     "cancelled_by_system": "システムによってキャンセルされました",
     "cancelled_by_actor": "{{name}} がキャンセル",
     "reason_with_target": "{{reason}}（{{target}}）",
+    "stop_reasons": {
+      "completed": "正常完了",
+      "output_limit": "出力上限に到達・未完了",
+      "cancelled": "キャンセル済み",
+      "interrupted": "中断",
+      "error": "エラーで失敗",
+      "unreported": "終了理由が未報告",
+      "unknown": "不明な終了理由"
+    },
     "reasons": {
       "queued_expired": "キュー内で期限切れになりました",
       "runtime_offline": "デーモンがオフライン",

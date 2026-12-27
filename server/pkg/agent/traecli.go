@@ -486,6 +486,7 @@ func (b *traecliBackend) Execute(ctx context.Context, prompt string, opts ExecOp
 		}
 
 		resCh <- Result{
+			StopReason:         promptStopReason,
 			Status:             finalStatus,
 			NoToolCallsStarted: noToolCallsStarted,
 			Output:             finalOutput,

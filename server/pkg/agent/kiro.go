@@ -654,6 +654,7 @@ func (b *kiroBackend) Execute(ctx context.Context, prompt string, opts ExecOptio
 		}
 
 		resCh <- Result{
+			StopReason:     promptStopReason,
 			Status:         finalStatus,
 			Output:         finalOutput,
 			Error:          finalError,

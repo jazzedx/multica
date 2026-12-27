@@ -124,6 +124,45 @@ export function failureReasonLabel(
     : label;
 }
 
+const STOP_REASON_CLASS_KEYS = new Set([
+  "completed",
+  "output_limit",
+  "cancelled",
+  "interrupted",
+  "error",
+  "unreported",
+  "unknown",
+]);
+
+/**
+ * Localized label for a run's unified stop-reason class, or `null` when the
+ * row carries none. The class is a closed set the backend emits; an unknown
+ * value falls back to the raw class string so older clients stay truthful.
+ */
+export function stopReasonLabel(
+  task: { stop_reason_class?: string | null },
+  t: AgentsT,
+): string | null {
+  const cls = task.stop_reason_class;
+  if (!cls) return null;
+  if (!STOP_REASON_CLASS_KEYS.has(cls)) return cls;
+  return t(($) => $.task_failure.stop_reasons[cls as keyof typeof $.task_failure.stop_reasons]);
+}
+
+/**
+ * The stop-reason label that should replace the generic failure label: only
+ * an explicit output-limit stop says something the failure taxonomy cannot
+ * ("output limit reached — incomplete"). Other classes keep the finer
+ * failure_reason label.
+ */
+export function stopReasonOverrideLabel(
+  task: { stop_reason_class?: string | null },
+  t: AgentsT,
+): string | null {
+  if (task.stop_reason_class !== "output_limit") return null;
+  return stopReasonLabel(task, t);
+}
+
 /**
  * Label for a cancelled task the server cancelled for a persisted reason.
  * User-initiated cancellation has no reason and stays unlabeled.
@@ -217,6 +256,8 @@ export function runOutcomeLabel(
   t: AgentsT,
   target?: FailureTarget | null,
 ): string | null {
-  if (task.status === "failed") return failureReasonLabel(task.failure_reason, t, target);
+  if (task.status === "failed") {
+    return stopReasonOverrideLabel(task, t) ?? failureReasonLabel(task.failure_reason, t, target);
+  }
   return cancelReasonLabel(task, t) ?? cancellationActorLabel(task, t);
 }

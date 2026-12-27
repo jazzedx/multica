@@ -990,6 +990,7 @@ func (b *piBackend) Execute(ctx context.Context, prompt string, opts ExecOptions
 			DurationMs: duration.Milliseconds(),
 			SessionID:  sessionPath,
 			Usage:      usage,
+			StopReason: lastStopReason,
 
 			ResidualProcesses: residualProcesses,
 			// Only a run that asked to resume can have had a resume refused.

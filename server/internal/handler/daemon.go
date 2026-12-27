@@ -45,6 +45,7 @@ import (
 	"github.com/multica-ai/multica/server/pkg/dbid"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 	"github.com/multica-ai/multica/server/pkg/redact"
+	"github.com/multica-ai/multica/server/pkg/runoutcome"
 	"github.com/multica-ai/multica/server/pkg/skillbundle"
 	"github.com/multica-ai/multica/server/pkg/taskfailure"
 )
@@ -6008,6 +6009,20 @@ type TaskCompleteRequest struct {
 	// to report" — this says "never hand this id to a later run". Older
 	// daemons omit it, which is exactly the pre-fix behaviour.
 	RetiredSessionID string `json:"retired_session_id,omitempty"`
+	// Outcome is the structured end-of-run description (raw stop reason,
+	// unified class, resume outcome). Absent on older daemons.
+	Outcome *runoutcome.Outcome `json:"outcome,omitempty"`
+}
+
+// sanitizeRunOutcome scrubs the caller-supplied strings of an end-of-run
+// outcome before it reaches JSONB (which rejects a NUL byte, GH #7098).
+func sanitizeRunOutcome(outcome *runoutcome.Outcome) {
+	if outcome == nil {
+		return
+	}
+	outcome.StopReason = util.SanitizeTextForPostgres(outcome.StopReason)
+	outcome.ResumeReason = util.SanitizeTextForPostgres(outcome.ResumeReason)
+	outcome.LimitSource = util.SanitizeTextForPostgres(outcome.LimitSource)
 }
 
 // sanitizeTaskCompleteRequest / sanitizeTaskFailRequest scrub every
@@ -6025,6 +6040,7 @@ func sanitizeTaskCompleteRequest(req *TaskCompleteRequest) {
 	req.DurableWorkDir = util.SanitizeTextForPostgres(req.DurableWorkDir)
 	req.BranchName = util.SanitizeTextForPostgres(req.BranchName)
 	req.RetiredSessionID = util.SanitizeTextForPostgres(req.RetiredSessionID)
+	sanitizeRunOutcome(req.Outcome)
 }
 
 func sanitizeTaskFailRequest(req *protocol.TaskFailRequest) {
@@ -6035,6 +6051,7 @@ func sanitizeTaskFailRequest(req *protocol.TaskFailRequest) {
 	req.FailureReason = util.SanitizeTextForPostgres(req.FailureReason)
 	req.BranchName = util.SanitizeTextForPostgres(req.BranchName)
 	req.RetiredSessionID = util.SanitizeTextForPostgres(req.RetiredSessionID)
+	sanitizeRunOutcome(req.Outcome)
 }
 
 // taskReportTimeout bounds how long the server works on a finished run once the
