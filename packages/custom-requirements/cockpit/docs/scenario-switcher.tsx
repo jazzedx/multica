@@ -45,7 +45,8 @@ export const SCENARIO_COPY = {
   cancel: "取消",
   confirm: "确认切换",
   emptyTitle: (agentName: string) => `和 ${agentName} 一起写文档`,
-  emptyHint: "说一句你要写什么，智能体会按场景产出有结构的文档，结果出现在右侧产物区。",
+  emptyHint: (agentName: string) =>
+    `说一句你要写什么，${agentName} 按场景产出有结构的文档，结果出现在右侧产物区。`,
   starterGroupLabel: "场景起手式",
   newConversation: "新对话",
 } as const;

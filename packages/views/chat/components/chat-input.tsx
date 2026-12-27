@@ -151,6 +151,10 @@ interface ChatInputProps {
   agentRuntimeRequired?: boolean;
   /** Name of the currently selected agent, used in the placeholder. */
   agentName?: string;
+  /** Optional host-supplied placeholder override; only used in the normal
+   *  usable state (noAgent / disabled / archived / revoked / runtime keep
+   *  their own reason copy). */
+  placeholder?: string;
   /** Skills the `$` picker lists. Omitted for composers that are not talking
    *  to a workspace agent (Agent Builder), which then have no skill picker. */
   slashSkills?: AgentSkillSummary[];
@@ -213,6 +217,7 @@ export function ChatInput({
   agentAccessRevoked,
   agentRuntimeRequired,
   agentName,
+  placeholder: placeholderOverride,
   slashSkills,
   leftAdornment,
   contextItems,
@@ -795,9 +800,10 @@ export function ChatInput({
         : agentRuntimeRequired
           ? t(($) => $.input.placeholder_runtime_required)
         : t(($) => $.input.placeholder_archived)
-      : agentName
-        ? t(($) => $.input.placeholder_named, { name: agentName })
-        : t(($) => $.input.placeholder_default);
+      : placeholderOverride ??
+        (agentName
+          ? t(($) => $.input.placeholder_named, { name: agentName })
+          : t(($) => $.input.placeholder_default));
 
   const uploadEnabled = !!uploadAllowed && !disabled && !noAgent;
   // Lock only while the send request itself is creating/resolving the target

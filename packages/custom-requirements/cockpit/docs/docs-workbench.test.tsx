@@ -6792,26 +6792,38 @@ describe("VTX-338 docs workbench unified chat shell", () => {
     await waitFor(() => expect(container.querySelector("[data-pending-view]")).toBeTruthy());
   });
 
-  it("collapses the transcript with the header toggles and expands it again", () => {
+  it("switches between only-artifacts focus and chat-collapsed notice from the header toggles", () => {
     const { container } = renderWorkbench({}, { openContext: false });
-    const surface = () => container.querySelector("[data-chat-surface]") as HTMLElement;
-    expect(surface().getAttribute("data-chat-collapsed")).toBe("false");
+    const root = container.querySelector("[data-docs-chat-shell]") as HTMLElement;
+    const surface = () => container.querySelector("[data-chat-surface]") as HTMLElement | null;
+    expect(surface()?.getAttribute("data-chat-collapsed")).toBe("false");
 
     const onlyArtifacts = container.querySelector("[data-only-artifacts-toggle]") as HTMLElement;
+    const collapse = container.querySelector("[data-collapse-chat-toggle]") as HTMLElement;
+    const panel = container.querySelector("[data-artifact-panel]") as HTMLElement;
+    expect(panel.classList.contains("hidden")).toBe(true);
     fireEvent.click(onlyArtifacts);
+    expect(root.getAttribute("data-docs-chat-view")).toBe("only-artifacts");
     expect(onlyArtifacts.getAttribute("aria-pressed")).toBe("true");
-    expect(surface().getAttribute("data-chat-collapsed")).toBe("true");
+    expect(collapse.getAttribute("aria-pressed")).toBe("false");
+    expect(surface()).toBeNull();
+    expect(panel.classList.contains("hidden")).toBe(false);
+    expect(panel.classList.contains("flex")).toBe(true);
+    expect(panel.classList.contains("flex-1")).toBe(true);
+
+    fireEvent.click(onlyArtifacts);
+    expect(surface()?.getAttribute("data-chat-collapsed")).toBe("false");
+    expect(panel.classList.contains("hidden")).toBe(true);
+
+    fireEvent.click(collapse);
+    expect(collapse.getAttribute("aria-pressed")).toBe("true");
+    expect(surface()?.getAttribute("data-chat-collapsed")).toBe("true");
     expect(container.querySelector("[data-chat-collapsed-notice]")?.textContent).toContain(
-      "已折叠",
+      "已折叠 2 条对话，按产物排列",
     );
 
     fireEvent.click(container.querySelector("[data-expand-chat]") as HTMLElement);
-    expect(surface().getAttribute("data-chat-collapsed")).toBe("false");
-
-    const collapse = container.querySelector("[data-collapse-chat-toggle]") as HTMLElement;
-    fireEvent.click(collapse);
-    expect(collapse.getAttribute("aria-pressed")).toBe("true");
-    expect(surface().getAttribute("data-chat-collapsed")).toBe("true");
+    expect(surface()?.getAttribute("data-chat-collapsed")).toBe("false");
   });
 
   it("opens the artifact drawer on narrow widths and closes it on Escape with focus returned", () => {

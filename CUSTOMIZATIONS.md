@@ -1852,3 +1852,16 @@ and `POST /api/workbench/knowledge-drafts` are unchanged.
 | `packages/custom-requirements/cockpit/research/gap-panel.tsx`、`gap-export-dialog.tsx`、`gap-panel.test.tsx` | 头部计数与提纲视图、三类缺口项与关联回链、追问卡片与导出弹窗、自动匹配持久化/revision 冲突重试/撤销、闭环汇总与锚点回调 | Low. 定制包内 UI。 |
 | `packages/custom-requirements/cockpit/research/copy.ts`、`index.ts` | 新增缺口与追问中文文案与导出；模块导出补齐新增类型/函数 | Low. 仅定制模块。 |
 | `packages/custom-requirements/cockpit/research/research-workbench.tsx` | 仅 `GapPanel` 调用点：`onOpenMaterial(materialId, anchor)` 复用 `selectZone("materials", { material, anchor })`；新增 `onOpenRequirement` 复用 `openRequirement` | Low. 定制包内调用点适配。 |
+
+### MULT-281 文档工作台聊天控件语义与文案收口
+
+文档工作台把「只看产物」与「折叠对话」拆为互斥的三元视图状态（`expanded` / `only-artifacts` / `chat-collapsed`），头部控件提升到 shell 级顶栏，「折叠对话」复用共享 `ChatSurface` 的提示条与 `[data-expand-chat]` 恢复入口；输入框占位符与场景行快捷键提示统一收口在 `cockpit/docs/scenario-model.ts` 的 `docsScenarioComposerPlaceholder` / `docsScenarioComposerHint`，定制文案在 `cockpit/docs/copy.ts`。不新增后端、表、迁移、依赖或 i18n 命名空间。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/views/chat/components/chat-input.tsx` | optional `placeholder?: string` prop (destructured as `placeholderOverride`) used only in the normal usable state; `agentAccessRevoked` / `noAgent` / `disabled` / `archived` / `runtimeRequired` keep their existing i18n copy | Low. Additive optional prop; default behavior unchanged when omitted. |
+| `packages/views/chat/components/chat-input.test.tsx` | placeholder override / default / blocked-priority tests | Low. Test only. |
+| `packages/custom-requirements/pipeline-console/chat-surface.tsx` | optional `placeholder?: string` prop forwarded to `ChatInput`; other `ChatSurface` callers unaffected | Low. Additive passthrough in the custom package. |
+| `packages/custom-requirements/cockpit/docs/{docs-chat-shell.tsx,scenario-model.ts,scenario-switcher.tsx,copy.ts}` | view state machine, promoted shell header, scenario-aware placeholder/hint, aligned starter/empty/sidebar/replay copy | Low. Own custom package. |
+
+Known difference (not implemented this round): the prototype note 「智能体决定可用场景与产物形态」 has no backend capability matrix (`/api/workbench/assistant/config` only exposes agents and per-kind bindings), so all five scenarios remain selectable for every agent; no misleading footnote is shown in the scenario menu.

@@ -6,6 +6,8 @@ import {
   DOCS_SCENARIOS,
   DOCS_SCENARIO_IDS,
   buildScenarioAssistantRequest,
+  docsScenarioComposerHint,
+  docsScenarioComposerPlaceholder,
   docsScenarioStorageKey,
   findDocsScenario,
   isBlankDocsConversation,
@@ -89,6 +91,13 @@ describe("VTX-339 docs scenarios", () => {
       "纪要、结论、待办与负责人",
       "Feature / Story 拆分与拆分依据",
     ]);
+    expect(DOCS_SCENARIOS.map((item) => item.starter)).toEqual([
+      "把「智能体任务工作区可视化」的客户反馈整理成 PRD，重点写方案对比和工作过程可视化。",
+      "为方案对比与工作过程可视化补一份接口契约和数据模型。",
+      "把最近一周的客户反馈和竞品调研整理成调研纪要。",
+      "把今天的方案评审会整理成纪要和待办。",
+      "把 PRD 拆成 Feature 和 Story，按最小可交付切片排序。",
+    ]);
     for (const scenario of DOCS_SCENARIOS) {
       expect(scenario.starter.trim().length).toBeGreaterThan(0);
       expect(scenario.defaultAgentName).toBe("Mika");
@@ -102,6 +111,48 @@ describe("VTX-339 docs scenarios", () => {
       "session-transcript",
       "stage-doc",
     ]);
+  });
+
+  it("selects the scenario composer placeholder and hint from the scenario and turn state", () => {
+    expect(
+      docsScenarioComposerPlaceholder({
+        scenarioId: "prd",
+        hasMessages: false,
+        running: false,
+        agentName: "Mika",
+      }),
+    ).toBe("描述你要写的文档，或从上面的场景开始…");
+    expect(
+      docsScenarioComposerPlaceholder({
+        scenarioId: "prd",
+        hasMessages: true,
+        running: false,
+        agentName: "Mika",
+      }),
+    ).toBe("继续补充要求，例如：只做桌面端…");
+    expect(
+      docsScenarioComposerPlaceholder({
+        scenarioId: "split",
+        hasMessages: true,
+        running: false,
+        agentName: "Mika",
+      }),
+    ).toBe("补充拆分口径，例如：每个 Story 不超过 3 天…");
+    expect(
+      docsScenarioComposerPlaceholder({
+        scenarioId: "meeting",
+        hasMessages: true,
+        running: true,
+        agentName: "需求拆分助手",
+      }),
+    ).toBe("补充要求，或等 需求拆分助手 写完…");
+
+    expect(docsScenarioComposerHint({ running: false, agentName: "Mika" })).toBe(
+      "Enter 发送 · Shift+Enter 换行",
+    );
+    expect(docsScenarioComposerHint({ running: true, agentName: "Mika" })).toBe(
+      "Mika 回复中，可随时停止",
+    );
   });
 
   it("maps every scenario onto an existing workbench assistant kind, stage and intent (no new endpoint)", () => {

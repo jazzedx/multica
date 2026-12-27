@@ -92,7 +92,7 @@ export function DocsShellSidebar({
     >
       <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
         <p data-shell-sidebar-title className="truncate text-title-sm font-semibold">
-          {DOCS_COPY.shell.workbenchTitle}
+          {DOCS_COPY.shell.sidebarTitle}
         </p>
         <div className="flex shrink-0 items-center gap-1">
           <Button
@@ -269,7 +269,7 @@ export function DocsShellSidebar({
           onClick={onReplayTour}
           className={cn("justify-start text-muted-foreground", focusRing())}
         >
-          {DOCS_COPY.guidance.tourReplayCorner}
+          {DOCS_COPY.guidance.tourReplay}
         </Button>
         <Button
           type="button"
