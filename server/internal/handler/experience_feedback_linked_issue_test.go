@@ -118,3 +118,61 @@ func TestExperienceFeedbackLinkedIssueHidesPrivateProject(t *testing.T) {
 		t.Fatalf("hub linked issue = %+v, want the project task", link)
 	}
 }
+
+// A hub member browsing another workspace sees that workspace's feedback
+// (not the whole hub) and opens its linked task in the read-only dialog
+// (VTX-452 follow-up).
+func TestExperienceFeedbackHubMemberOutsideHubScopedAndReadOnly(t *testing.T) {
+	hubID := setupExperienceFeedbackHub(t)
+	hubMember := seedMemberInWorkspace(t, hubID, "member")
+	if _, err := testPool.Exec(context.Background(),
+		`INSERT INTO member (workspace_id, user_id, role) VALUES ($1, $2, 'member')`, testWorkspaceID, hubMember,
+	); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = testPool.Exec(context.Background(), `DELETE FROM member WHERE workspace_id = $1 AND user_id = $2`, testWorkspaceID, hubMember)
+	})
+	otherHubMember := seedMemberInWorkspace(t, hubID, "member")
+
+	fromSource := createHubFeedbackFrom(t, testWorkspaceID, testUserID, "Source workspace feedback")
+	fromHubOther := createHubFeedbackFrom(t, hubID, otherHubMember, "Hub feedback from someone else")
+	issueID := seedAssignedIssue(t, hubID, hubMember, "member", hubMember)
+	postFeedbackTransition(t, hubID, hubMember, fromSource.DisplayID, map[string]any{
+		"action": "link_issue", "issue_id": issueID,
+	}).Want(http.StatusOK)
+
+	// From the other workspace the hub member sees only its own workspace's
+	// feedback, not the rest of the hub.
+	rows := listFeedbackFrom(t, testWorkspaceID, hubMember, "")
+	if !hasFeedback(rows, fromSource.ID) {
+		t.Fatalf("list from another workspace = %+v, want the workspace's feedback", rows)
+	}
+	if hasFeedback(rows, fromHubOther.ID) {
+		t.Fatalf("list from another workspace = %+v, must not include other hub feedback", rows)
+	}
+	// The same person keeps the whole hub inside the hub workspace.
+	if all := listFeedbackFrom(t, hubID, hubMember, ""); !hasFeedback(all, fromHubOther.ID) {
+		t.Fatalf("list in the hub = %+v, want the whole hub", all)
+	}
+	// The other workspace's feedback detail is unreachable from here.
+	req := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+fromHubOther.DisplayID, nil), hubMember),
+		"id", testWorkspaceID, "ref", fromHubOther.DisplayID,
+	)
+	testutil.Call(t, testHandler.GetExperienceFeedbackDetail, req).Want(http.StatusNotFound)
+
+	// In another workspace the linked task opens read-only, even for a hub member.
+	if link := linkedIssueOf(t, testWorkspaceID, hubMember, fromSource.ID); link == nil || !link.ReadOnly {
+		t.Fatalf("linked issue from another workspace = %+v, want read-only", link)
+	}
+	var detail ExperienceFeedbackLinkedIssueDetail
+	getLinkedIssueAs(t, testWorkspaceID, hubMember, fromSource.DisplayID, issueID).Want(http.StatusOK).JSON(&detail)
+	if !detail.ReadOnly || detail.ID != issueID {
+		t.Fatalf("read-only detail = %+v", detail)
+	}
+	// Inside the hub the link keeps the normal editable navigation.
+	if link := linkedIssueOf(t, hubID, hubMember, fromSource.ID); link == nil || link.ReadOnly {
+		t.Fatalf("linked issue in the hub = %+v, want editable link", link)
+	}
+}
