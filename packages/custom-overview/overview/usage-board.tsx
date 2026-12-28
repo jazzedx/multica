@@ -20,6 +20,7 @@ import type { Agent, AgentTask, Squad } from "@multica/core/types";
 import {
   dashboardRunTimeOptions,
   dashboardUsageByAgentOptions,
+  dashboardUsageByPersonOptions,
   dashboardUsageByProjectOptions,
   dashboardUsageDailyOptions,
   issueRunsOptions,
@@ -49,6 +50,7 @@ import {
 import {
   agentLabel,
   buildAgentDetailRows,
+  buildPersonDetailRows,
   buildProjectDetailRows,
   filterUsageTable,
   foldRunsByRole,
@@ -68,7 +70,9 @@ import {
   type UsagePresence,
   type UsageTableRow,
   type UsageTableSortKey,
+  type ModelUsageShare,
 } from "./usage-model";
+import { useOverviewUsageT } from "./i18n";
 import {
   readUsageLocation,
   usageBreakdownSearch,
@@ -820,6 +824,111 @@ function RankCard({
   );
 }
 
+function PersonModelDistribution({ models }: { models: readonly ModelUsageShare[] }) {
+  const { t: tUsage } = useOverviewUsageT();
+  if (models.length === 0) return <span className="text-muted-foreground">—</span>;
+  return (
+    <div
+      className="flex max-w-3xl flex-wrap gap-x-4 gap-y-2 whitespace-normal"
+      aria-label={tUsage(($) => $.model_distribution)}
+      data-testid="person-model-distribution"
+    >
+      {models.map((model) => {
+        const label = model.model || model.provider || "—";
+        const percent = Math.round(model.share * 100);
+        return (
+          <div
+            key={model.key}
+            className="grid max-w-64 min-w-0 grid-cols-[minmax(0,auto)_auto] items-baseline gap-x-1.5 gap-y-0.5"
+            title={`${model.provider ? `${model.provider} · ` : ""}${label} · ${formatTokenCount(model.tokens)} · ${percent}%`}
+            data-testid={`person-model-${model.key}`}
+            data-share={percent}
+          >
+            <span className="truncate text-foreground">{label}</span>
+            <span className="tabular-nums text-muted-foreground">
+              {formatTokenCount(model.tokens)} · {percent}%
+            </span>
+            <span aria-hidden="true" className="col-span-2 block h-1 overflow-hidden rounded-sm bg-muted">
+              <span
+                className="block h-full rounded-sm bg-info"
+                style={{ width: `${percent}%` }}
+              />
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function PersonUsageTable({
+  rows,
+  sort,
+  onSort,
+}: {
+  rows: readonly UsageTableRow[];
+  sort: { key: UsageTableSortKey; dir: "asc" | "desc" };
+  onSort: (key: UsageTableSortKey) => void;
+}) {
+  const { t } = useT("overview");
+  const { t: tUsage } = useOverviewUsageT();
+  const cell = "px-2 py-2 text-right tabular-nums whitespace-nowrap";
+  const header = (key: UsageTableSortKey, label: string) => {
+    const active = sort.key === key;
+    return (
+      <th
+        className="px-2 py-1.5 text-right font-medium whitespace-nowrap"
+        aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}
+      >
+        <button type="button" onClick={() => onSort(key)} className="inline-flex items-center gap-1 hover:text-foreground">
+          {label}
+          {active && <span aria-hidden="true">{sort.dir === "asc" ? "↑" : "↓"}</span>}
+        </button>
+      </th>
+    );
+  };
+  return (
+    <table className="w-full min-w-160 border-collapse text-caption">
+      <thead className="text-muted-foreground">
+        <tr className="border-b">
+          <th
+            className="px-2 py-1.5 text-left font-medium"
+            aria-sort={sort.key === "label" ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}
+          >
+            <button type="button" onClick={() => onSort("label")} className="inline-flex items-center gap-1 hover:text-foreground">
+              {tUsage(($) => $.member)}
+              {sort.key === "label" && <span aria-hidden="true">{sort.dir === "asc" ? "↑" : "↓"}</span>}
+            </button>
+          </th>
+          <th className="px-2 py-1.5 text-left font-medium">{tUsage(($) => $.model_distribution)}</th>
+          {header("runs", tUsage(($) => $.runs))}
+          {header("tokens", tUsage(($) => $.tokens))}
+          {header("costUsd", tUsage(($) => $.cost))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => (
+          <tr key={row.key} className="border-b border-border/60" data-testid={`person-row-${row.key}`}>
+            <td className="max-w-48 px-2 py-2 font-medium">
+              <span className="block truncate" title={row.label}>{row.label}</span>
+            </td>
+            <td className="px-2 py-2">
+              <PersonModelDistribution models={row.modelUsage ?? []} />
+            </td>
+            <td className={cell}>{row.runs === null ? "—" : formatTokenCount(row.runs)}</td>
+            <td className={cn(cell, "font-medium")}>{formatTokenCount(row.tokens)}</td>
+            <td className={cell}>
+              {formatUsageCost(row)}
+              {row.costCoverage === "partial" && <span className="block text-caption text-warning">{t(($) => $.usage_incomplete)}</span>}
+              {row.costCoverage === "estimated" && <span className="block text-caption text-muted-foreground">{t(($) => $.usage_estimated)}</span>}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 function UsageDetailTable({
   tab,
   onTab,
@@ -828,14 +937,15 @@ function UsageDetailTable({
   onOpen,
   canOpen,
 }: {
-  tab: "project" | "agent";
-  onTab: (tab: "project" | "agent") => void;
+  tab: "project" | "agent" | "person";
+  onTab: (tab: "project" | "agent" | "person") => void;
   pending: boolean;
   rows: UsageTableRow[];
   onOpen?: (key: string) => void;
   canOpen?: (key: string) => boolean;
 }) {
   const { t } = useT("overview");
+  const { t: tUsage } = useOverviewUsageT();
   const [search, setSearch] = useState("");
   const [model, setModel] = useState("");
   const [usage, setUsage] = useState<UsagePresence>("all");
@@ -877,6 +987,7 @@ function UsageDetailTable({
             value={tab}
             options={[
               ["agent", t(($) => $.usage_by_agent)],
+              ["person", tUsage(($) => $.by_person)],
               ["project", t(($) => $.usage_by_project)],
             ]}
             onChange={onTab}
@@ -923,12 +1034,22 @@ function UsageDetailTable({
       <CardContent className="overflow-x-auto px-2 pb-2">
         {pending ? <Skeleton className="h-32" aria-label={t(($) => $.loading)} /> : rows.length === 0 ? (
           <div className="flex min-h-32 items-center justify-center text-body text-muted-foreground">
-            {tab === "project" ? t(($) => $.usage_no_projects) : t(($) => $.usage_no_data)}
+            {tab === "project"
+              ? t(($) => $.usage_no_projects)
+              : tab === "person"
+                ? tUsage(($) => $.empty)
+                : t(($) => $.usage_no_data)}
           </div>
         ) : visible.length === 0 ? (
           <div className="flex min-h-32 items-center justify-center text-body text-muted-foreground">
             {t(($) => $.usage_no_matches)}
           </div>
+        ) : tab === "person" ? (
+          <PersonUsageTable
+            rows={visible}
+            sort={sort}
+            onSort={chooseSort}
+          />
         ) : (
           <table className="w-full min-w-288 border-collapse text-caption">
             <thead className="text-muted-foreground">
@@ -1021,6 +1142,7 @@ export function UsageBoard({ wsId, agents, squads }: {
   squads: Squad[];
 }) {
   const { t } = useT("overview");
+  const { t: tUsage } = useOverviewUsageT();
   const paths = useWorkspacePaths();
   const day = useBoardDay();
   const { timeZone } = day.calendar;
@@ -1032,7 +1154,7 @@ export function UsageBoard({ wsId, agents, squads }: {
   const state: UsageState = { projectId: location.projectId, issueId: location.issueId, showRoles: location.showRoles };
   const setState = (next: UsageState) => search.update(usageLevelSearch(next), "push");
   const setDays = (next: number) => search.update(usageDaysSearch(next), "replace");
-  const setBreakdown = (next: "project" | "agent") => search.update(usageBreakdownSearch(next), "replace");
+  const setBreakdown = (next: "project" | "agent" | "person") => search.update(usageBreakdownSearch(next), "replace");
   // The issue page belongs to the project it was picked in.
   const [issuePaging, setIssuePaging] = useState<{ projectId: string | null; page: number }>({ projectId: null, page: 0 });
   const issuePage = issuePaging.projectId === state.projectId ? issuePaging.page : 0;
@@ -1046,6 +1168,7 @@ export function UsageBoard({ wsId, agents, squads }: {
   const byAgentQuery = useQuery(dashboardUsageByAgentOptions(wsId, days, state.projectId, day));
   const runTimeQuery = useQuery(dashboardRunTimeOptions(wsId, days, state.projectId, day));
   const byProject = breakdown === "project";
+  const byPerson = breakdown === "person";
   const projectsQuery = useQuery({ ...usageProjectListOptions(wsId), enabled: !!wsId && byProject });
   const scopedIssues = useQuery(usageProjectIssuesOptions(wsId, state.projectId, issuePage));
   const issueUsageQuery = useQuery(issueUsageOptions(state.issueId ?? ""));
@@ -1055,6 +1178,10 @@ export function UsageBoard({ wsId, agents, squads }: {
   const byProjectQuery = useQuery({
     ...dashboardUsageByProjectOptions(wsId, days, day),
     enabled: !!wsId && byProject && state.projectId === null,
+  });
+  const byPersonQuery = useQuery({
+    ...dashboardUsageByPersonOptions(wsId, days, state.projectId, day),
+    enabled: !!wsId && byPerson,
   });
 
   const projectIssues = useMemo(() => scopedIssues.data?.issues ?? [], [scopedIssues.data]);
@@ -1171,8 +1298,11 @@ export function UsageBoard({ wsId, agents, squads }: {
         (id) => agentLabel(id, agentNames, agentLabels),
       );
     }
+    if (breakdown === "person") {
+      return buildPersonDetailRows(byPersonQuery.data ?? [], tUsage(($) => $.unattributed));
+    }
     return buildProjectDetailRows(projects, byProjectQuery.data ?? [], t(($) => $.usage_other_projects));
-  }, [agentLabels, agentNames, agentRows, breakdown, byProjectQuery.data, projects, runTimeQuery.data, t]);
+  }, [agentLabels, agentNames, agentRows, breakdown, byPersonQuery.data, byProjectQuery.data, projects, runTimeQuery.data, t, tUsage]);
   const issueTotals = sumIssueUsage(issueUsageQuery.data);
   const issueCoverage = issueUsageQuery.data
     ? t(($) => $.usage_coverage, {
@@ -1186,6 +1316,7 @@ export function UsageBoard({ wsId, agents, squads }: {
     : [dailyQuery, byAgentQuery, runTimeQuery];
   if (byProject) required.push(projectsQuery);
   if (byProject && !state.projectId && !state.issueId) required.push(byProjectQuery);
+  if (byPerson) required.push(byPersonQuery);
   if (state.projectId) required.push(scopedIssues);
   const anyError = required.some((query) => query.isError);
   const loading = required.some((query) => query.isLoading);

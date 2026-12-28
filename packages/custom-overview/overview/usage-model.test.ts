@@ -11,7 +11,9 @@ import {
   RESTRICTED_AGENTS_ROW_ID,
   agentLabel,
   buildAgentDetailRows,
+  buildPersonDetailRows,
   buildProjectDetailRows,
+  UNATTRIBUTED_PERSON_KEY,
   dailyTrend,
   filterUsageTable,
   foldRunsByRole,
@@ -212,6 +214,50 @@ describe("usage-model", () => {
     // Nothing outside the listed projects: no rest row.
     expect(buildProjectDetailRows(projects, [{ project_id: "p1", models: usage(1), ...runtime }], "Other")
       .map((r) => r.key)).toEqual(["p1", "p2"]);
+  });
+});
+
+describe("person detail rows", () => {
+  const model = (name: string, input: number, output = 0) => ({
+    provider: "anthropic", model: name, input_tokens: input, output_tokens: output,
+    cache_read_tokens: 0, cache_write_tokens: 0,
+  });
+
+  it("folds each person's models with their share of that person's tokens", () => {
+    const rows = buildPersonDetailRows([
+      {
+        user_id: "u1", user_name: "Alice", total_seconds: 60, task_count: 4, failed_count: 1, cancelled_count: 0,
+        models: [model("claude-opus-5-5", 600), model("glm-5.3-flash", 200)],
+      },
+      {
+        user_id: "u2", user_name: "Bob", total_seconds: 0, task_count: 0, failed_count: 0, cancelled_count: 0,
+        models: [],
+      },
+      {
+        user_id: "", user_name: "", total_seconds: 10, task_count: 1, failed_count: 0, cancelled_count: 0,
+        models: [model("claude-opus-5-5", 100)],
+      },
+    ], "Unattributed");
+
+    expect(rows.map((row) => [row.key, row.label, row.tokens])).toEqual([
+      ["u1", "Alice", 800],
+      [UNATTRIBUTED_PERSON_KEY, "Unattributed", 100],
+      ["u2", "Bob", 0],
+    ]);
+    expect(rows[0]).toMatchObject({ runs: 4, failed: 1, totalSeconds: 60, avgSeconds: 15 });
+    expect(rows[0]!.modelUsage).toEqual([
+      { key: "anthropic\u0000claude-opus-5-5", provider: "anthropic", model: "claude-opus-5-5", tokens: 600, share: 0.75 },
+      { key: "anthropic\u0000glm-5.3-flash", provider: "anthropic", model: "glm-5.3-flash", tokens: 200, share: 0.25 },
+    ]);
+    expect(rows[2]).toMatchObject({ runs: 0, totalSeconds: null, avgSeconds: null, modelUsage: [] });
+  });
+
+  it("gives a person with no tokens zero shares instead of dividing by zero", () => {
+    const [row] = buildPersonDetailRows([{
+      user_id: "u1", user_name: "Alice", total_seconds: 0, task_count: 0, failed_count: 0, cancelled_count: 0,
+      models: [model("claude-opus-5-5", 0)],
+    }], "Unattributed");
+    expect(row!.modelUsage![0]!.share).toBe(0);
   });
 });
 

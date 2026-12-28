@@ -366,11 +366,37 @@ export function buildProjectDetailRows(
   return out.sort((a, b) => b.tokens - a.tokens);
 }
 
+/** One model's slice of a person's usage, with its share of that person's total. */
+export interface ModelUsageShare {
+  key: string;
+  provider: string;
+  model: string;
+  tokens: number;
+  /** Share of the person's total tokens (0..1). */
+  share: number;
+}
+
+/** Key of the row holding runs with no accountable person. */
+export const UNATTRIBUTED_PERSON_KEY = "__unattributed__";
+
+/** One person's slice of GET /api/dashboard/usage/by-person. */
+export interface PersonUsageInput {
+  user_id: string;
+  user_name: string;
+  models: readonly PricedUsageRow[];
+  total_seconds: number;
+  task_count: number;
+  failed_count: number;
+  cancelled_count: number;
+}
+
 export interface UsageTableRow {
   key: string;
   label: string;
   models: string[];
   providers: string[];
+  /** Per-model token distribution; set on the by-person rows only. */
+  modelUsage?: ModelUsageShare[];
   /** Distinct finished runs from the run-time rollup; null when it has none. */
   runs: number | null;
   failed: number;
@@ -386,6 +412,54 @@ export interface UsageTableRow {
   avgSeconds: number | null;
   costUsd: number;
   costCoverage: CostCoverage;
+}
+
+/**
+ * Detail-table rows for the by-person breakdown: one row per accountable
+ * member, plus the server's unattributed bucket when it has usage. Each row
+ * carries the person's own provider/model split with its share of that
+ * person's tokens, so the model distribution shows proportions.
+ */
+export function buildPersonDetailRows(
+  people: readonly PersonUsageInput[],
+  unattributedLabel: string,
+): UsageTableRow[] {
+  return people.map((person) => {
+    const facts = summarizeUsageRows(person.models);
+    const byModel = new Map<string, ModelUsageShare>();
+    for (const model of person.models) {
+      const provider = model.provider ?? "";
+      const name = model.model ?? "";
+      const key = `${provider}\u0000${name}`;
+      const tokens = model.input_tokens + model.output_tokens + model.cache_read_tokens + model.cache_write_tokens;
+      const entry = byModel.get(key);
+      if (entry) entry.tokens += tokens;
+      else byModel.set(key, { key, provider, model: name, tokens, share: 0 });
+    }
+    const modelUsage = [...byModel.values()]
+      .map((entry) => ({ ...entry, share: facts.tokens > 0 ? entry.tokens / facts.tokens : 0 }))
+      .sort((a, b) => b.tokens - a.tokens || a.model.localeCompare(b.model));
+    const runs = person.task_count;
+    return {
+      key: person.user_id || UNATTRIBUTED_PERSON_KEY,
+      label: person.user_id ? person.user_name || person.user_id : unattributedLabel,
+      models: facts.models,
+      providers: facts.providers,
+      modelUsage,
+      runs,
+      failed: person.failed_count,
+      cancelled: person.cancelled_count,
+      input: facts.input,
+      output: facts.output,
+      cacheRead: facts.cacheRead,
+      cacheWrite: facts.cacheWrite,
+      tokens: facts.tokens,
+      totalSeconds: runs > 0 ? person.total_seconds : null,
+      avgSeconds: runs > 0 ? person.total_seconds / runs : null,
+      costUsd: facts.costUsd,
+      costCoverage: facts.costCoverage,
+    };
+  }).sort((a, b) => b.tokens - a.tokens || a.label.localeCompare(b.label));
 }
 
 /**

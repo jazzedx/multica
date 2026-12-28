@@ -392,6 +392,7 @@ import { createRequestId, createSafeId } from "../utils";
 import { getCurrentSlug, getCurrentWsId } from "../platform/workspace-storage";
 import { parseWithFallback } from "./schema";
 import { DashboardUsageByProjectListSchema, type DashboardUsageByProject } from "./dashboard-usage-by-project";
+import { DashboardUsageByPersonListSchema, type DashboardUsageByPerson } from "./dashboard-usage-by-person";
 import {
   parseExperienceFeedbackComments,
   parseExperienceFeedbackDetail,
@@ -4106,6 +4107,15 @@ export class ApiClient {
       params,
       DashboardUsageByProjectListSchema,
       "GET /api/dashboard/usage/by-project",
+    );
+  }
+
+  async getDashboardUsageByPerson(params: DashboardRequestParams): Promise<DashboardUsageByPerson[]> {
+    return this.fetchDashboardRows(
+      "/api/dashboard/usage/by-person",
+      params,
+      DashboardUsageByPersonListSchema,
+      "GET /api/dashboard/usage/by-person",
     );
   }
 

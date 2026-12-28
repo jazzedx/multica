@@ -1,0 +1,10 @@
+{
+  "by_person": "按人",
+  "member": "成员",
+  "model_distribution": "模型分布",
+  "runs": "运行",
+  "tokens": "Token",
+  "cost": "费用",
+  "unattributed": "未归属",
+  "empty": "该时间范围内没有可归属的使用记录。"
+}

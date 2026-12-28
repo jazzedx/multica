@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@multica/core/i18n/react";
@@ -102,6 +102,41 @@ describe("usage board detail table", () => {
     expect(await screen.findByRole("columnheader", { name: "Avg run time" })).toBeTruthy();
     expect((await screen.findAllByText("14m 43s")).length).toBeGreaterThan(0);
     expect(await screen.findByText("Total 2h 27m")).toBeTruthy();
+  });
+});
+
+describe("usage board by-person breakdown", () => {
+  it("shows each person's model distribution with proportional shares", async () => {
+    (apiMock as Record<string, unknown>).getDashboardUsageByPerson = vi.fn().mockResolvedValue([
+      {
+        user_id: "u1", user_name: "Alice", total_seconds: 60, task_count: 4, failed_count: 1, cancelled_count: 0,
+        models: [
+          { provider: "anthropic", model: "claude-opus-5-5", input_tokens: 600, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 },
+          { provider: "anthropic", model: "glm-5.3-flash", input_tokens: 200, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 },
+        ],
+      },
+      {
+        user_id: "", user_name: "", total_seconds: 10, task_count: 1, failed_count: 0, cancelled_count: 0,
+        models: [{ provider: "anthropic", model: "claude-opus-5-5", input_tokens: 100, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 }],
+      },
+    ]);
+
+    renderBoard("usage_by=person");
+
+    expect(await screen.findByRole("columnheader", { name: /Model mix/ })).toBeTruthy();
+    const row = await screen.findByTestId("person-row-u1");
+    expect(row.textContent).toContain("Alice");
+    expect(row.textContent).toContain("4");
+    const mix = within(row).getByTestId("person-model-distribution");
+    const opus = within(mix).getByTestId("person-model-anthropic\u0000claude-opus-5-5");
+    const glm = within(mix).getByTestId("person-model-anthropic\u0000glm-5.3-flash");
+    expect(opus.getAttribute("data-share")).toBe("75");
+    expect(opus.textContent).toContain("75%");
+    expect(glm.getAttribute("data-share")).toBe("25");
+    const bar = opus.querySelector("[aria-hidden='true'] > span") as HTMLElement;
+    expect(bar.style.width).toBe("75%");
+    expect((await screen.findByTestId("person-row-__unattributed__")).textContent).toContain("Unattributed");
+    expect(apiMock).toBeTruthy();
   });
 });
 
