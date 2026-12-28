@@ -111,3 +111,21 @@ func TestSnapshotNeedsIdentity(t *testing.T) {
 		t.Fatal("empty window needs no identity refresh")
 	}
 }
+
+func TestActivitySnapshotOnDemandCooldown(t *testing.T) {
+	s := &activitySnapshotState{}
+	now := time.Now().UTC()
+	if !s.onDemandDue("k", now) {
+		t.Fatal("first check must be due")
+	}
+	s.markOnDemand("k", now)
+	if s.onDemandDue("k", now.Add(30*time.Second)) {
+		t.Fatal("cooldown must suppress the next head check")
+	}
+	if !s.onDemandDue("k", now.Add(activitySnapshotOnDemandCooldown+time.Second)) {
+		t.Fatal("cooldown must expire after the window")
+	}
+	if !s.onDemandDue("other-key", now) {
+		t.Fatal("cooldown is per snapshot key")
+	}
+}

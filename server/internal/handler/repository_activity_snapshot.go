@@ -25,6 +25,11 @@ const (
 	activitySnapshotFanout         = 4
 	activitySnapshotSweepBatch     = 200
 	activityIdentityVersion        = 1
+	// activitySnapshotOnDemandCooldown bounds how often a page request may ask
+	// the code host for a snapshot's newest commit: one head check per minute
+	// per snapshot key keeps the code host quiet while pushes still surface on
+	// the next page poll instead of the next hour boundary.
+	activitySnapshotOnDemandCooldown = 60 * time.Second
 )
 
 // activityHourStart truncates an instant to its UTC hour. The hourly observer
@@ -78,6 +83,7 @@ type activitySnapshot struct {
 type activitySnapshotState struct {
 	mu       sync.Mutex
 	inflight map[string]bool
+	onDemand map[string]time.Time
 }
 
 var activitySnapshotStateInit sync.Mutex
@@ -107,6 +113,27 @@ func (s *activitySnapshotState) begin(key string) bool {
 func (s *activitySnapshotState) end(key string) {
 	s.mu.Lock()
 	delete(s.inflight, key)
+	s.mu.Unlock()
+}
+
+// onDemandDue reports whether a snapshot key may spend one head check against
+// the code host; markOnDemand stamps the cooldown start.
+func (s *activitySnapshotState) onDemandDue(key string, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	last, ok := s.onDemand[key]
+	if !ok || now.Sub(last) >= activitySnapshotOnDemandCooldown {
+		return true
+	}
+	return false
+}
+
+func (s *activitySnapshotState) markOnDemand(key string, now time.Time) {
+	s.mu.Lock()
+	if s.onDemand == nil {
+		s.onDemand = map[string]time.Time{}
+	}
+	s.onDemand[key] = now
 	s.mu.Unlock()
 }
 
@@ -205,6 +232,7 @@ func (h *Handler) cachedRepositoryActivity(
 		return h.cachedActivity(ctx, ws, member, repoID, a, kind, load)
 	}
 	row := activitySnapshot{workspace: ws, repository: repoID, scope: scope, kind: kind, since: a.since, until: a.until}
+	key := row.key()
 	run := func() (repoactivity.History, error) {
 		now := time.Now().UTC()
 		if snap, ok, err := h.loadActivitySnapshot(ctx, row); err == nil && ok {
@@ -212,6 +240,18 @@ func (h *Handler) cachedRepositoryActivity(
 				due := snap
 				due.history = repoactivity.History{}
 				h.triggerActivitySnapshotObserve(due)
+			} else if state := h.activitySnapshotState(); state.onDemandDue(key, now) {
+				// Pushes land between hourly observations. One head check per
+				// cooldown window surfaces a new commit on the next page poll;
+				// a changed head reloads synchronously so this very response
+				// already carries the fresh rows.
+				state.markOnDemand(key, now)
+				observeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+				_ = h.observeActivitySnapshot(observeCtx, snap)
+				cancel()
+				if fresh, ok2, err2 := h.loadActivitySnapshot(ctx, row); err2 == nil && ok2 {
+					snap = fresh
+				}
 			}
 			hist := snap.history
 			// Rows written before the hourly clock carry the second a page was
