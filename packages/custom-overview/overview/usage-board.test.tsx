@@ -111,7 +111,7 @@ describe("usage board by-person breakdown", () => {
       {
         user_id: "u1", user_name: "Alice", total_seconds: 60, task_count: 4, failed_count: 1, cancelled_count: 0,
         models: [
-          { provider: "anthropic", model: "claude-opus-5-5", input_tokens: 600, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 },
+          { provider: "anthropic", model: "claude-opus-5-5", input_tokens: 600, output_tokens: 40, cache_read_tokens: 20, cache_write_tokens: 10 },
           { provider: "anthropic", model: "glm-5.3-flash", input_tokens: 200, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 },
         ],
       },
@@ -124,17 +124,26 @@ describe("usage board by-person breakdown", () => {
     renderBoard("usage_by=person");
 
     expect(await screen.findByRole("columnheader", { name: /Model mix/ })).toBeTruthy();
+    for (const name of ["Input", "Output", "Cache read", "Cache write", "Avg run time"]) {
+      expect(screen.getByRole("columnheader", { name })).toBeTruthy();
+    }
     const row = await screen.findByTestId("person-row-u1");
     expect(row.textContent).toContain("Alice");
     expect(row.textContent).toContain("4");
+    // Input, output, cache read, cache write and the average run time.
+    expect(within(row).getByText("800")).toBeTruthy();
+    expect(within(row).getByText("40")).toBeTruthy();
+    expect(within(row).getByText("20")).toBeTruthy();
+    expect(within(row).getByText("10")).toBeTruthy();
+    expect(within(row).getByText("15s")).toBeTruthy();
     const mix = within(row).getByTestId("person-model-distribution");
     const opus = within(mix).getByTestId("person-model-anthropic\u0000claude-opus-5-5");
     const glm = within(mix).getByTestId("person-model-anthropic\u0000glm-5.3-flash");
-    expect(opus.getAttribute("data-share")).toBe("75");
-    expect(opus.textContent).toContain("75%");
-    expect(glm.getAttribute("data-share")).toBe("25");
+    expect(opus.getAttribute("data-share")).toBe("77");
+    expect(opus.textContent).toContain("77%");
+    expect(glm.getAttribute("data-share")).toBe("23");
     const bar = opus.querySelector("[aria-hidden='true'] > span") as HTMLElement;
-    expect(bar.style.width).toBe("75%");
+    expect(bar.style.width).toBe("77%");
     expect((await screen.findByTestId("person-row-__unattributed__")).textContent).toContain("Unattributed");
     expect(apiMock).toBeTruthy();
   });

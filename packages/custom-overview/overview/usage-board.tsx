@@ -888,7 +888,7 @@ function PersonUsageTable({
     );
   };
   return (
-    <table className="w-full min-w-160 border-collapse text-caption">
+    <table className="w-full min-w-288 border-collapse text-caption">
       <thead className="text-muted-foreground">
         <tr className="border-b">
           <th
@@ -904,6 +904,11 @@ function PersonUsageTable({
           {header("runs", tUsage(($) => $.runs))}
           {header("tokens", tUsage(($) => $.tokens))}
           {header("costUsd", tUsage(($) => $.cost))}
+          {header("input", t(($) => $.usage_input))}
+          {header("output", t(($) => $.usage_output))}
+          {header("cacheRead", t(($) => $.usage_cache_read))}
+          {header("cacheWrite", t(($) => $.usage_cache_write))}
+          {header("avgSeconds", t(($) => $.usage_col_latency))}
         </tr>
       </thead>
       <tbody>
@@ -921,6 +926,18 @@ function PersonUsageTable({
               {formatUsageCost(row)}
               {row.costCoverage === "partial" && <span className="block text-caption text-warning">{t(($) => $.usage_incomplete)}</span>}
               {row.costCoverage === "estimated" && <span className="block text-caption text-muted-foreground">{t(($) => $.usage_estimated)}</span>}
+            </td>
+            <td className={cell}>{formatTokenCount(row.input)}</td>
+            <td className={cell}>{formatTokenCount(row.output)}</td>
+            <td className={cell}>{formatTokenCount(row.cacheRead)}</td>
+            <td className={cell}>{formatTokenCount(row.cacheWrite)}</td>
+            <td className={cell}>
+              {formatLatency(row.avgSeconds)}
+              {row.totalSeconds !== null && (
+                <span className="block text-caption text-muted-foreground">
+                  {t(($) => $.usage_col_total_latency, { value: formatDuration(row.totalSeconds) })}
+                </span>
+              )}
             </td>
           </tr>
         ))}
