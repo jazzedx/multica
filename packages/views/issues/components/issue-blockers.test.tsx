@@ -17,6 +17,8 @@ const relationMocks = vi.hoisted(() => ({
   updateIssue: vi.fn(),
   openModal: vi.fn(),
   duplicates: [] as unknown[],
+  relations: [] as unknown[],
+  deleteRelation: vi.fn(),
 }));
 vi.mock("@multica/core/issues/blockers", () => ({
   useUpdateIssueBlockers: () => ({ mutate: relationMocks.removeBlocker, isPending: false, isError: false, error: null }),
@@ -24,6 +26,10 @@ vi.mock("@multica/core/issues/blockers", () => ({
 }));
 vi.mock("@multica/core/issues/queries", () => ({
   issueDuplicatesOptions: () => ({ queryKey: ["duplicates"], queryFn: async () => ({ duplicate_of: null, duplicates: relationMocks.duplicates }) }),
+  issueRelationsOptions: () => ({ queryKey: ["relations"], queryFn: async () => relationMocks.relations }),
+}));
+vi.mock("@multica/core/issues/relations", () => ({
+  useDeleteIssueRelation: () => ({ mutate: relationMocks.deleteRelation, isPending: false, isError: false, error: null }),
 }));
 vi.mock("@multica/core/modals", () => {
   const state = { open: relationMocks.openModal };
@@ -69,6 +75,8 @@ afterEach(() => {
   relationMocks.updateIssue.mockReset();
   relationMocks.openModal.mockReset();
   relationMocks.duplicates = [];
+  relationMocks.relations = [];
+  relationMocks.deleteRelation.mockReset();
 });
 
 function renderSection(issue: Issue, siblings: Issue[] = []) {

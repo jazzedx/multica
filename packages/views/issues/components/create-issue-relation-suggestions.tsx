@@ -1,0 +1,61 @@
+"use client";
+
+import { useIssueDraftStore } from "@multica/core/issues/stores/draft-store";
+import type { IssueRelationSuggestion } from "@multica/core/types";
+import { useIssueRelationSuggestions } from "./use-issue-relation-suggestions";
+import {
+  IssueRelationSuggestionPanel,
+  type PendingIssueRelation,
+} from "./issue-relation-suggestion-panel";
+
+/**
+ * The create-issue form's relation suggestions (VTX-447). Subscribes to the
+ * draft store on its own so typing in the title does not re-render the
+ * editor-bearing form; the hook debounces the lookup.
+ */
+export function CreateIssueRelationSuggestions({
+  workspaceId,
+  projectId,
+  parentIssueId,
+  attachmentIds,
+  pending,
+  onLink,
+  onUnlink,
+  onClear,
+  onView,
+  onAppend,
+}: {
+  workspaceId: string;
+  projectId?: string | null;
+  parentIssueId?: string | null;
+  attachmentIds: readonly string[];
+  pending: readonly PendingIssueRelation[];
+  onLink: (item: IssueRelationSuggestion) => void;
+  onUnlink: (issueId: string) => void;
+  onClear: () => void;
+  onView: (item: IssueRelationSuggestion) => void;
+  onAppend: (item: IssueRelationSuggestion) => void;
+}) {
+  const title = useIssueDraftStore((s) => s.draft.manual.title);
+  const description = useIssueDraftStore((s) => s.draft.manual.description);
+  const suggestions = useIssueRelationSuggestions({
+    workspaceId,
+    input: { title, description, attachmentIds, projectId, parentIssueId },
+  });
+  return (
+    <IssueRelationSuggestionPanel
+      items={suggestions.items}
+      loading={suggestions.loading}
+      failed={suggestions.failed}
+      pending={pending}
+      onView={onView}
+      onAppend={onAppend}
+      onLink={onLink}
+      onUnlink={onUnlink}
+      onIgnore={() => {
+        suggestions.dismiss();
+        onClear();
+      }}
+    />
+  );
+}

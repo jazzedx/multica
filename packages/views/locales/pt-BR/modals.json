@@ -343,7 +343,28 @@
     "submit_parked": "Criar e pausar",
     "toast_created_parked": "Tarefa criada (pausada em {{status}})",
     "toast_move_todo_and_start": "Mover para A fazer e iniciar",
-    "toast_created_suppressed": "Tarefa criada (não iniciada)"
+    "toast_created_suppressed": "Tarefa criada (não iniciada)",
+    "relation_suggestions": {
+      "title": "Tarefas possivelmente relacionadas",
+      "ignore": "Ignorar sugestões",
+      "failed": "Não foi possível carregar sugestões. Você ainda pode criar a tarefa.",
+      "high_similarity_title": "Possível duplicata: {{identifier}} {{title}}",
+      "view_existing": "Ver tarefa existente",
+      "append_existing": "Anexar à tarefa existente",
+      "link_existing": "Vincular à tarefa existente",
+      "create_anyway": "Criar nova tarefa mesmo assim",
+      "reason_prefix": "Motivo:",
+      "link": "Vincular esta tarefa",
+      "unlink": "Remover vínculo",
+      "append_failed": "Não foi possível anexar à tarefa existente. O rascunho foi mantido.",
+      "types": {
+        "duplicate": "Possível duplicata",
+        "related": "Tarefa relacionada",
+        "parent": "Tarefa pai/filha",
+        "dependency": "Pré-requisito",
+        "weak": "Relacionamento fraco, apenas referência"
+      }
+    }
   },
   "mark_duplicate": {
     "title": "Marcar como duplicada",

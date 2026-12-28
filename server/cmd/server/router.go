@@ -2299,6 +2299,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// (RequireTrigger) and reads see what they see (PreferTrigger).
 					r.With(h.PreferTrigger).Get("/experience-feedback", h.ListExperienceFeedback)
 					r.With(h.PreferTrigger).Get("/experience-feedback/summary", h.GetExperienceFeedbackSummary)
+					r.Post("/issue-relation-suggestions", h.SuggestIssueRelations)
 					r.Get("/experience-feedback/types", h.GetExperienceFeedbackTypes)
 					r.With(h.PreferTrigger).Get("/experience-feedback/reporters", h.ListExperienceFeedbackReporters)
 					r.With(handler.RequireFeedbackWriter, h.RequireTrigger).Post("/experience-feedback", h.CreateExperienceFeedbackItem)
@@ -2837,6 +2838,9 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Get("/children", h.ListChildIssues)
 					r.Get("/delivery-overview", h.GetIssueDeliveryOverview)
 					r.Get("/duplicates", h.ListIssueDuplicates)
+					r.Get("/relations", h.ListIssueRelations)
+					r.Post("/relations", h.CreateIssueRelation)
+					r.Delete("/relations/{relationId}", h.DeleteIssueRelation)
 					r.Get("/labels", h.ListLabelsForIssue)
 					r.Post("/labels", h.AttachLabel)
 					r.Delete("/labels/{labelId}", h.DetachLabel)

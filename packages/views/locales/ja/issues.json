@@ -2628,7 +2628,23 @@
     "add_blocker_hint": "終了後にこのタスクが始まります",
     "add_blocking_hint": "このタスクの終了後に始まります",
     "mark_duplicate_hint": "このタスクはキャンセルされます",
-    "blocking_picker_hint": "このタスクが終了するまで開始できないタスクを選択してください。"
+    "blocking_picker_hint": "このタスクが終了するまで開始できないタスクを選択してください。",
+    "add_related": "関連タスクを追加",
+    "add_related_hint": "既存タスクを関連付ける",
+    "related_tasks": "関連タスク",
+    "related_reason": "理由：{{reason}}",
+    "related_source_suggestion": "出典：タスク作成時の提案から追加",
+    "related_source_manual": "出典：手動で追加",
+    "remove_related": "{{identifier}} との関連を解除",
+    "add_related_picker_title": "関連タスクを追加",
+    "add_related_picker_description": "このタスクに関連付けるタスクを選択してください。",
+    "related_type_label": "関連タイプ",
+    "related_types": {
+      "duplicate": "重複の可能性",
+      "related": "関連タスク",
+      "parent": "親子",
+      "dependency": "前提条件"
+    }
   },
   "waiting": {
     "remove": "{{identifier}} を削除",

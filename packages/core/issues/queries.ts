@@ -226,6 +226,11 @@ export const issueKeys = {
     [...issueKeys.all(wsId), "duplicates"] as const,
   duplicates: (wsId: string, id: string) =>
     [...issueKeys.duplicatesAll(wsId), id] as const,
+  /** Prefix for every per-issue stored relation query (VTX-447). */
+  relationsAll: (wsId: string) =>
+    [...issueKeys.all(wsId), "relations"] as const,
+  relations: (wsId: string, id: string) =>
+    [...issueKeys.relationsAll(wsId), id] as const,
   /** Prefix for every per-parent children query in a workspace. */
   childrenAll: (wsId: string) =>
     [...issueKeys.all(wsId), "children"] as const,
@@ -656,6 +661,15 @@ export function issueDuplicatesOptions(wsId: string, id: string) {
     // Same reason as childIssuesOptions: a mark written while this workspace
     // is not the active realtime subscription would otherwise leave the
     // Infinity-stale snapshot wrong when the issue is opened again.
+    refetchOnMount: "always",
+  });
+}
+
+/** Stored relations on an issue: target, type, reason, source (VTX-447). */
+export function issueRelationsOptions(wsId: string, id: string) {
+  return queryOptions({
+    queryKey: issueKeys.relations(wsId, id),
+    queryFn: () => api.listIssueRelations(id),
     refetchOnMount: "always",
   });
 }

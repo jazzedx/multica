@@ -2722,7 +2722,23 @@
     "add_blocker_hint": "Esta tarea empieza cuando termine",
     "add_blocking_hint": "Empieza cuando termine esta tarea",
     "mark_duplicate_hint": "Cancela esta tarea",
-    "blocking_picker_hint": "Selecciona una tarea que no pueda empezar hasta que termine esta."
+    "blocking_picker_hint": "Selecciona una tarea que no pueda empezar hasta que termine esta.",
+    "add_related": "Añadir tarea relacionada",
+    "add_related_hint": "Vincular una tarea existente",
+    "related_tasks": "Tareas relacionadas",
+    "related_reason": "Motivo: {{reason}}",
+    "related_source_suggestion": "Origen: añadida desde sugerencias al crear",
+    "related_source_manual": "Origen: añadida manualmente",
+    "remove_related": "Quitar relación con {{identifier}}",
+    "add_related_picker_title": "Añadir tarea relacionada",
+    "add_related_picker_description": "Elige una tarea para relacionarla con esta.",
+    "related_type_label": "Tipo de relación",
+    "related_types": {
+      "duplicate": "Posible duplicado",
+      "related": "Tarea relacionada",
+      "parent": "Padre/hija",
+      "dependency": "Requisito previo"
+    }
   },
   "waiting": {
     "remove": "Quitar {{identifier}}",

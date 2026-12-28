@@ -1464,6 +1464,8 @@ func newIssueCreateAttachmentServer(t *testing.T) *issueCreateAttachmentServer {
 				"download_url": "/api/attachments/" + id + "/download",
 				"markdown_url": "https://api.example/api/attachments/" + id + "/download",
 			})
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/issue-relation-suggestions"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{}})
 		case r.Method == http.MethodPost && r.URL.Path == "/api/issues":
 			s.calls = append(s.calls, "create")
 			if err := json.NewDecoder(r.Body).Decode(&s.createBody); err != nil {

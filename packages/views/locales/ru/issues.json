@@ -2916,7 +2916,23 @@
     "add_blocker_hint": "Эта задача начнётся после её завершения",
     "add_blocking_hint": "Она начнётся после завершения этой задачи",
     "mark_duplicate_hint": "Отменяет эту задачу",
-    "blocking_picker_hint": "Выберите задачу, которая не может начаться, пока не завершится эта."
+    "blocking_picker_hint": "Выберите задачу, которая не может начаться, пока не завершится эта.",
+    "add_related": "Добавить связанную задачу",
+    "add_related_hint": "Связать существующую задачу",
+    "related_tasks": "Связанные задачи",
+    "related_reason": "Причина: {{reason}}",
+    "related_source_suggestion": "Источник: добавлено из подсказок при создании",
+    "related_source_manual": "Источник: добавлено вручную",
+    "remove_related": "Убрать связь с {{identifier}}",
+    "add_related_picker_title": "Добавить связанную задачу",
+    "add_related_picker_description": "Выберите задачу, которую нужно связать с этой.",
+    "related_type_label": "Тип связи",
+    "related_types": {
+      "duplicate": "Возможный дубликат",
+      "related": "Связанная задача",
+      "parent": "Родительская/дочерняя",
+      "dependency": "Предварительное условие"
+    }
   },
   "waiting": {
     "remove": "Удалить {{identifier}}",

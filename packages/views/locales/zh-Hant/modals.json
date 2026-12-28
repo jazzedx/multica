@@ -342,7 +342,28 @@
     "submit_parked": "建立並暫存",
     "toast_created_parked": "已建立任務（暫存於{{status}}）",
     "toast_move_todo_and_start": "移至待辦並開始",
-    "toast_created_suppressed": "已建立任務（未啟動執行）"
+    "toast_created_suppressed": "已建立任務（未啟動執行）",
+    "relation_suggestions": {
+      "title": "可能關聯的任務",
+      "ignore": "忽略提示",
+      "failed": "暫無法檢索關聯任務，不影響建立。",
+      "high_similarity_title": "可能重複：{{identifier}} {{title}}",
+      "view_existing": "查看既有任務",
+      "append_existing": "附加到既有任務",
+      "link_existing": "建立關聯",
+      "create_anyway": "仍然建立新任務",
+      "reason_prefix": "關聯原因：",
+      "link": "關聯此任務",
+      "unlink": "取消關聯",
+      "append_failed": "附加到既有任務失敗，草稿已保留。",
+      "types": {
+        "duplicate": "可能重複",
+        "related": "相關任務",
+        "parent": "父子任務",
+        "dependency": "前置相依",
+        "weak": "弱相關，僅供參考"
+      }
+    }
   },
   "mark_duplicate": {
     "title": "標記為重複",

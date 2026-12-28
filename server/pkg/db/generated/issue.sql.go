@@ -421,6 +421,9 @@ cleared_wakeups AS (
 cleared_blockers AS (
  DELETE FROM issue_blocker WHERE workspace_id=$2 AND (issue_id IN (SELECT target.id FROM target) OR blocker_issue_id IN (SELECT target.id FROM target))
 ),
+cleared_relations AS (
+ DELETE FROM issue_relation WHERE workspace_id=$2 AND (issue_id IN (SELECT target.id FROM target) OR target_issue_id IN (SELECT target.id FROM target))
+),
 cleared_child_events_as_parent AS (
  DELETE FROM issue_child_event WHERE parent_id IN (SELECT target.id FROM target)
 ),

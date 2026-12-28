@@ -343,7 +343,28 @@
     "submit_parked": "Create & park",
     "toast_created_parked": "Issue created (paused in {{status}})",
     "toast_move_todo_and_start": "Move to Todo & start",
-    "toast_created_suppressed": "Issue created (not started)"
+    "toast_created_suppressed": "Issue created (not started)",
+    "relation_suggestions": {
+      "title": "Possibly related tasks",
+      "ignore": "Ignore suggestions",
+      "failed": "Suggestions are unavailable. You can still create the task.",
+      "high_similarity_title": "Possibly duplicate: {{identifier}} {{title}}",
+      "view_existing": "View existing task",
+      "append_existing": "Append to existing task",
+      "link_existing": "Link to existing task",
+      "create_anyway": "Create new task anyway",
+      "reason_prefix": "Why:",
+      "link": "Link this task",
+      "unlink": "Remove link",
+      "append_failed": "Could not append to the existing task. Your draft is kept.",
+      "types": {
+        "duplicate": "Possibly duplicate",
+        "related": "Related task",
+        "parent": "Parent/child task",
+        "dependency": "Prerequisite",
+        "weak": "Weakly related, for reference"
+      }
+    }
   },
   "mark_duplicate": {
     "title": "Mark as duplicate",

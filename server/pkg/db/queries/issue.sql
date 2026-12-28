@@ -507,6 +507,9 @@ cleared_wakeups AS (
 cleared_blockers AS (
  DELETE FROM issue_blocker WHERE workspace_id=$2 AND (issue_id IN (SELECT target.id FROM target) OR blocker_issue_id IN (SELECT target.id FROM target))
 ),
+cleared_relations AS (
+ DELETE FROM issue_relation WHERE workspace_id=$2 AND (issue_id IN (SELECT target.id FROM target) OR target_issue_id IN (SELECT target.id FROM target))
+),
 -- The deletes below run while the caller holds the workspace's issue-blocker
 -- graph lock, so each one must be an index lookup on issue_id (MUL-11359). The
 -- child events are cleared in two CTEs: an OR of the two subqueries cannot use

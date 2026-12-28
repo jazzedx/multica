@@ -3540,6 +3540,11 @@ type CreateIssueRequest struct {
 	OriginType *string `json:"origin_type,omitempty"`
 	OriginID   *string `json:"origin_id,omitempty"`
 
+	// Relations are issue_relation rows written atomically with the new issue
+	// (VTX-447). relation_type accepts duplicate|related|parent|dependency;
+	// weak is suggestion-only and rejected with 400 invalid_relation_type.
+	Relations []IssueRelationInput `json:"relations,omitempty"`
+
 	AllowDuplicate         bool `json:"allow_duplicate,omitempty"`
 	PRAutoCompleteDisabled bool `json:"pr_auto_complete_disabled,omitempty"`
 	SuppressRun            bool `json:"suppress_run,omitempty"`
@@ -4016,8 +4021,13 @@ func (h *Handler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 	if !h.validateBlockerVisibility(w, r, wsUUID, blockerIDs) {
 		return
 	}
+	relations, ok := h.parseCreateIssueRelations(w, r, wsUUID, req.Relations)
+	if !ok {
+		return
+	}
 	res, err := h.IssueService.Create(r.Context(), service.IssueCreateParams{
 		BlockedBy:              blockerIDs,
+		Relations:              relations,
 		WorkspaceID:            wsUUID,
 		Title:                  req.Title,
 		Description:            ptrToText(req.Description),

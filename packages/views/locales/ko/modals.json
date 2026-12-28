@@ -342,7 +342,28 @@
     "submit_parked": "생성 후 보류",
     "toast_created_parked": "이슈를 생성했습니다 ({{status}}에서 대기 중)",
     "toast_move_todo_and_start": "할 일로 이동 후 시작",
-    "toast_created_suppressed": "이슈를 생성했습니다 (실행 안 함)"
+    "toast_created_suppressed": "이슈를 생성했습니다 (실행 안 함)",
+    "relation_suggestions": {
+      "title": "관련 가능성이 있는 작업",
+      "ignore": "제안 무시",
+      "failed": "관련 작업을 조회할 수 없습니다. 작업은 계속 만들 수 있습니다.",
+      "high_similarity_title": "중복 가능성: {{identifier}} {{title}}",
+      "view_existing": "기존 작업 보기",
+      "append_existing": "기존 작업에 추가",
+      "link_existing": "기존 작업에 연결",
+      "create_anyway": "그래도 새 작업 만들기",
+      "reason_prefix": "이유:",
+      "link": "이 작업 연결",
+      "unlink": "연결 해제",
+      "append_failed": "기존 작업에 추가하지 못했습니다. 초안은 유지됩니다.",
+      "types": {
+        "duplicate": "중복 가능성",
+        "related": "관련 작업",
+        "parent": "상위/하위 작업",
+        "dependency": "선행 조건",
+        "weak": "약한 관련(참고용)"
+      }
+    }
   },
   "mark_duplicate": {
     "title": "중복으로 표시",
