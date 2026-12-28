@@ -99,6 +99,14 @@
     "qr_title": "Connect your WeLink",
     "qr_description": "Scan the QR code with WeLink, or open the authorization page in a browser.",
     "open_in_browser": "Open the authorization page",
-    "close": "Close"
+    "close": "Close",
+    "status_bound": "Bound",
+    "status_unbound": "Not bound",
+    "status_unavailable": "Not connected",
+    "unavailable_hint": "Contact your platform admin",
+    "personal_account": "Personal account",
+    "connect_card": "Connect",
+    "tab_scan": "Scan to bind",
+    "tab_employee": "Bind with employee number"
   }
 }

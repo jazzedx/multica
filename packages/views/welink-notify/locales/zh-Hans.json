@@ -99,6 +99,14 @@
     "qr_title": "连接你的 WeLink",
     "qr_description": "用 WeLink 扫描二维码，或在浏览器中打开授权页完成授权。",
     "open_in_browser": "在浏览器中打开授权页",
-    "close": "关闭"
+    "close": "关闭",
+    "status_bound": "已绑定",
+    "status_unbound": "未绑定",
+    "status_unavailable": "未接入",
+    "unavailable_hint": "联系平台管理员接入",
+    "personal_account": "个人账号",
+    "connect_card": "连接",
+    "tab_scan": "扫码绑定",
+    "tab_employee": "工号绑定"
   }
 }
