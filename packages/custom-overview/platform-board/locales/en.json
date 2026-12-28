@@ -48,7 +48,10 @@
     "attention": "Needs attention",
     "blocked_tasks": "{{n}} blocked tasks",
     "attention_detail": "Failed runs {{failed}} · at-risk projects {{risk}}",
-    "blocked_tasks_unit": "blocked tasks"
+    "blocked_tasks_unit": "blocked tasks",
+    "cost_coverage": "Cost reporting coverage",
+    "cost_coverage_help": "Tokens with reported cost ÷ all tokens; below 1% the amount is shown as a sub-line only.",
+    "cost_sub": "Cost estimate {{cost}}"
   },
   "trend": {
     "title": "Trend",
@@ -188,14 +191,21 @@
   },
   "models": {
     "title": "Models & cost",
-    "highlight": "{{models}} models · {{tokens}} tokens · estimated cost {{cost}}",
+    "highlight": "{{models}} models · {{tokens}} tokens (non-cached) · cost coverage {{coverage}}",
     "kpi": {
       "tokens": "Token usage",
       "cost": "Estimated cost",
       "cost_help": "Provider-reported cost plus a rate-table estimate; {{runs}} runs did not report cost and are not counted.",
       "models": "Models / providers",
       "uncosted": "Unreported cost",
-      "uncosted_help": "The unreported part is left out of the estimate; the provider's bill is authoritative."
+      "uncosted_help": "The unreported part is left out of the estimate; the provider's bill is authoritative.",
+      "cache_hit_rate": "Cache hit rate",
+      "cache_hit_rate_help": "Cache read ÷ all tokens (input + output + cache read + cache write); prompt-caching reuse efficiency.",
+      "tokens_help": "Input + output, excluding cache read and cache write; see the composition and cache hit rate below.",
+      "tokens_sub": "Input + output",
+      "cost_coverage": "Cost reporting coverage",
+      "cost_coverage_help": "Tokens with reported cost ÷ all tokens; below 1% the amount is shown as a sub-line only.",
+      "cost_sub": "Cost estimate {{cost}}"
     },
     "by_model": "Models · by token share",
     "other_models": "{{n}} more models",
@@ -236,7 +246,11 @@
       "tokens": "Tokens",
       "cost": "Cost",
       "other": "{{n}} more models",
-      "share": "Share"
+      "share": "Share",
+      "non_cache": "Non-cached",
+      "cache": "Cached",
+      "expand": "Show {{model}} breakdown",
+      "collapse": "Hide {{model}} breakdown"
     },
     "usage_title": "Workspace usage · {{workspace}}",
     "usage_trend": "Daily token usage",

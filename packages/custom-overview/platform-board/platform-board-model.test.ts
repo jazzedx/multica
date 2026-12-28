@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { CompanyMemberActivity, CompanyUsageModel, CompanyUsageWorkspace } from "@multica/core/company-usage";
+import zhHans from "./locales/zh-Hans.json";
+import en from "./locales/en.json";
 import {
   activePercent,
   buildPreviousTrend,
@@ -12,8 +14,15 @@ import {
   daysUntil,
   agentUsageRows,
   memberDetailRows,
+  cacheHitRatePercent,
+  costCoverage,
+  formatPercent1,
+  formatUsdGrouped,
+  modelCounts,
   modelDetailRows,
   modelShares,
+  nonCacheTokens,
+  parseModelFamily,
   PLATFORM_BOARD_PERIODS,
   projectUsageRows,
   tokenComposition,
@@ -401,5 +410,95 @@ describe("retired overview measures (VTX-416)", () => {
       key: "",
       name: "No project",
     });
+  });
+});
+
+describe("model families and cost ratios (VTX-481)", () => {
+  it("splits a route prefix from the model family", () => {
+    expect(parseModelFamily("wei-s/claude-opus-5-5")).toEqual({ family: "claude-opus-5-5", route: "wei-s/" });
+    expect(parseModelFamily("claude-opus-5-5")).toEqual({ family: "claude-opus-5-5", route: "" });
+    expect(parseModelFamily("a/b/c")).toEqual({ family: "b/c", route: "a/" });
+    expect(parseModelFamily("trailing/")).toEqual({ family: "trailing/", route: "" });
+    expect(parseModelFamily("")).toEqual({ family: "", route: "" });
+  });
+
+  it("merges routed and direct rows of the same model family", () => {
+    const models = [
+      model({ model: "claude-opus-5-5", input_tokens: 390, output_tokens: 0, uncosted_input_tokens: 390, uncosted_output_tokens: 0 }),
+      model({ model: "wei-s/claude-opus-5-5", input_tokens: 190, output_tokens: 0, uncosted_input_tokens: 190, uncosted_output_tokens: 0 }),
+      model({ provider: "other", model: "claude-opus-5-5", input_tokens: 420, output_tokens: 0, uncosted_input_tokens: 420, uncosted_output_tokens: 0 }),
+    ];
+    const shares = modelShares(models);
+    expect(shares).toHaveLength(2);
+    const claude = shares.find((row) => row.provider === "claude")!;
+    expect(claude.model).toBe("claude-opus-5-5");
+    expect(claude.tokens).toBe(580);
+    expect(claude.share).toBeCloseTo(0.58);
+    expect(claude.routes).toEqual(["wei-s/"]);
+    expect(shares.reduce((sum, row) => sum + row.share, 0)).toBeCloseTo(1);
+
+    const details = modelDetailRows(models);
+    const detail = details.find((row) => row.provider === "claude")!;
+    expect(detail).toMatchObject({ model: "claude-opus-5-5", input: 580, routes: ["wei-s/"] });
+    expect(details.reduce((sum, row) => sum + row.share, 0)).toBeCloseTo(1);
+
+    expect(modelCounts(models)).toEqual({ models: 2, providers: 2 });
+    expect(modelCounts([model({ provider: "", model: "wei-s/m" }), model({ provider: "", model: "m" })])).toEqual({
+      models: 1,
+      providers: 0,
+    });
+  });
+
+  it("computes non-cached tokens and the cache hit rate", () => {
+    const composition = { input: 100, output: 10, cacheRead: 40, cacheWrite: 5, total: 155 };
+    expect(nonCacheTokens(composition)).toBe(110);
+    expect(cacheHitRatePercent(composition)).toBeCloseTo(40 / 155);
+    expect(cacheHitRatePercent({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 })).toBeNull();
+    expect(formatPercent1(0.947)).toBe("94.7%");
+  });
+
+  it("computes cost reporting coverage and handles missing data", () => {
+    expect(costCoverage(null)).toBeNull();
+    expect(costCoverage([])).toBeNull();
+    expect(
+      costCoverage([
+        model({ input_tokens: 100, output_tokens: 0, uncosted_input_tokens: 0, uncosted_output_tokens: 0 }),
+      ]),
+    ).toBe(1);
+    expect(
+      costCoverage([
+        model({ input_tokens: 100, output_tokens: 0, uncosted_input_tokens: 100, uncosted_output_tokens: 0 }),
+      ]),
+    ).toBe(0);
+    expect(
+      costCoverage([
+        model({ input_tokens: 1_000, output_tokens: 0, uncosted_input_tokens: 999, uncosted_output_tokens: 0 }),
+      ]),
+    ).toBeCloseTo(0.001);
+  });
+
+  it("formats USD with thousands separators", () => {
+    expect(formatUsdGrouped(35_019)).toBe("$35,019");
+    expect(formatUsdGrouped(17_135)).toBe("$17,135");
+    expect(formatUsdGrouped(140)).toBe("$140");
+    expect(formatUsdGrouped(12.5)).toBe("$12.50");
+    expect(formatUsdGrouped(0)).toBe("$0.00");
+  });
+});
+
+describe("model and cost locale copy (VTX-481)", () => {
+  it("names the new metrics in both languages", () => {
+    expect(zhHans.models.kpi.cache_hit_rate).toContain("缓存命中率");
+    expect(zhHans.models.kpi.cost_coverage).toContain("覆盖率");
+    expect(zhHans.kpi.cost_coverage).toContain("覆盖率");
+    expect(zhHans.models.detail.non_cache).toBe("非缓存");
+    expect(zhHans.models.detail.cache).toBe("缓存");
+    expect(zhHans.models.highlight).toContain("非缓存");
+    expect(zhHans.models.highlight).toContain("覆盖率");
+    expect(zhHans.models.kpi.tokens_help).toContain("不含缓存读与缓存写");
+    expect(en.models.kpi.cache_hit_rate).toBe("Cache hit rate");
+    expect(en.models.kpi.cost_coverage).toBe("Cost reporting coverage");
+    expect(en.models.detail.non_cache).toBe("Non-cached");
+    expect(en.models.detail.cache).toBe("Cached");
   });
 });
