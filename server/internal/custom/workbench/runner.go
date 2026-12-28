@@ -9,10 +9,16 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// TaskContextType marks a queued agent task as a workbench assistant run. The
-// prompt is assembled server-side by this package and carried in the task
-// context; a client never supplies it.
+// TaskContextType marks a legacy queued agent task as a workbench assistant
+// run. The prompt is assembled server-side by this package and carried in the
+// task context; a client never supplies it. New requests use
+// ChatTurnContextType instead and carry the prompt in a chat_message row.
 const TaskContextType = "workbench_assistant"
+
+// ChatTurnContextType marks the workbench metadata nested under a regular chat
+// task's context.workbench envelope. The prompt lives in the task's user
+// chat_message, so it is not repeated in the context.
+const ChatTurnContextType = "workbench_chat_turn"
 
 // Step kinds: what one queued agent task produces.
 const (
@@ -53,17 +59,25 @@ type Unavailable struct {
 	Retryable bool
 }
 
-// TaskEnqueue asks the platform adapter to insert one queued agent task bound
-// to the given agent and workspace and wake its runtime.
-type TaskEnqueue struct {
-	ID           string
-	Agent        AgentRef
-	WorkspaceID  pgtype.UUID
-	RequesterID  pgtype.UUID
-	Priority     int32
-	Context      []byte
-	SystemPrompt string
-	UserPrompt   string
+// ChatTurnEnqueue asks the platform adapter to create one hidden workbench chat
+// session and enqueue an ordinary chat task under it. The full prompt is
+// written as the task's user chat message, so the daemon executes it through
+// the regular chat claim path without any workbench capability negotiation.
+type ChatTurnEnqueue struct {
+	TaskID      string
+	Agent       AgentRef
+	WorkspaceID pgtype.UUID
+	RequesterID pgtype.UUID
+	Priority    int32
+	Title       string
+	Prompt      string
+	Context     TaskContext
+}
+
+// ChatTurnReceipt reports the rows a workbench chat turn enqueue persisted.
+type ChatTurnReceipt struct {
+	TaskID        string
+	ChatSessionID string
 }
 
 // ErrTaskNotFound signals a task id the runner cannot find.
@@ -90,8 +104,9 @@ type AgentRunner interface {
 	// workspace's bound agent for the kind (falling back to built-in Mika) is
 	// used. Either path also checks that the acting member may invoke it.
 	ResolveAssistant(ctx context.Context, actor Actor, kind string, agentID string) (AgentRef, *Unavailable)
-	// EnqueueTask inserts a queued agent task for a server-built prompt.
-	EnqueueTask(ctx context.Context, req TaskEnqueue) (string, error)
+	// EnqueueWorkbenchChat creates a hidden workbench chat session and enqueues
+	// an ordinary chat task carrying the server-built prompt.
+	EnqueueWorkbenchChat(ctx context.Context, req ChatTurnEnqueue) (ChatTurnReceipt, error)
 	// LoadTask reads one task row by id.
 	LoadTask(ctx context.Context, taskID string) (TaskState, error)
 	// CancelTask cancels a queued or running task.
@@ -102,9 +117,11 @@ type AgentRunner interface {
 // daemon reads Prompt as the full turn prompt when it claims the task.
 type TaskContext struct {
 	Type         string `json:"type"`
+	RequestID    string `json:"request_id,omitempty"`
 	WorkspaceID  string `json:"workspace_id"`
 	RequesterID  string `json:"requester_user_id"`
 	Step         string `json:"step"`
+	Kind         string `json:"kind,omitempty"`
 	ResponseMode string `json:"response_mode"`
 	Intent       string `json:"intent,omitempty"`
 	IssueID      string `json:"issue_id,omitempty"`
@@ -120,12 +137,15 @@ type TaskContext struct {
 	DraftKind              string       `json:"draft_kind,omitempty"`
 	SystemPrompt           string       `json:"system_prompt,omitempty"`
 	UserPrompt             string       `json:"user_prompt,omitempty"`
-	Prompt                 string       `json:"prompt"`
+	Prompt                 string       `json:"prompt,omitempty"`
 	Chain                  []ChainEntry `json:"chain,omitempty"`
 	Deadline               string       `json:"deadline,omitempty"`
-	// ChatSessionID links this assistant turn to one shared chat session; the
-	// terminal reply is appended to that session.
+	// ChatSessionID links this assistant turn to one visible shared chat
+	// session; the terminal reply is appended to that session.
 	ChatSessionID string `json:"chat_session_id,omitempty"`
+	// CarrierChatSessionID is the hidden origin='workbench' session that owns
+	// the chat task executing this turn.
+	CarrierChatSessionID string `json:"carrier_chat_session_id,omitempty"`
 }
 
 // ChainEntry is one ordered result slot of a workbench request. TaskID names
@@ -143,11 +163,22 @@ const (
 	ImmediateImportEmpty  = "empty_project_import"
 )
 
-// ParseTaskContext decodes a workbench assistant task context. It reports
-// false for any other task context.
+// ParseTaskContext decodes a workbench assistant task context. It accepts both
+// the legacy top-level workbench_assistant shape and the new chat turn
+// envelope ({chat_input_actor_type, workbench:{...}}). It reports false for any
+// other task context.
 func ParseTaskContext(raw []byte) (TaskContext, bool) {
 	if len(raw) == 0 {
 		return TaskContext{}, false
+	}
+	var envelope struct {
+		Workbench *TaskContext `json:"workbench"`
+	}
+	if err := json.Unmarshal(raw, &envelope); err == nil && envelope.Workbench != nil {
+		tc := *envelope.Workbench
+		if tc.Type == ChatTurnContextType && strings.TrimSpace(tc.WorkspaceID) != "" && strings.TrimSpace(tc.RequesterID) != "" {
+			return tc, true
+		}
 	}
 	var tc TaskContext
 	if err := json.Unmarshal(raw, &tc); err != nil {
@@ -157,6 +188,27 @@ func ParseTaskContext(raw []byte) (TaskContext, bool) {
 		return TaskContext{}, false
 	}
 	return tc, true
+}
+
+// MarshalChatTurnContext wraps workbench metadata in the standard chat task
+// context envelope ({chat_input_actor_type, workbench}). The service adapter
+// stamps the hidden carrier session id before persisting.
+func MarshalChatTurnContext(tc TaskContext) ([]byte, error) {
+	return json.Marshal(struct {
+		ChatInputActorType string      `json:"chat_input_actor_type"`
+		Workbench          TaskContext `json:"workbench"`
+	}{
+		ChatInputActorType: "member",
+		Workbench:          tc,
+	})
+}
+
+// IsChatCarrierTaskContext reports whether raw is the context of a workbench
+// chat turn executed on a hidden carrier chat session. The task service uses
+// it to skip visible chat side effects on completion, failure and cancel.
+func IsChatCarrierTaskContext(raw []byte) bool {
+	tc, ok := ParseTaskContext(raw)
+	return ok && tc.Type == ChatTurnContextType
 }
 
 // taskResultOutput extracts the final agent output text from a completed

@@ -139,10 +139,7 @@ func TestImportResourcesQueuesAgentWithProjectResources(t *testing.T) {
 	if len(runner.enqueued) != 1 {
 		t.Fatalf("enqueued %d tasks, want 1", len(runner.enqueued))
 	}
-	tc, ok := ParseTaskContext(runner.enqueued[0].Context)
-	if !ok {
-		t.Fatal("enqueued task context is not a workbench task context")
-	}
+	tc := parseEnqueuedContext(t, runner.enqueued[0].Context)
 	if tc.Step != StepImportResources || tc.ResponseMode != ModeProjectImport || tc.Intent != IntentImportResources {
 		t.Fatalf("task context step/mode/intent = %q/%q/%q, want import_resources/project_import/import_resources", tc.Step, tc.ResponseMode, tc.Intent)
 	}

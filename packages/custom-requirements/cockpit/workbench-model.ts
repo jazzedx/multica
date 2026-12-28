@@ -313,6 +313,8 @@ export interface WorkbenchUrlParams {
   docsView?: string | null;
   /** Gaps zone deep-link: `outline` opens the standard-outline coverage view. */
   gapView?: string | null;
+  /** Knowledge review deep-link: highlight the latest extraction batch of one material (`MAT-NNN`). */
+  extract?: string | null;
 }
 
 export const MATERIAL_URL_RE = /^MAT-\d{3,}$/;
@@ -384,6 +386,7 @@ export function workbenchUrl(
   const change = params.change?.trim().toLowerCase();
   const docsView = parseDocsViewParam(params.docsView);
   const gapView = params.gapView?.trim().toLowerCase();
+  const extract = params.extract?.trim().toUpperCase();
   if (project) search.set("project", project);
   if (req) search.set("req", req);
   if (entry) search.set("entry", entry);
@@ -423,6 +426,9 @@ export function workbenchUrl(
   }
   if (change && (KNOWLEDGE_CHANGE_URL_PARAMS as readonly string[]).includes(change)) {
     search.set("change", change);
+  }
+  if (extract && MATERIAL_URL_RE.test(extract)) {
+    search.set("extract", extract);
   }
   if (docsView) search.set("docsView", docsView);
   if (

@@ -311,10 +311,6 @@ func (e Endpoint) Reply(w http.ResponseWriter, r *http.Request, actor Actor) {
 
 	agents, unavailable := e.resolveAssistants(r.Context(), actor, requestAssistantKinds(request), request.AgentID)
 	if unavailable != nil {
-		if unavailable.Reason == ReasonAssistantRuntimeOutdated {
-			e.replyOutdatedAssistant(w, r, request, actor)
-			return
-		}
 		writeJSON(w, http.StatusOK, unavailableReplyForReason(*unavailable))
 		return
 	}

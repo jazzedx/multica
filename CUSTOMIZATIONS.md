@@ -449,8 +449,9 @@ workbench can import files from them as `MAT-NNN` materials.
   assistant agent with a fixed import prompt (`attach_project_resources`) and
   validates the returned `{"materials":[{path,title,materialType,content}]}`
   (max 8, deduped, normalized paths, content capped at 6000 runes, title at
-  120, enum fallback). `outdated.go` reports `reasonAssistantRuntimeOutdated`
-  for this intent because the direct model has no filesystem access.
+  120, enum fallback). Legacy `outdated.go` server-model fallback was retired
+  in MULT-287; `import_resources` now runs as an ordinary chat task like the
+  other intents.
 - `cockpit/research/{model,api,copy,index,research-workbench}.ts(x)` and the
   new `import-resources-dialog.tsx` add `fetchProjectResources` /
   `importProjectResources`, the cold-start and material-header import entries,
@@ -470,6 +471,45 @@ The workbench package tests for this live in
 `assistant_test.go` (`fakeStore.ListProjectResourcesInWorkspace`), and the
 frontend tests in
 `packages/custom-requirements/cockpit/research/{model,import-resources-dialog,research-workbench}.test.*`.
+
+### Workbench assistant rides the ordinary chat chain (MULT-287)
+
+Workbench assistant requests (research Q&A, knowledge drafts, gap scan, spec draft, project import, auto chain)
+are now executed as ordinary chat tasks on hidden `chat_session.origin = 'workbench'` sessions instead of
+quick-create workbench tasks gated by the `workbench-assistant-v1` runtime capability. The server-built prompt
+is written as the task's `role='user'` chat message; the client contract, Poll/Cancel protocol and JSON
+parsing stay unchanged. `h.LLM` remains only as the optional direct parser for attachment-only materials
+without locally extracted text; text materials never require `MULTICA_LLM_*`.
+
+- New `server/internal/custom/workbench` logic: `runner.go` dual-format `TaskContext` (legacy top-level
+  `workbench_assistant` vs nested `workbench` envelope with `type=workbench_chat_turn`),
+  `IsChatCarrierTaskContext`, `MarshalChatTurnContext`, `AgentRunner.EnqueueWorkbenchChat`;
+  `async.go` builds the chat-turn context and enqueues through `EnqueueWorkbenchChat`; `outdated.go` and the
+  runtime-capability / outdated fallback branches are removed; `drafts.go` only uses the direct model for
+  attachment-only materials (returns `reasonModelUnconfigured` when `h.LLM` is absent).
+- `server/internal/handler/workbench_agent.go`: `ResolveAssistant` no longer inspects `runtime.Metadata`;
+  `EnqueueWorkbenchChat` resolves the agent row and delegates to `TaskService.SendWorkbenchChatTurn`;
+  the enqueue log carries `request_id/task_id/carrier_chat_session_id/transcript_chat_session_id/agent_id/kind/step`.
+- `server/internal/service/task_workbench.go`: `SendWorkbenchChatTurn` creates the hidden
+  `origin='workbench'` session, chat task, input owner and prompt user message in one transaction with
+  direct-human attribution, requester timezone, fresh-session pin and post-commit runtime wakeup.
+
+Seams in upstream files:
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/migrations/20261228080023_chat_session_origin.{up,down}.sql` | add `chat_session.origin` (`'chat'` default, CHECK `chat`/`workbench`); down deletes workbench sessions then drops the constraint/column | Low. Additive column, old code ignores it; down removes only hidden rows. |
+| `server/pkg/db/queries/chat.sql` | add `CreateWorkbenchChatSession`; add `AND cs.origin = 'chat'` to `ListChatSessionsByCreator`, `ListAllChatSessionsByCreator`, `GetPublicChatSessionInWorkspace` | Low. One filter per user-facing chat query; hidden sessions stay invisible. |
+| `server/pkg/db/generated/{chat,account_deletion}.sql.go`, `models.go` | sqlc regeneration for `origin` column and the new query (hand-trimmed to the chat-related diff) | Low. Generated code only. |
+| `server/internal/handler/workbench_agent.go` | remove `runtimeHasCapability` gate; replace `EnqueueTask` with `EnqueueWorkbenchChat` via `SendWorkbenchChatTurn` | Low. Adapter only; no workbench logic in handler. |
+| `server/internal/service/task.go` | gate chat completion/failure/cancel/retry side effects on `IsWorkbenchCarrierTask`: skip resume pointer updates, assistant message writes, `chat:done` broadcast, quick actions and auto-retry; add carrier terminal log | **Medium.** In-body hooks in `CompleteTaskWithTransition`, `failTaskWithTransition`, `CancelTaskWithResult`; additive guards around existing chat side effects, re-apply if upstream rewrites these terminal paths. Legacy `workbench_assistant` tasks are unaffected because `IsWorkbenchCarrierTask` only matches the new chat-turn envelope. |
+| `server/internal/handler/daemon.go` | inside the chat claim branch, parse `workbench.ParseTaskContext(task.Context)` and, when `attach_project_resources` is set with a project id in the same workspace, use that project id for `resolveClaimProjectContext` (the hidden carrier session itself has no `project_id`) | **Medium.** In-body hook in the chat claim branch beside the existing `chatRunProjectID` call; workspace equality is checked before mounting project resources, and ordinary chat tasks without workbench metadata are unchanged. |
+
+Tests for this live in `server/internal/custom/workbench/{chat_runner,async,assistant,drafts,chat_session}_test.go`,
+`server/internal/service/task_workbench_test.go` (carrier enqueue, hidden-session filtering, silent completion/failure/cancel,
+visible transcript idempotency) and `server/internal/handler/workbench_agent_test.go` (runtime without `workbench-assistant-v1`,
+HTTP `/api/workbench/assistant` + `/knowledge-drafts` enqueue, carrier claim project resources); docs in
+`docs/workbench-assistant-agent.md`.
 
 ## server/internal/custom/stationflow retired (CUST-7, nine-station pipeline)
 

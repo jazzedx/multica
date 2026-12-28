@@ -16,12 +16,14 @@ import (
 // mirroring the async agent path.
 type pendingRunner struct {
 	unavailable   *Unavailable
-	enqueued      []TaskEnqueue
+	enqueued      []ChatTurnEnqueue
 	tasks         map[string]TaskState
 	cancelled     []string
 	resolvedKinds []string
 	resolvedIDs   []string
 }
+
+const testCarrierChatSessionID = "e3e3e3e3-e3e3-e3e3-e3e3-e3e3e3e3e3e3"
 
 func (r *pendingRunner) ResolveAssistant(_ context.Context, _ Actor, kind string, agentID string) (AgentRef, *Unavailable) {
 	r.resolvedKinds = append(r.resolvedKinds, kind)
@@ -32,13 +34,19 @@ func (r *pendingRunner) ResolveAssistant(_ context.Context, _ Actor, kind string
 	return AgentRef{Name: "Mika"}, nil
 }
 
-func (r *pendingRunner) EnqueueTask(_ context.Context, req TaskEnqueue) (string, error) {
+func (r *pendingRunner) EnqueueWorkbenchChat(_ context.Context, req ChatTurnEnqueue) (ChatTurnReceipt, error) {
 	if r.tasks == nil {
 		r.tasks = map[string]TaskState{}
 	}
 	r.enqueued = append(r.enqueued, req)
-	r.tasks[req.ID] = TaskState{ID: req.ID, Status: "queued", Context: req.Context}
-	return req.ID, nil
+	tc := req.Context
+	tc.CarrierChatSessionID = testCarrierChatSessionID
+	raw, err := MarshalChatTurnContext(tc)
+	if err != nil {
+		return ChatTurnReceipt{}, err
+	}
+	r.tasks[req.TaskID] = TaskState{ID: req.TaskID, Status: "queued", Context: raw}
+	return ChatTurnReceipt{TaskID: req.TaskID, ChatSessionID: testCarrierChatSessionID}, nil
 }
 
 func (r *pendingRunner) LoadTask(_ context.Context, taskID string) (TaskState, error) {
@@ -87,6 +95,28 @@ func cancelAssistant(t *testing.T, endpoint Endpoint, requestID string) *testuti
 	}, req)
 }
 
+func marshalEnqueuedContext(t *testing.T, tc TaskContext) []byte {
+	t.Helper()
+	raw, err := MarshalChatTurnContext(tc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func parseEnqueuedContext(t *testing.T, tc TaskContext) TaskContext {
+	t.Helper()
+	raw, err := MarshalChatTurnContext(tc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, ok := ParseTaskContext(raw)
+	if !ok {
+		t.Fatal("enqueued task context is not a workbench task context")
+	}
+	return parsed
+}
+
 func TestReplySubmitsAgentTaskAndPollsUntilCompleted(t *testing.T) {
 	store := workbenchStore(t)
 	runner := &pendingRunner{}
@@ -100,8 +130,11 @@ func TestReplySubmitsAgentTaskAndPollsUntilCompleted(t *testing.T) {
 	if len(runner.enqueued) != 1 {
 		t.Fatalf("enqueued %d tasks, want 1", len(runner.enqueued))
 	}
-	if runner.enqueued[0].SystemPrompt != systemPrompt {
+	if runner.enqueued[0].Context.SystemPrompt != systemPrompt {
 		t.Fatal("server system prompt was not used for the agent task")
+	}
+	if !strings.Contains(runner.enqueued[0].Prompt, systemPrompt) {
+		t.Fatal("server system prompt was not delivered in the chat prompt")
 	}
 
 	var waiting pendingReply
@@ -158,12 +191,12 @@ func TestPollReportsAgentTaskFailuresAndTimeout(t *testing.T) {
 		var pending pendingReply
 		callAssistant(t, endpoint, question()).Want(http.StatusOK).JSON(&pending)
 		for id, task := range runner.tasks {
-			var tc TaskContext
-			if err := json.Unmarshal(task.Context, &tc); err != nil {
-				t.Fatal(err)
+			tc, ok := ParseTaskContext(task.Context)
+			if !ok {
+				t.Fatal("task context is not a workbench task context")
 			}
 			tc.Deadline = time.Now().Add(-time.Second).UTC().Format(time.RFC3339Nano)
-			encoded, _ := json.Marshal(tc)
+			encoded, _ := MarshalChatTurnContext(tc)
 			task.Context = encoded
 			runner.tasks[id] = task
 		}
@@ -196,10 +229,7 @@ func TestKnowledgeDraftsAsyncSubmissionPollsUntilCompleted(t *testing.T) {
 	if len(runner.enqueued) != 1 {
 		t.Fatalf("enqueued %d tasks, want 1", len(runner.enqueued))
 	}
-	tc, ok := ParseTaskContext(runner.enqueued[0].Context)
-	if !ok {
-		t.Fatal("enqueued task context is not a workbench task context")
-	}
+	tc := parseEnqueuedContext(t, runner.enqueued[0].Context)
 	if tc.Step != StepDrafts || tc.ResponseMode != ModeDraftsEndpoint {
 		t.Fatalf("task context step/mode = %q/%q, want %q/%q", tc.Step, tc.ResponseMode, StepDrafts, ModeDraftsEndpoint)
 	}
@@ -255,12 +285,12 @@ func TestKnowledgeDraftsAsyncFailuresReturnActionableReasons(t *testing.T) {
 		var pending pendingReply
 		callDrafts(t, endpoint, draftQuestion()).Want(http.StatusOK).JSON(&pending)
 		for id, task := range runner.tasks {
-			var tc TaskContext
-			if err := json.Unmarshal(task.Context, &tc); err != nil {
-				t.Fatal(err)
+			tc, ok := ParseTaskContext(task.Context)
+			if !ok {
+				t.Fatal("task context is not a workbench task context")
 			}
 			tc.Deadline = time.Now().Add(-time.Second).UTC().Format(time.RFC3339Nano)
-			encoded, _ := json.Marshal(tc)
+			encoded, _ := MarshalChatTurnContext(tc)
 			task.Context = encoded
 			runner.tasks[id] = task
 		}
@@ -286,8 +316,8 @@ func TestCancelCancelsSubmittedAgentRuns(t *testing.T) {
 	if out["cancelled"] != true {
 		t.Fatalf("cancel response = %+v, want cancelled=true", out)
 	}
-	if len(runner.cancelled) != 1 || runner.cancelled[0] != runner.enqueued[0].ID {
-		t.Fatalf("cancelled = %v, want the submitted task %q", runner.cancelled, runner.enqueued[0].ID)
+	if len(runner.cancelled) != 1 || runner.cancelled[0] != runner.enqueued[0].TaskID {
+		t.Fatalf("cancelled = %v, want the submitted task %q", runner.cancelled, runner.enqueued[0].TaskID)
 	}
 }
 
@@ -309,15 +339,12 @@ func TestClientCannotInjectAgentPromptOrModel(t *testing.T) {
 	if len(runner.enqueued) != 1 {
 		t.Fatalf("enqueued %d tasks, want 1", len(runner.enqueued))
 	}
-	tc, ok := ParseTaskContext(runner.enqueued[0].Context)
-	if !ok {
-		t.Fatal("task context is not a workbench task context")
-	}
+	tc := parseEnqueuedContext(t, runner.enqueued[0].Context)
 	if tc.WorkspaceID != testWorkspaceID || tc.RequesterID != testUserID {
 		t.Fatalf("task context binding = %s/%s", tc.WorkspaceID, tc.RequesterID)
 	}
-	if strings.Contains(tc.UserPrompt, "注入内容") || strings.Contains(tc.Prompt, "attacker-model") {
-		t.Fatalf("client-supplied prompt or model leaked into the task prompt:\n%s", tc.Prompt)
+	if strings.Contains(runner.enqueued[0].Prompt, "注入内容") || strings.Contains(runner.enqueued[0].Prompt, "attacker-model") {
+		t.Fatalf("client-supplied prompt or model leaked into the task prompt:\n%s", runner.enqueued[0].Prompt)
 	}
 	if tc.SystemPrompt != systemPrompt {
 		t.Fatal("client request replaced the fixed server system prompt")
@@ -354,7 +381,7 @@ func TestAssistantQuestionReportsOutdatedRuntimeWithoutEnqueue(t *testing.T) {
 	}
 }
 
-func TestAssistantExtractDraftsIntentFallsBackToServerModelOnOutdatedRuntime(t *testing.T) {
+func TestAssistantExtractDraftsIntentReportsOutdatedRuntimeWithoutServerFallback(t *testing.T) {
 	store := projectWorkbenchStore(t)
 	model := &fakeModel{
 		enabled: true,
@@ -372,7 +399,7 @@ func TestAssistantExtractDraftsIntentFallsBackToServerModelOnOutdatedRuntime(t *
 		t.Run(tc.name, func(t *testing.T) {
 			model.calls = 0
 			runner.enqueued = nil
-			var out assistantIntentAvailableReply
+			var out unavailableReply
 			callAssistant(t, Endpoint{Store: store, Runner: runner, Model: model}, map[string]any{
 				"projectId": testProjectID,
 				"intent":    tc.intent,
@@ -382,17 +409,14 @@ func TestAssistantExtractDraftsIntentFallsBackToServerModelOnOutdatedRuntime(t *
 					"materialIds": []string{"MAT-001"},
 				},
 			}).Want(http.StatusOK).JSON(&out)
-			if !out.Available || out.Intent != IntentExtractDrafts || len(out.Entries) != 1 {
-				t.Fatalf("response = %+v, want one server-side extracted draft", out)
-			}
-			if out.Entries[0].Source != "MAT-001" {
-				t.Fatalf("draft source = %q, want canonical MAT-001", out.Entries[0].Source)
+			if out.Available || out.Reason != ReasonAssistantRuntimeOutdated || out.Retryable {
+				t.Fatalf("response = %+v, want non-retryable outdated runtime reason", out)
 			}
 			if len(runner.enqueued) != 0 {
-				t.Fatalf("enqueued = %d, want none for an outdated runtime", len(runner.enqueued))
+				t.Fatalf("enqueued = %d, want none for an unavailable runtime", len(runner.enqueued))
 			}
-			if model.calls != 1 {
-				t.Fatalf("model calls = %d, want 1 server-side extraction", model.calls)
+			if model.calls != 0 {
+				t.Fatalf("model calls = %d, want 0: outdated runtime must not trigger server model fallback", model.calls)
 			}
 		})
 	}
