@@ -230,6 +230,56 @@ export function changeOf(current: number | null | undefined, previous: number | 
   return current - previous;
 }
 
+export type AttentionSource = "blocked" | "failedRuns" | "atRisk";
+
+export interface AttentionSummary {
+  value: number;
+  source: AttentionSource;
+  previous: number | null;
+}
+
+/** Non-negative finite metric, or 0 for missing / unreadable input. */
+function attentionValue(value: number | null | undefined): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return 0;
+  return value;
+}
+
+function attentionPrevious(value: number | null | undefined): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return null;
+  return value;
+}
+
+/**
+ * The "needs attention" KPI: the largest of blocked tasks, failed runs and
+ * at-risk projects. Ties keep the first in fixed order
+ * blocked → failedRuns → atRisk; previous follows the winning source.
+ */
+export function attentionSummary(input: {
+  blocked: number | null | undefined;
+  runsFailed: number | null | undefined;
+  atRisk: number | null | undefined;
+  previousBlocked?: number | null;
+  previousRunsFailed?: number | null;
+  previousAtRisk?: number | null;
+}): AttentionSummary {
+  let value = attentionValue(input.blocked);
+  let source: AttentionSource = "blocked";
+  let previous = attentionPrevious(input.previousBlocked);
+  const failedRuns = attentionValue(input.runsFailed);
+  if (failedRuns > value) {
+    value = failedRuns;
+    source = "failedRuns";
+    previous = attentionPrevious(input.previousRunsFailed);
+  }
+  const atRisk = attentionValue(input.atRisk);
+  if (atRisk > value) {
+    value = atRisk;
+    source = "atRisk";
+    previous = attentionPrevious(input.previousAtRisk);
+  }
+  return { value, source, previous };
+}
+
 /** Difference of two rates in percentage points. */
 export function rateChangeOf(
   current: number | null | undefined,

@@ -5,6 +5,7 @@ import zhHans from "./locales/zh-Hans.json";
 import en from "./locales/en.json";
 import {
   activePercent,
+  attentionSummary,
   buildPreviousTrend,
   buildTrend,
   changeOf,
@@ -580,5 +581,67 @@ describe("model and cost locale copy (VTX-481)", () => {
     expect(en.models.kpi.cost_coverage).toBe("Cost reporting coverage");
     expect(en.models.detail.non_cache).toBe("Non-cached");
     expect(en.models.detail.cache).toBe("Cached");
+  });
+});
+
+describe("attentionSummary (VTX-482)", () => {
+  it("takes the largest metric and breaks ties in fixed order", () => {
+    expect(attentionSummary({ blocked: 0, runsFailed: 1563, atRisk: 2 })).toEqual({
+      value: 1563,
+      source: "failedRuns",
+      previous: null,
+    });
+    expect(attentionSummary({ blocked: 5, runsFailed: 1563, atRisk: 2 }).source).toBe("failedRuns");
+    expect(attentionSummary({ blocked: 7, runsFailed: 3, atRisk: 2 })).toEqual({
+      value: 7,
+      source: "blocked",
+      previous: null,
+    });
+    expect(attentionSummary({ blocked: 0, runsFailed: 0, atRisk: 0 })).toEqual({
+      value: 0,
+      source: "blocked",
+      previous: null,
+    });
+    expect(attentionSummary({ blocked: null, runsFailed: undefined, atRisk: Number.NaN })).toEqual({
+      value: 0,
+      source: "blocked",
+      previous: null,
+    });
+    expect(attentionSummary({ blocked: 5, runsFailed: 5, atRisk: 5 }).source).toBe("blocked");
+    expect(attentionSummary({ blocked: 2, runsFailed: 5, atRisk: 5 }).source).toBe("failedRuns");
+    expect(attentionSummary({ blocked: -3, runsFailed: 4, atRisk: 1 }).value).toBe(4);
+  });
+
+  it("follows the winning source for the previous period", () => {
+    expect(
+      attentionSummary({
+        blocked: 5,
+        runsFailed: 1563,
+        atRisk: 2,
+        previousBlocked: 3,
+        previousRunsFailed: 1400,
+        previousAtRisk: 1,
+      }),
+    ).toEqual({ value: 1563, source: "failedRuns", previous: 1400 });
+    expect(
+      attentionSummary({ blocked: 7, runsFailed: 3, atRisk: 2, previousBlocked: 4, previousRunsFailed: 5 }),
+    ).toEqual({ value: 7, source: "blocked", previous: 4 });
+  });
+});
+
+describe("page order and aggregate copy (VTX-482)", () => {
+  it("names the attention source and moves the members subtitle in both languages", () => {
+    expect(zhHans.kpi.attention_source).toEqual({
+      blocked: "阻塞任务",
+      failedRuns: "失败运行",
+      atRisk: "有风险项目",
+    });
+    expect(en.kpi.attention_source).toEqual({
+      blocked: "Blocked tasks",
+      failedRuns: "Failed runs",
+      atRisk: "At-risk projects",
+    });
+    expect(zhHans.members.by_workspace).toBe("按工作区 · 点行看成员明细（页面末尾）");
+    expect(en.members.by_workspace).toBe("By workspace · select a row for member detail (end of page)");
   });
 });

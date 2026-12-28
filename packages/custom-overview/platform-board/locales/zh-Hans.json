@@ -51,7 +51,12 @@
     "blocked_tasks_unit": "个任务阻塞",
     "cost_coverage": "费用上报覆盖率",
     "cost_coverage_help": "已上报费用的 Token ÷ 总 Token；覆盖率低于 1% 时，金额只作副行参考。",
-    "cost_sub": "费用估算 {{cost}}"
+    "cost_sub": "费用估算 {{cost}}",
+    "attention_source": {
+      "blocked": "阻塞任务",
+      "failedRuns": "失败运行",
+      "atRisk": "有风险项目"
+    }
   },
   "trend": {
     "title": "趋势",
@@ -298,7 +303,7 @@
       "members": "成员总数",
       "active": "活跃成员"
     },
-    "by_workspace": "按工作区 · 点行看成员明细",
+    "by_workspace": "按工作区 · 点行看成员明细（页面末尾）",
     "table": {
       "workspace": "工作区",
       "member": "成员",
