@@ -316,13 +316,27 @@
       "additions": "Added",
       "deletions": "Deleted",
       "repositories": "Repos",
-      "models": "Models used"
+      "models": "Models used",
+      "created_done": "Created / done",
+      "completion_short": "Completion rate",
+      "runs_short": "Runs (ok)",
+      "expand": "Expand"
     },
     "success_short": "{{pct}}% ok",
     "unattributed": "Unattributed",
     "nameless": "Unnamed member",
     "empty": "No member activity in this period.",
     "note": "A member combines task, contribution, comment, run, usage and code figures from the same period; each side is unavailable when its read failed.",
-    "other": "{{n}} more workspaces"
+    "other": "{{n}} more workspaces",
+    "only_active": "Active members only",
+    "active_summary": "{{workspace}} · {{active}} active / {{total}} members",
+    "folded_rest": "{{n}} more members had no activity this period (including service accounts such as test; collapsed by default)",
+    "expand_all": "Show all {{n}}",
+    "collapse": "Collapse",
+    "expand_row": "Show details",
+    "collapse_row": "Hide details",
+    "line_delta": "± lines",
+    "line_delta_note": "Generated files not filtered",
+    "models_more": "+{{n}}"
   }
 }

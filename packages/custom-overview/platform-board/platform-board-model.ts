@@ -676,6 +676,49 @@ export function memberDetailRows(
   return list;
 }
 
+/** 万制紧凑行数：9,999 / 1万 / 29.6万 / 1.2亿。负值保留负号。 */
+export function formatLineCount(value: number): string {
+  if (!Number.isFinite(value)) return "—";
+  const abs = Math.abs(value);
+  if (abs < 10_000) return value.toLocaleString("en-US");
+  if (abs < 100_000_000) return `${trimLineDecimal(value / 10_000)}万`;
+  return `${trimLineDecimal(value / 100_000_000)}亿`;
+}
+
+function trimLineDecimal(value: number): string {
+  return value.toFixed(1).replace(/\.0$/, "");
+}
+
+/** 成员是否在周期内有活动（任务 / 运行 / 评论 / Token / 提交任一 > 0）。 */
+export function isActiveMemberRow(row: MemberDetailRow): boolean {
+  const stat = row.stat;
+  const taskActive =
+    stat !== null && (stat.issues_created > 0 || stat.issues_done > 0 || stat.issues_completed > 0);
+  const interactActive = stat !== null && (stat.runs > 0 || stat.comments > 0);
+  return taskActive || interactActive || row.tokens > 0 || (row.code?.commits ?? 0) > 0;
+}
+
+/** 成员是否非人工账号：账号类型为 service/test，或成员名册可读但该用户不在名册内。 */
+export function isNonHumanMemberRow(row: MemberDetailRow, statsAvailable: boolean): boolean {
+  const kind = row.stat ? (row.stat as { kind?: unknown }).kind : undefined;
+  if (typeof kind === "string" && (kind === "service" || kind === "test")) return true;
+  return statsAvailable && row.userId !== "" && row.stat === null;
+}
+
+/** 按默认展示规则把成员明细行分为默认展示与底部聚合两组，保持原排序。 */
+export function splitMemberDetailRows(
+  rows: readonly MemberDetailRow[],
+  statsAvailable: boolean,
+): { active: MemberDetailRow[]; folded: MemberDetailRow[] } {
+  const active: MemberDetailRow[] = [];
+  const folded: MemberDetailRow[] = [];
+  for (const row of rows) {
+    if (isNonHumanMemberRow(row, statsAvailable) || !isActiveMemberRow(row)) folded.push(row);
+    else active.push(row);
+  }
+  return { active, folded };
+}
+
 /** One day of a workspace's token usage on the report's date axis. */
 export interface UsageDayPoint {
   date: string;

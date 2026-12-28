@@ -13,7 +13,12 @@ import {
   dateTickIndexes,
   daysUntil,
   agentUsageRows,
+  formatLineCount,
+  isActiveMemberRow,
+  isNonHumanMemberRow,
   memberDetailRows,
+  splitMemberDetailRows,
+  type MemberDetailRow,
   cacheHitRatePercent,
   costCoverage,
   formatPercent1,
@@ -410,6 +415,81 @@ describe("retired overview measures (VTX-416)", () => {
       key: "",
       name: "No project",
     });
+  });
+});
+
+describe("member detail activity split", () => {
+  const stat = (overrides: Record<string, unknown> = {}) => ({
+    user_id: "u1",
+    user_name: "Alice",
+    issues_created: 0,
+    issues_done: 0,
+    issues_completed: 0,
+    priority_score: 0,
+    priority_score_completed: 0,
+    comments: 0,
+    runs: 0,
+    runs_succeeded: 0,
+    runs_failed: 0,
+    ...overrides,
+  });
+  const row = (overrides: Partial<MemberDetailRow> = {}): MemberDetailRow => ({
+    userId: "u1",
+    name: "Alice",
+    stat: stat() as MemberDetailRow["stat"],
+    code: null,
+    models: [],
+    tokens: 0,
+    cost: 0,
+    ...overrides,
+  });
+
+  it("formats line counts in ten-thousands and hundred-millions", () => {
+    expect(formatLineCount(0)).toBe("0");
+    expect(formatLineCount(9_999)).toBe("9,999");
+    expect(formatLineCount(10_000)).toBe("1万");
+    expect(formatLineCount(52_000)).toBe("5.2万");
+    expect(formatLineCount(296_000)).toBe("29.6万");
+    expect(formatLineCount(100_000_000)).toBe("1亿");
+    expect(formatLineCount(120_000_000)).toBe("1.2亿");
+    expect(formatLineCount(-52_000)).toBe("-5.2万");
+    expect(formatLineCount(Number.NaN)).toBe("—");
+  });
+
+  it("treats tasks, runs, comments, tokens or commits as activity", () => {
+    expect(isActiveMemberRow(row({ stat: stat({ issues_created: 1 }) as MemberDetailRow["stat"] }))).toBe(true);
+    expect(isActiveMemberRow(row({ stat: stat({ issues_completed: 1 }) as MemberDetailRow["stat"] }))).toBe(true);
+    expect(isActiveMemberRow(row({ stat: stat({ runs: 1 }) as MemberDetailRow["stat"] }))).toBe(true);
+    expect(isActiveMemberRow(row({ stat: stat({ comments: 1 }) as MemberDetailRow["stat"] }))).toBe(true);
+    expect(isActiveMemberRow(row({ tokens: 1 }))).toBe(true);
+    expect(isActiveMemberRow(row({ code: { user_id: "u1", commits: 1, additions: 0, deletions: 0, repositories: 0 } }))).toBe(true);
+    expect(isActiveMemberRow(row())).toBe(false);
+    expect(isActiveMemberRow(row({ stat: null, code: null, tokens: 0 }))).toBe(false);
+  });
+
+  it("folds service and test accounts and users outside the member roster", () => {
+    expect(isNonHumanMemberRow(row({ stat: stat({ kind: "service", runs: 5 }) as MemberDetailRow["stat"] }), true)).toBe(true);
+    expect(isNonHumanMemberRow(row({ stat: stat({ kind: "test", runs: 5 }) as MemberDetailRow["stat"] }), true)).toBe(true);
+    expect(isNonHumanMemberRow(row({ stat: stat({ kind: "human" }) as MemberDetailRow["stat"] }), true)).toBe(false);
+    expect(isNonHumanMemberRow(row({ stat: null }), true)).toBe(true);
+    expect(isNonHumanMemberRow(row({ stat: null }), false)).toBe(false);
+    expect(isNonHumanMemberRow(row({ userId: "", stat: null }), true)).toBe(false);
+  });
+
+  it("splits active and folded rows while keeping their order", () => {
+    const rows = [
+      row({ userId: "u1", name: "Alice", stat: stat({ issues_created: 3 }) as MemberDetailRow["stat"] }),
+      row({ userId: "u2", name: "Bob", tokens: 10 }),
+      row({ userId: "u3", name: "Zed" }),
+      row({ userId: "u-svc", name: "test-bot", stat: stat({ kind: "service", runs: 5 }) as MemberDetailRow["stat"] }),
+      row({ userId: "u4", name: "Carol", stat: null, tokens: 5 }),
+    ];
+    const { active, folded } = splitMemberDetailRows(rows, true);
+    expect(active.map((entry) => entry.userId)).toEqual(["u1", "u2"]);
+    expect(folded.map((entry) => entry.userId)).toEqual(["u3", "u-svc", "u4"]);
+    const unreadable = splitMemberDetailRows(rows, false);
+    expect(unreadable.active.map((entry) => entry.userId)).toEqual(["u1", "u2", "u4"]);
+    expect(unreadable.folded.map((entry) => entry.userId)).toEqual(["u3", "u-svc"]);
   });
 });
 
