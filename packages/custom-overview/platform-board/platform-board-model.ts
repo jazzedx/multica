@@ -71,6 +71,36 @@ export function workspaceCompany(row: Pick<CompanyUsageWorkspace, "owner_email">
   return companyOfEmail(row.owner_email);
 }
 
+/** 工作区显示名：name 优先，其次 slug；都为空返回 ""，由组件换成「未命名工作区」。 */
+export function workspaceName(
+  row: Pick<CompanyUsageWorkspace, "name" | "slug">,
+): string {
+  return row.name.trim() || row.slug.trim();
+}
+
+/** 所有者显示名：owner_name 优先，其次 owner_email 的 @ 前缀；都无返回 ""。 */
+export function ownerDisplayName(
+  row: Pick<CompanyUsageWorkspace, "owner_name" | "owner_email">,
+): string {
+  const name = row.owner_name.trim();
+  if (name) return name;
+  const email = row.owner_email.trim();
+  const at = email.indexOf("@");
+  return at > 0 ? email.slice(0, at) : "";
+}
+
+/** hover 内容：名称 · [公司全名 · ]所有者名；空段过滤。 */
+export function workspaceTitle(
+  name: string,
+  owner: string,
+  companyFullName: string | null,
+): string {
+  return [name, companyFullName ?? "", owner]
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(" · ");
+}
+
 export function workspaceMatchesCompany(
   row: Pick<CompanyUsageWorkspace, "owner_email">,
   company: CompanyFilter,

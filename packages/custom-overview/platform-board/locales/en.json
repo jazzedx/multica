@@ -12,7 +12,7 @@
   "empty_description": "No workspace matches the current company and scope filters.",
   "partial_note": "Measures that could not be read show as unavailable, never as zero.",
   "you_are_in": "You're in",
-  "owner_tag": "Owner: {{name}}",
+  "unnamed_workspace": "Untitled workspace",
   "controls": {
     "company_label": "Company",
     "company_all": "All companies",
