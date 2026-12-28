@@ -1880,3 +1880,23 @@ and `POST /api/workbench/knowledge-drafts` are unchanged.
 | `packages/custom-requirements/cockpit/docs/{docs-chat-shell.tsx,scenario-model.ts,scenario-switcher.tsx,copy.ts}` | view state machine, promoted shell header, scenario-aware placeholder/hint, aligned starter/empty/sidebar/replay copy | Low. Own custom package. |
 
 Known difference (not implemented this round): the prototype note 「智能体决定可用场景与产物形态」 has no backend capability matrix (`/api/workbench/assistant/config` only exposes agents and per-kind bindings), so all five scenarios remain selectable for every agent; no misleading footnote is shown in the scenario menu.
+
+## 文档工作台进入默认新会话 + 其他场景分类（MULT-291）
+
+文档工作台主聊天视图进入/刷新时默认落到新对话空态（清共享 `activeSessionId` 与 `DRAFT_NEW_SESSION` 草稿槽，`?view=review` 专注审阅入口除外；内部二级视图与对话往返不重置，显式 `?scenario=` / `?req=` / `?reqs=` / `?reqPending=` 入口语义保持）。会话场景增加只读分类「其他」：仅显式绑定五个写作场景的会话归属对应场景，无绑定/非法/跨项目会话归入「其他」；侧栏「最近对话」标注会话所属场景，选中「其他」会话时场景区显示「其他」，右侧渲染专用面板（来源说明、会话概要、新开文档场景/转为写作场景），不渲染 PRD / session-transcript / 拆分产物与生成中/旧错误条；输入区拦截发送、不调用 `/api/workbench/assistant`、不写绑定。场景绑定本轮保留浏览器 `localStorage`，不做服务端持久化（无后端/表/迁移/API 改动）。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/views/chat/components/chat-thread-list.tsx` | 可选 prop `renderRowMeta?: (session: ChatSession) => ReactNode`，在行第二行元信息区开头渲染附加标记；不传时行渲染与现状完全一致 | Low. 上游可选接缝，默认 undefined 行为不变；无自定义逻辑进入上游。 |
+| `packages/views/chat/components/chat-thread-list.test.tsx` | 新增 `renderRowMeta` 有/无对照测试 | Low. 仅测试。 |
+| `packages/custom-requirements/pipeline-console/chat-surface.tsx` | `ChatSessionsRail` 新增可选 `renderSessionMeta` 并透传为 `ChatThreadList` 的 `renderRowMeta` | Low. 自有定制包薄适配，既有调用方零影响。 |
+| `packages/custom-requirements/cockpit/docs/docs-shell-sidebar.tsx` | 新增可选 `sessionLabel?: (session: ChatSession) => ReactNode` 并传给 `ChatSessionsRail` | Low. 自有定制包。 |
+| `packages/custom-requirements/cockpit/docs/docs-entry-session.ts`、`docs-entry-session.test.ts` | 新增 `resetDocsChatEntryState(store?)` 幂等复位 helper 及单测 | Low. 自有定制包。 |
+| `packages/custom-requirements/cockpit/docs/docs-workbench.tsx` | 挂载一次性会话复位（`initialView !== "review"`）；二级壳侧栏传入同一会话标注函数 | Medium. 入口行为变更（跨入口取舍见交付说明）。 |
+| `packages/custom-requirements/cockpit/docs/scenario-model.ts`、`scenario-model.test.ts` | 新增 `DOCS_OTHER_CATEGORY_ID` / `DocsSessionCategoryId` / `DocsSessionCategoryMeta` / `DOCS_OTHER_CATEGORY` / `isDocsSessionCategoryId` / `resolveDocsSessionCategory` / `docsSessionCategoryLabel`；composer placeholder 支持 `otherSession`；绑定写入仍只接受五个写作场景 | Low. 纯模型，兼容既有存储键与旧纯字符串绑定。 |
+| `packages/custom-requirements/cockpit/docs/scenario-chat.ts` | 新建会话时先写场景绑定再 `setActiveSession`；新增 `onScenarioBound` 回调与 `otherSession` 发送兜底拦截 | Medium. 发送链路顺序调整与双重守卫。 |
+| `packages/custom-requirements/cockpit/docs/docs-chat-shell.tsx` | 其他分类派生、场景区/菜单/切换弹窗、右侧其他面板分支、generating/error 抑制、发送拦截、侧栏场景标注、绑定回调刷新 | Medium. 自有定制包核心壳逻辑。 |
+| `packages/custom-requirements/cockpit/docs/docs-other-session-panel.tsx`、`docs-other-session-panel.test.tsx` | 新增「其他」专用右侧面板纯展示组件（`data-other-session-*` 钩子）及单测 | Low. 自有定制包。 |
+| `packages/custom-requirements/cockpit/docs/scenario-switcher.tsx` | `ScenarioMenu` `currentId` 支持 null + 可选 `otherNote`；`pendingSwitchNames` 可选 `fromLabel` | Low. 自有定制包。 |
+| `packages/custom-requirements/cockpit/docs/copy.ts` | 新增 `DOCS_COPY.otherSession` 中文常量 | Low. 仅文案常量。 |
+| `packages/custom-requirements/cockpit/docs/docs-chat-shell.test.tsx`、`docs-workbench.test.tsx` | 其他会话渲染/拦截/转换/新开/侧栏标注用例；入口复位/刷新/专注审阅/二级视图往返/显式参数回归；调整预置会话用例 | Low. 仅测试。 |

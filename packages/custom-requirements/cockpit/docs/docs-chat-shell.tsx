@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { Project } from "@multica/core/types";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { ChatSession, Project } from "@multica/core/types";
 import { AlertCircle, FileText, LoaderCircle, Plus } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
@@ -12,6 +12,7 @@ import { AssistantPickerView } from "../assistant-picker";
 import { assistantInitial, findMikaAgent } from "../assistant-picker-model";
 import { DOCS_COPY } from "./copy";
 import { DocsShellSidebar, type DocsShellEpicSummary } from "./docs-shell-sidebar";
+import { OtherSessionArtifactPanel } from "./docs-other-session-panel";
 import { ArtifactChromeContext } from "./artifact-chrome";
 import {
   artifactNarrowSummaryLabel,
@@ -19,19 +20,23 @@ import {
 } from "./docs-artifact-panel-model";
 import {
   DOCS_DEFAULT_SCENARIO_ID,
+  DOCS_OTHER_CATEGORY_ID,
   DOCS_SCENARIOS,
   docsScenarioComposerHint,
   docsScenarioComposerPlaceholder,
   docsScenarioStorageKey,
+  docsSessionCategoryLabel,
   findDocsScenario,
   isBlankDocsConversation,
   readSessionDocsScenario,
   readSessionDocsScenarioBinding,
   readStoredDocsScenario,
+  resolveDocsSessionCategory,
   scenarioNewSessionAgentId,
   writeSessionDocsScenario,
   writeStoredDocsScenario,
   type DocsScenarioId,
+  type DocsSessionCategoryId,
 } from "./scenario-model";
 import { useScenarioChat } from "./scenario-chat";
 import {
@@ -356,6 +361,7 @@ export function DocsChatShell({
     baseSessionId: string | null;
   } | null>(null);
   const [bindingRevision, setBindingRevision] = useState(0);
+  const [otherSendAttempted, setOtherSendAttempted] = useState(false);
   const scenarioMenuRef = useRef<HTMLDivElement | null>(null);
 
   const controller = useChatController({ isActive: true });
@@ -364,6 +370,16 @@ export function DocsChatShell({
     [wsId, project.id, requirementId],
   );
   const scenario = findDocsScenario(scenarioId);
+  const boundScenarioId = useMemo(() => {
+    void bindingRevision;
+    return controller.activeSessionId
+      ? readSessionDocsScenario(wsId, project.id, controller.activeSessionId)
+      : null;
+  }, [wsId, project.id, controller.activeSessionId, bindingRevision]);
+  const sessionCategory: DocsSessionCategoryId | null = controller.activeSessionId
+    ? boundScenarioId ?? DOCS_OTHER_CATEGORY_ID
+    : null;
+  const otherSession = sessionCategory === DOCS_OTHER_CATEGORY_ID;
   const rawMessages = useMemo(
     () => (controller.messages ?? []) as readonly ScenarioTranscriptMessage[],
     [controller.messages],
@@ -382,12 +398,14 @@ export function DocsChatShell({
     () => visibleScenarioMessages(rawMessages, sessionBinding?.sinceMessageId ?? null),
     [rawMessages, sessionBinding?.sinceMessageId],
   );
-  const artifactTitle = scenarioArtifactTitle({
-    scenarioId,
-    requirementTitle: selectedRequirement?.title ?? null,
-    sessionTitle: controller.currentSession?.title ?? null,
-    messages: visibleMessages,
-  });
+  const artifactTitle = otherSession
+    ? DOCS_COPY.otherSession.panelTitle
+    : scenarioArtifactTitle({
+        scenarioId,
+        requirementTitle: selectedRequirement?.title ?? null,
+        sessionTitle: controller.currentSession?.title ?? null,
+        messages: visibleMessages,
+      });
 
   const scenarioAgent = useScenarioAgent({
     wsId,
@@ -421,10 +439,34 @@ export function DocsChatShell({
               : DOCS_COPY.shell.deliverableContextRef(deliverableRequirementIds),
           ]
         : [],
+    onScenarioBound: () => setBindingRevision((value) => value + 1),
+    otherSession,
   });
 
+  const handleOtherStartNew = () => {
+    setPendingSessionScenario(null);
+    controller.handleNewChat();
+    setReferences([]);
+    setSourcePickerOpen(false);
+  };
+
+  const handleOtherConvert = (nextScenarioId: DocsScenarioId) => {
+    const sessionId = controller.activeSessionId;
+    if (!sessionId) return;
+    writeStoredDocsScenario(scenarioStorageKey, nextScenarioId);
+    setScenarioId(nextScenarioId);
+    writeSessionDocsScenario(
+      wsId,
+      project.id,
+      sessionId,
+      nextScenarioId,
+      rawMessages.at(-1)?.id ?? null,
+    );
+    setBindingRevision((value) => value + 1);
+  };
+
   const scenarioArtifact =
-    renderScenarioArtifact && scenarioId === "split"
+    !otherSession && renderScenarioArtifact && scenarioId === "split"
       ? renderScenarioArtifact({
           scenarioId,
           suggestions:
@@ -437,6 +479,7 @@ export function DocsChatShell({
       : null;
   const contentOwnsHeader =
     Boolean(artifactContentOwnsHeader) &&
+    !otherSession &&
     scenarioId === "prd" &&
     !locatedArtifactContent;
   const artifactToggleLabel = artifactNarrowSummaryLabel(artifactSummary ?? null, {
@@ -445,11 +488,11 @@ export function DocsChatShell({
     awaiting: DOCS_COPY.artifactPanel.statusAwaiting,
   });
   const generating =
-    scenarioChat.sending || !!controller.pendingTaskId
+    !otherSession && (scenarioChat.sending || !!controller.pendingTaskId)
       ? { artifactName: scenario.artifactName }
       : null;
   const sessionDocumentArtifact =
-    scenario.artifactStorage === "session-transcript"
+    !otherSession && scenario.artifactStorage === "session-transcript"
       ? buildScenarioDocumentArtifact({
           scenarioId,
           messages: visibleMessages,
@@ -466,17 +509,28 @@ export function DocsChatShell({
   });
   const sameScenarioReason =
     scenarioChat.lastAttempt?.scenarioId === scenarioId ? scenarioChat.unavailableReason : null;
-  const scenarioError: ArtifactErrorNotice | null = sameScenarioReason
-    ? {
-        message: sameScenarioReason,
-        retryContent,
-        onRetry: () => void scenarioChat.retry(retryContent ?? undefined),
-      }
-    : null;
+  const scenarioError: ArtifactErrorNotice | null =
+    !otherSession && sameScenarioReason
+      ? {
+          message: sameScenarioReason,
+          retryContent,
+          onRetry: () => void scenarioChat.retry(retryContent ?? undefined),
+        }
+      : null;
   let activeArtifactContent: ReactNode = null;
   let artifactError: ArtifactErrorNotice | null = null;
   if (locatedArtifactContent) {
     activeArtifactContent = locatedArtifactContent;
+  } else if (otherSession) {
+    activeArtifactContent = (
+      <OtherSessionArtifactPanel
+        sessionId={controller.activeSessionId ?? ""}
+        sessionTitle={controller.currentSession?.title ?? null}
+        messages={rawMessages}
+        onStartNew={handleOtherStartNew}
+        onConvert={handleOtherConvert}
+      />
+    );
   } else if (scenarioId === "prd") {
     activeArtifactContent =
       generating && !artifactContent
@@ -526,6 +580,7 @@ export function DocsChatShell({
     hasMessages: Boolean(controller.hasMessages),
     running,
     agentName: composerAgentName,
+    otherSession,
   });
   const composerHint = docsScenarioComposerHint({ running, agentName: composerAgentName });
 
@@ -566,6 +621,10 @@ export function DocsChatShell({
     window.addEventListener("keydown", handleEscape);
     return () => window.removeEventListener("keydown", handleEscape);
   }, [sidebarOpen, artifactDrawerOpen]);
+
+  useEffect(() => {
+    if (!otherSession) setOtherSendAttempted(false);
+  }, [otherSession]);
 
   // Restore the scenario: a URL-provided scenario (research delivery) wins over
   // the persisted selection, which stays the fallback for normal visits.
@@ -641,11 +700,12 @@ export function DocsChatShell({
   };
 
   const openScenarioSwitch = (nextScenarioId: DocsScenarioId, starter?: string) => {
-    if (nextScenarioId === scenarioId) {
+    if (!otherSession && nextScenarioId === scenarioId) {
       if (starter) controller.insertIntoDraft(starter);
       return;
     }
     if (
+      !otherSession &&
       starter &&
       isBlankDocsConversation({
         activeSessionId: controller.activeSessionId,
@@ -731,6 +791,7 @@ export function DocsChatShell({
     ? pendingSwitchNames(pendingSwitch, {
         scenarioId,
         agentName: scenarioAgent.choice.name,
+        ...(otherSession ? { fromLabel: DOCS_COPY.otherSession.badgeLabel } : {}),
       })
     : null;
 
@@ -822,7 +883,18 @@ export function DocsChatShell({
         </div>
       ) : null}
 
-      {scenarioChat.unavailableReason ? (
+      {otherSession ? (
+        <p
+          data-other-session-notice
+          data-other-session-blocked={otherSendAttempted ? "true" : undefined}
+          role="status"
+          className="rounded-md border border-border bg-muted/40 px-2 py-1 text-caption text-muted-foreground"
+        >
+          {DOCS_COPY.otherSession.sendBlocked}
+        </p>
+      ) : null}
+
+      {!otherSession && scenarioChat.unavailableReason ? (
         <p
           data-scenario-unavailable
           role="status"
@@ -839,6 +911,7 @@ export function DocsChatShell({
             data-scenario-slot
             data-scenario-current
             data-scenario-trigger
+            data-scenario-category={sessionCategory ?? scenarioId}
             aria-haspopup="menu"
             aria-expanded={scenarioMenuOpen}
             aria-label={SCENARIO_COPY.menuTrigger}
@@ -850,13 +923,14 @@ export function DocsChatShell({
           >
             <span>{SCENARIO_COPY.slotLabel}</span>
             <span data-scenario-label className="font-medium text-foreground">
-              {scenario.label}
+              {otherSession ? DOCS_COPY.otherSession.badgeLabel : scenario.label}
             </span>
           </button>
           {scenarioMenuOpen ? (
             <div className="absolute bottom-full left-0 z-50 mb-1">
               <ScenarioMenu
-                currentId={scenarioId}
+                currentId={otherSession ? null : scenarioId}
+                otherNote={otherSession}
                 onPick={(picked) => openScenarioSwitch(picked.id)}
                 onClose={() => setScenarioMenuOpen(false)}
               />
@@ -880,6 +954,22 @@ export function DocsChatShell({
         </span>
       </div>
     </div>
+  );
+
+  const sessionLabel = useCallback(
+    (session: ChatSession) => {
+      void bindingRevision;
+      const category = resolveDocsSessionCategory(wsId, project.id, session.id);
+      return (
+        <span
+          data-session-category={category}
+          className="inline-block max-w-20 truncate rounded-full bg-muted px-1.5 py-0.5 text-micro text-muted-foreground"
+        >
+          {docsSessionCategoryLabel(category)}
+        </span>
+      );
+    },
+    [wsId, project.id, bindingRevision],
   );
 
   return (
@@ -913,6 +1003,7 @@ export function DocsChatShell({
         onOpenSearch={onOpenSearch}
         onReplayTour={onReplayTour}
         onOpenNewCandidate={onOpenNewCandidate}
+        sessionLabel={sessionLabel}
         open={sidebarOpen}
         onClose={closeSidebar}
       />
@@ -958,10 +1049,12 @@ export function DocsChatShell({
             </div>
             <span
               data-scenario-header
-              title={scenario.artifact}
+              title={otherSession ? DOCS_COPY.otherSession.panelTitle : scenario.artifact}
               className="min-w-0 shrink truncate text-caption text-muted-foreground"
             >
-              {SCENARIO_COPY.headerLabel(scenario.label)}
+              {SCENARIO_COPY.headerLabel(
+                otherSession ? DOCS_COPY.otherSession.badgeLabel : scenario.label,
+              )}
             </span>
             <span className="min-w-0 flex-1" />
             {selectedRequirement ? (
@@ -1029,6 +1122,10 @@ export function DocsChatShell({
           <ChatSurface
             controller={controller}
             sendOverride={async (content: string) => {
+              if (otherSession) {
+                setOtherSendAttempted(true);
+                return false;
+              }
               // Sending from the collapsed notice restores the transcript so
               // the new turn and the folded message count stay visible.
               if (chatView === "chat-collapsed") setChatView("expanded");

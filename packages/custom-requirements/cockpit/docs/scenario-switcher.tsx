@@ -11,6 +11,7 @@ import {
   type AssistantAgentOption,
   type StoredAssistantSelection,
 } from "../assistant-picker-model";
+import { DOCS_COPY } from "./copy";
 import {
   DOCS_SCENARIOS,
   findDocsScenario,
@@ -145,10 +146,13 @@ export function useScenarioAgent(input: {
 
 export function ScenarioMenu({
   currentId,
+  otherNote = false,
   onPick,
   onClose,
 }: {
-  currentId: DocsScenarioId;
+  currentId: DocsScenarioId | null;
+  /** 当前选中的是只读「其他」分类时，在菜单底部说明它不可作为写作场景。 */
+  otherNote?: boolean;
   onPick: (scenario: DocsScenario) => void;
   onClose: () => void;
 }) {
@@ -191,6 +195,11 @@ export function ScenarioMenu({
           );
         })}
       </ul>
+      {otherNote ? (
+        <p data-scenario-other-note className="px-1.5 pt-1 text-caption text-muted-foreground">
+          {DOCS_COPY.otherSession.menuNote}
+        </p>
+      ) : null}
       <p className="px-1.5 pt-1 text-caption text-muted-foreground">
         {SCENARIO_COPY.menuFoot}
       </p>
@@ -290,11 +299,11 @@ export type PendingSwitch = PendingScenarioSwitch | PendingAgentSwitch;
 
 export function pendingSwitchNames(
   pending: PendingSwitch,
-  current: { scenarioId: DocsScenarioId; agentName: string },
+  current: { scenarioId: DocsScenarioId; agentName: string; fromLabel?: string },
 ): { fromName: string; toName: string } {
   if (pending.kind === "scenario") {
     return {
-      fromName: findDocsScenario(current.scenarioId).label,
+      fromName: current.fromLabel ?? findDocsScenario(current.scenarioId).label,
       toName: findDocsScenario(pending.scenarioId).label,
     };
   }

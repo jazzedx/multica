@@ -156,8 +156,43 @@ export const DOCS_SCENARIOS: readonly DocsScenario[] = [
 
 export const DOCS_DEFAULT_SCENARIO_ID: DocsScenarioId = "prd";
 
+export const DOCS_OTHER_CATEGORY_ID = "other" as const;
+export type DocsSessionCategoryId = DocsScenarioId | typeof DOCS_OTHER_CATEGORY_ID;
+
+export interface DocsSessionCategoryMeta {
+  id: DocsSessionCategoryId;
+  label: string;
+  /** 可作为写作场景发送并写入会话绑定；「其他」恒为 false。 */
+  writable: boolean;
+}
+
+export const DOCS_OTHER_CATEGORY: DocsSessionCategoryMeta = {
+  id: "other",
+  label: "其他",
+  writable: false,
+};
+
 export function isDocsScenarioId(value: unknown): value is DocsScenarioId {
   return typeof value === "string" && (DOCS_SCENARIO_IDS as readonly string[]).includes(value);
+}
+
+export function isDocsSessionCategoryId(value: unknown): value is DocsSessionCategoryId {
+  return value === DOCS_OTHER_CATEGORY_ID || isDocsScenarioId(value);
+}
+
+/** 会话归属：有效写作场景绑定 → 该场景；无绑定/非法/缺失 → other。 */
+export function resolveDocsSessionCategory(
+  wsId: string,
+  projectId: string,
+  sessionId: string,
+): DocsSessionCategoryId {
+  return readSessionDocsScenario(wsId, projectId, sessionId) ?? DOCS_OTHER_CATEGORY_ID;
+}
+
+/** 「其他」→ "其他"；写作场景 → findDocsScenario(id).label。 */
+export function docsSessionCategoryLabel(category: DocsSessionCategoryId): string {
+  if (category === DOCS_OTHER_CATEGORY_ID) return DOCS_OTHER_CATEGORY.label;
+  return findDocsScenario(category).label;
 }
 
 export function findDocsScenario(id: DocsScenarioId): DocsScenario {
@@ -169,10 +204,13 @@ export interface DocsComposerStateInput {
   hasMessages: boolean;
   running: boolean;
   agentName: string;
+  /** 「其他」分类会话：输入区提示先选择写作场景，优先于 running/hasMessages 分支。 */
+  otherSession?: boolean;
 }
 
 /** Placeholder shown in the docs composer for the active scenario and turn state. */
 export function docsScenarioComposerPlaceholder(input: DocsComposerStateInput): string {
+  if (input.otherSession) return DOCS_COPY.otherSession.composerPlaceholder;
   if (input.running) return DOCS_COPY.shell.composerPlaceholderRunning(input.agentName);
   if (input.hasMessages) {
     return input.scenarioId === "split"

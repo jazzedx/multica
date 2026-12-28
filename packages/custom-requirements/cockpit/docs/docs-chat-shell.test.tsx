@@ -14,7 +14,9 @@ const mocks = vi.hoisted(() => ({
     setSelectedAgentId: vi.fn((id: string) => {
       mocks.chatStore.selectedAgentId = id;
     }),
+    clearInputDraft: vi.fn(),
   },
+  sessionRailMeta: null as ((session: { id: string }) => unknown) | null,
   controller: {
     activeSessionId: null as string | null,
     activeAgent: null as { id: string; name: string } | null,
@@ -67,6 +69,7 @@ vi.mock("@multica/core/chat", () => ({
       setActiveSession: (id: string | null) => {
         mocks.controller.activeSessionId = id;
       },
+      clearInputDraft: (sessionId: string) => mocks.chatStore.clearInputDraft(sessionId),
     }),
   },
 }));
@@ -76,7 +79,14 @@ vi.mock("@multica/views/chat/components/use-chat-controller", () => ({
 }));
 
 vi.mock("../../pipeline-console/chat-surface", () => ({
-  ChatSessionsRail: () => <div data-chat-sessions-rail />,
+  ChatSessionsRail: ({
+    renderSessionMeta,
+  }: {
+    renderSessionMeta?: (session: { id: string }) => ReactNode;
+  }) => {
+    mocks.sessionRailMeta = renderSessionMeta ?? null;
+    return <div data-chat-sessions-rail />;
+  },
   ChatSurface: ({
     controller,
     sendOverride,
@@ -351,6 +361,8 @@ beforeEach(() => {
   ];
   mocks.chatStore.selectedAgentId = null;
   mocks.chatStore.setSelectedAgentId.mockClear();
+  mocks.chatStore.clearInputDraft.mockClear();
+  mocks.sessionRailMeta = null;
   mocks.controller.insertIntoDraft.mockClear();
   mocks.createChatSession.mockReset();
   mocks.createChatSession.mockImplementation(
@@ -1381,6 +1393,7 @@ describe("MULT-275 scenario artifact closure", () => {
   it("anchors the session binding when continuing the current session under a new scenario", async () => {
     mocks.controller.activeSessionId = "s-continue";
     mocks.controller.activeAgent = { id: MIKA_ID, name: "Mika" };
+    writeSessionDocsScenario("ws-1", "p1", "s-continue", "prd");
     mocks.controller.messages = [
       { id: "m1", role: "user", content: "写一份 PRD" },
       { id: "m2", role: "assistant", content: "PRD 场景回复" },
@@ -1671,5 +1684,205 @@ describe("MULT-281 docs chat controls, composer copy and aligned labels", () => 
       container.querySelector("[data-chat-surface]")?.getAttribute("data-chat-collapsed"),
     ).toBe("true");
     expect(container.querySelector("[data-chat-collapsed-notice]")).toBeTruthy();
+  });
+});
+
+describe("MULT-291 其他分类会话与侧栏场景标注", () => {
+  function setupOtherSession() {
+    mocks.controller.activeSessionId = "session-other";
+    mocks.controller.activeAgent = { id: MIKA_ID, name: "Mika" };
+    mocks.controller.currentSession = { id: "session-other", title: "外部会话标题" };
+    mocks.controller.messages = [
+      { id: "u1", role: "user", content: "在全局聊天里问的问题" },
+      { id: "a1", role: "assistant", content: "助手在全局聊天的回答" },
+    ];
+    mocks.controller.hasMessages = true;
+  }
+
+  it("shows the 其他 category, dedicated right panel and no scenario artifact or generating state", async () => {
+    setupOtherSession();
+    mocks.controller.pendingTaskId = "task-pending";
+    const { container } = renderShell(PROJECT, {
+      artifactContent: <div data-test-prd-content>不该展示的PRD</div>,
+      renderScenarioArtifact: () => <div data-test-split-content>不该展示的拆分</div>,
+    });
+
+    await waitFor(() => expect(scenarioLabel(container)).toBe("其他"));
+    expect(
+      container.querySelector("[data-scenario-trigger]")?.getAttribute("data-scenario-category"),
+    ).toBe("other");
+    expect(container.querySelector("[data-scenario-header]")?.textContent).toContain("场景：其他");
+    expect(container.querySelector("[data-chat-placeholder]")?.getAttribute("data-chat-placeholder")).toBe(
+      "当前会话来自其他入口，请先选择文档场景后再发送",
+    );
+    expect(container.querySelector("[data-artifact-panel-title]")?.textContent?.trim()).toBe(
+      "其他入口会话",
+    );
+
+    const panel = await waitFor(() => {
+      const node = container.querySelector("[data-other-session-panel]") as HTMLElement | null;
+      if (!node) throw new Error("other session panel missing");
+      return node;
+    });
+    expect(panel.querySelector("[data-other-session-title]")?.textContent).toBe("其他入口会话");
+    expect(panel.querySelector("[data-other-session-description]")?.textContent).toContain(
+      "该会话来自全局聊天、悬浮聊天或其他工作台",
+    );
+    const summary = panel.querySelector("[data-other-session-summary]")?.textContent ?? "";
+    expect(summary).toContain("外部会话标题");
+    expect(summary).toContain("助手在全局聊天的回答");
+    expect(summary).toContain("共 2 条消息");
+    expect(panel.querySelector("[data-other-session-guidance]")?.textContent).toContain(
+      "新开文档场景",
+    );
+    expect(panel.querySelector("[data-other-session-new]")).toBeTruthy();
+    expect(panel.querySelectorAll("[data-other-session-convert]")).toHaveLength(5);
+
+    expect(container.querySelector("[data-test-prd-content]")).toBeNull();
+    expect(container.querySelector("[data-test-split-content]")).toBeNull();
+    expect(container.querySelector("[data-scenario-document-artifact-id]")).toBeNull();
+    expect(container.querySelector("[data-scenario-artifact-empty]")).toBeNull();
+    expect(container.querySelector("[data-artifact-generating]")).toBeNull();
+    expect(container.querySelector("[data-artifact-error]")).toBeNull();
+    expect(container.querySelector("[data-scenario-unavailable]")).toBeNull();
+    expect(container.querySelector("[data-other-session-notice]")).toBeTruthy();
+  });
+
+  it("keeps only the five writing scenarios in the menu with none checked and an other note", async () => {
+    setupOtherSession();
+    const { container } = renderShell(PROJECT);
+    await waitFor(() => expect(scenarioLabel(container)).toBe("其他"));
+    const menu = await openScenarioMenu(container);
+    const options = Array.from(menu.querySelectorAll("[data-scenario-option]")) as HTMLElement[];
+    expect(options.map((node) => node.getAttribute("data-scenario-option"))).toEqual([
+      "prd",
+      "spec",
+      "research",
+      "meeting",
+      "split",
+    ]);
+    for (const option of options) {
+      expect(option.getAttribute("aria-checked")).toBe("false");
+    }
+    expect(menu.querySelector('[data-scenario-option="other"]')).toBeNull();
+    expect(menu.querySelector("[data-scenario-other-note]")?.textContent).toBe(
+      "「其他」是只读分类，不是写作场景；请选择一个写作场景继续。",
+    );
+  });
+
+  it("blocks sending from an other session without calling the assistant or writing a binding", async () => {
+    setupOtherSession();
+    const { container } = renderShell(PROJECT);
+    await waitFor(() => expect(scenarioLabel(container)).toBe("其他"));
+    const notice = container.querySelector("[data-other-session-notice]") as HTMLElement;
+    expect(notice.getAttribute("data-other-session-blocked")).toBeNull();
+
+    fireEvent.click(container.querySelector("[data-test-send]") as HTMLElement);
+    await waitFor(() =>
+      expect(
+        container.querySelector("[data-other-session-notice]")?.getAttribute(
+          "data-other-session-blocked",
+        ),
+      ).toBe("true"),
+    );
+    expect(mocks.assistantBodies).toHaveLength(0);
+    expect(mocks.createChatSession).not.toHaveBeenCalled();
+    expect(
+      window.localStorage.getItem(docsSessionScenarioStorageKey("ws-1", "p1", "session-other")),
+    ).toBeNull();
+    expect(scenarioLabel(container)).toBe("其他");
+  });
+
+  it("switches from 其他 to a writing scenario via the dialog hint and anchors the binding on continue", async () => {
+    setupOtherSession();
+    const { container } = renderShell(PROJECT);
+    await waitFor(() => expect(scenarioLabel(container)).toBe("其他"));
+    const menu = await openScenarioMenu(container);
+    fireEvent.click(menu.querySelector('[data-scenario-option="spec"]') as HTMLElement);
+    const dialog = await waitFor(() => {
+      const found = container.querySelector(
+        '[data-scenario-switch-dialog="scenario"]',
+      ) as HTMLElement | null;
+      if (!found) throw new Error("switch dialog missing");
+      return found;
+    });
+    expect(dialog.textContent).toContain("从「其他」切换到「写规格与契约」");
+    fireEvent.click(dialog.querySelector('[data-switch-option="continue"]') as HTMLElement);
+    fireEvent.click(dialog.querySelector("[data-switch-confirm]") as HTMLElement);
+    await waitFor(() => expect(scenarioLabel(container)).toBe("写规格与契约"));
+    expect(
+      container.querySelector("[data-scenario-trigger]")?.getAttribute("data-scenario-category"),
+    ).toBe("spec");
+    expect(
+      JSON.parse(
+        window.localStorage.getItem(
+          docsSessionScenarioStorageKey("ws-1", "p1", "session-other"),
+        ) ?? "null",
+      ),
+    ).toEqual({ scenarioId: "spec", sinceMessageId: "a1" });
+    expect(container.querySelector("[data-other-session-panel]")).toBeNull();
+    expect(container.querySelector('[data-scenario-document-artifact-id="spec"]')).toBeTruthy();
+  });
+
+  it("converts the current other session from the panel and anchors at the last message", async () => {
+    setupOtherSession();
+    const { container } = renderShell(PROJECT);
+    const convert = await waitFor(() => {
+      const node = container.querySelector(
+        '[data-other-session-convert="meeting"]',
+      ) as HTMLElement | null;
+      if (!node) throw new Error("convert button missing");
+      return node;
+    });
+    fireEvent.click(convert);
+    await waitFor(() => expect(scenarioLabel(container)).toBe("会议纪要"));
+    expect(
+      JSON.parse(
+        window.localStorage.getItem(
+          docsSessionScenarioStorageKey("ws-1", "p1", "session-other"),
+        ) ?? "null",
+      ),
+    ).toEqual({ scenarioId: "meeting", sinceMessageId: "a1" });
+    expect(mocks.assistantBodies).toHaveLength(0);
+    expect(container.querySelector("[data-other-session-panel]")).toBeNull();
+    expect(
+      container.querySelector('[data-scenario-document-artifact-id="meeting"]'),
+    ).toBeTruthy();
+  });
+
+  it("starts a new docs conversation from the other panel and keeps the writing preference", async () => {
+    setupOtherSession();
+    window.localStorage.setItem(docsScenarioStorageKey("ws-1", "p1", ""), "research");
+    const { container } = renderShell(PROJECT);
+    await waitFor(() => expect(scenarioLabel(container)).toBe("其他"));
+    const startNew = await waitFor(() => {
+      const node = container.querySelector("[data-other-session-new]") as HTMLElement | null;
+      if (!node) throw new Error("start new button missing");
+      return node;
+    });
+    fireEvent.click(startNew);
+    await waitFor(() => expect(container.querySelector("[data-other-session-panel]")).toBeNull());
+    expect(container.querySelector("[data-scenario-header]")?.textContent).toContain("场景：调研整理");
+    expect(readStoredDocsScenario(docsScenarioStorageKey("ws-1", "p1", ""))).toBe("research");
+    expect(mocks.assistantBodies).toHaveLength(0);
+  });
+
+  it("labels sidebar sessions with their bound scenario or 其他", async () => {
+    writeSessionDocsScenario("ws-1", "p1", "s-meeting", "meeting");
+    const { container } = renderShell(PROJECT);
+    await waitFor(() => expect(mocks.sessionRailMeta).toBeTruthy());
+    const renderMeta = mocks.sessionRailMeta as (session: { id: string }) => ReactNode;
+    const meeting = render(renderMeta({ id: "s-meeting" }));
+    const meetingBadge = meeting.container.querySelector("[data-session-category]") as HTMLElement;
+    expect(meetingBadge.getAttribute("data-session-category")).toBe("meeting");
+    expect(meetingBadge.textContent).toBe("会议纪要");
+    meeting.unmount();
+
+    const other = render(renderMeta({ id: "s-other" }));
+    const otherBadge = other.container.querySelector("[data-session-category]") as HTMLElement;
+    expect(otherBadge.getAttribute("data-session-category")).toBe("other");
+    expect(otherBadge.textContent).toBe("其他");
+    other.unmount();
+    expect(container.querySelector("[data-chat-sessions-rail]")).toBeTruthy();
   });
 });
