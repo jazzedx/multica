@@ -769,3 +769,132 @@ it("shows the code accordion with the repository count", async () => {
   expect(screen.getByTestId("section-code").textContent).toContain("code.kpi.repositories");
   expect(screen.getByTestId("code-row-ws-1").textContent).toContain("code.repo_count");
 });
+
+it("uses categorical colors and percentages in the token composition (VTX-481)", async () => {
+  answer(
+    report({
+      models: [
+        { ...model("claude-opus-5-5", 1_000, 100), cache_read_tokens: 900, cache_write_tokens: 50 },
+      ],
+    }),
+  );
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("section-models")).toBeTruthy());
+  fireEvent.click(screen.getByTestId("section-toggle-models"));
+  await waitFor(() => expect(screen.getByTestId("stack-bar")).toBeTruthy());
+
+  const allowed = new Set([
+    "var(--chart-cat-1)",
+    "var(--chart-cat-2)",
+    "var(--chart-cat-3)",
+    "var(--chart-cat-4)",
+  ]);
+  const segments = Array.from(screen.getByTestId("stack-bar").children) as HTMLElement[];
+  expect(segments.length).toBeGreaterThan(0);
+  for (const segment of segments) {
+    expect(allowed.has(segment.style.background)).toBe(true);
+  }
+
+  const section = screen.getByTestId("section-models");
+  const legend = Array.from(section.querySelectorAll("span")).filter((node) =>
+    /\([0-9]+\.[0-9]%\)/.test(node.textContent ?? ""),
+  ) as HTMLElement[];
+  expect(legend.length).toBeGreaterThanOrEqual(4);
+  const swatches = legend
+    .map((node) => node.querySelector("span[aria-hidden='true']") as HTMLElement | null)
+    .filter((node): node is HTMLElement => node !== null);
+  expect(swatches.length).toBeGreaterThanOrEqual(4);
+  for (const swatch of swatches) {
+    expect(allowed.has(swatch.style.background)).toBe(true);
+  }
+  const legendText = legend.map((node) => node.textContent ?? "").join(" | ");
+  expect(legendText).toMatch(/models\.composition\.input\s+\S+\s+\([0-9]+\.[0-9]%\)/);
+});
+
+it("shows cache hit rate, non-cached tokens and cost coverage KPIs (VTX-481)", async () => {
+  answer(
+    report({
+      models: [
+        { ...model("claude-opus-5-5", 1_000, 100), cache_read_tokens: 900, cache_write_tokens: 50 },
+      ],
+    }),
+  );
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("section-models")).toBeTruthy());
+  fireEvent.click(screen.getByTestId("section-toggle-models"));
+  await waitFor(() => expect(screen.getByTestId("stack-bar")).toBeTruthy());
+
+  const kpiValue = (labelKey: string): string => {
+    const label = screen.getByText(labelKey);
+    const cell = label.closest("dt")?.parentElement;
+    const value = cell?.querySelector("dd");
+    return value?.textContent ?? "";
+  };
+  expect(kpiValue("models.kpi.cache_hit_rate")).toMatch(/^[0-9.]+%$/);
+  expect(kpiValue("models.kpi.cache_hit_rate")).toBe("43.9%");
+  expect(kpiValue("models.kpi.tokens")).toBe("1.1k");
+  expect(kpiValue("models.kpi.tokens")).not.toContain("2.1k");
+  expect(kpiValue("models.kpi.cost_coverage")).toBe("100.0%");
+  expect(screen.getByLabelText("models.kpi.tokens_help")).toBeTruthy();
+});
+
+it("shows coverage as the page-level cost headline (VTX-481)", async () => {
+  answer(
+    report({
+      models: [
+        {
+          ...model("claude-opus-5-5", 1_000, 0),
+          uncosted_input_tokens: 999,
+        },
+      ],
+    }),
+  );
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("kpi-cost")).toBeTruthy());
+  const cell = screen.getByTestId("kpi-cost");
+  expect(cell.textContent).toContain("kpi.cost_coverage");
+  expect(cell.textContent).toContain("0.1%");
+  expect(cell.textContent).toContain("kpi.cost_sub");
+  const headline = cell.querySelector("dd")?.textContent ?? "";
+  expect(headline).toMatch(/^[0-9.]+%$/);
+  expect(headline).not.toContain("$");
+});
+
+it("merges routed model families, collapses the detail table to seven columns and expands rows (VTX-481)", async () => {
+  answer(
+    report({
+      models: [
+        { ...model("claude-opus-5-5", 390), cost_usd_ticks: 35_019 * 10_000_000_000 },
+        { ...model("wei-s/claude-opus-5-5", 190), cost_usd_ticks: 0 },
+      ],
+    }),
+  );
+  render(page(<PlatformBoardPage />) as never);
+  await waitFor(() => expect(screen.getByTestId("section-models")).toBeTruthy());
+  fireEvent.click(screen.getByTestId("section-toggle-models"));
+  await waitFor(() => expect(screen.getByTestId("model-detail-claude\u0000claude-opus-5-5")).toBeTruthy());
+
+  const section = screen.getByTestId("section-models");
+  const table = section.querySelector("table") as HTMLTableElement;
+  expect(table.querySelectorAll("thead th")).toHaveLength(7);
+  expect(within(table).getAllByTestId(/^model-detail-/)).toHaveLength(1);
+
+  const feeCells = Array.from(table.querySelectorAll('tbody tr[data-testid^="model-detail-"]')).map(
+    (row) => row.querySelectorAll("td")[row.querySelectorAll("td").length - 1]?.textContent ?? "",
+  );
+  for (const fee of feeCells) {
+    expect(fee).toMatch(/^\$[0-9,]+(\.[0-9]+)?$/);
+  }
+  expect(feeCells[0]).toBe("$35,019");
+
+  const expand = screen.getByTestId("model-expand-claude\u0000claude-opus-5-5");
+  expect(expand.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(expand);
+  await waitFor(() => expect(expand.getAttribute("aria-expanded")).toBe("true"));
+  const expanded = document.getElementById("model-detail-extra-claude\u0000claude-opus-5-5");
+  expect(expanded).toBeTruthy();
+  expect(expanded!.textContent).toContain("models.detail.input");
+  expect(expanded!.textContent).toContain("models.detail.output");
+  expect(expanded!.textContent).toContain("models.detail.cache_read");
+  expect(expanded!.textContent).toContain("models.detail.cache_write");
+});
