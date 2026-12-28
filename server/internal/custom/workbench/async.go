@@ -128,7 +128,8 @@ func (e Endpoint) submitPrepared(w http.ResponseWriter, r *http.Request, actor A
 	}
 
 	var root TaskContext
-	root.Type = TaskContextType
+	root.Type = ChatTurnContextType
+	root.RequestID = requestID
 	root.WorkspaceID = util.UUIDToString(actor.WorkspaceID)
 	root.RequesterID = util.UUIDToString(actor.UserID)
 	root.ResponseMode = sub.Mode
@@ -169,33 +170,31 @@ func (e Endpoint) submitPrepared(w http.ResponseWriter, r *http.Request, actor A
 		tc.DraftKind = plan.DraftKind
 		tc.SystemPrompt = plan.SystemPrompt
 		tc.UserPrompt = plan.UserPrompt
-		tc.Prompt = agentPrompt(plan.SystemPrompt, plan.UserPrompt)
+		// The prompt travels as the carrier task's user chat_message; the task
+		// context only carries the workbench metadata envelope.
+		tc.Prompt = ""
 		kind := plan.Kind
 		if kind == "" {
 			kind = KindResearchQuestion
 		}
 		agentRef := agents[kind]
-		taskContext, err := json.Marshal(tc)
+		prompt := agentPrompt(plan.SystemPrompt, plan.UserPrompt)
+		receipt, err := e.Runner.EnqueueWorkbenchChat(ctx, ChatTurnEnqueue{
+			TaskID:      chain[i].TaskID,
+			Agent:       agentRef,
+			WorkspaceID: actor.WorkspaceID,
+			RequesterID: actor.UserID,
+			Priority:    2,
+			Title:       "工作台助手 · " + kind,
+			Prompt:      prompt,
+			Context:     tc,
+		})
 		if err != nil {
-			slog.Warn("workbench assistant task context marshal failed", "error", err)
-			writeError(w, http.StatusInternalServerError, "failed to submit the workbench assistant request")
-			return
-		}
-		if _, err := e.Runner.EnqueueTask(ctx, TaskEnqueue{
-			ID:           chain[i].TaskID,
-			Agent:        agentRef,
-			WorkspaceID:  actor.WorkspaceID,
-			RequesterID:  actor.UserID,
-			Priority:     2,
-			Context:      taskContext,
-			SystemPrompt: plan.SystemPrompt,
-			UserPrompt:   plan.UserPrompt,
-		}); err != nil {
 			slog.Warn("workbench assistant task enqueue failed", "request_id", chain[i].TaskID, "step", plan.Step, "error", err)
 			writeJSON(w, http.StatusOK, submitFailureReply(err, ctx))
 			return
 		}
-		slog.Info("workbench assistant task enqueued", "request_id", chain[i].TaskID, "step", plan.Step, "kind", kind)
+		slog.Info("workbench assistant task enqueued", "request_id", chain[i].TaskID, "task_id", receipt.TaskID, "carrier_chat_session_id", receipt.ChatSessionID, "transcript_chat_session_id", sub.ChatSessionID, "agent_id", util.UUIDToString(agentRef.ID), "kind", kind, "step", plan.Step)
 	}
 
 	if sub.ChatSessionID != "" {
@@ -585,22 +584,6 @@ func (e Endpoint) writeDirectDraftsIntent(w http.ResponseWriter, ctx context.Con
 	writeJSON(w, http.StatusOK, reply)
 }
 
-// replyOutdatedAssistant handles a request whose assistant runtime predates
-// workbench assistant support. Every workbench intent is served through the
-// server-side model with the same fixed prompts and validation as the agent
-// queue path, so an old daemon stops working before it misreads the task
-// instead of leaving the assistant unavailable. Without a configured model
-// the caller still gets the explicit outdated reason.
-func (e Endpoint) replyOutdatedAssistant(w http.ResponseWriter, r *http.Request, request Request, actor Actor) {
-	if e.Model == nil || !e.Model.Enabled() {
-		writeJSON(w, http.StatusOK, unavailableReplyFor(ReasonAssistantRuntimeOutdated))
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), e.timeout())
-	defer cancel()
-	e.serveOutdatedFallback(w, r.WithContext(ctx), request, actor)
-}
-
 func (e Endpoint) submitAutoIntent(w http.ResponseWriter, r *http.Request, request Request, actor Actor, agents map[string]AgentRef) {
 	ctx := r.Context()
 	workspaceID := util.UUIDToString(actor.WorkspaceID)
@@ -865,8 +848,8 @@ func (r chatTurnRunner) ResolveAssistant(context.Context, Actor, string, string)
 	return AgentRef{}, nil
 }
 
-func (r chatTurnRunner) EnqueueTask(context.Context, TaskEnqueue) (string, error) {
-	return "", errors.New("workbench chat turn runner does not enqueue tasks")
+func (r chatTurnRunner) EnqueueWorkbenchChat(context.Context, ChatTurnEnqueue) (ChatTurnReceipt, error) {
+	return ChatTurnReceipt{}, errors.New("workbench chat turn runner does not enqueue tasks")
 }
 
 func (r chatTurnRunner) LoadTask(ctx context.Context, taskID string) (TaskState, error) {

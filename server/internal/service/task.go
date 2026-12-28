@@ -3540,7 +3540,7 @@ func (s *TaskService) CancelTaskWithResult(ctx context.Context, taskID pgtype.UU
 			if err != nil {
 				return err
 			}
-			if !cancelled.ChatSessionID.Valid {
+			if !cancelled.ChatSessionID.Valid || IsWorkbenchCarrierTask(cancelled) {
 				return nil
 			}
 			return qtx.AdvanceCancelledChatSessionPointer(ctx, cancelled.ID)
@@ -3563,10 +3563,18 @@ func (s *TaskService) CancelTaskWithResult(ctx context.Context, taskID pgtype.UU
 	slog.Info("task cancelled", "task_id", util.UUIDToString(task.ID), "issue_id", util.UUIDToString(task.IssueID))
 	s.captureTaskCancelled(ctx, task)
 	s.publishRequeuedChatTasks(ctx, queuedChat)
-	if !opts.QueuedOnly {
+	if !opts.QueuedOnly && !IsWorkbenchCarrierTask(task) {
 		cancelledChatMessage = s.finalizeCancelledChatMessage(ctx, task, opts)
 	}
 	s.recordWorkbenchChatTurn(ctx, task)
+	if IsWorkbenchCarrierTask(task) {
+		slog.Info("workbench assistant chat completed",
+			"request_id", workbenchRequestID(task),
+			"task_id", util.UUIDToString(task.ID),
+			"carrier_chat_session_id", util.UUIDToString(task.ChatSessionID),
+			"status", task.Status,
+		)
+	}
 
 	// Reconcile agent status
 	s.ReconcileAgentStatus(ctx, task.AgentID)
@@ -5486,7 +5494,7 @@ func (s *TaskService) CompleteTaskWithTransition(ctx context.Context, taskID pgt
 			return err
 		}
 
-		if t.ChatSessionID.Valid {
+		if t.ChatSessionID.Valid && !IsWorkbenchCarrierTask(t) {
 			// Pin the chat_session's runtime_id alongside the session_id so the
 			// next claim can apply the runtime-guard. Both fields move together:
 			// when there's no session_id to record, leave runtime_id untouched
@@ -5647,6 +5655,14 @@ func (s *TaskService) CompleteTaskWithTransition(ctx context.Context, taskID pgt
 	// Workbench assistant tasks linked to a shared chat session record their
 	// terminal reply here instead of waiting for a client poll.
 	s.recordWorkbenchChatTurn(ctx, task)
+	if IsWorkbenchCarrierTask(task) {
+		slog.Info("workbench assistant chat completed",
+			"request_id", workbenchRequestID(task),
+			"task_id", util.UUIDToString(task.ID),
+			"carrier_chat_session_id", util.UUIDToString(task.ChatSessionID),
+			"status", task.Status,
+		)
+	}
 
 	// For chat tasks, broadcast chat:done AFTER commit. The single assistant
 	// outcome row (message or no_response) and the resume pointer were already
@@ -5654,7 +5670,7 @@ func (s *TaskService) CompleteTaskWithTransition(ctx context.Context, taskID pgt
 	// cursor (chat_session.last_read_at) vs the assistant messages after it — a
 	// no_response row has role='assistant' and a fresh created_at, so it counts
 	// as unread just like a text reply, no per-reply stamping needed.
-	if task.ChatSessionID.Valid {
+	if task.ChatSessionID.Valid && !IsWorkbenchCarrierTask(task) {
 		// The assistant outcome row (message / no_response) and any attachment
 		// binding were written inside the completion transaction above by
 		// writeChatCompletionOutcome. Broadcast chat:done AFTER commit.
@@ -5989,7 +6005,7 @@ func (s *TaskService) failTaskWithTransition(ctx context.Context, taskID pgtype.
 		if parent, perr := s.Queries.GetAgentTask(ctx, taskID); perr != nil {
 			slog.Warn("fail task auto-retry: load parent failed",
 				"task_id", util.UUIDToString(taskID), "error", perr)
-		} else if retryEligible(failureReason, parent) {
+		} else if retryEligible(failureReason, parent) && !IsWorkbenchCarrierTask(parent) {
 			wantRetry = true
 			// Persist the reason-aware effective budget into the child so the
 			// retry chain self-describes (e.g. provider_network → max_attempts=3),
@@ -6061,6 +6077,9 @@ func (s *TaskService) failTaskWithTransition(ctx context.Context, taskID pgtype.
 		}
 		task = t
 
+		// Workbench carrier tasks keep their hidden chat session untouched.
+		carrier := IsWorkbenchCarrierTask(t)
+
 		// Keep resume-unsafe sessions on the task row for observability, but
 		// do not promote them to the chat-level resume pointer.
 		//
@@ -6073,7 +6092,7 @@ func (s *TaskService) failTaskWithTransition(ctx context.Context, taskID pgtype.
 		// is left alone. ResumeUnsafeFailure (not the reason alone) so an
 		// un-upgraded daemon's agent_error.unknown row is caught by the error
 		// text too.
-		if t.ChatSessionID.Valid && ResumeUnsafeFailure(failureReason, errMsg) {
+		if t.ChatSessionID.Valid && !carrier && ResumeUnsafeFailure(failureReason, errMsg) {
 			deadSession := report.SessionID
 			if deadSession == "" {
 				deadSession = t.SessionID.String
@@ -6092,7 +6111,7 @@ func (s *TaskService) failTaskWithTransition(ctx context.Context, taskID pgtype.
 		// terminal status: the fresh-session retry that replaced it may well
 		// have succeeded, and the pointer would otherwise still name the
 		// transcript it retried away from.
-		if t.ChatSessionID.Valid && report.RetiredSessionID != "" {
+		if t.ChatSessionID.Valid && !carrier && report.RetiredSessionID != "" {
 			if err := qtx.ClearChatSessionSessionIfMatches(ctx, db.ClearChatSessionSessionIfMatchesParams{
 				ID:        t.ChatSessionID,
 				SessionID: pgtype.Text{String: report.RetiredSessionID, Valid: true},
@@ -6105,7 +6124,7 @@ func (s *TaskService) failTaskWithTransition(ctx context.Context, taskID pgtype.
 		// ResumeUnsafeFailure, not resumeUnsafeFailureReason: the reason-only
 		// check passes an un-upgraded daemon's agent_error.unknown row, which
 		// would re-pin the very session the clear above just removed.
-		if t.ChatSessionID.Valid && !ResumeUnsafeFailure(failureReason, errMsg) {
+		if t.ChatSessionID.Valid && !carrier && !ResumeUnsafeFailure(failureReason, errMsg) {
 			// Pin the chat_session's runtime_id alongside the session_id so the
 			// next claim can apply the runtime-guard. Both fields move together:
 			// when there's no session_id to record, leave runtime_id untouched
@@ -6238,7 +6257,7 @@ func (s *TaskService) failTaskWithTransition(ctx context.Context, taskID pgtype.
 		// held, then reanchor the next direct head. Otherwise the successor could
 		// be claimed between the status flip and this row, placing its user input
 		// before the failure it follows.
-		if t.ChatSessionID.Valid && retried == nil {
+		if t.ChatSessionID.Valid && retried == nil && !carrier {
 			// This turn is dead, so anything it owned has to move on. An adopted
 			// onboarding kickoff would otherwise stay bound to a task that will
 			// never run again: the next turn would reach Mika with no onboarding
@@ -6377,6 +6396,14 @@ func (s *TaskService) failTaskWithTransition(ctx context.Context, taskID pgtype.
 	}
 	if retried == nil {
 		s.recordWorkbenchChatTurn(ctx, task)
+	}
+	if IsWorkbenchCarrierTask(task) {
+		slog.Info("workbench assistant chat completed",
+			"request_id", workbenchRequestID(task),
+			"task_id", util.UUIDToString(task.ID),
+			"carrier_chat_session_id", util.UUIDToString(task.ChatSessionID),
+			"status", task.Status,
+		)
 	}
 	// Reconcile agent status
 	s.ReconcileAgentStatus(ctx, task.AgentID)
