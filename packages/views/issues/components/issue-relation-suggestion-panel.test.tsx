@@ -60,6 +60,17 @@ describe("IssueRelationSuggestionPanel", () => {
     expect(container.firstChild).toBeNull();
   });
 
+  it("does not mount an empty loading shell before the first result arrives (VTX-491)", () => {
+    const { container } = renderPanel({ items: [], loading: true });
+    expect(container.firstChild).toBeNull();
+  });
+
+  it("keeps an already-visible list mounted while the next lookup is running", () => {
+    renderPanel({ items: [item()], loading: true });
+    expect(screen.getByTestId("issue-relation-suggestions")).toBeTruthy();
+    expect(screen.getByText("VTX-1")).toBeTruthy();
+  });
+
   it("shows the fields, type badge and reason for each suggestion", () => {
     renderPanel({ items: [item()] });
     expect(screen.getByText("Possibly related tasks")).toBeTruthy();

@@ -101,6 +101,59 @@ describe("useIssueRelationSuggestions (VTX-447)", () => {
     expect(result.current.items).toEqual([]);
   });
 
+  it("keeps the current suggestions on screen while typing and refetching (VTX-491)", async () => {
+    let releaseSecond: ((value: unknown) => void) | undefined;
+    h.suggest.mockImplementationOnce(async () => ({ items: [suggestion], degraded: false }));
+    h.suggest.mockImplementationOnce(
+      () => new Promise((resolve) => { releaseSecond = resolve; }),
+    );
+    const { result, rerender } = renderSuggestions({ title: "登录后页面空白", description: "", attachmentIds: [] });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+    });
+    await waitFor(() => expect(result.current.items).toHaveLength(1));
+
+    rerender({ input: { title: "登录后页面空白 刷新", description: "", attachmentIds: [] } });
+    // Debounce window: the previous list stays instead of collapsing.
+    expect(result.current.items).toHaveLength(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+    });
+    await waitFor(() => expect(h.suggest).toHaveBeenCalledTimes(2));
+    // While the next lookup is in flight, the previous list stays and the
+    // panel shows its loading spinner.
+    expect(result.current.items).toHaveLength(1);
+    expect(result.current.loading).toBe(true);
+
+    await act(async () => {
+      releaseSecond?.({ items: [], degraded: false });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(result.current.items).toEqual([]));
+    expect(result.current.loading).toBe(false);
+  });
+
+  it("does not flash the dismissed set back while the next lookup is pending", async () => {
+    h.suggest.mockImplementationOnce(async () => ({ items: [suggestion], degraded: false }));
+    h.suggest.mockImplementationOnce(
+      () => new Promise(() => {}),
+    );
+    const { result, rerender } = renderSuggestions({ title: "登录后页面空白", description: "", attachmentIds: [] });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+    });
+    await waitFor(() => expect(result.current.items).toHaveLength(1));
+    act(() => result.current.dismiss());
+    await waitFor(() => expect(result.current.items).toEqual([]));
+
+    rerender({ input: { title: "登录后页面空白 刷新", description: "", attachmentIds: [] } });
+    expect(result.current.items).toEqual([]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+    });
+    expect(result.current.items).toEqual([]);
+  });
+
   it("dismisses the current suggestion set until the draft changes again", async () => {
     const { result, rerender } = renderSuggestions({ title: "登录后页面空白", description: "", attachmentIds: [] });
     await act(async () => {

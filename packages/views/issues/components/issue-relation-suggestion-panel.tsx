@@ -61,10 +61,12 @@ export function IssueRelationSuggestionPanel({
   const high = items.find((item) => item.high_similarity);
   const linkedIds = new Set(pending.map((p) => p.issue_id));
 
-  // Failed first fetch renders nothing; once a panel is on screen a failure
-  // only adds one quiet line and never blocks creation.
-  if (items.length === 0 && !loading) {
-    if (!failed) return null;
+  // No suggestions yet: never mount the bordered shell just to show a spinner —
+  // a lookup that finds nothing would mount then unmount it, making the create
+  // box grow and snap back (VTX-491). The spinner only rides along with an
+  // already-visible list while a newer lookup runs.
+  if (items.length === 0) {
+    if (loading || !failed) return null;
     return (
       <div className={cn("mx-5 mb-2 text-caption text-muted-foreground", className)}>
         {t(($) => $.create_issue.relation_suggestions.failed)}
