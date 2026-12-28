@@ -766,7 +766,62 @@ export function formatLineCount(value: number): string {
 }
 
 function trimLineDecimal(value: number): string {
-  return value.toFixed(1).replace(/\.0$/, "");
+  const fixed = value.toFixed(1).replace(/\.0$/, "");
+  const [whole, fraction] = fixed.split(".");
+  const grouped = Number(whole).toLocaleString("en-US");
+  return fraction === undefined ? grouped : `${grouped}.${fraction}`;
+}
+
+export type CodeRowState = "unreadable" | "zero" | "unclassified" | "classified";
+
+/** 代码量明细排序：按工作区提交数降序，空值视为 -1，同值按名称。 */
+export function sortCodeWorkspaceRows<
+  T extends Pick<CompanyUsageWorkspace, "name" | "code">,
+>(rows: readonly T[]): T[] {
+  return [...rows].sort(
+    (a, b) =>
+      (b.code.commits ?? -1) - (a.code.commits ?? -1) || a.name.localeCompare(b.name),
+  );
+}
+
+/** 行状态：提交数为空 = 读取失败；0 = 零提交已缓存；>0 时按归属是否为空区分。 */
+export function codeRowState(
+  row: Pick<CompanyUsageWorkspace, "code" | "origin">,
+): CodeRowState {
+  const commits = row.code.commits;
+  if (commits === null) return "unreadable";
+  if (commits <= 0) return "zero";
+  if (row.origin === null || row.origin.total <= 0) return "unclassified";
+  return "classified";
+}
+
+/** 行数文本：空值返回「—」，有值带符号并用万/亿紧凑制。 */
+export function codeLinesText(
+  additions: number | null,
+  deletions: number | null,
+): { additions: string; deletions: string } {
+  return {
+    additions: additions === null ? "—" : `+${formatLineCount(additions)}`,
+    deletions: deletions === null ? "—" : `−${formatLineCount(deletions)}`,
+  };
+}
+
+/** 行数贡献最大的工作区及占比（按新增行数），用于第四格副行。 */
+export function topLineWorkspace(
+  rows: readonly Pick<CompanyUsageWorkspace, "name" | "slug" | "code">[],
+): { name: string; share: number } | null {
+  let total = 0;
+  let best: { name: string; value: number } | null = null;
+  for (const row of rows) {
+    const value = row.code.additions;
+    if (value === null || value <= 0) continue;
+    total += value;
+    if (best === null || value > best.value) {
+      best = { name: row.name.trim() || row.slug.trim(), value };
+    }
+  }
+  if (best === null || total <= 0 || best.name === "") return null;
+  return { name: best.name, share: Math.round((best.value / total) * 100) };
 }
 
 /** 成员是否在周期内有活动（任务 / 运行 / 评论 / Token / 提交任一 > 0）。 */

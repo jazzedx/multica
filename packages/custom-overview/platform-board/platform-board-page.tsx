@@ -62,6 +62,8 @@ import {
   buildTrend,
   cacheHitRatePercent,
   changeOf,
+  codeLinesText,
+  codeRowState,
   completionRate,
   costCoverage,
   daysUntil,
@@ -83,10 +85,12 @@ import {
   rateChangeOf,
   runSuccessRate,
   shortDate,
+  sortCodeWorkspaceRows,
   sortWorkspacesByMembers,
   splitMemberDetailRows,
   splitTop,
   tokenComposition,
+  topLineWorkspace,
   totalModelCost,
   totalModelTokens,
   uncostedTokensOf,
@@ -869,8 +873,8 @@ function PlatformBoardReport({
         highlight={t(($) => $.code.highlight, {
           commits: formatNumber(data.code.commits),
           share: codeShareText(data, locale, t),
-          additions: data.code.additions === null ? t(($) => $.unavailable) : data.code.additions.toLocaleString(locale),
-          deletions: data.code.deletions === null ? t(($) => $.unavailable) : data.code.deletions.toLocaleString(locale),
+          additions: data.code.additions === null ? t(($) => $.unavailable) : formatLineCount(data.code.additions),
+          deletions: data.code.deletions === null ? t(($) => $.unavailable) : formatLineCount(data.code.deletions),
         })}
         open={openSection === "code"}
         onOpenChange={() => onToggleSection("code")}
@@ -963,6 +967,7 @@ function SectionKpis({ children, columns = 4 }: { children: ReactNode; columns?:
 function SectionKpi({
   label,
   value,
+  valueNode,
   unit,
   sub,
   help,
@@ -970,6 +975,7 @@ function SectionKpi({
 }: {
   label: string;
   value: string;
+  valueNode?: ReactNode;
   unit?: string;
   sub?: string;
   help?: string;
@@ -982,7 +988,7 @@ function SectionKpi({
         {help ? <HelpTip text={help} /> : null}
       </dt>
       <dd className={cn("m-0 flex items-baseline gap-1 text-title font-medium tabular-nums", warn && "text-warning")}>
-        {value}
+        {valueNode ?? value}
         {unit ? <span className="text-caption font-normal text-muted-foreground">{unit}</span> : null}
       </dd>
       {sub ? <span className="text-caption text-muted-foreground">{sub}</span> : null}
@@ -2670,25 +2676,122 @@ function CodeBody({
   const { t } = usePlatformBoardT();
   const code = data.code;
   const shareText = codeShareText(data, locale, t);
-  const sorted = [...rows].sort((a, b) => {
-    const ta = a.origin?.total ?? -1;
-    const tb = b.origin?.total ?? -1;
-    return tb - ta || a.name.localeCompare(b.name);
-  });
+  const sorted = sortCodeWorkspaceRows(rows);
   const { top, rest } = splitTop(sorted, SECTION_LIMIT);
+  const [expanded, setExpanded] = useState(false);
   const format = (value: number | null) => (value === null ? t(($) => $.unavailable) : value.toLocaleString(locale));
+  const activeWorkspaces = rows.filter((row) => (row.code.commits ?? 0) > 0).length;
+  const topLine = topLineWorkspace(rows);
+  const lines = codeLinesText(code.additions, code.deletions);
+  const linesValue =
+    code.additions === null && code.deletions === null
+      ? t(($) => $.unavailable)
+      : `${lines.additions} / ${lines.deletions}`;
+  const linesSub = topLine
+    ? t(($) => $.code.kpi.lines_sub, { share: `${topLine.share}%`, workspace: topLine.name })
+    : t(($) => $.code.kpi.lines_sub_plain);
+  const renderRow = (row: CompanyUsageWorkspace) => {
+    const state = codeRowState(row);
+    const share = row.origin ? codeOriginShare(row.origin) : null;
+    const rowLines = codeLinesText(row.code.additions, row.code.deletions);
+    return (
+      <tr key={row.id} data-testid={`code-row-${row.id}`}>
+        <Td>
+          <WorkspaceCell row={row} showCompany={showCompany} />
+        </Td>
+        <Td>
+          {state === "unreadable" ? (
+            <span className="text-muted-foreground">{t(($) => $.unavailable)}</span>
+          ) : state === "unclassified" ? (
+            <span className="inline-flex items-center gap-1">
+              <span className="text-muted-foreground">{t(($) => $.no_rate)}</span>
+              <HelpTip text={t(($) => $.code.unclassified_help)} />
+            </span>
+          ) : state === "classified" && share !== null ? (
+            <span className="inline-flex w-full min-w-[120px] items-center gap-2">
+              <span className="flex h-2 min-w-12 flex-1 overflow-hidden rounded-sm bg-muted-foreground/20">
+                <span
+                  aria-hidden="true"
+                  className="block h-full bg-chart-1"
+                  style={{ width: `${share * 100}%` }}
+                />
+              </span>
+              <span className="w-9 shrink-0 text-right font-medium tabular-nums">
+                {Math.round(share * 100)}%
+              </span>
+            </span>
+          ) : (
+            <span className="text-muted-foreground">{t(($) => $.no_rate)}</span>
+          )}
+        </Td>
+        <Td numeric>
+          {state === "unreadable" ? (
+            <span className="text-muted-foreground">{t(($) => $.unavailable)}</span>
+          ) : (
+            t(($) => $.code.commits_count, { n: (row.code.commits ?? 0).toLocaleString(locale) })
+          )}
+        </Td>
+        <Td numeric muted>
+          {row.code.repositories === null
+            ? t(($) => $.unavailable)
+            : t(($) => $.code.repo_count, { n: row.code.repositories.toLocaleString(locale) })}
+        </Td>
+        <Td numeric>
+          <span className="whitespace-nowrap">
+            <span className={row.code.additions === null ? "text-muted-foreground" : "text-success"}>
+              {rowLines.additions}
+            </span>
+            <span className="text-muted-foreground"> / </span>
+            <span className={row.code.deletions === null ? "text-muted-foreground" : "text-destructive"}>
+              {rowLines.deletions}
+            </span>
+          </span>
+        </Td>
+      </tr>
+    );
+  };
   return (
     <>
-      <SectionKpis columns={5}>
-        <SectionKpi label={t(($) => $.code.kpi.repositories)} value={format(code.repositories)} />
-        <SectionKpi label={t(($) => $.code.kpi.commits)} value={format(code.commits)} />
+      <SectionKpis columns={4}>
+        <SectionKpi
+          label={t(($) => $.code.kpi.commits)}
+          value={format(code.commits)}
+          sub={
+            code.repositories === null
+              ? t(($) => $.unavailable)
+              : t(($) => $.code.kpi.commits_sub, { n: code.repositories.toLocaleString(locale) })
+          }
+        />
         <SectionKpi
           label={t(($) => $.code.kpi.share)}
           value={shareText}
+          sub={t(($) => $.code.kpi.share_sub)}
           help={t(($) => $.code.kpi.share_help)}
         />
-        <SectionKpi label={t(($) => $.code.kpi.additions)} value={format(code.additions)} />
-        <SectionKpi label={t(($) => $.code.kpi.deletions)} value={format(code.deletions)} />
+        <SectionKpi
+          label={t(($) => $.code.kpi.active)}
+          value={`${activeWorkspaces.toLocaleString(locale)} / ${rows.length.toLocaleString(locale)}`}
+          sub={t(($) => $.code.kpi.active_sub)}
+        />
+        <SectionKpi
+          label={t(($) => $.code.kpi.lines)}
+          value={linesValue}
+          valueNode={
+            code.additions === null && code.deletions === null ? undefined : (
+              <span className="inline-flex items-baseline">
+                <span className={code.additions === null ? "text-muted-foreground" : "text-success"}>
+                  {lines.additions}
+                </span>
+                <span className="text-muted-foreground">{" / "}</span>
+                <span className={code.deletions === null ? "text-muted-foreground" : "text-destructive"}>
+                  {lines.deletions}
+                </span>
+              </span>
+            )
+          }
+          sub={linesSub}
+          help={t(($) => $.code.kpi.lines_help)}
+        />
       </SectionKpis>
       <div className="mt-3 mb-1.5 flex flex-wrap items-center gap-3.5 text-caption text-muted-foreground">
         <span>{t(($) => $.code.by_workspace)}</span>
@@ -2701,61 +2804,46 @@ function CodeBody({
           {t(($) => $.code.legend_non_agent)}
         </span>
       </div>
-      <div className="space-y-1">
-        {top.map((row) => {
-          const origin = row.origin;
-          const share = origin ? codeOriginShare(origin) : null;
-          return (
-            <div
-              key={row.id}
-              className="grid grid-cols-[minmax(150px,220px)_1fr_52px_70px_70px_auto] items-center gap-3 rounded-md px-1.5 py-1.5 text-caption hover:bg-muted"
-              data-testid={`code-row-${row.id}`}
-            >
-              <WorkspaceCell row={row} showCompany={showCompany} />
-              {origin === null || share === null ? (
-                <span className="text-muted-foreground">{t(($) => $.unavailable)}</span>
-              ) : (
-                <span className="flex h-2 overflow-hidden rounded-sm bg-muted-foreground/20">
-                  <span
-                    aria-hidden="true"
-                    className="block h-full bg-chart-1"
-                    style={{ width: `${share * 100}%` }}
-                  />
-                </span>
-              )}
-              <span className="text-right font-medium tabular-nums">
-                {share === null ? "—" : `${Math.round(share * 100)}%`}
-              </span>
-              <span className="text-right tabular-nums text-muted-foreground">
-                {origin === null
-                  ? t(($) => $.unavailable)
-                  : t(($) => $.code.commits_count, { n: origin.total.toLocaleString(locale) })}
-              </span>
-              <span className="text-right tabular-nums text-muted-foreground">
-                {row.code.repositories === null
-                  ? t(($) => $.unavailable)
-                  : t(($) => $.code.repo_count, { n: row.code.repositories.toLocaleString(locale) })}
-              </span>
-              <span className="whitespace-nowrap text-right tabular-nums">
-                <span className="text-success">
-                  {row.code.additions === null ? "—" : `+${row.code.additions.toLocaleString(locale)}`}
-                </span>
-                <span className="text-muted-foreground"> / </span>
-                <span className="text-destructive">
-                  {row.code.deletions === null ? "—" : `−${row.code.deletions.toLocaleString(locale)}`}
-                </span>
-              </span>
-            </div>
-          );
-        })}
-        {rest.length > 0 ? (
-          <div className="px-1.5 py-1.5 text-caption text-muted-foreground">
-            {t(($) => $.code.other, { n: rest.length.toLocaleString(locale) })}
-          </div>
-        ) : null}
+      <SubTitle>{t(($) => $.code.table.subtitle)}</SubTitle>
+      <div className="overflow-x-auto">
+        <DataTable testId="code-table">
+          <thead data-testid="code-thead">
+            <tr>
+              <Th>{t(($) => $.code.table.workspace)}</Th>
+              <Th>{t(($) => $.code.table.share)}</Th>
+              <Th numeric>{t(($) => $.code.table.commits)}</Th>
+              <Th numeric>{t(($) => $.code.table.repos)}</Th>
+              <Th numeric>{t(($) => $.code.table.lines)}</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {top.map(renderRow)}
+            {rest.length > 0 ? (
+              <tr>
+                <td colSpan={5} className="border-b border-border px-2.5 py-2">
+                  <button
+                    type="button"
+                    aria-expanded={expanded}
+                    aria-controls="code-rest-rows"
+                    onClick={() => setExpanded((current) => !current)}
+                    data-testid="code-rest-toggle"
+                    className="flex w-full items-center justify-between gap-3 text-left text-caption text-muted-foreground outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+                  >
+                    <span>{t(($) => $.code.other, { n: rest.length.toLocaleString(locale) })}</span>
+                    <span className="shrink-0 font-medium text-info">
+                      {expanded ? t(($) => $.code.collapse) : t(($) => $.code.expand_all)}
+                    </span>
+                  </button>
+                </td>
+              </tr>
+            ) : null}
+          </tbody>
+          {expanded && rest.length > 0 ? (
+            <tbody id="code-rest-rows">{rest.map(renderRow)}</tbody>
+          ) : null}
+        </DataTable>
       </div>
       <p className="mt-2.5 text-caption text-muted-foreground">{t(($) => $.code.note)}</p>
     </>
   );
 }
-
