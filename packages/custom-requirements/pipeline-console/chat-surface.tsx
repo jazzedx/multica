@@ -122,6 +122,12 @@ export function ChatSurface({
   };
 
   const queuedTasks = c.pendingTask?.queued_tasks ?? [];
+  // An overridden send is its own transport with no queue/steer capability:
+  // never advertise the shared session's queue bits while it is running.
+  const overrideRunning = !!sendOverride && sendPending;
+  const runActive = !!c.pendingTaskId || sendPending;
+  const allowQueue = !sendOverride && c.pendingTask?.supports_queue === true;
+  const steerCapability = sendOverride ? undefined : c.pendingTask?.can_supplement;
   const hasActiveWakeup =
     !!c.activeSessionId && wakeups.some((w) => w.status === "active");
   const canComposeNew = !c.noAgent && c.availableAgents.length > 0;
@@ -251,10 +257,10 @@ export function ChatSurface({
             onDraftInsertApplied={c.handleDraftInsertApplied}
             onRestoreDraftApplied={c.handleRestoreDraftApplied}
             uploadEnabled={c.uploadEnabled && !disableUpload && !c.isAgentAccessRevoked}
-            onStop={sendPending && onStopOverride ? onStopOverride : c.handleStop}
-            isRunning={!!c.pendingTaskId || sendPending}
-            allowSubmitWhileRunning={c.pendingTask?.supports_queue === true}
-            canSteerWhileRunning={c.pendingTask?.can_supplement}
+            onStop={overrideRunning && onStopOverride ? onStopOverride : c.handleStop}
+            isRunning={runActive}
+            allowSubmitWhileRunning={allowQueue}
+            canSteerWhileRunning={steerCapability}
             disabled={
               c.isSessionArchived ||
               c.isAgentArchived ||
