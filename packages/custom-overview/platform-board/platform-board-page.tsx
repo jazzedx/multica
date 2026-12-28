@@ -1760,16 +1760,17 @@ function MembersBody({
                 </span>
                 <span aria-hidden="true">·</span>
                 <span>
-                  {t(($) => $.members.table.repositories)} {codeNumber((code) => code.repositories)}
+                  {t(($) => $.members.table.repositories)}{" "}
+                  {!codeAvailable ? t(($) => $.unavailable) : row.code ? row.code.repositories.toLocaleString(locale) : "—"}
                 </span>
                 <span aria-hidden="true">·</span>
                 <span title={t(($) => $.members.line_delta_note)}>
                   {t(($) => $.members.line_delta)}{" "}
-                  {!codeAvailable ? t(($) => $.unavailable) : (
+                  {!codeAvailable ? t(($) => $.unavailable) : !row.code ? "—" : (
                     <>
-                      <span className="text-success">+{formatLineCount(row.code?.additions ?? 0)}</span>
+                      <span className="text-success">+{formatLineCount(row.code.additions)}</span>
                       <span className="text-muted-foreground"> / </span>
-                      <span className="text-destructive">−{formatLineCount(row.code?.deletions ?? 0)}</span>
+                      <span className="text-destructive">−{formatLineCount(row.code.deletions)}</span>
                       <span className="ml-1 text-muted-foreground">
                         {t(($) => $.members.line_delta_note)}
                       </span>

@@ -826,6 +826,18 @@ it("truncates the model list in the expanded strip with a full title", async () 
   expect(models!.getAttribute("title")).toContain("model-d");
 });
 
+it("shows a dash for repositories and line delta when a member has no code record", async () => {
+  answer();
+  await openMembers();
+  fireEvent.click(screen.getByTestId("member-expand-unattributed"));
+  await waitFor(() => expect(screen.getByTestId("member-detail-unattributed")).toBeTruthy());
+  const detail = screen.getByTestId("member-detail-unattributed");
+  expect(detail.textContent).toContain("members.table.repositories —");
+  expect(detail.textContent).toContain("members.line_delta —");
+  expect(detail.textContent).not.toContain("+0");
+  expect(detail.textContent).not.toContain("−0");
+});
+
 it("folds zero-activity and service accounts into an expandable rest row", async () => {
   answer();
   await openMembers();
