@@ -1889,7 +1889,7 @@ Known difference (not implemented this round): the prototype note 「智能体�
 | --- | --- | --- |
 | `packages/views/chat/components/chat-thread-list.tsx` | 可选 prop `renderRowMeta?: (session: ChatSession) => ReactNode`，在行第二行元信息区开头渲染附加标记；不传时行渲染与现状完全一致 | Low. 上游可选接缝，默认 undefined 行为不变；无自定义逻辑进入上游。 |
 | `packages/views/chat/components/chat-thread-list.test.tsx` | 新增 `renderRowMeta` 有/无对照测试 | Low. 仅测试。 |
-| `packages/custom-requirements/pipeline-console/chat-surface.tsx` | `ChatSessionsRail` 新增可选 `renderSessionMeta` 并透传为 `ChatThreadList` 的 `renderRowMeta` | Low. 自有定制包薄适配，既有调用方零影响。 |
+| `packages/custom-requirements/pipeline-console/chat-surface.tsx` | `ChatSessionsRail` 新增可选 `renderSessionMeta` 并透传为 `ChatThreadList` 的 `renderRowMeta`；消息列表快捷操作改走组件内 `handleSend`，使 `sendOverride` 生效 | Low. 自有定制包薄适配，既有调用方零影响。 |
 | `packages/custom-requirements/cockpit/docs/docs-shell-sidebar.tsx` | 新增可选 `sessionLabel?: (session: ChatSession) => ReactNode` 并传给 `ChatSessionsRail` | Low. 自有定制包。 |
 | `packages/custom-requirements/cockpit/docs/docs-entry-session.ts`、`docs-entry-session.test.ts` | 新增 `resetDocsChatEntryState(store?)` 幂等复位 helper 及单测 | Low. 自有定制包。 |
 | `packages/custom-requirements/cockpit/docs/docs-workbench.tsx` | 挂载一次性会话复位（`initialView !== "review"`）；二级壳侧栏传入同一会话标注函数 | Medium. 入口行为变更（跨入口取舍见交付说明）。 |

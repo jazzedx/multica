@@ -17,6 +17,21 @@ const mocks = vi.hoisted(() => ({
     clearInputDraft: vi.fn(),
   },
   sessionRailMeta: null as ((session: { id: string }) => unknown) | null,
+  railSessions: [] as { id: string; title?: string }[],
+  railSessionData: {} as Record<
+    string,
+    {
+      title?: string;
+      messages?: {
+        id?: string;
+        role: "user" | "assistant";
+        content: string;
+        failure_reason?: string | null;
+        message_kind?: string | null;
+      }[];
+    }
+  >,
+  railListeners: new Set<() => void>(),
   controller: {
     activeSessionId: null as string | null,
     activeAgent: null as { id: string; name: string } | null,
@@ -74,9 +89,24 @@ vi.mock("@multica/core/chat", () => ({
   },
 }));
 
-vi.mock("@multica/views/chat/components/use-chat-controller", () => ({
-  useChatController: () => mocks.controller,
-}));
+vi.mock("@multica/views/chat/components/use-chat-controller", async () => {
+  const React = await import("react");
+  return {
+    useChatController: () => {
+      React.useSyncExternalStore(
+        (listener: () => void) => {
+          mocks.railListeners.add(listener);
+          return () => {
+            mocks.railListeners.delete(listener);
+          };
+        },
+        () => mocks.controller.activeSessionId,
+        () => mocks.controller.activeSessionId,
+      );
+      return mocks.controller;
+    },
+  };
+});
 
 vi.mock("../../pipeline-console/chat-surface", () => ({
   ChatSessionsRail: ({
@@ -85,7 +115,32 @@ vi.mock("../../pipeline-console/chat-surface", () => ({
     renderSessionMeta?: (session: { id: string }) => ReactNode;
   }) => {
     mocks.sessionRailMeta = renderSessionMeta ?? null;
-    return <div data-chat-sessions-rail />;
+    return (
+      <div data-chat-sessions-rail>
+        {mocks.railSessions.map((session) => (
+          <button
+            key={session.id}
+            type="button"
+            data-test-rail-session={session.id}
+            onClick={() => {
+              const data = mocks.railSessionData[session.id];
+              const messages = data?.messages ?? [];
+              mocks.controller.activeSessionId = session.id;
+              mocks.controller.currentSession = {
+                id: session.id,
+                title: data?.title ?? session.id,
+              };
+              mocks.controller.messages = messages;
+              mocks.controller.hasMessages = messages.length > 0;
+              for (const listener of mocks.railListeners) listener();
+            }}
+          >
+            <span>{session.id}</span>
+            {renderSessionMeta ? renderSessionMeta(session) : null}
+          </button>
+        ))}
+      </div>
+    );
   },
   ChatSurface: ({
     controller,
@@ -363,6 +418,9 @@ beforeEach(() => {
   mocks.chatStore.setSelectedAgentId.mockClear();
   mocks.chatStore.clearInputDraft.mockClear();
   mocks.sessionRailMeta = null;
+  mocks.railSessions = [];
+  mocks.railSessionData = {};
+  mocks.railListeners.clear();
   mocks.controller.insertIntoDraft.mockClear();
   mocks.createChatSession.mockReset();
   mocks.createChatSession.mockImplementation(
@@ -1884,5 +1942,91 @@ describe("MULT-291 其他分类会话与侧栏场景标注", () => {
     expect(otherBadge.textContent).toBe("其他");
     other.unmount();
     expect(container.querySelector("[data-chat-sessions-rail]")).toBeTruthy();
+  });
+
+  it("does not bind or switch an unbound history session selected after confirming a new scenario", async () => {
+    mocks.controller.activeSessionId = "s-bound";
+    mocks.controller.activeAgent = { id: MIKA_ID, name: "Mika" };
+    writeSessionDocsScenario("ws-1", "p1", "s-bound", "prd");
+    mocks.railSessions = [{ id: "s-other" }];
+    mocks.railSessionData = {
+      "s-other": {
+        title: "来自全局聊天",
+        messages: [
+          { id: "o1", role: "user", content: "全局聊天里的问题" },
+          { id: "o2", role: "assistant", content: "全局聊天里的回答" },
+        ],
+      },
+    };
+    const { container } = renderShell(PROJECT, {
+      artifactContent: <div data-test-prd-content>不该展示的PRD</div>,
+      renderScenarioArtifact: () => <div data-test-split-content>不该展示的拆分</div>,
+    });
+    await waitFor(() => expect(scenarioLabel(container)).toBe("写需求文档"));
+
+    // Confirm 新开会话 under another writing scenario before sending anything.
+    await switchScenario(container, "meeting");
+    await waitFor(() => expect(scenarioLabel(container)).toBe("会议纪要"));
+    expect(mocks.controller.activeSessionId).toBeNull();
+
+    // Then pick an unbound history session from the sidebar.
+    fireEvent.click(
+      container.querySelector('[data-test-rail-session="s-other"]') as HTMLElement,
+    );
+    await waitFor(() => expect(scenarioLabel(container)).toBe("其他"));
+    expect(
+      container.querySelector("[data-scenario-trigger]")?.getAttribute("data-scenario-category"),
+    ).toBe("other");
+    expect(container.querySelector("[data-other-session-panel]")).toBeTruthy();
+    expect(
+      window.localStorage.getItem(docsSessionScenarioStorageKey("ws-1", "p1", "s-other")),
+    ).toBeNull();
+    expect(readStoredDocsScenario(docsScenarioStorageKey("ws-1", "p1", ""))).toBe("meeting");
+    expect(container.querySelector("[data-test-prd-content]")).toBeNull();
+    expect(container.querySelector("[data-test-split-content]")).toBeNull();
+    expect(container.querySelector("[data-scenario-document-artifact-id]")).toBeNull();
+    expect(container.querySelector("[data-scenario-artifact-empty]")).toBeNull();
+    expect(container.querySelector("[data-artifact-generating]")).toBeNull();
+    expect(container.querySelector("[data-artifact-error]")).toBeNull();
+  });
+
+  it("opens a bound history session from the sidebar and restores its scenario and artifact", async () => {
+    writeSessionDocsScenario("ws-1", "p1", "s-history-meeting", "meeting");
+    mocks.railSessions = [{ id: "s-history-meeting" }];
+    mocks.railSessionData = {
+      "s-history-meeting": {
+        title: "历史会议",
+        messages: [
+          { id: "h1", role: "user", content: "整理上次会议" },
+          { id: "h2", role: "assistant", content: "历史会议回复" },
+        ],
+      },
+    };
+    const { container } = renderShell(PROJECT);
+    await waitFor(() => expect(scenarioLabel(container)).toBe("写需求文档"));
+    expect(
+      container.querySelector(
+        '[data-test-rail-session="s-history-meeting"] [data-session-category]',
+      )?.textContent,
+    ).toBe("会议纪要");
+
+    fireEvent.click(
+      container.querySelector('[data-test-rail-session="s-history-meeting"]') as HTMLElement,
+    );
+    await waitFor(() => expect(scenarioLabel(container)).toBe("会议纪要"));
+    expect(
+      container.querySelector("[data-scenario-trigger]")?.getAttribute("data-scenario-category"),
+    ).toBe("meeting");
+    expect(container.querySelector("[data-other-session-panel]")).toBeNull();
+    const panel = await waitFor(() => {
+      const node = container.querySelector(
+        '[data-scenario-document-artifact-id="meeting"]',
+      ) as HTMLElement | null;
+      if (!node) throw new Error("meeting panel missing");
+      return node;
+    });
+    expect(panel.querySelector("[data-scenario-artifact-body]")?.textContent).toContain(
+      "历史会议回复",
+    );
   });
 });

@@ -663,12 +663,12 @@ export function DocsChatShell({
       }
       return;
     }
-    if (pendingSessionScenario && sessionId !== pendingSessionScenario.baseSessionId) {
-      // A new shared session for the pending scenario has just been created.
-      writeSessionDocsScenario(wsId, project.id, sessionId, pendingSessionScenario.scenarioId);
-      setScenarioId(pendingSessionScenario.scenarioId);
-      setPendingSessionScenario(null);
-    }
+    // An unbound session belongs to 「其他」. Never inherit or write a scenario
+    // implicitly: a docs-composer session is bound before activation (so it
+    // hits the `mapped` branch above), while an existing session picked from
+    // the sidebar must stay untouched. Any active session ends the pending
+    // unsent new-chat state.
+    if (pendingSessionScenario) setPendingSessionScenario(null);
   }, [controller.activeSessionId, pendingSessionScenario, wsId, project.id, scenarioStorageKey]);
 
   useEffect(() => {

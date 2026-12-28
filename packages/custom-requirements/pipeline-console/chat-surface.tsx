@@ -199,7 +199,7 @@ export function ChatSurface({
         hasOlderMessages={c.hasOlderMessages}
         isFetchingOlderMessages={c.isFetchingOlderMessages}
         onLoadOlderMessages={() => void c.fetchOlderMessages()}
-        onQuickAction={(action) => c.handleSend(action.prompt)}
+        onQuickAction={(action) => handleSend(action.prompt)}
         onEditQuickAction={(action) => c.insertIntoDraft(action.prompt)}
         quickActionsDisabled={
           !!c.pendingTaskId ||
