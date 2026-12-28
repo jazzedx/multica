@@ -177,15 +177,33 @@ export interface WorkbenchRequestOptions {
   onPhase?: (phase: WorkbenchTransportPhase) => void;
 }
 
-export async function requestWorkbenchEndpoint(
+export type WorkbenchSubmitResult =
+  | { kind: "terminal"; raw: unknown }
+  | { kind: "pending"; requestId: string };
+
+export interface WorkbenchSubmitOptions {
+  signal?: AbortSignal;
+  submitTimeoutMs?: number;
+  onPhase?: (phase: WorkbenchTransportPhase) => void;
+}
+
+function resolveSignal(signal: AbortSignal | undefined, init: RequestInit): AbortSignal | undefined {
+  if (signal) return signal;
+  return init.signal instanceof AbortSignal ? init.signal : undefined;
+}
+
+/**
+ * POST once and report whether the server accepted the run as pending or
+ * answered with a terminal payload. Never polls: callers decide when (and
+ * whether) to await the terminal result via {@link pollWorkbenchRequest}.
+ */
+export async function submitWorkbenchRequest(
   path: string,
   init: RequestInit,
-  options: WorkbenchRequestOptions = {},
-): Promise<unknown> {
-  const signal = options.signal ?? (init.signal instanceof AbortSignal ? init.signal : undefined);
+  options: WorkbenchSubmitOptions = {},
+): Promise<WorkbenchSubmitResult> {
+  const signal = resolveSignal(options.signal, init);
   const submitTimeoutMs = options.submitTimeoutMs ?? DEFAULT_SUBMIT_TIMEOUT_MS;
-  const pollTimeoutMs = options.pollTimeoutMs ?? DEFAULT_POLL_TIMEOUT_MS;
-  const pollRetryDelays = options.pollRetryDelaysMs ?? DEFAULT_POLL_RETRY_DELAYS_MS;
   const submitController = new AbortController();
   let submitTimedOut = false;
   const onExternalAbort = () => submitController.abort();
@@ -218,12 +236,36 @@ export async function requestWorkbenchEndpoint(
     signal?.removeEventListener("abort", onExternalAbort);
   }
 
-  let requestId = pendingRequestId(raw);
+  const requestId = pendingRequestId(raw);
   if (!requestId) {
     options.onPhase?.("completed");
-    return raw;
+    return { kind: "terminal", raw };
   }
+  options.onPhase?.("pending");
+  return { kind: "pending", requestId };
+}
 
+export interface WorkbenchPollOptions {
+  signal?: AbortSignal;
+  pollIntervalMs?: number;
+  pollTimeoutMs?: number;
+  pollRetryDelaysMs?: readonly number[];
+  onPhase?: (phase: "pending" | "completed") => void;
+}
+
+/**
+ * Poll a server-accepted request until its terminal payload arrives. Aborting
+ * the signal cancels the active server request best-effort before rejecting
+ * with an AbortError.
+ */
+export async function pollWorkbenchRequest(
+  initialRequestId: string,
+  options: WorkbenchPollOptions = {},
+): Promise<unknown> {
+  const signal = options.signal;
+  const pollTimeoutMs = options.pollTimeoutMs ?? DEFAULT_POLL_TIMEOUT_MS;
+  const pollRetryDelays = options.pollRetryDelaysMs ?? DEFAULT_POLL_RETRY_DELAYS_MS;
+  let requestId = initialRequestId;
   options.onPhase?.("pending");
   const pollDeadline = Date.now() + pollTimeoutMs;
   try {
@@ -302,4 +344,33 @@ export async function requestWorkbenchEndpoint(
     }
     throw transportErrorFrom(error, "poll", requestId);
   }
+}
+
+export async function requestWorkbenchEndpoint(
+  path: string,
+  init: RequestInit,
+  options: WorkbenchRequestOptions = {},
+): Promise<unknown> {
+  const signal = resolveSignal(options.signal, init);
+  const submitted = await submitWorkbenchRequest(path, init, {
+    ...(signal ? { signal } : {}),
+    ...(options.submitTimeoutMs !== undefined ? { submitTimeoutMs: options.submitTimeoutMs } : {}),
+    ...(options.onPhase ? { onPhase: options.onPhase } : {}),
+  });
+  if (submitted.kind === "terminal") return submitted.raw;
+  return pollWorkbenchRequest(submitted.requestId, {
+    ...(signal ? { signal } : {}),
+    ...(options.pollIntervalMs !== undefined ? { pollIntervalMs: options.pollIntervalMs } : {}),
+    ...(options.pollTimeoutMs !== undefined ? { pollTimeoutMs: options.pollTimeoutMs } : {}),
+    ...(options.pollRetryDelaysMs !== undefined
+      ? { pollRetryDelaysMs: options.pollRetryDelaysMs }
+      : {}),
+    ...(options.onPhase
+      ? {
+          onPhase: (phase) => {
+            if (phase === "completed") options.onPhase?.("completed");
+          },
+        }
+      : {}),
+  });
 }
