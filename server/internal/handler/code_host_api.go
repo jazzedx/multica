@@ -80,6 +80,9 @@ func (h *Handler) CodeHostAPI(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			conn, _, ok = codeHostRepo(conns, strings.TrimSpace(in.RepoURL))
 		}
+		if !ok {
+			conn, _, ok = codeHostRepoByHost(conns, in.RepoURL)
+		}
 	case in.Host != "":
 		conn, ok = codeHostByName(conns, in.Host)
 	case len(conns) == 1:
@@ -105,11 +108,11 @@ func (h *Handler) CodeHostAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if run.Squad != "" && !h.codeHostAPIInProject(r, run, task, conns, conn, in.APIRequest) {
-			writeError(w, 403, "squad Git access is limited to the assigned project's repositories")
+			writeError(w, 403, "squad Git access is limited to the assigned project's repositories; "+codeHostAPIProjectPathHint(conn))
 			return
 		}
 		if conn.AuthMode != "personal" && !h.codeHostAPIInProject(r, run, task, conns, conn, in.APIRequest) {
-			writeError(w, 403, "this code host uses a shared token; a task may only call paths under its project's repositories (GitLab projects/<url-encoded path>/…, Gitea repos/<owner>/<repo>/…)")
+			writeError(w, 403, "this code host uses a shared token; a task may only call paths under its project's repositories ("+codeHostAPIProjectPathHint(conn)+")")
 			return
 		}
 		recheck = h.recheckCodeHostTask(run, func(ctx context.Context, task db.AgentTaskQueue, current []db.VcsConnection) bool {
@@ -227,12 +230,21 @@ func (h *Handler) codeHostAPIInProject(r *http.Request, run poissonRun, task db.
 		return false
 	}
 	for _, repo := range project.Repos {
-		c, p, ok := codeHostRepo(conns, repo.URL)
-		if ok && c.ID == conn.ID && strings.EqualFold(p, target) {
+		if p, ok := projectRepoPath(conns, conn, repo.URL); ok && strings.EqualFold(p, target) {
 			return true
 		}
 	}
 	return false
+}
+
+// codeHostAPIProjectPathHint names the path form a task may call on conn.
+// GitLab numeric project ids and project searches do not identify one of the
+// task's repositories, so they cannot be scoped.
+func codeHostAPIProjectPathHint(conn db.VcsConnection) string {
+	if conn.Provider == "gitlab" {
+		return "call projects/<url-encoded project path>/…, e.g. projects/group%2Fapp/merge_requests; numeric project ids and projects?search are not scoped to the task's project"
+	}
+	return "call repos/<owner>/<repo>/…"
 }
 
 func (h *Handler) relayCodeHostAPI(w http.ResponseWriter, r *http.Request, conn db.VcsConnection, call gitRelayCall, auth relay.Auth, in pullrequest.APIRequest) {

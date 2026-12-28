@@ -63,13 +63,13 @@ func (h *Handler) listWorkloadCode(
 	wsID pgtype.UUID,
 	member db.Member,
 	since, until time.Time,
-) (map[string]*workloadCodeTotals, string, int, int) {
+) (map[string]*workloadCodeTotals, string, int, int, time.Time) {
 	sources, err := h.activitySourcesFor(ctx, r, wsID, member)
 	if err != nil {
-		return nil, WorkloadCodeUnavailable, 0, 0
+		return nil, WorkloadCodeUnavailable, 0, 0, time.Time{}
 	}
 	if len(sources) == 0 {
-		return nil, WorkloadCodeNone, 0, 0
+		return nil, WorkloadCodeNone, 0, 0, time.Time{}
 	}
 	connected := len(sources)
 	ready := make([]repositorySource, 0, len(sources))
@@ -79,27 +79,33 @@ func (h *Handler) listWorkloadCode(
 		}
 	}
 	if len(ready) == 0 {
-		return nil, WorkloadCodeUnavailable, connected, 0
+		return nil, WorkloadCodeUnavailable, connected, 0, time.Time{}
 	}
 	resolver, err := h.workspaceCodeAuthorResolver(ctx, wsID)
 	if err != nil {
-		return nil, WorkloadCodeUnavailable, connected, 0
+		return nil, WorkloadCodeUnavailable, connected, 0, time.Time{}
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, workloadCodeBudget)
 	defer cancel()
 
+	// The workload board reads the same calendar-day snapshot the code
+	// activity page and the hourly warm-up write, so every page open through
+	// the day is one indexed row read instead of a code-host sweep.
+	codeSince, codeUntil := activityCacheWindow(since, until, loadViewingLocation(h.resolveViewingTZ(r)))
+
 	var mu sync.Mutex
 	totals := map[string]*workloadCodeTotals{}
 	answered := 0
 	truncated := false
+	var refreshed time.Time
 	var group sync.WaitGroup
 	for _, source := range ready {
 		source := source
 		group.Add(1)
 		go func() {
 			defer group.Done()
-			folded, partial, failed := h.loadRepositoryCode(ctx, wsID, member, source, since, until, resolver)
+			folded, partial, failed, at := h.loadRepositoryCode(ctx, wsID, member, source, codeSince, codeUntil, resolver)
 			mu.Lock()
 			defer mu.Unlock()
 			if failed {
@@ -107,6 +113,9 @@ func (h *Handler) listWorkloadCode(
 			}
 			answered++
 			truncated = truncated || partial
+			if at.After(refreshed) {
+				refreshed = at
+			}
 			for userID, row := range folded {
 				current := totals[userID]
 				if current == nil {
@@ -127,9 +136,9 @@ func (h *Handler) listWorkloadCode(
 
 	status := workloadCodeStatus(connected, len(ready), answered, truncated)
 	if status == WorkloadCodeUnavailable {
-		return nil, status, connected, 0
+		return nil, status, connected, 0, time.Time{}
 	}
-	return totals, status, connected, answered
+	return totals, status, connected, answered, refreshed
 }
 
 // workloadCodeStatus grades a sweep of the connected repositories. A connected
@@ -159,23 +168,22 @@ func (h *Handler) loadRepositoryCode(
 	source repositorySource,
 	since, until time.Time,
 	resolver *codeAuthorResolver,
-) (map[string]*workloadCodeTotals, bool, bool) {
+) (map[string]*workloadCodeTotals, bool, bool, time.Time) {
 	client, done, err := h.activityClient(ctx, source)
 	if err != nil {
-		return nil, false, true
+		return nil, false, true, time.Time{}
 	}
 	defer done()
 	client.Stats = activityStatsStore{h: h, repoID: source.ID}
 	if h.DB != nil && member.UserID.Valid {
 		client.Archive = activityArchive{db: h.DB, ws: wsID, member: member.UserID, repo: source.ID}
 	}
-	codeSince, codeUntil := workloadCodeWindow(since, until)
-	window := activityQuery{since: codeSince, until: codeUntil, page: 1, size: 100}
-	history, err := h.cachedActivity(ctx, wsID, member, client.CacheID(source.ID), window, "workload", func() (repoactivity.History, error) {
-		return client.History(ctx, window.since, window.until)
+	window := activityQuery{since: since, until: until, page: 1, size: 100}
+	history, err := h.cachedRepositoryActivity(ctx, wsID, member, source.ID, client.CacheScope, window, "history", func() (repoactivity.History, error) {
+		return h.refreshActivitySnapshotHistory(ctx, wsID, member, source.ID, client, "history", window.since, window.until)
 	})
 	if err != nil {
-		return nil, false, true
+		return nil, false, true, time.Time{}
 	}
 
 	out := map[string]*workloadCodeTotals{}
@@ -230,19 +238,5 @@ func (h *Handler) loadRepositoryCode(
 			target.deletions += int64(*merge.Deletions)
 		}
 	}
-	return out, history.Partial, false
-}
-
-// workloadCodeWindow widens the sweep's window to whole minutes. A window
-// that ends "now" differs at nanosecond precision on every request, which
-// keyed a fresh ActivityHistoryCache entry per load and re-read every
-// repository from its code host each time. Rounding since down and until up
-// lets loads within the same minute share one sweep; the SQL parts of the
-// board keep the exact bounds.
-func workloadCodeWindow(since, until time.Time) (time.Time, time.Time) {
-	since = since.Truncate(time.Minute)
-	if rounded := until.Truncate(time.Minute); !rounded.Equal(until) {
-		until = rounded.Add(time.Minute)
-	}
-	return since, until
+	return out, history.Partial, false, history.RefreshedAt
 }

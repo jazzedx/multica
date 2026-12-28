@@ -103,6 +103,8 @@
       "filter_handler": "Filter by handler",
       "linked_issue": "Linked task",
       "filter_linked": "Filter by linked task status",
+      "comments": "Comments",
+      "open_comments": "View {{n}} comments",
       "actions": "Actions",
       "no_match_title": "No feedback matches these filters",
       "no_match_description": "Try another keyword or clear the filters.",
@@ -302,7 +304,25 @@
     "add": "Ajouter une tâche",
     "loading": "Chargement…",
     "warning": "{{count}} tâches en cours",
-    "pending_hint": "Not accepted yet: the assignee and progress follow the primary task once it is accepted"
+    "pending_hint": "Not accepted yet: the assignee and progress follow the primary task once it is accepted",
+    "read_only_badge": "Lecture seule",
+    "read_only_hint": "Cette tâche appartient à un autre espace de travail. Vous pouvez la consulter, mais pas la modifier.",
+    "load_failed": "Impossible de charger cette tâche",
+    "description_empty": "Aucune description",
+    "field_status": "Statut",
+    "field_priority": "Priorité",
+    "field_assignee": "Responsable",
+    "field_creator": "Créateur",
+    "field_created": "Créée",
+    "field_updated": "Mise à jour",
+    "field_start_date": "Date de début",
+    "field_due_date": "Échéance",
+    "field_labels": "Étiquettes",
+    "field_description": "Description",
+    "unassigned": "Non assigné",
+    "close": "Fermer",
+    "field_activity": "Activité",
+    "activity_empty": "Aucune activité pour l'instant"
   },
   "dependencies": {
     "marker": "Waiting for {{identifiers}}",
@@ -1320,7 +1340,8 @@
       "tooltip_client": "Client : {{client}}",
       "tooltip_view_log": "Voir le journal MCP"
     },
-    "sidebar_title": "Commentaire"
+    "sidebar_title": "Commentaire",
+    "wakeup_beam_dismiss": "Fermer la surbrillance d’activation"
   },
   "reply": {
     "recipients_changed": "La cible de la réponse a changé. Vérifiez les destinataires avant de réessayer.",
@@ -2456,7 +2477,7 @@
       "confirm_before_advance": "Attendre une confirmation avant de passer à la suite",
       "confirm_before_advance_hint": "L'agent laisse le ticket à ce statut une fois l'étape terminée ; une personne confirme le passage à l'étape suivante.",
       "skippable": "Autoriser à sauter cette étape",
-      "skippable_hint": "Lors de la confirmation de l'étape précédente, une personne peut passer directement à la suivante."
+      "skippable_hint": "Depuis l'étape précédente, une personne peut passer directement à la suivante."
     },
     "columns": {
       "new_status": "Nouvel état…",
@@ -2571,8 +2592,22 @@
       "empty_title": "Aucune vue enregistrée pour l'instant",
       "empty_description": "Réglez les filtres et l'affichage d'une liste de tâches, puis enregistrez-les comme vue."
     },
-    "my_work_scope_note": "Affiche uniquement les tâches qui vous sont assignées ou assignées aux agents que vous possédez.",
-    "view_all_issues": "Voir toutes les tâches"
+    "my_work_scope_note": "Affiche les issues qui vous sont assignées, assignées aux agents que vous possédez ou créées par vous ; \"En cours\", \"Abonnements\" et \"À traiter\" dans la boîte de réception restent des entrées distinctes.",
+    "view_all_issues": "Voir toutes les tâches",
+    "my_work_segment_all": "Tout ce qui me concerne",
+    "my_work_segment_assigned": "Qui m'est assigné",
+    "my_work_segment_created": "Créés par moi",
+    "my_work_segment_my_agents": "Mes agents",
+    "my_work_segment_subscribed": "Abonnés",
+    "my_work_more": "Plus",
+    "my_work_rel_assigned": "Qui m'est assigné",
+    "my_work_rel_created": "Créés par moi",
+    "my_work_rel_my_agents": "Mes agents",
+    "my_work_relation_aria": "Lié à vous : {{relations}}",
+    "my_work_updated_aria": "Mis à jour {{time}}",
+    "my_work_empty_segment_title": "Aucune issue dans ce segment",
+    "my_work_empty_segment_description": "Aucune issue « {{segment}} » avec les filtres actuels ; « Tout ce qui me concerne » en contient encore {{count}}.",
+    "my_work_empty_show_all": "Voir tout ce qui me concerne"
   },
   "app_calls": {
     "section_title": "Apps",
@@ -2722,7 +2757,23 @@
     "add_blocker_hint": "Cette tâche commence quand elle se termine",
     "add_blocking_hint": "Elle commence quand cette tâche se termine",
     "mark_duplicate_hint": "Annule cette tâche",
-    "blocking_picker_hint": "Sélectionnez une tâche qui ne peut pas commencer avant la fin de celle-ci."
+    "blocking_picker_hint": "Sélectionnez une tâche qui ne peut pas commencer avant la fin de celle-ci.",
+    "add_related": "Ajouter une tâche liée",
+    "add_related_hint": "Lier une tâche existante",
+    "related_tasks": "Tâches liées",
+    "related_reason": "Raison : {{reason}}",
+    "related_source_suggestion": "Source : ajoutée depuis les suggestions de création",
+    "related_source_manual": "Source : ajoutée manuellement",
+    "remove_related": "Retirer la relation avec {{identifier}}",
+    "add_related_picker_title": "Ajouter une tâche liée",
+    "add_related_picker_description": "Choisissez une tâche à relier à celle-ci.",
+    "related_type_label": "Type de relation",
+    "related_types": {
+      "duplicate": "Doublon possible",
+      "related": "Tâche liée",
+      "parent": "Parent/enfant",
+      "dependency": "Prérequis"
+    }
   },
   "waiting": {
     "remove": "Retirer {{identifier}}",

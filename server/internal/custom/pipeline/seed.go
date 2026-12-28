@@ -41,6 +41,8 @@ type StoredStep struct {
 	Skippable            bool          `json:"skippable,omitempty"`
 	NextStatusKey        string        `json:"next_status_key,omitempty"`
 	BackStatusKey        string        `json:"back_status_key,omitempty"`
+	Strict               bool          `json:"strict,omitempty"`
+	MaxReturns           int           `json:"max_returns,omitempty"`
 }
 
 // Store is the slice of the generated query set seeding needs.
@@ -673,6 +675,8 @@ func encodeSteps(
 			Skippable:            column.Skippable,
 			NextStatusKey:        resolvedKey(resolvedKeys, column.NextStatusKey),
 			BackStatusKey:        resolvedKey(resolvedKeys, column.BackStatusKey),
+			Strict:               column.Strict,
+			MaxReturns:           column.MaxReturns,
 		})
 	}
 	encoded, err := json.Marshal(steps)

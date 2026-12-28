@@ -502,6 +502,7 @@ func (b *reasonixBackend) Execute(ctx context.Context, prompt string, opts ExecO
 		}
 
 		resCh <- Result{
+			StopReason:     promptStopReason,
 			Status:         finalStatus,
 			Output:         finalOutput,
 			Error:          finalError,

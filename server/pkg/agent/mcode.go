@@ -488,6 +488,7 @@ func (b *mcodeBackend) Execute(ctx context.Context, prompt string, opts ExecOpti
 			usage = map[string]TokenUsage{mcodeUsageModel(sessionModel): accumulated}
 		}
 		resCh <- Result{
+			StopReason:     promptStopReason,
 			Status:         finalStatus,
 			Output:         finalOutput,
 			Error:          finalError,

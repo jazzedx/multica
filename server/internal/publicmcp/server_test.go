@@ -149,6 +149,18 @@ func newFakeBackend(t *testing.T, calls *[]recordedCall) http.Handler {
 			"assignee_id":   body["assignee_id"],
 		})
 	})
+	r.Post("/api/workspaces/{id}/issue-relation-suggestions", func(w http.ResponseWriter, req *http.Request) {
+		record(req)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"items": []map[string]any{{
+				"issue":           map[string]any{"id": "iss-1", "identifier": "ACM-42", "title": "MCP support", "status": "in_progress"},
+				"relation_type":   "related",
+				"reason":          "同属 MCP 模块",
+				"high_similarity": false,
+			}},
+			"degraded": false,
+		})
+	})
 	r.Get("/api/issues/{id}", func(w http.ResponseWriter, req *http.Request) {
 		record(req)
 		issue := map[string]any{
@@ -890,5 +902,60 @@ func TestUpdateIssueDates(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+// VTX-447: create_issue surfaces possibly related tasks and writes an explicit
+// link_issue / relation_type atomically with the create.
+func TestCreateIssueRelationSuggestionsAndLink(t *testing.T) {
+	var calls []recordedCall
+	svc := New(Config{Backend: newFakeBackend(t, &calls)})
+	pat := middleware.PATAuth{UserID: "user-1", Scopes: []string{auth.PATScopeMCPRead, auth.PATScopeMCPWrite}}
+	rec := postMCP(t, svc, "/w/acme/mcp", pat, map[string]any{
+		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+		"params": map[string]any{
+			"name": toolCreateIssue,
+			"arguments": map[string]any{
+				"title":         "MCP support v2",
+				"description":   "跟进 MCP 模块",
+				"link_issue":    "11111111-1111-1111-1111-111111111111",
+				"relation_type": "duplicate",
+			},
+		},
+	})
+	payload, isErr := decodeToolPayload(t, rec)
+	if isErr {
+		t.Fatalf("create_issue failed: %v", payload)
+	}
+	suggestions, _ := payload["relation_suggestions"].([]any)
+	if len(suggestions) != 1 {
+		t.Fatalf("relation_suggestions = %v, want 1 item", payload["relation_suggestions"])
+	}
+	first, _ := suggestions[0].(map[string]any)
+	if first["relation_type"] != "related" || first["reason"] != "同属 MCP 模块" {
+		t.Fatalf("unexpected suggestion: %v", first)
+	}
+	var suggestCalled, createCalled bool
+	for _, call := range calls {
+		if call.Method == http.MethodPost && call.Path == "/api/workspaces/ws-1/issue-relation-suggestions" {
+			suggestCalled = true
+			if call.Body["title"] != "MCP support v2" {
+				t.Errorf("suggestion body title = %v", call.Body["title"])
+			}
+		}
+		if call.Method == http.MethodPost && call.Path == "/api/issues" {
+			createCalled = true
+			rels, _ := call.Body["relations"].([]any)
+			if len(rels) != 1 {
+				t.Fatalf("relations = %v, want 1", call.Body["relations"])
+			}
+			rel, _ := rels[0].(map[string]any)
+			if rel["issue_id"] != "11111111-1111-1111-1111-111111111111" || rel["relation_type"] != "duplicate" || rel["source"] != "manual" {
+				t.Errorf("unexpected relation payload: %v", rel)
+			}
+		}
+	}
+	if !suggestCalled || !createCalled {
+		t.Fatalf("suggestCalled=%v createCalled=%v", suggestCalled, createCalled)
 	}
 }

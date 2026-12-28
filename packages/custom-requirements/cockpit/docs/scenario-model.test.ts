@@ -6,11 +6,15 @@ import {
   DOCS_SCENARIOS,
   DOCS_SCENARIO_IDS,
   buildScenarioAssistantRequest,
+  docsScenarioComposerHint,
+  docsScenarioComposerPlaceholder,
   docsScenarioStorageKey,
   findDocsScenario,
+  isBlankDocsConversation,
   parseScenarioAssistantReply,
   readStoredDocsScenario,
   readSessionDocsScenario,
+  readSessionDocsScenarioBinding,
   resolveScenarioAgent,
   scenarioAgentStorageKey,
   scenarioNewSessionAgentId,
@@ -87,12 +91,68 @@ describe("VTX-339 docs scenarios", () => {
       "纪要、结论、待办与负责人",
       "Feature / Story 拆分与拆分依据",
     ]);
+    expect(DOCS_SCENARIOS.map((item) => item.starter)).toEqual([
+      "把「智能体任务工作区可视化」的客户反馈整理成 PRD，重点写方案对比和工作过程可视化。",
+      "为方案对比与工作过程可视化补一份接口契约和数据模型。",
+      "把最近一周的客户反馈和竞品调研整理成调研纪要。",
+      "把今天的方案评审会整理成纪要和待办。",
+      "把 PRD 拆成 Feature 和 Story，按最小可交付切片排序。",
+    ]);
     for (const scenario of DOCS_SCENARIOS) {
       expect(scenario.starter.trim().length).toBeGreaterThan(0);
       expect(scenario.defaultAgentName).toBe("Mika");
       expect(scenario.artifact.trim().length).toBeGreaterThan(0);
     }
     expect(DOCS_DEFAULT_SCENARIO_ID).toBe("prd");
+    expect(DOCS_SCENARIOS.map((item) => item.artifactStorage)).toEqual([
+      "stage-doc",
+      "session-transcript",
+      "session-transcript",
+      "session-transcript",
+      "stage-doc",
+    ]);
+  });
+
+  it("selects the scenario composer placeholder and hint from the scenario and turn state", () => {
+    expect(
+      docsScenarioComposerPlaceholder({
+        scenarioId: "prd",
+        hasMessages: false,
+        running: false,
+        agentName: "Mika",
+      }),
+    ).toBe("描述你要写的文档，或从上面的场景开始…");
+    expect(
+      docsScenarioComposerPlaceholder({
+        scenarioId: "prd",
+        hasMessages: true,
+        running: false,
+        agentName: "Mika",
+      }),
+    ).toBe("继续补充要求，例如：只做桌面端…");
+    expect(
+      docsScenarioComposerPlaceholder({
+        scenarioId: "split",
+        hasMessages: true,
+        running: false,
+        agentName: "Mika",
+      }),
+    ).toBe("补充拆分口径，例如：每个 Story 不超过 3 天…");
+    expect(
+      docsScenarioComposerPlaceholder({
+        scenarioId: "meeting",
+        hasMessages: true,
+        running: true,
+        agentName: "需求拆分助手",
+      }),
+    ).toBe("补充要求，或等 需求拆分助手 写完…");
+
+    expect(docsScenarioComposerHint({ running: false, agentName: "Mika" })).toBe(
+      "Enter 发送 · Shift+Enter 换行",
+    );
+    expect(docsScenarioComposerHint({ running: true, agentName: "Mika" })).toBe(
+      "Mika 回复中，可随时停止",
+    );
   });
 
   it("maps every scenario onto an existing workbench assistant kind, stage and intent (no new endpoint)", () => {
@@ -256,6 +316,13 @@ describe("VTX-339 docs scenarios", () => {
     expect(readStoredDocsScenario(a)).toBeNull();
   });
 
+  it("treats a conversation as blank only without an active session and without history", () => {
+    expect(isBlankDocsConversation({ activeSessionId: null, hasMessages: false })).toBe(true);
+    expect(isBlankDocsConversation({ activeSessionId: "s-1", hasMessages: false })).toBe(false);
+    expect(isBlankDocsConversation({ activeSessionId: null, hasMessages: true })).toBe(false);
+    expect(isBlankDocsConversation({ activeSessionId: "s-1", hasMessages: true })).toBe(false);
+  });
+
   it("persists the agent selection per workspace + scenario (+ project/requirement)", () => {
     const prd = scenarioAgentStorageKey({
       wsId: "ws-1",
@@ -380,9 +447,44 @@ describe("VTX-339 shared chat session linkage", () => {
 
   it("binds a scenario to a shared chat session and restores it", () => {
     expect(readSessionDocsScenario("ws-1", "p1", "s-1")).toBeNull();
+    expect(readSessionDocsScenarioBinding("ws-1", "p1", "s-1")).toBeNull();
     writeSessionDocsScenario("ws-1", "p1", "s-1", "meeting");
     expect(readSessionDocsScenario("ws-1", "p1", "s-1")).toBe("meeting");
+    expect(readSessionDocsScenarioBinding("ws-1", "p1", "s-1")).toEqual({
+      scenarioId: "meeting",
+      sinceMessageId: null,
+    });
     expect(readSessionDocsScenario("ws-1", "p2", "s-1")).toBeNull();
+  });
+
+  it("reads legacy plain scenario values and persists the sinceMessageId anchor", () => {
+    const key = "multica:docs:scenario:v1:session:ws-1:p1:s-legacy";
+    window.localStorage.setItem(key, "research");
+    expect(readSessionDocsScenarioBinding("ws-1", "p1", "s-legacy")).toEqual({
+      scenarioId: "research",
+      sinceMessageId: null,
+    });
+
+    // Switching scenario writes the new anchor.
+    writeSessionDocsScenario("ws-1", "p1", "s-legacy", "spec", "msg-9");
+    expect(readSessionDocsScenarioBinding("ws-1", "p1", "s-legacy")).toEqual({
+      scenarioId: "spec",
+      sinceMessageId: "msg-9",
+    });
+
+    // Writing the same scenario again keeps the existing anchor.
+    writeSessionDocsScenario("ws-1", "p1", "s-legacy", "spec", "msg-99");
+    expect(readSessionDocsScenarioBinding("ws-1", "p1", "s-legacy")).toEqual({
+      scenarioId: "spec",
+      sinceMessageId: "msg-9",
+    });
+    expect(readSessionDocsScenario("ws-1", "p1", "s-legacy")).toBe("spec");
+
+    // Invalid payloads are ignored.
+    window.localStorage.setItem(key, JSON.stringify({ scenarioId: "nope", sinceMessageId: "m" }));
+    expect(readSessionDocsScenarioBinding("ws-1", "p1", "s-legacy")).toBeNull();
+    window.localStorage.setItem(key, "not-json");
+    expect(readSessionDocsScenarioBinding("ws-1", "p1", "s-legacy")).toBeNull();
   });
 
   it("picks the concrete agent a new shared session is created with", () => {

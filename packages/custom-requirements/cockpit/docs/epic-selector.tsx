@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Search } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
@@ -9,10 +8,8 @@ import { DOCS_COPY } from "./copy";
 import type { RequirementSplitNode } from "./split-tree-model";
 
 /**
- * Sidebar Epic selector + full picker for the docs workbench. The sidebar only
- * lists the most recent Epics (L0 roots) so it never renders every requirement
- * at once; the full list lives behind the searchable picker dialog. Feature /
- * Story children appear only after an Epic is selected.
+ * Full Epic picker for the docs workbench. The sidebar shows only the current
+ * Epic; the full searchable list of project Epics lives in this dialog.
  */
 
 const COPY = DOCS_COPY.epicSelector;
@@ -27,127 +24,52 @@ function matchesEpic(node: RequirementSplitNode, query: string): boolean {
   return `${node.requirement.id} ${node.requirement.title}`.toLowerCase().includes(needle);
 }
 
-function EpicMeta({ node }: { node: RequirementSplitNode }) {
-  const id = node.requirement.id;
-  const { presentation } = node;
+export interface EpicMetaSummaryProps {
+  id: string;
+  stageLabel: string;
+  gate: { title: string; kind: "next" | "current" } | null;
+  nextActionLabel: string | null;
+  childCount: number;
+}
+
+/** Shared Epic stage / gate / next-action / child-count summary. */
+export function EpicMetaSummary({
+  id,
+  stageLabel,
+  gate,
+  nextActionLabel,
+  childCount,
+}: EpicMetaSummaryProps) {
   return (
     <span
       data-epic-meta={id}
       className="flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground"
     >
       <Badge variant="outline" data-epic-status={id}>
-        {presentation.stageLabel}
+        {stageLabel}
       </Badge>
-      {presentation.gate ? (
-        <span data-epic-gate={id}>{COPY.gate(presentation.gate.title, presentation.gate.kind)}</span>
+      {gate ? <span data-epic-gate={id}>{COPY.gate(gate.title, gate.kind)}</span> : null}
+      {nextActionLabel ? (
+        <span data-epic-next-action={id}>{COPY.nextAction(nextActionLabel)}</span>
       ) : null}
-      {presentation.nextActionLabel ? (
-        <span data-epic-next-action={id}>{COPY.nextAction(presentation.nextActionLabel)}</span>
-      ) : null}
-      {node.children.length > 0 ? (
-        <span data-epic-children={id}>{COPY.childCount(node.children.length)}</span>
+      {childCount > 0 ? (
+        <span data-epic-children={id}>{COPY.childCount(childCount)}</span>
       ) : null}
     </span>
   );
 }
 
-export interface EpicSelectorProps {
-  trees: readonly RequirementSplitNode[];
-  selectedId: string | null;
-  onSelect: (requirementId: string) => void;
-  onOpenAll: () => void;
-}
-
-/** Recent Epics with search; the full list opens in EpicPickerDialog. */
-export function EpicSelector({ trees, selectedId, onSelect, onOpenAll }: EpicSelectorProps) {
-  const [query, setQuery] = useState("");
-  const searching = query.trim().length > 0;
-  const matches = useMemo(
-    () => trees.filter((node) => matchesEpic(node, query)),
-    [trees, query],
-  );
-  const visible = searching ? matches : matches.slice(0, 3);
-  const itemClass = cn(
-    "grid w-full min-w-0 gap-1 rounded-lg border bg-background px-2 py-1.5 text-left transition-colors duration-150",
-    "hover:bg-muted/40",
-    focusRing(),
-    "motion-reduce:transition-none",
-  );
-
+function EpicMeta({ node }: { node: RequirementSplitNode }) {
+  const id = node.requirement.id;
+  const { presentation } = node;
   return (
-    <section
-      data-epic-selector
-      aria-label={COPY.title}
-      className="grid min-w-0 gap-2 border-t pt-3"
-    >
-      <div className="flex min-w-0 items-center justify-between gap-2">
-        <h3 className="text-label font-semibold">{COPY.title}</h3>
-        <Button
-          type="button"
-          size="xs"
-          variant="outline"
-          data-epic-open-all
-          onClick={onOpenAll}
-        >
-          {COPY.allLabel(trees.length)}
-        </Button>
-      </div>
-      <label className="relative flex min-w-0 items-center">
-        <span className="sr-only">{COPY.searchLabel}</span>
-        <Search
-          className="pointer-events-none absolute left-2 size-3.5 text-muted-foreground"
-          aria-hidden="true"
-        />
-        <input
-          type="search"
-          data-epic-search
-          aria-label={COPY.searchLabel}
-          placeholder={COPY.searchPlaceholder}
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          className={cn(
-            "h-8 w-full min-w-0 rounded-md border bg-background pl-7 pr-2 text-label text-foreground placeholder:text-muted-foreground",
-            focusRing(),
-          )}
-        />
-      </label>
-      {visible.length === 0 ? (
-        <p data-epic-selector-empty className="text-caption text-muted-foreground">
-          {trees.length === 0 ? COPY.empty : COPY.noMatch}
-        </p>
-      ) : (
-        <ul className="grid min-w-0 gap-1.5">
-          {visible.map((node) => {
-            const id = node.requirement.id;
-            const active = selectedId === id;
-            return (
-              <li key={id}>
-                <button
-                  type="button"
-                  data-epic-pick={id}
-                  aria-pressed={active}
-                  onClick={() => onSelect(id)}
-                  className={cn(itemClass, active && "border-primary/40 bg-primary/5")}
-                >
-                  <span className="flex min-w-0 items-center gap-1.5">
-                    <Badge variant="outline" className="shrink-0">
-                      {COPY.badge}
-                    </Badge>
-                    <span className="truncate font-mono text-caption text-muted-foreground">
-                      {id}
-                    </span>
-                  </span>
-                  <span className="break-words text-label font-medium leading-snug">
-                    {node.requirement.title}
-                  </span>
-                  <EpicMeta node={node} />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
+    <EpicMetaSummary
+      id={id}
+      stageLabel={presentation.stageLabel}
+      gate={presentation.gate}
+      nextActionLabel={presentation.nextActionLabel}
+      childCount={node.children.length}
+    />
   );
 }
 

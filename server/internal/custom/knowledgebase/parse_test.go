@@ -356,3 +356,68 @@ func TestParseMaterialDocEvidenceFields(t *testing.T) {
 		t.Fatalf("bad progress must be reported without failing doc: %+v", parsedBad)
 	}
 }
+
+func TestParseMaterialDocParagraphMetaAndReadonly(t *testing.T) {
+	legacy := ParseMaterialDoc("MAT-001 旧材料", "- 素材类型：访谈纪要\n- 来源：客户现场\n- 采集时间：2026-12-20\n- 关联需求：无\n- 处理状态：待处理\n\n## 可检索文本\n\n正文\n")
+	if legacy.OriginalReadonly || legacy.ParagraphMeta != nil {
+		t.Fatalf("legacy doc must default to writable-parsed without paragraph meta: %+v", legacy)
+	}
+	if legacy.SearchableText != "正文" {
+		t.Fatalf("legacy searchable text changed: %q", legacy.SearchableText)
+	}
+
+	content := strings.Join([]string{
+		"- 素材类型：访谈纪要",
+		"- 来源：客户现场",
+		"- 采集时间：2026-12-20",
+		"- 关联需求：无",
+		"- 处理状态：待处理",
+		"- 原文只读：是",
+		"- 段落元信息：P-08 来源=客户现场访谈；时间=2026-12-19 14:00；发言人=王磊；角色=仓库主管；位置=第 8 段 · §2.1",
+		"- 段落元信息：p-09 采集时间=2026-12-19 15:00；未知=忽略；坏行",
+		"- 段落元信息：p-08 来源=重复锚点",
+		"- 段落元信息：bad 来源=非法锚点",
+		"",
+		"## 可检索文本",
+		"",
+		"张明：库存盘点每月一次。",
+	}, "\n")
+	parsed := ParseMaterialDoc("MAT-002 访谈", content)
+	if len(parsed.Issues) != 0 {
+		t.Fatalf("paragraph meta must parse cleanly: %v", parsed.Issues)
+	}
+	if !parsed.OriginalReadonly {
+		t.Fatalf("原文只读 must parse to readonly: %+v", parsed)
+	}
+	if len(parsed.ParagraphMeta) != 2 {
+		t.Fatalf("expected two paragraph meta entries, got %+v", parsed.ParagraphMeta)
+	}
+	first := parsed.ParagraphMeta[0]
+	if first.Anchor != "p-08" || first.Source != "客户现场访谈" || first.CollectedAt != "2026-12-19 14:00" ||
+		first.Speaker != "王磊" || first.Role != "仓库主管" || first.Position != "第 8 段 · §2.1" {
+		t.Fatalf("first paragraph meta not parsed: %+v", first)
+	}
+	second := parsed.ParagraphMeta[1]
+	if second.Anchor != "p-09" || second.CollectedAt != "2026-12-19 15:00" || second.Source != "" {
+		t.Fatalf("second paragraph meta not parsed: %+v", second)
+	}
+	if parsed.SearchableText != "张明：库存盘点每月一次。" {
+		t.Fatalf("paragraph meta lines must not leak into body: %q", parsed.SearchableText)
+	}
+
+	afterBody := strings.Replace(content, "张明：库存盘点每月一次。", "张明：库存盘点每月一次。\n- 段落元信息：p-10 来源=正文内", 1)
+	if got := ParseMaterialDoc("MAT-002 访谈", afterBody).ParagraphMeta; len(got) != 2 {
+		t.Fatalf("paragraph meta after 可检索文本 heading must be ignored: %+v", got)
+	}
+
+	legacyPlain := ParseMaterialDoc("MAT-003 纯文本", "- 素材类型：访谈纪要\n- 来源：客户现场\n- 采集时间：2026-12-20\n- 关联需求：无\n- 处理状态：待处理\n- 原文只读：true\n- 段落元信息：p-01 来源=访谈\n\n正文段落")
+	if !legacyPlain.OriginalReadonly {
+		t.Fatalf("原文只读 true must parse to readonly: %+v", legacyPlain)
+	}
+	if strings.Contains(legacyPlain.SearchableText, "段落元信息") || strings.Contains(legacyPlain.SearchableText, "原文只读") {
+		t.Fatalf("header meta lines must not leak into legacy searchable text: %q", legacyPlain.SearchableText)
+	}
+	if !strings.Contains(legacyPlain.SearchableText, "正文段落") {
+		t.Fatalf("legacy body must stay intact: %q", legacyPlain.SearchableText)
+	}
+}

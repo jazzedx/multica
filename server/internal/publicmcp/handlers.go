@@ -895,6 +895,49 @@ func (s *Service) handleCreateIssue(ctx context.Context, cc *callContext, ws wor
 	copyStringArg(args, payload, "start_date")
 	copyStringArg(args, payload, "due_date")
 
+	// Possibly related issues (VTX-447): read them before creating and return
+	// them so the agent can tell the user; a failure never blocks the create.
+	var suggestions []map[string]any
+	wsID := strings.TrimSpace(stringArg(args, "workspace_id"))
+	if wsID == "" {
+		wsID = ws.ID
+	}
+	_ = wsID
+	var suggestResp struct {
+		Items []map[string]any `json:"items"`
+	}
+	suggestBody := map[string]any{"title": title}
+	if d := stringVal(payload["description"]); d != "" {
+		suggestBody["description"] = d
+	}
+	if pid := stringVal(payload["project_id"]); pid != "" {
+		suggestBody["project_id"] = pid
+	}
+	if parent := stringVal(payload["parent_issue_id"]); parent != "" {
+		suggestBody["parent_issue_id"] = parent
+	}
+	if err := s.invokeJSON(ctx, cc, http.MethodPost, "/api/workspaces/"+ws.ID+"/issue-relation-suggestions", ws.ID, suggestBody, nil, &suggestResp); err == nil {
+		suggestions = suggestResp.Items
+	}
+
+	if linkIssue := strings.TrimSpace(stringArg(args, "link_issue")); linkIssue != "" {
+		relationType := strings.TrimSpace(stringArg(args, "relation_type"))
+		if relationType == "" {
+			relationType = "related"
+		}
+		switch relationType {
+		case "duplicate", "related", "parent", "dependency":
+		default:
+			return nil, fmt.Errorf("relation_type must be duplicate, related, parent, or dependency")
+		}
+		payload["relations"] = []map[string]any{{
+			"issue_id":      linkIssue,
+			"relation_type": relationType,
+			"reason":        "linked via MCP create_issue",
+			"source":        "manual",
+		}}
+	}
+
 	var created map[string]any
 	if err := s.invokeJSON(ctx, cc, http.MethodPost, "/api/issues", ws.ID, payload, nil, &created); err != nil {
 		return nil, err
@@ -902,10 +945,14 @@ func (s *Service) handleCreateIssue(ctx context.Context, cc *callContext, ws wor
 	if u := s.issueURL(ws.Slug, stringVal(created["identifier"])); u != "" {
 		created["url"] = u
 	}
-	return map[string]any{
+	resp := map[string]any{
 		"workspace": ws.Slug,
 		"issue":     created,
-	}, nil
+	}
+	if len(suggestions) > 0 {
+		resp["relation_suggestions"] = suggestions
+	}
+	return resp, nil
 }
 
 func (s *Service) handleUpdateIssue(ctx context.Context, cc *callContext, ws workspaceSummary, args map[string]any) (any, error) {

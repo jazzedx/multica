@@ -28,14 +28,24 @@ type GateEvidenceLink struct {
 }
 
 type GatePrecheckItem struct {
-	ID                   string             `json:"id"`
-	Key                  string             `json:"key"`
-	Checklist            string             `json:"checklist"`
-	Category             string             `json:"category"`
-	Status               string             `json:"status"`
-	Detail               string             `json:"detail,omitempty"`
-	Evidence             []GateEvidenceLink `json:"evidence"`
-	RequiresConfirmation bool               `json:"requiresConfirmation"`
+	ID                   string               `json:"id"`
+	Key                  string               `json:"key"`
+	Checklist            string               `json:"checklist"`
+	Category             string               `json:"category"`
+	Status               string               `json:"status"`
+	Detail               string               `json:"detail,omitempty"`
+	Evidence             []GateEvidenceLink   `json:"evidence"`
+	RequiresConfirmation bool                 `json:"requiresConfirmation"`
+	Question             string               `json:"question,omitempty"`
+	Options              []GatePrecheckOption `json:"options,omitempty"`
+	SelectedOptionID     string               `json:"selectedOptionId,omitempty"`
+	SelectedOptionLabel  string               `json:"selectedOptionLabel,omitempty"`
+}
+
+type GateKnowledgeEntry struct {
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Status string `json:"status"`
 }
 
 type GatePrecheckReport struct {
@@ -67,29 +77,31 @@ type PrecheckChild struct {
 // assembled by the thin handler from the issue timeline/docs; tests can build
 // it directly without a database or an external model.
 type GatePrecheckInput struct {
-	RequirementType     string                `json:"requirementType"`
-	GateID              string                `json:"gateId"`
-	Description         string                `json:"description"`
-	Comments            []string              `json:"comments"`
-	ApprovedGates       []string              `json:"approvedGates"`
-	Children            []PrecheckChild       `json:"children"`
-	Tasks               []TaskCardTrace       `json:"tasks,omitempty"`
-	Artifacts           []RequirementArtifact `json:"artifacts,omitempty"`
-	PRDContent          string                `json:"prdContent,omitempty"`
-	UEDContent          string                `json:"uedContent,omitempty"`
-	ContractContent     string                `json:"contractContent,omitempty"`
-	ArchitectureContent string                `json:"architectureContent,omitempty"`
-	PRDDocID            string                `json:"prdDocId,omitempty"`
-	UEDDocID            string                `json:"uedDocId,omitempty"`
-	ContractDocID       string                `json:"contractDocId,omitempty"`
-	ArchitectureDocID   string                `json:"architectureDocId,omitempty"`
-	PRDRevision         int64                 `json:"prdRevision,omitempty"`
-	UEDRevision         int64                 `json:"uedRevision,omitempty"`
-	KnowledgeStatus     map[string]string     `json:"knowledgeStatus,omitempty"`
-	MaterialIDs         []string              `json:"materialIds,omitempty"`
-	ArchitectureChanged bool                  `json:"architectureChanged,omitempty"`
-	Disputed            []string              `json:"disputed,omitempty"`
-	Risks               []string              `json:"risks,omitempty"`
+	RequirementType     string                        `json:"requirementType"`
+	GateID              string                        `json:"gateId"`
+	Description         string                        `json:"description"`
+	Comments            []string                      `json:"comments"`
+	ApprovedGates       []string                      `json:"approvedGates"`
+	Children            []PrecheckChild               `json:"children"`
+	Tasks               []TaskCardTrace               `json:"tasks,omitempty"`
+	Artifacts           []RequirementArtifact         `json:"artifacts,omitempty"`
+	PRDContent          string                        `json:"prdContent,omitempty"`
+	UEDContent          string                        `json:"uedContent,omitempty"`
+	ContractContent     string                        `json:"contractContent,omitempty"`
+	ArchitectureContent string                        `json:"architectureContent,omitempty"`
+	PRDDocID            string                        `json:"prdDocId,omitempty"`
+	UEDDocID            string                        `json:"uedDocId,omitempty"`
+	ContractDocID       string                        `json:"contractDocId,omitempty"`
+	ArchitectureDocID   string                        `json:"architectureDocId,omitempty"`
+	PRDRevision         int64                         `json:"prdRevision,omitempty"`
+	UEDRevision         int64                         `json:"uedRevision,omitempty"`
+	KnowledgeStatus     map[string]string             `json:"knowledgeStatus,omitempty"`
+	KnowledgeEntries    map[string]GateKnowledgeEntry `json:"knowledgeEntries,omitempty"`
+	Decisions           map[string]GateDecision       `json:"decisions,omitempty"`
+	MaterialIDs         []string                      `json:"materialIds,omitempty"`
+	ArchitectureChanged bool                          `json:"architectureChanged,omitempty"`
+	Disputed            []string                      `json:"disputed,omitempty"`
+	Risks               []string                      `json:"risks,omitempty"`
 }
 
 type gateChecklistItem struct {
@@ -681,6 +693,47 @@ func BuildGatePrecheck(input GatePrecheckInput, ai AIStatus) GatePrecheckReport 
 	evidence := precheckEvidenceLinks(input)
 	report.Evidence = evidence
 	missingFindings, riskFindings := collectGateFindings(input)
+	decisions := input.Decisions
+	if decisions == nil {
+		decisions = ReadGateDecisions(input.Comments)
+	}
+	questions := GateQuestions(input)
+	type replacedQuestion struct {
+		source  string
+		entryID string
+	}
+	replacedQuestions := []replacedQuestion{}
+	for _, question := range questions {
+		switch question.Source {
+		case "oq":
+			replacedQuestions = append(replacedQuestions, replacedQuestion{
+				source:  "oq",
+				entryID: strings.TrimPrefix(question.ItemID, gateID+"-oq-"),
+			})
+		case "knowledge":
+			replacedQuestions = append(replacedQuestions, replacedQuestion{
+				source:  "knowledge",
+				entryID: strings.TrimPrefix(question.ItemID, gateID+"-knowledge-"),
+			})
+		}
+	}
+	findingReplaced := func(finding GateFinding) bool {
+		for _, replaced := range replacedQuestions {
+			switch replaced.source {
+			case "oq":
+				if (finding.Key == "oq" || strings.Contains(finding.Message, "未决问题 "+replaced.entryID)) &&
+					containsGateEntryID(finding.Message, replaced.entryID) {
+					return true
+				}
+			case "knowledge":
+				if (finding.Key == "knowledge" || strings.Contains(finding.Message, "待确认知识 "+replaced.entryID)) &&
+					containsGateEntryID(finding.Message, replaced.entryID) {
+					return true
+				}
+			}
+		}
+		return false
+	}
 
 	items := make([]GatePrecheckItem, 0, len(checklist)+len(missingFindings)+len(riskFindings)+len(input.Disputed))
 	byKey := map[string]int{}
@@ -733,30 +786,69 @@ func BuildGatePrecheck(input GatePrecheckInput, ai AIStatus) GatePrecheckReport 
 		}
 	}
 	for _, finding := range missingFindings {
+		if findingReplaced(finding) {
+			continue
+		}
 		attach(finding, PrecheckMissing)
 	}
 	for _, finding := range riskFindings {
 		attach(finding, PrecheckRisk)
+	}
+	items = append(items, GateConfirmItems(input, decisions)...)
+	type disputedEntry struct {
+		id   string
+		text string
+	}
+	disputedEntries := []disputedEntry{}
+	seenDisputed := map[string]bool{}
+	for _, persisted := range ReadGateDisputes(input.Comments) {
+		if persisted.GateID != gateID || persisted.ItemID == "" {
+			continue
+		}
+		text := strings.TrimSpace(persisted.Text)
+		if text == "" {
+			text = "待确认项"
+		}
+		if seenDisputed[persisted.ItemID] {
+			continue
+		}
+		seenDisputed[persisted.ItemID] = true
+		disputedEntries = append(disputedEntries, disputedEntry{id: persisted.ItemID, text: text})
 	}
 	for _, disputed := range input.Disputed {
 		trimmed := strings.TrimSpace(disputed)
 		if trimmed == "" {
 			continue
 		}
-		category := ClassifyMissingCategories(trimmed)[0]
-		items = append(items, GatePrecheckItem{
-			ID:        fmt.Sprintf("%s-disputed-%d", gateID, len(items)+1),
+		id := GateDisputedItemID(gateID, trimmed)
+		if seenDisputed[id] {
+			continue
+		}
+		seenDisputed[id] = true
+		disputedEntries = append(disputedEntries, disputedEntry{id: id, text: trimmed})
+	}
+	for _, entry := range disputedEntries {
+		category := ClassifyMissingCategories(entry.text)[0]
+		item := GatePrecheckItem{
+			ID:        entry.id,
 			Key:       "disputed",
 			Checklist: categoryLabel("disputed"),
 			Category:  category,
 			Status:    PrecheckDisputed,
-			Detail:    trimmed,
+			Detail:    entry.text,
 			Evidence:  append([]GateEvidenceLink{}, evidence...),
-		})
+		}
+		if recorded, ok := decisions[gateID+":"+item.ID]; ok && recorded.OptionID == GateDecisionAckOptionID {
+			item.Status = PrecheckPass
+			item.RequiresConfirmation = true
+			item.SelectedOptionID = GateDecisionAckOptionID
+			item.SelectedOptionLabel = "已核对"
+		}
+		items = append(items, item)
 	}
 	for i := range items {
 		item := &items[i]
-		item.RequiresConfirmation = item.Status != PrecheckPass
+		item.RequiresConfirmation = item.RequiresConfirmation || item.Status != PrecheckPass
 		switch item.Status {
 		case PrecheckPass:
 			report.Passed++

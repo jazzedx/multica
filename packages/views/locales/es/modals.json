@@ -318,7 +318,28 @@
     "submit_parked": "Crear y pausar",
     "toast_created_parked": "Tarea creada (en pausa en {{status}})",
     "toast_move_todo_and_start": "Mover a Por hacer e iniciar",
-    "toast_created_suppressed": "Tarea creada (sin iniciar)"
+    "toast_created_suppressed": "Tarea creada (sin iniciar)",
+    "relation_suggestions": {
+      "title": "Tareas posiblemente relacionadas",
+      "ignore": "Ignorar sugerencias",
+      "failed": "No se pueden cargar sugerencias. Puedes crear la tarea igualmente.",
+      "high_similarity_title": "Posible duplicado: {{identifier}} {{title}}",
+      "view_existing": "Ver tarea existente",
+      "append_existing": "Añadir a la tarea existente",
+      "link_existing": "Vincular a la tarea existente",
+      "create_anyway": "Crear nueva tarea de todos modos",
+      "reason_prefix": "Motivo:",
+      "link": "Vincular esta tarea",
+      "unlink": "Quitar vínculo",
+      "append_failed": "No se pudo añadir a la tarea existente. Se conserva el borrador.",
+      "types": {
+        "duplicate": "Posible duplicado",
+        "related": "Tarea relacionada",
+        "parent": "Tarea padre/hija",
+        "dependency": "Requisito previo",
+        "weak": "Relación débil, solo referencia"
+      }
+    }
   },
   "mark_duplicate": {
     "title": "Marcar como duplicada",

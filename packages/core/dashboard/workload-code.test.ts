@@ -24,7 +24,7 @@ it("reads the same figures from the full report of a server without code=only", 
   const coverage = { code_status: "partial", code_repos_connected: 3, code_repos_read: 1 };
   const only = parseWorkloadCode({ ...window, ...coverage, code: [ada] });
   const full = parseWorkloadCode({ ...window, ...coverage, days: 7, totals: {}, people: [person("ada", ada)] });
-  expect(only).toEqual({ ...window, ...coverage, rows: [ada] });
+  expect(only).toEqual({ ...window, ...coverage, code_refreshed_at: null, rows: [ada] });
   expect(full).toEqual(only);
 });
 
@@ -51,10 +51,17 @@ it("merges by user id, counts people without tasks and recomputes the totals", (
     code_status: "ok",
     code_repos_connected: 2,
     code_repos_read: 2,
+    code_refreshed_at: "2026-05-17T11:00:00Z",
     // The last one left the workspace between the two reads.
     rows: [ada, { ...ada, user_id: "gone", commits: 90 }],
   });
-  expect(merged).toMatchObject({ ...window, code_status: "ok", code_repos_connected: 2, code_repos_read: 2 });
+  expect(merged).toMatchObject({
+    ...window,
+    code_status: "ok",
+    code_repos_connected: 2,
+    code_repos_read: 2,
+    code_refreshed_at: "2026-05-17T11:00:00Z",
+  });
   expect(merged.people.map((row) => [row.user_id, row.issues_created, row.commits, row.code_repos])).toEqual([
     ["bob", 3, 0, 0],
     ["ada", 0, 4, 2],
@@ -62,6 +69,6 @@ it("merges by user id, counts people without tasks and recomputes the totals", (
   expect(merged.totals).toMatchObject({
     issues_created: 3, additions: 11, commits: 4, code_merges: 1, code_additions: 30, code_deletions: 2,
   });
-  expect(mergeWorkloadCode({ ...report, totals: undefined }, { ...later, code_status: "none", code_repos_connected: 0, code_repos_read: 0, rows: [] }).totals)
+  expect(mergeWorkloadCode({ ...report, totals: undefined }, { ...later, code_status: "none", code_repos_connected: 0, code_repos_read: 0, code_refreshed_at: null, rows: [] }).totals)
     .toBeUndefined();
 });

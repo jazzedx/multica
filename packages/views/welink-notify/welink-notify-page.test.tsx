@@ -260,6 +260,24 @@ it("lets a platform admin save app credentials and run the connection test", asy
   await waitFor(() => expect(screen.getByTestId("welink-app-access-status").textContent).toBe("Connected"));
 });
 
+it("stacks each credential label above its input with a gap", async () => {
+  answer(writeConfig);
+  renderWithI18n(withQueries(<WelinkNotifyPage />));
+  await waitFor(() => expect(screen.getByTestId("welink-app-id-input")).toBeTruthy());
+
+  for (const id of ["welink-app-id", "welink-app-secret"]) {
+    const input = screen.getByTestId(`${id}-input`);
+    const label = document.querySelector(`label[for="${id}"]`);
+    expect(label).toBeTruthy();
+    const field = input.parentElement;
+    expect(field).toBe(label!.parentElement);
+    // The label is inline by default, so `space-y-*` margins did not apply and
+    // it sat flush against the input; a column flex wrapper stacks them.
+    expect(field!.className).toContain("flex-col");
+    expect(field!.className).toContain("gap-1");
+  }
+});
+
 it("hides the credential inputs from a read-only viewer", async () => {
   answer({
     ...writeConfig,

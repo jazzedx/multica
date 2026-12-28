@@ -13,7 +13,7 @@ import { Card, CardContent, CardHeader } from "@multica/ui/components/ui/card";
 import type { IssueStatusCategory, IssueWorkflowStep, TimelineEntry } from "@multica/core/types";
 import { StatusIcon } from "../issues/components/status-icon";
 import { useStatusLabel } from "../issues/utils/status-label";
-import { ISSUE_READING_GUTTER_BLEED } from "../layout/reading-column";
+import { ISSUE_READING_GUTTER_BLEED, ISSUE_READING_GUTTER_PAD } from "../layout/reading-column";
 import { useT } from "../i18n";
 
 /**
@@ -138,18 +138,6 @@ function RunningClock({ since }: { since: string }) {
   );
 }
 
-function formatDuration(
-  ms: number,
-  t: ReturnType<typeof useT<"issues">>["t"],
-): string {
-  if (ms < 60_000) return t(($) => $.delivery_overview.under_minute);
-  const minutes = Math.floor(ms / 60_000);
-  if (minutes < 60) return t(($) => $.delivery_overview.minutes, { minutes });
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return t(($) => $.delivery_overview.hours, { hours, minutes: minutes % 60 });
-  return t(($) => $.delivery_overview.days, { days: Math.floor(hours / 24), hours: hours % 24 });
-}
-
 /** The scroller the reading column lives in (page scroll root or the peek host's scroller). */
 function scrollRootOf(el: HTMLElement): HTMLElement | null {
   const marked = el.closest<HTMLElement>("[data-tab-scroll-root]");
@@ -250,37 +238,39 @@ export function IssueWorkflowBar({
       },
     );
   };
-  const actionLabel = stagePlan
-    ? stagePlan.advance.kind === "start"
-      ? t(($) => $.workflows.bar.action.start, { next: labelOf(stagePlan.nextKey) })
-      : stagePlan.advance.kind === "approve"
-        ? t(($) => $.workflows.bar.action.approve, { next: labelOf(stagePlan.nextKey) })
-        : t(($) => $.workflows.bar.action.confirm, { next: labelOf(stagePlan.nextKey) })
+  const advance = stagePlan?.advance ?? null;
+  const skip = stagePlan?.skip ?? null;
+  const actionLabel = advance
+    ? advance.kind === "start"
+      ? t(($) => $.workflows.bar.action.start, { next: labelOf(stagePlan!.nextKey) })
+      : advance.kind === "approve"
+        ? t(($) => $.workflows.bar.action.approve, { next: labelOf(stagePlan!.nextKey) })
+        : t(($) => $.workflows.bar.action.confirm, { next: labelOf(stagePlan!.nextKey) })
     : "";
-  const stageSummary = stagePlan
-    ? stagePlan.advance.kind === "start"
+  const stageSummary = advance
+    ? advance.kind === "start"
       ? t(($) => $.workflows.bar.action.summary_start, {
-          current: labelOf(stagePlan.currentKey),
-          next: labelOf(stagePlan.nextKey),
+          current: labelOf(stagePlan!.currentKey),
+          next: labelOf(stagePlan!.nextKey),
         })
-      : stagePlan.advance.kind === "approve"
+      : advance.kind === "approve"
         ? t(($) => $.workflows.bar.action.summary_approve, {
-            current: labelOf(stagePlan.currentKey),
-            next: labelOf(stagePlan.nextKey),
+            current: labelOf(stagePlan!.currentKey),
+            next: labelOf(stagePlan!.nextKey),
           })
         : t(($) => $.workflows.bar.action.summary_confirm, {
-            current: labelOf(stagePlan.currentKey),
-            next: labelOf(stagePlan.nextKey),
+            current: labelOf(stagePlan!.currentKey),
+            next: labelOf(stagePlan!.nextKey),
           })
     : "";
-  const skipLabel = stagePlan?.skip
+  const skipLabel = skip
     ? t(($) => $.workflows.bar.action.skip, {
-        next: labelOf(stagePlan.skip!.skippedKey),
-        after: labelOf(stagePlan.skip!.to),
+        next: labelOf(skip.skippedKey),
+        after: labelOf(skip.to),
       })
     : "";
-  const skipHint = stagePlan?.skip
-    ? t(($) => $.workflows.bar.action.skip_hint, { stage: labelOf(stagePlan.skip.skippedKey) })
+  const skipHint = skip
+    ? t(($) => $.workflows.bar.action.skip_hint, { stage: labelOf(skip.skippedKey) })
     : "";
 
   return (
@@ -291,16 +281,37 @@ export function IssueWorkflowBar({
         data-stuck={stuck ? "true" : undefined}
         className={cn(
           // Pinned to the top of the reading column so progress stays in view
-          // wherever the reader is (VTX-407). Opaque, and bled across the
-          // column's side gutters so nothing scrolls through beside the card.
+          // wherever the reader is (VTX-407). Opaque and bled across the side
+          // gutters so nothing scrolls through beside the card, while the same
+          // gutter as padding keeps the card the exact width of the content
+          // box and following any column resize without JS.
           "sticky top-0 z-30 bg-background pb-3",
           ISSUE_READING_GUTTER_BLEED,
+          ISSUE_READING_GUTTER_PAD,
           stuck && "shadow-[0_1px_0_var(--border)]",
         )}
       >
-        <Card data-testid="issue-workflow-bar" aria-label={workflow.name} size="sm" className="shadow-none">
-          <CardHeader>
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <Card
+          data-testid="issue-workflow-bar"
+          aria-label={workflow.name}
+          size="sm"
+          className={cn(
+            // The card shares the content box's surface colour so the bar
+            // reads as part of the content frame; the expanded panel scrolls
+            // inside the card's max height.
+            "gap-0 bg-card py-0 data-[size=sm]:gap-0 data-[size=sm]:py-0",
+            stuck ? "shadow-[var(--surface-shadow)]" : "shadow-none",
+          )}
+        >
+          <CardHeader className="block p-0 px-0 group-data-[size=sm]/card:px-0">
+            <button
+              type="button"
+              data-testid="issue-workflow-bar-toggle"
+              aria-expanded={open}
+              aria-controls={bodyId}
+              onClick={() => setOpen(!open)}
+              className="flex w-full cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 rounded-t-lg px-3 py-3 text-left outline-none transition-colors hover:bg-surface-selected focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50"
+            >
               <Badge
                 variant={stagePlan?.waiting ? "default" : "outline"}
                 data-testid="issue-workflow-bar-current"
@@ -324,7 +335,7 @@ export function IssueWorkflowBar({
                 aria-valuemax={model.total}
                 aria-valuenow={model.done}
                 aria-label={t(($) => $.workflows.bar.progress)}
-                className="h-0.5 min-w-10 max-w-40 flex-1 overflow-hidden rounded-full bg-muted"
+                className="h-0.5 min-w-10 max-w-40 flex-1 overflow-hidden rounded-full bg-border"
               >
                 <i className="block h-full rounded-full bg-brand/60" style={{ width: `${model.percent}%` }} />
               </span>
@@ -332,14 +343,7 @@ export function IssueWorkflowBar({
                 {model.percent}%
               </span>
               {runningSince ? <RunningClock since={runningSince} /> : null}
-              <button
-                type="button"
-                data-testid="issue-workflow-bar-toggle"
-                aria-expanded={open}
-                aria-controls={bodyId}
-                onClick={() => setOpen(!open)}
-                className="ml-auto flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-caption text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-              >
+              <span className="ml-auto flex shrink-0 items-center gap-1 text-caption text-muted-foreground">
                 {open ? t(($) => $.workflows.bar.collapse) : t(($) => $.workflows.bar.expand)}
                 <ChevronDown
                   aria-hidden="true"
@@ -348,43 +352,43 @@ export function IssueWorkflowBar({
                     open && "rotate-180",
                   )}
                 />
-              </button>
-            </div>
+              </span>
+            </button>
           </CardHeader>
 
           {open ? (
             <CardContent
               id={bodyId}
               data-testid="issue-workflow-bar-body"
-              className="flex max-h-[min(60vh,24rem)] flex-col gap-3 overflow-y-auto"
+              className="flex max-h-[min(60vh,24rem)] flex-col gap-3 overflow-y-auto pb-3"
             >
-              {stagePlan ? (
+              {advance ? (
                 <p className="text-body">{stageSummary}</p>
               ) : null}
-              {stagePlan ? (
+              {advance || skip ? (
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    size="sm"
-                    data-testid="issue-workflow-bar-action"
-                    disabled={disabled}
-                    onClick={() => move(stagePlan.advance.to)}
-                  >
-                    {busy === stagePlan.advance.to ? t(($) => $.workflows.bar.action.working) : actionLabel}
-                  </Button>
-                  {stagePlan.skip ? (
+                  {advance ? (
+                    <Button
+                      size="sm"
+                      data-testid="issue-workflow-bar-action"
+                      disabled={disabled}
+                      onClick={() => move(advance.to)}
+                    >
+                      {busy === advance.to ? t(($) => $.workflows.bar.action.working) : actionLabel}
+                    </Button>
+                  ) : null}
+                  {skip ? (
                     <Button
                       size="sm"
                       variant="outline"
                       data-testid="issue-workflow-bar-skip"
                       disabled={disabled}
-                      onClick={() => move(stagePlan.skip!.to)}
+                      onClick={() => move(skip.to)}
                     >
-                      {busy === stagePlan.skip.to ? t(($) => $.workflows.bar.action.working) : skipLabel}
+                      {busy === skip.to ? t(($) => $.workflows.bar.action.working) : skipLabel}
                     </Button>
                   ) : null}
-                  {stagePlan.skip ? (
-                    <span className="text-caption text-muted-foreground">{skipHint}</span>
-                  ) : null}
+                  {skip ? <span className="text-caption text-muted-foreground">{skipHint}</span> : null}
                 </div>
               ) : null}
               {error ? (
@@ -393,9 +397,6 @@ export function IssueWorkflowBar({
                 </p>
               ) : null}
               <div className="flex flex-col gap-1">
-                <span className="text-caption text-muted-foreground">
-                  {t(($) => $.workflows.bar.flow)}
-                </span>
                 <ol
                   ref={stripRef}
                   data-testid="issue-workflow-bar-steps"
@@ -454,7 +455,7 @@ export function IssueWorkflowBar({
                             )}
                           >
                             {t(($) => $.workflows.bar[step.state])}
-                            {step.durationMs !== null ? ` · ${formatDuration(step.durationMs, t)}` : ""}
+                            {step.durationMs !== null ? ` · ${formatClock(step.durationMs)}` : ""}
                           </small>
                         </span>
                       </li>

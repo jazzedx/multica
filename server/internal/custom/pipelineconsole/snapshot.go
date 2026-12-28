@@ -785,6 +785,17 @@ func appendUnique(list []string, item string) []string {
 
 // --- projection ---
 
+// stepManualGate reports whether a workflow step waits for a person. Both an
+// explicit confirm_before_advance agent/squad step and a member-handled column
+// are manual gates; blocked is the exception exit handled by inbox stuck cards
+// instead of a sign-off.
+func stepManualGate(step rawStep) bool {
+	if step.StatusKey == "blocked" {
+		return false
+	}
+	return step.ConfirmBeforeAdvance || step.Handler.Type == "member"
+}
+
 type workflowView struct {
 	def        rawWorkflow
 	stations   []Station
@@ -815,10 +826,7 @@ func resolveWorkflows(data rawData) (map[string]*workflowView, []*workflowView) 
 			if st.Name == "" {
 				st.Name = step.StatusKey
 			}
-			st.ManualGate = step.ConfirmBeforeAdvance || step.Handler.Type == "member"
-			if step.ConfirmBeforeAdvance {
-				st.ManualGate = true
-			}
+			st.ManualGate = stepManualGate(step)
 			if step.Instructions != "" {
 				ins := step.Instructions
 				st.Instructions = &ins
@@ -994,11 +1002,11 @@ func Build(_ string, data rawData, opts Options) *Snapshot {
 		}
 		return key
 	}
-	// Custom pipelines park blocked work in their own status (for example
-	// flow_blocked) whose catalog category stays "started"; recognize it by
-	// key or by the owner-facing name so it is never treated as running work.
+	// The built-in blocked status and owner-named blocked columns stay
+	// blocked even when their catalog category stays "started"; the seed now
+	// uses the platform's blocked key instead of a custom key.
 	isBlockedStatus := func(key string) bool {
-		if key == "blocked" || key == "flow_blocked" {
+		if key == "blocked" {
 			return true
 		}
 		if s, ok := statusByKey[key]; ok {
@@ -1014,7 +1022,7 @@ func Build(_ string, data rawData, opts Options) *Snapshot {
 	detectSignoff := func(it rawIssue) (*rawStep, *rawTask, bool) {
 		wf := workflowForIssue(it)
 		step, ok := wf.stepByKey[it.Status]
-		if !ok || !step.ConfirmBeforeAdvance {
+		if !ok || !stepManualGate(step) {
 			return nil, nil, false
 		}
 		latest := latestTask(it.ID)
@@ -1259,7 +1267,7 @@ func Build(_ string, data rawData, opts Options) *Snapshot {
 				EvidenceRequired: []string{}, OutputRequirements: []any{}, Upstream: upstream,
 				Repo: "", Branch: branch, PathAllowlist: []string{}, PathAllowlistStatus: "unavailable",
 				PathAllowlistNote: "原生数据不提供路径白名单", NextActions: nextActions,
-				ManualGate: step.ConfirmBeforeAdvance, SignoffStatus: "not_required", SignoffNote: "",
+				ManualGate: stepManualGate(step), SignoffStatus: "not_required", SignoffNote: "",
 				DataGaps: []string{},
 			}
 			var latestForNode *rawTask
@@ -1311,7 +1319,7 @@ func Build(_ string, data rawData, opts Options) *Snapshot {
 					Requirements: &InboxRequirements{Description: it.Description, Clauses: []InboxRequirementClause{}},
 				}
 				waitingSignoffs = append(waitingSignoffs, signoff)
-				myTasks = append(myTasks, buildMyTask(*it, identifier(*it), runID, ns, nsLabel, stationName, "signoff", "确认或退回", "按原生工作流前进或回退状态。", it.UpdatedAt, stepPtr.ConfirmBeforeAdvance))
+				myTasks = append(myTasks, buildMyTask(*it, identifier(*it), runID, ns, nsLabel, stationName, "signoff", "确认或退回", "按原生工作流前进或回退状态。", it.UpdatedAt, stepManualGate(*stepPtr)))
 			}
 			switch nodeStatuses[nodeID] {
 			case "blocked":

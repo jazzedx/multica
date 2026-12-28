@@ -17,6 +17,8 @@ const relationMocks = vi.hoisted(() => ({
   updateIssue: vi.fn(),
   openModal: vi.fn(),
   duplicates: [] as unknown[],
+  relations: [] as unknown[],
+  deleteRelation: vi.fn(),
 }));
 vi.mock("@multica/core/issues/blockers", () => ({
   useUpdateIssueBlockers: () => ({ mutate: relationMocks.removeBlocker, isPending: false, isError: false, error: null }),
@@ -24,6 +26,10 @@ vi.mock("@multica/core/issues/blockers", () => ({
 }));
 vi.mock("@multica/core/issues/queries", () => ({
   issueDuplicatesOptions: () => ({ queryKey: ["duplicates"], queryFn: async () => ({ duplicate_of: null, duplicates: relationMocks.duplicates }) }),
+  issueRelationsOptions: () => ({ queryKey: ["relations"], queryFn: async () => relationMocks.relations }),
+}));
+vi.mock("@multica/core/issues/relations", () => ({
+  useDeleteIssueRelation: () => ({ mutate: relationMocks.deleteRelation, isPending: false, isError: false, error: null }),
 }));
 vi.mock("@multica/core/modals", () => {
   const state = { open: relationMocks.openModal };
@@ -69,6 +75,8 @@ afterEach(() => {
   relationMocks.updateIssue.mockReset();
   relationMocks.openModal.mockReset();
   relationMocks.duplicates = [];
+  relationMocks.relations = [];
+  relationMocks.deleteRelation.mockReset();
 });
 
 function renderSection(issue: Issue, siblings: Issue[] = []) {
@@ -262,5 +270,46 @@ describe("IssueBlockedMarker hover card", () => {
   it("counts blockers the viewer cannot see", async () => {
     await hover(blockedIssue({ blocked_count: 1, blocked_by: [] }));
     expect(screen.getByText("1 restricted prerequisites")).toBeInTheDocument();
+  });
+});
+
+describe("IssueRelationsSection related tasks (VTX-447)", () => {
+  const relation = {
+    id: "rel-1",
+    issue_id: "issue-1",
+    relation_type: "duplicate",
+    reason: "标题语义一致，均提到登录后页面空白",
+    source: "suggestion",
+    created_by_type: "member",
+    created_by_id: "user-1",
+    created_at: "2026-12-28T00:00:00Z",
+    target: { id: "t-9", identifier: "TEST-9", title: "登录跳转白屏", status: "in_progress" },
+  } as const;
+
+  it("shows the linked task with type, reason and origin source", async () => {
+    relationMocks.relations = [relation];
+    renderSection(waitingIssue("todo"));
+    expect(await screen.findByText("Related tasks")).toBeInTheDocument();
+    expect(screen.getByText("TEST-9")).toBeInTheDocument();
+    expect(screen.getByText("登录跳转白屏")).toBeInTheDocument();
+    expect(screen.getByText(/Possibly duplicate/)).toBeInTheDocument();
+    expect(screen.getByText(/标题语义一致，均提到登录后页面空白/)).toBeInTheDocument();
+    expect(screen.getByText(/Source: added from create-issue suggestions/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /TEST-9/ }).getAttribute("href")).toBe("/issues/TEST-9");
+  });
+
+  it("removes an erroneous relation through the delete mutation", async () => {
+    relationMocks.relations = [relation];
+    renderSection(waitingIssue("todo"));
+    const remove = await screen.findByLabelText("Remove relation to TEST-9");
+    fireEvent.click(remove);
+    expect(relationMocks.deleteRelation).toHaveBeenCalledWith("rel-1");
+  });
+
+  it("labels a manually added relation with its own source", async () => {
+    relationMocks.relations = [{ ...relation, id: "rel-2", source: "manual", relation_type: "related", reason: "同一模块" }];
+    renderSection(waitingIssue("todo"));
+    expect(await screen.findByText(/^Related task ·/)).toBeInTheDocument();
+    expect(screen.getByText(/Source: added manually/)).toBeInTheDocument();
   });
 });

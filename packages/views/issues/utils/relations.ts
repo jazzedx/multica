@@ -1,4 +1,4 @@
-import type { Issue, IssueBlocker } from "@multica/core/types";
+import type { Issue, IssueBlocker, IssueRelation } from "@multica/core/types";
 
 export interface IssueRelations {
   /** Unfinished issues this one waits for. */
@@ -7,6 +7,8 @@ export interface IssueRelations {
   blocking: IssueBlocker[];
   /** Issues marked as duplicates of this one. */
   duplicates: Issue[];
+  /** Stored "related task" relations (VTX-447). */
+  related: IssueRelation[];
   /** Unfinished blockers the reader may not see, counted but not listed. */
   restricted: number;
   /** Blockers that ended, and all of them, for "1/3 ended". */
@@ -21,7 +23,11 @@ export interface IssueRelations {
  * ended count keeps the progress. The section renders nothing when empty, and
  * the sidebar's add row offers relations instead.
  */
-export function issueRelations(issue: Issue, duplicates: Issue[] = []): IssueRelations {
+export function issueRelations(
+  issue: Issue,
+  duplicates: Issue[] = [],
+  related: IssueRelation[] = [],
+): IssueRelations {
   const all = issue.blocked_by ?? [];
   const blockedBy = all.filter((b) => !b.closed);
   const blocking = (issue.blocking ?? []).filter((b) => !b.closed);
@@ -30,9 +36,10 @@ export function issueRelations(issue: Issue, duplicates: Issue[] = []): IssueRel
     blockedBy,
     blocking,
     duplicates,
+    related,
     restricted,
     finished: all.length - blockedBy.length,
     total: all.length + restricted,
-    empty: !blockedBy.length && !restricted && !blocking.length && !duplicates.length,
+    empty: !blockedBy.length && !restricted && !blocking.length && !duplicates.length && !related.length,
   };
 }

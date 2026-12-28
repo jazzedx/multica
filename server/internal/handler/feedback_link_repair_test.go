@@ -69,9 +69,9 @@ func TestExperienceFeedbackArchivedSourceAccess(t *testing.T) {
 	if d := detail(hub, manager, false); d.LinkedIssue == nil || d.LinkedIssue.ID != replacement || len(d.SourceIssues) != 0 {
 		t.Fatalf("unexpected replacement in hub: %+v", d)
 	}
-	if d := detail(testWorkspaceID, reader, false); d.LinkedIssue != nil || len(d.LinkedIssues) != 0 ||
-		d.Handler != nil || len(d.SourceIssues) != 1 {
-		t.Fatalf("source reader saw hub work or lost source reference: %+v", d)
+	if d := detail(testWorkspaceID, reader, false); d.LinkedIssue == nil || !d.LinkedIssue.ReadOnly ||
+		d.LinkedIssue.ID != replacement || d.Handler != nil || len(d.SourceIssues) != 1 {
+		t.Fatalf("source reader lost the read-only task or source reference: %+v", d)
 	}
 	for _, sort := range []string{"workflow", "updated_at"} {
 		query := "sort=" + sort + "&assignee_ids="
@@ -92,8 +92,8 @@ func TestExperienceFeedbackArchivedSourceAccess(t *testing.T) {
 	if d := detail(hub, testUserID, true); len(d.SourceIssues) != 0 {
 		t.Fatal("hub-bound credential can see source links")
 	}
-	if d := detail(testWorkspaceID, testUserID, true); d.LinkedIssue != nil || len(d.SourceIssues) != 1 {
-		t.Fatal("source-bound credential can manage hub feedback or lost its own link")
+	if d := detail(testWorkspaceID, testUserID, true); d.LinkedIssue == nil || !d.LinkedIssue.ReadOnly || len(d.SourceIssues) != 1 {
+		t.Fatal("source-bound credential can manage hub feedback, lost its read-only task or its own link")
 	}
 	var project struct{ ID string }
 	createPrivateProjectAs(t, testUserID, "restricted-"+f.ID).Want(http.StatusCreated).JSON(&project)

@@ -16,6 +16,19 @@ describe("ResearchZoneRail", () => {
     expect(buttons.map((button) => button.textContent)).toEqual(
       RESEARCH_ZONES.map((zone) => RESEARCH_COPY.zoneLabels[zone.id]),
     );
+    expect(RESEARCH_COPY.zoneLabels.requirements).toBe("候选需求");
+  });
+
+  it("renders group headings 入口 / 三层 / 推进 at the group boundaries", () => {
+    render(<ResearchZoneRail zone="overview" onSelect={vi.fn()} />);
+    const rail = screen.getByRole("navigation", { name: RESEARCH_COPY.zoneRailLabel });
+    const headings = Array.from(rail.querySelectorAll("[data-zone-group]"));
+    expect(headings.map((node) => node.getAttribute("data-zone-group"))).toEqual([
+      "entry",
+      "layers",
+      "followup",
+    ]);
+    expect(headings.map((node) => node.textContent)).toEqual(["入口", "三层", "推进"]);
   });
 
   it("marks the active zone with aria-current", () => {

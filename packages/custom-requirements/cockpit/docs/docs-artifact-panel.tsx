@@ -4,7 +4,9 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   docDetailOptions,
+  docVersionOptions,
   docVersionsOptions,
+  isDocNotFound,
   useUpdateDoc,
 } from "@multica/core/docs";
 import { issueTimelineOptions } from "@multica/core/issues";
@@ -27,17 +29,22 @@ import { analysisArtifacts, nextAnalysisGate } from "../../lifecycle";
 import { requestGatePrecheck } from "../p3/api";
 import type { GatePrecheckReportView } from "../p3/model";
 import type { WorkbenchRequirement } from "../workbench-model";
-import { gateProblemsFromError, submitRequirementGate } from "./api";
+import { gateProblemsFromError, submitGateDecision, submitRequirementGate } from "./api";
+import { useArtifactChrome } from "./artifact-chrome";
 import { DOCS_COPY } from "./copy";
 import {
   artifactGateCards,
   artifactHeaderTitle,
+  artifactSavedAtValue,
   artifactSignatureState,
   artifactVersionLabel,
+  artifactVersionMenuOptions,
+  artifactVersionView,
   findArtifactSectionIndex,
   splitArtifactDocSections,
   type ArtifactGateCardView,
   type ArtifactGateItemView,
+  type ArtifactSummary,
 } from "./docs-artifact-panel-model";
 import { parseGateComments, type GateCommentLike } from "./inline-artifact-model";
 import { stageDocForRequirement, type DocsCatalog } from "./model";
@@ -47,7 +54,9 @@ function focusRing() {
 }
 
 function errorText(error: unknown): string {
-  return error instanceof Error && error.message ? error.message : String(error);
+  if (error instanceof Error) return error.message || "";
+  if (error == null) return "";
+  return String(error);
 }
 
 function errorStatus(error: unknown): number | null {
@@ -63,6 +72,13 @@ function timeLabel(value: string): string {
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+export interface ArtifactFocusReviewAction {
+  label: string;
+  ariaLabel: string;
+  highlighted: boolean;
+  onClick: () => void;
+}
+
 export interface DocsArtifactPanelProps {
   wsId: string;
   requirement: WorkbenchRequirement;
@@ -72,6 +88,8 @@ export interface DocsArtifactPanelProps {
   onOpenPending: () => void;
   onChanged: () => void;
   onRefreshCatalog?: () => void;
+  focusReview?: ArtifactFocusReviewAction | null;
+  onSummaryChange?: (summary: ArtifactSummary | null) => void;
 }
 
 interface SaveErrorState {
@@ -99,6 +117,8 @@ export function DocsArtifactPanel({
   onOpenPending,
   onChanged,
   onRefreshCatalog,
+  focusReview,
+  onSummaryChange,
 }: DocsArtifactPanelProps) {
   const copy = DOCS_COPY.artifactPanel;
   const issueId = requirement.issueId ?? requirement.id;
@@ -151,17 +171,25 @@ export function DocsArtifactPanel({
   const [saveError, setSaveError] = useState<SaveErrorState | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [versionsOpen, setVersionsOpen] = useState(false);
+  const [viewingVersion, setViewingVersion] = useState<number | null>(null);
+  const [versionMenuOpen, setVersionMenuOpen] = useState(false);
   const [expandedRecord, setExpandedRecord] = useState<string | null>(null);
   const [precheck, setPrecheck] = useState<GatePrecheckReportView | null>(null);
   const [precheckLoading, setPrecheckLoading] = useState(false);
   const [precheckNonce, setPrecheckNonce] = useState(0);
-  const [confirmChoices, setConfirmChoices] = useState<Record<string, "yes" | "no">>({});
+  const [savingDecision, setSavingDecision] = useState<string | null>(null);
+  const [decisionError, setDecisionError] = useState<{ gateId: string; message: string } | null>(null);
   const [signingGate, setSigningGate] = useState<string | null>(null);
   const [gateError, setGateError] = useState<GateErrorState | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const sectionRefs = useRef<Record<number, HTMLElement | null>>({});
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const [focusedSection, setFocusedSection] = useState<string | null>(null);
+  const chrome = useArtifactChrome();
+  const versionDetail = useQuery({
+    ...docVersionOptions(wsId, docId ?? "", viewingVersion ?? 0),
+    enabled: Boolean(docId) && viewingVersion !== null,
+  });
 
   const approvedGates = parsedGates.approvedGates;
   const nextGate = useMemo(() => nextAnalysisGate(approvedGates), [approvedGates]);
@@ -173,11 +201,14 @@ export function DocsArtifactPanel({
     setSaveError(null);
     setNotice(null);
     setVersionsOpen(false);
+    setViewingVersion(null);
+    setVersionMenuOpen(false);
     setExpandedRecord(null);
-    setConfirmChoices({});
+    setSavingDecision(null);
+    setDecisionError(null);
     setGateError(null);
     setFocusedSection(null);
-  }, [requirement.id]);
+  }, [requirement.id, docId]);
 
   // Seed the draft from the loaded doc body; keep an edited draft untouched.
   useEffect(() => {
@@ -208,30 +239,73 @@ export function DocsArtifactPanel({
     };
   }, [issueId, nextGate, precheckNonce]);
 
-  const cards = useMemo(() => {
-    const resolvedConfirms = new Set<string>();
-    for (const [key, choice] of Object.entries(confirmChoices)) {
-      if (choice === "yes") resolvedConfirms.add(key);
-    }
-    return artifactGateCards({
-      approvedGates,
-      records: parsedGates.records,
-      precheck: precheck && precheck.gateId === nextGate ? precheck : null,
-      resolvedConfirms,
-    });
-  }, [approvedGates, parsedGates.records, precheck, nextGate, confirmChoices]);
-
-  const sections = useMemo(
-    () => splitArtifactDocSections(detail.data?.content ?? ""),
-    [detail.data?.content],
+  const cards = useMemo(
+    () =>
+      artifactGateCards({
+        approvedGates,
+        records: parsedGates.records,
+        precheck: precheck && precheck.gateId === nextGate ? precheck : null,
+      }),
+    [approvedGates, parsedGates.records, precheck, nextGate],
   );
+
   const revision = detail.data?.revision ?? null;
   const statusState = artifactSignatureState(approvedGates);
   const statusLabel =
     statusState === "signed" ? copy.statusSigned : copy.statusAwaiting;
 
+  const versionView = artifactVersionView({
+    viewingVersion,
+    latest: detail.data
+      ? {
+          title: detail.data.title,
+          content: detail.data.content,
+          revision: detail.data.revision,
+          updatedAt: detail.data.updatedAt ?? null,
+        }
+      : null,
+    version: versionDetail.data ?? null,
+    loading: versionDetail.isLoading,
+    error: versionDetail.error,
+    notFound:
+      Boolean(docId) &&
+      (isDocNotFound(versionDetail.error) ||
+        (versionDetail.isSuccess && versionDetail.data == null)),
+  });
+  const readOnly = viewingVersion !== null || versionView.mode === "history";
+  const displayContent =
+    viewingVersion === null
+      ? detail.data?.content ?? ""
+      : versionView.mode === "history"
+        ? versionView.content
+        : "";
+  const sections = useMemo(
+    () => splitArtifactDocSections(displayContent),
+    [displayContent],
+  );
+  const displayRevision = viewingVersion ?? revision;
+  const savedAtValue = artifactSavedAtValue(
+    versionView.mode === "latest" || versionView.mode === "history"
+      ? versionView.updatedAt
+      : null,
+  );
+  const savedAtLabel = savedAtValue ? copy.savedAt(savedAtValue) : null;
+  const versionMenuOptions = artifactVersionMenuOptions(
+    versions.data ?? [],
+    revision,
+  );
+
+  useEffect(() => {
+    if (!onSummaryChange) return;
+    onSummaryChange(
+      docId
+        ? { docId, revision: detail.data?.revision ?? null, status: statusState }
+        : null,
+    );
+  }, [onSummaryChange, docId, detail.data?.revision, statusState]);
+
   const commitSave = async (baseRevision: number): Promise<void> => {
-    if (!docId) return;
+    if (!docId || readOnly) return;
     const updated = await updateDoc.mutateAsync({
       id: docId,
       baseRevision,
@@ -241,6 +315,8 @@ export function DocsArtifactPanel({
     setEditing(false);
     setDirty(false);
     setDraft(updated.content);
+    setViewingVersion(null);
+    setVersionMenuOpen(false);
     setNotice(copy.draftSaved(artifactVersionLabel(updated.revision)));
     setSaveError(null);
     await Promise.all([detail.refetch(), versions.refetch()]);
@@ -250,7 +326,7 @@ export function DocsArtifactPanel({
   };
 
   const save = async () => {
-    if (!docId || !detail.data || saving) return;
+    if (!docId || !detail.data || saving || readOnly) return;
     setSaving(true);
     setSaveError(null);
     setNotice(null);
@@ -278,7 +354,7 @@ export function DocsArtifactPanel({
   };
 
   const retrySave = async () => {
-    if (!docId || saving) return;
+    if (!docId || saving || readOnly) return;
     const result = await detail.refetch();
     const latest = result.data ?? detail.data;
     if (!latest) return;
@@ -305,12 +381,50 @@ export function DocsArtifactPanel({
     setNotice(null);
   };
 
+  const chooseOption = async (
+    card: ArtifactGateCardView,
+    item: ArtifactGateItemView,
+    optionId: string,
+  ) => {
+    if (readOnly) return;
+    const key = `${card.gateId}:${item.id}`;
+    if (item.selectedOptionId === optionId || savingDecision === key) return;
+    setSavingDecision(key);
+    setDecisionError(null);
+    try {
+      await submitGateDecision({
+        issueId,
+        gateId: card.gateId,
+        itemId: item.id,
+        optionId,
+      });
+      setPrecheckNonce((value) => value + 1);
+      void timeline.refetch();
+    } catch (error) {
+      setDecisionError({
+        gateId: card.gateId,
+        message: `${copy.decisionFailed}${errorText(error)}`,
+      });
+    } finally {
+      setSavingDecision((value) => (value === key ? null : value));
+    }
+  };
+
   const sign = async (card: ArtifactGateCardView) => {
-    if (!card.canSign || signingGate) return;
+    if (readOnly || !card.canSign || signingGate) return;
     setSigningGate(card.gateId);
     setGateError(null);
     try {
-      await submitRequirementGate({ issueId, gateId: card.gateId });
+      const choices = card.items
+        .filter(
+          (item) => item.kind === "confirm" && item.resolved && item.selectedOptionId !== "",
+        )
+        .map((item) => ({ itemId: item.id, optionId: item.selectedOptionId }));
+      await submitRequirementGate({
+        issueId,
+        gateId: card.gateId,
+        ...(choices.length > 0 ? { choices } : {}),
+      });
       await timeline.refetch();
       onChanged();
       setPrecheckNonce((value) => value + 1);
@@ -337,6 +451,7 @@ export function DocsArtifactPanel({
   };
 
   const goComplete = (item: ArtifactGateItemView) => {
+    if (readOnly) return;
     setFocusedSection(item.target);
     if (editing) {
       const textarea = textareaRef.current;
@@ -372,6 +487,7 @@ export function DocsArtifactPanel({
   };
 
   const startEdit = () => {
+    if (readOnly) return;
     setEditing(true);
     setDraft(detail.data?.content ?? "");
     setDirty(false);
@@ -380,172 +496,546 @@ export function DocsArtifactPanel({
     queueMicrotask(() => textareaRef.current?.focus());
   };
 
-  const docTitle =
+  const selectVersion = (number: number) => {
+    if (!docId) return;
+    if (number === revision) {
+      setViewingVersion(null);
+      setVersionMenuOpen(false);
+      return;
+    }
+    if (editing && dirty) {
+      setNotice(copy.finishEditingBeforeSwitch);
+      return;
+    }
+    setEditing(false);
+    setDraft(detail.data?.content ?? "");
+    setDirty(false);
+    setSaveError(null);
+    setNotice(null);
+    setViewingVersion(number);
+    setVersionMenuOpen(false);
+  };
+
+  const backToLatest = () => {
+    setViewingVersion(null);
+    setVersionMenuOpen(false);
+    setNotice(null);
+  };
+
+  const fallbackTitle =
     detail.data?.title ??
     stagePrd?.docTitle ??
     artifactHeaderTitle("PRD", requirement.title);
+  const pendingVersionTitle =
+    viewingVersion !== null
+      ? versionDetail.data?.title ??
+        artifactHeaderTitle(artifactVersionLabel(viewingVersion), requirement.title)
+      : fallbackTitle;
+  const docTitle =
+    versionView.mode === "history"
+      ? versionView.title
+      : versionView.mode === "latest"
+        ? detail.data?.title ?? fallbackTitle
+        : pendingVersionTitle;
+
+  const renderVersionListNotice = (scope: "menu" | "record") => {
+    if (versions.isLoading) {
+      return <p className="text-caption text-muted-foreground">{copy.versionLoading}</p>;
+    }
+    if (!versions.isError) return null;
+    return (
+      <div className="flex flex-wrap items-center gap-1.5 text-caption text-destructive">
+        <span className="min-w-0 break-words">{`${copy.versionListFailed}${errorText(versions.error)}`}</span>
+        {scope === "menu" ? (
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            data-artifact-version-menu-retry
+            onClick={() => void versions.refetch()}
+            className={cn(focusRing())}
+          >
+            {copy.retry}
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            data-artifact-versions-retry
+            onClick={() => void versions.refetch()}
+            className={cn(focusRing())}
+          >
+            {copy.retry}
+          </Button>
+        )}
+      </div>
+    );
+  };
+
+  const header = (
+    <header
+      data-artifact-header
+      className="grid shrink-0 gap-1.5 border-b border-border px-4 py-2.5"
+    >
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <p data-artifact-title className="min-w-0 flex-1 truncate text-label font-medium">
+          {docTitle}
+        </p>
+        {displayRevision !== null ? (
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            data-artifact-version
+            data-artifact-version-viewing={readOnly ? "history" : undefined}
+            aria-label={copy.versionSelectLabel}
+            aria-haspopup="listbox"
+            aria-expanded={versionMenuOpen}
+            onClick={() => setVersionMenuOpen((value) => !value)}
+            className={cn("shrink-0 gap-1 tabular-nums", focusRing())}
+          >
+            {artifactVersionLabel(displayRevision)}
+            <ChevronDown aria-hidden="true" />
+          </Button>
+        ) : null}
+        <Badge
+          data-artifact-status
+          variant={statusState === "signed" ? "secondary" : "outline"}
+          className="shrink-0"
+        >
+          {statusLabel}
+        </Badge>
+        {savedAtLabel ? (
+          <span data-artifact-saved-at className="shrink-0 text-caption text-muted-foreground">
+            {savedAtLabel}
+          </span>
+        ) : null}
+        {!editing ? (
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            data-artifact-edit
+            disabled={!detail.data || readOnly}
+            onClick={startEdit}
+            className={cn(focusRing())}
+          >
+            <Pencil aria-hidden="true" />
+            {copy.editAction}
+          </Button>
+        ) : null}
+        {focusReview ? (
+          <Button
+            type="button"
+            size="xs"
+            variant={focusReview.highlighted ? "brand" : "outline"}
+            data-artifact-panel-focus-review
+            aria-label={focusReview.ariaLabel}
+            onClick={focusReview.onClick}
+            className={cn(focusRing())}
+          >
+            {focusReview.label}
+          </Button>
+        ) : null}
+        {chrome?.surface === "drawer" && chrome.onClose ? (
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            data-artifact-close
+            onClick={chrome.onClose}
+            className={cn(focusRing())}
+          >
+            {chrome.closeLabel ?? DOCS_COPY.shell.artifactClose}
+          </Button>
+        ) : null}
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          data-artifact-versions-toggle
+          aria-expanded={versionsOpen}
+          onClick={() => setVersionsOpen((value) => !value)}
+          className={cn(focusRing())}
+        >
+          {versionsOpen ? copy.versionRecordClose : copy.versionRecordToggle}
+        </Button>
+        <span className="min-w-0 flex-1" />
+        <button
+          type="button"
+          data-artifact-pending-link
+          aria-label={copy.pendingLinkLabel}
+          onClick={onOpenPending}
+          className={cn(
+            "inline-flex min-w-0 items-center gap-1 rounded-md border px-2 py-0.5 text-caption text-muted-foreground",
+            focusRing(),
+          )}
+        >
+          <span className="truncate">
+            {pendingCount > 0 ? copy.pendingLink(pendingCount) : copy.pendingLinkEmpty}
+          </span>
+        </button>
+      </div>
+      {versionMenuOpen ? (
+        <section
+          role="listbox"
+          aria-label={copy.versionMenuLabel}
+          data-artifact-version-menu
+          className="grid gap-1 rounded-md border bg-muted/20 p-2"
+        >
+          <p className="text-caption font-medium text-foreground">{copy.versionMenuLabel}</p>
+          {renderVersionListNotice("menu")}
+          {versionMenuOptions.length === 0 ? (
+            <p className="text-caption text-muted-foreground">{copy.versionRecordEmpty}</p>
+          ) : (
+            <div className="grid gap-0.5">
+              {versionMenuOptions.map((option) => {
+                const current = option.number === (viewingVersion ?? revision);
+                return (
+                  <button
+                    key={option.number}
+                    type="button"
+                    role="option"
+                    aria-selected={current}
+                    data-artifact-version-option={option.number}
+                    data-artifact-version-option-current={current ? "true" : undefined}
+                    onClick={() => selectVersion(option.number)}
+                    className={cn(
+                      "flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-caption text-muted-foreground hover:bg-muted/40",
+                      current && "bg-muted/50 text-foreground",
+                      focusRing(),
+                    )}
+                  >
+                    <span className="min-w-0 break-words">
+                      {DOCS_COPY.docVersionItem(option.number, option.message, option.action)}
+                    </span>
+                    {option.isLatest ? (
+                      <Badge variant="outline" className="shrink-0">
+                        {copy.versionLatestTag}
+                      </Badge>
+                    ) : null}
+                    {current ? (
+                      <Check className="size-3.5 shrink-0" aria-hidden="true" />
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      ) : null}
+      {versionView.mode === "history" ? (
+        <div
+          data-artifact-readonly-banner
+          className="flex flex-wrap items-center gap-1.5 rounded-md border border-primary/30 bg-primary/5 px-2 py-1 text-caption"
+        >
+          <span className="min-w-0 flex-1">{copy.viewingHistory(versionView.revision)}</span>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            data-artifact-back-latest
+            onClick={backToLatest}
+            className={cn(focusRing())}
+          >
+            {copy.backToLatest}
+          </Button>
+        </div>
+      ) : null}
+      {readOnly ? (
+        <p data-artifact-readonly-hint className="text-caption text-muted-foreground">
+          {copy.historyActionsDisabled}
+        </p>
+      ) : null}
+      {notice ? (
+        <p role="status" data-artifact-notice className="text-caption text-muted-foreground">
+          {notice}
+        </p>
+      ) : null}
+      {versionsOpen ? (
+        <section
+          aria-label={copy.versionRecordTitle}
+          data-artifact-versions
+          className="grid gap-1 rounded-md border bg-muted/20 p-2"
+        >
+          <p className="text-caption font-medium text-foreground">{copy.versionRecordTitle}</p>
+          {renderVersionListNotice("record")}
+          {(versions.data ?? []).length === 0 &&
+          !versions.isLoading &&
+          !versions.isError ? (
+            <p className="text-caption text-muted-foreground">{copy.versionRecordEmpty}</p>
+          ) : (versions.data ?? []).length > 0 ? (
+            <ul className="grid gap-0.5">
+              {(versions.data ?? []).slice(0, 8).map((version) => {
+                const current = version.number === (viewingVersion ?? revision);
+                return (
+                  <li key={version.number}>
+                    <button
+                      type="button"
+                      data-artifact-version-row={version.number}
+                      aria-current={current ? "true" : undefined}
+                      onClick={() => selectVersion(version.number)}
+                      className={cn(
+                        "w-full min-w-0 break-words rounded-md px-1 py-0.5 text-left text-caption text-muted-foreground hover:bg-muted/40",
+                        current && "bg-muted/50 text-foreground",
+                        focusRing(),
+                      )}
+                    >
+                      {DOCS_COPY.docVersionItem(version.number, version.message, version.action)}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
+        </section>
+      ) : null}
+    </header>
+  );
 
   if (!docId) {
     return (
-      <div
-        data-artifact-panel-content
-        data-artifact-empty
-        className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 py-10 text-center"
-      >
-        <FileText className="size-5 text-muted-foreground" aria-hidden="true" />
-        <p className="text-caption text-muted-foreground">{copy.noDoc}</p>
+      <div data-artifact-panel-content className="flex min-h-0 flex-1 flex-col">
+        {header}
+        <div
+          data-artifact-empty
+          className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 px-6 py-10 text-center"
+        >
+          <FileText className="size-5 text-muted-foreground" aria-hidden="true" />
+          <p className="text-caption text-muted-foreground">{copy.noDoc}</p>
+        </div>
       </div>
     );
   }
 
+  const readOnlyBody = (
+    <div
+      ref={bodyRef}
+      data-artifact-body
+      tabIndex={-1}
+      className="min-h-0 flex-1 overflow-y-auto p-3"
+    >
+      {sections.map((section, index) => (
+        <section
+          key={`${section.key}:${section.heading}:${index}`}
+          ref={(node) => {
+            sectionRefs.current[index] = node;
+          }}
+          data-doc-section={section.key || undefined}
+          data-doc-section-focus={
+            section.key && focusedSection === section.key ? "true" : undefined
+          }
+          tabIndex={-1}
+          className={cn(
+            "scroll-mt-2 rounded-md outline-none py-1",
+            section.key && focusedSection === section.key && "bg-primary/5 ring-1 ring-primary/30",
+          )}
+        >
+          {section.heading ? (
+            <p
+              className={cn(
+                "font-semibold text-foreground",
+                section.level <= 1 ? "text-body" : "text-label",
+              )}
+            >
+              {section.heading}
+            </p>
+          ) : null}
+          {section.lines.length > 0 ? (
+            <p className="whitespace-pre-wrap break-words text-caption text-muted-foreground">
+              {section.lines.join("\n").trim()}
+            </p>
+          ) : null}
+        </section>
+      ))}
+    </div>
+  );
+
   let body: ReactNode;
-  if (detail.isLoading) {
+  if (viewingVersion === null) {
+    if (detail.isLoading) {
+      body = (
+        <div
+          role="status"
+          className="flex items-center gap-2 p-3 text-caption text-muted-foreground"
+        >
+          <LoaderCircle
+            className="size-3.5 animate-spin motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+          {copy.loadingDoc}
+        </div>
+      );
+    } else if (detail.isError) {
+      body = (
+        <div
+          role="alert"
+          data-artifact-doc-error
+          className="grid gap-1.5 p-3 text-caption text-destructive"
+        >
+          <p className="flex items-start gap-1.5">
+            <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 break-words">{`${copy.loadDocFailed}${errorText(detail.error)}`}</span>
+          </p>
+          <div>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-artifact-doc-retry
+              onClick={() => void detail.refetch()}
+              className={cn(focusRing())}
+            >
+              {copy.retry}
+            </Button>
+          </div>
+        </div>
+      );
+    } else if (editing) {
+      body = (
+        <div className="grid gap-2 p-3">
+          <p data-artifact-editing-hint className="text-caption text-muted-foreground">
+            {copy.editingHint}
+          </p>
+          <Textarea
+            ref={textareaRef}
+            aria-label={DOCS_COPY.docEditorLabel}
+            data-artifact-editor
+            value={draft}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              setDirty(true);
+              setNotice(null);
+            }}
+            rows={16}
+            className="min-h-64 font-mono text-caption"
+          />
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-artifact-edit-cancel
+              onClick={cancelEdit}
+              className={cn(focusRing())}
+            >
+              {copy.cancelEdit}
+            </Button>
+            <Button
+              type="button"
+              size="xs"
+              data-artifact-save-draft
+              disabled={saving || !dirty}
+              onClick={() => void save()}
+              className={cn(focusRing())}
+            >
+              {saving ? (
+                <LoaderCircle
+                  className="animate-spin motion-reduce:animate-none"
+                  aria-hidden="true"
+                />
+              ) : null}
+              {saving ? copy.savingDraft : copy.saveDraft}
+            </Button>
+          </div>
+          {saveError ? (
+            <div
+              role="alert"
+              data-artifact-save-error
+              className="grid gap-1.5 rounded-md border border-destructive/30 bg-destructive/5 p-2 text-caption text-destructive"
+            >
+              <p className="font-medium">{saveError.message}</p>
+              {saveError.conflict ? <p>{copy.conflictHint}</p> : null}
+              {saveError.conflict ? (
+                <div className="flex flex-wrap gap-1.5">
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    data-artifact-conflict-refresh
+                    onClick={() => void refreshLatest()}
+                    className={cn(focusRing())}
+                  >
+                    <RefreshCw aria-hidden="true" />
+                    {copy.conflictRefresh}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    data-artifact-conflict-retry
+                    onClick={() => void retrySave()}
+                    className={cn(focusRing())}
+                  >
+                    {copy.conflictRetry}
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      );
+    } else {
+      body = readOnlyBody;
+    }
+  } else if (versionView.mode === "loading") {
     body = (
       <div
         role="status"
+        data-artifact-version-loading
         className="flex items-center gap-2 p-3 text-caption text-muted-foreground"
       >
         <LoaderCircle
           className="size-3.5 animate-spin motion-reduce:animate-none"
           aria-hidden="true"
         />
-        {copy.loadingDoc}
+        {copy.versionLoading}
       </div>
     );
-  } else if (detail.isError) {
+  } else if (versionView.mode === "unavailable") {
     body = (
-      <p role="alert" className="flex items-start gap-1.5 p-3 text-caption text-destructive">
-        <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-        <span className="min-w-0 break-words">{`${copy.loadDocFailed}${errorText(detail.error)}`}</span>
-      </p>
-    );
-  } else if (editing) {
-    body = (
-      <div className="grid gap-2 p-3">
-        <p data-artifact-editing-hint className="text-caption text-muted-foreground">
-          {copy.editingHint}
+      <div
+        role="alert"
+        data-artifact-version-error
+        className="grid gap-1.5 p-3 text-caption text-destructive"
+      >
+        <p className="flex items-start gap-1.5">
+          <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 break-words">
+            {versionView.reason === "not_found"
+              ? copy.versionNotFound
+              : `${copy.versionLoadFailed}${errorText(versionDetail.error)}`}
+          </span>
         </p>
-        <Textarea
-          ref={textareaRef}
-          aria-label={DOCS_COPY.docEditorLabel}
-          data-artifact-editor
-          value={draft}
-          onChange={(event) => {
-            setDraft(event.target.value);
-            setDirty(true);
-            setNotice(null);
-          }}
-          rows={16}
-          className="min-h-64 font-mono text-caption"
-        />
-        <div className="flex flex-wrap items-center justify-end gap-1.5">
+        <div className="flex flex-wrap gap-1.5">
           <Button
             type="button"
             size="xs"
             variant="outline"
-            data-artifact-edit-cancel
-            onClick={cancelEdit}
+            data-artifact-version-retry
+            onClick={() => void versionDetail.refetch()}
             className={cn(focusRing())}
           >
-            {copy.cancelEdit}
+            {copy.retry}
           </Button>
           <Button
             type="button"
             size="xs"
-            data-artifact-save-draft
-            disabled={saving || !dirty}
-            onClick={() => void save()}
+            variant="outline"
+            data-artifact-back-latest
+            onClick={backToLatest}
             className={cn(focusRing())}
           >
-            {saving ? (
-              <LoaderCircle
-                className="animate-spin motion-reduce:animate-none"
-                aria-hidden="true"
-              />
-            ) : null}
-            {saving ? copy.savingDraft : copy.saveDraft}
+            {copy.backToLatest}
           </Button>
         </div>
-        {saveError ? (
-          <div
-            role="alert"
-            data-artifact-save-error
-            className="grid gap-1.5 rounded-md border border-destructive/30 bg-destructive/5 p-2 text-caption text-destructive"
-          >
-            <p className="font-medium">{saveError.message}</p>
-            {saveError.conflict ? <p>{copy.conflictHint}</p> : null}
-            {saveError.conflict ? (
-              <div className="flex flex-wrap gap-1.5">
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="outline"
-                  data-artifact-conflict-refresh
-                  onClick={() => void refreshLatest()}
-                  className={cn(focusRing())}
-                >
-                  <RefreshCw aria-hidden="true" />
-                  {copy.conflictRefresh}
-                </Button>
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="outline"
-                  data-artifact-conflict-retry
-                  onClick={() => void retrySave()}
-                  className={cn(focusRing())}
-                >
-                  {copy.conflictRetry}
-                </Button>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
       </div>
     );
   } else {
-    body = (
-      <div
-        ref={bodyRef}
-        data-artifact-body
-        tabIndex={-1}
-        className="min-h-0 flex-1 overflow-y-auto p-3"
-      >
-        {sections.map((section, index) => (
-          <section
-            key={`${section.key}:${section.heading}:${index}`}
-            ref={(node) => {
-              sectionRefs.current[index] = node;
-            }}
-            data-doc-section={section.key || undefined}
-            data-doc-section-focus={
-              section.key && focusedSection === section.key ? "true" : undefined
-            }
-            tabIndex={-1}
-            className={cn(
-              "scroll-mt-2 rounded-md outline-none py-1",
-              section.key && focusedSection === section.key && "bg-primary/5 ring-1 ring-primary/30",
-            )}
-          >
-            {section.heading ? (
-              <p
-                className={cn(
-                  "font-semibold text-foreground",
-                  section.level <= 1 ? "text-body" : "text-label",
-                )}
-              >
-                {section.heading}
-              </p>
-            ) : null}
-            {section.lines.length > 0 ? (
-              <p className="whitespace-pre-wrap break-words text-caption text-muted-foreground">
-                {section.lines.join("\n").trim()}
-              </p>
-            ) : null}
-          </section>
-        ))}
-      </div>
-    );
+    body = readOnlyBody;
   }
 
   return (
@@ -554,99 +1044,7 @@ export function DocsArtifactPanel({
       data-artifact-doc={docId}
       className="flex min-h-0 flex-1 flex-col"
     >
-      <header
-        data-artifact-header
-        className="grid shrink-0 gap-1.5 border-b border-border px-4 py-2.5"
-      >
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <p data-artifact-title className="min-w-0 flex-1 truncate text-label font-medium">
-            {docTitle}
-          </p>
-          {revision !== null ? (
-            <Badge data-artifact-version variant="outline" className="shrink-0 tabular-nums">
-              {artifactVersionLabel(revision)}
-            </Badge>
-          ) : null}
-          <Badge
-            data-artifact-status
-            variant={statusState === "signed" ? "secondary" : "outline"}
-            className="shrink-0"
-          >
-            {statusLabel}
-          </Badge>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {!editing ? (
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              data-artifact-edit
-              disabled={!detail.data}
-              onClick={startEdit}
-              className={cn(focusRing())}
-            >
-              <Pencil aria-hidden="true" />
-              {copy.editAction}
-            </Button>
-          ) : null}
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost"
-            data-artifact-versions-toggle
-            aria-expanded={versionsOpen}
-            onClick={() => setVersionsOpen((value) => !value)}
-            className={cn(focusRing())}
-          >
-            {versionsOpen ? copy.versionRecordClose : copy.versionRecordToggle}
-          </Button>
-          <span className="min-w-0 flex-1" />
-          <button
-            type="button"
-            data-artifact-pending-link
-            aria-label={copy.pendingLinkLabel}
-            onClick={onOpenPending}
-            className={cn(
-              "inline-flex min-w-0 items-center gap-1 rounded-md border px-2 py-0.5 text-caption text-muted-foreground",
-              focusRing(),
-            )}
-          >
-            <span className="truncate">
-              {pendingCount > 0 ? copy.pendingLink(pendingCount) : copy.pendingLinkEmpty}
-            </span>
-          </button>
-        </div>
-        {notice ? (
-          <p role="status" data-artifact-notice className="text-caption text-muted-foreground">
-            {notice}
-          </p>
-        ) : null}
-        {versionsOpen ? (
-          <section
-            aria-label={copy.versionRecordTitle}
-            data-artifact-versions
-            className="grid gap-1 rounded-md border bg-muted/20 p-2"
-          >
-            <p className="text-caption font-medium text-foreground">{copy.versionRecordTitle}</p>
-            {(versions.data ?? []).length === 0 ? (
-              <p className="text-caption text-muted-foreground">{copy.versionRecordEmpty}</p>
-            ) : (
-              <ul className="grid gap-0.5">
-                {(versions.data ?? []).slice(0, 8).map((version) => (
-                  <li
-                    key={version.number}
-                    data-artifact-version-row={version.number}
-                    className="break-words text-caption text-muted-foreground"
-                  >
-                    {DOCS_COPY.docVersionItem(version.number, version.message, version.action)}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        ) : null}
-      </header>
+      {header}
 
       {body}
 
@@ -679,8 +1077,7 @@ export function DocsArtifactPanel({
         ) : null}
         {cards.map((card) => {
           const unresolvedConfirm = card.items.some(
-            (item) =>
-              item.kind === "confirm" && confirmChoices[`${card.gateId}:${item.id}`] !== "yes",
+            (item) => item.kind === "confirm" && !item.resolved,
           );
           const hasSupplement = card.items.some((item) => item.kind === "supplement");
           const failed = card.state === "pending" && (hasSupplement || unresolvedConfirm);
@@ -752,6 +1149,21 @@ export function DocsArtifactPanel({
                           className="grid gap-1 rounded-md border bg-muted/20 p-2 text-caption text-muted-foreground"
                         >
                           <p>{copy.recordResult(card.record.result)}</p>
+                          {card.record.decisions && card.record.decisions.length > 0 ? (
+                            <div data-gate-record-decisions>
+                              <p className="font-medium text-foreground">{copy.recordDecisions}</p>
+                              <ul className="list-disc pl-4">
+                                {card.record.decisions.map((decision, index) => (
+                                  <li
+                                    key={`${decision.question}:${decision.label}:${index}`}
+                                    className="break-words"
+                                  >
+                                    {`${decision.question} → ${decision.label}`}
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          ) : null}
                           {card.record.documents && card.record.documents.length > 0 ? (
                             <div>
                               <p className="font-medium text-foreground">
@@ -794,8 +1206,13 @@ export function DocsArtifactPanel({
               {card.state === "pending" ? (
                 <div className="grid gap-1.5">
                   {card.items.map((item) => {
-                    const key = `${card.gateId}:${item.id}`;
-                    const choice = confirmChoices[key];
+                    const itemKey = `${card.gateId}:${item.id}`;
+                    const saving = savingDecision === itemKey;
+                    const hasOptions = item.options.length > 0;
+                    const resolvedLabel =
+                      item.selectedOptionLabel ||
+                      item.options.find((option) => option.id === item.selectedOptionId)?.label ||
+                      "";
                     return (
                       <div
                         key={item.id}
@@ -826,55 +1243,79 @@ export function DocsArtifactPanel({
                               variant="outline"
                               data-gate-go-complete
                               data-gate-go-complete-target={item.target ?? undefined}
+                              disabled={readOnly}
                               onClick={() => goComplete(item)}
                               className={cn(focusRing())}
                             >
                               {copy.goComplete}
                             </Button>
                           </div>
-                        ) : (
+                        ) : hasOptions ? (
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant={choice === "yes" ? "brand" : "outline"}
-                              data-gate-confirm-yes
-                              aria-pressed={choice === "yes"}
-                              onClick={() =>
-                                setConfirmChoices((current) => ({ ...current, [key]: "yes" }))
-                              }
-                              className={cn(focusRing())}
-                            >
-                              {copy.confirmYes}
-                            </Button>
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant={choice === "no" ? "brand" : "outline"}
-                              data-gate-confirm-no
-                              aria-pressed={choice === "no"}
-                              onClick={() =>
-                                setConfirmChoices((current) => ({ ...current, [key]: "no" }))
-                              }
-                              className={cn(focusRing())}
-                            >
-                              {copy.confirmNo}
-                            </Button>
-                            {choice === "yes" ? (
+                            {item.options.map((option) => {
+                              const selected =
+                                item.selectedOptionId === option.id ||
+                                (item.selectedOptionId === "" &&
+                                  item.selectedOptionLabel !== "" &&
+                                  item.selectedOptionLabel === option.label);
+                              return (
+                                <Button
+                                  key={option.id}
+                                  type="button"
+                                  size="xs"
+                                  variant={selected ? "brand" : "outline"}
+                                  data-gate-option={option.id}
+                                  aria-pressed={selected}
+                                  data-gate-option-selected={selected ? "true" : undefined}
+                                  disabled={saving || readOnly}
+                                  onClick={() => void chooseOption(card, item, option.id)}
+                                  className={cn(focusRing())}
+                                >
+                                  {option.label}
+                                </Button>
+                              );
+                            })}
+                            {item.resolved ? (
                               <span
                                 data-gate-confirm-resolved
                                 className="inline-flex items-center gap-1 text-caption text-muted-foreground"
                               >
                                 <Check className="size-3.5" aria-hidden="true" />
-                                {copy.confirmResolved}
+                                {copy.confirmSaved(resolvedLabel)}
                               </span>
                             ) : null}
-                            {choice === "no" ? (
+                            {saving ? (
+                              <span className="text-caption text-muted-foreground">
+                                {copy.decisionSaving}
+                              </span>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant={item.resolved ? "brand" : "outline"}
+                              data-gate-confirm-ack
+                              aria-pressed={item.resolved}
+                              disabled={saving || readOnly}
+                              onClick={() => void chooseOption(card, item, "ack")}
+                              className={cn(focusRing())}
+                            >
+                              {copy.confirmAck}
+                            </Button>
+                            {item.resolved ? (
                               <span
-                                data-gate-confirm-needs-work
-                                className="text-caption text-muted-foreground"
+                                data-gate-confirm-resolved
+                                className="inline-flex items-center gap-1 text-caption text-muted-foreground"
                               >
-                                {copy.confirmNeedsWork}
+                                <Check className="size-3.5" aria-hidden="true" />
+                                {copy.confirmAcked}
+                              </span>
+                            ) : null}
+                            {saving ? (
+                              <span className="text-caption text-muted-foreground">
+                                {copy.decisionSaving}
                               </span>
                             ) : null}
                           </div>
@@ -887,6 +1328,16 @@ export function DocsArtifactPanel({
                       </div>
                     );
                   })}
+
+                  {decisionError && decisionError.gateId === card.gateId ? (
+                    <p
+                      role="alert"
+                      data-gate-decision-error
+                      className="break-words text-caption text-destructive"
+                    >
+                      {decisionError.message}
+                    </p>
+                  ) : null}
 
                   {!card.canSign ? (
                     <p data-gate-sign-hint className="text-caption text-muted-foreground">
@@ -904,7 +1355,7 @@ export function DocsArtifactPanel({
                       size="xs"
                       data-gate-sign
                       aria-label={copy.gateSignLabel(card.code, card.title)}
-                      disabled={!card.canSign || signingGate !== null}
+                      disabled={readOnly || !card.canSign || signingGate !== null}
                       onClick={() => void sign(card)}
                       className={cn(focusRing())}
                     >

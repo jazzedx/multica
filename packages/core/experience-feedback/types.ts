@@ -35,7 +35,74 @@ const feedbackIssueSchema = z.object({
   status: z.string().optional().catch(undefined),
   status_category: z.string().optional().catch(undefined),
   status_name: z.string().optional().catch(undefined),
+  assignee_type: z.string().optional().catch(undefined),
+  assignee_id: z.string().optional().catch(undefined),
+  assignee_name: z.string().optional().catch(undefined),
+  /** True when the task belongs to another workspace and opens read-only. */
+  read_only: z.boolean().optional().catch(undefined),
 });
+
+export type ExperienceFeedbackLinkedIssue = z.infer<typeof feedbackIssueSchema>;
+
+const linkedIssueActivitySchema = z.object({
+  type: z.string().catch("activity"),
+  id: z.string().catch(""),
+  actor_type: z.string().catch(""),
+  actor_id: z.string().catch(""),
+  actor_name: z.string().optional().catch(undefined),
+  created_at: z.string().catch(""),
+  action: z.string().optional().catch(undefined),
+  details: z.record(z.string(), z.unknown()).optional().catch(undefined),
+  content: z.string().optional().catch(undefined),
+  comment_type: z.string().optional().catch(undefined),
+  coalesced_count: z.number().optional().catch(undefined),
+});
+
+export type ExperienceFeedbackLinkedIssueActivity = z.infer<
+  typeof linkedIssueActivitySchema
+>;
+
+/** Read-only detail of a linked task from another workspace (VTX-452). */
+export const ExperienceFeedbackLinkedIssueDetailSchema = z.object({
+  id: z.string(),
+  identifier: z.string().catch(""),
+  title: z.string().catch(""),
+  description: z.string().catch(""),
+  status: z.string().catch(""),
+  status_category: z.string().optional().catch(undefined),
+  status_name: z.string().optional().catch(undefined),
+  priority: z.string().catch(""),
+  assignee_type: z.string().optional().catch(undefined),
+  assignee_id: z.string().optional().catch(undefined),
+  assignee_name: z.string().optional().catch(undefined),
+  creator_type: z.string().optional().catch(undefined),
+  creator_id: z.string().optional().catch(undefined),
+  creator_name: z.string().optional().catch(undefined),
+  start_date: z.string().optional().catch(undefined),
+  due_date: z.string().optional().catch(undefined),
+  created_at: z.string().catch(""),
+  updated_at: z.string().catch(""),
+  labels: z
+    .array(
+      z.object({
+        id: z.string().catch(""),
+        name: z.string().catch(""),
+        color: z.string().catch(""),
+      }),
+    )
+    .catch([]),
+  /** The task's read-only timeline: comments and system events, oldest first. */
+  activity: z.array(linkedIssueActivitySchema).catch([]),
+  /** Display names for actors referenced by activity text, keyed "type:id". */
+  actor_names: z.record(z.string(), z.string()).catch({}),
+  /** Display names for custom status keys referenced by activity text. */
+  status_names: z.record(z.string(), z.string()).catch({}),
+  read_only: z.boolean().catch(true),
+});
+
+export type ExperienceFeedbackLinkedIssueDetail = z.infer<
+  typeof ExperienceFeedbackLinkedIssueDetailSchema
+>;
 
 export const ExperienceFeedbackListItemSchema = z.object({
   id: z.string(),
@@ -64,6 +131,7 @@ export const ExperienceFeedbackListItemSchema = z.object({
     .optional()
     .catch(null),
   url: z.string().optional().catch(undefined),
+  comment_count: z.number().optional().catch(undefined),
   permissions: ExperienceFeedbackPermissionsSchema.catch(EXPERIENCE_FEEDBACK_EMPTY_PERMISSIONS),
   transitions: z.array(z.unknown()).catch([]),
 });

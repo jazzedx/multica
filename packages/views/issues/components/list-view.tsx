@@ -31,6 +31,9 @@ import type { Issue, IssueStatus, Project } from "@multica/core/types";
 import { useViewStore } from "@multica/core/issues/stores/view-store-context";
 import { StatusHeading } from "./status-heading";
 import { ListRow, DraggableListRow, rowParity, type ChildProgress } from "./list-row";
+import { useMyWorkView } from "../surface/my-work-view-context";
+import { deriveMyWorkRowRelations, type MyWorkRowRelations } from "../utils/row-relations";
+import type { IssueRelationContext } from "../utils/filter";
 import { useDragSettle } from "./use-drag-settle";
 import { createIssueDropAnimation, ISSUE_DRAG_OVERLAY_CLASS } from "./drag-drop-animation";
 import { ListLoadMoreFooter } from "./list-load-more-footer";
@@ -99,6 +102,7 @@ function ListViewImpl({
   projectId,
   onMoveIssue,
   onCreateIssue,
+  relationContext,
 }: {
   issues: Issue[];
   visibleStatuses: IssueStatus[];
@@ -108,6 +112,8 @@ function ListViewImpl({
   projectId?: string;
   onMoveIssue?: (issueId: string, updates: DragMoveUpdates, onSettled?: () => void) => void;
   onCreateIssue?: (defaults: IssueCreateDefaults) => void;
+  /** Who "me" is, for My work row relation tags. */
+  relationContext?: IssueRelationContext;
 }) {
   const listCollapsedStatuses = useViewStore(
     (s) => s.listCollapsedStatuses
@@ -119,6 +125,9 @@ function ListViewImpl({
   const { t } = useT("issues");
   const wsId = useWorkspaceId();
   const catalog = useIssueStatuses(wsId);
+  const myWork = useMyWorkView();
+  const showRelationSlot = myWork.active && myWork.segment === "all";
+  const showUpdatedTimeSlot = myWork.active;
 
   const disableSorting = sortBy !== "position";
 
@@ -176,6 +185,15 @@ function ListViewImpl({
     for (const issue of issues) map.set(issue.id, issue);
     return map;
   }, [issues]);
+
+  const rowRelationsByIssue = useMemo(() => {
+    const map = new Map<string, MyWorkRowRelations | null>();
+    if (!showRelationSlot) return map;
+    for (const issue of issues) {
+      map.set(issue.id, deriveMyWorkRowRelations(issue, relationContext));
+    }
+    return map;
+  }, [issues, relationContext, showRelationSlot]);
 
   const issueMapRef = useRef(issueMap);
   if (!isDraggingRef.current && !isSettlingRef.current) {
@@ -438,6 +456,9 @@ function ListViewImpl({
               disableSorting={disableSorting}
               scrollParent={scrollEl}
               rowHeight={rowHeight}
+              rowRelationsByIssue={rowRelationsByIssue}
+              showRelationSlot={showRelationSlot}
+              showUpdatedTimeSlot={showUpdatedTimeSlot}
             />
           );
         })}
@@ -492,6 +513,9 @@ function StatusAccordionItem({
   disableSorting,
   scrollParent,
   rowHeight,
+  rowRelationsByIssue,
+  showRelationSlot,
+  showUpdatedTimeSlot,
 }: {
   status: IssueStatus;
   issueIds: string[];
@@ -506,6 +530,9 @@ function StatusAccordionItem({
   disableSorting: boolean;
   scrollParent: HTMLElement | null;
   rowHeight: number | undefined;
+  rowRelationsByIssue: Map<string, MyWorkRowRelations | null>;
+  showRelationSlot: boolean;
+  showUpdatedTimeSlot: boolean;
 }) {
   const { t } = useT("issues");
   const selection = useIssueSurfaceSelection();
@@ -581,6 +608,9 @@ function StatusAccordionItem({
         }
         hideProjectSlot={!!projectId}
         disableSorting={disableSorting}
+        rowRelations={rowRelationsByIssue.get(issue.id)}
+        showRelationSlot={showRelationSlot}
+        showUpdatedTimeSlot={showUpdatedTimeSlot}
       />
     ) : (
       <ListRow
@@ -593,6 +623,9 @@ function StatusAccordionItem({
             : undefined
         }
         hideProjectSlot={!!projectId}
+        rowRelations={rowRelationsByIssue.get(issue.id)}
+        showRelationSlot={showRelationSlot}
+        showUpdatedTimeSlot={showUpdatedTimeSlot}
       />
     );
 

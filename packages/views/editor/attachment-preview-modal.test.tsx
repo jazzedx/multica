@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render as rtlRender, screen, waitFor } from "@testing-library/react";
 import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useState, type ReactElement } from "react";
+import { createElement, useState, type ReactElement } from "react";
 import type { Attachment } from "@multica/core/types";
 import { ApiError } from "@multica/core/api/client";
 import { configStore } from "@multica/core/config";
@@ -135,10 +135,23 @@ vi.mock("@multica/core/paths", async (importOriginal) => {
 });
 
 // ReadonlyContent has a heavy import surface (lowlight + KaTeX + Mermaid).
-// Stub it so the markdown dispatch test only verifies wiring.
+// Stub it so the markdown dispatch test only verifies wiring, while still
+// rendering ATX headings under the RichContent wrapper the outline reads.
 vi.mock("./readonly-content", () => ({
-  ReadonlyContent: ({ content }: { content: string }) => (
-    <div data-testid="readonly-content">{content}</div>
+  ReadonlyContent: ({ content, className }: { content: string; className?: string }) => (
+    <div
+      data-testid="readonly-content"
+      data-rich-content=""
+      data-density="document"
+      className={className}
+    >
+      {content.split("\n").map((line, i) => {
+        const heading = /^(#{1,3})\s+(.*)$/.exec(line);
+        return heading
+          ? createElement(`h${heading[1]!.length}`, { key: i }, heading[2])
+          : createElement("p", { key: i }, line);
+      })}
+    </div>
   ),
 }));
 
@@ -382,7 +395,67 @@ describe("AttachmentPreviewModal — dispatch", () => {
     await waitFor(() => {
       expect(screen.getByTestId("readonly-content")).toBeTruthy();
     });
-    expect(screen.getByTestId("readonly-content").textContent).toContain("# heading");
+    expect(screen.getByTestId("readonly-content").textContent).toContain("heading");
+  });
+
+  it("shows an outline for a Markdown document with several headings", async () => {
+    getAttachmentTextContentMock.mockResolvedValueOnce({
+      text: "# Overview\n\n## Setup\n\n### Verify\n\nbody\n",
+      originalContentType: "text/markdown",
+    });
+    const att = makeAttachment({ filename: "guide.md", content_type: "text/markdown" });
+    render(<AttachmentPreviewModal source={{ kind: "full", attachment: att }} open onClose={() => {}} />);
+
+    const outline = await screen.findByRole("navigation");
+    expect(outline.textContent).toContain("Overview");
+    expect(outline.textContent).toContain("Setup");
+    expect(outline.textContent).toContain("Verify");
+  });
+
+  it("scrolls the Markdown sheet to the heading picked in the outline", async () => {
+    getAttachmentTextContentMock.mockResolvedValueOnce({
+      text: "# Overview\n\n## Setup\n\n### Verify\n\nbody\n",
+      originalContentType: "text/markdown",
+    });
+    const att = makeAttachment({ filename: "guide.md", content_type: "text/markdown" });
+    render(<AttachmentPreviewModal source={{ kind: "full", attachment: att }} open onClose={() => {}} />);
+
+    const outline = await screen.findByRole("navigation");
+    const scroller = outline.closest(".max-w-6xl")!.parentElement as HTMLElement;
+    const scrollTo = vi.fn();
+    scroller.scrollTo = scrollTo;
+
+    fireEvent.click(screen.getByRole("button", { name: "Setup" }));
+
+    expect(scrollTo).toHaveBeenCalledWith(
+      expect.objectContaining({ behavior: "smooth" }),
+    );
+  });
+
+  it("hides the Markdown outline when the document has too few headings", async () => {
+    getAttachmentTextContentMock.mockResolvedValueOnce({
+      text: "# Overview\n\n## Setup\n\nbody\n",
+      originalContentType: "text/markdown",
+    });
+    const att = makeAttachment({ filename: "short.md", content_type: "text/markdown" });
+    render(<AttachmentPreviewModal source={{ kind: "full", attachment: att }} open onClose={() => {}} />);
+
+    await screen.findByText("body");
+    expect(screen.queryByRole("navigation")).toBeNull();
+  });
+
+  it("gives the Markdown reading sheet the wider width", async () => {
+    getAttachmentTextContentMock.mockResolvedValueOnce({
+      text: "# Overview\n\nbody\n",
+      originalContentType: "text/markdown",
+    });
+    const att = makeAttachment({ filename: "guide.md", content_type: "text/markdown" });
+    render(<AttachmentPreviewModal source={{ kind: "full", attachment: att }} open onClose={() => {}} />);
+
+    const content = await screen.findByTestId("readonly-content");
+    const sheet = content.closest(".max-w-6xl");
+    expect(sheet).not.toBeNull();
+    expect(sheet?.className).not.toContain("max-w-3xl");
   });
 
   it("renders an iframe with srcdoc + sandbox='allow-scripts' for HTML", async () => {

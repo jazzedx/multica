@@ -996,7 +996,14 @@ function UsageDetailTable({
                     <td className={cell}>{formatTokenCount(row.output)}</td>
                     <td className={cell}>{formatTokenCount(row.cacheRead)}</td>
                     <td className={cell}>{formatTokenCount(row.cacheWrite)}</td>
-                    <td className={cell}>{formatLatency(row.avgSeconds)}</td>
+                    <td className={cell}>
+                      {formatLatency(row.avgSeconds)}
+                      {row.totalSeconds !== null && (
+                        <span className="block text-caption text-muted-foreground">
+                          {t(($) => $.usage_col_total_latency, { value: formatDuration(row.totalSeconds) })}
+                        </span>
+                      )}
+                    </td>
                   </tr>
                 );
               })}

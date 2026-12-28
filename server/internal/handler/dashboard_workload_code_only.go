@@ -32,6 +32,7 @@ type DashboardWorkloadCodeResponse struct {
 	CodeStatus         string                     `json:"code_status"`
 	CodeReposConnected int                        `json:"code_repos_connected"`
 	CodeReposRead      int                        `json:"code_repos_read"`
+	CodeRefreshedAt    string                     `json:"code_refreshed_at,omitempty"`
 	Code               []DashboardWorkloadCodeRow `json:"code"`
 }
 
@@ -60,6 +61,9 @@ func (h *Handler) writeWorkloadCodeOnly(
 	resp.CodeStatus = code.status
 	resp.CodeReposConnected = code.connected
 	resp.CodeReposRead = code.read
+	if !code.refreshedAt.IsZero() {
+		resp.CodeRefreshedAt = code.refreshedAt.UTC().Format(time.RFC3339)
+	}
 	if len(code.totals) > 0 {
 		roster, err := h.workloadRosterUserIDs(r.Context(), member.WorkspaceID)
 		if err != nil {

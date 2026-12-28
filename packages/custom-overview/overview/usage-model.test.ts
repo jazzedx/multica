@@ -171,8 +171,8 @@ describe("usage-model", () => {
 
   it("filters and sorts the usage table", () => {
     const rows: UsageTableRow[] = [
-      { key: "a", label: "Alpha", models: ["claude"], providers: ["anthropic"], runs: 2, failed: 0, cancelled: 0, input: 10, output: 1, cacheRead: 0, cacheWrite: 0, tokens: 11, avgSeconds: 2, costUsd: 1, costCoverage: "reported" },
-      { key: "b", label: "Beta", models: ["gpt"], providers: ["openai"], runs: 0, failed: 1, cancelled: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, tokens: 0, avgSeconds: null, costUsd: 0, costCoverage: "unknown" },
+      { key: "a", label: "Alpha", models: ["claude"], providers: ["anthropic"], runs: 2, failed: 0, cancelled: 0, input: 10, output: 1, cacheRead: 0, cacheWrite: 0, tokens: 11, totalSeconds: 4, avgSeconds: 2, costUsd: 1, costCoverage: "reported" },
+      { key: "b", label: "Beta", models: ["gpt"], providers: ["openai"], runs: 0, failed: 1, cancelled: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, tokens: 0, totalSeconds: null, avgSeconds: null, costUsd: 0, costCoverage: "unknown" },
     ];
     expect(filterUsageTable(rows, { search: "cla", model: "", usage: "all" }).map((row) => row.key)).toEqual(["a"]);
     expect(filterUsageTable(rows, { search: "", model: "gpt", usage: "all" }).map((row) => row.key)).toEqual(["b"]);
@@ -207,8 +207,8 @@ describe("usage-model", () => {
       ["p2", "Two", 5],
       ["p1", "One", 0],
     ]);
-    expect(rows[1]).toMatchObject({ runs: 2, failed: 1, avgSeconds: 30 });
-    expect(rows[2]).toMatchObject({ runs: 0, avgSeconds: null });
+    expect(rows[1]).toMatchObject({ runs: 2, failed: 1, totalSeconds: 60, avgSeconds: 30 });
+    expect(rows[2]).toMatchObject({ runs: 0, totalSeconds: null, avgSeconds: null });
     // Nothing outside the listed projects: no rest row.
     expect(buildProjectDetailRows(projects, [{ project_id: "p1", models: usage(1), ...runtime }], "Other")
       .map((r) => r.key)).toEqual(["p1", "p2"]);
@@ -246,7 +246,7 @@ describe("agent detail rows", () => {
   it("keeps agents whose runs reported no tokens, with their failures", () => {
     const rows = buildAgentDetailRows(usage, runtime, label);
     expect(rows.map((row) => row.key)).toEqual(["a1", "a2"]);
-    expect(rows[1]).toMatchObject({ label: "name-a2", runs: 2, failed: 2, tokens: 0, avgSeconds: 10 });
+    expect(rows[1]).toMatchObject({ label: "name-a2", runs: 2, failed: 2, tokens: 0, totalSeconds: 20, avgSeconds: 10 });
     expect(filterUsageTable(rows, { search: "", model: "", usage: "without" }).map((row) => row.key)).toEqual(["a2"]);
     expect(filterUsageTable(rows, { search: "", model: "", usage: "with" }).map((row) => row.key)).toEqual(["a1"]);
   });

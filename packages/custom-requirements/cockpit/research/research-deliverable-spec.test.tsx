@@ -8,6 +8,7 @@ import type { WorkbenchRequirement } from "../workbench-model";
 
 const mocks = vi.hoisted(() => ({
   timelines: new Map<string, unknown[]>(),
+  docs: new Map<string, unknown>(),
 }));
 
 vi.mock("@multica/core/issues", () => ({
@@ -15,6 +16,16 @@ vi.mock("@multica/core/issues", () => ({
     queryKey: ["test-timeline", issueId],
     queryFn: async () => mocks.timelines.get(issueId) ?? [],
   }),
+}));
+
+vi.mock("@multica/core/api", () => ({
+  api: {
+    getDoc: async (id: string) => {
+      const doc = mocks.docs.get(id);
+      if (!doc) throw new Error(`missing doc ${id}`);
+      return doc;
+    },
+  },
 }));
 
 import { RESEARCH_COPY } from "./copy";
@@ -160,7 +171,7 @@ function catalogRaw(overrides: Record<string, unknown> = {}) {
 }
 
 function renderPanel(overrides: Partial<React.ComponentProps<typeof RequirementSpecPanel>> = {}) {
-  const onOpenRequirementSpec = vi.fn();
+  const onRequestGenerate = vi.fn();
   const onOpenRequirementDoc = vi.fn();
   const onGoRequirements = vi.fn();
   const client = new QueryClient({
@@ -170,6 +181,7 @@ function renderPanel(overrides: Partial<React.ComponentProps<typeof RequirementS
   const view = render(
     <QueryClientProvider client={client}>
       <RequirementSpecPanel
+        projectName="项目一"
         requirements={[
           requirement({
             id: "MULT-101",
@@ -185,28 +197,38 @@ function renderPanel(overrides: Partial<React.ComponentProps<typeof RequirementS
         ]}
         definitions={[STATE_PROPERTY, CONFIRMER_PROPERTY]}
         catalog={catalog}
-        onOpenRequirementSpec={onOpenRequirementSpec}
+        onRequestGenerate={onRequestGenerate}
         onOpenRequirementDoc={onOpenRequirementDoc}
         onGoRequirements={onGoRequirements}
         {...overrides}
       />
     </QueryClientProvider>,
   );
-  return { ...view, onOpenRequirementSpec, onOpenRequirementDoc, onGoRequirements };
+  return { ...view, onRequestGenerate, onOpenRequirementDoc, onGoRequirements };
 }
 
 afterEach(() => {
   cleanup();
   mocks.timelines.clear();
+  mocks.docs.clear();
 });
 
 describe("RequirementSpecPanel", () => {
-  it("summarises confirmed requirements, knowledge coverage and PRD docs", () => {
-    const onOpenRequirementSpec = vi.fn();
-    renderPanel({ onOpenRequirementSpec });
+  it("summarises the deliverable header and summary card", async () => {
+    mocks.docs.set("doc-prd-1", {
+      id: "doc-prd-1",
+      title: "PRD - 支持门店退换货",
+      revision: 4,
+      updatedAt: "2026-12-20T10:05:00Z",
+      content: "- 负责人：张敏\n\n## 正文\n",
+    });
+    const onRequestGenerate = vi.fn();
+    renderPanel({ onRequestGenerate });
     const root = document.querySelector("[data-research-deliverable-spec]") as HTMLElement;
     expect(root).toBeTruthy();
-    expect(root.textContent).toContain("需求规格");
+    expect(root.textContent).toContain("交付物");
+    expect(root.textContent).toContain("2 份");
+    expect(root.textContent).toContain(RESEARCH_COPY.requirementSpec.hint);
     expect(document.querySelector("[data-spec-confirmed-count]")?.textContent).toContain(
       "已确认 1 条 / 项目需求 2 条",
     );
@@ -216,6 +238,23 @@ describe("RequirementSpecPanel", () => {
       "支持门店退换货",
     );
     expect(document.querySelector('[data-spec-confirmed-item="MULT-102"]')).toBeNull();
+
+    const card = document.querySelector("[data-spec-card]") as HTMLElement;
+    expect(card).toBeTruthy();
+    expect(card.getAttribute("data-spec-card-doc")).toBe("doc-prd-1");
+    expect(card.getAttribute("data-spec-card-signing")).toBe("unknown");
+    expect(card.textContent).toContain("需求规格说明书（项目一）");
+    expect(card.textContent).toContain(RESEARCH_COPY.requirementSpec.cardPendingSign);
+    await waitFor(() =>
+      expect(card.querySelector("[data-spec-card-meta]")?.textContent).toContain("负责人 张敏"),
+    );
+    expect(card.querySelector("[data-spec-card-meta]")?.textContent).toContain(
+      "v4 · 覆盖需求 1 条（已确认 1）",
+    );
+    expect(card.querySelector("[data-spec-card-meta]")?.textContent).toContain("最近更新");
+    expect(card.querySelector("[data-spec-card-source]")?.textContent).toBe(
+      "来源：MULT-101 · 证据回链 1 条",
+    );
 
     // Only PRD docs are listed, newest revision first.
     const docs = Array.from(document.querySelectorAll("[data-spec-doc]"));
@@ -228,26 +267,58 @@ describe("RequirementSpecPanel", () => {
     expect(docs[0]?.querySelector("[data-spec-doc-related]")?.textContent).toContain("MULT-101");
 
     fireEvent.click(document.querySelector("[data-spec-generate]") as HTMLElement);
-    expect(onOpenRequirementSpec).toHaveBeenCalledWith(["MULT-101"]);
+    expect(onRequestGenerate).toHaveBeenCalledTimes(1);
   });
 
-  it("jumps to the docs workbench with the confirmed requirement ids", () => {
-    const onOpenRequirementSpec = vi.fn();
+  it("opens the generate dialog and runs card actions", async () => {
+    const onRequestGenerate = vi.fn();
     const onOpenRequirementDoc = vi.fn();
-    renderPanel({ onOpenRequirementSpec, onOpenRequirementDoc });
+    renderPanel({ onRequestGenerate, onOpenRequirementDoc });
 
     fireEvent.click(document.querySelector("[data-spec-generate]") as HTMLElement);
-    expect(onOpenRequirementSpec).toHaveBeenCalledWith(["MULT-101"]);
+    expect(onRequestGenerate).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(document.querySelector("[data-spec-update-doc]") as HTMLElement);
+    expect(onRequestGenerate).toHaveBeenLastCalledWith(["MULT-101"]);
+
+    fireEvent.click(document.querySelector("[data-spec-card-open-doc]") as HTMLElement);
+    expect(onOpenRequirementDoc).toHaveBeenLastCalledWith("MULT-101", "standard");
 
     fireEvent.click(document.querySelector('[data-spec-open-doc="doc-prd-1"]') as HTMLElement);
-    expect(onOpenRequirementDoc).toHaveBeenCalledWith("MULT-101");
+    expect(onOpenRequirementDoc).toHaveBeenLastCalledWith("MULT-101", "standard");
   });
 
-  it("disables generation when there is no confirmed requirement", () => {
-    const onOpenRequirementSpec = vi.fn();
+  it("shows the empty state without fabricating version or signing data", () => {
+    const onRequestGenerate = vi.fn();
+    renderPanel({
+      catalog: parseKnowledgeBase(catalogRaw({ stage_docs: [] })),
+      onRequestGenerate,
+    });
+    expect(document.querySelector("[data-spec-card]")).toBeNull();
+    const empty = document.querySelector("[data-spec-card-empty]") as HTMLElement;
+    expect(empty).toBeTruthy();
+    expect(empty.textContent).toContain(RESEARCH_COPY.requirementSpec.docsEmpty);
+    fireEvent.click(document.querySelector("[data-spec-empty-generate]") as HTMLElement);
+    expect(onRequestGenerate).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps generation enabled when only pending-confirmation requirements exist", () => {
+    const onRequestGenerate = vi.fn();
     renderPanel({
       requirements: [requirement({ properties: { "prop-state": "opt-pending" } })],
-      onOpenRequirementSpec,
+      onRequestGenerate,
+    });
+    const button = document.querySelector("[data-spec-generate]") as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+    expect(onRequestGenerate).toHaveBeenCalledTimes(1);
+  });
+
+  it("disables generation when no requirement is selectable", () => {
+    const onRequestGenerate = vi.fn();
+    renderPanel({
+      requirements: [requirement({ properties: { "prop-state": "opt-candidate" } })],
+      onRequestGenerate,
     });
     const button = document.querySelector("[data-spec-generate]") as HTMLButtonElement;
     expect(button.disabled).toBe(true);
@@ -255,7 +326,7 @@ describe("RequirementSpecPanel", () => {
       RESEARCH_COPY.requirementSpec.confirmedEmpty,
     );
     fireEvent.click(button);
-    expect(onOpenRequirementSpec).not.toHaveBeenCalled();
+    expect(onRequestGenerate).not.toHaveBeenCalled();
   });
 
   it("degrades when the requirement state property is not initialised", () => {
@@ -312,6 +383,15 @@ describe("RequirementSpecPanel", () => {
 
     await waitFor(() =>
       expect(
+        document.querySelector("[data-spec-card]")?.getAttribute("data-spec-card-signing"),
+      ).toBe("true"),
+    );
+    expect(document.querySelector("[data-spec-card]")?.textContent).toContain(
+      RESEARCH_COPY.requirementSpec.cardSigned,
+    );
+
+    await waitFor(() =>
+      expect(
         document.querySelector('[data-spec-doc="doc-prd-2"]')?.getAttribute("data-spec-doc-signed"),
       ).toBe("false"),
     );
@@ -347,6 +427,9 @@ describe("RequirementSpecPanel", () => {
     );
     expect(document.querySelector('[data-spec-doc="doc-prd-3"]')?.textContent).toContain(
       RESEARCH_COPY.requirementSpec.unknownSign,
+    );
+    expect(document.querySelector("[data-spec-card]")?.getAttribute("data-spec-card-signing")).toBe(
+      "unknown",
     );
   });
 });

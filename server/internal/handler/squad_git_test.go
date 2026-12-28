@@ -147,3 +147,80 @@ func TestRelayGitRunAllowsCommentSourceAttribution(t *testing.T) {
 		t.Fatal("deleted comment_source trigger must not authorize personal Git")
 	}
 }
+
+func TestSquadGitSystemRetryKeepsSourceAuthority(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	ctx := t.Context()
+	agent, runtime, _ := createRuntimeGuardAgent(t, ctx)
+	squad := dbfx.Squad(t, "retry team", agent)
+	issue := dbfx.Issue(t, "team retry request", testutil.Cols{"assignee_type": "squad", "assignee_id": squad})
+	comment := dbfx.Comment(t, issue, "please deliver")
+	leaderCols := testutil.Cols{
+		"runtime_id": runtime, "issue_id": issue, "status": "running", "dispatched_at": testutil.Raw("now()"),
+		"originator_user_id": testUserID, "accountable_user_id": testUserID, "initiator_user_id": testUserID,
+		"originator_source": "direct_human", "trigger_evidence_kind": "comment",
+		"trigger_evidence_ref_id": comment, "trigger_comment_id": comment,
+		"squad_id": squad, "is_leader_task": true,
+	}
+	leader := dbfx.Task(t, agent, leaderCols)
+	clone := func(cols testutil.Cols, change testutil.Cols) testutil.Cols {
+		out := testutil.Cols{}
+		for k, v := range cols {
+			out[k] = v
+		}
+		for k, v := range change {
+			out[k] = v
+		}
+		return out
+	}
+	check := func(id string, want bool) {
+		t.Helper()
+		got, _, ok := testHandler.relayGitRun(ctx, id, true)
+		if ok != want || ok && (got.User != testUserID || got.Issue != issue || got.Task != id) {
+			t.Fatalf("personal Git allowed=%v, want %v, task=%s, user=%s", ok, want, got.Task, got.User)
+		}
+	}
+	retry := dbfx.Task(t, agent, clone(leaderCols, testutil.Cols{
+		"parent_task_id": leader, "retry_of_task_id": leader, "attempt": 2,
+	}))
+	check(retry, true)
+	// A retry chain resolves to the original source.
+	second := dbfx.Task(t, agent, clone(leaderCols, testutil.Cols{
+		"parent_task_id": retry, "retry_of_task_id": retry, "attempt": 3,
+	}))
+	check(second, true)
+	// Retry lineage must point at a source in the same workspace and agree on
+	// every attribution and evidence field the proof checks.
+	for _, change := range []testutil.Cols{
+		{"parent_task_id": nil, "retry_of_task_id": leader},
+		{"parent_task_id": leader, "retry_of_task_id": uuid.NewString()},
+		{"parent_task_id": leader, "retry_of_task_id": leader, "originator_source": "delegation"},
+		{"parent_task_id": leader, "retry_of_task_id": leader, "trigger_evidence_ref_id": uuid.NewString()},
+		{"parent_task_id": leader, "retry_of_task_id": leader, "initiator_user_id": nil},
+	} {
+		check(dbfx.Task(t, agent, clone(leaderCols, change)), false)
+	}
+	// The delegated worker's retry inherits the delegation evidence too.
+	worker := dbfx.Agent(t, "worker", runtime)
+	dbfx.SquadMember(t, squad, "agent", worker)
+	next := dbfx.Comment(t, issue, "delegate", testutil.Cols{"author_type": "agent", "author_id": agent, "source_task_id": leader})
+	workerCols := testutil.Cols{
+		"runtime_id": runtime, "issue_id": issue, "status": "running", "dispatched_at": testutil.Raw("now()"),
+		"originator_user_id": testUserID, "accountable_user_id": testUserID,
+		"originator_source": "delegation", "trigger_evidence_kind": "comment",
+		"trigger_evidence_ref_id": next, "trigger_comment_id": next,
+		"usage_squad_id": squad, "delegated_from_task_id": leader,
+	}
+	delegated := dbfx.Task(t, worker, workerCols)
+	check(delegated, true)
+	workerRetry := dbfx.Task(t, worker, clone(workerCols, testutil.Cols{
+		"parent_task_id": delegated, "retry_of_task_id": delegated, "attempt": 2,
+	}))
+	check(workerRetry, true)
+	mismatch := dbfx.Task(t, worker, clone(workerCols, testutil.Cols{
+		"parent_task_id": delegated, "retry_of_task_id": delegated, "delegated_from_task_id": uuid.NewString(),
+	}))
+	check(mismatch, false)
+}

@@ -627,7 +627,7 @@ func (h *Handler) GetCompanyMemberActivity(w http.ResponseWriter, r *http.Reques
 			// Align with the code activity page's calendar-day range so the
 			// warmed snapshots also serve the pipeline board's window.
 			lastDay := since.In(loc).AddDate(0, 0, days-1)
-			dayEnd := time.Date(lastDay.Year(), lastDay.Month(), lastDay.Day(), 23, 59, 59, 999000000, loc)
+			dayEnd := time.Date(lastDay.Year(), lastDay.Month(), lastDay.Day(), 0, 0, 0, 0, loc).AddDate(0, 0, 1)
 			h.triggerCompanyCodeWarm(wsID, since, dayEnd)
 		}
 	}
@@ -1081,11 +1081,13 @@ func (h *Handler) loadCompanyStatsMeasures(
 		return listCompanyRepositoryCodeStats(ctx, tx, workspaceIDs, since, until)
 	})
 	loadCompanyStat(ctx, h, memberActivityStatementTimeout, &out.codeRefreshed, &wg, func(ctx context.Context, tx pgx.Tx) ([]companyCodeRefreshed, error) {
-		rows, err := tx.Query(ctx, `SELECT workspace_id::text, max(refreshed_at)::timestamptz FROM (
-			SELECT workspace_id, refreshed_at FROM repository_activity_snapshots
-			UNION ALL
-			SELECT workspace_id, updated_at FROM repository_activity_history
-		) t WHERE workspace_id = ANY($1::uuid[]) GROUP BY 1`, workspaceIDs)
+		// The code figures are served from the activity snapshots, so their
+		// refresh time is the snapshot's hourly refresh time. The raw commit
+		// archive is written by any load (including a page open) and is not
+		// the cache clock the board displays.
+		rows, err := tx.Query(ctx, `SELECT workspace_id::text, max(date_trunc('hour', refreshed_at))::timestamptz
+			FROM repository_activity_snapshots
+			WHERE workspace_id = ANY($1::uuid[]) GROUP BY 1`, workspaceIDs)
 		if err != nil {
 			return nil, err
 		}

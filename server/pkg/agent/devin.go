@@ -393,6 +393,7 @@ func (b *devinBackend) Execute(ctx context.Context, prompt string, opts ExecOpti
 		}
 
 		resCh <- Result{
+			StopReason:     promptStopReason,
 			Status:         finalStatus,
 			Output:         finalOutput,
 			Error:          finalError,

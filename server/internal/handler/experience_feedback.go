@@ -136,6 +136,14 @@ type ExperienceFeedbackLinkedIssueView struct {
 	StatusName     string `json:"status_name,omitempty"`
 	ID             string `json:"id"`
 	Identifier     string `json:"identifier"`
+	// Assignee names the linked task's current owner (member, agent or squad),
+	// so the list can show who works on the task without a second lookup.
+	AssigneeType string `json:"assignee_type,omitempty"`
+	AssigneeID   string `json:"assignee_id,omitempty"`
+	AssigneeName string `json:"assignee_name,omitempty"`
+	// ReadOnly marks a task of another workspace that the viewer may inspect
+	// but not open or change (VTX-452).
+	ReadOnly bool `json:"read_only,omitempty"`
 }
 
 type ExperienceFeedbackPermissions struct {
@@ -183,6 +191,7 @@ type ExperienceFeedbackListItem struct {
 	LinkedIssue     *ExperienceFeedbackLinkedIssueView     `json:"linked_issue"`
 	SourceWorkspace *ExperienceFeedbackSourceWorkspaceView `json:"source_workspace"`
 	URL             string                                 `json:"url"`
+	CommentCount    int                                    `json:"comment_count"`
 	Permissions     ExperienceFeedbackPermissions          `json:"permissions"`
 	Transitions     []ExperienceFeedbackTransitionOption   `json:"transitions"`
 }
@@ -240,10 +249,9 @@ type experienceFeedbackFilter struct {
 	// SourceWorkspaceID narrows to one submitting workspace; only hub
 	// members may set it, everyone else has it ignored.
 	SourceWorkspaceID pgtype.UUID
-	// VisibleWorkspaceID/VisibleUserID restrict non-hub viewers to feedback
-	// sourced from their workspace or reported by them.
+	// VisibleWorkspaceID restricts viewers outside the hub to feedback
+	// sourced from the workspace they are browsing.
 	VisibleWorkspaceID pgtype.UUID
-	VisibleUserID      pgtype.UUID
 }
 
 func splitCSV(raw string) []string {
@@ -532,17 +540,26 @@ func (h *Handler) experienceFeedbackItems(r *http.Request, acc experienceFeedbac
 			}
 		}
 	}
-	// Seeing a feedback in its submitting workspace grants no access to
-	// the hub's issues, even when those issues have no project.
-	var links map[pgtype.UUID]ExperienceFeedbackLinkedIssueView
-	if acc.seesHub() {
-		links = h.feedbackLinks(r, rows, prefix)
-	}
+	// A viewer outside the hub sees a linked task read-only when the task is
+	// visible to them (no private project of the hub hides it). Hub members
+	// open the task in the hub itself.
+	links := h.feedbackLinks(r, rows, prefix, !acc.isHub)
 	ids := db.ListFeedbackActorNamesParams{WorkspaceID: wsID}
+	feedbackIDs := make([]pgtype.UUID, 0, len(rows))
 	for _, row := range rows {
 		ids.UserIds = append(ids.UserIds, row.ReporterUserID)
+		feedbackIDs = append(feedbackIDs, row.ID)
 		if row.HandlerID.Valid && row.HandlerType.String == "member" {
 			ids.UserIds = append(ids.UserIds, row.HandlerID)
+		}
+	}
+	commentCounts := map[pgtype.UUID]int{}
+	if counts, err := h.Queries.CountExperienceFeedbackCommentsByFeedbackIDs(r.Context(), db.CountExperienceFeedbackCommentsByFeedbackIDsParams{
+		WorkspaceID: wsID,
+		FeedbackIds: feedbackIDs,
+	}); err == nil {
+		for _, count := range counts {
+			commentCounts[count.FeedbackID] = int(count.CommentCount)
 		}
 	}
 	type actorKey struct {
@@ -560,6 +577,7 @@ func (h *Handler) experienceFeedbackItems(r *http.Request, acc experienceFeedbac
 	for _, row := range rows {
 		item := experienceFeedbackItem(row, links, acc)
 		item.StatusChangedAt = statusSince[row.ID]
+		item.CommentCount = commentCounts[row.ID]
 		if slug != "" {
 			item.URL = experienceFeedbackWebURL(h.cfg.AppURL, slug, item.DisplayID)
 		}
@@ -632,7 +650,10 @@ func experienceFeedbackItem(
 		}
 	}
 	_, primaryVisible := links[row.LinkedIssueID]
-	if row.HandlerType.String == "member" && row.HandlerID.Valid && (!row.LinkedIssueID.Valid || primaryVisible) {
+	// Outside the hub the header keeps hiding the assignee of a linked task;
+	// the task itself is readable there now, but not its assignment.
+	handlerVisible := !row.LinkedIssueID.Valid || (acc.seesHub() && primaryVisible)
+	if row.HandlerType.String == "member" && row.HandlerID.Valid && handlerVisible {
 		item.Handler = &ExperienceFeedbackHandlerView{
 			Type: row.HandlerType.String,
 			ID:   uuidToString(row.HandlerID),
@@ -676,7 +697,7 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	admin := experienceFeedbackCanTriage(acc, member.Role)
-	filters, ok := experienceFeedbackListFilters(r, viewerUserID, admin, acc.seesHub())
+	filters, ok := experienceFeedbackListFilters(r, viewerUserID, admin, acc.readsWholeHub())
 	if !ok {
 		writeError(w, http.StatusForbidden, "forbidden")
 		return
@@ -688,9 +709,8 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 		}
 		filters.LinkedIssueID = id
 	}
-	if !acc.seesHub() {
+	if !acc.readsWholeHub() {
 		filters.VisibleWorkspaceID = wsUUID
-		filters.VisibleUserID = parseUUID(viewerUserID)
 	}
 	// The query hides every private-project issue from viewers outside the
 	// hub. A hub viewer must still not learn which feedback serves an issue
@@ -754,7 +774,6 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 		CreatedTo:           filters.CreatedTo,
 		SourceWorkspaceID:   filters.SourceWorkspaceID,
 		VisibleWorkspaceID:  filters.VisibleWorkspaceID,
-		VisibleUserID:       filters.VisibleUserID,
 		SearchQuery:         searchQuery,
 		SearchIn:            searchIn,
 	}
@@ -780,7 +799,6 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 			CreatedTo:           filters.CreatedTo,
 			SourceWorkspaceID:   filters.SourceWorkspaceID,
 			VisibleWorkspaceID:  filters.VisibleWorkspaceID,
-			VisibleUserID:       filters.VisibleUserID,
 			SearchQuery:         searchQuery,
 			SearchIn:            searchIn,
 			PageLimit:           int32(pageSize),
@@ -802,7 +820,6 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 			CreatedTo:           filters.CreatedTo,
 			SourceWorkspaceID:   filters.SourceWorkspaceID,
 			VisibleWorkspaceID:  filters.VisibleWorkspaceID,
-			VisibleUserID:       filters.VisibleUserID,
 			SearchQuery:         searchQuery,
 			SearchIn:            searchIn,
 			SortField:           sortField,
@@ -856,9 +873,8 @@ func (h *Handler) ListExperienceFeedbackReporters(w http.ResponseWriter, r *http
 		return
 	}
 	params := db.ListExperienceFeedbackReportersParams{WorkspaceID: acc.storageWS}
-	if !acc.seesHub() {
+	if !acc.readsWholeHub() {
 		params.VisibleWorkspaceID = wsUUID
-		params.VisibleUserID = parseUUID(viewerUserID)
 	}
 	rows, err := h.Queries.ListExperienceFeedbackReporters(r.Context(), params)
 	if err != nil {
@@ -894,10 +910,9 @@ func (h *Handler) GetExperienceFeedbackSummary(w http.ResponseWriter, r *http.Re
 
 	// Counts always cover what the viewer may see: the whole hub for hub
 	// members, their visible slice for everyone else.
-	var visibleWorkspaceID, visibleUserID pgtype.UUID
-	if !acc.seesHub() {
+	var visibleWorkspaceID pgtype.UUID
+	if !acc.readsWholeHub() {
 		visibleWorkspaceID = wsUUID
-		visibleUserID = userID
 	}
 	count := func(statusIn []string) (int64, error) {
 		return h.Queries.CountExperienceFeedback(r.Context(), db.CountExperienceFeedbackParams{
@@ -908,7 +923,6 @@ func (h *Handler) GetExperienceFeedbackSummary(w http.ResponseWriter, r *http.Re
 			StatusIn:            statusIn,
 			LinkedIssueStatuses: []string{},
 			VisibleWorkspaceID:  visibleWorkspaceID,
-			VisibleUserID:       visibleUserID,
 		})
 	}
 	all, err := count([]string{})
@@ -939,15 +953,16 @@ func (h *Handler) GetExperienceFeedbackSummary(w http.ResponseWriter, r *http.Re
 		}
 	}
 	needsVerify, err := h.Queries.CountExperienceFeedbackNeedsVerifyForReporter(r.Context(), db.CountExperienceFeedbackNeedsVerifyForReporterParams{
-		WorkspaceID:    acc.storageWS,
-		ReporterUserID: userID,
+		WorkspaceID:        acc.storageWS,
+		ReporterUserID:     userID,
+		VisibleWorkspaceID: visibleWorkspaceID,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to summarize feedback")
 		return
 	}
 	sources := []ExperienceFeedbackSourceView{}
-	if acc.seesHub() && acc.hubEnabled {
+	if acc.readsWholeHub() && acc.hubEnabled {
 		rows, err := h.Queries.ListExperienceFeedbackSources(r.Context(), acc.storageWS)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to summarize feedback")

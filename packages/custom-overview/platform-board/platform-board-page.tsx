@@ -7,6 +7,7 @@ import {
   Building2,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   CircleHelp,
   Coins,
   Layers,
@@ -45,7 +46,6 @@ import { PageHeader } from "@multica/views/layout/page-header";
 import { useNavigation } from "@multica/views/navigation";
 import { useViewingTimezone } from "@multica/views/common/use-viewing-timezone";
 import { formatTokenCount } from "@multica/views/common/format-token-count";
-import { formatUsd } from "@multica/views/runtimes/utils";
 import { cn } from "@multica/ui/lib/utils";
 import { usePlatformBoardT } from "./i18n";
 import {
@@ -58,10 +58,14 @@ import {
   activePercent,
   buildPreviousTrend,
   buildTrend,
+  cacheHitRatePercent,
   changeOf,
   completionRate,
+  costCoverage,
   daysUntil,
   formatLineCount,
+  formatPercent1,
+  formatUsdGrouped,
   modelCounts,
   agentUsageRows,
   memberDetailRows,
@@ -69,6 +73,7 @@ import {
   modelDetailRows,
   modelShares,
   modelTotalTokens,
+  nonCacheTokens,
   personUsageRows,
   projectUsageRows,
   projectProgress,
@@ -82,6 +87,7 @@ import {
   tokenComposition,
   totalModelCost,
   totalModelTokens,
+  uncostedTokensOf,
   usageDailyRows,
   usdFromTicks,
   workspaceCompany,
@@ -109,6 +115,15 @@ type SectionId = "activity" | "members" | "agents" | "tasks" | "projects" | "mod
 /** The model accordion's usage panel: by workspace, by person, by agent, by project. */
 type UsageTab = "workspace" | "person" | "agent" | "project";
 const USAGE_TABS: readonly UsageTab[] = ["workspace", "person", "agent", "project"];
+
+// Categorical palette for the token composition: four distinct hues instead of
+// the single-hue chart ramp (whose lower steps fall under the 3:1 graphic floor).
+const COMPOSITION_COLORS = {
+  input: "var(--chart-cat-1)",
+  output: "var(--chart-cat-3)",
+  cacheRead: "var(--chart-cat-2)",
+  cacheWrite: "var(--chart-cat-4)",
+} as const;
 
 const DEFAULT_PARAMS: PlatformBoardParams = { days: 30, company: "all", scope: SCOPE_ALL };
 
@@ -566,6 +581,7 @@ function PlatformBoardReport({
   const rate = completionRate(data.tasks);
   const success = runSuccessRate(data.agents);
   const cost = totalModelCost(data.models);
+  const coverage = costCoverage(data.models);
   const previousCost = usdFromTicks(comparison?.cost_usd_ticks);
   const blocked = data.tasks.blocked;
   const previousBlocked = comparison?.blocked_tasks;
@@ -619,12 +635,16 @@ function PlatformBoardReport({
         />
         <KpiCell
           icon={<Coins aria-hidden="true" className="size-3.5" />}
-          label={t(($) => $.kpi.cost)}
-          value={cost === null ? t(($) => $.unavailable) : formatUsd(cost)}
-          sub={t(($) => $.kpi.vs_previous, {
+          label={t(($) => $.kpi.cost_coverage)}
+          help={t(($) => $.kpi.cost_coverage_help)}
+          value={coverage === null ? t(($) => $.unavailable) : formatPercent1(coverage)}
+          sub={t(($) => $.kpi.cost_sub, {
+            cost: cost === null ? t(($) => $.unavailable) : formatUsdGrouped(cost),
+          })}
+          extra={t(($) => $.kpi.vs_previous, {
             delta: formatDelta(
               changeOf(cost, previousCost),
-              (v) => formatUsd(v),
+              (v) => formatUsdGrouped(v),
             ),
           })}
           testId="kpi-cost"
@@ -796,8 +816,11 @@ function PlatformBoardReport({
         title={t(($) => $.models.title)}
         highlight={t(($) => $.models.highlight, {
           models: data.models === null ? t(($) => $.unavailable) : modelCounts(data.models).models.toLocaleString(locale),
-          tokens: data.models === null ? t(($) => $.unavailable) : formatTokenCount(totalModelTokens(data.models) ?? 0),
-          cost: cost === null ? t(($) => $.unavailable) : formatUsd(cost),
+          tokens:
+            data.models === null
+              ? t(($) => $.unavailable)
+              : formatTokenCount(nonCacheTokens(tokenComposition(data.models))),
+          coverage: coverage === null ? t(($) => $.unavailable) : formatPercent1(coverage),
         })}
         open={openSection === "models"}
         onOpenChange={() => onToggleSection("models")}
@@ -837,6 +860,7 @@ function PlatformBoardReport({
 function KpiCell({
   icon,
   label,
+  help,
   value,
   detail,
   sub,
@@ -846,6 +870,7 @@ function KpiCell({
 }: {
   icon: ReactNode;
   label: string;
+  help?: string;
   value: string;
   detail?: string;
   sub?: string;
@@ -858,6 +883,7 @@ function KpiCell({
       <dt className="flex items-center gap-1.5 text-caption font-medium text-muted-foreground">
         {icon}
         {label}
+        {help ? <HelpTip text={help} /> : null}
       </dt>
       <dd
         className={cn(
@@ -891,12 +917,14 @@ function SectionKpi({
   label,
   value,
   unit,
+  sub,
   help,
   warn = false,
 }: {
   label: string;
   value: string;
   unit?: string;
+  sub?: string;
   help?: string;
   warn?: boolean;
 }) {
@@ -910,6 +938,7 @@ function SectionKpi({
         {value}
         {unit ? <span className="text-caption font-normal text-muted-foreground">{unit}</span> : null}
       </dd>
+      {sub ? <span className="text-caption text-muted-foreground">{sub}</span> : null}
     </div>
   );
 }
@@ -939,9 +968,20 @@ function Th({ children, numeric = false }: { children: ReactNode; numeric?: bool
   );
 }
 
-function Td({ children, numeric = false, muted = false }: { children?: ReactNode; numeric?: boolean; muted?: boolean }) {
+function Td({
+  children,
+  numeric = false,
+  muted = false,
+  colSpan,
+}: {
+  children?: ReactNode;
+  numeric?: boolean;
+  muted?: boolean;
+  colSpan?: number;
+}) {
   return (
     <td
+      colSpan={colSpan}
       className={cn(
         "whitespace-nowrap border-b border-border px-2.5 py-2 last:border-b-0",
         numeric && "text-right tabular-nums",
@@ -1723,7 +1763,7 @@ function MembersBody({
             )}
           </Td>
           <Td numeric>{!modelsAvailable ? t(($) => $.unavailable) : formatTokenCount(row.tokens)}</Td>
-          <Td numeric>{!modelsAvailable ? t(($) => $.unavailable) : formatUsd(row.cost)}</Td>
+          <Td numeric>{!modelsAvailable ? t(($) => $.unavailable) : formatUsdGrouped(row.cost)}</Td>
           <Td numeric>{codeNumber((code) => code.commits)}</Td>
           <Td numeric>
             <button
@@ -1938,18 +1978,8 @@ function ModelsBody({
   const counts = models === null ? null : modelCounts(models);
   const totalTokens = totalModelTokens(models);
   const cost = totalModelCost(models);
-  const uncostedTokens =
-    models === null
-      ? null
-      : models.reduce(
-          (sum, model) =>
-            sum +
-            model.uncosted_input_tokens +
-            model.uncosted_output_tokens +
-            model.uncosted_cache_read_tokens +
-            model.uncosted_cache_write_tokens,
-          0,
-        );
+  const uncostedTokens = uncostedTokensOf(models);
+  const coverage = costCoverage(models);
   const shares = models === null ? [] : modelShares(models);
   const topShares = shares.slice(0, MODEL_LIMIT);
   const otherShares = shares.slice(MODEL_LIMIT);
@@ -1987,6 +2017,7 @@ function ModelsBody({
   const people = selectedRow ? personUsageRows(selectedRow) : [];
   const format = (value: number | null) => (value === null ? t(($) => $.unavailable) : value.toLocaleString(locale));
   const composition = models === null ? null : tokenComposition(models);
+  const hitRate = composition === null ? null : cacheHitRatePercent(composition);
   const details = models === null ? [] : modelDetailRows(models);
   const topDetail = details.slice(0, SECTION_LIMIT);
   const otherDetail = details.slice(SECTION_LIMIT);
@@ -2003,6 +2034,7 @@ function ModelsBody({
     : [];
   const usageTotalTokens = (selectedRow ? workspaceModelUsage(selectedRow).tokens : null) ?? 0;
   const [usageTab, setUsageTab] = useState<UsageTab>("workspace");
+  const [openModelKey, setOpenModelKey] = useState<string | null>(null);
   const usageRows = usageTab === "agent" ? agentRows : usageTab === "project" ? projectRows : [];
   const usageEmpty = t(($) => $.models.usage.empty);
   const usageTabLabels: Record<UsageTab, string> = {
@@ -2014,12 +2046,29 @@ function ModelsBody({
 
   return (
     <>
-      <SectionKpis>
-        <SectionKpi label={t(($) => $.models.kpi.tokens)} value={totalTokens === null ? t(($) => $.unavailable) : formatTokenCount(totalTokens)} />
+      <SectionKpis columns={5}>
         <SectionKpi
-          label={t(($) => $.models.kpi.cost)}
-          value={cost === null ? t(($) => $.unavailable) : formatUsd(cost)}
-          help={t(($) => $.models.kpi.cost_help, { runs: format(data.agents.runs) })}
+          label={t(($) => $.models.kpi.tokens)}
+          value={
+            totalTokens === null || composition === null
+              ? t(($) => $.unavailable)
+              : formatTokenCount(nonCacheTokens(composition))
+          }
+          sub={t(($) => $.models.kpi.tokens_sub)}
+          help={t(($) => $.models.kpi.tokens_help)}
+        />
+        <SectionKpi
+          label={t(($) => $.models.kpi.cache_hit_rate)}
+          value={hitRate === null ? t(($) => $.unavailable) : formatPercent1(hitRate)}
+          help={t(($) => $.models.kpi.cache_hit_rate_help)}
+        />
+        <SectionKpi
+          label={t(($) => $.models.kpi.cost_coverage)}
+          value={coverage === null ? t(($) => $.unavailable) : formatPercent1(coverage)}
+          sub={t(($) => $.models.kpi.cost_sub, {
+            cost: cost === null ? t(($) => $.unavailable) : formatUsdGrouped(cost),
+          })}
+          help={t(($) => $.models.kpi.cost_coverage_help)}
         />
         <SectionKpi
           label={t(($) => $.models.kpi.models)}
@@ -2041,29 +2090,33 @@ function ModelsBody({
           <span className="text-caption text-muted-foreground">{t(($) => $.no_rate)}</span>
         ) : (
           <>
-            <StackBar
-              segments={[
-                { key: t(($) => $.models.composition.input), value: composition.input, color: "var(--chart-1)" },
-                { key: t(($) => $.models.composition.output), value: composition.output, color: "var(--chart-2)" },
-                { key: t(($) => $.models.composition.cache_read), value: composition.cacheRead, color: "var(--chart-3)" },
-                { key: t(($) => $.models.composition.cache_write), value: composition.cacheWrite, color: "var(--chart-4)" },
-              ]}
-            />
-            <div className="flex flex-wrap gap-3.5 pt-2 text-caption text-muted-foreground">
-              {(
-                [
-                  ["var(--chart-1)", t(($) => $.models.composition.input), composition.input],
-                  ["var(--chart-2)", t(($) => $.models.composition.output), composition.output],
-                  ["var(--chart-3)", t(($) => $.models.composition.cache_read), composition.cacheRead],
-                  ["var(--chart-4)", t(($) => $.models.composition.cache_write), composition.cacheWrite],
-                ] as const
-              ).map(([color, label, value]) => (
-                <span key={label} className="inline-flex items-center gap-1.5">
-                  <span aria-hidden="true" className="size-2 rounded-full" style={{ background: color }} />
-                  {label} {formatTokenCount(value)}
-                </span>
-              ))}
-            </div>
+            {(() => {
+              const legend = [
+                { color: COMPOSITION_COLORS.input, label: t(($) => $.models.composition.input), value: composition.input },
+                { color: COMPOSITION_COLORS.output, label: t(($) => $.models.composition.output), value: composition.output },
+                { color: COMPOSITION_COLORS.cacheRead, label: t(($) => $.models.composition.cache_read), value: composition.cacheRead },
+                { color: COMPOSITION_COLORS.cacheWrite, label: t(($) => $.models.composition.cache_write), value: composition.cacheWrite },
+              ];
+              return (
+                <>
+                  <StackBar
+                    segments={legend.map((item) => ({
+                      key: item.label,
+                      value: item.value,
+                      color: item.color,
+                    }))}
+                  />
+                  <div className="flex flex-wrap gap-3.5 pt-2 text-caption text-muted-foreground">
+                    {legend.map((item) => (
+                      <span key={item.label} className="inline-flex items-center gap-1.5">
+                        <span aria-hidden="true" className="size-2 rounded-full" style={{ background: item.color }} />
+                        {item.label} {formatTokenCount(item.value)} ({formatPercent1(item.value / composition.total)})
+                      </span>
+                    ))}
+                  </div>
+                </>
+              );
+            })()}
           </>
         )}
       </div>
@@ -2079,6 +2132,9 @@ function ModelsBody({
               <div key={row.key} className="grid grid-cols-[minmax(140px,220px)_1fr_48px] items-center gap-2 py-0.5 text-caption">
                 <span className="flex min-w-0 items-center gap-1.5">
                   <span className="truncate">{row.model || row.provider || "—"}</span>
+                  {row.routes.length > 0 ? (
+                    <span className="shrink-0 truncate text-muted-foreground">{row.routes.join(" ")}</span>
+                  ) : null}
                   <span className="truncate text-muted-foreground">{row.provider}</span>
                 </span>
                 <span className="h-1.5 overflow-hidden rounded-full bg-muted">
@@ -2119,40 +2175,80 @@ function ModelsBody({
               <tr>
                 <Th>{t(($) => $.models.detail.model)}</Th>
                 <Th>{t(($) => $.models.detail.provider)}</Th>
-                <Th numeric>{t(($) => $.models.detail.input)}</Th>
-                <Th numeric>{t(($) => $.models.detail.output)}</Th>
-                <Th numeric>{t(($) => $.models.detail.cache_read)}</Th>
-                <Th numeric>{t(($) => $.models.detail.cache_write)}</Th>
+                <Th numeric>{t(($) => $.models.detail.non_cache)}</Th>
+                <Th numeric>{t(($) => $.models.detail.cache)}</Th>
                 <Th numeric>{t(($) => $.models.detail.tokens)}</Th>
                 <Th numeric>{t(($) => $.models.detail.share)}</Th>
                 <Th numeric>{t(($) => $.models.detail.cost)}</Th>
               </tr>
             </thead>
             <tbody>
-              {topDetail.map((row) => (
-                <tr key={row.key} data-testid={`model-detail-${row.key}`}>
-                  <Td>{row.model || row.provider || "—"}</Td>
-                  <Td muted>{row.provider || "—"}</Td>
-                  <Td numeric>{formatTokenCount(row.input)}</Td>
-                  <Td numeric>{formatTokenCount(row.output)}</Td>
-                  <Td numeric>{formatTokenCount(row.cacheRead)}</Td>
-                  <Td numeric>{formatTokenCount(row.cacheWrite)}</Td>
-                  <Td numeric>{formatTokenCount(row.tokens)}</Td>
-                  <Td numeric>{Math.round(row.share * 100)}%</Td>
-                  <Td numeric>{formatUsd(row.cost)}</Td>
-                </tr>
-              ))}
+              {topDetail.map((row) => {
+                const open = openModelKey === row.key;
+                const detailId = `model-detail-extra-${row.key}`;
+                return (
+                  <Fragment key={row.key}>
+                    <tr data-testid={`model-detail-${row.key}`}>
+                      <Td>
+                        <button
+                          type="button"
+                          data-testid={`model-expand-${row.key}`}
+                          aria-expanded={open}
+                          aria-controls={detailId}
+                          aria-label={
+                            open
+                              ? t(($) => $.models.detail.collapse, { model: row.model || row.provider || "—" })
+                              : t(($) => $.models.detail.expand, { model: row.model || row.provider || "—" })
+                          }
+                          onClick={() => setOpenModelKey(open ? null : row.key)}
+                          className="inline-flex max-w-full items-center gap-1 rounded-sm text-left outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+                        >
+                          <ChevronRight
+                            aria-hidden="true"
+                            className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")}
+                          />
+                          <span className="truncate">{row.model || row.provider || "—"}</span>
+                          {row.routes.length > 0 ? (
+                            <span className="truncate text-caption text-muted-foreground">{row.routes.join(" ")}</span>
+                          ) : null}
+                        </button>
+                      </Td>
+                      <Td muted>{row.provider || "—"}</Td>
+                      <Td numeric>{formatTokenCount(row.input + row.output)}</Td>
+                      <Td numeric>{formatTokenCount(row.cacheRead + row.cacheWrite)}</Td>
+                      <Td numeric>{formatTokenCount(row.tokens)}</Td>
+                      <Td numeric>{Math.round(row.share * 100)}%</Td>
+                      <Td numeric>{formatUsdGrouped(row.cost)}</Td>
+                    </tr>
+                    <tr id={detailId} hidden={!open}>
+                      <Td colSpan={7}>
+                        <dl className="grid grid-cols-2 gap-x-6 gap-y-1 rounded-sm bg-muted/40 px-2 py-1.5 sm:grid-cols-4">
+                          {[
+                            [t(($) => $.models.detail.input), row.input],
+                            [t(($) => $.models.detail.output), row.output],
+                            [t(($) => $.models.detail.cache_read), row.cacheRead],
+                            [t(($) => $.models.detail.cache_write), row.cacheWrite],
+                          ].map(([label, value]) => (
+                            <div key={label as string} className="flex items-baseline justify-between gap-2">
+                              <dt className="text-muted-foreground">{label}</dt>
+                              <dd className="m-0 tabular-nums">{formatTokenCount(value as number)}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </Td>
+                    </tr>
+                  </Fragment>
+                );
+              })}
               {otherDetail.length > 0 ? (
                 <tr>
                   <Td muted>{t(($) => $.models.detail.other, { n: otherDetail.length.toLocaleString(locale) })}</Td>
                   <Td />
-                  <Td />
-                  <Td />
-                  <Td />
-                  <Td />
+                  <Td numeric>—</Td>
+                  <Td numeric>—</Td>
                   <Td numeric>{formatTokenCount(otherDetailTokens)}</Td>
                   <Td numeric>{Math.round(otherDetailShare * 100)}%</Td>
-                  <Td numeric>{formatUsd(otherDetailCost)}</Td>
+                  <Td numeric>{formatUsdGrouped(otherDetailCost)}</Td>
                 </tr>
               ) : null}
             </tbody>
@@ -2228,7 +2324,7 @@ function ModelsBody({
                         <Td><WorkspaceCell row={row} /></Td>
                         <Td numeric>{format(row.agents.runs)}</Td>
                         <Td numeric>{usage.tokens === null ? t(($) => $.unavailable) : formatTokenCount(usage.tokens)}</Td>
-                        <Td numeric>{usage.cost === null ? t(($) => $.unavailable) : formatUsd(usage.cost)}</Td>
+                        <Td numeric>{usage.cost === null ? t(($) => $.unavailable) : formatUsdGrouped(usage.cost)}</Td>
                         <Td numeric>{users === null ? t(($) => $.unavailable) : t(($) => $.models.users_count, { n: users.toLocaleString(locale) })}</Td>
                       </tr>
                     );
@@ -2240,7 +2336,7 @@ function ModelsBody({
                           n: rest.length.toLocaleString(locale),
                           runs: restRuns === null ? t(($) => $.unavailable) : restRuns.toLocaleString(locale),
                           tokens: restTokens === null ? t(($) => $.unavailable) : formatTokenCount(restTokens),
-                          cost: restCost === null ? t(($) => $.unavailable) : formatUsd(restCost),
+                          cost: restCost === null ? t(($) => $.unavailable) : formatUsdGrouped(restCost),
                           uncosted: t(($) => $.no_rate),
                         })}
                       </Td>
@@ -2279,7 +2375,7 @@ function ModelsBody({
                         </Td>
                         <Td numeric>{person.runs === null ? "—" : person.runs.toLocaleString(locale)}</Td>
                         <Td numeric>{formatTokenCount(person.tokens)}</Td>
-                        <Td numeric>{formatUsd(person.cost)}</Td>
+                        <Td numeric>{formatUsdGrouped(person.cost)}</Td>
                       </tr>
                     ))}
                   </tbody>
@@ -2314,7 +2410,7 @@ function ModelsBody({
                       <Td numeric>
                         {usageTotalTokens > 0 ? `${Math.round((row.tokens / usageTotalTokens) * 100)}%` : "—"}
                       </Td>
-                      <Td numeric>{formatUsd(row.cost)}</Td>
+                      <Td numeric>{formatUsdGrouped(row.cost)}</Td>
                       <Td muted>{row.models.slice(0, 3).join("、")}{row.models.length > 3 ? ` +${row.models.length - 3}` : ""}</Td>
                     </tr>
                   ))}

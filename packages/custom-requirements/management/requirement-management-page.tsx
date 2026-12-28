@@ -7,22 +7,22 @@ import { paths, useRequiredWorkspaceSlug } from "@multica/core/paths";
 import type { ManagedRequirementNode } from "./model";
 import { cn } from "@multica/ui/lib/utils";
 import { useOptionalNavigation } from "@multica/views/navigation";
-import { workbenchUrl } from "../cockpit/workbench-model";
+import { workbenchUrl, type DocsViewKey } from "../cockpit/workbench-model";
 import { MANAGEMENT_COPY as COPY } from "./copy";
 import { HierarchyTable } from "./hierarchy-table";
 import { ManualRequirementDialog } from "./manual-requirement-dialog";
 import {
   DEFAULT_MANAGEMENT_QUERY,
-  MANAGEMENT_PHASE_FILTERS,
   MANAGEMENT_PRIORITIES,
   MANAGEMENT_SOURCES,
+  MANAGEMENT_STAGE_FILTERS,
   hasActiveFilters,
   managementUrl,
   parseManagementQuery,
   type ManagementMetrics,
-  type ManagementPhaseFilter,
   type ManagementQuery,
   type ManagementSource,
+  type ManagementStageFilter,
 } from "./model";
 import { RequirementSheet } from "./requirement-sheet";
 import { useManagementRequirements } from "./use-management-requirements";
@@ -258,6 +258,7 @@ export function RequirementManagementPage() {
     req: string | null = null,
     zone: string | null = null,
     project: string | null = query.project || null,
+    options: { docsView?: DocsViewKey | null } = {},
   ) => {
     if (!navigation) return;
     navigation.push(
@@ -265,6 +266,7 @@ export function RequirementManagementPage() {
         project,
         req,
         zone,
+        docsView: options.docsView ?? null,
       }),
     );
   };
@@ -281,6 +283,7 @@ export function RequirementManagementPage() {
       target.requirement.id,
       null,
       target.requirement.projectId ?? (query.project || null),
+      { docsView: "review" },
     );
   };
 
@@ -372,7 +375,12 @@ export function RequirementManagementPage() {
             aria-label={COPY.tabsLabel}
             className="flex min-w-0 flex-wrap items-center gap-1 self-start rounded-lg bg-muted/60 p-1"
           >
-            {MANAGEMENT_PHASE_FILTERS.map((phase: ManagementPhaseFilter) => {
+            {(
+              [
+                ...MANAGEMENT_STAGE_FILTERS,
+                ...(state.counts.unknown > 0 ? (["unknown"] as const) : []),
+              ] as readonly ManagementStageFilter[]
+            ).map((phase: ManagementStageFilter) => {
               const active = query.phase === phase;
               return (
                 <button

@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { validateFollowupRequest } from "@multica/custom-requirements/pipeline-console/followup-model";
+import {
+  buildNudgeComment,
+  nudgeIdempotencyKey,
+  validateFollowupRequest,
+} from "@multica/custom-requirements/pipeline-console/followup-model";
 import {
   apiBase,
   authorizeLive,
@@ -43,6 +47,19 @@ export async function POST(request: Request): Promise<Response> {
   let statusTo: string | null = null;
   let taskCancelled = false;
   try {
+    if (req.action === "nudge") {
+      const summary = buildNudgeComment(req);
+      const key = nudgeIdempotencyKey(req, Date.now());
+      await port.addComment(req.issue_id, summary, key);
+      return json({
+        ok: true,
+        action: "nudge",
+        status_to: null,
+        task_cancelled: false,
+        loop_triggered: false,
+        commented: true,
+      });
+    }
     if (req.action === "cancel_task") {
       await cancelTask(request, req.task_id ?? "");
       taskCancelled = true;
@@ -51,7 +68,7 @@ export async function POST(request: Request): Promise<Response> {
       if (statusTo) await port.updateIssueStatus(req.issue_id, statusTo);
     } else if (req.action === "terminate") {
       statusTo = "cancelled";
-      if (req.expected.active_task_id) {
+      if (req.expected?.active_task_id) {
         await cancelTask(request, req.expected.active_task_id);
         taskCancelled = true;
       }

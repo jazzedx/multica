@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -44,7 +45,7 @@ func (c *Cache) cloneForRun(ctx context.Context, repo RepoInfo, dest string) err
 			}
 		}
 		MarkUsed(seed, c.logger)
-		return cloneRelaySeed(ctx, seed, dest, repo.URL)
+		return cloneRelaySeed(ctx, seed, dest, repo.URL, c.logger)
 	})
 }
 
@@ -79,8 +80,8 @@ func (c *Cache) refreshRelaySeed(ctx context.Context, seed, url string, partial 
 		}
 		// Explicit refspecs also prune deleted or newly hidden tags. Fetch is
 		// mandatory, even when the caller asks for a known commit.
-		if out, err := runGitCombinedOutputContext(ctx, "-C", seed, "fetch", "--atomic", "--prune", "--no-tags", "--no-auto-maintenance", "origin", "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"); err != nil {
-			return fmt.Errorf("refresh relay objects: %s: %w", scrubGitSecrets(strings.TrimSpace(string(out))), err)
+		if err := runRelaySeedFetchContext(ctx, seed, c.logger); err != nil {
+			return err
 		}
 		after, err := seedRefs(ctx, seed)
 		if err != nil {
@@ -108,6 +109,30 @@ func (c *Cache) refreshRelaySeed(ctx context.Context, seed, url string, partial 
 		c.logger.Info("repo cache: reusing relay objects", "path", seed)
 	}
 	return os.WriteFile(ready, nil, 0600)
+}
+
+// runRelaySeedFetchContext refreshes the seed's heads and tags. On a
+// case-insensitive filesystem a repository with branches that differ only in
+// case makes git reject the whole fetch; exclude the colliding refs and retry
+// instead of failing the relay cache.
+func runRelaySeedFetchContext(ctx context.Context, seed string, logger *slog.Logger) error {
+	args := []string{"-C", seed, "fetch", "--atomic", "--prune", "--no-tags", "--no-auto-maintenance",
+		"origin", "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"}
+	out, err := runGitCombinedOutputContext(ctx, args...)
+	if err != nil && ctx.Err() == nil && isCaseCollisionOutput(string(out)) {
+		skipped, _, detectErr := detectCaseCollisionSkips(ctx, seed)
+		if detectErr == nil && len(skipped) > 0 {
+			logCaseCollisionSkips(logger, seed, skipped)
+			for _, ref := range sortedCaseSkipRefs(skipped) {
+				args = append(args, "^"+ref)
+			}
+			out, err = runGitCombinedOutputContext(ctx, args...)
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("refresh relay objects: %s: %w", scrubGitSecrets(strings.TrimSpace(string(out))), err)
+	}
+	return nil
 }
 
 func seedRefs(ctx context.Context, seed string) (map[string]string, error) {
@@ -188,7 +213,7 @@ func warmRelayBranch(ctx context.Context, seed, branch string) error {
 	return processtree.Run(ctx, cmd, 5*time.Second)
 }
 
-func cloneRelaySeed(ctx context.Context, seed, dest, url string) error {
+func cloneRelaySeed(ctx context.Context, seed, dest, url string, logger *slog.Logger) error {
 	tmp, err := os.MkdirTemp(filepath.Dir(dest), ".relay-")
 	if err != nil {
 		return err
@@ -210,10 +235,10 @@ func cloneRelaySeed(ctx context.Context, seed, dest, url string) error {
 			return err
 		}
 	}
-	if err := copyRelayTrackingRefs(ctx, tmp); err != nil {
+	if err := copyRelayTrackingRefs(ctx, tmp, logger); err != nil {
 		return err
 	}
-	if err := finishBareCloneContext(ctx, tmp); err != nil {
+	if err := finishBareCloneContextWithLogger(ctx, tmp, logger); err != nil {
 		return err
 	}
 	if err := markRelayRun(ctx, tmp, seed); err != nil {
@@ -227,13 +252,22 @@ func cloneRelaySeed(ctx context.Context, seed, dest, url string) error {
 // authorization a moment ago, so fetching the same refs again would only add a
 // round trip. This authorizes nothing: a checkout still has to fetch from the
 // relay, and that fetch also corrects a default branch that has since changed.
-func copyRelayTrackingRefs(ctx context.Context, bare string) error {
+func copyRelayTrackingRefs(ctx context.Context, bare string, logger *slog.Logger) error {
 	refs, err := seedRefs(ctx, bare)
 	if err != nil {
 		return err
 	}
+	names := make([]string, 0, len(refs))
+	for ref := range refs {
+		names = append(names, ref)
+	}
+	skipped := planCaseCollisionSkips(names, bareHeadBranchContext(ctx, bare), nil)
+	logCaseCollisionSkips(logger, bare, skipped)
 	var updates strings.Builder
 	for ref, oid := range refs {
+		if _, collide := skipped[ref]; collide {
+			continue
+		}
 		if branch, ok := strings.CutPrefix(ref, "refs/heads/"); ok {
 			fmt.Fprintf(&updates, "update refs/remotes/origin/%s %s\n", branch, oid)
 		}

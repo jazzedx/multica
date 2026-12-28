@@ -12,6 +12,9 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 
 const mockQuickCreateIssue = vi.hoisted(() => vi.fn());
+const mockSuggestIssueRelations = vi.hoisted(() => vi.fn());
+const mockCreateComment = vi.hoisted(() => vi.fn());
+const mockRelationSuggestions = vi.hoisted(() => ({ items: [] as unknown[] }));
 type VoiceOptions = { insert: (text: string) => boolean; submit?: () => void };
 const voiceOptions = vi.hoisted(() => ({ last: null as VoiceOptions | null }));
 
@@ -175,6 +178,8 @@ vi.mock("@tanstack/react-query", () => ({
         return { data: mockRuntimesData.list };
       case "projects":
         return mockProjectsQuery;
+      case "issue-relation-suggestions":
+        return { data: { items: mockRelationSuggestions.items }, isFetching: false, isError: false };
       default:
         return { data: [] };
     }
@@ -203,6 +208,8 @@ vi.mock("@multica/core/api", () => ({
   api: {
     createCommentSubIssue: mockCreateCommentSubIssue,
     quickCreateIssue: mockQuickCreateIssue,
+    suggestIssueRelations: mockSuggestIssueRelations,
+    createComment: mockCreateComment,
     getSquadPersonalSetup: async () => ({ user_id: "user-1", workspace_id: "ws-test", missing: [] }),
     uploadFile: mockApiUploadFile,
   },
@@ -213,10 +220,14 @@ vi.mock("@multica/core/hooks", () => ({
   useWorkspaceId: () => "ws-test",
 }));
 
-vi.mock("@multica/core/paths", () => ({
+vi.mock("../issues/utils/status-label", () => ({ useStatusLabel: () => (status: string) => status }));
+
+vi.mock("@multica/core/paths", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@multica/core/paths")>()),
   useCurrentWorkspace: () => ({ name: "Test Workspace" }),
   useWorkspacePaths: () => ({
     settings: () => "/ws-test/settings",
+    issueDetail: (ref: { id?: string; identifier?: string }) => `/issues/${ref.id ?? ref.identifier}`,
   }),
 }));
 
@@ -1169,6 +1180,37 @@ describe("AgentCreatePanel", () => {
     });
   });
 
+  // The experience feedback handover modal carries its display id so the
+  // issue created by the agent links back to the feedback automatically.
+  it("forwards feedback_ref from the modal payload to the quick-create API", async () => {
+    const user = userEvent.setup();
+
+    renderPanel({
+      onClose: vi.fn(),
+      isExpanded: false,
+      setIsExpanded: vi.fn(),
+      data: { feedback_ref: "VERT-BUG-12" },
+    });
+
+    const editor = screen.getByPlaceholderText(
+      'Tell the agent what to do, e.g. "fix the slow inbox loading in the Web project"',
+    );
+    await user.clear(editor);
+    await user.type(editor, "Investigate the regression");
+
+    await user.click(screen.getByRole("button", { name: /^Create$/i }));
+
+    await waitFor(() => {
+      expect(mockQuickCreateIssue).toHaveBeenCalledWith({
+        agent_id: "agent-1",
+        prompt: "Investigate the regression",
+        project_id: undefined,
+        parent_issue_id: undefined,
+        feedback_ref: "VERT-BUG-12",
+      });
+    });
+  });
+
   // The sub-issue chip is purely opt-in context — it only appears when the
   // modal was opened from an "Add sub issue" entry. A plain quick-create
   // (no parent in data) must NOT render the chip; otherwise users would see
@@ -1498,4 +1540,70 @@ describe("AgentCreatePanel", () => {
       expect(chipNames()).toEqual(["Cyd", "Dex", "Bohan"]);
     });
   });
+
+describe("QuickCreateIssuePanel relation suggestions (VTX-447)", () => {
+  const suggestion = {
+    issue: {
+      id: "agent-rel-target",
+      identifier: "TES-90",
+      title: "登录后页面空白",
+      status: "in_progress",
+      updated_at: "2026-12-24T16:20:00Z",
+    },
+    relation_type: "duplicate",
+    reason: "标题语义一致，均提到登录后页面空白",
+    high_similarity: true,
+  };
+
+  it("submits link_issue_id and relation_type with the agent quick-create", async () => {
+    const user = userEvent.setup();
+    const prompt = "登录跳转白屏 需要排查一下";
+    mockIssueDraftStore.draft.agent.prompt = prompt;
+    mockRelationSuggestions.items = [suggestion];
+    mockSuggestIssueRelations.mockResolvedValue({ items: [suggestion], degraded: false });
+    mockQuickCreateIssue.mockResolvedValue(undefined);
+    renderPanel({
+      onClose: vi.fn(),
+      isExpanded: false,
+      setIsExpanded: vi.fn(),
+      data: { prompt },
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Link to existing task" }, { timeout: 5000 }));
+    await user.click(screen.getByRole("button", { name: /^Create$/i }));
+
+    await waitFor(() => {
+      expect(mockQuickCreateIssue).toHaveBeenCalledWith(expect.objectContaining({
+        prompt,
+        link_issue_id: "agent-rel-target",
+        relation_type: "duplicate",
+      }));
+    });
+  });
+
+  it("appends the prompt to the existing task instead of creating when the user picks append", async () => {
+    const user = userEvent.setup();
+    const prompt = "登录跳转白屏 需要排查一下";
+    mockIssueDraftStore.draft.agent.prompt = prompt;
+    mockRelationSuggestions.items = [suggestion];
+    mockSuggestIssueRelations.mockResolvedValue({ items: [suggestion], degraded: false });
+    mockCreateComment.mockResolvedValue({});
+    renderPanel({
+      onClose: vi.fn(),
+      isExpanded: false,
+      setIsExpanded: vi.fn(),
+      data: { prompt },
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Append to existing task" }, { timeout: 5000 }));
+    await waitFor(() => expect(mockCreateComment).toHaveBeenCalledWith(
+      "agent-rel-target",
+      expect.stringContaining("登录跳转白屏"),
+      undefined,
+      undefined,
+      undefined,
+    ));
+    expect(mockQuickCreateIssue).not.toHaveBeenCalled();
+  });
+});
 });

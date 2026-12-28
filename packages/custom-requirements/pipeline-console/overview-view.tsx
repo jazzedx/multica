@@ -8,6 +8,7 @@ import {
 } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { CONSOLE_COPY } from "./copy";
+import type { InboxSummary } from "./inbox-summary";
 import {
   filterRuns,
   formatDuration,
@@ -165,16 +166,23 @@ function RunRow({
 
 export function OverviewView({
   snapshot,
+  inboxSummary,
   refreshing,
   onRefresh,
   onOpenRun,
 }: {
   snapshot: ConsoleSnapshot;
+  inboxSummary: InboxSummary;
   refreshing: boolean;
   onRefresh: () => void;
   onOpenRun: (runId: string) => void;
 }) {
   const [filter, setFilter] = useState<RunStatus | "all">("all");
+  const todoHint = `${CONSOLE_COPY.metricTodoHint(inboxSummary)}${
+    inboxSummary.overdueStuck > 0
+      ? ` · 其中 ${inboxSummary.overdueStuck} 项已等待超过 24 小时`
+      : ""
+  }`;
   const counts = useMemo(() => runCounts(snapshot.runs), [snapshot.runs]);
   const visibleRuns = useMemo(() => filterRuns(snapshot.runs, filter), [snapshot.runs, filter]);
   const distribution = useMemo(
@@ -218,12 +226,9 @@ export function OverviewView({
           iconClass="bg-[#eef2ff]"
         />
         <MetricCard
-          label={CONSOLE_COPY.metricWaiting}
-          value={String(snapshot.metrics.waiting_confirmation)}
-          hint={CONSOLE_COPY.metricWaitingHint(
-            formatDuration(snapshot.metrics.avg_wait_seconds),
-            snapshot.health.unresolved_escalations,
-          )}
+          label={CONSOLE_COPY.metricTodo}
+          value={String(inboxSummary.total)}
+          hint={todoHint}
           icon={<Clock className="size-3.5 text-[#d97706]" aria-hidden="true" />}
           iconClass="bg-[#fef3c7]"
         />

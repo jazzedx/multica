@@ -2245,6 +2245,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		// reason: both check workspace membership themselves and answer 403 for
 		// a non-member.
 		r.With(handler.RequireHumanActor).Post("/api/requirements/gate", h.RequirementGateDecision)
+		r.With(handler.RequireHumanActor).Post("/api/requirements/gate-decision", h.RequirementGateDecisionSave)
 		r.With(handler.RequireHumanActor).Post("/api/requirements/direct-input", h.RequirementDirectInput)
 		// MULT-150 P3 AI-first entry and DoR precheck (custom). Auth-only for
 		// the same membership pattern; none of these approves a gate.
@@ -2299,10 +2300,13 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// (RequireTrigger) and reads see what they see (PreferTrigger).
 					r.With(h.PreferTrigger).Get("/experience-feedback", h.ListExperienceFeedback)
 					r.With(h.PreferTrigger).Get("/experience-feedback/summary", h.GetExperienceFeedbackSummary)
+					r.Post("/issue-relation-suggestions", h.SuggestIssueRelations)
 					r.Get("/experience-feedback/types", h.GetExperienceFeedbackTypes)
 					r.With(h.PreferTrigger).Get("/experience-feedback/reporters", h.ListExperienceFeedbackReporters)
 					r.With(handler.RequireFeedbackWriter, h.RequireTrigger).Post("/experience-feedback", h.CreateExperienceFeedbackItem)
 					r.With(h.PreferTrigger).Get("/experience-feedback/{ref}", h.GetExperienceFeedbackDetail)
+					// Read-only view of a linked task for viewers outside the hub (VTX-452).
+					r.With(h.PreferTrigger).Get("/experience-feedback/{ref}/linked-issues/{issueId}", h.GetExperienceFeedbackLinkedIssue)
 					r.With(handler.RequireFeedbackWriter, h.RequireTrigger).Put("/experience-feedback/{ref}", h.UpdateExperienceFeedbackContent)
 					r.With(handler.RequireHumanActor).Delete("/experience-feedback/{ref}", h.DeleteExperienceFeedbackItem)
 					r.With(h.PreferTrigger).Get("/experience-feedback/{ref}/comments", h.ListExperienceFeedbackComments)
@@ -2837,6 +2841,9 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Get("/children", h.ListChildIssues)
 					r.Get("/delivery-overview", h.GetIssueDeliveryOverview)
 					r.Get("/duplicates", h.ListIssueDuplicates)
+					r.Get("/relations", h.ListIssueRelations)
+					r.Post("/relations", h.CreateIssueRelation)
+					r.Delete("/relations/{relationId}", h.DeleteIssueRelation)
 					r.Get("/labels", h.ListLabelsForIssue)
 					r.Post("/labels", h.AttachLabel)
 					r.Delete("/labels/{labelId}", h.DetachLabel)
@@ -2991,6 +2998,10 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Get("/knowledge-base/trace", h.GetProjectKnowledgeBaseTrace)
 					r.Get("/knowledge-base/changes", h.GetProjectKnowledgeChanges)
 					r.Post("/knowledge-base/confirmation-sheets", h.WriteProjectKnowledgeConfirmationSheet)
+					r.Get("/research-review", h.GetResearchReview)
+					r.With(handler.RequireHumanActor).Post("/research-review/extractions", h.CommitResearchReviewExtraction)
+					r.With(handler.RequireHumanActor).Post("/research-review/decisions", h.CommitResearchReviewDecision)
+					r.With(handler.RequireHumanActor).Post("/research-review/legacy-import", h.ImportLegacyResearchReview)
 					r.Put("/", h.UpdateProject)
 					r.Delete("/", h.DeleteProject)
 					r.With(handler.RequireHumanActor).Post("/join", h.JoinPrivateProject)

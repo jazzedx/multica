@@ -799,6 +799,14 @@ export const RichContent = memo(function RichContent(props: RichContentProps) {
   return rendersAsPlainText(props.content) ? <PlainTextContent {...props} /> : <MarkdownContent {...props} />;
 });
 
+/**
+ * Top-level H1–H3 of the rendered Markdown, for readers that build an outline
+ * from the DOM (the Markdown attachment preview). Headings are direct children
+ * of the `[data-rich-content]` wrapper, exactly as react-markdown emits them.
+ */
+export const RICH_CONTENT_OUTLINE_SELECTOR =
+  "[data-rich-content] > h1, [data-rich-content] > h2, [data-rich-content] > h3";
+
 /** The wrapper both renderings share: density, phase and the readonly styles. */
 function contentWrapperProps({ density = "document", phase = "settled", className }: RichContentProps) {
   return {

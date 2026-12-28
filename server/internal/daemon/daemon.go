@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -43,6 +44,7 @@ import (
 	"github.com/multica-ai/multica/server/pkg/httptransport"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 	"github.com/multica-ai/multica/server/pkg/redact"
+	"github.com/multica-ai/multica/server/pkg/runoutcome"
 	"github.com/multica-ai/multica/server/pkg/skillbundle"
 	"github.com/multica-ai/multica/server/pkg/taskfailure"
 )
@@ -331,6 +333,9 @@ type terminalTaskReport struct {
 	// run on the issue or chat can select it again, however many clean rows
 	// still reference it.
 	retiredSessionID string
+	// outcome is the structured end-of-run description (raw stop reason,
+	// unified class, resume outcome) forwarded on the terminal callback.
+	outcome *runoutcome.Outcome
 }
 
 type terminalReportSendFunc func(context.Context, terminalTaskReport, []time.Duration) error
@@ -6330,7 +6335,9 @@ func (d *Daemon) runBatchPoller(pollerCtx, parentCtx context.Context, sem chan i
 				defer d.finishActiveTask()
 				executionSlot := newTaskSlotLease(sem, slot, wakeup)
 				defer executionSlot.release()
-				d.handleTaskWithPendingEnvMark(parentCtx, t, executionSlot, releasePendingEnvMark)
+				d.runTaskGuarded(t, func() {
+					d.handleTaskWithPendingEnvMark(parentCtx, t, executionSlot, releasePendingEnvMark)
+				})
 			}(t, slot)
 			dispatched++
 		}
@@ -6925,6 +6932,7 @@ func (d *Daemon) handleTaskWithPendingEnvMark(ctx context.Context, task Task, sl
 			durableWorkDir:   result.DurableWorkDir,
 			failureReason:    taskRunFailureReason(err),
 			retiredSessionID: result.RetiredSessionID,
+			outcome:          result.Outcome,
 		}); failErr != nil {
 			taskLog.Error("fail task callback failed", "error", failErr)
 		}
@@ -7429,6 +7437,7 @@ func (d *Daemon) reportTaskResult(ctx context.Context, taskID string, result Tas
 			durableWorkDir:        result.DurableWorkDir,
 			sessionRolloutMissing: result.SessionRolloutMissing,
 			retiredSessionID:      result.RetiredSessionID,
+			outcome:               result.Outcome,
 		})
 		if err == nil {
 			return
@@ -7475,9 +7484,47 @@ func (d *Daemon) reportTaskResult(ctx context.Context, taskID string, result Tas
 			processCleanupCheck:   result.ProcessCleanupCheck,
 			sessionRolloutMissing: result.SessionRolloutMissing,
 			retiredSessionID:      result.RetiredSessionID,
+			outcome:               result.Outcome,
 		}); err != nil {
 			taskLog.Error("report failed task failed", "error", err)
 		}
+	}
+}
+
+// runTaskGuarded runs one task's handler with a recover boundary. A panic in
+// the handler must not take the whole daemon down: without this it kills the
+// process, fails every other in-flight task, and takes the runtime offline
+// until someone restarts it.
+func (d *Daemon) runTaskGuarded(task Task, fn func()) {
+	defer func() {
+		if r := recover(); r != nil {
+			d.recoverTaskPanic(task, r)
+		}
+	}()
+	fn()
+}
+
+// recoverTaskPanic settles a task whose handler panicked. The panic and its
+// stack go to daemon.log so the cause survives the process staying up, and the
+// task is reported failed so the server can retry or surface it. The daemon
+// keeps serving every other task instead of exiting.
+func (d *Daemon) recoverTaskPanic(task Task, recovered any) {
+	stack := debug.Stack()
+	d.logger.Error("task handler panicked; failing the task and keeping the daemon running",
+		"task", task.ID,
+		"panic", fmt.Sprint(recovered),
+		"stack", string(stack),
+	)
+	message := fmt.Sprintf("daemon task handler panicked: %v", recovered)
+	ctx, cancel := context.WithTimeout(context.Background(), terminalTaskReportTimeout)
+	defer cancel()
+	if err := d.reportTerminalTask(ctx, terminalTaskReport{
+		kind:          terminalTaskReportFail,
+		taskID:        task.ID,
+		errorMessage:  message,
+		failureReason: taskfailure.Classify(message).String(),
+	}); err != nil {
+		d.logger.Error("fail task callback failed after task handler panic", "task", task.ID, "error", err)
 	}
 }
 
@@ -7574,7 +7621,7 @@ func (d *Daemon) sendTerminalTaskReport(ctx context.Context, report terminalTask
 	}
 	switch report.kind {
 	case terminalTaskReportComplete:
-		return d.client.completeTaskWithRetrySchedule(ctx, report.taskID, report.output, report.branchName, report.sessionID, report.workDir, report.sessionRolloutMissing, report.retiredSessionID, report.durableWorkDir, schedule)
+		return d.client.completeTaskWithRetrySchedule(ctx, report.taskID, report.output, report.branchName, report.sessionID, report.workDir, report.sessionRolloutMissing, report.retiredSessionID, report.durableWorkDir, report.outcome, schedule)
 	case terminalTaskReportFail:
 		return d.client.failTaskWithRetrySchedule(ctx, report, schedule)
 	default:
@@ -9076,6 +9123,11 @@ func qualifyTaskModel(
 }
 
 func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot int, taskLog *slog.Logger) (taskResult TaskResult, returnErr error) {
+	// Captured before any fresh-session fallback clears task.PriorSessionID:
+	// the terminal outcome must report which session was requested and what
+	// happened to it.
+	priorSessionID := task.PriorSessionID
+	freshRetryHappened := false
 	phaseRecorder := taskPhaseRecorderFromContext(ctx)
 	phaseRecorder.Mark(taskPhasePrepareStarted)
 	phaseMeter := taskPhaseMeterFromContext(ctx)
@@ -10753,6 +10805,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// A later repair or fresh-session turn cannot certify the original prompt.
 	noToolCallsStarted := result.NoToolCallsStarted && tools == 0
 	if shouldRetryWithFreshSession(result, task.PriorSessionID, tools, provider) {
+		freshRetryHappened = true
 		noToolCallsStarted = false
 		firstResult := result
 		firstUsage := result.Usage
@@ -10926,7 +10979,10 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// Stamp the withhold flag onto whichever TaskResult the status switch below
 	// returns (SessionID is already blanked above); reportTaskResult forwards it
 	// as session_rollout_missing on the terminal callback (MUL-5305).
-	defer func() { taskResult.SessionRolloutMissing = sessionRolloutMissing }()
+	defer func() {
+		taskResult.SessionRolloutMissing = sessionRolloutMissing
+		taskResult.Outcome = buildRunOutcome(result, priorSessionID, freshRetryHappened)
+	}()
 
 	switch result.Status {
 	case "cleanup_unconfirmed":

@@ -24,6 +24,7 @@ const WorkloadCodeResponseSchema = z.object({
   code_status: z.enum(["ok", "partial", "unavailable", "none"]).catch("unavailable"),
   code_repos_connected: count,
   code_repos_read: count,
+  code_refreshed_at: z.string().nullable().catch(null),
   code: z.array(WorkloadCodeRowSchema).optional().catch(undefined),
   // A server without code=only ignores the parameter and sends the full
   // report, which has the same five figures on each roster row.
@@ -38,6 +39,7 @@ export interface DashboardWorkloadCode {
   code_status: DashboardWorkloadCodeStatus;
   code_repos_connected: number;
   code_repos_read: number;
+  code_refreshed_at: string | null;
   rows: DashboardWorkloadCodeRow[];
 }
 
@@ -51,8 +53,8 @@ export function parseWorkloadCode(data: unknown): DashboardWorkloadCode | null {
   );
   const rows = parsed?.code ?? parsed?.people;
   if (!parsed || !rows) return null;
-  const { from, to, code_status, code_repos_connected, code_repos_read } = parsed;
-  return { from, to, code_status, code_repos_connected, code_repos_read, rows };
+  const { from, to, code_status, code_repos_connected, code_repos_read, code_refreshed_at } = parsed;
+  return { from, to, code_status, code_repos_connected, code_repos_read, code_refreshed_at, rows };
 }
 
 export async function getDashboardWorkloadCode(params: {
@@ -98,5 +100,6 @@ export function mergeWorkloadCode(report: DashboardWorkload, code: DashboardWork
     code_status: code.code_status,
     code_repos_connected: code.code_repos_connected,
     code_repos_read: code.code_repos_read,
+    code_refreshed_at: code.code_refreshed_at,
   };
 }

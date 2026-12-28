@@ -342,7 +342,28 @@
     "submit_parked": "创建并暂存",
     "toast_created_parked": "已创建任务（暂存于{{status}}）",
     "toast_move_todo_and_start": "移至待办并开始",
-    "toast_created_suppressed": "已创建任务（未启动执行）"
+    "toast_created_suppressed": "已创建任务（未启动执行）",
+    "relation_suggestions": {
+      "title": "可能关联的任务",
+      "ignore": "忽略提示",
+      "failed": "暂无法检索关联任务，不影响创建。",
+      "high_similarity_title": "可能重复：{{identifier}} {{title}}",
+      "view_existing": "查看已有任务",
+      "append_existing": "追加到已有任务",
+      "link_existing": "建立关联",
+      "create_anyway": "仍然创建新任务",
+      "reason_prefix": "关联原因：",
+      "link": "关联此任务",
+      "unlink": "取消关联",
+      "append_failed": "追加到已有任务失败，草稿已保留。",
+      "types": {
+        "duplicate": "可能重复",
+        "related": "相关任务",
+        "parent": "父子任务",
+        "dependency": "前置依赖",
+        "weak": "弱相关，仅供参考"
+      }
+    }
   },
   "mark_duplicate": {
     "title": "标记为重复",

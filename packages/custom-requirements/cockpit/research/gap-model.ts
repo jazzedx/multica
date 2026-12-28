@@ -12,6 +12,7 @@
  * - Follow-up list helpers: generate / round-trip the project knowledge-base
  *   `03 阶段文档` doc, export Markdown, match new materials and mark answered.
  */
+import { isMaterialParseReady, splitMaterialParagraphs } from "./evidence-model";
 import {
   FOLLOW_UP_DOC_CATEGORY,
   FOLLOW_UP_DOC_TITLE_PREFIX,
@@ -161,6 +162,8 @@ export interface OutlineItemCoverage {
   item: OutlineItem;
   covered: boolean;
   entryIds: readonly string[];
+  /** Non-deprecated knowledge entries covering the item, aligned with entryIds. */
+  entryRefs: readonly { id: string; title: string }[];
 }
 
 export interface OutlineGroupCoverage {
@@ -222,17 +225,21 @@ export function buildOutlineCoverage(catalog: ProjectKnowledgeBase | null): Outl
   let coveredTotal = 0;
 
   for (const item of STANDARD_OUTLINE) {
-    const entryIds = Array.from(
-      new Set(
-        entries
-          .filter(({ categoryKey, entry }) => matchesOutlineItem(entry, categoryKey, item))
-          .map(({ entry }) => entry.id),
-      ),
-    ).sort();
+    const matchedById = new Map<string, KnowledgeBaseEntry>();
+    for (const { categoryKey, entry } of entries) {
+      if (!matchesOutlineItem(entry, categoryKey, item)) continue;
+      if (!matchedById.has(entry.id)) matchedById.set(entry.id, entry);
+    }
+    const entryIds = Array.from(matchedById.keys()).sort();
+    const entryRefs = entryIds.map((id) => ({
+      id,
+      title: matchedById.get(id)?.title ?? id,
+    }));
     const coverage: OutlineItemCoverage = {
       item,
       covered: entryIds.length > 0,
       entryIds,
+      entryRefs,
     };
     if (!coverage.covered) missing.push(coverage);
     else coveredTotal += 1;
@@ -265,6 +272,46 @@ export function buildOutlineCoverage(catalog: ProjectKnowledgeBase | null): Outl
 
 export type GapKind = "missing" | "conflict" | "customer";
 
+export type GapRelatedKind = "entry" | "requirement" | "outline";
+
+export interface GapRelatedRef {
+  kind: GapRelatedKind;
+  /** Short category label: 流程 / 规则 / 术语 / 角色 / 痛点 / 待确认 / 提纲 / 需求. */
+  label: string;
+  /** Display text: knowledge title / `<group> · <item>` / requirement id. */
+  text: string;
+  /** entryId | outlineItemId | requirementId. */
+  id: string;
+}
+
+export const GAP_CATEGORY_SHORT_LABELS: Readonly<Record<string, string>> = {
+  business_process: "流程",
+  business_rule: "规则",
+  business_term: "术语",
+  role_responsibility: "角色",
+  pain_goal: "痛点",
+  open_question: "待确认",
+};
+
+export function gapCategoryShortLabel(categoryKey: string): string {
+  return GAP_CATEGORY_SHORT_LABELS[categoryKey] ?? "知识";
+}
+
+export function gapSourceLabel(
+  related?: GapRelatedRef,
+  secondaryRelated?: GapRelatedRef,
+): string {
+  const label = (ref: GapRelatedRef): string => {
+    if (ref.kind === "outline") return `提纲：${ref.text}`;
+    if (ref.kind === "requirement") return `需求 ${ref.text}`;
+    return `${ref.label}：${ref.text}`;
+  };
+  const parts: string[] = [];
+  if (related) parts.push(label(related));
+  if (secondaryRelated) parts.push(label(secondaryRelated));
+  return parts.join(" · ");
+}
+
 export interface GapItem {
   id: string;
   kind: GapKind;
@@ -278,6 +325,10 @@ export interface GapItem {
   deferred?: boolean;
   /** Default follow-up question (may be edited by the reviewer). */
   question: string;
+  /** Primary related object (outline item for missing gaps, knowledge page otherwise). */
+  related?: GapRelatedRef;
+  /** Secondary related object (related requirement on a customer-confirmation item). */
+  secondaryRelated?: GapRelatedRef;
 }
 
 export interface DerivedGaps {
@@ -309,9 +360,13 @@ function firstLine(value: string): string {
   );
 }
 
-function allEntries(catalog: ProjectKnowledgeBase | null): KnowledgeBaseEntry[] {
+function allEntries(
+  catalog: ProjectKnowledgeBase | null,
+): { categoryKey: string; entry: KnowledgeBaseEntry }[] {
   if (!catalog) return [];
-  return catalog.knowledge.flatMap((category) => category.entries);
+  return catalog.knowledge.flatMap((category) =>
+    category.entries.map((entry) => ({ categoryKey: category.key, entry })),
+  );
 }
 
 export function missingGapQuestion(item: OutlineItem): string {
@@ -346,10 +401,16 @@ export function deriveGaps(
     id: `GAP-M-${item.id}`,
     kind: "missing",
     title: item.title,
-    reason: `提纲「${item.group} · ${item.title}」未覆盖`,
-    basis: `组覆盖度 ${groupPercent.get(item.groupId) ?? 0}%`,
+    reason: `没有任何材料涉及「${item.title}」；提纲「${item.group} · ${item.title}」未覆盖。`,
+    basis: `提纲覆盖度 ${groupPercent.get(item.groupId) ?? 0}%`,
     refs: [`提纲:${item.id}`],
     outlineItemId: item.id,
+    related: {
+      kind: "outline",
+      label: "提纲",
+      text: `${item.group} · ${item.title}`,
+      id: item.id,
+    },
     question: missingGapQuestion(item),
   }));
 
@@ -357,9 +418,9 @@ export function deriveGaps(
 
   const conflicts: GapItem[] = entries
     .filter(
-      (entry) => researchEntryChangeKind(entry, changes?.[entry.id] ?? null) === "conflict",
+      ({ entry }) => researchEntryChangeKind(entry, changes?.[entry.id] ?? null) === "conflict",
     )
-    .map((entry) => {
+    .map(({ categoryKey, entry }) => {
       const change = changes?.[entry.id] ?? null;
       const reason =
         entry.conflict?.trim() || change?.conflictReason?.trim() || "知识页存在冲突待裁决";
@@ -376,6 +437,12 @@ export function deriveGaps(
         ]),
         entryId: entry.id,
         deferred: entry.arbitration === "待客户确认",
+        related: {
+          kind: "entry" as const,
+          label: gapCategoryShortLabel(categoryKey),
+          text: entry.title,
+          id: entry.id,
+        },
         question: conflictGapQuestion(entry.title),
       };
     })
@@ -383,13 +450,14 @@ export function deriveGaps(
 
   const customers: GapItem[] = entries
     .filter(
-      (entry) =>
+      ({ entry }) =>
         isOpenQuestion(entry) &&
         entry.status === "待确认" &&
         !entry.title.trim().startsWith("待客户确认："),
     )
-    .map((entry) => {
+    .map(({ categoryKey, entry }) => {
       const reason = firstLine(entry.content) || "开放问题待客户确认";
+      const requirementId = entry.relatedRequirements[0]?.trim();
       return {
         id: `GAP-Q-${entry.id}`,
         kind: "customer" as const,
@@ -398,6 +466,22 @@ export function deriveGaps(
         basis: `待确认问题 ${entry.id}`,
         refs: uniqueStrings([entry.id, ...entry.evidenceRefs.slice(0, 3)]),
         entryId: entry.id,
+        related: {
+          kind: "entry" as const,
+          label: gapCategoryShortLabel(categoryKey),
+          text: entry.title,
+          id: entry.id,
+        },
+        ...(requirementId
+          ? {
+              secondaryRelated: {
+                kind: "requirement" as const,
+                label: "需求",
+                text: requirementId,
+                id: requirementId,
+              },
+            }
+          : {}),
         question: customerGapQuestion(entry.title, reason),
       };
     })
@@ -420,6 +504,7 @@ const KIND_BY_LABEL: Readonly<Record<string, GapKind>> = {
 
 export type FollowUpKind = GapKind;
 export type FollowUpStatus = "open" | "answered";
+export type FollowUpAnswerSource = "auto" | "manual";
 
 export interface FollowUpItem {
   /** `P-01`, `P-02`, … (three digits from 100 on). */
@@ -431,6 +516,12 @@ export interface FollowUpItem {
   status: FollowUpStatus;
   answerMaterialId?: string;
   answeredAt?: string;
+  /** Paragraph anchor of the answering material (e.g. `p-09`). */
+  answerAnchor?: string;
+  /** Who answered; absent on v1 docs is treated as `manual`. */
+  answerSource?: FollowUpAnswerSource;
+  /** Quoted paragraph excerpt of the answer (optional corroboration). */
+  answerQuote?: string;
   note?: string;
 }
 
@@ -440,6 +531,9 @@ export interface FollowUpClosureRecord {
   materialId?: string;
   note: string;
   actor?: string;
+  materialName?: string;
+  answerAnchor?: string;
+  source?: FollowUpAnswerSource;
 }
 
 export interface FollowUpDocMeta {
@@ -448,6 +542,8 @@ export interface FollowUpDocMeta {
   materialSnapshot: readonly string[];
   items: readonly FollowUpItem[];
   closure: readonly FollowUpClosureRecord[];
+  /** Document format version; v1 documents omit this field. */
+  formatVersion?: 2;
   /** Confirmed requirement identifiers carried in the doc header (optional). */
   relatedRequirements?: readonly string[];
   /** Knowledge ids carried in the doc header (optional; derived from items). */
@@ -539,16 +635,34 @@ function followUpSourceLabel(item: FollowUpItem): string {
 
 export function followUpItemLine(item: FollowUpItem): string {
   const checked = item.status === "answered" ? "x" : " ";
-  const answered =
-    item.status === "answered"
-      ? `（已回答：${item.answerMaterialId ?? "—"} · ${item.answeredAt ?? "—"}）`
-      : "";
+  let answered = "";
+  if (item.status === "answered") {
+    const material = `${item.answerMaterialId ?? "—"}${
+      item.answerAnchor ? `#${item.answerAnchor}` : ""
+    }`;
+    const sourcePart = item.answerSource === "auto" ? " · 自动" : "";
+    answered = `（已回答：${material} · ${item.answeredAt ?? "—"}${sourcePart}）`;
+  }
   return `- [${checked}] ${item.id} · ${GAP_KIND_LABELS[item.kind]} · ${item.question}（来源：${followUpSourceLabel(item)}）${answered}`;
 }
 
+function closureSourceWord(record: FollowUpClosureRecord): string {
+  if (record.source === "auto") return "自动匹配";
+  if (record.note.includes("撤销")) return "撤销回答";
+  return "人工确认";
+}
+
 export function followUpClosureLine(record: FollowUpClosureRecord): string {
-  const actor = record.actor?.trim() ? ` · ${record.actor.trim()}` : "";
-  return `- ${record.date} · ${record.itemId} · ${record.note}${actor}`;
+  const actor = record.actor?.trim();
+  if (record.materialId) {
+    const material = `${record.materialId}${
+      record.answerAnchor ? `#${record.answerAnchor}` : ""
+    }`;
+    const parts = [record.date, record.itemId, record.note, material, closureSourceWord(record)];
+    if (actor) parts.push(actor);
+    return `- ${parts.join(" · ")}`;
+  }
+  return `- ${record.date} · ${record.itemId} · ${record.note}${actor ? ` · ${actor}` : ""}`;
 }
 
 /** Builds the `03 阶段文档` follow-up list document body. */
@@ -563,7 +677,8 @@ export function buildFollowUpDocContent(meta: FollowUpDocMeta): string {
     `- 项目：${meta.projectName.trim() || "未命名项目"}`,
     `- 关联需求：${joinList(meta.relatedRequirements ?? [])}`,
     `- 文档类型：${FOLLOW_UP_DOC_CATEGORY}`,
-    `- 状态/版本说明：v1 · 未回答 ${open} / 已回答 ${answered}`,
+    `- 清单版本：v2`,
+    `- 状态/版本说明：v2 · 未回答 ${open} / 已回答 ${answered}`,
     `- 来源知识条目：${joinList(knowledgeIds)}`,
     `- 生成日期：${meta.generatedAt}`,
     `- 生成时素材：${joinList(meta.materialSnapshot)}`,
@@ -650,14 +765,27 @@ export function parseFollowUpDoc(content: string): FollowUpDocMeta {
     let remainder = (match[4] ?? "").trim();
     let answerMaterialId: string | undefined;
     let answeredAt: string | undefined;
+    let answerAnchor: string | undefined;
+    let answerSource: FollowUpAnswerSource | undefined;
     const answeredMatch = /（已回答：([^）]*)）\s*$/.exec(remainder);
     if (answeredMatch) {
       remainder = remainder.slice(0, answeredMatch.index).trim();
-      const [materialPart, datePart] = (answeredMatch[1] ?? "")
+      const [materialPart, datePart, sourcePart] = (answeredMatch[1] ?? "")
         .split("·")
         .map((part) => part.trim());
-      if (materialPart && materialPart !== "—") answerMaterialId = materialPart;
+      if (materialPart && materialPart !== "—") {
+        const hashIndex = materialPart.indexOf("#");
+        if (hashIndex >= 0) {
+          const rawId = materialPart.slice(0, hashIndex).trim();
+          const rawAnchor = materialPart.slice(hashIndex + 1).trim();
+          if (rawId) answerMaterialId = rawId.toUpperCase();
+          if (rawAnchor) answerAnchor = rawAnchor;
+        } else {
+          answerMaterialId = materialPart.toUpperCase();
+        }
+      }
       if (datePart && datePart !== "—") answeredAt = datePart;
+      answerSource = sourcePart === "自动" ? "auto" : "manual";
     }
     let sourceRefs: string[] = [];
     const sourceMatch = /（来源：([^）]*)）\s*$/.exec(remainder);
@@ -674,6 +802,8 @@ export function parseFollowUpDoc(content: string): FollowUpDocMeta {
       status,
       ...(answerMaterialId ? { answerMaterialId } : {}),
       ...(answeredAt ? { answeredAt } : {}),
+      ...(answerAnchor ? { answerAnchor } : {}),
+      ...(status === "answered" ? { answerSource: answerSource ?? "manual" } : {}),
     });
   }
 
@@ -683,27 +813,64 @@ export function parseFollowUpDoc(content: string): FollowUpDocMeta {
     const match = /^-\s*(\d{4}-\d{2}-\d{2})\s*·\s*(P-\d+)\s*·\s*(.+)$/.exec(line);
     if (!match) continue;
     const rest = match[3] ?? "";
-    const parts = rest.split("·").map((part) => part.trim());
-    const note = parts[0] ?? "";
-    const materialMatch = /MAT-\d{3,}/i.exec(rest);
-    const materialPart = materialMatch?.[0]?.toUpperCase();
-    const restParts = parts.slice(1).filter((part) => part && !/MAT-\d{3,}/i.test(part));
-    const actor = restParts.length > 0 ? restParts.join(" · ") : undefined;
+    const parts = rest
+      .split("·")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    const tokenRe = /^([A-Za-z]+-\d+)(?:#([A-Za-z0-9_-]+))?$/;
+    const tokenIndex = parts.findIndex((part, index) => index > 0 && tokenRe.test(part));
+    let materialId: string | undefined;
+    let answerAnchor: string | undefined;
+    let source: FollowUpAnswerSource | undefined;
+    let note = parts[0] ?? "";
+    let actor: string | undefined;
+    if (tokenIndex >= 1) {
+      // Re-join note segments so material names containing ` · ` survive.
+      note = parts.slice(0, tokenIndex).join(" · ");
+      const token = tokenRe.exec(parts[tokenIndex] ?? "");
+      materialId = (token?.[1] ?? "").toUpperCase();
+      if (token?.[2]) answerAnchor = token[2];
+      let next = tokenIndex + 1;
+      const sourcePart = parts[next];
+      if (sourcePart === "自动匹配") {
+        source = "auto";
+        next += 1;
+      } else if (sourcePart === "人工确认" || sourcePart === "撤销回答") {
+        source = "manual";
+        next += 1;
+      }
+      const actorParts = parts.slice(next);
+      actor = actorParts.length > 0 ? actorParts.join(" · ") : undefined;
+    } else {
+      // Legacy v1 closure line: `- date · P-01 · note · actor`.
+      const materialMatch = /MAT-\d{3,}/i.exec(rest);
+      const materialPart = materialMatch?.[0]?.toUpperCase();
+      if (materialPart) materialId = materialPart;
+      const actorParts = parts.slice(1);
+      actor = actorParts.length > 0 ? actorParts.join(" · ") : undefined;
+    }
+    const materialNameMatch = /《([^》]+)》/.exec(note);
+    const materialName = materialNameMatch?.[1]?.trim();
     closure.push({
       date: match[1] ?? "",
       itemId: match[2] ?? "",
-      ...(materialPart ? { materialId: materialPart } : {}),
+      ...(materialId ? { materialId } : {}),
       note,
+      ...(materialName ? { materialName } : {}),
+      ...(answerAnchor ? { answerAnchor } : {}),
+      ...(source ? { source } : {}),
       ...(actor ? { actor } : {}),
     });
   }
 
+  const formatVersion = /^v2$/i.test(firstField(fields, "清单版本").trim()) ? 2 : undefined;
   return {
     projectName: firstField(fields, "项目"),
     generatedAt: firstField(fields, "生成日期"),
     materialSnapshot: splitList(firstField(fields, "生成时素材")),
     items,
     closure,
+    ...(formatVersion === 2 ? { formatVersion: 2 as const } : {}),
     relatedRequirements: splitList(firstField(fields, "关联需求")),
     sourceKnowledgeIds: splitList(firstField(fields, "来源知识条目")),
   };
@@ -749,7 +916,10 @@ export function buildFollowUpExport(input: {
 export interface FollowUpMatch {
   itemId: string;
   materialId: string;
+  /** Paragraph anchor of the matching paragraph (`p-01`, `p-09`, …). */
+  anchor: string;
   quote: string;
+  keyword: string;
 }
 
 const QUESTION_STOPWORDS = [
@@ -822,10 +992,32 @@ function quoteAround(text: string, index: number, length: number): string {
     .trim();
 }
 
+/** Display title of a catalog material, falling back to its identifier. */
+export function materialDisplayName(
+  material: Pick<KnowledgeBaseMaterial, "materialId" | "name" | "docTitle"> | undefined,
+  materialId: string,
+): string {
+  if (!material) return materialId;
+  const name = material.name?.trim();
+  if (name) return name;
+  const docTitle = material.docTitle?.trim();
+  if (docTitle) return docTitle;
+  return materialId;
+}
+
+function materialNameFromList(
+  materials: readonly KnowledgeBaseMaterial[],
+  materialId: string,
+): string {
+  const material = materials.find((candidate) => candidate.materialId === materialId);
+  return materialDisplayName(material, materialId);
+}
+
 /**
- * Matches open follow-up items against materials imported after the list's
- * material snapshot. Returns one match per item (first matching material and
- * the first keyword hit); only a hint — a human marks the item answered.
+ * Matches open follow-up items against parsed materials imported after the
+ * list's material snapshot. Keywords are searched paragraph by paragraph
+ * (`splitMaterialParagraphs`), returning the earliest matching paragraph and
+ * the earliest keyword hit inside it — one match per item.
  */
 export function matchFollowUpMaterials(input: {
   items: readonly FollowUpItem[];
@@ -835,7 +1027,9 @@ export function matchFollowUpMaterials(input: {
 }): FollowUpMatch[] {
   const snapshot = new Set(input.materialSnapshot);
   const newMaterials = input.materials.filter(
-    (material) => snapshot.size === 0 || !snapshot.has(material.materialId),
+    (material) =>
+      isMaterialParseReady(material) &&
+      (snapshot.size === 0 || !snapshot.has(material.materialId)),
   );
   if (newMaterials.length === 0) return [];
 
@@ -855,27 +1049,45 @@ export function matchFollowUpMaterials(input: {
     if (item.status !== "open") continue;
     const keywords = keywordsForItem(item, input.gaps, byId);
     if (keywords.length === 0) continue;
+    let matched = false;
     for (const material of newMaterials) {
-      const text = material.searchableText ?? "";
-      if (!text.trim()) continue;
-      const lower = text.toLowerCase();
-      let hit: { index: number; length: number } | null = null;
-      for (const keyword of keywords) {
-        const index = lower.indexOf(keyword.toLowerCase());
-        if (index >= 0 && (hit === null || index < hit.index)) {
-          hit = { index, length: keyword.length };
+      const paragraphs = splitMaterialParagraphs(
+        material.searchableText ?? "",
+        material.speaker,
+      );
+      for (const paragraph of paragraphs) {
+        const text = paragraph.text ?? "";
+        if (!text.trim()) continue;
+        const lower = text.toLowerCase();
+        let hit: { index: number; length: number; keyword: string } | null = null;
+        for (const keyword of keywords) {
+          const index = lower.indexOf(keyword.toLowerCase());
+          if (index >= 0 && (hit === null || index < hit.index)) {
+            hit = { index, length: keyword.length, keyword };
+          }
         }
+        if (!hit) continue;
+        matches.push({
+          itemId: item.id,
+          materialId: material.materialId,
+          anchor: paragraph.anchor,
+          quote: quoteAround(text, hit.index, hit.length),
+          keyword: hit.keyword,
+        });
+        matched = true;
+        break;
       }
-      if (!hit) continue;
-      matches.push({
-        itemId: item.id,
-        materialId: material.materialId,
-        quote: quoteAround(text, hit.index, hit.length),
-      });
-      break;
+      if (matched) break;
     }
   }
   return matches;
+}
+
+function answerNote(materialId: string, materialName?: string): string {
+  const name = materialName?.trim();
+  return name && name !== materialId
+    ? `已在《${name}》中找到回答`
+    : `已在 ${materialId} 找到回答`;
 }
 
 /**
@@ -886,24 +1098,30 @@ export function markFollowUpAnswered(input: {
   meta: FollowUpDocMeta;
   itemId: string;
   materialId?: string;
+  anchor?: string;
+  materialName?: string;
+  source?: FollowUpAnswerSource;
   actor?: string;
   at?: Date;
 }): FollowUpDocMeta {
   const date = input.at ? localISODate(input.at) : localISODate(new Date());
   const item = input.meta.items.find((candidate) => candidate.id === input.itemId);
   if (!item) return input.meta;
+  const source: FollowUpAnswerSource = input.source ?? "manual";
   const items = input.meta.items.map((candidate) =>
     candidate.id === input.itemId
       ? {
           ...candidate,
           status: "answered" as const,
           ...(input.materialId ? { answerMaterialId: input.materialId } : {}),
+          ...(input.anchor ? { answerAnchor: input.anchor } : {}),
+          answerSource: source,
           answeredAt: date,
         }
       : candidate,
   );
   const note = input.materialId
-    ? `已在 ${input.materialId} 找到回答`
+    ? answerNote(input.materialId, input.materialName)
     : "已标为已回答";
   const closure: FollowUpClosureRecord[] = [
     ...input.meta.closure,
@@ -911,11 +1129,159 @@ export function markFollowUpAnswered(input: {
       date,
       itemId: input.itemId,
       ...(input.materialId ? { materialId: input.materialId } : {}),
+      ...(input.materialId && input.materialName ? { materialName: input.materialName } : {}),
+      ...(input.materialId && input.anchor ? { answerAnchor: input.anchor } : {}),
+      ...(input.materialId ? { source } : {}),
       note,
       ...(input.actor?.trim() ? { actor: input.actor.trim() } : {}),
     },
   ];
   return { ...input.meta, items, closure };
+}
+
+/**
+ * Applies automatic paragraph matches: only `open` items are marked answered,
+ * at most one match per item, and answered items are never overwritten.
+ */
+export function applyAutoMatches(input: {
+  meta: FollowUpDocMeta;
+  matches: readonly FollowUpMatch[];
+  materials: readonly KnowledgeBaseMaterial[];
+  at?: Date;
+}): { meta: FollowUpDocMeta; applied: readonly FollowUpItem[] } {
+  const date = input.at ? localISODate(input.at) : localISODate(new Date());
+  const firstByItem = new Map<string, FollowUpMatch>();
+  for (const match of input.matches) {
+    if (!firstByItem.has(match.itemId)) firstByItem.set(match.itemId, match);
+  }
+  const appliedIds = new Set<string>();
+  const items: FollowUpItem[] = input.meta.items.map((item) => {
+    if (item.status !== "open") return item;
+    const match = firstByItem.get(item.id);
+    if (!match) return item;
+    appliedIds.add(item.id);
+    return {
+      ...item,
+      status: "answered" as const,
+      answerMaterialId: match.materialId,
+      answerAnchor: match.anchor,
+      answerSource: "auto" as const,
+      answeredAt: date,
+      answerQuote: match.quote,
+    };
+  });
+  if (appliedIds.size === 0) {
+    return { meta: input.meta, applied: [] };
+  }
+  const applied = items.filter((item) => appliedIds.has(item.id));
+  const closure: FollowUpClosureRecord[] = [
+    ...input.meta.closure,
+    ...applied.map((item) => {
+      const match = firstByItem.get(item.id)!;
+      const material = input.materials.find(
+        (candidate) => candidate.materialId === match.materialId,
+      );
+      const materialName = materialDisplayName(material, match.materialId);
+      return {
+        date,
+        itemId: item.id,
+        materialId: match.materialId,
+        materialName,
+        answerAnchor: match.anchor,
+        source: "auto" as const,
+        note: answerNote(match.materialId, materialName),
+      };
+    }),
+  ];
+  return {
+    meta: { ...input.meta, items, closure },
+    applied,
+  };
+}
+
+/** Reverts one answered follow-up item back to `open` and appends a closure record. */
+export function revertFollowUpAnswer(input: {
+  meta: FollowUpDocMeta;
+  itemId: string;
+  actor?: string;
+  at?: Date;
+}): FollowUpDocMeta {
+  const date = input.at ? localISODate(input.at) : localISODate(new Date());
+  const target = input.meta.items.find((candidate) => candidate.id === input.itemId);
+  if (!target || target.status !== "answered") return input.meta;
+  const items = input.meta.items.map((candidate) => {
+    if (candidate.id !== input.itemId) return candidate;
+    const {
+      answerMaterialId: _materialId,
+      answerAnchor: _anchor,
+      answerSource: _source,
+      answerQuote: _quote,
+      answeredAt: _answeredAt,
+      ...rest
+    } = candidate;
+    return { ...rest, status: "open" as const };
+  });
+  const priorMaterialName = target.answerMaterialId
+    ? input.meta.closure
+        .slice()
+        .reverse()
+        .find(
+          (record) =>
+            record.itemId === input.itemId &&
+            record.materialId === target.answerMaterialId &&
+            record.materialName,
+        )?.materialName
+    : undefined;
+  const note = priorMaterialName
+    ? `已撤销《${priorMaterialName}》的回答`
+    : "已撤销回答";
+  const closure: FollowUpClosureRecord[] = [
+    ...input.meta.closure,
+    {
+      date,
+      itemId: input.itemId,
+      ...(target.answerMaterialId ? { materialId: target.answerMaterialId } : {}),
+      ...(priorMaterialName ? { materialName: priorMaterialName } : {}),
+      ...(target.answerAnchor ? { answerAnchor: target.answerAnchor } : {}),
+      ...(target.answerMaterialId ? { source: "manual" as const } : {}),
+      note,
+      ...(input.actor?.trim() ? { actor: input.actor.trim() } : {}),
+    },
+  ];
+  return { ...input.meta, items, closure };
+}
+
+export interface ClosureSummary {
+  materialId: string;
+  materialName: string;
+  /** Previous-round follow-up total (`meta.items.length`). */
+  total: number;
+  answered: number;
+  anchors: readonly { itemId: string; anchor?: string }[];
+}
+
+/** Groups currently answered items by material for the closure summary line. */
+export function buildClosureSummaries(
+  meta: FollowUpDocMeta,
+  materials: readonly KnowledgeBaseMaterial[],
+): ClosureSummary[] {
+  const groups = new Map<string, { itemId: string; anchor?: string }[]>();
+  for (const item of meta.items) {
+    if (item.status !== "answered" || !item.answerMaterialId) continue;
+    const list = groups.get(item.answerMaterialId) ?? [];
+    list.push({
+      itemId: item.id,
+      ...(item.answerAnchor ? { anchor: item.answerAnchor } : {}),
+    });
+    groups.set(item.answerMaterialId, list);
+  }
+  return Array.from(groups.entries()).map(([materialId, anchors]) => ({
+    materialId,
+    materialName: materialNameFromList(materials, materialId),
+    total: meta.items.length,
+    answered: anchors.length,
+    anchors,
+  }));
 }
 
 function localISODate(now: Date): string {

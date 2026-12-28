@@ -239,37 +239,101 @@ export function rateChangeOf(
   return (current - previous) * 100;
 }
 
+export interface ModelFamily {
+  family: string;
+  /** The routing prefix including its trailing slash, or "" when unrouted. */
+  route: string;
+}
+
+/** Splits "wei-s/claude-opus-5-5" into route "wei-s/" and family "claude-opus-5-5". */
+export function parseModelFamily(model: string): ModelFamily {
+  const slash = model.indexOf("/");
+  if (slash <= 0 || slash === model.length - 1) return { family: model, route: "" };
+  return { family: model.slice(slash + 1), route: model.slice(0, slash + 1) };
+}
+
 export interface ModelShareRow {
   key: string;
   provider: string;
   model: string;
+  routes: string[];
   tokens: number;
   share: number;
 }
 
-/** Provider/model rows sorted by token share, largest first. */
-export function modelShares(models: readonly CompanyUsageModel[]): ModelShareRow[] {
+interface AggregatedModelRow {
+  key: string;
+  provider: string;
+  model: string;
+  routes: string[];
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  tokens: number;
+  share: number;
+  cost: number;
+}
+
+/** Folds routed and direct rows of the same provider + model family into one row. */
+function aggregateModelFamilies(models: readonly CompanyUsageModel[]): AggregatedModelRow[] {
   const total = models.reduce((sum, model) => sum + modelTotalTokens(model), 0);
-  return models
-    .map((model) => {
-      const tokens = modelTotalTokens(model);
-      return {
-        key: `${model.provider}\u0000${model.model}`,
+  const rows = new Map<string, AggregatedModelRow>();
+  for (const model of models) {
+    const { family, route } = parseModelFamily(model.model);
+    const key = `${model.provider}\u0000${family}`;
+    let row = rows.get(key);
+    if (!row) {
+      row = {
+        key,
         provider: model.provider,
-        model: model.model,
-        tokens,
-        share: total > 0 ? tokens / total : 0,
+        model: family,
+        routes: [],
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        tokens: 0,
+        share: 0,
+        cost: 0,
       };
-    })
+      rows.set(key, row);
+    }
+    row.input += model.input_tokens;
+    row.output += model.output_tokens;
+    row.cacheRead += model.cache_read_tokens;
+    row.cacheWrite += model.cache_write_tokens;
+    row.tokens += modelTotalTokens(model);
+    row.cost += modelCost(model);
+    if (route && !row.routes.includes(route)) row.routes.push(route);
+  }
+  return [...rows.values()]
+    .map((row) => ({
+      ...row,
+      routes: [...row.routes].sort(),
+      share: total > 0 ? row.tokens / total : 0,
+    }))
     .sort((a, b) => b.tokens - a.tokens || a.model.localeCompare(b.model));
 }
 
-/** Distinct models and providers in a usage list. */
+/** Provider/model-family rows sorted by token share, largest first. */
+export function modelShares(models: readonly CompanyUsageModel[]): ModelShareRow[] {
+  return aggregateModelFamilies(models).map((row) => ({
+    key: row.key,
+    provider: row.provider,
+    model: row.model,
+    routes: row.routes,
+    tokens: row.tokens,
+    share: row.share,
+  }));
+}
+
+/** Distinct model families and providers in a usage list. */
 export function modelCounts(models: readonly CompanyUsageModel[]): { models: number; providers: number } {
   const modelKeys = new Set<string>();
   const providers = new Set<string>();
   for (const model of models) {
-    modelKeys.add(`${model.provider}\u0000${model.model}`);
+    modelKeys.add(`${model.provider}\u0000${parseModelFamily(model.model).family}`);
     if (model.provider) providers.add(model.provider);
   }
   return { models: modelKeys.size, providers: providers.size };
@@ -464,11 +528,57 @@ export function tokenComposition(models: readonly CompanyUsageModel[]): TokenCom
   return sum;
 }
 
-/** One provider/model line of the model detail table. */
+/** Non-cached tokens: input + output (excludes both cache directions). */
+export function nonCacheTokens(composition: TokenComposition): number {
+  return composition.input + composition.output;
+}
+
+/** cache_read ÷ all four token kinds (0..1); null when the total is zero. */
+export function cacheHitRatePercent(composition: TokenComposition): number | null {
+  if (composition.total <= 0) return null;
+  return composition.cacheRead / composition.total;
+}
+
+/** Unreported-cost tokens summed over model rows; null when models were not read. */
+export function uncostedTokensOf(models: readonly CompanyUsageModel[] | null): number | null {
+  if (models === null) return null;
+  return models.reduce(
+    (sum, model) =>
+      sum +
+      model.uncosted_input_tokens +
+      model.uncosted_output_tokens +
+      model.uncosted_cache_read_tokens +
+      model.uncosted_cache_write_tokens,
+    0,
+  );
+}
+
+/** (total − uncosted) ÷ total (0..1); null when there is no data. */
+export function costCoverage(models: readonly CompanyUsageModel[] | null): number | null {
+  if (models === null) return null;
+  const total = totalModelTokens(models);
+  if (total === null || total <= 0) return null;
+  const uncosted = uncostedTokensOf(models) ?? 0;
+  return Math.max(0, Math.min(1, (total - uncosted) / total));
+}
+
+/** One-decimal percent: 0.947 → "94.7%". */
+export function formatPercent1(ratio: number): string {
+  return `${(ratio * 100).toFixed(1)}%`;
+}
+
+/** USD with thousands separators: ≥$100 whole dollars, below that two decimals. */
+export function formatUsdGrouped(n: number): string {
+  if (n >= 100) return `$${Math.round(n).toLocaleString("en-US")}`;
+  return `$${n.toFixed(2)}`;
+}
+
+/** One provider/model-family line of the model detail table. */
 export interface ModelDetailRow {
   key: string;
   provider: string;
   model: string;
+  routes: string[];
   input: number;
   output: number;
   cacheRead: number;
@@ -478,26 +588,21 @@ export interface ModelDetailRow {
   cost: number;
 }
 
-/** Per-model rows with the four token kinds, share and cost, largest first. */
+/** Per-model-family rows with the four token kinds, share and cost, largest first. */
 export function modelDetailRows(models: readonly CompanyUsageModel[]): ModelDetailRow[] {
-  const total = models.reduce((sum, model) => sum + modelTotalTokens(model), 0);
-  return models
-    .map((model) => {
-      const tokens = modelTotalTokens(model);
-      return {
-        key: `${model.provider}\u0000${model.model}`,
-        provider: model.provider,
-        model: model.model,
-        input: model.input_tokens,
-        output: model.output_tokens,
-        cacheRead: model.cache_read_tokens,
-        cacheWrite: model.cache_write_tokens,
-        tokens,
-        share: total > 0 ? tokens / total : 0,
-        cost: modelCost(model),
-      };
-    })
-    .sort((a, b) => b.tokens - a.tokens || a.model.localeCompare(b.model));
+  return aggregateModelFamilies(models).map((row) => ({
+    key: row.key,
+    provider: row.provider,
+    model: row.model,
+    routes: row.routes,
+    input: row.input,
+    output: row.output,
+    cacheRead: row.cacheRead,
+    cacheWrite: row.cacheWrite,
+    tokens: row.tokens,
+    share: row.share,
+    cost: row.cost,
+  }));
 }
 
 /** One member's row in the member detail table. */

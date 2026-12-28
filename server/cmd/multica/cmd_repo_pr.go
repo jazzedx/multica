@@ -2,7 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -111,7 +113,21 @@ func runRepoPR(cmd *cobra.Command, args []string) error {
 	defer cancel()
 	var response json.RawMessage
 	if err := client.PostJSON(ctx, "/api/workspaces/"+url.PathEscape(workspaceID)+"/vcs/pull-requests", payload, &response); err != nil {
-		return err
+		return repoPRError(err)
 	}
 	return cli.PrintJSON(cmd.OutOrStdout(), response)
+}
+
+// repoPRError shows the endpoint's own refusal (a task outside its project's
+// repositories, a repository outside the workspace) instead of the generic
+// copy for 403; sign-in failures keep the standard handling.
+func repoPRError(err error) error {
+	var httpErr *cli.HTTPError
+	if !errors.As(err, &httpErr) || httpErr.StatusCode == http.StatusUnauthorized {
+		return err
+	}
+	if msg := cli.ServerMessage(err); msg != "" {
+		return cli.WithUserMessage("Pull request operation failed: "+msg, err)
+	}
+	return err
 }

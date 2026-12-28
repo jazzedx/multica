@@ -42,6 +42,7 @@ import {
 import { SplitSourcePicker } from "./split-source-picker";
 import { DocsActionableErrorNotice } from "./actionable-error-notice";
 import { inputClass } from "./stage-doc-editor";
+import { buildStudioContextCapsules } from "./spec-workspace-model";
 
 function badgeVariantForStatus(status: string): "secondary" | "outline" | "destructive" {
   if (status === "已确认") return "secondary";
@@ -247,6 +248,7 @@ export function AnalysisSessionPanel({
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const [input, setInput] = useState("");
   const [inputError, setInputError] = useState<string | null>(null);
+  const capsuleCounts = useMemo(() => buildStudioContextCapsules(pkg), [pkg]);
 
   useEffect(() => {
     setInput("");
@@ -327,12 +329,15 @@ export function AnalysisSessionPanel({
               </Badge>
             )}
             <span className="min-w-0 flex-1 text-caption text-muted-foreground">
-              {DOCS_COPY.analysisPackageSummary(
-                pkg.materials.length,
-                pkg.knowledge.length,
-                pkg.openQuestions.length,
-                pkg.stageDocs.length,
-              )}
+              {DOCS_COPY.analysisPackageSummary({
+                materials: capsuleCounts.materials,
+                materialMissing: capsuleCounts.materialMissing,
+                knowledge: capsuleCounts.knowledge,
+                knowledgeConfirmed: capsuleCounts.knowledgeConfirmed,
+                knowledgePending: capsuleCounts.knowledgePending,
+                openQuestions: capsuleCounts.openQuestions,
+                stageDocs: capsuleCounts.stageDocs,
+              })}
             </span>
             <span className="shrink-0 text-caption text-primary group-open:hidden">
               {DOCS_COPY.analysisPackageExpand}
@@ -412,7 +417,11 @@ export function AnalysisSessionPanel({
               {DOCS_COPY.analysisMaterialSelectTitle}
             </p>
             <p className="text-caption text-muted-foreground">
-              {DOCS_COPY.analysisMaterialSelectHint}
+              {DOCS_COPY.analysisMaterialSelectHint(
+                pkg.materials.filter((material) => material.found).length,
+                (selectedExtraMaterialIds ?? []).length,
+                materialOptions.length,
+              )}
             </p>
             {materialOptions.length === 0 ? (
               <p className="text-caption text-muted-foreground">
@@ -440,7 +449,11 @@ export function AnalysisSessionPanel({
                       <span className="font-mono text-muted-foreground">{option.id}</span>
                       <span className="min-w-0 break-words text-foreground">{option.name}</span>
                     </label>
-                    <Badge variant={option.confirmed ? "outline" : "secondary"} className="shrink-0">
+                    <Badge
+                      variant={option.confirmed ? "outline" : "secondary"}
+                      className="shrink-0"
+                      title={DOCS_COPY.materialSelectRowHint}
+                    >
                       {materialConfirmationLabel(option.confirmed)}
                     </Badge>
                   </li>

@@ -830,6 +830,10 @@ type preparedAgentCommentSubIssue struct {
 	prompt, priority, dueDate   string
 	projectID                   pgtype.UUID
 	attachmentIDs               []pgtype.UUID
+	// linkIssueID / relationType carry a "建立关联" choice made from the
+	// quick-create relation suggestions (VTX-447).
+	linkIssueID  pgtype.UUID
+	relationType string
 }
 
 func (h *Handler) prepareAgentCommentSubIssue(w http.ResponseWriter, r *http.Request, workspaceID pgtype.UUID, input QuickCreateIssueRequest) (*preparedAgentCommentSubIssue, error) {
@@ -933,10 +937,37 @@ func (h *Handler) prepareAgentCommentSubIssue(w http.ResponseWriter, r *http.Req
 		}
 		projectID = parsed
 	}
+	// Optional link_issue_id / relation_type from the quick-create relation
+	// suggestions (VTX-447). Validate the target stays inside this workspace
+	// and the type is persistable, exactly like the plain quick-create path.
+	var linkIssueID pgtype.UUID
+	relationType := strings.ToLower(strings.TrimSpace(input.RelationType))
+	if strings.TrimSpace(input.LinkIssueID) != "" {
+		parsed, err := util.ParseUUID(strings.TrimSpace(input.LinkIssueID))
+		if err != nil {
+			return nil, sourceContextBadRequest("invalid link_issue_id")
+		}
+		target, err := h.Queries.GetIssueInWorkspace(r.Context(), db.GetIssueInWorkspaceParams{ID: parsed, WorkspaceID: workspaceID})
+		if err != nil || !target.ID.Valid {
+			return nil, sourceContextBadRequest("link issue not found in this workspace")
+		}
+		if relationType == "" {
+			relationType = issueRelationRelated
+		}
+		switch relationType {
+		case issueRelationDuplicate, issueRelationRelated, issueRelationParent, issueRelationDependency:
+		default:
+			return nil, sourceContextBadRequest("relation_type must be duplicate, related, parent, or dependency")
+		}
+		linkIssueID = parsed
+	} else if relationType != "" {
+		return nil, sourceContextBadRequest("relation_type requires link_issue_id")
+	}
 	return &preparedAgentCommentSubIssue{
 		agentID: agentID, squadID: squadID, runtimeID: agent.RuntimeID,
 		prompt: prompt, priority: priority, dueDate: dueDate,
 		projectID: projectID, attachmentIDs: attachmentIDs,
+		linkIssueID: linkIssueID, relationType: relationType,
 	}, nil
 }
 
@@ -948,7 +979,7 @@ func (h *Handler) createAgentCommentSubIssue(w http.ResponseWriter, r *http.Requ
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"code": "source_context_quick_create_unsupported", "error": "selected agent runtime must be updated before using captured context"})
 		return errSourceContextResponseWritten
 	}
-	task, err := h.TaskService.EnqueueQuickCreateTaskWithSourceContext(r.Context(), workspaceID, userID, prepared.agentID, prepared.squadID, prepared.prompt, prepared.priority, prepared.dueDate, prepared.projectID, capture.SourceIssueID, prepared.attachmentIDs, capture)
+	task, err := h.TaskService.EnqueueQuickCreateTaskWithSourceContext(r.Context(), workspaceID, userID, prepared.agentID, prepared.squadID, prepared.prompt, prepared.priority, prepared.dueDate, prepared.projectID, capture.SourceIssueID, prepared.attachmentIDs, prepared.linkIssueID, prepared.relationType, capture)
 	if err != nil {
 		return err
 	}

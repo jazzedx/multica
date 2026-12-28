@@ -2,16 +2,21 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  GAP_CATEGORY_SHORT_LABELS,
   STANDARD_OUTLINE,
+  applyAutoMatches,
+  buildClosureSummaries,
   buildFollowUpDocContent,
   buildFollowUpExport,
   buildFollowUpItems,
   buildOutlineCoverage,
   deriveGaps,
   followUpDocTitle,
+  gapSourceLabel,
   markFollowUpAnswered,
   matchFollowUpMaterials,
   parseFollowUpDoc,
+  revertFollowUpAnswer,
   type GapItem,
 } from "./gap-model";
 import type {
@@ -153,6 +158,11 @@ describe("buildOutlineCoverage", () => {
         .find((candidate) => candidate.item.id === id)!;
 
     expect(item("process_asis.core_flow").entryIds).toEqual(["BP-001", "BP-002", "BP-004"]);
+    expect(item("process_asis.core_flow").entryRefs).toEqual([
+      { id: "BP-001", title: "门店退货流程" },
+      { id: "BP-002", title: "异常退货流程" },
+      { id: "BP-004", title: "WMS 系统" },
+    ]);
     expect(item("process_asis.exceptions").entryIds).toEqual(["BP-002"]);
     expect(item("process_asis.volume").covered).toBe(false);
     expect(item("system_data.systems").entryIds).toEqual(["BP-004"]);
@@ -221,7 +231,7 @@ describe("deriveGaps", () => {
     expect(gaps.missing).toHaveLength(19);
     expect(gaps.missing[0]!.id).toBe("GAP-M-role_org.responsibility");
     expect(gaps.missing[0]!.reason).toContain("未覆盖");
-    expect(gaps.missing[0]!.basis).toContain("组覆盖度");
+    expect(gaps.missing[0]!.basis).toContain("提纲覆盖度");
 
     expect(gaps.conflicts).toHaveLength(1);
     expect(gaps.conflicts[0]!.id).toBe("GAP-C-BR-001");
@@ -362,7 +372,8 @@ describe("follow-up list generation and persistence", () => {
     const content = buildFollowUpDocContent(items);
     expect(content).toContain("- 文档类型：追问清单");
     expect(content).toContain("- 项目：华东仓储 WMS 升级");
-    expect(content).toContain("- 状态/版本说明：v1 · 未回答 2 / 已回答 1");
+    expect(content).toContain("- 清单版本：v2");
+    expect(content).toContain("- 状态/版本说明：v2 · 未回答 2 / 已回答 1");
     expect(content).toContain("- [ ] P-01 · 缺失项 ·");
     expect(content).toContain("- [x] P-02 · 冲突项 ·");
     expect(content).toContain("（已回答：MAT-004 · 2026-12-25）");
@@ -396,8 +407,16 @@ describe("follow-up list generation and persistence", () => {
       kind: "customer",
       status: "open",
     });
+    expect(parsed.formatVersion).toBe(2);
     expect(parsed.closure).toEqual([
-      { date: "2026-12-25", itemId: "P-02", materialId: "MAT-004", note: "已在 MAT-004 找到回答", actor: "张敏" },
+      {
+        date: "2026-12-25",
+        itemId: "P-02",
+        materialId: "MAT-004",
+        note: "已在 MAT-004 找到回答",
+        source: "manual",
+        actor: "张敏",
+      },
     ]);
   });
 
@@ -482,7 +501,7 @@ describe("matchFollowUpMaterials", () => {
     );
     const materials = [
       material({ materialId: "MAT-001", searchableText: "核心业务流程说明" }),
-      material({ materialId: "MAT-002", searchableText: "发票类型：电子发票" }),
+      material({ materialId: "MAT-002", searchableText: "客户说明：发票类型是电子发票" }),
     ];
     const snapshotMatches = matchFollowUpMaterials({
       items,
@@ -504,5 +523,466 @@ describe("matchFollowUpMaterials", () => {
       ["P-01", "MAT-001"],
       ["P-03", "MAT-002"],
     ]);
+  });
+});
+
+
+describe("MULT-269 gap related refs and prototype wording", () => {
+  it("aligns missing, conflict and customer items with the prototype", () => {
+    const knowledge = [
+      category("business_rule", "BR", [
+        entry({ id: "BR-001", title: "先进先出口径", conflict: "冲突说明" }),
+      ]),
+      category("open_question", "OQ", [
+        entry({
+          id: "OQ-001",
+          title: "盘点频次与差异容忍度",
+          content: "现状说月末手工盘点、差异大。\n第二行",
+          status: "待确认",
+          relatedRequirements: ["REQ-001"],
+        }),
+      ]),
+    ];
+    const changes: Record<string, EntryChangeInfo> = {
+      "BR-001": {
+        change: "conflict",
+        docId: "doc-br",
+        revision: 2,
+        versionNumber: 2,
+        previousVersion: 1,
+        changedFields: [],
+        conflict: true,
+      },
+    };
+    const gaps = deriveGaps(catalog(knowledge), changes);
+    const missing = gaps.missing[0]!;
+    expect(missing.title).toBe("岗位与职责");
+    expect(missing.reason).toBe(
+      "没有任何材料涉及「岗位与职责」；提纲「角色与组织 · 岗位与职责」未覆盖。",
+    );
+    expect(missing.basis).toBe("提纲覆盖度 0%");
+    expect(missing.related).toEqual({
+      kind: "outline",
+      label: "提纲",
+      text: "角色与组织 · 岗位与职责",
+      id: "role_org.responsibility",
+    });
+
+    const conflict = gaps.conflicts[0]!;
+    expect(conflict.related).toEqual({
+      kind: "entry",
+      label: "规则",
+      text: "先进先出口径",
+      id: "BR-001",
+    });
+    expect(gapSourceLabel(conflict.related)).toBe("规则：先进先出口径");
+
+    const customer = gaps.customers[0]!;
+    expect(customer.reason).toBe("现状说月末手工盘点、差异大。");
+    expect(customer.related).toEqual({
+      kind: "entry",
+      label: "待确认",
+      text: "盘点频次与差异容忍度",
+      id: "OQ-001",
+    });
+    expect(customer.secondaryRelated).toEqual({
+      kind: "requirement",
+      label: "需求",
+      text: "REQ-001",
+      id: "REQ-001",
+    });
+    expect(gapSourceLabel(customer.related, customer.secondaryRelated)).toBe(
+      "待确认：盘点频次与差异容忍度 · 需求 REQ-001",
+    );
+    expect(gapSourceLabel(missing.related)).toBe("提纲：角色与组织 · 岗位与职责");
+
+    expect(GAP_CATEGORY_SHORT_LABELS).toMatchObject({
+      business_process: "流程",
+      business_rule: "规则",
+      business_term: "术语",
+      role_responsibility: "角色",
+      pain_goal: "痛点",
+      open_question: "待确认",
+    });
+  });
+});
+
+describe("MULT-269 follow-up v2 serialization, auto matching and closure", () => {
+  const materialWith = (overrides: Partial<KnowledgeBaseMaterial> = {}) =>
+    material({
+      materialId: "MAT-003",
+      name: "访谈记录-03",
+      docTitle: "MAT-003 访谈记录-03",
+      searchableText: "无关内容。\n\n第二段：先进先出口径按入库时间，按批号顺序发料。",
+      parseStatus: "已解析",
+      ...overrides,
+    });
+
+  it("round-trips v2 answered items with anchor, source and material name", () => {
+    const items = buildFollowUpItems({ gaps: sampleGaps() });
+    const base = {
+      projectName: "华东仓储 WMS 升级",
+      generatedAt: "2026-12-27",
+      materialSnapshot: ["MAT-001"],
+      items,
+      closure: [],
+      relatedRequirements: ["MULT-101"],
+    };
+    const { meta, applied } = applyAutoMatches({
+      meta: base,
+      matches: [
+        {
+          itemId: "P-02",
+          materialId: "MAT-003",
+          anchor: "p-02",
+          quote: "按入库时间先进先出",
+          keyword: "先进先出",
+        },
+        {
+          itemId: "P-02",
+          materialId: "MAT-003",
+          anchor: "p-03",
+          quote: "重复匹配",
+          keyword: "先进先出",
+        },
+      ],
+      materials: [materialWith()],
+      at: new Date(2026, 11, 27),
+    });
+    expect(applied.map((item) => item.id)).toEqual(["P-02"]);
+    expect(meta.items[1]).toMatchObject({
+      status: "answered",
+      answerMaterialId: "MAT-003",
+      answerAnchor: "p-02",
+      answerSource: "auto",
+      answeredAt: "2026-12-27",
+      answerQuote: "按入库时间先进先出",
+    });
+    const content = buildFollowUpDocContent(meta);
+    expect(content).toContain("- 清单版本：v2");
+    expect(content).toContain("（已回答：MAT-003#p-02 · 2026-12-27 · 自动）");
+    expect(content).toContain(
+      "- 2026-12-27 · P-02 · 已在《访谈记录-03》中找到回答 · MAT-003#p-02 · 自动匹配",
+    );
+
+    const parsed = parseFollowUpDoc(content);
+    expect(parsed.formatVersion).toBe(2);
+    expect(parsed.items[1]).toMatchObject({
+      status: "answered",
+      answerMaterialId: "MAT-003",
+      answerAnchor: "p-02",
+      answerSource: "auto",
+      answeredAt: "2026-12-27",
+    });
+    expect(parsed.closure[0]).toMatchObject({
+      itemId: "P-02",
+      materialId: "MAT-003",
+      materialName: "访谈记录-03",
+      answerAnchor: "p-02",
+      source: "auto",
+      note: "已在《访谈记录-03》中找到回答",
+    });
+
+    const exported = buildFollowUpExport({ projectName: "华东仓储 WMS 升级", meta });
+    expect(exported).toContain("MAT-003#p-02");
+    expect(exported).toContain("已在《访谈记录-03》中找到回答 · MAT-003#p-02 · 自动匹配");
+  });
+
+  it("round-trips closure records when material names contain separators", () => {
+    const items = buildFollowUpItems({ gaps: sampleGaps() });
+    const { meta } = applyAutoMatches({
+      meta: {
+        projectName: "项目",
+        generatedAt: "2026-12-25",
+        materialSnapshot: ["MAT-001"],
+        items,
+        closure: [],
+      },
+      matches: [
+        {
+          itemId: "P-02",
+          materialId: "MAT-003",
+          anchor: "p-02",
+          quote: "先进先出",
+          keyword: "先进先出",
+        },
+      ],
+      materials: [materialWith({ name: "访谈 · 记录/A 03" })],
+      at: new Date(2026, 11, 27),
+    });
+    const parsed = parseFollowUpDoc(buildFollowUpDocContent(meta));
+    expect(parsed.items[1]).toMatchObject({
+      status: "answered",
+      answerMaterialId: "MAT-003",
+      answerAnchor: "p-02",
+    });
+    expect(parsed.closure[0]).toMatchObject({
+      itemId: "P-02",
+      materialId: "MAT-003",
+      materialName: "访谈 · 记录/A 03",
+      answerAnchor: "p-02",
+      source: "auto",
+      note: "已在《访谈 · 记录/A 03》中找到回答",
+    });
+  });
+
+  it("parses legacy v1 documents without losing fields or throwing", () => {
+    const v1 = [
+      "- 项目：旧项目",
+      "- 关联需求：MULT-101",
+      "- 文档类型：追问清单",
+      "- 状态/版本说明：v1 · 未回答 0 / 已回答 1",
+      "- 来源知识条目：BR-001",
+      "- 生成日期：2026-12-26",
+      "- 生成时素材：MAT-001",
+      "",
+      "## 正文",
+      "",
+      "## 追问清单",
+      "",
+      "- [x] P-01 · 冲突项 · 旧问句（来源：BR-001）（已回答：MAT-001 · 2026-12-26）",
+      "",
+      "## 闭环记录",
+      "",
+      "- 2026-12-26 · P-01 · 已在 MAT-001 找到回答 · 张敏",
+      "",
+    ].join("\n");
+    const parsed = parseFollowUpDoc(v1);
+    expect(parsed.formatVersion).toBeUndefined();
+    expect(parsed.items).toHaveLength(1);
+    expect(parsed.items[0]).toMatchObject({
+      id: "P-01",
+      gapId: "GAP-C-BR-001",
+      status: "answered",
+      answerMaterialId: "MAT-001",
+      answeredAt: "2026-12-26",
+      answerSource: "manual",
+    });
+    expect(parsed.items[0]!.answerAnchor).toBeUndefined();
+    expect(parsed.closure).toEqual([
+      {
+        date: "2026-12-26",
+        itemId: "P-01",
+        materialId: "MAT-001",
+        note: "已在 MAT-001 找到回答",
+        actor: "张敏",
+      },
+    ]);
+  });
+
+  it("matches paragraph anchors and skips unparsed materials", () => {
+    const items = buildFollowUpItems({ gaps: sampleGaps() });
+    const matches = matchFollowUpMaterials({
+      items,
+      materialSnapshot: ["MAT-001"],
+      materials: [materialWith()],
+      gaps: sampleGaps(),
+    });
+    expect(matches).toHaveLength(1);
+    expect(matches[0]).toMatchObject({
+      itemId: "P-02",
+      materialId: "MAT-003",
+      anchor: "p-02",
+    });
+    expect(matches[0]!.quote).toContain("先进先出");
+    expect(matches[0]!.keyword.length).toBeGreaterThanOrEqual(2);
+
+    for (const parseStatus of ["导入中", "解析中", "解析失败"]) {
+      expect(
+        matchFollowUpMaterials({
+          items,
+          materialSnapshot: ["MAT-001"],
+          materials: [materialWith({ parseStatus })],
+          gaps: sampleGaps(),
+        }),
+      ).toEqual([]);
+    }
+  });
+
+  it("applies auto matches without overwriting answered items and is idempotent", () => {
+    const items = buildFollowUpItems({ gaps: sampleGaps() }).map((item) =>
+      item.id === "P-01"
+        ? {
+            ...item,
+            status: "answered" as const,
+            answerMaterialId: "MAT-001",
+            answeredAt: "2026-12-25",
+            answerSource: "manual" as const,
+          }
+        : item,
+    );
+    const meta = {
+      projectName: "项目",
+      generatedAt: "2026-12-25",
+      materialSnapshot: ["MAT-001"],
+      items,
+      closure: [],
+    };
+    const first = applyAutoMatches({
+      meta,
+      matches: [
+        {
+          itemId: "P-01",
+          materialId: "MAT-003",
+          anchor: "p-01",
+          quote: "核心业务流程",
+          keyword: "核心业务流程",
+        },
+        {
+          itemId: "P-02",
+          materialId: "MAT-003",
+          anchor: "p-02",
+          quote: "按入库时间先进先出",
+          keyword: "先进先出",
+        },
+        {
+          itemId: "P-02",
+          materialId: "MAT-003",
+          anchor: "p-03",
+          quote: "重复",
+          keyword: "先进先出",
+        },
+      ],
+      materials: [materialWith()],
+      at: new Date(2026, 11, 27),
+    });
+    expect(first.applied.map((item) => item.id)).toEqual(["P-02"]);
+    expect(first.meta.items[0]).toMatchObject({
+      status: "answered",
+      answerMaterialId: "MAT-001",
+      answerSource: "manual",
+    });
+    expect(first.meta.items[1]).toMatchObject({
+      status: "answered",
+      answerMaterialId: "MAT-003",
+      answerAnchor: "p-02",
+      answerSource: "auto",
+    });
+    expect(first.meta.closure).toHaveLength(1);
+
+    const second = applyAutoMatches({
+      meta: first.meta,
+      matches: [
+        {
+          itemId: "P-02",
+          materialId: "MAT-003",
+          anchor: "p-02",
+          quote: "按入库时间先进先出",
+          keyword: "先进先出",
+        },
+      ],
+      materials: [materialWith()],
+      at: new Date(2026, 11, 27),
+    });
+    expect(second.applied).toEqual([]);
+    expect(second.meta).toBe(first.meta);
+  });
+
+  it("reverts an answered item to open and records the revert closure", () => {
+    const items = buildFollowUpItems({ gaps: sampleGaps() });
+    const { meta } = applyAutoMatches({
+      meta: {
+        projectName: "项目",
+        generatedAt: "2026-12-25",
+        materialSnapshot: ["MAT-001"],
+        items,
+        closure: [],
+      },
+      matches: [
+        {
+          itemId: "P-02",
+          materialId: "MAT-003",
+          anchor: "p-02",
+          quote: "按入库时间先进先出",
+          keyword: "先进先出",
+        },
+      ],
+      materials: [materialWith()],
+      at: new Date(2026, 11, 27),
+    });
+    const reverted = revertFollowUpAnswer({
+      meta,
+      itemId: "P-02",
+      actor: "张敏",
+      at: new Date(2026, 11, 28),
+    });
+    const item = reverted.items.find((candidate) => candidate.id === "P-02")!;
+    expect(item.status).toBe("open");
+    expect(item.answerMaterialId).toBeUndefined();
+    expect(item.answerAnchor).toBeUndefined();
+    expect(item.answerSource).toBeUndefined();
+    expect(item.answerQuote).toBeUndefined();
+    expect(item.answeredAt).toBeUndefined();
+    expect(reverted.closure.at(-1)).toMatchObject({
+      date: "2026-12-28",
+      itemId: "P-02",
+      materialId: "MAT-003",
+      materialName: "访谈记录-03",
+      answerAnchor: "p-02",
+      source: "manual",
+      note: "已撤销《访谈记录-03》的回答",
+      actor: "张敏",
+    });
+    const content = buildFollowUpDocContent(reverted);
+    expect(content).toContain("撤销回答");
+    const parsed = parseFollowUpDoc(content);
+    expect(parsed.items.find((candidate) => candidate.id === "P-02")?.status).toBe("open");
+    expect(parsed.closure.at(-1)).toMatchObject({
+      itemId: "P-02",
+      materialId: "MAT-003",
+      answerAnchor: "p-02",
+      source: "manual",
+      note: "已撤销《访谈记录-03》的回答",
+    });
+    expect(revertFollowUpAnswer({ meta: reverted, itemId: "P-02" })).toBe(reverted);
+  });
+
+  it("summarises closure per material with catalog names and identifier fallback", () => {
+    const items = buildFollowUpItems({ gaps: sampleGaps() });
+    const answered = applyAutoMatches({
+      meta: {
+        projectName: "项目",
+        generatedAt: "2026-12-25",
+        materialSnapshot: ["MAT-001"],
+        items,
+        closure: [],
+      },
+      matches: [
+        {
+          itemId: "P-01",
+          materialId: "MAT-003",
+          anchor: "p-09",
+          quote: "核心业务流程",
+          keyword: "核心业务流程",
+        },
+        {
+          itemId: "P-02",
+          materialId: "MAT-003",
+          anchor: "p-12",
+          quote: "先进先出",
+          keyword: "先进先出",
+        },
+      ],
+      materials: [materialWith()],
+      at: new Date(2026, 11, 27),
+    }).meta;
+    expect(buildClosureSummaries(answered, [materialWith()])).toEqual([
+      {
+        materialId: "MAT-003",
+        materialName: "访谈记录-03",
+        total: 3,
+        answered: 2,
+        anchors: [
+          { itemId: "P-01", anchor: "p-09" },
+          { itemId: "P-02", anchor: "p-12" },
+        ],
+      },
+    ]);
+    expect(buildClosureSummaries(answered, [])[0]).toMatchObject({
+      materialId: "MAT-003",
+      materialName: "MAT-003",
+      total: 3,
+      answered: 2,
+    });
   });
 });

@@ -24,6 +24,8 @@ import {
   failureReasonLabel,
   isCancelledOutcome,
   runOutcomeLabel,
+  stopReasonLabel,
+  stopReasonOverrideLabel,
 } from "./task-failure";
 
 const AGENT_RESOURCES = {
@@ -350,5 +352,26 @@ describe("run outcome", () => {
       status: "cancelled", cancelled_by: { type: "member", name: "Jiayuan" },
     }, enT)).toBe("Cancelled by Jiayuan");
     expect(runOutcomeLabel({ status: "cancelled" }, enT)).toBeNull();
+  });
+});
+
+describe("stop reason labels", () => {
+  it("labels the unified stop-reason classes", () => {
+    expect(stopReasonLabel({ stop_reason_class: "output_limit" }, enT)).toBe("Output limit reached — incomplete");
+    expect(stopReasonLabel({ stop_reason_class: "completed" }, enT)).toBe("Completed normally");
+    expect(stopReasonLabel({ stop_reason_class: "unreported" }, enT)).toBe("Stop reason not reported");
+    expect(stopReasonLabel({}, enT)).toBeNull();
+  });
+
+  it("falls back to the raw class for an unknown value", () => {
+    expect(stopReasonLabel({ stop_reason_class: "brand_new" }, enT)).toBe("brand_new");
+  });
+
+  it("overrides the failure label only for an output-limit stop", () => {
+    expect(stopReasonOverrideLabel({ stop_reason_class: "output_limit" }, enT)).toBe("Output limit reached — incomplete");
+    expect(stopReasonOverrideLabel({ stop_reason_class: "error" }, enT)).toBeNull();
+    expect(runOutcomeLabel({
+      status: "failed", failure_reason: "agent_error.unknown", stop_reason_class: "output_limit",
+    }, enT)).toBe("Output limit reached — incomplete");
   });
 });

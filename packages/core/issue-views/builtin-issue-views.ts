@@ -1,4 +1,5 @@
 import type { IssueView } from "../api/schemas";
+import type { IssueRelationFilter } from "../issues/stores/filter-tree";
 import { baselineFromQuery, type IssueViewBaseline } from "./baseline";
 
 /**
@@ -9,9 +10,36 @@ import { baselineFromQuery, type IssueViewBaseline } from "./baseline";
  */
 export type FilteredBuiltinViewKey = "my_work" | "working" | "subscribed";
 
+/** The relation segments My work can narrow to. `all` is the default. */
+export type MyWorkSegment = "all" | "assigned" | "created" | "my_agents" | "subscribed";
+export type MyWorkPrimarySegment = "all" | "assigned" | "created";
+
+/** Segments in page order: the three primary tabs, then the More menu. */
+export const MY_WORK_SEGMENT_ORDER: readonly MyWorkSegment[] = [
+  "all",
+  "assigned",
+  "created",
+  "my_agents",
+  "subscribed",
+];
+export const MY_WORK_PRIMARY_SEGMENTS: readonly MyWorkPrimarySegment[] = ["all", "assigned", "created"];
+
+/** The relations each segment lists; OR-ed together and de-duplicated by the server. */
+export const MY_WORK_SEGMENT_RELATIONS: Record<MyWorkSegment, IssueRelationFilter[]> = {
+  all: ["assigned", "my_agents", "created"],
+  assigned: ["assigned"],
+  created: ["created"],
+  my_agents: ["my_agents"],
+  subscribed: ["subscribed"],
+};
+
+export function isMyWorkSegment(value: unknown): value is MyWorkSegment {
+  return typeof value === "string" && (MY_WORK_SEGMENT_ORDER as readonly string[]).includes(value);
+}
+
 const QUERIES: Record<FilteredBuiltinViewKey, Record<string, unknown>> = {
-  // Assigned to the viewer or to an agent they own.
-  my_work: { relationFilters: ["assigned", "my_agents"] },
+  // Assigned to the viewer, to an agent they own, or created by the viewer.
+  my_work: { relationFilters: MY_WORK_SEGMENT_RELATIONS.all },
   // An agent is running on it.
   working: { agentRunningFilter: true },
   subscribed: { relationFilters: ["subscribed"] },
@@ -58,6 +86,21 @@ const BASELINES: Record<FilteredBuiltinViewKey, IssueViewBaseline> = {
   subscribed: baselineFromQuery(QUERIES.subscribed),
 };
 
+/**
+ * My work's baseline per segment, precomputed so switching segments hands the
+ * surface a stable object instead of a fresh one each render.
+ */
+export const MY_WORK_BASELINES: Record<MyWorkSegment, IssueViewBaseline> = Object.fromEntries(
+  MY_WORK_SEGMENT_ORDER.map((segment) => [
+    segment,
+    baselineFromQuery({ relationFilters: MY_WORK_SEGMENT_RELATIONS[segment] }),
+  ]),
+) as Record<MyWorkSegment, IssueViewBaseline>;
+
+export function myWorkSegmentBaseline(segment: MyWorkSegment): IssueViewBaseline {
+  return MY_WORK_BASELINES[segment] ?? MY_WORK_BASELINES.all;
+}
+
 export function isFilteredBuiltinViewKey(id: string | null | undefined): id is FilteredBuiltinViewKey {
   return id === "my_work" || id === "working" || id === "subscribed";
 }
@@ -67,6 +110,11 @@ export function filteredBuiltinView(id: string | null | undefined): IssueView | 
   return isFilteredBuiltinViewKey(id) ? FILTERED_BUILTIN_VIEWS[id] : null;
 }
 
-export function filteredBuiltinBaseline(view: Pick<IssueView, "id"> | null | undefined): IssueViewBaseline | null {
-  return isFilteredBuiltinViewKey(view?.id) ? BASELINES[view.id] : null;
+export function filteredBuiltinBaseline(
+  view: Pick<IssueView, "id"> | null | undefined,
+  myWorkSegment?: MyWorkSegment,
+): IssueViewBaseline | null {
+  if (!isFilteredBuiltinViewKey(view?.id)) return null;
+  if (view.id === "my_work") return myWorkSegmentBaseline(myWorkSegment ?? "all");
+  return BASELINES[view.id];
 }
